@@ -2031,4 +2031,668 @@ mod tests {
         assert!(saves > 1000 && lowered > 300 && raised > 300, "the premise");
         assert!(faults.is_empty(), "{:?}", faults);
     }
+
+    /// The slider pulled too high and back, and its last move never arrived: the Save's number is what
+    /// the radio ends at, and nothing it remembers is above it. The same where the run had been at that
+    /// very number and something else has set the Drive since. CONTROL: with the last move heard, a
+    /// raise moves no other band's level.
+    #[test]
+    fn a_save_whose_last_move_was_lost_leaves_nothing_above_its_number() {
+        type Then = fn(&mut Engine);
+        let cases: [(&str, f32, Then); 4] = [
+            ("still at the overshoot", 0.90, |_| {}),
+            ("the cockpit's slider since", 0.25, |e| e.set_tx_level(0.90)),
+            ("a louder band since", 0.25, |e| go(e, 21.074, "15m")),
+            ("a backup restored since", 0.25, |e| {
+                let mut backup = e.settings().clone();
+                backup.tx_level = 0.90;
+                backup.sync_active_from_flat();
+                e.apply_replacement_settings(backup);
+            }),
+        ];
+        for (what, heard, then) in cases {
+            let (mut e, id) = loud(0.04, None);
+            let p = e.settings.radios.iter_mut().find(|p| p.id == id).unwrap();
+            p.remember_ft_drive("15m", "FT8", 0.90);
+            e.set_tx_level_in_settings(heard, "form", true);
+            then(&mut e);
+            e.save_drive_edit(0.25, "form", id);
+            assert!(drive(&e) <= 0.25, "{what}: the Drive is {}", drive(&e));
+            assert_never_above(&mut e, 0.25, what);
+        }
+        let (mut e, id) = loud(0.04, None);
+        let p = e.settings.radios.iter_mut().find(|p| p.id == id).unwrap();
+        p.remember_ft_drive("15m", "FT8", 0.90);
+        e.set_tx_level_in_settings(0.90, "form", true);
+        e.set_tx_level_in_settings(0.25, "form", false);
+        e.save_drive_edit(0.25, "form", id);
+        assert_eq!(landed(&e, id, "15m"), Some(0.90), "a plain raise");
+    }
+
+    /// Raised, and another band by the Save, on its own or in it: the Save cannot tell what the slider
+    /// left there, and does the same whether or not a tick has seen the change.
+    #[test]
+    fn a_change_of_band_before_the_save_counts_with_and_without_a_tick() {
+        for tick in [true, false] {
+            let (mut e, _) = banded();
+            e.set_tx_level_in_settings(0.36, "form", true);
+            qsy(&mut e, 7.074, "40m");
+            if tick {
+                e.settle_ft_drive(false);
+            }
+            e.save_drive_edit(0.36, "form", e.settings().active_radio);
+            assert_never_above(&mut e, 0.36, if tick { "a tick" } else { "no tick" });
+        }
+    }
+
+    /// Each radio's Drive, and every level it remembers.
+    type Held = std::collections::BTreeMap<u32, (f32, std::collections::BTreeMap<String, f32>)>;
+
+    fn held(e: &Engine) -> Held {
+        let live = |id, own: f32| match id == e.settings.active_radio {
+            true => own.max(e.settings.tx_level),
+            false => own,
+        };
+        let radios = e.settings.radios.iter();
+        radios
+            .map(|p| (p.id, (live(p.id, p.tx_level), p.ft_drive.clone())))
+            .collect()
+    }
+
+    /// One step of an order, as the promises see it.
+    #[derive(Default)]
+    struct Step {
+        /// The radio a Save names, and the level.
+        save: Option<(u32, f32)>,
+        /// The radio whose Drive the step brought down, and to what: a Save or an Edit below the level
+        /// that radio had when any run of slider moves began since its Drive was last saved, or a Save
+        /// where that form's own move to the number saved is not the last thing that set the Drive.
+        lowered: Option<(u32, f32)>,
+        /// The levels the step may raise or add, and how far: a pick on an FT screen, a landing on a
+        /// band with none, a raise of a band the radio only landed on.
+        may: Vec<(u32, String, f32)>,
+        /// A radio-loop tick: the radio in use, and the level it remembers for where it is.
+        tick: Option<(u32, Option<f32>)>,
+        keyed: bool,
+    }
+
+    /// The promises a step broke that took the station from `was` to `now`.
+    fn broken(was: &Held, now: &Held, step: &Step) -> Vec<&'static str> {
+        let rose = |id: &u32, at: &String, level: f32| {
+            let before = was[id].1.get(at);
+            before.is_none_or(|&before| level > before)
+        };
+        let levels = || {
+            now.iter()
+                .flat_map(|(id, (_, m))| m.iter().map(move |(at, &l)| (id, at, l)))
+        };
+        let any_rose = levels().any(|(id, at, l)| rose(id, at, l));
+        let mut broken = Vec::new();
+        if let Some((radio, level)) = step.save {
+            if any_rose || now.iter().any(|(id, h)| h.0 > was[id].0) {
+                broken.push("a Save raised a level");
+            }
+            if now.iter().any(|(id, h)| *id != radio && *h != was[id]) {
+                broken.push("a Save touched another radio");
+            }
+            if now[&radio].0 > level {
+                broken.push("the Drive is above the one saved");
+            }
+        }
+        if let Some((radio, level)) = step.lowered {
+            if now[&radio].1.values().any(|&l| l > level) {
+                broken.push("a remembered level is above a Drive lowered");
+            }
+        }
+        let allowed = |id: &u32, at: &String, level: f32| {
+            let mut may = step.may.iter();
+            may.any(|(i, a, most)| i == id && a == at && level <= *most)
+        };
+        if levels().any(|(id, at, l)| rose(id, at, l) && !allowed(id, at, l)) {
+            broken.push("a level rose that nobody raised");
+        }
+        if let Some((radio, own)) = step.tick {
+            if now[&radio].0 > own.unwrap_or(0.0).max(was[&radio].0) {
+                broken.push("a tick brought back more than the band's own level");
+            }
+        }
+        if step.keyed && now != was {
+            broken.push("something changed while keyed");
+        }
+        broken
+    }
+
+    /// The judge of the orders below sees each promise broken, and none in a good step.
+    #[test]
+    fn each_broken_promise_is_seen() {
+        let station = |drive: f32, own: f32, other: f32| {
+            let radio = |drive, level| (drive, [("20m".to_string(), level)].into());
+            Held::from([(0, radio(drive, own)), (1, radio(0.5, other))])
+        };
+        let was = station(0.5, 0.5, 0.5);
+        let save = || Step {
+            save: Some((0, 0.3)),
+            lowered: Some((0, 0.3)),
+            ..Step::default()
+        };
+        let good = station(0.3, 0.3, 0.5);
+        assert_eq!(broken(&was, &good, &save()), Vec::<&str>::new());
+        let may = |level| Step {
+            may: vec![(0, "20m".into(), level)],
+            ..Step::default()
+        };
+        assert_eq!(
+            broken(&was, &station(0.6, 0.6, 0.5), &may(0.6)),
+            Vec::<&str>::new()
+        );
+        let raise = Step {
+            save: Some((0, 0.9)),
+            ..may(0.6)
+        };
+        let tick = Step {
+            tick: Some((0, Some(0.5))),
+            ..Step::default()
+        };
+        let keyed = Step {
+            keyed: true,
+            ..Step::default()
+        };
+        for (now, step, want) in [
+            (station(0.5, 0.6, 0.5), raise, "a Save raised a level"),
+            (
+                station(0.3, 0.3, 0.4),
+                save(),
+                "a Save touched another radio",
+            ),
+            (
+                station(0.4, 0.3, 0.5),
+                save(),
+                "the Drive is above the one saved",
+            ),
+            (
+                station(0.3, 0.4, 0.5),
+                save(),
+                "a remembered level is above a Drive lowered",
+            ),
+            (
+                station(0.5, 0.6, 0.5),
+                may(0.55),
+                "a level rose that nobody raised",
+            ),
+            (
+                station(0.6, 0.5, 0.5),
+                tick,
+                "a tick brought back more than the band's own level",
+            ),
+            (
+                station(0.4, 0.5, 0.5),
+                keyed,
+                "something changed while keyed",
+            ),
+        ] {
+            assert_eq!(broken(&was, &now, &step), [want]);
+        }
+    }
+
+    /// One Settings window, and what its operator did there since its form loaded or was saved.
+    #[derive(Clone)]
+    struct Window {
+        /// The form's name, once its slider has moved.
+        form: Option<String>,
+        /// The radio the form is of.
+        radio: u32,
+        /// Where the slider was left, and what the form shows: the last report it had, or the slider.
+        left: f32,
+        shown: f32,
+        /// The highest Drive each radio had when a run of this window's began, since it was saved.
+        before: std::collections::BTreeMap<u32, f32>,
+    }
+
+    /// A slider command on its way to the station.
+    #[derive(Clone)]
+    struct Sent {
+        form: String,
+        level: f32,
+        first: bool,
+    }
+
+    /// The station and its windows in one random order of steps.
+    struct Order {
+        e: Engine,
+        windows: [Window; 3],
+        /// The highest Drive each radio had when any run began, since its Drive was saved or Nexus
+        /// started.
+        high: std::collections::BTreeMap<u32, f32>,
+        /// The form that made the run going on, where, and the level it is at. None once anything else
+        /// set the Drive.
+        run: Option<(String, DrivePlace, f32)>,
+        on_the_way: Vec<Sent>,
+        /// Where the dial of the radio not in use was moved to.
+        dialled: Option<&'static str>,
+        forms: u32,
+        log: String,
+        faults: Vec<(&'static str, String)>,
+    }
+
+    impl Order {
+        fn window(&self) -> Window {
+            Window {
+                form: None,
+                radio: self.e.settings.active_radio,
+                left: 0.0,
+                shown: drive(&self.e),
+                before: Default::default(),
+            }
+        }
+
+        fn judge(&mut self, was: &Held, step: &Step) {
+            for what in broken(was, &held(&self.e), step) {
+                self.faults.push((what, self.log.clone()));
+            }
+        }
+
+        /// The band and mode on an FT screen, by their names in the memory.
+        fn ft_place(&self) -> Option<(String, String)> {
+            let s = &self.e.settings;
+            let mode = match self.e.app.tier() {
+                Tier::Ft8 => "FT8",
+                Tier::Ft4 => "FT4",
+                _ => return None,
+            };
+            (s.operating_mode == OperatingMode::Digital)
+                .then(|| (s.band.clone(), format!("{}/{mode}", s.band)))
+        }
+
+        /// What an operator's pick at `level` may raise: this band's level, on an FT screen.
+        fn pick(&self, level: f32) -> Vec<(u32, String, f32)> {
+            let on = self.e.settings.active_radio;
+            let at = self.ft_place();
+            at.into_iter()
+                .flat_map(|(band, mode)| [(on, band, level), (on, mode, level)])
+                .collect()
+        }
+
+        /// What a raise of radio `id`'s Drive may raise: `band`'s level, where the radio only landed.
+        fn raise(&self, id: u32, band: &str, level: f32) -> Vec<(u32, String, f32)> {
+            let levels = memory(&self.e, id);
+            let picked = levels.keys().any(|k| k.starts_with(&format!("{band}/")));
+            let landed = levels.contains_key(band) && !picked;
+            let off_ft = id == self.e.settings.active_radio && self.ft_place().is_none();
+            match landed && !off_ft {
+                true => vec![(id, band.to_string(), level)],
+                false => Vec::new(),
+            }
+        }
+
+        /// The slider of window `w` moves: its command, not yet sent.
+        fn slide(&mut self, w: usize, level: f32) -> Sent {
+            let first = self.windows[w].form.is_none();
+            if first {
+                self.forms += 1;
+                self.windows[w].form = Some(self.forms.to_string());
+            }
+            let window = &mut self.windows[w];
+            (window.left, window.shown) = (level, level);
+            Sent {
+                form: window.form.clone().unwrap(),
+                level,
+                first,
+            }
+        }
+
+        fn deliver(&mut self, sent: &Sent) {
+            let (was, on, live) = (held(&self.e), self.e.settings.active_radio, drive(&self.e));
+            let here = self.e.drive_place();
+            let goes_on = |(form, at, _): &(String, _, f32)| *form == sent.form && *at == here;
+            if !self.run.as_ref().is_some_and(goes_on) {
+                self.high.insert(on, self.high[&on].max(live));
+                let form = Some(&sent.form);
+                for w in self.windows.iter_mut().filter(|w| w.form.as_ref() == form) {
+                    let before = w.before.entry(on).or_insert(live);
+                    *before = before.max(live);
+                }
+            }
+            let may = self.pick(sent.level);
+            self.e
+                .set_tx_level_in_settings(sent.level, &sent.form, sent.first);
+            self.run = Some((sent.form.clone(), here, sent.level));
+            self.log += &format!("form {} {live}->{}; ", sent.form, sent.level);
+            let step = Step {
+                may,
+                ..Step::default()
+            };
+            self.judge(&was, &step);
+        }
+
+        fn tick(&mut self, keyed: bool) {
+            let (was, on, live) = (held(&self.e), self.e.settings.active_radio, drive(&self.e));
+            let mut step = Step {
+                keyed,
+                ..Step::default()
+            };
+            let levels = &was[&on].1;
+            let mut own = None;
+            if let Some((band, mode)) = self.ft_place() {
+                own = levels.get(&mode).or(levels.get(&band)).copied();
+                if own.is_none() {
+                    step.may.push((on, band, live));
+                }
+            }
+            step.tick = Some((on, own));
+            self.e.settle_ft_drive(keyed);
+            let here = self.e.drive_place();
+            self.run.take_if(|(_, at, _)| *at != here);
+            self.log += &format!(
+                "tick{} ({}); ",
+                ["", " keyed"][keyed as usize],
+                drive(&self.e)
+            );
+            self.judge(&was, &step);
+        }
+
+        /// The Drive of radio `id` was saved: what came before no longer counts.
+        fn saved(&mut self, id: u32) {
+            self.high.insert(id, 0.0);
+            for w in &mut self.windows {
+                w.before.remove(&id);
+            }
+        }
+    }
+
+    /// Every step an operator, a second window, a second radio, a restart or a bad link can take, in
+    /// random orders that are always the same ones: no Save raises anything or touches another radio,
+    /// the radio ends at or below the number saved, a Drive lowered leaves nothing remembered above it,
+    /// a level rises only where the operator picks or lands, and nothing changes while keyed.
+    ///
+    /// Two things are not promised, and not held here: a Drive lowered and never saved before Nexus
+    /// closed is forgotten (`high` starts again at a restart), and a slider command that arrives after
+    /// its own Save is the operator's pick.
+    #[test]
+    fn no_order_of_commands_leaves_anything_above_a_saved_drive() {
+        const BANDS: [(f64, &str); 5] = [
+            (14.074, "20m"),
+            (7.074, "40m"),
+            (21.074, "15m"),
+            (50.313, "6m"),
+            (28.074, "10m"),
+        ];
+        struct Rng(u64);
+        impl Rng {
+            fn n(&mut self, n: u64) -> usize {
+                self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+                let mut z = self.0;
+                z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+                z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+                ((z ^ (z >> 31)) % n) as usize
+            }
+        }
+        let mut counts: std::collections::BTreeMap<&str, u32> = Default::default();
+        let mut count = |what| *counts.entry(what).or_default() += 1;
+        let mut faults: std::collections::BTreeMap<&str, (u32, String)> = Default::default();
+        for seed in 1..=1500u64 {
+            let mut r = Rng(seed.wrapping_mul(0xD6E8_FEB8_6659_FD93));
+            let mut e = untouched_station(0.5);
+            let a = e.settings.active_radio;
+            let b = e.add_radio();
+            for p in &mut e.settings.radios {
+                p.ft_drive.clear();
+                for (_, band) in &BANDS[..4] {
+                    let level = r.n(20) as f32 / 20.0;
+                    match r.n(4) {
+                        0 | 1 => p.remember_ft_drive(band, "FT8", level),
+                        2 => p.land_ft_drive(band, level),
+                        _ => {}
+                    }
+                }
+            }
+            let window = Window {
+                form: None,
+                radio: a,
+                left: 0.0,
+                shown: 0.5,
+                before: Default::default(),
+            };
+            let mut o = Order {
+                e,
+                windows: [window.clone(), window.clone(), window],
+                high: [(a, 0.0), (b, 0.0)].into(),
+                run: None,
+                on_the_way: Vec::new(),
+                dialled: None,
+                forms: 0,
+                log: String::new(),
+                faults: Vec::new(),
+            };
+            for _ in 0..40 {
+                let level = r.n(20) as f32 / 20.0;
+                let on = o.e.settings.active_radio;
+                let other = if on == a { b } else { a };
+                let w = r.n(3);
+                let (was, live) = (held(&o.e), drive(&o.e));
+                let mut step = Step::default();
+                match r.n(38) {
+                    0..=9 => {
+                        let sent = o.slide(w, level);
+                        match r.n(9) {
+                            0 => {
+                                count("moves lost");
+                                o.log += &format!("form {} ->{level} LOST; ", sent.form);
+                            }
+                            1 => {
+                                count("moves late");
+                                o.log += &format!("form {} ->{level} on its way; ", sent.form);
+                                o.on_the_way.push(sent);
+                            }
+                            2 => {
+                                count("moves doubled");
+                                o.deliver(&sent);
+                                o.deliver(&sent);
+                            }
+                            _ => o.deliver(&sent),
+                        }
+                    }
+                    10 | 11 if !o.on_the_way.is_empty() => {
+                        let sent = o.on_the_way.remove(r.n(o.on_the_way.len() as u64));
+                        o.log += "late: ";
+                        o.deliver(&sent);
+                    }
+                    10..=13 => {
+                        step.may = o.pick(level);
+                        o.e.set_tx_level(level);
+                        o.run = None;
+                        o.log += &format!("cockpit {level}; ");
+                        o.judge(&was, &step);
+                    }
+                    14..=17 => {
+                        let (mhz, band) = BANDS[r.n(5)];
+                        qsy(&mut o.e, mhz, band);
+                        o.log += &format!("{band}; ");
+                        o.judge(&was, &step);
+                    }
+                    18..=20 => {
+                        o.e.set_tier([Tier::Ft8, Tier::Ft4, Tier::Js8][r.n(3)]);
+                        let screens = [OperatingMode::Digital, OperatingMode::Phone];
+                        o.e.settings.operating_mode = screens[r.n(3) / 2];
+                        let s = &o.e.settings;
+                        o.log += &format!("{:?} {:?}; ", s.operating_mode, o.e.app.tier());
+                        o.judge(&was, &step);
+                    }
+                    21 | 22 => {
+                        let last = &o.e.settings.radios.iter().find(|p| p.id == other);
+                        let last = last.unwrap().last_band.clone();
+                        let band = o.dialled.take().map_or(last, str::to_string);
+                        o.e.set_active_radio(other);
+                        assert_eq!(o.e.settings.active_radio, other, "premise: switched");
+                        if !band.is_empty() {
+                            assert_eq!(o.e.settings.band, band, "premise: where it was left");
+                        }
+                        // The loop watches only the radio not in use.
+                        o.e.forget_radio_live(other);
+                        o.log += &format!("radio {other}; ");
+                        o.judge(&was, &step);
+                        // Settings reads itself again; now and then a move or a Save is quicker.
+                        if r.n(4) != 0 {
+                            o.windows = std::array::from_fn(|_| o.window());
+                        }
+                    }
+                    23 | 24 => {
+                        o.windows[w] = o.window();
+                        o.log += &format!("window {w} closed; ");
+                    }
+                    25 => {
+                        let json = serde_json::to_string(o.e.settings()).unwrap();
+                        let mut s: Settings = serde_json::from_str(&json).unwrap();
+                        s.operating_mode = OperatingMode::Digital;
+                        o.e = Engine::with_settings(s);
+                        o.e.set_tier(Tier::Ft8);
+                        o.run = None;
+                        o.dialled = None;
+                        o.on_the_way.clear();
+                        o.high = [(a, 0.0), (b, 0.0)].into();
+                        let kept = r.n(2) == 0;
+                        if !kept {
+                            o.windows = std::array::from_fn(|_| o.window());
+                        }
+                        o.log += &format!("restart, windows open: {kept}; ");
+                        o.judge(&was, &step);
+                    }
+                    26 | 27 => {
+                        let id = if r.n(3) == 0 { on } else { other };
+                        let p = o.e.settings.radios.iter().find(|p| p.id == id).unwrap();
+                        let (had, last) = (p.tx_level, p.last_band.clone());
+                        let mut band = o.dialled.map_or(last, str::to_string);
+                        if id == on || band.is_empty() {
+                            band = o.e.settings.band.clone();
+                        }
+                        if level > had {
+                            step.may = o.raise(id, &band, level);
+                        }
+                        edit_drive(&mut o.e, id, level);
+                        o.log += &format!("Edit of radio {id} on {band} {had}->{level}; ");
+                        if level != had {
+                            if level < o.high[&id].max(had) {
+                                step.lowered = Some((id, level));
+                            }
+                            o.saved(id);
+                            if id == on {
+                                o.run = None;
+                            }
+                        }
+                        o.judge(&was, &step);
+                    }
+                    28 => {
+                        let mut s = o.e.settings().clone();
+                        s.tx_level = level;
+                        if r.n(2) == 0 {
+                            let (mhz, band) = BANDS[r.n(5)];
+                            s.dial_mhz = mhz;
+                            s.band = band.into();
+                        }
+                        if level > live {
+                            step.may = o.raise(on, &s.band, level);
+                        }
+                        o.log += &format!("configuration {live}->{level} {}; ", s.band);
+                        o.e.apply_settings(s);
+                        if level != live {
+                            o.run = None;
+                        }
+                        o.windows[w] = o.window();
+                        o.judge(&was, &step);
+                    }
+                    29 => {
+                        let (mhz, band) = BANDS[r.n(5)];
+                        o.e.observe_radio_freq(other, (mhz * 1e6) as u64);
+                        o.dialled = Some(band);
+                        o.log += &format!("radio {other}'s own dial to {band}; ");
+                        o.judge(&was, &step);
+                    }
+                    _ => {
+                        let Some(form) = o.windows[w].form.clone() else {
+                            continue;
+                        };
+                        let mut s = o.e.settings().clone();
+                        if r.n(4) == 0 {
+                            let (mhz, band) = BANDS[r.n(5)];
+                            s.dial_mhz = mhz;
+                            s.band = band.into();
+                            o.log += &format!("a Save with {band}; ");
+                        }
+                        o.e.apply_settings(s);
+                        o.judge(&was, &step);
+                        if r.n(2) == 0 {
+                            o.tick(false);
+                        }
+                        let mut window = o.window();
+                        std::mem::swap(&mut window, &mut o.windows[w]);
+                        // A move made while the Save's word is on its way is a new form's.
+                        if r.n(6) == 0 {
+                            count("moves during a Save");
+                            let sent = o.slide(w, r.n(20) as f32 / 20.0);
+                            o.deliver(&sent);
+                        }
+                        // The lower of where the slider was left and what the form shows.
+                        let (radio, level) = (window.radio, window.left.min(window.shown));
+                        let before = window.before.get(&radio).copied().unwrap_or(0.0);
+                        let from = before.max(o.high[&radio]);
+                        count("Saves");
+                        let ended = Some((form.clone(), o.e.drive_place(), level));
+                        let in_use = radio == o.e.settings.active_radio;
+                        if level < from || o.run != ended || !in_use {
+                            count("Saves that had to lower");
+                            step.lowered = Some((radio, level));
+                        }
+                        step.save = Some((radio, level));
+                        let was = held(&o.e);
+                        for _ in 0..1 + (r.n(5) == 0) as u32 {
+                            o.e.save_drive_edit(level, &form, radio);
+                        }
+                        o.log +=
+                            &format!("form {form} SAVED {level} on radio {radio}, from {from}; ");
+                        if step.lowered.is_none() && held(&o.e)[&radio].1 == was[&radio].1 {
+                            count("raises that moved nothing");
+                        }
+                        o.judge(&was, &step);
+                        o.saved(radio);
+                        if in_use {
+                            o.run = None;
+                        }
+                    }
+                }
+                if r.n(5) != 0 {
+                    o.tick(r.n(6) == 0);
+                }
+                // The station's report reaches a form at its own pace.
+                let live = drive(&o.e);
+                for w in &mut o.windows {
+                    if r.n(2) == 0 {
+                        w.shown = live;
+                    }
+                }
+            }
+            for (what, order) in o.faults {
+                let f = faults.entry(what).or_insert((0, order.clone()));
+                f.0 += 1;
+                if order.len() < f.1.len() {
+                    f.1 = order;
+                }
+            }
+        }
+        println!("ORDERS: {counts:?}");
+        for (what, (n, order)) in &faults {
+            println!("ORDERS: {what}: {n} times, shortest: {order}");
+        }
+        for (what, least) in [
+            ("Saves", 3000),
+            ("Saves that had to lower", 1000),
+            ("raises that moved nothing", 300),
+            ("moves lost", 300),
+            ("moves late", 300),
+            ("moves doubled", 300),
+            ("moves during a Save", 300),
+        ] {
+            let n = counts.get(what).copied().unwrap_or(0);
+            assert!(n > least, "premise: {what}: {n}");
+        }
+        assert!(faults.is_empty(), "{:?}", faults.keys());
+    }
 }

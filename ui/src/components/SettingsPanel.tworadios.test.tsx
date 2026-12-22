@@ -604,6 +604,51 @@ describe('Tx Power and RX Gain belong to the radio being edited', () => {
     expect(levels(profile(0))).toEqual(levels(IN_USE))
   })
 
+  // The cockpit turned the Drive down after the slider was let go: the form shows the lower number.
+  it('the Save names the lower of where the slider was left and what the form shows', async () => {
+    installStation([IN_USE, OTHER])
+    const { rerender } = renderPanel({ txLevel: 0.25 })
+    await openRadioTab()
+    move(txPower(), '0.8')
+    await setTxLevel(0.09)
+    rerender(panel({ txLevel: 0.09 }))
+    expect(txPower().value).toBe('0.3')
+    await save()
+    expect(told()).toEqual([[0.09, 0]])
+    // CONTROL: the form shows the higher of the two.
+    move(txPower(), '0.4')
+    rerender(panel({ txLevel: 0.64 }))
+    expect(txPower().value).toBe('0.8')
+    await save()
+    expect(told()[1]).toEqual([0.4 ** 2, 0])
+  })
+
+  it("a move made while a Save is on its way is the next Save's, under a new name", async () => {
+    installNaming()
+    renderPanel({ txLevel: 0.25 })
+    await openRadioTab()
+    let arrived = () => {}
+    api.get('saveDriveEdit').mockImplementationOnce(() => new Promise((done) => (arrived = () => done({}))))
+    move(txPower(), '0.4')
+    const first = named[0]
+    fireEvent.click(
+      screen.getAllByRole('button', { name: 'Save' }).find((b) => (b as HTMLButtonElement).type === 'submit')!,
+    )
+    await waitFor(() => expect(told()).toEqual([[0.4 ** 2, 0]]))
+    named = []
+    move(txPower(), '0.6')
+    const second = named[0]
+    expect(second).toBeTruthy()
+    expect(second).not.toBe(first)
+    arrived()
+    await waitFor(() => expect(document.querySelector('.settings-ok')?.textContent).toBe('Saved'))
+    await save()
+    expect(api.get('saveDriveEdit').mock.calls.map(([level, form]) => [level, form])).toEqual([
+      [0.4 ** 2, first],
+      [0.6 ** 2, second],
+    ])
+  })
+
   it('a Drive moved before a named configuration was loaded is not told at the next Save', async () => {
     localStorage.setItem('nexus.profiles', JSON.stringify([{ name: 'Home', settings: { ...defaultSettings, txLevel: 0.64 } }]))
     try {
