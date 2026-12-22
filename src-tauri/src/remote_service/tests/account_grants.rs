@@ -3791,11 +3791,26 @@ async fn with_no_list_heard_a_paired_computer_is_removed_on_both_roads_and_the_s
     )
     .await;
     assert_eq!(pinned(&service), vec![COMPUTER_ID.to_string()], "premise");
+    // The vault writer keeps the pin on a thread of its own: a restart before it lands finds none.
+    let kept = || {
+        vault
+            .pins()
+            .unwrap()
+            .is_some_and(|p| p.keys.contains_key(COMPUTER_ID))
+    };
+    for _ in 0..250 {
+        if kept() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(kept(), "premise: the first run's pin was remembered");
     drop(service);
     cloud.refusing.store(true, Ordering::SeqCst);
     let service = relaunched(&cloud, &vault, &store, &scratch, fixture_now);
-    eventually(&service, "the book read", |s| {
-        s.lan.as_ref().is_some_and(|lan| lan.devices.len() == 1)
+    // The book and the pairing, its pins with it, are read on threads of their own.
+    eventually(&service, "the book and the pairing read", |s| {
+        s.station_id.is_some() && s.lan.as_ref().is_some_and(|lan| lan.devices.len() == 1)
     })
     .await;
     assert_eq!(pinned(&service), vec![COMPUTER_ID.to_string()], "premise");
