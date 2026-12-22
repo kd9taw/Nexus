@@ -3223,6 +3223,7 @@ async fn a_restrict_the_store_refused_then_allowed_again_frees_nothing_after_a_r
     let vault = owned_vault(&cloud.origin, Vec::new());
     let service = allowed(&cloud, &vault).await;
     vault.refusing.lock().unwrap().insert("waivers");
+    let before = vault.written.lock().unwrap().len();
     for allow in [false, true] {
         service
             .action(Action::StationPermission {
@@ -3234,16 +3235,21 @@ async fn a_restrict_the_store_refused_then_allowed_again_frees_nothing_after_a_r
     }
     assert!(held_at(&service, past_the_window()), "premise: held now");
     // Until the writer has written the allow: the state removed, or (as it was) saved with control.
+    // Written since: the control kept before the restrict reads the same.
+    let written = || {
+        vault.written.lock().unwrap()[before..].contains(&"state")
+            && vault
+                .state()
+                .unwrap()
+                .is_none_or(|s| s.grants.iter().any(|g| g.control))
+    };
     for _ in 0..100 {
-        if vault
-            .state()
-            .unwrap()
-            .is_none_or(|s| s.grants.iter().any(|g| g.control))
-        {
+        if written() {
             break;
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
+    assert!(written(), "premise: the allow was written");
     drop(service);
     vault.refusing.lock().unwrap().clear();
     assert!(
