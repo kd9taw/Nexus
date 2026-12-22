@@ -16,6 +16,7 @@ pub(crate) mod log_tests;
 pub(crate) mod operations;
 /// The shack PC's two identifiers, hashed, sent when approving a station may start a trial.
 mod pc_identity;
+mod removals;
 /// The station's own signing key, which signs its stream answers (security review S3-M1).
 mod station_key;
 #[cfg(test)]
@@ -142,9 +143,12 @@ pub struct AccountStatus {
     /// station grants nothing on a sign-in (`account::GRANTS_ON_SIGN_IN`). Each is shown with the
     /// prompt a device added at the station gets.
     unconfirmed: BTreeMap<String, &'static str>,
-    /// Devices removed here while the service could not be reached: out at the station already,
-    /// and told to the service before the station's next list.
+    /// Devices removed here that the service has not heard of yet: out at the station already, and
+    /// told to the service before the station's next list ([`removals::Removals`], from the press).
     removals: Vec<String>,
+    /// That list does not read, so no browser is given its station control back: read again before
+    /// each list, until the operator starts a new one ([`Action::RenewRemovals`]).
+    waiting_removals_unreadable: bool,
     /// The people invited to this station, as it keeps them: each address as the service matches
     /// it, and a role.
     people: Vec<tempo_client::account::Invite>,
@@ -493,6 +497,10 @@ pub enum Action {
         #[serde(rename = "deviceId")]
         device_id: String,
     },
+    /// The removals waiting for the service do not read, and the operator was told so on the card:
+    /// start a new list, of what was removed in this run. Read once more first. No station control
+    /// held back meanwhile is given back by it.
+    RenewRemovals {},
 }
 /// ⛔ Where a press on the shack's Remote settings came from. A streamed operator drives the
 /// shack's own window: their clicks and keys arrive as DOM events that the page's stream-input
@@ -542,6 +550,7 @@ impl Action {
             | Action::Invite { .. }
             | Action::Uninvite { .. }
             | Action::DismissAdded { .. }
+            | Action::RenewRemovals {}
             | Action::AllowTransmit { .. } => false,
         }
     }
@@ -623,6 +632,8 @@ enum Write {
     /// The shack's waivers' own entry.
     SaveWaivers(vault::Waivers),
     RemoveWaivers,
+    /// The removals the service has not heard, as they are kept when it is written.
+    Removals(Arc<removals::Removals>),
     /// Nothing to write: answered once every write asked for before it has been tried
     /// ([`Service::saved`]).
     Saved(std::sync::mpsc::Sender<()>),
@@ -896,6 +907,8 @@ struct Control {
     /// What a computer enrolling on the LAN by its own sign-in is checked against, armed by the
     /// controller while the station is bound to its owner ([`Controller::arm_enrolment`]).
     enrolment: Arc<lan::enrol::Enrolment>,
+    /// The removals made here that the service has not heard yet.
+    removals: Arc<removals::Removals>,
 }
 impl Control {
     fn stop(&mut self) {
@@ -915,6 +928,16 @@ impl Control {
         self.stop();
         self.enabled = true;
         self.hosted.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+    /// Remove pressed at the shack: the removal kept, its write asked for, and the device's access
+    /// ended, all in this one hold of the lock and before anything waits. The write is asked for
+    /// first, so the store never reads as if the access had ended with nothing said of why.
+    fn remove(&mut self, device_id: &str) {
+        self.removals.removed(device_id);
+        if let Some(writer) = &self.vault_writer {
+            let _ = writer.send(Write::Removals(self.removals.clone()));
+        }
+        self.revoke_browser(device_id);
     }
     /// Removing one device's approval at the shack ends that device's grants at once (a lease it
     /// holds with them), remembered and live, and its pin; every other device keeps its own
@@ -1531,9 +1554,11 @@ impl Service {
         let hold_source = operations.clone();
         tempo_app::engine::engine_lock(&engine)
             .set_remote_tx_hold_source(Arc::new(move |now| hold_source.current_transmit_hold(now)));
+        let removals = Arc::new(removals::Removals::kept_in(accounts.vault.clone()));
         let control = Arc::new(Mutex::new(Control {
             operations,
             vault_writer,
+            removals: removals.clone(),
             enrolment: Arc::new(lan::enrol::Enrolment::kept_in(
                 accounts.vault.clone(),
                 accounts.now_s,
@@ -1587,7 +1612,7 @@ impl Service {
                             accounts,
                             signing: None,
                             staged: None,
-                            removals: Some(Vec::new()),
+                            removals,
                             uninvites: Some(Vec::new()),
                         }
                         .run(receiver),
@@ -1613,10 +1638,12 @@ impl Service {
         let asked = loop {
             match self.control.try_lock() {
                 Ok(control) => {
-                    break control
-                        .vault_writer
-                        .as_ref()
-                        .is_some_and(|writer| writer.send(Write::Saved(done)).is_ok())
+                    break control.vault_writer.as_ref().is_some_and(|writer| {
+                        // One the controller is writing, or the store refused before, is this
+                        // wait's too.
+                        let _ = writer.send(Write::Removals(control.removals.clone()));
+                        writer.send(Write::Saved(done)).is_ok()
+                    });
                 }
                 Err(std::sync::TryLockError::WouldBlock) if std::time::Instant::now() < until => {
                     std::thread::sleep(std::time::Duration::from_millis(5));
@@ -1641,6 +1668,8 @@ impl Service {
         status.controller = operations["controller"].as_str().map(str::to_string);
         status.station_permissions =
             serde_json::from_value(operations["controlDevices"].clone()).unwrap_or_default();
+        status.account.removals = control.removals.waiting();
+        status.account.waiting_removals_unreadable = control.removals.unread();
         status.pinned_devices = status
             .devices
             .iter()
@@ -1658,7 +1687,7 @@ impl Service {
                     &control,
                     d,
                     control.holds_control(&d.id, &status.station_permissions),
-                    status.account.removals.contains(&d.id),
+                    control.removals.held_back(&d.id),
                     status.account.unconfirmed.contains_key(&d.id),
                 )
             })
@@ -1726,8 +1755,9 @@ impl Service {
                         .iter()
                         .find(|d| d.id == *device_id && d.approved == 1 && d.kind == Kind::Browser)
                         .filter(|_| control.enabled)
-                        // Removed here and the service not told yet: only Approve gives it back.
-                        .filter(|d| !status.account.removals.contains(&d.id))
+                        // Removed here and the service not told yet, or that may be so: only
+                        // Approve gives it back.
+                        .filter(|d| !control.removals.held_back(&d.id))
                     else {
                         return Err("accessDenied");
                     };
@@ -1735,7 +1765,14 @@ impl Service {
                 }
                 // The restrict switch: it allows or revokes station control for one browser, live
                 // first, and the record follows only what took effect.
+                if !*allow {
+                    // An Approve already on its way does not give it back.
+                    control.removals.restricted(device_id);
+                }
                 control.operations.permit_station(device_id, *allow)?;
+                if *allow {
+                    control.removals.control_given(device_id);
+                }
                 control.remember(Persist::Browser {
                     device_id: device_id.clone(),
                     approval,
@@ -1822,6 +1859,7 @@ impl Service {
                     // road, pin and listing gone, the service told. Only its LAN book entry is
                     // spared, and there only its operating goes: its logging stays.
                     let mut roads = self.roads(Road::Lan(device_id))?;
+                    self.remove(&roads);
                     let on_lan = std::mem::take(&mut roads.lan);
                     // In Remove's order: its keys kept as removed first, so no proof signed before
                     // brings it back; then its control on this network released at once, before
@@ -1844,7 +1882,7 @@ impl Service {
                     .await
                     .map_err(|_| "serviceUnavailable")
                     .and_then(|out| out);
-                    let ended = self.end_roads(&roads).await;
+                    let ended = self.end_kept(&roads).await;
                     out?;
                     ended?;
                     return self.status();
@@ -1953,18 +1991,32 @@ impl Service {
         });
         Ok(control.roads(devices.as_deref(), &book, start))
     }
-    /// Ends every road in `roads`. Its keys are kept as removed first, before any road ends
-    /// (`lan::enrol::Enrolment::remove`): from then on nothing is granted again on a proof signed
-    /// before, on either road, and a listing still approved at the service is taken out at its next
-    /// list even if the service is never told here ([`Controller::end_removed`],
-    /// [`Controller::vouch`]). Then out at the station:
-    /// each listed id's station control, pin, waiver and place on the room's tunnel at once, then
-    /// each LAN id out of the book. Then the service is told of each listed id, or the removal kept
-    /// for it ([`Controller::queue_removal`]). FAIL CLOSED: every road is ended whatever another
-    /// answers, so a failure leaves less access, never more, and the first failure is what the
-    /// shack is shown; with none, `removeElsewhere` when the other list may hold it under a link
-    /// the station does not keep.
+    /// Keeps the removal of each listed device in `roads` and ends its access ([`Control::remove`]),
+    /// now: every one of them, whatever the rest of the Remove still waits for.
+    fn remove(&self, roads: &Roads) {
+        if let Ok(mut control) = self.control.lock() {
+            for id in &roads.listed {
+                control.remove(id);
+            }
+        }
+    }
+    /// Ends every road in `roads`. Each listed id's removal is kept, and its station control, pin,
+    /// waiver and place on the room's tunnel ended, before anything waits ([`Service::remove`]):
+    /// meanwhile no proof grants it again. Then its keys are kept as removed, before its road on
+    /// this network ends (`lan::enrol::Enrolment::remove`): from then on nothing is granted again
+    /// on a proof signed before, on either road, and a listing still approved at the service is
+    /// taken out at its next list even if the service is never told here
+    /// ([`Controller::end_removed`], [`Controller::vouch`]). Then each LAN id out of the book, and
+    /// the service is told of each listed id; one it does not hear waits. FAIL CLOSED: every road
+    /// is ended whatever another answers, so a failure leaves less access, never more, and the
+    /// first failure is what the shack is shown; with none, `removeElsewhere` when the other list
+    /// may hold it under a link the station does not keep.
     async fn end_roads(&self, roads: &Roads) -> Result<(), &'static str> {
+        self.remove(roads);
+        self.end_kept(roads).await
+    }
+    /// [`Service::end_roads`], its removals kept already ([`Service::remove`]).
+    async fn end_kept(&self, roads: &Roads) -> Result<(), &'static str> {
         let enrolment = self
             .control
             .lock()
@@ -1980,11 +2032,6 @@ impl Service {
             Err(error) => Err(error),
         };
         let mut failed = kept.err();
-        if let Ok(mut control) = self.control.lock() {
-            for id in &roads.listed {
-                control.revoke_browser(id);
-            }
-        }
         let lan = match roads.lan.is_empty() {
             true => None,
             false => self.lan().unwrap_or_else(|error| {
@@ -2031,14 +2078,6 @@ impl Service {
         let (reply, response) = oneshot::channel();
         {
             let mut control = self.control.lock().map_err(|_| "serviceUnavailable")?;
-            if let Action::Device {
-                approve: false,
-                device_id,
-                ..
-            } = &action
-            {
-                control.revoke_browser(device_id);
-            }
             if matches!(
                 action,
                 Action::Disable {} | Action::Forget {} | Action::Cancel {}
@@ -2062,6 +2101,14 @@ impl Service {
                 // grants remembered for still-approved browsers come back once the service lists
                 // them (see `Controller::apply_restore`). "On" itself is remembered by the
                 // controller, once the connection has actually started.
+            }
+            if let Action::Device {
+                approve: true,
+                device_id,
+                ..
+            } = &action
+            {
+                control.removals.approving(device_id);
             }
             permit.send((
                 action,
@@ -2134,10 +2181,8 @@ struct Controller {
     accounts: Accounts,
     signing: Option<Signing>,
     staged: Option<Staged>,
-    /// The removals made here that the service has not heard yet ([`Controller::queue_removal`]).
-    /// `None` when they could not be read: then no device is granted on its proof, since one of
-    /// them may have been removed here.
-    removals: Option<Vec<String>>,
+    /// The removals made here that the service has not heard yet: `Control`'s own.
+    removals: Arc<removals::Removals>,
     /// The invitations taken back here that the service has not heard yet, each address as it was
     /// typed ([`Controller::queue_uninvite`]). `None` when they could not be read.
     uninvites: Option<Vec<String>>,
@@ -2286,17 +2331,12 @@ impl Controller {
     /// that says off all leave it off.
     async fn resume(&mut self, binding: Binding) {
         self.arm_enrolment();
-        self.removals = match self.accounts.vault.revokes() {
-            Ok(Some(kept)) if kept.station_id == binding.station_id => Some(kept.devices),
-            Ok(_) => Some(Vec::new()),
-            Err(_) => None,
-        };
+        self.removals.read(&binding.station_id);
         self.uninvites = match self.accounts.vault.uninvites() {
             Ok(Some(kept)) if kept.station_id == binding.station_id => Some(kept.people),
             Ok(_) => Some(Vec::new()),
             Err(_) => None,
         };
-        self.reflect_removals();
         self.reflect_people();
         // The transmit windows kept for the sign-in devices the service had confirmed it notified
         // their owner about, and for those the station held (`keep_notified`), so a restart does
@@ -2337,14 +2377,6 @@ impl Controller {
                 return;
             }
         };
-        // With the removals unreadable any of these may be a browser removed here, so none is given
-        // back its station control: Approve at the shack is what gives it.
-        let remembered = remembered.map(|mut state| {
-            if self.removals.is_none() {
-                state.grants.clear();
-            }
-            state
-        });
         // A5: the pins, from their own entry. One that is locked, unreadable or out of shape pins
         // nothing: every browser is then approved again at the radio before it streams.
         let pins = self.vault.pins().ok().flatten().filter(|p| {
@@ -2366,11 +2398,7 @@ impl Controller {
                 && w.devices.iter().all(|id| identifier(id))
         });
         let waivers = waivers.map(|mut w| {
-            w.devices.retain(|id| {
-                self.removals
-                    .as_ref()
-                    .is_some_and(|removals| !removals.contains(id))
-            });
+            w.devices.retain(|id| !self.removals.held_back(id));
             w
         });
         // S3-M1: this pairing's signing key, made here once for a pairing from before it existed.
@@ -2397,8 +2425,8 @@ impl Controller {
             // whose save was lost still names the browser, and the service still lists its approval,
             // so nothing else would keep the two from giving it back. The store's record is put
             // right with it.
-            for device_id in self.removals.iter().flatten() {
-                control.revoke_browser(device_id);
+            for device_id in self.removals.waiting() {
+                control.revoke_browser(&device_id);
             }
             if enabled {
                 control.start();
@@ -2459,10 +2487,20 @@ impl Controller {
     /// approval (`Approval::holds`: the same generation, so a renewal on use still matches), under the
     /// epoch captured when Remote came on. The grants are read from the record now, under the lock, so
     /// a revocation made while the list was on its way is honoured. Nothing restored arms anything.
+    /// ⛔ Not while the removals waiting for the service are unread: any of these may be a browser
+    /// removed here, so all wait for a list with them read ([`Controller::read_removals`]), or for
+    /// the operator to start a new one.
     fn apply_restore(&mut self, devices: &[Device]) {
-        let Some(restore) = self.restore.take() else {
+        let Some(mut restore) = self.restore.take() else {
             return;
         };
+        if self.removals.unread() {
+            restore.attempts = restore.attempts.saturating_add(1).min(5);
+            restore.at =
+                tokio::time::Instant::now() + std::time::Duration::from_secs(1 << restore.attempts);
+            self.restore = Some(restore);
+            return;
+        }
         let now = now_ms();
         let approvals: Vec<(String, Approval)> = devices
             .iter()
@@ -2519,30 +2557,44 @@ impl Controller {
     /// removal it no longer lists as approved is one it has heard.
     async fn list(&mut self) -> Result<Vec<Device>, &'static str> {
         self.send_uninvites().await;
+        self.read_removals();
         self.send_removals().await;
         let devices = self.devices().await?;
         let now = now_ms();
-        if let Some(removals) = &self.removals {
-            let heard: Vec<String> = removals
+        for id in self.removals.waiting() {
+            if !devices
                 .iter()
-                .filter(|id| {
-                    !devices
-                        .iter()
-                        .any(|d| d.id == **id && d.approved == 1 && d.expires_at > now)
-                })
-                .cloned()
-                .collect();
-            if !heard.is_empty() {
-                // A store that will not keep the shorter list leaves it held here for this run.
-                let _ = self.keep_removals(|removals| removals.retain(|id| !heard.contains(id)));
+                .any(|d| d.id == id && d.approved == 1 && d.expires_at > now)
+            {
+                self.removals.heard(&id);
             }
         }
+        // One the store will not take is tried again at the next list.
+        let _ = self.removals.save();
         self.end_removed(&devices);
         Ok(devices)
     }
+    /// The removals waiting for the service read again, while they have not been: each one's access
+    /// is taken, as at a launch, before a list can give anything back. Blocks on the store.
+    fn read_removals(&self) {
+        if !self.removals.unread() {
+            return;
+        }
+        let station_id = match &self.binding {
+            Some(binding) => &binding.station_id,
+            None => return,
+        };
+        let waiting = self.removals.read(station_id);
+        if let Ok(mut control) = self.control.lock() {
+            for id in waiting {
+                control.revoke_browser(&id);
+            }
+        }
+        let _ = self.removals.save();
+    }
     /// Each device listed as approved whose key was removed at the shack (`lan::enrol::Enrolment::
     /// remove`) and that is still pinned here, or listed with no proof, ended at once and its
-    /// removal kept for the service ([`Controller::queue_removal`]): a removal the service was never
+    /// removal kept for the service ([`removals::Removals`]): a removal the service was never
     /// told of, or pressed before this station had a list to find it in, is not lost. Before the
     /// list is taken in, so nothing is granted on it meanwhile. One listed with a proof and not
     /// pinned is [`Controller::vouch`]'s: it comes back on a proof signed after its removal. With
@@ -2566,23 +2618,25 @@ impl Controller {
                     .map(|d| d.id.clone())
                     .collect();
                 for id in &gone {
+                    self.removals.found(id);
                     control.revoke_browser(id);
                 }
                 gone
             }
             Err(_) => Vec::new(),
         };
-        for id in gone {
-            let _ = self.queue_removal(id);
+        if !gone.is_empty() {
+            let _ = self.removals.save();
         }
     }
     /// Tells the service of each removal it has not heard, in order, until one cannot be sent. Each
     /// waits until a list no longer names it approved ([`Controller::list`]), whatever is answered
     /// here: one the service refused still stands at the shack.
     async fn send_removals(&mut self) {
-        let Some(waiting) = self.removals.clone().filter(|w| !w.is_empty()) else {
+        let waiting = self.removals.waiting();
+        if waiting.is_empty() {
             return;
-        };
+        }
         let Ok((binding, token)) = self.bound() else {
             return;
         };
@@ -2639,19 +2693,6 @@ impl Controller {
             people: people.clone(),
         })
     }
-    /// A removal made here that the service has not heard: kept, so it is sent before the next list
-    /// and nothing gives the device its access back meanwhile, not its proof, a record read at a
-    /// launch or the control switch. Only Approve at the shack does.
-    fn queue_removal(&mut self, device_id: String) -> Result<(), &'static str> {
-        if self.removals.is_none() {
-            return Err("credentialStoreUnavailable");
-        }
-        self.keep_removals(|removals| {
-            if !removals.contains(&device_id) {
-                removals.push(device_id);
-            }
-        })
-    }
     /// Takes the computers of the guest with `mailbox` (as `tempo_client::account::mailbox` gives
     /// it) out of the LAN book, each as a Remove at the shack takes it, its key kept as removed
     /// first (`lan::enrol::Enrolment::guests`, which names too every guest's computer kept with no
@@ -2693,22 +2734,6 @@ impl Controller {
         }
         (others, out)
     }
-    /// Changes the removals waiting, and keeps them in the store. One the store will not keep is
-    /// still held here for this run.
-    fn keep_removals(&mut self, change: impl FnOnce(&mut Vec<String>)) -> Result<(), &'static str> {
-        let (Some(removals), Some(binding)) = (self.removals.as_mut(), self.binding.as_ref())
-        else {
-            return Err("stationNotPaired");
-        };
-        change(removals);
-        let kept = vault::Revokes {
-            station_id: binding.station_id.clone(),
-            devices: removals.clone(),
-        };
-        let saved = self.accounts.vault.save_revokes(&kept);
-        self.reflect_removals();
-        saved
-    }
     /// Changes the people invited to this station, and keeps them in the store, before anything
     /// takes them in: an entry that does not read is never written over.
     fn keep_people(
@@ -2746,11 +2771,6 @@ impl Controller {
             .unwrap_or_default();
         if let Ok(mut status) = self.status.lock() {
             status.account.people = people;
-        }
-    }
-    fn reflect_removals(&self) {
-        if let Ok(mut status) = self.status.lock() {
-            status.account.removals = self.removals.clone().unwrap_or_default();
         }
     }
     async fn devices(&self) -> Result<Vec<Device>, &'static str> {
@@ -2889,18 +2909,24 @@ impl Controller {
         if control.generation != generation || control.operations.epoch() != epoch {
             return Ok(());
         }
+        // Removed here since this Approve was pressed: the later press stands, and the service is
+        // told of it. Station control taken since stays taken.
+        if control.removals.removed_since(&device_id) {
+            return Ok(());
+        }
+        let controls = !control.removals.control_taken(&device_id);
         // A computer (the native client) is granted nothing on the relay's lanes: it never reaches
         // them. Its approval is its pin, below, which
         // the tunnel through the room checks. A browser is granted only if it was shown as one.
         let browser = as_shown && device.kind == Kind::Browser;
-        if control.enabled && browser {
+        if control.enabled && browser && controls {
             control.operations.permit_station(&device_id, true)?;
         }
         if browser {
             control.remember(Persist::Browser {
                 device_id: device_id.clone(),
                 approval: Some(approval),
-                control: Some(true),
+                control: Some(controls),
             });
         }
         control.remember(Persist::Listed(approved));
@@ -2933,18 +2959,13 @@ impl Controller {
         (generation, epoch): (u64, u64),
     ) -> Result<(), &'static str> {
         let now = now_ms();
-        // Removals unreadable: none can be ruled out, so nothing is waived.
-        let removed = self
-            .removals
-            .as_ref()
-            .is_none_or(|removals| removals.iter().any(|id| id == device_id));
         let signed_in = devices.iter().any(|d| {
             d.id == device_id
                 && d.added_by.as_deref() == Some("account")
                 && d.approved == 1
                 && d.expires_at > now
         });
-        if removed || !signed_in {
+        if !signed_in {
             return Err("notSignInDevice");
         }
         let unconfirmed = self
@@ -2958,6 +2979,8 @@ impl Controller {
         if control.generation != generation || control.operations.epoch() != epoch {
             return Ok(());
         }
+        // Removals unreadable: none can be ruled out, so nothing is waived.
+        let removed = control.removals.held_back(device_id);
         // Granted station control now, as the status reads it: unknown while the authority is busy.
         let operations = control.operations.local_status();
         let granted: Vec<String> = serde_json::from_value(
@@ -3066,6 +3089,7 @@ impl Controller {
             pkcs8: staged.pkcs8.clone(),
         })?;
         self.vault.save(&binding, &staged.credential)?;
+        self.removals.paired(Some(&binding.station_id));
         let key = station_key::Signer::restore(&staged.pkcs8).map(Arc::new);
         let identity = tunnel_identity(&staged.pkcs8, &binding);
         self.staged = None;
@@ -3079,9 +3103,7 @@ impl Controller {
         // The new pairing replaced any moved one in the store.
         self.moved = None;
         self.pending = None;
-        self.removals = Some(Vec::new());
         self.uninvites = Some(Vec::new());
-        self.reflect_removals();
         self.reflect_people();
         self.arm_enrolment();
         self.reflect("disabled");
@@ -3185,7 +3207,7 @@ impl Controller {
     ///
     /// A device whose key, or the LAN key its proof names, was removed at the shack
     /// (`lan::enrol::Enrolment::remove`) is granted nothing on a proof signed by then, and its
-    /// removal is kept for the service ([`Controller::queue_removal`]), as one still pinned here is
+    /// removal is kept for the service ([`removals::Removals`]), as one still pinned here is
     /// ([`Controller::end_removed`]). One that comes back on a proof signed after is granted as any
     /// new sign-in, and its key is no longer removed. Each proof that holds keeps the link between
     /// its two keys (`lan::enrol::tie_vouched`), and so does a pinned device's whose link was never
@@ -3219,11 +3241,7 @@ impl Controller {
             // removed here; with the removals unreadable, none does.
             let waivable = signed_in
                 .iter()
-                .filter(|d| {
-                    self.removals
-                        .as_ref()
-                        .is_some_and(|removals| !removals.contains(&d.id))
-                })
+                .filter(|d| !self.removals.held_back(&d.id))
                 .map(|d| d.id.clone())
                 .collect();
             control.operations.set_signin_devices(signin);
@@ -3258,11 +3276,7 @@ impl Controller {
                         .is_none_or(|pin| control.remembered.pins.get(&d.id) != Some(&pin))
                 })
                 // Removed here, and the service not told yet: never granted again meanwhile.
-                .filter(|d| {
-                    self.removals
-                        .as_ref()
-                        .is_none_or(|removals| !removals.contains(&d.id))
-                })
+                .filter(|d| !self.removals.waits(&d.id))
                 .collect()
         };
         let mut unconfirmed = BTreeMap::new();
@@ -3277,7 +3291,7 @@ impl Controller {
                 .map(|b| b.station_id.clone())
                 .unwrap_or_default();
             let results = match &self.accounts.service {
-                _ if self.removals.is_none() || removed.is_none() => rows
+                _ if self.removals.unread() || removed.is_none() => rows
                     .iter()
                     .map(|_| Err("credentialStoreUnavailable"))
                     .collect(),
@@ -3309,7 +3323,8 @@ impl Controller {
                             )
                         }) =>
                     {
-                        let _ = self.queue_removal(device.id.clone());
+                        self.removals.found(&device.id);
+                        let _ = self.removals.save();
                         continue;
                     }
                     // Signed by a removal no longer kept by key (`lan::enrol::floored`): refused,
@@ -3452,7 +3467,7 @@ impl Controller {
                 })
                 .collect()
         };
-        if untied.is_empty() || self.removals.is_none() {
+        if untied.is_empty() || self.removals.unread() {
             return;
         }
         let rows: Vec<serde_json::Value> = untied.iter().map(|d| d.proof_row()).collect();
@@ -3491,7 +3506,7 @@ impl Controller {
                             .into_iter()
                             .filter(|d| listed.iter().any(|l| &l.id == d)),
                     )
-                    .filter(|d| self.removals.as_ref().is_some_and(|r| !r.contains(d)))
+                    .filter(|d| !self.removals.held_back(d))
                     .collect();
                 control
                     .operations
@@ -3551,6 +3566,10 @@ impl Controller {
         }
         let mut control = self.control.lock().map_err(|_| "serviceUnavailable")?;
         if control.generation != generation || control.operations.epoch() != epoch {
+            return Ok(false);
+        }
+        // Removed here while its proof was being checked.
+        if control.removals.held_back(&device.id) {
             return Ok(false);
         }
         // ⛔ A 15-MINUTE TRANSMIT HOLD (the 2026-10-23 sign-in decision): a device whose control came
@@ -3950,6 +3969,7 @@ impl Controller {
                     return Err("invalidResponse");
                 }
                 self.vault.save(&binding, &token)?;
+                self.removals.paired(Some(&binding.station_id));
                 // S3-M1: a new pairing is a new station, with a signing key of its own.
                 let (key, identity) = self.new_station_key(&binding);
                 // One approval: the service approved the browser that confirmed this pairing along
@@ -4194,9 +4214,8 @@ impl Controller {
                     control.remember(Persist::Removed);
                 }
                 self.binding = None;
-                self.removals = Some(Vec::new());
+                self.removals.paired(None);
                 self.uninvites = Some(Vec::new());
-                self.reflect_removals();
                 self.reflect_people();
                 self.arm_enrolment();
                 self.pending = None;
@@ -4213,21 +4232,26 @@ impl Controller {
                 }
                 let mut kept = Ok(());
                 if !approve {
-                    // Waiting from before the service is asked until it answers, so neither a quit
-                    // meanwhile nor a refusal loses it.
-                    kept = self.queue_removal(device_id.clone());
-                    // Taken when the press was made (`Service::action`); taken again here, after
-                    // any approval of this device that was already on its way when it was made,
-                    // so that approval cannot hand the grants back.
-                    if let Ok(mut control) = self.control.lock() {
-                        control.revoke_browser(&device_id);
+                    // Kept, and its access ended, at the press (`Control::remove`). Heard since, by
+                    // a list: nothing is left to ask, and an Approve pressed after it stands.
+                    if !self.removals.waits(&device_id) {
+                        return Ok(());
                     }
+                    // In the store before the service is asked, or why not.
+                    kept = self.removals.save();
+                } else if self.removals.removed_since(&device_id) {
+                    // Removed here after this Approve was pressed: the later press stands.
+                    return Ok(());
                 } else if let Some(shown) = &key {
                     // Approved at the shack: the key shown is the operator's again, if it was
                     // removed here before, so the list that grants it does not end it.
                     let enrolment = self.control.lock().ok().map(|c| c.enrolment.clone());
                     if let Some(enrolment) = enrolment {
                         let _ = enrolment.unremove(std::slice::from_ref(shown));
+                        // A Remove pressed while that was written: its key is removed again.
+                        if kind != Some(Kind::Browser) && self.removals.removed_since(&device_id) {
+                            let _ = enrolment.remove(std::slice::from_ref(shown));
+                        }
                     }
                 }
                 let (binding, token) = self.bound()?;
@@ -4253,11 +4277,7 @@ impl Controller {
                     // The service has ended this station for good (pairing again makes another), and
                     // every device's access with it: nothing is left to tell it.
                     Err("stationRevoked") if !approve => {
-                        if self.removals.is_some() {
-                            self.removals = Some(Vec::new());
-                            let _ = self.accounts.vault.remove_revokes();
-                            self.reflect_removals();
-                        }
+                        self.removals.station_ended();
                         return Err("stationRevoked");
                     }
                     Err(error) => return Err(error),
@@ -4273,14 +4293,14 @@ impl Controller {
                     }
                 }
                 // The service took the removal, or the device is approved again: either way none waits,
-                // and the list below does not send one after the new approval.
-                if self
-                    .removals
-                    .as_ref()
-                    .is_some_and(|removals| removals.contains(&device_id))
-                {
-                    let _ = self.keep_removals(|removals| removals.retain(|id| *id != device_id));
+                // and the list below does not send one after the new approval. One pressed after
+                // the Approve still waits, and that list sends it.
+                if approve {
+                    self.removals.approved(&device_id);
+                } else {
+                    self.removals.heard(&device_id);
                 }
+                let _ = self.removals.save();
                 if approve {
                     // The list names the approval the service just wrote; the grant binds to it.
                     let devices = self.list().await?;
@@ -4294,6 +4314,31 @@ impl Controller {
                     }
                     granted?;
                 }
+            }
+            Action::RenewRemovals {} => {
+                // It may read by now: then nothing is thrown away.
+                self.read_removals();
+                if self.removals.unread() {
+                    let mut control = self.control.lock().map_err(|_| "serviceUnavailable")?;
+                    // Any browser may have been on it, so none held back gets its station control
+                    // from this: the switch, or an Approve, gives it to each the operator wants.
+                    let approved = self.removals.renew();
+                    let held: Vec<String> = control
+                        .remembered
+                        .grants()
+                        .iter()
+                        .map(|g| g.device_id.clone())
+                        .filter(|id| !approved.contains(id))
+                        .collect();
+                    for device_id in held {
+                        control.remember(Persist::Browser {
+                            device_id,
+                            approval: None,
+                            control: Some(false),
+                        });
+                    }
+                }
+                self.removals.save()?;
             }
             Action::AllowTransmit { device_id } => {
                 if !identifier(&device_id) {
@@ -4332,16 +4377,22 @@ fn write_remembered(vault: Arc<dyn Vault>, mut writes: mpsc::UnboundedReceiver<W
     let (mut unwritten, mut deferred) = (None, None);
     while let Some(first) = writes.blocking_recv() {
         let (mut state, mut pins, mut waivers) = (deferred.take(), None, unwritten.take());
-        let mut asked = Vec::new();
+        let (mut removals, mut asked) = (None, Vec::new());
         let mut next = Some(first);
         while let Some(write) = next {
             match write {
                 Write::Save(_) | Write::Remove => state = Some(write),
                 Write::SavePins(_) | Write::RemovePins => pins = Some(write),
                 Write::SaveWaivers(_) | Write::RemoveWaivers => waivers = Some(write),
+                Write::Removals(kept) => removals = Some(kept),
                 Write::Saved(done) => asked.push(done),
             }
             next = writes.try_recv().ok();
+        }
+        // The removals before all: a crash after this leaves a removed browser known as removed,
+        // whatever the record still says it held.
+        if let Some(removals) = removals {
+            let _ = removals.save();
         }
         // The waivers first: a crash between the writes then leaves a device without its waiver,
         // never a waiver beside a grant or pin that was revoked.
@@ -4378,7 +4429,7 @@ fn write_remembered(vault: Arc<dyn Vault>, mut writes: mpsc::UnboundedReceiver<W
                     }
                 }
                 // Never kept as an entry's write, above.
-                Write::Saved(_) => {}
+                Write::Removals(_) | Write::Saved(_) => {}
             }
         }
         for done in asked {
