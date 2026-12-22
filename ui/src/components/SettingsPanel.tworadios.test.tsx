@@ -26,6 +26,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
 import { SettingsPanel, radioPatch } from './SettingsPanel'
 import { confirmDialog } from '../confirm'
+import { driveFormMoving } from '../settings/driveEdit'
 import { setRxGain, setTxLevel, type RadioProfilePatch } from '../api'
 import type { RadioStatus } from '../types'
 import type { FeaturesApi } from '../useFeatures'
@@ -435,51 +436,89 @@ describe('Tx Power and RX Gain belong to the radio being edited', () => {
     expect(levels(profile(0))).toEqual(levels(IN_USE))
   })
 
-  // The radio in use's slider is live while it moves, so the Save is where the station is told that
-  // the Drive was lowered here: every FT level that radio remembers above it comes down too.
-  const everyBand = () => api.get('setTxLevel').mock.calls.filter((c) => c[1] === true)
+  // The radio in use's slider is live while it moves, so at the Save the form tells the station where
+  // the slider was left, and the station decides whether the Drive was lowered (`Engine::save_drive_edit`).
+  /** What each Save told the station: the level the slider was left at, and the radio. */
+  const told = () => api.get('saveDriveEdit').mock.calls.map(([level, , radio]) => [level, radio])
+  /** The form each of the slider's moves named, in order. */
+  let named: (string | null)[]
+  beforeEach(() => {
+    named = []
+  })
+  /** The station of `installStation`, noting which form each drive command names. */
+  function installNaming() {
+    installStation([IN_USE, OTHER])
+    const set = api.get('setTxLevel').getMockImplementation() as (level: number) => Promise<unknown>
+    api.get('setTxLevel').mockImplementation((level: number) => {
+      named.push(driveFormMoving())
+      return set(level)
+    })
+  }
 
-  it('a Drive lowered on the radio in use lowers its other bands at the Save, once, and not before', async () => {
+  it('a Drive moved on the radio in use is told at the Save, once, and not before', async () => {
     installStation([IN_USE, OTHER])
     renderPanel({ txLevel: 0.25 })
     await openRadioTab()
     move(txPower(), '0.3')
     move(txPower(), '0.4')
-    expect(everyBand()).toEqual([])
+    expect(told()).toEqual([])
     await save()
-    expect(everyBand()).toEqual([[0.4 ** 2, true]])
-    // The next Save, of something else, lowers nothing again.
+    expect(told()).toEqual([[0.4 ** 2, 0]])
+    // The next Save, of something else, says nothing.
     await save()
-    expect(everyBand()).toHaveLength(1)
+    expect(told()).toHaveLength(1)
   })
 
-  it('a Drive raised, put back, or left alone on the radio in use lowers no other band', async () => {
+  it('a Drive raised, or put back, is told as it is: the form does not judge it', async () => {
     installStation([IN_USE, OTHER])
     renderPanel({ txLevel: 0.25 })
     await openRadioTab()
     await save()
+    expect(told()).toEqual([])
     move(txPower(), '0.3')
     move(txPower(), '0.5')
     await save()
     move(txPower(), '0.7')
     await save()
-    expect(everyBand()).toEqual([])
+    expect(told()).toEqual([[0.5 ** 2, 0], [0.7 ** 2, 0]])
   })
 
-  it('a lower drive that came from the cockpit or a band change, not this slider, lowers no other band', async () => {
+  it("the slider's moves name their form up to the Save that tells it, and a new one after it", async () => {
+    installNaming()
+    renderPanel({ txLevel: 0.25 })
+    await openRadioTab()
+    move(txPower(), '0.3')
+    move(txPower(), '0.4')
+    await save()
+    const first = api.get('saveDriveEdit').mock.calls[0][1]
+    expect(first).toBeTruthy()
+    expect(new Set(named)).toEqual(new Set([first]))
+    named = []
+    move(txPower(), '0.5')
+    await save()
+    const second = api.get('saveDriveEdit').mock.calls[1][1]
+    expect(second).not.toBe(first)
+    expect(new Set(named)).toEqual(new Set([second]))
+    // CONTROL: a cockpit's move names none.
+    await setTxLevel(0.09)
+    expect(named[named.length - 1]).toBeNull()
+  })
+
+  it('a drive that came from the cockpit or a band change, not this slider, is not told, nor put back by the Save', async () => {
     installStation([IN_USE, OTHER])
     const { rerender } = renderPanel({ txLevel: 0.25 })
     await openRadioTab()
     await setTxLevel(0.09)
     rerender(panel({ txLevel: 0.09 }))
     await save()
-    expect(everyBand()).toEqual([])
-    // Raised here, then the station goes to a band with a lower level of its own.
+    expect(told()).toEqual([])
+    // Raised here, then the station goes to a band with a lower level of its own, whose report the form
+    // has not had yet.
     move(txPower(), '0.8')
     await setTxLevel(0.04)
-    rerender(panel({ txLevel: 0.04 }))
     await save()
-    expect(everyBand()).toEqual([])
+    expect(told()).toEqual([[0.8 ** 2, 0]])
+    expect(station.txLevel).toBe(0.04)
   })
 
   it('a Drive lowered on the radio in use is not carried into the Edit of another radio', async () => {
@@ -491,7 +530,7 @@ describe('Tx Power and RX Gain belong to the radio being edited', () => {
     await save()
     await editTheOtherRadio('FT-710')
     await save()
-    expect(everyBand()).toEqual([])
+    expect(told()).toEqual([])
     expect(profile(1).txLevel).toBe(0.36)
   })
 
@@ -504,7 +543,7 @@ describe('Tx Power and RX Gain belong to the radio being edited', () => {
     rerender(panel({ txLevel: 0.2 }))
     rerender(panel({ txLevel: 0.16 }))
     await save()
-    expect(everyBand()).toEqual([[0.4 ** 2, true]])
+    expect(told()).toEqual([[0.4 ** 2, 0]])
   })
 
   it('a Drive moved before a radio was added and removed again is not taken for an Edit', async () => {
@@ -521,11 +560,8 @@ describe('Tx Power and RX Gain belong to the radio being edited', () => {
     await waitFor(() => expect(station.radios).toHaveLength(1))
     await waitFor(() => expect(shown()).toEqual(held(IN_USE)))
     await save()
-    expect(everyBand()).toEqual([])
+    expect(told()).toEqual([])
   })
-
-  /** The Drive each Save told the station the operator left. */
-  const told = () => everyBand().map((c) => c[0])
 
   it('a Drive lowered from the level a band change brought is told, though the slider was touched before', async () => {
     installStation([IN_USE, OTHER])
@@ -537,7 +573,7 @@ describe('Tx Power and RX Gain belong to the radio being edited', () => {
     expect(txPower().value).toBe('0.8')
     move(txPower(), '0.6')
     await save()
-    expect(told()).toEqual([0.6 ** 2])
+    expect(told()).toEqual([[0.6 ** 2, 0]])
     expect(station.txLevel).toBe(0.6 ** 2)
   })
 
@@ -549,7 +585,7 @@ describe('Tx Power and RX Gain belong to the radio being edited', () => {
     move(txPower(), '0.4')
     rerender(panel({ txLevel: 0.45 ** 2 }))
     await save()
-    expect(told()).toEqual([0.4 ** 2])
+    expect(told()).toEqual([[0.4 ** 2, 0]])
     expect(station.txLevel).toBe(0.4 ** 2)
     expect(profile(0).txLevel).toBe(0.4 ** 2)
   })

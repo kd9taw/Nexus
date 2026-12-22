@@ -6059,6 +6059,9 @@ pub struct Engine {
     /// The band, FT mode and radio the FT drive last settled on ([`Self::settle_ft_drive`]):
     /// `None` until the first radio-loop tick, and while the station is on no FT mode.
     ft_drive_at: Option<ft_drive::FtDriveSlot>,
+    /// The last run of moves the Drive slider in Settings made ([`Self::set_tx_level_in_settings`]),
+    /// for the Save to be compared with. `None` until the first one.
+    drive_edit: Option<ft_drive::DriveEdit>,
     /// The turn the app takes to change a saved key a notice can ask about — see
     /// [`Self::key_changes`].
     key_changes: Arc<Mutex<()>>,
@@ -9160,6 +9163,7 @@ impl Engine {
             loop_tx_hold_until: None,
             loop_keyed: false,
             ft_drive_at: None,
+            drive_edit: None,
             key_changes: Arc::default(),
             qrz_book_turns: std::collections::BTreeMap::new(),
             rig_tx_swr: None,
@@ -9559,6 +9563,7 @@ impl Engine {
         s.repair_active_station_profile();
         // A restore is not a form: a backup's own move is due its note.
         let note_due = s.prop_engine_note_due;
+        self.end_drive_edit();
         self.apply_settings_inner(s, false);
         self.settings.prop_engine_note_due = note_due;
     }
@@ -27398,6 +27403,12 @@ Pick the one you operate from on the Contesting tab in Settings.",
     /// On an FT mode it is also remembered for the band and mode, and brought back there
     /// (`engine/ft_drive.rs`). This is the operator's own pick; a restore goes around it.
     pub fn set_tx_level(&mut self, level: f32) {
+        self.end_drive_edit();
+        self.pick_tx_level(level);
+    }
+
+    /// The operator's pick, whichever slider made it.
+    fn pick_tx_level(&mut self, level: f32) {
         let level = level.clamp(0.0, 1.0);
         self.settings.tx_level = level;
         let active = self.settings.active_radio;
@@ -27405,18 +27416,6 @@ Pick the one you operate from on the Contesting tab in Settings.",
             p.tx_level = level;
         }
         self.remember_ft_drive(level);
-    }
-
-    /// The Drive the operator lowered in Settings on the radio in use, at the Save: the slider there
-    /// is live while it moves ([`Self::set_tx_level`]), so nothing in the saved form says that it
-    /// was lowered. Every FT level this radio remembers above it comes down to it
-    /// (`engine/ft_drive.rs`).
-    pub fn set_tx_level_on_every_band(&mut self, level: f32) {
-        self.set_tx_level(level);
-        let active = self.settings.active_radio;
-        if let Some(p) = self.settings.radios.iter_mut().find(|p| p.id == active) {
-            p.lower_every_ft_drive(level);
-        }
     }
 
     /// Set the MSK144 T/R period (s) — the cockpit's narrow write. Clamped to the mode's

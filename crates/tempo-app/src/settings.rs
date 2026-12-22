@@ -6254,7 +6254,8 @@ pub struct RadioProfile {
     /// WRITTEN by the operator's own slider move ([`crate::engine::Engine::set_tx_level`]), by the
     /// landing on a band with nothing saved ([`RadioProfile::land_ft_drive`]), and by a Drive saved
     /// in Settings: lowered in the radio's Edit, it lowers every level above it
-    /// ([`RadioProfile::lower_every_ft_drive`]). `engine/ft_drive.rs` has the rules. A restore never writes it, so a restored level is never taken for an operator's pick.
+    /// ([`RadioProfile::lower_every_ft_drive`]). `engine/ft_drive.rs` has the rules. A restore never
+    /// writes it, so a restored level is never taken for an operator's pick.
     /// Applied by `Engine::settle_ft_drive`, and never while the radio is on the air.
     ///
     /// Read LENIENTLY ([`lenient_ft_drive`]): a level that is not a number in the slider's 0–1

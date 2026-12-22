@@ -26155,7 +26155,7 @@ mod live_key_hold_tests {
     /// The Save of a Drive lowered in Settings lowers every remembered FT level of the radio in use;
     /// the slider's own call lowers no other band's.
     #[test]
-    fn the_drive_command_lowers_every_band_only_when_told_to() {
+    fn the_drive_command_lowers_every_band_only_at_the_save_of_a_lower_drive() {
         let engine = station();
         let level_on_20m = || {
             let eng = engine_lock(&engine);
@@ -26173,10 +26173,19 @@ mod live_key_hold_tests {
             eng.apply_replacement_settings(s);
         }
         assert_eq!(level_on_20m(), Some(0.5), "premise");
-        set_tx_level_in(&engine, 0.2, false).expect("set");
-        assert_eq!(level_on_20m(), Some(0.5), "the slider");
-        set_tx_level_in(&engine, 0.2, true).expect("set");
-        assert_eq!(level_on_20m(), Some(0.2), "the Save");
+        let settings = |v: serde_json::Value| Some(serde_json::from_value::<DriveForm>(v).unwrap());
+        set_tx_level_in(&engine, 0.2, None).expect("set");
+        assert_eq!(level_on_20m(), Some(0.5), "a cockpit's slider");
+        let radio = engine_lock(&engine).settings().active_radio;
+        // Raised in Settings, then lowered there: what the page sends.
+        for (form, level, want) in [("a", 0.3, 0.5), ("b", 0.1, 0.1)] {
+            let moved = settings(serde_json::json!({ "form": form }));
+            set_tx_level_in(&engine, level, moved).expect("set");
+            assert_eq!(level_on_20m(), Some(0.5), "{form}: the slider");
+            let saved = settings(serde_json::json!({ "form": form, "savedRadio": radio }));
+            set_tx_level_in(&engine, level, saved).expect("set");
+            assert_eq!(level_on_20m(), Some(want), "{form}: the Save");
+        }
     }
 
     /// ⛔ A radio edit that moves its Icom network address holds the radio's password: it does not
@@ -33240,28 +33249,46 @@ fn set_msk144_ftol(state: State<'_, SharedEngine>, hz: u32) -> Result<AppSnapsho
     Ok(eng.snapshot())
 }
 
-/// Set the TX audio drive level (0.0-1.0). `every_band` is the Save of a Drive lowered in Settings:
-/// the radio in use's remembered FT levels above it come down to it.
+/// The Settings form behind a drive level, where one is.
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DriveForm {
+    /// Its name: a new one each time it loads or is saved.
+    form: String,
+    /// The Save, and the radio it is of. Left out while the slider moves.
+    #[serde(default)]
+    saved_radio: Option<u32>,
+}
+
+/// Set the TX audio drive level (0.0-1.0). `settings` says that the Drive slider in Settings moved,
+/// or that its form was saved with the slider left at `level`: a Save only ever lowers, and whether
+/// it does is the engine's to say ([`Engine::save_drive_edit`]).
 #[tauri::command(async)]
 fn set_tx_level(
     state: State<'_, SharedEngine>,
     level: f32,
-    every_band: Option<bool>,
+    settings: Option<DriveForm>,
 ) -> Result<AppSnapshot, String> {
-    set_tx_level_in(&state, level, every_band.unwrap_or(false))
+    set_tx_level_in(&state, level, settings)
 }
 
 /// [`set_tx_level`] on the engine itself.
 fn set_tx_level_in(
     state: &SharedEngine,
     level: f32,
-    every_band: bool,
+    settings: Option<DriveForm>,
 ) -> Result<AppSnapshot, String> {
     let mut eng = engine_lock(state);
-    if every_band {
-        eng.set_tx_level_on_every_band(level);
-    } else {
-        eng.set_tx_level(level);
+    match settings {
+        None => eng.set_tx_level(level),
+        Some(DriveForm {
+            form,
+            saved_radio: None,
+        }) => eng.set_tx_level_in_settings(level, &form),
+        Some(DriveForm {
+            form,
+            saved_radio: Some(radio),
+        }) => eng.save_drive_edit(level, &form, radio),
     }
     persist_settings(eng.settings().clone(), |e| {
         eprintln!("tempo: set_tx_level save failed: {e}")

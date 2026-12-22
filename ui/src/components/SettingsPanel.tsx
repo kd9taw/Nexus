@@ -53,6 +53,7 @@ import {
   setRxGain,
   setSettings,
   setTxLevel,
+  saveDriveEdit,
   addRadio,
   removeRadio,
   renameRadio,
@@ -184,6 +185,7 @@ import { EXPERIENCE_LEVELS, featurePreset, foldsSettings, screensTurnedOff, star
 import { describeRadioRouting, ROUTE_MODES, ROUTE_MODE_LABEL, type RouteLine } from '../settings/describeRouting'
 import { RadioSetupWizard } from './RadioSetupWizard'
 import { useDriving } from './ThisComputerAudio'
+import { asDriveForm, newDriveForm } from '../settings/driveEdit'
 import { changedSince, mergeKeyEdits, mergeListEdit, patchRadio, patchSettings } from '../settings/patch'
 import type { FitRule, Scale, ScaleMode } from '../useScale'
 import { SCALE_STEPS, fitScale, scaleCeiling } from '../useScale'
@@ -827,7 +829,7 @@ export function SettingsPanel({
       setEditingRadioId(fresh.activeRadio)
       dirtyRef.current = false
       savedRef.current = fresh
-      driveMovedRef.current = null
+      driveLeftRef.current = null
       setOsnHeardChoice(null)
       setOsnFiguresChoice(null)
       onSaved?.()
@@ -869,7 +871,7 @@ export function SettingsPanel({
       setEditingRadioId(fresh.activeRadio)
       dirtyRef.current = false
       savedRef.current = fresh
-      driveMovedRef.current = null
+      driveLeftRef.current = null
       setOsnHeardChoice(null)
       setOsnFiguresChoice(null)
       onSaved?.()
@@ -1675,7 +1677,7 @@ export function SettingsPanel({
         setForm(withValidLowTone(s))
         dirtyRef.current = false
       savedRef.current = s
-        driveMovedRef.current = null
+        driveLeftRef.current = null
         setOsnHeardChoice(null)
         setOsnFiguresChoice(null)
         setEditingRadioId(activeRadioId) // form now mirrors the (new) active radio
@@ -1692,7 +1694,7 @@ export function SettingsPanel({
           setForm(withValidLowTone(s))
           dirtyRef.current = false
       savedRef.current = s
-          driveMovedRef.current = null
+          driveLeftRef.current = null
           setOsnHeardChoice(null)
           setOsnFiguresChoice(null)
           setStatus('idle')
@@ -1793,17 +1795,19 @@ export function SettingsPanel({
   // trade release-only jank for disk-thrash on every drag pixel. `force` (pointerUp/keyUp)
   // bypasses the throttle window so the final settled value is never silently dropped by it.
   const txLevelThrottleRef = useRef(0)
-  // The radio in use's Drive as this form's slider moved it since the last save: where it started and
-  // where it was left. The slider is live, so by the Save the station already has the level and cannot
-  // tell that it was lowered HERE; `persistRadioForm` says so, and the radio's other bands come down.
-  // Forgotten wherever the form is loaded again.
-  const driveMovedRef = useRef<{ from: number; to: number } | null>(null)
+  // Where this form's slider left the Drive of the radio in use, and the form's name for the station
+  // (`settings/driveEdit.ts`): null until it moves after a load or a Save. `persistRadioForm` tells the
+  // station at the Save; whether that lowered the Drive is the station's to say, not this form's, which
+  // shows the level of the last report.
+  const driveLeftRef = useRef<{ form: string; level: number } | null>(null)
   const applyTxLevelLive = (value: number, force = false) => {
     if (editingOtherRadio) return
     const now = Date.now()
     if (!force && now - txLevelThrottleRef.current < 60) return
     txLevelThrottleRef.current = now
-    void setTxLevel(value).catch(() => pushToast(t('settings.audio.txPower.failed'), 'error'))
+    const form = driveLeftRef.current?.form
+    const sent = form ? asDriveForm(form, () => setTxLevel(value)) : setTxLevel(value)
+    void sent.catch(() => pushToast(t('settings.audio.txPower.failed'), 'error'))
   }
 
   // Keep the Drive slider in step with the cockpit "Drive" control — both are the SAME value
@@ -2076,7 +2080,7 @@ export function SettingsPanel({
     const fields = radioPatch(r)
     setForm((prev) => (prev ? { ...prev, ...fields } : prev))
     if (savedRef.current) savedRef.current = { ...savedRef.current, ...fields }
-    driveMovedRef.current = null
+    driveLeftRef.current = null
   }
   // After the radio setup's Finish: each field of the radio on the form that the form has NOT changed
   // takes the value the station holds now, in the form and its baseline, so the form shows a sound
@@ -2403,7 +2407,7 @@ export function SettingsPanel({
         setForm(full)
         dirtyRef.current = false
       savedRef.current = full
-        driveMovedRef.current = null
+        driveLeftRef.current = null
         setOsnHeardChoice(null)
         setOsnFiguresChoice(null)
         setEditingRadioId(id)
@@ -2609,7 +2613,9 @@ export function SettingsPanel({
         fdActive: 'fdActive' in changes ? payload.fdActive : live.fdActive,
         fdEvent: 'fdEvent' in changes ? payload.fdEvent : live.fdEvent,
       }
-      const sent: Partial<Settings> = { ...(live.activeRadio === payload.activeRadio ? changes : whole), ...forced }
+      // The radio in use already has the Drive its slider set, and the form can show an older report of it.
+      const { txLevel: _live, ...changed } = changes
+      const sent: Partial<Settings> = { ...(live.activeRadio === payload.activeRadio ? changed : whole), ...forced }
       if ('js8HbAckDeny' in sent) {
         sent.js8HbAckDeny = mergeListEdit(savedRef.current?.js8HbAckDeny ?? [], payload.js8HbAckDeny ?? [], live.js8HbAckDeny ?? [])
       }
@@ -2672,11 +2678,10 @@ export function SettingsPanel({
       await patchRadio(editingRadioId, (stored) => radioPatch({ ...stored, ...radio }))
     } else {
       await saveForm({ ...next, mycall: next.mycall.trim().toUpperCase() }, forced)
-      // Lowered with this form's slider, and still what it shows: a level the cockpit or a band change
-      // put here since is not the operator's Edit. (The station reports the level back rounded.)
-      const drive = driveMovedRef.current
-      if (drive && drive.to < drive.from && Math.abs(next.txLevel - drive.to) < 1e-6) await setTxLevel(drive.to, true)
-      driveMovedRef.current = null
+      const drive = driveLeftRef.current
+      if (drive) await saveDriveEdit(drive.level, drive.form, next.activeRadio ?? 0)
+      // A move made while that was on its way is the next Save's.
+      if (driveLeftRef.current === drive) driveLeftRef.current = null
     }
     // The form's `radios` is a copy, and the writes above changed the profiles it copies, so take
     // it again. Edit loads a radio from this copy and `withActiveRadioConfig` writes the operating
@@ -2829,7 +2834,7 @@ export function SettingsPanel({
     // A profile is a whole-station config, so the form no longer describes whichever radio was
     // being edited — drop back to the active radio (the MACHINE's, never the profile's).
     setEditingRadioId(merged.activeRadio)
-    driveMovedRef.current = null
+    driveLeftRef.current = null
     await setSettings(merged)
     onSaved?.()
     pushToast(t('settings.profiles.loaded', { name: p.name }), 'success')
@@ -5618,7 +5623,7 @@ export function SettingsPanel({
                   value={String(Math.round(Math.sqrt(form.txLevel) * 100) / 100)}
                   onChange={(e) => {
                     const level = Number(e.target.value) ** 2
-                    if (!editingOtherRadio) driveMovedRef.current = { from: driveMovedRef.current?.from ?? form.txLevel, to: level }
+                    if (!editingOtherRadio) driveLeftRef.current = { form: driveLeftRef.current?.form ?? newDriveForm(), level }
                     updateNum('txLevel', level)
                     applyTxLevelLive(level)
                   }}

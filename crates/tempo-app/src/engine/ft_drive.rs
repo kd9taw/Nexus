@@ -54,9 +54,14 @@
 //! - ⛔ **A Drive lowered in a radio's Edit** ([`Engine::drive_edited`]) lowers every level that
 //!   radio remembers above it, the ones the operator set on an FT screen included (an operator
 //!   ruling): after an Edit to a level, nothing brings back a higher one until the operator raises
-//!   it. Lower levels stay, and raising the Drive again restores none. For the radio in use the
-//!   form's slider is live while it moves, so the Save says that the operator lowered it there
-//!   ([`Engine::set_tx_level_on_every_band`]).
+//!   it. Lower levels stay, and raising the Drive again restores none.
+//! - ⛔ **For the radio in use the engine decides whether it was lowered**, never the form: the
+//!   form's slider is live while it moves, and what the form shows can be behind the station. The
+//!   engine keeps the level the radio had before the present run of the form's moves
+//!   ([`DriveEdit`]); anything else that sets the level, or a change of band, mode, screen or radio,
+//!   ends the run. The Save says only which level the operator left
+//!   ([`Engine::save_drive_edit`]). What the engine cannot tell (a restart since, a second form)
+//!   counts as lowered: the lower power. The Save lowers and never raises, and records no pick.
 //! - **A Drive that comes with a whole settings save**, a named configuration loaded
 //!   ([`Engine::drive_saved_in_settings`]), lowers every level the radio only landed with, and
 //!   leaves the ones the operator set.
@@ -76,6 +81,30 @@ pub(super) struct FtDriveSlot {
     radio: u32,
     band: String,
     mode: &'static str,
+}
+
+/// Where the station is, as far as the drive goes: a change of any of it ends a [`DriveEdit`].
+#[derive(Debug, Clone, PartialEq)]
+struct DrivePlace {
+    radio: u32,
+    band: String,
+    section: crate::settings::OperatingMode,
+    tier: Tier,
+}
+
+/// The last run of moves a Settings form's Drive slider made on the radio in use. Never saved: after
+/// a restart there is none.
+#[derive(Debug, Clone)]
+pub(super) struct DriveEdit {
+    /// The form, by the name it gave itself: a new one each time it loads or is saved.
+    form: String,
+    place: DrivePlace,
+    /// The drive just before the run.
+    from: f32,
+    /// Where the run left it.
+    to: f32,
+    /// Whether the form's next move still belongs to it.
+    running: bool,
 }
 
 /// The FT mode `tier` names for the drive memory, or `None` for a tier that is not one: the
@@ -103,9 +132,81 @@ impl Engine {
         })
     }
 
+    fn drive_place(&self) -> DrivePlace {
+        DrivePlace {
+            radio: self.settings.active_radio,
+            band: self.settings.band.clone(),
+            section: self.settings.operating_mode,
+            tier: self.app.tier(),
+        }
+    }
+
+    /// Something other than the Settings form's slider set the drive: its next move starts from there.
+    pub(super) fn end_drive_edit(&mut self) {
+        if let Some(edit) = &mut self.drive_edit {
+            edit.running = false;
+        }
+    }
+
+    /// The Drive slider in Settings moved on the radio in use: the operator's pick, as
+    /// [`Engine::set_tx_level`], in the run of the form `form`.
+    pub fn set_tx_level_in_settings(&mut self, level: f32, form: &str) {
+        let to = level.clamp(0.0, 1.0);
+        let place = self.drive_place();
+        match &mut self.drive_edit {
+            Some(edit) if edit.running && edit.form == form && edit.place == place => edit.to = to,
+            edit => {
+                *edit = Some(DriveEdit {
+                    form: form.to_string(),
+                    place,
+                    from: self.settings.tx_level,
+                    to,
+                    running: true,
+                })
+            }
+        }
+        self.pick_tx_level(level);
+    }
+
+    /// The Save of the Settings form `form`, whose Drive slider the operator left at `level` on
+    /// `radio`. Below the level that radio had before the slider's moves, or where that is not known,
+    /// it brings the radio's drive and every level it remembers down to `level`; otherwise it changes
+    /// nothing. It raises nothing and records no pick.
+    pub fn save_drive_edit(&mut self, level: f32, form: &str, radio: u32) {
+        let level = level.clamp(0.0, 1.0);
+        let not_lowered = self.drive_edit.as_ref().is_some_and(|edit| {
+            edit.form == form
+                && edit.place.radio == radio
+                // A run that ended at another level did not see the slider's last move.
+                && (edit.running || edit.to == level)
+                && level >= edit.from
+        });
+        // The same Save sent again finds what it saved.
+        self.drive_edit = Some(DriveEdit {
+            form: form.to_string(),
+            place: DrivePlace {
+                radio,
+                ..self.drive_place()
+            },
+            from: level,
+            to: level,
+            running: false,
+        });
+        if not_lowered {
+            return;
+        }
+        if let Some(p) = self.settings.radios.iter_mut().find(|p| p.id == radio) {
+            p.lower_every_ft_drive(level);
+            p.tx_level = p.tx_level.min(level);
+        }
+        if radio == self.settings.active_radio && self.settings.tx_level > level {
+            self.restore_tx_level(level);
+        }
+    }
+
     /// The operator's own drive pick: on an FT mode, remembered for this band and mode on the
     /// radio in use; on any other screen, it can only lower a level a landing recorded there.
-    /// Called by [`Engine::set_tx_level`] only.
+    /// Called by [`Engine::pick_tx_level`] only.
     pub(super) fn remember_ft_drive(&mut self, level: f32) {
         let slot = self.ft_drive_slot();
         if let Some(at) = &slot {
@@ -141,7 +242,11 @@ impl Engine {
     /// save of something else leaves the memory alone.
     pub(super) fn drive_saved_in_settings(&mut self, id: u32, was: f32) {
         let band = self.band_of_radio(id);
-        let off_ft = id == self.settings.active_radio && self.ft_drive_slot().is_none();
+        let in_use = id == self.settings.active_radio;
+        if in_use && self.settings.tx_level != was {
+            self.end_drive_edit();
+        }
+        let off_ft = in_use && self.ft_drive_slot().is_none();
         let Some(p) = self.settings.radios.iter_mut().find(|p| p.id == id) else {
             return;
         };
@@ -173,6 +278,12 @@ impl Engine {
     /// level yet keeps the drive as it is, which becomes its level. Returns whether the drive
     /// changed.
     pub fn settle_ft_drive(&mut self, loop_keyed: bool) -> bool {
+        if self.drive_edit.is_some() {
+            let place = self.drive_place();
+            if self.drive_edit.as_ref().is_some_and(|e| e.place != place) {
+                self.end_drive_edit();
+            }
+        }
         let slot = self.ft_drive_slot();
         if slot == self.ft_drive_at {
             return false;
@@ -940,8 +1051,8 @@ mod tests {
         }
     }
 
-    /// …and the way Settings saves the radio in use: its Drive slider is live while it moves, so the
-    /// Save itself says that the operator lowered it there.
+    /// …and the way Settings saves the radio in use: its Drive slider is live while it moves, and the
+    /// Save says where the operator left it.
     #[test]
     fn a_drive_lowered_in_the_form_of_the_radio_in_use_lowers_every_level() {
         for section in [OperatingMode::Digital, OperatingMode::Phone] {
@@ -951,13 +1062,13 @@ mod tests {
             let others = memory(&e, second);
             e.settings.operating_mode = section;
             e.settle_ft_drive(false);
-            e.set_tx_level(0.20); // the slider, live
+            e.set_tx_level_in_settings(0.20, "form"); // the slider, live
             assert_eq!(
                 landed(&e, first, "15m"),
                 Some(0.60),
                 "CONTROL: a slider move alone is this band's"
             );
-            e.set_tx_level_on_every_band(0.20); // Save
+            e.save_drive_edit(0.20, "form", first); // Save
             for (at, level) in memory(&e, first) {
                 assert!(level <= 0.20, "{section:?}: {at} at {level}");
             }
@@ -1057,21 +1168,24 @@ mod tests {
     /// The Settings form of the radio in use, as the operator drives it: its Drive slider is live.
     #[derive(Default)]
     struct Form {
-        /// Where the slider started and where it was left, since the form loaded or was saved.
-        moved: Option<(f32, f32)>,
+        /// Its name and where its slider was left, since it loaded or was saved.
+        moved: Option<(String, f32)>,
     }
 
     impl Form {
         fn slide(&mut self, e: &mut Engine, level: f32) {
-            let from = self.moved.map_or(drive(e), |(from, _)| from);
-            self.moved = Some((from, level));
-            e.set_tx_level(level);
+            static FORMS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+            let (form, left) = self.moved.get_or_insert_with(|| {
+                let n = FORMS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                (n.to_string(), level)
+            });
+            *left = level;
+            e.set_tx_level_in_settings(level, form);
         }
 
         /// The Save, with the band change `to` in it if there is one, and a radio-loop tick before
         /// the word about the Drive.
         fn save(&mut self, e: &mut Engine, to: Option<(f64, &str)>) {
-            let shown = drive(e);
             let mut settings = e.settings().clone();
             if let Some((mhz, band)) = to {
                 settings.dial_mhz = mhz;
@@ -1079,10 +1193,8 @@ mod tests {
             }
             e.apply_settings(settings);
             e.settle_ft_drive(false);
-            if let Some((from, left)) = self.moved.take() {
-                if left < from && (shown - left).abs() < 1e-6 {
-                    e.set_tx_level_on_every_band(left);
-                }
+            if let Some((form, left)) = self.moved.take() {
+                e.save_drive_edit(left, &form, e.settings().active_radio);
             }
         }
     }
@@ -1299,5 +1411,85 @@ mod tests {
         form.slide(&mut e, 0.40);
         form.save(&mut e, None);
         assert_never_above(&mut e, 0.40, "lowered from 0.64");
+    }
+
+    /// The same Save sent twice, as a double press sends it: the second changes nothing, after a
+    /// raise and after a lowering.
+    #[test]
+    fn the_same_save_sent_again_changes_nothing() {
+        for left in [0.55, 0.16] {
+            let (mut e, id) = banded();
+            e.set_tx_level_in_settings(left, "form");
+            e.save_drive_edit(left, "form", id);
+            let once = memory(&e, id);
+            assert_eq!(
+                landed(&e, id, "15m"),
+                Some(if left < 0.25 { left } else { 0.80 })
+            );
+            e.save_drive_edit(left, "form", id);
+            assert_eq!(memory(&e, id), once);
+            assert_drive(&e, left, "the drive saved");
+        }
+    }
+
+    /// The slider's last move never reached the station, or the run ended before it did: the level
+    /// the Save names is the one that counts.
+    #[test]
+    fn a_save_goes_by_the_level_it_names_not_the_last_move_heard() {
+        let (mut e, id) = banded();
+        e.set_tx_level_in_settings(0.30, "form");
+        e.save_drive_edit(0.16, "form", id);
+        assert_drive(&e, 0.16, "at once");
+        assert_never_above(&mut e, 0.16, "the last move was lost");
+
+        let (mut e, id) = banded();
+        e.set_tx_level_in_settings(0.30, "form");
+        go(&mut e, 7.074, "40m");
+        e.save_drive_edit(0.36, "form", id);
+        assert_never_above(&mut e, 0.36, "lost after a band change");
+    }
+
+    /// Raised, then a band with a lower level of its own before the Save: it is not raised, and no
+    /// pick is recorded there.
+    #[test]
+    fn a_save_never_raises_the_band_the_radio_is_on() {
+        let (mut e, id) = banded();
+        e.set_tx_level_in_settings(0.55, "form");
+        go(&mut e, 50.313, "6m");
+        let before = memory(&e, id);
+        e.save_drive_edit(0.55, "form", id);
+        assert_drive(&e, 0.10, "6 m's own");
+        assert_eq!(memory(&e, id), before);
+    }
+
+    /// The radio changed between the slider and the Save: the Save is the radio's it names, and the
+    /// one now in use keeps its drive and its levels.
+    #[test]
+    fn a_save_lowers_the_radio_it_names_only() {
+        let (mut e, first, second) = two_radios(0.60);
+        set_levels(&mut e, first);
+        set_levels(&mut e, second);
+        e.set_tx_level_in_settings(0.20, "form");
+        e.set_active_radio(second);
+        e.settle_ft_drive(false);
+        let (live, others) = (drive(&e), memory(&e, second));
+        e.save_drive_edit(0.20, "form", first);
+        assert_drive(&e, live, "the radio in use");
+        assert_eq!(memory(&e, second), others);
+        e.set_active_radio(first);
+        e.settle_ft_drive(false);
+        assert_never_above(&mut e, 0.20, "the radio saved");
+    }
+
+    /// An Edit of another radio is no new start for the radio in use.
+    #[test]
+    fn another_radios_edit_does_not_hide_a_lowering() {
+        let (mut e, first, second) = two_radios(0.60);
+        set_levels(&mut e, first);
+        e.set_tx_level_in_settings(0.20, "form");
+        edit_drive(&mut e, second, 0.40);
+        e.set_tx_level_in_settings(0.30, "form");
+        e.save_drive_edit(0.30, "form", first);
+        assert_never_above(&mut e, 0.30, "lowered from 0.60");
     }
 }

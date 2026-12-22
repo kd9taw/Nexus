@@ -719,6 +719,11 @@ yourself included. Levels at or below it stay, and other radios are not touched.
 Raising Drive again does not bring the old levels back: bands you had tuned
 higher need setting again on the FT screen.
 
+The slider works at once on the radio in use, but the other bands come down only
+when you press **Save**. If the band changes first, the lower Drive you set still
+counts at the **Save**. If Nexus at the station restarted in between, it cannot tell
+whether you raised or lowered it, and lowers every level above the number you save.
+
 ### Receive audio on this computer
 
 This plays the audio your radio is RECEIVING out of a device on this computer — headphones
