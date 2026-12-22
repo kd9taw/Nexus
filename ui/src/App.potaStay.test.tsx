@@ -204,7 +204,9 @@ describe('the choice as it starts: off, and HUNT is what it was', () => {
 })
 
 describe('the choice on: HUNT tunes the same way and the board stays', () => {
-  it.each(KINDS)('$name: the same Work, the row marked; Open opens the cockpit and tunes nothing', async ({ s, view, name, work, section }) => {
+  it.each(KINDS)('$name: the same Work, the row marked; Open opens the cockpit and tunes nothing', async ({ s, view, name, work: off, section }) => {
+    // Phone and CW say to leave Enable TX as it is (the operator, 2026-12-22); an FT Work never arms it, and is sent as ever.
+    const work = view === 'operate' ? off : [...off, null, true]
     await boot(true)
     hunt(s)
     await waitFor(() => expect(open(name), `no Open ${name} in the Hunting line`).not.toBeNull())
@@ -239,6 +241,21 @@ describe('the choice on: HUNT tunes the same way and the board stays', () => {
     await stayed()
     expect(vi.mocked(workSpot).mock.calls.map((c) => c[3])).toEqual(['K9ABC', 'N0CWP', 'N0XYZ'])
     expect(marked()).toEqual(['N0XYZ'])
+  })
+
+  // What arms Enable TX is the section entry a cockpit makes as it opens (`setOperatingMode`), so leaving for a screen
+  // that is no cockpit must make none, however many spots were tuned.
+  it('several HUNTs, then away by the menu: every Work left Enable TX alone, and no section was entered', async () => {
+    await boot(true)
+    for (const [s, name] of [[PHONE, 'Phone'], [CW, 'CW'], [PHONE2, 'Phone']] as const) {
+      hunt(s)
+      await waitFor(() => expect(open(name)).not.toBeNull())
+    }
+    pressNav('Logbook')
+    await waitFor(() => expect(localStorage.getItem('nexus.view')).toBe('logbook'))
+    await settle()
+    expect(vi.mocked(workSpot).mock.calls.map((c) => c[6])).toEqual([true, true, true])
+    expect(vi.mocked(setOperatingMode)).not.toHaveBeenCalled()
   })
 
   it('is remembered', async () => {

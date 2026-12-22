@@ -2829,6 +2829,10 @@ function App() {
           () =>
             park && fillsLogLine
               ? workSpot(section, target.freqMhz, target.band, target.call, tier, park)
+              // A HUNT that stays on the board leaves Enable TX as it is (the operator, 2026-12-22): the cockpit's own
+              // entry arms it, when Open brings it up. An FT Work never arms it.
+              : stay && (section === 'phone' || section === 'cw')
+              ? workSpot(section, target.freqMhz, target.band, target.call, tier, null, true)
               : workSpot(section, target.freqMhz, target.band, target.call, tier),
           t('shell.work.failed.cat', { call: target.call }),
         )
@@ -2952,7 +2956,7 @@ function App() {
   )
 
   // The board's Open, after a HUNT that stayed: what that HUNT would have done next, the log line's call (the hunt
-  // brings the park) and the cockpit. The radio is where the HUNT left it, or where the operator has tuned since.
+  // brings the park) and the cockpit, whose section entry (the rig-mode effect) arms Enable TX unless a stop holds it. The radio is where the HUNT left it, or where the operator has tuned since.
   const openStayedWork = useCallback(() => {
     if (!stayedWork) return
     const { call, view } = stayedWork

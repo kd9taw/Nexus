@@ -778,7 +778,10 @@ To listen to one spot after another without leaving the list, turn on **Stay on 
 board** beside **Only new**. **HUNT** then tunes the radio and marks the row, and the
 board stays up. When you hear a station you can work, press **Open Phone**, **Open CW**
 or **Open FT8/FT4** in the Hunting line at the top: that screen opens with the call and
-the park filled in, and the radio is not tuned again. The button goes once you open an
+the park filled in, and the radio is not tuned again. While you stay on the board,
+**HUNT** on a phone or CW spot leaves **TX On/Off** as it was. Opening Phone or CW turns
+TX on, as opening them always does, unless you had stopped it (**Stop TX**, **TX Off**
+or the transmit watchdog). The button goes once you open an
 operating screen, by it or by the menu; **HUNT** brings it back. The choice is off until
 you turn it on, is remembered, and is on the POTA / SOTA screen only, not in its pop-out
 or in Conditions.
