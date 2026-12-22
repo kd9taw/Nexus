@@ -87,7 +87,8 @@ What happens when you press **Log QSO** in FreeDV:
 - **The start time is the end time.** FreeDV sends one time, the moment you pressed Log QSO, and
   Nexus records exactly that for both. Nexus does not invent a start time.
 - Contacts from FreeDV count for the Needed board's **New mode** as FreeDV, a mode of its own: a
-  FreeDV station is a new mode for a country until you log a FreeDV contact with it.
+  FreeDV station is a new mode for a country until you log a FreeDV contact with it. (With
+  **Settings ▸ Spots & Alerts ▸ Count new modes by class** on, it counts as phone.)
 
 The switch, the port and the listener's state are under **Settings ▸ Radio ▸ Transmit limits & sharing ▸ Accept contacts other programs log**.
 The port is bound to this computer only, unless

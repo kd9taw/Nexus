@@ -115,23 +115,80 @@ export const INTERACTIVE = [
 /** Hidden by the `hidden` attribute or an inline display/visibility style. Vitest loads no stylesheet,
  *  so inline styles are the only styles there are (getComputedStyle would say the same, slower). */
 const HIDDEN = '[hidden], [style*="display: none"], [style*="display:none"], [style*="visibility: hidden"], [style*="visibility:hidden"]'
-const shown = (el: Element): boolean => !el.closest(HIDDEN)
+const shown = (el: Element): boolean => (el.isConnected ? reading().shown(el) : !el.closest(HIDDEN))
 
 /** The surfaces' own containers: a control inside one belongs to that surface's state. */
-const SURFACE = '[role=dialog], [role=alertdialog], [role=menu], dialog[open]'
+export const SURFACE = '[role=dialog], [role=alertdialog], [role=menu], dialog[open]'
+/** SURFACE, tested by hand on one element (as `interactive` is INTERACTIVE, and held to it the same way). */
+export function isSurface(el: Element): boolean {
+  const role = el.getAttribute('role')
+  return role === 'dialog' || role === 'alertdialog' || role === 'menu' || (el.localName === 'dialog' && el.hasAttribute('open'))
+}
+
+/** What the census reads of the screen (the body), worked out in one walk of it. The census asks the same
+ *  questions of the same tree many times between one change and the next (is a surface open, which controls
+ *  are on screen, what labels this field), and asking each afresh was a third of a job's time, profiled. */
+interface Reading {
+  /** Every control on screen (`controls`), in document order. */
+  controls: Element[]
+  /** Every open surface (SURFACE), hidden ones included, in document order. */
+  surfaces: Element[]
+  /** The section's crash card, if it is up. */
+  crash: Element | null
+  /** Each field's <label>s, in document order: what its own `labels` says. */
+  labels: Map<Element, Element[]>
+  shown: (el: Element) => boolean
+  /** Each control's signature (`sig`), filled in as it is asked for. */
+  sigs: Map<Element, string>
+}
+let last: Reading | null = null
+/** Drops the reading on ANY change of the document: an element, a text or an attribute, which is all a
+ *  reading is made of. `takeRecords` hands over the changes made since, at once, so a reading asked for in
+ *  the same breath as a change is never the old one. */
+const changes = new MutationObserver(() => (last = null))
+changes.observe(document, { subtree: true, childList: true, characterData: true, attributes: true })
+function reading(): Reading {
+  if (changes.takeRecords().length) last = null
+  return (last ??= readDocument())
+}
+function readDocument(): Reading {
+  const r: Reading = { controls: [], surfaces: [], crash: null, labels: new Map(), shown: shownIn(), sigs: new Map() }
+  const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT)
+  for (let n = walk.nextNode() as Element | null; n; n = walk.nextNode() as Element | null) {
+    if (interactive(n) && isControl(n, r.shown)) r.controls.push(n)
+    if (isSurface(n)) r.surfaces.push(n)
+    if (n.localName === 'label') {
+      const field = (n as HTMLLabelElement).control
+      if (field) r.labels.set(field, [...(r.labels.get(field) ?? []), n])
+    }
+    if (r.crash === null && /(?:^|\s)view-crash(?:\s|$)/.test(n.getAttribute('class') ?? '')) r.crash = n
+  }
+  return r
+}
+/** The surfaces open now: `querySelectorAll(SURFACE)` on the document. */
+const surfaces = (): Element[] => reading().surfaces
+/** The section's crash card, if it is up: `querySelector('.view-crash')`. */
+const crashCard = (): Element | null => reading().crash
 
 /** Every reachable control under `root`, in document order. A native <select> is one control; its
  *  options are its value, not controls. A DISABLED field inside an aria-hidden subtree is not one: a
  *  drawn sample (JS8's compose-box preview) is a picture no one can reach, by mouse, keyboard or
  *  screen reader. Anything else inside aria-hidden is still counted: a control a mouse can use is
  *  one the operator can lose, whatever a screen reader is told. Exported for its own test. */
-export function controls(root: ParentNode = document.body): Element[] {
+export function controls(root: Element = document.body): Element[] {
+  if (root.isConnected) {
+    const all = reading().controls
+    return root === document.body ? [...all] : all.filter((el) => el !== root && root.contains(el))
+  }
+  // A surface that has left the screen (its press put it away) is still read as it was.
   const shownHere = shownIn()
   const found: Element[] = []
-  const walk = document.createTreeWalker(root as Node, NodeFilter.SHOW_ELEMENT)
-  for (let n = walk.nextNode(); n; n = walk.nextNode()) if (interactive(n as Element)) found.push(n as Element)
-  return found.filter((el) => !el.parentElement?.closest('select') && !inertSample(el) && shownHere(el))
+  const walk = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT)
+  for (let n = walk.nextNode(); n; n = walk.nextNode()) if (interactive(n as Element) && isControl(n as Element, shownHere)) found.push(n as Element)
+  return found
 }
+/** What makes an interactive element a control the operator can reach (`controls`). */
+const isControl = (el: Element, shownHere: (el: Element) => boolean) => !el.parentElement?.closest('select') && !inertSample(el) && shownHere(el)
 /** INTERACTIVE, tested by hand on one element: `querySelectorAll(INTERACTIVE)` (jsdom's selector
  *  engine, 23 selectors against every element) was most of what reading the controls cost, and the
  *  census reads them after every press. census.testkit.test.ts holds the two to the same answer. */
@@ -178,7 +235,7 @@ function shownIn(): (el: Element) => boolean {
   return check
 }
 const inertSample = (el: Element) =>
-  el.closest('[aria-hidden="true"]') != null && (el as HTMLInputElement).disabled === true
+  (el as HTMLInputElement).disabled === true && el.closest('[aria-hidden="true"]') != null
 
 const clean = (s: string) => s.replace(/\s+/g, ' ').trim()
 function describe(el: Element): Omit<Entry, 'section' | 'state' | 'count'> {
@@ -192,7 +249,7 @@ function describe(el: Element): Omit<Entry, 'section' | 'state' | 'count'> {
  *  elements its aria-labelledby names. A checkbox or a field has no text of its own, so without this
  *  every one of them would share one signature. */
 const labelText = (el: Element) => {
-  const labels: (Element | null)[] = el instanceof HTMLInputElement || el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement ? [...(el.labels ?? [])] : []
+  const labels: (Element | null)[] = el instanceof HTMLInputElement || el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement ? [...(el.isConnected ? (reading().labels.get(el) ?? []) : (el.labels ?? []))] : []
   for (const id of (el.getAttribute('aria-labelledby') ?? '').split(/\s+/)) if (id) labels.push(el.ownerDocument.getElementById(id))
   return labels.map((l) => l?.textContent ?? '').join(' ')
 }
@@ -210,7 +267,15 @@ const sigFields = (el: Element) => [
 /** A cheap stand-in for a control's identity, from the attributes and text its name is computed
  *  from (computing real names for every control after every press would dominate the run). It is
  *  used only to find a trigger again and to see whether the screen came back, never in the manifest. */
-const sig = (el: Element) => sigFields(el).join('|')
+export const sig = (el: Element): string => {
+  if (!el.isConnected) return sigFields(el).join('|')
+  const { sigs } = reading()
+  const known = sigs.get(el)
+  if (known !== undefined) return known
+  const s = sigFields(el).join('|')
+  sigs.set(el, s)
+  return s
+}
 /** The same, with the fixture's data taken out of each part as a name's is (`normalise`): a row
  *  control drawn for another row reads the same. */
 const dataFreeSig = (el: Element) => sigFields(el).map(normalise).join('|')
@@ -273,6 +338,8 @@ export function installCensusEnvironment(): void {
   // Every timer is fake and moves only in `settle`: what a run reads never depends on how fast the
   // machine ran it.
   vi.useFakeTimers({ now: CENSUS_NOW })
+  watchListeners(window)
+  watchListeners(document)
   Object.defineProperty(window, 'innerWidth', { value: 1920, configurable: true })
   Object.defineProperty(window, 'innerHeight', { value: 1080, configurable: true })
   globalThis.ResizeObserver = class {
@@ -306,8 +373,32 @@ export function installCensusEnvironment(): void {
   })
 }
 
+/** LETTING GO OF THE COPY BEFORE. Every mount imports the app afresh, and three things outside the app's
+ *  modules would each keep every copy before it, whole: the listeners its modules put on the window and the
+ *  document as they load (in the app a module loads once and its listener stays for good), the resets they
+ *  register for the test runner (test-setup.ts), and the mocked toasts' record of the callbacks they were
+ *  passed. A long job held over a hundred dead copies, 2 GB, and a dead copy's listener still answered the
+ *  live one's writes. What was there before the first mount stays. */
+const MODULE_LISTENERS = new Set(['storage', 'visibilitychange'])
+const copyListeners: (() => void)[] = []
+export function watchListeners(target: EventTarget): void {
+  const add = target.addEventListener
+  target.addEventListener = function (...args: Parameters<EventTarget['addEventListener']>) {
+    add.apply(target, args)
+    if (MODULE_LISTENERS.has(args[0])) copyListeners.push(() => target.removeEventListener(...args))
+  }
+}
+const moduleResets = (globalThis as { __nexusTestResets?: Set<() => void> }).__nexusTestResets
+const firstResets = new Set(moduleResets)
+export function letGoOfLastCopy(): void {
+  for (const remove of copyListeners.splice(0)) remove()
+  for (const reset of moduleResets ?? []) if (!firstResets.has(reset)) moduleResets?.delete(reset)
+  vi.clearAllMocks()
+}
+
 async function mount(job: Job): Promise<void> {
   cleanup()
+  letGoOfLastCopy()
   localStorage.clear()
   sessionStorage.clear()
   const f = selectCensusFixture(job.fixture, SECTIONS)
@@ -336,7 +427,7 @@ async function mount(job: Job): Promise<void> {
   for (let i = 0; i < 100 && document.querySelector('.app.loading'); i++) await settle(1)
   if (document.querySelector('.app.loading')) throw new Error(`census: ${job.section} never finished loading in the ${job.fixture} fixture`)
   await settle(8)
-  const crash = document.querySelector('.view-crash')
+  const crash = crashCard()
   if (crash) throw new Error(`census: ${job.section} crashed in the ${job.fixture} fixture — ${clean(crash.textContent ?? '').slice(0, 400)}`)
   // App names the window after the section on screen; a section that fell back to another one (it is
   // switched off, or its hash is not honoured) would otherwise be read as itself.
@@ -474,8 +565,8 @@ async function press(el: Element, where = ''): Promise<void> {
 
 /** Close whatever is open: Esc on the focused element and the surface, then a Close/Cancel button. */
 async function closeSurfaces(): Promise<void> {
-  for (let i = 0; i < 3 && document.querySelector(SURFACE); i++) {
-    const s = [...document.querySelectorAll(SURFACE)].pop()!
+  for (let i = 0; i < 3 && surfaces().length; i++) {
+    const s = surfaces()[surfaces().length - 1]
     doing = 'pressing Escape to put a surface away'
     await act(async () => {
       fireEvent.keyDown(document.activeElement ?? s, { key: 'Escape' })
@@ -535,7 +626,7 @@ export function readsWhatItShows(el: Element): boolean {
 /** What a press did: the surface it opened, the tab or disclosure it showed, or (`after`) whatever it
  *  changed in place. */
 function pressResult(before: Set<Element>, trigger: Element, triggerName: string, kind: 'tab' | 'disclosure' | 'press'): Omit<Opened, 'els'> {
-  const opened = [...document.querySelectorAll(SURFACE)].filter((s) => !before.has(s) && shown(s))
+  const opened = surfaces().filter((s) => !before.has(s) && shown(s))
   if (opened.length) {
     const role = opened[0].getAttribute('role') ?? 'dialog'
     return { kind: role === 'alertdialog' ? 'dialog' : role, label: normalise(clean(computeAccessibleName(opened[0]))) || triggerName, roots: opened }
@@ -559,7 +650,7 @@ function refsOf(els: Element[]): Ref[] {
     return { s, n }
   })
 }
-const find = (ref: Ref, root: ParentNode = document.body) => controls(root).filter((el) => sig(el) === ref.s)[ref.n] ?? null
+const find = (ref: Ref, root: Element = document.body) => controls(root).filter((el) => sig(el) === ref.s)[ref.n] ?? null
 
 /** The app frame around every section: the shell's global bar and its second row. */
 const FRAME = '.shell-bar, .shell-row'
@@ -673,7 +764,7 @@ export async function censusJob(job: Job): Promise<{ entries: Entry[]; gaps: str
   })
   watch.observe(document.body, { childList: true, subtree: true, characterData: true })
   const crashed = (after: string) => {
-    const crash = document.querySelector('.view-crash')
+    const crash = crashCard()
     if (crash) throw new Error(`census: ${job.section} crashed in the ${job.fixture} fixture after pressing ${after} — ${clean(crash.textContent ?? '').slice(0, 400)}`)
   }
 
@@ -695,7 +786,7 @@ export async function censusJob(job: Job): Promise<{ entries: Entry[]; gaps: str
   const pressAndRead = async (el: Element, prefix: string | null, surfacesOnly = false): Promise<Opened | null> => {
     const name = normalise(clean(computeAccessibleName(el))) || describe(el).role
     const kind = getRole(el) === 'tab' && el.getAttribute('aria-selected') !== 'true' ? 'tab' : el.getAttribute('aria-expanded') === 'false' ? 'disclosure' : 'press'
-    const before = new Set(document.querySelectorAll(SURFACE))
+    const before = new Set(surfaces())
     const prior = snapshot()
     const section = document.title
     dirty = false
@@ -829,7 +920,7 @@ export async function censusJob(job: Job): Promise<{ entries: Entry[]; gaps: str
   const dialogKey = (root: Element) => `${normalise(clean(computeAccessibleName(root)))}\n${contentSig(root)}`
 
   /** The topmost open surface: the one a press inside a dialog acts on. */
-  const topSurface = (): Element | null => [...document.querySelectorAll(SURFACE)].filter(shown).pop() ?? null
+  const topSurface = (): Element | null => surfaces().filter(shown).pop() ?? null
 
   /** From the screen at rest, press `route` again to reach the surface it ends on. False if a hop is
    *  not on screen any more, or a hop moved to another section. */
@@ -919,7 +1010,7 @@ export async function censusJob(job: Job): Promise<{ entries: Entry[]; gaps: str
       if (!clickable(it)) continue
       const name = normalise(clean(computeAccessibleName(it))) || describe(it).role
       const kind = getRole(it) === 'tab' && it.getAttribute('aria-selected') !== 'true' ? 'tab' : it.getAttribute('aria-expanded') === 'false' ? 'open' : 'press'
-      const before = new Set(document.querySelectorAll(SURFACE))
+      const before = new Set(surfaces())
       const prior = snapshot()
       const page = stepOf(root)
       const section = document.title
@@ -932,7 +1023,7 @@ export async function censusJob(job: Job): Promise<{ entries: Entry[]; gaps: str
       }
       // A dialog opened over this one, or this one turned into another dialog in place (its title
       // changed: the contest wizard's Build your own contest replaces the wizard's contents).
-      const added = [...document.querySelectorAll(SURFACE)].filter((s) => !before.has(s) && shown(s))
+      const added = surfaces().filter((s) => !before.has(s) && shown(s))
       const title = root.isConnected ? clean(computeAccessibleName(root)) : surfaceName
       const retitled = !added.length && normalise(title) !== normalise(surfaceName)
       const opened = retitled ? [root] : added

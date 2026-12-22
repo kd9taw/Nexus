@@ -157,8 +157,16 @@ impl CallStatsIndex {
 
     /// What the log holds for `call`, typed in a log entry on `band` in `mode`. `state` is the
     /// app's answer for where the station is (its licence's state); it counts only for a station
-    /// in the WAS family.
-    pub fn stats_for(&self, call: &str, band: &str, mode: &str, state: Option<&str>) -> CallStats {
+    /// in the WAS family. `new_mode_by_class` is the operator's setting: NEW MODE asks for the
+    /// mode's class instead of the mode itself, as the needs model does with it on.
+    pub fn stats_for(
+        &self,
+        call: &str,
+        band: &str,
+        mode: &str,
+        state: Option<&str>,
+        new_mode_by_class: bool,
+    ) -> CallStats {
         let call = call.trim().to_ascii_uppercase();
         let resolved = dxcc::resolve(&call);
         // Heard, not logged: no record, so the call alone.
@@ -179,10 +187,13 @@ impl CallStatsIndex {
                     && dxcc_grid
                         .is_none_or(|g| g.iter().all(|row| row[band_at(b)] == Slot::Unworked))
             });
-        let new_mode = modes.is_some_and(|worked| match exact_mode(mode) {
-            Some(key) => !worked.contains(&key),
-            None => !worked.iter().any(|m| ModeClass::from_adif(m) == class),
-        });
+        let new_mode =
+            modes.is_some_and(
+                |worked| match exact_mode(mode).filter(|_| !new_mode_by_class) {
+                    Some(key) => !worked.contains(&key),
+                    None => !worked.iter().any(|m| ModeClass::from_adif(m) == class),
+                },
+            );
 
         CallStats {
             bands: Band::ALL.iter().map(|b| b.label()).collect(),
@@ -260,7 +271,7 @@ pub struct CallStats {
     /// The entity is worked, but on no slot of this band (a band that earns DXCC credit).
     pub new_band: bool,
     /// The entity is worked, but never in this mode — FT8 and FT4 are two modes, as everywhere
-    /// a "new mode" is shown.
+    /// a "new mode" is shown, unless the operator counts a new mode by class.
     pub new_mode: bool,
     /// `None`: the call names no DXCC entity.
     pub dxcc: Option<StatsGrid>,

@@ -1115,7 +1115,7 @@ export function PskCockpit({ snap, onSnap, active = true, onSetFrequency, onSetT
         </CockpitPaneFrame>
       ) : null,
       recent: snap && built('recent') ? <RecentQsosFrame close={closeProps('recent')} logTick={snap.logTick} active={active} onOpen={onOpenLogbook} /> : null,
-      stats: snap && built('stats') ? <CallStatsFrame close={closeProps('stats')} call={statsCall} band={snap.radio.band} mode={mode.name} logTick={snap.logTick} /> : null,
+      stats: snap && built('stats') ? <CallStatsFrame close={closeProps('stats')} call={statsCall} band={snap.radio.band} mode={mode.name} logTick={snap.logTick} newModeByClass={snap.newModeByClass} /> : null,
     }
     const strip = snap ? (
       <DigitalStrip
@@ -1492,7 +1492,7 @@ export function PskCockpit({ snap, onSnap, active = true, onSetFrequency, onSetT
           it ships hidden here, where the two are already short of room at the supported floor
           (the measured table above), one tick away in ⊞ Panels. No stop control, nothing sent. */}
       {snap && shown('stats') && (
-        <CallStatsFrame close={closeProps('stats')} call={statsCall} band={snap.radio.band} mode={mode.name} logTick={snap.logTick} />
+        <CallStatsFrame close={closeProps('stats')} call={statsCall} band={snap.radio.band} mode={mode.name} logTick={snap.logTick} newModeByClass={snap.newModeByClass} />
       )}
       </div>
       </div>

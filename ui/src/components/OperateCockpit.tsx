@@ -1392,6 +1392,7 @@ export function OperateCockpit({
         band={snap.radio.band}
         mode={tier}
         logTick={snap.logTick}
+        newModeByClass={snap.newModeByClass}
         empty={t('callStats.emptyPicked')}
       />
     ) : null

@@ -7601,6 +7601,8 @@ export const ES: PartialCatalog = {
   "settings.alerts.myCall.hint": "Pitido + destello cuando alguien te llama.",
   "settings.alerts.confirmTier.label": "Oportunidades de confirmación",
   "settings.alerts.confirmTier.hint": "Mostrar casillas trabajadas pero sin confirmar — oportunidades de confirmación LoTW — en el panel Needed y como fichas en los decodificados. Desactívalo para perseguir solo contactos nuevos.",
+  "settings.alerts.newModeByClass.label": "Contar los modos nuevos por clase",
+  "settings.alerts.newModeByClass.hint": "CW, fonía y digital son los tres modos, como en el DXCC: un país trabajado en FT8 ya no es modo nuevo en RTTY. Desactivado, cada modo cuenta por separado. Vale para el panel Needed, las listas, las DXpediciones y las fichas de indicativo; los totales de los diplomas no cambian.",
   "settings.alerts.wpxNeeds.label": "Mostrar prefijos WPX necesarios",
   "settings.alerts.wpxNeeds.hint": "Añade una ficha WPX a las estaciones del panel Needed que serían un prefijo nuevo en esa banda y modo. Desactivado por defecto, porque casi todas lo son. Sin sonido ni ventana emergente.",
   "settings.alerts.waeNeeds.label": "Mostrar países WAE necesarios",
@@ -10404,6 +10406,7 @@ export const ES: PartialCatalog = {
   "spots.post.failed": "Falló el spot",
   "spots.post.rfOnly": "No publicado: el concurso en curso solo permite spots por radio de aficionado mientras dura.",
   "spots.post.freq.label": "Frecuencia (MHz)",
+  "spots.post.freq.outside": "Eso no está en ninguna banda de radioaficionado. Escribe la frecuencia en MHz, por ejemplo 14.2926.",
   "spots.post.submit": "Spot",
   "spots.post.title": "Publicar spot en el DX cluster",
   "spots.row.mode.submode.title": "Spot de {{submode}} ({{mode}})",
@@ -12500,6 +12503,9 @@ export const ES: PartialCatalog = {
   "layout.board.simple.phone.title": "Simple: Spots, contactos recientes y el contacto bajo una cabecera de radio de una línea. Todo lo demás queda a una marca en Paneles.",
   "simple.speed.slower": "1 ppm más lento",
   "simple.speed.faster": "1 ppm más rápido",
+  // Support Nexus
+  "support.menu": "Apoyar a Nexus…",
+  "support.title": "Abre la página de donaciones de PayPal en el navegador",
   // Report a problem
   "report.menu": "Informar de un problema…",
   "report.settings.button": "Informar de un problema…",

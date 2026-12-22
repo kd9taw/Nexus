@@ -296,7 +296,7 @@ impl<K: PartialEq, V> Tally<K, V> {
 /// (native and Remote), a satellite pass's needs, the pounce detector — so an unchanged log is
 /// folded once, not once per poll per reader. Shared as an `Arc` with the two that are not
 /// Tauri commands (Remote's reader and the pounce thread).
-type NeedsKept = Arc<Tally<(), propagation::LogNeeds>>;
+type NeedsKept = Arc<Tally<bool, propagation::LogNeeds>>;
 
 /// The kept whole-log tallies. Managed state, so every window's polls share one of each; each
 /// is an `Arc`, so a command can take them to the blocking pool, where a read of the log runs.
@@ -7011,6 +7011,312 @@ mod lotw_location_tests {
             (vec![(Some("Home".into()), calls(&["K3OLD"]))], 0, 1),
             "no profile fits: the station's location, counted"
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// `MY_CNTY` is written for a station in each country ADIF gives a county list, by the names
+    /// the shipped country file has for them, and for no other (#730). The names are matched as
+    /// text, so one the country file spells another way would lose that country's county.
+    #[test]
+    fn a_county_is_logged_in_every_country_with_an_adif_list_and_no_other() {
+        let profile = StationProfile {
+            county: "0101".into(),
+            ..StationProfile::default()
+        };
+        for (call, entity) in [
+            ("UA9AAA", "Asiatic Russia"),
+            ("UA3AAA", "European Russia"),
+            ("RI1FJ", "Franz Josef Land"),
+            ("UA2FAA", "Kaliningrad"),
+            ("UR5AAA", "Ukraine"),
+            ("JA1AAA", "Japan"),
+            ("ZL1AAA", "New Zealand"),
+            ("EA6AAA", "Balearic Islands"),
+            ("EA8AAA", "Canary Islands"),
+            ("EA9AAA", "Ceuta & Melilla"),
+            ("EA4AAA", "Spain"),
+        ] {
+            let placed = country_of(call);
+            assert_eq!(placed.as_deref(), Some(entity), "premise: {call}");
+            assert_eq!(
+                profile.my_cnty(call, placed.as_deref()).as_deref(),
+                Some("0101"),
+                "{call}"
+            );
+        }
+        let us = StationProfile {
+            county: "WI,Dane".into(),
+            ..StationProfile::default()
+        };
+        for (call, entity) in [
+            ("K1AAA", "United States"),
+            ("KL7AAA", "Alaska"),
+            ("KH6AAA", "Hawaii"),
+        ] {
+            let placed = country_of(call);
+            assert_eq!(placed.as_deref(), Some(entity), "premise: {call}");
+            assert_eq!(
+                us.my_cnty(call, placed.as_deref()).as_deref(),
+                Some("WI,Dane"),
+                "{call}"
+            );
+        }
+        // The US calls outside the US proper, as the country file names their entities: a county of
+        // the state they live in, written as a US call's.
+        for (call, entity) in [
+            ("KH8AAA", "American Samoa"),
+            ("KH1AAA", "Baker & Howland Islands"),
+            ("KP5AAA", "Desecheo Island"),
+            ("KH2AAA", "Guam"),
+            ("KG4AA", "Guantanamo Bay"),
+            ("KH3AAA", "Johnston Island"),
+            ("KH7KAA", "Kure Island"),
+            ("KH0AAA", "Mariana Islands"),
+            ("KH4AAA", "Midway Island"),
+            ("KP1AAA", "Navassa Island"),
+            ("KH5AAA", "Palmyra & Jarvis Islands"),
+            ("KP4AAA", "Puerto Rico"),
+            ("KH8SI", "Swains Island"),
+            ("KP2AAA", "US Virgin Islands"),
+            ("KH9AAA", "Wake Island"),
+        ] {
+            let placed = country_of(call);
+            assert_eq!(placed.as_deref(), Some(entity), "premise: {call}");
+            assert_eq!(
+                us.my_cnty(call, placed.as_deref()).as_deref(),
+                Some("WI,Dane"),
+                "{call}"
+            );
+        }
+        for call in [
+            "G4AAA", "GM4AAA", "DL1AAA", "VE3AAA", "I1AAA", "F5AAA", "KP4AAA", "KH2AAA", "ZL7AAA",
+            "K1AAA/MM",
+        ] {
+            let placed = country_of(call);
+            assert_eq!(
+                profile.my_cnty(call, placed.as_deref()),
+                None,
+                "{call} {placed:?}"
+            );
+        }
+    }
+
+    /// ★ CONTACTS ALREADY LOGGED WITH A COUNTY TQSL WOULD REFUSE (#730) go out without it, or with
+    /// the county alone, in every LoTW upload and every ADIF export, by the country of the call
+    /// they were made under; a US county and a listed country's own form go as they stand. The log
+    /// keeps every value, in the store and in `log.adi` byte for byte, and so does the full export,
+    /// which loads back into Nexus with them.
+    #[test]
+    fn a_logged_county_tqsl_would_refuse_leaves_in_no_upload_and_no_export() {
+        // The contact's call, the call it was made under, the county held, the county sent.
+        const CONTACTS: [(&str, &str, &str, Option<&str>); 33] = [
+            ("K1AAA", "G4ABC", "ENGLAND,SURREY", None),
+            ("K1AAB", "G4ABC", "Surrey", None),
+            ("K1AAC", "JA1ABC", "10,1001", Some("1001")),
+            ("K1AAD", "JA1ABC", "100101", Some("100101")),
+            ("K1AAE", "JA1ABC", "10,1001,2", None),
+            ("K1AAF", "K1ABC", "WI,Dane", Some("WI,Dane")),
+            ("K1AAG", "K1ABC", "Dane", Some("Dane")),
+            ("K1AAH", "KP4AAA", "FL,Orange", Some("FL,Orange")),
+            ("K1AAI", "KP4AAA", "Adjuntas", None),
+            ("K1AAJ", "K1ABC/MM", "WI,Dane", None),
+            ("K1AAK", "UA9AAA", "AB-01", Some("AB-01")),
+            ("K1AAL", "EA4AAA", "M,28079", Some("28079")),
+            ("K1AAM", "W4/G4ABC", "GA,Fulton", Some("GA,Fulton")),
+            // No call of its own: made under the live one, K2DEF.
+            ("K1AAN", "", "NY,Kings", Some("NY,Kings")),
+            // A US call with an affix. TQSL refuses the contact when the state in front is not the
+            // Station Location's US state, which only a location in the United States, Alaska or
+            // Hawaii has. On another US island there is none: no state matches.
+            ("K1ABA", "K1ABC/KP4", "WI,Dane", None),
+            ("K1ABB", "KP4/K1ABC", "WI,Dane", None),
+            ("K1ABD", "KP2/K1ABC", "WI,Dane", None),
+            ("K1ABT", "K1ABC/KP4/P", "WI,Dane", None),
+            ("K1ABE", "K1ABC/KH0", "WI,Dane", None),
+            ("K1ABF", "KH2/W4XYZ", "GA,Fulton", None),
+            ("K1ABG", "KH7K/K1ABC", "WI,Dane", None),
+            ("K1ABH", "KH6ABC/KH2", "HI,Honolulu", None),
+            ("K1ABI", "KL7ABC/KP4", "AK,Anchorage", None),
+            ("K1ABJ", "KP4ABC/KP2", "FL,Orange", None),
+            // In Hawaii or Alaska the location's state is HI or AK: that one matches, no other.
+            ("K1ABK", "W1ABC/KH6", "WI,Dane", None),
+            ("K1ABL", "W1ABC/KH6", "HI,Honolulu", Some("HI,Honolulu")),
+            ("K1ABM", "KL7/W1ABC", "WI,Dane", None),
+            // In the United States proper it is one of the states there.
+            ("K1ABN", "KP4ABC/W4", "FL,Orange", Some("FL,Orange")),
+            ("K1ABO", "KH6ABC/W4", "HI,Honolulu", None),
+            // An affix that names no place, or none at all: the operator lives in that state.
+            ("K1ABP", "KP4ABC/4", "FL,Orange", Some("FL,Orange")),
+            ("K1ABQ", "KP4ABC/P", "FL,Orange", Some("FL,Orange")),
+            ("K1ABR", "KH6ABC", "WI,Dane", Some("WI,Dane")),
+            ("K1ABS", "K1ABC/4", "WI,Dane", Some("WI,Dane")),
+        ];
+        let (dir, engine) = engine_on_store("county-sent", 0);
+        wire_country_resolvers(&mut engine_lock(&engine));
+        let mut adif = String::new();
+        for (i, (call, station, county, _)) in CONTACTS.into_iter().enumerate() {
+            adif.push_str(&format!(
+                "<CALL:5>{call}<BAND:3>20m<MODE:3>FT8<QSO_DATE:8>20261020<TIME_ON:6>1200{i:02}\
+                 <OPERATOR:5>K2DEF<MY_SIG:4>POTA<MY_SIG_INFO:7>US-1234<MY_CNTY:{}>{county}",
+                county.len()
+            ));
+            if !station.is_empty() {
+                adif.push_str(&format!("<STATION_CALLSIGN:{}>{station}", station.len()));
+            }
+            // The first as Nexus filled it from a profile; the others typed or imported.
+            if i == 0 {
+                adif.push_str("<APP_NEXUS_SELF_FILLED:7>MY_CNTY");
+            }
+            adif.push_str("<EOR>\n");
+        }
+        tempo_app::logwrite::import_adif(&engine, &adif)
+            .0
+            .expect("imported");
+
+        /// The contact `call`'s record in `file`, and the `MY_CNTY` it carries.
+        fn county_in(file: &str, call: &str) -> Option<Option<String>> {
+            let rec = file
+                .split_inclusive("<EOR>\n")
+                .find(|r| r.contains(&format!("<CALL:5>{call}")))?;
+            Some(rec.split_once("<MY_CNTY:").map(|(_, rest)| {
+                let (len, value) = rest.split_once('>').expect("a tag");
+                value[..len.parse::<usize>().expect("a length")].to_string()
+            }))
+        }
+        let check = |what: &str, file: &str, calls: &mut dyn Iterator<Item = usize>| {
+            for i in calls {
+                let (call, station, held, sent) = CONTACTS[i];
+                assert_eq!(
+                    county_in(file, call),
+                    Some(sent.map(str::to_string)),
+                    "{what}: {call} made under {station:?} with {held}"
+                );
+            }
+        };
+
+        let log_adi = dir.join("log.adi");
+        let on_disk = || std::fs::read_to_string(&log_adi).expect("log.adi");
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while !on_disk().contains("K1ABS") {
+            assert!(std::time::Instant::now() < until, "log.adi is written");
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        let file_before = on_disk();
+        let rows_before = engine.stored_log();
+        for (row, (_, _, held, _)) in rows_before.iter().zip(CONTACTS) {
+            assert_eq!(
+                tempo_core::logbook::extra_field(row, "MY_CNTY"),
+                Some(held),
+                "premise: logged as held"
+            );
+        }
+        for (call, _, held, _) in CONTACTS {
+            assert_eq!(
+                county_in(&file_before, call),
+                Some(Some(held.to_string())),
+                "log.adi keeps {call}'s county"
+            );
+        }
+
+        // Every ADIF export.
+        use tempo_app::logexport as x;
+        let source = x::Source::of(&engine_lock(&engine));
+        let day = tempo_core::logbook::day_bounds_utc("2026-10-20").unwrap();
+        let ids: Vec<String> = rows_before
+            .iter()
+            .map(|r| r.id.expect("an id").to_string())
+            .collect();
+        let all = || 0..CONTACTS.len();
+        let mut backup = String::new();
+        for other_logger in [false, true] {
+            for (what, file) in [
+                (
+                    "a date range",
+                    x::export_logbook(&source, "adif", Some(day.0), Some(day.1), other_logger),
+                ),
+                (
+                    "the selected rows",
+                    x::export_selected(&source, &ids, other_logger),
+                ),
+                (
+                    "the whole log",
+                    x::export_logbook(&source, "adif", None, None, other_logger),
+                ),
+            ] {
+                let file = file.expect("exported").text;
+                check(what, &file, &mut all());
+                if other_logger {
+                    assert!(!file.contains("<APP_"), "{what}: standard fields only");
+                } else {
+                    backup = file;
+                }
+            }
+        }
+        let operator = x::export_for_operator(&source, "K2DEF").expect("exported");
+        check("an operator's", &operator.text, &mut all());
+        for (i, (_, station, _, _)) in CONTACTS.into_iter().enumerate() {
+            let under = if station.is_empty() { "K2DEF" } else { station };
+            let file =
+                x::export_for_activation(&source, "US-1234", day.0, Some(under)).expect("exported");
+            check("an activation's", &file.text, &mut std::iter::once(i));
+        }
+
+        // Every contact whose county goes as it stands is written byte for byte as it was, and
+        // the full export loads back with every county the log holds.
+        for (row, (call, _, held, sent)) in rows_before.iter().zip(CONTACTS) {
+            let as_was = tempo_core::logbook::adif_record_own_file(row);
+            assert_eq!(backup.contains(&as_was), sent == Some(held), "{call}");
+        }
+        let back: Vec<_> = tempo_core::logbook::parse_adif(&backup)
+            .iter()
+            .map(|r| r.extra.clone())
+            .collect();
+        let held: Vec<_> = rows_before.iter().map(|r| r.extra.clone()).collect();
+        assert_eq!(back, held, "nothing is lost on the way back in");
+
+        // Both LoTW routes, TQSL refusing to run so that nothing is stamped.
+        for from_adif in [true, false] {
+            {
+                let mut eng = engine_lock(&engine);
+                let mut s = eng.settings().clone();
+                s.lotw_use_adif_location = from_adif;
+                s.lotw_station_location = "Home".into();
+                eng.apply_settings(s);
+            }
+            let mut file = String::new();
+            let _ = lotw_upload_batch_with(&engine, LotwPick::Unsent, true, |_, args| {
+                file = std::fs::read_to_string(args.last().expect("the batch file")).unwrap();
+                Err("not run".into())
+            });
+            check(
+                if from_adif {
+                    "LoTW, from the ADIF"
+                } else {
+                    "LoTW, a named location"
+                },
+                &file,
+                &mut all(),
+            );
+            assert!(!file.contains("APP_NEXUS_MY_CNTY"), "{file}");
+        }
+        assert_eq!(engine.stored_log(), rows_before, "the log is as it was");
+        assert_eq!(on_disk(), file_before, "log.adi byte for byte");
+
+        // A signed upload stamps every contact, one whose county was changed on the way included,
+        // and changes nothing else.
+        lotw_upload_batch_with(&engine, LotwPick::Unsent, true, |_, _| {
+            Ok((0, String::new()))
+        })
+        .expect("the upload ran");
+        for (after, before) in engine.stored_log().iter().zip(&rows_before) {
+            assert_eq!(
+                after.upload.lotw.as_ref().map(|s| s.outcome),
+                Some(UploadOutcome::Pending),
+                "{} is stamped",
+                after.call
+            );
+            assert_eq!(after.extra, before.extra, "{}", after.call);
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -15924,13 +16230,34 @@ fn post_spot(
     queue_spot(freq_mhz, call, comment)
 }
 
+/// The amateur bands above `band_for_dial`'s last, in MHz: 47 CFR 97.301's edges, with 4 mm from
+/// ADIF's 75.5 GHz. ADIF draws 2 mm up to 149 GHz, which would take 2 m typed in kHz (144300).
+/// `band_for_dial` feeds the transmit path and stops at 24 GHz on purpose; a spot from 47 GHz up is
+/// real all the same. `SPOT_BANDS_ABOVE` in ui/src/band.ts is this list, and a test there compares them.
+const SPOT_BANDS_ABOVE: [(f64, f64); 5] = [
+    (47_000.0, 47_200.0),
+    (75_500.0, 81_000.0),
+    (122_250.0, 123_000.0),
+    (134_000.0, 141_000.0),
+    (241_000.0, 250_000.0),
+];
+
+/// Is this frequency in an amateur band, for a spot? A name, never a licence claim.
+fn on_amateur_band(freq_mhz: f64) -> bool {
+    tempo_app::bandplan::band_for_dial(freq_mhz).is_some()
+        || SPOT_BANDS_ABOVE
+            .iter()
+            .any(|&(lo, hi)| (lo..hi).contains(&freq_mhz))
+}
+
 /// The cluster half of a spot, after the station's own checks: formats a canonical
 /// `DX <freq_khz> <call> <comment>` line and queues it for the connected human
 /// node(s) to send. Gated on a node being connected NOW — a spot must not buffer
-/// and post stale hours later — and on a real callsign + a sane frequency.
+/// and post stale hours later — and on a real callsign + a frequency in an amateur
+/// band ([`on_amateur_band`]), so kHz typed for MHz is refused, not posted.
 fn queue_spot(freq_mhz: f64, call: String, comment: String) -> Result<(), String> {
-    if !freq_mhz.is_finite() || freq_mhz <= 0.0 {
-        return Err("invalid frequency".into());
+    if !on_amateur_band(freq_mhz) {
+        return Err("no amateur band there: give the frequency in MHz, such as 14.2926".into());
     }
     let call = call.trim().to_ascii_uppercase();
     if !is_real_call(&call) {
@@ -40433,7 +40760,7 @@ fn place_heards(
 // native command's shared-log reconciliation or any logbook write/recovery path.
 fn read_need_alerts(
     eng: tempo_app::engine::EngineGuard<'_>,
-    needs_kept: &Tally<(), propagation::LogNeeds>,
+    needs_kept: &Tally<bool, propagation::LogNeeds>,
     live_paths: &SharedLivePaths,
     region_paths: &SharedRegionPaths,
     spots: &SharedSpots,
@@ -45282,7 +45609,15 @@ fn lotw_sign_run(
     held_mode: usize,
     tqsl: &mut impl FnMut(&str, &[String]) -> Result<(i32, String), String>,
 ) -> Result<(UploadReportDto, Option<String>), String> {
-    let adif = tempo_app::station::lotw_batch_adif(batch, location.is_none(), call, grid);
+    // Each contact's own county as TQSL takes it for the station's country (#730). Only in the
+    // file: `batch` stays the contacts as stored, which the stamp below is checked against.
+    let sent: Vec<tempo_core::logbook::QsoRecord> = batch
+        .iter()
+        .map(|r| {
+            tempo_app::station::with_county_sent(r, call, &country_of).unwrap_or_else(|| r.clone())
+        })
+        .collect();
+    let adif = tempo_app::station::lotw_batch_adif(&sent, location.is_none(), call, grid);
     // The contacts by id, taken with the file: the stamp below finds them by id once TQSL is
     // done, and only where each is still the contact that was signed.
     let signed: Vec<tempo_app::station::LotwSigned> = batch
@@ -71289,6 +71624,39 @@ mod tests {
         assert!(asks < queues, "post_spot queues before it asks:\n{body}");
     }
 
+    /// A DX cluster spot goes out only on an amateur band: kHz typed for MHz ("14292.6") went to
+    /// every reader of the cluster as `DX 14292600`. No callsign is given, so a frequency that
+    /// passes is refused for the call, and nothing is queued either way.
+    #[test]
+    fn a_cluster_spot_outside_every_amateur_band_is_refused() {
+        let refusal =
+            |mhz: f64| super::queue_spot(mhz, String::new(), String::new()).expect_err("no call");
+        for mhz in [
+            14292.6,
+            7173.3,
+            14.36,
+            4.2,
+            50_313.0,
+            144_300.0,
+            432_100.0,
+            0.0,
+            -14.2,
+            f64::NAN,
+            f64::INFINITY,
+        ] {
+            let said = refusal(mhz);
+            assert!(said.contains("in MHz"), "{mhz}: {said}");
+            // The callers read "cluster" in a refusal as no node connected.
+            assert!(!said.contains("cluster"), "{mhz}: {said}");
+        }
+        for mhz in [
+            0.1365, 0.475, 1.8014, 5.2585, 5.3305, 14.2926, 70.2, 144.3, 1296.1, 2320.2, 5760.1,
+            10_368.1, 24_048.2, 47_088.1, 76_032.1, 122_250.1, 134_928.1, 241_920.1,
+        ] {
+            assert_eq!(refusal(mhz), "enter a valid callsign to spot", "{mhz}");
+        }
+    }
+
     #[test]
     fn no_engine_locking_command_runs_on_the_ui_thread() {
         let src = include_str!("lib.rs");
@@ -80825,7 +81193,7 @@ mod tests {
     /// across reads (`kept`), as the app keeps one for its whole run.
     fn own_radio_board(
         engine: &SharedEngine,
-        kept: &crate::Tally<(), propagation::LogNeeds>,
+        kept: &crate::Tally<bool, propagation::LogNeeds>,
     ) -> Vec<propagation::NeedAlert> {
         use std::sync::{Arc, Mutex};
         let live: crate::SharedLivePaths = Arc::new(Mutex::new(propagation::LiveSpots::default()));
@@ -80929,6 +81297,54 @@ mod tests {
         log("12m", "FT8", "FL02");
         let t = tags();
         assert!(!t.contains(&NewMode), "{t:?}");
+    }
+
+    /// "Count new modes by class" is ONE switch, and the next read follows it with no contact
+    /// logged: the Needed board through the kept model, the model the DXpedition cards and the
+    /// Pounce detector share, the Stats pane's flag, and the snapshot the callsign cards read. Cuba
+    /// is worked on 12 m FT4 and heard on FT8. Off again, every one is back to mode by mode.
+    #[test]
+    fn counting_a_new_mode_by_class_moves_every_reader_at_once_and_back() {
+        use propagation::{Band, NeedKind, NeedTag::NewMode, OperatorNeeds};
+        use std::sync::{Arc, Mutex};
+        let mut e = tempo_app::engine::Engine::new("KD9TAW", "EN52", 0);
+        e.set_tier(tempo_app::dto::Tier::Ft8);
+        e.set_frequency(24.915, "12m", "USB");
+        e.hear_for_test("CQ CO6XX FL02", -5, crate::now_unix() as u64 / 15);
+        let mut rec = pass_qso("CO6XX", "FL02", "12m", 24.915);
+        rec.mode = "FT4".into();
+        rec.when_unix = crate::now_unix() as u64;
+        e.log_qso(rec);
+        let engine: SharedEngine = Arc::new(Mutex::new(e));
+        let tallies = crate::LogTallies::default();
+        let set = |on: bool| {
+            let mut e = engine_lock(&engine);
+            let mut s = e.settings().clone();
+            s.new_mode_by_class = on;
+            e.apply_settings(s);
+        };
+        // Whether FT8 is a new mode with Cuba, as each reader answers it.
+        let new_mode = || {
+            let board = own_radio_board(&engine, &tallies.needs);
+            assert!(board.iter().any(|a| a.call == "CO6XX"), "{board:?}");
+            let shared = crate::needs_kept(&engine, &tallies).expect("the log reads");
+            let stats =
+                crate::log_folds::call_stats_for(&engine, &tallies, "CO6XX", "12m", "FT8", |_| {
+                    None
+                })
+                .expect("the log reads");
+            [
+                tags_on(&board, "CO6XX", "12m").contains(&NewMode),
+                shared.need("Cuba", Band::B12, "FT8") == NeedKind::NewMode,
+                stats.new_mode,
+                !engine_lock(&engine).snapshot().new_mode_by_class,
+            ]
+        };
+        assert_eq!(new_mode(), [true; 4], "as it ships, FT4 does not cover FT8");
+        set(true);
+        assert_eq!(new_mode(), [false; 4], "Digital is worked");
+        set(false);
+        assert_eq!(new_mode(), [true; 4], "and back");
     }
 
     /// The same, with the contact made and logged the way the operator makes it: a double-click

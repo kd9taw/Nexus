@@ -2705,6 +2705,7 @@ export const ZH: PartialCatalog = {
   "spots.post.title": "报点至 DX 集群",
   "spots.post.call.label": "呼号",
   "spots.post.freq.label": "频率（MHz）",
+  "spots.post.freq.outside": "该频率不在任何业余频段内。请以 MHz 为单位输入，例如 14.2926。",
   "spots.post.comment.label": "备注",
   "spots.post.cancel": "取消",
   "spots.post.submit": "报点",
@@ -3412,6 +3413,8 @@ export const ZH: PartialCatalog = {
   "settings.alerts.myCall.hint": "当有人定向呼叫你时，蜂鸣 + 闪烁。",
   "settings.alerts.confirmTier.label": "确认机会",
   "settings.alerts.confirmTier.hint": "在需求板和解码上的芯片中显示已通联但未确认的奖项槽位 — LoTW 确认机会。关闭则仅追逐新联络。",
+  "settings.alerts.newModeByClass.label": "按类别计算新模式",
+  "settings.alerts.newModeByClass.hint": "与 DXCC 相同，按 CW、话音、数字三类计算：已用 FT8 通联过的国家，在 RTTY 上不再是新模式。关闭时，每种模式单独计算。适用于需求板、各列表、DX 远征和呼号卡片；奖项总数不变。",
   "settings.alerts.wpxNeeds.label": "显示 WPX 前缀需求",
   "settings.alerts.wpxNeeds.hint": "为需求板上在该频段和模式将成为新前缀的电台添加 WPX 芯片。默认关闭，因为大多数电台已是。无声音或弹窗。",
   "settings.alerts.waeNeeds.label": "显示 WAE 国家需求",
@@ -12453,6 +12456,9 @@ export const ZH: PartialCatalog = {
   "layout.board.simple.phone.title": "简洁：单行电台栏下方是 Spots、最近联络和联络。其余内容在面板中勾选一次即可。",
   "simple.speed.slower": "慢 1 wpm",
   "simple.speed.faster": "快 1 wpm",
+  // Support Nexus
+  "support.menu": "赞助 Nexus…",
+  "support.title": "在浏览器中打开 PayPal 捐款页面",
   // Report a problem
   "report.menu": "报告问题…",
   "report.settings.button": "报告问题…",

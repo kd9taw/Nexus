@@ -3958,6 +3958,10 @@ export interface NeedAlert {
    * when its source named only a class (a cluster spot placed by its frequency). A NewMode need is a
    * need for THIS mode, so its chip shows only where the surface is that mode (`tagsForSurface`). */
   exactMode?: string | null
+  /** The NewMode here is a need for any mode of `mode`'s class (CW / Phone / Digital), not for
+   * `exactMode` alone: the operator counts a new mode by class (Settings `newModeByClass`). Absent
+   * otherwise. */
+  newModeByClass?: boolean
   /** Exact spot frequency in MHz when known (cluster/RBN), else null (band-level
    * reception needs). Lets click-to-work QSY to the spot, not just the band default. */
   freqMhz: number | null
@@ -6711,6 +6715,9 @@ export interface Settings {
   showWaeNeeds?: boolean
   /** The same for a US county not yet worked (USA-CA). Off as it ships; a chip only. */
   showCountyNeeds?: boolean
+  /** Count a "new mode" by class (CW / Phone / Digital), as the DXCC mode awards do, everywhere one
+   *  is shown. Off as it ships: each mode counts on its own. */
+  newModeByClass?: boolean
   /** WSJT-X's "dB reports to comments": the logged QSO's COMMENT carries
    *  "<mode>  Sent: <rpt>  Rcvd: <rpt>". Opt-in, exactly as WSJT-X ships it. */
   logReportsToComments?: boolean
@@ -7317,6 +7324,8 @@ export interface AppSnapshot {
   decodeLoad?: DecodeLoad
   /** Mirror of Settings b4MatchMode — the B4/Dupe scope every surface applies. */
   b4MatchMode?: boolean
+  /** Mirror of Settings newModeByClass, for the callsign cards' "New mode-slot". Absent = off. */
+  newModeByClass?: boolean
   /** AI CW decoder (beta): toggle state, status line, rolling stitched transcript. */
   aiCw: { enabled: boolean; status: string; text: string }
   link: LinkState

@@ -19,7 +19,7 @@ import {
 } from '../types'
 import { t } from '../i18n'
 import { clearHuntTarget, contestEntryReset, contestIMoved, contestLogManual, contestLogManualRows, contestLogSatellite, contestRemoveLast, contestLoggedQth, contestPlace, contestWorking, logQso, lookupPark, lookupParkLive, qrzLookup, resolveEntity, searchParks, setCwPeerInfo, setLogFormGrid, type Park, type StateSource } from '../api'
-import { bandKey, modeKey } from '../features/callHistory'
+import { bandKey, modeKey, modeSlotWorked } from '../features/callHistory'
 import { potaDupe } from '../features/potaActivation'
 import { emptyAnswer } from '../features/logAnswers'
 import { useLogAnswer } from '../features/logSource'
@@ -2067,7 +2067,7 @@ export function LogEntry({
     liveBand !== null &&
     !slots.bandsWorked.includes(liveBand)
   const newModeSlot =
-    slots.workedEver && !newBandSlot && !slots.modesWorked.includes(modeKey(mode))
+    slots.workedEver && !newBandSlot && !modeSlotWorked(slots.modesWorked, mode, snap.newModeByClass)
 
   // The IOTA reference the station names for this call (a spot comment's, or the callbook's): put in
   // the strip's IOTA box and logged with the contact as the box holds it, so the operator can change

@@ -13576,6 +13576,7 @@
     {"section":"settings","state":"capable › tab: Spots & Alerts","role":"link","name":"Pounce — new-one alert","shortcut":"","count":1},
     {"section":"settings","state":"capable › tab: Spots & Alerts","role":"switch","name":"CQ calls","shortcut":"","count":1},
     {"section":"settings","state":"capable › tab: Spots & Alerts","role":"switch","name":"Confirmation opportunities","shortcut":"","count":1},
+    {"section":"settings","state":"capable › tab: Spots & Alerts","role":"switch","name":"Count new modes by class","shortcut":"","count":1},
     {"section":"settings","state":"capable › tab: Spots & Alerts","role":"switch","name":"My call","shortcut":"","count":1},
     {"section":"settings","state":"capable › tab: Spots & Alerts","role":"switch","name":"New DXCC and grid alerts","shortcut":"","count":1},
     {"section":"settings","state":"capable › tab: Spots & Alerts","role":"switch","name":"New POTA activation","shortcut":"","count":1},
