@@ -728,9 +728,28 @@ impl Streaming {
             armed: now.armed,
             keyed: now.keyed,
             no_power_out: now.no_power_out,
-            ended: now.ended.map(wire_ended),
+            ended: now.ended.map(|why| match stall_word(why) {
+                Some(_) => tempo_stream::protocol::MicEnded::AudioGap,
+                None => wire_ended(why),
+            }),
         })
         .ok()
+    }
+
+    /// What the page is told of the microphone over now, in order: [`Self::mic_state`], and just
+    /// before it, where the station's own stall ended the over, the word for it (`micStalled`).
+    ///
+    /// ⛔ TWO MESSAGES, FOR THE PAGES ALREADY OPEN. A page from before that word drops a whole
+    /// `micState` that carries one it does not know, and goes on showing the over on the air after
+    /// the radio has unkeyed. It ignores a message it does not know, so it is told of the audio gap,
+    /// as before, and a page that knows the word shows that instead.
+    pub fn mic_messages(&mut self) -> Vec<String> {
+        let Some(state) = self.mic_state() else {
+            return Vec::new();
+        };
+        let stalled = (self.mic_told.ended.and_then(stall_word))
+            .and_then(|why| serde_json::to_string(&ControlOut::MicStalled { why }).ok());
+        stalled.into_iter().chain([state]).collect()
     }
 
     /// A packet of the page's microphone (S6): decoded to the transmit route's rate and offered to
@@ -1047,7 +1066,16 @@ fn wire_ended(why: tempo_app::mic::MicEnded) -> tempo_stream::protocol::MicEnded
         Engine::Ceiling => Wire::Ceiling,
         Engine::Watchdog => Wire::Watchdog,
         Engine::RouteChanged => Wire::RouteChanged,
+        Engine::RadioSlow => Wire::RadioSlow,
+        Engine::StationSlow => Wire::StationSlow,
     }
+}
+
+/// The page's word for an over the station's own stall ended, which goes in a message of its own
+/// ([`Streaming::mic_messages`]).
+fn stall_word(why: tempo_app::mic::MicEnded) -> Option<tempo_stream::protocol::MicEnded> {
+    use tempo_app::mic::MicEnded as Engine;
+    matches!(why, Engine::RadioSlow | Engine::StationSlow).then(|| wire_ended(why))
 }
 
 /// The STUN exchange that learns the session socket's reflexive address.
@@ -1364,8 +1392,8 @@ fn run(
         for report in streaming.ptt_reports() {
             session.send(Lane::Control, &report, now);
         }
-        if let Some(state) = streaming.mic_state() {
-            session.send(Lane::Control, &state, now);
+        for said in streaming.mic_messages() {
+            session.send(Lane::Control, &said, now);
         }
         #[cfg(feature = "radio")]
         if let Some(audio) = streaming.audio_due(now) {

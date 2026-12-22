@@ -2321,6 +2321,9 @@ export interface RadioStatus {
    * sign waits while it says `armed`, which the station says only while that over owns the
    * transmitter. */
   streamMic?: 'armed' | 'keyed' | null
+  /** The last streamed microphone over ended because the station stalled, on the radio or by itself;
+   * absent otherwise. DISPLAY ONLY: the driving computer's banner says it (`ClientOver`). */
+  streamMicEnded?: 'radioSlow' | 'stationSlow'
   /** True if the TX watchdog has auto-halted transmit (needs a re-enable). */
   txWatchdog: boolean
   /** The radio did not accept the key for a slot over (FT8, FT4, JS8 …), so it was not sent and
@@ -7982,6 +7985,8 @@ export type PcMicCause =
   | 'openFailed'
   | 'deviceLost'
   | 'noAudio'
+  | 'radioSlow'
+  | 'stationSlow'
   | 'silent'
   | 'ceiling'
   | 'watchdog'

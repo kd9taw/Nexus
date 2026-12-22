@@ -992,6 +992,8 @@ fn every_end_of_an_over_reaches_the_page_under_its_own_name() {
         Engine::Ceiling,
         Engine::Watchdog,
         Engine::RouteChanged,
+        Engine::RadioSlow,
+        Engine::StationSlow,
     ] {
         let name = format!("{why:?}");
         let camel = name[..1].to_lowercase() + &name[1..];
@@ -1000,6 +1002,68 @@ fn every_end_of_an_over_reaches_the_page_under_its_own_name() {
             Value::String(camel),
             "{why:?}"
         );
+    }
+}
+
+/// ⛔ A STALL IS TOLD SO THAT EVERY PAGE TAKES THE OVER OFF THE AIR. A page already open drops a
+/// `micState` with a word it does not know, so the end goes in the words such a page has always had,
+/// and the station's own word goes just before it in a message that page ignores. CONTROL: an over
+/// let go says so alone.
+#[cfg(feature = "radio")]
+#[test]
+fn a_stall_reaches_a_page_that_does_not_know_the_word_as_an_end() {
+    type End = fn(&mut tempo_app::engine::Engine, Instant);
+    let ends: [(&str, End, Option<&str>); 3] = [
+        (
+            "audioGap",
+            |e, at| {
+                e.observe_radio_wait(Duration::from_millis(250), at);
+                e.end_remote_mic_stalled(at);
+            },
+            Some("radioSlow"),
+        ),
+        (
+            "audioGap",
+            |e, at| e.end_remote_mic_stalled(at),
+            Some("stationSlow"),
+        ),
+        ("released", |e, _| e.release_remote_mic(), None),
+    ];
+    for (ended, end, word) in ends {
+        let now = Instant::now();
+        let f = fixture(now);
+        tempo_app::engine::engine_lock(&f.station.engine).set_operating_mode("phone", false);
+        let mut streaming = verified_stream(&f, now);
+        streaming.presence.renew(&f.station, &streaming.offer, now);
+        let hold = format!(r#"{{"type":"pttHold","holdId":"{PRESS}","seq":0}}"#);
+        streaming.ptt(hold.as_bytes(), now);
+        {
+            let mut e = tempo_app::engine::engine_lock(&f.station.engine);
+            e.poll_remote_transmit(now);
+            e.poll_mic(now, 40.0, 0);
+        }
+        let said = |streaming: &mut Streaming| -> Vec<Value> {
+            let said = streaming.mic_messages();
+            said.iter()
+                .map(|m| serde_json::from_str(m).unwrap())
+                .collect()
+        };
+        assert_eq!(
+            said(&mut streaming),
+            [serde_json::json!({"type":"micState","armed":true,"keyed":false,"noPowerOut":false})],
+            "premise: armed, and nothing said of an end"
+        );
+        end(
+            &mut tempo_app::engine::engine_lock(&f.station.engine),
+            now + Duration::from_millis(20),
+        );
+        let state = serde_json::json!({"type":"micState","armed":false,"keyed":false,"noPowerOut":false,"ended":ended});
+        let mut wanted = vec![state];
+        if let Some(why) = word {
+            wanted.insert(0, serde_json::json!({"type":"micStalled","why":why}));
+        }
+        assert_eq!(said(&mut streaming), wanted, "{word:?}");
+        assert!(said(&mut streaming).is_empty(), "{word:?}: told twice");
     }
 }
 

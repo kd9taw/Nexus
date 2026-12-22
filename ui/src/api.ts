@@ -6790,6 +6790,8 @@ export type ClientOver =
         | 'ceiling'
         | 'watchdog'
         | 'routeChanged'
+        | 'radioSlow'
+        | 'stationSlow'
         | 'refused'
     }
   | { phase: 'noWord' }
