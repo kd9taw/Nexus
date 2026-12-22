@@ -84,7 +84,7 @@ fn status_in(section: &str) -> (String, String, u32, u32) {
 
 /// ⭐ In the JTTY section the Status says JTTY, with the JTTY Rx frequency and the JTTY Tx
 /// frequency — the offset JTTY actually transmits on, not the FT one; in PSK, the same Keyboard
-/// section with the other modem, it says what it always said.
+/// section with the other modem, it names PSK and keeps the FT offsets.
 #[test]
 fn the_status_names_jtty_while_the_jtty_section_is_the_operators() {
     assert_eq!(
@@ -94,8 +94,8 @@ fn the_status_names_jtty_while_the_jtty_section_is_the_operators() {
     let (mode, tx_mode, rx_df, tx_df) = status_in("keyboard");
     assert_eq!(
         (mode.as_str(), tx_mode.as_str()),
-        ("FT8", "FT8"),
-        "control: PSK's Status names the tier, as before"
+        ("PSK31", "PSK31"),
+        "control: PSK's Status names PSK's own mode"
     );
     assert_ne!(rx_df, 1234, "control: and the FT RX offset");
     assert_ne!(tx_df, 1777, "control: and the FT TX offset");
@@ -145,10 +145,13 @@ fn decode_sent_in(section: &str) -> bool {
     false
 }
 
-/// ⭐ No Decode datagram goes out in the JTTY section, even for a line the FT decoder found; in
-/// PSK the same line goes out, as it always has.
+/// ⭐ No Decode datagram goes out in the JTTY section, even for a line the FT decoder found, nor in
+/// any other section whose Status names a mode that is not the line's (#702: GridTracker files a
+/// Decode under the Status's mode); on the FT screen the same line goes out, as it always has.
 #[test]
-fn no_decode_datagram_goes_out_in_the_jtty_section() {
-    assert!(!decode_sent_in("jtty"));
-    assert!(decode_sent_in("keyboard"), "control: PSK sends the line");
+fn a_decode_datagram_goes_out_on_the_ft_screen_only() {
+    for section in ["jtty", "keyboard", "phone", "cw", "rtty"] {
+        assert!(!decode_sent_in(section), "{section}");
+    }
+    assert!(decode_sent_in("digital"), "control: FT8 sends the line");
 }

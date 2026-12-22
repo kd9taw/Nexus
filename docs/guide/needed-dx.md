@@ -98,7 +98,7 @@ sort order and color:
 | `NewState` — new state (WAS) | 60 |
 | `NewGrid` — new Maidenhead square | 55 |
 | `NewBand` — new band-slot | 50 |
-| `NewMode` — new mode for the entity, any band; each mode counts on its own (FT8 and FT4 apart, USB and LSB both SSB). A station heard in a mode no contact is logged in (a WSPR beacon, VarAC) counts by its class | 30 |
+| `NewMode` — new mode for the entity, any band; each mode counts on its own (FT8 and FT4 apart, USB and LSB both SSB). A station heard in a mode no contact is logged in (a WSPR beacon, VarAC) counts by its class. With **Settings ▸ Spots & Alerts ▸ Alerts ▸ Count new modes by class** on, CW, phone and digital are the only three modes, as for DXCC | 30 |
 | `NewPark` — a park or summit not yet worked in the activation running now | 20 |
 | `Confirm` — confirmation opportunity | 10 |
 | `Dxped` — active DXpedition chip | 0 |

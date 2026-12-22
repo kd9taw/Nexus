@@ -755,6 +755,8 @@ export const DE: PartialCatalog = {
   "settings.alerts.myCall.hint": "Ton + Blinken, wenn jemand Sie direkt ruft.",
   "settings.alerts.confirmTier.label": "Bestätigungs-Chancen",
   "settings.alerts.confirmTier.hint": "Gearbeitete, aber unbestätigte Award-Slots — LoTW-Bestätigungschancen — auf dem Needed-Board und als Chips an Decodes zeigen. Ausschalten, um nur neue Kontakte zu jagen.",
+  "settings.alerts.newModeByClass.label": "Neue Betriebsarten nach Klasse zählen",
+  "settings.alerts.newModeByClass.hint": "CW, Phonie und Digital sind wie beim DXCC die drei Betriebsarten: Ein auf FT8 gearbeitetes Land ist auf RTTY nicht mehr neu. Aus: Jede Betriebsart zählt für sich. Gilt für Needed-Board, Listen, DXpeditionen und Rufzeichenkarten; die Diplomstände bleiben gleich.",
   "settings.alerts.wpxNeeds.label": "WPX-Präfixe anzeigen",
   "settings.alerts.wpxNeeds.hint": "Stationen auf dem Needed-Board, die auf diesem Band in dieser Betriebsart ein neuer Präfix wären, bekommen einen WPX-Chip. Standardmäßig aus, weil das fast jede Station ist. Kein Ton, kein Pop-up.",
   "settings.alerts.waeNeeds.label": "WAE-Länder anzeigen",
@@ -12513,6 +12515,9 @@ export const DE: PartialCatalog = {
   "layout.board.simple.phone.title": "Einfach: Spots, letzte Kontakte und der Kontakt unter einer einzeiligen Funkgerätezeile. Alles andere ist einen Haken unter Panels entfernt.",
   "simple.speed.slower": "1 WpM langsamer",
   "simple.speed.faster": "1 WpM schneller",
+  // Support Nexus
+  "support.menu": "Nexus unterstützen …",
+  "support.title": "Öffnet die PayPal-Spendenseite im Browser",
   // Report a problem
   "report.menu": "Problem melden …",
   "report.settings.button": "Problem melden …",

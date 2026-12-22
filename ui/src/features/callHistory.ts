@@ -83,6 +83,25 @@ export function modeKey(mode: string | null | undefined): string {
   }
 }
 
+/** The DXCC class of a mode: the needs engine's own classes (`ModeClass::from_adif`,
+ * crates/propagation), digital voice and N3FJP's `PH` as phone included. */
+function modeClassKey(mode: string | null | undefined): 'CW' | 'Phone' | 'Digital' {
+  const m = modeKey(mode)
+  if (m === 'CW') return 'CW'
+  return PHONE_MODES.has(m) ? 'Phone' : 'Digital'
+}
+const PHONE_MODES: ReadonlySet<string> = new Set([
+  'SSB', 'AM', 'FM', 'PHONE', 'PH', 'DV', 'C4FM', 'DIGITALVOICE', 'DSTAR', 'FUSION', 'M17', 'FREEDV',
+])
+
+/** Is `mode` among an entity's worked modes ([`EntitySlots.modesWorked`])? Mode by mode, or by class
+ * when the operator counts a new mode by class (Settings `newModeByClass`): the callsign cards' half
+ * of the rule the needs engine answers the boards by. */
+export function modeSlotWorked(modesWorked: string[], mode: string, byClass = false): boolean {
+  if (!byClass) return modesWorked.includes(modeKey(mode))
+  return modesWorked.some((w) => modeClassKey(w) === modeClassKey(mode))
+}
+
 /** The slot identity of a BAND: the stored token when it names a real band, else derived from
  * the contact's own frequency, else `null` for "cannot be known".
  *

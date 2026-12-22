@@ -2406,7 +2406,7 @@ export function CwCockpit({
   // The last few contacts, a row a click into the Logbook's editor (App's handoff).
   const recentPane = <RecentQsosFrame close={closeProps('recent')} stretch={framed} logTick={snap.logTick} active={active} onOpen={onOpenLogbook} />
   const statsPane = (
-    <CallStatsFrame close={closeProps('stats')} call={statsCall} band={snap.radio.band} mode="CW" logTick={snap.logTick} />
+    <CallStatsFrame close={closeProps('stats')} call={statsCall} band={snap.radio.band} mode="CW" logTick={snap.logTick} newModeByClass={snap.newModeByClass} />
   )
 
   const logPane = (

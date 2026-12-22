@@ -39,7 +39,8 @@ the ones with no opening today. Each row carries:
   band the row's window names. An operation that is open now can always be worked; one that
   opens later is offered ahead of time only on a band you still need;
 - **Where** — the entity;
-- **For you** — **Never worked**, **New band**, **New mode**, **Not confirmed** or **Worked**;
+- **For you** — **Never worked**, **New band**, **New mode**, **Not confirmed** or **Worked**
+  (what counts as a new mode is **Count new modes by class** in Settings ▸ Spots & Alerts);
 - **Ends** — the last announced day;
 - **Your next window** — **OPEN NOW · *band* until *time***, ***band* · opens in *n* h** or
   ***band* · opens *time***, in UTC and your local time, or **no opening today**. It is

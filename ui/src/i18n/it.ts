@@ -3357,6 +3357,8 @@ export const IT: PartialCatalog = {
   "settings.alerts.myCall.hint": "Bip + lampeggio quando qualcuno ti chiama.",
   "settings.alerts.confirmTier.label": "Opportunità di conferma",
   "settings.alerts.confirmTier.hint": "Mostra le caselle dei diplomi collegate ma non confermate (opportunità di conferma LoTW) nella tabella Mancanti e come chip sulle decodifiche. Disattiva per cercare solo nuovi collegamenti.",
+  "settings.alerts.newModeByClass.label": "Conta i nuovi modi per classe",
+  "settings.alerts.newModeByClass.hint": "CW, fonia e digitale sono i tre modi, come per il DXCC: un paese collegato in FT8 non è più un nuovo modo in RTTY. Se disattivato, ogni modo conta per sé. Vale per la tabella Mancanti, gli elenchi, le DXpedition e le schede nominativo; i totali dei diplomi non cambiano.",
   "settings.alerts.wpxNeeds.label": "Mostra i prefissi WPX mancanti",
   "settings.alerts.wpxNeeds.hint": "Aggiungi un chip WPX alle stazioni della tabella Mancanti che sarebbero un nuovo prefisso su quella banda e modo. Disattivato per impostazione predefinita, perché lo è la maggior parte delle stazioni. Nessun suono né pop-up.",
   "settings.alerts.waeNeeds.label": "Mostra i paesi WAE mancanti",
@@ -12485,6 +12487,9 @@ export const IT: PartialCatalog = {
   "layout.board.simple.phone.title": "Semplice: gli Spot, i contatti recenti e il contatto sotto un’intestazione radio di una riga. Tutto il resto è a una spunta in Pannelli.",
   "simple.speed.slower": "Più lento di 1 ppm",
   "simple.speed.faster": "Più veloce di 1 ppm",
+  // Support Nexus
+  "support.menu": "Sostieni Nexus…",
+  "support.title": "Apre la pagina PayPal per le donazioni nel browser",
   // Report a problem
   "report.menu": "Segnala un problema…",
   "report.settings.button": "Segnala un problema…",

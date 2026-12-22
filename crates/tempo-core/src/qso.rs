@@ -1222,6 +1222,34 @@ impl Station {
                         crate::message::fmt_report(rpt)
                     ));
                 }
+                // …or with an R-report: a station that copied our report before the run gave up on
+                // it, or that skipped its own. Lock onto it, capture the report, and send the
+                // roger, as WSJT-X 3.0.2 does at CALLING (`processMessage`,
+                // `widgets/mainwindow.cpp:9276-9280`: `R-` or `R+` → Tx4, ROGERS), whatever went
+                // before. Never `<...>`, and only to my whole call, as the grid's arm above.
+                (State::CallingCq, Msg::RReport { to, de, snr })
+                    if crate::message::names_whole_call(to, &self.mycall)
+                        && !de.contains("<...>") =>
+                {
+                    self.dxcall = Some(de.clone());
+                    self.rx_report = Some(*snr);
+                    self.pending = Some(if self.confirm_with_rrr {
+                        Msg::Rrr {
+                            to: de.clone(),
+                            de: self.mycall.clone(),
+                        }
+                    } else {
+                        Msg::Rr73 {
+                            to: de.clone(),
+                            de: self.mycall.clone(),
+                        }
+                    });
+                    self.state = State::Confirming;
+                    self.log(format!(
+                        "{de} answered with an R-report → sending {}",
+                        if self.confirm_with_rrr { "RRR" } else { "RR73" }
+                    ));
+                }
                 // A caller awaiting a ROGER whose DX sends a bare report instead: we both
                 // sent Tx2. The DX read our report as a call — which is exactly what it
                 // looks like once the pair falls to i3=4, where Tx1 and Tx2 pack to the
@@ -2531,6 +2559,62 @@ mod start_context_tests {
         assert_eq!(s.dxcall.as_deref(), Some("W9XYZ"));
         assert_eq!(s.rx_report, Some(-15), "captured the report they gave us");
         assert_eq!(s.pending_text().as_deref(), Some("W9XYZ KD9TAW R-10"));
+    }
+
+    /// #726: calling CQ, a station that sends us an R-report (it copied our report before the run
+    /// gave up on it) gets the roger, as WSJT-X 3.0.2 sends it: at CALLING, `processMessage`
+    /// answers `R-` or `R+` with Tx4 (`widgets/mainwindow.cpp:9276-9280`), which reads RR73 or RRR
+    /// as the operator chose (`genStdMsgs`, 9699). No earlier exchange with the station is needed.
+    #[test]
+    fn cq_answered_with_an_r_report_locks_and_rogers() {
+        for (rrr, over) in [(false, "W9XYZ KD9TAW RR73"), (true, "W9XYZ KD9TAW RRR")] {
+            let mut s = Station::calling_cq(ME, MY_GRID);
+            s.confirm_with_rrr = rrr;
+            s.after_tx(); // our CQ
+            s.observe(&[dec("KD9TAW W9XYZ R-14", -10)]);
+            assert_eq!(s.state, State::Confirming);
+            assert_eq!(s.dxcall.as_deref(), Some("W9XYZ"));
+            assert_eq!(s.rx_report, Some(-14), "the report they gave us");
+            assert_eq!(s.pending_text().as_deref(), Some(over));
+            assert_eq!(s.tx_count, 0, "a fresh over, not yet sent");
+        }
+        // R+ as R-, and the RR73 goes once; their 73 then closes the contact.
+        let mut s = Station::calling_cq(ME, MY_GRID);
+        s.observe(&[dec("KD9TAW W9XYZ R+03", -10)]);
+        assert_eq!(s.rx_report, Some(3));
+        s.after_tx();
+        assert_eq!(s.pending_text(), None, "the RR73 goes once");
+        s.observe(&[dec("KD9TAW W9XYZ 73", -10)]);
+        assert!(s.done());
+    }
+
+    /// #726: an R-report that is not to my whole call, or from a caller the decoder could not
+    /// name, or from my own call, starts nothing: the CQ goes on, and the next caller is taken.
+    #[test]
+    fn calling_cq_an_r_report_not_for_me_starts_nothing() {
+        for (me, heard) in [
+            ("KD9TAW", "K1ABC W9XYZ R-14"),
+            ("KD9TAW", "KD9TAW/P W9XYZ R-14"),
+            ("KD9TAW", "<KD9TAW/M> W9XYZ R-14"),
+            ("KD9TAW/P", "KD9TAW W9XYZ R-14"),
+            ("KD9TAW", "<...> W9XYZ R-14"),
+            ("KD9TAW", "KD9TAW <...> R-14"),
+            ("KD9TAW", "KD9TAW KD9TAW R-14"),
+        ] {
+            let mut s = Station::calling_cq(me, MY_GRID);
+            let cq = s.pending_text();
+            s.observe(&[dec(heard, -7)]);
+            assert_eq!(s.state, State::CallingCq, "as {me}: {heard}");
+            assert_eq!(s.pending_text(), cq, "as {me}: {heard} keeps the CQ");
+            assert_eq!((s.dxcall, s.rx_report), (None, None), "as {me}: {heard}");
+        }
+        let mut s = Station::calling_cq(ME, MY_GRID);
+        s.observe(&[dec("KD9TAW <...> R-14", -7), dec("KD9TAW W9XYZ R-05", -7)]);
+        assert_eq!(s.pending_text().as_deref(), Some("W9XYZ KD9TAW RR73"));
+        // CONTROL: monitoring, nothing answers an R-report by itself.
+        let mut s = Station::monitoring(ME, MY_GRID);
+        s.observe(&[dec("KD9TAW W9XYZ R-14", -7)]);
+        assert_eq!((s.state, s.pending_text()), (State::Listening, None));
     }
 
     /// #512: WSJT-X packs `KD9TAW W9XYZ`, two standard calls and nothing else, as an ordinary

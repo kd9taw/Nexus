@@ -46,6 +46,7 @@ import { stationProfileName } from '../components/StationProfiles'
 import { DashboardSwitch, NowBar } from '../components/NowBar'
 import { appVersion, repairClock } from '../api'
 import { pushToast } from '../toast'
+import { openDonatePage } from '../features/supportNexus'
 import { t } from '../i18n'
 import { useLocale } from '../i18n/useLocale'
 import { T } from '../i18n/T'
@@ -1018,6 +1019,7 @@ export function SectionRow({ tx, onOpenWelcome }: { tx: ShellTx; onOpenWelcome?:
             ...(onOpenWelcome ? [{ label: t('frame.welcome.menu'), onSelect: onOpenWelcome }] : []),
             { label: t('gettingStarted.title'), onSelect: c.onOpenGuide },
             ...(c.onOpenWalk ? [{ label: t('firstContact.title'), onSelect: c.onOpenWalk }] : []),
+            { label: t('support.menu'), onSelect: openDonatePage },
             // Always last: Report a problem (components/ReportProblemDialog), where someone with a problem looks first.
             ...(c.onOpenReport ? [{ label: t('report.menu'), onSelect: c.onOpenReport }] : []),
           ]}

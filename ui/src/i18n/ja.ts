@@ -3494,6 +3494,8 @@ export const JA: PartialCatalog = {
   "settings.alerts.myCall.hint": "自局宛ての呼び出しがあるとビープとフラッシュで知らせます。",
   "settings.alerts.confirmTier.label": "コンファーム機会",
   "settings.alerts.confirmTier.hint": "交信済みで未コンファームのアワード枠（LoTWコンファームの機会）をNeededボードとデコードのチップに表示します。新規局だけを追う場合はオフに。",
+  "settings.alerts.newModeByClass.label": "ニューモードを区分で数える",
+  "settings.alerts.newModeByClass.hint": "DXCC と同じく、モードを CW・電話・デジタルの 3 区分で数えます。FT8 で交信済みのカントリーは RTTY ではニューモードになりません。オフでは各モードを別々に数えます。Needed ボード、各リスト、DX ペディション、コールサインカードに適用され、アワードの集計は変わりません。",
   "settings.alerts.wpxNeeds.label": "WPX プリフィックスの未交信を表示",
   "settings.alerts.wpxNeeds.hint": "そのバンドとモードで新しいプリフィックスになる局に、Needed ボードで WPX チップを付けます。ほとんどの局が該当するため、既定ではオフです。音やポップアップはありません。",
   "settings.alerts.waeNeeds.label": "WAE カントリーの未交信を表示",
@@ -12506,6 +12508,9 @@ export const JA: PartialCatalog = {
   "layout.board.simple.phone.title": "シンプル：1 行の無線機ヘッドの下にスポット、最近のコンタクト、コンタクト。その他はパネルのチェック 1 つで表示。",
   "simple.speed.slower": "1 wpm 遅く",
   "simple.speed.faster": "1 wpm 速く",
+  // Support Nexus
+  "support.menu": "Nexusを支援…",
+  "support.title": "ブラウザーでPayPalの寄付ページを開きます",
   // Report a problem
   "report.menu": "問題を報告…",
   "report.settings.button": "問題を報告…",

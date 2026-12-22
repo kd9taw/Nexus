@@ -91,7 +91,8 @@ pub struct StationProfile {
     pub grid: String,
     /// `MY_STATE` (US state, or province).
     pub state: String,
-    /// `MY_CNTY`. "Dane" with a state of WI is written "WI,Dane", the form ADIF asks for.
+    /// `MY_CNTY`. "Dane" with a state of WI is written "WI,Dane", the form ADIF asks for. Kept
+    /// anywhere, written only where ADIF has a county list ([`Self::my_cnty`]).
     pub county: String,
     /// `MY_CQ_ZONE`, 1–40.
     pub cq_zone: Option<u8>,
@@ -118,6 +119,123 @@ pub struct StationProfile {
     /// The TQSL Station Location its contacts are signed with on a LoTW upload; blank signs them
     /// with the station's own (Settings ▸ Logging). A name in TQSL, never a secret.
     pub lotw_location: String,
+}
+
+/// The DXCC entities ADIF gives a list of counties, by the country file's names: the Secondary
+/// Administrative Subdivision enumeration of ADIF 3.1.8 (<https://adif.org/318/ADIF_318.htm>,
+/// III.B; the same entities in 3.1.5 and 3.1.7). Its Malyj Vysotskij (151) is a deleted entity the
+/// country file does not carry.
+const ADIF_COUNTY_ENTITIES: [&str; 14] = [
+    // US counties
+    "United States",
+    "Alaska",
+    "Hawaii",
+    // Russian districts
+    "Asiatic Russia",
+    "European Russia",
+    "Franz Josef Land",
+    "Kaliningrad",
+    // Ukrainian districts
+    "Ukraine",
+    // Japanese cities, ku and guns
+    "Japan",
+    // New Zealand counties
+    "New Zealand",
+    // Spanish DMEs
+    "Balearic Islands",
+    "Canary Islands",
+    "Ceuta & Melilla",
+    "Spain",
+];
+
+/// The other entities whose stations hold US calls, by the country file's names. ADIF gives them no
+/// county list, but such a call may live in one of the states (a KP4 in Florida), and the country
+/// file places it by its prefix unless it names the call itself.
+const US_CALL_ENTITIES: [&str; 15] = [
+    "American Samoa",
+    "Baker & Howland Islands",
+    "Desecheo Island",
+    "Guam",
+    "Guantanamo Bay",
+    "Johnston Island",
+    "Kure Island",
+    "Mariana Islands",
+    "Midway Island",
+    "Navassa Island",
+    "Palmyra & Jarvis Islands",
+    "Puerto Rico",
+    "Swains Island",
+    "US Virgin Islands",
+    "Wake Island",
+];
+
+/// Whether `entity` is the United States, Alaska or Hawaii, whose counties are `state,county`.
+fn has_us_counties(entity: Option<&str>) -> bool {
+    matches!(entity, Some("United States" | "Alaska" | "Hawaii"))
+}
+
+/// Whether `call` carries an affix that says where the station is (`K1ABC/KP4`, `KP2/K1ABC`), and
+/// not only how it operates (`KP4ABC/P`, `/4`, `/QRP`): anything in front of a call, or a part
+/// after it with a letter and a digit.
+fn names_its_place(call: &str) -> bool {
+    let has_both = |part: &str| {
+        part.contains(|c: char| c.is_ascii_digit())
+            && part.contains(|c: char| c.is_ascii_alphabetic())
+    };
+    call.split_once('/').is_some_and(|(first, _)| {
+        !has_both(first) || call.split('/').filter(|part| has_both(part)).count() > 1
+    })
+}
+
+/// The US state code `typed` names, as `MY_STATE` carries it for a US station, where `call` can
+/// have a county of that state. `entity` is the call's, one with US calls.
+///
+/// TQSL refuses a contact whose state in front of the county is not the Station Location's US
+/// state, and only a location in the United States, Alaska or Hawaii has one. A US call may live
+/// in any state whatever its prefix (a KP4 in Florida), so its own prefix rules none out. An affix
+/// that names a place does ([`names_its_place`]): `K1ABC/KP4` is on the island and has no US
+/// state, and `W1ABC/KH6` has Hawaii's alone.
+fn us_state(call: &str, entity: Option<&str>, typed: &str) -> Option<String> {
+    let state = tempo_core::contest::adif::own_state(Some("United States"), typed)?;
+    let there = !names_its_place(call)
+        || match entity {
+            Some("Alaska") => state == "AK",
+            Some("Hawaii") => state == "HI",
+            Some("United States") => state != "AK" && state != "HI",
+            _ => false,
+        };
+    there.then_some(state)
+}
+
+/// `stored`, the `MY_CNTY` of a contact already logged, as an upload or an export carries it (#730).
+/// `call` is the call the contact was made under, and `entity` the country file's name for its
+/// entity.
+///
+/// A US, Alaskan or Hawaiian contact's goes exactly as stored, unless the call's affix names a
+/// place its state is not ([`us_state`]). Elsewhere TQSL takes what stands before a comma for a US
+/// state and refuses the contact, so a listed country's `10,1001` (an older Nexus put the
+/// profile's State in front) goes as `1001`, and a country with no list sends none, but for a US
+/// call living in a state ([`US_CALL_ENTITIES`]). The call alone decides: the county may have been
+/// filled by Nexus, typed, or imported.
+pub(crate) fn county_sent<'a>(
+    call: &str,
+    entity: Option<&str>,
+    stored: &'a str,
+) -> Option<&'a str> {
+    let split = stored.split_once(',');
+    if has_us_counties(entity) && (split.is_none() || !names_its_place(call)) {
+        return Some(stored);
+    }
+    if has_us_counties(entity) || entity.is_some_and(|e| US_CALL_ENTITIES.contains(&e)) {
+        return split
+            .is_some_and(|(state, _)| us_state(call, entity, state).is_some())
+            .then_some(stored);
+    }
+    if !entity.is_some_and(|e| ADIF_COUNTY_ENTITIES.contains(&e)) {
+        return None;
+    }
+    let county = split.map_or(stored, |(_, county)| county.trim());
+    (!county.is_empty() && !county.contains(',')).then_some(county)
 }
 
 impl StationProfile {
@@ -169,34 +287,42 @@ impl StationProfile {
         Ok(self)
     }
 
-    /// `MY_CNTY` as written: the county as typed when it carries its state ("WI,Dane"), else the
-    /// state and the county; nothing without a county. `entity` is the country file's name for
-    /// the station call's DXCC entity, as [`tempo_core::contest::adif::own_state`] takes it.
+    /// `MY_CNTY` as written on a contact; nothing without a county. `call` is the call the contact
+    /// is made under, and `entity` the country file's name for its DXCC entity, as
+    /// [`tempo_core::contest::adif::own_state`] takes it. The profile keeps the county as typed,
+    /// whatever is written.
     ///
-    /// The state in front is the one `MY_STATE` carries, never the box as typed: ADIF writes a US
-    /// county as `state,county`, so where the state is no state code of the station's country
-    /// (`OKL` in the United States) no `MY_CNTY` is written at all, rather than `OKL,Tulsa` or a
-    /// bare `Tulsa`. The same holds in the United States for a county typed with its state in
-    /// front (`ok,Tulsa` writes `OK,Tulsa`, `OKL,Tulsa` nothing) and for a county with no State
-    /// at all. Anywhere else the subdivision goes in front as typed, as before.
-    pub fn my_cnty(&self, entity: Option<&str>) -> Option<String> {
+    /// In the United States, Alaska and Hawaii it is `state,county`, as ADIF asks: the county as
+    /// typed when it carries its state ("WI,Dane"), else the profile's state and the county. The
+    /// state in front is a state code as `MY_STATE` carries it, never the box as typed: with none
+    /// (`OKL`, or no State at all) no `MY_CNTY` is written, rather than `OKL,Tulsa` or a bare
+    /// `Tulsa`. A US call placed in another entity ([`US_CALL_ENTITIES`]) writes it the same way,
+    /// so a KP4 living in Florida keeps its county and one in Puerto Rico writes none. So does a US
+    /// call whose affix puts it outside the profile's state (`K1ABC/KP4`, [`us_state`]).
+    ///
+    /// In the other countries of [`ADIF_COUNTY_ENTITIES`] it is the county alone. TQSL takes what
+    /// stands before a comma for a US state in every country, and refuses the contact when that is
+    /// not the Station Location's US state (`10,1001` for Japan, `ENGLAND,SURREY`): so the State
+    /// never goes in front, and a county typed with a comma is not written.
+    ///
+    /// Any other country, and a station in none (`/MM`), has no ADIF county and writes none.
+    pub fn my_cnty(&self, call: &str, entity: Option<&str>) -> Option<String> {
         let county = self.county.trim();
         if county.is_empty() {
             return None;
         }
-        let us = matches!(entity, Some("United States" | "Alaska" | "Hawaii"));
-        if let Some((state, rest)) = county.split_once(',') {
-            if !us {
-                return Some(county.to_string());
-            }
-            let state = tempo_core::contest::adif::own_state(entity, state)?;
-            return Some(format!("{state},{}", rest.trim()));
+        if has_us_counties(entity) || entity.is_some_and(|e| US_CALL_ENTITIES.contains(&e)) {
+            let (state, county) = county
+                .split_once(',')
+                .unwrap_or((self.state.as_str(), county));
+            return Some(format!(
+                "{},{}",
+                us_state(call, entity, state)?,
+                county.trim()
+            ));
         }
-        if self.state.trim().is_empty() {
-            return (!us).then(|| county.to_string());
-        }
-        let state = tempo_core::contest::adif::own_state(entity, &self.state)?;
-        Some(format!("{state},{county}"))
+        (entity.is_some_and(|e| ADIF_COUNTY_ENTITIES.contains(&e)) && !county.contains(','))
+            .then(|| county.to_string())
     }
 }
 
@@ -604,11 +730,12 @@ mod tests {
     #[test]
     fn the_county_carries_its_state() {
         let mut p = portable();
+        let us = Some("United States");
         p.county = "Dane".into();
-        assert_eq!(p.my_cnty(None).as_deref(), Some("WI,Dane"));
+        assert_eq!(p.my_cnty("K1ABC", us).as_deref(), Some("WI,Dane"));
         p.county = "IL,Cook".into();
-        assert_eq!(p.my_cnty(None).as_deref(), Some("IL,Cook"));
+        assert_eq!(p.my_cnty("K1ABC", us).as_deref(), Some("IL,Cook"));
         p.county.clear();
-        assert_eq!(p.my_cnty(None), None);
+        assert_eq!(p.my_cnty("K1ABC", us), None);
     }
 }
