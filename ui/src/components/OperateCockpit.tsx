@@ -27,7 +27,7 @@ import type {
 } from '../types'
 import { isRxOnly, isBeacon, isOnAir } from '../types'
 import type { NeedBandScopes } from '../features/needs'
-import { lookupCall } from '../callsign'
+import { lookupCall, sameCall } from '../callsign'
 import { bandLabelForMhz } from '../band'
 import { clampOffsetHz, toggleIgnored } from '../txMessages'
 import { atuBypass, atuTune, closePanelWindow, openPanelWindow, getSettings, notifyErase, setSettings, setMsk144Period, type FdRulesetDto } from '../api'
@@ -120,7 +120,7 @@ import { useBoardEdit } from '../features/boards/boardEditMode'
 import { ftBoardOf, type FtStored } from '../features/widgets/ft/ftMigrate'
 import { FtFrameProvider, waterfallHold, type FtFrameActions } from '../features/widgets/ft/ftFrame'
 import { eraseFtWindow } from '../features/widgets/ft/FtWidgets'
-import { selectStation, useWidgetSelection } from '../features/widgets/selectionBus'
+import { selectStation, useWidgetSelection, widgetSelection } from '../features/widgets/selectionBus'
 import { FtDock } from './FtDock'
 import { FtBoardTools, FtFrameStrip, FtPower, useFtHeadFill, withHeadFill } from './ftScreen'
 
@@ -1129,13 +1129,37 @@ export function OperateCockpit({
     redecode().then((s) => onSnap?.(s)).catch(() => {})
   }
 
+  /** The station a decode's click put in the card (below), until a contact or a pick in a list takes the card. */
+  const decodeLook = useRef<string | null>(null)
   /** Roster single-click. Wraps the host's `onSelect` so that re-opening the SAME station the
    * operator just cleared brings its card back — without this, the dismissal would outlive the
    * click that contradicts it and the card would stay stubbornly blank. */
   const handleSelectStation = (call: string) => {
+    decodeLook.current = null
     setDismissedCall(null)
     onSelect(call)
   }
+
+  // #735 — A DECODE'S SINGLE CLICK SHOWS ITS STATION IN THE CALLSIGN CARD (and Stats), beside the DX boxes it fills: in
+  // the frame, on the widgets' selection. It is a look: the engine is told nothing more (no `select_peer`), and nothing
+  // is called, tuned or enabled. It shows at once, between the clicks of a double-click too: the card keeps its place
+  // (CallsignCardWidget), so no row moves from under the second.
+  // THE SEQUENCER'S NEXT STATION TAKES THE CARD BACK, as it takes the DX Call box the same click filled: a look at one
+  // decode must not hold the card through the callers of a run. A station picked in a list since is not a look, and stays.
+  const handleSelectDecode = (call: string, grid?: string) => {
+    selectDecode(call, grid)
+    // An unresolved hash names no station, and the operator's own line is no station to look up.
+    if (!framed || !lookupCall(call) || sameCall(call, snap.mycall)) return
+    decodeLook.current = call
+    selectStation(call)
+  }
+  const workingCall = snap.qso?.dxcall ?? snap.fieldDay?.dxcall ?? null
+  useEffect(() => {
+    const look = decodeLook.current
+    if (!workingCall || !look) return
+    decodeLook.current = null
+    if (widgetSelection().station === look) selectStation(null)
+  }, [workingCall])
 
   const handleToggleIgnore = (call: string) => {
     if (onToggleBlocked) onToggleBlocked(call)
@@ -1321,7 +1345,7 @@ export function OperateCockpit({
   // Click-model props shared by every decode pane (Band Activity + Rx Freq in
   // both layouts) so select/ignore behave identically everywhere.
   const decodeClickProps = {
-    onSelectDecode: selectDecode,
+    onSelectDecode: handleSelectDecode,
     onSetRx: handleSetRx,
     selectedCall: dxCall || null,
     ignoredCalls: ignored,
@@ -1788,8 +1812,8 @@ export function OperateCockpit({
     void atuBypass()
       .then((s) => onSnap?.(s))
       .catch((e) => pushToast(String(e), 'error'))
-  const frameLive = useRef({ onAtuTune, onAtuBypass, onCall, onResend, clearDxAndContact, selectDecode, onTune, handleToggleIgnore, openSpot, onOpenLogbook, onOpenNeeded, onTierChange, onSetFrequency, onSourceChange, onSnap, popOutWaterfall, redockWaterfall, closeProps, handleSpecialOp, handleSelectStation, renderKeptBox, renderOwnBox, eraseProps })
-  frameLive.current = { onAtuTune, onAtuBypass, onCall, onResend, clearDxAndContact, selectDecode, onTune, handleToggleIgnore, openSpot, onOpenLogbook, onOpenNeeded, onTierChange, onSetFrequency, onSourceChange, onSnap, popOutWaterfall, redockWaterfall, closeProps, handleSpecialOp, handleSelectStation, renderKeptBox, renderOwnBox, eraseProps }
+  const frameLive = useRef({ onAtuTune, onAtuBypass, onCall, onResend, clearDxAndContact, handleSelectDecode, onTune, handleToggleIgnore, openSpot, onOpenLogbook, onOpenNeeded, onTierChange, onSetFrequency, onSourceChange, onSnap, popOutWaterfall, redockWaterfall, closeProps, handleSpecialOp, handleSelectStation, renderKeptBox, renderOwnBox, eraseProps })
+  frameLive.current = { onAtuTune, onAtuBypass, onCall, onResend, clearDxAndContact, handleSelectDecode, onTune, handleToggleIgnore, openSpot, onOpenLogbook, onOpenNeeded, onTierChange, onSetFrequency, onSourceChange, onSnap, popOutWaterfall, redockWaterfall, closeProps, handleSpecialOp, handleSelectStation, renderKeptBox, renderOwnBox, eraseProps }
   const hasLogbook = onOpenLogbook != null
   const hasNeeded = onOpenNeeded != null
   const hasSnap = onSnap != null
@@ -1803,7 +1827,7 @@ export function OperateCockpit({
   const frameActions = useMemo<FtFrameActions>(
     () => ({
       onCall: (call, grid, message, snr, freq) => frameLive.current.onCall(call, grid, message, snr, freq),
-      onSelectDecode: (call, grid) => frameLive.current.selectDecode(call, grid),
+      onSelectDecode: (call, grid) => frameLive.current.handleSelectDecode(call, grid),
       onSelectStation: (call) => frameLive.current.handleSelectStation(call),
       onTune: (hz, target) => frameLive.current.onTune(hz, target),
       // The decode windows' Erase: the cockpit's one (above), redrawn when the mode changes (its tooltip, its right-click).

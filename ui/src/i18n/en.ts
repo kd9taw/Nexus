@@ -8361,6 +8361,8 @@ export const EN = {
   'recall.full.open': 'Open {{call}}\'s whole card',
   'recall.full.aria': '{{call}}: the whole card',
   'recall.full.close': 'Close the whole card',
+  'recall.idle.picked': 'Nobody picked. Click a station or a decode to see who it is.',
+  'recall.idle.typed': 'Nobody here yet. Type a call in the log entry to see who it is.',
   // #483: the caller card's grid square, a button that opens it on OpenStreetMap in the browser.
   'recall.grid.map.title': 'Open {{grid}} on OpenStreetMap (browser)',
   'recall.grid.map.error': 'Could not open {{grid}} on OpenStreetMap',

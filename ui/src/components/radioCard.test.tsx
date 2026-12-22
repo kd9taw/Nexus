@@ -76,20 +76,21 @@ const card = () => document.querySelector<HTMLElement>('.board-widget[data-widge
 
 describe('the callsign card on a Phone or CW board follows the call in the log form', () => {
   for (const view of ['phone', 'cw'] as const) {
-    it(`${view}: empty with no call; a call typed fills it with that station; cleared, it is empty again`, async () => {
+    it(`${view}: with no call it says how to fill it; a call typed fills it with that station; cleared, it says so again`, async () => {
       boardWithCard(view)
       const props = { snap, theme: 'dark' as const, onWorkSpot: () => {}, spots: [], panels: panelsWith<string>([]) as never, framed: true }
       render(view === 'phone' ? <PhoneCockpit {...props} /> : <CwCockpit {...props} />)
       await settle()
       expect(card(), `${view}: the card is not on the board`).not.toBeNull()
-      expect(card()!.textContent, 'the card drew something with no call').toBe('')
+      expect(card()!.textContent, 'the card does not say how to fill it').toContain('Nobody here yet. Type a call in the log entry')
       const call = document.querySelector<HTMLInputElement>('[data-testid="log-call"]')!
       await act(async () => void fireEvent.change(call, { target: { value: 'k1abc' } }))
       await settle()
       expect(card()!.textContent, `${view}: the card did not take the log form's call`).toContain('K1ABC')
       await act(async () => void fireEvent.change(call, { target: { value: '' } }))
       await settle()
-      expect(card()!.textContent, `${view}: the card kept a call the log form no longer has`).toBe('')
+      expect(card()!.textContent, `${view}: the card kept a call the log form no longer has`).not.toContain('K1ABC')
+      expect(card()!.querySelector('.recall-idle')).not.toBeNull()
     })
   }
 })
