@@ -10834,7 +10834,7 @@ export const DE: PartialCatalog = {
   "cockpit.txAlarm.queue": "1 von {{total}}",
   "cockpit.txAlarm.dismiss.title": "Diesen Alarm schließen, wenn Sie das Funkgerät geprüft haben. Ein seither ausgelöster Alarm bleibt sichtbar.",
   "cockpit.txAlarm.dismiss.failed": "Der Senderalarm konnte nicht geschlossen werden",
-  "cockpit.txAlarm.unkeyLeftUnconfirmed": "das Funkgerät hat nicht bestätigt, dass es nicht mehr sendet, und Nexus kann es nicht mehr erreichen. Falls es noch sendet, schalten Sie es am Funkgerät selbst auf Empfang.",
+  "cockpit.txAlarm.unkeyLeftUnconfirmed": "das Funkgerät hat nicht bestätigt, dass es nicht mehr sendet. Falls es noch sendet, schalten Sie es am Funkgerät selbst auf Empfang.",
   "cockpit.tuning.aria": "Abstimmung",
   "cockpit.tuning.down.title": "{{hz}} Hz runter",
   "cockpit.tuning.down.aria": "{{hz}} Hz nach unten abstimmen",

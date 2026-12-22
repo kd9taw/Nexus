@@ -1101,7 +1101,7 @@ export const ZH: PartialCatalog = {
   "cockpit.txAlarm.queue": "共 {{total}} 条中的第 1 条",
   "cockpit.txAlarm.dismiss.title": "检查电台后清除此报警。之后新产生的报警会保留在屏幕上。",
   "cockpit.txAlarm.dismiss.failed": "无法清除发射机报警",
-  "cockpit.txAlarm.unkeyLeftUnconfirmed": "电台尚未确认已停止发射，且 Nexus 已无法再连接它。如果它仍在发射，请直接在电台上停止发射。",
+  "cockpit.txAlarm.unkeyLeftUnconfirmed": "电台尚未确认已停止发射。如果它仍在发射，请直接在电台上停止发射。",
   "cockpit.tuning.aria": "调谐",
   "cockpit.tuning.down.title": "下调 {{hz}} Hz",
   "cockpit.tuning.down.aria": "下调 {{hz}} Hz",
