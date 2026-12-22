@@ -6297,7 +6297,8 @@ struct RadioLoop {
     /// Slot index whose WSJT-X-style EARLY decode pass, or its full pass, already ran (once
     /// per RX slot; the boundary decode then ingests only the stragglers).
     early_done_slot: Option<u64>,
-    /// Slot index whose FULL pass already ran: WSJT-X's `m_hsymStop` decode, FT8 at 14.40 s and
+    /// Slot index whose FULL pass already ran: WSJT-X's `m_hsymStop` decode, FT8 at 14.40 s
+    /// (13.824 s on the JTDX-style decoder, [`Engine::ft8_full_pass_steps`]) and
     /// FT4 at 6.048 s into the slot. It is that slot's authoritative decode, in place of the one
     /// the boundary would dispatch, so its decodes are folded before the boundary's TX decision
     /// whenever it finishes in time.
@@ -22570,7 +22571,9 @@ impl RadioLoop {
         // - FT8 EARLY pass at `m_earlyDecode` = 41 steps = 11.808 s (mainwindow.h:666): cheap,
         //   over the audio so far, AP off (`nzhsym = 41`, :2480);
         // - FT8 FULL pass at `m_hsymStop` = 50 steps = 14.40 s (:2222), over the first 14.4 s
-        //   with the rest of the buffer zero (`d2` is zeroed at each period start, :2610);
+        //   with the rest of the buffer zero (`d2` is zeroed at each period start, :2610); the
+        //   JTDX-style decoder's at JTDX's own 48 steps = 13.824 s
+        //   (`Engine::ft8_full_pass_steps`);
         // - FT4's only pass at `m_hsymStop` = 21 steps = 6.048 s (:2226), the whole FT4 frame.
         // The full pass is the period's authoritative decode: it replaces the boundary's, and
         // the boundary keys with its decodes when it has finished. WSJT-X's third FT8 moment
@@ -22594,7 +22597,7 @@ impl RadioLoop {
             let slot_ms_now = eng.active_slot_secs() * 1000.0;
             let elapsed_now = slot_ms_now - self.clock.ms_to_next_slot(now);
             let full_at_ms = match tier_now {
-                Tier::Ft8 => Some(50.0 * HSYM_MS),
+                Tier::Ft8 => Some(f64::from(eng.ft8_full_pass_steps()) * HSYM_MS),
                 Tier::Ft4 => Some(21.0 * HSYM_MS),
                 _ => None,
             };
@@ -22618,8 +22621,11 @@ impl RadioLoop {
                 }
                 _ => None,
             };
-            // FT8's 47 step, once the early pass has run (WSJT-X's `m_earlyDecode2`).
+            // FT8's 47 step, once the early pass has run (WSJT-X's `m_earlyDecode2`). Not before a
+            // full pass that starts at 13.824 s: the step may run on to 14.3 s and hold it up, and
+            // the decoder that starts then decodes the audio afresh, without its residual.
             let residual_at_ms = (tier_now == Tier::Ft8
+                && full_at_ms.is_some_and(|at| at > FT8_RESIDUAL_GIVE_UP_MS)
                 && self.early_done_slot == Some(slot)
                 && self.residual_done_slot != Some(slot))
             .then_some(47.0 * HSYM_MS);
@@ -22736,7 +22742,7 @@ impl RadioLoop {
                     // (`lib/ft8_decode.f90:240-242`, `nzhsym.eq.41 .and. tseq.ge.13.4d0`; `tseq`
                     // is the time into the period, `timestamp` :313-328), keeping what it found.
                     // So the early pass can never hold the decoder at the full pass's moment
-                    // (14.40 s, which waits for a free decoder) nor at the boundary (where a
+                    // (13.824 s at the earliest, which waits for a free decoder) nor at the boundary (where a
                     // decoder still busy drops the period's decode). The moment, in this tick's
                     // period, as a monotonic deadline, so a wall-clock step cannot move it.
                     if tier_now == Tier::Ft8 && pass == DecodePass::Early {
@@ -22806,7 +22812,7 @@ impl RadioLoop {
                 self.rx.is_empty() || stale,
             ) {
                 if let Some((_, frame)) = full_pass {
-                    // The just-ended period's full pass (FT8 14.40 s, FT4 6.048 s) finished
+                    // The just-ended period's full pass (FT8 13.824 or 14.40 s, FT4 6.048 s) finished
                     // before this boundary, so its decodes are already folded: run the TX
                     // decision with them now, then the housekeeping, as the deferred path does
                     // once a boundary decode drains. Nothing is decoded again.
@@ -27080,6 +27086,7 @@ mod tests {
     mod flex_audio;
     #[cfg(feature = "serial")]
     mod fsk_port_log;
+    mod ft_decoder_start;
     mod ft_drive;
     mod ft_key_readback;
     mod ft_midover;
