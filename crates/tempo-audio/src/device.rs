@@ -2586,6 +2586,42 @@ fn update_rx_meter(meter: &AtomicU32, sum_sq: f32, n: usize) {
     meter.store(next.to_bits(), Ordering::Relaxed);
 }
 
+#[cfg(test)]
+impl CpalBackend {
+    /// A backend with no sound card behind it: `in_ring` is what its capture callback would fill,
+    /// at `in_rate`, and it has no transmit route.
+    pub(crate) fn without_a_card(in_ring: Arc<SpscRing>, in_rate: u32) -> Self {
+        let off = || Arc::new(AtomicBool::new(false));
+        let unity = || Arc::new(AtomicU32::new(1.0f32.to_bits()));
+        let small = || Arc::new(SpscRing::new(64));
+        Self {
+            _tx_output_held: None,
+            _in_stream: None,
+            tx_out: TxOutput {
+                ring: small(),
+                deferred: None,
+                stream: None,
+                failed: false,
+            },
+            stream_err: Arc::new(Mutex::new(None)),
+            in_ring,
+            capture_rs: CaptureResampler::new(in_rate, MODEM_RATE),
+            rx_level: unity(),
+            rx_gain: unity(),
+            tx_level: unity(),
+            spectrum_tap: small(),
+            capture_input: None,
+            in_rate,
+            monitor: Monitor::new(small(), off(), off(), unity(), in_rate),
+            voice_mic: None,
+            pc_mic: None,
+            tx_tee: None,
+            health_seen: audio_health(),
+            tx: TxProducer::new(MODEM_RATE),
+        }
+    }
+}
+
 impl AudioBackend for CpalBackend {
     /// Free every device this backend holds, in ONE critical section.
     ///
@@ -2639,10 +2675,12 @@ impl AudioBackend for CpalBackend {
         // `service.rs` — it must always drain the capture ring), so a 111.6 s WSPR over is fed
         // in ~20 s of lead at a time with ~1000 ticks of margin. Cheap with nothing parked.
         self.tx.tick(&self.tx_out.ring);
-        let mut dev: Vec<f32> = Vec::with_capacity(self.in_ring.len());
-        while let Some(s) = self.in_ring.pop() {
-            dev.push(s);
-        }
+        // Only what is queued NOW; what arrives meanwhile is the next tick's. Popping until the
+        // ring was empty never ended on a device that refills it as fast as it is emptied (ALSA's
+        // `null`): memory grew without limit and the loop, which also unkeys, stood still.
+        let queued = self.in_ring.len();
+        let mut dev: Vec<f32> = Vec::with_capacity(queued);
+        dev.extend((0..queued).map_while(|_| self.in_ring.pop()));
         // Anti-aliased, stateful decimation to 12 kHz (see `capture_rs`). Carries
         // filter history + fractional phase across calls, so no block-boundary
         // discontinuity and no long-run drift. The voice-mic path below keeps the
@@ -2875,6 +2913,60 @@ mod rx_ring_tests {
         assert!(ring.capacity() <= 1 << 20, "4 MB at 48 kHz, as the TX ring");
         let lost = dropped_over_a_stall(&ring, 48_000, 30.0);
         assert_eq!(lost, 48_000 * 30 - ring.capacity());
+    }
+}
+
+/// What one [`AudioBackend::capture`] takes from the capture ring.
+#[cfg(test)]
+mod capture_drain_tests {
+    use super::{AudioBackend, CaptureResampler, CpalBackend, SpscRing, MODEM_RATE};
+    use crate::refilling_ring::RefillingRing;
+    use std::sync::Arc;
+
+    /// A device that refills the ring as fast as it is emptied (ALSA's `null` does) must not hold
+    /// the radio loop, which also unkeys: one call takes what was queued as it began, no more.
+    #[test]
+    fn one_capture_takes_only_what_was_queued_when_it_began() {
+        let ring = Arc::new(SpscRing::new(4096));
+        let mut backend = CpalBackend::without_a_card(ring.clone(), MODEM_RATE);
+        let source = RefillingRing::start(ring.clone());
+        let got = backend.capture().len();
+        assert_eq!(source.taken(), ring.capacity(), "taken from the ring");
+        assert_eq!(got, ring.capacity(), "handed to the loop");
+    }
+
+    /// Ordinary audio, delivered on another thread while the loop captures: every sample reaches
+    /// the decoders once, in order, whichever call it falls to.
+    #[test]
+    fn audio_that_arrives_during_a_capture_is_neither_lost_nor_doubled() {
+        for rate in [MODEM_RATE, 48_000] {
+            let ring = Arc::new(SpscRing::new(1 << 16));
+            let mut backend = CpalBackend::without_a_card(ring.clone(), rate);
+            // Every value differs, so an order or a count that is wrong shows.
+            let sent: Vec<f32> = (0..400_000).map(|i| i as f32).collect();
+            let card = {
+                let sent = sent.clone();
+                std::thread::spawn(move || {
+                    for block in sent.chunks(480) {
+                        while ring.capacity() - ring.len() < block.len() {
+                            std::thread::yield_now();
+                        }
+                        assert_eq!(ring.push_slice(block), block.len());
+                    }
+                })
+            };
+            let (mut got, mut ticks) = (Vec::new(), 0);
+            while !card.is_finished() {
+                got.extend(backend.capture());
+                ticks += 1;
+            }
+            card.join().unwrap();
+            got.extend(backend.capture());
+            assert!(ticks > 1, "premise: many captures, not one");
+            // The resampler's output does not depend on how its input is cut up.
+            let want = CaptureResampler::new(rate, MODEM_RATE).process(&sent);
+            assert!(got == want, "{rate} Hz: {} of {}", got.len(), want.len());
+        }
     }
 }
 
