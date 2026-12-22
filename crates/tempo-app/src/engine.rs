@@ -25109,6 +25109,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
         if finished {
             self.note_finished(&rec);
         }
+        self.drop_give_up(&rec);
         self.qso_logged = true;
         self.qso_start_unix = None;
         let mut held = self.built_qso(rec, grid_source);
@@ -26590,13 +26591,26 @@ Pick the one you operate from on the Contesting tab in Settings.",
 
     fn drop_report_sent(&mut self, call: &str, band: &str, mode: &str) {
         self.sent_reports.retain(|r| {
-            !(same_call(&r.call, call) && r.band.eq_ignore_ascii_case(band) && r.mode == mode)
+            !(same_call(&r.call, call)
+                && r.band.eq_ignore_ascii_case(band)
+                && r.mode.eq_ignore_ascii_case(mode))
+        });
+    }
+
+    /// `rec` is claimed: logged, held for the popup or set aside. The run's give-up on that station
+    /// on that band and in that mode, kept for the Log button, is the same contact and goes.
+    fn drop_give_up(&mut self, rec: &QsoRecord) {
+        self.stalled_qso.take_if(|st| {
+            same_call(&st.dxcall, &rec.call)
+                && st.band.eq_ignore_ascii_case(&rec.band)
+                && st.mode.eq_ignore_ascii_case(&rec.mode)
         });
     }
 
     /// Remember a contact just finished, however it goes to the log, for
     /// [`Self::r_reports_passed_by`].
     fn note_finished(&mut self, rec: &QsoRecord) {
+        self.drop_give_up(rec);
         let now = now_unix_secs();
         self.finished_qsos
             .retain(|f| now.abs_diff(f.end_unix) <= tempo_core::logbook::dedup::DEDUP_WINDOW_SECS);
@@ -41037,8 +41051,7 @@ contact yourself."
                 // A caller that answered our CQ with an R-report is closed with our roger, which
                 // carries no report. The one logged is the one we sent THIS CALL before, here and
                 // in this mode, however that exchange was left ([`Self::sent_reports`]); with none
-                // sent, none is logged. The give-up kept for the Log button, if it was this
-                // station's, is this contact, and is not logged beside it.
+                // sent, none is logged.
                 if state_before == QsoState::CallingCq
                     && matches!(station.pending, Some(Msg::Rr73 { .. } | Msg::Rrr { .. }))
                 {
@@ -41052,11 +41065,6 @@ contact yourself."
                                     && r.mode == cur_mode
                             })
                             .map(|r| r.snr);
-                        self.stalled_qso.take_if(|st| {
-                            same_call(&st.dxcall, dx)
-                                && st.band.eq_ignore_ascii_case(&self.settings.band)
-                                && st.mode == cur_mode
-                        });
                     }
                 }
                 // The QSO start time (TIME_ON) follows the over the sequencer selects, as
@@ -97871,6 +97879,52 @@ mod cq_r_report_tests {
         assert_eq!(e.pending_logs.len(), 1, "premise");
         assert!(!e.log_current_qso(), "nothing else to log");
         assert_eq!(e.pending_logs.len(), 1);
+    }
+
+    /// Until our RR73 goes out, or the operator logs it, that contact is not made, and the give-up
+    /// still waits for the Log button.
+    #[test]
+    fn a_give_up_whose_rr73_was_stopped_is_still_there_to_log() {
+        let mut e = running(Tier::Ft8);
+        gave_up_on_f4lzz(&mut e);
+        e.ingest_decodes_for_test(&[dec_snr("SA7LAV F4LZZ R-14", -9)], 9);
+        assert_eq!(e.qso_dxcall(), Some("F4LZZ"), "premise: RR73 queued");
+        e.halt_tx();
+        e.start_cq(None).unwrap();
+        assert!(e.log_current_qso());
+        let log = logged(&e);
+        assert_eq!(log.len(), 1);
+        assert_eq!(
+            (log[0].0.as_str(), log[0].1.as_deref()),
+            ("F4LZZ", Some("-12"))
+        );
+    }
+
+    /// Logged by the operator before the RR73 went out, with the popup on, it is held once.
+    #[test]
+    fn a_give_up_logged_by_hand_before_its_rr73_is_held_once() {
+        let mut e = running(Tier::Ft8);
+        e.settings.prompt_to_log = true;
+        gave_up_on_f4lzz(&mut e);
+        e.ingest_decodes_for_test(&[dec_snr("SA7LAV F4LZZ R-14", -9)], 9);
+        e.halt_tx();
+        assert!(e.log_current_qso());
+        e.start_cq(None).unwrap();
+        assert!(!e.log_current_qso(), "nothing else to log");
+        assert_eq!(e.pending_logs.len(), 1);
+    }
+
+    /// A contact another program logs drops the report however it spells the mode, as the log's
+    /// own duplicate check reads it.
+    #[test]
+    fn a_contact_logged_as_ft8_in_small_letters_drops_the_report() {
+        let mut e = running(Tier::Ft8);
+        gave_up_on_f4lzz(&mut e);
+        assert_eq!(e.sent_reports.len(), 1, "premise");
+        let mut rec = e.qso_record("F4LZZ".into(), None, None);
+        rec.mode = "ft8".into();
+        e.log_qso(rec);
+        assert!(e.sent_reports.is_empty());
     }
 
     /// A report belongs to the contact it was sent in: a new contact with a station whose last
