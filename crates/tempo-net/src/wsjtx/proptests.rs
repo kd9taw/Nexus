@@ -19,6 +19,16 @@ fn text(max: usize) -> impl Strategy<Value = String> {
     prop::collection::vec(any::<char>(), 0..=max).prop_map(|v| v.into_iter().collect())
 }
 
+/// What an operator could have typed as the station's own grid: any text, a grid in either case, or
+/// letters and digits that may be no grid, with or without spaces around it.
+fn a_typed_grid() -> impl Strategy<Value = String> {
+    prop_oneof![
+        text(12),
+        "[ ]?[A-Xa-x]{2}[0-9]{2}([A-Xa-x]{2})?[ ]?",
+        "[ ]{0,2}[A-Za-z0-9]{0,12}[ ]{0,2}",
+    ]
+}
+
 /// One way to damage a datagram.
 #[derive(Debug, Clone)]
 enum Damage {
@@ -129,7 +139,7 @@ fn a_logged_qso() -> impl Strategy<Value = LoggedQso> {
     (
         (when.clone(), text(12), text(8), any::<u64>(), text(8)),
         (text(6), text(6), text(6), text(30), text(20)),
-        (when, text(12), text(12), text(8), text(12)),
+        (when, text(12), text(12), a_typed_grid(), text(12)),
         (text(12), text(8), text(10), text(6), text(12)),
     )
         .prop_map(
@@ -152,8 +162,7 @@ fn a_logged_qso() -> impl Strategy<Value = LoggedQso> {
                 time_on,
                 op_call,
                 my_call,
-                // As it goes out: the encoder writes the station's own grid in capitals.
-                my_grid: own_grid(&my_grid).into_owned(),
+                my_grid,
                 exchange_sent,
                 exchange_recvd,
                 adif_propmode,
@@ -302,14 +311,24 @@ proptest! {
         prop_assert_eq!(parse_inbound(&bytes), Some(decode));
     }
 
-    /// A QSO Logged reads back as the contact that was written: every field, both times.
+    /// A QSO Logged reads back as the contact that was written: every field, both times. Only the
+    /// station's own grid may differ, and then only as a grid put in capitals. That rule is stated
+    /// here rather than asked of the encoder, so a loss in the encoder cannot hide in the
+    /// expected value.
     #[test]
-    fn prop_wsjtx_qso_logged_round_trips(id in text(12), qso in a_logged_qso()) {
+    fn prop_wsjtx_qso_logged_round_trips(id in text(12), mut qso in a_logged_qso()) {
         let bytes = encode_logged(&id, &qso);
-        prop_assert_eq!(
-            parse_inbound(&bytes),
-            Some(Inbound::QsoLogged { id, qso: Box::new(qso) })
-        );
+        let Some(Inbound::QsoLogged { id: got_id, qso: got }) = parse_inbound(&bytes) else {
+            return Err(TestCaseError::fail("a QSO Logged reads as a QSO Logged"));
+        };
+        if got.my_grid != qso.my_grid {
+            let typed = qso.my_grid.trim();
+            prop_assert!(matches!(typed.len(), 4 | 6), "changed a non-grid {:?}", qso.my_grid);
+            prop_assert_eq!(&got.my_grid, &typed.to_ascii_uppercase());
+            qso.my_grid = got.my_grid.clone();
+        }
+        prop_assert_eq!(got_id, id);
+        prop_assert_eq!(*got, qso);
     }
 
     /// A Clear and a Logged ADIF read back as written.
