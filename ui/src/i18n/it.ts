@@ -8410,6 +8410,7 @@ export const IT: PartialCatalog = {
   "remote.stream.mic.ended.routeChanged": "L'audio della stazione è cambiato, quindi la trasmissione si è fermata. Premi di nuovo PTT.",
   "remote.stream.mic.ended.radioSlow": "La radio ha risposto alla stazione troppo lentamente, quindi la trasmissione si è fermata. Premi di nuovo PTT.",
   "remote.stream.mic.ended.stationSlow": "La stazione non è riuscita a stare al passo, quindi la trasmissione si è fermata. Premi di nuovo PTT.",
+  "remote.stream.mic.ended.other": "La trasmissione si è fermata. Premi di nuovo PTT.",
   "remote.stream.id.due": "È ora di dare il tuo nominativo.",
   "remote.stream.id.end": "Ricordati di dare il nominativo alla fine del collegamento.",
   "remote.stream.idle.prompt": "Ci sei ancora? Lo streaming termina tra un minuto se non clicchi.",

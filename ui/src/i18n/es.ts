@@ -129,6 +129,7 @@ export const ES: PartialCatalog = {
   "remote.stream.mic.ended.routeChanged": "El audio de la estación cambió, así que la transmisión se detuvo. Vuelve a pulsar PTT.",
   "remote.stream.mic.ended.radioSlow": "La radio respondió a la estación con demasiada lentitud, así que la transmisión se detuvo. Vuelve a pulsar PTT.",
   "remote.stream.mic.ended.stationSlow": "La estación no dio abasto, así que la transmisión se detuvo. Vuelve a pulsar PTT.",
+  "remote.stream.mic.ended.other": "La transmisión se detuvo. Vuelve a pulsar PTT.",
   "remote.stream.id.due": "Es hora de dar tu indicativo.",
   "remote.stream.id.end": "Recuerda dar tu indicativo al final del contacto.",
   "remote.stream.idle.prompt": "¿Sigues ahí? El directo termina en un minuto si no haces clic.",

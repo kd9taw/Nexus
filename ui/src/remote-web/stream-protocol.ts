@@ -343,6 +343,23 @@ export function parseMicState(raw: unknown): MicState {
   if (has && !MIC_ENDED.includes(value.ended as MicEnded)) throw Error('invalidStream')
   return value as MicState
 }
+/** Whether a `micState` is the end of an over told with a reason this page does not know: a station
+ *  newer than the page. The page takes the end and says only that the transmission stopped: dropped,
+ *  the message would leave the over on the air here after the station has unkeyed. */
+export function endedOtherwise(raw: Record<string, unknown>): boolean {
+  if (typeof raw.ended !== 'string' || MIC_ENDED.includes(raw.ended as MicEnded)) return false
+  const { ended: _, ...rest } = raw
+  try { const state = parseMicState(rest); return !state.armed && !state.keyed && !state.noPowerOut } catch { return false }
+}
+/** `micStalled`: the station's own word for the `audioGap` end that comes right behind it: its radio, or
+ *  the station itself, was too slow. A message of its own because a page from before the word drops a
+ *  `micState` with a word it does not know, and ignores a message it does not know. `other`: a word
+ *  this page does not know. */
+export function parseMicStalled(raw: unknown): 'radioSlow' | 'stationSlow' | 'other' {
+  const value = fields(raw, ['type', 'why'])
+  if (value.type !== 'micStalled' || typeof value.why !== 'string') throw Error('invalidStream')
+  return value.why === 'radioSlow' || value.why === 'stationSlow' ? value.why : 'other'
+}
 
 /** The page's microphone, as the audio design asks (§4.7): no echo cancellation, no noise
  *  suppression and no automatic gain - AGC pumps the level and wrecks ALC discipline, and NS is

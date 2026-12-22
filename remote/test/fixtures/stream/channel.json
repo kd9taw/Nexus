@@ -477,6 +477,22 @@
       }
     }
   ],
+  "stallStationToBrowser": [
+    {
+      "name": "mic over stalled: radioSlow",
+      "message": {
+        "type": "micStalled",
+        "why": "radioSlow"
+      }
+    },
+    {
+      "name": "mic over stalled: stationSlow",
+      "message": {
+        "type": "micStalled",
+        "why": "stationSlow"
+      }
+    }
+  ],
   "pttBrowserToStation": [
     {
       "name": "first hold of a press",

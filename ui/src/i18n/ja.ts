@@ -119,6 +119,7 @@ export const JA: PartialCatalog = {
   "remote.stream.mic.ended.routeChanged": "局の音声経路が変わったため、送信を止めました。もう一度PTTを押してください。",
   "remote.stream.mic.ended.radioSlow": "無線機から局への応答が遅すぎたため、送信を止めました。もう一度PTTを押してください。",
   "remote.stream.mic.ended.stationSlow": "局の処理が間に合わなかったため、送信を止めました。もう一度PTTを押してください。",
+  "remote.stream.mic.ended.other": "送信が止まりました。もう一度PTTを押してください。",
   "remote.stream.id.due": "コールサインを名乗る時間です。",
   "remote.stream.id.end": "交信の終わりにコールサインを名乗るのを忘れないでください。",
   "remote.stream.idle.prompt": "まだいますか？クリックしないと、1分後にライブが終了します。",

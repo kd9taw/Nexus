@@ -8308,6 +8308,7 @@ export const ZH: PartialCatalog = {
   "remote.stream.mic.ended.routeChanged": "台站的音频发生变化，发射已停止。请再次按 PTT。",
   "remote.stream.mic.ended.radioSlow": "电台对台站的响应太慢，发射已停止。请再次按 PTT。",
   "remote.stream.mic.ended.stationSlow": "台站处理不及时，发射已停止。请再次按 PTT。",
+  "remote.stream.mic.ended.other": "发射已停止。请再次按 PTT。",
   "remote.stream.id.due": "该报出你的呼号了。",
   "remote.stream.id.end": "记得在联络结束时报出你的呼号。",
   "remote.stream.idle.prompt": "还在吗？若你不点击，串流将在一分钟后结束。",

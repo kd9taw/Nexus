@@ -8854,6 +8854,7 @@ export const RU: PartialCatalog = {
   "remote.stream.mic.ended.routeChanged": "Аудиосигнал станции изменился, поэтому передача остановилась. Нажмите PTT снова.",
   "remote.stream.mic.ended.radioSlow": "Трансивер слишком медленно отвечал станции, поэтому передача остановилась. Нажмите PTT снова.",
   "remote.stream.mic.ended.stationSlow": "Станция не успевала, поэтому передача остановилась. Нажмите PTT снова.",
+  "remote.stream.mic.ended.other": "Передача остановилась. Нажмите PTT снова.",
   "remote.stream.id.due": "Время назвать свой позывной.",
   "remote.stream.id.end": "Не забудьте назвать свой позывной в конце связи.",
   "remote.stream.idle.prompt": "Вы ещё здесь? Трансляция завершится через минуту, если вы не нажмёте.",

@@ -8310,6 +8310,7 @@ export const ZH_HANT: PartialCatalog = {
   "remote.stream.mic.ended.routeChanged": "台站的音訊發生變化，發射已停止。請再次按 PTT。",
   "remote.stream.mic.ended.radioSlow": "電台對台站的回應太慢，發射已停止。請再次按 PTT。",
   "remote.stream.mic.ended.stationSlow": "台站處理不及時，發射已停止。請再次按 PTT。",
+  "remote.stream.mic.ended.other": "發射已停止。請再次按 PTT。",
   "remote.stream.id.due": "該報出你的呼號了。",
   "remote.stream.id.end": "記得在聯絡結束時報出你的呼號。",
   "remote.stream.idle.prompt": "還在嗎？若你不點選，串流將在一分鐘後結束。",

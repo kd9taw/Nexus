@@ -114,6 +114,7 @@ export const DE: PartialCatalog = {
   "remote.stream.mic.ended.routeChanged": "Der Ton der Station hat sich geändert, daher wurde das Senden beendet. Drücke PTT erneut.",
   "remote.stream.mic.ended.radioSlow": "Das Funkgerät hat der Station zu langsam geantwortet, daher wurde das Senden beendet. Drücke PTT erneut.",
   "remote.stream.mic.ended.stationSlow": "Die Station kam nicht hinterher, daher wurde das Senden beendet. Drücke PTT erneut.",
+  "remote.stream.mic.ended.other": "Das Senden wurde beendet. Drücke PTT erneut.",
   "remote.stream.id.due": "Zeit, dein Rufzeichen zu nennen.",
   "remote.stream.id.end": "Denk daran, am Ende der Verbindung dein Rufzeichen zu nennen.",
   "remote.stream.idle.prompt": "Noch da? Der Stream endet in einer Minute, wenn du nicht klickst.",

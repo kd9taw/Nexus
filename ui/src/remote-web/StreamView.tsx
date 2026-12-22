@@ -573,6 +573,7 @@ function endedNote(ended: string): string | null {
     : ended === 'routeChanged' ? t('remote.stream.mic.ended.routeChanged')
     : ended === 'radioSlow' ? t('remote.stream.mic.ended.radioSlow')
     : ended === 'stationSlow' ? t('remote.stream.mic.ended.stationSlow')
+    : ended === 'other' ? t('remote.stream.mic.ended.other')
     // Let go, or stopped at the station: the operator knows, or the station's own reading says so.
     : null
 }

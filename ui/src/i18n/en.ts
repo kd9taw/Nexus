@@ -343,6 +343,7 @@ export const EN = {
   "remote.stream.mic.ended.routeChanged": "The station's audio changed, so the transmission stopped. Press PTT again.",
   "remote.stream.mic.ended.radioSlow": "The radio answered the station too slowly, so the transmission stopped. Press PTT again.",
   "remote.stream.mic.ended.stationSlow": "The station did not keep up, so the transmission stopped. Press PTT again.",
+  "remote.stream.mic.ended.other": "The transmission stopped. Press PTT again.",
   "remote.stream.id.due": "Time to give your call sign.",
   "remote.stream.id.end": "Remember to give your call sign at the end of the contact.",
   "remote.stream.idle.prompt": "Still there? The stream ends in a minute unless you click.",
