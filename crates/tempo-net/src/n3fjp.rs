@@ -979,11 +979,9 @@ mod tests {
 
     #[test]
     fn a_closed_port_is_a_refused_connection() {
-        // A port that was just free: nothing listens there, so the OS turns the connect away.
-        let port = std::net::TcpListener::bind("127.0.0.1:0")
-            .and_then(|l| l.local_addr())
-            .map(|a| a.port())
-            .expect("a port");
+        // A launch port, never one a `:0` bind let go: nothing listens there, so the OS turns the
+        // connect away.
+        let port = crate::test_ports::launch_port();
         assert_eq!(
             connect_failure(test_connection("127.0.0.1", port)),
             ConnectFailure::Refused
