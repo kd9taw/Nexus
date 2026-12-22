@@ -22,8 +22,24 @@ describe('the drive command says which slider moved', () => {
     await asDriveForm(form, () => setTxLevel(0.16))
     await setTxLevel(0.25)
     expect(invoke.mock.calls).toEqual([
-      ['set_tx_level', { level: 0.16, settings: { form } }],
+      ['set_tx_level', { level: 0.16, settings: { form, first: true } }],
       ['set_tx_level', { level: 0.25 }],
+    ])
+  })
+
+  // The station may have restarted since the form's first move, and has to know that there was one.
+  it("says which move is the form's first, whatever else moved between", async () => {
+    const [here, next] = [newDriveForm(), newDriveForm()]
+    const sent = []
+    for (const form of [here, here, next, here]) {
+      await asDriveForm(form, () => setTxLevel(0.16))
+      sent.push((invoke.mock.lastCall as [string, { settings: { form: string; first: boolean } }])[1].settings)
+    }
+    expect(sent).toEqual([
+      { form: here, first: true },
+      { form: here, first: false },
+      { form: next, first: true },
+      { form: here, first: false },
     ])
   })
 

@@ -26200,13 +26200,19 @@ mod live_key_hold_tests {
         let radio = engine_lock(&engine).settings().active_radio;
         // Raised in Settings, then lowered there: what the page sends.
         for (form, level, want) in [("a", 0.3, 0.5), ("b", 0.1, 0.1)] {
-            let moved = settings(serde_json::json!({ "form": form }));
+            let moved = settings(serde_json::json!({ "form": form, "first": true }));
             set_tx_level_in(&engine, level, moved).expect("set");
             assert_eq!(level_on_20m(), Some(0.5), "{form}: the slider");
             let saved = settings(serde_json::json!({ "form": form, "savedRadio": radio }));
             set_tx_level_in(&engine, level, saved).expect("set");
             assert_eq!(level_on_20m(), Some(want), "{form}: the Save");
         }
+        // A move that does not say it is its form's first, from a form this station never heard.
+        for (level, saved) in [(0.05, None), (0.06, Some(radio))] {
+            let form = settings(serde_json::json!({ "form": "c", "savedRadio": saved }));
+            set_tx_level_in(&engine, level, form).expect("set");
+        }
+        assert_eq!(level_on_20m(), Some(0.06), "not known counts as lowered");
     }
 
     /// ⛔ A radio edit that moves its Icom network address holds the radio's password: it does not
@@ -33276,6 +33282,9 @@ fn set_msk144_ftol(state: State<'_, SharedEngine>, hz: u32) -> Result<AppSnapsho
 struct DriveForm {
     /// Its name: a new one each time it loads or is saved.
     form: String,
+    /// Whether this is the slider's first move under that name. Left out, it is not.
+    #[serde(default)]
+    first: bool,
     /// The Save, and the radio it is of. Left out while the slider moves.
     #[serde(default)]
     saved_radio: Option<u32>,
@@ -33304,11 +33313,13 @@ fn set_tx_level_in(
         None => eng.set_tx_level(level),
         Some(DriveForm {
             form,
+            first,
             saved_radio: None,
-        }) => eng.set_tx_level_in_settings(level, &form),
+        }) => eng.set_tx_level_in_settings(level, &form, first),
         Some(DriveForm {
             form,
             saved_radio: Some(radio),
+            ..
         }) => eng.save_drive_edit(level, &form, radio),
     }
     persist_settings(eng.settings().clone(), |e| {

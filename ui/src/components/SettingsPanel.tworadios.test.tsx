@@ -209,11 +209,11 @@ const features: FeaturesApi = {
   setProfile: vi.fn(),
 } as unknown as FeaturesApi
 
-/** The panel with radio 0 in use; `radio` is the live status the app hands it (the cockpit's Pwr). */
-function panel(radio?: Partial<RadioStatus>) {
+/** The panel with radio 0 in use, unless told another; `radio` is the live status the app hands it (the cockpit's Pwr). */
+function panel(radio?: Partial<RadioStatus>, activeRadioId = 0) {
   return (
     <SettingsPanel
-      activeRadioId={0}
+      activeRadioId={activeRadioId}
       radio={radio as RadioStatus | undefined}
       scale={1 as never}
       scaleMode={'auto' as never}
@@ -228,8 +228,8 @@ function panel(radio?: Partial<RadioStatus>) {
   )
 }
 
-function renderPanel(radio?: Partial<RadioStatus>) {
-  return render(panel(radio))
+function renderPanel(radio?: Partial<RadioStatus>, activeRadioId = 0) {
+  return render(panel(radio, activeRadioId))
 }
 
 beforeEach(() => {
@@ -575,6 +575,52 @@ describe('Tx Power and RX Gain belong to the radio being edited', () => {
     await save()
     expect(told()).toEqual([[0.6 ** 2, 0]])
     expect(station.txLevel).toBe(0.6 ** 2)
+  })
+
+  it('a nudge up after a band change is told under the same form name as the lowering before it', async () => {
+    installNaming()
+    const { rerender } = renderPanel({ txLevel: 0.81 })
+    await openRadioTab()
+    move(txPower(), '0.45')
+    await setTxLevel(0.09) // the new band's own level, live
+    rerender(panel({ txLevel: 0.09 }))
+    expect(txPower().value).toBe('0.3')
+    move(txPower(), '0.47')
+    await save()
+    const form = api.get('saveDriveEdit').mock.calls[0][1]
+    expect(new Set(named)).toEqual(new Set([form, null]))
+    expect(told()).toEqual([[0.47 ** 2, 0]])
+  })
+
+  it('the Save names the radio in use, not the first one of the station', async () => {
+    installStation([IN_USE, OTHER], 1)
+    renderPanel({ txLevel: 0.36 }, 1)
+    await openRadioTab()
+    expect(txPower().value).toBe('0.6')
+    move(txPower(), '0.4')
+    await save()
+    expect(told()).toEqual([[0.4 ** 2, 1]])
+    expect(profile(1).txLevel).toBe(0.4 ** 2)
+    expect(levels(profile(0))).toEqual(levels(IN_USE))
+  })
+
+  it('a Drive moved before a named configuration was loaded is not told at the next Save', async () => {
+    localStorage.setItem('nexus.profiles', JSON.stringify([{ name: 'Home', settings: { ...defaultSettings, txLevel: 0.64 } }]))
+    try {
+      installStation([IN_USE, OTHER])
+      renderPanel({ txLevel: 0.25 })
+      await openRadioTab()
+      move(txPower(), '0.3')
+      const list = (await screen.findByRole('option', { name: 'Home' })).closest('select')!
+      fireEvent.change(list, { target: { value: 'Home' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Load' }))
+      await waitFor(() => expect(station.txLevel).toBe(0.64))
+      await save()
+      expect(told()).toEqual([])
+      expect(station.txLevel).toBe(0.64)
+    } finally {
+      localStorage.removeItem('nexus.profiles')
+    }
   })
 
   it('a Save while the last report is from mid-drag tells and keeps the level the slider was left at', async () => {
