@@ -411,7 +411,7 @@ const control = async (what, size, route, style, stored, reads) => {
 }
 await control('the row’s shortening parts at their full width', FLOOR, 'cw', '.radio-scope-cell .ph-scope-head > *, .radio-scope-cell .ph-scope-head > .ph-scope-palette > *{flex:none!important;max-width:none!important}', { 'nexus.locale': 'ru', 'probe.radio': JSON.stringify(REST), ...ROWS[1].stored },
   async (p) => rowReds(await p.evaluate('window.__sh.measure()'), await p.evaluate('window.__sh.row()'), ROWS[1]).filter((x) => x.startsWith('more than one row')))
-await control('the meters’ columns with no floor, at an equal share', FLOOR, 'phone', '.cockpit-txstrip-meters{flex:1 1 0!important;--txstrip-meters-col-floor:0!important}.cockpit-txstrip-readout{flex-grow:1!important}', { 'probe.radio': JSON.stringify(KEYED) },
+await control('the meters’ columns with no floor, at an equal share', FLOOR, 'phone', '.cockpit-txstrip-meters{flex:1 1 0!important;--txstrip-meters-col-floor:0!important}.cockpit-txstrip-readout,.ch-txalarm{flex:1 1 0!important}', { 'probe.radio': JSON.stringify(KEYED) },
   async (p) => meterReds(await p.evaluate('window.__sh.meters()')).filter((x) => x.startsWith('overlap')))
 await control('the alarm cell held at its floor while an alarm is up', FLOOR, 'phone', '.ch-txalarm{flex-grow:0!important}', { 'probe.radio': JSON.stringify(STRIP_RADIO) },
   async (p) => (await alarmRows(p, FLOOR)).filter((x) => x.includes('the alarm cell is')))

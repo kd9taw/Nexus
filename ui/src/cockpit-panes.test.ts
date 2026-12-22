@@ -2092,7 +2092,7 @@ describe('THE TRANSMITTER ALARM CELL: one constant width to the TX strip’s lin
     }
     // From 1600 px the meters stop short of the others' thirds (how wide each is, scopehead-probe measures), and of the rest
     // the alarm cell has no less than the readout.
-    expect(classChainWinner(cell, 'max-width')?.value).toBe('clamp(18.3em, 29% - 17.3em, 31.5em)')
+    expect(classChainWinner(cell, 'max-width')?.value).toBe('clamp(17.2em, 33% - 19.7em, 31.5em)')
     expect(grow([['cockpit-txstrip'], read])).toBeLessThanOrEqual(1)
     // Under it one of the two has the rest and the alarm cell's floor, so the breaker sees one width, alarm or none.
     expect(classChainWinner(alarm, 'flex')?.value).toBe('var(--txstrip-alarm-grow, 1) 1 0')
