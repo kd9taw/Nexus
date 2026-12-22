@@ -93,7 +93,7 @@ describe('a whole-struct save from a permanently-mounted board', () => {
       contestCheck: '',
       betaUpdates: false,
     } as never)
-    render(<AprsCockpit active theme="dark" myGrid="EM28" onTune={() => {}} />)
+    render(<AprsCockpit active theme="dark" myGrid="EM28" myCall="" onTune={() => {}} />)
     await settle()
 
     // v2 — the operator saves from Settings. The board is never told.
@@ -132,7 +132,7 @@ describe('a whole-struct save from a permanently-mounted board', () => {
       contestQthCounty: 'DAVI',
       betaUpdates: false,
     } as never)
-    render(<AprsCockpit active theme="dark" myGrid="EM28" onTune={() => {}} />)
+    render(<AprsCockpit active theme="dark" myGrid="EM28" myCall="" onTune={() => {}} />)
     await settle()
 
     fireEvent.change(channelSelect(), { target: { value: '145.175' } })

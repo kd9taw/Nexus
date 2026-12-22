@@ -113,7 +113,7 @@ let api: PanelLayoutApi<OperatePanelId> | null = null
 const noop = () => {}
 
 /** What App lends the boxes on the desktop. */
-const SOURCE: BoxSource = { myGrid: 'EN61', theme: 'dark', stations: [], prop: null, needByCall: new Map() }
+const SOURCE: BoxSource = { myGrid: 'EN61', myCall: '', theme: 'dark', stations: [], prop: null, needByCall: new Map() }
 
 interface LiveProps {
   layoutMode: OperateLayout

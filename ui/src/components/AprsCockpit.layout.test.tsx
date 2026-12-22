@@ -49,7 +49,7 @@ vi.mock('../api', () => ({
 }))
 
 async function mount() {
-  const view = render(<AprsCockpit active theme="dark" myGrid="EM28" onTune={() => {}} />)
+  const view = render(<AprsCockpit active theme="dark" myGrid="EM28" myCall="" onTune={() => {}} />)
   await act(async () => {
     for (let i = 0; i < 6; i++) await Promise.resolve()
   })
@@ -134,6 +134,7 @@ describe('the transmitter alarm on APRS', () => {
         active
         theme="dark"
         myGrid="EM28"
+        myCall=""
         onTune={() => {}}
         txStrip={<div className="cockpit-txstrip"><div className="ch-txalarm">alarm</div></div>}
       />,

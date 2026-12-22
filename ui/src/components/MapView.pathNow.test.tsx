@@ -127,6 +127,7 @@ async function strokes(o: PathPrediction): Promise<Stroke[]> {
     r = render(
       <MapView
         myGrid="EN52"
+        myCall=""
         theme={'dark' as never}
         stations={[VK]}
         prop={null}

@@ -52,7 +52,7 @@ const settle = async () => {
 afterEach(cleanup)
 
 it('the Watched calls box shows no sample callsigns', async () => {
-  render(<AprsCockpit active theme="dark" myGrid="EM28" onTune={() => {}} />)
+  render(<AprsCockpit active theme="dark" myGrid="EM28" myCall="" onTune={() => {}} />)
   await settle()
   fireEvent.click(document.querySelector('.aprs-inet') as HTMLElement)
   const box = screen

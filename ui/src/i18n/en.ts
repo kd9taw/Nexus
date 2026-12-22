@@ -3880,6 +3880,8 @@ export const EN = {
 
   // The 2-D Beam Map (components/MapView.tsx). Shared with the 3-D globe where the two
   // surfaces are deliberately identical — the legends and the ★-filter hint.
+  'map.from': 'From {{station}}',
+  'map.from.none': 'No grid set',
   'map.empty.title': 'Set your grid to see the map',
   'map.empty.detail':
     'The Beam Map centers on your Maidenhead grid — set it in Settings, then every heading and range ring is measured from your QTH.',
@@ -5716,6 +5718,12 @@ export const EN = {
   'ota.filter.onlyNew.hidden': 'Only new · {{count}}',
   'ota.filter.onlyNew.title':
     'Shows only the parks and summits you have never logged — the rows marked NEW PARK. Parks in your imported Hunted Parks list count as logged.',
+  // Stay on this board (#570): HUNT tunes and the board stays; the Hunting line then opens the cockpit.
+  // `{{screen}}` is the screen's own name (Phone, CW, FT8/FT4).
+  'ota.stay.label': 'Stay on this board',
+  'ota.stay.title':
+    'HUNT tunes the radio and stays here, so you can listen from spot to spot. When you hear one you can work, open its screen from the Hunting line at the top.',
+  'ota.stay.open': 'Open {{screen}}',
   'ota.badge.workedToday': 'WORKED TODAY',
   'ota.badge.workedToday.title':
     'You logged this activator at this park since 0000Z — the activation running now is hunted',

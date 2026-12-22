@@ -79,7 +79,7 @@ function Probe() {
           </div>
         </div>
         {!control && (
-          <OwnedDashRail section="phone" myGrid="EN52" theme="dark" stations={[]} prop={null} needByCall={new Map()} onHide={() => {}} />
+          <OwnedDashRail section="phone" myGrid="EN52" myCall="" theme="dark" stations={[]} prop={null} needByCall={new Map()} onHide={() => {}} />
         )}
       </div>
     </div>

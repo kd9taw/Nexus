@@ -22,6 +22,7 @@ const work = () => {}
 const NEEDS = new Map([['K1CW', 'NewBand' as never]])
 const lent = (over: Partial<AppLentWidgetData> = {}): AppLentWidgetData => ({
   myGrid: 'EN52',
+  myCall: '',
   theme: 'dark',
   stations: [{ call: 'K1CW', grid: 'FN42', snr: -8 } as never],
   prop: null,
