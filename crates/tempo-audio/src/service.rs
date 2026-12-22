@@ -6123,6 +6123,9 @@ struct RadioLoop {
     pc_mic_keyed: bool,
     /// When that over's audio already queued runs out (loop ms).
     pc_mic_busy_until: f64,
+    /// The last PTT hold ran out ([`Self::tx_until_ms`]) with no new one taken since. An over found
+    /// unkeyed behind it was not stopped by anyone: this words its end, and decides nothing.
+    hold_ran_out: bool,
     /// The microphone device this loop holds open for it, and the over it was opened for.
     pc_mic_open: Option<(String, u64)>,
     /// The transmit route's generation, the microphone's G7: it moves whenever the route transmit
@@ -6133,6 +6136,10 @@ struct RadioLoop {
     /// synthetic clock also drives the microphone's arrival-based timing. `None` in the app,
     /// where the monotonic clock is `Instant::now()`.
     mono_origin: Option<Instant>,
+    /// Tests only: how far into the tick the test's clock has run, in ms, with `mono_origin` set.
+    /// The slow radio moves it on by what it keeps the loop waiting (`tests/slow_radio.rs`).
+    #[cfg(test)]
+    tick_ms: Arc<std::sync::atomic::AtomicU64>,
     /// One-shot: force the RX-audio backend to rebuild on the next tick even if `audio_differs` is
     /// false. Set by a dual-radio handoff — the new radio's audio device MUST be (re)opened, and a
     /// radio whose audio is "system default" (empty) would otherwise compare equal to another empty
@@ -7166,10 +7173,13 @@ impl RadioLoop {
             program_over_keyed: false,
             pc_mic_keyed: false,
             pc_mic_busy_until: 0.0,
+            hold_ran_out: false,
             pc_mic_open: None,
             program_over_busy_until: 0.0,
             tx_route_gen: 0,
             mono_origin: None,
+            #[cfg(test)]
+            tick_ms: Arc::default(),
             force_audio_rebuild: false,
             audio_retry_at: None,
             audio_retry_due: false,
@@ -10670,6 +10680,8 @@ impl RadioLoop {
 
     /// The monotonic clock the microphone's timing is measured on (see `mono_origin`).
     fn mono_now(&self, now: f64) -> Instant {
+        #[cfg(test)]
+        let now = now + self.tick_ms.load(std::sync::atomic::Ordering::SeqCst) as f64;
         match self.mono_origin {
             Some(origin) => origin + Duration::from_secs_f64(now.max(0.0) / 1000.0),
             None => Instant::now(),
@@ -11630,6 +11642,18 @@ impl RadioLoop {
     /// same transmitter.
     fn extend_hold(&mut self, until: f64) {
         self.tx_until_ms = Some(self.tx_until_ms.map_or(until, |t| t.max(until)));
+        self.hold_ran_out = false;
+    }
+
+    /// The loop's `now`, moved on to this moment of the tick that began at `began` (on the
+    /// microphone's clock, [`Self::mono_now`]): when a key goes out. The hold the key takes runs
+    /// from here, so what the tick waited on the radio before it is not taken off it.
+    fn key_moment(&self, now: f64, began: Instant) -> f64 {
+        now + self
+            .mono_now(now)
+            .saturating_duration_since(began)
+            .as_secs_f64()
+            * 1000.0
     }
 
     /// After a dial push that CROSSED a band boundary, make the app the last word on the
@@ -12349,7 +12373,8 @@ impl RadioLoop {
         // synthetic clock. What this guard exists to watch is the REAL system
         // clock against the REAL monotonic one, so it reads both, together,
         // here. `ClockJumpDetector::seeded` is how the tests place a baseline.
-        if self.clock_jump.observe(now_unix_ms(), Instant::now()) {
+        let clock_stepped = self.clock_jump.observe(now_unix_ms(), Instant::now());
+        if clock_stepped {
             self.clock_offset_ms = 0;
             // ⚠️ TX INTERLOCK. `tx_until_ms` is a PTT-hold deadline built on the
             // timebase that just ceased to exist, and nothing else will notice:
@@ -12381,6 +12406,8 @@ impl RadioLoop {
         // fuse is timed on it (see CAPTURE_STALL_MS).
         let mono = self.mono_now(now);
         let now = now - self.clock_offset_ms as f64;
+        // The same instant on the steered clock, for the holds counted from a key later in the tick.
+        let tick_mono = self.mono_now(now);
 
         // Anything the last tick, or the operator since, has set going stops the S-meter's own
         // reader before this tick does any of its work.
@@ -19493,8 +19520,12 @@ impl RadioLoop {
                      from Nexus's DAX",
                 );
             }
+            // That the loop is here, and how long the radio has kept it waiting since the last tick
+            // was, for the words of an over that did not outlive it.
+            let waited = rig.take_waited();
             let (abort, tick) = {
                 let mut eng = engine_lock(engine);
+                eng.observe_radio_wait(waited, mono);
                 if left_dax {
                     // Arms the abort (the over is keyed): unkeyed and flushed below, this tick.
                     eng.end_remote_mic_off_route();
@@ -19521,7 +19552,9 @@ impl RadioLoop {
             // The engine is keying an over this loop never keyed (the loop was rebuilt under it).
             let never_keyed =
                 !self.mic_keyed && matches!(tick, MicTick::Ahead | MicTick::Samples(_));
-            if unkeyed_under || never_keyed {
+            if unkeyed_under && self.hold_ran_out {
+                engine_lock(engine).end_remote_mic_stalled(mono);
+            } else if unkeyed_under || never_keyed {
                 engine_lock(engine).drop_mic_latch();
             }
             if (abort || unkeyed_under) && self.mic_keyed {
@@ -19548,6 +19581,7 @@ impl RadioLoop {
                         // says why, and the page is told the station's audio is not ready.
                         // Rig split readied before the client is borrowed for the key.
                         let split = self.split_ready_for_key(engine, rig, "Remote microphone");
+                        let sent = self.key_moment(now, tick_mono);
                         let marked = self
                             .rigctld_proc
                             .as_ref()
@@ -19588,11 +19622,13 @@ impl RadioLoop {
                             self.mic_keyed = true;
                             self.mic_busy_until = now;
                             // The lead-in and the silent pre-roll come before any audio is
-                            // queued: hold PTT across them, and no further. An amplifier TX delay
-                            // is a longer lead-in, counted from the radio's answer (`keyed_at`).
+                            // queued: hold PTT across them, and no further, from the moment the
+                            // key went out: CAT work earlier in the tick is not taken off it. An
+                            // amplifier TX delay is a longer lead-in, counted from the radio's
+                            // answer (`keyed_at`).
                             let amp = engine_lock(engine).remote_mic_keyed_at(Instant::now());
                             let until = match amp {
-                                None => now + (MIC.lead_in_ms + MIC.ahead_ms) as f64,
+                                None => sent + (MIC.lead_in_ms + MIC.ahead_ms) as f64,
                                 Some(lead) => {
                                     (now_unix_ms() - self.clock_offset_ms as f64).max(now)
                                         + (lead + MIC.ahead_ms) as f64
@@ -19680,7 +19716,9 @@ impl RadioLoop {
                     MicTick::Key => {
                         self.ensure_commanded(rig); // read-only launch: assert before key
                         self.publish_tx_intent_now(); // before keying — the fail-safe must know
-                        let key = self.key_over(engine, rig, false, "TCI program's over");
+                        let split = self.split_ready_for_key(engine, rig, "TCI program's over");
+                        let sent = self.key_moment(now, tick_mono);
+                        let key = split.err().unwrap_or_else(|| self.key_up(rig, false));
                         self.report_key(engine, &key);
                         if let KeyUp::Refused(why) = &key {
                             // The rig did not key, so none of the program's audio may be played:
@@ -19694,8 +19732,9 @@ impl RadioLoop {
                             self.program_over_keyed = true;
                             self.program_over_busy_until = now;
                             // The lead-in and the silent pre-roll come before any audio is
-                            // queued: hold PTT across them, and no further.
-                            let until = now
+                            // queued: hold PTT across them, and no further, from the moment the
+                            // key went out (as the Remote microphone's).
+                            let until = sent
                                 + (TCI_OVER.lead_in_ms + TCI_OVER.ahead_ms) as f64
                                 + crate::slot::TX_TAIL_MS;
                             self.extend_hold(until);
@@ -19787,7 +19826,9 @@ impl RadioLoop {
             // The engine is keying an over this loop never keyed (the loop was rebuilt under it).
             let never_keyed =
                 !self.pc_mic_keyed && matches!(tick, MicTick::Ahead | MicTick::Samples(_));
-            if unkeyed_under || never_keyed {
+            if unkeyed_under && self.hold_ran_out {
+                engine_lock(engine).pc_mic_stalled(mono);
+            } else if unkeyed_under || never_keyed {
                 engine_lock(engine).pc_mic_interrupted();
             }
             if (abort || unkeyed_under) && self.pc_mic_keyed {
@@ -19833,6 +19874,7 @@ impl RadioLoop {
                         // must not put the room on the air.
                         // Rig split readied before the client is borrowed for the key.
                         let split = self.split_ready_for_key(engine, rig, "computer microphone");
+                        let sent = self.key_moment(now, tick_mono);
                         let marked = hold.and(self.rigctld_proc.as_ref().and_then(CatDaemon::flex));
                         if let Some(d) = marked {
                             d.set_voice_key(true);
@@ -19851,11 +19893,12 @@ impl RadioLoop {
                         } else {
                             self.pc_mic_keyed = true;
                             self.pc_mic_busy_until = now;
-                            // An amplifier TX delay is a longer lead-in, counted from the radio's
-                            // answer (`keyed_at`): PTT is held across it.
+                            // The hold runs from the moment the key went out (as the Remote
+                            // microphone's). An amplifier TX delay is a longer lead-in, counted
+                            // from the radio's answer (`keyed_at`): PTT is held across it.
                             let amp = engine_lock(engine).pc_mic_keyed_at(Instant::now());
                             let until = match amp {
-                                None => now + (PC_MIC.lead_in_ms + PC_MIC.ahead_ms) as f64,
+                                None => sent + (PC_MIC.lead_in_ms + PC_MIC.ahead_ms) as f64,
                                 Some(lead) => {
                                     (now_unix_ms() - self.clock_offset_ms as f64).max(now)
                                         + (lead + PC_MIC.ahead_ms) as f64
@@ -20464,6 +20507,8 @@ impl RadioLoop {
                     }
                 }
                 self.tx_until_ms = None;
+                // One the interlock ended because the clock was changed did not run out.
+                self.hold_ran_out = !clock_stepped;
                 // Split restore happens in the catch-all below (single drain
                 // point — per-site restores leaked through HaltTx/tune paths).
             }
@@ -27147,6 +27192,7 @@ mod tests {
     mod rf_power_read_from;
     mod sdrconnect_scope;
     mod shutdown_keyers;
+    mod slow_radio;
     mod smeter_reader;
     mod smeter_reader_keys;
     mod smeter_reader_roads;
@@ -58978,6 +59024,24 @@ mod tests {
         half_width_hz: 0,
     };
 
+    /// TAURUS-1's FM uplink wants 67.0 Hz and IO-86's 88.5, and the radio was told no tone for
+    /// either (#733). At the wire, because the question is what the RADIO is told; TEVEL-2, which
+    /// needs none, is the control that the tone belongs to the bird and goes off with it.
+    #[test]
+    fn holding_taurus_1_and_io_86_tells_the_radio_their_tones() {
+        let fm = tempo_core::doppler::Transponder::channel;
+        let said = sat_tone_holds(
+            false,
+            &[
+                ("TAURUS-1|FM", fm(145_820_000, 436_760_000)),
+                ("TEVEL-2|FM", fm(145_970_000, 436_400_000)),
+                ("IO-86|FM", fm(145_880_000, 435_880_000)),
+            ],
+        );
+        let tones: Vec<_> = said.iter().map(|(t, _)| t.join(",")).collect();
+        assert_eq!(tones, ["C 670", "C 0", "C 885"]);
+    }
+
     /// Hold each `(label, transponder)` in turn on an FT-991A (Hamlib 1035, one A/B pair) through
     /// the real loop, with the A/B uplink mapping confirmed (`split`) or not, and answer, per
     /// hold, the tone lines the radio was sent and the CAT status after it.
@@ -59303,6 +59367,31 @@ mod tests {
             "scene: with the satellite split still on it"
         );
         assert!(said.starts_with("split ON — TX "), "no tone note: {said:?}");
+    }
+
+    /// DIWATA-2B (PO-101) as its listing gives it, 437.500 up and 145.900 down: the radio is told
+    /// 141.3 Hz (#733) before the uplink's mode write, which is what carries the tone to an
+    /// FT-991's uplink VFO, and Doppler corrections leave the tone alone.
+    #[test]
+    fn holding_diwata_2b_sends_141_3_hz_and_doppler_keeps_it() {
+        let mut s = ToneScene::new();
+        let fm = tempo_core::doppler::Transponder::channel(437_500_000, 145_900_000);
+        s.hold("DIWATA-2B|FM VOICE", fm, FM_BIRD);
+        assert_eq!(s.tones(), ["C 1413"]);
+        {
+            let wire = s.wire.lock().unwrap();
+            let at = |line: &str| wire.iter().position(|l| l.starts_with(line));
+            let (tone, uplink_mode) = (at("C 1413"), at("X FM"));
+            assert!(
+                uplink_mode.is_some(),
+                "scene: the uplink mode went out: {wire:?}"
+            );
+            assert!(tone < uplink_mode, "the tone goes first: {wire:?}");
+        }
+        for _ in 0..3 {
+            s.doppler();
+        }
+        assert_eq!(s.tones(), ["C 1413"], "the tone stands through the pass");
     }
 
     /// A release leaves whatever the status says alone: a high-SWR halt is still there to read.
@@ -64952,10 +65041,8 @@ mod tests {
     /// contact logs and is forwarded as usual.
     #[test]
     fn a_refused_silent_or_absent_n3fjp_never_holds_up_logging() {
-        let absent = {
-            let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-            l.local_addr().unwrap().port()
-        };
+        // A launch port, never one a `:0` bind let go: another test's server can be given that.
+        let absent = tempo_app::test_ports::launch_port();
         n3fjp_country_file();
         for (what, added) in [("refused", Some(0)), ("silent", None), ("absent", Some(1))] {
             let (mut port, seen) = fake_n3fjp(added);

@@ -142,7 +142,7 @@ const OBSERVED: ObservedOta = {
 const BOX = { otaBoard: { snap, onHunt: () => {}, onSnap: () => {} } } as unknown as PaneContext
 /** Each host, and what it needs done once it has rendered (Program's search is fetched, and its second machine added). */
 const HOSTS: Array<[string, () => ReactNode, ((c: HTMLElement) => Promise<void>)?]> = [
-  ['the POTA / SOTA view', () => <div className="app"><main className="layout single"><PotaSotaView snap={snap} onHunt={() => {}} onSnap={() => {}} /></main></div>],
+  ['the POTA / SOTA view', () => <div className="app"><main className="layout single"><PotaSotaView snap={snap} onHunt={() => {}} onSnap={() => {}} stay={{ on: { call: 'W9XYZ', screen: 'Phone' }, onOpen: () => {} }} /></main></div>],
   ['the pop-out', () => <div className="app detached"><PotaSotaView snap={snap} onSnap={() => {}} detached onHunt={() => {}} /></div>],
   ['the Remote page', () => (
     <div className="app">
@@ -363,7 +363,8 @@ const KINDS: Record<string, { mark: 'border' | 'underline' | 'none'; colour?: st
 }
 /** The hunted row, where HUNT and the frequency line take the ink in every theme (HUNT with the accent on its border). */
 const onHunted = (w: Word) => w.what.includes(' pota-spot.pota-spot-v2.selected ')
-const huntedInk = (w: Word) => onHunted(w) && (w.own === '.pota-hunt-btn' || w.own === '.pota-spot-meta')
+const huntedInk = (w: Word) =>
+  (onHunted(w) && (w.own === '.pota-hunt-btn' || w.own === '.pota-spot-meta')) || (w.own === '.pota-hunt-btn' && w.what.includes(' pota-hunt-banner '))
 /** The HUNT look itself: HUNT, and Program's Tune, Save to Memories and Add (ADDED letters in its own green). */
 const huntLook = (w: Word) => KINDS[w.own].base === '.pota-hunt-btn'
 /** The board's other words in the accent: the park reference, NEW PARK and the Hunting line's park and call. */
@@ -409,6 +410,8 @@ describe("the POTA / SOTA board's words and Program's HUNT-look buttons read in 
         ...Object.entries(BADGE_ROWS).map(([k, r]) => `${h} ${r} ${k}`),
         `${h} pota-hunt-banner .pota-hunt-text strong`,
       ]),
+      // The Hunting line's Open, after a HUNT that stayed on the board: the view's alone.
+      'the POTA / SOTA view pota-hunt-banner .pota-hunt-btn',
       ...['.pota-hunt-btn.rp-tune', '.pota-hunt-btn.rp-save', '.pota-hunt-btn.rp-add', '.pota-hunt-btn.rp-add.added'].map((k) => `the Program view rp-row ${k}`),
       ...['.pota-hunt-btn.rp-tune', '.pota-hunt-btn.rp-save', '.pota-hunt-btn.rp-add'].map((k) => `the Program view rp-row.selected ${k}`),
     ].sort()

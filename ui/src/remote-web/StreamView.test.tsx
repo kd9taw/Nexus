@@ -840,6 +840,8 @@ it('§7: an over the station ended is explained in words; one the operator let g
     ['ceiling', 'The transmission ended at its 10-minute limit. Press PTT again to carry on.'],
     ['watchdog', 'The TX watchdog stopped the transmission.'],
     ['routeChanged', "The station's audio changed, so the transmission stopped. Press PTT again."],
+    ['radioSlow', 'The radio answered the station too slowly, so the transmission stopped. Press PTT again.'],
+    ['stationSlow', 'The station did not keep up, so the transmission stopped. Press PTT again.'],
   ]) {
     v.station(`mic over ended: ${why}`)
     expect(screen.getByText(text).getAttribute('role'), why).toBe('alert')
@@ -852,6 +854,19 @@ it('§7: an over the station ended is explained in words; one the operator let g
   v.station('mic over ended: audioGap')
   v.station(ARMED)
   expect(screen.queryByText('Your audio stopped arriving, so the transmission stopped.')).toBeNull()
+})
+
+it('§7: an over that ended for a reason this page does not know is said to have stopped, and is off the air', async () => {
+  const v = view(controlling)
+  fireEvent.click(screen.getByRole('button', { name: 'Start the stream' }))
+  await v.live()
+  v.station(KEYED)
+  act(() => { v.peer.channel('control').deliver({ type: 'micState', armed: false, keyed: false, noPowerOut: false, ended: 'aReasonOfTomorrow' }) })
+  expect(v.link.getSnapshot().station?.keyed).toBe(false)
+  expect(screen.getByText('The transmission stopped. Press PTT again.').getAttribute('role')).toBe('alert')
+  // A new over clears it.
+  v.station(ARMED)
+  expect(screen.queryByText('The transmission stopped. Press PTT again.')).toBeNull()
 })
 
 it('M9: the station\'s audio is muted, not ducked, while the operator\'s own over is on the air, and comes back when it ends', async () => {

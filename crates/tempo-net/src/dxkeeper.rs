@@ -228,8 +228,9 @@ mod tests {
     /// means nothing was delivered, and a retry cannot duplicate.
     #[test]
     fn no_listener_is_told_apart_from_a_send() {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = listener.local_addr().unwrap().port();
+        // A launch port, never a `:0` one: it is let go below, and nobody may answer there then.
+        let port = crate::test_ports::launch_port();
+        let listener = std::net::TcpListener::bind(("127.0.0.1", port)).unwrap();
         let base = port - 1;
 
         push_qso("127.0.0.1", base, "<call:5>W1ABC<EOR>", false).expect("someone is listening");

@@ -227,6 +227,8 @@ describe('this computer’s over, as the station says it', () => {
       ['ceiling', 'client.over.ended.ceiling'],
       ['watchdog', 'client.over.ended.watchdog'],
       ['routeChanged', 'client.over.ended.routeChanged'],
+      ['radioSlow', 'client.over.ended.radioSlow'],
+      ['stationSlow', 'client.over.ended.stationSlow'],
       ['refused', 'client.over.ended.refused'],
     ] as const
     const said = new Set<string>()

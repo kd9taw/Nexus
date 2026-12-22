@@ -59,7 +59,7 @@ async function mount(over: Record<string, unknown> = {}, myGrid = 'EM28') {
   const opened: (boolean | undefined)[] = []
   vi.mocked(getSettings).mockResolvedValue({ ...defaultSettings, ...over } as never)
   const view = render(
-    <AprsCockpit active theme="dark" myGrid={myGrid} onTune={(f, onOpen) => (tuned.push(f), opened.push(onOpen))} />,
+    <AprsCockpit active theme="dark" myGrid={myGrid} myCall="" onTune={(f, onOpen) => (tuned.push(f), opened.push(onOpen))} />,
   )
   await settle()
   return { tuned, opened, view }
@@ -112,7 +112,7 @@ describe('a satellite pass held on the Satellites screen', () => {
   it.each([[145.825, '2m'], [437.825, '70cm'], [436.795, '70cm']])('with the radio on %s the channel stays and the warning shows', async (dialMhz, band) => {
     vi.mocked(getSettings).mockResolvedValue({ ...defaultSettings, aprsChannelMhz: 144.39 } as never)
     const tuned: number[] = []
-    render(<AprsCockpit active theme="dark" myGrid="EM28" onTune={(f) => tuned.push(f)} radio={{ dialMhz, band, sideband: 'FM', txEnabled: false }} />)
+    render(<AprsCockpit active theme="dark" myGrid="EM28" myCall="" onTune={(f) => tuned.push(f)} radio={{ dialMhz, band, sideband: 'FM', txEnabled: false }} />)
     await settle()
     expect(channelSelect().value).toBe('144.39')
     tuned.length = 0
@@ -122,7 +122,7 @@ describe('a satellite pass held on the Satellites screen', () => {
 
   it('with the radio on the channel there is no warning', async () => {
     vi.mocked(getSettings).mockResolvedValue({ ...defaultSettings, aprsChannelMhz: 437.825 } as never)
-    render(<AprsCockpit active theme="dark" myGrid="EM28" onTune={() => {}} radio={{ dialMhz: 437.825, band: '70cm', sideband: 'FM', txEnabled: false }} />)
+    render(<AprsCockpit active theme="dark" myGrid="EM28" myCall="" onTune={() => {}} radio={{ dialMhz: 437.825, band: '70cm', sideband: 'FM', txEnabled: false }} />)
     await settle()
     expect(screen.queryByRole('button', { name: /^tune to/i })).toBeNull()
   })
@@ -145,7 +145,7 @@ describe('picking a channel from the header', () => {
     // A pick made against a placeholder would move the radio and not persist, with nothing
     // saying so. Better to be visibly not-ready for the one tick it takes.
     vi.mocked(getSettings).mockImplementation(() => new Promise(() => {})) // never resolves
-    render(<AprsCockpit active theme="dark" myGrid="EM28" onTune={() => {}} />)
+    render(<AprsCockpit active theme="dark" myGrid="EM28" myCall="" onTune={() => {}} />)
     await settle()
     expect(channelSelect().disabled).toBe(true)
   })
@@ -163,14 +163,14 @@ describe('fixing your grid updates the derived channel', () => {
       aprsChannelMhz: null,
       mygrid: 'IO91',
     } as never)
-    view.rerender(<AprsCockpit active theme="dark" myGrid="IO91" onTune={() => {}} />)
+    view.rerender(<AprsCockpit active theme="dark" myGrid="IO91" myCall="" onTune={() => {}} />)
     await settle()
     expect(channelSelect().value).toBe('144.8')
   })
 
   it('but a pinned channel is NOT re-derived when the grid changes', async () => {
     const { view } = await mount({ aprsChannelMhz: 145.57, mygrid: 'EN52' }, 'EN52')
-    view.rerender(<AprsCockpit active theme="dark" myGrid="IO91" onTune={() => {}} />)
+    view.rerender(<AprsCockpit active theme="dark" myGrid="IO91" myCall="" onTune={() => {}} />)
     await settle()
     expect(channelSelect().value).toBe('145.57')
   })

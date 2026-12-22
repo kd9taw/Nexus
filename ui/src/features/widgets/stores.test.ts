@@ -118,7 +118,7 @@ describe('the selection bus', () => {
 describe('the App-lent adapter', () => {
   it('lends nothing until something is lent, and answers what was lent', () => {
     expect(appLentWidgetData()).toBeNull()
-    const lent = { myGrid: 'EN52', theme: 'dark' as const, stations: [], prop: null, needByCall: new Map() }
+    const lent = { myGrid: 'EN52', myCall: '', theme: 'dark' as const, stations: [], prop: null, needByCall: new Map() }
     lendAppWidgetData(lent)
     expect(appLentWidgetData()).toBe(lent)
   })

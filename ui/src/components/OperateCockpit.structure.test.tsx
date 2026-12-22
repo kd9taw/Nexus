@@ -211,7 +211,7 @@ beforeEach(() => {
 afterEach(() => cleanup())
 
 /** What App lends the boxes on the desktop. */
-const BOX_SOURCE: import('./panes/CockpitBox').BoxSource = { myGrid: 'EN61', theme: 'dark', stations: [], prop: null, needByCall: new Map() }
+const BOX_SOURCE: import('./panes/CockpitBox').BoxSource = { myGrid: 'EN61', myCall: '', theme: 'dark', stations: [], prop: null, needByCall: new Map() }
 
 const PROTECTED = [
   /call cq/i,

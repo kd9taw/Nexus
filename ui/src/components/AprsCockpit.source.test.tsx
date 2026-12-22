@@ -93,7 +93,7 @@ async function mount(stations: AprsStation[], inet?: Partial<AprsIsStatus>) {
   vi.mocked(getAprsHeard).mockResolvedValue([])
   vi.mocked(getAprsStations).mockResolvedValue({ stations, ttlMin: 60, fadeAfterMin: 20 })
   vi.mocked(getAprsIsStatus).mockResolvedValue({ ...inetOff(), ...inet })
-  const view = render(<AprsCockpit active theme="dark" myGrid="EM28" onTune={() => {}} />)
+  const view = render(<AprsCockpit active theme="dark" myGrid="EM28" myCall="" onTune={() => {}} />)
   await act(async () => {
     await Promise.resolve()
     await Promise.resolve()

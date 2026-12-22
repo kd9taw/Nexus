@@ -19,6 +19,11 @@ pub enum MicEnded {
     Watchdog,
     /// The transmit route changed under the over (G7).
     RouteChanged,
+    /// The radio answered the station over CAT too slowly for the over to be kept on the air: the
+    /// station waited on it while the operator's audio went on arriving.
+    RadioSlow,
+    /// The station did not get to the over in time, and it was not the radio it waited on.
+    StationSlow,
 }
 
 /// The over as the stream shows it to the page. Published by the engine, read by the stream.

@@ -1197,9 +1197,21 @@ impl Client {
             .shack()
             .and_then(|shack| shack.stop_road())
             .and_then(|road| road.over(std::time::Instant::now()));
-        // Why a press would not key, as the station's snapshot says it (`radio.pttRefusal`).
         let snap = self.fed("snapshot/1").ok();
         let radio = snap.as_ref().and_then(|snap| snap.get("radio"));
+        // Stop's road has no word for an over the station's own stall ended and says the audio gap;
+        // the snapshot has the station's word (`radio.streamMicEnded`).
+        let stalled = radio.and_then(|radio| radio.get("streamMicEnded")?.as_str());
+        let over = match (over, stalled) {
+            (Some(Over::Ended { why: "audioGap" }), Some("radioSlow")) => {
+                Some(Over::Ended { why: "radioSlow" })
+            }
+            (Some(Over::Ended { why: "audioGap" }), Some("stationSlow")) => {
+                Some(Over::Ended { why: "stationSlow" })
+            }
+            (over, _) => over,
+        };
+        // Why a press would not key, as the station's snapshot says it (`radio.pttRefusal`).
         let ptt_refusal = radio
             .and_then(|radio| radio.get("pttRefusal"))
             .and_then(|refusal| refusal.as_str())

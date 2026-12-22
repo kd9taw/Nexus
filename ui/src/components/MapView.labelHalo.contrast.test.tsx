@@ -274,6 +274,7 @@ async function mountGlobe(mode: Mode) {
   ])
   const props: ComponentProps<typeof MapView> = {
     myGrid: MY_GRID,
+    myCall: '',
     theme: mode as never,
     stations: [station('ATNO1', 'EN61'), station('ZONE1', 'EN43'), station('BAND1', 'EN71'), station('MODE1', 'EM59'), station('CONF1', 'EN35'), station('SEL', 'EN62')],
     prop: snap({
@@ -331,6 +332,7 @@ async function mountStreet(mode: Mode) {
   layers(['liveSpots', 'stations', 'ota'])
   const props: ComponentProps<typeof MapView> = {
     myGrid: MY_GRID,
+    myCall: '',
     theme: mode as never,
     stations: [
       station('WKD1', 'EN52', { worked: true }),

@@ -127,7 +127,7 @@ function withFeeds<T>(draw: () => T): T {
   return draw()
 }
 /** What App lends the boxes of Phone, CW and JS8 on the desktop (any pane in any area, 2026-10-07). */
-export const boxSource: BoxSource = { myGrid: 'EN52', theme: 'dark', stations: [], prop: null, needByCall: new Map() }
+export const boxSource: BoxSource = { myGrid: 'EN52', myCall: '', theme: 'dark', stations: [], prop: null, needByCall: new Map() }
 
 /**
  * One cockpit's stop-line case. `stopControls` are accessible-name matchers for the controls

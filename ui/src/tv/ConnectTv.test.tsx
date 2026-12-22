@@ -83,6 +83,8 @@ describe('the chrome', () => {
     // never reach the LAN page — empty here is the module threat model holding.
     expect(p.stations).toEqual([])
     expect((p.needByCall as Map<string, unknown>).size).toBe(0)
+    // The station itself is handed over: the map tags it with its call.
+    expect([p.myCall, p.myGrid]).toEqual(['KD9TAW', 'EN52'])
     // …and no work handler exists for ConnectView to render an affordance from.
     expect(p.onWorkSpot).toBeUndefined()
     // …nor any board to lend the Spots and POTA/SOTA boxes: no list, no Work, no HUNT. With

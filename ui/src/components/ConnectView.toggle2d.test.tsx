@@ -50,6 +50,7 @@ class RO {
 
 const props = {
   myGrid: 'EN52',
+  myCall: '',
   theme: 'dark' as const,
   stations: [],
   prop: null,
