@@ -68,16 +68,28 @@ fn send_over(s: &mut FlexScene) {
         .unwrap()
         .rtty_send_text("RYRYRYRY")
         .expect("the over is taken");
-    s.run(4_500); // 16 characters, about 2.7 s, and the unkey
+    s.run(2_000); // keyed by now, or refused
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let ended = |s: &FlexScene| s.log().iter().any(|(_, e)| command(e, "xmit 0"));
+    while keys(s) > 0 && !ended(s) && Instant::now() < deadline {
+        s.run(100);
+    }
 }
 
-/// What was sent the radio about its slice and its transmitter, in order, once each in a row.
+/// What was sent the radio about its slice and its transmitter, in order, once each in a row. The
+/// slice's DAX channel is given by the audio's own thread, before or after the loop sets the mode,
+/// so its place is not a promise: it is checked here (once, and before any key) and left out.
 fn wire(s: &FlexScene) -> Vec<String> {
     let mut w: Vec<String> = sent(&s.sim.log(), 0)
         .into_iter()
         .filter(|c| c.starts_with("slice set") || c.starts_with("filt") || c.starts_with("xmit"))
         .collect();
     w.dedup();
+    let dax = |c: &String| c == "slice set 0 dax=1";
+    assert_eq!(w.iter().filter(|c| dax(c)).count(), 1, "{w:?}");
+    let key = w.iter().position(|c| c == "xmit 1").unwrap_or(w.len());
+    assert!(w.iter().position(dax).unwrap() < key, "{w:?}");
+    w.retain(|c| !dax(c));
     w
 }
 
@@ -115,7 +127,6 @@ fn the_radio_is_put_in_rtty_with_nexuss_tones_and_the_mark_lands_on_the_dial() {
         assert_eq!(
             wire(&s),
             [
-                "slice set 0 dax=1".to_string(),
                 "slice set 0 mode=RTTY".to_string(),
                 format!("slice set 0 rtty_mark={low}"),
                 "slice set 0 rtty_shift=170".to_string(),
@@ -146,7 +157,7 @@ fn either_data_sideband_sends_the_radio_exactly_what_it_did() {
         let mut s = rtty_scene(rtty_radio(2125, "lo=100 hi=2900"), side, 2125);
         send_over(&mut s);
         let mode = format!("slice set 0 mode={word}");
-        let want = ["slice set 0 dax=1", mode.as_str(), "xmit 1", "xmit 0"];
+        let want = [mode.as_str(), "xmit 1", "xmit 0"];
         assert_eq!(wire(&s), want, "{side}");
         assert!(
             !sent(&s.sim.log(), 0).iter().any(|c| c.contains("rtty")),
