@@ -75,7 +75,7 @@ const STATION: AprsStation = {
 async function distanceCell(units: 'metric' | 'imperial'): Promise<string | null | undefined> {
   setUnitsMirror(units)
   vi.mocked(getAprsStations).mockResolvedValue({ stations: [STATION], ttlMin: 60, fadeAfterMin: 20 })
-  const { container } = render(<AprsCockpit active theme="dark" myGrid="EM28" onTune={() => {}} />)
+  const { container } = render(<AprsCockpit active theme="dark" myGrid="EM28" myCall="" onTune={() => {}} />)
   await act(async () => {
     for (let i = 0; i < 6; i++) await Promise.resolve()
   })

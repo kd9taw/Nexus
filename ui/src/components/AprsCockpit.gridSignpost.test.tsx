@@ -54,7 +54,7 @@ afterEach(cleanup)
 
 it('the beacon block names where the grid that centres the map is set, and opens it', async () => {
   const open = vi.fn()
-  render(<AprsCockpit active theme="dark" myGrid="EM28" onTune={() => {}} onOpenSettings={open} />)
+  render(<AprsCockpit active theme="dark" myGrid="EM28" myCall="" onTune={() => {}} onOpenSettings={open} />)
   await settle()
   const note = document.querySelector('.aprs-beacon-note') as HTMLElement
   expect(note).toBeTruthy()
@@ -64,7 +64,7 @@ it('the beacon block names where the grid that centres the map is set, and opens
 })
 
 it('without a way to open Settings, the place is named, not linked', async () => {
-  render(<AprsCockpit active theme="dark" myGrid="EM28" onTune={() => {}} />)
+  render(<AprsCockpit active theme="dark" myGrid="EM28" myCall="" onTune={() => {}} />)
   await settle()
   const note = document.querySelector('.aprs-beacon-note') as HTMLElement
   expect(note.textContent).toMatch(/Settings ▸ Station/)

@@ -105,6 +105,7 @@ afterEach(() => {
 function props(over: Record<string, unknown> = {}) {
   return {
     myGrid: 'EN52',
+    myCall: '',
     theme: 'dark' as never,
     stations: [],
     prop: null,

@@ -84,6 +84,7 @@ describe('Connect and the dashboard rail on screen together', () => {
         <>
           <ConnectView
             myGrid="EN52"
+            myCall=""
             theme="dark"
             stations={[]}
             prop={null}
@@ -91,7 +92,7 @@ describe('Connect and the dashboard rail on screen together', () => {
             onSelectCall={() => {}}
             needByCall={new Map()}
           />
-          <OwnedDashRail section="operate" myGrid="EN52" theme="dark" stations={[]} prop={null} needByCall={new Map()} onHide={() => {}} />
+          <OwnedDashRail section="operate" myGrid="EN52" myCall="" theme="dark" stations={[]} prop={null} needByCall={new Map()} onHide={() => {}} />
         </>,
       )
       await act(async () => {})
@@ -114,6 +115,7 @@ describe('Connect and the dashboard rail on screen together', () => {
       <>
         <ConnectView
           myGrid="EN52"
+          myCall=""
           theme="dark"
           stations={[]}
           prop={LIVE}
@@ -121,7 +123,7 @@ describe('Connect and the dashboard rail on screen together', () => {
           onSelectCall={() => {}}
           needByCall={new Map()}
         />
-        <OwnedDashRail section="operate" myGrid="EN52" theme="dark" stations={[]} prop={LIVE} needByCall={new Map()} onHide={() => {}} />
+        <OwnedDashRail section="operate" myGrid="EN52" myCall="" theme="dark" stations={[]} prop={LIVE} needByCall={new Map()} onHide={() => {}} />
       </>,
     )
     await act(async () => {})

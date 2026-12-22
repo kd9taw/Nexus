@@ -154,6 +154,7 @@ async function mountStreet(over: Partial<Parameters<typeof MapView>[0]> = {}) {
   const view = render(
     <MapView
       myGrid={MY_GRID}
+      myCall=""
       theme="dark"
       stations={[]}
       prop={null}
@@ -195,6 +196,7 @@ describe('MapView on Street — the map under the overlays', () => {
     const { container } = render(
       <MapView
         myGrid={MY_GRID}
+        myCall=""
         theme="dark"
         stations={[]}
         prop={null}
@@ -411,6 +413,16 @@ describe('MapView on Street — the street-scale rules', () => {
     const [x, , w] = sq!
     expect(x + w / 2).toBeCloseTo(W / 2, 3)
     expect(drawn.some(([k, a]) => k === 'fillText' && a[0] === 'K9XYZ')).toBe(true)
+  })
+
+  it("names the station's own square with its call and its grid, or the grid alone without a call", async () => {
+    for (const [myCall, name] of [['W1ABC', 'W1ABC · EN52'], ['', 'EN52']]) {
+      await mountStreet({ myCall })
+      drawn = []
+      act(() => streetProps().onCamera?.(camera(ME.lon, ME.lat, 8)))
+      expect(drawn.filter(([k]) => k === 'fillText').map(([, a]) => a[0])).toContain(name)
+      cleanup()
+    }
   })
 
   it('keeps the dot below street scale', async () => {

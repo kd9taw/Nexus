@@ -92,7 +92,7 @@ function stn(call: string, lastHeardUnix = T): AprsStation {
 /** Serve this roster, mount, and let the first poll settle. */
 async function mountWith(stations: AprsStation[]) {
   vi.mocked(getAprsStations).mockResolvedValue({ stations, ttlMin: 60, fadeAfterMin: 20 })
-  render(<AprsCockpit active theme="dark" myGrid="EM28" onTune={() => {}} />)
+  render(<AprsCockpit active theme="dark" myGrid="EM28" myCall="" onTune={() => {}} />)
   await settle()
 }
 

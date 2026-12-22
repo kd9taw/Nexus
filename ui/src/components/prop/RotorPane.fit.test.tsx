@@ -163,7 +163,7 @@ afterEach(() => {
 /** The rail as the operator has it: the Rotor box first, beside FT, with EC1DD in the entry. */
 const mountRail = (entryCall: string | null = 'EC1DD') => {
   localStorage.setItem('nexus.dashrail.config', JSON.stringify({ slots: { rail1: 'rotor', rail2: 'clock', rail3: 'spacewx', rail4: 'getout' } }))
-  const props = { section: 'operate', myGrid: 'EN52', theme: 'dark' as const, stations: [], prop: LIVE, needByCall: new Map(), onHide: () => {} }
+  const props = { section: 'operate', myGrid: 'EN52', myCall: '', theme: 'dark' as const, stations: [], prop: LIVE, needByCall: new Map(), onHide: () => {} }
   const r = render(<OwnedDashRail {...props} entryCall={entryCall} />)
   return { ...r, call: (c: string | null) => r.rerender(<OwnedDashRail {...props} entryCall={c} />) }
 }

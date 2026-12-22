@@ -78,6 +78,7 @@ const ota = (activator: string, reference: string, over: Partial<OtaSpot> = {}):
 
 const baseProps = {
   myGrid: 'EN52',
+  myCall: '',
   theme: 'dark' as const,
   stations: [],
   prop: null,

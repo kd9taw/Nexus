@@ -172,6 +172,8 @@ export interface DashRailProps {
   /** The section beside it: a crashed box is retried when the operator moves to another. */
   section: string
   myGrid: string
+  /** The operator's callsign, for the tag that marks their station on a map. */
+  myCall: string
   /** Settings' station power and antenna gain (PaneContext `stationPowerW` / `antGainDbi`). */
   stationPowerW?: number | null
   antGainDbi?: number
@@ -500,6 +502,7 @@ function DashRailBody(p: DashRailProps) {
         <ConditionsScreen
           stage
           myGrid={p.myGrid}
+          myCall={p.myCall}
           stationPowerW={p.stationPowerW}
           antGainDbi={p.antGainDbi}
           theme={p.theme}

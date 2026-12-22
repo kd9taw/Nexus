@@ -144,6 +144,7 @@ function mount(onWorkSpot: (t: unknown) => void) {
   return render(
     <MapView
       myGrid={MY_GRID}
+      myCall=""
       theme="dark"
       stations={[]}
       prop={null}

@@ -81,7 +81,7 @@ afterEach(() => {
 
 describe('AprsCockpit: what the engine dropped', () => {
   it('says so in the status line', async () => {
-    render(<AprsCockpit active theme="dark" myGrid="EM28" onTune={() => {}} />)
+    render(<AprsCockpit active theme="dark" myGrid="EM28" myCall="" onTune={() => {}} />)
     await settle()
     expect(statusLine()).toBeNull()
     await poll(NOTICE)
@@ -90,7 +90,7 @@ describe('AprsCockpit: what the engine dropped', () => {
 
   it('shows a standing notice once, and again only when it comes back after a frame keyed', async () => {
     vi.mocked(getAprsTxNotice).mockResolvedValue(NOTICE)
-    render(<AprsCockpit active theme="dark" myGrid="EM28" onTune={() => {}} />)
+    render(<AprsCockpit active theme="dark" myGrid="EM28" myCall="" onTune={() => {}} />)
     await settle()
     expect(statusLine()).toBe(NOTICE)
     // The operator's next action writes its own status; the same notice, still standing, must
@@ -106,7 +106,7 @@ describe('AprsCockpit: what the engine dropped', () => {
   })
 
   it('reads nothing while the board is hidden', async () => {
-    render(<AprsCockpit active={false} theme="dark" myGrid="EM28" onTune={() => {}} />)
+    render(<AprsCockpit active={false} theme="dark" myGrid="EM28" myCall="" onTune={() => {}} />)
     await settle()
     expect(getAprsTxNotice).not.toHaveBeenCalled()
   })

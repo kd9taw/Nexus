@@ -90,6 +90,7 @@ const mountRail = (prop: PropagationSnapshot = LIVE) =>
     <OwnedDashRail
       section="cw"
       myGrid="EN52"
+      myCall=""
       theme="dark"
       stations={[]}
       prop={prop}
