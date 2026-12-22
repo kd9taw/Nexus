@@ -71,6 +71,10 @@ sender's address can be faked.
 GridTracker reads the schema-3 Status trailer (including `tx_message`), which Nexus
 populates, so its transmit-state display works normally.
 
+The Status names the mode of the screen you are operating on: the FT mode, or `SSB`, `FM`,
+`AM`, `CW`, `RTTY`, `PSK31`, `JTTY`, `SSTV` or `PKT` (APRS). GridTracker files each decode under
+that mode, so Nexus sends decodes only while an FT, Tempo or JS8 screen is the one in use.
+
 ### JTAlert
 
 1. Enable the Nexus WSJT-X UDP output on `127.0.0.1:2237`.
