@@ -361,7 +361,8 @@ interface Props {
    * The host holds the SAME callsign in a field of its own (RTTY's Call box), and the two are
    * one field shown twice. Called with the strip's call, trimmed and uppercased, whenever it
    * changes by any path but a `cwLive` fill — typing, a click-to-work, or the clear after a
-   * contact is logged — so the host's box follows the strip.
+   * contact is logged — so the host's box follows the strip. Called too when Start is pressed on a
+   * call the host filled unconfirmed: started, a decoder's guess is the operator's call.
    *
    * ⚠️ IT CHANGES WHAT `cwLive` MEANS. Without it, `cwLive` fills a call this strip has not
    * filled before and never clobbers one the operator typed over it. With it, `cwLive.call` is
@@ -674,8 +675,15 @@ export function LogEntry({
     if (!c) return
     const unix = Math.floor(Date.now() / 1000)
     callEnteredRef.current = { call: c, unix }
-    // A decoder's guess the operator starts is the operator's contact from here: the draft keeps it.
+    // A decoder's guess the operator starts is the operator's contact from here, as if typed: the draft
+    // keeps it, and a host that shares the call hears of it as it hears of a typed one (`onCallChange`),
+    // so the decoder's next guess changes neither side. Only while the host's side is still a guess: a
+    // call typed there and not yet in the line is newer than the one started here.
     settledCallRef.current = true
+    if (onCallChange && cwLive && !cwLive.confirmed) {
+      linkedCall.current = c
+      onCallChange(c)
+    }
     setRestartedUnix(unix)
     setStartRing(true)
   }

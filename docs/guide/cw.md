@@ -437,6 +437,9 @@ leaving you guessing:
    appears in **Sent**.
 3. When someone answers, their call appears in the Copilot and in **His call**. Click a
    different chip, or type the call into His call, if the decoder picked the wrong one.
+   While the call is still the decoder's guess it can change as more is read. Typing a call,
+   sending to it, or pressing **Start** in the log form keeps it: the log line, His call and
+   the F-keys then stay on that call until you log it, clear it, enter another or change band.
 4. Run **`F3`** (report + name) → **`F4`** (73) as the QSO progresses. You send each
    over — nothing fires automatically.
 5. **`Esc`** aborts keying: it clears the queue and stops the rig at once. On a Flex through
