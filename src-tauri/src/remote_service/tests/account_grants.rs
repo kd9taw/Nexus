@@ -2781,6 +2781,30 @@ async fn waivers_become(vault: &MemoryVault, want: &[&str]) -> Vec<String> {
     }
     names()
 }
+/// Wait until the vault writer (its own thread, the waivers first) has kept the browser's station
+/// control and its pin too: a restart before they land finds a waiver with nothing beside it.
+async fn grant_kept(vault: &MemoryVault) {
+    let kept = || {
+        vault
+            .state()
+            .unwrap()
+            .is_some_and(|s| s.grants.iter().any(|g| g.device_id == BROWSER && g.control))
+            && vault
+                .pins()
+                .unwrap()
+                .is_some_and(|p| p.keys.contains_key(BROWSER))
+    };
+    for _ in 0..250 {
+        if kept() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(
+        kept(),
+        "premise: the browser's grant and pin were remembered"
+    );
+}
 /// Launch again from `vault`, granting on a sign-in, and wait until the pairing has loaded.
 async fn restarted(cloud: &FakeCloud, vault: &MemoryVault) -> Service {
     let service = launch_granting_on_sign_in(cloud, vault);
@@ -2826,6 +2850,7 @@ async fn a_waiver_given_at_the_shack_outlasts_a_restart() {
         // Only a waiver is kept: a device held, here in no window at all, never is.
         let want: &[&str] = if waived { &[BROWSER] } else { &[] };
         assert_eq!(waivers_become(&vault, want).await, want, "{how}: kept");
+        grant_kept(&vault).await;
         drop(first);
 
         let service = restarted(&cloud, &vault).await;
@@ -2848,6 +2873,7 @@ async fn allowed(cloud: &FakeCloud, vault: &MemoryVault) -> Service {
         [BROWSER],
         "premise"
     );
+    grant_kept(vault).await;
     service
 }
 
