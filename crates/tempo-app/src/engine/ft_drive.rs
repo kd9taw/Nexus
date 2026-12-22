@@ -1492,4 +1492,98 @@ mod tests {
         e.save_drive_edit(0.30, "form", first);
         assert_never_above(&mut e, 0.30, "lowered from 0.60");
     }
+
+    /// Every band and FT mode at one level, so no change of place changes the drive.
+    fn level_everywhere(level: f32) -> (Engine, u32, u32) {
+        let (mut e, first, second) = two_radios(level);
+        for p in &mut e.settings.radios {
+            p.ft_drive.clear();
+            for band in ["20m", "40m", "15m"] {
+                p.remember_ft_drive(band, "FT8", 0.64);
+            }
+        }
+        (e, first, second)
+    }
+
+    /// A change of band, mode, screen or radio ends the run though the drive stays what it was, also
+    /// when the station is back where it was before the slider moves again.
+    #[test]
+    fn a_change_of_place_ends_the_run_though_the_drive_stays() {
+        type Move = fn(&mut Engine, u32);
+        let places: [(&str, Move); 6] = [
+            ("another band and back", |e, _| {
+                go(e, 7.074, "40m");
+                go(e, 14.074, "20m");
+            }),
+            ("another mode and back", |e, _| {
+                for tier in [Tier::Ft4, Tier::Ft8] {
+                    e.set_tier(tier);
+                    e.settle_ft_drive(false);
+                }
+            }),
+            ("another screen and back", |e, _| {
+                for section in [OperatingMode::Phone, OperatingMode::Digital] {
+                    e.settings.operating_mode = section;
+                    e.settle_ft_drive(false);
+                }
+            }),
+            ("another radio and back", |e, second| {
+                let first = e.settings.active_radio;
+                for id in [second, first] {
+                    e.set_active_radio(id);
+                    e.settle_ft_drive(false);
+                }
+            }),
+            ("another screen, before a tick", |e, _| {
+                e.settings.operating_mode = OperatingMode::Phone;
+            }),
+            ("another band, before a tick", |e, _| qsy(e, 7.074, "40m")),
+        ];
+        for (what, change) in places {
+            let (mut e, first, second) = level_everywhere(0.25);
+            e.set_tx_level_in_settings(0.64, "form");
+            change(&mut e, second);
+            assert_drive(&e, 0.64, what);
+            e.set_tx_level_in_settings(0.36, "form");
+            e.save_drive_edit(0.36, "form", first);
+            assert_never_above(&mut e, 0.36, what);
+        }
+    }
+
+    /// The Save lowers what is remembered and adds nothing to it: a mode never driven on the band
+    /// still is not.
+    #[test]
+    fn a_save_that_lowers_the_drive_records_no_pick() {
+        let (mut e, id) = banded();
+        e.set_tx_level_in_settings(0.20, "form");
+        e.set_tier(Tier::Ft4);
+        go(&mut e, 7.074, "40m");
+        assert_drive(&e, 0.64, "premise: 40 m's own");
+        let before = memory(&e, id);
+        e.save_drive_edit(0.20, "form", id);
+        assert_drive(&e, 0.20, "the drive");
+        assert!(memory(&e, id).keys().eq(before.keys()));
+    }
+
+    /// A Save of a form that did not move last, or of a radio the run was not on, cannot be judged
+    /// and lowers. The form that did move last is judged by its own moves.
+    #[test]
+    fn only_the_form_and_radio_of_the_run_are_judged_by_it() {
+        let (mut e, id) = banded();
+        e.set_tx_level_in_settings(0.64, "a");
+        e.set_tx_level_in_settings(0.90, "b");
+        e.save_drive_edit(0.64, "a", id);
+        assert_never_above(&mut e, 0.64, "another form moved last");
+
+        let (mut e, id) = banded();
+        e.set_tx_level_in_settings(0.16, "a");
+        e.set_tx_level_in_settings(0.22, "b");
+        e.save_drive_edit(0.22, "b", id);
+        assert_eq!(landed(&e, id, "15m"), Some(0.80), "raised from 0.16");
+
+        let (mut e, _, second) = level_everywhere(0.25);
+        e.set_tx_level_in_settings(0.36, "a");
+        e.save_drive_edit(0.36, "a", second);
+        assert_eq!(landed(&e, second, "15m"), Some(0.36), "another radio");
+    }
 }
