@@ -20458,6 +20458,10 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
 .log-filter-field .settings-input {
   min-width: 0;
 }
+/* A portable call with its count, or "none recorded" in the longer languages, is wider than one track. */
+.log-filter-mycall {
+  grid-column: span 2;
+}
 .log-th-place {
   font-size: var(--fs-micro);
   vertical-align: super;

@@ -63655,6 +63655,7 @@ mod tests {
             "adif",
             None,
             None,
+            None,
             false,
         )
         .expect("the log reads")

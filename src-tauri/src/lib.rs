@@ -7259,7 +7259,14 @@ mod lotw_location_tests {
             for (what, file) in [
                 (
                     "a date range",
-                    x::export_logbook(&source, "adif", Some(day.0), Some(day.1), other_logger),
+                    x::export_logbook(
+                        &source,
+                        "adif",
+                        Some(day.0),
+                        Some(day.1),
+                        None,
+                        other_logger,
+                    ),
                 ),
                 (
                     "the selected rows",
@@ -7267,7 +7274,7 @@ mod lotw_location_tests {
                 ),
                 (
                     "the whole log",
-                    x::export_logbook(&source, "adif", None, None, other_logger),
+                    x::export_logbook(&source, "adif", None, None, None, other_logger),
                 ),
             ] {
                 let file = file.expect("exported").text;
@@ -25445,6 +25452,9 @@ fn export_log(state: State<'_, SharedEngine>, format: String) -> Result<String, 
 /// malformed date is an ERROR, never silently ignored: dropping a bound would ship a
 /// full log the operator believes is filtered.
 ///
+/// `made_as` (#679): only the contacts in that range made under one call, or that record none.
+/// Absent is every one of them.
+///
 /// `other_logger` (#600): the ADIF is for another logging program — standard fields only, none of
 /// Nexus's own. Absent or false is the full file that loads back into Nexus, as before.
 ///
@@ -25457,14 +25467,22 @@ async fn export_general_log(
     format: String,
     from: Option<String>,
     to: Option<String>,
+    made_as: Option<tempo_core::logbook::query::MyCall>,
     other_logger: Option<bool>,
 ) -> Result<tempo_app::dto::LogExportDto, String> {
     let (from_unix, to_unix) = tempo_app::logexport::day_range(from.as_deref(), to.as_deref())?;
     let other_logger = other_logger.unwrap_or(false);
     let source = tempo_app::logexport::Source::of(&engine_lock(&state));
     log_folds::off_the_runtime(move || {
-        tempo_app::logexport::export_logbook(&source, &format, from_unix, to_unix, other_logger)
-            .map(Into::into)
+        tempo_app::logexport::export_logbook(
+            &source,
+            &format,
+            from_unix,
+            to_unix,
+            made_as,
+            other_logger,
+        )
+        .map(Into::into)
     })
     .await
 }

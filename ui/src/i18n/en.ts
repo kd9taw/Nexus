@@ -1614,6 +1614,16 @@ export const EN = {
   'logbook.export.to.title': 'Export only QSOs on/before this UTC date (empty = to the end)',
   'logbook.export.rangeInvalid':
     'Enter the date range in UTC ({{date}}), or leave the boxes blank for the whole log.',
+  // Your own call (#679): the filter, the column, and the export's "made as".
+  'logbook.myCall.label': 'My call',
+  'logbook.myCall.none': 'None recorded',
+  'logbook.myCall.option': '{{call}} ({{count}})',
+  'logbook.filters.myCallTitle': 'The call you made the contact under: the station call it records, or its operator when it records no station call. None recorded: it names neither.',
+  'logbook.export.madeAs.label': 'made as',
+  'logbook.export.madeAs.title': 'Export only the contacts you made under this call, between the dates when you set any. Export selected does not use it.',
+  'logbook.export.adif.labelCount': 'Export ADIF ({{count}})',
+  'logbook.export.csv.labelCount': 'Export CSV ({{count}})',
+  'logbook.export.narrowed.title': 'Save the contacts made under the chosen call, between the dates when you set any, in your Downloads folder',
   // Which ADIF the whole-log and selected-rows exports write (#600): the full file that loads
   // back into Nexus, or standard fields only for another logging program.
   'logbook.export.kind.label': 'ADIF for',
