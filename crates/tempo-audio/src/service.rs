@@ -9515,7 +9515,7 @@ impl RadioLoop {
                 "tx",
                 &format!(
                     "{name} did not confirm the unkey before Nexus let go of the line that keyed \
-                     it, and Nexus can no longer reach it; it may still be on the air"
+                     it; it may still be on the air"
                 ),
             );
             eng.raise_unkey_left_alarm(owner.0, now_unix_ms() as u64);
@@ -13384,7 +13384,7 @@ impl RadioLoop {
                         "tx",
                         &format!(
                             "{name} did not confirm the unkey before Nexus let go of the line that \
-                             keyed it, and Nexus can no longer reach it; it may still be on the air"
+                             keyed it; it may still be on the air"
                         ),
                     );
                     eng.raise_unkey_left_alarm(left.0, now_unix_ms() as u64);

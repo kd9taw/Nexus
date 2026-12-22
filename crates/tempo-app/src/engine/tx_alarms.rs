@@ -24,9 +24,8 @@ use crate::dto::{TxAlarm, TxAlarmWords};
 /// a screen's that does not know [`TxAlarmWords::UnkeyLeftUnconfirmed`]. Every screen that does
 /// words it in its own language.
 pub const UNKEY_LEFT_UNCONFIRMED: &str =
-    "the radio has not confirmed it stopped transmitting, and \
-                                          Nexus can no longer reach it. If it is still on the \
-                                          air, unkey it at the radio.";
+    "the radio has not confirmed it stopped transmitting. If it is still on the air, unkey it at \
+                                          the radio.";
 
 impl Engine {
     /// Raise a transmitter alarm about radio `radio_id`: `text` in the radio loop's own words, at

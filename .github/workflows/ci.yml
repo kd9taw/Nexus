@@ -1046,7 +1046,9 @@ jobs:
       # main's newer tree is not these binaries' source), and never older than the live feed.
       # It runs once per release, in public, after the tag is out, so it is exercised here.
       # Hermetic (throwaway repos, no network, ~1 s), both directions. It also runs publish.yml's
-      # own SourceForge step bodies with the mirror skipped, so FRS is proven to get its SSH key.
+      # own SourceForge step bodies with the mirror skipped, so FRS is proven to get its SSH key;
+      # runs the key step with the FRS host, and then every SF host, silent, which must report an
+      # outage and not fail; and runs the step that ends a run red when SF missed the release.
       - name: The publish gate accepts a tag on main or one release branch, and nothing else
         run: bash scripts/publish-tag-base.test.sh
 
@@ -1108,15 +1110,16 @@ jobs:
       - name: The manual's images and cross-references resolve
         run: node scripts/release-docs.mjs --push-gate
 
-  # Vitest, in two shards by vitest's own `--shard`, which deals the test FILES out by a hash of
+  # Vitest, in four shards by vitest's own `--shard`, which deals the test FILES out by a hash of
   # their paths. It was 24.6 of the `ui` job's 26.7 minutes on 2026-11-16 (1,573 files, 22,980
   # tests, ~2.8 cores busy on four), and the second-slowest job of the run once the Rust tests were
-  # split. No build first: the suite reads the sources, never ui/dist.
+  # split. Two shards had grown to 26-42 minutes each by 2026-12-19 (2,008 files), so there are four.
+  # No build first: the suite reads the sources, never ui/dist.
   #
   # The count is stated twice, as the matrix and as `--shard`'s `/<of>`, for the reason the
   # browser sweep's is (a runtime context would leave the step BLOCKED under scripts/gates), and
-  # scripts/gates.test.mjs holds the two equal: a matrix of two passing `/3` would leave a third of
-  # the files in no job, with both green. `fail-fast: false`, so a red run names every failing
+  # scripts/gates.test.mjs holds the two equal: a matrix of four passing `/5` would leave a fifth of
+  # the files in no job, with all four green. `fail-fast: false`, so a red run names every failing
   # test once, as everywhere else here.
   ui-vitest:
     name: Web UI tests (Vitest shard ${{ matrix.shard }})
@@ -1124,7 +1127,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3, 4]
     steps:
       # FULL HISTORY, for ui/src/space-budget.test.ts: the space budget's floors may only ratchet, and the test
       # proves it by comparing the file with every version committed since the branch's merge-base with
@@ -1144,7 +1147,7 @@ jobs:
         run: npm --prefix ui ci
 
       - name: Test UI (Vitest, this shard's files)
-        run: npm --prefix ui test -- --shard=${{ matrix.shard }}/2
+        run: npm --prefix ui test -- --shard=${{ matrix.shard }}/4
 
   # The scope and waterfall in a real browser (ui/spectrum-harness/, see its README).
   #

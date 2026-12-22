@@ -333,7 +333,7 @@ describe('Spot from the ⋯ menu', () => {
     await expectKeyboardInDialog()
     // Seeded with the contact's call, its frequency and its mode.
     const boxes = within(spotDialog()).getAllByRole('textbox') as HTMLInputElement[]
-    expect(boxes.map((b) => b.value)).toEqual(['K0ABC', '14.074', 'FT8'])
+    expect(boxes.map((b) => b.value)).toEqual(['K0ABC', '14.0740', 'FT8'])
     fireEvent.keyDown(callBox(), { key: 'Escape' })
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(document.activeElement, 'the keyboard is back on the row’s ⋯').toBe(more)

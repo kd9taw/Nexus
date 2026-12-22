@@ -21,7 +21,8 @@ import { RU } from './i18n/ru'
 import { ZH } from './i18n/zh'
 import { ZH_HANT } from './i18n/zh-hant'
 import { installExternalLinkInterceptor } from './externalLinks'
-import { clientStatus, isTauri, mailDev, openExternalUrl } from './api'
+import { installFilePickerNotice } from './filePickerNotice'
+import { clientStatus, isTauri, mailDev, openExternalUrl, runningAsAdmin } from './api'
 import { pushToast } from './toast'
 import { setOsnFiguresSource } from './features/osnFigures'
 import { OSN_STATION } from './features/osnStation'
@@ -86,6 +87,8 @@ if (isTauri()) {
       pushToast(t('externalLink.failed', { detail: e instanceof Error ? e.message : String(e) }), 'error')
     })
   })
+  // And a file button that may do nothing, because Nexus runs as administrator, says so (#678).
+  installFilePickerNotice(runningAsAdmin, () => pushToast(t('filePicker.asAdmin'), 'info', 12_000))
 }
 
 // Outermost net. App carries its own boundary around the workspace (so a view crash
