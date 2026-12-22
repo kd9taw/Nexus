@@ -2901,6 +2901,11 @@ export function mailDev(): Promise<boolean> {
   return invoke('mail_dev')
 }
 
+/** Whether this computer runs Nexus as administrator (Windows; false anywhere else). */
+export function runningAsAdmin(): Promise<boolean> {
+  return invoke('running_as_admin')
+}
+
 /** Winlink mail: the inbox list, newest arrival first. */
 export function winlinkInbox(): Promise<import('./types').WinlinkRow[]> {
   return invoke('winlink_mailbox_list')
