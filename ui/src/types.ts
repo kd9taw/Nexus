@@ -3271,6 +3271,33 @@ export interface DataFolderInfo {
   syncSuspected: boolean
 }
 
+/** Why the log's copy was not made, or a folder not taken: `logcopy::Why`. */
+export type LogCopyWhy =
+  | 'noFolder' | 'folderGone' | 'nexusFolder' | 'readOnly' | 'full' | 'held' | 'logUnread' | 'busy' | 'other'
+
+/** What a log copy command rejects with: `logcopy::Refused`. */
+export interface LogCopyRefusal {
+  why: LogCopyWhy
+  /** The system's own words. */
+  detail: string
+}
+
+/** How the automatic log copy stands: `logcopy::View`. Times are Unix seconds. */
+export interface LogCopyView {
+  on: boolean
+  folder: string | null
+  /** The last good copy. */
+  last: { at: number; contacts: number; path: string } | null
+  /** The newest try, when it failed. */
+  failed: { at: number; why: LogCopyWhy; detail: string } | null
+  /** The last copy set aside because the log had become empty or much smaller. */
+  kept: { at: number; path: string; had: number; has: number } | null
+  /** The last copy that was not in the folder when the next one was made. */
+  missing: { at: number; path: string } | null
+  /** Changes the logbook refused, so in no copy: `LogExport.held`, as it is now. */
+  held: number
+}
+
 /** What a verified data-folder copy carried. */
 export interface DataCopyReport {
   files: number

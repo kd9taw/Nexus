@@ -281,6 +281,36 @@ in with nothing lost. **Another logging program** writes standard ADIF fields on
 warns about fields it does not know; it keeps your private notes but leaves out the upload status,
 and loaded back into Nexus it adds no duplicates.
 
+### Keep a copy in a synced folder
+
+Nexus can keep a copy of your whole log in a folder you choose, by itself. Turn it on in
+**Settings ▸ Logbook ▸ Automatic log copy** and pick a folder. If Google Drive, OneDrive,
+Dropbox or a NAS already syncs that folder, your log is kept there too. Nexus only writes
+the file: the sync program does the rest, and Nexus needs no account or password for it.
+
+- **When.** About two minutes after your last change, at most every 10 minutes, at least
+  every 15 minutes while you keep logging, and when you quit. Nothing is written when
+  nothing changed.
+- **What.** One ADIF file with every contact and every field, your private notes
+  included, so think about who else can open the folder. Passwords and settings are never in
+  it. To load it back, use **Import**.
+- **The name** is `Nexus log`, your callsign and six characters that belong to this copy of
+  Nexus, so two stations can share one folder. If you change your callsign, a new file starts
+  and the old one stays.
+- **If a copy fails,** because the disk is full, a share is away or another program has the
+  file open, the last good copy stays as it was. Settings says why, and Nexus tries again.
+- **If the earlier copy is missing from the folder,** Nexus writes a new one and Settings says
+  so. On a removable drive or a network share that can mean the drive is not connected, so
+  check that it is.
+- **Contacts the logbook refused** are not in the copy. Settings says how many there are, as
+  **Export** does.
+- **If the log is suddenly empty or more than a tenth smaller,** the earlier copy is kept
+  beside the new one with `kept` and the date in its name, and Settings says so. Nexus never
+  deletes a kept copy, so clear them out yourself when you no longer want them.
+
+A copy is not a second logbook: nothing written to the file comes back into Nexus. Do not put
+Nexus's own data folder in a synced folder; use this copy instead.
+
 ### Import a log
 
 Open **Import** and press **Import ADIF**. It takes an ADIF file, an ADX file (ADIF in XML)

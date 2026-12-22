@@ -11096,6 +11096,40 @@ export const EN = {
   'settings.logLine.qsyWipe.aria': 'Set an unlogged contact aside when the dial moves off its frequency',
   'settings.logLine.qsyWipe.hint': 'On the Phone, CW, RTTY, PSK, JTTY and JS8 screens a band change always sets an unlogged contact in the log line aside, with Restore. On: moving the dial more than 3 kHz on phone, or more than 1 kHz on CW and the digital modes, does too, there and on the Contest screen and in the contest logger window. Never while you transmit. Alt+W or Ctrl+W wipes the line by hand.',
   'settings.logbookHistory.legend': 'Deleted contacts',
+  'settings.logCopy.legend': 'Automatic log copy',
+  'settings.logCopy.label': 'Keep a copy of the log in a folder',
+  'settings.logCopy.hint':
+    "Nexus writes your whole log as one ADIF file in the folder you choose: a couple of minutes after a change, at most every 10 minutes, and when you quit. Choose a folder that Google Drive, OneDrive, Dropbox or a NAS already syncs, and the copy is kept there too. Your private notes are in the file; passwords and settings are not. The folder can only be chosen at this computer.",
+  'settings.logCopy.folder': 'Folder',
+  'settings.logCopy.noFolder': 'No folder chosen yet',
+  'settings.logCopy.choose': 'Choose folder…',
+  'settings.logCopy.last': 'Last copy: {{when}}. Contacts: {{count}}. File: {{file}}',
+  'settings.logCopy.never': 'No copy made yet.',
+  'settings.logCopy.now': 'Copy now',
+  'settings.logCopy.copying': 'Copying…',
+  'settings.logCopy.failed':
+    "The newest copy failed ({{when}}): {{why}} The last good copy is untouched, and Nexus will try again.",
+  'settings.logCopy.kept':
+    "On {{when}} the log held {{has}} contacts and its copy held {{had}}, so the earlier copy was kept as {{file}}. Nexus never deletes a kept copy.",
+  'settings.logCopy.held': {
+    one: '{{count}} change the logbook refused is not in the copy. Nexus keeps it in memory for this session and asks about it when you quit.',
+    other:
+      '{{count}} changes the logbook refused are not in the copy. Nexus keeps them in memory for this session and asks about them when you quit.',
+  },
+  'settings.logCopy.missing':
+    'On {{when}} the earlier copy, {{file}}, was not in the folder, so Nexus wrote a new one. If the folder is on a removable drive or a network share, check that it is connected.',
+  'settings.logCopy.unread':
+    'Nexus could not read whether this copy is on, so none is being made. It keeps trying. {{why}}',
+  'settings.logCopy.why.noFolder': 'Choose a folder first.',
+  'settings.logCopy.why.folderGone':
+    "The folder is not there. A drive may be unplugged, or a network share away.",
+  'settings.logCopy.why.nexusFolder': 'That folder is Nexus’s own. Choose one outside it.',
+  'settings.logCopy.why.readOnly': 'Nexus may not write in that folder.',
+  'settings.logCopy.why.full': 'The disk is full.',
+  'settings.logCopy.why.held': 'Another program has the copy open.',
+  'settings.logCopy.why.logUnread': 'The logbook could not be read.',
+  'settings.logCopy.why.busy': 'A copy is already being made. Try again in a moment.',
+  'settings.logCopy.why.other': '{{detail}}',
   'settings.callbook.legend': 'Callbook lookups',
 
   // ── Settings ▸ Logbook ▸ Worked-before (B4) & dupes ────────────────────────────────
