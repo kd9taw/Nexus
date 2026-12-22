@@ -807,7 +807,7 @@ DESKTOP_ALL=(shell1 shell2 stopvisible1 stopvisible2 radioframestage menustop1 m
 # mapkeys (2026-12-21) joined list 12, the lightest with 11 at 1579 s, at one local run's time (about two minutes).
 # spaceptt (2026-12-22) joined list 11, the lightest at 1579 s, at one local run's time (about a minute and a half).
 # cardplace (2026-12-22) runs as two, by board: cardplace1 joined list 8, the lightest at 1581 s, and cardplace2 list 3, one
-# of the next (1594 s), at one local run's time each (about five minutes and four).
+# of the next (1594 s), at one local run's time each (about six minutes and four and a half).
 DESKTOP_SHARDS=(
   "radioframestage sstvlayout seamdrag besttimes rotor"
   "menustop1 rttyfit neededrows freestage jtty"
