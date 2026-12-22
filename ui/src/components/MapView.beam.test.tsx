@@ -57,7 +57,7 @@ function beam(on: boolean): void {
 }
 async function mount() {
   await act(async () => {
-    render(<MapView myGrid="EN52" theme={'dark' as never} stations={[]} prop={null} selectedCall={null} onSelectCall={() => {}} needByCall={new Map()} intent="dx" projection="world" />)
+    render(<MapView myGrid="EN52" myCall="" theme={'dark' as never} stations={[]} prop={null} selectedCall={null} onSelectCall={() => {}} needByCall={new Map()} intent="dx" projection="world" />)
   })
   await act(async () => {
     await new Promise((r) => setTimeout(r, 20))

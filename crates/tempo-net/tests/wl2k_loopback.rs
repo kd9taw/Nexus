@@ -13,6 +13,11 @@ use std::sync::Arc;
 
 use tempo_net::wl2k::{self, ByteSession, Login, Outcome, SessionState, CMS_TELNET_PASSWORD};
 
+#[allow(dead_code)] // the UDP half has no test here
+#[path = "../../tempo-app/src/test_ports.rs"]
+mod test_ports;
+use test_ports::launch_port;
+
 /// A `ByteSession` that answers `PING\r` with `PONG\r` and closes after one exchange.
 struct Pong {
     saw: Vec<u8>,
@@ -176,12 +181,10 @@ fn the_stop_flag_ends_a_session_parked_in_read() {
 #[test]
 fn a_refused_connect_is_an_io_outcome_and_not_a_retry_loop() {
     // THE SINGLE-SESSION RULE. `aprsis::run` would sit here reconnecting with backoff forever;
-    // a mail transaction must not. Bind and immediately drop, so the port is (almost certainly)
-    // closed, and assert we return promptly with an Io outcome rather than looping.
-    let port = {
-        let l = TcpListener::bind("127.0.0.1:0").expect("bind");
-        l.local_addr().expect("addr").port()
-    };
+    // a mail transaction must not. Nothing listens on a launch port (one a `:0` bind let go could
+    // be another test's CMS by now): assert we return promptly with an Io outcome rather than
+    // looping.
+    let port = launch_port();
     let stop = AtomicBool::new(false);
     let state = SessionState::default();
     let mut sess = Pong::new();
@@ -308,16 +311,16 @@ fn a_stop_that_lands_before_the_thread_starts_opens_no_socket() {
     // nothing is listening on, connecting is `Outcome::Io` and not connecting is
     // `Outcome::Stopped`, so the two are distinguishable — and the control is the same call with
     // the flag clear, which must come back `Io`.
-    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
-    let addr = listener.local_addr().expect("addr");
-    drop(listener); // nothing is listening there now
-    let host = addr.ip().to_string();
+    //
+    // A launch port, never one a `:0` bind let go, which another test's listener can be given.
+    let host = "127.0.0.1";
+    let port = launch_port();
 
     let state = SessionState::default();
     let mut sess = Pong::new();
     let outcome = wl2k::run(
-        &host,
-        addr.port(),
+        host,
+        port,
         Login::new("N0CALL", CMS_TELNET_PASSWORD),
         &mut sess,
         &AtomicBool::new(true),
@@ -337,8 +340,8 @@ fn a_stop_that_lands_before_the_thread_starts_opens_no_socket() {
     // THE POSITIVE CONTROL: with the flag clear, the same call really does try to connect.
     let mut sess = Pong::new();
     let outcome = wl2k::run(
-        &host,
-        addr.port(),
+        host,
+        port,
         Login::new("N0CALL", CMS_TELNET_PASSWORD),
         &mut sess,
         &AtomicBool::new(false),

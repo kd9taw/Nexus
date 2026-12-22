@@ -7,6 +7,7 @@
 //   KEYS     on Flat, Globe and Beam, at the floor and at 1440p: nothing of either key covers any of the map, both are
 //            on screen and topmost under it, and the map gives up at most MAX_STRIP px for them, in all nine languages;
 //   PAIRS    every sample (a dot, a line, a colour bar) stands on one line beside its own words, wherever the strip wraps;
+//   MARKS    the MUF scale's band marks stand apart from one another, at Text size Large and Larger too;
 //   POINTER  a station is hovered and clicked exactly where it is DRAWN (read off the canvas's own calls, not off the
 //            hit test), a drag moves what is drawn by as much as the pointer went, and all of it again after the
 //            window, and so the map's box, changes size. In the main window and in the two pop-outs with a map;
@@ -19,6 +20,8 @@ import { startApp, sleep, UI } from './realapp.mjs'
 import { FLOOR, QHD } from './sizes.mjs'
 
 const MAX_STRIP = 35
+/** The least room between two band marks of the MUF scale, px. */
+const MIN_GAP = 2
 const LOCALES = ['en', 'de', 'es', 'fr', 'it', 'ja', 'ru', 'zh', 'zh-hant']
 const PROP = JSON.parse(await readFile(join(UI, 'src/remote-web/__fixtures__/navigation-connect.json'), 'utf8')).prop
 // Every band open to the model, so the three highest are ringed: they have the widest skip zones.
@@ -78,7 +81,9 @@ const KEYS = `(() => {
     const t = document.elementFromPoint(r.left + r.width / 2, r.top + Math.max(1, r.height / 2))
     if (!t || !(t === s || t.closest('.map-legend, .muf-legend, .map-keys'))) covered.push(s.className)
   }
-  return { map: [Math.round(m.width), Math.round(m.height)], under: Math.round((view.getBoundingClientRect().bottom - m.bottom) * 10) / 10, over: [...new Set(over)], pairs, lone, covered,
+  const marks = [...view.querySelectorAll('.muf-legend-ticks > span')].map((e) => e.getBoundingClientRect())
+  const gaps = marks.slice(1).map((r, i) => Math.round((r.left - marks[i].right) * 10) / 10)
+  return { gaps, map: [Math.round(m.width), Math.round(m.height)], under: Math.round((view.getBoundingClientRect().bottom - m.bottom) * 10) / 10, over: [...new Set(over)], pairs, lone, covered,
     missing: keys.filter(([, el]) => !el).map(([k]) => k), reach: !!view.querySelector('.map-legend-line.reach') }
 })()`
 
@@ -110,12 +115,13 @@ const pick = (p, n, kind) => until(p, `the ${kind} map picked`, `${CANVAS}?.clos
 const MAPS = [['Flat', 2, 'world'], ['Globe', 0, 'globe'], ['Beam', 3, 'aeqd']]
 const keysReady = (kind) => `${CANVAS}?.closest('.map-view').dataset.projection === '${kind}' && ${KEYS}?.reach`
 
-function judgeKeys(tag, k) {
+function judgeKeys(tag, k, normal = true) {
   const out = []
   if (!k) return [`${tag}: the map never drew, or a dialog stands over it`]
   if (k.missing.length) out.push(`${tag}: no ${k.missing.join(', ')}`)
   if (k.over.length) out.push(`${tag}: over the map: ${k.over.slice(0, 6).join(', ')}`)
-  if (k.under > MAX_STRIP) out.push(`${tag}: the keys take ${k.under} px from the map, more than ${MAX_STRIP}`)
+  if (Math.min(...k.gaps) < MIN_GAP) out.push(`${tag}: the MUF scale's band marks run together: ${k.gaps.join(', ')} px apart`)
+  if (normal && k.under > MAX_STRIP) out.push(`${tag}: the keys take ${k.under} px from the map, more than ${MAX_STRIP}`)
   if (k.lone.length) out.push(`${tag}: samples parted from their words: ${k.lone.join(', ')}`)
   if (k.covered.length) out.push(`${tag}: samples not on screen or covered: ${k.covered.join(', ')}`)
   if (k.pairs + k.lone.length < 11) out.push(`${tag}: ${k.pairs + k.lone.length} samples, expected five dots, four lines and two scales`)
@@ -205,6 +211,16 @@ try {
         await judgePointer(p, `${name} after a resize to 1500×900`, kind)
         await p.resize(FLOOR)
       }
+    }
+    // Large and Larger: the strip grows with the text (MAX_STRIP is Normal's), and everything else still holds.
+    if (lang === 'en') for (const text of ['large', 'larger']) {
+      await p.resize(FLOOR)
+      await p.evaluate(`document.documentElement.setAttribute('data-text-size', '${text}'); 1`)
+      const k = await app.settle(p, KEYS)
+      await shot(p, `text-${text}`)
+      say(`Text size ${text}: band marks ${k?.gaps.join(', ')} px apart, ${k?.under} px under the map`)
+      for (const x of judgeKeys(`Text size ${text}`, k, false)) red(x)
+      await p.evaluate(`document.documentElement.setAttribute('data-text-size', 'normal'); 1`)
     }
     if (lang === 'en') {
       await p.evaluate(`(() => { const s = document.createElement('style'); s.textContent = '.map-keys { position: relative; margin-top: -40px }'; document.head.appendChild(s); return 1 })()`)

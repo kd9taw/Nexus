@@ -48,7 +48,7 @@ set -u
 usage() {
   cat >&2 <<USAGE
 usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
-       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|contestpick|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|stripfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|menustop1|menustop2|stopabove|stopvisible|stopvisible1|stopvisible2|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|shell1|shell2|areamenu|ftdock|radioframe|radioframematrix|radioframestage|radioframestagecw|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall|boardedit|boardedit4k|freeboard|freestage|mail|simplestop|cardcell|reportdialog|wheeltune|scopehead|stripalarm|cqdxmenu|journeygrid|needchip|awardsstate|wfpopout|guided|hiddenfeeds|neededrows|spotrev|mapkeys
+       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|contestpick|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|stripfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|menustop1|menustop2|stopabove|stopvisible|stopvisible1|stopvisible2|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|shell1|shell2|areamenu|ftdock|radioframe|radioframematrix|radioframestage|radioframestagecw|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall|boardedit|boardedit4k|freeboard|freestage|mail|simplestop|cardcell|reportdialog|wheeltune|scopehead|stripalarm|cqdxmenu|journeygrid|needchip|awardsstate|wfpopout|guided|hiddenfeeds|neededrows|spotrev|mapkeys|spaceptt|potastay|owntag
        scripts/browser-probe --desktop-shard <n> <of>
 
   Window sizes: every --desktop probe takes its screens from ui/probe/sizes.mjs (the 2026-11-11
@@ -537,12 +537,30 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         oftener than its gap and never twice at once, and the row under a real pointer stays put
                         through the flood. The same row with the pointer elsewhere must move (control)
                         (ui/probe/spotrev-probe.mjs; it builds nothing)
+  --desktop potastay    the POTA/SOTA screen's Stay on this board in the real app at the CORE screens in English, German
+                        and Russian: the choice, the hunted row, the Hunting line's Open and Stop TX are on screen,
+                        topmost and whole, a real press on HUNT tunes once and leaves the board up, and one on Open
+                        opens the cockpit and tunes nothing; in a 780×438 window all of them can be reached. HUNT
+                        with the choice off, a covered Open and an overlong word must be caught (controls)
+                        (ui/probe/potastay-probe.mjs; it builds nothing)
   --desktop mapkeys     Conditions' maps in the real app: on Flat, Globe and Beam the colour key and the MUF scale
                         stand under the map, cover none of it and take at most 35 px, each sample beside its words,
                         at 1366×768 and 2560×1440 in all nine languages; a station answers a hover, a click and a
                         drag where it is drawn, after a resize and in the pop-outs too; and the 3-D globe's and
                         APRS's panels start folded on a small window. A strip over the map and a hover off a
                         station must be caught (controls) (ui/probe/mapkeys-probe.mjs; it builds nothing)
+  --desktop owntag      your own station on every map in the real app: the callsign tag on Conditions (Flat, Globe, Beam,
+                        3D), the Conditions board on the side stage beside FT at 3440×1440, Satellites and APRS in both
+                        themes and at every Text size, inside the map, over no spot, station, sun or moon (their pixels
+                        before and after it), with spots, APRS stations and 3-D spots still answering the pointer, the
+                        3-D globe's key on screen and the map head whole in all nine languages. A tag drawn on a spot
+                        must be caught (control) (ui/probe/owntag-probe.mjs; it builds nothing)
+  --desktop spaceptt    Phone's Space bar in the real app at 1366×768, held as a keyboard holds it: with Lock off, on
+                        every button of the top bars, the header and the transmit strip it keys once, unkeys as it
+                        comes up and presses nothing, and Enter presses each; the same after Help and after Report
+                        a problem, and with the pointer on a menu's item; with Lock on it presses once and keys
+                        nothing. A planted press must be caught (control) (ui/probe/spaceptt-probe.mjs; it builds
+                        nothing)
   --desktop awardsstate the LoTW state panel on the Awards screen in the real app, from the insights fixture's state
                         difference, at 1366×768 and every COMFORT screen: drawn, wholly on screen when scrolled to,
                         topmost at its heading and row, uncut, and naming the call and both states. The panel hidden
@@ -704,7 +722,7 @@ DESKTOP_ALL=(shell1 shell2 stopvisible1 stopvisible2 radioframestage menustop1 m
   radioframematrix topbarnow logwaiting analog boardeditlangs overflow seamdrag contestlog jtty atu profiles
   freestage space recallcard laptopfit firstrun freeboard tempotall contestsetup contestpick aprsmap voicenote clublog
   headheight contactcard satblur radioswitch activation spots rotor callcard
-  mail simplestop boardedit4k cardcell reportdialog wheeltune scopehead stripalarm cqdxmenu journeygrid needchip awardsstate wfpopout guided hiddenfeeds neededrows spotrev mapkeys)
+  mail simplestop boardedit4k cardcell reportdialog wheeltune scopehead stripalarm cqdxmenu journeygrid needchip awardsstate wfpopout guided hiddenfeeds neededrows spotrev mapkeys spaceptt potastay owntag)
 
 # THE DEAL, BY NAME: one list of scenario names per shard of the desktop-probes CI job, which runs shard <n> with
 # --desktop-shard <n> <of>. <of> must be the number of lists (15), and ci.yml's matrix is 0..14; scripts/gates.test.mjs
@@ -800,6 +818,9 @@ DESKTOP_ALL=(shell1 shell2 stopvisible1 stopvisible2 radioframestage menustop1 m
 # The tables above are the record of the earlier cuts.
 # spotrev (2026-12-19) joined list 9 after that cut, the lightest at 1579 s, at one local run's time (about two and a half minutes).
 # mapkeys (2026-12-21) joined list 12, the lightest with 11 at 1579 s, at one local run's time (about two minutes).
+# spaceptt (2026-12-22) joined list 11, the lightest at 1579 s, at one local run's time (about a minute and a half).
+# potastay (2026-12-22) joined list 11, the lightest at 1579 s, at one local run's time (about a minute and a half).
+# owntag (2026-12-22) joined list 8, by then the lightest at 1581 s, at one local run's time (about four and a half minutes).
 # stripalarm (2026-12-22) joined list 11, the other one at 1579 s, at one local run's time (about ten minutes); scopehead lost its
 # alarm rows to it.
 DESKTOP_SHARDS=(
@@ -811,10 +832,10 @@ DESKTOP_SHARDS=(
   "shell2 opchip boardeditlangs radiosetup headheight spots"
   "stopvisible1 settings journeys profiles atu journeygrid"
   "toastcorner waterfalls header space aprsmap contactcard"
-  "boardedit satstop logbook recallcard awardsstate"
+  "boardedit satstop logbook recallcard awardsstate owntag"
   "boardeditwide alarmcell wheeltune txmeters activation spotrev"
   "boardsafety topbar areamenu cardcell needchip"
-  "digishell ftdock stopabove overflow radioswitch stripalarm"
+  "digishell ftdock stopabove overflow radioswitch spaceptt potastay stripalarm"
   "overlaystop ftline guided logwaiting perf mapkeys"
   "radioframe simplestop wfpopout boardedit4k mail contestsetup"
   "stripfit radioframestagecw radioframematrix analog reportdialog voicenote"
@@ -985,7 +1006,10 @@ if [ -n "$DESKTOP" ]; then
   [ "$DESKTOP" = awardsstate ] && exec node "$ROOT/ui/probe/awardsstate-probe.mjs"
   [ "$DESKTOP" = hiddenfeeds ] && exec node "$ROOT/ui/probe/hiddenfeeds-probe.mjs"
   [ "$DESKTOP" = neededrows ] && exec node "$ROOT/ui/probe/neededrows-probe.mjs"
+  [ "$DESKTOP" = owntag ] && exec node "$ROOT/ui/probe/owntag-probe.mjs"
   [ "$DESKTOP" = mapkeys ] && exec node "$ROOT/ui/probe/mapkeys-probe.mjs"
+  [ "$DESKTOP" = spaceptt ] && exec node "$ROOT/ui/probe/spaceptt-probe.mjs"
+  [ "$DESKTOP" = potastay ] && exec node "$ROOT/ui/probe/potastay-probe.mjs"
   [ "$DESKTOP" = spotrev ] && exec node "$ROOT/ui/probe/spotrev-probe.mjs"
   [ "$DESKTOP" = wfpopout ] && exec node "$ROOT/ui/probe/wfpopout-probe.mjs"
   [ "$DESKTOP" = clublog ] && exec node "$ROOT/ui/probe/clublog-probe.mjs"

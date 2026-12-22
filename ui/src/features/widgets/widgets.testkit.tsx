@@ -79,6 +79,7 @@ const noop = () => {}
 /** The least a station lends: its grid and theme, nothing heard and no boards. */
 export const EMPTY_LENT: AppLentWidgetData = {
   myGrid: 'EN52',
+  myCall: '',
   theme: 'dark',
   stations: [],
   prop: null,
@@ -88,6 +89,7 @@ export const EMPTY_LENT: AppLentWidgetData = {
 /** A live station: every slice a pane reads, so the panes draw their full panels and their controls. */
 export const FULL_LENT: AppLentWidgetData = {
   myGrid: 'EN52',
+  myCall: '',
   stationPowerW: 100,
   antGainDbi: 2,
   theme: 'dark',

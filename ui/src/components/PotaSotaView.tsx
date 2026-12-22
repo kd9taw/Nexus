@@ -55,6 +55,7 @@ import { activationParks, isLegacyUsRef, mixedCallsNote, parkProgress } from '..
 import { ActivationOverDialog } from './ActivationOverDialog'
 import { stationProfileName } from './stationProfileName'
 import { surfaceGet, surfaceSet } from '../features/windowScope'
+import { sameCall } from '../callsign'
 import { useSessionState } from '../useSessionState'
 import { CONTINENT_CODES } from '../features/dxccGeo'
 import { continentName } from './CountryExclude'
@@ -126,6 +127,9 @@ const OTA_KEYS = {
     onlyNew: 'nexus.connect.ota.onlyNew',
   },
 } as const
+
+/** Stay on this board (#570): per surface, stored raw like Only new. Only the POTA/SOTA screen offers it (`stay`). */
+const OTA_STAY_KEY = 'nexus.ota.stay'
 
 /** Truncate a park/summit name to `max` chars, appending '…' when cut. */
 function truncName(name: string, max = 28): string {
@@ -204,6 +208,16 @@ export interface OtaSpotClickArg {
   /** The program ("POTA" | "SOTA") and reference for hunt-tagging. */
   program: string
   reference: string
+  /** Tune to it and leave the board on show (Stay on this board). */
+  stay?: boolean
+}
+
+/** What Stay on this board needs of its host, which opens the cockpits. */
+export interface OtaStay {
+  /** The spot a HUNT that stayed tuned the radio to, and the cockpit it is worked in; null when there is none. */
+  on: { call: string; screen: string } | null
+  /** Open that cockpit with the call and the park filled in, tuning nothing. */
+  onOpen: () => void
 }
 
 interface Props {
@@ -234,6 +248,9 @@ interface Props {
   /** The lead of the POTA/SOTA section's board (features/sections/SectionBoard): the same view, drawn in the
    *  board's cell, its spots one line each. */
   section?: boolean
+  /** Offers Stay on this board. The POTA/SOTA screen's alone: the pop-out stays as it is (the main window opens the
+   *  cockpit), and a box can stand on a screen that draws no Stop TX. */
+  stay?: OtaStay
 }
 
 export type OtaRemote = {
@@ -247,7 +264,7 @@ export type OtaRemote = {
   selfSpot?: () => void
 }
 
-export function PotaSotaView({ snap, onHunt, onSnap, detached = false, observation, remote, pane = false, section = false }: Props) {
+export function PotaSotaView({ snap, onHunt, onSnap, detached = false, observation, remote, pane = false, section = false, stay }: Props) {
   const observed = observation !== undefined
   const keys = pane ? OTA_KEYS.box : OTA_KEYS.view
   // The call menu (Best times first, then watch and hide), on a right-click or the menu key on a row.
@@ -341,6 +358,12 @@ export function PotaSotaView({ snap, onHunt, onSnap, detached = false, observati
   useEffect(() => {
     surfaceSet(keys.onlyNew, onlyNew ? '1' : '0')
   }, [keys, onlyNew])
+  // Stay on this board (#570): HUNT tunes and the board stays. DEFAULT OFF — HUNT opens the cockpit.
+  const [stayOn, setStayOn] = useState(() => surfaceGet(OTA_STAY_KEY) === '1')
+  const toggleStay = () => {
+    surfaceSet(OTA_STAY_KEY, stayOn ? '0' : '1')
+    setStayOn(!stayOn)
+  }
   useEffect(() => {
     surfaceSet(keys.sort, sortKey)
   }, [keys, sortKey])
@@ -794,8 +817,8 @@ export function PotaSotaView({ snap, onHunt, onSnap, detached = false, observati
     )
     if (snap2) onSnap(snap2)
 
-    // QSY + open the matching cockpit — same path as handleWorkNeeded.
-    onHunt({ call: s.activator, freqMhz, band, modeClass, program: s.program, reference: s.reference })
+    // QSY + open the matching cockpit — same path as handleWorkNeeded. Staying, the cockpit waits for Open.
+    onHunt({ call: s.activator, freqMhz, band, modeClass, program: s.program, reference: s.reference, ...(stay && stayOn ? { stay: true } : {}) })
   }
 
   const progIcon = (p: Program) => {
@@ -1018,6 +1041,11 @@ export function PotaSotaView({ snap, onHunt, onSnap, detached = false, observati
               vals={{ reference: hunt.reference, call: hunt.call }}
             />
           </span>
+          {stay?.on && sameCall(stay.on.call, hunt.call) && (
+            <button type="button" className="pota-hunt-btn" onClick={stay.onOpen}>
+              {t('ota.stay.open', { screen: stay.on.screen })}
+            </button>
+          )}
           {(!observed || remote?.clearHunt) && <button
             type="button"
             className="pota-hunt-clear"
@@ -1134,6 +1162,19 @@ export function PotaSotaView({ snap, onHunt, onSnap, detached = false, observati
               {onlyNew && notNewHidden > 0
                 ? t('ota.filter.onlyNew.hidden', { count: notNewHidden })
                 : t('ota.filter.onlyNew.label')}
+            </button>
+          )}
+
+          {/* Stay on this board: listen from spot to spot, and open the cockpit from the Hunting line. */}
+          {stay && (
+            <button
+              type="button"
+              className={`filter-chip${stayOn ? ' active' : ''}`}
+              aria-pressed={stayOn}
+              onClick={toggleStay}
+              title={t('ota.stay.title')}
+            >
+              {t('ota.stay.label')}
             </button>
           )}
 

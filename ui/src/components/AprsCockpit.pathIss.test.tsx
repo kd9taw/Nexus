@@ -55,7 +55,7 @@ async function mount(over: Record<string, unknown> = {}, myGrid = 'EM28') {
   const tuned: number[] = []
   vi.mocked(getSettings).mockResolvedValue({ ...defaultSettings, ...over } as never)
   const view = render(
-    <AprsCockpit active theme="dark" myGrid={myGrid} onTune={(f) => tuned.push(f)} />,
+    <AprsCockpit active theme="dark" myGrid={myGrid} myCall="" onTune={(f) => tuned.push(f)} />,
   )
   await settle()
   return { tuned, view }

@@ -149,6 +149,7 @@ async function mountWithSats(surface: 'main' | 'connect' = 'main') {
     render(
       <MapView
         myGrid="EN52"
+        myCall=""
         theme="dark"
         stations={[]}
         prop={null}

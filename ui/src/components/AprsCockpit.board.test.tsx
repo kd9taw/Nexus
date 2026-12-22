@@ -58,7 +58,7 @@ async function mount(settingsOver: Record<string, unknown> = {}) {
     aprsIsEnabled: true,
     ...settingsOver,
   } as never)
-  render(<AprsCockpit active theme="dark" myGrid="EM28" onTune={() => {}} />)
+  render(<AprsCockpit active theme="dark" myGrid="EM28" myCall="" onTune={() => {}} />)
   await act(async () => {
     for (let i = 0; i < 6; i++) await Promise.resolve()
   })

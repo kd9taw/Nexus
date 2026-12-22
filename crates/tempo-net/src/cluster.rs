@@ -2178,13 +2178,11 @@ mod tests {
         );
     }
 
-    /// A loopback port with nothing listening: bound to learn a free port, then
-    /// dropped. Connecting to it fails immediately (refused) rather than hanging.
+    /// A loopback port with nothing listening: a launch port, never one a `:0` bind
+    /// let go, which another test's listener can be given. Connecting to it fails
+    /// immediately (refused) rather than hanging.
     fn dead_port() -> u16 {
-        let l = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
-        let p = l.local_addr().unwrap().port();
-        drop(l);
-        p
+        crate::test_ports::launch_port()
     }
 
     #[test]

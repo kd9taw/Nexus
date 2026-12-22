@@ -134,6 +134,7 @@ async function renderChips(): Promise<Chip[]> {
         <div className="app">
           <ConnectView
             myGrid="EN52"
+            myCall=""
             theme="light"
             stations={[]}
             prop={source ? snapOf(source) : null}

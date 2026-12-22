@@ -148,7 +148,7 @@ async function frame() {
   })
 }
 
-const SOURCE: BoxSource = { myGrid: 'EN52', theme: 'dark', stations: [], prop: null, needByCall: new Map() }
+const SOURCE: BoxSource = { myGrid: 'EN52', myCall: '', theme: 'dark', stations: [], prop: null, needByCall: new Map() }
 let api: PanelLayoutApi<Js8PanelId> | null = null
 function Live({ lend = true, active = true, source = SOURCE }: { lend?: boolean; active?: boolean; source?: BoxSource }) {
   const panels = usePanelLayout(JS8_PANELS)

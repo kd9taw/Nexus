@@ -77,7 +77,7 @@ const HOUSE = stn('W9FIX')
 const STALE = stn('W9OLD', { lastHeardUnix: NOW - 45 * 60 })
 
 async function mount() {
-  const view = render(<AprsCockpit active theme="dark" myGrid="EM28" onTune={() => {}} />)
+  const view = render(<AprsCockpit active theme="dark" myGrid="EM28" myCall="" onTune={() => {}} />)
   await act(async () => {
     for (let i = 0; i < 8; i++) await Promise.resolve()
   })
