@@ -48,7 +48,7 @@ set -u
 usage() {
   cat >&2 <<USAGE
 usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
-       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|contestpick|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|stripfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|menustop1|menustop2|stopabove|stopvisible|stopvisible1|stopvisible2|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|shell1|shell2|areamenu|ftdock|radioframe|radioframematrix|radioframestage|radioframestagecw|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall|boardedit|boardedit4k|freeboard|freestage|mail|simplestop|cardcell|reportdialog|wheeltune|scopehead|cqdxmenu|journeygrid|needchip|awardsstate|wfpopout|guided|hiddenfeeds|neededrows|spotrev|mapkeys
+       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|contestpick|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|stripfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|menustop1|menustop2|stopabove|stopvisible|stopvisible1|stopvisible2|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|shell1|shell2|areamenu|ftdock|radioframe|radioframematrix|radioframestage|radioframestagecw|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall|boardedit|boardedit4k|freeboard|freestage|mail|simplestop|cardcell|reportdialog|wheeltune|scopehead|cqdxmenu|journeygrid|needchip|awardsstate|wfpopout|guided|hiddenfeeds|neededrows|spotrev|mapkeys|updatebanner
        scripts/browser-probe --desktop-shard <n> <of>
 
   Window sizes: every --desktop probe takes its screens from ui/probe/sizes.mjs (the 2026-11-11
@@ -212,6 +212,13 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         position; with the column
                         forced back to the bare corner as a control that must be caught
                         (ui/probe/toastcorner-probe.mjs; it builds nothing)
+  --desktop updatebanner the update banner in the real app, on every screen that draws a stop control, in all
+                        nine languages, at 1366×768, 1920×1080, 1024×700 and 1366×768 at 175 %, offering
+                        Install, refusing it while transmitting, and with the station warning: it covers no
+                        stop control and no transmit surface at any scroll position, a real click on
+                        Stop TX, a dock's Stop and Send lands, and pop-ups beside it cover neither; with
+                        the banner forced back to its corner as a control that must be caught
+                        (ui/probe/updatebanner-probe.mjs; it builds nothing)
   --desktop radiosetup  the radio setup ("Set up radios…") in the real app, at the CORE
                         screens: reached from the Radios cards, every step inside the window
                         with Next/Finish, Back and Cancel reachable and nothing sideways (the band
@@ -694,7 +701,7 @@ DESKTOP_ALL=(shell1 shell2 stopvisible1 stopvisible2 radioframestage menustop1 m
   radioframematrix topbarnow logwaiting analog boardeditlangs overflow seamdrag contestlog jtty atu profiles
   freestage space recallcard laptopfit firstrun freeboard tempotall contestsetup contestpick aprsmap voicenote clublog
   headheight contactcard satblur radioswitch activation spots rotor callcard
-  mail simplestop boardedit4k cardcell reportdialog wheeltune scopehead cqdxmenu journeygrid needchip awardsstate wfpopout guided hiddenfeeds neededrows spotrev mapkeys)
+  mail simplestop boardedit4k cardcell reportdialog wheeltune scopehead cqdxmenu journeygrid needchip awardsstate wfpopout guided hiddenfeeds neededrows spotrev mapkeys updatebanner)
 
 # THE DEAL, BY NAME: one list of scenario names per shard of the desktop-probes CI job, which runs shard <n> with
 # --desktop-shard <n> <of>. <of> must be the number of lists (15), and ci.yml's matrix is 0..14; scripts/gates.test.mjs
@@ -790,6 +797,7 @@ DESKTOP_ALL=(shell1 shell2 stopvisible1 stopvisible2 radioframestage menustop1 m
 # The tables above are the record of the earlier cuts.
 # spotrev (2026-12-19) joined list 9 after that cut, the lightest at 1579 s, at one local run's time (about two and a half minutes).
 # mapkeys (2026-12-21) joined list 12, the lightest with 11 at 1579 s, at one local run's time (about two minutes).
+# updatebanner (2026-12-22) joined list 11 (1579 s), at under ten minutes in one local run under load.
 DESKTOP_SHARDS=(
   "radioframestage sstvlayout seamdrag besttimes rotor"
   "menustop1 rttyfit neededrows freestage jtty"
@@ -802,7 +810,7 @@ DESKTOP_SHARDS=(
   "boardedit satstop logbook recallcard awardsstate"
   "boardeditwide alarmcell wheeltune txmeters activation spotrev"
   "boardsafety topbar areamenu cardcell needchip"
-  "digishell ftdock stopabove overflow radioswitch"
+  "digishell ftdock stopabove overflow radioswitch updatebanner"
   "overlaystop ftline guided logwaiting perf mapkeys"
   "radioframe simplestop wfpopout boardedit4k mail contestsetup"
   "stripfit radioframestagecw radioframematrix analog reportdialog voicenote"
@@ -932,6 +940,7 @@ if [ -n "$DESKTOP" ]; then
   [ "$DESKTOP" = contestsetup ] && exec node "$ROOT/ui/probe/contestsetup-probe.mjs"
   [ "$DESKTOP" = contestpick ] && exec node "$ROOT/ui/probe/contestpick-probe.mjs"
   [ "$DESKTOP" = toastcorner ] && exec node "$ROOT/ui/probe/toastcorner-probe.mjs"
+  [ "$DESKTOP" = updatebanner ] && exec node "$ROOT/ui/probe/updatebanner-probe.mjs"
   [ "$DESKTOP" = firstrun ] && exec node "$ROOT/ui/probe/firstrun-probe.mjs"
   [ "$DESKTOP" = journeys ] && exec node "$ROOT/ui/probe/journeys-probe.mjs"
   [ "$DESKTOP" = laptopfit ] && exec node "$ROOT/ui/probe/laptopfit-probe.mjs"

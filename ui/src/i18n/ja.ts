@@ -914,6 +914,8 @@ export const JA: PartialCatalog = {
   "update.readyDownloaded": "Nexus {{version}}のインストール準備ができました（{{percent}}%ダウンロード済み）",
   "update.install.label": "インストールして再起動",
   "update.install.title": "アップデートをインストールしてNexusを再起動します",
+  "update.unkeyOwed": "無線機が送信を停止したかどうか、Nexus にはまだわかりません。まだ送信中なら、無線機本体で送信を止めてください。Nexus が停止を確かめるまで、アップデートは待機します。確かめられない場合（無線機の電源が切れている、または Nexus との接続がなくなった場合）は、Nexus を再起動してからインストールしてください。",
+  "update.mayBeOnAir": "まだ送信中？",
   "update.notNow.label": "後で",
   "update.notNow.title": "後で — アップデートはダウンロード済みのまま保持されます",
   "update.held": "Nexus {{version}} の準備ができましたが、このコンピューターは Nexus {{station}} の局を操作中です。先に局で局側を更新するか、両方を同時に更新してください。今ここでインストールすると、局も {{version}} になるまでリモート運用は終了します。",

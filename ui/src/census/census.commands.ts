@@ -87,6 +87,7 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   discoverFlex: 'hardware',
   freqMarkerQsy: 'hardware',
   haltTx: 'hardware',
+  installBetaUpdate: 'hardware', // downloads and installs the beta build; its hand-off stops TX first
   js8Enter: 'hardware',
   js8HopAnswer: 'hardware',
   js8QsyToCentre: 'hardware',
@@ -163,6 +164,7 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   testCat: 'hardware',
   testRadioCat: 'hardware',
   tuneChannel: 'hardware',
+  updateHandoff: 'hardware', // a self-update's hand-off: stops TX, as Stop TX does, and waits for the unkey
   workSpotRecall: 'hardware',
 
   // ── outward ─────────────────────────────────────────────────────────────────────────────────────────
@@ -269,7 +271,6 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   importSettingsBundle: 'outward',
   importTles: 'outward',
   importVoiceMessage: 'outward',
-  installBetaUpdate: 'outward',
   js8Composer: 'outward',
   js8DropQueue: 'outward',
   js8InboxDelete: 'outward',

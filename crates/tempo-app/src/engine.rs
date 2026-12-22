@@ -6056,6 +6056,13 @@ pub struct Engine {
     /// [`Self::observe_loop_keyed`]. Read by transmit meters that arrive whether or not the
     /// station is keyed ([`Self::loop_keyed`]).
     loop_keyed: bool,
+    /// Whether a radio loop runs in this process — see [`Self::radio_loop_running`].
+    radio_loop_running: bool,
+    /// Whether the radio loop counts a radio it keyed as keyed — see [`Self::unkey_owed`].
+    unkey_owed: bool,
+    /// Until when a radio may still be sending by itself what Nexus set going — see
+    /// [`Self::observe_radio_sending_until`].
+    radio_sending_until: Option<Instant>,
     /// The band, FT mode and radio the FT drive last settled on ([`Self::settle_ft_drive`]):
     /// `None` until the first radio-loop tick, and while the station is on no FT mode.
     ft_drive_at: Option<ft_drive::FtDriveSlot>,
@@ -9159,6 +9166,9 @@ impl Engine {
             cw_keying_until: None,
             loop_tx_hold_until: None,
             loop_keyed: false,
+            radio_loop_running: false,
+            unkey_owed: false,
+            radio_sending_until: None,
             ft_drive_at: None,
             key_changes: Arc::default(),
             qrz_book_turns: std::collections::BTreeMap::new(),
@@ -16772,6 +16782,68 @@ impl Engine {
     /// passed it and started a new over of a few milliwatts, which the contact logged as 0 W.
     pub fn loop_keyed(&self) -> bool {
         self.loop_keyed
+    }
+
+    /// Set `true` by the radio loop where it starts to tick, past its sound card and radio opens,
+    /// and `false` by the thread that ran it once it has ended, however it ended
+    /// ([`Self::radio_loop_running`]).
+    pub fn set_radio_loop_running(&mut self, running: bool) {
+        self.radio_loop_running = running;
+    }
+
+    /// Whether a radio loop ticks in this process: the only thing that takes a stop the engine
+    /// keeps ([`Self::take_cw_abort`], [`Self::take_voice_mem_halt`]) and sends it to the radio.
+    /// None does while the launch radio is open in another Nexus window, while the loop is still
+    /// opening a sound card at launch (it retries for as long as none opens, with no radio link
+    /// yet), or after it ended; a stop owed then has no radio link to go to, and a self-update does
+    /// not wait for it.
+    pub fn radio_loop_running(&self) -> bool {
+        self.radio_loop_running
+    }
+
+    /// The radio loop's word, told together with [`Self::observe_loop_keyed`], that it still counts
+    /// a radio it keyed as keyed ([`Self::unkey_owed`]). A mirror of the loop's state: it keys
+    /// nothing, unkeys nothing and gates no key.
+    pub fn observe_unkey_owed(&mut self, owed: bool) {
+        self.unkey_owed = owed;
+    }
+
+    /// The radio loop's word on a transmission Nexus set going that ends by itself, with no stop
+    /// Nexus knows was taken: a CW word in the radio's keyer or a WinKeyer, a WinKeyer Tune (its
+    /// own watchdog), an antenna tuner's cycle. The time is its own proof, so this runs out with no
+    /// loop left to tick. `None`: nothing of the kind.
+    pub fn observe_radio_sending_until(&mut self, until: Option<Instant>) {
+        self.radio_sending_until = until;
+    }
+
+    /// Whether the radio loop still counts a radio it keyed as keyed: that radio has not confirmed
+    /// the unkey on the line that keyed it. Through an over it is simply keyed; with nothing of
+    /// Nexus's holding the key ([`Self::on_air`] and [`Self::loop_keyed`] both down) the unkey is
+    /// owed, and the radio may still be on the air. The radios let go of before they confirmed
+    /// count too, as do a CW key line whose key-up has not gone out, a voice memory whose stop the
+    /// radio did not take (the last such radio's only), and what the radio may still be sending by itself
+    /// ([`Self::observe_radio_sending_until`]). It falls on the proof only, so a loop that ended or crashed with
+    /// it up leaves it up until Nexus restarts.
+    ///
+    /// What a self-update waits on: the installer ends Nexus, and the unkeys it goes on sending
+    /// end with it.
+    pub fn unkey_owed(&self) -> bool {
+        self.unkey_owed || self.radio_sending_until.is_some_and(|t| Instant::now() < t)
+    }
+
+    /// The radio loop is ending and the radio took its last unkey: every "on the air" the loop
+    /// reports is taken back, since nobody is left to. A report only: it keys nothing, unkeys
+    /// nothing and drops no latch or queue (TX off and Stop TX still do that). A CW word handed to
+    /// a keyer keeps its own hard end ([`Self::observe_cw_keying`]).
+    pub fn radio_loop_ended_unkeyed(&mut self) {
+        self.app.set_transmitting(false);
+        self.loop_keyed = false;
+        self.observe_rig_ptt(false);
+        self.set_voice_on_air(false);
+        self.set_rtty_sending(false);
+        self.set_psk_sending(false);
+        self.set_sstv_sending(false);
+        self.set_jtty_sending(false);
     }
 
     /// Whether the rig is still sending the CW word the radio loop handed it
@@ -26286,6 +26358,52 @@ Pick the one you operate from on the Contesting tab in Settings.",
         // added to name. Nothing else reads the ring (`snapshot` appends it, `record_own_tx`
         // pushes and ring-caps it), so keeping it weakens no transmit invariant.
         self.app.set_transmitting(false);
+    }
+
+    /// Stop TX's halt for a self-update's hand-off, which runs only when nothing is seen on the
+    /// air: [`Self::halt_tx`] whole, except that it adds no stop of a playback the RADIO runs by
+    /// itself. A voice memory or a CW keyer memory played from the radio's front panel keys without
+    /// the TX latch and is seen only by the once-a-second PTT read, so the gate can pass while one
+    /// has just begun; the halt's voice-memory stop and CW abort (`\stop_morse`, and a Yaesu's `KY`
+    /// playback stop) could reach only such a message, and would cut it. Nothing of Nexus's own is
+    /// keying when the gate is clear, so neither has anything of ours to stop. A stop already owed
+    /// before (a Stop TX the radio loop has not taken yet) is kept: only what this halt added is
+    /// taken back.
+    ///
+    /// One voice-memory stop is kept although the latch may already be down: a logger's memory that
+    /// Nexus itself sent through the CAT broker (`program_voice_mem_sent`). The engine owes it a
+    /// stop at the next TX off, but the paths that lower the latch directly (leaving Phone, a
+    /// watchdog trip) leave that record unspent, and once Nexus hands over the logger can no longer
+    /// stop the message through it. As with TX off, a message already over gets a stop it ignores.
+    /// The broker serves no CW, so there is no CW counterpart.
+    pub fn halt_tx_for_update(&mut self) {
+        let (voice_mem_halt, cw_abort) = (self.voice_mem_halt, self.cw_abort);
+        self.halt_tx();
+        self.voice_mem_halt = voice_mem_halt || self.program_voice_mem_sent;
+        self.cw_abort = cw_abort;
+    }
+
+    /// Whether a self-update's hand-off still owes the radio a stop the radio loop has not taken to
+    /// send: a CW abort or a voice-memory stop already asked for (a program's own included,
+    /// [`Self::request_voice_mem_stop`]), or the stop a program's voice memory Nexus sent is owed
+    /// (`program_voice_mem_sent`, which [`Self::halt_tx_for_update`] turns into one). The same
+    /// answer before that halt (what it would leave owed) and after it (what the loop has yet to
+    /// take). The loop takes the CW abort ([`Self::take_cw_abort`]) and the voice-memory stop
+    /// ([`Self::take_voice_mem_halt`], which also spends the record) on its tick and sends each
+    /// straight after, on its own thread; a radio switch's handoff takes both for the radio being
+    /// left. Under Test CAT's port hold the voice-memory stop is not taken.
+    pub fn update_stops_owed(&self) -> bool {
+        self.update_stops_unsent() || self.program_voice_mem_sent
+    }
+
+    /// The part of [`Self::update_stops_owed`] already asked for and not yet taken by the radio
+    /// loop: a CW abort or a voice-memory stop. Not the record of a program's voice memory, which
+    /// stands until the next TX off and asks for nothing until then. After a self-update's halt
+    /// this is everything still owed, so it is what a refused hand-off is waiting on.
+    pub fn update_stops_unsent(&self) -> bool {
+        self.cw_abort
+            || self.voice_mem_halt
+            || matches!(self.pending_voice_mem, Some(VoiceMemCmd::Stop))
     }
 
     /// Halt TX for a CONTEXT CHANGE — a band QSY, a radio handoff, a transport rebuild the
@@ -50372,6 +50490,44 @@ mod tests {
         e.request_voice_mem_stop();
         e.set_tx_enabled(false);
         assert_eq!(e.take_voice_mem(), Some(VoiceMemCmd::Stop));
+    }
+
+    /// ⛔ A self-update's halt adds no stop of a playback the radio runs by itself, but a voice
+    /// memory Nexus itself sent for a program is not that: the engine still owes it a stop. The
+    /// paths that lower the latch directly (leaving Phone, a watchdog trip) do not turn that record
+    /// into a stop, only TX off does, so the hand-off's halt must keep the stop the record asks for.
+    /// CONTROL: Stop TX's own halt owes it too.
+    #[test]
+    fn the_update_halt_still_stops_a_program_memory_nexus_sent() {
+        type Lower = fn(&mut Engine);
+        let lowers: [(&str, Lower); 2] = [
+            ("leaving Phone for FT8", |e| {
+                e.set_operating_mode("digital", false)
+            }),
+            ("a TX watchdog trip", |e| e.trip_tx_watchdog_for_test()),
+        ];
+        for (how, lower) in lowers {
+            for (name, update) in [
+                ("Stop TX's halt (control)", false),
+                ("the update halt", true),
+            ] {
+                let mut e = phone_armed_engine();
+                assert!(e.request_voice_mem(1), "premise: accepted");
+                assert_eq!(e.take_voice_mem(), Some(VoiceMemCmd::Play(1)));
+                assert!(e.confirm_voice_mem_play(), "the loop sends it");
+                lower(&mut e);
+                assert!(!e.tx_enabled(), "premise: {how} lowered the latch");
+                if update {
+                    e.halt_tx_for_update();
+                } else {
+                    e.halt_tx();
+                }
+                assert!(
+                    e.take_voice_mem_halt(),
+                    "{how}, {name}: the program's message Nexus sent is still owed its stop"
+                );
+            }
+        }
     }
 
     /// ⛔ TX off asks the loop to stop a voice memory a program started, as it ends a program's key:
