@@ -2271,10 +2271,6 @@ function Globe3DView({
           <span>{t('globe.pass.losIn', { mmss: mmss(livePass.losUnix - Date.now() / 1000) })}</span>
         </div>
       )}
-      {/* The same legends the 2-D map shows (shared component) — the globe was
-          rendering the data with no key to read it by (2D↔3D parity). */}
-      <MapLegend />
-      {show.muf && <MufLegend />}
       {size.w > 0 && size.h > 0 && (
         <Globe
           ref={globeRef}
@@ -2313,6 +2309,12 @@ function Globe3DView({
           ringRepeatPeriod={2600}
         />
       )}
+      {/* The same keys the 2-D map shows under it, over the globe's foot. After the globe in the page: before it,
+          the globe's own canvas was painted over them. */}
+      <div className="map-keys globe3d-keys">
+        {show.muf && <MufLegend />}
+        <MapLegend />
+      </div>
       {paused && <GlobePaused onReload={onReload} />}
       {hover && (
         <div

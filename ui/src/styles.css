@@ -4974,24 +4974,7 @@ body.resizing-row {
   box-shadow: inset 0 0 0 2px var(--band-open);
 }
 .map-legend {
-  position: absolute;
-  left: 50%;
-  transform: translateX(-50%);
-  bottom: var(--space-3);
-  display: flex;
-  /* Wraps because the TX/RX path keys made this row long enough to matter: it is
-     centre-anchored with `translateX(-50%)`, so an un-wrapped overflow spills out of BOTH
-     sides of a narrow map (a tall pop-out, or the 1024 floor with the layer panel open)
-     rather than clipping at one edge. */
-  flex-wrap: wrap;
-  justify-content: center;
-  max-width: calc(100% - 2 * var(--space-3));
-  align-items: center;
-  gap: 6px;
-  background: var(--bg-elev);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  padding: var(--space-1) var(--space-2);
+  display: contents;
   font-size: calc(9px * var(--text-scale));
   color: var(--text-faint);
 }
@@ -5021,32 +5004,10 @@ body.resizing-row {
 .map-key > .map-legend-bar {
   flex: none;
 }
-/* MUF overlay legend (Phase E2) — color scale → band, bottom-left so it clears the
-   center spot legend. Shown only while the MUF layer is on. (Over the 3-D globe; the 2-D
-   map's keys stand in the strip below.) */
-.muf-legend {
-  position: absolute;
-  left: var(--space-3);
-  bottom: var(--space-3);
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  width: 128px;
-  background: var(--bg-elev);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  padding: var(--space-1) var(--space-2);
-  font-size: calc(9px * var(--text-scale));
-  color: var(--text-faint);
-}
-.muf-legend-title {
-  font-weight: 600;
-  color: var(--text-dim);
-}
-/* THE 2-D MAP'S KEYS, UNDER IT (MapView): one strip after `.map-body`, so no key covers any of the map. The MUF
-   scale and the colour key's items run on together and wrap as one, each item whole; the separators are the
-   globe's, since a wrap would leave one at a line's end. `flex: none`: the strip is as tall as its lines, and the
-   map above is the grower that gives them the room. */
+/* A MAP'S KEYS (MapLegend): one strip. Under the 2-D maps (MapView, after `.map-body`), so no key covers any of the
+   map; over the globe's foot on the 3-D one (`.globe3d-keys`). The MUF scale and the colour key's items run on
+   together and wrap as one, each item whole. `flex: none`: the strip is as tall as its lines, and the map above is the
+   grower that gives them the room. */
 .map-keys {
   flex: none;
   display: flex;
@@ -5059,35 +5020,28 @@ body.resizing-row {
   border-top: 1px solid var(--border);
   line-height: 1.35;
 }
-.map-keys > .map-legend {
-  display: contents;
-}
-.map-keys .map-legend-sep {
-  display: none;
-}
 /* The scale on one line: its name, then the bands over the bar they mark. */
-.map-keys > .muf-legend {
-  position: static;
+.muf-legend {
   display: grid;
-  grid-template-columns: auto 96px;
+  /* The bar grows with the text over it: at one width, Larger's band marks ran into one another. */
+  grid-template-columns: auto calc(96px * var(--text-scale));
   column-gap: 6px;
-  row-gap: 0;
   align-items: center;
-  width: auto;
-  padding: 0;
-  border: 0;
-  background: none;
+  font-size: calc(9px * var(--text-scale));
+  color: var(--text-faint);
   line-height: 1.1;
 }
-.map-keys .muf-legend-title {
+.muf-legend-title {
   grid-row: 1 / 3;
+  font-weight: 600;
+  color: var(--text-dim);
 }
-.map-keys .muf-legend-ticks {
-  grid-area: 1 / 2;
-}
-.map-keys .muf-legend-bar {
-  grid-area: 2 / 2;
-  height: 3px;
+/* The 3-D globe's keys: the same strip, over the globe's foot. It takes no pointer, so a spot under it still answers. */
+.globe3d-keys {
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 1;
+  pointer-events: none;
 }
 /* Phone bandscope span chips row above the scope. */
 .ph-scope-wrap {
@@ -5349,10 +5303,12 @@ body.resizing-row {
   fill: var(--raw-ff8c3a);
 }
 .muf-legend-bar {
-  height: 6px;
+  grid-area: 2 / 2;
+  height: 3px;
   border-radius: 2px;
 }
 .muf-legend-ticks {
+  grid-area: 1 / 2;
   display: flex;
   justify-content: space-between;
 }
@@ -5414,11 +5370,6 @@ body.resizing-row {
 .map-empty-hint.sats {
   top: 56px;
   z-index: 3;
-}
-.map-legend-sep {
-  width: 1px;
-  height: 12px;
-  background: var(--border);
 }
 .map-legend-bar {
   width: 80px;
