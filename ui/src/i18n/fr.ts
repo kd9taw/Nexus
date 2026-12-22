@@ -10872,6 +10872,7 @@ export const FR: PartialCatalog = {
   "update.install.label": "Installer et redémarrer",
   "update.install.title": "Installer la mise à jour et redémarrer Nexus",
   "update.installing": "Installation de {{version}} — Nexus va redémarrer…",
+  "update.unkeyOwed": "La radio n'a pas confirmé l'arrêt de l'émission. Si elle émet encore, coupez l'émission sur la radio elle-même. La mise à jour attend que la radio le confirme. Si elle ne le peut pas (elle est éteinte, ou Nexus n'a plus de liaison avec elle), redémarrez Nexus, puis installez.",
   "update.notNow.label": "Pas maintenant",
   "update.notNow.title": "Pas maintenant — la mise à jour reste téléchargée",
   "update.held": "Nexus {{version}} est prêt, mais cet ordinateur pilote une station qui a Nexus {{station}}. Mettez d’abord à jour la station sur place, ou les deux ensemble : installer ici maintenant met fin à l’exploitation à distance jusqu’à ce que la station ait aussi {{version}}.",

@@ -4896,3 +4896,20 @@ fn a_silent_card_under_dax_audio_is_not_a_stall() {
     );
     super::fuse_quiet(&s.engine, &s.state, "a silent card under DAX audio");
 }
+
+/// ⛔ A CARRIER THE FLEX CLIENT BELIEVES IS OURS IS AN UNKEY OWED IN THE ENGINE, which a self-update
+/// waits on: the loop's own state shows nothing (an earlier session's tune carrier, still up).
+/// CONTROL: a radio with nothing of ours on the air owes nothing.
+#[test]
+fn a_carrier_the_flex_client_believes_is_ours_is_owed() {
+    let mut idle = FlexScene::new(false);
+    idle.step(now_unix_ms());
+    assert!(!idle.state.flex_keyed(), "premise");
+    assert!(!idle.engine.lock().unwrap().unkey_owed(), "CONTROL: idle");
+
+    let mut s = with_a_lost_tune();
+    s.step(now_unix_ms());
+    assert!(s.state.flex_keyed(), "premise: still up");
+    assert!(!s.rig.keyed, "premise: the loop's rig believes it unkeyed");
+    assert!(s.engine.lock().unwrap().unkey_owed());
+}

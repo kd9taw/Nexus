@@ -65,6 +65,7 @@ export const ZH: PartialCatalog = {
   "update.readyDownloaded": "Nexus {{version}} 已就绪，可以安装（已下载 {{percent}}%）",
   "update.install.label": "安装并重启",
   "update.install.title": "安装更新并重启 Nexus",
+  "update.unkeyOwed": "电台尚未确认已停止发射。如果它仍在发射，请直接在电台上停止发射。更新会等到电台确认为止。如果电台无法确认（已关机，或 Nexus 与它已无连接），请重新启动 Nexus，然后再安装。",
   "update.notNow.label": "暂不",
   "update.notNow.title": "暂不——更新已下载，保留待装",
   "update.held": "Nexus {{version}} 已就绪，但本机正在控制运行 Nexus {{station}} 的电台。请先在电台端（shack）更新，或两端同步更新：此刻在本机安装会终止远程操作，直到电台端也运行 {{version}}。",

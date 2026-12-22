@@ -18,11 +18,17 @@
 //
 // ⚠️ THIS FILE IS ON THE MIGRATED LIST (i18n/hardcoded-strings.test.ts). The version string and
 // the download percentage are invariant technical values — they are interpolated, never
-// formatted. `blockReason` and `error` arrive already-worded from the update hook.
+// formatted. `blockReason` and `error` arrive already-worded from the update hook, and are shown as
+// they come. One reason is shown in the operator's language: a radio that has not confirmed its
+// unkey (the backend's UPDATE_UNKEY_OWED), known by its English. It is too long for the button, so
+// the button wears the unkey warning's own headline and the sentence is a sticky notice, which keeps
+// off every stop control (Toasts.tsx). ⛔ Not a line of this banner's: a taller banner stood over the
+// RTTY, PSK and JTTY docks' Esc/Stop at 1366×768, while the radio may still be on the air.
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { SelfUpdate } from '../useSelfUpdate'
-import { t } from '../i18n'
+import { EN, t } from '../i18n'
+import { dismissToast, pushToast } from '../toast'
 
 function pct(done: number, total: number): number {
   return total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0
@@ -31,6 +37,15 @@ function pct(done: number, total: number): number {
 export function UpdateBanner({ update }: { update: SelfUpdate }) {
   const { phase, version, blockReason, progress, error, install, installAnyway, held, dismiss, downloadInstead } = update
   const [confirmed, setConfirmed] = useState(false)
+  const unkeyOwed = blockReason === EN['update.unkeyOwed']
+  const why = unkeyOwed ? t('update.unkeyOwed') : blockReason
+  const whyLabel = unkeyOwed ? t('shell.lane.audio.unkeyUnconfirmed') : blockReason
+  const notice = phase === 'ready' && unkeyOwed ? why : null
+  useEffect(() => {
+    if (!notice) return
+    const id = pushToast(notice, 'info', 0)
+    return () => dismissToast(id)
+  }, [notice])
   // 'available'/'downloading' stay silent: nothing is asked of the operator until it is ready to
   // go, and a progress bar for something they did not request is just noise.
   if (phase !== 'ready' && phase !== 'installing' && phase !== 'error') return null
@@ -85,9 +100,9 @@ export function UpdateBanner({ update }: { update: SelfUpdate }) {
             className="update-install"
             onClick={installAnyway}
             disabled={!confirmed || !!blockReason}
-            title={blockReason ?? t('update.held.anyway.title')}
+            title={why ?? t('update.held.anyway.title')}
           >
-            {blockReason ?? t('update.held.anyway.label')}
+            {whyLabel ?? t('update.held.anyway.label')}
           </button>
           <button
             type="button"
@@ -116,9 +131,9 @@ export function UpdateBanner({ update }: { update: SelfUpdate }) {
             className="update-install"
             onClick={install}
             disabled={!!blockReason}
-            title={blockReason ?? t('update.install.title')}
+            title={why ?? t('update.install.title')}
           >
-            {blockReason ?? t('update.install.label')}
+            {whyLabel ?? t('update.install.label')}
           </button>
           <button
             type="button"

@@ -2353,3 +2353,61 @@ fn the_sound_cards_silence_is_said_while_it_is_the_source_and_cleared_when_tci_t
     s.step();
     assert_eq!(s.engine().snapshot().radio.audio_error, None);
 }
+
+/// ⛔ A KEY THE SDR PROGRAM HAS NOT REPORTED ENDED IS AN UNKEY OWED IN THE ENGINE, which a self-update
+/// waits on, though the loop's rig believes the radio unkeyed; and still owed once the operator has
+/// moved to another radio, whose own confirmed unkey says nothing about this one. CONTROL: a
+/// program that reports the unkey owes nothing.
+#[test]
+fn an_unkey_the_sdr_program_does_not_confirm_is_owed() {
+    for stuck in [false, true] {
+        let faults: Vec<Fault> = if stuck { vec![Fault::StuckTrx] } else { vec![] };
+        let mut s = TciScene::new(faults, patient(), phone);
+        s.run(300);
+        assert!(!s.engine().unkey_owed(), "premise: idle");
+        s.engine().set_ptt(true);
+        s.run_until("the PTT never keyed", |s| s.sent(0, "trx:0,true") == 1);
+        s.engine().set_ptt(false);
+        s.run_until("the release never unkeyed", |s| {
+            s.sent(0, "trx:0,false") == 1
+        });
+        s.run(300);
+        assert_eq!(s.daemon().keyed(), stuck, "premise: the program's word");
+        assert!(!s.rig.keyed, "premise: the loop's rig believes it unkeyed");
+        assert!(!s.engine().loop_keyed(), "premise: no over");
+        assert_eq!(s.engine().unkey_owed(), stuck);
+        if !stuck {
+            continue;
+        }
+        // Another radio, whose rigctld takes the unkey. (The launch names the radio the loop
+        // serves; this scene starts past it.)
+        let sdr = s.engine().settings().active_radio;
+        s.state.remote_radio_id = Some(sdr);
+        let peer = crate::rig::remote_tests::retuning_peer(14_250_000, "USB", |line, _| {
+            (line == "T 0").then(|| "RPRT 0\n".to_string())
+        });
+        s.reopen = Reopen::Rigctld(peer.address.to_string());
+        {
+            let mut e = s.engine();
+            let id = e.add_radio();
+            let profile = e.settings().radios.iter().find(|p| p.id == id).cloned();
+            let mut patch: tempo_app::settings::RadioProfilePatch =
+                serde_json::from_value(serde_json::to_value(profile.unwrap()).unwrap()).unwrap();
+            patch.rig_model = 3073;
+            patch.rig_conn = "serial".into();
+            patch.serial_port = "/dev/tempo-test-radio-b".into();
+            patch.ptt_method = "cat".into();
+            e.update_radio_profile(id, patch).unwrap();
+            e.set_active_radio(id);
+        }
+        s.run_until("the other radio never opened", |s| {
+            s.state.rigctld_proc.is_none() && s.rig.last_release_confirmed()
+        });
+        s.run(100);
+        assert!(!s.rig.keyed, "premise: the other radio is unkeyed");
+        assert!(
+            s.engine().unkey_owed(),
+            "the other radio's unkey answered for the SDR program's"
+        );
+    }
+}

@@ -74,6 +74,7 @@ export const IT: PartialCatalog = {
   "update.readyDownloaded": "Nexus {{version}} è pronto da installare ({{percent}}% scaricato)",
   "update.install.label": "Installa e riavvia",
   "update.install.title": "Installa l'aggiornamento e riavvia Nexus",
+  "update.unkeyOwed": "La radio non ha confermato di aver smesso di trasmettere. Se è ancora in trasmissione, rilascia il PTT sulla radio stessa. L'aggiornamento attende che la radio lo confermi. Se non può (è spenta o Nexus non ha più un collegamento con essa), riavvia Nexus, poi installa.",
   "update.notNow.label": "Non ora",
   "update.notNow.title": "Non ora — l'aggiornamento resta scaricato",
   "update.held": "Nexus {{version}} è pronto, ma questo computer sta gestendo una stazione che usa Nexus {{station}}. Aggiorna prima la stazione nello shack, o entrambi insieme: installarlo qui ora interrompe l'operatività remota finché anche la stazione non usa la {{version}}.",

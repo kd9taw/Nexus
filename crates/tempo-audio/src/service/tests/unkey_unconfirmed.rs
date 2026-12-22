@@ -28,6 +28,8 @@ const SILENT: u8 = 2;
 /// `RPRT 0` to `T 0`, but only after a second: past the unkey's deadline, so a later exchange
 /// (the next poll) reads it.
 const LATE: u8 = 3;
+/// [`REFUSE`], and `t` says the radio is keyed.
+const REFUSE_KEYED: u8 = 4;
 
 /// How long an unkey may be owed before it is said: mirrors `UNKEY_OWED_SAID_AFTER_MS`.
 const OWED_SAID_AFTER_MS: f64 = 2_000.0;
@@ -77,7 +79,9 @@ fn rigctld(unkey: Arc<AtomicU8>) -> (String, Arc<Mutex<Vec<String>>>) {
                     } else if l == "T 0" && mode == LATE {
                         std::thread::sleep(std::time::Duration::from_millis(1_000));
                         "RPRT 0\n".to_string()
-                    } else if l == "T 0" && mode == REFUSE {
+                    } else if l == "t" && mode == REFUSE_KEYED {
+                        "1\n".to_string()
+                    } else if l == "T 0" && matches!(mode, REFUSE | REFUSE_KEYED) {
                         "RPRT -1\n".to_string()
                     } else {
                         "RPRT 0\n".to_string()
@@ -1633,6 +1637,11 @@ fn a_confirmation_on_another_line_of_the_same_link_does_not_end_the_episode() {
         s.line()
     );
     assert!(s.state.unkey_owed_since.is_some(), "the episode ended");
+    assert_eq!(
+        update_reads(&s.engine),
+        (true, true),
+        "a self-update waits for Radio A too"
+    );
 
     // The control: Radio A takes the unkey on its CAT line.
     s.rig.set_ptt_mode(crate::rig::PttMode::Cat);
@@ -1643,4 +1652,299 @@ fn a_confirmation_on_another_line_of_the_same_link_does_not_end_the_episode() {
     s.run_to(t);
     assert_eq!(s.line(), None, "control: Radio A confirmed on its line");
     assert_eq!(s.state.unkey_owed_since, None);
+    assert_eq!(update_reads(&s.engine), (true, false), "control");
+}
+
+// ── What a self-update waits on: the engine's word that an unkey is owed (`Engine::unkey_owed`) ──
+
+/// The update's reads of the engine: (nothing on the air by any word of an over's, an unkey owed).
+fn update_reads(engine: &Arc<Mutex<Engine>>) -> (bool, bool) {
+    let e = engine.lock().unwrap();
+    (!e.on_air() && !e.loop_keyed(), e.unkey_owed())
+}
+
+/// ⛔ EVERY OVER WHOSE UNKEY THE RADIO DOES NOT CONFIRM LEAVES THE UNKEY OWED IN THE ENGINE, however
+/// it ended (its own end, a Tune released, Stop TX, TX off, PTT let go) and whether the radio
+/// refuses or says nothing, from the tick the over's own word falls until the radio confirms. A
+/// self-update read only the over's word, and installed over a radio that could still be on the
+/// air. CONTROL: the same over confirmed owes nothing.
+#[test]
+fn every_over_whose_unkey_is_not_confirmed_is_owed_until_the_radio_confirms() {
+    type Ends = fn(&mut Scene);
+    let voice = |s: &mut Scene| {
+        s.engine
+            .lock()
+            .unwrap()
+            .send_voice(vec![0.05; 12_000])
+            .unwrap()
+    };
+    let ways: [(&str, fn(&mut Scene), Ends); 5] = [
+        ("its own end", voice, |_| {}),
+        ("Stop TX", voice, |s| s.engine.lock().unwrap().halt_tx()),
+        ("TX off", voice, |s| {
+            s.engine.lock().unwrap().set_tx_enabled_by_operator(false)
+        }),
+        ("Tune released", |s| s.tune(true), |s| s.tune(false)),
+        (
+            "PTT let go",
+            |s| s.engine.lock().unwrap().set_ptt(true),
+            |s| s.engine.lock().unwrap().set_ptt(false),
+        ),
+    ];
+    for (way, start, end) in ways {
+        for answer in [ACCEPT, REFUSE, SILENT] {
+            let what = format!("{way}, answer {answer}");
+            let mut s = Scene::new(ACCEPT);
+            start(&mut s);
+            s.run_to(200.0);
+            let next = s.t;
+            s.run_to(next);
+            assert!(s.rig.keyed, "{what}: premise, keyed");
+            assert!(!update_reads(&s.engine).0, "{what}: premise, an over");
+            s.unkey.store(answer, Ordering::SeqCst);
+            end(&mut s);
+            // Tick by tick: no gap between the over's word falling and the unkey's.
+            let step = if answer == SILENT { 500.0 } else { 20.0 };
+            let until = s.t + 5_000.0;
+            let mut quiet = 0;
+            while s.t < until && quiet < 5 {
+                let next = s.t;
+                s.run_by(next, step);
+                let (idle, owed) = update_reads(&s.engine);
+                if idle {
+                    quiet += 1;
+                    assert_eq!(owed, answer != ACCEPT, "{what}: at {}", s.t);
+                    assert_eq!(s.rig.keyed, answer != ACCEPT, "{what}: premise");
+                }
+            }
+            assert_eq!(quiet, 5, "{what}: premise, the over ended");
+            if answer == SILENT {
+                // Its answers are waited for up to half a minute; one that comes late ends it as
+                // `an_owed_unkey_confirmed_late_is_owed_no_more` has it.
+                continue;
+            }
+            s.unkey.store(ACCEPT, Ordering::SeqCst);
+            let next = s.t + 40.0;
+            s.run_to(next);
+            assert!(!s.rig.keyed, "{what}: premise, confirmed");
+            assert_eq!(update_reads(&s.engine), (true, false), "{what}: confirmed");
+        }
+    }
+}
+
+/// An unkey confirmed late, its answer read by a poll, ends it too.
+#[test]
+fn an_owed_unkey_confirmed_late_is_owed_no_more() {
+    let mut s = Scene::new(ACCEPT);
+    s.rig.set_unkey_retried(true);
+    s.tune(true);
+    s.run_to(400.0);
+    s.unkey.store(LATE, Ordering::SeqCst);
+    s.tune(false);
+    let t = s.t + 60.0;
+    s.run_to(t);
+    assert!(s.rig.keyed, "premise: the answer missed the deadline");
+    assert_eq!(update_reads(&s.engine), (true, true));
+    s.unkey.store(ACCEPT, Ordering::SeqCst);
+    for _ in 0..40 {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        let t = s.t + 100.0;
+        s.run_by(t, 100.0);
+    }
+    assert_eq!(s.unkeys(), 1, "premise: the late answer settled it");
+    assert_eq!(update_reads(&s.engine), (true, false));
+}
+
+/// ⛔ A RADIO LET GO OF BEFORE IT CONFIRMED STAYS OWED: switched away from, deleted, its PTT method
+/// changed to VOX, its CAT turned off. Nexus can no longer send it the unkey, so only a restart
+/// ends it, or that radio back on the line that keyed it, confirming (the switch).
+#[test]
+fn a_radio_let_go_of_before_it_confirms_stays_owed_until_it_does() {
+    type LetGo = fn(&mut TwoRadios);
+    let ways: [(&str, LetGo); 4] = [
+        ("switched", |s| s.switch_to(s.b_id)),
+        ("deleted", |s| {
+            s.switch_to(s.b_id);
+            let a = s.a_id;
+            let mut e = s.engine.lock().unwrap();
+            assert!(e.remove_radio(a), "premise: deleted");
+        }),
+        ("VOX", |s| {
+            s.edit_profile(s.a_id, |p| p.ptt_method = "vox".into())
+        }),
+        ("CAT off", |s| s.edit_profile(s.a_id, |p| p.rig_model = 0)),
+    ];
+    for (way, let_go) in ways {
+        let mut s = TwoRadios::new(ACCEPT);
+        s.owe_radio_a_an_unkey();
+        let_go(&mut s);
+        let (a, b) = (s.a_addr.clone(), s.b_addr.clone());
+        let as_set = keying_as_set(&a, &b);
+        let open = move |t: &Transport| {
+            if t.rig_model == 0 {
+                Rig::vox()
+            } else {
+                as_set(t)
+            }
+        };
+        let t = s.t + OWED_SAID_AFTER_MS * 2.0;
+        s.run_opening(t, &open);
+        assert!(!s.rig.keyed, "{way}: premise, the link now in hand is idle");
+        assert_eq!(s.left_alarms().len(), 1, "{way}: premise, let go of");
+        assert_eq!(update_reads(&s.engine), (true, true), "{way}");
+        // The operator's dismissal takes the alarm off the screen; the radio has still not said.
+        let id = s.left_alarms()[0]["id"].as_u64().unwrap();
+        s.engine.lock().unwrap().dismiss_tx_alarm(id);
+        let t = s.t + 100.0;
+        s.run_opening(t, &open);
+        assert_eq!(update_reads(&s.engine), (true, true), "{way}: dismissed");
+        if way == "switched" {
+            s.a.store(ACCEPT, Ordering::SeqCst);
+            s.switch_to(s.a_id);
+            let t = s.t + 100.0;
+            s.run_to(t);
+            assert_eq!(
+                update_reads(&s.engine),
+                (true, false),
+                "Radio A back, confirmed"
+            );
+        }
+    }
+}
+
+/// A switch that is held for the owed unkey (the next radio adopted from the monitor pool) owes it
+/// while it is held, and no longer once the radio being left has confirmed.
+#[test]
+fn a_switch_that_lands_on_the_confirmation_owes_nothing() {
+    let mut s = switch_adopting_radio_b_after_radio_a_confirms("cat");
+    let t = s.t + 100.0;
+    s.run_to(t);
+    assert_eq!(update_reads(&s.engine), (true, false));
+}
+
+/// ⛔ THE RADIO SWITCHED OFF AND ITS LINK REOPENED: the fresh link carries the unkey, still owed.
+#[test]
+fn a_rebuild_of_the_same_radio_carries_the_owed_unkey() {
+    let mut s = TwoRadios::new(ACCEPT);
+    s.owe_radio_a_an_unkey();
+    s.edit_profile(s.a_id, |p| p.baud = 4_800);
+    let t = s.t + 400.0;
+    s.run_to(t);
+    assert!(s.left_alarms().is_empty(), "premise: the same radio");
+    assert_eq!(update_reads(&s.engine), (true, true));
+    s.a.store(ACCEPT, Ordering::SeqCst);
+    let t = s.t + 100.0;
+    s.run_to(t);
+    assert_eq!(update_reads(&s.engine), (true, false));
+}
+
+/// ⛔ TEST CAT'S STAND-IN HIDES NO OWED UNKEY: not one already owed when the test took the port, and
+/// not that of an over the test itself cut, which the stand-in's fresh belief used to drop.
+#[test]
+fn a_test_cat_hold_keeps_the_owed_unkey_until_the_radio_confirms() {
+    for cuts_an_over in [false, true] {
+        let mut s = TwoRadios::new(ACCEPT);
+        if cuts_an_over {
+            s.engine.lock().unwrap().set_tune(true);
+            let t = s.t + 300.0;
+            s.run_to(t);
+            assert!(s.rig.keyed, "premise: keyed");
+            s.a.store(REFUSE, Ordering::SeqCst);
+            s.engine.lock().unwrap().hold_cat_port();
+            let t = s.t + 200.0;
+            s.run_to(t);
+            assert!(!s.rig.has_control(), "premise: the stand-in link");
+        } else {
+            hold_test_cat_with_radio_a_unconfirmed(&mut s);
+        }
+        assert_eq!(update_reads(&s.engine), (true, true), "{cuts_an_over}");
+        s.engine.lock().unwrap().release_cat_port();
+        let t = s.t + 400.0;
+        s.run_to(t);
+        assert!(s.rig.has_control(), "premise: reopened");
+        assert_eq!(
+            update_reads(&s.engine),
+            (true, true),
+            "{cuts_an_over}: still refusing after the test"
+        );
+        // Test CAT again, the radio answering now: its unkey through the reopened link confirms.
+        s.a.store(ACCEPT, Ordering::SeqCst);
+        s.engine.lock().unwrap().hold_cat_port();
+        let t = s.t + 100.0;
+        s.run_to(t);
+        s.engine.lock().unwrap().release_cat_port();
+        let t = s.t + 400.0;
+        s.run_to(t);
+        assert_eq!(update_reads(&s.engine), (true, false), "{cuts_an_over}");
+    }
+}
+
+/// ⛔ A KEY GIVEN UP ON THAT REACHED THE RADIO LATE, WHOSE UNKEY THE RADIO REFUSES: nothing of the
+/// loop's keyed belief shows it, and the radio is on the air because of Nexus. Owed until the radio
+/// takes an unkey.
+#[test]
+fn a_late_keys_refused_unkey_is_owed() {
+    // The late key's own answer, or the watch after a key given up on reading the radio keyed.
+    for watched in [false, true] {
+        let mut s = Scene::new(REFUSE);
+        s.run_to(300.0);
+        assert_eq!(update_reads(&s.engine), (true, false), "premise: idle");
+        if watched {
+            s.unkey.store(REFUSE_KEYED, Ordering::SeqCst);
+            s.rig.arm_key_watch_for_test();
+        } else {
+            s.rig
+                .land_late_key_for_test(std::time::Duration::from_secs(5));
+        }
+        let sent = s.log.lock().unwrap().iter().filter(|l| *l == "T 0").count();
+        let t = s.t + 1_500.0;
+        s.run_to(t);
+        let now = s.log.lock().unwrap().iter().filter(|l| *l == "T 0").count();
+        assert!(now > sent, "premise: unkeyed again");
+        assert!(!s.rig.keyed, "premise: no belief of the loop's shows it");
+        assert!(s.engine.lock().unwrap().unkey_owed(), "watched: {watched}");
+        // The next over's unkey is taken: the radio has let go.
+        s.unkey.store(ACCEPT, Ordering::SeqCst);
+        let t = s.t + 1_500.0;
+        s.run_to(t);
+        s.tune(true);
+        let t = s.t + 200.0;
+        s.run_to(t);
+        s.tune(false);
+        let t = s.t + 100.0;
+        s.run_to(t);
+        assert_eq!(update_reads(&s.engine), (true, false), "watched: {watched}");
+    }
+}
+
+/// ⛔ A LOOP THAT ENDS ON AN ERROR LEAVES ITS OWED UNKEY OWED, for good unless the radio took the
+/// last one it sends on its way out: nothing sends another until Nexus restarts.
+#[test]
+fn a_loop_that_ends_leaves_its_owed_unkey_unless_the_radio_took_the_last_one() {
+    for confirms in [false, true] {
+        let mut s = Scene::new(ACCEPT);
+        s.tune(true);
+        s.run_to(300.0);
+        s.unkey.store(REFUSE, Ordering::SeqCst);
+        s.tune(false);
+        s.run_to(500.0);
+        assert_eq!(update_reads(&s.engine), (true, true), "premise: owed");
+        if confirms {
+            s.unkey.store(ACCEPT, Ordering::SeqCst);
+        }
+        loop_error_exit(&s.engine, &mut s.state, &mut s.backend, &mut s.rig);
+        assert_eq!(s.rig.keyed, !confirms, "premise: what the radio did");
+        assert_eq!(update_reads(&s.engine), (true, !confirms));
+
+        // Ended in the middle of an over, before any unkey of the over's own was owed.
+        let mut s = Scene::new(ACCEPT);
+        s.tune(true);
+        s.run_to(300.0);
+        if !confirms {
+            s.unkey.store(REFUSE, Ordering::SeqCst);
+        }
+        loop_error_exit(&s.engine, &mut s.state, &mut s.backend, &mut s.rig);
+        assert_eq!(s.rig.keyed, !confirms, "premise: what the radio did");
+        assert_eq!(update_reads(&s.engine).1, !confirms, "ended mid-over");
+    }
 }
