@@ -62,6 +62,8 @@ describe('the slices are what App holds, field for field', () => {
     expect(s.needs).toBe(NEEDS)
     expect(s.waterfall).toEqual({ tier: 'FT4', markerWidthHz: 50, theme: 'dark' })
     expect(s.log).toEqual({ logTick: snap.logTick, fieldDay: snap.fieldDay, fdActive: true, b4MatchMode: snap.b4MatchMode, hunt: snap.hunt, activation: snap.activation })
+    // Counting new modes by class reaches the card's feed.
+    expect(ftSlicesFrom(snapWith({ newModeByClass: true }), 'FT8', NEEDS, WF, false).log.newModeByClass).toBe(true)
     // Absent ticks read as 0, no QSO as no working call.
     const bare = ftSlicesFrom(snapWith({ qso: null, clearTick: undefined, rxFreqClearTick: undefined }), 'FT8', NEEDS, WF, false)
     expect([bare.decodes.clearTick, bare.decodes.rxFreqClearTick, bare.roster.workingCall, bare.qso]).toEqual([0, 0, null, null])

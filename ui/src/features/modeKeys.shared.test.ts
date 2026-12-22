@@ -15,7 +15,7 @@
 // (crates/tempo-core, logbook::query::tests). Change a row and all of them must agree again.
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
-import { bandKey, entitySlots, modeKey } from './callHistory'
+import { bandKey, entitySlots, modeKey, modeSlotWorked } from './callHistory'
 import { resolveDecodeNeeds } from './decodeNeeds'
 import { tagsForSurface } from './needs'
 import type { DecodeRow, NeedAlert, NeedTag } from '../types'
@@ -32,19 +32,21 @@ interface Scenario {
   log: { call: string; band: string; mode: string; confirmed: boolean }[]
   heard: { call: string; band: string; mode: string }
   /** The needs engine's row for the heard station, field by field, or null for no row. */
-  alert: { tags: NeedTag[]; mode: string; exactMode: string; headline: string } | null
+  alert: { tags: NeedTag[]; mode: string; exactMode: string; newModeByClass?: boolean; headline: string } | null
   cardNewMode: boolean
 }
 const TABLE = JSON.parse(readFileSync(new URL('./__fixtures__/mode-keys.json', import.meta.url), 'utf8')) as {
   folds: Fold[]
   spellings: { stored: string; key: string }[]
   scenarios: Scenario[]
+  /** The same with Settings ▸ Count new modes by class on. */
+  byClassScenarios: Scenario[]
 }
 
 /** The callsign card's "New mode-slot", computed the way all three cards compute it (Operate's
  * card, the log strip's, Remote's): the entity worked, this band not a new slot, and the mode in
  * front of the operator never worked. */
-function cardSaysNewMode(s: Scenario): boolean {
+function cardSaysNewMode(s: Scenario, byClass = false): boolean {
   const slots = entitySlots(
     s.log.map((q) => ({ entity: s.entity, band: q.band, mode: q.mode })),
     s.entity,
@@ -52,7 +54,7 @@ function cardSaysNewMode(s: Scenario): boolean {
   const liveBand = bandKey({ band: s.heard.band })
   const newBandSlot =
     slots.workedEver && !slots.bandUnknown && liveBand !== null && !slots.bandsWorked.includes(liveBand)
-  return slots.workedEver && !newBandSlot && !slots.modesWorked.includes(modeKey(s.heard.mode))
+  return slots.workedEver && !newBandSlot && !modeSlotWorked(slots.modesWorked, s.heard.mode, byClass)
 }
 
 /** The engine's row as the window receives it: the table's fields on the heard station. */
@@ -104,6 +106,20 @@ describe('the card, the roster and Band Activity give the engine’s answer', ()
     expect(roster.includes('NewMode'), 'the roster').toBe(s.cardNewMode)
     const activity = resolveDecodeNeeds(decodeOf(s), s.heard.band, row ? [row] : [], s.heard.mode)
     expect(activity.cats.includes('mode'), 'Band Activity').toBe(s.cardNewMode)
+  })
+})
+
+describe('counting by class, the card and the lists still give the engine’s answer', () => {
+  it.each(TABLE.byClassScenarios)('$name', (s) => {
+    expect(cardSaysNewMode(s, true), 'the callsign card').toBe(s.cardNewMode)
+    const row = engineRow(s)
+    expect(row != null, 'the engine').toBe(s.cardNewMode)
+    // CW, Phone and Digital surfaces: the chip stands on every mode of the class heard, and only there.
+    const classOf = (m: string) => (m === 'CW' ? 'CW' : ['SSB', 'FM', 'AM', 'FREEDV'].includes(m) ? 'Phone' : 'Digital')
+    for (const surface of ['CW', 'SSB', 'FM', 'AM', 'FT8', 'FT4', 'RTTY', 'PSK31', 'JS8']) {
+      const shown = row != null && tagsForSurface(row, row.band, surface).includes('NewMode')
+      expect(shown, `on a ${surface} surface`).toBe(row != null && classOf(surface) === classOf(s.heard.mode))
+    }
   })
 })
 

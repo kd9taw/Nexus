@@ -568,7 +568,7 @@ function useCardData(call: string, snap: AppSnapshot, spots: readonly SpotRow[],
     })
   }
   const [stats, setStats] = useState<{ key: string; s: CallStats | null } | null>(null)
-  const statsKey = `${key} ${band} ${mode} ${snap.logTick ?? 0}`
+  const statsKey = `${key} ${band} ${mode} ${snap.logTick ?? 0} ${snap.newModeByClass ?? false}`
   useEffect(() => {
     let live = true
     getCallStats(key, band, mode).then(

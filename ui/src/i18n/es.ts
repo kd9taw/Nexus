@@ -7599,6 +7599,8 @@ export const ES: PartialCatalog = {
   "settings.alerts.myCall.hint": "Pitido + destello cuando alguien te llama.",
   "settings.alerts.confirmTier.label": "Oportunidades de confirmación",
   "settings.alerts.confirmTier.hint": "Mostrar casillas trabajadas pero sin confirmar — oportunidades de confirmación LoTW — en el panel Needed y como fichas en los decodificados. Desactívalo para perseguir solo contactos nuevos.",
+  "settings.alerts.newModeByClass.label": "Contar los modos nuevos por clase",
+  "settings.alerts.newModeByClass.hint": "CW, fonía y digital son los tres modos, como en el DXCC: un país trabajado en FT8 ya no es modo nuevo en RTTY. Desactivado, cada modo cuenta por separado. Vale para el panel Needed, las listas, las DXpediciones y las fichas de indicativo; los totales de los diplomas no cambian.",
   "settings.alerts.wpxNeeds.label": "Mostrar prefijos WPX necesarios",
   "settings.alerts.wpxNeeds.hint": "Añade una ficha WPX a las estaciones del panel Needed que serían un prefijo nuevo en esa banda y modo. Desactivado por defecto, porque casi todas lo son. Sin sonido ni ventana emergente.",
   "settings.alerts.waeNeeds.label": "Mostrar países WAE necesarios",

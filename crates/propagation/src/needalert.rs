@@ -247,6 +247,11 @@ pub struct NeedAlert {
     /// shows this mode, so an FT4 need never paints the FT8 roster.
     #[serde(default)]
     pub exact_mode: Option<String>,
+    /// The [`NeedTag::NewMode`] on this row is a need for any mode of `mode`'s class, not for
+    /// `exact_mode` alone: the operator counts a new mode by class
+    /// ([`crate::dxped::LogNeeds::count_new_mode_by_class`]). Off the wire otherwise.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub new_mode_by_class: bool,
     /// Exact spot frequency in MHz, when known (cluster/RBN) — lets click-to-work QSY to
     /// the spot, not just the band's default. `None` for band-level reception needs.
     pub freq_mhz: Option<f64>,
@@ -638,6 +643,7 @@ pub fn score_heard(
     };
     let priority = tags[0].tier() + rarity_boost;
     let exact = exact_mode(mode);
+    let by_class = needs.new_mode_by_class() && tags.contains(&NeedTag::NewMode);
     let headline = match tags[0] {
         NeedTag::NewEntity => format!("New one — {}", info.entity),
         // The band rides these three headlines because the need is now judged PER BAND
@@ -649,7 +655,7 @@ pub fn score_heard(
         // Name the mode: the need is "never worked this entity in THIS mode", so the row says
         // which ("New mode — FT8 The Gambia" with FT4 in the log), or names the class for a
         // station heard in a class alone or in a mode no contact is logged in, when no mode of
-        // that class was ever worked.
+        // that class was ever worked, as for every station while the operator counts by class.
         //
         // The band is deliberately ABSENT (operator report 2026-07-29). `LogNeeds`
         // keys `worked_mode` as (entity, mode) with NO band — a mode need means
@@ -662,6 +668,7 @@ pub fn score_heard(
             "New mode — {} {} (any band)",
             exact
                 .as_deref()
+                .filter(|_| !by_class)
                 .unwrap_or(ModeClass::from_adif(mode).label()),
             info.entity
         ),
@@ -732,6 +739,7 @@ pub fn score_heard(
             }
         },
         exact_mode: exact,
+        new_mode_by_class: by_class,
         freq_mhz: None,
         grid_rarity: rarity,
         grid: grid.map(str::to_string),
@@ -1050,6 +1058,7 @@ pub fn activation_alert(
         headline: String::new(),
         mode: mode.label().to_string(),
         exact_mode: exact_mode(&heard),
+        new_mode_by_class: false,
         freq_mhz: None,
         admitted_at: None,
         rule: String::new(), // set below
@@ -1178,6 +1187,7 @@ pub fn watched_alert(
         headline: String::new(),
         mode: ModeClass::from_adif(mode).label().to_string(),
         exact_mode: exact_mode(mode),
+        new_mode_by_class: false,
         freq_mhz: None,
         admitted_at: None,
         rule: String::new(), // set below
@@ -4399,6 +4409,7 @@ mod tests {
             headline: "New state".into(),
             mode: "Phone".into(),
             exact_mode: None,
+            new_mode_by_class: false,
             freq_mhz: Some(14.160),
             admitted_at: None,
             rule: String::new(),
@@ -4451,6 +4462,7 @@ mod tests {
                 headline: String::new(),
                 mode: "Digital".into(),
                 exact_mode: None,
+                new_mode_by_class: false,
                 tags,
                 freq_mhz: None,
                 admitted_at: None,
