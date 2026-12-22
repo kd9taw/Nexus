@@ -2411,3 +2411,58 @@ fn an_unkey_the_sdr_program_does_not_confirm_is_owed() {
         );
     }
 }
+
+/// ⛔ THE SAME PROFILE KEYED ON ANOTHER LINE DOES NOT ANSWER FOR THE SDR PROGRAM: a serial line's
+/// release goes out whatever the program does. CONTROL: the profile pointed at another CAT
+/// connection does, as an unkey episode follows its radio's new link.
+#[cfg(feature = "serial")]
+#[test]
+fn another_keying_line_does_not_answer_for_an_sdr_program_let_go_of_keyed() {
+    use crate::control_line::fake_ports;
+    const PORT: &str = "/dev/tempo-test-ptt-left-client";
+    fake_ports::install(PORT);
+    for serial in [false, true] {
+        let mut s = TciScene::new([Fault::StuckTrx], patient(), phone);
+        let id = s.engine().settings().active_radio;
+        s.state.remote_radio_id = Some(id);
+        s.run(300);
+        s.engine().set_ptt(true);
+        s.run_until("the PTT never keyed", |s| s.sent(0, "trx:0,true") == 1);
+        s.engine().set_ptt(false);
+        s.run_until("no unkey", |s| s.sent(0, "trx:0,false") == 1);
+        s.run(300);
+        assert!(s.engine().unkey_owed(), "premise: owed");
+        // The new link refuses its first unkeys, so that only the line in hand can answer.
+        let peer = crate::rig::remote_tests::retuning_peer(14_250_000, "USB", move |line, _| {
+            (line == "T 0").then(|| if serial { "RPRT -1\n" } else { "RPRT 0\n" }.to_string())
+        });
+        s.reopen = Reopen::Rigctld(peer.address.to_string());
+        {
+            let mut e = s.engine();
+            let mut st = e.settings().clone();
+            st.rig_model = 3073;
+            st.rig_conn = "serial".into();
+            st.serial_port = "/dev/tempo-test-radio-b".into();
+            e.apply_settings(st);
+        }
+        s.step();
+        if serial {
+            s.rig.set_ptt_mode(crate::rig::PttMode::Serial {
+                port: PORT.into(),
+                line: crate::rig::SerialLine::Rts,
+            });
+            s.rig.ptt(false).unwrap();
+        }
+        assert!(
+            s.rig.last_release_confirmed(),
+            "premise: this line's release"
+        );
+        s.run(300);
+        assert_eq!(s.engine().unkey_owed(), serial, "serial: {serial}");
+        assert_eq!(
+            s.state.clients_left_keyed.len(),
+            usize::from(serial),
+            "serial: {serial}: the program's own word"
+        );
+    }
+}

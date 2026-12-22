@@ -267,6 +267,20 @@ impl SharedControlLines {
         })
     }
 
+    /// Lower `line` of `port` through the handle another holder keeps open: a key-up its own holder
+    /// could not get out before it went. Opens nothing and raises nothing. Whether it is known down:
+    /// the write went out, or no holder is left (as [`Self::held`]).
+    pub fn lower_if_held(port: &str, line: crate::serial_keyer::KeyLine) -> bool {
+        match Self::open_with(port, || Err(std::io::Error::other("not held"))) {
+            Err(_) => true,
+            Ok(mut held) => match line {
+                crate::serial_keyer::KeyLine::Dtr => held.set_dtr(false),
+                crate::serial_keyer::KeyLine::Rts => held.set_rts(false),
+            }
+            .is_ok(),
+        }
+    }
+
     fn lock(&self) -> std::sync::MutexGuard<'_, Box<dyn serialport::SerialPort>> {
         self.port
             .lock()

@@ -58,9 +58,9 @@ describe('UpdateBanner', () => {
     expect(install).not.toHaveBeenCalled()
   })
 
-  // A radio that has not confirmed its unkey: the backend's one reason too long for the button, and
-  // the one the banner words in the operator's language, whichever Install it stands on.
-  it('says in full, and in the operator\'s language, that the radio has not confirmed its unkey', () => {
+  // The radio not known to have stopped: the backend's one reason too long for the button, and the
+  // one the banner words in the operator's language, whichever Install it stands on.
+  it('says in full, and in the operator\'s language, that the radio may still be transmitting', () => {
     const blockReason = EN['update.unkeyOwed']
     installCatalog('de', DE)
     let up: Toast[] = []
@@ -72,7 +72,7 @@ describe('UpdateBanner', () => {
         for (const held of [null, { stationBuild: '1.19.0' }]) {
           const install = vi.fn()
           const { rerender } = render(<UpdateBanner update={upd({ install, installAnyway: install, held, blockReason })} />)
-          const btn = screen.getByRole('button', { name: t('shell.lane.audio.unkeyUnconfirmed') })
+          const btn = screen.getByRole('button', { name: t('update.mayBeOnAir') })
           expect((btn as HTMLButtonElement).disabled).toBe(true)
           expect(btn.getAttribute('title')).toBe(t('update.unkeyOwed'))
           expect(notices()).toEqual([t('update.unkeyOwed')])
@@ -80,7 +80,7 @@ describe('UpdateBanner', () => {
           expect(install).not.toHaveBeenCalled()
           // Not a line of the banner's: taller, it stood over the docks' Esc/Stop.
           expect(document.querySelector('.update-banner')!.textContent).not.toContain(t('update.unkeyOwed'))
-          // Confirmed: the notice goes with the reason.
+          // Known to have stopped: the notice goes with the reason.
           rerender(<UpdateBanner update={upd({ install, installAnyway: install, held, blockReason: null })} />)
           expect(notices()).toEqual([])
           cleanup()

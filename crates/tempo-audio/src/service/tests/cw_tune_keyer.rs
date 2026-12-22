@@ -14,7 +14,7 @@ use super::*;
 use std::time::{Duration, Instant};
 
 /// An engine in the CW section on 40 m, Extra class, with `keyer` chosen and `set` applied.
-fn tune_engine(
+pub(super) fn tune_engine(
     keyer: &str,
     set: impl FnOnce(&mut tempo_app::settings::Settings),
 ) -> Arc<Mutex<Engine>> {
@@ -42,14 +42,14 @@ fn last_key_immediate(wire: &[u8]) -> Option<bool> {
 }
 
 #[cfg(all(target_os = "linux", feature = "serial"))]
-mod winkeyer {
+pub(super) mod winkeyer {
     use super::*;
     use serialport::SerialPort;
     use std::io::{Read, Write};
 
     /// A pty standing in for a WinKeyer: it answers Host Open as a real WK does, and keeps every
     /// byte Nexus sends it in `sent`.
-    pub(super) struct Wire {
+    pub(in super::super) struct Wire {
         pub port: String,
         master: Arc<Mutex<serialport::TTYPort>>,
         sent: Arc<Mutex<Vec<u8>>>,

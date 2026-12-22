@@ -1184,7 +1184,8 @@ export const EN = {
   'update.install.label': 'Install and restart',
   'update.install.title': 'Install the update and restart Nexus',
   'update.unkeyOwed':
-    'The radio has not confirmed it stopped transmitting. If it is still on the air, unkey it at the radio. The update waits until the radio confirms it. If it cannot (it is switched off, or Nexus has no link to it any more), restart Nexus, then install.',
+    'Nexus does not know yet that the radio has stopped transmitting. If it is still on the air, stop it at the radio. The update waits until Nexus knows. If it cannot find out (the radio is switched off, or Nexus has no link to it any more), restart Nexus, then install.',
+  'update.mayBeOnAir': 'Still transmitting?',
   'update.notNow.label': 'Not now',
   'update.notNow.title': 'Not now — the update stays downloaded',
   'update.held': 'Nexus {{version}} is ready, but this computer is driving a station that runs Nexus {{station}}. Update the station at the shack first, or both together: installing here now ends remote operation until the station runs {{version}} too.',

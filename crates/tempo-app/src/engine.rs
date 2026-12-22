@@ -6060,6 +6060,9 @@ pub struct Engine {
     radio_loop_running: bool,
     /// Whether the radio loop counts a radio it keyed as keyed — see [`Self::unkey_owed`].
     unkey_owed: bool,
+    /// Until when a radio may still be sending by itself what Nexus set going — see
+    /// [`Self::observe_radio_sending_until`].
+    radio_sending_until: Option<Instant>,
     /// The band, FT mode and radio the FT drive last settled on ([`Self::settle_ft_drive`]):
     /// `None` until the first radio-loop tick, and while the station is on no FT mode.
     ft_drive_at: Option<ft_drive::FtDriveSlot>,
@@ -9165,6 +9168,7 @@ impl Engine {
             loop_keyed: false,
             radio_loop_running: false,
             unkey_owed: false,
+            radio_sending_until: None,
             ft_drive_at: None,
             key_changes: Arc::default(),
             qrz_book_turns: std::collections::BTreeMap::new(),
@@ -16804,17 +16808,27 @@ impl Engine {
         self.unkey_owed = owed;
     }
 
+    /// The radio loop's word on a transmission Nexus set going that ends by itself, with no stop
+    /// Nexus knows was taken: a CW word in the radio's keyer or a WinKeyer, a WinKeyer Tune (its
+    /// own watchdog), an antenna tuner's cycle. The time is its own proof, so this runs out with no
+    /// loop left to tick. `None`: nothing of the kind.
+    pub fn observe_radio_sending_until(&mut self, until: Option<Instant>) {
+        self.radio_sending_until = until;
+    }
+
     /// Whether the radio loop still counts a radio it keyed as keyed: that radio has not confirmed
     /// the unkey on the line that keyed it. Through an over it is simply keyed; with nothing of
     /// Nexus's holding the key ([`Self::on_air`] and [`Self::loop_keyed`] both down) the unkey is
     /// owed, and the radio may still be on the air. The radios let go of before they confirmed
-    /// count too. It falls on that radio's confirmation only, so a loop that ended or crashed with
+    /// count too, as do a CW key line whose key-up has not gone out, a voice memory whose stop the
+    /// radio did not take, and what the radio may still be sending by itself
+    /// ([`Self::observe_radio_sending_until`]). It falls on the proof only, so a loop that ended or crashed with
     /// it up leaves it up until Nexus restarts.
     ///
     /// What a self-update waits on: the installer ends Nexus, and the unkeys it goes on sending
     /// end with it.
     pub fn unkey_owed(&self) -> bool {
-        self.unkey_owed
+        self.unkey_owed || self.radio_sending_until.is_some_and(|t| Instant::now() < t)
     }
 
     /// The radio loop is ending and the radio took its last unkey: every "on the air" the loop

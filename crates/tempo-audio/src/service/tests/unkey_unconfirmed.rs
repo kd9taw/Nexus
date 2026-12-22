@@ -19,9 +19,9 @@ use super::*;
 use std::sync::atomic::{AtomicU8, Ordering};
 
 /// What the rigctld answers to `T 0`, switchable while the scene runs.
-const ACCEPT: u8 = 0;
+pub(super) const ACCEPT: u8 = 0;
 /// `RPRT -1`: the radio said no.
-const REFUSE: u8 = 1;
+pub(super) const REFUSE: u8 = 1;
 /// Nothing at all, to any line, while set: a rigctld held up (Hamlib retrying a radio that keeps
 /// saying it is transmitting from another source).
 const SILENT: u8 = 2;
@@ -97,18 +97,18 @@ fn rigctld(unkey: Arc<AtomicU8>) -> (String, Arc<Mutex<Vec<String>>>) {
 }
 
 /// The radio loop on that rigctld, in Phone on 20 m.
-struct Scene {
-    engine: Arc<Mutex<Engine>>,
+pub(super) struct Scene {
+    pub(super) engine: Arc<Mutex<Engine>>,
     state: RadioLoop,
     backend: MockBackend,
-    rig: Rig,
-    unkey: Arc<AtomicU8>,
-    log: Arc<Mutex<Vec<String>>>,
-    t: f64,
+    pub(super) rig: Rig,
+    pub(super) unkey: Arc<AtomicU8>,
+    pub(super) log: Arc<Mutex<Vec<String>>>,
+    pub(super) t: f64,
 }
 
 impl Scene {
-    fn new(unkey: u8) -> Scene {
+    pub(super) fn new(unkey: u8) -> Scene {
         let unkey = Arc::new(AtomicU8::new(unkey));
         let (addr, log) = rigctld(Arc::clone(&unkey));
         let engine = Arc::new(Mutex::new(Engine::new("KD9TAW", "EN52", 0)));
@@ -130,7 +130,7 @@ impl Scene {
     }
 
     /// Run the loop, a 20 ms tick at a time, to `until` ms.
-    fn run_to(&mut self, until: f64) {
+    pub(super) fn run_to(&mut self, until: f64) {
         self.run_by(until, 20.0);
     }
 
@@ -170,7 +170,7 @@ impl Scene {
         serde_json::to_value(snapshot).unwrap()["radio"]["audioErrorKind"].clone()
     }
 
-    fn unkeys(&self) -> usize {
+    pub(super) fn unkeys(&self) -> usize {
         self.log
             .lock()
             .unwrap()
@@ -438,20 +438,20 @@ fn the_owed_warn_gives_the_refusal_not_no_answer() {
 /// The radio loop serving one of two radios, each on its own rigctld: "Radio A" and "Radio B",
 /// two different models. A switch is the operator's (`set_active_radio`), and the
 /// rebuild reopens whichever radio the loop now wants, on that radio's rigctld.
-struct TwoRadios {
-    engine: Arc<Mutex<Engine>>,
-    state: RadioLoop,
+pub(super) struct TwoRadios {
+    pub(super) engine: Arc<Mutex<Engine>>,
+    pub(super) state: RadioLoop,
     backend: MockBackend,
     rig: Rig,
-    a: Arc<AtomicU8>,
+    pub(super) a: Arc<AtomicU8>,
     b_log: Arc<Mutex<Vec<String>>>,
-    a_id: u32,
-    b_id: u32,
+    pub(super) a_id: u32,
+    pub(super) b_id: u32,
     a_addr: String,
     b_addr: String,
     /// Radio A's link opens with no CAT channel (its port gone).
     a_unreachable: bool,
-    t: f64,
+    pub(super) t: f64,
 }
 
 const MODEL_A: u32 = 2014;
@@ -459,7 +459,7 @@ const MODEL_B: u32 = 3073;
 
 impl TwoRadios {
     /// On Radio A, whose `T 0` answers as `a` says; Radio B takes every unkey.
-    fn new(a: u8) -> TwoRadios {
+    pub(super) fn new(a: u8) -> TwoRadios {
         let a = Arc::new(AtomicU8::new(a));
         let (a_addr, _) = rigctld(Arc::clone(&a));
         let (b_addr, b_log) = rigctld(Arc::new(AtomicU8::new(ACCEPT)));
@@ -509,7 +509,7 @@ impl TwoRadios {
         s
     }
 
-    fn run_to(&mut self, until: f64) {
+    pub(super) fn run_to(&mut self, until: f64) {
         let (a, b) = (self.a_addr.clone(), self.b_addr.clone());
         let a_unreachable = self.a_unreachable;
         self.run_opening(until, move |t| {
@@ -552,7 +552,7 @@ impl TwoRadios {
     }
 
     /// Radio A's unkey refused: Tune on, and off with Radio A refusing.
-    fn owe_radio_a_an_unkey(&mut self) {
+    pub(super) fn owe_radio_a_an_unkey(&mut self) {
         self.engine.lock().unwrap().set_tune(true);
         let t = self.t + 300.0;
         self.run_to(t);
@@ -564,7 +564,7 @@ impl TwoRadios {
         assert!(self.rig.keyed, "premise: Radio A's unkey is owed");
     }
 
-    fn switch_to(&mut self, id: u32) {
+    pub(super) fn switch_to(&mut self, id: u32) {
         self.engine.lock().unwrap().set_active_radio(id);
         let t = self.t + 200.0;
         self.run_to(t);
@@ -1658,7 +1658,7 @@ fn a_confirmation_on_another_line_of_the_same_link_does_not_end_the_episode() {
 // ── What a self-update waits on: the engine's word that an unkey is owed (`Engine::unkey_owed`) ──
 
 /// The update's reads of the engine: (nothing on the air by any word of an over's, an unkey owed).
-fn update_reads(engine: &Arc<Mutex<Engine>>) -> (bool, bool) {
+pub(super) fn update_reads(engine: &Arc<Mutex<Engine>>) -> (bool, bool) {
     let e = engine.lock().unwrap();
     (!e.on_air() && !e.loop_keyed(), e.unkey_owed())
 }
@@ -1901,12 +1901,13 @@ fn a_late_keys_refused_unkey_is_owed() {
         s.run_to(t);
         let now = s.log.lock().unwrap().iter().filter(|l| *l == "T 0").count();
         assert!(now > sent, "premise: unkeyed again");
-        assert!(!s.rig.keyed, "premise: no belief of the loop's shows it");
         assert!(s.engine.lock().unwrap().unkey_owed(), "watched: {watched}");
-        // The next over's unkey is taken: the radio has let go.
+        // The radio takes one of those the loop goes on sending: it has let go.
         s.unkey.store(ACCEPT, Ordering::SeqCst);
         let t = s.t + 1_500.0;
         s.run_to(t);
+        assert!(!s.engine.lock().unwrap().unkey_owed(), "watched: {watched}");
+        // (This radio's `t` says nothing readable now, so the next over's end is what says it is off.)
         s.tune(true);
         let t = s.t + 200.0;
         s.run_to(t);
@@ -1946,5 +1947,108 @@ fn a_loop_that_ends_leaves_its_owed_unkey_unless_the_radio_took_the_last_one() {
         loop_error_exit(&s.engine, &mut s.state, &mut s.backend, &mut s.rig);
         assert_eq!(s.rig.keyed, !confirms, "premise: what the radio did");
         assert_eq!(update_reads(&s.engine).1, !confirms, "ended mid-over");
+    }
+}
+
+/// An over on the radio in hand, its unkey confirmed on CAT.
+fn a_confirmed_over(s: &mut TwoRadios) {
+    s.engine.lock().unwrap().set_tune(true);
+    let t = s.t + 300.0;
+    s.run_to(t);
+    assert!(s.rig.keyed, "premise: keyed");
+    s.engine.lock().unwrap().set_tune(false);
+    let t = s.t + 200.0;
+    s.run_to(t);
+    assert!(!s.rig.keyed && s.rig.last_release_confirmed(), "premise");
+}
+
+/// ⛔ A RADIO LEFT BEFORE IT CONFIRMED IS SETTLED BY ANY LATER CONFIRMATION ON ITS LINE, with its
+/// alarm: not only by the first unkey of the link that is rebuilt for it. Back by a rebuild, or
+/// adopted from the monitor pool; refusing at first, or confirming at once. While it refuses it is
+/// asked again. Radio B's confirmations settle nothing.
+#[test]
+fn a_radio_left_is_settled_whenever_it_confirms_on_its_line() {
+    for adopted in [false, true] {
+        for first in [REFUSE, ACCEPT] {
+            let what = format!("adopted {adopted}, first answer {first}");
+            let mut s = TwoRadios::new(ACCEPT);
+            s.owe_radio_a_an_unkey();
+            s.switch_to(s.b_id);
+            a_confirmed_over(&mut s);
+            assert_eq!(s.left_alarms().len(), 1, "{what}: Radio B answered for A");
+            assert_eq!(update_reads(&s.engine), (true, true), "{what}: B");
+            s.a.store(first, Ordering::SeqCst);
+            if adopted {
+                s.engine.lock().unwrap().set_active_radio(s.a_id);
+                let transport = {
+                    let e = s.engine.lock().unwrap();
+                    Transport::from_station(e.settings(), e.cat_share_port())
+                };
+                let pool: MonitorPool = Arc::new(MonitorConnections::new(vec![MonitorConn {
+                    id: s.a_id,
+                    transport,
+                    rig: Rig::rigctld(&s.a_addr),
+                    rigctld_proc: None,
+                    last_poll: 0.0,
+                    ticks: 0,
+                    smeter_supported: None,
+                    freq_misses: 0,
+                    open_failures: 0,
+                    retry_after_ms: 0.0,
+                }]));
+                let mut last_active = s.b_id;
+                handoff_if_switched(
+                    &s.engine,
+                    &pool,
+                    &mut s.rig,
+                    &mut s.backend,
+                    &mut s.state,
+                    &mut last_active,
+                    &std::sync::atomic::AtomicBool::new(false),
+                );
+                let t = s.t + 40.0;
+                s.run_to(t);
+            } else {
+                s.switch_to(s.a_id);
+            }
+            assert_eq!(s.state.remote_radio_id, Some(s.a_id), "{what}: back on A");
+            if first == REFUSE {
+                assert_eq!(update_reads(&s.engine), (true, true), "{what}: refusing");
+                assert_eq!(s.left_alarms().len(), 1, "{what}: refusing");
+                s.a.store(ACCEPT, Ordering::SeqCst);
+                let t = s.t + 200.0;
+                s.run_to(t);
+            }
+            assert_eq!(update_reads(&s.engine), (true, false), "{what}: confirmed");
+            assert!(s.left_alarms().is_empty(), "{what}: {:?}", s.alarms());
+            assert!(s.state.unkey_left.is_empty(), "{what}");
+        }
+    }
+}
+
+/// ⛔ …AND THE SAME WITH ONE RADIO: its PTT method tried as VOX and put back, the radio refusing the
+/// reopened link's first unkey. VOX's own releases settle nothing.
+#[test]
+fn a_ptt_method_tried_and_put_back_settles_on_the_next_confirmation() {
+    for first in [REFUSE, ACCEPT] {
+        let mut s = TwoRadios::new(ACCEPT);
+        s.owe_radio_a_an_unkey();
+        let open = keying_as_set(&s.a_addr, &s.b_addr);
+        s.edit_profile(s.a_id, |p| p.ptt_method = "vox".into());
+        let t = s.t + 400.0;
+        s.run_opening(t, &open);
+        assert!(s.engine.lock().unwrap().unkey_owed(), "owed under VOX");
+        s.a.store(first, Ordering::SeqCst);
+        s.edit_profile(s.a_id, |p| p.ptt_method = "cat".into());
+        let t = s.t + 400.0;
+        s.run_opening(t, &open);
+        if first == REFUSE {
+            assert_eq!(update_reads(&s.engine), (true, true), "refusing");
+            s.a.store(ACCEPT, Ordering::SeqCst);
+            let t = s.t + 200.0;
+            s.run_opening(t, &open);
+        }
+        assert_eq!(update_reads(&s.engine), (true, false), "first {first}");
+        assert!(s.left_alarms().is_empty(), "{:?}", s.alarms());
     }
 }

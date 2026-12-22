@@ -19,9 +19,10 @@
 // ⚠️ THIS FILE IS ON THE MIGRATED LIST (i18n/hardcoded-strings.test.ts). The version string and
 // the download percentage are invariant technical values — they are interpolated, never
 // formatted. `blockReason` and `error` arrive already-worded from the update hook, and are shown as
-// they come. One reason is shown in the operator's language: a radio that has not confirmed its
-// unkey (the backend's UPDATE_UNKEY_OWED), known by its English. It is too long for the button, so
-// the button wears the unkey warning's own headline and the sentence is a sticky notice, which keeps
+// they come. One reason is shown in the operator's language: Nexus does not know yet that the radio
+// stopped transmitting (the backend's UPDATE_UNKEY_OWED), known by its English. It is too long for
+// the button, so the button asks it in a few words, no longer than its Install label (a wider banner
+// reached the docks' Esc/Stop), and the sentence is a sticky notice, which keeps
 // off every stop control (Toasts.tsx). ⛔ Not a line of this banner's: a taller banner stood over the
 // RTTY, PSK and JTTY docks' Esc/Stop at 1366×768, while the radio may still be on the air.
 
@@ -39,7 +40,7 @@ export function UpdateBanner({ update }: { update: SelfUpdate }) {
   const [confirmed, setConfirmed] = useState(false)
   const unkeyOwed = blockReason === EN['update.unkeyOwed']
   const why = unkeyOwed ? t('update.unkeyOwed') : blockReason
-  const whyLabel = unkeyOwed ? t('shell.lane.audio.unkeyUnconfirmed') : blockReason
+  const whyLabel = unkeyOwed ? t('update.mayBeOnAir') : blockReason
   const notice = phase === 'ready' && unkeyOwed ? why : null
   useEffect(() => {
     if (!notice) return

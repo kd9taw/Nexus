@@ -58165,10 +58165,10 @@ fn update_keyed(eng: &Engine) -> bool {
 /// own deadline, a CW word on the rig's keyer, the rig keyed at the radio). A tune carrier is named
 /// as such.
 ///
-/// And a radio Nexus keyed that has not confirmed its unkey ([`Engine::unkey_owed`]), with nothing
-/// of Nexus's holding the key: it may still be on the air, and the installer would end the unkeys
-/// Nexus goes on sending. Held until the radio confirms or Nexus restarts (operator decision). Here
-/// only a read: no unkey is sent or withheld for it.
+/// And anything Nexus keyed or set going that is not known to have stopped
+/// ([`Engine::unkey_owed`]), with nothing of Nexus's holding the key: it may still be on the air, and
+/// the installer would end the unkeys Nexus goes on sending. Held until it is known, or Nexus
+/// restarts (operator decision). Here only a read: no unkey is sent or withheld for it.
 ///
 /// And Test CAT's port hold while a stop is owed ([`update_stops_awaited`]): the radio loop sends
 /// no stop while the prober has the port, so the update waits for the test to end, and the button
@@ -58218,14 +58218,15 @@ const UPDATE_UNKEY_WAIT: std::time::Duration = std::time::Duration::from_millis(
 /// The hand-off's reason when a stop it keeps has not gone to the radio by its deadline.
 const UPDATE_STOP_NOT_SENT: &str = "A stop has not gone to the radio yet — try again in a moment";
 
-/// The update's reason while a radio Nexus keyed has not confirmed its unkey
-/// ([`Engine::unkey_owed`]), in the words of the unkey warning, and the way past it when that radio
-/// can no longer answer. The update banner shows it in the operator's language: the catalogues'
-/// `update.unkeyOwed`, whose English is this text.
-const UPDATE_UNKEY_OWED: &str = "The radio has not confirmed it stopped transmitting. If it is \
-                                 still on the air, unkey it at the radio. The update waits until \
-                                 the radio confirms it. If it cannot (it is switched off, or \
-                                 Nexus has no link to it any more), restart Nexus, then install.";
+/// The update's reason while Nexus does not know that everything it set going has left the air
+/// ([`Engine::unkey_owed`]: a radio, a CW key line or keyer, a voice memory, a tuner), and the way
+/// past it when it cannot find out. The update banner shows it in the operator's language: the
+/// catalogues' `update.unkeyOwed`, whose English is this text.
+const UPDATE_UNKEY_OWED: &str = "Nexus does not know yet that the radio has stopped transmitting. \
+                                 If it is still on the air, stop it at the radio. The update waits \
+                                 until Nexus knows. If it cannot find out (the radio is switched \
+                                 off, or Nexus has no link to it any more), restart Nexus, then \
+                                 install.";
 
 /// The hand-off's reason when Test CAT holds the radio's port and a stop is owed: the radio loop
 /// sends no stop while the prober has the port, so the update waits for the test to end.
