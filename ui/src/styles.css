@@ -5057,9 +5057,7 @@ body.resizing-row {
   padding: 2px var(--space-2);
   background: var(--bg-elev);
   border-top: 1px solid var(--border);
-  font-size: calc(9px * var(--text-scale));
   line-height: 1.35;
-  color: var(--text-faint);
 }
 .map-keys > .map-legend {
   display: contents;
