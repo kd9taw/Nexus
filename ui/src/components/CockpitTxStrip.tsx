@@ -59,7 +59,8 @@ export interface CockpitTxStripProps {
    *  screen does, which stop-line.test.tsx renders and checks. */
   alarm?: ReactNode
   /** Whether `alarm` has words to show (`useTxAlarmUp`). Read only beside bars and a readout under 1600 px (Phone), where the
-   *  line cannot hold the meters, the readout and an alarm's words at once: the readout gives way while it is true. */
+   *  line cannot hold the meters, the readout and an alarm's words at once: the readout gives way while it is true. A screen that does not say keeps
+   *  the alarm its room. */
   alarmUp?: boolean
   /** A SCREEN'S OWN TRANSMIT-PATH SETTINGS, in a board frame (Phone's VOX and Split, CW's Split): the controls that
    *  change what keys the rig or where it transmits, which a board may never place, so they stand in the strip
@@ -114,7 +115,7 @@ const ALARM_IDLE = { '--txstrip-alarm-grow': 0, '--txstrip-alarm-floor': '0px' }
  * the header's did: in RTTY and SSTV the latch is a STOP (set_tx_enabled(false) arms the mode's
  * abort) and must stay a button through their overs, which `radio.transmitting` never marks.
  */
-export function CockpitTxStrip({ radio, onSetTxEnabled, onTune, onAtuTune, onAtuBypass, onStopTx, hold, meters, needleMeters = false, metersPane, tuneNote, tuneHint, alarm, alarmUp = false, extras, readout, readoutHoldsAlarm = false, tail, lead, atuAlways = false, tuneAlways = false }: CockpitTxStripProps) {
+export function CockpitTxStrip({ radio, onSetTxEnabled, onTune, onAtuTune, onAtuBypass, onStopTx, hold, meters, needleMeters = false, metersPane, tuneNote, tuneHint, alarm, alarmUp = true, extras, readout, readoutHoldsAlarm = false, tail, lead, atuAlways = false, tuneAlways = false }: CockpitTxStripProps) {
   const onAir = isOnAir(radio)
   const needle = useTxMeterStyle() === 'needle' && needleMeters
   // Bars beside a readout of what goes out (Phone's frame strip): no meter goes under its words

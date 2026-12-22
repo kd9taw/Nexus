@@ -309,6 +309,13 @@ describe('beside Phone’s meters and readout, the cell makes room for an alarm�
     expect(readout().contains('cockpit-txstrip-readout-yields')).toBe(true)
   })
 
+  it('…and keeps its room on a screen that does not say whether an alarm is up', () => {
+    document.documentElement.setAttribute('data-viewport', 'md')
+    const { radio } = snapWith()
+    render(<CockpitTxStrip radio={radio} onStopTx={() => {}} readout="14.285" meters={<span>PO</span>} alarm={<TxAlarmBanner />} />)
+    expect(document.querySelector<HTMLElement>('.cockpit-txstrip')!.style.getPropertyValue('--txstrip-alarm-floor')).toBe('')
+  })
+
   it('…and with no alarm it stands in the same place, its room and its floor with the readout', () => {
     const { el, order } = strip('md')
     expect(order[1]).toBe('ch-txalarm')
