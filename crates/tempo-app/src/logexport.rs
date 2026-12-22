@@ -132,6 +132,25 @@ pub fn export_logbook(
     export_written(from, export_of(kind, other_logger), EXPORT_WAIT)
 }
 
+/// The whole log as the backup that loads back into Nexus — [`export_logbook`]'s ADIF with no
+/// bounds — and how many contacts it holds: what the automatic log copy writes
+/// ([`crate::logcopy`]).
+pub fn export_backup(from: &Source) -> Result<(Exported, u64), String> {
+    let mut e = Export::new(ExportKind::Adif {
+        from: None,
+        to: None,
+    });
+    let mut contacts = 0;
+    let lacking = pass(from, EXPORT_WAIT, &mut |r| {
+        contacts += 1;
+        match from.as_written(r) {
+            Some(written) => e.add(&written),
+            None => e.add(r),
+        }
+    })?;
+    Ok((Exported::of(e, &lacking), contacts))
+}
+
 /// The export range the Logbook's two date boxes give: `from` and `to` are `"YYYY-MM-DD"` UTC
 /// dates, `from` the start of its day and `to` the end of its own (both inclusive). Absent or
 /// empty = unbounded on that side. A malformed date is an ERROR, never silently ignored: dropping
@@ -234,6 +253,17 @@ pub struct Exported {
     pub held: usize,
 }
 
+impl Exported {
+    /// The file `e` wrote, which lacks `lacking`.
+    fn of(e: Export, lacking: &Standing) -> Exported {
+        Exported {
+            text: e.finish(),
+            saving: lacking.pending + lacking.retryable,
+            held: lacking.refused,
+        }
+    }
+}
+
 /// The export `kind`, waiting at most `wait` for this process's changes to reach the store —
 /// what a test shortens.
 pub(crate) fn export_waiting(
@@ -259,11 +289,7 @@ fn export_written(from: &Source, mut e: Export, wait: Duration) -> Result<Export
         Some(written) => e.add(&written),
         None => e.add(r),
     })?;
-    Ok(Exported {
-        text: e.finish(),
-        saving: lacking.pending + lacking.retryable,
-        held: lacking.refused,
-    })
+    Ok(Exported::of(e, &lacking))
 }
 
 /// Every record of the log, whole and in log order, through `take`, once this process's changes

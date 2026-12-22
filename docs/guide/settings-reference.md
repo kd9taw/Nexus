@@ -2154,6 +2154,19 @@ how long, 90 days by default. After that the copy is removed, a little at a time
 in the background, when Nexus starts. The old and new values of every edit are
 kept for good whatever this says; `0` keeps deleted contacts for good too.
 
+### Automatic log copy
+
+**Keep a copy of the log in a folder** — off by default. Nexus keeps your whole log as one
+ADIF file in the folder you choose. Pick a folder that Google Drive, OneDrive, Dropbox or a
+NAS already syncs and the copy is there too; Nexus itself signs in to nothing. How it works,
+and how to load a copy back, is in [Logbook](logbook-qsl.md#keep-a-copy-in-a-synced-folder).
+
+- **Choose folder…** — picks the folder and makes the first copy. Only at the station's own
+  computer, never through Remote. Nexus's own data folder is refused.
+- **Copy now** — makes a copy at once.
+- The line under the buttons says when the last good copy was made, how many contacts it
+  holds and its file name. If the newest copy failed, a second line says why.
+
 ### Callbook lookups
 
 What fills in a station's name, QTH, grid and state when you look a call up or
