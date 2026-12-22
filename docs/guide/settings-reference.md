@@ -1098,7 +1098,8 @@ signal lives here, not with the radio.
 - **Repeater shift** (FM only) — simplex / plus / minus. "Offset is the band
   standard (2 m 600 k, 70 cm 5 M…)."
 - **CTCSS (PL) tone** (FM only) — the repeater access tone, off or a standard EIA
-  tone.
+  tone. Off also switches off a tone you set by hand at the radio, when Nexus next
+  puts it on an FM channel; see [Work FM and repeaters](phone.md#work-fm-and-repeaters).
 
 **Microphone**
 

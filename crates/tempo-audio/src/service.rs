@@ -14771,16 +14771,31 @@ impl RadioLoop {
                 // through Hamlib) is asked about it, and sent the repeater, only while the station
                 // is not keyed: the switch is one more line than the radio ever got mid-over, so
                 // the whole push stays pending until the unkey. Nexus's own daemons use `C` alone.
+                //
+                // ⛔ And on EVERY radio nothing of the push goes out while an unkey is owed: the
+                // radio refused the last one, so `rig.keyed` stands with nothing of Nexus's holding
+                // the key (`can_retune` has ruled out an over and a tune), and the idle self-heal
+                // sends it again further down this tick. Each line here waits for its answer first.
                 let tone_switch = self.rigctld_proc.as_ref().is_none_or(CatDaemon::is_hamlib)
                     && rig.tone_switch_possible();
-                if self.last_fm.as_ref() != Some(&fm) && !(tone_switch && self.station_keyed(now)) {
-                    // Not known = not booked below: the tone may not be on.
-                    let tone_known = !tone_switch || rig.learn_tone_switch();
+                let unkey_owed = rig.keyed && !self.manual_ptt_applied;
+                let held = unkey_owed || (tone_switch && self.station_keyed(now));
+                let push = self.last_fm.as_ref() != Some(&fm);
+                if (push || rig.tone_dropped()) && !held {
                     // The tone the radio had from Nexus before this push: none known on the first
                     // push of an FM stretch, which is the hold whose split (and its TX-mode write)
                     // is still to come.
                     let tone_was = self.last_fm.as_ref().map(|f| f.2);
-                    if rig.set_fm_repeater(&fm.0, fm.1, fm.2) && tone_known {
+                    let taken = if push {
+                        // Not known = not booked below: the tone may not be on.
+                        let tone_known = !tone_switch || rig.learn_tone_switch();
+                        rig.set_fm_repeater(&fm.0, fm.1, fm.2) && tone_known
+                    } else {
+                        // The same repeater settings on another dial, on the radio that drops its
+                        // tone there: the switch alone.
+                        rig.switch_tone_on_again()
+                    };
+                    if taken {
                         // A tone CHANGED with a satellite split already standing: the split's
                         // TX-mode write is not sent again for it, so on some radios the uplink
                         // VFO keeps the old tone. The engine decides whether that is so here, and
@@ -14801,6 +14816,7 @@ impl RadioLoop {
                             // Give up on THIS config so the loop stops re-sending it, and
                             // say why once — a dropped CTCSS is inaudible from here.
                             self.last_fm = Some(fm);
+                            rig.give_up_dropped_tone();
                             let ok = self.cat_ok;
                             let mut eng = engine_lock(engine);
                             eng.set_cat_status(

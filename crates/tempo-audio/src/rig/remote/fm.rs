@@ -168,6 +168,8 @@ impl Rig {
             let retone = before.tone_tenths != target.tone_tenths;
             let on = target.tone_tenths > 0;
             let apart = self.tone_switch == Some(true);
+            // Not known to be on until the whole configuration is read back, below.
+            self.tone_switched(false);
             let changes = [
                 (
                     before.shift != target.shift,
@@ -220,6 +222,7 @@ impl Rig {
                 return Err(Reason::HardwareUnconfirmed);
             }
             self.remote_require_idle(permission)?;
+            self.tone_switched(on);
             Ok(Readback {
                 position,
                 sampled_at,

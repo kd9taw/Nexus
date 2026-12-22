@@ -969,6 +969,13 @@ pub struct Rig {
     /// Whether this radio's repeater tone is switched by `U TONE`, apart from its frequency
     /// ([`Self::learn_tone_switch`]). `None` = not known yet.
     tone_switch: Option<bool>,
+    /// This radio switches its tone off when its frequency is written
+    /// ([`crate::baud_ladder::tone_dropped_by_dial`]); learned with `tone_switch`.
+    tone_drops: bool,
+    /// Nexus's last repeater push switched the tone on, by `U TONE 1`.
+    tone_on: bool,
+    /// …and a dial written since has switched it off again ([`Self::tone_dropped`]).
+    tone_dropped: bool,
     /// This link reads the speech compressor's level as Icom's `14 0E` byte over 255, one of
     /// eleven steps (#633; [`crate::civ::commands::comp_level_from_read`]), so every `l COMP` it
     /// reads is turned into the step there ([`Self::level_as_read`]). Set where the link is opened.
@@ -1283,6 +1290,9 @@ impl Rig {
             never_send: &[],
             hamlib_model: 0,
             tone_switch: None,
+            tone_drops: false,
+            tone_on: false,
+            tone_dropped: false,
             comp_level_in_civ_steps: false,
             #[cfg(test)]
             before_remote_write: None,
@@ -2677,6 +2687,7 @@ impl Rig {
         self.split_confirmed = None;
         let reply = self.command_permitted(&freq_line(hz), None, permission)?;
         if reply_ok(&reply) || (permission.is_none() && reply.is_empty()) {
+            self.tone_dropped |= self.tone_drops && self.tone_on;
             Ok(())
         } else {
             Err(rprt_error("freq", &reply))
@@ -2824,7 +2835,31 @@ impl Rig {
             // Never `C 0` here: it sends an Icom 0.0 Hz and a Kenwood a number past its list.
             self.cat(&func_line("TONE", 0)).is_ok()
         };
+        self.tone_switched(tone_ok && tone_hz > 0.0);
         shift_ok && offset_ok && tone_ok
+    }
+
+    /// A repeater was just written, and its tone switched on by `U TONE 1` or not (`on`).
+    fn tone_switched(&mut self, on: bool) {
+        self.tone_on = on && self.tone_switch == Some(true);
+        self.tone_dropped = false;
+    }
+
+    /// Has a dial written since the repeater switched its tone off, on a radio that does that? The
+    /// repeater itself still stands, so only the switch is due ([`Self::switch_tone_on_again`]).
+    pub fn tone_dropped(&self) -> bool {
+        self.tone_dropped
+    }
+
+    /// Switch on again a tone the dial switched off. `false` = not taken, so it is still due.
+    pub fn switch_tone_on_again(&mut self) -> bool {
+        self.tone_dropped = self.cat(&func_line("TONE", 1)).is_err();
+        !self.tone_dropped
+    }
+
+    /// Stop asking for it: the radio did not take it. The next dial change asks again.
+    pub fn give_up_dropped_tone(&mut self) {
+        self.tone_dropped = false;
     }
 
     /// May this radio's tone be switched by `U TONE`: known to be, or not asked yet and an Icom, a
@@ -2836,16 +2871,22 @@ impl Rig {
 
     /// Ask the radio, once per connection, whether its tone is switched apart from its frequency
     /// ([`crate::baud_ladder::tone_switched_apart`]), for [`Self::set_fm_repeater`] and the Remote
-    /// one. `false` = nothing answered, so it is still not known; a radio that cannot be one is
-    /// never asked.
+    /// one. `false` = not answered, or only in part, so it is still not known; a radio that cannot
+    /// be one is never asked.
     pub(crate) fn learn_tone_switch(&mut self) -> bool {
         if self.tone_switch.is_none() && self.tone_switch_possible() {
-            self.tone_switch = self
-                .command_multiline("\\dump_caps\n")
-                .ok()
-                .map(|dump| crate::baud_ladder::tone_switched_apart(&dump));
-            // A shared server that never answers this (it need not be Hamlib's) is sent `C` as before.
-            return self.tone_switch.is_some() || self.hamlib_model == 2;
+            let Ok(dump) = self.command_multiline("\\dump_caps\n") else {
+                // A shared server that never answers this (it need not be Hamlib's) is sent `C` as
+                // before.
+                return self.hamlib_model == 2;
+            };
+            self.tone_switch = crate::baud_ladder::tone_switched_apart(&dump);
+            self.tone_drops = crate::baud_ladder::tone_dropped_by_dial(&dump);
+            if self.tone_switch.is_none() {
+                // The rest of a list cut short may still be on its way: never the next answer.
+                self.drop_connection();
+            }
+            return self.tone_switch.is_some();
         }
         true
     }

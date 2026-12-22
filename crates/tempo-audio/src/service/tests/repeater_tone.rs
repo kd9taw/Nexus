@@ -7,6 +7,10 @@
 //! past the end of the radio's list (Kenwood). Read in Hamlib 4.7.1: `icom_set_ctcss_tone`,
 //! `kenwood_set_ctcss_tone_tn`, `newcat_set_ctcss_tone`, `ft857_set_ctcss_tone`. That a real Icom
 //! refuses the 0.0 Hz is an assumption of the radio below, not a reading.
+//!
+//! One radio also switches its tone off by itself when its frequency is written: the IC-705, by the
+//! comment in `icom_set_freq` ("IC-705 as of 2024-02-01 turn off TONE on freq change"). The radio
+//! below does so when its capability list is the IC-705's.
 
 use super::*;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -16,6 +20,9 @@ const IC705: &str = "Caps dump for model: 3085\nModel name:\tIC-705\nMfg name:\t
     Can get VFO:\tN\n\
     Set functions: NB COMP VOX TONE TSQL SBKIN FBKIN ANF NR MON MN LOCK RIT SCOPE TUNER XIT \
     TRANSCEIVE SPECTRUM SPECTRUM_HOLD SEND_MORSE SEND_VOICE_MEM OVF_STATUS \n";
+const IC7100: &str = "Caps dump for model: 3070\nModel name:\tIC-7100\nMfg name:\tIcom\n\
+    Can get VFO:\tN\n\
+    Set functions: NB COMP VOX TONE TSQL FBKIN ANF NR MN LOCK VSC AFC SCOPE RESUME TUNER \n";
 const TS2000: &str = "Caps dump for model: 2014\nModel name:\tTS-2000\nMfg name:\tKenwood\n\
     Can get VFO:\tN\n\
     Set functions: NB COMP VOX TONE TSQL FBKIN ANF NR MON LOCK BC RIT TUNER XIT BC2 \n";
@@ -51,10 +58,11 @@ struct Heard {
 }
 
 /// A radio behind a `rigctld`: keeps what it is told, and answers `RPRT -9` to a line starting with
-/// `refuse`. A `caps` of "" never answers `\dump_caps`.
+/// `refuse`. A `caps` of "" never answers `\dump_caps`; `cut` stops the list ahead of its functions.
 struct Radio {
     heard: Arc<Mutex<Heard>>,
     refuse: Arc<Mutex<Option<&'static str>>>,
+    cut: Arc<AtomicBool>,
     ptt: Arc<AtomicBool>,
     addr: String,
 }
@@ -66,10 +74,13 @@ fn radio(takes: Takes, caps: &'static str) -> Radio {
     let r = Radio {
         heard: Arc::default(),
         refuse: Arc::default(),
+        cut: Arc::default(),
         ptt: Arc::default(),
         addr,
     };
     let (heard, refuse, ptt) = (r.heard.clone(), r.refuse.clone(), r.ptt.clone());
+    let cut = r.cut.clone();
+    let drops_tone = caps.contains("model: 3085\n");
     std::thread::spawn(move || {
         let (mut dial, mut mode) = (145_310_000u64, "FM".to_string());
         for stream in listener.incoming() {
@@ -87,12 +98,16 @@ fn radio(takes: Takes, caps: &'static str) -> Radio {
                     _ if refuse.lock().unwrap().is_some_and(|r| l.starts_with(r)) => {
                         "RPRT -9\n".to_string()
                     }
+                    ("\\dump_caps", _) if cut.load(Ordering::SeqCst) => {
+                        caps.split("Set functions:").next().unwrap().to_string()
+                    }
                     ("\\dump_caps", _) => caps.to_string(),
                     ("f", _) => format!("{dial}\n"),
                     ("m", _) => format!("{mode}\n15000\n"),
                     ("t", _) => format!("{}\n", u8::from(ptt.load(Ordering::SeqCst))),
                     ("F", hz) => {
                         dial = hz.parse().unwrap();
+                        h.tone_on &= !drops_tone;
                         ok
                     }
                     ("M", m) => {
@@ -173,6 +188,11 @@ impl Scene {
         let mut e = self.engine.lock().unwrap();
         e.repeater_tune(145.310, "minus", 600_000, 103.5).unwrap();
     }
+    /// Another repeater, with the shift, the offset and the tone of the first one.
+    fn next_repeater_with_the_same_tone(&mut self) {
+        let mut e = self.engine.lock().unwrap();
+        e.repeater_tune(145.330, "minus", 600_000, 103.5).unwrap();
+    }
     fn channel_without_a_tone(&mut self) {
         self.engine.lock().unwrap().sstv_tune(145.800, "2m", "FM");
     }
@@ -194,6 +214,33 @@ impl Scene {
                 )
                 .unwrap();
         }
+    }
+    /// An over has ended and the radio refused its unkey once: Nexus owes it another.
+    fn owe_an_unkey(&mut self) {
+        self.rig.ptt(true).unwrap();
+        self.refuse(Some("T 0"));
+        assert!(self.rig.ptt(false).is_err());
+        self.refuse(None);
+        assert!(self.rig.keyed, "scene: the unkey is owed");
+    }
+    fn refuse(&self, line: Option<&'static str>) {
+        *self.radio.refuse.lock().unwrap() = line;
+    }
+    /// Everything of a repeater push sent since `from` and ahead of the next unkey: the capability
+    /// question, shift, offset, tone and switch.
+    fn pushed_before_the_unkey(&self, from: usize) -> Vec<String> {
+        let h = self.radio.heard.lock().unwrap();
+        let lines = &h.lines[from..];
+        let unkey = lines.iter().position(|l| l == "T 0");
+        lines[..unkey.expect("the unkey was sent again")]
+            .iter()
+            .filter(|l| {
+                ["\\dump_caps", "R ", "O ", "C ", "U TONE"]
+                    .iter()
+                    .any(|p| l.starts_with(p))
+            })
+            .cloned()
+            .collect()
     }
     fn mark(&self) -> usize {
         self.radio.heard.lock().unwrap().lines.len()
@@ -385,4 +432,175 @@ fn nothing_about_the_tone_is_sent_while_the_operator_transmits() {
     s.state.rig_keyed = false;
     s.steps(4);
     assert_eq!(s.tone(), Some(1035));
+}
+
+/// ⛔ An unkey the radio refused goes out again before anything of a repeater push does, on every
+/// radio: a push is up to five lines, each waiting for its answer, with the transmitter still up.
+/// The repeater follows once the radio has taken the unkey.
+#[test]
+fn an_owed_unkey_goes_out_before_any_of_a_repeater_push() {
+    for (model, takes, caps) in [
+        (3085, Takes::Icom, IC705),
+        (2014, Takes::Kenwood, TS2000),
+        (2, Takes::Icom, IC705),
+        (1035, Takes::Both, FT991),
+    ] {
+        // The first FM channel of the connection (its question still to come), and a later one.
+        for asked in [false, true] {
+            let mut s = Scene::new(model, takes, caps);
+            if asked {
+                s.steps(4);
+                s.channel_without_a_tone();
+                s.steps(4);
+                s.repeater();
+            }
+            s.owe_an_unkey();
+            let mark = s.mark();
+            s.steps(1);
+            assert_eq!(
+                s.pushed_before_the_unkey(mark),
+                Vec::<String>::new(),
+                "model {model}, asked before: {asked}"
+            );
+            assert!(!s.rig.keyed, "model {model}: the radio took it");
+            s.steps(4);
+            assert_eq!(
+                s.tone(),
+                Some(1035),
+                "model {model}, asked before: {asked}: the repeater follows"
+            );
+        }
+    }
+}
+
+/// ⛔ The same from the app's PTT: another repeater picked while it is held, let go, and the radio
+/// refuses that unkey, tick after tick. Not one line of the push goes out until it is taken.
+#[test]
+fn a_repeater_picked_under_the_app_s_ptt_waits_for_an_unkey_the_radio_refuses() {
+    let mut s = Scene::new(3085, Takes::Icom, IC705);
+    s.engine.lock().unwrap().set_tx_enabled(true);
+    s.steps(4);
+    s.engine.lock().unwrap().set_ptt(true);
+    s.steps(2);
+    assert!(s.rig.keyed, "scene: keyed");
+    let mark = s.mark();
+    {
+        let mut e = s.engine.lock().unwrap();
+        e.repeater_tune(146.940, "plus", 600_000, 88.5).unwrap();
+    }
+    s.steps(2);
+    s.refuse(Some("T 0"));
+    s.engine.lock().unwrap().set_ptt(false);
+    s.steps(5);
+    assert!(s.rig.keyed, "scene: refused every time");
+    assert_eq!(s.sent(mark), Vec::<String>::new(), "the unkey is owed");
+    s.refuse(None);
+    s.steps(1);
+    assert!(!s.rig.keyed, "taken on the next tick");
+    assert_eq!(s.sent(mark), Vec::<String>::new(), "the unkey went first");
+    s.steps(2);
+    assert_eq!(s.sent(mark), ["R +", "O 600000", "C 885", "U TONE 1"]);
+    assert_eq!(s.tone(), Some(885));
+}
+
+/// Control: under the app's PTT with no unkey owed, a Yaesu is sent a repeater picked mid-over at
+/// once, as it always was.
+#[test]
+fn a_yaesu_is_sent_a_repeater_picked_under_the_app_s_ptt_as_it_always_was() {
+    let mut s = Scene::new(1035, Takes::Both, FT991);
+    s.engine.lock().unwrap().set_tx_enabled(true);
+    s.steps(4);
+    s.engine.lock().unwrap().set_ptt(true);
+    s.steps(2);
+    assert!(s.rig.keyed, "scene: keyed");
+    let mark = s.mark();
+    {
+        let mut e = s.engine.lock().unwrap();
+        e.repeater_tune(146.940, "plus", 600_000, 88.5).unwrap();
+    }
+    s.steps(2);
+    assert_eq!(s.sent(mark), ["R +", "O 600000", "C 885"]);
+}
+
+/// ⭐ An IC-705 switches its tone off when its frequency is written, so the next repeater with the
+/// same shift, offset and tone, which is no new push, has it switched on again: the switch alone,
+/// once a dial change. Every other radio keeps its tone and is sent nothing.
+#[test]
+fn the_tone_is_switched_on_again_after_a_dial_change_on_the_radio_that_drops_it() {
+    for (what, model, takes, caps, resent) in [
+        ("IC-705", 3085, Takes::Icom, IC705, true),
+        ("IC-705 behind NET rigctl", 2, Takes::Icom, IC705, true),
+        ("IC-7100", 3070, Takes::Icom, IC7100, false),
+        ("TS-2000", 2014, Takes::Kenwood, TS2000, false),
+        ("FT-991", 1035, Takes::Both, FT991, false),
+    ] {
+        let mut s = Scene::new(model, takes, caps);
+        s.steps(4);
+        let mark = s.mark();
+        s.next_repeater_with_the_same_tone();
+        s.steps(4);
+        let on_again: &[&str] = if resent { &["U TONE 1"] } else { &[] };
+        assert_eq!(s.sent(mark), on_again, "{what}: the next repeater");
+        assert_eq!(s.tone(), Some(1035), "{what}: the tone is on");
+
+        // A channel with no tone has nothing to switch on again, on whatever dial.
+        s.channel_without_a_tone();
+        s.steps(4);
+        let mark = s.mark();
+        s.engine.lock().unwrap().sstv_tune(144.500, "2m", "FM");
+        s.steps(4);
+        let h = s.radio.heard.lock().unwrap();
+        assert!(h.lines[mark..].contains(&"F 144500000".into()), "{what}");
+        drop(h);
+        assert_eq!(s.sent(mark), Vec::<String>::new(), "{what}: no tone");
+    }
+}
+
+/// ⛔ The tone switched on again waits behind an owed unkey as the push does.
+#[test]
+fn the_tone_switched_on_again_waits_for_an_owed_unkey() {
+    let mut s = Scene::new(3085, Takes::Icom, IC705);
+    s.steps(4);
+    s.next_repeater_with_the_same_tone();
+    s.owe_an_unkey();
+    let mark = s.mark();
+    s.steps(1);
+    assert_eq!(s.pushed_before_the_unkey(mark), Vec::<String>::new());
+    s.steps(2);
+    assert_eq!(s.sent(mark), ["U TONE 1"]);
+    assert_eq!(s.tone(), Some(1035));
+}
+
+/// Refused, the tone switched on again is retried to the same limit as a push, and then said.
+#[test]
+fn a_tone_the_radio_will_not_switch_on_again_is_retried_and_said() {
+    let mut s = Scene::new(3085, Takes::Icom, IC705);
+    s.steps(4);
+    let mark = s.mark();
+    s.refuse(Some("U TONE"));
+    s.next_repeater_with_the_same_tone();
+    s.steps(10);
+    assert_eq!(s.sent(mark), ["U TONE 1"; FM_PUSH_MISS_LIMIT as usize]);
+    assert!(
+        s.cat_detail().contains("repeater shift/offset/tone"),
+        "{}",
+        s.cat_detail()
+    );
+}
+
+/// A capability list cut short ahead of its functions line has not answered, also from a shared
+/// server: the question is asked again, and the tone goes on.
+#[test]
+fn a_capability_list_cut_short_is_asked_again() {
+    for model in [3085, 2] {
+        let mut s = Scene::new(model, Takes::Icom, IC705);
+        s.radio.cut.store(true, Ordering::SeqCst);
+        s.steps(1);
+        assert_eq!(s.asked_caps(), 1, "scene, model {model}: asked");
+        assert_eq!(s.tone(), None, "scene, model {model}: cut short");
+        s.radio.cut.store(false, Ordering::SeqCst);
+        s.steps(4);
+        assert_eq!(s.tone(), Some(1035), "model {model}");
+        assert_eq!(s.asked_caps(), 2, "model {model}: and no more after that");
+    }
 }

@@ -358,5 +358,21 @@ fn remote_fm_switches_the_tone_on_and_off_on_a_radio_with_a_switch_of_its_own() 
             "{tone_hz} Hz, was {before:?}: {:?}",
             receipt.outcome()
         );
+
+        // This radio (an IC-705) drops its tone on a frequency change, so the shack's next dial
+        // switches a tone picked from Remote on again, and only that.
+        let sent = writes(&peer).len();
+        engine_lock(&s.engine).set_frequency(145.550, "2m", "FM");
+        s.step();
+        let since: Vec<String> = writes(&peer)[sent..]
+            .iter()
+            .filter(|l| !l.starts_with("M "))
+            .cloned()
+            .collect();
+        let mut want = vec!["F 145550000"];
+        if tone_hz > 0.0 {
+            want.push("U TONE 1");
+        }
+        assert_eq!(since, want, "{tone_hz} Hz, was {before:?}: the next dial");
     }
 }
