@@ -12461,6 +12461,9 @@ export const RU: PartialCatalog = {
   "layout.board.simple.phone.title": "Простой: споты, недавние связи и связь под однострочной панелью радио. Всё остальное включается одной галочкой в Панелях.",
   "simple.speed.slower": "Медленнее на 1 сл/мин",
   "simple.speed.faster": "Быстрее на 1 сл/мин",
+  // Support Nexus
+  "support.menu": "Поддержать Nexus…",
+  "support.title": "Открывает страницу пожертвований PayPal в браузере",
   // Report a problem
   "report.menu": "Сообщить о проблеме…",
   "report.settings.button": "Сообщить о проблеме…",

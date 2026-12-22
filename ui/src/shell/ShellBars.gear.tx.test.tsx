@@ -91,6 +91,26 @@ describe('the gear while transmitting', () => {
     }
   })
 
+  it('folded, on the air: the menu keeps its order, the settings first and Support Nexus above Report last, and Support only opens the browser', async () => {
+    forceFit.level = 1
+    const tx = txSpies()
+    render(<ChromeBars view="phone" radio={ON_AIR} onOpenSettings={vi.fn()} onOpenWelcome={vi.fn()} onOpenWalk={vi.fn()} onOpenReport={vi.fn()} {...tx} />)
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Help' }), { button: 0, ctrlKey: false, pointerType: 'mouse' })
+    const items = await screen.findAllByRole('menuitem')
+    expect(items[0].textContent).toMatch(/settings/i)
+    expect(items.slice(1).map((i) => i.textContent)).toEqual(['Welcome', 'Getting started', 'Your first FT8 contact', 'Support Nexus…', 'Report a problem…'])
+    // The meter's poll is frozen across the press, so what is read is what the press did.
+    vi.useFakeTimers()
+    try {
+      invoke.mockClear()
+      await act(async () => { fireEvent.click(items[4]) })
+      expect(sent()).toEqual(['open_external_url'])
+      for (const [k, f] of Object.entries(tx)) expect(f, k).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('on a transmit row from md the gear leaves only past the timing\'s levels: at tight it is still a button', () => {
     document.documentElement.setAttribute('data-viewport', 'md')
     try {
