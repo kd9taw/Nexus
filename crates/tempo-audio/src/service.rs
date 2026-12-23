@@ -41,7 +41,7 @@ use crate::frames::RxRing;
 use crate::rig::tuning::{
     hamlib_mode_width, newcat_split_tx_write, passband_for, retune_passband, same_named_band,
 };
-use crate::rig::{FuncSet, PttMode, Rig, SerialLine, VfoAnswer};
+use crate::rig::{FuncSet, PttMode, RepeaterPush, Rig, SerialLine, VfoAnswer};
 use crate::rigctld_proc::RigctldProc;
 use crate::smeter_reader::{GateHold, LinkPace, SmeterReader};
 
@@ -5254,12 +5254,31 @@ const PTT_UNCONFIRMED_DROPPED: (AudioErrorKind, &str) = (
     "The radio didn't confirm PTT, so nothing was sent — check the CAT link to the radio.",
 );
 
+/// A repeater's shift, offset (Hz) and tone (Hz, 0 = none), as [`Engine::fm_repeater_config`] has them.
+type Fm = (String, i64, f32);
+
+/// Is there anything of a repeater in these: not simplex with no tone?
+fn is_a_repeater(fm: &Fm) -> bool {
+    fm.0 != "simplex" || fm.2 > 0.0
+}
+
+/// Where the repeater Nexus shows stands with the radio ([`RadioLoop::repeater_now`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RepeaterNow {
+    /// In the radio, or nothing Nexus can still put there: no key waits for it.
+    Settled,
+    /// Its shift, offset and tone, or the switch of a tone the dial dropped, are to be sent now.
+    Due,
+    /// They wait for something else to reach the radio first: the mode, the frequency, the link.
+    Waits,
+}
+
 /// The PTT line for a key that waits for the repeater's shift, offset and tone
 /// ([`RadioLoop::repeater_first`]), and for one dropped after [`KEY_WAIT_MAX`] of it: true of both.
 const REPEATER_NOT_TAKEN: (AudioErrorKind, &str) = (
     AudioErrorKind::Ptt,
     "Not transmitting: the radio has not taken the repeater's shift and tone yet. Nexus sends them \
-     as soon as the radio confirms it has stopped transmitting. A press that waits 10 seconds is \
+     again as soon as the radio answers and is not transmitting. A press that waits 10 seconds is \
      dropped. If the radio is still on the air, unkey it at the radio.",
 );
 
@@ -6053,11 +6072,25 @@ struct RadioLoop {
     /// shift/offset/CTCSS commands only fire on change, not every loop. `None` when not
     /// in FM. ⚠️ It is set from the rig's answer, never from the fact that the commands
     /// were sent: see the #319 note at the push site.
-    last_fm: Option<(String, i64, f32)>,
+    ///
+    /// ⚠️ Read through [`Self::repeater_now`], which alone says whether the radio holds a repeater.
+    /// Forgotten with the link it was said on ([`Self::forget_repeater`]).
+    last_fm: Option<Fm>,
     /// Consecutive refused pushes of the CURRENT repeater config. At
     /// [`FM_PUSH_MISS_LIMIT`] the loop gives up on it (and says so) rather than re-sending
     /// three commands every tick at a rig that has no repeater support to begin with.
     fm_push_misses: u8,
+    /// …and the config those are of: each has all of its tries.
+    fm_push_missed: Option<Fm>,
+    /// A config whose frequency the radio never took, and the dial it was read back on instead. A
+    /// repeater's shift and tone belong to its frequency, so it is not sent while the two stand.
+    fm_frequency_lost: Option<(Fm, u64)>,
+    /// The radio refused FM at the key now wanted: it is not tried again ahead of that key.
+    fm_mode_refused: bool,
+    /// The dial and the mode last given up on (`dial_giveup`, `mode_giveup`) were never answered,
+    /// by a radio that did not answer a read either: the link, not the radio's no.
+    dial_giveup_silent: bool,
+    mode_giveup_silent: bool,
     /// A partial Remote tune must not become an automatic native retry after
     /// a later dial poll changes band/mode/repeater policy. Reads and unkeying
     /// continue; a new explicit retune or confirmed Remote adoption clears it.
@@ -6464,6 +6497,8 @@ struct RadioLoop {
     /// `ensure_commanded` at the key sites, which sit in narrower scopes).
     cur_dial: u64,
     cur_md: String,
+    /// The repeater's shift, offset and tone, read with `cur_md`.
+    cur_fm: Fm,
     /// Is the operator in the CW SECTION this tick? Mirrored beside `cur_md` because the mode
     /// word stopped being able to answer it: the soundcard CW keyer now commands `PKTUSB` /
     /// `PKTLSB` (the DATA submode its audio needs to reach the modulator at all), which is
@@ -6649,8 +6684,8 @@ struct RadioLoop {
     /// (`radio_keyed_at_the_radio`), so the radio is not where the engine (and the licence
     /// gate) believe it is: `may_key` refuses every key of Nexus's own until it has taken them.
     retune_held: bool,
-    /// The repeater's shift, offset and tone, or the switch of a tone the dial dropped, are due and
-    /// the radio has not taken them ([`Self::repeater_first`]). Judged each tick after the push.
+    /// The radio does not hold the repeater Nexus shows ([`Self::repeater_now`]), as last judged:
+    /// each tick after the push, and again ahead of anything that may key.
     repeater_due: bool,
     /// The PTT line this loop put up for `retune_held` or `split_written_unread`, if any: said
     /// again only when its words change.
@@ -7221,6 +7256,11 @@ impl RadioLoop {
             voice_mem_unstopped: None,
             last_fm: None,
             fm_push_misses: 0,
+            fm_push_missed: None,
+            fm_frequency_lost: None,
+            fm_mode_refused: false,
+            dial_giveup_silent: false,
+            mode_giveup_silent: false,
             remote_retune_uncertain: false,
             #[cfg(feature = "serial")]
             winkeyer: None,
@@ -7337,6 +7377,7 @@ impl RadioLoop {
             knob_mode_refused: None,
             cur_dial: 0,
             cur_md: String::new(),
+            cur_fm: Fm::default(),
             cur_section_cw: false,
             cur_section_digital: false,
             fake_it_restore: None,
@@ -7883,6 +7924,7 @@ impl RadioLoop {
         self.mode_giveup = None;
         self.mode_fail_count = 0;
         self.mode_saw_reject = false;
+        self.forget_repeater();
         self.on_cat_link_back();
         // Made on the next tick with nothing keyed or asked to key (the receive poll): the walk
         // takes tens of milliseconds, and a press that waited for the radio goes first.
@@ -10686,6 +10728,11 @@ impl RadioLoop {
         if self.rig_asserted && !self.mode_adopted_unwritten {
             return;
         }
+        // FM refused ahead of this very key ([`Self::repeater_before_a_key`]), the dial written with
+        // it: again, the dial would drop the tone sent since.
+        if self.fm_mode_refused && mode_is_fm_family(&self.cur_md) {
+            return;
+        }
         // NEVER command during a deferred dual-radio switch: `rig` is still the OLD
         // radio and cur_dial/cur_md are the NEW radio's settings — asserting here is
         // exactly the cross-radio contamination the contended-switch test pins.
@@ -10705,7 +10752,11 @@ impl RadioLoop {
             !md.trim().is_empty() && (md != self.last_mode || self.mode_adopted_unwritten);
         if !md.trim().is_empty() {
             let width = hamlib_mode_width(&md, self.applied.rig_model, passband_for(&md));
-            match rig.set_mode(&md, width) {
+            let told = rig.set_mode(&md, width);
+            if let Err(e) = &told {
+                self.fm_mode_refused = mode_is_fm_family(&md) && self.as_good_as_refused(rig, e);
+            }
+            match told {
                 Ok(()) => {
                     self.last_mode = md;
                     self.rig_asserted = true;
@@ -11030,15 +11081,233 @@ impl RadioLoop {
         self.owns_the_radio() && !self.cat_key_waits && !self.repeater_first()
     }
 
-    /// ⛔ THE REPEATER GOES OUT BEFORE THE NEXT KEY. The dial moves while an unkey is owed and the
-    /// repeater's shift, offset and tone wait for it (the FM push), so a key let through in between
-    /// sent a whole over from the new dial with the last repeater's shift and tone. It waits as one
-    /// does for the S-meter's reader ([`Self::settle_smeter_reader`]: said at once, taken back by
-    /// letting go or any stop, dropped after [`KEY_WAIT_MAX`]) until the radio has taken the
-    /// repeater, or has refused it [`FM_PUSH_MISS_LIMIT`] times: a radio with no repeater commands
-    /// would otherwise never transmit in FM. Never under a transmission of ours in progress.
+    /// ⛔ THE REPEATER GOES OUT BEFORE THE NEXT KEY: while the radio does not hold the one Nexus shows
+    /// ([`Self::repeater_now`]) a key would send a whole over with the last one's shift and tone, or
+    /// with none. It waits as one does for the S-meter's reader ([`Self::settle_smeter_reader`]: said
+    /// at once, taken back by letting go or any stop, dropped after [`KEY_WAIT_MAX`]). Never under a
+    /// transmission of ours in progress.
     fn repeater_first(&self) -> bool {
         self.repeater_due && self.owns_the_radio() && !self.holds_tx() && !self.tuning_keyed
+    }
+
+    /// ⭐ THE ONE PLACE THAT SAYS WHETHER THE RADIO HOLDS THE REPEATER NEXUS SHOWS: `fm` on `dial` in
+    /// the mode `md`. It does when all of this is so:
+    ///
+    /// - the link in hand was told ([`Self::forget_repeater`]: a link opened again, or answering
+    ///   again, has been told nothing);
+    /// - FM was written on it, and no mode is still owed from the radio's knob: that one is written
+    ///   with the dial at the next key, and a dial write drops an IC-705's tone;
+    /// - the repeater's own frequency is in. Its shift and tone never go out on another one's dial;
+    /// - the radio took the shift, the offset and the tone, and no dial write has dropped it since.
+    ///
+    /// What the radio REFUSED holds nothing up, whichever of these it was: a radio that cannot be
+    /// told would otherwise never transmit in FM, and the CAT line says what it refused. What it did
+    /// not ANSWER is still to come, and does.
+    fn repeater_now(&self, rig: &Rig, dial: u64, md: &str, fm: &Fm) -> RepeaterNow {
+        use RepeaterNow::*;
+        if self.remote_retune_uncertain || !mode_is_fm_family(md) {
+            return Settled;
+        }
+        let given_up = self.mode_giveup.as_deref() == Some(md) && !self.mode_giveup_silent;
+        let mode_refused = self.fm_mode_refused || given_up;
+        let over_cat = matches!(rig.ptt_mode(), PttMode::Cat | PttMode::CatData);
+        if !self.rig_asserted {
+            // A radio that has answered nothing on this link, keyed by a line of its own: nothing
+            // would end the wait, and the CAT line says the link is down.
+            if self.cat_link_down() && !over_cat {
+                return Settled;
+            }
+            if !mode_refused {
+                return Waits;
+            }
+        }
+        if !mode_is_fm_family(&self.last_mode) && !mode_refused {
+            return Waits;
+        }
+        if dial != 0 && dial != self.last_dial {
+            let refused = self.dial_giveup == Some(dial) && !self.dial_giveup_silent;
+            return if refused { Settled } else { Waits };
+        }
+        let told = self.last_fm.as_ref() == Some(fm);
+        if !told && matches!(&self.fm_frequency_lost, Some((f, hz)) if f == fm && *hz == dial) {
+            return Settled;
+        }
+        if !told || rig.tone_dropped() {
+            return if self.cat_link_down() { Waits } else { Due };
+        }
+        if self.mode_adopted_unwritten && !mode_refused {
+            return Waits;
+        }
+        // Down since it was told: the radio may have been switched off and on. A key over CAT that
+        // finds it back does so ahead of the read that would have it told again.
+        if self.cat_link_down() && over_cat && is_a_repeater(fm) {
+            return Waits;
+        }
+        Settled
+    }
+
+    /// CAT is marked down because the radio stopped answering: nothing is sent but the read that
+    /// finds it again.
+    fn cat_link_down(&self) -> bool {
+        self.cat_ok == Some(false) && self.cat_down_link_fault
+    }
+
+    /// Another link, or the same one answering again: what the last one was told of a repeater
+    /// proves nothing about the radio now.
+    fn forget_repeater(&mut self) {
+        self.last_fm = None;
+        self.fm_push_misses = 0;
+        self.fm_push_missed = None;
+    }
+
+    /// A line answered with `e`: did the radio say no? One it never answers, while it answers the
+    /// next read, is as good as refused. One lost with the link is not: it is still to be told.
+    fn as_good_as_refused(&self, rig: &mut Rig, e: &std::io::Error) -> bool {
+        !crate::rig::not_answered(e) || rig.read_freq().is_ok()
+    }
+
+    /// The radio answers: a dial or a mode given up on in silence, and still wanted by a repeater, is
+    /// asked for again.
+    fn forgive_what_was_not_answered(&mut self) {
+        if !self.repeater_due {
+            return;
+        }
+        if std::mem::take(&mut self.dial_giveup_silent) {
+            self.dial_giveup = None;
+        }
+        if std::mem::take(&mut self.mode_giveup_silent) {
+            self.mode_giveup = None;
+        }
+    }
+
+    /// The repeater's part of what follows the dial and mode, once each time it is due
+    /// ([`Self::repeater_now`]). `true` = the radio took it.
+    fn push_repeater(&mut self, engine: &Arc<Mutex<Engine>>, rig: &mut Rig, now: f64) -> bool {
+        let fm = self.cur_fm.clone();
+        if self.repeater_now(rig, self.cur_dial, &self.cur_md, &fm) != RepeaterNow::Due {
+            return false;
+        }
+        // A radio whose tone is switched by a command of its own (an Icom or a Kenwood through
+        // Hamlib) is asked about it, and sent the repeater, only while the station is not keyed: the
+        // switch is one more line than the radio ever got mid-over, so the whole push stays pending
+        // until the unkey. Nexus's own daemons use `C` alone.
+        //
+        // ⛔ And on EVERY radio nothing of the push goes out while an unkey is owed: the radio refused
+        // the last one, so `rig.keyed` stands with nothing of Nexus's holding the key (the callers
+        // have ruled out an over and a tune), and the idle self-heal sends it again further down this
+        // tick. Each line here waits for its answer first.
+        let tone_switch = self.rigctld_proc.as_ref().is_none_or(CatDaemon::is_hamlib)
+            && rig.tone_switch_possible();
+        let unkey_owed = rig.keyed && !self.manual_ptt_applied;
+        if unkey_owed || (tone_switch && self.station_keyed(now)) {
+            return false;
+        }
+        // The tone the radio had from Nexus before this push: none known on the first push of an FM
+        // stretch, which is the hold whose split (and its TX-mode write) is still to come.
+        let tone_was = self.last_fm.as_ref().map(|f| f.2);
+        let told = if self.last_fm.as_ref() == Some(&fm) {
+            // The same repeater settings on another dial, on the radio that drops its tone there:
+            // the switch alone.
+            rig.switch_tone_on_again()
+        } else {
+            // Not known = not booked below: the tone may not be on.
+            let tone_known = !tone_switch || rig.learn_tone_switch();
+            match rig.push_fm_repeater(&fm.0, fm.1, fm.2) {
+                RepeaterPush::Taken if !tone_known => RepeaterPush::Refused,
+                told => told,
+            }
+        };
+        if told == RepeaterPush::Taken {
+            // A tone CHANGED with a satellite split already standing: the split's TX-mode write is
+            // not sent again for it, so on some radios the uplink VFO keeps the old tone. The engine
+            // decides whether that is so here, and keeps the note through the pass; nothing else
+            // changes.
+            engine_lock(engine).note_sat_tone_changed(tone_was, fm.2, sat_split_tone_note(fm.2));
+            self.last_fm = Some(fm);
+            self.fm_push_misses = 0;
+            // Only a push the rig TOOK is evidence the link is alive: `retuned` promotes `cat_ok` to
+            // Some(true) and zeroes `freq_misses`.
+            return true;
+        }
+        // Some of it may be in the radio, over the last one's: that one is not there any more either.
+        if self.last_fm.as_ref() != Some(&fm) {
+            self.last_fm = None;
+        }
+        // ⛔ A line lost with the link is no refusal and costs the repeater none of its tries: it goes
+        // out again until the radio answers, or CAT is marked down (`freq_misses`). One the radio
+        // does not answer while it answers a read is refused like any other, or a radio without the
+        // command would never be let go of.
+        if told == RepeaterPush::Silent && rig.read_freq().is_err() {
+            self.freq_misses = self.freq_misses.saturating_add(1);
+            return false;
+        }
+        if self.fm_push_missed.as_ref() != Some(&fm) {
+            self.fm_push_missed = Some(fm.clone());
+            self.fm_push_misses = 0;
+        }
+        self.fm_push_misses = self.fm_push_misses.saturating_add(1);
+        if self.fm_push_misses >= FM_PUSH_MISS_LIMIT {
+            // Give up on THIS config so the loop stops re-sending it, and say why once: a dropped
+            // CTCSS is inaudible from here.
+            self.last_fm = Some(fm);
+            self.fm_push_misses = 0;
+            rig.give_up_dropped_tone();
+            let ok = self.cat_ok;
+            engine_lock(engine).set_cat_status(
+                ok,
+                "the radio didn't accept the repeater shift/offset/tone — \
+                 check the tone and duplex at the rig before you transmit \
+                 through the machine"
+                    .to_string(),
+            );
+        }
+        false
+    }
+
+    /// ⛔ ASKED ONCE A TICK AHEAD OF EVERY KEYING SITE, and by the two in the radio block above them
+    /// (`pressed`), just before [`Self::settle_smeter_reader`]: does the radio hold the repeater
+    /// Nexus shows now? A dial read since the retune may have changed what that is. And with a key
+    /// wanted, a mode owed to it ([`Self::ensure_commanded`]) is written here, with its dial, so that
+    /// the repeater follows them and the key follows the repeater. With none wanted nothing is sent.
+    fn repeater_before_a_key(
+        &mut self,
+        engine: &Arc<Mutex<Engine>>,
+        rig: &mut Rig,
+        now: f64,
+        pressed: bool,
+    ) {
+        let (dial, md, fm, wanted) = {
+            let eng = engine_lock(engine);
+            (
+                eng.settings().dial_hz(),
+                eng.rig_mode_effective(),
+                eng.fm_repeater_config(),
+                pressed || eng.key_waiting(),
+            )
+        };
+        if !wanted && !self.holds_tx() && !self.tuning_keyed {
+            self.fm_mode_refused = false; // the next key tries the mode once more
+        }
+        if !mode_is_fm_family(&md) {
+            self.repeater_due = false;
+            return;
+        }
+        // Moved since this tick's retune looked: the next one takes it to the radio.
+        let moved = (dial, &md, &fm) != (self.cur_dial, &self.cur_md, &self.cur_fm);
+        let unwritten = !self.rig_asserted || self.mode_adopted_unwritten;
+        if wanted
+            && !moved
+            && unwritten
+            && self.repeater_now(rig, dial, &md, &fm) != RepeaterNow::Settled
+            && self.owns_the_radio()
+            && !self.cat_link_down()
+            && !rig.keyed
+            && !self.station_keyed(now)
+        {
+            self.ensure_commanded(rig);
+            self.push_repeater(engine, rig, now);
+        }
+        self.repeater_due = self.repeater_now(rig, dial, &md, &fm) != RepeaterNow::Settled;
     }
 
     /// [`Self::may_key`] apart from those two waits.
@@ -12252,6 +12521,7 @@ impl RadioLoop {
                 // rig's own frequency is the only true answer. A refusal also says the radio does
                 // not go there; a silence says only that it did not answer.
                 self.dial_giveup = Some(dial);
+                self.dial_giveup_silent = false;
                 self.dial_fail_count = 0;
                 if silent {
                     eprintln!(
@@ -12268,6 +12538,7 @@ impl RadioLoop {
                     .read_freq()
                     .ok()
                     .filter(|&hz| !self.read_outside_coverage(hz, engine));
+                let mut repeater_lost = false;
                 {
                     let mut eng = engine_lock(engine);
                     if let Some(hz) = healed {
@@ -12277,15 +12548,28 @@ impl RadioLoop {
                     if !silent {
                         eng.set_rig_refused_dial(Some(mhz));
                     }
+                    // Its repeater's shift and tone go with it (`repeater_now`), and are named.
+                    if mode_is_fm_family(&self.cur_md) && healed != Some(dial) {
+                        let fm = eng.fm_repeater_config();
+                        repeater_lost = self.last_fm.as_ref() != Some(&fm)
+                            && (is_a_repeater(&fm)
+                                || self.last_fm.as_ref().is_some_and(is_a_repeater));
+                        self.fm_frequency_lost = healed.map(|hz| (fm, hz));
+                        self.dial_giveup_silent = silent && healed.is_none();
+                    }
                 }
-                let still_on = healed.map(|hz| format!("; still on {:.4} MHz", hz as f64 / 1e6));
+                let mut still_on = healed
+                    .map(|hz| format!("; still on {:.4} MHz", hz as f64 / 1e6))
+                    .unwrap_or_default();
+                if repeater_lost {
+                    still_on.push_str("; the repeater's shift and tone were not sent either");
+                }
                 Some(if silent {
                     format!(
-                        "{mhz:.4} MHz not sent — {brief} after {DIAL_SET_MAX_TRIES} tries{}",
-                        still_on.unwrap_or_default()
+                        "{mhz:.4} MHz not sent — {brief} after {DIAL_SET_MAX_TRIES} tries{still_on}"
                     )
                 } else {
-                    refused_dial_words(mhz, omni_why.as_deref(), &still_on.unwrap_or_default())
+                    refused_dial_words(mhz, omni_why.as_deref(), &still_on)
                 })
             }
         }
@@ -12548,8 +12832,9 @@ impl RadioLoop {
         self.psk_stream = None;
         self.jtty_busy_until = 0.0;
         self.slot_tx_until_ms = 0.0; // the other radio's over is not ours to protect
-        self.last_fm = None;
-        self.fm_push_misses = 0;
+        self.forget_repeater();
+        self.fm_frequency_lost = None;
+        self.fm_mode_refused = false;
         self.manual_ptt_applied = false;
         self.last_rf_power = None;
         self.last_mic_gain = None;
@@ -13163,6 +13448,9 @@ impl RadioLoop {
                 // mutable take_* calls that follow don't fight the settings borrow. APRS forces
                 // simplex here (see `fm_repeater_config`) so a beacon never keys through a shift.
                 let fm = eng.fm_repeater_config();
+                if eng.retune_asked() {
+                    self.fm_frequency_lost = None; // picked again: wanted where it is now
+                }
                 // The FT drive last used on this band and mode comes back here, BEFORE `want` is
                 // read, so the level reaches the backend this tick, ahead of any key below. Never
                 // while this loop holds the key (an over, a voice message, a tune carrier, the
@@ -13283,13 +13571,14 @@ impl RadioLoop {
             // The MODE is withheld the same way, on both retune paths below: a radio that was off
             // got a mode write on every step of the trip, each holding the loop for the link's
             // whole deadline. It goes out again once the re-probe finds the radio.
-            let link_down = self.cat_ok == Some(false) && self.cat_down_link_fault;
+            let link_down = self.cat_link_down();
             let can_push_dial =
                 can_retune && !self.operator_keyed() && !self.manual_ptt_applied && !link_down;
             // Stash for the key-site latch (ensure_commanded) — the bindings above live in
             // this block's scope; the key-ups happen in narrower ones.
             self.cur_dial = dial;
             self.cur_md = md.clone();
+            self.cur_fm = fm;
             self.cur_section_cw = section_cw;
             self.cur_section_digital = section_digital;
             // What the hold above keeps from the radio, said once on each edge (`may_key`).
@@ -13494,6 +13783,7 @@ impl RadioLoop {
                     self.rigctld_proc = None; // drop kills + reaps the daemon (frees the port)
                     self.let_go_of_flex_monitor();
                     *rig = Rig::vox();
+                    self.forget_repeater();
                     rig.split_release_pending = release_owed;
                     // The operator reconnecting the radio: a split Fake It last saw on is asked
                     // afresh on the link rebuilt after the probe (`Self::fake_it_split`).
@@ -13737,6 +14027,7 @@ impl RadioLoop {
                 ));
                 self.rig_asserted = false; // fresh rig: unclaimed caches make the retune re-assert this tick
                 *rig = new_rig;
+                self.forget_repeater();
                 // …and nothing known or owed about its VFO B's mode.
                 self.operator_split_mode = None;
                 self.operator_split_mode_owed = None;
@@ -15068,6 +15359,9 @@ impl RadioLoop {
                                         self.mode_fail_count, self.mode_saw_reject
                                     );
                                     self.mode_giveup = Some(md.clone());
+                                    self.mode_giveup_silent = mode_is_fm_family(&md)
+                                        && !self.mode_saw_reject
+                                        && !self.as_good_as_refused(rig, &e);
                                     self.mode_fail_count = 0;
                                     let saw_reject = std::mem::take(&mut self.mode_saw_reject);
                                     // Last rung of the ladder: a rig that actively REFUSED a
@@ -15160,82 +15454,16 @@ impl RadioLoop {
             // every time, and re-sending three commands per tick forever would be its own bug
             // (the `smeter_misses` ladder, same tolerance). Reaching it SAYS so — silence
             // over a repeater is the complaint, and the operator can act on a sentence.
-            let fm_wanted = fm.clone();
-            if can_retune
-                && !self.remote_retune_uncertain
-                && mode_is_fm_family(&md)
-                && self.rig_asserted
-            {
-                // A radio whose tone is switched by a command of its own (an Icom or a Kenwood
-                // through Hamlib) is asked about it, and sent the repeater, only while the station
-                // is not keyed: the switch is one more line than the radio ever got mid-over, so
-                // the whole push stays pending until the unkey. Nexus's own daemons use `C` alone.
-                //
-                // ⛔ And on EVERY radio nothing of the push goes out while an unkey is owed: the
-                // radio refused the last one, so `rig.keyed` stands with nothing of Nexus's holding
-                // the key (`can_retune` has ruled out an over and a tune), and the idle self-heal
-                // sends it again further down this tick. Each line here waits for its answer first.
-                let tone_switch = self.rigctld_proc.as_ref().is_none_or(CatDaemon::is_hamlib)
-                    && rig.tone_switch_possible();
-                let unkey_owed = rig.keyed && !self.manual_ptt_applied;
-                let held = unkey_owed || (tone_switch && self.station_keyed(now));
-                let push = self.last_fm.as_ref() != Some(&fm);
-                if (push || rig.tone_dropped()) && !held {
-                    // The tone the radio had from Nexus before this push: none known on the first
-                    // push of an FM stretch, which is the hold whose split (and its TX-mode write)
-                    // is still to come.
-                    let tone_was = self.last_fm.as_ref().map(|f| f.2);
-                    let taken = if push {
-                        // Not known = not booked below: the tone may not be on.
-                        let tone_known = !tone_switch || rig.learn_tone_switch();
-                        rig.set_fm_repeater(&fm.0, fm.1, fm.2) && tone_known
-                    } else {
-                        // The same repeater settings on another dial, on the radio that drops its
-                        // tone there: the switch alone.
-                        rig.switch_tone_on_again()
-                    };
-                    if taken {
-                        // A tone CHANGED with a satellite split already standing: the split's
-                        // TX-mode write is not sent again for it, so on some radios the uplink
-                        // VFO keeps the old tone. The engine decides whether that is so here, and
-                        // keeps the note through the pass; nothing else changes.
-                        engine_lock(engine).note_sat_tone_changed(
-                            tone_was,
-                            fm.2,
-                            sat_split_tone_note(fm.2),
-                        );
-                        self.last_fm = Some(fm);
-                        self.fm_push_misses = 0;
-                        // Only a push the rig TOOK is evidence the link is alive: `retuned`
-                        // promotes `cat_ok` to Some(true) and zeroes `freq_misses` below.
-                        retuned = true;
-                    } else {
-                        self.fm_push_misses = self.fm_push_misses.saturating_add(1);
-                        if self.fm_push_misses >= FM_PUSH_MISS_LIMIT {
-                            // Give up on THIS config so the loop stops re-sending it, and
-                            // say why once — a dropped CTCSS is inaudible from here.
-                            self.last_fm = Some(fm);
-                            rig.give_up_dropped_tone();
-                            let ok = self.cat_ok;
-                            let mut eng = engine_lock(engine);
-                            eng.set_cat_status(
-                                ok,
-                                "the radio didn't accept the repeater shift/offset/tone — \
-                                 check the tone and duplex at the rig before you transmit \
-                                 through the machine"
-                                    .to_string(),
-                            );
-                        }
-                    }
-                }
-            } else if !mode_is_fm_family(&md) {
-                self.last_fm = None;
-                self.fm_push_misses = 0;
+            //
+            // WHEN it goes out, and what makes the radio not hold it any more, is one question with
+            // one answer: `repeater_now`.
+            retuned |= can_retune && self.push_repeater(engine, rig, now);
+            if !mode_is_fm_family(&md) {
+                self.forget_repeater();
+                self.fm_frequency_lost = None;
             }
-            self.repeater_due = !self.remote_retune_uncertain
-                && mode_is_fm_family(&md)
-                && self.rig_asserted
-                && (self.last_fm.as_ref() != Some(&fm_wanted) || rig.tone_dropped());
+            self.repeater_due =
+                self.repeater_now(rig, dial, &md, &self.cur_fm) != RepeaterNow::Settled;
 
             // A key Nexus applies (its own, or another program's through Nexus) holds the heavy
             // poll below off, and with it the only read of the rig's split: the split reading
@@ -15495,6 +15723,7 @@ impl RadioLoop {
                                 eng.remote_observe_dial(remote_read.as_ref(), Some(hz));
                             }
                         }
+                        self.forgive_what_was_not_answered();
                         self.freq_misses = 0; // a good read clears the breaker's miss run
                                               // A tripped breaker's re-probe answered: the link is BACK. Reset the health
                                               // verdict + the backoff and re-probe the rig's capabilities, exactly like
@@ -16603,6 +16832,7 @@ impl RadioLoop {
                         // from the model (`rigmodels::hamlib_atu_start_tune_value`).
                         let fire_atu = engine_lock(engine).take_atu_tune();
                         if fire_atu {
+                            self.repeater_before_a_key(engine, rig, now, true);
                             self.settle_smeter_reader(engine, rig, now, true);
                         }
                         // ⛔ The radio's carrier comes out of its TX VFO: never VFO B on the last
@@ -17455,6 +17685,7 @@ impl RadioLoop {
             let voice_mem = engine_lock(engine).take_voice_mem();
             if let Some(cmd) = voice_mem {
                 if matches!(cmd, tempo_app::engine::VoiceMemCmd::Play(_)) {
+                    self.repeater_before_a_key(engine, rig, now, true);
                     self.settle_smeter_reader(engine, rig, now, true);
                 }
                 let r = match cmd {
@@ -17962,6 +18193,7 @@ impl RadioLoop {
         }
 
         // Everything from here on may key.
+        self.repeater_before_a_key(engine, rig, now, false);
         self.settle_smeter_reader(engine, rig, now, false);
 
         // CW keying: feed the rig ONE WORD AT A TIME, paced so at most one word is ever in
@@ -23855,7 +24087,7 @@ impl RadioLoop {
         let prebuilt = if self.may_key() {
             prebuilt
         } else {
-            self.slot_key_waited |= self.cat_key_waits
+            self.slot_key_waited |= (self.cat_key_waits || self.repeater_first())
                 && may_key_an_ft_over
                 && eng.tx_enabled()
                 && !prebuilt.as_ref().is_some_and(Vec::is_empty);

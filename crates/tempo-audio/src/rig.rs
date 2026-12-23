@@ -226,6 +226,56 @@ pub fn cat_unreachable(e: &std::io::Error) -> bool {
         || e.get_ref().is_some_and(|inner| inner.is::<NotReachable>())
 }
 
+/// Whether `e` says the radio did not answer a line, or could not be asked, rather than that it said
+/// no: a refusal is an answer, and keeps [`std::io::ErrorKind::Other`].
+pub(crate) fn not_answered(e: &std::io::Error) -> bool {
+    use std::io::ErrorKind::*;
+    matches!(
+        e.kind(),
+        TimedOut
+            | WouldBlock
+            | UnexpectedEof
+            | ConnectionRefused
+            | ConnectionReset
+            | ConnectionAborted
+            | BrokenPipe
+            | NotConnected
+    ) || cat_unreachable(e)
+}
+
+/// What the radio said to a repeater's shift, offset and tone ([`Rig::push_fm_repeater`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RepeaterPush {
+    /// It took every line.
+    Taken,
+    /// It refused one.
+    Refused,
+    /// It did not answer one. Nothing was refused, and the lines after it were not sent.
+    Silent,
+}
+
+impl RepeaterPush {
+    fn of(told: std::io::Result<()>) -> Self {
+        match told {
+            Ok(()) => Self::Taken,
+            Err(e) if not_answered(&e) => Self::Silent,
+            Err(_) => Self::Refused,
+        }
+    }
+
+    /// The next line too, sent whatever this one was told, unless it was told nothing.
+    fn and(self, next: impl FnOnce() -> Self) -> Self {
+        match (self, next) {
+            (Self::Silent, _) => Self::Silent,
+            (Self::Taken, next) => next(),
+            (Self::Refused, next) => match next() {
+                Self::Silent => Self::Silent,
+                _ => Self::Refused,
+            },
+        }
+    }
+}
+
 /// rigctld command line for PTT.
 pub fn ptt_line(on: bool) -> String {
     format!("T {}\n", on as u8)
@@ -969,6 +1019,8 @@ pub struct Rig {
     /// Whether this radio's repeater tone is switched by `U TONE`, apart from its frequency
     /// ([`Self::learn_tone_switch`]). `None` = not known yet.
     tone_switch: Option<bool>,
+    /// A shared rigctld was asked that once and did not answer.
+    tone_switch_unanswered: bool,
     /// This radio switches its tone off when its frequency is written
     /// ([`crate::baud_ladder::tone_dropped_by_dial`]); learned with `tone_switch`.
     tone_drops: bool,
@@ -1290,6 +1342,7 @@ impl Rig {
             never_send: &[],
             hamlib_model: 0,
             tone_switch: None,
+            tone_switch_unanswered: false,
             tone_drops: false,
             tone_on: false,
             tone_dropped: false,
@@ -2687,9 +2740,10 @@ impl Rig {
             };
         }
         self.split_confirmed = None;
+        // Written or not, as far as the tone goes: an answer that is lost may have been a yes.
+        self.tone_dropped |= self.tone_drops && self.tone_on;
         let reply = self.command_permitted(&freq_line(hz), None, permission)?;
         if reply_ok(&reply) || (permission.is_none() && reply.is_empty()) {
-            self.tone_dropped |= self.tone_drops && self.tone_on;
             Ok(())
         } else {
             Err(rprt_error("freq", &reply))
@@ -2807,10 +2861,11 @@ impl Rig {
 
     /// Apply FM repeater settings: shift direction (`R`), offset magnitude (`O`), and
     /// CTCSS tone (`C`, and `U TONE` on a radio that switches its tone apart from its frequency,
-    /// [`Self::learn_tone_switch`]). Every command is still ATTEMPTED whatever the one before it
-    /// answered — a rig that supports shift but not CTCSS must still get its shift — but
-    /// the outcome is now REPORTED: `true` only when every command sent was accepted.
-    /// No-op (and `true`) without a CAT control channel; `tone_hz` 0 disables CTCSS.
+    /// [`Self::learn_tone_switch`]). Every command is still ATTEMPTED when the one before it
+    /// was refused — a rig that supports shift but not CTCSS must still get its shift — but
+    /// the outcome is now REPORTED: taken only when every command sent was accepted. One the radio
+    /// does not answer ends the push: the link is not there for the rest either.
+    /// No-op (and taken) without a CAT control channel; `tone_hz` 0 disables CTCSS.
     /// Call after a successful FM `set_mode` (the connection is live).
     ///
     /// ⚠️ IT USED TO SWALLOW ALL THREE RESULTS AND ALWAYS ANSWER `Ok(())`, which is what
@@ -2820,25 +2875,42 @@ impl Rig {
     /// again for the rest of the session. A restart was the only thing that cleared the
     /// belief, which is exactly what the reporter found. The caller needs to be able to
     /// tell "the machine's settings are current" from "we said the words".
-    pub fn set_fm_repeater(&mut self, shift: &str, offset_hz: i64, tone_hz: f32) -> bool {
+    pub fn push_fm_repeater(&mut self, shift: &str, offset_hz: i64, tone_hz: f32) -> RepeaterPush {
         if self.control.is_none() {
-            return true;
+            return RepeaterPush::Taken;
         }
-        // Bound to locals FIRST so every one is sent: a `&&` chain would stop at the first
-        // refusal and leave the tone unsaid on a rig that merely has no repeater shift.
-        let shift_ok = self.cat(&rptr_shift_line(shift)).is_ok();
-        let offset_ok = offset_hz <= 0 || self.set_rptr_offset(offset_hz);
-        let tone_ok = if self.tone_switch != Some(true) {
-            self.cat(&ctcss_line(tone_hz)).is_ok()
+        // Not known to be on until its own lines are in.
+        self.tone_switched(false);
+        RepeaterPush::of(self.cat(&rptr_shift_line(shift)))
+            .and(|| {
+                if offset_hz <= 0 {
+                    return RepeaterPush::Taken;
+                }
+                RepeaterPush::of(self.set_rptr_offset(offset_hz))
+            })
+            .and(|| self.set_repeater_tone(tone_hz))
+    }
+
+    /// [`Self::push_fm_repeater`]: did the radio take all of it?
+    pub fn set_fm_repeater(&mut self, shift: &str, offset_hz: i64, tone_hz: f32) -> bool {
+        self.push_fm_repeater(shift, offset_hz, tone_hz) == RepeaterPush::Taken
+    }
+
+    fn set_repeater_tone(&mut self, tone_hz: f32) -> RepeaterPush {
+        let told = if self.tone_switch != Some(true) {
+            RepeaterPush::of(self.cat(&ctcss_line(tone_hz)))
         } else if tone_hz > 0.0 {
             // Switched on only once its frequency is in, or the radio would send the tone it held.
-            self.cat(&ctcss_line(tone_hz)).is_ok() && self.cat(&func_line("TONE", 1)).is_ok()
+            match RepeaterPush::of(self.cat(&ctcss_line(tone_hz))) {
+                RepeaterPush::Taken => RepeaterPush::of(self.cat(&func_line("TONE", 1))),
+                not_in => not_in,
+            }
         } else {
             // Never `C 0` here: it sends an Icom 0.0 Hz and a Kenwood a number past its list.
-            self.cat(&func_line("TONE", 0)).is_ok()
+            RepeaterPush::of(self.cat(&func_line("TONE", 0)))
         };
-        self.tone_switched(tone_ok && tone_hz > 0.0);
-        shift_ok && offset_ok && tone_ok
+        self.tone_switched(told == RepeaterPush::Taken && tone_hz > 0.0);
+        told
     }
 
     /// A repeater was just written, and its tone switched on by `U TONE 1` or not (`on`).
@@ -2853,10 +2925,11 @@ impl Rig {
         self.tone_dropped
     }
 
-    /// Switch on again a tone the dial switched off. `false` = not taken, so it is still due.
-    pub fn switch_tone_on_again(&mut self) -> bool {
-        self.tone_dropped = self.cat(&func_line("TONE", 1)).is_err();
-        !self.tone_dropped
+    /// Switch on again a tone the dial switched off. Not taken, it is still due.
+    pub fn switch_tone_on_again(&mut self) -> RepeaterPush {
+        let told = RepeaterPush::of(self.cat(&func_line("TONE", 1)));
+        self.tone_dropped = told != RepeaterPush::Taken;
+        told
     }
 
     /// Stop asking for it: the radio did not take it. The next dial change asks again.
@@ -2879,8 +2952,9 @@ impl Rig {
         if self.tone_switch.is_none() && self.tone_switch_possible() {
             let Ok(dump) = self.command_multiline("\\dump_caps\n") else {
                 // A shared server that never answers this (it need not be Hamlib's) is sent `C` as
-                // before.
-                return self.hamlib_model == 2;
+                // before. Asked twice: one silence may be a link lost for a moment.
+                return self.hamlib_model == 2
+                    && std::mem::replace(&mut self.tone_switch_unanswered, true);
             };
             self.tone_switch = crate::baud_ladder::tone_switched_apart(&dump);
             self.tone_drops = crate::baud_ladder::tone_dropped_by_dial(&dump);
@@ -2898,16 +2972,18 @@ impl Rig {
     /// [`FTX1_RPTR_OFFSET_BROKEN_HAMLIB`]). Like Hamlib's own driver, the FTX-1 path reads the
     /// dial first to know which band's menu to write; a dial it cannot read leaves the offset
     /// unsaid (`false`) rather than sent in a unit meant for another band.
-    fn set_rptr_offset(&mut self, offset_hz: i64) -> bool {
+    fn set_rptr_offset(&mut self, offset_hz: i64) -> std::io::Result<()> {
         if self.hamlib_model == crate::rigmodels::FTX1 {
-            let Ok(dial_hz) = self.read_freq() else {
-                return false;
-            };
+            let dial_hz = self.read_freq()?;
             if let Some(write) = ftx1_rptr_offset_menu_write(dial_hz, offset_hz) {
-                return write.is_some_and(|raw| self.send_raw_set(&raw));
+                return if write.is_some_and(|raw| self.send_raw_set(&raw)) {
+                    Ok(())
+                } else {
+                    Err(std::io::Error::other("the offset menu was not written"))
+                };
             }
         }
-        self.cat(&rptr_offset_line(offset_hz)).is_ok()
+        self.cat(&rptr_offset_line(offset_hz))
     }
 
     /// Whether a CAT control channel is configured (so the freq/mode/CAT verbs are

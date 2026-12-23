@@ -51,6 +51,8 @@ enum Takes {
 #[derive(Default)]
 struct Heard {
     lines: Vec<String>,
+    dial: u64,
+    mode: String,
     shift: String,
     offset: String,
     tone_tenths: u32,
@@ -60,13 +62,16 @@ struct Heard {
 }
 
 /// A radio behind a `rigctld`: keeps what it is told, and answers `RPRT -9` to a line starting with
-/// `refuse`. A `caps` of "" never answers `\dump_caps`; `cut` stops the list ahead of its functions;
+/// `refuse`, `RPRT -5` (the radio did not answer) to one starting with any of `silent`. A `caps` of ""
+/// never answers `\dump_caps`, nor does it while `lost`; `cut` stops the list ahead of its functions;
 /// `late` is how many unkeys to come it answers past Nexus's deadline.
 struct Radio {
     takes: Takes,
     heard: Arc<Mutex<Heard>>,
     refuse: Arc<Mutex<Option<&'static str>>>,
+    silent: Arc<Mutex<Vec<&'static str>>>,
     cut: Arc<AtomicBool>,
+    lost: Arc<AtomicBool>,
     ptt: Arc<AtomicBool>,
     late: Arc<AtomicUsize>,
     addr: String,
@@ -80,23 +85,29 @@ fn radio(takes: Takes, caps: &'static str) -> Radio {
         takes,
         heard: Arc::default(),
         refuse: Arc::default(),
+        silent: Arc::default(),
         cut: Arc::default(),
+        lost: Arc::default(),
         ptt: Arc::default(),
         late: Arc::default(),
         addr,
     };
     let (heard, refuse, ptt) = (r.heard.clone(), r.refuse.clone(), r.ptt.clone());
-    let (cut, late) = (r.cut.clone(), r.late.clone());
+    let (cut, late, silent) = (r.cut.clone(), r.late.clone(), r.silent.clone());
+    let lost = r.lost.clone();
+    {
+        let mut h = heard.lock().unwrap();
+        (h.dial, h.mode) = (145_310_000, "FM".to_string());
+    }
     let drops_tone = caps.contains("model: 3085\n");
-    std::thread::spawn(move || {
-        let (mut dial, mut mode) = (145_310_000u64, "FM".to_string());
-        for stream in listener.incoming() {
-            let Ok(stream) = stream else { return };
-            let Ok(mut out) = stream.try_clone() else {
-                continue;
-            };
+    // A new connection is answered while the old one is still open, as by a `rigctld`; the radio behind
+    // them does one thing at a time.
+    let radio = Mutex::new(());
+    let serve = Arc::new(move |stream: std::net::TcpStream| {
+        if let Ok(mut out) = stream.try_clone() {
             for line in BufReader::new(stream).lines() {
                 let Ok(l) = line else { break };
+                let _one_at_a_time = radio.lock().unwrap();
                 let mut h = heard.lock().unwrap();
                 h.lines.push(l.clone());
                 let ok = "RPRT 0\n".to_string();
@@ -105,26 +116,30 @@ fn radio(takes: Takes, caps: &'static str) -> Radio {
                     _ if refuse.lock().unwrap().is_some_and(|r| l.starts_with(r)) => {
                         "RPRT -9\n".to_string()
                     }
+                    _ if silent.lock().unwrap().iter().any(|s| l.starts_with(s)) => {
+                        "RPRT -5\n".to_string()
+                    }
+                    ("\\dump_caps", _) if lost.load(Ordering::SeqCst) => String::new(),
                     ("\\dump_caps", _) if cut.load(Ordering::SeqCst) => {
                         caps.split("Set functions:").next().unwrap().to_string()
                     }
                     ("\\dump_caps", _) => caps.to_string(),
-                    ("f", _) => format!("{dial}\n"),
-                    ("m", _) => format!("{mode}\n15000\n"),
+                    ("f", _) => format!("{}\n", h.dial),
+                    ("m", _) => format!("{}\n15000\n", h.mode),
                     ("t", _) => format!("{}\n", u8::from(ptt.load(Ordering::SeqCst))),
                     ("T", key) if key != "0" => {
                         let tone = if h.tone_on { h.tone_tenths } else { 0 };
-                        let over = (dial, h.shift.clone(), h.offset.clone(), tone);
+                        let over = (h.dial, h.shift.clone(), h.offset.clone(), tone);
                         h.overs.push(over);
                         ok
                     }
                     ("F", hz) => {
-                        dial = hz.parse().unwrap();
+                        h.dial = hz.parse().unwrap();
                         h.tone_on &= !drops_tone;
                         ok
                     }
                     ("M", m) => {
-                        mode = m.split(' ').next().unwrap().to_string();
+                        h.mode = m.split(' ').next().unwrap().to_string();
                         ok
                     }
                     ("R", s) => {
@@ -159,6 +174,13 @@ fn radio(takes: Takes, caps: &'static str) -> Radio {
                     break;
                 }
             }
+        }
+    });
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(stream) = stream else { return };
+            let serve = serve.clone();
+            std::thread::spawn(move || serve(stream));
         }
     });
     r
@@ -217,7 +239,14 @@ impl Scene {
         self.steps_of(n, 500.0);
     }
     fn steps_of(&mut self, n: usize, ms: f64) {
-        let (sinks, mut ra, mut rr) = (no_sinks(), mock_reopen_audio(), mock_reopen_rig());
+        let (sinks, mut ra) = (no_sinks(), mock_reopen_audio());
+        // A link opened again reaches the same radio.
+        let addr = self.radio.addr.clone();
+        let mut rr = move |t: &Transport, _: bool| -> RigOpen {
+            let mut rig = Rig::rigctld(&addr);
+            let probe = probe_cat(&mut rig, t);
+            (rig, None, probe)
+        };
         let mut station = StationSinks::new();
         for _ in 0..n {
             self.t += ms;
@@ -242,6 +271,15 @@ impl Scene {
         assert!(self.rig.ptt(false).is_err());
         self.refuse(None);
         assert!(self.rig.keyed, "scene: the unkey is owed");
+    }
+    /// The radio does not answer a line starting with any of these.
+    fn silent(&self, lines: &[&'static str]) {
+        *self.radio.silent.lock().unwrap() = lines.to_vec();
+    }
+    /// The operator turns the radio's own knob, or recalls one of its memories.
+    fn at_the_radio(&self, dial: u64, mode: &str) {
+        let mut h = self.radio.heard.lock().unwrap();
+        (h.dial, h.mode) = (dial, mode.to_string());
     }
     fn refuse(&self, line: Option<&'static str>) {
         *self.radio.refuse.lock().unwrap() = line;
@@ -345,7 +383,6 @@ fn a_yaesu_nexus_s_own_civ_and_a_radio_with_no_tone_switch_are_sent_what_they_al
         ("FT-991", 1035, Takes::Both, FT991),
         ("FT-991 behind NET rigctl", 2, Takes::Both, FT991),
         ("Nexus's own CI-V", 3081, Takes::Both, NEXUS_CIV),
-        ("a shared server that never answers", 2, Takes::Both, ""),
         ("TS-590SG", 2037, Takes::Kenwood, TS590SG),
     ] {
         let mut s = Scene::new(model, takes, caps);
@@ -418,6 +455,29 @@ fn an_unanswered_capability_question_does_not_book_the_tone_as_on() {
         "{}",
         s.cat_detail()
     );
+}
+
+/// A shared server that never answers the question need not be Hamlib's: asked twice, as one silence
+/// may be a link that was lost for a moment, and then sent the tone's frequency alone, as ever.
+#[test]
+fn a_shared_server_that_never_lists_its_functions_is_sent_what_it_always_was() {
+    let mut s = Scene::new(2, Takes::Both, "");
+    s.steps(4);
+    let machine = ["R -", "O 600000", "C 1035"];
+    assert_eq!(s.sent(0), [machine, machine].concat());
+    assert_eq!(s.tone(), Some(1035));
+    assert!(!s.cat_detail().contains("repeater shift/offset/tone"));
+}
+
+/// …and one whose answer was lost once has the tone switched on when it does answer.
+#[test]
+fn a_shared_server_whose_list_was_lost_once_has_the_tone_switched_on() {
+    let mut s = Scene::new(2, Takes::Icom, IC705);
+    s.radio.lost.store(true, Ordering::SeqCst);
+    s.steps(1);
+    s.radio.lost.store(false, Ordering::SeqCst);
+    s.steps(4);
+    assert_eq!(s.tone(), Some(1035));
 }
 
 /// ⛔ While the operator is transmitting, at the radio's own mic or with the app's PTT, a radio with
@@ -523,23 +583,46 @@ fn a_repeater_picked_under_the_app_s_ptt_waits_for_an_unkey_the_radio_refuses() 
     assert_eq!(s.tone(), Some(885));
 }
 
-/// Control: under the app's PTT with no unkey owed, a Yaesu is sent a repeater picked mid-over at
-/// once, as it always was.
+/// ⛔ A repeater waits for its own frequency, on every radio: the dial cannot move under the app's
+/// PTT, so a Yaesu too is sent another repeater's shift and tone when the over is done, never on the
+/// old one's dial.
 #[test]
-fn a_yaesu_is_sent_a_repeater_picked_under_the_app_s_ptt_as_it_always_was() {
+fn a_yaesu_is_sent_a_repeater_picked_under_the_app_s_ptt_with_its_frequency() {
     let mut s = Scene::new(1035, Takes::Both, FT991);
-    s.engine.lock().unwrap().set_tx_enabled(true);
+    s.in_phone();
     s.steps(4);
     s.engine.lock().unwrap().set_ptt(true);
     s.steps(2);
     assert!(s.rig.keyed, "scene: keyed");
     let mark = s.mark();
+    s.pick(SAME_BAND);
+    s.steps(2);
+    assert_eq!(s.sent(mark), Vec::<String>::new(), "keyed on the old dial");
+    // Let go and keyed again in the same pass, the next key goes out on the whole new repeater.
     {
         let mut e = s.engine.lock().unwrap();
-        e.repeater_tune(146.940, "plus", 600_000, 88.5).unwrap();
+        e.set_ptt(false);
+        e.set_tune(true);
     }
-    s.steps(2);
+    s.steps_of(4, 20.0);
     assert_eq!(s.sent(mark), ["R +", "O 600000", "C 885"]);
+    let overs = s.radio.heard.lock().unwrap().overs.clone();
+    assert_eq!(overs[1..], [over_on(SAME_BAND)]);
+}
+
+/// Control: another tone on the same dial reaches a Yaesu under the app's PTT at once, as ever.
+#[test]
+fn a_yaesu_is_sent_another_tone_on_the_same_dial_at_once() {
+    let mut s = Scene::new(1035, Takes::Both, FT991);
+    s.in_phone();
+    s.steps(4);
+    s.engine.lock().unwrap().set_ptt(true);
+    s.steps(2);
+    assert!(s.rig.keyed, "scene: keyed");
+    let mark = s.mark();
+    s.pick((145.310, "minus", 600_000, 88.5));
+    s.steps(2);
+    assert_eq!(s.sent(mark), ["R -", "O 600000", "C 885"]);
 }
 
 /// ⭐ An IC-705 switches its tone off when its frequency is written, so the next repeater with the
@@ -753,11 +836,7 @@ impl KeyedAgain {
     }
     fn owed(again: Again, mut s: Scene) -> Self {
         assert!(s.rig.keyed, "scene: the unkey is owed");
-        // Another band turns transmit off; the operator turns it on again to key.
-        let armed = s.engine.lock().unwrap().tx_enabled();
-        if !armed {
-            s.engine.lock().unwrap().set_tx_enabled(true);
-        }
+        s.arm();
         s.backend.played.clear();
         let mark = s.mark();
         let page = (again == Again::RemoteMic).then(|| Page::open(&mut s));
@@ -816,6 +895,14 @@ impl Scene {
         e.set_operating_mode("phone", false);
         e.repeater_tune(145.310, "minus", 600_000, 103.5).unwrap();
         e.set_tx_enabled(true);
+    }
+    /// Another band turns transmit off; the operator turns it on again to key. Not when it is on: that
+    /// has the mode and the dial written again.
+    fn arm(&mut self) {
+        let mut e = self.engine.lock().unwrap();
+        if !e.tx_enabled() {
+            e.set_tx_enabled(true);
+        }
     }
     fn pick(&mut self, m: Machine) {
         let mut e = self.engine.lock().unwrap();
@@ -1089,4 +1176,468 @@ fn a_key_with_nothing_owed_waits_for_nothing() {
             "model {model}"
         );
     }
+}
+
+/// What the scene's key-down number `before` went out on.
+fn first_over(s: &Scene, before: usize) -> Option<(u64, String, String, u32)> {
+    s.radio.heard.lock().unwrap().overs.get(before).cloned()
+}
+
+/// The `ways` to key, on a repeater the scene has set up: the first key-down goes out on `to`.
+fn each_way_keys_on(ways: &[Again], what: &str, to: Machine, scene: impl Fn() -> Scene) {
+    for &again in ways {
+        let mut s = scene();
+        s.arm();
+        s.backend.played.clear();
+        let mark = s.mark();
+        let page = (again == Again::RemoteMic).then(|| Page::open(&mut s));
+        let mut k = KeyedAgain {
+            s,
+            again,
+            page,
+            mark,
+        };
+        k.press();
+        k.keys_on(&format!("{what}, {again:?}"), to);
+    }
+}
+
+const RADIOS: [(&str, u32, Takes, &str); 4] = [
+    ("IC-705", 3085, Takes::Icom, IC705),
+    ("TS-2000", 2014, Takes::Kenwood, TS2000),
+    ("IC-705 behind NET rigctl", 2, Takes::Icom, IC705),
+    ("FT-991", 1035, Takes::Both, FT991),
+];
+
+/// ⛔ The operator goes to 20 m and the radio's own knob brings it back to the repeater. The mode is
+/// then still to be written, and is, with the dial, at the next key: an IC-705 drops its tone there,
+/// after the repeater was sent. The key goes out with the tone on.
+#[test]
+fn a_repeater_the_radio_s_own_knob_brought_back_is_keyed_with_its_tone() {
+    for (what, model, takes, caps) in RADIOS {
+        each_way_keys_on(&AGAIN, what, SAME_BAND, || {
+            let mut s = Scene::new(model, takes, caps);
+            s.in_phone();
+            s.pick(SAME_BAND);
+            s.steps(4);
+            s.engine.lock().unwrap().set_frequency(14.250, "20m", "USB");
+            s.steps(4);
+            s.at_the_radio(146_940_000, "FM");
+            s.steps(4);
+            assert!(s.state.mode_adopted_unwritten, "scene: the mode is owed");
+            s
+        });
+    }
+}
+
+/// …also when the radio refuses that mode: the key goes, as it always has, and with the tone.
+#[test]
+fn a_mode_refused_at_the_key_leaves_the_tone_on() {
+    let mut s = Scene::new(3085, Takes::Icom, IC705);
+    s.in_phone();
+    s.pick(SAME_BAND);
+    s.steps(4);
+    s.engine.lock().unwrap().set_frequency(14.250, "20m", "USB");
+    s.steps(4);
+    s.at_the_radio(146_940_000, "FM");
+    s.steps(4);
+    assert!(s.state.mode_adopted_unwritten, "scene: the mode is owed");
+    s.arm();
+    s.refuse(Some("M "));
+    s.engine.lock().unwrap().set_ptt(true);
+    s.steps_of(5, 20.0);
+    assert_eq!(first_over(&s, 0), Some(over_on(SAME_BAND)));
+}
+
+/// …and an FT over on an FM channel, which keys on its own clock with nobody pressing, has the mode,
+/// the dial and the repeater written ahead of it too.
+#[test]
+fn an_ft_over_on_an_fm_channel_goes_out_with_the_tone() {
+    for owed_from_the_knob in [true, false] {
+        let mut s = Scene::new(3085, Takes::Icom, IC705);
+        {
+            let mut e = s.engine.lock().unwrap();
+            e.set_operating_mode("digital", false);
+            e.repeater_tune(145.310, "minus", 600_000, 103.5).unwrap();
+        }
+        s.steps(4);
+        s.arm();
+        s.engine.lock().unwrap().start_cq(None).unwrap();
+        s.steps_of(2, 20.0);
+        if owed_from_the_knob {
+            s.state.mode_adopted_unwritten = true;
+        } else {
+            // As after a link opened again.
+            s.state.rig_asserted = false;
+            s.state.forget_repeater();
+            s.radio.heard.lock().unwrap().tone_on = false;
+        }
+        s.steps_of(3_000, 20.0);
+        assert_eq!(
+            first_over(&s, 0),
+            Some(over_on(FIRST)),
+            "{owed_from_the_knob}"
+        );
+    }
+}
+
+/// ⛔ A LINK OPENED AGAIN KNOWS NOTHING of what the last one was told: the first key on it, and the
+/// next repeater with the same shift, offset and tone, both go out with the tone on.
+#[test]
+fn a_link_opened_again_is_sent_the_repeater_again() {
+    for (what, model, takes, caps) in RADIOS {
+        let reopened = || {
+            let mut s = Scene::new(model, takes, caps);
+            {
+                // The loop's own idea of the connection, so that only the baud rate changes.
+                let mut e = s.engine.lock().unwrap();
+                let mut to = e.settings().clone();
+                to.rig_model = model;
+                e.apply_settings(to);
+            }
+            s.steps(2);
+            s.in_phone();
+            s.steps(4);
+            // Set back at the radio meanwhile: what the last link was told proves nothing.
+            s.radio.heard.lock().unwrap().tone_on = false;
+            let mut e = s.engine.lock().unwrap();
+            let mut to = e.settings().clone();
+            to.baud = 19_200;
+            e.apply_settings(to);
+            drop(e);
+            s.steps(4);
+            assert_eq!(s.state.applied.baud, 19_200, "scene: opened again");
+            s
+        };
+        let ways = [Again::Ptt, Again::Voice];
+        each_way_keys_on(&ways, &format!("{what}, the first key"), FIRST, reopened);
+        // …the key right behind an open whose own probe found the radio, settings unchanged: as after
+        // a Test CAT had the port.
+        let mut s = reopened();
+        s.arm();
+        s.steps(4);
+        s.radio.heard.lock().unwrap().tone_on = false;
+        s.state.cat_hold_active = true;
+        s.steps_of(1, 20.0);
+        assert!(!s.state.cat_hold_active, "scene, {what}: opened again");
+        s.arm();
+        s.engine.lock().unwrap().set_ptt(true);
+        s.steps_of(20, 20.0);
+        assert_eq!(first_over(&s, 0), Some(over_on(FIRST)), "{what}, at once");
+        let next = format!("{what}, the next one");
+        each_way_keys_on(&ways[..1], &next, SAME_SETTINGS, || {
+            let mut s = reopened();
+            s.pick(SAME_SETTINGS);
+            s.steps(2);
+            s
+        });
+    }
+}
+
+/// ⛔ A LINE THE RADIO DID NOT ANSWER IS NOT A REFUSAL and uses up none of the repeater's tries: it
+/// goes out again for as long as it takes, a key waits for it, and nothing says it was refused.
+#[test]
+fn a_link_lost_under_the_repeater_costs_it_none_of_its_tries() {
+    for (what, model, takes, caps) in RADIOS {
+        // The dial cannot be read either: it is the link, not one line.
+        for lost in [
+            &["R ", "f"][..],
+            &["O ", "f"],
+            &["C ", "f"],
+            &["U TONE", "f"],
+        ] {
+            if lost[0] == "U TONE" && takes == Takes::Both {
+                continue;
+            }
+            let what = format!("{what}, {lost:?}");
+            let mut s = Scene::new(model, takes, caps);
+            s.in_phone();
+            s.steps(4);
+            s.silent(lost);
+            s.pick(SAME_BAND);
+            s.engine.lock().unwrap().set_ptt(true);
+            s.steps_of(3 * FM_PUSH_MISS_LIMIT as usize, 20.0);
+            assert_eq!(first_over(&s, 0), None, "{what}: keyed ahead of it");
+            assert!(
+                !s.cat_detail().contains("repeater shift/offset/tone"),
+                "{what}: nothing was refused: {}",
+                s.cat_detail()
+            );
+            s.silent(&[]);
+            s.steps_of(5, 20.0);
+            assert_eq!(first_over(&s, 0), Some(over_on(SAME_BAND)), "{what}");
+        }
+    }
+}
+
+/// …but a line the radio never answers, while it answers every read, is a command it does not have:
+/// its tries, the word on the CAT line, and the key goes, as for one it refuses.
+#[test]
+fn a_repeater_line_the_radio_never_answers_does_not_hold_a_key_for_good() {
+    for (what, model, takes, caps) in RADIOS {
+        let mut s = Scene::new(model, takes, caps);
+        s.in_phone();
+        s.steps(4);
+        s.silent(&["C "]);
+        s.pick(SAME_BAND);
+        s.engine.lock().unwrap().set_ptt(true);
+        s.steps_of(FM_PUSH_MISS_LIMIT as usize + 1, 20.0);
+        assert!(first_over(&s, 0).is_some(), "{what}");
+        assert!(
+            s.cat_detail().contains("repeater shift/offset/tone"),
+            "{what}: {}",
+            s.cat_detail()
+        );
+    }
+}
+
+/// ⛔ A link that was down and answers again is sent the repeater again, whatever it was told before:
+/// one picked just ahead of the outage, and one the radio lost with its power.
+#[test]
+fn a_link_that_was_down_is_sent_the_repeater_again() {
+    for (what, model, takes, caps) in RADIOS {
+        for to in [SAME_BAND, FIRST] {
+            let what = format!("{what}, {}", to.0);
+            let mut s = Scene::new(model, takes, caps);
+            s.in_phone();
+            s.steps(4);
+            s.silent(&[""]);
+            if to != FIRST {
+                s.pick(to);
+            }
+            for _ in 0..40 {
+                s.steps(1);
+                if s.state.cat_ok == Some(false) {
+                    break;
+                }
+            }
+            assert_eq!(s.state.cat_ok, Some(false), "scene, {what}: down");
+            if to == FIRST {
+                s.radio.heard.lock().unwrap().tone_on = false;
+            }
+            s.silent(&[]);
+            s.engine.lock().unwrap().set_tx_enabled(true);
+            // The press comes ahead of the read that finds the radio again.
+            s.engine.lock().unwrap().set_ptt(true);
+            for _ in 0..120 {
+                s.steps(1);
+                if s.rig.keyed {
+                    break;
+                }
+            }
+            assert_eq!(first_over(&s, 0), Some(over_on(to)), "{what}");
+        }
+    }
+}
+
+/// ⛔ A REPEATER'S SHIFT AND TONE BELONG TO ITS FREQUENCY. One the radio never took, refused or not
+/// answered, takes them with it: the radio stays on the whole of the last repeater, where the dial
+/// Nexus shows is too, the CAT line says what was not set, and no key is held up.
+#[test]
+fn a_frequency_given_up_takes_its_shift_and_tone_with_it() {
+    for (what, model, takes, caps) in RADIOS {
+        for refused in [true, false] {
+            let what = format!("{what}, refused {refused}");
+            let mut s = Scene::new(model, takes, caps);
+            s.in_phone();
+            s.steps(4);
+            let mark = s.mark();
+            if refused {
+                s.refuse(Some("F "));
+            } else {
+                s.silent(&["F "]);
+            }
+            s.pick(SAME_BAND);
+            s.steps_of(6, 20.0);
+            s.refuse(None);
+            s.silent(&[]);
+            s.steps(4);
+            let dial = s.engine.lock().unwrap().settings().dial_mhz;
+            assert_eq!(dial, FIRST.0, "scene, {what}: read back");
+            assert_eq!(s.sent(mark), Vec::<String>::new(), "{what}");
+            assert!(
+                s.cat_detail().contains("shift and tone"),
+                "{what}: {}",
+                s.cat_detail()
+            );
+            s.engine.lock().unwrap().set_tx_enabled(true);
+            s.engine.lock().unwrap().set_ptt(true);
+            s.steps_of(3, 20.0);
+            assert_eq!(first_over(&s, 0), Some(over_on(FIRST)), "{what}");
+            // Picked again, it goes out whole.
+            s.engine.lock().unwrap().set_ptt(false);
+            s.steps(2);
+            s.pick(SAME_BAND);
+            s.engine.lock().unwrap().set_tx_enabled(true);
+            s.engine.lock().unwrap().set_ptt(true);
+            s.steps_of(5, 20.0);
+            assert_eq!(first_over(&s, 1), Some(over_on(SAME_BAND)), "{what}");
+        }
+
+        // The same shift and tone, picked on the dial the radio stayed on: that is a pick of its own.
+        let mut s = Scene::new(model, takes, caps);
+        s.in_phone();
+        s.steps(4);
+        s.refuse(Some("F "));
+        s.pick(SAME_BAND);
+        s.steps_of(6, 20.0);
+        s.refuse(None);
+        let here = (FIRST.0, SAME_BAND.1, SAME_BAND.2, SAME_BAND.3);
+        s.pick(here);
+        s.arm();
+        s.engine.lock().unwrap().set_ptt(true);
+        s.steps_of(5, 20.0);
+        assert_eq!(first_over(&s, 0), Some(over_on(here)), "{what}");
+    }
+}
+
+/// ⛔ A frequency the radio did not answer, and could not be asked about either, is still wanted: it
+/// goes out again once the radio answers a read, then the repeater, then the key that waits.
+#[test]
+fn a_frequency_lost_with_the_link_goes_out_again_ahead_of_the_repeater() {
+    for (what, model, takes, caps) in RADIOS {
+        let mut s = Scene::new(model, takes, caps);
+        s.in_phone();
+        s.steps(4);
+        s.silent(&["F ", "f"]);
+        s.pick(SAME_BAND);
+        s.steps_of(6, 20.0);
+        assert_eq!(s.state.dial_giveup, Some(146_940_000), "scene, {what}");
+        assert_ne!(s.state.cat_ok, Some(false), "scene, {what}: not down");
+        s.engine.lock().unwrap().set_ptt(true);
+        s.steps_of(3, 20.0);
+        assert_eq!(first_over(&s, 0), None, "{what}: keyed on the old dial");
+        s.silent(&[]);
+        s.steps_of(80, 20.0);
+        assert_eq!(first_over(&s, 0), Some(over_on(SAME_BAND)), "{what}");
+    }
+}
+
+/// Every repeater has the three tries of its own, whatever became of the last one.
+#[test]
+fn a_repeater_after_one_that_was_given_up_has_all_its_tries() {
+    for (what, model, takes, caps) in RADIOS {
+        let mut s = Scene::new(model, takes, caps);
+        s.in_phone();
+        s.steps(4);
+        s.refuse(Some("R "));
+        s.pick(SAME_BAND);
+        s.steps(10);
+        assert!(s.cat_detail().contains("repeater shift/offset/tone"));
+        s.pick(FIRST);
+        s.steps(1);
+        s.engine.lock().unwrap().set_ptt(true);
+        s.steps_of(1, 20.0);
+        assert_eq!(first_over(&s, 0), None, "{what}: one try was enough");
+        s.refuse(None);
+        s.steps_of(3, 20.0);
+        assert_eq!(first_over(&s, 0), Some(over_on(FIRST)), "{what}");
+
+        // Another pick ahead of the give-up starts afresh as well.
+        let mut s = Scene::new(model, takes, caps);
+        s.in_phone();
+        s.steps(4);
+        s.refuse(Some("R "));
+        s.pick(SAME_BAND);
+        s.steps(FM_PUSH_MISS_LIMIT as usize - 1);
+        let mark = s.mark();
+        s.pick(OTHER_BAND);
+        s.steps(10);
+        let tries = s.sent(mark).iter().filter(|l| *l == "R +").count();
+        assert_eq!(tries, FM_PUSH_MISS_LIMIT as usize, "{what}");
+    }
+}
+
+/// ⛔ A repeater the radio took only a part of is on top of the last one: picked again, that one is sent
+/// again, or the key would go out with its shift and the other one's offset or tone.
+#[test]
+fn a_repeater_picked_again_after_one_taken_in_part_is_sent_again() {
+    for (what, model, takes, caps) in RADIOS {
+        let mut s = Scene::new(model, takes, caps);
+        s.in_phone();
+        s.steps(4);
+        s.refuse(Some("R "));
+        s.pick(OTHER_BAND);
+        s.steps_of(1, 20.0);
+        s.refuse(None);
+        s.pick(FIRST);
+        s.arm();
+        s.engine.lock().unwrap().set_ptt(true);
+        s.steps_of(5, 20.0);
+        assert_eq!(first_over(&s, 0), Some(over_on(FIRST)), "{what}");
+    }
+}
+
+/// ⛔ A dial the loop reads at the radio in the very tick of a press brings the shift of its band with
+/// it: the key waits for that too.
+#[test]
+fn a_knob_turned_to_another_band_just_ahead_of_the_key_has_that_band_s_offset() {
+    let mut s = Scene::new(1035, Takes::Both, FT991);
+    s.in_phone();
+    s.pick((145.310, "minus", 0, 103.5));
+    s.steps(4);
+    s.at_the_radio(443_500_000, "FM");
+    // Until the tick that reads it: the press is already down when that tick starts.
+    s.state.last_rig_poll = 0.0;
+    s.state.last_freq_poll = 0.0;
+    s.engine.lock().unwrap().set_ptt(true);
+    s.steps_of(1, 1_000.0);
+    if s.engine.lock().unwrap().settings().dial_mhz == 443.5 {
+        s.engine.lock().unwrap().set_tx_enabled(true);
+        s.engine.lock().unwrap().set_ptt(true);
+    }
+    s.steps_of(5, 20.0);
+    let over = first_over(&s, 0).expect("keyed");
+    assert_eq!((over.0, over.2.as_str()), (443_500_000, "5000000"));
+}
+
+/// ⛔ A repeater picked after this tick's retune is not in the radio yet: a key asked for behind it waits
+/// for the next one.
+#[test]
+fn a_key_behind_a_repeater_picked_in_the_same_tick_waits_for_it() {
+    let mut s = Scene::new(1035, Takes::Both, FT991);
+    s.in_phone();
+    s.steps(4);
+    let ahead_of_a_key = |s: &mut Scene| {
+        let engine = s.engine.clone();
+        s.state
+            .repeater_before_a_key(&engine, &mut s.rig, s.t, true);
+        s.state.may_key()
+    };
+    assert!(ahead_of_a_key(&mut s), "nothing is due");
+    s.pick(SAME_BAND);
+    let mark = s.mark();
+    assert!(!ahead_of_a_key(&mut s), "picked, and not sent");
+    assert_eq!(s.sent(mark), Vec::<String>::new());
+    s.steps(1);
+    assert!(ahead_of_a_key(&mut s), "sent");
+}
+
+/// ⛔ Never held for a radio that has not answered CAT at all and is keyed some other way: nothing
+/// would ever end the wait. As ever, the CAT line says the link is down.
+#[test]
+fn a_radio_that_never_answered_cat_is_not_held_by_the_repeater() {
+    let radio = radio(Takes::Both, FT991);
+    let engine = Arc::new(Mutex::new(Engine::new("W9XYZ", "EN37", 0)));
+    let mut state = loop_state_for(&engine);
+    let mut rig = Rig::with_control(Some(radio.addr.clone()), PttMode::Vox);
+    *radio.silent.lock().unwrap() = vec![""];
+    state.cat_ok = Some(false);
+    state.cat_down_link_fault = true;
+    let mut s = Scene {
+        radio,
+        engine,
+        state,
+        rig: Rig::vox(),
+        backend: MockBackend::new(),
+        t: 0.0,
+    };
+    std::mem::swap(&mut s.rig, &mut rig);
+    s.engine.lock().unwrap().set_license_class("extra");
+    s.in_phone();
+    s.steps(4);
+    assert!(!s.state.rig_asserted, "scene: it never took a mode");
+    s.engine.lock().unwrap().set_ptt(true);
+    s.steps(2);
+    assert!(s.rig.keyed);
 }

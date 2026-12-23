@@ -403,6 +403,11 @@ channel with a tone), it switches the radio's repeater tone off, one you set by 
 included. A few radios have no tone switch Nexus can reach through
 Hamlib (the TS-480 and TS-590, for example); there you switch the tone at the radio.
 
+The shift and tone follow the repeater's frequency. Pick another repeater while you are
+transmitting and it reaches the radio when you stop. If the radio does not take the
+frequency, it stays on the last repeater, shift and tone included, and the CAT line says
+so. After the CAT connection was lost, Nexus sends the repeater again before it transmits.
+
 If the radio does not confirm that it stopped transmitting, Nexus keeps telling it to
 stop, and does not transmit on another repeater until the radio has taken that
 repeater's shift and tone. A PTT press, a tune or a voice message waits meanwhile, and
