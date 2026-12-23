@@ -52,3 +52,21 @@ describe('the names on the APRS map', () => {
     expect(all).toEqual(['W9CAR-9', '23 mph', 'W9AAA', 'N0NET'])
   })
 })
+
+describe('the words on the picked station’s path', () => {
+  it('stand clear of every station’s mark where there is room, and still show where there is none', () => {
+    const [sel, other] = [st('W9SEL', { lat: 42 }), st('W9BBB', { lat: 42.05 })]
+    const place = (ll: { lat: number }): [number, number] => [400, ll.lat === 42 ? 200 : ll.lat === 42.05 ? 286 : 400]
+    const at = (more: [AprsStation, number, number][]) =>
+      paint([[sel, 400, 200], ...more], { heard: [sel], selected: 'W9SEL', mePx: [400, 400], place, labels: false }).find((n) => / · direct$/.test(n.text))!
+    // Where the words stand on an open map is just where this one is.
+    const alone = at([])
+    const [x, y] = [alone.x0, (alone.y0 + alone.y1) / 2] // they are lettered from their middle
+    const moved = at([[other, x, y]])
+    expect([moved.x0, moved.y0]).not.toEqual([alone.x0, alone.y0])
+    const wide = moved.text.length * 3
+    expect(Math.hypot(Math.max(moved.x0 - wide - x, 0, x - moved.x0 - wide), Math.max(moved.y0 - y, 0, y - moved.y1))).toBeGreaterThan(9)
+    const crowd = Array.from({ length: 400 }, (_, i) => [st(`N${i}`), (i % 20) * 45, Math.floor(i / 20) * 30] as [AprsStation, number, number])
+    expect(at(crowd)).toBeTruthy()
+  })
+})

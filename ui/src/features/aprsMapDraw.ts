@@ -370,17 +370,19 @@ function drawPath(
   const w = ctx.measureText(words).width + 14 * s
   const h = 17 * s
   const mid = way.length > 1 ? [(way[0][0] + way[1][0]) / 2, (way[0][1] + way[1][1]) / 2] : [p[0], p[1] - 18 * s]
-  // Beside the line, on the map, and off the picked station and the operator's own mark.
-  const clear = (x: number, y: number) =>
-    [[p[0], p[1], 21 * s], [o.mePx![0], o.mePx![1], 12 * s]].every(
-      ([mx, my, r]) => Math.hypot(Math.max(x - w / 2 - mx, 0, mx - x - w / 2), Math.max(y - h / 2 - my, 0, my - y - h / 2)) >= r,
-    )
+  // Beside the line, on the map, and off the picked station and the operator's own mark: off every other mark and
+  // panel too, where there is such a place.
+  const off = (marks: readonly Mark[]) => ([x, y]: Pt) =>
+    marks.every((m) => Math.hypot(Math.max(x - w / 2 - m.x, 0, m.x - x - w / 2), Math.max(y - h / 2 - m.y, 0, m.y - y - h / 2)) >= m.r)
+  const two = off([{ x: p[0], y: p[1], r: 21 * s }, { x: o.mePx[0], y: o.mePx[1], r: 12 * s }])
+  const rest = off([...o.stations, ...o.groups])
+  const free = (q: Pt) => o.keepOff.every((b) => b.x1 < q[0] - w / 2 || b.x0 > q[0] + w / 2 || b.y1 < q[1] - h / 2 || b.y0 > q[1] + h / 2)
   const hold = (x: number, y: number): Pt => [
     Math.max(w / 2 + 4, Math.min(map.w - w / 2 - 4, x)),
     Math.max(h / 2 + 4, Math.min(map.h - h / 2 - 4, y)),
   ]
-  const spots = [-14, 14, -34, 34, -54, 54, -80, 80].map((dy) => hold(mid[0], mid[1] + dy * s))
-  const [x, y] = spots.find(([qx, qy]) => clear(qx, qy)) ?? spots[0]
+  const spots = [-14, 14, -34, 34, -54, 54, -80, 80].flatMap((dy) => [0, w / 2 + 14 * s, -w / 2 - 14 * s].map((dx) => hold(mid[0] + dx, mid[1] + dy * s)))
+  const [x, y] = spots.find((q) => two(q) && rest(q) && free(q)) ?? spots.find(two) ?? spots[0]
   return {
     box: { x0: x - w / 2, y0: y - h / 2, x1: x + w / 2, y1: y + h / 2 },
     draw: () => {

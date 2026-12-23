@@ -246,6 +246,8 @@ try {
     const words = (await p.evaluate('__map.texts.map((t) => t[0])')).filter((t) => t.includes('via'))
     say(`the picked station: "${words}"`)
     if (!/ mi · \d{3}° · via W9DIG-1$/.test(words[0] ?? '')) red(`press: the picked station says "${words}"`)
+    await mouse(p, 'mouseMoved', [20, 700])
+    await sleep(300)
     await shot(p, 'picked')
     judgeStop('with a station picked', FLOOR, await state(p))
     await hear(p, spot(330))
