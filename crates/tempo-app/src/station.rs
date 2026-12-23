@@ -652,41 +652,62 @@ pub fn with_county_sent(r: &QsoRecord, live_call: &str, entity: &DxccResolve) ->
 pub fn lotw_batch_adif(batch: &[QsoRecord], adif_location: bool, call: &str, grid: &str) -> String {
     let mut out = tempo_core::logbook::adif_header();
     for stored in batch {
-        let r = &if adif_location {
+        let mut r = if adif_location {
             tempo_core::logbook::without_self_filled_grid(stored)
         } else {
             tempo_core::logbook::without_self_filled(stored)
         };
         if adif_location {
+            // A blank station call is none ([`lotw_no_call`]): left in, TQSL would read it beside
+            // the one put in here.
+            r.station_callsign = r.station_callsign.filter(|c| !c.trim().is_empty());
             let grid = stored.my_grid.as_deref().unwrap_or(grid);
             out.push_str(&tempo_core::logbook::adif_record_with_station(
-                r, call, grid,
+                &r, call, grid,
             ));
         } else {
-            out.push_str(&tempo_core::logbook::adif_record(r));
+            out.push_str(&tempo_core::logbook::adif_record(&r));
         }
     }
     out
 }
 
-/// The contacts of `batch`, to be signed from the ADIF, that record no call of their own
-/// ([`tempo_core::logbook::recorded_call`]), and what [`lotw_batch_adif`] would sign them with:
-/// the station's `call` now, and its `grid` where one of them has none. `None` when every contact
-/// says its call.
+/// The contacts of `batch`, to be signed from the ADIF, that record no station call, and what
+/// [`lotw_batch_adif`] would sign them with: the station's `call` now, and its `grid` where one of
+/// them has none. `None` when every contact says its call.
+///
+/// The rule is the one LoTW's confirmations are paired by
+/// ([`tempo_core::reconcile::lotw_own_call`]), so a contact is signed under the call its
+/// confirmation is looked for under. An OPERATOR does not answer for the station call: TQSL would
+/// sign under some values of it and not others, and it may be a guest at the station.
 pub fn lotw_no_call(batch: &[QsoRecord], call: &str, grid: &str) -> Option<crate::dto::LotwNoCall> {
-    let mut count = 0;
-    let mut grid_filled = false;
-    for r in batch {
-        if tempo_core::logbook::recorded_call(r).is_none() {
-            count += 1;
-            grid_filled |= r.my_grid.is_none()
-                && tempo_core::logbook::record_field(r, "MY_GRIDSQUARE").is_none();
+    let call = call.trim();
+    let none: Vec<&QsoRecord> = batch
+        .iter()
+        .filter(|r| tempo_core::reconcile::lotw_own_call(r, None).is_none())
+        .collect();
+    let another = |r: &&&QsoRecord| {
+        let operator = r.operator.as_deref().unwrap_or_default().trim();
+        !operator.is_empty() && !operator.eq_ignore_ascii_case(call)
+    };
+    let no_grid = |r: &&QsoRecord| {
+        r.my_grid.is_none() && tempo_core::logbook::record_field(r, "MY_GRIDSQUARE").is_none()
+    };
+    (!none.is_empty()).then(|| crate::dto::LotwNoCall {
+        count: none.len(),
+        operators: none.iter().filter(another).count(),
+        call: call.to_string(),
+        grid: if none.iter().any(no_grid) {
+            grid.trim()
+        } else {
+            ""
         }
-    }
-    (count > 0).then(|| crate::dto::LotwNoCall {
-        count,
-        call: call.trim().to_string(),
-        grid: if grid_filled { grid.trim() } else { "" }.to_string(),
+        .to_string(),
+        ids: none
+            .iter()
+            .filter_map(|r| r.id)
+            .map(|id| id.to_string())
+            .collect(),
     })
 }
 

@@ -2,12 +2,13 @@
 //
 // A LoTW upload signed from the ADIF, with contacts that record no station call. The station sends
 // nothing and answers with the question; the window asks it once for the upload and sends the
-// answer. Only a yes sends them; anything else leaves them out, uploads the rest and says so.
+// answer. Only "Sign all" sends them; "Upload the rest" leaves them out and says so; anything else
+// sends nothing at all.
 import { it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest'
-import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { act, render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
 import { Logbook } from './Logbook'
 import { Toasts } from './Toasts'
-import { ConfirmHost } from '../confirm'
+import { confirmDialog, ConfirmHost } from '../confirm'
 import { openLogGroup } from './Logbook.testkit'
 import { dismissToast, subscribeToasts, type Toast } from '../toast'
 import { t } from '../i18n'
@@ -74,15 +75,18 @@ afterEach(() => {
 })
 
 /** A station that asks about `count` contacts, then uploads as answered. */
-function station(count: number, grid = 'FN31') {
+function station(count: number, grid = 'FN31', operators = 0) {
   return async (say?: LotwNoCallAnswer): Promise<UploadReport> => {
-    if (!say) return { dispatched: 0, outcome: 'askCall', detail: 'asked', noCall: { count, call: 'KD9TAW', grid } }
+    if (!say) return { dispatched: 0, outcome: 'askCall', detail: 'asked', noCall: asked(count, grid, operators) }
     return say.send
       ? { dispatched: 5 + count, outcome: 'pending' }
       : { dispatched: 5, outcome: 'pending', leftNoCall: count }
   }
 }
-const yes = (count: number, grid = 'FN31') => ({ count, call: 'KD9TAW', grid, send: true })
+const asked = (count: number, grid = 'FN31', operators = 0) => ({
+  count, operators, call: 'KD9TAW', grid, ids: Array.from({ length: count }, (_, i) => `id-${i}`),
+})
+const yes = (count: number, grid = 'FN31', operators = 0) => ({ ...asked(count, grid, operators), send: true })
 
 const open = () =>
   render(
@@ -95,38 +99,51 @@ const open = () =>
 const press = async () => fireEvent.click(await screen.findByRole('button', { name: /Upload to LoTW \(1\)/ }))
 const said = (words: string) => toasts.some((x) => x.message.includes(words))
 
-it('asks once, with how many, the call and the grid, and a yes sends them', async () => {
-  vi.mocked(api.uploadLotwReport).mockImplementation(station(12))
+it('asks once, with how many, the call, the other operators and the grid, and a yes sends them', async () => {
+  vi.mocked(api.uploadLotwReport).mockImplementation(station(12, 'FN31', 3))
   open()
   await press()
   const dialog = await screen.findByRole('dialog')
   expect(dialog.textContent).toContain('12 contacts record no station call. Upload them as KD9TAW?')
+  expect(dialog.textContent).toContain('3 of them name an operator other than KD9TAW, and would be signed as KD9TAW too')
   expect(dialog.textContent).toContain('signed with your grid now, FN31')
   expect(dialog.textContent).toContain('Clean up the log ▸ Bulk edit')
   expect(toasts, 'nothing is said before the answer').toHaveLength(0)
-  fireEvent.click(screen.getByRole('button', { name: 'Upload as KD9TAW' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Sign all as KD9TAW' }))
   await screen.findByText(t('logbook.lotw.upload.pending', { count: 17 }))
-  expect(vi.mocked(api.uploadLotwReport).mock.calls).toEqual([[], [yes(12)]])
+  expect(vi.mocked(api.uploadLotwReport).mock.calls).toEqual([[], [yes(12, 'FN31', 3)]])
   expect(said('left out')).toBe(false)
 })
 
-it('Leave out uploads the rest and says how many were left out', async () => {
+it('Upload the rest leaves them out and says how many', async () => {
   vi.mocked(api.uploadLotwReport).mockImplementation(station(12))
   open()
   await press()
-  fireEvent.click(await screen.findByRole('button', { name: 'Leave out' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Upload the rest' }))
   await screen.findByText(t('logbook.lotw.upload.pending', { count: 5 }))
   await screen.findByText(t('logbook.lotw.noCall.left', { count: 12 }))
   expect(vi.mocked(api.uploadLotwReport).mock.calls[1]).toEqual([{ ...yes(12), send: false }])
 })
 
-it('Esc is not a yes', async () => {
+it.each<[string, (dialog: HTMLElement) => void]>([
+  ['Esc', (dialog) => fireEvent.keyDown(dialog, { key: 'Escape' })],
+  ['a click outside', () => fireEvent.pointerDown(document.querySelector('.ui-dialog-overlay')!)],
+  ['Cancel', () => fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))],
+  ['another question in its place', () => void confirmDialog({ title: 'Another question?' })],
+])('%s sends nothing, not even the rest', async (_how, leave) => {
   vi.mocked(api.uploadLotwReport).mockImplementation(station(1))
   open()
   await press()
-  fireEvent.keyDown(await screen.findByRole('dialog'), { key: 'Escape' })
-  await waitFor(() => expect(api.uploadLotwReport).toHaveBeenCalledTimes(2))
-  expect(vi.mocked(api.uploadLotwReport).mock.calls[1]).toEqual([{ ...yes(1), send: false }])
+  const dialog = await screen.findByRole('dialog')
+  expect(dialog.textContent).toContain('1 contact records no station call')
+  await new Promise((r) => setTimeout(r, 0)) // the dialog listens for a click outside from the next tick
+  act(() => leave(dialog))
+  await waitFor(() => expect(document.body.textContent).not.toContain('1 contact records no station call'))
+  // The upload is over: its button can be pressed again (behind the other question, in the last case).
+  const button = await screen.findByRole('button', { name: /Upload to LoTW \(1\)/, hidden: true })
+  await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false))
+  expect(vi.mocked(api.uploadLotwReport).mock.calls).toEqual([[]])
+  expect(toasts).toHaveLength(0)
 })
 
 it('with nothing else to send it says they were left out, not that there is nothing new', async () => {
@@ -144,14 +161,15 @@ it('asks again when the answer no longer fits, and names no grid where none is f
     .mockImplementation(station(2, ''))
   open()
   await press()
-  fireEvent.click(await screen.findByRole('button', { name: 'Upload as KD9TAW' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Sign it as KD9TAW' }))
   const dialog = await waitFor(() => {
     const d = screen.getByRole('dialog')
     expect(d.textContent).toContain('2 contacts record no station call')
     return d
   })
   expect(dialog.textContent).not.toContain('your grid now')
-  fireEvent.click(screen.getByRole('button', { name: 'Upload as KD9TAW' }))
+  expect(dialog.textContent).not.toContain('an operator other than')
+  fireEvent.click(screen.getByRole('button', { name: 'Sign all as KD9TAW' }))
   await screen.findByText(t('logbook.lotw.upload.pending', { count: 7 }))
   expect(vi.mocked(api.uploadLotwReport).mock.calls[2]).toEqual([yes(2, '')])
 })
@@ -164,6 +182,6 @@ it('the satellite re-upload asks too, with the same contacts', async () => {
   await openLogGroup('Sync')
   fireEvent.click(await screen.findByRole('button', { name: t('logbook.lotw.satFix.label', { count: 2 }) }))
   fireEvent.click(await screen.findByRole('button', { name: t('logbook.lotw.satFix.confirm.label') }))
-  fireEvent.click(await screen.findByRole('button', { name: 'Upload as KD9TAW' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Sign it as KD9TAW' }))
   await waitFor(() => expect(vi.mocked(api.lotwFixSatBands).mock.calls).toEqual([[['a1', 'b2']], [['a1', 'b2'], yes(1)]]))
 })

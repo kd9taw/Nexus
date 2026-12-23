@@ -86,8 +86,9 @@ it('an Awards upload that recorded every contact adds nothing', async () => {
   expect(toasts.filter((x) => x.message.includes('TQSL was signing'))).toHaveLength(0)
 })
 
+const noCall = { count: 1, operators: 0, call: 'KD9TAW', grid: 'FN31', ids: ['id-0'] }
+
 it('an Awards upload asks about contacts that record no station call before any is sent', async () => {
-  const noCall = { count: 1, call: 'KD9TAW', grid: 'FN31' }
   vi.mocked(uploadLotwReportByIds)
     .mockResolvedValueOnce({ dispatched: 0, outcome: 'askCall', noCall })
     .mockResolvedValueOnce({ dispatched: 1, outcome: 'pending' })
@@ -99,7 +100,43 @@ it('an Awards upload asks about contacts that record no station call before any 
   )
   await waitFor(() => expect(view.container.querySelector('.conf-btn-bulk')).toBeTruthy())
   fireEvent.click(view.container.querySelector('.conf-btn-bulk')!)
-  fireEvent.click(await screen.findByRole('button', { name: t('logbook.lotw.noCall.send', { call: 'KD9TAW' }) }))
+  fireEvent.click(await screen.findByRole('button', { name: t('logbook.lotw.noCall.send', { count: 1, call: 'KD9TAW' }) }))
   await screen.findByText(t('awards.upload.pending', { count: 1 }))
   expect(vi.mocked(uploadLotwReportByIds).mock.calls).toEqual([[['id-0']], [['id-0'], { ...noCall, send: true }]])
+})
+
+it('with those left out and nothing else to send, Awards says they were left out, not "Nothing to upload."', async () => {
+  vi.mocked(uploadLotwReportByIds)
+    .mockResolvedValueOnce({ dispatched: 0, outcome: 'askCall', noCall })
+    .mockResolvedValueOnce({ dispatched: 0, outcome: 'none', leftNoCall: 1 })
+  const view = render(
+    <>
+      <AwardsJourney showGamification={false} />
+      <Toasts />
+      <ConfirmHost />
+    </>,
+  )
+  await waitFor(() => expect(view.container.querySelector('.conf-btn-bulk')).toBeTruthy())
+  fireEvent.click(view.container.querySelector('.conf-btn-bulk')!)
+  fireEvent.click(await screen.findByRole('button', { name: t('logbook.lotw.noCall.leave') }))
+  await screen.findByText(t('logbook.lotw.noCall.left', { count: 1 }))
+  await waitFor(() => expect(view.container.querySelector<HTMLButtonElement>('.conf-btn-bulk')!.disabled).toBe(false))
+  expect(document.body.textContent).not.toContain(t('awards.upload.none'))
+})
+
+it('an Awards upload whose question is dismissed sends nothing and says nothing', async () => {
+  vi.mocked(uploadLotwReportByIds).mockResolvedValue({ dispatched: 0, outcome: 'askCall', noCall })
+  const view = render(
+    <>
+      <AwardsJourney showGamification={false} />
+      <ConfirmHost />
+    </>,
+  )
+  await waitFor(() => expect(view.container.querySelector('.conf-btn-bulk')).toBeTruthy())
+  fireEvent.click(view.container.querySelector('.conf-btn-bulk')!)
+  fireEvent.keyDown(await screen.findByRole('dialog'), { key: 'Escape' })
+  await waitFor(() => expect(view.container.querySelector<HTMLButtonElement>('.conf-btn-bulk')!.disabled).toBe(false))
+  expect(vi.mocked(uploadLotwReportByIds).mock.calls).toEqual([[['id-0']]])
+  expect(toasts).toHaveLength(0)
+  expect(view.container.textContent).not.toMatch(/TypeError|undefined/)
 })

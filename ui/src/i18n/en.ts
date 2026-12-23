@@ -1777,17 +1777,24 @@ export const EN = {
   // "Sign from ADIF location" on, and contacts that do not say which of the operator's calls they
   // were made under: asked before any is signed. `{{call}}` and `{{grid}}` are the station's own,
   // from Settings; `{{tool}}` is the clean-up tools' own words for Bulk edit. `grid` is appended to
-  // `body` and keeps its leading space; `left` is the note after an upload that left some out.
+  // `body` and keeps its leading space, as does `operators`, where some of them name an operator who is
+  // not `{{call}}`; `{{rest}}` is `leave`, the button; `left` is the note after an upload that left
+  // some out.
   'logbook.lotw.noCall.title': {
     one: '{{count}} contact records no station call. Upload it as {{call}}?',
     other: '{{count}} contacts record no station call. Upload them as {{call}}?',
   },
   'logbook.lotw.noCall.body':
-    'LoTW matches a contact only under the call it was made with, and Nexus cannot tell which of your calls was used here. Say yes only if it was {{call}}. What you leave out stays in your log unchanged, marked as not uploaded, and everything else goes. To record a call for good, use {{tool}}.',
+    'LoTW matches a contact only under the call it was made with, and Nexus cannot tell which of your calls was used here. Sign them only if it was {{call}}. “{{rest}}” leaves these out: they stay in your log unchanged, marked as not uploaded. To record a call for good, use {{tool}}.',
+  'logbook.lotw.noCall.operators': {
+    one: ' {{count}} of them names an operator other than {{call}}, and would be signed as {{call}} too.',
+    other: ' {{count}} of them name an operator other than {{call}}, and would be signed as {{call}} too.',
+  },
   'logbook.lotw.noCall.grid':
     ' A contact with no grid of its own is signed with your grid now, {{grid}}.',
-  'logbook.lotw.noCall.send': 'Upload as {{call}}',
-  'logbook.lotw.noCall.leave': 'Leave out',
+  'logbook.lotw.noCall.send': { one: 'Sign it as {{call}}', other: 'Sign all as {{call}}' },
+  'logbook.lotw.noCall.leave': 'Upload the rest',
+  'logbook.lotw.noCall.cancel': 'Cancel',
   'logbook.lotw.noCall.left': {
     one: '{{count}} contact was left out: it records no station call. It stays marked as not uploaded to LoTW.',
     other: '{{count}} contacts were left out: they record no station call. They stay marked as not uploaded to LoTW.',

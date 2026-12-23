@@ -7365,8 +7365,13 @@ mod lotw_location_tests {
             // The one that records no call goes as K2DEF: the operator's yes to that.
             let yes = LotwNoCallSay::Send(tempo_app::dto::LotwNoCall {
                 count: 1,
+                operators: 0,
                 call: "K2DEF".into(),
                 grid: "FN31".into(),
+                ids: rows_before
+                    .iter()
+                    .filter_map(|r| Some(r.id?.to_string()))
+                    .collect(),
             });
             let _ = lotw_upload_batch_answered(&engine, LotwPick::Unsent, yes, true, |_, args| {
                 file = std::fs::read_to_string(args.last().expect("the batch file")).unwrap();
@@ -45580,8 +45585,9 @@ impl From<Option<tempo_app::dto::LotwNoCallAnswer>> for LotwNoCallSay {
 /// ([`tempo_app::station::lotw_no_call`]), and how many are left out.
 ///
 /// `Err`: the question, and nothing is to be sent. It is asked when nothing has been said yet, and
-/// again when the answer was to another question: another call or grid by now, or more contacts. A
-/// station with no call has none to offer, so they are left out.
+/// again when the answer was to another question: another call or grid by now, a contact that was
+/// not in it, or more of them naming another operator. A station with no call has none to offer, so
+/// they are left out.
 fn lotw_say_of_no_call(
     batch: Vec<tempo_core::logbook::QsoRecord>,
     (call, grid): (&str, &str),
@@ -45595,7 +45601,12 @@ fn lotw_say_of_no_call(
             LotwNoCallSay::Send(asked)
                 if asked.call == now.call
                     && (now.grid.is_empty() || asked.grid == now.grid)
-                    && now.count <= asked.count =>
+                    && now.operators <= asked.operators
+                    && {
+                        // A set: a first upload of an old log can ask about tens of thousands.
+                        let shown: std::collections::HashSet<_> = asked.ids.iter().collect();
+                        now.count == now.ids.iter().filter(|id| shown.contains(id)).count()
+                    } =>
             {
                 return Ok((batch, 0))
             }
@@ -45614,7 +45625,7 @@ fn lotw_say_of_no_call(
     );
     let rest = batch
         .into_iter()
-        .filter(|r| tempo_core::logbook::recorded_call(r).is_some())
+        .filter(|r| tempo_core::reconcile::lotw_own_call(r, None).is_some())
         .collect();
     Ok((rest, now.count))
 }
@@ -46086,13 +46097,7 @@ fn lotw_sign_run(
     let sent: Vec<tempo_core::logbook::QsoRecord> = batch
         .iter()
         .map(|r| {
-            // Signing from the ADIF, TQSL takes an OPERATOR call where there is no station call.
-            let made_under = match location {
-                None => tempo_core::logbook::recorded_call(r).unwrap_or(call),
-                Some(_) => call,
-            };
-            tempo_app::station::with_county_sent(r, made_under, &country_of)
-                .unwrap_or_else(|| r.clone())
+            tempo_app::station::with_county_sent(r, call, &country_of).unwrap_or_else(|| r.clone())
         })
         .collect();
     let adif = tempo_app::station::lotw_batch_adif(&sent, location.is_none(), call, grid);

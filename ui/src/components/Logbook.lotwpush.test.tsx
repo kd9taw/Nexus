@@ -143,7 +143,7 @@ describe('Logbook row — upload one contact to LoTW', () => {
   })
 
   it('asks first when the contact records no station call; left out, it is not sent and says why', async () => {
-    const noCall = { count: 1, call: 'KD9TAW', grid: '' }
+    const noCall = { count: 1, operators: 0, call: 'KD9TAW', grid: '', ids: ['a1'] }
     vi.mocked(uploadLotwReportByIds)
       .mockResolvedValueOnce({ dispatched: 0, outcome: 'askCall', noCall })
       .mockResolvedValueOnce({ dispatched: 0, outcome: 'none', leftNoCall: 1 })

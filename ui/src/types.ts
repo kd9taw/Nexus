@@ -3728,12 +3728,16 @@ export interface UploadReport {
  *  under, and the station's call and grid they would be signed with. */
 export interface LotwNoCall {
   count: number
+  /** How many of them name an operator other than `call`. */
+  operators: number
   call: string
   /** The station's grid, where one of them records none either; else empty. */
   grid: string
+  /** Which contacts they are, by id: a yes is for these and no others. */
+  ids: string[]
 }
 
-/** The operator's answer: send them as asked, or leave them out. */
+/** The operator's answer: send them as asked, or leave them out and send the rest. */
 export interface LotwNoCallAnswer extends LotwNoCall {
   send: boolean
 }

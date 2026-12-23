@@ -5014,24 +5014,28 @@ pub struct UploadReportDto {
 }
 
 /// The contacts of a LoTW upload signed from the ADIF that do not say which call they were made
-/// under ([`tempo_core::logbook::recorded_call`]), and the station's own call and grid they would
-/// be signed with. The operator is asked before any of them is sent.
+/// under (no STATION_CALLSIGN, whatever their OPERATOR says), and the station's own call and grid
+/// they would be signed with. The operator is asked before any of them is sent.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LotwNoCall {
     pub count: usize,
+    /// How many of them name an OPERATOR other than `call`.
+    pub operators: usize,
     /// The station's call now, from Settings.
     pub call: String,
     /// The station's grid now, where one of them records no grid either; else empty.
     pub grid: String,
+    /// Which contacts they are, by record id: a yes is for these and no others.
+    pub ids: Vec<String>,
 }
 
 /// The operator's answer to [`LotwNoCall`], with the question as it was shown: a yes holds for
-/// that call and that grid, and for no more contacts than it named.
+/// that call, that grid and those contacts.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LotwNoCallAnswer {
-    /// Send them as `call`; else leave them out.
+    /// Send them as `call`; else leave them out and send the rest.
     pub send: bool,
     #[serde(flatten)]
     pub asked: LotwNoCall,

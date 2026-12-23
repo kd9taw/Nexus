@@ -358,12 +358,14 @@ reached LoTW.*
 
    With *Sign from ADIF location* on, some contacts may not record which station call they were
    made under, as old imports often do not. Nexus then asks before it sends anything, for example
-   "12 contacts record no station call. Upload them as KD9TAW?" **Upload as** signs them under the
-   call in Settings, and with your grid now where they have none; the call goes into the upload
-   only, not into your log. **Leave out** uploads everything else, and those contacts stay marked
-   as not uploaded, so the next upload asks again. If they were made under another call, record it
-   first with **Clean up ▸ Bulk edit** (field STATION_CALLSIGN). A contact with no station call but
-   an operator's call goes under the operator's call, which is how ADIF and TQSL read it.
+   "12 contacts record no station call. Upload them as KD9TAW?" **Sign all as KD9TAW** signs them
+   under the call in Settings, and with your grid now where they have none; the call goes into the
+   upload only, not into your log. **Upload the rest** sends everything else, and those contacts
+   stay marked as not uploaded, so the next upload asks again. **Cancel**, Esc or a click outside
+   the question sends nothing at all. If they were made under another call, record it first with
+   **Clean up ▸ Bulk edit** (field STATION_CALLSIGN). A contact that names an operator but no
+   station call is asked about too, and the question says how many name an operator other than
+   you: signed, they go to LoTW under your call, and the operator's name stays in the record.
 
    To send one contact, open its **⋯** menu and choose **Upload to LoTW**: it signs that one
    contact with TQSL the same way. If you uploaded a log to LoTW with another program before
