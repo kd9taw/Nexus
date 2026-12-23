@@ -1206,6 +1206,82 @@ fn an_older_copy_with_changes_of_its_own_does_not_start_nexus() {
     assert_eq!(comes_to(&mut watch()).0, Look::Now(Some(Why::NotWhole)));
 }
 
+/// ⛔ An older copy with as many contacts, the same ones, and edits of its own: only the last
+/// change noted tells it.
+#[test]
+fn an_older_copy_with_edits_of_its_own_does_not_start_nexus() {
+    let at = station_that_ran();
+    let older = folder("older");
+    put(&at, &older);
+    let card = |e: &Mutex<Engine>, at: &Path, received| {
+        change(e, at, "W1AW", |id| LogOp::MarkQslCard {
+            id,
+            received,
+            date_unix: 1_800_000_000,
+        });
+    };
+    let s = Session::on(&at);
+    card(&s.e, &at, true);
+    s.note();
+    let noted = Log::read(&at, false).unwrap();
+    drop(s);
+    let e = open(&older);
+    [true, false, true].map(|received| card(&e, &older, received));
+    saved(&e);
+    drop(e);
+    let other = Log::read(&older, false).unwrap();
+    assert_eq!(other.contacts, noted.contacts, "control");
+    assert!(other.last().changes >= noted.last().changes, "control");
+    put(&older, &at);
+    assert_eq!(comes_to(&mut watch()).0, Look::Now(Some(Why::NotWhole)));
+}
+
+/// ⛔ A change the history does not name, as one an older Nexus made: only the count of changes
+/// tells the log from before it.
+#[test]
+fn a_log_from_before_a_change_with_no_history_does_not_start_nexus() {
+    let at = station_that_ran();
+    let (older, whole) = (folder("older"), folder("whole"));
+    put(&at, &older);
+    let mut db = LogDb::open(&database_path(&at.join(LOG_FILE_NAME))).unwrap();
+    db.move_index_seq().unwrap();
+    drop(db);
+    note_opened_in(&base(), &at);
+    put(&at, &whole);
+    put(&older, &at);
+    assert_eq!(comes_to(&mut watch()).0, Look::Now(Some(Why::NotWhole)));
+    put(&whole, &at);
+    assert_eq!(comes_to(&mut watch()).0, Look::Back);
+}
+
+/// ⛔ A log with no history yet, and another with as many contacts that shares some of them: only
+/// the contacts themselves tell the two.
+#[test]
+fn a_log_that_shares_some_contacts_does_not_start_nexus() {
+    let (at, other) = (folder("drive"), folder("other"));
+    station_in(&at);
+    let at = at.canonicalize().unwrap();
+    let made = |at: &Path, text: String| {
+        std::fs::create_dir_all(at).unwrap();
+        std::fs::write(at.join(LOG_FILE_NAME), text).unwrap();
+        let e = open(at);
+        saved(&e);
+        LogDb::open_reader(&database_path(&at.join(LOG_FILE_NAME)))
+            .and_then(|db| db.load_all())
+            .unwrap()
+    };
+    let rows = made(&at, adif("W1AW", "010101") + &adif("K2AAA", "020202"));
+    let shared = tempo_core::logbook::adif_record_own_log(&rows[0]);
+    let theirs = made(&other, shared + &adif("K9OTHER", "030303"));
+    assert_eq!((rows[0].id, rows.len()), (theirs[0].id, theirs.len()));
+    note_opened_in(&base(), &at);
+    let last = |at: &Path| Log::read(at, false).unwrap().last();
+    assert_eq!(last(&at), last(&other), "control: nothing else tells them");
+    assert_eq!(comes_to(&mut watch()).0, Look::Back, "control");
+    put(&other, &at);
+    assert_eq!(comes_to(&mut watch()).0, Look::Now(Some(Why::NotWhole)));
+}
+
 /// A log that could not be read at its look is read again at the next, though nothing in the
 /// folder has changed: another program held it for a moment.
 #[cfg(unix)]
