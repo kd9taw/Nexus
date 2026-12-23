@@ -1502,7 +1502,7 @@ export const DE: PartialCatalog = {
   "settings.confirmations.qrz.username.hint": "Dient beim Loggen dem Nachschlagen von Name + Locator zu einem Rufzeichen. Zum Übernehmen Einstellungen speichern.",
   "settings.confirmations.qrz.password.label": "QRZ-Passwort",
   "settings.confirmations.qrz.password.placeholder": "Passwort des QRZ.com-Kontos",
-  "settings.confirmations.qrz.password.hint": "Ihr Anmeldepasswort für QRZ.com — <b>damit laufen die Callbook-Abfragen</b> (Name, QTH, Locator); es ist unabhängig vom QRZ-Logbook-API-Schlüssel unter Dienste (der lädt nur QSOs hoch). Im Schlüsselbund des Betriebssystems gespeichert, nie auf der Platte. Locator & Bundesstaat brauchen ein QRZ-XML-Abo; kostenlose Konten liefern nur Name, Adresse und Land.",
+  "settings.confirmations.qrz.password.hint": "Ihr Anmeldepasswort für QRZ.com — <b>damit laufen die Callbook-Abfragen</b> (Name, QTH, Locator); es ist unabhängig vom QRZ-Logbook-API-Schlüssel unter Uploads und Abfragen (der lädt nur QSOs hoch). Im Schlüsselbund des Betriebssystems gespeichert, nie auf der Platte. Locator & Bundesstaat brauchen ein QRZ-XML-Abo; kostenlose Konten liefern nur Name, Adresse und Land.",
   "settings.confirmations.qrz.apiKey.label": "QRZ-Logbook-API-Schlüssel",
   "settings.confirmations.qrz.apiKey.placeholder": "von der Einstellungsseite Ihres QRZ-Logbooks",
   "settings.confirmations.qrz.apiKey.forget.title": "Den gespeicherten Logbook-Schlüssel aus dem System-Schlüsselbund entfernen",
