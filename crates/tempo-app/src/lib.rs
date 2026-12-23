@@ -33,6 +33,7 @@ pub mod fdevent;
 pub mod freedv;
 pub mod keyboard;
 pub mod log_intake;
+pub mod logcopy;
 pub mod logexport;
 pub mod logfill;
 pub mod loghistory;
@@ -320,6 +321,7 @@ impl AppState {
                 // from `tx_owner()` every snapshot.
                 tx_busy_reason: None,
                 stream_mic: None,
+                stream_mic_ended: None,
                 // The engine recomputes this from `ptt_refusal()` every snapshot.
                 ptt_refusal: None,
                 tx_hold: None,

@@ -2179,6 +2179,26 @@
  },
  {
   "q": {
+   "kind": "myCalls"
+  },
+  "a": {
+   "calls": [],
+   "none": 24
+  }
+ },
+ {
+  "q": {
+   "kind": "myCalls",
+   "fromUnix": 1700000000,
+   "toUnix": 1720000000
+  },
+  "a": {
+   "calls": [],
+   "none": 15
+  }
+ },
+ {
+  "q": {
    "kind": "statistics"
   },
   "a": {

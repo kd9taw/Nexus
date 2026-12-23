@@ -94,7 +94,7 @@ import type { SliceIntent } from './types'
 import type { FieldDayQso } from './types'
 import type { AnswerTo, LogQuestion } from './features/logAnswers'
 import type { LogColumnsSaved } from './features/logColumns'
-import type { SavedLogFilter } from './features/logFilter'
+import type { MyCall, SavedLogFilter } from './features/logFilter'
 import type { LogQuery } from './features/logQuery'
 import type { DecoderScreen } from './features/decoderScreens'
 import type { StreetPack } from './features/streetPack'
@@ -108,6 +108,7 @@ import type {
   StreetUpdate,
 } from './features/streetMaps'
 import type { WatchFilter } from './watchlist'
+import { driveFormMoving } from './settings/driveEdit'
 import { finishLogStats, type LogStatCounts } from './features/logStats'
 
 type InvokeFn = <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>
@@ -3306,17 +3307,20 @@ export async function getClusterNodes(): Promise<import('./types').ClusterNodes>
 }
 
 /** Export the general logbook as ADIF or CSV text. Optional `from`/`to` are UTC
- *  "YYYY-MM-DD" dates bounding the QSO time inclusively (#98); empty/absent = all. */
+ *  "YYYY-MM-DD" dates bounding the QSO time inclusively (#98); empty/absent = all. `madeAs` (#679):
+ *  only the contacts in that range made under one call of yours, or that record none. */
 export async function exportGeneralLog(
   format: 'adif' | 'csv',
   from?: string,
   to?: string,
   otherLogger = false,
+  madeAs?: MyCall,
 ): Promise<LogExport> {
   return invoke<LogExport>('export_general_log', {
     format,
     from: from || null,
     to: to || null,
+    madeAs: madeAs ?? null,
     otherLogger,
   })
 }
@@ -3377,6 +3381,14 @@ export async function updateInstallBlock(): Promise<string | null> {
   return invoke<string | null>('update_install_block')
 }
 
+/** The last word before a self-update hands over to the installer or relaunches: why it may not
+ * now (a transmission that started since the press), or null once the backend has halted through
+ * the ordinary stop and the radio has unkeyed. Asked immediately before the plugin's `install()`
+ * and again before `restartApp()`. */
+export async function updateHandoff(): Promise<string | null> {
+  return invoke<string | null>('update_handoff')
+}
+
 /** Flush the conversations, the Field Day log, the open propagation episodes and the window
  * geometry to disk before a self-update hands off to the installer. Called immediately BEFORE
  * the plugin's `install()`, because on Windows that call ends the process outright
@@ -3424,9 +3436,12 @@ export async function checkBetaUpdate(): Promise<BetaUpdateInfo | null> {
 /** Download and install the beta build the last `checkBetaUpdate()` stashed. Call the SAME guards
  * the stable install uses first — `updateInstallBlock()` then `prepareUpdateInstall()` — and, on
  * macOS/Linux, `restartApp()` after it resolves (on Windows the installer exits the process here).
- * No progress is reported; the banner shows an indeterminate installing state. */
-export async function installBetaUpdate(): Promise<void> {
-  return invoke<void>('install_beta_update')
+ * Between the download and the installer the backend runs the hand-off (`updateHandoff()`): a
+ * transmission started meanwhile is returned as the reason, nothing is installed, and the download
+ * is kept for the next press. Null = installed. No progress is reported; the banner shows an
+ * indeterminate installing state. */
+export async function installBetaUpdate(): Promise<string | null> {
+  return invoke<string | null>('install_beta_update')
 }
 
 /** One selectable radio in the launch picker. */
@@ -3578,6 +3593,28 @@ export async function clearDataFolder(): Promise<void> {
  *  because a browser has no filesystem to pick from. */
 export async function pickDataFolder(): Promise<string | null> {
   return invoke<string | null>('pick_data_folder')
+}
+
+/** Settings ▸ Logbook ▸ Automatic log copy (#700): on or off, the folder, and how the copies went.
+ *  Rejects with a `LogCopyRefusal` when the station cannot read whether the copy is on. */
+export async function getLogCopy(): Promise<import('./types').LogCopyView> {
+  return invoke<import('./types').LogCopyView>('get_log_copy')
+}
+
+/** Turn the log's copy on, which makes one now, or off. Rejects with a `LogCopyRefusal`. */
+export async function setLogCopy(on: boolean): Promise<import('./types').LogCopyView> {
+  return invoke<import('./types').LogCopyView>('set_log_copy', { on })
+}
+
+/** Ask for the copy's folder in the system's own dialog at the shack, take it, and copy the log
+ *  there. `null`: cancelled. Rejects with a `LogCopyRefusal`. No call here names a path. */
+export async function pickLogCopyFolder(): Promise<import('./types').LogCopyView | null> {
+  return invoke<import('./types').LogCopyView | null>('pick_log_copy_folder')
+}
+
+/** Copy the log now. A copy that failed is in the answer; rejects only when none was tried. */
+export async function logCopyNow(): Promise<import('./types').LogCopyView> {
+  return invoke<import('./types').LogCopyView>('log_copy_now')
 }
 
 /** Open the SSTV gallery folder (Pictures/Nexus SSTV) in the OS file manager — #130. */
@@ -4412,9 +4449,18 @@ export async function setTxEnabled(enabled: boolean): Promise<AppSnapshot> {
   return invoke<AppSnapshot>('set_tx_enabled', { enabled, ...numbered() })
 }
 
-/** Set the TX audio drive level (0.0–1.0) — the "Drive" slider. Returns the snapshot. */
+/** Set the TX audio drive level (0.0–1.0) — the "Drive" slider. Returns the snapshot. The one in
+ *  Settings names its form (`settings/driveEdit.ts`). */
 export async function setTxLevel(level: number): Promise<AppSnapshot> {
-  return invoke<AppSnapshot>('set_tx_level', { level })
+  const settings = driveFormMoving()
+  return invoke<AppSnapshot>('set_tx_level', settings ? { level, settings } : { level })
+}
+
+/** The Save of the Settings form `form`: its Drive slider was left at `level`, on radio `savedRadio`.
+ *  The station decides whether that lowered it, and then brings every FT level that radio remembers
+ *  above it down too, the ones the operator set included. It raises nothing. */
+export async function saveDriveEdit(level: number, form: string, savedRadio: number): Promise<AppSnapshot> {
+  return invoke<AppSnapshot>('set_tx_level', { level, settings: { form, savedRadio } })
 }
 
 /** Set the RX capture gain (≥1.0 multiplier on received audio before decode). Returns the snapshot. */
@@ -6790,6 +6836,8 @@ export type ClientOver =
         | 'ceiling'
         | 'watchdog'
         | 'routeChanged'
+        | 'radioSlow'
+        | 'stationSlow'
         | 'refused'
     }
   | { phase: 'noWord' }

@@ -1764,8 +1764,9 @@ async fn unreadable_removals_grant_nothing_on_a_proof() {
     assert!(status.pinned_devices.is_empty());
 }
 
-/// A removal the service refuses by name (not for being out of reach) is that refusal, said at the
-/// shack, and nothing waits to be sent.
+/// A removal answered `stationRevoked` is that refusal, said at the shack, and nothing waits to be
+/// sent: the service has ended this station for good, and every device's access with it. It holds
+/// for that answer alone; after any other refusal the removal waits, until the service has heard it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_removal_the_service_refuses_by_name_does_not_wait() {
     let origin = refusing_cloud("403 Forbidden", r#"{"error":"stationRevoked"}"#).await;
@@ -2781,6 +2782,30 @@ async fn waivers_become(vault: &MemoryVault, want: &[&str]) -> Vec<String> {
     }
     names()
 }
+/// Wait until the vault writer (its own thread, the waivers first) has kept the browser's station
+/// control and its pin too: a restart before they land finds a waiver with nothing beside it.
+async fn grant_kept(vault: &MemoryVault) {
+    let kept = || {
+        vault
+            .state()
+            .unwrap()
+            .is_some_and(|s| s.grants.iter().any(|g| g.device_id == BROWSER && g.control))
+            && vault
+                .pins()
+                .unwrap()
+                .is_some_and(|p| p.keys.contains_key(BROWSER))
+    };
+    for _ in 0..250 {
+        if kept() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(
+        kept(),
+        "premise: the browser's grant and pin were remembered"
+    );
+}
 /// Launch again from `vault`, granting on a sign-in, and wait until the pairing has loaded.
 async fn restarted(cloud: &FakeCloud, vault: &MemoryVault) -> Service {
     let service = launch_granting_on_sign_in(cloud, vault);
@@ -2826,6 +2851,7 @@ async fn a_waiver_given_at_the_shack_outlasts_a_restart() {
         // Only a waiver is kept: a device held, here in no window at all, never is.
         let want: &[&str] = if waived { &[BROWSER] } else { &[] };
         assert_eq!(waivers_become(&vault, want).await, want, "{how}: kept");
+        grant_kept(&vault).await;
         drop(first);
 
         let service = restarted(&cloud, &vault).await;
@@ -2848,6 +2874,7 @@ async fn allowed(cloud: &FakeCloud, vault: &MemoryVault) -> Service {
         [BROWSER],
         "premise"
     );
+    grant_kept(vault).await;
     service
 }
 
@@ -3197,6 +3224,7 @@ async fn a_restrict_the_store_refused_then_allowed_again_frees_nothing_after_a_r
     let vault = owned_vault(&cloud.origin, Vec::new());
     let service = allowed(&cloud, &vault).await;
     vault.refusing.lock().unwrap().insert("waivers");
+    let before = vault.written.lock().unwrap().len();
     for allow in [false, true] {
         service
             .action(Action::StationPermission {
@@ -3208,16 +3236,21 @@ async fn a_restrict_the_store_refused_then_allowed_again_frees_nothing_after_a_r
     }
     assert!(held_at(&service, past_the_window()), "premise: held now");
     // Until the writer has written the allow: the state removed, or (as it was) saved with control.
+    // Written since: the control kept before the restrict reads the same.
+    let written = || {
+        vault.written.lock().unwrap()[before..].contains(&"state")
+            && vault
+                .state()
+                .unwrap()
+                .is_none_or(|s| s.grants.iter().any(|g| g.control))
+    };
     for _ in 0..100 {
-        if vault
-            .state()
-            .unwrap()
-            .is_none_or(|s| s.grants.iter().any(|g| g.control))
-        {
+        if written() {
             break;
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
+    assert!(written(), "premise: the allow was written");
     drop(service);
     vault.refusing.lock().unwrap().clear();
     assert!(
@@ -3791,11 +3824,26 @@ async fn with_no_list_heard_a_paired_computer_is_removed_on_both_roads_and_the_s
     )
     .await;
     assert_eq!(pinned(&service), vec![COMPUTER_ID.to_string()], "premise");
+    // The vault writer keeps the pin on a thread of its own: a restart before it lands finds none.
+    let kept = || {
+        vault
+            .pins()
+            .unwrap()
+            .is_some_and(|p| p.keys.contains_key(COMPUTER_ID))
+    };
+    for _ in 0..250 {
+        if kept() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(kept(), "premise: the first run's pin was remembered");
     drop(service);
     cloud.refusing.store(true, Ordering::SeqCst);
     let service = relaunched(&cloud, &vault, &store, &scratch, fixture_now);
-    eventually(&service, "the book read", |s| {
-        s.lan.as_ref().is_some_and(|lan| lan.devices.len() == 1)
+    // The book and the pairing, its pins with it, are read on threads of their own.
+    eventually(&service, "the book and the pairing read", |s| {
+        s.station_id.is_some() && s.lan.as_ref().is_some_and(|lan| lan.devices.len() == 1)
     })
     .await;
     assert_eq!(pinned(&service), vec![COMPUTER_ID.to_string()], "premise");
@@ -4165,6 +4213,58 @@ async fn a_removed_computer_approved_again_at_the_shack_stays() {
     );
     assert!(status.account.removals.is_empty());
     assert_eq!(listed_ids(&cloud), vec![COMPUTER_ID.to_string()]);
+}
+
+/// ★ An Approve pressed while a list is on its way stands, though that list finds the computer still
+/// approved under the key removed before: the removal it finds is the older one. CONTROL: with no
+/// Approve pressed, the list ends it.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_approve_outlasts_an_older_removal_the_list_finds() {
+    for approved_again in [false, true] {
+        let cloud = fake_cloud().await;
+        let vault = owned_vault(&cloud.origin, Vec::new());
+        let row = computer_row(&token("computer"), "operate");
+        let (service, _store, _scratch, _) =
+            on_both_roads(&cloud, &vault, &[], vec![row.clone()]).await;
+        let press = |approve: bool| Action::Device {
+            device_id: COMPUTER_ID.into(),
+            approve,
+            key: approve.then(|| sha256(&key("road"))),
+            kind: approve.then_some(Kind::Computer),
+        };
+        service.action(press(false)).await.unwrap();
+        let mut still = row;
+        still["addedBy"] = "shack".into();
+        still["proof"] = serde_json::Value::Null;
+        *cloud.devices.lock().unwrap() = json!({ "devices": [still] }).to_string();
+        let service = Arc::new(service);
+        cloud.holding_lists.store(true, Ordering::SeqCst);
+        let asked = cloud.lists_asked.load(Ordering::SeqCst);
+        let refresh = tokio::spawn({
+            let service = service.clone();
+            async move { service.action(Action::Refresh {}).await }
+        });
+        while cloud.lists_asked.load(Ordering::SeqCst) == asked {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        let approve = approved_again.then(|| {
+            let (service, action) = (service.clone(), press(true));
+            tokio::spawn(async move { service.action(action).await })
+        });
+        while approved_again && service.commands.capacity() != 0 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        cloud.holding_lists.store(false, Ordering::SeqCst);
+        refresh.await.unwrap().unwrap();
+        if let Some(approve) = approve {
+            approve.await.unwrap().unwrap();
+        }
+        let status = service.action(Action::Refresh {}).await.unwrap();
+        let want = Vec::from_iter(approved_again.then(|| COMPUTER_ID.to_string()));
+        assert_eq!(pinned(&service), want, "approved again={approved_again}");
+        assert_eq!(listed_ids(&cloud), want, "at the service");
+        assert!(status.account.removals.is_empty());
+    }
 }
 
 /// ★ AN INVITATION TAKEN BACK GOES ONLY BY WHAT A COMPUTER PROVED: a guest signs in naming the LAN

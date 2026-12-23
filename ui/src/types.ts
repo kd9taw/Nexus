@@ -2321,6 +2321,9 @@ export interface RadioStatus {
    * sign waits while it says `armed`, which the station says only while that over owns the
    * transmitter. */
   streamMic?: 'armed' | 'keyed' | null
+  /** The last streamed microphone over ended because the station stalled, on the radio or by itself;
+   * absent otherwise. DISPLAY ONLY: the driving computer's banner says it (`ClientOver`). */
+  streamMicEnded?: 'radioSlow' | 'stationSlow'
   /** True if the TX watchdog has auto-halted transmit (needs a re-enable). */
   txWatchdog: boolean
   /** The radio did not accept the key for a slot over (FT8, FT4, JS8 …), so it was not sent and
@@ -3260,12 +3263,42 @@ export interface DataFolderInfo {
   source: 'env' | 'chosen' | 'default'
   /** The folder Settings has chosen, when one is set — may differ from `current` until restart. */
   chosen: string | null
+  /** Why this window may not change the station's folder: it was started with a profile of its own,
+   *  or NEXUS_DATA_DIR names the folder for this launch. Null when it may. */
+  locked: 'profile' | 'env' | null
   /** Is there a log.adi in the folder in use? */
   logPresent: boolean
   /** The folder in use is certainly on network storage, where the logbook database is at risk. */
   network: boolean
   /** The folder in use looks like a consumer sync folder. A guess — it warns, never refuses. */
   syncSuspected: boolean
+}
+
+/** Why the log's copy was not made, or a folder not taken: `logcopy::Why`. */
+export type LogCopyWhy =
+  | 'noFolder' | 'folderGone' | 'nexusFolder' | 'readOnly' | 'full' | 'held' | 'logUnread' | 'busy' | 'other'
+
+/** What a log copy command rejects with: `logcopy::Refused`. */
+export interface LogCopyRefusal {
+  why: LogCopyWhy
+  /** The system's own words. */
+  detail: string
+}
+
+/** How the automatic log copy stands: `logcopy::View`. Times are Unix seconds. */
+export interface LogCopyView {
+  on: boolean
+  folder: string | null
+  /** The last good copy. */
+  last: { at: number; contacts: number; path: string } | null
+  /** The newest try, when it failed. */
+  failed: { at: number; why: LogCopyWhy; detail: string } | null
+  /** The last copy set aside because the log had become empty or much smaller. */
+  kept: { at: number; path: string; had: number; has: number } | null
+  /** The last copy that was not in the folder when the next one was made. */
+  missing: { at: number; path: string } | null
+  /** Changes the logbook refused, so in no copy: `LogExport.held`, as it is now. */
+  held: number
 }
 
 /** What a verified data-folder copy carried. */
@@ -7982,6 +8015,8 @@ export type PcMicCause =
   | 'openFailed'
   | 'deviceLost'
   | 'noAudio'
+  | 'radioSlow'
+  | 'stationSlow'
   | 'silent'
   | 'ceiling'
   | 'watchdog'

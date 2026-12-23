@@ -44,10 +44,19 @@ use super::{now_unix_millis, now_unix_secs};
 /// How much of the operator's voice must have arrived, with the rig reporting no power, before the
 /// no-power warning is believed: two seconds, the same settle as the loop's own zero-power watch.
 const MIC_NO_POWER_AFTER_MS: u64 = 2_000;
+
+/// How long one tick must have waited on the radio's CAT answers for an over that stall then ended
+/// to be put down to the radio, and how long the loop must have been away from the over for the
+/// station to have stalled at all: the microphone's own gap.
+const STALL: Duration = Duration::from_millis(200);
+
+/// How long after such a wait an over's end is still put down to it: past the 350 ms hold a key
+/// takes, so an over whose hold ran out behind the wait is.
+const STALL_RECENT: Duration = Duration::from_millis(500);
 use crate::dto::PttRefusal;
 use crate::mic::{MicDrop, MicEnded, MicFeed, MicGates, MicStatus, MicTick, MIC};
 use crate::settings::OperatingMode;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 impl Engine {
     /// Share the stream's microphone feed with the engine. Installed once, when Remote is built;
@@ -198,6 +207,41 @@ impl Engine {
         self.drop_mic_latch_for(MicEnded::RouteChanged);
     }
 
+    /// The radio loop is at the overs, as of `now`, having waited `waited` on the radio's CAT answers
+    /// since it last was: said on every tick. DISPLAY ONLY: it words why an over ended
+    /// ([`Self::stall_end`], [`Self::loop_was_late`]) and ends, keys and delays nothing.
+    pub fn observe_radio_wait(&mut self, waited: Duration, now: Instant) {
+        let last = self.loop_seen_at.replace(now);
+        if waited >= STALL {
+            self.radio_slow_at = Some(now);
+        }
+        if waited >= STALL || last.is_some_and(|at| now.saturating_duration_since(at) >= STALL) {
+            self.loop_late_at = Some(now);
+        }
+    }
+
+    /// Whether the radio loop came back late to an over that ended at `now`. Without that, audio
+    /// that arrived and could not be played was itself late or out of place: a network that slowed
+    /// down, a page or a microphone whose clock jumped. That is a gap in the audio, not a stall.
+    pub(super) fn loop_was_late(&self, now: Instant) -> bool {
+        (self.loop_late_at).is_some_and(|at| now.saturating_duration_since(at) < STALL_RECENT)
+    }
+
+    /// What an over that ended at `now` with its audio still arriving stalled on: the radio, when
+    /// the loop has just waited on it, and otherwise the station itself.
+    pub(super) fn stall_end(&self, now: Instant) -> MicEnded {
+        match self.radio_slow_at {
+            Some(at) if now.saturating_duration_since(at) < STALL_RECENT => MicEnded::RadioSlow,
+            _ => MicEnded::StationSlow,
+        }
+    }
+
+    /// End the microphone over because the loop came back to it too late: its PTT hold ran out under
+    /// it. Nobody stopped it, so the page is told what the station stalled on.
+    pub fn end_remote_mic_stalled(&mut self, now: Instant) {
+        self.drop_mic_latch_for(self.stall_end(now));
+    }
+
     /// [`Self::drop_mic_latch`], saying why for the page.
     pub(super) fn drop_mic_latch_for(&mut self, why: MicEnded) {
         self.mic_end = Some(why);
@@ -305,16 +349,24 @@ impl Engine {
                 self.tx_watchdog = true;
                 self.tx_enabled = false;
             }
-            self.drop_mic_latch_for(match why {
+            // A gap with the page's audio still arriving is the station's own stall, where the loop
+            // came back to the over late.
+            let gap = Duration::from_millis(MIC.gap_ms);
+            let stalled = why == MicDrop::AudioGap
+                && self.loop_was_late(now)
+                && (self.mic_feed.as_ref()).is_some_and(|feed| feed.arriving(now, gap));
+            let ended = match why {
                 MicDrop::GateDown => MicEnded::Stopped,
                 MicDrop::Presence => MicEnded::Presence,
                 MicDrop::DeviceChanged => MicEnded::RouteChanged,
                 MicDrop::Ceiling => MicEnded::Ceiling,
                 MicDrop::Watchdog => MicEnded::Watchdog,
+                MicDrop::AudioGap if stalled => self.stall_end(now),
                 MicDrop::AudioGap => MicEnded::AudioGap,
                 // Never: nothing releases the microphone's latch (its release is a drop).
                 MicDrop::Drained => MicEnded::Released,
-            });
+            };
+            self.drop_mic_latch_for(ended);
             // An unexplained unkey reads as a fault: say why.
             tempo_core::applog::info(
                 "tx",
@@ -327,6 +379,9 @@ impl Engine {
                         MicDrop::DeviceChanged => "the transmit audio route changed",
                         MicDrop::Ceiling => "it reached its 10-minute ceiling",
                         MicDrop::Watchdog => "the TX watchdog tripped",
+                        MicDrop::AudioGap if ended == MicEnded::RadioSlow =>
+                            "the radio answered over CAT too slowly",
+                        MicDrop::AudioGap if stalled => "the station did not keep up with it",
                         MicDrop::AudioGap => "no audio arrived for 200 ms",
                         MicDrop::Drained => "it was let go and played out",
                     }
@@ -1179,6 +1234,30 @@ mod tests {
         s.e.observe_key_waits(false);
         s.feed.push(frame(0, s.at(20))).ok();
         assert_eq!(s.tick(20), MicTick::Idle, "let go of");
+    }
+
+    /// A self-update's halt after the Remote microphone's watchdog trip still stops a logger's
+    /// voice memory Nexus sent (the engine's record of it, set here directly): the trip lowers TX
+    /// without turning that record into a stop. CONTROL: with no record, the halt adds no stop.
+    #[test]
+    fn the_update_halt_after_the_remote_microphones_watchdog_trip_still_stops_a_program_memory() {
+        for sent in [false, true] {
+            let mut s = scene();
+            s.e.settings.tx_watchdog_min = 1;
+            s.key();
+            s.e.program_voice_mem_sent = sent;
+            s.e.tx_watchdog_start = Some(now_unix_secs() - 61);
+            s.feed.push(frame(1, s.at(20))).unwrap();
+            s.held_tick(20);
+            assert_eq!(
+                s.e.mic_ended,
+                Some(MicEnded::Watchdog),
+                "premise: the watchdog tripped"
+            );
+            assert!(!s.e.tx_enabled(), "premise: the trip left TX off");
+            s.e.halt_tx_for_update();
+            assert_eq!(s.e.take_voice_mem_halt(), sent, "record {sent}");
+        }
     }
 
     /// ⛔ C1 holds across presses: one over, its key handed to a new press five times as the answer

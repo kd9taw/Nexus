@@ -11,7 +11,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { createServer } from 'vite'
+import { build, createServer, preview } from 'vite'
 
 export const UI = join(dirname(fileURLToPath(import.meta.url)), '..')
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
@@ -112,15 +112,26 @@ export async function getFdRulesStatus(): Promise<any> { return { rulesYear: 202
 }
 
 /** Start Vite and Chrome, the app over `stubApi(tag, stub)` (deleted again by `stop`). `switches`: extra Chrome
- *  command-line switches (the manual's captures shut the network out with one). */
-export async function startApp(tag, { stub = '', switches = [] } = {}) {
+ *  command-line switches (the manual's captures shut the network out with one). `production`: the app built and served
+ *  as it ships, not by the development server, whose React runs every mount effect twice (main.tsx's strict mode): a
+ *  contact kept for the log line is emptied by the second run there and kept in a shipped build. No `ssrLoadModule`. */
+export async function startApp(tag, { stub = '', switches = [], production = false } = {}) {
   // Loaded here, so that a check with its own browser (ui/linux-budget) can use `stubApi` without remote/'s packages.
   const { chrome } = await import('../../remote/test/browser-runtime.mjs')
   const { swap, STUB_API } = await stubApi(tag, stub)
   const cacheDir = await mkdtemp(join(tmpdir(), `nexus-${tag}-probe-`))
-  const server = await createServer({ root: UI, configFile: join(UI, 'vite.config.ts'), cacheDir, logLevel: 'warn', plugins: [swap],
-    server: { host: '127.0.0.1', port: 0, strictPort: false, hmr: false } })
-  await server.listen()
+  const common = { root: UI, configFile: join(UI, 'vite.config.ts'), cacheDir, logLevel: 'warn' }
+  const listen = { host: '127.0.0.1', port: 0, strictPort: false }
+  let server
+  if (production) {
+    const outDir = join(cacheDir, 'dist')
+    process.chdir(UI) // the config names its pages from here
+    await build({ ...common, plugins: [swap], build: { outDir, emptyOutDir: true, minify: false } })
+    server = await preview({ ...common, build: { outDir }, preview: listen })
+  } else {
+    server = await createServer({ ...common, plugins: [swap], server: { ...listen, hmr: false } })
+    await server.listen()
+  }
   const origin = `http://127.0.0.1:${server.httpServer.address().port}`
   const browser = await chrome(switches)
 

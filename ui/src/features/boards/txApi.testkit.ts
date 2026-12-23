@@ -52,6 +52,7 @@ export const TX_CALLS_REVIEWED: ReadonlyArray<[name: string, why: string]> = [
   // Found by reading every export of the api module against what it does on the air (the rule above reads
   // names, and these names carry none of its words).
   ['setRfPower', 'sets the transmit power'],
+  ['saveDriveEdit', 'lowers the transmit audio drive when Settings is saved'],
   ['setRigFunc', 'switches a rig function, VOX and the speech processor among them'],
   ['setCompLevel', 'sets the speech processor on the transmit audio'],
   ['setBothOffsets', 'moves the transmit audio offset with the receive one'],
@@ -95,6 +96,10 @@ export const TX_CALLS_REVIEWED: ReadonlyArray<[name: string, why: string]> = [
   ['resetSettings', 'puts every setting back to its default, those of the transmit gate included'],
   ['importSettingsBundle', 'replaces the settings from a file, those of the transmit gate included'],
   ['switchStationProfile', 'puts the station on another profile: its call, grid and power'],
+  // A self-update's hand-off: when nothing is on the air, it stops the transmitter as Stop TX does (TX off and
+  // held off) and waits for the radio to unkey, before the installer or the relaunch.
+  ['updateHandoff', 'stops the transmitter (TX off, as Stop TX) before a self-update hands over'],
+  ['installBetaUpdate', 'stops the transmitter (TX off, as Stop TX) before the beta build installs'],
 ]
 
 const words = (name: string) =>

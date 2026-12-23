@@ -191,8 +191,8 @@ pub enum Over {
     #[serde(rename_all = "camelCase")]
     OnAir { holes: u32, hole_ms: u32 },
     /// Ended, and why: `audioGap`, `pttGap`, `stopped`, `presence`, `ceiling`, `watchdog`,
-    /// `routeChanged`, or `refused` for a press the station would not take. Said for
-    /// [`ENDED_SHOWN`].
+    /// `routeChanged`, `radioSlow`, `stationSlow`, or `refused` for a press the station would not
+    /// take. Said for [`ENDED_SHOWN`].
     Ended { why: &'static str },
     /// A press held, and no word from the station for [`NO_WORD`]: the over may have ended.
     NoWord,
@@ -208,6 +208,10 @@ fn ended_why(ended: MicEnded) -> Option<&'static str> {
         MicEnded::Ceiling => "ceiling",
         MicEnded::Watchdog => "watchdog",
         MicEnded::RouteChanged => "routeChanged",
+        // Never read off the road, whose frozen format has no code for them; the station's snapshot
+        // says them, and the banner's status puts them here.
+        MicEnded::RadioSlow => "radioSlow",
+        MicEnded::StationSlow => "stationSlow",
     })
 }
 

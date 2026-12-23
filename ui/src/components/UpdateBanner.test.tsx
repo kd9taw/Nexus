@@ -3,7 +3,9 @@ import { describe, it, expect, vi, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent } from '@testing-library/react'
 import { UpdateBanner } from './UpdateBanner'
 import type { SelfUpdate } from '../useSelfUpdate'
-import { t } from '../i18n'
+import { EN, installCatalog, setLocale, t } from '../i18n'
+import { DE } from '../i18n/de'
+import { subscribePopups, type Toast } from '../toast'
 
 function upd(over: Partial<SelfUpdate> = {}): SelfUpdate {
   return {
@@ -54,6 +56,42 @@ describe('UpdateBanner', () => {
     expect((btn as HTMLButtonElement).disabled).toBe(true)
     fireEvent.click(btn)
     expect(install).not.toHaveBeenCalled()
+  })
+
+  // The radio not known to have stopped: the backend's one reason too long for the button, and the
+  // one the banner words in the operator's language, whichever Install it stands on.
+  it('says in full, and in the operator\'s language, that the radio may still be transmitting', () => {
+    const blockReason = EN['update.unkeyOwed']
+    installCatalog('de', DE)
+    let up: Toast[] = []
+    const unsubscribe = subscribePopups((ts) => { up = ts })
+    const notices = () => up.map((x) => x.message)
+    try {
+      for (const locale of ['en', 'de'] as const) {
+        setLocale(locale)
+        for (const held of [null, { stationBuild: '1.19.0' }]) {
+          const install = vi.fn()
+          const { rerender } = render(<UpdateBanner update={upd({ install, installAnyway: install, held, blockReason })} />)
+          const btn = screen.getByRole('button', { name: t('update.mayBeOnAir') })
+          expect((btn as HTMLButtonElement).disabled).toBe(true)
+          expect(btn.getAttribute('title')).toBe(t('update.unkeyOwed'))
+          expect(notices()).toEqual([t('update.unkeyOwed')])
+          fireEvent.click(btn)
+          expect(install).not.toHaveBeenCalled()
+          // Not a line of the banner's: taller, it stood over the docks' Esc/Stop.
+          expect(document.querySelector('.update-banner')!.textContent).not.toContain(t('update.unkeyOwed'))
+          // Known to have stopped: the notice goes with the reason.
+          rerender(<UpdateBanner update={upd({ install, installAnyway: install, held, blockReason: null })} />)
+          expect(notices()).toEqual([])
+          cleanup()
+        }
+      }
+      expect(t('update.unkeyOwed')).toBe(DE['update.unkeyOwed'])
+      expect(DE['update.unkeyOwed']).not.toBe(blockReason)
+    } finally {
+      unsubscribe()
+      setLocale('en')
+    }
   })
 
   it('installs when nothing blocks', () => {

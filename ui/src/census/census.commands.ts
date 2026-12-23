@@ -87,6 +87,7 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   discoverFlex: 'hardware',
   freqMarkerQsy: 'hardware',
   haltTx: 'hardware',
+  installBetaUpdate: 'hardware', // downloads and installs the beta build; its hand-off stops TX first
   js8Enter: 'hardware',
   js8HopAnswer: 'hardware',
   js8QsyToCentre: 'hardware',
@@ -104,6 +105,7 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   rttyAutoAbort: 'hardware',
   rttyStop: 'hardware',
   satScreenShown: 'hardware',
+  saveDriveEdit: 'hardware', // brings the TX audio drive down after a Settings save
   setActiveRadio: 'hardware',
   setAfGain: 'hardware',
   setAgc: 'hardware',
@@ -163,6 +165,7 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   testCat: 'hardware',
   testRadioCat: 'hardware',
   tuneChannel: 'hardware',
+  updateHandoff: 'hardware', // a self-update's hand-off: stops TX, as Stop TX does, and waits for the unkey
   workSpotRecall: 'hardware',
 
   // ── outward ─────────────────────────────────────────────────────────────────────────────────────────
@@ -269,7 +272,6 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   importSettingsBundle: 'outward',
   importTles: 'outward',
   importVoiceMessage: 'outward',
-  installBetaUpdate: 'outward',
   js8Composer: 'outward',
   js8DropQueue: 'outward',
   js8InboxDelete: 'outward',
@@ -321,6 +323,9 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   openQslLabels: 'outward',
   osNotify: 'outward',
   pickDataFolder: 'outward',
+  pickLogCopyFolder: 'outward', // asks for the log copy's folder, and copies the log there
+  setLogCopy: 'outward', // turns the automatic log copy on or off
+  logCopyNow: 'outward', // writes a copy of the log into the folder picked for it
   pickJs8SoundFile: 'outward',
   postSpot: 'outward',
   prepareUpdateInstall: 'outward',
@@ -589,6 +594,7 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   getCtyStatus: 'read',
   getCustomAwards: 'read',
   getDataFolder: 'read',
+  getLogCopy: 'read',
   getUseGraphicsCard: 'read',
   sharedLogNotTaken: 'read',
   sharedLogOverview: 'read',

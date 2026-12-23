@@ -717,6 +717,11 @@ pub enum ControlOut {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         ended: Option<MicEnded>,
     },
+    /// The station's own word for the `micState` that comes right behind it, which says `audioGap`:
+    /// the over ended on a stall of the station's radio or of the station itself. A message of its
+    /// own, because a page from before these words drops a `micState` with one it does not know,
+    /// and ignores a message it does not know.
+    MicStalled { why: MicEnded },
 }
 
 /// Why a microphone over ended, as the page is told.
@@ -737,6 +742,10 @@ pub enum MicEnded {
     Watchdog,
     /// The station's transmit audio route changed under the over (G7).
     RouteChanged,
+    /// The radio answered the station too slowly for the over to be kept on the air.
+    RadioSlow,
+    /// The station did not keep up with the over, and it was not the radio it waited on.
+    StationSlow,
 }
 
 /// Why a held PTT is not keyed.
@@ -1180,7 +1189,11 @@ mod tests {
         );
         assert_eq!(
             round_trip::<ControlOut>(CHANNEL, "controlStationToBrowser"),
-            20
+            22
+        );
+        assert_eq!(
+            round_trip::<ControlOut>(CHANNEL, "stallStationToBrowser"),
+            2
         );
         assert_eq!(round_trip::<PttIn>(CHANNEL, "pttBrowserToStation"), 7);
         assert_eq!(round_trip::<AudioOut>(CHANNEL, "audioStationToBrowser"), 3);

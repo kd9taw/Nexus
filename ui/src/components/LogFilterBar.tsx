@@ -10,6 +10,8 @@
 import { useEffect, useId, useState } from 'react'
 import { getSettings, setLogbookFilters } from '../api'
 import { t } from '../i18n'
+import { useLogAnswer } from '../features/logSource'
+import type { MyCallCounts } from '../features/logAnswers'
 import {
   activeFilterCount,
   AWARD_NEEDS,
@@ -18,6 +20,8 @@ import {
   CONTINENTS,
   dayStartUnix,
   MAX_FILTER_NAME,
+  myCallFrom,
+  myCallValue,
   QSL_SERVICES,
   unixDay,
   withFilterRenamed,
@@ -26,6 +30,7 @@ import {
   type AwardNeed,
   type PathFilter,
   type LogFilter,
+  type MyCall,
   type QslFilter,
   type QslService,
   type SavedLogFilter,
@@ -55,6 +60,37 @@ interface Props {
   onChange: (next: LogFilter) => void
 }
 
+/** Every call the log was made under: what both My call pickers list. */
+export const MY_CALLS = { kind: 'myCalls' } as const
+
+/** The options of a My call picker: Any, each call in the log with its contacts, and the ones that
+ *  record none when there are any. `listed` names the calls and `counts` their numbers, which the
+ *  export's dates make smaller. A call already chosen stays on the list when the log has it no
+ *  longer (a saved filter), so the picker never shows Any while it narrows. */
+export function MyCallOptions({ listed, counts, chosen }: {
+  listed: MyCallCounts | undefined
+  counts: MyCallCounts | undefined
+  chosen: MyCall | undefined
+}) {
+  const of = (call: string) => counts?.calls.find((c) => c.label === call)?.count ?? 0
+  const calls = listed?.calls.map((c) => c.label) ?? []
+  if (typeof chosen === 'object' && !calls.includes(chosen.call)) calls.push(chosen.call)
+  const text = (call: string, count: number) => (counts ? t('logbook.myCall.option', { call, count }) : call)
+  return (
+    <>
+      <option value="">{t('logbook.filters.any')}</option>
+      {calls.map((call) => (
+        <option key={call} value={myCallValue({ call })}>
+          {text(call, of(call))}
+        </option>
+      ))}
+      {(!!listed?.none || chosen === 'noneRecorded') && (
+        <option value={myCallValue('noneRecorded')}>{text(t('logbook.myCall.none'), counts?.none ?? 0)}</option>
+      )}
+    </>
+  )
+}
+
 /** A field set to `v`, or removed when `v` is empty. */
 function withField<K extends keyof LogFilter>(f: LogFilter, k: K, v: LogFilter[K] | '' | undefined): LogFilter {
   const next = { ...f }
@@ -78,7 +114,7 @@ const zone = (v: string): number | undefined => {
   return v.trim() && Number.isInteger(n) ? n : undefined
 }
 
-export function LogFilterBar({ filter, onChange }: Props) {
+export function LogFilterBar({ filter, onChange, logTick }: Props & { logTick?: number }) {
   const [open, setOpen] = useState(false)
   const count = activeFilterCount(filter)
   const panelId = useId()
@@ -95,7 +131,7 @@ export function LogFilterBar({ filter, onChange }: Props) {
         {count ? t('logbook.filters.labelCount', { count }) : t('logbook.filters.label')}
       </button>
       <LogFilterChips filter={filter} onChange={onChange} />
-      {open && <LogFilterPanel id={panelId} filter={filter} onChange={onChange} />}
+      {open && <LogFilterPanel id={panelId} filter={filter} onChange={onChange} logTick={logTick} />}
     </>
   )
 }
@@ -108,6 +144,7 @@ export function filterChips(filter: LogFilter): { label: string; clear: () => Lo
   const field = <K extends keyof LogFilter>(k: K, label: string, value: string) =>
     out.push({ label: `${label} ${value}`, clear: () => withField(f, k, undefined) })
   if (f.call) field('call', t('logbook.filters.call'), f.call)
+  if (f.myCall) field('myCall', t('logbook.myCall.label'), f.myCall === 'noneRecorded' ? t('logbook.myCall.none') : f.myCall.call)
   if (f.band) field('band', t('logbook.column.band'), f.band)
   if (f.mode) field('mode', t('logbook.column.mode'), f.mode)
   if (f.fromUnix !== undefined) field('fromUnix', t('logbook.filters.from'), unixDay(f.fromUnix))
@@ -155,7 +192,8 @@ function LogFilterChips({ filter, onChange }: Props) {
   )
 }
 
-function LogFilterPanel({ id, filter, onChange }: Props & { id: string }) {
+function LogFilterPanel({ id, filter, onChange, logTick }: Props & { id: string; logTick?: number }) {
+  const myCalls = useLogAnswer(MY_CALLS, logTick)
   const [saved, setSaved] = useState<SavedLogFilter[]>([])
   const [chosen, setChosen] = useState('')
   const [name, setName] = useState('')
@@ -269,6 +307,17 @@ function LogFilterPanel({ id, filter, onChange }: Props & { id: string }) {
             autoComplete="off"
             spellCheck={false}
           />
+        </label>
+        <label className="log-filter-field log-filter-mycall">
+          <span>{t('logbook.myCall.label')}</span>
+          <select
+            className="settings-input"
+            value={myCallValue(filter.myCall)}
+            onChange={(e) => onChange(withField(filter, 'myCall', myCallFrom(e.target.value)))}
+            title={t('logbook.filters.myCallTitle')}
+          >
+            <MyCallOptions listed={myCalls} counts={myCalls} chosen={filter.myCall} />
+          </select>
         </label>
         <label className="log-filter-field">
           <span>{t('logbook.column.band')}</span>

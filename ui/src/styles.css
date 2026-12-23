@@ -11978,6 +11978,23 @@ input.cw-pitch::-webkit-inner-spin-button {
 .le-start-label > [data-off] {
   visibility: hidden;
 }
+/* #737: Start pressed. Filled in the accent, steady, until the contact is logged or cleared. The weight stays the plain
+   button's, so the mark is no wider. */
+.le-start[data-started],
+.le-start[data-started]:hover:not(:disabled) {
+  color: var(--accent-ink);
+  background-color: var(--accent);
+  border-color: var(--accent);
+}
+/* One ring on the press (LogEntry.tsx takes `data-ring` off again); reduced motion gives it no length, as every
+   animation (the block at the top of this sheet). */
+.le-start[data-started][data-ring] {
+  animation: le-start-ring 0.7s ease-out 1;
+}
+@keyframes le-start-ring {
+  from { box-shadow: 0 0 0 0 var(--accent); }
+  to { box-shadow: 0 0 0 9px transparent; }
+}
 .le-log-btn {
   flex: 0 0 auto;
   padding: var(--space-2) 18px;
@@ -18713,6 +18730,10 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   align-items: center;
   gap: var(--space-2);
 }
+/* The log copy's folder and file names: one long word each, so they break where they must. */
+.log-copy-path {
+  overflow-wrap: anywhere;
+}
 .rig-share-addr {
   padding: 2px var(--space-2);
   border: 1px solid var(--border-soft);
@@ -20423,6 +20444,10 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
 }
 .log-filter-field .settings-input {
   min-width: 0;
+}
+/* A portable call with its count, or "none recorded" in the longer languages, is wider than one track. */
+.log-filter-mycall {
+  grid-column: span 2;
 }
 .log-th-place {
   font-size: var(--fs-micro);

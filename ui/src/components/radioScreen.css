@@ -839,6 +839,23 @@ button.rw-band {
   background: var(--bg-elev-2);
   box-shadow: inset 0 -2px 0 var(--accent);
 }
+/* THE FORM IS FOLDED AND ITS CONTACT IS STARTED (#737): the key reads the start time, filled as the form's own Start
+   button is. Both faces stand in one cell, so the wider sizes the key at all times and the mark moves nothing. */
+.radio-dock-formbtn[data-started] {
+  color: var(--accent-ink);
+  background-color: var(--accent);
+}
+.radio-dock-formfaces {
+  display: inline-grid;
+  justify-items: center;
+  font-variant-numeric: tabular-nums;
+}
+.radio-dock-formfaces > * {
+  grid-area: 1 / 1;
+}
+.radio-dock-formfaces > [data-off] {
+  visibility: hidden;
+}
 .radio-dock-formnote {
   flex: 1 1 0;
   min-width: 0;

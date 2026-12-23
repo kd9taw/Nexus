@@ -1820,8 +1820,9 @@ type NextSource = Arc<Mutex<Option<Box<dyn SignalSource>>>>;
 /// native decode makes it before it reads the buffers. Process-wide, as the buffers are.
 static HARQ_RESET_OWED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// How long the JTDX-style decoder's full pass may take and still be in time for a reply. The full
-/// pass starts at 14.40 s (50 half-symbols); 2.1 s later is 1.5 s into the next period. A late FT8
+/// How long the JTDX-style decoder's full pass may take and still be in time for a reply. A full
+/// pass under SWL starts at 14.40 s ([`Engine::ft8_full_pass_steps`]); 2.1 s later is 1.5 s into
+/// the next period. Any other starts at 13.824 s and has 0.58 s more in hand than that. A late FT8
 /// over stays on the slot clock and skips what has gone by, so one keyed then, or switched in
 /// mid-over, has lost only sync tones: the first of its message starts 1.62 s in. Past it the
 /// pass is said to be late and nothing else changes but the depth of a pass the key waits behind
@@ -5566,6 +5567,13 @@ pub struct Engine {
     mic_end: Option<crate::mic::MicEnded>,
     /// Why the last over ended, for the page, until the next arm.
     mic_ended: Option<crate::mic::MicEnded>,
+    /// When the radio loop last came back from a long wait on the radio
+    /// ([`Self::observe_radio_wait`]). DISPLAY ONLY: it words an over's end.
+    radio_slow_at: Option<std::time::Instant>,
+    /// When the radio loop last looked at the overs, and when it last came back to them late
+    /// ([`Self::observe_radio_wait`]). DISPLAY ONLY, as above.
+    loop_seen_at: Option<std::time::Instant>,
+    loop_late_at: Option<std::time::Instant>,
     /// The radio owes an answer and nothing may be keyed over CAT yet ([`Self::observe_key_waits`]).
     key_waits: bool,
     /// The continuous TX latched last (RTTY's or PSK's) has put nothing on the air yet.
@@ -6106,9 +6114,19 @@ pub struct Engine {
     /// [`Self::observe_loop_keyed`]. Read by transmit meters that arrive whether or not the
     /// station is keyed ([`Self::loop_keyed`]).
     loop_keyed: bool,
+    /// Whether a radio loop runs in this process — see [`Self::radio_loop_running`].
+    radio_loop_running: bool,
+    /// Whether the radio loop counts a radio it keyed as keyed — see [`Self::unkey_owed`].
+    unkey_owed: bool,
+    /// Until when a radio may still be sending by itself what Nexus set going — see
+    /// [`Self::observe_radio_sending_until`].
+    radio_sending_until: Option<Instant>,
     /// The band, FT mode and radio the FT drive last settled on ([`Self::settle_ft_drive`]):
     /// `None` until the first radio-loop tick, and while the station is on no FT mode.
     ft_drive_at: Option<ft_drive::FtDriveSlot>,
+    /// The last run of moves the Drive slider in Settings made ([`Self::set_tx_level_in_settings`]),
+    /// per radio, for the Save to be compared with. None until a radio's first one.
+    drive_edits: std::collections::BTreeMap<u32, ft_drive::DriveEdit>,
     /// The turn the app takes to change a saved key a notice can ask about — see
     /// [`Self::key_changes`].
     key_changes: Arc<Mutex<()>>,
@@ -9090,6 +9108,9 @@ impl Engine {
             mic_abort: false,
             mic_end: None,
             mic_ended: None,
+            radio_slow_at: None,
+            loop_seen_at: None,
+            loop_late_at: None,
             key_waits: false,
             latch_unkeyed: false,
             mic_rf_seen: false,
@@ -9216,7 +9237,11 @@ impl Engine {
             cw_keying_until: None,
             loop_tx_hold_until: None,
             loop_keyed: false,
+            radio_loop_running: false,
+            unkey_owed: false,
+            radio_sending_until: None,
             ft_drive_at: None,
+            drive_edits: std::collections::BTreeMap::new(),
             key_changes: Arc::default(),
             qrz_book_turns: std::collections::BTreeMap::new(),
             rig_tx_swr: None,
@@ -9617,6 +9642,7 @@ impl Engine {
         s.repair_active_station_profile();
         // A restore is not a form: a backup's own move is due its note.
         let note_due = s.prop_engine_note_due;
+        self.end_drive_edit();
         self.apply_settings_inner(s, false);
         self.settings.prop_engine_note_due = note_due;
     }
@@ -9895,6 +9921,12 @@ impl Engine {
         // what it covers before the save lands, and hold the engine's own note over the payload's.
         let contest_was = crate::settings::ContestBefore::of(&self.settings);
         let contest_was_active = self.settings.fd_active;
+        // The Drive the form's radio had before the save (`engine/ft_drive.rs`). Not for a restore
+        // or reset: its memory comes whole with its Drive.
+        let drive_was = live_source_radios
+            .iter()
+            .find(|p| keep_live_roster && p.id == form_active)
+            .map(|p| p.tx_level);
         let live_contest_before = self.settings.contest_before.take();
         // …and the call and class a hosted club's files are written under: the save that turns
         // the mode off holds them there (`fdevent::ClubLog::note_host_settings`).
@@ -10085,6 +10117,9 @@ impl Engine {
             (live_dial, live_band, live_sideband)
         };
         self.app.set_radio(app_dial, &app_band, &app_sideband);
+        if let Some(was) = drive_was {
+            self.drive_saved_in_settings(form_active, was);
+        }
         // Re-derive the live timing/tuning state from the saved settings.
         self.tx_parity = if self.settings.tx_even { 0 } else { 1 };
         // ...but NOT these three on a form save. They are COCKPIT controls — the waterfall's
@@ -11360,7 +11395,9 @@ impl Engine {
         patch: crate::settings::RadioProfilePatch,
     ) -> Result<(), String> {
         let mut edited = self.settings.clone();
+        let mut drive_was = None;
         if let Some(p) = edited.radios.iter_mut().find(|p| p.id == id) {
+            drive_was = Some(p.tx_level);
             patch.apply_to(p);
         }
         // Keep each radio's daemon ports distinct (a bumped port must not collide).
@@ -11384,6 +11421,9 @@ impl Engine {
         // Mirror the ACTIVE profile back into the flat fields — a no-op for the flat mirror when
         // id != active.
         self.settings.sync_flat_from_active();
+        if let Some(was) = drive_was {
+            self.drive_edited(id, was);
+        }
         Ok(())
     }
 
@@ -16860,6 +16900,68 @@ impl Engine {
     /// passed it and started a new over of a few milliwatts, which the contact logged as 0 W.
     pub fn loop_keyed(&self) -> bool {
         self.loop_keyed
+    }
+
+    /// Set `true` by the radio loop where it starts to tick, past its sound card and radio opens,
+    /// and `false` by the thread that ran it once it has ended, however it ended
+    /// ([`Self::radio_loop_running`]).
+    pub fn set_radio_loop_running(&mut self, running: bool) {
+        self.radio_loop_running = running;
+    }
+
+    /// Whether a radio loop ticks in this process: the only thing that takes a stop the engine
+    /// keeps ([`Self::take_cw_abort`], [`Self::take_voice_mem_halt`]) and sends it to the radio.
+    /// None does while the launch radio is open in another Nexus window, while the loop is still
+    /// opening a sound card at launch (it retries for as long as none opens, with no radio link
+    /// yet), or after it ended; a stop owed then has no radio link to go to, and a self-update does
+    /// not wait for it.
+    pub fn radio_loop_running(&self) -> bool {
+        self.radio_loop_running
+    }
+
+    /// The radio loop's word, told together with [`Self::observe_loop_keyed`], that it still counts
+    /// a radio it keyed as keyed ([`Self::unkey_owed`]). A mirror of the loop's state: it keys
+    /// nothing, unkeys nothing and gates no key.
+    pub fn observe_unkey_owed(&mut self, owed: bool) {
+        self.unkey_owed = owed;
+    }
+
+    /// The radio loop's word on a transmission Nexus set going that ends by itself, with no stop
+    /// Nexus knows was taken: a CW word in the radio's keyer or a WinKeyer, a WinKeyer Tune (its
+    /// own watchdog), an antenna tuner's cycle. The time is its own proof, so this runs out with no
+    /// loop left to tick. `None`: nothing of the kind.
+    pub fn observe_radio_sending_until(&mut self, until: Option<Instant>) {
+        self.radio_sending_until = until;
+    }
+
+    /// Whether the radio loop still counts a radio it keyed as keyed: that radio has not confirmed
+    /// the unkey on the line that keyed it. Through an over it is simply keyed; with nothing of
+    /// Nexus's holding the key ([`Self::on_air`] and [`Self::loop_keyed`] both down) the unkey is
+    /// owed, and the radio may still be on the air. The radios let go of before they confirmed
+    /// count too, as do a CW key line whose key-up has not gone out, a voice memory whose stop the
+    /// radio did not take (the last such radio's only), and what the radio may still be sending by itself
+    /// ([`Self::observe_radio_sending_until`]). It falls on the proof only, so a loop that ended or crashed with
+    /// it up leaves it up until Nexus restarts.
+    ///
+    /// What a self-update waits on: the installer ends Nexus, and the unkeys it goes on sending
+    /// end with it.
+    pub fn unkey_owed(&self) -> bool {
+        self.unkey_owed || self.radio_sending_until.is_some_and(|t| Instant::now() < t)
+    }
+
+    /// The radio loop is ending and the radio took its last unkey: every "on the air" the loop
+    /// reports is taken back, since nobody is left to. A report only: it keys nothing, unkeys
+    /// nothing and drops no latch or queue (TX off and Stop TX still do that). A CW word handed to
+    /// a keyer keeps its own hard end ([`Self::observe_cw_keying`]).
+    pub fn radio_loop_ended_unkeyed(&mut self) {
+        self.app.set_transmitting(false);
+        self.loop_keyed = false;
+        self.observe_rig_ptt(false);
+        self.set_voice_on_air(false);
+        self.set_rtty_sending(false);
+        self.set_psk_sending(false);
+        self.set_sstv_sending(false);
+        self.set_jtty_sending(false);
     }
 
     /// Whether the rig is still sending the CW word the radio loop handed it
@@ -26427,6 +26529,52 @@ Pick the one you operate from on the Contesting tab in Settings.",
         self.app.set_transmitting(false);
     }
 
+    /// Stop TX's halt for a self-update's hand-off, which runs only when nothing is seen on the
+    /// air: [`Self::halt_tx`] whole, except that it adds no stop of a playback the RADIO runs by
+    /// itself. A voice memory or a CW keyer memory played from the radio's front panel keys without
+    /// the TX latch and is seen only by the once-a-second PTT read, so the gate can pass while one
+    /// has just begun; the halt's voice-memory stop and CW abort (`\stop_morse`, and a Yaesu's `KY`
+    /// playback stop) could reach only such a message, and would cut it. Nothing of Nexus's own is
+    /// keying when the gate is clear, so neither has anything of ours to stop. A stop already owed
+    /// before (a Stop TX the radio loop has not taken yet) is kept: only what this halt added is
+    /// taken back.
+    ///
+    /// One voice-memory stop is kept although the latch may already be down: a logger's memory that
+    /// Nexus itself sent through the CAT broker (`program_voice_mem_sent`). The engine owes it a
+    /// stop at the next TX off, but the paths that lower the latch directly (leaving Phone, a
+    /// watchdog trip) leave that record unspent, and once Nexus hands over the logger can no longer
+    /// stop the message through it. As with TX off, a message already over gets a stop it ignores.
+    /// The broker serves no CW, so there is no CW counterpart.
+    pub fn halt_tx_for_update(&mut self) {
+        let (voice_mem_halt, cw_abort) = (self.voice_mem_halt, self.cw_abort);
+        self.halt_tx();
+        self.voice_mem_halt = voice_mem_halt || self.program_voice_mem_sent;
+        self.cw_abort = cw_abort;
+    }
+
+    /// Whether a self-update's hand-off still owes the radio a stop the radio loop has not taken to
+    /// send: a CW abort or a voice-memory stop already asked for (a program's own included,
+    /// [`Self::request_voice_mem_stop`]), or the stop a program's voice memory Nexus sent is owed
+    /// (`program_voice_mem_sent`, which [`Self::halt_tx_for_update`] turns into one). The same
+    /// answer before that halt (what it would leave owed) and after it (what the loop has yet to
+    /// take). The loop takes the CW abort ([`Self::take_cw_abort`]) and the voice-memory stop
+    /// ([`Self::take_voice_mem_halt`], which also spends the record) on its tick and sends each
+    /// straight after, on its own thread; a radio switch's handoff takes both for the radio being
+    /// left. Under Test CAT's port hold the voice-memory stop is not taken.
+    pub fn update_stops_owed(&self) -> bool {
+        self.update_stops_unsent() || self.program_voice_mem_sent
+    }
+
+    /// The part of [`Self::update_stops_owed`] already asked for and not yet taken by the radio
+    /// loop: a CW abort or a voice-memory stop. Not the record of a program's voice memory, which
+    /// stands until the next TX off and asks for nothing until then. After a self-update's halt
+    /// this is everything still owed, so it is what a refused hand-off is waiting on.
+    pub fn update_stops_unsent(&self) -> bool {
+        self.cw_abort
+            || self.voice_mem_halt
+            || matches!(self.pending_voice_mem, Some(VoiceMemCmd::Stop))
+    }
+
     /// Halt TX for a CONTEXT CHANGE — a band QSY, a radio handoff, a transport rebuild the
     /// loop performs under the operator — as opposed to an operator "stop transmitting".
     ///
@@ -27668,9 +27816,14 @@ Pick the one you operate from on the Contesting tab in Settings.",
     /// at the old drive was the drive the next save of anything put back over this one.
     ///
     /// On an FT mode it is also remembered for the band and mode, and brought back there
-    /// (`engine/ft_drive.rs`). This is the operator's own pick and the memory's one writer; a
-    /// restore goes around it.
+    /// (`engine/ft_drive.rs`). This is the operator's own pick; a restore goes around it.
     pub fn set_tx_level(&mut self, level: f32) {
+        self.end_drive_edit();
+        self.pick_tx_level(level);
+    }
+
+    /// The operator's pick, whichever slider made it.
+    fn pick_tx_level(&mut self, level: f32) {
         let level = level.clamp(0.0, 1.0);
         self.settings.tx_level = level;
         let active = self.settings.active_radio;
@@ -37404,6 +37557,14 @@ contact yourself."
         } else {
             None
         };
+        // Why the last streamed over ended, where the station's own stall ended it (display only).
+        s.radio.stream_mic_ended = match self.mic_ended {
+            Some(crate::mic::MicEnded::RadioSlow) => Some(crate::dto::StreamMicEnded::RadioSlow),
+            Some(crate::mic::MicEnded::StationSlow) => {
+                Some(crate::dto::StreamMicEnded::StationSlow)
+            }
+            _ => None,
+        };
         // Why a streamed operator's held PTT would not key right now (display only): the first gate
         // `arm_remote_mic` would hit, for the Phone cockpit and the client banner to word.
         s.radio.ptt_refusal = self.ptt_refusal(std::time::Instant::now());
@@ -39309,17 +39470,8 @@ contact yourself."
     /// last logged. What WSJT-X passes as a constant is passed as that constant
     /// (`ft8::VarRequest::params`).
     fn jtdx_request(&self) -> Option<modes::JtdxRequest> {
-        use crate::settings::{DecoderStyle, JtdxPreset, SpecialOp};
-        let jtdx = match self.app.tier() {
-            Tier::Ft8 => {
-                self.settings.ft8_decoder == DecoderStyle::Jtdx
-                    && self.settings.special_op != SpecialOp::SuperHound
-            }
-            // FT4 has no Fox/Hound; its JTDX-style decoder is JTDX's own FT4 decoder.
-            Tier::Ft4 => self.settings.ft4_decoder == DecoderStyle::Jtdx,
-            _ => false,
-        };
-        if !jtdx {
+        use crate::settings::{JtdxPreset, SpecialOp};
+        if !self.jtdx_style() {
             return None;
         }
         let preset = self.jtdx_preset_running();
@@ -39367,6 +39519,34 @@ contact yourself."
                 3
             },
         })
+    }
+
+    /// Whether the JTDX-style decoder runs this period's full pass ([`Self::jtdx_request`]).
+    fn jtdx_style(&self) -> bool {
+        use crate::settings::{DecoderStyle, SpecialOp};
+        match self.app.tier() {
+            Tier::Ft8 => {
+                self.settings.ft8_decoder == DecoderStyle::Jtdx
+                    && self.settings.special_op != SpecialOp::SuperHound
+            }
+            // FT4 has no Fox/Hound; its JTDX-style decoder is JTDX's own FT4 decoder.
+            Tier::Ft4 => self.settings.ft4_decoder == DecoderStyle::Jtdx,
+            _ => false,
+        }
+    }
+
+    /// When FT8's full pass starts, in half-symbols of 3456 samples (0.288 s) into the period: each
+    /// decoder's own program's moment. The standard decoder's is WSJT-X's `m_hsymStop`, 50
+    /// (14.40 s, `mainwindow.cpp:2222` v3.0.2), a SuperFox Hound's period included; the JTDX-style
+    /// decoder's is [`modes::jtdx::FT8_START_STEPS`], or [`modes::jtdx::FT8_SWL_STEPS`] under SWL.
+    pub fn ft8_full_pass_steps(&self) -> i32 {
+        if !self.jtdx_style() {
+            50
+        } else if self.jtdx_plan().knobs.swl {
+            modes::jtdx::FT8_SWL_STEPS.0
+        } else {
+            modes::jtdx::FT8_START_STEPS
+        }
     }
 
     /// The cockpit's DX Call and DX Grid boxes changed (a click on a decode, a typed call, Clear
@@ -50742,6 +50922,44 @@ mod tests {
         e.request_voice_mem_stop();
         e.set_tx_enabled(false);
         assert_eq!(e.take_voice_mem(), Some(VoiceMemCmd::Stop));
+    }
+
+    /// ⛔ A self-update's halt adds no stop of a playback the radio runs by itself, but a voice
+    /// memory Nexus itself sent for a program is not that: the engine still owes it a stop. The
+    /// paths that lower the latch directly (leaving Phone, a watchdog trip) do not turn that record
+    /// into a stop, only TX off does, so the hand-off's halt must keep the stop the record asks for.
+    /// CONTROL: Stop TX's own halt owes it too.
+    #[test]
+    fn the_update_halt_still_stops_a_program_memory_nexus_sent() {
+        type Lower = fn(&mut Engine);
+        let lowers: [(&str, Lower); 2] = [
+            ("leaving Phone for FT8", |e| {
+                e.set_operating_mode("digital", false)
+            }),
+            ("a TX watchdog trip", |e| e.trip_tx_watchdog_for_test()),
+        ];
+        for (how, lower) in lowers {
+            for (name, update) in [
+                ("Stop TX's halt (control)", false),
+                ("the update halt", true),
+            ] {
+                let mut e = phone_armed_engine();
+                assert!(e.request_voice_mem(1), "premise: accepted");
+                assert_eq!(e.take_voice_mem(), Some(VoiceMemCmd::Play(1)));
+                assert!(e.confirm_voice_mem_play(), "the loop sends it");
+                lower(&mut e);
+                assert!(!e.tx_enabled(), "premise: {how} lowered the latch");
+                if update {
+                    e.halt_tx_for_update();
+                } else {
+                    e.halt_tx();
+                }
+                assert!(
+                    e.take_voice_mem_halt(),
+                    "{how}, {name}: the program's message Nexus sent is still owed its stop"
+                );
+            }
+        }
     }
 
     /// ⛔ TX off asks the loop to stop a voice memory a program started, as it ends a program's key:
@@ -63987,6 +64205,7 @@ mod tests {
         let adif = crate::logexport::export_logbook(
             &crate::logexport::Source::of(&e),
             "adif",
+            None,
             None,
             None,
             false,
