@@ -286,6 +286,9 @@ mod tests {
         }
     }
 
+    // Slots as on the air: a station sends one frame every SECOND slot, the chunks straight
+    // after its identifying frame.
+
     #[test]
     fn attributes_freetext_to_identified_sender() {
         let mut inbox = Inbox::new("K2DEF");
@@ -293,7 +296,7 @@ mod tests {
         inbox.observe(&[dec("K2DEF W9XYZ EN37")], 0); // directed grid to me (identify)
         let frames = text::chunk("MEET AT THE REPEATER AT NOON", 'A');
         for (i, f) in frames.iter().enumerate() {
-            inbox.observe(&[dec(f)], (i as u64) + 1);
+            inbox.observe(&[dec(f)], 2 * (i as u64) + 2);
         }
         let mine = inbox.for_me();
         assert_eq!(mine.len(), 1, "messages: {:?}", inbox.messages);
@@ -320,7 +323,7 @@ mod tests {
             "test premise: a chunk ends in 73 ({frames:?})"
         );
         for (i, f) in frames.iter().enumerate() {
-            inbox.observe(&[dec(f)], (i as u64) + 1);
+            inbox.observe(&[dec(f)], 2 * (i as u64) + 2);
         }
         let mine = inbox.for_me();
         assert_eq!(
@@ -358,7 +361,7 @@ mod tests {
         let frames = text::chunk("HELLO", 'A');
         inbox.observe(&[dec(id_frame)], 0);
         for (i, f) in frames.iter().enumerate() {
-            inbox.observe(&[dec(f)], (i as u64) + 1);
+            inbox.observe(&[dec(f)], 2 * (i as u64) + 2);
         }
         assert_eq!(
             inbox.take_owed_acks().len(),
@@ -368,7 +371,7 @@ mod tests {
         // Sender resends (our ACK was lost). The display dedups, but we MUST re-owe.
         inbox.observe(&[dec(id_frame)], 10);
         for (i, f) in frames.iter().enumerate() {
-            inbox.observe(&[dec(f)], (i as u64) + 11);
+            inbox.observe(&[dec(f)], 2 * (i as u64) + 12);
         }
         assert_eq!(
             inbox.take_owed_acks().len(),
@@ -454,9 +457,9 @@ mod tests {
         let mut inbox = Inbox::new("K2DEF");
         inbox.observe(&[dec("K2DEF W9XYZ EN37")], 0); // structured identify → roster at slot 0
         let frames = text::chunk("MEET AT NOON", 'A');
-        let last_slot = frames.len() as u64; // chunks at slots 1..=len
+        let last_slot = 2 * frames.len() as u64; // chunks at slots 2, 4..=2 * len
         for (i, f) in frames.iter().enumerate() {
-            inbox.observe(&[dec(f)], (i as u64) + 1);
+            inbox.observe(&[dec(f)], 2 * (i as u64) + 2);
         }
         let heard = inbox.roster.get("W9XYZ").expect("peer in roster");
         assert_eq!(
@@ -505,7 +508,7 @@ mod tests {
         );
         let frames = text::chunk("HELLO", 'A');
         for (i, f) in frames.iter().enumerate() {
-            inbox.observe(&[dec(f)], (i as u64) + 1);
+            inbox.observe(&[dec(f)], 2 * (i as u64) + 2);
         }
         let m = inbox.messages.last().expect("the chunked line arrived");
         assert_eq!(m.from.as_deref(), Some("W9XYZ"));
@@ -522,7 +525,7 @@ mod tests {
         // A longer broadcast is chunked; reassembled text keeps the DE prefix.
         let frames = text::chunk(&broadcast_text("W9XYZ", "NET ON 7130 AT 0200Z"), 'A');
         for (i, f) in frames.iter().enumerate() {
-            inbox.observe(&[dec(f)], i as u64);
+            inbox.observe(&[dec(f)], 2 * i as u64);
         }
         assert_eq!(inbox.messages.len(), 1, "messages: {:?}", inbox.messages);
         let m = &inbox.messages[0];
