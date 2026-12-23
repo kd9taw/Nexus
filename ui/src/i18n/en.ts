@@ -15638,6 +15638,11 @@ export const EN = {
   // simplex, so the advice is to give OmniRig a moment, never to turn SPLIT off.
   'shell.lane.slotKeyRefused.splitUnread':
     'Nexus did not key the radio at {{time}} UTC: Split operation is Fake It, which transmits from one VFO, and OmniRig has not read the radio\'s split yet. Nothing was sent and TX was turned off. Give OmniRig a moment to read it, then turn TX on again.',
+  // Both alarms of an unkey the radio did not take ('shell.lane.audio.unkeyUnconfirmed' and the next one), where the TX
+  // strip's alarm cell is too narrow for the headline, which cut short read "PTT OFF…". ⚠️ ABOUT TEN LETTERS ON TWO
+  // LINES OF ABOUT SEVEN, AND NEVER WORDS THAT CUT SHORT WOULD SAY TX IS OFF: the cell holds 59 px on RTTY and JS8 at
+  // 1366×768. No accent on a capital: the line is as high as the letters and cuts it off.
+  'shell.lane.unkey.short': 'TX MAY BE ON',
   // The radio did not accept the unkey that ended a slot over: the station halted TX the same way,
   // keeps sending the unkey until the radio takes it, and the lane keeps this until TX is turned on
   // again. `{{why}}` is the radio's own answer, as data.

@@ -26,7 +26,7 @@ const KINDS: Record<AudioErrorKind, { tier: StatusTier; headline: () => string }
   // The key got no answer in time: not a refusal, and the radio may yet key.
   pttUnconfirmed: { tier: 'warning', headline: () => t('shell.lane.audio.pttUnconfirmed') },
   // An unkey the radio has not confirmed: it may still be on the air, and only the operator can
-  // stop it there.
+  // stop it there. Cut short its headline read "PTT OFF…", so a narrow cell has words of its own.
   unkeyUnconfirmed: { tier: 'critical', headline: () => t('shell.lane.audio.unkeyUnconfirmed') },
   // No key goes out until the radio has taken split off, and only the operator can end the wait on a
   // radio that wrongly says it is transmitting.
@@ -76,5 +76,6 @@ export function audioErrorLane(
     }
   }
   const item = { tier: known.tier, message: known.headline(), detail: message }
+  if (kind === 'unkeyUnconfirmed') return { ...item, short: t('shell.lane.unkey.short') }
   return kind === 'ptt' && message.startsWith(PTT_REFUSED) ? { ...item, brief: t('shell.lane.audio.ptt.brief') } : item
 }

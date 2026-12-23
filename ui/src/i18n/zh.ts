@@ -569,6 +569,7 @@ export const ZH: PartialCatalog = {
   "shell.lane.slotKeyRefused.flex.notYetDax": "Nexus 未在 {{time}} UTC 键控本次 {{mode}} 发射：Flex 原生 DAX 音频已开启，但电台尚未从其经 DAX 接收来自 Nexus 的发射音频。未发出任何内容，发射已关闭。Nexus 会在片刻内完成电台设置；随后请再按 TX On（开启 TX）。",
   "shell.lane.slotKeyRefused.flex.daxUnfed": "Nexus 未在 {{time}} UTC 键控本次 {{mode}} 发射：Flex 原生 DAX 音频已关闭，但电台仍按 Nexus 所设从其经 DAX 接收发射音频，而此刻 DAX 无输入。未发出任何内容，发射已关闭。Nexus 会在片刻内将电台切回麦克风输入；随后请再按 TX On（开启 TX）。",
   "shell.lane.slotKeyRefused.txAudio": "Nexus 未在 {{time}} UTC 键控电台，因为发射音频输出无法打开（{{why}}）。未发出任何内容，发射已关闭。请检查设置中的输出设备（TX）（可能有其他程序占用，或设备已拔出），然后再按 TX On（开启 TX）。",
+  "shell.lane.unkey.short": "可能仍在发射",
   "shell.lane.slotUnkeyFailed.message": "PTT 关闭失败——发射停止",
   "shell.lane.slotUnkeyFailed.detail": "电台在 {{time}} UTC 未接受 PTT 关闭（{{why}}），因此发射已关闭。它可能仍在发射：请立即检查电台。Nexus 会持续发送 PTT 关闭指令，直到电台接受。待电台恢复接收后再按 TX On（开启 TX）。",
   "shell.lane.slotAudioLost.message": "本次发射结束——发射停止",

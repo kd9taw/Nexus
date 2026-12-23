@@ -79,7 +79,10 @@ describe('the status lane for the station audio-error line', () => {
   it.each(KINDS)('%s: heads the sentence with its own words and tier, the sentence whole', (kind, sentence, words, tier) => {
     // Only the refusal's own sentence and the wait for split off carry the TX strip's shorter line.
     const brief =
-      sentence === PTT ? { brief: PTT_BRIEF } : kind === 'splitOffHeld' ? { brief: SPLIT_BRIEF } : {}
+      sentence === PTT ? { brief: PTT_BRIEF }
+      : kind === 'splitOffHeld' ? { brief: SPLIT_BRIEF }
+      : kind === 'unkeyUnconfirmed' ? { short: 'TX MAY BE ON' }
+      : {}
     expect(audioErrorLane(sentence, kind)).toEqual({ tier, message: words, detail: sentence, ...brief })
   })
 
@@ -126,6 +129,8 @@ describe('the status lane for the station audio-error line', () => {
     expect(lane?.tier).toBe('critical')
     expect(lane?.detail).toBe(TUNE_UNKEY_UNCONFIRMED)
     expect(lane?.brief).toBeUndefined()
+    // Where the headline does not fit: never its start, "PTT OFF".
+    expect(lane?.short).toBe('TX MAY BE ON')
   })
 
   it('gives every kind words of its own', () => {
@@ -200,6 +205,26 @@ describe('the wait for split off', () => {
     expect(String(lane?.detail).split('SPLIT').length - 1).toBeGreaterThanOrEqual(3)
     // The button, then on AND off, before anything a strip may cut.
     expect(lane?.brief).toMatch(/^SPLIT \S+[/→]\S+/)
+  })
+
+  // What a narrow cell shows of an unkey the radio did not take is never the start of a headline, "PTT OFF".
+  it.each([
+    ['de', DE],
+    ['es', ES],
+    ['fr', FR],
+    ['it', IT],
+    ['ja', JA],
+    ['ru', RU],
+    ['zh', ZH],
+    ['zh-hant', ZH_HANT],
+  ] as const)('%s: an unkey not confirmed has short words of its own', (lang, cat) => {
+    installCatalog(lang, cat)
+    setLocale(lang)
+    const lane = audioErrorLane(TUNE_UNKEY_UNCONFIRMED, 'unkeyUnconfirmed')
+    expect(lane?.short).toBeTruthy()
+    expect(lane?.short).not.toBe('TX MAY BE ON')
+    expect(lane?.short).not.toMatch(/PTT|OFF|AUS|ВЫКЛ/)
+    expect(lane!.message.startsWith(lane!.short!)).toBe(false)
   })
 
   it('keeps words it does not know as the station sent them', () => {
