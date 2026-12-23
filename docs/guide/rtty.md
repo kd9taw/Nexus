@@ -483,7 +483,8 @@ offered, because Nexus could not check the radio's mark there.
 - **Nexus sets the radio's mark and shift** from your **Low tone** and **Shift**. For
   1275 Hz tones set **Low tone (Hz)** to 1275 in Nexus, not in SmartSDR. It does
   not key until the radio reports its RTTY mode with that mark and shift on your
-  frequency, and says why when it holds an over back.
+  frequency, and says why when it holds an over back. Nexus's mark and shift stay in the
+  radio afterwards, so set your own again before you run RTTY from another program.
 - **Nothing moves during an over.** A setting you save while transmitting, continuous TX
   and Tune included, takes effect after the unkey. If you change the frequency, or
   another program changes the slice's mode, mark, shift or frequency, Nexus ends the over

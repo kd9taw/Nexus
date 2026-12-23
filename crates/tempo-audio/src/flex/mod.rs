@@ -789,6 +789,14 @@ impl FlexDaemon {
         })
     }
 
+    /// Why a key from the RTTY section would be held back now, in [`shim::rtty_refuses_key`]'s words
+    /// and without its wait. `None` once nothing holds it back, or in no such mode.
+    pub fn rtty_held_back(&self) -> Option<String> {
+        let want = (*lock(&self.state.rtty))?;
+        self.conn()
+            .read(|s| shim::rtty_held_back(s, &self.state, want))
+    }
+
     /// [`Self::key_refused_since`]'s words while sound-card RTTY runs in the radio's own RTTY mode,
     /// for the RTTY screen; nothing in any other mode, whose line there is its own.
     pub fn rtty_refused_since(&self, asked: Instant) -> Option<String> {

@@ -398,6 +398,80 @@ fn an_old_report_of_the_tones_confirms_no_key() {
     assert!(said.contains("not keying RTTY"), "{said:?}");
 }
 
+/// A scene whose radio takes Nexus's mark and does not report it, and a key it refused.
+fn a_key_held_back() -> FlexScene {
+    let mut session = whole_radio();
+    for (p, rules) in &mut session.rules {
+        if *p == Pattern::Exact("slice set 0 rtty_mark=2125".into()) {
+            rules[0].items.clear();
+        }
+    }
+    session.rules.push((
+        Pattern::Exact("slice set 0 audio_level=39".into()),
+        vec![Rule {
+            code: "0".to_string(),
+            message: String::new(),
+            items: vec![Item::Send("S0|slice 0 rtty_mark=2125".into())],
+        }],
+    ));
+    let mut s = rtty_scene(session, "rtty", 2125);
+    run_until(&mut s, "RTTY", |s| slice(s).0 == "RTTY");
+    send_over(&mut s);
+    assert_eq!(keys(&s), 0, "premise");
+    // Still wrong at the radio: the reason stays.
+    s.run(500);
+    let said = screen(&s).unwrap_or_default();
+    assert!(said.contains("not keying RTTY"), "{said:?}");
+    s
+}
+
+/// The reason a key was held back goes from the RTTY screen once it holds no key back: the radio
+/// reports what was wanted, or the choice is another.
+#[test]
+fn the_not_keying_line_goes_once_the_radio_reports_what_was_wanted() {
+    let mut s = a_key_held_back();
+    hand(&s, 39);
+    run_until(&mut s, "the line gone", |s| screen(s).is_none());
+    send_over(&mut s);
+    assert_eq!((keys(&s), screen(&s)), (1, None), "and a key goes out");
+}
+
+#[test]
+fn the_not_keying_line_goes_when_the_choice_changes() {
+    let choices: [Edit; 3] = [
+        |s| s.rtty_afsk_sideband = "lsb".into(),
+        |s| s.rtty_afsk_sideband = "usb".into(),
+        |s| s.rtty_backend = "fsk".into(),
+    ];
+    for (n, choice) in choices.into_iter().enumerate() {
+        let mut s = a_key_held_back();
+        save(&s, choice);
+        s.run(300);
+        assert_eq!(screen(&s), None, "choice {n}");
+    }
+}
+
+/// Every reason stays while it holds a key back, the transmit cuts too, though the radio reports
+/// the mode, mark, shift and frequency wanted; and no other line on that screen is touched.
+#[test]
+fn the_not_keying_line_stays_while_its_reason_does() {
+    let mut s = rtty_scene(rtty_radio(1275, "lo=2010 hi=2410"), "rtty", 1275);
+    send_over(&mut s);
+    s.run(500);
+    assert_eq!((slice(&s).1, keys(&s)), (1275.0, 0), "premise");
+    let said = screen(&s).unwrap_or_default();
+    assert!(said.contains("2010") && said.contains("2410"), "{said:?}");
+
+    let mut s = scene("rtty");
+    let other = "RTTY stopped: the frequency was changed".to_string();
+    s.engine
+        .lock()
+        .unwrap()
+        .set_rtty_keyer_error(Some(other.clone()));
+    s.run(500);
+    assert_eq!(screen(&s), Some(other));
+}
+
 /// Back on LSB with a radio that will not leave its RTTY mode: the signal would go out 2125 Hz
 /// from where it is judged, so nothing keys.
 #[test]

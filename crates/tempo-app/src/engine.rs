@@ -17979,8 +17979,10 @@ impl Engine {
             )
         };
         // The radio's own RTTY mode on Nexus's tones is the exception: there the radio transmits the
-        // audio it is sent, a voice message included.
-        !self.settings.rtty_radio_mode()
+        // audio it is sent, a voice message included. Only the RTTY section puts it in that mode.
+        let takes_audio = self.settings.operating_mode == crate::settings::OperatingMode::Rtty
+            && self.settings.rtty_radio_mode();
+        !takes_audio
             && keyed(&self.tx_mode_effective())
             && self.sat_uplink_word().is_none_or(|w| keyed(&w))
     }

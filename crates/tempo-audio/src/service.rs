@@ -8790,7 +8790,8 @@ impl RadioLoop {
     /// change it cannot go on through, or a radio that no longer reports what it was keyed on,
     /// ends it. The unkey follows in this pass, and no retune goes out before it (the retune is
     /// held while an over is keyed). Also tells the engine whether the Flex client, which alone can
-    /// confirm any of this, serves the radio.
+    /// confirm any of this, serves the radio, and keeps the screen's reason for a key held back to
+    /// what that client says now: the radio may have come right since, or the choice changed.
     fn keep_rtty_over(&self, engine: &Arc<Mutex<Engine>>, rig: &Rig) {
         let keyed = self.holds_tx() || self.tuning_keyed || rig.keyed || self.flex_keyed();
         let client = self.rigctld_proc.as_ref().and_then(CatDaemon::flex);
@@ -8808,6 +8809,9 @@ impl RadioLoop {
             }
         }
         self.tell_rtty_tones(&eng);
+        if eng.rtty_not_keying_shown() {
+            eng.set_rtty_keyer_error(client.and_then(|d| d.rtty_held_back()));
+        }
     }
 
     /// Before any key from the RTTY section: hold what RTTY puts on the air until the unkey, and

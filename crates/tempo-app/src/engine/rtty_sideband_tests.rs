@@ -330,6 +330,64 @@ fn in_the_radios_rtty_mode_a_voice_is_licensed_as_on_lsb() {
     }
 }
 
+/// ⭐ THE CHOICE COUNTS FOR A VOICE ONLY IN THE RTTY SECTION, the one that puts the radio in its own
+/// RTTY mode. In every other section, for every class and dial, a voice is answered exactly as with
+/// LSB, and no other answer of the licence check moves either.
+#[test]
+fn outside_the_rtty_section_the_choice_changes_no_licence_answer() {
+    for class in ["technician", "general", "advanced", "extra", "open"] {
+        for section in ["phone", "cw", "digital", "keyboard"] {
+            let station = |side: &str| {
+                let mut e = flex_rtty(2125);
+                let mut s = e.settings().clone();
+                s.rtty_afsk_sideband = side.into();
+                e.apply_settings(s);
+                e.set_license_class(class);
+                e.set_operating_mode(section, false);
+                e
+            };
+            let (mut lsb, mut own) = (station("lsb"), station("rtty"));
+            assert!(own.settings.rtty_radio_mode(), "premise: chosen");
+            if section == "cw" {
+                assert_eq!(
+                    own.rig_mode_effective(),
+                    "CW",
+                    "premise: the radio's own CW"
+                );
+            }
+            let mut allowed = 0;
+            for (lo, hi) in [
+                (1_795, 2_005),
+                (3_495, 4_005),
+                (5_325, 5_410),
+                (6_995, 7_305),
+                (10_095, 10_155),
+                (13_995, 14_355),
+                (18_060, 18_175),
+                (20_995, 21_455),
+                (24_885, 24_995),
+                (27_995, 29_705),
+                (49_995, 54_005),
+            ] {
+                for khz in lo..hi {
+                    let dial = f64::from(khz) / 1e3;
+                    let at = |e: &mut Engine| {
+                        e.settings.dial_mhz = dial;
+                        let mode = e.tx_mode_effective();
+                        (e.voice_allowed(), e.tx_allowed(), mode)
+                    };
+                    let (main, ours) = (at(&mut lsb), at(&mut own));
+                    assert_eq!(ours, main, "{class}, {section}, {dial:.4}");
+                    // What makes the section the whole question: only RTTY's puts it in RTTY.
+                    assert!(!ours.2.starts_with("RTTY"), "{section}, {dial:.4}");
+                    allowed += usize::from(ours.0);
+                }
+            }
+            assert!(allowed > 0, "{class}, {section}: some allowed");
+        }
+    }
+}
+
 /// Everything RTTY's readers answer, in one line: the tones, the Tune tone, the mode word, the
 /// check at three dials, the log and the plan.
 fn answers(e: &Engine) -> String {

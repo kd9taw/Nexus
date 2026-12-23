@@ -129,6 +129,7 @@ use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
 use tempo_app::dto::{FlexAudioCause, FlexAudioRefusal};
+use tempo_app::engine::rtty_air::RTTY_NOT_KEYING;
 use tempo_net::flex::admission::{another_dax_feeder, transmitter_idle, Refusal};
 use tempo_net::flex::encode::{
     Command, CwxText, Mode, SliceFunction, StartKind, TxSlice, TxStart, TxStop,
@@ -675,15 +676,22 @@ pub(crate) fn rtty_refuses_key(conn: &Connection, state: &ClientState) -> Option
         );
     };
     conn.wait_until(RTTY_REPORT_WAIT, |s| rtty_unreported(s, want).is_none());
-    let snap = conn.snapshot();
-    if let Some(why) = rtty_unreported(&snap, want) {
-        return Some(format!("not keying RTTY: {why}"));
+    rtty_held_back(&conn.snapshot(), state, want)
+}
+
+/// Why no RTTY key may go out as the radio stands in `snap`, while `want` is what it must report.
+pub(crate) fn rtty_held_back(
+    snap: &Snapshot,
+    state: &ClientState,
+    want: super::RttyTones,
+) -> Option<String> {
+    if let Some(why) = rtty_unreported(snap, want) {
+        return Some(format!("{RTTY_NOT_KEYING}{why}"));
     }
     if state.rtty_owed.load(Ordering::Relaxed) {
-        return Some(
-            "not keying RTTY: the radio has not yet taken the mark and shift. Try again"
-                .to_string(),
-        );
+        return Some(format!(
+            "{RTTY_NOT_KEYING}the radio has not yet taken the mark and shift. Try again"
+        ));
     }
     let transmit = &snap.model.transmit;
     let (low, high) = (want.low, want.low + want.shift as f32);
@@ -691,7 +699,7 @@ pub(crate) fn rtty_refuses_key(conn: &Connection, state: &ClientState) -> Option
         let passes = |tone: f32| (lo as f32..=hi as f32).contains(&tone);
         if !passes(low) && !passes(high) {
             return Some(format!(
-                "not keying RTTY: the radio's transmit filter passes {lo} to {hi} Hz, and the \
+                "{RTTY_NOT_KEYING}the radio's transmit filter passes {lo} to {hi} Hz, and the \
                  tones are {low:.0} and {high:.0} Hz. Set its low and high cut around them"
             ));
         }

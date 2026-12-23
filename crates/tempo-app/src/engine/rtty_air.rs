@@ -21,6 +21,10 @@
 use super::*;
 use crate::settings::{OperatingMode, Settings};
 
+/// How the Flex client's reason for holding an RTTY key back begins, and so its line on the RTTY
+/// screen ([`Engine::rtty_not_keying_shown`]).
+pub const RTTY_NOT_KEYING: &str = "not keying RTTY: ";
+
 /// Everything that decides where an RTTY over lands, in one piece.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct RttyAir {
@@ -210,6 +214,14 @@ impl Engine {
         self.settings.rtty_run.ended = true;
         self.halt_tx_for_context_change(&format!("RTTY over ended: {why}"));
         self.set_rtty_keyer_error(Some(format!("RTTY stopped: {why}")));
+    }
+
+    /// Is the RTTY screen's line the Flex client's reason for holding a key back? The radio loop
+    /// keeps that one true on every pass, and it goes once nothing holds a key back.
+    pub fn rtty_not_keying_shown(&self) -> bool {
+        self.rtty_keyer_error
+            .as_deref()
+            .is_some_and(|line| line.starts_with(RTTY_NOT_KEYING))
     }
 
     /// The RTTY screen's line while the radio's own RTTY mode is chosen and not in use.
