@@ -648,7 +648,13 @@ pub fn signed_away_from_home(call: &str) -> bool {
     let Some(prefix) = matched_prefix(r, place) else {
         return false;
     };
-    if !place[prefix.len()..].chars().all(|c| c.is_ascii_digit()) {
+    // The country file lists few prefixes whole: Italy is `I`, Norfolk Island `VK9`. `IN3` and
+    // `VK9N` are prefixes by their shape, at most one letter after the last digit; `JUBILEE`,
+    // which only begins like one, is not.
+    let after_digit = place
+        .rfind(|c: char| c.is_ascii_digit())
+        .map(|i| place.len() - i - 1);
+    if prefix != place && after_digit.is_none_or(|n| n > 1) {
         return false;
     }
     place.contains(|c: char| c.is_ascii_digit())
@@ -1086,6 +1092,20 @@ mod tests {
             "K1ABC/MM",
             "K1ABC/AM",
             "K1ABC/MM/P",
+            // Prefixes the country file holds only by their first letters: `I`, `K`, `R`, `VK9`.
+            "IN3/DL1ABC",
+            "IV3/OE1ABC",
+            "DL1ABC/IK2",
+            "I3/DL1ABC",
+            "I/DL1ABC",
+            "VK9N/DL1ABC",
+            "VK9X/DL1ABC",
+            "KC4/DL1ABC",
+            "DL1ABC/KD4",
+            "W4/DL1ABC",
+            "RA3/DL1ABC",
+            "UA1/OH2ABC",
+            "IN3/DL1ABC/P",
         ] {
             assert!(signed_away_from_home(call), "{call}");
         }

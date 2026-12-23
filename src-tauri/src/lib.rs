@@ -48798,6 +48798,10 @@ fn placed_by_its_call(
         .or_else(|| propagation::dxcc::state_for_entity(at?.entity))
         .or_else(|| propagation::province_for_call(asked));
     if at.is_some_and(|at| recorded_where_signed(asked, &at, state, &dto)) {
+        // The very call's own entry may leave the state blank: the call names it.
+        if dto.state.as_deref().is_none_or(|s| s.trim().is_empty()) {
+            dto.state = state.map(str::to_string);
+        }
         return dto;
     }
     dto.state = state.map(str::to_string);
@@ -48816,7 +48820,8 @@ fn placed_by_its_call(
 
 /// Whether a callbook record puts its station `at` the place `asked` is signed from, in `state`
 /// where the call names one: the very call's own record, or the home call's when that home is in
-/// the other country already. A home elsewhere in the same country is still the home.
+/// the other country already. A home elsewhere in the same country is still the home. The very
+/// call's own record may leave the state blank, which contradicts nothing; the home's may not.
 fn recorded_where_signed(
     asked: &str,
     at: &propagation::dxcc::DxccInfo,
@@ -48825,7 +48830,8 @@ fn recorded_where_signed(
 ) -> bool {
     let is = |v: &str, want: &str| v.trim().eq_ignore_ascii_case(want);
     let held = dto.state.as_deref().unwrap_or_default();
-    if state.is_some_and(|s| !is(held, s)) {
+    let own = is(&dto.call, asked);
+    if state.is_some_and(|s| !is(held, s)) && !(own && held.trim().is_empty()) {
         return false;
     }
     // Every country the record gives has to be this one. Alaska and Hawaii are often written as
@@ -48842,7 +48848,7 @@ fn recorded_where_signed(
     }
     let says_country =
         dto.dxcc.is_some() || named.is_some_and(|c| propagation::dxcc::dxcc_by_name(c).is_some());
-    if is(&dto.call, asked) {
+    if own {
         return says_country || named.is_none();
     }
     // A WAE area (Sicily) carries its parent's number, so that number does not place a home there.
@@ -66055,6 +66061,64 @@ mod tests {
         }
     }
 
+    /// A prefix the country file holds only by its first letters (`IN3` under Italy's `I`, `KC4`
+    /// under the United States' `K`, `VK9N` under Norfolk Island's `VK9`) says "not at home" as a
+    /// listed one does: the contact logged from the form is in the prefix's country, with nothing
+    /// of the home.
+    #[test]
+    fn a_prefix_the_country_file_does_not_list_whole_never_logs_the_homes_place() {
+        let germany = ("DL1ABC", "Germany", 230, "JO62aa");
+        let austria = ("OE1ABC", "Austria", 206, "JN88aa");
+        let finland = ("OH2ABC", "Finland", 224, "KP20aa");
+        let mut wrong = Vec::new();
+        for (call, home, country) in [
+            ("IN3/DL1ABC", germany, "Italy"),
+            ("IV3/OE1ABC", austria, "Italy"),
+            ("DL1ABC/IK2", germany, "Italy"),
+            ("I/DL1ABC", germany, "Italy"),
+            ("I3/DL1ABC", germany, "Italy"),
+            ("VK9N/DL1ABC", germany, "Norfolk Island"),
+            ("VK9X/DL1ABC", germany, "Christmas Island"),
+            ("KC4/DL1ABC", germany, "United States"),
+            ("DL1ABC/KD4", germany, "United States"),
+            ("W4/DL1ABC", germany, "United States"),
+            ("RA3/DL1ABC", germany, "European Russia"),
+            ("UA1/OH2ABC", finland, "European Russia"),
+        ] {
+            let (base, home_country, dxcc, grid) = home;
+            let dto = super::placed_by_its_call(
+                call,
+                tempo_app::dto::QrzLookupDto {
+                    call: base.into(),
+                    country: Some(home_country.into()),
+                    dxcc: Some(dxcc),
+                    state: None,
+                    grid: Some(grid.into()),
+                    qth: Some("Hometown".into()),
+                    county: None,
+                    ..home_record()
+                },
+            );
+            let mut e = tempo_app::engine::Engine::new("K2DEF", "FN31", 0);
+            super::wire_country_resolvers(&mut e);
+            let mut rec = tempo_core::logbook::parse_adif(&format!(
+                "<EOH><CALL:{}>{call}<QSO_DATE:8>20261220<TIME_ON:6>120000<BAND:3>20m\
+                 <MODE:3>SSB<EOR>",
+                call.len()
+            ))
+            .remove(0);
+            rec.country = dto.country.clone();
+            rec.grid = dto.grid.clone();
+            rec.qth = dto.qth.clone();
+            e.log_form_qso(rec, tempo_app::engine::StateSource::Callbook, Vec::new());
+            let r = &e.stored_log()[0];
+            if (r.country.as_deref(), &r.grid, &r.qth) != (Some(country), &None, &None) {
+                wrong.push(format!("{call}: {:?} {:?} {:?}", r.country, r.grid, r.qth));
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
     /// A record that says the station IS where the call says is taken whole: the very call's own,
     /// or a home that is there already. One that contradicts the call is not.
     #[test]
@@ -66083,6 +66147,16 @@ mod tests {
         ] {
             assert_eq!(super::placed_by_its_call(asked, record.clone()), record);
         }
+        // The very call's own entry that names the country and leaves the state blank keeps its
+        // place, and the call names the state.
+        for (asked, country, dxcc, blank, state) in [
+            ("W1AW/VE3", "Canada", 1, None, "ON"),
+            ("KH6/W1AW", "Hawaii", 110, Some(" "), "HI"),
+            ("W1AW/5AR", "United States", 291, None, "AR"),
+        ] {
+            let dto = super::placed_by_its_call(asked, at(asked, country, Some(dxcc), blank));
+            assert_eq!(dto, at(asked, country, Some(dxcc), Some(state)));
+        }
         for (asked, record) in [
             // The very call's record, with the licensee's address in it.
             (
@@ -66090,6 +66164,9 @@ mod tests {
                 at("KH6/W1AW", "United States", Some(110), Some("CT")),
             ),
             ("EA8/G3ABC", at("EA8/G3ABC", "England", Some(29), None)),
+            // A blank state is no word for the home's own entry, nor for a wrong country's.
+            ("W1AW/VE3", at("W1AW", "United States", Some(291), None)),
+            ("W1AW/VE3", at("W1AW/VE3", "United States", Some(291), None)),
             // A home in the same country, or in Hawaii under its United States address.
             ("VE3ABC/VE7", at("VE3ABC", "Canada", Some(1), Some("ON"))),
             ("KH6ABC/W4", at("KH6ABC", "United States", None, Some("HI"))),
