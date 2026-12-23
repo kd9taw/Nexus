@@ -104,6 +104,7 @@ const features = {
 
 const panel = (activeRadioId: number) => (
   <SettingsPanel
+    target="station"
     activeRadioId={activeRadioId}
     scale={1 as never}
     scaleMode={'auto' as never}

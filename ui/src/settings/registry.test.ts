@@ -442,6 +442,7 @@ describe('the Settings regroup — every section keeps its id and lands on one t
     // loses one, is a deliberate edit of this table.
     const placed = Object.fromEntries(SETTINGS_TABS.map((t) => [t.id, sectionsForTab(t.id).map((s) => s.id)]))
     expect(placed).toEqual({
+      home: ['home-chain', 'home-needs', 'home-safety', 'home-checks'],
       station: ['operator-radio'],
       sound: ['audio', 'headphone-monitor'],
       radio: ['radios', 'rig-control', 'rig-advanced', 'scope-source', 'profiles'],
@@ -476,7 +477,7 @@ describe('the Settings regroup — every section keeps its id and lands on one t
     const runs = SETTINGS_TABS.map((t) => t.group).filter((g, i, a) => g !== a[i - 1])
     expect(runs).toEqual(['station', 'modes', 'logging', 'program'])
     const of = (group: string) => SETTINGS_TABS.filter((t) => t.group === group).map((t) => t.label)
-    expect(of('station')).toEqual(['You', 'Sound', 'Radio', 'Power and safety', 'Antenna and rotator'])
+    expect(of('station')).toEqual(['My station', 'You', 'Sound', 'Radio', 'Power and safety', 'Antenna and rotator'])
     expect(of('modes')).toEqual(['FT8 and FT4', 'Phone', 'CW', 'RTTY and PSK', 'JS8', 'SSTV', 'APRS', 'Weak signal',
       'Satellites', 'Contests'])
     expect(of('logging')).toEqual(['Logbook', 'Uploads and lookups', 'Spots and alerts', 'Other programs', 'Remote'])

@@ -109,19 +109,20 @@ describe('the Settings tab list', () => {
   it('walks the tabs with the arrow keys, Home and End, opening and focusing each', async () => {
     const list = await open()
     const tabs = () => within(list).getAllByRole('tab')
-    const station = tabs()[0]
-    station.focus()
-    fireEvent.keyDown(station, { key: 'ArrowDown' })
+    const first = tabs()[0]
+    fireEvent.click(first)
+    first.focus()
+    fireEvent.keyDown(first, { key: 'ArrowDown' })
     await waitFor(() => expect(tabs()[1].getAttribute('aria-selected')).toBe('true'))
     expect(document.activeElement).toBe(tabs()[1])
     fireEvent.keyDown(tabs()[1], { key: 'End' })
-    await waitFor(() => expect(tabs()[22].getAttribute('aria-selected')).toBe('true'))
-    fireEvent.keyDown(tabs()[22], { key: 'ArrowDown' })
+    await waitFor(() => expect(tabs()[23].getAttribute('aria-selected')).toBe('true'))
+    fireEvent.keyDown(tabs()[23], { key: 'ArrowDown' })
     // Past the end it wraps to the first, as a tablist does.
     await waitFor(() => expect(tabs()[0].getAttribute('aria-selected')).toBe('true'))
     fireEvent.keyDown(tabs()[0], { key: 'ArrowUp' })
-    await waitFor(() => expect(tabs()[22].getAttribute('aria-selected')).toBe('true'))
-    fireEvent.keyDown(tabs()[22], { key: 'Home' })
+    await waitFor(() => expect(tabs()[23].getAttribute('aria-selected')).toBe('true'))
+    fireEvent.keyDown(tabs()[23], { key: 'Home' })
     await waitFor(() => expect(tabs()[0].getAttribute('aria-selected')).toBe('true'))
   })
 

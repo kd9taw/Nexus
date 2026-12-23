@@ -17597,7 +17597,10 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
 }
 /* MY STATION (Settings' front page, SettingsHomeTab.tsx). Its four sections stand one under the other over all the
    columns: they are read top to bottom, and the chain is one row of five. */
-.settings-slot > .settings-section[id^='settings-home-'] {
+.settings-slot > .settings-section[id='settings-home-chain'],
+.settings-slot > .settings-section[id='settings-home-needs'],
+.settings-slot > .settings-section[id='settings-home-safety'],
+.settings-slot > .settings-section[id='settings-home-checks'] {
   column-span: all;
   margin-bottom: 6px;
 }
