@@ -4428,7 +4428,7 @@ export function SettingsPanel({
                     {t('settings.radio.check.netRigctlPort', { port: netRigctlPort })}
                   </span>
                 )}
-                <Help k={['settings.rigControl.conn.omnirig.hint', 'settings.rigControl.conn.omnirig.unavailable.why', 'settings.rigControl.conn.omnirig.install']}>
+                <Help k={['settings.rigControl.conn.omnirig.hint', 'settings.rigControl.conn.omnirig.unavailable.why', 'settings.rigControl.conn.omnirig.install']} stays={omnirigChoiceFor(IS_WINDOWS).disabled}>
                   <T
                     k="settings.rigControl.conn.omnirig.hint"
                     tags={{ b: <strong />, em: <em /> }}
@@ -4672,7 +4672,7 @@ export function SettingsPanel({
                         onChange={(e) => updateBool('tciSpots', e.target.checked)}
                       />
                     </span>
-                    <Help k="settings.rigControl.tci.spots.hint" />
+                    <Help k="settings.rigControl.tci.spots.hint" stays />
                   </SettingsField>
                 </>
               )}
@@ -5020,7 +5020,7 @@ export function SettingsPanel({
                     >
                       <span className="toggle-knob" />
                     </button>
-                    <Help k={['settings.rigControl.icomNative.icomlan', 'settings.rigControl.icomNative.hint']}>
+                    <Help k={['settings.rigControl.icomNative.icomlan', 'settings.rigControl.icomNative.hint']} stays={civBlocked !== null}>
                       {civBlocked === 'network' ? (
                         'Not available on a network connection: the CI-V engine speaks to the radio over its serial port, and a LAN-connected radio has none for Nexus to open. Connect this radio by USB to use it.'
                       ) : civBlocked === 'omnirig' ? (
@@ -5344,7 +5344,7 @@ export function SettingsPanel({
                         })}
                       </span>
                     )}
-                    <Help k="settings.rigControl.scopeRate.idle" />
+                    <Help k="settings.rigControl.scopeRate.idle" stays={!radio?.scopeRate} />
                   </SettingsField>
                 )}
 
@@ -5687,7 +5687,7 @@ export function SettingsPanel({
                   onKeyUp={(e) => applyRxGainLive(Number((e.target as HTMLInputElement).value))}
                   aria-label={t('settings.audio.rxGain.aria')}
                 />
-                <Help k="settings.audio.rxGain.hint">
+                <Help k="settings.audio.rxGain.hint" stays={editingOtherRadio}>
                   {editingOtherRadio ? otherRadioLevelHint : t('settings.audio.rxGain.hint')}
                 </Help>
               </SettingsField>
@@ -6930,7 +6930,7 @@ export function SettingsPanel({
                         <span className="toggle-knob" />
                       </button>
                     </label>
-                    <Help k="settings.integrations.hrdLogging.hint" />
+                    <Help k="settings.integrations.hrdLogging.hint" stays />
                   </SettingsField>
 
                   <SettingsField>

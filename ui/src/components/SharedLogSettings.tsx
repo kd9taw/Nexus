@@ -157,7 +157,7 @@ export function SharedLogSettings() {
     <>
       {overview.role === 'own' && (
         <SettingsField as="div">
-          <Help k="settings.sharedLog.own" note />
+          <Help k="settings.sharedLog.own" stays note />
           <div className="rig-share-row">
             <button type="button" className="settings-linkbtn" onClick={() => void share()}>
               {t('settings.sharedLog.share')}

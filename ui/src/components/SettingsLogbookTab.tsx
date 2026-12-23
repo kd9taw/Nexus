@@ -359,7 +359,7 @@ export function SettingsLogbookTab({
                       {t('settings.confirmations.credential.forget.action')}
                     </button>
                   </div>
-                  <Help k="settings.confirmations.qrz.password.hint" tags={{ b: <strong /> }} />
+                  <Help k="settings.confirmations.qrz.password.hint" stays tags={{ b: <strong /> }} />
                 </SettingsField>
               </div>
             </div>
@@ -413,7 +413,7 @@ export function SettingsLogbookTab({
                       {t('settings.confirmations.credential.forget.action')}
                     </button>
                   </div>
-                  <Help k="settings.confirmations.hamqth.password.hint" />
+                  <Help k="settings.confirmations.hamqth.password.hint" stays />
                 </SettingsField>
               </div>
               <p className="settings-hint">{t('settings.confirmations.hamqth.credit')}</p>
@@ -433,7 +433,7 @@ export function SettingsLogbookTab({
                       checked={form.callookLookup ?? true}
                       onChange={(e) => updateBool('callookLookup', e.target.checked)}
                     />
-                    <Help k="settings.confirmations.callbookCache.callook.hint" />
+                    <Help k="settings.confirmations.callbookCache.callook.hint" stays />
                   </span>
                 </SettingsField>
 

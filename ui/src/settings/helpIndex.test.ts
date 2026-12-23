@@ -6,7 +6,7 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { EN } from '../i18n/en'
 import { HELP_INDEX } from './helpIndex'
-import { scanHelp } from './helpIndex.testkit'
+import { chosenAndShut, scanHelp } from './helpIndex.testkit'
 import { resolveTarget } from './registry'
 import { searchHelp } from './helpSearch'
 
@@ -168,6 +168,54 @@ const ALWAYS_OPEN: readonly string[] = [
   'settings.js8.hbQsoPause.hint',
   'settings.transmit.tciServer.cw.hint',
   'settings.rtty.fskLine.hint',
+  'settings.confirmations.qrz.password.hint',
+  'settings.confirmations.hamqth.password.hint',
+  'settings.confirmations.callbookCache.callook.hint',
+  'settings.confirmations.lotw.password.hint',
+  'settings.confirmations.lotw.stationLocation.hint',
+  'settings.confirmations.eqsl.password.hint',
+  'settings.confirmations.clublog.password.hint',
+  'settings.confirmations.hrdlog.code.hint',
+  'settings.confirmations.wrl.key.hint',
+  'settings.confirmations.repeaterbook.token.hint',
+  'settings.confirmations.cloudlog.apiKey.hint',
+  'settings.confirmations.qrz.autoSync.lastPull',
+  'settings.dxkeeper.note',
+  'settings.adifTcp.note',
+  'settings.n3fjp.note',
+  'settings.n3fjp.reportBand.hint',
+  'settings.n3fjp.forwardAll.hint',
+  'settings.n1mm.broadcastAll.hint',
+  'settings.n1mm.addr.sending',
+  'settings.n1mm.addr.idle',
+  'settings.integrations.hrdLogging.hint',
+  'settings.transmit.share.hint.on',
+  'settings.transmit.share.hint.off',
+  'settings.rigControl.tci.spots.hint',
+  'settings.fdBoard.notHosting',
+  'settings.sharedLog.own',
+  'settings.fst4.hint',
+]
+
+/**
+ * Help whose text is chosen while drawing and may still be shut in every case: none of its texts says why a control is
+ * off or how things stand. Any other `<Help>` with a chosen text says when it `stays`.
+ */
+const CHOSEN_AND_SHUT: readonly string[] = [
+  // Whose list of frequencies it is: the list itself is beside it.
+  'settings.js8.freqs.hint.stock',
+  // What to type for the one Field Day or the other.
+  'settings.fieldDay.category.hint',
+  // How a rules file is taken, with a signing key in the build or without.
+  'settings.fdRules.hintKeyed',
+  // One radio or several; which one is being edited stands on its card and above the form.
+  'settings.radios.hint.multi',
+  // Which port, by computer and radio.
+  'settings.rigControl.serialPort.hint.mac',
+  // The file it writes, and the one beside it in JS8.
+  'settings.integrations.allTxt.hint',
+  // Where the recordings go.
+  'settings.integrations.qsoWav.hint',
 ]
 
 const components = resolve(dirname(fileURLToPath(import.meta.url)), '../components')
@@ -190,6 +238,15 @@ describe('the help behind the "?"', () => {
       .join('\n')
     // Each is a text of the catalogue that a page still draws: a renamed key must not leave this list guarding nothing.
     expect(ALWAYS_OPEN.filter((k) => !(k in EN) || !source.includes(`'${k}'`) && !source.includes(`"${k}"`))).toEqual([])
+  })
+
+  it('never holds where a password or a key is kept, or who may command the radio', () => {
+    const words = (h: (typeof HELP_INDEX)[number]) => h.text ?? JSON.stringify(EN[h.name as keyof typeof EN])
+    expect(HELP_INDEX.filter((h) => /keychain|can command/i.test(words(h))).map((h) => h.name)).toEqual([])
+  })
+
+  it('says when it stays, where its text depends on how things stand', () => {
+    expect(chosenAndShut()).toEqual([...CHOSEN_AND_SHUT].sort())
   })
 
   it('is found by its own words, the setting first', () => {

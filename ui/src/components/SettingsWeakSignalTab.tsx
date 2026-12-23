@@ -199,7 +199,7 @@ export function SettingsWeakSignalTab({
                 <Help k="settings.fst4.period.hint" />
               </SettingsField>
             </div>
-            <Help k="settings.fst4.hint" tags={{ b: <strong />, code: <code /> }} />
+            <Help k="settings.fst4.hint" stays tags={{ b: <strong />, code: <code /> }} />
           </SettingsSection>
           )}
 
