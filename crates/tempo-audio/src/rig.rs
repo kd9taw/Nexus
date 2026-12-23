@@ -1461,6 +1461,8 @@ impl Rig {
     /// as the ACTIVE radio it must be switched to the profile's real PTT mode (`Cat`/`Serial`) or
     /// `ptt()` would silently no-op (the "TX dead after switching to the FTDX10" bug).
     pub fn set_ptt_mode(&mut self, mode: PttMode) {
+        // Nothing has been confirmed on a new line yet.
+        self.last_release_confirmed &= self.ptt_mode == mode;
         self.ptt_mode = mode;
     }
     /// Close the serial port this rig opened to key [`PttMode::Serial`], if it holds one. For a

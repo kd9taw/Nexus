@@ -6,6 +6,8 @@
 //            theme's reversed inks as pixels; in both themes and at Text size Normal, Large and Larger;
 //   SPOTS    no pixel of any spot, station, sun or moon on the map is changed by drawing it: the map is read just before
 //            the tag goes on and again after; on the 3-D globe, whose spots are page elements, its canvas is clear over each;
+//   IN SIGHT the 3-D globe shows every spot in sight from over the station, before anyone has turned it, and none of the
+//            far side's, so SPOTS judges the same spots on every run;
 //   CROWD    with every near side taken the tag stands further out, still drawn;
 //   POINTER  a hover on a spot beside the ring answers, a click on an APRS station opens its card, and a click on a
 //            3-D spot chooses it;
@@ -13,7 +15,7 @@
 //   HEAD     the map head names the station in all nine languages, with every control of the bar on screen.
 // It also prints what a draw of a busy 2-D map costs. OWNTAG_SHOTS=<dir>: a picture of each map judged, the light theme's
 // larger texts and ordinary board among them.
-// CONTROL: a tag drawn on a spot (planted) must be caught by SPOTS.
+// CONTROL: a tag drawn on a spot (planted), on a 2-D map and on the 3-D globe, must be caught by SPOTS.
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { startApp, sleep, UI } from './realapp.mjs'
@@ -139,6 +141,18 @@ const TOUCHED = `(() => {
   }
   return { judged, touched }
 })()`
+
+/** The 3-D globe's spots on screen, and how many of them the tag's canvas is drawn on over. */
+const COVERED = `(() => { const cv = ${GLOBE}; if (!cv) return null; const b = cv.getBoundingClientRect(), z = cv.width / b.width, ctx = cv.getContext('2d'); let on = 0, n = 0
+  for (const e of document.querySelectorAll('.globe3d-spot')) { const r = e.getBoundingClientRect(); if (!r.width || getComputedStyle(e).display === 'none') continue; const x = r.left + r.width / 2, y = r.top + r.height / 2; if (x < b.left || y < b.top || x > b.right || y > b.bottom) continue; n++
+    const d = ctx.getImageData(Math.round((x - b.left - 4) * z), Math.round((y - b.top - 4) * z), Math.max(1, Math.round(8 * z)), Math.max(1, Math.round(8 * z))).data; for (let i = 3; i < d.length; i += 4) if (d[i] > 20) { on++; break } }
+  return { n, on } })()`
+/** The spots in sight from over EN52 at the globe's opening height (2.2 radii up): out to the globe's edge, and past it by
+ *  what a spot's own height (0.01 radii) adds. */
+const IN_SIGHT = PROP.spots.filter((s) => {
+  const [a, b, d] = [s.lat, 42.5, s.lon + 89].map((v) => (v * Math.PI) / 180)
+  return Math.acos(Math.sin(a) * Math.sin(b) + Math.cos(a) * Math.cos(b) * Math.cos(d)) < Math.acos(1 / 3.2) + Math.acos(1 / 1.01)
+}).length
 
 const SHOTS = process.env.OWNTAG_SHOTS
 const reds = []
@@ -369,18 +383,23 @@ try {
       await text(p, t)
       await sleep(2500)
       judgeTag(`3-D ${theme} ${t}`, await p.evaluate(TAG(GLOBE)))
-      const over = await p.evaluate(`(() => { const cv = ${GLOBE}; if (!cv) return null; const b = cv.getBoundingClientRect(), z = cv.width / b.width, ctx = cv.getContext('2d'); let on = 0, n = 0
-        for (const e of document.querySelectorAll('.globe3d-spot')) { const r = e.getBoundingClientRect(); if (!r.width || getComputedStyle(e).display === 'none') continue; const x = r.left + r.width / 2, y = r.top + r.height / 2; if (x < b.left || y < b.top || x > b.right || y > b.bottom) continue; n++
-          const d = ctx.getImageData(Math.round((x - b.left - 4) * z), Math.round((y - b.top - 4) * z), Math.max(1, Math.round(8 * z)), Math.max(1, Math.round(8 * z))).data; for (let i = 3; i < d.length; i += 4) if (d[i] > 20) { on++; break } }
-        return { n, on } })()`)
+      const over = await p.evaluate(COVERED)
       say(`3-D ${theme} ${t}: the tag's canvas is drawn on over ${over?.on} of ${over?.n} spots`)
       if (over?.on) red(`3-D ${theme} ${t}: the tag's canvas covers ${over.on} spots`)
+      if (over?.n !== IN_SIGHT) red(`3-D ${theme} ${t}: ${over?.n} spots on screen, not the ${IN_SIGHT} in sight`)
       const key = await p.evaluate(`(() => { const e = document.querySelector('.globe3d-wrap .map-legend .map-key, .globe3d-wrap .map-key'); if (!e) return 'absent'; const s = document.createElement('style'); s.textContent = '.map-keys, .map-legend, .map-key { pointer-events: auto !important }'; document.head.appendChild(s)
         const r = e.getBoundingClientRect(), h = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); s.remove(); return h && (e.contains(h) || h.closest('.map-key')) ? 'on screen' : 'under ' + (h?.className || h?.tagName) })()`)
       say(`3-D ${theme} ${t}: the key is ${key}`)
       if (key !== 'on screen') red(`3-D ${theme} ${t}: the key is ${key}`)
       await shot(p, `3D-${theme}-${t}`)
     }
+    // CONTROL: the tag's own box, filled over the middle of a spot.
+    const planted = await p.evaluate(`(() => { const cv = ${GLOBE}, [x0, y0, x1, y1] = cv.__paint.pills[0], b = cv.getBoundingClientRect(), z = cv.width / b.width, ctx = cv.getContext('2d')
+      const r = [...document.querySelectorAll('.globe3d-spot')].map((e) => e.getBoundingClientRect()).find((q) => q.width)
+      ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillRect((r.left + r.width / 2 - b.left) * z - (x1 - x0) / 2, (r.top + r.height / 2 - b.top) * z - (y1 - y0) / 2, x1 - x0, y1 - y0); ctx.restore()
+      return ${COVERED} })()`)
+    if (planted?.on) say(`3-D ${theme}: CONTROL — a tag drawn on a spot was caught (${planted.on} covered)`)
+    else red(`3-D ${theme}: CONTROL FAILED — a tag drawn on a spot was not caught`)
     // POINTER: a spot no other covers, near the tag's ring, chosen by a click.
     const spot = await p.evaluate(`(() => { const all = [...document.querySelectorAll('.globe3d-spot')].map((e) => [e, e.getBoundingClientRect()]).filter(([e, r]) => r.width && document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === e)
       const w = document.querySelector('.globe3d-wrap').getBoundingClientRect(), c = [w.left + w.width / 2, w.top + w.height / 2]
