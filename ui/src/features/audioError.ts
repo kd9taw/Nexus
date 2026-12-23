@@ -63,14 +63,15 @@ export function audioErrorLane(
   if (!message) return null
   const known = kind != null && Object.prototype.hasOwnProperty.call(KINDS, kind) ? KINDS[kind] : null
   if (!known) return { tier: 'critical', message: t('shell.lane.audio.other'), detail: message }
-  // What waits and its way out, in the operator's language: the station's sentence is the English
-  // catalog's exactly (`SPLIT_OFF_WAITS`), and any other keeps the station's own words.
+  // The headline is the way out, and the TX strip's whole line (`brief`). The hover says what waits,
+  // in the operator's language: the station's sentence is the English catalog's exactly
+  // (`SPLIT_OFF_WAITS`), and any other keeps the station's own words.
   if (kind === 'splitOffHeld') {
     const sent = message === EN['shell.lane.audio.splitOffHeld.detail']
     return {
       tier: known.tier,
       message: known.headline(),
-      brief: t('shell.lane.audio.splitOffHeld.brief'),
+      brief: known.headline(),
       detail: sent ? t('shell.lane.audio.splitOffHeld.detail') : message,
     }
   }

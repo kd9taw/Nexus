@@ -15522,10 +15522,12 @@ export const EN = {
   'shell.lane.audio.ptt.brief': 'PTT NOT ACCEPTED: check PTT method & port (Settings ▸ Radio ▸ Rig & CAT)',
   'shell.lane.audio.pttUnconfirmed': 'PTT NOT CONFIRMED',
   'shell.lane.audio.unkeyUnconfirmed': 'PTT OFF NOT CONFIRMED',
-  // Transmit held for a split off that waits for the radio to stop transmitting. `.detail` is the
+  // Transmit held for a split off that waits for the radio to stop transmitting. The line is the way
+  // out, short enough to stand whole in Phone's TX strip at 1366x768, SPLIT on and off first (RTTY's
+  // and JS8's strips hold little more there); the rest says only while the radio is not transmitting.
+  // What waits is in `.detail`, on hover: the
   // exact sentence the station sends (crates/tempo-audio/src/service.rs, SPLIT_OFF_WAITS).
-  'shell.lane.audio.splitOffHeld': 'WAITING FOR SPLIT OFF',
-  'shell.lane.audio.splitOffHeld.brief': 'WAITING FOR SPLIT OFF: if the radio is not transmitting, turn SPLIT on and off',
+  'shell.lane.audio.splitOffHeld': 'SPLIT on/off if radio idle',
   'shell.lane.audio.splitOffHeld.detail':
     'Waiting for the radio to take split OFF. The radio reports it is transmitting (from its own microphone or key, or another program), and Nexus will not transmit until the radio says it has stopped and has taken split OFF. If the radio is not transmitting, turn SPLIT on and off in Nexus.',
   'shell.lane.audio.flexAudio': 'NO FLEX AUDIO',

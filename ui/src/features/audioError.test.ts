@@ -22,7 +22,7 @@ import { ZH_HANT } from '../i18n/zh-hant'
 
 const PTT = "The rig didn't accept PTT — check your PTT method and CAT/port."
 const PTT_BRIEF = 'PTT NOT ACCEPTED: check PTT method & port (Settings ▸ Radio ▸ Rig & CAT)'
-const SPLIT_BRIEF = 'WAITING FOR SPLIT OFF: if the radio is not transmitting, turn SPLIT on and off'
+const SPLIT_BRIEF = 'SPLIT on/off if radio idle'
 const PTT_UNCONFIRMED = 'The rig did not answer the PTT key in time — check the CAT link to the radio.'
 const TUNE_UNKEY_UNCONFIRMED =
   'Tune ended but the radio did not confirm it stopped transmitting. If it is still on the air, unkey it at the radio.'
@@ -46,7 +46,7 @@ const KINDS: [AudioErrorKind, string, string, 'critical' | 'warning'][] = [
   ['ptt', PTT, 'PTT NOT ACCEPTED', 'critical'],
   ['pttUnconfirmed', PTT_UNCONFIRMED, 'PTT NOT CONFIRMED', 'warning'],
   ['unkeyUnconfirmed', TUNE_UNKEY_UNCONFIRMED, 'PTT OFF NOT CONFIRMED', 'critical'],
-  ['splitOffHeld', EN['shell.lane.audio.splitOffHeld.detail'], 'WAITING FOR SPLIT OFF', 'critical'],
+  ['splitOffHeld', EN['shell.lane.audio.splitOffHeld.detail'], SPLIT_BRIEF, 'critical'],
   [
     'flexAudio',
     'Native Flex audio is selected but no audio is arriving — switched back to the sound card.',
@@ -159,10 +159,10 @@ describe('the status lane for the station audio-error line', () => {
 })
 
 // Transmit held for a split off that waits for the radio to stop transmitting: SPLIT on and off is
-// the only way out of a radio that wrongly says it is, so every language says what waits and names it.
+// the only way out of a radio that wrongly says it is, so every language's line starts with it.
 describe('the wait for split off', () => {
   const DETAIL = 'shell.lane.audio.splitOffHeld.detail'
-  const BRIEF = 'shell.lane.audio.splitOffHeld.brief'
+  const LINE = 'shell.lane.audio.splitOffHeld'
   afterEach(() => setLocale('en'))
 
   it('is the exact sentence the station sends', () => {
@@ -183,22 +183,23 @@ describe('the wait for split off', () => {
     ['ru', RU],
     ['zh', ZH],
     ['zh-hant', ZH_HANT],
-  ] as const)('%s: the line, its short form and its way out are translated', (lang, cat) => {
+  ] as const)('%s: the line and what waits are translated, the way out first', (lang, cat) => {
     const words = cat as Record<string, unknown>
     installCatalog(lang, cat)
     setLocale(lang)
     const lane = audioErrorLane(EN[DETAIL], 'splitOffHeld')
     expect(lane).toEqual({
       tier: 'critical',
-      message: words['shell.lane.audio.splitOffHeld'],
-      brief: words[BRIEF],
+      message: words[LINE],
+      brief: words[LINE],
       detail: words[DETAIL],
     })
     expect(lane?.detail).not.toBe(EN[DETAIL])
-    expect(lane?.brief).not.toBe(EN[BRIEF])
+    expect(lane?.brief).not.toBe(EN[LINE])
     // What waits, until when, and the way out each name SPLIT, as it is on the button.
     expect(String(lane?.detail).split('SPLIT').length - 1).toBeGreaterThanOrEqual(3)
-    expect(lane?.brief).toContain('SPLIT')
+    // The button, then on AND off, before anything a strip may cut.
+    expect(lane?.brief).toMatch(/^SPLIT \S+[/→]\S+/)
   })
 
   it('keeps words it does not know as the station sent them', () => {
