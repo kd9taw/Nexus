@@ -214,7 +214,7 @@ try {
       const was = BASELINE.screens[key]?.[tabs[i]]
       if (was !== undefined && m.screens > was + 0.05) red(`${key} ${tabs[i]}: scrolls ${m.screens} screens, ${was} before the frame`)
       if (m.sideways > 1) red(`${key} ${tabs[i]}: the panel scrolls sideways by ${m.sideways} px`)
-      if (m.railDown > 1 && size !== FLOOR) red(`${key}: the tab list scrolls ${m.railDown} px down: a tab is out of sight`)
+      if (i === 0 && m.railDown > 1 && size !== FLOOR) red(`${key}: the tab list scrolls ${m.railDown} px down: a tab is out of sight`)
       if (m.railSideways > 1) red(`${key} ${tabs[i]}: the tab rail scrolls sideways by ${m.railSideways} px`)
     }
     await p.close()

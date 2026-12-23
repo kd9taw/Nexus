@@ -16826,7 +16826,7 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   display: none;
 }
 .settings-tab {
-  min-height: 32px;
+  min-height: 30px;
   padding: var(--space-1) var(--space-3) var(--space-1) 10px;
   /* One line per tab, in every language: a name too long for the column ends in an ellipsis, its
      full words in its tooltip and its accessible name (Russian's long names wrapped). */
