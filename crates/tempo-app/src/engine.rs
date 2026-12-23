@@ -5781,9 +5781,9 @@ pub struct Engine {
     /// again for it.
     split_unknown: bool,
     /// The radios Nexus switched away from while a split of its own stood on them, was asked of
-    /// them, or was in doubt. Nothing turned that split off, so the radio may still transmit on it. Back on
-    /// such a radio its split is unknown ([`Self::split_unknown`]) until the radio confirms split
-    /// off, takes a new split, or itself reads split off.
+    /// them, or was in doubt. Nothing turned that split off, so the radio may still transmit on
+    /// it. Back on such a radio its split is unknown ([`Self::split_unknown`]) until the radio
+    /// confirms split off, takes a new split, or itself reads split off.
     left_in_split: std::collections::BTreeSet<u32>,
     /// The split off waiting, or not confirmed, is only the one every radio switched to from a
     /// split is sent: this radio was in none that Nexus knows of, so a refusal of it is no split

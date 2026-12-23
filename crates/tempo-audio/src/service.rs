@@ -17920,8 +17920,11 @@ impl RadioLoop {
                 {
                     let mut eng = engine_lock(engine);
                     // Transmit still held for a split off sent and not confirmed: a note about
-                    // the mode or the dial does not take that line, and its way out, down.
-                    let held = eng.split_unknown() && !eng.split_request_pending();
+                    // the mode or the dial does not take that line, and its way out, down. (A
+                    // satellite's refused uplink holds it too, and is no split off.)
+                    let held = eng.split_unknown()
+                        && !eng.split_request_pending()
+                        && eng.sat_binding().is_none();
                     let note = if held && !note.contains("transmit is held") {
                         format!("{SPLIT_OFF_UNCONFIRMED} ({note})")
                     } else {
