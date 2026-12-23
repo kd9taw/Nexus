@@ -81,6 +81,9 @@ export type AccountStatus = {
   unconfirmed: Record<string, string>
   /** Devices removed here that the service has not heard of yet. */
   removals: string[]
+  /** That list does not read, so no browser is given its station control back: read again at every list, until
+   *  `renewRemovals` starts a new one. */
+  waitingRemovalsUnreadable?: boolean
   /** The people invited: each address as the service matches it, and a role. */
   people: { mailbox: string; role: AccountRole }[]
   /** The computers the last invitation taken back took off this network beside that guest's own: guests'
@@ -126,6 +129,8 @@ export type RemoteStationAction =
   /** Give or take one role of a computer paired on this network, at the shack, with no code. */
   | { type: 'lanRole'; deviceId: string; role: 'operate' | 'log'; give: boolean }
   | { type: 'lanRevoke'; deviceId: string }
+  /** The list of removals waiting for the service does not read, and the card said so: start a new one. */
+  | { type: 'renewRemovals' }
   /** Sign in to Nexus Remote at the shack: binds the station named `name` to the account, with no code. */
   | { type: 'signIn'; name: string }
   /** Sign in again, for a station bound already: its proof is replaced, so devices can check it again. */
