@@ -5025,7 +5025,11 @@ export interface AprsStation {
   text: string
   speedKnots: number | null
   courseDeg: number | null
+  /** The path of the most recent packet, whichever way it came: a hop that carried it is marked `*`. */
   path: string[]
+  /** The same of the last packet the radio heard, kept by itself: empty = heard with no path, null = never heard on
+   *  the radio, absent = this Nexus does not say. */
+  rfPath?: string[] | null
   raw: string
   /** Most recent packet from this station, either source. Drives the age column and the fade. */
   lastHeardUnix: number

@@ -1,0 +1,14 @@
+{
+  "about": "Packets as TNC2 lines, what the engine makes of the station, and what the APRS map says of the way they came. The engine is held to `station` by engine.rs (the_way_a_packet_came_reaches_the_map_as_it_was), the map to `words` by MapView.aprsGroups.test.tsx.",
+  "cases": [
+    {"name": "through one digipeater", "heard": [["rf", "W0SEL>APRS,W0DIG-1*,WIDE2-1:!3843.49N/09442.76W-hi"]], "station": {"call": "W0SEL", "path": ["W0DIG-1*", "WIDE2-1"], "rfPath": ["W0DIG-1*", "WIDE2-1"], "sourceKind": "rf"}, "words": "via W0DIG-1"},
+    {"name": "direct, with hops asked for and none used", "heard": [["rf", "W0SEL>APRS,WIDE1-1,WIDE2-1:!3843.49N/09442.76W-hi"]], "station": {"call": "W0SEL", "path": ["WIDE1-1", "WIDE2-1"], "rfPath": ["WIDE1-1", "WIDE2-1"], "sourceKind": "rf"}, "words": "direct"},
+    {"name": "through a digipeater, then the internet copy of the same packet", "heard": [["rf", "W0SEL>APRS,W0DIG-1*,WIDE2-1:!3843.49N/09442.76W-hi"], ["inet", "W0SEL>APRS,WIDE1-1,WIDE2-1,qAR,W0IGT:!3843.49N/09442.76W-hi"]], "station": {"call": "W0SEL", "path": ["WIDE1-1", "WIDE2-1", "QAR", "W0IGT"], "rfPath": ["W0DIG-1*", "WIDE2-1"], "sourceKind": "both"}, "words": "via W0DIG-1"},
+    {"name": "through a digipeater, then direct with an empty path", "heard": [["rf", "W0SEL>APRS,W0DIG-1*:!3843.49N/09442.76W-hi"], ["rf", "W0SEL>APRS:!3843.49N/09442.76W-hi again"]], "station": {"call": "W0SEL", "path": [], "rfPath": [], "sourceKind": "rf"}, "words": "direct"},
+    {"name": "direct on the radio, then the internet copy of a digipeated one", "heard": [["rf", "W0SEL>APRS:!3843.49N/09442.76W-hi"], ["inet", "W0SEL>APRS,W0DIG-1*,qAR,W0IGT:!3843.49N/09442.76W-hi"]], "station": {"call": "W0SEL", "path": ["W0DIG-1*", "QAR", "W0IGT"], "rfPath": [], "sourceKind": "both"}, "words": "direct"},
+    {"name": "sent over the internet and put on the radio by a gateway", "heard": [["rf", "W0GAT>APRS,W0DIG-1*:}W0SEL>APRS,TCPIP,W0GAT*:!3843.49N/09442.76W-hi"]], "station": {"call": "W0SEL", "path": ["TCPIP", "W0GAT*"], "rfPath": ["TCPIP", "W0GAT*"], "sourceKind": "rf"}, "words": "relayed from the internet"},
+    {"name": "known, then unknown digipeater", "heard": [["rf", "W0SEL>APRS,W0DIG-1*,W0XXX-3*:!3843.49N/09442.76W-hi"]], "station": {"call": "W0SEL", "path": ["W0DIG-1*", "W0XXX-3*"], "rfPath": ["W0DIG-1*", "W0XXX-3*"], "sourceKind": "rf"}, "words": "via W0DIG-1, W0XXX-3 (position unknown)"},
+    {"name": "a digipeater that left only its alias", "heard": [["rf", "W0SEL>APRS,WIDE1*,WIDE2-1:!3843.49N/09442.76W-hi"]], "station": {"call": "W0SEL", "path": ["WIDE1*", "WIDE2-1"], "rfPath": ["WIDE1*", "WIDE2-1"], "sourceKind": "rf"}, "words": "via WIDE1 (position unknown)"},
+    {"name": "the internet only", "heard": [["inet", "W0SEL>APRS,W0DIG-1*,WIDE2-1,qAR,W0IGT:!3843.49N/09442.76W-hi"]], "station": {"call": "W0SEL", "path": ["W0DIG-1*", "WIDE2-1", "QAR", "W0IGT"], "rfPath": null, "sourceKind": "inet"}, "words": "reported by APRS-IS"}
+  ]
+}

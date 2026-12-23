@@ -78,11 +78,37 @@ export function scaleBar(perKm: number, maxPx: number, units: Units): { px: numb
   return { px: n * perUnit, label: roundLabel(n, units) }
 }
 
+/** A name many digipeaters answer to (`WIDE1`, `SP2`, `RELAY`), and no one's callsign. */
+const ALIAS = /^([A-Z]+\d(-\d+)?|RELAY)$/
 /** The digipeaters that carried a packet, in order: a used hop is marked `*`, and every hop before the last marked one
- *  was used too. The hops after it never happened. */
+ *  was used too. The hops after it never happened. One that signs puts its call before the alias it answered to, which
+ *  is then no second hop; an alias with no call before it is a digipeater that did not sign. */
 export function usedDigis(path: readonly string[]): string[] {
   const last = path.reduce((n, p, i) => (p.endsWith('*') ? i : n), -1)
-  return path.slice(0, last + 1).map((p) => p.replace(/\*$/, '').toUpperCase())
+  const used = path.slice(0, last + 1).map((p) => p.replace(/\*$/, '').toUpperCase())
+  return used.filter((p, i) => i === 0 || !ALIAS.test(p) || ALIAS.test(used[i - 1]))
+}
+
+export interface PacketWay {
+  /** The way of the last packet the radio heard; false: of the internet's, for a station it alone reports. */
+  radio: boolean
+  /** The internet carried it: on the radio, a gateway put it there, so it did not come from the station by radio. */
+  net: boolean
+  /** The digipeaters that carried it, in order. */
+  digis: string[]
+  /** The hops as the packet has them, without the internet's own bookkeeping (from the `q` token on). */
+  hops: string[]
+}
+/** THE WAY A STATION'S PACKET CAME. For one the radio heard it is that packet's, never the internet copy's. Null where
+ *  the engine does not say (an older one). */
+export function packetWay(s: AprsStation): PacketWay | null {
+  const radio = s.sourceKind !== 'inet'
+  const path = radio ? s.rfPath : s.path
+  if (!path) return null
+  const q = path.findIndex((p) => /^qA[A-Z]$/i.test(p))
+  const hops = q < 0 ? path : path.slice(0, q)
+  const net = hops.some((p) => /^TCP(IP|XX)\*?$/i.test(p))
+  return { radio, net, digis: net ? [] : usedDigis(hops), hops }
 }
 
 const base = (call: string) => call.trim().toUpperCase().split('-')[0]
@@ -109,12 +135,15 @@ export interface MarkGroup extends Mark {
 const groupR = (n: number, s: number) => (n < 100 ? 12 : n < 1000 ? 14 : 17) * s
 /** Clear ground between a circle and anything else. */
 const GAP = 2
+/** How far a circle steps aside at most. Beyond this it says nothing about its stations, and a crowded map would be
+ *  searched from edge to edge for each circle: with no clear place this near, it stays where its stations are. */
+const ASIDE = 160
 
 /**
  * THE COUNTED CIRCLES. Three or more marks that may be grouped and stand on one spot (within `near` of the first of
  * them) become one circle; everything else keeps its own mark. A circle never overlaps another or a mark: circles that
  * would are one circle, one that would cover a loose groupable mark takes it in, and one that would cover a mark that
- * is never grouped (or `fixed`: the operator's own) steps aside to the nearest clear place.
+ * is never grouped (or `fixed`: the operator's own) steps aside to the nearest clear place, if there is one near.
  *
  * `marks` come in the order they were first heard, so a new station joins the circles there are and does not deal the
  * stations out afresh. Every mark handed in comes back once: in one circle's `keys`, or in `loose`.
@@ -181,16 +210,34 @@ export function groupMarks(
     single = left
   }
   // Then each steps off what is never grouped, the largest first.
-  const still: Mark[] = [...marks.filter((m) => !m.may), ...single, ...(o.fixed ?? [])]
+  const still = new Map<string, Mark[]>()
+  const cell = (v: number) => Math.floor(v / (32 * s))
+  let widest = 0
+  const stand = (m: Mark) => {
+    const k = `${cell(m.x)}:${cell(m.y)}`
+    still.set(k, [...(still.get(k) ?? []), m])
+    widest = Math.max(widest, m.r)
+  }
+  for (const m of [...marks.filter((q) => !q.may), ...single, ...(o.fixed ?? [])]) stand(m)
   const inMap = (x: number, y: number, r: number) => x >= r && y >= r && x <= o.map.w - r && y <= o.map.h - r
   const groups = piles
     .sort((a, b) => b.members.length - a.members.length)
     .map((p): MarkGroup => {
       const home = { x: p.x, y: p.y }
-      const clear = (x: number, y: number) => still.every((m) => Math.hypot(m.x - x, m.y - y) >= p.r + m.r + GAP * s)
+      const reach = p.r + widest + GAP * s
+      const covers = (m: Mark, x: number, y: number) => Math.hypot(m.x - x, m.y - y) < p.r + m.r + GAP * s
+      // What covered the last place tried most likely covers the next one: it is asked first.
+      let under: Mark | undefined
+      const clear = (x: number, y: number) => {
+        if (under && covers(under, x, y)) return false
+        for (let i = cell(x - reach); i <= cell(x + reach); i++)
+          for (let j = cell(y - reach); j <= cell(y + reach); j++)
+            if ((under = still.get(`${i}:${j}`)?.find((m) => covers(m, x, y)))) return false
+        return true
+      }
       let [x, y] = [p.x, p.y]
       if (inMap(x, y, 0) && !clear(x, y)) {
-        search: for (let d = 4 * s; d < o.map.w + o.map.h; d += 4 * s) {
+        search: for (let d = 4 * s; d <= ASIDE * s; d += 4 * s) {
           const turns = Math.min(48, Math.max(12, Math.ceil(d / (2 * s))))
           for (let i = 0; i < turns; i++) {
             const a = (i / turns) * 2 * Math.PI
@@ -202,7 +249,7 @@ export function groupMarks(
         }
       }
       const g = { id: p.members[0].key, keys: p.members.map((m) => m.key), x, y, r: p.r, home }
-      still.push(g)
+      stand(g)
       return g
     })
   return { groups, loose: new Set([...marks.filter((m) => !m.may), ...single].map((m) => m.key)) }

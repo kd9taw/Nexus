@@ -7000,6 +7000,7 @@ const APRS_HEARD_CAP: usize = 300;
 pub struct AprsHeard {
     pub source: String,
     pub dest: String,
+    /// The digipeater path; a hop that carried the packet is marked `*`.
     pub path: Vec<String>,
     pub lat: Option<f64>,
     pub lon: Option<f64>,
@@ -7287,7 +7288,8 @@ impl AprsHeard {
         AprsHeard {
             source: fmt_aprs_addr(&pkt.source),
             dest: fmt_aprs_addr(&pkt.dest),
-            path: pkt.path.iter().map(fmt_aprs_addr).collect(),
+            // With the `*` of a hop that carried it: without it a digipeated packet reads as a direct one.
+            path: pkt.path.iter().map(|a| a.to_tnc2()).collect(),
             lat: pos.map(|(la, _)| la),
             lon: pos.map(|(_, lo)| lo),
             symbol_table: sym_t,
@@ -7412,8 +7414,11 @@ pub struct AprsStation {
     pub text: String,
     pub speed_knots: Option<u16>,
     pub course_deg: Option<u16>,
-    /// Digipeater path of the most recent packet.
+    /// Digipeater path of the most recent packet, either source; a hop that carried it is marked `*`.
     pub path: Vec<String>,
+    /// The path of the last packet OUR RADIO heard, kept by itself: the internet's copy of the same packet came
+    /// another way, and arrives seconds later. Empty = heard with no path; `None` = never heard on the radio.
+    pub rf_path: Option<Vec<String>>,
     /// Most recent packet as a TNC2 line, for the raw readout.
     pub raw: String,
     /// Unix seconds of the most recent packet from this station, either source. Drives both the age
@@ -7454,6 +7459,7 @@ impl AprsStation {
             speed_knots: None,
             course_deg: None,
             path: Vec::new(),
+            rf_path: None,
             raw: String::new(),
             last_heard_unix: h.at_unix,
             last_rf_unix: None,
@@ -7539,8 +7545,10 @@ impl AprsStation {
         if h.wx.is_some() {
             self.wx = h.wx;
         }
-        if !h.path.is_empty() {
-            self.path = h.path.clone();
+        // An empty path is an answer too: that packet came direct.
+        self.path = h.path.clone();
+        if h.source_kind != AprsSource::Inet {
+            self.rf_path = Some(h.path.clone());
         }
         if !h.raw.is_empty() {
             self.raw = h.raw.clone();
@@ -31042,8 +31050,10 @@ Pick the one you operate from on the Contesting tab in Settings.",
             if !text(&s.call, 80)
                 || !text(&s.text, 1024)
                 || !text(&s.raw, 2048)
-                || s.path.len() > 16
-                || !s.path.iter().all(|p| text(p, 80))
+                || [Some(&s.path), s.rf_path.as_ref()]
+                    .into_iter()
+                    .flatten()
+                    .any(|path| path.len() > 16 || !path.iter().all(|p| text(p, 80)))
             {
                 return false;
             }
@@ -82244,6 +82254,39 @@ mod tests {
             e.aprs_stations(1200).stations[0].source_kind,
             AprsSource::Both
         );
+    }
+
+    /// The way a packet came, from its TNC2 line to what the map is given. The map's own test reads the
+    /// same table and holds the drawn words to it (`MapView.aprsGroups.test.tsx`).
+    #[test]
+    fn the_way_a_packet_came_reaches_the_map_as_it_was() {
+        use tempo_core::aprs::{Address, AprsPacket, Frame, Tnc2};
+        let table: serde_json::Value =
+            serde_json::from_str(include_str!("../../../ui/src/__fixtures__/aprs-ways.json"))
+                .expect("aprs-ways.json parses");
+        for case in table["cases"].as_array().expect("cases") {
+            let mut e = Engine::new("W9XYZ", "EN61", 0);
+            for (i, heard) in case["heard"].as_array().unwrap().iter().enumerate() {
+                let line = heard[1].as_str().unwrap();
+                let (pkt, kind) = if heard[0] == "rf" {
+                    // Off the air: through the frame's own bytes, whose used-hop bit is the `*`.
+                    let t = Tnc2::split(line.as_bytes()).unwrap();
+                    let addr = |s: &str| Address::parse(s).unwrap();
+                    let path = t.path.iter().map(|p| addr(p)).collect();
+                    let frame = Frame::ui(addr(t.dest), addr(t.source), path, t.info);
+                    (AprsPacket::from_bytes(&frame.encode()), AprsSource::Rf)
+                } else {
+                    (AprsPacket::from_tnc2(line.as_bytes()), AprsSource::Inet)
+                };
+                let at = 1000 + 2 * i as i64;
+                let h = AprsHeard::from_packet(&pkt.unwrap(), at, kind, line.to_string());
+                e.push_aprs_heard(h);
+            }
+            let got = serde_json::to_value(&e.aprs_stations(1100).stations[0]).unwrap();
+            for (field, want) in case["station"].as_object().unwrap() {
+                assert_eq!(got.get(field), Some(want), "{}: {field}", case["name"]);
+            }
+        }
     }
 
     #[test]

@@ -158,7 +158,8 @@ With it off, only the picked and the moving ones are.
 **Groups.** Three or more internet-only stations on one spot are drawn as one
 dashed circle with their number. Press it (a click, a tap, or `Tab` to the
 circles, the arrow keys and `Enter`) and the map zooms in until they stand apart;
-if they share one position, it lists them and you pick one. A station your radio
+if they share one position, it lists them and you pick one (the pointer over it
+says which). A station your radio
 heard, the one you picked and your own are never grouped, and the station table
 always lists every one.
 
@@ -178,7 +179,8 @@ reported it 20 s ago"*), never collapsed into one "last heard"; position with it
 Maidenhead square; **From you** — distance, a 16-point compass point and the
 bearing in degrees; motion (speed, course, and altitude if the comment carries an
 `/A=` token); the comment; the **path**, read as *"direct — no digipeaters in the
-path"* or *"digipeated via WIDE1-1\*, WIDE2-1\*"*; the packet count and how long
+path"*, *"digipeated via W0ABC-3"* or *"relayed from the internet"*, always for
+the last packet your own radio heard when it heard one; the packet count and how long
 this station has been in the roster; **decoded weather** for a weather station —
 temperature, wind and gust, humidity, pressure, rain in the last hour and 24 h,
 with any sensor the station does not carry simply omitted rather than shown as a
@@ -276,9 +278,14 @@ is in it. The tail is the station's own comment text, printed as it arrived.*
 3. Work the card: how it reached you and how long ago, where it is and how far
    from you, whether it came in direct or through digipeaters, what it said, and
    the weather if it is a weather station. The map draws the way its packet came:
-   a line from the station through the digipeaters that carried it (those whose
-   position is known) to you, with the distance and bearing. One that only the
-   internet reported has no line.
+   a line from the station through the digipeaters that carried it to you, with
+   the distance and bearing: solid when it came direct, dashed when it was
+   digipeated. It is always the last packet your radio heard, not the internet's
+   copy. Where the position of a digipeater is not known the line stops at two
+   short dotted ends with a question mark, and the words say *"position unknown"*
+   beside its call. A station that only the internet reported has no line, and
+   neither has one a gateway put on the radio, which the words call *"relayed
+   from the internet"*.
 4. Open **Raw packet** when you want the TNC2 line itself — the path markers and
    the information field exactly as they arrived.
 5. A station with no position is a normal thing to have in the list: message and

@@ -68,7 +68,7 @@ export const isMoving = (st: AprsStation): boolean => st.speedKnots != null && s
  *  stations are named (the map's behaviour before labels could be turned on). */
 export function aprsLabelOrder(stations: readonly AprsStation[], selected: string | null, all: boolean): string[] {
   const sel = selected?.toUpperCase() ?? null
-  const rank = (st: AprsStation) => 
+  const rank = (st: AprsStation) =>
     st.call.toUpperCase() === sel ? 0 : (st.sourceKind === 'inet' ? 3 : 1) + (isMoving(st) ? 0 : 1)
   return stations
     .filter((st) => all || rank(st) === 0 || isMoving(st))

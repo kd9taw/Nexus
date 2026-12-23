@@ -9,7 +9,7 @@ beforeAll(() => {
 })
 const NOW = 1_790_000_000
 const st = (call: string, over: Partial<AprsStation> = {}): AprsStation =>
-  ({ call, lat: 42, lon: -89, symbolTable: '/', symbolCode: '-', kind: 'position', text: '', speedKnots: null, courseDeg: null, path: [], raw: '', lastHeardUnix: NOW, lastRfUnix: NOW, lastInetUnix: null, sourceKind: 'rf', packets: 1, firstHeardUnix: NOW, wx: null, ...over }) as AprsStation
+  ({ call, lat: 42, lon: -89, symbolTable: '/', symbolCode: '-', kind: 'position', text: '', speedKnots: null, courseDeg: null, path: [], rfPath: [], raw: '', lastHeardUnix: NOW, lastRfUnix: NOW, lastInetUnix: null, sourceKind: 'rf', packets: 1, firstHeardUnix: NOW, wx: null, ...over }) as AprsStation
 /** Paint these, each at its place, and answer the names lettered: their boxes, 6 px a character. */
 function paint(at: [AprsStation, number, number][], over: Partial<StationPaint> = {}) {
   const names: { text: string; x0: number; x1: number; y0: number; y1: number }[] = []

@@ -12,7 +12,7 @@ import { t } from '../i18n'
 import { destinationPoint } from '../mapGeo'
 import { fmtDistanceKm, fmtSpeedMph, type Units } from '../units'
 import { aprsLabelOrder, isMoving, placeAprsLabels } from './aprsMap'
-import { ringLeft, usedDigis, type MarkGroup } from './aprsMapView'
+import { packetWay, ringLeft, type MarkGroup, type PacketWay } from './aprsMapView'
 import type { Box, Mark } from './ownStationTag'
 import { GRID_LEVELS, gridCells, gridEdges, type Bounds } from './streetOverlay'
 
@@ -136,7 +136,7 @@ export function arrowOf({ a, x, y, r }: PlacedStation, s: number): { ux: number;
 export interface StationPaint {
   stations: readonly PlacedStation[]
   groups: readonly MarkGroup[]
-  /** Every station with a position, drawn or grouped: a packet's path runs through any of them. */
+  /** Every station with a position, drawn, grouped or hidden by the filter: a packet's path runs through any of them. */
   heard: readonly AprsStation[]
   selected: string | null
   labels: boolean
@@ -173,7 +173,7 @@ export function drawAprsStations(ctx: CanvasRenderingContext2D, o: StationPaint)
   ctx.save()
   ctx.lineCap = 'butt'
 
-  const sel = o.heard.find(picked)
+  const sel = o.stations.find((q) => picked(q.a))?.a
   const note = sel && drawPath(ctx, o, sel, { accent, paper, mono })
   if (note) keepOff.push(note.box)
 
@@ -330,9 +330,20 @@ export function drawAprsStations(ctx: CanvasRenderingContext2D, o: StationPaint)
   ctx.restore()
 }
 
-/** THE WAY THE PICKED STATION'S PACKET CAME: from it, through the digipeaters that carried it and are on the map, to
- *  the operator, and in words how far, which way and by whom. One only the internet reports did not come to this
- *  radio, so no line is drawn to it. Null where it is not on the map. The words are drawn last, by `draw`. */
+/** The way a packet came, as the end of a line: " · via W0DIG-1". `named` words a digipeater's call. */
+export function wayWords(way: PacketWay | null, named: (call: string) => string = (call) => call): string {
+  if (!way) return ''
+  if (way.digis.length) return t('map.hover.aprs.via', { path: way.digis.map(named).join(', ') })
+  // Of one the internet alone reports, that is said already.
+  if (!way.radio) return ''
+  return way.net ? ` · ${t('aprs.card.path.internet')}` : t('map.hover.aprs.direct')
+}
+
+/** THE WAY THE PICKED STATION'S PACKET CAME: from it, through the digipeaters that carried it, to the operator, and in
+ *  words how far, which way and by whom. No line is joined across a digipeater whose place is not known: that leg is two
+ *  dotted ends and a question mark, and the words name the call. One that only the internet reports, or that came to
+ *  the radio from the internet, did not come from there by radio, so no line is drawn to it. Null where it is not on
+ *  the map. The words are drawn last, by `draw`. */
 function drawPath(
   ctx: CanvasRenderingContext2D,
   o: StationPaint,
@@ -343,39 +354,74 @@ function drawPath(
   const ll = { lat: st.lat as number, lon: st.lon as number }
   const p = o.place(ll)
   if (!p || !me || !o.mePx) return null
-  const rf = st.sourceKind !== 'inet'
-  const used = usedDigis(st.path)
-  const hops = used.map((call) => o.heard.find((a) => a.call.toUpperCase() === call)).filter((a): a is AprsStation => a != null && a !== st)
-  const hopPx = hops.map((a) => o.place({ lat: a.lat as number, lon: a.lon as number })).filter((q) => q != null)
-  const way: Pt[] = [p, ...hopPx, ...(rf ? [o.mePx] : [])]
-  if (way.length > 1) {
+  const way = packetWay(st)
+  const at = new Map(o.heard.map((a) => [a.call.toUpperCase(), a]))
+  const legs: Array<[Pt, Pt]> = []
+  const asks: Mark[] = []
+  if (way?.radio && !way.net) {
+    const stops = [
+      p,
+      ...way.digis.map((call) => {
+        const a = at.get(call)
+        return a ? o.place({ lat: a.lat as number, lon: a.lon as number }) : null
+      }),
+      o.mePx,
+    ]
+    const gaps: Array<[Pt, Pt]> = []
     ctx.globalAlpha = o.opacity * 0.9
     ctx.strokeStyle = c.accent
     ctx.lineWidth = 1.8 * s
     ctx.lineJoin = 'round'
     // Dashed where the packet was carried on: solid says it came straight.
-    ctx.setLineDash(used.length ? [6 * s, 4 * s] : [])
+    ctx.setLineDash(way.digis.length ? [6 * s, 4 * s] : [])
     ctx.beginPath()
-    way.forEach((q, i) => (i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1])))
-    ctx.stroke()
+    ctx.moveTo(p[0], p[1])
+    let from: Pt = p
+    let gap = false
+    for (const q of stops.slice(1)) {
+      if (!q) {
+        gap = true
+        continue
+      }
+      ;(gap ? gaps : legs).push([from, q])
+      if (gap) ctx.moveTo(q[0], q[1])
+      else ctx.lineTo(q[0], q[1])
+      from = q
+      gap = false
+    }
+    if (legs.length) ctx.stroke()
+    ctx.setLineDash([1.5 * s, 4 * s])
+    for (const [a, b] of gaps) {
+      const d = Math.hypot(b[0] - a[0], b[1] - a[1])
+      if (d < 1) continue
+      // Short ends, clear of the marks they leave: a gap, not a way.
+      const [ux, uy] = [(b[0] - a[0]) / d, (b[1] - a[1]) / d]
+      const end = Math.min(42 * s, d * 0.4)
+      ctx.beginPath()
+      ctx.moveTo(a[0], a[1])
+      ctx.lineTo(a[0] + ux * end, a[1] + uy * end)
+      ctx.moveTo(b[0] - ux * end, b[1] - uy * end)
+      ctx.lineTo(b[0], b[1])
+      ctx.stroke()
+      asks.push({ x: a[0] + ux * (end + 7 * s), y: a[1] + uy * (end + 7 * s), r: 7 * s })
+    }
     ctx.setLineDash([])
   }
-  const how = !rf
-    ? ` · ${t('map.hover.aprs.how.inet')}`
-    : used.length
-      ? t('map.hover.aprs.via', { path: used.join(', ') })
-      : t('map.hover.aprs.direct')
+  const how =
+    st.sourceKind === 'inet'
+      ? ` · ${t('map.hover.aprs.how.inet')}`
+      : wayWords(way, (call) => (at.has(call) ? call : t('map.hover.aprs.unplaced', { call })))
   const words = `${fmtDistanceKm(haversineKm(me, ll), o.units)} · ${String(Math.round(bearingDeg(me, ll)) % 360).padStart(3, '0')}°${how}`
   ctx.font = `600 ${Math.round(10.5 * s)}px ${c.mono}`
   const w = ctx.measureText(words).width + 14 * s
   const h = 17 * s
-  const mid = way.length > 1 ? [(way[0][0] + way[1][0]) / 2, (way[0][1] + way[1][1]) / 2] : [p[0], p[1] - 18 * s]
+  const mid = legs.length ? [(legs[0][0][0] + legs[0][1][0]) / 2, (legs[0][0][1] + legs[0][1][1]) / 2] : [p[0], p[1] - 18 * s]
   // Beside the line, on the map, and off the picked station and the operator's own mark: off every other mark and
   // panel too, where there is such a place.
   const off = (marks: readonly Mark[]) => ([x, y]: Pt) =>
     marks.every((m) => Math.hypot(Math.max(x - w / 2 - m.x, 0, m.x - x - w / 2), Math.max(y - h / 2 - m.y, 0, m.y - y - h / 2)) >= m.r)
   const two = off([{ x: p[0], y: p[1], r: 21 * s }, { x: o.mePx[0], y: o.mePx[1], r: 12 * s }])
-  const rest = off([...o.stations, ...o.groups])
+  const rest = off([...o.stations, ...o.groups, ...asks])
   const free = (q: Pt) => o.keepOff.every((b) => b.x1 < q[0] - w / 2 || b.x0 > q[0] + w / 2 || b.y1 < q[1] - h / 2 || b.y0 > q[1] + h / 2)
   const hold = (x: number, y: number): Pt => [
     Math.max(w / 2 + 4, Math.min(map.w - w / 2 - 4, x)),
@@ -396,6 +442,7 @@ function drawPath(
       ctx.textAlign = 'center'
       ctx.textBaseline = 'middle'
       ctx.fillStyle = c.accent
+      for (const q of asks) o.letter('?', q.x, q.y + 0.5)
       o.letter(words, x, y + 0.5)
     },
   }

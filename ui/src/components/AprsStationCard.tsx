@@ -31,6 +31,7 @@ import {
   resolveSymbol,
   symbolCategory,
 } from '../aprsSymbols'
+import { packetWay } from '../features/aprsMapView'
 import { trackSummary } from '../features/aprsMap'
 
 /** The two services' own names — a name is a token, not prose. */
@@ -106,12 +107,13 @@ export function sourceLines(
   return out
 }
 
-/** Was the packet digipeated, or did it arrive direct? The `*` marks a token that repeated it. */
-export function pathSummary(path: string[]): string {
-  const repeated = path.filter((p) => p.trim().endsWith('*'))
-  if (path.length === 0) return t('aprs.card.path.direct')
-  if (repeated.length === 0) return t('aprs.card.path.requested', { path: path.join(', ') })
-  return t('aprs.card.path.digipeated', { path: repeated.join(', ') })
+/** Was the packet digipeated, or did it arrive direct? Read as the map draws it (`packetWay`). */
+export function pathSummary(st: AprsStation): string {
+  const way = packetWay(st)
+  if (!way) return st.path.join(', ') || '—'
+  if (way.net) return t('aprs.card.path.internet')
+  if (way.digis.length) return t('aprs.card.path.digipeated', { path: way.digis.join(', ') })
+  return way.hops.length ? t('aprs.card.path.requested', { path: way.hops.join(', ') }) : t('aprs.card.path.direct')
 }
 
 /** Weather readings as label/value rows, omitting anything the station has no sensor for.
@@ -307,7 +309,7 @@ export function AprsStationCard({
 
         <div className="aprs-card-row">
           <dt>{t('aprs.card.path.label')}</dt>
-          <dd>{pathSummary(st.path)}</dd>
+          <dd>{pathSummary(st)}</dd>
         </div>
 
         <div className="aprs-card-row">

@@ -6,6 +6,9 @@
 //            a station's mark, each has its button exactly on it, and each button's number is the one drawn;
 //   PRESS    a circle answers the mouse, the keyboard and a finger, and the map closes in on it; 330 stations on one
 //            position are listed, the list inside the map, and Escape closes it;
+//   WAY      a picked station's packet is lettered with the digipeaters that carried it to the radio, and one whose place
+//            is not known is said to be so, with one question mark where the line stops;
+//   WHEEL    one notch in from the fitted view goes in, by a notch, on Globe, Flat and Beam;
 //   STILL    stations heard later move nothing that is drawn, and a map nothing changes on is not painted by the clock;
 //   OFFER    the street map's offer stands on the map clear of the Layers panel and the toolbar, every button of it on
 //            top; the sheet it opens is the first thing to ask for a size, nothing is downloaded, and no request left
@@ -74,9 +77,9 @@ const rnd = (i, k) => { const v = Math.sin(i * 12.9898 + k * 78.233) * 43758.545
 const st = (i, call, north, east, over = {}) => {
   const now = Math.floor(Date.now() / 1000)
   return { call, lat: HOME.lat + north / 111.2, lon: HOME.lon + east / 82, symbolTable: '/', symbolCode: ['>', '-', '#', '_', 'k', '['][i % 6], kind: 'position', text: '', speedKnots: null,
-    courseDeg: null, path: [], raw: '', lastHeardUnix: now - 30 - (i % 40) * 45, lastRfUnix: now - 60, lastInetUnix: null, sourceKind: 'rf', packets: 2, firstHeardUnix: now - 3600 + i, wx: null, ...over }
+    courseDeg: null, path: [], rfPath: [], raw: '', lastHeardUnix: now - 30 - (i % 40) * 45, lastRfUnix: now - 60, lastInetUnix: null, sourceKind: 'rf', packets: 2, firstHeardUnix: now - 3600 + i, wx: null, ...over }
 }
-const inet = { sourceKind: 'inet', lastRfUnix: null, lastInetUnix: 1 }
+const inet = { sourceKind: 'inet', lastRfUnix: null, lastInetUnix: 1, rfPath: null }
 const call = (i, p = 'N') => `${p}${i % 10}X${String.fromCharCode(65 + (i % 26))}${String.fromCharCode(65 + (Math.floor(i / 26) % 26))}${i >= 676 ? '-7' : ''}`
 const TOWNS = [[14, 9], [-18, 22], [6, -31], [28, -12], [-30, -20], [-8, 41], [35, 30], [-41, 6]]
 const net = (n) => Array.from({ length: n }, (_, i) => {
@@ -164,6 +167,16 @@ try {
       const t = (await p.evaluate('__map.times')).slice(1).sort((a, b) => a - b)
       say(`perf ${size.name}, ${n} stations: ${t[t.length >> 1]?.toFixed(1)} ms a paint in the middle, ${t[0]?.toFixed(1)} to ${t[t.length - 1]?.toFixed(1)} (${t.length} paints); ${idle} paints in 6 s left alone`)
     }
+    // 1,000 stations all over the map, 400 of them on the radio: hardly a clear place for a circle. The press itself.
+    await hear(p, Array.from({ length: 1000 }, (_, i) => st(i, call(i), (rnd(i, 1) - 0.5) * 150, (rnd(i, 2) - 0.5) * 200, i < 400 ? {} : inet)))
+    const took = []
+    for (let i = 0; i < 12; i++) {
+      took.push(await p.evaluate(js(`const b = [...map.querySelectorAll('.map-toolbar button')].find((b) => b.getAttribute('aria-label') === '${i % 2 ? 'Zoom out' : 'Zoom in'}')
+        const t0 = performance.now(); b.click(); return new Promise((r) => requestAnimationFrame(() => setTimeout(() => r(performance.now() - t0))))`)))
+      await sleep(250)
+    }
+    took.sort((a, b) => a - b)
+    say(`perf ${size.name}, 1000 stations, 400 on the radio, spread out: ${took[6].toFixed(0)} ms from a press to the picture, ${took[0].toFixed(0)} to ${took[11].toFixed(0)}`)
     const s = await p.evaluate(js('return { stop: box(stop), stopTop: top(stop) }'))
     say(`Stop TX at ${size.name}: ${s.stop}`)
     judgeStop(`perf ${size.name}`, size, s)
@@ -231,7 +244,7 @@ try {
     }
     // A click on a station opens its card, with the way its packet came.
     const digi = st(0, 'W9DIG-1', 18, 12, { symbolCode: '#' })
-    await hear(p, [...net(60), digi, st(1, 'W9FAR-9', 36, 30, { symbolCode: '>', speedKnots: 30, courseDeg: 60, path: ['W9DIG-1*', 'WIDE2-1'] })])
+    await hear(p, [...net(60), digi, st(1, 'W9FAR-9', 36, 30, { symbolCode: '>', speedKnots: 30, courseDeg: 60, path: ['WIDE2-1', 'QAR', 'W9IGT'], rfPath: ['W9DIG-1*', 'WIDE2-1'] }), st(2, 'W9GAP-7', -34, 40, { rfPath: ['W9DIG-1*', 'W9XXX-3*'] })])
     await button(p, 'Local')
     await sleep(400)
     const at = await p.evaluate(js(`const t = __map.texts.find((x) => x[0] === 'W9DIG-1'), w = wrap.getBoundingClientRect(), z = w.width / wrap.clientWidth
@@ -250,6 +263,13 @@ try {
     await sleep(300)
     await shot(p, 'picked')
     judgeStop('with a station picked', FLOOR, await state(p))
+    // One whose second digipeater never gave its position: the words say so, and one question mark stands in the gap.
+    await p.evaluate(`[...document.querySelectorAll('.aprs-table tbody tr')].find((r) => r.textContent.includes('W9GAP-7'))?.click(); 1`)
+    await sleep(500)
+    const gap = (await p.evaluate('__map.texts.map((t) => t[0])')).filter((t) => t.includes('via') || t === '?')
+    say(`a digipeater with no position: ${JSON.stringify(gap)}`)
+    if (gap.filter((t) => t === '?').length !== 1 || !gap.some((t) => t.endsWith('via W9DIG-1, W9XXX-3 (position unknown)'))) red(`press: a digipeater with no position reads ${JSON.stringify(gap)}`)
+    await shot(p, 'picked-gap')
     await hear(p, spot(330))
     await button(p, 'Local')
     await sleep(400)
@@ -264,6 +284,25 @@ try {
     await key(p, 'Escape', 'Escape', 27)
     await sleep(200)
     if (await p.evaluate(js(`return !!wrap.querySelector('.aprs-group-list')`))) red('Escape left the list open')
+    await p.close()
+  })
+
+  await part('wheel', async () => {
+    const p = await open(FLOOR)
+    const reach = () => p.evaluate(js(`const b = wrap.querySelector('.aprs-scale span'); return parseFloat(b.textContent) / parseFloat(b.style.width)`))
+    await hear(p, net(24))
+    for (const kind of ['globe', 'world', 'aeqd']) {
+      await pick(p, kind)
+      await button(p, 'Local')
+      await sleep(500)
+      const was = await reach()
+      const [x, y] = await p.evaluate(js(`const r = wrap.getBoundingClientRect(); return [r.left + r.width * 0.4, r.top + r.height * 0.6]`))
+      await p.call('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY: -100 })
+      await sleep(500)
+      const by = was / (await reach())
+      say(`wheel ${kind}: one notch in from the fitted view, closer by ${by.toFixed(2)}`)
+      if (!(by > 1.05 && by < 1.3)) red(`wheel ${kind}: one notch in made the map closer by ${by.toFixed(2)}`)
+    }
     await p.close()
   })
 

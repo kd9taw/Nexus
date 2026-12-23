@@ -78,6 +78,12 @@ describe('usedDigis', () => {
     expect(usedDigis(['W0A-1', 'W0B*', 'WIDE2-1'])).toEqual(['W0A-1', 'W0B'])
     expect(usedDigis(['WIDE1-1', 'WIDE2-1'])).toEqual([])
   })
+  it('leaves out the alias a named digipeater answered to, and keeps one that nobody signed', () => {
+    expect(usedDigis(['W0A-1*', 'WIDE1*', 'W0B*', 'WIDE2*'])).toEqual(['W0A-1', 'W0B'])
+    expect(usedDigis(['WIDE1*', 'WIDE2-1'])).toEqual(['WIDE1'])
+    expect(usedDigis(['W0A*', 'WIDE1*', 'WIDE2*'])).toEqual(['W0A', 'WIDE2'])
+    expect(usedDigis(['W0A*', 'HILL*'])).toEqual(['W0A', 'HILL'])
+  })
 })
 
 describe('mayGroup', () => {
@@ -132,6 +138,18 @@ describe('groupMarks', () => {
       const got = check(city(n), [{ x: 450, y: 300, r: 12 }])
       expect(got.groups.length).toBeGreaterThan(3)
     }
+  })
+  it('gives up on a clear place soon where there is none', () => {
+    // 1,000 stations all over a laptop's map, 400 of them on the radio. Counted, not timed: a clock is not the rule.
+    let seed = 7
+    const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+    let looks = 0
+    const marks = Array.from({ length: 1000 }, (_, i) => {
+      const m = mark(`S${i}`, rnd() * 740, rnd() * 400, i >= 400)
+      return m.may ? m : { ...m, get x() { looks++; return m.x } }
+    })
+    expect(groupMarks(marks, { ...O, map: { w: 740, h: 400 } }).groups.length).toBeGreaterThan(5)
+    expect(looks).toBeLessThan(400_000)
   })
   it('a new station joins the circles there are', () => {
     const was = groupMarks(city(330), O).groups.map((g) => g.id)

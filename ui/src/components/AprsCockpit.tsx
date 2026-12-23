@@ -1839,6 +1839,7 @@ export function AprsCockpit({
           <MapView
             embedded={{ aprs: true }}
             aprs={visibleStations}
+            aprsRoster={roster.stations}
             aprsFadeAfterMin={roster.fadeAfterMin}
             aprsTtlMin={roster.ttlMin}
             selectedAprs={selected}

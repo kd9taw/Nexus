@@ -71,11 +71,26 @@ describe('pure helpers', () => {
     expect(ageText(NOW + 10, NOW)).toBe('0 s') // clock skew must not read as negative
   })
 
-  it('tells a direct packet from a digipeated one', () => {
-    expect(pathSummary([])).toMatch(/direct/)
+  it('says the way the last radio packet came, not the internet copy of it', () => {
+    const says = (over: Partial<AprsStation>) => pathSummary(stn(over))
+    expect(says({ rfPath: [] })).toMatch(/^direct/)
     // Requested but unused hops are still direct — the `*` is what marks a hop that repeated it.
-    expect(pathSummary(['WIDE1-1', 'WIDE2-1'])).toMatch(/direct/)
-    expect(pathSummary(['W9XYZ-1*', 'WIDE2-1'])).toMatch(/digipeated via W9XYZ-1\*/)
+    expect(says({ rfPath: ['WIDE1-1', 'WIDE2-1'] })).toBe('direct — requested WIDE1-1, WIDE2-1, none used')
+    expect(says({ rfPath: ['W9XYZ-1*', 'WIDE2-1'] })).toBe('digipeated via W9XYZ-1')
+    expect(says({ sourceKind: 'both', path: ['TCPIP*', 'QAC', 'T2TEST'], rfPath: ['W9XYZ-1*'] })).toBe('digipeated via W9XYZ-1')
+    expect(says({ rfPath: ['TCPIP', 'W9GAT*'] })).toBe('relayed from the internet')
+  })
+
+  it('for a station only the internet reports, says how it reached the internet', () => {
+    const says = (path: string[]) => pathSummary(stn({ sourceKind: 'inet', lastRfUnix: null, path, rfPath: null }))
+    // From the `q` token on it is the internet's own bookkeeping, no digipeater.
+    expect(says(['W9XYZ-1*', 'WIDE2-1', 'QAR', 'W9IGT'])).toBe('digipeated via W9XYZ-1')
+    expect(says(['WIDE1-1', 'QAR', 'W9IGT'])).toBe('direct — requested WIDE1-1, none used')
+    expect(says(['TCPIP*', 'QAC', 'T2TEST'])).toBe('relayed from the internet')
+  })
+
+  it('from a Nexus that does not say which way its last radio packet came, shows the path and claims nothing', () => {
+    expect(pathSummary(stn({ path: ['W9XYZ-1', 'WIDE2-1'], rfPath: undefined }))).toBe('W9XYZ-1, WIDE2-1')
   })
 
   it('omits weather rows the station has no sensor for', () => {

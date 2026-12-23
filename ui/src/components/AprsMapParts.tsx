@@ -13,10 +13,13 @@ import type { MarkGroup } from '../features/aprsMapView'
  *  circle to circle. */
 export function AprsGroupButtons({
   groups,
+  lists,
   boxRef,
   onPress,
 }: {
   groups: readonly MarkGroup[]
+  /** The ones a press lists rather than zooms in on. */
+  lists: ReadonlySet<string>
   boxRef: React.RefObject<HTMLDivElement>
   onPress: (id: string) => void
 }) {
@@ -45,7 +48,7 @@ export function AprsGroupButtons({
           type="button"
           data-group={g.id}
           tabIndex={g.id === current ? 0 : -1}
-          aria-label={t('aprs.map.group.hover', { count: g.keys.length })}
+          aria-label={t(lists.has(g.id) ? 'aprs.map.group.hoverList' : 'aprs.map.group.hover', { count: g.keys.length })}
           style={{ left: g.x - g.r, top: g.y - g.r, width: 2 * g.r, height: 2 * g.r }}
           onFocus={() => setStop(g.id)}
           onClick={(e) => {

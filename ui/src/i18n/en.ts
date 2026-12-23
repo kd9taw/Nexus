@@ -4269,6 +4269,7 @@ export const EN = {
   'map.hover.aprs.ageSecs': '{{secs}}s ago',
   'map.hover.aprs.ageMins': '{{mins}}m ago',
   'map.hover.aprs.via': ' · via {{path}}',
+  'map.hover.aprs.unplaced': '{{call}} (position unknown)',
   'map.hover.aprs.direct': ' · direct',
 
   // The map's right-edge insight rail (components/prop/MapInsightRail.tsx). `MUF` is the
@@ -12947,6 +12948,7 @@ export const EN = {
   'aprs.map.key.group': 'Grouped: press to open',
   'aprs.map.group.aria': 'Grouped stations',
   'aprs.map.group.hover': 'Internet-only stations here: {{count}}. Press to zoom in.',
+  'aprs.map.group.hoverList': 'Internet-only stations here: {{count}}. Press to list them.',
   'aprs.map.group.list': 'Stations at this position: {{count}}',
   'aprs.map.group.close': 'Close',
   'aprs.map.street.title': 'Want streets here?',
@@ -12982,6 +12984,7 @@ export const EN = {
   'aprs.card.path.direct': 'direct — no digipeaters in the path',
   'aprs.card.path.requested': 'direct — requested {{path}}, none used',
   'aprs.card.path.digipeated': 'digipeated via {{path}}',
+  'aprs.card.path.internet': 'relayed from the internet',
   'aprs.card.packets.label': 'Packets',
   'aprs.card.packets.value': '{{count}} since {{age}} ago',
   'aprs.card.wx.title': 'Weather',

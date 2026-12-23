@@ -21,6 +21,7 @@ vi.mock('../api', () => ({
 }))
 
 import { MapView } from './MapView'
+import ways_ from '../__fixtures__/aprs-ways.json'
 
 class RO {
   observe() {}
@@ -240,21 +241,128 @@ describe('its rings, its scale and its squares', () => {
 
 describe('a picked station', () => {
   const DIGI = at('W0DIG-1', 15, 15, { symbolCode: '#' })
-  const VIA = at('W0VIA', 25, 25, { path: ['W0DIG-1*', 'WIDE2-1'] })
-  it('shows the way its packet came: itself, the digipeater that carried it, you', async () => {
-    await mount({ aprs: [...LOCAL, DIGI, VIA], selectedAprs: 'W0VIA' })
-    expect(texts.some((x) => / mi · \d{3}° · via W0DIG-1$/.test(x.text))).toBe(true)
-    expect(lines.some((l) => l.pts.length === 3 && Math.hypot(l.pts[2][0] - W / 2, l.pts[2][1] - H / 2) < 1)).toBe(true)
+  const OP: [number, number] = [W / 2, H / 2]
+  const near = (a: [number, number], b: [number, number], within = 1) => Math.hypot(a[0] - b[0], a[1] - b[1]) < within
+  /** Where a station stands, `north` / `east` km from the operator, by the scale of the map. */
+  const place = (c: HTMLElement, north: number, east: number): [number, number] => {
+    const bar = c.querySelector<HTMLElement>('.aprs-scale span')!
+    const perKm = parseFloat(bar.style.width) / (parseFloat(bar.textContent!) * 1.609344)
+    return [W / 2 + east * perKm, H / 2 - north * perKm]
+  }
+  /** The lines of the packet's way: the accent's, of two points or more. A solid one says direct, a long dash carried
+   *  on, dots a leg whose way is not known. */
+  const ways = () => lines.filter((l) => l.ink === '#5eead4' && l.pts.length >= 2)
+  const said = () => texts.find((x) => / · \d{3}°/.test(x.text))?.text ?? ''
+  const pick = (over: Partial<AprsStation>, more: Partial<ComponentProps<typeof MapView>> = {}) =>
+    mount({ aprs: [...LOCAL, DIGI, at('W0SEL', 25, 25, over)], selectedAprs: 'W0SEL', ...more })
+
+  // The packets themselves, through the engine: engine.rs holds it to the same table.
+  const table = ways_.cases as unknown as Array<{ name: string; station: Partial<AprsStation>; words: string }>
+  for (const c of table)
+    it(`says the way its packet came: ${c.name}`, async () => {
+      await pick(c.station)
+      expect(said().replace(/^.*?° · /, '')).toBe(c.words)
+    })
+
+  it('direct: one solid line to you', async () => {
+    const { container } = await pick({ rfPath: ['WIDE1-1'] })
+    expect(ways().map((l) => [l.dash.length, l.pts.length])).toEqual([[0, 2]])
+    expect(near(ways()[0].pts[0], place(container, 25, 25), 6)).toBe(true)
+    expect(near(ways()[0].pts[1], OP)).toBe(true)
   })
-  it('does not name a digipeater that did not carry it', async () => {
-    await mount({ aprs: [...LOCAL, DIGI, { ...VIA, path: ['W0DIG-1', 'WIDE2-1'] }], selectedAprs: 'W0VIA' })
-    expect(texts.some((x) => /via W0DIG-1/.test(x.text))).toBe(false)
-    expect(texts.some((x) => / · direct$/.test(x.text))).toBe(true)
+  it('carried on: a dashed line through the digipeater', async () => {
+    const { container } = await pick({ rfPath: ['W0DIG-1*', 'WIDE2-1'] })
+    expect(ways()).toHaveLength(1)
+    expect(ways()[0].dash.length).toBe(2)
+    expect(ways()[0].pts).toHaveLength(3)
+    expect(near(ways()[0].pts[1], place(container, 15, 15), 6)).toBe(true)
+    expect(near(ways()[0].pts[2], OP)).toBe(true)
   })
-  it('heard only over the internet draws no line to you', async () => {
-    await mount({ aprs: [...LOCAL, inet('W0NET', 22, 22)], selectedAprs: 'W0NET' })
-    expect(texts.some((x) => / · reported by APRS-IS$/.test(x.text))).toBe(true)
-    expect(lines.some((l) => l.pts.length === 2 && Math.hypot(l.pts[1][0] - W / 2, l.pts[1][1] - H / 2) < 1)).toBe(false)
+  it('is never joined across a digipeater whose place is unknown', async () => {
+    const { container } = await pick({ rfPath: ['W0DIG-1*', 'W0XXX-3*'] })
+    const digi = place(container, 15, 15)
+    const full = Math.hypot(digi[0] - OP[0], digi[1] - OP[1])
+    // The leg that is known is drawn; from the digipeater on there are two short dotted ends and a question mark.
+    expect(ways().some((l) => near(l.pts[0], place(container, 25, 25), 6) && near(l.pts[1], digi, 6))).toBe(true)
+    const ends = ways().filter((l) => !near(l.pts[1], digi, 6) || !near(l.pts[0], place(container, 25, 25), 6))
+    expect(ends.length).toBeGreaterThan(0)
+    for (const l of ends) for (let i = 1; i < l.pts.length; i++) expect(Math.hypot(l.pts[i][0] - l.pts[i - 1][0], l.pts[i][1] - l.pts[i - 1][1])).toBeLessThan(full / 2)
+    expect(texts.filter((x) => x.text === '?')).toHaveLength(1)
+  })
+  it('a digipeater the filter hides is still where it is', async () => {
+    const all = [...LOCAL, DIGI, at('W0SEL', 25, 25, { rfPath: ['W0DIG-1*'] })]
+    await mount({ aprs: all.filter((a) => a !== DIGI), aprsRoster: all, selectedAprs: 'W0SEL' })
+    expect(said()).toMatch(/ · via W0DIG-1$/)
+    expect(ways()[0].pts).toHaveLength(3)
+  })
+  it('put on the radio from the internet, or only on the internet: no line at all', async () => {
+    await pick({ rfPath: ['TCPIP', 'W0GAT*'] })
+    expect(ways()).toEqual([])
+    cleanup()
+    await pick({ sourceKind: 'inet', lastRfUnix: null, path: ['W0DIG-1*', 'QAR', 'W0IGT'], rfPath: null })
+    expect(said()).toMatch(/ · reported by APRS-IS$/)
+    expect(ways()).toEqual([])
+  })
+  it('from a Nexus that does not say which way its last radio packet came: no line and no claim', async () => {
+    await pick({ path: ['W0DIG-1', 'WIDE2-1'], rfPath: undefined })
+    expect(said()).toMatch(/ mi · \d{3}°$/)
+    expect(ways()).toEqual([])
+  })
+  it('the hover says the same way', async () => {
+    const { container } = await pick({ sourceKind: 'both', path: ['WIDE1-1', 'QAR', 'W0IGT'], rfPath: ['W0DIG-1*', 'WIDE1*', 'WIDE2-1'] }, { selectedAprs: null })
+    const c = container.querySelector('.map-canvas-wrap > canvas:not([aria-hidden])')!
+    vi.spyOn(c, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, width: W, height: H, right: W, bottom: H, x: 0, y: 0, toJSON() {} })
+    const [x, y] = place(container, 25, 25)
+    fireEvent.pointerMove(c, { clientX: x, clientY: y })
+    await settle()
+    expect(container.querySelector('.map-hover')!.textContent).toMatch(/ago · via W0DIG-1$/)
+  })
+})
+
+describe('zooming with the wheel', () => {
+  /** How far the view reaches from the middle to the nearer edge, km. */
+  const reach = (c: HTMLElement) => {
+    const bar = c.querySelector<HTMLElement>('.aprs-scale span')!
+    return ((parseFloat(bar.textContent!) * 1.609344) / parseFloat(bar.style.width)) * (H / 2)
+  }
+  for (const projection of ['globe', 'world', 'aeqd'] as const)
+    it(`one notch in goes in, from the fitted view and from a closer one, on ${projection}`, async () => {
+      const { container } = await mount({ projection, aprs: [at('W0AAA', 6, 2), at('W0BBB', -8, 3), at('W0CCC', 2, -9)] })
+      const notch = async () => { fireEvent.wheel(container.querySelector('.map-canvas-wrap > canvas:not([aria-hidden])')!, { deltaY: -100 }); await settle() }
+      const fitted = reach(container)
+      await notch()
+      expect(reach(container)).toBeCloseTo(fitted / 1.15, 1)
+      for (let i = 0; i < 3; i++) fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }))
+      await settle()
+      const closer = reach(container)
+      await notch()
+      expect(reach(container)).toBeLessThan(closer)
+    })
+})
+
+describe('with no grid set', () => {
+  const later = [at('W0ONE', 0, 0), at('W0TWO', 100, 0), at('W0TRE', 104, 5), at('W0FOR', 98, -5), at('W0FIV', 101, 3)]
+  for (const name of ['Local', 'Centre'])
+    it(`${name} goes to the middle of the stations there are now, at the first press`, async () => {
+      const v = await mount({ myGrid: '', aprs: [later[0]] })
+      await v.again({ myGrid: '', aprs: later })
+      const press = async () => { fireEvent.click(screen.getByRole('button', { name })); await settle(); return [scale(v.container), JSON.stringify(texts)] }
+      const once = await press()
+      expect(await press()).toEqual(once)
+    })
+})
+
+describe('one far station the internet reports first', () => {
+  it('does not set the opening: the first ones nearby do', async () => {
+    const far = inet('N0FAR', 2000, 0)
+    const v = await mount({ aprs: [far] })
+    expect(Number(/\d+/.exec(scale(v.container)!)![0])).toBeLessThan(100)
+    await v.again({ aprs: [far, ...LOCAL] })
+    expect(out('W0CCC')).toBeGreaterThan(H * 0.25)
+  })
+  it('one the radio heard that far does: that is what this radio hears', async () => {
+    await mount({ aprs: [at('N0FAR', 2000, 0)] })
+    expect(label('N0FAR')).toBeDefined()
   })
 })
 
@@ -303,6 +411,8 @@ describe('internet-only stations that pile up', () => {
     const onSelectAprs = vi.fn()
     const v = await mount({ aprs: [...LOCAL, ...pile(5, 0)], onSelectAprs })
     const s = scale(v.container)
+    // What a press does is said before it: these no zoom can part.
+    expect(groups()[0].getAttribute('aria-label')).toBe('Internet-only stations here: 5. Press to list them.')
     fireEvent.click(groups()[0])
     await settle()
     expect(scale(v.container)).toBe(s)
