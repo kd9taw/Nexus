@@ -394,6 +394,13 @@ channel with a tone), it switches the radio's repeater tone off, one you set by 
 included. A few radios have no tone switch Nexus can reach through
 Hamlib (the TS-480 and TS-590, for example); there you switch the tone at the radio.
 
+If the radio does not confirm that it stopped transmitting, Nexus keeps telling it to
+stop, and does not transmit on another repeater until the radio has taken that
+repeater's shift and tone. A PTT press, a tune or a voice message waits meanwhile, and
+the screen says so. Letting go or **Stop TX** cancels it. After 10 seconds it is dropped
+and transmit is turned off. If the radio refuses the shift or the tone, Nexus tries three
+times, says so, and transmits: check the radio's duplex and tone first.
+
 ### Use the voice keyer
 
 A new station has seven messages, on F1–F6 and F8: **CQ, My Call, Report, QRZ?, 73, Again, AGN**.
