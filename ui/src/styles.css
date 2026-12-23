@@ -419,14 +419,13 @@ html {
 .ui-toast-viewport[data-step-aside] {
   visibility: hidden;
 }
-/* While the update banner is up it sits in the same bottom-right corner at z 8000 and
-   totally covers the NEWEST toast (z 80, column-appended) — including its `Work →` button.
-   Lift the whole toast stack above the banner's ~60px + a gap for that window; both live
-   inside `.app`, so :has() sees the banner directly. */
+/* While the update banner is up it stands at the right of the window at z 8000 and
+   totally covers a toast under it (z 80) — including its `Work →` button. The measured room keeps
+   off the banner as off a transmit control; this lift is only for a column nothing has measured yet.
+   Never on top of the measured room (it was, as a `max()`): a column lifted past its room grew up over
+   the TX strip in the bottom-left corner, where no banner stands. */
 .app:has(.update-banner) .ui-toast-viewport:not([data-corner^='top']) {
-  /* Never lower than the banner's own lift: the measured room (which keeps off the banner too) may
-     date from before a banner that has just arrived. */
-  bottom: max(var(--toast-inset, var(--space-4)), calc(var(--space-4) + 72px));
+  bottom: var(--toast-inset, calc(var(--space-4) + 72px));
 }
 /* #445: THE POP-UP CORNER (Settings ▸ Spots & Alerts ▸ Alerts ▸ Pop-up corner, `data-corner` from
    Toasts.tsx). Bottom right is the rule above, as it always was; each other corner moves the column's
@@ -34094,7 +34093,9 @@ tr.sel .aprs-sym {
 
 .update-banner {
   position: fixed;
-  bottom: var(--space-3);
+  /* `--update-inset` is where UpdateBanner.tsx measured room for the whole banner clear of every transmit
+     control: pinned to the corner it lay over the RTTY, PSK, JTTY and SSTV docks' Stop. */
+  bottom: var(--update-inset, var(--space-3));
   right: var(--space-3);
   z-index: 8000;
   display: flex;
@@ -34108,6 +34109,8 @@ tr.sel .aprs-sym {
   box-shadow: 0 4px 18px var(--raw-000000-a45);
   font-size: var(--fs-body);
 }
+/* No room anywhere clear of the transmit controls: not drawn, and its buttons take no clicks. */
+.update-banner[data-no-room] { visibility: hidden; }
 .update-what { font-weight: 600; }
 .update-detail { opacity: 0.75; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .update-install {

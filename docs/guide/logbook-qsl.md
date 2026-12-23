@@ -503,6 +503,19 @@ back to the callsign's. Where LoTW confirmed the contact as another entity, LoTW
 counts, and the Awards view lists the two side by side. This is set on the
 station; a Remote browser shows the country but cannot change it.
 
+A US call with its call area and state after the slash, such as W1AW/5AR, is in the
+United States and in that state (AK is Alaska, HI is Hawaii). Nexus 1.26.3 and earlier read
+that ending as a country, so an older contact may say Libya, or carry the home station's
+details. Nexus fills in what was left blank; a country or state already written stays until
+you correct it. The list may already show United States while the contact's own COUNTRY,
+which exports carry, still says Libya: pick the country all the same.
+
+1. Click its **Country** and pick **United States** (**Alaska** or **Hawaii** for those two).
+2. Double-click the contact to open its card, and set the **State** to the one in the call. Clear
+   the grid and QTH if they are the home station's.
+3. Under **More fields**, remove CNTY, CQZ, ITUZ and CONT if they are there. Without them the
+   contact takes its zone from the call. Then **Save**.
+
 ### Understand why a contact isn't confirmed
 
 **Log ▸ Awards** carries a panel headed **Confirmations — why isn't this credited?**. It
