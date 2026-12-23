@@ -738,9 +738,9 @@ try {
       const page = await app.openPage(view, SIZES[0], storage)
       try {
         const out = []
-        if (css) await style(page, css)
         // The profile's name comes after the first paint.
         for (let i = 0; storage['probe.ownLogbook'] && i < 80 && !(await page.evaluate(`!!document.querySelector('.shell-logtag, .shell-logline')`)); i++) await sleep(250)
+        if (css) await style(page, css) // the page is drawn by now, so it has a head
         for (const s of SIZES) { await page.resize(s); out.push(await app.settle(page, READ)) }
         return out
       } finally {
@@ -769,9 +769,10 @@ try {
       for (const f of faults(off[i], on[i])) red(`${at} (fit ${off[i].fit} → ${on[i].fit}): ${f}`)
       console.log(`shell-probe: LOGTAG ${name} at ${s.name}: fit ${off[i].fit} → ${on[i].fit}, the tag ${on[i].tag?.box[2]} px, Stop TX ${JSON.stringify(on[i].stops)}`)
     })
-    // CONTROL: the tag at a width of its own that the bar cannot fold for, and one too narrow for LOG.
+    // CONTROL: LOG at a width of its own that the bar cannot fold for, in the line and under the call (where the last
+    // level puts it), and a tag too narrow for LOG.
     const plain = await read('logbook', PIN)
-    for (const [what, css, says] of [['900 px wide', '.shell-logtag{flex:none!important;width:900px!important;min-width:900px!important;max-width:none!important}', 'the bar went'],
+    for (const [what, css, says] of [['900 px wide', '.shell-logtag{flex:none!important;width:900px!important;min-width:900px!important;max-width:none!important}.shell-logline{width:900px!important}', 'the bar went'],
       ['held to 1em', '.shell-logtag{min-width:0!important;max-width:1em!important}', 'LOG is cut']]) {
       const got = await read('logbook', { ...PIN, ...TAGGED }, css)
       const f = plain[0] && got[0] ? faults(plain[0], got[0]) : []
