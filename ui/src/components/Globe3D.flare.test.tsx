@@ -8,7 +8,7 @@
 // REAL component.
 import { describe, it, expect, vi, beforeEach, afterEach, beforeAll, afterAll } from 'vitest'
 import { forwardRef, useEffect, useImperativeHandle } from 'react'
-import { render, cleanup, act } from '@testing-library/react'
+import { render, cleanup, act, fireEvent } from '@testing-library/react'
 import type { PropagationSnapshot } from '../types'
 import type * as THREE_NS from 'three'
 
@@ -203,5 +203,19 @@ describe('the flare chip on the 3-D globe', () => {
   it('NEGATIVE CONTROL — below M1 there is no chip', async () => {
     const r = await mount(C5)
     expect(r.container.querySelector('.flare-chip')).toBeNull()
+  })
+})
+
+describe('closing the flare card on the 3-D globe', () => {
+  it('stays closed at the same R level and comes back at a higher one, the rings drawn all the while', async () => {
+    const r = await mount(M5)
+    const card = () => r.container.querySelector('.flare-chip')
+    await act(async () => void fireEvent.click(r.container.querySelector('.wx-card-x')!))
+    expect(card()).toBeNull()
+    expect(ringKeys().length).toBeGreaterThan(0)
+    await act(async () => void r.rerender(globe(9e-5)))
+    expect(card(), 'M9 is R2, as M5 is').toBeNull()
+    await act(async () => void r.rerender(globe(1e-4)))
+    expect(card(), 'X1 is R3').not.toBeNull()
   })
 })

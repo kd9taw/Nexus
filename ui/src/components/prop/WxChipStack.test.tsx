@@ -10,6 +10,7 @@ vi.mock('../../api', () => api)
 
 import { WxChipStack, WX_STACK_NARROW_SHOWN } from './WxChipStack'
 import { t } from '../../i18n'
+import { CLOSED_KEY, type CardNow } from '../../features/wxCardsClosed'
 import type { ArrivalOutlook } from '../../types'
 
 const T0 = 1_793_404_800 // 2026-10-31 00:00 UTC
@@ -32,6 +33,7 @@ const MODEL = {
 
 afterEach(() => {
   cleanup()
+  localStorage.clear()
   vi.useRealTimers()
   api.getArrivalOutlook.mockReset()
 })
@@ -61,8 +63,8 @@ describe('WxChipStack on a narrow map', () => {
     expect(more, 'the overflow chip').not.toBeNull()
     expect(more!.textContent).toBe(t('map.wx.more', { n: 2 }))
     expect(more!.getAttribute('aria-label')).toBe(t('map.wx.more.aria', { n: 2 }))
-    // It is the stack's last child, under the chips it stands for.
-    expect(stack(container).lastElementChild).toBe(more)
+    // It is the last of the cards, under the chips it stands for.
+    expect(stack(container).querySelector('.wx-chip-cards')!.lastElementChild).toBe(more)
   })
 
   it('opens the chips it hides in a portaled list, and gives the keyboard back when closed', async () => {
@@ -136,6 +138,106 @@ describe('WxChipStack on a wide map', () => {
     const { container } = await mount(false, FOUR, { ...NONE, watch: WATCH })
     expect(inStack(container)).toEqual(['flare', 'cap', 'aurora', 'extra'])
     expect(stack(container).querySelector('.arrival-chip:not(.compact)')).not.toBeNull()
+    expect(moreChip(container)).toBeNull()
+  })
+})
+
+// CLOSING A CARD: the X on it, the button that holds the closed ones, and the keyboard's way between the two. When a
+// closed card comes back by itself: features/wxCardsClosed.test.ts.
+describe('closing a card', () => {
+  const level = (card: 'flare' | 'pca', n: number): CardNow => ({ card, level: n })
+  const card = (now: CardNow, name: string) => ({ ...chip(name), now })
+  const FLARE = card(level('flare', 1), 'flare')
+  const PCA = card(level('pca', 1), 'cap')
+  const AURORA = card({ card: 'aurora', kp: 1, watch: 0 }, 'aurora')
+  const x = (name: 'flare' | 'pca' | 'aurora' | 'watch') =>
+    screen.getByRole('button', { name: t('map.wx.close.aria', { card: t(`map.wx.card.${name}`) }) })
+  const closedButton = (c: HTMLElement) => stack(c).querySelector('.wx-closed') as HTMLButtonElement | null
+
+  it('the X takes the card off, one button counts and names the closed ones, and a press brings them all back', async () => {
+    const { container } = await mount(false, [FLARE, PCA], { ...NONE, watch: WATCH })
+    expect(closedButton(container), 'no button with nothing closed').toBeNull()
+    fireEvent.click(x('flare'))
+    fireEvent.click(x('watch'))
+    expect(inStack(container)).toEqual(['cap'])
+    expect(stack(container).querySelector('.arrival-chip')).toBeNull()
+    const button = closedButton(container)!
+    expect(button.textContent).toBe('2')
+    const cards = `${t('map.wx.card.flare')}, ${t('map.wx.card.watch')}`
+    expect(button.getAttribute('aria-label')).toBe(t('map.wx.closed.aria', { n: 2, cards }))
+    fireEvent.click(button)
+    expect(inStack(container)).toEqual(['flare', 'cap'])
+    expect(stack(container).querySelector('.arrival-chip')).not.toBeNull()
+    expect(closedButton(container)).toBeNull()
+  })
+
+  it('a chip that names no card (the replay bar, a simulated flare) has no X, and stays with the rest closed', async () => {
+    const { container } = await mount(false, [chip('replay'), PCA])
+    expect(stack(container).querySelectorAll('.wx-card-x').length).toBe(1)
+    fireEvent.click(x('pca'))
+    expect(inStack(container)).toEqual(['replay'])
+  })
+
+  it('every map in the window follows, and a map drawn later', async () => {
+    const one = await mount(false, [FLARE, PCA])
+    const two = render(<WxChipStack compact={false} chips={[FLARE, PCA]} />)
+    fireEvent.click(one.container.querySelector('.wx-card-x')!)
+    expect(inStack(two.container)).toEqual(['cap'])
+    const three = render(<WxChipStack compact={false} chips={[FLARE, PCA]} />)
+    expect(inStack(three.container)).toEqual(['cap'])
+  })
+
+  it('another window\'s close and reopen arrive without a reload', async () => {
+    const { container } = await mount(false, [FLARE, PCA])
+    const elsewhere = (v: string) => act(() => {
+      localStorage.setItem(CLOSED_KEY, v)
+      window.dispatchEvent(new StorageEvent('storage', { key: CLOSED_KEY, newValue: v }))
+    })
+    elsewhere(JSON.stringify({ flare: { level: 1, at: Math.floor(Date.now() / 1000) } }))
+    expect(inStack(container)).toEqual(['cap'])
+    elsewhere('{}')
+    expect(inStack(container)).toEqual(['flare', 'cap'])
+  })
+
+  it('a stronger flare opens the closed card while the map is up, and it stays as the flare weakens', async () => {
+    const { container, rerender } = await mount(false, [FLARE])
+    fireEvent.click(x('flare'))
+    expect(inStack(container)).toEqual([])
+    rerender(<WxChipStack compact={false} chips={[card(level('flare', 2), 'flare')]} />)
+    expect(inStack(container)).toEqual(['flare'])
+    rerender(<WxChipStack compact={false} chips={[FLARE]} />)
+    expect(inStack(container)).toEqual(['flare'])
+  })
+
+  it('the count is of the cards there are: a closed card whose event is over is not in it', async () => {
+    const { container, rerender } = await mount(false, [FLARE, PCA])
+    fireEvent.click(x('flare'))
+    rerender(<WxChipStack compact={false} chips={[PCA]} />)
+    expect(closedButton(container)).toBeNull()
+  })
+
+  it('the keyboard goes from the X to the button, and back to the first card', async () => {
+    const { container } = await mount(false, [FLARE, PCA])
+    act(() => x('flare').focus())
+    fireEvent.click(x('flare'))
+    expect(document.activeElement).toBe(closedButton(container))
+    fireEvent.click(closedButton(container)!)
+    expect(document.activeElement).toBe(x('flare'))
+  })
+
+  it('on a narrow map a closed card makes room for one behind "+N more", and the list has an X on each', async () => {
+    const { container } = await mount(true, [FLARE, PCA, AURORA])
+    fireEvent.click(moreChip(container)!)
+    const dialog = await screen.findByRole('dialog')
+    expect(dialog.querySelectorAll('.wx-card-x').length).toBe(1)
+    fireEvent.click(dialog.querySelector('.wx-card-x')!)
+    // The last card in the list closes it, and the keyboard goes to the button that has the card now.
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await waitFor(() => expect(document.activeElement).toBe(closedButton(container)))
+    expect(moreChip(container)).toBeNull()
+    fireEvent.click(closedButton(container)!)
+    fireEvent.click(x('flare'))
+    expect(inStack(container)).toEqual(['cap', 'aurora'])
     expect(moreChip(container)).toBeNull()
   })
 })

@@ -4,11 +4,14 @@
 //     over in hours, so by then it is another;
 //   · proton event: a stronger one (NOAA's S level), or one that comes after a day without any;
 //   · aurora: a stronger storm (NOAA's G level, of the Kp or the watch the card names, none being 0), or a card that
-//     comes after a day without one;
+//     comes after a day without one. A watch the card did not name, the Kp being a storm's already, is told by the
+//     watch's own card: it is noted while the aurora card is closed, so that a Kp gone missing (a restart, a lost feed)
+//     does not make it news;
 //   · storm watch: another watch from NOAA (its code and serial number), a higher G level, or a new arrival measured
 //     at L1.
 // A countdown, a newer reading or a new time on the card is not new. A card that has come back stays until it is
-// closed again, though the event weakens.
+// closed again, though the event weakens. A day without one is a day in which no map showed one: with no map open
+// nothing notes that the event goes on.
 //
 // Nothing here touches a layer: a closed aurora card leaves the aurora drawn.
 //
@@ -16,10 +19,11 @@
 // event. Whatever is on record is checked as it is read: what is not a close of a known card is no close.
 import { useSyncExternalStore } from 'react'
 
-export type LevelCard = 'flare' | 'pca' | 'aurora'
+type LevelCard = 'flare' | 'pca' | 'aurora'
 /** What a card shows now, for telling old from new. */
 export type CardNow =
-  | { card: LevelCard; level: number }
+  | { card: 'flare' | 'pca'; level: number }
+  | { card: 'aurora'; kp: number; watch: number }
   | { card: 'watch'; watch: { id: string; g: number } | null; arrivedAt: number | null }
 export type WxCard = CardNow['card']
 
@@ -27,6 +31,8 @@ interface LevelClose {
   level: number
   /** Unix seconds: when it was closed; for the proton and aurora cards, when the event was last seen since. */
   at: number
+  /** The aurora card: the strongest watch noted since. */
+  watch?: number
 }
 interface WatchClose {
   watch: { id: string; g: number } | null
@@ -57,7 +63,10 @@ export function readCloses(raw: string | null, now: number): Closes {
   for (const card of ['flare', 'pca', 'aurora'] as const) {
     const c = v[card] as Partial<LevelClose> | null | undefined
     // A time ahead of the clock (the clock was put back) counts as now, or the card could stay closed for years.
-    if (c && isNum(c.level) && isNum(c.at)) out[card] = { level: Math.min(5, Math.max(0, c.level)), at: Math.min(c.at, now) }
+    if (c && isNum(c.level) && isNum(c.at)) {
+      out[card] = { level: Math.min(5, Math.max(0, c.level)), at: Math.min(c.at, now) }
+      if (card === 'aurora' && isNum(c.watch)) out.aurora!.watch = Math.min(5, Math.max(0, c.watch))
+    }
   }
   const w = v.watch as Partial<WatchClose> | null | undefined
   if (w && typeof w === 'object') {
@@ -68,11 +77,16 @@ export function readCloses(raw: string | null, now: number): Closes {
   return out
 }
 
+/** The level a card shows: the aurora card's is that of the reason it names. */
+const levelOf = (c: Exclude<CardNow, { card: 'watch' }>) => (c.card === 'aurora' ? c.kp || c.watch : c.level)
+
 /** Whether the card is closed: it was, and nothing on it is new since. */
 export function isClosed(c: CardNow, closes: Closes, now: number): boolean {
   if (c.card !== 'watch') {
     const was = closes[c.card]
-    return was != null && c.level <= was.level && now - was.at < DAY
+    if (!was || now - was.at >= DAY) return false
+    const told = c.card === 'aurora' && c.kp === 0 ? Math.max(was.level, was.watch ?? 0) : was.level
+    return levelOf(c) <= told
   }
   const was = closes.watch
   if (!was) return false
@@ -123,7 +137,7 @@ export function closeCard(c: CardNow): void {
     ...was,
     ...(c.card === 'watch'
       ? { watch: { watch: c.watch ?? was.watch?.watch ?? null, arrivedAt: c.arrivedAt ?? was.watch?.arrivedAt ?? null } }
-      : { [c.card]: { level: c.level, at: now } }),
+      : { [c.card]: { level: levelOf(c), at: now, ...(c.card === 'aurora' ? { watch: c.watch } : {}) } }),
   }), now)
 }
 
@@ -142,9 +156,15 @@ export function noteCards(cards: readonly CardNow[]): void {
   const closes = readCloses(raw(), now)
   const back = cards.filter((c) => closes[c.card] && !isClosed(c, closes, now)).map((c) => c.card)
   if (back.length) reopenCards(back)
-  const seen = cards.flatMap((c) =>
-    (c.card === 'pca' || c.card === 'aurora') && !back.includes(c.card) && now - (closes[c.card]?.at ?? now) >= NOTE_EVERY ? [c.card] : [])
-  if (seen.length) write((was) => ({ ...was, ...Object.fromEntries(seen.flatMap((k) => (was[k] ? [[k, { ...was[k], at: now }]] : []))) }), now)
+  const noted: Closes = {}
+  for (const c of cards) {
+    if ((c.card !== 'pca' && c.card !== 'aurora') || back.includes(c.card)) continue
+    const was = closes[c.card]
+    if (!was) continue
+    const watch = c.card === 'aurora' && c.watch > (was.watch ?? 0) ? c.watch : was.watch
+    if (now - was.at >= NOTE_EVERY || watch !== was.watch) noted[c.card] = { ...was, at: now, ...(watch != null ? { watch } : {}) }
+  }
+  if (Object.keys(noted).length) write((was) => ({ ...was, ...noted }), now)
 }
 
 /** The closes, re-rendering the caller when any map or window changes them. */

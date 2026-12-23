@@ -151,7 +151,7 @@ import { MOON_DISC, SUN_DISC, SUN_REACH, drawMoon, drawSun } from '../features/s
 import { bandRings, flareFootprint, sunWarmth, warmSunInk, XRAY_LIVE_SECS, type FlareNoaa } from '../flareNow'
 import { FlareChip } from './prop/FlareChip'
 import { AuroraChip, PcaChip } from './prop/CapsChips'
-import { auroraPicture, auroraStorm, auroraStormWhy, capPicture, capShown, heldUntil, kpAlert, setAuroraDismissal, sScale, stormLevel, useAuroraDismissal, useWakeAt } from '../capsNow'
+import { auroraPicture, auroraStorm, auroraStormWhy, capPicture, capShown, heldUntil, kpAlert, setAuroraDismissal, sScale, stormLevels, useAuroraDismissal, useWakeAt } from '../capsNow'
 import { ARRIVAL_OUTLOOK, KP_FORECAST, SOLAR_REGIONS, useFeed } from '../features/connectFeeds'
 import { clampReplay, replayFlux, replayStart, replayWindow, REPLAY_SPAN_SECS } from '../replay'
 import { regionsShown, regionsDayLabel, regionsUntil } from '../sunRegions'
@@ -4568,7 +4568,7 @@ export function MapView({
                 auroraOval != null &&
                 (storm || auroraPic.mode !== 'ovation') && {
                   key: 'aurora',
-                  now: { card: 'aurora', level: stormLevel(kn, arrival) },
+                  now: { card: 'aurora', ...stormLevels(kn, arrival) },
                   node: <AuroraChip pic={auroraPic} stormWhy={storm ? auroraStormWhy(kn, arrival) : null} />,
                 },
             ]}

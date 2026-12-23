@@ -97,6 +97,7 @@ export function WxChipStack({
           aria-label={t('map.wx.close.aria', { card: cardName(now.card) })}
           title={t('map.wx.close.title')}
           onClick={() => {
+            // In the list, the dialog keeps the keyboard; the last card in it takes the list away too.
             if (!inList) focusNext.current = '.wx-closed'
             closeCard(now)
           }}
@@ -112,26 +113,26 @@ export function WxChipStack({
     <div className={items.length > 0 ? 'wx-chip-stack' : 'wx-chip-stack all-closed'} ref={stackRef}>
       {/* The cards scroll in here on a map too low for them; the button for the closed ones stays in sight under them. */}
       {items.length > 0 && (
-      <div className="wx-chip-cards">
-      {shown.map((it) => draw(it, false))}
-      {hidden.length > 0 && (
-        <button
-          type="button"
-          className="wx-chip-more"
-          aria-haspopup="dialog"
-          aria-expanded={listOpen}
-          aria-label={t('map.wx.more.aria', { n: hidden.length })}
-          onClick={(e) => {
-            // WebKit (the macOS window) does not focus a button on click, so the list would not
-            // know where to give the keyboard back: put it on the chip first.
-            e.currentTarget.focus({ preventScroll: true })
-            setOpen(true)
-          }}
-        >
-          {t('map.wx.more', { n: hidden.length })}
-        </button>
-      )}
-      </div>
+        <div className="wx-chip-cards">
+          {shown.map((it) => draw(it, false))}
+          {hidden.length > 0 && (
+            <button
+              type="button"
+              className="wx-chip-more"
+              aria-haspopup="dialog"
+              aria-expanded={listOpen}
+              aria-label={t('map.wx.more.aria', { n: hidden.length })}
+              onClick={(e) => {
+                // WebKit (the macOS window) does not focus a button on click, so the list would not
+                // know where to give the keyboard back: put it on the chip first.
+                e.currentTarget.focus({ preventScroll: true })
+                setOpen(true)
+              }}
+            >
+              {t('map.wx.more', { n: hidden.length })}
+            </button>
+          )}
+        </div>
       )}
       {closed.length > 0 && (
         <button
@@ -153,7 +154,13 @@ export function WxChipStack({
         onOpenChange={setOpen}
         title={t('map.wx.more.title')}
         className="wx-more-dialog"
-        onCloseAutoFocus={returnFocus}
+        onCloseAutoFocus={(e) => {
+          // Its last card closed: the "+N more" chip that opened it is gone, and the closed cards' button has them.
+          const button = hidden.length === 0 ? stackRef.current?.querySelector<HTMLElement>('.wx-closed') : null
+          if (!button) return returnFocus(e)
+          e.preventDefault()
+          button.focus({ preventScroll: true })
+        }}
       >
         <div className="wx-more-list">
           {hidden.map((it) => draw(it, true))}
