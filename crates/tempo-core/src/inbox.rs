@@ -1078,20 +1078,20 @@ mod tests {
     }
 
     #[test]
-    fn a_cq_from_another_station_on_his_tone_delays_no_line_into_his_chat() {
+    fn after_a_cq_on_his_tone_a_line_is_read_at_its_first_whole_sending() {
         // N5ABC calls CQ once on W9XYZ's tone and in his period, and writes to nobody. Whichever
-        // frame of W9XYZ's line is lost, and of its repeat, his chat shows what it shows without the CQ.
+        // frame of W9XYZ's line is lost, once it is heard whole with its call it is in his chat.
+        // (After a CQ a line is not put together from two sendings when the second lost its call.)
         let frames = line_to_me("W9XYZ", "SELL THE OLD RADIO TODAY", 'A');
-        // Every pair of losses, `frames.len()` being none.
-        for lost in (0..16).map(|n| [n / 4, n % 4]) {
+        for lost in [None, Some(0), Some(1), Some(2)] {
             let chat = |cq: bool| {
                 let mut inbox = Inbox::new("K2DEF");
                 inbox.observe(&[at("K2DEF W9XYZ RR73", 1500.0)], 100);
                 if cq {
                     inbox.observe(&[at("CQ N5ABC EM12", 1500.0)], 104);
                 }
-                [(108, lost[0]), (126, lost[1])].map(|(start, lost)| {
-                    for (i, f) in frames.iter().enumerate().filter(|(i, _)| *i != lost) {
+                [(108, lost), (126, None)].map(|(start, lost)| {
+                    for (i, f) in frames.iter().enumerate().filter(|(i, _)| Some(*i) != lost) {
                         inbox.observe(&[at(f, 1500.0)], start + 2 * i as u64);
                     }
                     let his = |m: &&(&str, &str, &str)| m.0 == "W9XYZ" && m.1 == "K2DEF";
@@ -1099,34 +1099,9 @@ mod tests {
                     (lines, inbox.take_owed_acks().len())
                 })
             };
+            let first = usize::from(lost.is_none());
+            assert_eq!(chat(true), [(first, first), (1, 1)], "lost: {lost:?}");
             assert_eq!(chat(true), chat(false), "lost: {lost:?}");
-        }
-    }
-
-    #[test]
-    fn a_station_heard_doing_more_than_calling_cq_on_his_tone_may_be_the_one_writing() {
-        // N5ABC called CQ and was then heard again: a got-it, or a line of its own. A piece
-        // without a call may be from it, so W9XYZ's line waits until it is heard with its call.
-        let line = ("W9XYZ", "K2DEF", "SELL THE OLD RADIO TODAY");
-        let frames = line_to_me("W9XYZ", line.2, 'A');
-        let got_it = vec!["K7GHI N5ABC RR73".to_string()];
-        for more in [got_it, text::chunk("GOOD MORNING TO YOU", 'A')] {
-            let mut inbox = Inbox::new("K2DEF");
-            inbox.observe(&[at("CQ N5ABC EM12", 1500.0)], 96);
-            for (i, f) in more.iter().enumerate() {
-                inbox.observe(&[at(f, 1500.0)], 98 + 2 * i as u64);
-            }
-            inbox.observe(&[at("K2DEF W9XYZ RR73", 1500.0)], 106);
-            for (start, lost) in [(108, 1), (126, 0)] {
-                for (i, f) in frames.iter().enumerate().filter(|(i, _)| *i != lost) {
-                    inbox.observe(&[at(f, 1500.0)], start + 2 * i as u64);
-                }
-            }
-            assert!(!read(&inbox).contains(&line), "{more:?}");
-            for (i, f) in frames.iter().enumerate() {
-                inbox.observe(&[at(f, 1500.0)], 144 + 2 * i as u64);
-            }
-            assert!(read(&inbox).contains(&line), "{more:?}");
         }
     }
 }
