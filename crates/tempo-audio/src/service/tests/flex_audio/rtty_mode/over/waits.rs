@@ -221,6 +221,7 @@ fn replace_the_link(s: &mut FlexScene) {
 
 /// ⭐ Everything else that ends an over ends one whose key still waits: nothing keys, not when the
 /// radio reports what the key waited for, and not on a new link.
+/// (The report of a new dial, too, comes while the key could still wait for it.)
 #[test]
 fn whatever_ends_an_over_ends_one_whose_key_waits() {
     type End = fn(&mut Engine, Press);
@@ -254,7 +255,7 @@ fn whatever_ends_an_over_ends_one_whose_key_waits() {
     let whats = [Press::Over, Press::Continuous, Press::Tune, Press::Leaving];
     let runs = whats.map(|what| {
         std::thread::spawn(move || {
-            let mut s = ready(rtty_scene(late_radio(250), "rtty", 2125), "rtty");
+            let mut s = ready(rtty_scene(late_radio(150), "rtty", 2125), "rtty");
             s.replace_on_rebuild = true;
             for (how, end) in ends {
                 at_rest(&mut s, 14.080);
@@ -263,10 +264,10 @@ fn whatever_ends_an_over_ends_one_whose_key_waits() {
                 // From another thread, as the operator's hand is: it does not wait for the loop.
                 let e = s.engine.clone();
                 let ended = std::thread::spawn(move || {
-                    std::thread::sleep(Duration::from_millis(80));
+                    std::thread::sleep(Duration::from_millis(60));
                     end(&mut e.lock().unwrap(), what);
                 });
-                s.run(120);
+                s.run(90);
                 ended.join().unwrap();
                 if how == A_NEW_LINK {
                     replace_the_link(&mut s);
