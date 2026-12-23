@@ -1774,6 +1774,31 @@ export const EN = {
     one: ' {{count}} was deleted from the log.',
     other: ' {{count}} were deleted from the log.',
   },
+  // "Sign from ADIF location" on, and contacts that do not say which of the operator's calls they
+  // were made under: asked before any is signed. `{{call}}` and `{{grid}}` are the station's own,
+  // from Settings; `{{tool}}` is the clean-up tools' own words for Bulk edit. `grid` is appended to
+  // `body` and keeps its leading space, as does `operators`, where some of them name an operator who is
+  // not `{{call}}`; `{{rest}}` is `leave`, the button; `left` is the note after an upload that left
+  // some out.
+  'logbook.lotw.noCall.title': {
+    one: '{{count}} contact records no station call. Upload it as {{call}}?',
+    other: '{{count}} contacts record no station call. Upload them as {{call}}?',
+  },
+  'logbook.lotw.noCall.body':
+    'LoTW matches a contact only under the call it was made with, and Nexus cannot tell which of your calls was used here. Sign them only if it was {{call}}. “{{rest}}” leaves these out: they stay in your log unchanged, marked as not uploaded. To record a call for good, use {{tool}}.',
+  'logbook.lotw.noCall.operators': {
+    one: ' {{count}} of them names an operator other than {{call}}, and would be signed as {{call}} too.',
+    other: ' {{count}} of them name an operator other than {{call}}, and would be signed as {{call}} too.',
+  },
+  'logbook.lotw.noCall.grid':
+    ' A contact with no grid of its own is signed with your grid now, {{grid}}.',
+  'logbook.lotw.noCall.send': { one: 'Sign it as {{call}}', other: 'Sign all as {{call}}' },
+  'logbook.lotw.noCall.leave': 'Upload the rest',
+  'logbook.lotw.noCall.cancel': 'Cancel',
+  'logbook.lotw.noCall.left': {
+    one: '{{count}} contact was left out: it records no station call. It stays marked as not uploaded to LoTW.',
+    other: '{{count}} contacts were left out: they record no station call. They stay marked as not uploaded to LoTW.',
+  },
   // Contacts held back from a LoTW upload because TQSL does not know their mode yet (a JTTY
   // contact, written `MODE=MFSK SUBMODE=JTTY`): the station's own sentence, for the screen. JTTY,
   // TQSL and LoTW are names.
@@ -4120,6 +4145,15 @@ export const EN = {
   'map.wx.more': '+{{n}} more',
   'map.wx.more.aria': 'Show {{n}} more space-weather chips',
   'map.wx.more.title': 'More space weather',
+  // Closing a card. {{card}} is one of the map.wx.card.* names; {{cards}} a list of them; {{n}} how many are closed.
+  'map.wx.card.flare': 'Solar flare',
+  'map.wx.card.pca': 'Proton event',
+  'map.wx.card.aurora': 'Aurora',
+  'map.wx.card.watch': 'Storm watch',
+  'map.wx.close.aria': 'Close: {{card}}',
+  'map.wx.close.title': 'Close this card until there is something new',
+  'map.wx.closed.aria': 'Closed space-weather cards: {{n}} ({{cards}}). Show them again',
+  'map.wx.closed.title': 'Closed: {{cards}}. Click to show again.',
 
   // The flare chip and its tail. Each phase is its OWN statement appended to the chip — see
   // the `logbook.import.dupes` note — because where "recovering" belongs in the sentence is
@@ -8366,6 +8400,8 @@ export const EN = {
   'recall.full.open': 'Open {{call}}\'s whole card',
   'recall.full.aria': '{{call}}: the whole card',
   'recall.full.close': 'Close the whole card',
+  'recall.idle.picked': 'Nobody picked. Click a station or a decode to see who it is.',
+  'recall.idle.typed': 'Nobody here yet. Type a call in the log entry to see who it is.',
   // #483: the caller card's grid square, a button that opens it on OpenStreetMap in the browser.
   'recall.grid.map.title': 'Open {{grid}} on OpenStreetMap (browser)',
   'recall.grid.map.error': 'Could not open {{grid}} on OpenStreetMap',
@@ -14846,6 +14882,12 @@ export const EN = {
     'Your Icom can show its own wide scope here: turn on <link>Native Icom CI-V in Settings ▸ Radio ▸ Rig & CAT ▸ Advanced</link>.',
   'cw.scope.nativeHint.baud':
     "Your Icom's own wide scope needs 115,200 baud: set it in <link>Settings ▸ Radio ▸ Rig & CAT</link>, and the radio's CI-V USB Baud Rate to match.",
+  'cw.scope.nativeHint.civOff.plain':
+    'Your Icom can show its own wide scope here: turn on Native Icom CI-V in Settings ▸ Radio ▸ Rig & CAT ▸ Advanced.',
+  'cw.scope.nativeHint.baud.plain':
+    "Your Icom's own wide scope needs 115,200 baud: set it in Settings ▸ Radio ▸ Rig & CAT, and the radio's CI-V USB Baud Rate to match.",
+  // The same link in the one-row scope head, where the sentence has no room: it is the link's tooltip.
+  'cw.scope.nativeHint.short': "Use the Icom's own scope…",
 
   // ── CW ▸ the rig-control strip (scope controls, DSP toggles, RX DSP levels) ──────────
   // ⚠️ `Rig\u00a0scope` and `Flex\u00a0pan` carry a NON-BREAKING SPACE, written as an
@@ -16585,6 +16627,12 @@ export const EN = {
   // The ⚙ toggle in the scope's header row, and the slow-scope look in the strip (`PhoneScope.tsx`).
   'scope.gear.aria': 'Display settings',
   'scope.gear.title': 'Display settings — resolution, smoothing, the detector, and how a slow scope scrolls',
+  // The ⚙ of a one-row scope head, where more stands behind it: what it holds, and, in its name, which of those
+  // controls are not at their usual setting ({{list}}: the two marks below, 'Scrolls up', G, Z).
+  'scope.gear.changed': 'Display settings (changed: {{list}})',
+  'scope.gear.oneRow.title': 'Display settings — G and Z, 3-D view, pause, scroll direction, resolution, smoothing, the detector, and how a slow scope scrolls',
+  'scope.gear.mark.paused': 'paused',
+  'scope.gear.mark.dss': '3-D view',
   'scope.rows.smooth.label': 'Smooth scroll',
   'scope.rows.sweep.label': 'Row per sweep',
   'scope.rows.smooth.title':

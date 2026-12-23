@@ -285,6 +285,7 @@ export function CockpitDial({
   wheelStepHz = 100,
   wheelSensitivity,
   caption,
+  well = true,
 }: {
   radio: AppSnapshot['radio']
   onSnap?: (s: AppSnapshot) => void
@@ -296,6 +297,9 @@ export function CockpitDial({
   /** A line drawn inside the well, under the number (FT's radio line at md and lg: the clarifiers that are on), in the
    *  well's own light-on-dark ink, as a rig's display shows its RIT. */
   caption?: ReactNode
+  /** False where the host paints no display face behind the digits (Phone's and CW's VFO panel): the dial then stands
+   *  on the panel in the page's own inks. A well's inks are made for the well's dark face and vanish without it. */
+  well?: boolean
 }) {
   const catOk = radio.catOk === true
   const dial = radio.dialMhz
@@ -357,7 +361,7 @@ export function CockpitDial({
   })
   return (
     <div
-      className="ch-readout well"
+      className={well ? 'ch-readout well' : 'ch-readout'}
       ref={readoutRef}
       title={
         // The red readout's reason when the data MODE is the whole licence lock; every other

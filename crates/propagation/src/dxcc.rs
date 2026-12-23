@@ -492,10 +492,17 @@ fn mobile_at_sea_or_in_air(up: &str) -> Option<&str> {
 /// Strip a portable affix and pick the side that indicates the DXCC. A plain
 /// operating suffix (`/P`, `/M`, `/QRP`, a digit, …) → the base call; otherwise
 /// the location side is usually the shorter one (e.g. `KH8/W1AW` → `KH8`).
+/// A US call area and state after a US call is that state's own prefix (`W1AW/5AR` → `K`).
 /// Empty for a station at sea or in the air, which is in no entity.
 pub(crate) fn base_call(up: &str) -> &str {
     if mobile_at_sea_or_in_air(up).is_some() {
         return "";
+    }
+    match us_area_and_state(up) {
+        Some(("AK", _)) => return "KL7",
+        Some(("HI", _)) => return "KH6",
+        Some(_) => return "K",
+        None => {}
     }
     let up = without_operating_suffixes(up);
     match up.split_once('/') {
@@ -538,6 +545,90 @@ fn kg4_is_guantanamo(base: &str) -> bool {
     }
 }
 
+/// The US states and the District of Columbia with the CQ zone each lies in.
+const US_STATE_ZONES: [(&str, u8); 51] = [
+    ("AK", 1),
+    ("AL", 4),
+    ("AR", 4),
+    ("AZ", 3),
+    ("CA", 3),
+    ("CO", 4),
+    ("CT", 5),
+    ("DC", 5),
+    ("DE", 5),
+    ("FL", 5),
+    ("GA", 5),
+    ("HI", 31),
+    ("IA", 4),
+    ("ID", 3),
+    ("IL", 4),
+    ("IN", 4),
+    ("KS", 4),
+    ("KY", 4),
+    ("LA", 4),
+    ("MA", 5),
+    ("MD", 5),
+    ("ME", 5),
+    ("MI", 4),
+    ("MN", 4),
+    ("MO", 4),
+    ("MS", 4),
+    ("MT", 4),
+    ("NC", 5),
+    ("ND", 4),
+    ("NE", 4),
+    ("NH", 5),
+    ("NJ", 5),
+    ("NM", 4),
+    ("NV", 3),
+    ("NY", 5),
+    ("OH", 4),
+    ("OK", 4),
+    ("OR", 3),
+    ("PA", 5),
+    ("RI", 5),
+    ("SC", 5),
+    ("SD", 4),
+    ("TN", 4),
+    ("TX", 4),
+    ("UT", 3),
+    ("VA", 5),
+    ("VT", 5),
+    ("WA", 3),
+    ("WI", 4),
+    ("WV", 5),
+    ("WY", 4),
+];
+
+/// The state a United States call names after itself, with the state's CQ zone: `W1AW/5AR` is W1AW
+/// in Arkansas, as the ARRL signs its W1AW stations in the states. One digit and a state's two
+/// letters, and only after a call the country file places in the United States: after any other
+/// call the same letters are read as a country, as they always were. No prefix in the country file
+/// is a digit and a state, so this takes no country's.
+fn us_area_and_state(up: &str) -> Option<(&'static str, u8)> {
+    let (call, place) = without_operating_suffixes(up).rsplit_once('/')?;
+    let code = place.strip_prefix(|c: char| c.is_ascii_digit())?;
+    let &(state, zone) = US_STATE_ZONES.iter().find(|(s, _)| *s == code)?;
+    if call.contains('/') {
+        return None;
+    }
+    let r = resolver();
+    let &(i, _) = r
+        .exact
+        .get(call)
+        .or_else(|| r.prefixes.get(matched_prefix(r, call)?))?;
+    (r.entities[i as usize].name == "United States").then_some((state, zone))
+}
+
+/// The state a call says its station is in: `W1AW/5AR` is in `AR`. `None` for every call that
+/// names none, and where the country file's own entry for the very call puts it elsewhere.
+pub fn state_in_call(call: &str) -> Option<&'static str> {
+    let (state, _) = us_area_and_state(&spelled(call))?;
+    let entity = resolve(call)?.entity;
+    let placed = state_for_entity(entity);
+    (placed == Some(state) || (placed.is_none() && entity == "United States")).then_some(state)
+}
+
 /// Is this the call of a maritime or aeronautical mobile (`/MM`, `/AM`)? Its station is in no
 /// DXCC entity (the ARRL's DXCC rule 8), so [`resolve`] places it nowhere, even where the country
 /// file lists the very call.
@@ -576,6 +667,8 @@ pub fn resolve(call: &str) -> Option<DxccInfo> {
     // Longest-prefix on the base call.
     let prefix = matched_prefix(r, base_call(&full))?;
     let &(i, zone) = r.prefixes.get(prefix)?;
+    // A state the call names is in one CQ zone, whatever zone the call's own prefix is in.
+    let zone = us_area_and_state(&full).map(|(_, z)| z).or(zone);
     Some(info(r, i, zone))
 }
 
@@ -2075,5 +2168,149 @@ mod portable_calls {
         }
         assert!(agree > 1000, "only {agree} agree");
         assert!(differ * 20 < agree, "{differ} differ, {agree} agree");
+    }
+
+    /// Every state with its DXCC entity and its CQ zone, as the ARRL and CQ list them.
+    const STATES: [(&str, &str, u8); 51] = [
+        ("AL", "United States", 4),
+        ("AK", "Alaska", 1),
+        ("AZ", "United States", 3),
+        ("AR", "United States", 4),
+        ("CA", "United States", 3),
+        ("CO", "United States", 4),
+        ("CT", "United States", 5),
+        ("DE", "United States", 5),
+        ("DC", "United States", 5),
+        ("FL", "United States", 5),
+        ("GA", "United States", 5),
+        ("HI", "Hawaii", 31),
+        ("ID", "United States", 3),
+        ("IL", "United States", 4),
+        ("IN", "United States", 4),
+        ("IA", "United States", 4),
+        ("KS", "United States", 4),
+        ("KY", "United States", 4),
+        ("LA", "United States", 4),
+        ("ME", "United States", 5),
+        ("MD", "United States", 5),
+        ("MA", "United States", 5),
+        ("MI", "United States", 4),
+        ("MN", "United States", 4),
+        ("MS", "United States", 4),
+        ("MO", "United States", 4),
+        ("MT", "United States", 4),
+        ("NE", "United States", 4),
+        ("NV", "United States", 3),
+        ("NH", "United States", 5),
+        ("NJ", "United States", 5),
+        ("NM", "United States", 4),
+        ("NY", "United States", 5),
+        ("NC", "United States", 5),
+        ("ND", "United States", 4),
+        ("OH", "United States", 4),
+        ("OK", "United States", 4),
+        ("OR", "United States", 3),
+        ("PA", "United States", 5),
+        ("RI", "United States", 5),
+        ("SC", "United States", 5),
+        ("SD", "United States", 4),
+        ("TN", "United States", 4),
+        ("TX", "United States", 4),
+        ("UT", "United States", 3),
+        ("VT", "United States", 5),
+        ("VA", "United States", 5),
+        ("WA", "United States", 3),
+        ("WV", "United States", 5),
+        ("WI", "United States", 4),
+        ("WY", "United States", 4),
+    ];
+
+    /// A US call followed by a call area's digit and a state is that call operating in that state
+    /// (`W1AW/5AR`), for every digit and state. Read as a country the suffix is Libya (`5A`),
+    /// Botswana (`8O`), the Philippines (`4G`) or nothing at all (`2NJ`).
+    #[test]
+    fn a_us_call_with_an_area_and_a_state_is_in_that_state() {
+        let mut wrong = Vec::new();
+        for (state, entity, zone) in STATES {
+            for area in 0..=9 {
+                for base in ["W1AW", "K2A", "K250A", "N0AX", "AA7BQ", "KG4ABC", "KD9TAW"] {
+                    let call = format!("{base}/{area}{state}");
+                    let at = resolve(&call).map(|d| (d.entity, d.cq_zone));
+                    if at != Some((entity, zone)) || state_in_call(&call) != Some(state) {
+                        wrong.push(format!("{call}: {at:?} {:?}", state_in_call(&call)));
+                    }
+                }
+            }
+        }
+        assert!(
+            wrong.is_empty(),
+            "{} wrong, first {:?}",
+            wrong.len(),
+            &wrong[..wrong.len().min(8)]
+        );
+        // As decoded, as typed, and with an operating suffix of its own.
+        for call in ["<W1AW/5AR>", "w1aw/5ar", "W1AW/5AR/P", "W1AW/5AR/QRP"] {
+            assert_eq!(entity(call), Some("United States"), "{call}");
+            assert_eq!(state_in_call(call), Some("AR"), "{call}");
+        }
+    }
+
+    /// Only that shape, only after a United States call, and the country file's own entry for the
+    /// very call wins.
+    #[test]
+    fn nothing_but_a_us_call_with_an_area_and_a_state_names_a_state() {
+        for (call, want) in [
+            ("W1AW", Some("United States")),
+            ("W1AW/5", Some("United States")),
+            ("W1AW/90", Some("United States")),
+            ("W1AW/KH6", Some("Hawaii")),
+            ("W1AW/KL7", Some("Alaska")),
+            ("W1AW/KP4", Some("Puerto Rico")),
+            ("W1AW/PR", Some("Puerto Rico")),
+            ("W1AW/VE3", Some("Canada")),
+            ("W1AW/VP9", Some("Bermuda")),
+            ("W1AW/P", Some("United States")),
+            ("W1AW/QRP", Some("United States")),
+            ("W1AW/5AR/MM", None),
+            ("5A/W1AW", Some("Libya")),
+            ("F/W1AW", Some("France")),
+            ("W1AW/5A", Some("Libya")),
+            ("W1AW/5A1", Some("Libya")),
+            ("W1AW/5H3", Some("Tanzania")),
+            ("W1AW/9M2", Some("West Malaysia")),
+            ("W1AW/3C0", Some("Annobon Island")),
+            ("G3ABC/5AR", Some("Libya")),
+            ("VE3ABC/8OH", Some("Botswana")),
+            ("KP4ABC/5AR", Some("Libya")),
+            ("KL7AA/7WA", Some("Algeria")),
+            ("GM3WUX/2ZE", Some("Scotland")),
+        ] {
+            assert_eq!(entity(call), want, "{call}");
+            assert_eq!(state_in_call(call), None, "{call}");
+        }
+        let r = resolver();
+        for (call, &(i, zone)) in &r.exact {
+            if !at_sea_or_in_air(call) {
+                assert_eq!(resolve(call), Some(info(r, i, zone)), "{call}");
+            }
+        }
+        // No prefix the file gives any country is a digit and a state, so the shape takes none.
+        for prefix in r.prefixes.keys() {
+            assert_eq!(
+                us_area_and_state(&format!("W1AW/{prefix}")),
+                None,
+                "{prefix}"
+            );
+        }
+    }
+
+    /// The log check can call such a contact misfiled where it was logged under the country its
+    /// suffix looked like.
+    #[test]
+    fn the_country_the_suffix_looked_like_is_a_mistake_the_check_can_name() {
+        for (call, logged) in [("W1AW/5AR", 436), ("W1AW/8OH", 402), ("W1AW/4GA", 375)] {
+            assert!(prefix_decides(call, logged), "{call} logged as {logged}");
+        }
+        assert!(!prefix_decides("W1AW/5A", 436));
     }
 }

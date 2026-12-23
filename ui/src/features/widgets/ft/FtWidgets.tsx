@@ -16,7 +16,7 @@
 //     row or a send: those are the frame's strip and dock, and have no widget id.
 //   · A SELECT GOES TO THE BUS. A roster or Stations row's single click selects the station on the
 //     widgets' selection bus (the card and the stats follow it), never App's active peer; a decode's
-//     single click fills the dock's DX call, as WSJT-X does, through the frame.
+//     single click goes to the frame, which fills the dock's DX call and selects the station there too (#735).
 import { memo, useMemo, useState, useSyncExternalStore } from 'react'
 import { t } from '../../../i18n'
 import { useLocale } from '../../../i18n/useLocale'
@@ -28,13 +28,12 @@ import { WSPR_WATERFALL_WINDOW } from '../../../waterfall'
 import { ftOverlay } from '../../../spectrum/overlays'
 import { FT_PALETTE_SCOPE } from '../../../waterfallPalette'
 import { surfaceGet, surfaceSet } from '../../windowScope'
-import { useBoardItemEmpty } from '../../boards/boardItemEmpty'
 import { useRadioFrameCall } from '../radio/radioFrame'
 import { buildHighlightMap, OperateDecodes } from '../../../components/OperateDecodes'
 import { DEFAULT_ROSTER_SORT, OperateRoster, type RosterSort } from '../../../components/OperateRoster'
 import { StationList, type StationFilter } from '../../../components/StationList'
 import { OperateRecall } from '../../../components/OperateRecall'
-import { recallCardClass } from '../../../components/RecallPanel'
+import { RecallIdle } from '../../../components/RecallPanel'
 import { CallStatsFrame } from '../../../components/CallStatsPane'
 import { RecentQsosFrame } from '../../../components/RecentQsosPane'
 import { TxMetersPane } from '../../../components/TxMeters'
@@ -305,40 +304,37 @@ export const StationsWidget = memo(function StationsWidget(_: CockpitWidgetProps
 }, quietlyEqual)
 
 /** The station the card and the stats are about: on a Phone or CW board the call in the frame's log form (#598);
- *  else the one selected on the bus, else the one worked. */
+ *  else the one selected on the bus, else the one worked (a contest's own: a contest has no `qso`). */
 function useCardCall(): string | null {
   const { station } = useWidgetSelection()
   const qso = useFtQso()
+  const contest = useFtLog()?.fieldDay
   const logged = useRadioFrameCall()
-  return logged || station || qso?.dxcall || null
+  return logged || station || qso?.dxcall || contest?.dxcall || null
 }
 
 /** The callsign card's key where a board draws it as ONE LINE (FT's board over the roster at md, ftBoards
  *  `withExtras`): the card reads its instance, so the board, not the width alone, says which form it is. */
 export const CARD_LINE_KEY = 'recallLine'
 
-/** The callsign card. */
+/** The callsign card. IT KEEPS ITS PLACE: one height on a board, whoever it is about and with nobody picked
+ *  (`cockpit-recall-hold`, cockpit-panes.css; the line its own), so no list moves when it fills or empties. It comes
+ *  and goes with no click (a CQ takes a caller, a contact ends), and while it took room only when filled, a
+ *  double-click begun just after worked the station that had slid under the pointer (the cardplace probe). Its ✕ is the
+ *  one way it gives the room back. */
 export function CallsignCardWidget({ instance }: CockpitWidgetProps) {
   const r = useFtRoster()
   const radio = useFtRadio()
   const log = useFtLog()
   const frame = useFtFrame()
+  const typed = useRadioFrameCall() !== undefined
   const call = useCardCall()
   // One line where the board puts it as one (over the roster at the 1366-class width, ftBoards `CARD_LINE_KEY`), its
   // whole self behind its ⤢; everywhere else it is whole.
   const line = instance.endsWith(`.${CARD_LINE_KEY}`)
-  // The whole card draws nothing without a station, and says so to its board, which closes up round it outside edit
-  // mode and gives it its cap's room in edit mode (features/boards/boardItemEmpty, #596 #598). The line is never empty.
-  useBoardItemEmpty(!line && (!r || !radio || !log || !call))
-  if (!r || !radio || !log) return null
-  // The line holds its place with nobody picked: drawn only once a row's click picked a station, it pushed the roster
-  // under it down by its own height between the two clicks of a double-click (the rosterdbl probe).
-  if (!call)
-    return line ? (
-      <div className={`${recallCardClass(true, true, true)} recall-rail recall-line`} aria-hidden="true">
-        <div className="recall-head" />
-      </div>
-    ) : null
+  // Nobody: no call, or one the card draws nothing for (an unresolved hash, a call half typed).
+  if (!r || !radio || !log || !call || lookupCall(call).length < 3)
+    return <RecallIdle line={line} hint={typed ? t('recall.idle.typed') : t('recall.idle.picked')} paneTitle={t('operate.panel.recall')} {...frame.paneClose?.('recall')} />
   const snap = {
     stations: r.stations,
     radio,
