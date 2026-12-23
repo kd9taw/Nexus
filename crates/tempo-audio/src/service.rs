@@ -6588,6 +6588,9 @@ struct RadioLoop {
     sat_pass_engaged: bool,
     /// Last `t` poll (ms); 0.0 forces an immediate first read on going idle.
     last_ptt_poll: f64,
+    /// This radio has been asked for its PTT since the last handoff: until then `rig_keyed` is the
+    /// other radio's.
+    ptt_asked: bool,
     /// Until when the `t` poll watches for a key this loop let go of reaching the radio after its
     /// release ([`KEY_WATCH`]).
     key_watch_until: Option<Instant>,
@@ -7280,6 +7283,7 @@ impl RadioLoop {
             test_sat_inferred_keyed: false,
             sat_pass_engaged: false,
             last_ptt_poll: 0.0,
+            ptt_asked: false,
             key_watch_until: None,
             tx_meter_idx: 0,
             tx_meter_fast: false,
@@ -7754,6 +7758,23 @@ impl RadioLoop {
         } else {
             REFUSED_SPLIT_STILL_ON.to_string()
         })
+    }
+
+    /// ⛔ This radio may still be in split (`Engine::split_unknown`: back on one left in split, or one
+    /// that did not confirm split off), and is to be asked first whether it is transmitting, or has
+    /// said it is. Its split off then waits, in the engine, with every key of Nexus's still refused:
+    /// sent now it would move the voice at the radio's own microphone from the split onto the
+    /// receive frequency. A radio that cannot say, or whose link is down, is not waited for; a
+    /// split pressed on goes out as ever, and ends a wait on a PTT answer that is stuck.
+    fn split_off_waits_for_the_mic(&mut self, eng: &Engine) -> bool {
+        if !eng.split_unknown() || eng.split_on_waiting() || self.cat_ok == Some(false) {
+            return false;
+        }
+        if !self.ptt_asked {
+            self.last_ptt_poll = 0.0; // asked this tick
+            return true;
+        }
+        self.rig_keyed
     }
 
     /// Which kind of CAT link the radio is on, for `crate::txextras` and the COMP write's pace.
@@ -12108,6 +12129,8 @@ impl RadioLoop {
         self.split_written_unread = None;
         // The old radio's split off owed; the engine sends the new one `S 0`.
         self.refused_split_off_at = None;
+        // Of the new one's PTT nothing is known yet.
+        self.ptt_asked = false;
         // Another connection: judged afresh (`judge_data_word`), by the next tick's engine lock,
         // before it works out the mode word.
         self.link_judgement_stale = true;
@@ -12851,6 +12874,7 @@ impl RadioLoop {
                         && !self.radio_keyed_at_the_radio()
                         && !cat_hold
                         && !self.cat_hold_active
+                        && !self.split_off_waits_for_the_mic(&eng)
                     {
                         eng.take_split_request()
                     } else {
@@ -12899,7 +12923,13 @@ impl RadioLoop {
                 (self.split_written_unread.is_some() && self.split_unread_missed)
                     .then(|| SPLIT_WRITTEN_UNREAD.1.to_string())
             } else if self.rig_keyed {
-                Some(retune_held_on_the_ptt_read(self.last_dial))
+                // With its split unknown no key goes on any frequency: going back is no way out.
+                let unknown = engine_lock(engine).split_unknown();
+                Some(retune_held_on_the_ptt_read(if unknown {
+                    0
+                } else {
+                    self.last_dial
+                }))
             } else {
                 Some(RETUNE_HELD.1.to_string())
             };
@@ -20565,6 +20595,7 @@ impl RadioLoop {
                 };
                 if now - self.last_ptt_poll >= interval {
                     self.last_ptt_poll = now;
+                    self.ptt_asked = true;
                     let remote_read = self.remote_read(engine);
                     let ptt_read = rig.read_ptt();
                     // ⛔ A KEY THIS LOOP LET GO OF, ON THE AIR AFTER ITS RELEASE. Inside the watch

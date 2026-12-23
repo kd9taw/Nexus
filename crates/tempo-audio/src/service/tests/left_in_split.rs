@@ -39,6 +39,8 @@ struct Radio {
     dead: bool,
     /// Each key: where it went out, and whether in split.
     keys: Vec<(u64, bool)>,
+    /// Every split off that came while its own microphone was keyed.
+    off_under_mic: usize,
     /// Every split, TX dial, dial and PTT line.
     wire: Vec<String>,
 }
@@ -65,12 +67,15 @@ impl Radio {
                 let at = if self.split { self.vfo_b } else { self.vfo_a };
                 self.keys.push((at, self.split));
             }
-            _ if line.starts_with("S 0") => match self.off {
-                SplitOff::Taken => self.split = false,
-                SplitOff::Refused => return Some("RPRT -9\n".into()),
-                SplitOff::NoCommand => return Some("RPRT -11\n".into()),
-                SplitOff::Silent => return None,
-            },
+            _ if line.starts_with("S 0") => {
+                self.off_under_mic += usize::from(self.mic);
+                match self.off {
+                    SplitOff::Taken => self.split = false,
+                    SplitOff::Refused => return Some("RPRT -9\n".into()),
+                    SplitOff::NoCommand => return Some("RPRT -11\n".into()),
+                    SplitOff::Silent => return None,
+                }
+            }
             _ if line.starts_with("S 1") => self.split = true,
             _ if line.starts_with("F ") => self.vfo_a = line[2..].parse().unwrap(),
             _ if line.starts_with("I ") => self.vfo_b = line[2..].parse().unwrap(),
@@ -493,6 +498,17 @@ fn a_radio_never_in_split_that_refuses_split_off_is_free_on_the_next_return() {
     s.to(s.b_id);
     s.run(2_000.0);
     assert!(!s.engine.lock().unwrap().split_unknown());
+
+    // Put in split since, and its split off refused: now it is one left in split.
+    s.split(Some(7.230));
+    s.run(500.0);
+    s.split(None);
+    s.run(500.0);
+    s.to(0);
+    s.run(2_000.0);
+    s.to(s.b_id);
+    s.run(2_000.0);
+    assert!(!s.allowed(), "still in split, and not said to be out of it");
 }
 
 /// ⛔ The IC-9700 left in SATELLITE MODE, its uplink on the Sub: the same fault by the same road.
@@ -546,4 +562,86 @@ fn a_radio_added_with_a_removed_ones_id_is_not_held_for_its_split() {
     assert_eq!(e.add_radio(), removed, "premise: the id is used again");
     e.set_active_radio(removed);
     assert!(!e.split_unknown());
+}
+
+/// ⛔ Radio A keyed at its OWN microphone, in the split it was left in, as the operator comes back
+/// to it: split off now would move that voice from the split onto the receive frequency. Nexus asks
+/// the radio first, keys nothing meanwhile, and sends it once the radio has unkeyed.
+#[test]
+fn split_off_on_the_way_back_waits_for_the_radios_own_microphone() {
+    let mut s = Station::a_left_in_split();
+    s.a.lock().unwrap().mic = true;
+    s.to(0);
+    s.run(5_000.0);
+    assert_eq!(s.over(), None, "no key of Nexus's meanwhile");
+    let said = s.state.hold_line.clone().expect("the operator is told");
+    assert!(said.starts_with("Waiting for the radio"), "{said}");
+    assert!(
+        !said.contains("go back to"),
+        "no way out that is none: {said}"
+    );
+    {
+        let a = s.a.lock().unwrap();
+        assert_eq!(
+            (a.off_under_mic, a.split),
+            (0, true),
+            "the over goes on in split"
+        );
+    }
+    s.a.lock().unwrap().mic = false;
+    s.run(RIG_PTT_POLL_MS + 200.0);
+    assert_eq!(s.over(), on_the_dial(14_250_000));
+}
+
+/// A frequency picked during that wait is the one the radio is on after it, with split off: the
+/// request waits in the engine, and nothing older than the pick is sent.
+#[test]
+fn a_frequency_picked_during_the_wait_is_where_the_next_ptt_goes() {
+    let mut s = Station::a_left_in_split();
+    s.a.lock().unwrap().mic = true;
+    s.to(0);
+    s.run(2_000.0);
+    s.split(Some(14.300));
+    s.dial(14.260);
+    s.run(2_000.0);
+    s.a.lock().unwrap().mic = false;
+    s.run(RIG_PTT_POLL_MS + 500.0);
+    assert_eq!(s.over(), on_the_dial(14_260_000));
+}
+
+/// A radio that cannot report its PTT is not waited for, and neither is one because of what the
+/// OTHER radio's last read said: split off goes out as soon as the radio itself has been asked.
+#[test]
+fn only_the_radios_own_answer_makes_the_split_off_wait() {
+    for no_ptt_read in [false, true] {
+        let mut s = Station::a_left_in_split();
+        s.a.lock().unwrap().no_ptt_read = no_ptt_read;
+        s.to(0);
+        s.run(100.0);
+        assert!(!s.a.lock().unwrap().split, "no PTT read {no_ptt_read}");
+        assert!(s.allowed(), "no PTT read {no_ptt_read}");
+    }
+    let mut s = Station::a_left_in_split();
+    s.b.lock().unwrap().mic = true;
+    s.run(2_000.0);
+    assert!(s.state.rig_keyed, "premise: B reads keyed");
+    s.to(0);
+    s.run(100.0);
+    assert!(s.allowed(), "B's microphone says nothing of A");
+}
+
+/// A PTT read stuck at "transmitting" is no hold for ever: SPLIT on and off ends it.
+#[test]
+fn split_pressed_on_and_off_ends_the_wait_on_a_stuck_ptt_read() {
+    let mut s = Station::a_left_in_split();
+    s.a.lock().unwrap().mic = true;
+    s.to(0);
+    s.run(3_000.0);
+    assert!(!s.allowed(), "premise: waiting");
+    s.split(Some(14.270));
+    s.run(500.0);
+    s.split(None);
+    s.run(500.0);
+    assert!(!s.a.lock().unwrap().split);
+    assert!(s.allowed());
 }
