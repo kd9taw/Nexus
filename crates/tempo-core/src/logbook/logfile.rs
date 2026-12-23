@@ -182,7 +182,6 @@ fn file_ids(shared: &Shared) -> MutexGuard<'_, HashSet<RecordId>> {
 
 /// The lane's thread and the handle onto it.
 pub struct LogFileWriter {
-    path: PathBuf,
     tx: Option<mpsc::Sender<Msg>>,
     shared: Arc<Shared>,
     handle: Option<std::thread::JoinHandle<()>>,
@@ -217,13 +216,11 @@ impl LogFileWriter {
             file_ids: Mutex::new(HashSet::new()),
         });
         let lane = Arc::clone(&shared);
-        let file = path.clone();
         let handle = std::thread::Builder::new()
             .name("nexus-log-file".into())
-            .spawn(move || run(file, source, rx, lane, retry))
+            .spawn(move || run(path, source, rx, lane, retry))
             .ok();
         LogFileWriter {
-            path,
             tx: Some(tx),
             shared,
             handle,

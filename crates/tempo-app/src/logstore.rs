@@ -7683,7 +7683,7 @@ pub(crate) mod tests {
                     }
                     let lane = {
                         let mut e = engine_try_lock(&engine).expect("free during the look");
-                        let _ = e.log_qso(qso("K9MINE", 1_788_500_000));
+                        e.log_qso(qso("K9MINE", 1_788_500_000));
                         lane_of(e.station_mut())
                     };
                     assert!(!lane.flush(DURABLE_WAIT).pending(), "premise: written");
