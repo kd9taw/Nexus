@@ -170,7 +170,8 @@ fn left_out_the_rest_goes_and_they_stay_owed() {
         assert_eq!(sent_mark(&engine, call), None, "{call} not marked");
     }
     assert!(!files[0].contains("K2DEF"), "{}", files[0]);
-    let owed = tempo_app::station::lotw_unsent_ids(&engine_lock(&engine).log_rows()).unwrap();
+    let rows = engine_lock(&engine).log_rows();
+    let owed = tempo_app::station::lotw_unsent_ids(&rows).unwrap();
     assert_eq!(owed, ids(&engine, &NONE), "offered again");
 
     // With nothing else to send, TQSL does not run.
