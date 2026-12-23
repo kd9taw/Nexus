@@ -1155,17 +1155,16 @@ impl LogStore {
             .filter(|f| f.resends > 0 && !f.ticket.is_resolved())
             .count();
         // On the 1.13 path, the changes `log.adi` would not take: they wait the same way.
-        let file = self.lane.as_ref().map(|l| l.status());
-        let file = file.filter(|st| st.pending() && st.last_error.is_some());
-        let retrying =
-            (held.retryable + resending).max(file.as_ref().map_or(0, |st| st.owed() as usize));
+        let lane = self.lane.as_ref().map(|l| l.status());
+        let file = lane.and_then(|st| Some((st.owed() as usize, st.trouble()?)));
+        let retrying = (held.retryable + resending).max(file.as_ref().map_or(0, |(owed, _)| *owed));
         (retrying + held.refused > 0).then(|| crate::dto::LogSaveTrouble {
             retrying: retrying as u32,
             held: held.refused as u32,
             reason: held
                 .retry_reason
                 .or(held.reason)
-                .or_else(|| file.and_then(|st| st.last_error))
+                .or_else(|| file.map(|(_, why)| why))
                 .or_else(|| self.last_refusal.clone())
                 .unwrap_or_default(),
         })

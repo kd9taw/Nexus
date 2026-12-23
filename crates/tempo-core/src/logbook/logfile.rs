@@ -113,6 +113,10 @@ const BEHIND_POLL: Duration = Duration::from_millis(20);
 /// ([`LogFileWriter::keep_waiting_in`]). At once when a write has failed.
 const KEEP_AFTER: Duration = Duration::from_secs(1);
 
+/// How long a change may be on its way to the file before the operator is told that it is not saved
+/// ([`Status::trouble`]).
+const LATE: Duration = Duration::from_secs(20);
+
 /// What the lane has done, for the station, a waiting command and the quit.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Status {
@@ -133,6 +137,12 @@ pub struct Status {
     pub known: Option<FileStamp>,
     /// Why the last write failed, while none has succeeded since.
     pub last_error: Option<String>,
+    /// Since when a change has been on its way with none reaching the file.
+    pub owing_since: Option<Instant>,
+    /// Whether contacts on their way are kept on this computer ([`LogFileWriter::keep_waiting_in`]).
+    pub keeps: bool,
+    /// The change up to which that has been done, or was tried and failed.
+    pub kept: u64,
 }
 
 impl Status {
@@ -144,6 +154,17 @@ impl Status {
     /// How many.
     pub fn owed(&self) -> u64 {
         self.sent.saturating_sub(self.done)
+    }
+
+    /// Why a change is still not in the file, for the operator: a write failed, or it has been on its
+    /// way for longer than any write should take ([`LATE`]), as on a share that hangs. None while
+    /// nothing is owed, or only for a moment.
+    pub fn trouble(&self) -> Option<String> {
+        let waited = self.owing_since?.elapsed();
+        match &self.last_error {
+            Some(e) => Some(e.clone()),
+            None => (waited >= LATE).then(|| why_not(self, waited)),
+        }
     }
 }
 
@@ -309,7 +330,10 @@ impl LogFileWriter {
             .name("nexus-log-waiting".into())
             .spawn(move || keep_waiting(&shared, &*source, Waiting::new(dir)))
         {
-            Ok(thread) => *keeper = Some(thread),
+            Ok(thread) => {
+                *keeper = Some(thread);
+                lock(&self.shared).keeps = true;
+            }
             Err(e) => crate::applog::error(
                 "logbook",
                 &format!("contacts on their way to log.adi are kept in memory only: {e}"),
@@ -332,6 +356,9 @@ impl LogFileWriter {
         self.shared.rev.fetch_max(rev, Ordering::SeqCst);
         // Heard by the keeping thread.
         self.shared.changed.notify_all();
+        if !st.pending() {
+            st.owing_since = Some(Instant::now());
+        }
         st.sent += 1;
         let n = st.sent;
         if let Some(tx) = &self.tx {
@@ -400,8 +427,9 @@ impl LogFileWriter {
     }
 
     /// [`Self::wait_written`] for a command: it answers as soon as a write the change needs has
-    /// failed, as 1.13's append and save reported a failure at once. The lane keeps trying all
-    /// the same, and the change is in the file once the disk takes it. ⚠️ It waits: never call
+    /// failed, as 1.13's append and save reported a failure at once, and the contact is kept on this
+    /// computer. The lane keeps trying all the same, and the change is in the file once the disk
+    /// takes it. ⚠️ It waits: never call
     /// it holding a lock.
     pub fn wait_saved(&self, n: u64, deadline: Duration) -> Result<(), String> {
         self.wait(n, deadline, true)
@@ -416,7 +444,8 @@ impl LogFileWriter {
                 return Ok(());
             }
             // The lane works in order, so the write it last failed is one this change waits on.
-            if let Some(why) = st.last_error.as_ref().filter(|_| fail_fast) {
+            let kept = !st.keeps || st.kept >= n;
+            if let Some(why) = st.last_error.as_ref().filter(|_| fail_fast && kept) {
                 return Err(why.clone());
             }
             let left = until.saturating_duration_since(Instant::now());
@@ -521,6 +550,8 @@ fn keep_waiting(shared: &Shared, source: &dyn MirrorSource, mut kept: Waiting) {
             drop(st);
             let rev = shared.rev.load(Ordering::SeqCst);
             let made = say_kept(keep_now(shared, source, rev, &mut kept));
+            lock(shared).kept = at.0;
+            shared.changed.notify_all();
             if ended {
                 return;
             }
@@ -635,6 +666,7 @@ impl Lane {
         let mut st = self.status();
         st.done += k;
         st.last_error = None;
+        st.owing_since = st.pending().then(Instant::now);
         drop(st);
         self.shared.changed.notify_all();
     }
@@ -1731,7 +1763,7 @@ mod tests {
             held.set(&all);
             w.append(2, all[2..].to_vec());
             assert!(w.wait_saved(2, Duration::from_secs(30)).is_err());
-            assert!(soon(|| kept(&keeps) == ["K2ABC"]), "{:?}", kept(&keeps));
+            assert_eq!(kept(&keeps), ["K2ABC"], "kept before the command answers");
             w.rewrite(3);
             assert!(w.wait_written(3, Duration::from_millis(300)).is_err());
             let there = std::fs::read_dir(&d.0).map_or(0, |f| f.count());
@@ -1846,6 +1878,36 @@ mod tests {
         assert!(waits && done == 1, "kept while the lane was held");
         assert_eq!(calls(&d), ["K0ABC", "K1ABC", "K2ABC"]);
         assert!(soon(|| kept(&keeps).is_empty()));
+    }
+
+    /// The operator is told of a change that is not in the file once a write failed, or once it has
+    /// waited for longer than a write takes; not of one on its way for a moment.
+    #[test]
+    fn a_change_that_waits_too_long_is_told_of() {
+        let long_ago = Instant::now().checked_sub(LATE);
+        let late = |owing_since, last_error: Option<&str>| {
+            let st = Status {
+                sent: 1,
+                owing_since,
+                last_error: last_error.map(str::to_string),
+                ..Status::default()
+            };
+            st.trouble()
+        };
+        assert_eq!(late(None, None), None, "nothing owed");
+        assert_eq!(late(Some(Instant::now()), None), None, "a moment");
+        assert_eq!(late(Some(Instant::now()), Some("no")), Some("no".into()));
+        assert!(late(long_ago, None).is_some(), "a share that hangs");
+
+        let d = Dir::new("late");
+        let held = Arc::new(Held::default());
+        let all = rows(&d, 2);
+        let (w, _keeps) = lane_with(&d, &held, &all, 1);
+        assert_eq!(w.status().owing_since, None);
+        let _away = unmount(&d);
+        w.append(2, all[1..].to_vec());
+        assert!(w.status().owing_since.is_some());
+        assert!(soon(|| w.status().trouble().is_some()));
     }
 
     /// An older file put in the place of the log's is not the whole log until it is written again.

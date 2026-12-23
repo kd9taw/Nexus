@@ -1575,6 +1575,178 @@ fn a_share_that_returns_gets_what_was_logged_and_changed_meanwhile() {
     assert!(soon(|| waits() == 0), "nothing is kept for later");
 }
 
+/// `make` a change while the share is away: the screen says it is not saved, and goes on saying so,
+/// `log.adi` does not have it, as `has` tells, and has it, by itself, once the share is back.
+fn made_while_away(
+    (at, away, s): (PathBuf, PathBuf, Session),
+    make: impl FnOnce(&Session) -> tempo_app::logstore::Durability,
+    has: impl Fn(&str) -> bool,
+) {
+    let text = |f: &Path| std::fs::read_to_string(f.join(LOG_FILE_NAME)).unwrap_or_default();
+    let trouble = || crate::engine_lock(&s.e).snapshot().log_save_trouble;
+    assert_eq!(trouble(), None, "control");
+    drops(&at, &away);
+    let made = make(&s);
+    assert!(made.wait(std::time::Duration::from_secs(20)).is_err());
+    assert!(soon(|| trouble().is_some_and(|t| t.retrying > 0)));
+    std::thread::sleep(std::time::Duration::from_millis(1_500));
+    assert!(trouble().is_some(), "for as long as it waits");
+    assert!(!has(&text(&away)), "control: not in the station's log yet");
+    returns(&at, &away);
+    assert!(soon(|| has(&text(&at))), "in it once the share is back");
+    assert!(soon(|| trouble().is_none()));
+}
+
+fn row_id(at: &Path, n: usize) -> RecordId {
+    file_ids(&at.join(LOG_FILE_NAME)).unwrap()[n]
+}
+
+/// Set the comment of the contact `id`, as the Logbook's editor does.
+fn comment(s: &Session, id: RecordId, text: &str) -> tempo_app::logstore::Durability {
+    let (made, d) = tempo_app::logwrite::change_row(
+        &s.e,
+        id,
+        "edit_qso",
+        |_, row| {
+            let mut rec = tempo_core::logbook::QsoRecord::clone(row);
+            rec.comment = Some(text.into());
+            let rec = Box::new(rec);
+            Ok(tempo_app::station::ops_on(row, &[LogOp::Edit { id, rec }]))
+        },
+        |_, _| (),
+    );
+    assert!(matches!(made, Ok(Ok(Some(())))), "control: edited");
+    d
+}
+
+/// ⛔ Nexus is closed while an edit and a contact wait for the share: the quit does not end before the
+/// operator says to go without them. The next start then brings the contact in; the edit was in
+/// memory alone, and is gone.
+#[test]
+fn a_quit_while_the_share_is_away_asks_first() {
+    use crate::quit::{save_the_logbook, Choice, Notice, Outcome};
+    let (at, away, s) = on_a_share("quit");
+    drops(&at, &away);
+    drop(comment(&s, row_id(&away, 3), "edited while away"));
+    assert!(!logged(&s, "K9ONE"));
+    let (mut told, mut asked) = (Vec::new(), 0);
+    let outcome = save_the_logbook(
+        &s.e,
+        std::time::Duration::from_millis(500),
+        false,
+        &mut |n| told.push(n),
+        &mut || {
+            asked += 1;
+            if asked == 1 {
+                Choice::KeepTrying
+            } else {
+                Choice::QuitWithout
+            }
+        },
+    );
+    assert_eq!((asked, outcome), (2, Outcome::QuitWithout { unsaved: 2 }));
+    assert!(told.iter().any(|n| matches!(n, Notice::Failed(_))));
+    drop(s);
+    returns(&at, &away);
+    let s = Session::in_a_file(&at);
+    bring_in_waiting(&s.e, &base());
+    let calls = in_the_file(&at);
+    assert_eq!(calls.iter().filter(|c| *c == "K9ONE").count(), 1);
+    let text = std::fs::read_to_string(at.join(LOG_FILE_NAME)).unwrap();
+    assert!(!text.contains("edited while away"));
+}
+
+/// ⛔ An edit made while the share is away reaches the station's log, and the screen says until then
+/// that it is not saved.
+#[test]
+fn an_edit_made_while_the_share_is_away_reaches_the_log() {
+    let there = on_a_share("edit");
+    let id = row_id(&there.0, 3);
+    let edits = |s: &Session| comment(s, id, "edited while away");
+    made_while_away(there, edits, |text| {
+        text.matches("edited while away").count() == 1
+    });
+}
+
+/// ⛔ The same for an undo.
+#[test]
+fn an_undo_made_while_the_share_is_away_reaches_the_log() {
+    let there = on_a_share("undo");
+    let id = row_id(&there.0, 3);
+    comment(&there.2, id, "to be undone")
+        .wait(std::time::Duration::from_secs(20))
+        .expect("in the file");
+    let undoes = |s: &Session| {
+        let seq = tempo_app::loghistory::history_of(&s.e, id).unwrap();
+        let (undone, d) = tempo_app::loghistory::undo_entry(&s.e, seq.last().unwrap().seq);
+        assert_eq!(undone.expect("undone").changed, 1, "control");
+        d
+    };
+    made_while_away(there, undoes, |text| {
+        !text.is_empty() && !text.contains("to be undone")
+    });
+}
+
+/// ⛔ The same for the confirmations LoTW, eQSL and QRZ send.
+#[test]
+fn confirmations_fetched_while_the_share_is_away_reach_the_log() {
+    use tempo_app::logwrite::{merge_eqsl_report, merge_lotw_report, merge_qrz_report};
+    for service in ["lotw", "eqsl", "qrz"] {
+        let there = on_a_share(service);
+        let file = std::fs::read(there.0.join(LOG_FILE_NAME)).unwrap();
+        let row = &tempo_core::logbook::parse_adif(&String::from_utf8_lossy(&file))[3];
+        let yes = match service {
+            "lotw" => "<QSL_RCVD:1>Y<EOR>",
+            "eqsl" => "<EQSL_QSL_RCVD:1>Y<EOR>",
+            _ => "<APP_QRZLOG_STATUS:1>C<EOR>",
+        };
+        let before = String::from_utf8_lossy(&file).into_owned();
+        let report = tempo_core::logbook::adif_record(row).replace("<EOR>", yes);
+        let fetches = |s: &Session| {
+            let (made, d) = match service {
+                "lotw" => merge_lotw_report(&s.e, &report),
+                "eqsl" => merge_eqsl_report(&s.e, &report),
+                _ => {
+                    let (made, d) = merge_qrz_report(&s.e, &report);
+                    (made.map(|(_, summary)| summary), d)
+                }
+            };
+            assert_eq!(made.expect("merged").matched, 1, "control: {service}");
+            d
+        };
+        made_while_away(there, fetches, |text| !text.is_empty() && text != before);
+    }
+}
+
+/// ⛔ The same for the contest log's merge into the Logbook: each of its contacts, once.
+#[test]
+fn a_contest_merge_made_while_the_share_is_away_reaches_the_log() {
+    let there = on_a_share("contest");
+    {
+        let mut e = crate::engine_lock(&there.2.e);
+        let mut s = e.settings().clone();
+        s.fd_active = true;
+        s.fd_class = "3A".into();
+        s.fd_section = "WI".into();
+        s.fd_position_id = "a1b2c3d4".into();
+        e.apply_settings(s);
+        e.set_mode("fieldday-run").unwrap();
+        for call in ["K9FDA", "K9FDB"] {
+            assert!(e.fd_log_manual(call, "2A", "EMA", "CW").unwrap());
+        }
+    }
+    let merges = |s: &Session| {
+        let (made, d) = tempo_app::logwrite::fd_merge_to_general(&s.e);
+        assert_eq!(made.expect("merged").added(), 2, "control");
+        d
+    };
+    made_while_away(there, merges, |text| {
+        ["K9FDA", "K9FDB"]
+            .iter()
+            .all(|call| text.matches(call).count() == 1)
+    });
+}
+
 /// `log.adi` alone is deleted, its folder still there: the whole log is written again, never the
 /// new contact alone.
 #[test]
