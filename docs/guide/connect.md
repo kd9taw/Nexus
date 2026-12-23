@@ -172,17 +172,18 @@ countdown. The **✕** on a card closes it, on every map and in every Nexus wind
 over a restart. The closed cards become one small button with a sun and their number; press it to
 bring them all back. A card comes back by itself when there is something new:
 
-- the **flare** card for a stronger flare (a higher NOAA R level), or for any flare a day or more after
-  you closed it;
+- the **flare** card for a flare at least twice as strong as the one you closed (you closed it at X1: it
+  comes back at X2, not at X1.5; ten M1 make one X1), or for any flare a day or more after you closed it;
 - the **proton** card for a stronger event (a higher S level), or for one that comes after a day
   without any;
-- the **aurora** card for a stronger storm (a higher G level), or when there is one again after a day
-  without;
+- the **aurora** card for a stronger storm (a higher G level), or when a day has gone by without the
+  storm you closed it in;
 - the **storm watch** card for a new watch from NOAA, a higher G level, or an arrival just measured in
   the solar wind on its way to Earth.
 
-The countdown running on, or a newer reading of the same strength, does not bring a card back. If no map
-is open for a day during a long event, its proton or aurora card shows once more when you open one.
+The countdown running on, or a newer reading of about the same strength, does not bring a card back.
+If no map is open for a day during a long event, its proton or aurora card shows once more when you
+open one.
 
 **To turn the aurora off in a storm**, untick **Aurora oval** in the map's Layers panel (**Aurora
 (forecast)** on the 3D globe). In a geomagnetic storm, or with a NOAA storm watch in force, Nexus turns

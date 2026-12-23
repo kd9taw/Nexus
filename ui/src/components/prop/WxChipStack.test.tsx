@@ -145,10 +145,10 @@ describe('WxChipStack on a wide map', () => {
 // CLOSING A CARD: the X on it, the button that holds the closed ones, and the keyboard's way between the two. When a
 // closed card comes back by itself: features/wxCardsClosed.test.ts.
 describe('closing a card', () => {
-  const level = (card: 'flare' | 'pca', n: number): CardNow => ({ card, level: n })
+  const flare = (flux: number): CardNow => ({ card: 'flare', flux })
   const card = (now: CardNow, name: string) => ({ ...chip(name), now })
-  const FLARE = card(level('flare', 1), 'flare')
-  const PCA = card(level('pca', 1), 'cap')
+  const FLARE = card(flare(1e-5), 'flare')
+  const PCA = card({ card: 'pca', level: 1 }, 'cap')
   const AURORA = card({ card: 'aurora', kp: 1, watch: 0 }, 'aurora')
   const x = (name: 'flare' | 'pca' | 'aurora' | 'watch') =>
     screen.getByRole('button', { name: t('map.wx.close.aria', { card: t(`map.wx.card.${name}`) }) })
@@ -193,17 +193,56 @@ describe('closing a card', () => {
       localStorage.setItem(CLOSED_KEY, v)
       window.dispatchEvent(new StorageEvent('storage', { key: CLOSED_KEY, newValue: v }))
     })
-    elsewhere(JSON.stringify({ flare: { level: 1, at: Math.floor(Date.now() / 1000) } }))
+    elsewhere(JSON.stringify({ flare: { level: 1e-5, at: Math.floor(Date.now() / 1000) } }))
     expect(inStack(container)).toEqual(['cap'])
     elsewhere('{}')
     expect(inStack(container)).toEqual(['flare', 'cap'])
+  })
+
+  describe('storage full or refused', () => {
+    const refuse = () => vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError')
+    })
+    afterEach(() => vi.restoreAllMocks())
+
+    it('each card closed stays closed, also when the operator leaves the map and comes back', async () => {
+      const set = refuse()
+      const { container, unmount } = await mount(false, [FLARE, PCA, AURORA])
+      fireEvent.click(x('flare'))
+      fireEvent.click(x('pca'))
+      expect(set).toHaveBeenCalled()
+      expect(localStorage.getItem(CLOSED_KEY)).toBeNull()
+      expect(inStack(container)).toEqual(['aurora'])
+      unmount()
+      const again = render(<WxChipStack compact={false} chips={[FLARE, PCA, AURORA]} />)
+      expect(inStack(again.container)).toEqual(['aurora'])
+    })
+
+    it('goes by what was closed and brought back here, not by the older record, and all of it is stored once there is room', async () => {
+      const { container } = await mount(false, [FLARE, PCA, AURORA])
+      fireEvent.click(x('flare'))
+      const set = refuse()
+      fireEvent.click(closedButton(container)!)
+      fireEvent.click(x('pca'))
+      expect(inStack(container)).toEqual(['flare', 'aurora'])
+      set.mockRestore()
+      fireEvent.click(x('aurora'))
+      expect(inStack(container)).toEqual(['flare'])
+      expect(Object.keys(JSON.parse(localStorage.getItem(CLOSED_KEY)!)).sort()).toEqual(['aurora', 'pca'])
+      // And from then on another window is followed again.
+      act(() => {
+        localStorage.setItem(CLOSED_KEY, '{}')
+        window.dispatchEvent(new StorageEvent('storage', { key: CLOSED_KEY, newValue: '{}' }))
+      })
+      expect(inStack(container)).toEqual(['flare', 'cap', 'aurora'])
+    })
   })
 
   it('a stronger flare opens the closed card while the map is up, and it stays as the flare weakens', async () => {
     const { container, rerender } = await mount(false, [FLARE])
     fireEvent.click(x('flare'))
     expect(inStack(container)).toEqual([])
-    rerender(<WxChipStack compact={false} chips={[card(level('flare', 2), 'flare')]} />)
+    rerender(<WxChipStack compact={false} chips={[card(flare(2e-5), 'flare')]} />)
     expect(inStack(container)).toEqual(['flare'])
     rerender(<WxChipStack compact={false} chips={[FLARE]} />)
     expect(inStack(container)).toEqual(['flare'])

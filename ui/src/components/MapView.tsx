@@ -4549,7 +4549,7 @@ export function MapView({
                 flareFoot &&
                 xrayEff != null && {
                   key: 'flare',
-                  now: flarePreview ? undefined : { card: 'flare', level: flareRScale(xrayEff) },
+                  now: flarePreview ? undefined : { card: 'flare', flux: xrayEff },
                   node: (
                     <FlareChip
                       xrayLong={xrayEff}

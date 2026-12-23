@@ -64,7 +64,6 @@ import { clampReplay, replayFlux, replayStart, replayWindow, REPLAY_SPAN_SECS } 
 import { regionsUntil } from '../sunRegions'
 import { ReplayBar, ReplayButton } from './prop/ReplayBar'
 import {
-  flareRScale,
   subsolarPoint,
   moonAt,
   destinationPoint,
@@ -2315,7 +2314,7 @@ function Globe3DView({
             flareFoot &&
             xrayLong != null && {
               key: 'flare',
-              now: { card: 'flare', level: flareRScale(xrayLong) },
+              now: { card: 'flare', flux: xrayLong },
               node: (
                 <FlareChip
                   xrayLong={xrayLong}

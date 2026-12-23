@@ -207,15 +207,15 @@ describe('the flare chip on the 3-D globe', () => {
 })
 
 describe('closing the flare card on the 3-D globe', () => {
-  it('stays closed at the same R level and comes back at a higher one, the rings drawn all the while', async () => {
+  it('stays closed for a flare not twice as strong and comes back for one that is, the rings drawn all the while', async () => {
     const r = await mount(M5)
     const card = () => r.container.querySelector('.flare-chip')
     await act(async () => void fireEvent.click(r.container.querySelector('.wx-card-x')!))
     expect(card()).toBeNull()
     expect(ringKeys().length).toBeGreaterThan(0)
     await act(async () => void r.rerender(globe(9e-5)))
-    expect(card(), 'M9 is R2, as M5 is').toBeNull()
+    expect(card(), 'M9 is not twice M5').toBeNull()
     await act(async () => void r.rerender(globe(1e-4)))
-    expect(card(), 'X1 is R3').not.toBeNull()
+    expect(card(), 'X1 is twice M5').not.toBeNull()
   })
 })

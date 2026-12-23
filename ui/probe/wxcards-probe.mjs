@@ -9,7 +9,8 @@
 //       puts the keyboard on the button.
 //   (b) THE KEYBOARD: from the button, Shift+Tab reaches the X of the card above it, Enter closes that card and the
 //       keyboard is on the button; Space on it brings every card back, and the keyboard is on the first card's X.
-//   (c) A RELOAD keeps the cards closed. A stronger flare brings its card back with no reload, and that card alone.
+//   (c) A RELOAD keeps the cards closed. A flare twice as strong, of the same R level, brings its card back
+//       with no reload, and that card alone.
 //   (d) A SECOND WINDOW (the POTA map's own): the card closed in the first is closed there; closing and bringing back
 //       there closes and brings back in the first, and closing in the first closes there, neither reloaded.
 //   (e) BESIDE FT on the side stage at 3440×1440: Stop TX stands where it stood as cards close, and takes the press.
@@ -210,7 +211,7 @@ try {
     await closeAll(p)
     await p.call('Page.reload', {}); await pickFlat(p); await until(p, 'the cards after a reload', all4); await sleep(1200)
     same('after a reload: still closed', [await p.evaluate(UP), await p.evaluate(CLOSED)], [[], 4])
-    await p.evaluate(`window.__sameLoad = 1; localStorage.setItem('probe.wx', '{"x":1.1e-3}'); 1`)
+    await p.evaluate(`window.__sameLoad = 1; localStorage.setItem('probe.wx', '{"x":3.3e-4}'); 1`)
     await until(p, 'a stronger flare to open its card', `${UP}.length`, 100_000)
     same('a stronger flare, no reload', [await p.evaluate(UP), await p.evaluate(CLOSED), await p.evaluate('window.__sameLoad')], [['Solar flare'], 3, 1])
     await shot(p, 'flat-flare-back')

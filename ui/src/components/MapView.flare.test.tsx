@@ -252,16 +252,16 @@ describe('the chip’s GOES line has a time on the snapshot path', () => {
 })
 
 describe('closing the flare card on the 2-D map', () => {
-  it('stays closed at the same R level, comes back at a higher one', async () => {
+  it('stays closed for a flare not twice as strong, comes back for one that is', async () => {
     let r = await mount({ xrayLong: M5, flareNoaa: lane() })
     await act(async () => void fireEvent.click(r.container.querySelector('.wx-card-x')!))
     expect(chip(r.container)).toBeNull()
     r.unmount()
     r = await mount({ xrayLong: 9e-5, flareNoaa: lane() })
-    expect(chip(r.container), 'M9 is R2, as M5 is').toBeNull()
+    expect(chip(r.container), 'M9 is not twice M5').toBeNull()
     r.unmount()
     r = await mount({ xrayLong: 1e-4, flareNoaa: lane() })
-    expect(chip(r.container), 'X1 is R3').not.toBeNull()
+    expect(chip(r.container), 'X1 is twice M5').not.toBeNull()
   })
 
   it('a Preview has no X, shows though the flare card is closed, and leaves the close as it was', async () => {

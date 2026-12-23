@@ -8,7 +8,7 @@ const T0 = Date.UTC(2026, 9, 31, 12) / 1000
 const HOUR = 3600
 const at = (secs: number) => vi.setSystemTime(secs * 1000)
 const record = () => localStorage.getItem(CLOSED_KEY)
-const closed = (c: CardNow) => isClosed(c, readCloses(record(), Date.now() / 1000), Date.now() / 1000)
+const closed = (c: CardNow) => isClosed(c, readCloses(record()), Date.now() / 1000)
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] })
@@ -17,30 +17,42 @@ beforeEach(() => {
 })
 afterEach(() => vi.useRealTimers())
 
-const flare = (level: number): CardNow => ({ card: 'flare', level })
+const M = 1e-5
+const X = 1e-4
+const flare = (flux: number): CardNow => ({ card: 'flare', flux })
 const pca = (level: number): CardNow => ({ card: 'pca', level })
 const aurora = (kp: number, watch = 0): CardNow => ({ card: 'aurora', kp, watch })
 const watch = (id: string | null, g = 1, arrivedAt: number | null = null): CardNow => ({ card: 'watch', watch: id ? { id, g } : null, arrivedAt })
 
 describe('the flare card', () => {
-  it('stays closed for an equal or a weaker flare the same day, and comes back for a stronger one', () => {
-    expect(closed(flare(2))).toBe(false)
-    closeCard(flare(2))
+  it.each([
+    ['X1', X, 'X1', X, true],
+    ['X1', X, 'M5', 5 * M, true],
+    ['X1', X, 'X1.9', 1.9 * X, true],
+    ['X1', X, 'X2', 2 * X, false],
+    ['X1', X, 'X9, the same R level', 9 * X, false],
+    ['M1', M, 'M1.3', 1.3 * M, true],
+    ['M1', M, 'M4, the same R level', 4 * M, false],
+    ['M9', 9 * M, 'X1, a higher R level and not twice as strong', X, true],
+    ['M5', 5 * M, 'X1', X, false],
+    // Told by what the cards say, to the tenth: this one is 1.88 times the other.
+    ['X1.0 on the card', 1.04 * X, 'X2.0 on the card', 1.96 * X, false],
+  ])('closed at %s (%f), and then %s (%f): still closed is %s', (_a, was, _b, now, still) => {
+    expect(closed(flare(was))).toBe(false)
+    closeCard(flare(was))
     at(T0 + 10 * HOUR)
-    expect(closed(flare(2))).toBe(true)
-    expect(closed(flare(1))).toBe(true)
-    expect(closed(flare(3))).toBe(false)
+    expect(closed(flare(now))).toBe(still)
   })
   it('comes back for any flare 24 hours after the close, however often flares were seen between', () => {
-    closeCard(flare(2))
+    closeCard(flare(5 * M))
     for (let h = 1; h < 24; h++) {
       at(T0 + h * HOUR)
-      noteCards([flare(2)])
+      noteCards([flare(5 * M)])
     }
     at(T0 + 24 * HOUR - 1)
-    expect(closed(flare(1))).toBe(true)
+    expect(closed(flare(M))).toBe(true)
     at(T0 + 24 * HOUR)
-    expect(closed(flare(1))).toBe(false)
+    expect(closed(flare(M))).toBe(false)
   })
 })
 
@@ -98,6 +110,25 @@ describe('the aurora card', () => {
     at(T0 + 44 * HOUR)
     expect(closed(aurora(1))).toBe(false)
   })
+  it('days of "no current oval" with no storm on do not carry the close of a storm over to the next one', () => {
+    closeCard(aurora(3))
+    for (let h = 1; h <= 23; h++) {
+      at(T0 + h * HOUR)
+      noteCards([aurora(0)])
+      expect(closed(aurora(0)), `${h} h on`).toBe(true)
+    }
+    at(T0 + 24 * HOUR)
+    expect(closed(aurora(2)), 'a weaker storm, a day later').toBe(false)
+  })
+  it('closed with no storm on, it stays closed for as long as there is none, and a storm still opens it', () => {
+    closeCard(aurora(0))
+    for (let h = 1; h <= 70; h++) {
+      at(T0 + h * HOUR)
+      noteCards([aurora(0)])
+      expect(closed(aurora(0)), `${h} h on`).toBe(true)
+    }
+    expect(closed(aurora(1))).toBe(false)
+  })
 })
 
 describe('the storm-watch card', () => {
@@ -119,6 +150,12 @@ describe('the storm-watch card', () => {
     expect(closed(watch('WATA20 1134', 1, T0 + 900))).toBe(true)
     expect(closed(watch('WATA20 1134', 1, T0 + HOUR))).toBe(false)
   })
+  it('an arrival dated ahead of a slow clock can be closed, and a close far ahead of it hides no arrival', () => {
+    closeCard(watch('WATA20 1134', 1, T0 + 2 * HOUR))
+    expect(closed(watch('WATA20 1134', 1, T0 + 2 * HOUR))).toBe(true)
+    closeCard(watch('WATA20 1134', 1, T0 + 1e8))
+    expect(closed(watch('WATA20 1134', 1, T0))).toBe(false)
+  })
   it('an arrival closed on its own does not take the watch that was closed before with it', () => {
     closeCard(watch('WATA20 1134'))
     closeCard(watch(null, 0, T0))
@@ -128,40 +165,65 @@ describe('the storm-watch card', () => {
 
 describe('a card that has come back', () => {
   it('stays though the event weakens, until it is closed again', () => {
-    closeCard(flare(1))
-    noteCards([flare(3)])
-    expect(closed(flare(1))).toBe(false)
-    closeCard(flare(1))
-    expect(closed(flare(1))).toBe(true)
+    closeCard(flare(M))
+    noteCards([flare(3 * M)])
+    expect(closed(flare(M))).toBe(false)
+    closeCard(flare(M))
+    expect(closed(flare(M))).toBe(true)
   })
   it('leaves the other closes alone', () => {
-    closeCard(flare(1))
+    closeCard(flare(M))
     closeCard(pca(1))
-    noteCards([flare(3), pca(1)])
+    noteCards([flare(3 * M), pca(1)])
     expect(closed(pca(1))).toBe(true)
   })
 })
 
 describe('the record', () => {
   it('a press opens the cards it names', () => {
-    closeCard(flare(1))
+    closeCard(flare(M))
     closeCard(pca(1))
     reopenCards(['flare'])
-    expect(closed(flare(1))).toBe(false)
+    expect(closed(flare(M))).toBe(false)
     expect(closed(pca(1))).toBe(true)
   })
   it('is written again only when there is something to say', () => {
     closeCard(pca(1))
     const set = vi.spyOn(Storage.prototype, 'setItem')
     at(T0 + 600)
-    noteCards([pca(1), flare(1)])
+    noteCards([pca(1), flare(M)])
     expect(set).not.toHaveBeenCalled()
     set.mockRestore()
   })
   it.each([null, '', '{', '[]', 'null', '7', '{"flare":true,"pca":{"level":"2","at":1},"aurora":null,"watch":{"watch":{"id":3}}}'])(
-    'what is not a close is no close: %s', (raw) => expect(readCloses(raw, T0)).toEqual({}))
-  it('clamps on load: a level to 0–5, and a time ahead of the clock to now', () => {
-    const c = readCloses(JSON.stringify({ flare: { level: 99, at: T0 + 1e8 }, aurora: { level: -4, at: T0, watch: 50 } }), T0)
-    expect(c).toEqual({ flare: { level: 5, at: T0 }, aurora: { level: 0, at: T0, watch: 5 } })
+    'what is not a close is no close: %s', (raw) => expect(readCloses(raw)).toEqual({}))
+  it('clamps a level to 0–5 on load', () => {
+    const c = readCloses(JSON.stringify({ pca: { level: 99, at: T0 }, aurora: { level: -4, at: T0, watch: 50 } }))
+    expect(c).toEqual({ pca: { level: 5, at: T0 }, aurora: { level: 0, at: T0, watch: 5 } })
+  })
+})
+
+describe('closed while the clock ran ahead, the clock then set right', () => {
+  const AHEAD = 90 * 24 * HOUR
+  it.each([['flare', flare(M)], ['pca', pca(1)], ['aurora', aurora(1)]] as const)('the %s card is back at once', (_name, c) => {
+    at(T0 + AHEAD)
+    closeCard(c)
+    expect(closed(c)).toBe(true)
+    at(T0)
+    expect(closed(c)).toBe(false)
+    // The card is on the map: the close goes for good, and one made now holds.
+    noteCards([c])
+    expect(record()).toBe('{}')
+    closeCard(c)
+    expect(closed(c)).toBe(true)
+  })
+  it('and with no such card on the map, the close does not wait for its date', () => {
+    at(T0 + AHEAD)
+    closeCard(flare(M))
+    at(T0)
+    closeCard(pca(1))
+    noteCards([pca(1)])
+    at(T0 + AHEAD + HOUR)
+    expect(closed(flare(M))).toBe(false)
   })
 })
