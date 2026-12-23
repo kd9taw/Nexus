@@ -44049,12 +44049,13 @@ fn session_rows_within<T>(
 ///   merge), and made under it, while the rows it read are still the log's.
 ///
 /// When nothing changed it costs two atomic reads under the lock and, on the 1.13 path, one
-/// `stat`.
+/// `stat` with it released: on a network folder the share answers that in its own time.
 pub fn sync_shared_log(engine: &std::sync::Mutex<Engine>) -> bool {
     use crate::station::Taken;
     let mut took = false;
     let mut files = true;
-    for _ in 0..crate::station::PLANS {
+    // One pass for the look at the file, then the tries.
+    for _ in 0..=crate::station::PLANS {
         let job = {
             let mut eng = engine_lock(engine);
             // The changes the store turned back first: each owes the index a build.

@@ -7594,6 +7594,113 @@ pub(crate) mod tests {
         assert_eq!(on_disk.len(), 4, "with the other machine's contact");
     }
 
+    /// The freshness poll, as the app makes it over a shared engine, and how many Engine guards
+    /// its thread held at each look at `log.adi`.
+    fn poll_counting_guards(engine: &Mutex<Engine>) -> (bool, Vec<u32>) {
+        let held = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let seen = std::rc::Rc::clone(&held);
+        let took = crate::station::look_seam::before_each(
+            move |_| {
+                seen.borrow_mut()
+                    .push(tempo_core::logbook::io_fence::engine_guards_held())
+            },
+            || crate::engine::sync_shared_log(engine),
+        );
+        let held = held.borrow().clone();
+        (took, held)
+    }
+
+    /// ⛔ THE LOOK AT `log.adi` HOLDS UP NOTHING. The log may lie on a network folder, and a share
+    /// that answers late (a sleeping NAS, a dropped connection) answers this look late too. The
+    /// radio loop needs the Engine lock every 20 ms to end an over, so the poll asks the share
+    /// with the lock released: when nothing changed, and when another computer's contact is
+    /// taken in.
+    #[test]
+    fn the_poll_looks_at_log_adi_with_the_engine_lock_released() {
+        let d = Dir::new("look-off-lock");
+        let engine = Mutex::new(engine_on_log_file(&d, 3));
+
+        let (took, held) = poll_counting_guards(&engine);
+        assert!(!took, "nothing changed");
+        assert!(!held.is_empty(), "control: the poll looked at the file");
+        assert!(
+            held.iter().all(|&n| n == 0),
+            "looked with the Engine lock held: {held:?}"
+        );
+
+        Logbook::append(&d.log(), &qso("W7OTHER", 1_788_400_000)).unwrap();
+        let (took, held) = poll_counting_guards(&engine);
+        assert!(took, "the other computer's contact is taken in");
+        assert!(
+            !held.is_empty() && held.iter().all(|&n| n == 0),
+            "looked with the Engine lock held: {held:?}"
+        );
+        let (took, _) = poll_counting_guards(&engine);
+        assert!(!took, "and only once: the file is accounted for");
+    }
+
+    /// The same on the database path, when the mirror found a `log.adi` something else wrote.
+    #[test]
+    fn a_log_adi_the_mirror_refused_is_looked_at_with_the_engine_lock_released() {
+        let d = Dir::new("look-off-lock-mirror");
+        std::fs::write(d.log(), legacy_log(5)).unwrap();
+        let mut e = engine_on_store(&d);
+        e.log_qso(qso("W1ONE", 1_788_000_000));
+        flush(&e);
+        Logbook::append(&d.log(), &qso("W9LIVE", 1_788_000_300)).unwrap();
+        e.log_qso(qso("W1TWO", 1_788_000_700));
+        flush(&e);
+        assert!(
+            e.log_mirror_status().is_some_and(|s| s.foreign_write),
+            "premise: the mirror refused the file"
+        );
+        let engine = Mutex::new(e);
+        let (took, held) = poll_counting_guards(&engine);
+        assert!(took, "the file is taken in");
+        assert!(
+            !held.is_empty() && held.iter().all(|&n| n == 0),
+            "looked with the Engine lock held: {held:?}"
+        );
+    }
+
+    /// The lock is free while the share answers, so a contact can be logged meanwhile and the
+    /// lane write it: the look then finds a file it did not expect, and it is this log's own.
+    /// Nothing is taken in, the contact is in the file once, and another computer's contact is
+    /// still found afterwards.
+    #[test]
+    fn a_contact_logged_during_the_look_is_not_taken_for_another_computers() {
+        let d = Dir::new("logged-during-look");
+        let engine = Arc::new(Mutex::new(engine_on_log_file(&d, 3)));
+        let logged = std::rc::Rc::new(std::cell::Cell::new(false));
+        let took = {
+            let (engine, logged) = (Arc::clone(&engine), std::rc::Rc::clone(&logged));
+            let shared = Arc::clone(&engine);
+            crate::station::look_seam::before_each(
+                move |_| {
+                    if logged.replace(true) {
+                        return;
+                    }
+                    let lane = {
+                        let mut e = engine_try_lock(&engine).expect("free during the look");
+                        let _ = e.log_qso(qso("K9MINE", 1_788_500_000));
+                        lane_of(e.station_mut())
+                    };
+                    assert!(!lane.flush(DURABLE_WAIT).pending(), "premise: written");
+                },
+                || crate::engine::sync_shared_log(&shared),
+            )
+        };
+        assert!(logged.get(), "control: the poll looked at the file");
+        assert!(!took, "its own contact is not news");
+        let mine = |d: &Dir| calls_in_file(d).iter().filter(|c| *c == "K9MINE").count();
+        assert_eq!(mine(&d), 1, "{:?}", calls_in_file(&d));
+
+        Logbook::append(&d.log(), &qso("W7OTHER", 1_788_600_000)).unwrap();
+        assert!(crate::engine::sync_shared_log(&engine), "theirs is");
+        assert_eq!(engine.stored_log().len(), 5, "each contact once");
+        assert_eq!(mine(&d), 1, "{:?}", calls_in_file(&d));
+    }
+
     /// An engine on the 1.13 path, its `log.adi` in `d` holding `n` contacts, every one of them
     /// in its store in memory.
     fn engine_on_log_file(d: &Dir, n: usize) -> Engine {
