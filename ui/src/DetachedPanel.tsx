@@ -146,6 +146,7 @@ import { useDensity } from './useDensity'
 import { textPx, useTextSize } from './useTextSize'
 import { useMotion } from './useMotion'
 import { useDateFormat } from './features/dateFormat'
+import { predictionGainDbi } from './settings/antenna'
 
 // `program`/`reference` carry a park identity (POTA/SOTA) when the spot is one — see
 // `onWorkSpot` below, which is the PRIMARY surface for tagging the hunt target from a
@@ -921,7 +922,7 @@ function DetachedPanelBody({ panel }: { panel: string }) {
       myGrid: snap.mygrid ?? '',
       myCall: snap.mycall ?? '',
       stationPowerW: settings?.stationPowerW ?? null,
-      antGainDbi: settings?.antTxGainDbi ?? 0,
+      antGainDbi: predictionGainDbi(settings),
       theme,
       stations: snap.stations ?? [],
       prop,
@@ -976,7 +977,7 @@ function DetachedPanelBody({ panel }: { panel: string }) {
           myGrid={snap?.mygrid ?? ''}
           myCall={snap?.mycall ?? ''}
           stationPowerW={settings?.stationPowerW ?? null}
-          antGainDbi={settings?.antTxGainDbi ?? 0}
+          antGainDbi={predictionGainDbi(settings)}
           theme={theme}
           stations={snap?.stations ?? []}
           prop={prop}

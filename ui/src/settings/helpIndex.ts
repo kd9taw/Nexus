@@ -14,6 +14,9 @@ export interface HelpEntry {
 }
 
 export const HELP_INDEX: readonly HelpEntry[] = [
+  { name: 'settings.antennaKind.hint', at: 'antenna-gain', label: 'settings.stationProfiles.antennaKind' },
+  { name: 'settings.antennaGain.hint', at: 'antenna-gain', label: 'settings.antennaGain.label' },
+  { name: 'settings.digital.stationPower.hint', at: 'antenna-gain', label: 'settings.digital.stationPower.label' },
   { name: 'settings.js8.api.tcp.hint', at: 'js8' },
   { name: 'settings.js8.api.tcpPort.hint', at: 'js8' },
   { name: 'settings.js8.api.udp.hint', at: 'js8' },
@@ -294,7 +297,6 @@ export const HELP_INDEX: readonly HelpEntry[] = [
   { name: 'settings.integrations.saveWav.hint', at: 'fault-logs', label: 'settings.integrations.saveWav.label' },
   { name: 'settings.integrations.qsoWav.hint', at: 'qso-recording', label: 'settings.integrations.qsoWav.label' },
   { name: 'settings.integrations.qsoWav.path', at: 'qso-recording', label: 'settings.integrations.qsoWav.label' },
-  { name: 'settings.antennaGain.hint', at: 'antenna-gain', label: 'settings.antennaGain.label' },
   { name: 'settings.phone.mode.hint', at: 'phone', label: 'settings.phone.mode.label' },
   { name: 'settings.phone.shift.hint', at: 'phone', label: 'settings.phone.shift.label' },
   { name: 'settings.phone.ctcss.hint', at: 'phone', label: 'settings.phone.ctcss.label' },

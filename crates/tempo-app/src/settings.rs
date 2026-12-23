@@ -3478,6 +3478,16 @@ pub struct Settings {
     /// station hears, so none reads it.
     #[serde(default)]
     pub ant_rx_gain_dbi: f64,
+    /// The station's antenna type, as answered in the setup wizard or beside the gain: one of
+    /// [`crate::osn::ANTENNA_KINDS`], or blank for none. It fills in the usual gain on the page
+    /// and nothing else reads it. Not the station profile's type (`StationProfile::antenna_kind`),
+    /// which the Open Spotting Network trial is told: this one is never sent.
+    #[serde(default)]
+    pub antenna_kind: String,
+    /// The usual gain (dBi) Nexus filled in for [`Self::antenna_kind`], 0 = none. Kept apart from
+    /// [`Self::ant_tx_gain_dbi`] so a figure the operator never typed is never sent as theirs.
+    #[serde(default)]
+    pub ant_type_gain_dbi: f64,
     /// Opt-in: track a gentle weekly "on the air" streak in the Journey view.
     /// Off by default (the achievement layer is opt-in, never coercive).
     #[serde(default)]
@@ -8107,6 +8117,8 @@ impl Default for Settings {
             lotw_max_age_days: default_lotw_max_age_days(),
             ant_tx_gain_dbi: 0.0,
             ant_rx_gain_dbi: 0.0,
+            antenna_kind: String::new(),
+            ant_type_gain_dbi: 0.0,
             journey_streak_enabled: false,
             tx_watchdog_min: 6,
             tx_even: true,
@@ -10145,8 +10157,14 @@ impl Settings {
     /// station's grid and power to the far end, so each asks how well this station is HEARD: the
     /// transmitting antenna's gain, once. The RX gain was once added to it, which counted one
     /// antenna entered in both boxes twice.
+    ///
+    /// The gain the operator typed, else the usual gain Nexus filled in for the antenna type.
     pub fn prediction_gain_dbi(&self) -> f64 {
-        self.ant_tx_gain_dbi
+        if self.ant_tx_gain_dbi != 0.0 {
+            self.ant_tx_gain_dbi
+        } else {
+            self.ant_type_gain_dbi
+        }
     }
 
     /// Is an amplifier configured on the active radio? Then the radio's forward power is the
@@ -10765,6 +10783,58 @@ mod tests {
             assert_eq!(Settings::load(&path).write_all_txt, want, "{file}");
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A gain the operator typed is what a prediction counts, never with the usual one or the RX
+    /// one on top; with none typed it is the usual gain of the chosen type.
+    #[test]
+    fn a_prediction_counts_one_gain_the_typed_one_first() {
+        let gain = |tx: f64, rx: f64, usual: f64| {
+            Settings {
+                ant_tx_gain_dbi: tx,
+                ant_rx_gain_dbi: rx,
+                ant_type_gain_dbi: usual,
+                ..Settings::default()
+            }
+            .prediction_gain_dbi()
+        };
+        assert_eq!(gain(6.0, 6.0, 0.0), 6.0);
+        assert_eq!(gain(6.0, 0.0, 2.15), 6.0);
+        assert_eq!(gain(0.0, 6.0, 2.15), 2.15);
+        assert_eq!(gain(0.0, 6.0, 0.0), 0.0);
+        assert_eq!(
+            gain(-3.0, 0.0, 2.15),
+            -3.0,
+            "a lossy antenna is an answer too"
+        );
+    }
+
+    /// The setup wizard's antenna and power are for the predictions and the log: saving them makes
+    /// no station profile and moves nothing the radio transmits with.
+    #[test]
+    fn saving_the_antenna_and_power_makes_no_profile_and_moves_no_drive() {
+        let mut e = crate::engine::Engine::new("W9XYZ", "EN52", 0);
+        // One save first, so what any save settles is not laid at these fields' door.
+        e.apply_settings(e.settings().clone());
+        let before = e.settings().clone();
+        let mut s = before.clone();
+        s.antenna_kind = "dipole".into();
+        s.ant_type_gain_dbi = 2.15;
+        s.station_power_w = Some(50.0);
+        e.apply_settings(s);
+        let mut after = e.settings().clone();
+        assert_eq!(after.antenna_kind, "dipole");
+        assert_eq!(after.ant_type_gain_dbi, 2.15);
+        assert_eq!(after.station_power_w, Some(50.0));
+        assert!(after.station_profiles.is_empty());
+        // Everything else, Drive and the power caps with it, is as it was.
+        after.antenna_kind = before.antenna_kind.clone();
+        after.ant_type_gain_dbi = before.ant_type_gain_dbi;
+        after.station_power_w = before.station_power_w;
+        assert_eq!(
+            serde_json::to_value(&after).unwrap(),
+            serde_json::to_value(&before).unwrap()
+        );
     }
 
     /// ⭐ **An experience answer this build does not know reads as "not asked", and costs nothing

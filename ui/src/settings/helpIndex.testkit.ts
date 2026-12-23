@@ -10,6 +10,7 @@ const COMPONENTS = resolve(dirname(fileURLToPath(import.meta.url)), '../componen
 
 /** Files whose own source names no section: where the panel draws them. */
 const DRAWN_IN: Record<string, string> = {
+  'AntennaFields.tsx': 'antenna-gain',
   'JtdxDecoderFields.tsx': 'digital-ft8-ft4',
   'Js8ApiSettings.tsx': 'js8',
   'Js8ComposeSettings.tsx': 'js8',

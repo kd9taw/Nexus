@@ -54,8 +54,9 @@ with transmit off, and nothing in the wizard keys your radio.
   Nexus will run: with two or more, you set up the first on the rig step and add the next
   there, and Nexus then asks which radio does which bands and modes.
 - **Look and feel** picks the theme and the text size. An install that never chooses is Dark.
-- **Your station**, **Your rig** and **Your log** take your callsign and grid, find and test
-  the radio, and import an ADIF log. Nothing is uploaded from the wizard: logins stay in
+- **Your station**, **Your rig** and **Your log** take your callsign and grid (and, if you
+  like, your antenna and power, for the predictions), find and test the radio, and import an
+  ADIF log. Nothing is uploaded from the wizard: logins stay in
   [Settings ▸ Confirmations](settings-reference.md#confirmations).
 - **Layout** picks **Full** or **Simple**. The button at the right end of the top bar changes
   it at any time.

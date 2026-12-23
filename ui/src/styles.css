@@ -29652,6 +29652,17 @@ button.sat-chip:disabled {
   min-width: 180px;
   flex: 1;
 }
+/* Antenna type, gain and power on one line: the type's names are the long ones, the figures are short. */
+.wizard-antenna {
+  /* A label that takes two lines in some languages must not push its box off the line. */
+  align-items: flex-end;
+}
+.wizard-antenna > .wizard-field {
+  min-width: 140px;
+}
+.wizard-antenna > .wizard-field:first-child {
+  flex: 1.7;
+}
 .wizard-field > span:first-child {
   font-size: calc(12px * var(--text-scale));
   color: var(--text-dim);

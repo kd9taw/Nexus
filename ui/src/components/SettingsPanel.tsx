@@ -188,6 +188,7 @@ import { contestSummaryText } from './ContestView'
 import { SECTION_BOX_KEYWORDS, SETTINGS_SECTIONS, resolveTarget, sectionById, sectionsForTab, tabById, type SettingsTabGroup, type SettingsTabId } from '../settings/registry'
 import { EXPERIENCE_LEVELS, featurePreset, foldsSettings, screensTurnedOff, startsFolded, targetOpens } from '../settings/experience'
 import { describeRadioRouting, ROUTE_MODES, ROUTE_MODE_LABEL, type RouteLine } from '../settings/describeRouting'
+import { AntennaFields } from './AntennaFields'
 import { RadioSetupWizard } from './RadioSetupWizard'
 import { useDriving } from './ThisComputerAudio'
 import { asDriveForm, newDriveForm } from '../settings/driveEdit'
@@ -7609,33 +7610,14 @@ export function SettingsPanel({
           <SettingsSection id="antenna-gain" {...fold('antenna-gain')}>
             <legend>{t('settings.group.antenna')}</legend>
             <div className="settings-grid">
-              <SettingsField as="div">
-                <span className="settings-label">{t('settings.antennaGain.label')}</span>
-                <div className="settings-inline-pair">
-                  {(['antTxGainDbi', 'antRxGainDbi'] as const).map((k) => (
-                    <input
-                      key={k}
-                      className="settings-input"
-                      type="number"
-                      step="0.5"
-                      min="-10"
-                      max="30"
-                      inputMode="decimal"
-                      aria-label={
-                        k === 'antTxGainDbi'
-                          ? t('settings.antennaGain.tx.aria')
-                          : t('settings.antennaGain.rx.aria')
-                      }
-                      value={form[k] ?? 0}
-                      onChange={(e) => {
-                        const num = Number(e.target.value)
-                        if (!Number.isNaN(num)) updateNum(k, num)
-                      }}
-                    />
-                  ))}
-                </div>
-                <Help k="settings.antennaGain.hint" />
-              </SettingsField>
+              <AntennaFields
+                inSettings
+                value={form}
+                onChange={(patch) => {
+                  markDirty()
+                  setForm((prev) => (prev ? { ...prev, ...patch } : prev))
+                }}
+              />
             </div>
           </SettingsSection>
           </>

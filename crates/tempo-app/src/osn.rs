@@ -2713,6 +2713,38 @@ pub(crate) mod tests {
         );
     }
 
+    /// The antenna type and the gain Nexus fills in for it (the setup wizard's first page) are for
+    /// the predictions: the trial is sent byte for byte what it was sent without them.
+    #[test]
+    fn the_wizards_antenna_answers_are_never_sent() {
+        let mut s = crate::settings::Settings {
+            mycall: "W9XYZ".into(),
+            mygrid: "EN52".into(),
+            ..Default::default()
+        };
+        for profile in [false, true] {
+            if profile {
+                s.ensure_station_profiles();
+                s.station_profiles[0].antenna = "Hex beam".into();
+            }
+            let before = station_preview(&s, "nexus/test").expect("a call and a grid");
+            let mut answered = s.clone();
+            answered.antenna_kind = "dipole".into();
+            answered.ant_type_gain_dbi = 2.15;
+            assert_eq!(
+                answered.prediction_gain_dbi(),
+                2.15,
+                "the predictions count it"
+            );
+            let after = station_preview(&answered, "nexus/test").expect("still a call and a grid");
+            assert_eq!(after, before, "profile: {profile}");
+            // CONTROL: a gain the operator typed is sent, as before, once an antenna is described.
+            answered.ant_tx_gain_dbi = 6.0;
+            let typed = station_preview(&answered, "nexus/test").expect("a body");
+            assert_eq!(typed != before, profile);
+        }
+    }
+
     /// 0 dBi is "not given" whatever the antenna type, chosen or read from the words.
     #[test]
     fn zero_dbi_is_not_given_with_a_chosen_type_too() {

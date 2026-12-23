@@ -101,6 +101,10 @@ which is what the app asks for under the box: four (`DM79`) only pins you to the
 middle of a ~100-mile square, and that centre is where every distance and bearing
 is then measured from.
 
+**Your antenna and power**, under them, is optional: the antenna type, its gain and your
+station power. A dipole or a loop fills in its usual gain, which you can change. Nexus uses
+them to predict how well you are heard and logs your power; your radio's power never changes.
+
 ![Step 3 of the setup wizard, Your station, with empty Callsign and Grid square boxes.](img/manual/wizard-station.webp)
 *Step 3 on a new install, in Nexus 1.26.0-beta.7.*
 

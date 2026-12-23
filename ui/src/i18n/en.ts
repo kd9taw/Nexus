@@ -11516,6 +11516,20 @@ export const EN = {
   'settings.antennaGain.rx.aria': 'RX antenna gain (dBi)',
   'settings.antennaGain.hint':
     'Used by the P.533 predictions only, as a plain dB shift: no pattern, no take-off angle, and the fast heuristic ignores it. A prediction works out how well others hear you, so it counts the TX gain, once. 0 = isotropic; a dipole is about 2, a 3-element Yagi about 7. Fill in RX only if you listen on another antenna: it is kept, but no prediction uses it yet.',
+  // The antenna and power fields, shared by the setup wizard's first page and Settings ▸ Antenna and
+  // rotator (AntennaFields.tsx). dBi and RX stay as they are.
+  'setup.antenna.title': 'Your antenna and power',
+  'setup.antenna.note':
+    'All optional, and you can change it later in Settings ▸ Antenna and rotator. Nexus uses it to predict how well you are heard, and logs your power. It never changes your radio’s power.',
+  'antenna.kind.notSure': 'Not sure',
+  'antenna.gain.label': 'Antenna gain (dBi)',
+  'antenna.gain.usual': 'The usual gain for this type. Change it if you know yours.',
+  'antenna.gain.yagi':
+    'A beam’s gain depends on its size: about 6 with 2 elements, 7 with 3, 10 with 5. Blank counts as 0.',
+  'antenna.gain.none': 'This type has no usual gain: it depends on the antenna. Blank counts as 0.',
+  'settings.antennaKind.hint':
+    'For the predictions. It fills in the usual gain of the type, where there is one. The type you pick here is not sent to anyone.',
+  'settings.antennaGain.rxOnly': 'RX only if you listen on another antenna.',
 
   // ── Settings ▸ Services ▸ DXKeeper ─────────────────────────────────────
   // ⚠️ The legend (`DXKeeper (DXLab Suite)`) and the `DXLab Base Port` label are still in the
