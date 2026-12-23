@@ -27319,6 +27319,7 @@ fn note_activation_exported(
     callsign: Option<String>,
 ) {
     engine_lock(&state).note_activation_exported(&reference, day_start_unix, callsign.as_deref());
+    settle_journals(&state);
 }
 
 /// Write export text to a file in the operator's Downloads folder and return the FULL saved path.
@@ -56173,7 +56174,10 @@ fn set_activation_on(
         // A directory grid that is not a locator is left out, never the activation refused.
         let _ = eng.set_activation_grid(&grid);
     }
-    Ok((activation_now(&eng), profile_moved(&eng, &profile)))
+    let out = (activation_now(&eng), profile_moved(&eng, &profile));
+    drop(eng);
+    settle_journals(engine); // on disk before the start is answered
+    Ok(out)
 }
 
 /// The settings to apply and save when the station profile is no longer `before`: an activation's
@@ -56205,7 +56209,10 @@ fn set_activation_state(
 ) -> Result<tempo_app::dto::ActivationDto, String> {
     let mut eng = engine_lock(&state);
     eng.set_activation_state(&my_state)?;
-    Ok(activation_now(&eng))
+    let now = activation_now(&eng);
+    drop(eng);
+    settle_journals(&state);
+    Ok(now)
 }
 
 /// The grid you are activating from, typed in the strip (a precise 6-character one, say): the
@@ -56217,7 +56224,10 @@ fn set_activation_grid(
 ) -> Result<tempo_app::dto::ActivationDto, String> {
     let mut eng = engine_lock(&state);
     eng.set_activation_grid(&grid)?;
-    Ok(activation_now(&eng))
+    let now = activation_now(&eng);
+    drop(eng);
+    settle_journals(&state);
+    Ok(now)
 }
 
 /// End the current activation (subsequent QSOs untagged). The station profile it goes back to
@@ -56264,7 +56274,10 @@ fn clear_activation_on(
         station_profile_back: back,
         ..activation_now(&eng)
     };
-    (dto, profile_moved(&eng, &profile))
+    let out = (dto, profile_moved(&eng, &profile));
+    drop(eng);
+    settle_journals(engine); // forgotten on disk before the stop is answered
+    out
 }
 
 /// The operator's "Still activating": an activation taken up at launch, paused until now, stamps

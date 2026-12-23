@@ -23103,7 +23103,9 @@ impl Engine {
     }
 
     /// Write the held list to its file, or remove the file when nothing is held: temp file,
-    /// fsync, rename, so a crash leaves the old list or the new one and never half of either. A
+    /// fsync, rename, so a crash leaves the old list or the new one and never half of either. The
+    /// journals' own thread does it ([`tempo_core::journal`]): an FT contest contact is held from
+    /// the radio loop, which must not wait for the disk under the Engine lock. A
     /// file this run could not read and could not move aside is neither written over nor
     /// removed. A failed write is named in the diagnostic log; the list in memory still stands.
     fn persist_contest_held_uploads(&self) {
@@ -23113,24 +23115,20 @@ impl Engine {
         if tempo_core::keep_aside::refuses(path) {
             return;
         }
-        let res = if self.contest_held_uploads.is_empty() {
-            match std::fs::remove_file(path) {
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-                other => other,
-            }
-        } else {
-            contest_held_to_json(&self.contest_held_uploads)
-                .and_then(|text| crate::scp::write_atomic(path, text.as_bytes()))
-        };
-        if let Err(e) = res {
-            tempo_core::applog::warn(
-                "upload",
-                &format!(
-                    "could not save the list of contacts waiting for contest mode to end ({}): \
-                     {e}; a restart before it ends would leave them in the Logbook unsent",
-                    path.display()
-                ),
-            );
+        if self.contest_held_uploads.is_empty() {
+            self.station.journals.remove(path);
+            return;
+        }
+        const FAILURE: &str = "could not save the list of contacts waiting for contest mode to \
+                               end; a restart before it ends would leave them in the Logbook unsent";
+        match contest_held_to_json(&self.contest_held_uploads) {
+            Ok(text) => self.station.journals.replace(
+                path,
+                path.with_extension("json.part"),
+                text.into_bytes(),
+                FAILURE,
+            ),
+            Err(e) => tempo_core::applog::warn("upload", &format!("{FAILURE}: {e}")),
         }
     }
 
@@ -43169,9 +43167,10 @@ contact yourself."
         day_unix: u64,
         callsign: Option<&str>,
     ) {
-        self.station
+        let station = &mut self.station;
+        station
             .pota_exports
-            .note(reference, day_unix, callsign)
+            .note(&station.journals, reference, day_unix, callsign)
     }
 
     /// The record of exported activation files.
@@ -64879,6 +64878,7 @@ mod tests {
             .set_activation("POTA", "US-0001", places(&["US-ND"]))
             .unwrap();
         before.set_activation_grid("DN96").unwrap();
+        before.journal_mark().wait();
 
         let mut e = contest_at_home();
         e.set_activation_path(path);
@@ -64935,6 +64935,7 @@ mod tests {
         before
             .set_activation("POTA", "US-0001", places(&["US-ND"]))
             .unwrap();
+        before.journal_mark().wait();
         e.restore_activation();
         assert_eq!(held(&e), owned("", "", "EN61"), "paused");
         e.resume_activation().unwrap();
@@ -64977,6 +64978,7 @@ mod tests {
         e.set_activation_grid("dn96ab").unwrap();
         let before = e.activation_record().cloned().unwrap();
         assert!(!before.restored, "started here, not taken up");
+        e.journal_mark().wait();
 
         let mut relaunched = Engine::new("K9AAA", "EN52", 0);
         relaunched.set_activation_path(path.clone());
@@ -65002,6 +65004,7 @@ mod tests {
         );
 
         relaunched.clear_activation();
+        relaunched.journal_mark().wait();
         assert!(!path.exists(), "Stop forgets it on disk");
         let mut third = Engine::new("K9AAA", "EN52", 0);
         third.set_activation_path(path);
@@ -65031,6 +65034,7 @@ mod tests {
             .set_activation("POTA", "US-1234", places(&["US-ND"]))
             .unwrap();
         saturday.set_activation_grid("DN96").unwrap();
+        saturday.journal_mark().wait();
 
         let mut e = Engine::new("K2DEF", "FN31", 0);
         home(&mut e);
@@ -65093,6 +65097,7 @@ mod tests {
         );
 
         e.clear_activation();
+        e.journal_mark().wait();
         assert!(!path.exists(), "Stop removes the file");
         assert!(e.resume_activation().is_err(), "nothing to resume");
     }

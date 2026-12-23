@@ -241,10 +241,12 @@ fn the_held_contacts_survive_a_restart_and_go_once_when_contest_mode_is_turned_o
         CATCHUP_UPLOAD_SPACING_SECS,
         "paced, one slot apart"
     );
+    e.journal_mark().wait();
     assert!(path.exists(), "kept until each upload is done");
     for p in &sent {
         settle(&mut e, p, 0);
     }
+    e.journal_mark().wait();
     assert!(!path.exists(), "nothing is left to send at the next launch");
 
     // Neither another save nor another restart sends them again.
@@ -277,6 +279,7 @@ fn a_launch_with_contest_mode_off_sends_the_held_list_once() {
     assert_eq!(calls(&sent), ["K1ABC"]);
     assert_eq!(sent[0].origin, UploadOrigin::CatchUp);
     settle(&mut e, &sent[0], 0);
+    e.journal_mark().wait();
     assert!(!path.exists());
     e.restore_contest_held_uploads(NOW);
     assert_eq!(calls(&e.take_pending_uploads()), Vec::<&str>::new());
@@ -332,6 +335,7 @@ fn an_unreadable_held_list_is_kept_aside_and_reported_never_cleared() {
             text,
             "{label}: never written over"
         );
+        e.journal_mark().wait();
         assert!(path.exists(), "{label}: a new list beside it");
         contest_off(&mut e);
         assert_eq!(calls(&e.take_pending_uploads()), ["W1AW"]);
@@ -367,6 +371,7 @@ fn a_quit_part_way_through_the_release_sends_only_what_was_still_owed() {
     settle(&mut e, &sent[2], upload_legs::ALL);
     // A second word on a record already done changes nothing.
     settle(&mut e, &sent[0], 0);
+    e.journal_mark().wait();
     assert!(path.exists(), "three of the four are still owed");
     drop(e);
 
@@ -392,6 +397,7 @@ fn a_quit_part_way_through_the_release_sends_only_what_was_still_owed() {
     for p in &again {
         settle(&mut e, p, 0);
     }
+    e.journal_mark().wait();
     assert!(!path.exists(), "all done: nothing for the next launch");
     drop(e);
 
@@ -425,6 +431,7 @@ fn a_contact_being_released_is_not_released_again_before_it_is_done() {
         ["W1AW"],
         "only the newly held one"
     );
+    e.journal_mark().wait();
     assert!(path.exists(), "K1ABC is not done yet");
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -808,6 +815,7 @@ fn a_deleted_contest_contact_leaves_the_held_file() {
     assert_eq!(sent[0].legs, upload_legs::ALL);
     assert_eq!(sent[0].rec.id, Some(kept));
     settle(&mut next, &sent[0], 0);
+    next.journal_mark().wait();
     assert!(!path.exists(), "it owes nothing, and no file is left");
     let _ = std::fs::remove_dir_all(&dir);
 }

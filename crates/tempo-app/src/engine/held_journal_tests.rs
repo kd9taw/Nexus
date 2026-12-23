@@ -228,3 +228,65 @@ fn a_kill_after_the_write_is_reported_loses_no_held_contact() {
     assert_eq!(brought_back(&dir), ["W9XYZ", "K1ABC"]);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// The contest's held uploads, the running activation and the record of exported activation files
+/// the same way: none of them holds the lock while the disk stalls, and each is on disk once its
+/// write is reported done.
+#[test]
+fn the_uploads_and_activation_files_are_kept_while_the_disk_does_not_answer() {
+    type Change = fn(&mut Engine);
+    let cases: [(&str, &str, &str, Change); 3] = [
+        ("uploads.json", "uploads.json.part", "K1ABC", |e| {
+            let mut s = e.settings().clone();
+            s.fd_active = true;
+            s.fd_class = "3A".into();
+            s.fd_section = "WI".into();
+            e.apply_settings(s);
+            e.set_mode("fieldday-sp").expect("a current section");
+            let adif =
+                "<CALL:5>K1ABC<BAND:3>20m<MODE:2>CW<QSO_DATE:8>20261017<TIME_ON:6>120000<EOR>";
+            e.log_qso(tempo_core::logbook::parse_adif(adif).remove(0));
+        }),
+        ("activation.json", "activation.json.tmp", "US-1234", |e| {
+            e.set_activation("POTA", "US-1234", vec![])
+                .expect("started");
+        }),
+        ("exports.json", "exports.json.tmp", "US-1234", |e| {
+            e.note_activation_exported("US-1234", 1_767_225_600, None)
+        }),
+    ];
+    let mut waited = Vec::new();
+    for (file, tmp, holds, change) in cases {
+        let dir = scratch(file);
+        let fifo = dir.join(tmp);
+        stall(&fifo);
+        let mut e = engine_in(&dir);
+        e.set_contest_held_uploads_path(dir.join("uploads.json"));
+        e.set_activation_path(dir.join("activation.json"));
+        e.set_pota_exports_path(dir.join("exports.json"));
+        let engine = Arc::new(Mutex::new(e));
+        let (tx, rx) = channel();
+        {
+            let engine = Arc::clone(&engine);
+            std::thread::spawn(move || {
+                change(&mut engine_lock(&engine));
+                let _ = tx.send(());
+            });
+        }
+        // Observed first, asserted after the release: a red must not hang the suite.
+        let changed = rx.recv_timeout(Duration::from_secs(5)).is_ok();
+        let wrote = release(fifo).recv_timeout(Duration::from_secs(10));
+        if !changed {
+            waited.push(file);
+        }
+        assert!(
+            wrote.is_ok_and(|w| w.contains(holds)),
+            "{file}: control: that write was stalled"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    assert!(
+        waited.is_empty(),
+        "the Engine lock was held for the disk: {waited:?}"
+    );
+}

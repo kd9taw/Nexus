@@ -1,6 +1,8 @@
 //! The small journals' own writer thread: the Field Day contest journal, the
-//! store-and-forward message queue, the JS8 station's inbox and the finished contacts held for
-//! the operator (the confirm-before-log popup's, and those waiting for Log QSO).
+//! store-and-forward message queue, the JS8 station's inbox, the finished contacts held for the
+//! operator (the confirm-before-log popup's, and those waiting for Log QSO), the contacts whose
+//! uploads wait for contest mode to end, the running activation and the record of exported
+//! activation files.
 //!
 //! # Why a thread
 //!
@@ -327,7 +329,10 @@ fn apply(op: Op) -> (PathBuf, bool) {
                 // …and the folder, so the rename itself survives a power cut: without it the
                 // machine can come back with the journal from before this write.
                 Ok(()) => crate::logbook::sync_parent_dir(&path),
-                Err(e) => eprintln!("{failure}: {e}"),
+                Err(e) => {
+                    eprintln!("{failure}: {e}");
+                    crate::applog::warn("journal", &format!("{failure}: {e}"));
+                }
             }
             // Only a saved journal is copied, and the copy's outcome is not the journal's.
             if let (Ok(()), Some(dir)) = (&res, &copies) {
@@ -348,7 +353,11 @@ fn apply(op: Op) -> (PathBuf, bool) {
             let res = std::fs::remove_file(&path);
             let gone = match &res {
                 Ok(()) => true,
-                Err(e) => e.kind() == std::io::ErrorKind::NotFound,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => true,
+                Err(e) => {
+                    crate::applog::warn("journal", &format!("{} not removed: {e}", path.display()));
+                    false
+                }
             };
             (path, gone)
         }

@@ -5043,35 +5043,26 @@ impl StationCore {
     }
 
     /// Keep the activation as it is now in [`Self::activation_path`]: written whole (temporary
-    /// file, fsync, rename, so a crash mid-write leaves the old one), or removed when none runs.
+    /// file, fsync, rename, so a crash mid-write leaves the old one), or removed when none runs —
+    /// on the journals' own thread ([`tempo_core::journal`]), which the shell waits for with the
+    /// Engine lock released before it answers.
     fn persist_activation(&self) {
         let Some(path) = &self.activation_path else {
             return;
         };
         let Some(activation) = &self.activation else {
-            match std::fs::remove_file(path) {
-                Ok(()) => {}
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                Err(e) => tempo_core::applog::warn("activation", &format!("not removed: {e}")),
-            }
+            self.journals.remove(path);
             return;
         };
         let Ok(text) = serde_json::to_string_pretty(activation) else {
             return;
         };
-        if let Some(dir) = path.parent() {
-            let _ = std::fs::create_dir_all(dir);
-        }
-        let tmp = path.with_extension("json.tmp");
-        let res = std::fs::File::create(&tmp)
-            .and_then(|mut f| {
-                std::io::Write::write_all(&mut f, text.as_bytes())?;
-                f.sync_all()
-            })
-            .and_then(|()| std::fs::rename(&tmp, path));
-        if let Err(e) = res {
-            tempo_core::applog::warn("activation", &format!("not kept: {e}"));
-        }
+        self.journals.replace(
+            path,
+            path.with_extension("json.tmp"),
+            text.into_bytes(),
+            "tempo: the activation was not kept",
+        );
     }
 
     /// Whether this session is on the 1.13 path with its log in a store in memory — `log.adi`
