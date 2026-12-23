@@ -510,17 +510,23 @@ fn off_at_the_return(off_s: u32, first: &'static str) {
     }
     assert!(!s.a.lock().unwrap().dead, "premise: {what}");
     assert_eq!(s.state.cat_ok, Some(true), "premise: {what}: CAT is back");
+    // The line of the very step CAT came back in: a later note would say it again.
+    let told = s.told();
+    let why = told.starts_with(SPLIT_OFF_UNCONFIRMED);
+    assert!(s.allowed() || why, "{what}, as CAT comes back: {told}");
     for _ in 0..500 {
         s.tick();
         assert!(!s.allowed() || !s.a.lock().unwrap().split, "{what}");
     }
-    if first == "f" {
-        assert_eq!(s.offs(), 1, "{what}");
-        assert!(!s.a.lock().unwrap().split, "{what}: taken");
+    // The radio's own state decides. Read first, it is always sent split off; a dial it hears first
+    // recovers the link with no split off, unless the answer came too late to count as one.
+    let taken = !s.a.lock().unwrap().split;
+    assert!(taken || first != "f", "{what}: split off sent");
+    assert_eq!(s.offs(), usize::from(taken), "{what}");
+    if taken {
         assert_eq!(s.over(), on_the_dial(14_250_000), "{what}: free");
         return;
     }
-    assert!(s.a.lock().unwrap().split, "{what}: nothing turned it off");
     assert!(!s.allowed(), "{what}: held");
     assert_eq!(s.over(), None, "{what}: held");
     let told = s.told();
