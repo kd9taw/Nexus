@@ -242,7 +242,7 @@ Left to right:
 
 Where the line cannot hold all of that (a laptop, a larger **Text size**, a transmitter alarm), what does not fit
 leaves it whole, one thing at a time, in this order: the power and last-over reading, XIT, the split offset, the mode,
-the length of the little bars, TEMP, PO with COMP and its buttons, the transmit frequency, and last the **VOX ON** word.
+the length of the little bars, TEMP, PO with COMP and its buttons, the transmit frequency, and last the **VOX** word.
 SWR and ALC never leave it, and neither do the buttons, **VOX**, **SPLIT** or an alarm's words. Keying moves nothing on
 the line. Who holds the transmitter (your PTT, Tune, the voice keyer, a program on TCI) is written there only where
 there is room to spare, on a very wide window. On any other, hover **TX On** at the station's own computer to read it. Widen the window, or open the large meters, to see the rest.
