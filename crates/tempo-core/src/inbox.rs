@@ -1,17 +1,20 @@
 //! Directed messaging inbox: turns a stream of decodes into roster updates and
 //! attributed chat messages.
 //!
-//! Because FT1 free-text frames carry no callsign, Tempo attributes free-text to
-//! a sender by **temporal association**: a standard frame (CQ/beacon or a
-//! directed `TO FROM …` frame) identifies the current talker, and subsequent
-//! free-text chunks are attributed to that station until another identifies
-//! itself. A station therefore precedes a free-text message with an identifying
-//! frame (its beacon, or a directed frame naming the recipient). This is the
-//! pragmatic session model for a 13-char, callsign-less free-text substrate.
+//! Because FT1 free-text frames carry no callsign, a station precedes a free-text
+//! message with an identifying frame (its beacon, or a directed `TO FROM …` frame
+//! naming the recipient). The chunks that follow are attributed by WHERE they are
+//! heard: the sender's audio tone and transmit period, and the time since his last
+//! frame ([`crate::voices`]). So several stations can write at once, and a frame of
+//! somebody else's between two chunks changes nothing.
+//!
+//! A line that fits one free-text frame has no chunk header, and is attributed to the
+//! last station that identified itself, anywhere on the band.
 
 use crate::message::{looks_like_call, Msg};
 use crate::roster::Roster;
-use crate::text::{self, Reassembler};
+use crate::text;
+use crate::voices::{Beside, Heard, Piece, Voices, Whole};
 use modes::{Decode, ModeKind};
 
 /// Prefix that marks free text as an open broadcast (sender embedded).
@@ -42,7 +45,7 @@ pub fn broadcast_text(mycall: &str, body: &str) -> String {
 /// A received chat message.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChatMessage {
-    /// Attributed sender (most-recently-identified station), if known.
+    /// Attributed sender, if known.
     pub from: Option<String>,
     /// Recipient, if the preceding directed frame named one (else broadcast).
     pub to: Option<String>,
@@ -62,7 +65,7 @@ pub struct ChatMessage {
 pub struct Inbox {
     pub mycall: String,
     pub roster: Roster,
-    reasm: Reassembler,
+    voices: Voices,
     /// Most recently identified talker (sender of the last standard frame).
     current_from: Option<String>,
     /// Recipient named by the last directed frame, if any.
@@ -79,7 +82,7 @@ impl Inbox {
         Self {
             mycall: mycall.to_string(),
             roster: Roster::new(),
-            reasm: Reassembler::new(),
+            voices: Voices::default(),
             current_from: None,
             current_to: None,
             messages: Vec::new(),
@@ -103,6 +106,7 @@ impl Inbox {
             if crate::beacon::is_beacon_mode(d.mode) {
                 continue;
             }
+            let heard = Heard { freq: d.freq, slot };
             let m = Msg::parse(&d.message);
             // A FREE-TEXT frame can masquerade as a structured one: a chunk ending in "73"
             // ("A22NOON ES 73") and a bare broadcast ("DE KD9TAW 73") both parse as `Bye73`,
@@ -130,21 +134,29 @@ impl Inbox {
                 && m.sender().is_none_or(looks_like_call)
                 && m.addressee().is_none_or(looks_like_call);
             if !is_standard {
-                if let Some((id, ..)) = text::parse_chunk(&d.message) {
-                    // Attribute the chunk to whoever the preceding identify frame named. Keying
-                    // on the id alone merges two stations both sending message 'B'.
-                    let from = self.current_from.clone().unwrap_or_default();
-                    if let Some(full) = self.reasm.accept(&from, &d.message, slot) {
-                        // A directed-to-me message completed → owe an id-ACK to its sender,
-                        // recorded EVERY time we hear it complete (so the sender's resend
-                        // re-triggers the ACK if the first was lost), independent of the
-                        // display resend-dedup inside push_text.
-                        if self.current_to.as_deref() == Some(self.mycall.as_str()) {
-                            if let Some(from) = self.current_from.clone() {
-                                self.owed_acks.push((from, id));
+                if let Some(piece) = Piece::read(&d.message) {
+                    let beside: Vec<Beside> = decodes
+                        .iter()
+                        .filter(|o| o.message != d.message)
+                        .map(|o| {
+                            let piece = Piece::read(&o.message);
+                            let from = match piece {
+                                Some(_) => None,
+                                None => Msg::parse(&o.message).sender().map(str::to_string),
+                            };
+                            Beside {
+                                freq: o.freq,
+                                from,
+                                piece,
                             }
-                        }
-                        self.push_text(full, slot, d.snr, d.mode);
+                        })
+                        .collect();
+                    let last_named = (self.current_from.as_deref(), self.current_to.as_deref());
+                    let whole = self
+                        .voices
+                        .piece(&piece, heard, &d.message, last_named, &beside);
+                    if let Some(whole) = whole {
+                        self.push_whole(whole, slot, d.snr, d.mode);
                     }
                     // else: a partial chunk — buffered, nothing to emit yet.
                 } else {
@@ -164,7 +176,52 @@ impl Inbox {
                 Msg::Rr73 { .. } | Msg::Rrr { .. } | Msg::Bye73 { .. } => None,
                 _ => m.addressee().map(|s| s.to_string()),
             };
+            if let Some(sender) = m.sender() {
+                self.voices
+                    .named(sender, self.current_to.as_deref(), heard, &d.message);
+            }
         }
+    }
+
+    /// A chunked line has fully arrived.
+    fn push_whole(&mut self, mut whole: Whole, slot: u64, snr: i32, mode: Option<ModeKind>) {
+        // `DE <CALL> <body>` is for everyone, whoever its sender was writing to when he began it,
+        // unless he was the last station to give its call and named somebody then.
+        let broadcast = parse_broadcast(&whole.text);
+        if broadcast.is_some() {
+            whole.to = match &self.current_from {
+                from if *from == whole.from => self.current_to.clone(),
+                _ => None,
+            };
+        }
+        // A directed-to-me message completed → owe an id-ACK to its sender, recorded EVERY time
+        // we hear it complete (so the sender's resend re-triggers the ACK if the first was lost),
+        // independent of the display resend-dedup inside `push_message`.
+        let directed_to_me = whole.to.as_deref() == Some(self.mycall.as_str());
+        if let (true, Some(from)) = (directed_to_me, &whole.from) {
+            self.owed_acks.push((from.clone(), whole.id));
+        }
+        let msg = match broadcast {
+            Some((de, body)) if whole.to.is_none() || whole.from.as_deref() != Some(&de) => {
+                ChatMessage {
+                    from: Some(de),
+                    to: None,
+                    text: body,
+                    slot,
+                    directed_to_me: false,
+                    incomplete: None,
+                }
+            }
+            _ => ChatMessage {
+                from: whole.from,
+                to: whole.to,
+                text: whole.text,
+                slot,
+                directed_to_me,
+                incomplete: None,
+            },
+        };
+        self.push_message(msg, slot, snr, mode);
     }
 
     fn push_text(&mut self, text: String, slot: u64, snr: i32, mode: Option<ModeKind>) {
@@ -190,6 +247,10 @@ impl Inbox {
             }
             _ => self.directed_message(text, slot),
         };
+        self.push_message(msg, slot, snr, mode);
+    }
+
+    fn push_message(&mut self, msg: ChatMessage, slot: u64, snr: i32, mode: Option<ModeKind>) {
         // Presence unification (the "reply stuck waiting" fix): a free-text/broadcast frame
         // carries no structured sender, so `Roster::observe` skipped it above — but WE just
         // attributed it to `msg.from`. Refresh that peer's roster presence so the
@@ -240,12 +301,12 @@ impl Inbox {
     /// `max_age` is the caller's, not a constant here: a chunk can legitimately land many cycles
     /// late after a lost burst, so the sender's whole retry budget is the floor.
     pub fn sweep_incomplete(&mut self, now_slot: u64, max_age: u64) {
-        for inc in self.reasm.age_out(now_slot, max_age) {
+        for (to, inc) in self.voices.age_out(now_slot, max_age) {
             let from = (!inc.from.is_empty()).then(|| inc.from.clone());
-            let directed_to_me = self.current_to.as_deref() == Some(self.mycall.as_str());
+            let directed_to_me = to.as_deref() == Some(self.mycall.as_str());
             self.messages.push(ChatMessage {
                 from,
-                to: self.current_to.clone(),
+                to,
                 text: inc.text,
                 slot: now_slot,
                 directed_to_me,
@@ -257,7 +318,7 @@ impl Inbox {
     /// Chunk sets still arriving — for a live "incomplete (2 of 3)" indicator while the sender
     /// is still retrying, before `sweep_incomplete` gives up on them.
     pub fn pending_incomplete(&self) -> Vec<crate::text::Incomplete> {
-        self.reasm.pending()
+        self.voices.pending()
     }
 
     /// Messages directed specifically to me.
@@ -532,5 +593,400 @@ mod tests {
         assert_eq!(m.from.as_deref(), Some("W9XYZ"));
         assert_eq!(m.to, None);
         assert_eq!(m.text, text::normalize("NET ON 7130 AT 0200Z"));
+    }
+
+    // ----- several senders at once -----------------------------------------
+    //
+    // Slots as on the air: one frame every second slot, the pieces straight after the
+    // announcement. "me" is K2DEF.
+
+    fn at(msg: &str, freq: f32) -> Decode {
+        Decode { freq, ..dec(msg) }
+    }
+
+    /// The frames of a line from `from` to K2DEF, as the store-and-forward queue sends them.
+    fn line_to_me(from: &str, text: &str, id: char) -> Vec<String> {
+        let mut frames = vec![format!("K2DEF {from} EN37")];
+        frames.extend(text::chunk(text, id));
+        frames
+    }
+
+    /// What the operator reads: (sender, addressee, text), whole lines only.
+    fn read(inbox: &Inbox) -> Vec<(&str, &str, &str)> {
+        inbox
+            .messages
+            .iter()
+            .filter(|m| m.incomplete.is_none())
+            .map(|m| {
+                (
+                    m.from.as_deref().unwrap_or("?"),
+                    m.to.as_deref().unwrap_or("*"),
+                    m.text.as_str(),
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_got_it_in_the_middle_does_not_change_whom_the_line_is_for() {
+        let mut inbox = Inbox::new("K2DEF");
+        let frames = line_to_me("W9XYZ", "THE ANTENNA IS UP AND WORKING", 'A');
+        assert_eq!(frames.len(), 5);
+        // His "got it" for a line of ours goes out before the rest of his own.
+        for (i, f) in [
+            &frames[0],
+            &frames[1],
+            "K2DEF W9XYZ RR73",
+            &frames[2],
+            &frames[3],
+            &frames[4],
+        ]
+        .iter()
+        .enumerate()
+        {
+            inbox.observe(&[at(f, 1200.0)], 100 + 2 * i as u64);
+        }
+        assert_eq!(
+            read(&inbox),
+            [("W9XYZ", "K2DEF", "THE ANTENNA IS UP AND WORKING")]
+        );
+        assert_eq!(inbox.take_owed_acks(), [("W9XYZ".to_string(), 'A')]);
+    }
+
+    #[test]
+    fn a_third_stations_cq_does_not_change_whose_line_it_is() {
+        // In the slot of a piece, before it and after it in the list, and in the other period.
+        for (cq_slot, first) in [(104, true), (104, false), (105, true)] {
+            let mut inbox = Inbox::new("K2DEF");
+            let frames = line_to_me("W9XYZ", "THE ANTENNA IS UP AND WORKING", 'A');
+            for (i, f) in frames.iter().enumerate() {
+                let slot = 100 + 2 * i as u64;
+                let mut heard = vec![at(f, 1200.0)];
+                if slot == cq_slot {
+                    let cq = at("CQ N5ABC EM12", 2000.0);
+                    heard.insert(usize::from(!first), cq);
+                }
+                inbox.observe(&heard, slot);
+                if slot + 1 == cq_slot {
+                    inbox.observe(&[at("CQ N5ABC EM12", 2000.0)], cq_slot);
+                }
+            }
+            assert_eq!(
+                read(&inbox),
+                [("W9XYZ", "K2DEF", "THE ANTENNA IS UP AND WORKING")],
+                "CQ in slot {cq_slot}"
+            );
+            assert_eq!(inbox.take_owed_acks(), [("W9XYZ".to_string(), 'A')]);
+        }
+    }
+
+    #[test]
+    fn two_stations_writing_at_once_keep_their_own_words() {
+        // Both on letter A, both in three pieces, in the same slots, either one first in the list.
+        let a = line_to_me("W9XYZ", "SELL THE OLD RADIO TODAY", 'A');
+        let c = line_to_me("N5ABC", "KEEP THAT NEW TOWER THERE", 'A');
+        assert_eq!(a.len(), c.len());
+        for swap in [false, true] {
+            let mut inbox = Inbox::new("K2DEF");
+            for (i, (a, c)) in a.iter().zip(&c).enumerate() {
+                let mut heard = [at(a, 1000.0), at(c, 2000.0)];
+                if swap ^ (i % 2 == 1) {
+                    heard.reverse();
+                }
+                inbox.observe(&heard, 100 + 2 * i as u64);
+            }
+            let mut got = read(&inbox);
+            got.sort_unstable();
+            assert_eq!(
+                got,
+                [
+                    ("N5ABC", "K2DEF", "KEEP THAT NEW TOWER THERE"),
+                    ("W9XYZ", "K2DEF", "SELL THE OLD RADIO TODAY"),
+                ]
+            );
+            let mut acks = inbox.take_owed_acks();
+            acks.sort();
+            assert_eq!(
+                acks,
+                [("N5ABC".to_string(), 'A'), ("W9XYZ".to_string(), 'A')]
+            );
+        }
+    }
+
+    #[test]
+    fn a_sender_who_drifts_is_still_one_sender() {
+        // 4 Hz an over: 28 Hz by the end, with another station writing at once.
+        let text = "ONE TWO THREE FOUR FIVE SIX SEVEN EIGHT NINE TEN ELEVEN";
+        let a = line_to_me("W9XYZ", text, 'A');
+        let c = line_to_me(
+            "N5ABC",
+            "ZERO ZERO ZERO ZERO ZERO ZERO ZERO ZERO ZERO ZERO",
+            'A',
+        );
+        assert!(a.len() >= 7);
+        let mut inbox = Inbox::new("K2DEF");
+        for i in 0..a.len().max(c.len()) {
+            let mut heard = Vec::new();
+            heard.extend(c.get(i).map(|f| at(f, 2000.0)));
+            heard.extend(a.get(i).map(|f| at(f, 1200.0 + 4.0 * i as f32)));
+            inbox.observe(&heard, 100 + 2 * i as u64);
+        }
+        assert!(
+            read(&inbox).contains(&("W9XYZ", "K2DEF", text)),
+            "{:?}",
+            read(&inbox)
+        );
+    }
+
+    #[test]
+    fn a_station_alone_may_move_anywhere_in_the_middle_of_a_line() {
+        let mut inbox = Inbox::new("K2DEF");
+        let frames = line_to_me("W9XYZ", "MEET AT THE REPEATER AT NOON", 'A');
+        for (i, f) in frames.iter().enumerate() {
+            let freq = if i < 2 { 1200.0 } else { 1850.0 };
+            inbox.observe(&[at(f, freq)], 100 + 2 * i as u64);
+        }
+        assert_eq!(
+            read(&inbox),
+            [("W9XYZ", "K2DEF", "MEET AT THE REPEATER AT NOON")]
+        );
+    }
+
+    #[test]
+    fn two_senders_on_nearly_the_same_tone_are_never_mixed() {
+        let a = line_to_me("W9XYZ", "SELL THE OLD RADIO TODAY", 'A');
+        let c = line_to_me("N5ABC", "KEEP THAT NEW TOWER THERE", 'A');
+        // Every way of losing overs of the line and its repeat, two bits a slot. Left out is what
+        // no receiver can tell: an announcement never heard, and never both stations in one slot.
+        for apart in [2.0, 6.0] {
+            for losses in 0..1u32 << 16 {
+                let lost = |i: usize, who: usize| losses >> (2 * i + who) & 1 == 1;
+                let named = |who: usize| !lost(0, who);
+                let together = (1..4).any(|i| !lost(i, 0) && !lost(i, 1));
+                if !(together || named(0) && named(1)) {
+                    continue;
+                }
+                let mut inbox = Inbox::new("K2DEF");
+                for i in 0..8 {
+                    let slot = 100 + 2 * i as u64 + if i < 4 { 0 } else { 4 };
+                    let mut heard = Vec::new();
+                    if !lost(i, 0) {
+                        heard.push(at(&a[i % 4], 1500.0));
+                    }
+                    if !lost(i, 1) {
+                        heard.push(at(&c[i % 4], 1500.0 + apart));
+                    }
+                    inbox.observe(&heard, slot);
+                }
+                for (from, _, text) in read(&inbox) {
+                    let whose = match text {
+                        "SELL THE OLD RADIO TODAY" => ("W9XYZ", named(0)),
+                        "KEEP THAT NEW TOWER THERE" => ("N5ABC", named(1)),
+                        mixed => panic!("{apart} Hz apart, losses {losses:016b}: {mixed}"),
+                    };
+                    assert!(
+                        from == whose.0 || from == "?" || !whose.1,
+                        "{apart} Hz apart, losses {losses:016b}: {text} from {from}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_line_that_could_be_either_stations_gets_no_got_it() {
+        let mut inbox = Inbox::new("K2DEF");
+        let both = [
+            at("K2DEF W9XYZ EN37", 1500.0),
+            at("K2DEF N5ABC EM12", 1502.0),
+        ];
+        inbox.observe(&both, 100);
+        inbox.observe(&[at("A11OK", 1501.0)], 102);
+        assert_eq!(read(&inbox), [("?", "*", "OK")]);
+        assert!(inbox.take_owed_acks().is_empty());
+    }
+
+    #[test]
+    fn the_same_tone_in_the_other_period_is_another_sender() {
+        let a = line_to_me("W9XYZ", "SELL THE OLD RADIO TODAY", 'A');
+        let c = line_to_me("N5ABC", "KEEP THAT NEW TOWER THERE", 'A');
+        // Whatever is lost of the first, the second is read as sent.
+        for losses in 0..16u32 {
+            let mut inbox = Inbox::new("K2DEF");
+            for (i, (a, c)) in a.iter().zip(&c).enumerate() {
+                if losses >> i & 1 == 0 {
+                    inbox.observe(&[at(a, 1500.0)], 100 + 2 * i as u64);
+                }
+                inbox.observe(&[at(c, 1500.0)], 101 + 2 * i as u64);
+            }
+            let first = ("W9XYZ", "K2DEF", "SELL THE OLD RADIO TODAY");
+            let second = ("N5ABC", "K2DEF", "KEEP THAT NEW TOWER THERE");
+            let got = read(&inbox);
+            match losses {
+                0 => assert_eq!(got, [first, second]),
+                _ => assert!(got.ends_with(&[second]), "losses {losses:04b}: {got:?}"),
+            }
+            assert!(got.iter().all(|m| m.2 == first.2 || m.2 == second.2));
+        }
+    }
+
+    #[test]
+    fn a_piece_decoded_twice_counts_once() {
+        let mut inbox = Inbox::new("K2DEF");
+        let frames = line_to_me("W9XYZ", "MEET AT THE REPEATER AT NOON", 'A');
+        for (i, f) in frames.iter().enumerate() {
+            inbox.observe(&[at(f, 1500.0), at(f, 1501.5)], 100 + 2 * i as u64);
+        }
+        assert_eq!(
+            read(&inbox),
+            [("W9XYZ", "K2DEF", "MEET AT THE REPEATER AT NOON")]
+        );
+        assert_eq!(inbox.take_owed_acks().len(), 1);
+        assert!(inbox.pending_incomplete().is_empty());
+        inbox.sweep_incomplete(300, 60);
+        assert_eq!(inbox.messages.len(), 1, "{:?}", inbox.messages);
+    }
+
+    #[test]
+    fn a_piece_from_before_a_restart_is_not_joined_to_the_new_line() {
+        let mut inbox = Inbox::new("K2DEF");
+        let old = line_to_me("W9XYZ", "SELL THE OLD RADIO TODAY", 'A');
+        let new = line_to_me("W9XYZ", "KEEP THAT NEW TOWER THERE", 'A');
+        // Of the old line the first piece was lost. A minute later he is back, at letter A again.
+        for i in [0, 2, 3] {
+            inbox.observe(&[at(&old[i], 1500.0)], 100 + 2 * i as u64);
+        }
+        for (i, f) in new.iter().enumerate() {
+            inbox.observe(&[at(f, 1500.0)], 122 + 2 * i as u64);
+        }
+        assert_eq!(
+            read(&inbox),
+            [("W9XYZ", "K2DEF", "KEEP THAT NEW TOWER THERE")]
+        );
+        // What was left of the old line is still reported, as his.
+        inbox.sweep_incomplete(300, 60);
+        let last = inbox.messages.last().expect("the unfinished line");
+        assert_eq!(last.incomplete, Some((2, 3)));
+        assert_eq!(last.from.as_deref(), Some("W9XYZ"));
+        assert_eq!(last.to.as_deref(), Some("K2DEF"));
+    }
+
+    #[test]
+    fn a_line_is_still_one_line_when_we_sent_through_most_of_it() {
+        // On his own period we hear nothing while we send. Of his line we heard the call and the
+        // first piece, and of the repeat, 12 slots later, only the other two.
+        let mut inbox = Inbox::new("K2DEF");
+        let frames = line_to_me("W9XYZ", "SELL THE OLD RADIO TODAY", 'A');
+        for (i, slot) in [(0, 100), (1, 102), (2, 116), (3, 118)] {
+            inbox.observe(&[at(&frames[i], 1500.0)], slot);
+        }
+        let line = ("W9XYZ", "K2DEF", "SELL THE OLD RADIO TODAY");
+        assert_eq!(read(&inbox), [line]);
+        // A long line, of which only the call and the end got through, is still for us.
+        let mut inbox = Inbox::new("K2DEF");
+        let long = "ALPHA BRAVO CHARLIE DELTA ECHO FOXTROT GOLF HOTEL INDIA";
+        let frames = line_to_me("W9XYZ", long, 'A');
+        let n = frames.len() - 1;
+        assert!(n >= 7, "{frames:?}");
+        inbox.observe(&[at(&frames[0], 1500.0)], 100);
+        inbox.observe(&[at(&frames[n], 1500.0)], 100 + 2 * n as u64);
+        for (i, f) in frames.iter().enumerate().take(n) {
+            inbox.observe(&[at(f, 1500.0)], 106 + 2 * (n + i) as u64);
+        }
+        assert_eq!(read(&inbox), [("W9XYZ", "K2DEF", long)]);
+        assert_eq!(inbox.take_owed_acks().len(), 1);
+    }
+
+    #[test]
+    fn a_line_after_the_first_survives_a_repeat_that_was_lost_altogether() {
+        let old = line_to_me("W9XYZ", "SELL THE OLD RADIO TODAY", 'B');
+        let hear = |inbox: &mut Inbox, frames: &[String], which: &[usize], slot: u64| {
+            for &i in which {
+                inbox.observe(&[at(&frames[i], 1500.0)], slot + 2 * i as u64);
+            }
+        };
+        // 28 slots without a word from him. A program that restarts begins at letter A, so a
+        // line that goes on at B is the one he began before.
+        let mut inbox = Inbox::new("K2DEF");
+        hear(&mut inbox, &old, &[0, 2, 3], 100);
+        hear(&mut inbox, &old, &[1], 132);
+        assert_eq!(
+            read(&inbox),
+            [("W9XYZ", "K2DEF", "SELL THE OLD RADIO TODAY")]
+        );
+
+        // He did restart: letter A was heard, so what comes at B is new.
+        let mut inbox = Inbox::new("K2DEF");
+        hear(&mut inbox, &old, &[0, 2, 3], 100);
+        hear(&mut inbox, &line_to_me("W9XYZ", "HI", 'A'), &[0, 1], 126);
+        let new = line_to_me("W9XYZ", "KEEP THAT NEW TOWER THERE", 'B');
+        hear(&mut inbox, &new, &[0, 1, 2, 3], 134);
+        assert_eq!(
+            read(&inbox),
+            [
+                ("W9XYZ", "K2DEF", "HI"),
+                ("W9XYZ", "K2DEF", "KEEP THAT NEW TOWER THERE"),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_repeat_fills_in_the_piece_that_was_lost() {
+        // The "got it" goes out as soon as the line is whole, not at the end of the repeat.
+        let mut inbox = Inbox::new("K2DEF");
+        let frames = line_to_me("W9XYZ", "SELL THE OLD RADIO TODAY", 'A');
+        for i in [0, 2, 3] {
+            inbox.observe(&[at(&frames[i], 1500.0)], 100 + 2 * i as u64);
+        }
+        assert!(inbox.take_owed_acks().is_empty());
+        inbox.observe(&[at(&frames[0], 1500.0)], 112);
+        inbox.observe(&[at(&frames[1], 1500.0)], 114);
+        assert_eq!(
+            read(&inbox),
+            [("W9XYZ", "K2DEF", "SELL THE OLD RADIO TODAY")]
+        );
+        assert_eq!(inbox.take_owed_acks().len(), 1);
+        // The rest of the repeat is no unfinished line.
+        inbox.observe(&[at(&frames[2], 1500.0)], 116);
+        inbox.observe(&[at(&frames[3], 1500.0)], 118);
+        inbox.sweep_incomplete(300, 60);
+        assert_eq!(inbox.messages.len(), 1, "{:?}", inbox.messages);
+    }
+
+    #[test]
+    fn a_line_to_everybody_owes_no_got_it() {
+        // W9XYZ wrote to us, a third station called CQ, and now he writes to everybody.
+        let mut inbox = Inbox::new("K2DEF");
+        for (i, f) in line_to_me("W9XYZ", "HELLO", 'A').iter().enumerate() {
+            inbox.observe(&[at(f, 1200.0)], 100 + 2 * i as u64);
+        }
+        assert_eq!(inbox.take_owed_acks().len(), 1);
+        inbox.observe(&[at("CQ N5ABC EM12", 2000.0)], 108);
+        let all = text::chunk(&broadcast_text("W9XYZ", "NET ON 7130 AT 0200Z"), 'A');
+        for (i, f) in all.iter().enumerate() {
+            inbox.observe(&[at(f, 1200.0)], 110 + 2 * i as u64);
+        }
+        assert_eq!(
+            read(&inbox).last(),
+            Some(&("W9XYZ", "*", "NET ON 7130 AT 0200Z"))
+        );
+        assert!(inbox.take_owed_acks().is_empty());
+
+        // The same line put in front of one he has just announced to us, as a broadcast is.
+        let mut inbox = Inbox::new("K2DEF");
+        let to_me = line_to_me("W9XYZ", "HELLO", 'B');
+        let frames: Vec<&String> = to_me[..1].iter().chain(&all).chain(&to_me[1..]).collect();
+        for (i, f) in frames.iter().enumerate() {
+            let slot = 100 + 2 * i as u64;
+            inbox.observe(&[at(f, 1200.0)], slot);
+            if i == 1 {
+                inbox.observe(&[at("CQ N5ABC EM12", 2000.0)], slot + 1);
+            }
+            let whole_to_all = i == all.len();
+            if whole_to_all {
+                assert_eq!(read(&inbox), [("W9XYZ", "*", "NET ON 7130 AT 0200Z")]);
+                assert!(inbox.take_owed_acks().is_empty());
+            }
+        }
     }
 }
