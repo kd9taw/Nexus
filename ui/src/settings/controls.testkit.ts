@@ -27,5 +27,5 @@ export function controlsOf(file: string, text: string): string[] {
 
 /** The files the Settings pages are written in. */
 export const isSettingsFile = (f: string) =>
-  /^(Settings\w*|Js8\w*Settings|OsnSettings|SharedLogSettings|TciServerSettings|JtdxDecoderFields)\.tsx$/.test(f) &&
+  /^(Settings\w*|AntennaFields|Js8\w*Settings|OsnSettings|SharedLogSettings|TciServerSettings|JtdxDecoderFields)\.tsx$/.test(f) &&
   !['SettingsHelp.tsx', 'SettingsSearch.tsx', 'SettingsSectionList.tsx'].includes(f)

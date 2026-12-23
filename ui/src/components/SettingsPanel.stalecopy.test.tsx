@@ -495,7 +495,7 @@ describe('an edit made in any section of Settings is saved', () => {
     { section: 'propagation', ...field('openingRegional', false, false, true), edit: clickIn('propagation', 'switch', /./) },
     { section: 'fault-logs', ...field('writeAllTxt', false, false, true), edit: clickIn('fault-logs', 'switch', /ALL\.TXT/) },
     { section: 'qso-recording', ...field('saveQsoWav', false, false, true), edit: clickIn('qso-recording', 'switch', /./) },
-    { section: 'antenna-gain', ...field('antTxGainDbi', 0, 3, 6), edit: opened('antenna-gain', setIn('antenna-gain', 'spinbutton', 'TX antenna gain (dBi)', '6')) },
+    { section: 'antenna-gain', ...field('antTxGainDbi', 0, 3, 6), edit: setIn('antenna-gain', 'spinbutton', 'TX antenna gain (dBi)', '6') },
     { section: 'dxkeeper', ...field('dxkeeperHost', '', '10.0.0.2', '10.0.0.9'), edit: onLine('dxkeeper', 'DXKeeper (DXLab Suite)', setIn('dxkeeper', 'textbox', /^DXKeeper host/, '10.0.0.9')) },
     { section: 'adif-tcp', ...field('adifTcpHost', '', '10.0.0.2', '10.0.0.9'), edit: onLine('adif-tcp', EN['settings.adifTcp.legend'], setIn('adif-tcp', 'textbox', /^Logger host/, '10.0.0.9')) },
     { section: 'n3fjp', ...field('n3fjpHost', '', '10.0.0.2', '10.0.0.9'), edit: onLine('n3fjp', EN['settings.n3fjp.legend'], setIn('n3fjp', 'textbox', /^N3FJP host/, '10.0.0.9')) },
