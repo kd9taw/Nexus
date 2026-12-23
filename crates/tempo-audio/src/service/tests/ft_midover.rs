@@ -674,9 +674,12 @@ const BYE73: &str = "W1AW KD9TAW 73";
 
 /// The loop from the period before `t0` to its last tick: W1AW's RR73 in the air, found by neither
 /// the early pass (it ran and found nothing) nor anything before the full pass, which the loop has
-/// dispatched at WSJT-X's moment and which is still running. The worker that holds it, and its
-/// result.
-fn full_pass_running_at_the_boundary(s: &mut Qso<MockBackend>) -> (HeldWorker, DecodeResult) {
+/// dispatched at `full_at` ms, its decoder's moment, and which is still running. The worker that
+/// holds it, and its result.
+fn full_pass_running_at_the_boundary(
+    s: &mut Qso<MockBackend>,
+    full_at: f64,
+) -> (HeldWorker, DecodeResult) {
     let (tier, period) = (s.tier, s.period_ms);
     let worker = HeldWorker::install(&mut s.state);
     let rx_slot = s.slot() - 1;
@@ -685,7 +688,6 @@ fn full_pass_running_at_the_boundary(s: &mut Qso<MockBackend>) -> (HeldWorker, D
     s.state.early_done_slot = Some(rx_slot);
     // The full pass's moment, on the loop's 20 ms tick, and the audio it decodes: the period from
     // its start, W1AW's RR73 in it.
-    let full_at = if tier == Tier::Ft8 { 14_400.0 } else { 6_048.0 };
     let due = (full_at / 20.0_f64).ceil() * 20.0;
     let heard = capture_of(tier, RR73_TO_US);
     let n = ((due / 1000.0 * tempo_fast::SAMPLE_RATE as f64) as usize).min(heard.len());
@@ -725,7 +727,8 @@ fn full_pass_running_at_the_boundary(s: &mut Qso<MockBackend>) -> (HeldWorker, D
 fn rr73_found_only_by_the_late_full_pass(tier: Tier, land_ms: f64) -> (Qso<MockBackend>, Vec<f32>) {
     let mut s = Qso::heard_before(tier, MockBackend::new(), 2);
     s.logger = Some(Logger::new());
-    let (worker, full) = full_pass_running_at_the_boundary(&mut s);
+    let full_at = if tier == Tier::Ft8 { 14_400.0 } else { 6_048.0 };
+    let (worker, full) = full_pass_running_at_the_boundary(&mut s, full_at);
 
     s.run_to(0.0);
     let keyed = s.backend.played.clone();
@@ -868,6 +871,15 @@ fn on_a_slow_decoder(preset: JtdxPreset) -> Qso<MockBackend> {
     s
 }
 
+/// When `preset`'s full pass starts, ms into the period: 13.824 s, and 14.40 s under Ludicrous,
+/// which searches as SWL.
+fn full_at(preset: JtdxPreset) -> f64 {
+    match preset {
+        JtdxPreset::Ludicrous => 14_400.0,
+        _ => 13_824.0,
+    }
+}
+
 fn ran(result: &DecodeResult) -> Option<JtdxPreset> {
     result.measured().and_then(|m| m.spec.preset)
 }
@@ -885,7 +897,7 @@ fn ft8_a_slow_pass_on_the_chosen_preset_keys_on_time_and_only_switches_the_over(
 
 fn a_slow_pass_on_the_chosen_preset_keys_on_time_and_only_switches_the_over_on(preset: JtdxPreset) {
     let mut s = on_a_slow_decoder(preset);
-    let (worker, full) = full_pass_running_at_the_boundary(&mut s);
+    let (worker, full) = full_pass_running_at_the_boundary(&mut s, full_at(preset));
     assert_eq!(
         ran(&full),
         Some(preset),
@@ -930,7 +942,7 @@ fn ft8_a_decode_that_lands_late_in_the_slot_keys_nothing() {
 
 fn a_decode_that_lands_late_in_the_slot_keys_nothing_on(preset: JtdxPreset) {
     let mut s = on_a_slow_decoder(preset);
-    let (worker, full) = full_pass_running_at_the_boundary(&mut s);
+    let (worker, full) = full_pass_running_at_the_boundary(&mut s, full_at(preset));
     s.engine.lock().unwrap().set_tx_enabled(false);
     s.run_to(1_000.0);
     s.engine.lock().unwrap().set_tx_enabled(true);

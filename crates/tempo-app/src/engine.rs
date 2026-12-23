@@ -1820,8 +1820,9 @@ type NextSource = Arc<Mutex<Option<Box<dyn SignalSource>>>>;
 /// native decode makes it before it reads the buffers. Process-wide, as the buffers are.
 static HARQ_RESET_OWED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// How long the JTDX-style decoder's full pass may take and still be in time for a reply. The full
-/// pass starts at 14.40 s (50 half-symbols); 2.1 s later is 1.5 s into the next period. A late FT8
+/// How long the JTDX-style decoder's full pass may take and still be in time for a reply. A full
+/// pass under SWL starts at 14.40 s ([`Engine::ft8_full_pass_steps`]); 2.1 s later is 1.5 s into
+/// the next period. Any other starts at 13.824 s and has 0.58 s more in hand than that. A late FT8
 /// over stays on the slot clock and skips what has gone by, so one keyed then, or switched in
 /// mid-over, has lost only sync tones: the first of its message starts 1.62 s in. Past it the
 /// pass is said to be late and nothing else changes but the depth of a pass the key waits behind
@@ -39351,17 +39352,8 @@ contact yourself."
     /// last logged. What WSJT-X passes as a constant is passed as that constant
     /// (`ft8::VarRequest::params`).
     fn jtdx_request(&self) -> Option<modes::JtdxRequest> {
-        use crate::settings::{DecoderStyle, JtdxPreset, SpecialOp};
-        let jtdx = match self.app.tier() {
-            Tier::Ft8 => {
-                self.settings.ft8_decoder == DecoderStyle::Jtdx
-                    && self.settings.special_op != SpecialOp::SuperHound
-            }
-            // FT4 has no Fox/Hound; its JTDX-style decoder is JTDX's own FT4 decoder.
-            Tier::Ft4 => self.settings.ft4_decoder == DecoderStyle::Jtdx,
-            _ => false,
-        };
-        if !jtdx {
+        use crate::settings::{JtdxPreset, SpecialOp};
+        if !self.jtdx_style() {
             return None;
         }
         let preset = self.jtdx_preset_running();
@@ -39409,6 +39401,34 @@ contact yourself."
                 3
             },
         })
+    }
+
+    /// Whether the JTDX-style decoder runs this period's full pass ([`Self::jtdx_request`]).
+    fn jtdx_style(&self) -> bool {
+        use crate::settings::{DecoderStyle, SpecialOp};
+        match self.app.tier() {
+            Tier::Ft8 => {
+                self.settings.ft8_decoder == DecoderStyle::Jtdx
+                    && self.settings.special_op != SpecialOp::SuperHound
+            }
+            // FT4 has no Fox/Hound; its JTDX-style decoder is JTDX's own FT4 decoder.
+            Tier::Ft4 => self.settings.ft4_decoder == DecoderStyle::Jtdx,
+            _ => false,
+        }
+    }
+
+    /// When FT8's full pass starts, in half-symbols of 3456 samples (0.288 s) into the period: each
+    /// decoder's own program's moment. The standard decoder's is WSJT-X's `m_hsymStop`, 50
+    /// (14.40 s, `mainwindow.cpp:2222` v3.0.2), a SuperFox Hound's period included; the JTDX-style
+    /// decoder's is [`modes::jtdx::FT8_START_STEPS`], or [`modes::jtdx::FT8_SWL_STEPS`] under SWL.
+    pub fn ft8_full_pass_steps(&self) -> i32 {
+        if !self.jtdx_style() {
+            50
+        } else if self.jtdx_plan().knobs.swl {
+            modes::jtdx::FT8_SWL_STEPS.0
+        } else {
+            modes::jtdx::FT8_START_STEPS
+        }
     }
 
     /// The cockpit's DX Call and DX Grid boxes changed (a click on a decode, a typed call, Clear
