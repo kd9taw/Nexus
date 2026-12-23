@@ -697,16 +697,18 @@ pub(crate) fn rtty_refuses_key(conn: &Connection, state: &ClientState) -> Option
     })
 }
 
-/// The refusal of a key Stop TX overtook ([`stopped_since_seen`]).
+/// The refusal of a key Stop TX overtook ([`stop_overtakes`]).
 pub(crate) const STOPPED: &str = "not keying: Stop TX was pressed";
 
-/// ⛔ Was Stop TX pressed since the radio loop looked in this pass? The loop looks once a pass, and
-/// builds an over's audio between that look and the key: a Stop then would find the key already on
-/// its way. For the session to ask last, right before the key goes to the radio
-/// ([`Connection::start_unless`]).
-pub(crate) fn stopped_since_seen(state: &ClientState) -> Option<Stopped> {
-    let (stop, seen) = lock(&state.stop_seen).clone()?;
-    Some(Box::new(move || stop.presses() != seen))
+/// ⛔ Has Stop TX or TX Off come since the radio loop took what it is keying ([`StopTx::overtook`])?
+/// For the session to ask last, right before any start goes to the radio
+/// ([`Connection::start_unless`]): the over's audio is built and the session's thread can be in a
+/// read in between.
+///
+/// [`StopTx::overtook`]: tempo_app::engine::StopTx::overtook
+pub(crate) fn stop_overtakes(state: &ClientState) -> Option<Stopped> {
+    let stop = lock(&state.stop_tx).clone()?;
+    Some(Box::new(move || stop.overtook()))
 }
 
 /// Why no RTTY key may go out as the radio stands in `snap`, while `want` is what it must report.
@@ -1290,7 +1292,8 @@ impl FlexShim {
         }
         let wpm = word_wpm(&conn.snapshot().model, &self.state);
         let word_ms = tempo_core::cw::morse_duration_ms(text.as_str(), wpm).ceil() as u64;
-        match conn.start_lasting(TxStart::CwxSend(text), Some(word_ms)) {
+        let stopped = stop_overtakes(&self.state);
+        match conn.start_unless(TxStart::CwxSend(text), Some(word_ms), stopped) {
             Ok(_) => Ok(()),
             Err(Some(refusal)) => Err(cw_refusal_words(&refusal)),
             Err(None) => Err("CW not sent: the connection to the radio is closed.".to_string()),
@@ -1331,10 +1334,12 @@ impl FlexShim {
             .upgrade()
             .map(|conn| match split_blocks_key(&conn, &self.state) {
                 Some(why) => Err(Some(Refusal::SplitTakeDown { why })),
-                None => conn.start(TxStart::AtuStart),
+                None => conn.start_unless(TxStart::AtuStart, None, stop_overtakes(&self.state)),
             });
         let refused = match started {
             Some(Ok(_)) => return true,
+            // The operator's own act: nothing on the ATU line.
+            Some(Err(Some(Refusal::StopPressed))) => return false,
             Some(Err(refusal)) => super::atu_refusal_words(refusal.as_ref()),
             None => super::atu_refusal_words(None),
         };
@@ -1791,7 +1796,7 @@ impl RigBackend for FlexShim {
             self.refuse(why, Some(cause));
             return Err(SetFault::Refused);
         }
-        let stopped = stopped_since_seen(&self.state);
+        let stopped = stop_overtakes(&self.state);
         let conn = self.conn.upgrade();
         match conn.map(|conn| conn.start_unless(TxStart::Key, None, stopped)) {
             Some(Ok(_)) => Ok(()),

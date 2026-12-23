@@ -425,6 +425,8 @@ impl Engine {
     /// stops it ([`Self::halt_tx`], which holds until the operator's arm); with nothing on the air,
     /// nothing. Never gated. `true` when it halted what was on the air, for the connection log.
     pub fn tci_release(&mut self, program: u64) -> bool {
+        // The release was counted as a Stop TX before the lock, and need not halt (`StopTx::press`).
+        self.stop_tx.heard();
         match self.tci.key {
             Some(k) if k.program == program => {
                 if k.mic {

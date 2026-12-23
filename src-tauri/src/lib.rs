@@ -33765,6 +33765,10 @@ fn set_tx_enabled(
     page: Option<String>,
     nth: Option<u64>,
 ) -> Result<AppSnapshot, String> {
+    // Counted before the lock, as Stop TX is (`tempo_app::engine::StopTx`).
+    if !enabled {
+        tempo_app::engine::press_station_tx_off();
+    }
     let mut eng = engine_lock(&state);
     if enabled {
         command_dispatch::still_bound(&eng, afar.as_ref())?;

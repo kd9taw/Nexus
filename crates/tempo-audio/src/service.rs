@@ -9486,14 +9486,7 @@ impl RadioLoop {
         use tempo_app::settings::OperatingMode;
         self.rtty_key_waits = false;
         let waited = self.rtty_wait.take();
-        if let Some(d) = self.rigctld_proc.as_ref().and_then(CatDaemon::flex) {
-            let seen = (waited.is_some() || d.rtty_in_play()).then(|| {
-                let stop = engine_lock(engine).stop_tx_handle();
-                let presses = stop.presses();
-                (stop, presses)
-            });
-            d.set_stop_seen(seen);
-        }
+        self.hand_out_stops(engine, rig);
         if self.holds_tx() || self.tuning_keyed || self.manual_ptt_applied {
             return;
         }
@@ -9558,6 +9551,20 @@ impl RadioLoop {
             self.rtty_key_waits = wait.since.elapsed() < crate::flex::shim::RTTY_REPORT_WAIT;
             self.rtty_wait = Some(wait);
         }
+    }
+
+    /// ⛔ THE LAST LOOK AT STOP TX AND TX OFF IS MADE WHERE THE KEY IS WRITTEN, so whatever writes one
+    /// for this loop has the engine's stops ([`tempo_app::engine::StopTx`]). Once a pass, ahead of
+    /// the keying sites, on the link as it then is. Noted here for any key of this pass, and again
+    /// where each is taken from the engine (`Engine::note_stops`), so a press made after a stop
+    /// goes out.
+    fn hand_out_stops(&self, engine: &Arc<Mutex<Engine>>, rig: &mut Rig) {
+        let stop = engine_lock(engine).stop_tx_handle();
+        stop.note();
+        if let Some(d) = self.rigctld_proc.as_ref().and_then(CatDaemon::flex) {
+            d.set_stop_tx(stop.clone());
+        }
+        rig.set_stop_tx(stop);
     }
 
     /// The PTT line for a key [`Self::settle_smeter_reader`] holds back, once.
@@ -10626,6 +10633,9 @@ impl RadioLoop {
         self.mark_tci_nexus_key(false);
         match key {
             Ok(()) => KeyUp::Keyed,
+            Err(e) if rig.stop_overtook(&e) => {
+                KeyUp::Refused(crate::flex::shim::STOPPED.to_string())
+            }
             Err(_) if held => KeyUp::Held,
             // ⛔ A daemon of Nexus's own with no answer to the key drops the over, as it did when
             // those daemons answered the silence as a refusal. Only Hamlib's own no answer, and
@@ -10634,9 +10644,6 @@ impl RadioLoop {
                 KeyUp::Refused(format!("{DAEMON_NO_ANSWER} ({e})"))
             }
             Err(e) if crate::rig::no_answer_in_time(&e) => KeyUp::NoAnswer,
-            Err(_) if self.stop_overtook_since(asked) => {
-                KeyUp::Refused(crate::flex::shim::STOPPED.to_string())
-            }
             // Nexus's TCI client says why it kept the key off the air, in place of the rigctld
             // answer (`RPRT -1`), which carries no reason.
             Err(e) => KeyUp::Refused(
@@ -10647,15 +10654,6 @@ impl RadioLoop {
                     .unwrap_or_else(|| e.to_string()),
             ),
         }
-    }
-
-    /// Whether Nexus's Flex client kept a key asked for at `asked` off the air because Stop TX had
-    /// come since the loop looked ([`crate::flex::FlexDaemon::set_stop_seen`]).
-    fn stop_overtook_since(&self, asked: Instant) -> bool {
-        self.rigctld_proc
-            .as_ref()
-            .and_then(CatDaemon::flex)
-            .is_some_and(|d| d.stop_overtook_since(asked))
     }
 
     /// Judge, from one receive-time mode read, whether this link took the SSB DATA word NEXUS
@@ -16790,7 +16788,11 @@ impl RadioLoop {
                         // rather than a new behaviour on Icom and Kenwood. The FT-710 is the
                         // exception: its 2 is unused and its start is 3, so the value comes
                         // from the model (`rigmodels::hamlib_atu_start_tune_value`).
-                        let fire_atu = engine_lock(engine).take_atu_tune();
+                        let fire_atu = {
+                            let mut eng = engine_lock(engine);
+                            eng.note_stops();
+                            eng.take_atu_tune()
+                        };
                         if fire_atu {
                             self.settle_smeter_reader(engine, rig, now, true);
                         }
@@ -16853,6 +16855,12 @@ impl RadioLoop {
                                 // operator's QSO is none of our business — the ruling. NOT
                                 // re-queued: retrying a keying command the radio already
                                 // refused would key on a later tick nobody asked for.
+                                //
+                                // Overtaken by Stop TX or TX Off, it never went out: no refusal
+                                // to report.
+                                FuncSet::Refused(_) if rig.overtaken() => {
+                                    crate::civ::diag::note("ATU: Stop TX was pressed first");
+                                }
                                 FuncSet::Refused(why) => {
                                     crate::civ::diag::note(&format!(
                                         "ATU: the rig refused it: {why}"
@@ -18206,6 +18214,7 @@ impl RadioLoop {
                     eng.cw_operator_break();
                 }
                 let abort = eng.take_cw_abort();
+                eng.note_stops();
                 let word = if ready { eng.poll_cw_word() } else { None };
                 // CW SPEED MATCH: a matched speed changes only BETWEEN messages. A word taken now
                 // keys at its message's speed; while a MATCHED word still keys, its speed holds (a
@@ -18550,8 +18559,11 @@ impl RadioLoop {
                                 if let KeyUp::Refused(why) = &key {
                                     note_refused_key("CW not keyed", why);
                                     // …and the rest of the send with it, so it cannot resume
-                                    // mid-message on a later word the radio does key.
-                                    eng.cw_key_refused();
+                                    // mid-message on a later word the radio does key. A stop drops
+                                    // it itself: what is queued by now was sent after it.
+                                    if why != crate::flex::shim::STOPPED {
+                                        eng.cw_key_refused();
+                                    }
                                 }
                                 // Such a word rides that key whatever a second key is answered
                                 // ([`KeyUp::Held`]), and Nexus's TCI and Flex clients refuse a
@@ -18654,7 +18666,12 @@ impl RadioLoop {
                             .and(self.rigctld_proc.as_ref().and_then(CatDaemon::flex))
                             .and_then(|d| d.key_refused_since(asked))
                             .map(|(why, _)| why);
-                        {
+                        // ⛔ Overtaken by Stop TX or TX Off, which drop the rest of the message
+                        // themselves: nothing went out, so nothing is waited for, and nothing is said.
+                        if cw_err.as_ref().is_some_and(|e| rig.stop_overtook(e)) {
+                            tempo_core::applog::info("tx", "CW not keyed: Stop TX was pressed");
+                            self.cw_busy_until = 0.0;
+                        } else {
                             let mut eng = engine_lock(engine);
                             if let Some(why) = unsendable.or(flex_why) {
                                 tempo_core::applog::info(
@@ -18732,6 +18749,7 @@ impl RadioLoop {
                 // fires exactly once per over, gated on the sending flag just stamped
                 // above — which shares one Unix-millis clock epoch with the RX feed.
                 eng.rtty_auto_service();
+                eng.note_stops();
                 let baud = eng.rtty_baud();
                 // --- Continuous TX: the per-tick gate re-check + this tick's feed. ---
                 // `may_key` is the one gate the engine cannot see (a deferred handoff /
@@ -19303,6 +19321,7 @@ impl RadioLoop {
             let ready = now >= self.psk_busy_until && self.may_key();
             let (abort, msg, stream_tick, center_hz, psk_mode) = {
                 let mut eng = engine_lock(engine);
+                eng.note_stops();
                 // Sub-mode + QPSK reverse — engine truth, one read per tick so the
                 // one-shot, the stream and the look-ahead budget all key the same
                 // mode. The budget is in character times at the sub-mode's own rate,
@@ -19550,6 +19569,7 @@ impl RadioLoop {
             let (abort, tick) = {
                 let mut eng = engine_lock(engine);
                 eng.set_jtty_sending(now < self.jtty_busy_until);
+                eng.note_stops();
                 let tick = if self.owns_the_radio() {
                     // Held by the engine while the radio owes an answer, as a latch is.
                     eng.poll_jtty(want, ahead_ms)
@@ -19611,7 +19631,10 @@ impl RadioLoop {
         // …and `may_key()` covers the loop not owning the operator's radio: `poll_aprs_tx`
         // HOLDS the queue when it isn't called, so the beacon rides the right rig.
         if self.tx_until_ms.is_none() && !self.manual_ptt_applied && self.may_key() {
-            let beacon = Some(engine_lock(engine)).and_then(|mut e| e.poll_aprs_tx());
+            let beacon = Some(engine_lock(engine)).and_then(|mut e| {
+                e.note_stops();
+                e.poll_aprs_tx()
+            });
             if let Some(buf) = beacon.filter(|b| !b.is_empty()) {
                 // ⛔ Never out of VFO B on the last over's TX dial: a refusal is the key's.
                 let split_ready = self.split_ready_for_a_non_slot_key(engine, rig, "APRS beacon");
@@ -19766,6 +19789,7 @@ impl RadioLoop {
                 // The keyer's Stop, taken before the report, so the message reads as ended in the
                 // tick that flushes it; an over ended by any other route has no deadline left.
                 let abort = eng.take_voice_abort();
+                eng.note_stops();
                 if abort || self.tx_until_ms.is_none() {
                     self.voice_until_ms = None;
                 }
@@ -20020,6 +20044,7 @@ impl RadioLoop {
             {
                 let job = {
                     let mut eng = engine_lock(engine);
+                    eng.note_stops();
                     eng.poll_sstv_tx()
                 };
                 if let Some(job) = job {
@@ -20138,6 +20163,7 @@ impl RadioLoop {
                     // M3: what the ring can take without reaching more than the look-ahead past
                     // now. The engine clamps it to the per-push cap as well.
                     let queued = (self.mic_busy_until - now).max(0.0);
+                    eng.note_stops();
                     eng.poll_mic(mono, MIC.ahead_ms as f64 - queued, self.tx_route_gen)
                 } else {
                     // `rig` is not the operator's radio this tick (a deferred handoff, a CAT
@@ -20281,6 +20307,7 @@ impl RadioLoop {
                     eng.drop_tci_over();
                 }
                 let queued = (self.program_over_busy_until - now).max(0.0);
+                eng.note_stops();
                 let tick = eng.poll_tci(mono, TCI_OVER.ahead_ms as f64 - queued, self.tx_route_gen);
                 // AFTER the poll, so an abort IT armed is consumed on this same tick.
                 (eng.take_tci_abort(), tick)
@@ -20419,6 +20446,7 @@ impl RadioLoop {
                     None => {}
                 }
                 let queued = (self.pc_mic_busy_until - now).max(0.0);
+                eng.note_stops();
                 let tick =
                     eng.poll_pc_mic(mono, PC_MIC.ahead_ms as f64 - queued, self.tx_route_gen);
                 // AFTER the poll, so an abort IT armed is consumed on this same tick.
@@ -20590,6 +20618,7 @@ impl RadioLoop {
         {
             let (ptt, power, split_first) = {
                 let mut eng = engine_lock(engine);
+                eng.note_stops();
                 let ptt = eng.manual_ptt();
                 // A split asked for since this tick began goes out first: the press waits a tick.
                 let split_first = self.applied.is_omnirig() && eng.split_request_pending();
@@ -20636,6 +20665,10 @@ impl RadioLoop {
                     rig.ptt_plain(false)
                 };
                 let ptt_failed = keyed.is_err();
+                // Overtaken by Stop TX or TX Off: the operator's own act, nothing to say.
+                let stopped = ptt
+                    && split_ready.is_ok()
+                    && keyed.as_ref().is_err_and(|e| rig.stop_overtook(e));
                 // A key that DEFINITELY put nothing on the air: refused for the split before any
                 // line went out, or refused by the radio or the port. Read only by the receive
                 // hold; unknown is not refused. ⛔ Not through OmniRig: its shim answers any COM
@@ -20646,7 +20679,7 @@ impl RadioLoop {
                             && keyed.as_ref().is_err_and(|e| rig.key_definitely_refused(e))));
                 // The diagnostic log's word on why: once per press, since a failed key is not
                 // tried again while it is held. Reporting only.
-                if let (true, Err(e)) = (ptt, &keyed) {
+                if let (true, Err(e)) = (ptt && !stopped, &keyed) {
                     tempo_core::applog::warn(
                         "ptt",
                         &ptt_diag::failed_key_line(&self.applied, rig.ptt_mode(), e, refused),
@@ -20671,6 +20704,8 @@ impl RadioLoop {
                     // same connection (`Rig::command_lines`).
                     if split_ready.is_err() {
                         // Its own line, said where it was refused.
+                    } else if stopped {
+                        self.report_ptt(engine, false);
                     } else if ptt_failed && self.omnirig_split_unknown() {
                         let line = self.omnirig_split_line(engine);
                         self.report_ptt_as(engine, Some(line));
@@ -21916,6 +21951,7 @@ impl RadioLoop {
 
         // --- Tune carrier: hold PTT + a steady f0 sine while the operator holds
         // "tune", with a safety auto-release. Normal slot TX is suppressed. ---
+        eng.note_stops();
         let mut is_tuning = eng.tuning();
         // Operator-configurable auto-release (WSJT-X "Tune after t s"), floored at 1 s and
         // CLAMPED to the MAX_TUNE_MS hard ceiling.
@@ -22849,6 +22885,7 @@ impl RadioLoop {
                 // press made during it keys nothing, as at the boundary (`slot::slot_tx_phase`).
                 let stop = eng.stop_tx_handle();
                 let stops = stop.presses();
+                eng.note_stops();
                 let waves = eng.poll_tx(slot_now);
                 if !waves.is_empty() {
                     // On the slot clock the skip is taken after the key, from where the slot is
@@ -23706,6 +23743,7 @@ impl RadioLoop {
                     // down to the key, which takes none of its own (`key_boundary_tx`).
                     let stop = eng.stop_tx_handle();
                     let stops = stop.presses();
+                    eng.note_stops();
                     let (prebuilt, now_tx) = if already_keyed {
                         (None, now)
                     } else if let Some(lead) = js8_lead_waves.take() {
@@ -24009,7 +24047,10 @@ impl RadioLoop {
         // engine held, so a Stop TX pressed during one is counted at once while its halt waits
         // for the loop. Counted after them, it was taken for an old press and the over keyed for
         // a moment before the halt unkeyed it (`slot::slot_tx_phase_since`).
-        let stops = stops.unwrap_or_else(|| eng.stop_tx_handle().presses());
+        let stops = stops.unwrap_or_else(|| {
+            eng.note_stops();
+            eng.stop_tx_handle().presses()
+        });
         // Dial BEFORE keying: Split Operation may shift the TX dial inside
         // slot_tx_phase, and the deferred status emission reports the pre-shift dial.
         let dial_hz = eng.settings().dial_hz();

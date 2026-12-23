@@ -1653,6 +1653,26 @@ fn atu_reported(lines: &[&str]) -> SimSession {
     )
 }
 
+/// ⛔ The radio's ATU is not started once Stop TX has come, and nothing is said of it; the next press
+/// starts it.
+#[test]
+fn a_stop_keeps_the_atu_from_starting() {
+    let sim = simulator(SimSession::v4_gui_client(), vec![]);
+    let d = cw_daemon(&sim);
+    let stop = tempo_app::engine::StopTx::default();
+    d.set_stop_tx(stop.clone());
+    let mut c = Client::connect(&d);
+    wait_session(&d, "the readback idle", |s| s.transmit_ready);
+    stop.press_tx_off();
+    assert_eq!(c.ask("U TUNER 2", 1), "RPRT -1\n");
+    assert_eq!(atu_wire(&sim), Vec::<String>::new());
+    assert_eq!(*d.state.atu_refused.lock().unwrap(), None);
+    // The next one, after a stop the engine has acted on.
+    d.set_stop_tx(tempo_app::engine::StopTx::default());
+    assert_eq!(c.ask("U TUNER 2", 1), "RPRT 0\n");
+    assert_eq!(atu_wire(&sim), ["atu start"]);
+}
+
 /// ⭐ THE ATU BUTTON SHOWS ONLY FOR A FITTED TUNER, FROM THE RADIO'S OWN STATUS. Behind the door,
 /// `u TUNER` answers from the radio's `atu` status: `0` while a tuner is fitted and no cycle has
 /// matched yet (the bundled radio's `NONE`), `1` once one has, and nothing at all (`RPRT -11`, so

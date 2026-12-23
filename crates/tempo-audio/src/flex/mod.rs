@@ -211,9 +211,8 @@ pub(crate) struct ClientState {
     /// The slice was put in RTTY and the radio has not yet taken the mark and shift written after
     /// that: what it reports of them may be from before, so nothing keys on it.
     pub(crate) rtty_owed: AtomicBool,
-    /// Stop TX's count, and what it was when the radio loop last looked, while RTTY in the radio's
-    /// own mode is in play ([`FlexDaemon::set_stop_seen`]).
-    pub(crate) stop_seen: Mutex<Option<(StopTx, u64)>>,
+    /// The engine's stops, for the last look before a key ([`FlexDaemon::set_stop_tx`]).
+    pub(crate) stop_tx: Mutex<Option<StopTx>>,
     /// The Rig split the shim holds (`S 1`): the receive slice it keeps serving as the dial, and
     /// the slice of ours it made and moved the transmit flag to. Held between overs, until `S 0`
     /// puts the flag back and removes that slice; bound to the session that made it, and cleared
@@ -614,7 +613,7 @@ impl FlexDaemon {
         conn.start_unless(
             TxStart::TuneOn,
             Some(hold_ms),
-            shim::stopped_since_seen(&self.state),
+            shim::stop_overtakes(&self.state),
         )
         .map(|_| ())
     }
@@ -815,11 +814,10 @@ impl FlexDaemon {
         lock(&self.state.rtty).is_some() || self.state.rtty_given.load(Ordering::Relaxed)
     }
 
-    /// Stop TX's count as the radio loop read it in this pass, before it let anything key: a key it
-    /// asks for after another press is not sent ([`shim::stopped_since_seen`]). `None` where the
-    /// radio's own RTTY mode has no part in the key.
-    pub(crate) fn set_stop_seen(&self, seen: Option<(StopTx, u64)>) {
-        *lock(&self.state.stop_seen) = seen;
+    /// The engine's stops: no start of any kind is sent once one has overtaken it
+    /// ([`shim::stop_overtakes`]).
+    pub(crate) fn set_stop_tx(&self, stop: StopTx) {
+        *lock(&self.state.stop_tx) = Some(stop);
     }
 
     /// This session, to tell it from one that has replaced it ([`Weak::ptr_eq`]).
@@ -840,12 +838,6 @@ impl FlexDaemon {
     pub fn rtty_refused_since(&self, asked: Instant) -> Option<String> {
         (*lock(&self.state.rtty))?;
         self.key_refused_since(asked).map(|(why, _)| why)
-    }
-
-    /// Whether that was for a Stop TX that overtook the key. Leaves the refusal to be read.
-    pub(crate) fn stop_overtook_since(&self, asked: Instant) -> bool {
-        let refused = lock(&self.state.refused);
-        matches!(&*refused, Some((at, why, _)) if *at >= asked && why == shim::STOPPED)
     }
 
     /// Why the shim kept a key asked for at or after `asked` off the air, if it did: its words,

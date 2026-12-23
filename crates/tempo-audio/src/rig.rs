@@ -867,6 +867,8 @@ pub struct Rig {
     /// confirmed TX mode that the radio took, a raw write, a dial read that differs, and every
     /// refused or late split write.
     pub(crate) split_confirmed: Option<SplitConfirmed>,
+    /// The engine's stops, for the last look before a key ([`Self::set_stop_tx`]).
+    stop_tx: Option<tempo_app::engine::StopTx>,
     /// The radio's split is settled OFF through this connection: Nexus's own split release was
     /// taken or read off, or a link with no split to turn off said so, or, for Split Operation
     /// Fake It on the digital screens, its split read said off or could not be read at all
@@ -1252,6 +1254,7 @@ impl Rig {
             split_release_pending: false,
             split_refused_at_key: false,
             split_confirmed: None,
+            stop_tx: None,
             split_off_confirmed: false,
             split_unreadable: false,
             slow_transport: false,
@@ -1483,6 +1486,22 @@ impl Rig {
             PttMode::Serial { .. } => false,
             PttMode::Vox => false,
         }
+    }
+    /// The engine's stops ([`tempo_app::engine::StopTx`]), from the radio loop once a pass.
+    pub(crate) fn set_stop_tx(&mut self, stop: tempo_app::engine::StopTx) {
+        self.stop_tx = Some(stop);
+    }
+    /// Whether `e`, a key's or a CW word's error, is a stop's doing: the key was refused, and Stop
+    /// TX or TX Off had overtaken it. The operator's own act, so nothing warns of it. A key with no
+    /// answer may be on the air and is never this.
+    pub(crate) fn stop_overtook(&self, e: &std::io::Error) -> bool {
+        !no_answer_in_time(e) && self.overtaken()
+    }
+    /// Has Stop TX or TX Off come since the loop took what it is keying?
+    pub(crate) fn overtaken(&self) -> bool {
+        self.stop_tx
+            .as_ref()
+            .is_some_and(tempo_app::engine::StopTx::overtook)
     }
     /// How this rig is currently keyed (for the handoff to verify an adopted rig can key).
     pub fn ptt_mode(&self) -> &PttMode {

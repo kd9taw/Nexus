@@ -364,6 +364,7 @@ use self::remote_logging::{GridSource, HeldQso};
 use crate::station::SpottedPark;
 use std::collections::VecDeque;
 use std::path::PathBuf;
+use std::sync::atomic::Ordering::SeqCst;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use tempo_core::contest::ContestSession;
@@ -4534,18 +4535,70 @@ const STATION_FIELDS_MAX_AGE_SECS: u64 = SPACE_WEATHER_MAX_AGE_SECS;
 /// the station's own Stop TX button counts it before it even asks for the lock
 /// ([`press_station_stop_tx`]); the loop reads the count between the writes and just before the
 /// key, and keys nothing once it has moved.
+///
+/// ⛔ AND LOOKED AT ONCE MORE BY WHATEVER WRITES THE KEY. Between the loop's look and the key on the
+/// wire there is still a wait: another thread in a read, a worker, a frame in front. So where the
+/// loop takes what it will key it notes the stops the engine has acted on ([`Self::note`]), and the
+/// thread that writes the key asks [`Self::overtook`] right before the write. A stop still waiting
+/// for the engine's lock is not acted on, so it keeps the key off too; a press made after a stop
+/// was acted on is taken with that stop noted, and goes out. ⛔ Never asked before an unkey.
+///
+/// The operator's TX Off counts beside it for that look only ([`Self::press_tx_off`]): it stops no
+/// over on the air here, as [`Self::presses`] does.
 #[derive(Clone, Default)]
-pub struct StopTx(std::sync::Arc<std::sync::atomic::AtomicU64>);
+pub struct StopTx(std::sync::Arc<StopCounts>);
+
+/// [`StopTx`]'s counts. `heard`: how many of each the engine has acted on; every press gets there
+/// with the lock its stop takes next. `noted`: both `heard`s as the radio loop last noted them; the
+/// loop is its only writer.
+#[derive(Default)]
+struct StopCounts {
+    presses: std::sync::atomic::AtomicU64,
+    presses_heard: std::sync::atomic::AtomicU64,
+    tx_offs: std::sync::atomic::AtomicU64,
+    tx_offs_heard: std::sync::atomic::AtomicU64,
+    noted: std::sync::atomic::AtomicU64,
+}
 
 impl StopTx {
-    /// Count a press.
+    /// Count a press. ⛔ The engine must act on it next ([`Engine::halt_tx`]): until it has, nothing
+    /// keys ([`Self::overtook`]).
     pub fn press(&self) {
-        self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.0.presses.fetch_add(1, SeqCst);
     }
 
     /// How many presses so far: compare two reads to see whether one came between them.
     pub fn presses(&self) -> u64 {
-        self.0.load(std::sync::atomic::Ordering::SeqCst)
+        self.0.presses.load(SeqCst)
+    }
+
+    /// Count a TX Off. ⛔ [`Engine::set_tx_enabled_by_operator`] must follow, as a halt a press.
+    pub fn press_tx_off(&self) {
+        self.0.tx_offs.fetch_add(1, SeqCst);
+    }
+
+    /// The engine has acted on every press so far.
+    fn heard(&self) {
+        self.0.presses_heard.store(self.presses(), SeqCst);
+    }
+
+    /// …and on every TX Off.
+    fn tx_off_heard(&self) {
+        let offs = self.0.tx_offs.load(SeqCst);
+        self.0.tx_offs_heard.store(offs, SeqCst);
+    }
+
+    /// The radio loop takes what it will key now, with the engine locked: whatever stop the engine
+    /// has acted on came before it.
+    pub fn note(&self) {
+        let heard = self.0.presses_heard.load(SeqCst) + self.0.tx_offs_heard.load(SeqCst);
+        self.0.noted.store(heard, SeqCst);
+    }
+
+    /// The last look before a key: has a Stop TX or a TX Off come since [`Self::note`]? Atomic
+    /// loads, no lock.
+    pub fn overtook(&self) -> bool {
+        self.presses() + self.0.tx_offs.load(SeqCst) != self.0.noted.load(SeqCst)
     }
 }
 
@@ -4571,6 +4624,18 @@ pub fn press_station_stop_tx() {
         .clone();
     if let Some(stop) = stop {
         stop.press();
+    }
+}
+
+/// [`press_station_stop_tx`] for the operator's TX Off, ahead of the
+/// [`Engine::set_tx_enabled_by_operator`] that waits for the lock.
+pub fn press_station_tx_off() {
+    let stop = STATION_STOP_TX
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone();
+    if let Some(stop) = stop {
+        stop.press_tx_off();
     }
 }
 
@@ -26400,6 +26465,11 @@ Pick the one you operate from on the Contesting tab in Settings.",
         self.stop_tx.clone()
     }
 
+    /// [`StopTx::note`], where the radio loop takes what it will key next.
+    pub fn note_stops(&self) {
+        self.stop_tx.note();
+    }
+
     /// Update the next-slot-boundary countdown (ms) shown in the UI TopBar.
     pub fn set_slot_timing(&mut self, next_slot_ms: u64) {
         self.app.set_slot_timing(next_slot_ms);
@@ -26410,6 +26480,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
     /// logger / JTAlert can stop Tempo keying.
     pub fn halt_tx(&mut self) {
         self.stop_tx.press();
+        self.stop_tx.heard();
         self.remote_transmit = None;
         // Kill any over planned before this instant — even one whose gate values
         // all match again by commit time (commit_tx checks the generation).
@@ -27834,6 +27905,8 @@ Pick the one you operate from on the Contesting tab in Settings.",
     pub fn set_tx_enabled_by_operator(&mut self, on: bool) {
         self.set_tx_enabled(on);
         if !on {
+            self.stop_tx.press_tx_off();
+            self.stop_tx.tx_off_heard();
             self.tx_stop_hold = true;
         }
     }
