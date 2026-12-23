@@ -144,12 +144,12 @@ describe('the Start label keeps its width (#438)', () => {
     fireEvent.change(callBox(), { target: { value: 'w1aw' } })
     const labels = [...startBtn()!.querySelectorAll('.le-start-label > *')]
     // Both labels are laid in the same grid cell: the wider one (with the time) sizes the button.
-    expect(labels.map((l) => l.textContent)).toEqual(['Start', 'Start 00:00'])
+    expect(labels.map((l) => l.textContent)).toEqual(['Start', 'Started 00:00'])
     for (const l of labels) expect(css(l, 'grid-area') ?? `${css(l, 'grid-row-start')} / ${css(l, 'grid-column-start')}`).toMatch(/^1 \/ 1/)
     expect(css(startBtn()!.querySelector('.le-start-label')!, 'display')).toBe('inline-grid')
     // The one not shown takes its room but is not seen, and is not read out.
     const off = startBtn()!.querySelector('.le-start-label > [data-off]')!
-    expect(off.textContent).toBe('Start 00:00')
+    expect(off.textContent).toBe('Started 00:00')
     expect(css(off, 'visibility')).toBe('hidden')
     expect(off.getAttribute('aria-hidden')).toBe('true')
     expect(css(startBtn()!, 'font-variant-numeric')).toBe('tabular-nums')

@@ -57,6 +57,17 @@ pub struct JtdxRequest {
     pub ft4_depth: i32,
 }
 
+/// When the JTDX-style decoder's FT8 full pass starts, in half-symbols of 3456 samples (0.288 s),
+/// and how much of the period it decodes: 48, 13.824 s, JTDX's own with its early start, which is
+/// on by default (JTDX `mainwindow.cpp:1622-1624`, `:1450-1451`), and WSJT-X's "Early" for this
+/// decoder (`mainwindow.cpp:2218` v3.0.2). The message symbols of a station up to 1.8 s late are
+/// all in by then; what is not is the closing sync tones.
+pub const FT8_START_STEPS: i32 = 48;
+
+/// The same under SWL ([`JtdxKnobs::swl`]): `(start, decoded)`, 14.40 s and its first 14.11 s. SWL
+/// searches for stations up to 3.5 s late, so it does not start early (JTDX waits for 51 steps).
+pub const FT8_SWL_STEPS: (i32, i32) = (50, 49);
+
 /// WSJT-X's AP window for the dial frequency (`mainwindow.cpp:5511-5513`).
 pub fn napwid_for_dial(dial_hz: u64) -> i32 {
     ft8::napwid_for_dial(dial_hz)

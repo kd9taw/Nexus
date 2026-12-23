@@ -618,6 +618,15 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
       'restore a contact'],
   },
   {
+    // The log's ADIF copy in a folder the operator picks (#700). "Cloud" and the sync programs' names
+    // are here because that is what an operator who wants one looks for.
+    id: 'log-copy',
+    label: 'Automatic log copy',
+    tab: 'logbook',
+    keywords: ['log copy', 'log backup', 'back up my log', 'automatic backup', 'automatic export', 'auto export',
+      'adif backup', 'cloud', 'cloud backup', 'sync folder', 'copy now'],
+  },
+  {
     // QRZ's callbook sign-in (the XML lookup, not the Logbook API key, which uploads and stays with
     // the uploads), HamQTH, callook.info and the answers kept on this computer.
     id: 'callbook',
