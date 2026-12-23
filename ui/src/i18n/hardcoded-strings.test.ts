@@ -266,6 +266,8 @@ const MIGRATED = [
   // The words for a LoTW upload that skipped contacts, which the Logbook and the Awards
   // upload buttons share — born migrated.
   'features/lotwSkips.ts',
+  // The question a LoTW upload asks about contacts that record no station call: born migrated.
+  'features/lotwNoCall.ts',
   // The words for an export that lacks recent changes the logbook database did not hold yet,
   // which the Logbook's exports and Settings' WRL export share — born migrated.
   'features/exportLacks.ts',

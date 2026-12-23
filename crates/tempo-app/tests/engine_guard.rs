@@ -872,7 +872,8 @@ fn the_guard_constructors_answer_as_the_mutex_does_and_count_while_held() {
 
 /// Every `.save(` call outside test code, as `path:line: receiver.save(`, but the Remote vault's
 /// (`vault.save(`, a credential store, not a settings file), Remote over this network's switch
-/// (`switch.save(` in `remote_service/lan.rs`, a one-writer file of its own), the contest's frequency
+/// (`switch.save(` in `remote_service/lan.rs`, a one-writer file of its own), Remote's removals
+/// (`removals.save(` in `remote_service/mod.rs`, the credential store again), the contest's frequency
 /// markers (`markers.save(` in `freq_markers.rs`, written outside the Engine's lock) and, unless
 /// `launch_too`, launch's in `run()`, made before the Engine or any writer thread exists. Every
 /// other `.save(` in these crates writes a settings file, and each one belongs to the file's writer
@@ -897,6 +898,14 @@ fn bare_settings_saves(files: &[(String, String)], launch_too: bool) -> Vec<Stri
             // writer, saved under the switch's own lock with its own temporary file, never under the
             // Engine's lock and never `settings.json`. Not a settings file.
             if path == "src-tauri/src/remote_service/lan.rs" && recv == "switch" {
+                continue;
+            }
+            // Remote's removals still to be told to the service (`Removals::save` in
+            // `remote_service/removals.rs`): an entry in the credential store, written through the
+            // same vault, never a settings file and never under the Engine's lock.
+            if path == "src-tauri/src/remote_service/mod.rs"
+                && (recv == "self.removals" || recv == "removals")
+            {
                 continue;
             }
             // The contest's frequency markers (`freq_markers.rs`, a file per contest session): not a

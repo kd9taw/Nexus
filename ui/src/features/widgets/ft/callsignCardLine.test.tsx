@@ -1,39 +1,77 @@
 // @vitest-environment jsdom
 //
-// FT'S ONE-LINE CALLSIGN CARD HOLDS ITS PLACE WITH NOBODY PICKED. At the 1366-class width the board puts the card,
-// one line, over the Call Roster (ftBoards `withExtras`, `CARD_LINE_KEY`). Drawn only once a station was picked, it
-// came in as a row's first click selected it and pushed the roster down 34 px under the pointer, so the second click
-// of a double-click landed on another row (the desktop probe rosterdbl measures the grid's place in the window). The
-// line is drawn, empty, before anyone is picked; the whole card (every other width) still draws nothing until then.
-import { afterEach, describe, expect, it } from 'vitest'
-import { act, cleanup, render } from '@testing-library/react'
+// FT'S CALLSIGN CARD KEEPS ITS PLACE WITH NOBODY PICKED, whole and as one line. It comes and goes with no click (a CQ
+// takes a caller, a contact ends), and while it drew nothing until a station was picked, the list under it jumped by
+// its height each time: a double-click begun just after worked the station that had slid under the pointer, and on the
+// list's top row the double-click's own first click moved the row away. So with nobody picked the same box is drawn,
+// saying what fills it, with the ✕ that hides it, and it never tells its board it is empty (which would close its
+// column up). jsdom lays nothing out: that no row moves is the desktop probe's (ui/probe/cardplace-probe.mjs).
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { CallsignCardWidget, CARD_LINE_KEY } from './FtWidgets'
+import { FtFrameProvider } from './ftFrame'
+import { BoardItemEmptyContext } from '../../boards/boardItemEmpty'
+import { selectStation } from '../selectionBus'
 import { ftSlicesFrom, publishFtSlices } from '../../selfFed/ft'
 import { APP_SNAPSHOT } from '../../../appCockpits.testkit'
 import type { AppSnapshot } from '../../../types'
 
 const SNAP = { ...APP_SNAPSHOT, qso: null } as unknown as AppSnapshot
 const WF = { markerWidthHz: 50, theme: 'dark' }
+const HINT = 'Nobody picked. Click a station or a decode to see who it is.'
 
 afterEach(() => {
   cleanup()
-  act(() => publishFtSlices(undefined))
+  act(() => {
+    selectStation(null)
+    publishFtSlices(undefined)
+  })
 })
 
-describe('the one-line callsign card with no station picked', () => {
-  it('draws the line, empty and hidden from a screen reader, so a pick does not move what stands under it', () => {
-    act(() => publishFtSlices(ftSlicesFrom(SNAP, 'FT8', { needByCall: new Map() }, WF, false)))
-    const { container } = render(<CallsignCardWidget instance={`ft.${CARD_LINE_KEY}`} />)
-    const line = container.querySelector('.recall-card.recall-line')
-    expect(line, 'the one-line card is not drawn with nobody picked').not.toBeNull()
-    expect(line!.getAttribute('aria-hidden')).toBe('true')
-    expect(line!.querySelector('.recall-head')).not.toBeNull()
-    expect(line!.textContent).toBe('')
+/** The card on a board, its ✕ and what it tells the board. */
+function mount(instance: string) {
+  const report = vi.fn()
+  const onRemove = vi.fn()
+  act(() => publishFtSlices(ftSlicesFrom(SNAP, 'FT8', { needByCall: new Map() }, WF, false)))
+  const { container } = render(
+    <FtFrameProvider actions={{ onCall: () => {}, paneClose: () => ({ onRemove }) }}>
+      <BoardItemEmptyContext.Provider value={report}>
+        <CallsignCardWidget instance={instance} />
+      </BoardItemEmptyContext.Provider>
+    </FtFrameProvider>,
+  )
+  return { card: () => container.querySelector('.recall-card'), report, onRemove }
+}
+
+describe.each([
+  ['the one-line card', `ft.${CARD_LINE_KEY}`, 'recall-line'],
+  ['the whole card', 'ft.recall', 'cockpit-recall-hold'],
+])('%s with nobody picked', (_name, instance, held) => {
+  it('is drawn in its own box, says what fills it, and has its ✕', () => {
+    const { card, onRemove } = mount(instance)
+    expect(card(), 'the card is not drawn with nobody picked').not.toBeNull()
+    expect(card()!.classList.contains(held)).toBe(true)
+    expect(card()!.getAttribute('aria-hidden')).toBeNull()
+    expect(card()!.textContent).toContain('Callsign card')
+    expect(card()!.textContent).toContain(HINT)
+    fireEvent.click(screen.getByRole('button', { name: 'Hide Callsign card' }))
+    expect(onRemove).toHaveBeenCalledTimes(1)
   })
 
-  it('the whole card still draws nothing until a station is picked', () => {
-    act(() => publishFtSlices(ftSlicesFrom(SNAP, 'FT8', { needByCall: new Map() }, WF, false)))
-    const { container } = render(<CallsignCardWidget instance="ft.recall" />)
-    expect(container.innerHTML).toBe('')
+  it('stays the same box with a station and after it, and never tells its board it is empty', async () => {
+    const { card, report } = mount(instance)
+    await act(async () => selectStation('K1ABC'))
+    expect(card()!.textContent).toContain('K1ABC')
+    expect(card()!.textContent).not.toContain(HINT)
+    expect(card()!.classList.contains(held), 'with a station the card is another box').toBe(true)
+    await act(async () => selectStation(null))
+    expect(card()!.textContent).toContain(HINT)
+    expect(report).not.toHaveBeenCalledWith(true)
+  })
+
+  it.each(['<...>', 'K1'])('a call it has no card for (%s) leaves it in its place', async (call) => {
+    const { card } = mount(instance)
+    await act(async () => selectStation(call))
+    expect(card()?.textContent).toContain(HINT)
   })
 })

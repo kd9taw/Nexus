@@ -23,6 +23,7 @@ import { askAgainWhileSaving } from '../features/notAnswered'
 import { PaneSeam } from './PaneSeam'
 import { surfaceGet, surfaceSet } from '../features/windowScope'
 import { VIEW_COLUMN_FLOOR, columnShareStyle, parseColumnShare } from '../features/viewColumns'
+import { askingForCall } from '../features/lotwNoCall'
 import { LOTW_SKIP_TOAST_MS, lotwSkipNote } from '../features/lotwSkips'
 import { pushToast } from '../toast'
 import { StateBlock } from './StateBlock'
@@ -621,7 +622,8 @@ export function AwardsView({
     setBusyKey(key)
     setUploadMsg(null)
     try {
-      const r = await uploadLotwReportByIds(ids)
+      const r = await askingForCall((...say) => uploadLotwReportByIds(ids, ...say))
+      if (!r) return
       // Contacts that changed while TQSL signed are not marked (features/lotwSkips). A toast, as
       // the Logbook's upload says it — raised before the mount check, so it still reaches an
       // operator who left this view while TQSL worked.
@@ -629,7 +631,8 @@ export function AwardsView({
       if (skipped) pushToast(skipped, 'info', LOTW_SKIP_TOAST_MS)
       const fresh = await getConfirmationDiagnostics().catch(() => null)
       if (!mounted.current) return
-      setUploadMsg(uploadMessage(r))
+      // "Nothing to upload" is not so when contacts were left out: the toast says they were.
+      setUploadMsg(r.outcome === 'none' && r.leftNoCall ? null : uploadMessage(r))
       if (fresh) setDiag(fresh)
     } catch (e) {
       if (mounted.current) setUploadMsg(e instanceof Error ? e.message : String(e))

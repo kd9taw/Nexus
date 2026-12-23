@@ -142,7 +142,7 @@ const READS_STATION: WidgetLinks = { reads: ['station'], publishes: [] }
  *  The six that work a station on a double-click are senders and stand in the FT frame only (Needed on this
  *  band, the one new sender, works a card exactly as the roster works a row). The links
  *  say what each reads and sets ON THE BUS: a decode's single click fills the dock's DX call through the
- *  FT frame instead (WSJT-X's behaviour), so the decode windows and the waterfall's labels link nothing. */
+ *  FT frame instead, and the frame, not the widget, selects the station, so the decode windows and the waterfall's labels link nothing. */
 export const COCKPIT_WIDGETS = [
   { id: 'radioLine', title: () => t('radioLine.title'), role: 'content', minWidthEm: 28, frames: ['ft', ...DIGITAL_FRAMES], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: RadioLineWidget, ownFrame: true, head: true, permanent: true, required: true },
   { id: 'waterfall', title: () => t('operate.panel.waterfall'), role: 'fill', weight: 1, minWidthEm: 20, minHeightEm: 5, frames: ['ft', ...WATERFALL_FRAMES, 'free'], transmits: 'never', remote: false, defaults: SETTINGS, links: NO_LINKS, component: WaterfallWidget, leads: true },

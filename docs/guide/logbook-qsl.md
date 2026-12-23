@@ -355,6 +355,17 @@ reached LoTW.*
    is on — that mode signs everything from wherever you are now, so it needs you
    to pick the moment.
 
+   With *Sign from ADIF location* on, some contacts may not record which station call they were
+   made under, as old imports often do not. Nexus then asks before it sends anything, for example
+   "12 contacts record no station call. Upload them as KD9TAW?" **Sign all as KD9TAW** signs them
+   under the call in Settings, and with your grid now where they have none; the call goes into the
+   upload only, not into your log. **Upload the rest** sends everything else, and those contacts
+   stay marked as not uploaded, so the next upload asks again. **Cancel**, Esc or a click outside
+   the question sends nothing at all. If they were made under another call, record it first with
+   **Clean up ▸ Bulk edit** (field STATION_CALLSIGN). A contact that names an operator but no
+   station call is asked about too, and the question says how many name an operator other than
+   you: signed, they go to LoTW under your call, and the operator's name stays in the record.
+
    To send one contact, open its **⋯** menu and choose **Upload to LoTW**: it signs that one
    contact with TQSL the same way. If you uploaded a log to LoTW with another program before
    you imported it, **Sync ▸ Mark on LoTW** marks the waiting contacts as already there, so the
@@ -501,6 +512,19 @@ the same list puts the contact back to counting by its callsign, and its country
 back to the callsign's. Where LoTW confirmed the contact as another entity, LoTW's still
 counts, and the Awards view lists the two side by side. This is set on the
 station; a Remote browser shows the country but cannot change it.
+
+A US call with its call area and state after the slash, such as W1AW/5AR, is in the
+United States and in that state (AK is Alaska, HI is Hawaii). Nexus 1.26.3 and earlier read
+that ending as a country, so an older contact may say Libya, or carry the home station's
+details. Nexus fills in what was left blank; a country or state already written stays until
+you correct it. The list may already show United States while the contact's own COUNTRY,
+which exports carry, still says Libya: pick the country all the same.
+
+1. Click its **Country** and pick **United States** (**Alaska** or **Hawaii** for those two).
+2. Double-click the contact to open its card, and set the **State** to the one in the call. Clear
+   the grid and QTH if they are the home station's.
+3. Under **More fields**, remove CNTY, CQZ, ITUZ and CONT if they are there. Without them the
+   contact takes its zone from the call. Then **Save**.
 
 ### Understand why a contact isn't confirmed
 
