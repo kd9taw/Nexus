@@ -40,6 +40,7 @@
 // with no transmit buttons, and the transmit rows below md, where the timing is not drawn) has one
 // level of its own: the gear leaves the row (ROW_FIT_PLAIN).
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { flushSync } from 'react-dom'
 
 /** The level from which each thing gives way (see the header). */
 export const FIT = { noVersion: 1, foldRest: 2, foldAll: 3, shortDial: 4, tight: 5, noBrand: 6 } as const
@@ -94,21 +95,42 @@ export function neededWidth(bar: HTMLElement): number {
   return line(bar)
 }
 
+/** What a line that CUTS needs (Phone's transmit strip, CockpitTxStrip `ReadingsLine`): its own width, plus how far its
+ *  parts reach past its end and what each part holds reaches past that part's end. For a line whose parts shrink and clip
+ *  in the sheet, where a sum of drawn widths always reads as full. From the boxes' edges, in fractions of a px: a scroll
+ *  width is a whole number, and a part cut by 1.2 px read as cut by 1. It never reads less than the line's own width, so
+ *  what SHRINKS on the line is not seen in it, and nor is what a `data-fit-floor` child holds (words that take only spare room): the caller's `words` must change with what the line holds. */
+export function cutWidth(bar: HTMLElement): number {
+  const rect = bar.getBoundingClientRect()
+  const scale = rect.width > 0 && bar.offsetWidth > 0 ? rect.width / bar.offsetWidth : 1
+  const reach = (el: Element): number => Array.from(el.children).reduce((r, c) => Math.max(r, c.getBoundingClientRect().right, c.hasAttribute('data-fit-floor') ? 0 : reach(c)), 0)
+  let over = 0
+  for (const part of Array.from(bar.children)) {
+    const end = part.getBoundingClientRect().right
+    over += Math.max(0, end - rect.right) + Math.max(0, reach(part) - end)
+  }
+  return bar.clientWidth + over / scale
+}
+
 /** The bar's fit level (see the header). `words` is anything whose change re-words the bar (the
  *  language): the fit is taken again from level 0 when it changes. `max` is the last level there is:
  *  the global bar's six, or the one level of the second row (ShellBars `SectionRow`), which is fitted
  *  by the same rule. `onSettle` hears the level a fit ends at, before paint: the levels drawn on the
  *  way up are only measured, and a thing that folds can keep what it holds open across them (the
- *  row's timing panel) and decide only on the level that stays. It may hear one settle more than once
+ *  row's timing panel) and decide only on the level that stays. `needed` is how the bar's need is measured:
+ *  a line that cuts what it cannot hold passes `cutWidth`. `onSettle` may hear one settle more than once
  *  (while an update of a lower priority waits, every render hands this hook a new fit, and it settles
  *  again), so it sets state only where that changes something: a set to the same value still renders
  *  again, which settles again, with no end. */
-export function useBarFit(bar: RefObject<HTMLElement>, words: string, max: number = FIT_MAX, onSettle?: (level: number) => void): number {
+export function useBarFit(bar: RefObject<HTMLElement>, words: string, max: number = FIT_MAX, onSettle?: (level: number) => void, needed: (bar: HTMLElement) => number = neededWidth): number {
   const [fit, setFit] = useState({ level: 0, pass: 0 })
   // What the last settled fit measured: the bar's width and what its content needed at that level.
   const settled = useRef('')
-  const signature = (el: HTMLElement) => `${el.clientWidth}|${Math.round(neededWidth(el))}`
+  const signature = (el: HTMLElement) => `${el.clientWidth}|${Math.round(needed(el))}`
   const again = () => setFit((f) => ({ level: 0, pass: f.pass + 1 }))
+  // The bar's width when the first level of this fit was drawn, and whether this fit is a second look (below).
+  const from = useRef(0)
+  const retried = useRef(false)
 
   const first = useRef(true)
   useLayoutEffect(() => {
@@ -121,14 +143,32 @@ export function useBarFit(bar: RefObject<HTMLElement>, words: string, max: numbe
   useLayoutEffect(() => {
     const el = bar.current
     if (!el) return
+    if (fit.level === 0) from.current = el.clientWidth
     // Where nothing is measurable (jsdom, a hidden window) the line has no width to compare with, and
     // the level stays: padding and the px a content line is counted over are not a measurement.
-    if (fit.level < max && el.clientWidth > 0 && neededWidth(el) > el.clientWidth + 0.5) {
+    if (fit.level < max && el.clientWidth > 0 && needed(el) > el.clientWidth + 0.5) {
       setFit((f) => ({ ...f, level: f.level + 1 }))
       return
     }
     settled.current = signature(el)
     onSettle?.(fit.level)
+    // A bar that was narrower while its levels were drawn settled a level too far, and nothing need change size after that: the
+    // rest of the screen was not fitted yet and a scrollbar stood beside it (another bar can take more steps to its level than
+    // this one). So once everything is fitted, still before the browser paints, the bar that has another width than its first
+    // level had is measured once more, no more.
+    if (retried.current) {
+      retried.current = false
+      return
+    }
+    let live = true
+    queueMicrotask(() => {
+      if (!live || el.clientWidth === from.current) return
+      retried.current = true
+      flushSync(again)
+    })
+    return () => {
+      live = false
+    }
   }, [bar, fit, max])
 
   // The bar or one of its children changed size: if that changed what was measured, fit again.

@@ -1023,14 +1023,16 @@ int dx1_decode_buf(const float *wave, int nwave, float f0, float fsample,
  *      0      4    float freq      (resolved carrier, Hz)
  *      4      4    float sync      (chirp sync metric)
  *      8      4    int   snr       (SNR estimate, dB, rounded)
- *     12     38    char  message[38] (NUL-terminated)
- *     50      2    (padding to 4-byte boundary)
- *   total: 52 bytes, 4-byte aligned.
+ *     12      4    float dt        (start of the over, s after wave[0])
+ *     16     38    char  message[38] (NUL-terminated)
+ *     54      2    (padding to 4-byte boundary)
+ *   total: 56 bytes, 4-byte aligned.
  */
 typedef struct {
     float freq;          /* resolved carrier, Hz                         */
     float sync;          /* chirp sync metric                            */
     int   snr;           /* SNR estimate, dB (rounded)                   */
+    float dt;            /* start of the over, s after wave[0]           */
     char  message[38];   /* NUL-terminated decoded message text          */
 } dx1_decode_t;
 
