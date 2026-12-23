@@ -94,7 +94,7 @@ const CLOCK_UNIX = CLOCK_START / 1000
  *  internet only, and a short message exchange (the packet log is oldest first; the screen lists it newest first). */
 function aprsFixture() {
   const st = (call, at, code, over = {}) => ({ call, ...at, symbolTable: '/', symbolCode: code, kind: 'position', text: '', speedKnots: null, courseDeg: null,
-    path: ['WIDE1-1'], raw: '', lastHeardUnix: CLOCK_UNIX - 55, lastRfUnix: CLOCK_UNIX - 55, lastInetUnix: null, sourceKind: 'rf', packets: 4,
+    path: ['WIDE1-1'], rfPath: ['WIDE1-1'], raw: '', lastHeardUnix: CLOCK_UNIX - 55, lastRfUnix: CLOCK_UNIX - 55, lastInetUnix: null, sourceKind: 'rf', packets: 4,
     firstHeardUnix: CLOCK_UNIX - 1800, wx: null, ...over })
   const stations = [
     st('K0ABC-9', near(0.12, 0.05), '>', { speedKnots: 28, courseDeg: 40 }),

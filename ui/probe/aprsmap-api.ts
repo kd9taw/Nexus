@@ -8,7 +8,7 @@ function aprsStation(call: string, lat: number, lon: number, code: string, over:
   const now = aprsNow()
   return {
     call, lat, lon, symbolTable: '/', symbolCode: code, kind: 'position', text: '', speedKnots: null, courseDeg: null,
-    path: ['WIDE1-1'], raw: '', lastHeardUnix: now - 40, lastRfUnix: now - 40, lastInetUnix: null, sourceKind: 'rf',
+    path: ['WIDE1-1'], rfPath: ['WIDE1-1'], raw: '', lastHeardUnix: now - 40, lastRfUnix: now - 40, lastInetUnix: null, sourceKind: 'rf',
     packets: 4, firstHeardUnix: now - 1800, wx: null, ...over,
   }
 }
