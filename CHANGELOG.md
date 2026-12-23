@@ -136,6 +136,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **On Phone, holding Space to talk no longer presses a button too.** With the keyboard on the **Help** button, where it is after you close the Help menu, holding Space keyed the radio and also opened Help and then its first item, whose window covered **Stop TX**. Space now only talks there, and **Enter** presses the button. With **Lock** on, Space still presses the button, once, however long you hold it.
 - **Stop TX pressed on another computer driving this station stops an over that is still being keyed, whichever way it arrives.** That computer sends its Stop two ways at once. With Split Operation on Rig and a radio slow to take the split settings, a Stop that arrived only by the second way, while those settings were still going to the radio, waited for them: the over could key about a second later and was cut a moment after. It now stops the over before it keys, as Stop TX at the station does.
 
+## [1.26.4] — 2026-12-23
+
+### Fixed
+- **W1AW/5AR is the United States, and Arkansas (#741, #742).** A US call with its call area and state after the slash was read as a country by that ending: W1AW/5AR as Libya, W1AW/8OH as Botswana, W1AW/2NJ as no country at all. So it showed as a new country and a new zone, and was logged that way. It now counts as the United States (AK as Alaska, HI as Hawaii), in the state it names and that state's CQ zone, and a callbook lookup no longer puts the home station's state, town, grid, county or zones on it. In contacts you already logged, Nexus fills in what was left blank the first time it starts; a country or state already written stays until you correct it. The Logbook chapter of the guide has the steps, under "Set a contact's country by hand".
+
 ## [1.26.3] — 2026-12-21
 
 ### Changed
