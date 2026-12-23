@@ -190,8 +190,8 @@ Your callsign and grid, your licence, and where you start.
   set, Dipole or inverted V, Vertical or ground plane, Yagi or other beam, Loop,
   End-fed wire, Magnetic loop, Other) is optional and is used only for the
   station details sent to the [Open Spotting Network](#open-spotting-network)
-  while you take part; it is not logged. Profiles are saved as you save each
-  one, not with **Save**.
+  while you take part; it is not logged. Each profile is saved with its own
+  **Save profile**.
 - **Band & Frequency** — "Pick a band-plan channel, or type a dial frequency in
   MHz."
 
@@ -975,7 +975,7 @@ on-air signal or the decode frame lives here, not with the radio.
   they reply to your CQ. They are passed over for the next caller and shown
   dimmed (or hidden) in the roster and Band Activity. The base call is matched,
   so `PD2BS` also blocks `PD2BS/P`. Alt-double-click any decode or roster row to
-  add one without coming here. Saved as you leave the field, not on **Save**.
+  add one without coming here. Saved as you leave the field.
 - **Tempo chat: send cycles per message** — "A chat message transmits at most
   this many cycles, then shows 'no ack' (tap the bubble to re-send). Blank = 3
   (TempoDeep uses 5). Never affects FT8/FT4."

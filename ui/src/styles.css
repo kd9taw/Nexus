@@ -17723,7 +17723,7 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   flex-direction: column;
   gap: 2px;
   color: var(--text-dim);
-  font-size: calc(11px * var(--text-scale));
+  font-size: calc(12px * var(--text-scale));
 }
 .station-key {
   display: flex;
@@ -17731,7 +17731,7 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   gap: var(--space-1) var(--space-4);
   margin: 0;
   color: var(--text-dim);
-  font-size: calc(11px * var(--text-scale));
+  font-size: calc(12px * var(--text-scale));
 }
 .station-need {
   position: relative;

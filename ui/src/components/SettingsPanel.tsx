@@ -3192,6 +3192,12 @@ export function SettingsPanel({
     const now = formRef.current
     const was = savedRef.current
     if (!now || !was) return 'held'
+    // The box's own limits, which a form asks before it is sent and nothing here sends.
+    const wrong = saving.wrongIn(keys)
+    if (wrong) {
+      setError(wrong.why ? `${wrong.name}: ${wrong.why}` : t('settings.saving.refused', { names: wrong.name }))
+      return 'held'
+    }
     return checked(onlyThese(now, was, saving.changed(), keys), keys)
   }
 

@@ -92,6 +92,7 @@ describe('the chain', () => {
     ['the rotator answered just now', 'antenna', {}, 'good'],
     ['the rotator is silent', 'antenna', { rotor: { at: NOW, state: { azDeg: null, reading: 'notAnswering' } as never } }, 'bad'],
     ['nobody asked the rotator', 'antenna', { rotor: null }, 'unknown'],
+    ['a reading not known here', 'antenna', { rotor: { at: NOW, state: { azDeg: null, reading: 'new' } as never } }, 'unknown'],
     ['no rotator', 'antenna', { saved: { rotatorModel: 0, rotatorPort: '' } }, 'unknown'],
     ['a stale answer', 'antenna', { rotor: { at: NOW - ROTOR_STALE_MS - 1, state: { azDeg: 45, reading: 'position' } as never } }, 'unknown'],
   ])('%s: %s', (_n, id, over, light) => {
@@ -148,6 +149,10 @@ describe('also checked', () => {
     ['down for minutes', 'spots', { feeds: { at: NOW, value: feeds('reconnecting') }, feedsDownSince: NOW - 180_000 }, 'bad'],
     ['switched off', 'spots', { saved: { clusterEnabled: false } }, 'unknown'],
     ['not read', 'spots', { feeds: null }, 'unknown'],
+    ['an answer without the feeds', 'spots', { feeds: { at: NOW, value: {} as never } }, 'unknown'],
+    ['an answer without one of them', 'spots', { feeds: { at: NOW, value: { cluster: { enabled: true, state: 'live' } } as never } }, 'unknown'],
+    ['a state not known here', 'spots', { feeds: { at: NOW, value: feeds('new') } }, 'unknown'],
+    ['a feed with no state', 'spots', { feeds: { at: NOW, value: feeds(undefined as never) } }, 'unknown'],
     ['a stale read', 'spots', { feeds: { at: NOW - READ_STALE_MS - 1, value: feeds('live') } }, 'unknown'],
     ['copied', 'logCopy', {}, 'good'],
     ['the newest try failed', 'logCopy', { logCopy: { at: NOW, value: copy({ last: { at: 1, contacts: 1, path: '' }, failed: { at: 2, why: 'x' as never, detail: '' } }) } }, 'bad'],
