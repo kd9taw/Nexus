@@ -230,8 +230,6 @@ interface DraftQso {
   qslCard: string
 }
 
-/** The word the operator must type to arm the full-log purge. It is COMPARED
- * against what they type, so it is a token and not prose — translating it would move the gate. */
 /** Why the list is empty though the log is not: the search, the filters on, or both, by name. */
 function noMatchLine(query: string, on: string[]): string {
   const filters = on.join(', ')
@@ -268,6 +266,8 @@ export const DOCK_CARD_MIN_REM = 34
 /** The toolbar's groups, each a tray of the header's buttons. */
 type LogGroup = 'import' | 'export' | 'sync' | 'tools'
 
+/** The word the operator must type to arm the full-log purge. It is COMPARED
+ * against what they type, so it is a token and not prose — translating it would move the gate. */
 const PURGE_WORD = 'DELETE'
 
 /** One contact by its id, with the edit key a change to it must send: read as the list reads its rows,
