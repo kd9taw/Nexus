@@ -353,6 +353,9 @@ function antenna(r: StationReads): Part {
     return part({ light: 'unknown', claim: t('settings.home.antenna.notSince', { time: clock(seen.at) }), why: t('settings.home.antenna.unchecked.why'), to })
   }
   if (seen.state.reading === 'notAnswering') return part({ light: 'bad', claim: t('settings.home.antenna.silent'), to })
+  if (seen.state.reading !== 'position' && seen.state.reading !== 'noPosition') {
+    return part({ light: 'unknown', claim: t('settings.home.antenna.unchecked'), why: t('settings.home.antenna.unchecked.why'), to })
+  }
   if (seen.state.azDeg != null) facts.push(`${String(Math.round(seen.state.azDeg)).padStart(3, '0')}°`)
   return part({ light: 'good', claim: t('settings.home.antenna.answers'), to })
 }
@@ -444,15 +447,17 @@ function spots(r: StationReads): Also {
   if (s.clusterEnabled === false || s.unassistedMode) return say('unknown', t('settings.home.off'))
   if (!r.feeds) return say('unknown', t('settings.home.waiting'))
   if (r.now - r.feeds.at > READ_STALE_MS) return say('unknown', t('settings.home.notSince', { time: clock(r.feeds.at) }))
-  const states = [r.feeds.value.cluster, r.feeds.value.phoneCluster].map((f) => f.state).filter((x) => x !== 'off')
+  const states = [r.feeds.value.cluster, r.feeds.value.phoneCluster].map((f) => f?.state).filter((x) => x !== 'off')
   if (states.length === 0) return say('unknown', t('settings.home.off'))
   if (states.some((x) => x === 'connecting' || x === 'reconnecting')) {
     const failed = r.feedsDownSince != null && r.now - r.feedsDownSince >= FEED_SETTLE_MS
     return failed ? say('bad', t('settings.home.spots.down')) : say('look', t('settings.home.spots.connecting'))
   }
-  // `waiting` is an older station's word for "not told".
-  if (states.some((x) => x === 'waiting')) return say('unknown', t('settings.home.notChecked'))
-  return say('good', t('settings.home.spots.connected'))
+  // Green only for the words that say a session is up. `waiting` is an older station's word for "not told"; a feed missing
+  // from the answer, or a word not known here, is no more than that.
+  return states.every((x) => x === 'connected' || x === 'live' || x === 'idle')
+    ? say('good', t('settings.home.spots.connected'))
+    : say('unknown', t('settings.home.notChecked'))
 }
 
 function logCopy(r: StationReads): Also {
