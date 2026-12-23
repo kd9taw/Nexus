@@ -357,6 +357,17 @@ describe('the key', () => {
 })
 
 describe('an unchanged picture', () => {
+  it('is painted again when the browser has emptied the canvas, and when the window is shown again', async () => {
+    const { container } = await mount()
+    let was = paints
+    fireEvent(container.querySelector('.map-canvas-wrap > canvas:not([aria-hidden])')!, new Event('contextrestored'))
+    await settle()
+    expect(paints).toBe(was + 1)
+    was = paints
+    fireEvent(document, new Event('visibilitychange'))
+    await settle()
+    expect(paints).toBe(was + 1)
+  })
   it('is not painted again by the clock, and is once a station has aged', async () => {
     vi.useFakeTimers({ now: NOW * 1000 })
     await mount({ aprsNowSec: undefined })

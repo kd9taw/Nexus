@@ -97,10 +97,12 @@ describe('the APRS map redraws when a packet arrives', () => {
     expect(drawEffectDeps().split(',').map((s) => s.trim())).toContain('selectedAprs')
   })
 
-  it('lists the APRS repaint clock as a draw dependency', () => {
-    // ⭐ Without this the canvas stops repainting. See `aprsRedrawMs`: the map bitmap is stateful,
+  it('lists the stations’ ages and the emptied canvas as draw dependencies', () => {
+    // ⭐ Without these the canvas stops repainting. See `aprsRedrawMs`: the map bitmap is stateful,
     // and on the APRS board nothing else runs the draw effect on a human cadence.
-    expect(drawEffectDeps().split(',').map((s) => s.trim())).toContain('aprsTick')
+    const deps = drawEffectDeps().split(',').map((s) => s.trim())
+    expect(deps).toContain('aprsAges')
+    expect(deps).toContain('canvasRev')
   })
 
   it('the APRS embed enables NONE of the layers the shared 1 s pulse tick is gated on', () => {

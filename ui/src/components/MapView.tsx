@@ -994,9 +994,9 @@ export function MapView({
   // never redraws for a pulse nobody can see. (The flare layer shares the tick:
   // its absorption field breathes on the same 1 s cadence while a flare is live.)
   const [pulseTick, setPulseTick] = useState(0)
-  // ⭐ The APRS map's OWN repaint clock — see `aprsRedrawMs` for why it has to exist. The shared
-  // pulse tick above is gated on layers the APRS embed never enables, and `nowMs` is a 60 s clock,
-  // so without this the canvas can hold a stale picture (or a cleared one) for a whole minute.
+  // ⭐ The APRS map's OWN clock — see `aprsRedrawMs` for why it has to exist. The shared pulse tick
+  // above is gated on layers the APRS embed never enables, and `nowMs` is a 60 s clock, so without
+  // this the canvas can hold a stale picture for a whole minute.
   const [, setAprsTick] = useState(0)
   // ★/All chip state + star-set revision, synced by SAT_CHASE_EVENT so a flip
   // on ANY surface (this Layers panel, the Passes pane, the Satellites section)
@@ -1258,6 +1258,21 @@ export function MapView({
     }, 1_000)
     return () => clearInterval(id)
   }, [heatPulsing, openingsPulsing, flarePulsing, satsMoving])
+  // A canvas the browser emptied (its graphics were reset, or the window was hidden for long) is painted again at once:
+  // nothing else would, on a map whose stations have not changed.
+  const [canvasRev, setCanvasRev] = useState(0)
+  useEffect(() => {
+    const again = () => {
+      if (!document.hidden) setCanvasRev((n) => n + 1)
+    }
+    const canvas = canvasRef.current
+    canvas?.addEventListener('contextrestored', again)
+    document.addEventListener('visibilitychange', again)
+    return () => {
+      canvas?.removeEventListener('contextrestored', again)
+      document.removeEventListener('visibilitychange', again)
+    }
+  }, [])
   const aprsRedraw = aprsRedrawMs(layers.aprs.visible, aprs?.length ?? 0)
   useEffect(() => {
     if (aprsRedraw == null) return
@@ -3551,7 +3566,7 @@ export function MapView({
     // cssVar memo is emptied at the top of this effect).
     void theme
     void colourRoles
-  }, [me, myQth, myGrid, myCall, myStation, panels, textScale, showQth, kind, streetView, streetScale, devScale, markerScale, colorBy, pathMode, outlook, view, size, layers, mufRingLines, reachLines, beamAz, placed, placedSpots, placedDxped, txLines, rxLines, mufStations, auroraPts, auroraOn, auroraPic, pca, capPic, cqzones, sats, reliefReady, basemapRev, prop, selStation, selectedCall, needByCall, theme, colourRoles, paintStyle, stylePalette, nowMs, skyMs, scrubHour, focusBand, pulseTick, xrayEff, flareActive, flarePulsing, flareHafNow, flareFoot, flareRings, ringLabels, hoverKey, focusSat, placedMyParks, coverageDim, coverageGridGeo, workedZones, aprs, aprsMarks, aprsRings, aprsAges, units, selectedAprs, aprsFadeAfterMin, aprsTtlMin, satFav, satChaseRev, aprsTracks, aprsTrailMin, aprsLabels, followAt, focusLL])
+  }, [me, myQth, myGrid, myCall, myStation, panels, textScale, showQth, kind, streetView, streetScale, devScale, markerScale, colorBy, pathMode, outlook, view, size, layers, mufRingLines, reachLines, beamAz, placed, placedSpots, placedDxped, txLines, rxLines, mufStations, auroraPts, auroraOn, auroraPic, pca, capPic, cqzones, sats, reliefReady, basemapRev, prop, selStation, selectedCall, needByCall, theme, colourRoles, paintStyle, stylePalette, nowMs, skyMs, scrubHour, focusBand, pulseTick, xrayEff, flareActive, flarePulsing, flareHafNow, flareFoot, flareRings, ringLabels, hoverKey, focusSat, placedMyParks, coverageDim, coverageGridGeo, workedZones, aprs, aprsMarks, aprsRings, aprsAges, canvasRev, units, selectedAprs, aprsFadeAfterMin, aprsTtlMin, satFav, satChaseRev, aprsTracks, aprsTrailMin, aprsLabels, followAt, focusLL])
 
   // THE SUN + RADIATING ENERGY — the flare layer's animated half, on its own
   // transparent canvas at ~20 fps, mounted ONLY while a flare is active and the
