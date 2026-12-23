@@ -189,6 +189,14 @@ impl Noted {
     }
 }
 
+/// Let go by name, not only by closing the file: a program being started at that moment holds a copy
+/// of it, and with it the lock.
+impl Drop for Noted {
+    fn drop(&mut self) {
+        let _ = self.file.unlock();
+    }
+}
+
 /// The file of a Nexus that is gone ([`Noted::left`]).
 #[derive(Debug)]
 pub struct Left {
@@ -198,11 +206,17 @@ pub struct Left {
     pub behind: bool,
 }
 
+/// As [`Noted`]'s: the next look must not take it for one in use.
+impl Drop for Left {
+    fn drop(&mut self) {
+        let _ = self.file.unlock();
+    }
+}
+
 impl Left {
     /// The log was opened and noted since: the file has said what it had to.
     pub fn clear(self) {
         let _ = std::fs::remove_file(&self.path);
-        drop(self.file);
     }
 }
 
@@ -295,6 +309,8 @@ mod tests {
         let mine = Noted::start(&dir.0).unwrap();
         assert!(mine.settle(|| true) && running.settle(|| true));
         assert!(mine.left().is_empty(), "both run");
+        // A program being started holds a copy of every open file for a moment, and with it the lock.
+        let _starting = gone.file.try_clone().unwrap();
         drop(gone);
         let next = Noted::start(&dir.0).unwrap();
         assert!(next.settle(|| true));
