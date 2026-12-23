@@ -377,8 +377,19 @@ fn write_state(data: &Path, s: &State) -> Result<(), Refused> {
         .map_err(|e| Refused::new(Why::Other, format!("{STATE_NAME}: {e}")))
 }
 
+/// A lock held. Given back by name when dropped: closing the file is not enough while a program that
+/// another thread is just starting still has a copy of it.
+#[derive(Debug)]
+struct Held(std::fs::File);
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
+}
+
 /// [`LOCK_NAME`], held until dropped, or `None` when another holds it past `wait`.
-fn lock(data: &Path, wait: Duration) -> Result<Option<std::fs::File>, Refused> {
+fn lock(data: &Path, wait: Duration) -> Result<Option<Held>, Refused> {
     let other = |e: std::io::Error| Refused::new(Why::Other, format!("{LOCK_NAME}: {e}"));
     let file = std::fs::OpenOptions::new()
         .create(true)
@@ -389,14 +400,14 @@ fn lock(data: &Path, wait: Duration) -> Result<Option<std::fs::File>, Refused> {
     let start = Instant::now();
     loop {
         match file.try_lock() {
-            Ok(()) => return Ok(Some(file)),
+            Ok(()) => return Ok(Some(Held(file))),
             Err(std::fs::TryLockError::WouldBlock) if start.elapsed() < wait => {
                 std::thread::sleep(Duration::from_millis(50));
             }
             Err(std::fs::TryLockError::WouldBlock) => return Ok(None),
             // A data folder on a share that keeps no locks: the write is whole either way.
             Err(std::fs::TryLockError::Error(e)) if e.kind() == std::io::ErrorKind::Unsupported => {
-                return Ok(Some(file))
+                return Ok(Some(Held(file)))
             }
             Err(std::fs::TryLockError::Error(e)) => return Err(other(e)),
         }

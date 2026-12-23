@@ -331,6 +331,19 @@ fn a_second_window_does_not_copy_the_same_change_again() {
     );
 }
 
+/// ★ A lock given back is free at once, although a program another thread was starting just then
+/// still has a copy of its open file.
+#[test]
+fn a_lock_given_back_is_free_whoever_has_a_copy_of_it() {
+    let s = shack("copy-lockdup").on();
+    let take = || lock(&s.places.data, Duration::ZERO).unwrap();
+    let held = take().expect("free");
+    let _copy = held.0.try_clone().unwrap();
+    assert!(take().is_none(), "premise: held");
+    drop(held);
+    assert!(take().is_some());
+}
+
 // ── 2. whole, or not there ────────────────────────────────────────────────────────────────────
 
 /// ★ The log cannot be read half-way: the last copy is as it was, no temporary file is left, and
