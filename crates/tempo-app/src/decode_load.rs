@@ -1,7 +1,7 @@
 //! What each FT decode's full pass costs this computer: measured, shown, never acted on.
 //!
 //! This is the measuring half of adaptive decoding, built before anything adapts. Every full pass
-//! of FT8 and FT4 (the 14.40 s and 6.048 s passes), and FT2's one complete-signal pass at 2.6 s, is
+//! of FT8 and FT4 (FT8's at [`crate::engine::Engine::ft8_full_pass_steps`], FT4's at 6.048 s), and FT2's one complete-signal pass at 2.6 s, is
 //! timed start to finish on the decode worker, whichever decoder runs it, and carries what it ran:
 //! the tier, the JTDX-style preset (or the standard decoder), and the threads it used. The engine
 //! keeps the last [`WINDOW`] of them ([`LoadTracker`]) with the periods the radio loop had to drop
@@ -17,9 +17,9 @@
 //!
 //! # The budget
 //!
-//! The JTDX-style decoder's FT8 full pass has one: [`crate::engine::JTDX_FULL_PASS_BUDGET`], 2.1 s
-//! after the 14.40 s start, the moment past which a late reply's over starts losing its message and
-//! not its sync tones alone. "Headroom" grades the typical pass (the median of the last
+//! The JTDX-style decoder's FT8 full pass has one: [`crate::engine::JTDX_FULL_PASS_BUDGET`], 2.1 s,
+//! after which, from a 14.40 s start, a late reply's over starts losing its message and not its
+//! sync tones alone (a pass that starts at 13.824 s has 0.58 s in hand). "Headroom" grades the typical pass (the median of the last
 //! [`WINDOW`]) against it: up to 45 % of the budget is room to spare, up to 75 % comfortable, up
 //! to 100 % tight, past it running late. Nothing else has a budget yet, so its readout is the time
 //! alone: FT4 and FT2, whose numbers are for a later step to settle, and the standard FT8 decoder,

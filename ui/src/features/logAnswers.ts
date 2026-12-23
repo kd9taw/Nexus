@@ -25,7 +25,7 @@ import {
   type EntitySlots,
 } from './callHistory'
 import { computeLogStats, type LogStats } from './logStats'
-import { extraKey, logOrder, type LogQuery } from './logQuery'
+import { extraKey, logOrder, myCallOf, type LogQuery } from './logQuery'
 import { lotwBacklog } from './lotwBacklog'
 import { qsoGridCounts, type QsoGridCount } from './qsoPoints'
 
@@ -45,6 +45,9 @@ export type LogQuestion =
   | { kind: 'gridPoints'; band: string }
   /** The bands in the log, first-seen order (the Logbook globe's band picker sorts them). */
   | { kind: 'bandsInLog' }
+  /** The calls the log was made under and how many contacts name none (#679), in all or between two
+   *  UTC instants: `fromUnix` inclusive, `toUnix` exclusive, as the filter's. */
+  | { kind: 'myCalls'; fromUnix?: number; toUnix?: number }
   /** The Statistics view's roll-up. */
   | { kind: 'statistics' }
   /** The Logbook's "Upload to LoTW" count, and the date-only contacts LoTW can never match. */
@@ -102,6 +105,13 @@ export interface LogLocate {
   index: number | null
 }
 
+/** The calls a log was made under, each once and in alphabetical order, and the contacts that record
+ *  none. The counts add up to the contacts counted. */
+export interface MyCallCounts {
+  calls: { label: string; count: number }[]
+  none: number
+}
+
 export interface LogAnswers {
   callHistory: CallHistory
   entity: EntityAnswer
@@ -113,6 +123,7 @@ export interface LogAnswers {
   workedGrids: string[]
   gridPoints: QsoGridCount[]
   bandsInLog: string[]
+  myCalls: MyCallCounts
   statistics: LogStats
   lotwBacklog: { unsent: number; timeless: number }
   logSize: number
@@ -143,6 +154,8 @@ export function questionKey(q: LogQuestion): string {
       return `${q.kind}|${q.calls.join(' ')}`
     case 'gridPoints':
       return `gridPoints|${q.band}`
+    case 'myCalls':
+      return `myCalls|${q.fromUnix ?? ''}|${q.toUnix ?? ''}`
     case 'rowsAt':
       return `rowsAt|${q.indices.join(',')}`
     case 'row':
@@ -203,6 +216,18 @@ function compute(
       const seen = new Set<string>()
       for (const r of log) if (r.band) seen.add(r.band)
       return [...seen]
+    }
+    case 'myCalls': {
+      const counts = new Map<string, number>()
+      let none = 0
+      for (const r of log) {
+        if (r.whenUnix < (q.fromUnix ?? 0) || r.whenUnix >= (q.toUnix ?? Infinity)) continue
+        const call = myCallOf(r)
+        if (call === null) none++
+        else counts.set(call, (counts.get(call) ?? 0) + 1)
+      }
+      const calls = [...counts].map(([label, count]) => ({ label, count }))
+      return { calls: calls.sort((a, b) => (a.label < b.label ? -1 : 1)), none }
     }
     case 'statistics':
       return computeLogStats(log)

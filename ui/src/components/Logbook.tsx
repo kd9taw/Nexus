@@ -53,12 +53,12 @@ import { QslGlyphCell, QslKey } from './QslGlyphs'
 import './Logbook.css'
 import { SectionToolbar, SectionTray } from './SectionToolbar'
 import { announce } from '../announce'
-import { LogFilterBar } from './LogFilterBar'
+import { LogFilterBar, MY_CALLS, MyCallOptions } from './LogFilterBar'
 import { PathGradeCell } from './prop/PathGradeCell'
 import { ParkNameCell } from './ParkNameCell'
 import { onParksChanged, parkListCount } from '../features/parkNames'
 import { usePathGradingStatus, validationLines } from '../features/pathGrade'
-import { clickSort, filterKey, sortPlace, type LogFilter, type LogSort } from '../features/logFilter'
+import { clickSort, dayStartUnix, filterKey, myCallFrom, myCallValue, sortPlace, type LogFilter, type LogSort, type MyCall } from '../features/logFilter'
 import { activationFilter } from '../features/potaActivation'
 import { useViewportClass, useViewportSize } from '../useViewport'
 import { useRootFontPx } from '../useTextSize'
@@ -677,6 +677,8 @@ export function Logbook({
   // Export date range (#98) — "YYYY-MM-DD" UTC or '' = unbounded. Both empty = whole log.
   const [exportFrom, setExportFrom] = useState('')
   const [exportTo, setExportTo] = useState('')
+  /** Only the contacts made under this call of yours (#679). */
+  const [exportMadeAs, setExportMadeAs] = useState<MyCall | undefined>()
   // Which ADIF the whole-log and selected-rows exports write (#600): the full backup unless the
   // operator picks a file for another logging program. Not remembered: every visit starts on the
   // backup, the file that loses nothing.
@@ -981,6 +983,34 @@ export function Logbook({
   const exportFromBad = exportFrom.trim() !== '' && parseUtcDate(exportFrom) === null
   const exportToBad = exportTo.trim() !== '' && parseUtcDate(exportTo) === null
   const exportRangeBad = exportFromBad || exportToBad
+  // The export's My call picker: every call in the log, each with its contacts between the dates.
+  const exportFromUnix = dayStartUnix(exportFrom)
+  const exportToDay = dayStartUnix(exportTo)
+  const exportDated = !exportRangeBad && (exportFromUnix !== undefined || exportToDay !== undefined)
+  const myCallsInLog = useLogAnswer(tray === 'export' ? MY_CALLS : null, logTick)
+  const myCallsInRange = useLogAnswer(
+    tray === 'export' && exportDated
+      ? { kind: 'myCalls', fromUnix: exportFromUnix, toUnix: exportToDay === undefined ? undefined : exportToDay + 86_400 }
+      : null,
+    logTick,
+  )
+  const exportCounts = exportDated ? myCallsInRange : myCallsInLog
+  /** The contacts the narrowed export will write; undefined while nothing narrows it, or while the
+   *  log has not answered. */
+  const exportCount = (() => {
+    if (!exportCounts || exportRangeBad || !(exportDated || exportMadeAs)) return undefined
+    if (exportMadeAs === 'noneRecorded') return exportCounts.none
+    const of = exportMadeAs?.call
+    return exportCounts.calls.reduce((n, c) => (of === undefined || c.label === of ? n + c.count : n), of === undefined ? exportCounts.none : 0)
+  })()
+  /** The export's file: named by the call and the dates it holds, by today's date where it is not
+   *  bounded. */
+  const exportFileName = (ext: 'adi' | 'csv') => {
+    const call = exportMadeAs === undefined ? '' : exportMadeAs === 'noneRecorded' ? '-no-call' : `-${exportMadeAs.call.replace(/[^A-Za-z0-9]+/g, '-')}`
+    const [from, to] = [exportFrom.trim(), exportTo.trim()]
+    const dates = from || to ? `${from && `-from-${from}`}${to && `-to-${to}`}` : `-${new Date().toISOString().slice(0, 10)}`
+    return `nexus-log${call}${dates}.${ext}`
+  }
 
   // Open the form pre-filled to correct an existing entry (busted call, wrong band…).
   const startEdit = (q: LoggedQso, key: string, ref: RowRef | null) => {
@@ -2716,6 +2746,16 @@ export function Logbook({
               aria-invalid={exportToBad}
             />
           </label>
+          <label className="log-export-range" title={t('logbook.export.madeAs.title')}>
+            <span>{t('logbook.export.madeAs.label')}</span>
+            <select
+              className="settings-input log-export-kind"
+              value={myCallValue(exportMadeAs)}
+              onChange={(e) => setExportMadeAs(myCallFrom(e.target.value))}
+            >
+              <MyCallOptions listed={myCallsInLog} counts={exportCounts} chosen={exportMadeAs} />
+            </select>
+          </label>
           <label className="log-export-range" title={t('logbook.export.kind.title')}>
             <span>{t('logbook.export.kind.label')}</span>
             <select
@@ -2733,7 +2773,7 @@ export function Logbook({
             disabled={logSize === 0 || exportRangeBad}
             onClick={() =>
               withErrorToast(async () => {
-                const exported = await exportGeneralLog('adif', exportFrom, exportTo, forOtherLogger)
+                const exported = await exportGeneralLog('adif', exportFrom, exportTo, forOtherLogger, exportMadeAs)
                 const text = exported.text
                 // Count what the file actually holds — with a date range the log length lies.
                 const n = (text.match(/<eor>/gi) ?? []).length
@@ -2742,8 +2782,7 @@ export function Logbook({
                   sayExportLacks([exported])
                   return
                 }
-                const stamp = new Date().toISOString().slice(0, 10)
-                const path = await saveTextToDownloads(`nexus-log-${stamp}.adi`, text)
+                const path = await saveTextToDownloads(exportFileName('adi'), text)
                 pushToast(t('logbook.export.done', { count: n, path }), 'success')
                 sayExportLacks([exported])
               }, t('logbook.export.failed'))
@@ -2751,12 +2790,14 @@ export function Logbook({
             title={
               exportRangeBad
                 ? t('logbook.export.rangeInvalid', { date: UTC_DATE_FORMAT })
+                : exportMadeAs
+                  ? t('logbook.export.narrowed.title')
                 : exportFrom || exportTo
                   ? t('logbook.export.adif.titleRange')
                   : t('logbook.export.adif.title')
             }
           >
-            {t('logbook.export.adif.label')}
+            {exportCount === undefined ? t('logbook.export.adif.label') : t('logbook.export.adif.labelCount', { count: exportCount })}
           </button>
           {/* The rows picked in the list — Ctrl/⌘-click, Shift-click, Space — written as the
               whole-log export writes each one. Beside the date range, not bounded by it. */}
@@ -2790,7 +2831,7 @@ export function Logbook({
             disabled={logSize === 0 || exportRangeBad}
             onClick={() =>
               withErrorToast(async () => {
-                const exported = await exportGeneralLog('csv', exportFrom, exportTo)
+                const exported = await exportGeneralLog('csv', exportFrom, exportTo, false, exportMadeAs)
                 const text = exported.text
                 // Rows minus the header — with a date range the log length lies.
                 const n = Math.max(0, text.trim().split('\n').length - 1)
@@ -2799,8 +2840,7 @@ export function Logbook({
                   sayExportLacks([exported])
                   return
                 }
-                const stamp = new Date().toISOString().slice(0, 10)
-                const path = await saveTextToDownloads(`nexus-log-${stamp}.csv`, text)
+                const path = await saveTextToDownloads(exportFileName('csv'), text)
                 pushToast(t('logbook.export.done', { count: n, path }), 'success')
                 sayExportLacks([exported])
               }, t('logbook.export.failed'))
@@ -2808,12 +2848,14 @@ export function Logbook({
             title={
               exportRangeBad
                 ? t('logbook.export.rangeInvalid', { date: UTC_DATE_FORMAT })
+                : exportMadeAs
+                  ? t('logbook.export.narrowed.title')
                 : exportFrom || exportTo
                   ? t('logbook.export.csv.titleRange')
                   : t('logbook.export.csv.title')
             }
           >
-            {t('logbook.export.csv.label')}
+            {exportCount === undefined ? t('logbook.export.csv.label') : t('logbook.export.csv.labelCount', { count: exportCount })}
           </button>
           {/* Per-activation export — the file POTA actually asks for. The date range above
               cannot produce it: an activator who worked a park in the afternoon and ragchewed
@@ -3144,7 +3186,7 @@ export function Logbook({
           >
             {t('logbook.filter.unconfirmedOnly.label')}
           </button>
-          <LogFilterBar filter={filter} onChange={setFilter} />
+          <LogFilterBar filter={filter} onChange={setFilter} logTick={logTick} />
           {/* THE ACTIVATION'S OWN VIEW: the same rows, scoped — its parks' contacts on each UTC day it has
               run. A filter like any other, so Filters ▸ Save keeps it under a name. */}
           {thisActivation && (
