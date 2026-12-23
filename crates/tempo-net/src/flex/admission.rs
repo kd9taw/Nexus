@@ -252,6 +252,8 @@ pub enum Refusal {
     RttyNotReported {
         why: String,
     },
+    /// Stop TX came after the start was asked for ([`super::session::Connection::start_unless`]).
+    StopPressed,
 }
 
 impl fmt::Display for Refusal {
@@ -299,6 +301,7 @@ impl fmt::Display for Refusal {
                  {owner:?})"
             ),
             Refusal::SplitTakeDown { why } | Refusal::RttyNotReported { why } => f.write_str(why),
+            Refusal::StopPressed => f.write_str("Stop TX was pressed"),
         }
     }
 }

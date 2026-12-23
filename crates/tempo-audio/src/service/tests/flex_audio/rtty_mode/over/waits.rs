@@ -156,7 +156,13 @@ fn stop_against_a_waiting_key(what: Press) {
                         ));
                     }
                 }
-                assert!(!s.engine.lock().unwrap().tx_enabled(), "premise: stopped");
+                let e = s.engine.lock().unwrap();
+                assert!(!e.tx_enabled(), "premise: stopped");
+                if n * 20 < 280 {
+                    let said = e.snapshot().radio.audio_error;
+                    assert_eq!(said, None, "a Stop is no fault of the radio's");
+                }
+                drop(e);
             }
             // Without a Stop the key goes out once the radio has reported, or says why not.
             for mhz in [14.080, 14.085, 14.080, 14.085] {
@@ -358,4 +364,32 @@ fn no_mark_or_shift_is_written_to_a_keyed_radio() {
             && w.iter().any(|c| c.ends_with("rtty_shift=850")),
         "{w:?}"
     );
+}
+
+/// ⭐ Nor does a key Stop TX overtook between the loop's look at it and the key itself: the loop
+/// builds an over's audio in between.
+#[test]
+fn a_stop_since_the_loop_looked_keeps_the_key_off_the_air() {
+    use tempo_net::flex::{admission::Refusal, encode::StartKind};
+    let mut s = ready(rtty_scene(whole_radio(), "rtty", 2125), "rtty");
+    let stop = s.engine.lock().unwrap().stop_tx_handle();
+    for pressed in [true, false] {
+        at_rest(&mut s, 14.080);
+        let from = Instant::now();
+        let client = s.state.rigctld_proc.as_ref().and_then(CatDaemon::flex);
+        let client = client.expect("the client");
+        client.set_stop_seen(Some((stop.clone(), stop.presses())));
+        if pressed {
+            stop.press();
+        }
+        // The radio's own carrier is switched off here: a tune no Stop overtook is refused for
+        // that, by the session itself.
+        let tune = client.tune_on(1_000).expect_err("switched off").unwrap();
+        let switched_off = tune == Refusal::NoReadback(StartKind::Tune);
+        assert_eq!(switched_off, !pressed, "{tune:?}");
+        assert_eq!(s.rig.key_awaiting_answer(false).is_ok(), !pressed);
+        s.run(300);
+        let sent = sent_since(&s, from);
+        assert_eq!(sent.contains(&"xmit 1".to_string()), !pressed, "{sent:?}");
+    }
 }

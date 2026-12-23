@@ -125,6 +125,7 @@ use std::time::{Duration, Instant};
 use tempo_app::dto::{FlexAtu, FlexAudioRefusal, FlexTune};
 use tempo_app::engine::receivers::RxOwner;
 use tempo_app::engine::slices::{SliceIntent, SliceReport};
+use tempo_app::engine::StopTx;
 use tempo_net::flex::admission::{another_dax_feeder, Refusal};
 use tempo_net::flex::encode::{
     AgcMode, Command, Mode, SliceFunction, StartKind, Station, TxAudio, TxStart, TxStop,
@@ -210,6 +211,9 @@ pub(crate) struct ClientState {
     /// The slice was put in RTTY and the radio has not yet taken the mark and shift written after
     /// that: what it reports of them may be from before, so nothing keys on it.
     pub(crate) rtty_owed: AtomicBool,
+    /// Stop TX's count, and what it was when the radio loop last looked, while RTTY in the radio's
+    /// own mode is in play ([`FlexDaemon::set_stop_seen`]).
+    pub(crate) stop_seen: Mutex<Option<(StopTx, u64)>>,
     /// The Rig split the shim holds (`S 1`): the receive slice it keeps serving as the dial, and
     /// the slice of ours it made and moved the transmit flag to. Held between overs, until `S 0`
     /// puts the flag back and removes that slice; bound to the session that made it, and cleared
@@ -607,8 +611,12 @@ impl FlexDaemon {
         if let Some(why) = shim::rtty_refuses_key(conn, &self.state) {
             return Err(Some(Refusal::RttyNotReported { why }));
         }
-        conn.start_lasting(TxStart::TuneOn, Some(hold_ms))
-            .map(|_| ())
+        conn.start_unless(
+            TxStart::TuneOn,
+            Some(hold_ms),
+            shim::stopped_since_seen(&self.state),
+        )
+        .map(|_| ())
     }
 
     /// End the radio's tune carrier (`transmit tune 0`). Never gated; another client's tune is
@@ -807,6 +815,13 @@ impl FlexDaemon {
         lock(&self.state.rtty).is_some() || self.state.rtty_given.load(Ordering::Relaxed)
     }
 
+    /// Stop TX's count as the radio loop read it in this pass, before it let anything key: a key it
+    /// asks for after another press is not sent ([`shim::stopped_since_seen`]). `None` where the
+    /// radio's own RTTY mode has no part in the key.
+    pub(crate) fn set_stop_seen(&self, seen: Option<(StopTx, u64)>) {
+        *lock(&self.state.stop_seen) = seen;
+    }
+
     /// This session, to tell it from one that has replaced it ([`Weak::ptr_eq`]).
     pub(crate) fn session_mark(&self) -> Weak<Connection> {
         self.conn.as_ref().map(Arc::downgrade).unwrap_or_default()
@@ -825,6 +840,12 @@ impl FlexDaemon {
     pub fn rtty_refused_since(&self, asked: Instant) -> Option<String> {
         (*lock(&self.state.rtty))?;
         self.key_refused_since(asked).map(|(why, _)| why)
+    }
+
+    /// Whether that was for a Stop TX that overtook the key. Leaves the refusal to be read.
+    pub(crate) fn stop_overtook_since(&self, asked: Instant) -> bool {
+        let refused = lock(&self.state.refused);
+        matches!(&*refused, Some((at, why, _)) if *at >= asked && why == shim::STOPPED)
     }
 
     /// Why the shim kept a key asked for at or after `asked` off the air, if it did: its words,
@@ -1207,6 +1228,8 @@ pub(crate) fn tune_refusal_words(refusal: Option<&Refusal>) -> String {
             "Tune not keyed: Tune through the Flex native client is not bench-tested yet. To try \
              it, turn on {BETA_SWITCH}."
         ),
+        // The operator's own act.
+        Some(Refusal::StopPressed) => crate::tci::TUNE_LET_GO.to_string(),
         Some(other) => format!("Tune not keyed: {other}."),
     }
 }

@@ -136,7 +136,7 @@ use tempo_net::flex::encode::{
 };
 use tempo_net::flex::model::{owner_of, Owner, StatusModel};
 use tempo_net::flex::session::{
-    ConnError, Connection, EndOutcome, SendError, Snapshot, StopOutcome,
+    ConnError, Connection, EndOutcome, SendError, Snapshot, StopOutcome, Stopped,
 };
 use tempo_net::flex::status::SliceDelta;
 use tempo_net::flex::wire::Reply;
@@ -676,7 +676,8 @@ fn rtty_not_left(snap: &Snapshot, state: &ClientState) -> bool {
 /// though Stop TX had been pressed meanwhile: the loop looks at Stop before it asks for a key, and
 /// not again until the key is answered.
 pub(crate) fn rtty_key_not_yet(snap: &Snapshot, state: &ClientState) -> bool {
-    match *lock(&state.rtty) {
+    let wanted = *lock(&state.rtty);
+    match wanted {
         Some(want) => {
             rtty_unreported(snap, want).is_some() || state.rtty_owed.load(Ordering::Relaxed)
         }
@@ -694,6 +695,18 @@ pub(crate) fn rtty_refuses_key(conn: &Connection, state: &ClientState) -> Option
             "not keying: the radio still reports its RTTY mode, which Nexus has left".to_string()
         }),
     })
+}
+
+/// The refusal of a key Stop TX overtook ([`stopped_since_seen`]).
+pub(crate) const STOPPED: &str = "not keying: Stop TX was pressed";
+
+/// ⛔ Was Stop TX pressed since the radio loop looked in this pass? The loop looks once a pass, and
+/// builds an over's audio between that look and the key: a Stop then would find the key already on
+/// its way. For the session to ask last, right before the key goes to the radio
+/// ([`Connection::start_unless`]).
+pub(crate) fn stopped_since_seen(state: &ClientState) -> Option<Stopped> {
+    let (stop, seen) = lock(&state.stop_seen).clone()?;
+    Some(Box::new(move || stop.presses() != seen))
 }
 
 /// Why no RTTY key may go out as the radio stands in `snap`, while `want` is what it must report.
@@ -1778,8 +1791,15 @@ impl RigBackend for FlexShim {
             self.refuse(why, Some(cause));
             return Err(SetFault::Refused);
         }
-        match self.conn.upgrade().map(|conn| conn.start(TxStart::Key)) {
+        let stopped = stopped_since_seen(&self.state);
+        let conn = self.conn.upgrade();
+        match conn.map(|conn| conn.start_unless(TxStart::Key, None, stopped)) {
             Some(Ok(_)) => Ok(()),
+            Some(Err(Some(Refusal::StopPressed))) => {
+                tempo_core::applog::info("cat", &format!("Flex client: {STOPPED}"));
+                self.refuse(STOPPED.to_string(), None);
+                Err(SetFault::Refused)
+            }
             Some(Err(Some(_))) | None => Err(SetFault::Refused),
             Some(Err(None)) => Err(SetFault::NoAnswer),
         }

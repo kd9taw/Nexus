@@ -5166,9 +5166,11 @@ impl KeyUp {
     }
 
     /// Whether the over's warning shows: for anything but a key the radio accepted (refused,
-    /// held, or not answered in time). Not whether the over goes out: see [`Self::sends`].
+    /// held, or not answered in time). Not whether the over goes out: see [`Self::sends`]. A key
+    /// Stop TX overtook warns of nothing: it is the operator's own act.
     fn warns(&self) -> bool {
-        *self != KeyUp::Keyed
+        !matches!(self, KeyUp::Keyed)
+            && !matches!(self, KeyUp::Refused(why) if why == crate::flex::shim::STOPPED)
     }
 }
 
@@ -9484,6 +9486,14 @@ impl RadioLoop {
         use tempo_app::settings::OperatingMode;
         self.rtty_key_waits = false;
         let waited = self.rtty_wait.take();
+        if let Some(d) = self.rigctld_proc.as_ref().and_then(CatDaemon::flex) {
+            let seen = (waited.is_some() || d.rtty_in_play()).then(|| {
+                let stop = engine_lock(engine).stop_tx_handle();
+                let presses = stop.presses();
+                (stop, presses)
+            });
+            d.set_stop_seen(seen);
+        }
         if self.holds_tx() || self.tuning_keyed || self.manual_ptt_applied {
             return;
         }
@@ -10624,6 +10634,9 @@ impl RadioLoop {
                 KeyUp::Refused(format!("{DAEMON_NO_ANSWER} ({e})"))
             }
             Err(e) if crate::rig::no_answer_in_time(&e) => KeyUp::NoAnswer,
+            Err(_) if self.stop_overtook_since(asked) => {
+                KeyUp::Refused(crate::flex::shim::STOPPED.to_string())
+            }
             // Nexus's TCI client says why it kept the key off the air, in place of the rigctld
             // answer (`RPRT -1`), which carries no reason.
             Err(e) => KeyUp::Refused(
@@ -10634,6 +10647,15 @@ impl RadioLoop {
                     .unwrap_or_else(|| e.to_string()),
             ),
         }
+    }
+
+    /// Whether Nexus's Flex client kept a key asked for at `asked` off the air because Stop TX had
+    /// come since the loop looked ([`crate::flex::FlexDaemon::set_stop_seen`]).
+    fn stop_overtook_since(&self, asked: Instant) -> bool {
+        self.rigctld_proc
+            .as_ref()
+            .and_then(CatDaemon::flex)
+            .is_some_and(|d| d.stop_overtook_since(asked))
     }
 
     /// Judge, from one receive-time mode read, whether this link took the SSB DATA word NEXUS
