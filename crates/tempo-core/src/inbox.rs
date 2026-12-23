@@ -1134,6 +1134,26 @@ mod tests {
     }
 
     #[test]
+    fn on_one_tone_a_line_known_to_be_the_others_never_becomes_his() {
+        // N5ABC's line is whole, but our "got it" was lost and it goes on repeating it. W9XYZ
+        // calls in the same slots, and twice his call is read and then the other's pieces.
+        let mut inbox = Inbox::new("K2DEF");
+        let other = line_to_me("N5ABC", "KEEP THAT NEW TOWER THERE", 'A');
+        for (i, f) in other.iter().enumerate() {
+            inbox.observe(&[at(f, 1500.0)], 100 + 2 * i as u64);
+        }
+        inbox.take_owed_acks();
+        for start in [112, 124] {
+            inbox.observe(&[at("K2DEF W9XYZ EN37", 1500.0)], start);
+            for (i, f) in other.iter().enumerate().skip(1) {
+                inbox.observe(&[at(f, 1500.0)], start + 2 * i as u64);
+            }
+        }
+        assert!(read(&inbox).iter().all(|m| m.0 != "W9XYZ"));
+        assert!(inbox.take_owed_acks().iter().all(|a| a.0 != "W9XYZ"));
+    }
+
+    #[test]
     fn on_one_tone_the_others_pieces_after_his_call_are_not_his() {
         // Both have been heard, each with a line of his own. Then they send in the same slots,
         // twice, and in each slot either one is read: every way that can go.
