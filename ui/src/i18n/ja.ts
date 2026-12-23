@@ -9949,7 +9949,7 @@ export const JA: PartialCatalog = {
   "shell.lane.audio.ptt.brief": "PTT 不受理：PTT方式とポートを確認（設定 ▸ 無線機 ▸ 無線機とCAT）",
   "shell.lane.audio.pttUnconfirmed": "PTT 未確認",
   "shell.lane.audio.unkeyUnconfirmed": "PTT 解除未確認",
-  "shell.lane.audio.splitOffHeld": "SPLIT ON→OFF（受信時）",
+  "shell.lane.audio.splitOffHeld": "SPLIT on/off（受信時）",
   "shell.lane.audio.splitOffHeld.detail": "無線機が SPLIT をオフにするのを待っています。無線機は送信中と報告しています（無線機自身のマイクやキー、または別のプログラムによる送信）。無線機が送信を終えたと報告し、SPLIT をオフにするまで、Nexus は送信しません。無線機が送信中でない場合は、Nexus で SPLIT をオンにしてからオフにしてください。",
   "shell.lane.audio.flexAudio": "Flex 音声なし",
   "shell.lane.audio.flexAddress": "Flex 無線機の IP なし",
