@@ -178,6 +178,8 @@ mod live_level_tests;
 /// A contact another program logged: its stamps and its uploads, never the log funnel.
 mod log_intake;
 #[cfg(test)]
+mod logged_grid_place_tests;
+#[cfg(test)]
 mod lotw_location_tests;
 mod meter_stats;
 mod mode_entry;
@@ -16551,17 +16553,18 @@ impl Engine {
 
     /// The grid a contact with `call` would be credited with if the exchange carried none: the
     /// roster's decoded grid, else the grid it sent on the air this session (any band, within
-    /// 24 hours), else the grid on its newest logged contact — [`Self::dx_grid_resolved`] exactly,
-    /// and never a callbook's (that one counts for the map and distance only). The Needed board
+    /// 24 hours), else the grid on its newest logged contact from the same place —
+    /// [`Self::dx_grid_resolved`] exactly, and never a callbook's (that one counts for the map and
+    /// distance only). The Needed board
     /// scores a station this radio is decoding with this grid, so "New grid" promises only a grid
     /// the log will credit.
     pub fn credited_grid(&self, call: &str) -> Option<String> {
         self.dx_grid_resolved(call, None)
     }
 
-    /// The grid this station's newest logged contact carries, if that row has one — the log's
-    /// half of [`Self::dx_grid_resolved`], for a caller outside a QSO (the rotator's
-    /// point-at-call). A lookup keyed on the call, never a guess.
+    /// The grid this station's newest logged contact from the same place carries, if that row has
+    /// one (`tempo_core::message::same_station_place`) — the log's half of
+    /// [`Self::dx_grid_resolved`], for a caller outside a QSO (the rotator's point-at-call). A lookup keyed on the call, never a guess.
     fn logged_grid(&self, call: &str) -> Option<String> {
         self.station.newest_logged_grid(call)
     }
@@ -41879,8 +41882,8 @@ contact yourself."
                     .map(str::to_string)
             })
             .or_else(|| {
-                // Last: a grid we LOGGED for this station before — never one for the distance and
-                // the map only, which counts toward nothing (`tempo_core::logbook::counted_grid`).
+                // Last: a grid we LOGGED for this station before, at this place — never one for the
+                // distance and the map only, which counts toward nothing (`tempo_core::logbook::counted_grid`).
                 // A station with none logs blank here, and the callbook's answer, if a lookup gave
                 // one this session, fills it for the distance and the map only (`log_qso_inner`).
                 //
@@ -41900,8 +41903,10 @@ contact yourself."
                 //
                 // From the hot index's station lists (SPEC-2's C13), where this was a scan of the
                 // whole log newest-first — on every snapshot while a QSO had no grid. The same
-                // answer: the NEWEST row whose call is this station's, and its grid only if that
-                // row has one (an older row's grid is never reached for).
+                // answer: the NEWEST row of this station signed from the same place, and its grid
+                // only if that row has one (an older row's grid is never reached for). W1AW's grid
+                // is not where W1AW/KL7 is, nor KH6/K1ABC's where K1ABC is back home (operator
+                // decision, 2026-12-23).
                 self.station.newest_logged_grid(dxcall)
             })
     }
