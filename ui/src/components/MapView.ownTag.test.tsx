@@ -223,13 +223,16 @@ describe('what the tag keeps off', () => {
   for (const [name, make] of kinds)
     it(`every one of the ${name}`, async () => {
       const props = make()
-      // The same map with none of them: the sun, the moon and whatever else it always marks.
+      // The same map with none of them: the sun, the moon and whatever else it always marks, which goes by the hour. The
+      // satellites and the own parks are the map's own fetch, so that fetch is empty here and filled again below.
+      api.getSatellites.mockResolvedValue(null)
+      api.getPotaActivator.mockResolvedValue({ calls: [], parks: [] })
       await mount({ embedded: props.embedded, intent: props.intent, projection: props.projection, ...(props.aprs ? { aprs: [] } : {}) })
       const at = told().at
       const near = () => told().marks.filter((m) => Math.hypot(m.x - at[0], m.y - at[1]) < 90 && m.y < at[1])
-      // The satellites and the own parks are the map's own fetch, which the first mount has already drawn.
-      const none = name === 'satellites' || name === 'your own parks' ? 0 : near().length
+      const none = near().length
       cleanup()
+      make()
       await mount(props)
       await act(async () => {})
       expect(near().length - none, 'a mark for each').toBe(3)
