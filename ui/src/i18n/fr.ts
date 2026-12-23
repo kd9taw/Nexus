@@ -1998,6 +1998,11 @@ export const FR: PartialCatalog = {
   "cw.scope.filterLimit": "Affichage du filtre de {{hz}} Hz de votre radio — élargissez-le sur la radio pour en voir plus.",
   "cw.scope.nativeHint.civOff": "Votre Icom peut afficher ici son propre scope large : activez <link>CI-V Icom natif dans Réglages ▸ Radio ▸ Rig & CAT ▸ Avancé</link>.",
   "cw.scope.nativeHint.baud": "Le scope large propre à votre Icom demande 115 200 bauds : réglez-le dans <link>Réglages ▸ Radio ▸ Rig & CAT</link>, et le débit CI-V USB de la radio à la même valeur.",
+  "cw.scope.nativeHint.civOff.plain":
+    "Votre Icom peut afficher ici son propre scope large : activez CI-V Icom natif dans Réglages ▸ Radio ▸ Rig & CAT ▸ Avancé.",
+  "cw.scope.nativeHint.baud.plain":
+    "Le scope large propre à votre Icom demande 115 200 bauds : réglez-le dans Réglages ▸ Radio ▸ Rig & CAT, et le débit CI-V USB de la radio à la même valeur.",
+  "cw.scope.nativeHint.short": "Utiliser le scope de l'Icom…",
   "cw.rigScope.aria": "Commande du scope de la radio",
   "cw.rigScope.label": "Scope\u00a0radio",
   "cw.rigScope.ref.aria": "Niveau de référence du scope (dB)",
@@ -7556,6 +7561,10 @@ export const FR: PartialCatalog = {
   "scope.strip.detector.average.title": "Moyenne — quand un pixel couvre plusieurs cases de fréquence, leur puissance moyenne est dessinée. Un plancher de bruit plus lisse ; une porteuse étroite dans une vue large paraît plus basse.",
   "scope.gear.aria": "Réglages d'affichage",
   "scope.gear.title": "Réglages d'affichage — résolution, lissage, détecteur et défilement d'un scope lent",
+  "scope.gear.changed": "Réglages d'affichage (modifié : {{list}})",
+  "scope.gear.oneRow.title": "Réglages d'affichage — G et Z, vue 3D, pause, sens du défilement, résolution, lissage, détecteur et défilement d'un scope lent",
+  "scope.gear.mark.paused": "en pause",
+  "scope.gear.mark.dss": "vue 3D",
   "scope.rows.smooth.label": "Défilement régulier",
   "scope.rows.sweep.label": "Ligne par balayage",
   "scope.rows.smooth.title": "Défilement régulier — la cascade avance à vitesse constante. Quand le scope de la radio balaie plus lentement, le balayage le plus récent est répété jusqu'à l'arrivée du suivant, et chaque répétition est enregistrée comme telle. Cliquez pour une ligne par balayage.",

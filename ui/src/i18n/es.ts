@@ -1998,6 +1998,11 @@ export const ES: PartialCatalog = {
   "cw.scope.filterLimit": "Se muestra el filtro de {{hz}} Hz de tu radio — ensánchalo en la radio para ver más.",
   "cw.scope.nativeHint.civOff": "Tu Icom puede mostrar aquí su propio scope ancho: activa <link>CI-V nativo de Icom en Ajustes ▸ Radio ▸ Rig & CAT ▸ Avanzado</link>.",
   "cw.scope.nativeHint.baud": "El scope ancho propio de tu Icom necesita 115.200 baudios: ajústalo en <link>Ajustes ▸ Radio ▸ Rig & CAT</link>, y la velocidad CI-V USB de la radio igual.",
+  "cw.scope.nativeHint.civOff.plain":
+    "Tu Icom puede mostrar aquí su propio scope ancho: activa CI-V nativo de Icom en Ajustes ▸ Radio ▸ Rig & CAT ▸ Avanzado.",
+  "cw.scope.nativeHint.baud.plain":
+    "El scope ancho propio de tu Icom necesita 115.200 baudios: ajústalo en Ajustes ▸ Radio ▸ Rig & CAT, y la velocidad CI-V USB de la radio igual.",
+  "cw.scope.nativeHint.short": "Usar el scope del Icom…",
   "cw.rigScope.aria": "Control del scope del equipo",
   "cw.rigScope.label": "Scope\u00a0equipo",
   "cw.rigScope.ref.aria": "Nivel de referencia del scope (dB)",
@@ -7556,6 +7561,10 @@ export const ES: PartialCatalog = {
   "scope.strip.detector.average.title": "Media — cuando un píxel cubre varios bins de frecuencia, se dibuja su potencia media. Un suelo de ruido más suave; una portadora estrecha en una vista amplia se ve más baja.",
   "scope.gear.aria": "Ajustes de visualización",
   "scope.gear.title": "Ajustes de visualización — resolución, suavizado, detector y cómo se desplaza un espectro lento",
+  "scope.gear.changed": "Ajustes de visualización (cambiado: {{list}})",
+  "scope.gear.oneRow.title": "Ajustes de visualización — G y Z, vista 3D, pausa, sentido del desplazamiento, resolución, suavizado, detector y cómo se desplaza un espectro lento",
+  "scope.gear.mark.paused": "en pausa",
+  "scope.gear.mark.dss": "vista 3D",
   "scope.rows.smooth.label": "Desplazamiento suave",
   "scope.rows.sweep.label": "Fila por barrido",
   "scope.rows.smooth.title": "Desplazamiento suave — la cascada avanza a ritmo constante. Si el espectro de la radio barre más despacio, se repite el barrido más reciente hasta que llega el siguiente, y cada repetición queda registrada como tal. Pulsa para una fila por barrido.",

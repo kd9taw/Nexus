@@ -100,12 +100,12 @@
   border-radius: var(--radius-pill, var(--radius-sm));
   background: var(--bg-elev);
 }
-/* The digits: the hero readout at the panel's width. */
+/* The digits: the hero readout at the panel's width, standing where a display well's bezel put them. */
 .radio-vfo .ch-readout {
   align-self: flex-start;
   background: transparent;
   border: 0;
-  padding: 0;
+  padding: 0 var(--space-2);
   margin: 0;
 }
 .radio-vfo .readout.hero .readout-val,
@@ -423,6 +423,79 @@ button.rw-band {
   height: 1.5em;
   align-self: flex-start;
   margin-inline-end: calc(-1 * var(--space-3));
+}
+/* WHAT LEAVES PHONE'S LINE (`.cockpit-txstrip-share`, cockpit-panes.css), one rule for each name in CockpitTxStrip's order
+   (STRIP_GIVES): the line's fit level puts a class on the box for each thing that has gone. Nothing here is a width of the
+   line's, and SWR and ALC are named nowhere. The readout is one line there, as wide as its items, so what does not fit is
+   measured, not wrapped away; the gap before the meters is its own, so with no room at all that goes too. */
+.cockpit-txstrip-share .ph-txcontract {
+  flex-wrap: nowrap;
+  overflow: visible;
+  width: max-content;
+  min-width: 100%;
+  padding-inline-end: var(--space-2);
+}
+.cockpit-txstrip-share .ph-txc-cell {
+  flex: none;
+}
+/* A bar's floor, and in a box with little more than SWR and ALC no more than leaves their names and readings (5em) whole. */
+.cockpit-txstrip-share .ph-txmeter-track {
+  min-width: min(var(--txmeter-bar-floor), max(0.5em, 100cqi - 5em));
+}
+/* The room of the widest reading, so that no reading changes what fits: PO's kilowatt, the last over's four digits. */
+.cockpit-txstrip-share .ph-txmeter[data-meter='po'] .ph-txmeter-value {
+  min-width: 3.9em;
+}
+.cockpit-txstrip-share .ph-txc-sub {
+  font-variant-numeric: tabular-nums;
+  padding-inline-end: calc(var(--digits-short, 0) * 1ch);
+}
+/* A meter the radio does not report says so in its reading's room (the whole words on hover). */
+.cockpit-txstrip-share .ph-txmeter .ph-unavail {
+  flex: 1 1 0;
+  width: 0;
+  min-width: 4em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* WHO HOLDS THE TRANSMITTER: the station says it on every key, the operator's own PTT too, so it takes only the room nobody
+   has: no size of its own, and the gap before it given back. Who holds it, then what to do about it, each drawn whole or not at
+   all: what does not fit wraps onto a second line, which is not shown. So a key moves nothing on this line, and the line's level
+   is the same keyed or not. With no room for them TX On's tooltip still says who. */
+.cockpit-txstrip-share .ph-txc-busy {
+  flex: 1 1 0;
+  width: 0;
+  contain: size;
+  align-self: stretch;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  align-content: flex-start;
+  overflow: hidden;
+  margin-inline-start: calc(-1 * var(--space-3));
+}
+.cockpit-txstrip-share .ph-txc-busy::before {
+  content: '';
+  width: var(--space-3);
+  height: 100%;
+}
+.cockpit-txstrip-share .ph-txc-busy-words {
+  flex: none;
+  white-space: pre;
+}
+.txfit-no-power .ph-txc-cell[data-txc='power'],
+.txfit-no-xit .ph-txc-cell[data-txc='xit'],
+.txfit-no-split .ph-txc-cell[data-txc='split'],
+.txfit-no-mode .ph-txc-cell[data-txc='mode'],
+.txfit-no-temp .ph-txmeter.temp,
+.txfit-no-po .ph-txmeter[data-meter='po'],
+.txfit-no-po .ph-txmeter[data-meter='comp'],
+.txfit-no-freq .ph-txc-cell[data-txc='freq'],
+.txfit-no-vox .ph-txc-cell[data-txc='vox'] {
+  display: none;
+}
+.cockpit-txstrip-share.txfit-no-bars {
+  --txmeter-bar-floor: 0.5em;
 }
 /* An empty cell (a narrow frame draws the contract and the rotator elsewhere) takes no room and no gap. */
 .cockpit-txstrip-readout:empty,
@@ -1120,6 +1193,71 @@ button.rw-band {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* ONE ROW (`data-one-row`: a laptop-wide window, the scope's set-once controls behind its ⚙). What can shorten gives
+   way before the row wraps: each such item asks for a short length and grows to its words where there is room. They
+   are the title, the hints and the way to an Icom's own scope (each whole on hover), and on CW the zero beat's name
+   (its lamp, needle and reading keep their size: 17em is the longest reading's) and the word before the palette, whose
+   select carries the name itself. No reading shortens, and no control but the palette's select. A frame too narrow for
+   even that still wraps, so nothing is ever out of reach. */
+.radio-scope-cell .ph-scope-head[data-one-row] {
+  margin-bottom: 2px;
+}
+.radio-scope-cell .ph-scope-head[data-one-row] > .ph-scope-title {
+  flex: 99 1 3em;
+  max-width: max-content;
+}
+/* The row's free room is for the words: the title's first, then a hint's. The RF / Audio buttons take only their own. */
+.radio-scope-cell .ph-scope-head[data-one-row] > .radio-scope-tools + .ph-span {
+  flex: 0 0 auto;
+}
+.radio-scope-cell .ph-scope-head[data-one-row] .ph-span > .ph-scope-sub {
+  width: 2em;
+}
+.radio-scope-cell .ph-scope-head[data-one-row] .ph-scope-smeter > :is(.ph-scope-sub, .settings-linkbtn) {
+  flex: 1 1 auto;
+  width: 3em;
+  min-width: 0;
+  max-width: max-content;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.radio-scope-cell .ph-scope-head[data-one-row] > .zb {
+  flex: 1 1 17em;
+  max-width: max-content;
+}
+.radio-scope-cell .ph-scope-head[data-one-row] > .ph-scope-palette {
+  flex: 1 1 7em;
+  min-width: 0;
+  max-width: max-content;
+}
+.radio-scope-cell .ph-scope-head[data-one-row] .ph-scope-head-label {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.radio-scope-cell .ph-scope-head[data-one-row] > .ph-scope-palette > .wf-palette {
+  flex: 0 1 auto;
+  min-width: 6em;
+}
+/* CW's toolbar in the row: never under what it holds, and it takes the row's free room for the S bar. */
+.radio-scope-tools-grow {
+  flex: 1 1 0;
+  min-width: min-content;
+}
+.radio-scope-tools-grow .ph-scope-smeter {
+  flex: 1 1 auto;
+}
+.radio-scope-tools-grow .ph-scope-smeter-track {
+  min-width: 2em;
+}
+.radio-scope-cell .ph-scope-head .radio-scope-tools-grow .ph-span {
+  flex: 0 1 auto;
+  min-width: min-content;
+  flex-wrap: nowrap;
 }
 
 /* ── The dock stacked (a narrow frame) or folded: its cells are columns again ──────────────── */

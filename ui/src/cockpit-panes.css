@@ -783,6 +783,50 @@
 .cockpit-txstrip-meters-grid {
   grid-auto-columns: minmax(var(--txstrip-meters-col-floor, 0), calc((21em - var(--space-2)) / 2));
 }
+/* …BESIDE A READOUT OF WHAT GOES OUT (Phone's frame strip with bars): THE LINE THAT GIVES WAY WHOLE.
+   SWR AND ALC ARE NEVER OFF THE STRIP. The line cannot hold everything on a laptop, and each time what gives way was decided
+   by a table of widths, something that matters fell out: an alarm's words, the transmit frequency, then SWR itself, in a
+   meters cell that had been scrolled. So there is ONE ORDER (CockpitTxStrip STRIP_GIVES) and ONE RULE: what does not fit leaves
+   by that order, one whole item at a time, by what the line measures (shell/useBarFit), so no window, Text size or language
+   needs a number here.
+   · NOTHING HERE SCROLLS. `overflow-x: clip`, so no wheel, focus or script can move what the box shows, and a column that has
+     no room is not drawn, so nothing out of sight takes the keyboard.
+   · THE BOX IS NEVER NARROWER THAN ITS FIRST COLUMN OF METERS, SWR over ALC (`--txstrip-lead`), and in the sheet alone the bars
+     shrink first, then the readout, then the last columns are cut: a level that is late can show half a word and never lose SWR.
+   · AN ALARM'S WORDS HAVE A THIRD OF THE FREE ROOM (1 to 2). With no alarm up the box has all of it, and the alarm cell's floor
+     beside its own, so the strip's line breaker sees one constant width, alarm or none. The alarm cell stands after VOX and
+     Split, so its growing moves no control. */
+.cockpit-txstrip-share {
+  flex: 2 1 0;
+  min-width: calc(var(--txstrip-lead) + 4.5 * var(--fs-label));
+  display: flex;
+  align-items: center;
+  overflow-x: clip;
+  container-type: inline-size;
+  --txstrip-lead: 5.8em;
+  --txmeter-bar-floor: 2.5em;
+}
+/* …and beside an alarm no wider than everything it can hold: past that the room is the alarm's words'. */
+.cockpit-txstrip-share-alarm {
+  min-width: var(--txstrip-lead);
+  max-width: 66em;
+}
+/* Its meters: no column under its name, its reading and a little bar, and a reading is one line (a kilowatt's two made the
+   strip taller and moved Stop TX). */
+.cockpit-txstrip-meters-words {
+  flex: 0 1000 auto;
+  min-width: auto;
+  max-width: none;
+  white-space: nowrap;
+  --txmeter-gap: var(--space-1);
+  --txstrip-meters-col-floor: min-content;
+}
+/* …or the words that say why transmit is off (`.cockpit-txstrip-catnote`), in the meters' place: they shorten, the readout
+   beside them giving way before they go under 14em. */
+.cockpit-txstrip-meters-note {
+  flex: 0 1000 auto;
+  min-width: min(14em, 100%);
+}
 /* …WITH NEEDLES, a higher ceiling: the three largest faces and the COMP row beside them. The same zero
    basis and auto margin, so the same promise; it still only takes the strip's empty right side. The faces'
    column shrinks to what the cell has (styles.css `.ph-txmeters.inline.strip.needle`), so COMP's and the
@@ -1144,8 +1188,8 @@
    empty cell without it was 0 px tall on its own line, and an alarm grew the strip 26.5 px and moved Stop
    TX. FT's strip has no such cell: its note cell (components/ftStrip.css) says the alarms. */
 .ch-txalarm {
-  flex: 1 1 0;
-  min-width: 4.5em;
+  flex: var(--txstrip-alarm-grow, 1) 1 0;
+  min-width: var(--txstrip-alarm-floor, 4.5em);
   height: calc(1em + 4px);
   margin: 0 0 0 calc(-1 * var(--space-2));
   padding: 0;
@@ -2383,6 +2427,11 @@
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
+}
+/* …ON THE LINE THAT GIVES WAY (`.cockpit-txstrip-share`): its items' own width, and the room left over for the words that say
+   who holds the transmitter. */
+.cockpit-txstrip-readout-words {
+  flex: 1 1 auto;
 }
 /* …HOLDING THE ALARM CELL (the digital frames: DigitalStrip's note, CockpitTxStrip `readoutHoldsAlarm`): the readout keeps
    the note's floor (`.dstrip-note`, 4.5em: the alarm's ⚠, its ✕ and the start of its words) and the gap before it, so
