@@ -9,6 +9,8 @@
 // each box's placeholder BY VALUE.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { pageRow } from './settingsPages.testkit'
+import { SETTINGS_TABS } from '../settings/registry'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import { t } from '../i18n'
@@ -93,6 +95,8 @@ async function placeholdersWith(overrides: Record<string, unknown>): Promise<Map
   // The form arrives after the settings load; the Station tab's callsign box is the sign.
   await screen.findByText(t('settings.station.callsign.label'), { selector: '.settings-label' })
   const found = new Map<string, string[]>()
+  pageRow('CW') // the mode pages are in a fold until it is pressed
+  expect(screen.getAllByRole('tab')).toHaveLength(SETTINGS_TABS.length)
   for (const tab of screen.getAllByRole('tab')) {
     fireEvent.click(tab)
     // A collapsed group renders no boxes; open every one on the tab.

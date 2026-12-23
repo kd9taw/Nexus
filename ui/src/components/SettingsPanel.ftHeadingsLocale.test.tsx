@@ -5,7 +5,8 @@
 // three headings after them were translated. The headings now come from the catalogue; the
 // controls under them still stay written in the panel until the transmit-path batch moves them.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react'
+import { render, fireEvent, waitFor, cleanup } from '@testing-library/react'
+import { findPageRow } from './settingsPages.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import defaultSettings from './__fixtures__/defaultSettings.json'
@@ -92,7 +93,7 @@ afterEach(() => {
 
 async function ftHeadings(): Promise<string[]> {
   renderPanel()
-  fireEvent.click(await screen.findByRole('tab', { name: t('settings.tabs.ft') }))
+  fireEvent.click(await findPageRow(t('settings.tabs.ft')))
   await waitFor(() => expect(document.getElementById('settings-digital-ft8-ft4')).toBeTruthy())
   const section = document.getElementById('settings-digital-ft8-ft4')!
   return [...section.querySelectorAll('.settings-featgroup-title')].map((el) => el.textContent ?? '')

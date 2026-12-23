@@ -2,6 +2,8 @@
 //
 // MY STATION, THE FRONT PAGE, IN THE PANEL: Settings opens on it, opening it asks nothing outside this computer, every
 // press lands on the line it speaks of, and each light has its word. What each light claims is stationHealth.test.ts.
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { SettingsPanel } from './SettingsPanel'
@@ -60,6 +62,8 @@ async function open(o: object = {}) {
   return view
 }
 
+const READS = ['getFeedHealth', 'getLogCopy', 'getRemoteStationStatus']
+
 describe('My station', () => {
   it('is what Settings opens on, first in the list', async () => {
     await open()
@@ -100,19 +104,25 @@ describe('My station', () => {
     expect(screen.getByRole('button', { name: /^Radio/ }).dataset.light).toBe('unknown')
   })
 
-  it('opening it calls no command beyond what Settings itself reads and three reads of the station’s own record', async () => {
-    // What the panel calls on a page with nothing of this one, as the control.
+  it('opening it calls no command that another page does not, and the lights take three reads of the station’s own record', async () => {
+    // The list carries the lights on every page, so what they read is read on all of them.
+    const reads = readFileSync(resolve(process.cwd(), 'src/settings/useStationReads.ts'), 'utf8')
+    expect(/import \{([^}]*)\} from '\.\.\/api'/.exec(reads)![1].split(',').map((x) => x.trim())).toEqual(READS)
+    expect(readFileSync(resolve(process.cwd(), 'src/components/StationHealth.tsx'), 'utf8')).not.toMatch(/from '\.\.\/api'/)
+    // What the panel calls on a page with nothing of this one.
     render(panel(report(), { target: 'audio' }))
     await waitFor(() => expect(document.getElementById('settings-audio')).not.toBeNull())
     await waitFor(() => expect(api.get('getCredentialsStatus')).toHaveBeenCalled())
     await act(() => new Promise((r) => setTimeout(r, 50)))
     const called = () => Object.keys(api.spies).filter((k) => api.spies[k].mock.calls.length > 0)
     const before = new Set(called())
+    expect(called()).toEqual(expect.arrayContaining(READS))
+    expect(called()).not.toContain('readRotatorState')
     cleanup()
     for (const spy of Object.values(api.spies)) spy.mockClear()
     await open()
     await act(() => new Promise((r) => setTimeout(r, 50)))
-    expect(called().filter((k) => !before.has(k)).sort()).toEqual(['getFeedHealth', 'getLogCopy', 'getRemoteStationStatus'])
+    expect(called().filter((k) => !before.has(k))).toEqual([])
     expect(called()).not.toContain('readRotatorState')
     expect(api.get('getCredentialsStatus').mock.calls.length).toBe(1)
   })

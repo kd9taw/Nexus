@@ -158,7 +158,7 @@ describe('APRS-IS settings live where operators look for them', () => {
     const legends = [...document.querySelectorAll('fieldset legend')].map((l) => l.textContent)
     expect(legends).toEqual(['APRS'])
     // Still among the modes: the tabs beside it are mode tabs.
-    const tabs = screen.getAllByRole('tab').map((t) => t.textContent)
+    const tabs = screen.getAllByRole('tab', { hidden: true }).map((t) => t.textContent)
     const at = tabs.indexOf('APRS')
     expect(tabs.slice(at - 3, at)).toEqual(['RTTY and PSK', 'JS8', 'SSTV'])
   })

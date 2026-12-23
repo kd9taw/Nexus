@@ -131,7 +131,7 @@ describe('the SSTV section', () => {
     await openTab('SSTV')
     const legends = [...document.querySelectorAll('fieldset legend')].map((l) => l.textContent)
     expect(legends).toEqual(['SSTV'])
-    const tabs = screen.getAllByRole('tab').map((t) => t.textContent)
+    const tabs = screen.getAllByRole('tab', { hidden: true }).map((t) => t.textContent)
     expect(tabs.indexOf('JS8')).toBe(tabs.indexOf('SSTV') - 1)
     expect(tabs.indexOf('APRS')).toBe(tabs.indexOf('SSTV') + 1)
   })

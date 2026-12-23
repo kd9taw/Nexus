@@ -247,9 +247,9 @@ try {
     const p = await openSettings(SIZES[0], { 'nexus.locale': locale })
     if (!p) continue
     const m = await p.evaluate(`(() => { const rail = document.querySelector('.settings-tabs'), r = rail.getBoundingClientRect()
-      const tabs = [...rail.querySelectorAll('[role=tab]')]
+      const tabs = [...rail.querySelectorAll('[role=tab]')], drawn = tabs.filter((t) => t.offsetHeight > 0)
       // A long name may end in an ellipsis (its full words in its tooltip); a tab out of the list's box is clipped.
-      const clipped = tabs.filter((t) => { const q = t.getBoundingClientRect(); return q.right > r.right + 1 || q.left < r.left - 1 || !t.title.startsWith(t.querySelector('.settings-tab-name').textContent) }).map((t) => t.textContent.trim())
+      const clipped = drawn.filter((t) => { const q = t.getBoundingClientRect(); return q.right > r.right + 1 || q.left < r.left - 1 || !t.title.startsWith(t.querySelector('.settings-tab-name').textContent) }).map((t) => t.textContent.trim())
       return { n: tabs.length, sideways: rail.scrollWidth - rail.clientWidth, down: rail.scrollHeight - rail.clientHeight, clipped } })()`)
     record[`rail-${locale}`] = m
     if (m.n !== reg.SETTINGS_TABS.length) red(`${locale}: the rail draws ${m.n} tabs, the registry has ${reg.SETTINGS_TABS.length}`)

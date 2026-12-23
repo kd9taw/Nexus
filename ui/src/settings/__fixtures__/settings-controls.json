@@ -300,7 +300,7 @@
 "SettingsPanel.tsx button onClick={() => (key === 'audioOut' ? pickTxDevice(twin) : update(key, twin))}",
 "SettingsPanel.tsx button onClick={openDonatePage}",
 "SettingsPanel.tsx button onClick={() => void checkForUpdateManual()}",
-"SettingsPanel.tsx button onClick={() => setTab(tb.id)}",
+"SettingsPageList.tsx button onClick={() => onPick(p.id)}",
 "SettingsPanel.tsx button onClick={() => setUnfoldedTabs((prev) => new Set(prev).add(tab))}",
 "SettingsPanel.tsx OsnSettingsSection onChange={(osn) => { markDirty() setForm((prev) => (prev ? { ...prev, osn } : prev)) }}",
 "SettingsPanel.tsx button onClick={onRerunWizard}",

@@ -18,7 +18,8 @@
 // CURRENT text, what the DOM holds after React has answered the last one. A whole-string change is a
 // paste, and a paste never showed the bug.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, cleanup, fireEvent, within, waitFor } from '@testing-library/react'
+import { render, cleanup, fireEvent, within, waitFor } from '@testing-library/react'
+import { findPageRow } from './settingsPages.testkit'
 import { pageRow } from './settingsPages.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
@@ -100,7 +101,7 @@ async function openFor(f: Field) {
       features={features}
     />,
   )
-  fireEvent.click(await screen.findByRole('tab', { name: TAB_OF[f.fieldset] }))
+  fireEvent.click(await findPageRow(TAB_OF[f.fieldset]))
   await waitFor(() => expect(document.getElementById(f.fieldset)).not.toBeNull())
 }
 

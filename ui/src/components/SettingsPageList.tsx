@@ -92,10 +92,11 @@ export function SettingsPageList({ pages, page, onPick, waiting }: Props) {
   // The row a key opened may be in a fold that opens with it: focus it once it is drawn.
   useLayoutEffect(() => {
     const row = list.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
-    if (walked.current) row?.focus({ preventScroll: true })
+    if (!walked.current) return
     walked.current = false
-    row?.scrollIntoView?.({ block: 'nearest' })
-  }, [page, tight])
+    row?.focus({ preventScroll: true })
+    row?.scrollIntoView({ block: 'nearest' })
+  }, [page])
 
   return (
     <div className="settings-tabs" role="tablist" aria-orientation="vertical" aria-label={t('settings.panel.tabs.aria')} ref={list} onKeyDown={onKeyDown}>

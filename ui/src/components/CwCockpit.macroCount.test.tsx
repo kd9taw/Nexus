@@ -10,6 +10,7 @@
 //     absent at 8, so an old file saves back unchanged, and choosing fewer keeps the keys it hides.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, cleanup, act, fireEvent, screen, waitFor } from '@testing-library/react'
+import { findPageRow } from './settingsPages.testkit'
 import { CwCockpit } from './CwCockpit'
 import { SettingsPanel } from './SettingsPanel'
 import { saveAll } from './settingsSave.testkit'
@@ -211,7 +212,7 @@ describe('Settings: the Macro keys choice, and the CW grid that shows what it ch
         features={settingsFeatures}
       />,
     )
-    fireEvent.click(await screen.findByRole('tab', { name: tab }))
+    fireEvent.click(await findPageRow(tab))
     await screen.findAllByRole('combobox', { name: /^Macro keys/ })
   }
   // The label wraps the choice and its hint, so the hint is part of the name.
