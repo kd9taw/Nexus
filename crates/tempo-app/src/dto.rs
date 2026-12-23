@@ -4959,7 +4959,7 @@ pub struct UploadReportDto {
     pub dispatched: usize,
     /// Outcome tag (lowercase): "pending" (signed+sent) | "duplicate" (all already
     /// on file) | "rejected" | "authfail" | "retry" (network — try again) | "none"
-    /// (nothing to upload).
+    /// (nothing to upload) | "askCall" (nothing sent: `no_call` needs the operator's answer).
     pub outcome: String,
     /// Sanitized TQSL message on a non-success outcome.
     pub detail: Option<String>,
@@ -5003,6 +5003,38 @@ pub struct UploadReportDto {
     /// elsewhere.
     #[serde(default)]
     pub unconfirmed_after_error: usize,
+    /// With the outcome "askCall": the contacts that record no call of their own, and what they
+    /// would be signed as. LoTW only.
+    #[serde(default)]
+    pub no_call: Option<LotwNoCall>,
+    /// Contacts left out of the batch because they record no call of their own and the operator
+    /// did not say to send them: still marked not uploaded. LoTW only; 0 elsewhere.
+    #[serde(default)]
+    pub left_no_call: usize,
+}
+
+/// The contacts of a LoTW upload signed from the ADIF that do not say which call they were made
+/// under ([`tempo_core::logbook::recorded_call`]), and the station's own call and grid they would
+/// be signed with. The operator is asked before any of them is sent.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LotwNoCall {
+    pub count: usize,
+    /// The station's call now, from Settings.
+    pub call: String,
+    /// The station's grid now, where one of them records no grid either; else empty.
+    pub grid: String,
+}
+
+/// The operator's answer to [`LotwNoCall`], with the question as it was shown: a yes holds for
+/// that call and that grid, and for no more contacts than it named.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LotwNoCallAnswer {
+    /// Send them as `call`; else leave them out.
+    pub send: bool,
+    #[serde(flatten)]
+    pub asked: LotwNoCall,
 }
 
 /// Result of importing an external ADIF logbook (deduped merge).

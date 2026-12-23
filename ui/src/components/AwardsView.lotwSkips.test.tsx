@@ -9,6 +9,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { AwardsJourney } from './AwardsJourney'
 import { Toasts } from './Toasts'
 import { dismissToast, subscribeToasts, type Toast } from '../toast'
+import { ConfirmHost } from '../confirm'
 import { t } from '../i18n'
 import { getConfirmationDiagnostics, uploadLotwReportByIds } from '../api'
 import type { DiagnosticsReport } from '../types'
@@ -83,4 +84,22 @@ it('an Awards upload that recorded every contact adds nothing', async () => {
   fireEvent.click(view.container.querySelector('.conf-btn-bulk')!)
   await screen.findByText(t('awards.upload.pending', { count: 1 }))
   expect(toasts.filter((x) => x.message.includes('TQSL was signing'))).toHaveLength(0)
+})
+
+it('an Awards upload asks about contacts that record no station call before any is sent', async () => {
+  const noCall = { count: 1, call: 'KD9TAW', grid: 'FN31' }
+  vi.mocked(uploadLotwReportByIds)
+    .mockResolvedValueOnce({ dispatched: 0, outcome: 'askCall', noCall })
+    .mockResolvedValueOnce({ dispatched: 1, outcome: 'pending' })
+  const view = render(
+    <>
+      <AwardsJourney showGamification={false} />
+      <ConfirmHost />
+    </>,
+  )
+  await waitFor(() => expect(view.container.querySelector('.conf-btn-bulk')).toBeTruthy())
+  fireEvent.click(view.container.querySelector('.conf-btn-bulk')!)
+  fireEvent.click(await screen.findByRole('button', { name: t('logbook.lotw.noCall.send', { call: 'KD9TAW' }) }))
+  await screen.findByText(t('awards.upload.pending', { count: 1 }))
+  expect(vi.mocked(uploadLotwReportByIds).mock.calls).toEqual([[['id-0']], [['id-0'], { ...noCall, send: true }]])
 })

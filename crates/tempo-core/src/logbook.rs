@@ -4341,6 +4341,22 @@ fn valid_iota(raw: &str) -> Option<String> {
     (cont_ok && num_ok).then_some(s)
 }
 
+/// The call a contact records it was made under, as TQSL reads it when it signs from the ADIF: its
+/// `STATION_CALLSIGN`, else its `OPERATOR` (ADIF: with no STATION_CALLSIGN, OPERATOR is the
+/// station's call as well), which TQSL takes only when it is shaped like a call. An OPERATOR that
+/// is a name is not one.
+pub fn recorded_call(r: &QsoRecord) -> Option<&str> {
+    let shaped = |c: &&str| {
+        c.len() >= 3
+            && c.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'/')
+            && c.bytes().any(|b| b.is_ascii_digit())
+            && c.bytes().any(|b| b.is_ascii_alphabetic())
+    };
+    r.station_callsign
+        .as_deref()
+        .or_else(|| r.operator.as_deref().map(str::trim).filter(shaped))
+}
+
 /// Like [`adif_record`] but with the operator's `STATION_CALLSIGN` + `MY_GRIDSQUARE` inserted —
 /// required for LoTW to sign against the location EMBEDDED IN THE ADIF (TQSL's "use the location
 /// in the ADIF file" mode), the traveling-operator workflow where no named TQSL Station Location
@@ -4353,8 +4369,9 @@ pub fn adif_record_with_station(r: &QsoRecord, station_call: &str, my_grid: &str
     let grid = my_grid.trim();
     // The record may already carry its own STATION_CALLSIGN (imported multi-op
     // logs) — emitted by adif_record. Don't append a second one: TQSL takes the
-    // record's own; a duplicate field is undefined territory.
-    if !call.is_empty() && r.station_callsign.is_none() {
+    // record's own; a duplicate field is undefined territory. Nor one over an OPERATOR call,
+    // which is the station's too where there is no STATION_CALLSIGN ([`recorded_call`]).
+    if !call.is_empty() && recorded_call(r).is_none() {
         extra.push_str(&field("STATION_CALLSIGN", call));
     }
     // Same duplicate-field guard for MY_GRIDSQUARE: a record carrying its own (#239 modelled

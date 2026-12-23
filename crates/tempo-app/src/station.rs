@@ -630,8 +630,9 @@ pub fn with_county_sent(r: &QsoRecord, live_call: &str, entity: &DxccResolve) ->
 /// `call` is the FALLBACK, not the answer: `adif_record_with_station` skips its own stamp when
 /// the record carries a STATION_CALLSIGN of its own (which `adif_record` has already emitted),
 /// so a batch uploaded after the operator sets their home call back still signs each contact
-/// under the call that made it. Records written before that stamp existed carry none and sign
-/// from the live setting, exactly as they always did.
+/// under the call that made it. Records that carry none (written before that stamp existed, or
+/// imported without one) are signed as `call` only once the operator has said so: the upload asks
+/// before it puts one in `batch` ([`lotw_no_call`]).
 ///
 /// ⭐ The own-station fields Nexus filled in itself from Settings (`MY_GRIDSQUARE`, `MY_STATE`;
 /// [`tempo_core::logbook::SELF_FILLED_FIELD`]) are left out with a named Station Location, so TQSL
@@ -666,6 +667,27 @@ pub fn lotw_batch_adif(batch: &[QsoRecord], adif_location: bool, call: &str, gri
         }
     }
     out
+}
+
+/// The contacts of `batch`, to be signed from the ADIF, that record no call of their own
+/// ([`tempo_core::logbook::recorded_call`]), and what [`lotw_batch_adif`] would sign them with:
+/// the station's `call` now, and its `grid` where one of them has none. `None` when every contact
+/// says its call.
+pub fn lotw_no_call(batch: &[QsoRecord], call: &str, grid: &str) -> Option<crate::dto::LotwNoCall> {
+    let mut count = 0;
+    let mut grid_filled = false;
+    for r in batch {
+        if tempo_core::logbook::recorded_call(r).is_none() {
+            count += 1;
+            grid_filled |= r.my_grid.is_none()
+                && tempo_core::logbook::record_field(r, "MY_GRIDSQUARE").is_none();
+        }
+    }
+    (count > 0).then(|| crate::dto::LotwNoCall {
+        count,
+        call: call.trim().to_string(),
+        grid: if grid_filled { grid.trim() } else { "" }.to_string(),
+    })
 }
 
 /// One TQSL run of a LoTW upload: the Station Location it signs with, and its contacts in the
