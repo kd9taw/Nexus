@@ -116,6 +116,7 @@ function openOn(held: Partial<Settings> = {}) {
   } as unknown as FeaturesApi
   render(
     <SettingsPanel
+      target="station"
       activeRadioId={0}
       scale={1 as never}
       scaleMode={'auto' as never}
@@ -514,6 +515,10 @@ describe('an edit made in any section of Settings is saved', () => {
 
   /** Sections whose controls never save through the form, and what they save through instead. */
   const NOT_THE_FORM: Record<string, string> = {
+    'home-chain': 'nothing: it shows how the station stands, and its presses go to other sections',
+    'home-needs': 'nothing: links to the lines that cure a fault',
+    'home-safety': 'nothing: the values as saved, and a link',
+    'home-checks': 'nothing: read-outs and links',
     'remote-access': 'its own pairing and access verbs',
     'weak-signal': 'nothing of its own: a heading over five sections that each have a row above',
     profiles: 'named configurations kept on this computer; Load merges one over a fresh read',

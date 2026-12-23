@@ -17490,6 +17490,229 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   clear: both;
   padding-top: var(--space-2);
 }
+/* MY STATION (Settings' front page, SettingsHomeTab.tsx). Its four sections stand one under the other over all the
+   columns: they are read top to bottom, and the chain is one row of five. */
+.settings-slot > .settings-section[id^='settings-home-'] {
+  column-span: all;
+  margin-bottom: 6px;
+}
+/* A light: its shape says as much as its colour. Round and filled good, a diamond a look, a square failing, a hollow
+   ring not checked. */
+.station-light {
+  flex: none;
+  display: inline-block;
+  box-sizing: border-box;
+  width: calc(10px * var(--text-scale));
+  height: calc(10px * var(--text-scale));
+}
+.station-light[data-light='good'] {
+  border-radius: 50%;
+  background: var(--state-good);
+}
+.station-light[data-light='look'] {
+  background: var(--state-ok);
+  transform: rotate(45deg) scale(0.85);
+}
+.station-light[data-light='bad'] {
+  background: var(--state-weak);
+}
+.station-light[data-light='unknown'] {
+  border: 2px solid var(--text-dim);
+  border-radius: 50%;
+}
+.station-chain {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: var(--space-3);
+  margin: var(--space-2) 0;
+  padding: 0;
+  list-style: none;
+}
+[data-viewport='xs'] .station-chain,
+[data-viewport='sm'] .station-chain {
+  grid-template-columns: minmax(0, 1fr);
+}
+.station-part {
+  position: relative;
+  display: flex;
+  min-width: 0;
+}
+/* The line that joins a part to the one before it: across the gap, or down it where they stand in one column. */
+.station-part + .station-part::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  right: 100%;
+  width: var(--space-3);
+  height: 2px;
+  background: var(--border);
+}
+[data-viewport='xs'] .station-part + .station-part::before,
+[data-viewport='sm'] .station-part + .station-part::before {
+  top: auto;
+  right: auto;
+  bottom: 100%;
+  left: 50%;
+  width: 2px;
+  height: var(--space-3);
+}
+.station-part-btn {
+  position: relative;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-elev);
+  color: var(--text);
+  font: inherit;
+  font-size: calc(12px * var(--text-scale));
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.station-part-btn[data-light='look'] {
+  border-color: var(--state-ok);
+}
+.station-part-btn[data-light='bad'] {
+  border-color: var(--state-weak);
+}
+.station-part-btn:hover,
+.station-also button:hover {
+  border-color: var(--accent);
+}
+.station-part-btn:focus-visible,
+.station-also button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.station-part-name {
+  font-size: calc(14px * var(--text-scale));
+  font-weight: 700;
+}
+.station-part-facts {
+  display: flex;
+  flex-direction: column;
+  color: var(--text-dim);
+}
+.station-claim,
+.station-other {
+  position: relative;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+.station-claim {
+  margin-top: auto;
+  padding-top: var(--space-1);
+  font-weight: 700;
+}
+.station-part-others {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  color: var(--text-dim);
+  font-size: calc(11px * var(--text-scale));
+}
+.station-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  margin: 0;
+  color: var(--text-dim);
+  font-size: calc(11px * var(--text-scale));
+}
+.station-need {
+  position: relative;
+  margin-top: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border-soft);
+  border-left: 3px solid var(--state-ok);
+  border-radius: var(--radius-sm);
+  font-size: calc(12px * var(--text-scale));
+}
+.station-need[data-light='bad'] {
+  border-left-color: var(--state-weak);
+}
+.station-need h4 {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin: 0;
+  font-size: calc(14px * var(--text-scale));
+}
+.station-need p,
+.station-need ol {
+  margin: var(--space-1) 0;
+  overflow-wrap: anywhere;
+}
+.station-need .settings-test-btn {
+  margin-left: 0;
+}
+.station-safety {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-2);
+  font-size: calc(12px * var(--text-scale));
+}
+.station-safety > div {
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--border-soft);
+  border-left: 3px solid var(--state-ok);
+  border-radius: var(--radius-sm);
+}
+.station-safety dt {
+  color: var(--text-dim);
+}
+.station-safety dd {
+  margin: 0;
+  font-weight: 700;
+}
+[id='settings-home-safety'] > .settings-linkbtn {
+  font-size: calc(12px * var(--text-scale));
+}
+.station-also {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+[data-viewport='xs'] .station-also,
+[data-viewport='sm'] .station-also {
+  grid-template-columns: minmax(0, 1fr);
+}
+.station-also button {
+  position: relative;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  width: 100%;
+  min-height: 28px;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: calc(12px * var(--text-scale));
+  text-align: left;
+  cursor: pointer;
+}
+.station-also-name {
+  flex: none;
+  font-weight: 700;
+}
+.station-also-claim {
+  min-width: 0;
+  color: var(--text-dim);
+  overflow-wrap: anywhere;
+}
 /* Per-mode RF-power ceilings (Settings ▸ Rig) — three compact percent inputs in a row. */
 .settings-power-caps {
   display: flex;

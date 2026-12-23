@@ -137,6 +137,8 @@ import { type CloudlogStation } from '../api'
 import { findDaxDevices, flexDaxAudioMissing, isDaxPaired } from '../features/dax'
 import type { AssistanceEvent, ClubFirewall, ClubLink, ConnEvent, CredStatus, DecodeLoad, FieldDayStatus, FreedvState, ParsecPresence } from '../types'
 import { SettingsStation } from './SettingsStation'
+import { SettingsHomeTab } from './SettingsHomeTab'
+import type { Landing } from '../settings/stationHealth'
 import { SettingsContestingTab } from './SettingsContestingTab'
 import { SettingsConnections, SettingsLogPrograms } from './SettingsServicesTab'
 import { ServiceLine, programState, SettingsLanding } from './ServiceLine'
@@ -545,6 +547,7 @@ function routeListText(lines: RouteLine[]): string {
 // these labels in this order. Importing it from the registry would leave that parser with nothing
 // to read; `settings/registry.test.ts` cross-checks the two instead.
 type SettingsTab =
+  | 'home'
   | 'station'
   | 'sound'
   | 'radio'
@@ -576,6 +579,7 @@ type SettingsTab =
 // same rule that keeps 14.074 MHz out of the catalog, so they render from `label` unchanged in
 // every language. The rest are words, and are translated.
 const SETTINGS_TABS: { id: SettingsTab; label: string; labelKey?: MessageKey }[] = [
+  { id: 'home', label: 'My station', labelKey: 'settings.tabs.home' },
   { id: 'station', label: 'You', labelKey: 'settings.tabs.station' },
   { id: 'sound', label: 'Sound', labelKey: 'settings.tabs.sound' },
   { id: 'radio', label: 'Radio', labelKey: 'settings.tabs.radio' },
@@ -1189,6 +1193,8 @@ export function SettingsPanel({
   // Connections visibility: stored-credential status + the rolling event log —
   // the answer to "I hit save and couldn't tell anything happened".
   const [creds, setCreds] = useState<CredStatus[]>([])
+  // When that read answered: My station's light on it goes out of date.
+  const [credsAt, setCredsAt] = useState<number | null>(null)
   // ARRL LoTW user-activity list (the decode/roster LoTW marks).
   // Rotator "Other model" entry: UI mode + text live in LOCAL state so a
   // sentinel can never leak into the form (review catch: -1 in the payload
@@ -1305,7 +1311,14 @@ export function SettingsPanel({
   useEffect(() => {
     let live = true
     const pull = () => {
-      getCredentialsStatus().then((c) => live && setCreds(c)).catch(() => {})
+      getCredentialsStatus()
+        .then((c) => {
+          if (!live) return
+          setCreds(c)
+          // An answer that is no list is no answer.
+          setCredsAt(Array.isArray(c) ? Date.now() : null)
+        })
+        .catch(() => {})
     }
     pull()
     window.addEventListener(CREDENTIALS_CHANGED, pull)
@@ -1429,7 +1442,7 @@ export function SettingsPanel({
   // id and get the same result, and a repeat of the same target still lands; an unresolvable
   // target leaves the default landing rather than doing nothing.
   const resolvedTarget = useMemo(() => (target ? resolveTarget(target) : null), [target, targetSeq])
-  const [tab, setTab] = useState<SettingsTab>(resolvedTarget?.tab ?? 'station')
+  const [tab, setTab] = useState<SettingsTab>(resolvedTarget?.tab ?? 'home')
   // Super Check Partial and call history: what is held, read when the Contesting tab opens. The
   // station decides when the site is asked; this only reports, and "Update now" asks it to try.
   const [scpStatus, setScpStatus] = useState<ScpStatus | null>(null)
@@ -1530,6 +1543,20 @@ export function SettingsPanel({
       : {}
   // The help text a search pick is about: opened and scrolled to (SettingsHelp.tsx). A new object for each pick.
   const [helpTarget, setHelpTarget] = useState<{ name: string } | null>(null)
+  // The line a press on My station came for, by its control's `data-setting` where it has no help text to find.
+  const [lineTarget, setLineTarget] = useState<{ setting?: string } | null>(null)
+  // A press on My station goes as a search pick does: the page, the section, the line's help opened. The pressed card
+  // goes with its page, so the keys follow to the line (below).
+  const landFromHome = (to: Landing) => {
+    const target = resolveTarget(to.where)
+    if (!target) return
+    setTab(target.tab)
+    const at = target.group ?? target.section ?? null
+    setOpenTarget(at)
+    setLanding(to.help || at === null ? null : { at })
+    setHelpTarget(to.help ? { name: to.help } : null)
+    setLineTarget({ setting: to.setting })
+  }
   // Where a link or a search has just landed: a service's one line opens for it (ServiceLine.tsx).
   const [landing, setLanding] = useState<{ at: string } | null>(null)
   const always = useHelpAlways()
@@ -1608,11 +1635,22 @@ export function SettingsPanel({
       inner = requestAnimationFrame(() => {
         // A help text found by search is what was asked for; where this station's settings do not draw it, its section is.
         const help = helpTarget && document.querySelector(`[data-help-name~="${helpTarget.name}"]`)
+        const el = document.getElementById(`settings-${openTarget}`)
+        const line = lineTarget?.setting ? el?.querySelector<HTMLElement>(`[data-setting="${lineTarget.setting}"]`) : null
+        if (lineTarget) {
+          const box = help?.closest('.settings-field') ?? el
+          const control = line && !line.matches(':disabled') ? line : box?.querySelector<HTMLElement>('select:not(:disabled), input:not(:disabled), button:not(:disabled)')
+          control?.focus({ preventScroll: true })
+          setLineTarget(null)
+        }
+        if (line) {
+          line.scrollIntoView({ block: 'center', behavior: 'smooth' })
+          return
+        }
         if (help) {
           help.scrollIntoView({ block: 'center', behavior: 'smooth' })
           return
         }
-        const el = document.getElementById(`settings-${openTarget}`)
         // `block: 'start'` (not the usual 'nearest'): a deep link means "show me this section",
         // so it belongs at the top of the scroller, not merely on screen.
         el?.scrollIntoView({ block: 'start', behavior: 'smooth' })
@@ -3528,6 +3566,17 @@ export function SettingsPanel({
               onRestoreBackup={onRestoreBackup}
               handleResetConfig={handleResetConfig}
             />
+          )}
+
+          {/* ---- My station, the front page ---- */}
+          {tab === 'home' && (
+          <SettingsHomeTab
+            saved={savedRef.current}
+            radio={radio}
+            creds={credsAt === null ? null : { value: creds, at: credsAt }}
+            deviceName={(d) => audioLabels.input[d] ?? d}
+            onLand={landFromHome}
+          />
           )}
 
           {/* ---- Operator & radio ---- */}

@@ -76,6 +76,7 @@ async function placeholdersWith(overrides: Record<string, unknown>): Promise<Map
   render(
     <SettingsPanel
       fieldDay={null as never}
+      target="station"
       activeRadioId={0}
       scale={1 as never}
       scaleMode={'auto' as never}

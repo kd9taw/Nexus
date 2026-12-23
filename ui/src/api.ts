@@ -110,6 +110,7 @@ import type {
 import type { WatchFilter } from './watchlist'
 import { driveFormMoving } from './settings/driveEdit'
 import { finishLogStats, type LogStatCounts } from './features/logStats'
+import { noteRotor } from './features/rotorSeen'
 
 type InvokeFn = <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>
 
@@ -4928,7 +4929,9 @@ export async function readRotator(): Promise<number | null> {
 /** The Rotor pane's poll: where the rotator is and what the read found, `null` with no rotator
  *  configured. Desktop only: a browser reads the station's heading through its own collection. */
 export async function readRotatorState(): Promise<RotatorState | null> {
-  return invoke<RotatorState | null>('read_rotator_state')
+  const state = await invoke<RotatorState | null>('read_rotator_state')
+  noteRotor(state)
+  return state
 }
 
 /** Single-signal CW decode of the recent RX audio (live readout: text + estimated WPM).

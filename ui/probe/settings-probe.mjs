@@ -30,6 +30,11 @@
 //      tab shows its help when pressed. "Always show help" can be pressed there and in a 390 px wide window, and with
 //      it on no "?" and no shut help is left. Its control: a "?" with something laid over it must be seen.
 //
+//   9. MY STATION, THE FRONT PAGE. At the floor, at 1920×1080 and at 390×844, in English, German and Russian, and with Larger
+//      text: the five parts, the six other checks and every fault's button are what a press at their middle meets, no words
+//      run out of their box, and the four lights are four shapes, not one shape in four colours. A press on each part
+//      lands on its page with the line in view and the keys on it. Its control: a part with something laid over it.
+//
 // THE CONTROL, run every time: a planted 4000 px element in the scroller must read as a sideways scroll, and a
 // search for a section must be able to fail (a label nobody has finds no hit); if either cannot fail the probe says
 // so instead of passing.
@@ -147,8 +152,8 @@ try {
     await p.evaluate(`document.querySelector('.shell-gear').click(); 1`)
     await app.settle(p, DRAWN, 40, 300)
     await sleep(900)
-    const w = await p.evaluate(WHERE(home ?? 'operator-radio'))
-    const want = home ? tabLabel(reg.resolveTarget(home).tab) : tabLabel('station')
+    const w = await p.evaluate(WHERE(home ?? 'home-chain'))
+    const want = home ? tabLabel(reg.resolveTarget(home).tab) : tabLabel('home')
     record.gear[view] = { label: g.label, landed: w.tab, section: home }
     const crash = await p.evaluate(`document.querySelector('.view-crash')?.textContent.slice(0, 200) ?? null`)
     if (crash) red(`${view}: the gear opened Settings and it crashed: ${crash}`)
@@ -344,10 +349,54 @@ try {
           const m = await p.evaluate(ASKS)
           if (m.bad.length) red(`${tab.id} in a 390 px wide window: ${m.bad.join('; ')}`)
         }
-        await p.evaluate(`document.querySelectorAll('.settings-tabs [role=tab]')[0].click(); 1`)
+        await p.evaluate(`document.querySelectorAll('.settings-tabs [role=tab]')[${reg.SETTINGS_TABS.findIndex((t) => t.id === 'station')}].click(); 1`)
         await sleep(400)
         await p.evaluate(`(() => { const f = document.querySelector('.settings-help-btn').parentElement; const d = document.createElement('div'); d.style.cssText = 'position:absolute;inset:0;z-index:9'; f.appendChild(d); return 1 })()`)
         if (!(await p.evaluate(ASKS)).bad.some((x) => x.endsWith('covered'))) red('control: a "?" with a sheet laid over it was not seen')
+      }
+      await p.close()
+    }
+  }
+  // 9. My station.
+  {
+    const PAGE = `(() => {
+      const out = { parts: 0, bad: [] }
+      const buttons = [...document.querySelectorAll('.station-part-btn, .station-also button, .station-need button')]
+      out.parts = document.querySelectorAll('.station-part-btn').length
+      for (const b of buttons) {
+        b.scrollIntoView({ block: 'center' })
+        const r = b.getBoundingClientRect(), e = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2), name = b.textContent.trim().slice(0, 40)
+        if (!e || !b.contains(e)) out.bad.push(name + ' is covered')
+        if (b.scrollWidth > b.clientWidth + 1 || b.scrollHeight > b.clientHeight + 1) out.bad.push(name + ' runs out of its box')
+      }
+      const key = [...document.querySelectorAll('.station-key .station-light')].map((l) => { const c = getComputedStyle(l); return [c.borderRadius, c.transform, c.borderTopWidth].join() })
+      if (key.length !== 4 || new Set(key).size !== 4) out.bad.push('the four lights are ' + new Set(key).size + ' shapes')
+      return out
+    })()`
+    const PHONE = { w: 390, h: 844, scale: 1, name: '390×844' }
+    const cases = [[FLOOR, 'en', ''], [FLOOR, 'en', 'larger'], [FHD, 'en', ''], [PHONE, 'en', ''], [PHONE, 'en', 'larger'], [FLOOR, 'de', ''], [FLOOR, 'ru', ''], [FLOOR, 'ru', 'larger'], [PHONE, 'ru', '']]
+    for (const [size, locale, text] of cases) {
+      const where = `My station at ${size.name} in ${locale}${text && ', Larger text'}`
+      const p = await openSettings(size, { 'nexus.locale': locale, ...(text ? { 'nexus-text-size': text } : {}) })
+      if (!p) continue
+      const m = await p.evaluate(PAGE)
+      if (m.parts !== 5) red(`${where}: ${m.parts} parts`)
+      if (m.bad.length) red(`${where}: ${m.bad.join('; ')}`)
+      if (size === FLOOR && locale === 'en' && !text) {
+        for (const part of ['station', 'sound', 'radio', 'power', 'antenna']) {
+          await p.evaluate(`(() => { document.querySelectorAll('.settings-tabs [role=tab]')[0].click(); return 1 })()`)
+          await sleep(400)
+          await p.evaluate(`document.querySelector('.station-part-btn[data-part="${part}"]').click(); 1`)
+          await sleep(1500)
+          const at = await p.evaluate(`(() => { const a = document.activeElement, s = document.querySelector('.settings-scroll'), r = a.getBoundingClientRect(), b = s.getBoundingClientRect()
+            return { tab: document.querySelector('.settings-tabs [aria-selected="true"]').textContent.trim(), held: s.contains(a) && a !== s, seen: r.top >= b.top - 2 && r.bottom <= b.bottom + 2 } })()`)
+          if (at.tab !== tabLabel(part)) red(`${where}: a press on ${part} opened ${at.tab}`)
+          else if (!at.held || !at.seen) red(`${where}: a press on ${part} left the keys ${at.held ? 'out of view' : 'off the page it opened'}`)
+        }
+        await p.evaluate(`document.querySelectorAll('.settings-tabs [role=tab]')[0].click(); 1`)
+        await sleep(400)
+        await p.evaluate(`(() => { const d = document.createElement('div'); d.style.cssText = 'position:absolute;inset:0;z-index:9'; const f = document.querySelector('.station-part'); f.style.position = 'relative'; f.appendChild(d); return 1 })()`)
+        if (!(await p.evaluate(PAGE)).bad.some((x) => x.endsWith('covered'))) red('control: a part with a sheet laid over it was not seen')
       }
       await p.close()
     }

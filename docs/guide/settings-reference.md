@@ -23,7 +23,7 @@ help and takes you to it.
 
 The tabs, in the order they appear:
 
-[Station](#station) · [Remote](#remote) · [Radio](#radio) ·
+[My station](#my-station) · [Station](#station) · [Remote](#remote) · [Radio](#radio) ·
 [Satellites](#satellites) · [Phone](#phone) · [CW](#cw) ·
 [FT8 / FT4](#ft8--ft4) · [Weak-signal](#weak-signal) ·
 [Keyboard modes](#keyboard-modes) · [JS8](#js8) · [SSTV](#sstv) ·
@@ -41,6 +41,46 @@ Ctrl+K).
 ![The left side of Settings on the Station tab: the tab list in its four groups, the tab's section list, and the first Operator & Radio card.](../img/manual/settings-tabs.webp)
 
 *The tabs down the side, the open tab's sections beside them, and the first card, in Nexus 1.26.0-beta.7. The search box and the build stamp are in the row above, out of this picture.*
+
+---
+
+## My station
+
+The page Settings opens on. It changes nothing by itself: it shows how your station
+stands, and a press on anything takes you to the setting behind it. Opening it sends
+nothing to your radio, rotator, sound device or any service.
+
+### Your station, from you to the antenna
+
+Five parts in the order a signal passes them: **You**, **Sound**, **Radio**, **Power and
+safety**, **Antenna and rotator**. Each has a light with its reason in words:
+
+- a green dot: Nexus checked it, and it is good
+- an amber diamond: it works, or is starting, and needs a look
+- a red square: Nexus checked it, and it is failing
+- a hollow grey ring: **not checked**
+
+Grey is not a fault. Nexus cannot see your antenna, and this page does not check whether
+your transmit audio reaches the radio, whether Nexus can key it (**Prove TX** on the
+Radio page does), or the radios you are not using: each says so. A light whose last
+answer is too old turns grey and gives the time of that answer. The rotator is grey
+unless another screen has just shown its heading, because asking it means sending it a
+question.
+
+### What needs you
+
+Each fault, with its most likely causes in order, and **Take me there**, which lands on
+the line to change.
+
+### Transmit safety
+
+Your licence class, power ceilings, high-SWR stop, Tune timeout and TX watchdog as they
+are saved now. **Change in Power and safety** opens them.
+
+### Also checked
+
+This computer's clock, your uploads, the spot sources, the log copy, whether your
+reception reports are switched on, and Remote.
 
 ---
 
