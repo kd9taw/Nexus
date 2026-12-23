@@ -202,6 +202,10 @@ const MIGRATED = [
   'useLayoutOffer.ts',
   'components/SettingsClusterNodes.tsx',
   'components/SettingsSearch.tsx',
+  // The help behind the "?", the services' lines and the search in the help: born catalogued.
+  'components/SettingsHelp.tsx',
+  'components/ServiceLine.tsx',
+  'settings/helpSearch.ts',
   'components/OnboardingBanner.tsx',
   'components/prop/ModelBasis.tsx',
   'components/RevealNudge.tsx',

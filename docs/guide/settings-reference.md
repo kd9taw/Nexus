@@ -2318,7 +2318,7 @@ Each logbook service, and each program Nexus sends contacts to, is **one line**:
 name, a light and its state in words. Press the line to open its settings. Green
 means the last upload, lookup or connection worked, red that it failed, amber that
 it needs a look, and grey that it is off or has not been checked. A link or a search
-that names a service opens its line for you. With **Always show help** on, every
+that leads to a service opens its line for you. With **Always show help** on, every
 line starts open.
 
 ### Connections

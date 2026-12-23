@@ -42,9 +42,9 @@ export function Js8ApiSettings({ form, onSwitch, onPort, locked, setAtStation }:
     accept: Switch
     fallback: number
     label: string
-    hint: MessageKey
+    hintKey: MessageKey
     portLabel: string
-    portHint: MessageKey
+    portHintKey: MessageKey
     acceptLabel: string
   }[] = [
     {
@@ -53,9 +53,9 @@ export function Js8ApiSettings({ form, onSwitch, onPort, locked, setAtStation }:
       accept: 'js8ApiTcpAccept',
       fallback: 2442,
       label: t('settings.js8.api.tcp.label'),
-      hint: 'settings.js8.api.tcp.hint',
+      hintKey: 'settings.js8.api.tcp.hint',
       portLabel: t('settings.js8.api.tcpPort.label'),
-      portHint: 'settings.js8.api.tcpPort.hint',
+      portHintKey: 'settings.js8.api.tcpPort.hint',
       acceptLabel: t('settings.js8.api.tcpAccept.label'),
     },
     {
@@ -64,9 +64,9 @@ export function Js8ApiSettings({ form, onSwitch, onPort, locked, setAtStation }:
       accept: 'js8ApiUdpAccept',
       fallback: 2242,
       label: t('settings.js8.api.udp.label'),
-      hint: 'settings.js8.api.udp.hint',
+      hintKey: 'settings.js8.api.udp.hint',
       portLabel: t('settings.js8.api.udpPort.label'),
-      portHint: 'settings.js8.api.udpPort.hint',
+      portHintKey: 'settings.js8.api.udpPort.hint',
       acceptLabel: t('settings.js8.api.udpAccept.label'),
     },
   ]
@@ -99,7 +99,7 @@ export function Js8ApiSettings({ form, onSwitch, onPort, locked, setAtStation }:
       {sides.map((side) => {
         return (
           <Fragment key={side.on}>
-            {toggle(side.on, side.label, <Help k={side.hint} />)}
+            {toggle(side.on, side.label, <Help k={side.hintKey} />)}
             <SettingsField>
               <span className="settings-label">{side.portLabel}</span>
               <input
@@ -116,7 +116,7 @@ export function Js8ApiSettings({ form, onSwitch, onPort, locked, setAtStation }:
                 }}
                 autoComplete="off"
               />
-              <Help k={side.portHint} />
+              <Help k={side.portHintKey} />
             </SettingsField>
             {toggle(side.accept, side.acceptLabel, <span className="settings-hint">{t('settings.js8.api.accept.hint')}</span>)}
           </Fragment>

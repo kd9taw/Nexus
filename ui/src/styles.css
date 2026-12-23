@@ -17305,11 +17305,12 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   min-width: 0;
 }
 .settings-field[data-help] {
+  --settings-help-w: 24px;
   position: relative;
 }
 .settings-field[data-help] > .settings-field-in > :first-child,
 .settings-field[data-help] > :first-child:not(.settings-field-in) {
-  margin-right: 32px;
+  margin-right: calc(var(--settings-help-w) + var(--space-2));
 }
 .settings-field[data-help] > .settings-help-btn {
   position: absolute;
@@ -17346,7 +17347,7 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   height: calc(16px * var(--text-scale));
   border: 1px solid currentColor;
   border-radius: 999px;
-  font-size: calc(11px * var(--text-scale));
+  font-size: calc(12px * var(--text-scale));
   font-weight: 700;
   line-height: 1;
 }
@@ -17365,7 +17366,8 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   outline-offset: 1px;
 }
 /* Settings that follow each other with no gap of their own were kept apart by the help between them. */
-:is(.settings-featgroup, .settings-section, .settings-cardrun, details.settings-field) > .settings-field[data-help] + :is(.settings-field, .settings-grid) {
+:is(.settings-featgroup, .settings-section, .settings-cardrun, details.settings-field) > .settings-field[data-help] + :is(.settings-field, .settings-grid),
+:is(.settings-featgroup, .settings-section, .settings-cardrun, details.settings-field) > .settings-field + .settings-field[data-help] {
   margin-top: var(--space-2);
 }
 /* A help that belongs to no one setting: its "?" on a line of its own, with words. */
@@ -17389,6 +17391,7 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
 
 /* With the switch in it the header is full at 1366: its subtitle gives way first, and no button's words wrap. */
 .settings-panel > .panel-header > .settings-sub {
+  margin: 0 var(--space-2);
   flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;

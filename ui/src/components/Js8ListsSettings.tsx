@@ -11,7 +11,7 @@
 // ⚠️ Migrated from birth (i18n/hardcoded-strings.test.ts): the marks' defaults are glyphs; every word
 // is in the catalog.
 import { useState, type ReactNode } from 'react'
-import { t, type MessageKey } from '../i18n'
+import { t } from '../i18n'
 import type { Settings } from '../types'
 import { JS8_SOUND_EVENTS, js8SoundFileName, playJs8Sound, type Js8SoundEvent } from '../features/js8Sounds'
 import { Help, SettingsField } from './SettingsHelp'
@@ -107,14 +107,14 @@ export function Js8ListsSettings({
   locked?: (key: StationKey) => boolean
   setAtStation?: (key: StationKey) => ReactNode
 }) {
-  const lists: [ListKey, string, MessageKey][] = [
-    ['js8RxBlocklist', t('settings.js8.rxBlocklist.label'), 'settings.js8.rxBlocklist.hint'],
-    ['js8HighlightPrimary', t('settings.js8.highlightPrimary.label'), 'settings.js8.highlightPrimary.hint'],
-    ['js8HighlightSecondary', t('settings.js8.highlightSecondary.label'), 'settings.js8.highlightSecondary.hint'],
+  const lists: [ListKey, string, ReactNode][] = [
+    ['js8RxBlocklist', t('settings.js8.rxBlocklist.label'), <Help key="help" k="settings.js8.rxBlocklist.hint" />],
+    ['js8HighlightPrimary', t('settings.js8.highlightPrimary.label'), <Help key="help" k="settings.js8.highlightPrimary.hint" />],
+    ['js8HighlightSecondary', t('settings.js8.highlightSecondary.label'), <Help key="help" k="settings.js8.highlightSecondary.hint" />],
   ]
-  const marks: [MarkKey, string, string, MessageKey, number][] = [
-    ['js8Eot', form.js8Eot ?? JS8_EOT_DEFAULT, t('settings.js8.eot.label'), 'settings.js8.eot.hint', 2],
-    ['js8Mfi', form.js8Mfi ?? JS8_MFI_DEFAULT, t('settings.js8.mfi.label'), 'settings.js8.mfi.hint', 8],
+  const marks: [MarkKey, string, string, ReactNode, number][] = [
+    ['js8Eot', form.js8Eot ?? JS8_EOT_DEFAULT, t('settings.js8.eot.label'), <Help key="help" k="settings.js8.eot.hint" />, 2],
+    ['js8Mfi', form.js8Mfi ?? JS8_MFI_DEFAULT, t('settings.js8.mfi.label'), <Help key="help" k="settings.js8.mfi.hint" />, 8],
   ]
   const sounds = form.js8Sounds ?? []
   const reset = form.js8ResetActivity === true
@@ -155,14 +155,14 @@ export function Js8ListsSettings({
           </label>
           <Help k="settings.js8.resetActivity.hint" />
         </SettingsField>
-        {lists.map(([key, label, hint]) => (
+        {lists.map(([key, label, help]) => (
           <SettingsField key={key}>
             <span className="settings-label">{label}</span>
             <WordsInput value={form[key] ?? []} onChange={(list) => setList(key, list)} label={label} />
-            <Help k={hint} />
+            {help}
           </SettingsField>
         ))}
-        {marks.map(([key, value, label, hint, max]) => (
+        {marks.map(([key, value, label, help, max]) => (
           <SettingsField key={key}>
             <span className="settings-label">{label}</span>
             <input
@@ -174,7 +174,7 @@ export function Js8ListsSettings({
               autoComplete="off"
               spellCheck={false}
             />
-            <Help k={hint} />
+            {help}
           </SettingsField>
         ))}
       </div>

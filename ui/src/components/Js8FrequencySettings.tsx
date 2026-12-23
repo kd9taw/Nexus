@@ -44,14 +44,15 @@ interface Props {
 
 function Toggle({
   label,
-  hint,
+  k,
   stays = false,
   on,
   disabled,
   onToggle,
 }: {
   label: string
-  hint: MessageKey
+  /** Its help's key. */
+  k: MessageKey
   /** Its help stays on the page: what the radio does by itself. */
   stays?: boolean
   on: boolean
@@ -73,7 +74,7 @@ function Toggle({
           <span className="toggle-knob" />
         </button>
       </label>
-      <Help k={hint} stays={stays} />
+      <Help k={k} stays={stays} />
     </SettingsField>
   )
 }
@@ -271,7 +272,7 @@ export function Js8FrequencySettings({ form, onChange, disabled }: Props) {
 
       <Toggle
         label={t('settings.js8.returnToLastDial.label')}
-        hint="settings.js8.returnToLastDial.hint"
+        k="settings.js8.returnToLastDial.hint"
         on={form.js8ReturnToLastDial === true}
         disabled={disabled}
         onToggle={() => onChange({ js8ReturnToLastDial: form.js8ReturnToLastDial !== true })}
@@ -378,7 +379,7 @@ export function Js8FrequencySettings({ form, onChange, disabled }: Props) {
 
       <Toggle
         label={t('settings.js8.schedule.label')}
-        hint="settings.js8.schedule.hint"
+        k="settings.js8.schedule.hint"
         stays
         on={hopOn}
         disabled={disabled}

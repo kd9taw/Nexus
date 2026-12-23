@@ -8,7 +8,7 @@
 //
 // SHUT, THE SETTINGS ARE HIDDEN, NOT GONE: half-typed text stays, and a control that a Save finds out of range opens
 // its line, because the browser cannot show its message on a hidden box and the Save would stop without a word.
-import { useContext, useEffect, useId, useState } from 'react'
+import { createContext, useContext, useEffect, useId, useState } from 'react'
 import type { ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { ChevronRight } from 'lucide-react'
@@ -17,6 +17,11 @@ import { connState, dotClass, stateLabel, whenText } from '../settings/connHealt
 import type { CredStatus } from '../types'
 import { SettingsOpenTarget } from './SettingsGroup'
 import { SettingsHelpAlways, SettingsReveal } from './SettingsHelp'
+
+/** Where a link or a search has just brought the operator, a new object each time. Brought to a whole section, its lines
+ *  open: what they came for is behind one of them, and it is on the page, as it was when nothing was shut. A press on
+ *  the section list only goes there. */
+export const SettingsLanding = createContext<{ at: string } | null>(null)
 
 export interface LineState {
   dot: 'on' | 'bad' | 'warn' | 'off'
@@ -43,8 +48,9 @@ export function programState(on: boolean, up?: boolean | null): LineState {
 interface Props {
   /** The name on the line, for a screen reader: the heading beside it. */
   name: string
-  /** The registry id a deep link or a search uses for this card: pointed at, the line opens. */
-  target?: string
+  /** The registry id a deep link or a search uses for this card (`<section>--<group>`, or a section): pointed at, the
+   *  line opens. */
+  target: string
   state: LineState
   children: ReactNode
 }
@@ -54,13 +60,17 @@ export function ServiceLine({ name, target, state, children }: Props) {
   // it was, every service open, until one is shut by hand.
   const always = useContext(SettingsHelpAlways)
   const aim = useContext(SettingsOpenTarget)
+  const landing = useContext(SettingsLanding)
   const outer = useContext(SettingsReveal)
   const [chosen, setChosen] = useState<boolean | null>(null)
   const open = chosen ?? always
   const id = useId()
   useEffect(() => {
-    if (target !== undefined && aim === target) setChosen(true)
+    if (aim === target) setChosen(true)
   }, [aim, target])
+  useEffect(() => {
+    if (landing && (landing.at === target || landing.at === target.split('--')[0])) setChosen(true)
+  }, [landing, target])
   return (
     <>
       <button

@@ -43,7 +43,9 @@ function nameNear(el: HTMLElement | null): string {
   const own = [...(field?.querySelectorAll('.settings-label') ?? [])].find((l) => l.closest('.settings-field') === field)
   const part = el?.closest('.settings-featgroup, .settings-group, .settings-section')
   const heading = part?.querySelector('.settings-featgroup-title, legend')
-  return (own ?? heading)?.textContent?.trim() ?? ''
+  // A field with no label is a button on its own: its words are its name.
+  const button = field?.querySelector('button:not(.settings-help-btn)')
+  return [own, button, heading].map((e) => e?.textContent?.trim()).find(Boolean) ?? ''
 }
 
 function HelpButton({ open, controls, onToggle, words }: { open: boolean; controls: string; onToggle: () => void; words?: string }) {

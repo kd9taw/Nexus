@@ -138,7 +138,7 @@ import type { AssistanceEvent, ClubFirewall, ClubLink, ConnEvent, CredStatus, De
 import { SettingsStation } from './SettingsStation'
 import { SettingsContestingTab } from './SettingsContestingTab'
 import { SettingsConnections, SettingsLogPrograms } from './SettingsServicesTab'
-import { ServiceLine, programState } from './ServiceLine'
+import { ServiceLine, programState, SettingsLanding } from './ServiceLine'
 import { setHelpAlways, useHelpAlways } from '../settings/helpAlways'
 import { SettingsLogbookTab } from './SettingsLogbookTab'
 import { SettingsRotatorAmpLimits } from './SettingsRotatorAmpTab'
@@ -1519,6 +1519,8 @@ export function SettingsPanel({
       : {}
   // The help text a search pick is about: opened and scrolled to (SettingsHelp.tsx). A new object for each pick.
   const [helpTarget, setHelpTarget] = useState<{ name: string } | null>(null)
+  // Where a link or a search has just landed: a service's one line opens for it (ServiceLine.tsx).
+  const [landing, setLanding] = useState<{ at: string } | null>(null)
   const always = useHelpAlways()
   const foldingTab =
     foldsSettings(form?.experienceLevel) &&
@@ -1531,7 +1533,9 @@ export function SettingsPanel({
   useEffect(() => {
     if (!resolvedTarget) return
     setTab(resolvedTarget.tab)
-    setOpenTarget(resolvedTarget.group ?? resolvedTarget.section ?? null)
+    const at = resolvedTarget.group ?? resolvedTarget.section ?? null
+    setOpenTarget(at)
+    setLanding(at === null ? null : { at })
     setHelpTarget(null)
   }, [resolvedTarget])
   // The cards' one scroller, which the section list reads and follows, and the tall-card measure below.
@@ -3224,6 +3228,7 @@ export function SettingsPanel({
     <SettingsOpenTarget.Provider value={openTarget}>
     <SettingsHelpAlways.Provider value={always}>
     <SettingsHelpTarget.Provider value={helpTarget}>
+    <SettingsLanding.Provider value={landing}>
     <section className="panel settings-panel">
       <div className="panel-header">
         <h2>{t('settings.panel.title')}</h2>
@@ -3247,7 +3252,10 @@ export function SettingsPanel({
           const target = resolveTarget(where)
           if (!target) return
           setTab(target.tab)
-          setOpenTarget(target.group ?? target.section ?? null)
+          const at = target.group ?? target.section ?? null
+          setOpenTarget(at)
+          // A help text opens the line it stands behind, not the whole section.
+          setLanding(help || at === null ? null : { at })
           setHelpTarget(help ? { name: help } : null)
         }} />
         {/* In the header, so it is one press from every page. It applies at once and is no part of Save. */}
@@ -6921,6 +6929,7 @@ export function SettingsPanel({
                 <div className="service-item">
                   <span className="settings-featgroup-title service-name">{PROGRAM_NAMES.wsjtx}</span>
                   <ServiceLine
+                    target="integrations-feeds--local-apis-loggers"
                     name={PROGRAM_NAMES.wsjtx}
                     state={
                       form.wsjtxUdp && form.wsjtxUdpAcceptOtherComputers === true
@@ -7012,6 +7021,7 @@ export function SettingsPanel({
                 <div className="service-item">
                   <span className="settings-featgroup-title service-name">{PROGRAM_NAMES.hrd}</span>
                   <ServiceLine
+                    target="integrations-feeds--local-apis-loggers"
                     name={PROGRAM_NAMES.hrd}
                     state={programState(form.hrdLogging, radio?.hrdLinkUp)}
                   >
@@ -7633,6 +7643,7 @@ export function SettingsPanel({
         </div>
       </form>
     </section>
+    </SettingsLanding.Provider>
     </SettingsHelpTarget.Provider>
     </SettingsHelpAlways.Provider>
     </SettingsOpenTarget.Provider>

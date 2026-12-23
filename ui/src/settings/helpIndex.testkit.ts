@@ -33,8 +33,8 @@ const DRAWN_IN: Record<string, string> = {
 const CHOSEN: Record<string, (text: string) => string[]> = {
   // The rows' own literals: a key written bare, not looked up on the spot.
   default: (text) => [...text.matchAll(/(?<!t\()(?<!k=)['"](settings\.[\w.]+[hH]int)['"]/g)].map((m) => m[1]),
-  'Js8ComposeSettings.tsx': (text) => CHOSEN.default(text).filter((k) => k !== 'settings.js8.sendAtOnce.hint'),
-  'Js8FrequencySettings.tsx': (text) => CHOSEN.default(text).filter((k) => k !== 'settings.js8.schedule.hint'),
+  // The one switch of its two that is not a help that always stays.
+  'Js8FrequencySettings.tsx': () => ['settings.js8.returnToLastDial.hint'],
   'SettingsColours.tsx': () => [...readFileSync(resolve(COMPONENTS, '../features/paletteRoles.ts'), 'utf8').matchAll(/hintKey: '([^']+)'/g)].map((m) => m[1]),
 }
 
@@ -82,6 +82,9 @@ export function scanHelp(): ScannedHelp[] {
           named = /className="settings-label">\s*\{t\('([^']+)'\)\}/.exec(node.getText())?.[1]
         }
         if (tag === 'Help') {
+          const stays = attr(el, 'stays')
+          // `stays` bare: a help that never shuts, so not one of these.
+          if (!stays && el.attributes.properties.some((p) => p.getText() === 'stays')) return
           const section = here ?? DRAWN_IN[file]
           if (!section) throw new Error(`${file}: a <Help> in no section. Name its section in DRAWN_IN.`)
           const own = { at: section, ...(named ? { label: named } : {}) }

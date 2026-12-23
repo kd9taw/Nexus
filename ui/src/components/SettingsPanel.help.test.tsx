@@ -109,7 +109,8 @@ describe('the one-line services', () => {
   const line = (name: string) => screen.getByRole('button', { name: new RegExp(`^${name}: `) })
 
   it('say their state, and open to their settings', async () => {
-    draw('confirmations')
+    draw('cw')
+    fireEvent.click(await screen.findByRole('tab', { name: 'Services' }))
     await screen.findByText('LoTW')
     const lotw = line('LoTW')
     expect(lotw.getAttribute('aria-expanded')).toBe('false')
@@ -127,6 +128,20 @@ describe('the one-line services', () => {
     expect(line('LoTW').getAttribute('aria-expanded')).toBe('false')
   })
 
+  it('all open for a link or a search that lands on their whole section: what it was for is on the page', async () => {
+    draw('confirmations')
+    await waitFor(() => expect(line('LoTW').getAttribute('aria-expanded')).toBe('true'))
+    expect(line('Cloudlog / Wavelog').getAttribute('aria-expanded')).toBe('true')
+    expect(line('N3FJP Integration \\(club master log\\)').getAttribute('aria-expanded')).toBe('false')
+    cleanup()
+    draw('cw')
+    await screen.findByText(PITCH)
+    fireEvent.change(screen.getByRole('combobox', { name: 'Find a setting' }), { target: { value: 'gridtracker' } })
+    fireEvent.pointerDown(screen.getAllByRole('button', { name: /^Integrations & Feeds/ })[0])
+    await waitFor(() => expect(line('WSJT-X').getAttribute('aria-expanded')).toBe('true'))
+    expect(line('LoTW').getAttribute('aria-expanded')).toBe('false')
+  })
+
   it('open for a help text found inside one', async () => {
     draw('cw')
     await screen.findByText(PITCH)
@@ -134,6 +149,16 @@ describe('the one-line services', () => {
     fireEvent.pointerDown(document.querySelector('[data-help-hit]')!)
     await waitFor(() => expect(shown(screen.getByText(/more than one QTH profile/))).toBe(true))
     expect(line('eQSL').getAttribute('aria-expanded')).toBe('true')
+  })
+
+  it('open for a help text found inside one that shares its card', async () => {
+    draw('cw')
+    await screen.findByText(PITCH)
+    fireEvent.change(screen.getByRole('combobox', { name: 'Find a setting' }), { target: { value: 'for JTAlert' } })
+    fireEvent.pointerDown(document.querySelector('[data-help-hit]')!)
+    await waitFor(() => expect(shown(screen.getByText(/^for JTAlert/))).toBe(true))
+    expect(line('WSJT-X').getAttribute('aria-expanded')).toBe('true')
+    expect(line('LoTW').getAttribute('aria-expanded')).toBe('false')
   })
 
   it('open for a box a Save finds out of range', async () => {
