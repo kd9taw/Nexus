@@ -11329,7 +11329,7 @@ export const ZH_HANT: PartialCatalog = {
   "topbar.stationProfile.busy": "需等這一輪呼叫或通聯結束：停止發射並按 S&P，然後再切換。",
   "logEntry.start.label": "開始",
   "logEntry.start.title": "現在開始這次通聯：其開始時間（TIME_ON）改為目前時間。用於呼號早已填入的長時間通聯。結束時間仍由「記錄」寫入。",
-  "logEntry.start.setLabel": "開始 {{time}}",
+  "logEntry.start.setLabel": "已開始 {{time}}",
   "logEntry.start.setTitle": "這次通聯的開始時間現為 {{time}} UTC。再按一次可重新開始。",
   "settings.alerts.popupCorner.label": "彈窗位置",
   "settings.alerts.popupCorner.bottomRight": "右下角",
@@ -11661,6 +11661,9 @@ export const ZH_HANT: PartialCatalog = {
   "radio.dock.form.openNote": "完整表單已在上方開啟",
   "radio.dock.form.pinned": "競賽進行時，競賽輸入保持開啟",
   "radio.dock.form.close": "關閉完整日誌表單",
+  "radio.dock.form.startedTitle": "與 {{call}} 的通聯已於 {{time}} UTC 開始，尚未記錄。開啟完整的日誌表單",
+  "frame.waiting.started": "{{call}} 在 {{screen}} 中等待：已於 {{time}} UTC 開始，尚未記錄",
+  "frame.waiting.plain": "{{call}} 在 {{screen}} 中等待，尚未記錄",
   "radioWidgets.bands.notLicensed": "此模式下不在您執照的頻段計畫內",
   // DXpeditions: on the air now, coming up (the time line), the selected operation
   "dxped.onAir.head": "正在通聯",

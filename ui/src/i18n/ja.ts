@@ -11361,7 +11361,7 @@ export const JA: PartialCatalog = {
   "logbook.qsl.unqueued": "{{call}}のカードを送付待ちから外しました",
   "logEntry.start.label": "開始",
   "logEntry.start.title": "この交信を今から開始します。開始時刻（TIME_ON）が現在時刻になります。コールサインを早めに入力した長い交信向けです。終了時刻は「記録」で引き続き入ります。",
-  "logEntry.start.setLabel": "開始 {{time}}",
+  "logEntry.start.setLabel": "開始済み {{time}}",
   "logEntry.start.setTitle": "この交信の開始時刻は {{time}} UTC になりました。もう一度押すとやり直します。",
   "settings.alerts.popupCorner.label": "ポップアップの位置",
   "settings.alerts.popupCorner.bottomRight": "右下",
@@ -11689,6 +11689,9 @@ export const JA: PartialCatalog = {
   "radio.dock.form.openNote": "フォーム全体が上に開いています",
   "radio.dock.form.pinned": "コンテスト実行中は入力フォームが開いたままになります",
   "radio.dock.form.close": "ログフォーム全体を閉じる",
+  "radio.dock.form.startedTitle": "{{call}} との交信は {{time}} UTC に開始し、まだ記録していません。ログの完全なフォームを開く",
+  "frame.waiting.started": "{{call}} が {{screen}} で記録待ちです。{{time}} UTC に開始し、まだ記録していません",
+  "frame.waiting.plain": "{{call}} が {{screen}} で記録待ちです。まだ記録していません",
   "radioWidgets.bands.notLicensed": "このモードでは免許の範囲外",
   // DXpeditions: on the air now, coming up (the time line), the selected operation
   "dxped.onAir.head": "現在オンエア中",

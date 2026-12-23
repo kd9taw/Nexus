@@ -106,7 +106,7 @@ export const IT: PartialCatalog = {
   "logEntry.lookup.title": "Cerca nome + QTH nel callbook: prima QRZ, poi HamQTH (locatore/stato richiedono un abbonamento QRZ)",
   "logEntry.start.label": "Inizio",
   "logEntry.start.title": "Fai iniziare ora questo collegamento: la sua ora di inizio (TIME_ON) diventa l'ora attuale. Per un collegamento lungo il cui nominativo è stato inserito presto. Registra imposta comunque l'ora di fine.",
-  "logEntry.start.setLabel": "Inizio {{time}}",
+  "logEntry.start.setLabel": "Iniziato {{time}}",
   "logEntry.start.setTitle": "Questo collegamento ora inizia alle {{time}} UTC. Premi di nuovo per farlo ripartire.",
   "logEntry.rstSent.label": "Inv.",
   "logEntry.rstSent.title": "Rapporto di segnale che hai INVIATO loro",
@@ -11500,6 +11500,9 @@ export const IT: PartialCatalog = {
   "radio.dock.form.openNote": "Il modulo completo è aperto sopra",
   "radio.dock.form.pinned": "L’inserimento contest resta aperto mentre un contest è in corso",
   "radio.dock.form.close": "Chiudi il modulo completo del log",
+  "radio.dock.form.startedTitle": "Collegamento con {{call}} iniziato alle {{time}} UTC, non ancora registrato. Apri il modulo completo del log",
+  "frame.waiting.started": "{{call}} è in attesa in {{screen}}: iniziato alle {{time}} UTC, non ancora registrato",
+  "frame.waiting.plain": "{{call}} è in attesa in {{screen}}, non ancora registrato",
   "radioWidgets.bands.notLicensed": "non nel piano della tua licenza per questo modo",
   // DXpeditions: on the air now, coming up (the time line), the selected operation
   "dxped.onAir.head": "In aria adesso",

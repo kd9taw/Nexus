@@ -11378,7 +11378,7 @@ export const ES: PartialCatalog = {
   "logbook.qsl.unqueued": "La tarjeta para {{call}} ya no está en cola",
   "logEntry.start.label": "Inicio",
   "logEntry.start.title": "Empezar este contacto ahora: su hora de inicio (TIME_ON) pasa a ser la hora actual. Para un contacto largo cuyo indicativo se introdujo antes. «Anotar» sigue poniendo la hora de fin.",
-  "logEntry.start.setLabel": "Inicio {{time}}",
+  "logEntry.start.setLabel": "Iniciado {{time}}",
   "logEntry.start.setTitle": "Este contacto empieza ahora a las {{time}} UTC. Pulse de nuevo para reiniciarlo.",
   "settings.alerts.popupCorner.label": "Esquina de los avisos",
   "settings.alerts.popupCorner.bottomRight": "Abajo a la derecha",
@@ -11706,6 +11706,9 @@ export const ES: PartialCatalog = {
   "radio.dock.form.openNote": "El formulario completo está abierto arriba",
   "radio.dock.form.pinned": "La entrada de concurso permanece abierta mientras hay un concurso en curso",
   "radio.dock.form.close": "Cerrar el formulario completo del log",
+  "radio.dock.form.startedTitle": "Contacto con {{call}} iniciado a las {{time}} UTC, aún sin anotar. Abrir el formulario de registro completo",
+  "frame.waiting.started": "{{call}} espera en {{screen}}: iniciado a las {{time}} UTC, aún sin anotar",
+  "frame.waiting.plain": "{{call}} espera en {{screen}}, aún sin anotar",
   "radioWidgets.bands.notLicensed": "no está en el plan de tu licencia para este modo",
   // DXpeditions: on the air now, coming up (the time line), the selected operation
   "dxped.onAir.head": "En el aire ahora",
