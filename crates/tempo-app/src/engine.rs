@@ -5779,6 +5779,15 @@ pub struct Engine {
     /// ([`TxFreqVerdict::SplitUnverified`]) until a split write settles it. A QSY sends `S 0`
     /// again for it.
     split_unknown: bool,
+    /// The radios Nexus switched away from while a split stood on them, was asked of them, or was
+    /// in doubt. Nothing turned that split off, so the radio may still transmit on it. Back on
+    /// such a radio its split is unknown ([`Self::split_unknown`]) until the radio confirms split
+    /// off, takes a new split, or itself reads split off.
+    left_in_split: std::collections::BTreeSet<u32>,
+    /// The split off waiting, or not confirmed, is only the one every radio switched to from a
+    /// split is sent: this radio was in none that Nexus knows of, so a refusal of it is no split
+    /// to remember in [`Self::left_in_split`]. Ends when the radio loop takes a split for it.
+    split_off_for_switch: bool,
     /// Bumped by every QSY that returns the radio to simplex (an app-commanded retune, a knob
     /// QSY, a radio handoff), and by nothing else: what [`StandingSplit::qsy_gen`] is compared
     /// with.
@@ -9129,6 +9138,8 @@ impl Engine {
             sat_uplink_acked_hz: None,
             split_standing: None,
             split_unknown: false,
+            left_in_split: std::collections::BTreeSet::new(),
+            split_off_for_switch: false,
             split_qsy_gen: 0,
             observed_split: None,
             observed_split_held_since: None,
@@ -11168,6 +11179,18 @@ impl Engine {
         // satellite path, literally consented per radio — and leaving it dirty
         // let the loop apply that TX frequency to whichever rig came next.
         // Marking dirty commands the NEW radio back to simplex instead.
+        //
+        // ⛔ THE RADIO BEING LEFT KEEPS THE SPLIT IT HAS, so it is remembered: back on it, Nexus
+        // showed no split and judged the licence on the dial while the next key went out on the
+        // split.
+        if self.split_tx_mhz.is_some()
+            || self.split_standing.is_some()
+            || (self.split_unknown && !self.split_off_for_switch)
+            || self.held_split().is_some_and(|tx| tx.is_some())
+            || matches!(self.observed_split, Some((true, _, _)))
+        {
+            self.left_in_split.insert(self.settings.active_radio);
+        }
         self.tx_split_confirmed_hz = None; // the radio moved — the confirmation is void
         self.split_tx_on_vfo_a_hz = None; // …and a reversed split with it
         self.observed_split = None; // …and what the rig said about the OLD dial says nothing here
@@ -11179,6 +11202,14 @@ impl Engine {
         if self.split_tx_mhz.take().is_some() || was_unknown {
             self.split_dirty = true;
         }
+        // Back on a radio left in split: unknown, so no key from Nexus, until it confirms the
+        // split off the loop sends it now.
+        let left = self.left_in_split.remove(&id);
+        if left {
+            self.split_unknown = true;
+            self.split_dirty = true;
+        }
+        self.split_off_for_switch = !left;
         self.void_split_before_retune();
         // ⚠️ AND THE CLARIFIER BELIEFS, for the split's reason. RIT/XIT is a write-only
         // optimistic path: `xit_hz` is what Nexus COMMANDED the OUTGOING radio, and nothing else
@@ -11303,7 +11334,12 @@ impl Engine {
     /// the keychain has removed the password.
     pub fn remove_radio(&mut self, id: u32) -> bool {
         self.remote_actuation.revoke();
-        self.settings.remove_radio_profile(id)
+        let removed = self.settings.remove_radio_profile(id);
+        if removed {
+            // The next radio added may get this id, and was never in this one's split.
+            self.left_in_split.remove(&id);
+        }
+        removed
     }
 
     /// Rename a radio profile (operator-facing name / switcher label). Pure roster edit.
@@ -14196,6 +14232,9 @@ impl Engine {
         if self.split_dirty {
             self.split_dirty = false;
             self.split_press = None;
+            if self.split_tx_mhz.is_some() {
+                self.split_off_for_switch = false;
+            }
             Some(self.split_tx_mhz)
         } else {
             None
@@ -14496,6 +14535,9 @@ impl Engine {
         self.tx_split_confirmed_hz = None;
         self.split_tx_on_vfo_a_hz = None; // …and a reversed split with it
         self.sat_uplink_acked_hz = None;
+        // What the radio said of its split BEFORE this split off is no longer true of it. Kept, it
+        // was judged for up to 6 s while the radio sent on its dial.
+        self.observed_split = None;
     }
 
     /// Whether the split is unknown ([`Self::rig_split_unknown`]): the radio did not confirm a

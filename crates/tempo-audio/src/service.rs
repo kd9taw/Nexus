@@ -27142,6 +27142,7 @@ mod tests {
     mod jtty_status;
     mod jtty_transmit;
     mod late_key;
+    mod left_in_split;
     mod meter_deadline;
     mod msk144_live;
     mod omnirig_coverage;
