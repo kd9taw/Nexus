@@ -92,7 +92,7 @@ afterEach(() => document.documentElement.removeAttribute('data-viewport'))
 Element.prototype.scrollIntoView = Element.prototype.scrollIntoView ?? (() => {})
 
 describe('the status column', () => {
-  it.each(['md', 'lg', 'xl'])('at %s, Setup health and the receive level are drawn once, in the column from lg', async (tier) => {
+  it.each(['md', 'lg', 'xl'])('at %s, Setup health is drawn once, in the column from lg, and the receive level once, on Sound', async (tier) => {
     at(tier)
     await openTab('Radio', 'settings-radios')
     const pane = document.querySelector('.settings-status')
@@ -101,9 +101,12 @@ describe('the status column', () => {
     const health = document.querySelectorAll('.setup-health')
     expect(health).toHaveLength(1)
     expect(!!health[0].closest('.settings-status'), tier).toBe(tier !== 'md')
-    const level = screen.getAllByText('RX Level', { exact: false, selector: '.settings-label' })
+    // The receive level is Sound's, in its place among the sound cards.
+    expect(screen.queryByText('RX Level', { exact: false, selector: '.settings-label' })).toBeNull()
+    fireEvent.click(screen.getByRole('tab', { name: 'Sound' }))
+    const level = await screen.findAllByText('RX Level', { exact: false, selector: '.settings-label' })
     expect(level).toHaveLength(1)
-    expect(!!level[0].closest('.settings-status'), tier).toBe(tier !== 'md')
+    expect(level[0].closest('#settings-audio')).not.toBeNull()
   })
 
   it.each(['xs', 'sm', 'md', 'lg', 'xl', 'xxl', 'xxxl'])('at %s, Radio draws Prove TX exactly once', async (tier) => {
@@ -124,9 +127,9 @@ describe('the status column', () => {
     expect(proveTx).not.toHaveBeenCalled()
   })
 
-  it('Connections stands in the column on Services from lg, once, its anchor kept for deep links', async () => {
+  it('Connections stands in the column on Uploads and lookups from lg, once, its anchor kept for deep links', async () => {
     at('lg')
-    await openTab('Services', 'settings-integrations-feeds')
+    await openTab('Uploads and lookups', 'settings-confirmations')
     const conn = document.querySelectorAll('#settings-connections')
     expect(conn).toHaveLength(1)
     expect(conn[0].closest('.settings-status')).not.toBeNull()
@@ -137,7 +140,7 @@ describe('the status column', () => {
 
   it('draws no column on Station: Setup health is Radio\'s', async () => {
     at('lg')
-    await openTab('Station', 'settings-operator-radio')
+    await openTab('You', 'settings-operator-radio')
     expect(document.querySelector('.settings-status')).toBeNull()
     expect(document.querySelector('.setup-health')).toBeNull()
   })

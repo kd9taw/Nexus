@@ -137,7 +137,7 @@ async function renderAdvanced(settings: unknown, activeRadioId: number) {
   expect(group, 'the Rig & CAT Advanced group renders').not.toBeNull()
   fireEvent.click(group!.querySelector('button.settings-group-toggle')!)
   // The control every visibility case below is measured against: the group really is open.
-  await screen.findByText('rigctld TCP Port')
+  await screen.findByText('Data modes use plain SSB')
 }
 
 const theSwitch = () => {
@@ -162,7 +162,7 @@ beforeEach(() => {
   api.get('getSerialPortsDetailed').mockImplementation(() => Promise.resolve([]))
   api.get('getBandPlan').mockImplementation(() => Promise.resolve([]))
   api.get('getAudioDevices').mockImplementation(() => Promise.resolve({ input: [], output: [] }))
-  api.get('getCredentialsStatus').mockImplementation(() => Promise.resolve({}))
+  api.get('getCredentialsStatus').mockImplementation(() => Promise.resolve([]))
   api.get('detectRigs').mockImplementation(() => Promise.resolve([]))
   api.get('appVersion').mockImplementation(() => Promise.resolve('1.6.1'))
 })

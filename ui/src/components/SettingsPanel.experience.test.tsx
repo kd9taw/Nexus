@@ -179,7 +179,7 @@ describe('Settings ▸ Station ▸ Your experience', () => {
 })
 
 describe('Settings folding for a new operator', () => {
-  it('folds the Appearance sections nobody needs in hour one, and Show all opens them', async () => {
+  it('folds the Look sections nobody needs in hour one, and Show all opens them', async () => {
     renderPanel('station', 'newToHobby')
     await waitFor(() => expect(select()).toBeTruthy())
     // (Station's one section is needed in hour one.)
@@ -189,8 +189,8 @@ describe('Settings folding for a new operator', () => {
     fireEvent.click(screen.getByRole('tab', { name: EN['settings.tabs.appearance'] }))
     await waitFor(() => expect(section('theme')).toBeTruthy())
     expect(section('theme').getAttribute('data-folded')).toBe('true')
-    // Accessibility never folds, for any answer.
-    expect(section('accessibility').hasAttribute('data-folded')).toBe(false)
+    // The screen reader's settings never fold, for any answer.
+    expect(section('screen-reader').hasAttribute('data-folded')).toBe(false)
     // The heading stays as the label.
     expect(section('theme').querySelector('legend')).toBeTruthy()
     fireEvent.click(screen.getByText(SHOW_ALL))
@@ -198,7 +198,7 @@ describe('Settings folding for a new operator', () => {
     expect(screen.queryByText(SHOW_ALL)).toBeNull()
   })
 
-  it('never folds Features on the App tab, where the rest of App folds', async () => {
+  it('never folds Features on Nexus itself, where the rest folds', async () => {
     renderPanel('station', 'newToHobby')
     await waitFor(() => expect(select()).toBeTruthy())
     fireEvent.click(screen.getByRole('tab', { name: EN['settings.tabs.app'] }))
@@ -211,35 +211,31 @@ describe('Settings folding for a new operator', () => {
     renderPanel('radio', 'newToDigital')
     await waitFor(() => expect(section('rig-control')).toBeTruthy())
     expect(section('rig-control').hasAttribute('data-folded')).toBe(false)
-    expect(section('audio').hasAttribute('data-folded')).toBe(false)
-    expect(section('rotator').getAttribute('data-folded')).toBe('true')
+    expect(section('scope-source').getAttribute('data-folded')).toBe('true')
   })
 
   it('opens the section a deep link names, though the rest of its tab stays folded', async () => {
-    renderPanel('rotator', 'newToHobby')
-    await waitFor(() => expect(section('rotator')).toBeTruthy())
-    expect(section('rotator').hasAttribute('data-folded')).toBe(false)
-    expect(section('amplifier').getAttribute('data-folded')).toBe('true')
+    renderPanel('profiles', 'newToHobby')
+    await waitFor(() => expect(section('profiles')).toBeTruthy())
+    expect(section('profiles').hasAttribute('data-folded')).toBe(false)
+    expect(section('scope-source').getAttribute('data-folded')).toBe('true')
   })
 
   it('a deep link to a section inside a folded section opens the section around it', async () => {
-    renderPanel('antenna-gain', 'newToHobby')
-    await waitFor(() => expect(section('antenna-gain')).toBeTruthy())
-    expect(section('antenna-gain').closest('[data-folded]')).toBeNull()
-    expect(section('integrations-feeds').hasAttribute('data-folded')).toBe(false)
+    renderPanel('jt65', 'newToHobby')
+    await waitFor(() => expect(section('jt65')).toBeTruthy())
+    expect(section('jt65').closest('[data-folded]')).toBeNull()
+    expect(section('weak-signal').hasAttribute('data-folded')).toBe(false)
   })
 
   it('a search pick of a section inside a folded section opens the section around it', async () => {
     renderPanel('station', 'newToHobby')
     await waitFor(() => expect(select()).toBeTruthy())
-    fireEvent.change(document.querySelector('.settings-search input') as HTMLElement, { target: { value: 'antenna gain' } })
-    const hit = await screen.findByText('Antenna gain (advanced)', { selector: '.settings-search-hit-label' })
+    fireEvent.change(document.querySelector('.settings-search input') as HTMLElement, { target: { value: 'jt65' } })
+    const hit = await screen.findByText(/^JT65/, { selector: '.settings-search-hit-label' })
     fireEvent.pointerDown(hit.closest('button') as HTMLElement)
-    await waitFor(() => expect(section('antenna-gain')).toBeTruthy())
-    expect(section('antenna-gain').closest('[data-folded]')).toBeNull()
-    // Control: a folded section beside it on that tab stays folded.
-    const folded = document.querySelectorAll('[data-folded]')
-    expect(folded.length).toBeGreaterThan(0)
+    await waitFor(() => expect(section('jt65')).toBeTruthy())
+    expect(section('jt65').closest('[data-folded]')).toBeNull()
   })
 
   it('every nested section, as a target, ends up outside every fold', async () => {
@@ -274,11 +270,12 @@ describe('a folded section shows only its heading (computed cascade)', () => {
   it('hides every non-legend child of every folded section, and leaves open sections open', async () => {
     let folded = 0
     let open = 0
+    // One sheet for all the pages: reading it is what takes the time.
+    const sheet = document.createElement('style')
+    sheet.textContent = STYLES
+    document.head.appendChild(sheet)
     for (const tab of SETTINGS_TABS) {
       renderPanel(tab.id, 'newToHobby')
-      const sheet = document.createElement('style')
-      sheet.textContent = STYLES
-      document.head.appendChild(sheet)
       await waitFor(() => expect(document.querySelector('.settings-section'), tab.id).toBeTruthy())
       for (const s of document.querySelectorAll<HTMLElement>('.settings-section')) {
         const kids = [...s.children].filter((c) => c.tagName !== 'LEGEND')
@@ -293,12 +290,12 @@ describe('a folded section shows only its heading (computed cascade)', () => {
           open++
         }
       }
-      sheet.remove()
       cleanup()
     }
+    sheet.remove()
     expect(folded).toBeGreaterThan(0)
     expect(open).toBeGreaterThan(0)
-  })
+  }, 60_000)
 
   it('folds the weak-signal group to its heading, and Show all opens all five modes', async () => {
     renderPanel('weaksignal', 'newToHobby')

@@ -1,4 +1,4 @@
-import { SettingsPageContext, SettingsSection, SettingsSlots } from './SettingsSection'
+import { SettingsPageContext, SettingsPageHead, SettingsSection, SettingsSlots } from './SettingsSection'
 import { localizeRefusal } from '../radioRefusal'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { isStreamInput } from '../remote-native/stream-input'
@@ -1549,6 +1549,13 @@ export function SettingsPanel({
     setLanding(at === null ? null : { at })
     setHelpTarget(null)
   }, [resolvedTarget])
+  /** A link inside Settings to one of its own sections, on whichever page the registry has it. */
+  const goTo = (section: string) => {
+    const at = resolveTarget(section)
+    if (at) setTab(at.tab)
+    setOpenTarget(section)
+    setHelpTarget(null)
+  }
   // The cards' one scroller, which the section list reads and follows, and the tall-card measure below.
   const scrollRef = useRef<HTMLDivElement>(null)
   // The open tab is always in sight in its list (the list scrolls past its height at the smallest
@@ -1801,6 +1808,23 @@ export function SettingsPanel({
   // so applying them live would change the radio in use. Keyed on the LIVE active radio, as the
   // satellite VFO map's guard is, because that is the radio the two verbs act on.
   const editingOtherRadio = editingRadioId != null && editingRadioId !== (activeRadioId ?? form?.activeRadio)
+  // Which radio the per-radio fields belong to while another radio than the operating one is edited: on Radios, and at
+  // the top of every other page that holds some of them (the amplifier, the rotator, the rigctld port). Sound has a
+  // line of its own, always there with two radios.
+  const editingNote =
+    form && editingRadioId != null && editingRadioId !== form.activeRadio ? (
+      <p className="settings-note radio-editing-note">
+        <T
+          k="settings.radios.editingNote"
+          tags={{ b: <strong /> }}
+          vals={{
+            name:
+              form.radios?.find((r) => r.id === editingRadioId)?.name ??
+              t('settings.radios.anotherRadio'),
+          }}
+        />
+      </p>
+    ) : null
   // …and the hint both sliders show then, in place of their own: those call Drive the cockpit
   // Drive slider's twin and say the RX Level meter answers RX Gain, which holds for the radio in use only.
   const otherRadioLevelHint = (
@@ -2973,7 +2997,7 @@ export function SettingsPanel({
     // everything else.
     const portClash = sharePortClash(form)
     if (portClash !== null && portClash !== sharePortClash(savedRef.current)) {
-      setTab('radio')
+      setTab('programs')
       setError(t('settings.save.tciServerPortClash', { port: portClash }))
       return
     }
@@ -3417,6 +3441,7 @@ export function SettingsPanel({
           <div className="settings-cards" ref={setSlots}>
           <SettingsPageContext.Provider value={page}>
           <SettingsSlots />
+          {shows('amplifier', 'rotator', 'rig-sharing') && <SettingsPageHead>{editingNote}</SettingsPageHead>}
           {shows('workspace', 'theme', 'colours', 'highlighting', 'waterfall-scopes', 'map-globe', 'windows', 'connect-web') && (
             <SettingsAppearanceTab
               winW={winW}
@@ -3562,14 +3587,14 @@ export function SettingsPanel({
           {/* Setup health (Test CAT, Prove TX) and the wizard's re-entry: in the status column from
               lg, here below it (StatusSlot draws them once, either way, with the same handlers). */}
           {tab === 'radio' && (
+          <SettingsPageHead>
           <StatusSlot>
           <SetupHealth
             radio={radio}
             catResult={catResult}
             onProveTx={onProveTx}
-            // In-panel navigation: the strip is already on the Radio tab, so this only has to
-            // scroll and expand — the same mechanism a deep link from elsewhere in the app uses.
-            onGoTo={(section) => setOpenTarget(section)}
+            // In-panel navigation: the same mechanism a deep link from elsewhere in the app uses.
+            onGoTo={goTo}
           />
           {/* The wizard re-entry, ON THE RADIO TAB — its only home used to be a text link
               buried in a hint on the Appearance tab (operator, 2026-08-09: "there is no
@@ -3587,25 +3612,14 @@ export function SettingsPanel({
             </SettingsField>
           )}
           </StatusSlot>
+          </SettingsPageHead>
           )}
           {/* Dual-radio roster (P2). Always shown — the "+ Add radio" button is the discovery
               affordance a single-radio operator sees; the per-radio list + band coverage only
               matter once there's a 2nd radio. */}
           <SettingsSection id="radios" {...fold('radios')}>
             <legend>{t('settings.radios.legend')}</legend>
-            {editingRadioId != null && editingRadioId !== form.activeRadio && (
-              <p className="settings-note radio-editing-note">
-                <T
-                  k="settings.radios.editingNote"
-                  tags={{ b: <strong /> }}
-                  vals={{
-                    name:
-                      form.radios?.find((r) => r.id === editingRadioId)?.name ??
-                      t('settings.radios.anotherRadio'),
-                  }}
-                />
-              </p>
-            )}
+            {editingNote}
             <div className="radios-manager">
               {(form.radios ?? []).map((r) => {
                 const isActive = r.id === form.activeRadio
@@ -5453,7 +5467,8 @@ export function SettingsPanel({
               Every established program in the hobby puts Radio and Audio adjacent (WSJT-X's
               Radio/Audio tabs, fldigi's Rig Control/Soundcard siblings) — an operator arriving
               from one of them expects it. Keep them together. */}
-          {(form.radios?.length ?? 1) > 1 && (
+          {tab === 'sound' && (form.radios?.length ?? 1) > 1 && (
+            <SettingsPageHead>
             <div className="radio-config-banner">
               <T
                 k="settings.audio.multiRadio.note"
@@ -5465,6 +5480,7 @@ export function SettingsPanel({
                 }}
               />
             </div>
+            </SettingsPageHead>
           )}
           <SettingsSection id="audio" {...fold('audio')} {...cards('audio')}>
             <legend>{t('settings.audio.legend')}</legend>
@@ -5500,7 +5516,7 @@ export function SettingsPanel({
                     k="settings.audio.tci.note"
                     tags={{
                       link: (
-                        <button type="button" className="settings-linkbtn" onClick={() => setOpenTarget('rig-control')} />
+                        <button type="button" className="settings-linkbtn" onClick={() => goTo('rig-control')} />
                       ),
                     }}
                   />
@@ -5546,7 +5562,7 @@ export function SettingsPanel({
                           <button
                             type="button"
                             className="settings-linkbtn"
-                            onClick={() => setOpenTarget('rig-advanced')}
+                            onClick={() => goTo('rig-advanced')}
                           />
                         ),
                       }}
@@ -6721,7 +6737,8 @@ export function SettingsPanel({
             />
           )}
 
-          {tab === 'logbook' && (
+          {/* The callbook sign-ins of this file are on Uploads and lookups, with the other services. */}
+          {shows('logbook-display', 'callbook') && (
             <SettingsLogbookTab
               setForm={setForm}
               savedRef={savedRef}
@@ -6785,7 +6802,7 @@ export function SettingsPanel({
               <div className="service-item">
                 <span className="settings-featgroup-title service-name">{PROGRAM_NAMES.wsjtx}</span>
                 <ServiceLine
-                  target="integrations-feeds--local-apis-loggers"
+                  target="wsjtx-udp"
                   name={PROGRAM_NAMES.wsjtx}
                   state={
                     form.wsjtxUdp && form.wsjtxUdpAcceptOtherComputers === true
@@ -6837,10 +6854,7 @@ export function SettingsPanel({
                             <button
                               type="button"
                               className="settings-linkbtn"
-                              onClick={() => {
-                                setTab('radio')
-                                setOpenTarget('profiles')
-                              }}
+                              onClick={() => goTo('profiles')}
                             />
                           ),
                         }}
@@ -6896,7 +6910,7 @@ export function SettingsPanel({
               <div className="service-item">
                 <span className="settings-featgroup-title service-name">{PROGRAM_NAMES.hrd}</span>
                 <ServiceLine
-                  target="integrations-feeds--local-apis-loggers"
+                  target="hrd-logging"
                   name={PROGRAM_NAMES.hrd}
                   state={programState(form.hrdLogging, radio?.hrdLinkUp)}
                 >

@@ -56,7 +56,7 @@ pub enum NeedTag {
     /// The call belongs to an ACTIVE announced DXpedition — a limited-time window
     /// (appended alongside the award tags; never the primary row color).
     Dxped,
-    /// The station is on the operator's watch list (Settings ▸ Spots & Alerts) — an explicit ask
+    /// The station is on the operator's watch list (Settings ▸ Spots and alerts) — an explicit ask
     /// to be told when it is heard, so it earns the TOP tier and leads the row even when it
     /// advances no award (operator 2026-09-24: "watched counts as needed"; see [`mark_watched`]
     /// and [`watched_alert`]). The name is the old "wanted" list's, which fed it until that list

@@ -16786,8 +16786,8 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   color: var(--text);
   border-left-color: var(--accent);
 }
-/* The eighteen tabs, top to bottom in four quiet groups. Never clipped: past its height the list
-   scrolls (18 rows of 32 px and three hairlines fit the 626 px pane at 1366×768, measured). */
+/* The twenty-three tabs, top to bottom in four quiet groups. Never clipped: past its height the list
+   scrolls, as it does at 1366×768; from 1920×1080 all of them are in sight (the Settings probe). */
 .settings-tabs {
   display: flex;
   flex-direction: column;
@@ -16815,8 +16815,7 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
-/* At md the rows are 28 px: the eighteen and their hairlines fit the pane at 1366×768 with Save's bar
-   pinned under it (32 px rows put Appearance half under the bar and App out of sight). */
+/* At md the rows are 28 px, so the list scrolls less at 1366×768. */
 [data-viewport='md'] .settings-tab {
   min-height: 28px;
 }
@@ -16830,8 +16829,7 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   min-height: 32px;
   padding: var(--space-1) var(--space-3) var(--space-1) 10px;
   /* One line per tab, in every language: a name too long for the column ends in an ellipsis, its
-     full words in its tooltip and its accessible name (Russian's five long names wrapped and pushed
-     App out of sight at 1366). */
+     full words in its tooltip and its accessible name (Russian's long names wrapped). */
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;

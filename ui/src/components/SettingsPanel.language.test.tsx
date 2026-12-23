@@ -110,7 +110,7 @@ beforeEach(() => {
   api.get('getSerialPortsDetailed').mockImplementation(() => Promise.resolve([]))
   api.get('getBandPlan').mockImplementation(() => Promise.resolve([]))
   api.get('getAudioDevices').mockImplementation(() => Promise.resolve({ input: [], output: [] }))
-  api.get('getCredentialsStatus').mockImplementation(() => Promise.resolve({}))
+  api.get('getCredentialsStatus').mockImplementation(() => Promise.resolve([]))
   api.get('detectRigs').mockImplementation(() => Promise.resolve([]))
   api.get('appVersion').mockImplementation(() => Promise.resolve('1.7.1'))
   api.get('getSettings').mockImplementation(() =>
@@ -131,11 +131,11 @@ describe('the language picker', () => {
     // arrives. This is the exact sequence that was broken.
     installCatalog('zz', { 'reveal.notNow': 'zz' })
     renderPanel()
-    await screen.findByRole('tab', { name: /appearance/i })
+    await screen.findByRole('tab', { name: 'Look' })
     // The picker lives on the Appearance tab, and only the ACTIVE tab is in the DOM — so the
     // test has to walk there exactly as an operator does. (Asserting on a tab that never
     // rendered is how a control can be "found" while being unreachable.)
-    fireEvent.click(screen.getByRole('tab', { name: /appearance/i }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Look' }))
     const picker = screen.getByLabelText('Language') as HTMLSelectElement
     expect(picker).toBeTruthy()
     const values = Array.from(picker.options).map((o) => o.value)

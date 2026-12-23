@@ -18,28 +18,23 @@ describe('Settings ▸ Logbook', () => {
     expect(sectionsForTab('logbook').map((s) => s.id)).toEqual([
       'logbook-display',
       'log-line',
-      'logbook-history',
-      'log-copy',
-      'callbook',
       'connections-b4',
+      'log-copy',
+      'shared-log',
+      'logbook-history',
       'lotw-users',
       'callsign-state',
       'country-file',
       'iota-list',
+      'data-folder',
+      'qso-recording',
     ])
   })
 
-  it('leaves the sign-ins, uploads and logging programs on Services (Logging & Connectors until the regroup)', () => {
-    expect(sectionsForTab('uploads').map((s) => s.id)).toEqual([
-      'connections',
-      'integrations-feeds',
-      'antenna-gain',
-      'dxkeeper',
-      'adif-tcp',
-      'n3fjp',
-      'n1mm',
-      'confirmations',
-    ])
+  it('keeps the sign-ins and lookups on Uploads and lookups, and the logging programs on Other programs', () => {
+    expect(sectionsForTab('uploads').map((s) => s.id)).toEqual(['connections', 'confirmations', 'callbook'])
+    for (const id of ['dxkeeper', 'adif-tcp', 'n3fjp', 'n1mm'])
+      expect(sectionsForTab('programs').map((s) => s.id)).toContain(id)
   })
 })
 
@@ -82,20 +77,26 @@ describe('the old search words find the new place', () => {
 
 describe('a pointer written against the old place lands on the control', () => {
   it.each([
-    ['Settings ▸ Logging & Connectors ▸ Confirmations ▸ Callbook cache', 'callbook'],
     ['Settings ▸ Appearance ▸ Map & globe ▸ Logbook columns', 'logbook-display'],
-    ['Settings ▸ Logbook & QSL ▸ HamQTH', 'callbook'],
     ['Settings ▸ Logging & Connectors ▸ Country file (DXCC)', 'country-file'],
     ['Settings ▸ Logging & Connectors ▸ Worked-before (B4) & dupes', 'connections-b4'],
   ])('%s', (raw, section) => {
     expect(resolveTarget(raw)).toEqual({ tab: 'logbook', section })
   })
 
+  it.each([
+    'Settings ▸ Logging & Connectors ▸ Confirmations ▸ Callbook cache',
+    'Settings ▸ Logbook & QSL ▸ HamQTH',
+    'Settings ▸ Logbook ▸ Callbook lookups',
+  ])('%s: the lookups are with the uploads now', (raw) => {
+    expect(resolveTarget(raw)).toMatchObject({ tab: 'uploads', section: 'callbook' })
+  })
+
   it('a bare "Logbook" is the new tab', () => {
     expect(resolveTarget('Settings ▸ Logbook')).toEqual({ tab: 'logbook' })
   })
 
-  it('positive control — the QRZ Logbook key still lands on Services', () => {
+  it('positive control — the QRZ Logbook key lands with the uploads', () => {
     expect(resolveTarget('Settings ▸ Logging & Connectors ▸ Confirmations')).toEqual({
       tab: 'uploads',
       section: 'confirmations',

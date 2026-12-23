@@ -1304,7 +1304,7 @@ where
             let instead = renumbered_twin(wanted, &seen).map_or(String::new(), |twin| {
                 format!(
                     " {twin:?} looks like the same device under a new Windows number or \
-                     different spacing: to use it instead, pick it in Settings ▸ Radio ▸ Audio. \
+                     different spacing: to use it instead, pick it in Settings ▸ Sound ▸ Audio. \
                      Nexus does not switch audio devices by itself."
                 )
             });

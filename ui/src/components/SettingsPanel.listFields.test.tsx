@@ -123,7 +123,7 @@ const FIELDS: Field[] = [
 ]
 const byName = (name: string) => FIELDS.find((f) => f.name === name)!
 /** The Settings tab each fieldset is on. */
-const TAB_OF: Record<string, string> = { 'settings-aprs': 'APRS', 'settings-js8': 'JS8', 'settings-quick-reply-macros': 'FT8 / FT4' }
+const TAB_OF: Record<string, string> = { 'settings-aprs': 'APRS', 'settings-js8': 'JS8', 'settings-quick-reply-macros': 'FT8 and FT4' }
 
 /** The text box a field's label names, inside that field's own fieldset. */
 function box(f: Field): HTMLInputElement {

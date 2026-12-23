@@ -515,7 +515,7 @@ describe('settings-reference.md matches SETTINGS_TABS', () => {
     const WORDS = [
       'zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten',
       'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen',
-      'nineteen', 'twenty',
+      'nineteen', 'twenty', 'twenty-one', 'twenty-two', 'twenty-three', 'twenty-four', 'twenty-five',
     ]
     // Two phrasings, because the surfaces use two: "<n> Settings tabs" (the guide overview,
     // the wiki hub, the PDF cover) and "organized into <n> tabs" (the generated page's lead,
@@ -523,7 +523,7 @@ describe('settings-reference.md matches SETTINGS_TABS', () => {
     // `\s+`, not a space: the manual hard-wraps at ~78 columns, so "all nine Settings\n  tabs"
     // is the normal shape of the claim. A space-literal regex read the wrapped form as absent
     // and passed the planted control — the exact "nothing found is not a result" failure.
-    const COUNTS = [/\b(\w+)\s+Settings\s+tabs\b/gi, /\borganized\s+into\s+(\w+)\s+tabs\b/gi]
+    const COUNTS = [/\b([\w-]+)\s+Settings\s+tabs\b/gi, /\borganized\s+into\s+([\w-]+)\s+tabs\b/gi]
     /** The number a word says, or -1 when it is not a number at all ("the tabs", "every tab"). */
     const said = (word: string) =>
       /^\d+$/.test(word) ? Number(word) : WORDS.indexOf(word.toLowerCase())
@@ -616,9 +616,9 @@ describe('settings-reference.md matches SETTINGS_TABS', () => {
     }
     // Controls: the check can fail, on the tab and on the section.
     expect(check('Settings ▸ JS8', 'rtty')).not.toBeNull()
-    expect(check('Settings ▸ Keyboard modes ▸ PSK', 'rtty')).not.toBeNull()
-    expect(check('Settings ▸ Keyboard modes ▸ PSK', 'psk')).toBeNull()
-    expect(check('Settings ▸ Weak-signal ▸ Q65', 'q65--eme--vhf-scatter')).toBeNull()
+    expect(check('Settings ▸ RTTY and PSK ▸ PSK', 'rtty')).not.toBeNull()
+    expect(check('Settings ▸ RTTY and PSK ▸ PSK', 'psk')).toBeNull()
+    expect(check('Settings ▸ Weak signal ▸ Q65', 'q65--eme--vhf-scatter')).toBeNull()
     const wrong: string[] = []
     let walked = 0
     for (const abs of pages) {
@@ -661,12 +661,22 @@ describe('settings-reference.md matches SETTINGS_TABS', () => {
     // (its old name lands on FT8 / FT4), and its FT8 and FT4 section lost the tab's name.
     // And the two Contesting sections whose headings changed: the first card, "Contest", is
     // "Event", and "Field Day Club Sync" is "Club Sync". Their ids did not change.
+    // Then the pages were sorted by task (2026-12): five tabs took plainer names, Services and the
+    // three sections that held several subjects were divided, and each old anchor is held to the
+    // page or section that took the largest part of it.
     const GONE: Record<string, string> = {
       contest: 'event',
       'field-day-club-sync': 'club-sync',
-      'logging--connectors': 'services',
-      config: 'app',
-      digital: 'ft8--ft4',
+      'logging--connectors': 'uploads-and-lookups',
+      config: 'nexus-itself',
+      digital: 'ft8-and-ft4',
+      station: 'you',
+      'spots--alerts': 'spots-and-alerts',
+      contesting: 'contests',
+      appearance: 'look',
+      'transmit-limits--sharing': 'what-stops-a-transmission',
+      'integrations--feeds': 'where-spots-come-from-and-who-hears-you',
+      'accessibility--eyes-free': 'screen-reader',
       'digital-ft8ft4': 'ft8-and-ft4',
     }
     const anchors = new Set(headings(md).map((h) => slug(h.text)))
@@ -755,8 +765,8 @@ describe('the Rig & CAT intro and the radio-cards banner name the station-wide c
     ),
   )
 
-  const start = panel.indexOf('id="settings-rig-control"')
-  const next = /<fieldset className="settings-section" id="settings-/g
+  const start = panel.indexOf('<SettingsSection id="rig-control"')
+  const next = /<SettingsSection id="/g
   next.lastIndex = start + 1
   const section = panel.slice(start, next.exec(panel)?.index ?? panel.length)
 

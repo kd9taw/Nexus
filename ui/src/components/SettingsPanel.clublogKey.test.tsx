@@ -291,7 +291,7 @@ describe('the ClubLog key while a stream watches the station', () => {
     api.get('getConnectionLog').mockImplementation(() =>
       watching.on ? Promise.reject(new Error('refused')) : Promise.resolve([line]),
     )
-    await open({}, false, 'services')
+    await open({}, false, 'uploads')
     await waitFor(() => expect(document.body.innerHTML).toContain('FAKE-LINE-0001'))
     await tell(true)
     await waitFor(() => expect(document.body.innerHTML).not.toContain('FAKE-LINE-0001'))

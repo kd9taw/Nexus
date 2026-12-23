@@ -122,12 +122,14 @@ describe('APRS-IS settings live where operators look for them', () => {
     }
   })
 
-  it('they are NOT under Services (once Logging & Connectors) any more', async () => {
+  it('they are NOT under Uploads and lookups or Other programs (once Logging & Connectors)', async () => {
     renderPanel()
-    await openTab('Services')
     // The old home. Finding the iGate toggle here again means the move was reverted.
-    expect(screen.queryByText('Receive-only iGate')).toBeNull()
-    expect(screen.queryByText('APRS-IS feed')).toBeNull()
+    for (const tab of ['Uploads and lookups', 'Other programs']) {
+      await openTab(tab)
+      expect(screen.queryByText('Receive-only iGate')).toBeNull()
+      expect(screen.queryByText('APRS-IS feed')).toBeNull()
+    }
   })
 
   it('the APRS section sits with the other per-mode settings, not off on its own', async () => {
@@ -149,7 +151,7 @@ describe('APRS-IS settings live where operators look for them', () => {
     // AMENDED again with the Digital tab's split into one tab per mode screen (the redesign's
     // Settings step, from the operator-approved eighteen-tab list): APRS is now a tab of its own,
     // and its mode neighbours are the tabs beside it in the list's Modes group, not sections on one
-    // page. The ruling still holds: APRS under its own legend, among the modes, never under Services.
+    // page. The ruling still holds: APRS under its own legend, among the modes, never under the services.
     renderPanel()
     await openTab('APRS')
     const legends = [...document.querySelectorAll('fieldset legend')].map((l) => l.textContent)
@@ -157,7 +159,7 @@ describe('APRS-IS settings live where operators look for them', () => {
     // Still among the modes: the tabs beside it are mode tabs.
     const tabs = screen.getAllByRole('tab').map((t) => t.textContent)
     const at = tabs.indexOf('APRS')
-    expect(tabs.slice(at - 3, at)).toEqual(['Keyboard modes', 'JS8', 'SSTV'])
+    expect(tabs.slice(at - 3, at)).toEqual(['RTTY and PSK', 'JS8', 'SSTV'])
   })
 
   it('the enable-gate survived the move — dependent controls stay disabled until the feed is on', async () => {

@@ -14,7 +14,7 @@ from this section.
 SSTV sits in the left rail's Digital group (FT · Tempo · RTTY · SSTV · APRS) and
 is on by default — the wizard turns everything on. It is a mode rather than a
 goal, so the five goal profiles in
-[Settings ▸ App ▸ Features](settings-reference.md#features) leave it out;
+[Settings ▸ Nexus itself ▸ Features](settings-reference.md#features) leave it out;
 **Everything (expert)** keeps it on. If the rail has no SSTV button, switch it
 back on there.
 
@@ -97,7 +97,7 @@ about 14.236:
 |---|---|
 | Stopped | "The receiver is stopped — nothing is being decoded. Press Arm to start it." You disarmed it, so nothing is being fed to the decoder. |
 | Started | "Receiver started — no audio has reached the decoder yet." The first seconds after arming, before the decode thread has reported anything. It is not a fault and does not blame your sound card. |
-| No capture | "Listening, but no audio is reaching the decoder at all — the capture device is not delivering anything." Nothing has arrived for 10 s and the decoder has polled at least 20 times (~2 s), so this is a real dead input: check that [Settings ▸ Radio ▸ Audio](settings-reference.md#audio) input is the radio. Hearing the signal on the speaker does not mean the app is capturing it. |
+| No capture | "Listening, but no audio is reaching the decoder at all — the capture device is not delivering anything." Nothing has arrived for 10 s and the decoder has polled at least 20 times (~2 s), so this is a real dead input: check that [Settings ▸ Sound ▸ Audio](settings-reference.md#audio) input is the radio. Hearing the signal on the speaker does not mean the app is capturing it. |
 | Silent | "Audio is arriving but it is silent." Samples are arriving with a peak under 0.002 of full scale — a routing or level problem (wrong input, or RX Gain far too low), not a dead band. |
 | Listening | "Hearing audio, no SSTV header yet — a picture decodes automatically when one starts." The healthy idle state, and the one thing the old fixed hint could never say. |
 | Unsupported mode | "Heard an SSTV header *n* min ago in a mode this build cannot decode (VIS 0x…)." A clean header arrived and was thrown away. Your signal and audio path are fine; that transmission is in a mode outside the eighteen below. It stays on screen for five minutes, then stops being news. |
@@ -236,7 +236,7 @@ The status line is the diagnosis, in order of what to do about it:
 
 1. **"The receiver is stopped"** — press **Arm**.
 2. **"no audio is reaching the decoder at all"** — the capture device is dead to
-   the app. Point [Settings ▸ Radio ▸ Audio](settings-reference.md#audio) at the radio.
+   the app. Point [Settings ▸ Sound ▸ Audio](settings-reference.md#audio) at the radio.
    What you hear on the speaker says nothing about what Nexus is capturing, and
    neither does the waterfall: it rides a separate tap.
 3. **"Audio is arriving but it is silent"** — right device, no level. Check the
@@ -335,7 +335,7 @@ picture.
 ## Your callsign goes out in the picture
 
 Every picture you transmit carries your call, and **Send is refused if you have not set a callsign**
-in [Settings ▸ Station](settings-reference.md) — with no
+in [Settings ▸ You](settings-reference.md) — with no
 callsign the station has no identity to put anywhere, and that refusal has no
 exception.
 

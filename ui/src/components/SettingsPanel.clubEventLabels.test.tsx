@@ -63,7 +63,7 @@ function renderPanel() {
 }
 
 async function openContesting() {
-  fireEvent.click(await screen.findByRole('tab', { name: /contesting/i }))
+  fireEvent.click(await screen.findByRole('tab', { name: 'Contests' }))
   await waitFor(() => expect(document.getElementById('settings-field-day-club')).toBeTruthy())
 }
 
@@ -77,7 +77,7 @@ beforeEach(() => {
   api.get('getSerialPortsDetailed').mockImplementation(() => Promise.resolve([]))
   api.get('getBandPlan').mockImplementation(() => Promise.resolve([]))
   api.get('getAudioDevices').mockImplementation(() => Promise.resolve({ input: [], output: [] }))
-  api.get('getCredentialsStatus').mockImplementation(() => Promise.resolve({}))
+  api.get('getCredentialsStatus').mockImplementation(() => Promise.resolve([]))
   api.get('detectRigs').mockImplementation(() => Promise.resolve([]))
   api.get('appVersion').mockImplementation(() => Promise.resolve('1.17.0'))
   api.get('getSettings').mockImplementation(() =>

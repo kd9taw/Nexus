@@ -125,8 +125,8 @@ and off by default**, and it is **not yet confirmed on hardware here** — if
 decodes stop after you switch it on, switch it back off and the Hamlib CAT path
 above is unchanged underneath.
 
-**rigctld TCP Port = 4534.** In **Settings ▸ Radio ▸ Rig & CAT ▸ Advanced** (a
-collapsed group), the **rigctld TCP Port** should be the default **4534** (Hamlib's
+**rigctld TCP Port = 4534.** In **Settings ▸ Other programs ▸ Programs that use this
+radio (rigctld)**, the **rigctld TCP Port** should be the default **4534** (Hamlib's
 usual 4532 belongs to Nexus's CAT broker, where other programs connect). If a Flex connects for
 one operator but not another — a "can't reach the radio's CAT link" error — check
 this is 4534; a non-default value left over from a multi-radio setup is the usual
@@ -146,7 +146,7 @@ cabling groups:
 - **G90 / X5105** — behind a bare **CP210x** bridge that reports only its chip
   name, so Detect fills the port (and driver link) but leaves the **model empty** —
   pick it yourself. **Audio is separate**: these have no USB codec, so you need an
-  external interface (Xiegu CE-19, Digirig-class) selected in **Settings ▸ Radio ▸ Audio**.
+  external interface (Xiegu CE-19, Digirig-class) selected in **Settings ▸ Sound ▸ Audio**.
 
 **Field status:** supported via the Icom backend but **not yet bench-verified** —
 field reports genuinely valuable.
@@ -158,7 +158,7 @@ field reports genuinely valuable.
 ## Rotators
 
 Nexus drives rotators through Hamlib's `rotctld` — bundled and launched for you,
-the same way CAT is. In **Settings ▸ Radio ▸ Rig & CAT ▸ Antenna rotator**, pick the model,
+the same way CAT is. In **Settings ▸ Antenna and rotator ▸ Rotator**, pick the model,
 set the serial port and baud (GS-232 defaults to 9600), and **Save**. Curated
 models include Yaesu GS-232A/B, SPID Rot2Prog, EasyComm II/III, Hy-Gain, Green
 Heron RT-21, M2 RC2800, and more.

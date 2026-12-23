@@ -97,7 +97,7 @@ outside WSJT-X. A settings file with `superhound` saved from an older build load
 Contest mode runs ARRL Field Day and Winter Field Day with a dupe-checked all-mode log, the
 event's scoring, its bonus checklist, N3FJP and N1MM+ interop, and Cabrillo and ADIF export. The
 same mode runs every other contest on the picker in
-[Settings ▸ Contesting ▸ Event](settings-reference.md#event), each with its own exchange,
+[Settings ▸ Contests ▸ Event](settings-reference.md#event), each with its own exchange,
 dupe rules, scoring and Cabrillo file. Fully unattended operation is intentionally not
 implemented. See [Contesting & POTA/SOTA](contesting-pota.md).
 
@@ -208,7 +208,7 @@ serial port and audio suggestion but must pick the rig model yourself.
 
 ### Can I share the radio with WSJT-X while running Nexus?
 
-Yes — **Settings ▸ Radio ▸ Transmit limits & sharing ▸ Share this radio with other programs**
+Yes — **Settings ▸ Other programs ▸ Programs that use this radio (rigctld) ▸ Share this radio with other programs**
 is on by default. Nexus listens on a configurable port (default 4532) as a rigctld-compatible TCP
 server. WSJT-X or any Hamlib NET rigctl client points at `localhost:4532`, and Nexus passes
 frequency, mode and PTT through to the rig, behind its own transmit guards. If another program
@@ -220,7 +220,7 @@ mode — see [interop](../interop.md).
 
 ### Will JTAlert and GridTracker still work?
 
-Yes, once you turn on **WSJT-X UDP API** in Settings ▸ Services ▸ Integrations & Feeds — it is
+Yes, once you turn on **WSJT-X UDP API** in Settings ▸ Other programs ▸ WSJT-X and programs that speak its UDP — it is
 **off by default**. Its address already defaults to `127.0.0.1:2237`, WSJT-X's own, so nothing
 else needs setting. Nexus then sends the standard WSJT-X UDP datagrams (Decode, Status,
 QsoLogged, LoggedADIF, Heartbeat) and accepts HaltTx, Clear, Replay, Location,
@@ -257,7 +257,7 @@ PSK Reporter spot uploads, and the Open Spotting Network below if you take part.
 
 PSK Reporter uploads are **on by default**, and what they send is public: the stations you
 hear, with your callsign and grid, go to PSK Reporter's public map, where anyone can see
-them. Turn them off in Settings ▸ Services ▸ Integrations & Feeds ▸ Spot Sources
+them. Turn them off in Settings ▸ Spots and alerts
 (**PSK Reporter**).
 
 ### What is the Open Spotting Network, and what does it send?
@@ -269,7 +269,7 @@ the welcome screen shows one box, "Take part in the Open Spotting
 Network", unticked, and both of its settings go on only if you tick it and continue. The same tick
 also starts the band figures in Conditions, with their opening and closing notices. Left
 unticked, nothing is turned on and nothing is sent. You can also turn it on later in
-**Settings ▸ App ▸ Open Spotting Network**. If you said yes in 1.26.0-beta.6, where the box
+**Settings ▸ Spots and alerts ▸ Open Spotting Network**. If you said yes in 1.26.0-beta.6, where the box
 started ticked, that yes still counts: it stays on until you turn it off there.
 
 While it is on, about once a minute Nexus sends the network's server your callsign, your
@@ -300,7 +300,7 @@ minutes while notices are on; sooner after a failed or late answer. Cloudflare, 
 server, keeps your internet address in its request logs with those two letters and, for "Who may
 hear me", the band, for up to seven days. Your logbook is not sent. The "New" marks beside entities
 are worked out on this computer. Nothing is asked during a contest, Field Day or an Unassisted
-entry. In Settings ▸ App ▸ Open Spotting Network you can turn them on later, or stop them with “Stop
+entry. In Settings ▸ Spots and alerts ▸ Open Spotting Network you can turn them on later, or stop them with “Stop
 using the band figures”.
 
 **What your radio decodes.** “Share what my radio decodes” goes with “Share how my calls end”: the
@@ -316,7 +316,7 @@ sent, with any locator in it cut to four characters, its audio offset and, only 
 radio's rated power and the radio reports a level, its power (never the power in your Station settings). Only what Nexus decodes itself is sent, not what WSJT-X or JTDX passes to it. These are kept
 with no time limit and may be published with your callsign as the receiver, much as PSK Reporter
 shows who heard whom. Nothing is sent during a contest, Field Day or an Unassisted entry. To stop
-only this, turn off “Share what my radio decodes” in Settings ▸ App ▸ Open Spotting Network.
+only this, turn off “Share what my radio decodes” in Settings ▸ Spots and alerts ▸ Open Spotting Network.
 
 After each test of the score, every call made between the start of the tested version and the
 test is published without your callsign: a number in its place (the same for all your calls in
@@ -327,7 +327,7 @@ number is you, and so see all your calls in that test. This is more likely while
 take part.
 
 To turn it off, or to see what is waiting to be sent and delete it (the call records exactly as they
-will go; for what your radio decodes, how many periods and messages), open **Settings ▸ App ▸ Open Spotting Network**:
+will go; for what your radio decodes, how many periods and messages), open **Settings ▸ Spots and alerts ▸ Open Spotting Network**:
 "Share how my calls end", "Show scores" and "Share what my radio decodes" are separate
 switches there. See the [settings reference](settings-reference.md#open-spotting-network).
 
@@ -356,7 +356,7 @@ and 64-bit **Raspberry Pi OS** on a Pi 3, 4 or 5 gets its own `.deb` per base �
 `Nexus_<version>_pi_arm64_bookworm.deb` and `Nexus_<version>_pi_arm64_trixie.deb`. All
 platforms build from the same tree and ship together every release. Hamlib is bundled, so CAT
 works out of the box on all three. On a slower Pi,
-**Settings ▸ FT8 / FT4 ▸ Decode depth ▸ Fast** keeps FT8 and FT4 decoding in real time.
+**Settings ▸ FT8 and FT4 ▸ Decode depth ▸ Fast** keeps FT8 and FT4 decoding in real time.
 
 **macOS ships too, since 1.5.0**, as `Nexus_<version>_aarch64.dmg` for Apple Silicon
 (M-series) and, since 1.22.0, `Nexus_<version>_x64.dmg` for Intel Macs, both
@@ -394,9 +394,9 @@ Nexus takes by itself, are listed in [Where your data lives](../install.md#where
 ### Do the upload connectors (LoTW, QRZ, ClubLog, eQSL) run automatically?
 
 Only if you turn them on. Upload on log for QRZ Logbook, ClubLog and eQSL is **off by default**
-(Settings ▸ Services ▸ Connections). LoTW upload is manual by default and goes through your
+(Settings ▸ Uploads and lookups ▸ Connections). LoTW upload is manual by default and goes through your
 installed TQSL, which Nexus does not bundle. An opt-in **Upload to LoTW automatically** switch
-(Settings ▸ Services ▸ Confirmations ▸ LoTW) runs the same batch on a timer every few hours; it
+(Settings ▸ Uploads and lookups ▸ Confirmations ▸ LoTW) runs the same batch on a timer every few hours; it
 needs a Station Location, it is refused while "Sign from ADIF location" is on, and one refused
 batch stops it until you fix the cause.
 

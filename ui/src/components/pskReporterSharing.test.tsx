@@ -31,7 +31,7 @@ afterEach(cleanup)
 
 type Catalog = Readonly<Record<string, unknown>>
 const CATALOGS: Record<string, Catalog> = { en: EN, de: DE, es: ES, fr: FR, it: IT, ja: JA, ru: RU, zh: ZH, 'zh-hant': ZH_HANT }
-/** Settings ▸ Services ▸ Integrations & Feeds ▸ Spot Sources, as each catalogue labels the screen. */
+/** Settings ▸ Spots and alerts, as each catalogue labels the screen. */
 const PLACE = ['settings.panel.title', 'settings.tabs.services', 'settings.integrations.legend', 'settings.integrations.spotSources.title']
 
 describe('PSK Reporter sharing is said plainly', () => {
@@ -39,7 +39,7 @@ describe('PSK Reporter sharing is said plainly', () => {
     render(<SetupWizard settings={null} onApply={vi.fn()} onSkip={vi.fn()} onTestCat={vi.fn() as never} />)
     const note = screen.getByText(/PSK Reporter’s public map/)
     expect(note.textContent).toContain('your callsign and grid')
-    expect(note.textContent).toContain('Settings ▸ Services ▸ Integrations & Feeds ▸ Spot Sources')
+    expect(note.textContent).toContain('Settings ▸ Spots and alerts')
     // It sits on the step where the callsign and grid are typed, not a step of its own.
     expect(screen.getByText('Who’s on the air?')).toBeTruthy()
   })

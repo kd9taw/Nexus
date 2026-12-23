@@ -80,7 +80,7 @@ async function renderRadio(radio: Record<string, unknown>) {
       features={features}
     />,
   )
-  fireEvent.click(await screen.findByRole('tab', { name: 'Other programs' }))
+  fireEvent.click(await screen.findByRole('tab', { name: 'Radio' }))
   await screen.findByText('Connection')
 }
 
@@ -99,7 +99,7 @@ beforeEach(() => {
   api.get('getSerialPortsDetailed').mockImplementation(() => Promise.resolve([]))
   api.get('getBandPlan').mockImplementation(() => Promise.resolve([]))
   api.get('getAudioDevices').mockImplementation(() => Promise.resolve({ input: [], output: [] }))
-  api.get('getCredentialsStatus').mockImplementation(() => Promise.resolve({}))
+  api.get('getCredentialsStatus').mockImplementation(() => Promise.resolve([]))
 })
 afterEach(cleanup)
 

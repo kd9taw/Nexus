@@ -5470,7 +5470,7 @@ pub struct Engine {
     /// A purge since the TCP ADIF drain last took its queue ([`Self::adif_tcp_cancelled`]).
     adif_tcp_purged_since_take: bool,
     /// Last TCP ADIF outcome: `Some(true)` the logger took the connection, `Some(false)` no
-    /// logger there (queued), `None` nothing sent yet. Settings ▸ Services shows it.
+    /// logger there (queued), `None` nothing sent yet. Settings ▸ Uploads and lookups shows it.
     adif_tcp_link_up: Option<bool>,
     /// No TCP ADIF send before this (unix seconds): after the logger was not there, the drain
     /// waits [`ADIF_TCP_RETRY_SECS`] so a host that never answers costs the upload worker one
@@ -12483,7 +12483,7 @@ impl Engine {
         // can actually check. Operator-confirmed 2026-09-14. See `bandplan::is_us_callsign`.
         //
         // Applied BEFORE the operator's overrides, so
-        // Settings ▸ FT8 / FT4 ▸ Working Frequencies still wins, and a band pick lands on exactly
+        // Settings ▸ FT8 and FT4 ▸ Working Frequencies still wins, and a band pick lands on exactly
         // this row (the Digital arm of `band_pick_default` reads `band_plan`).
         if tier == Tier::Ft8 && !crate::bandplan::is_us_callsign(&self.settings.mycall) {
             if let Some(c) = plan.iter_mut().find(|c| c.band == "60m") {
@@ -26000,7 +26000,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
         }
         // WSJT-X-style: switching the mode moves the rig to the NEW mode's dial for the
         // CURRENT band (FT8 14.074 → FT4 14.080; FT1 → the native plan), honoring any
-        // Settings ▸ FT8 / FT4 ▸ Working Frequencies overrides — so you land where the new mode
+        // Settings ▸ FT8 and FT4 ▸ Working Frequencies overrides — so you land where the new mode
         // actually calls instead of being left on the old tier's frequency. In-band QSY (band
         // unchanged), so the decode context is preserved. Companion mode tracks the upstream rig,
         // so skip it there. (`band_plan()` is tier-aware off the just-set tier.)
@@ -31977,7 +31977,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
     ///
     /// Only ever an upgrade from disarmed; refuses once the operator has
     /// explicitly stopped the decoder this session, and refuses for good when
-    /// Settings ▸ Keyboard modes ▸ PSK ▸ "Start receiving when PSK opens" is off. The
+    /// Settings ▸ RTTY and PSK ▸ PSK ▸ "Start receiving when PSK opens" is off. The
     /// policy lives here rather than in the view so it survives a remount and is
     /// testable without a webview. RX ONLY — arming the decoder cannot key
     /// anything (TX starts only from an explicit send behind `psk_tx_gate`).
@@ -62229,7 +62229,7 @@ mod tests {
         );
     }
 
-    /// Set an amplifier up on the active radio (Settings ▸ Radio ▸ Amplifier).
+    /// Set an amplifier up on the active radio (Settings ▸ Power and safety ▸ Amplifier).
     fn with_amp(e: &mut Engine) {
         e.settings.ensure_radio_profiles();
         e.settings.sync_active_from_flat();
@@ -79778,7 +79778,7 @@ mod tests {
                         "TCP port 4533 is IC-9700's Network Address (127.0.0.1:4533), and \
                          FTDX10's rigctld TCP Port is 4533 too: IC-9700 and FTDX10 could each \
                          read and command the other's radio. Give FTDX10 a different rigctld \
-                         TCP Port (Settings ▸ Radio ▸ Advanced)."
+                         TCP Port (Settings ▸ Other programs)."
                             .to_string()
                     ),
                     ends(4535, "127.0.0.1:4533"),
@@ -79788,7 +79788,7 @@ mod tests {
                         "TCP port 4535 is IC-9700's Network Address (127.0.0.1:4535), and \
                          FTDX10's rigctld TCP Port is 4535 too: IC-9700 and FTDX10 could each \
                          read and command the other's radio. Give FTDX10 a different rigctld \
-                         TCP Port (Settings ▸ Radio ▸ Advanced)."
+                         TCP Port (Settings ▸ Other programs)."
                             .to_string()
                     ),
                     ends(4535, "127.0.0.1:4533"),
@@ -79904,7 +79904,7 @@ mod tests {
                     "TCP port 4533 is IC-9700's Network Address (127.0.0.1:4533), and FTDX10's \
                      rigctld TCP Port is 4533 too: IC-9700 and FTDX10 could each read and \
                      command the other's radio. Give FTDX10 a different rigctld TCP Port \
-                     (Settings ▸ Radio ▸ Advanced)."
+                     (Settings ▸ Other programs)."
                         .to_string()
                 )
             )

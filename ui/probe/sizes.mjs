@@ -4,7 +4,7 @@
 // down — "no one should be running 1024x768". So the matrix is:
 //   screens  1366×768 (the floor), 1440×900, 1536×864, 1920×1080, 1920×1200, 2560×1440, 2560×1600, 3840×2160
 //   scaling  100, 125, 150 and 175 % on every screen, and 200 % on 4K.
-// 1024×768 is gone from every probe. A probe that tests the app's OWN UI zoom (Settings ▸ Appearance, 65–175 %) may
+// 1024×768 is gone from every probe. A probe that tests the app's OWN UI zoom (Settings ▸ Look, 65–175 %) may
 // still pin it — 65 % included — on a matrix screen; that is a different knob from the OS scaling here.
 //
 // HOW OS SCALING IS EMULATED, as Windows/WebView2 sees it (WebView2 is Chromium): at 175 % it lays out a CSS window

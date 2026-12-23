@@ -58,7 +58,7 @@ bridge: one port, no audio on it.
 4. **Audio is separate** — the G90 and X5105 have no USB audio codec, so you
    need an external interface (a Xiegu **CE-19** data adapter or a
    **Digirig**-class interface). Select that interface as your input/output
-   device in **Settings ▸ Radio ▸ Audio**.
+   device in **Settings ▸ Sound ▸ Audio**.
 5. Set **Baud** to **19200**, **Save**, then **Test CAT**.
 
 The **X108G** is in the model list too, behind **Show all models**. It follows

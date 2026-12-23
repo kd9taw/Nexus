@@ -11,7 +11,7 @@ Needed board has.
 Spots is on by default: the first-run Goals step keeps it on under **DX chasing & awards**,
 **Contesting** and **Everything (expert)** and leaves it off
 under the other three profiles, and
-[Settings ▸ App ▸ Features](settings-reference.md#features) turns it on
+[Settings ▸ Nexus itself ▸ Features](settings-reference.md#features) turns it on
 or off any time. It describes itself there as "Every cluster/RBN spot on the air
 — the raw firehose, filter by band/mode."
 
@@ -27,7 +27,7 @@ window of its own for a second monitor.
 **What feeds it.** Two RBN skimmer firehoses — CW and digital — plus the human
 DX-cluster nodes you are connected to — the two Nexus picks, or every node in your
 own list — set in
-[Settings ▸ Services](settings-reference.md#integrations--feeds),
+[Settings ▸ Spots and alerts](settings-reference.md#where-spots-come-from-and-who-hears-you),
 unioned into one buffer. RBN carries CW and digital only, so phone rows come
 from the human nodes: with no node configured this board is nearly all CW and
 FT8. PSK Reporter does **not** feed it — that is the Needed board's evidence
@@ -87,7 +87,7 @@ them work in opposite directions, which is the thing to learn:
   the spots in hand. **Selected means *show only these***: a spot stays when anyone who
   reported it is on a chosen continent or in a chosen country.
 - **My privileges** — "Show only spots you may transmit to under your license
-  class ([Settings ▸ Station](settings-reference.md#station)). Open class sees
+  class ([Settings ▸ You](settings-reference.md#you)). Open class sees
   everything either way." The flag is computed from the same tables as the
   transmit lockout, so what survives this filter is exactly what you can key on.
 - **Heard on my continent** — **this one starts ON.** It keeps only the spots somebody on your

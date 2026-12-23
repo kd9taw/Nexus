@@ -100,13 +100,13 @@ is not a Network Address: for it, choose **Connection ▸ TCI** instead, as
 **Expected result:** the frequency in Nexus follows Thetis. For FT8 Nexus
 asks for the radio's data mode, which Thetis shows as **DIGU**.
 
-Leave **rigctld TCP Port**, under **Advanced**, as it is. It is the port
+Leave **rigctld TCP Port**, in **Settings ▸ Other programs**, as it is. It is the port
 Nexus's own rigctld listens on, and it has to be a different number from
 Thetis's.
 
 ### Pick the audio devices in Nexus
 
-1. Open **Settings ▸ Radio ▸ Audio**.
+1. Open **Settings ▸ Sound ▸ Audio**.
 2. Set **Input Device (RX)** to the receive cable.
 3. Set **Output Device (TX)** to the transmit cable.
 4. Watch **Live input spectrum**. With Thetis's audio arriving, band noise

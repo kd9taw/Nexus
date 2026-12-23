@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// THE TAB LIST, AS THE PANEL DRAWS IT: the eighteen tabs down the side in the registry's four
+// THE TAB LIST, AS THE PANEL DRAWS IT: the twenty-three tabs down the side in the registry's four
 // groups (Station, Modes, Logging, Program), one tablist the keyboard walks with the arrow keys, and
 // the open tab's sections as cards in one scroller. The groups are not tabs: no role, no link target.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
@@ -89,12 +89,12 @@ async function openTab(name: string, fieldset: string) {
 Element.prototype.scrollIntoView = Element.prototype.scrollIntoView ?? (() => {})
 
 const open = async () => {
-  await openTab('Station', 'settings-operator-radio')
+  await openTab('You', 'settings-operator-radio')
   return screen.getByRole('tablist')
 }
 
 describe('the Settings tab list', () => {
-  it('is one vertical tablist holding the eighteen tabs in the registry\'s four groups, in order', async () => {
+  it('is one vertical tablist holding the 23 tabs in the registry\'s four groups, in order', async () => {
     const list = await open()
     expect(list.getAttribute('aria-orientation')).toBe('vertical')
     const groups = [...list.querySelectorAll(':scope > .settings-tabgroup')]
@@ -103,7 +103,7 @@ describe('the Settings tab list', () => {
       const want = SETTINGS_TABS.filter((t) => t.group === g.getAttribute('data-group')).length
       expect(within(g as HTMLElement).getAllByRole('tab'), g.getAttribute('data-group')!).toHaveLength(want)
     }
-    expect(within(list).getAllByRole('tab')).toHaveLength(18)
+    expect(within(list).getAllByRole('tab')).toHaveLength(23)
   })
 
   it('walks the tabs with the arrow keys, Home and End, opening and focusing each', async () => {
@@ -115,13 +115,13 @@ describe('the Settings tab list', () => {
     await waitFor(() => expect(tabs()[1].getAttribute('aria-selected')).toBe('true'))
     expect(document.activeElement).toBe(tabs()[1])
     fireEvent.keyDown(tabs()[1], { key: 'End' })
-    await waitFor(() => expect(tabs()[17].getAttribute('aria-selected')).toBe('true'))
-    fireEvent.keyDown(tabs()[17], { key: 'ArrowDown' })
+    await waitFor(() => expect(tabs()[22].getAttribute('aria-selected')).toBe('true'))
+    fireEvent.keyDown(tabs()[22], { key: 'ArrowDown' })
     // Past the end it wraps to the first, as a tablist does.
     await waitFor(() => expect(tabs()[0].getAttribute('aria-selected')).toBe('true'))
     fireEvent.keyDown(tabs()[0], { key: 'ArrowUp' })
-    await waitFor(() => expect(tabs()[17].getAttribute('aria-selected')).toBe('true'))
-    fireEvent.keyDown(tabs()[17], { key: 'Home' })
+    await waitFor(() => expect(tabs()[22].getAttribute('aria-selected')).toBe('true'))
+    fireEvent.keyDown(tabs()[22], { key: 'Home' })
     await waitFor(() => expect(tabs()[0].getAttribute('aria-selected')).toBe('true'))
   })
 
@@ -139,8 +139,8 @@ describe('the Settings tab list', () => {
     await waitFor(() => expect(spy).toHaveBeenCalled())
   })
 
-  it('on Keyboard modes, the settings RTTY and PSK keep outside their groups are one card each, not one per field', async () => {
-    await openTab('Keyboard modes', 'settings-rtty')
+  it('on RTTY and PSK, the settings RTTY and PSK keep outside their groups are one card each, not one per field', async () => {
+    await openTab('RTTY and PSK', 'settings-rtty')
     for (const id of ['settings-rtty', 'settings-psk']) {
       const kids = [...document.getElementById(id)!.children].map((c) => (c.tagName === 'LEGEND' ? 'legend' : c.className))
       expect(kids.filter((k) => k !== 'legend' && k !== 'settings-featgroup'), id).toEqual(['settings-cardrun'])
@@ -151,6 +151,6 @@ describe('the Settings tab list', () => {
     await openTab('Radio', 'settings-radios')
     const cards = document.querySelector('.settings-scroll > .settings-cards')
     expect(cards).not.toBeNull()
-    expect(cards!.querySelector(':scope > #settings-radios')).not.toBeNull()
+    expect(cards!.querySelector(':scope > .settings-slot > #settings-radios')).not.toBeNull()
   })
 })

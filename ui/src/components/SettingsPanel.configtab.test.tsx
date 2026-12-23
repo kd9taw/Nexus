@@ -155,7 +155,7 @@ beforeEach(() => {
   api.get('getSerialPortsDetailed').mockImplementation(() => Promise.resolve([]))
   api.get('getBandPlan').mockImplementation(() => Promise.resolve([]))
   api.get('getAudioDevices').mockImplementation(() => Promise.resolve({ input: [], output: [] }))
-  api.get('getCredentialsStatus').mockImplementation(() => Promise.resolve({}))
+  api.get('getCredentialsStatus').mockImplementation(() => Promise.resolve([]))
   api.get('detectRigs').mockImplementation(() => Promise.resolve([]))
   api.get('appVersion').mockImplementation(() => Promise.resolve('0.17.12'))
   api.get('getSettings').mockImplementation(() => Promise.resolve(twoRadioSettings()))
@@ -195,10 +195,13 @@ describe('App tab (the old Config tab): a findable home for backup and restore',
     // block, both look right in isolation, and the operator gets two of everything.
     renderPanel()
     fireEvent.click(await screen.findByRole('tab', { name: 'Radio' }))
-    await screen.findByText('Transmit limits & sharing', { selector: 'legend' })
-    expect(screen.queryByRole('button', { name: 'Back up' })).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Restore…' })).toBeNull()
-    expect(screen.queryByRole('button', { name: /reset all settings/i })).toBeNull()
+    for (const [page, legend] of [['Radio', 'Radios'], ['Power and safety', 'What stops a transmission']]) {
+      fireEvent.click(screen.getByRole('tab', { name: page }))
+      await screen.findByText(legend, { selector: 'legend' })
+      expect(screen.queryByRole('button', { name: 'Back up' })).toBeNull()
+      expect(screen.queryByRole('button', { name: 'Restore…' })).toBeNull()
+      expect(screen.queryByRole('button', { name: /reset all settings/i })).toBeNull()
+    }
   })
 
   it('says where they moved from, once — an operator who knew the old place is not left hunting', async () => {
@@ -214,9 +217,9 @@ describe('App tab (the old Config tab): a findable home for backup and restore',
 // From afar, Reveal would open the station's file manager on the station's screen and is refused,
 // so ALL.TXT and the recordings are saved to this computer instead. At the station, Reveal stays.
 describe('the station’s files: Reveal at the station, Save to this computer from afar', () => {
-  const openTab = async () =>
-    fireEvent.click(await screen.findByRole('tab', { name: EN['settings.tabs.uploads'] }))
-  // The Logging tab lists the connectors' credentials and their log, each an array.
+  // ALL.TXT and the diagnostic log are on Nexus itself, the recordings on Logbook.
+  const openTab = async (tab: 'app' | 'logbook') =>
+    fireEvent.click(await screen.findByRole('tab', { name: EN[`settings.tabs.${tab}`] }))
   beforeEach(() => {
     api.get('getCredentialsStatus').mockImplementation(() => Promise.resolve([]))
     api.get('getConnectionLog').mockImplementation(() => Promise.resolve([]))
@@ -227,16 +230,17 @@ describe('the station’s files: Reveal at the station, Save to this computer fr
     try {
       api.get('shackFileList').mockImplementation(() => Promise.resolve([]))
       renderPanel()
-      await openTab()
+      await openTab('app')
       // The one left is the diagnostic log's, which is this computer's own file.
       expect(screen.getAllByRole('button', { name: EN['settings.integrations.allTxt.reveal'] })).toHaveLength(1)
-      expect(screen.queryByRole('button', { name: EN['settings.integrations.qsoWav.reveal'] })).toBeNull()
       api.get('shackFileRead').mockImplementation(() => Promise.resolve({ data: 'QUJD', offset: 0, size: 3 }))
       api.get('shackFileSave').mockImplementation(() => Promise.resolve({ name: 'ALL.TXT', path: '/home/op/Downloads/ALL.TXT' }))
       fireEvent.click(await screen.findByRole('button', { name: EN['remote.stationFiles.save.label'] }))
       await waitFor(() => expect(api.get('shackFileSave')).toHaveBeenCalledWith('ALL.TXT', 'QUJD', 0))
       expect(api.get('shackFileRead')).toHaveBeenCalledWith('allTxt', 'ALL.TXT', 0)
-      fireEvent.click(screen.getByRole('button', { name: EN['remote.stationFiles.list.label'] }))
+      await openTab('logbook')
+      fireEvent.click(await screen.findByRole('button', { name: EN['remote.stationFiles.list.label'] }))
+      expect(screen.queryByRole('button', { name: EN['settings.integrations.qsoWav.reveal'] })).toBeNull()
       await waitFor(() => expect(api.get('shackFileList')).toHaveBeenCalledWith('recordings'))
       expect(api.get('revealAllTxt')).not.toHaveBeenCalled()
       expect(api.get('revealRecordings')).not.toHaveBeenCalled()
@@ -247,12 +251,14 @@ describe('the station’s files: Reveal at the station, Save to this computer fr
 
   it('at the station both still reveal, and nothing is fetched (CONTROL)', async () => {
     renderPanel()
-    await openTab()
+    await openTab('app')
     // ALL.TXT's and the diagnostic log's share a label.
     const reveals = await screen.findAllByRole('button', { name: EN['settings.integrations.allTxt.reveal'] })
     expect(reveals).toHaveLength(2)
     for (const reveal of reveals) fireEvent.click(reveal)
-    fireEvent.click(screen.getByRole('button', { name: EN['settings.integrations.qsoWav.reveal'] }))
+    expect(screen.queryByRole('button', { name: EN['remote.stationFiles.save.label'] })).toBeNull()
+    await openTab('logbook')
+    fireEvent.click(await screen.findByRole('button', { name: EN['settings.integrations.qsoWav.reveal'] }))
     await waitFor(() => expect(api.get('revealRecordings')).toHaveBeenCalledTimes(1))
     expect(api.get('revealAllTxt')).toHaveBeenCalledTimes(1)
     expect(screen.queryByRole('button', { name: EN['remote.stationFiles.save.label'] })).toBeNull()

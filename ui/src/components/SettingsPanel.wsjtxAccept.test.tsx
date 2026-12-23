@@ -78,7 +78,7 @@ async function openFeeds(over: Partial<Settings> = {}): Promise<HTMLElement> {
   stored = over
   render(
     <SettingsPanel
-      target="integrations-feeds"
+      target="wsjtx-udp"
       activeRadioId={0}
       scale={1 as never}
       scaleMode={'auto' as never}
@@ -102,7 +102,7 @@ describe('Accept requests from other computers', () => {
     const accept = await openFeeds()
     expect(accept.getAttribute('aria-checked')).toBe('false')
     expect((accept as HTMLButtonElement).disabled).toBe(true)
-    expect(document.querySelector('#settings-integrations-feeds')?.contains(accept)).toBe(true)
+    expect(document.querySelector('#settings-wsjtx-udp')?.contains(accept)).toBe(true)
     expect(document.querySelector('[data-setting="wsjtxUdpAcceptOtherComputers"]')).toBe(accept)
   })
 
@@ -125,7 +125,7 @@ describe('Accept requests from other computers', () => {
 
   it('is found by search', () => {
     for (const query of ['other computers', 'accept requests', 'another computer']) {
-      expect(searchSettings(query).map((h) => h.section.id)).toContain('integrations-feeds')
+      expect(searchSettings(query).map((h) => h.section.id)).toContain('wsjtx-udp')
     }
   })
 })

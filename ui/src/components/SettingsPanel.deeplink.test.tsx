@@ -112,16 +112,16 @@ afterEach(() => {
 })
 
 describe('a deep link lands where it was pointed', () => {
-  it('opens on Station with no target, exactly as before', async () => {
+  it('opens on You with no target, exactly as before', async () => {
     renderPanel()
     await screen.findByRole('tab', { name: 'You' })
-    expect(selectedTab()).toBe('Station')
+    expect(selectedTab()).toBe('You')
   })
 
   it('opens the tab a section now lives on, not the one it used to', async () => {
-    // `audio` is on Radio; this is the maintainer's own complaint made navigable.
+    // `audio` was on Radio and has a page now; this is the maintainer's own complaint made navigable.
     renderPanel('audio')
-    await waitFor(() => expect(selectedTab()).toBe('Radio'))
+    await waitFor(() => expect(selectedTab()).toBe('Sound'))
   })
 
   it('follows a section that MOVED in the nine-tab split', async () => {
@@ -133,7 +133,7 @@ describe('a deep link lands where it was pointed', () => {
 
   it('scrolls the targeted section into view', async () => {
     renderPanel('audio')
-    await waitFor(() => expect(selectedTab()).toBe('Radio'))
+    await waitFor(() => expect(selectedTab()).toBe('Sound'))
     await waitFor(() => {
       const el = document.getElementById('settings-audio')
       expect(el, 'the Audio fieldset must carry its registry anchor').toBeTruthy()
@@ -161,7 +161,7 @@ describe('a deep link lands where it was pointed', () => {
   it('leaves the Advanced disclosure collapsed when nothing points at it', async () => {
     // The control for the control: the previous test would pass just as well if the group were
     // simply always open, which would put a zero-RF toggle in front of every operator.
-    renderPanel('audio')
+    renderPanel('rig-control')
     await waitFor(() => expect(selectedTab()).toBe('Radio'))
     const toggle = screen.getAllByRole('button').find((b) => b.textContent?.trim() === 'Advanced')
     expect(toggle?.getAttribute('aria-expanded')).toBe('false')
@@ -179,18 +179,18 @@ describe('a pointer written against the old layout still lands', () => {
   it('follows a legacy tab name from the 0.17 consolidation', async () => {
     // "Logbook & QSL" has been dead since 0.17 and is STILL cited in six places in the tree.
     renderPanel('Settings ▸ Logbook & QSL')
-    await waitFor(() => expect(selectedTab()).toBe('Services'))
+    await waitFor(() => expect(selectedTab()).toBe('Uploads and lookups'))
   })
 
-  // Logging & Connectors and Config were removed by the regroup (their sections went to Services
-  // and App). A deep link or a remembered place carrying either old tab id must open the tab that
+  // Logging & Connectors and Config were removed by the regroup (their sections are on
+  // Uploads and lookups, Other programs, Logbook and Nexus itself now). A deep link or a remembered place carrying either old tab id must open the tab that
   // holds their sections now, showing them — never a blank panel.
   for (const [target, tab, shows] of [
-    ['logging', 'Services', 'confirmations'],
-    ['Logging & Connectors', 'Services', 'connections'],
-    ['configurations', 'App', 'configurations'],
-    ['config', 'App', 'data-folder'],
-    ['Config', 'App', 'features'],
+    ['logging', 'Uploads and lookups', 'confirmations'],
+    ['Logging & Connectors', 'Uploads and lookups', 'connections'],
+    ['configurations', 'Nexus itself', 'configurations'],
+    ['config', 'Nexus itself', 'app-updates'],
+    ['Config', 'Nexus itself', 'features'],
   ] as const) {
     it(`opens ${tab} for the removed tab "${target}", with its sections on screen`, async () => {
       renderPanel(target)
@@ -205,6 +205,6 @@ describe('a pointer written against the old layout still lands', () => {
     // behaviour, which is the floor this whole mechanism has to clear.
     renderPanel('Settings ▸ Something That Never Existed')
     await screen.findByRole('tab', { name: 'You' })
-    expect(selectedTab()).toBe('Station')
+    expect(selectedTab()).toBe('You')
   })
 })

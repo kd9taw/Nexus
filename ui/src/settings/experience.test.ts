@@ -79,24 +79,25 @@ describe('the experience answer', () => {
     expect(startsFolded('no-such-section', 'newToHobby')).toBe(false)
   })
 
-  it('never folds Accessibility or Features, for any answer', () => {
+  it('never folds the screen reader, the sounds, Features or what limits a transmission, for any answer', () => {
     for (const level of ['newToHobby', 'newToDigital', 'experienced', undefined] as const) {
-      expect(startsFolded('accessibility', level), `${level}`).toBe(false)
-      expect(startsFolded('features', level), `${level}`).toBe(false)
+      for (const id of ['screen-reader', 'alert-sounds', 'features', 'transmit-limits', 'who-may-transmit', 'power'])
+        expect(startsFolded(id, level), `${id} ${level}`).toBe(false)
     }
-    // Control: their tab's other sections still fold for a new answer.
+    // Control: other sections of the same pages still fold for a new answer.
     expect(startsFolded('theme', 'newToDigital')).toBe(true)
+    expect(startsFolded('amplifier', 'newToDigital')).toBe(true)
   })
 
   it('a target opens its own section and every section it sits in, and no other', () => {
-    // antenna-gain sits inside integrations-feeds (a folded top-level section for a new answer).
-    expect(targetOpens('integrations-feeds', 'antenna-gain')).toBe(true)
-    expect(targetOpens('antenna-gain', 'antenna-gain')).toBe(true)
+    // q65 sits inside weak-signal (a folded top-level section for a new answer).
+    expect(targetOpens('weak-signal', 'q65')).toBe(true)
+    expect(targetOpens('q65', 'q65')).toBe(true)
     expect(targetOpens('rig-control', 'rig-advanced')).toBe(true)
     // Controls: a sibling, a child of the target and no target open nothing.
-    expect(targetOpens('theme', 'antenna-gain')).toBe(false)
-    expect(targetOpens('antenna-gain', 'integrations-feeds')).toBe(false)
-    expect(targetOpens('integrations-feeds', null)).toBe(false)
+    expect(targetOpens('theme', 'q65')).toBe(false)
+    expect(targetOpens('q65', 'weak-signal')).toBe(false)
+    expect(targetOpens('weak-signal', null)).toBe(false)
     // Every nested section opens its whole chain of parents.
     for (const s of SETTINGS_SECTIONS.filter((x) => x.parent)) {
       let up: string | undefined = s.parent

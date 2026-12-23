@@ -1,6 +1,6 @@
 // Settings in real Chrome: `scripts/browser-probe --desktop settings`.
 //
-// THE PROMISE (the redesign's Settings step: eighteen tabs, every deep link lands, a gear on every screen):
+// THE PROMISE (the redesign's Settings step: twenty-three tabs, every deep link lands, a gear on every screen):
 //   1. EVERY SECTION IS REACHABLE. Each section of the registry (src/settings/registry.ts), picked from the panel's
 //      own search, ends with the panel on the tab the registry names and the section's anchor in view in the
 //      panel's scroller, a disclosure on the way opened. The few sections drawn only in a state the probe's stub
@@ -15,13 +15,14 @@
 //      the row's height and Stop TX's place are what they are with the gear taken out (it never pushes the
 //      transmit buttons down): on the Logbook at 1920×1080 in English (room), and on Field Day and POTA at
 //      1366×768 175 % in Russian, where the transmit row is at its tightest.
-//   4. THE TABS FIT IN EVERY LANGUAGE. At 1366×768, in all nine languages, the tab list holds all eighteen tabs in
-//      sight, without scrolling down or sideways; a name too long for the column ends in an ellipsis, its full
-//      words in its tooltip.
+//   4. THE TABS FIT IN EVERY LANGUAGE. At 1366×768, in all nine languages, the tab list never scrolls sideways, and the
+//      page opened with End or Home comes into its sight (the twenty-three rows are taller than the list there, which
+//      scrolls); from 1920×1080 up all of them are in sight. A name too long for the column ends in an ellipsis, its
+//      full words in its tooltip.
 //   6. NO TAB SCROLLS FURTHER THAN IT DID before the Settings frame: each tab's scroll length in screens at the three
 //      sizes is held to probe/settings-baseline.json (recorded on the old one-section-per-row layout), 0.05 of a
 //      screen allowed for rounding. It also RECORDS today's lengths (`SETTINGS_PROBE_OUT`, JSON).
-//   7. NO OPEN SPOTTING NETWORK SWITCH WITHOUT WHAT IT SENDS. On the App tab, from the floor up, as it ships and in use,
+//   7. NO OPEN SPOTTING NETWORK SWITCH WITHOUT WHAT IT SENDS. On Spots and alerts, from the floor up, as it ships and in use,
 //      and in German and Russian: every point of what is sent is in one column, and every switch of the section is
 //      under the last of them in that same column, never at the head of the next one with the points left behind. Its
 //      control: the box that keeps them together, dissolved, must be seen at 1920×1080.
@@ -208,17 +209,18 @@ try {
       await p.evaluate(`document.querySelectorAll('.settings-tabs [role=tab]')[${i}].click(); 1`)
       await sleep(700)
       const m = await p.evaluate(`(() => { const sc = document.querySelector('.settings-scroll'), rail = document.querySelector('.settings-tabs')
-        return { sideways: sc.scrollWidth - sc.clientWidth, railSideways: rail.scrollWidth - rail.clientWidth, screens: Math.round(100 * sc.scrollHeight / sc.clientHeight) / 100 } })()`)
+        return { sideways: sc.scrollWidth - sc.clientWidth, railSideways: rail.scrollWidth - rail.clientWidth, railDown: rail.scrollHeight - rail.clientHeight, screens: Math.round(100 * sc.scrollHeight / sc.clientHeight) / 100 } })()`)
       record.sizes[key][tabs[i]] = m.screens
       const was = BASELINE.screens[key]?.[tabs[i]]
       if (was !== undefined && m.screens > was + 0.05) red(`${key} ${tabs[i]}: scrolls ${m.screens} screens, ${was} before the frame`)
       if (m.sideways > 1) red(`${key} ${tabs[i]}: the panel scrolls sideways by ${m.sideways} px`)
+      if (m.railDown > 1 && size !== FLOOR) red(`${key}: the tab list scrolls ${m.railDown} px down: a tab is out of sight`)
       if (m.railSideways > 1) red(`${key} ${tabs[i]}: the tab rail scrolls sideways by ${m.railSideways} px`)
     }
     await p.close()
   }
 
-  // ── 4. the eighteen tabs in every language ────────────────────────────────────────────────────
+  // ── 4. the twenty-three tabs in every language ────────────────────────────────────────────────────
   for (const locale of LOCALES) {
     const p = await openSettings(SIZES[0], { 'nexus.locale': locale })
     if (!p) continue
@@ -230,8 +232,17 @@ try {
     record[`rail-${locale}`] = m
     if (m.n !== reg.SETTINGS_TABS.length) red(`${locale}: the rail draws ${m.n} tabs, the registry has ${reg.SETTINGS_TABS.length}`)
     if (m.sideways > 1 || m.clipped.length) red(`${locale}: the tab rail overflows (${m.sideways} px; clipped: ${m.clipped.join(', ') || 'none'})`)
-    // All eighteen in sight at 1366×768: the list does not scroll in any language.
-    if (m.down > 1) red(`${locale}: the tab list scrolls ${m.down} px at 1366×768: a tab is out of sight`)
+    // The list may scroll down at 1366×768, so the last page and the first, opened by keyboard, must each come into sight.
+    for (const [key, i] of [['End', reg.SETTINGS_TABS.length - 1], ['Home', 0]]) {
+      const seen = await p.evaluate(`(async () => {
+        const rail = document.querySelector('.settings-tabs')
+        rail.querySelector('[role=tab][aria-selected="true"]').dispatchEvent(new KeyboardEvent('keydown', { key: '${key}', bubbles: true }))
+        await new Promise((r) => setTimeout(r, 400))
+        const b = rail.querySelectorAll('[role=tab]')[${i}], q = b.getBoundingClientRect(), r = rail.getBoundingClientRect()
+        const e = document.elementFromPoint(q.x + q.width / 2, q.y + q.height / 2)
+        return { on: b.getAttribute('aria-selected') === 'true', inSight: q.top >= r.top - 1 && q.bottom <= r.bottom + 1 && !!e && b.contains(e) } })()`)
+      if (!seen.on || !seen.inSight) red(`${locale}: ${key} in the tab list ${seen.on ? 'opened a page whose row is out of sight' : 'did not open the page'} at 1366×768`)
+    }
     await p.close()
   }
 
@@ -261,7 +272,7 @@ try {
       const where = `${size.name} in ${locale}, the network ${osn ? 'in use' : 'off'}`
       const p = await openSettings(size, { 'nexus.locale': locale, ...(osn ? { 'probe.osn': JSON.stringify(osn) } : {}) })
       if (!p) continue
-      await p.evaluate(`document.querySelectorAll('.settings-tabs [role=tab]')[${reg.SETTINGS_TABS.findIndex((t) => t.id === 'app')}].click(); 1`)
+      await p.evaluate(`document.querySelectorAll('.settings-tabs [role=tab]')[${reg.SETTINGS_TABS.findIndex((t) => t.id === 'spots')}].click(); 1`)
       const m = await app.settle(p, CONSENT, 40, 300)
       if (!m) { never(`${where}: the Open Spotting Network section never drew`); await p.close(); continue }
       // Take part and Show scores; in use, Share what my radio decodes (drawn while taking part) and the notices' switch too.

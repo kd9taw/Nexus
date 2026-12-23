@@ -155,13 +155,13 @@ describe('Coming from WSJT-X: the switch JTAlert and GridTracker need', () => {
       within(note()).getByRole('button', { name: EN['settings.group.spotSources'] }),
     )
     expect(onOpenSettings).toHaveBeenCalledTimes(1)
-    expect(onOpenSettings).toHaveBeenCalledWith('integrations-feeds')
+    expect(onOpenSettings).toHaveBeenCalledWith('wsjtx-udp')
     // The guide is a modal; left open, it would sit on top of the section it just opened.
     expect(onClose).toHaveBeenCalledTimes(1)
     // …and the id is a live one. A pointer at a section that no longer resolves fails silently.
-    expect(resolveTarget('integrations-feeds')).toEqual({
-      tab: 'services',
-      section: 'integrations-feeds',
+    expect(resolveTarget('wsjtx-udp')).toEqual({
+      tab: 'programs',
+      section: 'wsjtx-udp',
     })
   })
 

@@ -101,7 +101,7 @@ describe('the help behind the "?"', () => {
     fireEvent.change(screen.getByRole('combobox', { name: 'Find a setting' }), { target: { value: 'mast rests' } })
     fireEvent.pointerDown(document.querySelector('[data-help-hit]')!)
     await waitFor(() => expect(shown(screen.getByText(/wherever your mast rests/))).toBe(true))
-    expect(screen.getByRole('tab', { name: 'Radio' }).getAttribute('aria-selected')).toBe('true')
+    expect(screen.getByRole('tab', { name: 'Antenna and rotator' }).getAttribute('aria-selected')).toBe('true')
   })
 })
 
@@ -132,14 +132,13 @@ describe('the one-line services', () => {
     draw('confirmations')
     await waitFor(() => expect(line('LoTW').getAttribute('aria-expanded')).toBe('true'))
     expect(line('Cloudlog / Wavelog').getAttribute('aria-expanded')).toBe('true')
-    expect(line('N3FJP Integration \\(club master log\\)').getAttribute('aria-expanded')).toBe('false')
     cleanup()
     draw('cw')
     await screen.findByText(PITCH)
     fireEvent.change(screen.getByRole('combobox', { name: 'Find a setting' }), { target: { value: 'gridtracker' } })
-    fireEvent.pointerDown(screen.getAllByRole('button', { name: /^Integrations & Feeds/ })[0])
+    fireEvent.pointerDown(screen.getAllByRole('button', { name: /^WSJT-X and programs/ })[0])
     await waitFor(() => expect(line('WSJT-X').getAttribute('aria-expanded')).toBe('true'))
-    expect(line('LoTW').getAttribute('aria-expanded')).toBe('false')
+    expect(line('N3FJP Integration \\(club master log\\)').getAttribute('aria-expanded')).toBe('false')
   })
 
   it('open for a help text found inside one', async () => {
@@ -158,7 +157,7 @@ describe('the one-line services', () => {
     fireEvent.pointerDown(document.querySelector('[data-help-hit]')!)
     await waitFor(() => expect(shown(screen.getByText(/^for JTAlert/))).toBe(true))
     expect(line('WSJT-X').getAttribute('aria-expanded')).toBe('true')
-    expect(line('LoTW').getAttribute('aria-expanded')).toBe('false')
+    expect(line('N3FJP Integration \\(club master log\\)').getAttribute('aria-expanded')).toBe('false')
   })
 
   it('open for a box a Save finds out of range', async () => {

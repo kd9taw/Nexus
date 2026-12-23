@@ -8,7 +8,7 @@ read straight from your [logbook](logbook-qsl.md); neither needs an account or a
 network.
 
 Awards is an opt-in section, nudged on after your first QSO. Turn it on any time
-in [Settings ▸ App ▸ Features](settings-reference.md#features).
+in [Settings ▸ Nexus itself ▸ Features](settings-reference.md#features).
 
 ![The Official Awards tab: ten award cards — DXCC 61/100, Honor Roll 61/340, Challenge 219/1000, Confirmed 52%, 5-Band DXCC 4/100, WAZ 19/40, WAS 41/50, VUCC 11/100 on 6 m, Sat VUCC 0/100 and IOTA 0/100, each with a progress bar and a line of what is left. Under them the DXCC by band chart from 160 m to 2 m, confirmed over worked, beside a "Confirm for a new one (26)" list where each entity carries a chip for every band it is waiting on.](../img/manual/awards-official.webp)
 
@@ -199,14 +199,14 @@ What's on the board:
 - **Collections and personal bests.**
 
 Some feats read your station power (from
-[Settings ▸ FT8 / FT4](settings-reference.md#ft8-and-ft4)) — set it to
+[Settings ▸ Power and safety](settings-reference.md#amplifier)) — set it to
 unlock the miles-per-watt and QRP feats.
 
 ### Optional weekly streak
 
 Off by default: a gentle **"weeks on the air"** counter (never a daily streak,
 never a penalty for a break). Enable it under Journey in
-[Settings ▸ FT8 / FT4](settings-reference.md#ft8-and-ft4).
+[Settings ▸ FT8 and FT4](settings-reference.md#ft8-and-ft4).
 
 ![The Journey hero card: level badge, XP bar, QSO count and a weeks-on-the-air count, with a Share button at the right.](../img/manual/journey-streak.webp)
 

@@ -246,14 +246,22 @@ beforeEach(() => {
   api.get('getBandPlan').mockImplementation(() => Promise.resolve([]))
   const cards = ['USB Audio CODEC', 'USB Audio Device'].map((name) => ({ name, label: name }))
   api.get('getAudioDevices').mockImplementation(() => Promise.resolve({ input: cards, output: cards }))
-  api.get('getCredentialsStatus').mockImplementation(() => Promise.resolve({}))
+  api.get('getCredentialsStatus').mockImplementation(() => Promise.resolve([]))
   api.get('detectRigs').mockImplementation(() => Promise.resolve([]))
   api.get('appVersion').mockImplementation(() => Promise.resolve('1.18.0'))
 })
 afterEach(cleanup)
 
+/** The page of Settings open, as an operator opens it: the radio and its CAT line on Radio, its sound cards and levels on
+ *  Sound. The form being edited is one, whichever page shows. */
+function onPage(name: 'Radio' | 'Sound') {
+  const tab = screen.getByRole('tab', { name })
+  if (tab.getAttribute('aria-selected') !== 'true') fireEvent.click(tab)
+}
+
 /** The control beside a rig-form label: the select or input inside the same `<label>`. */
 function control(label: string): HTMLInputElement | HTMLSelectElement {
+  onPage(/\((RX|TX)\)$/.test(label) ? 'Sound' : 'Radio')
   const span = screen
     .getAllByText(label)
     .find((n) => n.classList.contains('settings-label') && n.closest('label'))
@@ -301,6 +309,7 @@ async function save() {
 
 /** Click the one Edit button there is — on the card of the radio the form is not editing. */
 async function editTheOtherRadio(name: string) {
+  onPage('Radio')
   fireEvent.click(await screen.findByRole('button', { name: 'Edit' }))
   await screen.findByText((_, el) => el?.classList.contains('radio-card') === true && el.classList.contains('editing') && (el.querySelector('input') as HTMLInputElement | null)?.defaultValue === name)
 }
@@ -311,6 +320,8 @@ describe('each radio keeps its own port, baud and sound card', () => {
     renderPanel()
     await openRadioTab()
     await waitFor(() => expect(shown()).toEqual(held(FT991A)))
+
+    onPage('Radio')
 
     fireEvent.click(screen.getByRole('button', { name: '+ Add radio' }))
     await waitFor(() => expect(station.radios).toHaveLength(2))
@@ -333,6 +344,7 @@ describe('each radio keeps its own port, baud and sound card', () => {
     fireEvent.change(control('Baud'), { target: { value: '19200' } })
 
     vi.mocked(confirmDialog).mockResolvedValueOnce(false)
+    onPage('Radio')
     fireEvent.click(screen.getByRole('button', { name: '+ Add radio' }))
     await waitFor(() => expect(confirmDialog).toHaveBeenCalled())
 
@@ -390,6 +402,7 @@ describe('each radio keeps its own port, baud and sound card', () => {
 
     await editTheOtherRadio('FT-991A')
     expect(shown()).toEqual(held(FT991A))
+    onPage('Radio')
     const remove = screen
       .getAllByRole('button', { name: 'Remove' })
       .find((b) => !(b as HTMLButtonElement).disabled)!
@@ -403,8 +416,12 @@ describe('each radio keeps its own port, baud and sound card', () => {
 })
 
 /** The Audio section's sliders. Tx Power's POSITION is √level (its square-law curve). */
-const txPower = () => screen.getByLabelText('Transmit drive level') as HTMLInputElement
-const rxGain = () => screen.getByLabelText('RX capture gain') as HTMLInputElement
+const onSound = (label: string) => {
+  onPage('Sound')
+  return screen.getByLabelText(label) as HTMLInputElement
+}
+const txPower = () => onSound('Transmit drive level')
+const rxGain = () => onSound('RX capture gain')
 
 /** Move a slider and let go of it, by pointer and by key: every handler the slider has. */
 function move(slider: HTMLInputElement, value: string) {
@@ -551,9 +568,11 @@ describe('Tx Power and RX Gain belong to the radio being edited', () => {
     renderPanel({ txLevel: 0.25 })
     await openRadioTab()
     move(txPower(), '0.3')
+    onPage('Radio')
     fireEvent.click(screen.getByRole('button', { name: '+ Add radio' }))
     await waitFor(() => expect(station.radios).toHaveLength(2))
     await waitFor(() => expect(shown()).toEqual(held(station.radios[1])))
+    onPage('Radio')
     fireEvent.click(
       screen.getAllByRole('button', { name: 'Remove' }).find((b) => !(b as HTMLButtonElement).disabled)!,
     )
@@ -656,6 +675,7 @@ describe('Tx Power and RX Gain belong to the radio being edited', () => {
       renderPanel({ txLevel: 0.25 })
       await openRadioTab()
       move(txPower(), '0.3')
+      onPage('Radio')
       const list = (await screen.findByRole('option', { name: 'Home' })).closest('select')!
       fireEvent.change(list, { target: { value: 'Home' } })
       fireEvent.click(screen.getByRole('button', { name: 'Load' }))
@@ -756,6 +776,7 @@ describe('Tx Power and RX Gain belong to the radio being edited', () => {
     await editTheOtherRadio('FT-991A')
     await setTxLevel(0.81)
     // Test CAT saves the radio being edited first (it cannot test a radio that is not in use).
+    onPage('Radio')
     fireEvent.click(screen.getByRole('button', { name: 'Test CAT' }))
     await waitFor(() => expect(api.get('updateRadioProfile')).toHaveBeenCalled())
     await waitFor(() =>

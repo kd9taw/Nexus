@@ -15,7 +15,7 @@ CAT broker instead, which is **on by default**.
 In FreeDV's rig control settings:
 
 - **Rig control: Hamlib**, model **Hamlib NET rigctl**.
-- **Address:** the one shown in Nexus under **Settings ▸ Radio ▸ Transmit limits & sharing**
+- **Address:** the one shown in Nexus under **Settings ▸ Other programs ▸ Programs that use this radio (rigctld)**
   (`127.0.0.1:4532` unless you changed the sharing port). Leave FreeDV's serial port blank.
 - **PTT: via CAT (Hamlib).** Then FreeDV's key goes through Nexus, and every Nexus transmit guard
   still applies: Enable TX, your licence class and Stop. Nexus's **Other programs may key transmit**
@@ -46,7 +46,7 @@ all use USB there.
 
 ## 3. Hearing only FreeDV
 
-Turn off Nexus's own receive audio while you run FreeDV (**Settings ▸ Radio ▸ Receive audio on this computer ▸ Play receive audio here**),
+Turn off Nexus's own receive audio while you run FreeDV (**Settings ▸ Sound ▸ Receive audio on this computer ▸ Play receive audio here**),
 so you hear FreeDV's decoded speech and not the modem
 signal underneath it.
 
@@ -81,16 +81,16 @@ What happens when you press **Log QSO** in FreeDV:
   services as `MODE=DIGITALVOICE SUBMODE=FREEDV`, the form LoTW counts as phone.
 - The same contact sent twice is one contact.
 - **Only under your own call.** FreeDV sends the station call it is set to. If that is not your
-  station call in Nexus (Settings ▸ Station), the contact is **refused**, never written under the
+  station call in Nexus (Settings ▸ You), the contact is **refused**, never written under the
   wrong call. The reason shows under the switch in Settings, in the Phone screen's FreeDV pane and
   in the connection log. Fix the call in FreeDV and log the contact again.
 - **The start time is the end time.** FreeDV sends one time, the moment you pressed Log QSO, and
   Nexus records exactly that for both. Nexus does not invent a start time.
 - Contacts from FreeDV count for the Needed board's **New mode** as FreeDV, a mode of its own: a
   FreeDV station is a new mode for a country until you log a FreeDV contact with it. (With
-  **Settings ▸ Spots & Alerts ▸ Count new modes by class** on, it counts as phone.)
+  **Settings ▸ Spots and alerts ▸ Count new modes by class** on, it counts as phone.)
 
-The switch, the port and the listener's state are under **Settings ▸ Radio ▸ Transmit limits & sharing ▸ Accept contacts other programs log**.
+The switch, the port and the listener's state are under **Settings ▸ Other programs ▸ Contacts other programs log ▸ Accept contacts other programs log**.
 The port is bound to this computer only, unless
 you turn on **Accept from devices on my network** there. If another program already holds the
 port, the address there is replaced by the reason; pick another port in Nexus and the same one in
@@ -134,7 +134,7 @@ heard. A click on a heard call puts it in the log strip's call field. Nothing in
 keys or tunes by itself.
 
 Listening for heard calls is **off by default**. Turn it on with the pane's **Listen for them**,
-or under **Settings ▸ Radio ▸ Transmit limits & sharing ▸ Calls FreeDV hears**. Nexus then listens
+or under **Settings ▸ Other programs ▸ Contacts other programs log ▸ Calls FreeDV hears**. Nexus then listens
 on FreeDV's default broadcast (`224.0.0.1`, port `7177`) and takes calls only from the FreeDV on
 this computer. Windows may ask once whether Nexus may use the network. If you set FreeDV's
 broadcast address to `127.0.0.1` with port `7177`, Nexus hears it there too.

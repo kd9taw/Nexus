@@ -8,12 +8,12 @@ macros and a type-and-send bar, a continuous-TX latch that lets you type straigh
 transmission the way a teleprinter operator does, and a log strip for the contact when it is
 done. **PSK31 transmits here** — this is not a monitor. It is a ragchew station, not a full
 contest station, though in any contest you pick on
-[Settings ▸ Contesting](settings-reference.md#event) the log strip takes that contest's
+[Settings ▸ Contests](settings-reference.md#event) the log strip takes that contest's
 exchange and flags dupes.
 
 PSK ships enabled — the wizard turns everything on; there is no mode picker to miss it
 in. No goal profile enables it, though, so if you pick one in
-[Settings ▸ App ▸ Features](settings-reference.md#features), switch PSK back on
+[Settings ▸ Nexus itself ▸ Features](settings-reference.md#features), switch PSK back on
 there — or take **Everything (expert)**, which includes it.
 
 ## The tour
@@ -51,7 +51,7 @@ fading text is a real signal that the copy is getting hard. Its head carries:
 - **Arm RX / RX armed** — the decoder. Arming it starts the receiver and nothing else; it
   never keys the rig, and transmit is armed separately by the header's TX latch. It arms
   itself when you open the screen — switch **Start receiving when PSK opens** off in
-  [Settings ▸ Keyboard modes ▸ PSK](settings-reference.md#psk) to arm it by hand instead. If you
+  [Settings ▸ RTTY and PSK ▸ PSK](settings-reference.md#psk) to arm it by hand instead. If you
   turn it off yourself, that choice is remembered for the session rather than fought with
   every time you come back.
 - A **carrier** indicator that shows the AFC offset from where you netted. The AFC is
@@ -120,7 +120,7 @@ key gets, and leaves the key as it was.
 Every send is checked before anything is queued, and a refusal names the reason:
 
 - a macro carrying `{MYCALL}` needs your callsign set in
-  [Settings ▸ Station](settings-reference.md#station); one carrying `{CALL}` needs their
+  [Settings ▸ You](settings-reference.md#you); one carrying `{CALL}` needs their
   call in the dock field,
 - the **TX** latch must be on,
 - the dial must be inside your license privileges,
@@ -198,10 +198,10 @@ sideband, so it has no **Rev** toggle. A contact made on it logs as PSK63.
 - **No auto-sequencer.** The FT and RTTY cockpits can run a QSO for you. PSK does not — you
   drive it.
 - **No dedicated PSK settings beyond the receive default.** There is one option
-  ([Settings ▸ Keyboard modes ▸ PSK](settings-reference.md#psk)): whether the decoder arms itself when
+  ([Settings ▸ RTTY and PSK ▸ PSK](settings-reference.md#psk)): whether the decoder arms itself when
   the screen opens. Everything else is on this screen.
 - **One label in the app still calls PSK receive-only.** The PSK entry in
-  [Settings ▸ App ▸ Features](settings-reference.md#features) ends "click a trace, read
+  [Settings ▸ Nexus itself ▸ Features](settings-reference.md#features) ends "click a trace, read
   the ragchew (receive)". That wording is left over from the phase when the decoder shipped
   ahead of the transmitter. PSK31 and QPSK31 both transmit in 1.10.3 — **Send**, the macros
   and the continuous latch on this screen all key the rig.

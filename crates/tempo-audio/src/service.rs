@@ -1162,7 +1162,7 @@ fn cat_port_conflict(t: &Transport) -> Option<String> {
          and rigctld connects to the rig, so one port cannot be both ends of that chain. If you \
          run your OWN rigctld on :{port} (the NET rigctl station in the manual), it just isn't \
          running yet — start it and try again; Nexus shares a rigctld that is already there. If \
-         you meant Nexus to launch one, give rigctld TCP Port (Settings ▸ Radio ▸ Advanced) a \
+         you meant Nexus to launch one, give rigctld TCP Port (Settings ▸ Other programs) a \
          different, free number.",
         t.rig_addr
     ))
@@ -3356,8 +3356,8 @@ fn build_wsjtx_server(
     if targets.is_empty() {
         return Err(format!(
             "not sending to GridTracker or JTAlert: \"{}\" is not an address to send to. Enter \
-             it as address:port, such as 127.0.0.1:2237, in Settings ▸ Services ▸ Integrations \
-             & Feeds",
+             it as address:port, such as 127.0.0.1:2237, in Settings ▸ Other \
+             programs",
             addr.trim()
         ));
     }
@@ -23016,7 +23016,7 @@ impl RadioLoop {
                     // And to the diagnostic log: a Windows build has no console, so stderr
                     // alone never told the operator that a period's decode was lost.
                     tempo_core::applog::warn("decode", &dropped);
-                    // And to the decoder readout (Settings ▸ FT8 / FT4 ▸ Decoder): display only.
+                    // And to the decoder readout (Settings ▸ FT8 and FT4 ▸ Decoder): display only.
                     eng.note_dropped_decode();
                     // ⭐ BUILD THIS OVER WITH THE ENGINE MUTEX RELEASED.
                     //
@@ -26795,8 +26795,7 @@ fn omnirig_start_failed(t: &Transport, e: &std::io::Error) -> String {
     if e.kind() == std::io::ErrorKind::AddrInUse {
         return format!(
             "Nexus could not start its OmniRig link: something is already using TCP port {} \
-             on this PC. Give this radio a different rigctld TCP Port (Settings ▸ Radio ▸ \
-             Advanced), or close whatever holds that one.",
+             on this PC. Give this radio a different rigctld TCP Port (Settings ▸ Other programs), or close whatever holds that one.",
             t.rigctld_port
         );
     }

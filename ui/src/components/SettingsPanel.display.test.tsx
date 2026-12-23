@@ -123,21 +123,21 @@ const sectionNamed = async (legendKey: keyof typeof EN) => {
 const rowLabels = (s: HTMLElement) =>
   Array.from(s.querySelectorAll('.settings-label')).map((n) => n.textContent)
 
-describe('Settings ▸ Appearance: the Display sections', () => {
-  it('lists Workspace, Theme, Colours, Decode highlighting, Waterfall & scopes and Map & globe first, in that order', async () => {
+describe('Settings ▸ Look, and Maps and waterfall: the Display sections', () => {
+  it('lists Workspace, Theme, Colours and Decode highlighting on Look, in that order, and the maps on a page of their own', async () => {
+    const legends = () => Array.from(document.querySelectorAll('.settings-section > legend')).map((l) => l.textContent)
     renderPanel()
-    await sectionNamed('settings.mapGlobe.legend')
-    const legends = Array.from(document.querySelectorAll('fieldset.settings-section > legend')).map((l) => l.textContent)
-    expect(legends.slice(0, 6)).toEqual([
+    await sectionNamed('settings.theme.legend')
+    expect(legends().slice(0, 4)).toEqual([
       EN['settings.workspace.legend'],
       EN['settings.theme.legend'],
       EN['settings.colours.legend'],
       EN['signals.list.label'],
-      EN['settings.waterfallScopes.legend'],
-      EN['settings.mapGlobe.legend'],
     ])
-    // Performance is on the App tab now, not here.
-    expect(legends).not.toContain(EN['settings.performance.legend'])
+    cleanup()
+    renderPanel({ target: 'map-globe' })
+    await sectionNamed('settings.mapGlobe.legend')
+    expect(legends()).toEqual([EN['settings.waterfallScopes.legend'], EN['settings.mapGlobe.legend']])
   })
 
   it('Theme holds the theme cards, then High contrast, Night and Field mode', async () => {
@@ -180,7 +180,7 @@ describe('Settings ▸ Appearance: the Display sections', () => {
   })
 
   it('Waterfall & scopes holds both palette pickers, on the same keys the cockpit pickers write', async () => {
-    renderPanel()
+    renderPanel({ target: 'waterfall-scopes' })
     const s = await sectionNamed('settings.waterfallScopes.legend')
     expect(s.id).toBe('settings-waterfall-scopes')
     const shared = within(s).getByRole('combobox', { name: EN['settings.waterfallScopes.shared.label'] }) as HTMLSelectElement
@@ -212,13 +212,14 @@ describe('Settings ▸ Appearance: the Display sections', () => {
   })
 
   it('Map & globe holds the Logbook globe switch', async () => {
-    renderPanel()
+    renderPanel({ target: 'map-globe' })
     const s = await sectionNamed('settings.mapGlobe.legend')
     expect(s.id).toBe('settings-map-globe')
     const box = within(s).getByRole('checkbox', { name: EN['settings.workspace.logbookGlobe.aria'] }) as HTMLInputElement
     expect(box.checked).toBe(true)
     fireEvent.click(box)
     expect(localStorage.getItem(LOGBOOK_GLOBE_KEY)).toBe('off')
+    fireEvent.click(screen.getByRole('tab', { name: EN['settings.tabs.appearance'] }))
     const w = await sectionNamed('settings.workspace.legend')
     expect(rowLabels(w)).not.toContain(EN['settings.workspace.logbookGlobe.label'])
   })

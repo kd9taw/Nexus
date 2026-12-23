@@ -148,7 +148,7 @@ beforeEach(() => {
   api.get('getSerialPortsDetailed').mockImplementation(() => Promise.resolve([]))
   api.get('getBandPlan').mockImplementation(() => Promise.resolve([]))
   api.get('getAudioDevices').mockImplementation(() => Promise.resolve({ input: [], output: [] }))
-  api.get('getCredentialsStatus').mockImplementation(() => Promise.resolve({}))
+  api.get('getCredentialsStatus').mockImplementation(() => Promise.resolve([]))
   api.get('detectRigs').mockImplementation(() => Promise.resolve([]))
   api.get('appVersion').mockImplementation(() => Promise.resolve('0.17.12'))
   api.get('getSettings').mockImplementation(() => Promise.resolve(twoRadioSettings()))
@@ -250,7 +250,7 @@ describe('a refused save says why, in Test CAT and Auto-test too', () => {
   const refusal =
     "TCP port 4533 is IC-9700's Network Address (127.0.0.1:4533), and FTDX10's rigctld TCP Port " +
     "is 4533 too: IC-9700 and FTDX10 could each read and command the other's radio. Give FTDX10 " +
-    'a different rigctld TCP Port (Settings ▸ Radio ▸ Advanced).'
+    'a different rigctld TCP Port (Settings ▸ Other programs).'
   const shown = () => document.querySelector('.settings-cat-test .cat-result')?.textContent
 
   it('Test CAT shows the refusal of the radio it saved', async () => {

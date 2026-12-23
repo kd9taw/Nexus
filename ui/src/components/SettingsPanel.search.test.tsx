@@ -123,7 +123,7 @@ describe('the operator can find a setting by the words they would use', () => {
     // The first hit is the section; the ones after it are words inside its help.
     const [hit] = await screen.findAllByRole('button', { name: /Audio/ })
     fireEvent.pointerDown(hit)
-    await waitFor(() => expect(selectedTab()).toBe('Radio'))
+    await waitFor(() => expect(selectedTab()).toBe('Sound'))
   })
 
   it('EXPANDS a collapsed disclosure it lands in — the issue #62 case, end to end', async () => {

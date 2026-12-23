@@ -1,6 +1,6 @@
 //! The operator's watch list, as the station holds it — for the Needed board.
 //!
-//! The list is the DESKTOP's: Settings ▸ Spots & Alerts edits it and keeps it in ui-state.json
+//! The list is the DESKTOP's: Settings ▸ Spots and alerts edits it and keeps it in ui-state.json
 //! (`nexus.watchlist`, a blob this side deliberately never parses). The Needed board puts every
 //! heard station it names at the top, even one nothing else needs (operator 2026-09-24: "watched
 //! counts as needed"), a Remote browser is served the board the station computes, and the station
