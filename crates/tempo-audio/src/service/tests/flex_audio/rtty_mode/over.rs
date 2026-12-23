@@ -923,3 +923,5 @@ fn in_random_orders_every_signal_lands_where_it_is_judged_b() {
 fn in_random_orders_every_signal_lands_where_it_is_judged_c() {
     random_orders(3);
 }
+
+mod waits;

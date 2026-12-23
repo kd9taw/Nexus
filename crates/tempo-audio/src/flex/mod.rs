@@ -118,7 +118,7 @@ mod tests;
 use std::net::{SocketAddr, TcpListener, ToSocketAddrs, UdpSocket};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::RecvTimeoutError;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -772,8 +772,8 @@ impl FlexDaemon {
     }
 
     /// Sound-card RTTY runs in the radio's own RTTY mode on `tones`, or not (`None`), and whether
-    /// the loop commands a mode other than RTTY (`leaving`). While it does, every key waits for the
-    /// radio to report that mode, those tones and that frequency ([`shim::rtty_refuses_key`]).
+    /// the loop commands a mode other than RTTY (`leaving`). While it does, no key goes out until
+    /// the radio reports that mode, those tones and that frequency ([`shim::rtty_refuses_key`]).
     /// Said by the radio loop every tick, and again at each key.
     pub fn set_rtty_tones(&self, tones: Option<RttyTones>, leaving: bool) {
         let pair = |t: Option<RttyTones>| t.map(|t| (t.mark, t.shift));
@@ -795,8 +795,25 @@ impl FlexDaemon {
         })
     }
 
-    /// Why a key from the RTTY section would be held back now, in [`shim::rtty_refuses_key`]'s words
-    /// and without its wait. `None` once nothing holds it back, or in no such mode.
+    /// Has the radio yet to report what a key must wait for ([`shim::rtty_key_not_yet`])? `false`
+    /// once the session has ended: the key is then refused for that.
+    pub(crate) fn rtty_key_not_yet(&self) -> bool {
+        self.conn()
+            .read(|s| s.phase == Phase::Ready && shim::rtty_key_not_yet(s, &self.state))
+    }
+
+    /// Sound-card RTTY runs in the radio's own RTTY mode, or has just left it.
+    pub(crate) fn rtty_in_play(&self) -> bool {
+        lock(&self.state.rtty).is_some() || self.state.rtty_given.load(Ordering::Relaxed)
+    }
+
+    /// This session, to tell it from one that has replaced it ([`Weak::ptr_eq`]).
+    pub(crate) fn session_mark(&self) -> Weak<Connection> {
+        self.conn.as_ref().map(Arc::downgrade).unwrap_or_default()
+    }
+
+    /// Why a key from the RTTY section would be held back now, in [`shim::rtty_refuses_key`]'s
+    /// words. `None` once nothing holds it back, or in no such mode.
     pub fn rtty_held_back(&self) -> Option<String> {
         let want = (*lock(&self.state.rtty))?;
         self.conn()

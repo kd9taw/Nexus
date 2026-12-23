@@ -153,9 +153,10 @@ use super::{effective_mode, routing_view, ClientState, COMMANDED_FOR};
 /// and its width, the levels and the noise switches.
 pub(crate) const REQUEST_TIMEOUT: Duration = Duration::from_millis(500);
 
-/// How long a key in the radio's own RTTY mode waits for the radio to report the mode, mark and
-/// shift just written, before it is refused.
-const RTTY_REPORT_WAIT: Duration = Duration::from_millis(300);
+/// How long the radio loop holds back a key in the radio's own RTTY mode for the radio to report the
+/// mode, mark, shift and frequency just written ([`rtty_key_not_yet`]), before it lets the key be
+/// refused.
+pub(crate) const RTTY_REPORT_WAIT: Duration = Duration::from_millis(300);
 
 /// How long before an RTTY mark and shift the radio has not reported are written again.
 const RTTY_RETRY: Duration = Duration::from_secs(2);
@@ -653,30 +654,46 @@ pub(crate) fn settle_rtty_tones(conn: &Connection, state: &ClientState) {
     }
 }
 
+/// Does the radio still report the RTTY mode Nexus put its slice in, though Nexus has commanded
+/// another mode since?
+fn rtty_not_left(snap: &Snapshot, state: &ClientState) -> bool {
+    if !state.rtty_given.load(Ordering::Relaxed) || !state.rtty_leaving.load(Ordering::Relaxed) {
+        return false;
+    }
+    let still = matches!(snap.model.tx_slices()[..], [n]
+        if snap.model.slices[&n].mode.as_deref() == Some("RTTY"));
+    if !still {
+        state.rtty_given.store(false, Ordering::Relaxed);
+    }
+    still
+}
+
+/// Has the radio yet to report what Nexus wrote for sound-card RTTY in the radio's own RTTY mode,
+/// or that it left that mode? The radio loop asks on every pass before anything may key, and holds
+/// the key back meanwhile ([`RTTY_REPORT_WAIT`]).
+///
+/// ⛔ THE WAIT IS THE LOOP'S, NEVER THE KEY'S. A key that waited here went out when the report came,
+/// though Stop TX had been pressed meanwhile: the loop looks at Stop before it asks for a key, and
+/// not again until the key is answered.
+pub(crate) fn rtty_key_not_yet(snap: &Snapshot, state: &ClientState) -> bool {
+    match *lock(&state.rtty) {
+        Some(want) => {
+            rtty_unreported(snap, want).is_some() || state.rtty_owed.load(Ordering::Relaxed)
+        }
+        None => rtty_not_left(snap, state),
+    }
+}
+
 /// Why nothing may key as the radio stands, for sound-card RTTY in the radio's own RTTY mode or
-/// just after it (module header). What has just been written gets a moment to be reported.
+/// just after it (module header). Answers at once ([`rtty_key_not_yet`]).
 pub(crate) fn rtty_refuses_key(conn: &Connection, state: &ClientState) -> Option<String> {
     let wanted = *lock(&state.rtty);
-    let Some(want) = wanted else {
-        // Nexus put the slice in RTTY and has since commanded another mode.
-        if !state.rtty_given.load(Ordering::Relaxed) || !state.rtty_leaving.load(Ordering::Relaxed)
-        {
-            return None;
-        }
-        let left = conn.wait_until(RTTY_REPORT_WAIT, |s| {
-            !matches!(s.model.tx_slices()[..], [n]
-                if s.model.slices[&n].mode.as_deref() == Some("RTTY"))
-        });
-        if left {
-            state.rtty_given.store(false, Ordering::Relaxed);
-            return None;
-        }
-        return Some(
-            "not keying: the radio still reports its RTTY mode, which Nexus has left".to_string(),
-        );
-    };
-    conn.wait_until(RTTY_REPORT_WAIT, |s| rtty_unreported(s, want).is_none());
-    rtty_held_back(&conn.snapshot(), state, want)
+    conn.read(|snap| match wanted {
+        Some(want) => rtty_held_back(snap, state, want),
+        None => rtty_not_left(snap, state).then(|| {
+            "not keying: the radio still reports its RTTY mode, which Nexus has left".to_string()
+        }),
+    })
 }
 
 /// Why no RTTY key may go out as the radio stands in `snap`, while `want` is what it must report.

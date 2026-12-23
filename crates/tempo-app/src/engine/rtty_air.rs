@@ -146,6 +146,14 @@ impl Engine {
         })
     }
 
+    /// The frequency a key about to go out from the RTTY section in the radio's own RTTY mode is
+    /// judged at, Hz. `None` in any other mode, and while an over is still held: what is read then
+    /// is that over's.
+    pub fn rtty_next_key_hz(&self) -> Option<u64> {
+        let free = self.settings.rtty_run.held.is_none();
+        free.then(|| self.rtty_radio_tones())?.map(|t| t.3)
+    }
+
     /// The tone of Nexus's own Tune carrier: [`TUNE_TONE_HZ`], but the mark in the radio's own
     /// RTTY mode, whose transmit filter passes little else; that puts the carrier where the
     /// section's gate judges the mark.
