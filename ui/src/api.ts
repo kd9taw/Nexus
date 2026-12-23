@@ -94,7 +94,7 @@ import type { SliceIntent } from './types'
 import type { FieldDayQso } from './types'
 import type { AnswerTo, LogQuestion } from './features/logAnswers'
 import type { LogColumnsSaved } from './features/logColumns'
-import type { SavedLogFilter } from './features/logFilter'
+import type { MyCall, SavedLogFilter } from './features/logFilter'
 import type { LogQuery } from './features/logQuery'
 import type { DecoderScreen } from './features/decoderScreens'
 import type { StreetPack } from './features/streetPack'
@@ -3307,17 +3307,20 @@ export async function getClusterNodes(): Promise<import('./types').ClusterNodes>
 }
 
 /** Export the general logbook as ADIF or CSV text. Optional `from`/`to` are UTC
- *  "YYYY-MM-DD" dates bounding the QSO time inclusively (#98); empty/absent = all. */
+ *  "YYYY-MM-DD" dates bounding the QSO time inclusively (#98); empty/absent = all. `madeAs` (#679):
+ *  only the contacts in that range made under one call of yours, or that record none. */
 export async function exportGeneralLog(
   format: 'adif' | 'csv',
   from?: string,
   to?: string,
   otherLogger = false,
+  madeAs?: MyCall,
 ): Promise<LogExport> {
   return invoke<LogExport>('export_general_log', {
     format,
     from: from || null,
     to: to || null,
+    madeAs: madeAs ?? null,
     otherLogger,
   })
 }

@@ -44,7 +44,7 @@ use std::collections::{HashMap, HashSet};
 
 /// The Logbook's field filters — what SQL answers, and what it leaves to the caller.
 pub mod filter;
-pub use filter::{AwardNeed, LogFilter, PathFilter, QslFilter, QslState, SentState};
+pub use filter::{AwardNeed, LogFilter, MyCall, PathFilter, QslFilter, QslState, SentState};
 
 // ── JavaScript's string semantics ──────────────────────────────────────────────────────────────
 
@@ -312,6 +312,9 @@ pub enum SortKey {
     /// Transmit power, by value.
     Power,
     Operator,
+    /// The call the contact was made under ([`super::worked_under`]).
+    #[serde(rename = "myCall")]
+    MyCall,
     /// ADIF `CQZ`, `ITUZ`, `CONT` and `DISTANCE`, passthrough; the zones and the distance by value.
     Cqz,
     Ituz,
@@ -415,6 +418,7 @@ impl SortKey {
             SortKey::Qth => (&["qth"], None),
             SortKey::Power => (&["tx_power"], None),
             SortKey::Operator => (&["operator"], None),
+            SortKey::MyCall => (&["station_callsign", "operator"], None),
             SortKey::Cqz => (&[], Some("CQZ")),
             SortKey::Ituz => (&[], Some("ITUZ")),
             SortKey::Cont => (&[], Some("CONT")),
@@ -741,6 +745,7 @@ fn sort_val(r: &QsoRecord, k: SortKey, entity: Option<&str>, park: Option<&str>)
         SortKey::Qth => text_or_empty(r.qth.as_deref()),
         SortKey::Power => num_or_empty(r.tx_power),
         SortKey::Operator => text_or_empty(r.operator.as_deref()),
+        SortKey::MyCall => text_or_empty(super::worked_under(r).as_deref()),
         SortKey::Cqz => extra_num(r, "CQZ"),
         SortKey::Ituz => extra_num(r, "ITUZ"),
         SortKey::Cont => text_or_empty(extra_tag(r, "CONT")),
@@ -1398,6 +1403,60 @@ impl LogFold for BandsInLog {
 
     fn finish(self) -> Vec<String> {
         self.bands
+    }
+}
+
+/// The calls a log was made under (`myCalls`), each once with its contacts and in alphabetical
+/// order, and how many contacts record none. The counts add up to the contacts counted.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MyCallCounts {
+    pub calls: Vec<LabelCount>,
+    pub none: usize,
+}
+
+/// Counts [`MyCallCounts`], over the whole log or between two instants (UTC seconds, `from`
+/// inclusive and `to` exclusive, as [`LogFilter`]'s).
+#[derive(Debug)]
+pub struct MyCalls {
+    from: Option<u64>,
+    to: Option<u64>,
+    calls: std::collections::BTreeMap<String, usize>,
+    none: usize,
+}
+
+impl MyCalls {
+    pub fn new(from: Option<u64>, to: Option<u64>) -> Self {
+        Self {
+            from,
+            to,
+            calls: std::collections::BTreeMap::new(),
+            none: 0,
+        }
+    }
+}
+
+impl LogFold for MyCalls {
+    type Answer = MyCallCounts;
+
+    fn add(&mut self, r: &QsoRecord) {
+        if self.from.is_some_and(|f| r.when_unix < f) || self.to.is_some_and(|t| r.when_unix >= t) {
+            return;
+        }
+        match super::worked_under(r) {
+            Some(call) => *self.calls.entry(call).or_default() += 1,
+            None => self.none += 1,
+        }
+    }
+
+    fn finish(self) -> MyCallCounts {
+        MyCallCounts {
+            calls: self
+                .calls
+                .into_iter()
+                .map(|(label, count)| LabelCount { label, count })
+                .collect(),
+            none: self.none,
+        }
     }
 }
 
