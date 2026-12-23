@@ -1,4 +1,4 @@
-// ONE SERVICE OR PROGRAM, ONE LINE in Settings (Uploads and lookups, Other programs): its name, a light and its state in words, opening to its
+// ONE SERVICE OR PROGRAM, ONE LINE in Settings: its name, a light and its state in words, opening to its
 // settings. The name is the heading the page already draws (a card's title, a section's legend); this draws the rest
 // of the line and holds the settings under it.
 //
