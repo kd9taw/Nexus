@@ -492,12 +492,14 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         controls behind the ⚙ and reached by keyboard, a changed one marked on it; and Phone's keyed
                         meters overlap nowhere there or at 1280×720 (controls that must be caught)
                         (ui/probe/scopehead-probe.mjs; it builds nothing)
-  --desktop stripalarm  Phone's transmit strip in the real app at Text size Normal, Large and Larger, in all nine
-                        languages, from 780×438 to 2560×1440, with no transmitter alarm, one and two, at rest and keyed at
-                        a kilowatt: an alarm's words never have less than an equal share of the line, the transmit
-                        frequency and VOX ON stay wherever that share would show them, the meters show whole columns
-                        and overlap nowhere, a column scrolled out is reached by keyboard, and no control moves;
-                        three planted controls it must catch
+  --desktop stripalarm  Phone's transmit strip in the real app in EVERY state it has: four radios × VOX × split × no
+                        alarm, one and two × at rest and keyed at a kilowatt, at Text size Normal, Large and Larger, in
+                        English from 780×438 to 1920×1080 and in French and German at 1366×768: SWR and ALC
+                        whole and on top in every one, what does not fit gone whole and in the strip's order, nothing
+                        drawn over anything, nothing that scrolls, an alarm's words never under an equal share of the
+                        line, no control moved, and the same line keyed or not. Then every way SWR once left the
+                        screen, and five planted controls it must catch. STRIPALARM_LONG=1 walks nine languages at
+                        nine windows to 3440×1440
                         (ui/probe/stripalarm-probe.mjs; it builds nothing)
   --desktop wfpopout     FT's waterfall popped out in the real app (Roster and Classic), at 3840×2160 and 1920×1080:
                         on the factory board it leaves the head and the board takes the room; closed and ticked back
@@ -821,8 +823,8 @@ DESKTOP_ALL=(shell1 shell2 stopvisible1 stopvisible2 radioframestage menustop1 m
 # spaceptt (2026-12-22) joined list 11, the lightest at 1579 s, at one local run's time (about a minute and a half).
 # potastay (2026-12-22) joined list 11, the lightest at 1579 s, at one local run's time (about a minute and a half).
 # owntag (2026-12-22) joined list 8, by then the lightest at 1581 s, at one local run's time (about four and a half minutes).
-# stripalarm (2026-12-22) joined list 11, the other one at 1579 s, at one local run's time (about ten minutes); scopehead lost its
-# alarm rows to it.
+# stripalarm (2026-12-22) joined list 11, the other one at 1579 s, at one local run's time (about two minutes);
+# scopehead lost its alarm rows to it.
 DESKTOP_SHARDS=(
   "radioframestage sstvlayout seamdrag besttimes rotor"
   "menustop1 rttyfit neededrows freestage jtty"

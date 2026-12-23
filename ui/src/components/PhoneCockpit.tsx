@@ -12,7 +12,7 @@
 // name and the rig's own group plates (DSP, NR, AGC, BW, REC, SPLIT) are invariant tokens
 // and stay in the code.
 import { localizeRefusal } from '../radioRefusal'
-import { Fragment, useEffect, useMemo, useState, useRef, type ReactNode } from 'react'
+import { Fragment, useEffect, useMemo, useState, useRef, type CSSProperties, type ReactNode } from 'react'
 import { dismissTuneNote, useTuneNote } from '../features/yaesuTuneNote'
 import { BOX_IDS, PHONE_PANEL_IDS, PHONE_PANELS, boxEntries, isBoxId, type BoxId, type PhonePanelId, type PanelLayoutApi } from '../features/panelState'
 import { isStockPlacement, regionGroups, type PaneDrop } from '../features/panelPlace'
@@ -3596,8 +3596,12 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
             WHEN CAT REPORTS ONE and the last commanded value otherwise, and the snapshot
             does not say which it is — so neither mark would be supportable. The measured
             watts beside it are evidence of their own and need none. */}
-        {lastPoW.current != null && (
-          <span className="ph-txc-sub">{t('phone.tx.lastOver', { watts: Math.round(lastPoW.current) })}</span>
+        {(lastPoW.current != null || framed) && (
+          // The digits short of a kilowatt's four, and before the first over the whole of it unseen: the strip keeps its room
+          // (radioScreen.css), so neither a reading nor the first key moves anything.
+          <span className="ph-txc-sub" style={{ '--digits-short': Math.max(0, 4 - String(Math.round(lastPoW.current ?? 0)).length), visibility: lastPoW.current == null ? 'hidden' : undefined } as CSSProperties}>
+            {t('phone.tx.lastOver', { watts: Math.round(lastPoW.current ?? 0) })}
+          </span>
         )}
       </span>
       {/* ⚠️ VOX IS A SAFETY LINE, not a status one, and it belongs on the contract because
@@ -3611,8 +3615,9 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
           seven owners, and a second wording here could disagree with the one that really
           holds the rig. Absent when nobody does: an idle transmitter is not news. */}
       {snap.radio.txBusyReason && (
-        <span className="ph-txc-cell ph-txc-busy" data-txc="busy" title={snap.radio.txBusyReason}>
-          {snap.radio.txBusyReason}
+        <span className="ph-txc-cell ph-txc-busy" data-txc="busy" data-fit-floor="" title={snap.radio.txBusyReason}>
+          {/* Who holds it, then what to do about it: each is drawn whole or not at all (radioScreen.css). */}
+          {snap.radio.txBusyReason.split(/(?= — )/).map((words) => <span key={words} className="ph-txc-busy-words">{words}</span>)}
         </span>
       )}
     </div>

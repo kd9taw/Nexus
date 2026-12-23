@@ -637,6 +637,7 @@ export function TxMeters({
         <div
           key={r.key}
           className={`ph-txmeter${slider ? ' settable' : ''}${hasCtl ? ' has-ctl' : ''}`}
+          data-meter={strip ? r.key : undefined}
           title={slider ? t('meters.tx.comp.level.title', { level: levelPct }) : r.title}
         >
           <span className="ph-txmeter-label">{r.label}</span>

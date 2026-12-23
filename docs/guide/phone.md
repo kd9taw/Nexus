@@ -238,6 +238,13 @@ Left to right:
 - **TX▸** is what goes out when you key: the frequency, the mode, the split and the XIT offset. A green **✓rig** after a value means the radio confirmed it; an amber **⌁cmd** means it is what Nexus last commanded and the radio does not report it back. With no transmit frequency reported the strip says so and does not print your receive dial in its place.
 - **SWR, ALC, PO, COMP** (and **TEMP**, the finals' temperature, where the radio reports it) read on transmit, and the last over's readings stay after you unkey, dimmed, so you can look at what your drive did without watching a meter while you talk. On an FT-991A, FT-710 or FTDX10 the ALC bar is the radio's own, and its colours follow the radio's ALC zone, which ends at half scale: amber from 40 %, red from 48 %.
 
+Where the line cannot hold all of that (a laptop, a larger **Text size**, a transmitter alarm), what does not fit
+leaves it whole, one thing at a time, in this order: the power and last-over reading, XIT, the split offset, the mode,
+the length of the little bars, TEMP, PO with COMP and its buttons, the transmit frequency, and last the **VOX ON** word.
+SWR and ALC never leave it, and neither do the buttons, **VOX**, **SPLIT** or an alarm's words. Keying moves nothing on
+the line. Who holds the transmitter (your PTT, Tune, the voice keyer, a program on TCI) is written there only where
+there is room to spare, on a very wide window. On any other, hover **TX On** at the station's own computer to read it. Widen the window, or open the large meters, to see the rest.
+
 The button at the strip's right end opens **TX Meters, large**, a panel with the same
 readings at a size you can read from across the room. To draw the meters as needles with a peak mark, pick **Needle**
 under TX meters in [Settings ▸ Appearance ▸ Workspace](settings-reference.md#workspace).

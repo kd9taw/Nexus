@@ -302,12 +302,15 @@ describe('beside Phone’s meters and readout, the cell makes room for an alarm�
 
   const share = () => document.querySelector('.cockpit-txstrip-share')!
 
-  it('on a laptop its words share the line with one box, the readout and the meters, and stand after VOX and Split, which they so cannot move', () => {
-    const { el, order } = strip('md', [alarm(1, 'High SWR', AT)])
-    expect(order).toEqual(['cockpit-txstrip-extras', 'ch-txalarm', 'cockpit-txstrip-share'])
-    expect([...share().children].map((c) => c.textContent), 'the frequency stays, beside the meters').toEqual(['14.285', 'PO'])
-    expect(el.style.getPropertyValue('--txstrip-alarm-floor'), 'its own floor').toBe('')
-    expect(share().classList.contains('cockpit-txstrip-share-alarm')).toBe(true)
+  it('at every width its words share the line with one box, the readout and the meters, and stand after VOX and Split, which they so cannot move', () => {
+    for (const tier of ['sm', 'md', 'lg', 'xl']) {
+      const { el, order } = strip(tier, [alarm(1, 'High SWR', AT)])
+      expect(order, tier).toEqual(['cockpit-txstrip-extras', 'ch-txalarm', 'cockpit-txstrip-share'])
+      expect([...share().children].map((c) => c.textContent), 'the frequency stands beside the meters').toEqual(['14.285', 'PO'])
+      expect(el.style.getPropertyValue('--txstrip-alarm-floor'), 'its own floor').toBe('')
+      expect(share().classList.contains('cockpit-txstrip-share-alarm')).toBe(true)
+      cleanup()
+    }
   })
 
   it('…and keeps its room on a screen that does not say whether an alarm is up', () => {
@@ -323,26 +326,6 @@ describe('beside Phone’s meters and readout, the cell makes room for an alarm�
     expect(el.style.getPropertyValue('--txstrip-alarm-grow')).toBe('0')
     expect(el.style.getPropertyValue('--txstrip-alarm-floor')).toBe('0px')
     expect(share().classList.contains('cockpit-txstrip-share-alarm')).toBe(false)
-  })
-
-  it('…and a wider window with larger text is a laptop’s line too: the words grew, the line did not', () => {
-    const html = document.documentElement
-    html.style.fontSize = '20px'
-    html.style.setProperty('--vw-eff', '1920px')
-    expect(strip('lg', [alarm(1, 'High SWR', AT)]).order).toEqual(['cockpit-txstrip-extras', 'ch-txalarm', 'cockpit-txstrip-share'])
-    cleanup()
-    html.style.setProperty('--vw-eff', '2000px')
-    expect(strip('lg', [alarm(1, 'High SWR', AT)]).order[0]).toBe('ch-txalarm')
-    html.removeAttribute('style')
-  })
-
-  it('from 1600 px its share never changes, and it stands beside the TX state as on every screen', () => {
-    for (const alarms of [undefined, [alarm(1, 'High SWR', AT)]]) {
-      const { el, order } = strip('lg', alarms)
-      expect(order[0]).toBe('ch-txalarm')
-      expect(el.getAttribute('style') ?? '').not.toContain('--txstrip-alarm')
-      cleanup()
-    }
   })
 
   it('a critical status item counts as an alarm, as the cell shows it', () => {

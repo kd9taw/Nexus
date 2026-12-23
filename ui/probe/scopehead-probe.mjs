@@ -31,7 +31,8 @@
 // sweeps part of the band, CW's filter note and the way to an Icom's own scope.
 //
 // THE KEYED METERS OF PHONE'S STRIP (1366×768 and 1280×720, all nine languages, a kilowatt's readings). SWR's reading
-// was drawn over PO, and ALC's over COMP, where the strip's meters cell was narrower than its three columns. Checked:
+// was drawn over PO, and ALC's over COMP, where the strip's meters cell was narrower than its three columns. What does not fit
+// leaves the line whole now, SWR and ALC never (stripalarm-probe walks that). Checked:
 //   (h) no name, reading or button of the meters overlaps another or is cut, none stands outside the cell or under the
 //       control after it, and TX On, Tune and Stop TX stand where they stand with nothing keyed (1366×768).
 // THE ROW'S IDLE ROOM (1366×768, all nine languages):
@@ -314,7 +315,7 @@ for (const locale of LOCALES) for (const row of ROWS) jobs.push(async () => {
 const pool = async (list) => { let i = 0; await Promise.all(Array.from({ length: 4 }, async () => { while (i < list.length) await list[i++]() })) }
 await pool(jobs)
 const meterReds = (m) => [
-  ...(m.n < 10 ? [`${m.n} names and readings; five meters have ten`] : []),
+  ...(m.n < 4 ? [`${m.n} names and readings; SWR and ALC have four`] : []),
   ...m.overlaps.map((o) => `overlap ${o}`),
   ...(m.cut.length ? [`cut: ${m.cut.join(' · ')}`] : []),
   ...(m.outside.length ? [`outside the meters' cell: ${m.outside.join(' · ')}`] : []),
@@ -357,7 +358,7 @@ const control = async (what, size, route, style, stored, reads) => {
 }
 await control('the row’s shortening parts at their full width', FLOOR, 'cw', '.radio-scope-cell .ph-scope-head > *, .radio-scope-cell .ph-scope-head > .ph-scope-palette > *{flex:none!important;max-width:none!important}', { 'nexus.locale': 'ru', 'probe.radio': JSON.stringify(REST), ...ROWS[1].stored },
   async (p) => rowReds(await p.evaluate('window.__sh.measure()'), await p.evaluate('window.__sh.row()'), ROWS[1]).filter((x) => x.startsWith('more than one row')))
-await control('the meters’ columns with no floor, at an equal share', FLOOR, 'phone', '.cockpit-txstrip-meters-laptop{container-type:normal!important;max-width:11.5em!important;--txstrip-meters-col-floor:0!important}', { 'probe.radio': JSON.stringify(KEYED) },
+await control('the meters’ columns with no floor, at an equal share', FLOOR, 'phone', '.cockpit-txstrip-share .ph-txmeter{display:flex!important}.cockpit-txstrip-meters-words{flex:0 1 11.5em!important;min-width:0!important;--txstrip-meters-col-floor:0!important}', { 'probe.radio': JSON.stringify(KEYED) },
   async (p) => meterReds(await p.evaluate('window.__sh.meters()')).filter((x) => x.startsWith('overlap')))
 
 if (process.env.SCOPEHEAD_OUT) await writeFile(process.env.SCOPEHEAD_OUT, JSON.stringify(out, null, 1))

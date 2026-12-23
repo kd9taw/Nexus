@@ -424,106 +424,78 @@ button.rw-band {
   align-self: flex-start;
   margin-inline-end: calc(-1 * var(--space-3));
 }
-/* THE LAPTOP'S LINE (`.cockpit-txstrip-share`, cockpit-panes.css: the readout and the meters in one box, two thirds of the
-   line's free room under an alarm and all of it with none). In order: VOX ON, then the transmit frequency wherever it fits
-   beside one column of meters, then the meters' columns, then the rest of the readout. The widths are the widest there are,
-   in em, so they follow Text size: a kilowatt station's columns 5.15em, PO and COMP's 5.75em, and VOX ON with a frequency
-   11.6em, 12.5em in French. A frequency alone has its own width, whatever the language's word for its mark; one the rig does not report has a
-   longer word and no number, and takes only 8.6em, as the reason the transmitter is busy does. */
-.cockpit-txstrip-share > .cockpit-txstrip-readout:has(.ph-txc-warn) {
-  min-width: 2.4em;
+/* WHAT LEAVES PHONE'S LINE (`.cockpit-txstrip-share`, cockpit-panes.css), one rule for each name in CockpitTxStrip's order
+   (STRIP_GIVES): the line's fit level puts a class on the box for each thing that has gone. Nothing here is a width of the
+   line's, and SWR and ALC are named nowhere. The readout is one line there, as wide as its items, so what does not fit is
+   measured, not wrapped away; the gap before the meters is its own, so with no room at all that goes too. */
+.cockpit-txstrip-share .ph-txcontract {
+  flex-wrap: nowrap;
+  overflow: visible;
+  width: max-content;
+  min-width: 100%;
+  padding-inline-end: var(--space-2);
 }
-.cockpit-txstrip-share-alarm .ph-txc-busy {
-  max-width: 8.6em;
+.cockpit-txstrip-share .ph-txc-cell {
+  flex: none;
 }
-/* …so the items the box never has room for under an alarm, some of them wider than the frequency, stand out of it. */
-.cockpit-txstrip-share-alarm .ph-txc-cell:is([data-txc='split'], [data-txc='xit'], [data-txc='power']) {
+/* A bar's floor, and in a box with little more than SWR and ALC no more than leaves their names and readings (5em) whole. */
+.cockpit-txstrip-share .ph-txmeter-track {
+  min-width: min(var(--txmeter-bar-floor), max(0.5em, 100cqi - 5em));
+}
+/* The room of the widest reading, so that no reading changes what fits: PO's kilowatt, the last over's four digits. */
+.cockpit-txstrip-share .ph-txmeter[data-meter='po'] .ph-txmeter-value {
+  min-width: 3.9em;
+}
+.cockpit-txstrip-share .ph-txc-sub {
+  font-variant-numeric: tabular-nums;
+  padding-inline-end: calc(var(--digits-short, 0) * 1ch);
+}
+/* A meter the radio does not report says so in its reading's room (the whole words on hover). */
+.cockpit-txstrip-share .ph-txmeter .ph-unavail {
+  flex: 1 1 0;
+  width: 0;
+  min-width: 4em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* WHO HOLDS THE TRANSMITTER: the station says it on every key, the operator's own PTT too, so it takes only the room nobody
+   has: no size of its own, and the gap before it given back. Who holds it, then what to do about it, each drawn whole or not at
+   all: what does not fit wraps onto a second line, which is not shown. So a key moves nothing on this line, and the line's level
+   is the same keyed or not. With no room for them TX On's tooltip still says who. */
+.cockpit-txstrip-share .ph-txc-busy {
+  flex: 1 1 0;
+  width: 0;
+  contain: size;
+  align-self: stretch;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  align-content: flex-start;
+  overflow: hidden;
+  margin-inline-start: calc(-1 * var(--space-3));
+}
+.cockpit-txstrip-share .ph-txc-busy::before {
+  content: '';
+  width: var(--space-3);
+  height: 100%;
+}
+.cockpit-txstrip-share .ph-txc-busy-words {
+  flex: none;
+  white-space: pre;
+}
+.txfit-no-power .ph-txc-cell[data-txc='power'],
+.txfit-no-xit .ph-txc-cell[data-txc='xit'],
+.txfit-no-split .ph-txc-cell[data-txc='split'],
+.txfit-no-mode .ph-txc-cell[data-txc='mode'],
+.txfit-no-temp .ph-txmeter.temp,
+.txfit-no-po .ph-txmeter[data-meter='po'],
+.txfit-no-po .ph-txmeter[data-meter='comp'],
+.txfit-no-freq .ph-txc-cell[data-txc='freq'],
+.txfit-no-vox .ph-txc-cell[data-txc='vox'] {
   display: none;
 }
-@container txstrip-share (max-width: 14.4em) {
-  .cockpit-txstrip-share-alarm > .cockpit-txstrip-readout:not(:has(.ph-txc-warn)) {
-    display: none;
-  }
-}
-@container txstrip-share (min-width: 14.4em) {
-  .cockpit-txstrip-share-alarm > .cockpit-txstrip-readout {
-    min-width: min-content;
-  }
-  .cockpit-txstrip-share-alarm > .cockpit-txstrip-readout:has(.ph-truth--off) {
-    min-width: 8.6em;
-  }
-}
-@container txstrip-share (min-width: 17.4em) {
-  .cockpit-txstrip-share-alarm > .cockpit-txstrip-readout:has(.ph-txc-warn) {
-    min-width: 11.6em;
-  }
-}
-@container txstrip-share (min-width: 22.5em) {
-  .cockpit-txstrip-share:not(.cockpit-txstrip-share-alarm) > .cockpit-txstrip-readout {
-    min-width: 8.9em;
-  }
-  .cockpit-txstrip-share > .cockpit-txstrip-readout:has(.ph-txc-warn) {
-    min-width: 11.6em;
-  }
-}
-@container txstrip-share (min-width: 25em) {
-  .cockpit-txstrip-share > .cockpit-txstrip-readout:has(.ph-txc-warn) {
-    min-width: 12.5em;
-  }
-}
-/* The meters' whole columns: three from 17.3em, else two from 11.5em, else one, the others scrolled to; two and three share
-   the cell as their words do. Where COMP carries the processor's buttons it takes a column of the cell's own width under
-   17.3em (a level to drag alone needs one like the rest), and with both temperatures beside it the strip holds three of its four.
-   COMP's column is never under its controls (10.6em), so the temperatures beside it are never drawn over them. */
-.cockpit-txstrip-meters-words .ph-txmeter {
-  scroll-snap-align: start;
-}
-.cockpit-txstrip-meters-words .ph-txmeter-btn {
-  scroll-snap-align: end;
-}
-@container txstrip-meters (min-width: 17.3em) and (max-width: 22.9em) {
-  .cockpit-txstrip-meters-laptop .cockpit-txstrip-meters-grid:has(> .has-ctl):has(> :nth-child(6)) {
-    --col: calc(100% - 2 * var(--space-2));
-    grid-auto-columns: calc(0.322 * var(--col)) calc(0.356 * var(--col)) calc(0.322 * var(--col));
-  }
-}
-@container txstrip-meters (max-width: 17.29em) {
-  .cockpit-txstrip-meters-laptop .cockpit-txstrip-meters-grid {
-    --col: calc(100% - var(--space-2));
-    grid-auto-columns: calc(0.475 * var(--col)) calc(0.525 * var(--col));
-  }
-  .cockpit-txstrip-meters-laptop .cockpit-txstrip-meters-grid:has(.ph-txmeter-btn) {
-    grid-auto-columns: 100% max(100%, 10.6em) 100%;
-  }
-  .cockpit-txstrip-meters-laptop .cockpit-txstrip-meters-grid > .ph-txmeter.has-ctl {
-    grid-column: span 1;
-  }
-}
-@container txstrip-meters (max-width: 11.49em) {
-  .cockpit-txstrip-meters-laptop .cockpit-txstrip-meters-grid {
-    grid-auto-columns: 100%;
-  }
-}
-/* …and in less than one column (the smallest windows at a larger Text size), its words alone, without the bar. */
-@container txstrip-meters (max-width: 5.2em) {
-  .cockpit-txstrip-meters-laptop .cockpit-txstrip-meters-grid {
-    --txmeter-gap: 2px;
-  }
-  .cockpit-txstrip-meters-laptop .cockpit-txstrip-meters-grid :is(.ph-txmeter-label, .ph-txmeter-value) {
-    min-width: 0;
-  }
-  .cockpit-txstrip-meters-laptop .cockpit-txstrip-meters-grid .ph-txmeter-track {
-    flex: none;
-    width: 0;
-    border-width: 0;
-    margin-inline-start: calc(-1 * var(--txmeter-gap, 0px));
-  }
-}
-/* …and none at all where VOX ON beside an alarm leaves not even that (a window under 1100 px at Larger): never half a word. */
-@container txstrip-meters (max-width: 4.6em) {
-  .cockpit-txstrip-meters-laptop .cockpit-txstrip-meters-grid {
-    visibility: hidden;
-  }
+.cockpit-txstrip-share.txfit-no-bars {
+  --txmeter-bar-floor: 0.5em;
 }
 /* An empty cell (a narrow frame draws the contract and the rotator elsewhere) takes no room and no gap. */
 .cockpit-txstrip-readout:empty,
