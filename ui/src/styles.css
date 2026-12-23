@@ -5249,7 +5249,7 @@ body.resizing-row {
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   font: inherit;
-  font-size: calc(11px * var(--text-scale));
+  font-size: var(--fs-label);
   color: var(--text);
   cursor: pointer;
   pointer-events: auto;
