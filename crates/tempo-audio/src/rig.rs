@@ -263,6 +263,17 @@ impl RepeaterPush {
         }
     }
 
+    /// What the line leaves in the radio, noted in `held`: `sent` once taken, what was there before if
+    /// refused, and unknown if not answered (it may have arrived).
+    fn leaves<T>(self, held: &mut Option<T>, sent: T) -> Self {
+        match self {
+            Self::Taken => *held = Some(sent),
+            Self::Refused => {}
+            Self::Silent => *held = None,
+        }
+        self
+    }
+
     /// The next line too, sent whatever this one was told, unless it was told nothing.
     fn and(self, next: impl FnOnce() -> Self) -> Self {
         match (self, next) {
@@ -274,6 +285,48 @@ impl RepeaterPush {
             },
         }
     }
+}
+
+/// WHAT THE RADIO HOLDS OF A REPEATER, each part as the radio last confirmed it: a pick it refuses, in
+/// whole or in part, leaves the rest there. `None` = not known. Nothing reads it back, so one set at
+/// the radio's own panel is not seen.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct HeldRepeater {
+    /// Which way the transmitter is shifted: up, down or (0) not at all.
+    sign: Option<i8>,
+    offset_hz: Option<i64>,
+    /// 0 = no tone.
+    tone_tenths: Option<u32>,
+}
+
+impl HeldRepeater {
+    /// How far the radio transmits from its dial, signed.
+    pub fn shift_hz(&self) -> Option<i64> {
+        match self.sign? {
+            0 => Some(0),
+            sign => Some(i64::from(sign) * self.offset_hz?),
+        }
+    }
+
+    /// Is it this repeater? A part not known is not a yes, but for "no shift" and "no tone": a radio
+    /// without the command has nothing there to switch off.
+    pub fn is(&self, shift: &str, offset_hz: i64, tone_hz: f32) -> bool {
+        let sign = tempo_app::settings::rptr_shift_sign(shift);
+        let shift_hz = i64::from(sign) * offset_hz;
+        let shifted_so = match sign {
+            0 => self.sign.is_none_or(|held| held == 0),
+            _ => self.shift_hz() == Some(shift_hz),
+        };
+        shifted_so
+            && self
+                .tone_tenths
+                .map_or(tone_hz <= 0.0, |held| held == tone_tenths(tone_hz))
+    }
+}
+
+/// A CTCSS tone in tenths of Hz.
+fn tone_tenths(tone_hz: f32) -> u32 {
+    (tone_hz * 10.0).round() as u32
 }
 
 /// rigctld command line for PTT.
@@ -1031,6 +1084,8 @@ pub struct Rig {
     tone_on: bool,
     /// …and a dial written since has switched it off again ([`Self::tone_dropped`]).
     tone_dropped: bool,
+    /// What the radio holds of a repeater ([`Self::held_repeater`]).
+    held: HeldRepeater,
     /// This link reads the speech compressor's level as Icom's `14 0E` byte over 255, one of
     /// eleven steps (#633; [`crate::civ::commands::comp_level_from_read`]), so every `l COMP` it
     /// reads is turned into the step there ([`Self::level_as_read`]). Set where the link is opened.
@@ -1350,6 +1405,7 @@ impl Rig {
             tone_drops: false,
             tone_on: false,
             tone_dropped: false,
+            held: HeldRepeater::default(),
             comp_level_in_civ_steps: false,
             #[cfg(test)]
             before_remote_write: None,
@@ -2885,12 +2941,15 @@ impl Rig {
         }
         // Not known to be on until its own lines are in.
         self.tone_switched(false);
+        let sign = tempo_app::settings::rptr_shift_sign(shift);
         RepeaterPush::of(self.cat(&rptr_shift_line(shift)))
+            .leaves(&mut self.held.sign, sign)
             .and(|| {
                 if offset_hz <= 0 {
                     return RepeaterPush::Taken;
                 }
                 RepeaterPush::of(self.set_rptr_offset(offset_hz))
+                    .leaves(&mut self.held.offset_hz, offset_hz)
             })
             .and(|| self.set_repeater_tone(tone_hz))
     }
@@ -2920,7 +2979,15 @@ impl Rig {
             })
         };
         self.tone_switched(told == RepeaterPush::Taken && tone_hz > 0.0);
-        told
+        if told == RepeaterPush::Refused && tone_hz > 0.0 {
+            self.held.tone_tenths = None; // its frequency may be in, and only the switch refused
+        }
+        told.leaves(&mut self.held.tone_tenths, tone_tenths(tone_hz))
+    }
+
+    /// What the radio holds of a repeater, as far as it has said on this link.
+    pub fn held_repeater(&self) -> HeldRepeater {
+        self.held
     }
 
     /// A repeater was just written, and its tone switched on by `U TONE 1` or not (`on`).
@@ -2939,6 +3006,9 @@ impl Rig {
     pub fn switch_tone_on_again(&mut self) -> RepeaterPush {
         let told = RepeaterPush::of(self.cat(&func_line("TONE", 1)));
         self.tone_dropped = told != RepeaterPush::Taken;
+        if self.tone_dropped {
+            self.held.tone_tenths = None;
+        }
         told
     }
 

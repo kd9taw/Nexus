@@ -168,8 +168,9 @@ impl Rig {
             let retone = before.tone_tenths != target.tone_tenths;
             let on = target.tone_tenths > 0;
             let apart = self.tone_switch == Some(true);
-            // Not known to be on until the whole configuration is read back, below.
+            // Not known to be on until the whole configuration is read back, below, nor is the rest.
             self.tone_switched(false);
+            self.held = super::super::HeldRepeater::default();
             let changes = [
                 (
                     before.shift != target.shift,
@@ -223,6 +224,11 @@ impl Rig {
             }
             self.remote_require_idle(permission)?;
             self.tone_switched(on);
+            self.held = super::super::HeldRepeater {
+                sign: Some(tempo_app::settings::rptr_shift_sign(actual.shift)),
+                offset_hz: Some(actual.offset_hz),
+                tone_tenths: Some(actual.tone_tenths),
+            };
             Ok(Readback {
                 position,
                 sampled_at,

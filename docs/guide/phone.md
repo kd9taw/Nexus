@@ -237,7 +237,7 @@ Left to right:
 - **Stop TX** stops whatever is going out. **Esc** does the same.
 - The state word says whether transmit is off, the rig is receiving, or it is **TRANSMITTING**.
 - **SPLIT** works split: click it, and **−** and **+** move your transmit frequency down and up from the dial, in kHz. **VOX** is here too where the radio reports it.
-- **TX▸** is what goes out when you key: the frequency, the mode, the split and the XIT offset. A green **✓rig** after a value means the radio confirmed it; an amber **⌁cmd** means it is what Nexus last commanded and the radio does not report it back. With no transmit frequency reported the strip says so and does not print your receive dial in its place.
+- **TX▸** is what goes out when you key: the frequency, the mode, the split and the XIT offset. A green **✓rig** after a value means the radio confirmed it; an amber **⌁cmd** means it is what Nexus last commanded and the radio does not report it back. With no transmit frequency reported the strip says so and does not print your receive dial in its place. **⊘shift/tone not set** means the radio does not have the FM shift and tone on the screen: the frequency before it is where the radio transmits, with the shift and tone it already had, or a dash where Nexus does not know the shift it has.
 - **SWR, ALC, PO, COMP** (and **TEMP**, the finals' temperature, where the radio reports it) read on transmit, and the last over's readings stay after you unkey, dimmed, so you can look at what your drive did without watching a meter while you talk. On an FT-991A, FT-710 or FTDX10 the ALC bar is the radio's own, and its colours follow the radio's ALC zone, which ends at half scale: amber from 40 %, red from 48 %.
 
 Where the line cannot hold all of that (a laptop, a larger **Text size**, a transmitter alarm), what does not fit
@@ -417,15 +417,18 @@ Hamlib (the TS-480 and TS-590, for example); there you switch the tone at the ra
 
 The shift and tone follow the repeater's frequency. Pick another repeater while you are
 transmitting and it reaches the radio when you stop. If the radio does not take the
-frequency, it stays on the last repeater, shift and tone included, and the CAT line says
-so. After the CAT connection was lost, Nexus sends the repeater again before it transmits.
+frequency, it stays on the last repeater, shift and tone included. The CAT line says so, and
+**TX▸** shows where the radio transmits, marked **⊘shift/tone not set**. Nexus also checks your
+license on that frequency, and does not transmit where it is outside your privileges. After the
+CAT connection was lost, Nexus sends the repeater again before it transmits.
 
 If the radio does not confirm that it stopped transmitting, Nexus keeps telling it to
 stop, and does not transmit on another repeater until the radio has taken that
 repeater's shift and tone. A PTT press, a tune or a voice message waits meanwhile, and
 the screen says so. Letting go or **Stop TX** cancels it. After 10 seconds it is dropped
 and transmit is turned off. If the radio refuses the shift or the tone, Nexus tries three
-times, says so, and transmits: check the radio's duplex and tone first.
+times, says so, and transmits, unless the shift the radio still has puts it outside your
+privileges: check the radio's duplex and tone first.
 
 ### Use the voice keyer
 

@@ -868,6 +868,18 @@ impl KeyedAgain {
             Again::RemoteMic => {}
         }
     }
+    /// [`Self::press`] where the station may refuse it.
+    fn try_to_press(&mut self) {
+        let mut e = self.s.engine.lock().unwrap();
+        match self.again {
+            Again::Ptt => e.set_ptt(true),
+            Again::Voice => drop(e.send_voice(vec![0.1; 12_000])),
+            Again::Tune => e.set_tune(true),
+            Again::Aprs => drop(e.aprs_beacon(41.88, -87.63, '/', '>', "", &[])),
+            Again::Sstv => drop(e.sstv_send(vec![0.05; 12_000], "Scottie 1".into())),
+            Again::RemoteMic => {}
+        }
+    }
     /// The radio loop, a tick of 20 ms at a time, the page's voice arriving with it.
     fn run(&mut self, ticks: usize) {
         for _ in 0..ticks {
@@ -1644,4 +1656,273 @@ fn a_radio_that_never_answered_cat_is_not_held_by_the_repeater() {
     s.engine.lock().unwrap().set_ptt(true);
     s.steps(2);
     assert!(s.rig.keyed);
+}
+
+/// The radio holds the first repeater, minus 600 kHz, and its own knob has it on 144.390 MHz, where
+/// a key goes out on 143.790 MHz, below the band.
+fn knob_off_the_repeater(model: u32, takes: Takes, caps: &'static str) -> Scene {
+    let mut s = Scene::new(model, takes, caps);
+    s.in_phone();
+    s.steps(4);
+    let ways = s.a_program_a_voice_memory_and_the_tuner_may_key();
+    assert_eq!(ways, [true; 3], "scene: on the repeater");
+    s.at_the_radio(144_390_000, "FM");
+    s.steps(6);
+    assert!(s.locked_on(143.790), "scene: {:?}", s.transmits_on());
+    s
+}
+
+impl Scene {
+    /// The transmit frequency Nexus shows, and whether the licence check lets a key out.
+    fn transmits_on(&self) -> (f64, bool) {
+        let radio = self.engine.lock().unwrap().snapshot().radio;
+        (radio.tx_emission_mhz.unwrap(), radio.tx_allowed)
+    }
+    fn locked_on(&self, mhz: f64) -> bool {
+        let (on, allowed) = self.transmits_on();
+        (on - mhz).abs() < 1e-6 && !allowed
+    }
+    /// The roads to a key that are not Nexus's own presses, each asked its own question.
+    fn a_program_a_voice_memory_and_the_tuner_may_key(&self) -> [bool; 3] {
+        let mut e = self.engine.lock().unwrap();
+        let mut to = e.settings().clone();
+        to.cat_broker_ptt = true;
+        e.apply_settings(to);
+        e.set_tx_enabled(true);
+        e.observe_rig_tuner(Some(true), true);
+        [
+            e.program_may_key(),
+            e.program_may_start_voice_mem(),
+            e.atu_tune_gate().is_ok(),
+        ]
+    }
+    /// Simplex on 70 cm, on a radio that does not take that frequency.
+    fn pick_one_out_of_its_range(&mut self) {
+        self.refuse(Some("F "));
+        self.pick((446.000, "simplex", 0, 0.0));
+        self.arm();
+    }
+}
+
+/// ⛔ Whichever way the operator keys, nothing is keyed and nothing played. `scene` leaves it ready
+/// for the press.
+fn no_way_keys(what: &str, scene: impl Fn() -> Scene) {
+    for again in AGAIN {
+        let mut s = scene();
+        s.arm();
+        s.backend.played.clear();
+        let mark = s.mark();
+        let page = (again == Again::RemoteMic).then(|| Page::open(&mut s));
+        let mut k = KeyedAgain {
+            s,
+            again,
+            page,
+            mark,
+        };
+        k.try_to_press();
+        k.run(40);
+        assert_eq!(k.overs(), [], "{what}, {again:?}");
+        assert!(k.s.backend.played.is_empty(), "{what}, {again:?}: played");
+    }
+}
+
+/// ⛔ THE LICENCE IS JUDGED WHERE THE RADIO TRANSMITS. A frequency the radio refused leaves it on the
+/// last repeater's shift, and Nexus shows the new one's: the check, and the transmit frequency on the
+/// screen, go by the shift the radio holds. No way to key lets one out below the band, pressed after
+/// the refusal or ahead of it.
+#[test]
+fn a_key_after_a_refused_frequency_is_judged_on_the_shift_the_radio_holds() {
+    for (what, model, takes, caps) in RADIOS {
+        no_way_keys(&format!("{what}, after"), || {
+            let mut s = knob_off_the_repeater(model, takes, caps);
+            s.pick_one_out_of_its_range();
+            s.steps_of(8, 20.0);
+            assert_eq!(s.engine.lock().unwrap().settings().dial_mhz, 144.390);
+            assert!(s.locked_on(143.790), "{what}: {:?}", s.transmits_on());
+            let [program, voice_memory, tuner] = s.a_program_a_voice_memory_and_the_tuner_may_key();
+            assert!(!program && !voice_memory && !tuner, "{what}");
+            s
+        });
+        no_way_keys(&format!("{what}, ahead"), || {
+            let mut s = knob_off_the_repeater(model, takes, caps);
+            s.pick_one_out_of_its_range();
+            s
+        });
+    }
+}
+
+/// …also where the radio does not say what frequency it stayed on: it is on the last one it took or
+/// was read on, whatever dial Nexus shows.
+#[test]
+fn a_refused_frequency_not_read_back_is_judged_on_the_dial_the_radio_was_on() {
+    for (what, model, takes, caps) in RADIOS {
+        let mut s = knob_off_the_repeater(model, takes, caps);
+        s.silent(&["f"]);
+        s.pick_one_out_of_its_range();
+        s.steps_of(4, 20.0);
+        assert_eq!(s.engine.lock().unwrap().settings().dial_mhz, 446.000);
+        assert!(s.locked_on(143.790), "{what}: {:?}", s.transmits_on());
+        s.engine.lock().unwrap().set_ptt(true);
+        s.steps_of(10, 20.0);
+        assert_eq!(first_over(&s, 0), None, "{what}");
+    }
+}
+
+/// ⛔ …and after a refused SHIFT, which leaves the last one in the radio as well.
+#[test]
+fn a_key_after_a_refused_shift_is_judged_on_the_shift_the_radio_holds() {
+    for (what, model, takes, caps) in RADIOS {
+        for ahead in [false, true] {
+            no_way_keys(&format!("{what}, ahead {ahead}"), || {
+                let mut s = Scene::new(model, takes, caps);
+                s.in_phone();
+                s.steps(4);
+                s.refuse(Some("R "));
+                s.pick((144.390, "simplex", 0, 0.0));
+                s.arm();
+                if !ahead {
+                    s.steps_of(10, 20.0);
+                    assert!(s.locked_on(143.790), "{what}: {:?}", s.transmits_on());
+                }
+                s
+            });
+        }
+    }
+}
+
+/// ⛔ A link opened again knows nothing of the shift the radio holds, so the one shown is sent, though
+/// its frequency was refused on the last link: the radio and the check then agree.
+#[test]
+fn a_link_opened_again_after_a_refused_frequency_lets_no_key_out_below_the_band() {
+    for (what, model, takes, caps) in RADIOS {
+        for test_cat in [false, true] {
+            let what = format!("{what}, Test CAT {test_cat}");
+            let mut s = knob_off_the_repeater(model, takes, caps);
+            {
+                let mut e = s.engine.lock().unwrap();
+                let mut to = e.settings().clone();
+                to.rig_model = model;
+                e.apply_settings(to);
+            }
+            s.steps(2);
+            s.pick_one_out_of_its_range();
+            s.steps_of(8, 20.0);
+            s.refuse(None);
+            if test_cat {
+                s.rig = Rig::vox();
+                s.state.cat_hold_active = true;
+            } else {
+                let mut e = s.engine.lock().unwrap();
+                let mut to = e.settings().clone();
+                to.baud = 19_200;
+                e.apply_settings(to);
+            }
+            s.steps(4);
+            s.arm();
+            s.engine.lock().unwrap().set_ptt(true);
+            s.steps_of(20, 20.0);
+            let over = first_over(&s, 0).expect(&what);
+            assert_eq!((over.0, over.1.as_str()), (144_390_000, "None"), "{what}");
+        }
+    }
+}
+
+/// What the screen is told of a repeater the radio does not hold: `Holds` with the transmit frequency
+/// the radio is on, `Unknown` where its shift was never confirmed, nothing where the radio holds it.
+#[test]
+fn the_screen_is_told_where_a_repeater_the_radio_did_not_take_transmits() {
+    use tempo_app::dto::RepeaterNotTaken::{Holds, Unknown};
+    let said = |s: &Scene| {
+        let r = s.engine.lock().unwrap().snapshot().radio;
+        let mhz = (r.tx_emission_mhz.unwrap() * 1e4).round() / 1e4;
+        (r.repeater_not_taken, mhz)
+    };
+    for (what, model, takes, caps) in RADIOS {
+        let mut s = Scene::new(model, takes, caps);
+        s.in_phone();
+        s.steps(4);
+        assert_eq!(said(&s), (None, 144.710), "{what}: the radio holds it");
+
+        // The frequency refused: the last repeater, whole.
+        s.refuse(Some("F "));
+        s.pick(SAME_BAND);
+        s.steps_of(8, 20.0);
+        assert_eq!(said(&s), (Some(Holds), 144.710), "{what}: the frequency");
+
+        // Taken after all.
+        s.refuse(None);
+        s.pick(SAME_BAND);
+        s.steps(2);
+        assert_eq!(said(&s), (None, 147.540), "{what}: taken");
+
+        // The shift refused, on the new frequency.
+        s.refuse(Some("R "));
+        s.pick(FIRST);
+        s.steps(8);
+        assert_eq!(said(&s), (Some(Holds), 145.910), "{what}: the shift");
+
+        // Only the tone refused: said as well, on the right frequency.
+        s.refuse(Some("C "));
+        s.pick(SAME_BAND);
+        s.steps(1);
+        s.pick((146.940, "plus", 600_000, 100.0));
+        s.steps(8);
+        assert_eq!(said(&s), (Some(Holds), 147.540), "{what}: the tone");
+
+        // Picked under PTT: the over goes on where it was until the release.
+        s.refuse(None);
+        s.pick(FIRST);
+        s.steps(4);
+        s.arm();
+        s.engine.lock().unwrap().set_ptt(true);
+        s.steps_of(3, 20.0);
+        assert_eq!(said(&s), (None, 144.710), "{what}: keyed");
+        s.pick(SAME_BAND);
+        s.steps_of(3, 20.0);
+        assert!(s.rig.keyed, "{what}: the over goes on");
+        assert_eq!(said(&s), (Some(Holds), 144.710), "{what}: under PTT");
+        s.engine.lock().unwrap().set_ptt(false);
+        s.steps(3);
+        assert_eq!(said(&s), (None, 147.540), "{what}: at the release");
+
+        // Another mode has no repeater.
+        s.refuse(Some("R "));
+        s.pick(FIRST);
+        s.steps(8);
+        s.engine.lock().unwrap().set_frequency(14.250, "20m", "USB");
+        s.steps(4);
+        assert_eq!(said(&s), (None, 14.250), "{what}: off FM");
+
+        // A radio that never took a shift: nothing is known of it, and nothing is refused for it.
+        let s = Scene::on(model, radio(takes, caps));
+        s.refuse(Some("R "));
+        let mut s = s;
+        s.in_phone();
+        s.steps(8);
+        assert_eq!(said(&s), (Some(Unknown), 144.710), "{what}: never");
+        assert!(s.transmits_on().1, "{what}: judged as ever");
+        s.channel_without_a_tone();
+        s.steps(8);
+        assert_eq!(said(&s).0, None, "{what}: and no shift is no news");
+    }
+}
+
+/// A radio whose shift is not known is sent the one shown even where it refused its frequency, on the
+/// dial it stayed on: the licence is judged on that, and the radio then agrees.
+#[test]
+fn a_shift_not_known_is_sent_though_the_frequency_was_refused() {
+    for (what, model, takes, caps) in RADIOS {
+        let mut s = Scene::on(model, radio(takes, caps));
+        // Left there by the last session.
+        s.radio.heard.lock().unwrap().shift = "-".into();
+        s.radio.heard.lock().unwrap().offset = "600000".into();
+        s.at_the_radio(144_390_000, "FM");
+        s.engine.lock().unwrap().set_operating_mode("phone", false);
+        s.pick_one_out_of_its_range();
+        s.steps_of(12, 20.0);
+        s.engine.lock().unwrap().set_ptt(true);
+        s.steps_of(12, 20.0);
+        let over = first_over(&s, 0).expect(what);
+        assert_eq!((over.0, over.1.as_str()), (144_390_000, "None"), "{what}");
+    }
 }

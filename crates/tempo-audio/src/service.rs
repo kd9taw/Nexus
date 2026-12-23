@@ -9500,9 +9500,7 @@ impl RadioLoop {
             let mut eng = engine_lock(engine);
             waiting |= repeater_first && eng.key_waiting();
             eng.observe_key_waits(
-                repeater_first
-                    || (self.cat_key_waits && self.ptt_over_cat)
-                    || self.rtty_key_waits,
+                repeater_first || (self.cat_key_waits && self.ptt_over_cat) || self.rtty_key_waits,
             );
         }
         if !self.cat_key_waits && !repeater_first {
@@ -11344,6 +11342,11 @@ impl RadioLoop {
     /// What the radio REFUSED holds nothing up, whichever of these it was: a radio that cannot be
     /// told would otherwise never transmit in FM, and the CAT line says what it refused. What it did
     /// not ANSWER is still to come, and does.
+    ///
+    /// ⛔ A refused frequency leaves the last repeater in the radio, and the licence is judged on that
+    /// one's shift ([`Self::tell_what_the_radio_holds`]). Where the shift the radio holds is NOT KNOWN
+    /// there is nothing to judge, so the one shown is sent all the same, on the dial the radio stayed
+    /// on: the check and the radio then agree.
     fn repeater_now(&self, rig: &Rig, dial: u64, md: &str, fm: &Fm) -> RepeaterNow {
         use RepeaterNow::*;
         if self.remote_retune_uncertain || !mode_is_fm_family(md) {
@@ -11365,12 +11368,19 @@ impl RadioLoop {
         if !mode_is_fm_family(&self.last_mode) && !mode_refused {
             return Waits;
         }
+        let told = self.last_fm.as_ref() == Some(fm);
+        let known = rig.held_repeater().shift_hz().is_some();
         if dial != 0 && dial != self.last_dial {
             let refused = self.dial_giveup == Some(dial) && !self.dial_giveup_silent;
-            return if refused { Settled } else { Waits };
+            if !refused {
+                return Waits;
+            }
+            if told || known {
+                return Settled;
+            }
         }
-        let told = self.last_fm.as_ref() == Some(fm);
-        if !told && matches!(&self.fm_frequency_lost, Some((f, hz)) if f == fm && *hz == dial) {
+        let lost = matches!(&self.fm_frequency_lost, Some((f, hz)) if f == fm && *hz == dial);
+        if !told && known && lost {
             return Settled;
         }
         if !told || rig.tone_dropped() {
@@ -11385,6 +11395,45 @@ impl RadioLoop {
             return Waits;
         }
         Settled
+    }
+
+    /// ⛔ THE LICENCE IS JUDGED, AND THE TRANSMIT FREQUENCY SHOWN, WHERE THE RADIO TRANSMITS: the engine
+    /// is told each time the repeater is judged ([`Self::repeater_now`]) what the radio holds in its
+    /// place, ahead of anything that may key. Said of one the radio did not take, and of one picked
+    /// under a key of ours, which goes out at the release. Never of one still on its way with no key
+    /// down (the key waits for it), nor while the link is down.
+    fn tell_what_the_radio_holds(
+        &self,
+        engine: &Arc<Mutex<Engine>>,
+        rig: &Rig,
+        dial: u64,
+        md: &str,
+        fm: &Fm,
+    ) {
+        let held = rig.held_repeater();
+        let told = self.last_fm.as_ref() == Some(fm);
+        let not_in = match self.repeater_now(rig, dial, md, fm) {
+            // Booked either way once its tries are used up: `fm_push_missed` says which.
+            RepeaterNow::Settled => !told || self.fm_push_missed.as_ref() == Some(fm),
+            _ => !told && (self.holds_tx() || self.tuning_keyed),
+        };
+        let instead = (not_in
+            && mode_is_fm_family(md)
+            && rig.has_control()
+            && !self.remote_retune_uncertain
+            && !self.cat_link_down()
+            && !held.is(&fm.0, fm.1, fm.2))
+        .then(|| tempo_app::engine::RadioHolds {
+            shown_dial_hz: dial,
+            shown: fm.clone(),
+            dial_hz: if self.last_dial != 0 {
+                self.last_dial
+            } else {
+                dial
+            },
+            shift_hz: held.shift_hz(),
+        });
+        engine_lock(engine).observe_radio_holds(instead);
     }
 
     /// CAT is marked down because the radio stopped answering: nothing is sent but the read that
@@ -11466,6 +11515,7 @@ impl RadioLoop {
             engine_lock(engine).note_sat_tone_changed(tone_was, fm.2, sat_split_tone_note(fm.2));
             self.last_fm = Some(fm);
             self.fm_push_misses = 0;
+            self.fm_push_missed = None;
             // Only a push the rig TOOK is evidence the link is alive: `retuned` promotes `cat_ok` to
             // Some(true) and zeroes `freq_misses`.
             return true;
@@ -11531,6 +11581,7 @@ impl RadioLoop {
         }
         if !mode_is_fm_family(&md) {
             self.repeater_due = false;
+            engine_lock(engine).observe_radio_holds(None);
             return;
         }
         // Moved since this tick's retune looked: the next one takes it to the radio.
@@ -11549,6 +11600,7 @@ impl RadioLoop {
             self.push_repeater(engine, rig, now);
         }
         self.repeater_due = self.repeater_now(rig, dial, &md, &fm) != RepeaterNow::Settled;
+        self.tell_what_the_radio_holds(engine, rig, dial, &md, &fm);
     }
 
     /// [`Self::may_key`] apart from those two waits.
@@ -12793,7 +12845,9 @@ impl RadioLoop {
                     // Its repeater's shift and tone go with it (`repeater_now`), and are named.
                     if mode_is_fm_family(&self.cur_md) && healed != Some(dial) {
                         let fm = eng.fm_repeater_config();
+                        // Not where the shift the radio holds is unknown: it is sent there.
                         repeater_lost = self.last_fm.as_ref() != Some(&fm)
+                            && rig.held_repeater().shift_hz().is_some()
                             && (is_a_repeater(&fm)
                                 || self.last_fm.as_ref().is_some_and(is_a_repeater));
                         self.fm_frequency_lost = healed.map(|hz| (fm, hz));
@@ -15737,6 +15791,7 @@ impl RadioLoop {
             }
             self.repeater_due =
                 self.repeater_now(rig, dial, &md, &self.cur_fm) != RepeaterNow::Settled;
+            self.tell_what_the_radio_holds(engine, rig, dial, &md, &self.cur_fm);
 
             // A key Nexus applies (its own, or another program's through Nexus) holds the heavy
             // poll below off, and with it the only read of the rig's split: the split reading
@@ -17124,6 +17179,12 @@ impl RadioLoop {
                             } else {
                                 "the radio is not answering".to_string()
                             }))
+                        } else if !engine_lock(engine).tx_allowed() {
+                            // The repeater asked about just now may have been refused just now.
+                            Err(Some(
+                                "the radio would transmit outside your license privileges"
+                                    .to_string(),
+                            ))
                         } else {
                             self.split_ready_for_a_non_slot_key(engine, rig, "ATU tune-up")
                                 .map_err(|why| {

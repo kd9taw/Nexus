@@ -390,6 +390,7 @@ impl AppState {
                 tx_allowed: true,
                 tx_refusal: None,
                 tx_emission_mhz: None,
+                repeater_not_taken: None,
                 phone_usb_only: false,
                 phone_mode_refused: false,
                 data_mode_refusal: None,
