@@ -18040,7 +18040,7 @@ export const EN = {
   'frame.moved.tabs.to': 'One list down the left side, in four groups',
   'frame.moved.pages.what': 'The pages of {{settings}}',
   'frame.moved.pages.from': 'Eighteen tabs, one for each part of the program',
-  'frame.moved.pages.to': '23 pages, named for what you want to do: {{sound}}, {{power}}, {{uploads}} and more',
+  'frame.moved.pages.to': '24 pages, opening on {{home}} and named for what you want to do: {{sound}}, {{power}}, {{uploads}} and more',
   'frame.moved.digital.what': 'The Digital tab of {{settings}}',
   'frame.moved.digital.from': 'One tab',
   'frame.moved.digital.to': 'Six tabs: FT8 and FT4, {{weak}}, {{keyboard}}, JS8, SSTV and APRS',

@@ -12032,7 +12032,7 @@ export const IT: PartialCatalog = {
   "frame.moved.tabs.to": "Un elenco lungo il lato sinistro, in quattro gruppi",
   "frame.moved.pages.what": "Le pagine di {{settings}}",
   "frame.moved.pages.from": "Diciotto schede, una per ogni parte del programma",
-  "frame.moved.pages.to": "23 pagine, con il nome di ciò che vuoi fare: {{sound}}, {{power}}, {{uploads}} e altre",
+  "frame.moved.pages.to": "24 pagine, la prima è {{home}}, con il nome di ciò che vuoi fare: {{sound}}, {{power}}, {{uploads}} e altre",
   "frame.moved.digital.what": "La scheda Digital di {{settings}}",
   "frame.moved.digital.from": "Una sola scheda",
   "frame.moved.digital.to": "Sei schede: FT8 e FT4, {{weak}}, {{keyboard}}, JS8, SSTV e APRS",

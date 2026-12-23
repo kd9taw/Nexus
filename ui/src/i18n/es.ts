@@ -12238,7 +12238,7 @@ export const ES: PartialCatalog = {
   "frame.moved.tabs.to": "Una lista en el lado izquierdo, en cuatro grupos",
   "frame.moved.pages.what": "Las páginas de {{settings}}",
   "frame.moved.pages.from": "Dieciocho pestañas, una por cada parte del programa",
-  "frame.moved.pages.to": "23 páginas, con el nombre de lo que quieres hacer: {{sound}}, {{power}}, {{uploads}} y más",
+  "frame.moved.pages.to": "24 páginas, la primera {{home}}, con el nombre de lo que quieres hacer: {{sound}}, {{power}}, {{uploads}} y más",
   "frame.moved.digital.what": "La pestaña Digital de {{settings}}",
   "frame.moved.digital.from": "Una pestaña",
   "frame.moved.digital.to": "Seis pestañas: FT8 y FT4, {{weak}}, {{keyboard}}, JS8, SSTV y APRS",

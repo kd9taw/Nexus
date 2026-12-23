@@ -12228,7 +12228,7 @@ export const DE: PartialCatalog = {
   "frame.moved.tabs.to": "Eine Liste an der linken Seite, in vier Gruppen",
   "frame.moved.pages.what": "Die Seiten von {{settings}}",
   "frame.moved.pages.from": "Achtzehn Reiter, einer für jeden Teil des Programms",
-  "frame.moved.pages.to": "23 Seiten, benannt nach dem, was Sie tun möchten: {{sound}}, {{power}}, {{uploads}} und weitere",
+  "frame.moved.pages.to": "24 Seiten, zuerst {{home}}, benannt nach dem, was Sie tun möchten: {{sound}}, {{power}}, {{uploads}} und weitere",
   "frame.moved.digital.what": "Der Reiter Digital in {{settings}}",
   "frame.moved.digital.from": "Ein Reiter",
   "frame.moved.digital.to": "Sechs Reiter: FT8 und FT4, {{weak}}, {{keyboard}}, JS8, SSTV und APRS",

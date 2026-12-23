@@ -12200,7 +12200,7 @@ export const RU: PartialCatalog = {
   "frame.moved.tabs.to": "Один список слева, в четырёх группах",
   "frame.moved.pages.what": "Страницы раздела «{{settings}}»",
   "frame.moved.pages.from": "Восемнадцать вкладок, по одной на каждую часть программы",
-  "frame.moved.pages.to": "23 страницы, названные по тому, что вы хотите сделать: {{sound}}, {{power}}, {{uploads}} и другие",
+  "frame.moved.pages.to": "24 страницы, первая — «{{home}}», названные по тому, что вы хотите сделать: {{sound}}, {{power}}, {{uploads}} и другие",
   "frame.moved.digital.what": "Вкладка Digital в разделе «{{settings}}»",
   "frame.moved.digital.from": "Одна вкладка",
   "frame.moved.digital.to": "Шесть вкладок: FT8 и FT4, {{weak}}, {{keyboard}}, JS8, SSTV и APRS",

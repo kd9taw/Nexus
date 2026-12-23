@@ -12221,7 +12221,7 @@ export const JA: PartialCatalog = {
   "frame.moved.tabs.to": "左側の 1 つのリスト。4 つのグループに分かれています",
   "frame.moved.pages.what": "「{{settings}}」のページ",
   "frame.moved.pages.from": "プログラムの部分ごとに 18 のタブ",
-  "frame.moved.pages.to": "したいことの名前が付いた 23 のページ：{{sound}}、{{power}}、{{uploads}} など",
+  "frame.moved.pages.to": "最初に「{{home}}」が開く、したいことの名前が付いた 24 のページ：{{sound}}、{{power}}、{{uploads}} など",
   "frame.moved.digital.what": "「{{settings}}」の Digital タブ",
   "frame.moved.digital.from": "1 つのタブ",
   "frame.moved.digital.to": "6 つのタブ：FT8 と FT4、{{weak}}、{{keyboard}}、JS8、SSTV、APRS",

@@ -12193,7 +12193,7 @@ export const ZH_HANT: PartialCatalog = {
   "frame.moved.tabs.to": "左側的一個清單，分為四組",
   "frame.moved.pages.what": "「{{settings}}」的頁面",
   "frame.moved.pages.from": "十八個分頁，程式的每個部分一個",
-  "frame.moved.pages.to": "23 個頁面，依您要做的事命名：{{sound}}、{{power}}、{{uploads}} 等",
+  "frame.moved.pages.to": "24 個頁面，先開啟「{{home}}」，依您要做的事命名：{{sound}}、{{power}}、{{uploads}} 等",
   "frame.moved.digital.what": "「{{settings}}」的 Digital 分頁",
   "frame.moved.digital.from": "一個分頁",
   "frame.moved.digital.to": "六個分頁：FT8 和 FT4、{{weak}}、{{keyboard}}、JS8、SSTV 和 APRS",

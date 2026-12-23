@@ -12238,7 +12238,7 @@ export const FR: PartialCatalog = {
   "frame.moved.tabs.to": "Une liste sur le côté gauche, en quatre groupes",
   "frame.moved.pages.what": "Les pages de {{settings}}",
   "frame.moved.pages.from": "Dix-huit onglets, un par partie du programme",
-  "frame.moved.pages.to": "23 pages, nommées d’après ce que vous voulez faire : {{sound}}, {{power}}, {{uploads}} et d’autres",
+  "frame.moved.pages.to": "24 pages, d’abord {{home}}, nommées d’après ce que vous voulez faire : {{sound}}, {{power}}, {{uploads}} et d’autres",
   "frame.moved.digital.what": "L’onglet Digital de {{settings}}",
   "frame.moved.digital.from": "Un seul onglet",
   "frame.moved.digital.to": "Six onglets : FT8 et FT4, {{weak}}, {{keyboard}}, JS8, SSTV et APRS",
