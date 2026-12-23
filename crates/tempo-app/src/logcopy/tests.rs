@@ -35,6 +35,15 @@ pub(super) fn create_answer(tmp: &Path) -> Option<std::io::Result<std::fs::File>
     Some(std::fs::OpenOptions::new().write(true).open(device))
 }
 
+/// Folders that take new files and let none be renamed or removed.
+static KEEPS_ALL: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+pub(super) fn refuses_to_let_go(p: &Path) -> Option<std::io::Error> {
+    let all = KEEPS_ALL.lock().unwrap();
+    let kept = all.iter().any(|folder| p.parent() == Some(folder));
+    kept.then(|| std::io::ErrorKind::PermissionDenied.into())
+}
+
 /// A pipe nobody reads, so opening it to write hangs as a dead share does. Beside the folder.
 #[cfg(unix)]
 fn hang(folder: &Path) -> PathBuf {
@@ -727,7 +736,10 @@ fn a_link_beside_the_copy_is_never_followed() {
 fn an_unfinished_copy_is_only_ever_a_new_file() {
     let s = shack("copy-exclusive").on();
     let outside = s.out.with_file_name("outside");
-    let name = |n: &str| s.out.join(n);
+    let name = |n: &str| {
+        s.out
+            .join(format!("Nexus log {n}.adi.0123456789abcdef.tmp"))
+    };
     std::fs::write(name("a"), "not a copy").unwrap();
     let mut names = vec![name("a")];
     #[cfg(unix)]
@@ -752,7 +764,7 @@ fn an_unfinished_copy_is_only_ever_a_new_file() {
     if cfg!(unix) {
         assert_eq!(std::fs::read(&outside).unwrap(), b"elsewhere");
         assert!(!outside.with_file_name("nothing").exists());
-        assert_eq!(s.names(), ["a", "b", "c"]);
+        assert_eq!(s.names().len(), 3, "{:?}", s.names());
     }
 }
 
@@ -784,6 +796,140 @@ fn what_a_kill_left_unfinished_is_removed_by_the_next_copy() {
         assert!(read_state(&s.places.data).unfinished.is_empty());
     }
     assert_eq!(std::fs::read(&theirs).unwrap(), b"another station's");
+}
+
+/// ★ A folder that takes new files and lets none go: a few unfinished files stay there, never one more
+/// for each try, and the screen says why. The rights back, they go and the copy is made.
+#[test]
+fn a_folder_that_lets_nothing_go_gets_no_more_than_a_few() {
+    for (tag, first) in [("copy-keepsall", false), ("copy-keepsall-same", true)] {
+        let s = shack(tag).on();
+        if first {
+            assert_eq!(s.copy("W9XYZ", 5), COPIED);
+        }
+        KEEPS_ALL.lock().unwrap().push(s.out.clone());
+        for _ in 0..40 {
+            s.copy("W9XYZ", 5);
+        }
+        let left = s.names().iter().filter(|n| n.ends_with(".tmp")).count();
+        assert_eq!(left, LEFT_STANDING, "{:?}", s.names());
+        assert_eq!(s.view().failed.expect("said").why, Why::ReadOnly);
+        KEEPS_ALL.lock().unwrap().retain(|f| *f != s.out);
+        assert_eq!(s.copy("W9XYZ", 6), COPIED);
+        assert_eq!((held(&s.path()), s.names().len()), (6, 1));
+        assert_eq!(s.view().failed, None);
+    }
+}
+
+/// ★ The record alone does not decide what is removed: a name in it that is not of the shape drawn here,
+/// as in a damaged or edited one, is forgotten, and its file stays. The good copy is one such.
+#[test]
+fn only_a_name_drawn_here_is_ever_removed() {
+    let s = shack("copy-shape").on();
+    assert_eq!(s.copy("W9XYZ", 5), COPIED);
+    let good = s.path();
+    let theirs = s.out.join("another program.log");
+    let near = beside(&good, ".tmp");
+    let drawn = unfinished_name(&good);
+    for p in [&theirs, &near, &drawn] {
+        std::fs::write(p, "x").unwrap();
+    }
+    let mut st = read_state(&s.places.data);
+    st.unfinished = vec![theirs.clone(), near.clone(), good.clone(), drawn.clone()];
+    write_state(&s.places.data, &st).unwrap();
+    // The log cannot be read, so no new copy could stand in for one removed.
+    let tried = copy(&s.places, "W9XYZ", None, Duration::ZERO, || {
+        Err("the database is busy".into())
+    });
+    assert_eq!(why(&tried), Some(Why::LogUnread));
+    assert!(good.exists() && theirs.exists() && near.exists());
+    assert!(!drawn.exists(), "the control: ours goes");
+    assert_eq!(held(&good), 5);
+    assert!(read_state(&s.places.data).unfinished.is_empty());
+
+    assert!(drawn_here(&unfinished_name(Path::new(
+        "Nexus log 3f9a1c.adi"
+    ))));
+    for not in [
+        "Nexus log W9XYZ 3f9a1c.adi",
+        "Nexus log W9XYZ 3f9a1c.adi.tmp",
+        "Nexus log W9XYZ 3f9a1c.adi.0123456789abcde.tmp",
+        "Nexus log W9XYZ 3f9a1c.adi.0123456789abcdeg.tmp",
+        "Nexus log W9XYZ 3f9a1c.txt.0123456789abcdef.tmp",
+        "My log.adi.0123456789abcdef.tmp",
+        "",
+    ] {
+        assert!(!drawn_here(Path::new(not)), "{not}");
+    }
+}
+
+/// ★ A left-over goes before the new copy begins, for the room it takes; and only from the folder in
+/// use: one in a folder no longer chosen stays, on record, until that folder is chosen again.
+#[test]
+fn a_leftover_goes_first_and_only_from_the_folder_in_use() {
+    let s = shack("copy-leftfirst").on();
+    assert_eq!(s.copy("W9XYZ", 5), COPIED);
+    let mut st = read_state(&s.places.data);
+    let name = unfinished_name(&s.path());
+    let (tmp, _) = begin(&s.places.data, &mut st, [name].into_iter()).unwrap();
+    let other = s.out.with_file_name("other");
+    std::fs::create_dir(&other).unwrap();
+    set_folder(&s.places, &other).unwrap();
+    assert_eq!(s.copy("W9XYZ", 6), COPIED);
+    assert!(tmp.exists(), "not the folder in use");
+    assert_eq!(
+        read_state(&s.places.data).unfinished,
+        std::slice::from_ref(&tmp)
+    );
+    set_folder(&s.places, &s.out).unwrap();
+    let tried = copy(&s.places, "W9XYZ", None, Duration::ZERO, || {
+        assert!(!tmp.exists(), "gone before the log is read");
+        Ok(log(7))
+    });
+    assert_eq!(tried, COPIED);
+}
+
+/// ★ Killed again and again after a name was recorded and before its file was made, or once it had
+/// become the copy: the name is used again, so such names never push a real left-over, on a drive that
+/// is away, off the record. The record has an end all the same, the oldest name first.
+#[test]
+fn names_without_a_file_do_not_pile_up_on_the_record() {
+    let s = shack("copy-phantoms").on();
+    assert_eq!(s.copy("W9XYZ", 5), COPIED);
+    let mut st = read_state(&s.places.data);
+    let name = unfinished_name(&s.path());
+    let (real, _) = begin(&s.places.data, &mut st, [name].into_iter()).unwrap();
+    let other = s.out.with_file_name("other");
+    std::fs::create_dir(&other).unwrap();
+    set_folder(&s.places, &other).unwrap();
+    assert_eq!(s.copy("W9XYZ", 5), COPIED);
+    for n in 0..2 * UNFINISHED_KEPT {
+        let mut st = read_state(&s.places.data);
+        let names = unfinished_names(&st, &s.path());
+        let (tmp, _) = begin(&s.places.data, &mut st, names.into_iter()).unwrap();
+        std::fs::remove_file(tmp).unwrap(); // As if never made, or renamed.
+        if n % 2 == 0 {
+            assert_eq!(s.copy("W9XYZ", 6 + n), COPIED);
+        }
+        let on_record = read_state(&s.places.data).unfinished;
+        assert!(
+            on_record.contains(&real) && on_record.len() == 2,
+            "{n}: {on_record:?}"
+        );
+    }
+    set_folder(&s.places, &s.out).unwrap();
+    assert_eq!(s.copy("W9XYZ", 100), COPIED);
+    assert!(!real.exists());
+
+    let mut st = read_state(&s.places.data);
+    st.unfinished = (0..UNFINISHED_KEPT + 8)
+        .map(|_| unfinished_name(&other.join("Nexus log W9XYZ 0a1b2c.adi")))
+        .collect();
+    let newest = st.unfinished.last().cloned().unwrap();
+    write_state(&s.places.data, &st).unwrap();
+    assert_eq!(s.copy("W9XYZ", 101), COPIED);
+    let on_record = read_state(&s.places.data).unfinished;
+    assert!(on_record.len() <= UNFINISHED_KEPT && on_record.contains(&newest));
 }
 
 /// What a kill left on a drive that is away stays on record until the drive is back; and a link put

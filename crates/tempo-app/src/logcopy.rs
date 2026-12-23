@@ -566,6 +566,51 @@ fn unfinished_name(path: &Path) -> PathBuf {
     beside(path, &format!(".{}.tmp", &drawn[..16]))
 }
 
+/// How many unfinished files that cannot be removed may stand in a folder before no more is made. A
+/// few, not one: a scanner may hold a file for a moment.
+const LEFT_STANDING: usize = 3;
+
+/// Is `p` a name [`unfinished_name`] draws? No other is ever removed, whatever the record says.
+fn drawn_here(p: &Path) -> bool {
+    p.file_name()
+        .and_then(|n| n.to_str())
+        .filter(|n| n.starts_with("Nexus log "))
+        .and_then(|n| n.strip_suffix(".tmp"))
+        .and_then(|n| n.rsplit_once('.'))
+        .is_some_and(|(copy, drawn)| {
+            let hex = |c: char| matches!(c, '0'..='9' | 'a'..='f');
+            copy.ends_with(".adi") && drawn.len() == 16 && drawn.chars().all(hex)
+        })
+}
+
+/// Names for the unfinished copy that becomes `path`, once [`clear_unfinished`] has been through its
+/// folder: a recorded one that nothing has, as a kill leaves it, before new ones.
+fn unfinished_names(s: &State, path: &Path) -> Vec<PathBuf> {
+    let free = |p: &&PathBuf| {
+        let nothing = |e: std::io::Error| e.kind() == std::io::ErrorKind::NotFound;
+        p.parent() == path.parent() && p.symlink_metadata().is_err_and(nothing)
+    };
+    let again = s.unfinished.iter().find(free).cloned();
+    let new = std::iter::repeat_with(|| unfinished_name(path)).take(3);
+    again.into_iter().chain(new).collect()
+}
+
+fn remove(p: &Path) -> std::io::Result<()> {
+    #[cfg(test)]
+    if let Some(e) = tests::refuses_to_let_go(p) {
+        return Err(e);
+    }
+    std::fs::remove_file(p)
+}
+
+fn rename(from: &Path, to: &Path) -> std::io::Result<()> {
+    #[cfg(test)]
+    if let Some(e) = tests::refuses_to_let_go(from) {
+        return Err(e);
+    }
+    std::fs::rename(from, to)
+}
+
 /// A new file at `tmp`. Whatever stands there already, a link that leads nowhere included, is left
 /// as it is and answered with "already exists".
 fn create(tmp: &Path) -> std::io::Result<std::fs::File> {
@@ -588,15 +633,20 @@ fn begin(
 ) -> Result<(PathBuf, std::fs::File), Refused> {
     let mut taken = Refused::new(Why::Other, "");
     for tmp in names {
-        let over = (s.unfinished.len() + 1).saturating_sub(UNFINISHED_KEPT);
-        s.unfinished.drain(..over);
-        s.unfinished.push(tmp.clone());
-        write_state(data, s)?;
+        let again = s.unfinished.contains(&tmp);
+        if !again {
+            let over = (s.unfinished.len() + 1).saturating_sub(UNFINISHED_KEPT);
+            s.unfinished.drain(..over);
+            s.unfinished.push(tmp.clone());
+            write_state(data, s)?;
+        }
         match create(&tmp) {
             Ok(file) => return Ok((tmp, file)),
             Err(e) => {
                 // Not made by us, so not ours to remove.
-                s.unfinished.pop();
+                if !again {
+                    s.unfinished.pop();
+                }
                 let exists = e.kind() == std::io::ErrorKind::AlreadyExists;
                 taken = sorted(e);
                 if !exists {
@@ -609,16 +659,31 @@ fn begin(
 }
 
 /// Remove this station's unfinished files from `folder`. One that is not there stays listed: its
-/// drive may be away. Something else at the name is not ours: it is left, and forgotten.
-fn clear_unfinished(s: &mut State, folder: &Path) {
+/// drive may be away. Anything else than a plain file under a name drawn here is not ours: it is left,
+/// and forgotten. The answer: how many could not be removed, and why the last could not.
+fn clear_unfinished(s: &mut State, folder: &Path) -> (usize, Option<std::io::Error>) {
+    let (mut standing, mut reason) = (0, None);
     s.unfinished.retain(|p| {
-        p.parent() != Some(folder)
-            || match p.symlink_metadata() {
-                Ok(m) if m.is_file() => std::fs::remove_file(p).is_err(),
-                Ok(_) => false,
-                Err(_) => true,
-            }
+        if !drawn_here(p) {
+            return false;
+        }
+        if p.parent() != Some(folder) {
+            return true;
+        }
+        match p.symlink_metadata() {
+            Ok(m) if m.is_file() => match remove(p) {
+                Ok(()) => false,
+                Err(e) => {
+                    standing += 1;
+                    reason = Some(e);
+                    true
+                }
+            },
+            Ok(_) => false,
+            Err(_) => true,
+        }
     });
+    (standing, reason)
 }
 
 /// A disk's refusal, sorted for the screen.
@@ -802,7 +867,10 @@ fn write_copy(
 ) -> Result<(Made, usize, (u64, u64)), Refused> {
     check_folder(folder, places)?;
     // First: what a crash left may be the room this copy needs.
-    clear_unfinished(s, folder);
+    if let (LEFT_STANDING.., Some(e)) = clear_unfinished(s, folder) {
+        // A folder that takes files and lets none go would gain one more at every try.
+        return Err(sorted(e));
+    }
     if s.id.is_empty() {
         s.id = new_id();
     }
@@ -829,11 +897,20 @@ fn write_copy(
     }
 
     // The folder first, the log after: one that takes no file costs no read of the log.
-    let names = std::iter::repeat_with(|| unfinished_name(&path)).take(3);
-    let (tmp, file) = begin(&places.data, s, names)?;
+    let names = unfinished_names(s, &path);
+    let before = s.unfinished.clone();
+    let (tmp, file) = begin(&places.data, s, names.into_iter())?;
     let done = finish_copy(&path, &tmp, file, at, s, places, read);
     // Whatever was not renamed into place.
     clear_unfinished(s, folder);
+    if before.contains(&tmp) {
+        // A name used again may be that of a file on a drive that is away, too: it stays listed.
+        if !s.unfinished.contains(&tmp) {
+            s.unfinished.push(tmp);
+        }
+    } else if done.is_ok() && tmp.symlink_metadata().is_err() {
+        s.unfinished.retain(|p| *p != tmp);
+    }
     if done.is_ok() && missing {
         tempo_core::applog::warn(
             "logbook",
@@ -904,7 +981,7 @@ fn finish_copy(
     let set_aside = match old {
         Some(w) if much_smaller(b.contacts, w.contacts) => {
             let kept = kept_name(path, at);
-            std::fs::rename(path, &kept).map_err(sorted_rename)?;
+            rename(path, &kept).map_err(sorted_rename)?;
             Some(Kept {
                 at,
                 path: kept,
@@ -914,13 +991,12 @@ fn finish_copy(
         }
         _ => None,
     };
-    if let Err(e) = std::fs::rename(tmp, path) {
+    if let Err(e) = rename(tmp, path) {
         if let Some(k) = &set_aside {
-            let _ = std::fs::rename(&k.path, path);
+            let _ = rename(&k.path, path);
         }
         return Err(sorted_rename(e));
     }
-    s.unfinished.retain(|p| p != tmp);
     // The rename itself on disk, where a folder can be flushed. Best effort: the file is whole.
     #[cfg(unix)]
     if let Some(dir) = path.parent() {
