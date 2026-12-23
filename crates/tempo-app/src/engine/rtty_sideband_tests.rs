@@ -198,3 +198,318 @@ fn an_out_of_range_saved_tone_falls_back_to_the_standard_pair() {
     assert_eq!(saved_pair(300).rtty_center_hz(), 385.0);
     assert_eq!(saved_pair(2700).rtty_center_hz(), 2785.0);
 }
+
+/// A Flex on Nexus's own client with AFSK in the radio's own RTTY mode.
+fn flex_rtty(low: u32) -> Engine {
+    let mut e = saved_pair(low);
+    let mut s = e.settings().clone();
+    s.rig_model = 2036;
+    s.rig_conn = "network".into();
+    s.flex_radio_ip = "192.0.2.10".into();
+    s.flex_native_cat = true;
+    s.ptt_method = "cat".into();
+    s.rtty_afsk_sideband = "rtty".into();
+    e.apply_settings(s);
+    e
+}
+
+/// Where the log writes the mark, as `logged_signal_offset` gives it.
+fn logged_mark(e: &Engine, dial: f64) -> f64 {
+    let (offset, below) = e.logged_signal_offset();
+    if below {
+        dial - offset
+    } else {
+        dial + offset
+    }
+}
+
+/// ⭐ THE RADIO'S RTTY MODE: its dial reads the mark. So the plan's frequency is the dial, a
+/// contact is logged on the dial, and the gate judges mark and space at and below it, whatever
+/// the saved tones; the tones keep LSB's order. A waterfall net moves all three by what it moved.
+#[test]
+fn in_the_radios_rtty_mode_the_dial_is_the_mark() {
+    for low in [2125, 1275] {
+        let mut e = flex_rtty(low);
+        assert_eq!(e.rig_mode_effective(), "RTTY", "{low}");
+        assert!(!e.rtty_reverse(), "{low}: mark is the lower tone");
+        assert!((e.rtty_plan_dial(14.083) - 14.083).abs() < 1e-9, "{low}");
+        assert!((logged_mark(&e, 14.083) - 14.083).abs() < 1e-9, "{low}");
+        // 20 m data ends at 14.150: the mark on the dial, the space 170 Hz below it.
+        assert!(e.rtty_emission_ok(14.1499), "{low}: inside");
+        assert!(!e.rtty_emission_ok(14.1501), "{low}: the mark is outside");
+        assert!(e.rtty_emission_allowed(14.1499, "RTTY"), "{low}");
+        assert!(!e.rtty_emission_allowed(14.1501, "RTTY"), "{low}");
+        assert!(!e.rtty_emission_ok(14.0001), "{low}: the space is outside");
+        // Netted 100 Hz up in audio: 100 Hz down on the air.
+        e.rtty_net(low as f32 + 85.0 + 100.0).expect("unkeyed");
+        assert!((logged_mark(&e, 14.083) - 14.0829).abs() < 1e-9, "{low}");
+        assert!((e.rtty_plan_dial(14.083) - 14.0831).abs() < 1e-9, "{low}");
+        assert!(e.rtty_emission_ok(14.15005), "{low}: netted back inside");
+    }
+}
+
+/// Only Nexus's own Flex client, keying by CAT, can put the radio's tones where Nexus needs them
+/// and check them: any other radio with the choice saved stays on the LSB data mode, as an older
+/// Nexus reads it.
+#[test]
+fn the_radios_rtty_mode_is_the_flex_clients_alone() {
+    let on = |f: fn(&mut crate::settings::Settings)| {
+        let mut e = flex_rtty(2125);
+        let mut s = e.settings().clone();
+        f(&mut s);
+        e.apply_settings(s);
+        (
+            e.rig_mode_effective(),
+            e.rtty_reverse(),
+            format!("{:.6}", logged_mark(&e, 14.085)),
+        )
+    };
+    let today = ("PKTLSB".to_string(), false, "14.082875".to_string());
+    assert_eq!(on(|_| {}).0, "RTTY", "control");
+    assert_eq!(on(|s| s.flex_native_cat = false), today);
+    assert_eq!(on(|s| s.rig_model = 3073), today);
+    assert_eq!(on(|s| s.rig_conn = "tci".into()), today);
+    assert_eq!(on(|s| s.ptt_method = "vox".into()), today);
+    assert_eq!(on(|s| s.rtty_afsk_sideband = "lsb".into()), today);
+}
+
+/// ⭐ A VOICE MESSAGE FROM THE RTTY SECTION: the radio's own RTTY mode transmits the audio it is
+/// sent, so a voice is judged as one there, never let through as "the radio takes no audio". For
+/// every class and frequency it is never allowed where LSB refuses it, and refused where LSB
+/// allows it only within a voice's width of the top of a phone segment: in that mode a voice comes
+/// out up to the mark tone ABOVE the dial.
+#[test]
+fn in_the_radios_rtty_mode_a_voice_is_licensed_as_on_lsb() {
+    let width = crate::privileges::SSB_BW_MHZ;
+    for class in ["technician", "general", "extra", "open"] {
+        let station = |side: &str| {
+            let mut e = flex_rtty(2125);
+            let mut s = e.settings().clone();
+            s.rtty_afsk_sideband = side.into();
+            e.apply_settings(s);
+            e.set_license_class(class);
+            e
+        };
+        let (mut lsb, mut own) = (station("lsb"), station("rtty"));
+        assert_eq!(own.rig_mode_effective(), "RTTY", "premise");
+        let mut seen = [0, 0];
+        for (lo, hi) in [
+            (1_795, 2_005),
+            (3_495, 4_005),
+            (5_325, 5_410),
+            (6_995, 7_305),
+            (10_095, 10_155),
+            (13_995, 14_355),
+            (18_060, 18_175),
+            (20_995, 21_455),
+            (24_885, 24_995),
+            (27_995, 29_705),
+            (49_995, 54_005),
+        ] {
+            for step in 0..(hi - lo) * 2 {
+                let dial = f64::from(lo) / 1e3 + f64::from(step) * 0.0005;
+                let at = |e: &mut Engine| {
+                    e.settings.dial_mhz = dial;
+                    e.voice_allowed()
+                };
+                let (main, ours) = (at(&mut lsb), at(&mut own));
+                seen[usize::from(main)] += 1;
+                assert!(main || !ours, "{class}, {dial:.4}: refused on LSB");
+                if main && !ours {
+                    let mut above = |mhz: f64| {
+                        lsb.settings.dial_mhz = dial + mhz;
+                        lsb.voice_allowed()
+                    };
+                    let top = !above(width + 0.0005);
+                    assert!(top, "{class}, {dial:.4}: allowed on LSB");
+                }
+            }
+        }
+        assert!(seen[0] > 0 || class == "open", "{class}: some refused");
+        assert!(seen[1] > 0, "{class}: some allowed");
+    }
+}
+
+/// ⭐ THE CHOICE COUNTS FOR A VOICE ONLY IN THE RTTY SECTION, the one that puts the radio in its own
+/// RTTY mode. In every other section, for every class and dial, a voice is answered exactly as with
+/// LSB, and no other answer of the licence check moves either.
+#[test]
+fn outside_the_rtty_section_the_choice_changes_no_licence_answer() {
+    for class in ["technician", "general", "advanced", "extra", "open"] {
+        for section in ["phone", "cw", "digital", "keyboard"] {
+            let station = |side: &str| {
+                let mut e = flex_rtty(2125);
+                let mut s = e.settings().clone();
+                s.rtty_afsk_sideband = side.into();
+                e.apply_settings(s);
+                e.set_license_class(class);
+                e.set_operating_mode(section, false);
+                e
+            };
+            let (mut lsb, mut own) = (station("lsb"), station("rtty"));
+            assert!(own.settings.rtty_radio_mode(), "premise: chosen");
+            if section == "cw" {
+                assert_eq!(
+                    own.rig_mode_effective(),
+                    "CW",
+                    "premise: the radio's own CW"
+                );
+            }
+            let mut allowed = 0;
+            for (lo, hi) in [
+                (1_795, 2_005),
+                (3_495, 4_005),
+                (5_325, 5_410),
+                (6_995, 7_305),
+                (10_095, 10_155),
+                (13_995, 14_355),
+                (18_060, 18_175),
+                (20_995, 21_455),
+                (24_885, 24_995),
+                (27_995, 29_705),
+                (49_995, 54_005),
+            ] {
+                for khz in lo..hi {
+                    let dial = f64::from(khz) / 1e3;
+                    let at = |e: &mut Engine| {
+                        e.settings.dial_mhz = dial;
+                        let mode = e.tx_mode_effective();
+                        (e.voice_allowed(), e.tx_allowed(), mode)
+                    };
+                    let (main, ours) = (at(&mut lsb), at(&mut own));
+                    assert_eq!(ours, main, "{class}, {section}, {dial:.4}");
+                    // What makes the section the whole question: only RTTY's puts it in RTTY.
+                    assert!(!ours.2.starts_with("RTTY"), "{section}, {dial:.4}");
+                    allowed += usize::from(ours.0);
+                }
+            }
+            assert!(allowed > 0, "{class}, {section}: some allowed");
+        }
+    }
+}
+
+/// Everything RTTY's readers answer, in one line: the tones, the Tune tone, the mode word, the
+/// check at three dials, the log and the plan.
+fn answers(e: &Engine) -> String {
+    format!(
+        "{} {} {} {} {} {} {:?} {:?} {:.6} {:?}",
+        e.rig_mode_effective(),
+        e.rtty_reverse(),
+        e.rtty_shift_hz(),
+        e.rtty_baud(),
+        e.rtty_center_hz(),
+        e.tune_tone_hz(),
+        e.rtty_radio_tones(),
+        [13.9999, 14.0005, 14.1501].map(|d| e.rtty_emission_ok(d)),
+        e.rtty_plan_dial(14.083),
+        e.logged_signal_offset(),
+    )
+}
+
+/// ⭐ ONE DESCRIPTION, HELD FROM THE KEY TO THE UNKEY: whatever is saved or netted meanwhile, every
+/// reader answers as at the key; let go of, every one answers as saved.
+#[test]
+fn an_rtty_over_in_the_radios_mode_is_held_whole_until_the_unkey() {
+    let edits: [fn(&mut crate::settings::Settings); 7] = [
+        |s| s.rtty_low_tone_hz = 1275,
+        |s| s.rtty_shift_hz = 850,
+        |s| s.rtty_reverse = true,
+        |s| s.rtty_baud = 75.0,
+        |s| s.rtty_afsk_sideband = "lsb".into(),
+        |s| s.rtty_afsk_sideband = "usb".into(),
+        |s| s.rtty_backend = "fsk".into(),
+    ];
+    for (n, edit) in edits.into_iter().enumerate() {
+        let mut e = flex_rtty(2125);
+        let before = answers(&e);
+        e.hold_rtty().unwrap();
+        let mut s = e.settings().clone();
+        edit(&mut s);
+        e.apply_settings(s);
+        assert_eq!(answers(&e), before, "edit {n}: held");
+        assert_eq!(e.rtty_over_broken(), None, "edit {n}");
+        e.release_rtty();
+        assert_ne!(answers(&e), before, "edit {n}: counts after the unkey");
+    }
+    let mut e = flex_rtty(2125);
+    let before = answers(&e);
+    e.hold_rtty().unwrap();
+    e.rtty_net(1500.0).unwrap();
+    assert_eq!(answers(&e), before, "a net waits too");
+}
+
+/// A new dial, section or radio cannot wait: the over is broken, ended once, and nothing keys on it
+/// again until it is let go of. The operator's TX switch is left alone.
+#[test]
+fn an_over_that_cannot_go_on_is_ended_and_keys_nothing_more() {
+    let mut e = flex_rtty(2125);
+    e.set_frequency(14.083, "20m", "RTTY");
+    e.set_tx_enabled(true);
+    e.hold_rtty().unwrap();
+    e.hold_rtty().expect("the over's next word");
+    e.set_frequency(14.084, "20m", "RTTY");
+    assert!(e.rtty_over_broken().is_some());
+    assert!(e.hold_rtty().is_err(), "no key on it");
+    e.end_rtty_over("the frequency was changed");
+    assert!(!e.rtty_over_held() && e.hold_rtty().is_err());
+    assert!(e.tx_enabled());
+    e.release_rtty();
+    e.hold_rtty().expect("the next over");
+    e.set_operating_mode("digital", false);
+    assert!(e.rtty_over_broken().is_some(), "another section");
+}
+
+/// ⭐ The choice counts only while Nexus's own Flex client serves the radio: without it every reader
+/// answers exactly as with LSB, and the RTTY screen says why.
+#[test]
+fn without_the_flex_client_the_choice_is_lsb_and_the_screen_says_so() {
+    let mut e = flex_rtty(2125);
+    let mut lsb = flex_rtty(2125);
+    let mut s = lsb.settings().clone();
+    s.rtty_afsk_sideband = "lsb".into();
+    lsb.apply_settings(s);
+    let own = answers(&e);
+    e.observe_flex_client(false);
+    lsb.observe_flex_client(false);
+    assert_eq!(answers(&e), answers(&lsb));
+    let line = e.rtty_state().keyer_error.expect("said");
+    assert!(
+        line.contains("not in use") && line.contains("LSB"),
+        "{line}"
+    );
+    assert_eq!(lsb.rtty_state().keyer_error, None);
+    e.observe_flex_client(true);
+    assert_eq!(answers(&e), own);
+    assert_eq!(e.rtty_state().keyer_error, None);
+}
+
+/// With the choice off nothing is held: a setting saved during an over counts at once, a new dial
+/// ends nothing, and every reader answers as if no over were on the air.
+#[test]
+fn with_the_choice_off_an_rtty_over_holds_nothing() {
+    for side in ["lsb", "usb"] {
+        let station = || {
+            let mut e = flex_rtty(2125);
+            let mut s = e.settings().clone();
+            s.rtty_afsk_sideband = side.into();
+            e.apply_settings(s);
+            e
+        };
+        let (mut idle, mut keyed) = (station(), station());
+        keyed.hold_rtty().unwrap();
+        for e in [&mut idle, &mut keyed] {
+            let mut s = e.settings().clone();
+            s.rtty_low_tone_hz = 1275;
+            s.rtty_shift_hz = 850;
+            s.rtty_reverse = true;
+            e.apply_settings(s);
+            e.set_frequency(14.090, "20m", "RTTY");
+        }
+        assert_eq!(answers(&keyed), answers(&idle), "{side}");
+        assert_eq!(keyed.rtty_over_broken(), None, "{side}");
+        assert!(
+            !keyed.rtty_over_held() && keyed.hold_rtty().is_ok(),
+            "{side}"
+        );
+    }
+}

@@ -37,12 +37,30 @@ export function isDaxPaired(audioIn: string, audioOut: string): boolean {
 /** The Flex models Nexus's own Flex client serves (Rust's `FLEX_CLIENT_RIGS`). */
 const FLEX_CLIENT_RIGS = [2036, 23005]
 
+/** Whether Nexus's own Flex client serves this radio: switched on, and asked as Rust's
+ * `flex_client_reachable` asks it: a Flex model, the radio's own address set, and not OmniRig, the
+ * Icom network connection or TCI, which take the radio first. */
+export function flexClientServes(f: {
+  rigModel: number
+  rigConn: string
+  flexRadioIp?: string
+  flexNativeCat?: boolean
+}): boolean {
+  const conn = f.rigConn.toLowerCase()
+  return (
+    !!f.flexNativeCat &&
+    FLEX_CLIENT_RIGS.includes(f.rigModel) &&
+    (f.flexRadioIp ?? '').trim() !== '' &&
+    conn !== 'omnirig' &&
+    conn !== 'icomlan' &&
+    conn !== 'tci'
+  )
+}
+
 /** True when Nexus's own Flex client serves this radio, its native DAX audio is off, and the
  * receive input is not a DAX device (#522). Native DAX audio is a separate switch, off by default,
  * so the waterfall then hears whatever sound card is picked (on a laptop, its microphone) instead
- * of the radio. "The client serves this radio" is asked as Rust's `flex_client_reachable` asks it:
- * a Flex model, the radio's own address set, and not OmniRig, the Icom network connection or TCI,
- * which take the radio first. */
+ * of the radio. */
 export function flexDaxAudioMissing(f: {
   rigModel: number
   rigConn: string
@@ -51,12 +69,5 @@ export function flexDaxAudioMissing(f: {
   flexNativeAudio?: boolean
   audioIn: string
 }): boolean {
-  const conn = f.rigConn.toLowerCase()
-  const clientRuns =
-    FLEX_CLIENT_RIGS.includes(f.rigModel) &&
-    (f.flexRadioIp ?? '').trim() !== '' &&
-    conn !== 'omnirig' &&
-    conn !== 'icomlan' &&
-    conn !== 'tci'
-  return clientRuns && !!f.flexNativeCat && !f.flexNativeAudio && !/dax/i.test(f.audioIn)
+  return flexClientServes(f) && !f.flexNativeAudio && !/dax/i.test(f.audioIn)
 }

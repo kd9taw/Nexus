@@ -365,6 +365,9 @@ pub mod deep {
     /// DX1 standard calling carrier (Hz).
     pub const F0: f32 = 1500.0;
 
+    /// The DX1 T/R slot, seconds.
+    const SLOT_SECS: f32 = 15.0;
+
     /// Transmit-waveform length in samples (chirp sync + 58 8-FSK symbols).
     pub fn frame_len() -> usize {
         unsafe { tempo_fast_sys::dx1_frame_len() as usize }
@@ -466,14 +469,21 @@ pub mod deep {
     /// pass — the full-band acquisition analogue of [`crate::decode_frame`] for
     /// FT1, vs [`decode`]'s single carrier. Internally: a coarse chirp-correlation
     /// carrier scan (12.5 Hz grid) → median-threshold peak-pick → full decode per
-    /// survivor, gated by the LDPC CRC-14 so false peaks are rejected. Each
-    /// returned [`Decode`] carries the carrier it was found at; `dt = 0.0` and
-    /// `rv = -1` (DX1 has no fine-dt estimate or IR-HARQ). Caps at 16 decodes/slot.
+    /// survivor, then a second look, timed by the data symbols, for overs whose
+    /// opening chirp faded; all gated by the LDPC CRC-14 so false peaks are rejected. Each
+    /// returned [`Decode`] carries the carrier it was found at and `rv = -1` (DX1 has
+    /// no IR-HARQ). Caps at 16 decodes/slot.
+    ///
+    /// `wave` ends with its T/R slot, as the receive ring hands it over, and may begin
+    /// before it ([`capture_len`] is 0.36 s longer than the slot). `dt` is the start of
+    /// the over measured from the start of that slot: DX1 sends no lead-in, so an over
+    /// sent on time reads 0.0.
     pub fn decode_band(wave: &[f32], f_lo: f32, f_hi: f32, fsample: f32) -> Vec<Decode> {
         const MAX_DX1_DECODES: usize = 16;
         if wave.len() < frame_len() {
             return Vec::new();
         }
+        let slot_start = wave.len() as f32 / fsample - SLOT_SECS;
         let mut out = vec![tempo_fast_sys::Dx1DecodeT::default(); MAX_DX1_DECODES];
         let n = {
             let _guard = modem_lock();
@@ -503,7 +513,7 @@ pub mod deep {
                     message,
                     sync: r.sync,
                     snr: r.snr,
-                    dt: 0.0,
+                    dt: r.dt - slot_start,
                     freq: r.freq,
                     nap: 0,
                     qual: 1.0,
@@ -539,6 +549,92 @@ mod deep_tests {
         assert_eq!(d.freq, deep::F0);
     }
 
+    /// The decode says when the over started, measured from the start of its 15 s slot: the
+    /// capture window ends with the slot and begins 0.36 s before it.
+    #[test]
+    fn dx1_decode_reports_when_the_over_started() {
+        let cap = deep::capture_len();
+        let slot_start = cap - 15 * SAMPLE_RATE as usize;
+        for late in [-0.2f32, 0.0, 0.5, 3.0] {
+            let w = deep::encode_wave("CQ W9XYZ EN37", 1500.0, SAMPLE_RATE);
+            let at = (slot_start as f32 + late * SAMPLE_RATE).round() as usize;
+            let mut window = vec![0f32; cap];
+            window[at..at + w.len()].copy_from_slice(&w);
+            let d = deep::decode_band(&window, 200.0, 2900.0, SAMPLE_RATE);
+            assert_eq!(d.len(), 1, "one over, one decode at {late} s");
+            assert!(
+                (d[0].dt - late).abs() < 0.02,
+                "an over {late} s after the slot start reads {} s",
+                d[0].dt
+            );
+        }
+    }
+
+    /// A fade over the opening sweep does not lose the over: the 58 symbols after it are strong,
+    /// and their own timing says where the over began.
+    #[test]
+    fn dx1_reads_a_strong_over_whose_opening_sweep_faded() {
+        let cap = deep::capture_len();
+        let sweep = 4 * 1920;
+        for (faded, f0, at) in [
+            (0.3f32, 1500.0f32, 4_320usize),
+            (0.1, 812.4, 9_001),
+            (0.0, 2203.1, 30_517),
+        ] {
+            let mut w = deep::encode_wave("CQ W9XYZ EN37", f0, SAMPLE_RATE);
+            for s in &mut w[..sweep] {
+                *s *= faded;
+            }
+            // A little noise, so nothing rests on digital silence.
+            let mut seed = 0x2545_F491_4F6C_DD1Du64;
+            let mut window: Vec<f32> = (0..cap)
+                .map(|_| {
+                    seed ^= seed << 13;
+                    seed ^= seed >> 7;
+                    seed ^= seed << 17;
+                    0.1 * ((seed >> 40) as f32 / (1u64 << 23) as f32 - 1.0)
+                })
+                .collect();
+            for (i, s) in w.iter().enumerate() {
+                window[at + i] += s;
+            }
+            let d = deep::decode_band(&window, 200.0, 2900.0, SAMPLE_RATE);
+            let texts: Vec<&str> = d.iter().map(|d| d.message.as_str()).collect();
+            assert_eq!(texts, ["CQ W9XYZ EN37"], "sweep at {faded} of the rest");
+            assert!((d[0].freq - f0).abs() <= 3.2, "carrier {}", d[0].freq);
+        }
+    }
+
+    /// The report is the signal over the noise in 2500 Hz, as in every other mode.
+    #[test]
+    fn dx1_reports_against_the_noise_in_2500_hz() {
+        let wave = deep::encode_wave("CQ W9XYZ EN37", 1500.0, SAMPLE_RATE);
+        let power = wave.iter().map(|s| s * s).sum::<f32>() / wave.len() as f32;
+        for sent in [-10i32, 0, 10] {
+            // White noise of power 1 over the 6000 Hz the sample rate carries.
+            let gain = (10f32.powf(sent as f32 / 10.0) * 2500.0 / 6000.0 / power).sqrt();
+            let mut seed = 0x2545_F491_4F6C_DD1Du64;
+            let mut uniform = || {
+                seed ^= seed << 13;
+                seed ^= seed >> 7;
+                seed ^= seed << 17;
+                ((seed >> 40) as f32 + 0.5) / (1u64 << 24) as f32
+            };
+            let mut window: Vec<f32> = (0..deep::capture_len())
+                .map(|_| (-2.0 * uniform().ln()).sqrt() * (std::f32::consts::TAU * uniform()).cos())
+                .collect();
+            for (w, s) in window[4_320..].iter_mut().zip(&wave) {
+                *w += gain * s;
+            }
+            let band = deep::decode_band(&window, 200.0, 2900.0, SAMPLE_RATE);
+            assert_eq!(band.len(), 1);
+            let one = deep::decode(&window, 1500.0, SAMPLE_RATE).expect("the known carrier");
+            for heard in [band[0].snr, one.snr] {
+                assert!((heard - sent).abs() <= 1, "{sent:+} dB reads {heard:+}");
+            }
+        }
+    }
+
     /// DX1 full-band scan (`decode_band`) recovers MULTIPLE signals at different
     /// carriers + times in one capture window — the WS-B acquisition feature.
     /// Deterministic (no noise): exercises the Stage A/B/C plumbing through the
@@ -563,7 +659,7 @@ mod deep_tests {
         }
 
         let decodes = deep::decode_band(&window, 200.0, 2900.0, SAMPLE_RATE);
-        for (msg, f0, _) in sigs {
+        for (msg, f0, off) in sigs {
             let hit = decodes
                 .iter()
                 .find(|d| d.message == msg)
@@ -573,7 +669,8 @@ mod deep_tests {
                 "{msg} found at {} Hz, expected ~{f0} Hz",
                 hit.freq
             );
-            assert_eq!(hit.dt, 0.0, "DX1 reports dt=0");
+            let sent = (off as f32 - (cap as f32 - 15.0 * SAMPLE_RATE)) / SAMPLE_RATE;
+            assert!((hit.dt - sent).abs() < 0.02, "dt {} for {sent}", hit.dt);
             assert_eq!(hit.rv, -1, "DX1 has no IR-HARQ (rv=-1)");
         }
         assert_eq!(
