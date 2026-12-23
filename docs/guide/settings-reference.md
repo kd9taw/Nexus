@@ -2542,7 +2542,9 @@ whether or not something is stored. **Set** saves one, **Forget** removes it.
   location in the ADIF file"* rather than creating named Station Locations. Nexus
   then stamps your call and grid into the upload and omits `-l`. **The whole batch is signed from your current grid**,
   so if you operate from more than one
-  location, upload *before* you move.
+  location, upload *before* you move. A contact that records no station call (an old import, say) is not sent under
+  the call in Settings until you say so: Nexus tells you how many there are and
+  [asks first](logbook-qsl.md#upload-to-lotw).
 - **TQSL path (optional)** — "Only if TQSL is installed somewhere non-standard;
   otherwise leave blank to auto-detect."
 - **Upload to LoTW automatically** — every few hours, hand your un-uploaded

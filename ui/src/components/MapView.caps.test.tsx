@@ -382,7 +382,53 @@ describe('the embedded satellite globe carries no space-weather overlays (#496)'
     const stack = r.container.querySelector('.wx-chip-stack')
     expect(stack).not.toBeNull()
     expect(stack!.querySelector('.aurora-chip')).not.toBeNull()
-    expect(stack!.children.length, 'the storm-watch chip').toBeGreaterThanOrEqual(2)
+    expect(stack!.querySelector('.arrival-chip'), 'the storm-watch chip').not.toBeNull()
+  })
+})
+
+describe('closing a card on the map', () => {
+  const xs = (c: HTMLElement) => [...c.querySelectorAll<HTMLElement>('.wx-card-x')]
+  const xOf = (chip: HTMLElement) => chip.parentElement!.querySelector('.wx-card-x')!
+  const again = async (r: { unmount: () => void }, over: Record<string, unknown>) => {
+    r.unmount()
+    return mount(over)
+  }
+
+  it('closing the aurora card leaves the aurora on: the box ticked, the oval drawn', async () => {
+    layersOn([])
+    feeds.aurora = OVAL
+    const r = await mount({ prop: snap(6) })
+    await act(async () => void fireEvent.click(xOf(auroraChip(r.container)!)))
+    expect(auroraChip(r.container)).toBeNull()
+    expect(auroraBox(r.container).checked).toBe(true)
+    expect(strokes(r.container, AURORA_INK).length).toBeGreaterThan(0)
+  })
+
+  it('the aurora card comes back for a stronger Kp, not for the same G level, nor for a watch while a storm Kp is named', async () => {
+    layersOn([])
+    feeds.aurora = OVAL
+    let r = await mount({ prop: snap(6) })
+    await act(async () => void fireEvent.click(xOf(auroraChip(r.container)!)))
+    r = await again(r, { prop: snap(6.67) })
+    expect(auroraChip(r.container), 'still G2').toBeNull()
+    feeds.arrival = { watch: { serial: 8, code: 'WATA50', issued: NOW_S, days: [], comment: null, window: null, maxG: 3 }, model: null, l1: null, rationale: null }
+    r = await again(r, { prop: snap(6.67) })
+    expect(auroraChip(r.container), 'the Kp is what the card names').toBeNull()
+    r = await again(r, { prop: snap(7) })
+    expect(auroraChip(r.container), 'G3').not.toBeNull()
+  })
+
+  it('the proton card comes back for a higher S level', async () => {
+    layersOn(['pca'])
+    feeds.pca = PCA
+    let r = await mount()
+    expect(xs(r.container).length).toBe(1)
+    await act(async () => void fireEvent.click(xs(r.container)[0]))
+    r = await again(r, {})
+    expect(capChip(r.container)).toBeNull()
+    feeds.pca = { ...PCA, sScale: 3 }
+    r = await again(r, {})
+    expect(capChip(r.container)).not.toBeNull()
   })
 })
 
