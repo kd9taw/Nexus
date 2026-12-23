@@ -14,6 +14,7 @@ import {
   withFilterRenamed,
   withoutFilter,
   withSavedFilter,
+  type LogFilter,
   type LogSort,
 } from './logFilter'
 import { defaultAsc, logOrder, logQueryKey, DEFAULT_LOG_QUERY } from './logQuery'
@@ -102,6 +103,24 @@ describe('saved filters', () => {
       ]),
     ).toEqual([{ name: 'A', filter: { band: '20m' } }])
     expect(cleanSavedFilters(null)).toEqual([])
+  })
+})
+
+describe('the call you made the contact under', () => {
+  it('is kept whole through a save, and a shape this build does not know is no filter', () => {
+    expect(cleanFilter({ myCall: { call: ' kd9taw/p ' } })).toEqual({ myCall: { call: 'KD9TAW/P' } })
+    expect(cleanFilter({ myCall: 'noneRecorded' })).toEqual({ myCall: 'noneRecorded' })
+    for (const junk of ['KD9TAW', { call: '  ' }, { call: 7 }, {}, 3, null]) expect(cleanFilter({ myCall: junk })).toEqual({})
+    const saved = withSavedFilter([], 'Portable', { myCall: { call: 'KD9TAW/P' }, band: '20m' })
+    expect(cleanSavedFilters(JSON.parse(JSON.stringify(saved)))).toEqual(saved)
+    expect(activeFilterCount(saved[0].filter)).toBe(2)
+  })
+
+  it('names its own cached order: two calls, and none recorded, never share one', () => {
+    const keys = [{}, { myCall: { call: 'KD9TAW' } }, { myCall: { call: 'KD9TAW/P' } }, { myCall: 'noneRecorded' }, { myCall: { call: 'NONE' } }].map((f) =>
+      filterKey(f as LogFilter),
+    )
+    expect(new Set(keys).size).toBe(5)
   })
 })
 

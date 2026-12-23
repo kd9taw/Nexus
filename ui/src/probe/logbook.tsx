@@ -22,8 +22,9 @@
 // `?control=widecard` is the dock sweep's CONTROL: the sheet's card least width put out of step with the
 // dock decision (22.5rem against its 18), which the probe must see squeeze the table beside the card.
 // `?lang=de` draws the page in that language, its catalog installed as main.tsx installs it (the export
-// tray's fit is checked in every language), and `?control=narrowkind` is the export tray's CONTROL: the
-// ADIF-for picker squeezed narrower than its options, which the probe must see cut them.
+// tray's fit is checked in every language), `?control=narrowkind` is the export tray's CONTROL: the
+// ADIF-for picker squeezed narrower than its options, which the probe must see cut them, and
+// `?control=narrowcall` does the same to both pickers of your own call (the export's and the filter's).
 import '../styles.css'
 import '../cockpit-panes.css'
 import { createRoot } from 'react-dom/client'
@@ -56,6 +57,11 @@ if (lang && lang in CATALOGS) {
 if (params.get('control') === 'narrowkind') {
   const s = document.createElement('style')
   s.textContent = 'select:has(option[value="otherLogger"]) { max-width: 4em !important; }'
+  document.head.appendChild(s)
+}
+if (params.get('control') === 'narrowcall') {
+  const s = document.createElement('style')
+  s.textContent = 'select:has(option[value="none"]) { max-width: 4em !important; }'
   document.head.appendChild(s)
 }
 document.documentElement.setAttribute('data-theme', params.get('theme') === 'light' ? 'light' : 'dark')
@@ -118,6 +124,8 @@ const LOG: LoggedQso[] = Array.from({ length: Number(params.get('n')) || 60 }, (
   ...(ENTITIES && { entity: ENTITIES[n % ENTITIES.length], country: ENTITIES[n % ENTITIES.length],
     // A logged number, so a portable call flies its entity's flag too.
     dxcc: 1 }),
+  // Made under three calls of yours, the longest a portable one, and some that name none.
+  stationCallsign: ['KD9TAW', 'KD9TAW', 'VP2V/KD9TAW/P', null, 'K9EVT'][n % 5],
   qslRcvd: { card: false, lotw: n % 4 === 0, eqsl: false, qrz: false }, extra: [['CQZ', '4'], ['ITUZ', '8'], ['CONT', 'NA']],
 }))
 

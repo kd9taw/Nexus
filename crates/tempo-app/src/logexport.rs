@@ -59,8 +59,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use tempo_core::logbook::{
-    fill_extra, record_field, Activations, Export, ExportKind, LoggedActivation, Operators,
-    QsoRecord, RecordId, MY_CNTY_STORED_FIELD,
+    fill_extra, query::MyCall, record_field, Activations, Export, ExportKind, LoggedActivation,
+    Operators, QsoRecord, RecordId, MY_CNTY_STORED_FIELD,
 };
 
 use crate::logstore::{LogRows, Standing, Unsaved, READ_WAIT};
@@ -134,12 +134,14 @@ impl Source {
 /// the QSOs starting in `[from_unix, to_unix]` (inclusive; absent = unbounded). The Logbook's
 /// Export button (`Logbook::adif_in_range` / `csv_in_range`). `other_logger`: the ADIF is for
 /// another logging program, in standard fields only ([`Export::for_other_logger`], #600); a CSV is
-/// the same either way.
+/// the same either way. `made_as`: only the contacts in the range made under that call, or that
+/// record none (#679).
 pub fn export_logbook(
     from: &Source,
     format: &str,
     from_unix: Option<u64>,
     to_unix: Option<u64>,
+    made_as: Option<MyCall>,
     other_logger: bool,
 ) -> Result<Exported, String> {
     let kind = match format.to_ascii_lowercase().as_str() {
@@ -152,7 +154,30 @@ pub fn export_logbook(
             to: to_unix,
         },
     };
-    export_written(from, export_of(kind, other_logger), EXPORT_WAIT)
+    export_written(
+        from,
+        export_of(kind, other_logger).made_as(made_as),
+        EXPORT_WAIT,
+    )
+}
+
+/// The whole log as the backup that loads back into Nexus — [`export_logbook`]'s ADIF with no
+/// bounds — and how many contacts it holds: what the automatic log copy writes
+/// ([`crate::logcopy`]).
+pub fn export_backup(from: &Source) -> Result<(Exported, u64), String> {
+    let mut e = Export::new(ExportKind::Adif {
+        from: None,
+        to: None,
+    });
+    let mut contacts = 0;
+    let lacking = pass(from, EXPORT_WAIT, &mut |r| {
+        contacts += 1;
+        match from.as_written(r) {
+            Some(written) => e.add(&written),
+            None => e.add(r),
+        }
+    })?;
+    Ok((Exported::of(e, &lacking), contacts))
 }
 
 /// The export range the Logbook's two date boxes give: `from` and `to` are `"YYYY-MM-DD"` UTC
@@ -257,6 +282,17 @@ pub struct Exported {
     pub held: usize,
 }
 
+impl Exported {
+    /// The file `e` wrote, which lacks `lacking`.
+    fn of(e: Export, lacking: &Standing) -> Exported {
+        Exported {
+            text: e.finish(),
+            saving: lacking.pending + lacking.retryable,
+            held: lacking.refused,
+        }
+    }
+}
+
 /// The export `kind`, waiting at most `wait` for this process's changes to reach the store —
 /// what a test shortens.
 pub(crate) fn export_waiting(
@@ -282,11 +318,7 @@ fn export_written(from: &Source, mut e: Export, wait: Duration) -> Result<Export
         Some(written) => e.add(&written),
         None => e.add(r),
     })?;
-    Ok(Exported {
-        text: e.finish(),
-        saving: lacking.pending + lacking.retryable,
-        held: lacking.refused,
-    })
+    Ok(Exported::of(e, &lacking))
 }
 
 /// Every record of the log, whole and in log order, through `take`, once this process's changes

@@ -52,7 +52,10 @@ const never = (msg) => { console.error(`settings-probe: ${msg}`); code = 2 }
 const BASELINE = JSON.parse(await readFile(new URL('./settings-baseline.json', import.meta.url), 'utf8'))
 // The station's Open Spotting Network settings as the page's storage says (`probe.osn`, JSON); else the stub's own.
 const app = await startApp('settings', {
-  stub: `export async function getSettings(): Promise<any> { const osn = localStorage.getItem('probe.osn'); return osn ? { ...settingsFixture, osn: JSON.parse(osn) } : settingsFixture }`,
+  stub: `export async function getSettings(): Promise<any> { const osn = localStorage.getItem('probe.osn'); return osn ? { ...settingsFixture, osn: JSON.parse(osn) } : settingsFixture }
+// The automatic log copy with everything it can say: on, a long folder, a failed copy, a kept one, a missing one and refused contacts.
+const LOG_COPY = 'C:\\\\Users\\\\Operator\\\\OneDrive\\\\Documents\\\\Amateur radio\\\\Automatic_log_copies_of_the_station_in_the_shack'
+export async function getLogCopy(): Promise<any> { return { on: true, folder: LOG_COPY, last: { at: 1787000000, contacts: 12345, path: LOG_COPY + '\\\\Nexus log W9XYZ 3f9a1c.adi' }, failed: { at: 1787000600, why: 'folderGone', detail: '' }, kept: { at: 1786000000, had: 12345, has: 3, path: LOG_COPY + '\\\\Nexus log W9XYZ 3f9a1c kept 2026-08-06 0706.adi' }, missing: { at: 1786500000, path: LOG_COPY + '\\\\Nexus log W9XYZ 3f9a1c.adi' }, held: 2 } }`,
 })
 const reg = await app.server.ssrLoadModule('/src/settings/registry.ts')
 const gear = await app.server.ssrLoadModule('/src/settings/gear.ts')

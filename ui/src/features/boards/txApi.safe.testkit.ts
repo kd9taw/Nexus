@@ -46,7 +46,7 @@ export const API_NOT_TRANSMIT: readonly string[] = [
   'getAurora', 'getAwardStatus', 'getAwards', 'getBandOutlook', 'getBandPlan', 'getBestTimes', 'getCallHistory',
   'getCallHistoryStatus', 'getCallStats', 'getCallbookLogins', 'getCatCwNoMorseRigModels', 'getCatCwUnprovenRigModels',
   'getCloudlogStations', 'getClusterNodes', 'getConfirmationDiagnostics', 'getConnectionLog', 'getContests',
-  'getCredentialsStatus', 'getCtyStatus', 'getCustomAwards', 'getDataFolder', 'getUseGraphicsCard', 'getDeclination', 'getDecodeRefill',
+  'getCredentialsStatus', 'getCtyStatus', 'getCustomAwards', 'getDataFolder', 'getLogCopy', 'setLogCopy', 'pickLogCopyFolder', 'logCopyNow', 'getUseGraphicsCard', 'getDeclination', 'getDecodeRefill',
   // The shared station log: its state, and sharing turned on and off. The log only; nothing reaches the radio.
   'logToStation', 'sharedLogNotTaken', 'sharedLogOverview', 'shareStationLog', 'stopLoggingToHome', 'stopSharingStationLog',
   'getDisplayMetrics', 'getDxccChart', 'getDxccEntities', 'getDxccEntityContinents', 'getDxccEntityLocations',
@@ -64,7 +64,7 @@ export const API_NOT_TRANSMIT: readonly string[] = [
   'getVoiceMessages', 'getWhatToQsl', 'getWindowBehind', 'getWindowOnTop', 'getXrayNow', 'hrdlogPushQso',
   'huntedParksCount', 'icomLanPasswordSaved', 'importAdif', 'importCallHistory', 'importCustomContest',
   'importHuntedParksCsv', 'importLog', 'importLotwUnmatched', 'importParksCsv', 'importPotaLog', 'importTles',
-  'installBetaUpdate', 'isTauri', 'js8Composer', 'js8DefaultFrequencies', 'js8Enter', 'js8HopAnswer',
+  'isTauri', 'js8Composer', 'js8DefaultFrequencies', 'js8Enter', 'js8HopAnswer',
   'js8InboxDelete', 'js8InboxDroppedClear', 'js8InboxMark', 'js8LocatorRefusal', 'js8QsyToCentre', 'js8SelectCall',
   'js8SetAvoidAllcall', 'js8SetFilter', 'js8SetGroups', 'js8SetQsyCenter', 'js8SetRxBlocklist', 'js8SetRxSpeeds',
   'js8TypeaheadState', 'js8WordCheck', 'js8WordSuggestions', 'jttyClear',

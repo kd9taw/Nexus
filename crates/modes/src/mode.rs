@@ -1022,9 +1022,11 @@ impl Mode for Ft8Mode {
     ) -> Option<Vec<Decode>> {
         let k = jtdx.knobs;
         let var = ft8::VarRequest {
-            // WSJT-X's full pass at its default decoder start (`mainwindow.cpp:2213-2219`): the
-            // first 49 x 3456 samples, 14.11 s.
-            nzhsym: 49,
+            nzhsym: if k.swl {
+                crate::jtdx::FT8_SWL_STEPS.1
+            } else {
+                crate::jtdx::FT8_START_STEPS
+            },
             // The slot key the standard decoder gets (`decode_frame_carry` above).
             utc_seconds: (req.frame_time_ms / 1000).rem_euclid(86_400) as i32,
             nfa: req.nfa,
