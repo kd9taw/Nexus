@@ -5438,11 +5438,6 @@ fn copy_data_dir(
             made.push(dst.clone());
         }
         std::fs::copy(&src, &dst).map_err(|e| format!("Could not copy {}: {e}", rel.display()))?;
-        // On the disk before the copy counts as finished. Where a file system cannot say, as before.
-        let _ = std::fs::OpenOptions::new()
-            .write(true)
-            .open(&dst)
-            .and_then(|f| f.sync_all());
         let a =
             std::fs::read(&src).map_err(|e| format!("Could not read {}: {e}", rel.display()))?;
         let b = std::fs::read(&dst)
@@ -5453,6 +5448,13 @@ fn copy_data_dir(
                 rel.display()
             ));
         }
+        // On the disk before the copy counts as finished (the database's copy sees to its own), and
+        // only now: `log.adi` may be written again at any moment. Where a file system cannot say,
+        // as before.
+        let _ = std::fs::OpenOptions::new()
+            .write(true)
+            .open(&dst)
+            .and_then(|f| f.sync_all());
         report.files += 1;
         report.bytes += a.len() as u64;
     }

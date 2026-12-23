@@ -1302,7 +1302,12 @@ fn a_log_with_any_page_missing_does_not_start_nexus() {
         let mut part = whole.clone();
         part[missing..missing + page].fill(0);
         std::fs::write(&db, &part).unwrap();
-        assert!(!starts_by_itself(), "page {} of {}", n + 1, whole.len() / page);
+        assert!(
+            !starts_by_itself(),
+            "page {} of {}",
+            n + 1,
+            whole.len() / page
+        );
     }
     std::fs::write(&db, &whole).unwrap();
     assert!(starts_by_itself(), "all of it");
