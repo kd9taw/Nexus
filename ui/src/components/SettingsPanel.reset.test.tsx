@@ -181,7 +181,7 @@ describe('Reset to factory defaults asks first, and the answer decides', () => {
     fireEvent.click(await screen.findByRole('tab', { name: 'Nexus itself' }))
     const btn = await screen.findByRole('button', { name: 'Reset all settings…' })
     const hint = btn.closest('.settings-field')!.querySelector('.settings-hint')!.textContent ?? ''
-    expect(hint).toContain('individually under Services')
+    expect(hint).toContain('individually under Uploads and lookups')
     expect(hint).not.toContain('&amp;')
   })
 
