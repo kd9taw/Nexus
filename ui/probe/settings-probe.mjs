@@ -19,9 +19,9 @@
 //      page opened with End or Home comes into its sight (the twenty-three rows are taller than the list there, which
 //      scrolls); from 1920×1080 up all of them are in sight. A name too long for the column ends in an ellipsis, its
 //      full words in its tooltip.
-//   6. NO TAB SCROLLS FURTHER THAN IT DID before the Settings frame: each tab's scroll length in screens at the three
-//      sizes is held to probe/settings-baseline.json (recorded on the old one-section-per-row layout), 0.05 of a
-//      screen allowed for rounding. It also RECORDS today's lengths (`SETTINGS_PROBE_OUT`, JSON).
+//   6. NO PAGE SCROLLS FURTHER THAN IT DID when the 23 pages first stood: each page's scroll length in screens at the
+//      three sizes is held to probe/settings-baseline.json, 0.05 of a screen allowed for rounding, and a page the
+//      record does not name is a red. It also RECORDS today's lengths (`SETTINGS_PROBE_OUT`, JSON).
 //   7. NO OPEN SPOTTING NETWORK SWITCH WITHOUT WHAT IT SENDS. On Spots and alerts, from the floor up, as it ships and in use,
 //      and in German and Russian: every point of what is sent is in one column, and every switch of the section is
 //      under the last of them in that same column, never at the head of the next one with the points left behind. Its
@@ -212,7 +212,8 @@ try {
         return { sideways: sc.scrollWidth - sc.clientWidth, railSideways: rail.scrollWidth - rail.clientWidth, railDown: rail.scrollHeight - rail.clientHeight, screens: Math.round(100 * sc.scrollHeight / sc.clientHeight) / 100 } })()`)
       record.sizes[key][tabs[i]] = m.screens
       const was = BASELINE.screens[key]?.[tabs[i]]
-      if (was !== undefined && m.screens > was + 0.05) red(`${key} ${tabs[i]}: scrolls ${m.screens} screens, ${was} before the frame`)
+      if (was === undefined) red(`${key} ${tabs[i]}: not in probe/settings-baseline.json, so its length is held to nothing`)
+      else if (m.screens > was + 0.05) red(`${key} ${tabs[i]}: scrolls ${m.screens} screens, ${was} when recorded`)
       if (m.sideways > 1) red(`${key} ${tabs[i]}: the panel scrolls sideways by ${m.sideways} px`)
       if (i === 0 && m.railDown > 1 && size !== FLOOR) red(`${key}: the tab list scrolls ${m.railDown} px down: a tab is out of sight`)
       if (m.railSideways > 1) red(`${key} ${tabs[i]}: the tab rail scrolls sideways by ${m.railSideways} px`)
