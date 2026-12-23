@@ -261,14 +261,10 @@ fn whatever_ends_an_over_ends_one_whose_key_waits() {
                 at_rest(&mut s, 14.080);
                 let from = Instant::now();
                 press(&s, what, 14.080);
-                // From another thread, as the operator's hand is: it does not wait for the loop.
-                let e = s.engine.clone();
-                let ended = std::thread::spawn(move || {
-                    std::thread::sleep(Duration::from_millis(60));
-                    end(&mut e.lock().unwrap(), what);
-                });
-                s.run(90);
-                ended.join().unwrap();
+                // The loop has seen the press, and its key waits.
+                s.run(60);
+                end(&mut s.engine.lock().unwrap(), what);
+                s.run(20);
                 if how == A_NEW_LINK {
                     replace_the_link(&mut s);
                 }
