@@ -8810,6 +8810,11 @@ export const DE: PartialCatalog = {
   "cw.scope.filterLimit": "Sie sehen das {{hz}}-Hz-Filter Ihres Funkgeräts — verbreitern Sie es am Funkgerät, um mehr zu sehen.",
   "cw.scope.nativeHint.civOff": "Ihr Icom kann hier sein eigenes breites Scope zeigen: Schalten Sie <link>Natives Icom CI-V unter Einstellungen ▸ Funkgerät ▸ Rig & CAT ▸ Erweitert</link> ein.",
   "cw.scope.nativeHint.baud": "Das eigene breite Scope Ihres Icom braucht 115.200 Baud: Stellen Sie das unter <link>Einstellungen ▸ Funkgerät ▸ Rig & CAT</link> ein, und die CI-V-USB-Baudrate am Funkgerät passend dazu.",
+  "cw.scope.nativeHint.civOff.plain":
+    "Ihr Icom kann hier sein eigenes breites Scope zeigen: Schalten Sie Natives Icom CI-V unter Einstellungen ▸ Funkgerät ▸ Rig & CAT ▸ Erweitert ein.",
+  "cw.scope.nativeHint.baud.plain":
+    "Das eigene breite Scope Ihres Icom braucht 115.200 Baud: Stellen Sie das unter Einstellungen ▸ Funkgerät ▸ Rig & CAT ein, und die CI-V-USB-Baudrate am Funkgerät passend dazu.",
+  "cw.scope.nativeHint.short": "Eigenes Icom-Scope nutzen…",
   "cw.rigScope.aria": "Steuerung des Geräte-Scopes",
   "cw.rigScope.label": "Rig-Scope",
   "cw.rigScope.title": "Diese Regler steuern das Scope im Funkgerät selbst, nicht nur den Zoom auf dem Bildschirm",
@@ -10840,6 +10845,10 @@ export const DE: PartialCatalog = {
   "scope.strip.detector.average.title": "Mittelwert — deckt ein Pixel mehrere Frequenz-Bins ab, wird ihre mittlere Leistung gezeichnet. Ein ruhigerer Rauschboden; ein schmaler Träger erscheint in einer weiten Ansicht niedriger.",
   "scope.gear.aria": "Anzeigeeinstellungen",
   "scope.gear.title": "Anzeigeeinstellungen — Auflösung, Glätten, Detektor und wie ein langsames Scope läuft",
+  "scope.gear.changed": "Anzeigeeinstellungen (geändert: {{list}})",
+  "scope.gear.oneRow.title": "Anzeigeeinstellungen — G und Z, 3-D-Ansicht, Pause, Laufrichtung, Auflösung, Glätten, Detektor und wie ein langsames Scope läuft",
+  "scope.gear.mark.paused": "angehalten",
+  "scope.gear.mark.dss": "3-D-Ansicht",
   "scope.rows.smooth.label": "Gleichmäßig",
   "scope.rows.sweep.label": "Zeile je Durchlauf",
   "scope.rows.smooth.title": "Gleichmäßig — der Wasserfall läuft mit fester Geschwindigkeit. Wenn das Scope des Funkgeräts langsamer durchläuft, wird der neueste Durchlauf wiederholt, bis der nächste eintrifft, und jede Wiederholung wird als solche vermerkt. Klicken für eine Zeile je Durchlauf.",

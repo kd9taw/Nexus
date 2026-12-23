@@ -13,10 +13,10 @@
 // line breaker, and in flow. Whether anything moves is geometry, which jsdom never lays out (a real-browser
 // sweep's job).
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest'
-import { render, cleanup, screen, fireEvent, act } from '@testing-library/react'
+import { render, renderHook, cleanup, screen, fireEvent, act } from '@testing-library/react'
 import { CockpitHeader } from './CockpitHeader'
 import { CockpitTxStrip } from './CockpitTxStrip'
-import { TxAlarmBanner, unkeyAlarmLane } from './TxAlarmBanner'
+import { TxAlarmBanner, unkeyAlarmLane, useTxAlarmUp } from './TxAlarmBanner'
 import { css, loadSheets } from '../cssCascade.testkit'
 import { dismissTxAlarm } from '../api'
 import { setStatus } from '../status'
@@ -348,5 +348,64 @@ describe('the cockpit header', () => {
   it('draws no alarm, whatever the station sends', () => {
     render(<CockpitHeader snap={snapWith([alarm(7, UNCONFIRMED, AT)])} modeIndicator={<span>USB</span>} bandControl={<span>20m</span>} />)
     expect(banner()).toBeNull()
+  })
+})
+
+describe('beside Phone’s meters and readout, the cell makes room for an alarm’s words without moving a control', () => {
+  const strip = (tier: string, txAlarms?: TxAlarm[]) => {
+    document.documentElement.setAttribute('data-viewport', tier)
+    const snap = snapWith(txAlarms)
+    render(
+      <CockpitTxStrip
+        radio={snap.radio}
+        onStopTx={() => {}}
+        extras={<button type="button">VOX</button>}
+        readout="14.285"
+        meters={<span>PO</span>}
+        alarm={<TxAlarmBanner alarms={snap.txAlarms} />}
+        alarmUp={(txAlarms?.length ?? 0) > 0}
+      />,
+    )
+    const el = document.querySelector<HTMLElement>('.cockpit-txstrip')!
+    const cells = ['ch-txalarm', 'cockpit-txstrip-extras', 'cockpit-txstrip-share', 'cockpit-txstrip-readout', 'cockpit-txstrip-meters']
+    return { el, order: [...el.children].map((c) => cells.find((n) => c.classList.contains(n))).filter(Boolean) }
+  }
+  afterEach(() => document.documentElement.removeAttribute('data-viewport'))
+
+  const share = () => document.querySelector('.cockpit-txstrip-share')!
+
+  it('at every width its words share the line with one box, the readout and the meters, and stand after VOX and Split, which they so cannot move', () => {
+    for (const tier of ['sm', 'md', 'lg', 'xl']) {
+      const { el, order } = strip(tier, [alarm(1, 'High SWR', AT)])
+      expect(order, tier).toEqual(['cockpit-txstrip-extras', 'ch-txalarm', 'cockpit-txstrip-share'])
+      expect([...share().children].map((c) => c.textContent), 'the frequency stands beside the meters').toEqual(['14.285', 'PO'])
+      expect(el.style.getPropertyValue('--txstrip-alarm-floor'), 'its own floor').toBe('')
+      expect(share().classList.contains('cockpit-txstrip-share-alarm')).toBe(true)
+      cleanup()
+    }
+  })
+
+  it('…and keeps its room on a screen that does not say whether an alarm is up', () => {
+    document.documentElement.setAttribute('data-viewport', 'md')
+    const { radio } = snapWith()
+    render(<CockpitTxStrip radio={radio} onStopTx={() => {}} readout="14.285" meters={<span>PO</span>} alarm={<TxAlarmBanner />} />)
+    expect(document.querySelector<HTMLElement>('.cockpit-txstrip')!.style.getPropertyValue('--txstrip-alarm-floor')).toBe('')
+  })
+
+  it('…and with no alarm it stands in the same place, its room and its floor with that box', () => {
+    const { el, order } = strip('md')
+    expect(order[1]).toBe('ch-txalarm')
+    expect(el.style.getPropertyValue('--txstrip-alarm-grow')).toBe('0')
+    expect(el.style.getPropertyValue('--txstrip-alarm-floor')).toBe('0px')
+    expect(share().classList.contains('cockpit-txstrip-share-alarm')).toBe(false)
+  })
+
+  it('a critical status item counts as an alarm, as the cell shows it', () => {
+    const { result } = renderHook(() => useTxAlarmUp([]))
+    expect(result.current).toBe(false)
+    act(() => setStatus('visscope-test', { tier: 'critical', message: 'PTT refused' }))
+    expect(result.current).toBe(true)
+    act(() => setStatus('visscope-test', null))
+    expect(result.current).toBe(false)
   })
 })
