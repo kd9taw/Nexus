@@ -11748,7 +11748,8 @@ fn settle_journals(engine: &SharedEngine) {
 
 /// Run an operator's contest-logging command so it answers only once the contest journal holds
 /// the contact — as it did when the journal was written under the engine lock. The journal is a
-/// contest contact's only copy on disk until it is merged into the logbook.
+/// contest contact's only copy on disk until it is merged into the logbook. The commands that
+/// start, change or stop an activation, or record an exported file, answer the same way.
 ///
 /// `body` runs under the engine lock; the wait comes after the lock is released, on the
 /// BLOCKING pool, so neither the radio loop nor a runtime worker waits on the disk (#335).
@@ -27311,15 +27312,18 @@ async fn export_log_for_activation(
 /// to these contacts can say this file no longer matches the log (`tempo_app::pota_exports`).
 /// Asked by the UI only once the save succeeded — a file that never reached the disk is not
 /// recorded.
-#[tauri::command(async)]
-fn note_activation_exported(
+#[tauri::command]
+async fn note_activation_exported(
     state: State<'_, SharedEngine>,
     reference: String,
     day_start_unix: u64,
     callsign: Option<String>,
-) {
-    engine_lock(&state).note_activation_exported(&reference, day_start_unix, callsign.as_deref());
-    settle_journals(&state);
+) -> Result<(), String> {
+    journaled_command(Arc::clone(&state), move |eng| {
+        eng.note_activation_exported(&reference, day_start_unix, callsign.as_deref());
+        Ok(())
+    })
+    .await
 }
 
 /// Write export text to a file in the operator's Downloads folder and return the FULL saved path.
@@ -50575,6 +50579,7 @@ mod upload_record_tests {
                 now += 2;
             }
             assert_eq!(calls(&got), names(3, 12), "each once");
+            crate::settle_journals(&engine);
             assert!(!path.exists(), "and nothing is left owing");
             let _ = std::fs::remove_dir_all(&dir);
         }
@@ -50638,6 +50643,7 @@ mod upload_record_tests {
                 now += 2;
             }
             assert_eq!(calls(&arrived_next(&dxkeeper)), ["K1HLD"]);
+            crate::settle_journals(&engine);
             assert!(!path.exists(), "sent: not sent again");
             let _ = std::fs::remove_dir_all(&dir);
         }
@@ -56095,8 +56101,8 @@ fn clear_hunt_target(state: State<'_, SharedEngine>) -> Result<AppSnapshot, Stri
 /// so the feeds bound to the call follow it. `afar`: started from a computer driving the station,
 /// which may not switch the call the station transmits under.
 #[allow(clippy::too_many_arguments)]
-#[tauri::command(async)]
-fn set_activation(
+#[tauri::command]
+async fn set_activation(
     state: State<'_, SharedEngine>,
     ota_cache: State<'_, SharedOtaSpots>,
     parks: State<'_, SharedParks>,
@@ -56117,6 +56123,7 @@ fn set_activation(
         &reference,
         afar.as_ref(),
     )?;
+    journaled_command(Arc::clone(&state), |_| Ok(())).await?; // kept on disk before the answer
     if let Some(settings) = moved {
         apply_and_persist(
             state,
@@ -56174,10 +56181,7 @@ fn set_activation_on(
         // A directory grid that is not a locator is left out, never the activation refused.
         let _ = eng.set_activation_grid(&grid);
     }
-    let out = (activation_now(&eng), profile_moved(&eng, &profile));
-    drop(eng);
-    settle_journals(engine); // on disk before the start is answered
-    Ok(out)
+    Ok((activation_now(&eng), profile_moved(&eng, &profile)))
 }
 
 /// The settings to apply and save when the station profile is no longer `before`: an activation's
@@ -56202,40 +56206,38 @@ fn ota_park_grid(parks: &SharedParks, program: &str, reference: &str) -> Option<
 
 /// Pick the state you are activating from, of a park on a state line: its contacts carry it as
 /// `MY_STATE`. Refused for a state the park is not in, and with no activation.
-#[tauri::command(async)]
-fn set_activation_state(
+#[tauri::command]
+async fn set_activation_state(
     state: State<'_, SharedEngine>,
     my_state: String,
 ) -> Result<tempo_app::dto::ActivationDto, String> {
-    let mut eng = engine_lock(&state);
-    eng.set_activation_state(&my_state)?;
-    let now = activation_now(&eng);
-    drop(eng);
-    settle_journals(&state);
-    Ok(now)
+    journaled_command(Arc::clone(&state), move |eng| {
+        eng.set_activation_state(&my_state)?;
+        Ok(activation_now(eng))
+    })
+    .await
 }
 
 /// The grid you are activating from, typed in the strip (a precise 6-character one, say): the
 /// contacts' `MY_GRIDSQUARE` until Stop. Never written to Settings. Blank clears it.
-#[tauri::command(async)]
-fn set_activation_grid(
+#[tauri::command]
+async fn set_activation_grid(
     state: State<'_, SharedEngine>,
     grid: String,
 ) -> Result<tempo_app::dto::ActivationDto, String> {
-    let mut eng = engine_lock(&state);
-    eng.set_activation_grid(&grid)?;
-    let now = activation_now(&eng);
-    drop(eng);
-    settle_journals(&state);
-    Ok(now)
+    journaled_command(Arc::clone(&state), move |eng| {
+        eng.set_activation_grid(&grid)?;
+        Ok(activation_now(eng))
+    })
+    .await
 }
 
 /// End the current activation (subsequent QSOs untagged). The station profile it goes back to
 /// is applied and saved as [`set_activation`]'s is. `afar`: stopped from a computer driving the
 /// station, which may not switch the call the station transmits under.
 #[allow(clippy::too_many_arguments)]
-#[tauri::command(async)]
-fn clear_activation(
+#[tauri::command]
+async fn clear_activation(
     state: State<'_, SharedEngine>,
     spots: State<'_, SharedSpots>,
     live_paths: State<'_, SharedLivePaths>,
@@ -56245,6 +56247,7 @@ fn clear_activation(
     afar: Option<command_dispatch::Afar>,
 ) -> Result<tempo_app::dto::ActivationDto, String> {
     let (dto, moved) = clear_activation_on(&state, afar.as_ref());
+    journaled_command(Arc::clone(&state), |_| Ok(())).await?; // forgotten on disk, likewise
     if let Some(settings) = moved {
         apply_and_persist(
             state,
@@ -56274,10 +56277,7 @@ fn clear_activation_on(
         station_profile_back: back,
         ..activation_now(&eng)
     };
-    let out = (dto, profile_moved(&eng, &profile));
-    drop(eng);
-    settle_journals(engine); // forgotten on disk before the stop is answered
-    out
+    (dto, profile_moved(&eng, &profile))
 }
 
 /// The operator's "Still activating": an activation taken up at launch, paused until now, stamps
@@ -94303,6 +94303,7 @@ mod keyring_locked_tests {
                 &mut now,
                 300,
             );
+            settle_journals(&engine);
             assert!(
                 path.exists(),
                 "premise: the held file still owes HRDLog.net"
@@ -94331,6 +94332,7 @@ mod keyring_locked_tests {
                 &mut now,
                 3600,
             );
+            settle_journals(&engine);
             results.push((
                 restart,
                 sends_to(legs::HRDLOG),
@@ -94422,6 +94424,7 @@ mod keyring_locked_tests {
                 &mut now,
                 60,
             );
+            settle_journals(&engine);
             assert!(path.exists(), "premise: the held file still owes both");
             if restart {
                 drop(engine);
@@ -94450,6 +94453,7 @@ mod keyring_locked_tests {
                 &mut now,
                 3600,
             );
+            settle_journals(&engine);
             results.push((
                 restart,
                 sends_to(legs::HRDLOG),
@@ -94813,6 +94817,7 @@ mod keyring_locked_tests {
                 &mut now,
                 3600,
             );
+            settle_journals(&engine);
             results.push((
                 restart,
                 [

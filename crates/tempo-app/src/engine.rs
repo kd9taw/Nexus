@@ -64929,7 +64929,8 @@ mod tests {
         assert_eq!(held(&e), owned("US-0003", "ND", "DN96"));
         e.clear_activation();
         assert_eq!(held(&e), owned("", "", "EN61"), "Stop");
-        // Taken up at launch: paused, then resumed.
+        // Taken up at launch: paused, then resumed. The Stop's removal of the file lands first.
+        e.journal_mark().wait();
         let mut before = Engine::new("W9XYZ", "EN61", 0);
         before.set_activation_path(path.clone());
         before
