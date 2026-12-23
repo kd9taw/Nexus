@@ -147,18 +147,18 @@ fn a_fade_over_two_sync_groups_does_not_move_the_frame() {
     }
 }
 
-/// The fading search has a price, so a slot buys it for 40 candidates at most: a band full of
+/// The fading search has a price, so a slot buys it for 64 candidates at most: a band full of
 /// signals nothing can read must not hold the decoder past the next slot. Here every sixth station
 /// is steady, so that all three subtraction passes run, and the others fade far too fast to read.
 #[test]
 fn a_full_band_nobody_can_read_buys_a_bounded_number_of_fading_searches() {
-    let most = (0..4)
+    let most = (0..2)
         .map(|k| {
             let mut rng = Rng(4000 + k);
             let mut band = vec![0.0; 48_000];
-            for s in 0..34u64 {
+            for s in 0..60u64 {
                 let f0 = 250.0 + 77.0 * s as f32;
-                let wave = frame_align(&gen_wave(&encode(&message(40 * k + s)), SAMPLE_RATE, f0));
+                let wave = frame_align(&gen_wave(&encode(&message(60 * k + s)), SAMPLE_RATE, f0));
                 let path = rayleigh(5.0, &mut rng);
                 for (i, x) in band.iter_mut().enumerate().skip(LEAD) {
                     let t = (i - LEAD) as f64 / f64::from(SAMPLE_RATE);
@@ -171,9 +171,9 @@ fn a_full_band_nobody_can_read_buys_a_bounded_number_of_fading_searches() {
                 .map(|x| ((x + rng.gaussian()) * 200.0).clamp(-32_768.0, 32_767.0) as i16)
                 .collect();
             harq_reset();
-            fading_tries(&slot, 200, 2900, 3)
+            fading_tries(&slot, 200, 4900, 3)
         })
         .inspect(|n| println!("{n} fading searches"))
         .max();
-    assert_eq!(most, Some(40), "the most fading searches in one slot");
+    assert_eq!(most, Some(64), "the most fading searches in one slot");
 }

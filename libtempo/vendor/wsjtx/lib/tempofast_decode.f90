@@ -229,9 +229,9 @@ contains
       integer, parameter :: NFADE=3
 ! The most candidates of one frame that get the fading search. Each costs about 20 ms on a desktop
 ! PC (one thread): the search, then at most NFADE decodes of 8 iterations. So the frame's extra work
-! is bounded whatever is on the band. The fullest fading bands tried had about 50 misses in the
-! three subtraction passes, and stopping at 40 lost no line there.
-      integer, parameter :: MAX_FADING_TRIES=40
+! is bounded whatever is on the band. The fullest fading bands tried had up to about 55 misses in
+! the three subtraction passes, and a limit of 40 cost 4 of 2,326 lines there: keep it above that.
+      integer, parameter :: MAX_FADING_TRIES=64
       real    :: df_fade(NFADE)
       integer :: i0_fade(NFADE), nfade_found, ifade
       complex :: cb_fade(0:NDMAX-1)
