@@ -232,6 +232,20 @@ describe('ordinary settings', () => {
     expect([station.mycall, station.opName]).toEqual(['KD9TAW', 'Sam'])
   })
 
+  it('a number the box does not take is not saved, and stops nothing else', async () => {
+    openOn({ cqMaxCalls: 8, disableTxAfter73: false })
+    await openTab('ft')
+    type(box('cqMaxCalls'), '100')
+    fireEvent.blur(box('cqMaxCalls'))
+    await rest()
+    expect(saves()).toHaveLength(0)
+    expect(screen.getByRole('alert').textContent).toMatch(/Stop CQ after N calls/)
+    expect(screen.getByRole('button', { name: 'Put back' })).toBeTruthy()
+    fireEvent.click(box('disableTxAfter73'))
+    await rest()
+    expect([station.disableTxAfter73, station.cqMaxCalls]).toEqual([true, 8])
+  })
+
   it('a refused save says so, is not sent again by itself, and Try again sends it', async () => {
     openOn({ disableTxAfter73: false })
     await openTab('ft')
@@ -412,6 +426,22 @@ describe('⛔ a transmit safety value changes only by its own Save', () => {
     await rest()
     expect(station.txWatchdogMin).toBe(15)
     expect(saves()).toHaveLength(1)
+  })
+
+  it('its Save refuses a number the box does not take, and says why', async () => {
+    openOn({ txWatchdogMin: 12 })
+    await openTab('power')
+    type(box('txWatchdogMin'), '15')
+    fireEvent.change(box('txWatchdogMin'), { target: { value: '-3' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save -3' }))
+    await rest()
+    expect(saves()).toHaveLength(0)
+    expect(screen.getByRole('alert').textContent).toMatch(/Tx Watchdog/)
+    // Put right, it saves.
+    fireEvent.change(box('txWatchdogMin'), { target: { value: '15' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save 15' }))
+    await rest()
+    expect(station.txWatchdogMin).toBe(15)
   })
 
   it('a held key presses a safety switch once', async () => {

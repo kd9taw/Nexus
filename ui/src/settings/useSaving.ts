@@ -76,6 +76,8 @@ export function useSaving({ form, formRef, baseline, edited, save }: Args) {
   // Drawn again once a change's name and words are known: they are read off the page after it is drawn.
   const [, setNamed] = useState(0)
   const refused = useRef(new Map<string, unknown>())
+  // Changes made in a box that does not take what is in it (its min, max, step or kind), with the box.
+  const wrong = useRef(new Map<string, HTMLInputElement>())
   const [held, setHeld] = useState<string[]>([])
   const [last, setLast] = useState<Saved | null>(null)
   const wheel = useRef<number | undefined>(undefined)
@@ -175,6 +177,8 @@ export function useSaving({ form, formRef, baseline, edited, save }: Args) {
         const secret = SECRET.includes(k as keyof Settings) || (el instanceof HTMLInputElement && el.type === 'password')
         const saved = baseline.current && record(baseline.current)[k]
         shown.current.set(k, { name, from: secret ? null : say(saved), to: secret ? null : say(now[k]) })
+        if (el instanceof HTMLInputElement && !el.validity.valid) wrong.current.set(k, el)
+        else wrong.current.delete(k)
         if (waits(k)) setNamed((n) => n + 1)
       }
     }
@@ -280,6 +284,15 @@ export function useSaving({ form, formRef, baseline, edited, save }: Args) {
     last,
     clearLast: () => setLast(null),
     shownOf: (key: string): Shown | undefined => shown.current.get(key),
+    /** The first of these settings whose box does not take what is in it, asked as a form asks before it is sent (which
+     *  opens the shut line that holds it): its name and the box's own words. */
+    wrongIn: (keys: readonly string[]): { name: string; why: string } | null => {
+      const key = keys.find((k) => wrong.current.has(k))
+      if (key === undefined) return null
+      const el = wrong.current.get(key)!
+      el.checkValidity()
+      return { name: shown.current.get(key)?.name || key, why: el.validationMessage }
+    },
     /** Ask again for what was refused. */
     retry: () => {
       refused.current.clear()
