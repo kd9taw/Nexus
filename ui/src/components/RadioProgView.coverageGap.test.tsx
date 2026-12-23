@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // #358: the Repeaters screen's coverage-gap note sent the operator to "Settings ▸ Integrations",
-// a place Settings does not have. The RepeaterBook API token is in Settings ▸ Logging &
-// Connectors ▸ Confirmations, so the note names that place, in every language, from the very
+// a place Settings does not have. The RepeaterBook API token is in Settings ▸ Uploads and
+// lookups ▸ Confirmations, so the note names that place, in every language, from the very
 // labels Settings draws, and the place in the note opens it.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
@@ -56,7 +56,7 @@ describe('the coverage-gap note points at the RepeaterBook token (#358)', () => 
     for (const [lang, cat] of [['en', EN], ['de', DE], ['es', ES], ['fr', FR], ['ja', JA]] as const) {
       const c = cat as Record<string, string>
       const note = c['program.coverageGap']
-      expect(note, lang).toContain(`${c['settings.tabs.services']} ▸ ${c['settings.confirmations.legend']}`)
+      expect(note, lang).toContain(`${c['settings.tabs.uploads']} ▸ ${c['settings.confirmations.legend']}`)
     }
     expect(EN['program.coverageGap']).not.toMatch(/Settings ▸ Integrations</)
   })

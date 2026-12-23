@@ -670,7 +670,7 @@ export function GettingStartedGuide({ onClose, onOpenSettings }: Props) {
                         type="button"
                         className="settings-linkbtn"
                         onClick={() => {
-                          onOpenSettings('spot-sources')
+                          onOpenSettings('wsjtx-udp')
                           onClose()
                         }}
                       />

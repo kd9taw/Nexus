@@ -85,7 +85,7 @@ describe('a box with no figures is its one line', () => {
   const bare = (gate: OsnAnswer<unknown>['gate'], phase: OsnAnswer<unknown>['phase'] = 'none', why: string | null = null) => ({ gate, phase, reply: null, why })
   const STATES: [string, OsnAnswer<unknown>, string][] = [
     ['not taking part', bare('off'), 'Uses the Open Spotting Network, which is off on this station.'],
-    ['the new text not accepted', bare('notInUse'), 'Band figures are not in use. See Settings ▸ App ▸ Open Spotting Network.'],
+    ['the new text not accepted', bare('notInUse'), 'Band figures are not in use. See Settings ▸ Spots and alerts ▸ Open Spotting Network.'],
     ['paused in a contest', bare('paused'), 'Paused during a contest. Nothing is asked.'],
     ['the first ask on its way', bare('on', 'asking'), 'Asking the Open Spotting Network…'],
     ['nothing held', bare('on'), 'No current figures.'],

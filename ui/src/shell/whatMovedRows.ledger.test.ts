@@ -44,6 +44,8 @@ const COVERS: Cover[] = [
   { note: 'The Spot a callsign dialog is the same one', row: 'radioTools' },
   { note: 'RIT and XIT', row: 'ritxit' },
   { note: 'The Digital tab split into six tabs', row: 'digital' },
+  { note: 'Settings is sorted by what an operator wants to do, in 23 pages', row: 'pages' },
+  { note: 'The sound device list and its Refresh have a page of their own', row: 'pages' },
   { note: 'The Conditions boards were recomposed', row: 'conditions' },
   { note: "A tab of the Propagation board's", row: 'conditions' },
   { note: 'Best times is a box of its own', row: 'conditions' },

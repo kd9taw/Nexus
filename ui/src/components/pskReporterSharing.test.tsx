@@ -32,7 +32,7 @@ afterEach(cleanup)
 type Catalog = Readonly<Record<string, unknown>>
 const CATALOGS: Record<string, Catalog> = { en: EN, de: DE, es: ES, fr: FR, it: IT, ja: JA, ru: RU, zh: ZH, 'zh-hant': ZH_HANT }
 /** Settings ▸ Spots and alerts, as each catalogue labels the screen. */
-const PLACE = ['settings.panel.title', 'settings.tabs.services', 'settings.integrations.legend', 'settings.integrations.spotSources.title']
+const PLACE = ['settings.panel.title', 'settings.tabs.spots']
 
 describe('PSK Reporter sharing is said plainly', () => {
   it('the wizard’s station step says what is shared and where to turn it off', () => {
