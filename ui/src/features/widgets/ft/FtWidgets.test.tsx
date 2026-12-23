@@ -59,7 +59,7 @@ describe('every FT widget renders alone, from the stores', () => {
     for (const id of FT_IDS) expect(widgetById(id)?.source, id).toBe('cockpit')
   })
 
-  it('over a live station each draws its pane; with nothing staged each draws nothing', async () => {
+  it('over a live station each draws its pane; with nothing staged each draws nothing but the card, which keeps its place', async () => {
     resetWidgetStores(FULL_LENT, FULL_FEEDS, FULL_FT)
     const blank: string[] = []
     for (const id of FT_IDS) {
@@ -67,15 +67,15 @@ describe('every FT widget renders alone, from the stores', () => {
       const body = container.querySelector(`.pane-frame[data-widget="${id}"] > .pane-body`)
       expect(body, `${id} drew no frame`).not.toBeNull()
       expect(container.querySelector('.view-crash'), `${id} crashed`).toBeNull()
-      // The card draws for a station: none is selected and none worked, so it waits (checked below).
-      if (body!.innerHTML === '' && id !== 'recall') blank.push(id)
+      if (body!.innerHTML === '') blank.push(id)
       unmount()
     }
     expect(blank, 'these drew an empty body over a live station').toEqual([])
     resetWidgetStores(FULL_LENT, FULL_FEEDS)
     for (const id of FT_IDS) {
       const { container, unmount } = await renderWidgetAlone(id)
-      expect(container.querySelector('.pane-body')!.innerHTML, `${id} drew something with nothing staged`).toBe('')
+      if (id === 'recall') expect(container.querySelector('.recall-idle')).not.toBeNull()
+      else expect(container.querySelector('.pane-body')!.innerHTML, `${id} drew something with nothing staged`).toBe('')
       unmount()
     }
   })
@@ -84,10 +84,11 @@ describe('every FT widget renders alone, from the stores', () => {
     resetWidgetStores(FULL_LENT, FULL_FEEDS, FULL_FT)
     const { selectStation } = await import('../selectionBus')
     const { container } = await renderWidgetAlone('recall')
-    expect(container.querySelector('.pane-body')!.innerHTML).toBe('')
+    expect(container.querySelector('.recall-idle')).not.toBeNull()
     await act(async () => selectStation('K1CW'))
     for (let i = 0; i < 4; i++) await act(async () => {})
     expect(container.textContent).toContain('K1CW')
+    expect(container.querySelector('.recall-idle')).toBeNull()
   })
 
   it('draws the cockpit’s own pane: the roster widget is OperateRoster over the same values', async () => {
