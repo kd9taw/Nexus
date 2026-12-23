@@ -181,3 +181,14 @@ fn two_stations_writing_at_once_are_read_apart() {
     );
     assert_eq!(air.got_its(), ["N5ABC K2DEF RR73", "W9XYZ K2DEF RR73"]);
 }
+
+#[test]
+fn the_same_short_answer_twice_is_two_lines() {
+    let mut air = Air::new(&[("W9XYZ", "EN37", 1200.0)]);
+    air.engine("W9XYZ").send_message("K2DEF", "OK");
+    air.run(12);
+    air.engine("W9XYZ").send_message("K2DEF", "OK");
+    air.run(20);
+    assert_eq!(air.read(), [line("W9XYZ", "OK"), line("W9XYZ", "OK")]);
+    assert_eq!(air.stations[ME].sent, ["W9XYZ K2DEF RR73"; 2]);
+}

@@ -59,6 +59,10 @@ pub struct ChatMessage {
     /// the operator hit exactly that on the first
     /// two-station QSO, seeing fragments in band activity and an empty chat window.
     pub incomplete: Option<(usize, usize)>,
+    /// The letter the line's chunks carried; `None` without a chunk header.
+    id: Option<char>,
+    /// It arrived whole more than once: our "got it" is not getting through.
+    again: bool,
 }
 
 /// Processes decodes into a roster + chat messages.
@@ -201,7 +205,7 @@ impl Inbox {
         if let (true, Some(from)) = (directed_to_me, &whole.from) {
             self.owed_acks.push((from.clone(), whole.id));
         }
-        let msg = match broadcast {
+        let mut msg = match broadcast {
             Some((de, body)) if whole.to.is_none() || whole.from.as_deref() != Some(&de) => {
                 ChatMessage {
                     from: Some(de),
@@ -210,6 +214,8 @@ impl Inbox {
                     slot,
                     directed_to_me: false,
                     incomplete: None,
+                    id: None,
+                    again: false,
                 }
             }
             _ => ChatMessage {
@@ -219,8 +225,11 @@ impl Inbox {
                 slot,
                 directed_to_me,
                 incomplete: None,
+                id: None,
+                again: false,
             },
         };
+        msg.id = Some(whole.id);
         self.push_message(msg, slot, snr, mode);
     }
 
@@ -243,6 +252,8 @@ impl Inbox {
                     slot,
                     directed_to_me: false,
                     incomplete: None,
+                    id: None,
+                    again: false,
                 }
             }
             _ => self.directed_message(text, slot),
@@ -264,15 +275,24 @@ impl Inbox {
         // until it's ACKed, and the reassembler re-emits each completed copy. Skip an
         // identical message (same sender + recipient + text) within a short window so it
         // isn't double-shown or double-ACKed (which would over-mark the send queue).
+        //
+        // A resend carries the letter of the first copy, and the sender's next line another one:
+        // so the same words to us under a new letter are a second line ("OK", and "OK" again).
+        // Not when the first copy came more than once: then he does not hear our ACKs, has given
+        // the line up, and may have sent it afresh, under a new letter, with his Resend button.
         const RESEND_DEDUP_SLOTS: u64 = 40;
-        let dup = self.messages.iter().rev().take(24).any(|m| {
+        let dup = self.messages.iter_mut().rev().take(24).find(|m| {
+            let second_line =
+                msg.to.is_some() && msg.id.is_some() && m.id.is_some() && m.id != msg.id;
             m.from == msg.from
                 && m.to == msg.to
                 && m.text == msg.text
                 && slot.saturating_sub(m.slot) < RESEND_DEDUP_SLOTS
+                && (!second_line || m.again)
         });
-        if !dup {
-            self.messages.push(msg);
+        match dup {
+            Some(first) => first.again |= slot > first.slot,
+            None => self.messages.push(msg),
         }
     }
 
@@ -287,6 +307,8 @@ impl Inbox {
             slot,
             directed_to_me,
             incomplete: None,
+            id: None,
+            again: false,
         }
     }
 
@@ -311,6 +333,8 @@ impl Inbox {
                 slot: now_slot,
                 directed_to_me,
                 incomplete: Some((inc.have, inc.tot)),
+                id: None,
+                again: false,
             });
         }
     }
@@ -988,5 +1012,32 @@ mod tests {
                 assert!(inbox.take_owed_acks().is_empty());
             }
         }
+    }
+
+    #[test]
+    fn the_same_words_again_are_a_second_line_unless_it_is_a_resend() {
+        let hear = |inbox: &mut Inbox, id: char, slot: u64| {
+            for (i, f) in line_to_me("W9XYZ", "OK", id).iter().enumerate() {
+                inbox.observe(&[at(f, 1500.0)], slot + 2 * i as u64);
+            }
+        };
+        let ok = ("W9XYZ", "K2DEF", "OK");
+        // Two lines, a minute apart.
+        let mut inbox = Inbox::new("K2DEF");
+        hear(&mut inbox, 'A', 100);
+        hear(&mut inbox, 'B', 116);
+        assert_eq!(read(&inbox), [ok, ok]);
+
+        // One line whose "got it" was lost: he repeats it by himself, under the same letter…
+        let mut inbox = Inbox::new("K2DEF");
+        hear(&mut inbox, 'A', 100);
+        hear(&mut inbox, 'A', 108);
+        hear(&mut inbox, 'A', 116);
+        assert_eq!(read(&inbox), [ok]);
+        assert_eq!(inbox.take_owed_acks().len(), 3, "answered every time");
+        // …gives up, and presses Resend.
+        hear(&mut inbox, 'B', 130);
+        assert_eq!(read(&inbox), [ok]);
+        assert_eq!(inbox.take_owed_acks().len(), 1);
     }
 }
