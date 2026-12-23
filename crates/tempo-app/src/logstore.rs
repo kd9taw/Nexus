@@ -3139,6 +3139,7 @@ pub(crate) mod tests {
             "adif",
             None,
             None,
+            None,
             false,
         )
         .unwrap()
@@ -4001,7 +4002,7 @@ pub(crate) mod tests {
         use crate::logexport as x;
         match ask {
             Ask::Range { format, from, to } => {
-                x::export_logbook(rows, format, from, to, false)
+                x::export_logbook(rows, format, from, to, None, false)
                     .expect("exports")
                     .text
             }
@@ -4176,7 +4177,7 @@ pub(crate) mod tests {
             crate::logexport::Source::of(&eng)
         };
         let asked = Instant::now();
-        let written = crate::logexport::export_logbook(&source, "adif", None, None, false)
+        let written = crate::logexport::export_logbook(&source, "adif", None, None, None, false)
             .expect("the rescue file is written");
         let waited = asked.elapsed();
         assert!(
@@ -4195,7 +4196,7 @@ pub(crate) mod tests {
             "every contact the store holds"
         );
         drop(hold);
-        let saved = crate::logexport::export_logbook(&source, "adif", None, None, false)
+        let saved = crate::logexport::export_logbook(&source, "adif", None, None, None, false)
             .expect("control: once the store has it");
         assert!(saved.text.contains("W9STUCK"), "the export holds it");
         assert_eq!((saved.saving, saved.held), (0, 0), "and lacks nothing");
@@ -4243,7 +4244,8 @@ pub(crate) mod tests {
                 .and_then(|r| r.id)
                 .unwrap_or_else(|| panic!("{call} is in the log, with an id"))
         };
-        let whole = crate::logexport::export_logbook(&source, "adif", None, None, false).unwrap();
+        let whole =
+            crate::logexport::export_logbook(&source, "adif", None, None, None, false).unwrap();
         let record_of = |call: &str| -> String {
             let tag = format!("<CALL:{}>{call}<", call.len());
             let found: Vec<&str> = adif_records(&whole.text)
@@ -4268,7 +4270,8 @@ pub(crate) mod tests {
 
         let (from, to) = crate::logexport::day_range(Some("2026-09-10"), Some(" 2026-09-10 "))
             .expect("the boxes' dates parse");
-        let range = crate::logexport::export_logbook(&source, "adif", from, to, false).unwrap();
+        let range =
+            crate::logexport::export_logbook(&source, "adif", from, to, None, false).unwrap();
         assert_eq!(
             range.text,
             file_of(&["W2DAWN", "W3DUSK"]),
@@ -4296,7 +4299,8 @@ pub(crate) mod tests {
             Err("bad contact id \"#3\"".to_string())
         );
         let (from, to) = crate::logexport::day_range(Some("2026-09-12"), None).unwrap();
-        let empty = crate::logexport::export_logbook(&source, "adif", from, to, false).unwrap();
+        let empty =
+            crate::logexport::export_logbook(&source, "adif", from, to, None, false).unwrap();
         assert_eq!(empty.text, adif_header());
 
         // For another logging program (#600): the same contacts, each in standard fields only,
@@ -4306,13 +4310,122 @@ pub(crate) mod tests {
             whole.text.contains("<APP_NEXUS_ID:"),
             "premise: the backup carries the ids"
         );
-        let plain = crate::logexport::export_logbook(&source, "adif", None, None, true).unwrap();
+        let plain =
+            crate::logexport::export_logbook(&source, "adif", None, None, None, true).unwrap();
         let plain_rows = crate::logexport::export_selected(&source, &picked, true).unwrap();
         for (file, n) in [(&plain.text, 7), (&plain_rows.text, 3)] {
             assert_eq!(adif_records(file).len(), n, "{file}");
             assert!(!file.contains("<APP_"), "{file}");
             assert!(file.contains("W4MORN private"), "the private note: {file}");
         }
+    }
+
+    /// ★ The export "made as" one of the operator's calls (#679) is that call's contacts in the date
+    /// range and no other, each as the whole log writes it, and the count its button shows, asked of
+    /// the log, is the records in the file. A contact that records no call is written without one.
+    #[test]
+    fn an_export_made_as_a_call_holds_that_call_s_contacts_in_the_range() {
+        use tempo_core::logbook::query::{reference, MyCall, MyCalls};
+        let d = Dir::new("export-made-as");
+        let mut file = String::new();
+        // (call, day of September 2026, STATION_CALLSIGN, OPERATOR)
+        for (call, day, station, operator) in [
+            ("K1A", 1, "KD9TAW", ""),
+            ("K1B", 2, "KD9TAW/P", ""),
+            ("K1C", 3, "K9EVT", "KD9TAW"),
+            ("K1D", 4, "", "KD9TAW"),
+            ("K1E", 5, "", ""),
+            ("K1F", 6, "K9EVT", ""),
+            ("K1G", 7, "", ""),
+        ] {
+            let mut tag = |name: &str, v: &str| {
+                if !v.is_empty() {
+                    file.push_str(&format!("<{name}:{}>{v}", v.len()));
+                }
+            };
+            tag("CALL", call);
+            tag("BAND", "20m");
+            tag("MODE", "CW");
+            tag("QSO_DATE", &format!("202609{day:02}"));
+            tag("TIME_ON", "120000");
+            tag("STATION_CALLSIGN", station);
+            tag("OPERATOR", operator);
+            file.push_str("<EOR>\n");
+        }
+        std::fs::write(d.log(), file).unwrap();
+        let e = launch_with_resolvers(&d);
+        let (source, held) = {
+            let eng = e.lock().unwrap();
+            (crate::logexport::Source::of(&eng), eng.stored_records())
+        };
+        assert_eq!(held.len(), 7, "premise: the log");
+        let written = |from: Option<&str>, to: Option<&str>, made_as: Option<MyCall>| {
+            let (from, to) = crate::logexport::day_range(from, to).expect("dates");
+            let x = crate::logexport::export_logbook(&source, "adif", from, to, made_as, false)
+                .expect("the log reads");
+            x.text
+        };
+        let whole = written(None, None, None);
+        let whole_records = adif_records(&whole);
+        let calls_in = |text: &str| -> Vec<String> {
+            for r in adif_records(text) {
+                assert!(
+                    whole_records.contains(&r),
+                    "as the whole log writes it: {r}"
+                );
+            }
+            ["K1A", "K1B", "K1C", "K1D", "K1E", "K1F", "K1G"]
+                .into_iter()
+                .filter(|c| text.contains(&format!("<CALL:3>{c}")))
+                .map(String::from)
+                .collect()
+        };
+        let call = |c: &str| Some(MyCall::Call(c.into()));
+        assert_eq!(
+            calls_in(&written(None, None, call("KD9TAW"))),
+            ["K1A", "K1D"]
+        );
+        assert_eq!(calls_in(&written(None, None, call("KD9TAW/P"))), ["K1B"]);
+        assert_eq!(
+            calls_in(&written(None, None, call("K9EVT"))),
+            ["K1C", "K1F"]
+        );
+        // With dates: the contacts in both.
+        let (from, to) = (Some("2026-09-02"), Some("2026-09-05"));
+        assert_eq!(calls_in(&written(from, to, call("K9EVT"))), ["K1C"]);
+        let none = written(None, None, Some(MyCall::NoneRecorded));
+        assert_eq!(calls_in(&none), ["K1E", "K1G"]);
+        assert!(
+            !none.contains("STATION_CALLSIGN"),
+            "no call is added: {none}"
+        );
+        assert!(!none.contains("<OPERATOR"), "{none}");
+
+        // The button's count, the log's own, is the file's, for every choice and range.
+        for (from, to) in [(None, None), (from, to), (Some("2026-09-07"), None)] {
+            let (lo, hi) = crate::logexport::day_range(from, to).expect("dates");
+            let counts = reference::fold(&held, MyCalls::new(lo, hi.map(|t| t + 1)));
+            for c in &counts.calls {
+                let text = written(from, to, call(&c.label));
+                assert_eq!(adif_records(&text).len(), c.count, "{} {from:?}", c.label);
+            }
+            let text = written(from, to, Some(MyCall::NoneRecorded));
+            assert_eq!(adif_records(&text).len(), counts.none, "none {from:?}");
+            assert_eq!(
+                counts.calls.iter().map(|c| c.count).sum::<usize>() + counts.none,
+                adif_records(&written(from, to, None)).len()
+            );
+        }
+
+        // The CSV holds the same contacts.
+        let x = crate::logexport::export_logbook(&source, "csv", None, None, call("K9EVT"), false)
+            .expect("the log reads");
+        assert_eq!(
+            x.text.trim().lines().count(),
+            3,
+            "a header and two: {}",
+            x.text
+        );
     }
 
     /// A date the boxes hold that is not a date refuses the export, either side: dropping the

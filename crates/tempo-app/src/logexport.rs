@@ -59,8 +59,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use tempo_core::logbook::{
-    fill_extra, record_field, Activations, Export, ExportKind, LoggedActivation, Operators,
-    QsoRecord, RecordId, MY_CNTY_STORED_FIELD,
+    fill_extra, query::MyCall, record_field, Activations, Export, ExportKind, LoggedActivation,
+    Operators, QsoRecord, RecordId, MY_CNTY_STORED_FIELD,
 };
 
 use crate::logstore::{LogRows, Standing, Unsaved, READ_WAIT};
@@ -134,12 +134,14 @@ impl Source {
 /// the QSOs starting in `[from_unix, to_unix]` (inclusive; absent = unbounded). The Logbook's
 /// Export button (`Logbook::adif_in_range` / `csv_in_range`). `other_logger`: the ADIF is for
 /// another logging program, in standard fields only ([`Export::for_other_logger`], #600); a CSV is
-/// the same either way.
+/// the same either way. `made_as`: only the contacts in the range made under that call, or that
+/// record none (#679).
 pub fn export_logbook(
     from: &Source,
     format: &str,
     from_unix: Option<u64>,
     to_unix: Option<u64>,
+    made_as: Option<MyCall>,
     other_logger: bool,
 ) -> Result<Exported, String> {
     let kind = match format.to_ascii_lowercase().as_str() {
@@ -152,7 +154,11 @@ pub fn export_logbook(
             to: to_unix,
         },
     };
-    export_written(from, export_of(kind, other_logger), EXPORT_WAIT)
+    export_written(
+        from,
+        export_of(kind, other_logger).made_as(made_as),
+        EXPORT_WAIT,
+    )
 }
 
 /// The export range the Logbook's two date boxes give: `from` and `to` are `"YYYY-MM-DD"` UTC
