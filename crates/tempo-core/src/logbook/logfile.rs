@@ -1110,6 +1110,27 @@ mod tests {
         assert_eq!(w.status().known, Some(read));
     }
 
+    /// Accounting for a file the station read looks at no file: it is made under the Engine lock,
+    /// and on a network folder a look waits for the share. The file is gone by then, and it is
+    /// accounted for all the same, by the stamp it was read with.
+    #[test]
+    fn accounting_for_a_file_looks_at_no_file() {
+        let d = Dir::new("accept-no-look");
+        let held = Arc::new(Held::default());
+        let all = rows(&d, 2);
+        held.set(&all[..1]);
+        let w = lane(&d, &held);
+        w.rewrite(1);
+        written(&w, 1);
+        Logbook::append(&d.log(), &all[1]).unwrap();
+        let writes = w.status().writes;
+        let read = crate::logbook::mirror::file_stamp(&d.log()).unwrap();
+        assert_ne!(w.status().known, Some(read), "premise: not accounted yet");
+        std::fs::remove_file(d.log()).unwrap();
+        w.accept(read, HashSet::new(), writes);
+        assert_eq!(w.status().known, Some(read), "it looked at the file");
+    }
+
     /// An append is made whatever the file holds — appending loses nothing — and leaves the file
     /// accounted only when it grew by exactly what was written. After another machine's append
     /// it is not, and the next rewrite waits for the station.
