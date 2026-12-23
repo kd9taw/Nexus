@@ -172,12 +172,12 @@ function useOpen(group: ApplyGroup): boolean {
   return !v || v.open.has(group) || v.waiting.some((k) => groupOf(k) === group)
 }
 
-/** A settled group: one line of its values, with Change. */
-export function SettledLine({ group, values }: { group: ApplyGroup; values: (string | null | undefined | false)[] }) {
+/** A settled group: one line of what is in use, never of a change that waits, with Change. */
+export function SettledLine({ group, values }: { group: ApplyGroup; values: (inUse: Settings) => (string | null | undefined | false)[] }) {
   const v = useContext(SettingsSaving)
   const open = useOpen(group)
   if (!v || (open && !v.open.has(group))) return null
-  const words = values.filter((x): x is string => typeof x === 'string' && x.trim() !== '')
+  const words = values(v.saved).filter((x): x is string => typeof x === 'string' && x.trim() !== '')
   return (
     <div className="settings-settled" data-group={group}>
       <span className="settings-settled-values">{words.length > 0 ? words.join(' · ') : t('settings.saving.notSet')}</span>

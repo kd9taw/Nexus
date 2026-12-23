@@ -4355,12 +4355,12 @@ export function SettingsPanel({
               {/* Settled, the connection is this one line with Change; its boxes below stay on the page, hidden. */}
               <SettledLine
                 group="radio"
-                values={[
-                  form.rigModel === 0 ? '' : (form.rigModelName ?? '').trim() || String(form.rigModel),
-                  RIG_CONN_WORDS[form.rigConn] ? t(RIG_CONN_WORDS[form.rigConn]) : form.rigConn,
-                  form.rigConn === 'network' ? form.rigAddr : form.rigConn === 'icomlan' ? form.icomLanHost : form.rigConn === 'tci' ? form.tciHost : form.rigConn === 'omnirig' ? '' : form.serialPort,
-                  form.rigConn === 'serial' && form.baud ? String(form.baud) : '',
-                  t(PTT_METHODS.find((m) => m.value === form.pttMethod)?.labelKey ?? 'settings.saving.none'),
+                values={(inUse) => [
+                  inUse.rigModel === 0 ? '' : (inUse.rigModelName ?? '').trim() || String(inUse.rigModel),
+                  RIG_CONN_WORDS[inUse.rigConn] ? t(RIG_CONN_WORDS[inUse.rigConn]) : inUse.rigConn,
+                  inUse.rigConn === 'network' ? inUse.rigAddr : inUse.rigConn === 'icomlan' ? inUse.icomLanHost : inUse.rigConn === 'tci' ? inUse.tciHost : inUse.rigConn === 'omnirig' ? '' : inUse.serialPort,
+                  inUse.rigConn === 'serial' && inUse.baud ? String(inUse.baud) : '',
+                  t(PTT_METHODS.find((m) => m.value === inUse.pttMethod)?.labelKey ?? 'settings.saving.none'),
                 ]}
               />
               <Waits group="radio">
@@ -5796,9 +5796,9 @@ export function SettingsPanel({
               )}
               <SettledLine
                 group="sound"
-                values={[
-                  form.audioIn ? audioLabel(form.audioIn, 'input') : t('settings.audio.device.systemDefault'),
-                  form.audioOut ? audioLabel(form.audioOut, 'output') : t('settings.audio.device.systemDefault'),
+                values={(inUse) => [
+                  inUse.audioIn ? audioLabel(inUse.audioIn, 'input') : t('settings.audio.device.systemDefault'),
+                  inUse.audioOut ? audioLabel(inUse.audioOut, 'output') : t('settings.audio.device.systemDefault'),
                 ]}
               />
               <Waits group="sound">

@@ -282,13 +282,13 @@ export function SettingsRotatorAmpLimits({
                   registry always said the rotator lived. */}
               <SettledLine
                 group="rotator"
-                values={[
-                  (form.rotatorModel ?? 0) > 0
-                    ? (ROTATOR_MODELS.find((r) => r.model === form.rotatorModel)?.label.split(' — ')[0] ?? String(form.rotatorModel))
+                values={(inUse) => [
+                  (inUse.rotatorModel ?? 0) > 0
+                    ? (ROTATOR_MODELS.find((r) => r.model === inUse.rotatorModel)?.label.split(' — ')[0] ?? String(inUse.rotatorModel))
                     : '',
-                  (form.rotatorModel ?? 0) > 1 ? form.rotatorPort : '',
-                  (form.rotatorModel ?? 0) > 1 && form.rotatorBaud ? String(form.rotatorBaud) : '',
-                  form.rotatorHost,
+                  (inUse.rotatorModel ?? 0) > 1 ? inUse.rotatorPort : '',
+                  (inUse.rotatorModel ?? 0) > 1 && inUse.rotatorBaud ? String(inUse.rotatorBaud) : '',
+                  inUse.rotatorHost,
                 ]}
               />
               <Waits group="rotator">

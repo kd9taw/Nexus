@@ -317,6 +317,21 @@ describe('⛔ nothing half-set reaches the radio or a sound device', () => {
     expect(api.get('setTxEnabled')).not.toHaveBeenCalled()
   })
 
+  it('the settled line says what is in use until the Apply', async () => {
+    openOn({}, 'rig-control')
+    // A link to the section opens the group.
+    await screen.findByRole('button', { name: 'Done: Radio connection' })
+    const line = () => document.querySelector('.settings-settled[data-group="radio"]')!.textContent
+    const port = field(/^Serial Port/)
+    fireEvent.change(port, { target: { value: 'COM7' } })
+    fireEvent.blur(port)
+    await rest()
+    expect(line()).toMatch(/COM3/)
+    fireEvent.click(screen.getByRole('button', { name: 'Apply and test' }))
+    await rest()
+    expect(line()).toMatch(/COM7/)
+  })
+
   it('Discard puts the page back and sends nothing', async () => {
     openOn({}, 'rig-control')
     const port = await screen.findByLabelText(/^Serial Port/, { selector: 'input, select' })
