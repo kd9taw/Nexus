@@ -713,6 +713,30 @@ that radio's own levels: moving them changes nothing on the radio in use,
 **Save** stores them on the radio you are editing, and it uses them once it
 becomes the active radio.
 
+Nexus remembers a **Drive** for each band and mode on the FT8 / FT4 screen, for each
+radio. When you lower a radio's Drive here and press **Save**, every one of that
+radio's remembered levels above the new number comes down to it, the ones you set
+yourself included. Levels at or below it stay, and other radios are not touched.
+Raising Drive again does not bring the old levels back: bands you had tuned
+higher need setting again on the FT screen.
+
+The slider works at once on the radio in use, but the other bands come down only
+when you press **Save**. Nexus then compares the number you save with the Drive the
+radio had before you moved the slider. If the band, mode or screen changed, or
+another slider moved the Drive, before you moved this one again, the Drive at that
+moment counts too, and the higher one is used. So a Drive turned far down and then
+nudged up a little still counts as lowered, also when you closed Settings without
+**Save** in between.
+
+Where Nexus cannot be sure you only raised the Drive (the band, mode or screen
+changed or another Drive slider moved before **Save**, a second Settings window, or a
+slider move that did not reach the radio), it takes the lower power: every level
+above the number you save comes down. So raise the Drive and press **Save** before you
+change band if you want the other bands left as they are.
+
+Only **Save** lowers the other bands: a Drive you turned down and did not save before
+closing Nexus is forgotten.
+
 ### Receive audio on this computer
 
 This plays the audio your radio is RECEIVING out of a device on this computer — headphones
