@@ -73,6 +73,8 @@ const TX_LABEL = 'TX'
 const AUTO_CQ_BADGE = 'AUTO⁠-⁠CQ'
 const RX_SHORT = 'RX'
 const TX_SHORT = 'TX'
+/** The short state cell's three words, stacked (`Faces`): the call beside them starts at one place in every state. */
+const shortCapFaces = () => [TX_SHORT, RX_SHORT, t('operate.strip.stateShort.off')]
 /** The note cell's count of what else is waiting, a token like the alarm cell's "+N". */
 const moreToken = (n: number) => `+${n}`
 /** The face of the Simple strip's sheet button: an ellipsis, named by its label. */
@@ -148,14 +150,16 @@ export function stripLines(form: StripForm, meters: boolean, rotor = false): Cel
 
 /** What the strip's form is decided from, all in rendered px: the lines' room, the gap between cells, and every
  *  cell's width that no state can change. ARM, ROLE, FREE TEXT, PERIOD and METERS are their drawn widths (every label
- *  the widest of its faces; the free-text cell never shrinks under its `min-content`, which holds its box's own
- *  width, so it is drawn at one width); STATE, MESSAGE and the note's floors are the fixed `ch`/`em` widths ftStrip.css gives them, read off the strip's ruler in the strip's own fonts. */
+ *  the widest of its faces; the free-text cell as with its box at its full width, however it is drawn; `freeGive` is
+ *  what the box can give way, down to its floor); STATE, MESSAGE and the note's floors are the fixed widths ftStrip.css gives them (the short
+ *  state cell's is its pieces' rooms), read off the strip's ruler in the strip's own fonts. */
 export interface StripWidths {
   room: number
   gap: number
   arm: number
   role: number
   free: number
+  freeGive: number
   period: number
   meters: number
   rotor: number
@@ -168,7 +172,8 @@ export interface StripWidths {
 
 /** THE STRIP'S FORM, DECIDED LIVE: the first of `FORMS` whose every line fits the room. Every width it reads is set
  *  by the language, the text size and the window, never by state, so a contact, an alarm or a key-down cannot change
- *  the form. Nothing fits (a window narrower than every form): the five-line form, whose lines are the shortest. */
+ *  the form. In the forms with the short state cell THE FREE-TEXT BOX GIVES WAY BEFORE A LINE IS ADDED: the room the
+ *  whole callsign takes there comes out of the box, not out of the panes below the strip. Nothing fits (a window narrower than every form): the five-line form, whose lines are the shortest. */
 export function fitForm(w: StripWidths, meters: boolean, rotor = false, drop: readonly CellId[] = []): StripForm {
   const width = (form: StripForm, id: CellId): number => {
     switch (id) {
@@ -179,6 +184,8 @@ export function fitForm(w: StripWidths, meters: boolean, rotor = false, drop: re
         return w.msg
       case 'note':
         return form === 'wide' || form === 'one' ? w.note : w.noteTight
+      case 'free':
+        return form === 'wide' || form === 'shared' ? w.free : w.free - w.freeGive
       default:
         return w[id]
     }
@@ -317,7 +324,10 @@ function measureStrip(strip: HTMLElement): StripWidths | null {
     gap: px(getComputedStyle(line).columnGap),
     arm: outer(arm),
     role: outer(role),
-    free: outer(free),
+    // Its box at its full width and its buttons, each with a gap before it. Never the cell as drawn: a cell already
+    // giving way measures less than it holds, so a form too long for its line would read as one that fits.
+    free: free ? [...free.querySelectorAll(':scope > button')].reduce((sum, b) => sum + b.getBoundingClientRect().width + px(getComputedStyle(free).columnGap), rule('freeBox')) : 0,
+    freeGive: free ? rule('freeBox') - rule('freeFloor') : 0,
     period: outer(period),
     meters: outer(cell('meters')),
     rotor: outer(cell('rotor')),
@@ -1145,8 +1155,10 @@ export function OperateQsoStrip({
     state: () => (
       <div key="state" data-cell="state" className={`ftstrip-cell ftstrip-state${short ? ' short' : ''}`}>
         {/* THE CONTACT'S WORDS, one box of a fixed width: everything here changes with the contact, and none of it
-            can move a neighbour. Overflow is an ellipsis. In the long form two rows (the TX state; then the sequencer,
-            the call and the report), so the TX state's word does not take the call's room. The attempts follow the words. */}
+            can move a neighbour. In the long form two rows (the TX state; then the sequencer, the call and the report),
+            so the TX state's word does not take the call's room. The attempts follow the words. THE CALL IS NEVER WHAT
+            GIVES WAY (#750): 11 characters of it are read whole in every form. In the long form the sequencer's word
+            shortens; in the short one the call has a box of its own, and the report shows only where it fits beside it. */}
         <span className="ftstrip-state-words">
           <span className="ftstrip-state-row">
             {radio && (
@@ -1164,11 +1176,7 @@ export function OperateQsoStrip({
                 }
               >
                 {short
-                  ? onAir
-                    ? TX_SHORT
-                    : capClass === 'rx'
-                      ? RX_SHORT
-                      : t('operate.strip.stateShort.off')
+                  ? <Faces faces={shortCapFaces()} shown={onAir ? 0 : capClass === 'rx' ? 1 : 2} />
                   : onAir
                     ? t('operate.strip.state.transmitting')
                     : radio.txRefusal
@@ -1203,8 +1211,8 @@ export function OperateQsoStrip({
         </span>
         {/* The ×N counter stands beside the words as its own item, in every form (#630): the words end in an
             ellipsis, so inside them a long call took the count with it (and the short form, one line, dropped it).
-            The call gives way to it instead. The cell's width is unchanged, so no form's fit moves. */}
-        {attempts}
+            In the short form its room is kept while there is no count, so neither the call nor Resend moves when it comes. */}
+        {attempts ?? (short && <span className="ftstrip-attempts-room" aria-hidden="true" />)}
         <button
           type="button"
           className="cq-resend"
@@ -1388,10 +1396,24 @@ export function OperateQsoStrip({
       {/* The ruler `useStripForm` reads the fixed cells' widths off, in the strip's own fonts: never seen or heard. */}
       <div className="ftstrip-ruler" aria-hidden="true">
         <span data-w="state" />
-        <span data-w="stateShort" />
+        {/* The short state cell with nothing in it: the same pieces, each at the room it keeps, so the same width. */}
+        <span data-w="stateShort" className="ftstrip-state short">
+          <span className="ftstrip-state-words">
+            <span className="ftstrip-state-row">
+              <span className="cq-statecap">
+                <Faces faces={shortCapFaces()} shown={-1} />
+              </span>
+            </span>
+            <span className="ftstrip-state-row" />
+          </span>
+          <span className="ftstrip-attempts-room" />
+          <span className="cq-resend" />
+        </span>
         <span data-w="msg" />
         <span data-w="note" />
         <span data-w="noteTight" />
+        <span data-w="freeBox" />
+        <span data-w="freeFloor" />
         {/* The Simple fit's two marks, drawn only in the Simple layout: Full's ruler is as it always was. */}
         {simple && <span data-w="msgSimple" />}
         {simple && <span data-w="more" />}
