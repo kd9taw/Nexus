@@ -2,6 +2,7 @@
   "recorded": "the 23 pages as they first stood, with every section open",
   "screens": {
     "1366x768": {
+      "My station": 1.22,
       "You": 1.05,
       "Sound": 1.05,
       "Radio": 1.5,
@@ -27,6 +28,7 @@
       "Nexus itself": 3.18
     },
     "1920x1080": {
+      "My station": 1,
       "You": 1,
       "Sound": 1,
       "Radio": 1,
@@ -52,6 +54,7 @@
       "Nexus itself": 1.39
     },
     "3440x1440": {
+      "My station": 1,
       "You": 1,
       "Sound": 1,
       "Radio": 1,

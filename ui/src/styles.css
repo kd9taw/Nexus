@@ -17813,13 +17813,21 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   cursor: pointer;
 }
 .station-also-name {
-  flex: none;
   font-weight: 700;
 }
 .station-also-claim {
   min-width: 0;
   color: var(--text-dim);
   overflow-wrap: anywhere;
+}
+/* On a phone the claim goes under the name, the row's whole width to itself. */
+[data-viewport='xs'] .station-also button,
+[data-viewport='sm'] .station-also button {
+  flex-wrap: wrap;
+}
+[data-viewport='xs'] .station-also-claim,
+[data-viewport='sm'] .station-also-claim {
+  flex: 1 1 100%;
 }
 /* Per-mode RF-power ceilings (Settings ▸ Rig) — three compact percent inputs in a row. */
 .settings-power-caps {
