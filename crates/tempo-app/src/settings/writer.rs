@@ -57,7 +57,8 @@
 //!   radio claims and the profile lock rely on. The file left behind means nothing.
 //! - **The wait is bounded** ([`CROSS_PROCESS_PATIENCE`]): a radio window's mirrors rewrite under
 //!   the Engine lock, so an unbounded wait on a stalled holder would stall its radio loop. Out of
-//!   patience, the rewrite fails (a mirror is best-effort and says so) rather than write unlocked.
+//!   patience, the rewrite fails rather than write unlocked, and its caller must say so: the
+//!   change is not in the file. One write stuck on a busy disk can outlast the patience.
 //! - **It fails open only where the filesystem cannot lock**, as the radio claims do: refusing
 //!   every rewrite there would be worse than the hazard.
 //!

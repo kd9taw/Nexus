@@ -678,6 +678,20 @@ fn as_another_process(tag: &'static str, delay: Duration) -> Write {
     })
 }
 
+/// Make `change` through `w`, again each time it gives up waiting for the other window. A rewrite
+/// that gave up wrote nothing, so a change made again is counted once.
+fn until_written(w: &SettingsWriter, change: impl Fn(&mut Settings)) {
+    loop {
+        match w.rewrite(|s| {
+            change(s);
+            true
+        }) {
+            Ok(()) => return,
+            Err(e) => assert_eq!(e.kind(), io::ErrorKind::TimedOut, "{e}"),
+        }
+    }
+}
+
 /// ★ TWO WINDOWS' MIRRORS NEVER LOSE EACH OTHER'S CHANGE. Every radio window rewrites the base
 /// profile's settings.json (its roster, routing table and simultaneous-radios flag); each window
 /// is its own process with its own writer, so the writer's in-process lock kept nothing out. Two
@@ -685,6 +699,9 @@ fn as_another_process(tag: &'static str, delay: Duration) -> Write {
 /// rewrites a different field again and again, and both counts survive. (Without the lock across
 /// processes one read the file, the other wrote it, and the first wrote back what it had read:
 /// that is how this test was first seen red.)
+///
+/// How long one waits for the other is the disk's to say, so a rewrite that gives up is made again:
+/// what is checked is that it wrote nothing and said so, never how fast the disk was.
 #[test]
 fn two_processes_rewriting_the_base_file_keep_each_others_changes() {
     let d = Dir::new("two-processes");
@@ -703,20 +720,12 @@ fn two_processes_rewriting_the_base_file_keep_each_others_changes() {
     std::thread::scope(|scope| {
         scope.spawn(|| {
             for _ in 0..ROUNDS {
-                a.rewrite(|s| {
-                    s.qrz_last_sync_unix += 1;
-                    true
-                })
-                .expect("a rewrote");
+                until_written(&a, |s| s.qrz_last_sync_unix += 1);
             }
         });
         scope.spawn(|| {
             for _ in 0..ROUNDS {
-                b.rewrite(|s| {
-                    s.lotw_last_auto_upload_unix += 1;
-                    true
-                })
-                .expect("b rewrote");
+                until_written(&b, |s| s.lotw_last_auto_upload_unix += 1);
             }
         });
     });

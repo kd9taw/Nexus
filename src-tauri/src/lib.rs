@@ -3898,25 +3898,46 @@ fn choose_radio(app: tauri::AppHandle, radio_id: u32) -> Result<(), String> {
 /// one a fresh, profile-less launch reads to decide whether to show the radio picker. The picker
 /// blocks the base window's Settings, so a per-radio window is the ONLY place the operator can
 /// reach the toggle; without mirroring it here, the base config keeps the flag ON forever and the
-/// picker can never be turned off (the trap). Best-effort; a failure just leaves the old value.
+/// picker can never be turned off (the trap). A failure leaves the old value and is said on screen
+/// ([`say_if_not_in_base`]).
 ///
 /// Through the base file's writer, like every settings write: in the base window itself (the
 /// picker's "use one radio") the base file IS this window's `settings.json`, so the change it
 /// reads back must include anything still queued, and its write must not share the temporary file
 /// with the writer's thread.
 fn persist_simultaneous_to_base(enabled: bool) {
-    mirror_simultaneous(&config_dir_for(None).join("settings.json"), enabled);
+    say_if_not_in_base(
+        "simultaneous radios",
+        "To try again, save Settings once more.",
+        mirror_simultaneous(&config_dir_for(None).join("settings.json"), enabled),
+    );
+}
+
+/// Say on screen, in Settings' Connections log, that a change made in this window did not reach the
+/// BASE profile's settings.json: `changed` names it, `again` says how to get it there. The change
+/// holds in this window, but the launch picker and the other radio windows read base, and a window
+/// takes base's routing table back when it next opens, so an unsaid failure was a setting lost.
+/// Another window whose own write is stuck on a slow or busy disk is enough to cause one. In the
+/// diagnostic log too, for a problem report.
+fn say_if_not_in_base(changed: &str, again: &str, saved: std::io::Result<()>) {
+    let Err(e) = saved else { return };
+    let line = format!(
+        "the change to {changed} could not be saved for the radio picker and the other radio \
+         windows: {e}. {again}"
+    );
+    tempo_core::applog::warn("settings", &line);
+    conn_log("Settings", "error", line);
 }
 
 /// [`persist_simultaneous_to_base`] for the base config at `base`.
-fn mirror_simultaneous(base: &Path, enabled: bool) {
-    let _ = SettingsWriter::of(base).rewrite(|s| {
+fn mirror_simultaneous(base: &Path, enabled: bool) -> std::io::Result<()> {
+    SettingsWriter::of(base).rewrite(|s| {
         if s.simultaneous_radios == enabled {
             return false;
         }
         s.simultaneous_radios = enabled;
         true
-    });
+    })
 }
 
 /// Mirror the ROSTER IDENTITY (which radios exist) into the BASE profile's settings.json.
@@ -3934,14 +3955,16 @@ fn mirror_simultaneous(base: &Path, enabled: bool) {
 /// created — a radio's per-window CAT/audio edits are NOT pushed back, because each window owns its
 /// own radio's live config and base's copy may legitimately differ. A rename or an enable/disable
 /// mirrors that one radio's identity ([`persist_radio_identity_to_base`]). `radio_pegged`/`active_radio` are
-/// per-window and never touched. Best-effort; a failure just leaves base as it was.
+/// per-window and never touched. A failure leaves base as it was and is said on screen.
 fn persist_roster_to_base(radios: &[tempo_app::settings::RadioProfile]) {
     if bound_radio_id().is_none() {
         return; // the base config itself, or an independent named profile — nothing to mirror
     }
-    if let Err(e) = mirror_roster(&config_dir_for(None).join("settings.json"), radios) {
-        eprintln!("tempo: couldn't mirror the radio roster to the base config: {e}");
-    }
+    say_if_not_in_base(
+        "the list of radios",
+        "The whole list is saved again the next time you add or remove a radio.",
+        mirror_roster(&config_dir_for(None).join("settings.json"), radios),
+    );
 }
 
 /// [`persist_roster_to_base`] for the base config at `base`.
@@ -3975,14 +3998,16 @@ fn mirror_roster(base: &Path, radios: &[tempo_app::settings::RadioProfile]) -> s
 ///
 /// Only the radio that changed: a window's names for the OTHER radios can be older than base's
 /// (another window renamed one since this window opened), and mirroring them would put an old name
-/// back over a newer one. Best-effort; a failure just leaves base as it was.
+/// back over a newer one. A failure leaves base as it was and is said on screen.
 fn persist_radio_identity_to_base(radio: &tempo_app::settings::RadioProfile) {
     if bound_radio_id().is_none() {
         return; // the base config itself, or an independent named profile — nothing to mirror
     }
-    if let Err(e) = mirror_radio_identity(&config_dir_for(None).join("settings.json"), radio) {
-        eprintln!("tempo: couldn't mirror the radio's name to the base config: {e}");
-    }
+    say_if_not_in_base(
+        "a radio's name, or whether it is enabled,",
+        "To try again, make the change again.",
+        mirror_radio_identity(&config_dir_for(None).join("settings.json"), radio),
+    );
 }
 
 /// [`persist_radio_identity_to_base`] for the base config at `base`. Base's operating radio stays
@@ -4416,6 +4441,93 @@ mod roster_mirror_tests {
         );
     }
 
+    const SAYS_SO: &str = "NEXUS_MIRROR_SAYS_SO_CHILD";
+
+    /// ⛔ A change that did not reach base is said on screen. Another window (here a handle of the
+    /// test's own, which the OS treats as another holder) keeps base's file past the wait: each
+    /// mirror gives up, base keeps the old value, and the Connections log names what was not saved.
+    /// Once the file is free the same calls save and say nothing. A radio window's mirrors, so it
+    /// runs in a child bound to r1, as `bound_radio_wiring_tests` does.
+    #[test]
+    fn a_change_that_does_not_reach_base_is_said_on_screen() {
+        if std::env::var(SAYS_SO).is_err() {
+            let exe = std::env::current_exe().expect("test binary");
+            let out = tempo_core::process::command(exe)
+                .args([
+                    "--exact",
+                    "roster_mirror_tests::a_change_that_does_not_reach_base_is_said_on_screen",
+                    "--nocapture",
+                ])
+                .env(SAYS_SO, "1")
+                .env("NEXUS_PROFILE", "r1")
+                .output()
+                .expect("re-run this test binary");
+            let stdout = String::from_utf8_lossy(&out.stdout);
+            assert!(
+                out.status.success() && stdout.contains("1 passed"),
+                "{stdout}\n{}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+            return;
+        }
+        let base = config_dir_for(None).join("settings.json");
+        four_radios().save(&base).unwrap();
+        let mut window = four_radios();
+        window.simultaneous_radios = false;
+        window.radios[1].name = "IC-705".into();
+        window.default_radio = Some(2);
+        let mut shorter = window.clone();
+        shorter.radios.pop();
+        let mirrors: [(&str, &dyn Fn()); 4] = [
+            ("simultaneous radios", &|| {
+                persist_simultaneous_to_base(window.simultaneous_radios)
+            }),
+            ("name", &|| {
+                persist_radio_identity_to_base(&window.radios[1])
+            }),
+            ("routing", &|| persist_routing_to_base(&window)),
+            ("list of radios", &|| {
+                persist_roster_to_base(&shorter.radios)
+            }),
+        ];
+        let said = || CONN_SEEN.with(|s| s.borrow_mut().replace(Vec::new()).unwrap_or_default());
+        let held = |s: &Settings| {
+            (
+                s.simultaneous_radios,
+                s.radios[1].name.clone(),
+                s.default_radio,
+                s.radios.len(),
+            )
+        };
+        said();
+        let holder = std::fs::File::create(base.with_file_name("settings.json.lock")).unwrap();
+        holder.lock().expect("another window holds base's file");
+        for (what, mirror) in &mirrors {
+            mirror();
+            let lines = said();
+            assert!(
+                matches!(&lines[..], [(connector, level, message)]
+                    if connector == "Settings" && level == "error" && message.contains(what)),
+                "the change to the {what} was lost and this is all that was said: {lines:?}"
+            );
+        }
+        assert_eq!(
+            held(&Settings::load(&base)),
+            held(&four_radios()),
+            "premise: nothing reached base"
+        );
+        holder.unlock().expect("let go");
+        for (_, mirror) in &mirrors {
+            mirror();
+        }
+        assert_eq!(said(), [], "a change that was saved says nothing");
+        assert_eq!(
+            held(&Settings::load(&base)),
+            (false, "IC-705".to_string(), Some(2), 3),
+            "control: with the file free, each one is saved"
+        );
+    }
+
     /// Base's own operating radio is never switched off by a mirror, the rule
     /// `Engine::set_radio_enabled` keeps in every window.
     #[test]
@@ -4573,7 +4685,7 @@ fn heal_radio_names_once(
 /// Mirror the ROUTING TABLE (rules + default radio) into the BASE profile's settings.json. Routing
 /// is a station-wide decision — which rig does 2 m FM is not a per-window opinion — and the same
 /// one-time-seed asymmetry as [`persist_roster_to_base`] would otherwise leave each window routing
-/// by a different table. Best-effort.
+/// by a different table. A failure leaves base as it was and is said on screen.
 fn persist_routing_to_base(live: &Settings) {
     if bound_radio_id().is_none() {
         return;
@@ -4588,9 +4700,11 @@ fn persist_routing_to_base(live: &Settings) {
         s.ensure_routing_targets();
         true
     });
-    if let Err(e) = mirrored {
-        eprintln!("tempo: couldn't mirror the routing table to the base config: {e}");
-    }
+    say_if_not_in_base(
+        "the routing rules or the default radio",
+        "To try again, make the change again.",
+        mirrored,
+    );
 }
 
 /// The picker's "use one radio" escape: turn simultaneous-radios OFF (in the base config the picker
@@ -4738,7 +4852,16 @@ fn use_one_radio(engine: &SharedEngine, own: &Path, base: &Path) {
     }
     // …and the base config the picker reads: in the base window the same file, where the write
     // queued above lands first; from any other window, the base profile's.
-    mirror_simultaneous(base, false);
+    let mirrored = mirror_simultaneous(base, false);
+    // Said only when base is another file: in the base window the write queued above carries the
+    // choice, whether or not this one could wait its turn.
+    if own != base {
+        say_if_not_in_base(
+            "simultaneous radios",
+            "To try again, save Settings once more.",
+            mirrored,
+        );
+    }
 }
 
 #[cfg(test)]
