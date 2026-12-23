@@ -114,8 +114,9 @@ const BEHIND_POLL: Duration = Duration::from_millis(20);
 const KEEP_AFTER: Duration = Duration::from_secs(1);
 
 /// How long a change may be on its way to the file before the operator is told that it is not saved
-/// ([`Status::trouble`]).
-const LATE: Duration = Duration::from_secs(20);
+/// ([`Status::trouble`]). Longer than the store's writer tries a change before it gives it up (about
+/// 21 s): that answer names the reason, and comes first.
+const LATE: Duration = Duration::from_secs(30);
 
 /// What the lane has done, for the station, a waiting command and the quit.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
