@@ -139,6 +139,20 @@ describe('the question at the start when the log is gone', () => {
     expect(screen.queryByText(/starts by itself/)).toBeNull()
   })
 
+  it('asks whether the drive is connected only where no log is in the folder', async () => {
+    for (const why of ['missing', 'noLog', 'emptied', 'unreadable'] as const) {
+      await open({ why })
+      expect(screen.getByText(/network folder connected\?/), why).toBeTruthy()
+      cleanup()
+    }
+    for (const why of ['another', 'notWhole', 'notSure'] as const) {
+      await open({ why })
+      expect(screen.queryByText(/network folder connected/), why).toBeNull()
+      expect(screen.getByText(/^Nexus has opened and changed nothing, and it does not transmit/), why).toBeTruthy()
+      cleanup()
+    }
+  })
+
   it('a window that may not change the folder offers only what it may do', async () => {
     await open({ locked: 'profile' })
     expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Try again'])

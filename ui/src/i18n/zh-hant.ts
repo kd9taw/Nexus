@@ -635,6 +635,7 @@ export const ZH_HANT: PartialCatalog = {
   "logFolder.unreadable": "Nexus 無法讀取儲存日誌的資料夾。原因：{{reason}}。",
   "logFolder.lost": "Nexus 無法再讀取你為日誌選擇的資料夾：記錄它的檔案（data-dir.json）已損壞。",
   "logFolder.hint": "磁碟機或網路資料夾已連接嗎？Nexus 沒有開啟或變更任何內容，此問題開啟期間也不會發射。",
+  "logFolder.hint.logThere": "Nexus 沒有開啟或變更任何內容，此問題開啟期間也不會發射。",
   "logFolder.kept": "其他程式在此期間傳來的通聯：{{count}}。已儲存，日誌開啟後會寫入。",
   "logFolder.inStandard": "標準資料夾中也有日誌：{{folder}}",
   "logFolder.tryAgain": "重試",

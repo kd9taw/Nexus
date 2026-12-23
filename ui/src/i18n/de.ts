@@ -10175,6 +10175,7 @@ export const DE: PartialCatalog = {
   "logFolder.unreadable": "Nexus kann den Ordner mit deinem Log nicht lesen. Grund: {{reason}}.",
   "logFolder.lost": "Nexus kann nicht mehr lesen, welchen Ordner du für dein Log gewählt hast: Die Datei dafür (data-dir.json) ist beschädigt.",
   "logFolder.hint": "Ist das Laufwerk oder der Netzwerkordner verbunden? Nexus hat nichts geöffnet und nichts geändert, und es sendet nicht, solange diese Frage offen ist.",
+  "logFolder.hint.logThere": "Nexus hat nichts geöffnet und nichts geändert, und es sendet nicht, solange diese Frage offen ist.",
   "logFolder.kept": "QSOs, die andere Programme inzwischen geschickt haben: {{count}}. Sie sind gesichert und kommen in dein Log, sobald es offen ist.",
   "logFolder.inStandard": "Auch im Standardordner liegt ein Log: {{folder}}",
   "logFolder.tryAgain": "Erneut versuchen",

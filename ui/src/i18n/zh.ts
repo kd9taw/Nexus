@@ -633,6 +633,7 @@ export const ZH: PartialCatalog = {
   "logFolder.unreadable": "Nexus 无法读取保存日志的文件夹。原因：{{reason}}。",
   "logFolder.lost": "Nexus 无法再读取你为日志选择的文件夹：记录它的文件（data-dir.json）已损坏。",
   "logFolder.hint": "驱动器或网络文件夹已连接吗？Nexus 没有打开或更改任何内容，此问题打开期间也不会发射。",
+  "logFolder.hint.logThere": "Nexus 没有打开或更改任何内容，此问题打开期间也不会发射。",
   "logFolder.kept": "其他程序在此期间发来的通联：{{count}}。已保存，日志打开后会写入。",
   "logFolder.inStandard": "标准文件夹中也有日志：{{folder}}",
   "logFolder.tryAgain": "重试",

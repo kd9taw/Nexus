@@ -95,6 +95,9 @@ export function LogFolderAsk() {
     lost: () => t('logFolder.lost'),
   }[q.why]()
 
+  // With a log in the folder, whether the drive is connected is not the question.
+  const aLogIsThere = q.why === 'another' || q.why === 'notWhole' || q.why === 'notSure'
+
   const tryAgain = () =>
     act(async () => {
       const still = await logFolderTryAgain()
@@ -144,7 +147,7 @@ export function LogFolderAsk() {
           <>
             <p>{says}</p>
             {q.folder && <p className="log-folder-path">{q.folder}</p>}
-            <p>{t('logFolder.hint')}</p>
+            <p>{aLogIsThere ? t('logFolder.hint.logThere') : t('logFolder.hint')}</p>
             {q.watching && <p>{t('logFolder.watching')}</p>}
             {q.logInStandard && <p>{t('logFolder.inStandard', { folder: q.logInStandard })}</p>}
             {q.locked && <p>{q.locked === 'env' ? t('logFolder.byVariable') : t('logFolder.inMainWindow')}</p>}

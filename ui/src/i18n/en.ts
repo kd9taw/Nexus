@@ -15810,6 +15810,7 @@ export const EN = {
   'logFolder.unreadable': 'Nexus cannot read the folder your log is kept in. Reason: {{reason}}.',
   'logFolder.lost': 'Nexus can no longer read which folder you chose for your log: the file that says so (data-dir.json) is damaged.',
   'logFolder.hint': 'Is the drive or the network folder connected? Nexus has opened and changed nothing, and it does not transmit while this question is open.',
+  'logFolder.hint.logThere': 'Nexus has opened and changed nothing, and it does not transmit while this question is open.',
   'logFolder.kept': 'Contacts other programs sent meanwhile: {{count}}. They are kept, and go into your log once it is open.',
   'logFolder.inStandard': 'There is a log in the standard folder too: {{folder}}',
   'logFolder.tryAgain': 'Try again',

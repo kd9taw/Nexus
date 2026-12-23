@@ -10362,6 +10362,7 @@ export const ES: PartialCatalog = {
   "logFolder.unreadable": "Nexus no puede leer la carpeta donde se guarda tu log. Motivo: {{reason}}.",
   "logFolder.lost": "Nexus ya no puede leer qué carpeta elegiste para tu log: el archivo que lo indica (data-dir.json) está dañado.",
   "logFolder.hint": "¿Está conectada la unidad o la carpeta de red? Nexus no ha abierto ni cambiado nada, y no transmite mientras esta pregunta está abierta.",
+  "logFolder.hint.logThere": "Nexus no ha abierto ni cambiado nada, y no transmite mientras esta pregunta está abierta.",
   "logFolder.kept": "Contactos que otros programas han enviado mientras tanto: {{count}}. Están guardados y entrarán en tu log en cuanto esté abierto.",
   "logFolder.inStandard": "También hay un log en la carpeta estándar: {{folder}}",
   "logFolder.tryAgain": "Reintentar",

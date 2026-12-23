@@ -10090,6 +10090,7 @@ export const JA: PartialCatalog = {
   "logFolder.unreadable": "ログの保存先フォルダーを読み取れません。理由: {{reason}}。",
   "logFolder.lost": "ログ用に選んだフォルダーを読み取れなくなりました。それを記録したファイル（data-dir.json）が壊れています。",
   "logFolder.hint": "ドライブまたはネットワークフォルダーは接続されていますか？ Nexusは何も開かず、何も変更していません。この質問が開いている間は送信しません。",
+  "logFolder.hint.logThere": "Nexusは何も開かず、何も変更していません。この質問が開いている間は送信しません。",
   "logFolder.kept": "その間に他のプログラムから届いた交信: {{count}}。保存してあり、ログが開くと記録されます。",
   "logFolder.inStandard": "標準のフォルダーにもログがあります: {{folder}}",
   "logFolder.tryAgain": "再試行",

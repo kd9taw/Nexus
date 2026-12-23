@@ -10362,6 +10362,7 @@ export const FR: PartialCatalog = {
   "logFolder.unreadable": "Nexus ne peut pas lire le dossier où votre journal est gardé. Raison : {{reason}}.",
   "logFolder.lost": "Nexus ne peut plus lire quel dossier vous avez choisi pour votre journal : le fichier qui l'indique (data-dir.json) est endommagé.",
   "logFolder.hint": "Le disque ou le dossier réseau est-il connecté ? Nexus n'a rien ouvert ni modifié, et il n'émet pas tant que cette question est ouverte.",
+  "logFolder.hint.logThere": "Nexus n'a rien ouvert ni modifié, et il n'émet pas tant que cette question est ouverte.",
   "logFolder.kept": "Contacts envoyés entre-temps par d'autres programmes : {{count}}. Ils sont gardés et iront dans votre journal dès qu'il sera ouvert.",
   "logFolder.inStandard": "Il y a aussi un journal dans le dossier standard : {{folder}}",
   "logFolder.tryAgain": "Réessayer",
