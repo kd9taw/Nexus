@@ -904,7 +904,7 @@ export const EN = {
   'settings.help.for': 'Help: {{name}}',
   'settings.help.about': 'About this',
   'settings.help.always.label': 'Always show help',
-  'settings.help.always.title': 'Shows every help text on every Settings page. Off, each one is behind its ? button. Warnings are always shown.',
+  'settings.help.always.title': 'Shows every help text on every Settings page. Off, each one is behind its ? button. Warnings are always shown; those of a service once its line is open.',
   'settings.search.inHelp': 'In the help: {{text}}',
   'settings.serviceLine.aria': '{{name}}: {{state}}',
   'settings.serviceLine.off': 'Off',
@@ -913,6 +913,7 @@ export const EN = {
   'settings.serviceLine.silent': 'No answer',
   'settings.serviceLine.unknown': 'Not known yet',
   'settings.serviceLine.othersTransmit': 'On, other computers may transmit',
+  'settings.serviceLine.plainHttp': 'http: key not encrypted',
   'settings.search.empty':
     'Nothing matches “{{query}}”. Try the words on the control — “sound card”, “COM port”, “WPM”.',
   // `{{term}}` is a registry keyword — data, not prose. Never translated at this call site.

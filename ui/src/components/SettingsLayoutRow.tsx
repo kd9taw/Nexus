@@ -37,7 +37,7 @@ export function SettingsLayoutRow() {
           </button>
         ))}
       </div>
-      <Help k="settings.workspace.layout.hint">{lock ? layoutLockReason(lock) : t('settings.workspace.layout.hint')}</Help>
+      <Help k="settings.workspace.layout.hint" stays={lock !== null}>{lock ? layoutLockReason(lock) : t('settings.workspace.layout.hint')}</Help>
     </SettingsField>
   )
 }

@@ -171,3 +171,118 @@ describe('the one-line services', () => {
     expect(shown(body)).toBe(true)
   })
 })
+
+/** The station's settings with `over` on top, for the one radio too. */
+function station(over: object) {
+  const s = structuredClone(defaultSettings) as Record<string, unknown> & { radios?: Record<string, unknown>[] }
+  Object.assign(s, over)
+  s.radios?.forEach((r) => Object.assign(r, over))
+  api.get('getSettings').mockImplementation(() => Promise.resolve(structuredClone(s)))
+}
+const helpShut = () => document.querySelector('.settings-scroll [data-help-name][hidden]') !== null
+
+// Each is asked whether it is SHOWN: the text of a shut help is in the page as well.
+describe('what is read without a press', () => {
+  const NATIVE = { rigModel: 3078, icomNativeCat: true }
+  it.each<[string, string, object, RegExp]>([
+    // Why a control is off or locked, and how things stand.
+    ['native CI-V over the network', 'rig-advanced', { ...NATIVE, rigConn: 'network' }, /^Not available on a network connection/],
+    ['native CI-V through OmniRig', 'rig-advanced', { ...NATIVE, rigConn: 'omnirig' }, /^Not available through OmniRig/],
+    ['native CI-V over the Icom network', 'rig-advanced', { ...NATIVE, rigConn: 'icomlan' }, /^Always on over the Icom network connection/],
+    ['no scope rate yet', 'rig-advanced', { ...NATIVE, rigConn: 'serial' }, /^Measured while the radio's own scope streams/],
+    ['OmniRig off Windows', 'rig-control', {}, /It is greyed out here because OmniRig is a Windows program/],
+    ['the sizes a window is too small for', 'workspace', {}, /this window allows up to|This window fits up to|This window maxes out/],
+    ['the built-in contest steps', 'contest-keys', {}, /^This profile uses the built-in sets/],
+    ['the join address of a host', 'field-day-club', { fdHostEnable: true }, /^Hosting — this position joins its own event/],
+    ['a scoreboard with no host here', 'field-day-club', { fdHostEnable: false, fdScoreboard: true }, /^When this station is a position, its TV/],
+    ['the last QRZ pull', 'confirmations', { qrzLastSyncUnix: 1_700_000_000 }, /^Last pull: /],
+    ['N1MM packets, contest only', 'n1mm', { n1mmUpload: false }, /^An address alone sends only/],
+    ['N1MM packets, all', 'n1mm', { n1mmUpload: true, n1mmAddr: '127.0.0.1:12060' }, /^Sending for every logged QSO/],
+    ['a mode Nexus does not transmit', 'fst4', {}, /transmits neither/],
+    // Who else may command the radio.
+    ['sharing the radio, on', 'transmit-limits', { catBroker: true }, /Both programs can command the rig/],
+    ['sharing the radio, off', 'transmit-limits', { catBroker: false }, /other programs cannot use the radio/],
+    ['spots on an SDR program', 'rig-control', { rigConn: 'tci' }, /Clicking one there tunes Nexus/],
+    // What is sent, and to whom.
+    ['callook', 'callbook', {}, /Only the callsign is sent/],
+    ['DXKeeper', 'dxkeeper', {}, /^Pushes each logged QSO into/],
+    ['a logger over TCP', 'adif-tcp', {}, /^Sends each contact, as you log it/],
+    ['N3FJP', 'n3fjp', {}, /reaches the club's master N3FJP log/],
+    ['N3FJP, the band', 'n3fjp', {}, /^Tell N3FJP which band/],
+    ['N3FJP, every contact', 'n3fjp', {}, /logged QSO \(not just contest contacts\) to N3FJP/],
+    ['N1MM, every contact', 'n1mm', {}, /^Send the contact packet for/],
+    ['HRD Logbook', 'integrations-feeds', {}, /^push each QSO to HRD Logbook/],
+    // Where a password or a key is kept.
+    ['the QRZ password', 'callbook', {}, /this is what powers callbook lookups/],
+    ['the HamQTH password', 'callbook', {}, /^Stored in the OS keychain, never on disk\.$/],
+    ['the LoTW password', 'confirmations', {}, /not your TQSL certificate password/],
+    ['the LoTW certificate', 'confirmations', {}, /No certificate or password is stored by Nexus/],
+    ['the eQSL password', 'confirmations', {}, /^Stored in the OS keychain, never on disk; not shown again/],
+    ['the ClubLog password', 'confirmations', {}, /not your main password\. Stored in the OS keychain/],
+    ['the HRDLog code', 'confirmations', {}, /^The upload code from your HRDLog\.net account/],
+    ['the World Radio League key', 'confirmations', {}, /stored write-only in the OS keychain/],
+    ['the RepeaterBook token', 'confirmations', {}, /under your own account instead\. Stored in the OS keychain/],
+    ['the Cloudlog key', 'confirmations', {}, /a key with read\/write\. Stored in the OS keychain/],
+  ])('%s', async (_, target, over, words) => {
+    station(over)
+    draw(target)
+    const said = await waitFor(() => {
+      const el = [...document.querySelectorAll('.settings-hint, .settings-note')].find((e) => words.test(e.textContent!.trim()))
+      expect(el).toBeDefined()
+      return el!
+    })
+    expect(shown(said)).toBe(true)
+    // The page is not simply all open.
+    expect(helpShut()).toBe(true)
+  })
+
+  it('is short where nothing is off: ordinary help stays behind its "?"', async () => {
+    station({ ...NATIVE, rigConn: 'serial' })
+    draw('rig-advanced')
+    expect(shown(await screen.findByText(/^Nexus drives this Icom's CI-V directly/))).toBe(false)
+  })
+})
+
+describe('a shut service line with something wrong behind it', () => {
+  const cred = (over: object) => ({
+    id: 'cloudlog', label: 'Cloudlog', stored: true, uploads: true, enabled: true, paused: false, configured: true,
+    lastSuccessUnix: 1_700_000_000, lastFailureUnix: null, lastFailureDetail: null, ...over,
+  })
+  const cloudlog = async (settings: object, over: object = {}) => {
+    station(settings)
+    api.get('getCredentialsStatus').mockImplementation(() => Promise.resolve([cred(over)]))
+    draw('cw')
+    fireEvent.click(await screen.findByRole('tab', { name: 'Services' }))
+    const line = await waitFor(() => {
+      const b = screen.getByRole('button', { name: /^Cloudlog \/ Wavelog: (?!Not known)/ })
+      return b
+    })
+    expect(line.getAttribute('aria-expanded')).toBe('false')
+    return { words: line.querySelector('.service-line-state')!.textContent!, dot: line.querySelector('.conn-dot')!.className, name: line.getAttribute('aria-label')! }
+  }
+
+  it('says a failed upload in words', async () => {
+    const line = await cloudlog({ cloudlogUrl: 'https://log.example' }, { lastFailureUnix: 1_700_000_100, lastFailureDetail: 'login refused' })
+    expect(line.words).toMatch(/^failing .*login refused/)
+    expect(line.dot).toContain('bad')
+  })
+
+  it('says the key goes unencrypted to a plain http address, and keeps its state', async () => {
+    const line = await cloudlog({ cloudlogUrl: ' HTTP://192.168.1.5/log' })
+    expect(line.words).toMatch(/^working .*key not encrypted/)
+    expect(line.name).toContain('key not encrypted')
+    expect(line.dot).toContain('warn')
+  })
+
+  it('a failure outranks it', async () => {
+    const line = await cloudlog({ cloudlogUrl: 'http://192.168.1.5' }, { lastFailureUnix: 1_700_000_100 })
+    expect(line.words).toMatch(/^failing .*key not encrypted/)
+    expect(line.dot).toContain('bad')
+  })
+
+  it('says nothing of it for https', async () => {
+    const line = await cloudlog({ cloudlogUrl: 'https://log.example' })
+    expect(line.words).not.toContain('encrypted')
+    expect(line.dot).toMatch(/ on$/)
+  })
+})

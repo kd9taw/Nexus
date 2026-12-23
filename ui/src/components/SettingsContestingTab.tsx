@@ -1647,7 +1647,7 @@ export function SettingsContestingTab({
                 ) : (
                   <EsmRolePicker cockpit="cw" builtIn={CW_BUILT_IN_ROLES} keys={MACRO_KEYS} />
                 )}
-                <Help k={['settings.contestKeys.cw.steps.own', 'settings.contestKeys.cw.steps.builtIn']}>
+                <Help k={['settings.contestKeys.cw.steps.own', 'settings.contestKeys.cw.steps.builtIn']} stays={!activeCwMacros.length}>
                   {activeCwMacros.length
                     ? t('settings.contestKeys.cw.steps.own')
                     : t('settings.contestKeys.cw.steps.builtIn')}
@@ -1872,7 +1872,7 @@ export function SettingsContestingTab({
                   disabled={locked('fdJoinAddr') || (!!form.fdHostEnable)}
                 />
                 {setAtStation('fdJoinAddr')}
-                <Help k={['settings.fdClub.join.hostingHint', 'settings.fdClub.join.hint']}>
+                <Help k={['settings.fdClub.join.hostingHint', 'settings.fdClub.join.hint']} stays={!!form.fdHostEnable}>
                   {form.fdHostEnable
                     ? t('settings.fdClub.join.hostingHint')
                     : t('settings.fdClub.join.hint')}
@@ -2031,7 +2031,7 @@ export function SettingsContestingTab({
                     </span>
                   )}
                   {!form.fdHostEnable && (
-                    <Help k="settings.fdBoard.notHosting" />
+                    <Help k="settings.fdBoard.notHosting" stays />
                   )}
                 </SettingsField>
               </div>

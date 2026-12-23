@@ -37,6 +37,17 @@ export function accountState(creds: CredStatus[], id: string): LineState {
   return { dot: dotClass(s), words: when ? `${stateLabel(s)} · ${when}` : stateLabel(s) }
 }
 
+/** A plain http address: the API key travels to it unencrypted. */
+export const plainHttp = (url: string | null | undefined): boolean => /^http:\/\//i.test((url ?? '').trim())
+
+/** Cloudlog's light: its account's, and while its address is plain http that the key is not encrypted, because the
+ *  note that says so stands behind the line. Never better than amber then, and a failure stays red. */
+export function cloudlogState(creds: CredStatus[], url: string | null | undefined): LineState {
+  const s = accountState(creds, 'cloudlog')
+  if (!plainHttp(url)) return s
+  return { dot: s.dot === 'bad' ? 'bad' : 'warn', words: `${s.words} · ${t('settings.serviceLine.plainHttp')}` }
+}
+
 /** A program Nexus sends to: off, or on with whether it answered where that is known (`up`). */
 export function programState(on: boolean, up?: boolean | null): LineState {
   if (!on) return { dot: 'off', words: t('settings.serviceLine.off') }

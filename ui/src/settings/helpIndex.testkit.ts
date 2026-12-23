@@ -63,6 +63,30 @@ export function helpFiles(): string[] {
     .filter((f) => /<Help[ \n>]/.test(readFileSync(resolve(COMPONENTS, f), 'utf8')))
 }
 
+/** The first key of every `<Help>` that picks its text while drawing (`a ? b : c`, `a && b`) and has no `stays`. */
+export function chosenAndShut(): string[] {
+  const out: string[] = []
+  for (const file of helpFiles()) {
+    const source = ts.createSourceFile(file, readFileSync(resolve(COMPONENTS, file), 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
+    const picks = (n: ts.Node): boolean =>
+      ts.isConditionalExpression(n) ||
+      (ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken) ||
+      n.getChildren().some(picks)
+    const visit = (node: ts.Node): void => {
+      if (ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node)) {
+        const el = ts.isJsxElement(node) ? node.openingElement : node
+        const stays = el.attributes.properties.some((p) => ts.isJsxAttribute(p) && p.name.getText() === 'stays')
+        if (el.tagName.getText() === 'Help' && !stays && picks(node)) {
+          out.push(/'([^']+)'/.exec(attr(el, 'k')?.getText() ?? '')?.[1] ?? literal(el, 'k') ?? literal(el, 'id') ?? file)
+        }
+      }
+      ts.forEachChild(node, visit)
+    }
+    visit(source)
+  }
+  return out.sort()
+}
+
 export function scanHelp(): ScannedHelp[] {
   const out: ScannedHelp[] = []
   for (const file of helpFiles()) {
