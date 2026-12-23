@@ -104,6 +104,7 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   rttyAutoAbort: 'hardware',
   rttyStop: 'hardware',
   satScreenShown: 'hardware',
+  saveDriveEdit: 'hardware', // brings the TX audio drive down after a Settings save
   setActiveRadio: 'hardware',
   setAfGain: 'hardware',
   setAgc: 'hardware',
