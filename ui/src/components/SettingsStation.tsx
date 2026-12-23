@@ -79,6 +79,12 @@ const LICENSE_CLASSES: { value: string; labelKey: MessageKey }[] = [
   { value: 'open', labelKey: 'settings.station.licenseClass.open' },
 ]
 
+/** A licence class as this page names it; a value it does not know, as it is. */
+export function licenseClassName(value: string): string {
+  const known = LICENSE_CLASSES.find((c) => c.value === value)
+  return known ? t(known.labelKey) : value
+}
+
 interface Props {
   readOnly?: boolean
   form: Settings
@@ -153,7 +159,7 @@ export function SettingsStation({ readOnly=false, form, error, bandPlan, onUpdat
           >
             {LICENSE_CLASSES.map((c) => (
               <option key={c.value} value={c.value}>
-                {t(c.labelKey)}
+                {licenseClassName(c.value)}
               </option>
             ))}
           </select>

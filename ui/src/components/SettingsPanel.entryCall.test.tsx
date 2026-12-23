@@ -66,6 +66,7 @@ function openOn(held: Partial<Settings>, live: FieldDayStatus | null) {
   render(
     <>
       <SettingsPanel
+        target="station"
         activeRadioId={0}
         scale={1 as never}
         scaleMode={'auto' as never}

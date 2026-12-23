@@ -659,7 +659,7 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
   --desktop settings    Settings in the real app: every registry section, picked from the panel's
                         search, lands in view on its tab; every screen's gear names where it goes
                         and lands there; no tab scrolls sideways at 1366, 1920 and 3440 px; the
-                        twenty-three pages fit in nine languages; records each tab's scroll length
+                        twenty-four pages fit in nine languages; records each tab's scroll length
                         (SETTINGS_PROBE_OUT) (ui/probe/settings-probe.mjs)
   --desktop journeys    the first-run journeys in the real app, at the CORE screens in the
                         dark and light themes: About you with both questions, "Two or more"

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 //
 // EVERY SECTION IS DRAWN, ONCE, ON ITS PAGE. The registry says which page a section is on and in what order; this opens
-// each of the 23 pages as an operator does and reads what is really there, so a section nobody draws, one drawn on two
+// each of the 24 pages as an operator does and reads what is really there, so a section nobody draws, one drawn on two
 // pages, and a control left outside every section are all seen.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor, act } from '@testing-library/react'
@@ -110,7 +110,7 @@ const settle = () => act(async () => { await Promise.resolve() })
 describe('the pages of Settings', () => {
   it('draw every section once, on its own page, in the order of the registry', async () => {
     await open()
-    expect(SETTINGS_TABS).toHaveLength(23)
+    expect(SETTINGS_TABS).toHaveLength(24)
     const at = new Map<string, string[]>()
     for (const tab of SETTINGS_TABS) {
       await page(tab.id)

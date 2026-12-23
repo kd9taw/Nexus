@@ -112,10 +112,10 @@ afterEach(() => {
 })
 
 describe('a deep link lands where it was pointed', () => {
-  it('opens on You with no target, exactly as before', async () => {
+  it('opens on My station with no target', async () => {
     renderPanel()
     await screen.findByRole('tab', { name: 'You' })
-    expect(selectedTab()).toBe('You')
+    expect(selectedTab()).toBe('My station')
   })
 
   it('opens the tab a section now lives on, not the one it used to', async () => {
@@ -205,6 +205,6 @@ describe('a pointer written against the old layout still lands', () => {
     // behaviour, which is the floor this whole mechanism has to clear.
     renderPanel('Settings ▸ Something That Never Existed')
     await screen.findByRole('tab', { name: 'You' })
-    expect(selectedTab()).toBe('You')
+    expect(selectedTab()).toBe('My station')
   })
 })

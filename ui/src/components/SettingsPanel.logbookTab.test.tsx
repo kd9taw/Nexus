@@ -92,6 +92,7 @@ afterEach(cleanup)
 async function openTab(name: string) {
   render(
     <SettingsPanel
+      target="station"
       activeRadioId={0}
       scale={1 as never}
       scaleMode={'auto' as never}

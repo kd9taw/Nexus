@@ -1,4 +1,4 @@
-// THE SETTINGS FRAME (the redesign's Settings step): the 23 pages as a vertical list in four
+// THE SETTINGS FRAME (the redesign's Settings step): the 24 pages as a vertical list in four
 // quiet groups beside the sections, and the sections as cards in balanced columns in one scroller.
 //
 // Computed, never grepped: each check asks which declaration WINS on the element, per viewport tier,
@@ -103,7 +103,7 @@ describe('the frame: the tab list beside one scroller of cards', () => {
   })
 
   it('draws each tab as a 28 px row at md, so the list scrolls less there, and 30 px from lg, where all of them are in sight', () => {
-    // The pane at 1366×768 is about 548 px between the bars and Save's pinned bar, less than the 23 rows need, so
+    // The pane at 1366×768 is about 548 px between the bars and Save's pinned bar, less than the 24 rows need, so
     // the list scrolls there (the Settings probe holds that the open page is in its sight).
     const tab = chain('md', TABLIST, GROUP, el('button', ['settings-tab'], { role: 'tab' }))
     expect(value(tab, 'min-height')).toBe('28px')

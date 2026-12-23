@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// THE TAB LIST, AS THE PANEL DRAWS IT: the twenty-three tabs down the side in the registry's four
+// THE TAB LIST, AS THE PANEL DRAWS IT: the twenty-four tabs down the side in the registry's four
 // groups (Station, Modes, Logging, Program), one tablist the keyboard walks with the arrow keys, and
 // the open tab's sections as cards in one scroller. The groups are not tabs: no role, no link target.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
@@ -94,7 +94,7 @@ const open = async () => {
 }
 
 describe('the Settings tab list', () => {
-  it('is one vertical tablist holding the 23 tabs in the registry\'s four groups, in order', async () => {
+  it('is one vertical tablist holding the 24 tabs in the registry\'s four groups, in order', async () => {
     const list = await open()
     expect(list.getAttribute('aria-orientation')).toBe('vertical')
     const groups = [...list.querySelectorAll(':scope > .settings-tabgroup')]
@@ -103,25 +103,26 @@ describe('the Settings tab list', () => {
       const want = SETTINGS_TABS.filter((t) => t.group === g.getAttribute('data-group')).length
       expect(within(g as HTMLElement).getAllByRole('tab'), g.getAttribute('data-group')!).toHaveLength(want)
     }
-    expect(within(list).getAllByRole('tab')).toHaveLength(23)
+    expect(within(list).getAllByRole('tab')).toHaveLength(24)
   })
 
   it('walks the tabs with the arrow keys, Home and End, opening and focusing each', async () => {
     const list = await open()
     const tabs = () => within(list).getAllByRole('tab')
-    const station = tabs()[0]
-    station.focus()
-    fireEvent.keyDown(station, { key: 'ArrowDown' })
+    const first = tabs()[0]
+    fireEvent.click(first)
+    first.focus()
+    fireEvent.keyDown(first, { key: 'ArrowDown' })
     await waitFor(() => expect(tabs()[1].getAttribute('aria-selected')).toBe('true'))
     expect(document.activeElement).toBe(tabs()[1])
     fireEvent.keyDown(tabs()[1], { key: 'End' })
-    await waitFor(() => expect(tabs()[22].getAttribute('aria-selected')).toBe('true'))
-    fireEvent.keyDown(tabs()[22], { key: 'ArrowDown' })
+    await waitFor(() => expect(tabs()[23].getAttribute('aria-selected')).toBe('true'))
+    fireEvent.keyDown(tabs()[23], { key: 'ArrowDown' })
     // Past the end it wraps to the first, as a tablist does.
     await waitFor(() => expect(tabs()[0].getAttribute('aria-selected')).toBe('true'))
     fireEvent.keyDown(tabs()[0], { key: 'ArrowUp' })
-    await waitFor(() => expect(tabs()[22].getAttribute('aria-selected')).toBe('true'))
-    fireEvent.keyDown(tabs()[22], { key: 'Home' })
+    await waitFor(() => expect(tabs()[23].getAttribute('aria-selected')).toBe('true'))
+    fireEvent.keyDown(tabs()[23], { key: 'Home' })
     await waitFor(() => expect(tabs()[0].getAttribute('aria-selected')).toBe('true'))
   })
 

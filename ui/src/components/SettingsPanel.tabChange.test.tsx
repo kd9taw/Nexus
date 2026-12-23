@@ -140,10 +140,14 @@ describe('a section file', () => {
   /** A hook called in a section file is state or a subscription that ends with the tab. Comments are not read. */
   const hooksIn = (src: string) => src.replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, '').match(/\buse[A-Z]\w*\s*(?:<[^()]*>)?\(/g) ?? []
 
+  /** The front page sets nothing, so there is nothing typed to forget: its reads run only while it is open, on purpose,
+   *  and each visit asks again. */
+  const READS_ONLY: Record<string, string[]> = { 'components/SettingsHomeTab.tsx': ['useId(', 'useStationReads('] }
+
   it('calls no hook: what it would keep is forgotten on leaving the tab', () => {
     const files = PANEL_FILES.filter((f) => /Tab\.tsx$/.test(f))
     expect(files.length).toBeGreaterThanOrEqual(17)
-    for (const f of files) expect(hooksIn(readFileSync(resolve(process.cwd(), 'src', f), 'utf8')), f).toEqual([])
+    for (const f of files) expect(hooksIn(readFileSync(resolve(process.cwd(), 'src', f), 'utf8')), f).toEqual(READS_ONLY[f] ?? [])
   })
 
   it('control: the check sees a hook, typed or not, and not a word that only starts like one', () => {

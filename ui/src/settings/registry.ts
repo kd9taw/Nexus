@@ -29,6 +29,7 @@ import { mailShown } from '../features/mailDev'
 
 /** A tab of Settings. Labels stay short: they are a list down the panel's side. */
 export type SettingsTabId =
+  | 'home'
   | 'station'
   | 'sound'
   | 'radio'
@@ -69,6 +70,7 @@ export interface SettingsTabDef {
 export const SETTINGS_TABS: SettingsTabDef[] = [
   // The station, in the order a signal passes through it: who, the sound, the radio, what it may send, the
   // antenna.
+  { id: 'home', label: 'My station', group: 'station' },
   { id: 'station', label: 'You', group: 'station' },
   { id: 'sound', label: 'Sound', group: 'station' },
   { id: 'radio', label: 'Radio', group: 'station' },
@@ -145,6 +147,37 @@ const groups = (section: string, ...labels: string[]): SettingsGroupDef[] =>
 export const SECTION_BOX_KEYWORDS = ['section', 'arrl section']
 
 export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
+  // ---- My station, the front page --------------------------------------------------
+  // Read-outs and links, no setting of its own. Every one is `neededInHourOne`, so none starts folded.
+  {
+    id: 'home-chain',
+    label: 'Your station, from you to the antenna',
+    tab: 'home',
+    neededInHourOne: true,
+    keywords: ['front page', 'overview', 'status', 'health', 'lights', 'is it working', 'station check'],
+  },
+  {
+    id: 'home-needs',
+    label: 'What needs you',
+    tab: 'home',
+    neededInHourOne: true,
+    keywords: ['no decodes', 'not working', 'fault', 'problem', 'trouble', 'why'],
+  },
+  {
+    id: 'home-safety',
+    label: 'Transmit safety',
+    tab: 'home',
+    neededInHourOne: true,
+    keywords: ['safety values', 'limits as set'],
+  },
+  {
+    id: 'home-checks',
+    label: 'Also checked',
+    tab: 'home',
+    neededInHourOne: true,
+    keywords: ['clock offset', 'uploads working', 'feeds connected', 'remote connected'],
+  },
+
   // ---- You -------------------------------------------------------------------------
   {
     id: 'operator-radio',
