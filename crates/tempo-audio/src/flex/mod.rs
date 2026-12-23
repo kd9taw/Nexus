@@ -203,6 +203,13 @@ pub(crate) struct ClientState {
     pub(crate) rtty: Mutex<Option<RttyTones>>,
     /// When the shim last wrote a slice's RTTY mark or shift.
     pub(crate) rtty_asked: Mutex<Option<Instant>>,
+    /// The shim put a slice in RTTY for sound-card RTTY, and the radio has not been seen out of
+    /// that mode since; and the loop now commands another mode ([`shim::rtty_refuses_key`]).
+    pub(crate) rtty_given: AtomicBool,
+    pub(crate) rtty_leaving: AtomicBool,
+    /// The slice was put in RTTY and the radio has not yet taken the mark and shift written after
+    /// that: what it reports of them may be from before, so nothing keys on it.
+    pub(crate) rtty_owed: AtomicBool,
     /// The Rig split the shim holds (`S 1`): the receive slice it keeps serving as the dial, and
     /// the slice of ours it made and moved the transmit flag to. Held between overs, until `S 0`
     /// puts the flag back and removes that slice; bound to the session that made it, and cleared
@@ -216,13 +223,15 @@ pub(crate) struct ClientState {
     pub(crate) split_written: Mutex<Option<shim::SplitWritten>>,
 }
 
-/// Sound-card RTTY in the radio's own RTTY mode, Hz: the mark and shift the slice is given, and
-/// the lower of the two tones Nexus sends (the mark, until a waterfall click moves it).
+/// Sound-card RTTY in the radio's own RTTY mode, Hz: the mark and shift the slice is given, the
+/// lower of the two tones Nexus sends (the mark, until a waterfall click moves it), and the
+/// frequency the licence check judges the transmitter at.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RttyTones {
     pub mark: u32,
     pub shift: u32,
     pub low: f32,
+    pub dial_hz: u64,
 }
 
 /// The mode an over on `slice` goes out in: the one the shim commanded while the radio has not
@@ -589,6 +598,9 @@ impl FlexDaemon {
         if let Some(why) = shim::split_blocks_key(conn, &self.state) {
             return Err(Some(Refusal::SplitTakeDown { why }));
         }
+        if let Some(why) = shim::rtty_refuses_key(conn, &self.state) {
+            return Err(Some(Refusal::RttyNotReported { why }));
+        }
         conn.start_lasting(TxStart::TuneOn, Some(hold_ms))
             .map(|_| ())
     }
@@ -753,11 +765,28 @@ impl FlexDaemon {
         self.audio.as_ref().and_then(audio::Audio::radio_dax)
     }
 
-    /// Sound-card RTTY runs in the radio's own RTTY mode on `tones`, or not (`None`). While it
-    /// does, every key waits for the radio to report that mode and those tones
-    /// ([`shim::FlexShim::rtty_refuses_key`]). Said by the radio loop every tick.
-    pub fn set_rtty_tones(&self, tones: Option<RttyTones>) {
-        *lock(&self.state.rtty) = tones;
+    /// Sound-card RTTY runs in the radio's own RTTY mode on `tones`, or not (`None`), and whether
+    /// the loop commands a mode other than RTTY (`leaving`). While it does, every key waits for the
+    /// radio to report that mode, those tones and that frequency ([`shim::rtty_refuses_key`]).
+    /// Said by the radio loop every tick, and again at each key.
+    pub fn set_rtty_tones(&self, tones: Option<RttyTones>, leaving: bool) {
+        let pair = |t: Option<RttyTones>| t.map(|t| (t.mark, t.shift));
+        let was = std::mem::replace(&mut *lock(&self.state.rtty), tones);
+        if pair(was) != pair(tones) {
+            // Another pair than the one last written: no retry to wait out.
+            *lock(&self.state.rtty_asked) = None;
+        }
+        self.state.rtty_leaving.store(leaving, Ordering::Relaxed);
+    }
+
+    /// Why the over on the air in the radio's own RTTY mode is no longer what it was keyed as: what
+    /// the radio reports now, or that it no longer reports. `None` while it is, or in no such mode.
+    pub fn rtty_unconfirmed(&self) -> Option<String> {
+        let want = (*lock(&self.state.rtty))?;
+        self.conn().read(|s| match s.phase {
+            Phase::Ready => shim::rtty_unreported(s, want),
+            _ => Some("the connection to the radio is closed".to_string()),
+        })
     }
 
     /// [`Self::key_refused_since`]'s words while sound-card RTTY runs in the radio's own RTTY mode,

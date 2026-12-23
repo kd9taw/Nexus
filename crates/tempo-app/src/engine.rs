@@ -220,6 +220,7 @@ mod reply_arms_tests;
 /// `session_tests`: they read the debug build's counters.
 #[cfg(all(test, debug_assertions))]
 mod restore_session_tests;
+pub mod rtty_air;
 #[cfg(test)]
 mod rtty_sideband_tests;
 mod sharelog;
@@ -9922,8 +9923,10 @@ impl Engine {
         // Runtime only: what the radio's link has shown about the DATA word is not a setting
         // (`crate::rig_modes`), and a save must not make the link be judged again.
         let link_refusals = std::mem::take(&mut self.settings.link_refusals);
+        let rtty_run = self.settings.rtty_run;
         self.settings = s;
         self.settings.link_refusals = link_refusals;
+        self.settings.rtty_run = rtty_run;
         if rtty_home_moved {
             self.rtty_center = None;
             self.request_rtty_afc_reset();
@@ -11389,8 +11392,10 @@ impl Engine {
         self.remote_actuation.revoke();
         self.remote_readings.invalidate();
         let link_refusals = std::mem::take(&mut self.settings.link_refusals);
+        let rtty_run = self.settings.rtty_run;
         self.settings = edited;
         self.settings.link_refusals = link_refusals;
+        self.settings.rtty_run = rtty_run;
         // Mirror the ACTIVE profile back into the flat fields — a no-op for the flat mirror when
         // id != active.
         self.settings.sync_flat_from_active();
@@ -11552,7 +11557,7 @@ impl Engine {
     /// know they are RTTY ones whatever section the station is in now: the section's home, a
     /// band pick naming RTTY and the RTTY cockpit's channel list ([`Self::rtty_channel_plan`]).
     fn rtty_plan_dial(&self, dial_mhz: f64) -> f64 {
-        if self.settings.rtty_backend.eq_ignore_ascii_case("fsk") {
+        if self.rtty_fsk() {
             return dial_mhz;
         }
         // The SAME live mark the gate judges (`rtty_mark_from_dial_hz`) — a channel pick must land
@@ -12590,11 +12595,11 @@ impl Engine {
     fn rtty_emission_ok(&self, dial: f64) -> bool {
         use crate::settings::OperatingMode;
         let class = self.settings.license_class;
-        let shift = self.settings.rtty_shift_hz as f64 / 1_000_000.0;
+        let shift = self.rtty_air().shift_hz as f64 / 1_000_000.0;
         let span = |lo: f64, hi: f64| {
             crate::privileges::tx_span_allowed(class, lo, hi, OperatingMode::Rtty)
         };
-        if self.settings.rtty_backend.eq_ignore_ascii_case("fsk") {
+        if self.rtty_fsk() {
             span(dial - shift, dial)
         } else {
             // ⚠️ THE LIVE MARK, NOT `RTTY_AFSK_MARK_HZ`. The constant was right until 1.9.0 made
@@ -12670,57 +12675,7 @@ impl Engine {
     /// they could is the whole of the 1.9.0 regression: netting moved the emission and left the
     /// gate judging a constant.
     fn rtty_tx_mark_hz(&self) -> f64 {
-        self.rtty_center_hz() as f64 - self.settings.rtty_shift_hz as f64 / 2.0
-    }
-
-    /// The low tone of the saved pair, which the radio's own RTTY mode is given as its mark
-    /// ([`crate::settings::Settings::rtty_radio_mode`]): the audio tone its dial reads.
-    fn rtty_radio_mark_hz(&self) -> u32 {
-        (self.rtty_home_center_hz() - self.rtty_shift_hz() as f32 / 2.0).round() as u32
-    }
-
-    /// How far below an LSB-side dial (above a USB-side one) the transmitted AFSK mark lands, Hz.
-    /// The dial is the suppressed carrier in a DATA mode, so that is the tone itself
-    /// ([`Self::rtty_tx_mark_hz`]); in the radio's own RTTY mode the dial reads the mark, so it is
-    /// only what a waterfall net has moved the tone by.
-    ///
-    /// The gate, the log and the band plan all read this one, so they cannot disagree.
-    fn rtty_mark_from_dial_hz(&self) -> f64 {
-        let dial_reads = if self.settings.rtty_radio_mode() {
-            f64::from(self.rtty_radio_mark_hz())
-        } else {
-            0.0
-        };
-        self.rtty_tx_mark_hz() - dial_reads
-    }
-
-    /// What the radio must be set to, and the lower tone Nexus will send, while the RTTY section
-    /// runs in the radio's own RTTY mode: `(mark, shift, low tone)`, Hz. `None` otherwise. The
-    /// radio loop hands it to the Flex client, which keys nothing until the radio reports it.
-    pub fn rtty_radio_tones(&self) -> Option<(u32, u32, f32)> {
-        (self.settings.operating_mode == crate::settings::OperatingMode::Rtty
-            && self.settings.rtty_radio_mode())
-        .then(|| {
-            (
-                self.rtty_radio_mark_hz(),
-                self.rtty_shift_hz(),
-                self.rtty_tx_mark_hz() as f32,
-            )
-        })
-    }
-
-    /// The radio refused its own RTTY mode for sound-card RTTY: the DATA mode from now on, on this
-    /// connection. `false` when that was not what it was commanded for, or is no news.
-    pub fn refuse_radio_rtty(&mut self, model: u32) -> bool {
-        self.settings.rtty_radio_mode() && self.settings.link_refusals.refuse_rtty(model)
-    }
-
-    /// The tone of Nexus's own Tune carrier: [`TUNE_TONE_HZ`], but the mark in the radio's own
-    /// RTTY mode, whose transmit filter passes little else; that puts the carrier where the
-    /// section's gate judges the mark.
-    pub fn tune_tone_hz(&self) -> f32 {
-        self.rtty_radio_tones()
-            .map_or(TUNE_TONE_HZ, |(_, _, low)| low)
+        self.rtty_center_hz() as f64 - self.rtty_air().shift_hz as f64 / 2.0
     }
 
     /// Declare the provenance of the dial that was JUST written — the one place the
@@ -18003,7 +17958,11 @@ impl Engine {
                 "CW" | "CWR" | "RTTY" | "RTTYR"
             )
         };
-        keyed(&self.tx_mode_effective()) && self.sat_uplink_word().is_none_or(|w| keyed(&w))
+        // The radio's own RTTY mode on Nexus's tones is the exception: there the radio transmits the
+        // audio it is sent, a voice message included.
+        !self.settings.rtty_radio_mode()
+            && keyed(&self.tx_mode_effective())
+            && self.sat_uplink_word().is_none_or(|w| keyed(&w))
     }
 
     /// Queue 12 kHz mono samples (a decoded voice-keyer WAV) for transmission. REFUSED while
@@ -31882,7 +31841,11 @@ Pick the one you operate from on the Contesting tab in Settings.",
             // queued behind it — the cockpit's TX indicator.
             sending: self.rtty_sending || !self.rtty_queue.is_empty() || self.rtty_streaming(),
             latched: self.rtty_latched,
-            keyer_error: self.rtty_keyer_error.clone(),
+            // Not while an over goes out in the radio's own RTTY mode: the line is an earlier key's.
+            keyer_error: (!self.rtty_over_held())
+                .then(|| self.rtty_keyer_error.clone())
+                .flatten()
+                .or_else(|| self.rtty_fallback_line()),
             text,
             auto,
             seq_state,
@@ -31924,15 +31887,14 @@ Pick the one you operate from on the Contesting tab in Settings.",
     /// ⚠️ NOT RX-ONLY: the AFSK transmitter and the privilege gate
     /// (`rtty_tx_mark_hz`) read this too — see [`Self::rtty_net`].
     pub fn rtty_center_hz(&self) -> f32 {
-        self.rtty_center
-            .unwrap_or_else(|| self.rtty_home_center_hz())
+        self.rtty_air().center_hz
     }
 
     /// The centre of the saved tone pair, [`Settings::rtty_low_tone`] + shift/2, clamped
     /// into the same 300–3700 Hz passband a net is ([`Self::rtty_net`]), so a hand-edited
     /// settings file cannot put the pair outside what a click could reach.
     fn rtty_home_center_hz(&self) -> f32 {
-        (self.settings.rtty_low_tone() as f32 + self.rtty_shift_hz() as f32 / 2.0)
+        (self.settings.rtty_low_tone() as f32 + self.settings.rtty_shift_hz.max(1) as f32 / 2.0)
             .clamp(300.0, 3700.0)
     }
 
@@ -33889,7 +33851,7 @@ contact yourself."
     /// True if RTTY keys via the true-FSK serial keyline (vs the default soundcard
     /// AFSK) — also picks the rig mode (RTTY vs LSB, see `Settings::rig_mode`).
     pub fn rtty_fsk(&self) -> bool {
-        self.settings.rtty_backend.eq_ignore_ascii_case("fsk")
+        self.rtty_air().fsk
     }
 
     /// The FSK keyline serial port when the RTTY backend is FSK: the dedicated
@@ -33916,8 +33878,9 @@ contact yourself."
     /// RTTY baud rate for TX + RX. Sanitized: a zero/negative stored value falls
     /// back to the 45.45 standard so a bit clock can never divide by zero.
     pub fn rtty_baud(&self) -> f64 {
-        if self.settings.rtty_baud > 0.0 {
-            self.settings.rtty_baud
+        let baud = self.rtty_air().baud;
+        if baud > 0.0 {
+            baud
         } else {
             45.45
         }
@@ -33925,14 +33888,14 @@ contact yourself."
 
     /// RTTY mark/space shift (Hz) for TX + RX (min 1 — a zero shift is no FSK).
     pub fn rtty_shift_hz(&self) -> u32 {
-        self.settings.rtty_shift_hz.max(1)
+        self.rtty_air().shift_hz.max(1)
     }
 
     /// Reversed mark/space sense (TX tone pair + RX demod): the operator's Reverse XOR an
     /// AFSK rig on USB ([`Settings::rtty_tone_swap`]). TX, the decoder and the waterfall
     /// cursors all read this one getter, so the three cannot disagree about the sense.
     pub fn rtty_reverse(&self) -> bool {
-        self.settings.rtty_tone_swap()
+        self.rtty_air().swap
     }
 
     /// Stamp whether the radio loop is keying an RTTY over right now (loop-only;
@@ -35964,10 +35927,10 @@ contact yourself."
     /// the dial, and `uplink_mode_for` never mirrors it; with a word that names no side it adds
     /// nothing either. So this can only ever refuse more.
     fn rtty_emission_allowed(&self, dial: f64, word: &str) -> bool {
-        if self.settings.rtty_backend.eq_ignore_ascii_case("fsk") {
+        if self.rtty_fsk() {
             return true;
         }
-        let shift = self.settings.rtty_shift_hz as f64 / 1_000_000.0;
+        let shift = self.rtty_air().shift_hz as f64 / 1_000_000.0;
         let mark = self.rtty_mark_from_dial_hz() / 1_000_000.0;
         let span = |lo: f64, hi: f64| {
             crate::privileges::tx_span_allowed(
@@ -41920,7 +41883,7 @@ contact yourself."
             // So one signal logs one frequency whichever backend keys it — the one the band plan
             // quotes (`rtty_channel_dial`).
             OperatingMode::Rtty => {
-                if self.settings.rtty_backend.eq_ignore_ascii_case("fsk") {
+                if self.rtty_fsk() {
                     (0.0, false)
                 } else {
                     (

@@ -38,12 +38,20 @@ fn rtty_radio(mark: u32, transmit: &str) -> SimSession {
         "slice set 0 rtty_shift=170",
         vec!["S{h}|slice 0 rtty_shift=170".into()],
     );
+    // No key goes out until the radio reports the frequency the licence check judged.
+    on(
+        "slice tune 0 14.085000",
+        vec!["S{h}|slice 0 RF_frequency=14.085000".into()],
+    );
     s
 }
 
 /// The loop in RTTY on 14.085 with AFSK on `side` and the saved low tone `low`, native audio on.
 fn rtty_scene(session: SimSession, side: &str, low: u32) -> FlexScene {
-    let mut s = FlexScene::with_session(true, session);
+    in_rtty(FlexScene::with_session(true, session), side, low)
+}
+
+fn in_rtty(mut s: FlexScene, side: &str, low: u32) -> FlexScene {
     {
         let mut e = s.engine.lock().unwrap();
         let mut st = e.settings().clone();
@@ -340,3 +348,5 @@ fn a_new_low_tone_is_given_to_the_radio_before_the_next_over() {
     let [_, sent] = first_tones(&dax_tx_audio(&s));
     assert!((sent - 1275.0).abs() <= 30.0, "{sent} Hz");
 }
+
+mod over;

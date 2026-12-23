@@ -87,9 +87,13 @@
 //! frequency reading the mark: a tone `t` goes out at the slice's frequency plus `rtty_mark` less
 //! `t`. So while the operator runs it that way ([`super::RttyTones`]), `M` and `X` into RTTY also
 //! give the slice Nexus's mark and shift, and `T 1` is refused, with its reason, until the radio
-//! REPORTS the transmit slice in RTTY with that mark and shift: a key before that could land the
-//! signal hundreds of hertz from the frequency shown. Refused too while neither tone is inside the
-//! transmit filter the radio reports, since nothing would go out. Not known from a bench.
+//! REPORTS the transmit slice in RTTY with that mark and shift, on the frequency the licence check
+//! judges: a key before that could land the signal hundreds of hertz from the frequency shown.
+//! Refused too while neither tone is inside the transmit filter the radio reports, since nothing
+//! would go out. The radio loop asks the same on every pass of the over
+//! ([`super::FlexDaemon::rtty_unconfirmed`]) and ends it when the answer changes. And once Nexus
+//! has left that mode, `T 1` is refused until the radio is seen out of it: the data modes are
+//! judged a tone away. Not known from a bench.
 //!
 //! ## A CW word is timed at the radio's speed
 //! The radio's own keyer sends each word (`cwx send`) and keys and unkeys itself with its
@@ -521,20 +525,61 @@ pub(crate) fn settle_split(conn: &Connection, state: &ClientState) {
     }
 }
 
-/// Does the radio report slice `n` in its RTTY mode with the mark and shift Nexus sends on?
-fn rtty_as_wanted(model: &StatusModel, n: u8, want: super::RttyTones) -> bool {
-    model.slices.get(&n).is_some_and(|s| {
-        s.mode.as_deref() == Some("RTTY")
-            && s.rtty_mark.and_then(|v| u32::try_from(v).ok()) == Some(want.mark)
-            && s.rtty_shift.and_then(|v| u32::try_from(v).ok()) == Some(want.shift)
-    })
+/// Does the radio report this value of a slice's mark or shift?
+fn reported(have: Option<i32>, want: u32) -> bool {
+    have.map(i64::from) == Some(i64::from(want))
 }
 
-/// Give `slice`, in its RTTY mode, the mark and shift Nexus's sound-card RTTY needs, whichever the
-/// radio reports otherwise; nothing while that RTTY does not run in the radio's own mode. A write
-/// that fails is not an error here: no key goes out until the radio reports both
-/// ([`FlexShim::rtty_refuses_key`]), and [`settle_rtty_tones`] writes them again.
-fn give_rtty_tones(conn: &Connection, state: &ClientState, slice: u8) {
+/// What the radio does not report as `want` needs it, if anything: one transmit slice, ours, in
+/// RTTY, with that mark and shift, transmitting on that frequency (its XIT counted).
+pub(crate) fn rtty_unreported(snap: &Snapshot, want: super::RttyTones) -> Option<String> {
+    let [n] = snap.model.tx_slices()[..] else {
+        return Some("the radio reports no single transmit slice".to_string());
+    };
+    let s = snap.model.slices.get(&n).filter(|_| is_ours(snap, n));
+    let Some(s) = s else {
+        return Some("the radio's transmit slice is another program's".to_string());
+    };
+    let mode = s.mode.as_deref().unwrap_or("unknown");
+    if mode != "RTTY" {
+        return Some(format!("the radio reports mode {mode}, not its RTTY mode"));
+    }
+    if !reported(s.rtty_mark, want.mark) || !reported(s.rtty_shift, want.shift) {
+        let hz = |v: Option<i32>| v.map_or("unknown".to_string(), |v| format!("{v} Hz"));
+        return Some(format!(
+            "the radio reports RTTY mark {} and shift {}, and Nexus sends on mark {} Hz and shift \
+             {} Hz",
+            hz(s.rtty_mark),
+            hz(s.rtty_shift),
+            want.mark,
+            want.shift
+        ));
+    }
+    let xit = match (s.xit_on, s.xit_freq) {
+        (Some(true), Some(hz)) => f64::from(hz),
+        _ => 0.0,
+    };
+    let on = s.frequency_mhz.map(|mhz| mhz * 1e6 + xit);
+    if !on.is_some_and(|hz| (hz - want.dial_hz as f64).abs() <= 1.0) {
+        return Some(format!(
+            "the radio reports its transmitter on {} MHz, and Nexus checked {:.6} MHz",
+            on.map_or("an unknown frequency,".to_string(), |hz| format!(
+                "{:.6}",
+                hz / 1e6
+            )),
+            want.dial_hz as f64 / 1e6
+        ));
+    }
+    None
+}
+
+/// Give `slice`, in its RTTY mode, the mark and shift Nexus's sound-card RTTY needs; nothing while
+/// that RTTY does not run in the radio's own mode. `entering`: the slice was just put in that mode,
+/// where the radio may come up with a mark of its own it has yet to report, so both are written
+/// whatever it last said; else only what it reports otherwise. A write that fails is not an error
+/// here: no key goes out until the radio reports both ([`rtty_refuses_key`]), and
+/// [`settle_rtty_tones`] writes them again.
+fn give_rtty_tones(conn: &Connection, state: &ClientState, slice: u8, entering: bool) {
     let Some(want) = *lock(&state.rtty) else {
         return;
     };
@@ -542,7 +587,11 @@ fn give_rtty_tones(conn: &Connection, state: &ClientState, slice: u8) {
     let Some(s) = snap.model.slices.get(&slice) else {
         return;
     };
-    let differs = |have: Option<i32>, want: u32| have.map(i64::from) != Some(i64::from(want));
+    if entering {
+        state.rtty_given.store(true, Ordering::Relaxed);
+        state.rtty_owed.store(true, Ordering::Relaxed);
+    }
+    let differs = |have: Option<i32>, want: u32| entering || !reported(have, want);
     let mut writes = Vec::new();
     if differs(s.rtty_mark, want.mark) {
         writes.push(Command::SliceRttyMark {
@@ -559,12 +608,20 @@ fn give_rtty_tones(conn: &Connection, state: &ClientState, slice: u8) {
     if writes.is_empty() {
         return;
     }
+    if !quiet(&snap) {
+        // Not to a keyed radio: [`settle_rtty_tones`] writes them as soon as it is quiet.
+        *lock(&state.rtty_asked) = None;
+        return;
+    }
     *lock(&state.rtty_asked) = Some(Instant::now());
     let deadline = Instant::now() + REQUEST_TIMEOUT;
     for write in writes {
         if answered(conn.request_quiet(write, left(deadline))).is_err() {
             return;
         }
+    }
+    if entering {
+        state.rtty_owed.store(false, Ordering::Relaxed);
     }
 }
 
@@ -579,20 +636,67 @@ pub(crate) fn settle_rtty_tones(conn: &Connection, state: &ClientState) {
     let [slice] = snap.model.tx_slices()[..] else {
         return;
     };
-    let in_rtty = snap
-        .model
-        .slices
-        .get(&slice)
-        .is_some_and(|s| s.mode.as_deref() == Some("RTTY"));
+    let Some(s) = snap.model.slices.get(&slice) else {
+        return;
+    };
+    let owed = state.rtty_owed.load(Ordering::Relaxed);
+    let right = !owed && reported(s.rtty_mark, want.mark) && reported(s.rtty_shift, want.shift);
     let recent = lock(&state.rtty_asked).is_some_and(|at| at.elapsed() < RTTY_RETRY);
     if is_ours(&snap, slice)
-        && in_rtty
-        && !rtty_as_wanted(&snap.model, slice, want)
+        && s.mode.as_deref() == Some("RTTY")
+        && !right
         && !recent
         && quiet(&snap)
     {
-        give_rtty_tones(conn, state, slice);
+        give_rtty_tones(conn, state, slice, owed);
     }
+}
+
+/// Why nothing may key as the radio stands, for sound-card RTTY in the radio's own RTTY mode or
+/// just after it (module header). What has just been written gets a moment to be reported.
+pub(crate) fn rtty_refuses_key(conn: &Connection, state: &ClientState) -> Option<String> {
+    let wanted = *lock(&state.rtty);
+    let Some(want) = wanted else {
+        // Nexus put the slice in RTTY and has since commanded another mode.
+        if !state.rtty_given.load(Ordering::Relaxed) || !state.rtty_leaving.load(Ordering::Relaxed)
+        {
+            return None;
+        }
+        let left = conn.wait_until(RTTY_REPORT_WAIT, |s| {
+            !matches!(s.model.tx_slices()[..], [n]
+                if s.model.slices[&n].mode.as_deref() == Some("RTTY"))
+        });
+        if left {
+            state.rtty_given.store(false, Ordering::Relaxed);
+            return None;
+        }
+        return Some(
+            "not keying: the radio still reports its RTTY mode, which Nexus has left".to_string(),
+        );
+    };
+    conn.wait_until(RTTY_REPORT_WAIT, |s| rtty_unreported(s, want).is_none());
+    let snap = conn.snapshot();
+    if let Some(why) = rtty_unreported(&snap, want) {
+        return Some(format!("not keying RTTY: {why}"));
+    }
+    if state.rtty_owed.load(Ordering::Relaxed) {
+        return Some(
+            "not keying RTTY: the radio has not yet taken the mark and shift. Try again"
+                .to_string(),
+        );
+    }
+    let transmit = &snap.model.transmit;
+    let (low, high) = (want.low, want.low + want.shift as f32);
+    if let (Some(lo), Some(hi)) = (transmit.tx_filter_low, transmit.tx_filter_high) {
+        let passes = |tone: f32| (lo as f32..=hi as f32).contains(&tone);
+        if !passes(low) && !passes(high) {
+            return Some(format!(
+                "not keying RTTY: the radio's transmit filter passes {lo} to {hi} Hz, and the \
+                 tones are {low:.0} and {high:.0} Hz. Set its low and high cut around them"
+            ));
+        }
+    }
+    None
 }
 
 /// The split slice while the radio reports the transmit flag on it, and whether that split is
@@ -893,52 +997,6 @@ impl FlexShim {
                 cause: FlexAudioCause::NotYetDax,
             },
         ))
-    }
-
-    /// Why sound-card RTTY in the radio's own RTTY mode must not key as the radio stands, if it
-    /// must not (module header). What `M` or `X` has just written gets a moment to be reported.
-    fn rtty_refuses_key(&self) -> Option<String> {
-        let want = (*lock(&self.state.rtty))?;
-        let conn = self.conn.upgrade()?;
-        conn.wait_until(
-            RTTY_REPORT_WAIT,
-            |s| matches!(s.model.tx_slices()[..], [n] if rtty_as_wanted(&s.model, n, want)),
-        );
-        let model = conn.snapshot().model;
-        // No single transmit slice: admission refuses the key itself.
-        let [n] = model.tx_slices()[..] else {
-            return None;
-        };
-        let slice = model.slices.get(&n)?;
-        let hz = |v: Option<i32>| v.map_or("unknown".to_string(), |v| format!("{v} Hz"));
-        if slice.mode.as_deref() != Some("RTTY") {
-            return Some(format!(
-                "not keying RTTY: the radio reports mode {}, not its RTTY mode",
-                slice.mode.as_deref().unwrap_or("unknown")
-            ));
-        }
-        if !rtty_as_wanted(&model, n, want) {
-            return Some(format!(
-                "not keying RTTY: the radio reports RTTY mark {} and shift {}, and Nexus sends on \
-                 mark {} Hz and shift {} Hz",
-                hz(slice.rtty_mark),
-                hz(slice.rtty_shift),
-                want.mark,
-                want.shift
-            ));
-        }
-        let (low, high) = (want.low, want.low + want.shift as f32);
-        if let (Some(lo), Some(hi)) = (model.transmit.tx_filter_low, model.transmit.tx_filter_high)
-        {
-            let passes = |tone: f32| (lo as f32..=hi as f32).contains(&tone);
-            if !passes(low) && !passes(high) {
-                return Some(format!(
-                    "not keying RTTY: the radio's transmit filter passes {lo} to {hi} Hz, and the \
-                     tones are {low:.0} and {high:.0} Hz. Set its low and high cut around them"
-                ));
-            }
-        }
-        None
     }
 
     /// The session, its state, and the slice served now.
@@ -1541,7 +1599,7 @@ impl RigBackend for FlexShim {
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner) = Some((slice, word, Instant::now()));
             if rtty {
-                give_rtty_tones(&conn, &self.state, slice);
+                give_rtty_tones(&conn, &self.state, slice, true);
             }
             if let Some((low_hz, high_hz)) = filter {
                 answered(conn.request_quiet(
@@ -1633,15 +1691,25 @@ impl RigBackend for FlexShim {
             return Err(SetFault::Refused);
         };
         let rtty = word == "RTTY";
-        answered(conn.request(Command::SliceMode { slice, mode }, REQUEST_TIMEOUT))?;
+        // In its RTTY mode on Nexus's tones already: written again, a radio may put its own mark
+        // back first, and report that under the next over.
+        let there = rtty
+            && s.mode.as_deref() == Some("RTTY")
+            && !self.state.rtty_owed.load(Ordering::Relaxed)
+            && lock(&self.state.rtty).is_some_and(|want| {
+                reported(s.rtty_mark, want.mark) && reported(s.rtty_shift, want.shift)
+            });
+        if !there {
+            answered(conn.request(Command::SliceMode { slice, mode }, REQUEST_TIMEOUT))?;
+        }
         // The over goes out in this mode from now, whether or not the radio has said so yet.
         *self
             .state
             .commanded
             .lock()
             .unwrap_or_else(PoisonError::into_inner) = Some((slice, word, Instant::now()));
-        if rtty {
-            give_rtty_tones(&conn, &self.state, slice);
+        if rtty && !there {
+            give_rtty_tones(&conn, &self.state, slice, true);
         }
         match filter {
             None => Ok(()),
@@ -1681,7 +1749,11 @@ impl RigBackend for FlexShim {
             self.refuse(why, None);
             return Err(SetFault::Refused);
         }
-        if let Some(why) = self.rtty_refuses_key() {
+        if let Some(why) = self
+            .conn
+            .upgrade()
+            .and_then(|conn| rtty_refuses_key(&conn, &self.state))
+        {
             tempo_core::applog::warn("cat", &format!("Flex client: {why}"));
             self.refuse(why, None);
             return Err(SetFault::Refused);
