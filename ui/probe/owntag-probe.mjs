@@ -88,7 +88,7 @@ const RECORD = `(() => {
   })
   wrap('arc', function ([x, y, r]) { const p = this.canvas.__paint; if (p && !(p.marks != null && p.pills.length)) p.arcs.push([...at(this, x, y), r * this.getTransform().a]) })
   wrap('roundRect', function ([x, y, w, h]) { const p = this.canvas.__paint; if (p) { const a = at(this, x, y), b = at(this, x + w, y + h); p.pills.push([a[0], a[1], b[0], b[1]]) } })
-  wrap('fillText', function ([s]) { const p = this.canvas.__paint; if (p?.marks != null && p.pills.length) p.texts.push(s) })
+  wrap('fillText', function ([s]) { const p = this.canvas.__paint; if (p?.pills.length) p.texts.push(s) })
   wrap('measureText', function ([s]) {
     const p = this.canvas.__paint
     // The tag is the last thing drawn, and nothing else on these maps letters the station's call.

@@ -34399,7 +34399,7 @@ tr.sel .aprs-sym {
   pointer-events: none;
 }
 .aprs-scale > div {
-  padding: 1px 8px 4px;
+  padding: 1px var(--space-2) var(--space-1);
   border-radius: var(--radius-sm);
   background: color-mix(in srgb, var(--bg) 82%, transparent);
 }
