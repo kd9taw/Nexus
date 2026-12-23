@@ -124,6 +124,8 @@ mod log_history;
 mod log_queries;
 /// The Logbook's clean-up tools: duplicates and their merge, bulk edit, and the check's fixes.
 mod log_tools;
+#[cfg(test)]
+mod lotw_no_call_tests;
 /// The Mail screen's commands: the Winlink mailbox, its internet session and its password's
 /// keychain entry.
 mod mail;
@@ -6494,16 +6496,24 @@ mod lotw_batch_tests {
         let shared = dir.join("shared-data");
         std::fs::create_dir_all(&shared).unwrap();
         let mut b_answer = None;
-        let report = lotw_upload_batch_one_signer(&a, LotwPick::Unsent, true, &shared, |_, _| {
-            b_answer = Some(lotw_upload_batch_one_signer(
-                &b,
-                LotwPick::Unsent,
-                true,
-                &shared,
-                |_, _| panic!("window B ran TQSL while window A was signing"),
-            ));
-            Ok((0, String::new()))
-        })
+        let report = lotw_upload_batch_one_signer(
+            &a,
+            LotwPick::Unsent,
+            LotwNoCallSay::Ask,
+            true,
+            &shared,
+            |_, _| {
+                b_answer = Some(lotw_upload_batch_one_signer(
+                    &b,
+                    LotwPick::Unsent,
+                    LotwNoCallSay::Ask,
+                    true,
+                    &shared,
+                    |_, _| panic!("window B ran TQSL while window A was signing"),
+                ));
+                Ok((0, String::new()))
+            },
+        )
         .expect("window A's upload ran");
         assert_eq!((report.dispatched, report.outcome.as_str()), (2, "pending"));
         assert_eq!(
@@ -6514,10 +6524,17 @@ mod lotw_batch_tests {
             "window B skips"
         );
         let mut ran = false;
-        let report = lotw_upload_batch_one_signer(&b, LotwPick::Unsent, true, &shared, |_, _| {
-            ran = true;
-            Ok((0, String::new()))
-        })
+        let report = lotw_upload_batch_one_signer(
+            &b,
+            LotwPick::Unsent,
+            LotwNoCallSay::Ask,
+            true,
+            &shared,
+            |_, _| {
+                ran = true;
+                Ok((0, String::new()))
+            },
+        )
         .expect("window B's upload ran once A was done");
         assert!(
             ran && report.dispatched == 2,
@@ -6552,20 +6569,33 @@ mod lotw_batch_tests {
         let shared = dir.join("shared-data");
         std::fs::create_dir_all(&shared).unwrap();
         let db = tempo_core::logbook::migrate::database_path(&dir.join("log.adi"));
-        let report = lotw_upload_batch_one_signer(&a, LotwPick::Unsent, false, &shared, |_, _| {
-            // The disk stalls as TQSL finishes: the stamps wait at the writer for a moment.
-            let hold = tempo_core::logbook::sqlite::WriteHold::take(&db).expect("stall the store");
-            std::thread::spawn(move || {
-                std::thread::sleep(std::time::Duration::from_millis(400));
-                drop(hold);
-            });
-            Ok((0, String::new()))
-        })
+        let report = lotw_upload_batch_one_signer(
+            &a,
+            LotwPick::Unsent,
+            LotwNoCallSay::Ask,
+            false,
+            &shared,
+            |_, _| {
+                // The disk stalls as TQSL finishes: the stamps wait at the writer for a moment.
+                let hold =
+                    tempo_core::logbook::sqlite::WriteHold::take(&db).expect("stall the store");
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_millis(400));
+                    drop(hold);
+                });
+                Ok((0, String::new()))
+            },
+        )
         .expect("window A's automatic upload ran");
         assert_eq!((report.dispatched, report.outcome.as_str()), (2, "pending"));
-        let report = lotw_upload_batch_one_signer(&b, LotwPick::Unsent, false, &shared, |_, _| {
-            panic!("window B signed the contacts window A had just signed")
-        })
+        let report = lotw_upload_batch_one_signer(
+            &b,
+            LotwPick::Unsent,
+            LotwNoCallSay::Ask,
+            false,
+            &shared,
+            |_, _| panic!("window B signed the contacts window A had just signed"),
+        )
         .expect("window B's automatic upload ran");
         assert_eq!(
             (report.dispatched, report.outcome.as_str()),
@@ -6583,16 +6613,24 @@ mod lotw_batch_tests {
         let shared = dir.join("shared-data");
         std::fs::create_dir_all(&shared).unwrap();
         let mut pressed = None;
-        lotw_upload_batch_one_signer(&a, LotwPick::Unsent, false, &shared, |_, _| {
-            pressed = Some(lotw_upload_batch_one_signer(
-                &a,
-                LotwPick::Unsent,
-                true,
-                &shared,
-                |_, _| panic!("a second batch ran in the same window"),
-            ));
-            Ok((0, String::new()))
-        })
+        lotw_upload_batch_one_signer(
+            &a,
+            LotwPick::Unsent,
+            LotwNoCallSay::Ask,
+            false,
+            &shared,
+            |_, _| {
+                pressed = Some(lotw_upload_batch_one_signer(
+                    &a,
+                    LotwPick::Unsent,
+                    LotwNoCallSay::Ask,
+                    true,
+                    &shared,
+                    |_, _| panic!("a second batch ran in the same window"),
+                ));
+                Ok((0, String::new()))
+            },
+        )
         .expect("the automatic upload ran");
         assert_eq!(
             pressed.expect("pressed while it signed").unwrap_err(),
@@ -7324,7 +7362,18 @@ mod lotw_location_tests {
                 eng.apply_settings(s);
             }
             let mut file = String::new();
-            let _ = lotw_upload_batch_with(&engine, LotwPick::Unsent, true, |_, args| {
+            // The one that records no call goes as K2DEF: the operator's yes to that.
+            let yes = LotwNoCallSay::Send(tempo_app::dto::LotwNoCall {
+                count: 1,
+                operators: 0,
+                call: "K2DEF".into(),
+                grid: "FN31".into(),
+                ids: rows_before
+                    .iter()
+                    .filter_map(|r| Some(r.id?.to_string()))
+                    .collect(),
+            });
+            let _ = lotw_upload_batch_answered(&engine, LotwPick::Unsent, yes, true, |_, args| {
                 file = std::fs::read_to_string(args.last().expect("the batch file")).unwrap();
                 Err("not run".into())
             });
@@ -14678,6 +14727,11 @@ fn us_state_hint_from(
     let entity = propagation::dxcc::resolve(call).map(|d| d.entity);
     if entity.is_none() && propagation::dxcc::at_sea_or_in_air(call) {
         return None;
+    }
+    // A US call that names its state after itself (`W1AW/5AR`) is in that state: its licence, and
+    // a grid it was heard with elsewhere, say where its home station is.
+    if let Some(st) = propagation::dxcc::state_in_call(call) {
+        return Some((st.to_string(), License));
     }
     if let Some(entity) = entity {
         if let Some(st) = propagation::dxcc::state_for_entity(entity) {
@@ -45384,11 +45438,18 @@ async fn upload_lotw_report(
     state: State<'_, SharedEngine>,
     indices: Option<Vec<usize>>,
     ids: Option<Vec<String>>,
+    no_call: Option<tempo_app::dto::LotwNoCallAnswer>,
 ) -> Result<UploadReportDto, String> {
     conn_logged(
         "LoTW",
-        |r| format!("upload — {} QSO(s), outcome: {}", r.dispatched, r.outcome),
-        upload_lotw_report_impl(state, indices, ids).await,
+        |r| match &r.no_call {
+            Some(q) => format!(
+                "upload — asked first: {} QSO(s) record no station call",
+                q.count
+            ),
+            None => format!("upload — {} QSO(s), outcome: {}", r.dispatched, r.outcome),
+        },
+        upload_lotw_report_impl(state, indices, ids, no_call.into()).await,
     )
 }
 
@@ -45396,12 +45457,13 @@ async fn upload_lotw_report_impl(
     state: State<'_, SharedEngine>,
     indices: Option<Vec<usize>>,
     ids: Option<Vec<String>>,
+    no_call: LotwNoCallSay,
 ) -> Result<UploadReportDto, String> {
     let pick = LotwPick::chosen(indices, ids)?;
     // On the blocking pool: TQSL can take tens of seconds, and the stamps are then waited for
     // on disk. Neither may occupy a runtime worker (see `durable_command`).
     let engine = Arc::clone(&state);
-    tokio::task::spawn_blocking(move || lotw_upload_batch(&engine, pick, true))
+    tokio::task::spawn_blocking(move || lotw_upload_batch(&engine, pick, no_call, true))
         .await
         .map_err(|e| format!("LoTW upload task failed: {e}"))?
 }
@@ -45426,10 +45488,13 @@ async fn lotw_sat_band_fixes(state: State<'_, SharedEngine>) -> Result<Vec<Strin
 /// upload does. Never run without the operator's click. The rewrite stamps them not sent in the
 /// same change, so a re-upload that never stamps them — no TQSL, a run that never starts, the app
 /// closed mid-run — leaves them owed, and the ordinary upload sends them.
+///
+/// `no_call`: the operator's answer about those that record no call ([`lotw_say_of_no_call`]).
 #[tauri::command]
 async fn lotw_fix_sat_bands(
     state: State<'_, SharedEngine>,
     ids: Vec<String>,
+    no_call: Option<tempo_app::dto::LotwNoCallAnswer>,
 ) -> Result<UploadReportDto, String> {
     let ids: Vec<tempo_core::logbook::RecordId> = ids
         .iter()
@@ -45437,17 +45502,7 @@ async fn lotw_fix_sat_bands(
         .collect::<Result<_, _>>()?;
     let engine = Arc::clone(&state);
     let report = tokio::task::spawn_blocking(move || {
-        // Rewritten AND stamped not sent in one change, so a re-upload that never stamps them
-        // leaves them owed to the ordinary upload (`fix_sat_bands`).
-        let (fixed, durability) = tempo_app::logwrite::fix_sat_bands(&engine, &ids, now_unix());
-        let fixed = fixed?;
-        if durability.turned_back(tempo_app::logstore::DURABLE_WAIT) {
-            return Err(tempo_app::station::LOG_BUSY.to_string());
-        }
-        durability
-            .wait(tempo_app::logstore::DURABLE_WAIT)
-            .map_err(durability_failed)?;
-        lotw_upload_batch(&engine, LotwPick::Ids(fixed), true)
+        lotw_fix_sat_batch(&engine, ids, no_call.into(), lotw_upload_batch)
     })
     .await
     .map_err(|e| format!("LoTW upload task failed: {e}"))?;
@@ -45461,6 +45516,150 @@ async fn lotw_fix_sat_bands(
         },
         report,
     )
+}
+
+/// [`lotw_fix_sat_bands`], with the upload named: `upload` signs and sends the rewritten contacts.
+fn lotw_fix_sat_batch(
+    state: &SharedEngine,
+    ids: Vec<tempo_core::logbook::RecordId>,
+    no_call: LotwNoCallSay,
+    upload: impl FnOnce(&SharedEngine, LotwPick, LotwNoCallSay, bool) -> Result<UploadReportDto, String>,
+) -> Result<UploadReportDto, String> {
+    // Asked before anything is rewritten: a contact left out stays as it is, and still offered.
+    let (from_adif, call, grid, rows) = {
+        let eng = engine_lock(state);
+        let s = eng.settings();
+        (
+            s.lotw_use_adif_location,
+            s.mycall.clone(),
+            s.mygrid.clone(),
+            eng.log_rows(),
+        )
+    };
+    let (ids, left) = if from_adif {
+        let mut offered = tempo_app::station::rows_named(&rows, &ids)?;
+        offered.retain(|r| tempo_core::lotw_sat_fix::sat_band_fix(r).is_some());
+        match lotw_say_of_no_call(offered, (&call, &grid), &no_call) {
+            Err(asked) => return Ok(lotw_nothing_sent(Some(asked))),
+            Ok((go, left)) => (go.iter().filter_map(|r| r.id).collect(), left),
+        }
+    } else {
+        (ids, 0)
+    };
+    // Rewritten AND stamped not sent in one change, so a re-upload that never stamps them
+    // leaves them owed to the ordinary upload (`fix_sat_bands`).
+    let (fixed, durability) = tempo_app::logwrite::fix_sat_bands(state, &ids, now_unix());
+    let fixed = fixed?;
+    if durability.turned_back(tempo_app::logstore::DURABLE_WAIT) {
+        return Err(tempo_app::station::LOG_BUSY.to_string());
+    }
+    durability
+        .wait(tempo_app::logstore::DURABLE_WAIT)
+        .map_err(durability_failed)?;
+    let report = upload(state, LotwPick::Ids(fixed), no_call, true)?;
+    Ok(UploadReportDto {
+        left_no_call: report.left_no_call + left,
+        ..report
+    })
+}
+
+/// What the operator has said about the contacts of an upload that record no call of their own,
+/// which signing from the ADIF would sign with the station's call now ([`lotw_say_of_no_call`]).
+#[derive(Debug, Clone, PartialEq)]
+enum LotwNoCallSay {
+    /// Nothing yet: with one in the batch nothing is sent, and the report asks.
+    Ask,
+    /// Leave them out and send the rest.
+    LeaveOut,
+    /// Send them as this question put it.
+    Send(tempo_app::dto::LotwNoCall),
+}
+
+impl From<Option<tempo_app::dto::LotwNoCallAnswer>> for LotwNoCallSay {
+    fn from(answer: Option<tempo_app::dto::LotwNoCallAnswer>) -> Self {
+        match answer {
+            None => Self::Ask,
+            Some(a) if a.send => Self::Send(a.asked),
+            Some(_) => Self::LeaveOut,
+        }
+    }
+}
+
+/// The contacts of `batch`, to be signed from the ADIF as (`call`, `grid`), that go on what the
+/// operator has said (`say`) about those that record no call of their own
+/// ([`tempo_app::station::lotw_no_call`]), and how many are left out.
+///
+/// `Err`: the question, and nothing is to be sent. It is asked when nothing has been said yet, and
+/// again when the answer was to another question: another call or grid by now, a contact that was
+/// not in it, or more of them naming another operator. A station with no call has none to offer, so
+/// they are left out.
+fn lotw_say_of_no_call(
+    batch: Vec<tempo_core::logbook::QsoRecord>,
+    (call, grid): (&str, &str),
+    say: &LotwNoCallSay,
+) -> Result<(Vec<tempo_core::logbook::QsoRecord>, usize), tempo_app::dto::LotwNoCall> {
+    let Some(now) = tempo_app::station::lotw_no_call(&batch, call, grid) else {
+        return Ok((batch, 0));
+    };
+    if !now.call.is_empty() {
+        match say {
+            LotwNoCallSay::Send(asked)
+                if asked.call == now.call
+                    && (now.grid.is_empty() || asked.grid == now.grid)
+                    && now.operators <= asked.operators
+                    && {
+                        // A set: a first upload of an old log can ask about tens of thousands.
+                        let shown: std::collections::HashSet<_> = asked.ids.iter().collect();
+                        now.count == now.ids.iter().filter(|id| shown.contains(id)).count()
+                    } =>
+            {
+                return Ok((batch, 0))
+            }
+            LotwNoCallSay::Ask | LotwNoCallSay::Send(_) => return Err(now),
+            LotwNoCallSay::LeaveOut => {}
+        }
+    }
+    conn_log(
+        "LoTW",
+        "info",
+        format!(
+            "{} contact(s) record no station call, so they were left out of this upload. They \
+             stay marked as not uploaded.",
+            now.count
+        ),
+    );
+    let rest = batch
+        .into_iter()
+        .filter(|r| tempo_core::reconcile::lotw_own_call(r, None).is_some())
+        .collect();
+    Ok((rest, now.count))
+}
+
+/// The report of an upload that sent nothing: with nothing to send, or with a question.
+fn lotw_nothing_sent(no_call: Option<tempo_app::dto::LotwNoCall>) -> UploadReportDto {
+    UploadReportDto {
+        dispatched: 0,
+        outcome: if no_call.is_some() { "askCall" } else { "none" }.into(),
+        // For a window that cannot ask, which shows this as why the upload failed.
+        detail: no_call.as_ref().map(|q| {
+            format!(
+                "{} contact(s) record no station call. Nothing was sent: Nexus asks before it \
+                 signs them as {}.",
+                q.count, q.call
+            )
+        }),
+        skipped_edited: 0,
+        skipped_deleted: 0,
+        held_mode: 0,
+        location_tie: 0,
+        location_unmatched: 0,
+        location_from_adif: false,
+        unsent_after_error: 0,
+        unsent_error: None,
+        unconfirmed_after_error: 0,
+        no_call,
+        left_no_call: 0,
+    }
 }
 
 /// The contacts an upload to LoTW signs.
@@ -45509,12 +45708,13 @@ impl LotwPick {
 fn lotw_upload_batch(
     state: &SharedEngine,
     pick: LotwPick,
+    no_call: LotwNoCallSay,
     wait: bool,
 ) -> Result<UploadReportDto, String> {
-    lotw_upload_batch_one_signer(state, pick, wait, &shared_data_dir(), run_tqsl)
+    lotw_upload_batch_one_signer(state, pick, no_call, wait, &shared_data_dir(), run_tqsl)
 }
 
-/// [`lotw_upload_batch_with`] under the signer lock in `data_dir`, the folder that holds the one
+/// [`lotw_upload_batch_answered`] under the signer lock in `data_dir`, the folder that holds the one
 /// logbook every window shares.
 ///
 /// Every window of a station runs its own automatic-upload timer over that ONE log, and the
@@ -45529,6 +45729,7 @@ fn lotw_upload_batch(
 fn lotw_upload_batch_one_signer(
     state: &SharedEngine,
     pick: LotwPick,
+    no_call: LotwNoCallSay,
     wait: bool,
     data_dir: &Path,
     tqsl: impl FnMut(&str, &[String]) -> Result<(i32, String), String>,
@@ -45541,7 +45742,18 @@ fn lotw_upload_batch_one_signer(
         }
         .into());
     };
-    lotw_upload_batch_with(state, pick, wait, tqsl)
+    lotw_upload_batch_answered(state, pick, no_call, wait, tqsl)
+}
+
+/// [`lotw_upload_batch_answered`] before the operator has been asked anything, for the tests.
+#[cfg(test)]
+fn lotw_upload_batch_with(
+    state: &SharedEngine,
+    pick: LotwPick,
+    wait: bool,
+    tqsl: impl FnMut(&str, &[String]) -> Result<(i32, String), String>,
+) -> Result<UploadReportDto, String> {
+    lotw_upload_batch_answered(state, pick, LotwNoCallSay::Ask, wait, tqsl)
 }
 
 /// The lock file beside the shared log that one LoTW batch at a time holds.
@@ -45592,9 +45804,13 @@ fn lotw_signer(data_dir: &Path) -> Option<Option<std::fs::File>> {
 /// ([`tempo_app::station::lotw_runs`]): each contact with the location of the station profile it
 /// was logged under, or the station's own. A station whose contacts need one location makes one
 /// run, as before profiles. Each run is stamped with its own outcome.
-fn lotw_upload_batch_with(
+///
+/// `no_call`: what the operator has said about contacts that record no call
+/// ([`lotw_say_of_no_call`]).
+fn lotw_upload_batch_answered(
     state: &SharedEngine,
     pick: LotwPick,
+    no_call: LotwNoCallSay,
     wait: bool,
     mut tqsl: impl FnMut(&str, &[String]) -> Result<(i32, String), String>,
 ) -> Result<UploadReportDto, String> {
@@ -45667,6 +45883,16 @@ fn lotw_upload_batch_with(
     let (held, batch): (Vec<_>, Vec<_>) = batch
         .into_iter()
         .partition(tempo_core::lotw_upload::tqsl_drops);
+    // Signing from the ADIF writes the station's call now into a contact that records none, and
+    // only the operator knows whether it was made under it: asked before anything is sent.
+    let (batch, left_no_call) = if location.is_none() {
+        match lotw_say_of_no_call(batch, (&call, &grid), &no_call) {
+            Ok(go) => go,
+            Err(asked) => return Ok(lotw_nothing_sent(Some(asked))),
+        }
+    } else {
+        (batch, 0)
+    };
     if !held.is_empty() {
         conn_log(
             "LoTW",
@@ -45677,18 +45903,9 @@ fn lotw_upload_batch_with(
     let held_mode = held.len();
     if batch.is_empty() {
         return Ok(UploadReportDto {
-            dispatched: 0,
-            outcome: "none".into(),
-            detail: None,
-            skipped_edited: 0,
-            skipped_deleted: 0,
             held_mode,
-            location_tie: 0,
-            location_unmatched: 0,
-            location_from_adif: false,
-            unsent_after_error: 0,
-            unsent_error: None,
-            unconfirmed_after_error: 0,
+            left_no_call,
+            ..lotw_nothing_sent(None)
         });
     }
     let (runs, fallback) = tempo_app::station::lotw_runs(batch, location.as_deref(), &profiles);
@@ -45821,6 +46038,7 @@ fn lotw_upload_batch_with(
         location_tie: fallback.tie,
         location_unmatched: fallback.unmatched,
         location_from_adif: from_adif,
+        left_no_call,
         ..report.expect("a batch that is not empty makes a run")
     })
 }
@@ -45859,6 +46077,8 @@ fn lotw_reports_together(a: UploadReportDto, b: UploadReportDto) -> UploadReport
         unsent_after_error: 0,
         unsent_error: None,
         unconfirmed_after_error: 0,
+        no_call: None,
+        left_no_call: 0,
     }
 }
 
@@ -45949,6 +46169,8 @@ fn lotw_sign_run(
                 unsent_after_error: 0,
                 unsent_error: None,
                 unconfirmed_after_error: 0,
+                no_call: None,
+                left_no_call: 0,
             },
             None,
         )),
@@ -46051,6 +46273,8 @@ fn lotw_sign_run(
                     unsent_after_error: 0,
                     unsent_error: None,
                     unconfirmed_after_error: 0,
+                    no_call: None,
+                    left_no_call: 0,
                 },
                 unconfirmed,
             ))
@@ -48549,6 +48773,37 @@ where
     }
 }
 
+/// A callbook's answer to `call`, without a place `call` itself contradicts: `W1AW/5AR` is in
+/// Arkansas ([`propagation::dxcc::state_in_call`]), and the record that answers it is W1AW's own,
+/// in Connecticut. The state and country are then the call's, and the record's town, grid, county,
+/// zones, position and clock are left out. A record of the very call in that state is taken whole.
+fn placed_by_its_call(
+    call: &str,
+    mut dto: tempo_app::dto::QrzLookupDto,
+) -> tempo_app::dto::QrzLookupDto {
+    let Some(state) = propagation::dxcc::state_in_call(call) else {
+        return dto;
+    };
+    let is = |v: &str, want: &str| v.trim().eq_ignore_ascii_case(want);
+    let asked = tempo_core::message::unhash_call(call.trim());
+    if is(&dto.call, asked) && dto.state.as_deref().is_some_and(|s| is(s, state)) {
+        return dto;
+    }
+    let at = propagation::dxcc::resolve(call);
+    dto.state = Some(state.to_string());
+    dto.country = at.map(|i| i.entity.to_string());
+    dto.dxcc = at.and_then(|i| i.dxcc);
+    dto.qth = None;
+    dto.grid = None;
+    dto.county = None;
+    dto.cq_zone = None;
+    dto.itu_zone = None;
+    dto.lat = None;
+    dto.lon = None;
+    dto.utc_offset = None;
+    dto
+}
+
 /// A lookup through the cache, its answer handed to the engine whichever way it came. That hand
 /// is what warms the engine's in-memory answers from the disk: at the moment a lookup would have
 /// run, never on the logging path, which reads memory only and so never waits for this.
@@ -48569,6 +48824,7 @@ async fn callbook_lookup(
         callbook_lookup_live(&call, state, qrz_session, hamqth_session, cache, true)
     })
     .await?;
+    let dto = placed_by_its_call(&call, dto);
     note_lookup_name(state, &call, &dto);
     note_lookup_fix(state, &call, &dto);
     note_lookup_answer(state, &call, &dto);
@@ -51673,6 +51929,8 @@ fn eqsl_answered(
                 unsent_after_error: 0,
                 unsent_error: None,
                 unconfirmed_after_error: 0,
+                no_call: None,
+                left_no_call: 0,
             },
             None,
         )),
@@ -51719,6 +51977,8 @@ fn eqsl_answered(
                     unsent_after_error: 0,
                     unsent_error: None,
                     unconfirmed_after_error: 0,
+                    no_call: None,
+                    left_no_call: 0,
                 },
                 detail,
             ))
@@ -61825,7 +62085,12 @@ fn start_on_the_logbook(
             // long as the outage lasted. Only a hard `Err` (no TQSL installed, unwritable
             // temp file) leaves it alone, and that case cannot loop because it never got
             // as far as a process.
-            match lotw_upload_batch(&auto_engine, LotwPick::Unsent, false) {
+            match lotw_upload_batch(
+                &auto_engine,
+                LotwPick::Unsent,
+                LotwNoCallSay::LeaveOut,
+                false,
+            ) {
                 Ok(r) => {
                     {
                         // The NARROW mutation — never `apply_settings` for one field
@@ -65541,6 +65806,132 @@ mod tests {
         for call in ["W9XYZ/MM", "KH6ABC/AM", "DL1ABC/MM", "N2NL/MM", "NQ4I/AM"] {
             assert_eq!(super::us_state_hint(call, Some("EN52")), None, "{call}");
             assert!(!super::subdivision_applies(call), "{call}");
+        }
+    }
+
+    /// A US call that names its call area and state (`W1AW/5AR`) is in that state for every reader:
+    /// the State column, the WAS need, the contact logged and the fill job. Never its licence's,
+    /// which is where the club's station is, nor a grid's.
+    #[test]
+    fn a_us_call_that_names_its_state_is_in_that_state_not_its_licences() {
+        use propagation::StateSource::License;
+        let licence = |_: &str| Some("CT");
+        for (call, state, country) in [
+            ("W1AW/5AR", "AR", "United States"),
+            ("W1AW/2NJ", "NJ", "United States"),
+            ("W1AW/8OH", "OH", "United States"),
+            ("W1AW/4GA", "GA", "United States"),
+            ("<W1AW/5AR>", "AR", "United States"),
+            ("w1aw/5ar", "AR", "United States"),
+            ("W1AW/3DC", "DC", "United States"),
+            ("W1AW/7AK", "AK", "Alaska"),
+            ("W1AW/6HI", "HI", "Hawaii"),
+        ] {
+            assert_eq!(
+                super::us_state_hint_from(call, Some("FN31"), licence),
+                Some((state.to_string(), License)),
+                "{call}"
+            );
+            assert_eq!(
+                super::subdivision_hint(call, None).as_deref(),
+                Some(state),
+                "{call}"
+            );
+            assert!(super::subdivision_applies(call), "{call}");
+            assert_eq!(super::country_of(call).as_deref(), Some(country), "{call}");
+        }
+        // CONTROL: without a state in the call the licence answers as before, and a foreign call
+        // with the same suffix has none.
+        for call in ["W1AW", "W1AW/5", "W1AW/P"] {
+            assert_eq!(
+                super::us_state_hint_from(call, None, licence),
+                Some(("CT".to_string(), License)),
+                "{call}"
+            );
+        }
+        assert_eq!(super::us_state_hint_from("G3ABC/5AR", None, licence), None);
+    }
+
+    /// A callbook lookup of such a call falls back to the club's own record, which says where the
+    /// club is: none of that place reaches the log form or the engine, and the state is the call's.
+    /// A record of the very call, in that state, is taken whole.
+    #[test]
+    fn a_callbook_answer_never_places_a_call_that_names_its_state() {
+        let club = |call: &str, state: &str| -> tempo_app::dto::QrzLookupDto {
+            serde_json::from_value(serde_json::json!({
+                "call": call, "name": "Maxim Memorial Station", "nickname": null,
+                "qth": "Newington", "grid": "FN31pr", "state": state,
+                "country": "United States", "dxcc": 291,
+                "cqZone": 5, "ituZone": 8, "image": null, "lat": 41.7, "lon": -72.7,
+                "county": "Hartford", "utcOffset": -5.0
+            }))
+            .expect("a callbook answer")
+        };
+        for (asked, state) in [("W1AW/5AR", "AR"), ("w1aw/5ar", "AR"), ("W1AW/1CT", "CT")] {
+            let dto = super::placed_by_its_call(asked, club("W1AW", "CT"));
+            assert_eq!(dto.state.as_deref(), Some(state), "{asked}");
+            assert_eq!(
+                (&dto.qth, &dto.grid, &dto.county, dto.lat, dto.lon),
+                (&None, &None, &None, None, None),
+                "{asked}"
+            );
+            assert_eq!(
+                (dto.cq_zone, dto.itu_zone, dto.utc_offset),
+                (None, None, None)
+            );
+            assert_eq!(dto.name.as_deref(), Some("Maxim Memorial Station"));
+            assert_eq!(dto.country.as_deref(), Some("United States"));
+        }
+        let hawaii = super::placed_by_its_call("W1AW/6HI", club("W1AW", "CT"));
+        assert_eq!(
+            (hawaii.country.as_deref(), hawaii.dxcc),
+            (Some("Hawaii"), Some(110))
+        );
+        // A record of the very call that says another state is the club's address all the same.
+        let own = super::placed_by_its_call("W1AW/5AR", club("W1AW/5AR", "CT"));
+        assert_eq!((own.state.as_deref(), own.grid), (Some("AR"), None));
+        // Taken whole: the very call in its own state, and every call that names none.
+        for (asked, answered, state) in [
+            ("W1AW/5AR", "W1AW/5AR", "AR"),
+            ("W1AW/5", "W1AW", "CT"),
+            ("W1AW", "W1AW", "CT"),
+        ] {
+            let whole = club(answered, state);
+            assert_eq!(
+                super::placed_by_its_call(asked, whole.clone()),
+                whole,
+                "{asked}"
+            );
+        }
+    }
+
+    /// The contact as it is logged, and so uploaded and exported: the call's country, state and
+    /// continent, and nothing of where the club's own callbook record says it is.
+    #[test]
+    fn a_contact_with_a_call_that_names_its_state_is_logged_there() {
+        let mut e = tempo_app::engine::Engine::new("K2DEF", "FN31", 0);
+        super::wire_country_resolvers(&mut e);
+        e.set_state_resolver(super::subdivision_hint);
+        let club: tempo_app::dto::QrzLookupDto = serde_json::from_value(serde_json::json!({
+            "call": "W1AW", "name": "Maxim Memorial Station", "qth": "Newington",
+            "grid": "FN31pr", "state": "CT", "county": "Hartford", "cqZone": 5, "ituZone": 8
+        }))
+        .expect("a callbook answer");
+        let club = super::placed_by_its_call("W1AW/5AR", club);
+        e.note_callbook_answer("W1AW/5AR", super::callbook_answer(&club));
+        let rec = tempo_core::logbook::parse_adif(
+            "<EOH><CALL:8>W1AW/5AR<QSO_DATE:8>20261223<TIME_ON:6>120000<BAND:3>20m<MODE:3>FT8<EOR>",
+        )
+        .remove(0);
+        e.log_qso(rec);
+        let r = &e.stored_log()[0];
+        assert_eq!(r.country.as_deref(), Some("United States"));
+        assert_eq!(r.state.as_deref(), Some("AR"));
+        assert_eq!((&r.grid, &r.qth), (&None, &None));
+        let sent = tempo_core::logbook::adif_record(r);
+        assert!(sent.contains("<STATE:2>AR"), "{sent}");
+        for home in ["CQZ", "ITUZ", "CNTY", "Newington", "FN31pr", "Libya"] {
+            assert!(!sent.contains(home), "{home}: {sent}");
         }
     }
 

@@ -1,7 +1,8 @@
 // The self-update prompt.
 //
 // Quiet on purpose. A new build is not urgent and never interrupts operating: this sits at the
-// bottom of the window, does not steal focus, and can be dismissed for the session. Contrast
+// bottom of the window, clear of every transmit control, does not steal focus, and can be dismissed for
+// the session. Contrast
 // with PounceBanner, which is loud and top-of-screen because a rare DX spot IS urgent — the two
 // exist at deliberately different volumes.
 //
@@ -23,18 +24,90 @@
 // stopped transmitting (the backend's UPDATE_UNKEY_OWED), known by its English. It is too long for
 // the button, so the button asks it in a few words, no longer than its Install label, and the
 // sentence is a sticky notice, which keeps off every stop control (Toasts.tsx). ⛔ Not a line of this
-// banner's: a taller or wider banner covers more of what is under it, while the radio may still be on
-// the air. Nothing here keeps the banner off a stop control: at 1366×768 it covers the RTTY, PSK, JTTY
-// and SSTV docks' Stop with its Install label too, and shorter words do not cure that. Stop TX in the
-// TX strip stays clear.
+// banner's: a taller or wider banner covers more of the cockpit under it.
+//
+// ⛔ IT NEVER LIES OVER A TRANSMIT CONTROL (`useClearOfTransmit`). Pinned to the corner it covered the
+// RTTY, PSK, JTTY and SSTV docks' Stop at 1366×768 with its Install label too, and shorter words did not
+// cure that: a click on Stop landed on the banner. It moves; no transmit control does.
 
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import type { SelfUpdate } from '../useSelfUpdate'
 import { EN, t } from '../i18n'
 import { dismissToast, pushToast } from '../toast'
+import { scrollReach, toastRoom, type Box } from '../features/toastRoom'
+import { TX_AVOID } from '../features/txSurfaces'
+import { scrollersOf } from './Toasts'
 
 function pct(done: number, total: number): number {
   return total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0
+}
+
+/** Stand the banner in the lowest stretch of the window's right side that holds it whole and touches no transmit surface
+ *  (`TX_AVOID`, the pop-ups' list: every stop control, the TX strips and the docks), as `--update-inset` on the banner
+ *  (styles.css). Where nothing is in the way that is the corner itself. The rule and the reading are the pop-up column's
+ *  (Toasts.tsx `useToastRoom`): in the banner's own CSS px, and with each surface counted everywhere its scrollers can
+ *  bring it.
+ *
+ *  NO STRETCH TALL ENOUGH: the banner is not drawn (`data-no-room`) until there is one, on a larger window or another
+ *  screen (Settings has room at every size). It never covers a stop control to be seen: an update can wait.
+ *
+ *  Placed again whenever the answer may have changed: the banner's own size (its words, the language), the size of any
+ *  surface in the window, the window, a scroll, and any change in the app's tree (another screen, a dock that opens or
+ *  folds), at most once a frame. A placing writes only what changed. */
+function useClearOfTransmit(banner: RefObject<HTMLDivElement | null>, shown: boolean) {
+  useLayoutEffect(() => {
+    const el = banner.current
+    if (!el || !shown) return
+    const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(() => place()) : null
+    const place = () => {
+      const r = el.getBoundingClientRect()
+      if (r.width <= 0 || r.height <= 0) return
+      const zoom = el.offsetWidth > 0 ? r.width / el.offsetWidth : 1
+      const avoid: Box[] = []
+      for (const s of document.querySelectorAll(TX_AVOID)) {
+        ro?.observe(s)
+        const b = s.getBoundingClientRect()
+        if (b.width > 0 && b.height > 0) avoid.push(scrollReach({ left: b.left, top: b.top, right: b.right, bottom: b.bottom }, scrollersOf(s)))
+      }
+      const gap = Math.max(0, window.innerWidth - r.right)
+      const room = toastRoom('bottom-right', { w: window.innerWidth, h: window.innerHeight }, r.width, avoid, gap, r.height)
+      const fits = room !== null && room.maxHeight >= r.height
+      const inset = fits ? `${room.inset / zoom}px` : ''
+      if (el.style.getPropertyValue('--update-inset') !== inset) el.style.setProperty('--update-inset', inset)
+      if (el.hasAttribute('data-no-room') === fits) el.toggleAttribute('data-no-room', !fits)
+    }
+    let frame = 0
+    const later = () => {
+      if (frame) return
+      frame = window.requestAnimationFrame(() => {
+        frame = 0
+        place()
+      })
+    }
+    place()
+    ro?.observe(el)
+    const mo =
+      typeof MutationObserver === 'function'
+        ? new MutationObserver((records) => {
+            if (records.some((m) => !el.contains(m.target))) later()
+          })
+        : null
+    mo?.observe(el.closest('.app') ?? document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['hidden', 'style', 'class'],
+    })
+    window.addEventListener('resize', place)
+    window.addEventListener('scroll', place, true)
+    return () => {
+      ro?.disconnect()
+      mo?.disconnect()
+      if (frame) window.cancelAnimationFrame(frame)
+      window.removeEventListener('resize', place)
+      window.removeEventListener('scroll', place, true)
+    }
+  }, [banner, shown])
 }
 
 export function UpdateBanner({ update }: { update: SelfUpdate }) {
@@ -51,10 +124,13 @@ export function UpdateBanner({ update }: { update: SelfUpdate }) {
   }, [notice])
   // 'available'/'downloading' stay silent: nothing is asked of the operator until it is ready to
   // go, and a progress bar for something they did not request is just noise.
-  if (phase !== 'ready' && phase !== 'installing' && phase !== 'error') return null
+  const shown = phase === 'ready' || phase === 'installing' || phase === 'error'
+  const banner = useRef<HTMLDivElement>(null)
+  useClearOfTransmit(banner, shown)
+  if (!shown) return null
 
   return (
-    <div className="update-banner" role="status" aria-live="polite">
+    <div ref={banner} className="update-banner" role="status" aria-live="polite">
       {phase === 'error' ? (
         <>
           <span className="update-what">{t('update.failed')}</span>
