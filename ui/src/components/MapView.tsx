@@ -67,7 +67,7 @@ import { decollideLabels } from '../features/mapLabels'
 import { drawOwnTag, ownTagFont, ownTagSize, placeOwnTag, type Box, type Mark, type TagSpot } from '../features/ownStationTag'
 import { useMapPanels } from './useMapPanels'
 import { useRootFontPx } from '../useTextSize'
-import { aprsTrail, isMoving } from '../features/aprsMap'
+import { aprsTrail } from '../features/aprsMap'
 import {
   CLOSEST_KM,
   REGION_KM,
@@ -84,7 +84,7 @@ import {
   zoomForReach,
   type MarkGroup,
 } from '../features/aprsMapView'
-import { drawAprsStations, drawGridSquares, drawRingNames, stationR, stationRim, type PlacedStation } from '../features/aprsMapDraw'
+import { arrowOf, drawAprsStations, drawGridSquares, drawRingNames, stationR, stationRim, type PlacedStation } from '../features/aprsMapDraw'
 import { AprsGroupButtons, AprsGroupList, AprsMapKey, StreetOffer } from './AprsMapParts'
 import { SAT_ICON_RECTS, SAT_ICON_TILT_DEG } from '../features/satIcon'
 import { surfaceGet, surfaceHasOwn, surfaceSet } from '../features/windowScope'
@@ -2480,14 +2480,12 @@ export function MapView({
         }
       }
       // The marks first, so the rings' names and the callsign tag keep off them. An arrow's tip is one too.
-      for (const { a, x, y, r } of aprsMarks.stations) {
+      for (const q of aprsMarks.stations) {
+        const { a, x, y, r } = q
         const isSel = a.call.toUpperCase() === sel
         marks.push({ x, y, r: r + stationRim(a, isSel, ms) })
-        if (isMoving(a) && a.courseDeg != null) {
-          const turn = ((a.courseDeg - 90) * Math.PI) / 180
-          const out = r + Math.min(24, 9 + (a.speedKnots as number) * 0.28) * ms
-          marks.push({ x: x + Math.cos(turn) * out, y: y + Math.sin(turn) * out, r: 6 * ms })
-        }
+        const arrow = arrowOf(q, ms)
+        if (arrow) marks.push(arrow.head)
       }
       for (const g of aprsMarks.groups) marks.push({ x: g.x, y: g.y, r: g.r + ms })
       const mono = cssVar('--font-mono') || 'monospace'

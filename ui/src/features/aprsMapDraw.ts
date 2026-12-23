@@ -124,6 +124,15 @@ export const stationR = (a: AprsStation, selected: boolean, symbols: boolean, s:
 /** How far the rings round it reach past that: the picked one's, the second of one heard both ways. */
 export const stationRim = (a: AprsStation, selected: boolean, s: number) => (selected ? 5 : a.sourceKind === 'both' ? 2.6 : 0) * s + s
 
+/** The arrow of a station under way: its direction on the canvas and the circle its head fills. Null for one that is not. */
+export function arrowOf({ a, x, y, r }: PlacedStation, s: number): { ux: number; uy: number; turn: number; tip: number; head: Mark } | null {
+  if (!isMoving(a) || a.courseDeg == null) return null
+  const turn = ((a.courseDeg - 90) * Math.PI) / 180
+  const [ux, uy] = [Math.cos(turn), Math.sin(turn)]
+  const tip = r + Math.min(24, 9 + (a.speedKnots as number) * 0.28) * s
+  return { ux, uy, turn, tip, head: { x: x + ux * tip, y: y + uy * tip, r: 6 * s } }
+}
+
 export interface StationPaint {
   stations: readonly PlacedStation[]
   groups: readonly MarkGroup[]
@@ -195,18 +204,17 @@ export function drawAprsStations(ctx: CanvasRenderingContext2D, o: StationPaint)
     ctx.fillText(String(g.keys.length), g.x, g.y + 0.5)
   }
 
-  for (const { a, x, y, r } of o.stations) {
+  for (const q of o.stations) {
+    const { a, x, y, r } = q
     const isSel = picked(a)
     const rf = a.sourceKind !== 'inet'
     const { ring } = sourceRing(a.sourceKind)
     const sym = resolveSymbol(a.symbolTable, a.symbolCode)
     const colour = isSel ? accent : o.ink(CATEGORY_VAR[symbolCategory(sym.glyph)], text)
     const alpha = o.opacity * (rf ? 1 : 0.78) * (isSel ? 1 : ageFade(a.lastHeardUnix, o.nowSec, o.fadeAfterMin, o.ttlMin))
-    const under = isMoving(a) && a.courseDeg != null
+    const under = arrowOf(q, s)
     if (under) {
-      const turn = (((a.courseDeg as number) - 90) * Math.PI) / 180
-      const [ux, uy] = [Math.cos(turn), Math.sin(turn)]
-      const tip = r + Math.min(24, 9 + (a.speedKnots as number) * 0.28) * s
+      const { ux, uy, turn, tip } = under
       ctx.globalAlpha = alpha
       ctx.beginPath()
       ctx.moveTo(x + ux * r, y + uy * r)
@@ -220,9 +228,9 @@ export function drawAprsStations(ctx: CanvasRenderingContext2D, o: StationPaint)
       ctx.fillStyle = colour
       ctx.beginPath()
       for (const [i, off] of [0, 2.5, -2.5].entries()) {
-        const q: Pt = [x + ux * tip + Math.cos(turn + off) * 5 * s, y + uy * tip + Math.sin(turn + off) * 5 * s]
-        if (i) ctx.lineTo(q[0], q[1])
-        else ctx.moveTo(q[0], q[1])
+        const [hx, hy] = [x + ux * tip + Math.cos(turn + off) * 5 * s, y + uy * tip + Math.sin(turn + off) * 5 * s]
+        if (i) ctx.lineTo(hx, hy)
+        else ctx.moveTo(hx, hy)
       }
       ctx.closePath()
       ctx.fill()
@@ -297,12 +305,14 @@ export function drawAprsStations(ctx: CanvasRenderingContext2D, o: StationPaint)
   const speed = (a: AprsStation) =>
     isMoving(a) && a.sourceKind !== 'inet' ? fmtSpeedMph((a.speedKnots as number) * MPH_PER_KNOT, o.units) : ''
   const width = (a: AprsStation) => ctx.measureText(a.call).width + (speed(a) ? ctx.measureText(speed(a)).width + 7 * s : 0) + 2 * pad
+  // A name covers no arrow, its own station's included.
+  const arrows = o.stations.flatMap((q) => arrowOf(q, s)?.head ?? [])
   const cands = aprsLabelOrder(o.stations.map((q) => q.a), o.selected, o.labels).flatMap((call) => {
     const q = at.get(call)!
     if (q.x < 0 || q.y < 0 || q.x > map.w || q.y > map.h) return []
     return [{ key: call, x: q.x, y: q.y, w: width(q.a), h: 15 * s, clear: q.r + (isMoving(q.a) ? 7 : 4) * s }]
   })
-  for (const l of placeAprsLabels(cands, map, [...o.stations, ...o.groups], keepOff)) {
+  for (const l of placeAprsLabels(cands, map, [...o.stations, ...o.groups, ...arrows], keepOff)) {
     const a = at.get(l.key)!.a
     const rf = a.sourceKind !== 'inet'
     ctx.globalAlpha = o.opacity

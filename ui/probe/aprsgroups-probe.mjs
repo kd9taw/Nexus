@@ -229,6 +229,25 @@ try {
       judgeGroups(`after a press by ${how}`, a)
       judgeStop(`after a press by ${how}`, FLOOR, a)
     }
+    // A click on a station opens its card, with the way its packet came.
+    const digi = st(0, 'W9DIG-1', 18, 12, { symbolCode: '#' })
+    await hear(p, [...net(60), digi, st(1, 'W9FAR-9', 36, 30, { symbolCode: '>', speedKnots: 30, courseDeg: 60, path: ['W9DIG-1*', 'WIDE2-1'] })])
+    await button(p, 'Local')
+    await sleep(400)
+    const at = await p.evaluate(js(`const t = __map.texts.find((x) => x[0] === 'W9DIG-1'), w = wrap.getBoundingClientRect(), z = w.width / wrap.clientWidth
+      const near = t && __map.arcs.filter((a) => a[2] > 9).sort((a, b) => Math.hypot(a[0] - t[1], a[1] - t[2]) - Math.hypot(b[0] - t[1], b[1] - t[2]))[0]; return near && [w.left + near[0] * z, w.top + near[1] * z]`))
+    if (!at) red('press: the digipeater is not named on the map')
+    else {
+      await click(p, at)
+      await until(p, 'the station card', `[...document.querySelectorAll('.aprs-card')].some((c) => c.getClientRects().length)`)
+    }
+    await p.evaluate(`[...document.querySelectorAll('.aprs-table tbody tr')].find((r) => r.textContent.includes('W9FAR-9'))?.click(); 1`)
+    await sleep(500)
+    const words = (await p.evaluate('__map.texts.map((t) => t[0])')).filter((t) => t.includes('via'))
+    say(`the picked station: "${words}"`)
+    if (!/ mi · \d{3}° · via W9DIG-1$/.test(words[0] ?? '')) red(`press: the picked station says "${words}"`)
+    await shot(p, 'picked')
+    judgeStop('with a station picked', FLOOR, await state(p))
     await hear(p, spot(330))
     await button(p, 'Local')
     await sleep(400)

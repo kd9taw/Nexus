@@ -170,7 +170,8 @@ describe('the APRS map opens on what is heard', () => {
   it('a station that comes later never moves it', async () => {
     const v = await mount()
     const was = label('W0AAA')!
-    await v.again({ aprs: [...LOCAL, at('W0FAR', 260, 0)] })
+    // 90 km out: a view fitted now would reach three times as far.
+    await v.again({ aprs: [...LOCAL, at('W0FAR', 90, 0)] })
     expect(label('W0AAA')).toEqual(was)
     expect(label('W0FAR')).toBeUndefined()
   })

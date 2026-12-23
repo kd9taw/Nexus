@@ -2,7 +2,7 @@
 // names go first (features/aprsMapDraw; where the marks stand is aprsMapView.test.ts).
 import { beforeAll, describe, expect, it } from 'vitest'
 import type { AprsStation } from '../api'
-import { drawAprsStations, stationR, type StationPaint } from './aprsMapDraw'
+import { arrowOf, drawAprsStations, stationR, type StationPaint } from './aprsMapDraw'
 
 beforeAll(() => {
   ;(globalThis as unknown as { Path2D: unknown }).Path2D ??= class {}
@@ -37,6 +37,14 @@ describe('the names on the APRS map', () => {
     const panel = { x0: 412, y0: 250, x1: 520, y1: 350 }
     const [n] = paint([[st('W9AAA'), 390, 300]], { keepOff: [panel] })
     expect(n.x1 <= panel.x0 || n.x0 >= panel.x1 || n.y1 <= panel.y0 || n.y0 >= panel.y1).toBe(true)
+  })
+  it('never cover an arrow, its own station’s included', () => {
+    // East-bound: the name's first place is on the right, where the arrow is.
+    const car = st('W9CAR-9', { speedKnots: 20, courseDeg: 90 })
+    const [n] = paint([[car, 400, 300]])
+    const tip = arrowOf({ a: car, x: 400, y: 300, r: stationR(car, false, true, 1) }, 1)!.head
+    expect(tip.x).toBeGreaterThan(410)
+    expect(Math.hypot(Math.max(n.x0 - tip.x, 0, tip.x - n.x1), Math.max(n.y0 - tip.y, 0, tip.y - n.y1))).toBeGreaterThanOrEqual(tip.r)
   })
   it('go to what the radio heard before what the internet reports, and give a moving one’s speed', () => {
     const inet = st('N0NET', { sourceKind: 'inet', speedKnots: 30, courseDeg: 10, lastHeardUnix: NOW + 5 })
