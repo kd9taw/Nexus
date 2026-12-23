@@ -7331,6 +7331,8 @@ export const DE: PartialCatalog = {
   "settings.rtty.afskSideband.label": "AFSK-Seitenband",
   "settings.rtty.afskSideband.lsb": "LSB (Standard)",
   "settings.rtty.afskSideband.hint": "Das Seitenband, auf dem das Gerät AFSK sendet. LSB ist die RTTY-Konvention. Bei USB schaltet Nexus das Gerät in die obere Datenbetriebsart (DATA-U / USB-D / DIGU) und tauscht die Töne selbst, damit Mark auf dem Band oben bleibt und der Dekoder weiter mitliest — Reverse dabei aus lassen.",
+  "settings.rtty.afskSideband.radio": "RTTY-Betriebsart des Geräts (Flex, Beta)",
+  "settings.rtty.afskSideband.radioHint": "Nexus schaltet den Flex in seine eigene RTTY-Betriebsart und sendet die Töne weiterhin selbst. Es setzt den RTTY-Mark des Geräts auf deinen tiefen Ton und die Shift auf deine, sodass die Frequenzanzeige den Mark zeigt, und tastet erst, wenn das Gerät beides meldet. Das Sendefilter des Geräts muss deine Töne durchlassen: Low Cut und High Cut passend dazu einstellen. Lehnt das Gerät die Betriebsart ab, nimmt Nexus LSB (DIGL) und sagt es. Noch nicht an einem echten Flex geprüft: zuerst an einer Dummy-Load ausprobieren.",
   "settings.rtty.fskPort.label": "Serieller FSK-Port",
   "settings.rtty.fskPort.placeholder": "leer = CAT-Port verwenden",
   "settings.rtty.fskPort.hint": "Der Port, dessen DTR- oder RTS-Leitung den FSK-Eingang des Geräts tastet. Leer = der serielle CAT-Port, passend für ein Interface mit einem Port. Ein Yaesu mit zwei USB-Ports (FT-991A, FTDX10) nimmt CAT über seinen Enhanced COM-Port und tastet FSK über seinen Standard COM-Port, den zweiten des Paares (unter Linux meist /dev/ttyUSB1): diesen Port hier eintragen und das Menü RTTY SHIFT PORT des Geräts auf die unten gewählte Leitung stellen.",

@@ -19,6 +19,7 @@ use tempo_net::flex::encode::Station;
 
 mod pc_mic;
 mod remote_mic;
+mod rtty_mode;
 mod voice_keyer;
 
 /// An audio backend that notes when transmit audio starts and, as the sound card does, hands it
@@ -26,6 +27,8 @@ mod voice_keyer;
 #[derive(Clone)]
 struct TeeBackend {
     played: Arc<Mutex<Vec<Instant>>>,
+    /// The samples played since a test last took them (12 kHz).
+    heard: Arc<Mutex<Vec<f32>>>,
     tee: Arc<Mutex<Option<crate::backend::TxTeeHandle>>>,
     /// Every tee installed, in order: a rebuilt session's route follows the lost one's.
     installed: Arc<Mutex<Vec<crate::backend::TxTeeHandle>>>,
@@ -59,6 +62,7 @@ impl Default for TeeBackend {
         let mon_tx_mute = Arc::new(std::sync::atomic::AtomicBool::new(false));
         TeeBackend {
             played: Arc::default(),
+            heard: Arc::default(),
             tee: Arc::default(),
             installed: Arc::default(),
             monitor: crate::monitor::MonitorFeed::new(
@@ -86,6 +90,7 @@ impl AudioBackend for TeeBackend {
     }
     fn play(&mut self, samples: &[f32]) {
         self.played.lock().unwrap().push(Instant::now());
+        self.heard.lock().unwrap().extend_from_slice(samples);
         if let Some(tee) = self.tee.lock().unwrap().as_ref() {
             tee.feed(samples);
         }
