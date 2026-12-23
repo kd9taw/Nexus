@@ -132,7 +132,7 @@ describe('the pop-up column stands in the chosen corner (#445)', () => {
 // the measured room through two variables, in EVERY corner and with the update banner up too; with
 // none measured (jsdom, a window with no TX surface) the corner is the stylesheet's own.
 describe('the column takes its measured room, clear of the TX surfaces (#445)', () => {
-  it('every corner reads the measured inset and height, the banner lift included', () => {
+  it('every corner reads the measured inset and height, with the update banner up too', () => {
     for (const [corner, edge] of [
       ['bottom-right', 'bottom'],
       ['bottom-left', 'bottom'],
@@ -142,10 +142,9 @@ describe('the column takes its measured room, clear of the TX surfaces (#445)', 
       for (const banner of [false, true]) {
         const { viewport } = mount(corner, { banner })
         const at = atToken('--toast-inset', '123px', () => atToken('--toast-max-h', '456px', () => [css(viewport, edge), css(viewport, 'max-height')]))
-        // With the banner up, a bottom corner never stands lower than the banner's own lift: a banner
-        // that arrives after the last measure cannot lose to it.
-        const want = banner && edge === 'bottom' ? 'max(123px, calc(16px + 72px))' : '123px'
-        expect(at, `${corner}${banner ? ' with the banner' : ''}`).toEqual([want, '456px'])
+        // With the banner up too, exactly the measured room (which keeps off the banner): lifted past it, the
+        // column's top stands over whatever transmit surface ends that room.
+        expect(at, `${corner}${banner ? ' with the banner' : ''}`).toEqual(['123px', '456px'])
         cleanup()
       }
     }
