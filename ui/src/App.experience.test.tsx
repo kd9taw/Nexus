@@ -122,6 +122,7 @@ import App from './App'
 import { CONTEST_SETUP_SAVED_EVENT } from './components/ContestSetupWizard'
 import { withErrorToast } from './toast'
 import { haltTx, markSetupWizardSeen, setExperienceLevel, setLicenseClass, setSettings } from './api'
+import { saveAll } from './components/settingsSave.testkit'
 
 vi.setConfig({ testTimeout: 15_000 })
 
@@ -350,7 +351,7 @@ describe('the first-run experience question in the app', () => {
         fireEvent.click(await screen.findByRole('switch', { name: EN['osn.settings.takePart.label'] }))
         if (no) fireEvent.click(screen.getByRole('button', { name: EN['osn.settings.figures.stop'] }), { detail: 1 })
         const before = saves().length
-        fireEvent.click(screen.getAllByRole('button', { name: 'Save' }).find((b) => (b as HTMLButtonElement).type === 'submit')!)
+        await saveAll()
         await waitFor(() => expect(saves().length).toBe(before + 1))
         const now = (settingsAnswer as { osn: { takePart: boolean; consented: boolean; figures?: boolean } }).osn
         expect([now.takePart, now.consented, now.figures === true]).toEqual([true, true, false])
@@ -432,7 +433,7 @@ describe('the first-run experience question in the app', () => {
         fireEvent.click(await screen.findByRole('switch', { name: EN['osn.settings.takePart.label'] }))
         if (no) fireEvent.click(screen.getByRole('switch', { name: EN['osn.settings.heard.label'] }))
         const before = saves().length
-        fireEvent.click(screen.getAllByRole('button', { name: 'Save' }).find((b) => (b as HTMLButtonElement).type === 'submit')!)
+        await saveAll()
         await waitFor(() => expect(saves().length).toBe(before + 1))
         const now = (settingsAnswer as { osn: { takePart: boolean; consented: boolean; sendHeard?: boolean } }).osn
         expect([now.takePart, now.consented, now.sendHeard === true]).toEqual([true, true, false])

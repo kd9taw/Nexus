@@ -12,6 +12,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, cleanup, act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { CwCockpit } from './CwCockpit'
 import { SettingsPanel } from './SettingsPanel'
+import { saveAll } from './settingsSave.testkit'
 import type { AppSnapshot } from '../types'
 import type { FeaturesApi } from '../useFeatures'
 import defaultSettings from './__fixtures__/defaultSettings.json'
@@ -214,7 +215,7 @@ describe('Settings: the Macro keys choice, and the CW grid that shows what it ch
   // The label wraps the choice and its hint, so the hint is part of the name.
   const countSelects = () => screen.getAllByRole('combobox', { name: /^Macro keys/ }) as HTMLSelectElement[]
   const save = async () => {
-    fireEvent.click(await screen.findByRole('button', { name: /^Save$/i }))
+    await saveAll()
     await waitFor(() => expect(setSettings()).toHaveBeenCalled())
   }
 

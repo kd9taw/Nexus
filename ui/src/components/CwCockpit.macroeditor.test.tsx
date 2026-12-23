@@ -19,6 +19,7 @@ import { render, cleanup, act, fireEvent, screen, waitFor } from '@testing-libra
 import { CwCockpit } from './CwCockpit'
 import { patchSettings } from '../settings/patch'
 import { SettingsPanel } from './SettingsPanel'
+import { saveAll } from './settingsSave.testkit'
 import { CONTEST_LAYOUT_ROLES } from '../features/esmRoles'
 import type { AppSnapshot, FieldDayStatus } from '../types'
 import type { FeaturesApi } from '../useFeatures'
@@ -431,7 +432,7 @@ describe('Save writes the store Settings ▸ CW ▸ Macros edits', () => {
     setSettings().mockClear()
     await openSettingsCw()
     fireEvent.click(await screen.findByRole('button', { name: 'Customize' }))
-    fireEvent.click(await screen.findByRole('button', { name: /^Save$/i }))
+    await saveAll()
     await waitFor(() => expect(setSettings()).toHaveBeenCalled())
     const customized = (lastSaved().macros.cwProfiles as { macros: { key: string; label: string; text: string }[] }[])[0].macros
     expect(ours).toEqual(customized.map((m) => (m.key === 'F3' ? { ...m, text: '! UR {RST} {RST} BK' } : m)))
