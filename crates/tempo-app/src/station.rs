@@ -5206,7 +5206,7 @@ impl StationCore {
                 match from {
                     FileFrom::Lane { lane, writes, .. } => {
                         if let Some((stamp, ids)) = file_ids {
-                            lane.accept_read(stamp, ids, writes);
+                            lane.accept(stamp, ids, writes);
                         }
                     }
                     FileFrom::Mirror { stamp } => {

@@ -147,6 +147,7 @@ fn assert_pending_qso_kept(what: &str, bytes: Vec<u8>) {
         Some("K1ABC"),
         "{what}: the new journal is this build's"
     );
+    relaunched.journal_mark().wait(); // the restore writes it again
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -261,6 +262,7 @@ fn a_pending_qso_journal_whose_only_news_is_fields_restores_as_it_always_has() {
         (Some("W9XYZ"), vec![]),
         "restored as it always has, with nothing to say"
     );
+    e.journal_mark().wait(); // the restore writes it again
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

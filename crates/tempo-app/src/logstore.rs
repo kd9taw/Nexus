@@ -617,7 +617,8 @@ impl LogStore {
             Arc::new(StoreSource::new(Arc::clone(&reader), Arc::clone(&writer))),
         ));
         if let Some(stamp) = read {
-            lane.accept(stamp, records.iter().filter_map(|r| r.id).collect());
+            let ids = records.iter().filter_map(|r| r.id).collect();
+            lane.accept(stamp, ids, lane.status().writes);
         }
         Ok(LogStore {
             writer,

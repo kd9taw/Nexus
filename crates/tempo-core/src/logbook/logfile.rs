@@ -109,7 +109,7 @@ pub struct Status {
     pub known: Option<FileStamp>,
     /// How many times the lane has begun a write of the file. The station's look at the file is
     /// made with no lock held, so the lane may write meanwhile: a count that has moved says the
-    /// file it read may be the lane's own ([`LogFileWriter::accept_read`]).
+    /// file it read may be the lane's own ([`LogFileWriter::accept`]).
     pub writes: u64,
     /// Why the last write failed, while none has succeeded since.
     pub last_error: Option<String>,
@@ -266,47 +266,26 @@ impl LogFileWriter {
     /// Takes effect at once — the station's next look at the file finds it accounted — and wakes
     /// a rewrite held for it.
     ///
-    /// Only the file the station read: one that has changed again since is still unaccounted.
+    /// Only the file the station read. `writes` is [`Status::writes`] from before it was read: a
+    /// lane that has begun a write since leaves the file unaccounted, for the rows it wrote are
+    /// not among `ids`, and the station's next look reads it again.
     ///
-    /// ⚠️ It looks at the file, which on a network folder waits for the share. For the launch, which
-    /// loads the file under the Engine lock before the radio runs. The station's take-in, made
-    /// under that lock while it runs, uses [`Self::accept_read`].
-    pub fn accept(&self, stamp: FileStamp, ids: HashSet<RecordId>) {
-        if file_stamp(&self.path) == Some(stamp) {
-            self.account(&mut lock(&self.shared), stamp, ids);
+    /// It looks at no file, for it is made under the Engine lock, and on a network folder even a
+    /// look waits for the share. Another machine may have changed the file since it was read;
+    /// that is found where it matters: the lane compares the file with what it knows before every
+    /// write over it, and the station at its next look.
+    pub fn accept(&self, stamp: FileStamp, ids: HashSet<RecordId>, writes: u64) {
+        {
+            let mut st = lock(&self.shared);
+            if st.writes == writes {
+                st.known = Some(stamp);
+                if st.foreign_stamp == Some(stamp) {
+                    st.foreign_write = false;
+                    st.foreign_stamp = None;
+                }
+                *file_ids(&self.shared) = ids;
+            }
         }
-        self.wake();
-    }
-
-    /// [`Self::accept`] without a look at the file, for the station's take-in: made under the
-    /// Engine lock, which waits for no disk. `writes` is [`Status::writes`] from before the file
-    /// was read. A lane that has begun a write since leaves the file unaccounted, and the
-    /// station's next look reads it again: the rows the lane wrote are not among `ids`.
-    ///
-    /// Another machine may have changed the file since it was read. That is found where it
-    /// matters: the lane compares the file with what it knows before every write over it, and
-    /// the station at its next look.
-    pub fn accept_read(&self, stamp: FileStamp, ids: HashSet<RecordId>, writes: u64) {
-        let mut st = lock(&self.shared);
-        if st.writes == writes {
-            self.account(&mut st, stamp, ids);
-        }
-        drop(st);
-        self.wake();
-    }
-
-    /// The file with `stamp`, holding the rows `ids`, is the one the lane may replace.
-    fn account(&self, st: &mut Status, stamp: FileStamp, ids: HashSet<RecordId>) {
-        st.known = Some(stamp);
-        if st.foreign_stamp == Some(stamp) {
-            st.foreign_write = false;
-            st.foreign_stamp = None;
-        }
-        *file_ids(&self.shared) = ids;
-    }
-
-    /// Have the lane look at its work again: a rewrite held for a take-in may go now.
-    fn wake(&self) {
         if let Some(tx) = &self.tx {
             let _ = tx.send(Msg::Wake);
         }
@@ -998,6 +977,7 @@ mod tests {
         w.accept(
             crate::logbook::mirror::file_stamp(&d.log()).unwrap(),
             HashSet::new(),
+            w.status().writes,
         );
         written(&w, 2);
         assert!(!w.status().foreign_write);
@@ -1074,6 +1054,7 @@ mod tests {
         w.accept(
             crate::logbook::mirror::file_stamp(&d.log()).unwrap(),
             HashSet::new(),
+            w.status().writes,
         );
         written(&w, 2);
         assert_eq!(calls(&d), ["K0ABC", "K1ABC", "K2ABC"]);
@@ -1093,7 +1074,7 @@ mod tests {
         let read = crate::logbook::mirror::file_stamp(&d.log()).unwrap();
         std::thread::sleep(Duration::from_millis(20));
         Logbook::append(&d.log(), &all[2]).unwrap();
-        w.accept(read, HashSet::new());
+        w.accept(read, HashSet::new(), w.status().writes);
         w.rewrite(2);
         assert!(w.wait_written(2, Duration::from_millis(300)).is_err());
         assert!(
@@ -1102,7 +1083,7 @@ mod tests {
         );
     }
 
-    /// The take-in's accept looks at no file: it goes by the lane's own count of its writes. A
+    /// An accept looks at no file: it goes by the lane's own count of its writes. A
     /// contact the lane appended after the file was read is not among the rows read, so the file
     /// stays unaccounted, and the lane still knows it wrote that contact.
     #[test]
@@ -1121,14 +1102,14 @@ mod tests {
 
         w.append(2, vec![Arc::clone(&all[2])]);
         written(&w, 2);
-        w.accept_read(read, ids.clone(), writes);
+        w.accept(read, ids.clone(), writes);
         assert_ne!(w.status().known, Some(read), "an older file: not accounted");
         assert!(w.holds(all[2].id.unwrap()), "the lane's own row is kept");
 
         // The other direction: read again with the lane still, it is.
         let writes = w.status().writes;
         let read = crate::logbook::mirror::file_stamp(&d.log()).unwrap();
-        w.accept_read(read, ids, writes);
+        w.accept(read, ids, writes);
         assert_eq!(w.status().known, Some(read));
     }
 
