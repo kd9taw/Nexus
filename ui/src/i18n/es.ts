@@ -6814,6 +6814,8 @@ export const ES: PartialCatalog = {
   "recall.full.open": "Abrir la tarjeta completa de {{call}}",
   "recall.full.aria": "{{call}}: la tarjeta completa",
   "recall.full.close": "Cerrar la tarjeta completa",
+  "recall.idle.picked": "Nadie elegido. Haga clic en una estación o una decodificación para ver quién es.",
+  "recall.idle.typed": "Nadie todavía. Escriba un indicativo en la entrada del log para ver quién es.",
   "recall.grid.map.title": "Abrir {{grid}} en OpenStreetMap (navegador)",
   "recall.grid.map.error": "No se pudo abrir {{grid}} en OpenStreetMap",
   "recall.log.comment.readAria": "Comentario — ábrelo en la fila",

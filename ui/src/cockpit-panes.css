@@ -1531,6 +1531,19 @@
   max-height: 14em;
 }
 
+/* …AND KEEPS ITS PLACE THERE (RecallPanel, and RecallIdle with nobody picked): one height whoever it is about, the
+   height of a card with no history at stock text, so the list under it never moves when it fills or empties. It once
+   took room only with a station, and a double-click begun just after worked the station that had slid under the
+   pointer. The height is the BASIS, never the content's: what the card holds beyond it scrolls inside it (and its ⤢
+   opens the whole card). It grows only into room its widget frame already has, a cell of its own, which it fills.
+   The one-line card is not held by this: the line is one height already. */
+.cockpit-recall-hold {
+  flex: 1 0 6.4em;
+  min-height: 0;
+  max-height: none;
+  margin-top: 0;
+}
+
 /* FT'S STOCK RAIL WITH THE RECENT CONTACTS PANE AT ITS FOOT. Ticking the pane keeps FT's stock layout:
    Classic's Rx/Tx column, its Tx1–Tx6 machine and the divider between them are exactly as unticked. The
    pane is its own height (fit="content"), and the stock rail's feeds (Classic's Stations, Roster's Band

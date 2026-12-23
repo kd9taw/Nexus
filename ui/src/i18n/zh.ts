@@ -2873,6 +2873,8 @@ export const ZH: PartialCatalog = {
   "recall.full.open": "打开 {{call}} 的完整卡片",
   "recall.full.aria": "{{call}}：完整卡片",
   "recall.full.close": "关闭完整卡片",
+  "recall.idle.picked": "未选择台站。点击一个台站或一条解码，即可查看对方是谁。",
+  "recall.idle.typed": "还没有台站。在日志输入框中输入呼号，即可查看对方是谁。",
   "recall.grid.map.title": "在 OpenStreetMap 上打开 {{grid}}（浏览器）",
   "recall.grid.map.error": "无法在 OpenStreetMap 上打开 {{grid}}",
   "recall.where.empty": "按 Tab 或 Lookup 查姓名 / QTH",
