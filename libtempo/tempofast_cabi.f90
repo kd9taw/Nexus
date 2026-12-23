@@ -48,14 +48,16 @@ module tempofast_cabi
   ! ------------------------------------------------------------------------
   ! Interop result struct for the DX1 full-passband decoder (dx1_decode_band).
   ! Layout MUST match dx1_decode_t in libtempo.h:
-  !   offset 0  float freq;  4 float sync;  8 int snr;  12 char message[38];
-  !   total 52 bytes, 4-byte aligned (2-byte tail pad after message[38]).
-  ! (DX1 has no dt/AP/RV, so the struct is leaner than ft1_decode_t.)
+  !   offset 0  float freq;  4 float sync;  8 int snr;  12 float dt;
+  !   16 char message[38];
+  !   total 56 bytes, 4-byte aligned (2-byte tail pad after message[38]).
+  ! (DX1 has no AP/RV, so the struct is leaner than ft1_decode_t.)
   ! ------------------------------------------------------------------------
   type, bind(C) :: dx1_decode_t
      real(c_float)         :: freq         ! resolved carrier, Hz
      real(c_float)         :: sync         ! chirp sync metric
      integer(c_int)        :: snr          ! SNR estimate, dB (rounded)
+     real(c_float)         :: dt           ! start of the over, s after wave(1)
      character(kind=c_char):: message(38)  ! NUL-terminated decoded text
   end type dx1_decode_t
 
@@ -556,7 +558,7 @@ contains
 
     integer, parameter :: CAP = 64
     character(len=37) :: msgs(CAP)
-    real    :: freqs(CAP), snrs(CAP), syncs(CAP)
+    real    :: freqs(CAP), snrs(CAP), syncs(CAP), dts(CAP)
     integer :: nd, idt_lo, idt_hi, i, k, ncopy, lim
 
     ndec = 0
@@ -567,7 +569,7 @@ contains
     idt_hi = nwave - DX1_NFRAME + 1
 
     call dx1_decode_all(wave, nwave, f_lo, f_hi, fsample, idt_lo, idt_hi, &
-                        lim, msgs, freqs, snrs, syncs, nd)
+                        lim, msgs, freqs, snrs, syncs, dts, nd)
     if (nd < 0)   nd = 0
     if (nd > lim) nd = lim
 
@@ -575,6 +577,7 @@ contains
        out(i)%freq = freqs(i)
        out(i)%sync = syncs(i)
        out(i)%snr  = nint(snrs(i))
+       out(i)%dt   = dts(i)
        do k = 1, 38
           out(i)%message(k) = c_null_char
        end do
