@@ -1120,6 +1120,13 @@ fn a_cut_between_a_change_and_its_note_in_log_adi_is_never_gone_by() {
         !starts_by_itself(),
         "the older file beside the same database"
     );
+    // A contact logged on another computer, and only the first part of it has come.
+    let theirs = adif("K9OTHER", "050505");
+    let with = |part: &str| [&whole, part.as_bytes()].concat();
+    std::fs::write(&file, with(&theirs[..20])).unwrap();
+    assert!(!starts_by_itself(), "a part of a contact at the end");
+    std::fs::write(&file, with(&theirs)).unwrap();
+    assert!(starts_by_itself(), "all of it");
     std::fs::write(&file, &whole).unwrap();
 
     let e = Arc::clone(&s.e);
@@ -1280,6 +1287,25 @@ fn a_log_that_shares_some_contacts_does_not_start_nexus() {
     assert_eq!(comes_to(&mut watch()).0, Look::Back, "control");
     put(&other, &at);
     assert_eq!(comes_to(&mut watch()).0, Look::Now(Some(Why::NotWhole)));
+}
+
+/// ⛔ One page of the database that has not come yet, whichever it is: a sync may bring them in any
+/// order, and the contacts can be read without most of them.
+#[test]
+fn a_log_with_any_page_missing_does_not_start_nexus() {
+    let at = station_that_ran();
+    let db = database_path(&at.join(LOG_FILE_NAME));
+    let whole = std::fs::read(&db).unwrap();
+    let page = usize::from(u16::from_be_bytes([whole[16], whole[17]]));
+    assert!(starts_by_itself(), "control");
+    for (n, missing) in (0..whole.len()).step_by(page).enumerate() {
+        let mut part = whole.clone();
+        part[missing..missing + page].fill(0);
+        std::fs::write(&db, &part).unwrap();
+        assert!(!starts_by_itself(), "page {} of {}", n + 1, whole.len() / page);
+    }
+    std::fs::write(&db, &whole).unwrap();
+    assert!(starts_by_itself(), "all of it");
 }
 
 /// A log that could not be read at its look is read again at the next, though nothing in the
