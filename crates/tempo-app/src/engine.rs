@@ -4439,6 +4439,25 @@ pub struct LogQsoPress {
     pub already_waiting: bool,
 }
 
+/// The held contacts' journal as one command left it ([`Engine::held_contacts_written`]).
+#[derive(Debug)]
+pub struct HeldContactsWritten {
+    path: Option<PathBuf>,
+    written: tempo_core::journal::JournalMark,
+}
+
+impl HeldContactsWritten {
+    /// Wait for the disk, and say whether it holds the journal: not when its write failed, nor
+    /// when the file is one this run neither reads nor writes over
+    /// ([`tempo_core::keep_aside::refuses`]). ⚠️ Never holding the Engine lock.
+    pub fn landed(&self) -> bool {
+        self.written.wait();
+        self.path
+            .as_ref()
+            .is_none_or(|path| !tempo_core::keep_aside::refuses(path) && self.written.landed(path))
+    }
+}
+
 /// Is the contact with `station` COMPLETE, by the rule the auto-log has always used? The responder
 /// at Done with a report exchanged (or none possible, the i3=4 pairs), and the initiator at
 /// Confirming once its RR73 has gone on the air. `report_sent` is the report we sent
@@ -18618,6 +18637,8 @@ impl Engine {
         let Some(path) = &self.station.pending_qso_path else {
             return;
         };
+        let changes = &self.station.held_changes;
+        changes.set(changes.get() + 1);
         // A journal this run could not read and could not move aside holds contacts: it is
         // neither written over nor removed (the screen says so — `restore_pending_qso_journal`).
         if tempo_core::keep_aside::refuses(path) {
@@ -18642,6 +18663,21 @@ impl Engine {
             text.into_bytes(),
             "tempo: failed to journal the pending QSO",
         );
+    }
+
+    /// How many times the held contacts changed what their journal must hold: a command that
+    /// moved it has their journal to answer for ([`Self::held_contacts_written`]).
+    pub fn held_changes(&self) -> u64 {
+        self.station.held_changes.get()
+    }
+
+    /// The held contacts' journal as it is handed over now, to ask, with the Engine lock released,
+    /// whether it reached the disk ([`HeldContactsWritten::landed`]).
+    pub fn held_contacts_written(&self) -> HeldContactsWritten {
+        HeldContactsWritten {
+            path: self.station.pending_qso_path.clone(),
+            written: self.journal_mark(),
+        }
     }
 
     /// Restore a QSO left in the prompt-to-log popup by a previous session (crash, power

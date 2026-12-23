@@ -2931,6 +2931,9 @@ pub struct StationCore {
     pub(crate) fd_log_path: Option<PathBuf>,
     /// Durable journal for the single QSO held by the prompt-to-log popup.
     pub(crate) pending_qso_path: Option<PathBuf>,
+    /// How many times the held contacts changed what [`Self::pending_qso_path`] must hold
+    /// ([`Engine::held_contacts_written`](crate::engine::Engine::held_contacts_written)).
+    pub(crate) held_changes: std::cell::Cell<u64>,
     /// Journal path for the store-and-forward outbound queue (pending_msgs.json) —
     /// written on every queue mutation so held Tempo messages survive a restart.
     pub(crate) pending_msgs_path: Option<PathBuf>,
@@ -3199,6 +3202,7 @@ impl StationCore {
             log_path: None,
             fd_log_path: None,
             pending_qso_path: None,
+            held_changes: std::cell::Cell::new(0),
             pending_msgs_path: None,
             journals: Default::default(),
             dxcc_resolve: None,
