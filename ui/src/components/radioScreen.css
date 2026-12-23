@@ -1196,16 +1196,17 @@ button.rw-band {
 }
 
 /* ONE ROW (`data-one-row`: a laptop-wide window, the scope's set-once controls behind its ⚙). What can shorten gives
-   way before the row wraps: each such item asks for a short length and grows to its words where there is room. They
-   are the title, the hints and the way to an Icom's own scope (each whole on hover), and on CW the zero beat's name
-   (its lamp, needle and reading keep their size: 17em is the longest reading's) and the word before the palette, whose
-   select carries the name itself. No reading shortens, and no control but the palette's select. A frame too narrow for
-   even that still wraps, so nothing is ever out of reach. */
+   way before the row wraps: each such item asks for a short length (the title for none: the marks on the closed ⚙ need
+   that room) and grows to its words where there is room. They are the title, the hints and the way to an Icom's own
+   scope (each whole on hover), and on CW the zero beat's name (its lamp, needle and reading keep their size: 17em is
+   the longest reading's) and the word before the palette, whose select carries the name itself. No reading shortens,
+   and no control but the palette's select. A frame too narrow for even that still wraps, so nothing is ever out of
+   reach. */
 .radio-scope-cell .ph-scope-head[data-one-row] {
   margin-bottom: 2px;
 }
 .radio-scope-cell .ph-scope-head[data-one-row] > .ph-scope-title {
-  flex: 99 1 3em;
+  flex: 99 1 0;
   max-width: max-content;
 }
 /* The row's free room is for the words: the title's first, then a hint's. The RF / Audio buttons take only their own. */

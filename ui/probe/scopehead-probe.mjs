@@ -26,7 +26,8 @@
 //   (e) WHAT STAYS IS IN THE ROW: Phone's nine span buttons, CW's zero beat and S reading, and its audio view's HiDef;
 //   (f) NOTHING IS LOST, BY KEYBOARD: Enter on the ⚙ opens it, Tab from there reaches all of G, Z, 3-D, pause and the
 //       scroll direction, the badge and the ▲dB readout are drawn, and TX On, Tune and Stop TX keep their boxes;
-//   (g) A CHANGED ONE SHOWS on the closed ⚙: paused, the 3-D view and scrolling up, still in one row.
+//   (g) A CHANGED ONE SHOWS on the closed ⚙: paused, the 3-D view, scrolling up, G and Z, still in one row with all five.
+//       (The pause mark is 5 px wide in one machine's fonts and 14 in another's, which draws it from its emoji font.)
 // The rows carry what may stand in them at worst: the widest S reading, the hints that the radio's scope is slow and
 // sweeps part of the band, CW's filter note and the way to an Icom's own scope.
 //
@@ -303,12 +304,16 @@ for (const locale of LOCALES) for (const row of ROWS) jobs.push(async () => {
     const after = await p.evaluate('window.__sh.strip()')
     if (after !== strip) red(`${tag}: opening the ⚙ moved TX On · Tune · Stop TX: ${strip} -> ${after}`)
     // (g) changed, then closed.
-    await p.evaluate('(() => { for (const b of window.__sh.setOnce().filter((e) => e.tagName === "BUTTON")) b.click(); return 1 })()')
+    await p.evaluate(`(() => {
+      const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set
+      for (const e of window.__sh.setOnce()) if (e.tagName === 'BUTTON') e.click(); else { set.call(e, '0.5'); e.dispatchEvent(new Event('input', { bubbles: true })) }
+      return 1
+    })()`)
     await sleep(300)
     await p.evaluate('(() => { window.__sh.gear().click(); return 1 })()')
     await sleep(500)
     const r2 = await p.evaluate('window.__sh.row()'), m2 = await p.evaluate('window.__sh.measure()')
-    if (r2.mark !== '⏸◭↑') red(`${tag}: paused, in 3-D and scrolling up, the closed ⚙ shows "${r2.mark}"`)
+    if (r2.mark !== '⏸◭↑GZ') red(`${tag}: paused, in 3-D, scrolling up, G and Z moved, the closed ⚙ shows "${r2.mark}"`)
     for (const x of rowReds(m2, r2, row)) red(`${tag}, marked: ${x}`)
   } finally { await p.close() }
 })
