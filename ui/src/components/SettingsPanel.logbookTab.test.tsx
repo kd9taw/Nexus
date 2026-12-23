@@ -8,6 +8,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor, within } from '@testing-library/react'
 import { SettingsPanel } from './SettingsPanel'
+import { openService } from './serviceLine.testkit'
 import type { FeaturesApi } from '../useFeatures'
 import defaultSettings from './__fixtures__/defaultSettings.json'
 import { CALL_CARD_HOVER_KEY } from '../features/callCardHover'
@@ -135,6 +136,8 @@ describe('Settings ▸ Logbook', () => {
     await openTab('Services')
     for (const id of MOVED) expect(document.getElementById(`settings-${id}`), id).toBeNull()
     const conf = section('confirmations')
+    await openService('LoTW')
+    await openService('QRZ')
     expect(conf.getByRole('textbox', { name: /^LoTW username/ })).toBeTruthy()
     expect(conf.getByRole('switch', { name: /Auto-upload QSOs to QRZ/ })).toBeTruthy()
     expect(conf.getByPlaceholderText('from your QRZ logbook settings page')).toBeTruthy()

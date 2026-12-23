@@ -12,6 +12,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor, within, type ByRoleMatcher } from '@testing-library/react'
 import { SettingsPanel } from './SettingsPanel'
+import { openService } from './serviceLine.testkit'
+import { EN } from '../i18n/en'
 import { SETTINGS_SECTIONS, SETTINGS_TABS } from '../settings/registry'
 import type { FeaturesApi } from '../useFeatures'
 import type { Settings } from '../types'
@@ -165,6 +167,7 @@ const loaded = () => screen.findAllByDisplayValue('KD9TAW')
 /** The operator's own edit, on a tab with no radio in it: QRZ auto-upload on. */
 async function turnOnQrzUpload() {
   fireEvent.click(screen.getByRole('tab', { name: 'Services' }))
+  await openService('QRZ')
   fireEvent.click(await screen.findByRole('switch', { name: /Auto-upload QSOs to QRZ/ }))
 }
 
@@ -192,12 +195,14 @@ const saves: [string, () => Promise<void>][] = [
   ['Download confirmations (LoTW)', async () => {
     await turnOnQrzUpload()
     const writes = api.get('setSettings').mock.calls.length
+    await openService('LoTW')
     fireEvent.click(await screen.findByRole('button', { name: 'Download confirmations' }))
     await waitFor(() => expect(api.get('setSettings').mock.calls.length).toBe(writes + 1))
   }],
   ['Sync eQSL now', async () => {
     await turnOnQrzUpload()
     const writes = api.get('setSettings').mock.calls.length
+    await openService('eQSL')
     fireEvent.click(await screen.findByRole('button', { name: 'Sync eQSL now' }))
     await waitFor(() => expect(api.get('setSettings').mock.calls.length).toBe(writes + 1))
   }],
@@ -391,6 +396,12 @@ describe('an edit made in any section of Settings is saved', () => {
   const setIn = (id: string, role: ByRoleMatcher, name: string | RegExp, value: string) => async () => {
     fireEvent.change((await inSection(id)).getByRole(role, { name }), { target: { value } })
   }
+  /** A service on Settings ▸ Services: one line, opened first. */
+  const onLine = (id: string, name: string, edit: () => Promise<void>) => async () => {
+    await inSection(id)
+    await openService(name)
+    await edit()
+  }
   /** A group that renders its fields only once opened. */
   const opened = (id: string, edit: () => Promise<void>) => async () => {
     fireEvent.click((await inSection(id)).getByRole('button', { expanded: false }))
@@ -466,15 +477,15 @@ describe('an edit made in any section of Settings is saved', () => {
     { section: 'logbook-history', ...field('historySnapshotDays', 90, 30, 45), edit: setIn('logbook-history', 'spinbutton', /^Keep deleted contacts/, '45') },
     { section: 'callbook', ...field('callbookCacheDays', 30, 60, 14), edit: setIn('callbook', 'spinbutton', /^Keep answers for/, '14') },
     { section: 'connections-b4', ...field('b4MatchMode', false, false, true), edit: clickIn('connections-b4', 'switch', /^Match mode too/) },
-    { section: 'integrations-feeds', ...field('wsjtxUdp', false, false, true), edit: clickIn('integrations-feeds', 'switch', /^WSJT-X UDP API/) },
+    { section: 'integrations-feeds', ...field('wsjtxUdp', false, false, true), edit: onLine('integrations-feeds', 'WSJT-X', clickIn('integrations-feeds', 'switch', /^WSJT-X UDP API/)) },
     { section: 'antenna-gain', ...field('antTxGainDbi', 0, 3, 6), edit: opened('antenna-gain', setIn('antenna-gain', 'spinbutton', 'TX antenna gain (dBi)', '6')) },
-    { section: 'dxkeeper', ...field('dxkeeperHost', '', '10.0.0.2', '10.0.0.9'), edit: setIn('dxkeeper', 'textbox', /^DXKeeper host/, '10.0.0.9') },
-    { section: 'adif-tcp', ...field('adifTcpHost', '', '10.0.0.2', '10.0.0.9'), edit: setIn('adif-tcp', 'textbox', /^Logger host/, '10.0.0.9') },
-    { section: 'n3fjp', ...field('n3fjpHost', '', '10.0.0.2', '10.0.0.9'), edit: setIn('n3fjp', 'textbox', /^N3FJP host/, '10.0.0.9') },
+    { section: 'dxkeeper', ...field('dxkeeperHost', '', '10.0.0.2', '10.0.0.9'), edit: onLine('dxkeeper', 'DXKeeper (DXLab Suite)', setIn('dxkeeper', 'textbox', /^DXKeeper host/, '10.0.0.9')) },
+    { section: 'adif-tcp', ...field('adifTcpHost', '', '10.0.0.2', '10.0.0.9'), edit: onLine('adif-tcp', EN['settings.adifTcp.legend'], setIn('adif-tcp', 'textbox', /^Logger host/, '10.0.0.9')) },
+    { section: 'n3fjp', ...field('n3fjpHost', '', '10.0.0.2', '10.0.0.9'), edit: onLine('n3fjp', EN['settings.n3fjp.legend'], setIn('n3fjp', 'textbox', /^N3FJP host/, '10.0.0.9')) },
     { section: 'open-spotting-network', ...field('osn', { takePart: false, showScores: false }, { takePart: false, showScores: false }, { takePart: true, showScores: false, consented: true, figures: true, sendHeard: true }), edit: clickIn('open-spotting-network', 'switch', 'Share how my calls end') },
-    { section: 'n1mm', ...field('n1mmAddr', '', '10.0.0.2:12060', '10.0.0.9:12060'), edit: setIn('n1mm', 'textbox', /^N1MM contact broadcast address/, '10.0.0.9:12060') },
+    { section: 'n1mm', ...field('n1mmAddr', '', '10.0.0.2:12060', '10.0.0.9:12060'), edit: onLine('n1mm', EN['settings.n1mm.legend'], setIn('n1mm', 'textbox', /^N1MM contact broadcast address/, '10.0.0.9:12060')) },
     { section: 'lotw-users', ...field('lotwMaxAgeDays', 365, 90, 180), edit: setIn('lotw-users', 'spinbutton', /^Count as a LoTW user/, '180') },
-    { section: 'confirmations', ...field('lotwUsername', 'KD9TAW', 'KD9TAW/P', 'KD9TAW/M'), edit: setIn('confirmations', 'textbox', /^LoTW username/, 'KD9TAW/M') },
+    { section: 'confirmations', ...field('lotwUsername', 'KD9TAW', 'KD9TAW/P', 'KD9TAW/M'), edit: onLine('confirmations', 'LoTW', setIn('confirmations', 'textbox', /^LoTW username/, 'KD9TAW/M')) },
     { section: 'contest-pick', ...field('fdEvent', 'arrlfd', 'wfd', 'ohqp'), edit: async () => {
       await inSection('contest-pick')
       pickContest('Ohio QSO Party')
@@ -625,6 +636,7 @@ describe("a radio's settings changed elsewhere survive a save of the form", () =
       applyToRadio(0, { txLevel: 0.5, audioOut: 'out-setup' })
       await turnOnQrzUpload()
       const writes = api.get('setSettings').mock.calls.length
+      await openService(button === 'Sync eQSL now' ? 'eQSL' : 'LoTW')
       fireEvent.click(await screen.findByRole('button', { name: button }))
       await waitFor(() => expect(api.get('setSettings').mock.calls.length).toBe(writes + 1))
       expect(station.qrzLogbookUpload).toBe(true)

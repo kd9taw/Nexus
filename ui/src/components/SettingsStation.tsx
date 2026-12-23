@@ -20,6 +20,7 @@ import { FrequencyControl } from './FrequencyControl'
 import { StationProfiles } from './StationProfiles'
 import { drivesAnotherStation } from '../features/durableStore'
 import { SettingsMyBands } from './SettingsMyBands'
+import { Help, SettingsField } from './SettingsHelp'
 
 type FieldKey = keyof Settings
 
@@ -121,7 +122,7 @@ export function SettingsStation({ readOnly=false, form, error, bandPlan, onUpdat
           const invalid = f.key === 'mycall' && !String(value).trim()
           const waits = f.key === 'mycall' && !!callWaits
           return (
-            <label className="settings-field" key={f.key}>
+            <SettingsField key={f.key}>
               <span className="settings-label">{t(f.labelKey)}</span>
               <input
                 className={`settings-input${invalid && error ? ' invalid' : ''}`}
@@ -134,12 +135,12 @@ export function SettingsStation({ readOnly=false, form, error, bandPlan, onUpdat
                 autoComplete="off"
                 spellCheck={false}
               />
-              <span className="settings-hint">{t(f.hintKey)}</span>
+              <Help k={f.hintKey} />
               {/* From afar, a field the station keeps as it has it: the call, while the station has
                   "My station" profiles (`stationOnlySettings`). */}
               {setAtStation?.(f.key)}
               {waits && <span className="settings-hint" data-call-waits>{t('settings.station.callWaits')}</span>}
-            </label>
+            </SettingsField>
           )
         })}
         <label className="settings-field">
@@ -162,7 +163,7 @@ export function SettingsStation({ readOnly=false, form, error, bandPlan, onUpdat
             not on Save. "Not set" is offered only while it is: an existing station that updated
             has never been asked, and nothing changes until it picks one. */}
         {onSetExperience && (
-          <label className="settings-field">
+          <SettingsField>
             <span className="settings-label">{t('settings.station.experience.label')}</span>
             <select
               aria-label={t('settings.station.experience.label')}
@@ -181,8 +182,8 @@ export function SettingsStation({ readOnly=false, form, error, bandPlan, onUpdat
                 </option>
               ))}
             </select>
-            <span className="settings-hint">{t('settings.station.experience.hint')}</span>
-          </label>
+            <Help k="settings.station.experience.hint" />
+          </SettingsField>
         )}
       </div>
       </fieldset>
@@ -200,7 +201,7 @@ export function SettingsStation({ readOnly=false, form, error, bandPlan, onUpdat
           this section on the Remote writable allow-list: inside either group it would be dead
           however `unitsLocked` read. */}
       <div className="settings-grid settings-grid--lone">
-        <div className="settings-field">
+        <SettingsField as="div">
           <label className="settings-label" htmlFor="units">
             {t('settings.digital.units.label')}
           </label>
@@ -215,8 +216,8 @@ export function SettingsStation({ readOnly=false, form, error, bandPlan, onUpdat
             <option value="metric">{t('settings.digital.units.metric')}</option>
             <option value="imperial">{t('settings.digital.units.imperial')}</option>
           </select>
-          <span className="settings-hint">{t('settings.digital.units.hint')}</span>
-        </div>
+          <Help k="settings.digital.units.hint" />
+        </SettingsField>
       </div>
       {/* #588: "my bands". Saved on change by its own writer (SettingsMyBands.tsx), the one the
           band's right-click menu uses, so it sits outside the form's disabled groups and takes
@@ -234,7 +235,7 @@ export function SettingsStation({ readOnly=false, form, error, bandPlan, onUpdat
           variant="full"
           onSet={onSetFreq}
         />
-        <span className="settings-hint">{t('settings.station.frequency.hint')}</span>
+        <Help k="settings.station.frequency.hint" />
       </div>
       </fieldset>
     </fieldset>

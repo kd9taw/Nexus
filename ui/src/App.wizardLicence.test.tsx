@@ -205,7 +205,7 @@ async function openRerun(from: 'radio' | 'app') {
   const gear = rail.queryByRole('button', { name: EN['nav.settings.label'] })
   if (gear && gear.getAttribute('aria-current') !== 'page') fireEvent.click(gear)
   fireEvent.click(await screen.findByRole('tab', { name: EN[`settings.tabs.${from}`] }))
-  const name = from === 'radio' ? /Re-run setup wizard/ : EN['settings.features.rerunWizard']
+  const name = from === 'radio' ? /^Re-run setup wizard/ : EN['settings.features.rerunWizard']
   fireEvent.click(await screen.findByRole('button', { name }))
   await screen.findByRole('heading', { name: EN['setup.station.title'] })
 }

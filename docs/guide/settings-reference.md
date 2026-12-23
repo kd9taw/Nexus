@@ -13,6 +13,16 @@ Your callsign is required, but **Save is never greyed out**. Clicking it with an
 empty callsign takes you to the Station tab with a message saying so, rather than
 leaving a dead button with no reason and no fix.
 
+**Help is behind the ? beside each setting.** Press it (or move to it with Tab and
+press Space) to open the help for that setting, and again to close it. **Always
+show help**, a switch at the top of Settings on every tab, shows all of it at once,
+and Nexus remembers it. Some text never goes behind a ?: warnings about transmitting,
+anything that could harm the radio or lose data, what is sent to whom, where a
+password is kept, and why a control is off. For a service on the Services tab it
+shows once you open the service's line. The
+search box also looks inside the help: a result marked "In the help" opens that
+help and takes you to it.
+
 The tabs, in the order they appear:
 
 [Station](#station) · [Remote](#remote) · [Radio](#radio) ·
@@ -2307,6 +2317,14 @@ Where QSOs go and what feeds come in: the logbook services, the programs that lo
 through Nexus, and the spot and data feeds. It used to be called **Logging & Connectors**.
 Credentials live in the **OS keychain**, never on disk; a saved password or key isn't shown again after you click **Set**,
 and **Forget** removes it.
+
+Each logbook service, and each program Nexus sends contacts to, is **one line**: its
+name, a light and its state in words. Press the line to open its settings. Green
+means the last upload, lookup or connection worked, red that it failed, amber that
+it needs a look, and grey that it is off or has not been checked. The words also say
+when Cloudlog's address is plain http, where its API key travels unencrypted. A link or a search
+that leads to a service opens its line for you. With **Always show help** on, every
+line starts open.
 
 ### Connections
 

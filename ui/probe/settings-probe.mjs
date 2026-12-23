@@ -25,6 +25,10 @@
 //      and in German and Russian: every point of what is sent is in one column, and every switch of the section is
 //      under the last of them in that same column, never at the head of the next one with the points left behind. Its
 //      control: the box that keeps them together, dissolved, must be seen at 1920×1080.
+//   8. EVERY "?" CAN BE PRESSED. At 1366×768 in English and German and at 390×844, on every tab: each help button is at least 24×24
+//      px, is what a press at its middle meets, and stands on none of its setting's own controls; the first one of the
+//      tab shows its help when pressed. "Always show help" can be pressed there and in a 390 px wide window, and with
+//      it on no "?" and no shut help is left. Its control: a "?" with something laid over it must be seen.
 //
 // THE CONTROL, run every time: a planted 4000 px element in the scroller must read as a sideways scroll, and a
 // search for a section must be able to fail (a label nobody has finds no hit); if either cannot fail the probe says
@@ -280,6 +284,70 @@ try {
         await p.evaluate(`(() => { const s = document.createElement('style'); s.textContent = '.osn-choice{display:contents!important}'; document.head.appendChild(s); return 1 })()`)
         await sleep(600)
         if (!faults(await p.evaluate(CONSENT)).length) red('control: with the box that holds them dissolved, no switch was seen apart from the points, so none could be')
+      }
+      await p.close()
+    }
+  }
+
+  // 8. Every "?" can be pressed.
+  {
+    const ASKS = `(() => {
+      const out = { asks: 0, bad: [] }
+      const covered = (b) => { const r = b.getBoundingClientRect(); const e = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return !e || !b.contains(e) }
+      for (const b of document.querySelectorAll('.settings-panel .settings-help-btn')) {
+        if (!b.offsetWidth || b.closest('details:not([open])')) continue
+        out.asks++
+        b.scrollIntoView({ block: 'center' })
+        const r = b.getBoundingClientRect(), name = b.getAttribute('aria-label')
+        if (r.width < 24 || r.height < 24) out.bad.push(name + ' is ' + r.width + 'x' + r.height)
+        if (covered(b)) out.bad.push(name + ' is covered')
+        for (const c of b.closest('.settings-field')?.querySelectorAll('input, select, textarea, button') ?? []) {
+          if (c === b || !c.offsetWidth) continue
+          const q = c.getBoundingClientRect()
+          if (q.left < r.right - 4 && q.right > r.left + 4 && q.top < r.bottom - 5 && q.bottom > r.top + 5) { out.bad.push(name + ' stands on a control'); break }
+        }
+      }
+      return out
+    })()`
+    const ALWAYS = `(() => { const b = document.querySelector('.settings-help-always [role=switch]'); const r = b.getBoundingClientRect(); const e = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return r.left >= 0 && r.right <= innerWidth && !!e && b.contains(e) })()`
+    for (const locale of ['en', 'de']) {
+      const p = await openSettings(FLOOR, { 'nexus.locale': locale })
+      if (!p) continue
+      let asks = 0
+      for (const [i, tab] of reg.SETTINGS_TABS.entries()) {
+        await p.evaluate(`document.querySelectorAll('.settings-tabs [role=tab]')[${i}].click(); 1`)
+        await sleep(400)
+        const m = await p.evaluate(ASKS)
+        asks += m.asks
+        if (m.bad.length) red(`${tab.id} in ${locale}: ${m.bad.join('; ')}`)
+        const opened = m.asks === 0 || (await p.evaluate(`(async () => {
+          const b = [...document.querySelectorAll('.settings-panel .settings-help-btn')].find((x) => x.offsetWidth && !x.closest('details:not([open])'))
+          b.click(); await new Promise((r) => setTimeout(r, 100))
+          const ok = b.getAttribute('aria-expanded') === 'true' && b.getAttribute('aria-controls').split(' ').some((id) => document.getElementById(id)?.offsetHeight > 0)
+          b.click(); return ok
+        })()`))
+        if (!opened) red(`${tab.id} in ${locale}: a "?" pressed showed no help`)
+      }
+      if (asks < 100) red(`only ${asks} help buttons were found in ${locale}, so the checks above say little`)
+      if (!(await p.evaluate(ALWAYS))) red(`"Always show help" cannot be pressed at ${FLOOR.name} in ${locale}`)
+      await p.evaluate(`document.querySelector('.settings-help-always [role=switch]').click(); 1`)
+      await sleep(300)
+      if (await p.evaluate(`document.querySelectorAll('.settings-help-btn, .settings-scroll [data-help-name][hidden]').length`)) red(`with "Always show help" on, a help text is still shut in ${locale}`)
+      if (locale === 'en') {
+        await p.evaluate(`document.querySelector('.settings-help-always [role=switch]').click(); 1`)
+        await p.resize({ w: 390, h: 844, scale: 1 })
+        await sleep(600)
+        if (!(await p.evaluate(ALWAYS))) red('"Always show help" cannot be pressed in a 390 px wide window')
+        for (const [i, tab] of reg.SETTINGS_TABS.entries()) {
+          await p.evaluate(`document.querySelectorAll('.settings-tabs [role=tab]')[${i}].click(); 1`)
+          await sleep(400)
+          const m = await p.evaluate(ASKS)
+          if (m.bad.length) red(`${tab.id} in a 390 px wide window: ${m.bad.join('; ')}`)
+        }
+        await p.evaluate(`document.querySelectorAll('.settings-tabs [role=tab]')[0].click(); 1`)
+        await sleep(400)
+        await p.evaluate(`(() => { const f = document.querySelector('.settings-help-btn').parentElement; const d = document.createElement('div'); d.style.cssText = 'position:absolute;inset:0;z-index:9'; f.appendChild(d); return 1 })()`)
+        if (!(await p.evaluate(ASKS)).bad.some((x) => x.endsWith('covered'))) red('control: a "?" with a sheet laid over it was not seen')
       }
       await p.close()
     }

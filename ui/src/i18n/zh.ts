@@ -26,6 +26,20 @@
 import type { PartialCatalog } from './index'
 
 export const ZH: PartialCatalog = {
+  'settings.help.word': '帮助',
+  'settings.help.for': '帮助：{{name}}',
+  'settings.help.about': '说明',
+  'settings.help.always.label': '始终显示帮助',
+  'settings.help.always.title': '在设置的每一页显示全部帮助文字。关闭时，每条帮助都在各自的 ? 按钮后面。警告始终显示；某项服务的警告在展开该行后显示。',
+  'settings.search.inHelp': '帮助中：{{text}}',
+  'settings.serviceLine.aria': '{{name}}：{{state}}',
+  'settings.serviceLine.off': '关闭',
+  'settings.serviceLine.unchecked': '已开启，未检查',
+  'settings.serviceLine.answers': '已连接',
+  'settings.serviceLine.silent': '无应答',
+  'settings.serviceLine.unknown': '尚不清楚',
+  'settings.serviceLine.othersTransmit': '已开启，其他电脑可以发射',
+  'settings.serviceLine.plainHttp': 'http：密钥未加密',
   "settings.station.legend": "操作员与电台",
   "settings.station.callsign.label": "呼号",
   "settings.station.callsign.hint": "本台呼号（必填）。",

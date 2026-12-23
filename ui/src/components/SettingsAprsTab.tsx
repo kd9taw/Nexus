@@ -12,6 +12,7 @@ import type { FieldKey } from './settingsPanelShared'
 // The APRS channel list and the grid→channel derivation, shared with the APRS cockpit so the
 // picker's options and the derived default can never name different numbers.
 import { APRS_FREQS, BEACON_SYMBOLS, NORTH_AMERICA, aprsChannelForGrid } from '../aprsBeacon'
+import { Help, SettingsField } from './SettingsHelp'
 
 /** The APRS SSID conventions (APRS spec appendix / the de-facto community list). Not enforced
  *  anywhere — an SSID is free-form 0..15 — but naming them is the difference between a number
@@ -102,7 +103,7 @@ export function SettingsAprsTab({
             <div className="settings-featgroup">
               <span className="settings-featgroup-title">{t('settings.aprs.rf.title')}</span>
               <div className="settings-grid">
-                <label className="settings-field">
+                <SettingsField>
                   <span className="settings-label">{t('settings.aprs.channel.label')}</span>
                   <select
                     className="settings-input"
@@ -138,12 +139,10 @@ export function SettingsAprsTab({
                         </option>
                       )}
                   </select>
-                  <span className="settings-hint">
-                    <T k="settings.aprs.channel.hint" tags={{ b: <strong /> }} />
-                  </span>
-                </label>
+                  <Help k="settings.aprs.channel.hint" tags={{ b: <strong /> }} />
+                </SettingsField>
 
-                <label className="settings-field">
+                <SettingsField>
                   <span className="settings-label">{t('settings.aprs.symbol.label')}</span>
                   <select
                     className="settings-input"
@@ -160,8 +159,8 @@ export function SettingsAprsTab({
                       </option>
                     ))}
                   </select>
-                  <span className="settings-hint">{t('settings.aprs.symbol.hint')}</span>
-                </label>
+                  <Help k="settings.aprs.symbol.hint" />
+                </SettingsField>
 
                 <label className="settings-field">
                   <span className="settings-label">{t('settings.aprs.comment.label')}</span>
@@ -176,7 +175,7 @@ export function SettingsAprsTab({
                   <span className="settings-hint">{t('settings.aprs.comment.hint')}</span>
                 </label>
 
-                <label className="settings-field">
+                <SettingsField>
                   <span className="settings-label">{t('settings.aprs.path.label')}</span>
                   <ListInput
                     className="settings-input"
@@ -193,16 +192,16 @@ export function SettingsAprsTab({
                     autoComplete="off"
                     spellCheck={false}
                   />
-                  <span className="settings-hint">
+                  <Help k="settings.aprs.path.hint">
                     <T
                       k="settings.aprs.path.hint"
                       tags={{ code: <code /> }}
                       vals={{ path: APRS_EXAMPLES.path }}
                     />
-                  </span>
-                </label>
+                  </Help>
+                </SettingsField>
 
-                <label className="settings-field">
+                <SettingsField>
                   <span className="settings-label">{t('settings.aprs.ssid.label')}</span>
                   <select
                     className="settings-input"
@@ -219,20 +218,20 @@ export function SettingsAprsTab({
                       </option>
                     ))}
                   </select>
-                  <span className="settings-hint">
+                  <Help k="settings.aprs.ssid.hint">
                     <T
                       k="settings.aprs.ssid.hint"
                       tags={{ b: <strong />, code: <code /> }}
                       vals={{ example: APRS_EXAMPLES.ssid }}
                     />
-                  </span>
-                </label>
+                  </Help>
+                </SettingsField>
               </div>
             </div>
             <div className="settings-featgroup">
               <span className="settings-featgroup-title">{t('settings.aprs.is.title')}</span>
               <div className="settings-grid">
-                <div className="settings-field">
+                <SettingsField as="div">
                   <label className="settings-toggle">
                     <span className="settings-label">{t('settings.aprs.is.enabled.label')}</span>
                     <button
@@ -245,10 +244,10 @@ export function SettingsAprsTab({
                       <span className="toggle-knob" />
                     </button>
                   </label>
-                  <span className="settings-hint">{t('settings.aprs.is.enabled.hint')}</span>
-                </div>
+                  <Help k="settings.aprs.is.enabled.hint" />
+                </SettingsField>
 
-                <label className="settings-field">
+                <SettingsField>
                   <span className="settings-label">{t('settings.aprs.is.host.label')}</span>
                   <input
                     className="settings-input"
@@ -258,16 +257,16 @@ export function SettingsAprsTab({
                     spellCheck={false}
                     disabled={!form.aprsIsEnabled}
                   />
-                  <span className="settings-hint">
+                  <Help k="settings.aprs.is.host.hint">
                     <T
                       k="settings.aprs.is.host.hint"
                       tags={{ code: <code /> }}
                       vals={{ host: APRS_EXAMPLES.isHost }}
                     />
-                  </span>
-                </label>
+                  </Help>
+                </SettingsField>
 
-                <label className="settings-field">
+                <SettingsField>
                   <span className="settings-label">{t('settings.aprs.is.port.label')}</span>
                   <input
                     className="settings-input"
@@ -278,10 +277,10 @@ export function SettingsAprsTab({
                     onChange={(e) => updateNum('aprsIsPort', Number(e.target.value))}
                     disabled={!form.aprsIsEnabled}
                   />
-                  <span className="settings-hint">{t('settings.aprs.is.port.hint')}</span>
-                </label>
+                  <Help k="settings.aprs.is.port.hint" />
+                </SettingsField>
 
-                <label className="settings-field">
+                <SettingsField>
                   <span className="settings-label">{t('settings.aprs.is.radius.label')}</span>
                   <input
                     className="settings-input"
@@ -292,10 +291,10 @@ export function SettingsAprsTab({
                     onChange={(e) => updateNum('aprsIsRadiusKm', Number(e.target.value))}
                     disabled={!form.aprsIsEnabled}
                   />
-                  <span className="settings-hint">{t('settings.aprs.is.radius.hint')}</span>
-                </label>
+                  <Help k="settings.aprs.is.radius.hint" />
+                </SettingsField>
 
-                <label className="settings-field">
+                <SettingsField>
                   <span className="settings-label">{t('settings.aprs.is.watchCalls.label')}</span>
                   <ListInput
                     className="settings-input"
@@ -311,10 +310,10 @@ export function SettingsAprsTab({
                     spellCheck={false}
                     disabled={!form.aprsIsEnabled}
                   />
-                  <span className="settings-hint">{t('settings.aprs.is.watchCalls.hint')}</span>
-                </label>
+                  <Help k="settings.aprs.is.watchCalls.hint" />
+                </SettingsField>
 
-                <div className="settings-field">
+                <SettingsField as="div">
                   <label className="settings-toggle">
                     <span className="settings-label">{t('settings.aprs.is.weather.label')}</span>
                     <button
@@ -328,10 +327,10 @@ export function SettingsAprsTab({
                       <span className="toggle-knob" />
                     </button>
                   </label>
-                  <span className="settings-hint">{t('settings.aprs.is.weather.hint')}</span>
-                </div>
+                  <Help k="settings.aprs.is.weather.hint" />
+                </SettingsField>
 
-                <div className="settings-field">
+                <SettingsField as="div">
                   <label className="settings-toggle">
                     <span className="settings-label">{t('settings.aprs.is.objects.label')}</span>
                     <button
@@ -345,10 +344,10 @@ export function SettingsAprsTab({
                       <span className="toggle-knob" />
                     </button>
                   </label>
-                  <span className="settings-hint">{t('settings.aprs.is.objects.hint')}</span>
-                </div>
+                  <Help k="settings.aprs.is.objects.hint" />
+                </SettingsField>
 
-                <div className="settings-field">
+                <SettingsField as="div">
                   <label className="settings-toggle">
                     <span className="settings-label">{t('settings.aprs.is.messages.label')}</span>
                     <button
@@ -362,10 +361,10 @@ export function SettingsAprsTab({
                       <span className="toggle-knob" />
                     </button>
                   </label>
-                  <span className="settings-hint">{t('settings.aprs.is.messages.hint')}</span>
-                </div>
+                  <Help k="settings.aprs.is.messages.hint" />
+                </SettingsField>
 
-                <label className="settings-field">
+                <SettingsField>
                   <span className="settings-label">{t('settings.aprs.stationTtl.label')}</span>
                   <input
                     className="settings-input"
@@ -375,8 +374,8 @@ export function SettingsAprsTab({
                     value={form.aprsStationTtlMin ?? 60}
                     onChange={(e) => updateNum('aprsStationTtlMin', Number(e.target.value))}
                   />
-                  <span className="settings-hint">{t('settings.aprs.stationTtl.hint')}</span>
-                </label>
+                  <Help k="settings.aprs.stationTtl.hint" />
+                </SettingsField>
 
                 <div className="settings-field">
                   <label className="settings-toggle">

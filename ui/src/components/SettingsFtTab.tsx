@@ -6,10 +6,10 @@
 import { confirmDialog } from '../confirm'
 import type { Settings } from '../types'
 import { t } from '../i18n'
-import { T } from '../i18n/T'
 import { ListInput } from './SettingsListInput'
 import { FREQ_BANDS } from './settingsPanelShared'
 import type { FieldKey } from './settingsPanelShared'
+import { Help, SettingsField } from './SettingsHelp'
 
 /** One operator override of the working-frequency table. */
 type WorkingFrequency = NonNullable<Settings['workingFrequencies']>[number]
@@ -91,7 +91,7 @@ export function SettingsQuickReplies({
           <fieldset className="settings-section" id="settings-quick-reply-macros" {...fold('quick-reply-macros')}>
             <legend>{t('settings.quickReply.legend')}</legend>
             <div className="settings-grid">
-              <label className="settings-field">
+              <SettingsField>
                 <span className="settings-label">{t('settings.quickReply.chat.label')}</span>
                 <ListInput disabled={locked('macros')}
                   className="settings-input"
@@ -101,9 +101,9 @@ export function SettingsQuickReplies({
                   autoComplete="off"
                   spellCheck={false}
                 />
-                <span className="settings-hint">{t('settings.quickReply.chat.hint')}</span>
-              </label>
-              <label className="settings-field">
+                <Help k="settings.quickReply.chat.hint" />
+              </SettingsField>
+              <SettingsField>
                 <span className="settings-label">{MACRO_SET_QSO}</span>
                 <ListInput disabled={locked('macros')}
                   className="settings-input"
@@ -113,9 +113,9 @@ export function SettingsQuickReplies({
                   autoComplete="off"
                   spellCheck={false}
                 />
-                <span className="settings-hint">{t('settings.quickReply.qso.hint')}</span>
-              </label>
-              <label className="settings-field">
+                <Help k="settings.quickReply.qso.hint" />
+              </SettingsField>
+              <SettingsField>
                 <span className="settings-label">{t('settings.quickReply.band.label')}</span>
                 <ListInput disabled={locked('macros')}
                   className="settings-input"
@@ -125,8 +125,8 @@ export function SettingsQuickReplies({
                   autoComplete="off"
                   spellCheck={false}
                 />
-                <span className="settings-hint">{t('settings.quickReply.band.hint')}</span>
-              </label>
+                <Help k="settings.quickReply.band.hint" />
+              </SettingsField>
             </div>
           </fieldset>
     </>
@@ -226,11 +226,9 @@ export function SettingsWorkingFrequencies({
           {/* ---- Frequencies (working-frequency table overrides) ---- */}
           <fieldset className="settings-section" id="settings-working-frequencies" {...fold('working-frequencies')}>
             <legend>{t('settings.workingFrequencies.legend')}</legend>
-            <p className="settings-note">
-              <T k="settings.workingFrequencies.note" tags={{ b: <strong /> }} />
-            </p>
+            <Help k="settings.workingFrequencies.note" tags={{ b: <strong /> }} note />
 
-            <div className="settings-field">
+            <SettingsField as="div">
               <span className="settings-label">
                 {t('settings.workingFrequencies.stock.label')}
               </span>
@@ -278,12 +276,10 @@ export function SettingsWorkingFrequencies({
                   )
                 })}
               </div>
-              <span className="settings-hint">
-                {t('settings.workingFrequencies.stock.hint')}
-              </span>
-            </div>
+              <Help k="settings.workingFrequencies.stock.hint" />
+            </SettingsField>
 
-            <div className="settings-field">
+            <SettingsField as="div">
               <span className="settings-label">
                 {t('settings.workingFrequencies.overrides.label')}
               </span>
@@ -374,10 +370,8 @@ export function SettingsWorkingFrequencies({
                   {t('settings.workingFrequencies.overrides.reset')}
                 </button>
               </div>
-              <span className="settings-hint">
-                {t('settings.workingFrequencies.overrides.hint')}
-              </span>
-            </div>
+              <Help k="settings.workingFrequencies.overrides.hint" />
+            </SettingsField>
           </fieldset>
     </>
   )

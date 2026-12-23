@@ -16,6 +16,7 @@ import type { FieldKey } from './settingsPanelShared'
 import { TciServerSettings } from './TciServerSettings'
 import { IS_WINDOWS } from '../platform'
 import { ampPortIsNetwork, joinAmpAddress, KPA_NET_PORT, splitAmpAddress } from '../settings/ampAddress'
+import { Help, SettingsField } from './SettingsHelp'
 
 /**
  * ⭐ THE SAME RULE, FOR ROTATORS — and the reason a quarter of the picker could not work.
@@ -269,7 +270,7 @@ export function SettingsRotatorAmpLimits({
           <>
           <fieldset className="settings-section" id="settings-rotator" {...fold('rotator')}>
             <legend>{t('settings.rotator.legend')}</legend>
-            <p className="settings-note">{t('settings.rotator.note')}</p>
+            <Help k="settings.rotator.note" note />
             <div className="settings-grid">
               {/* THE MODEL AND ITS PORT LIVE HERE NOW. They were inside Rig &amp; CAT, which
                   meant the one affordance the app has for a silent rotator — the cockpit's
@@ -278,7 +279,7 @@ export function SettingsRotatorAmpLimits({
                   landed on the pointing manners alone (rotor review 2026-08-18, findings
                   26/32/42/50). The registry says where a setting lives; this is where the
                   registry always said the rotator lived. */}
-              <div className="settings-field">
+              <SettingsField as="div">
                 <span className="settings-label">{t('settings.rotator.model.label')}</span>
                 {(() => {
                   const model = form.rotatorModel ?? 0
@@ -334,11 +335,11 @@ export function SettingsRotatorAmpLimits({
                     </>
                   )
                 })()}
-                <span className="settings-hint">{t('settings.rotator.model.hint')}</span>
-              </div>
+                <Help k="settings.rotator.model.hint" />
+              </SettingsField>
 
               {(form.rotatorModel ?? 0) > 1 && (
-                <div className="settings-field">
+                <SettingsField as="div">
                   <span className="settings-label">{t('settings.rotator.port.label')}</span>
                   <div className="settings-inline-pair">
                     <input
@@ -374,19 +375,17 @@ export function SettingsRotatorAmpLimits({
                     // and where Nexus listens for its replies.
                     if ((form.rotatorModel ?? 0) === PSTROTATOR.model) {
                       return (
-                        <span className="settings-hint">
-                          {t('settings.rotator.port.hint.pstRotator', {
+                        <Help k="settings.rotator.port.hint.pstRotator" vals={{
                             address: PSTROTATOR.address,
                             reply: PSTROTATOR.reply,
-                          })}
-                        </span>
+                          }} />
                       )
                     }
                     const only = ROT_FIXED_BAUD.get(form.rotatorModel ?? 0)
                     const set = form.rotatorBaud ?? 9600
                     if (only === undefined) {
                       return (
-                        <span className="settings-hint">{t('settings.rotator.baud.hint.any')}</span>
+                        <Help k="settings.rotator.baud.hint.any" />
                       )
                     }
                     // ⚠️ THE RATES GO IN AS ALREADY-FORMATTED STRINGS. `toLocaleString()` on a
@@ -411,10 +410,10 @@ export function SettingsRotatorAmpLimits({
                       </span>
                     )
                   })()}
-                </div>
+                </SettingsField>
               )}
 
-              <div className="settings-field">
+              <SettingsField as="div">
                 <span className="settings-label">{t('settings.rotator.external.label')}</span>
                 <input
                   className="settings-input"
@@ -426,10 +425,10 @@ export function SettingsRotatorAmpLimits({
                   spellCheck={false}
                   aria-label={t('settings.rotator.external.aria')}
                 />
-                <span className="settings-hint">{t('settings.rotator.external.hint')}</span>
-              </div>
+                <Help k="settings.rotator.external.hint" />
+              </SettingsField>
 
-              <div className="settings-field">
+              <SettingsField as="div">
                 <span className="settings-label">{t('settings.rotator.park.label')}</span>
                 <div className="settings-inline-pair">
                   <input
@@ -455,10 +454,10 @@ export function SettingsRotatorAmpLimits({
                     aria-label={t('settings.rotator.park.el.aria')}
                   />
                 </div>
-                <span className="settings-hint">{t('settings.rotator.park.hint')}</span>
-              </div>
+                <Help k="settings.rotator.park.hint" />
+              </SettingsField>
 
-              <div className="settings-field">
+              <SettingsField as="div">
                 <span className="settings-label">{t('settings.rotator.ready.label')}</span>
                 <div className="settings-inline-pair">
                   <input
@@ -484,8 +483,8 @@ export function SettingsRotatorAmpLimits({
                     aria-label={t('settings.rotator.ready.el.aria')}
                   />
                 </div>
-                <span className="settings-hint">{t('settings.rotator.ready.hint')}</span>
-              </div>
+                <Help k="settings.rotator.ready.hint" />
+              </SettingsField>
 
               <label className="settings-field">
                 <span className="settings-label">{t('settings.rotator.postPass.label')}</span>
@@ -504,7 +503,7 @@ export function SettingsRotatorAmpLimits({
                 <span className="settings-hint">{t('settings.rotator.postPass.hint')}</span>
               </label>
 
-              <div className="settings-field">
+              <SettingsField as="div">
                 <span className="settings-label">{t('settings.rotator.tolerance.label')}</span>
                 <div className="settings-inline-pair">
                   <input
@@ -532,10 +531,10 @@ export function SettingsRotatorAmpLimits({
                     aria-label={t('settings.rotator.tolerance.el.aria')}
                   />
                 </div>
-                <span className="settings-hint">{t('settings.rotator.tolerance.hint')}</span>
-              </div>
+                <Help k="settings.rotator.tolerance.hint" />
+              </SettingsField>
 
-              <div className="settings-field">
+              <SettingsField as="div">
                 <span className="settings-label">{t('settings.rotator.calibration.label')}</span>
                 <div className="settings-inline-pair">
                   <input
@@ -561,8 +560,8 @@ export function SettingsRotatorAmpLimits({
                     aria-label={t('settings.rotator.calibration.el.aria')}
                   />
                 </div>
-                <span className="settings-hint">{t('settings.rotator.calibration.hint')}</span>
-              </div>
+                <Help k="settings.rotator.calibration.hint" />
+              </SettingsField>
 
               <label className="settings-field">
                 <span className="settings-label">{t('settings.rotator.flip.label')}</span>
@@ -586,9 +585,9 @@ export function SettingsRotatorAmpLimits({
               local settings. Guarded operate and band steps live in AmpStrip. */}
           <fieldset className="settings-section" id="settings-amplifier" {...fold('amplifier')}>
             <legend>{t('settings.amplifier.legend')}</legend>
-            <p className="settings-note">{t('settings.amplifier.note')}</p>
+            <Help k="settings.amplifier.note" note />
             <div className="settings-grid">
-              <div className="settings-field">
+              <SettingsField as="div">
                 <span className="settings-label">{t('settings.amplifier.model.label')}</span>
                 <select
                   className="settings-input"
@@ -609,8 +608,8 @@ export function SettingsRotatorAmpLimits({
                     </option>
                   ))}
                 </select>
-                <span className="settings-hint">{t('settings.amplifier.model.hint')}</span>
-              </div>
+                <Help k="settings.amplifier.model.hint" />
+              </SettingsField>
 
               {/* The port field appears only once a family is picked — the rotator's pattern,
                   and the reason is the same: an empty port box under "no amplifier" invites an
@@ -619,7 +618,7 @@ export function SettingsRotatorAmpLimits({
                   own: an address of the form host:port IS the network (ui/src/settings/
                   ampAddress.ts), so a radio profile carries it in the existing port field. */}
               {(form.ampModel ?? '') === 'kpa' && (
-                <div className="settings-field">
+                <SettingsField as="div">
                   <span className="settings-label">{t('settings.amplifier.link.label')}</span>
                   <select
                     className="settings-input"
@@ -632,11 +631,11 @@ export function SettingsRotatorAmpLimits({
                     <option value="serial">{t('settings.amplifier.link.serial')}</option>
                     <option value="network">{t('settings.amplifier.link.network')}</option>
                   </select>
-                  <span className="settings-hint">{t('settings.amplifier.link.hint')}</span>
-                </div>
+                  <Help k="settings.amplifier.link.hint" />
+                </SettingsField>
               )}
               {(form.ampModel ?? '') === 'kpa' && ampPortIsNetwork(form.ampPort ?? '') && (
-                <div className="settings-field">
+                <SettingsField as="div">
                   <span className="settings-label">{t('settings.amplifier.host.label')}</span>
                   <input
                     className="settings-input"
@@ -649,11 +648,11 @@ export function SettingsRotatorAmpLimits({
                     spellCheck={false}
                     aria-label={t('settings.amplifier.host.label')}
                   />
-                  <span className="settings-hint">{t('settings.amplifier.host.hint')}</span>
-                </div>
+                  <Help k="settings.amplifier.host.hint" />
+                </SettingsField>
               )}
               {(form.ampModel ?? '') === 'kpa' && ampPortIsNetwork(form.ampPort ?? '') && (
-                <div className="settings-field">
+                <SettingsField as="div">
                   <span className="settings-label">{t('settings.amplifier.netPort.label')}</span>
                   <input
                     className="settings-input"
@@ -666,11 +665,11 @@ export function SettingsRotatorAmpLimits({
                     }
                     aria-label={t('settings.amplifier.netPort.label')}
                   />
-                  <span className="settings-hint">{t('settings.amplifier.netPort.hint')}</span>
-                </div>
+                  <Help k="settings.amplifier.netPort.hint" />
+                </SettingsField>
               )}
               {(form.ampModel ?? '') !== '' && !((form.ampModel ?? '') === 'kpa' && ampPortIsNetwork(form.ampPort ?? '')) && (
-                <div className="settings-field">
+                <SettingsField as="div">
                   <span className="settings-label">{t('settings.amplifier.port.label')}</span>
                   <input
                     className="settings-input"
@@ -680,8 +679,8 @@ export function SettingsRotatorAmpLimits({
                     autoComplete="off"
                     aria-label={t('settings.amplifier.port.label')}
                   />
-                  <span className="settings-hint">{t('settings.amplifier.port.hint')}</span>
-                </div>
+                  <Help k="settings.amplifier.port.hint" />
+                </SettingsField>
               )}
               {/* Band-follow. Shown only once a port is set, because until then there is no
                   amplifier to follow anything and the switch would be a promise about nothing.
@@ -741,7 +740,7 @@ export function SettingsRotatorAmpLimits({
                 called at App top level off snap.radio.txAllowed (App.tsx:739), so the cue
                 fires on phone and CW exactly as it does on FT8. It was only ever filed
                 under Digital by accident. */}
-            <div className="settings-field">
+            <SettingsField as="div">
               <label className="settings-toggle">
                 <span className="settings-label">{t('settings.transmit.bandEdgeTones.label')}</span>
                 <button
@@ -754,8 +753,8 @@ export function SettingsRotatorAmpLimits({
                   <span className="toggle-knob" />
                 </button>
               </label>
-              <span className="settings-hint">{t('settings.transmit.bandEdgeTones.hint')}</span>
-            </div>
+              <Help k="settings.transmit.bandEdgeTones.hint" />
+            </SettingsField>
 
             <div className="settings-field">
               <span className="settings-label">{t('settings.transmit.powerCaps.label')}</span>
@@ -931,12 +930,12 @@ export function SettingsRotatorAmpLimits({
               </div>
             )}
 
-            <p className="settings-note">
+            <Help k="settings.transmit.note" note>
               <T
                 k="settings.transmit.note"
                 tags={{ b: <strong />, code: <code />, em: <em /> }}
               />
-            </p>
+            </Help>
 
             {/* Sharing the rig with another program (#48, rogerloxton). A serial port is
                 exclusive-open, so while Nexus holds it nothing else can — which is why VarAC
@@ -957,7 +956,7 @@ export function SettingsRotatorAmpLimits({
                 microseconds, and it survives every reconfiguration. The Advanced broker toggle
                 that used to live separately is merged here: two share affordances meant neither
                 told the whole story. */}
-            <div className="settings-field">
+            <SettingsField as="div">
               <span className="settings-label" id="settings-label-catBroker">{t('settings.transmit.share.label')}</span>
               <div className="rig-share-row">
                 <button disabled={locked('catBroker')} data-setting="catBroker"
@@ -1020,16 +1019,12 @@ export function SettingsRotatorAmpLimits({
                   name `Hamlib NET rigctl` are the other software's own, so they are written in
                   the sentence and emphasised by the markers this call site supplies. */}
               {form.catBroker ? (
-                <span className="settings-hint">
-                  <T k="settings.transmit.share.hint.on" tags={{ b: <strong />, em: <em /> }} />
-                </span>
+                <Help k="settings.transmit.share.hint.on" stays tags={{ b: <strong />, em: <em /> }} />
               ) : (
-                <span className="settings-hint">
-                  <T k="settings.transmit.share.hint.off" tags={{ em: <em /> }} />
-                </span>
+                <Help k="settings.transmit.share.hint.off" stays tags={{ em: <em /> }} />
               )}
               {form.catBroker && (form.radios?.length ?? 0) > 1 && (
-                <span className="settings-hint">
+                <Help k="settings.transmit.share.hint.direct">
                   <T
                     k="settings.transmit.share.hint.direct"
                     tags={{
@@ -1038,7 +1033,7 @@ export function SettingsRotatorAmpLimits({
                     }}
                     vals={{ address: `127.0.0.1:${form.rigctldPort || 4534}` }}
                   />
-                </span>
+                </Help>
               )}
               {form.catBroker && (
                 <div className="settings-field">
@@ -1057,7 +1052,7 @@ export function SettingsRotatorAmpLimits({
                   <span className="settings-hint">{t('settings.transmit.foreignPtt.hint')}</span>
                 </div>
               )}
-            </div>
+            </SettingsField>
 
             {/* "Share by TCI": the other way to share this radio, for programs that speak TCI. Its
                 own switch beside the CAT broker's; both may be on. */}
@@ -1080,7 +1075,7 @@ export function SettingsRotatorAmpLimits({
                 Its rig control is the share block above; these are its two hand-offs back. The
                 address and port numbers are invariant tokens. Like the share block, a bind the
                 system refused replaces the address with the sentence saying why. */}
-            <div className="settings-field" data-testid="freedv-settings">
+            <SettingsField as="div" data-testid="freedv-settings">
               <span className="settings-label">{t('settings.transmit.freedv.log.label')}</span>
               <div className="rig-share-row">
                 <button disabled={locked('freedvLog')} data-setting="freedvLog"
@@ -1105,7 +1100,7 @@ export function SettingsRotatorAmpLimits({
                 )}
               </div>
               {setAtStation('freedvLog')}
-              <span className="settings-hint">{t('settings.transmit.freedv.log.hint')}</span>
+              <Help k="settings.transmit.freedv.log.hint" />
               {(form.freedvLog ?? true) && freedv?.intakeProgram && freedv.intakeUnix != null && (
                 <span className="settings-hint" role="status" data-testid="intake-last">
                   {t('settings.transmit.freedv.last', {
@@ -1186,8 +1181,8 @@ export function SettingsRotatorAmpLimits({
                   <span className="rig-share-fault" role="alert">{freedv.heardError}</span>
                 )}
               </div>
-              <span className="settings-hint">{t('settings.transmit.freedv.heard.hint')}</span>
-            </div>
+              <Help k="settings.transmit.freedv.heard.hint" />
+            </SettingsField>
           </fieldset>
           </>
     </>

@@ -254,7 +254,7 @@ describe('wizard re-entry lives on the Radio tab', () => {
       />,
     )
     fireEvent.click(await screen.findByRole('tab', { name: 'Radio' }))
-    fireEvent.click(await screen.findByRole('button', { name: /Re-run setup wizard/ }))
+    fireEvent.click(await screen.findByRole('button', { name: /^Re-run setup wizard/ }))
     expect(onRerunWizard).toHaveBeenCalledTimes(1)
   })
 })

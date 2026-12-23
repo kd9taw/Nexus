@@ -12,6 +12,7 @@ import { macroSlotName } from '../features/macroSlotWords'
 import { cwVisibleMacros } from '../features/cwMacros'
 import { SERIAL_LINE_RTS } from './settingsPanelShared'
 import type { FieldKey } from './settingsPanelShared'
+import { Help, SettingsField } from './SettingsHelp'
 
 /** The CW F1 macro's role, which is the Q-code that key sends — same category as
  *  `MACRO_SET_QSO`, and the reason it sits beside it rather than in the catalog. */
@@ -185,7 +186,7 @@ export function SettingsCwTab({
             <legend>{t('settings.cw.legend')}</legend>
             <div className="settings-featgroup">
               <span className="settings-featgroup-title">{t('settings.cw.keyer.title')}</span>
-              <label className="settings-field">
+              <SettingsField>
                 <span className="settings-label">{t('settings.cw.keyer.label')}</span>
                 <select disabled={locked('cwKeyer')} data-setting="cwKeyer"
                   className="settings-input"
@@ -237,8 +238,8 @@ export function SettingsCwTab({
                     <T k="settings.cw.keyer.flexCatStop" tags={{ b: <strong /> }} />
                   </span>
                 )}
-              </label>
-              <label className="settings-field">
+              </SettingsField>
+              <SettingsField>
                 <span className="settings-label">{t('settings.cw.pitch.label')}</span>
                 <input
                   className="settings-input"
@@ -250,11 +251,11 @@ export function SettingsCwTab({
                   value={form.cwPitchHz}
                   onChange={(e) => updateNum('cwPitchHz', Number(e.target.value))}
                 />
-                <span className="settings-hint">{t('settings.cw.pitch.hint')}</span>
-              </label>
+                <Help k="settings.cw.pitch.hint" />
+              </SettingsField>
               {/* CW SPEED MATCH: its switch is also in the CW contest strip, which saves it alone;
                   this form saves it with the rest. The min/max live only here. */}
-              <label className="settings-field">
+              <SettingsField>
                 <span className="settings-label">{t('settings.cw.speedMatch.label')}</span>
                 <span className="settings-input-row">
                   <input
@@ -263,9 +264,9 @@ export function SettingsCwTab({
                     onChange={(e) => updateBool('cwSpeedMatch', e.target.checked)}
                     aria-label={t('settings.cw.speedMatch.label')}
                   />
-                  <span className="settings-hint">{t('settings.cw.speedMatch.hint')}</span>
+                  <Help k="settings.cw.speedMatch.hint" />
                 </span>
-              </label>
+              </SettingsField>
               <label className="settings-field">
                 <span className="settings-label">{t('settings.cw.speedMatch.min.label')}</span>
                 <input
@@ -300,7 +301,7 @@ export function SettingsCwTab({
                   Shown for the rig-shaped keyers only: the soundcard keyer never enters the rig's
                   CW mode, so there is no BFO side for this to select. */}
               {(form.cwKeyer ?? 'cat') !== 'soundcard' && (
-                <label className="settings-field">
+                <SettingsField>
                   <span className="settings-label">{t('settings.cw.reverse.label')}</span>
                   <span className="settings-input-row">
                     <input
@@ -309,18 +310,16 @@ export function SettingsCwTab({
                       onChange={(e) => updateBool('cwReverse', e.target.checked)}
                       aria-label={t('settings.cw.reverse.aria')}
                     />
-                    <span className="settings-hint">
-                      <T k="settings.cw.reverse.hint" tags={{ b: <strong /> }} />
-                    </span>
+                    <Help k="settings.cw.reverse.hint" tags={{ b: <strong /> }} />
                   </span>
-                </label>
+                </SettingsField>
               )}
               {/* Gated on its own backend, exactly like the keyline port/line below. Shipped
                   unconditionally through 0.27, which made it the ONLY visible port box under
                   Keyer: an operator on the default `cat` backend filled it in, saved, and
                   nothing keyed — the box he could see belonged to a keyer he had not chosen. */}
               {form.cwKeyer === 'winkeyer' && (
-                <label className="settings-field">
+                <SettingsField>
                   <span className="settings-label">{t('settings.cw.winkeyerPort.label')}</span>
                   <input disabled={locked('winkeyerPort')} data-setting="winkeyerPort"
                     className="settings-input"
@@ -332,12 +331,12 @@ export function SettingsCwTab({
                     spellCheck={false}
                   />
                   {setAtStation('winkeyerPort')}
-                  <span className="settings-hint">{t('settings.cw.winkeyerPort.hint')}</span>
-                </label>
+                  <Help k="settings.cw.winkeyerPort.hint" />
+                </SettingsField>
               )}
               {form.cwKeyer === 'serial' && (
                 <>
-                  <label className="settings-field">
+                  <SettingsField>
                     <span className="settings-label">{t('settings.cw.keyPort.label')}</span>
                     <input disabled={locked('cwKeyPort')} data-setting="cwKeyPort"
                       className="settings-input"
@@ -353,11 +352,9 @@ export function SettingsCwTab({
                         Navigator keys through a K1EL WinKey micro, which ignores DTR/RTS
                         entirely — so this hint pointed a Navigator owner at the one backend
                         that cannot drive his hardware, and CW just never keyed. */}
-                    <span className="settings-hint">
-                      <T k="settings.cw.keyPort.hint" tags={{ b: <strong /> }} />
-                    </span>
-                  </label>
-                  <label className="settings-field">
+                    <Help k="settings.cw.keyPort.hint" tags={{ b: <strong /> }} />
+                  </SettingsField>
+                  <SettingsField>
                     <span className="settings-label">{t('settings.cw.keyLine.label')}</span>
                     <select disabled={locked('cwKeyLine')} data-setting="cwKeyLine"
                       className="settings-input"
@@ -368,8 +365,8 @@ export function SettingsCwTab({
                       <option value="rts">{SERIAL_LINE_RTS}</option>
                     </select>
                     {setAtStation('cwKeyLine')}
-                    <span className="settings-hint">{t('settings.cw.keyLine.hint')}</span>
-                  </label>
+                    <Help k="settings.cw.keyLine.hint" />
+                  </SettingsField>
                 </>
               )}
               <div className="settings-field">
@@ -390,7 +387,7 @@ export function SettingsCwTab({
             </div>
             <div className="settings-featgroup">
               <span className="settings-featgroup-title">{t('settings.cw.macros.title')}</span>
-              <div className="settings-field cw-macro-editor">
+              <SettingsField as="div" className="settings-field cw-macro-editor">
                 <span className="settings-label">{t('settings.cw.macros.label')}</span>
                 {/* Named macro profiles — a rotating operator switches sets here (or in one
                     click from the CW cockpit bar). The grid below edits the ACTIVE profile. */}
@@ -433,7 +430,7 @@ export function SettingsCwTab({
                     {/* The macro tokens live INSIDE the entry — `{MYCALL}` and friends are
                         matched literally by the expander, and the catalog interpolates on
                         `{{double}}` braces precisely so they pass through untouched. */}
-                    <span className="settings-hint">{t('settings.cw.macros.builtin.hint')}</span>
+                    <Help k="settings.cw.macros.builtin.hint" />
                     <button
                       type="button"
                       className="settings-refresh"
@@ -471,7 +468,7 @@ export function SettingsCwTab({
                       </div>
                     ))}
                     <div className="cw-macro-row">
-                      <span className="settings-hint">{t('settings.cw.macros.tokens.hint')}</span>
+                      <Help k="settings.cw.macros.tokens.hint" />
                       <button
                         type="button"
                         className="settings-refresh"
@@ -482,7 +479,7 @@ export function SettingsCwTab({
                     </div>
                   </>
                 )}
-              </div>
+              </SettingsField>
             </div>
           </fieldset>
     </>

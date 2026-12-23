@@ -34,6 +34,20 @@
 import type { PartialCatalog } from './index'
 
 export const IT: PartialCatalog = {
+  'settings.help.word': 'Aiuto',
+  'settings.help.for': 'Aiuto: {{name}}',
+  'settings.help.about': 'Informazioni',
+  'settings.help.always.label': 'Mostra sempre l’aiuto',
+  'settings.help.always.title': 'Mostra tutti i testi di aiuto in ogni pagina delle impostazioni. Disattivato, ognuno è dietro il suo pulsante ?. Gli avvisi sono sempre visibili; quelli di un servizio quando la sua riga è aperta.',
+  'settings.search.inHelp': 'Nell’aiuto: {{text}}',
+  'settings.serviceLine.aria': '{{name}}: {{state}}',
+  'settings.serviceLine.off': 'Disattivato',
+  'settings.serviceLine.unchecked': 'Attivo, non verificato',
+  'settings.serviceLine.answers': 'Connesso',
+  'settings.serviceLine.silent': 'Nessuna risposta',
+  'settings.serviceLine.unknown': 'Non ancora noto',
+  'settings.serviceLine.othersTransmit': 'Attivo, altri computer possono trasmettere',
+  'settings.serviceLine.plainHttp': 'http: chiave non cifrata',
   "settings.station.legend": "Operatore e radio",
   "settings.station.callsign.label": "Nominativo",
   "settings.station.callsign.hint": "Il nominativo della tua stazione (obbligatorio).",

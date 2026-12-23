@@ -184,7 +184,7 @@ describe('a blank position name refuses a club-sync save', () => {
     expect(api.get('setSettings')).not.toHaveBeenCalled()
     // …and the operator is told WHICH box, not just which tab. The callsign refusal has always
     // marked its field; a refusal that only names a tab is half an answer.
-    const box = screen.getByLabelText(/Position name/) as HTMLInputElement
+    const box = screen.getByLabelText(/Position name/, { selector: 'input' }) as HTMLInputElement
     expect(box.getAttribute('aria-invalid')).toBe('true')
   })
 
@@ -212,7 +212,7 @@ describe('a blank position name refuses a club-sync save', () => {
     )
     renderPanel()
     await openContesting()
-    fireEvent.change(await screen.findByLabelText(/Position name/), { target: { value: '  ' } })
+    fireEvent.change(await screen.findByLabelText(/Position name/, { selector: 'input' }), { target: { value: '  ' } })
     await clickSave()
 
     expect(await screen.findByText(/Name this position on the Contesting tab/)).toBeTruthy()
@@ -664,7 +664,7 @@ describe('clicking a found club event joins it', () => {
     fireEvent.click(await findEvents())
     expect(await within(findBlock()).findByText(/^Name this position on the Contesting tab/)).toBeTruthy()
     expect(saves()).toHaveLength(0)
-    const box = screen.getByLabelText(/Position name/) as HTMLInputElement
+    const box = screen.getByLabelText(/Position name/, { selector: 'input' }) as HTMLInputElement
     expect(box.getAttribute('aria-invalid')).toBe('true')
   })
 
@@ -672,7 +672,7 @@ describe('clicking a found club event joins it', () => {
     backend(settingsFixture({ fdJoinAddr: '', fdPositionName: '' }))
     renderPanel()
     await openContesting()
-    fireEvent.change(await screen.findByLabelText(/Position name/), { target: { value: 'SSB tent' } })
+    fireEvent.change(await screen.findByLabelText(/Position name/, { selector: 'input' }), { target: { value: 'SSB tent' } })
     fireEvent.click(await findEvents())
     expect(await within(findBlock()).findByText(/^Name this position on the Contesting tab/)).toBeTruthy()
     expect(saves()).toHaveLength(0)

@@ -15,6 +15,7 @@
  */
 import type { ClusterNode, ClusterNodeFailure, ClusterNodes } from '../types'
 import { t } from '../i18n'
+import { Help, SettingsField } from './SettingsHelp'
 
 /** Node software names — product names, the same in every language, so not catalog entries. */
 const SOFTWARE_NAMES: Record<NonNullable<ClusterNode['software']>, string> = {
@@ -117,7 +118,7 @@ export function SettingsClusterNodes({
     live ? nodes.find((n) => n.host.toLowerCase() === host.trim().toLowerCase()) : undefined
 
   return (
-    <div className="settings-field">
+    <SettingsField as="div">
       <span className="settings-label" id="cluster-nodes-label">
         {t('settings.integrations.clusterNodes.label')}
       </span>
@@ -168,7 +169,7 @@ export function SettingsClusterNodes({
               )
             })}
           </ul>
-          <span className="settings-hint">{t('settings.integrations.clusterNodes.autoHint')}</span>
+          <Help k="settings.integrations.clusterNodes.autoHint" />
         </>
       ) : (
         <>
@@ -236,9 +237,9 @@ export function SettingsClusterNodes({
               {t('settings.integrations.clusterNodes.addCustom.action')}
             </button>
           </div>
-          <span className="settings-hint">{t('settings.integrations.clusterNodes.hint')}</span>
+          <Help k="settings.integrations.clusterNodes.hint" />
         </>
       )}
-    </div>
+    </SettingsField>
   )
 }

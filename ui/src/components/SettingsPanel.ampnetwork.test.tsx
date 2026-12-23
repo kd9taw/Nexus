@@ -5,7 +5,7 @@
 // reads as the network (`kpa_network_target` in crates/tempo-audio/src/amplifier.rs). So the
 // thing to hold down is the STRING that is saved, and that a saved one reads back as the network.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { render, screen, cleanup, fireEvent, waitFor, within } from '@testing-library/react'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import defaultSettings from './__fixtures__/defaultSettings.json'
@@ -161,9 +161,13 @@ function clickSave() {
 }
 
 
+/** The amplifier's own Connection box: the radio's has the same name. */
+const amplifier = () => within(document.getElementById('settings-amplifier')!)
+
 async function openAmplifier() {
   fireEvent.click(await screen.findByRole('tab', { name: 'Radio' }))
-  return screen.findByRole('combobox', { name: 'Connection' })
+  await waitFor(() => expect(document.getElementById('settings-amplifier')).not.toBeNull())
+  return amplifier().findByRole('combobox', { name: 'Connection' })
 }
 
 describe('Settings: a KPA1500 over the network', () => {
@@ -202,7 +206,7 @@ describe('Settings: a KPA1500 over the network', () => {
 
     // The SPE has no network port: picking it puts the port back to an empty serial device.
     fireEvent.change(screen.getByRole('combobox', { name: 'Amplifier' }), { target: { value: 'spe' } })
-    expect(screen.queryByRole('combobox', { name: 'Connection' })).toBeNull()
+    expect(amplifier().queryByRole('combobox', { name: 'Connection' })).toBeNull()
     expect((screen.getByRole('textbox', { name: 'Amplifier port' }) as HTMLInputElement).value).toBe('')
     clickSave()
     await waitFor(() => expect(api.get('setSettings')).toHaveBeenCalled())

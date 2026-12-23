@@ -7,6 +7,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
 import { SettingsPanel } from './SettingsPanel'
+import { openService } from './serviceLine.testkit'
 import type { FeaturesApi } from '../useFeatures'
 import defaultSettings from './__fixtures__/defaultSettings.json'
 
@@ -107,6 +108,7 @@ afterEach(() => {
 async function openLogging() {
   renderPanel()
   fireEvent.click(await screen.findByRole('tab', { name: 'Services' }))
+  await openService('Cloudlog / Wavelog')
 }
 
 describe('Cloudlog/Wavelog station location picker (#226)', () => {
@@ -133,7 +135,7 @@ describe('Cloudlog/Wavelog station location picker (#226)', () => {
     await waitFor(() => {
       const group = screen
         .getByRole('button', { name: 'Find my station locations' })
-        .closest('label.settings-field') as HTMLElement
+        .closest('.settings-field') as HTMLElement
       const field = group.querySelector('input[inputmode="numeric"]') as HTMLInputElement
       expect(field.value).toBe('3')
     })
@@ -182,7 +184,7 @@ describe('a station location that is not the operator is said at the pick', () =
   function stationField() {
     const group = screen
       .getByRole('button', { name: 'Find my station locations' })
-      .closest('label.settings-field') as HTMLElement
+      .closest('.settings-field') as HTMLElement
     return group.querySelector('input[inputmode="numeric"]') as HTMLInputElement
   }
 

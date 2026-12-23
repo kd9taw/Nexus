@@ -11,6 +11,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor, within } from '@testing-library/react'
 import { SettingsPanel } from './SettingsPanel'
+import { openService } from './serviceLine.testkit'
 import { ConfirmHost } from '../confirm'
 import { pushToast } from '../toast'
 import type { FeaturesApi } from '../useFeatures'
@@ -106,6 +107,7 @@ function renderPanel() {
 async function openLotw() {
   renderPanel()
   fireEvent.click(await screen.findByRole('tab', { name: 'Services' }))
+  await openService('LoTW')
   return screen.findByRole('button', { name: 'Download everything again' })
 }
 
@@ -313,6 +315,7 @@ describe('one confirmation download at a time, as on the Logbook', () => {
         }),
     )
     await openLotw()
+    await openService('eQSL')
     fireEvent.click(button('Download confirmations'))
     await waitFor(() => expect(api.get('downloadLotwReport')).toHaveBeenCalledTimes(1))
     expect(button('Sync eQSL now').disabled, 'eQSL waits for LoTW').toBe(true)
