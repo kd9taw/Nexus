@@ -74,7 +74,7 @@ async function open() {
       features={features}
     />,
   )
-  await screen.findByRole('tab', { name: 'Station' })
+  await screen.findByRole('tab', { name: 'You' })
 }
 const go = (name: string) => fireEvent.click(screen.getByRole('tab', { name }))
 const card = (id: string) => document.getElementById(`settings-${id}`)!

@@ -82,7 +82,7 @@ function renderPanel(parsecPresence?: ParsecPresence | null) {
 }
 
 async function openRadioTab() {
-  fireEvent.click(await screen.findByRole('tab', { name: 'Radio' }))
+  fireEvent.click(await screen.findByRole('tab', { name: 'Power and safety' }))
   // The fieldset the switch lives in, so an absent switch is not an absent tab.
   await waitFor(() => expect(document.getElementById('settings-transmit-limits')).toBeTruthy())
 }

@@ -80,7 +80,7 @@ async function renderRadio(radio: Record<string, unknown>) {
       features={features}
     />,
   )
-  fireEvent.click(await screen.findByRole('tab', { name: 'Radio' }))
+  fireEvent.click(await screen.findByRole('tab', { name: 'Other programs' }))
   await screen.findByText('Connection')
 }
 

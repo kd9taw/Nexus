@@ -76,7 +76,7 @@ const withStoredSection = async (fdSection: string) => {
       Promise.resolve({ ...defaultSettings, mycall: 'KD9TAW', mygrid: 'EN52', fdSection } as never),
     )
   renderPanel()
-  fireEvent.click(await screen.findByRole('tab', { name: 'Contesting' }))
+  fireEvent.click(await screen.findByRole('tab', { name: 'Contests' }))
   return (await screen.findByText('ARRL Section', { selector: '.settings-label' })).closest(
     '.settings-field',
   ) as HTMLElement

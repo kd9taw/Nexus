@@ -110,7 +110,7 @@ describe('the one-line services', () => {
 
   it('say their state, and open to their settings', async () => {
     draw('cw')
-    fireEvent.click(await screen.findByRole('tab', { name: 'Services' }))
+    fireEvent.click(await screen.findByRole('tab', { name: 'Uploads and lookups' }))
     await screen.findByText('LoTW')
     const lotw = line('LoTW')
     expect(lotw.getAttribute('aria-expanded')).toBe('false')

@@ -96,7 +96,7 @@ const PICKER = 'Whether your entry uses spotting assistance'
 /** Settings ▸ Contesting, with the Spotting assistance picker on screen. */
 const openPicker = async () => {
   renderPanel()
-  fireEvent.click(await screen.findByRole('tab', { name: 'Contesting' }))
+  fireEvent.click(await screen.findByRole('tab', { name: 'Contests' }))
   return screen.findByRole('group', { name: PICKER })
 }
 const pick = (group: HTMLElement, token: string) => fireEvent.click(within(group).getByRole('button', { name: token }))

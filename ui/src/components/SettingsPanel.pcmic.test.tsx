@@ -164,7 +164,7 @@ beforeEach(() => {
 afterEach(cleanup)
 
 const openRadioTab = async () => {
-  fireEvent.click(await screen.findByRole('tab', { name: 'Radio' }))
+  fireEvent.click(await screen.findByRole('tab', { name: 'Sound' }))
 }
 
 describe("Use this computer's microphone", () => {

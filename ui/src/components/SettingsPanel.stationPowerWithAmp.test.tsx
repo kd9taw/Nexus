@@ -138,7 +138,7 @@ function clickSave() {
 describe('log my Station power with an amplifier inline', () => {
   it('sits beside Station power, off by default, and saves on', async () => {
     renderPanel()
-    fireEvent.click(await screen.findByRole('tab', { name: 'FT8 / FT4' }))
+    fireEvent.click(await screen.findByRole('tab', { name: 'Power and safety' }))
     const sw = await screen.findByRole('switch', { name: /can't read is inline: log my Station power/ })
     expect(sw.getAttribute('aria-checked')).toBe('false')
     expect(sw.closest('.settings-field')!.textContent).toMatch(/Logging only/)

@@ -135,7 +135,7 @@ afterEach(cleanup)
 
 async function openSounds() {
   renderPanel()
-  fireEvent.click(await screen.findByRole('tab', { name: 'Spots & Alerts' }))
+  fireEvent.click(await screen.findByRole('tab', { name: 'Spots and alerts' }))
   const legend = (await screen.findAllByText('Alert sounds')).find((el) => el.tagName === 'LEGEND')!
   return legend.closest('fieldset') as HTMLFieldSetElement
 }

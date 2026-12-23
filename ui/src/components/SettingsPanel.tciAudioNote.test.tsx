@@ -146,7 +146,7 @@ async function openRadio(radio: typeof FTDX10) {
   // The active radio's fields are the flat ones the form reads, as a load of this station gives them.
   api.get('getSettings').mockImplementation(() => Promise.resolve({ ...(settingsWith([radio]) as object), ...radio }))
   renderPanel()
-  fireEvent.click(await screen.findByRole('tab', { name: 'Radio' }))
+  fireEvent.click(await screen.findByRole('tab', { name: 'Sound' }))
   await screen.findByText(t('settings.audio.input.label'))
 }
 

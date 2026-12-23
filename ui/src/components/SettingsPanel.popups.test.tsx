@@ -123,7 +123,7 @@ afterEach(cleanup)
 
 async function openAlerts() {
   renderPanel()
-  fireEvent.click(await screen.findByRole('tab', { name: 'Spots & Alerts' }))
+  fireEvent.click(await screen.findByRole('tab', { name: 'Spots and alerts' }))
   return await screen.findByText('Pop-up notifications')
 }
 

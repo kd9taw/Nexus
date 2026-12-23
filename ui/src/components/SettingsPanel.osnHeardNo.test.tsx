@@ -186,7 +186,7 @@ describe('a no on the decodes switch, saved, is the answer', () => {
   const openApp = async (osn: Settings['osn']) => {
     const r = openOn({ osn })
     await loaded()
-    fireEvent.click(screen.getByRole('tab', { name: 'App' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Spots and alerts' }))
     await screen.findByRole('switch', { name: 'Show scores' })
     return r
   }
@@ -257,7 +257,7 @@ describe('a no to the band figures, saved, is the answer', () => {
   const openApp = async (osn: Settings['osn']) => {
     const r = openOn({ osn })
     await loaded()
-    fireEvent.click(screen.getByRole('tab', { name: 'App' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Spots and alerts' }))
     await screen.findByRole('switch', { name: 'Show scores' })
     return r
   }

@@ -30,7 +30,7 @@ describe('Settings ▸ Logbook', () => {
   })
 
   it('leaves the sign-ins, uploads and logging programs on Services (Logging & Connectors until the regroup)', () => {
-    expect(sectionsForTab('services').map((s) => s.id)).toEqual([
+    expect(sectionsForTab('uploads').map((s) => s.id)).toEqual([
       'connections',
       'integrations-feeds',
       'antenna-gain',
@@ -97,7 +97,7 @@ describe('a pointer written against the old place lands on the control', () => {
 
   it('positive control — the QRZ Logbook key still lands on Services', () => {
     expect(resolveTarget('Settings ▸ Logging & Connectors ▸ Confirmations')).toEqual({
-      tab: 'services',
+      tab: 'uploads',
       section: 'confirmations',
     })
   })

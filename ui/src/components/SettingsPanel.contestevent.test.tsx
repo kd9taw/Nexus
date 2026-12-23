@@ -98,7 +98,7 @@ afterEach(cleanup)
 const open = async (pick: string, target?: string) => {
   station = { ...station, fdEvent: pick }
   const view = renderPanel(target)
-  if (!target) fireEvent.click(await screen.findByRole('tab', { name: 'Contesting' }))
+  if (!target) fireEvent.click(await screen.findByRole('tab', { name: 'Contests' }))
   await screen.findByRole('group', { name: 'What you are operating' })
   return view
 }
@@ -284,7 +284,7 @@ describe('a link to a card the Event hides draws it, says whose it is, and chang
     for (const id of SECTIONS) {
       await open(pick, id)
       await waitFor(() => expect(document.getElementById(`settings-${id}`), `${id} on ${pick}`).not.toBeNull())
-      expect(screen.getByRole('tab', { name: 'Contesting' }).getAttribute('aria-selected')).toBe('true')
+      expect(screen.getByRole('tab', { name: 'Contests' }).getAttribute('aria-selected')).toBe('true')
       cleanup()
     }
   })

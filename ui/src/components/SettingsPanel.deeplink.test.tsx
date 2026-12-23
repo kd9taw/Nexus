@@ -114,7 +114,7 @@ afterEach(() => {
 describe('a deep link lands where it was pointed', () => {
   it('opens on Station with no target, exactly as before', async () => {
     renderPanel()
-    await screen.findByRole('tab', { name: 'Station' })
+    await screen.findByRole('tab', { name: 'You' })
     expect(selectedTab()).toBe('Station')
   })
 
@@ -204,7 +204,7 @@ describe('a pointer written against the old layout still lands', () => {
     // Never a blank panel and never a dead end: unresolvable is exactly as good as the old
     // behaviour, which is the floor this whole mechanism has to clear.
     renderPanel('Settings ▸ Something That Never Existed')
-    await screen.findByRole('tab', { name: 'Station' })
+    await screen.findByRole('tab', { name: 'You' })
     expect(selectedTab()).toBe('Station')
   })
 })

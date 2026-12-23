@@ -4,6 +4,7 @@
 // forgotten on leaving the tab. Unsaved text, a running test or scan, timers and the form itself live in
 // SettingsPanel and come in as props.
 import type { Settings } from '../types'
+import { SettingsSection } from './SettingsSection'
 import { t } from '../i18n'
 import { T } from '../i18n/T'
 import type { EsmRoleMap } from '../features/esmRoles'
@@ -182,7 +183,7 @@ export function SettingsCwTab({
   return (
     <>
           {/* ---- CW — the standalone CW home (keyer + F-key macros) ---- */}
-          <fieldset className="settings-section" id="settings-cw" {...fold('cw')} {...cards('cw')}>
+          <SettingsSection id="cw" {...fold('cw')} {...cards('cw')}>
             <legend>{t('settings.cw.legend')}</legend>
             <div className="settings-featgroup">
               <span className="settings-featgroup-title">{t('settings.cw.keyer.title')}</span>
@@ -481,7 +482,7 @@ export function SettingsCwTab({
                 )}
               </SettingsField>
             </div>
-          </fieldset>
+          </SettingsSection>
     </>
   )
 }

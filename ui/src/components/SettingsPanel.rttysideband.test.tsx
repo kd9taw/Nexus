@@ -84,7 +84,7 @@ async function openRtty(stored: Record<string, unknown>): Promise<HTMLElement> {
     Promise.resolve({ ...defaultSettings, mycall: 'KD9TAW', mygrid: 'EN52', ...stored } as never),
   )
   renderPanel()
-  fireEvent.click(await screen.findByRole('tab', { name: 'Keyboard modes' }))
+  fireEvent.click(await screen.findByRole('tab', { name: 'RTTY and PSK' }))
   await screen.findByText('Keying backend')
   return document.getElementById('settings-rtty') as HTMLElement
 }

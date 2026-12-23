@@ -670,7 +670,7 @@ export function GettingStartedGuide({ onClose, onOpenSettings }: Props) {
                         type="button"
                         className="settings-linkbtn"
                         onClick={() => {
-                          onOpenSettings('integrations-feeds')
+                          onOpenSettings('spot-sources')
                           onClose()
                         }}
                       />

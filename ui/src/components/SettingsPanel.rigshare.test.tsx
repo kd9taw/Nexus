@@ -174,7 +174,7 @@ describe('sharing the rig over Hamlib NET rigctl', () => {
    *  whole-string text query cannot see either. */
   async function shareRow(container: HTMLElement) {
     // The panel is tabbed; the rig fieldset renders only under Radio.
-    fireEvent.click(await screen.findByRole('tab', { name: 'Radio' }))
+    fireEvent.click(await screen.findByRole('tab', { name: 'Other programs' }))
     await waitFor(() => {
       expect(container.querySelector('.rig-share-addr')).toBeTruthy()
     })
@@ -253,7 +253,7 @@ describe('wizard re-entry lives on the Radio tab', () => {
         features={features}
       />,
     )
-    fireEvent.click(await screen.findByRole('tab', { name: 'Radio' }))
+    fireEvent.click(await screen.findByRole('tab', { name: 'Other programs' }))
     fireEvent.click(await screen.findByRole('button', { name: /^Re-run setup wizard/ }))
     expect(onRerunWizard).toHaveBeenCalledTimes(1)
   })

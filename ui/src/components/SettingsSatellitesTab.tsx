@@ -5,6 +5,7 @@
 // SettingsPanel and come in as props.
 // SAT_VFO_MAPS moved to features/satVfo.ts — the Satellites readiness rail
 // mirrors this setting live, and the two surfaces must share ONE label list.
+import { SettingsSection } from './SettingsSection'
 import { SAT_VFO_MAPS } from '../features/satVfo'
 import { confirmSatUplink, fetchTlesNow, importTles } from '../api'
 import type { TleStatus } from '../api'
@@ -74,7 +75,7 @@ export function SettingsSatellitesTab({
           {/* ---- Satellites (the 2026-10 regroup: its own tab) ---- */}
           <>
           {/* ---- Satellite Doppler + rotator manners (Phase 1 sat station) ---- */}
-          <fieldset className="settings-section" id="settings-satellite-doppler" {...fold('satellite-doppler')}>
+          <SettingsSection id="satellite-doppler" {...fold('satellite-doppler')}>
             <legend>{t('settings.satelliteDoppler.legend')}</legend>
             <Help k="settings.satelliteDoppler.note" note />
             <div className="settings-grid">
@@ -191,11 +192,11 @@ export function SettingsSatellitesTab({
                 </span>
               </SettingsField>
             </div>
-          </fieldset>
+          </SettingsSection>
 
           {/* ---- Orbital elements (the TLE currency pipeline's operator surface;
                   cloned from the FCC callsign→state fieldset) ---- */}
-          <fieldset className="settings-section" id="settings-orbital-elements" {...fold('orbital-elements')}>
+          <SettingsSection id="orbital-elements" {...fold('orbital-elements')}>
             <legend>{t('settings.orbitalElements.legend')}</legend>
             <SettingsField as="div">
               <div className="lotw-users-row">
@@ -315,7 +316,7 @@ export function SettingsSatellitesTab({
                 </span>
               )}
             </SettingsField>
-          </fieldset>
+          </SettingsSection>
           </>
     </>
   )

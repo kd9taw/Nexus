@@ -69,7 +69,7 @@ function renderPanel() {
 }
 
 async function openRadioTab() {
-  fireEvent.click(await screen.findByRole('tab', { name: 'Radio' }))
+  fireEvent.click(await screen.findByRole('tab', { name: 'Power and safety' }))
   // The fieldset the switch lives in, so an absent switch is not an absent tab.
   await waitFor(() => expect(document.getElementById('settings-transmit-limits')).toBeTruthy())
 }
@@ -133,7 +133,7 @@ describe('#487 the Tune timeout lives with the other transmit limits', () => {
 
   it('is no longer on the Digital tab, so there is one Tune timeout', async () => {
     renderPanel()
-    fireEvent.click(await screen.findByRole('tab', { name: 'FT8 / FT4' }))
+    fireEvent.click(await screen.findByRole('tab', { name: 'Power and safety' }))
     await waitFor(() => expect(document.getElementById('settings-digital-ft8-ft4')).toBeTruthy())
     expect(document.querySelectorAll('[data-setting="tuneTimeoutSecs"]')).toHaveLength(0)
   })

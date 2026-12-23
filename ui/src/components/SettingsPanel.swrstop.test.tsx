@@ -149,7 +149,7 @@ const LABEL = 'Stop transmitting when SWR is high'
 
 async function openRadioTab(radio?: RadioStatus) {
   renderPanel(radio)
-  fireEvent.click(await screen.findByRole('tab', { name: 'Radio' }))
+  fireEvent.click(await screen.findByRole('tab', { name: 'Power and safety' }))
   return await screen.findByRole('switch', { name: LABEL })
 }
 

@@ -12,6 +12,7 @@
 // <option> values below — see the invariant-token rule in `i18n/index.ts`.
 
 import type { ReactNode } from 'react'
+import { SettingsSection } from './SettingsSection'
 import { t } from '../i18n'
 import type { MessageKey } from '../i18n'
 import type { BandChannel, ExperienceLevel, Settings } from '../types'
@@ -113,7 +114,7 @@ export function SettingsStation({ readOnly=false, form, error, bandPlan, onUpdat
     // that back — so the one control a Remote browser may write (Units) has to render OUTSIDE the
     // disabled group, not merely with `disabled={false}`. The id and class stay here so the
     // settings registry, the deep link and the generated manual still resolve the section.
-    <fieldset className="settings-section" id="settings-operator-radio" data-cards="true">
+    <SettingsSection id="operator-radio" data-cards="true">
       <legend>{t('settings.station.legend')}</legend>
       <fieldset disabled={readOnly} className="settings-fieldgroup">
       <div className="settings-grid">
@@ -238,6 +239,6 @@ export function SettingsStation({ readOnly=false, form, error, bandPlan, onUpdat
         <Help k="settings.station.frequency.hint" />
       </div>
       </fieldset>
-    </fieldset>
+    </SettingsSection>
   )
 }

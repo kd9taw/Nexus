@@ -154,7 +154,7 @@ describe('Settings ▸ Logbook', () => {
     expect(section('map-globe').queryByRole('button', { name: 'Reset' })).toBeNull()
     // Positive control: the globe switch stayed with the map.
     expect(section('map-globe').getByRole('checkbox', { name: 'Show the 3-D globe above the Logbook' })).toBeTruthy()
-    fireEvent.click(screen.getByRole('tab', { name: 'App' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Nexus itself' }))
     expect(section('data-folder').queryByRole('spinbutton', { name: /^Keep deleted contacts/ })).toBeNull()
   })
 })

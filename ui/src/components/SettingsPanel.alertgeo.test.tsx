@@ -142,7 +142,7 @@ const CONTINENTS = [
 
 async function openAlerts() {
   renderPanel()
-  fireEvent.click(await screen.findByRole('tab', { name: 'Spots & Alerts' }))
+  fireEvent.click(await screen.findByRole('tab', { name: 'Spots and alerts' }))
   return await screen.findByRole('checkbox', { name: 'Europe (EU)' })
 }
 

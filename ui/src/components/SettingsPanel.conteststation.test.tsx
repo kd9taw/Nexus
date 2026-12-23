@@ -103,7 +103,7 @@ beforeEach(() => {
 afterEach(cleanup)
 
 const openContesting = async () =>
-  fireEvent.click(await screen.findByRole('tab', { name: 'Contesting' }))
+  fireEvent.click(await screen.findByRole('tab', { name: 'Contests' }))
 
 /** The input a labelled field owns. */
 const inputFor = async (label: string) =>

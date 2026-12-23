@@ -123,7 +123,7 @@ beforeEach(() => {
 afterEach(cleanup)
 
 async function openAlerts() {
-  fireEvent.click(await screen.findByRole('tab', { name: 'Spots & Alerts' }))
+  fireEvent.click(await screen.findByRole('tab', { name: 'Spots and alerts' }))
   await screen.findByText('Rare grid 💎')
 }
 

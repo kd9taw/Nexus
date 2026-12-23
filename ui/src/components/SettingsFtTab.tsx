@@ -3,6 +3,7 @@
 // ⛔ KEEP NO STATE HERE THAT MUST OUTLIVE THE TAB. This is drawn only while its tab shows, so anything kept in it is
 // forgotten on leaving the tab. Unsaved text, a running test or scan, timers and the form itself live in
 // SettingsPanel and come in as props.
+import { SettingsSection } from './SettingsSection'
 import { confirmDialog } from '../confirm'
 import type { Settings } from '../types'
 import { t } from '../i18n'
@@ -88,7 +89,7 @@ export function SettingsQuickReplies({
   return (
     <>
           {/* ---- Digital quick-reply macros (moved out of the old Alerts/Macros orphan) ---- */}
-          <fieldset className="settings-section" id="settings-quick-reply-macros" {...fold('quick-reply-macros')}>
+          <SettingsSection id="quick-reply-macros" {...fold('quick-reply-macros')}>
             <legend>{t('settings.quickReply.legend')}</legend>
             <div className="settings-grid">
               <SettingsField>
@@ -128,7 +129,7 @@ export function SettingsQuickReplies({
                 <Help k="settings.quickReply.band.hint" />
               </SettingsField>
             </div>
-          </fieldset>
+          </SettingsSection>
     </>
   )
 }
@@ -224,7 +225,7 @@ export function SettingsWorkingFrequencies({
   return (
     <>
           {/* ---- Frequencies (working-frequency table overrides) ---- */}
-          <fieldset className="settings-section" id="settings-working-frequencies" {...fold('working-frequencies')}>
+          <SettingsSection id="working-frequencies" {...fold('working-frequencies')}>
             <legend>{t('settings.workingFrequencies.legend')}</legend>
             <Help k="settings.workingFrequencies.note" tags={{ b: <strong /> }} note />
 
@@ -372,7 +373,7 @@ export function SettingsWorkingFrequencies({
               </div>
               <Help k="settings.workingFrequencies.overrides.hint" />
             </SettingsField>
-          </fieldset>
+          </SettingsSection>
     </>
   )
 }

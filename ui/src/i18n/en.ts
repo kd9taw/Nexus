@@ -8637,24 +8637,43 @@ export const EN = {
   // The tabs. ⚠️ Phone, CW, FT8 / FT4, JS8, SSTV and APRS are MODE NAMES — invariant tokens — so
   // they are deliberately ABSENT here and render from the panel's own literal list in every
   // language; `SETTINGS_TABS` in `components/SettingsPanel.tsx` says so at the array.
-  'settings.tabs.station': 'Station',
+  'settings.tabs.station': 'You',
   'settings.tabs.radio': 'Radio',
   'settings.tabs.satellites': 'Satellites',
   'settings.tabs.remote': 'Remote',
-  'settings.tabs.spots': 'Spots & Alerts',
-  'settings.tabs.services': 'Services',
+  'settings.tabs.spots': 'Spots and alerts',
   'settings.tabs.logbook': 'Logbook',
-  'settings.tabs.contesting': 'Contesting',
-  'settings.tabs.appearance': 'Appearance',
-  'settings.tabs.app': 'App',
-  'settings.tabs.weaksignal': 'Weak-signal',
-  'settings.tabs.keyboard': 'Keyboard modes',
+  'settings.tabs.sound': 'Sound',
+  'settings.tabs.power': 'Power and safety',
+  'settings.tabs.antenna': 'Antenna and rotator',
+  'settings.tabs.ft': 'FT8 and FT4',
+  'settings.tabs.uploads': 'Uploads and lookups',
+  'settings.tabs.programs': 'Other programs',
+  'settings.tabs.maps': 'Maps and waterfall',
+  'settings.group.whoMayTransmit': 'Who else may transmit',
+  'settings.group.whoMayTransmit.none': 'No other program can key your radio now: sharing is off under Other programs.',
+  'settings.group.power': 'Power',
+  'settings.group.rigSharing': 'Programs that use this radio (rigctld)',
+  'settings.group.tciShare': 'Share by TCI',
+  'settings.group.otherLogs': 'Contacts other programs log',
+  'settings.group.wsjtx': 'WSJT-X and programs that speak its UDP',
+  'settings.group.hrd': 'Ham Radio Deluxe logging',
+  'settings.group.spotSources': 'Where spots come from, and who hears you',
+  'settings.group.faultLogs': 'Logs for fault finding',
+  'settings.group.recordings': 'Recordings of contacts',
+  'settings.group.antenna': 'Antenna',
+  'settings.group.screenReader': 'Screen reader',
+  'settings.tabs.contesting': 'Contests',
+  'settings.tabs.appearance': 'Look',
+  'settings.tabs.app': 'Nexus itself',
+  'settings.tabs.weaksignal': 'Weak signal',
+  'settings.tabs.keyboard': 'RTTY and PSK',
   'settings.sections.aria': 'Sections of this tab',
   'settings.status.aria': 'Status',
   // The tab list's four groups: lines over the tabs, not tabs (no link lands on one).
-  'settings.tabs.group.station': 'Station',
+  'settings.tabs.group.station': 'My station',
   'settings.tabs.group.modes': 'Modes',
-  'settings.tabs.group.logging': 'Logging',
+  'settings.tabs.group.logging': 'Log and network',
   'settings.tabs.group.program': 'Nexus',
 
   // Backup & reset, on the App tab. `<em>` marks the OLD location in the note — an operator who knew where these
@@ -10012,7 +10031,7 @@ export const EN = {
   // as they name themselves. The backup FILE NAME is built invariantly in the panel for the
   // batch-8 reason: a translated word in it would leave a non-Latin locale with
   // `nexus-settings-.json`.
-  'settings.transmit.legend': 'Transmit limits & sharing',
+  'settings.transmit.legend': 'What stops a transmission',
 
   'settings.transmit.bandEdgeTones.label': 'Band-edge tones',
   'settings.transmit.bandEdgeTones.hint':
@@ -11174,8 +11193,6 @@ export const EN = {
   // they are nothing but names — `WSJT-X UDP API` and `PSK Reporter`, the same rule that
   // leaves the mode tab labels (Phone, CW, FT8 / FT4…) literal. So are the cluster presets, which name
   // real nodes.
-  'settings.integrations.legend': 'Integrations & Feeds',
-  'settings.integrations.local.title': 'Local APIs & Loggers',
   'settings.integrations.wsjtxUdp.hint':
     'for JTAlert / GridTracker / loggers — and FT8 contest scorers. Several at once: separate addresses with a comma.',
   'settings.integrations.udpAddr.label': 'UDP Address',
@@ -11233,7 +11250,6 @@ export const EN = {
   'settings.integrations.saveWav.all': 'Save all periods',
   'settings.integrations.saveWav.hint':
     'WAVs land in recordings/periods (12 kHz mono, ~360 KB each). "All" writes ~2 GB/day of continuous monitoring — use for decoder debugging, not always-on.',
-  'settings.integrations.spotSources.title': 'Spot Sources',
   // PSK Reporter is on by default and what it carries is public, so the hint says both.
   'settings.integrations.pskreporter.hint':
     'On by default. Sends the stations you hear to PSK Reporter’s public map, with your callsign and grid.',
@@ -11298,7 +11314,6 @@ export const EN = {
     'Drives the per-station path outlook + 24h band×hour grid. P.533, the default, is the real circuit-reliability method (validated against the ITU reference; ~0.1 s per prediction, uses your station power). Live spots always win over any model.',
   // The collapsed disclosure inside Integrations & Feeds. ⚠️ dBi, TX and RX are units and the
   // radio's own two states.
-  'settings.antennaGain.title': 'Antenna gain (advanced)',
   'settings.antennaGain.label': 'Antenna gain (dBi) — TX / RX',
   'settings.antennaGain.tx.aria': 'TX antenna gain (dBi)',
   'settings.antennaGain.rx.aria': 'RX antenna gain (dBi)',
@@ -12092,7 +12107,6 @@ export const EN = {
   // ⚠️ The <select> VALUES ('off', 'needed', 'all') are persisted tokens and stay in the
   // panel; only these labels are read. CQ is a Q-code and TX / RX are the radio's own two
   // states — a translator leaves all three exactly as they are.
-  'settings.accessibility.legend': 'Accessibility & eyes-free',
   'settings.accessibility.note':
     'Speech and sound cues for operating by ear (screen-reader users, or anyone who wants audible feedback). The keyboard and screen-reader labels throughout Nexus are always on — these settings only control what comes out of the speakers.',
   'settings.accessibility.announce.label': 'Announce decodes (screen reader)',

@@ -137,7 +137,7 @@ describe('Coming from WSJT-X: the switch JTAlert and GridTracker need', () => {
    *  literal in every language, so every translation must carry it verbatim. */
   const SWITCH = 'WSJT-X UDP API'
   /** Where it lives, in the labels the English Settings actually shows. */
-  const PATH = `${EN['nav.settings.label']} ▸ ${EN['settings.tabs.services']} ▸ ${EN['settings.integrations.legend']}`
+  const PATH = `${EN['nav.settings.label']} ▸ ${EN['settings.tabs.uploads']} ▸ ${EN['settings.group.spotSources']}`
   const note = () => document.querySelector<HTMLElement>('.gsg-wsjtx') as HTMLElement
 
   it('names the switch, and the path to it in the words Settings shows', () => {
@@ -152,7 +152,7 @@ describe('Coming from WSJT-X: the switch JTAlert and GridTracker need', () => {
     const onClose = vi.fn()
     render(<GettingStartedGuide onClose={onClose} onOpenSettings={onOpenSettings} />)
     fireEvent.click(
-      within(note()).getByRole('button', { name: EN['settings.integrations.legend'] }),
+      within(note()).getByRole('button', { name: EN['settings.group.spotSources'] }),
     )
     expect(onOpenSettings).toHaveBeenCalledTimes(1)
     expect(onOpenSettings).toHaveBeenCalledWith('integrations-feeds')

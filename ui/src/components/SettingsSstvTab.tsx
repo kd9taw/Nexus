@@ -4,6 +4,7 @@
 // forgotten on leaving the tab. Unsaved text, a running test or scan, timers and the form itself live in
 // SettingsPanel and come in as props.
 import type { Settings } from '../types'
+import { SettingsSection } from './SettingsSection'
 import { t } from '../i18n'
 import type { FieldKey } from './settingsPanelShared'
 // The SSTV default-mode picker's rows. A pure module — importing them from SstvView would drag
@@ -65,7 +66,7 @@ export function SettingsSstvTab({
           {/* ---- SSTV — what the SSTV screen starts on, and the ISS pass auto-arm. The ISS
                switch used to live in Rig & CAT, where nothing about it is a rig model, port,
                baud, framing or keying; it is here now, beside the rest of SSTV. ---- */}
-          <fieldset className="settings-section" id="settings-sstv" {...fold('sstv')} {...cards('sstv')}>
+          <SettingsSection id="sstv" {...fold('sstv')} {...cards('sstv')}>
             <legend>{t('settings.sstv.legend')}</legend>
             <div className="settings-featgroup">
               <span className="settings-featgroup-title">{t('settings.sstv.receiving.title')}</span>
@@ -190,7 +191,7 @@ export function SettingsSstvTab({
             <p className="settings-note">
               {t('settings.sstv.callsignNote', { rule: SSTV_ID_RULE })}
             </p>
-          </fieldset>
+          </SettingsSection>
     </>
   )
 }

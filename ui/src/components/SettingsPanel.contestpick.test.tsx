@@ -95,7 +95,7 @@ beforeEach(() => {
 afterEach(cleanup)
 
 const openContesting = async () =>
-  fireEvent.click(await screen.findByRole('tab', { name: 'Contesting' }))
+  fireEvent.click(await screen.findByRole('tab', { name: 'Contests' }))
 
 /** The fieldset a control sits in, by its <legend>. */
 const sectionOf = (el: HTMLElement) =>
@@ -402,7 +402,7 @@ describe('the role / category block', () => {
       )
       api.get('getFdRuleset').mockImplementation(() => Promise.resolve({ ...wfd, ...(spotsRfOnly ? { spotsRfOnly } : {}) } as never))
       renderPanel()
-      fireEvent.click(await screen.findByRole('tab', { name: 'Services' }))
+      fireEvent.click(await screen.findByRole('tab', { name: 'Uploads and lookups' }))
       await screen.findByText('PSK Reporter')
       // The ruleset arrives on its own fetch; let it land before anything is read off the page.
       await waitFor(() => expect(api.get('getFdRuleset')).toHaveBeenCalled())

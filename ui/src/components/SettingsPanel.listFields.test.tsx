@@ -242,7 +242,7 @@ describe('#370 leaving the box shows the list as it was read', () => {
     typeInto(groups, 'ares,skcc')
     fireEvent.blur(groups)
     expect(groups.value).toBe('@ARES, @SKCC')
-    fireEvent.click(screen.getByRole('tab', { name: 'FT8 / FT4' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'FT8 and FT4' }))
     await waitFor(() => expect(document.getElementById('settings-quick-reply-macros')).not.toBeNull())
     const chat = box(byName('the Chat chips'))
     chat.focus()

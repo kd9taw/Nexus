@@ -124,7 +124,7 @@ beforeEach(() => {
 afterEach(cleanup)
 
 const openRadioTab = async () =>
-  fireEvent.click(await screen.findByRole('tab', { name: 'Radio' }))
+  fireEvent.click(await screen.findByRole('tab', { name: 'Sound' }))
 
 /** The <select> whose field carries this <span class="settings-label"> text. The pickers sit
  *  inside a <label> that also holds a long hint, so the accessible name is not the caption. */

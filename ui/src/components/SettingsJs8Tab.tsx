@@ -3,6 +3,7 @@
 // ⛔ KEEP NO STATE HERE THAT MUST OUTLIVE THE TAB. This is drawn only while its tab shows, so anything kept in it is
 // forgotten on leaving the tab. Unsaved text, a running test or scan, timers and the form itself live in
 // SettingsPanel and come in as props.
+import { SettingsSection } from './SettingsSection'
 import { JS8_ALL_SPEEDS_MASK, JS8_SPEED_LIST } from '../js8Vocab'
 import { Js8ComposeSettings } from './Js8ComposeSettings'
 import { Js8FrequencySettings } from './Js8FrequencySettings'
@@ -127,7 +128,7 @@ export function SettingsJs8Tab({
                too), the idle watchdog, and the INFO / STATUS / group texts. HB on/off is
                deliberately NOT here: it is session-only (the cockpit's HB chip) and never
                persists (spec G3). Speed names are the mode's own vocabulary (js8Vocab). ---- */}
-          <fieldset className="settings-section" id="settings-js8" {...fold('js8')} {...cards('js8')}>
+          <SettingsSection id="js8" {...fold('js8')} {...cards('js8')}>
             <legend>{t('settings.js8.legend')}</legend>
             <div className="settings-featgroup">
               <span className="settings-featgroup-title">{t('settings.js8.receiving.title')}</span>
@@ -535,7 +536,7 @@ export function SettingsJs8Tab({
                 Remote page: the keys are withheld from Remote's settings projection, so the page
                 could only show a guess. */}
             <Js8ApiSettings form={form} onSwitch={updateBool} onPort={updateNum} locked={locked} setAtStation={setAtStation} />
-          </fieldset>
+          </SettingsSection>
     </>
   )
 }

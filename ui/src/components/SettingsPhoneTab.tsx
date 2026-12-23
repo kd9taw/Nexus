@@ -4,6 +4,7 @@
 // forgotten on leaving the tab. Unsaved text, a running test or scan, timers and the form itself live in
 // SettingsPanel and come in as props.
 import type { Settings } from '../types'
+import { SettingsSection } from './SettingsSection'
 import { t } from '../i18n'
 import type { FieldKey } from './settingsPanelShared'
 import { Help, SettingsField } from './SettingsHelp'
@@ -48,7 +49,7 @@ export function SettingsPhoneTab({
                MIGRATED to the string catalog (i18n/hardcoded-strings.test.ts) with the CW tab
                and the rest of the per-mode sections. The <select> VALUES are persisted tokens
                and stay here, as do the CTCSS tones and their unit. */}
-          <fieldset className="settings-section" id="settings-phone" {...fold('phone')} {...cards('phone')}>
+          <SettingsSection id="phone" {...fold('phone')} {...cards('phone')}>
             <legend>{t('settings.phone.legend')}</legend>
             <div className="settings-featgroup">
               <span className="settings-featgroup-title">{t('settings.phone.mode.title')}</span>
@@ -122,7 +123,7 @@ export function SettingsPhoneTab({
               </SettingsField>
               <Help k="settings.phone.mic.hint" />
             </div>
-          </fieldset>
+          </SettingsSection>
     </>
   )
 }

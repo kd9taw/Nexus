@@ -124,7 +124,7 @@ function renderPanel(radio?: Partial<RadioStatus>) {
 
 /** Open the Radio tab and wait for the share block to exist. */
 async function openShareBlock(container: HTMLElement) {
-  fireEvent.click(await screen.findByRole('tab', { name: 'Radio' }))
+  fireEvent.click(await screen.findByRole('tab', { name: 'Other programs' }))
   await waitFor(() => {
     expect(container.querySelector('.rig-share-row')).toBeTruthy()
   })

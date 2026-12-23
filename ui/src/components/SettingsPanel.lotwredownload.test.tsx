@@ -106,7 +106,7 @@ function renderPanel() {
 
 async function openLotw() {
   renderPanel()
-  fireEvent.click(await screen.findByRole('tab', { name: 'Services' }))
+  fireEvent.click(await screen.findByRole('tab', { name: 'Uploads and lookups' }))
   await openService('LoTW')
   return screen.findByRole('button', { name: 'Download everything again' })
 }

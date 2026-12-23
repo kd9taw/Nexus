@@ -157,7 +157,7 @@ const LABEL = /Transmit audio source \(CAT PTT\)/
 /** Open Radio and wait until the rig form AND the backend's model rule are both in, so an
  *  absence below is an answer and not a render that has not happened yet. */
 async function openRadio() {
-  fireEvent.click(await screen.findByRole('tab', { name: 'Radio' }))
+  fireEvent.click(await screen.findByRole('tab', { name: 'Sound' }))
   await screen.findByLabelText(/PTT Method/, { selector: 'select' })
   await waitFor(() => expect(api.get('getPttMicDataRigModels')).toHaveBeenCalled())
   await new Promise((r) => setTimeout(r, 0))
@@ -260,7 +260,7 @@ describe('Transmit audio source (CAT PTT) — what it saves', () => {
     // The seam that has dropped per-radio fields five times before: an edit of a non-active radio
     // is saved by `updateRadioProfile(id, radioPatch(form))`, so a field `radioPatch` omits is lost.
     renderPanel(settingsFixture({}))
-    fireEvent.click(await screen.findByRole('tab', { name: 'Radio' }))
+    fireEvent.click(await screen.findByRole('tab', { name: 'Sound' }))
     const edits = await screen.findAllByRole('button', { name: 'Edit' })
     fireEvent.click(edits[0])
     expect(await screen.findByText(/Editing TS-590SG/)).toBeTruthy()

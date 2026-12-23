@@ -310,7 +310,7 @@ async function openContest() {
 async function openSettingsContesting() {
   await waitFor(() => expect(document.querySelector('nav.shell-areas')).not.toBeNull(), WAIT)
   pressNav('Settings')
-  fireEvent.click(await screen.findByRole('tab', { name: 'Contesting' }, WAIT))
+  fireEvent.click(await screen.findByRole('tab', { name: 'Contests' }, WAIT))
   return waitFor(() => {
     const section = document.querySelector('#settings-contest-pick') as HTMLElement | null
     expect(section).not.toBeNull()

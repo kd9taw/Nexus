@@ -196,7 +196,7 @@ describe('Report a problem — the entry points in the app', () => {
     window.location.hash = '#settings'
     render(<App />)
     await waitFor(() => expect(document.querySelector('.app.loading')).toBeNull())
-    fireEvent.click(await screen.findByRole('tab', { name: EN['settings.tabs.services'] }))
+    fireEvent.click(await screen.findByRole('tab', { name: EN['settings.tabs.uploads'] }))
     const button = await screen.findByRole('button', { name: EN['report.settings.button'] })
     button.focus()
     fireEvent.click(button)

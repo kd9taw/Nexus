@@ -135,7 +135,7 @@ async function openRotator(model = 0, baud = 9600) {
       features={features}
     />,
   )
-  fireEvent.click(await screen.findByRole('tab', { name: 'Radio' }))
+  fireEvent.click(await screen.findByRole('tab', { name: 'Antenna and rotator' }))
   await screen.findByText('Connection')
 }
 

@@ -166,7 +166,7 @@ const loaded = () => screen.findAllByDisplayValue('KD9TAW')
 
 /** The operator's own edit, on a tab with no radio in it: QRZ auto-upload on. */
 async function turnOnQrzUpload() {
-  fireEvent.click(screen.getByRole('tab', { name: 'Services' }))
+  fireEvent.click(screen.getByRole('tab', { name: 'Uploads and lookups' }))
   await openService('QRZ')
   fireEvent.click(await screen.findByRole('switch', { name: /Auto-upload QSOs to QRZ/ }))
 }
@@ -241,7 +241,7 @@ describe('a save of the form keeps what changed elsewhere since Settings opened'
 describe('Settings ▸ App ▸ Open Spotting Network saves its own edits and no more', () => {
   const YES = { takePart: true, showScores: true, consented: true, figures: true, notices: true, watchFields: ['JO'] }
   const osnSwitch = async (name: string) => {
-    fireEvent.click(screen.getByRole('tab', { name: 'App' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Nexus itself' }))
     return screen.findByRole('switch', { name })
   }
 
@@ -283,7 +283,7 @@ describe('the yes to the band figures, through the real Settings', () => {
   const openApp = async (osn: Settings['osn']) => {
     openOn({ osn })
     await loaded()
-    fireEvent.click(screen.getByRole('tab', { name: 'App' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Nexus itself' }))
     await screen.findByRole('switch', { name: 'Show scores' })
   }
 
@@ -331,10 +331,10 @@ describe('the yes to the band figures, through the real Settings', () => {
     fireEvent.click(heard())
     expect(heard().getAttribute('aria-checked'), 'control: the no').toBe('false')
     // Leave the App tab and come back: the section is drawn again, the form keeps its edits.
-    fireEvent.click(screen.getByRole('tab', { name: 'Station' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'You' }))
     await loaded()
     expect(screen.queryByRole('switch', { name: 'Show scores' }), 'control: the section left the screen').toBeNull()
-    fireEvent.click(screen.getByRole('tab', { name: 'App' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Nexus itself' }))
     await screen.findByRole('switch', { name: 'Show scores' })
     for (const name of clicks) fireEvent.click(osnSwitch(name))
     expect(heard().getAttribute('aria-checked'), 'the no was re-ticked after the section was drawn again').toBe('false')
@@ -350,7 +350,7 @@ describe('what the operator changed in the form is what is saved', () => {
     openOn({ fdOperator: 'K1ABC' })
     await loaded()
     changedElsewhere({ fdOperator: 'W9XYZ' })
-    fireEvent.click(screen.getByRole('tab', { name: 'Contesting' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Contests' }))
     fireEvent.change(await screen.findByDisplayValue('K1ABC'), { target: { value: 'N0AAA' } })
     await save()
     expect(station.fdOperator).toBe('N0AAA')
