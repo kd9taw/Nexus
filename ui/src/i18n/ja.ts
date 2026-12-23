@@ -6647,6 +6647,8 @@ export const JA: PartialCatalog = {
   "settings.rtty.afskSideband.label": "AFSKサイドバンド",
   "settings.rtty.afskSideband.lsb": "LSB（標準）",
   "settings.rtty.afskSideband.hint": "無線機がAFSKを運用するサイドバンドです。LSBがRTTYの慣例です。USBにすると、Nexusは無線機を上側のデータモード（DATA-U / USB-D / DIGU）にし、トーンを自動で入れ替えるので、電波上でマークが高い側に保たれ、デコーダーもそのまま受信できます — リバースはオフのままにしてください。",
+  "settings.rtty.afskSideband.radio": "無線機のRTTYモード（Flex、ベータ）",
+  "settings.rtty.afskSideband.radioHint": "NexusはFlexを無線機自身のRTTYモードにし、トーンはこれまでどおりNexusが送ります。無線機のRTTYマークを低いほうのトーンに、シフトを設定値に合わせるので、ダイヤルはマークの周波数を示します。無線機が両方を報告するまで送信しません。無線機の送信フィルターがトーンを通す必要があるため、ローカットとハイカットをトーンに合わせて設定してください。無線機がこのモードを拒否した場合、NexusはLSB（DIGL）を使い、その旨を表示します。実機のFlexではまだ確認していません。まずダミーロードで試してください。",
   "settings.rtty.fskPort.label": "FSKシリアルポート",
   "settings.rtty.fskPort.placeholder": "空欄 = CATポートを使用",
   "settings.rtty.fskPort.hint": "DTRまたはRTS線で無線機のFSK入力をキーイングするポートです。空欄 = CATシリアルポート（ポートが1つのインターフェースならこれで正しい）。USBポートが2つあるYaesu機（FT-991A、FTDX10）は、CATをEnhanced COMポートで、FSKのキーイングをStandard COMポート（2つのうち2番目、Linuxでは通常 /dev/ttyUSB1）で行います。そのポートをここに入力し、無線機のRTTY SHIFT PORTメニューを下で選んだ線に合わせてください。",

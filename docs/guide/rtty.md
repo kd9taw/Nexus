@@ -468,6 +468,41 @@ copies. Leave **Reverse** off for this; Reverse is for copying a station that
 is sending upside down, and it inverts whichever sideband you picked. True FSK
 has no sideband choice: the rig's own RTTY mode sets the sense.
 
+### RTTY on a FlexRadio, in the radio's own RTTY mode
+
+With the **Flex native client (Beta)** on and PTT by CAT, **AFSK sideband** has a
+third choice, **The radio's RTTY mode (Flex, Beta)**. A Flex has no FSK keying
+input: in its RTTY mode it transmits the audio it is sent, so Nexus still sends
+the tones, and you get the radio's own RTTY filters and mark line. LSB, which puts the
+radio in DIGL, stays the default. Through TCI or SmartSDR CAT the choice is not
+offered, because Nexus could not check the radio's mark there.
+
+- **The dial reads the mark.** In DIGL the dial is the suppressed carrier, and the
+  mark goes out 2125 Hz below it. In the radio's RTTY mode the mark goes out on the
+  frequency shown and the space one shift below it, and that is what Nexus logs.
+- **Nexus sets the radio's mark and shift** from your **Low tone** and **Shift**. For
+  1275 Hz tones set **Low tone (Hz)** to 1275 in Nexus, not in SmartSDR. It does
+  not key until the radio reports its RTTY mode with that mark and shift on your
+  frequency, and says why when it holds an over back. Nexus's mark and shift stay in the
+  radio afterwards, so set your own again before you run RTTY from another program.
+- **Nothing moves during an over.** A setting you save while transmitting, continuous TX
+  and Tune included, takes effect after the unkey. If you change the frequency, or
+  another program changes the slice's mode, mark, shift or frequency, Nexus ends the over
+  and says why.
+- **Only while Nexus's Flex client runs.** If it cannot start and SmartSDR CAT takes
+  over, RTTY runs in DIGL as with LSB, and the RTTY screen says so.
+- **The transmit filter is yours to set.** In SmartSDR, set the transmit low and high
+  cut around your tones: about 2010 and 2410 for 2125/2295, about 1160 and 1560 for
+  1275/1445. If neither tone would pass, Nexus does not key and says so.
+- A waterfall click still moves your tones, so your signal then sits that far from the
+  dial. The radio's filters are narrow; tuning the radio is usually better here.
+- **Tune** sends the mark tone, so the carrier is on the dial.
+- If the radio refuses its RTTY mode, Nexus goes back to DIGL for that connection and
+  says so.
+
+**Not yet checked on a real Flex.** Try it into a dummy load, and check on a second
+receiver that the mark is on the frequency shown and the space below it.
+
 ### Land here from the Needed board
 
 Click an RTTY row on the [Needed board](needed-dx.md) and Nexus QSYs to the

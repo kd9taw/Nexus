@@ -145,6 +145,9 @@ pub fn omnirig_rig_type_has_no_data_submode(rig_type: &str) -> bool {
 pub struct LinkRefusals {
     model: u32,
     words: Vec<&'static str>,
+    /// The radio refused its own RTTY mode, commanded for sound-card RTTY
+    /// (`Settings::rtty_radio_mode`): that RTTY runs in the DATA mode on this connection.
+    rtty: bool,
 }
 
 impl PartialEq for LinkRefusals {
@@ -160,12 +163,7 @@ impl LinkRefusals {
         let Some(word) = data_word(mode) else {
             return false;
         };
-        if self.model != model {
-            *self = Self {
-                model,
-                words: Vec::new(),
-            };
-        }
+        self.judge(model);
         if self.words.contains(&word) {
             return false;
         }
@@ -173,9 +171,30 @@ impl LinkRefusals {
         true
     }
 
+    /// A different model starts a new record.
+    fn judge(&mut self, model: u32) {
+        if self.model != model {
+            *self = Self {
+                model,
+                ..Self::default()
+            };
+        }
+    }
+
+    /// Record that `model` refused its own RTTY mode. `true` when that is news.
+    pub fn refuse_rtty(&mut self, model: u32) -> bool {
+        self.judge(model);
+        !std::mem::replace(&mut self.rtty, true)
+    }
+
+    /// Has `model` refused its own RTTY mode on this connection?
+    pub fn rtty_refused(&self, model: u32) -> bool {
+        self.model == model && self.rtty
+    }
+
     /// Forget everything: a new connection is judged afresh. `true` when anything was recorded.
     pub fn forget(&mut self) -> bool {
-        let had = !self.words.is_empty();
+        let had = !self.words.is_empty() || self.rtty;
         *self = Self::default();
         had
     }
