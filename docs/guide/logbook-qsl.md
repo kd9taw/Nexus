@@ -507,11 +507,12 @@ A US call with its call area and state after the slash, such as W1AW/5AR, is in 
 United States and in that state (AK is Alaska, HI is Hawaii). Nexus 1.26.3 and earlier read
 that ending as a country, so an older contact may say Libya, or carry the home station's
 details. Nexus fills in what was left blank; a country or state already written stays until
-you correct it:
+you correct it. The list may already show United States while the contact's own COUNTRY,
+which exports carry, still says Libya: pick the country all the same.
 
 1. Click its **Country** and pick **United States** (**Alaska** or **Hawaii** for those two).
-2. Click **✎** and set the **State** to the one in the call. Clear the grid and QTH if they are
-   the home station's.
+2. Double-click the contact to open its card, and set the **State** to the one in the call. Clear
+   the grid and QTH if they are the home station's.
 3. Under **More fields**, remove CNTY, CQZ, ITUZ and CONT if they are there. Without them the
    contact takes its zone from the call. Then **Save**.
 
