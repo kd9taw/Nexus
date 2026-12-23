@@ -627,6 +627,7 @@ fn a_delete_after_a_restart_finds_what_waits() {
     let mut e = Engine::new("W9XYZ", "EN61", 0);
     e.set_contest_held_uploads_path(path.clone());
     let (first, second) = two_waiting(&mut e);
+    e.journal_mark().wait();
 
     // A second engine stands for the next launch, and takes the same delete.
     let mut next = Engine::new("W9XYZ", "EN61", 0);
