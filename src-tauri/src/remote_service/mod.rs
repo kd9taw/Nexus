@@ -1318,6 +1318,8 @@ pub struct Service {
     commands: mpsc::Sender<Command>,
     status: Arc<Mutex<Status>>,
     control: Arc<Mutex<Control>>,
+    /// Why nothing of it was started ([`Service::not_started`]).
+    refused: Option<&'static str>,
 }
 // A superseded connection may finish an I/O operation after a newer local
 // decision. Its status update must not undo that decision in the desktop UI.
@@ -1373,6 +1375,22 @@ fn valid_name(name: &str) -> bool {
     !name.trim().is_empty() && name.chars().count() <= 48 && !name.chars().any(char::is_control)
 }
 impl Service {
+    /// Remote where it is not offered: nothing is read, started or listened to, and every press is
+    /// refused with `why`, which the screen has words for.
+    pub fn not_started(why: &'static str) -> Self {
+        let status = Status {
+            phase: "unpaired".into(),
+            origin: REMOTE_ORIGIN.to_string(),
+            error: Some(why),
+            ..Default::default()
+        };
+        Self {
+            commands: mpsc::channel(1).0,
+            status: Arc::new(Mutex::new(status)),
+            control: Default::default(),
+            refused: Some(why),
+        }
+    }
     pub fn new(
         engine: crate::SharedEngine,
         publisher: crate::remote_monitor::Publisher,
@@ -1627,12 +1645,16 @@ impl Service {
             commands,
             status,
             control,
+            refused: None,
         }
     }
     /// Waits until every decision made so far has been put to the credential store, for `limit` at
     /// most; `false` when that ran out. For the quit: the writer's thread ends with the process, and
     /// a save it had not made would leave the store as it was before the decision.
     pub(crate) fn saved(&self, limit: std::time::Duration) -> bool {
+        if self.refused.is_some() {
+            return true;
+        }
         let until = std::time::Instant::now() + limit;
         let (done, saved) = std::sync::mpsc::channel();
         let asked = loop {
@@ -1730,6 +1752,9 @@ impl Service {
     /// A press on the shack's Remote settings, from `origin`: through a stream, only a read is
     /// taken ([`Action::through_a_stream`]); everything else is only at the station's own screen.
     pub async fn press(&self, origin: Origin, action: Action) -> Result<Status, &'static str> {
+        if let Some(why) = self.refused {
+            return Err(why);
+        }
         if origin == Origin::Stream && !action.through_a_stream() {
             return Err("atShackOnly");
         }

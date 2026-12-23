@@ -500,7 +500,7 @@ fn a_windows_own_lease_never_reads_as_another_window_on_a_lan_rebind() {
         Arc::clone(&note),
         dir.clone(),
     );
-    std::thread::spawn(move || run(e2, n1, n2, Some(d2)));
+    std::thread::spawn(move || run(e2, n1, n2, Some(d2), |_| None));
     let deadline = Instant::now() + Duration::from_secs(10);
     while !port_held_by_a_window(&dir, port) && Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(20));

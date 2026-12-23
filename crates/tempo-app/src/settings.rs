@@ -1309,6 +1309,192 @@ impl KeysToConfirm {
     }
 }
 
+/// The settings that send the contacts logged here on by themselves, or share them: the switches,
+/// and the addresses that are a switch themselves (blank is off). The timer that brings the QRZ
+/// logbook's contacts in is one of them: it works on the same account. So is the port other programs
+/// log their contacts to: whichever window has it, its log gets them. ONE LIST, for a logbook that
+/// is a profile's own: [`Settings::send_nothing_by_itself`] and
+/// [`Settings::send_no_more_than`]. A connector added later belongs in it.
+///
+/// Not in it: what says nothing of the log (reception reports, spots), and every login, which is
+/// kept as it is.
+type Senders<'a> = ([&'a mut bool; 20], [&'a mut String; 5]);
+
+impl Settings {
+    fn senders(&mut self) -> Senders<'_> {
+        (
+            [
+                &mut self.lotw_auto_upload,
+                &mut self.qrz_logbook_upload,
+                &mut self.qrz_auto_sync,
+                &mut self.clublog_upload,
+                &mut self.eqsl_upload,
+                &mut self.hrdlog_upload,
+                &mut self.wrl_upload,
+                &mut self.cloudlog_upload,
+                &mut self.n3fjp_upload,
+                &mut self.n1mm_upload,
+                &mut self.hrd_logging,
+                &mut self.wsjtx_udp,
+                &mut self.js8_api_tcp,
+                &mut self.js8_api_udp,
+                &mut self.fd_host_enable,
+                &mut self.fd_scoreboard,
+                &mut self.osn.take_part,
+                &mut self.osn.send_heard,
+                &mut self.dxkeeper_uploads,
+                &mut self.freedv_log,
+            ],
+            [
+                // In a contest the address alone sends each contact.
+                &mut self.n3fjp_host,
+                &mut self.n1mm_addr,
+                &mut self.dxkeeper_host,
+                &mut self.adif_tcp_host,
+                &mut self.fd_join_addr,
+            ],
+        )
+    }
+
+    /// Switch off everything that sends the contacts logged here on by itself, and what takes in
+    /// the ones another program logs. No login is touched.
+    pub fn send_nothing_by_itself(&mut self) {
+        let (switches, addresses) = self.senders();
+        for on in switches {
+            *on = false;
+        }
+        for address in addresses {
+            address.clear();
+        }
+        self.source = SourceKind::Native; // the other one logs what WSJT-X logs
+    }
+
+    /// Of what sends contacts on by itself, keep on only what is on in `here` too: settings from
+    /// elsewhere (a backup, the factory's) start nothing.
+    pub fn send_no_more_than(&mut self, here: &Settings) {
+        let mut here = here.clone();
+        let (theirs, addresses) = here.senders();
+        let (mine, to) = self.senders();
+        for (on, there) in mine.into_iter().zip(theirs) {
+            *on &= *there;
+        }
+        for (address, there) in to.into_iter().zip(addresses) {
+            if there.trim().is_empty() {
+                address.clear();
+            }
+        }
+        if here.source == SourceKind::Native {
+            self.source = SourceKind::Native;
+        }
+    }
+}
+
+#[cfg(test)]
+mod sender_tests {
+    use super::*;
+
+    /// Everything on, every address set.
+    fn sending() -> Settings {
+        let mut s = Settings::default();
+        let (switches, addresses) = s.senders();
+        for on in switches {
+            *on = true;
+        }
+        for address in addresses {
+            *address = "127.0.0.1".into();
+        }
+        s
+    }
+
+    #[test]
+    fn nothing_is_sent_by_itself_once_switched_off_and_nothing_else_changes() {
+        let mut s = sending();
+        s.source = SourceKind::Companion;
+        s.qrz_username = "K2DEF".into();
+        s.clublog_email = "k2def@example.org".into();
+        let before = serde_json::to_value(&s).unwrap();
+        s.send_nothing_by_itself();
+        let after = serde_json::to_value(&s).unwrap();
+        // By its name in the file, so that a connector added later and left out of the list is
+        // found here.
+        for (key, value) in after.as_object().unwrap() {
+            let sends = key.to_lowercase().contains("upload") || key.ends_with("Logging");
+            assert!(
+                !(sends && value == &serde_json::Value::Bool(true)),
+                "{key} still sends"
+            );
+        }
+        let named = |v: &serde_json::Value| -> Vec<String> {
+            let v = v.as_object().unwrap();
+            let before = before.as_object().unwrap();
+            before
+                .keys()
+                .filter(|k| before.get(*k) != v.get(*k))
+                .cloned()
+                .collect()
+        };
+        let mut changed = named(&after);
+        changed.sort();
+        assert_eq!(
+            changed,
+            [
+                "adifTcpHost",
+                "cloudlogUpload",
+                "clublogUpload",
+                "dxkeeperHost",
+                "dxkeeperUploads",
+                "eqslUpload",
+                "fdHostEnable",
+                "fdJoinAddr",
+                "fdScoreboard",
+                "freedvLog",
+                "hrdLogging",
+                "hrdlogUpload",
+                "js8ApiTcp",
+                "js8ApiUdp",
+                "lotwAutoUpload",
+                "n1mmAddr",
+                "n1mmUpload",
+                "n3fjpHost",
+                "n3fjpUpload",
+                "osn",
+                "qrzAutoSync",
+                "qrzLogbookUpload",
+                "source",
+                "wrlUpload",
+                "wsjtxUdp",
+            ]
+        );
+        assert!(!s.osn.take_part && !s.osn.send_heard);
+    }
+
+    #[test]
+    fn settings_from_elsewhere_start_nothing_that_is_off_here() {
+        let mut here = Settings::default();
+        here.send_nothing_by_itself();
+        let mut s = sending();
+        s.send_no_more_than(&here);
+        let mut off = sending();
+        off.send_nothing_by_itself();
+        assert_eq!(
+            serde_json::to_value(&s).unwrap(),
+            serde_json::to_value(&off).unwrap()
+        );
+        // What is on here comes with them, at their address; what is off there stays off.
+        here.eqsl_upload = true;
+        here.clublog_upload = true;
+        here.n3fjp_host = "10.0.0.5".into();
+        let mut s = sending();
+        s.clublog_upload = false;
+        s.send_no_more_than(&here);
+        assert!(s.eqsl_upload && !s.clublog_upload && !s.qrz_logbook_upload);
+        assert_eq!(
+            (s.n3fjp_host.as_str(), s.n1mm_addr.as_str()),
+            ("127.0.0.1", "")
+        );
+    }
+}
+
 /// ⭐ **The eight settings a contest weekend changes, as they were before it changed them** —
 /// the note the contest-over checklist offers back when Contest mode goes off: the station
 /// callsign a club set, the operator at the key, the position, the entry category (MULTI-OP),

@@ -821,7 +821,13 @@ fn the_manager_binds_loopback_while_the_network_is_off_and_every_adapter_while_o
     });
     let note: Note = Arc::new(|_, _| {});
     let (e2, n1, n2) = (Arc::clone(&e), Arc::clone(&note), Arc::clone(&note));
-    std::thread::spawn(move || crate::freedv::run(e2, n1, n2, None));
+    let anothers = Arc::new(AtomicBool::new(false));
+    let asked = Arc::clone(&anothers);
+    std::thread::spawn(move || {
+        crate::freedv::run(e2, n1, n2, None, move |p| {
+            (p == port && asked.load(Ordering::SeqCst)).then(|| "another logbook's".into())
+        })
+    });
     let until = |want: &[String]| {
         let deadline = Instant::now() + Duration::from_secs(10);
         while bound_addrs(port) != want && Instant::now() < deadline {
@@ -836,6 +842,12 @@ fn the_manager_binds_loopback_while_the_network_is_off_and_every_adapter_while_o
     assert_eq!(until(&any), any, "on: every adapter");
     set(&|s| s.log_intake_lan = false);
     assert_eq!(until(&lo), lo, "off again: 127.0.0.1 only");
+    anothers.store(true, Ordering::SeqCst);
+    assert_eq!(until(&[]), Vec::<String>::new(), "another logbook's port");
+    let said = engine_lock(&e).freedv_mut().log_error.clone();
+    assert_eq!(said.as_deref(), Some("another logbook's"));
+    anothers.store(false, Ordering::SeqCst);
+    assert_eq!(until(&lo), lo, "free again");
     set(&|s| {
         s.wsjtx_udp = true;
         s.wsjtx_udp_addr = format!("127.0.0.1:{port}");

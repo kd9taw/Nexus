@@ -22,12 +22,32 @@
 //! the reason: the station's log is never opened in its place, and a log that was there and is gone
 //! is never replaced by an empty one ([`Choice::kept`]).
 //!
+//! ## Nothing is sent that was chosen for another log
+//!
+//! The logins are the computer's, and the profile's settings began as a copy of the main window's.
+//! So everything that sends contacts on by itself is off at the first start on the logbook the
+//! profile changed to ([`Choice::settled`]), and stays off until the operator turns it on in that
+//! window; no login is read, moved or removed for it. A backup or a reset starts none of it either.
+//! Remote and the shared station log serve the station's log under the station's keys: a window on
+//! its own logbook starts neither, and says so ([`shares_nothing`]).
+//!
+//! Contacts come in only for the log they are meant for. One port has one listener, so a port on
+//! which another logbook's window takes contacts from other programs is never this window's
+//! ([`port_of_another_logbook`]), whichever starts first. A contact not logged yet is kept with its
+//! log (`crate::contacts_waiting_dir`).
+//!
+//! ## A folder that is not there
+//!
+//! While the choice is on, [`note_of`] says so outside the profile's folder: with the folder gone,
+//! or on a drive that is away, the launch stops instead of finding no choice.
+//!
 //! Nothing is copied or moved when the choice changes, and nothing is ever deleted: the log stays
 //! where it is, and turning the choice on again opens it again.
 
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
+use tempo_app::settings::{writer::SettingsWriter, Settings};
 
 use crate::{
     active_profile, config_base, profile_dir_name, radio_of_profile, read_data_dir_pointer_in,
@@ -41,8 +61,9 @@ mod tests;
 const CHOICE: &str = "own-logbook.json";
 /// Where the profile's own log is kept, in its own folder.
 const FOLDER: &str = "logbook";
-/// Whose log a folder holds, in that folder.
-const MARK: &str = "owner.json";
+/// Whose log a folder holds, in that folder. A name no other program writes: any file of this name
+/// stops the station's windows.
+const MARK: &str = "nexus-own-logbook.json";
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 struct Choice {
@@ -50,6 +71,10 @@ struct Choice {
     /// A log has been opened in [`FOLDER`]: one that is not there any more is missing, not new.
     #[serde(default)]
     kept: bool,
+    /// The first start on the logbook chosen has switched off what sends contacts on by itself.
+    /// Until it has, and in a choice that does not say, the next start does.
+    #[serde(default)]
+    settled: bool,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -101,10 +126,66 @@ fn read_choice(dir: &Path) -> Result<Option<Choice>, String> {
             Ok(is_there(&dir.join(FOLDER).join(MARK)).then_some(Choice {
                 on: true,
                 kept: true,
+                settled: false,
             }))
         }
         Err(e) => Err(said(e.to_string())),
     }
+}
+
+/// The note beside `profile`'s folder that it keeps its own logbook. For a start that finds no
+/// choice, and for whoever looks at the folders: it is words.
+fn note_of(root: &Path, profile: &str) -> PathBuf {
+    root.join(format!(
+        "{}.own-logbook.txt",
+        profile_dir_name(Some(profile))
+    ))
+}
+
+/// Keep the note, or, with `on` false, take it away.
+fn note(root: &Path, profile: &str, on: bool) -> std::io::Result<()> {
+    let file = note_of(root, profile);
+    if !on {
+        return match std::fs::remove_file(&file) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
+        };
+    }
+    let words = format!(
+        "The Nexus profile {profile} keeps its own logbook, in {}.\nWhile this file is here, that \
+         profile does not start when its folder is missing.\n",
+        root.join(profile_dir_name(Some(profile)))
+            .join(FOLDER)
+            .display()
+    );
+    if std::fs::read_to_string(&file).is_ok_and(|now| now == words) {
+        return Ok(());
+    }
+    std::fs::write(file, words)
+}
+
+/// Why `profile` must stop although it has no choice: it keeps its own logbook, and its folder is
+/// not there.
+fn away(root: &Path, profile: &str) -> Option<String> {
+    let note = note_of(root, profile);
+    is_there(&note).then(|| {
+        format!(
+            "The profile {profile} keeps its own logbook, and its folder {} is not there, or is \
+             not the one it was. Connect the drive it is on, or put it back from a backup. To \
+             start this profile on the station's logbook instead, remove {}.",
+            root.join(profile_dir_name(Some(profile))).display(),
+            note.display()
+        )
+    })
+}
+
+/// [`away`], for this launch, before anything makes the profile's folder.
+pub(crate) fn folder_is_away() -> bool {
+    let root = config_base();
+    hand_named(active_profile()).is_some_and(|name| {
+        let dir = root.join(profile_dir_name(Some(name)));
+        matches!(read_choice(&dir), Ok(None)) && away(&root, name).is_some()
+    })
 }
 
 /// Whether `file` is known to be there. One that cannot be looked at is not.
@@ -215,12 +296,37 @@ pub(crate) fn resolve(root: &Path, profile: Option<&str>, variable: Option<PathB
                 return own(Some(BOTH.to_string()))
             }
             Ok(Some(choice)) if choice.on => return own(refusal(root, name, choice)),
-            Ok(_) => {}
+            Ok(Some(_)) => {}
+            Ok(None) => {
+                if let Some(why) = away(root, name) {
+                    return own(Some(why));
+                }
+            }
             Err(why) => return own(Some(why)),
         }
     }
+    let by_variable = variable.is_some();
     let folder = station_folder(root, variable);
-    let stop = not_ours(&folder);
+    // Nexus is not running, so there are no Settings to choose another folder in.
+    let stop = whose_logbook(&folder).map(|held| {
+        let pointer = root
+            .join(profile_dir_name(None))
+            .join(crate::DATA_DIR_POINTER);
+        let way_out = if by_variable {
+            "Start Nexus without NEXUS_DATA_DIR, or with another folder in it.".to_string()
+        } else if is_there(&pointer) {
+            format!(
+                "To go back to the usual folder, remove {} and start again.",
+                pointer.display()
+            )
+        } else {
+            format!(
+                "If this is the station's logbook, remove {} and start again.",
+                folder.join(MARK).display()
+            )
+        };
+        format!("{held} {way_out}")
+    });
     LogInUse {
         folder,
         own: None,
@@ -234,14 +340,18 @@ const BOTH: &str = "This profile keeps its own logbook, and NEXUS_DATA_DIR names
 
 /// Why the station's log may not be kept in `folder`: it is a profile's own logbook.
 pub(crate) fn not_ours(folder: &Path) -> Option<String> {
+    whose_logbook(folder).map(|held| format!("{held} Choose another folder."))
+}
+
+/// Whose own logbook `folder` holds, in words, if it is one.
+fn whose_logbook(folder: &Path) -> Option<String> {
     owner(folder).map(|name| {
         let whose = match name.is_empty() {
             true => "another profile".to_string(),
             false => format!("the profile {name}"),
         };
         format!(
-            "{} holds the logbook of {whose}, and only that profile opens it. Choose another \
-             folder.",
+            "{} holds the logbook of {whose}, and only that profile opens it.",
             folder.display()
         )
     })
@@ -260,12 +370,21 @@ pub(crate) fn prepare(log: &LogInUse) -> Result<(), String> {
             folder.display()
         )
     };
+    // Looked at again: a drive may have gone since the launch chose this folder.
+    let root = folder.parent().and_then(Path::parent);
+    if let Some(why) = root.and_then(|root| resolve(root, Some(profile), None).stop) {
+        return Err(why);
+    }
     std::fs::create_dir_all(folder).map_err(said)?;
     if owner(folder).is_none() {
         let mark = Mark {
             profile: profile.clone(),
         };
         keep(&folder.join(MARK), &mark).map_err(said)?;
+    }
+    // Kept at the choice too: a profile brought from another computer has none here yet.
+    if let Some(root) = root {
+        note(root, profile, true).map_err(said)?;
     }
     let probe = folder.join(".nexus-write-probe");
     std::fs::write(&probe, b"nexus").map_err(said)?;
@@ -339,9 +458,11 @@ fn choose(
          radio windows share the station's.",
     )?;
     let dir = root.join(profile_dir_name(profile));
+    let was = read_choice(&dir)?.unwrap_or_default();
     let choice = Choice {
         on,
-        ..read_choice(&dir)?.unwrap_or_default()
+        settled: was.settled && on == was.on,
+        ..was
     };
     if on {
         if variable.is_some() {
@@ -357,7 +478,145 @@ fn choose(
     }
     std::fs::create_dir_all(&dir)
         .and_then(|()| keep(&dir.join(CHOICE), &choice))
+        .and_then(|()| note(root, name, on))
         .map_err(|e| format!("Could not keep the choice in {}: {e}", dir.display()))
+}
+
+/// At launch, before anything reads the `settings`: on the first start since `profile`'s logbook
+/// changed, or with `seeded` settings (just copied from the main window's) on its own logbook,
+/// switch off what sends contacts on by itself, and `save` it. What cannot be saved is off for this
+/// start all the same, and again at the next.
+fn settle(
+    root: &Path,
+    profile: Option<&str>,
+    seeded: bool,
+    settings: &mut Settings,
+    save: impl FnOnce(&Settings) -> std::io::Result<()>,
+) -> Result<bool, String> {
+    if hand_named(profile).is_none() {
+        return Ok(false);
+    }
+    let dir = root.join(profile_dir_name(profile));
+    // A choice that cannot be read may have changed: nothing is sent on this start either.
+    let choice = read_choice(&dir).inspect_err(|_| settings.send_nothing_by_itself())?;
+    let Some(choice) = choice.filter(|c| c.on || c.kept) else {
+        return Ok(false);
+    };
+    if choice.settled && !(seeded && choice.on) {
+        return Ok(false);
+    }
+    settings.send_nothing_by_itself();
+    let said = |e: std::io::Error| e.to_string();
+    save(settings).map_err(said)?;
+    keep(
+        &dir.join(CHOICE),
+        &Choice {
+            settled: true,
+            ..choice
+        },
+    )
+    .map_err(said)?;
+    Ok(true)
+}
+
+/// [`settle`], for this launch.
+pub(crate) fn settle_the_launch(settings: &mut Settings, seeded: bool) {
+    // On the file as read, under the writer's cross-process lock: another window may be writing it.
+    let told = settle(&config_base(), active_profile(), seeded, settings, |_| {
+        SettingsWriter::of(&crate::settings_path()).rewrite(|s| {
+            s.send_nothing_by_itself();
+            true
+        })
+    });
+    match told {
+        Ok(false) => {}
+        Ok(true) => tempo_core::applog::info(
+            "uploads",
+            "this profile's logbook changed: nothing is sent on by itself until it is turned on here",
+        ),
+        Err(e) => tempo_core::applog::warn(
+            "uploads",
+            &format!("uploads are off for this start only, and that could not be kept: {e}"),
+        ),
+    }
+}
+
+/// Settings from a backup, or the factory's, in a window on its own logbook: they start nothing
+/// that sends contacts on by itself and is off here.
+pub(crate) fn hold_back(settings: &mut Settings, here: &Settings) {
+    if crate::log_in_use().own.is_some() {
+        settings.send_no_more_than(here);
+    }
+}
+
+/// Why this window shares nothing as the station, by the name its screen has words for: it works on
+/// its profile's own logbook. `Ok` in every other window.
+pub(crate) fn shares_nothing() -> Result<(), &'static str> {
+    match crate::log_in_use().own {
+        Some(_) => Err("ownLogbook"),
+        None => Ok(()),
+    }
+}
+
+/// The ports on which the window in `dir` takes contacts from other programs, as its settings say.
+/// Read as they are, never through [`Settings::load`], which may write.
+fn contact_ports(dir: &Path) -> Vec<u16> {
+    let text = std::fs::read(dir.join("settings.json")).unwrap_or_default();
+    let said: serde_json::Value = serde_json::from_slice(&text).unwrap_or_default();
+    let mut ports = Vec::new();
+    if said["freedvLog"].as_bool() != Some(false) {
+        let port = said["freedvLogPort"].as_u64().map(u16::try_from);
+        ports.push(match port {
+            Some(Ok(port)) => port,
+            _ => tempo_app::freedv::DEFAULT_LOG_PORT,
+        });
+    }
+    if said["source"] == "companion" {
+        let at = said["companionAddr"].as_str().unwrap_or("127.0.0.1:2237");
+        ports.extend(port_in(at));
+    }
+    ports
+}
+
+fn port_in(address: &str) -> Option<u16> {
+    address.rsplit(':').next()?.trim().parse().ok()
+}
+
+/// Whether a window on another logbook than `profile`'s own takes contacts on `port`: the main
+/// window, a radio window, or another named profile. By their settings, not by who is open now.
+fn taken_for_another(root: &Path, profile: &str, port: u16) -> bool {
+    let mine = profile_dir_name(Some(profile));
+    let main = profile_dir_name(None);
+    let others = std::fs::read_dir(root).into_iter().flatten().flatten();
+    contact_ports(&root.join(&main)).contains(&port)
+        || others.map(|e| e.path()).any(|dir| {
+            let name = dir.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+            name.starts_with(&format!("{main}-"))
+                && !name.eq_ignore_ascii_case(&mine)
+                && dir.join("settings.json").is_file()
+                && contact_ports(&dir).contains(&port)
+        })
+}
+
+/// Why this window may not take the contacts other programs send to `port`: it keeps its own
+/// logbook, and they are meant for another. `None` in every other window.
+pub(crate) fn port_of_another_logbook(port: u16) -> Option<String> {
+    let own = crate::log_in_use().own?;
+    taken_for_another(&config_base(), &own, port).then(|| {
+        format!(
+            "Port {port} brings contacts from other programs to the station's logbook or another \
+             profile's, and this window keeps its own. Pick another port here, and the same one \
+             in the other program"
+        )
+    })
+}
+
+/// Whether this window may follow another program's decodes: it would log that program's contacts.
+pub(crate) fn may_follow(settings: &Settings) -> Result<(), String> {
+    match port_in(&settings.companion_addr).and_then(port_of_another_logbook) {
+        Some(why) => Err(why),
+        None => Ok(()),
+    }
 }
 
 /// The choice as Settings shows it, in a window whose profile has it.
@@ -373,6 +632,10 @@ pub(crate) struct OwnLogbook {
     folder: String,
     /// Where the station's logbook is.
     station_folder: String,
+    /// A contact this profile made on the logbook that is not open, and not logged yet: its file.
+    waiting: Option<String>,
+    /// The port that brings contacts from other programs to the station's logbook, if one does.
+    station_port: Option<u16>,
 }
 
 /// The choice, for Settings, the top bar and the Logbook. `null` in the main window and the radio
@@ -384,13 +647,26 @@ pub(crate) fn get_own_logbook() -> Result<Option<OwnLogbook>, String> {
     };
     let root = config_base();
     let dir = root.join(profile_dir_name(Some(profile)));
+    let open = crate::log_in_use().own.is_some();
     Ok(Some(OwnLogbook {
         profile: profile.to_string(),
-        open: crate::log_in_use().own.is_some(),
-        next: read_choice(&dir)?.is_some_and(|c| c.on),
+        open,
+        // A choice that cannot be read now never hides which logbook is open.
+        next: read_choice(&dir).map_or(open, |c| c.is_some_and(|c| c.on)),
         folder: dir.join(FOLDER).display().to_string(),
         station_folder: station_folder(&root, None).display().to_string(),
+        waiting: waiting_elsewhere(&dir, open),
+        station_port: contact_ports(&root.join(profile_dir_name(None)))
+            .first()
+            .copied(),
     }))
+}
+
+/// A contact not logged yet on the logbook that is not open, in the profile's folder `dir`.
+fn waiting_elsewhere(dir: &Path, open: bool) -> Option<String> {
+    let there = if open { dir.into() } else { dir.join(FOLDER) };
+    let file = there.join("pending_qso.json");
+    is_there(&file).then(|| file.display().to_string())
 }
 
 /// Give this window's profile its own logbook, or the station's, from its next start on.
@@ -417,8 +693,15 @@ pub(crate) fn set_own_logbook(on: bool) -> Result<Option<OwnLogbook>, String> {
 
 /// Whether a second start of this window's profile brings the open one forward and opens nothing:
 /// the main profile, and one that keeps its own logbook, which two programs would write at once.
+///
+/// ⛔ By any choice ever made, not by the one that is on now: the open window may still work on the
+/// logbook from before, and a second one would open the other and share its unfinished contacts.
 pub(crate) fn one_program() -> bool {
-    active_profile().is_none() || crate::log_in_use().own.is_some()
+    let Some(name) = active_profile() else {
+        return true;
+    };
+    let dir = config_base().join(profile_dir_name(Some(name)));
+    hand_named(Some(name)).is_some() && !matches!(read_choice(&dir), Ok(None))
 }
 
 /// Whether this window answers a second start of its profile. Every one that could be asked: a
