@@ -986,7 +986,7 @@ export function SettingsRotatorAmpLimits({
             </div>
 
             <label className="settings-field">
-              <span className="settings-label">Tx Watchdog (min)</span>
+              <span className="settings-label">{t('settings.transmit.txWatchdog.label')}</span>
               <input disabled={locked('txWatchdogMin')} data-setting="txWatchdogMin"
                 className="settings-input"
                 type="number"
@@ -998,7 +998,7 @@ export function SettingsRotatorAmpLimits({
                 autoComplete="off"
               />
               {setAtStation('txWatchdogMin')}
-              <span className="settings-hint">Auto-halt TX after this many minutes (0 = off).</span>
+              <span className="settings-hint">{t('settings.transmit.txWatchdog.hint')}</span>
             </label>
 
             {/* THE TUNE TIMEOUT (#487): the auto-release on a key-down tune carrier. It applies to

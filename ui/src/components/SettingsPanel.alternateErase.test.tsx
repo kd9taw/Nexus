@@ -79,7 +79,7 @@ beforeEach(() => {
   api.get('getSerialPortsDetailed').mockImplementation(() => Promise.resolve([]))
   api.get('getBandPlan').mockImplementation(() => Promise.resolve([]))
   api.get('getAudioDevices').mockImplementation(() => Promise.resolve({ input: [], output: [] }))
-  api.get('getCredentialsStatus').mockImplementation(() => Promise.resolve({}))
+  api.get('getCredentialsStatus').mockImplementation(() => Promise.resolve([]))
   api.get('detectRigs').mockImplementation(() => Promise.resolve([]))
   api.get('appVersion').mockImplementation(() => Promise.resolve('1.15.0'))
   api.get('getSettings').mockImplementation(() => Promise.resolve(station()))
@@ -92,7 +92,7 @@ afterEach(() => {
 
 async function decoderSwitch() {
   renderPanel()
-  fireEvent.click(await screen.findByRole('tab', { name: /FT8 \/ FT4/ }))
+  fireEvent.click(await screen.findByRole('tab', { name: 'FT8 and FT4' }))
   return screen.findByRole('switch', { name: t('settings.digital.alternateErase.label') })
 }
 

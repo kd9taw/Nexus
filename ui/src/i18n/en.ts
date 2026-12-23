@@ -466,6 +466,8 @@ export const EN = {
   "remote.account.allowTransmitGone": "That device is no longer waiting to transmit. It was removed, or it was not added by signing in.",
   "remote.account.unconfirmed": "The Remote service says this device is yours, but Nexus could not confirm it. Approve it only if you added it yourself.",
   "remote.account.removalWaiting": "Removed here. The Remote service hears of it when this station is back online.",
+  "remote.account.waitingRemovalsUnreadable": "Nexus could not read its list of removed devices that the Remote service has not heard about, so no browser has its station controls back yet. It tries again each time it asks for your devices. If this message stays, press Start a new list. Then, for each browser you still want, open Details and press Allow station controls, and remove any you do not want.",
+  "remote.account.startNewList": "Start a new list",
   "remote.removeElsewhere": "Removed. Nexus could not confirm whether this computer also shows as another row under Devices. Check the list, and remove it there too if it does.",
   "remote.devices.title": "Devices",
   "remote.devices.hint": "Every computer, phone and browser that can reach this station, under whoever it belongs to.",
@@ -987,20 +989,20 @@ export const EN = {
   'gettingStarted.station.lede':
     'Your callsign and your grid square. Everything location-shaped in Nexus — the propagation map, satellite passes, distances, bearings, DXpedition windows, VHF opening locality — is computed from these two fields.',
   'gettingStarted.station.where':
-    'Open the first-run wizard (it appears on first launch) or <b>Settings ▸ Station</b> at any time.',
+    'Open the first-run wizard (it appears on first launch) or <b>Settings ▸ You</b> at any time.',
   'gettingStarted.station.callsign':
     '<b>Callsign</b> — stored uppercase. Nexus will not start PSK Reporter or the RBN/cluster feed until a valid one is set: 3–10 characters, at least one letter and one digit.',
   'gettingStarted.station.grid': '<b>Grid square</b> — your Maidenhead locator. QRZ shows yours.',
   // ⚠️ `{NAME}` is a CW macro token the expander matches literally. Safe only because
   // interpolation is `{{double}}`.
   'gettingStarted.station.name':
-    '<b>Name</b> — optional, in Settings ▸ Station. Feeds the CW <code>{NAME}</code> macro and logbook autofill.',
+    '<b>Name</b> — optional, in Settings ▸ You. Feeds the CW <code>{NAME}</code> macro and logbook autofill.',
   'gettingStarted.station.callout.label': 'Give all six characters',
   // `{{full}}` / `{{short}}` are GRID SQUARES supplied by the call site — never translated.
   'gettingStarted.station.callout.body':
     'Four characters pins you to the middle of a ~100-mile square, and every distance and bearing you will ever read is measured from that point. <code>{{full}}</code> beats <code>{{short}}</code>. A malformed locator is refused outright — the wizard will not let you past it.',
   'gettingStarted.station.shot.caption':
-    'Setup wizard ▸ step 1 · re-run any time from Settings ▸ App ▸ Features',
+    'Setup wizard ▸ step 1 · re-run any time from Settings ▸ Nexus itself ▸ Features',
   'gettingStarted.station.shot.title': 'Who’s on the air?',
   'gettingStarted.station.shot.sub':
     'Your grid square is the anchor for everything location-based — satellite passes, propagation, the map, and DXpedition windows are all computed from it.',
@@ -1026,7 +1028,7 @@ export const EN = {
   'gettingStarted.radio.flex':
     '<b>FlexRadio</b> is found on the network and configured the WSJT-X-proven way: CAT through the SmartSDR CAT app at <code>127.0.0.1:5002</code>, audio through DAX.',
   'gettingStarted.radio.testCat':
-    '<b>Then press Test CAT.</b> Nexus saves what you entered, starts <code>rigctld</code> for the radio, and reports the dial frequency it read back — or the specific error. Other programs share the radio through the address in Settings ▸ Radio ▸ <em>Transmit limits & sharing</em>.',
+    '<b>Then press Test CAT.</b> Nexus saves what you entered, starts <code>rigctld</code> for the radio, and reports the dial frequency it read back — or the specific error. Other programs share the radio through the address in Settings ▸ Other programs ▸ <em>Programs that use this radio (rigctld)</em>.',
   'gettingStarted.radio.callout.label': 'Nothing found?',
   'gettingStarted.radio.callout.body':
     'USB: plug it in and power it on. Flex: it has to be on this network. Either way you can skip and set it up later — the wizard never blocks on hardware. Set <b>Tx\u00a0Level</b> (default 0.9) down until your rig’s ALC reads zero before you transmit.',
@@ -1151,7 +1153,7 @@ export const EN = {
   // `<a>` is the labels THIS language's Settings shows (the Settings view, the tab, the section
   // legend), and the `<a>` span becomes a link that opens that section.
   'gettingStarted.wsjtx.body':
-    'Your muscle memory transfers — double-click semantics, <code>Esc</code> / <code>F4</code> / <code>F6</code> / <code>Alt+1–6</code>, Band Activity bottom-pinned, early decodes at 11.8\u00a0s, Fake-It split, Hound auto-move. So do your settings: point step 2 at the same rig and audio devices WSJT-X uses, and hand step 4 your <code>wsjtx_log.adi</code>. JTAlert and GridTracker keep working once you turn on <b>WSJT-X UDP API</b> (off by default) in Settings ▸ Services ▸ <a>Integrations & Feeds</a>. Its address already matches WSJT-X’s default, so nothing else needs setting, and they see Nexus as a WSJT-X.',
+    'Your muscle memory transfers — double-click semantics, <code>Esc</code> / <code>F4</code> / <code>F6</code> / <code>Alt+1–6</code>, Band Activity bottom-pinned, early decodes at 11.8\u00a0s, Fake-It split, Hound auto-move. So do your settings: point step 2 at the same rig and audio devices WSJT-X uses, and hand step 4 your <code>wsjtx_log.adi</code>. JTAlert and GridTracker keep working once you turn on <b>WSJT-X UDP API</b> (off by default) in Settings ▸ Other programs ▸ <a>WSJT-X and programs that speak its UDP</a>. Its address already matches WSJT-X’s default, so nothing else needs setting, and they see Nexus as a WSJT-X.',
   // A whole extra sentence, not a tail glued onto the one above — a translator may place it
   // wherever their language wants it.
   'gettingStarted.wsjtx.mac':
@@ -1202,6 +1204,9 @@ export const EN = {
   'update.readyDownloaded': 'Nexus {{version}} is ready to install ({{percent}}% downloaded)',
   'update.install.label': 'Install and restart',
   'update.install.title': 'Install the update and restart Nexus',
+  'update.unkeyOwed':
+    'Nexus does not know yet that the radio has stopped transmitting. If it is still on the air, stop it at the radio. The update waits until Nexus knows. If it cannot find out (the radio is switched off, or Nexus has no link to it any more), restart Nexus, then install.',
+  'update.mayBeOnAir': 'Still transmitting?',
   'update.notNow.label': 'Not now',
   'update.notNow.title': 'Not now — the update stays downloaded',
   'update.held': 'Nexus {{version}} is ready, but this computer is driving a station that runs Nexus {{station}}. Update the station at the shack first, or both together: installing here now ends remote operation until the station runs {{version}} too.',
@@ -1783,6 +1788,31 @@ export const EN = {
     one: ' {{count}} was deleted from the log.',
     other: ' {{count}} were deleted from the log.',
   },
+  // "Sign from ADIF location" on, and contacts that do not say which of the operator's calls they
+  // were made under: asked before any is signed. `{{call}}` and `{{grid}}` are the station's own,
+  // from Settings; `{{tool}}` is the clean-up tools' own words for Bulk edit. `grid` is appended to
+  // `body` and keeps its leading space, as does `operators`, where some of them name an operator who is
+  // not `{{call}}`; `{{rest}}` is `leave`, the button; `left` is the note after an upload that left
+  // some out.
+  'logbook.lotw.noCall.title': {
+    one: '{{count}} contact records no station call. Upload it as {{call}}?',
+    other: '{{count}} contacts record no station call. Upload them as {{call}}?',
+  },
+  'logbook.lotw.noCall.body':
+    'LoTW matches a contact only under the call it was made with, and Nexus cannot tell which of your calls was used here. Sign them only if it was {{call}}. “{{rest}}” leaves these out: they stay in your log unchanged, marked as not uploaded. To record a call for good, use {{tool}}.',
+  'logbook.lotw.noCall.operators': {
+    one: ' {{count}} of them names an operator other than {{call}}, and would be signed as {{call}} too.',
+    other: ' {{count}} of them name an operator other than {{call}}, and would be signed as {{call}} too.',
+  },
+  'logbook.lotw.noCall.grid':
+    ' A contact with no grid of its own is signed with your grid now, {{grid}}.',
+  'logbook.lotw.noCall.send': { one: 'Sign it as {{call}}', other: 'Sign all as {{call}}' },
+  'logbook.lotw.noCall.leave': 'Upload the rest',
+  'logbook.lotw.noCall.cancel': 'Cancel',
+  'logbook.lotw.noCall.left': {
+    one: '{{count}} contact was left out: it records no station call. It stays marked as not uploaded to LoTW.',
+    other: '{{count}} contacts were left out: they record no station call. They stay marked as not uploaded to LoTW.',
+  },
   // Contacts held back from a LoTW upload because TQSL does not know their mode yet (a JTTY
   // contact, written `MODE=MFSK SUBMODE=JTTY`): the station's own sentence, for the screen. JTTY,
   // TQSL and LoTW are names.
@@ -1794,14 +1824,14 @@ export const EN = {
   // Contacts a LoTW upload signed with the Station Location in Settings because no station profile
   // told which TQSL Station Location signs them. TQSL and LoTW are names.
   'logbook.lotw.location.tie': {
-    one: '{{count}} contact fits two of your station profiles, and they name different TQSL Station Locations, so it was signed with the Station Location in Settings ▸ Services ▸ Confirmations.',
+    one: '{{count}} contact fits two of your station profiles, and they name different TQSL Station Locations, so it was signed with the Station Location in Settings ▸ Uploads and lookups ▸ Confirmations.',
     other:
-      '{{count}} contacts fit two of your station profiles, and they name different TQSL Station Locations, so they were signed with the Station Location in Settings ▸ Services ▸ Confirmations.',
+      '{{count}} contacts fit two of your station profiles, and they name different TQSL Station Locations, so they were signed with the Station Location in Settings ▸ Uploads and lookups ▸ Confirmations.',
   },
   'logbook.lotw.location.unmatched': {
-    one: '{{count}} contact fits none of your station profiles by its call and grid, so it was signed with the Station Location in Settings ▸ Services ▸ Confirmations.',
+    one: '{{count}} contact fits none of your station profiles by its call and grid, so it was signed with the Station Location in Settings ▸ Uploads and lookups ▸ Confirmations.',
     other:
-      '{{count}} contacts fit none of your station profiles by their call and grid, so they were signed with the Station Location in Settings ▸ Services ▸ Confirmations.',
+      '{{count}} contacts fit none of your station profiles by their call and grid, so they were signed with the Station Location in Settings ▸ Uploads and lookups ▸ Confirmations.',
   },
   // The same two, when TQSL signs from the location in the ADIF (Settings ▸ Services ▸ Confirmations):
   // no Station Location signs the contact; TQSL takes the call, grid and place fields it carries.
@@ -2468,9 +2498,9 @@ export const EN = {
   'logbook.tools.callbook.intro': 'Fills the empty fields of many contacts from your callbook lookups (QRZ, then HamQTH and callook.info where set up), one call at a time, at the station.',
   'logbook.tools.callbook.previewed': '{{selected}} contacts, {{calls}} different calls: {{kept}} already looked up, {{toLookUp}} to look up.',
   'logbook.tools.callbook.time': 'About {{minutes}} min, at one lookup every {{pace}} s.',
-  'logbook.tools.callbook.today': 'Lookups today: {{spent}} of {{cap}} (Settings ▸ Logbook ▸ Callbook lookups).',
+  'logbook.tools.callbook.today': 'Lookups today: {{spent}} of {{cap}} (Settings ▸ Uploads and lookups ▸ Callbook lookups).',
   'logbook.tools.callbook.overCap': { one: 'Today’s limit stops it after {{count}} lookup. What it finds stays; run it again tomorrow for the rest.', other: 'Today’s limit stops it after {{count}} lookups. What it finds stays; run it again tomorrow for the rest.' },
-  'logbook.tools.callbook.notSetUp': 'Set up QRZ or HamQTH in Settings ▸ Logbook ▸ Callbook lookups first.',
+  'logbook.tools.callbook.notSetUp': 'Set up QRZ or HamQTH in Settings ▸ Uploads and lookups ▸ Callbook lookups first.',
   'logbook.tools.callbook.fields': 'Fields it could fill (contacts, at most):',
   'logbook.tools.callbook.services': 'Asks {{services}}, the next only when the one before has no record. The pace and the daily limit cover them all.',
   'logbook.tools.callbook.then': ', then ',
@@ -3537,7 +3567,7 @@ export const EN = {
   'needed.countries.remove': 'Stop watching {{country}}',
   'needed.countries.add': 'Add {{country}}',
   'needed.countries.already': '{{country}} is on your list already.',
-  'needed.countries.note': 'The same list as Settings ▸ Spots & Alerts ▸ Watch list.',
+  'needed.countries.note': 'The same list as Settings ▸ Spots and alerts ▸ Watch list.',
   'needed.filter.clear.title': 'Clear all filters',
   'needed.filter.all': 'All',
   'needed.filter.wanted': 'Watch list',
@@ -3569,9 +3599,9 @@ export const EN = {
   'needed.filters.states.aria': 'US states shown',
   'needed.filter.state.title': 'Show only {{state}} needs',
   'needed.filter.privileges.title':
-    'Hide the needs you may not transmit to under your license class (Settings ▸ Station). Spotted and decoded needs are already limited to your privileges, so this mostly hides park and summit activations. Open class hides nothing.',
+    'Hide the needs you may not transmit to under your license class (Settings ▸ You). Spotted and decoded needs are already limited to your privileges, so this mostly hides park and summit activations. Open class hides nothing.',
   'needed.filter.local.title':
-    'Needed only lists spots heard on your continent, so this is not a switch here: a cluster or skimmer spot becomes a need only when someone on your continent heard it (on VHF, two receivers near you). Until your callsign is set in Settings ▸ Station, Nexus cannot tell your continent and lets those spots through. Reception reports count from receivers near you or where your own signal is heard, and your own decodes count as heard here. Park and summit activations show as their programmes post them. For the worldwide feed, use the Spots board.',
+    'Needed only lists spots heard on your continent, so this is not a switch here: a cluster or skimmer spot becomes a need only when someone on your continent heard it (on VHF, two receivers near you). Until your callsign is set in Settings ▸ You, Nexus cannot tell your continent and lets those spots through. Reception reports count from receivers near you or where your own signal is heard, and your own decodes count as heard here. Park and summit activations show as their programmes post them. For the worldwide feed, use the Spots board.',
   'needed.popOut.label': '⧉ Pop out',
   'needed.popOut.title': 'Open this board in its own window (for a second monitor)',
   'needed.autoPop.label': 'open at launch',
@@ -3619,9 +3649,9 @@ export const EN = {
   // call site, so the catalog cannot introduce one.
   'needed.phone.off.link': 'Phone source off — <a>turn on “DX Cluster / RBN spots”</a>',
   'needed.phone.off.plain':
-    'Phone source off — turn on “DX Cluster / RBN spots” in Settings ▸ Integrations & Feeds',
+    'Phone source off — turn on “DX Cluster / RBN spots” in Settings ▸ Spots and alerts',
   'needed.phone.off.title':
-    'Phone/SSB needs come only from a human DX-cluster node. This shows when the DX Cluster feed is disabled OR no human host is set — turn on “DX Cluster / RBN spots” and add a host (e.g. ve7cc.net:23) in Settings ▸ Integrations & Feeds. RBN carries only CW + digital, never SSB.',
+    'Phone/SSB needs come only from a human DX-cluster node. This shows when the DX Cluster feed is disabled OR no human host is set — turn on “DX Cluster / RBN spots” and add a host (e.g. ve7cc.net:23) in Settings ▸ Spots and alerts. RBN carries only CW + digital, never SSB.',
 
   // The grid. Column headings name a CONCEPT; every value under them is a token.
   'needed.grid.aria': 'Needed now — arrow to move, Enter to work or QSY',
@@ -3945,7 +3975,7 @@ export const EN = {
   'map.street.sheet.where': 'Where',
   'map.street.sheet.where.station': 'Around my station',
   'map.street.sheet.where.centre': "Around the map's centre",
-  'map.street.sheet.where.noGrid': 'Set your grid square in Settings ▸ Station to download around your station.',
+  'map.street.sheet.where.noGrid': 'Set your grid square in Settings ▸ You to download around your station.',
   'map.street.sheet.size': 'How big',
   'map.street.sheet.size.hint': 'A square this far across.',
   'map.street.sheet.detail': 'Detail',
@@ -4129,6 +4159,15 @@ export const EN = {
   'map.wx.more': '+{{n}} more',
   'map.wx.more.aria': 'Show {{n}} more space-weather chips',
   'map.wx.more.title': 'More space weather',
+  // Closing a card. {{card}} is one of the map.wx.card.* names; {{cards}} a list of them; {{n}} how many are closed.
+  'map.wx.card.flare': 'Solar flare',
+  'map.wx.card.pca': 'Proton event',
+  'map.wx.card.aurora': 'Aurora',
+  'map.wx.card.watch': 'Storm watch',
+  'map.wx.close.aria': 'Close: {{card}}',
+  'map.wx.close.title': 'Close this card until there is something new',
+  'map.wx.closed.aria': 'Closed space-weather cards: {{n}} ({{cards}}). Show them again',
+  'map.wx.closed.title': 'Closed: {{cards}}. Click to show again.',
 
   // The flare chip and its tail. Each phase is its OWN statement appended to the chip — see
   // the `logbook.import.dupes` note — because where "recovering" belongs in the sentence is
@@ -4855,7 +4894,7 @@ export const EN = {
     'Show only spots someone on your continent actually heard. A station reported solely from another continent says nothing about a path from your station — the same test the Needed board uses. Turn it off for the worldwide cluster feed.',
   'spots.filter.privileges.label': 'My privileges',
   'spots.filter.privileges.title':
-    'Show only spots you may transmit to under your license class (Settings ▸ Station). Open class sees everything either way.',
+    'Show only spots you may transmit to under your license class (Settings ▸ You). Open class sees everything either way.',
   'spots.filter.clear.label': 'Clear',
   'spots.filter.clear.title': 'Clear all filters',
   // Hide worked (operator decisions, 2026-09-17). DEFAULT ON, with the count of what it hides
@@ -5060,9 +5099,9 @@ export const EN = {
   // setting (no editor since 2026-07-10): its entries were added to this watch list. `{{entries}}`
   // is the calls and prefixes as the operator typed them, comma-separated.
   'watchlist.folded': {
-    one: 'Added {{entries}} to your watch list from the old “Wanted watch list” setting, which is now retired. Change it any time in Settings ▸ Spots & Alerts.',
+    one: 'Added {{entries}} to your watch list from the old “Wanted watch list” setting, which is now retired. Change it any time in Settings ▸ Spots and alerts.',
     other:
-      'Added {{count}} entries to your watch list from the old “Wanted watch list” setting, which is now retired: {{entries}}. Change them any time in Settings ▸ Spots & Alerts.',
+      'Added {{count}} entries to your watch list from the old “Wanted watch list” setting, which is now retired: {{entries}}. Change them any time in Settings ▸ Spots and alerts.',
   },
 
   // ── The two display filters (hide calls / hide countries) ───────────────────────────
@@ -5091,7 +5130,7 @@ export const EN = {
   'callMenu.cqDx.show': 'Show them',
   'callMenu.cqDx.hide': 'Hide them',
   'callMenu.cqDx.only': 'Show only them',
-  'callMenu.cqDx.unknown': 'CQ DX from your country: set your callsign in Settings ▸ Station first',
+  'callMenu.cqDx.unknown': 'CQ DX from your country: set your callsign in Settings ▸ You first',
   'operate.decodes.cqDxHome.hidden': 'CQ DX from {{country}} hidden',
   'operate.decodes.cqDxHome.only': 'Only CQ DX from {{country}}',
   'operate.decodes.cqDxHome.clear.aria': 'Clear the CQ DX filter',
@@ -5267,14 +5306,14 @@ export const EN = {
   // ── Settings ▸ Spots & Alerts ▸ Alert sounds (#637) ──────────────────────────────────────
   // {{sound}} is the sound's own label from Alerts or Accessibility, already translated.
   'settings.sounds.legend': 'Alert sounds',
-  'settings.sounds.note': 'How the alert sounds and the cues play. A beep switched off here keeps its alert’s pop-up. A tone changes a sound’s pitch or character and keeps its pattern, so the sounds stay tellable apart. Whether an alert or a cue is on at all is set under Alerts above and under Appearance, Accessibility & eyes-free.',
+  'settings.sounds.note': 'How the alert sounds and the cues play. A beep switched off here keeps its alert’s pop-up. A tone changes a sound’s pitch or character and keeps its pattern, so the sounds stay tellable apart. Whether an alert is on at all is set under Alerts above; each cue has its switch here.',
   // The line the section shows while every sound is held for the output (alerts.ts setSoundsOutputRefused).
   // On Linux `linux` stands for every TX reason (no other output brings the sounds back there);
   // `unknown` is no answer yet and names no platform.
   'settings.sounds.off.txDevice': 'Alert sounds are off: this computer’s sound output is your radio’s transmit audio, so a beep would go out on the air. To hear them, make a different sound card this computer’s default output.',
-  'settings.sounds.off.txDefault': 'Alert sounds are off: a radio’s TX audio is set to the system default output, so a beep would go out on the air. Every radio counts, one you are not using included. To hear them, pick each such radio’s own sound card: in Settings ▸ Radio ▸ Audio ▸ Output Device (TX) for the radio in use, and with Edit in Settings ▸ Radio ▸ Radios for another; and keep a different one as this computer’s default output.',
+  'settings.sounds.off.txDefault': 'Alert sounds are off: a radio’s TX audio is set to the system default output, so a beep would go out on the air. Every radio counts, one you are not using included. To hear them, pick each such radio’s own sound card: in Settings ▸ Sound ▸ Audio ▸ Output Device (TX) for the radio in use, and with Edit in Settings ▸ Radio ▸ Radios for another; and keep a different one as this computer’s default output.',
   'settings.sounds.off.txUnsure': 'Alert sounds are off: Nexus cannot tell this computer’s sound output apart from a radio’s transmit audio, so a beep might go out on the air.',
-  'settings.sounds.off.linux': 'Alert sounds are off: on Linux Nexus cannot tell the sound server’s default output apart from a radio’s sound card, so a beep might go out on the air, and choosing a different output does not change that. They stay off while any radio, one you are not using included, sends its transmit audio through this computer’s sound cards or has an Output Device (TX) set (Settings ▸ Radio ▸ Audio, and Settings ▸ Radio ▸ Radios for each other radio).',
+  'settings.sounds.off.linux': 'Alert sounds are off: on Linux Nexus cannot tell the sound server’s default output apart from a radio’s sound card, so a beep might go out on the air, and choosing a different output does not change that. They stay off while any radio, one you are not using included, sends its transmit audio through this computer’s sound cards or has an Output Device (TX) set (Settings ▸ Sound ▸ Audio, and Settings ▸ Radio ▸ Radios for each other radio).',
   'settings.sounds.off.unknown': 'Alert sounds are off until Nexus has checked that this computer’s sound output is not a radio’s transmit audio, so that no beep goes out on the air.',
   'settings.sounds.volume.label': 'Volume',
   'settings.sounds.volume.aria': 'Alert sound volume',
@@ -6012,7 +6051,7 @@ export const EN = {
   'contestOver.missing.legend': 'Lines {{contest}} requires that the Cabrillo log leaves out',
   'contestOver.missing.note': 'What you fill in here is saved and written into the Cabrillo log when it is exported.',
   'contestOver.missing.readAtStart':
-    'Read when Contest mode turned on. To set it, choose Not now, set it under Settings ▸ Contesting ▸ Your entry, then turn Contest mode off and on again before you export.',
+    'Read when Contest mode turned on. To set it, choose Not now, set it under Settings ▸ Contests ▸ Your entry, then turn Contest mode off and on again before you export.',
   'contestOver.submit.label': 'Send the Cabrillo log to {{contest}} at:',
   'contestOver.submit.copy': 'Copy',
   'contestOver.submit.copied': 'Copied',
@@ -6093,7 +6132,7 @@ export const EN = {
   'contestSetup.sends.readAtStart.one': 'Read when the contest starts: {{fields}}. To change it, stop the contest, then start it again.',
   'contestSetup.start.refusedRestored': 'The station did not enter {{contest}}: {{reason}} Your answers were put back, and {{running}} is on again.',
   'contestSetup.start.refusedRestoredUnknown': 'The station did not enter {{contest}}. Your answers were put back, and {{running}} is on again.',
-  'contestSetup.start.restoreFailed': 'The station did not enter {{contest}}, and putting the earlier settings back failed: {{error}}. Contest mode may still be saved on: check Settings ▸ Contesting.',
+  'contestSetup.start.restoreFailed': 'The station did not enter {{contest}}, and putting the earlier settings back failed: {{error}}. Contest mode may still be saved on: check Settings ▸ Contests.',
   'settings.save.contestRunning': 'Not saved: {{contest}} is running, and this form holds {{pick}} as the event. Save does not switch contests. Choose Keep {{contest}}, or use Switch contest… to end it and start another.',
   'settings.save.entryCall.title': 'Change the call anyway?',
   'settings.save.entryCall.body': 'This entry is operated under {{call}}. Its rules allow one call per entry, and a radio used under one call may not then be used under another. Your log and Cabrillo stay under {{call}}.',
@@ -6266,7 +6305,7 @@ export const EN = {
   'spotMe.cooling': 'Wait {{secs}} s',
   'spotMe.posted': 'Spotted to the DX cluster: {{line}}',
   'spotMe.refused.noCall': 'Not spotted: set your callsign in Settings first.',
-  'spotMe.refused.noCluster': 'Not spotted: no DX cluster is connected. Set a cluster in Settings ▸ Services ▸ Integrations & Feeds ▸ Spot Sources.',
+  'spotMe.refused.noCluster': 'Not spotted: no DX cluster is connected. Set a cluster in Settings ▸ Spots and alerts.',
   'spotMe.refused.cooldown': 'Not spotted again yet: one spot a minute. {{secs}} s to go.',
   'spotMe.refused.offBand': 'Not spotted: the dial is outside the amateur bands.',
   'spotMe.refused.noContest': 'Not spotted: Contest mode is off.',
@@ -6340,7 +6379,7 @@ export const EN = {
   'fieldDay.objective.hint.bands': 'log: {{count}} of {{need}} bands with 3+ contacts',
   'fieldDay.objective.hint.modes': 'log: {{count}} modes',
   'fieldDay.objective.plan.aria': 'Plan {{label}} — planned objectives do not count',
-  'fieldDay.objectives.qrp.undeclared': '“{{objective}}” is ticked, but your Power category (Settings ▸ Contesting ▸ Your entry) is not QRP, so the Cabrillo file does not claim QRP.',
+  'fieldDay.objectives.qrp.undeclared': '“{{objective}}” is ticked, but your Power category (Settings ▸ Contests ▸ Your entry) is not QRP, so the Cabrillo file does not claim QRP.',
   'fieldDay.objectives.qrp.unticked': 'Your Power category is QRP, but “{{objective}}” (×{{om}}) is not ticked.',
 
   // The log. Column headings name a CONCEPT; every value under them is a token. ARRL calls
@@ -6476,7 +6515,7 @@ export const EN = {
   // before the export. {{lines}} is the list, each the Settings control that fills it and the
   // Cabrillo line it writes, which are invariant tokens.
   'fieldDay.cabrillo.missing':
-    'Before you export, set what {{contest}} requires in its Cabrillo file under Settings ▸ Contesting ▸ Your entry: {{lines}}.',
+    'Before you export, set what {{contest}} requires in its Cabrillo file under Settings ▸ Contests ▸ Your entry: {{lines}}.',
   'fieldDay.cabrillo.restart':
     'Power category and Spotting assistance are read when Contest mode turns on, so after setting them turn Contest mode off and on again. Your contacts stay in the log.',
   'fieldDay.mode.club':
@@ -6537,7 +6576,7 @@ export const EN = {
   'fieldDay.club.refused.chip': 'Not syncing',
   'fieldDay.club.refused.serial': 'Club sync does not run {{contest}}: its serial numbers must run in one sequence for the whole entry, and every position would give out its own. This station does not host or join a club event, and each position keeps its own log.',
   'fieldDay.club.refused.transmitter': 'Club sync does not run {{contest}}: its log must say which transmitter made each contact, and club sync does not number the transmitters. This station does not host or join a club event, and each position keeps its own log.',
-  'fieldDay.club.refused.unknown': 'Club sync does not run {{contest}}: the contest rules this Nexus loaded do not include it. Check for rules updates on the Contesting tab in Settings (new rules apply when Nexus starts again), or pick another contest. This station does not host or join a club event, and each position keeps its own log.',
+  'fieldDay.club.refused.unknown': 'Club sync does not run {{contest}}: the contest rules this Nexus loaded do not include it. Check for rules updates in Settings ▸ Contests (new rules apply when Nexus starts again), or pick another contest. This station does not host or join a club event, and each position keeps its own log.',
   'fieldDay.club.refusedPosition': 'Turned away {{name}} ({{call}}). It was told: “{{reason}}”',
   'fieldDay.club.refusedCall': 'Turned away {{call}}. It was told: “{{reason}}”',
   'fieldDay.club.give.label': 'Give this laptop its position',
@@ -6555,7 +6594,7 @@ export const EN = {
   'fieldDay.club.link.unreachable': 'Cannot reach the host at {{addr}}. Trying again.',
   'fieldDay.club.link.lost': 'Lost the host at {{addr}}. Trying again.',
   'fieldDay.club.link.why.refused': 'Nothing is listening there: check that Nexus on that laptop has Host a club event on, and that the port is the one its screen shows.',
-  'fieldDay.club.link.why.noAnswer': 'Nothing answered: check that both laptops are on the same network, that Nexus on the host has Host a club event on, and, if the host runs Windows, that its firewall lets Nexus in: press Allow Nexus through Windows Firewall in Settings ▸ Contesting on the host.',
+  'fieldDay.club.link.why.noAnswer': 'Nothing answered: check that both laptops are on the same network, that Nexus on the host has Host a club event on, and, if the host runs Windows, that its firewall lets Nexus in: press Allow Nexus through Windows Firewall in Settings ▸ Contests on the host.',
   'fieldDay.club.link.badAddress': '{{addr}} is not an address to join. Type the one the host shows after “Positions join at”, such as {{example}}.',
   'fieldDay.club.link.hosting': 'Hosting on port {{port}}. Positions join at:',
   'fieldDay.club.link.hostingNoAddress': 'Hosting on port {{port}}.',
@@ -6576,8 +6615,8 @@ export const EN = {
   'fieldDay.club.heard.mins': '{{mins}} min ago',
   'fieldDay.club.heard.hours': '{{hours}} h ago',
   'fieldDay.club.link.opening': 'Opening port {{port}} for the club event…',
-  'fieldDay.club.link.notHosting.portInUse': 'Not hosting: another program on this laptop is using port {{port}}. Close it, or set another Host port under Club Sync in Settings ▸ Contesting, and positions join at that port.',
-  'fieldDay.club.link.notHosting.port': 'Not hosting: port {{port}} could not be opened ({{detail}}). Set another Host port under Club Sync in Settings ▸ Contesting.',
+  'fieldDay.club.link.notHosting.portInUse': 'Not hosting: another program on this laptop is using port {{port}}. Close it, or set another Host port under Club Sync in Settings ▸ Contests, and positions join at that port.',
+  'fieldDay.club.link.notHosting.port': 'Not hosting: port {{port}} could not be opened ({{detail}}). Set another Host port under Club Sync in Settings ▸ Contests.',
   'fieldDay.club.link.notHosting.start': 'Not hosting: {{detail}}',
   'fieldDay.club.code.title': "This laptop's club code. Before the host gives a laptop a club position, it checks the code on its own screen against the one on that laptop's.",
   'fieldDay.club.give.confirm.aria': 'Give this laptop its position?',
@@ -6784,7 +6823,7 @@ export const EN = {
   'settings.contestPick.power.wfd': 'Winter Field Day takes QRP or LOW (its limit is 100 W PEP), and HIGH writes no CATEGORY-POWER line.',
   'settings.contestPick.email.label': 'Email for contest logs',
   'settings.contestPick.email.hint':
-    'Goes on the EMAIL line of the Cabrillo log you export for a contest whose log has one (the CQ contests), so the sponsor can reach you about your entry. The NAME line is your operator name from the Station tab. Leave it blank to leave the line out.',
+    'Goes on the EMAIL line of the Cabrillo log you export for a contest whose log has one (the CQ contests), so the sponsor can reach you about your entry. The NAME line is your operator name from Settings ▸ You. Leave it blank to leave the line out.',
   'settings.contestPick.entryClass.label': 'Entry class',
   'settings.contestPick.entryClass.hint': 'The class the sponsor scores your entry in, from this contest\'s own rules, written on the ENTRY-CLASS line of the Cabrillo log. In the Illinois QSO Party a club running more than one transmitter at once enters UNLIMITED, and the high and low power classes split at 100 watts PEP. To certify a QRP entry, pick QRP under Power category.',
   'settings.contestPick.club.label': 'Club',
@@ -6817,7 +6856,7 @@ export const EN = {
   'settings.contestStation.county.label': 'County',
   'settings.contestStation.county.hint': 'Your county, abbreviated the way the QSO party abbreviates it (Franklin is FRAN). Only in-state entries send this.',
   'settings.contestStation.state.label': 'State or province',
-  'settings.contestStation.state.hint': 'Where your station is for this contest: your state, province or territory, two letters. This is not your ARRL section — Western New York is WNY as a section and NY as a state, and a QSO party wants the state. It is separate from the Station tab\'s State, the one your everyday macros send, so a portable or mobile entry can put here where it is operating.',
+  'settings.contestStation.state.hint': 'Where your station is for this contest: your state, province or territory, two letters. This is not your ARRL section — Western New York is WNY as a section and NY as a state, and a QSO party wants the state. It is separate from Settings ▸ You ▸ State, the one your everyday macros send, so a portable or mobile entry can put here where it is operating.',
   'settings.contestStation.check.label': 'Check',
   'settings.contestStation.check.hint': 'The last two digits of the year you were first licensed. Sweepstakes asks for it, and you send the same two digits all contest.',
   'settings.contestStation.cqZone.label': 'CQ zone',
@@ -7060,7 +7099,7 @@ export const EN = {
   // sitting there — and every one of these rows edits the SAME setting as its other home.
   'settings.fdWho.legend': "Who's who at this event",
   'settings.fdWho.note':
-    'Three names, three different jobs — the club call goes on the air, the position is which tent you are sitting in, and the operator is whoever is at the key right now. Changing one of them here changes it everywhere in Nexus: the callsign and the operator are the same two boxes the Station tab holds.',
+    'Three names, three different jobs — the club call goes on the air, the position is which tent you are sitting in, and the operator is whoever is at the key right now. Changing one of them here changes it everywhere in Nexus: the callsign and the operator are the same two boxes as in Settings ▸ You.',
 
   'settings.fdWho.call.label': 'Callsign on the air',
   'settings.fdWho.call.hint':
@@ -7508,7 +7547,7 @@ export const EN = {
   'sat.rail.rotor.lost':
     'stopped answering — pointing is yours; the pass, Doppler and your transponder keep running',
   'sat.rail.rotor.notInTrack': 'not in this track — re-arm to take the rotor',
-  'sat.rail.rotor.none': 'no rotator configured — Settings ▸ Radio ▸ Rotator',
+  'sat.rail.rotor.none': 'no rotator configured — Settings ▸ Antenna and rotator ▸ Rotator',
   'sat.rail.rotor.tracking': 'tracking · cmd az {{az}}{{el}}',
   'sat.rail.rotor.azOnly': ' (az only)',
   'sat.rail.rotor.armed': 'armed — takes the rotor 5 min before AOS',
@@ -7637,7 +7676,7 @@ export const EN = {
 
   // The gate ladder and the Next/Best strip.
   'sat.noGrid':
-    'Set your grid square (Settings ▸ Station) first — passes are computed over YOUR location, and without a locator there is nothing honest to show.',
+    'Set your grid square (Settings ▸ You) first — passes are computed over YOUR location, and without a locator there is nothing honest to show.',
   'sat.strip.next.label': 'Next',
   'sat.strip.next.why':
     'The two soonest workable passes (10° peak or better), any bird — a pass already in progress leads',
@@ -8127,7 +8166,7 @@ export const EN = {
   'program.age.days': '{{days}}d ago',
   // `{{source}}` is the directory's own name and `{{band}}` a band name — both tokens.
   'program.coverageGap':
-    '{{source}} lists no <b>{{band}}</b> repeaters here, which is unusual for an area that has any — its rural coverage is patchy, so this list is probably missing machines. Adding a RepeaterBook API token in <link>Settings ▸ Services ▸ Confirmations</link> fills the gap.',
+    '{{source}} lists no <b>{{band}}</b> repeaters here, which is unusual for an area that has any — its rural coverage is patchy, so this list is probably missing machines. Adding a RepeaterBook API token in <link>Settings ▸ Uploads and lookups ▸ Confirmations</link> fills the gap.',
 
   // `{{states}}` is a list of 2-letter state codes — tokens, never translated.
   'program.missingStates':
@@ -8375,6 +8414,8 @@ export const EN = {
   'recall.full.open': 'Open {{call}}\'s whole card',
   'recall.full.aria': '{{call}}: the whole card',
   'recall.full.close': 'Close the whole card',
+  'recall.idle.picked': 'Nobody picked. Click a station or a decode to see who it is.',
+  'recall.idle.typed': 'Nobody here yet. Type a call in the log entry to see who it is.',
   // #483: the caller card's grid square, a button that opens it on OpenStreetMap in the browser.
   'recall.grid.map.title': 'Open {{grid}} on OpenStreetMap (browser)',
   'recall.grid.map.error': 'Could not open {{grid}} on OpenStreetMap',
@@ -8809,8 +8850,8 @@ export const EN = {
     'Erases your radios, audio devices, callsign and preferences. Your <b>logbook is not touched</b>, and stored passwords stay in your keychain (clear those individually under Services). Back up first — this cannot be undone.',
   // What Save says when the form is refused. The rig checks' own wording lives above, in
   // `settings.radio.check.*` — this is only the panel's fallback when one carries no message.
-  'settings.save.callsignFirst': 'Enter your callsign on the Station tab before saving.',
-  'settings.save.fdPositionName': 'Name this position on the Contesting tab before hosting or joining a club event — the club band board shows this name.',
+  'settings.save.callsignFirst': 'Enter your callsign in Settings ▸ You before saving.',
+  'settings.save.fdPositionName': 'Name this position in Settings ▸ Contests before hosting or joining a club event — the club band board shows this name.',
   'settings.save.js8GroupCannotJoin':
     '{{group}} is a group that cannot be joined. Take it out of Groups on the JS8 tab before saving.',
   'settings.save.js8CqText':
@@ -9023,10 +9064,10 @@ export const EN = {
   'settings.radios.active.badge': 'Active',
   'settings.radios.active.title': 'Your operating radio.',
   'settings.radios.editing.badge': 'Editing',
-  'settings.radios.editing.title': 'The Rig / CAT + Audio form below is editing this radio.',
+  'settings.radios.editing.title': 'Rig / CAT below and Settings ▸ Sound ▸ Audio are editing this radio.',
   'settings.radios.edit.action': 'Edit',
   'settings.radios.edit.title':
-    "Edit this radio's CAT / audio below — WITHOUT changing your operating radio (no swap, no dropped carrier).",
+    "Edit this radio's CAT below and its audio in Settings ▸ Sound ▸ Audio — WITHOUT changing your operating radio (no swap, no dropped carrier).",
   'settings.radios.makeActive.action': 'Make active',
   'settings.radios.makeActive.title':
     'Make this your operating radio (swaps rigs; drops any carrier first).',
@@ -9061,7 +9102,7 @@ export const EN = {
   'settings.radios.bands.hint': 'Covers bands (for auto band-routing; none = covers all):',
   'settings.radios.add.action': '+ Add radio',
   'settings.radios.hint.multi':
-    "The Rig / CAT + Audio settings below edit “{{name}}”. Each radio has its OWN CAT + audio — click “Edit” on any radio to configure it WITHOUT changing the one you're operating on; “Make active” swaps your operating radio. These Rig / CAT controls are station-wide instead, so changing one changes every radio: “Interface keys RTS on the CAT port”, “Split operation”, “Follow the radio's split”, “Read the sub receiver”, “Wheel tuning sensitivity”, and under Advanced, “Sharing port”, “Serial handshake” and “Keying line at startup”.",
+    "Rig / CAT below and Settings ▸ Sound ▸ Audio edit “{{name}}”. Each radio has its OWN CAT + audio — click “Edit” on any radio to configure it WITHOUT changing the one you're operating on; “Make active” swaps your operating radio. These Rig / CAT controls are station-wide instead, so changing one changes every radio: “Interface keys RTS on the CAT port”, “Split operation”, “Follow the radio's split”, “Read the sub receiver”, “Wheel tuning sensitivity”, and under Advanced, “Sharing port”, “Serial handshake” and “Keying line at startup”.",
   'settings.radios.hint.single':
     'Run two rigs at once — e.g. an HF radio plus a VHF/UHF radio on a different antenna? Add a second radio; you can then Edit either one without interrupting the one you are operating on. Newcomers can ignore this.',
   // The accessible name is its own entry, not a slice of the hint below it: a hint is a whole
@@ -9520,7 +9561,7 @@ export const EN = {
   // "for" + name + "." glued — that ordering does not survive translation. `{{radio}}` is a
   // profile name the operator typed; the fallback below is prose because there is no name yet.
   'settings.audio.multiRadio.note':
-    '🎚 Audio devices below are for <b>{{radio}}</b>. Each radio has its OWN input/output — click “Edit” on another radio (in Radios above) to set its audio. The live RX audio + waterfall follow whichever radio is active.',
+    '🎚 Audio devices below are for <b>{{radio}}</b>. Each radio has its OWN input/output — click “Edit” on another radio (in Settings ▸ Radio ▸ Radios) to set its audio. The live RX audio + waterfall follow whichever radio is active.',
   'settings.audio.multiRadio.selectedRadio': 'the selected radio',
   // The empty `value` of these pickers, whose label says "let the OS choose". The VALUE is ''
   // in every language; only this label moves. Shared with the wizard's two audio pickers.
@@ -9607,10 +9648,10 @@ export const EN = {
   'settings.headphoneMonitor.level.aria': 'Receive listening level',
   // #468: the same level as a slider in the top bar, shown while receive audio plays here.
   'topbar.listen.title':
-    'Listening level {{pct}}%: how loud Nexus plays the receive audio on this computer (Settings ▸ Radio ▸ Receive audio on this computer). Past 100% it boosts up to +20 dB, for a radio whose USB audio is quiet. Click to change.',
+    'Listening level {{pct}}%: how loud Nexus plays the receive audio on this computer (Settings ▸ Sound ▸ Receive audio on this computer). Past 100% it boosts up to +20 dB, for a radio whose USB audio is quiet. Click to change.',
   // #480: past 100% the listening level is a boost, in dB.
   'topbar.listen.boostTitle':
-    'Listening level 100% + {{db}} dB of boost, for a radio whose USB audio is quiet: how loud Nexus plays the receive audio on this computer (Settings ▸ Radio ▸ Receive audio on this computer). The decoders hear the radio’s audio unchanged. Click to change.',
+    'Listening level 100% + {{db}} dB of boost, for a radio whose USB audio is quiet: how loud Nexus plays the receive audio on this computer (Settings ▸ Sound ▸ Receive audio on this computer). The decoders hear the radio’s audio unchanged. Click to change.',
   'settings.headphoneMonitor.level.hint':
     'Headphone listening volume. Past 100% the slider boosts up to +20 dB, for a radio whose USB audio is quiet even with its volume turned up. Only what you hear changes: the decoders and TX are not affected.',
 
@@ -9879,9 +9920,9 @@ export const EN = {
   'setup.look.title': 'Choose your theme',
   'setup.look.sub': 'Nexus comes in many themes. Press a card and the whole window changes at once, so try a few and keep the one you like.',
   'setup.look.more.hint': 'Night colours, contrast, motion and the finer options stay in Settings.',
-  'setup.look.more': 'More in Settings ▸ Appearance',
+  'setup.look.more': 'More in Settings ▸ Look',
   'setup.about.title': 'How much have you done?',
-  'setup.about.sub': 'Your answer sets which screens start on, how much of Settings opens at first and what the last step offers. Change it any time in Settings ▸ Station. Every feature stays in Settings and its search, whatever you pick.',
+  'setup.about.sub': 'Your answer sets which screens start on, how much of Settings opens at first and what the last step offers. Change it any time in Settings ▸ You. Every feature stays in Settings and its search, whatever you pick.',
   'setup.about.newToHobby': 'New to the hobby',
   'setup.about.newToHobby.blurb': 'A new licence, or one on the way. Nexus starts with FT8, the log and the maps, and walks you through your first contact.',
   'setup.about.newToDigital': 'New to digital',
@@ -9952,19 +9993,19 @@ export const EN = {
   'settings.stationProfiles.antennaKind.use': 'Use it',
   'settings.stationProfiles.antennaKind.hint': 'Optional. Used only for the station details the Open Spotting Network trial is sent while you take part; it is not logged.',
   'settings.stationProfiles.lotwLocation': 'TQSL Station Location',
-  'settings.stationProfiles.lotwLocation.hint': 'The Station Location in TQSL that signs this profile\'s contacts for LoTW. Leave blank to use the one in Settings ▸ Services ▸ Confirmations.',
+  'settings.stationProfiles.lotwLocation.hint': 'The Station Location in TQSL that signs this profile\'s contacts for LoTW. Leave blank to use the one in Settings ▸ Uploads and lookups ▸ Confirmations.',
   'settings.stationProfiles.qrzKey': 'QRZ Logbook API key',
   'settings.stationProfiles.qrzKey.hint': 'This profile\'s own key, for the QRZ logbook of its call. Contacts logged under this profile\'s call go up to QRZ with this key, even when they are uploaded later from another profile. Kept in your system\'s keychain, never in the settings file or a backup.',
   'settings.stationProfiles.qrzKey.own': 'This profile has its own key.',
-  'settings.stationProfiles.qrzKey.none': 'No key of its own: it uses the key in Settings ▸ Services ▸ Confirmations ▸ QRZ.',
+  'settings.stationProfiles.qrzKey.none': 'No key of its own: it uses the key in Settings ▸ Uploads and lookups ▸ Confirmations ▸ QRZ.',
   'settings.stationProfiles.qrzKey.save': 'Save key',
   'settings.stationProfiles.qrzKey.clear': 'Remove key',
   'settings.stationProfiles.qrzKey.failed': 'Could not save the QRZ Logbook key',
   'settings.stationProfiles.qrzKey.testFail': '✗ QRZ test failed: {{detail}}',
   'settings.station.experience.notSet': 'Not set',
-  'settings.station.experience.hint': 'Picks which screens are on and how much of Settings opens at first. Changing it replaces the set in Settings ▸ App ▸ Features. Every setting stays reachable by search.',
+  'settings.station.experience.hint': 'Picks which screens are on and how much of Settings opens at first. Changing it replaces the set in Settings ▸ Nexus itself ▸ Features. Every setting stays reachable by search.',
   'settings.station.experience.failed': 'Could not save your experience',
-  'settings.station.experience.confirm.body': 'These screens turn off: {{screens}}. You can turn any of them back on in Settings ▸ App ▸ Features.',
+  'settings.station.experience.confirm.body': 'These screens turn off: {{screens}}. You can turn any of them back on in Settings ▸ Nexus itself ▸ Features.',
   'settings.fold.note': 'Showing the settings you need first. The rest of this tab is folded to its headings.',
   'setup.nav.finishPlain': 'Finish',
   'settings.fold.showAll': 'Show all',
@@ -9987,7 +10028,7 @@ export const EN = {
   // PSK Reporter spotting is on by default and public. The path is the screen's own labels
   // (Settings ▸ Services ▸ Integrations & Feeds ▸ Spot Sources), each as its catalogue has it.
   'setup.station.pskReporter':
-    'Nexus reports the stations you hear to PSK Reporter’s public map, with your callsign and grid. You can turn this off in Settings ▸ Services ▸ Integrations & Feeds ▸ Spot Sources.',
+    'Nexus reports the stations you hear to PSK Reporter’s public map, with your callsign and grid. You can turn this off in Settings ▸ Spots and alerts.',
 
   // Step 2 — rig & audio. `{{radio}}`, `{{port}}`, `{{ip}}`, `{{chip}}` and `{{device}}` are
   // names the OS or the radio reported; `{{error}}` and the probe's own `detail` line are raw
@@ -10174,6 +10215,8 @@ export const EN = {
     'Nexus is not receiving this Flex\'s own SWR meter, so this cutoff will not stop anything, however high the SWR goes. That meter comes from the radio\'s native stream, and it is off. Turn on "Flex native panadapter (Beta)" in Settings \u25b8 Radio \u25b8 Rig & CAT to start it. Until then this setting has no effect.',
   // #487: the Tune timeout, moved here from the old Digital tab (it applies to Tune on every
   // screen). `s` and `12 s` are units and a number: keep them exactly.
+  'settings.transmit.txWatchdog.label': 'Tx Watchdog (min)',
+  'settings.transmit.txWatchdog.hint': 'Auto-halt TX after this many minutes (0 = off).',
   'settings.transmit.tuneTimeout.label': 'Tune timeout (s)',
   'settings.transmit.tuneTimeout.hint':
     'Auto-release the tune carrier after this many seconds, on every screen: never leave a key-down unattended. Empty = 12 s.',
@@ -10432,8 +10475,8 @@ export const EN = {
   'settings.digital.jtdx.swl.label': 'SWL mode',
   'settings.digital.jtdx.swl.hint': 'JTDX\'s listening mode: a wider time search (±3.5 s) and lower thresholds. More weak decodes, more time.',
   'ft8StepDown.steppedUntil': 'FT8 decoding took too long: {{ms}} ms, past the {{budget}} ms limit. The JTDX-style decoder now runs {{to}} instead of {{from}} until decoding keeps up again.',
-  'ft8StepDown.late': 'FT8 decoding took {{ms}} ms on {{from}}, past the {{budget}} ms limit for an on-time reply. A late decode may change your message partway through your transmission, or its reply may go out one turn later. {{from}} keeps running; a lighter preset (Settings ▸ FT8 / FT4) decodes faster.',
-  'ft8StepDown.floor': 'FT8 decoding took {{ms}} ms on Easy, past the {{budget}} ms limit for an on-time reply. A late decode may change your message partway through your transmission, or its reply may go out one turn later. Easy is the lightest JTDX-style preset; the Standard decoder (Settings ▸ FT8 / FT4) is lighter still.',
+  'ft8StepDown.late': 'FT8 decoding took {{ms}} ms on {{from}}, past the {{budget}} ms limit for an on-time reply. A late decode may change your message partway through your transmission, or its reply may go out one turn later. {{from}} keeps running; a lighter preset (Settings ▸ FT8 and FT4) decodes faster.',
+  'ft8StepDown.floor': 'FT8 decoding took {{ms}} ms on Easy, past the {{budget}} ms limit for an on-time reply. A late decode may change your message partway through your transmission, or its reply may go out one turn later. Easy is the lightest JTDX-style preset; the Standard decoder (Settings ▸ FT8 and FT4) is lighter still.',
   'settings.digital.decodeDepth.hint':
     'Deep finds the most signals (WSJT-X default); Fast saves CPU on old hardware. All Decoder settings drive the native decoder — on a WSJT-X UDP source (companion mode) decodes arrive already made and none of them apply.',
   // F low / F high name the two edges of the search range. `F` is the frequency symbol and the
@@ -10725,7 +10768,7 @@ export const EN = {
   'settings.cw.macros.row.label.aria': '{{key}} label',
   'settings.cw.macros.row.text.aria': '{{key}} text',
   'settings.cw.macros.tokens.hint':
-    "Tokens: {MYCALL} {NAME} {MYGRID} {MYSTATE} {RST} · ! = the worked call · {HISNAME} {HISSTATE} = the worked station's QRZ name/state (fill in Settings ▸ Station for {MYSTATE}; the rest auto-fill from the copilot / roster click + QRZ lookup). Each key KEEPS its role — the Guided copilot's next-step highlight follows the role, so customized text still rolls through F1→F2→F3→F4 exactly as before. Keep the ! token wherever you want the other station's call inserted. Save to apply.",
+    "Tokens: {MYCALL} {NAME} {MYGRID} {MYSTATE} {RST} · ! = the worked call · {HISNAME} {HISSTATE} = the worked station's QRZ name/state (fill in Settings ▸ You for {MYSTATE}; the rest auto-fill from the copilot / roster click + QRZ lookup). Each key KEEPS its role — the Guided copilot's next-step highlight follows the role, so customized text still rolls through F1→F2→F3→F4 exactly as before. Keep the ! token wherever you want the other station's call inserted. Save to apply.",
   'settings.cw.macros.reset': 'Reset to defaults',
   // HOW MANY MACRO KEYS a keyboard mode's screen shows (CW, RTTY and PSK, each its own setting).
   'settings.macroCount.label': 'Macro keys',
@@ -11101,7 +11144,7 @@ export const EN = {
   'settings.sstv.txPower.hint':
     'The RF power the SSTV screen starts on, and the power an image is sent at. Leave it blank and Nexus never touches your power. SSTV is up to 290 seconds of continuous key-down at full duty, so most operators run it well below their SSB power. Your Phone power cap still applies on top of this.',
   'settings.sstv.callsignNote':
-    'Your callsign is burned into the top-left of every picture you transmit, and there is no switch for it: an SSTV over is one long carrier of picture-only audio, so the picture is the identification ({{rule}}). Send is refused until you have set a callsign in Settings ▸ Station. If a picture already shows your call — a pre-made QSO card — tick “My picture already shows my callsign” in the SSTV screen: that is per-picture on purpose and resets with every new image.',
+    'Your callsign is burned into the top-left of every picture you transmit, and there is no switch for it: an SSTV over is one long carrier of picture-only audio, so the picture is the identification ({{rule}}). Send is refused until you have set a callsign in Settings ▸ You. If a picture already shows your call — a pre-made QSO card — tick “My picture already shows my callsign” in the SSTV screen: that is per-picture on purpose and resets with every new image.',
 
   // ── Settings ▸ APRS ─────────────────────────────────────────────────────────────────
   // The channel picker's rows and the beacon symbols come from `aprsBeacon.ts` — a dial
@@ -11112,7 +11155,7 @@ export const EN = {
   'settings.aprs.rf.title': 'Over the air',
   'settings.aprs.channel.label': 'Channel (RF)',
   'settings.aprs.channel.derived': 'Automatic — {{freq}} from your grid',
-  'settings.aprs.channel.default': 'Automatic — {{freq}} (set your grid on the Station tab)',
+  'settings.aprs.channel.default': 'Automatic — {{freq}} (set your grid in Settings ▸ You)',
   'settings.aprs.channel.custom': '{{freq}} · custom',
   'settings.aprs.channel.hint':
     'The 2 m FM channel APRS runs on, which is regional. <b>Automatic</b> follows your grid square, so moving to another region lands you on the right channel with nothing to configure — the number it picked is shown above. The boundaries are approximate; pick a channel here to pin it for good.',
@@ -11128,7 +11171,7 @@ export const EN = {
   'settings.aprs.ssid.label': 'Beacon SSID',
   'settings.aprs.ssid.fromCallsign': 'From my callsign',
   'settings.aprs.ssid.hint':
-    'The suffix on your callsign in every APRS frame you send, which is how other operators tell your mobile from your home station. <b>From my callsign</b> uses whatever your callsign already spells out — so if you have set it to <code>{{example}}</code> on the Station tab, that is what goes out.',
+    'The suffix on your callsign in every APRS frame you send, which is how other operators tell your mobile from your home station. <b>From my callsign</b> uses whatever your callsign already spells out — so if you have set it to <code>{{example}}</code> in Settings ▸ You, that is what goes out.',
   'settings.aprs.ssid.fixed': 'fixed station',
   'settings.aprs.ssid.genericSecondary': 'generic / secondary',
   'settings.aprs.ssid.generic': 'generic',
@@ -11494,7 +11537,7 @@ export const EN = {
   'settings.n3fjp.test.hint':
     'Run this at the club site before the event starts to confirm the API link works.',
   'settings.n3fjp.test.noHost':
-    "No N3FJP host is set: enter the master PC's IP address in Settings ▸ Services ▸ N3FJP Integration.",
+    "No N3FJP host is set: enter the master PC's IP address in Settings ▸ Other programs ▸ N3FJP Integration.",
   'settings.n3fjp.test.refused':
     "Connection refused: N3FJP's TCP API is off on that computer, or the port is wrong. In N3FJP, turn on Settings ▸ Application Program Interface ▸ TCP API (port 1100 by default).",
   'settings.n3fjp.test.unreachable':
@@ -11808,7 +11851,7 @@ export const EN = {
   'settings.confirmations.hrdlog.code.forget.title':
     'Remove the stored HRDLog.net code from the system keychain',
   'settings.confirmations.hrdlog.code.hint':
-    'The upload code from your HRDLog.net account (Options → your code). Uploads log under your station callsign. Stored in the OS keychain. This is the online HRDLog.net service — separate from the HRD Logbook UDP push in Settings ▸ Services ▸ Integrations & Feeds.',
+    'The upload code from your HRDLog.net account (Options → your code). Uploads log under your station callsign. Stored in the OS keychain. This is the online HRDLog.net service — separate from the HRD Logbook UDP push in Settings ▸ Other programs ▸ Ham Radio Deluxe logging.',
   'settings.confirmations.hrdlog.upload.label': 'Auto-upload QSOs to HRDLog.net',
   'settings.confirmations.hrdlog.upload.hint':
     'Push each logged QSO to HRDLog.net (needs the upload code above). HRDLog.net is a live-logging and awards site — it is <b>not</b> an ARRL confirmation source, so an upload here never earns DXCC/WAS credit.',
@@ -11903,7 +11946,7 @@ export const EN = {
   'settings.workspace.night.hint.auto':
     'Comes on at dusk and goes off at dawn at your grid square: when the sun is 6° below the horizon there.',
   'settings.workspace.night.hint.noGrid':
-    'Auto needs your grid square (Settings ▸ Station ▸ Grid) to know when the sun sets. Until it has one, Night stays off.',
+    'Auto needs your grid square (Settings ▸ You ▸ Grid) to know when the sun sets. Until it has one, Night stays off.',
   'settings.workspace.field.label': 'Field mode',
   'settings.workspace.field.on': 'On',
   'settings.workspace.field.off': 'Off',
@@ -12000,8 +12043,8 @@ export const EN = {
   // The note on the Needed, Spots and POTA/SOTA boards (components/HiddenBandsNote): the rows a hidden band keeps off
   // the board. Short, since it shares a line; the two titles say what a press does, in each state.
   'myBands.rows.note': '{{count}} on hidden bands',
-  'myBands.rows.show.title': 'Not shown: these are on bands hidden in Settings ▸ Station ▸ My bands. Click to show them here.',
-  'myBands.rows.hide.title': 'Shown for now: these are on bands hidden in Settings ▸ Station ▸ My bands. Click to hide them again.',
+  'myBands.rows.show.title': 'Not shown: these are on bands hidden in Settings ▸ You ▸ My bands. Click to show them here.',
+  'myBands.rows.hide.title': 'Shown for now: these are on bands hidden in Settings ▸ You ▸ My bands. Click to hide them again.',
   'myBands.rows.empty': 'Everything left is on bands you have hidden.',
   'settings.station.myBands.label': 'My bands',
   'settings.station.myBands.hint': 'Ticked bands are on the band buttons and filters; tick any other you use (70 cm, 23 cm…). Untick a band you never use: it leaves the menus too, and its stations the Needed, Spots and POTA/SOTA boards. Right-click a band to hide it. The radio’s band always shows.',
@@ -12419,9 +12462,9 @@ export const EN = {
   'connect.pane.satPasses.basic':
     'Upcoming amateur-satellite passes over your QTH appear here once orbital elements load.',
   'connect.pane.rotor.basic':
-    'Rotator control appears here once you pick a rotator model and port in Settings ▸ Radio ▸ Rotator.',
+    'Rotator control appears here once you pick a rotator model and port in Settings ▸ Antenna and rotator ▸ Rotator.',
   'connect.pane.amp.basic':
-    'Amplifier readings appear here once you pick an amplifier and its port in Settings ▸ Radio ▸ Amplifier.',
+    'Amplifier readings appear here once you pick an amplifier and its port in Settings ▸ Power and safety ▸ Amplifier.',
   'connect.pane.scope.basic':
     "A live spectrum of the active radio's passband — band noise and signals at a glance.",
   'connect.pane.scope.idle': "Flat — the radio's audio isn't reaching Nexus right now.",
@@ -12495,7 +12538,7 @@ export const EN = {
   'prop.words.ring.title':
     'Toward DX, a band\'s word is the one it reaches in at least half the directions; its hours are its best direction\'s.',
   'prop.engine.note':
-    'Predictions now use P.533, so some band answers have changed. To go back, open Settings ▸ Services ▸ Prediction engine.',
+    'Predictions now use P.533, so some band answers have changed. To go back, open Settings ▸ Spots and alerts ▸ Prediction engine.',
   'connect.engine.outlook': 'modelled · DX',
 
   'connect.path.heading': 'Path to {{call}}',
@@ -12928,7 +12971,7 @@ export const EN = {
   'aprs.inet.note.open': 'Open them',
   // #330. `<link>` is the Settings place, a button that opens it.
   'aprs.beacon.gridNote':
-    'The map centres on your grid, set in <link>Settings ▸ Station</link>. Lat and Lon set only where your beacon says you are.',
+    'The map centres on your grid, set in <link>Settings ▸ You</link>. Lat and Lon set only where your beacon says you are.',
   // The feed's four states. `{{gate}}` is the iGate sentence below — a WHOLE sentence with
   // its own leading space, empty when the iGate is off, interpolated so a translation can
   // place it rather than having it glued on after the fact.
@@ -12992,7 +13035,7 @@ export const EN = {
     'The radio is on {{dial}} — APRS needs {{want}}. Nothing on this channel can decode as APRS packet, whatever the audio level says. Tune to the APRS channel to start hearing it.',
   'aprs.health.noCapture.label': 'No input',
   'aprs.health.noCapture.detail':
-    'Armed, but no audio samples are arriving at all — the capture device is not delivering anything. Check that Input Device (RX) in Settings ▸ Radio ▸ Audio is the radio (not a microphone or a disconnected device); what you hear on the speaker does not tell you what the app is capturing.',
+    'Armed, but no audio samples are arriving at all — the capture device is not delivering anything. Check that Input Device (RX) in Settings ▸ Sound ▸ Audio is the radio (not a microphone or a disconnected device); what you hear on the speaker does not tell you what the app is capturing.',
   'aprs.health.decoding.label': '{{count}} decoded',
   'aprs.health.decoding.detail': '{{count}} packets decoded since arming. Live {{level}}.',
   'aprs.health.decoding.detail.aged':
@@ -13900,7 +13943,7 @@ export const EN = {
   'rtty.macroEditor.token.call': 'Their callsign, from the Call box',
   'rtty.macroEditor.token.rst': "The report you send: the log's Sent box, or 599 when it is empty",
   'rtty.macroEditor.token.exch': 'Your contest exchange, without the report',
-  'rtty.macroEditor.token.name': 'Your name, from Settings ▸ Station',
+  'rtty.macroEditor.token.name': 'Your name, from Settings ▸ You',
   'rtty.macroEditor.token.hisname': "Their name, from the log's Name box",
   'rtty.macroEditor.token.nl': 'A new line (CR LF)',
   'rtty.macroEditor.stopTitle': 'A macro transmits, so its title can’t look like a stop button (Stop, Esc, Abort).',
@@ -13988,7 +14031,7 @@ export const EN = {
   'psk.macroEditor.token.call': 'Their callsign, from the Call box',
   'psk.macroEditor.token.rst': "The report you send: the log's Sent box, or 599 when it is empty",
   'psk.macroEditor.token.exch': 'Your contest exchange, without the report',
-  'psk.macroEditor.token.name': 'Your name, from Settings ▸ Station',
+  'psk.macroEditor.token.name': 'Your name, from Settings ▸ You',
   'psk.macroEditor.token.hisname': "Their name, from the log's Name box",
   'psk.macroEditor.stopTitle': 'A macro transmits, so its title can’t look like a stop button (Stop, Esc, Abort).',
   'psk.macroEditor.unknownToken': 'Unknown token {{token}} — it would go out on the air exactly as written.',
@@ -14717,7 +14760,7 @@ export const EN = {
   'sstv.tx.id.missing':
     'No callsign set — SSTV identifies by burning your call into the picture, so it will not transmit without one.',
   'sstv.tx.id.missing.action': 'Set your callsign',
-  'sstv.tx.id.missing.where': 'Set one in Settings ▸ Station.',
+  'sstv.tx.id.missing.where': 'Set one in Settings ▸ You.',
   'sstv.tx.idopt.label': 'My picture already shows my callsign',
   'sstv.tx.idopt.title':
     'Skip the burned-in callsign for this picture only — use when the image already shows your call, e.g. a pre-made QSO card',
@@ -15073,7 +15116,7 @@ export const EN = {
   'cw.macroEditor.token.call': 'Their callsign: the station you are working',
   'cw.macroEditor.token.rst': "The report you send: the log's Sent box (599 when it is empty), keyed in cut numbers as 5NN",
   'cw.macroEditor.token.exch': 'Your contest exchange, without the report (with the serial, where the contest has one)',
-  'cw.macroEditor.token.name': 'Your name, from Settings ▸ Station',
+  'cw.macroEditor.token.name': 'Your name, from Settings ▸ You',
   'cw.macroEditor.token.hisname': 'Their name, from the callbook lookup',
   'cw.macroEditor.stopTitle': 'A macro transmits, so its title can’t look like a stop button (Stop, Esc, Abort).',
   'cw.macroEditor.unknownToken': 'Unknown token {{token}}. The keyer skips braces, so it would go out as a bare word.',
@@ -15175,9 +15218,9 @@ export const EN = {
   'phone.panel.freedv': "FreeDV",
   'phone.pane.freedv.title': "FreeDV",
   'phone.freedv.off':
-    "Nexus is not listening for FreeDV. Turn it on in Settings ▸ Radio ▸ Transmit limits & sharing.",
+    "Nexus is not listening for FreeDV. Turn it on in Settings ▸ Other programs ▸ Contacts other programs log.",
   'phone.freedv.logOff':
-    "Contacts from FreeDV are off (Settings ▸ Radio ▸ Transmit limits & sharing).",
+    "Contacts from FreeDV are off (Settings ▸ Other programs ▸ Contacts other programs log).",
   'phone.freedv.connected': "FreeDV connected",
   'phone.freedv.waiting': "Waiting for FreeDV: point its QSO Logging at {{address}}.",
   'phone.freedv.lastContact': "Last contact: {{contact}}",
@@ -15766,9 +15809,9 @@ export const EN = {
   'shell.lane.pcMic.message': 'COMPUTER MIC',
   'shell.lane.pcMic.detail': 'At {{time}} UTC: {{why}}',
   'shell.lane.pcMic.noDevice':
-    'no microphone is chosen for this radio, so nothing was sent. Choose one in Settings ▸ Radio ▸ Audio.',
+    'no microphone is chosen for this radio, so nothing was sent. Choose one in Settings ▸ Sound ▸ Audio.',
   'shell.lane.pcMic.sameAsReceive':
-    'the chosen microphone is this radio\'s receive input, so nothing was sent: that would put the band back on the air. Choose your microphone in Settings ▸ Radio ▸ Audio.',
+    'the chosen microphone is this radio\'s receive input, so nothing was sent: that would put the band back on the air. Choose your microphone in Settings ▸ Sound ▸ Audio.',
   'shell.lane.pcMic.openFailed':
     'the microphone would not open, so nothing was sent. Check that it is plugged in and not held by another program.',
   'shell.lane.pcMic.deviceLost':
@@ -15788,9 +15831,9 @@ export const EN = {
   'shell.lane.pcMic.flexMic':
     'the radio stayed on its own mic: Nexus\'s Flex client asked it to take this computer\'s audio over DAX, and it had not switched within 2 seconds, so nothing was sent. Press PTT again.',
   'shell.lane.pcMic.radioReceive':
-    'the chosen microphone carries a radio\'s receive audio (another radio\'s receive input, or a Flex DAX receive channel), so nothing was sent: that would put the band on the air. Choose your microphone in Settings ▸ Radio ▸ Audio.',
+    'the chosen microphone carries a radio\'s receive audio (another radio\'s receive input, or a Flex DAX receive channel), so nothing was sent: that would put the band on the air. Choose your microphone in Settings ▸ Sound ▸ Audio.',
   'shell.lane.pcMic.loopback':
-    'the chosen microphone is a loopback or a virtual cable, which carries what this computer plays, Nexus\'s own transmit audio included, so nothing was sent. Choose your microphone in Settings ▸ Radio ▸ Audio.',
+    'the chosen microphone is a loopback or a virtual cable, which carries what this computer plays, Nexus\'s own transmit audio included, so nothing was sent. Choose your microphone in Settings ▸ Sound ▸ Audio.',
   'shell.lane.pcMic.gateDown':
     'transmit stopped being allowed during the over (TX off, outside your licence, a tune, leaving Phone, or another radio, microphone or audio route), so Nexus unkeyed the radio.',
   'shell.lane.pcMic.interrupted':
@@ -15798,9 +15841,9 @@ export const EN = {
   'shell.lane.pcMic.keyRefused':
     'the radio did not accept the key, so nothing was sent.',
   'shell.lane.pcMic.txAudio':
-    'the radio\'s transmit audio output would not open, so the radio was not keyed: it would have gone on the air with no audio. Check that the radio is on with its USB audio connected, and that its TX audio device in Settings ▸ Radio ▸ Audio is the radio\'s.',
+    'the radio\'s transmit audio output would not open, so the radio was not keyed: it would have gone on the air with no audio. Check that the radio is on with its USB audio connected, and that its TX audio device in Settings ▸ Sound ▸ Audio is the radio\'s.',
   'shell.lane.pcMic.unsure':
-    'the chosen microphone cannot be told apart from an input that may carry the band (a sound server\'s default input such as default, pulse or pipewire, receive set to the system default, or an input named in a sound configuration file), so nothing was sent: that could put the band on the air. Pick the microphone by its own sound card, and give this radio\'s receive input its own card, in Settings ▸ Radio ▸ Audio.',
+    'the chosen microphone cannot be told apart from an input that may carry the band (a sound server\'s default input such as default, pulse or pipewire, receive set to the system default, or an input named in a sound configuration file), so nothing was sent: that could put the band on the air. Pick the microphone by its own sound card, and give this radio\'s receive input its own card, in Settings ▸ Sound ▸ Audio.',
   // A voice-keyer message Nexus's own Flex client dropped without keying the radio (Phone at the
   // shack, native audio on): the radio did not switch its transmit audio to DAX within 2 seconds,
   // or something else keyed it first. Never played later; the next message the keyer accepts
@@ -15890,9 +15933,9 @@ export const EN = {
   // paths name the tab and section as this language labels them ("Diagnostic log" is labelled
   // in English in every language today).
   'shell.logStore.network':
-    'Nexus did not open the logbook database because your data folder is on a network drive, where a database can be damaged by the way file locking works across a network. Nothing is lost: this session keeps your log in log.adi, as before. To use the database, move the data folder to a drive inside this computer in Settings ▸ App ▸ Data & log folder.',
+    'Nexus did not open the logbook database because your data folder is on a network drive, where a database can be damaged by the way file locking works across a network. Nothing is lost: this session keeps your log in log.adi, as before. To use the database, move the data folder to a drive inside this computer in Settings ▸ Logbook ▸ Data & log folder.',
   'shell.logStore.failed':
-    'Nexus could not open the logbook database. Reason: {{reason}}. Nothing is lost: this session keeps your log in log.adi, as before. The diagnostic log has the details, in Settings ▸ Services ▸ Integrations & Feeds ▸ Diagnostic log.',
+    'Nexus could not open the logbook database. Reason: {{reason}}. Nothing is lost: this session keeps your log in log.adi, as before. The diagnostic log has the details, in Settings ▸ Nexus itself ▸ Logs for fault finding ▸ Diagnostic log.',
   // The corner notices for a connection that is down (features/connectionNotices.ts): the radio
   // not answering CAT, and a service the operator switched on that will not connect. `{{rig}}` is
   // the radio's model name; `{{service}}` is RBN or the DX cluster name below with
@@ -15902,7 +15945,7 @@ export const EN = {
   'shell.catNotice.unnamed':
     'The radio is not answering CAT, so Nexus cannot read or set it. Check that the radio is on and connected, then see Settings ▸ Radio ▸ Rig & CAT.',
   'shell.serviceNotice.feed':
-    '{{service}} is not connecting, so its spots are missing. Check the internet connection, then see Settings ▸ Services ▸ Integrations & Feeds ▸ Spot Sources.',
+    '{{service}} is not connecting, so its spots are missing. Check the internet connection, then see Settings ▸ Spots and alerts.',
   'shell.serviceNotice.clusterName':
     'DX cluster',
   'shell.serviceNotice.aprsIs':
@@ -15912,9 +15955,9 @@ export const EN = {
   // just issued. Never said for a free or lapsed QRZ subscription (QRZ still signs it in and
   // answers with the free record) or a lookup with no record; those are a sign-in that worked.
   'shell.callbookNotice.qrz':
-    'QRZ would not let Nexus sign in, so callsign lookups are not using it. Check the QRZ username and password, and that the XML subscription is current, in Settings ▸ Logbook ▸ Callbook lookups.',
+    'QRZ would not let Nexus sign in, so callsign lookups are not using it. Check the QRZ username and password, and that the XML subscription is current, in Settings ▸ Uploads and lookups ▸ Callbook lookups.',
   'shell.callbookNotice.hamqth':
-    'HamQTH would not let Nexus sign in, so callsign lookups are not using it. Check the HamQTH username and password in Settings ▸ Logbook ▸ Callbook lookups.',
+    'HamQTH would not let Nexus sign in, so callsign lookups are not using it. Check the HamQTH username and password in Settings ▸ Uploads and lookups ▸ Callbook lookups.',
   'shell.notice.openSettings':
     'Open Settings',
   // A file Nexus could not read at launch and KEPT rather than save over (features/keptFiles.ts):
@@ -16054,7 +16097,7 @@ export const EN = {
     "The club board shows here while the contest is the section you are working in. Step back into the contest and it comes straight back — nothing has stopped, and the host is still collecting contacts.",
   'detached.fdClub.off.head': 'Club sync is off',
   'detached.fdClub.off.body': 'This station is not hosting a club event and has not joined one, so there are no other positions to show.',
-  'detached.fdClub.off.route': 'Turn it on in Settings ▸ Contesting ▸ Club Sync ▸ Host a club event — or paste the host station’s address into Join event at to join one someone else is running.',
+  'detached.fdClub.off.route': 'Turn it on in Settings ▸ Contests ▸ Club Sync ▸ Host a club event — or paste the host station’s address into Join event at to join one someone else is running.',
   'detached.fdClub.off.wait': 'Leave this window open. The board fills in by itself the moment sync starts.',
   'detached.unavailable': 'Panel “{{panel}}” isn’t available as a standalone window yet.',
 
@@ -16778,7 +16821,7 @@ export const EN = {
   // #476: the same tip once the operator has switched on the high-SWR cutoff: the number it names
   // is theirs, the one Nexus acts on, not the fixed rule of thumb above.
   'meters.tx.swr.cutoff':
-    'Antenna match — Nexus stops transmitting above {{ratio}}:1, your setting in Settings ▸ Radio ▸ Transmit limits & sharing',
+    'Antenna match — Nexus stops transmitting above {{ratio}}:1, your setting in Settings ▸ Power and safety ▸ What stops a transmission',
   // ⚠️ THE SAME READING, ON A SCALE NEXUS CANNOT VOUCH FOR (2026-09-20). `swrScaleVerified`
   // is false — the rig is outside the two paths whose meter curve we can point at — so the
   // line above must not be shown: "under 2:1" is a threshold on an absolute scale, and the
@@ -16792,7 +16835,7 @@ export const EN = {
   // #489: the PO≈ label's tooltip, where the radio gives no watts and the figure is its meter's
   // share of the rated power (Settings ▸ Radio ▸ Rig Control ▸ Rated power).
   'meters.tx.po.derived':
-    'Output power, estimated: this radio reports its power only as a share of its meter, so Nexus shows that share of the rated power set for it in Settings ▸ Radio. It is not written to your log.',
+    'Output power, estimated: this radio reports its power only as a share of its meter, so Nexus shows that share of the rated power set for it in Settings ▸ Power and safety. It is not written to your log.',
   'meters.tx.needle.peak.title': 'The bright mark is the peak: it holds the highest reading for a second, then falls back. Between overs it shows the last over\'s peak.',
   'meters.tx.comp.title': 'Speech compression',
   'meters.tx.comp.level.aria': 'Speech processor level',
@@ -16878,9 +16921,9 @@ export const EN = {
   'rotor.strip.lost.silent': 'Rotator not answering',
   'rotor.strip.lost.stopped': 'Rotator stopped answering',
   'rotor.strip.lost.silent.title':
-    "The rotator controller isn't answering. Is it switched on and plugged in? Nexus keeps trying to reach it. If it is, check the model, port and baud in Settings ▸ Radio ▸ Rotator (the baud belongs to the model), or the external rotctld, and the Connections log",
+    "The rotator controller isn't answering. Is it switched on and plugged in? Nexus keeps trying to reach it. If it is, check the model, port and baud in Settings ▸ Antenna and rotator ▸ Rotator (the baud belongs to the model), or the external rotctld, and the Connections log",
   'rotor.strip.lost.stopped.title':
-    'The rotator stopped answering mid-pass, so the track let it go — point the antenna yourself. Check the model, port and baud in Settings ▸ Radio ▸ Rotator (the baud belongs to the model), or the external rotctld, and the Connections log',
+    'The rotator stopped answering mid-pass, so the track let it go — point the antenna yourself. Check the model, port and baud in Settings ▸ Antenna and rotator ▸ Rotator (the baud belongs to the model), or the external rotctld, and the Connections log',
   'rotor.strip.lost.open.aria': '{{state}} — open the rotator settings',
   'rotor.strip.lost.open.title': '{{detail}}. Click to open it',
 
@@ -17125,7 +17168,7 @@ export const EN = {
   'topbar.help.label': 'Help',
   'topbar.field.label': 'Field',
   'topbar.stationProfile.label': 'Station profile',
-  'topbar.stationProfile.title': 'My station profile: its call, grid and location go on new contacts. Set them up in Settings ▸ Station.',
+  'topbar.stationProfile.title': 'My station profile: its call, grid and location go on new contacts. Set them up in Settings ▸ You.',
   'topbar.stationProfile.active': 'Profile: {{name}}',
   'topbar.stationProfile.atStation': 'Switched at the station only.',
   'topbar.stationProfile.busy': 'Waits for the run or contact to end: stop transmitting and press S&P, then switch.',
@@ -17505,7 +17548,7 @@ export const EN = {
   // button, Escape or a click outside closes it for good.
   'frame.look.title': 'Make Nexus yours',
   'frame.look.intro': 'Nexus comes in many themes: light, dark, the displays of classic rigs and more. Pick the one you like; it takes a moment.',
-  'frame.look.later': 'They are always in Settings ▸ Appearance.',
+  'frame.look.later': 'They are always in Settings ▸ Look.',
   'frame.look.open': 'Choose a theme',
   'frame.moved.nav.what': 'The sections',
   'frame.moved.nav.from': 'The rail down the left side',
@@ -17765,7 +17808,7 @@ export const EN = {
   'osn.consent.scores': 'About once a minute Nexus also sends your callsign, four-character locator, band and mode, and the callsigns your radio is decoding and how strongly each is heard, to ask for scores. While “Share how my calls end” is on, the server keeps them with its copy of each reply for eight days; after that, only the part for a station you called, for as long as that call’s record.',
   'osn.consent.address': 'The server sees your internet address, as any server does.',
   'osn.consent.notSent': 'Not sent: audio or your logbook. Nothing is sent during a contest.',
-  'osn.consent.stop.step': 'To take part, tick the box; left unticked, nothing is sent. To stop later, turn off “Share how my calls end” and “Show scores” in Settings ▸ App ▸ Open Spotting Network. To stop only the band figures, press “Stop using the band figures” there and save.',
+  'osn.consent.stop.step': 'To take part, tick the box; left unticked, nothing is sent. To stop later, turn off “Share how my calls end” and “Show scores” in Settings ▸ Spots and alerts ▸ Open Spotting Network. To stop only the band figures, press “Stop using the band figures” there and save.',
   'osn.consent.full': 'Everything that is sent and kept, in full:',
   'osn.consent.removal': 'To have your records removed, write to hello@openspotting.org and name your callsign. What your radio decoded is not deleted: it is kept, with your callsign as the receiver, the times you were transmitting and that day’s scrambled marker of your internet address. Only the messages you sent are taken out of it, with their audio offset and power.',
   'osn.settings.legend': 'Open Spotting Network',
@@ -17781,7 +17824,7 @@ export const EN = {
   'osn.settings.limit': 'Records are sent at most every five minutes. Nothing is asked or sent while a contest is running, or until Nexus has your callsign and a locator of at least four characters.',
   'osn.settings.status.label': 'Last activity',
   'osn.settings.status.none': 'Nothing asked or sent yet.',
-  'osn.settings.status.notAmateur': 'Nothing is sent: the Open Spotting Network takes only an amateur radio callsign, and it does not take {{call}}. Sending starts again once you change your callsign in Settings ▸ Station.',
+  'osn.settings.status.notAmateur': 'Nothing is sent: the Open Spotting Network takes only an amateur radio callsign, and it does not take {{call}}. Sending starts again once you change your callsign in Settings ▸ You.',
   'osn.settings.sentCount': 'Records sent from this window: {{sent}}',
   'osn.settings.sentCount.remote': 'Records sent from the radio window you drive: {{sent}}',
   'osn.settings.outbox.label': 'Waiting to be sent',
@@ -17810,7 +17853,7 @@ export const EN = {
   'osn.step.figures.contest': 'Nothing is asked during a contest, Field Day or an Unassisted entry.',
   'osn.step.figures.rest': 'Everything else you share with the network stays as it is, whatever you answer here.',
   'osn.step.figures.join': 'Use the band figures',
-  'osn.step.figures.unticked': 'Left unticked, nothing new is sent. In Settings ▸ App ▸ Open Spotting Network you can turn them on later, or stop them with “Stop using the band figures”.',
+  'osn.step.figures.unticked': 'Left unticked, nothing new is sent. In Settings ▸ Spots and alerts ▸ Open Spotting Network you can turn them on later, or stop them with “Stop using the band figures”.',
   'osn.consent.figures': 'For the band figures in Conditions, Nexus asks the server and sends the first two letters of your locator and, for "Who may hear me", the band, with no callsign. It asks while one of those boxes is on screen and for up to a minute and a half after, and about every 15 minutes while notices are on; sooner after a failed or late answer. Cloudflare, which hosts the server, keeps your internet address in its request logs with those two letters and, for "Who may hear me", the band, for up to seven days.',
   // Where the consent page and Settings describe the notices: a yes to the band figures starts them.
   'osn.consent.notices': 'Opening and closing notices start on the first time you say yes to the band figures.',
@@ -17842,17 +17885,17 @@ export const EN = {
   'osn.step.heard.what': 'You share how your calls end with the Open Spotting Network. Nexus can now also send it what your radio decodes, for the network’s open record of who heard whom.',
   'osn.step.heard.heading': 'What sharing it sends',
   'osn.step.heard.sends': 'About once a minute, the FT8 and FT4 messages your radio decoded, with your callsign and four-character locator: the start of each period, the band and dial frequency, and each message as decoded with its signal report, time offset and audio offset.',
-  'osn.step.heard.periods': 'In which periods your radio decoded nothing, and in which you were transmitting. For those, the message you sent, with any locator in it cut to four characters, its audio offset and, only if you entered your radio’s rated power in Settings ▸ Radio, its power: the level your radio reports, at that rated power. The power in your Station settings is not sent with these.',
+  'osn.step.heard.periods': 'In which periods your radio decoded nothing, and in which you were transmitting. For those, the message you sent, with any locator in it cut to four characters, its audio offset and, only if you entered your radio’s rated power in Settings ▸ Power and safety, its power: the level your radio reports, at that rated power. The power in your Station settings is not sent with these.',
   'osn.step.heard.kept': 'These are kept with no time limit and may be published with your callsign as the receiver, much as PSK Reporter shows who heard whom.',
   'osn.step.heard.only': 'Only what Nexus decodes itself is sent, not what WSJT-X or JTDX passes to it. Audio and your logbook are not sent.',
   'osn.step.heard.contest': 'Nothing is sent during a contest, Field Day or an Unassisted entry.',
   'osn.step.heard.rest': 'Everything else you share with the network stays as it is, whatever you answer here.',
   'osn.step.heard.join': 'Share what my radio decodes',
-  'osn.step.heard.unticked': 'Left unticked, nothing new is sent. In Settings ▸ App ▸ Open Spotting Network you can turn on “Share what my radio decodes” later, or off again.',
+  'osn.step.heard.unticked': 'Left unticked, nothing new is sent. In Settings ▸ Spots and alerts ▸ Open Spotting Network you can turn on “Share what my radio decodes” later, or off again.',
   'osn.settings.heard.label': 'Share what my radio decodes',
   'osn.settings.heard.short': 'About once a minute, the FT8 and FT4 messages your radio decodes, with your callsign. Kept with no time limit, and may be published with your callsign as the receiver. Nothing during a contest.',
   'osn.settings.heard.needsTakePart': 'It needs “Share how my calls end” to be on.',
-  'osn.settings.heard.hint': 'While this and “Share how my calls end” are on, about once a minute Nexus sends the FT8 and FT4 messages it decoded itself, period by period, with your callsign without prefix or suffix, your four-character locator, the band and dial frequency, and the name and version of Nexus. Each message goes as decoded, with its signal report, time offset, audio offset and the decoder’s marks for a-priori and low-confidence decodes. A period in which nothing was decoded is sent as such. A period you transmitted in carries the message you sent, any locator in it cut to four characters, its audio offset and, only if you entered your radio’s rated power in Settings ▸ Radio, its power: the level your radio reports, at that rated power, never the power in your Station settings. A period Nexus did not finish decoding, or in which the dial moved, is left out, and so are decodes no error check accepted and, in a very busy period, all but the strongest 150. What WSJT-X or JTDX passes to Nexus is not sent. These are kept with no time limit and may be published with your callsign as the receiver. They wait in a file of their own on this computer until they are sent: at most 2,000 batches, none older than about a week. While this is off, nothing new is collected, and what waits is sent only once it is on again.',
+  'osn.settings.heard.hint': 'While this and “Share how my calls end” are on, about once a minute Nexus sends the FT8 and FT4 messages it decoded itself, period by period, with your callsign without prefix or suffix, your four-character locator, the band and dial frequency, and the name and version of Nexus. Each message goes as decoded, with its signal report, time offset, audio offset and the decoder’s marks for a-priori and low-confidence decodes. A period in which nothing was decoded is sent as such. A period you transmitted in carries the message you sent, any locator in it cut to four characters, its audio offset and, only if you entered your radio’s rated power in Settings ▸ Power and safety, its power: the level your radio reports, at that rated power, never the power in your Station settings. A period Nexus did not finish decoding, or in which the dial moved, is left out, and so are decodes no error check accepted and, in a very busy period, all but the strongest 150. What WSJT-X or JTDX passes to Nexus is not sent. These are kept with no time limit and may be published with your callsign as the receiver. They wait in a file of their own on this computer until they are sent: at most 2,000 batches, none older than about a week. While this is off, nothing new is collected, and what waits is sent only once it is on again.',
   'osn.settings.heard.counts.label': 'What your radio decodes',
   'osn.settings.heard.sent': 'Sent: {{periods}} periods, {{messages}} messages',
   'osn.settings.heard.waiting': 'Waiting to be sent: {{periods}} periods, {{messages}} messages',
@@ -17866,7 +17909,7 @@ export const EN = {
   'osn.fig.off': 'Uses the Open Spotting Network, which is off on this station.',
   // A computer driving a station whose own settings use the band figures: they are drawn there, not here.
   'osn.fig.driving': "Band figures are shown on the station's own screen.",
-  'osn.fig.notInUse': 'Band figures are not in use. See Settings ▸ App ▸ Open Spotting Network.',
+  'osn.fig.notInUse': 'Band figures are not in use. See Settings ▸ Spots and alerts ▸ Open Spotting Network.',
   'osn.fig.paused': 'Paused during a contest. Nothing is asked.',
   'osn.fig.asking': 'Asking the Open Spotting Network…',
   'osn.fig.none': 'No current figures.',
@@ -17947,7 +17990,7 @@ export const EN = {
   'frame.moved.tabs.to': 'One list down the left side, in four groups',
   'frame.moved.digital.what': 'The Digital tab of {{settings}}',
   'frame.moved.digital.from': 'One tab',
-  'frame.moved.digital.to': 'Six tabs: FT8 / FT4, {{weak}}, {{keyboard}}, JS8, SSTV and APRS',
+  'frame.moved.digital.to': 'Six tabs: FT8 and FT4, {{weak}}, {{keyboard}}, JS8, SSTV and APRS',
   'frame.moved.logtools.what': 'The tools of the {{logbook}}',
   'frame.moved.logtools.from': 'A row of buttons across its header',
   'frame.moved.logtools.to': 'Four groups in its toolbar: {{imp}}, {{exp}}, {{sync}} and {{tools}}. {{upload}} and {{logQso}} stay as buttons.',
@@ -18359,7 +18402,7 @@ export const EN = {
   'setup.layout.simple.blurb': 'Less on screen, at full size, for a laptop or a simple job. The rest is one press away.',
   'setup.layout.suggested': '(suggested for this screen)',
   'setup.layout.shot.alt': '{{mode}} in the {{layout}} layout',
-  'setup.layout.later': 'Change it any time: the Simple button at the right end of the top bar, or Settings ▸ Appearance ▸ Workspace ▸ Layout.',
+  'setup.layout.later': 'Change it any time: the Simple button at the right end of the top bar, or Settings ▸ Look ▸ Workspace ▸ Layout.',
   'simple.strip.more.aria': 'More transmit settings',
   'simple.strip.more.title': 'Free text, the transmit period, Skip Tx1 and Drive',
   'simple.dock.tx.label': 'Tx ▴',

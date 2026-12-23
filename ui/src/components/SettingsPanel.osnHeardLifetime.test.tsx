@@ -202,9 +202,12 @@ describe('the decodes answer does not outlive the form', () => {
       return Promise.resolve({ settings: station })
     })
     const before = api.get('getSettings').mock.calls.length
+    fireEvent.click(screen.getByRole('tab', { name: 'Nexus itself' }))
+    await waitFor(() => expect(document.querySelector('input[type="file"][accept*="json"]')).not.toBeNull())
     const input = document.querySelector('input[type="file"][accept*="json"]') as HTMLInputElement
     const file = new File(['{}'], 'b.json', { type: 'application/json' })
     fireEvent.change(input, { target: { files: [file] } })
+    await toApp()
     await reloadedTo(before, !!osn?.sendHeard && !!osn?.takePart)
   }
   const reset = async () => {
@@ -213,8 +216,10 @@ describe('the decodes answer does not outlive the form', () => {
       return Promise.resolve({})
     })
     const before = api.get('getSettings').mock.calls.length
-    fireEvent.click(screen.getByRole('button', { name: 'Reset all settings…' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Nexus itself' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Reset all settings…' }))
     await waitFor(() => expect(api.get('getSettings').mock.calls.length).toBeGreaterThan(before))
+    await toApp()
     await waitFor(() => expect(screen.queryByRole('switch', { name: 'Share what my radio decodes' })).toBeNull())
   }
 
@@ -269,7 +274,7 @@ describe('the decodes answer does not outlive the form', () => {
         station = { ...station, ...IC7300, activeRadio: 1, osn: structuredClone(YESH) }
         return Promise.resolve(structuredClone(station))
       })
-      fireEvent.click(screen.getByRole('tab', { name: 'Spots and alerts' }))
+      fireEvent.click(screen.getByRole('tab', { name: 'Radio' }))
       const before = api.get('getSettings').mock.calls.length
       fireEvent.click(await screen.findByRole('button', { name: 'Make active' }))
       await waitFor(() => expect(api.get('setActiveRadio')).toHaveBeenCalledWith(1))
@@ -284,7 +289,7 @@ describe('the decodes answer does not outlive the form', () => {
   // Load profile. A profile never imports the network's table, so the loaded form's is the station's as on disk
   // (an unsaved edit to it is dropped): a wholesale reload of that table like the ones above.
   const loadProfile = async () => {
-    fireEvent.click(screen.getByRole('tab', { name: 'Spots and alerts' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Radio' }))
     const sel = (await screen.findByRole('option', { name: 'Home' })).closest('select') as HTMLSelectElement
     fireEvent.change(sel, { target: { value: 'Home' } })
     const before = api.get('getSettings').mock.calls.length

@@ -91,6 +91,7 @@ afterEach(cleanup)
 // Satellite Doppler and the orbital elements are on the Satellites tab; the radio cards and the
 // rotator stay on Radio.
 const openRadio = async () => fireEvent.click(await screen.findByRole('tab', { name: 'Satellites' }))
+const openRotatorPage = async () => fireEvent.click(await screen.findByRole('tab', { name: 'Antenna and rotator' }))
 const openRadioTab = async () => fireEvent.click(await screen.findByRole('tab', { name: 'Radio' }))
 
 /** The fieldset a control sits in, by its <legend>. */
@@ -332,7 +333,7 @@ describe('rotator settings', () => {
   it('post-pass defaults to Stop, and says Stop leaves the antenna where the pass ended', async () => {
     // Moving a mast nobody asked to move is the one unrecoverable surprise here.
     renderPanel()
-    await openRadioTab()
+    await openRotatorPage()
     const sel = (await screen.findByLabelText(
       'What the rotator does after a pass',
     )) as HTMLSelectElement
@@ -344,7 +345,7 @@ describe('rotator settings', () => {
 
   it('flip is off and warns that many rotators cannot pass 90° elevation', async () => {
     renderPanel()
-    await openRadioTab()
+    await openRotatorPage()
     const flip = (await screen.findByLabelText(
       'Allow the rotator to flip past 90 degrees elevation',
     )) as HTMLInputElement
@@ -356,7 +357,7 @@ describe('rotator settings', () => {
 
   it('carries park, ready, tolerance and calibration for both axes', async () => {
     renderPanel()
-    await openRadioTab()
+    await openRotatorPage()
     for (const label of [
       'Park azimuth (degrees)',
       'Park elevation (degrees)',
@@ -383,7 +384,7 @@ describe('rotator settings', () => {
     // confirmSatUplink verb — see the round-3 test above — and a Save
     // payload cannot carry it.)
     renderPanel()
-    await openRadioTab()
+    await openRotatorPage()
     fireEvent.change(await screen.findByLabelText('What the rotator does after a pass'), {
       target: { value: 'park' },
     })

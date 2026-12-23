@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 // Guards the Workspace-scaling report fixes (2026-07):
 //
 // 1. Settings tab list must be reachable at ANY zoom/resolution/aspect combo —
-//    the eighteen tabs stand in a vertical list that SCROLLS past its height
+//    the twenty-four tabs stand in a vertical list that SCROLLS past its height
 //    and is never clipped (`overflow: hidden` would silently amputate whole
 //    settings sections); the content pane absorbs the vertical squeeze and
 //    scrolls instead. (Per-tier winners: settings-frame.test.ts.)

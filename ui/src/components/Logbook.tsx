@@ -29,6 +29,7 @@ import { LOG_GLOBE_SPLIT_MAX, LOG_GLOBE_SPLIT_MIN } from '../features/paneSeam'
 import { emptyAnswer, type LogLocate, type LogPage, type LogQuestion } from '../features/logAnswers'
 import { DEFAULT_LOG_QUERY, defaultAsc, fmtUtc, logQueryKey, type LogQuery, type LogSortKey } from '../features/logQuery'
 import { failureToShow, logSource, useLogAnswer, useLogAnswers, useLogPages, useLogStatus } from '../features/logSource'
+import { askingForCall } from '../features/lotwNoCall'
 import { LOTW_SKIP_TOAST_MS, lotwSkipNote } from '../features/lotwSkips'
 import { lotwOneRefusal } from '../features/lotwBacklog'
 import { LOTW_SETTINGS_TARGET } from '../features/lotwSetUp'
@@ -899,7 +900,7 @@ export function Logbook({
     })
     if (!yes) return
     setUploading(true)
-    const r = await withErrorToast(() => lotwFixSatBands(ids), t('logbook.lotw.upload.failed'))
+    const r = await withErrorToast(() => askingForCall((...say) => lotwFixSatBands(ids, ...say)), t('logbook.lotw.upload.failed'))
     setUploading(false)
     if (r) reportLotwUpload(r)
     load()
@@ -908,7 +909,7 @@ export function Logbook({
   // Sign + upload the unsent batch to LoTW via the operator's TQSL.
   const onUploadLotw = async () => {
     setUploading(true)
-    const r = await withErrorToast(() => uploadLotwReport(), t('logbook.lotw.upload.failed'))
+    const r = await withErrorToast(() => askingForCall(uploadLotwReport), t('logbook.lotw.upload.failed'))
     setUploading(false)
     if (!r) return
     reportLotwUpload(r)
@@ -918,8 +919,10 @@ export function Logbook({
   // What a LoTW upload answered, said: the batch upload's and the satellite re-upload's.
   const reportLotwUpload = (r: UploadReport) => {
     const n = r.dispatched
-    if (r.outcome === 'none') pushToast(t('logbook.lotw.upload.nothingNew'), 'info')
-    else if (r.outcome === 'pending')
+    if (r.outcome === 'none') {
+      // "Nothing new" is not so when contacts were left out: the note below says they were.
+      if (!r.leftNoCall) pushToast(t('logbook.lotw.upload.nothingNew'), 'info')
+    } else if (r.outcome === 'pending')
       pushToast(t('logbook.lotw.upload.pending', { count: n }), 'success')
     else if (r.outcome === 'duplicate')
       pushToast(t('logbook.lotw.upload.duplicate', { count: n }), 'info')
@@ -1199,7 +1202,7 @@ export function Logbook({
     if (refused === 'timeless') return pushToast(t('logbook.push.lotw.timeless', { call: q.call }), 'info', 6000)
     if (!ref) return
     setUploading(true)
-    const r = await withErrorToast(() => uploadLotwReportByIds([ref.id]), t('logbook.lotw.upload.failed'))
+    const r = await withErrorToast(() => askingForCall((...say) => uploadLotwReportByIds([ref.id], ...say)), t('logbook.lotw.upload.failed'))
     setUploading(false)
     if (!r) return
     if (r.outcome === 'pending') pushToast(t('logbook.push.lotw.ok', { call: q.call }), 'success', 5000)

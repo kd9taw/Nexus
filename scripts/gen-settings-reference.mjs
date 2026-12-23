@@ -59,7 +59,7 @@ const CHROME = 'Related guides'
 const NUMBER_WORDS = [
   'zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten',
   'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen',
-  'nineteen', 'twenty',
+  'nineteen', 'twenty', 'twenty-one', 'twenty-two', 'twenty-three', 'twenty-four', 'twenty-five',
 ]
 
 // The nav paragraph wraps here. 76 reproduces the hand-written wrap byte-for-byte.
@@ -360,7 +360,7 @@ function renderHead(head, labels, warn) {
   // regenerated, leaving the wrong screenshot described by nobody. This one keeps firing until
   // the capture is actually replaced.
   const owned = out.match(COUNT_RE)?.[0]
-  for (const m of out.matchAll(/\b([a-z]+)\s+tabs\b/gi)) {
+  for (const m of out.matchAll(/\b([a-z-]+)\s+tabs\b/gi)) {
     if (owned && m[0] === owned.slice(owned.indexOf(count))) continue
     const said = NUMBER_WORDS.indexOf(m[1].toLowerCase())
     if (said < 0 || said === labels.length) continue

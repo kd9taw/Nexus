@@ -8,8 +8,8 @@ have a rotator — can auto-track a bird across the sky through a pass.
 Satellites ships enabled — the wizard turns everything on — and the
 getting-started and 6m/VHF goal profiles both keep it. If you have trimmed
 sections, switch it back on in
-[Settings ▸ App ▸ Features](settings-reference.md#features). It needs
-your grid set in [Settings ▸ Station](settings-reference.md#station) to compute
+[Settings ▸ Nexus itself ▸ Features](settings-reference.md#features). It needs
+your grid set in [Settings ▸ You](settings-reference.md#you) to compute
 passes.
 
 ![The pass box for FO-29: the bird's line reading JAS-2 (FO-29), NORAD 24278, ALIVE, then a sky dome with the pass arc drawn from AOS 10° N to LOS 210° SW and a 60° elevation ring, beside a ground-track globe with the bird labelled. Under them a rise/set line, then the pass timeline reading AOS 14:09 UTC, TCA 14:16 UTC max 57°, LOS 14:24 UTC with "next pass in 9 min", and a GRID ×2 badge naming DN70 and DM68.](../img/manual/satellites-pass-column.webp)
@@ -364,7 +364,7 @@ saving the form.
 If a CSN S.A.T. tracker runs the radio, its logged contacts can land in the Nexus log by
 themselves. **S.A.T. satellite tracker:** on the S.A.T., set **QSO LOG TYPE** to **Log4OM** or **HRD**, **QSO LOG IP** to this computer's address, and the port to **2239**; in Nexus, turn on **Accept from devices on my network**. Each contact keeps the satellite, propagation mode and uplink and
 downlink frequencies the S.A.T. sends. Anything on your network that can send to the port can log contacts, and they go on to your logging services under your call: the allowed address narrows who may send, but it is not a password, so turn this on only on a network you trust. See [Accept contacts other programs
-log](settings-reference.md#transmit-limits--sharing). *(The fields the S.A.T. sends have not yet
+log](settings-reference.md#contacts-other-programs-log). *(The fields the S.A.T. sends have not yet
 been checked against a real capture.)*
 
 ### Pin the radio a pass uses

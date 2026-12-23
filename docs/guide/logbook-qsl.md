@@ -26,7 +26,7 @@ From top to bottom:
   **QSL key**.
 - **The globe.** Above the table, a 3-D globe puts a dot on every grid square in the log. Drag
   the divider under it to change its height, and
-  **Settings ▸ Appearance ▸ Map & globe ▸ Logbook globe** turns it off. A computer without a
+  **Settings ▸ Maps and waterfall ▸ Map & globe ▸ Logbook globe** turns it off. A computer without a
   real graphics processor never shows it; one whose graphics have no WebGL2 gets a line
   saying so in its place, and if the globe stops working the band says that. Either way the
   table, its search, editing and import work as always.
@@ -188,7 +188,7 @@ line. The table uses the whole width of the window; one with more columns than f
 sideways inside the table, its header with it. Nexus keeps the choice, the order included, in
 your settings, and **Reset to the default columns** in the same menu, or
 Settings ▸ Logbook ▸ Logbook display, puts the default table back. Dates are shown the way
-**Settings ▸ Appearance ▸ Workspace ▸ Date format** says.
+**Settings ▸ Look ▸ Workspace ▸ Date format** says.
 
 **What each contact records.** Besides the call, band, mode and reports, a contact you log
 carries:
@@ -198,9 +198,9 @@ carries:
   contact does.
 - **Your side of it**: the operator (**Operator at the key**, or your station call when that
   is blank; ADIF OPERATOR), your grid (MY_GRIDSQUARE) and, on everyday contacts, your
-  **State** (MY_STATE), all from [Settings ▸ Station](settings-reference.md#operator--radio);
+  **State** (MY_STATE), all from [Settings ▸ You](settings-reference.md#operator--radio);
   the rig (the active radio); and your **Station power** (TX_PWR) from
-  [Settings ▸ FT8 / FT4](settings-reference.md#ft8-and-ft4) ▸ Station Housekeeping, or no
+  [Settings ▸ Power and safety ▸ Amplifier](settings-reference.md#amplifier), or no
   power when that is blank. A park or summit activation logs the park's state, never your
   home one. Your LoTW uploads leave out a grid or state Nexus filled in itself, so TQSL keeps
   signing from your Station Location.
@@ -226,8 +226,7 @@ carries:
   they first got it; once confirmed, a LoTW confirmation no longer replaces it.
 - **Space weather**, when **Log space weather on each contact** is on (it is for a new
   installation) in
-  [Settings ▸ Services ▸ Integrations & Feeds](settings-reference.md#integrations--feeds)
-  ▸ Propagation: the K index,
+  [Settings ▸ Logbook ▸ Logbook display](settings-reference.md#logbook-display): the K index,
   A index and solar flux (K_INDEX, A_INDEX, SFI), and nothing when the latest reading is more
   than 3 hours old.
 - **The path it took**, when the Path card had worked out the path to that station within six
@@ -261,7 +260,7 @@ when the contact ended (ADIF TIME_OFF).
 
 The form also takes **My grid** and **Rig**, your side of the contact (ADIF
 MY_GRIDSQUARE and MY_RIG). Left blank, Rig fills itself from the active radio and
-My grid from [Settings ▸ Station](settings-reference.md#operator--radio), as on any contact you log as you make it (see
+My grid from [Settings ▸ You](settings-reference.md#operator--radio), as on any contact you log as you make it (see
 below). A contact whose time is more than 3 hours ago gets neither, so enter them
 for contacts made on another radio or away from home. When you edit an existing contact, the form adds **QSL sent** (not sent,
 bureau, direct or electronic) and **Card received**, the same marks as the row's
@@ -344,7 +343,7 @@ saying "failed". Both replies are mocked for this capture: nothing was signed an
 reached LoTW.*
 
 1. Set your **LoTW Station Location** (and optionally the TQSL path) in
-   [Settings ▸ Services ▸ Confirmations](settings-reference.md#confirmations).
+   [Settings ▸ Uploads and lookups ▸ Confirmations](settings-reference.md#confirmations).
    Nexus signs through *your installed TQSL* against that named Station Location
    — no certificate or password is stored by Nexus.
 2. Click **Upload to LoTW** in the Logbook's toolbar. The button shows the count of
@@ -356,13 +355,24 @@ reached LoTW.*
    is on — that mode signs everything from wherever you are now, so it needs you
    to pick the moment.
 
+   With *Sign from ADIF location* on, some contacts may not record which station call they were
+   made under, as old imports often do not. Nexus then asks before it sends anything, for example
+   "12 contacts record no station call. Upload them as KD9TAW?" **Sign all as KD9TAW** signs them
+   under the call in Settings, and with your grid now where they have none; the call goes into the
+   upload only, not into your log. **Upload the rest** sends everything else, and those contacts
+   stay marked as not uploaded, so the next upload asks again. **Cancel**, Esc or a click outside
+   the question sends nothing at all. If they were made under another call, record it first with
+   **Clean up ▸ Bulk edit** (field STATION_CALLSIGN). A contact that names an operator but no
+   station call is asked about too, and the question says how many name an operator other than
+   you: signed, they go to LoTW under your call, and the operator's name stays in the record.
+
    To send one contact, open its **⋯** menu and choose **Upload to LoTW**: it signs that one
    contact with TQSL the same way. If you uploaded a log to LoTW with another program before
    you imported it, **Sync ▸ Mark on LoTW** marks the waiting contacts as already there, so the
    count stops offering to send them again; it sends nothing.
 3. Pull confirmations back with **Sync ▸ Download confirmations**, which asks LoTW and eQSL,
    whichever you have set up; **Fetch LoTW** beside it asks LoTW alone. (The same download is
-   in Settings ▸ Services ▸ Confirmations ▸ LoTW.) These only go one way, *down*; the upload is
+   in Settings ▸ Uploads and lookups ▸ Confirmations ▸ LoTW.) These only go one way, *down*; the upload is
    step 2 above. The first pull covers your whole history; later ones are incremental.
    Pulling also
    marks which of *your* uploads LoTW holds on file, so a pending contact reads
@@ -388,7 +398,7 @@ uploaded, and no paper card is touched.
 ### Send one contact to a service again
 
 Auto-upload (configured per service in
-[Settings ▸ Services ▸ Confirmations](settings-reference.md#confirmations)) pushes
+[Settings ▸ Uploads and lookups ▸ Confirmations](settings-reference.md#confirmations)) pushes
 each QSO as you log it. When one fails — a service was down, a key was
 wrong — the contact's **⋯** menu sends that one contact again after you have fixed the cause.
 A "duplicate" result is the benign "already there" answer, not an error.
@@ -416,7 +426,7 @@ From the top:
 ### World Radio League
 
 Paste your WRL API key in
-[Settings ▸ Services ▸ Confirmations](settings-reference.md#confirmations) ▸ World Radio League
+[Settings ▸ Uploads and lookups ▸ Confirmations](settings-reference.md#confirmations) ▸ World Radio League
 and it is verified
 against your WRL account the moment you save it — your destination logbook is
 found automatically. From then on every contact flows to WRL as you log it (the
@@ -503,6 +513,19 @@ back to the callsign's. Where LoTW confirmed the contact as another entity, LoTW
 counts, and the Awards view lists the two side by side. This is set on the
 station; a Remote browser shows the country but cannot change it.
 
+A US call with its call area and state after the slash, such as W1AW/5AR, is in the
+United States and in that state (AK is Alaska, HI is Hawaii). Nexus 1.26.3 and earlier read
+that ending as a country, so an older contact may say Libya, or carry the home station's
+details. Nexus fills in what was left blank; a country or state already written stays until
+you correct it. The list may already show United States while the contact's own COUNTRY,
+which exports carry, still says Libya: pick the country all the same.
+
+1. Click its **Country** and pick **United States** (**Alaska** or **Hawaii** for those two).
+2. Double-click the contact to open its card, and set the **State** to the one in the call. Clear
+   the grid and QTH if they are the home station's.
+3. Under **More fields**, remove CNTY, CQZ, ITUZ and CONT if they are there. Without them the
+   contact takes its zone from the call. Then **Save**.
+
 ### Understand why a contact isn't confirmed
 
 **Log ▸ Awards** carries a panel headed **Confirmations — why isn't this credited?**. It
@@ -571,7 +594,7 @@ upload, while the download uses your ordinary LoTW website login.
 ### How to tell it worked
 
 Nothing here asks you to trust it.
-[Settings ▸ Services ▸ Connections](settings-reference.md#connections) carries one row per configured connector, and the dot is painted
+[Settings ▸ Uploads and lookups ▸ Connections](settings-reference.md#connections) carries one row per configured connector, and the dot is painted
 from the **last round trip**, never from whether a credential exists — a
 revoked ClubLog app-password or a rotated QRZ key used to sit green forever
 because the secret had not stopped existing. The row says one of seven things:

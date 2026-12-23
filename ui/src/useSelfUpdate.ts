@@ -31,6 +31,7 @@ import {
   openDownloadPage,
   prepareUpdateInstall,
   restartApp,
+  updateHandoff,
   updateInstallBlock,
   updateRoute,
   type ClientStatus,
@@ -129,6 +130,9 @@ export function useSelfUpdate(betaEnabled: boolean): SelfUpdate {
   /// Install was pressed and has not failed: a re-check stands aside, so the press installs the
   /// `Update` it was made on and not a newer one found meanwhile that has not downloaded yet.
   const pressed = useRef(false)
+  /// The version whose files are already in place (macOS, the AppImage) while its relaunch was
+  /// refused: the next press only re-checks and relaunches, because the plugin's download is spent.
+  const installed = useRef<string | null>(null)
   // Which channel produced the pending update — so `install` uses the matching install path. The
   // beta path (Rust `check_beta_update`/`install_beta_update`) points the updater at a
   // pre-release manifest; the stable path (the plugin's own JS `handle`) is left exactly as it
@@ -378,6 +382,13 @@ export function useSelfUpdate(betaEnabled: boolean): SelfUpdate {
           return
         }
         setPhase('installing')
+        // Refused at the hand-off: a transmission started since the press. Nothing more is done,
+        // the update stays as it is, and the banner says why, as a refusal at the press does.
+        const refused = (reason: string) => {
+          pressed.current = false
+          setBlockReason(reason)
+          setPhase('ready')
+        }
         try {
           // FLUSH FIRST — on Windows there is no "after". The plugin's install() runs the
           // NSIS installer and calls exit(0) without unwinding, so nothing below this line
@@ -393,10 +404,18 @@ export function useSelfUpdate(betaEnabled: boolean): SelfUpdate {
           // downloads THEN installs here (no pre-download), so this press covers both; on Windows
           // it execs the installer and exits the process, on macOS/Linux it returns and the
           // restartApp() below takes over — identical to the stable path.
-          if (isBeta.current) {
-            await installBetaUpdate()
-          } else {
-            await handle.current?.install?.()
+          //
+          // THE HAND-OFF RE-CHECKS (an install must never cut a transmission). The press's answer
+          // is old by now: the save above can wait on the operator, and the beta build downloads
+          // only now. So the backend asks the gate again at the last moment, under its lock, and
+          // when clear halts through the ordinary stop and waits for the radio to unkey. A
+          // refusal installs nothing and keeps the update. The beta install does the same in the
+          // backend, between its download and its installer.
+          if (installed.current !== version) {
+            const why = isBeta.current ? await installBetaUpdate() : await updateHandoff()
+            if (why) return refused(why)
+            if (!isBeta.current) await handle.current?.install?.()
+            installed.current = version
           }
           // The plugin does NOT restart the app on macOS or the Linux AppImage — install()
           // swaps the bundle on disk and resolves with the OLD build still running, so
@@ -405,9 +424,14 @@ export function useSelfUpdate(betaEnabled: boolean): SelfUpdate {
           // backend's ordinary quit cleanup (TX unkey wait, journal flushes, geometry) —
           // the same path a window close takes. On Windows the NSIS installer exits the
           // process mid-install(), so this line is never reached there.
+          // The relaunch is the hand-off on macOS and Linux, and putting the files in place took
+          // time: asked again here. Refused, the files stay in place and the next press relaunches.
+          const why = await updateHandoff()
+          if (why) return refused(why)
           await restartApp()
         } catch (e) {
           pressed.current = false
+          installed.current = null
           fetched.current = null // a failed install is downloaded afresh by the next check
           setError(String(e))
           setPhase('error')

@@ -180,7 +180,7 @@ const LEGENDS = [
 describe('the groups, in the order an entry is set up', () => {
   it('Event, Field Day, entry, the aids, the club, the rules data: a Field Day has no station data group', async () => {
     renderPanel()
-    await openTab('Contesting')
+    await openTab('Contests')
     await screen.findByRole('group', { name: 'What you are operating' })
     expect(legends()).toEqual(LEGENDS.filter((l) => l !== 'Your station data'))
   })
@@ -188,7 +188,7 @@ describe('the groups, in the order an entry is set up', () => {
   it('a contest that is not a Field Day has no Field Day group, and nothing else moves', async () => {
     station = { ...station, fdEvent: 'ilqp' }
     renderPanel()
-    await openTab('Contesting')
+    await openTab('Contests')
     await screen.findByRole('group', { name: 'What you are operating' })
     expect(legends()).toEqual(LEGENDS.filter((l) => l !== 'Field Day'))
   })
@@ -196,7 +196,7 @@ describe('the groups, in the order an entry is set up', () => {
   it('puts every control in its group', async () => {
     station = { ...station, fdScoreboard: true }
     renderPanel()
-    await openTab('Contesting')
+    await openTab('Contests')
     await screen.findByRole('group', { name: 'What you are operating' })
     const where: Record<string, Element | null> = {
       'the Event switch': screen.getByRole('group', { name: 'What you are operating' }),
@@ -260,7 +260,7 @@ describe('the groups, in the order an entry is set up', () => {
   it('a contest: the Contest field in Event, and the station boxes and the RST sent box in Your station data', async () => {
     station = { ...station, fdEvent: 'ilqp' }
     renderPanel()
-    await openTab('Contesting')
+    await openTab('Contests')
     await screen.findByRole('group', { name: 'What you are operating' })
     const where: Record<string, Element | null> = {
       'the Contest field': contestField(),
@@ -293,7 +293,7 @@ describe('the groups, in the order an entry is set up', () => {
       Promise.resolve({ event: 'ilqp', entryClasses: ['ILLINOIS MOBILE', 'UNLIMITED'] } as never),
     )
     renderPanel()
-    await openTab('Contesting')
+    await openTab('Contests')
     await waitFor(() => expect(boxLabelled('Entry class')).not.toBeNull())
     expect(groupOf(boxLabelled('Entry class'))).toBe('Your entry')
   })
@@ -304,7 +304,7 @@ describe('the groups, in the order an entry is set up', () => {
       Promise.resolve({ event: 'cqww_cw', ...DECLARES.cqww_cw } as never),
     )
     renderPanel()
-    await openTab('Contesting')
+    await openTab('Contests')
     const where: Record<string, Element | null> = {
       'Multi-operator class': await screen.findByRole('group', { name: CLASS }),
       'Band category': screen.getByRole('group', { name: BAND }),
@@ -327,7 +327,7 @@ describe('per contest, as it is picked', () => {
   /** For every contest on the picker, whether `seen` holds once it is picked. */
   async function perContest(seen: () => boolean) {
     renderPanel()
-    await openTab('Contesting')
+    await openTab('Contests')
     await screen.findByRole('group', { name: 'What you are operating' })
     const out: string[] = []
     for (const c of contestEntries()) {
@@ -359,7 +359,7 @@ describe('per contest, as it is picked', () => {
   it('a blank pick is ARRL Field Day: its group and multiplier, and no Power sent', async () => {
     station = { ...station, fdEvent: '' }
     renderPanel()
-    await openTab('Contesting')
+    await openTab('Contests')
     await screen.findByRole('group', { name: 'Field Day power multiplier' })
     expect(legends()).toContain('Field Day')
     expect(fieldLabelled('Power sent')).toBeNull()
@@ -515,13 +515,13 @@ describe('a stored settings file, every Contesting value set', () => {
     )
     // The file saves Contest mode on, so the station runs its pick.
     renderPanel({ event: pick, log: [] } as unknown as FieldDayStatus)
-    await openTab('Contesting')
+    await openTab('Contests')
     await screen.findByRole('group', { name: 'What you are operating' })
     if (pick === 'ilqp') await waitFor(() => expect(boxLabelled('Entry class')).not.toBeNull())
     if (pick === 'cqww_cw') await screen.findByRole('group', { name: CLASS })
     expect(shown()).toEqual(stored(pick))
-    // The Station tab's State is the other box, holding the ragchew QTH it was given.
-    await openTab('Station')
+    // The You page's State is the other box, holding the ragchew QTH it was given.
+    await openTab('You')
     expect((await screen.findByDisplayValue('MADISON')).closest('.settings-field')?.textContent).toMatch(/^State/)
     // Save, having changed nothing: the file the station holds afterwards is the file it held.
     fireEvent.click(

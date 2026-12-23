@@ -4959,7 +4959,7 @@ pub struct UploadReportDto {
     pub dispatched: usize,
     /// Outcome tag (lowercase): "pending" (signed+sent) | "duplicate" (all already
     /// on file) | "rejected" | "authfail" | "retry" (network — try again) | "none"
-    /// (nothing to upload).
+    /// (nothing to upload) | "askCall" (nothing sent: `no_call` needs the operator's answer).
     pub outcome: String,
     /// Sanitized TQSL message on a non-success outcome.
     pub detail: Option<String>,
@@ -5003,6 +5003,42 @@ pub struct UploadReportDto {
     /// elsewhere.
     #[serde(default)]
     pub unconfirmed_after_error: usize,
+    /// With the outcome "askCall": the contacts that record no call of their own, and what they
+    /// would be signed as. LoTW only.
+    #[serde(default)]
+    pub no_call: Option<LotwNoCall>,
+    /// Contacts left out of the batch because they record no call of their own and the operator
+    /// did not say to send them: still marked not uploaded. LoTW only; 0 elsewhere.
+    #[serde(default)]
+    pub left_no_call: usize,
+}
+
+/// The contacts of a LoTW upload signed from the ADIF that do not say which call they were made
+/// under (no STATION_CALLSIGN, whatever their OPERATOR says), and the station's own call and grid
+/// they would be signed with. The operator is asked before any of them is sent.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LotwNoCall {
+    pub count: usize,
+    /// How many of them name an OPERATOR other than `call`.
+    pub operators: usize,
+    /// The station's call now, from Settings.
+    pub call: String,
+    /// The station's grid now, where one of them records no grid either; else empty.
+    pub grid: String,
+    /// Which contacts they are, by record id: a yes is for these and no others.
+    pub ids: Vec<String>,
+}
+
+/// The operator's answer to [`LotwNoCall`], with the question as it was shown: a yes holds for
+/// that call, that grid and those contacts.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LotwNoCallAnswer {
+    /// Send them as `call`; else leave them out and send the rest.
+    pub send: bool,
+    #[serde(flatten)]
+    pub asked: LotwNoCall,
 }
 
 /// Result of importing an external ADIF logbook (deduped merge).
@@ -5789,7 +5825,7 @@ pub struct AppSnapshot {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ft8_step_down: Option<Ft8StepDown>,
     /// What the current FT tier's full decode pass costs this computer, for the readout in
-    /// Settings ▸ FT8 / FT4 ▸ Decoder. Absent until a pass of this mode has been measured.
+    /// Settings ▸ FT8 and FT4 ▸ Decoder. Absent until a pass of this mode has been measured.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub decode_load: Option<DecodeLoad>,
     /// Mirror of `Settings::b4_match_mode` so display surfaces (the recall Dupe badge) apply

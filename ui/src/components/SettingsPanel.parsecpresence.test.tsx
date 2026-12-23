@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// Parsec presence mode's switch in Settings ▸ Radio ▸ Transmit limits & sharing — a SIGNED-OFF
+// Parsec presence mode's switch in Settings ▸ Power and safety — a SIGNED-OFF
 // transmit-path feature (operator, 2026-09-27): stop-only, and OFF unless the operator turns it
 // on. What is pinned here is what the operator sees and what Save writes: the switch ships off,
 // it writes `parsecPresenceStop`, it says what the watcher found once it is on, and a station
@@ -113,7 +113,7 @@ beforeEach(() => {
   api.get('getSerialPortsDetailed').mockImplementation(() => Promise.resolve([]))
   api.get('getBandPlan').mockImplementation(() => Promise.resolve([]))
   api.get('getAudioDevices').mockImplementation(() => Promise.resolve({ input: [], output: [] }))
-  api.get('getCredentialsStatus').mockImplementation(() => Promise.resolve({}))
+  api.get('getCredentialsStatus').mockImplementation(() => Promise.resolve([]))
   api.get('detectRigs').mockImplementation(() => Promise.resolve([]))
   api.get('appVersion').mockImplementation(() => Promise.resolve('1.15.0'))
   api.get('getSettings').mockImplementation(() => Promise.resolve(station()))

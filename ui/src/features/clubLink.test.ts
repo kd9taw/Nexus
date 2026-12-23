@@ -40,7 +40,7 @@ function said(link: ClubLink, inClubBlock = false): unknown[] {
 }
 
 const NO_ANSWER =
-  'Nothing answered: check that both laptops are on the same network, that Nexus on the host has Host a club event on, and, if the host runs Windows, that its firewall lets Nexus in: press Allow Nexus through Windows Firewall in Settings ▸ Contesting on the host.'
+  'Nothing answered: check that both laptops are on the same network, that Nexus on the host has Host a club event on, and, if the host runs Windows, that its firewall lets Nexus in: press Allow Nexus through Windows Firewall in Settings ▸ Contests on the host.'
 const REFUSED =
   'Nothing is listening there: check that Nexus on that laptop has Host a club event on, and that the port is the one its screen shows.'
 
@@ -155,13 +155,13 @@ describe("the host's line", () => {
     const down = (h: Partial<ClubHosting>) => said({ ...HOST, state: 'looking', hosting: { ...HOSTING, up: false, ...h } })
     expect(down({ failed: 'portInUse' })).toEqual([
       [
-        'Not hosting: another program on this laptop is using port 42073. Close it, or set another Host port under Club Sync in Settings ▸ Contesting, and positions join at that port.',
+        'Not hosting: another program on this laptop is using port 42073. Close it, or set another Host port under Club Sync in Settings ▸ Contests, and positions join at that port.',
         true,
       ],
     ])
     expect(down({ failed: 'port', detail: 'access denied' })).toEqual([
       [
-        'Not hosting: port 42073 could not be opened (access denied). Set another Host port under Club Sync in Settings ▸ Contesting.',
+        'Not hosting: port 42073 could not be opened (access denied). Set another Host port under Club Sync in Settings ▸ Contests.',
         true,
       ],
     ])

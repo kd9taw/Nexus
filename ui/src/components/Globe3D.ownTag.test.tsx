@@ -30,6 +30,9 @@ const coords = vi.hoisted(() => (lat: number, lng: number, alt = 0) => {
   return { x: r * Math.sin(phi) * Math.cos(theta), y: r * Math.cos(phi), z: r * Math.sin(phi) * Math.sin(theta) }
 })
 const scene = vi.hoisted(() => ({ now: null as unknown }))
+type Dot = { call: string; lat: number; lng: number; __threeObjHtml: THREE.Object3D }
+/** The spots handed to the globe, each with its scene object as three-globe hangs it on. */
+const dots = vi.hoisted(() => ({ now: [] as unknown[] }))
 vi.mock('react-globe.gl', async () => {
   const T = await import('three')
   scene.now = new T.Scene()
@@ -51,6 +54,13 @@ vi.mock('react-globe.gl', async () => {
       ;(props.onGlobeReady as () => void)()
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [])
+    dots.now = props.htmlElementsData as unknown[]
+    for (const d of dots.now as Dot[]) {
+      if (d.__threeObjHtml) continue
+      const p = coords(d.lat, d.lng, props.htmlAltitude as number)
+      d.__threeObjHtml = new T.Object3D()
+      d.__threeObjHtml.position.set(p.x, p.y, p.z)
+    }
     return <div data-testid="globe" />
   })
   return { default: Globe }
@@ -108,6 +118,12 @@ function frame(lat: number, lon: number) {
   const s = scene.now as THREE.Scene
   ;(s.onBeforeRender as unknown as (r: unknown, s: unknown, c: unknown) => void)(null, s, cam)
 }
+const spotsAt = (...at: [string, number, number][]) => ({
+  prop: {
+    source: 'live', asOf: 1, openings: [], dxpeditions: { workableNow: [] },
+    spots: at.map(([call, lat, lon]) => ({ call, lat, lon, band: '20m', heardMe: false, ageSecs: 60, approx: false, freqMhz: 14.074, mode: 'FT8' })),
+  } as never,
+})
 const tags = () => ops.flatMap((o, i) => (o.k === 'roundRect' ? [String(ops.slice(i).find((x) => x.k === 'fillText')?.a[0])] : []))
 
 describe('the callsign tag on the 3-D globe', () => {
@@ -148,6 +164,39 @@ describe('the callsign tag on the 3-D globe', () => {
     await mount({ prop: { source: 'live', asOf: 1, spots, openings: [], dxpeditions: { workableNow: [] } } as never })
     frame(42.5, -89)
     expect(pill()).not.toEqual(above)
+  })
+  it('gives way to a spot past the edge of the globe, which its height keeps in sight', async () => {
+    const pill = () => ops.find((o) => o.k === 'roundRect')!.a as number[]
+    // The camera is over 7.5 S, 50 degrees from the station, so the tag stands across the globe's edge (71.8 degrees out);
+    // a spot, raised over the ground, is in sight to 79.9.
+    await mount()
+    frame(-7.5, -89)
+    const [x, y, w, h] = pill()
+    cleanup()
+    await mount(spotsAt(['K9XYZ', 67, -89]))
+    frame(-7.5, -89)
+    const cam = new THREE.PerspectiveCamera(50, 800 / 600, 0.1, 2000)
+    const c = coords(-7.5, -89, 2.2)
+    cam.position.set(c.x, c.y, c.z)
+    cam.lookAt(0, 0, 0)
+    cam.updateMatrixWorld()
+    const p = (dots.now as Dot[])[0].__threeObjHtml.position.clone().project(cam)
+    const [px, py] = [((p.x + 1) / 2) * 800, ((1 - p.y) / 2) * 600]
+    expect(px > x && px < x + w && py > y && py < y + h, 'the spot is where the tag would stand').toBe(true)
+    const [x2, y2, w2, h2] = pill()
+    expect(Math.hypot(Math.max(x2 - px, 0, px - x2 - w2), Math.max(y2 - py, 0, py - y2 - h2))).toBeGreaterThan(7)
+  })
+  it('each frame shows the spots in sight of the camera, and no others', async () => {
+    await mount(spotsAt(['NEAR', 42.5, -89], ['EDGE', 42.5 - 78, -89], ['PAST', 42.5 - 82, -89], ['FAR', -42.5, 91]))
+    const all = dots.now as Dot[]
+    expect(all).toHaveLength(4)
+    // As the globe's opening turn can leave them: worked out for another view.
+    for (const d of all) d.__threeObjHtml.visible = d.call === 'FAR' || d.call === 'PAST'
+    frame(42.5, -89)
+    const shown = () => all.filter((d) => d.__threeObjHtml.visible).map((d) => d.call)
+    expect(shown()).toEqual(['NEAR', 'EDGE'])
+    frame(-42.5, 91)
+    expect(shown()).toEqual(['FAR'])
   })
   it('its canvas and the keys come after the globe in the page', async () => {
     const c = await mount()

@@ -239,10 +239,10 @@ describe('a save of the form keeps what changed elsewhere since Settings opened'
   })
 })
 
-describe('Settings ▸ App ▸ Open Spotting Network saves its own edits and no more', () => {
+describe('Settings ▸ Spots and alerts ▸ Open Spotting Network saves its own edits and no more', () => {
   const YES = { takePart: true, showScores: true, consented: true, figures: true, notices: true, watchFields: ['JO'] }
   const osnSwitch = async (name: string) => {
-    fireEvent.click(screen.getByRole('tab', { name: 'Nexus itself' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Spots and alerts' }))
     return screen.findByRole('switch', { name })
   }
 
@@ -284,7 +284,7 @@ describe('the yes to the band figures, through the real Settings', () => {
   const openApp = async (osn: Settings['osn']) => {
     openOn({ osn })
     await loaded()
-    fireEvent.click(screen.getByRole('tab', { name: 'Nexus itself' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Spots and alerts' }))
     await screen.findByRole('switch', { name: 'Show scores' })
   }
 
@@ -314,7 +314,7 @@ describe('the yes to the band figures, through the real Settings', () => {
   })
 
   // A no on "Share what my radio decodes" is the operator's own answer, and the form keeps it until Save. The
-  // section is drawn only while the App tab shows, and the form outlives it: leaving the tab (the section's own
+  // section is drawn only while its page shows, and the form outlives it: leaving the tab (the section's own
   // "Station settings" link does) and coming back must not forget that the no was given, or another switch
   // turns it back into a yes and Save sends the decodes. Fresh start, and from a saved yes.
   it.each([
@@ -324,18 +324,18 @@ describe('the yes to the band figures, through the real Settings', () => {
       { takePart: true, showScores: false, consented: true, figures: true, sendHeard: true },
       ['Share how my calls end', 'Show scores', 'Share how my calls end'],
     ],
-  ] as const)('a no on the decodes survives leaving the App tab and coming back (%s)', async (_, osn, clicks) => {
+  ] as const)('a no on the decodes survives leaving its page and coming back (%s)', async (_, osn, clicks) => {
     await openApp(osn)
     if (!osn.takePart) fireEvent.click(osnSwitch('Share how my calls end'))
     const heard = () => osnSwitch('Share what my radio decodes')
     expect(heard().getAttribute('aria-checked'), 'control: decodes on before the no').toBe('true')
     fireEvent.click(heard())
     expect(heard().getAttribute('aria-checked'), 'control: the no').toBe('false')
-    // Leave the App tab and come back: the section is drawn again, the form keeps its edits.
+    // Leave the page and come back: the section is drawn again, the form keeps its edits.
     fireEvent.click(screen.getByRole('tab', { name: 'You' }))
     await loaded()
     expect(screen.queryByRole('switch', { name: 'Show scores' }), 'control: the section left the screen').toBeNull()
-    fireEvent.click(screen.getByRole('tab', { name: 'Nexus itself' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Spots and alerts' }))
     await screen.findByRole('switch', { name: 'Show scores' })
     for (const name of clicks) fireEvent.click(osnSwitch(name))
     expect(heard().getAttribute('aria-checked'), 'the no was re-ticked after the section was drawn again').toBe('false')
@@ -397,7 +397,7 @@ describe('an edit made in any section of Settings is saved', () => {
   const setIn = (id: string, role: ByRoleMatcher, name: string | RegExp, value: string) => async () => {
     fireEvent.change((await inSection(id)).getByRole(role, { name }), { target: { value } })
   }
-  /** A service on Settings ▸ Services: one line, opened first. */
+  /** A service on Uploads and lookups or Other programs: one line, opened first. */
   const onLine = (id: string, name: string, edit: () => Promise<void>) => async () => {
     await inSection(id)
     await openService(name)
@@ -445,7 +445,14 @@ describe('an edit made in any section of Settings is saved', () => {
     },
     { section: 'amplifier', ...field('ampModel', '', 'kpa', 'spe'), edit: setIn('amplifier', 'combobox', 'Amplifier', 'spe') },
     { section: 'transmit-limits', ...field('bandEdgeTones', true, true, false), edit: clickIn('transmit-limits', 'switch', /^Band-edge tones/) },
-    { section: 'digital-ft8-ft4', ...field('txWatchdogMin', 5, 7, 9), edit: setIn('digital-ft8-ft4', 'spinbutton', /^Tx Watchdog \(min\)/, '9') },
+    { section: 'power', ...field('tunePowerPct', 10, 15, 20), edit: setIn('power', 'spinbutton', /^Tune power \(%\)/, '20') },
+    { section: 'who-may-transmit', ...field('catBrokerPtt', false, false, true), load: { catBroker: true, catBrokerPtt: false }, edit: clickIn('who-may-transmit', 'switch', /^Other programs may key/) },
+    { section: 'rig-sharing', ...field('catBroker', false, false, true), edit: clickIn('rig-sharing', 'switch', /^Share this radio/) },
+    { section: 'tci-share', ...field('tciServer', false, false, true), edit: clickIn('tci-share', 'switch', 'Share by TCI') },
+    { section: 'other-logs', ...field('freedvLog', false, false, true), edit: clickIn('other-logs', 'switch', /^Accept contacts other programs log/) },
+    { section: 'digital-ft8-ft4', ...field('cqMaxCalls', 5, 7, 9), edit: async () => {
+      fireEvent.change(document.querySelector('#settings-digital-ft8-ft4 [data-setting="cqMaxCalls"]')!, { target: { value: '9' } })
+    } },
     { section: 'jt65', ...field('jt65Submode', 0, 1, 2), edit: setIn('jt65', 'combobox', /^Submode \(tone spacing\)/, '2') },
     { section: 'msk144', ...field('msk144PeriodS', 15, 10, 30), edit: setIn('msk144', 'combobox', /^T\/R period/, '30') },
     { section: 'beacons-wspr-fst4w', ...field('beaconPowerDbm', 23, 27, 30), edit: setIn('beacons-wspr-fst4w', 'spinbutton', /^Transmit power \(dBm\)/, '30') },
@@ -474,11 +481,21 @@ describe('an edit made in any section of Settings is saved', () => {
     { section: 'pounce', ...field('pounceThreshold', 'off', 'atno', 'atnoOrZone'), edit: setIn('pounce', 'combobox', /^Alert me for/, 'atnoOrZone') },
     { section: 'alerts', ...field('alertMyCall', true, true, false), edit: clickIn('alerts', 'switch', /^My call/) },
     { section: 'alert-sounds', ...field('alertCqSound', true, true, false), edit: clickIn('alert-sounds', 'switch', /^CQ calls/) },
-    { section: 'accessibility', ...field('announceVerbosity', 'needed', 'off', 'all'), edit: setIn('accessibility', 'combobox', /^Announce decodes/, 'all') },
+    { section: 'screen-reader', ...field('announceVerbosity', 'needed', 'off', 'all'), edit: setIn('screen-reader', 'combobox', /^Announce decodes/, 'all') },
     { section: 'logbook-history', ...field('historySnapshotDays', 90, 30, 45), edit: setIn('logbook-history', 'spinbutton', /^Keep deleted contacts/, '45') },
     { section: 'callbook', ...field('callbookCacheDays', 30, 60, 14), edit: setIn('callbook', 'spinbutton', /^Keep answers for/, '14') },
     { section: 'connections-b4', ...field('b4MatchMode', false, false, true), edit: clickIn('connections-b4', 'switch', /^Match mode too/) },
-    { section: 'integrations-feeds', ...field('wsjtxUdp', false, false, true), edit: onLine('integrations-feeds', 'WSJT-X', clickIn('integrations-feeds', 'switch', /^WSJT-X UDP API/)) },
+    { section: 'wsjtx-udp', ...field('wsjtxUdp', false, false, true), edit: onLine('wsjtx-udp', 'WSJT-X', clickIn('wsjtx-udp', 'switch', /^WSJT-X UDP API/)) },
+    { section: 'hrd-logging', ...field('hrdLogging', false, false, true), edit: onLine('hrd-logging', 'HRD Logbook', async () => {
+      fireEvent.click((await inSection('hrd-logging')).getAllByRole('switch')[0])
+    }) },
+    { section: 'spot-sources', ...field('clusterSsid', '', '5', '7'), edit: async () => {
+      const row = (await inSection('spot-sources')).getByText(EN['settings.integrations.clusterSsid.label'], { selector: '.settings-label' })
+      fireEvent.change(row.closest('.settings-field')!.querySelector('input')!, { target: { value: '7' } })
+    } },
+    { section: 'propagation', ...field('openingRegional', false, false, true), edit: clickIn('propagation', 'switch', /./) },
+    { section: 'fault-logs', ...field('writeAllTxt', false, false, true), edit: clickIn('fault-logs', 'switch', /ALL\.TXT/) },
+    { section: 'qso-recording', ...field('saveQsoWav', false, false, true), edit: clickIn('qso-recording', 'switch', /./) },
     { section: 'antenna-gain', ...field('antTxGainDbi', 0, 3, 6), edit: opened('antenna-gain', setIn('antenna-gain', 'spinbutton', 'TX antenna gain (dBi)', '6')) },
     { section: 'dxkeeper', ...field('dxkeeperHost', '', '10.0.0.2', '10.0.0.9'), edit: onLine('dxkeeper', 'DXKeeper (DXLab Suite)', setIn('dxkeeper', 'textbox', /^DXKeeper host/, '10.0.0.9')) },
     { section: 'adif-tcp', ...field('adifTcpHost', '', '10.0.0.2', '10.0.0.9'), edit: onLine('adif-tcp', EN['settings.adifTcp.legend'], setIn('adif-tcp', 'textbox', /^Logger host/, '10.0.0.9')) },
@@ -545,7 +562,7 @@ describe('an edit made in any section of Settings is saved', () => {
     'log-copy': 'kept beside the log, through its own verbs',
     'shared-log': 'the share, stop-sharing and stop-logging verbs, each asked first',
     configurations: 'the backup, restore and reset verbs',
-    // Contest mode, the one field it saved through the form, is on the Contesting tab now.
+    // Contest mode, the one field it saved through the form, is on the Contests page now.
     features: 'which sections show and the goal profile, kept on this computer (useFeatures)',
   }
 
@@ -621,7 +638,8 @@ describe("a radio's settings changed elsewhere survive a save of the form", () =
     await loaded()
     await editIc7300()
     applyToRadio(1, { audioIn: 'in-setup', pttMethod: 'vox' })
-    fireEvent.change(within(document.getElementById('settings-audio')!).getAllByRole('combobox')[1], { target: { value: '' } })
+    fireEvent.click(screen.getByRole('tab', { name: 'Sound' }))
+    fireEvent.change(within(await waitFor(() => { const el = document.getElementById('settings-audio'); expect(el).not.toBeNull(); return el! })).getAllByRole('combobox')[1], { target: { value: '' } })
     await saveAll()
     expect([radioNamed(1).audioOut, radioNamed(1).audioIn, radioNamed(1).pttMethod]).toEqual(['', 'in-setup', 'vox'])
     // …and the radio in use is not touched by it.
@@ -661,6 +679,7 @@ describe("a radio's settings changed elsewhere survive a save of the form", () =
     while (screen.queryByRole('button', { name: 'Next' })) fireEvent.click(screen.getByRole('button', { name: 'Next' }))
     fireEvent.click(screen.getByRole('button', { name: 'Finish' }))
     await waitFor(() => expect(radioNamed(1).audioOut).toBe(''))
+    fireEvent.click(screen.getByRole('tab', { name: 'Sound' }))
     const tx = () => within(document.getElementById('settings-audio')!).getAllByRole('combobox')[1] as HTMLSelectElement
     await waitFor(() => expect(tx().value).toBe(''))
     await turnOnQrzUpload()

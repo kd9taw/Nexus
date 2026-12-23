@@ -626,6 +626,20 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
     keywords: ['arrl', 'winter field day', 'wfd', 'class', 'fd class', 'wfd category',
       ...SECTION_BOX_KEYWORDS, 'exchange', 'power multiplier', 'battery', 'natural power'],
   },
+  // The station data a SENT exchange needs (spec §3.4). It sits under the contest
+  // picker because WHICH of these fields goes on the air is the contest's business —
+  // a QSO party sends the county or the state, Sweepstakes sends the check — and
+  // above the entry, which is what the log declares rather than what the station sends.
+  {
+    id: 'contest-station',
+    label: 'Your station data',
+    tab: 'contesting',
+    neededInHourOne: true,
+    keywords: ['county', 'state', 'province', 'qth', 'check', 'first licensed',
+      'cq zone', 'itu zone', 'zone', 'power sent', 'exchange', 'qso party',
+      'sweepstakes', 'my county', 'my state', 'station data', 'what i send',
+      'rst sent', 'snt', 'sent report'],
+  },
   // What the entry's Cabrillo log declares: the category, the power, the assistance, the station
   // type, the email, the sponsor's entry class, the club and the other operators, the band
   // category, a multi-operator entry's class, the overlay, the mailing address and the soapbox —
@@ -644,20 +658,6 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
       'multi-multi', 'multi-single', 'overlay', 'category-overlay', 'rookie', 'classic', 'youth',
       'address', 'mailing address', 'soapbox', 'band category', 'category-band', 'single band',
       'all band'],
-  },
-  // The station data a SENT exchange needs (spec §3.4). It sits under the contest
-  // picker because WHICH of these fields goes on the air is the contest's business —
-  // a QSO party sends the county or the state, Sweepstakes sends the check — and
-  // above the entry, which is what the log declares rather than what the station sends.
-  {
-    id: 'contest-station',
-    label: 'Your station data',
-    tab: 'contesting',
-    neededInHourOne: true,
-    keywords: ['county', 'state', 'province', 'qth', 'check', 'first licensed',
-      'cq zone', 'itu zone', 'zone', 'power sent', 'exchange', 'qso party',
-      'sweepstakes', 'my county', 'my state', 'station data', 'what i send',
-      'rst sent', 'snt', 'sent report'],
   },
   // The contest strip's two aids: the Super Check Partial list Nexus downloads and the
   // call-history file the operator imports. After Your entry, whose Unassisted switch turns
@@ -1244,10 +1244,14 @@ export const TAB_ALIASES: Record<string, SettingsTabId> = {
 
 /** Section ids that have been renamed. Same contract as `TAB_ALIASES`, one level down. */
 export const SECTION_ALIASES: Record<string, string> = {
-  // Split in the 2026-12 rebuild; each old name lands on the larger part.
+  // Split in the 2026-12 rebuild. Integrations & Feeds lands on its larger part; Accessibility on the
+  // screen reader's section, where the same word lands in search (its four sounds are in Alert sounds).
   'integrations-feeds': 'spot-sources',
-  accessibility: 'alert-sounds',
-  'accessibility-eyes-free': 'alert-sounds',
+  'integrations-feeds--local-apis-loggers': 'wsjtx-udp',
+  'integrations-feeds--spot-sources': 'spot-sources',
+  'integrations-feeds--propagation': 'propagation',
+  accessibility: 'screen-reader',
+  'accessibility-eyes-free': 'screen-reader',
   'transmit-limits-sharing': 'transmit-limits',
   'antenna-gain-advanced': 'antenna-gain',
   'rig-cat': 'rig-control',
@@ -1319,6 +1323,10 @@ export function sectionById(id: string): SettingsSectionDef | undefined {
   return SETTINGS_SECTIONS.find((s) => s.id === resolved)
 }
 
+/** A section by its id, an old name, its label or its label's slug. */
+const sectionNamed = (name: string): SettingsSectionDef | undefined =>
+  sectionById(name) ?? SETTINGS_SECTIONS.find((s) => norm(s.label) === norm(name) || sectionSlug(s.label) === norm(name))
+
 export function sectionsForTab(tab: SettingsTabId): SettingsSectionDef[] {
   return SETTINGS_SECTIONS.filter((s) => s.tab === tab)
 }
@@ -1364,12 +1372,18 @@ export function resolveTarget(raw: string): SettingsTarget | null {
   // Audio section rather than merely the Radio tab.
   for (let i = parts.length - 1; i >= 0; i--) {
     const p = parts[i]
-    const bySectionId = sectionById(p)
-    if (bySectionId) return withGroup({ tab: bySectionId.tab, section: bySectionId.id }, parts[i + 1])
-    const bySectionLabel = SETTINGS_SECTIONS.find((s) => norm(s.label) === norm(p))
-    if (bySectionLabel) return withGroup({ tab: bySectionLabel.tab, section: bySectionLabel.id }, parts[i + 1])
-    const bySlug = SETTINGS_SECTIONS.find((s) => sectionSlug(s.label) === norm(p))
-    if (bySlug) return withGroup({ tab: bySlug.tab, section: bySlug.id }, parts[i + 1])
+    // A name right after a section that has a group of that name is the group ("Features ▸ Propagation"),
+    // even where a section somewhere else has the same name.
+    const within = i > 0 ? sectionNamed(parts[i - 1]) : undefined
+    if (within) {
+      const at = withGroup({ tab: within.tab, section: within.id }, p)
+      if (at.group) return at
+    }
+    // …and a group of a section since split lands where that part went.
+    const moved = i > 0 ? sectionById(`${sectionSlug(parts[i - 1])}--${sectionSlug(p)}`) : undefined
+    if (moved) return { tab: moved.tab, section: moved.id }
+    const section = sectionNamed(p)
+    if (section) return withGroup({ tab: section.tab, section: section.id }, parts[i + 1])
   }
   for (let i = 0; i < parts.length; i++) {
     const p = parts[i]

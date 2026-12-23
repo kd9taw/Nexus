@@ -18,17 +18,28 @@ export interface SettingsPage {
   slots: HTMLElement | null
 }
 
+/** The head's place; no section has this id. */
+const HEAD = 'page-head'
+
 export const SettingsPageContext = createContext<SettingsPage | null>(null)
 
-/** The places the open page's sections are drawn in: every top-level section's, in the registry's order. */
+/** The places the open page's sections are drawn in: every top-level section's, in the registry's order,
+ *  after the page's own head. */
 export function SettingsSlots() {
   return (
     <>
+      <div className="settings-slot" data-slot={HEAD} />
       {SETTINGS_SECTIONS.filter((s) => !s.parent).map((s) => (
         <div key={s.id} className="settings-slot" data-slot={s.id} />
       ))}
     </>
   )
+}
+
+/** What stands above every section of a page and is no section: which radio is being edited, Setup health. */
+export function SettingsPageHead({ children }: { children: ReactNode }) {
+  const slot = useContext(SettingsPageContext)?.slots?.querySelector(`:scope > [data-slot="${HEAD}"]`)
+  return slot ? createPortal(children, slot) : null
 }
 
 interface Props extends HTMLAttributes<HTMLFieldSetElement> {

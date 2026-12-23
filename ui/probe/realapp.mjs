@@ -54,7 +54,7 @@ export async function stubApi(tag, stub = '') {
   // file (the fixture a Rust test holds to `list_contests`): without them no built-in contest is on any list.
   const contestTable = JSON.parse(await readFile(join(UI, 'src', 'features', '__fixtures__', 'contest-table.json'), 'utf8'))
   stubSrc += `\nexport async function listContests(): Promise<any> { return ${JSON.stringify(contestTable.contests)} }\nexport async function contestDomainLists(): Promise<any> { return ${JSON.stringify(contestTable.domains)} }\n`
-  // Settings' data-file rows (Logbook and Contesting tabs) format these four answers' counts and dates: `{}` crashes them.
+  // Settings' data-file rows (the Logbook and Contests pages) format these four answers' counts and dates: `{}` crashes them.
   // The rules answer is a released (keyed) build's, so the probes that open Contesting draw its automatic-check switch.
   stubSrc += `
 export async function getLotwUsersStatus(): Promise<any> { return { count: 214880, fetchedAt: 1795000000 } }

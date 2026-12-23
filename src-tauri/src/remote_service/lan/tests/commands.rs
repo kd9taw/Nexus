@@ -884,6 +884,204 @@ async fn work_after_a_task_that_panicked_still_runs() {
     assert_eq!(got, [1, 3]);
 }
 
+/// What a [`Bomb`] tells the test as it goes off, and what lets it finish going off.
+struct Unwinding {
+    begun: tokio::sync::mpsc::UnboundedSender<()>,
+    let_go: std::sync::mpsc::Receiver<()>,
+}
+
+impl Drop for Unwinding {
+    /// Dropped by the panic itself, so work added between the two is added while it unwinds. A test
+    /// that failed has dropped its end, which lets go as well.
+    fn drop(&mut self) {
+        let _ = self.begun.send(());
+        let _ = self.let_go.recv();
+    }
+}
+
+/// A panic's payload that panics as it is dropped: what takes a panic out of a Stop's run, past
+/// the catch around the app's handler. The handler's panic is caught, and dropping what was caught
+/// panics in the Stop's task.
+struct Bomb(#[allow(dead_code)] Option<Unwinding>);
+
+impl Drop for Bomb {
+    fn drop(&mut self) {
+        panic!("the task's own panic");
+    }
+}
+
+/// A handler that records the `n` of each `halt_tx` it runs, holds the first until the test lets
+/// it go when `held` is given, and goes off on `n` 2 with `bomb`.
+fn going_off(
+    ran: &Arc<Mutex<Vec<u64>>>,
+    held: Option<std::sync::mpsc::Receiver<()>>,
+    bomb: Option<Unwinding>,
+) -> Runner {
+    let (ran, held, bomb) = (ran.clone(), Mutex::new(held), Mutex::new(bomb));
+    Arc::new(move |cmd: String, args: Value, answer: Answer| {
+        if cmd == "halt_tx" {
+            let n = args["n"].as_u64().unwrap();
+            ran.lock().unwrap().push(n);
+            let first = held.lock().unwrap().take();
+            if let Some(held) = first {
+                let _ = held.recv();
+            }
+            if n == 2 {
+                std::panic::panic_any(Bomb(bomb.lock().unwrap().take()));
+            }
+        }
+        answer(Ok(json!({ "ran": cmd })))
+    })
+}
+
+/// ⛔ A Stop sent while the task of its command is panicking runs: the task's panic is not over
+/// until the test has seen the Stop read. CONTROL: a Stop after it runs too.
+#[tokio::test]
+async fn a_stop_that_lands_while_its_task_panics_still_runs() {
+    let ran: Arc<Mutex<Vec<u64>>> = Default::default();
+    let (begun, mut unwinding) = tokio::sync::mpsc::unbounded_channel();
+    let (go, let_go) = std::sync::mpsc::channel();
+    let mut s = shack(home());
+    let voided = s.shared.engine.lock().unwrap().remote_starts_voided();
+    let bomb = Unwinding { begun, let_go };
+    s.shared.commands = Commands::new(going_off(&ran, None, Some(bomb)), voided);
+    let (_stop, stop) = watch::channel(false);
+    let (_task, socket) = dial(&s, &s.computer.key, PEER, stop).await;
+    let mut socket = socket.unwrap();
+    opened(&s, &mut socket, 1).await;
+    let mut pieces = Assembly::new(wire::ANSWER_BYTES);
+    send_call(&mut socket, 2, "halt_tx", json!({"n": 2})).await;
+    tokio::time::timeout(Duration::from_secs(10), unwinding.recv())
+        .await
+        .expect("the panic began")
+        .unwrap();
+    send_call(&mut socket, 3, "halt_tx", json!({"n": 3})).await;
+    // Answered only once the reading task has read the Stop before it.
+    let read = call(&mut socket, &mut pieces, 100, "get_settings", json!({})).await;
+    assert!(read.get("value").is_some(), "{read}");
+    assert_eq!(*ran.lock().unwrap(), [2], "it waits its turn");
+    go.send(()).unwrap();
+    let stopped = answer(&mut socket, &mut pieces, 3).await;
+    assert!(stopped.get("value").is_some(), "{stopped}");
+    let after = call(&mut socket, &mut pieces, 4, "halt_tx", json!({"n": 4})).await;
+    assert!(after.get("value").is_some(), "{after}");
+    assert_eq!(*ran.lock().unwrap(), [2, 3, 4], "each once, in order");
+}
+
+/// ⛔ Stops waiting behind one whose task panics all run, in order, once each. CONTROL: a Stop
+/// after them runs too.
+#[tokio::test]
+async fn stops_waiting_behind_one_that_panics_still_run() {
+    let ran: Arc<Mutex<Vec<u64>>> = Default::default();
+    let (go, held) = std::sync::mpsc::channel();
+    let mut s = shack(home());
+    let voided = s.shared.engine.lock().unwrap().remote_starts_voided();
+    s.shared.commands = Commands::new(going_off(&ran, Some(held), None), voided);
+    let (_stop, stop) = watch::channel(false);
+    let (_task, socket) = dial(&s, &s.computer.key, PEER, stop).await;
+    let mut socket = socket.unwrap();
+    opened(&s, &mut socket, 1).await;
+    let mut pieces = Assembly::new(wire::ANSWER_BYTES);
+    for n in 1..=4u64 {
+        send_call(&mut socket, n, "halt_tx", json!({ "n": n })).await;
+    }
+    // Answered only once the reading task has read the Stops before it.
+    let read = call(&mut socket, &mut pieces, 100, "get_settings", json!({})).await;
+    assert!(read.get("value").is_some(), "{read}");
+    go.send(()).unwrap();
+    for (n, stopped) in answers(&mut socket, &mut pieces, [1, 3, 4]).await {
+        assert!(stopped.get("value").is_some(), "Stop {n}: {stopped}");
+    }
+    let after = call(&mut socket, &mut pieces, 5, "halt_tx", json!({"n": 5})).await;
+    assert!(after.get("value").is_some(), "{after}");
+    assert_eq!(*ran.lock().unwrap(), [1, 2, 3, 4, 5], "each once, in order");
+}
+
+/// `count` pieces of work as they are done.
+fn done_in_turn<T>(done: &std::sync::mpsc::Receiver<T>, count: usize) -> Vec<T> {
+    (0..count)
+        .map(|n| {
+            done.recv_timeout(Duration::from_secs(10))
+                .unwrap_or_else(|_| panic!("piece {n} of {count} was left waiting"))
+        })
+        .collect()
+}
+
+/// ⛔ An `outcomes` question asked while the task that answers them panics is answered: the panic
+/// is not over until the question is in line. Nothing in answering one can be made to panic from
+/// outside, so this drives the line it waits in.
+#[tokio::test]
+async fn a_question_asked_while_the_task_panics_is_still_done() {
+    let turns: Arc<InTurn<Vec<u64>>> = Default::default();
+    let (done, ran) = std::sync::mpsc::channel();
+    let (begun, mut unwinding) = tokio::sync::mpsc::unbounded_channel();
+    let (go, let_go) = std::sync::mpsc::channel();
+    let mut bomb = Some(Unwinding { begun, let_go });
+    let work = done.clone();
+    turns.start(
+        |waiting| waiting.push(vec![1]),
+        move |waiting| {
+            for ids in waiting {
+                work.send(ids).unwrap();
+                if let Some(_unwinding) = bomb.take() {
+                    panic!("the work's own panic");
+                }
+            }
+        },
+    );
+    unwinding.recv().await.expect("the panic began");
+    turns.start(
+        |waiting| waiting.push(vec![2]),
+        move |waiting| {
+            for ids in waiting {
+                done.send(ids).unwrap();
+            }
+        },
+    );
+    go.send(()).unwrap();
+    assert_eq!(done_in_turn(&ran, 2), [[1], [2]]);
+}
+
+/// ⛔ Questions waiting behind ones that panic are each taken once, in order, by the one task, and
+/// a panic is never tried again.
+#[tokio::test]
+async fn questions_behind_ones_that_panic_are_each_taken_once_in_order() {
+    let turns: Arc<InTurn<Vec<u64>>> = Default::default();
+    let (done, ran) = std::sync::mpsc::channel();
+    let (go, held) = std::sync::mpsc::channel::<()>();
+    let started = STARTED.with(|started| started.get());
+    let mut held = Some(held);
+    let mut work = Some(move |waiting: Vec<Vec<u64>>| {
+        for ids in waiting {
+            if let Some(held) = held.take() {
+                let _ = held.recv();
+            }
+            let n = ids[0];
+            done.send(n).unwrap();
+            assert!(![2, 3].contains(&n), "the work's own panic");
+            if n == 5 {
+                // What this panic carries panics again if it is dropped.
+                std::panic::panic_any(Bomb(None));
+            }
+        }
+    });
+    for n in 1..=6u64 {
+        let mut work = work.take();
+        turns.start(
+            |waiting| waiting.push(vec![n]),
+            move |waiting| (work.as_mut().expect("the first task does it all"))(waiting),
+        );
+    }
+    go.send(()).unwrap();
+    assert_eq!(done_in_turn(&ran, 6), [1, 2, 3, 4, 5, 6]);
+    assert_eq!(STARTED.with(|now| now.get()) - started, 1, "tasks started");
+    // The task ends with nothing done twice: its end of the channel goes with it.
+    assert_eq!(
+        ran.recv_timeout(Duration::from_secs(10)),
+        Err(std::sync::mpsc::RecvTimeoutError::Disconnected)
+    );
+}
+
 /// ★ A flood of `outcomes` questions: one blocking task answers them in turn, never one
 /// per question, and every one is answered. The journals are held meanwhile, as a burst of calls
 /// being admitted holds them. CONTROL: a question once they are let go is answered too.

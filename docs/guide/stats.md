@@ -9,7 +9,7 @@ on the page counts your **whole** logbook unless this page says otherwise.
 
 Stats is on out of the box: a fresh install has it whether you finish the
 first-run wizard or skip it — the wizard turns everything on.
-[Settings ▸ App ▸ Features](settings-reference.md#features) turns it on
+[Settings ▸ Nexus itself ▸ Features](settings-reference.md#features) turns it on
 or off any time. If Stats is off when you log your first QSO, Nexus offers it
 once as a nudge — it never switches itself on.
 
@@ -192,7 +192,7 @@ cards.
 
 1. **DX vs domestic** splits on your own entity. If it reads as all DX, check
    that your station callsign is set in
-   [Settings ▸ Station](settings-reference.md#station) — with no resolvable home
+   [Settings ▸ You](settings-reference.md#you) — with no resolvable home
    entity there is nothing to be domestic against.
 2. **By continent** shows where the QSOs went and how many entities they span;
    a continent with many QSOs and few entities is a well-worn path, not

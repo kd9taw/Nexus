@@ -419,14 +419,13 @@ html {
 .ui-toast-viewport[data-step-aside] {
   visibility: hidden;
 }
-/* While the update banner is up it sits in the same bottom-right corner at z 8000 and
-   totally covers the NEWEST toast (z 80, column-appended) — including its `Work →` button.
-   Lift the whole toast stack above the banner's ~60px + a gap for that window; both live
-   inside `.app`, so :has() sees the banner directly. */
+/* While the update banner is up it stands at the right of the window at z 8000 and
+   totally covers a toast under it (z 80) — including its `Work →` button. The measured room keeps
+   off the banner as off a transmit control; this lift is only for a column nothing has measured yet.
+   Never on top of the measured room (it was, as a `max()`): a column lifted past its room grew up over
+   the TX strip in the bottom-left corner, where no banner stands. */
 .app:has(.update-banner) .ui-toast-viewport:not([data-corner^='top']) {
-  /* Never lower than the banner's own lift: the measured room (which keeps off the banner too) may
-     date from before a banner that has just arrived. */
-  bottom: max(var(--toast-inset, var(--space-4)), calc(var(--space-4) + 72px));
+  bottom: var(--toast-inset, calc(var(--space-4) + 72px));
 }
 /* #445: THE POP-UP CORNER (Settings ▸ Spots & Alerts ▸ Alerts ▸ Pop-up corner, `data-corner` from
    Toasts.tsx). Bottom right is the rule above, as it always was; each other corner moves the column's
@@ -2445,6 +2444,11 @@ button.nb-chip:hover {
   gap: 6px;
   color: var(--text);
   cursor: pointer;
+}
+/* The globe library gives each spot a z-index by its depth, in the thousands. Kept inside the globe's own box, or a spot
+   is drawn over the panels on the map and takes the press meant for the button under it. */
+.globe3d-wrap .scene-container {
+  isolation: isolate;
 }
 /* Live-spot markers on the 3-D globe: bright flat glowing dots (not lit 3-D cylinders),
    colored by band via the --c variable, always readable over day or night. */
@@ -5153,8 +5157,16 @@ body.resizing-row {
   min-width: min(13rem, calc(100% - 16px));
   max-width: min(330px, calc(100% - 2 * var(--space-3)));
   max-height: calc(100% - 2 * var(--space-3));
-  overflow-y: auto;
   pointer-events: none;
+}
+/* The cards of the stack: its scroller, so that the button for the closed ones under it never scrolls away. */
+.wx-chip-cards {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-1);
+  min-height: 0;
+  overflow-y: auto;
 }
 /* The "+N more" chip (WxChipStack.tsx): on a narrow map it stands for the chips past the first two
    and opens them in a list. A chip's surface with a neutral rule, as wide as its words; being a
@@ -5191,6 +5203,59 @@ body.resizing-row {
 .wx-more-list .flare-chip,
 .wx-more-list .arrival-chip {
   pointer-events: auto;
+}
+/* A CARD THAT CAN BE CLOSED: its chip, and an X in the top right corner the chip's words keep clear of. A chip of one
+   line is as tall as its X. */
+.wx-card {
+  --wx-x: calc(26px * var(--text-scale));
+  position: relative;
+  flex: none;
+}
+.wx-card > .flare-chip,
+.wx-card > .arrival-chip {
+  min-height: var(--wx-x);
+  padding-right: var(--wx-x);
+}
+.wx-card-x {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: grid;
+  place-items: center;
+  width: var(--wx-x);
+  height: var(--wx-x);
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-dim);
+  cursor: pointer;
+  pointer-events: auto;
+}
+.wx-card-x:hover {
+  color: var(--text);
+  background: var(--bg-elev-2);
+}
+/* The closed cards: one small button with their count, under the cards that are up. */
+.wx-closed {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  align-self: flex-start;
+  flex: none;
+  min-height: calc(26px * var(--text-scale));
+  padding: 0 var(--space-2);
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font: inherit;
+  font-size: var(--fs-label);
+  color: var(--text);
+  cursor: pointer;
+  pointer-events: auto;
+}
+.wx-closed:hover {
+  border-color: var(--accent);
 }
 /* Live solar-flare readout (D-RAP layer) — warm accent, only rendered while a flare is actually
    degrading HF. */
@@ -5406,6 +5471,19 @@ body.resizing-row {
 .globe3d-layers.collapsed ~ .wx-chip-stack {
   left: clamp(8px, calc(16px + 2rem), calc(100% - 8px - min(13rem, calc(100% - 16px))));
   max-width: min(330px, calc(100% - 24px - 2rem));
+}
+/* With every card closed the stack is as wide as its one button, so the map has the rest back (the callsign tag keeps
+   off the stack's box), and it never slides over the Layers panel. */
+.wx-chip-stack.all-closed {
+  min-width: 0;
+}
+.map-layers ~ .wx-chip-stack.all-closed,
+.globe3d-layers ~ .wx-chip-stack.all-closed {
+  left: calc(16px + min(200px, calc(100% - 16px)));
+}
+.map-layers.collapsed ~ .wx-chip-stack.all-closed,
+.globe3d-layers.collapsed ~ .wx-chip-stack.all-closed {
+  left: calc(16px + 2rem);
 }
 /* The "coming" chip (ArrivalChip.tsx): NOAA's storm watch countdown, the model line and a measured
    arrival at L1. It is the last chip in the space-weather chip stack (`.wx-chip-stack`), under the
@@ -12446,6 +12524,35 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
 .recall-rail .recall-badges:empty {
   display: none;
 }
+/* THE CARD WITH NOBODY PICKED (RecallIdle): its name as a pane's title, what fills it, its ✕. */
+.recall-idle .recall-head {
+  align-items: center;
+}
+.recall-idle .recall-acts {
+  margin-left: auto;
+  align-self: center;
+}
+.recall-idle-title {
+  flex: none;
+  font-size: var(--fs-micro);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+.recall-idle-hint {
+  min-width: 0;
+  margin: var(--space-1) 0 0;
+  font-size: var(--fs-micro);
+  line-height: 1.35;
+  color: var(--text-dim);
+}
+.recall-line .recall-idle-hint {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 /* The rail's ✕ over its ⤢: one narrow column at the head's right edge. */
 .recall-acts {
   flex: none;
@@ -16786,8 +16893,8 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   color: var(--text);
   border-left-color: var(--accent);
 }
-/* The eighteen tabs, top to bottom in four quiet groups. Never clipped: past its height the list
-   scrolls (18 rows of 32 px and three hairlines fit the 626 px pane at 1366×768, measured). */
+/* The twenty-four tabs, top to bottom in four quiet groups. Never clipped: past its height the list
+   scrolls, as it does at 1366×768; from 1920×1080 all of them are in sight (the Settings probe). */
 .settings-tabs {
   display: flex;
   flex-direction: column;
@@ -16815,8 +16922,7 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
-/* At md the rows are 28 px: the eighteen and their hairlines fit the pane at 1366×768 with Save's bar
-   pinned under it (32 px rows put Appearance half under the bar and App out of sight). */
+/* At md the rows are 28 px, so the list scrolls less at 1366×768. */
 [data-viewport='md'] .settings-tab {
   min-height: 28px;
 }
@@ -16827,11 +16933,10 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   display: none;
 }
 .settings-tab {
-  min-height: 32px;
+  min-height: 30px;
   padding: var(--space-1) var(--space-3) var(--space-1) 10px;
   /* One line per tab, in every language: a name too long for the column ends in an ellipsis, its
-     full words in its tooltip and its accessible name (Russian's five long names wrapped and pushed
-     App out of sight at 1366). */
+     full words in its tooltip and its accessible name (Russian's long names wrapped). */
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -34509,7 +34614,9 @@ tr.sel .aprs-sym {
 
 .update-banner {
   position: fixed;
-  bottom: var(--space-3);
+  /* `--update-inset` is where UpdateBanner.tsx measured room for the whole banner clear of every transmit
+     control: pinned to the corner it lay over the RTTY, PSK, JTTY and SSTV docks' Stop. */
+  bottom: var(--update-inset, var(--space-3));
   right: var(--space-3);
   z-index: 8000;
   display: flex;
@@ -34523,6 +34630,8 @@ tr.sel .aprs-sym {
   box-shadow: 0 4px 18px var(--raw-000000-a45);
   font-size: var(--fs-body);
 }
+/* No room anywhere clear of the transmit controls: not drawn, and its buttons take no clicks. */
+.update-banner[data-no-room] { visibility: hidden; }
 .update-what { font-weight: 600; }
 .update-detail { opacity: 0.75; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .update-install {

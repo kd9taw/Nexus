@@ -158,7 +158,7 @@ describe('My station profiles', () => {
     render(<StationProfiles form={form} readOnly={false} onChanged={vi.fn()} />)
     fireEvent.click(screen.getAllByText('Edit')[1])
     await waitFor(() => expect(stationProfileQrzKeyStored).toHaveBeenCalledWith('p1'))
-    expect(await screen.findByText(/uses the key in Settings ▸ Services/)).toBeTruthy()
+    expect(await screen.findByText(/uses the key in Settings ▸ Uploads and lookups/)).toBeTruthy()
     const field = screen.getByLabelText('QRZ Logbook API key') as HTMLInputElement
     expect(field.type).toBe('password')
     fireEvent.change(field, { target: { value: 'A1B2-C3D4-E5F6-0789' } })

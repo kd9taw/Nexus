@@ -25,7 +25,7 @@ is a documentation fixture: the callsigns are placeholders and the day was made 
 
 ## Before you start
 
-- Set your grid square in [Settings ▸ Station](settings-reference.md#station). The beam map, the
+- Set your grid square in [Settings ▸ You](settings-reference.md#you). The beam map, the
   reach of the bands and every distance are measured from it; without it the map asks for it.
 - Conditions needs the internet for spots and space weather. Without it the boxes say that they
   have no live data. They never show made-up numbers.
@@ -166,6 +166,30 @@ what you still need, or by signal strength), **From** your call and grid (or **N
 **Reset** (the view and the layers) and **Full screen**. Full screen fills the window with the
 map and hides the boxes and the board bar; **Exit full screen**, or Esc, brings them back.
 
+**The space-weather cards**, at the top left of the map, show while there is something to say: a
+flare of class M1 or stronger, a proton event, the aurora, and NOAA's geomagnetic storm watch with its
+countdown. The **✕** on a card closes it, on every map and in every Nexus window, and it stays closed
+over a restart. The closed cards become one small button with a sun and their number; press it to
+bring them all back. A card comes back by itself when there is something new:
+
+- the **flare** card for a flare at least twice as strong as the one you closed (you closed it at X1: it
+  comes back at X2, not at X1.5; ten M1 make one X1), or for any flare a day or more after you closed it;
+- the **proton** card for a stronger event (a higher S level), or for one that comes after a day
+  without any;
+- the **aurora** card for a stronger storm (a higher G level), or when a day has gone by without the
+  storm you closed it in;
+- the **storm watch** card for a new watch from NOAA, a higher G level, or an arrival just measured in
+  the solar wind on its way to Earth.
+
+The countdown running on, or a newer reading of about the same strength, does not bring a card back.
+If no map is open for a day during a long event, its proton or aurora card shows once more when you
+open one.
+
+**To turn the aurora off in a storm**, untick **Aurora oval** in the map's Layers panel (**Aurora
+(forecast)** on the 3D globe). In a geomagnetic storm, or with a NOAA storm watch in force, Nexus turns
+that layer on by itself (on the other maps the panel says **on for the storm** beside it). Your untick
+holds on every map in that window until the storm is over or you restart Nexus. Closing the aurora card leaves the aurora on the map.
+
 Two panels fold away to a pill at the map's edges. **Layers**, top left, is the same list of
 layers with the map style at its top; under **Flare blackout** it has **☀ preview** (an X2 flare
 drawn for 60 seconds, a picture only, with no alerts) and **⟲ replay 6 h** (the last six hours of
@@ -209,7 +233,7 @@ world-scale layers (MUF, aurora, flare, PCA, band heat) are greyed in **Layers**
 street-level detail. Street needs WebGL2; where a Street pick cannot draw (no area downloaded, or
 graphics without WebGL2) the map shows Flat and says why.
 
-**Settings ▸ Appearance ▸ Map & globe ▸ Street maps** lists each area you have (size, detail and the
+**Settings ▸ Maps and waterfall ▸ Map & globe ▸ Street maps** lists each area you have (size, detail and the
 date of its map data), checks for newer map data only when you press **Check for updates**, and
 removes an area, saying how much space that frees.
 
@@ -240,7 +264,7 @@ Round the map, a board is a grid of boxes. Every box has the same head:
 The **⋯** menu holds:
 
 - **A− Smaller text** and **A+ Larger text**: that box's words, from 80% to 160% of your Text
-  size ([Settings ▸ Appearance ▸ Workspace](settings-reference.md#workspace)), 10% a press. The
+  size ([Settings ▸ Look ▸ Workspace](settings-reference.md#workspace)), 10% a press. The
   menu stays open and shows the size. Only the words change; a box whose text no longer fits
   scrolls.
 - **Add a tab**: the panes the box can take. Adding one that is in another box moves it here.
@@ -287,7 +311,7 @@ The panes you can assign:
 | Band ladder | 10 m, 6 m, 2 m and 70 cm against the five ways a VHF band opens (sporadic-E, F2/TEP, tropo, aurora, meteor scatter). A cell reading "open" with a direction and a count is an opening heard on the air; the others say what they rest on (the Es season, the band model's word, the measured Kp, a meteor shower at its yearly peak) or "no data". Nexus has no tropo forecast, so tropo reads "no data" unless an opening is heard |
 | Frequencies with Doppler | for the next pass, where to listen and where to transmit at its rise, its closest approach and its set, for each live transmitter the bird lists (a linear transponder at the centre of its passband; a simplex channel parked on its published frequency), with how far the downlink moves across the pass said first. The frequencies are the published ones shifted by the pass's range rate. It plans only: the tracker in Satellites corrects the radio through the pass |
 | Heard near you | the stations that receivers close to your grid are copying right now, freshest first: the call, its band, mode and frequency, the nearest receiver that has it and how far that receiver is from you, how many near receivers have it, and the best report. Near is a distance from your grid, never a continent: 500 km (311 mi) on HF and 400 km (250 mi) on 6 m and up. It is a measurement, from the skimmers and monitoring stations whose place is known; your own decodes are not listed. A call selects that station |
-| Next hour by area | from the [Open Spotting Network](settings-reference.md#open-spotting-network)'s band figures: for each far area, which bands are open now between your area and it, and the chance each is open in the next hour, from FT8 reports; with a band picked, one row per area both ways. Its star picks the areas you get opening and closing notices for. It shows figures only once you use the band figures (Settings ▸ App ▸ Open Spotting Network), and none during a contest |
+| Next hour by area | from the [Open Spotting Network](settings-reference.md#open-spotting-network)'s band figures: for each far area, which bands are open now between your area and it, and the chance each is open in the next hour, from FT8 reports; with a band picked, one row per area both ways. Its star picks the areas you get opening and closing notices for. It shows figures only once you use the band figures (Settings ▸ Spots and alerts ▸ Open Spotting Network), and none during a contest |
 | Entities heard here | from the same figures: the DXCC entities receivers in your area are hearing, and the chance each is heard there in the next hour, marked New or New band against your log on this computer; nothing about your log is sent |
 | Who may hear me | from the same figures, for the band on screen: where receivers may report you in the next hour if you transmit. It is a chance of being reported, not of a contact; Getting Out is what was measured |
 | Getting Out | who is hearing you right now: a compass, and every station that heard you in the last half hour, with its direction and distance, band, SNR and how long ago |
@@ -441,7 +465,7 @@ and use **＋ Add panel**: see [Boards](boards.md#add-a-panel).
 
 If you run a linear — an **SPE Expert** (1.3K-FA / 1.5K-FA / 2K-FA) or an **Elecraft KPA500/KPA1500**
 — put it on its own serial port, set it under
-[Settings ▸ Radio ▸ Amplifier](settings-reference.md#amplifier), and put this pane in a
+[Settings ▸ Power and safety ▸ Amplifier](settings-reference.md#amplifier), and put this pane in a
 box. It shows power out, SWR at the antenna and before the tuner, supply volts and
 current, PA temperature, and the amplifier's own alarms and warnings. Power out and SWR are
 its large readings: like the Clock's digits, they grow with the width of the box.
@@ -508,7 +532,7 @@ a way to stop a transmission and the strip is not a stop control.
 does not exist in the code, so no future change can reach it by accident.
 
 **Following the radio's band is optional and off by default.** Turn it on under
-[Settings ▸ Radio ▸ Amplifier](settings-reference.md#amplifier) and the amplifier steps to
+[Settings ▸ Power and safety ▸ Amplifier](settings-reference.md#amplifier) and the amplifier steps to
 whatever band you tune to. It steps one band at a time and reads where the amplifier
 actually is after each step, so a step it ignored — or one you undid at the front panel
 — is seen and re-issued rather than assumed. On a band your amplifier does not have it
@@ -558,7 +582,7 @@ The Openings box is on the **Propagation** board, and a tab away on **DX chase**
 **Band watch** and **6m/VHF**.
 
 Your own contacts are not all it reads. With **Near-region opening watch** on in
-[Settings ▸ Services](settings-reference.md#services) (it starts on), Nexus also takes PSK
+[Settings ▸ Spots and alerts](settings-reference.md#propagation) (it starts on), Nexus also takes PSK
 Reporter's reports with a station within 800 km (497 mi) of your grid on 40 m, 20 m, 17 m, 15 m,
 12 m, 10 m, 6 m, 4 m and 2 m, so a band can read open around you before you have worked anyone.
 The band advice and **Heard near you** read the same reports. Nexus asks PSK Reporter only for
@@ -655,7 +679,7 @@ Nothing in the box or the card transmits.
 
 ### Choose the prediction engine
 
-In [Settings ▸ Services](settings-reference.md#integrations--feeds),
+In [Settings ▸ Spots and alerts](settings-reference.md#propagation),
 **Prediction engine** selects **ITU-R P.533 (full physics, default)** or
 **Modelled (fast heuristic)**. P.533 is the real circuit-reliability method (validated
 against the ITU reference, ~0.1 s per prediction, and it uses your station power
