@@ -48,7 +48,8 @@
 //! issuer's key set, the devices kept for the LAN (each the SHA-256 of its key, its role and two
 //! times), and the people invited (each an address as the service matches it, and a role). A fifth
 //! holds the removals made at the shack that the service has not heard yet (device ids), so a
-//! device removed offline is never granted again on its proof before the service hears of it; a
+//! device removed offline is never granted again on its proof, nor given back what an old record
+//! above says it held, before the service hears of it; a
 //! sixth, the invitations taken back at the shack that the service has not heard yet (each address
 //! as it was typed), so the service still removes that person's devices once it is reached. None
 //! holds a secret: a key set is public, and a pin is a hash. Like the LAN entries they read past a
@@ -546,6 +547,9 @@ pub trait AccountVault: Send + Sync {
     fn save_people(&self, people: &People) -> Result<(), &'static str>;
     fn revokes(&self) -> Result<Option<Revokes>, &'static str>;
     fn save_revokes(&self, revokes: &Revokes) -> Result<(), &'static str>;
+    fn remove_revokes(&self) -> Result<(), &'static str> {
+        Err("credentialStoreUnavailable")
+    }
     fn uninvites(&self) -> Result<Option<Uninvites>, &'static str>;
     fn save_uninvites(&self, uninvites: &Uninvites) -> Result<(), &'static str>;
     fn notified(&self) -> Result<Option<Notified>, &'static str>;
@@ -1019,6 +1023,12 @@ impl AccountVault for SystemVault {
     }
     fn save_revokes(&self, revokes: &Revokes) -> Result<(), &'static str> {
         save_account_entry(ACCOUNT_REVOKES, revokes)
+    }
+    fn remove_revokes(&self) -> Result<(), &'static str> {
+        match entry(ACCOUNT_REVOKES)?.delete_credential() {
+            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+            Err(_) => Err("credentialStoreUnavailable"),
+        }
     }
     fn uninvites(&self) -> Result<Option<Uninvites>, &'static str> {
         account_entry(ACCOUNT_UNINVITES)

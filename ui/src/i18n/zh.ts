@@ -8445,6 +8445,8 @@ export const ZH: PartialCatalog = {
   "remote.account.allowTransmitGone": "该设备已不再等待发射。它已被移除，或并非通过登录添加。",
   "remote.account.unconfirmed": "远程服务声称该设备属于你，但 Nexus 无法确认。仅当你亲自添加时才批准。",
   "remote.account.removalWaiting": "已在此移除。待该台站重新上线后，远程服务会获知此事。",
+  "remote.account.waitingRemovalsUnreadable": "Nexus 无法读取远程服务尚未获知的已移除设备列表，因此还没有任何浏览器恢复台站控制。每次查询您的设备时，Nexus 都会重试。如果此消息一直存在，请按“建立新列表”。然后对每个要保留的浏览器打开“详情”并按“允许台站控制”，并移除不需要的浏览器。",
+  "remote.account.startNewList": "建立新列表",
   "remote.removeElsewhere": "已移除。Nexus 无法确认此电脑是否也作为另一行出现在“设备”中。请检查列表，若有则一并移除。",
   "remote.devices.title": "设备",
   "remote.devices.hint": "所有能访问该台站的电脑、手机和浏览器，归在各自所属人名下。",

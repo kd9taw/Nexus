@@ -59777,6 +59777,10 @@ static QUIT_SKIP_GEOMETRY: std::sync::atomic::AtomicBool =
 /// logbook is flushed on every quit regardless — without an attached store that is a no-op.
 static LAUNCH_ATTACHED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// How long a quit, and the Windows update, wait for the credential store to take the last approval
+/// or removal made for Remote ([`remote_service::Service::saved`]).
+const REMOTE_SAVE_ON_EXIT: std::time::Duration = std::time::Duration::from_secs(1);
+
 /// Everything a quit must flush, in one place — reached from BOTH `RunEvent::ExitRequested`
 /// and `RunEvent::Exit` (see the `.run` closure for why two events mean one cleanup).
 ///
@@ -59852,6 +59856,19 @@ fn quit_cleanup(app_handle: &tauri::AppHandle) {
         )
     };
     times.logbook = step.elapsed();
+    // The last approval or removal made at the shack for Remote, still on its way to the credential
+    // store on the writer's thread: one lost here would leave a removed browser in the record the
+    // next launch reads. Over at once with nothing to save, and bounded: a store that does not
+    // answer holds the quit for a second and no more.
+    let kept = app_handle
+        .try_state::<remote_service::Service>()
+        .is_none_or(|remote| remote.saved(REMOTE_SAVE_ON_EXIT));
+    if !kept {
+        tempo_core::applog::warn(
+            "remote",
+            "quit: the credential store did not take the last change to Remote within 1 s",
+        );
+    }
     // The log's automatic copy, if one is due: from the log just saved, and bounded, so a folder on
     // a share that is away cannot hold the exit.
     let step = std::time::Instant::now();
@@ -60210,6 +60227,17 @@ async fn prepare_update_install(app: tauri::AppHandle) -> Result<(), String> {
         persist_other_journals(&app);
         // …and the last settings change, which the installer's exit would otherwise drop.
         flush_settings();
+        // …and the last approval or removal made for Remote, waited for as a quit waits: last, and
+        // no longer.
+        let kept = app
+            .try_state::<remote_service::Service>()
+            .is_none_or(|remote| remote.saved(REMOTE_SAVE_ON_EXIT));
+        if !kept {
+            tempo_core::applog::warn(
+                "remote",
+                "update: the credential store did not take the last change to Remote within 1 s",
+            );
+        }
         tempo_core::applog::flush();
     })
     .await

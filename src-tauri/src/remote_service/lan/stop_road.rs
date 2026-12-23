@@ -22,7 +22,8 @@
 //! - **The thread** holds the socket, the roads' keys, and [`Powers`]: the Stop path, presence's
 //!   renewal, the held PTT, and who is paired. Nothing else: no Engine, no command link, no audio,
 //!   no lock any of those hold. A test holds this file to that ([`Powers`]' own words). A Stop's
-//!   own handling, from the datagram to its answer, takes no lock at all: whether its computer is
+//!   own handling, from the datagram to its answer, takes one lock, the Stop TX count's own, held
+//!   only to clone a handle (`tempo_app::engine::StopTx`), and no other: whether its computer is
 //!   still paired is kept on its road, asked when the road opens and again, before the next
 //!   datagram is read, whenever who is paired changes.
 //!
@@ -742,7 +743,7 @@ impl Thread {
         match up {
             Up::Stop { stop } => {
                 // Its keys say whose it is; being paired here is station control on this road, read
-                // off the road, so a Stop takes no lock. No other question: not the lease, its age,
+                // off the road, so asking takes no lock. No other question: not the lease, its age,
                 // presence, a rate, or the connection.
                 if !road.paired {
                     return;
@@ -862,7 +863,7 @@ impl Thread {
 
     /// Who is paired, asked of the book again only when it changed (a count read without a lock),
     /// and before any datagram is read: a computer removed at the shack is refused from the next one
-    /// on, while a Stop's own handling reads the answer off its road and takes no lock.
+    /// on, while a Stop's own handling reads the answer off its road and takes no lock for it.
     fn ask_who_is_paired(&mut self) {
         let pairings = (self.powers.pairings)();
         if pairings != self.pairings {
