@@ -576,6 +576,90 @@
    ]
   },
   {
+   "name": "myCall",
+   "rows": [
+    {
+     "call": "AAA",
+     "grid": null,
+     "band": "20m",
+     "freqMhz": 14.074,
+     "mode": "FT8",
+     "rstSent": null,
+     "rstRcvd": null,
+     "whenUnix": 1700000000,
+     "timeKnown": true,
+     "confirmed": false,
+     "awardConfirmed": false,
+     "stationCallsign": "w1xyz",
+     "operator": "A1A"
+    },
+    {
+     "call": "BBB",
+     "grid": null,
+     "band": "20m",
+     "freqMhz": 14.074,
+     "mode": "FT8",
+     "rstSent": null,
+     "rstRcvd": null,
+     "whenUnix": 1700000060,
+     "timeKnown": true,
+     "confirmed": false,
+     "awardConfirmed": false,
+     "stationCallsign": "K1ABC",
+     "operator": "A1A"
+    },
+    {
+     "call": "CCC",
+     "grid": null,
+     "band": "20m",
+     "freqMhz": 14.074,
+     "mode": "FT8",
+     "rstSent": null,
+     "rstRcvd": null,
+     "whenUnix": 1700000120,
+     "timeKnown": true,
+     "confirmed": false,
+     "awardConfirmed": false,
+     "operator": "n2def"
+    },
+    {
+     "call": "EEE",
+     "grid": null,
+     "band": "20m",
+     "freqMhz": 14.074,
+     "mode": "FT8",
+     "rstSent": null,
+     "rstRcvd": null,
+     "whenUnix": 1700000180,
+     "timeKnown": true,
+     "confirmed": false,
+     "awardConfirmed": false
+    }
+   ],
+   "orders": [
+    {
+     "sort": "myCall",
+     "asc": true,
+     "expect": [
+      "BBB",
+      "CCC",
+      "AAA",
+      "EEE"
+     ]
+    },
+    {
+     "sort": "myCall",
+     "asc": false,
+     "expect": [
+      "AAA",
+      "CCC",
+      "BBB",
+      "EEE"
+     ]
+    }
+   ]
+  },
+  {
    "name": "cqz",
    "rows": [
     {

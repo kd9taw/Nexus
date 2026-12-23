@@ -26,7 +26,7 @@
 
 import { t, type MessageKey } from '../i18n'
 import type { LoggedQso, UploadStatus } from '../types'
-import type { LogSortKey } from './logQuery'
+import { myCallOf, type LogSortKey } from './logQuery'
 import { parkRefs } from './potaActivation'
 import { displayDate, displayUtcDay } from './dateFormat'
 
@@ -126,6 +126,8 @@ export const LOG_COLUMNS: readonly LogColumn[] = [
   { id: 'power', labelKey: 'logbook.column.power', track: '0.6fr', minPx: 32, group: 'station', more: true, sort: 'power' },
   { id: 'operator', labelKey: 'logbook.column.operator', track: '0.8fr', minPx: 40, group: 'station', more: true, sort: 'operator' },
   // What the log stores and the table never showed. Off until the operator turns one on.
+  // The call the contact was made under: the station call, else the operator (#679).
+  { id: 'myCall', labelKey: 'logbook.myCall.label', track: '0.9fr', minPx: 48, group: 'station', sort: 'myCall' },
   { id: 'grid', labelKey: 'logbook.column.grid', track: '0.7fr', minPx: 40, group: 'location', sort: 'grid' },
   { id: 'iota', labelKey: 'logbook.column.iota', track: '0.7fr', minPx: 40, group: 'location', sort: 'iota' },
   { id: 'county', labelKey: 'logbook.column.county', track: '1fr', minPx: 40, group: 'location', sort: 'county' },
@@ -525,6 +527,8 @@ export function uploadOf(q: LoggedQso, id: string): UploadStatus | undefined {
  *  a mark, so they are not here. */
 export function addedColumnText(q: LoggedQso, id: string): string | null {
   switch (id) {
+    case 'myCall':
+      return myCallOf(q)
     case 'grid':
       return q.grid?.trim() || null
     case 'iota':

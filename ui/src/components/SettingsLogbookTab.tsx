@@ -24,6 +24,7 @@ import type { LotwUsersStatus, FccStatesStatus, CtyStatus } from '../api'
 import { forgetLegacyMoreColumns } from '../features/logColumns'
 import type { FieldKey } from './settingsPanelShared'
 import { IotaListSettings } from './Iota'
+import { LogCopySettings } from './SettingsLogCopy'
 import { displayUtcDay } from '../features/dateFormat'
 
 interface SettingsLogbookTabProps {
@@ -280,6 +281,10 @@ export function SettingsLogbookTab({
               />
               <span className="settings-hint">{t('settings.dataFolder.snapshots.hint')}</span>
             </label>
+          </fieldset>
+          <fieldset className="settings-section" id="settings-log-copy" {...fold('log-copy')}>
+            <legend>{t('settings.logCopy.legend')}</legend>
+            <LogCopySettings />
           </fieldset>
           <fieldset className="settings-section" id="settings-callbook" {...fold('callbook')} {...cards('callbook')}>
             <legend>{t('settings.callbook.legend')}</legend>

@@ -526,7 +526,7 @@ describe('the Settings regroup — every section keeps its id and lands on one t
       sstv: ['sstv'],
       aprs: ['aprs'],
       spots: ['pounce', 'alerts', 'alert-sounds'],
-      logbook: ['logbook-display', 'log-line', 'logbook-history', 'callbook', 'connections-b4', 'lotw-users', 'callsign-state',
+      logbook: ['logbook-display', 'log-line', 'logbook-history', 'log-copy', 'callbook', 'connections-b4', 'lotw-users', 'callsign-state',
         'country-file', 'iota-list'],
       services: ['connections', 'integrations-feeds', 'antenna-gain', 'dxkeeper', 'adif-tcp', 'n3fjp', 'n1mm', 'confirmations'],
       contesting: ['contest-pick', 'field-day', 'contest-station', 'contest-category', 'scp-call-history', 'contest-keys',

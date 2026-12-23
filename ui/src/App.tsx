@@ -398,8 +398,9 @@ const OPERATE_TIERS: Tier[] = [
 /** The screens whose Esc App binds to its halt (handleHaltTx → halt_tx) while one is on show (see the
  *  listener in App). The other operating screens bind their own Esc; stop-control-wiring.test.tsx presses
  *  Esc on every section in the registry and holds each to what it sends. Connect is here because it
- *  draws no Stop TX of its own (the operator's 2026-10-01 ruling). */
-const ESC_HALT_VIEWS: ReadonlySet<View> = new Set<View>(['chat', 'phone', 'jtty', 'sstv', 'aprs', 'sats', 'connect'])
+ *  draws no Stop TX of its own (the operator's 2026-10-01 ruling), and POTA/SOTA because its board can stay
+ *  on show while the radio is worked from it (the operator's, 2026-12-22). */
+const ESC_HALT_VIEWS: ReadonlySet<View> = new Set<View>(['chat', 'phone', 'jtty', 'sstv', 'aprs', 'sats', 'connect', 'pota'])
 /** The screen of each section the station reports (`radio.operatingMode`), for a computer driving
  *  it to follow. 'keyboard' is PSK's screen, the section's own landing; 'jtty' is the Keyboard
  *  section while the station names JTTY as its modem (`radio.keyboardMode`). */
@@ -3685,6 +3686,8 @@ function App() {
   // CONNECT TOO (the operator's ruling 2026-10-01: "remove all radio control from connect, reclaim that space"): the
   // top bar is not drawn on Connect, so its Stop TX went with it; without this nothing there could cut an over that Operate's
   // background sequence is still keying. 'connect' is in ESC_HALT_VIEWS, so it is this same call, stop authority included.
+  // THE POTA/SOTA SCREEN TOO (the operator, 2026-12-22): with Stay on this board on, HUNT leaves the board up over a
+  // radio in phone or CW, so an over can be on the air there. Its Stop TX is the second row's, this same handleHaltTx.
   // THE CONTEST SCREEN TOO, WHILE ITS ENTRY SHOWS (2026-10-11). With a contest running the screen
   // takes contacts in the logger window's large entry (`ContestLargeEntry`, in the workspace switch
   // below), a contest strip in this window, so its Esc is this window's: the halt, as in the Phone

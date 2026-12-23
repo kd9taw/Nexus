@@ -104,6 +104,7 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   rttyAutoAbort: 'hardware',
   rttyStop: 'hardware',
   satScreenShown: 'hardware',
+  saveDriveEdit: 'hardware', // brings the TX audio drive down after a Settings save
   setActiveRadio: 'hardware',
   setAfGain: 'hardware',
   setAgc: 'hardware',
@@ -321,6 +322,9 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   openQslLabels: 'outward',
   osNotify: 'outward',
   pickDataFolder: 'outward',
+  pickLogCopyFolder: 'outward', // asks for the log copy's folder, and copies the log there
+  setLogCopy: 'outward', // turns the automatic log copy on or off
+  logCopyNow: 'outward', // writes a copy of the log into the folder picked for it
   pickJs8SoundFile: 'outward',
   postSpot: 'outward',
   prepareUpdateInstall: 'outward',
@@ -589,6 +593,7 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   getCtyStatus: 'read',
   getCustomAwards: 'read',
   getDataFolder: 'read',
+  getLogCopy: 'read',
   getUseGraphicsCard: 'read',
   sharedLogNotTaken: 'read',
   sharedLogOverview: 'read',

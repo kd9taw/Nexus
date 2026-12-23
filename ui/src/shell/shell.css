@@ -142,6 +142,8 @@
 }
 .shell-area,
 .shell-section {
+  /* Holds the waiting contact's dot (below). */
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -172,6 +174,18 @@
   background: var(--pill-sel-bg, var(--bg-elev-2));
   color: var(--pill-sel-ink, var(--text));
   box-shadow: var(--pill-sel-mark, inset 0 -2px 0 var(--accent));
+}
+/* A contact waits, not logged, in the log line of this tab's screen, or of one in this area (#737). In the tab's corner,
+   out of its flow: it widens nothing, and the bar's and the row's fit never see it. */
+.shell-waiting-dot {
+  position: absolute;
+  top: 3px;
+  right: 2px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--bg);
 }
 /* Greyed in place: an area with no screen in this build keeps its place and says why on hover. */
 .shell-area.reserved {

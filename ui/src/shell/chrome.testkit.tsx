@@ -172,12 +172,13 @@ interface NavProps {
   contestOn?: string
   /** The Field Day master switch: the Club Board button shows. On unless a test turns it off. */
   clubBoard?: boolean
+  now?: Partial<ShellChrome['now']>
 }
 
 /** The navigation alone: the areas, the sections of the area on screen, and the mode badge. */
 export function ChromeNav(p: NavProps) {
   stageShellChrome({
-    ...chromeOf({ view: p.view, mode: p.mode, enabled: p.enabled, onSelect: p.onSelect, onDigitalMode: p.onDigitalMode, tier: p.tier }),
+    ...chromeOf({ view: p.view, mode: p.mode, enabled: p.enabled, onSelect: p.onSelect, onDigitalMode: p.onDigitalMode, tier: p.tier, now: p.now }),
     onClubBoard: p.onClubBoard,
     fdActive: p.clubBoard ?? true,
     contest: p.contest,

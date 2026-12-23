@@ -105,6 +105,16 @@ pub(crate) fn where_of(f: &LogFilter) -> Where {
         };
         w.push("q.call_norm GLOB ?", [text(pattern)]);
     }
+    if let Some(mine) = &f.my_call {
+        // `worked_under`: the station call, else the operator, trimmed and in upper case; a contact
+        // with neither, or a blank one, records none.
+        let under = "upper(trim(coalesce(q.station_callsign, q.operator, ''), \
+                     char(9, 10, 11, 12, 13, 32)))";
+        w.push(
+            format!("{under} = ?"),
+            [text(mine.call().unwrap_or_default())],
+        );
+    }
     let band = field(&f.band).to_ascii_lowercase();
     if !band.is_empty() {
         // `band_key`: the stored label where it names a band of the UI's table, else the band its
@@ -428,10 +438,12 @@ fn with_children(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::logbook::query::filter::{AwardNeed, QslFilter};
-    use crate::logbook::query::{LogQuery, OrderBuilder, SortKey, SortTerm};
+    use crate::logbook::query::filter::{AwardNeed, MyCall, QslFilter};
+    use crate::logbook::query::{reference, LogQuery, MyCalls, OrderBuilder, SortKey, SortTerm};
     use crate::logbook::sqlite::{Resolved, ORDER_COLUMNS};
-    use crate::logbook::{parse_adif, ContestFields, RecordId, UploadOutcome, UploadStatus};
+    use crate::logbook::{
+        parse_adif, worked_under, ContestFields, RecordId, UploadOutcome, UploadStatus,
+    };
 
     /// One contact, made by hand: `call` on `band`/`mode` at `when` (seconds past 2026-01-01).
     fn qso(call: &str, band: &str, mode: &str, when: u64) -> QsoRecord {
@@ -585,6 +597,141 @@ mod tests {
         assert_eq!(through(&db, &f("US-10000", None)), ["W1LONGER"]);
         assert!(!f("US-1000", None).is_empty());
         assert!(f("  ", None).is_empty());
+    }
+
+    /// A log made under four calls, some contacts naming none, in every way a record can say so:
+    /// `(call worked, STATION_CALLSIGN, OPERATOR, the call it was made under)`.
+    type MadeUnder = (
+        &'static str,
+        Option<&'static str>,
+        Option<&'static str>,
+        Option<&'static str>,
+    );
+    const MADE_UNDER: [MadeUnder; 9] = [
+        ("K1A", Some("KD9TAW"), None, Some("KD9TAW")),
+        ("K1B", Some("KD9TAW/P"), None, Some("KD9TAW/P")),
+        ("K1C", Some("K9EVT"), Some("KD9TAW"), Some("K9EVT")),
+        ("K1D", None, Some("KD9TAW"), Some("KD9TAW")),
+        ("K1E", None, None, None),
+        ("K1F", Some(" k9evt "), None, Some("K9EVT")),
+        ("K1G", None, Some("w9abc"), Some("W9ABC")),
+        ("K1H", Some(""), None, None),
+        ("K1I", None, Some("\t "), None),
+    ];
+
+    fn made_under() -> (Vec<QsoRecord>, LogDb) {
+        let rows: Vec<QsoRecord> = MADE_UNDER
+            .iter()
+            .enumerate()
+            .map(|(i, (call, station, operator, _))| {
+                let mut r = qso(call, "20m", "FT8", i as u64 * 60);
+                r.station_callsign = station.map(Into::into);
+                r.operator = operator.map(Into::into);
+                r.id = Some(RecordId::Provisional {
+                    hash: 700 + i as u64,
+                    ordinal: 0,
+                });
+                r
+            })
+            .collect();
+        let mut db = LogDb::open_in_memory().unwrap();
+        db.insert_all(rows.iter().map(|r| (r, Resolved::default())))
+            .unwrap();
+        (rows, db)
+    }
+
+    /// ★ The My call filter shows exactly the contacts made under that call — a portable form is a
+    /// call of its own, an operator counts where no station call is recorded — and "none recorded"
+    /// exactly the ones that name neither.
+    #[test]
+    fn my_call_keeps_exactly_the_contacts_made_under_it() {
+        let (rows, db) = made_under();
+        for (r, (.., under)) in rows.iter().zip(MADE_UNDER) {
+            assert_eq!(worked_under(r).as_deref(), under, "premise: {}", r.call);
+        }
+        let asked = |mine: MyCall| LogFilter {
+            my_call: Some(mine),
+            ..Default::default()
+        };
+        let made = |under: Option<&str>| -> Vec<&str> {
+            MADE_UNDER
+                .iter()
+                .filter(|(.., u)| *u == under)
+                .map(|(call, ..)| *call)
+                .collect()
+        };
+        for call in ["KD9TAW", "KD9TAW/P", "K9EVT", "W9ABC"] {
+            assert_eq!(
+                through(&db, &asked(MyCall::Call(call.into()))),
+                made(Some(call)),
+                "{call}"
+            );
+        }
+        assert_eq!(made(Some("KD9TAW")), ["K1A", "K1D"], "premise");
+        // Typed in a saved filter in lower case, it is the same call; part of one is not.
+        assert_eq!(
+            through(&db, &asked(MyCall::Call(" kd9taw/p ".into()))),
+            ["K1B"]
+        );
+        assert!(through(&db, &asked(MyCall::Call("KD9".into()))).is_empty());
+        assert_eq!(
+            through(&db, &asked(MyCall::NoneRecorded)),
+            ["K1E", "K1H", "K1I"]
+        );
+        assert!(!asked(MyCall::NoneRecorded).is_empty());
+        // With another field: AND.
+        assert_eq!(
+            through(
+                &db,
+                &LogFilter {
+                    from_unix: Some(rows[3].when_unix),
+                    ..asked(MyCall::Call("KD9TAW".into()))
+                }
+            ),
+            ["K1D"]
+        );
+    }
+
+    /// ★ The list the filter offers is every call the log was made under, once, with its contacts,
+    /// and how many record none; together they are the whole log. Bounded by dates it counts the
+    /// same calls' contacts between them, from inclusive and to exclusive.
+    #[test]
+    fn my_calls_are_every_call_in_the_log_and_add_up_to_it() {
+        let (rows, db) = made_under();
+        let all = reference::fold(&rows, MyCalls::new(None, None));
+        let listed: Vec<(&str, usize)> = all
+            .calls
+            .iter()
+            .map(|c| (c.label.as_str(), c.count))
+            .collect();
+        assert_eq!(
+            listed,
+            [("K9EVT", 2), ("KD9TAW", 2), ("KD9TAW/P", 1), ("W9ABC", 1)]
+        );
+        assert_eq!(all.none, 3);
+        assert_eq!(
+            all.calls.iter().map(|c| c.count).sum::<usize>() + all.none,
+            rows.len()
+        );
+        // Each count is what the filter shows.
+        for c in &all.calls {
+            let f = LogFilter {
+                my_call: Some(MyCall::Call(c.label.clone())),
+                ..Default::default()
+            };
+            assert_eq!(through(&db, &f).len(), c.count, "{}", c.label);
+        }
+        let some = reference::fold(
+            &rows,
+            MyCalls::new(Some(rows[2].when_unix), Some(rows[5].when_unix)),
+        );
+        let listed: Vec<(&str, usize)> = some
+            .calls
+            .iter()
+            .map(|c| (c.label.as_str(), c.count))
+            .collect();
+        assert_eq!(listed, [("K9EVT", 1), ("KD9TAW", 1)]);
+        assert_eq!(some.none, 1);
     }
 
     #[test]
@@ -1124,6 +1271,15 @@ mod tests {
                 SortKey::Operator,
                 Box::new(|r, i| r.operator = Some(["w1xyz", "K1ABC", "n2def"][i].into())),
             ),
+            (
+                // The call it was made under: the station call, else the operator.
+                SortKey::MyCall,
+                Box::new(|r, i| match i {
+                    0 => r.station_callsign = Some("w1xyz".into()),
+                    1 => r.station_callsign = Some("K1ABC".into()),
+                    _ => r.operator = Some("n2def".into()),
+                }),
+            ),
             (SortKey::Cqz, extra("CQZ", ["40", "9", "10"])),
             (SortKey::Ituz, extra("ITUZ", ["28", "8", "11"])),
             (SortKey::Cont, extra("CONT", ["na", "AS", "eu"])),
@@ -1192,7 +1348,7 @@ mod tests {
                 Box::new(|r, i| r.prop_mode = Some(["TR", "ES", "sat"][i].into())),
             ),
         ];
-        assert_eq!(cases.len(), 24, "every added column");
+        assert_eq!(cases.len(), 25, "every added column");
         for (key, set) in &cases {
             let db = three_and_an_empty(set.as_ref());
             assert_eq!(

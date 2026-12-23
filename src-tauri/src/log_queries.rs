@@ -59,7 +59,8 @@ use tempo_app::engine::{engine_lock, Engine};
 use tempo_app::logstore::{LogRows, StoreReads};
 use tempo_core::logbook::query::{
     self, AwardNeed, BandsInLog, CallSummary, EntityIndex, GridCount, GridCounts, LogFilter,
-    LogFold, LogQuery, LogStatCounter, LogStatCounts, LotwBacklog, OrderBuilder, WorkedGrids,
+    LogFold, LogQuery, LogStatCounter, LogStatCounts, LotwBacklog, MyCallCounts, MyCalls,
+    OrderBuilder, WorkedGrids,
 };
 use tempo_core::logbook::sqlite::{self, Narrow, Order, Scope, ENTITY_COLUMNS, ORDER_COLUMNS};
 use tempo_core::logbook::{QsoEdit, QsoRecord, RecordId, AWARD_EXTRAS};
@@ -93,6 +94,12 @@ const GRID_POINTS: Narrow = Narrow {
 /// The bands in the log (`bandsInLog`).
 const BANDS: Narrow = Narrow {
     columns: &["band"],
+    uploads: false,
+};
+
+/// The calls the log was made under (`myCalls`), between two dates or in all.
+const MY_CALLS: Narrow = Narrow {
+    columns: &["when_unix", "station_callsign", "operator"],
     uploads: false,
 };
 
@@ -160,6 +167,11 @@ pub enum LogQuestion {
         band: String,
     },
     BandsInLog {},
+    /// The calls the log was made under, with their counts; `from` inclusive, `to` exclusive.
+    MyCalls {
+        from_unix: Option<u64>,
+        to_unix: Option<u64>,
+    },
     Statistics {},
     LotwBacklog {},
     LogSize {},
@@ -365,6 +377,9 @@ struct Inner {
     grids: Tally<(), Vec<String>>,
     grid_points: Tally<String, Vec<GridCount>>,
     bands: Tally<(), Vec<String>>,
+    my_calls: Tally<(), MyCallCounts>,
+    /// The same between two dates: apart, so the export's dates do not drop the whole log's.
+    my_calls_between: Tally<(Option<u64>, Option<u64>), MyCallCounts>,
     backlog: Tally<(), LotwBacklog>,
     statistics: Tally<(), LogStatCounts>,
     /// The app's whole-log tallies, for the award fold the award-need filter reads — the one the
@@ -488,6 +503,25 @@ impl LogQueries {
                 Engine::log_index_rev,
                 (BANDS, &[]),
                 BandsInLog::default(),
+            )?),
+            LogQuestion::MyCalls {
+                from_unix: None,
+                to_unix: None,
+            } => json(&*self.fold(
+                engine,
+                &self.0.my_calls,
+                (),
+                Engine::log_index_rev,
+                (MY_CALLS, &[]),
+                MyCalls::new(None, None),
+            )?),
+            LogQuestion::MyCalls { from_unix, to_unix } => json(&*self.fold(
+                engine,
+                &self.0.my_calls_between,
+                (*from_unix, *to_unix),
+                Engine::log_index_rev,
+                (MY_CALLS, &[]),
+                MyCalls::new(*from_unix, *to_unix),
             )?),
             LogQuestion::Statistics {} => json(&*self.fold(
                 engine,

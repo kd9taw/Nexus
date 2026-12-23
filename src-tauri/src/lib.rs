@@ -112,6 +112,7 @@ mod lan_client;
 /// The Logbook's changes to one contact, addressed by id and the edit key of the version the
 /// caller holds (SPEC-2 v2 §3).
 mod log_by_id;
+mod log_copy;
 /// The log's folds and lookups — needs, awards, Journey, statistics, hunted parks, a station's
 /// last grid, upload health — read from the logbook store off the Engine lock (SPEC-2 v3 C14).
 mod log_folds;
@@ -5321,6 +5322,8 @@ fn data_dir_entries(from: &Path) -> Vec<PathBuf> {
         "fd-rules.meta.json",
         "tles.json",
         tempo_app::upload_start::FILE_NAME,
+        tempo_app::logcopy::CONFIG_NAME,
+        tempo_app::logcopy::STATE_NAME,
     ] {
         if from.join(name).is_file() {
             out.push(PathBuf::from(name));
@@ -5469,6 +5472,9 @@ struct DataFolderInfo {
     /// The folder the pointer names, when one is set — which may differ from `current` until the
     /// operator restarts. Null when no pointer is set.
     chosen: Option<String>,
+    /// Why this window may not change the station's choice ([`station_folder_locked`]): "profile",
+    /// "env", or null when it may.
+    locked: Option<&'static str>,
     /// Is there a log.adi in the folder in use?
     log_present: bool,
     /// C8 — the folder in use is CERTAINLY on network storage, where a database can be corrupted.
@@ -5719,6 +5725,37 @@ async fn stop_logging_to_home(
     .map_err(|e| e.to_string())?
 }
 
+/// Why this window may not change the station's folder: "profile" for one started with a profile
+/// of its own (`--profile EVENT-2026`), "env" where `NEXUS_DATA_DIR` names the folder for this
+/// launch. The choice is one file every window of the station reads at its next start, so only
+/// the station's own windows, the main one and the radio windows, may write it.
+fn station_folder_locked() -> Option<&'static str> {
+    if active_profile().is_some() && bound_radio_id().is_none() {
+        Some("profile")
+    } else if std::env::var_os("NEXUS_DATA_DIR").is_some_and(|d| !d.is_empty()) {
+        Some("env")
+    } else {
+        None
+    }
+}
+
+/// Refuse a change of the station's folder from a window [`station_folder_locked`] keeps from it.
+fn may_change_station_folder() -> Result<(), String> {
+    match station_folder_locked() {
+        None => Ok(()),
+        Some("profile") => Err(
+            "This window was started with a profile of its own. Change the folder in the main \
+             Nexus window."
+                .into(),
+        ),
+        Some(_) => Err(
+            "NEXUS_DATA_DIR is set for this launch, and it wins over this setting. Clear it to \
+             choose the folder here."
+                .into(),
+        ),
+    }
+}
+
 /// Read the data folder for Settings.
 #[tauri::command(async)]
 fn get_data_folder() -> DataFolderInfo {
@@ -5744,6 +5781,7 @@ fn get_data_folder() -> DataFolderInfo {
             "default"
         }
         .to_string(),
+        locked: station_folder_locked(),
         log_present: current.join("log.adi").is_file(),
         current: current.to_string_lossy().into_owned(),
         default: config_base().join("tempo").to_string_lossy().into_owned(),
@@ -5835,16 +5873,7 @@ async fn set_data_folder(
 ) -> Result<DataCopyReport, String> {
     let engine = Arc::clone(&state);
     tauri::async_runtime::spawn_blocking(move || {
-        if std::env::var_os("NEXUS_DATA_DIR")
-            .filter(|s| !s.is_empty())
-            .is_some()
-        {
-            return Err(
-                "NEXUS_DATA_DIR is set for this launch, and it wins over this setting. Clear it \
-                 to choose the folder here."
-                    .to_string(),
-            );
-        }
+        may_change_station_folder()?;
         let base = config_dir_for(None);
         let install = std::env::current_exe()
             .ok()
@@ -5869,6 +5898,7 @@ async fn set_data_folder(
 /// Go back to the default folder (clears the pointer). Applies at the next launch.
 #[tauri::command(async)]
 fn clear_data_folder() -> Result<(), String> {
+    may_change_station_folder()?;
     clear_data_dir_pointer_in(&config_dir_for(None))
 }
 
@@ -7235,7 +7265,14 @@ mod lotw_location_tests {
             for (what, file) in [
                 (
                     "a date range",
-                    x::export_logbook(&source, "adif", Some(day.0), Some(day.1), other_logger),
+                    x::export_logbook(
+                        &source,
+                        "adif",
+                        Some(day.0),
+                        Some(day.1),
+                        None,
+                        other_logger,
+                    ),
                 ),
                 (
                     "the selected rows",
@@ -7243,7 +7280,7 @@ mod lotw_location_tests {
                 ),
                 (
                     "the whole log",
-                    x::export_logbook(&source, "adif", None, None, other_logger),
+                    x::export_logbook(&source, "adif", None, None, None, other_logger),
                 ),
             ] {
                 let file = file.expect("exported").text;
@@ -8805,6 +8842,30 @@ mod data_folder_tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    /// The log's automatic copy goes on after a move: its choice and its record go with the log.
+    #[test]
+    fn the_log_copys_choice_moves_with_the_log() {
+        let root = scratch("logcopy");
+        let (base, current, target) = (root.join("base"), root.join("old"), root.join("new"));
+        station(&current);
+        let out = root.join("copies");
+        std::fs::create_dir_all(&out).expect("folder");
+        let places = tempo_app::logcopy::Places {
+            data: current.clone(),
+            refused: Vec::new(),
+        };
+        tempo_app::logcopy::set_folder(&places, &out).expect("taken");
+        std::fs::write(current.join(tempo_app::logcopy::STATE_NAME), "{}").expect("state");
+        apply_data_folder(&base, &current, &target, true, None, None, None).expect("copy");
+        assert_eq!(
+            tempo_app::logcopy::config(&target),
+            tempo_app::logcopy::config(&current)
+        );
+        assert!(tempo_app::logcopy::config(&target).expect("read").on);
+        assert!(target.join(tempo_app::logcopy::STATE_NAME).is_file());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     /// A LIVE logbook database, as the running app holds it: the connection stays open, so the
     /// contacts it committed are in `log.sqlite3-wal` and NOT yet in the main file — SQLite only
     /// folds them in at a checkpoint. Returns the connection (keep it alive for the whole move)
@@ -9122,6 +9183,110 @@ mod data_folder_tests {
             "the marker names the sync root, not the target"
         );
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    const WHO_MAY_CHOOSE: &str = "NEXUS_WHO_MAY_CHOOSE_CHILD";
+
+    /// The child half of the test below, in a process started as the case names: the station's
+    /// folder is already chosen, and this window tries to clear the choice and to change it.
+    fn who_may_choose_child(refused_as: Option<&str>) {
+        use tauri::Manager as _;
+        let base = config_dir_for(None);
+        let root = scratch("who-may-choose")
+            .canonicalize()
+            .expect("canonical scratch");
+        let (station_folder, other) = (root.join("station"), root.join("other"));
+        station(&station_folder);
+        station(&other);
+        write_data_dir_pointer_in(&base, &station_folder).expect("the station's choice");
+        let held = || std::fs::read(base.join(DATA_DIR_POINTER)).ok();
+        let chosen = held();
+        assert!(chosen.is_some(), "premise: the station chose a folder");
+
+        let (dir, engine) = super::durable_command_tests::engine_on_store("who-may-choose", 1);
+        let app = tauri::test::mock_app();
+        app.manage(engine);
+        let set = || {
+            tauri::async_runtime::block_on(set_data_folder(
+                app.state(),
+                other.to_string_lossy().into_owned(),
+                false,
+            ))
+            .map(|_| ())
+        };
+        let locked = get_data_folder().locked;
+        assert_eq!(locked, refused_as, "what Settings is told");
+        if refused_as.is_some() {
+            let why = clear_data_folder().expect_err("the clear is refused");
+            assert_eq!(
+                held(),
+                chosen,
+                "a refused clear leaves the station's choice"
+            );
+            // The change is made on a thread of its own, whose folders are not this test's
+            // (`test_dirs`), so what it answers is what can be read here.
+            assert_eq!(
+                set().expect_err("the change is refused"),
+                why,
+                "both name the same reason"
+            );
+        } else {
+            set().expect("this window may choose");
+            clear_data_folder().expect("and may go back to the default");
+            assert_eq!(held(), None);
+        }
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The station's folder is one choice for every window of the station, so a window that is not
+    /// one of the station's never changes it: a profile started by hand (`--profile EVENT-2026`)
+    /// used to clear it with "Use the default folder", and the main window then opened another log
+    /// at its next start. The same goes for any window started with `NEXUS_DATA_DIR`, which does
+    /// not use the choice at all. The main window and the radio windows, which work on the
+    /// station's log, still choose.
+    ///
+    /// The profile is read once per process, so each case runs in a child, as
+    /// `bound_radio_wiring_tests` does.
+    #[test]
+    fn only_a_window_of_the_station_changes_the_station_s_folder() {
+        if let Ok(refused_as) = std::env::var(WHO_MAY_CHOOSE) {
+            who_may_choose_child((!refused_as.is_empty()).then_some(refused_as.as_str()));
+            return;
+        }
+        for (profile, variable, refused_as) in [
+            (None, false, ""),
+            (Some("r1"), false, ""),
+            (Some("EVENT-2026"), false, "profile"),
+            (Some("radio"), false, "profile"),
+            (None, true, "env"),
+            (Some("r1"), true, "env"),
+            (Some("EVENT-2026"), true, "profile"),
+        ] {
+            let mut child = std::process::Command::new(std::env::current_exe().expect("test exe"));
+            child
+                .args([
+                    "--exact",
+                    "data_folder_tests::only_a_window_of_the_station_changes_the_station_s_folder",
+                    "--nocapture",
+                ])
+                .env(WHO_MAY_CHOOSE, refused_as)
+                .env_remove("NEXUS_PROFILE")
+                .env_remove("NEXUS_DATA_DIR");
+            if let Some(p) = profile {
+                child.env("NEXUS_PROFILE", p);
+            }
+            if variable {
+                child.env("NEXUS_DATA_DIR", scratch("who-may-choose-variable"));
+            }
+            let out = child.output().expect("re-run this test binary");
+            let stdout = String::from_utf8_lossy(&out.stdout);
+            assert!(
+                out.status.success() && stdout.contains("1 passed"),
+                "profile {profile:?}, variable {variable}: {stdout}\n{}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+        }
     }
 }
 
@@ -25317,6 +25482,9 @@ fn export_log(state: State<'_, SharedEngine>, format: String) -> Result<String, 
 /// malformed date is an ERROR, never silently ignored: dropping a bound would ship a
 /// full log the operator believes is filtered.
 ///
+/// `made_as` (#679): only the contacts in that range made under one call, or that record none.
+/// Absent is every one of them.
+///
 /// `other_logger` (#600): the ADIF is for another logging program — standard fields only, none of
 /// Nexus's own. Absent or false is the full file that loads back into Nexus, as before.
 ///
@@ -25329,14 +25497,22 @@ async fn export_general_log(
     format: String,
     from: Option<String>,
     to: Option<String>,
+    made_as: Option<tempo_core::logbook::query::MyCall>,
     other_logger: Option<bool>,
 ) -> Result<tempo_app::dto::LogExportDto, String> {
     let (from_unix, to_unix) = tempo_app::logexport::day_range(from.as_deref(), to.as_deref())?;
     let other_logger = other_logger.unwrap_or(false);
     let source = tempo_app::logexport::Source::of(&engine_lock(&state));
     log_folds::off_the_runtime(move || {
-        tempo_app::logexport::export_logbook(&source, &format, from_unix, to_unix, other_logger)
-            .map(Into::into)
+        tempo_app::logexport::export_logbook(
+            &source,
+            &format,
+            from_unix,
+            to_unix,
+            made_as,
+            other_logger,
+        )
+        .map(Into::into)
     })
     .await
 }
@@ -26480,6 +26656,48 @@ mod live_key_hold_tests {
             ELSEWHERE,
             "the save landed"
         );
+    }
+
+    /// The Save of a Drive lowered in Settings lowers every remembered FT level of the radio in use;
+    /// the slider's own call lowers no other band's.
+    #[test]
+    fn the_drive_command_lowers_every_band_only_at_the_save_of_a_lower_drive() {
+        let engine = station();
+        let level_on_20m = || {
+            let eng = engine_lock(&engine);
+            let s = eng.settings();
+            let radio = s.radios.iter().find(|r| r.id == s.active_radio).unwrap();
+            radio.ft_drive_for("20m", "FT8")
+        };
+        {
+            let mut eng = engine_lock(&engine);
+            let mut s = eng.settings().clone();
+            s.band = "40m".into();
+            for r in &mut s.radios {
+                r.remember_ft_drive("20m", "FT8", 0.5);
+            }
+            eng.apply_replacement_settings(s);
+        }
+        assert_eq!(level_on_20m(), Some(0.5), "premise");
+        let settings = |v: serde_json::Value| Some(serde_json::from_value::<DriveForm>(v).unwrap());
+        set_tx_level_in(&engine, 0.2, None).expect("set");
+        assert_eq!(level_on_20m(), Some(0.5), "a cockpit's slider");
+        let radio = engine_lock(&engine).settings().active_radio;
+        // Raised in Settings, then lowered there: what the page sends.
+        for (form, level, want) in [("a", 0.3, 0.5), ("b", 0.1, 0.1)] {
+            let moved = settings(serde_json::json!({ "form": form, "first": true }));
+            set_tx_level_in(&engine, level, moved).expect("set");
+            assert_eq!(level_on_20m(), Some(0.5), "{form}: the slider");
+            let saved = settings(serde_json::json!({ "form": form, "savedRadio": radio }));
+            set_tx_level_in(&engine, level, saved).expect("set");
+            assert_eq!(level_on_20m(), Some(want), "{form}: the Save");
+        }
+        // A move that does not say it is its form's first, from a form this station never heard.
+        for (level, saved) in [(0.05, None), (0.06, Some(radio))] {
+            let form = settings(serde_json::json!({ "form": "c", "savedRadio": saved }));
+            set_tx_level_in(&engine, level, form).expect("set");
+        }
+        assert_eq!(level_on_20m(), Some(0.06), "not known counts as lowered");
     }
 
     /// ⛔ A radio edit that moves its Icom network address holds the radio's password: it does not
@@ -33543,11 +33761,52 @@ fn set_msk144_ftol(state: State<'_, SharedEngine>, hz: u32) -> Result<AppSnapsho
     Ok(eng.snapshot())
 }
 
-/// Set the TX audio drive level (0.0-1.0).
+/// The Settings form behind a drive level, where one is.
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DriveForm {
+    /// Its name: a new one each time it loads or is saved.
+    form: String,
+    /// Whether this is the slider's first move under that name. Left out, it is not.
+    #[serde(default)]
+    first: bool,
+    /// The Save, and the radio it is of. Left out while the slider moves.
+    #[serde(default)]
+    saved_radio: Option<u32>,
+}
+
+/// Set the TX audio drive level (0.0-1.0). `settings` says that the Drive slider in Settings moved,
+/// or that its form was saved with the slider left at `level`: a Save only ever lowers, and whether
+/// it does is the engine's to say ([`Engine::save_drive_edit`]).
 #[tauri::command(async)]
-fn set_tx_level(state: State<'_, SharedEngine>, level: f32) -> Result<AppSnapshot, String> {
-    let mut eng = engine_lock(&state);
-    eng.set_tx_level(level);
+fn set_tx_level(
+    state: State<'_, SharedEngine>,
+    level: f32,
+    settings: Option<DriveForm>,
+) -> Result<AppSnapshot, String> {
+    set_tx_level_in(&state, level, settings)
+}
+
+/// [`set_tx_level`] on the engine itself.
+fn set_tx_level_in(
+    state: &SharedEngine,
+    level: f32,
+    settings: Option<DriveForm>,
+) -> Result<AppSnapshot, String> {
+    let mut eng = engine_lock(state);
+    match settings {
+        None => eng.set_tx_level(level),
+        Some(DriveForm {
+            form,
+            first,
+            saved_radio: None,
+        }) => eng.set_tx_level_in_settings(level, &form, first),
+        Some(DriveForm {
+            form,
+            saved_radio: Some(radio),
+            ..
+        }) => eng.save_drive_edit(level, &form, radio),
+    }
     persist_settings(eng.settings().clone(), |e| {
         eprintln!("tempo: set_tx_level save failed: {e}")
     });
@@ -59359,6 +59618,11 @@ fn quit_cleanup(app_handle: &tauri::AppHandle) {
         )
     };
     times.logbook = step.elapsed();
+    // The log's automatic copy, if one is due: from the log just saved, and bounded, so a folder on
+    // a share that is away cannot hold the exit.
+    let step = std::time::Instant::now();
+    log_copy::at_exit(app_handle.state::<SharedEngine>().inner());
+    times.log_copy = step.elapsed();
     // LAST: a clean exit is itself diagnostic — its absence in the file says the process
     // died rather than quit. Bounded wait; a wedged writer can never hold up an exit. The line
     // must keep starting `clean shutdown`: the problem report's last-run check looks for it.
@@ -59382,9 +59646,11 @@ struct QuitTimes {
     settings: std::time::Duration,
     logbook: std::time::Duration,
     logbook_steps: LogbookTimes,
+    /// The log's automatic copy, when one was due.
+    log_copy: std::time::Duration,
 }
 
-/// An Engine lock wait shorter than this is not worth a word in the quit's line.
+/// An Engine lock wait, or a log copy, shorter than this is not worth a word in the quit's line.
 const QUIT_LOCK_WAIT_WORTH_NAMING: std::time::Duration = std::time::Duration::from_millis(100);
 
 /// The quit's last line: `clean shutdown (quit 1840 ms: radio 1620 ms, …)`.
@@ -59411,10 +59677,15 @@ fn clean_shutdown_line(total: std::time::Duration, t: &QuitTimes) -> String {
     } else {
         String::new()
     };
+    let copy = if t.log_copy >= QUIT_LOCK_WAIT_WORTH_NAMING {
+        format!(", log copy {} ms", ms(t.log_copy))
+    } else {
+        String::new()
+    };
     format!(
         "clean shutdown (quit {} ms: geometry {} ms, radio {} ms, intake {} ms, js8 {} ms, \
          decode logs {} ms{decode_lock}, settings {} ms, logbook {} ms [shared log {} ms{}, \
-         store {} ms{journals}])",
+         store {} ms{journals}]{copy})",
         ms(total),
         ms(t.geometry),
         ms(t.radio),
@@ -59465,6 +59736,7 @@ mod quit_timing_tests {
                 store: Duration::from_millis(170),
                 journals: Some(Duration::from_millis(9)),
             },
+            log_copy: Duration::ZERO,
         }
     }
 
@@ -59519,6 +59791,13 @@ mod quit_timing_tests {
         );
         let quiet = clean_shutdown_line(Duration::from_millis(3000), &times());
         assert!(!quiet.contains("engine lock"), "{quiet}");
+        assert!(!quiet.contains("log copy"), "{quiet}");
+        t.log_copy = Duration::from_millis(900);
+        let copied = clean_shutdown_line(Duration::from_millis(3000), &t);
+        assert!(
+            copied.ends_with("store 170 ms], log copy 900 ms)"),
+            "{copied}"
+        );
     }
 
     /// ⭐ A radio loop that never confirms its unkey is named when the wait expires; one that does,
@@ -61130,6 +61409,11 @@ fn start_on_the_logbook(
         );
     }
     start_shared_log_lane(&engine);
+    // The log's automatic copy, when the operator keeps one (#700): after the attach, so it is the
+    // log it copies, and not in client mode, which keeps no log of its own.
+    if client_mode::requested().is_none() {
+        log_copy::log_open(&engine);
+    }
 
     // Parsec presence mode — reads Parsec's log off the engine lock and passes only a verdict in.
     // A no-op off Windows, and idle until the operator switches the mode on.
@@ -61169,6 +61453,9 @@ fn start_on_the_logbook(
         let sync_engine = engine.clone();
         std::thread::spawn(move || loop {
             std::thread::sleep(std::time::Duration::from_secs(300));
+            // Nothing to do with QRZ: this thread's tick is where a window learns that another one
+            // on its data folder turned the log's automatic copy on.
+            log_copy::look_out(&sync_engine);
             // On a Client of a shared station log the sync is Home's: its confirmations reach
             // this computer on Home's feed.
             let (on, hours, last) = {
@@ -62766,6 +63053,10 @@ pub(crate) fn app_commands() -> Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + 
         set_data_folder,
         clear_data_folder,
         pick_data_folder,
+        log_copy::get_log_copy,
+        log_copy::set_log_copy,
+        log_copy::pick_log_copy_folder,
+        log_copy::log_copy_now,
         reveal_all_txt,
         open_qrz_page,
         set_title_bar_theme,

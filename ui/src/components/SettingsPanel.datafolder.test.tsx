@@ -54,6 +54,7 @@ const FOLDER = {
   default: '/home/op/.config/tempo',
   source: 'default',
   chosen: null,
+  locked: null,
   logPresent: true,
   // Stated rather than left off. These are the values under test below, and a fixture that simply
   // omitted them would make `undefined` the "no warning" case — the warning tests would then pass
@@ -139,6 +140,23 @@ describe('#289 the data & log folder control', () => {
     // The copy reports what it carried and verified, not a bare "done".
     expect(await screen.findByText(EN['settings.dataFolder.copied']
       .replace('{{files}}', '3').replace('{{bytes}}', '42'))).toBeTruthy()
+  })
+
+  // One folder for every window of the station: a window started with a profile of its own used to
+  // offer the same buttons, and "Use the default folder" there cleared the main window's choice.
+  it.each([
+    ['profile', 'chosen', 'settings.dataFolder.locked.profile'],
+    ['env', 'env', 'settings.dataFolder.source.env'],
+  ] as const)('a window that may not change the folder says why once and offers no button (%s)', async (locked, source, why) => {
+    api.get('getDataFolder').mockImplementation(() => Promise.resolve({ ...FOLDER, source, locked }))
+    renderPanel()
+    // The controls are drawn until the folder is known, then replaced by the reason.
+    await waitFor(() => expect(screen.getAllByText(EN[why])).toHaveLength(1))
+    expect(screen.getByText(FOLDER.current)).toBeTruthy()
+    for (const key of ['use', 'copy', 'reset', 'browse'] as const) {
+      expect(screen.queryByRole('button', { name: EN[`settings.dataFolder.${key}`] }), key).toBeNull()
+    }
+    expect(screen.queryByLabelText(EN['settings.dataFolder.path.label'])).toBeNull()
   })
 
   // #289 follow-up — the operator's report was "there is no windows explorer popup to select a

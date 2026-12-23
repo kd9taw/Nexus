@@ -299,6 +299,8 @@ function respond(cmd: string, args?: Record<string, unknown>): unknown {
   }
   if (cmd === 'aprs_auto_arm') return true
   if (cmd === 'get_aprs_tx_notice') return null
+  // The POTA/SOTA board reads a list of spots; without one it crashes and draws nothing.
+  if (cmd === 'get_ota_spots') return []
   if (cmd === 'get_awards') return { achievements: [] }
   if (cmd === 'get_journey') return { firsts: [], feats: [], ladders: [] }
   if (cmd === 'app_version') return '0.0.0-test'
@@ -909,6 +911,8 @@ const ESC_SCREENS: EscScreen[] = [
   { view: 'sats', area: 'dx', drawn: () => shown('.sats-lead'), esc: ['halt_tx'] },
   // Connect draws no top bar, so no Stop TX of its own: App's halt is its stop. It is on boards: its free frame.
   { view: 'connect', area: 'dx', drawn: () => shown('.conditions-screen main.board-frame'), esc: ['halt_tx'] },
+  // The POTA/SOTA board can stay on show while the radio is worked from it. Its Stop TX is the second row's.
+  { view: 'pota', area: 'dx', drawn: () => shown('.pota-view'), esc: ['halt_tx'] },
 ]
 
 /** The window's title on `view`: its label, but Conditions' title still says "(formerly Connect)". */

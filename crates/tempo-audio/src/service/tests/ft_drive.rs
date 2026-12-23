@@ -259,3 +259,50 @@ fn a_key_only_the_loop_holds_keeps_the_drive() {
         s.backend.tx_level_calls
     );
 }
+
+/// A BAND NEVER ADJUSTED COMES BACK AT ITS OWN LEVEL, ON THE AUDIO TOO (#493). 20 m at 0.30 with the
+/// slider never moved, 40 m set to 0.60, and back: the loop hands 0.30 to the audio on 20 m. The
+/// landing on 40 m is made during an over and changes nothing in it.
+#[test]
+fn a_band_landed_on_and_never_adjusted_comes_back_at_its_own_level() {
+    let mut s = Station::with(
+        |st| {
+            st.tx_level = 0.30;
+            st.radios[0].tx_level = 0.30;
+        },
+        |e| {
+            e.set_frequency(14.074, "20m", "USB");
+            e.start_cq(None).expect("Call CQ");
+            let _ = e.take_immediate_tx();
+        },
+    );
+    while s.t <= s.slot + 300.0 {
+        s.tick();
+    }
+    assert_eq!(s.keys(), 1, "premise: the slot boundary keyed the over");
+    s.engine.lock().unwrap().set_frequency(7.074, "40m", "USB");
+    while s.state.tx_until_ms.is_some() || s.on_air.load(Ordering::SeqCst) {
+        s.tick();
+        assert!(s.t <= s.slot + 20_000.0, "the over never ended");
+    }
+    s.tick();
+    assert!((s.drive() - 0.30).abs() < 1e-6, "landing changes no drive");
+    assert!(
+        s.backend
+            .tx_level_calls
+            .iter()
+            .all(|l| (l - 0.30).abs() < 1e-6),
+        "the audio saw another level: {:?}",
+        s.backend.tx_level_calls
+    );
+    s.engine.lock().unwrap().set_tx_level(0.60);
+    s.tick();
+    s.engine.lock().unwrap().set_frequency(14.074, "20m", "USB");
+    s.tick();
+    assert!((s.drive() - 0.30).abs() < 1e-6, "20 m's own drive");
+    assert_eq!(
+        s.backend.tx_level_calls.last(),
+        Some(&0.30),
+        "20 m's own drive reached the audio"
+    );
+}

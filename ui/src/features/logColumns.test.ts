@@ -325,6 +325,8 @@ describe('the values the added columns print', () => {
       LOG_COLUMNS.filter((c) => !c.base && !c.more && c.group !== 'uploads').map((c) => [c.id, addedColumnText(q, c.id)]),
     )
     expect(got).toEqual({
+      // It names neither a station call nor an operator.
+      myCall: null,
       grid: 'JO31',
       iota: 'EU-005',
       county: 'MA,MIDDLESEX',

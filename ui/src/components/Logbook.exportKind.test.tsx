@@ -100,7 +100,7 @@ describe('the ADIF export offers a file for another logging program', () => {
     fireEvent.change(kindPicker(), { target: { value: 'otherLogger' } })
     fireEvent.click(adifButton())
     await waitFor(() => expect(api.exportGeneralLog).toHaveBeenCalledTimes(1))
-    expect(vi.mocked(api.exportGeneralLog).mock.calls[0]).toEqual(['adif', '', '', true])
+    expect(vi.mocked(api.exportGeneralLog).mock.calls[0]).toEqual(['adif', '', '', true, undefined])
     await waitFor(() => expect(api.saveTextToDownloads).toHaveBeenCalled())
   })
 
@@ -122,6 +122,6 @@ describe('the ADIF export offers a file for another logging program', () => {
     fireEvent.change(kindPicker(), { target: { value: 'otherLogger' } })
     fireEvent.click(screen.getByRole('button', { name: 'Export CSV' }))
     await waitFor(() => expect(api.exportGeneralLog).toHaveBeenCalledTimes(1))
-    expect(vi.mocked(api.exportGeneralLog).mock.calls[0]).toEqual(['csv', '', ''])
+    expect(vi.mocked(api.exportGeneralLog).mock.calls[0]).toEqual(['csv', '', '', false, undefined])
   })
 })

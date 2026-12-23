@@ -34,10 +34,23 @@ export type AwardNeed = 'dxcc' | 'was' | 'waz' | 'vucc' | 'ffma'
 /** The path a contact took, as the Path column grades it: the long path, or across the polar cap. */
 export type PathFilter = 'long' | 'polar'
 
+/** The call your side of a contact was made under (`myCallOf`), or the contacts that record none. */
+export type MyCall = { call: string } | 'noneRecorded'
+
+/** `m` as a picker's option value and in a cached order's name; '' for no choice. */
+export const myCallValue = (m: MyCall | undefined): string =>
+  m === undefined ? '' : m === 'noneRecorded' ? 'none' : `call:${m.call}`
+
+/** The choice an option value names. */
+export const myCallFrom = (value: string): MyCall | undefined =>
+  value === 'none' ? 'noneRecorded' : value.startsWith('call:') ? { call: value.slice(5) } : undefined
+
 /** The Logbook's field filters. Every field is optional and they combine with AND. */
 export interface LogFilter {
   /** A call prefix (`K1`), or a pattern with `*` and `?` (`K?ABC`, or `*` then `/P` for a portable). */
   call?: string
+  /** Only the contacts made under this call of yours, whole: `KD9TAW` is not `KD9TAW/P`. */
+  myCall?: MyCall
   band?: string
   mode?: string
   /** UTC instants, seconds: from inclusive, to exclusive. */
@@ -106,6 +119,11 @@ export function cleanFilter(raw: unknown): LogFilter {
     delete out.continent
   }
   if (out.continent) out.continent = out.continent.toUpperCase()
+  if (r.myCall === 'noneRecorded') out.myCall = r.myCall
+  else if (r.myCall && typeof r.myCall === 'object') {
+    const { call } = r.myCall as { call?: unknown }
+    if (typeof call === 'string' && call.trim()) out.myCall = { call: call.trim().toUpperCase() }
+  }
   if (isWhole(r.fromUnix, 0, Number.MAX_SAFE_INTEGER)) out.fromUnix = r.fromUnix
   if (isWhole(r.toUnix, 0, Number.MAX_SAFE_INTEGER)) out.toUnix = r.toUnix
   if (isWhole(r.cqZone, 1, 40)) out.cqZone = r.cqZone
@@ -150,6 +168,8 @@ export function filterKey(f: LogFilter | undefined): string {
     if (k === 'qsl') {
       const q = c.qsl as Record<string, string>
       parts.push(`qsl=${Object.keys(q).sort().map((s) => `${s}:${q[s]}`).join(',')}`)
+    } else if (k === 'myCall') {
+      parts.push(`myCall=${myCallValue(c.myCall)}`)
     } else {
       parts.push(`${k}=${String((c as Record<string, unknown>)[k])}`)
     }

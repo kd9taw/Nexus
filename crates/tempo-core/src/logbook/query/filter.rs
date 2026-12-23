@@ -25,6 +25,7 @@
 //! SQL's.
 
 use super::{js_lower, js_trim, QsoRecord};
+use crate::logbook::worked_under;
 use serde::{Deserialize, Serialize};
 
 /// What one QSL service holds for a contact.
@@ -101,6 +102,35 @@ pub enum PathFilter {
     Polar,
 }
 
+/// The call YOUR side of a contact was made under ([`worked_under`]): the station call it records,
+/// else its operator, as written. What the My call filter and the export's "made as" ask for. A
+/// contact that records neither is found as that and nothing else: no call is ever guessed for it
+/// from the settings of today.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MyCall {
+    /// This call and no other: `KD9TAW` is not `KD9TAW/P`.
+    Call(String),
+    /// Neither a station call nor an operator is recorded.
+    NoneRecorded,
+}
+
+impl MyCall {
+    /// The call asked for, as [`worked_under`] spells one; `None` for no call recorded, which is
+    /// also what a blank call asks for.
+    pub(crate) fn call(&self) -> Option<String> {
+        match self {
+            MyCall::Call(c) => Some(c.trim().to_ascii_uppercase()).filter(|c| !c.is_empty()),
+            MyCall::NoneRecorded => None,
+        }
+    }
+
+    /// Whether `r` was made under it.
+    pub fn holds(&self, r: &QsoRecord) -> bool {
+        worked_under(r) == self.call()
+    }
+}
+
 /// The Logbook's field filters. An empty field filters nothing; the fields set combine with AND.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -108,6 +138,9 @@ pub struct LogFilter {
     /// A call prefix (`K1`), or with `*` / `?` a pattern for the whole call (`*/P`, `K?ABC`).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub call: String,
+    /// The call the contact was made under, or none recorded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub my_call: Option<MyCall>,
     /// A band label (`20m`): the row's band slot, its frequency's band where its own label names
     /// none (`band_key`).
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -178,6 +211,7 @@ impl LogFilter {
     pub fn is_empty(&self) -> bool {
         let LogFilter {
             call,
+            my_call,
             band,
             mode,
             from_unix,
@@ -204,6 +238,7 @@ impl LogFilter {
         ]
         .iter()
         .all(|s| field(s).is_empty())
+            && my_call.is_none()
             && from_unix.is_none()
             && to_unix.is_none()
             && cq_zone.is_none()

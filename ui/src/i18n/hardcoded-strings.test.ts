@@ -119,6 +119,8 @@ const MIGRATED = [
   'components/SettingsWeakSignalTab.tsx',
   'components/SettingsRemoteTab.tsx',
   'components/StationProfiles.tsx',
+  // Settings ▸ Logbook ▸ Automatic log copy: born migrated.
+  'components/SettingsLogCopy.tsx',
   // A profile's display name, apart from the editor so a panel that names a profile does not import the editor.
   'components/stationProfileName.ts',
   // Settings ▸ Appearance ▸ Colours (2026-09-26) — born migrated: the section's rows, and the role

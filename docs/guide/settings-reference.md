@@ -713,6 +713,30 @@ that radio's own levels: moving them changes nothing on the radio in use,
 **Save** stores them on the radio you are editing, and it uses them once it
 becomes the active radio.
 
+Nexus remembers a **Drive** for each band and mode on the FT8 / FT4 screen, for each
+radio. When you lower a radio's Drive here and press **Save**, every one of that
+radio's remembered levels above the new number comes down to it, the ones you set
+yourself included. Levels at or below it stay, and other radios are not touched.
+Raising Drive again does not bring the old levels back: bands you had tuned
+higher need setting again on the FT screen.
+
+The slider works at once on the radio in use, but the other bands come down only
+when you press **Save**. Nexus then compares the number you save with the Drive the
+radio had before you moved the slider. If the band, mode or screen changed, or
+another slider moved the Drive, before you moved this one again, the Drive at that
+moment counts too, and the higher one is used. So a Drive turned far down and then
+nudged up a little still counts as lowered, also when you closed Settings without
+**Save** in between.
+
+Where Nexus cannot be sure you only raised the Drive (the band, mode or screen
+changed or another Drive slider moved before **Save**, a second Settings window, or a
+slider move that did not reach the radio), it takes the lower power: every level
+above the number you save comes down. So raise the Drive and press **Save** before you
+change band if you want the other bands left as they are.
+
+Only **Save** lowers the other bands: a Drive you turned down and did not save before
+closing Nexus is forgotten.
+
 ### Receive audio on this computer
 
 This plays the audio your radio is RECEIVING out of a device on this computer — headphones
@@ -2161,6 +2185,21 @@ delete, import and purge messages can put it back exactly as it was. This sets
 how long, 90 days by default. After that the copy is removed, a little at a time
 in the background, when Nexus starts. The old and new values of every edit are
 kept for good whatever this says; `0` keeps deleted contacts for good too.
+
+### Automatic log copy
+
+**Keep a copy of the log in a folder** — off by default. Nexus keeps your whole log as one
+ADIF file in the folder you choose. Pick a folder that Google Drive, OneDrive, Dropbox or a
+NAS already syncs and the copy is there too; Nexus itself signs in to nothing. How it works,
+and how to load a copy back, is in [Logbook](logbook-qsl.md#keep-a-copy-in-a-synced-folder).
+
+- **Choose folder…** — picks the folder and makes the first copy. Only at the station's own
+  computer, never through Remote. Nexus's own data folder is refused.
+- **Copy now** — makes a copy at once.
+- The line under the buttons says when the last good copy was made, how many contacts it
+  holds and its file name. If the newest copy failed, a second line says why. More lines
+  appear if the logbook refused contacts that are therefore not in the copy, or if the
+  earlier copy was missing from the folder.
 
 ### Callbook lookups
 
@@ -3614,6 +3653,12 @@ live in one folder. By default that is `%APPDATA%\tempo` on Windows and
   the new folder from then on. **Nothing is moved or deleted**: your old folder is
   left exactly as it was, so a bad copy costs you nothing.
 - **Use the default folder** — forget the choice and go back to the default.
+
+The folder belongs to the station, not to one window: the main window and the windows of your
+other radios can all change it. A window you started with a profile of its own (`--profile` or
+`NEXUS_PROFILE`) uses the same folder but cannot change it. It says so and shows no buttons;
+change the folder in the main Nexus window. While `NEXUS_DATA_DIR` is set there are no buttons
+either.
 
 A change takes effect the next time Nexus starts, and never half-way through a
 session — the logbook is opened once at launch.

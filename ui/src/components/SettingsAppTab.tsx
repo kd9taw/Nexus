@@ -429,6 +429,13 @@ export function SettingsThisComputer({
                       ? t('settings.dataFolder.source.chosen')
                       : t('settings.dataFolder.source.default')}
                 </span>
+                {/* One choice for every window of the station, so a window with a profile of its own
+                    reads it and cannot change it. NEXUS_DATA_DIR says so on the line above. */}
+                {dataFolder?.locked === 'profile' && (
+                  <span className="settings-hint" role="status">
+                    {t('settings.dataFolder.locked.profile')}
+                  </span>
+                )}
                 {dataFolder?.chosen && dataFolder.chosen !== dataFolder.current && (
                   <span className="settings-hint" role="status">
                     {t('settings.dataFolder.pending', { path: dataFolder.chosen })}
@@ -449,71 +456,73 @@ export function SettingsThisComputer({
                   </span>
                 )}
               </div>
-              <div className="settings-field">
-                <span className="settings-label">{t('settings.dataFolder.path.label')}</span>
-                <div className="settings-input-row">
-                  <input
-                    className="settings-input"
-                    value={dataFolderPath}
-                    onChange={(e) => setDataFolderPath(e.target.value)}
-                    placeholder={dataFolder?.default ?? ''}
-                    aria-label={t('settings.dataFolder.path.label')}
-                    spellCheck={false}
-                    autoComplete="off"
-                  />
-                  {/* Desktop only: the picker is an OS dialog, so there is nothing to open in a
-                      browser. Hidden rather than disabled — a dead button reads as a fault, and
-                      the field beside it still takes a typed path. */}
-                  {isTauri() && (
+              {!dataFolder?.locked && (
+                <div className="settings-field">
+                  <span className="settings-label">{t('settings.dataFolder.path.label')}</span>
+                  <div className="settings-input-row">
+                    <input
+                      className="settings-input"
+                      value={dataFolderPath}
+                      onChange={(e) => setDataFolderPath(e.target.value)}
+                      placeholder={dataFolder?.default ?? ''}
+                      aria-label={t('settings.dataFolder.path.label')}
+                      spellCheck={false}
+                      autoComplete="off"
+                    />
+                    {/* Desktop only: the picker is an OS dialog, so there is nothing to open in a
+                        browser. Hidden rather than disabled — a dead button reads as a fault, and
+                        the field beside it still takes a typed path. */}
+                    {isTauri() && (
+                      <button
+                        type="button"
+                        className="settings-linkbtn"
+                        onClick={() => void browseDataFolder()}
+                        title={t('settings.dataFolder.browse.title')}
+                      >
+                        {t('settings.dataFolder.browse')}
+                      </button>
+                    )}
+                  </div>
+                  <div className="rig-share-row">
                     <button
                       type="button"
                       className="settings-linkbtn"
-                      onClick={() => void browseDataFolder()}
-                      title={t('settings.dataFolder.browse.title')}
+                      disabled={!dataFolderPath.trim()}
+                      onClick={() => void chooseDataFolder(false)}
+                      title={t('settings.dataFolder.use.title')}
                     >
-                      {t('settings.dataFolder.browse')}
+                      {t('settings.dataFolder.use')}
                     </button>
+                    <button
+                      type="button"
+                      className="settings-linkbtn"
+                      disabled={!dataFolderPath.trim()}
+                      onClick={() => void chooseDataFolder(true)}
+                      title={t('settings.dataFolder.copy.title')}
+                    >
+                      {t('settings.dataFolder.copy')}
+                    </button>
+                    <button
+                      type="button"
+                      className="settings-linkbtn"
+                      onClick={() =>
+                        void withErrorToast(async () => {
+                          await clearDataFolder()
+                          setDataFolderNote(t('settings.dataFolder.chosen'))
+                          setDataFolderInfo(await getDataFolder())
+                        }, t('settings.dataFolder.failed'))
+                      }
+                      title={t('settings.dataFolder.reset.title')}
+                    >
+                      {t('settings.dataFolder.reset')}
+                    </button>
+                  </div>
+                  <span className="settings-hint">{t('settings.dataFolder.restart')}</span>
+                  {dataFolderNote && (
+                    <span className="settings-hint" role="status">{dataFolderNote}</span>
                   )}
                 </div>
-                <div className="rig-share-row">
-                  <button
-                    type="button"
-                    className="settings-linkbtn"
-                    disabled={!dataFolderPath.trim()}
-                    onClick={() => void chooseDataFolder(false)}
-                    title={t('settings.dataFolder.use.title')}
-                  >
-                    {t('settings.dataFolder.use')}
-                  </button>
-                  <button
-                    type="button"
-                    className="settings-linkbtn"
-                    disabled={!dataFolderPath.trim()}
-                    onClick={() => void chooseDataFolder(true)}
-                    title={t('settings.dataFolder.copy.title')}
-                  >
-                    {t('settings.dataFolder.copy')}
-                  </button>
-                  <button
-                    type="button"
-                    className="settings-linkbtn"
-                    onClick={() =>
-                      void withErrorToast(async () => {
-                        await clearDataFolder()
-                        setDataFolderNote(t('settings.dataFolder.chosen'))
-                        setDataFolderInfo(await getDataFolder())
-                      }, t('settings.dataFolder.failed'))
-                    }
-                    title={t('settings.dataFolder.reset.title')}
-                  >
-                    {t('settings.dataFolder.reset')}
-                  </button>
-                </div>
-                <span className="settings-hint">{t('settings.dataFolder.restart')}</span>
-                {dataFolderNote && (
-                  <span className="settings-hint" role="status">{dataFolderNote}</span>
-                )}
-              </div>
+              )}
             </fieldset>
             <fieldset className="settings-section" id="settings-shared-log" {...fold('shared-log')}>
               <legend>{t('settings.sharedLog.legend')}</legend>

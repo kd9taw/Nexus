@@ -73,6 +73,8 @@ export const QUESTIONS: LogQuestion[] = [
   { kind: 'gridPoints', band: '20m' },
   { kind: 'gridPoints', band: '2m' },
   { kind: 'bandsInLog' },
+  { kind: 'myCalls' },
+  { kind: 'myCalls', fromUnix: 1_700_000_000, toUnix: 1_720_000_000 },
   { kind: 'statistics' },
   { kind: 'lotwBacklog' },
   { kind: 'rowsAt', indices: [0, 9, 23, 24, -1] },

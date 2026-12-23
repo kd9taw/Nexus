@@ -52,6 +52,7 @@ export const TX_CALLS_REVIEWED: ReadonlyArray<[name: string, why: string]> = [
   // Found by reading every export of the api module against what it does on the air (the rule above reads
   // names, and these names carry none of its words).
   ['setRfPower', 'sets the transmit power'],
+  ['saveDriveEdit', 'lowers the transmit audio drive when Settings is saved'],
   ['setRigFunc', 'switches a rig function, VOX and the speech processor among them'],
   ['setCompLevel', 'sets the speech processor on the transmit audio'],
   ['setBothOffsets', 'moves the transmit audio offset with the receive one'],

@@ -1297,8 +1297,9 @@ export function CwCockpit({
   // shown unconfirmed in the strip and committed like a typed call before a send: the F-keys send
   // it unless it is corrected first. Untouched, it follows a better guess. A station worked, a
   // spot handoff or a chip pick replaces it at once, so it is never an edit (`hisCallEditing`),
-  // which would hold the field against them. Once a call is typed in either box the guess stays
-  // out until the strip is cleared for the next contact (logged, or its ✕). The calls of the
+  // which would hold the field against them. Once a call is typed in either box, or Start is pressed
+  // on the guess (the strip reports it as it does a typed call), the guess stays out until the strip
+  // is cleared for the next contact (logged, or its ✕). The calls of the
   // contact cleared, the one in the field and the decoder's guess then, most often both the
   // station just logged, are not offered again, nor taken back when the call just sent reaches
   // the decode poll after the strip was cleared.
