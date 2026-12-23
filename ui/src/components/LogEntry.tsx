@@ -361,7 +361,8 @@ interface Props {
    * The host holds the SAME callsign in a field of its own (RTTY's Call box), and the two are
    * one field shown twice. Called with the strip's call, trimmed and uppercased, whenever it
    * changes by any path but a `cwLive` fill — typing, a click-to-work, or the clear after a
-   * contact is logged — so the host's box follows the strip.
+   * contact is logged — so the host's box follows the strip. Called too when Start is pressed on a
+   * call the host filled unconfirmed: started, a decoder's guess is the operator's call.
    *
    * ⚠️ IT CHANGES WHAT `cwLive` MEANS. Without it, `cwLive` fills a call this strip has not
    * filled before and never clobbers one the operator typed over it. With it, `cwLive.call` is
@@ -644,7 +645,15 @@ export function LogEntry({
   )
   // The start the rag-chew Start control set for the contact in the line (`startButton`), shown on
   // the control; null until it is pressed, and again once another contact (or none) is in the line.
-  const [restartedUnix, setRestartedUnix] = useState<number | null>(null)
+  // A draft brings it back with the call.
+  const [restartedUnix, setRestartedUnix] = useState<number | null>(kept?.call.trim() ? kept.startedUnix ?? null : null)
+  // The one ring round the control, on the press and at no other time: over before the next look at it.
+  const [startRing, setStartRing] = useState(false)
+  useEffect(() => {
+    if (!startRing) return
+    const timer = setTimeout(() => setStartRing(false), 700)
+    return () => clearTimeout(timer)
+  }, [startRing])
   useEffect(() => {
     const c = logCall.trim().toUpperCase()
     const prev = callEnteredRef.current
@@ -666,7 +675,17 @@ export function LogEntry({
     if (!c) return
     const unix = Math.floor(Date.now() / 1000)
     callEnteredRef.current = { call: c, unix }
+    // A decoder's guess the operator starts is the operator's contact from here, as if typed: the draft
+    // keeps it, and a host that shares the call hears of it as it hears of a typed one (`onCallChange`),
+    // so the decoder's next guess changes neither side. Only while the host's side is still a guess: a
+    // call typed there and not yet in the line is newer than the one started here.
+    settledCallRef.current = true
+    if (onCallChange && cwLive && !cwLive.confirmed) {
+      linkedCall.current = c
+      onCallChange(c)
+    }
     setRestartedUnix(unix)
+    setStartRing(true)
   }
   // The two reports as set for THIS contact (typed, or the CW decoder's read of theirs), or null for
   // a box nobody has touched, which shows the report of the mode the strip logs under NOW, as a
@@ -1615,6 +1634,7 @@ export function LogEntry({
     workPark,
     enrichedFor: enrichedForRef.current,
     enteredUnix: callEnteredRef.current?.unix ?? null,
+    startedUnix: restartedUnix,
   })
   /** Is anything in the line: the call, or any box typed without one (a name, a comment, a report).
    *  A park a hunt put in the empty line, and the state its park put there, are not: the hunt fills
@@ -1794,9 +1814,9 @@ export function LogEntry({
     setLogCall(l.call)
     callEnteredRef.current =
       l.call.trim() && l.enteredUnix != null ? { call: l.call.trim().toUpperCase(), unix: l.enteredUnix } : null
-    // Set directly, so the call-change effect sees no new contact: the Start time shown belongs to the
-    // line that gave way, never to this one (#438).
-    setRestartedUnix(null)
+    // Set directly, so the call-change effect sees no new contact: the Start time shown is this line's
+    // own, or none, never that of the line that gave way (#438).
+    setRestartedUnix(l.call.trim() ? l.startedUnix ?? null : null)
     setLogRstSent(l.rstSent)
     setLogRstRcvd(l.rstRcvd)
     setLogName(l.name)
@@ -3812,6 +3832,8 @@ export function LogEntry({
           <button
             type="button"
             className="le-qrz le-lookup le-start"
+            data-started={restartedUnix == null ? undefined : ''}
+            data-ring={startRing ? '' : undefined}
             onClick={restartContact}
             disabled={!logCall.trim()}
             title={

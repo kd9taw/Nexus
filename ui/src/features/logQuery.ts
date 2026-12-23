@@ -64,6 +64,8 @@ export type LogSortKey =
   | 'exchSent'
   | 'exchRcvd'
   | 'notes'
+  // The call the contact was made under (#679, `myCallOf`).
+  | 'myCall'
   // A satellite contact's bird and propagation mode (#423).
   | 'satName'
   | 'propMode'
@@ -104,6 +106,13 @@ export function fmtUtc(whenUnix: number): string {
 const textOrNull = (s: string | null | undefined): string | null => {
   const v = (s ?? '').trim()
   return v ? v.toUpperCase() : null
+}
+
+/** The call YOUR side of a contact was made under: the station call it records, else its operator,
+ *  as written, in upper case; null when it records neither. Never the call Nexus is set to now: an
+ *  old contact that names none is one nobody can say. The engine's `worked_under`. */
+export function myCallOf(q: Pick<LoggedQso, 'stationCallsign' | 'operator'>): string | null {
+  return textOrNull(q.stationCallsign ?? q.operator)
 }
 
 /** The longest run of digits {@link naturalKey} tells apart by length (the engine's
@@ -208,6 +217,8 @@ export function sortVal(q: LoggedQso, k: LogSortKey): string | number | null {
       return numOrNull(q.txPower)
     case 'operator':
       return textOrNull(q.operator)
+    case 'myCall':
+      return myCallOf(q)
     case 'cqz':
       return tagNum(q, 'CQZ')
     case 'ituz':

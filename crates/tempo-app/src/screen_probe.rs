@@ -14,7 +14,7 @@
 //! | Segment | From | To |
 //! |---|---|---|
 //! | PRE | 1 s before the worker starts the full pass | the worker starting it (CPU only: other load) |
-//! | PASS-A | the worker starting the full pass (FT8 14.400 s, FT4 6.048 s, FT2 2.600 s) | the period boundary, from the slot clock ([`note_boundary`]) |
+//! | PASS-A | the worker starting the full pass (FT8 13.824 or 14.400 s, FT4 6.048 s, FT2 2.600 s) | the period boundary, from the slot clock ([`note_boundary`]) |
 //! | PASS-B | the boundary | the worker done; absent (`pass_b=none`) when the pass ended first |
 //! | HANDBACK | the worker done | the result folded by the engine ([`Probe::folded`]) + [`Timing::handback`] (two 300 ms snapshot polls: the window renders it) |
 //! | BASE | the end of HANDBACK, and never before the boundary + [`Timing::base_after_boundary`] (FT4's hand-back ends before its own boundary) | + [`Timing::base`]: the baseline |

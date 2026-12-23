@@ -66,7 +66,7 @@ async function openLogbook() {
   const [from, to] = [...container.querySelectorAll('.log-export-date')] as HTMLInputElement[]
   return { from, to }
 }
-const adifButton = () => screen.getByRole('button', { name: 'Export ADIF' }) as HTMLButtonElement
+const adifButton = () => screen.getByRole('button', { name: /^Export ADIF/ }) as HTMLButtonElement
 
 afterEach(() => {
   cleanup()
@@ -88,7 +88,7 @@ describe('the export date range is typed in UTC', () => {
     fireEvent.click(adifButton())
     await waitFor(() => expect(api.exportGeneralLog).toHaveBeenCalled())
     expect((api.exportGeneralLog as ReturnType<typeof vi.fn>).mock.calls[0]).toEqual([
-      'adif', '2026-09-01', '2026-09-19', false,
+      'adif', '2026-09-01', '2026-09-19', false, undefined,
     ])
   })
 
@@ -109,6 +109,6 @@ describe('the export date range is typed in UTC', () => {
     expect(adifButton().disabled).toBe(false)
     fireEvent.click(adifButton())
     await waitFor(() => expect(api.exportGeneralLog).toHaveBeenCalled())
-    expect((api.exportGeneralLog as ReturnType<typeof vi.fn>).mock.calls[0]).toEqual(['adif', '', '', false])
+    expect((api.exportGeneralLog as ReturnType<typeof vi.fn>).mock.calls[0]).toEqual(['adif', '', '', false, undefined])
   })
 })

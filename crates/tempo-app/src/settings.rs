@@ -5390,6 +5390,52 @@ impl RadioProfile {
         self.ft_drive.insert(band.to_string(), level);
     }
 
+    /// Record `level` as `band`'s drive because the station landed there on an FT mode with
+    /// nothing saved for it, as WSJT-X does. The band's own entry only: no mode was driven.
+    pub fn land_ft_drive(&mut self, band: &str, level: f32) {
+        self.ft_drive
+            .insert(band.to_string(), level.clamp(0.0, 1.0));
+    }
+
+    /// Whether `band`'s level is only a landing's ([`Self::land_ft_drive`]): the operator's pick on
+    /// an FT mode always has its band+mode entry beside it.
+    fn ft_drive_only_landed(&self, band: &str) -> bool {
+        let picked = ft_drive_key(band, "");
+        self.ft_drive.contains_key(band) && !self.ft_drive.keys().any(|k| k.starts_with(&picked))
+    }
+
+    /// `band`'s level becomes `level` if only a landing recorded it. A level the operator picked on
+    /// an FT mode stays, and a band with nothing saved gets nothing.
+    pub fn move_landed_ft_drive(&mut self, band: &str, level: f32) {
+        if self.ft_drive_only_landed(band) {
+            self.land_ft_drive(band, level);
+        }
+    }
+
+    /// As [`Self::move_landed_ft_drive`], but it only ever lowers the level.
+    pub fn lower_landed_ft_drive(&mut self, band: &str, level: f32) {
+        if self.ft_drive.get(band).is_some_and(|&l| l > level) {
+            self.move_landed_ft_drive(band, level);
+        }
+    }
+
+    /// [`Self::lower_landed_ft_drive`] on every band.
+    pub fn lower_every_landed_ft_drive(&mut self, level: f32) {
+        // The bands' own entries; a band+mode one (`ft_drive_key`) is the operator's pick.
+        let bands = self.ft_drive.keys().filter(|k| !k.contains('/'));
+        for band in bands.cloned().collect::<Vec<_>>() {
+            self.lower_landed_ft_drive(&band, level);
+        }
+    }
+
+    /// Every level remembered above `level` comes down to it, the ones the operator picked too.
+    pub fn lower_every_ft_drive(&mut self, level: f32) {
+        let level = level.clamp(0.0, 1.0);
+        for held in self.ft_drive.values_mut() {
+            *held = held.min(level);
+        }
+    }
+
     /// The drive last set on `band` in FT mode `mode`, else the band's last drive in any FT mode,
     /// else `None` (nothing to restore: the drive stays as it is). An entry out of the slider's
     /// range counts as none, as on load ([`lenient_ft_drive`]).
@@ -6211,15 +6257,20 @@ pub struct RadioProfile {
     /// follow-up, not dead code to remove.
     #[serde(default)]
     pub yaesu_fix_starts: std::collections::BTreeMap<String, f64>,
-    /// The FT modes' TX drive (`tx_level`) as the operator last set it, per BAND and MODE, for this
-    /// radio: `{"20m/FT8": 0.42, "20m": 0.42}`. A band+mode entry is the level last set there; a
-    /// bare band entry is the level last set on that band in ANY FT mode, the fallback for a mode
-    /// never driven there. An amplifier is rarely flat across the bands, so the drive that is
-    /// right on 20 m is wrong on 6 m, and this brings each band's back without the operator
-    /// re-trimming it. Per radio, because the amplifier is wired to a radio.
+    /// The FT modes' TX drive (`tx_level`), per BAND and MODE, for this radio:
+    /// `{"20m/FT8": 0.42, "20m": 0.42}`. A band+mode entry is the level the operator last set
+    /// there; a bare band entry is the level last set on that band in ANY FT mode, the fallback for
+    /// a mode never driven there. A bare band entry with no band+mode one beside it is the level
+    /// the station first landed on the band with, as WSJT-X records it. An amplifier is rarely flat
+    /// across the bands, so the drive that is right on 20 m is wrong on 6 m, and this brings each
+    /// band's back without the operator re-trimming it. Per radio, because the amplifier is wired to
+    /// a radio.
     ///
-    /// ONE WRITER, [`crate::engine::Engine::set_tx_level`] — the operator's own slider move. The
-    /// restore never writes it, so a restored level is never taken for an operator's pick.
+    /// WRITTEN by the operator's own slider move ([`crate::engine::Engine::set_tx_level`]), by the
+    /// landing on a band with nothing saved ([`RadioProfile::land_ft_drive`]), and by a Drive saved
+    /// in Settings: lowered in the radio's Edit, it lowers every level above it
+    /// ([`RadioProfile::lower_every_ft_drive`]). `engine/ft_drive.rs` has the rules. A restore never
+    /// writes it, so a restored level is never taken for an operator's pick.
     /// Applied by `Engine::settle_ft_drive`, and never while the radio is on the air.
     ///
     /// Read LENIENTLY ([`lenient_ft_drive`]): a level that is not a number in the slider's 0–1
@@ -11630,9 +11681,9 @@ mod tests {
             "lastDialMhz",
             "lastBand",
             "lastSideband",
-            // The FT drive memory: written by the drive slider (`Engine::set_tx_level`), never by
-            // a form. The patch applies onto the stored profile, so an Edit leaves it as it is
-            // (`a_radio_edit_keeps_the_ft_drive_memory`).
+            // The FT drive memory: a form never carries it. The patch applies onto the stored
+            // profile, so an Edit leaves it as it is (`a_radio_edit_keeps_the_ft_drive_memory`);
+            // what an Edit's Drive does to it is the engine's (`Engine::drive_edited`).
             "ftDrive",
             // Never shown, never edited: says the per-radio station fields are the radio's own.
             "perRadioSeeded",
@@ -12161,8 +12212,9 @@ mod tests {
         }
     }
 
-    /// A radio's Edit saves through the patch, which carries no FT drive memory: the memory the
-    /// drive slider wrote stays as it was, and the drive the form states is still applied.
+    /// A radio's Edit saves through the patch, which carries no FT drive memory: applying it leaves
+    /// the memory as it was, and the drive the form states is still applied. What that drive then
+    /// does to the memory is the engine's (`engine/ft_drive.rs`).
     #[test]
     fn a_radio_edit_keeps_the_ft_drive_memory() {
         let mut p = RadioProfile::default();

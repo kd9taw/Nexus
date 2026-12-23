@@ -20,7 +20,7 @@ fn station(peer: &Peer) -> Station {
 }
 
 fn configured_station(peer: &Peer, configure: impl FnOnce(&mut Settings)) -> Station {
-    Station::configured(peer, |settings| {
+    let s = Station::configured(peer, |settings| {
         settings.ensure_radio_profiles();
         let mut incoming = settings.radios[0].clone();
         incoming.id = 1;
@@ -37,7 +37,11 @@ fn configured_station(peer: &Peer, configure: impl FnOnce(&mut Settings)) -> Sta
         // active owner opens them, rather than inventing a live collision.
         settings.ensure_distinct_radio_ports();
         settings.sync_flat_from_active();
-    })
+    });
+    // The station is up before the gesture: its loop's first tick has recorded the FT drive of the
+    // band it is on (`engine/ft_drive.rs`), so a refused handoff must leave that as it was too.
+    engine_lock(&s.engine).settle_ft_drive(false);
+    s
 }
 
 fn connection(s: &Station, peer: &Peer) -> MonitorConn {
