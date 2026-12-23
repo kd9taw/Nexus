@@ -9567,6 +9567,9 @@ impl RadioLoop {
         if let Some(d) = self.rigctld_proc.as_ref().and_then(CatDaemon::omni) {
             d.set_stop_tx(stop.clone());
         }
+        if let Some(d) = self.rigctld_proc.as_ref().and_then(CatDaemon::native) {
+            d.set_stop_tx(stop.clone());
+        }
         rig.set_stop_tx(stop);
     }
 

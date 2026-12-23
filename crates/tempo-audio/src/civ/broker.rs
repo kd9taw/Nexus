@@ -487,6 +487,8 @@ pub struct CivBackend {
     /// broker's disconnect fail-safe unkey can skip while Nexus is on the air (its own Rig is a
     /// client here, and a transient reconnect must not steal the over). See `owner_transmitting`.
     tx_intent: Arc<AtomicBool>,
+    /// The engine's stops, for the last look before a key ([`CivDaemon::set_stop_tx`]).
+    stop_tx: Mutex<Option<tempo_app::engine::StopTx>>,
     /// Satellite-mode split state — and the lock is LOAD-BEARING, not
     /// decoration: the daemon serves one shared backend to a thread per TCP
     /// connection, so without it a `f` poll (Nexus's own Rig, or WSJT-X) can
@@ -561,7 +563,20 @@ fn cache_fresh(last_ok: Option<std::time::Instant>, now: std::time::Instant) -> 
     last_ok.is_some_and(|t| now.saturating_duration_since(t) <= CIV_CACHE_GRACE)
 }
 
+/// The last look at Stop TX and TX Off for a key frame ([`CivHandle::key`]).
+fn unless(stop: &Option<tempo_app::engine::StopTx>) -> Option<super::engine::Unless> {
+    let stop = stop.clone()?;
+    Some(Box::new(move || stop.overtook()))
+}
+
 impl CivBackend {
+    fn stop_tx(&self) -> Option<tempo_app::engine::StopTx> {
+        self.stop_tx
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
     pub fn new(
         h: CivHandle,
         addr: u8,
@@ -588,6 +603,7 @@ impl CivBackend {
             data_mode: std::sync::atomic::AtomicU8::new(data_mode.clamp(1, 3)),
             split: AtomicBool::new(false),
             tx_intent,
+            stop_tx: Mutex::new(None),
             band: Mutex::new(SatSplit {
                 engaged: false,
                 cap: None,
@@ -991,7 +1007,10 @@ impl CivBackend {
     /// [`Self::ack`] for a write whose client must hear WHY it did not take: `FA` is the radio
     /// refusing it; no reply, or no engine left to carry one, is the radio not answering.
     fn answer(&self, f: Frame) -> Result<(), SetFault> {
-        match self.h.transact(f, Expect::Ack) {
+        Self::answered(self.h.transact(f, Expect::Ack))
+    }
+    fn answered(r: Result<Frame, CivError>) -> Result<(), SetFault> {
+        match r {
             Ok(_) => Ok(()),
             Err(CivError::Nak) => Err(SetFault::Refused),
             Err(CivError::Timeout | CivError::Gone) => Err(SetFault::NoAnswer),
@@ -2125,7 +2144,14 @@ impl RigBackend for CivBackend {
             self.keys_written.fetch_add(1, Ordering::SeqCst);
         }
         let keys_before = self.keys_written.load(Ordering::SeqCst);
-        let mut answered = self.answer(commands::set_ptt(self.addr, on));
+        let mut answered = if on {
+            // One never written stays counted in `keys_written`: another connection's unanswered
+            // unkey then goes without its retry, never over a key.
+            let look = unless(&self.stop_tx());
+            Self::answered(self.h.key(commands::set_ptt(self.addr, true), look))
+        } else {
+            self.answer(commands::set_ptt(self.addr, false))
+        };
         if !on
             && self.retry_unkey
             && answered == Err(SetFault::NoAnswer)
@@ -2241,9 +2267,12 @@ impl RigBackend for CivBackend {
         if self.stranded_refuses("b", self.gate.try_cw()) {
             return Some(false);
         }
+        let stop = self.stop_tx();
         let ok = bytes.chunks(commands::MORSE_CHUNK).all(|c| {
             let chunk = String::from_utf8_lossy(c);
-            self.ack(commands::send_morse(self.addr, &chunk))
+            self.h
+                .key(commands::send_morse(self.addr, &chunk), unless(&stop))
+                .is_ok()
         });
         self.gate.cw_done();
         Some(ok)
@@ -2805,6 +2834,15 @@ impl CivDaemon {
     /// The service loop calls this each tick with its keyed state.
     pub fn set_tx_intent(&self, on: bool) {
         self.tx_intent.store(on, Ordering::Relaxed);
+    }
+
+    /// The engine's stops: a key one has overtaken is not sent.
+    pub(crate) fn set_stop_tx(&self, stop: tempo_app::engine::StopTx) {
+        *self
+            .civ
+            .stop_tx
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(stop);
     }
 
     /// Flip the rig's DATA mode (`1A 06`) — the TUNE path uses this so a plain-USB Icom
@@ -6958,6 +6996,44 @@ mod tests {
             }
         }
         (keys_on_sub, selects_keyed)
+    }
+
+    /// ⛔ A Stop TX that comes while a key or a CW word waits its turn on the bus keeps it off the
+    /// air: here behind a command the radio never answers. An unkey goes out whatever was pressed,
+    /// and a press after the stop keys.
+    #[test]
+    fn a_stop_keeps_a_key_waiting_for_the_bus_off() {
+        let (_e, b, regs) = backend_on(0xA2, Some(IcomModel::Ic9700));
+        let _ = b.freq_hz(); // settled on Main
+        regs.lock().unwrap().ack_ptt = true;
+        let n = regs.lock().unwrap().log.len();
+        let keyed = |regs: &Mutex<Regs>| {
+            regs.lock().unwrap().log[n..]
+                .iter()
+                .filter(|(c, d)| *c == 0x17 || (*c == 0x1C && d == &[0x00, 0x01]))
+                .count()
+        };
+        for cw in [false, true] {
+            let stop = tempo_app::engine::StopTx::default();
+            *b.stop_tx.lock().unwrap() = Some(stop.clone());
+            regs.lock().unwrap().drop_ptt_writes = 1;
+            std::thread::scope(|s| {
+                s.spawn(|| b.set_ptt(false));
+                std::thread::sleep(Duration::from_millis(30));
+                let key = s.spawn(|| match cw {
+                    true => b.send_morse("CQ TEST") == Some(true),
+                    false => b.set_ptt(true),
+                });
+                std::thread::sleep(Duration::from_millis(30));
+                stop.press();
+                assert!(!key.join().unwrap(), "cw {cw}: refused");
+            });
+            assert_eq!(keyed(&regs), 0, "cw {cw}");
+            assert!(b.set_ptt(false), "the unkey goes");
+        }
+        *b.stop_tx.lock().unwrap() = Some(Default::default());
+        assert!(b.set_ptt(true));
+        assert_eq!(keyed(&regs), 1);
     }
 
     /// ⛔ NO SUB WINDOW OPENS WHILE ANOTHER CLIENT OF THE DAEMON HOLDS A KEY. WSJT-X or a logger on

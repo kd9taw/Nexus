@@ -130,7 +130,12 @@ struct CivRequest {
     /// still occupy the pending slot — every write MUST, or their acks would resolve a
     /// later caller's command on the half-duplex bus — but nobody awaits the result.
     reply_to: Option<mpsc::SyncSender<Result<Frame, CivError>>>,
+    /// Asked right before the frame is written: `true` and it never is ([`CivHandle::key`]).
+    unless: Option<Unless>,
 }
+
+/// Whether a key has been overtaken since it was asked for.
+pub type Unless = Box<dyn Fn() -> bool + Send>;
 
 impl CivRequest {
     fn resolve(self, r: Result<Frame, CivError>) {
@@ -154,6 +159,24 @@ impl CivHandle {
     /// Send one CI-V command and wait for its reply/ack. Serialized with every other
     /// caller — the engine owns the half-duplex bus.
     pub fn transact(&self, frame: Frame, expect: Expect) -> Result<Frame, CivError> {
+        self.request(frame, expect, None)
+    }
+
+    /// Send a frame that keys the radio and wait for its ack, unless `unless` says no
+    /// ([`CivError::Nak`], nothing written).
+    ///
+    /// ⛔ ASKED ON THE ENGINE'S THREAD, RIGHT BEFORE THE WRITE: a frame waits there for the one
+    /// before it to be answered, and a Stop TX in that time must still keep a key off the air.
+    pub fn key(&self, frame: Frame, unless: Option<Unless>) -> Result<Frame, CivError> {
+        self.request(frame, Expect::Ack, unless)
+    }
+
+    fn request(
+        &self,
+        frame: Frame,
+        expect: Expect,
+        unless: Option<Unless>,
+    ) -> Result<Frame, CivError> {
         // Fail in microseconds when the engine thread is dead — a wedged daemon must
         // never serialize callers behind full recv timeouts (the UI-hang convoy).
         if !self.alive.load(Ordering::Relaxed) {
@@ -165,6 +188,7 @@ impl CivHandle {
                 frame,
                 expect,
                 reply_to: Some(rtx),
+                unless,
             })
             .map_err(|_| CivError::Gone)?;
         // The engine enforces its deadline per request; the extra headroom here covers
@@ -509,6 +533,7 @@ fn engine_loop(
                             frame: f,
                             expect: Expect::Ack,
                             reply_to: None,
+                            unless: None,
                         });
                     }
                 }
@@ -522,6 +547,7 @@ fn engine_loop(
                     sub: Some(0x10),
                 },
                 reply_to: Some(scope_read_tx.clone()),
+                unless: None,
             });
             scope_reading = true;
         }
@@ -538,6 +564,7 @@ fn engine_loop(
                         frame: f,
                         expect: Expect::Ack,
                         reply_to: None,
+                        unless: None,
                     });
                 }
                 scope_sent = Some(true);
@@ -587,6 +614,9 @@ fn engine_loop(
                     })
                 });
             match next {
+                Ok(req) if req.unless.as_ref().is_some_and(|unless| unless()) => {
+                    req.resolve(Err(CivError::Nak));
+                }
                 Ok(req) => {
                     // A transient write stall (USB hiccup) fails THIS REQUEST, never the
                     // engine — killing the engine over one stall would take down all
@@ -2591,6 +2621,7 @@ mod tests {
                     frame: frame.clone(),
                     expect: Expect::Ack,
                     reply_to: Some(tx),
+                    unless: None,
                 };
                 eng.handle.tx.send(req).unwrap();
                 rx
