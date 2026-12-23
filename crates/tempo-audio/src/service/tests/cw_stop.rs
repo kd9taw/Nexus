@@ -236,6 +236,63 @@ fn a_press_after_a_stop_in_the_same_pass_keys() {
     assert!(asked.iter().any(|a| a.rts), "the new press keys: {asked:?}");
 }
 
+/// ⭐ THE PLAYBACK STOP GOES OUT ONCE MORE, 250 ms AFTER THE FIRST. Hamlib hands an FT-710 or an FTX-1
+/// a word as two commands, the text and then the play, and a first stop between them finds nothing
+/// playing. New CW, or another over on the air, in between drops it, so it stops only the CW the
+/// operator stopped; and it goes with the radio it is for, never to another one.
+#[test]
+fn an_ft710_gets_a_second_playback_stop_unless_the_operator_has_gone_on() {
+    #[derive(Debug, PartialEq)]
+    enum Then {
+        Nothing,
+        NewCw,
+        Ptt,
+        AnotherRadio,
+    }
+    for then in [Then::Nothing, Then::NewCw, Then::Ptt, Then::AnotherRadio] {
+        let engine = cw_engine(1049, "cat", |_| {});
+        let rigctld = || logging_rigctld(|l| l.starts_with("W KY").then(|| "\0".to_string()));
+        let ((addr, log), (other, other_log)) = (rigctld(), rigctld());
+        let mut rig = Rig::rigctld(&addr);
+        let mut backend = MockBackend::new();
+        let mut state = loop_state_for(&engine);
+        step(&mut state, &engine, &mut backend, &mut rig, 100.0);
+        engine.lock().unwrap().halt_tx();
+        let stopped = std::time::Instant::now();
+        step(&mut state, &engine, &mut backend, &mut rig, 140.0);
+        {
+            let mut e = engine.lock().unwrap();
+            e.set_tx_enabled(true);
+            match then {
+                Then::Nothing => {}
+                Then::NewCw => e.send_cw("AGN"),
+                Then::Ptt => e.set_ptt(true),
+                Then::AnotherRadio => rig = Rig::rigctld(&other),
+            }
+        }
+        let count = |log: &Mutex<Vec<String>>| {
+            let sent = lines_since(log, 0);
+            sent.iter().filter(|l| *l == "W KY00; 0").count()
+        };
+        let mut second = None;
+        while stopped.elapsed() < Duration::from_millis(500) {
+            let t = 140.0 + stopped.elapsed().as_secs_f64() * 1000.0;
+            step(&mut state, &engine, &mut backend, &mut rig, t);
+            if second.is_none() && count(&log) == 2 {
+                second = Some(stopped.elapsed());
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        if then == Then::Nothing {
+            let at = second.expect("the second stop");
+            assert!(at >= Duration::from_millis(250), "{at:?}");
+            assert_eq!(count(&log), 2);
+        } else {
+            assert_eq!((count(&log), count(&other_log)), (1, 0), "{then:?}");
+        }
+    }
+}
+
 /// ⭐ STOP TX ON AN FT-710 OR AN FTX-1 UNKEYS WITHIN THE PTT DEADLINE, BEHIND THE PLAYBACK STOPS.
 /// Every halt arms the CW abort, in any mode, so every Stop TX on these two radios sends the
 /// `KY` playback stops in the same tick, before the over's `T 0`. Hamlib's rigctld answers a

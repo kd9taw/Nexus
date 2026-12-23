@@ -867,6 +867,8 @@ pub struct Rig {
     /// confirmed TX mode that the radio took, a raw write, a dial read that differs, and every
     /// refused or late split write.
     pub(crate) split_confirmed: Option<SplitConfirmed>,
+    /// The radio's CW playback stops to send once more, and when ([`Self::stop_cw_again`]).
+    cw_stop_again: Option<(std::time::Instant, &'static [&'static str])>,
     /// The engine's stops, for the last look before a key ([`Self::set_stop_tx`]).
     stop_tx: Option<tempo_app::engine::StopTx>,
     /// The radio's split is settled OFF through this connection: Nexus's own split release was
@@ -1105,6 +1107,9 @@ pub fn no_answer_in_time(e: &std::io::Error) -> bool {
 /// The refusal of a key Stop TX or TX Off overtook, on every road.
 pub(crate) const STOPPED: &str = "not keying: Stop TX was pressed";
 
+/// How long after a CW stop the second one goes out ([`Rig::stop_cw_again`]).
+const CW_STOP_AGAIN: std::time::Duration = std::time::Duration::from_millis(250);
+
 /// The error of a key Stop TX or TX Off overtook ([`Rig::set_stop_tx`]): refused before any line
 /// moved.
 #[derive(Debug)]
@@ -1270,6 +1275,7 @@ impl Rig {
             split_release_pending: false,
             split_refused_at_key: false,
             split_confirmed: None,
+            cw_stop_again: None,
             stop_tx: None,
             split_off_confirmed: false,
             split_unreadable: false,
@@ -3163,6 +3169,30 @@ impl Rig {
         self.raw_set(raw, true)
     }
 
+    /// Send the CW playback stops `stops` once more [`CW_STOP_AGAIN`] from now: a word Hamlib was
+    /// still handing the radio at the first one starts playing after it. Kept here, with the radio
+    /// it is for, so no other radio is ever sent it. New CW drops it ([`Self::send_morse`]).
+    pub(crate) fn stop_cw_again(&mut self, stops: &'static [&'static str]) {
+        self.cw_stop_again =
+            (!stops.is_empty()).then(|| (std::time::Instant::now() + CW_STOP_AGAIN, stops));
+    }
+
+    /// The second stop, once due. `on_air`: something else has keyed since, so it is dropped: no
+    /// command goes in front of that over's unkey.
+    pub(crate) fn poll_cw_stop_again(&mut self, on_air: bool) {
+        if on_air {
+            self.cw_stop_again = None;
+        }
+        if let Some((_, stops)) = self
+            .cw_stop_again
+            .take_if(|(due, _)| *due <= std::time::Instant::now())
+        {
+            for stop in stops {
+                self.send_raw_stop(stop);
+            }
+        }
+    }
+
     fn raw_set(&mut self, raw: &str, ordered: bool) -> bool {
         if self.control.is_none() {
             return false;
@@ -3678,6 +3708,7 @@ impl Rig {
         if let Some(why) = cw_text_refusal(text) {
             return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, why));
         }
+        self.cw_stop_again = None;
         self.cat(&morse_line(text))
     }
     /// Abort CW in progress. Newer Hamlib exposes `\stop_morse`; older builds vary by

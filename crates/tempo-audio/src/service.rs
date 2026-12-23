@@ -10262,8 +10262,12 @@ impl RadioLoop {
     fn stop_cat_cw(&mut self, rig: &mut Rig, playback: bool) {
         let stopped = rig.stop_morse().is_ok();
         if playback {
-            for stop in crate::rigmodels::cw_playback_stops(self.applied.rig_model) {
+            let stops = crate::rigmodels::cw_playback_stops(self.applied.rig_model);
+            for stop in stops {
                 rig.send_raw_stop(stop);
+            }
+            if self.cat_word_ends.is_some() {
+                rig.stop_cw_again(stops);
             }
         }
         let native_flex = self
@@ -18357,6 +18361,11 @@ impl RadioLoop {
                 self.stop_cat_cw(rig, true);
                 self.cw_busy_until = 0.0; // a fresh macro after Stop keys immediately
                 self.cw_keying_until = 0.0;
+            }
+            // Behind the word taken above, if any: that word drops it as it is sent.
+            if word.is_none() {
+                let on_air = self.holds_tx() || self.tuning_keyed || self.manual_ptt_applied;
+                rig.poll_cw_stop_again(on_air);
             }
             // ISSUE #135 (swinn, on 1.6.1) — "CW slider does not change speed". The speed
             // used to reach the WinKeyer ONLY from inside the `if let Some(text) = word`
