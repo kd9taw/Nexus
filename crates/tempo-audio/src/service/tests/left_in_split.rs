@@ -433,13 +433,15 @@ fn a_radio_that_is_off_at_the_return_is_held_until_it_takes_split_off() {
     assert!(!s.allowed());
     s.a.lock().unwrap().dead = false;
     s.run(60_000.0);
-    if !s.allowed() {
-        println!("back on: {:?}", s.told());
-        s.dial(14.260);
-        s.run(1_000.0);
-    }
-    let at = (s.engine.lock().unwrap().settings().dial_mhz * 1e6).round() as u64;
-    assert_eq!(s.over(), on_the_dial(at));
+    assert!(!s.allowed(), "nothing has turned its split off");
+    assert_eq!(
+        s.told(),
+        SPLIT_OFF_UNCONFIRMED,
+        "and the operator reads why"
+    );
+    s.dial(14.260);
+    s.run(1_000.0);
+    assert_eq!(s.over(), on_the_dial(14_260_000));
 }
 
 /// A radio Nexus never put in split is sent no split off on the way back and is not held, whatever

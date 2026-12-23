@@ -15143,10 +15143,14 @@ impl RadioLoop {
                             self.on_cat_recovered();
                             {
                                 let mut eng = engine_lock(engine);
-                                eng.set_cat_status(
-                                    Some(true),
-                                    "CAT recovered — the radio is answering again".to_string(),
-                                );
+                                // Transmit held for its split (the split off was lost in the
+                                // outage): that is what the operator is to read and end.
+                                let words = if eng.split_unknown() {
+                                    SPLIT_OFF_UNCONFIRMED
+                                } else {
+                                    "CAT recovered — the radio is answering again"
+                                };
+                                eng.set_cat_status(Some(true), words.to_string());
                             }
                         }
                         // While a split TX reading is held as the rig transmitting, every
