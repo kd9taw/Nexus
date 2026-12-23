@@ -108,7 +108,7 @@ describe('a change of tab', () => {
     go('FT8 / FT4')
     await waitFor(() => expect(card('working-frequencies')).not.toBeNull())
     const text = () => card('working-frequencies').querySelector<HTMLInputElement>('input')
-    if (!text()) fireEvent.click(within(card('working-frequencies')).getAllByRole('button')[0])
+    if (!text()) fireEvent.click(within(card('working-frequencies')).getByRole('button', { name: 'Add override' }))
     await waitFor(() => expect(text()).not.toBeNull())
     fireEvent.change(text()!, { target: { value: '14.0' } })
     await awayAndBack('FT8 / FT4', 'working-frequencies')

@@ -11,9 +11,10 @@
 // ⚠️ Migrated from birth (i18n/hardcoded-strings.test.ts): the marks' defaults are glyphs; every word
 // is in the catalog.
 import { useState, type ReactNode } from 'react'
-import { t } from '../i18n'
+import { t, type MessageKey } from '../i18n'
 import type { Settings } from '../types'
 import { JS8_SOUND_EVENTS, js8SoundFileName, playJs8Sound, type Js8SoundEvent } from '../features/js8Sounds'
+import { Help, SettingsField } from './SettingsHelp'
 
 type ListKey = 'js8RxBlocklist' | 'js8HighlightPrimary' | 'js8HighlightSecondary'
 type MarkKey = 'js8Eot' | 'js8Mfi'
@@ -106,14 +107,14 @@ export function Js8ListsSettings({
   locked?: (key: StationKey) => boolean
   setAtStation?: (key: StationKey) => ReactNode
 }) {
-  const lists: [ListKey, string, string][] = [
-    ['js8RxBlocklist', t('settings.js8.rxBlocklist.label'), t('settings.js8.rxBlocklist.hint')],
-    ['js8HighlightPrimary', t('settings.js8.highlightPrimary.label'), t('settings.js8.highlightPrimary.hint')],
-    ['js8HighlightSecondary', t('settings.js8.highlightSecondary.label'), t('settings.js8.highlightSecondary.hint')],
+  const lists: [ListKey, string, MessageKey][] = [
+    ['js8RxBlocklist', t('settings.js8.rxBlocklist.label'), 'settings.js8.rxBlocklist.hint'],
+    ['js8HighlightPrimary', t('settings.js8.highlightPrimary.label'), 'settings.js8.highlightPrimary.hint'],
+    ['js8HighlightSecondary', t('settings.js8.highlightSecondary.label'), 'settings.js8.highlightSecondary.hint'],
   ]
-  const marks: [MarkKey, string, string, string, number][] = [
-    ['js8Eot', form.js8Eot ?? JS8_EOT_DEFAULT, t('settings.js8.eot.label'), t('settings.js8.eot.hint'), 2],
-    ['js8Mfi', form.js8Mfi ?? JS8_MFI_DEFAULT, t('settings.js8.mfi.label'), t('settings.js8.mfi.hint'), 8],
+  const marks: [MarkKey, string, string, MessageKey, number][] = [
+    ['js8Eot', form.js8Eot ?? JS8_EOT_DEFAULT, t('settings.js8.eot.label'), 'settings.js8.eot.hint', 2],
+    ['js8Mfi', form.js8Mfi ?? JS8_MFI_DEFAULT, t('settings.js8.mfi.label'), 'settings.js8.mfi.hint', 8],
   ]
   const sounds = form.js8Sounds ?? []
   const reset = form.js8ResetActivity === true
@@ -139,7 +140,7 @@ export function Js8ListsSettings({
       <div className="settings-featgroup">
         <span className="settings-featgroup-title">{t('settings.js8.lists.title')}</span>
         {/* JS8Call's General tab (Configuration.ui:429-433), off by default (Configuration.cpp:2303). */}
-        <div className="settings-field">
+        <SettingsField as="div">
           <label className="settings-toggle">
             <span className="settings-label">{t('settings.js8.resetActivity.label')}</span>
             <button
@@ -152,17 +153,17 @@ export function Js8ListsSettings({
               <span className="toggle-knob" />
             </button>
           </label>
-          <span className="settings-hint">{t('settings.js8.resetActivity.hint')}</span>
-        </div>
+          <Help k="settings.js8.resetActivity.hint" />
+        </SettingsField>
         {lists.map(([key, label, hint]) => (
-          <label className="settings-field" key={key}>
+          <SettingsField key={key}>
             <span className="settings-label">{label}</span>
             <WordsInput value={form[key] ?? []} onChange={(list) => setList(key, list)} label={label} />
-            <span className="settings-hint">{hint}</span>
-          </label>
+            <Help k={hint} />
+          </SettingsField>
         ))}
         {marks.map(([key, value, label, hint, max]) => (
-          <label className="settings-field" key={key}>
+          <SettingsField key={key}>
             <span className="settings-label">{label}</span>
             <input
               className="settings-input js8-mark-input"
@@ -173,13 +174,13 @@ export function Js8ListsSettings({
               autoComplete="off"
               spellCheck={false}
             />
-            <span className="settings-hint">{hint}</span>
-          </label>
+            <Help k={hint} />
+          </SettingsField>
         ))}
       </div>
       <div className="settings-featgroup">
         <span className="settings-featgroup-title">{t('settings.js8.sounds.title')}</span>
-        <span className="settings-hint">{t('settings.js8.sounds.hint')}</span>
+        <Help k="settings.js8.sounds.hint" />
         {/* From a computer driving the station a sound plays its built-in tone there (client_mode's
             JS8 tone): the station's files stay at the station, and none is chosen here. */}
         {!filesHere && (

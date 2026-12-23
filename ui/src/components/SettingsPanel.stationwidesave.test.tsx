@@ -19,6 +19,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
 import { SettingsPanel } from './SettingsPanel'
+import { openService } from './serviceLine.testkit'
 import type { FeaturesApi } from '../useFeatures'
 import defaultSettings from './__fixtures__/defaultSettings.json'
 
@@ -187,6 +188,7 @@ describe('a station-wide setting survives Save while a non-active radio is being
     // nothing on this tab belongs to a radio, and nothing on screen said the save was aimed
     // at one.
     fireEvent.click(screen.getByRole('tab', { name: 'Services' }))
+    await openService('QRZ')
     fireEvent.click(await screen.findByRole('switch', { name: /Auto-upload QSOs to QRZ/ }))
     clickSave()
 
@@ -203,6 +205,7 @@ describe('a station-wide setting survives Save while a non-active radio is being
     renderPanel()
     await editTheSecondRadio()
     fireEvent.click(screen.getByRole('tab', { name: 'Services' }))
+    await openService('QRZ')
     fireEvent.click(await screen.findByRole('switch', { name: /Auto-upload QSOs to QRZ/ }))
     clickSave()
 
@@ -219,6 +222,7 @@ describe('a station-wide setting survives Save while a non-active radio is being
     renderPanel()
     await editTheSecondRadio()
     fireEvent.click(screen.getByRole('tab', { name: 'Services' }))
+    await openService('QRZ')
     fireEvent.click(await screen.findByRole('switch', { name: /Auto-upload QSOs to QRZ/ }))
     clickSave()
 

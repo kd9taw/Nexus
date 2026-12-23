@@ -158,12 +158,12 @@ const LABEL = /Transmit audio source \(CAT PTT\)/
  *  absence below is an answer and not a render that has not happened yet. */
 async function openRadio() {
   fireEvent.click(await screen.findByRole('tab', { name: 'Radio' }))
-  await screen.findByLabelText(/PTT Method/)
+  await screen.findByLabelText(/PTT Method/, { selector: 'select' })
   await waitFor(() => expect(api.get('getPttMicDataRigModels')).toHaveBeenCalled())
   await new Promise((r) => setTimeout(r, 0))
 }
 
-const choice = () => screen.queryByLabelText(LABEL) as HTMLSelectElement | null
+const choice = () => screen.queryByLabelText(LABEL, { selector: 'select' }) as HTMLSelectElement | null
 
 function clickSave() {
   const save = screen
@@ -206,9 +206,9 @@ describe('Transmit audio source (CAT PTT) — where it is offered', () => {
     renderPanel(settingsFixture({ pttMethod: 'vox' }))
     await openRadio()
     expect(choice(), 'VOX: Nexus sends no key-down at all').toBeNull()
-    fireEvent.change(screen.getByLabelText(/PTT Method/), { target: { value: 'cat' } })
+    fireEvent.change(screen.getByLabelText(/PTT Method/, { selector: 'select' }), { target: { value: 'cat' } })
     expect(choice(), 'control: the same render offers it under CAT').not.toBeNull()
-    fireEvent.change(screen.getByLabelText(/PTT Method/), { target: { value: 'rts' } })
+    fireEvent.change(screen.getByLabelText(/PTT Method/, { selector: 'select' }), { target: { value: 'rts' } })
     expect(choice(), 'a serial keying line has no audio source to choose').toBeNull()
   })
 
@@ -227,7 +227,7 @@ describe('Transmit audio source (CAT PTT) — where it is offered', () => {
     renderPanel(settingsFixture({ rigConn: 'omnirig' }))
     await openRadio()
     expect(choice()).toBeNull()
-    fireEvent.change(screen.getByLabelText(/^Connection/), { target: { value: 'serial' } })
+    fireEvent.change(screen.getByLabelText(/^Connection/, { selector: 'select' }), { target: { value: 'serial' } })
     expect(choice(), 'control: the same radio over its serial port').not.toBeNull()
   })
 

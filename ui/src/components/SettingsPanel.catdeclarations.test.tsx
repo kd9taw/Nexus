@@ -212,7 +212,7 @@ describe('the two CAT declarations (#145 — a rig that keys at launch)', () => 
     // They live in the Advanced disclosure, which is collapsed by default — correct for an
     // opt-in declaration that replaces an inference.
     // The disclosure's own toggle (collapsed), not its row in the section list.
-    const adv = await screen.findByRole('button', { name: /Advanced/i, expanded: false })
+    const adv = await screen.findByRole('button', { name: /^Advanced/i, expanded: false })
     fireEvent.click(adv)
   }
 

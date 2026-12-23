@@ -342,7 +342,8 @@ describe('the station-data controls: there for a contest, hidden on a Field Day,
     await open('arrlfd')
     expect(card()).toBeNull()
     fireEvent.change(screen.getByRole('combobox', { name: /find a setting/i }), { target: { value: words } })
-    fireEvent.pointerDown(await screen.findByRole('button', { name: /Your station data/ }))
+    // The first hit is the section; the ones after it are words inside its help.
+    fireEvent.pointerDown((await screen.findAllByRole('button', { name: /Your station data/ }))[0])
     await waitFor(() => expect(card()).not.toBeNull())
     allSeven()
     await listed()

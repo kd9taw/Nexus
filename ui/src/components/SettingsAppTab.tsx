@@ -31,6 +31,7 @@ import type { FeatureCategory, FeatureDef, FeatureId } from '../features/registr
 import { PROFILE_LIST } from '../features/profiles'
 import { IS_LINUX } from '../platform'
 import { SettingsGraphicsCard } from './SettingsGraphicsCard'
+import { Help, SettingsField } from './SettingsHelp'
 
 /** Display order for the Features section's category groups. */
 const FEATURE_CATEGORY_ORDER: FeatureCategory[] = [
@@ -232,7 +233,7 @@ export function SettingsFeatures({
           {/* ---- App updates: the beta (pre-release) channel opt-in ---- */}
           <fieldset className="settings-section" id="settings-app-updates" {...fold('app-updates')}>
             <legend>{t('settings.betaUpdates.legend')}</legend>
-            <label className="settings-field">
+            <SettingsField>
               <span className="settings-label">{t('settings.betaUpdates.label')}</span>
               <button
                 type="button"
@@ -248,8 +249,8 @@ export function SettingsFeatures({
               >
                 <span className="toggle-knob" />
               </button>
-              <span className="settings-hint">{t('settings.betaUpdates.hint')}</span>
-            </label>
+              <Help k="settings.betaUpdates.hint" />
+            </SettingsField>
           </fieldset>
     </>
   )
@@ -380,7 +381,7 @@ export function SettingsThisComputer({
           <fieldset className="settings-section" id="settings-performance" {...fold('performance')}>
             <legend>{t('settings.performance.legend')}</legend>
             <div className="settings-grid settings-grid--lone">
-              <div className="settings-field">
+              <SettingsField as="div">
                 <span className="settings-label">{t('settings.performance.motion.label')}</span>
                 <div
                   className="theme-switcher"
@@ -404,8 +405,8 @@ export function SettingsThisComputer({
                     {t('settings.performance.motion.reduce')}
                   </button>
                 </div>
-                <span className="settings-hint">{t('settings.performance.motion.hint')}</span>
-              </div>
+                <Help k="settings.performance.motion.hint" />
+              </SettingsField>
               {/* #670: how the window is drawn, from the next start. Linux's desktop app only:
                   Windows and macOS draw with the graphics card already, and a browser has no
                   start of its own to change. */}
@@ -530,15 +531,13 @@ export function SettingsThisComputer({
             </fieldset>
             <fieldset className="settings-section" id="settings-configurations" {...fold('configurations')}>
               <legend>{t('settings.configurations.legend')}</legend>
-              <p className="settings-note">
-                <T k="settings.configurations.note" tags={{ em: <em /> }} />
-              </p>
+              <Help k="settings.configurations.note" tags={{ em: <em /> }} note />
               {/* Back up / restore the whole station (#28 item 4). MOVED here from Radio →
                   Transmit limits & sharing, unchanged: same handlers, same catalog keys, same
                   markup. Backing up a whole station has nothing to do with transmit limits, and
                   that mismatch is why operators did not find it — the registry's own comment on
                   that section already said so. */}
-              <div className="settings-field">
+              <SettingsField as="div">
                 <span className="settings-label">{t('settings.transmit.backup.label')}</span>
                 <div className="rig-share-row">
                   <button
@@ -595,8 +594,8 @@ export function SettingsThisComputer({
                 <span className="settings-hint">
                   <T k="settings.transmit.backup.hint" tags={{ b: <strong /> }} />
                 </span>
-                <span className="settings-hint">{t('settings.transmit.backup.appearance')}</span>
-              </div>
+                <Help k="settings.transmit.backup.appearance" />
+              </SettingsField>
 
                 {/* Start over. Deliberately the LAST thing in this tab: an operator who arrives
                     here wanting a clean slate reads the backup affordance on the way past. */}

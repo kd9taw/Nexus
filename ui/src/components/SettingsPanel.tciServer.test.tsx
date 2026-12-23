@@ -129,7 +129,7 @@ describe('Share by TCI in Settings', () => {
   it('saves the server, its port and "Programs on TCI may transmit" with the form', async () => {
     await openSharing()
     fireEvent.click(shareByTci())
-    const port = screen.getByLabelText(EN['settings.transmit.tciServer.port.label'], { exact: false })
+    const port = screen.getByLabelText(EN['settings.transmit.tciServer.port.label'], { exact: false, selector: 'input' })
     fireEvent.change(port, { target: { value: '40010' } })
     fireEvent.click(screen.getByRole('switch', { name: EN['settings.transmit.tciServer.tx.label'] }))
     fireEvent.click(screen.getByRole('switch', { name: EN['settings.transmit.tciServer.spots.label'] }))
@@ -164,7 +164,7 @@ describe('Share by TCI in Settings', () => {
   it('refuses a Save that puts the CAT broker and the TCI server on one port, and names it', async () => {
     await openSharing()
     fireEvent.click(shareByTci())
-    fireEvent.change(screen.getByLabelText(EN['settings.transmit.tciServer.port.label'], { exact: false }), {
+    fireEvent.change(screen.getByLabelText(EN['settings.transmit.tciServer.port.label'], { exact: false, selector: 'input' }), {
       target: { value: '4532' },
     })
     await clickSave()
@@ -172,7 +172,7 @@ describe('Share by TCI in Settings', () => {
     expect(refusal.getAttribute('role')).toBe('alert')
     expect(api.get('setSettings')).not.toHaveBeenCalled()
     // CONTROL: a port of its own saves.
-    fireEvent.change(screen.getByLabelText(EN['settings.transmit.tciServer.port.label'], { exact: false }), {
+    fireEvent.change(screen.getByLabelText(EN['settings.transmit.tciServer.port.label'], { exact: false, selector: 'input' }), {
       target: { value: '40001' },
     })
     await clickSave()

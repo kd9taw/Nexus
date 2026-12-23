@@ -17294,6 +17294,155 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   font-size: calc(11px * var(--text-scale));
   color: var(--text-faint);
 }
+
+/* ---- Settings: the help behind the "?" (SettingsHelp.tsx) ----
+   The button stands at the end of the setting's name row, which keeps room for it only while it is drawn: with "Always
+   show help" on there is no button and the page is laid out as it was. */
+.settings-field-in {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.settings-field[data-help] {
+  position: relative;
+}
+.settings-field[data-help] > .settings-field-in > :first-child,
+.settings-field[data-help] > :first-child:not(.settings-field-in) {
+  margin-right: 32px;
+}
+.settings-field[data-help] > .settings-help-btn {
+  position: absolute;
+  top: 0;
+  right: 0;
+}
+.settings-help-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--text-dim);
+  font: inherit;
+  font-size: calc(12px * var(--text-scale));
+  cursor: pointer;
+}
+.settings-help-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(16px * var(--text-scale));
+  height: calc(16px * var(--text-scale));
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  font-size: calc(11px * var(--text-scale));
+  font-weight: 700;
+  line-height: 1;
+}
+.settings-help-mark::before {
+  content: '?';
+}
+.settings-help-btn:hover,
+.settings-help-btn[aria-expanded='true'] {
+  color: var(--text);
+}
+.settings-help-btn[aria-expanded='true'] .settings-help-mark {
+  background: var(--bg-elev-2);
+}
+.settings-help-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+/* A help that belongs to no one setting: its "?" on a line of its own, with words. */
+.settings-help-line {
+  display: block;
+  grid-column: 1 / -1;
+}
+/* The help a search was about. */
+.settings-panel [data-help-found] {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+.settings-help-always {
+  flex: 0 0 auto;
+  margin-left: var(--space-2);
+  min-height: 0;
+  font-size: calc(12px * var(--text-scale));
+  color: var(--text-dim);
+}
+
+/* ---- Settings ▸ Services: one line per service (ServiceLine.tsx) ----
+   The card's own heading at the start of the row, its light and state at the end; a press anywhere on the row opens it. */
+#settings-confirmations > .settings-featgroup,
+#settings-dxkeeper,
+#settings-adif-tcp,
+#settings-n3fjp,
+#settings-n1mm,
+.service-item {
+  position: relative;
+}
+.service-item {
+  grid-column: 1 / -1;
+}
+#settings-dxkeeper > legend,
+#settings-adif-tcp > legend,
+#settings-n3fjp > legend,
+#settings-n1mm > legend,
+.settings-panel .service-name {
+  float: left;
+  max-width: 50%;
+  margin: 0;
+  padding: 0;
+  line-height: 28px;
+}
+.service-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  margin-left: auto;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--text-dim);
+  font: inherit;
+  font-size: calc(12px * var(--text-scale));
+  text-align: right;
+  cursor: pointer;
+}
+/* The whole row takes the press: this covers the heading beside the button. */
+.service-line::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 40px;
+}
+.service-line:hover {
+  color: var(--text);
+}
+.service-line:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.service-line-state.bad {
+  color: var(--state-weak);
+}
+.service-line-chevron {
+  flex: none;
+}
+.service-line[aria-expanded='true'] .service-line-chevron {
+  transform: rotate(90deg);
+}
+.service-line-body {
+  clear: both;
+  padding-top: var(--space-2);
+}
 /* Per-mode RF-power ceilings (Settings ▸ Rig) — three compact percent inputs in a row. */
 .settings-power-caps {
   display: flex;

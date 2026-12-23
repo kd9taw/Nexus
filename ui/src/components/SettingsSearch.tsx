@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Search } from 'lucide-react'
 import { t } from '../i18n'
 import { IS_MAC, modChord } from '../platform'
-import { searchSettings, type SettingsHit } from '../settings/registry'
+import { resolveTarget, sectionById, searchSettings, type SettingsHit } from '../settings/registry'
+import { searchHelp, type HelpHit } from '../settings/helpSearch'
 
 /**
  * Ctrl+K — ⌘K on a Mac — puts the caret in the search box (the look-and-feel redesign, 2026-09-26;
@@ -66,7 +67,8 @@ export function SettingsSearch({
   onPick,
   place,
 }: {
-  onPick: (target: string) => void
+  /** `help` names the help text the pick is about, where it is one: it is opened and brought into view. */
+  onPick: (target: string, help?: string) => void
   /** The host's say over where a hit lands, for a control that moves between cards with the form's state. */
   place?: (hit: SettingsHit) => SettingsHit
 }) {
@@ -93,6 +95,9 @@ export function SettingsSearch({
   }, [])
 
   const hits = useMemo(() => (place ? searchSettings(q).map(place) : searchSettings(q)), [q, place])
+  // Words inside the help behind the "?", after the settings themselves.
+  const helpHits = useMemo(() => searchHelp(q), [q])
+  const total = hits.length + helpHits.length
   const hint = useMemo(() => panelHint(q), [q])
 
   // Clamp the highlight whenever the result set shrinks, so Enter can never fire a stale index.
@@ -115,6 +120,13 @@ export function SettingsSearch({
     setOpen(false)
     setQ('')
   }
+  const chooseHelp = (h: HelpHit) => {
+    onPick(h.entry.at, h.entry.name)
+    setOpen(false)
+    setQ('')
+  }
+  /** The section a help stands in, where it has no label of its own. */
+  const sectionOf = (h: HelpHit) => sectionById(resolveTarget(h.entry.at)?.section ?? '')?.label ?? ''
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Escape') {
@@ -124,18 +136,20 @@ export function SettingsSearch({
       else setQ('')
       return
     }
-    if (!hits.length) return
+    if (!total) return
     if (e.key === 'ArrowDown') {
       e.preventDefault()
       setOpen(true)
-      setActive((i) => (i + 1) % hits.length)
+      setActive((i) => (i + 1) % total)
     } else if (e.key === 'ArrowUp') {
       e.preventDefault()
       setOpen(true)
-      setActive((i) => (i - 1 + hits.length) % hits.length)
+      setActive((i) => (i - 1 + total) % total)
     } else if (e.key === 'Enter') {
       e.preventDefault() // never submit the settings form from the search box
-      choose(hits[active] ?? hits[0])
+      const help = helpHits[active - hits.length]
+      if (help) chooseHelp(help)
+      else choose(hits[active] ?? hits[0])
     }
   }
 
@@ -151,7 +165,7 @@ export function SettingsSearch({
         aria-label={t('settings.search.label')}
         aria-keyshortcuts={IS_MAC ? 'Meta+K' : 'Control+K'}
         role="combobox"
-        aria-expanded={open && hits.length > 0}
+        aria-expanded={open && total > 0}
         aria-controls={listId}
         aria-autocomplete="list"
         value={q}
@@ -175,7 +189,7 @@ export function SettingsSearch({
               {hint}
             </li>
           )}
-          {hits.length === 0 ? (
+          {total === 0 ? (
             hint ? null : (
             // Never a bare empty box: say what was searched, so "no results" reads as an answer
             // rather than as the control being broken.
@@ -212,6 +226,23 @@ export function SettingsSearch({
               </li>
             ))
           )}
+          {helpHits.map((h, i) => (
+            <li key={`help ${h.entry.name}`} role="option" aria-selected={hits.length + i === active}>
+              <button
+                type="button"
+                className={`settings-search-hit${hits.length + i === active ? ' active' : ''}`}
+                data-help-hit={h.entry.name}
+                onPointerDown={(e) => {
+                  e.preventDefault()
+                  chooseHelp(h)
+                }}
+                onMouseEnter={() => setActive(hits.length + i)}
+              >
+                <span className="settings-search-hit-label">{h.label ?? sectionOf(h)}</span>
+                <span className="settings-search-hit-why">{t('settings.search.inHelp', { text: h.snippet })}</span>
+              </button>
+            </li>
+          ))}
         </ul>
       )}
     </div>

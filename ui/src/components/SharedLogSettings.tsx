@@ -31,6 +31,7 @@ import { withErrorToast } from '../toast'
 import type { SharedLogNotTaken, SharedLogOverview } from '../types'
 import { Dialog } from './ui/Dialog'
 import { laneLines } from '../features/sharedLogStatus'
+import { Help, SettingsField } from './SettingsHelp'
 
 /** Home's reason, in words. */
 function whyText(why: SharedLogNotTaken['why']): string {
@@ -155,14 +156,14 @@ export function SharedLogSettings() {
   return (
     <>
       {overview.role === 'own' && (
-        <div className="settings-field">
-          <p className="settings-note">{t('settings.sharedLog.own')}</p>
+        <SettingsField as="div">
+          <Help k="settings.sharedLog.own" note />
           <div className="rig-share-row">
             <button type="button" className="settings-linkbtn" onClick={() => void share()}>
               {t('settings.sharedLog.share')}
             </button>
           </div>
-          <div className="settings-field">
+          <SettingsField as="div">
             <span className="settings-label">{t('settings.sharedLog.join.address')}</span>
             <input
               className="settings-input"
@@ -172,9 +173,9 @@ export function SharedLogSettings() {
               spellCheck={false}
               autoComplete="off"
             />
-            <span className="settings-hint">{t('settings.sharedLog.join.addressHint', { example: EXAMPLE_ADDRESS })}</span>
-          </div>
-          <div className="settings-field">
+            <Help k="settings.sharedLog.join.addressHint" vals={{ example: EXAMPLE_ADDRESS }} />
+          </SettingsField>
+          <SettingsField as="div">
             <span className="settings-label">{t('settings.sharedLog.join.code')}</span>
             <input
               className="settings-input mono"
@@ -184,8 +185,8 @@ export function SharedLogSettings() {
               spellCheck={false}
               autoComplete="off"
             />
-            <span className="settings-hint">{t('settings.sharedLog.join.codeHint')}</span>
-          </div>
+            <Help k="settings.sharedLog.join.codeHint" />
+          </SettingsField>
           <div className="rig-share-row">
             <button
               type="button"
@@ -201,20 +202,20 @@ export function SharedLogSettings() {
               {joinError}
             </span>
           )}
-        </div>
+        </SettingsField>
       )}
       {overview.role === 'home' && (
-        <div className="settings-field">
+        <SettingsField as="div">
           <p className="settings-note" role="status">
             {t('settings.sharedLog.home')}
           </p>
-          <span className="settings-hint">{t('settings.sharedLog.homeHint')}</span>
+          <Help k="settings.sharedLog.homeHint" />
           <div className="rig-share-row">
             <button type="button" className="settings-linkbtn" onClick={() => void stopSharing()}>
               {t('settings.sharedLog.stop')}
             </button>
           </div>
-        </div>
+        </SettingsField>
       )}
       {overview.role === 'client' && (
         <div className="settings-field">

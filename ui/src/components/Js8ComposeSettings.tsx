@@ -10,11 +10,12 @@
 // Migrated from birth (i18n/hardcoded-strings.test.ts): the CQ forms and the macros are the mode's
 // vocabulary; every sentence is from the catalog.
 import { useState } from 'react'
-import { t } from '../i18n'
+import { t, type MessageKey } from '../i18n'
 import type { Settings } from '../types'
 import { JS8_CQS } from '../js8Vocab'
 import { JS8_DEFAULT_CQ, JS8_DEFAULT_REPLY, JS8_DEFAULT_SAVED, JS8_MACRO_TOKENS, JS8_MYGRID4 } from '../js8Macros'
 import { upperTyped } from '../typedInput'
+import { Help, SettingsField } from './SettingsHelp'
 
 type Key = 'js8CqText' | 'js8ReplyText' | 'js8SavedMessages' | 'js8SendAtOnce' | 'js8Pills' | 'js8WordSuggestions'
 export type Js8ComposePatch = Partial<Pick<Settings, Key>>
@@ -44,15 +45,15 @@ export function Js8ComposeSettings({
   }
   // The three switches, each on by default as JS8Call ships them (`!== false`: a form from before
   // the key reads it on).
-  const switches: ['js8SendAtOnce' | 'js8Pills' | 'js8WordSuggestions', boolean, string, string][] = [
-    ['js8SendAtOnce', form.js8SendAtOnce !== false, t('settings.js8.sendAtOnce.label'), t('settings.js8.sendAtOnce.hint')],
-    ['js8Pills', form.js8Pills !== false, t('settings.js8.pills.label'), t('settings.js8.pills.hint')],
-    ['js8WordSuggestions', form.js8WordSuggestions !== false, t('settings.js8.wordSuggestions.label'), t('settings.js8.wordSuggestions.hint')],
+  const switches: ['js8SendAtOnce' | 'js8Pills' | 'js8WordSuggestions', boolean, string, MessageKey][] = [
+    ['js8SendAtOnce', form.js8SendAtOnce !== false, t('settings.js8.sendAtOnce.label'), 'settings.js8.sendAtOnce.hint'],
+    ['js8Pills', form.js8Pills !== false, t('settings.js8.pills.label'), 'settings.js8.pills.hint'],
+    ['js8WordSuggestions', form.js8WordSuggestions !== false, t('settings.js8.wordSuggestions.label'), 'settings.js8.wordSuggestions.hint'],
   ]
   return (
     <div className="settings-featgroup js8-compose-settings">
       <span className="settings-featgroup-title">{t('settings.js8.compose.title')}</span>
-      <label className="settings-field">
+      <SettingsField>
         <span className="settings-label">{t('settings.js8.cqText.label')}</span>
         <input
           className="settings-input"
@@ -68,9 +69,9 @@ export function Js8ComposeSettings({
             <option key={c} value={`${c} ${JS8_MYGRID4}`} />
           ))}
         </datalist>
-        <span className="settings-hint">{t('settings.js8.cqText.hint', { default: JS8_DEFAULT_CQ })}</span>
-      </label>
-      <label className="settings-field">
+        <Help k="settings.js8.cqText.hint" vals={{ default: JS8_DEFAULT_CQ }} />
+      </SettingsField>
+      <SettingsField>
         <span className="settings-label">{t('settings.js8.replyText.label')}</span>
         <input
           className="settings-input"
@@ -79,9 +80,9 @@ export function Js8ComposeSettings({
           autoComplete="off"
           spellCheck={false}
         />
-        <span className="settings-hint">{t('settings.js8.replyText.hint', { default: JS8_DEFAULT_REPLY })}</span>
-      </label>
-      <div className="settings-field">
+        <Help k="settings.js8.replyText.hint" vals={{ default: JS8_DEFAULT_REPLY }} />
+      </SettingsField>
+      <SettingsField as="div">
         <span className="settings-label">{t('settings.js8.saved.label')}</span>
         {saved.length === 0 ? (
           <span className="settings-hint">{t('settings.js8.saved.empty')}</span>
@@ -149,13 +150,13 @@ export function Js8ComposeSettings({
             {t('settings.js8.saved.add')}
           </button>
         </div>
-        <span className="settings-hint">{t('settings.js8.saved.hint')}</span>
-        <span className="settings-hint js8-macro-list">
+        <Help k="settings.js8.saved.hint" />
+        <Help k="settings.js8.macros.label" className="js8-macro-list">
           {t('settings.js8.macros.label')} <code>{JS8_MACRO_TOKENS.join(' ')}</code>
-        </span>
-      </div>
+        </Help>
+      </SettingsField>
       {switches.map(([key, on, label, hint]) => (
-        <div className="settings-field" key={key}>
+        <SettingsField as="div" key={key}>
           <label className="settings-toggle">
             <span className="settings-label">{label}</span>
             <button
@@ -168,8 +169,9 @@ export function Js8ComposeSettings({
               <span className="toggle-knob" />
             </button>
           </label>
-          <span className="settings-hint">{hint}</span>
-        </div>
+          {/* What a press sends stays on the page. */}
+          <Help k={hint} stays={key === 'js8SendAtOnce'} />
+        </SettingsField>
       ))}
     </div>
   )

@@ -48,6 +48,8 @@ import { cloudlogLocationMismatch } from '../settings/cloudlogLocation'
 import type { FieldKey } from './settingsPanelShared'
 import { StatusSlot } from './SettingsStatus'
 import { displayLocalDateTime } from '../features/dateFormat'
+import { Help, SettingsField } from './SettingsHelp'
+import { ServiceLine, accountState, programState } from './ServiceLine'
 
 // The Connections rows with a read-only Test (beside QRZ Logbook's own), by row id. Each signs in
 // with the stored credentials and reads; none uploads or changes anything on the service. Each verb
@@ -245,6 +247,7 @@ export function SettingsConnections({
 }
 
 interface SettingsLogProgramsProps {
+  creds: CredStatus[]
   setN3fjpTest: React.Dispatch<React.SetStateAction<{ state: "idle" | "testing" | "ok" | "fail"; msg: string; }>>
   form: Settings
   lotwSyncing: boolean
@@ -297,6 +300,7 @@ interface SettingsLogProgramsProps {
 }
 
 export function SettingsLogPrograms({
+  creds,
   setN3fjpTest,
   form,
   lotwSyncing,
@@ -753,11 +757,10 @@ export function SettingsLogPrograms({
             {/* ⚠️ The legend is two product names and nothing else — invariant, and it stays
                 here for the same reason the mode-name tab labels do. */}
             <legend>DXKeeper (DXLab Suite)</legend>
-            <p className="settings-note">
-              <T k="settings.dxkeeper.note" tags={{ b: <strong />, em: <em /> }} />
-            </p>
+<ServiceLine name="DXKeeper (DXLab Suite)" target="dxkeeper" state={programState((form.dxkeeperHost ?? '').trim() !== '')}>
+            <Help k="settings.dxkeeper.note" tags={{ b: <strong />, em: <em /> }} note />
             <div className="settings-grid">
-              <label className="settings-field">
+              <SettingsField>
                 <span className="settings-label">{t('settings.dxkeeper.host.label')}</span>
                 <input
                   className="settings-input"
@@ -768,10 +771,10 @@ export function SettingsLogPrograms({
                   autoComplete="off"
                   spellCheck={false}
                 />
-                <span className="settings-hint">{t('settings.dxkeeper.host.hint')}</span>
-              </label>
+                <Help k="settings.dxkeeper.host.hint" />
+              </SettingsField>
 
-              <label className="settings-field">
+              <SettingsField>
                 {/* ⚠️ NOT a catalog entry: this label names a control in DXKeeper's OWN
                     English interface — see the note below the input — and a translated one
                     sends the operator looking for a field that is not there. */}
@@ -792,14 +795,14 @@ export function SettingsLogPrograms({
                     operators reliably report "52000" because that is the number their screen
                     shows them. Asking for the base and adding 1 ourselves means the value
                     they read off DXKeeper is the value that works. */}
-                <span className="settings-hint">
+                <Help k="settings.dxkeeper.basePort.hint">
                   <T
                     k="settings.dxkeeper.basePort.hint"
                     tags={{ em: <em />, b: <strong /> }}
                     vals={{ port: (form.dxkeeperBasePort ?? 52000) + 1 }}
                   />
-                </span>
-              </label>
+                </Help>
+              </SettingsField>
 
               <label className="settings-field">
                 <label className="settings-toggle">
@@ -819,13 +822,15 @@ export function SettingsLogPrograms({
                 </span>
               </label>
             </div>
-          </fieldset>
+          </ServiceLine>
+</fieldset>
 
           <fieldset className="settings-section" id="settings-adif-tcp" {...fold('adif-tcp')}>
             <legend>{t('settings.adifTcp.legend')}</legend>
-            <p className="settings-note">{t('settings.adifTcp.note')}</p>
+<ServiceLine name={t('settings.adifTcp.legend')} target="adif-tcp" state={programState((form.adifTcpHost ?? '').trim() !== '', radio?.adifTcpLinkUp)}>
+            <Help k="settings.adifTcp.note" note />
             <div className="settings-grid">
-              <label className="settings-field">
+              <SettingsField>
                 <span className="settings-label">{t('settings.adifTcp.host.label')}</span>
                 <input
                   className="settings-input"
@@ -836,7 +841,7 @@ export function SettingsLogPrograms({
                   autoComplete="off"
                   spellCheck={false}
                 />
-                <span className="settings-hint">{t('settings.adifTcp.host.hint')}</span>
+                <Help k="settings.adifTcp.host.hint" />
                 {(form.adifTcpHost ?? '').trim() !== '' && radio?.adifTcpLinkUp != null && (
                   <span
                     className={`settings-hint ${radio.adifTcpLinkUp ? 'ok' : 'warn'}`}
@@ -848,9 +853,9 @@ export function SettingsLogPrograms({
                       : t('settings.adifTcp.linkDown', { queued: radio.adifTcpQueued ?? 0 })}
                   </span>
                 )}
-              </label>
+              </SettingsField>
 
-              <label className="settings-field">
+              <SettingsField>
                 <span className="settings-label">{t('settings.adifTcp.port.label')}</span>
                 <input
                   className="settings-input"
@@ -865,18 +870,18 @@ export function SettingsLogPrograms({
                     updateNum('adifTcpPort', Number.isInteger(n) && n >= 1 && n <= 65535 ? n : 52001)
                   }}
                 />
-                <span className="settings-hint">{t('settings.adifTcp.port.hint')}</span>
-              </label>
+                <Help k="settings.adifTcp.port.hint" />
+              </SettingsField>
             </div>
-          </fieldset>
+          </ServiceLine>
+</fieldset>
 
           <fieldset className="settings-section" id="settings-n3fjp" {...fold('n3fjp')}>
             <legend>{t('settings.n3fjp.legend')}</legend>
-            <p className="settings-note">
-              <T k="settings.n3fjp.note" tags={{ b: <strong /> }} />
-            </p>
+<ServiceLine name={t('settings.n3fjp.legend')} target="n3fjp" state={programState((form.n3fjpHost ?? '').trim() !== '', n3fjpTest.state === 'ok' ? true : n3fjpTest.state === 'fail' ? false : null)}>
+            <Help k="settings.n3fjp.note" tags={{ b: <strong /> }} note />
             <div className="settings-grid">
-              <label className="settings-field">
+              <SettingsField>
                 <span className="settings-label">{t('settings.n3fjp.host.label')}</span>
                 <input
                   className="settings-input"
@@ -887,10 +892,10 @@ export function SettingsLogPrograms({
                   autoComplete="off"
                   spellCheck={false}
                 />
-                <span className="settings-hint">{t('settings.n3fjp.host.hint')}</span>
-              </label>
+                <Help k="settings.n3fjp.host.hint" />
+              </SettingsField>
 
-              <label className="settings-field">
+              <SettingsField>
                 <span className="settings-label">{t('settings.n3fjp.port.label')}</span>
                 <input
                   className="settings-input"
@@ -904,10 +909,10 @@ export function SettingsLogPrograms({
                   }}
                   autoComplete="off"
                 />
-                <span className="settings-hint">{t('settings.n3fjp.port.hint')}</span>
-              </label>
+                <Help k="settings.n3fjp.port.hint" />
+              </SettingsField>
 
-              <div className="settings-field">
+              <SettingsField as="div">
                 <label className="settings-toggle">
                   <span className="settings-label">{t('settings.n3fjp.useEnter.label')}</span>
                   <button
@@ -920,12 +925,10 @@ export function SettingsLogPrograms({
                     <span className="toggle-knob" />
                   </button>
                 </label>
-                <span className="settings-hint">
-                  <T k="settings.n3fjp.useEnter.hint" tags={{ b: <strong />, code: <code /> }} />
-                </span>
-              </div>
+                <Help k="settings.n3fjp.useEnter.hint" tags={{ b: <strong />, code: <code /> }} />
+              </SettingsField>
 
-              <div className="settings-field">
+              <SettingsField as="div">
                 <label className="settings-toggle">
                   <span className="settings-label">{t('settings.n3fjp.reportBand.label')}</span>
                   <button
@@ -938,10 +941,10 @@ export function SettingsLogPrograms({
                     <span className="toggle-knob" />
                   </button>
                 </label>
-                <span className="settings-hint">{t('settings.n3fjp.reportBand.hint')}</span>
-              </div>
+                <Help k="settings.n3fjp.reportBand.hint" />
+              </SettingsField>
 
-              <div className="settings-field">
+              <SettingsField as="div">
                 <label className="settings-toggle">
                   <span className="settings-label">{t('settings.n3fjp.forwardAll.label')}</span>
                   <button
@@ -954,12 +957,10 @@ export function SettingsLogPrograms({
                     <span className="toggle-knob" />
                   </button>
                 </label>
-                <span className="settings-hint">
-                  <T k="settings.n3fjp.forwardAll.hint" tags={{ b: <strong /> }} />
-                </span>
-              </div>
+                <Help k="settings.n3fjp.forwardAll.hint" tags={{ b: <strong /> }} />
+              </SettingsField>
 
-              <div className="settings-field">
+              <SettingsField as="div">
                 <span className="settings-label">{t('settings.n3fjp.test.label')}</span>
                 <div className="settings-input-row">
                   <button
@@ -982,15 +983,17 @@ export function SettingsLogPrograms({
                     {n3fjpTest.state === 'ok' ? '✓ ' : '✗ '}{n3fjpTest.msg}
                   </span>
                 )}
-                <span className="settings-hint">{t('settings.n3fjp.test.hint')}</span>
-              </div>
+                <Help k="settings.n3fjp.test.hint" />
+              </SettingsField>
             </div>
-          </fieldset>
+          </ServiceLine>
+</fieldset>
 
           <fieldset className="settings-section" id="settings-n1mm" {...fold('n1mm')}>
             <legend>{t('settings.n1mm.legend')}</legend>
+<ServiceLine name={t('settings.n1mm.legend')} target="n1mm" state={programState((form.n1mmAddr ?? '').trim() !== '')}>
             <div className="settings-grid">
-              <label className="settings-field">
+              <SettingsField>
                 <span className="settings-label">{t('settings.n1mm.addr.label')}</span>
                 <input
                   className="settings-input"
@@ -1001,17 +1004,17 @@ export function SettingsLogPrograms({
                   autoComplete="off"
                   spellCheck={false}
                 />
-                <span className="settings-hint">
+                <Help k={['settings.n1mm.addr.hint', 'settings.n1mm.addr.sending', 'settings.n1mm.addr.idle']}>
                   {t('settings.n1mm.addr.hint')}{' '}
                   {form.n1mmUpload ? (
                     <strong>{t('settings.n1mm.addr.sending')}</strong>
                   ) : (
                     <strong>{t('settings.n1mm.addr.idle')}</strong>
                   )}
-                </span>
-              </label>
+                </Help>
+              </SettingsField>
 
-              <div className="settings-field">
+              <SettingsField as="div">
                 <label className="settings-toggle">
                   <span className="settings-label">{t('settings.n1mm.broadcastAll.label')}</span>
                   <button
@@ -1032,15 +1035,16 @@ export function SettingsLogPrograms({
                     <span className="toggle-knob" />
                   </button>
                 </label>
-                <span className="settings-hint">
+                <Help k="settings.n1mm.broadcastAll.hint">
                   <T
                     k="settings.n1mm.broadcastAll.hint"
                     tags={{ b: <strong />, em: <em /> }}
                   />
-                </span>
-              </div>
+                </Help>
+              </SettingsField>
             </div>
-          </fieldset>
+          </ServiceLine>
+</fieldset>
           </>
           {/* ---- Confirmations (LoTW / eQSL / QRZ / ClubLog accounts) ---- */}
           <>
@@ -1049,9 +1053,10 @@ export function SettingsLogPrograms({
             <div className="settings-featgroup">
               {/* ⚠️ Every featgroup title in this fieldset is a service's own name and nothing
                   else — invariant, like a callsign, and it stays here. */}
-              <span className="settings-featgroup-title">LoTW</span>
+              <span className="settings-featgroup-title service-name">LoTW</span>
+<ServiceLine name="LoTW" target="confirmations--lotw" state={accountState(creds, 'lotw')}>
               <div className="settings-grid">
-                <label className="settings-field">
+                <SettingsField>
                   <span className="settings-label">
                     {t('settings.confirmations.lotw.username.label')}
                   </span>
@@ -1064,12 +1069,10 @@ export function SettingsLogPrograms({
                     autoComplete="off"
                     spellCheck={false}
                   />
-                  <span className="settings-hint">
-                    {t('settings.confirmations.lotw.username.hint')}
-                  </span>
-                </label>
+                  <Help k="settings.confirmations.lotw.username.hint" />
+                </SettingsField>
 
-                <label className="settings-field">
+                <SettingsField>
                   <span className="settings-label">
                     {t('settings.confirmations.lotw.password.label')}
                   </span>
@@ -1100,12 +1103,10 @@ export function SettingsLogPrograms({
                       {t('settings.confirmations.credential.forget.action')}
                     </button>
                   </div>
-                  <span className="settings-hint">
-                    <T k="settings.confirmations.lotw.password.hint" tags={{ b: <strong /> }} />
-                  </span>
-                </label>
+                  <Help k="settings.confirmations.lotw.password.hint" tags={{ b: <strong /> }} />
+                </SettingsField>
 
-                <div className="settings-field">
+                <SettingsField as="div">
                   <span className="settings-label">
                     {t('settings.confirmations.lotw.sync.label')}
                   </span>
@@ -1130,15 +1131,15 @@ export function SettingsLogPrograms({
                       {t('settings.confirmations.lotw.redownload.action')}
                     </button>
                   </div>
-                  <span className="settings-hint">
+                  <Help k="settings.confirmations.lotw.sync.hint">
                     <T
                       k="settings.confirmations.lotw.sync.hint"
                       tags={{ b: <strong />, em: <em /> }}
                     />
-                  </span>
-                </div>
+                  </Help>
+                </SettingsField>
 
-                <label className="settings-field">
+                <SettingsField>
                   <span className="settings-label">
                     {t('settings.confirmations.lotw.stationLocation.label')}
                   </span>
@@ -1151,13 +1152,13 @@ export function SettingsLogPrograms({
                     autoComplete="off"
                     spellCheck={false}
                   />
-                  <span className="settings-hint">
+                  <Help k="settings.confirmations.lotw.stationLocation.hint">
                     <T
                       k="settings.confirmations.lotw.stationLocation.hint"
                       tags={{ b: <strong /> }}
                     />
-                  </span>
-                </label>
+                  </Help>
+                </SettingsField>
 
                 <label className="settings-field">
                   <span className="settings-label">
@@ -1185,7 +1186,7 @@ export function SettingsLogPrograms({
                   </span>
                 </label>
 
-                <label className="settings-field">
+                <SettingsField>
                   <span className="settings-label">
                     {t('settings.confirmations.lotw.tqslPath.label')}
                   </span>
@@ -1199,17 +1200,15 @@ export function SettingsLogPrograms({
                     spellCheck={false}
                   />
                   {setAtStation('tqslPath')}
-                  <span className="settings-hint">
-                    {t('settings.confirmations.lotw.tqslPath.hint')}
-                  </span>
-                </label>
+                  <Help k="settings.confirmations.lotw.tqslPath.hint" />
+                </SettingsField>
 
                 {/* Deliberately NOT worded like the sibling "Auto-upload QSOs to …" switches:
                     those push one QSO over HTTP as you log it, this hands a whole batch to
                     TQSL on a timer. Promising push-as-you-log would be a lie about a path
                     that cannot do it. Disabled in traveler mode, with the reason on screen —
                     a dead control that does not say why reads as a bug. */}
-                <div className="settings-field">
+                <SettingsField as="div">
                   <label className="settings-toggle">
                     <span className="settings-label">
                       {t('settings.confirmations.lotw.autoUpload.label')}
@@ -1244,13 +1243,15 @@ export function SettingsLogPrograms({
                       </>
                     )}
                   </span>
-                </div>
+                </SettingsField>
               </div>
-            </div>
+            </ServiceLine>
+</div>
             <div className="settings-featgroup">
-              <span className="settings-featgroup-title">eQSL</span>
+              <span className="settings-featgroup-title service-name">eQSL</span>
+<ServiceLine name="eQSL" target="confirmations--eqsl" state={accountState(creds, 'eqsl')}>
               <div className="settings-grid">
-                <label className="settings-field">
+                <SettingsField>
                   <span className="settings-label">
                     {t('settings.confirmations.eqsl.username.label')}
                   </span>
@@ -1263,12 +1264,10 @@ export function SettingsLogPrograms({
                     autoComplete="off"
                     spellCheck={false}
                   />
-                  <span className="settings-hint">
-                    {t('settings.confirmations.eqsl.username.hint')}
-                  </span>
-                </label>
+                  <Help k="settings.confirmations.eqsl.username.hint" />
+                </SettingsField>
 
-                <label className="settings-field">
+                <SettingsField>
                   <span className="settings-label">
                     {t('settings.confirmations.eqsl.qthNickname.label')}
                   </span>
@@ -1280,12 +1279,10 @@ export function SettingsLogPrograms({
                     autoComplete="off"
                     spellCheck={false}
                   />
-                  <span className="settings-hint">
-                    {t('settings.confirmations.eqsl.qthNickname.hint')}
-                  </span>
-                </label>
+                  <Help k="settings.confirmations.eqsl.qthNickname.hint" />
+                </SettingsField>
 
-                <label className="settings-field">
+                <SettingsField>
                   <span className="settings-label">
                     {t('settings.confirmations.eqsl.password.label')}
                   </span>
@@ -1316,12 +1313,10 @@ export function SettingsLogPrograms({
                       {t('settings.confirmations.credential.forget.action')}
                     </button>
                   </div>
-                  <span className="settings-hint">
-                    {t('settings.confirmations.eqsl.password.hint')}
-                  </span>
-                </label>
+                  <Help k="settings.confirmations.eqsl.password.hint" />
+                </SettingsField>
 
-                <div className="settings-field">
+                <SettingsField as="div">
                   <span className="settings-label">
                     {t('settings.confirmations.eqsl.sync.label')}
                   </span>
@@ -1337,12 +1332,10 @@ export function SettingsLogPrograms({
                         : t('settings.confirmations.eqsl.sync.action')}
                     </button>
                   </div>
-                  <span className="settings-hint">
-                    <T k="settings.confirmations.eqsl.sync.hint" tags={{ b: <strong /> }} />
-                  </span>
-                </div>
+                  <Help k="settings.confirmations.eqsl.sync.hint" tags={{ b: <strong /> }} />
+                </SettingsField>
 
-                <div className="settings-field">
+                <SettingsField as="div">
                   <label className="settings-toggle">
                     <span className="settings-label">
                       {t('settings.confirmations.eqsl.upload.label')}
@@ -1357,16 +1350,16 @@ export function SettingsLogPrograms({
                       <span className="toggle-knob" />
                     </button>
                   </label>
-                  <span className="settings-hint">
-                    {t('settings.confirmations.eqsl.upload.hint')}
-                  </span>
-                </div>
+                  <span className="settings-hint">{t('settings.confirmations.eqsl.upload.hint')}</span>
+                </SettingsField>
               </div>
-            </div>
+            </ServiceLine>
+</div>
             <div className="settings-featgroup">
-              <span className="settings-featgroup-title">QRZ</span>
+              <span className="settings-featgroup-title service-name">QRZ</span>
+<ServiceLine name="QRZ" target="confirmations--qrz" state={accountState(creds, 'qrz-logbook')}>
               <div className="settings-grid">
-                <label className="settings-field">
+                <SettingsField>
                   <span className="settings-label">
                     {t('settings.confirmations.qrz.apiKey.label')}
                   </span>
@@ -1397,12 +1390,10 @@ export function SettingsLogPrograms({
                       {t('settings.confirmations.credential.forget.action')}
                     </button>
                   </div>
-                  <span className="settings-hint">
-                    <T k="settings.confirmations.qrz.apiKey.hint" tags={{ b: <strong /> }} />
-                  </span>
-                </label>
+                  <Help k="settings.confirmations.qrz.apiKey.hint" tags={{ b: <strong /> }} />
+                </SettingsField>
 
-                <div className="settings-field">
+                <SettingsField as="div">
                   <label className="settings-toggle">
                     <span className="settings-label">
                       {t('settings.confirmations.qrz.upload.label')}
@@ -1417,12 +1408,10 @@ export function SettingsLogPrograms({
                       <span className="toggle-knob" />
                     </button>
                   </label>
-                  <span className="settings-hint">
-                    {t('settings.confirmations.qrz.upload.hint')}
-                  </span>
-                </div>
+                  <span className="settings-hint">{t('settings.confirmations.qrz.upload.hint')}</span>
+                </SettingsField>
 
-                <div className="settings-field">
+                <SettingsField as="div">
                   <label className="settings-toggle">
                     <span className="settings-label">
                       {t('settings.confirmations.qrz.autoSync.label')}
@@ -1437,7 +1426,7 @@ export function SettingsLogPrograms({
                       <span className="toggle-knob" />
                     </button>
                   </label>
-                  <span className="settings-hint">
+                  <Help k={['settings.confirmations.qrz.autoSync.hint', 'settings.confirmations.qrz.autoSync.lastPull']}>
                     {t('settings.confirmations.qrz.autoSync.hint')}
                     {form.qrzLastSyncUnix > 0 && (
                       <>
@@ -1448,10 +1437,10 @@ export function SettingsLogPrograms({
                         })}
                       </>
                     )}
-                  </span>
-                </div>
+                  </Help>
+                </SettingsField>
 
-                <div className="settings-field">
+                <SettingsField as="div">
                   <span className="settings-label">
                     {t('settings.confirmations.qrz.sync.label')}
                   </span>
@@ -1468,16 +1457,16 @@ export function SettingsLogPrograms({
                         : t('settings.confirmations.qrz.sync.action')}
                     </button>
                   </div>
-                  <span className="settings-hint">
-                    <T k="settings.confirmations.qrz.sync.hint" tags={{ b: <strong /> }} />
-                  </span>
-                </div>
+                  <Help k="settings.confirmations.qrz.sync.hint" tags={{ b: <strong /> }} />
+                </SettingsField>
               </div>
-            </div>
+            </ServiceLine>
+</div>
             <div className="settings-featgroup">
-              <span className="settings-featgroup-title">ClubLog</span>
+              <span className="settings-featgroup-title service-name">ClubLog</span>
+<ServiceLine name="ClubLog" target="confirmations--clublog" state={accountState(creds, 'clublog')}>
               <div className="settings-grid">
-                <label className="settings-field">
+                <SettingsField>
                   <span className="settings-label">
                     {t('settings.confirmations.clublog.email.label')}
                   </span>
@@ -1490,12 +1479,10 @@ export function SettingsLogPrograms({
                     autoComplete="off"
                     spellCheck={false}
                   />
-                  <span className="settings-hint">
-                    {t('settings.confirmations.clublog.email.hint')}
-                  </span>
-                </label>
+                  <Help k="settings.confirmations.clublog.email.hint" />
+                </SettingsField>
 
-                <label className="settings-field">
+                <SettingsField>
                   <span className="settings-label">
                     {t('settings.confirmations.clublog.callsign.label')}
                   </span>
@@ -1508,12 +1495,10 @@ export function SettingsLogPrograms({
                     autoComplete="off"
                     spellCheck={false}
                   />
-                  <span className="settings-hint">
-                    {t('settings.confirmations.clublog.callsign.hint')}
-                  </span>
-                </label>
+                  <Help k="settings.confirmations.clublog.callsign.hint" />
+                </SettingsField>
 
-                <label className="settings-field">
+                <SettingsField>
                   <span className="settings-label">
                     {t('settings.confirmations.clublog.password.label')}
                   </span>
@@ -1544,12 +1529,10 @@ export function SettingsLogPrograms({
                       {t('settings.confirmations.credential.forget.action')}
                     </button>
                   </div>
-                  <span className="settings-hint">
-                    <T k="settings.confirmations.clublog.password.hint" tags={{ b: <strong /> }} />
-                  </span>
-                </label>
+                  <Help k="settings.confirmations.clublog.password.hint" tags={{ b: <strong /> }} />
+                </SettingsField>
 
-                <label className="settings-field">
+                <SettingsField>
                   <span className="settings-label">
                     {t('settings.confirmations.clublog.apiKey.label')}
                   </span>
@@ -1601,12 +1584,10 @@ export function SettingsLogPrograms({
                     )}
                   </div>
                   {setAtStation('clublogApiKey')}
-                  <span className="settings-hint">
-                    <T k="settings.confirmations.clublog.apiKey.hint" tags={{ b: <strong /> }} />
-                  </span>
-                </label>
+                  <Help k="settings.confirmations.clublog.apiKey.hint" tags={{ b: <strong /> }} />
+                </SettingsField>
 
-                <div className="settings-field">
+                <SettingsField as="div">
                   <label className="settings-toggle">
                     <span className="settings-label">
                       {t('settings.confirmations.clublog.upload.label')}
@@ -1621,16 +1602,16 @@ export function SettingsLogPrograms({
                       <span className="toggle-knob" />
                     </button>
                   </label>
-                  <span className="settings-hint">
-                    {t('settings.confirmations.clublog.upload.hint')}
-                  </span>
-                </div>
+                  <span className="settings-hint">{t('settings.confirmations.clublog.upload.hint')}</span>
+                </SettingsField>
               </div>
-            </div>
+            </ServiceLine>
+</div>
             <div className="settings-featgroup">
-              <span className="settings-featgroup-title">HRDLog</span>
+              <span className="settings-featgroup-title service-name">HRDLog</span>
+<ServiceLine name="HRDLog" target="confirmations--hrdlog" state={accountState(creds, 'hrdlog')}>
               <div className="settings-grid">
-                <label className="settings-field">
+                <SettingsField>
                   <span className="settings-label">
                     {t('settings.confirmations.hrdlog.code.label')}
                   </span>
@@ -1661,12 +1642,10 @@ export function SettingsLogPrograms({
                       {t('settings.confirmations.credential.forget.action')}
                     </button>
                   </div>
-                  <span className="settings-hint">
-                    {t('settings.confirmations.hrdlog.code.hint')}
-                  </span>
-                </label>
+                  <Help k="settings.confirmations.hrdlog.code.hint" />
+                </SettingsField>
 
-                <div className="settings-field">
+                <SettingsField as="div">
                   <label className="settings-toggle">
                     <span className="settings-label">
                       {t('settings.confirmations.hrdlog.upload.label')}
@@ -1684,13 +1663,15 @@ export function SettingsLogPrograms({
                   <span className="settings-hint">
                     <T k="settings.confirmations.hrdlog.upload.hint" tags={{ b: <strong /> }} />
                   </span>
-                </div>
+                </SettingsField>
               </div>
-            </div>
+            </ServiceLine>
+</div>
             <div className="settings-featgroup">
-              <span className="settings-featgroup-title">World Radio League</span>
+              <span className="settings-featgroup-title service-name">World Radio League</span>
+<ServiceLine name="World Radio League" target="confirmations--world-radio-league" state={accountState(creds, 'wrl')}>
               <div className="settings-grid">
-                <label className="settings-field">
+                <SettingsField>
                   <span className="settings-label">
                     {t('settings.confirmations.wrl.key.label')}
                   </span>
@@ -1721,10 +1702,10 @@ export function SettingsLogPrograms({
                       {t('settings.confirmations.credential.forget.action')}
                     </button>
                   </div>
-                  <span className="settings-hint">{t('settings.confirmations.wrl.key.hint')}</span>
-                </label>
+                  <Help k="settings.confirmations.wrl.key.hint" />
+                </SettingsField>
 
-                <div className="settings-field">
+                <SettingsField as="div">
                   <label className="settings-toggle">
                     <span className="settings-label">
                       {t('settings.confirmations.wrl.upload.label')}
@@ -1740,23 +1721,25 @@ export function SettingsLogPrograms({
                     </button>
                   </label>
                   <span className="settings-hint">{t('settings.confirmations.wrl.upload.hint')}</span>
-                </div>
+                </SettingsField>
 
-                <div className="settings-field">
+                <SettingsField as="div">
                   <span className="settings-label">
                     {t('settings.confirmations.wrl.export.label')}
                   </span>
                   <button type="button" className="settings-refresh" onClick={onExportForWrl}>
                     {t('settings.confirmations.wrl.export.action')}
                   </button>
-                  <span className="settings-hint">{t('settings.confirmations.wrl.export.hint')}</span>
-                </div>
+                  <Help k="settings.confirmations.wrl.export.hint" />
+                </SettingsField>
               </div>
-            </div>
+            </ServiceLine>
+</div>
             <div className="settings-featgroup">
-              <span className="settings-featgroup-title">RepeaterBook</span>
+              <span className="settings-featgroup-title service-name">RepeaterBook</span>
+<ServiceLine name="RepeaterBook" target="confirmations--repeaterbook" state={accountState(creds, 'repeaterbook')}>
               <div className="settings-grid">
-                <label className="settings-field">
+                <SettingsField>
                   <span className="settings-label">
                     {t('settings.confirmations.repeaterbook.token.label')}
                   </span>
@@ -1787,22 +1770,24 @@ export function SettingsLogPrograms({
                       {t('settings.confirmations.credential.forget.action')}
                     </button>
                   </div>
-                  <span className="settings-hint">
+                  <Help k="settings.confirmations.repeaterbook.token.hint">
                     <T
                       k="settings.confirmations.repeaterbook.token.hint"
                       tags={{ b: <strong /> }}
                     />
-                  </span>
-                </label>
+                  </Help>
+                </SettingsField>
               </div>
-            </div>
+            </ServiceLine>
+</div>
             <div className="settings-featgroup">
-              <span className="settings-featgroup-title">Cloudlog / Wavelog</span>
+              <span className="settings-featgroup-title service-name">Cloudlog / Wavelog</span>
+<ServiceLine name="Cloudlog / Wavelog" target="confirmations--cloudlog-wavelog" state={accountState(creds, 'cloudlog')}>
               <p className="settings-note">
                 <T k="settings.confirmations.cloudlog.note" tags={{ b: <strong /> }} />
               </p>
               <div className="settings-grid">
-                <label className="settings-field">
+                <SettingsField>
                   <span className="settings-label">
                     {t('settings.confirmations.cloudlog.url.label')}
                   </span>
@@ -1815,9 +1800,7 @@ export function SettingsLogPrograms({
                     spellCheck={false}
                   />
                   {setAtStation('cloudlogUrl')}
-                  <span className="settings-hint">
-                    {t('settings.confirmations.cloudlog.url.hint')}
-                  </span>
+                  <Help k="settings.confirmations.cloudlog.url.hint" />
                   {/* #378: plain http:// is accepted for an address on the operator's own network
                       only, and the API key then travels unencrypted, so say so as it is typed. */}
                   {/^http:\/\//i.test((form.cloudlogUrl ?? '').trim()) && (
@@ -1827,9 +1810,9 @@ export function SettingsLogPrograms({
                       })}
                     </span>
                   )}
-                </label>
+                </SettingsField>
 
-                <label className="settings-field">
+                <SettingsField>
                   <span className="settings-label">
                     {t('settings.confirmations.cloudlog.stationId.label')}
                   </span>
@@ -1841,9 +1824,7 @@ export function SettingsLogPrograms({
                     onChange={(e) => update('cloudlogStationId', e.target.value)}
                     autoComplete="off"
                   />
-                  <span className="settings-hint">
-                    {t('settings.confirmations.cloudlog.stationId.hint')}
-                  </span>
+                  <Help k="settings.confirmations.cloudlog.stationId.hint" />
                   {/* #226: Wavelog wants the location NUMBER. A callsign here is answered with
                       HTTP 401 on every contact, and the upload refuses to send it. */}
                   {(form.cloudlogStationId ?? '').trim() !== '' &&
@@ -1913,9 +1894,9 @@ export function SettingsLogPrograms({
                       ))}
                     </div>
                   )}
-                </label>
+                </SettingsField>
 
-                <label className="settings-field">
+                <SettingsField>
                   <span className="settings-label">
                     {t('settings.confirmations.cloudlog.apiKey.label')}
                   </span>
@@ -1946,12 +1927,10 @@ export function SettingsLogPrograms({
                       {t('settings.confirmations.credential.forget.action')}
                     </button>
                   </div>
-                  <span className="settings-hint">
-                    {t('settings.confirmations.cloudlog.apiKey.hint')}
-                  </span>
-                </label>
+                  <Help k="settings.confirmations.cloudlog.apiKey.hint" />
+                </SettingsField>
 
-                <div className="settings-field">
+                <SettingsField as="div">
                   <label className="settings-toggle">
                     <span className="settings-label">
                       {t('settings.confirmations.cloudlog.upload.label')}
@@ -1966,12 +1945,11 @@ export function SettingsLogPrograms({
                       <span className="toggle-knob" />
                     </button>
                   </label>
-                  <span className="settings-hint">
-                    {t('settings.confirmations.cloudlog.upload.hint')}
-                  </span>
-                </div>
+                  <span className="settings-hint">{t('settings.confirmations.cloudlog.upload.hint')}</span>
+                </SettingsField>
               </div>
-            </div>
+            </ServiceLine>
+</div>
           </fieldset>
           </>
     </>

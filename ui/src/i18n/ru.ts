@@ -35,6 +35,19 @@
 import type { PartialCatalog } from './index'
 
 export const RU: PartialCatalog = {
+  'settings.help.word': 'Справка',
+  'settings.help.for': 'Справка: {{name}}',
+  'settings.help.about': 'Подробнее',
+  'settings.help.always.label': 'Всегда показывать справку',
+  'settings.help.always.title': 'Показывает все тексты справки на каждой странице настроек. Если выключено, каждый открывается своей кнопкой ?. Предупреждения видны всегда.',
+  'settings.search.inHelp': 'В справке: {{text}}',
+  'settings.serviceLine.aria': '{{name}}: {{state}}',
+  'settings.serviceLine.off': 'Выключено',
+  'settings.serviceLine.unchecked': 'Включено, не проверено',
+  'settings.serviceLine.answers': 'Подключено',
+  'settings.serviceLine.silent': 'Нет ответа',
+  'settings.serviceLine.unknown': 'Пока неизвестно',
+  'settings.serviceLine.othersTransmit': 'Включено, другие компьютеры могут передавать',
   "settings.station.legend": "Оператор и трансивер",
   "settings.station.callsign.label": "Позывной",
   "settings.station.callsign.hint": "Позывной вашей станции (обязательно).",

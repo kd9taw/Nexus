@@ -6,6 +6,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
 import { SettingsPanel } from './SettingsPanel'
+import { openService } from './serviceLine.testkit'
 import type { FeaturesApi } from '../useFeatures'
 import type { Settings } from '../types'
 import defaultSettings from './__fixtures__/defaultSettings.json'
@@ -90,6 +91,7 @@ async function openFeeds(over: Partial<Settings> = {}): Promise<HTMLElement> {
       features={features}
     />,
   )
+  await openService('WSJT-X')
   return screen.findByRole('switch', { name: EN['settings.integrations.wsjtxUdpAccept.label'] })
 }
 

@@ -120,7 +120,8 @@ describe('the operator can find a setting by the words they would use', () => {
     renderPanel()
     const box = await screen.findByRole('combobox', { name: /find a setting/i })
     fireEvent.change(box, { target: { value: 'sound card' } })
-    const hit = await screen.findByRole('button', { name: /Audio/ })
+    // The first hit is the section; the ones after it are words inside its help.
+    const [hit] = await screen.findAllByRole('button', { name: /Audio/ })
     fireEvent.pointerDown(hit)
     await waitFor(() => expect(selectedTab()).toBe('Radio'))
   })

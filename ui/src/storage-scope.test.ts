@@ -322,6 +322,8 @@ const SHARED = [
   // Logbook globe on/off (D#278): how this operator wants the Logbook to look, not a window
   // property — the same classification as units (features/logbookGlobe).
   'nexus.logbook.globe',
+  // "Always show help" in Settings (settings/helpAlways): the same kind of standing preference.
+  'nexus.settings.helpAlways',
   // Station card on hover (features/callCardHover): the same kind of standing preference as the globe.
   'nexus.callCard.hover',
   // "Wipe an unlogged call when I QSY" (features/qsyWipe): the same kind of standing preference.

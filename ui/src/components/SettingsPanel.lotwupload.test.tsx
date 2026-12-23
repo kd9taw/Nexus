@@ -22,6 +22,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, waitFor, fireEvent, act } from '@testing-library/react'
 import { SettingsPanel } from './SettingsPanel'
+import { openService } from './serviceLine.testkit'
 import type { FeaturesApi } from '../useFeatures'
 import defaultSettings from './__fixtures__/defaultSettings.json'
 
@@ -112,12 +113,14 @@ afterEach(() => {
 describe('the LoTW confirmations button names its own direction', () => {
   it('offers "Download confirmations", not the bidirectional-sounding "Sync LoTW now"', async () => {
     renderPanel()
+    await openService('LoTW')
     expect(await screen.findByRole('button', { name: /download confirmations/i })).toBeTruthy()
     expect(screen.queryByRole('button', { name: /sync lotw now/i })).toBeNull()
   })
 
   it('points at where the upload actually lives, in its OWN hint', async () => {
     renderPanel()
+    await openService('LoTW')
     const btn = await screen.findByRole('button', { name: /download confirmations/i })
     // Scoped to this field: the Station Location hint below already names the upload button,
     // so an unscoped query would pass without the download field saying anything at all.
@@ -131,6 +134,7 @@ describe('the automatic LoTW upload refuses traveler mode', () => {
   it('is a live switch when a named Station Location is in use', async () => {
     settings({ lotwStationLocation: 'HOME', lotwUseAdifLocation: false })
     renderPanel()
+    await openService('LoTW')
     const sw = await screen.findByRole('switch', { name: /upload to lotw automatically/i })
     expect(sw.hasAttribute('disabled')).toBe(false)
   })
@@ -138,6 +142,7 @@ describe('the automatic LoTW upload refuses traveler mode', () => {
   it('sends lotwAutoUpload: true when switched on', async () => {
     settings({ lotwStationLocation: 'HOME', lotwUseAdifLocation: false })
     renderPanel()
+    await openService('LoTW')
     const sw = await screen.findByRole('switch', { name: /upload to lotw automatically/i })
     await act(async () => { fireEvent.click(sw) })
     await waitFor(() => expect(sw.getAttribute('aria-checked')).toBe('true'))
@@ -154,6 +159,7 @@ describe('the automatic LoTW upload refuses traveler mode', () => {
   it('is DISABLED while "sign from ADIF location" is on, with the reason on screen', async () => {
     settings({ lotwUseAdifLocation: true })
     renderPanel()
+    await openService('LoTW')
     const sw = await screen.findByRole('switch', { name: /upload to lotw automatically/i })
     expect(sw.hasAttribute('disabled')).toBe(true)
     // Visible, not hidden, and in THIS field's own hint — the reason has to be where the
@@ -166,6 +172,7 @@ describe('the automatic LoTW upload refuses traveler mode', () => {
   it('turns the automatic upload OFF when traveler mode is turned ON', async () => {
     settings({ lotwStationLocation: 'HOME', lotwAutoUpload: true, lotwUseAdifLocation: false })
     renderPanel()
+    await openService('LoTW')
     const sw = await screen.findByRole('switch', { name: /upload to lotw automatically/i })
     expect(sw.getAttribute('aria-checked')).toBe('true')
     const traveler = screen.getByRole('checkbox', {

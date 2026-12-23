@@ -12,6 +12,7 @@ import { t } from '../i18n'
 import { drivesAnotherStation } from '../features/durableStore'
 import type { FieldKey } from './settingsPanelShared'
 import { IS_WINDOWS } from '../platform'
+import { Help, SettingsField } from './SettingsHelp'
 
 interface SettingsRemoteTabProps {
   fold: (sectionId: string) => { "data-folded"?: "true"; }
@@ -70,7 +71,7 @@ export function SettingsRemoteTab({
                 station-only (no data-setting): it neither transmits, guards a transmission nor
                 names a credential address, so a save from afar may set it like any such setting. */}
             {IS_WINDOWS && (
-              <div className="settings-field">
+              <SettingsField as="div">
                 <label className="settings-toggle">
                   <span className="settings-label">{t('settings.remoteRelayLighter.label')}</span>
                   <button
@@ -83,8 +84,8 @@ export function SettingsRemoteTab({
                     <span className="toggle-knob" />
                   </button>
                 </label>
-                <span className="settings-hint">{t('settings.remoteRelayLighter.hint')}</span>
-              </div>
+                <Help k="settings.remoteRelayLighter.hint" />
+              </SettingsField>
             )}
             {!IS_WINDOWS && (
               <div className="settings-field">

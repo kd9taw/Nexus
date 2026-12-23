@@ -15,6 +15,7 @@ import { T } from '../i18n/T'
 import { tleRefreshMessage } from '../features/tleMessages'
 import { elementBandParts } from '../features/elementBands'
 import type { FieldKey } from './settingsPanelShared'
+import { Help, SettingsField } from './SettingsHelp'
 
 interface SettingsSatellitesTabProps {
   setForm: React.Dispatch<React.SetStateAction<Settings | null>>
@@ -75,9 +76,9 @@ export function SettingsSatellitesTab({
           {/* ---- Satellite Doppler + rotator manners (Phase 1 sat station) ---- */}
           <fieldset className="settings-section" id="settings-satellite-doppler" {...fold('satellite-doppler')}>
             <legend>{t('settings.satelliteDoppler.legend')}</legend>
-            <p className="settings-note">{t('settings.satelliteDoppler.note')}</p>
+            <Help k="settings.satelliteDoppler.note" note />
             <div className="settings-grid">
-              <label className="settings-field">
+              <SettingsField>
                 <span className="settings-label">
                   {t('settings.satelliteDoppler.enable.label')}
                 </span>
@@ -88,11 +89,9 @@ export function SettingsSatellitesTab({
                     onChange={(e) => updateBool('satDopplerOff', !e.target.checked)}
                     aria-label={t('settings.satelliteDoppler.enable.aria')}
                   />
-                  <span className="settings-hint">
-                    {t('settings.satelliteDoppler.enable.hint')}
-                  </span>
+                  <Help k="settings.satelliteDoppler.enable.hint" />
                 </span>
-              </label>
+              </SettingsField>
 
               <label className="settings-field">
                 <span className="settings-label">
@@ -139,7 +138,7 @@ export function SettingsSatellitesTab({
                 </span>
               </label>
 
-              <label className="settings-field">
+              <SettingsField>
                 <span className="settings-label">
                   {t('settings.satelliteDoppler.minShift.label')}
                 </span>
@@ -155,12 +154,10 @@ export function SettingsSatellitesTab({
                   }}
                   aria-label={t('settings.satelliteDoppler.minShift.aria')}
                 />
-                <span className="settings-hint">
-                  {t('settings.satelliteDoppler.minShift.hint')}
-                </span>
-              </label>
+                <Help k="settings.satelliteDoppler.minShift.hint" />
+              </SettingsField>
 
-              <label className="settings-field">
+              <SettingsField>
                 <span className="settings-label">
                   {t('settings.satelliteDoppler.interval.label')}
                 </span>
@@ -176,12 +173,10 @@ export function SettingsSatellitesTab({
                   }}
                   aria-label={t('settings.satelliteDoppler.interval.aria')}
                 />
-                <span className="settings-hint">
-                  {t('settings.satelliteDoppler.interval.hint')}
-                </span>
-              </label>
+                <Help k="settings.satelliteDoppler.interval.hint" />
+              </SettingsField>
 
-              <label className="settings-field">
+              <SettingsField>
                 <span className="settings-label">
                   {t('settings.satelliteDoppler.passSounds.label')}
                 </span>
@@ -192,11 +187,9 @@ export function SettingsSatellitesTab({
                     onChange={(e) => updateBool('satPassAlertSoundOff', !e.target.checked)}
                     aria-label={t('settings.satelliteDoppler.passSounds.aria')}
                   />
-                  <span className="settings-hint">
-                    {t('settings.satelliteDoppler.passSounds.hint')}
-                  </span>
+                  <Help k="settings.satelliteDoppler.passSounds.hint" />
                 </span>
-              </label>
+              </SettingsField>
             </div>
           </fieldset>
 
@@ -204,7 +197,7 @@ export function SettingsSatellitesTab({
                   cloned from the FCC callsign→state fieldset) ---- */}
           <fieldset className="settings-section" id="settings-orbital-elements" {...fold('orbital-elements')}>
             <legend>{t('settings.orbitalElements.legend')}</legend>
-            <div className="settings-field">
+            <SettingsField as="div">
               <div className="lotw-users-row">
                 <button
                   type="button"
@@ -310,7 +303,7 @@ export function SettingsSatellitesTab({
                     : t('settings.orbitalElements.status.empty')}
                 </span>
               </div>
-              <span className="settings-hint">{t('settings.orbitalElements.hint')}</span>
+              <Help k="settings.orbitalElements.hint" />
               {tleStatus?.lastError && (
                 // Operator words in the line, the raw error in the tooltip —
                 // during the pre-launch window the mirror 404s by design,
@@ -321,7 +314,7 @@ export function SettingsSatellitesTab({
                   })}
                 </span>
               )}
-            </div>
+            </SettingsField>
           </fieldset>
           </>
     </>

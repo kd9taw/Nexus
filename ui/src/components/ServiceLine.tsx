@@ -1,0 +1,97 @@
+// ONE SERVICE OR PROGRAM, ONE LINE in Settings ▸ Services: its name, a light and its state in words, opening to its
+// settings. The name is the heading the page already draws (a card's title, a section's legend); this draws the rest
+// of the line and holds the settings under it.
+//
+// ⛔ THE LIGHT CLAIMS ONLY WHAT WAS CHECKED. An account's comes from its last round trip (settings/connHealth.ts, the
+// same words as its Connections row). A program's is green only where Nexus knows it answered; "on" with nothing to
+// tell is grey and says so.
+//
+// SHUT, THE SETTINGS ARE HIDDEN, NOT GONE: half-typed text stays, and a control that a Save finds out of range opens
+// its line, because the browser cannot show its message on a hidden box and the Save would stop without a word.
+import { useContext, useEffect, useId, useState } from 'react'
+import type { ReactNode } from 'react'
+import { flushSync } from 'react-dom'
+import { ChevronRight } from 'lucide-react'
+import { t } from '../i18n'
+import { connState, dotClass, stateLabel, whenText } from '../settings/connHealth'
+import type { CredStatus } from '../types'
+import { SettingsOpenTarget } from './SettingsGroup'
+import { SettingsHelpAlways, SettingsReveal } from './SettingsHelp'
+
+export interface LineState {
+  dot: 'on' | 'bad' | 'warn' | 'off'
+  words: string
+}
+
+/** An account's light: its Connections row's, or "not known" until that has been read. */
+export function accountState(creds: CredStatus[], id: string): LineState {
+  const c = creds.find((x) => x.id === id)
+  if (!c) return { dot: 'off', words: t('settings.serviceLine.unknown') }
+  const s = connState(c)
+  const when = whenText(c, s)
+  return { dot: dotClass(s), words: when ? `${stateLabel(s)} · ${when}` : stateLabel(s) }
+}
+
+/** A program Nexus sends to: off, or on with whether it answered where that is known (`up`). */
+export function programState(on: boolean, up?: boolean | null): LineState {
+  if (!on) return { dot: 'off', words: t('settings.serviceLine.off') }
+  if (up === true) return { dot: 'on', words: t('settings.serviceLine.answers') }
+  if (up === false) return { dot: 'bad', words: t('settings.serviceLine.silent') }
+  return { dot: 'off', words: t('settings.serviceLine.unchecked') }
+}
+
+interface Props {
+  /** The name on the line, for a screen reader: the heading beside it. */
+  name: string
+  /** The registry id a deep link or a search uses for this card: pointed at, the line opens. */
+  target?: string
+  state: LineState
+  children: ReactNode
+}
+
+export function ServiceLine({ name, target, state, children }: Props) {
+  // Outside Settings nothing provides the switch, and everything is open; with "Always show help" on, the page is as
+  // it was, every service open, until one is shut by hand.
+  const always = useContext(SettingsHelpAlways)
+  const aim = useContext(SettingsOpenTarget)
+  const outer = useContext(SettingsReveal)
+  const [chosen, setChosen] = useState<boolean | null>(null)
+  const open = chosen ?? always
+  const id = useId()
+  useEffect(() => {
+    if (target !== undefined && aim === target) setChosen(true)
+  }, [aim, target])
+  return (
+    <>
+      <button
+        type="button"
+        className="service-line"
+        aria-expanded={open}
+        aria-controls={id}
+        aria-label={t('settings.serviceLine.aria', { name, state: state.words })}
+        onClick={() => setChosen(!open)}
+      >
+        <span className={`conn-dot ${state.dot}`} aria-hidden="true" />
+        <span className={`service-line-state ${state.dot}`}>{state.words}</span>
+        <ChevronRight size={13} className="service-line-chevron" aria-hidden="true" />
+      </button>
+      <div
+        id={id}
+        className="service-line-body"
+        hidden={!open}
+        onInvalidCapture={() => {
+          if (!open) flushSync(() => setChosen(true))
+        }}
+      >
+        <SettingsReveal.Provider
+          value={() => {
+            outer()
+            setChosen(true)
+          }}
+        >
+          {children}
+        </SettingsReveal.Provider>
+      </div>
+    </>
+  )
+}

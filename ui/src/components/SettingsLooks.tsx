@@ -26,6 +26,7 @@ import {
   type LookId,
   type LookSetters,
 } from '../features/looks'
+import { Help, SettingsField } from './SettingsHelp'
 
 /** "Field mode: Off · Night: Off · …" — the settings a look writes, in the rows' own words, so a
  *  tooltip says exactly what the rows below would show. Literal keys throughout: every one is
@@ -97,7 +98,7 @@ export function SettingsLooks({ now, set, disabled }: Props) {
   }
 
   return (
-    <div className="settings-field settings-looks">
+    <SettingsField as="div" className="settings-field settings-looks">
       <span className="settings-label">{t('settings.workspace.looks.label')}</span>
       <div className="settings-looks-row">
         <div className="theme-switcher" role="group" aria-label={t('settings.workspace.looks.label')}>
@@ -135,8 +136,8 @@ export function SettingsLooks({ now, set, disabled }: Props) {
           </button>
         )}
       </div>
-      <span className="settings-hint">{t('settings.workspace.looks.hint')}</span>
-    </div>
+      <Help k="settings.workspace.looks.hint" />
+    </SettingsField>
   )
 }
 

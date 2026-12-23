@@ -167,7 +167,7 @@ function whoBlock(): HTMLElement {
 
 /** The input a `settings-label` names, scoped to one fieldset. */
 function fieldInput(scope: HTMLElement, label: string): HTMLInputElement {
-  const field = [...scope.querySelectorAll('label.settings-field')].find(
+  const field = [...scope.querySelectorAll('.settings-field')].find(
     (l) => l.querySelector('.settings-label')?.textContent === label,
   )
   expect(field, `no field labelled "${label}" in this section`).toBeTruthy()
