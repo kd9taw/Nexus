@@ -1721,6 +1721,13 @@ impl Connection {
         self.shared.on_air.load(Ordering::Acquire)
     }
 
+    /// [`Self::ours_on_air`] for a reader that outlives the connection: it holds the last published
+    /// word and nothing of the session, so it keeps no thread or socket up.
+    pub fn on_air_word(&self) -> impl Fn() -> bool + Send + 'static {
+        let shared = Arc::clone(&self.shared);
+        move || shared.on_air.load(Ordering::Acquire)
+    }
+
     /// Whether an over of ours that takes Nexus's audio is open on a live session: the transmit
     /// path asks before it queues audio.
     pub fn audio_over_open(&self) -> bool {

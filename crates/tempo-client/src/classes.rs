@@ -718,6 +718,7 @@ pub const CLASSES: &[(&str, Class, &str)] = &[
     ("undo_history_run",               RefusedHere, "Undoes a whole run of changes to the shack's logbook: an import's undo deletes as much of it as a purge."),
     ("undo_qso_change",                RunsAtShack, "Undoes one change to a contact in the shack's logbook; sends nothing."),
     ("undoable_history_runs",          RunsAtShack, "The purges and imports of the shack's logbook that can still be undone whole."),
+    ("update_handoff",                 RunsHere,    "This computer's own updater: its last check before the installer, on its own radio."),
     ("update_install_block",           RunsAtShack, "Whether the shack's radio is busy, which an update here waits on."),
     ("update_radio_profile",           RunsAtShack, "One radio's setup at the shack, saved whole."),
     ("update_route",                   RunsHere,    "How this computer's Nexus takes an update."),

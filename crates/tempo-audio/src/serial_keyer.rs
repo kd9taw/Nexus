@@ -113,11 +113,12 @@ mod imp {
         stops: Arc<AtomicU64>,
         closing: Arc<AtomicBool>,
         failing: Arc<AtomicBool>,
+        down: Arc<AtomicBool>,
     ) {
-        let key_up = |set: &mut dyn FnMut(bool) -> bool, down: &mut bool| {
+        let key_up = |set: &mut dyn FnMut(bool) -> bool| {
             let mut tries = 0;
             while !set(false) {
-                if !*down {
+                if !down.load(Ordering::SeqCst) {
                     return; // the key never went down: nothing is held, one try as ever
                 }
                 tries += 1;
@@ -134,7 +135,7 @@ mod imp {
                 }
                 thread::sleep(Duration::from_millis(KEY_UP_RETRY_MS));
             }
-            *down = false;
+            down.store(false, Ordering::SeqCst);
             if failing.swap(false, Ordering::SeqCst) {
                 tempo_core::applog::info("tx", "CW serial keyline: the key-up went out");
             }
@@ -149,8 +150,14 @@ mod imp {
             }
             ok
         };
-        let mut down = false;
-        key_up(&mut set, &mut down); // idle: key up
+        // ⛔ PUBLISHED BEFORE THE WRITE: a reader never finds the key up while a key-down is on its
+        // way out. Taken back only where the port has never taken a write.
+        let put_down = |set: &mut dyn FnMut(bool) -> bool| {
+            let was = down.swap(true, Ordering::SeqCst);
+            let ok = set(true);
+            down.store(was || ok || worked.get(), Ordering::SeqCst);
+        };
+        key_up(&mut set); // idle: key up
 
         // Sleep `ms` in 8 ms slices; false the moment a stop lands.
         let wait = |ms: u64, stop: u64| {
@@ -173,9 +180,9 @@ mod imp {
                 Job::Word(text, wpm) => {
                     for (key_down, ms) in tempo_core::cw::morse_key_events(&text, wpm) {
                         if key_down {
-                            down |= set(true) || worked.get();
+                            put_down(&mut set);
                         } else {
-                            key_up(&mut set, &mut down);
+                            key_up(&mut set);
                         }
                         if !wait(ms as u64, stop) {
                             break;
@@ -186,13 +193,13 @@ mod imp {
                 // limit is this thread's own, so a loop that never comes back still lets the
                 // key up, as a WinKeyer's 100 s tune watchdog does.
                 Job::Hold(limit) => {
-                    down |= set(true) || worked.get();
+                    put_down(&mut set);
                     wait(limit.as_millis() as u64, stop);
                 }
             }
-            key_up(&mut set, &mut down); // key up between jobs, and at once on a stop
+            key_up(&mut set); // key up between jobs, and at once on a stop
         }
-        key_up(&mut set, &mut down); // channel closed (keyer dropped) → key up + exit
+        key_up(&mut set); // channel closed (keyer dropped) → key up + exit
     }
 
     /// An open serial keyline keyer with its own keying thread.
@@ -204,6 +211,8 @@ mod imp {
         closing: Arc<AtomicBool>,
         /// Raised by the thread while a key-up keeps failing ([`Self::key_up_failing`]).
         failing: Arc<AtomicBool>,
+        /// Up while the key may be down ([`Self::key_may_be_down`]).
+        down: Arc<AtomicBool>,
         /// Set once a key-up write has gone out ([`Self::key_up_went_out`]).
         went_up: Arc<AtomicBool>,
         handle: Option<thread::JoinHandle<()>>,
@@ -247,6 +256,7 @@ mod imp {
             let stops = Arc::new(AtomicU64::new(0));
             let closing = Arc::new(AtomicBool::new(false));
             let failing = Arc::new(AtomicBool::new(false));
+            let down = Arc::new(AtomicBool::new(false));
             let went_up = Arc::new(AtomicBool::new(false));
             let went_up_thread = Arc::clone(&went_up);
             let set = move |down: bool| {
@@ -258,14 +268,23 @@ mod imp {
             };
             let (stops_thread, closing_thread, failing_thread) =
                 (stops.clone(), closing.clone(), failing.clone());
+            let down_thread = Arc::clone(&down);
             let handle = thread::spawn(move || {
-                keyer_loop(set, rx, stops_thread, closing_thread, failing_thread)
+                keyer_loop(
+                    set,
+                    rx,
+                    stops_thread,
+                    closing_thread,
+                    failing_thread,
+                    down_thread,
+                )
             });
             Self {
                 tx: Some(tx),
                 stops,
                 closing,
                 failing,
+                down,
                 went_up,
                 handle: Some(handle),
             }
@@ -293,6 +312,12 @@ mod imp {
             self.failing.load(Ordering::SeqCst)
         }
 
+        /// Whether the key may be down: a key-down went out (or may have) and no key-up has gone out
+        /// since. From the first refused key-up, before [`Self::key_up_failing`] says so.
+        pub fn key_may_be_down(&self) -> bool {
+            self.down.load(Ordering::SeqCst)
+        }
+
         /// Whether a key-up write of this keyer's has ever gone out: its line was up at that
         /// moment, whatever an earlier keyer on the same line left it at.
         pub fn key_up_went_out(&self) -> bool {
@@ -303,7 +328,10 @@ mod imp {
         /// The drop's own last key-up lowers it if it goes out, so a watch still raised after the
         /// drop means no key-up has gone out since the key may have stuck.
         pub fn stuck_watch(&self) -> StuckWatch {
-            StuckWatch(Arc::clone(&self.failing))
+            StuckWatch {
+                failing: Arc::clone(&self.failing),
+                down: Arc::clone(&self.down),
+            }
         }
 
         /// Abort NOW: key up and drop any queued words (Stop TX).
@@ -314,12 +342,26 @@ mod imp {
 
     /// A [`SerialKeyer`]'s stuck flag, kept past the keyer ([`SerialKeyer::stuck_watch`]).
     #[derive(Clone)]
-    pub struct StuckWatch(Arc<AtomicBool>);
+    pub struct StuckWatch {
+        failing: Arc<AtomicBool>,
+        down: Arc<AtomicBool>,
+    }
 
     impl StuckWatch {
         /// Whether the keyer's key-up was still failing when last tried.
         pub fn key_up_failing(&self) -> bool {
-            self.0.load(Ordering::SeqCst)
+            self.failing.load(Ordering::SeqCst)
+        }
+
+        /// [`SerialKeyer::key_may_be_down`], as the keyer left it.
+        pub fn key_may_be_down(&self) -> bool {
+            self.down.load(Ordering::SeqCst)
+        }
+
+        /// The keyer has gone, and a key-up on its line has gone out by another way.
+        pub fn key_is_up(&self) {
+            self.failing.store(false, Ordering::SeqCst);
+            self.down.store(false, Ordering::SeqCst);
         }
     }
 

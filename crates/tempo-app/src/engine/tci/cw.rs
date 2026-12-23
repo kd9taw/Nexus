@@ -856,6 +856,20 @@ mod tests {
         );
     }
 
+    /// The cut of a program's word already with the keyer is a stop owed to the radio, so a
+    /// self-update waits for the radio loop to take it. CONTROL: before the cut nothing is owed.
+    #[test]
+    fn the_cut_of_a_programs_word_is_a_stop_a_self_update_waits_for() {
+        let mut e = cw();
+        assert_eq!(e.tci_cw(P1, &mac("TEST")), Ok(()));
+        assert_eq!(e.poll_cw_one().as_deref(), Some("TEST"));
+        assert!(!e.update_stops_owed(), "control: no stop yet");
+        e.tci_disconnected(P1);
+        assert!(e.update_stops_owed() && e.update_stops_unsent());
+        assert!(e.take_cw_abort());
+        assert!(!e.update_stops_owed(), "taken, nothing is owed");
+    }
+
     /// ⛔ A PROGRAM'S LOST CONNECTION AND ITS `stop;` END ITS CW, AND NO ONE ELSE'S:
     /// mid-word, the cut armed and nothing left; queued and not yet started, dropped
     /// with nothing to cut; its last word handed to the keyer and not yet reported keying by the

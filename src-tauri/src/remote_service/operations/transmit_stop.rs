@@ -345,7 +345,9 @@ pub(super) fn halt_off_thread(addr: Option<String>) {
 ///
 /// - **At once, on the road's thread:** the current transmit generation is retired, as
 ///   [`Authority::stop_transmit`] retires it, so an arming gesture held under it dies with the Stop.
-///   An atomic step: no lock.
+///   An atomic step: no lock. Then the Stop is counted on the lock-free Stop TX, as
+///   [`stop_station`] counts it: an over whose key-time writes hold the Engine keys nothing. The
+///   count's own lock is never the Engine's and is held only to clone a handle.
 /// - **As soon as the Engine is free, on a thread of its own:** every stop verb
 ///   ([`stop_station`]'s), under one guard. The road's thread only raises a flag and wakes it, so a
 ///   radio loop or a command holding the Engine never holds the road; the wait is the one a Stop TX
@@ -439,10 +441,14 @@ impl RoadStop {
         })
     }
 
-    /// Stop everything at the station: the generation now, the verbs as soon as the Engine is
-    /// free. Returns at once.
+    /// Stop everything at the station: the generation and the Stop TX count now, the verbs as soon
+    /// as the Engine is free. Returns at once.
     pub(crate) fn stop(&self) {
         self.authority.transmit.revoke();
+        // ⛔ COUNTED BEFORE THE ENGINE IS ASKED FOR, as in `stop_station`: the radio loop may hold
+        // it through an over's key-time writes, and reads this count between them and just before
+        // the key.
+        tempo_app::engine::press_station_stop_tx();
         self.signal.wanted.store(true, Ordering::SeqCst);
         self.stopper.unpark();
     }

@@ -57,6 +57,8 @@ mod from_afar_aprs_sstv_chat;
 mod internet;
 /// Phone's Lock from afar, from this computer's screen and microphone to the shack's loop.
 mod lock;
+/// A Stop on the road while an over's key-time writes hold the Engine.
+mod pre_key;
 /// A press's cap across renewals, a reconnect, re-assertions and the next press.
 mod press_cap;
 /// Stop's second road through a relay, as the internet stands between the two computers.

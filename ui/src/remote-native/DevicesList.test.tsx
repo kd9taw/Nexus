@@ -372,3 +372,24 @@ it('gives or takes each role with its own press, at the shack, by its LAN id', a
   ]))
   expect(origins).toEqual(Array(4).fill('shack'))
 })
+
+it('offers no station control where the station would refuse it: on a row removed here, and on any row without it while the waiting removals do not read', async () => {
+  const offered = () => screen.queryAllByRole('button', { name: EN['remote.controlAllow'] }).length
+  const taken = () => screen.queryAllByRole('button', { name: EN['remote.controlRevoke'] }).length
+  // CONTROL: a browser without it is offered it, and one with it can have it taken.
+  mount(station())
+  await screen.findByText('Edge on Windows')
+  expect([offered(), taken()]).toEqual([1, 1])
+  cleanup()
+  const removed = station()
+  removed.account!.removals = [STRANGER]
+  mount(removed)
+  await screen.findByText(EN['remote.account.removalWaiting'])
+  expect([offered(), taken()], 'removed here').toEqual([0, 1])
+  cleanup()
+  const unread = station()
+  unread.account!.waitingRemovalsUnreadable = true
+  mount(unread)
+  await screen.findByText('Edge on Windows')
+  expect([offered(), taken()], 'the list does not read').toEqual([0, 1])
+})

@@ -411,6 +411,8 @@ enum Reopen {
     Never,
     /// A fresh client on the same server, as `open_cat` starts one.
     Client,
+    /// Nothing: a failed open, its link with no CAT channel.
+    NoLink,
     /// A rigctld at this address, with no daemon of ours.
     Rigctld(String),
 }
@@ -525,6 +527,11 @@ impl TciScene {
                     let probe = finish_cat_open(&mut rig, t);
                     (rig, Some(CatDaemon::Tci(daemon)), probe)
                 }
+                Reopen::NoLink => (
+                    Rig::with_control(None, crate::rig::PttMode::Cat),
+                    None,
+                    CatProbe::status(Some(false), "no session"),
+                ),
                 Reopen::Rigctld(addr) => (
                     Rig::rigctld(addr),
                     None,
@@ -2162,6 +2169,49 @@ fn a_rebuild_while_our_unkey_is_unconfirmed_carries_the_keyed_belief() {
     registry::forget(key);
 }
 
+/// ⛔ …AND SO DOES ONE WHOSE FIRST REOPEN FAILS. The keyed belief carried onto a link with no CAT
+/// channel goes with that link's first release, which is answered Ok with nothing sent; the link
+/// opened after it refused its one unkey and was sent no other. The program's own word, never
+/// withdrawn, is what is still owed there.
+#[test]
+fn an_unconfirmed_unkey_outlives_a_reopen_that_fails() {
+    let mut s = TciScene::new([Fault::StuckTrx], patient(), phone);
+    let id = s.engine().settings().active_radio;
+    s.state.remote_radio_id = Some(id);
+    let key = s.daemon().key();
+    s.run(300);
+    s.engine().set_ptt(true);
+    s.run_until("the PTT never keyed", |s| s.sent(0, "trx:0,true") == 1);
+    s.engine().set_ptt(false);
+    s.run_until("no unkey", |s| s.sent(0, "trx:0,false") == 1);
+    s.run(300);
+    assert!(s.daemon().keyed(), "premise: not confirmed");
+    assert!(!s.rig.keyed, "premise: the loop's rig believes it unkeyed");
+    let change = |s: &TciScene, dialect: &str| {
+        let mut e = s.engine();
+        let mut settings = e.settings().clone();
+        settings.tci_dialect = dialect.into();
+        e.apply_settings(settings);
+    };
+    s.reopen = Reopen::NoLink;
+    change(&s, "expertsdr3");
+    s.step();
+    assert!(!s.rig.has_control(), "premise: the reopen failed");
+    let (addr, log) = refusing_unkey_rigctld();
+    s.reopen = Reopen::Rigctld(addr);
+    change(&s, "auto");
+    s.run_until("never reopened", |s| s.rig.has_control());
+    let unkeys = || log.lock().unwrap().iter().filter(|l| *l == "T 0").count();
+    let before = unkeys();
+    s.run(500);
+    assert!(
+        unkeys() >= before + 5,
+        "{} unkeys in half a second",
+        unkeys() - before
+    );
+    registry::forget(key);
+}
+
 /// A rigctld that refuses the unkey (`T 0` → `RPRT -1`) and answers everything else, logging what
 /// it was sent: a new channel the post-rebuild unkey does not land on.
 fn refusing_unkey_rigctld() -> (String, Arc<Mutex<Vec<String>>>) {
@@ -2352,4 +2402,117 @@ fn the_sound_cards_silence_is_said_while_it_is_the_source_and_cleared_when_tci_t
     });
     s.step();
     assert_eq!(s.engine().snapshot().radio.audio_error, None);
+}
+
+/// ⛔ A KEY THE SDR PROGRAM HAS NOT REPORTED ENDED IS AN UNKEY OWED IN THE ENGINE, which a self-update
+/// waits on, though the loop's rig believes the radio unkeyed; and still owed once the operator has
+/// moved to another radio, whose own confirmed unkey says nothing about this one. CONTROL: a
+/// program that reports the unkey owes nothing.
+#[test]
+fn an_unkey_the_sdr_program_does_not_confirm_is_owed() {
+    for stuck in [false, true] {
+        let faults: Vec<Fault> = if stuck { vec![Fault::StuckTrx] } else { vec![] };
+        let mut s = TciScene::new(faults, patient(), phone);
+        s.run(300);
+        assert!(!s.engine().unkey_owed(), "premise: idle");
+        s.engine().set_ptt(true);
+        s.run_until("the PTT never keyed", |s| s.sent(0, "trx:0,true") == 1);
+        s.engine().set_ptt(false);
+        s.run_until("the release never unkeyed", |s| {
+            s.sent(0, "trx:0,false") == 1
+        });
+        s.run(300);
+        assert_eq!(s.daemon().keyed(), stuck, "premise: the program's word");
+        assert!(!s.rig.keyed, "premise: the loop's rig believes it unkeyed");
+        assert!(!s.engine().loop_keyed(), "premise: no over");
+        assert_eq!(s.engine().unkey_owed(), stuck);
+        if !stuck {
+            continue;
+        }
+        // Another radio, whose rigctld takes the unkey. (The launch names the radio the loop
+        // serves; this scene starts past it.)
+        let sdr = s.engine().settings().active_radio;
+        s.state.remote_radio_id = Some(sdr);
+        let peer = crate::rig::remote_tests::retuning_peer(14_250_000, "USB", |line, _| {
+            (line == "T 0").then(|| "RPRT 0\n".to_string())
+        });
+        s.reopen = Reopen::Rigctld(peer.address.to_string());
+        {
+            let mut e = s.engine();
+            let id = e.add_radio();
+            let profile = e.settings().radios.iter().find(|p| p.id == id).cloned();
+            let mut patch: tempo_app::settings::RadioProfilePatch =
+                serde_json::from_value(serde_json::to_value(profile.unwrap()).unwrap()).unwrap();
+            patch.rig_model = 3073;
+            patch.rig_conn = "serial".into();
+            patch.serial_port = "/dev/tempo-test-radio-b".into();
+            patch.ptt_method = "cat".into();
+            e.update_radio_profile(id, patch).unwrap();
+            e.set_active_radio(id);
+        }
+        s.run_until("the other radio never opened", |s| {
+            s.state.rigctld_proc.is_none() && s.rig.last_release_confirmed()
+        });
+        s.run(100);
+        assert!(!s.rig.keyed, "premise: the other radio is unkeyed");
+        assert!(
+            s.engine().unkey_owed(),
+            "the other radio's unkey answered for the SDR program's"
+        );
+    }
+}
+
+/// ⛔ THE SAME PROFILE KEYED ON ANOTHER LINE DOES NOT ANSWER FOR THE SDR PROGRAM: a serial line's
+/// release goes out whatever the program does. CONTROL: the profile pointed at another CAT
+/// connection does, as an unkey episode follows its radio's new link.
+#[cfg(feature = "serial")]
+#[test]
+fn another_keying_line_does_not_answer_for_an_sdr_program_let_go_of_keyed() {
+    use crate::control_line::fake_ports;
+    const PORT: &str = "/dev/tempo-test-ptt-left-client";
+    fake_ports::install(PORT);
+    for serial in [false, true] {
+        let mut s = TciScene::new([Fault::StuckTrx], patient(), phone);
+        let id = s.engine().settings().active_radio;
+        s.state.remote_radio_id = Some(id);
+        s.run(300);
+        s.engine().set_ptt(true);
+        s.run_until("the PTT never keyed", |s| s.sent(0, "trx:0,true") == 1);
+        s.engine().set_ptt(false);
+        s.run_until("no unkey", |s| s.sent(0, "trx:0,false") == 1);
+        s.run(300);
+        assert!(s.engine().unkey_owed(), "premise: owed");
+        // The new link refuses its first unkeys, so that only the line in hand can answer.
+        let peer = crate::rig::remote_tests::retuning_peer(14_250_000, "USB", move |line, _| {
+            (line == "T 0").then(|| if serial { "RPRT -1\n" } else { "RPRT 0\n" }.to_string())
+        });
+        s.reopen = Reopen::Rigctld(peer.address.to_string());
+        {
+            let mut e = s.engine();
+            let mut st = e.settings().clone();
+            st.rig_model = 3073;
+            st.rig_conn = "serial".into();
+            st.serial_port = "/dev/tempo-test-radio-b".into();
+            e.apply_settings(st);
+        }
+        s.step();
+        if serial {
+            s.rig.set_ptt_mode(crate::rig::PttMode::Serial {
+                port: PORT.into(),
+                line: crate::rig::SerialLine::Rts,
+            });
+            s.rig.ptt(false).unwrap();
+        }
+        assert!(
+            s.rig.last_release_confirmed(),
+            "premise: this line's release"
+        );
+        s.run(300);
+        assert_eq!(s.engine().unkey_owed(), serial, "serial: {serial}");
+        assert_eq!(
+            s.state.clients_left_keyed.len(),
+            usize::from(serial),
+            "serial: {serial}: the program's own word"
+        );
+    }
 }

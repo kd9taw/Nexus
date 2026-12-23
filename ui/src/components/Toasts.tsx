@@ -24,7 +24,7 @@ const SWIPE: Record<PopupCorner, 'left' | 'right'> = {
 }
 
 /** What the column keeps off (features/toastRoom.ts): every transmit surface the call card keeps
- *  off, and the update banner, which stands in the bottom-right corner above everything. The satellite
+ *  off, and the update banner, which stands at the right of the window above everything. The satellite
  *  track's stop is among the first: it is a stop control (components/stopControl), and every stop control
  *  is kept clear by its marker. A stack of half-minute pass alerts once stood over it on a short window. */
 const TOAST_AVOID = `${TX_AVOID}, .update-banner`
@@ -49,7 +49,7 @@ const FOCUSED = 'button, input, select, textarea, a[href], [role="button"], [rol
 const GAP_PX = 16
 
 /** Every scrolling ancestor of `el`, for `scrollReach`: an ancestor whose overflow scrolls and that has somewhere to scroll. */
-function scrollersOf(el: Element): Scroller[] {
+export function scrollersOf(el: Element): Scroller[] {
   const out: Scroller[] = []
   for (let p = el.parentElement; p && p !== document.documentElement; p = p.parentElement) {
     const y = p.scrollHeight - p.clientHeight

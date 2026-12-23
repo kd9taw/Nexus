@@ -228,7 +228,13 @@ there and pair again, then compare the new key everywhere.
 ### Stop remote use
 
 - **One browser or PC:** at the shack, **Remove** on its row.
-  It is disconnected at once, and anything it kept on the air stops.
+  It is disconnected at once, and anything it kept on the air stops. This holds from the press, even
+  if the Nexus Remote service cannot be reached: the row then says **Removed here** until the service
+  has heard, a restart does not bring the device back, and to let it back in you press **Approve**.
+  If Nexus cannot read its own list of such removals, no browser gets its station controls back and
+  the card says so; Nexus tries again by itself, and **Start a new list** is there if that does not
+  help. After it, give each browser you still want its controls again: **Details**, then **Allow
+  station controls**.
 - **Everyone for now:** **Turn off Remote**. Approved devices get back what they had when you turn
   it on again, with the TX switch off.
 - **Everyone, until you say otherwise:** **End remote control**.

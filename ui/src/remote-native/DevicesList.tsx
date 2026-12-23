@@ -96,6 +96,8 @@ export function DevicesList({ status, busy, act, removeLan, roleName }: Props) {
   const asks = (d: Listed) => d.approved !== 1 || waitsForApprove(status, d.id)
   const ending = (d: Listed) => d.approved === 1 && d.untilRemoved !== 1 && (d.renewsUntil ?? d.expiresAt) - Date.now() <= APPROVAL_WARNING_MS
   const approve = (d: Listed) => act({ type: 'device', deviceId: d.id, approve: true, key: d.key ?? undefined, kind: d.kind ?? 'browser' })
+  // The station refuses it to one removed here, and to any while the removals waiting do not read: not offered.
+  const mayAllowControl = (d: Listed) => !account?.waitingRemovalsUnreadable && !account?.removals?.includes(d.id)
   const badge = (road: 'home' | 'internet' | 'browser') => ROADS[road]()
   function state(row: DeviceRow, role: AccountRole | undefined): string[] {
     const said: string[] = []
@@ -166,7 +168,8 @@ export function DevicesList({ status, busy, act, removeLan, roleName }: Props) {
             ? t('remote.browserRenewsUntil', { until: utcDate(d.expiresAt), limit: utcDate(d.renewsUntil) })
             : t('remote.browserApprovedUntil', { until: utcDate(d.expiresAt) })}</span>}
           {/* The restrict switch: station controls for an approved browser, as under Advanced before. */}
-          {!isNative(d) && d.approved === 1 && status?.stationPermissions && <button type="button" className="remote-button"
+          {!isNative(d) && d.approved === 1 && status?.stationPermissions
+            && (status.stationPermissions.includes(d.id) || mayAllowControl(d)) && <button type="button" className="remote-button"
             disabled={busy || !['connected', 'connecting', 'reconnecting'].includes(status.phase)}
             onClick={() => act({ type: 'stationPermission', deviceId: d.id, allow: !status.stationPermissions!.includes(d.id) })}>
             {status.stationPermissions.includes(d.id) ? t('remote.controlRevoke') : t('remote.controlAllow')}</button>}
