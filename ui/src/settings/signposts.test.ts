@@ -49,7 +49,8 @@ const OTHER_PROGRAMS: Record<string, string> = {
 
 /** The "Settings ▸ a ▸ b" paths in a catalog string, each as its steps. */
 export function settingsPaths(text: string): string[][] {
-  const plain = text.replace(/<[^>]+>/g, '').replace(/&amp;/g, '&')
+  // "(Settings ▸ Station in Nexus 1.26 and older)" names a place of that version (pageNames.test.ts holds it).
+  const plain = text.replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/\([^()]*1\.26[^()]*\)/g, '')
   const out: string[][] = []
   for (const m of plain.matchAll(/Settings((?:\s*▸\s*[^▸.;:!?,"“”\n]+)+)/g)) {
     out.push(m[1].split('▸').map((x) => x.trim()).filter(Boolean))

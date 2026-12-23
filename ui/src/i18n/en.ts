@@ -213,7 +213,7 @@ export const EN = {
   "remote.useDifferentAccount": "Use a different account",
   "remote.trialActiveElsewhere": "This email address already has a Remote trial running under a different sign-in, such as Google instead of a password. Sign out, then sign in the way you did the first time.",
   "remote.trialDomainLimit": "Your email address's domain has already started as many Remote trials this month as one domain may. Sign in with an address at another provider, or subscribe.",
-  "remote.trialCallsignNeeded": "A Remote trial is for a US amateur licence. At the shack, set your station's US callsign in Settings → Station, update Nexus if it asks, and sign the station in again.",
+  "remote.trialCallsignNeeded": "A Remote trial is for a US amateur licence. At the shack, set your station's US callsign in Settings ▸ You (Settings ▸ Station in Nexus 1.26 and older), update Nexus if it asks, and sign the station in again.",
   "remote.tryLater": "Too many tries. Wait up to ten minutes, then try again.",
   "remote.stationOffline": "That station is not reachable. Check that Nexus is running at the shack, that Remote is on there (Settings → Remote), and that the computer is awake and online.",
   "remote.sessionEnded": "Remote access to this station ended, so this browser was disconnected. Check your trial and your stations below.",
@@ -405,8 +405,8 @@ export const EN = {
   "remote.nativeRevoked": "This station's access was revoked from a browser, so it has stopped connecting. Nothing here is broken — pair it again below when you want it back.",
   "remote.nativeTrialEnded": "Your Remote trial has ended, so this station could not be added to the account. Your radio, your log and your settings are untouched.",
   "remote.nativeTrialDisabled": "Remote access for this account has been switched off, so this station could not be added to it. This is not the trial running out. Your radio, your log and your settings are untouched.",
-  "remote.nativeCallsignInvalid": "A Remote trial is one per callsign, so set your station callsign in Settings → Station first, then pair this station again. Your radio, your log and your settings are untouched.",
-  "remote.nativeCallsignNotLicensed": "The callsign in Settings → Station is not an active US licence in the FCC's licence list, so this station could not be added. Check it for a typo. A new licence takes about a day to appear there. Your radio, your log and your settings are untouched.",
+  "remote.nativeCallsignInvalid": "A Remote trial is one per callsign, so set your station callsign in Settings ▸ You first, then pair this station again. Your radio, your log and your settings are untouched.",
+  "remote.nativeCallsignNotLicensed": "The callsign in Settings ▸ You is not an active US licence in the FCC's licence list, so this station could not be added. Check it for a typo. A new licence takes about a day to appear there. Your radio, your log and your settings are untouched.",
   "remote.nativeTrialDomainLimit": "Your email address's domain has already started as many Remote trials this month as one domain may, so this station could not be added with a trial. Sign in with an address at another provider, or subscribe. Your radio, your log and your settings are untouched.",
   "remote.nativeTrialUsedByCallsign": "This callsign has already had a Remote trial under another account, so this station could not be added. If this is your callsign, write to support from the email address on your licence. Your radio, your log and your settings are untouched.",
   "remote.nativeTrialUsedOnThisPc": "This computer has already had a Remote trial under another account, so this station could not be added. Your radio, your log and your settings are untouched.",
@@ -877,7 +877,7 @@ export const EN = {
   'settings.station.opState.label': 'State',
   // ⚠️ `{MYSTATE}` — CW macro token, as above.
   'settings.station.opState.hint':
-    'Your US state or province, for everyday contacts — the CW {MYSTATE} macro, the QTH an RTTY ragchew sends, and your state on each contact you log (not a park or summit activation, which logs the park\'s). A contest uses its own box, Contesting ▸ Your station data ▸ State or province, so a portable or mobile entry can differ from this one. In the US and Canada type the two-letter code (OK, ON): only a code goes on your contacts, so the stations you work can count it for an award.',
+    'Your US state or province, for everyday contacts — the CW {MYSTATE} macro, the QTH an RTTY ragchew sends, and your state on each contact you log (not a park or summit activation, which logs the park\'s). A contest uses its own box, Contests ▸ Your station data ▸ State or province, so a portable or mobile entry can differ from this one. In the US and Canada type the two-letter code (OK, ON): only a code goes on your contacts, so the stations you work can count it for an award.',
 
   'settings.station.licenseClass.label': 'License Class',
   // The <option> VALUES ('technician' … 'open') are persisted tokens and stay in the code.
@@ -1657,13 +1657,13 @@ export const EN = {
 
   'logbook.fetchLotw.label': 'Fetch LoTW',
   'logbook.fetchLotw.title':
-    'Fetch confirmations directly from LoTW (no file download — uses the LoTW credentials saved in Settings ▸ Confirmations)',
+    'Fetch confirmations directly from LoTW (no file download — uses the LoTW credentials saved in Settings ▸ Uploads and lookups ▸ Confirmations)',
   'logbook.fetchLotw.failed': 'LoTW fetch failed',
   'logbook.fetchLotw.done': 'LoTW — {{confirmed}} newly confirmed, {{credited}} credited',
 
   'logbook.qrzSync.label': 'Sync QRZ',
   'logbook.qrzSync.title':
-    'Fetch your online QRZ Logbook and merge it here — QSOs logged elsewhere plus QRZ confirmation status (needs the QRZ Logbook API key in Settings ▸ Confirmations)',
+    'Fetch your online QRZ Logbook and merge it here — QSOs logged elsewhere plus QRZ confirmation status (needs the QRZ Logbook API key in Settings ▸ Uploads and lookups ▸ Confirmations)',
   'logbook.qrzSync.failed': 'QRZ sync failed',
   'logbook.qrzSync.done': {
     one: 'QRZ sync — {{count}} new QSO, {{confirmed}} newly confirmed',
@@ -2049,7 +2049,7 @@ export const EN = {
   'logbook.confirmations.all.label': 'Download confirmations',
   'logbook.confirmations.all.title': 'Download new confirmations from LoTW and eQSL, where set up. The QRZ sync has its own button.',
   'logbook.confirmations.all.busy': 'Downloading…',
-  'logbook.confirmations.all.none': 'Neither LoTW nor eQSL is set up. Add one in Settings, Connections.',
+  'logbook.confirmations.all.none': 'Neither LoTW nor eQSL is set up. Add one in Settings ▸ Uploads and lookups ▸ Connections.',
   'logbook.confirmations.all.ok': '{{service}}: {{confirmed}} newly confirmed',
   'logbook.confirmations.all.failed': '{{service}}: {{reason}}',
   'logbook.row.notes.title': 'Comment (shared on the QSL)',
@@ -3018,7 +3018,7 @@ export const EN = {
     'Calls active in recent contests that match what you have typed. Click one to put it in the Call box.',
   'logEntry.scp.worked.title': 'Already in this log',
   'logEntry.scp.near.title': 'One character different from what you typed',
-  'logEntry.scp.none': 'Super Check Partial has no list yet. Settings › Contesting says why.',
+  'logEntry.scp.none': 'Super Check Partial has no list yet. Settings ▸ Contests says why.',
   'logEntry.history.mark': 'call history',
   // The other two sources of a contest box's pre-fill: the station's last contact in this contest,
   // and the most recent one anywhere in the log ({{year}} is that contact's year, digits).
@@ -3100,10 +3100,10 @@ export const EN = {
   'logEntry.countyLine.repeated': '{{value}} is in this county line twice.',
   'logEntry.countyLine.tooMany': 'A county line counts at most {{max}} counties.',
   'logEntry.countyLine.incomplete': 'Finish the county line: 2 to {{max}} counties joined by / or +.',
-  'logEntry.contest.location.blank': 'Your call is in the US or Canada, but no contest state or province is set, so Nexus will send the DX exchange with no QTH. Set yours in Settings › Contesting, or ignore this if you are operating from outside the US and Canada.',
-  'logEntry.contest.location.unlisted': '{{typed}} is not a state or province this contest lists, so Nexus will send the DX exchange with no QTH. Set yours in Settings › Contesting, or ignore this if you are operating from outside the US and Canada.',
-  'logEntry.contest.location.blankMexico': 'Your call is in Mexico, but no contest state is set, so Nexus will send the DX exchange with no QTH. Set yours in Settings › Contesting, or ignore this if you are operating from outside Mexico.',
-  'logEntry.contest.location.unlistedMexico': '{{typed}} is not a state this contest lists, so Nexus will send the DX exchange with no QTH. Set yours in Settings › Contesting, or ignore this if you are operating from outside Mexico.',
+  'logEntry.contest.location.blank': 'Your call is in the US or Canada, but no contest state or province is set, so Nexus will send the DX exchange with no QTH. Set yours in Settings ▸ Contests, or ignore this if you are operating from outside the US and Canada.',
+  'logEntry.contest.location.unlisted': '{{typed}} is not a state or province this contest lists, so Nexus will send the DX exchange with no QTH. Set yours in Settings ▸ Contests, or ignore this if you are operating from outside the US and Canada.',
+  'logEntry.contest.location.blankMexico': 'Your call is in Mexico, but no contest state is set, so Nexus will send the DX exchange with no QTH. Set yours in Settings ▸ Contests, or ignore this if you are operating from outside Mexico.',
+  'logEntry.contest.location.unlistedMexico': '{{typed}} is not a state this contest lists, so Nexus will send the DX exchange with no QTH. Set yours in Settings ▸ Contests, or ignore this if you are operating from outside Mexico.',
   'logEntry.contest.location.hint': 'Did you mean {{codes}}?',
   'logEntry.sent.aria': 'What you are sending',
   'logEntry.sent.label': 'Sending',
@@ -3534,7 +3534,7 @@ export const EN = {
   'awards.conf.fixLoginInSettings': 'Fix {{service}} login in Settings',
   'awards.conf.fixLogin': 'Fix {{service}} login',
   'awards.conf.fixLogin.title':
-    'Opens Settings ▸ Confirmations, where the {{service}} login is saved',
+    'Opens Settings ▸ Uploads and lookups ▸ Confirmations, where the {{service}} login is saved',
   'awards.conf.waitingOn': 'Waiting on {{call}}',
   'awards.conf.reviewDup': 'Review dup #{{number}}',
   'awards.conf.fixField': 'Fix {{field}}',
@@ -6633,7 +6633,7 @@ export const EN = {
   'fieldDay.club.link.unreachable': 'Cannot reach the host at {{addr}}. Trying again.',
   'fieldDay.club.link.lost': 'Lost the host at {{addr}}. Trying again.',
   'fieldDay.club.link.why.refused': 'Nothing is listening there: check that Nexus on that laptop has Host a club event on, and that the port is the one its screen shows.',
-  'fieldDay.club.link.why.noAnswer': 'Nothing answered: check that both laptops are on the same network, that Nexus on the host has Host a club event on, and, if the host runs Windows, that its firewall lets Nexus in: press Allow Nexus through Windows Firewall in Settings ▸ Contests on the host.',
+  'fieldDay.club.link.why.noAnswer': 'Nothing answered: check that both laptops are on the same network, that Nexus on the host has Host a club event on, and, if the host runs Windows, that its firewall lets Nexus in: press Allow Nexus through Windows Firewall in Settings ▸ Contests (Settings ▸ Contesting in Nexus 1.26 and older) on the host.',
   'fieldDay.club.link.badAddress': '{{addr}} is not an address to join. Type the one the host shows after “Positions join at”, such as {{example}}.',
   'fieldDay.club.link.hosting': 'Hosting on port {{port}}. Positions join at:',
   'fieldDay.club.link.hostingNoAddress': 'Hosting on port {{port}}.',
@@ -9979,8 +9979,8 @@ export const EN = {
   // The log step's logbook services, for an operator switching from another program. Nothing is
   // typed or sent here; logins stay in Settings ▸ Confirmations.
   'setup.services.title': 'Where your contacts go',
-  'setup.services.sub': 'Nothing is sent from this setup. Logins go in Settings ▸ Confirmations, beside each service. Saving a QRZ, ClubLog or eQSL login there turns its upload on, and Nexus then sends that service the contacts in your log it has no record of sending there, imported ones included.',
-  'setup.services.openAfter.label': 'Open Settings ▸ Confirmations when I finish',
+  'setup.services.sub': 'Nothing is sent from this setup. Logins go in Settings ▸ Uploads and lookups ▸ Confirmations, beside each service. Saving a QRZ, ClubLog or eQSL login there turns its upload on, and Nexus then sends that service the contacts in your log it has no record of sending there, imported ones included.',
+  'setup.services.openAfter.label': 'Open Settings ▸ Uploads and lookups ▸ Confirmations when I finish',
   'setup.services.openAfter.blurb': 'Where you enter your logins and choose what uploads.',
   'setup.finish.walk.label': 'Walk me through my first FT8 contact',
   'setup.finish.walk.blurb': 'Four short lines after Finish. It changes nothing and sends nothing.',
@@ -13046,7 +13046,7 @@ export const EN = {
   // Which radio the decoder is listening to, named only when more than one could be.
   'aprs.radioNote.label': 'on {{name}}',
   'aprs.radioNote.detail':
-    '{{count}} of your radios cover this band, so APRS had a choice to make. It follows the active radio, currently {{name}} — if that is not the rig your packet audio is wired to, this is why nothing is decoding. Routing rules decide which radio a band goes to: Settings → Radios.',
+    '{{count}} of your radios cover this band, so APRS had a choice to make. It follows the active radio, currently {{name}} — if that is not the rig your packet audio is wired to, this is why nothing is decoding. Routing rules decide which radio a band goes to: Settings ▸ Radio ▸ Radios.',
 
   // The decode health chip. `{{level}}` is the live input reading below, interpolated whole
   // so a translation places it; `{{db}}` is a dBFS number and never formatted for a locale.
@@ -13446,7 +13446,7 @@ export const EN = {
   'operate.strip.rxOnly.why':
     'This mode is receive-only in Nexus — it decodes but does not transmit',
   'operate.strip.beacon.why':
-    'This is a beacon mode — it transmits your callsign, grid and power on a schedule. There is no QSO sequence. Set the transmit % and power in Settings ▸ Beacons (WSPR & FST4W).',
+    'This is a beacon mode — it transmits your callsign, grid and power on a schedule. There is no QSO sequence. Set the transmit % and power in Settings ▸ Weak signal ▸ Beacons (WSPR & FST4W).',
 
   'operate.strip.roles.aria': 'Sequencer role',
   'operate.strip.callCq.label': 'Call CQ',
@@ -13839,15 +13839,15 @@ export const EN = {
   'rtty.panel.waterfall': 'Waterfall',
   'rtty.panel.stream': 'Decoded Text',
   'rtty.header.mode.title':
-    'RTTY — Baudot/ITA2 at the configured baud + shift (45.45 / 170 Hz is the HF standard; change it in Settings → RTTY)',
+    'RTTY — Baudot/ITA2 at the configured baud + shift (45.45 / 170 Hz is the HF standard; change it in Settings ▸ RTTY and PSK)',
   // #488: the baud picker beside the mode badge (the same setting as Settings → RTTY).
   'rtty.header.baud.aria': 'RTTY baud rate',
   'rtty.header.baud.title':
-    'Baud rate: 45.45 is the HF standard, 50 is used in parts of Europe, 75 on VHF and some nets. The same setting as Settings → RTTY. It cannot be changed while transmitting.',
+    'Baud rate: 45.45 is the HF standard, 50 is used in parts of Europe, 75 on VHF and some nets. The same setting as Settings ▸ RTTY and PSK. It cannot be changed while transmitting.',
   'rtty.header.backend.fsk.title':
-    'True FSK — data bits on the serial keyline, rig in RTTY mode (its narrow RTTY filters work). Change the backend in Settings → RTTY.',
+    'True FSK — data bits on the serial keyline, rig in RTTY mode (its narrow RTTY filters work). Change the backend in Settings ▸ RTTY and PSK.',
   'rtty.header.backend.afsk.title':
-    'AFSK — soundcard tones through the rig in LSB (soundcard-clocked, the robust default). Change the backend in Settings → RTTY.',
+    'AFSK — soundcard tones through the rig in LSB (soundcard-clocked, the robust default). Change the backend in Settings ▸ RTTY and PSK.',
   'rtty.header.power.label': 'RF power',
   'rtty.header.power.title':
     'RF output power — RTTY keys the carrier for the whole over, so most rigs want well under their SSB rating',
@@ -14825,7 +14825,7 @@ export const EN = {
   'sstv.tx.send.label': 'Send',
   'sstv.tx.send.noImage.title': 'Choose an image to transmit first',
   'sstv.tx.send.noCallsign.title':
-    'Set your callsign in Settings → Station — SSTV identifies by burning it into the picture, and will not transmit without one',
+    'Set your callsign in Settings ▸ You — SSTV identifies by burning it into the picture, and will not transmit without one',
   'sstv.tx.send.title':
     'Transmit this image with {{call}} burned in — switches to Phone (USB/LSB) and keys the rig',
   'sstv.tx.send.noCallsign': 'Set your callsign — SSTV identifies by burning it into the picture',
@@ -17202,16 +17202,16 @@ export const EN = {
   'topbar.tier.ft2.title':
     'FT2 — Decodium’s fast slotted mode (3.75 s), FT4 with a halved symbol time. Transmit and receive. No settings: the period is fixed',
   'topbar.tier.wspr.title':
-    'WSPR propagation beacons — 2 min intervals. Transmits on a schedule; set the transmit % and power in Settings ▸ Beacons (WSPR & FST4W)',
+    'WSPR propagation beacons — 2 min intervals. Transmits on a schedule; set the transmit % and power in Settings ▸ Weak signal ▸ Beacons (WSPR & FST4W)',
   'topbar.tier.q65.title':
-    'Q65 — EME / VHF+ scatter. Transmit and receive. Period + submode in Settings ▸ Q65',
+    'Q65 — EME / VHF+ scatter. Transmit and receive. Period + submode in Settings ▸ Weak signal ▸ Q65',
   'topbar.tier.msk144.title':
-    'MSK144 — meteor scatter. Transmits for nearly the whole period (that is how the mode works). Period in Settings ▸ MSK144',
+    'MSK144 — meteor scatter. Transmits for nearly the whole period (that is how the mode works). Period in Settings ▸ Weak signal ▸ MSK144',
   'topbar.tier.jt65.title':
-    'JT65 — classic EME, 60 s. Transmit and receive. Submode in Settings ▸ JT65',
+    'JT65 — classic EME, 60 s. Transmit and receive. Submode in Settings ▸ Weak signal ▸ JT65',
   'topbar.tier.fst4.title': 'FST4 — slow weak-signal QSO mode (LF/MF). Transmit and receive',
   'topbar.tier.fst4w.title':
-    'FST4W — LF/MF beacons. Transmits on a schedule; set the transmit % and power in Settings ▸ Beacons (WSPR & FST4W). Hashed calls show as <...>',
+    'FST4W — LF/MF beacons. Transmits on a schedule; set the transmit % and power in Settings ▸ Weak signal ▸ Beacons (WSPR & FST4W). Hashed calls show as <...>',
   // The same statement the Operate strip makes about a receive-only tier — deliberately its own
   // entry, because neither surface owns the other's wording.
   'topbar.rxOnly.why': 'This mode is receive-only in Nexus — it decodes but does not transmit',

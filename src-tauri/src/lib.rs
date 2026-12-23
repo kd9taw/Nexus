@@ -28446,8 +28446,8 @@ fn absent_serial_port(port: &str, present: impl FnOnce() -> Vec<String>) -> Opti
     Some(format!(
         "the rotator's serial port {port} is not on this computer, so rotctld was not started. \
          Serial ports here now: {here}. A Mac renames a USB serial port when it is plugged into \
-         a different socket or hub: if one of these is the controller, choose it in Settings > \
-         Radio > Rotator. Nexus checks again every {} s.",
+         a different socket or hub: if one of these is the controller, choose it in Settings ▸ \
+         Antenna and rotator ▸ Rotator. Nexus checks again every {} s.",
         ROTCTLD_RETRY.as_secs()
     ))
 }
@@ -29076,8 +29076,8 @@ mod rotctld_supervisor_tests {
                 "the rotator's serial port /dev/cu.usbmodem13201 is not on this computer, so \
                  rotctld was not started. Serial ports here now: /dev/cu.usbmodem113201. A Mac \
                  renames a USB serial port when it is plugged into a different socket or hub: if \
-                 one of these is the controller, choose it in Settings > Radio > Rotator. Nexus \
-                 checks again every 5 s."
+                 one of these is the controller, choose it in Settings ▸ Antenna and rotator ▸ \
+                 Rotator. Nexus checks again every 5 s."
             )
         );
         assert!(
@@ -33626,7 +33626,7 @@ fn sstv_send(
     // out of the pixels, for all 15 modes, clean and at 20 dB and 10 dB SNR.
     if tempo_sstv::plate_for(width, height, &mycall).is_none() {
         return Err(
-            "No callsign set — Settings → Station. SSTV identifies your station by burning \
+            "No callsign set — Settings ▸ You. SSTV identifies your station by burning \
              your call into the picture, so it will not transmit without one."
                 .to_string(),
         );
@@ -51712,7 +51712,7 @@ fn clublog_push_qso_impl(
     // API key: Settings first, else the build-time baked key (official installer).
     let api_key = effective_clublog_key(&api_setting);
     if api_key.is_empty() {
-        return Err("This build has no ClubLog application key. Official installers bundle one; building from source, get a free key at clublog.org/requestapikey.php and add it in Settings ▸ Confirmations.".to_string());
+        return Err("This build has no ClubLog application key. Official installers bundle one; building from source, get a free key at clublog.org/requestapikey.php and add it in Settings ▸ Uploads and lookups ▸ Confirmations.".to_string());
     }
     if email.is_empty() {
         return Err("Set your ClubLog email in Settings first.".to_string());
@@ -58272,11 +58272,11 @@ fn broker_bind_backoff(attempts: u32) -> std::time::Duration {
 fn broker_bind_message(port: u16, err: &std::io::Error) -> String {
     if err.kind() == std::io::ErrorKind::AddrInUse {
         format!(
-            "Not sharing this radio: another program is already listening on 127.0.0.1:{port}              — usually your own rigctld, a second copy of Nexus, or another radio's daemon.              Nexus does not need this port to drive the radio, so if that other program is the              one you want, switch off \"Share this radio with other programs\" in Settings ▸              Radio. To go on sharing through Nexus instead, set \"Sharing port\" to a number              nothing else uses. Retrying quietly."
+            "Not sharing this radio: another program is already listening on 127.0.0.1:{port}              — usually your own rigctld, a second copy of Nexus, or another radio's daemon.              Nexus does not need this port to drive the radio, so if that other program is the              one you want, switch off \"Share this radio with other programs\" in Settings ▸              Other programs. To go on sharing through Nexus instead, set \"Sharing port\" to a number              nothing else uses. Retrying quietly."
         )
     } else {
         format!(
-            "Not sharing this radio: 127.0.0.1:{port} was refused — {err}. Set \"Sharing port\"              in Settings ▸ Radio to a port this computer will allow, or switch off \"Share this              radio with other programs\". Retrying quietly."
+            "Not sharing this radio: 127.0.0.1:{port} was refused — {err}. Set \"Sharing port\"              in Settings ▸ Other programs to a port this computer will allow, or switch off \"Share this              radio with other programs\". Retrying quietly."
         )
     }
 }
@@ -58568,7 +58568,7 @@ fn program_key_refusal(e: &Engine, voice_mem: bool) -> String {
     // context hold — the band or radio moved under a client that had permission — which
     // has no accessor of its own and is the only remaining way to get here.
     if !e.settings().cat_broker_ptt {
-        "\"Other programs may key transmit\" is off in Settings ▸ Radio".to_string()
+        "\"Other programs may key transmit\" is off in Settings ▸ Power and safety".to_string()
     } else if !e.tx_enabled() {
         "Enable TX is off in Nexus — arm transmit before an external program can key".to_string()
     } else if !e.tx_allowed() {
@@ -62382,7 +62382,7 @@ fn start_on_the_logbook(
                 conn_log(
                     "ClubLog",
                     "error",
-                    "auto-upload paused — no ClubLog credentials stored (set them in Settings ▸ Confirmations)",
+                    "auto-upload paused — no ClubLog credentials stored (set them in Settings ▸ Uploads and lookups ▸ Confirmations)",
                 );
             }
             if creds_ready == Some(true) {

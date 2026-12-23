@@ -155,10 +155,10 @@ and skipped. The step is optional and you can import at any time from the
 the app useful on day one.
 
 **Where your contacts go** is on the same step. Nothing is sent from the wizard. Logins go in
-[Settings ▸ Confirmations](https://github.com/kd9taw/Nexus/blob/main/docs/guide/settings-reference.md#confirmations), beside each service;
+[Settings ▸ Uploads and lookups ▸ Confirmations](https://github.com/kd9taw/Nexus/blob/main/docs/guide/settings-reference.md#confirmations), beside each service;
 saving a QRZ, ClubLog or eQSL login there turns that service's upload on, and Nexus then sends
 it the contacts in your log it has no record of sending there, imported ones included. Tick
-**Open Settings ▸ Confirmations when I finish** to go there as the wizard closes.
+**Open Settings ▸ Uploads and lookups ▸ Confirmations when I finish** to go there as the wizard closes.
 
 *Step 5 in Nexus 1.26.0-beta.7.*
 

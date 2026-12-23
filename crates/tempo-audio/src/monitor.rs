@@ -203,7 +203,7 @@ fn monitor_refusal_notice_as(
     format!(
         "{OFF}: the chosen output {clash} the TX audio of {radio} ({device}), so monitoring it \
          would transmit the received band. Pick a separate headphone or speaker output (on Linux, \
-         by its card name), or set the TX audio of {radio} to its own device in Settings ▸ Radio."
+         by its card name), or set the TX audio of {radio} to its own device in Settings ▸ Sound ▸ Audio."
     )
 }
 

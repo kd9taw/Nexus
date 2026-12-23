@@ -28,7 +28,7 @@ transmitter are set to — then a keying-backend pill reading **AFSK** or **FSK*
 then a **TX ▲** pill that appears only while an over is on the air or queued
 behind one. The badge explains itself on hover: "RTTY — Baudot/ITA2 at the
 configured baud + shift (45.45 / 170 Hz is the HF standard; change it in
-Settings → RTTY)."
+Settings ▸ RTTY and PSK)."
 
 The big frequency readout is editable — type a dial and press Enter. It tunes
 wherever you type, off the ham bands included, so a shortwave RTTY station is

@@ -1185,8 +1185,8 @@ pub fn compose_ladder_message(
             "the CAT daemon (Hamlib rigctld)"
         };
         let diag = if native_selected {
-            " If it keeps failing, turn on the CI-V diagnostic log (Settings » Radio) and send \
-             the capture with a bug report."
+            " If it keeps failing, turn on the CI-V bus diagnostic log (Settings ▸ Nexus itself ▸ \
+             Logs for fault finding) and send the capture with a bug report."
         } else {
             ""
         };

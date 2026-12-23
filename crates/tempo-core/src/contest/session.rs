@@ -539,7 +539,7 @@ impl ContestSession {
                 return Err(format!(
                     "The country file cannot place your own callsign {:?}, and {} scores \
                      every contact by where you are relative to the station you work. \
-                     Check your callsign on the Station tab in Settings.",
+                     Check your callsign in Settings ▸ You.",
                     station.mycall.trim(),
                     rs.contest_id
                 ));
@@ -563,7 +563,7 @@ Fill it in when you set up the contest."
                 if field.required {
                     return Err(format!(
                         "Your {key} is empty — it is part of the exchange you transmit. \
-Fill it in on the Contesting tab in Settings."
+Fill it in on the Contests page in Settings."
                     ));
                 }
                 continue;

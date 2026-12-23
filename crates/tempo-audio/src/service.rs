@@ -1283,7 +1283,7 @@ fn foreign_daemon_refusal(t: &Transport, addr: &str) -> Option<String> {
                 "The rigctld on :{} is driving a different radio — {} — not this one ({} on {}). \
                  Nexus did not connect to it, because it would have been reading and commanding \
                  the wrong rig. Stop that daemon, or give this radio its own rigctld port in \
-                 Settings ▸ Radio.",
+                 Settings ▸ Other programs.",
                 t.rigctld_port,
                 d.describe(),
                 t.rig_model,
@@ -1313,7 +1313,8 @@ fn foreign_daemon_refusal(t: &Transport, addr: &str) -> Option<String> {
         format!(
             "The rigctld on :{} is serving Hamlib model {served}, but this radio is model {}. \
              Nexus did not connect to it — it would have been commanding a different rig. Stop \
-             that daemon, or give this radio its own rigctld port in Settings ▸ Radio.",
+             that daemon, or give this radio its own rigctld port in Settings ▸ \
+             Other programs.",
             t.rigctld_port, t.rig_model,
         )
     })
@@ -3349,8 +3350,8 @@ fn note_udp_request_refused(request: &WsjtxInbound, from: std::net::IpAddr) {
         Duration::from_secs(60),
         &format!(
             "ignored a {name} from {from}: it did not come from this computer's loopback address. \
-             To let it in, turn on Accept requests from other computers in Settings > Services > \
-             Integrations & Feeds"
+             To let it in, turn on Accept requests from other computers in Settings ▸ Other \
+             programs ▸ WSJT-X and programs that speak its UDP"
         ),
     );
 }
@@ -26296,7 +26297,7 @@ fn mode_giveup_note(md: &str, saw_reject: bool, fallback: Option<&str>, link: &C
         // exactly the DATA submode the rung above has just set, so this note names it.
         Some(base) if mode_is_rtty(md) => format!(
             "rig refused {md} — it has no FSK RTTY mode; set {base} instead — switch RTTY keying \
-             to AFSK (Settings ▸ RTTY) to work RTTY on this radio"
+             to AFSK (Settings ▸ RTTY and PSK) to work RTTY on this radio"
         ),
         Some(base) => format!(
             "rig refused {md} — set {base} instead; press the rig's DATA key ({base}-D) to work digital"

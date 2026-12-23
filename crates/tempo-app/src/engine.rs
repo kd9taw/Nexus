@@ -2374,8 +2374,8 @@ const NOTCH_MIN_HZ: f32 = 300.0;
 const NOTCH_MAX_HZ: f32 = 3400.0;
 
 const MAIN_SUB_NATIVE_CIV_SWITCH: &str =
-    "This radio can run that backend: Settings ▸ Radio ▸ Rig Control ▸ Native Icom CI-V is its \
-     switch, and Test CAT names what is serving now.";
+    "This radio can run that backend: Settings ▸ Radio ▸ Rig & CAT ▸ Advanced ▸ Native Icom CI-V \
+     is its switch, and Test CAT names what is serving now.";
 
 /// …and the honest DEAD END for every other radio that reaches the same
 /// refusal: the IC-910/IC-9100 (no `0x27` scope, so the daemon can never start
@@ -9566,7 +9566,7 @@ impl Engine {
             return Err(format!(
                 "{} is a beacon — it transmits your callsign, grid and power on a \
                  schedule, and has no QSO sequence. Set the transmit percentage in \
-                 Settings ▸ Weak-signal ▸ Beacons (WSPR & FST4W), or switch to FT8, FT4, Q65 \
+                 Settings ▸ Weak signal ▸ Beacons (WSPR & FST4W), or switch to FT8, FT4, Q65 \
                  or FST4 to work stations.",
                 tier.label()
             ));
@@ -23461,7 +23461,7 @@ impl Engine {
             if let Some(r) = tempo_core::fd_rules::retired_section(&self.settings.fd_section) {
                 return Err(format!(
                     "{} is no longer an ARRL/RAC section — {} was replaced by {}. \
-Pick the one you operate from on the Contesting tab in Settings.",
+Pick the one you operate from on the Contests page in Settings.",
                     r.code,
                     r.name,
                     r.successors.join(", ")
@@ -34339,7 +34339,7 @@ contact yourself."
         if ceiling_secs > 0.0 && duration_secs + 15.0 > ceiling_secs {
             return Err(format!(
                 "{mode_name} needs ≈{duration_secs:.0} s of key-down, past your TX watchdog \
-                 ({} min) — raise Settings → TX watchdog or pick a faster mode",
+                 ({} min) — raise Tx Watchdog in Settings ▸ Power and safety or pick a faster mode",
                 self.settings.tx_watchdog_min
             ));
         }
@@ -69487,7 +69487,7 @@ mod tests {
             "it says which value differs: {err}"
         );
         assert!(
-            err.contains("Your station data") && err.contains("Contesting tab"),
+            err.contains("Your station data") && err.contains("Contests page"),
             "and where to set it: {err}"
         );
         // The host's own screen says so too: who, and what they were told.
@@ -69623,7 +69623,7 @@ mod tests {
         assert!(
             err.contains(
                 "Set Callsign on the air under Who's who at this event on the \
-                 Contesting tab in Settings to W9XYZ"
+                 Contests page in Settings (the Contesting tab in Nexus 1.26 and older) to W9XYZ"
             ),
             "and where to set it: {err}"
         );
@@ -71290,8 +71290,8 @@ mod tests {
         assert_eq!(
             other,
             "this club is running ARRL Field Day, and this Nexus is logging Illinois QSO \
-             Party. Pick ARRL Field Day as the contest on the Contesting tab in Settings, then \
-             rejoin. Contacts you log meanwhile stay in your own log.",
+             Party. Pick ARRL Field Day as the contest on the Contests page in Settings (the \
+             Contesting tab in Nexus 1.26 and older), then rejoin. Contacts you log meanwhile stay in your own log.",
             "both contests named as the picker names them"
         );
         // A pick that differs from the running session — set here directly, because a SAVE that
