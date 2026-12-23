@@ -1691,24 +1691,14 @@ impl RigBackend for FlexShim {
             return Err(SetFault::Refused);
         };
         let rtty = word == "RTTY";
-        // In its RTTY mode on Nexus's tones already: written again, a radio may put its own mark
-        // back first, and report that under the next over.
-        let there = rtty
-            && s.mode.as_deref() == Some("RTTY")
-            && !self.state.rtty_owed.load(Ordering::Relaxed)
-            && lock(&self.state.rtty).is_some_and(|want| {
-                reported(s.rtty_mark, want.mark) && reported(s.rtty_shift, want.shift)
-            });
-        if !there {
-            answered(conn.request(Command::SliceMode { slice, mode }, REQUEST_TIMEOUT))?;
-        }
+        answered(conn.request(Command::SliceMode { slice, mode }, REQUEST_TIMEOUT))?;
         // The over goes out in this mode from now, whether or not the radio has said so yet.
         *self
             .state
             .commanded
             .lock()
             .unwrap_or_else(PoisonError::into_inner) = Some((slice, word, Instant::now()));
-        if rtty && !there {
+        if rtty {
             give_rtty_tones(&conn, &self.state, slice, true);
         }
         match filter {

@@ -8787,15 +8787,10 @@ impl RadioLoop {
     /// The rule for an over in the radio's own RTTY mode, at the top of every pass: once nothing is
     /// keyed the over is let go of, and the settings saved meanwhile count; while it is keyed, a
     /// change it cannot go on through, or a radio that no longer reports what it was keyed on,
-    /// ends it: unkeyed here, before this pass retunes or re-modes a radio that would still be
-    /// transmitting. Also tells the engine whether the Flex client, which alone can confirm any of it,
-    /// serves the radio.
-    fn keep_rtty_over<B: AudioBackend>(
-        &mut self,
-        engine: &Arc<Mutex<Engine>>,
-        backend: &mut B,
-        rig: &mut Rig,
-    ) {
+    /// ends it. The unkey follows in this pass, and no retune goes out before it (the retune is
+    /// held while an over is keyed). Also tells the engine whether the Flex client, which alone can
+    /// confirm any of this, serves the radio.
+    fn keep_rtty_over(&self, engine: &Arc<Mutex<Engine>>, rig: &Rig) {
         let keyed = self.holds_tx() || self.tuning_keyed || rig.keyed || self.flex_keyed();
         let client = self.rigctld_proc.as_ref().and_then(CatDaemon::flex);
         let mut eng = engine_lock(engine);
@@ -8809,13 +8804,6 @@ impl RadioLoop {
             });
             if let Some(why) = broken {
                 eng.end_rtty_over(&why);
-                drop(eng);
-                self.clear_loop_tx_for_context(
-                    backend,
-                    rig,
-                    "RTTY over in the radio's RTTY mode ended: unkey before anything moves",
-                );
-                eng = engine_lock(engine);
             }
         }
         self.tell_rtty_tones(&eng);
@@ -12760,7 +12748,7 @@ impl RadioLoop {
             self.flex_atu_pushed = Some(flex_atu.clone());
             engine_lock(engine).observe_flex_atu(flex_atu);
         }
-        self.keep_rtty_over(engine, backend, rig);
+        self.keep_rtty_over(engine, rig);
 
         self.apply_remote_radio(engine, rig, now);
         self.check_receiver_before_retune(engine, rig, now);

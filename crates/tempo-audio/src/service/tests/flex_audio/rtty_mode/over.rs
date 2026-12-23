@@ -283,19 +283,29 @@ fn the_choice_made_during_an_lsb_over_counts_from_the_unkey() {
 #[test]
 fn whatever_moves_the_signal_ends_the_over() {
     for kind in [Kind::Continuous, Kind::Tune] {
-        for event in HANDS[..5]
-            .iter()
-            .map(|(l, w)| (*l, *w))
-            .chain([(0, "a new dial")])
-        {
+        for event in HANDS[..5].iter().map(|(l, w)| (*l, *w)).chain([
+            (0, "a new dial"),
+            (1, "another section"),
+            (2, "another program's mark and a new dial"),
+        ]) {
             let mut s = scene("rtty");
             start(&mut s, kind);
             let at = Instant::now();
-            if event.0 == 0 {
-                let mut e = s.engine.lock().unwrap();
-                e.set_frequency(14.080, "20m", "RTTY");
-            } else {
-                hand(&s, event.0);
+            match event.0 {
+                0 => {
+                    let mut e = s.engine.lock().unwrap();
+                    e.set_frequency(14.080, "20m", "RTTY");
+                }
+                1 => s.engine.lock().unwrap().set_operating_mode("phone", false),
+                2 => {
+                    hand(&s, 34);
+                    while slice(&s).1 != 1275.0 {
+                        std::thread::sleep(Duration::from_millis(1));
+                    }
+                    let mut e = s.engine.lock().unwrap();
+                    e.set_frequency(14.080, "20m", "RTTY");
+                }
+                hands => hand(&s, hands),
             }
             run_until(&mut s, &format!("{kind:?} unkeyed on {event:?}"), |s| {
                 unkeys(s) > 0
@@ -324,7 +334,11 @@ fn whatever_moves_the_signal_ends_the_over() {
             s.run(500);
             assert_eq!(keys(&s), 1, "{kind:?}, {event:?}: keyed again by itself");
             let said = screen(&s).unwrap_or_default();
-            assert!(said.contains("stopped"), "{kind:?}, {event:?}: {said:?}");
+            // Another section is the operator's own doing, and shows its own screen.
+            assert!(
+                event.0 == 1 || said.contains("stopped"),
+                "{kind:?}, {event:?}: {said:?}"
+            );
         }
     }
 }

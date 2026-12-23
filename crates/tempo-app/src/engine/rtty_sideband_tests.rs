@@ -424,3 +424,34 @@ fn without_the_flex_client_the_choice_is_lsb_and_the_screen_says_so() {
     assert_eq!(answers(&e), own);
     assert_eq!(e.rtty_state().keyer_error, None);
 }
+
+/// With the choice off nothing is held: a setting saved during an over counts at once, a new dial
+/// ends nothing, and every reader answers as if no over were on the air.
+#[test]
+fn with_the_choice_off_an_rtty_over_holds_nothing() {
+    for side in ["lsb", "usb"] {
+        let station = || {
+            let mut e = flex_rtty(2125);
+            let mut s = e.settings().clone();
+            s.rtty_afsk_sideband = side.into();
+            e.apply_settings(s);
+            e
+        };
+        let (mut idle, mut keyed) = (station(), station());
+        keyed.hold_rtty().unwrap();
+        for e in [&mut idle, &mut keyed] {
+            let mut s = e.settings().clone();
+            s.rtty_low_tone_hz = 1275;
+            s.rtty_shift_hz = 850;
+            s.rtty_reverse = true;
+            e.apply_settings(s);
+            e.set_frequency(14.090, "20m", "RTTY");
+        }
+        assert_eq!(answers(&keyed), answers(&idle), "{side}");
+        assert_eq!(keyed.rtty_over_broken(), None, "{side}");
+        assert!(
+            !keyed.rtty_over_held() && keyed.hold_rtty().is_ok(),
+            "{side}"
+        );
+    }
+}
