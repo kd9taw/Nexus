@@ -114,7 +114,7 @@ const OPEN = `(() => { ${HELPERS} const f = field(); if (!f || f.disabled) retur
 const CLOSE = `(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); return 1 })()`
 const CARD = `(() => { ${HELPERS}
   const cards = document.querySelector('.settings-cards'), ev = document.getElementById('settings-contest-pick')
-  const others = [...cards.querySelectorAll(':scope > .settings-section')].filter((s) => s !== ev)
+  const others = [...cards.querySelectorAll(':scope > .settings-slot > .settings-section')].filter((s) => s !== ev)
   return { cards: Math.round(rect(cards).width), event: Math.round(rect(ev).width), columns: new Set(others.map((s) => Math.round(rect(s).left))).size,
     narrowest: Math.round(Math.min(...others.map((s) => rect(s).width))) }
 })()`
