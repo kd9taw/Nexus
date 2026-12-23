@@ -596,6 +596,36 @@ mod deep_tests {
         }
     }
 
+    /// The report is the signal over the noise in 2500 Hz, as in every other mode.
+    #[test]
+    fn dx1_reports_against_the_noise_in_2500_hz() {
+        let wave = deep::encode_wave("CQ W9XYZ EN37", 1500.0, SAMPLE_RATE);
+        let power = wave.iter().map(|s| s * s).sum::<f32>() / wave.len() as f32;
+        for sent in [-10i32, 0, 10] {
+            // White noise of power 1 over the 6000 Hz the sample rate carries.
+            let gain = (10f32.powf(sent as f32 / 10.0) * 2500.0 / 6000.0 / power).sqrt();
+            let mut seed = 0x2545_F491_4F6C_DD1Du64;
+            let mut uniform = || {
+                seed ^= seed << 13;
+                seed ^= seed >> 7;
+                seed ^= seed << 17;
+                ((seed >> 40) as f32 + 0.5) / (1u64 << 24) as f32
+            };
+            let mut window: Vec<f32> = (0..deep::capture_len())
+                .map(|_| (-2.0 * uniform().ln()).sqrt() * (std::f32::consts::TAU * uniform()).cos())
+                .collect();
+            for (w, s) in window[4_320..].iter_mut().zip(&wave) {
+                *w += gain * s;
+            }
+            let band = deep::decode_band(&window, 200.0, 2900.0, SAMPLE_RATE);
+            assert_eq!(band.len(), 1);
+            let one = deep::decode(&window, 1500.0, SAMPLE_RATE).expect("the known carrier");
+            for heard in [band[0].snr, one.snr] {
+                assert!((heard - sent).abs() <= 1, "{sent:+} dB reads {heard:+}");
+            }
+        }
+    }
+
     /// DX1 full-band scan (`decode_band`) recovers MULTIPLE signals at different
     /// carriers + times in one capture window — the WS-B acquisition feature.
     /// Deterministic (no noise): exercises the Stage A/B/C plumbing through the

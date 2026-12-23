@@ -46,7 +46,7 @@
 !   maxdec    (in)  : capacity of the output arrays (also caps decodes/slot)
 !   msgs      (out) : decoded message text, one per decode (1:ndec)
 !   freqs     (out) : resolved carrier (Hz) per decode
-!   snrs      (out) : crude SNR estimate (dB) per decode
+!   snrs      (out) : crude SNR estimate (dB in 2500 Hz) per decode
 !   syncs     (out) : sync correlation metric per decode (Stage D: its score)
 !   dts       (out) : start of the over (its chirp), s after dd(1), per decode
 !   ndec      (out) : number of decodes found (0..maxdec)
@@ -218,7 +218,7 @@ contains
        sigsum = sigsum + dble(maxval(energy(:,isym)))
     enddo
     if (noisevar > 0.0) then
-       snr_l = 10.0*log10(max(real(sigsum/dble(DX1_NSYM))/noisevar, 1.0e-6))
+       snr_l = 10.0*log10(max(real(sigsum/dble(DX1_NSYM))/noisevar, 1.0e-6)) - DX1_SNR_REF_DB
     else
        snr_l = -99.0
     endif
