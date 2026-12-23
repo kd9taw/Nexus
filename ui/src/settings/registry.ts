@@ -30,22 +30,27 @@ import { mailShown } from '../features/mailDev'
 /** A tab of Settings. Labels stay short: they are a list down the panel's side. */
 export type SettingsTabId =
   | 'station'
-  | 'remote'
+  | 'sound'
   | 'radio'
-  | 'satellites'
+  | 'power'
+  | 'antenna'
+  | 'ft'
   | 'phone'
   | 'cw'
-  | 'ft'
-  | 'weaksignal'
   | 'keyboard'
   | 'js8'
   | 'sstv'
   | 'aprs'
-  | 'spots'
-  | 'logbook'
-  | 'services'
+  | 'weaksignal'
+  | 'satellites'
   | 'contesting'
+  | 'logbook'
+  | 'uploads'
+  | 'spots'
+  | 'programs'
+  | 'remote'
   | 'appearance'
+  | 'maps'
   | 'app'
 
 /** The four groups the tab list is drawn in. They are not tabs: not link targets, not headings
@@ -62,40 +67,34 @@ export interface SettingsTabDef {
  * from this list — `docs-match-code.test.ts` parses that declaration and asserts the manual's
  * `##` headings equal these labels IN ORDER, so this array and the manual move together. */
 export const SETTINGS_TABS: SettingsTabDef[] = [
-  { id: 'station', label: 'Station', group: 'station' },
-  // The core Remote card — sign-in, pairing, browser/computer approvals — lives on its own tab
-  // (operator, 2026-10-23), next to Station. The Radio-tab rig-share/Icom-network settings and the
-  // Appearance-tab Conditions-on-a-TV setting are a different concern and stay where they are.
-  { id: 'remote', label: 'Remote', group: 'station' },
+  // The station, in the order a signal passes through it: who, the sound, the radio, what it may send, the
+  // antenna.
+  { id: 'station', label: 'You', group: 'station' },
+  { id: 'sound', label: 'Sound', group: 'station' },
   { id: 'radio', label: 'Radio', group: 'station' },
-  // Satellite Doppler and the orbital elements (2026-10, the Settings regroup): where someone
-  // working a satellite looks, rather than among the rig's own sections.
-  { id: 'satellites', label: 'Satellites', group: 'station' },
-  // The mode tabs, one per screen an operator works from. Digital was one tab holding fourteen
-  // sections, 25 screens long at 1366×768; it split along its section boundaries into the six
-  // tabs from FT8 / FT4 to APRS (the redesign's Settings step), so no setting changed section.
-  // The old name lands on FT8 / FT4 (`TAB_ALIASES`).
+  { id: 'power', label: 'Power and safety', group: 'station' },
+  { id: 'antenna', label: 'Antenna and rotator', group: 'station' },
+  // One page per screen an operator works from.
+  { id: 'ft', label: 'FT8 and FT4', group: 'modes' },
   { id: 'phone', label: 'Phone', group: 'modes' },
   { id: 'cw', label: 'CW', group: 'modes' },
-  { id: 'ft', label: 'FT8 / FT4', group: 'modes' },
-  { id: 'weaksignal', label: 'Weak-signal', group: 'modes' },
-  { id: 'keyboard', label: 'Keyboard modes', group: 'modes' },
+  { id: 'keyboard', label: 'RTTY and PSK', group: 'modes' },
   { id: 'js8', label: 'JS8', group: 'modes' },
   { id: 'sstv', label: 'SSTV', group: 'modes' },
   { id: 'aprs', label: 'APRS', group: 'modes' },
-  { id: 'spots', label: 'Spots & Alerts', group: 'logging' },
-  // The logbook's own settings — its display, how long it keeps a deleted contact, the callbook
-  // lookups and the reference data a contact is checked against — on one tab (operator,
-  // 2026-10-25). Services keeps the service sign-ins, the uploads and the programs that log
-  // through Nexus (it was "Logging & Connectors" until the 2026-10 regroup; `logging` is an alias).
+  { id: 'weaksignal', label: 'Weak signal', group: 'modes' },
+  { id: 'satellites', label: 'Satellites', group: 'modes' },
+  { id: 'contesting', label: 'Contests', group: 'modes' },
+  // The log and what Nexus connects to.
   { id: 'logbook', label: 'Logbook', group: 'logging' },
-  { id: 'services', label: 'Services', group: 'logging' },
-  { id: 'contesting', label: 'Contesting', group: 'logging' },
-  { id: 'appearance', label: 'Appearance', group: 'program' },
-  // The computer and the app rather than the look: Features, updates, starting at sign-in, this
-  // computer's audio, motion, the data folder and backup. Config merged into it (`configurations`
-  // and `config` are aliases).
-  { id: 'app', label: 'App', group: 'program' },
+  { id: 'uploads', label: 'Uploads and lookups', group: 'logging' },
+  { id: 'spots', label: 'Spots and alerts', group: 'logging' },
+  { id: 'programs', label: 'Other programs', group: 'logging' },
+  { id: 'remote', label: 'Remote', group: 'logging' },
+  // The program itself.
+  { id: 'appearance', label: 'Look', group: 'program' },
+  { id: 'maps', label: 'Maps and waterfall', group: 'program' },
+  { id: 'app', label: 'Nexus itself', group: 'program' },
 ]
 
 export interface SettingsSectionDef {
@@ -146,7 +145,7 @@ const groups = (section: string, ...labels: string[]): SettingsGroupDef[] =>
 export const SECTION_BOX_KEYWORDS = ['section', 'arrl section']
 
 export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
-  // ---- Station -----------------------------------------------------------------
+  // ---- You -------------------------------------------------------------------------
   {
     id: 'operator-radio',
     label: 'Operator & Radio',
@@ -167,22 +166,32 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
       'my bands', 'hide band', 'hidden bands', 'show all bands', 'band buttons', 'unused bands'],
   },
 
-  // ---- Remote ------------------------------------------------------------------
-  // The one core Remote card, on its own tab (operator, 2026-10-23). The id stays `remote-access`
-  // — it is a public deep-link anchor and the manual's slug — so every existing pointer still
-  // lands; only the tab it sits on changed.
+  // ---- Sound -----------------------------------------------------------------------
   {
-    id: 'remote-access', label: 'Remote access', tab: 'remote',
-    keywords: ['browser', 'shack', 'pairing', 'account', 'device approval', 'observation', 'internet',
-      // Remote as a stream: the words for sending this window to a browser.
-      'stream', 'streaming', 'screen sharing', 'video',
-      // The other end: this PC opening the Remote page in a Nexus window of its own.
-      'connect to my station', 'remote stations', 'operate remotely', 'remote window', 'full screen',
-      // Remote over this network: another computer on the same network, no internet.
-      'this network', 'local network', 'lan', 'pair a computer', 'no internet'],
+    id: 'audio',
+    label: 'Audio',
+    tab: 'sound',
+    groups: groups('audio', 'Computer microphone (Phone)'),
+    neededInHourOne: true,
+    keywords: ['sound card', 'soundcard', 'audio device', 'input', 'output', 'codec', 'mic',
+      'microphone', 'speaker', 'usb audio', 'cm108', 'dax', 'tx level', 'rx gain', 'drive',
+      'alc', 'power', 'levels', 'pc mic', 'computer microphone'],
+  },
+  {
+    id: 'headphone-monitor',
+    // The ID stays `headphone-monitor` — it is a deep-link target and renaming it breaks links
+    // that already exist. The LABEL is what the operator reads, and "monitor" told them the
+    // opposite of what this does; see the note beside these strings in en.ts.
+    label: 'Receive audio on this computer',
+    tab: 'sound',
+    // 'monitor' stays a KEYWORD even though it left the label: an operator who learned the old
+    // name, or who reasons from the rig's MONI control, must still land here — and landing here is
+    // how they discover it is the receive side. Searching for the wrong word is not a wrong search.
+    keywords: ['headphones', 'monitor', 'listen', 'receive audio', 'rx audio', 'speakers',
+      'sidetone out', 'passthrough'],
   },
 
-  // ---- Radio -------------------------------------------------------------------
+  // ---- Radio -----------------------------------------------------------------------
   {
     id: 'radios',
     label: 'Radios',
@@ -190,12 +199,6 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
     neededInHourOne: true,
     keywords: ['roster', 'second radio', 'two radios', 'dual radio', 'so2r', 'routing',
       'band routing', 'add radio', 'which radio'],
-  },
-  {
-    id: 'profiles',
-    label: 'Profiles',
-    tab: 'radio',
-    keywords: ['home', 'field', 'portable', 'saved setup', 'preset'],
   },
   {
     // ⚠️ THE NAME CARRIES AN EXCLUSION CRITERION, DELIBERATELY: if it is not a model, port,
@@ -268,29 +271,6 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
       'ci-v address', 'civ address', 'civaddr', 'transceiver address', 'icom address', '0x94'],
   },
   {
-    id: 'audio',
-    label: 'Audio',
-    tab: 'radio',
-    groups: groups('audio', 'Computer microphone (Phone)'),
-    neededInHourOne: true,
-    keywords: ['sound card', 'soundcard', 'audio device', 'input', 'output', 'codec', 'mic',
-      'microphone', 'speaker', 'usb audio', 'cm108', 'dax', 'tx level', 'rx gain', 'drive',
-      'alc', 'power', 'levels', 'pc mic', 'computer microphone'],
-  },
-  {
-    id: 'headphone-monitor',
-    // The ID stays `headphone-monitor` — it is a deep-link target and renaming it breaks links
-    // that already exist. The LABEL is what the operator reads, and "monitor" told them the
-    // opposite of what this does; see the note beside these strings in en.ts.
-    label: 'Receive audio on this computer',
-    tab: 'radio',
-    // 'monitor' stays a KEYWORD even though it left the label: an operator who learned the old
-    // name, or who reasons from the rig's MONI control, must still land here — and landing here is
-    // how they discover it is the receive side. Searching for the wrong word is not a wrong search.
-    keywords: ['headphones', 'monitor', 'listen', 'receive audio', 'rx audio', 'speakers',
-      'sidetone out', 'passthrough'],
-  },
-  {
     id: 'scope-source',
     label: 'Scope source',
     tab: 'radio',
@@ -300,16 +280,55 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
       'panadapter', 'rx out', 'external receiver', 'second receiver', 'waterfall source'],
   },
   {
-    id: 'rotator',
-    label: 'Rotator',
+    id: 'profiles',
+    label: 'Profiles',
     tab: 'radio',
-    keywords: ['rotor', 'rotator', 'azimuth', 'elevation', 'park', 'beam', 'antenna turn',
-      'rotctld', 'yaesu g-5500'],
+    keywords: ['home', 'field', 'portable', 'saved setup', 'preset'],
+  },
+
+  // ---- Power and safety ------------------------------------------------------------
+  {
+    id: 'transmit-limits',
+    label: 'What stops a transmission',
+    tab: 'power',
+    // Backup, restore and reset all MOVED to the Config tab, so their keywords went with them —
+    // a search term that lands the operator on a section no longer holding the control is worse
+    // than no keyword at all. What stays here is what this section still does.
+    keywords: ['band edge', 'edge tone', 'max power', 'power limit', 'watts', 'safety',
+      // The high-SWR cutoff. NOT the bare word 'swr' — that belongs to the amplifier
+      // section's own SWR read-out, and one term cannot land the operator on two sections.
+      'high swr', 'swr cutoff', 'stop on swr', 'antenna fault',
+      // The Tune timeout, the auto-release on a key-down tune carrier, beside the SWR cutoff
+      // (#487: moved here from Digital, as it applies to Tune on every screen). `tuner`… is the
+      // same control as an operator names it, the tuner's time limit; "tuner" is not a substring
+      // of "tune", so without it the search found nothing.
+      'tune timeout', 'tune carrier', 'key down', 'tuner', 'tuner timeout', 'tuner time limit',
+      'atu timeout', 'atu time limit',
+      // Parsec presence mode: the words an operator running the shack over Parsec reaches for.
+      'parsec', 'remote desktop', 'dropped session', 'lost connection', 'stuck ptt',
+      'watchdog', 'tx watchdog', 'time limit'],
+  },
+  // The two switches that let another program key this radio, side by side. Each is drawn while its own
+  // sharing is on.
+  {
+    id: 'who-may-transmit',
+    label: 'Who else may transmit',
+    tab: 'power',
+    keywords: ['foreign ptt', 'other programs may key', 'programs on tci may transmit',
+      'tci transmit', 'safety'],
+  },
+  // The radio's rated output and the power Tune uses: what a transmission is sent with, whatever the mode.
+  {
+    id: 'power',
+    label: 'Power',
+    tab: 'power',
+    keywords: ['rated power', 'watts', 'full scale', 'qrp', 'tune', 'tune power', 'low power tune',
+      'atu power', 'loop antenna'],
   },
   {
     id: 'amplifier',
     label: 'Amplifier',
-    tab: 'radio',
+    tab: 'power',
     // Top-level on the Radio tab, NOT nested under rig-control: an amplifier is a per-radio
     // EXTERNAL DEVICE on its own serial port, exactly the shape of the rotator above, and
     // rig-control's own header states the exclusion — "if it is not a model, port, baud,
@@ -322,53 +341,23 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
     keywords: ['linear', 'spe', 'expert', '1.3k-fa', '1.5k-fa', '2k-fa', 'elecraft',
       'kpa500', 'kpa1500', 'swr', 'pa temp', 'watts out', 'network', 'ip address', 'udp'],
   },
+
+  // ---- Antenna and rotator ---------------------------------------------------------
   {
-    id: 'transmit-limits',
-    label: 'Transmit limits & sharing',
-    tab: 'radio',
-    // Backup, restore and reset all MOVED to the Config tab, so their keywords went with them —
-    // a search term that lands the operator on a section no longer holding the control is worse
-    // than no keyword at all. What stays here is what this section still does.
-    keywords: ['band edge', 'edge tone', 'max power', 'power limit', 'watts', 'safety',
-      'share rig', 'rigctld address', 'other programs',
-      'foreign ptt', 'wsjt-x share', 'n1mm share',
-      // FreeDV's own app beside Nexus: its logged contacts and the calls it hears.
-      'freedv', 'freedv log', 'qso logging', 'digital voice',
-      // The same port takes the contacts other programs log (WSJT-X, N1MM, the S.A.T. tracker).
-      'accept contacts', 'contact port', 'log intake', 's.a.t.', 'adif over udp',
-      // The high-SWR cutoff. NOT the bare word 'swr' — that belongs to the amplifier
-      // section's own SWR read-out, and one term cannot land the operator on two sections.
-      'high swr', 'swr cutoff', 'stop on swr', 'antenna fault',
-      // The Tune timeout, the auto-release on a key-down tune carrier, beside the SWR cutoff
-      // (#487: moved here from Digital, as it applies to Tune on every screen). `tuner`… is the
-      // same control as an operator names it, the tuner's time limit; "tuner" is not a substring
-      // of "tune", so without it the search found nothing.
-      'tune timeout', 'tune carrier', 'key down', 'tuner', 'tuner timeout', 'tuner time limit',
-      'atu timeout', 'atu time limit',
-      // Parsec presence mode: the words an operator running the shack over Parsec reaches for.
-      'parsec', 'remote desktop', 'dropped session', 'lost connection', 'stuck ptt',
-      // "Share by TCI", under its own name and the programs that connect to it. Not the bare
-      // 'tci' or 'tci server': those are Rig & CAT's, for an SDR program's own server.
-      'share by tci', 'nexus tci server', 'programs on tci', 'tci client rx1', 'jtdx', 'mshv',
-      'log4om', 'macloggerdx', 'rf2k', 'tci keyer', 'tci spots'],
+    id: 'rotator',
+    label: 'Rotator',
+    tab: 'antenna',
+    keywords: ['rotor', 'rotator', 'azimuth', 'elevation', 'park', 'beam', 'antenna turn',
+      'rotctld', 'yaesu g-5500'],
+  },
+  {
+    id: 'antenna-gain',
+    label: 'Antenna',
+    tab: 'antenna',
+    keywords: ['gain', 'dbi', 'p.533', 'prediction', 'antenna gain'],
   },
 
-  // ---- Satellites --------------------------------------------------------------
-  {
-    id: 'satellite-doppler',
-    label: 'Satellite Doppler',
-    tab: 'satellites',
-    keywords: ['satellite', 'sat', 'bird', 'doppler', 'vfo map', 'uplink', 'downlink',
-      'full duplex', 'linear', 'transponder'],
-  },
-  {
-    id: 'orbital-elements',
-    label: 'Orbital elements',
-    tab: 'satellites',
-    keywords: ['tle', 'keps', 'keplerian', 'celestrak', 'satnogs', 'orbit', 'satellite'],
-  },
-
-  // ---- Modes -------------------------------------------------------------------
+  // ---- FT8 and FT4 -----------------------------------------------------------------
   {
     id: 'digital-ft8-ft4',
     // "Digital (FT8/FT4)" until the Digital tab split: the label named a tab that no longer
@@ -377,16 +366,137 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
     tab: 'ft',
     groups: groups('digital-ft8-ft4', 'Transmit & Sequencing', 'Auto-CQ & Caller Selection', 'Logging Behavior', 'Decoder', 'Station Housekeeping'),
     neededInHourOne: true,
-    // `tune` is here for Tune power, in this section's "Transmit & Sequencing" group. The Tune
-    // timeout's own words (`tune timeout`, `tuner`…) moved to `transmit-limits` with it (#487).
-    keywords: ['ft8', 'ft4', 'auto sequence', 'sequencing', 'tx enable', 'watchdog', 'decode',
+    keywords: ['ft8', 'ft4', 'auto sequence', 'sequencing', 'tx enable', 'decode',
       'depth', 'deep', 'auto cq', 'cq', 'hound', 'fox', 'dxpedition', 'auto log', 'blocked',
-      'ap decode', 'f low', 'f high', 'tune',
-      'tx period', 't/r period', 'disable tx after 73', 'tune power', 'low power tune',
-      'atu power', 'loop antenna', 'db reports', 'comments', 'reports to comments',
+      'ap decode', 'f low', 'f high',
+      'tx period', 't/r period', 'disable tx after 73',
+      'db reports', 'comments', 'reports to comments',
       // WSJT-X 3.0.2's "Alternate Erase button behavior", in the Decoder group.
       'erase', 'alternate erase', 'erase button', 'clear band activity', 'clear rx frequency'],
   },
+  {
+    id: 'quick-reply-macros',
+    label: 'Quick-reply macros',
+    tab: 'ft',
+    keywords: ['macro', 'quick reply', 'canned', 'message', 'chat', 'shortcut'],
+  },
+  {
+    id: 'working-frequencies',
+    label: 'Working Frequencies',
+    tab: 'ft',
+    keywords: ['frequency', 'dial', 'band plan', 'override', 'calling frequency', 'mhz',
+      'ft8 frequency', 'ft4 frequency'],
+  },
+
+  // ---- Phone -----------------------------------------------------------------------
+  {
+    id: 'phone',
+    label: 'Phone (SSB / FM)',
+    tab: 'phone',
+    groups: groups('phone', 'Mode', 'Microphone'),
+    neededInHourOne: true,
+    keywords: ['ssb', 'usb', 'lsb', 'voice', 'fm', 'repeater', 'shift', 'offset', 'ctcss',
+      'pl tone', 'tone', 'mic', 'microphone', 'voice keyer'],
+  },
+
+  // ---- CW --------------------------------------------------------------------------
+  {
+    id: 'cw',
+    label: 'CW',
+    tab: 'cw',
+    groups: groups('cw', 'Keyer', 'Macros (F-key profiles)'),
+    neededInHourOne: true,
+    keywords: ['morse', 'keyer', 'winkeyer', 'paddle', 'straight key', 'wpm', 'speed',
+      'sidetone', 'pitch', 'keyline', 'f-key', 'macro', 'iambic',
+      // Reverse CW (2026-09-11). A findability entry as much as a keyword list: an operator
+      // whose rig shows CW-R searches for what the RADIO says, not for what Nexus calls it.
+      'reverse', 'cw-r', 'cwr', 'cw-l', 'sideband',
+      // CW speed match: answer a station at the speed the decoder measured for it.
+      'speed match', 'match speed'],
+  },
+
+  // ---- RTTY and PSK ----------------------------------------------------------------
+  {
+    id: 'rtty',
+    label: 'RTTY',
+    tab: 'keyboard',
+    groups: groups('rtty', 'Keying', 'Signal', 'Auto call'),
+    keywords: ['rtty', 'baudot', 'fsk', 'afsk', 'shift', 'baud', '45.45', '50 baud', '170', 'reverse',
+      'mark', 'space', 'low tone', 'tone pair', '1275', '2125', 'sideband', 'usb', 'lsb', 'upside down', 'auto arm', 'start receiving', 'not decoding', 'macro',
+      // #304 asked for a "timer" and neither the control nor this section is called one.
+      // The rest are what the cadence is called out loud — the reporter wrote "cq, 15s rx,
+      // cq", not "listen window".
+      'timer', 'auto call', 'auto cq', 'cq repeat', 'repeat cq', 'listen', 'unattended',
+      'calling interval', 'give up', 'sequencer',
+      // Every over on its own line (`rttyOverNewlines`): what loggers and fldigi call it.
+      'new line', 'newline', 'line feed', 'crlf', 'cr lf', 'carriage return',
+      // The tab RTTY and PSK share, by its name.
+      'keyboard modes'],
+  },
+  {
+    id: 'psk',
+    label: 'PSK',
+    tab: 'keyboard',
+    groups: groups('psk', 'JTTY'),
+    keywords: ['psk31', 'psk63', 'bpsk', 'varicode', 'keyboard', 'ragchew', 'warble', '14.070',
+      'afc', 'auto arm', 'start receiving', 'narrow band', 'digipan',
+      // JTTY, the Keyboard section's other modem, keeps its one setting here.
+      'jtty', 'wsjt-x keyboard', '14.090', 'keyboard modes'],
+  },
+
+  // ---- JS8 -------------------------------------------------------------------------
+  {
+    id: 'js8',
+    label: 'JS8',
+    tab: 'js8',
+    groups: groups('js8', 'Speed & receiving', 'Frequencies', 'Automatic transmissions', 'Station text', 'Sending', 'Composing', 'Spotting and APRS-IS', 'Lists and marks', 'Sounds', 'Colours and fonts', 'JS8Call API'),
+    keywords: ['js8', 'js8call', 'heartbeat', 'hb', 'autoreply', 'relay', 'inbox',
+      'store and forward', 'slow', 'normal', 'fast', 'turbo', 'js8 40', 'js8 60', 'ultra', '7.078', '14.078',
+      'cq message', 'reply message', 'saved messages', 'macros', 'send at once', 'immediately transmit',
+      'pills', 'word suggestions', 'spellcheck',
+      'idle watchdog', 'allcall', 'callsign aging', 'aging', 'confirmation', 'confirm', 'allow list', 'deny list',
+      'only autoreply', 'never autoreply', 'band activity aging', 'activity aging',
+      'heartbeat networking', 'hb net', 'qso pause', 'heartbeat acknowledgement', '55 minutes',
+      'outside 500', 'do not participate',
+      'hold ptt', 'ptt between frames', 'tx offset', 'offset while sending', 'tx delay', 'ptt delay',
+      'js8 frequencies', 'frequency list', 'calling frequencies', '1.8435', '5.363', 'last used frequency',
+      'band schedule', 'frequency schedule', 'switch bands', 'band hopping',
+      'spot', 'spotting', 'js8net', 'aprsis', 'aprs-is', 'never spot', 'aprs relay',
+      'rx block list', 'block list', 'hide callsigns', 'highlight', 'end of transmission', 'missing frame',
+      'js8 sounds', 'notifications', 'wav', 'sound file', 'sound output', 'output device',
+      'reset activity', 'reset at startup', 'clear lists at startup',
+      'colours', 'colors', 'fonts', 'font', 'font size', 'background colour', 'text colour', 'highlight colour',
+      'js8call api', 'api', 'tcp', 'udp', '2442', '2242', 'accept requests'],
+  },
+
+  // ---- SSTV ------------------------------------------------------------------------
+  {
+    id: 'sstv',
+    label: 'SSTV',
+    tab: 'sstv',
+    groups: groups('sstv', 'Receiving', 'Transmitting'),
+    // 'fsk id' and its neighbours are the words an operator types looking for the
+    // callsign burst (#FSK-ID) — it is a toggle inside this section, not a section of
+    // its own, so search has to reach it through these. 'wraase' and 'pasokon' likewise
+    // for the modes added in #264.
+    keywords: ['slow scan', 'slow-scan', 'television', 'picture', 'image', 'photo', 'scottie',
+      'martin', 'robot', 'pd120', 'iss', 'ariss', '145.800', '14.230', 'gallery',
+      'fsk id', 'fsk', 'callsign id', 'ident', 'id burst', 'wraase', 'pasokon', 'rf power',
+      'transmit power', 'sstv power'],
+  },
+
+  // ---- APRS ------------------------------------------------------------------------
+  {
+    id: 'aprs',
+    label: 'APRS',
+    tab: 'aprs',
+    groups: groups('aprs', 'Over the air', 'APRS-IS (internet feed)'),
+    keywords: ['aprs', 'aprs-is', 'igate', 'beacon', 'symbol', 'digipeater', 'path', 'wide1-1',
+      'ssid', 'position', 'weather', 'packet', 'tnc', '144.390', '144.800', 'channel',
+      'frequency', 'comment', 'symbol table', 'over the air'],
+  },
+
+  // ---- Weak signal -----------------------------------------------------------------
   // The weak-signal modes and the beacons, under one heading (2026-10, the Settings regroup):
   // five sections an operator rarely needs, so the page scans as one row until they are wanted.
   // Each keeps its own legend and id, nested in this one's fieldset.
@@ -434,314 +544,23 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
     parent: 'weak-signal',
     keywords: ['q65', 'eme', 'moonbounce', 'aircraft scatter', 'submode', 'vhf', 'uhf'],
   },
+
+  // ---- Satellites ------------------------------------------------------------------
   {
-    id: 'quick-reply-macros',
-    label: 'Quick-reply macros',
-    tab: 'ft',
-    keywords: ['macro', 'quick reply', 'canned', 'message', 'chat', 'shortcut'],
+    id: 'satellite-doppler',
+    label: 'Satellite Doppler',
+    tab: 'satellites',
+    keywords: ['satellite', 'sat', 'bird', 'doppler', 'vfo map', 'uplink', 'downlink',
+      'full duplex', 'linear', 'transponder'],
   },
   {
-    id: 'phone',
-    label: 'Phone (SSB / FM)',
-    tab: 'phone',
-    groups: groups('phone', 'Mode', 'Microphone'),
-    neededInHourOne: true,
-    keywords: ['ssb', 'usb', 'lsb', 'voice', 'fm', 'repeater', 'shift', 'offset', 'ctcss',
-      'pl tone', 'tone', 'mic', 'microphone', 'voice keyer'],
-  },
-  {
-    id: 'cw',
-    label: 'CW',
-    tab: 'cw',
-    groups: groups('cw', 'Keyer', 'Macros (F-key profiles)'),
-    neededInHourOne: true,
-    keywords: ['morse', 'keyer', 'winkeyer', 'paddle', 'straight key', 'wpm', 'speed',
-      'sidetone', 'pitch', 'keyline', 'f-key', 'macro', 'iambic',
-      // Reverse CW (2026-09-11). A findability entry as much as a keyword list: an operator
-      // whose rig shows CW-R searches for what the RADIO says, not for what Nexus calls it.
-      'reverse', 'cw-r', 'cwr', 'cw-l', 'sideband',
-      // CW speed match: answer a station at the speed the decoder measured for it.
-      'speed match', 'match speed'],
-  },
-  {
-    id: 'rtty',
-    label: 'RTTY',
-    tab: 'keyboard',
-    groups: groups('rtty', 'Keying', 'Signal', 'Auto call'),
-    keywords: ['rtty', 'baudot', 'fsk', 'afsk', 'shift', 'baud', '45.45', '50 baud', '170', 'reverse',
-      'mark', 'space', 'low tone', 'tone pair', '1275', '2125', 'sideband', 'usb', 'lsb', 'upside down', 'auto arm', 'start receiving', 'not decoding', 'macro',
-      // #304 asked for a "timer" and neither the control nor this section is called one.
-      // The rest are what the cadence is called out loud — the reporter wrote "cq, 15s rx,
-      // cq", not "listen window".
-      'timer', 'auto call', 'auto cq', 'cq repeat', 'repeat cq', 'listen', 'unattended',
-      'calling interval', 'give up', 'sequencer',
-      // Every over on its own line (`rttyOverNewlines`): what loggers and fldigi call it.
-      'new line', 'newline', 'line feed', 'crlf', 'cr lf', 'carriage return',
-      // The tab RTTY and PSK share, by its name.
-      'keyboard modes'],
-  },
-  {
-    id: 'psk',
-    label: 'PSK',
-    tab: 'keyboard',
-    groups: groups('psk', 'JTTY'),
-    keywords: ['psk31', 'psk63', 'bpsk', 'varicode', 'keyboard', 'ragchew', 'warble', '14.070',
-      'afc', 'auto arm', 'start receiving', 'narrow band', 'digipan',
-      // JTTY, the Keyboard section's other modem, keeps its one setting here.
-      'jtty', 'wsjt-x keyboard', '14.090', 'keyboard modes'],
-  },
-  {
-    id: 'js8',
-    label: 'JS8',
-    tab: 'js8',
-    groups: groups('js8', 'Speed & receiving', 'Frequencies', 'Automatic transmissions', 'Station text', 'Sending', 'Composing', 'Spotting and APRS-IS', 'Lists and marks', 'Sounds', 'Colours and fonts', 'JS8Call API'),
-    keywords: ['js8', 'js8call', 'heartbeat', 'hb', 'autoreply', 'relay', 'inbox',
-      'store and forward', 'slow', 'normal', 'fast', 'turbo', 'js8 40', 'js8 60', 'ultra', '7.078', '14.078',
-      'cq message', 'reply message', 'saved messages', 'macros', 'send at once', 'immediately transmit',
-      'pills', 'word suggestions', 'spellcheck',
-      'idle watchdog', 'allcall', 'callsign aging', 'aging', 'confirmation', 'confirm', 'allow list', 'deny list',
-      'only autoreply', 'never autoreply', 'band activity aging', 'activity aging',
-      'heartbeat networking', 'hb net', 'qso pause', 'heartbeat acknowledgement', '55 minutes',
-      'outside 500', 'do not participate',
-      'hold ptt', 'ptt between frames', 'tx offset', 'offset while sending', 'tx delay', 'ptt delay',
-      'js8 frequencies', 'frequency list', 'calling frequencies', '1.8435', '5.363', 'last used frequency',
-      'band schedule', 'frequency schedule', 'switch bands', 'band hopping',
-      'spot', 'spotting', 'js8net', 'aprsis', 'aprs-is', 'never spot', 'aprs relay',
-      'rx block list', 'block list', 'hide callsigns', 'highlight', 'end of transmission', 'missing frame',
-      'js8 sounds', 'notifications', 'wav', 'sound file', 'sound output', 'output device',
-      'reset activity', 'reset at startup', 'clear lists at startup',
-      'colours', 'colors', 'fonts', 'font', 'font size', 'background colour', 'text colour', 'highlight colour',
-      'js8call api', 'api', 'tcp', 'udp', '2442', '2242', 'accept requests'],
-  },
-  {
-    id: 'sstv',
-    label: 'SSTV',
-    tab: 'sstv',
-    groups: groups('sstv', 'Receiving', 'Transmitting'),
-    // 'fsk id' and its neighbours are the words an operator types looking for the
-    // callsign burst (#FSK-ID) — it is a toggle inside this section, not a section of
-    // its own, so search has to reach it through these. 'wraase' and 'pasokon' likewise
-    // for the modes added in #264.
-    keywords: ['slow scan', 'slow-scan', 'television', 'picture', 'image', 'photo', 'scottie',
-      'martin', 'robot', 'pd120', 'iss', 'ariss', '145.800', '14.230', 'gallery',
-      'fsk id', 'fsk', 'callsign id', 'ident', 'id burst', 'wraase', 'pasokon', 'rf power',
-      'transmit power', 'sstv power'],
-  },
-  {
-    id: 'aprs',
-    label: 'APRS',
-    tab: 'aprs',
-    groups: groups('aprs', 'Over the air', 'APRS-IS (internet feed)'),
-    keywords: ['aprs', 'aprs-is', 'igate', 'beacon', 'symbol', 'digipeater', 'path', 'wide1-1',
-      'ssid', 'position', 'weather', 'packet', 'tnc', '144.390', '144.800', 'channel',
-      'frequency', 'comment', 'symbol table', 'over the air'],
+    id: 'orbital-elements',
+    label: 'Orbital elements',
+    tab: 'satellites',
+    keywords: ['tle', 'keps', 'keplerian', 'celestrak', 'satnogs', 'orbit', 'satellite'],
   },
 
-  // ---- Frequencies -------------------------------------------------------------
-  {
-    id: 'working-frequencies',
-    label: 'Working Frequencies',
-    tab: 'ft',
-    keywords: ['frequency', 'dial', 'band plan', 'override', 'calling frequency', 'mhz',
-      'ft8 frequency', 'ft4 frequency'],
-  },
-
-  // ---- Spots & Alerts ----------------------------------------------------------
-  {
-    id: 'pounce',
-    label: 'Pounce — new-one alert',
-    tab: 'spots',
-    keywords: ['pounce', 'atno', 'new one', 'alert', 'needed', 'threshold'],
-  },
-  {
-    id: 'alerts',
-    label: 'Alerts',
-    tab: 'spots',
-    keywords: ['alert', 'notify', 'my call', 'cq', 'new dxcc', 'new grid', 'rare', 'watch list',
-      'watch list notes', 'wanted', 'sound', 'lotw', 'confirm', 'confirmation', 'confirm tier',
-      // The geographic alert scope (#174). An operator narrowing their alerts searches for the
-      // PLACE ("europe", "country"), never for the word the label uses.
-      'continent', 'europe', 'country', 'entity', 'dxcc', 'region', 'only',
-      // The pop-up switch (#391), in the words of the report: "how do I turn off the popup
-      // notifications in the bottom right". The search is punctuation-blind, so 'popup' covers
-      // 'pop-up' too.
-      'popup', 'popups', 'notification', 'notifications', 'toast', 'toasts', 'bottom right',
-      // …and how long they stay (#321): "I look over sometimes and miss a notification".
-      'dwell', 'how long', 'seconds', 'miss',
-      // The new DXCC / grid alert's own switch, and the three band menus the Needed boards
-      // follow. Searched for by what they do: the beep, or what the board lists.
-      'beep', 'needed board',
-      // The board's opt-in WPX and WAE chips, by the awards' names and by what they mark.
-      'wpx', 'prefix', 'wae', 'worked all europe',
-      // …and the county chip, by the award's name and the county hunter's.
-      'county', 'counties', 'usa-ca',
-      // …and what a new mode is: each mode on its own, or by DXCC class.
-      'new mode', 'by class', 'mode class', 'mixed digital'],
-  },
-  {
-    // How the alert sounds and the cues play (#637): one volume, a beep switch per alert, a tone
-    // per sound. Whether a sound is on stays with its own switch, in Alerts and in Accessibility.
-    id: 'alert-sounds',
-    label: 'Alert sounds',
-    tab: 'spots',
-    keywords: ['volume', 'loud', 'louder', 'quiet', 'quieter', 'mute', 'silent', 'tone', 'pitch',
-      'beep', 'buzzer', 'earcon', 'tick', 'chirp', 'change sound'],
-  },
-
-  // ---- Logbook -----------------------------------------------------------------
-  // The logbook's own settings (operator, 2026-10-25). The callbook lookups, worked-before and the
-  // three reference lists came from Logging & Connectors; the columns and the station card from
-  // Appearance; the deleted-contact retention from Config's Data & log folder. Every control kept
-  // its setting, so a stored choice is untouched; the moved sections kept their ids.
-  {
-    id: 'logbook-display',
-    label: 'Logbook display',
-    tab: 'logbook',
-    keywords: ['logbook columns', 'columns', 'column width', 'more columns', 'reset columns',
-      'table', 'station card', 'callsign card', 'call card', 'hover', 'pointer'],
-  },
-  {
-    // How the cockpits' log line behaves: the QSY wipe (features/qsyWipe), N1MM's "QSYing wipes
-    // the call".
-    id: 'log-line',
-    label: 'Log line',
-    tab: 'logbook',
-    keywords: ['qsy', 'wipe', 'clear call', 'unlogged', 'log strip', 'move up the band', 'tune away',
-      'band change', 'set aside', 'n1mm', 'ctrl+w', 'alt+w'],
-  },
-  {
-    // How long the log's history keeps a deleted contact for Recently deleted and Undo.
-    id: 'logbook-history',
-    label: 'Deleted contacts',
-    tab: 'logbook',
-    keywords: ['recently deleted', 'undo', 'history', 'keep deleted', 'retention', 'purge',
-      'restore a contact'],
-  },
-  {
-    // The log's ADIF copy in a folder the operator picks (#700). "Cloud" and the sync programs' names
-    // are here because that is what an operator who wants one looks for.
-    id: 'log-copy',
-    label: 'Automatic log copy',
-    tab: 'logbook',
-    keywords: ['log copy', 'log backup', 'back up my log', 'automatic backup', 'automatic export', 'auto export',
-      'adif backup', 'cloud', 'cloud backup', 'sync folder', 'copy now'],
-  },
-  {
-    // QRZ's callbook sign-in (the XML lookup, not the Logbook API key, which uploads and stays with
-    // the uploads), HamQTH, callook.info and the answers kept on this computer.
-    id: 'callbook',
-    label: 'Callbook lookups',
-    tab: 'logbook',
-    groups: groups('callbook', 'QRZ', 'HamQTH', 'Callbook cache'),
-    neededInHourOne: true,
-    keywords: ['qrz', 'qrz lookup', 'qrz xml', 'qrz password', 'qrz username', 'hamqth', 'callook',
-      'callook.info', 'name lookup', 'autofill', 'name and grid', 'callbook cache', 'lookup cache',
-      'offline lookup', 'clear cache', 'refresh', 'refresh a call', 'update from callbook', 'update from qrz',
-      'lookups per day', 'daily limit', 'lookup pace'],
-  },
-  {
-    id: 'connections-b4',
-    label: 'Worked-before (B4) & dupes',
-    tab: 'logbook',
-    keywords: ['b4', 'worked before', 'dupe', 'duplicate', 'match mode', 'band', 'highlight',
-      'wsjt-x', 'already worked'],
-  },
-  {
-    id: 'lotw-users',
-    label: 'LoTW users list',
-    tab: 'logbook',
-    keywords: ['lotw', 'logbook of the world', 'users', 'marks', 'known users'],
-  },
-  {
-    id: 'callsign-state',
-    label: 'Callsign → state database',
-    tab: 'logbook',
-    keywords: ['fcc', 'state', 'was', 'callsign database', 'us states'],
-  },
-  {
-    id: 'country-file',
-    label: 'Country file (DXCC)',
-    tab: 'logbook',
-    keywords: ['cty', 'cty.dat', 'dxcc', 'country file', 'entities', 'ad1c', 'prefix',
-      'country'],
-  },
-  {
-    id: 'iota-list',
-    label: 'IOTA island list',
-    tab: 'logbook',
-    keywords: ['iota', 'islands on the air', 'island', 'island group', 'island names', 'download'],
-  },
-
-  // ---- Services ----------------------------------------------------------------
-  {
-    id: 'connections',
-    label: 'Connections',
-    tab: 'services',
-    // 'services' and 'logging & connectors': the tab's name, and the one it had before the regroup.
-    keywords: ['services', 'logging & connectors', 'status', 'connector', 'health', 'log', 'connection log', 'test', 'upload',
-      'not uploading', 'last upload', 'failing', 'revoked', 'wrong password', 'green'],
-  },
-  {
-    id: 'integrations-feeds',
-    label: 'Integrations & Feeds',
-    tab: 'services',
-    groups: groups('integrations-feeds', 'Local APIs & Loggers', 'Spot Sources', 'Propagation'),
-    keywords: ['wsjt-x', 'udp', 'gridtracker', 'jtalert', 'hrd', 'ham radio deluxe', 'psk',
-      'accept requests', 'other computers', 'another computer', 'reply', 'free text',
-      'pskreporter', 'cluster', 'rbn', 'reverse beacon', 'spot source', 'cluster node',
-      'dxspider', 'cc cluster', 'all.txt', 'directed.txt', 'wav',
-      'recording', 'propagation', 'diagnostic log', 'nexus-diag.log', 'log file', 'debug log',
-      'troubleshooting', 'bug report', 'crash',
-      // Logging the space weather on each contact (K_INDEX / A_INDEX / SFI).
-      'space weather', 'k index', 'a index', 'sfi', 'solar flux'],
-  },
-  {
-    id: 'antenna-gain',
-    label: 'Antenna gain (advanced)',
-    tab: 'services',
-    parent: 'integrations-feeds',
-    advanced: true,
-    keywords: ['antenna', 'gain', 'dbi', 'p.533', 'prediction'],
-  },
-  {
-    id: 'dxkeeper',
-    label: 'DXKeeper (DXLab Suite)',
-    tab: 'services',
-    keywords: ['dxkeeper', 'dxlab', 'commander', 'logger'],
-  },
-  {
-    id: 'adif-tcp',
-    label: 'TCP ADIF output (JTDX-style)',
-    tab: 'services',
-    keywords: ['tcp', 'adif', 'jtdx', 'radioges', 'rg40', 'logger', 'log output', 'send to logger'],
-  },
-  {
-    id: 'n3fjp',
-    label: 'N3FJP Integration (club master log)',
-    tab: 'services',
-    keywords: ['n3fjp', 'club log', 'field day', 'master log', 'amateur contact log'],
-  },
-  {
-    id: 'n1mm',
-    label: 'N1MM+ Integration',
-    tab: 'services',
-    keywords: ['n1mm', 'contest logger', 'broadcast', 'contactinfo'],
-  },
-  {
-    id: 'confirmations',
-    label: 'Confirmations',
-    tab: 'services',
-    groups: groups('confirmations', 'LoTW', 'eQSL', 'QRZ', 'ClubLog', 'HRDLog', 'World Radio League', 'RepeaterBook', 'Cloudlog / Wavelog'),
-    neededInHourOne: true,
-    keywords: ['lotw', 'eqsl', 'qrz', 'clublog', 'club log', 'hrdlog', 'cloudlog', 'wavelog',
-      'hamqth', 'qsl', 'upload', 'auto-upload', 'password', 'api key', 'credential', 'login',
-      'repeaterbook', 'tqsl', 'station location',
-      'wrl', 'world radio league', 'qth nickname', 'nickname',
-      'download everything again', 're-download', 'whole history', 'missing confirmations',
-      'qrz logbook', 'logbook api key'],
-  },
-
-  // ---- Contesting --------------------------------------------------------------
+  // ---- Contests --------------------------------------------------------------------
   // In the order an entry is set up: the contest and the switch that starts it, what the station
   // sends, what the log declares, the aids, Field Day's own fields, the club, then the rules data
   // behind all of it.
@@ -870,7 +689,300 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
       'check now', 'check for rules updates', 'last checked'],
   },
 
-  // ---- Appearance --------------------------------------------------------------
+  // ---- Logbook ---------------------------------------------------------------------
+  // The logbook's own settings (operator, 2026-10-25). The callbook lookups, worked-before and the
+  // three reference lists came from Logging & Connectors; the columns and the station card from
+  // Appearance; the deleted-contact retention from Config's Data & log folder. Every control kept
+  // its setting, so a stored choice is untouched; the moved sections kept their ids.
+  {
+    id: 'logbook-display',
+    label: 'Logbook display',
+    tab: 'logbook',
+    keywords: ['logbook columns', 'columns', 'column width', 'more columns', 'reset columns',
+      'table', 'station card', 'callsign card', 'call card', 'hover', 'pointer',
+      // Logging the space weather on each contact (K_INDEX / A_INDEX / SFI).
+      'space weather', 'k index', 'a index', 'sfi', 'solar flux'],
+  },
+  {
+    // How the cockpits' log line behaves: the QSY wipe (features/qsyWipe), N1MM's "QSYing wipes
+    // the call".
+    id: 'log-line',
+    label: 'Log line',
+    tab: 'logbook',
+    keywords: ['qsy', 'wipe', 'clear call', 'unlogged', 'log strip', 'move up the band', 'tune away',
+      'band change', 'set aside', 'n1mm', 'ctrl+w', 'alt+w'],
+  },
+  {
+    id: 'connections-b4',
+    label: 'Worked-before (B4) & dupes',
+    tab: 'logbook',
+    keywords: ['b4', 'worked before', 'dupe', 'duplicate', 'match mode', 'band', 'highlight',
+      'wsjt-x', 'already worked'],
+  },
+  {
+    // The log's ADIF copy in a folder the operator picks (#700). "Cloud" and the sync programs' names
+    // are here because that is what an operator who wants one looks for.
+    id: 'log-copy',
+    label: 'Automatic log copy',
+    tab: 'logbook',
+    keywords: ['log copy', 'log backup', 'back up my log', 'automatic backup', 'automatic export', 'auto export',
+      'adif backup', 'cloud', 'cloud backup', 'sync folder', 'copy now'],
+  },
+  {
+    // The shared station log: several computers logging into one log, one of them holding it. Beside
+    // the data folder, because the operators who look for "a log on two computers" land there, and
+    // its keywords send them here.
+    id: 'shared-log',
+    label: 'Shared station log',
+    tab: 'logbook',
+    keywords: ['shared log', 'shared station log', 'two computers', 'several computers', 'multi op',
+      'multi-op', 'one log', 'log from another computer', 'home', 'client', 'sync my log', 'second pc',
+      'laptop', 'outbox'],
+  },
+  {
+    // How long the log's history keeps a deleted contact for Recently deleted and Undo.
+    id: 'logbook-history',
+    label: 'Deleted contacts',
+    tab: 'logbook',
+    keywords: ['recently deleted', 'undo', 'history', 'keep deleted', 'retention', 'purge',
+      'restore a contact'],
+  },
+  {
+    id: 'lotw-users',
+    label: 'LoTW users list',
+    tab: 'logbook',
+    keywords: ['lotw', 'logbook of the world', 'users', 'marks', 'known users'],
+  },
+  {
+    id: 'callsign-state',
+    label: 'Callsign → state database',
+    tab: 'logbook',
+    keywords: ['fcc', 'state', 'was', 'callsign database', 'us states'],
+  },
+  {
+    id: 'country-file',
+    label: 'Country file (DXCC)',
+    tab: 'logbook',
+    keywords: ['cty', 'cty.dat', 'dxcc', 'country file', 'entities', 'ad1c', 'prefix',
+      'country'],
+  },
+  {
+    id: 'iota-list',
+    label: 'IOTA island list',
+    tab: 'logbook',
+    keywords: ['iota', 'islands on the air', 'island', 'island group', 'island names', 'download'],
+  },
+  // Backup and Restore previously sat under Radio -> "Transmit limits & sharing", which is why
+  // no one found them: backing up a whole station has nothing to do with transmit limits. The
+  // keywords are deliberately wide because this is what an operator searches for in a panic.
+  {
+    // #289. Filed beside Backup & reset for the same reason those moved here: this is about the
+    // station's FILES, not about any one mode or radio. The keywords are what an operator types
+    // when they cannot find their log, or want it on a NAS the whole shack can reach.
+    id: 'data-folder',
+    label: 'Data & log folder',
+    tab: 'logbook',
+    keywords: ['data folder', 'log folder', 'logbook location', 'log.adi', 'where is my log',
+      'move my log', 'nas', 'network drive', 'dropbox', 'onedrive', 'google drive', 'synced folder',
+      'shared log', 'two computers', 'storage', 'path', 'folder'],
+  },
+  {
+    id: 'qso-recording',
+    label: 'Recordings of contacts',
+    tab: 'logbook',
+    keywords: ['wav', 'recording', 'save audio', 'record'],
+  },
+
+  // ---- Uploads and lookups ---------------------------------------------------------
+  {
+    id: 'connections',
+    label: 'Connections',
+    tab: 'uploads',
+    // 'services' and 'logging & connectors': names the page had before.
+    keywords: ['services', 'logging & connectors', 'status', 'connector', 'health', 'log', 'connection log', 'test', 'upload',
+      'not uploading', 'last upload', 'failing', 'revoked', 'wrong password', 'green'],
+  },
+  {
+    id: 'confirmations',
+    label: 'Confirmations',
+    tab: 'uploads',
+    groups: groups('confirmations', 'LoTW', 'eQSL', 'QRZ', 'ClubLog', 'HRDLog', 'World Radio League', 'RepeaterBook', 'Cloudlog / Wavelog'),
+    neededInHourOne: true,
+    keywords: ['lotw', 'eqsl', 'qrz', 'clublog', 'club log', 'hrdlog', 'cloudlog', 'wavelog',
+      'hamqth', 'qsl', 'upload', 'auto-upload', 'password', 'api key', 'credential', 'login',
+      'repeaterbook', 'tqsl', 'station location',
+      'wrl', 'world radio league', 'qth nickname', 'nickname',
+      'download everything again', 're-download', 'whole history', 'missing confirmations',
+      'qrz logbook', 'logbook api key'],
+  },
+  {
+    // QRZ's callbook sign-in (the XML lookup, not the Logbook API key, which uploads and stays with
+    // the uploads), HamQTH, callook.info and the answers kept on this computer.
+    id: 'callbook',
+    label: 'Callbook lookups',
+    tab: 'uploads',
+    groups: groups('callbook', 'QRZ', 'HamQTH', 'Callbook cache'),
+    neededInHourOne: true,
+    keywords: ['qrz', 'qrz lookup', 'qrz xml', 'qrz password', 'qrz username', 'hamqth', 'callook',
+      'callook.info', 'name lookup', 'autofill', 'name and grid', 'callbook cache', 'lookup cache',
+      'offline lookup', 'clear cache', 'refresh', 'refresh a call', 'update from callbook', 'update from qrz',
+      'lookups per day', 'daily limit', 'lookup pace'],
+  },
+
+  // ---- Spots and alerts ------------------------------------------------------------
+  {
+    id: 'spot-sources',
+    label: 'Where spots come from, and who hears you',
+    tab: 'spots',
+    keywords: ['psk', 'pskreporter', 'cluster', 'rbn', 'reverse beacon', 'spot source',
+      'cluster node', 'dxspider', 'cc cluster', 'cluster login'],
+  },
+  {
+    id: 'pounce',
+    label: 'Pounce — new-one alert',
+    tab: 'spots',
+    keywords: ['pounce', 'atno', 'new one', 'alert', 'needed', 'threshold'],
+  },
+  {
+    id: 'alerts',
+    label: 'Alerts',
+    tab: 'spots',
+    keywords: ['alert', 'notify', 'my call', 'cq', 'new dxcc', 'new grid', 'rare', 'watch list',
+      'watch list notes', 'wanted', 'sound', 'lotw', 'confirm', 'confirmation', 'confirm tier',
+      // The geographic alert scope (#174). An operator narrowing their alerts searches for the
+      // PLACE ("europe", "country"), never for the word the label uses.
+      'continent', 'europe', 'country', 'entity', 'dxcc', 'region', 'only',
+      // The pop-up switch (#391), in the words of the report: "how do I turn off the popup
+      // notifications in the bottom right". The search is punctuation-blind, so 'popup' covers
+      // 'pop-up' too.
+      'popup', 'popups', 'notification', 'notifications', 'toast', 'toasts', 'bottom right',
+      // …and how long they stay (#321): "I look over sometimes and miss a notification".
+      'dwell', 'how long', 'seconds', 'miss',
+      // The new DXCC / grid alert's own switch, and the three band menus the Needed boards
+      // follow. Searched for by what they do: the beep, or what the board lists.
+      'beep', 'needed board',
+      // The board's opt-in WPX and WAE chips, by the awards' names and by what they mark.
+      'wpx', 'prefix', 'wae', 'worked all europe',
+      // …and the county chip, by the award's name and the county hunter's.
+      'county', 'counties', 'usa-ca',
+      // …and what a new mode is: each mode on its own, or by DXCC class.
+      'new mode', 'by class', 'mode class', 'mixed digital'],
+  },
+  {
+    // How the alert sounds and the cues play (#637): one volume, a beep switch per alert, a tone
+    // per sound. Whether a sound is on stays with its own switch, in Alerts and in Accessibility.
+    id: 'alert-sounds',
+    label: 'Alert sounds',
+    tab: 'spots',
+    keywords: ['volume', 'loud', 'louder', 'quiet', 'quieter', 'mute', 'silent', 'tone', 'pitch',
+      'beep', 'buzzer', 'earcon', 'tick', 'chirp', 'change sound',
+      // The four sounds that were under Accessibility.
+      'earcon', 'turn cue', 'chirp', 'decode tick', 'eyes-free sounds'],
+  },
+  {
+    id: 'propagation',
+    label: 'Propagation',
+    tab: 'spots',
+    keywords: ['opening watch', 'band opening', 'prediction engine', 'p.533', 'forecast'],
+  },
+  {
+    id: 'open-spotting-network',
+    label: 'Open Spotting Network',
+    tab: 'spots',
+    keywords: ['osn', 'score', 'scores', 'chance of a contact', 'share how my calls end', 'show scores',
+      'outbox', 'unsent records', 'delete unsent records', 'what is sent', 'research', 'data sharing',
+      'privacy', 'telemetry'],
+  },
+
+  // ---- Other programs --------------------------------------------------------------
+  {
+    id: 'wsjtx-udp',
+    label: 'WSJT-X and programs that speak its UDP',
+    tab: 'programs',
+    keywords: ['udp api', 'gridtracker', 'jtalert', 'accept requests', 'other computers',
+      'another computer', 'reply', 'free text', 'companion'],
+  },
+  {
+    id: 'hrd-logging',
+    label: 'Ham Radio Deluxe logging',
+    tab: 'programs',
+    keywords: ['hrd', 'logbook program', 'udp address'],
+  },
+  {
+    id: 'dxkeeper',
+    label: 'DXKeeper (DXLab Suite)',
+    tab: 'programs',
+    keywords: ['dxkeeper', 'dxlab', 'commander', 'logger'],
+  },
+  {
+    id: 'n3fjp',
+    label: 'N3FJP Integration (club master log)',
+    tab: 'programs',
+    keywords: ['n3fjp', 'club log', 'field day', 'master log', 'amateur contact log'],
+  },
+  {
+    id: 'n1mm',
+    label: 'N1MM+ Integration',
+    tab: 'programs',
+    keywords: ['n1mm', 'contest logger', 'broadcast', 'contactinfo'],
+  },
+  {
+    id: 'adif-tcp',
+    label: 'TCP ADIF output (JTDX-style)',
+    tab: 'programs',
+    keywords: ['tcp', 'adif', 'jtdx', 'radioges', 'rg40', 'logger', 'log output', 'send to logger'],
+  },
+  {
+    id: 'rig-sharing',
+    label: 'Programs that use this radio (rigctld)',
+    tab: 'programs',
+    keywords: ['share rig', 'share this radio', 'rigctld address', 'rigctld port', 'sharing port',
+      'other programs', 'wsjt-x share', 'n1mm share', 'varac', 'net rigctl'],
+  },
+  // Not the bare 'tci' or 'tci server': those are Rig & CAT's, for an SDR program's own server.
+  {
+    id: 'tci-share',
+    label: 'Share by TCI',
+    tab: 'programs',
+    keywords: ['nexus tci server', 'programs on tci', 'tci client rx1', 'jtdx', 'mshv', 'log4om',
+      'macloggerdx', 'rf2k', 'tci keyer', 'tci spots'],
+  },
+  {
+    id: 'other-logs',
+    label: 'Contacts other programs log',
+    tab: 'programs',
+    keywords: ['accept contacts', 'contact port', 'log intake', 's.a.t.', 'adif over udp',
+      'freedv', 'freedv log', 'qso logging', 'digital voice'],
+  },
+
+  // ---- Remote ----------------------------------------------------------------------
+  // The one core Remote card, on its own tab (operator, 2026-10-23). The id stays `remote-access`
+  // — it is a public deep-link anchor and the manual's slug — so every existing pointer still
+  // lands; only the tab it sits on changed.
+  {
+    id: 'remote-access', label: 'Remote access', tab: 'remote',
+    keywords: ['browser', 'shack', 'pairing', 'account', 'device approval', 'observation', 'internet',
+      // Remote as a stream: the words for sending this window to a browser.
+      'stream', 'streaming', 'screen sharing', 'video',
+      // The other end: this PC opening the Remote page in a Nexus window of its own.
+      'connect to my station', 'remote stations', 'operate remotely', 'remote window', 'full screen',
+      // Remote over this network: another computer on the same network, no internet.
+      'this network', 'local network', 'lan', 'pair a computer', 'no internet'],
+  },
+  {
+    // The read-only LAN page. Filed under Appearance because it is a way of LOOKING at
+    // Connect, not a station or contest setting — and the keywords carry the words an
+    // operator would actually search for ("tv", "chromecast", "cast", "browser").
+    id: 'connect-web',
+    label: 'Conditions on a TV',
+    tab: 'remote',
+    // 'connect': the view's name until step 5, so a search by the old name still finds it.
+    keywords: ['connect', 'tv', 'television', 'big screen', 'wall display', 'browser', 'lan',
+      'network', 'web page', 'cast', 'chromecast', 'firestick', 'fire stick', 'tablet',
+      'phone', 'remote view', 'read only', 'shack tv'],
+  },
+
+  // ---- Look ------------------------------------------------------------------------
   // The DISPLAY SECTIONS (2026-09-26, the look-and-feel redesign): Workspace keeps the one-tap
   // looks and the sizes; Theme, Waterfall & scopes and Map & globe each hold what their name
   // says (Performance went to App in the 2026-10 regroup). The theme, contrast, Night and Field words moved to Theme with their rows.
@@ -937,11 +1049,29 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
       'classic highlighting', 'row fill'],
   },
   {
+    id: 'screen-reader',
+    label: 'Screen reader',
+    tab: 'appearance',
+    keywords: ['accessibility', 'eyes-free', 'announce', 'blind', 'a11y', 'speech', 'eyes free'],
+  },
+  {
+    // Motion: animations and fades, and the switch for a slow computer. On Linux, the graphics card
+    // choice too (#670).
+    id: 'performance',
+    label: 'Performance',
+    tab: 'appearance',
+    keywords: ['motion', 'reduce motion', 'reduced motion', 'animation', 'animations', 'fade',
+      'slow computer', 'raspberry pi', 'battery', 'cpu', 'smooth', 'graphics card', 'gpu',
+      'hardware acceleration', 'slow typing', 'lag', 'webkit', 'linux'],
+  },
+
+  // ---- Maps and waterfall ----------------------------------------------------------
+  {
     // The waterfall and scope palettes, the same two settings the pickers in the cockpit headers
     // write: the one Phone, CW, RTTY and SSTV share, and the FT waterfall's own.
     id: 'waterfall-scopes',
     label: 'Waterfall & scopes',
-    tab: 'appearance',
+    tab: 'maps',
     keywords: ['palette', 'waterfall palette', 'colour map', 'color map', 'colormap', 'turbo',
       'cividis', 'viridis', 'inferno', 'colour blind', 'color blind', 'colorblind', 'cvd',
       'spectrum', 'panadapter', 'wide graph', 'scope colours', 'scope colors'],
@@ -951,40 +1081,12 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
     // moved to Settings ▸ Logbook with their Reset.
     id: 'map-globe',
     label: 'Map & globe',
-    tab: 'appearance',
+    tab: 'maps',
     keywords: ['globe', 'logbook globe', '3d globe', 'map', 'world map', 'projection', 'layers',
       'greyline', 'grayline'],
   },
-  {
-    // The pop-outs open at the last quit, opened again at start, each in its place (features/windowReopen).
-    // Desktop only. Places are remembered either way; this decides only whether they reopen.
-    id: 'windows',
-    label: 'Windows',
-    tab: 'appearance',
-    keywords: ['windows', 'pop-out', 'pop out', 'popout', 'reopen', 'restore windows', 'remember windows',
-      'window position', 'monitor', 'second monitor', 'multi monitor', 'start up', 'startup'],
-  },
-  {
-    // The read-only LAN page. Filed under Appearance because it is a way of LOOKING at
-    // Connect, not a station or contest setting — and the keywords carry the words an
-    // operator would actually search for ("tv", "chromecast", "cast", "browser").
-    id: 'connect-web',
-    label: 'Conditions on a TV',
-    tab: 'appearance',
-    // 'connect': the view's name until step 5, so a search by the old name still finds it.
-    keywords: ['connect', 'tv', 'television', 'big screen', 'wall display', 'browser', 'lan',
-      'network', 'web page', 'cast', 'chromecast', 'firestick', 'fire stick', 'tablet',
-      'phone', 'remote view', 'read only', 'shack tv'],
-  },
-  {
-    id: 'accessibility',
-    label: 'Accessibility & eyes-free',
-    tab: 'appearance',
-    keywords: ['screen reader', 'announce', 'blind', 'earcon', 'sound', 'a11y', 'speech',
-      'eyes free', 'tick', 'turn cue', 'chirp'],
-  },
 
-  // ---- App ---------------------------------------------------------------------
+  // ---- Nexus itself ----------------------------------------------------------------
   // The app and this computer rather than the look (2026-10, the Settings regroup): Features, the
   // update channel, starting at sign-in, this computer's audio and motion came from Appearance;
   // the data folder and Backup & reset from the Config tab, which merged into this one.
@@ -1009,19 +1111,35 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
       'auto update', 'early access'],
   },
   {
-    id: 'open-spotting-network',
-    label: 'Open Spotting Network',
-    tab: 'app',
-    keywords: ['osn', 'score', 'scores', 'chance of a contact', 'share how my calls end', 'show scores',
-      'outbox', 'unsent records', 'delete unsent records', 'what is sent', 'research', 'data sharing',
-      'privacy', 'telemetry'],
-  },
-  {
     id: 'start-at-sign-in',
     label: 'Start at sign-in',
     tab: 'app',
     keywords: ['autostart', 'auto start', 'launch at login', 'startup', 'start up', 'boot',
       'reboot', 'log in', 'login', 'sign in', 'run at startup', 'remote'],
+  },
+  {
+    // The pop-outs open at the last quit, opened again at start, each in its place (features/windowReopen).
+    // Desktop only. Places are remembered either way; this decides only whether they reopen.
+    id: 'windows',
+    label: 'Windows',
+    tab: 'app',
+    keywords: ['windows', 'pop-out', 'pop out', 'popout', 'reopen', 'restore windows', 'remember windows',
+      'window position', 'monitor', 'second monitor', 'multi monitor', 'start up', 'startup'],
+  },
+  {
+    id: 'configurations',
+    label: 'Backup & reset',
+    tab: 'app',
+    keywords: ['backup', 'back up', 'restore', 'reset', 'factory', 'defaults', 'start over',
+      'export', 'import', 'export settings', 'new computer', 'migrate', 'move to a new laptop',
+      'wipe', 'clean slate', 'start again', 'settings file'],
+  },
+  {
+    id: 'fault-logs',
+    label: 'Logs for fault finding',
+    tab: 'app',
+    keywords: ['all.txt', 'directed.txt', 'diagnostic log', 'nexus-diag.log', 'log file',
+      'debug log', 'troubleshooting', 'bug report', 'crash', 'cat traffic', 'save received audio'],
   },
   {
     // Shown only while this computer drives a station over this network (client mode).
@@ -1031,49 +1149,6 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
     keywords: ['audio', 'headset', 'headphones', 'speakers', 'microphone', 'mic', 'sound card',
       'meter', 'test tone', 'volume', 'loudness', 'operate from this computer', 'remote audio',
       'client mode'],
-  },
-  {
-    // Motion: animations and fades, and the switch for a slow computer. On Linux, the graphics card
-    // choice too (#670).
-    id: 'performance',
-    label: 'Performance',
-    tab: 'app',
-    keywords: ['motion', 'reduce motion', 'reduced motion', 'animation', 'animations', 'fade',
-      'slow computer', 'raspberry pi', 'battery', 'cpu', 'smooth', 'graphics card', 'gpu',
-      'hardware acceleration', 'slow typing', 'lag', 'webkit', 'linux'],
-  },
-  // Backup and Restore previously sat under Radio -> "Transmit limits & sharing", which is why
-  // no one found them: backing up a whole station has nothing to do with transmit limits. The
-  // keywords are deliberately wide because this is what an operator searches for in a panic.
-  {
-    // #289. Filed beside Backup & reset for the same reason those moved here: this is about the
-    // station's FILES, not about any one mode or radio. The keywords are what an operator types
-    // when they cannot find their log, or want it on a NAS the whole shack can reach.
-    id: 'data-folder',
-    label: 'Data & log folder',
-    tab: 'app',
-    keywords: ['data folder', 'log folder', 'logbook location', 'log.adi', 'where is my log',
-      'move my log', 'nas', 'network drive', 'dropbox', 'onedrive', 'google drive', 'synced folder',
-      'shared log', 'two computers', 'storage', 'path', 'folder'],
-  },
-  {
-    // The shared station log: several computers logging into one log, one of them holding it. Beside
-    // the data folder, because the operators who look for "a log on two computers" land there, and
-    // its keywords send them here.
-    id: 'shared-log',
-    label: 'Shared station log',
-    tab: 'app',
-    keywords: ['shared log', 'shared station log', 'two computers', 'several computers', 'multi op',
-      'multi-op', 'one log', 'log from another computer', 'home', 'client', 'sync my log', 'second pc',
-      'laptop', 'outbox'],
-  },
-  {
-    id: 'configurations',
-    label: 'Backup & reset',
-    tab: 'app',
-    keywords: ['backup', 'back up', 'restore', 'reset', 'factory', 'defaults', 'start over',
-      'export', 'import', 'export settings', 'new computer', 'migrate', 'move to a new laptop',
-      'wipe', 'clean slate', 'start again', 'settings file'],
   },
 ]
 
@@ -1099,18 +1174,18 @@ export const TAB_ALIASES: Record<string, SettingsTabId> = {
   // Logbook tab exists again (2026-10-25): what that old tab held was the service accounts and
   // uploads, which are there. A pointer that names a moved section ("Logbook & QSL ▸ HamQTH")
   // lands on it by the section, never by this line.
-  'logbook & qsl': 'services',
-  'logbook and qsl': 'services',
-  integrations: 'services',
-  'integrations & feeds': 'services',
-  connections: 'services',
-  qsl: 'services',
+  'logbook & qsl': 'uploads',
+  'logbook and qsl': 'uploads',
+  integrations: 'uploads',
+  'integrations & feeds': 'uploads',
+  connections: 'uploads',
+  qsl: 'uploads',
   // The 2026-10 regroup. Logging & Connectors became Services, under a name that says what it
   // holds; Config merged into App. Both old ids and both old labels land on the new tab, so a
   // stored deep link or a pointer written before the regroup never opens a blank panel.
-  logging: 'services',
-  'logging & connectors': 'services',
-  'logging and connectors': 'services',
+  logging: 'uploads',
+  'logging & connectors': 'uploads',
+  'logging and connectors': 'uploads',
   configurations: 'app',
   config: 'app',
   features: 'app',
@@ -1118,17 +1193,34 @@ export const TAB_ALIASES: Record<string, SettingsTabId> = {
   'rig / cat': 'radio',
   'rig control': 'radio',
   cat: 'radio',
-  audio: 'radio',
+  audio: 'sound',
   alerts: 'spots',
   'watch list': 'spots',
   'spot sources': 'spots',
   'field day': 'contesting',
   workspace: 'appearance',
   appearance: 'appearance',
+  // The pages' names before the 2026-12 rebuild. Services held the uploads and the logging programs; it lands
+  // on the uploads, and a pointer that names one of its sections lands on that section.
+  services: 'uploads',
+  'keyboard modes': 'keyboard',
+  'weak-signal': 'weaksignal',
+  'ft8 / ft4': 'ft',
+  'spots & alerts': 'spots',
 }
 
 /** Section ids that have been renamed. Same contract as `TAB_ALIASES`, one level down. */
 export const SECTION_ALIASES: Record<string, string> = {
+  // Split in the 2026-12 rebuild. Integrations & Feeds lands on its larger part; Accessibility on the
+  // screen reader's section, where the same word lands in search (its four sounds are in Alert sounds).
+  'integrations-feeds': 'spot-sources',
+  'integrations-feeds--local-apis-loggers': 'wsjtx-udp',
+  'integrations-feeds--spot-sources': 'spot-sources',
+  'integrations-feeds--propagation': 'propagation',
+  accessibility: 'screen-reader',
+  'accessibility-eyes-free': 'screen-reader',
+  'transmit-limits-sharing': 'transmit-limits',
+  'antenna-gain-advanced': 'antenna-gain',
   'rig-cat': 'rig-control',
   'rig--cat': 'rig-control',
   'audio-devices': 'audio',
@@ -1198,6 +1290,10 @@ export function sectionById(id: string): SettingsSectionDef | undefined {
   return SETTINGS_SECTIONS.find((s) => s.id === resolved)
 }
 
+/** A section by its id, an old name, its label or its label's slug. */
+const sectionNamed = (name: string): SettingsSectionDef | undefined =>
+  sectionById(name) ?? SETTINGS_SECTIONS.find((s) => norm(s.label) === norm(name) || sectionSlug(s.label) === norm(name))
+
 export function sectionsForTab(tab: SettingsTabId): SettingsSectionDef[] {
   return SETTINGS_SECTIONS.filter((s) => s.tab === tab)
 }
@@ -1243,12 +1339,18 @@ export function resolveTarget(raw: string): SettingsTarget | null {
   // Audio section rather than merely the Radio tab.
   for (let i = parts.length - 1; i >= 0; i--) {
     const p = parts[i]
-    const bySectionId = sectionById(p)
-    if (bySectionId) return withGroup({ tab: bySectionId.tab, section: bySectionId.id }, parts[i + 1])
-    const bySectionLabel = SETTINGS_SECTIONS.find((s) => norm(s.label) === norm(p))
-    if (bySectionLabel) return withGroup({ tab: bySectionLabel.tab, section: bySectionLabel.id }, parts[i + 1])
-    const bySlug = SETTINGS_SECTIONS.find((s) => sectionSlug(s.label) === norm(p))
-    if (bySlug) return withGroup({ tab: bySlug.tab, section: bySlug.id }, parts[i + 1])
+    // A name right after a section that has a group of that name is the group ("Features ▸ Propagation"),
+    // even where a section somewhere else has the same name.
+    const within = i > 0 ? sectionNamed(parts[i - 1]) : undefined
+    if (within) {
+      const at = withGroup({ tab: within.tab, section: within.id }, p)
+      if (at.group) return at
+    }
+    // …and a group of a section since split lands where that part went.
+    const moved = i > 0 ? sectionById(`${sectionSlug(parts[i - 1])}--${sectionSlug(p)}`) : undefined
+    if (moved) return { tab: moved.tab, section: moved.id }
+    const section = sectionNamed(p)
+    if (section) return withGroup({ tab: section.tab, section: section.id }, parts[i + 1])
   }
   for (let i = 0; i < parts.length; i++) {
     const p = parts[i]

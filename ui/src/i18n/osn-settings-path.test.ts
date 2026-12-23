@@ -1,6 +1,6 @@
 // THE OPEN SPOTTING NETWORK'S TEXTS NAME A PLACE IN SETTINGS AS THE SCREEN DOES, in every catalog. The step
-// that asks an operator to take part says where to turn it off later ("Settings ▸ App ▸ Open Spotting
-// Network"); five catalogs left the tab's English name there while the tab itself reads Appli or アプリ. So
+// that asks an operator to take part says where to turn it off later ("Settings ▸ Spots and alerts ▸ Open Spotting
+// Network"); five catalogs once left the tab's English name there while the tab itself was translated. So
 // every path in an `osn.*` text is read off the catalog's own labels: the Settings window's title, the tab,
 // and the section's legend.
 import { describe, it, expect } from 'vitest'
@@ -19,9 +19,9 @@ const CATALOGS: Record<string, Catalog> = { en: EN, de: DE, es: ES, fr: FR, it: 
 
 /** The places these texts name, longest first, each as the labels its steps are read from. */
 const PLACES = [
-  ['settings.panel.title', 'settings.tabs.app', 'osn.settings.legend'],
+  ['settings.panel.title', 'settings.tabs.spots', 'osn.settings.legend'],
   ['settings.panel.title', 'settings.tabs.station'],
-  ['settings.panel.title', 'settings.tabs.radio'],
+  ['settings.panel.title', 'settings.tabs.power'],
 ]
 const pathIn = (c: Catalog, place: string[]) => place.map((k) => c[k]).join(' ▸ ')
 

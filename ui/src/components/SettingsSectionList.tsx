@@ -21,7 +21,7 @@ interface Entry {
 function readEntries(roots: HTMLElement[]): Entry[] {
   const out: Entry[] = []
   const text = (el: Element | null) => (el?.textContent ?? '').replace(/\s+/g, ' ').trim()
-  const sections = roots.flatMap((r) => [...r.querySelectorAll<HTMLElement>(':scope > .settings-section[id^="settings-"]')])
+  const sections = roots.flatMap((r) => [...r.querySelectorAll<HTMLElement>(':scope > .settings-section[id^="settings-"], :scope > .settings-slot > .settings-section[id^="settings-"]')])
   for (const sec of sections) {
     out.push({ id: sec.id.slice('settings-'.length), label: text(sec.querySelector(':scope > legend')), depth: 0 })
     // Named groups (a card each), nested sections (the weak-signal modes) and disclosures (Advanced),

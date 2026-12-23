@@ -3,6 +3,7 @@
 // ⛔ KEEP NO STATE HERE THAT MUST OUTLIVE THE TAB. This is drawn only while its tab shows, so anything kept in it is
 // forgotten on leaving the tab. Unsaved text, a running test or scan, timers and the form itself live in
 // SettingsPanel and come in as props.
+import { SettingsSection } from './SettingsSection'
 import { confirmDialog } from '../confirm'
 import type { Settings, DataFolderInfo } from '../types'
 import { pushToast, withErrorToast } from '../toast'
@@ -135,7 +136,7 @@ export function SettingsFeatures({
   return (
     <>
           {/* ---- Features (modular toggles + goal profiles) ---- */}
-          <fieldset className="settings-section" id="settings-features" {...fold('features')} {...cards('features')}>
+          <SettingsSection id="features" {...fold('features')} {...cards('features')}>
             <legend>{t('settings.features.legend')}</legend>
             <div className="settings-field">
               <span className="settings-label">{t('settings.features.profile.label')}</span>
@@ -229,9 +230,9 @@ export function SettingsFeatures({
                 </div>
               )
             })}
-          </fieldset>
+          </SettingsSection>
           {/* ---- App updates: the beta (pre-release) channel opt-in ---- */}
-          <fieldset className="settings-section" id="settings-app-updates" {...fold('app-updates')}>
+          <SettingsSection id="app-updates" {...fold('app-updates')}>
             <legend>{t('settings.betaUpdates.legend')}</legend>
             <SettingsField>
               <span className="settings-label">{t('settings.betaUpdates.label')}</span>
@@ -251,7 +252,7 @@ export function SettingsFeatures({
               </button>
               <Help k="settings.betaUpdates.hint" />
             </SettingsField>
-          </fieldset>
+          </SettingsSection>
     </>
   )
 }
@@ -340,7 +341,7 @@ export function SettingsThisComputer({
   return (
     <>
           {/* ---- Start at sign-in: launch Nexus when the operator signs in to this computer ---- */}
-          <fieldset className="settings-section" id="settings-start-at-sign-in" {...fold('start-at-sign-in')}>
+          <SettingsSection id="start-at-sign-in" {...fold('start-at-sign-in')}>
             <legend>{t('settings.launchAtLogin.legend')}</legend>
             <label className="settings-field">
               <span className="settings-label">{t('settings.launchAtLogin.label')}</span>
@@ -361,24 +362,24 @@ export function SettingsThisComputer({
               <span className="settings-hint">{t('settings.launchAtLogin.hint')}</span>
             </label>
             {launchAtLoginError && <p className="settings-note" role="alert">{launchAtLoginError}</p>}
-          </fieldset>
+          </SettingsSection>
           {/* ---- This computer: what belongs to the computer the operator sits at while it drives a
               station over this network (client mode), kept here and never sent to the station. Its
               Audio is the headset the station's audio plays on and the microphone. ---- */}
           {driving && (
-          <fieldset className="settings-section" id="settings-this-computer" {...fold('this-computer')}>
+          <SettingsSection id="this-computer" {...fold('this-computer')}>
             <legend>{t('settings.thisComputer.legend')}</legend>
             <div className="settings-featgroup">
               <span className="settings-featgroup-title">{t('settings.thisComputer.audio.title')}</span>
               <ThisComputerAudio />
             </div>
-          </fieldset>
+          </SettingsSection>
           )}
           {/* ---- Performance: Motion ----
               `useMotion` (App owns it) had no control in Settings before this: Reduce was reachable
               only through the computer's own reduce-motion setting. Per machine, like the theme. */}
           {onMotionChange && (
-          <fieldset className="settings-section" id="settings-performance" {...fold('performance')}>
+          <SettingsSection id="performance" {...fold('performance')}>
             <legend>{t('settings.performance.legend')}</legend>
             <div className="settings-grid settings-grid--lone">
               <SettingsField as="div">
@@ -412,9 +413,9 @@ export function SettingsThisComputer({
                   start of its own to change. */}
               {IS_LINUX && isTauri() && <SettingsGraphicsCard />}
             </div>
-          </fieldset>
+          </SettingsSection>
           )}
-            <fieldset className="settings-section" id="settings-data-folder" {...fold('data-folder')}>
+            <SettingsSection id="data-folder" {...fold('data-folder')}>
               <legend>{t('settings.dataFolder.legend')}</legend>
               {/* The warning first: a synced folder is the reason most operators come here, and it
                   is also the one way to lose contacts — two machines writing one log.adi through
@@ -524,12 +525,12 @@ export function SettingsThisComputer({
                   )}
                 </div>
               )}
-            </fieldset>
-            <fieldset className="settings-section" id="settings-shared-log" {...fold('shared-log')}>
+            </SettingsSection>
+            <SettingsSection id="shared-log" {...fold('shared-log')}>
               <legend>{t('settings.sharedLog.legend')}</legend>
               <SharedLogSettings />
-            </fieldset>
-            <fieldset className="settings-section" id="settings-configurations" {...fold('configurations')}>
+            </SettingsSection>
+            <SettingsSection id="configurations" {...fold('configurations')}>
               <legend>{t('settings.configurations.legend')}</legend>
               <Help k="settings.configurations.note" tags={{ em: <em /> }} note />
               {/* Back up / restore the whole station (#28 item 4). MOVED here from Radio →
@@ -615,7 +616,7 @@ export function SettingsThisComputer({
                   <T k="settings.configurations.reset.hint" tags={{ b: <strong /> }} />
                 </span>
               </div>
-            </fieldset>
+            </SettingsSection>
     </>
   )
 }

@@ -177,7 +177,7 @@ function fieldInput(scope: HTMLElement, label: string): HTMLInputElement {
 describe('the three Field Day identities are presented together', () => {
   it('shows the club call, the position and the operator on one screen', async () => {
     renderPanel()
-    await openTab('Contesting')
+    await openTab('Contests')
 
     const who = whoBlock()
     expect(who.querySelector('legend')?.textContent).toBe("Who's who at this event")
@@ -189,7 +189,7 @@ describe('the three Field Day identities are presented together', () => {
 
   it('says what each one is for, in terms that tell it apart from the other two', async () => {
     renderPanel()
-    await openTab('Contesting')
+    await openTab('Contests')
     const text = whoBlock().textContent ?? ''
 
     // The callsign: what goes out, one for the whole site.
@@ -205,7 +205,7 @@ describe('the three Field Day identities are presented together', () => {
 describe('the three rows are the settings themselves, not a second copy', () => {
   it('saves an edit made here into mycall, fdPositionName and fdOperator', async () => {
     renderPanel()
-    await openTab('Contesting')
+    await openTab('Contests')
     const who = whoBlock()
 
     fireEvent.change(fieldInput(who, 'Callsign on the air'), { target: { value: 'W9XYZ' } })
@@ -222,12 +222,12 @@ describe('the three rows are the settings themselves, not a second copy', () => 
 
   it('shows the edit on the Station tab too — one field, two places to reach it', async () => {
     renderPanel()
-    await openTab('Contesting')
+    await openTab('Contests')
 
     fireEvent.change(fieldInput(whoBlock(), 'Callsign on the air'), {
       target: { value: 'W9XYZ' },
     })
-    await openTab('Station')
+    await openTab('You')
 
     const station = document.getElementById('settings-operator-radio') as HTMLElement
     expect(fieldInput(station, 'Callsign').value).toBe('W9XYZ')
@@ -239,7 +239,7 @@ describe('the three rows are the settings themselves, not a second copy', () => 
     // it looked on the board. Adding a second control for the same field would have made the
     // confusion worse, not better, so the field MOVED.
     renderPanel()
-    await openTab('Contesting')
+    await openTab('Contests')
     const named = [...document.querySelectorAll('.settings-label')].filter(
       (l) => l.textContent === 'Position name',
     )

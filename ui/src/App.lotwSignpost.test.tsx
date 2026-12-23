@@ -176,7 +176,7 @@ describe("the Logbook's Set up LoTW, as App wires it", () => {
     })
     expect(button.textContent).toBe(EN['logbook.lotw.setup'])
     fireEvent.click(button)
-    const tab = await screen.findByRole('tab', { name: EN['settings.tabs.services'] })
+    const tab = await screen.findByRole('tab', { name: EN['settings.tabs.uploads'] })
     expect(tab.getAttribute('aria-selected')).toBe('true')
     await waitFor(() => expect(document.getElementById('settings-confirmations--lotw'), 'the LoTW group rendered').not.toBeNull())
     await waitFor(() => expect(scrolledTo).toContain('settings-confirmations--lotw'))

@@ -3,6 +3,7 @@
 // ⛔ KEEP NO STATE HERE THAT MUST OUTLIVE THE TAB. This is drawn only while its tab shows, so anything kept in it is
 // forgotten on leaving the tab. Unsaved text, a running test or scan, timers and the form itself live in
 // SettingsPanel and come in as props.
+import { SettingsSection } from './SettingsSection'
 import { RemoteStation } from '../remote-native/RemoteStation'
 import { ConnectEntry } from '../lan/ConnectEntry'
 import { LanStation } from '../remote-native/LanStation'
@@ -31,7 +32,7 @@ export function SettingsRemoteTab({
 }: SettingsRemoteTabProps) {
   return (
     <>
-          <fieldset className="settings-section" id="settings-remote-access" {...fold('remote-access')}>
+          <SettingsSection id="remote-access" {...fold('remote-access')}>
             <legend>{t('remote.settingsLegend')}</legend>
             {/* One card (the operator, 2026-10-02): the streaming switch first, with the beta line beside
                 it ("access could be revoked at any time"), then where this station stands with the
@@ -127,7 +128,7 @@ export function SettingsRemoteTab({
                 <span className="settings-hint">{t('settings.remoteStations.unavailable')}</span>
               </div>
             )}
-          </fieldset>
+          </SettingsSection>
     </>
   )
 }

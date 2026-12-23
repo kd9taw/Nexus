@@ -173,7 +173,7 @@ describe('Settings: the amplifier TX delay', () => {
       Promise.resolve({ ...(settingsFixture() as object), ...plain, radios: [plain, SECOND] } as never),
     )
     renderPanel()
-    fireEvent.click(await screen.findByRole('tab', { name: 'Radio' }))
+    fireEvent.click(await screen.findByRole('tab', { name: 'Power and safety' }))
     const input = await slider()
     expect(input.value).toBe('0')
     expect(input.min).toBe('0')
@@ -183,7 +183,7 @@ describe('Settings: the amplifier TX delay', () => {
 
   it('saves the chosen delay with the station-wide save', async () => {
     renderPanel()
-    fireEvent.click(await screen.findByRole('tab', { name: 'Radio' }))
+    fireEvent.click(await screen.findByRole('tab', { name: 'Power and safety' }))
     fireEvent.change(await slider(), { target: { value: '120' } })
     expect(screen.getByText('120 ms')).toBeTruthy()
     clickSave()

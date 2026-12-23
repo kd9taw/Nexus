@@ -163,7 +163,19 @@ async function openRadio() {
   await new Promise((r) => setTimeout(r, 0))
 }
 
-const choice = () => screen.queryByLabelText(LABEL, { selector: 'select' }) as HTMLSelectElement | null
+/** The choice stands on Sound, with the sound cards; the radio it follows is set on Radio. This looks, and goes back. */
+function choice() {
+  fireEvent.click(screen.getByRole('tab', { name: 'Sound' }))
+  const offered = screen.queryByLabelText(LABEL, { selector: 'select' }) as HTMLSelectElement | null
+  expect(document.getElementById('settings-audio'), 'Sound is open').not.toBeNull()
+  fireEvent.click(screen.getByRole('tab', { name: 'Radio' }))
+  return offered
+}
+/** Pick on Sound, as an operator does. */
+function choose(value: string) {
+  fireEvent.click(screen.getByRole('tab', { name: 'Sound' }))
+  fireEvent.change(screen.getByLabelText(LABEL, { selector: 'select' }), { target: { value } })
+}
 
 function clickSave() {
   const save = screen
@@ -216,10 +228,9 @@ describe('Transmit audio source (CAT PTT) — where it is offered', () => {
     renderPanel(settingsFixture({}))
     await openRadio()
     expect(choice(), 'control: offered on the TS-590S').not.toBeNull()
-    const model = screen.getByLabelText('Enter a Hamlib rig model number directly')
-    fireEvent.change(model, { target: { value: '1042' } }) // Yaesu FTDX10: RIG_PTT_RIG only
+    fireEvent.change(screen.getByLabelText('Enter a Hamlib rig model number directly'), { target: { value: '1042' } }) // Yaesu FTDX10: RIG_PTT_RIG only
     expect(choice(), 'FTDX10').toBeNull()
-    fireEvent.change(model, { target: { value: '2037' } }) // TS-590SG: mic/data
+    fireEvent.change(screen.getByLabelText('Enter a Hamlib rig model number directly'), { target: { value: '2037' } }) // TS-590SG: mic/data
     expect(choice(), 'TS-590SG').not.toBeNull()
   })
 
@@ -249,7 +260,7 @@ describe('Transmit audio source (CAT PTT) — what it saves', () => {
   it('Rear/Data on the radio being operated rides the settings save as "rear"', async () => {
     renderPanel(settingsFixture({}))
     await openRadio()
-    fireEvent.change(choice()!, { target: { value: 'rear' } })
+    choose('rear')
     expect(choice()!.value).toBe('rear')
     clickSave()
     await waitFor(() => expect(api.get('setSettings')).toHaveBeenCalled())
@@ -265,7 +276,7 @@ describe('Transmit audio source (CAT PTT) — what it saves', () => {
     fireEvent.click(edits[0])
     expect(await screen.findByText(/Editing TS-590SG/)).toBeTruthy()
     await waitFor(() => expect(choice()).not.toBeNull())
-    fireEvent.change(choice()!, { target: { value: 'rear' } })
+    choose('rear')
     clickSave()
     await waitFor(() => expect(api.get('updateRadioProfile')).toHaveBeenCalled())
     const [id, patch] = lastCall('updateRadioProfile') as [number, Record<string, unknown>]

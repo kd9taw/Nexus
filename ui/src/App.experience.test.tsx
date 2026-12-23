@@ -346,7 +346,7 @@ describe('the first-run experience question in the app', () => {
       }
       try {
         await mount('#settings')
-        fireEvent.click(await screen.findByRole('tab', { name: 'App' }))
+        fireEvent.click(await screen.findByRole('tab', { name: 'Spots and alerts' }))
         fireEvent.click(await screen.findByRole('switch', { name: EN['osn.settings.takePart.label'] }))
         if (no) fireEvent.click(screen.getByRole('button', { name: EN['osn.settings.figures.stop'] }), { detail: 1 })
         const before = saves().length
@@ -355,7 +355,7 @@ describe('the first-run experience question in the app', () => {
         const now = (settingsAnswer as { osn: { takePart: boolean; consented: boolean; figures?: boolean } }).osn
         expect([now.takePart, now.consented, now.figures === true]).toEqual([true, true, false])
         fireEvent.click(document.querySelector('.shell-areas [data-area="operate"]') as HTMLElement)
-        await waitFor(() => expect(screen.queryByRole('tab', { name: 'App' })).toBeNull())
+        await waitFor(() => expect(screen.queryByRole('tab', { name: 'Spots and alerts' })).toBeNull())
         expect(await asked(), 'the same launch, Settings closed').toBe(!no)
         cleanup()
         await mount()
@@ -428,7 +428,7 @@ describe('the first-run experience question in the app', () => {
       }
       try {
         await mount('#settings')
-        fireEvent.click(await screen.findByRole('tab', { name: 'App' }))
+        fireEvent.click(await screen.findByRole('tab', { name: 'Spots and alerts' }))
         fireEvent.click(await screen.findByRole('switch', { name: EN['osn.settings.takePart.label'] }))
         if (no) fireEvent.click(screen.getByRole('switch', { name: EN['osn.settings.heard.label'] }))
         const before = saves().length
@@ -437,7 +437,7 @@ describe('the first-run experience question in the app', () => {
         const now = (settingsAnswer as { osn: { takePart: boolean; consented: boolean; sendHeard?: boolean } }).osn
         expect([now.takePart, now.consented, now.sendHeard === true]).toEqual([true, true, false])
         fireEvent.click(document.querySelector('.shell-areas [data-area="operate"]') as HTMLElement)
-        await waitFor(() => expect(screen.queryByRole('tab', { name: 'App' })).toBeNull())
+        await waitFor(() => expect(screen.queryByRole('tab', { name: 'Spots and alerts' })).toBeNull())
         expect(await asked(), 'the same launch, Settings closed').toBe(!no)
         cleanup()
         await mount()

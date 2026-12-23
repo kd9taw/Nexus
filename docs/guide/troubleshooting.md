@@ -71,7 +71,7 @@ Nexus keeps a plain-text record of what it did, in its data folder:
 | **macOS and Linux** | `~/.local/share/Nexus/nexus-diag.log` (or `$XDG_DATA_HOME/Nexus/`) |
 
 It sits beside `ALL.TXT` and the crash report `nexus-crash.txt`, so there is one folder to
-look in. If Nexus does start, **Settings ▸ Services ▸ Write ALL.TXT decode log ▸ Reveal in folder**
+look in. If Nexus does start, **Settings ▸ Nexus itself ▸ Logs for fault finding ▸ Write ALL.TXT decode log ▸ Reveal in folder**
 opens that folder for you.
 
 It holds timestamped, human-readable lines for the startup steps, the CAT and audio device
@@ -99,9 +99,9 @@ Three things worth knowing:
 
 ### More detail in the log, and the `--debug` that does not exist
 
-When we ask you to "turn logging up", this is the switch: **Settings ▸ Services ▸ Integrations & Feeds ▸ Local APIs & Loggers ▸ "Extra detail in the diagnostic log"**.
+When we ask you to "turn logging up", this is the switch: **Settings ▸ Nexus itself ▸ Logs for fault finding ▸ "Extra detail in the diagnostic log"**.
 It sits
-below the ALL.TXT row and below the diagnostic-log entry itself, a fair way down that page. It
+below the ALL.TXT row and below the diagnostic-log entry itself. It
 takes effect immediately — no restart — and it adds each transmission, the per-period decode
 counts and the CAT traffic. The log records at the top when it was on.
 
@@ -236,7 +236,7 @@ the *native* panadapter/DAX toggles cannot work through SmartLink or NAT at all.
 
 ### Picking the right devices
 
-In **Settings ▸ Radio ▸ Audio** there are two device pickers, and getting them right fixes
+In **Settings ▸ Sound ▸ Audio** there are two device pickers, and getting them right fixes
 most audio problems:
 
 - **Input (RX)** — the sound card carrying your rig's *received* audio. This is
@@ -252,7 +252,7 @@ or pick the same device by hand. **Refresh** re-scans after you plug something i
 
 Flex users route audio through SmartSDR's **DAX** virtual devices, not a physical
 sound card. Use **⚡ Pair DAX audio** in the wizard (or select the DAX devices
-manually in Settings ▸ Radio ▸ Audio).
+manually in Settings ▸ Sound ▸ Audio).
 
 ### My recording captured the band, not my voice
 
@@ -267,7 +267,7 @@ understanding *why*:
 - **QSO recording** in the Phone cockpit streams the **received** audio to a WAV
   by design — it's meant to capture the contact you're hearing, not your transmit.
 
-**Headphone monitor** (Settings ▸ Radio ▸ Audio ▸ Headphone monitor): plays the exact
+**Play receive audio here** (Settings ▸ Sound ▸ Receive audio on this computer): plays the exact
 audio the decoder hears — for level/RFI diagnosis and listening to the band.
 If you enable it and hear nothing, check the audio-status line: Nexus refuses
 to open the monitor on the rig's TX output device (monitoring into the TX
@@ -287,7 +287,7 @@ If you can hear signals by ear but Nexus decodes nothing, check in order:
    keeps delivering **silence** — no error, a flat waterfall, and every level
    reads zero. Open **System Settings ▸ Privacy & Security ▸ Microphone**, enable
    **Nexus**, and relaunch the app.
-2. **Input device** — Settings ▸ Radio ▸ Audio ▸ Input (RX) must point at the rig's
+2. **Input device** — Settings ▸ Sound ▸ Audio ▸ Input (RX) must point at the rig's
    receive audio. **Refresh** after plugging in.
 3. **Level** — watch the level meter in the top bar. Aim for the green zone. Too
    low and there's nothing to decode; red is clipping and distorts everything.
@@ -330,7 +330,7 @@ controller ignores every byte because it is listening at a different rate. There
 is no universal rotator baud — the SPID Rot2Prog runs at **600**, the Rot1Prog at
 **1200**, and the Idiom Press Rotor-EZ, Hy-Gain DCU-1 and Green Heron RT-21 at
 **4800**, while only the GS-232 family, the M2 RC2800 and the Prosistels use
-9600. Go to **Settings ▸ Radio ▸ Rotator** and **re-pick your model**: Nexus
+9600. Go to **Settings ▸ Antenna and rotator ▸ Rotator** and **re-pick your model**: Nexus
 fills in the rate its Hamlib backend declares, and the hint under the baud box
 says in words when the saved number cannot work. (Before 1.7.0 every model was
 given 9600, which is why an owner of any of those five had a rotator that never
@@ -344,7 +344,7 @@ immediately.
 
 ### Reading the daemon's own error
 
-The **Connection log** in **Settings ▸ Services ▸ Connections**, in its **Rotator**
+The **Connection log** in **Settings ▸ Uploads and lookups ▸ Connections**, in its **Rotator**
 rows, is where the answer is. Nexus captures `rotctld`'s stderr and prints Hamlib's own words:
 
 - `rotctld launched (model 901 on COM7 @ 600, :4533)` — it is up. Any failure
@@ -368,7 +368,7 @@ draw. That is the rotator, not a fault.
 
 ### "Rotator not answering" but it is right there
 
-Click the chip — it opens **Settings ▸ Radio ▸ Rotator** on the model and port.
+Click the chip — it opens **Settings ▸ Antenna and rotator ▸ Rotator** on the model and port.
 Check the model number first (`rotctl -l` lists every one your Hamlib knows), the
 port second, the baud third. If you run your own `rotctld`, remember the external
 address field **overrides** the model and port entirely, and it needs the port:
@@ -390,7 +390,7 @@ Full setup guide: [Antenna rotator setup](../rigs/rotators.md).
   first PTT press in Phone.
 - **License-class lockout** — if the dial is outside your declared license
   segment, the TX button shows a lock and every TX path independently refuses to
-  key. Check Settings ▸ Station (default **Open**, no lockout).
+  key. Check Settings ▸ You (default **Open**, no lockout).
 - **TX watchdog** — after ~6 minutes of continuous unattended TX the engine
   auto-halts and shows a watchdog chip. Re-arm Enable TX to clear it.
 
@@ -429,7 +429,7 @@ them before assuming something's broken:
 On Linux Nexus normally has the processor draw its window, because drawing with the
 graphics card made many laptops crawl. On some computers it is the processor's way that
 crawls: every typed letter lags, and clicks and scrolling answer late. Tick
-**Settings ▸ App ▸ Performance ▸ Use the graphics card to draw the window**, then close
+**Settings ▸ Look ▸ Performance ▸ Use the graphics card to draw the window**, then close
 Nexus and start it again: the choice is read as Nexus starts.
 
 If the window then comes up blank, close it first (while it is still open, a second start
@@ -459,14 +459,14 @@ then, and applies to the starts without the variable.
 
 ## UI — themes and scaling
 
-- **Three theme choices** live in Settings ▸ Appearance ▸ Theme: **Dark**,
+- **Three theme choices** live in Settings ▸ Look ▸ Theme: **Dark**,
   **Light**, and **System**, which follows your computer's light or dark setting.
   On Windows, System is the default until you pick one; on Linux, the Raspberry Pi
   and macOS, Nexus opens Dark until you pick. They apply instantly, no restart.
 - **Nexus is dark on a computer set to light (or the other way round)?** A theme you
   picked stays picked, earlier versions saved Dark for everyone who never picked one,
   and on Linux, the Raspberry Pi and macOS Nexus opens Dark until you pick. Pick
-  **System** in Settings ▸ Appearance ▸ Theme. On Linux, Nexus learns
+  **System** in Settings ▸ Look ▸ Theme. On Linux, Nexus learns
   the setting from your desktop's colour-scheme preference (GNOME, KDE) or from a GTK
   theme whose name ends in `-dark`; a desktop that offers neither reads as light, so
   pick **Dark** there.
@@ -483,12 +483,12 @@ then, and applies to the starts without the variable.
 ## Where the Connections log lives
 
 Connector activity — every LoTW/QRZ/ClubLog/eQSL/HRDLog push and its result — is
-recorded in the **Connections log** at **Settings ▸ Services ▸ Connections**
+recorded in the **Connections log** at **Settings ▸ Uploads and lookups ▸ Connections**
 (the last 200 events). When an upload "isn't working," this log
 shows the actual server response, which is what separates a credential problem
 from a service outage or a changed web page. Check it before assuming the worst.
 
-<!-- TODO: capture screenshot — Settings ▸ Services ▸ Connections showing the Connections log with recent upload events and their outcomes -->
+<!-- TODO: capture screenshot — Settings ▸ Uploads and lookups ▸ Connections showing the Connections log with recent upload events and their outcomes -->
 
 ---
 
@@ -570,7 +570,7 @@ are matched automatically.
 Nexus starts rigctld itself and holds the COM port. To share the radio with WSJT-X or another
 Hamlib program:
 
-1. Check that **Settings ▸ Radio ▸ Transmit limits & sharing ▸ Share this radio with other programs**
+1. Check that **Settings ▸ Other programs ▸ Programs that use this radio (rigctld) ▸ Share this radio with other programs**
    is on (on by default, port `4532` by default).
 2. Point WSJT-X at `localhost:4532` as a NET rigctl rig (Hamlib model 2). The broker handles
    `f/F`, `m/M`, `t/T`, `\dump_state`, `\chk_vfo`, `\get_powerstat`, and reads of RIT/XIT, the
@@ -653,7 +653,7 @@ this; it cannot work around it. A QRZ.com subscription unlocks those fields.
 
 A 403 response from ClubLog sets a session-level suspend flag that stops further auto-upload to
 avoid an IP ban. The flag clears only when you save new credentials. Check your ClubLog
-Application Password (not your main password) in Settings ▸ Services ▸ Connections.
+Application Password (not your main password) in Settings ▸ Uploads and lookups ▸ Connections.
 
 ClubLog also needs a developer API key. Official installer builds bundle one; operators building
 from source must supply their own — it is not in the public repository.
@@ -662,7 +662,7 @@ from source must supply their own — it is not in the public repository.
 
 The InBox download is a two-step HTTP scrape that depends on the "Your ADIF log file has been
 built" marker on eQSL's DownloadInBox page. If eQSL changes its page structure, the extractor
-fails. Check the **Connector log** (Settings ▸ Services ▸ Connections, last 200 events) for the
+fails. Check the **Connector log** (Settings ▸ Uploads and lookups ▸ Connections, last 200 events) for the
 actual HTTP response to tell a credential problem from a site change.
 
 All fetched URLs are pinned to `*.eqsl.cc` and forced to HTTPS, so a redirect to a non-eQSL host
@@ -676,7 +676,7 @@ FreeText and Reply. Type numbers are pinned to the canonical WSJT-X 0–15 range
 
 If downstream apps receive nothing:
 
-1. Turn on **WSJT-X UDP API** in Settings ▸ Services ▸ Integrations & Feeds (off by default) —
+1. Turn on **WSJT-X UDP API** in Settings ▸ Other programs ▸ WSJT-X and programs that speak its UDP (off by default) —
    nothing is sent until this switch is on.
 2. Check that its address is `127.0.0.1:2237` (or the logger's actual address if it is on
    another machine).
@@ -692,7 +692,7 @@ N3FJP TCP push (ADDDIRECT + CHECKLOG) requires:
 
 - N3FJP running with its TCP API enabled (Settings → Application Program Interface in N3FJP).
 - N3FJP's host and port (`1100` by default) set in
-  [Settings ▸ Services ▸ N3FJP Integration](settings-reference.md#n3fjp-integration-club-master-log).
+  [Settings ▸ Other programs ▸ N3FJP Integration](settings-reference.md#n3fjp-integration-club-master-log).
 - The host reachable on your network — a firewall between the two machines blocks it.
 
 Use **Test N3FJP** in Settings to send the handshake and confirm the connection before the

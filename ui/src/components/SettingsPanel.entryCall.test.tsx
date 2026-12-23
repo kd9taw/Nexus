@@ -115,7 +115,7 @@ const writes = () => api.get('setSettings').mock.calls.map((c) => c[0] as Record
 /** On the Contesting tab, type `value` into the field labelled `label`. */
 async function edit(label: string, value: string) {
   await screen.findAllByDisplayValue('K9ABC')
-  fireEvent.click(screen.getByRole('tab', { name: 'Contesting' }))
+  fireEvent.click(screen.getByRole('tab', { name: 'Contests' }))
   const field = screen
     .getAllByRole('textbox')
     .find((el) => el.closest('label')?.querySelector('.settings-label')?.textContent === label)
@@ -218,7 +218,7 @@ describe('CONTROL: a Save that turns the contest off and changes the call', () =
     fireEvent.change(within(profiles).getByRole('combobox'), { target: { value: 'Home rig' } })
     fireEvent.click(within(profiles).getByRole('button', { name: 'Load' }))
     await waitFor(() => expect(writes()).toHaveLength(1))
-    fireEvent.click(screen.getByRole('tab', { name: 'Contesting' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Contests' }))
     await edit('Callsign on the air', 'W9XYZ')
     pressSave()
     expect(await screen.findByRole('button', { name: 'Turn off' })).toBeTruthy()

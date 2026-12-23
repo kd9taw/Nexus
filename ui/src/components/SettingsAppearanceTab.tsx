@@ -3,6 +3,7 @@
 // ⛔ KEEP NO STATE HERE THAT MUST OUTLIVE THE TAB. This is drawn only while its tab shows, so anything kept in it is
 // forgotten on leaving the tab. Unsaved text, a running test or scan, timers and the form itself live in
 // SettingsPanel and come in as props.
+import { SettingsSection } from './SettingsSection'
 import { isTauri } from '../api'
 import type { ConnectWebStatus } from '../api'
 import type { Settings } from '../types'
@@ -146,7 +147,7 @@ export function SettingsAppearanceTab({
   return (
     <>
           {/* ---- Workspace (UI-only prefs, applied live like the theme) ---- */}
-          <fieldset className="settings-section" id="settings-workspace" {...fold('workspace')}>
+          <SettingsSection id="workspace" {...fold('workspace')}>
             <legend>{t('settings.workspace.legend')}</legend>
             {/* THE LAYOUT, Full or Simple, above the looks (components/SettingsLayoutRow): the main window's own
                 choice, so it is offered where this panel is the main window's (the looks' own condition). */}
@@ -555,12 +556,12 @@ export function SettingsAppearanceTab({
                 <Help k="settings.workspace.panes.hint" />
               </SettingsField>
             </div>
-          </fieldset>
+          </SettingsSection>
           {/* ---- Theme: the theme cards, and the rows that change how the theme paints ----
               High contrast, Night and Field mode moved here from Workspace with their rows
               unchanged (the look-and-feel redesign's Display sections), in the order they had. */}
           {((theme && onThemeChange) || onHighContrastChange || onNightChange || onFieldModeChange) && (
-          <fieldset className="settings-section" id="settings-theme" {...fold('theme')}>
+          <SettingsSection id="theme" {...fold('theme')}>
             <legend>{t('settings.theme.legend')}</legend>
             {/* Theme lives in Settings, not the top bar (operator, 2026-08-10): Light/Dark/System
                 is a set-once preference, and the bar keeps only the Field quick toggle. Three
@@ -705,28 +706,28 @@ export function SettingsAppearanceTab({
                 </SettingsField>
               )}
             </div>
-          </fieldset>
+          </SettingsSection>
           )}
           {/* ---- Colours: the colour roles (features/paletteRoles.ts) ----
               Right after Theme, whose cards pick the palette these presets retune. Only
               pre-checked presets, no hex field ("presets first, hex later", operator 2026-09-26);
               the transmit red, the alert orange and the Needed colours have no row at all. */}
           {palette && onPaletteChange && (
-          <fieldset className="settings-section" id="settings-colours" {...fold('colours')}>
+          <SettingsSection id="colours" {...fold('colours')}>
             <legend>{t('settings.colours.legend')}</legend>
             <Help k="settings.colours.hint" />
             <SettingsColours palette={palette} skin={skin} paintedTheme={paintedTheme} onChange={onPaletteChange} />
-          </fieldset>
+          </SettingsSection>
           )}
           {/* ---- Decode highlighting: the signal standard's highlight list (tokens/signals.ts) ----
               Right after Colours: which meanings colour a decode row, in what colour and order, the
               WSJT-X way, from a preset. Its own section, as the colour roles' guard holds Colours to
               presets with no colour field; this list's colours are the decode meanings', never the
               transmit red, the critical orange or a role. */}
-          <fieldset className="settings-section" id="settings-highlighting" {...fold('highlighting')}>
+          <SettingsSection id="highlighting" {...fold('highlighting')}>
             <legend>{t('signals.list.label')}</legend>
             <SettingsHighlights />
-          </fieldset>
+          </SettingsSection>
           {/* ---- Waterfall & scopes: the palette pickers ----
               The same two settings as the pickers in the cockpit headers (waterfallPalette.ts): the
               palette Phone, CW, RTTY and SSTV share, and the FT waterfall's own. Here as well, so an
@@ -734,7 +735,7 @@ export function SettingsAppearanceTab({
               cockpit. Opening this writes nothing: a picker shows the stored value, or Turbo. On the
               Remote they are read-only like the rest of its Settings page (BrowserApplication.test's
               contract); the pickers in the cockpit headers still change the palette there. */}
-          <fieldset className="settings-section" id="settings-waterfall-scopes" {...fold('waterfall-scopes')}>
+          <SettingsSection id="waterfall-scopes" {...fold('waterfall-scopes')}>
             <legend>{t('settings.waterfallScopes.legend')}</legend>
             <div className="settings-grid">
               <Help k="settings.waterfallScopes.note" note />
@@ -756,9 +757,9 @@ export function SettingsAppearanceTab({
                 <Help k="settings.waterfallScopes.ft.hint" />
               </SettingsField>
             </div>
-          </fieldset>
+          </SettingsSection>
           {/* ---- Map & globe: the Logbook globe, and where the Connect map's own choices live ---- */}
-          <fieldset className="settings-section" id="settings-map-globe" {...fold('map-globe')}>
+          <SettingsSection id="map-globe" {...fold('map-globe')}>
             <legend>{t('settings.mapGlobe.legend')}</legend>
             <div className="settings-grid settings-grid--lone">
               <Help k="settings.mapGlobe.note" note />
@@ -778,12 +779,12 @@ export function SettingsAppearanceTab({
                   never on the Remote page — a pack lives on the station's disk. */}
               <SettingsStreetMaps myGrid={form.mygrid} />
             </div>
-          </fieldset>
+          </SettingsSection>
           {/* ---- Windows: the pop-outs open at the last quit, opened again at start (features/windowReopen) ----
               Applies at once (no Save): it is read once, by the main window, at the next start. Desktop only: a
               browser has no windows of its own to reopen. */}
           {isTauri() && (
-          <fieldset className="settings-section" id="settings-windows" {...fold('windows')}>
+          <SettingsSection id="windows" {...fold('windows')}>
             <legend>{t('settings.windows.legend')}</legend>
             <div className="settings-grid settings-grid--lone">
               <SettingsField>
@@ -799,7 +800,7 @@ export function SettingsAppearanceTab({
                 </span>
               </SettingsField>
             </div>
-          </fieldset>
+          </SettingsSection>
           )}
           {/* ---- Connect on the TV: the read-only LAN page ----
               The toggle IS the LAN opt-in, so the copy has to say plainly what it
@@ -808,7 +809,7 @@ export function SettingsAppearanceTab({
               already broadcast in clear on the air, and this is the station's own
               conditions picture. It carries the callsign, the grid and the
               propagation nowcast — never the dial, the log or the needs board. */}
-          <fieldset className="settings-section" id="settings-connect-web" {...fold('connect-web')}>
+          <SettingsSection id="connect-web" {...fold('connect-web')}>
             <legend>{t('settings.connectWeb.legend')}</legend>
             <SettingsField>
               <span className="settings-label">{t('settings.connectWeb.label')}</span>
@@ -871,7 +872,7 @@ export function SettingsAppearanceTab({
                 </div>
               </div>
             )}
-          </fieldset>
+          </SettingsSection>
     </>
   )
 }
@@ -880,14 +881,12 @@ interface SettingsAccessibilityProps {
   fold: (sectionId: string) => { "data-folded"?: "true"; }
   form: Settings
   update: (key: FieldKey, raw: string) => void
-  updateBool: (key: FieldKey, value: boolean) => void
 }
 
 export function SettingsAccessibility({
   fold,
   form,
   update,
-  updateBool,
 }: SettingsAccessibilityProps) {
   return (
     <>
@@ -898,8 +897,8 @@ export function SettingsAccessibility({
           <>
           {/* MIGRATED to the string catalog (i18n/hardcoded-strings.test.ts) with the rest of
               the Appearance tab. The <select> VALUES are persisted tokens and stay here. */}
-          <fieldset className="settings-section" id="settings-accessibility" {...fold('accessibility')}>
-            <legend>{t('settings.accessibility.legend')}</legend>
+          <SettingsSection id="screen-reader" {...fold('screen-reader')}>
+            <legend>{t('settings.group.screenReader')}</legend>
             <Help k="settings.accessibility.note" note />
             <div className="settings-grid">
               <SettingsField as="div">
@@ -919,76 +918,8 @@ export function SettingsAccessibility({
                 </label>
                 <Help k="settings.accessibility.announce.hint" />
               </SettingsField>
-              <SettingsField as="div">
-                <label className="settings-toggle">
-                  <span className="settings-label">
-                    {t('settings.accessibility.txRxEarcon.label')}
-                  </span>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={form.soundTxState ?? false}
-                    className={`toggle${form.soundTxState ? ' on' : ''}`}
-                    onClick={() => updateBool('soundTxState', !form.soundTxState)}
-                  >
-                    <span className="toggle-knob" />
-                  </button>
-                </label>
-                <Help k="settings.accessibility.txRxEarcon.hint" />
-              </SettingsField>
-              <SettingsField as="div">
-                <label className="settings-toggle">
-                  <span className="settings-label">
-                    {t('settings.accessibility.decodeTick.label')}
-                  </span>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={form.soundDecodeTick ?? false}
-                    className={`toggle${form.soundDecodeTick ? ' on' : ''}`}
-                    onClick={() => updateBool('soundDecodeTick', !form.soundDecodeTick)}
-                  >
-                    <span className="toggle-knob" />
-                  </button>
-                </label>
-                <Help k="settings.accessibility.decodeTick.hint" />
-              </SettingsField>
-              <SettingsField as="div">
-                <label className="settings-toggle">
-                  <span className="settings-label">
-                    {t('settings.accessibility.cwTurnSound.label')}
-                  </span>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={form.soundCwTurn ?? false}
-                    className={`toggle${form.soundCwTurn ? ' on' : ''}`}
-                    onClick={() => updateBool('soundCwTurn', !form.soundCwTurn)}
-                  >
-                    <span className="toggle-knob" />
-                  </button>
-                </label>
-                <Help k="settings.accessibility.cwTurnSound.hint" />
-              </SettingsField>
-              <SettingsField as="div">
-                <label className="settings-toggle">
-                  <span className="settings-label">
-                    {t('settings.accessibility.logPromptSound.label')}
-                  </span>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={form.soundLogPrompt ?? false}
-                    className={`toggle${form.soundLogPrompt ? ' on' : ''}`}
-                    onClick={() => updateBool('soundLogPrompt', !form.soundLogPrompt)}
-                  >
-                    <span className="toggle-knob" />
-                  </button>
-                </label>
-                <Help k="settings.accessibility.logPromptSound.hint" />
-              </SettingsField>
             </div>
-          </fieldset>
+          </SettingsSection>
           </>
     </>
   )

@@ -68,7 +68,7 @@ edits your station, rig and log and keeps the screens you have on.
 
 The answer sets which screens start on, how much of Settings opens at first and what the last
 step offers. Every feature stays in Settings whatever you pick, and the answer can be changed
-in [Settings ▸ Station](https://github.com/kd9taw/Nexus/blob/main/docs/guide/settings-reference.md#operator--radio).
+in [Settings ▸ You](https://github.com/kd9taw/Nexus/blob/main/docs/guide/settings-reference.md#operator--radio).
 
 The same step asks **How many radios will Nexus run?** Pick **One radio**, or **Two or more**:
 with the second, you set up the first radio on the rig step and add the next there, and Nexus
@@ -82,7 +82,7 @@ Every theme is a card with a small picture of it. Press a card and the whole win
 once, so try a few and keep the one you like. **Text size** (Normal, Large, Larger) is on the
 same step. An install that never chooses a theme is Dark. The finer options — night colours,
 contrast, motion — are in
-[Settings ▸ Appearance](https://github.com/kd9taw/Nexus/blob/main/docs/guide/settings-reference.md#appearance).
+[Settings ▸ Look](https://github.com/kd9taw/Nexus/blob/main/docs/guide/settings-reference.md#look).
 
 *Step 2 in Nexus 1.26.0-beta.7. The themes shown are the built-in ones.*
 
@@ -169,7 +169,7 @@ screens. **Full** shows everything at once, for a desk monitor. **Simple** shows
 size, for a laptop or a simple job; the rest is one press away. Both do everything Nexus does.
 The wizard marks the one it suggests for your screen. Change it at any time with the button
 at the right end of the top bar, or in
-[Settings ▸ Appearance ▸ Workspace](https://github.com/kd9taw/Nexus/blob/main/docs/guide/settings-reference.md#workspace).
+[Settings ▸ Look ▸ Workspace](https://github.com/kd9taw/Nexus/blob/main/docs/guide/settings-reference.md#workspace).
 
 *Step 6 in Nexus 1.26.0-beta.7.*
 
@@ -178,7 +178,7 @@ at the right end of the top bar, or in
 What starts on depends on your answer at step 1: answered **Experienced**, every mode and
 every section starts on — FT8/FT4, Phone, CW, RTTY, SSTV, APRS, satellites, the maps, the
 lot. Sections come off and on one at a time afterwards in
-[Settings ▸ App ▸ Features](https://github.com/kd9taw/Nexus/blob/main/docs/guide/settings-reference.md#features).
+[Settings ▸ Nexus itself ▸ Features](https://github.com/kd9taw/Nexus/blob/main/docs/guide/settings-reference.md#features).
 
 The step asks for your **license class**: Novice, Technician, General, Advanced, Amateur
 Extra, or **Outside the US**. A US class becomes a real Part 97 transmit lockout — the app

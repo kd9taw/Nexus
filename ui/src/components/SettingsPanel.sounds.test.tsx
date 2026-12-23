@@ -123,7 +123,7 @@ beforeEach(() => {
   api.get('getSerialPortsDetailed').mockImplementation(() => Promise.resolve([]))
   api.get('getBandPlan').mockImplementation(() => Promise.resolve([]))
   api.get('getAudioDevices').mockImplementation(() => Promise.resolve({ input: [], output: [] }))
-  api.get('getCredentialsStatus').mockImplementation(() => Promise.resolve({}))
+  api.get('getCredentialsStatus').mockImplementation(() => Promise.resolve([]))
   api.get('detectRigs').mockImplementation(() => Promise.resolve([]))
   api.get('appVersion').mockImplementation(() => Promise.resolve('1.0.1'))
   api.get('getDxccEntityNames').mockImplementation(() =>
@@ -135,7 +135,7 @@ afterEach(cleanup)
 
 async function openSounds() {
   renderPanel()
-  fireEvent.click(await screen.findByRole('tab', { name: 'Spots & Alerts' }))
+  fireEvent.click(await screen.findByRole('tab', { name: 'Spots and alerts' }))
   const legend = (await screen.findAllByText('Alert sounds')).find((el) => el.tagName === 'LEGEND')!
   return legend.closest('fieldset') as HTMLFieldSetElement
 }
@@ -277,7 +277,7 @@ describe('the Alert sounds section says when the sounds are off for the radio\'s
   it('names the TX audio setting when the radio transmits from the system default', async () => {
     setSoundsOutputRefused('txDefault')
     const section = await openSounds()
-    expect(offNote(section)?.textContent).toMatch(/Settings ▸ Radio ▸ Audio ▸ Output Device \(TX\)/)
+    expect(offNote(section)?.textContent).toMatch(/Settings ▸ Sound ▸ Audio ▸ Output Device \(TX\)/)
   })
 
   it('says the output may be the radio\'s when Nexus cannot tell', async () => {

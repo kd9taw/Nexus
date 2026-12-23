@@ -1,3 +1,4 @@
+import { SettingsPageContext, SettingsPageHead, SettingsSection, SettingsSlots } from './SettingsSection'
 import { localizeRefusal } from '../radioRefusal'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { isStreamInput } from '../remote-native/stream-input'
@@ -545,49 +546,59 @@ function routeListText(lines: RouteLine[]): string {
 // to read; `settings/registry.test.ts` cross-checks the two instead.
 type SettingsTab =
   | 'station'
-  | 'remote'
+  | 'sound'
   | 'radio'
-  | 'satellites'
+  | 'power'
+  | 'antenna'
+  | 'ft'
   | 'phone'
   | 'cw'
-  | 'ft'
-  | 'weaksignal'
   | 'keyboard'
   | 'js8'
   | 'sstv'
   | 'aprs'
-  | 'spots'
-  | 'logbook'
-  | 'services'
+  | 'weaksignal'
+  | 'satellites'
   | 'contesting'
+  | 'logbook'
+  | 'uploads'
+  | 'spots'
+  | 'programs'
+  | 'remote'
   | 'appearance'
+  | 'maps'
   | 'app'
 
 //
 // `label` is the ENGLISH source string and stays literal for the two parsers above. What the
-// rail RENDERS is `labelKey` when there is one — and six tabs deliberately have none:
-// **Phone, CW, FT8 / FT4, JS8, SSTV and APRS are mode names**, invariant technical tokens by the
+// rail RENDERS is `labelKey` when there is one — and five tabs deliberately have none:
+// **Phone, CW, JS8, SSTV and APRS are mode names**, invariant technical tokens by the
 // same rule that keeps 14.074 MHz out of the catalog, so they render from `label` unchanged in
-// every language. Weak-signal and Keyboard modes are words, and are translated.
+// every language. The rest are words, and are translated.
 const SETTINGS_TABS: { id: SettingsTab; label: string; labelKey?: MessageKey }[] = [
-  { id: 'station', label: 'Station', labelKey: 'settings.tabs.station' },
-  { id: 'remote', label: 'Remote', labelKey: 'settings.tabs.remote' },
+  { id: 'station', label: 'You', labelKey: 'settings.tabs.station' },
+  { id: 'sound', label: 'Sound', labelKey: 'settings.tabs.sound' },
   { id: 'radio', label: 'Radio', labelKey: 'settings.tabs.radio' },
-  { id: 'satellites', label: 'Satellites', labelKey: 'settings.tabs.satellites' },
+  { id: 'power', label: 'Power and safety', labelKey: 'settings.tabs.power' },
+  { id: 'antenna', label: 'Antenna and rotator', labelKey: 'settings.tabs.antenna' },
+  { id: 'ft', label: 'FT8 and FT4', labelKey: 'settings.tabs.ft' },
   { id: 'phone', label: 'Phone' },
   { id: 'cw', label: 'CW' },
-  { id: 'ft', label: 'FT8 / FT4' },
-  { id: 'weaksignal', label: 'Weak-signal', labelKey: 'settings.tabs.weaksignal' },
-  { id: 'keyboard', label: 'Keyboard modes', labelKey: 'settings.tabs.keyboard' },
+  { id: 'keyboard', label: 'RTTY and PSK', labelKey: 'settings.tabs.keyboard' },
   { id: 'js8', label: 'JS8' },
   { id: 'sstv', label: 'SSTV' },
   { id: 'aprs', label: 'APRS' },
-  { id: 'spots', label: 'Spots & Alerts', labelKey: 'settings.tabs.spots' },
+  { id: 'weaksignal', label: 'Weak signal', labelKey: 'settings.tabs.weaksignal' },
+  { id: 'satellites', label: 'Satellites', labelKey: 'settings.tabs.satellites' },
+  { id: 'contesting', label: 'Contests', labelKey: 'settings.tabs.contesting' },
   { id: 'logbook', label: 'Logbook', labelKey: 'settings.tabs.logbook' },
-  { id: 'services', label: 'Services', labelKey: 'settings.tabs.services' },
-  { id: 'contesting', label: 'Contesting', labelKey: 'settings.tabs.contesting' },
-  { id: 'appearance', label: 'Appearance', labelKey: 'settings.tabs.appearance' },
-  { id: 'app', label: 'App', labelKey: 'settings.tabs.app' },
+  { id: 'uploads', label: 'Uploads and lookups', labelKey: 'settings.tabs.uploads' },
+  { id: 'spots', label: 'Spots and alerts', labelKey: 'settings.tabs.spots' },
+  { id: 'programs', label: 'Other programs', labelKey: 'settings.tabs.programs' },
+  { id: 'remote', label: 'Remote', labelKey: 'settings.tabs.remote' },
+  { id: 'appearance', label: 'Look', labelKey: 'settings.tabs.appearance' },
+  { id: 'maps', label: 'Maps and waterfall', labelKey: 'settings.tabs.maps' },
+  { id: 'app', label: 'Nexus itself', labelKey: 'settings.tabs.app' },
 ]
 
 /** Marks each card in `scroller` taller than ~0.6 of the scroller's height `data-tall` (and clears
@@ -596,7 +607,7 @@ function markTallCards(scroller: HTMLElement | null): void {
   const limit = (scroller?.clientHeight ?? 0) * 0.6
   if (!scroller || limit <= 0) return
   const cards = scroller.querySelectorAll<HTMLElement>(
-    '.settings-cards > .settings-section:not([data-cards]), .settings-cards > .settings-section[data-cards] > *:not(legend):not(.settings-subsections), .settings-cards > .settings-section[data-cards] > .settings-subsections > .settings-section',
+    '.settings-slot > .settings-section:not([data-cards]), .settings-slot > .settings-section[data-cards] > *:not(legend):not(.settings-subsections), .settings-slot > .settings-section[data-cards] > .settings-subsections > .settings-section',
   )
   for (const el of cards) {
     const height = [...el.getClientRects()].reduce((sum, r) => sum + r.height, 0)
@@ -1479,7 +1490,7 @@ export function SettingsPanel({
   // and the toggle is on, so a closed panel polls nothing.
   const [connectWeb, setConnectWeb] = useState<ConnectWebStatus | null>(null)
   useEffect(() => {
-    if (tab !== 'appearance' || !form?.connectWeb) {
+    if (tab !== 'remote' || !form?.connectWeb) {
       setConnectWeb(null)
       return
     }
@@ -1538,6 +1549,13 @@ export function SettingsPanel({
     setLanding(at === null ? null : { at })
     setHelpTarget(null)
   }, [resolvedTarget])
+  /** A link inside Settings to one of its own sections, on whichever page the registry has it. */
+  const goTo = (section: string) => {
+    const at = resolveTarget(section)
+    if (at) setTab(at.tab)
+    setOpenTarget(section)
+    setHelpTarget(null)
+  }
   // The cards' one scroller, which the section list reads and follows, and the tall-card measure below.
   const scrollRef = useRef<HTMLDivElement>(null)
   // The open tab is always in sight in its list (the list scrolls past its height at the smallest
@@ -1554,13 +1572,18 @@ export function SettingsPanel({
   }, [tab])
   // The status column: from lg, on the tabs with live read-outs (StatusSlot, SettingsStatus.tsx).
   const vc = useViewportClass()
-  const statusOn = viewportAtLeast(vc, 'lg') && (tab === 'radio' || tab === 'services')
+  const statusOn = viewportAtLeast(vc, 'lg') && (tab === 'radio' || tab === 'uploads')
+  // Where the open page's sections are drawn (SettingsSection.tsx), and whether a component holding
+  // these sections has any on the open page.
+  const [slots, setSlots] = useState<HTMLElement | null>(null)
+  const page = useMemo(() => ({ tab, slots }), [tab, slots])
+  const shows = (...ids: string[]) => ids.some((id) => sectionById(id)?.tab === tab)
   const [statusEl, setStatusEl] = useState<HTMLElement | null>(null)
   // A card taller than about 0.6 of the scroller may continue in the next column, between its fields
   // (styles.css `data-tall`): kept to one column it would make the tab scroll further than one section
   // per row did. Measured when the tab, the form or the window class changes, and when the scroller
   // changes size; a card's own height is the sum of its fragments, so marking it does not change it.
-  useLayoutEffect(() => markTallCards(scrollRef.current), [tab, form, vc])
+  useLayoutEffect(() => markTallCards(scrollRef.current), [tab, form, vc, slots])
   useEffect(() => {
     const sc = scrollRef.current
     if (!sc || typeof ResizeObserver === 'undefined') return
@@ -1580,7 +1603,7 @@ export function SettingsPanel({
         if (el && el.id !== `settings-${g.id}`) el.id = `settings-${g.id}`
       })
     }
-  }, [tab, form])
+  }, [tab, form, slots])
   // Scroll AFTER the tab's JSX has mounted — only the active tab renders, so the anchor does not
   // exist until the tab switch has painted. Two frames: one for the tab body, one for a
   // disclosure that `SettingsGroup` opens in its own effect. Every request scrolls, a repeat of
@@ -1785,6 +1808,23 @@ export function SettingsPanel({
   // so applying them live would change the radio in use. Keyed on the LIVE active radio, as the
   // satellite VFO map's guard is, because that is the radio the two verbs act on.
   const editingOtherRadio = editingRadioId != null && editingRadioId !== (activeRadioId ?? form?.activeRadio)
+  // Which radio the per-radio fields belong to while another radio than the operating one is edited: on Radios, and at
+  // the top of every other page that holds some of them (the amplifier, the rotator, the rigctld port). Sound has a
+  // line of its own, always there with two radios.
+  const editingNote =
+    form && editingRadioId != null && editingRadioId !== form.activeRadio ? (
+      <p className="settings-note radio-editing-note">
+        <T
+          k="settings.radios.editingNote"
+          tags={{ b: <strong /> }}
+          vals={{
+            name:
+              form.radios?.find((r) => r.id === editingRadioId)?.name ??
+              t('settings.radios.anotherRadio'),
+          }}
+        />
+      </p>
+    ) : null
   // …and the hint both sliders show then, in place of their own: those call Drive the cockpit
   // Drive slider's twin and say the RX Level meter answers RX Gain, which holds for the radio in use only.
   const otherRadioLevelHint = (
@@ -2957,7 +2997,7 @@ export function SettingsPanel({
     // everything else.
     const portClash = sharePortClash(form)
     if (portClash !== null && portClash !== sharePortClash(savedRef.current)) {
-      setTab('radio')
+      setTab('programs')
       setError(t('settings.save.tciServerPortClash', { port: portClash }))
       return
     }
@@ -3316,7 +3356,7 @@ export function SettingsPanel({
       <form className="settings-form" onSubmit={handleSubmit}>
         <SettingsStatusPane.Provider value={statusOn ? statusEl : null}>
         <div className="settings-frame" data-status={statusOn ? '' : undefined}>
-        {/* THE TAB LIST: the eighteen tabs down the side, in the registry's four quiet groups. The
+        {/* THE TAB LIST: the pages down the side, in the registry's four quiet groups. The
             groups are not tabs (no role, no link target); a group's word is a line from lg and a
             hairline below it. One tablist: Up and Down walk it, Home and End jump, and the move
             opens the tab, as a click does. Contesting is always visible (0.17.0 decision) —
@@ -3398,8 +3438,11 @@ export function SettingsPanel({
           {/* THE CARDS: each section a card, flowed into up to three balanced columns (at least
               420 px each) in this one scroller, never broken across two. Deep links and search
               picks scroll a card into view here as they always did. */}
-          <div className="settings-cards">
-          {tab === 'appearance' && (
+          <div className="settings-cards" ref={setSlots}>
+          <SettingsPageContext.Provider value={page}>
+          <SettingsSlots />
+          {shows('amplifier', 'rotator', 'rig-sharing') && <SettingsPageHead>{editingNote}</SettingsPageHead>}
+          {shows('workspace', 'theme', 'colours', 'highlighting', 'waterfall-scopes', 'map-globe', 'windows', 'connect-web') && (
             <SettingsAppearanceTab
               winW={winW}
               windowFit={windowFit}
@@ -3453,7 +3496,7 @@ export function SettingsPanel({
             />
           )}
 
-          {tab === 'app' && (
+          {shows('features', 'app-updates') && (
             <SettingsFeatures
               setForm={setForm}
               savedRef={savedRef}
@@ -3467,8 +3510,8 @@ export function SettingsPanel({
           )}
 
           {/* ---- Open Spotting Network (components/OsnSettings.tsx): both switches are form fields ---- */}
-          {tab === 'app' && (
-          <fieldset className="settings-section" id="settings-open-spotting-network" {...fold('open-spotting-network')}>
+          {shows('open-spotting-network') && (
+          <SettingsSection id="open-spotting-network" {...fold('open-spotting-network')}>
             <legend>{t('osn.settings.legend')}</legend>
             <OsnSettingsSection
               onOpenStation={() => setTab('station')}
@@ -3484,10 +3527,10 @@ export function SettingsPanel({
                 setForm((prev) => (prev ? { ...prev, osn } : prev))
               }}
             />
-          </fieldset>
+          </SettingsSection>
           )}
 
-          {tab === 'app' && (
+          {shows('start-at-sign-in', 'this-computer', 'performance', 'data-folder', 'shared-log', 'configurations') && (
             <SettingsThisComputer
               dataFolderPath={dataFolderPath}
               setDataFolderNote={setDataFolderNote}
@@ -3539,18 +3582,19 @@ export function SettingsPanel({
           )}
 
           {/* ---- Rig control ---- */}
-          {tab === 'radio' && (
+          {(tab === 'radio' || tab === 'sound') && (
           <>
           {/* Setup health (Test CAT, Prove TX) and the wizard's re-entry: in the status column from
               lg, here below it (StatusSlot draws them once, either way, with the same handlers). */}
+          {tab === 'radio' && (
+          <SettingsPageHead>
           <StatusSlot>
           <SetupHealth
             radio={radio}
             catResult={catResult}
             onProveTx={onProveTx}
-            // In-panel navigation: the strip is already on the Radio tab, so this only has to
-            // scroll and expand — the same mechanism a deep link from elsewhere in the app uses.
-            onGoTo={(section) => setOpenTarget(section)}
+            // In-panel navigation: the same mechanism a deep link from elsewhere in the app uses.
+            onGoTo={goTo}
           />
           {/* The wizard re-entry, ON THE RADIO TAB — its only home used to be a text link
               buried in a hint on the Appearance tab (operator, 2026-08-09: "there is no
@@ -3568,24 +3612,14 @@ export function SettingsPanel({
             </SettingsField>
           )}
           </StatusSlot>
+          </SettingsPageHead>
+          )}
           {/* Dual-radio roster (P2). Always shown — the "+ Add radio" button is the discovery
               affordance a single-radio operator sees; the per-radio list + band coverage only
               matter once there's a 2nd radio. */}
-          <fieldset className="settings-section" id="settings-radios" {...fold('radios')}>
+          <SettingsSection id="radios" {...fold('radios')}>
             <legend>{t('settings.radios.legend')}</legend>
-            {editingRadioId != null && editingRadioId !== form.activeRadio && (
-              <p className="settings-note radio-editing-note">
-                <T
-                  k="settings.radios.editingNote"
-                  tags={{ b: <strong /> }}
-                  vals={{
-                    name:
-                      form.radios?.find((r) => r.id === editingRadioId)?.name ??
-                      t('settings.radios.anotherRadio'),
-                  }}
-                />
-              </p>
-            )}
+            {editingNote}
             <div className="radios-manager">
               {(form.radios ?? []).map((r) => {
                 const isActive = r.id === form.activeRadio
@@ -4029,7 +4063,7 @@ export function SettingsPanel({
                 </span>
               </SettingsField>
             )}
-          </fieldset>
+          </SettingsSection>
           {radioSetup && (
             <RadioSetupWizard
               settings={radioSetup}
@@ -4050,7 +4084,7 @@ export function SettingsPanel({
               }}
             />
           )}
-          <fieldset className="settings-section" id="settings-profiles" {...fold('profiles')}>
+          <SettingsSection id="profiles" {...fold('profiles')}>
             <legend>{t('settings.profiles.legend')}</legend>
             <div className="settings-grid">
               <SettingsField>
@@ -4112,9 +4146,9 @@ export function SettingsPanel({
                 <Help k="settings.profiles.save.hint" />
               </SettingsField>
             </div>
-          </fieldset>
+          </SettingsSection>
 
-          <fieldset className="settings-section" id="settings-rig-control" {...fold('rig-control')}>
+          <SettingsSection id="rig-control" {...fold('rig-control')}>
             <legend>{t('settings.rigControl.legend')}</legend>
             <div className="settings-grid">
               <SettingsField>
@@ -4142,26 +4176,6 @@ export function SettingsPanel({
                   )}
               </SettingsField>
 
-              {/* #381: which input a CAT key-down selects. Offered where Rust's `cat_ptt_mode` can
-                  honour it — CAT PTT, not OmniRig (its own rig file keys the radio), a radio whose
-                  Hamlib driver has a working mic/data PTT — and hidden everywhere else, where the
-                  radio keys as it always has whatever is stored. */}
-              {form.pttMethod === 'cat' && form.rigConn !== 'omnirig' && pttMicDataModels.includes(form.rigModel) && (
-                <SettingsField>
-                  <span className="settings-label">{t('settings.rigControl.txAudio.label')}</span>
-                  <select
-                    className="settings-input"
-                    // Read as Rust reads it (`tx_audio_source_is_rear`), so the box never shows
-                    // Front/Mic for a stored value the radio loop treats as Rear/Data.
-                    value={(form.txAudioSource ?? '').trim().toLowerCase() === 'rear' ? 'rear' : 'front'}
-                    onChange={(e) => update('txAudioSource', e.target.value)}
-                  >
-                    <option value="front">{t('settings.rigControl.txAudio.front')}</option>
-                    <option value="rear">{t('settings.rigControl.txAudio.rear')}</option>
-                  </select>
-                  <Help k="settings.rigControl.txAudio.hint" tags={{ b: <strong /> }} />
-                </SettingsField>
-              )}
 
               {(form.pttMethod === 'rts' || form.pttMethod === 'dtr') && (
                 <SettingsField>
@@ -4837,31 +4851,6 @@ export function SettingsPanel({
                 </>
               )}
 
-              {/* ⭐ THE RIG'S RATED OUTPUT — full scale for the Phone cockpit's analog PO arc.
-                  PER-RADIO, which is why it sits in the rig form rather than with the power
-                  CAPS in Transmit limits: a station with a QRP set and a 100 W rig has two
-                  different meters, and one station-wide number would be wrong for one of them
-                  on every radio switch. It is also a different KIND of number from the cap —
-                  the cap is a fraction of this — so pairing them would invite reading one as
-                  the other. */}
-              <label className="settings-field">
-                <span className="settings-label">{t('settings.rigControl.ratedWatts.label')}</span>
-                <input
-                  className="settings-input"
-                  type="number"
-                  min={1}
-                  max={2000}
-                  step={1}
-                  inputMode="numeric"
-                  value={String(form.ratedWatts ?? 100)}
-                  onChange={(e) => {
-                    updateNum('ratedWatts', Number(e.target.value))
-                    // Typed by the operator, so a rating of 100 W counts as entered too.
-                    setForm((prev) => (prev ? { ...prev, ratedWattsTyped: true } : prev))
-                  }}
-                />
-                <span className="settings-hint">{t('settings.rigControl.ratedWatts.hint')}</span>
-              </label>
 
               <SettingsField as="div">
                 <span className="settings-label">{t('settings.rigControl.split.label')}</span>
@@ -4947,21 +4936,6 @@ export function SettingsPanel({
               title={t('settings.rigControl.advanced.title')}
               defaultOpen={false}
             >
-              <SettingsField>
-                <span className="settings-label">
-                  {t('settings.rigControl.rigctldPort.label')}
-                </span>
-                <input
-                  className="settings-input"
-                  type="number"
-                  inputMode="numeric"
-                  value={String(form.rigctldPort)}
-                  placeholder="4534"
-                  onChange={(e) => update('rigctldPort', e.target.value)}
-                  autoComplete="off"
-                />
-                <Help k="settings.rigControl.rigctldPort.hint" />
-              </SettingsField>
 
               <label className="settings-field">
                 <span className="settings-label">{t('settings.rigControl.plainSsb.label')}</span>
@@ -5388,24 +5362,6 @@ export function SettingsPanel({
                 </SettingsField>
               )}
 
-              {/* The CAT-broker toggle/port/PTT that lived here moved into the "Share this
-                  radio with other programs" block below (#53) — ONE share affordance. The
-                  port stays editable here for the rare collision, nothing else. */}
-              {form.catBroker && (
-                <SettingsField>
-                  <span className="settings-label">{t('settings.rigControl.sharingPort.label')}</span>
-                  <input
-                    className="settings-input"
-                    type="number"
-                    inputMode="numeric"
-                    value={String(form.catBrokerPort)}
-                    placeholder="4532"
-                    onChange={(e) => update('catBrokerPort', e.target.value)}
-                    autoComplete="off"
-                  />
-                  <Help k="settings.rigControl.sharingPort.hint" />
-                </SettingsField>
-              )}
 
               {/* ⚠️ THE TWO #145 DECLARATIONS — a rig that KEYS THE TRANSMITTER AT APP LAUNCH.
                   These are not preferences, they are the operator DECLARING something about a
@@ -5500,7 +5456,7 @@ export function SettingsPanel({
                 )
               })()}
             </div>
-          </fieldset>
+          </SettingsSection>
 
           {/* AUDIO SITS HERE, DIRECTLY UNDER THE CAT ROWS, AND THAT PLACEMENT IS THE POINT.
               Picking the COM port and picking the sound card are not two topics — on a
@@ -5511,7 +5467,8 @@ export function SettingsPanel({
               Every established program in the hobby puts Radio and Audio adjacent (WSJT-X's
               Radio/Audio tabs, fldigi's Rig Control/Soundcard siblings) — an operator arriving
               from one of them expects it. Keep them together. */}
-          {(form.radios?.length ?? 1) > 1 && (
+          {tab === 'sound' && (form.radios?.length ?? 1) > 1 && (
+            <SettingsPageHead>
             <div className="radio-config-banner">
               <T
                 k="settings.audio.multiRadio.note"
@@ -5523,10 +5480,31 @@ export function SettingsPanel({
                 }}
               />
             </div>
+            </SettingsPageHead>
           )}
-          <fieldset className="settings-section" id="settings-audio" {...fold('audio')} {...cards('audio')}>
+          <SettingsSection id="audio" {...fold('audio')} {...cards('audio')}>
             <legend>{t('settings.audio.legend')}</legend>
             <div className="settings-grid">
+              {/* #381: which input a CAT key-down selects. Offered where Rust's `cat_ptt_mode` can
+                  honour it — CAT PTT, not OmniRig (its own rig file keys the radio), a radio whose
+                  Hamlib driver has a working mic/data PTT — and hidden everywhere else, where the
+                  radio keys as it always has whatever is stored. */}
+              {form.pttMethod === 'cat' && form.rigConn !== 'omnirig' && pttMicDataModels.includes(form.rigModel) && (
+                <SettingsField>
+                  <span className="settings-label">{t('settings.rigControl.txAudio.label')}</span>
+                  <select
+                    className="settings-input"
+                    // Read as Rust reads it (`tx_audio_source_is_rear`), so the box never shows
+                    // Front/Mic for a stored value the radio loop treats as Rear/Data.
+                    value={(form.txAudioSource ?? '').trim().toLowerCase() === 'rear' ? 'rear' : 'front'}
+                    onChange={(e) => update('txAudioSource', e.target.value)}
+                  >
+                    <option value="front">{t('settings.rigControl.txAudio.front')}</option>
+                    <option value="rear">{t('settings.rigControl.txAudio.rear')}</option>
+                  </select>
+                  <Help k="settings.rigControl.txAudio.hint" tags={{ b: <strong /> }} />
+                </SettingsField>
+              )}
               {/* #582: on the TCI connection with Audio over TCI on (as it ships), receive and transmit
                   audio travel in the TCI session, so the two sound cards below are not in use. Said
                   here, where the operator looks for audio, with a way to the switch; the pickers stay,
@@ -5538,7 +5516,7 @@ export function SettingsPanel({
                     k="settings.audio.tci.note"
                     tags={{
                       link: (
-                        <button type="button" className="settings-linkbtn" onClick={() => setOpenTarget('rig-control')} />
+                        <button type="button" className="settings-linkbtn" onClick={() => goTo('rig-control')} />
                       ),
                     }}
                   />
@@ -5584,7 +5562,7 @@ export function SettingsPanel({
                           <button
                             type="button"
                             className="settings-linkbtn"
-                            onClick={() => setOpenTarget('rig-advanced')}
+                            onClick={() => goTo('rig-advanced')}
                           />
                         ),
                       }}
@@ -5781,9 +5759,9 @@ export function SettingsPanel({
                 </>
               )}
             </div>
-          </fieldset>
+          </SettingsSection>
 
-          <fieldset className="settings-section" id="settings-headphone-monitor" {...fold('headphone-monitor')}>
+          <SettingsSection id="headphone-monitor" {...fold('headphone-monitor')}>
             <legend>{t('settings.headphoneMonitor.legend')}</legend>
             <div className="settings-grid">
               <SettingsField>
@@ -5848,12 +5826,12 @@ export function SettingsPanel({
                 <Help k="settings.headphoneMonitor.level.hint" />
               </SettingsField>
             </div>
-          </fieldset>
+          </SettingsSection>
 
           {/* ---- Scope source: the radio's own panadapter, or an SDRplay receiver through
               SDRconnect. The station's, not a radio's: the SDR follows whichever radio is in use.
               Receive only — nothing here reaches the transmitter or the rig's CAT. ---- */}
-          <fieldset className="settings-section" id="settings-scope-source" {...fold('scope-source')}>
+          <SettingsSection id="scope-source" {...fold('scope-source')}>
             <legend>{t('settings.scopeSource.legend')}</legend>
             <Help k="settings.scopeSource.note" note />
             <div className="settings-grid">
@@ -5919,7 +5897,7 @@ export function SettingsPanel({
                 </>
               )}
             </div>
-          </fieldset>
+          </SettingsSection>
 
           </>
           )}
@@ -5943,7 +5921,7 @@ export function SettingsPanel({
             />
           )}
 
-          {tab === 'radio' && (
+          {shows('rotator', 'amplifier', 'power', 'transmit-limits', 'who-may-transmit', 'rig-sharing', 'tci-share', 'other-logs') && (
             <SettingsRotatorAmpLimits
               radio={radio}
               form={form}
@@ -5969,7 +5947,7 @@ export function SettingsPanel({
 
           {/* ---- FT8 and FT4 — was "Operating", then "Digital (FT8/FT4)"; ~90% FT8 sequencing/decoder knobs ---- */}
           {tab === 'ft' && (
-          <fieldset className="settings-section" id="settings-digital-ft8-ft4" {...fold('digital-ft8-ft4')} {...cards('digital-ft8-ft4')}>
+          <SettingsSection id="digital-ft8-ft4" {...fold('digital-ft8-ft4')} {...cards('digital-ft8-ft4')}>
             <legend>{t('settings.digital.legend')}</legend>
             {/* ⚠️ THE NEXT TWO SUB-GROUPS ARE DELIBERATELY NOT MIGRATED, and stay in English
                 here until the transmit-path batch moves them. "Transmit & Sequencing" and
@@ -6003,21 +5981,6 @@ export function SettingsPanel({
                   </Help>
                 </SettingsField>
 
-                <label className="settings-field">
-                  <span className="settings-label">Tx Watchdog (min)</span>
-                  <input disabled={locked('txWatchdogMin')} data-setting="txWatchdogMin"
-                    className="settings-input"
-                    type="number"
-                    inputMode="numeric"
-                    min="0"
-                    value={String(form.txWatchdogMin)}
-                    placeholder="6"
-                    onChange={(e) => update('txWatchdogMin', e.target.value)}
-                    autoComplete="off"
-                  />
-                  {setAtStation('txWatchdogMin')}
-                  <span className="settings-hint">Auto-halt TX after this many minutes (0 = off).</span>
-                </label>
 
                 <div className="settings-field">
                   <label className="settings-toggle">
@@ -6058,47 +6021,6 @@ export function SettingsPanel({
                   </span>
                 </div>
 
-                {/* TUNE POWER (#, the MFJ-loop report). The one control in these two sub-groups
-                    whose strings come from the CATALOG, and deliberately: the English-only rule
-                    above exists because MOVING the FT-mode TX/timing wording risks WSJT-X parity
-                    that CI cannot check. Nothing is being moved here — this control is new, WSJT-X
-                    has no equivalent, and it is on no cockpit's stop-line census. Its hint carries
-                    a correctness warning (it can only turn the rig DOWN) that a German, Spanish or
-                    French operator needs exactly as much as an English one.
-
-                    ⚠️ `Option<u8>`: EMPTY MEANS null, not 0. `None` is load-bearing — the radio
-                    loop declines to touch the power at all rather than guess, because leaving a
-                    rig at 10 W for the rest of a session is a worse bug than the one this fixes.
-                    A 0 here would read as "tune at zero power". */}
-                <div className="settings-field">
-                  <label>
-                    <span className="settings-label">{t('settings.digital.tunePower.label')}</span>
-                    <input
-                      className="settings-input"
-                      type="number"
-                      min={1}
-                      max={100}
-                      value={form.tunePowerPct ?? ''}
-                      onChange={(e) => {
-                        markDirty()
-                        const raw = e.target.value
-                        const pct =
-                          raw === '' ? null : Math.min(100, Math.max(1, Number(raw) || 1))
-                        setForm((prev) => (prev ? { ...prev, tunePowerPct: pct } : prev))
-                      }}
-                    />
-                  </label>
-                  <span className="settings-hint">{t('settings.digital.tunePower.hint')}</span>
-                  {/* On the Flex native client with Tune as the radio's own carrier, the radio's
-                      tune power is used and Nexus writes none: the row says so, with the value. */}
-                  {radio?.flexTune && (
-                    <span className="settings-hint">
-                      {radio.flexTune.powerPct != null
-                        ? t('settings.digital.tunePower.flexHint', { pct: radio.flexTune.powerPct })
-                        : t('settings.digital.tunePower.flexHintNoValue')}
-                    </span>
-                  )}
-                </div>
               </div>
             </div>
 
@@ -6648,56 +6570,10 @@ export function SettingsPanel({
                   <Help k="settings.digital.clockCheck.hint" />
                 </SettingsField>
 
-                {/* The placeholder below is a POWER in watts — a token, so it stays written
-                    here exactly as the example addresses and device names in Rig & CAT do. */}
-                <SettingsField as="div">
-                  <label className="settings-label" htmlFor="station-power">
-                    {t('settings.digital.stationPower.label')}
-                  </label>
-                  <input
-                    id="station-power"
-                    className="settings-input"
-                    type="number"
-                    min="0"
-                    step="1"
-                    inputMode="decimal"
-                    value={form.stationPowerW ?? ''}
-                    onChange={(e) => {
-                      markDirty()
-                      const raw = e.target.value.trim()
-                      const num = raw === '' ? null : Number(raw)
-                      setForm((prev) =>
-                        prev
-                          ? {
-                              ...prev,
-                              stationPowerW:
-                                num !== null && Number.isNaN(num) ? prev.stationPowerW : num,
-                            }
-                          : prev,
-                      )
-                    }}
-                  />
-                  <Help k="settings.digital.stationPower.hint" />
-                </SettingsField>
-                {/* #534. Beside Station power because it logs that figure. Per radio (it rides the
-                    radio patch); LOGGING ONLY — nothing here touches RF power or keying. */}
-                <SettingsField>
-                  <span className="settings-label">{t('settings.digital.stationPowerWithAmp.label')}</span>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={form.logStationPowerWithAmp ?? false}
-                    className={`toggle${form.logStationPowerWithAmp ? ' on' : ''}`}
-                    onClick={() => updateBool('logStationPowerWithAmp', !form.logStationPowerWithAmp)}
-                  >
-                    <span className="toggle-knob" />
-                  </button>
-                  <Help k="settings.digital.stationPowerWithAmp.hint" />
-                </SettingsField>
                 {/* Units moved to Station ▸ Operator & Radio (#248) — it is app-wide. */}
               </div>
             </div>
-          </fieldset>
+          </SettingsSection>
           )}
 
           {tab === 'weaksignal' && (
@@ -6837,12 +6713,11 @@ export function SettingsPanel({
             />
           )}
 
-          {tab === 'appearance' && (
+          {shows('screen-reader') && (
             <SettingsAccessibility
               fold={fold}
               form={form}
               update={update}
-              updateBool={updateBool}
             />
           )}
 
@@ -6862,7 +6737,8 @@ export function SettingsPanel({
             />
           )}
 
-          {tab === 'logbook' && (
+          {/* The callbook sign-ins of this file are on Uploads and lookups, with the other services. */}
+          {shows('logbook-display', 'callbook') && (
             <SettingsLogbookTab
               setForm={setForm}
               savedRef={savedRef}
@@ -6904,7 +6780,7 @@ export function SettingsPanel({
             />
           )}
 
-          {tab === 'services' && (
+          {shows('connections') && (
             <SettingsConnections
               setQrzTest={setQrzTest}
               setSvcTest={setSvcTest}
@@ -6918,561 +6794,548 @@ export function SettingsPanel({
           )}
 
           {/* ---- Network integrations ---- */}
-          {tab === 'services' && (
-          <fieldset className="settings-section" id="settings-integrations-feeds" {...fold('integrations-feeds')} {...cards('integrations-feeds')}>
-            <legend>{t('settings.integrations.legend')}</legend>
-            <div className="settings-featgroup">
-              <span className="settings-featgroup-title">
-                {t('settings.integrations.local.title')}
-              </span>
-              <div className="settings-grid">
-                <div className="service-item">
-                  <span className="settings-featgroup-title service-name">{PROGRAM_NAMES.wsjtx}</span>
-                  <ServiceLine
-                    target="integrations-feeds--local-apis-loggers"
-                    name={PROGRAM_NAMES.wsjtx}
-                    state={
-                      form.wsjtxUdp && form.wsjtxUdpAcceptOtherComputers === true
-                        ? { dot: 'warn', words: t('settings.serviceLine.othersTransmit') }
-                        : programState(form.wsjtxUdp)
-                    }
-                  >
-                    <div className="settings-grid">
-                    <SettingsField as="div">
-                      <label className="settings-toggle">
-                        {/* ⚠️ A label that is nothing but names — the program, the protocol and
-                            the interface — so it is invariant and stays here, exactly as the
-                            mode tab labels (Phone, CW, FT8 / FT4…) do. */}
-                        <span className="settings-label">WSJT-X UDP API</span>
-                        <button disabled={locked('wsjtxUdp')} data-setting="wsjtxUdp"
-                          type="button"
-                          role="switch"
-                          aria-checked={form.wsjtxUdp}
-                          className={`toggle${form.wsjtxUdp ? ' on' : ''}`}
-                          onClick={() => updateBool('wsjtxUdp', !form.wsjtxUdp)}
-                        >
-                          <span className="toggle-knob" />
-                        </button>
-                      </label>
-                      {setAtStation('wsjtxUdp')}
-                      <Help k="settings.integrations.wsjtxUdp.hint" />
-                    </SettingsField>
+          {shows('wsjtx-udp', 'hrd-logging', 'spot-sources', 'propagation', 'fault-logs', 'qso-recording', 'antenna-gain') && (
+          <>
+          <SettingsSection id="wsjtx-udp" {...fold('wsjtx-udp')}>
+            <legend>{t('settings.group.wsjtx')}</legend>
+            <div className="settings-grid">
+              <div className="service-item">
+                <span className="settings-featgroup-title service-name">{PROGRAM_NAMES.wsjtx}</span>
+                <ServiceLine
+                  target="wsjtx-udp"
+                  name={PROGRAM_NAMES.wsjtx}
+                  state={
+                    form.wsjtxUdp && form.wsjtxUdpAcceptOtherComputers === true
+                      ? { dot: 'warn', words: t('settings.serviceLine.othersTransmit') }
+                      : programState(form.wsjtxUdp)
+                  }
+                >
+                  <div className="settings-grid">
+                  <SettingsField as="div">
+                    <label className="settings-toggle">
+                      {/* ⚠️ A label that is nothing but names — the program, the protocol and
+                          the interface — so it is invariant and stays here, exactly as the
+                          mode tab labels (Phone, CW, FT8 / FT4…) do. */}
+                      <span className="settings-label">WSJT-X UDP API</span>
+                      <button disabled={locked('wsjtxUdp')} data-setting="wsjtxUdp"
+                        type="button"
+                        role="switch"
+                        aria-checked={form.wsjtxUdp}
+                        className={`toggle${form.wsjtxUdp ? ' on' : ''}`}
+                        onClick={() => updateBool('wsjtxUdp', !form.wsjtxUdp)}
+                      >
+                        <span className="toggle-knob" />
+                      </button>
+                    </label>
+                    {setAtStation('wsjtxUdp')}
+                    <Help k="settings.integrations.wsjtxUdp.hint" />
+                  </SettingsField>
 
-                    <SettingsField>
-                      <span className="settings-label">{t('settings.integrations.udpAddr.label')}</span>
-                      <input data-setting="wsjtxUdpAddr"
-                        className="settings-input"
-                        type="text"
-                        value={form.wsjtxUdpAddr}
-                        placeholder="127.0.0.1:2237"
-                        onChange={(e) => update('wsjtxUdpAddr', e.target.value)}
-                        disabled={locked('wsjtxUdpAddr') || (!form.wsjtxUdp)}
-                        autoComplete="off"
-                        spellCheck={false}
+                  <SettingsField>
+                    <span className="settings-label">{t('settings.integrations.udpAddr.label')}</span>
+                    <input data-setting="wsjtxUdpAddr"
+                      className="settings-input"
+                      type="text"
+                      value={form.wsjtxUdpAddr}
+                      placeholder="127.0.0.1:2237"
+                      onChange={(e) => update('wsjtxUdpAddr', e.target.value)}
+                      disabled={locked('wsjtxUdpAddr') || (!form.wsjtxUdp)}
+                      autoComplete="off"
+                      spellCheck={false}
+                    />
+                    {setAtStation('wsjtxUdpAddr')}
+                    <Help k="settings.integrations.udpAddr.hint" />
+                    {/* #498: a saved profile carries this address, so loading one replaces it. */}
+                    <span className="settings-hint">
+                      <T
+                        k="settings.integrations.udpAddr.profiles"
+                        tags={{
+                          link: (
+                            <button
+                              type="button"
+                              className="settings-linkbtn"
+                              onClick={() => goTo('profiles')}
+                            />
+                          ),
+                        }}
                       />
-                      {setAtStation('wsjtxUdpAddr')}
-                      <Help k="settings.integrations.udpAddr.hint" />
-                      {/* #498: a saved profile carries this address, so loading one replaces it. */}
-                      <span className="settings-hint">
-                        <T
-                          k="settings.integrations.udpAddr.profiles"
-                          tags={{
-                            link: (
-                              <button
-                                type="button"
-                                className="settings-linkbtn"
-                                onClick={() => {
-                                  setTab('radio')
-                                  setOpenTarget('profiles')
-                                }}
-                              />
-                            ),
-                          }}
-                        />
-                      </span>
-                    </SettingsField>
-
-                    <div className="settings-field">
-                      <label className="settings-toggle">
-                        <span className="settings-label">
-                          {t('settings.integrations.wsjtxUdpAccept.label')}
-                        </span>
-                        <button
-                          disabled={locked('wsjtxUdpAcceptOtherComputers') || !form.wsjtxUdp}
-                          data-setting="wsjtxUdpAcceptOtherComputers"
-                          type="button"
-                          role="switch"
-                          aria-checked={form.wsjtxUdpAcceptOtherComputers === true}
-                          className={`toggle${form.wsjtxUdpAcceptOtherComputers ? ' on' : ''}`}
-                          onClick={() =>
-                            updateBool('wsjtxUdpAcceptOtherComputers', !form.wsjtxUdpAcceptOtherComputers)
-                          }
-                        >
-                          <span className="toggle-knob" />
-                        </button>
-                      </label>
-                      {setAtStation('wsjtxUdpAcceptOtherComputers')}
-                      <span className="settings-hint">{t('settings.integrations.wsjtxUdpAccept.hint')}</span>
-                    </div>
-                    </div>
-                  </ServiceLine>
-                </div>
-
-                <div className="service-item">
-                  <span className="settings-featgroup-title service-name">{PROGRAM_NAMES.hrd}</span>
-                  <ServiceLine
-                    target="integrations-feeds--local-apis-loggers"
-                    name={PROGRAM_NAMES.hrd}
-                    state={programState(form.hrdLogging, radio?.hrdLinkUp)}
-                  >
-                    <div className="settings-grid">
-                    <SettingsField as="div">
-                      <label className="settings-toggle">
-                        <span className="settings-label">
-                          {t('settings.integrations.hrdLogging.label')}
-                        </span>
-                        <button
-                          type="button"
-                          role="switch"
-                          aria-checked={form.hrdLogging}
-                          className={`toggle${form.hrdLogging ? ' on' : ''}`}
-                          onClick={() => updateBool('hrdLogging', !form.hrdLogging)}
-                        >
-                          <span className="toggle-knob" />
-                        </button>
-                      </label>
-                      <Help k="settings.integrations.hrdLogging.hint" stays />
-                    </SettingsField>
-
-                    <SettingsField>
-                      <span className="settings-label">{t('settings.integrations.hrdAddr.label')}</span>
-                      <input
-                        className="settings-input"
-                        type="text"
-                        value={form.hrdUdpAddr}
-                        placeholder="127.0.0.1:2333"
-                        onChange={(e) => update('hrdUdpAddr', e.target.value)}
-                        disabled={!form.hrdLogging}
-                        autoComplete="off"
-                        spellCheck={false}
-                      />
-                      <Help k="settings.integrations.hrdAddr.hint" />
-                      {form.hrdLogging && radio?.hrdLinkUp != null && (
-                        <span
-                          className={`settings-hint ${radio.hrdLinkUp ? 'ok' : 'warn'}`}
-                          style={{ color: radio.hrdLinkUp ? 'var(--state-good)' : 'var(--state-weak)' }}
-                        >
-                          {radio.hrdLinkUp
-                            ? t('settings.integrations.hrd.linkUp')
-                            : t('settings.integrations.hrd.linkDown', {
-                                count: radio.hrdQueued ?? 0,
-                              })}
-                        </span>
-                      )}
-                    </SettingsField>
-                    </div>
-                  </ServiceLine>
-                </div>
-
-                <SettingsField>
-                  <span className="settings-label">
-                    {t('settings.integrations.companionAddr.label')}
-                  </span>
-                  <input
-                    className="settings-input"
-                    value={form.companionAddr ?? ''}
-                    onChange={(e) => update('companionAddr', e.target.value)}
-                    placeholder="127.0.0.1:2237"
-                    spellCheck={false}
-                  />
-                  <Help k="settings.integrations.companionAddr.hint" />
-                </SettingsField>
-
-                <SettingsField as="div">
-                  <label className="settings-toggle">
-                    <span className="settings-label">
-                      {t('settings.integrations.allTxt.label')}
                     </span>
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={form.writeAllTxt}
-                      className={`toggle${form.writeAllTxt ? ' on' : ''}`}
-                      onClick={() => updateBool('writeAllTxt', !form.writeAllTxt)}
-                    >
-                      <span className="toggle-knob" />
-                    </button>
-                  </label>
-                  <Help k={['settings.integrations.allTxt.hint', 'settings.integrations.allTxt.js8', 'settings.integrations.allTxt.path']}>
-                    {t('settings.integrations.allTxt.hint')}
-                    {/* JS8Call's one "write logs" switch covers its DIRECTED.TXT too. */}
-                    {' '}
-                    {t('settings.integrations.allTxt.js8')}
-                    {allTxtPath && (
-                      <>
-                        {' '}
-                        <T
-                          k="settings.integrations.allTxt.path"
-                          tags={{ code: <code /> }}
-                          vals={{ path: allTxtPath }}
-                        />
-                      </>
+                  </SettingsField>
+
+                  <div className="settings-field">
+                    <label className="settings-toggle">
+                      <span className="settings-label">
+                        {t('settings.integrations.wsjtxUdpAccept.label')}
+                      </span>
+                      <button
+                        disabled={locked('wsjtxUdpAcceptOtherComputers') || !form.wsjtxUdp}
+                        data-setting="wsjtxUdpAcceptOtherComputers"
+                        type="button"
+                        role="switch"
+                        aria-checked={form.wsjtxUdpAcceptOtherComputers === true}
+                        className={`toggle${form.wsjtxUdpAcceptOtherComputers ? ' on' : ''}`}
+                        onClick={() =>
+                          updateBool('wsjtxUdpAcceptOtherComputers', !form.wsjtxUdpAcceptOtherComputers)
+                        }
+                      >
+                        <span className="toggle-knob" />
+                      </button>
+                    </label>
+                    {setAtStation('wsjtxUdpAcceptOtherComputers')}
+                    <span className="settings-hint">{t('settings.integrations.wsjtxUdpAccept.hint')}</span>
+                  </div>
+                  </div>
+                </ServiceLine>
+              </div>
+
+              <SettingsField>
+                <span className="settings-label">
+                  {t('settings.integrations.companionAddr.label')}
+                </span>
+                <input
+                  className="settings-input"
+                  value={form.companionAddr ?? ''}
+                  onChange={(e) => update('companionAddr', e.target.value)}
+                  placeholder="127.0.0.1:2237"
+                  spellCheck={false}
+                />
+                <Help k="settings.integrations.companionAddr.hint" />
+              </SettingsField>
+            </div>
+          </SettingsSection>
+
+          <SettingsSection id="hrd-logging" {...fold('hrd-logging')}>
+            <legend>{t('settings.group.hrd')}</legend>
+            <div className="settings-grid">
+              <div className="service-item">
+                <span className="settings-featgroup-title service-name">{PROGRAM_NAMES.hrd}</span>
+                <ServiceLine
+                  target="hrd-logging"
+                  name={PROGRAM_NAMES.hrd}
+                  state={programState(form.hrdLogging, radio?.hrdLinkUp)}
+                >
+                  <div className="settings-grid">
+                  <SettingsField as="div">
+                    <label className="settings-toggle">
+                      <span className="settings-label">
+                        {t('settings.integrations.hrdLogging.label')}
+                      </span>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={form.hrdLogging}
+                        className={`toggle${form.hrdLogging ? ' on' : ''}`}
+                        onClick={() => updateBool('hrdLogging', !form.hrdLogging)}
+                      >
+                        <span className="toggle-knob" />
+                      </button>
+                    </label>
+                    <Help k="settings.integrations.hrdLogging.hint" stays />
+                  </SettingsField>
+
+                  <SettingsField>
+                    <span className="settings-label">{t('settings.integrations.hrdAddr.label')}</span>
+                    <input
+                      className="settings-input"
+                      type="text"
+                      value={form.hrdUdpAddr}
+                      placeholder="127.0.0.1:2333"
+                      onChange={(e) => update('hrdUdpAddr', e.target.value)}
+                      disabled={!form.hrdLogging}
+                      autoComplete="off"
+                      spellCheck={false}
+                    />
+                    <Help k="settings.integrations.hrdAddr.hint" />
+                    {form.hrdLogging && radio?.hrdLinkUp != null && (
+                      <span
+                        className={`settings-hint ${radio.hrdLinkUp ? 'ok' : 'warn'}`}
+                        style={{ color: radio.hrdLinkUp ? 'var(--state-good)' : 'var(--state-weak)' }}
+                      >
+                        {radio.hrdLinkUp
+                          ? t('settings.integrations.hrd.linkUp')
+                          : t('settings.integrations.hrd.linkDown', {
+                              count: radio.hrdQueued ?? 0,
+                            })}
+                      </span>
                     )}
-                  </Help>
-                  {/* From afar Reveal would open the station's file manager on the station's
-                      screen, so the file is saved to this computer instead. */}
-                  {drivesAnotherStation() ? (
-                    <ShackFilesSave folder="allTxt" className="settings-linkbtn" />
-                  ) : (
-                    <button
-                      type="button"
-                      className="settings-linkbtn"
-                      onClick={() => {
-                        revealAllTxt().catch(() => {})
-                      }}
-                    >
-                      {t('settings.integrations.allTxt.reveal')}
-                    </button>
-                  )}
-                </SettingsField>
+                  </SettingsField>
+                  </div>
+                </ServiceLine>
+              </div>
+            </div>
+          </SettingsSection>
 
-                {/* The diagnostic log has no toggle — it is written from the first moments of
-                    startup, deliberately, because the failures worth diagnosing are the early
-                    ones. That is exactly why it needs a line HERE: it was the one
-                    operator-facing artefact nothing in the interface named, on a file we ask
-                    people to send us when something goes wrong.
-
-                    #101 (akhepcat) asked for a way to turn it off, and the answer is no —
-                    ruled 2026-09-07 and written into the hint below rather than left as a
-                    silent “Always on”. A log that can be switched off is missing on exactly
-                    the run that needed it, and the switch would have to live in a settings
-                    file the failing launch may never have reached. The tier that IS
-                    switchable is the field underneath. */}
-                <div className="settings-field">
-                  <span className="settings-label">Diagnostic log</span>
+          <SettingsSection id="spot-sources" {...fold('spot-sources')}>
+            <legend>{t('settings.group.spotSources')}</legend>
+            <div className="settings-grid">
+              <div className="settings-field">
+                <label className="settings-toggle">
+                  {/* ⚠️ The reporting service's own name — invariant, like a callsign. */}
+                  <span className="settings-label">PSK Reporter</span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={form.pskreporter}
+                    className={`toggle${form.pskreporter ? ' on' : ''}`}
+                    onClick={() => updateBool('pskreporter', !form.pskreporter)}
+                  >
+                    <span className="toggle-knob" />
+                  </button>
+                </label>
+                <span className="settings-hint">
+                  {t('settings.integrations.pskreporter.hint')}
+                </span>
+                {/* A contest that allows spotting only over amateur RF (Winter Field Day)
+                    pauses the reports while it runs, whatever this switch says. */}
+                {form.fdActive && rulesetPreview?.spotsRfOnly && (
                   <span className="settings-hint">
-                    Always on, and there is no switch for it — by design. The runs worth
-                    diagnosing are the ones that die during startup, before any setting has been
-                    read, so a log you could turn off would be missing on precisely the launch
-                    you needed it for. It is a plain-text record of what Nexus did — startup
-                    steps, the CAT and audio device open, updater checks, and any failure — so a
-                    “it won’t start” or “it stopped decoding” report has something to look at.
-                    Passwords, API keys and tokens are masked before anything is written. To send
-                    this to us, use Help ▸ Report a problem: it removes your account name,
-                    callsigns, location and other people’s messages first. Bounded to two
-                    files, about 8 MB in total, so it cannot grow without limit. What you can turn on and off is the extra
-                    detail below; there is no command-line switch for either.
-                    {diagLogPath && (
-                      <>
-                        {' '}Saved at <code>{diagLogPath}</code>.
-                      </>
-                    )}
+                    {t('settings.integrations.pskreporter.rfOnly', { event: contestName(rulesetPreview.event) })}
                   </span>
+                )}
+              </div>
+
+              <SettingsField as="div">
+                <label className="settings-toggle">
+                  <span className="settings-label">
+                    {t('settings.integrations.clusterSpots.label')}
+                  </span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={!!form.clusterEnabled}
+                    className={`toggle${form.clusterEnabled ? ' on' : ''}`}
+                    onClick={() => updateBool('clusterEnabled', !form.clusterEnabled)}
+                  >
+                    <span className="toggle-knob" />
+                  </button>
+                </label>
+                <Help k="settings.integrations.clusterSpots.hint" />
+              </SettingsField>
+
+              <SettingsClusterNodes
+                auto={form.clusterNodesAuto ?? true}
+                onAutoChange={(auto) => updateBool('clusterNodesAuto', auto)}
+                hosts={form.clusterHosts ?? []}
+                onHostsChange={mutateClusterHosts}
+                standings={clusterNodes}
+              />
+              <SettingsField>
+                <span className="settings-label">
+                  {t('settings.integrations.clusterSsid.label')}
+                </span>
+                <input
+                  className="settings-input"
+                  value={form.clusterSsid ?? ''}
+                  onChange={(e) => update('clusterSsid', e.target.value)}
+                  inputMode="numeric"
+                  spellCheck={false}
+                />
+                <Help k="settings.integrations.clusterSsid.hint" />
+              </SettingsField>
+            </div>
+          </SettingsSection>
+
+          <SettingsSection id="propagation" {...fold('propagation')}>
+            <legend>{t('settings.integrations.propagation.title')}</legend>
+            <div className="settings-grid">
+              <SettingsField as="div">
+                <label className="settings-toggle">
+                  <span className="settings-label">
+                    {t('settings.integrations.openingWatch.label')}
+                  </span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={form.openingRegional}
+                    className={`toggle${form.openingRegional ? ' on' : ''}`}
+                    onClick={() => updateBool('openingRegional', !form.openingRegional)}
+                  >
+                    <span className="toggle-knob" />
+                  </button>
+                </label>
+                <Help k="settings.integrations.openingWatch.hint" />
+              </SettingsField>
+
+              <SettingsField>
+                <span className="settings-label">
+                  {t('settings.integrations.propEngine.label')}
+                </span>
+                <select disabled={locked('propEngine')}
+                  className="settings-input"
+                  value={form.propEngine || 'p533'}
+                  onChange={(e) => update('propEngine', e.target.value)}
+                >
+                  <option value="heuristic">
+                    {t('settings.integrations.propEngine.heuristic')}
+                  </option>
+                  <option value="p533">{t('settings.integrations.propEngine.p533')}</option>
+                </select>
+                <Help k="settings.integrations.propEngine.hint" />
+              </SettingsField>
+            </div>
+          </SettingsSection>
+
+          <SettingsSection id="fault-logs" {...fold('fault-logs')}>
+            <legend>{t('settings.group.faultLogs')}</legend>
+            <div className="settings-grid">
+              <SettingsField as="div">
+                <label className="settings-toggle">
+                  <span className="settings-label">
+                    {t('settings.integrations.allTxt.label')}
+                  </span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={form.writeAllTxt}
+                    className={`toggle${form.writeAllTxt ? ' on' : ''}`}
+                    onClick={() => updateBool('writeAllTxt', !form.writeAllTxt)}
+                  >
+                    <span className="toggle-knob" />
+                  </button>
+                </label>
+                <Help k={['settings.integrations.allTxt.hint', 'settings.integrations.allTxt.js8', 'settings.integrations.allTxt.path']}>
+                  {t('settings.integrations.allTxt.hint')}
+                  {/* JS8Call's one "write logs" switch covers its DIRECTED.TXT too. */}
+                  {' '}
+                  {t('settings.integrations.allTxt.js8')}
+                  {allTxtPath && (
+                    <>
+                      {' '}
+                      <T
+                        k="settings.integrations.allTxt.path"
+                        tags={{ code: <code /> }}
+                        vals={{ path: allTxtPath }}
+                      />
+                    </>
+                  )}
+                </Help>
+                {/* From afar Reveal would open the station's file manager on the station's
+                    screen, so the file is saved to this computer instead. */}
+                {drivesAnotherStation() ? (
+                  <ShackFilesSave folder="allTxt" className="settings-linkbtn" />
+                ) : (
                   <button
                     type="button"
                     className="settings-linkbtn"
                     onClick={() => {
-                      revealDiagLog().catch(() => {})
+                      revealAllTxt().catch(() => {})
                     }}
                   >
-                    Reveal in folder
+                    {t('settings.integrations.allTxt.reveal')}
                   </button>
-                  {onReportProblem && (
-                    <button type="button" className="settings-linkbtn" onClick={onReportProblem}>
-                      {t('report.settings.button')}
-                    </button>
+                )}
+              </SettingsField>
+
+              {/* The diagnostic log has no toggle — it is written from the first moments of
+                  startup, deliberately, because the failures worth diagnosing are the early
+                  ones. That is exactly why it needs a line HERE: it was the one
+                  operator-facing artefact nothing in the interface named, on a file we ask
+                  people to send us when something goes wrong.
+
+                  #101 (akhepcat) asked for a way to turn it off, and the answer is no —
+                  ruled 2026-09-07 and written into the hint below rather than left as a
+                  silent “Always on”. A log that can be switched off is missing on exactly
+                  the run that needed it, and the switch would have to live in a settings
+                  file the failing launch may never have reached. The tier that IS
+                  switchable is the field underneath. */}
+              <div className="settings-field">
+                <span className="settings-label">Diagnostic log</span>
+                <span className="settings-hint">
+                  Always on, and there is no switch for it — by design. The runs worth
+                  diagnosing are the ones that die during startup, before any setting has been
+                  read, so a log you could turn off would be missing on precisely the launch
+                  you needed it for. It is a plain-text record of what Nexus did — startup
+                  steps, the CAT and audio device open, updater checks, and any failure — so a
+                  “it won’t start” or “it stopped decoding” report has something to look at.
+                  Passwords, API keys and tokens are masked before anything is written. To send
+                  this to us, use Help ▸ Report a problem: it removes your account name,
+                  callsigns, location and other people’s messages first. Bounded to two
+                  files, about 8 MB in total, so it cannot grow without limit. What you can turn on and off is the extra
+                  detail below; there is no command-line switch for either.
+                  {diagLogPath && (
+                    <>
+                      {' '}Saved at <code>{diagLogPath}</code>.
+                    </>
                   )}
-                </div>
+                </span>
+                <button
+                  type="button"
+                  className="settings-linkbtn"
+                  onClick={() => {
+                    revealDiagLog().catch(() => {})
+                  }}
+                >
+                  Reveal in folder
+                </button>
+                {onReportProblem && (
+                  <button type="button" className="settings-linkbtn" onClick={onReportProblem}>
+                    {t('report.settings.button')}
+                  </button>
+                )}
+              </div>
 
-                {/* The DEBUG tier. Deliberately a SEPARATE field under the log rather than a
-                    line in its hint: it is a session switch an operator is talked into by us
-                    ("turn this on and send me the log"), not a preference, and it should read
-                    as the exception it is. Applies live — no restart — because whatever is
-                    being chased is usually happening right now. */}
-                <SettingsField as="div">
-                  <label className="settings-toggle">
-                    <span className="settings-label">Extra detail in the diagnostic log</span>
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={form.diagDebugLog}
-                      className={`toggle${form.diagDebugLog ? ' on' : ''}`}
-                      onClick={() => updateBool('diagDebugLog', !form.diagDebugLog)}
-                    >
-                      <span className="toggle-knob" />
-                    </button>
-                  </label>
-                  <Help k="settings.station.debugLog.meterStats">
-                    Records when each transmission keys and unkeys, and per-period decode counts. Leave
-                    this OFF for normal operating — it is for a session where something is being
-                    chased, and the extra volume shortens how far back the log reaches. The log
-                    says at the top when it was on. {t('settings.station.debugLog.meterStats')}
-                  </Help>
-                  <SmeterStatsLine />
-                </SettingsField>
-
-                {/* Record CAT traffic: a session switch like the one above, but never a setting.
-                    The backend owns the state (it turns itself off), so the switch shows it. */}
-                <div className="settings-field">
-                  <label className="settings-toggle">
-                    <span className="settings-label">{t('settings.integrations.catTrace.label')}</span>
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={catTraceOn}
-                      className={`toggle${catTraceOn ? ' on' : ''}`}
-                      onClick={() =>
-                        void withErrorToast(
-                          () => catTrace(!catTraceOn),
-                          t('settings.integrations.catTrace.failed'),
-                        ).then((secs) => {
-                          if (secs !== null) setCatTraceLeft(secs) // null: the failure is toasted
-                        })
-                      }
-                    >
-                      <span className="toggle-knob" />
-                    </button>
-                  </label>
-                  <span className="settings-hint">
-                    {catTraceOn
-                      ? t('settings.integrations.catTrace.recording', {
-                          count: Math.ceil(catTraceLeft / 60),
-                        })
-                      : t('settings.integrations.catTrace.hint')}
-                  </span>
-                </div>
-
-                <SettingsField as="div">
-                  <label className="settings-toggle">
-                    <span className="settings-label">
-                      {t('settings.integrations.qsoWav.label')}
-                    </span>
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={form.saveQsoWav}
-                      className={`toggle${form.saveQsoWav ? ' on' : ''}`}
-                      onClick={() => updateBool('saveQsoWav', !form.saveQsoWav)}
-                    >
-                      <span className="toggle-knob" />
-                    </button>
-                  </label>
-                  <Help k={['settings.integrations.qsoWav.hint', 'settings.integrations.qsoWav.path']}>
-                    {t('settings.integrations.qsoWav.hint')}
-                    {recordingsPath && (
-                      <>
-                        {' '}
-                        <T
-                          k="settings.integrations.qsoWav.path"
-                          tags={{ code: <code /> }}
-                          vals={{ path: recordingsPath }}
-                        />
-                      </>
-                    )}
-                  </Help>
-                  {/* From afar Reveal would open the station's file manager on the station's
-                      screen, so the file is saved to this computer instead. */}
-                  {drivesAnotherStation() ? (
-                    <ShackFilesSave folder="recordings" className="settings-linkbtn" />
-                  ) : (
-                    <button
-                      type="button"
-                      className="settings-linkbtn"
-                      onClick={() => {
-                        revealRecordings().catch(() => {})
-                      }}
-                    >
-                      {t('settings.integrations.qsoWav.reveal')}
-                    </button>
-                  )}
-                </SettingsField>
-
-                <SettingsField>
-                  <span className="settings-label">
-                    {t('settings.integrations.saveWav.label')}
-                  </span>
-                  <select
-                    className="settings-input"
-                    value={form.saveWav || 'none'}
-                    onChange={(e) => update('saveWav', e.target.value)}
+              {/* The DEBUG tier. Deliberately a SEPARATE field under the log rather than a
+                  line in its hint: it is a session switch an operator is talked into by us
+                  ("turn this on and send me the log"), not a preference, and it should read
+                  as the exception it is. Applies live — no restart — because whatever is
+                  being chased is usually happening right now. */}
+              <SettingsField as="div">
+                <label className="settings-toggle">
+                  <span className="settings-label">Extra detail in the diagnostic log</span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={form.diagDebugLog}
+                    className={`toggle${form.diagDebugLog ? ' on' : ''}`}
+                    onClick={() => updateBool('diagDebugLog', !form.diagDebugLog)}
                   >
-                    <option value="none">{t('settings.integrations.saveWav.none')}</option>
-                    <option value="decodes">{t('settings.integrations.saveWav.decodes')}</option>
-                    <option value="all">{t('settings.integrations.saveWav.all')}</option>
-                  </select>
-                  <Help k="settings.integrations.saveWav.hint" />
-                </SettingsField>
-              </div>
-            </div>
+                    <span className="toggle-knob" />
+                  </button>
+                </label>
+                <Help k="settings.station.debugLog.meterStats">
+                  Records when each transmission keys and unkeys, and per-period decode counts. Leave
+                  this OFF for normal operating — it is for a session where something is being
+                  chased, and the extra volume shortens how far back the log reaches. The log
+                  says at the top when it was on. {t('settings.station.debugLog.meterStats')}
+                </Help>
+                <SmeterStatsLine />
+              </SettingsField>
 
-            <div className="settings-featgroup">
-              <span className="settings-featgroup-title">
-                {t('settings.integrations.spotSources.title')}
-              </span>
-              <div className="settings-grid">
-                <div className="settings-field">
-                  <label className="settings-toggle">
-                    {/* ⚠️ The reporting service's own name — invariant, like a callsign. */}
-                    <span className="settings-label">PSK Reporter</span>
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={form.pskreporter}
-                      className={`toggle${form.pskreporter ? ' on' : ''}`}
-                      onClick={() => updateBool('pskreporter', !form.pskreporter)}
-                    >
-                      <span className="toggle-knob" />
-                    </button>
-                  </label>
-                  <span className="settings-hint">
-                    {t('settings.integrations.pskreporter.hint')}
-                  </span>
-                  {/* A contest that allows spotting only over amateur RF (Winter Field Day)
-                      pauses the reports while it runs, whatever this switch says. */}
-                  {form.fdActive && rulesetPreview?.spotsRfOnly && (
-                    <span className="settings-hint">
-                      {t('settings.integrations.pskreporter.rfOnly', { event: contestName(rulesetPreview.event) })}
-                    </span>
-                  )}
-                </div>
-
-                <SettingsField as="div">
-                  <label className="settings-toggle">
-                    <span className="settings-label">
-                      {t('settings.integrations.clusterSpots.label')}
-                    </span>
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={!!form.clusterEnabled}
-                      className={`toggle${form.clusterEnabled ? ' on' : ''}`}
-                      onClick={() => updateBool('clusterEnabled', !form.clusterEnabled)}
-                    >
-                      <span className="toggle-knob" />
-                    </button>
-                  </label>
-                  <Help k="settings.integrations.clusterSpots.hint" />
-                </SettingsField>
-
-                <SettingsClusterNodes
-                  auto={form.clusterNodesAuto ?? true}
-                  onAutoChange={(auto) => updateBool('clusterNodesAuto', auto)}
-                  hosts={form.clusterHosts ?? []}
-                  onHostsChange={mutateClusterHosts}
-                  standings={clusterNodes}
-                />
-                <SettingsField>
-                  <span className="settings-label">
-                    {t('settings.integrations.clusterSsid.label')}
-                  </span>
-                  <input
-                    className="settings-input"
-                    value={form.clusterSsid ?? ''}
-                    onChange={(e) => update('clusterSsid', e.target.value)}
-                    inputMode="numeric"
-                    spellCheck={false}
-                  />
-                  <Help k="settings.integrations.clusterSsid.hint" />
-                </SettingsField>
-              </div>
-            </div>
-
-            <div className="settings-featgroup">
-              <span className="settings-featgroup-title">
-                {t('settings.integrations.propagation.title')}
-              </span>
-              <div className="settings-grid">
-                <SettingsField as="div">
-                  <label className="settings-toggle">
-                    <span className="settings-label">
-                      {t('settings.integrations.openingWatch.label')}
-                    </span>
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={form.openingRegional}
-                      className={`toggle${form.openingRegional ? ' on' : ''}`}
-                      onClick={() => updateBool('openingRegional', !form.openingRegional)}
-                    >
-                      <span className="toggle-knob" />
-                    </button>
-                  </label>
-                  <Help k="settings.integrations.openingWatch.hint" />
-                </SettingsField>
-
-                <SettingsField as="div">
-                  <label className="settings-toggle">
-                    <span className="settings-label">
-                      {t('settings.integrations.logSpaceWeather.label')}
-                    </span>
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={!!form.logSpaceWeather}
-                      className={`toggle${form.logSpaceWeather ? ' on' : ''}`}
-                      onClick={() => updateBool('logSpaceWeather', !form.logSpaceWeather)}
-                    >
-                      <span className="toggle-knob" />
-                    </button>
-                  </label>
-                  <Help k="settings.integrations.logSpaceWeather.hint" />
-                </SettingsField>
-
-                <SettingsField>
-                  <span className="settings-label">
-                    {t('settings.integrations.propEngine.label')}
-                  </span>
-                  <select disabled={locked('propEngine')}
-                    className="settings-input"
-                    value={form.propEngine || 'p533'}
-                    onChange={(e) => update('propEngine', e.target.value)}
+              {/* Record CAT traffic: a session switch like the one above, but never a setting.
+                  The backend owns the state (it turns itself off), so the switch shows it. */}
+              <div className="settings-field">
+                <label className="settings-toggle">
+                  <span className="settings-label">{t('settings.integrations.catTrace.label')}</span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={catTraceOn}
+                    className={`toggle${catTraceOn ? ' on' : ''}`}
+                    onClick={() =>
+                      void withErrorToast(
+                        () => catTrace(!catTraceOn),
+                        t('settings.integrations.catTrace.failed'),
+                      ).then((secs) => {
+                        if (secs !== null) setCatTraceLeft(secs) // null: the failure is toasted
+                      })
+                    }
                   >
-                    <option value="heuristic">
-                      {t('settings.integrations.propEngine.heuristic')}
-                    </option>
-                    <option value="p533">{t('settings.integrations.propEngine.p533')}</option>
-                  </select>
-                  <Help k="settings.integrations.propEngine.hint" />
-                </SettingsField>
+                    <span className="toggle-knob" />
+                  </button>
+                </label>
+                <span className="settings-hint">
+                  {catTraceOn
+                    ? t('settings.integrations.catTrace.recording', {
+                        count: Math.ceil(catTraceLeft / 60),
+                      })
+                    : t('settings.integrations.catTrace.hint')}
+                </span>
               </div>
-              <SettingsGroup
-                id="antenna-gain"
-                title={t('settings.antennaGain.title')}
-                defaultOpen={false}
-              >
-                <SettingsField as="div">
-                  <span className="settings-label">{t('settings.antennaGain.label')}</span>
-                  <div className="settings-inline-pair">
-                    {(['antTxGainDbi', 'antRxGainDbi'] as const).map((k) => (
-                      <input
-                        key={k}
-                        className="settings-input"
-                        type="number"
-                        step="0.5"
-                        min="-10"
-                        max="30"
-                        inputMode="decimal"
-                        aria-label={
-                          k === 'antTxGainDbi'
-                            ? t('settings.antennaGain.tx.aria')
-                            : t('settings.antennaGain.rx.aria')
-                        }
-                        value={form[k] ?? 0}
-                        onChange={(e) => {
-                          const num = Number(e.target.value)
-                          if (!Number.isNaN(num)) updateNum(k, num)
-                        }}
+
+              <SettingsField>
+                <span className="settings-label">
+                  {t('settings.integrations.saveWav.label')}
+                </span>
+                <select
+                  className="settings-input"
+                  value={form.saveWav || 'none'}
+                  onChange={(e) => update('saveWav', e.target.value)}
+                >
+                  <option value="none">{t('settings.integrations.saveWav.none')}</option>
+                  <option value="decodes">{t('settings.integrations.saveWav.decodes')}</option>
+                  <option value="all">{t('settings.integrations.saveWav.all')}</option>
+                </select>
+                <Help k="settings.integrations.saveWav.hint" />
+              </SettingsField>
+            </div>
+          </SettingsSection>
+
+          <SettingsSection id="qso-recording" {...fold('qso-recording')}>
+            <legend>{t('settings.group.recordings')}</legend>
+            <div className="settings-grid">
+              <SettingsField as="div">
+                <label className="settings-toggle">
+                  <span className="settings-label">
+                    {t('settings.integrations.qsoWav.label')}
+                  </span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={form.saveQsoWav}
+                    className={`toggle${form.saveQsoWav ? ' on' : ''}`}
+                    onClick={() => updateBool('saveQsoWav', !form.saveQsoWav)}
+                  >
+                    <span className="toggle-knob" />
+                  </button>
+                </label>
+                <Help k={['settings.integrations.qsoWav.hint', 'settings.integrations.qsoWav.path']}>
+                  {t('settings.integrations.qsoWav.hint')}
+                  {recordingsPath && (
+                    <>
+                      {' '}
+                      <T
+                        k="settings.integrations.qsoWav.path"
+                        tags={{ code: <code /> }}
+                        vals={{ path: recordingsPath }}
                       />
-                    ))}
-                  </div>
-                  <Help k="settings.antennaGain.hint" />
-                </SettingsField>
-              </SettingsGroup>
+                    </>
+                  )}
+                </Help>
+                {/* From afar Reveal would open the station's file manager on the station's
+                    screen, so the file is saved to this computer instead. */}
+                {drivesAnotherStation() ? (
+                  <ShackFilesSave folder="recordings" className="settings-linkbtn" />
+                ) : (
+                  <button
+                    type="button"
+                    className="settings-linkbtn"
+                    onClick={() => {
+                      revealRecordings().catch(() => {})
+                    }}
+                  >
+                    {t('settings.integrations.qsoWav.reveal')}
+                  </button>
+                )}
+              </SettingsField>
             </div>
-          </fieldset>
+          </SettingsSection>
+
+          <SettingsSection id="antenna-gain" {...fold('antenna-gain')}>
+            <legend>{t('settings.group.antenna')}</legend>
+            <div className="settings-grid">
+              <SettingsField as="div">
+                <span className="settings-label">{t('settings.antennaGain.label')}</span>
+                <div className="settings-inline-pair">
+                  {(['antTxGainDbi', 'antRxGainDbi'] as const).map((k) => (
+                    <input
+                      key={k}
+                      className="settings-input"
+                      type="number"
+                      step="0.5"
+                      min="-10"
+                      max="30"
+                      inputMode="decimal"
+                      aria-label={
+                        k === 'antTxGainDbi'
+                          ? t('settings.antennaGain.tx.aria')
+                          : t('settings.antennaGain.rx.aria')
+                      }
+                      value={form[k] ?? 0}
+                      onChange={(e) => {
+                        const num = Number(e.target.value)
+                        if (!Number.isNaN(num)) updateNum(k, num)
+                      }}
+                    />
+                  ))}
+                </div>
+                <Help k="settings.antennaGain.hint" />
+              </SettingsField>
+            </div>
+          </SettingsSection>
+          </>
           )}
 
-          {tab === 'services' && (
+          {shows('dxkeeper', 'adif-tcp', 'n3fjp', 'n1mm', 'confirmations') && (
             <SettingsLogPrograms
               creds={creds}
               setN3fjpTest={setN3fjpTest}
@@ -7608,6 +7471,7 @@ export function SettingsPanel({
             />
           )}
 
+          </SettingsPageContext.Provider>
           </div>
         </div>
         {/* THE STATUS COLUMN, from lg on a tab with live read-outs (Radio, Services): what StatusSlot

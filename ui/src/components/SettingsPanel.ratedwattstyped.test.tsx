@@ -163,7 +163,7 @@ function clickSave() {
 
 
 async function ratedPower() {
-  fireEvent.click(await screen.findByRole('tab', { name: 'Radio' }))
+  fireEvent.click(await screen.findByRole('tab', { name: 'Power and safety' }))
   return (await screen.findByRole('spinbutton', { name: /^Rated power/ })) as HTMLInputElement
 }
 

@@ -102,7 +102,7 @@ async function openTab(name: string) {
 describe('Units is a station-wide setting (#248)', () => {
   it('renders on the Station tab, inside Operator & Radio, with the saved value', async () => {
     renderPanel()
-    await openTab('Station')
+    await openTab('You')
     // Positive control: the section really rendered — the callsign field is in it.
     const station = await screen.findByDisplayValue('W9ABC')
     const section = document.getElementById('settings-operator-radio')
@@ -116,7 +116,7 @@ describe('Units is a station-wide setting (#248)', () => {
 
   it('is no longer filed under Digital ▸ Station Housekeeping', async () => {
     renderPanel()
-    await openTab('FT8 / FT4')
+    await openTab('FT8 and FT4')
     // Positive control: the Digital tab rendered its FT8/FT4 section.
     expect(await screen.findByText('Station Housekeeping')).toBeTruthy()
     expect(screen.queryByRole('combobox', { name: 'Units' })).toBeNull()

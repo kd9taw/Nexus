@@ -3,6 +3,7 @@
 // ⛔ KEEP NO STATE HERE THAT MUST OUTLIVE THE TAB. This is drawn only while its tab shows, so anything kept in it is
 // forgotten on leaving the tab. Unsaved text, a running test or scan, timers and the form itself live in
 // SettingsPanel and come in as props.
+import { SettingsSection } from './SettingsSection'
 import { isStreamInput } from '../remote-native/stream-input'
 import { confirmDialog } from '../confirm'
 import {
@@ -133,7 +134,7 @@ export function SettingsConnections({
           {/* ---- Connections (connector status + log) — moved from Logbook & QSL ---- */}
           {/* Connections: in the status column from lg, first on the tab below it. Its anchor goes with it. */}
           <StatusSlot>
-          <fieldset className="settings-section" id="settings-connections" {...fold('connections')}>
+          <SettingsSection id="connections" {...fold('connections')}>
             <legend>{t('settings.connections.legend')}</legend>
             <div className="conn-status-grid">
               {creds.map((c) => {
@@ -240,7 +241,7 @@ export function SettingsConnections({
                 </ul>
               )}
             </div>
-          </fieldset>
+          </SettingsSection>
           </StatusSlot>
     </>
   )
@@ -753,7 +754,7 @@ export function SettingsLogPrograms({
     <>
           {/* ---- N3FJP + N1MM loggers (moved from Field Day — they serve everyday club logging) ---- */}
           <>
-          <fieldset className="settings-section" id="settings-dxkeeper" {...fold('dxkeeper')}>
+          <SettingsSection id="dxkeeper" {...fold('dxkeeper')}>
             {/* ⚠️ The legend is two product names and nothing else — invariant, and it stays
                 here for the same reason the mode-name tab labels do. */}
             <legend>DXKeeper (DXLab Suite)</legend>
@@ -823,9 +824,9 @@ export function SettingsLogPrograms({
               </label>
             </div>
           </ServiceLine>
-</fieldset>
+</SettingsSection>
 
-          <fieldset className="settings-section" id="settings-adif-tcp" {...fold('adif-tcp')}>
+          <SettingsSection id="adif-tcp" {...fold('adif-tcp')}>
             <legend>{t('settings.adifTcp.legend')}</legend>
 <ServiceLine name={t('settings.adifTcp.legend')} target="adif-tcp" state={programState((form.adifTcpHost ?? '').trim() !== '', radio?.adifTcpLinkUp)}>
             <Help k="settings.adifTcp.note" stays note />
@@ -874,9 +875,9 @@ export function SettingsLogPrograms({
               </SettingsField>
             </div>
           </ServiceLine>
-</fieldset>
+</SettingsSection>
 
-          <fieldset className="settings-section" id="settings-n3fjp" {...fold('n3fjp')}>
+          <SettingsSection id="n3fjp" {...fold('n3fjp')}>
             <legend>{t('settings.n3fjp.legend')}</legend>
 <ServiceLine name={t('settings.n3fjp.legend')} target="n3fjp" state={programState((form.n3fjpHost ?? '').trim() !== '', n3fjpTest.state === 'ok' ? true : n3fjpTest.state === 'fail' ? false : null)}>
             <Help k="settings.n3fjp.note" stays tags={{ b: <strong /> }} note />
@@ -987,9 +988,9 @@ export function SettingsLogPrograms({
               </SettingsField>
             </div>
           </ServiceLine>
-</fieldset>
+</SettingsSection>
 
-          <fieldset className="settings-section" id="settings-n1mm" {...fold('n1mm')}>
+          <SettingsSection id="n1mm" {...fold('n1mm')}>
             <legend>{t('settings.n1mm.legend')}</legend>
 <ServiceLine name={t('settings.n1mm.legend')} target="n1mm" state={programState((form.n1mmAddr ?? '').trim() !== '')}>
             <div className="settings-grid">
@@ -1040,11 +1041,11 @@ export function SettingsLogPrograms({
               </SettingsField>
             </div>
           </ServiceLine>
-</fieldset>
+</SettingsSection>
           </>
           {/* ---- Confirmations (LoTW / eQSL / QRZ / ClubLog accounts) ---- */}
           <>
-          <fieldset className="settings-section" id="settings-confirmations" {...fold('confirmations')} {...cards('confirmations')}>
+          <SettingsSection id="confirmations" {...fold('confirmations')} {...cards('confirmations')}>
             <legend>{t('settings.confirmations.legend')}</legend>
             <div className="settings-featgroup">
               {/* ⚠️ Every featgroup title in this fieldset is a service's own name and nothing
@@ -1943,7 +1944,7 @@ export function SettingsLogPrograms({
               </div>
             </ServiceLine>
 </div>
-          </fieldset>
+          </SettingsSection>
           </>
     </>
   )

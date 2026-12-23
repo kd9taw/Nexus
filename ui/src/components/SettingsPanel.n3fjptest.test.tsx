@@ -136,7 +136,7 @@ describe('the N3FJP connection Test', () => {
   })
 
   it('the English names the right place and the next step', () => {
-    expect(EN['settings.n3fjp.test.noHost']).toContain('Settings ▸ Services')
+    expect(EN['settings.n3fjp.test.noHost']).toContain('Settings ▸ Other programs')
     expect(EN['settings.n3fjp.test.refused']).toContain('Application Program Interface ▸ TCP API')
     expect(EN['settings.n3fjp.test.unreachable']).toContain('Windows Firewall')
   })

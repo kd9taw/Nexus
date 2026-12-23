@@ -15,10 +15,13 @@ const now = readdirSync(components)
   .sort()
   .flatMap((f) => controlsOf(f, readFileSync(resolve(components, f), 'utf8')))
 
+/** Without its file: a section may move to another file, and its controls with it. */
+const bare = (c: string) => c.slice(c.indexOf(' ') + 1)
+
 function missing(from: string[], had: string[]): string[] {
-  const left = [...from]
+  const left = from.map(bare)
   return had.filter((c) => {
-    const i = left.indexOf(c)
+    const i = left.indexOf(bare(c))
     if (i < 0) return true
     left.splice(i, 1)
     return false

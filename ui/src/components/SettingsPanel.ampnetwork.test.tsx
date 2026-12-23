@@ -165,7 +165,7 @@ function clickSave() {
 const amplifier = () => within(document.getElementById('settings-amplifier')!)
 
 async function openAmplifier() {
-  fireEvent.click(await screen.findByRole('tab', { name: 'Radio' }))
+  fireEvent.click(await screen.findByRole('tab', { name: 'Power and safety' }))
   await waitFor(() => expect(document.getElementById('settings-amplifier')).not.toBeNull())
   return amplifier().findByRole('combobox', { name: 'Connection' })
 }

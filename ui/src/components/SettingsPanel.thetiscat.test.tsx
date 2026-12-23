@@ -120,7 +120,7 @@ beforeEach(() => {
   api.get('getSerialPortsDetailed').mockImplementation(() => Promise.resolve([]))
   api.get('getBandPlan').mockImplementation(() => Promise.resolve([]))
   api.get('getAudioDevices').mockImplementation(() => Promise.resolve({ input: [], output: [] }))
-  api.get('getCredentialsStatus').mockImplementation(() => Promise.resolve({}))
+  api.get('getCredentialsStatus').mockImplementation(() => Promise.resolve([]))
   api.get('detectRigs').mockImplementation(() => Promise.resolve([]))
   api.get('appVersion').mockImplementation(() => Promise.resolve('1.0.1'))
 })
@@ -140,7 +140,7 @@ async function openAdvanced() {
   // The disclosure's own toggle (collapsed), not its row in the section list.
   fireEvent.click(await screen.findByRole('button', { name: /Advanced/, expanded: false }))
   // Proof the group really opened, so the toggle assertions below mean something.
-  await screen.findByText('rigctld TCP Port')
+  await screen.findByText('Data modes use plain SSB')
 }
 
 describe('the SmartSDR-only toggles are gated on the radio, not on the word "flex"', () => {

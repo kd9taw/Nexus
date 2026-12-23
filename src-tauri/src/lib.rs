@@ -2700,9 +2700,9 @@ fn get_feed_health(health: State<'_, SharedHealth>) -> FeedHealth {
     read_feed_health(&health)
 }
 
-/// Each human DX-cluster node's standing, for Settings ▸ Services ▸ Integrations & Feeds (Spot
-/// Sources): the nodes built into this release and the operator's own, whether each is running
-/// and logged in, and why one is failing or skipped. Desktop only — the Remote page renders no
+/// Each human DX-cluster node's standing, for Settings ▸ Spots and alerts: the nodes
+/// built into this release and the operator's own, whether each is running and logged in, and why
+/// one is failing or skipped. Desktop only — the Remote page renders no
 /// Spot Sources section, and no Remote collection reads this.
 #[tauri::command]
 fn get_cluster_nodes() -> cluster_nodes::NodesView {
@@ -3153,7 +3153,7 @@ fn sanitize_profile(s: &str) -> Option<String> {
 /// declined on 2026-09-07. The reasons, so the next reader does not add it on the strength of
 /// that reply:
 ///
-/// * The extra-detail tier already has a switch — Settings ▸ Services ▸ Integrations & Feeds ▸
+/// * The extra-detail tier already has a switch — Settings ▸ Spots and alerts ▸
 ///   "Extra detail in the diagnostic log" — and it applies LIVE, with no restart. Whatever is
 ///   being chased is usually happening right now, so a flag that only takes effect on the next
 ///   launch is the worse instrument, not the better one.
@@ -18249,7 +18249,7 @@ async fn get_sat_sked(
     };
 
     let Some(here) = propagation::geo::maidenhead_to_latlon(mygrid.trim()) else {
-        return Err("Set your own grid square in Settings ▸ Station first".into());
+        return Err("Set your own grid square in Settings ▸ You first".into());
     };
     let Some(there) = propagation::geo::maidenhead_to_latlon(&their_grid) else {
         return Err(format!("{their_grid} is not a Maidenhead grid square"));
@@ -20219,7 +20219,7 @@ async fn start_moon_track(state: State<'_, SharedEngine>) -> Result<MoonTrackDto
         };
         let Some(obs) = propagation::geo::maidenhead_to_latlon(grid.trim()) else {
             return Err(
-                "Set your grid square in Settings ▸ Station first: where the Moon stands depends \
+                "Set your grid square in Settings ▸ You first: where the Moon stands depends \
                  on where you are."
                     .to_string(),
             );
@@ -21646,7 +21646,7 @@ mod contest_session_tests {
         let clash = Err(
             "TCP port 4533 is IC-9700's Network Address (127.0.0.1:4533), and FTDX10's rigctld \
              TCP Port is 4533 too: IC-9700 and FTDX10 could each read and command the other's \
-             radio. Give FTDX10 a different rigctld TCP Port (Settings ▸ Radio ▸ Advanced)."
+             radio. Give FTDX10 a different rigctld TCP Port (Settings ▸ Other programs)."
                 .to_string(),
         );
         assert_eq!(
@@ -25311,8 +25311,7 @@ mod contest_session_tests {
             Err(
                 "TCP port 4533 is IC-9700's Network Address (127.0.0.1:4533), and FTDX10's \
                  rigctld TCP Port is 4533 too: IC-9700 and FTDX10 could each read and command \
-                 the other's radio. Give FTDX10 a different rigctld TCP Port (Settings ▸ Radio \
-                 ▸ Advanced)."
+                 the other's radio. Give FTDX10 a different rigctld TCP Port (Settings ▸ Other programs)."
                     .to_string()
             )
         );
@@ -34399,7 +34398,7 @@ fn remove_station_profile_on(
 /// keychain. Write-only, like the station-wide key ([`set_qrz_logbook_key`]); never in the
 /// settings file. While the station is on that profile its contacts go up with this key; a
 /// profile with none uses the station-wide key. Unlike the station-wide key, saving one does not
-/// switch QRZ auto-upload on: that switch is the station's, in Settings ▸ Services.
+/// switch QRZ auto-upload on: that switch is the station's, in Settings ▸ Uploads and lookups.
 #[tauri::command(async)]
 fn set_station_profile_qrz_key(
     state: State<'_, SharedEngine>,
@@ -39877,7 +39876,7 @@ fn qrz_access(engine: &SharedEngine) -> Result<QrzAccess, String> {
     let owncall = engine_lock(engine).settings().mycall.trim().to_string();
     let key = qrz_logbook_key(engine)?.ok_or_else(|| {
         "No QRZ Logbook API key stored — this is the per-logbook key from logbook.qrz.com \
-         (Settings ▸ Services ▸ Confirmations ▸ QRZ), not your QRZ password."
+         (Settings ▸ Uploads and lookups ▸ Confirmations ▸ QRZ), not your QRZ password."
             .to_string()
     })?;
     Ok(QrzAccess {
@@ -41403,7 +41402,7 @@ fn read_need_alerts(
         // Re-sort: an activation that is ALSO a new one must land among the new ones.
         alerts.sort_by(|x, y| y.priority.cmp(&x.priority));
     }
-    // THE WATCH LIST (Settings ▸ Spots & Alerts): a heard station it names tops the board even
+    // THE WATCH LIST (Settings ▸ Spots and alerts): a heard station it names tops the board even
     // when it advances no award — operator 2026-09-24, "watched counts as needed", which is what
     // the retired wanted list did, fed now by the list the operator edits. Matched as the WATCH
     // tile matches the roster, the Stations list and Spots (`tempo_app::watchlist::watched`:
@@ -42690,7 +42689,7 @@ fn hrdlog_stamp(result: &str) -> (bool, ConnDetail) {
         "authFail" => (
             false,
             conn_detail!(
-                "HRDLog would not accept the upload code — check it in Settings ▸ Services ▸ \
+                "HRDLog would not accept the upload code — check it in Settings ▸ Uploads and lookups ▸ \
                  Confirmations ▸ HRDLog."
             ),
         ),
@@ -42721,7 +42720,7 @@ fn wrl_stamp(result: &str) -> (bool, ConnDetail) {
             false,
             conn_detail!(
                 "World Radio League would not accept the API key — check it in Settings ▸ \
-                 Services ▸ Confirmations ▸ World Radio League."
+                 Uploads and lookups ▸ Confirmations ▸ World Radio League."
             ),
         ),
         "pending" => (
@@ -42806,7 +42805,7 @@ fn cloudlog_stamp(class: propagation::live::cloudlog::CloudlogFailure) -> ConnDe
         F::NotConfigured => conn_detail!(
             "nothing was sent — the Cloudlog instance URL, API key or station profile id is \
              missing, or the URL is not https:// (plain http:// is for an address on your own \
-             network only). Set them in Settings ▸ Services ▸ Confirmations ▸ \
+             network only). Set them in Settings ▸ Uploads and lookups ▸ Confirmations ▸ \
              Cloudlog / Wavelog."
         ),
         F::Unreachable => conn_detail!(
@@ -42815,13 +42814,13 @@ fn cloudlog_stamp(class: propagation::live::cloudlog::CloudlogFailure) -> ConnDe
              connection log has the exact message."
         ),
         F::Credentials => conn_detail!(
-            "the instance rejected the API key — check it in Settings ▸ Services ▸ \
+            "the instance rejected the API key — check it in Settings ▸ Uploads and lookups ▸ \
              Confirmations ▸ Cloudlog / Wavelog, and that \
              it is not a read-only key."
         ),
         F::NotAnApi => conn_detail!(
             "the URL answered, but not as a Cloudlog/Wavelog QSO API — check the instance URL \
-             in Settings ▸ Services ▸ Confirmations ▸ Cloudlog / Wavelog (Nexus appends \
+             in Settings ▸ Uploads and lookups ▸ Confirmations ▸ Cloudlog / Wavelog (Nexus appends \
              /index.php/api/qso itself)."
         ),
         F::RecordRefused => conn_detail!(
@@ -46500,7 +46499,7 @@ use screen_reason::ScreenReason;
 /// No key stored. Not a service failure at all, and the remedy is a Settings field.
 const QRZ_SYNC_NO_KEY: ConnDetail = conn_detail!(
     "no QRZ Logbook API key is stored — this is the per-logbook key from logbook.qrz.com \
-     (Settings ▸ Services ▸ Confirmations ▸ QRZ), not the QRZ password."
+     (Settings ▸ Uploads and lookups ▸ Confirmations ▸ QRZ), not the QRZ password."
 );
 /// The sync never got an answer. D#181's lesson: a transport failure is not a credential
 /// failure, and sending the operator to check their key is exactly the wrong misdirection.
@@ -46533,7 +46532,7 @@ const QRZ_SYNC_NO_PROGRESS: ConnDetail = conn_detail!(
 );
 /// QRZ answered and refused. The class; never QRZ's wording, which is the leak.
 const QRZ_SYNC_REFUSED: ConnDetail = conn_detail!(
-    "QRZ took the request and refused it — check the Logbook API key in Settings ▸ Services ▸ \
+    "QRZ took the request and refused it — check the Logbook API key in Settings ▸ Uploads and lookups ▸ \
      Confirmations ▸ QRZ. This session's connection log has QRZ's own wording."
 );
 
@@ -46866,7 +46865,7 @@ fn sync_qrz_from_keychain(
             detail: QRZ_SYNC_NO_KEY,
             message: ScreenReason::new(
                 "No QRZ Logbook API key stored — this is the per-logbook key from \
-                 logbook.qrz.com (Settings ▸ Services ▸ Confirmations ▸ QRZ), NOT your \
+                 logbook.qrz.com (Settings ▸ Uploads and lookups ▸ Confirmations ▸ QRZ), NOT your \
                  QRZ password."
                     .to_string(),
             ),
@@ -48623,7 +48622,7 @@ async fn callbook_lookup_live(
             which.push("HamQTH");
         }
         Err(format!(
-            "Callbook lookup needs your {} password — add it in Settings ▸ Logbook ▸ Callbook \
+            "Callbook lookup needs your {} password — add it in Settings ▸ Uploads and lookups ▸ Callbook \
              lookups. \
              For QRZ this is your QRZ.com login password, NOT the Logbook API key (that key \
              only uploads QSOs).",
@@ -49243,7 +49242,7 @@ async fn qrz_test_connection_impl(profile: Option<&str>, mycall: &str) -> Result
     let QrzBookKey { user, key } =
         pick_qrz_logbook_key(profile.map(String::from).as_slice(), &read_keychain_secret)?
         .ok_or_else(|| {
-            "No QRZ Logbook API key stored — note this is the per-logbook key from              logbook.qrz.com (Settings ▸ Logbook ▸ API), NOT your QRZ password."
+            "No QRZ Logbook API key stored — note this is the per-logbook key from              logbook.qrz.com (Settings ▸ Uploads and lookups ▸ Confirmations ▸ QRZ), NOT your QRZ password."
                 .to_string()
         })?;
     let body = tempo_core::qrz::build_status_body(&key);
@@ -51063,7 +51062,7 @@ static QRZ_CORRECT_MISS: std::sync::Mutex<Option<(tempo_core::qrz::QrzMissRecove
 
 /// No key for the correction, in the same sentence the push path uses.
 const QRZ_CORRECT_NO_KEY: &str =
-    "No QRZ Logbook API key stored — set it in Settings ▸ Services ▸ Confirmations ▸ QRZ.";
+    "No QRZ Logbook API key stored — set it in Settings ▸ Uploads and lookups ▸ Confirmations ▸ QRZ.";
 
 /// The per-logbook API key a correction of `record` is made with: the one its upload took
 /// ([`qrz_push_call_and_profiles`]), the key of the profile it was LOGGED under, else the
@@ -52632,7 +52631,7 @@ fn cloudlog_refusal_line(
         F::Refused => "the instance refused the upload",
     };
     Some(format!(
-        "not retrying the QSO with {call}: {why}. Fix it in Settings ▸ Services ▸ \
+        "not retrying the QSO with {call}: {why}. Fix it in Settings ▸ Uploads and lookups ▸ \
          Confirmations ▸ Cloudlog / Wavelog. This contact is not sent again on its own — to add \
          it afterwards, use Logbook ▸ Export ADIF and import the file into Wavelog or Cloudlog"
     ))
@@ -57584,7 +57583,7 @@ mod repeater_search_tests {
         let mut refused = Fixture::new(Ok(HEARHAM_EN52));
         refused.token = "rbuapp_refused".into();
         refused.repeaterbook = Err(
-            "RepeaterBook: token rejected — check the token in Settings ▸ Services ▸ Confirmations"
+            "RepeaterBook: token rejected — check the token in Settings ▸ Uploads and lookups ▸ Confirmations"
                 .into(),
         );
         let r = refused.search(EN52).expect("a refused token");
@@ -62746,7 +62745,7 @@ fn start_on_the_logbook(
                                         tempo_app::fdevent::HostFailure::of_bind(&e),
                                         format!(
                                             "couldn't host on port {port}: {e} — change the \
-                                             Host port in Settings ▸ Contesting or stop the \
+                                             Host port in Settings ▸ Contests or stop the \
                                              program using it."
                                         ),
                                     )
@@ -62935,7 +62934,7 @@ fn start_on_the_logbook(
                             Err(e) => {
                                 let msg = format!(
                                     "couldn't serve the scoreboard on port {port}: {e} — \
-                                     change the Board port in Settings ▸ Contesting or stop \
+                                     change the Board port in Settings ▸ Contests or stop \
                                      the program using it. Retrying quietly."
                                 );
                                 {
@@ -63040,7 +63039,7 @@ fn start_on_the_logbook(
                             Err(e) => {
                                 let msg = format!(
                                     "couldn't serve Connect on port {port}: {e} — change the \
-                                     port in Settings ▸ Appearance or stop the program using \
+                                     port in Settings ▸ Remote or stop the program using \
                                      it. Retrying quietly."
                                 );
                                 {

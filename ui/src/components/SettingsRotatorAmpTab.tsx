@@ -4,6 +4,7 @@
 // forgotten on leaving the tab. Unsaved text, a running test or scan, timers and the form itself live in
 // SettingsPanel and come in as props.
 import type { RadioStatus, Settings, FreedvState, ParsecPresence } from '../types'
+import { SettingsSection } from './SettingsSection'
 import { tciServerDisconnect } from '../api'
 import { withErrorToast } from '../toast'
 import { t } from '../i18n'
@@ -13,7 +14,7 @@ import { fmtUtc } from '../features/logQuery'
 import { programLabel } from '../features/logIntake'
 import { parsecStatusText, parsecSwitchPlacement } from '../features/parsecPresence'
 import type { FieldKey } from './settingsPanelShared'
-import { TciServerSettings } from './TciServerSettings'
+import { TciServerSettings, TciServerTx } from './TciServerSettings'
 import { IS_WINDOWS } from '../platform'
 import { ampPortIsNetwork, joinAmpAddress, KPA_NET_PORT, splitAmpAddress } from '../settings/ampAddress'
 import { Help, SettingsField } from './SettingsHelp'
@@ -268,7 +269,7 @@ export function SettingsRotatorAmpLimits({
   return (
     <>
           <>
-          <fieldset className="settings-section" id="settings-rotator" {...fold('rotator')}>
+          <SettingsSection id="rotator" {...fold('rotator')}>
             <legend>{t('settings.rotator.legend')}</legend>
             <Help k="settings.rotator.note" note />
             <div className="settings-grid">
@@ -578,12 +579,12 @@ export function SettingsRotatorAmpLimits({
                 </span>
               </label>
             </div>
-          </fieldset>
+          </SettingsSection>
 
           {/* Amplifier configuration belongs to the active radio profile. Remote
               can save only the follow-band choice here; model and port remain
               local settings. Guarded operate and band steps live in AmpStrip. */}
-          <fieldset className="settings-section" id="settings-amplifier" {...fold('amplifier')}>
+          <SettingsSection id="amplifier" {...fold('amplifier')}>
             <legend>{t('settings.amplifier.legend')}</legend>
             <Help k="settings.amplifier.note" note />
             <div className="settings-grid">
@@ -724,8 +725,54 @@ export function SettingsRotatorAmpLimits({
                 {setAtStation('ampTxDelayMs')}
                 <span className="settings-hint">{t('settings.amplifier.txDelay.hint')}</span>
               </label>
+              {/* The placeholder below is a POWER in watts — a token, so it stays written
+                  here exactly as the example addresses and device names in Rig & CAT do. */}
+              <SettingsField as="div">
+                <label className="settings-label" htmlFor="station-power">
+                  {t('settings.digital.stationPower.label')}
+                </label>
+                <input
+                  id="station-power"
+                  className="settings-input"
+                  type="number"
+                  min="0"
+                  step="1"
+                  inputMode="decimal"
+                  value={form.stationPowerW ?? ''}
+                  onChange={(e) => {
+                    markDirty()
+                    const raw = e.target.value.trim()
+                    const num = raw === '' ? null : Number(raw)
+                    setForm((prev) =>
+                      prev
+                        ? {
+                            ...prev,
+                            stationPowerW:
+                              num !== null && Number.isNaN(num) ? prev.stationPowerW : num,
+                          }
+                        : prev,
+                    )
+                  }}
+                />
+                <Help k="settings.digital.stationPower.hint" />
+              </SettingsField>
+              {/* #534. Beside Station power because it logs that figure. Per radio (it rides the
+                  radio patch); LOGGING ONLY — nothing here touches RF power or keying. */}
+              <SettingsField>
+                <span className="settings-label">{t('settings.digital.stationPowerWithAmp.label')}</span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={form.logStationPowerWithAmp ?? false}
+                  className={`toggle${form.logStationPowerWithAmp ? ' on' : ''}`}
+                  onClick={() => updateBool('logStationPowerWithAmp', !form.logStationPowerWithAmp)}
+                >
+                  <span className="toggle-knob" />
+                </button>
+                <Help k="settings.digital.stationPowerWithAmp.hint" />
+              </SettingsField>
             </div>
-          </fieldset>
+          </SettingsSection>
 
           {/* Everything Rig Control accepted because its NAME had no exclusion criterion. A
               subsystem heading in a radio app admits anything rig-adjacent, so "Rig Control"
@@ -734,7 +781,80 @@ export function SettingsRotatorAmpLimits({
               operator hunting a COM port had to scroll past. These are real settings and they
               keep working exactly as before; they are transmit POLICY and station plumbing, not
               the CAT link, so they get a heading that says so and stop burying it. */}
-          <fieldset className="settings-section" id="settings-transmit-limits" {...fold('transmit-limits')}>
+          <SettingsSection id="power" {...fold('power')}>
+            <legend>{t('settings.group.power')}</legend>
+            <div className="settings-grid">
+              {/* ⭐ THE RIG'S RATED OUTPUT — full scale for the Phone cockpit's analog PO arc.
+                  PER-RADIO, which is why it sits in the rig form rather than with the power
+                  CAPS in Transmit limits: a station with a QRP set and a 100 W rig has two
+                  different meters, and one station-wide number would be wrong for one of them
+                  on every radio switch. It is also a different KIND of number from the cap —
+                  the cap is a fraction of this — so pairing them would invite reading one as
+                  the other. */}
+              <label className="settings-field">
+                <span className="settings-label">{t('settings.rigControl.ratedWatts.label')}</span>
+                <input
+                  className="settings-input"
+                  type="number"
+                  min={1}
+                  max={2000}
+                  step={1}
+                  inputMode="numeric"
+                  value={String(form.ratedWatts ?? 100)}
+                  onChange={(e) => {
+                    updateNum('ratedWatts', Number(e.target.value))
+                    // Typed by the operator, so a rating of 100 W counts as entered too.
+                    setForm((prev) => (prev ? { ...prev, ratedWattsTyped: true } : prev))
+                  }}
+                />
+                <span className="settings-hint">{t('settings.rigControl.ratedWatts.hint')}</span>
+              </label>
+
+              {/* TUNE POWER (#, the MFJ-loop report). The one control in these two sub-groups
+                  whose strings come from the CATALOG, and deliberately: the English-only rule
+                  above exists because MOVING the FT-mode TX/timing wording risks WSJT-X parity
+                  that CI cannot check. Nothing is being moved here — this control is new, WSJT-X
+                  has no equivalent, and it is on no cockpit's stop-line census. Its hint carries
+                  a correctness warning (it can only turn the rig DOWN) that a German, Spanish or
+                  French operator needs exactly as much as an English one.
+
+                  ⚠️ `Option<u8>`: EMPTY MEANS null, not 0. `None` is load-bearing — the radio
+                  loop declines to touch the power at all rather than guess, because leaving a
+                  rig at 10 W for the rest of a session is a worse bug than the one this fixes.
+                  A 0 here would read as "tune at zero power". */}
+              <div className="settings-field">
+                <label>
+                  <span className="settings-label">{t('settings.digital.tunePower.label')}</span>
+                  <input
+                    className="settings-input"
+                    type="number"
+                    min={1}
+                    max={100}
+                    value={form.tunePowerPct ?? ''}
+                    onChange={(e) => {
+                      markDirty()
+                      const raw = e.target.value
+                      const pct =
+                        raw === '' ? null : Math.min(100, Math.max(1, Number(raw) || 1))
+                      setForm((prev) => (prev ? { ...prev, tunePowerPct: pct } : prev))
+                    }}
+                  />
+                </label>
+                <span className="settings-hint">{t('settings.digital.tunePower.hint')}</span>
+                {/* On the Flex native client with Tune as the radio's own carrier, the radio's
+                    tune power is used and Nexus writes none: the row says so, with the value. */}
+                {radio?.flexTune && (
+                  <span className="settings-hint">
+                    {radio.flexTune.powerPct != null
+                      ? t('settings.digital.tunePower.flexHint', { pct: radio.flexTune.powerPct })
+                      : t('settings.digital.tunePower.flexHintNoValue')}
+                  </span>
+                )}
+              </div>
+            </div>
+          </SettingsSection>
+
+          <SettingsSection id="transmit-limits" {...fold('transmit-limits')}>
             <legend>{t('settings.transmit.legend')}</legend>
             {/* Band-edge tones live with the RIG, not with Digital: useBandEdgeTones is
                 called at App top level off snap.radio.txAllowed (App.tsx:739), so the cue
@@ -865,6 +985,22 @@ export function SettingsRotatorAmpLimits({
               </span>
             </div>
 
+            <label className="settings-field">
+              <span className="settings-label">{t('settings.transmit.txWatchdog.label')}</span>
+              <input disabled={locked('txWatchdogMin')} data-setting="txWatchdogMin"
+                className="settings-input"
+                type="number"
+                inputMode="numeric"
+                min="0"
+                value={String(form.txWatchdogMin)}
+                placeholder="6"
+                onChange={(e) => update('txWatchdogMin', e.target.value)}
+                autoComplete="off"
+              />
+              {setAtStation('txWatchdogMin')}
+              <span className="settings-hint">{t('settings.transmit.txWatchdog.hint')}</span>
+            </label>
+
             {/* THE TUNE TIMEOUT (#487): the auto-release on a key-down tune carrier. It applies to
                 Tune on every screen, so it sits with the transmit limits, beside the SWR cutoff,
                 rather than in the FT8 group it used to be in. Same key, same save rule. */}
@@ -937,6 +1073,10 @@ export function SettingsRotatorAmpLimits({
               />
             </Help>
 
+          </SettingsSection>
+
+          <SettingsSection id="rig-sharing" {...fold('rig-sharing')}>
+            <legend>{t('settings.group.rigSharing')}</legend>
             {/* Sharing the rig with another program (#48, rogerloxton). A serial port is
                 exclusive-open, so while Nexus holds it nothing else can — which is why VarAC
                 and FreeDV cannot reach the radio and why the answer looks like "quit Nexus".
@@ -1035,25 +1175,72 @@ export function SettingsRotatorAmpLimits({
                   />
                 </Help>
               )}
-              {form.catBroker && (
-                <div className="settings-field">
-                  <span className="settings-label" id="settings-label-catBrokerPtt">{t('settings.transmit.foreignPtt.label')}</span>
-                  <button disabled={locked('catBrokerPtt')} data-setting="catBrokerPtt"
-                    type="button"
-                    role="switch"
-                    aria-labelledby="settings-label-catBrokerPtt"
-                    aria-checked={form.catBrokerPtt ?? false}
-                    className={`toggle${form.catBrokerPtt ? ' on' : ''}`}
-                    onClick={() => updateBool('catBrokerPtt', !form.catBrokerPtt)}
-                  >
-                    <span className="toggle-knob" />
-                  </button>
-                  {setAtStation('catBrokerPtt')}
-                  <span className="settings-hint">{t('settings.transmit.foreignPtt.hint')}</span>
-                </div>
-              )}
             </SettingsField>
 
+            <SettingsField>
+              <span className="settings-label">
+                {t('settings.rigControl.rigctldPort.label')}
+              </span>
+              <input
+                className="settings-input"
+                type="number"
+                inputMode="numeric"
+                value={String(form.rigctldPort)}
+                placeholder="4534"
+                onChange={(e) => update('rigctldPort', e.target.value)}
+                autoComplete="off"
+              />
+              <Help k="settings.rigControl.rigctldPort.hint" />
+            </SettingsField>
+            {/* The CAT-broker toggle/port/PTT that lived here moved into the "Share this
+                radio with other programs" block below (#53) — ONE share affordance. The
+                port stays editable here for the rare collision, nothing else. */}
+            {form.catBroker && (
+              <SettingsField>
+                <span className="settings-label">{t('settings.rigControl.sharingPort.label')}</span>
+                <input
+                  className="settings-input"
+                  type="number"
+                  inputMode="numeric"
+                  value={String(form.catBrokerPort)}
+                  placeholder="4532"
+                  onChange={(e) => update('catBrokerPort', e.target.value)}
+                  autoComplete="off"
+                />
+                <Help k="settings.rigControl.sharingPort.hint" />
+              </SettingsField>
+            )}
+          </SettingsSection>
+
+          <SettingsSection id="who-may-transmit" {...fold('who-may-transmit')}>
+            <legend>{t('settings.group.whoMayTransmit')}</legend>
+            {!form.catBroker && form.tciServer !== true && (
+              <p className="settings-note">{t('settings.group.whoMayTransmit.none')}</p>
+            )}
+            {form.catBroker && (
+              <div className="settings-field">
+                <span className="settings-label" id="settings-label-catBrokerPtt">{t('settings.transmit.foreignPtt.label')}</span>
+                <button disabled={locked('catBrokerPtt')} data-setting="catBrokerPtt"
+                  type="button"
+                  role="switch"
+                  aria-labelledby="settings-label-catBrokerPtt"
+                  aria-checked={form.catBrokerPtt ?? false}
+                  className={`toggle${form.catBrokerPtt ? ' on' : ''}`}
+                  onClick={() => updateBool('catBrokerPtt', !form.catBrokerPtt)}
+                >
+                  <span className="toggle-knob" />
+                </button>
+                {setAtStation('catBrokerPtt')}
+                <span className="settings-hint">{t('settings.transmit.foreignPtt.hint')}</span>
+              </div>
+            )}
+            {form.tciServer === true && (
+              <TciServerTx form={form} onSwitch={updateBool} locked={locked} />
+            )}
+          </SettingsSection>
+
+          <SettingsSection id="tci-share" {...fold('tci-share')}>
+            <legend>{t('settings.group.tciShare')}</legend>
             {/* "Share by TCI": the other way to share this radio, for programs that speak TCI. Its
                 own switch beside the CAT broker's; both may be on. */}
             <TciServerSettings
@@ -1070,6 +1257,10 @@ export function SettingsRotatorAmpLimits({
               locked={locked}
               setAtStation={setAtStation}
             />
+          </SettingsSection>
+
+          <SettingsSection id="other-logs" {...fold('other-logs')}>
+            <legend>{t('settings.group.otherLogs')}</legend>
             {/* FreeDV's own app beside Nexus, RECEIVE ONLY (`tempo_app::freedv`): the contacts it
                 logs land in the log, and the calls it hears are listed in the Phone FreeDV pane.
                 Its rig control is the share block above; these are its two hand-offs back. The
@@ -1183,7 +1374,7 @@ export function SettingsRotatorAmpLimits({
               </div>
               <Help k="settings.transmit.freedv.heard.hint" />
             </SettingsField>
-          </fieldset>
+          </SettingsSection>
           </>
     </>
   )

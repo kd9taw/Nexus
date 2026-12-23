@@ -498,7 +498,7 @@ describe('Start saves only what it showed, and a refusal puts all of it back', (
     fireEvent.click(screen.getByRole('button', { name: 'Start Illinois QSO Party' }))
     expect(await screen.findByRole('alert')).toHaveProperty(
       'textContent',
-      'The station did not enter Illinois QSO Party, and putting the earlier settings back failed: disk full. Contest mode may still be saved on: check Settings ▸ Contesting.',
+      'The station did not enter Illinois QSO Party, and putting the earlier settings back failed: disk full. Contest mode may still be saved on: check Settings ▸ Contests.',
     )
   })
 })

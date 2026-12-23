@@ -175,7 +175,7 @@ async function followTheNoteLink(): Promise<void> {
     expect(n, 'the guide opened').not.toBeNull()
     return n as HTMLElement
   })
-  fireEvent.click(within(note).getByRole('button', { name: EN['settings.integrations.legend'] }))
+  fireEvent.click(within(note).getByRole('button', { name: EN['settings.group.wsjtx'] }))
 }
 
 describe('#353 — the WSJT-X note in Getting started opens the switch it names', () => {
@@ -189,19 +189,19 @@ describe('#353 — the WSJT-X note in Getting started opens the switch it names'
     // The guide closed — it is a modal, and would otherwise cover what it just opened.
     await waitFor(() => expect(document.querySelector('.gsg')).toBeNull())
     // Settings is open on the tab the section lives in…
-    const tab = await screen.findByRole('tab', { name: EN['settings.tabs.services'] })
+    const tab = await screen.findByRole('tab', { name: EN['settings.tabs.programs'] })
     expect(tab.getAttribute('aria-selected')).toBe('true')
     // …and that section is the one holding the switch the note names.
     const section = await waitFor(() => {
-      const s = document.getElementById('settings-integrations-feeds')
-      expect(s, 'the Integrations & Feeds section rendered').not.toBeNull()
+      const s = document.getElementById('settings-wsjtx-udp')
+      expect(s, 'the WSJT-X UDP section rendered').not.toBeNull()
       return s as HTMLElement
     })
     expect(within(section).getByRole('switch', { name: 'WSJT-X UDP API' })).toBeTruthy()
     // …and it is the section the link sent Settings to, not merely one on the same tab.
     const sectionScrolls = () => scrolledTo.filter((id) => id.startsWith('settings-'))
     await waitFor(() => expect(sectionScrolls().length).toBeGreaterThan(0))
-    expect([...new Set(sectionScrolls())]).toEqual(['settings-integrations-feeds'])
+    expect([...new Set(sectionScrolls())]).toEqual(['settings-wsjtx-udp'])
   })
 
   it('following it again still lands there, from the same tab or another one', async () => {
@@ -211,9 +211,9 @@ describe('#353 — the WSJT-X note in Getting started opens the switch it names'
     window.location.hash = '#operate'
     render(<App />)
     await waitFor(() => expect(document.querySelector('.app.loading')).toBeNull())
-    const toSection = () => scrolledTo.filter((id) => id === 'settings-integrations-feeds').length
+    const toSection = () => scrolledTo.filter((id) => id === 'settings-wsjtx-udp').length
     await followTheNoteLink()
-    const logging = await screen.findByRole('tab', { name: EN['settings.tabs.services'] })
+    const logging = await screen.findByRole('tab', { name: EN['settings.tabs.programs'] })
     await waitFor(() => expect(logging.getAttribute('aria-selected')).toBe('true'))
     await waitFor(() => expect(toSection()).toBeGreaterThan(0))
 
@@ -222,17 +222,17 @@ describe('#353 — the WSJT-X note in Getting started opens the switch it names'
     await followTheNoteLink()
     await waitFor(() => expect(toSection(), 'a repeat on the same tab scrolls again').toBeGreaterThan(before))
 
-    // Another tab: the panel moves back to Services.
+    // Another tab: the panel moves back to Other programs.
     fireEvent.click(screen.getByRole('tab', { name: EN['settings.tabs.radio'] }))
     expect(logging.getAttribute('aria-selected')).toBe('false')
     await followTheNoteLink()
     await waitFor(() => expect(document.querySelector('.gsg')).toBeNull())
     await waitFor(() =>
       expect(
-        screen.getByRole('tab', { name: EN['settings.tabs.services'] }).getAttribute('aria-selected'),
+        screen.getByRole('tab', { name: EN['settings.tabs.programs'] }).getAttribute('aria-selected'),
         'a repeat from another tab moves the panel back',
       ).toBe('true'),
     )
-    expect(document.getElementById('settings-integrations-feeds')).not.toBeNull()
+    expect(document.getElementById('settings-wsjtx-udp')).not.toBeNull()
   })
 })

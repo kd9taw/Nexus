@@ -84,7 +84,7 @@ is what actually assigns them.
 
 **Audio for the second slice is a manual pick.** The ⚡ Pair DAX audio button
 always chooses **DAX Audio RX 1**, so on the slice-B window select *DAX Audio
-RX 2* by hand in **Settings ▸ Radio ▸ Audio**. Nexus keeps a hand-picked DAX
+RX 2* by hand in **Settings ▸ Sound ▸ Audio**. Nexus keeps a hand-picked DAX
 device — the button only bootstraps, it never overrides you. The **native DAX
 audio** toggle does nothing on SmartSDR CAT (it works only through the Flex
 native client), so it does not help here.
@@ -227,8 +227,8 @@ word, or why a press started no cycle.
 FlexRadio documents no command that stops a cycle part way, so Stop TX during a cycle sends the
 radio both its unkey and its tune-off.
 
-**CW, Tune and the ATU through the client (Beta, not yet bench-tested).** **Settings ▸ Radio ▸
-Rig & CAT ▸ Advanced ▸ Let Nexus send CW, Tune and ATU through the native Flex client (not yet
+**CW, Tune and the ATU through the client (Beta, not yet bench-tested).** **Settings ▸ Radio ▸ Rig & CAT ▸
+Advanced ▸ Let Nexus send CW, Tune and ATU through the native Flex client (not yet
 bench-tested)** turns all three on for that radio before a tester has checked them: CW goes to the
 radio's keyer a word at a time, Tune is the radio's own carrier, and the ATU button runs the
 radio's tuner, as described above. The switch shows only while the Flex native client serves the

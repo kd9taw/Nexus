@@ -82,7 +82,7 @@ async function openDigital() {
       features={features}
     />,
   )
-  fireEvent.click(await screen.findByRole('tab', { name: 'FT8 / FT4' }))
+  fireEvent.click(await screen.findByRole('tab', { name: 'FT8 and FT4' }))
   await waitFor(() => expect(document.getElementById('settings-digital-ft8-ft4')).not.toBeNull())
 }
 

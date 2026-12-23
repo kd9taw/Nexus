@@ -112,7 +112,7 @@ beforeEach(() => {
   api.get('getSerialPortsDetailed').mockImplementation(() => Promise.resolve([]))
   api.get('getBandPlan').mockImplementation(() => Promise.resolve([]))
   api.get('getAudioDevices').mockImplementation(() => Promise.resolve({ input: [], output: [] }))
-  api.get('getCredentialsStatus').mockImplementation(() => Promise.resolve({}))
+  api.get('getCredentialsStatus').mockImplementation(() => Promise.resolve([]))
   api.get('detectRigs').mockImplementation(() => Promise.resolve([]))
   api.get('appVersion').mockImplementation(() => Promise.resolve('1.0.1'))
   api.get('getDxccEntityNames').mockImplementation(() =>
@@ -123,7 +123,7 @@ afterEach(cleanup)
 
 async function openAlerts() {
   renderPanel()
-  fireEvent.click(await screen.findByRole('tab', { name: 'Spots & Alerts' }))
+  fireEvent.click(await screen.findByRole('tab', { name: 'Spots and alerts' }))
   return await screen.findByText('Pop-up notifications')
 }
 

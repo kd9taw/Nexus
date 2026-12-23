@@ -3,6 +3,7 @@
 // ⛔ KEEP NO STATE HERE THAT MUST OUTLIVE THE TAB. This is drawn only while its tab shows, so anything kept in it is
 // forgotten on leaving the tab. Unsaved text, a running test or scan, timers and the form itself live in
 // SettingsPanel and come in as props.
+import { SettingsSection } from './SettingsSection'
 import { Fragment } from 'react'
 import type { ReactNode } from 'react'
 import type {
@@ -493,7 +494,7 @@ export function SettingsContestingTab({
                (1D, 2O, WI), the section list itself, and the event names, which are the
                events' own (FD_EVENT_NAMES). The rest of this file is NOT migrated — see the
                guard's scope note. */
-            <fieldset className="settings-section" id="settings-contest-pick" {...fold('contest-pick')}>
+            <SettingsSection id="contest-pick" {...fold('contest-pick')}>
               <legend>{t('settings.contestPick.legend')}</legend>
               {/* ⭐ THE EVENT CARD, first on the tab and across every column of it. The event decides
                   the exchange, the dupe rule, the multiplier universe and the Cabrillo headers, and
@@ -726,7 +727,7 @@ export function SettingsContestingTab({
                 <Help k="settings.fieldDay.mode.hint" vals={{ contest: pickedContest }} />
               </SettingsField>
               </div>
-            </fieldset>
+            </SettingsSection>
           )}
           {/* ⭐ FIELD DAY'S OWN FIELDS, for the two Field Day events and for nothing else: class
               and section are their exchange, and the power multiplier (below) is ARRL Field Day's
@@ -735,7 +736,7 @@ export function SettingsContestingTab({
               transmits. The switch serves every contest and sits in Event; the rules data has its
               own section, last on the tab. */}
           {fieldDayCard && (
-          <fieldset className="settings-section" id="settings-field-day" {...fold('field-day')}>
+          <SettingsSection id="field-day" {...fold('field-day')}>
             <legend>{t('settings.fieldDay.legend')}</legend>
             {/* Drawn for a contest only because a search or a link opened it: say whose it is. */}
             {!isFieldDay(form.fdEvent) && (
@@ -804,10 +805,10 @@ export function SettingsContestingTab({
               </SettingsField>
               )}
             </div>
-          </fieldset>
+          </SettingsSection>
           )}
           {stationCard && (
-            <fieldset className="settings-section" id="settings-contest-station" {...fold('contest-station')}>
+            <SettingsSection id="contest-station" {...fold('contest-station')}>
               <legend>{t('settings.contestStation.legend')}</legend>
               {/* ⭐ THE STATION DATA A SENT EXCHANGE NEEDS (§3.4).
 
@@ -1029,9 +1030,9 @@ export function SettingsContestingTab({
                 </label>
                 <Help k="settings.contestPick.rstSent.hint" />
               </SettingsField>
-            </fieldset>
+            </SettingsSection>
           )}
-            <fieldset className="settings-section" id="settings-contest-category" {...fold('contest-category')}>
+            <SettingsSection id="contest-category" {...fold('contest-category')}>
               <legend>{t('settings.contestCategory.legend')}</legend>
               {/* ⭐ CATEGORY-OPERATOR is a DECLARATION, so the operator makes it. It is
                   the header that shipped as the string literal `MULTI-OP`: every solo
@@ -1387,8 +1388,8 @@ export function SettingsContestingTab({
                   <Help k="settings.contestPick.soapbox.hint" />
                 </SettingsField>
               ) : null}
-            </fieldset>
-            <fieldset className="settings-section" id="settings-scp-call-history" {...fold('scp-call-history')}>
+            </SettingsSection>
+            <SettingsSection id="scp-call-history" {...fold('scp-call-history')}>
               <legend>{t('settings.contestAids.legend')}</legend>
               {/* Both are help finding and copying stations, so Unassisted mode turns them off,
                   overriding these switches rather than rewriting them (`Settings::scp_active`).
@@ -1559,8 +1560,8 @@ export function SettingsContestingTab({
                   }}
                 />
               </div>
-            </fieldset>
-            <fieldset className="settings-section" id="settings-contest-keys" {...fold('contest-keys')}>
+            </SettingsSection>
+            <SettingsSection id="contest-keys" {...fold('contest-keys')}>
               <legend>{t('settings.contestKeys.legend')}</legend>
               {/* ENTER SENDS MESSAGE — off in every cockpit until the operator turns it on here, one
                   switch per cockpit, then the steps each cockpit's set sends (the role picker). It
@@ -1688,7 +1689,7 @@ export function SettingsContestingTab({
                 />
                 <Help k="settings.contestKeys.phone.steps.hint" />
               </SettingsField>
-            </fieldset>
+            </SettingsSection>
           {/* WHO'S WHO — the three identities a club event uses, side by side.
               A club site answers "who are you?" three ways and they are NOT the same
               answer: the club call goes on the air, the position is which tent you are
@@ -1699,7 +1700,7 @@ export function SettingsContestingTab({
               field its other home does, so a change here saves and shows there. The
               position name MOVED here from the club-sync section below: a second control
               for the same field on the same tab would have deepened the confusion. */}
-          <fieldset className="settings-section" id="settings-field-day-identity" {...fold('field-day-identity')}>
+          <SettingsSection id="field-day-identity" {...fold('field-day-identity')}>
             <legend>{t('settings.fdWho.legend')}</legend>
             <Help k="settings.fdWho.note" note />
             <div className="settings-grid">
@@ -1741,14 +1742,14 @@ export function SettingsContestingTab({
                 <Help k="settings.fdWho.operator.hint" />
               </SettingsField>
             </div>
-          </fieldset>
+          </SettingsSection>
           {/* Club sync (Nexus↔Nexus): host one event per club, every position
               streams its contacts to it over the LAN. While hosting is on, the
               port answers anyone who can reach this computer on any network it
               is on, with no join password — the toggle's copy says so — and the
               inbound surface is data-plane only (rows into the club log;
               nothing can key TX, touch CAT, or change settings). */}
-          <fieldset className="settings-section" id="settings-field-day-club" {...fold('field-day-club')}>
+          <SettingsSection id="field-day-club" {...fold('field-day-club')}>
             <legend>{t('settings.fdClub.legend')}</legend>
             {/* Club sync runs the picked contest's own rules, and the engine refuses it for a
                 contest whose merged log would be wrong whoever built it
@@ -2036,7 +2037,7 @@ export function SettingsContestingTab({
                 </SettingsField>
               </div>
             )}
-          </fieldset>
+          </SettingsSection>
           {/* ---- Contest list and rules updates ----
               Rules data currency (fd-rules.json): the parameters behind every contest's scoring,
               windows, bonuses and sections. It was the last row of the first card, where a check of
@@ -2050,7 +2051,7 @@ export function SettingsContestingTab({
               no switch: the button is the only check, and a download applies at the next start. The
               switch is the station's own (set_fd_rules_auto_check is refused from a computer driving
               it), so there it is drawn read-only and says so. */}
-          <fieldset className="settings-section" id="settings-contest-rules-updates" {...fold('contest-rules-updates')}>
+          <SettingsSection id="contest-rules-updates" {...fold('contest-rules-updates')}>
             <legend>{t('settings.contestRules.legend')}</legend>
             <div className="settings-field" role="status">
               <span className="settings-hint">
@@ -2175,7 +2176,7 @@ export function SettingsContestingTab({
                 {fdRules?.keyed === true ? t('settings.fdRules.hintKeyed') : t('settings.fdRules.hint')}
               </Help>
             </SettingsField>
-          </fieldset>
+          </SettingsSection>
     </>
   )
 }

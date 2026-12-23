@@ -4,6 +4,7 @@
 // forgotten on leaving the tab. Unsaved text, a running test or scan, timers and the form itself live in
 // SettingsPanel and come in as props.
 import type { Settings } from '../types'
+import { SettingsSection } from './SettingsSection'
 import { t } from '../i18n'
 import type { MessageKey } from '../i18n'
 import { T } from '../i18n/T'
@@ -95,7 +96,7 @@ export function SettingsAprsTab({
           {/* ---- APRS — the internet feed (APRS-IS) + the receive-only iGate. Lives HERE, beside
                the other per-mode settings, because that is where operators look for it: the first
                person to go hunting for these went to APRS, not to Integrations & Feeds. ---- */}
-          <fieldset className="settings-section" id="settings-aprs" {...fold('aprs')} {...cards('aprs')}>
+          <SettingsSection id="aprs" {...fold('aprs')} {...cards('aprs')}>
             <legend>{t('settings.aprs.legend')}</legend>
             {/* The RF side. ⚠️ NOTHING HERE MAY CARRY `disabled={!form.aprsIsEnabled}` — that is
                 the internet feed's gate, and copying it down would put RF APRS behind an
@@ -408,7 +409,7 @@ export function SettingsAprsTab({
                 </div>
               </div>
             </div>
-          </fieldset>
+          </SettingsSection>
     </>
   )
 }

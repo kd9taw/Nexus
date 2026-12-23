@@ -4,6 +4,7 @@
 // forgotten on leaving the tab. Unsaved text, a running test or scan, timers and the form itself live in
 // SettingsPanel and come in as props.
 import type { Settings } from '../types'
+import { SettingsSection } from './SettingsSection'
 import { pushToast, withErrorToast } from '../toast'
 import { t } from '../i18n'
 import {
@@ -210,7 +211,7 @@ export function SettingsLogbookTab({
               Data & log folder, the callbook lookups out of Confirmations, and worked-before and the
               three reference lists from Logging & Connectors. */}
           <>
-          <fieldset className="settings-section" id="settings-logbook-display" {...fold('logbook-display')}>
+          <SettingsSection id="logbook-display" {...fold('logbook-display')}>
             <legend>{t('settings.logbookDisplay.legend')}</legend>
             <div className="settings-grid settings-grid--lone">
               <SettingsField as="div">
@@ -241,9 +242,26 @@ export function SettingsLogbookTab({
                   <Help k="settings.workspace.callCardHover.hint" />
                 </span>
               </SettingsField>
+              <SettingsField as="div">
+                <label className="settings-toggle">
+                  <span className="settings-label">
+                    {t('settings.integrations.logSpaceWeather.label')}
+                  </span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={!!form.logSpaceWeather}
+                    className={`toggle${form.logSpaceWeather ? ' on' : ''}`}
+                    onClick={() => updateBool('logSpaceWeather', !form.logSpaceWeather)}
+                  >
+                    <span className="toggle-knob" />
+                  </button>
+                </label>
+                <Help k="settings.integrations.logSpaceWeather.hint" />
+              </SettingsField>
             </div>
-          </fieldset>
-          <fieldset className="settings-section" id="settings-log-line" {...fold('log-line')}>
+          </SettingsSection>
+          <SettingsSection id="log-line" {...fold('log-line')}>
             <legend>{t('settings.logLine.legend')}</legend>
             {/* The QSY wipe (features/qsyWipe): off by default, per operator, in every window. */}
             <SettingsField>
@@ -258,8 +276,8 @@ export function SettingsLogbookTab({
                 <Help k="settings.logLine.qsyWipe.hint" />
               </span>
             </SettingsField>
-          </fieldset>
-          <fieldset className="settings-section" id="settings-logbook-history" {...fold('logbook-history')}>
+          </SettingsSection>
+          <SettingsSection id="logbook-history" {...fold('logbook-history')}>
             <legend>{t('settings.logbookHistory.legend')}</legend>
             {/* How long the Logbook's history keeps a deleted contact whole (Recently deleted, the Undo
                 of a delete, an import or a purge). Edits are kept for good. */}
@@ -281,12 +299,12 @@ export function SettingsLogbookTab({
               />
               <span className="settings-hint">{t('settings.dataFolder.snapshots.hint')}</span>
             </label>
-          </fieldset>
-          <fieldset className="settings-section" id="settings-log-copy" {...fold('log-copy')}>
+          </SettingsSection>
+          <SettingsSection id="log-copy" {...fold('log-copy')}>
             <legend>{t('settings.logCopy.legend')}</legend>
             <LogCopySettings />
-          </fieldset>
-          <fieldset className="settings-section" id="settings-callbook" {...fold('callbook')} {...cards('callbook')}>
+          </SettingsSection>
+          <SettingsSection id="callbook" {...fold('callbook')} {...cards('callbook')}>
             <legend>{t('settings.callbook.legend')}</legend>
             <div className="settings-featgroup">
               {/* ⚠️ Every featgroup title here is a service's own name and nothing else — invariant,
@@ -529,8 +547,8 @@ export function SettingsLogbookTab({
                 </div>
               </div>
             </div>
-          </fieldset>
-          <fieldset className="settings-section" id="settings-connections-b4" {...fold('connections-b4')}>
+          </SettingsSection>
+          <SettingsSection id="connections-b4" {...fold('connections-b4')}>
             <legend>{t('settings.b4.legend')}</legend>
             <div className="settings-grid">
               <SettingsField>
@@ -547,8 +565,8 @@ export function SettingsLogbookTab({
                 <Help k="settings.b4.matchMode.hint" />
               </SettingsField>
             </div>
-          </fieldset>
-          <fieldset className="settings-section" id="settings-lotw-users" {...fold('lotw-users')}>
+          </SettingsSection>
+          <SettingsSection id="lotw-users" {...fold('lotw-users')}>
             <legend>{t('settings.lotwUsers.legend')}</legend>
             <SettingsField as="div">
               <div className="lotw-users-row">
@@ -614,9 +632,9 @@ export function SettingsLogbookTab({
               />
               <Help k="settings.lotwUsers.maxAge.hint" />
             </SettingsField>
-          </fieldset>
+          </SettingsSection>
 
-          <fieldset className="settings-section" id="settings-callsign-state" {...fold('callsign-state')}>
+          <SettingsSection id="callsign-state" {...fold('callsign-state')}>
             <legend>{t('settings.callsignState.legend')}</legend>
             <SettingsField as="div">
               <div className="lotw-users-row">
@@ -663,9 +681,9 @@ export function SettingsLogbookTab({
               </div>
               <Help k="settings.callsignState.hint" />
             </SettingsField>
-          </fieldset>
+          </SettingsSection>
 
-          <fieldset className="settings-section" id="settings-country-file" {...fold('country-file')}>
+          <SettingsSection id="country-file" {...fold('country-file')}>
             <legend>{t('settings.countryFile.legend')}</legend>
             <SettingsField as="div">
               <div className="lotw-users-row">
@@ -733,12 +751,12 @@ export function SettingsLogbookTab({
                 )}
               <Help k="settings.countryFile.hint" />
             </SettingsField>
-          </fieldset>
+          </SettingsSection>
           {/* The IOTA island-group list: IOTA Ltd's, downloaded only with the operator's yes. */}
-          <fieldset className="settings-section" id="settings-iota-list">
+          <SettingsSection id="iota-list">
             <legend>{t('settings.iotaList.legend')}</legend>
             <IotaListSettings />
-          </fieldset>
+          </SettingsSection>
           </>
     </>
   )

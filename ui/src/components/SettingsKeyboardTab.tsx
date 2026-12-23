@@ -4,6 +4,7 @@
 // forgotten on leaving the tab. Unsaved text, a running test or scan, timers and the form itself live in
 // SettingsPanel and come in as props.
 import type { Settings } from '../types'
+import { SettingsSection } from './SettingsSection'
 import { t } from '../i18n'
 import { T } from '../i18n/T'
 import {
@@ -67,7 +68,7 @@ export function SettingsKeyboardTab({
   return (
     <>
           {/* ---- RTTY — keying backend + signal parameters (TX + RX demod both) ---- */}
-          <fieldset className="settings-section" id="settings-rtty" {...fold('rtty')} {...cards('rtty')}>
+          <SettingsSection id="rtty" {...fold('rtty')} {...cards('rtty')}>
             <legend>{t('settings.rtty.legend')}</legend>
             {/* The settings this section keeps outside its named groups: one card, not one per field. */}
             <div className="settings-cardrun">
@@ -290,12 +291,12 @@ export function SettingsKeyboardTab({
                 </span>
               </label>
             </div>
-          </fieldset>
+          </SettingsSection>
           {/* ---- PSK — receive-only this phase (Keyboard Modes Phase 1). ONE deliberate
                setting: the auto-arm opt-out. PSK31 must work with ZERO configuration —
                open the screen, click a trace, read the text — so everything else
                (netted frequency, AFC, squelch) is cockpit/decoder state, not schema. ---- */}
-          <fieldset className="settings-section" id="settings-psk" {...fold('psk')} {...cards('psk')}>
+          <SettingsSection id="psk" {...fold('psk')} {...cards('psk')}>
             <legend>{t('settings.psk.legend')}</legend>
             {/* The settings this section keeps outside its named groups: one card, not one per field. */}
             <div className="settings-cardrun">
@@ -339,7 +340,7 @@ export function SettingsKeyboardTab({
                 <Help k="settings.jtty.rxAutoArm.hint" />
               </SettingsField>
             </div>
-          </fieldset>
+          </SettingsSection>
     </>
   )
 }

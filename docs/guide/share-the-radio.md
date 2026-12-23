@@ -5,8 +5,7 @@ this computer use it **through Nexus**: they read and set the dial, and they key
 by asking Nexus for PTT, which Nexus checks first (section 3). This page says what to set in
 each program, what works today and what does not yet.
 
-Nexus has two ways in for other programs, both under **Settings ▸ Radio ▸ Transmit limits &
-sharing**:
+Nexus has two ways in for other programs, both under **Settings ▸ Other programs**:
 
 - **Share this radio with other programs** speaks Hamlib's network rig protocol (Hamlib NET
   rigctl), which nearly every ham program that uses Hamlib can talk to. It is **on by
@@ -94,7 +93,7 @@ own FT8/FT4 run does not wait for one, because the radio does not say when a mes
 
 **Stop TX, Esc and TX Off end a program's key**, and so does the program dropping its
 connection while keyed. Each refusal is written once to the connection log (**Settings ▸
-Services ▸ Connections**, the **CAT broker** lane) with its reason.
+Uploads and lookups ▸ Connections**, the **CAT broker** lane) with its reason.
 
 ## 4. Roads around Nexus: no Nexus transmit guards
 

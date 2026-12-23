@@ -816,7 +816,7 @@ export function NeededPanel({
                     <button
                       type="button"
                       className="settings-linkbtn"
-                      onClick={() => onOpenSettings('integrations-feeds')}
+                      onClick={() => onOpenSettings('spot-sources')}
                     />
                   ),
                 }}

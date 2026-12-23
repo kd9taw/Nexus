@@ -147,7 +147,7 @@ beforeEach(() => {
   api.get('getSerialPortsDetailed').mockImplementation(() => Promise.resolve([]))
   api.get('getBandPlan').mockImplementation(() => Promise.resolve([]))
   api.get('getAudioDevices').mockImplementation(() => Promise.resolve({ input: [], output: [] }))
-  api.get('getCredentialsStatus').mockImplementation(() => Promise.resolve({}))
+  api.get('getCredentialsStatus').mockImplementation(() => Promise.resolve([]))
   api.get('detectRigs').mockImplementation(() => Promise.resolve([]))
   api.get('appVersion').mockImplementation(() => Promise.resolve('0.17.12'))
   api.get('getSettings').mockImplementation(() => Promise.resolve(twoRadioSettings()))
@@ -173,8 +173,8 @@ describe('sharing the rig over Hamlib NET rigctl', () => {
    *  elements (the port is interpolated, and the hint nests <strong>/<em>/<code>), so a
    *  whole-string text query cannot see either. */
   async function shareRow(container: HTMLElement) {
-    // The panel is tabbed; the rig fieldset renders only under Radio.
-    fireEvent.click(await screen.findByRole('tab', { name: 'Radio' }))
+    // The panel is tabbed; the rig fieldset renders only under Other programs.
+    fireEvent.click(await screen.findByRole('tab', { name: 'Other programs' }))
     await waitFor(() => {
       expect(container.querySelector('.rig-share-addr')).toBeTruthy()
     })
@@ -204,8 +204,9 @@ describe('sharing the rig over Hamlib NET rigctl', () => {
     // address, and sending them radio 1's would have another program controlling the WRONG
     // radio. The direct line carries the edited radio's port.
     const { container } = renderPanel()
-    await shareRow(container)
+    fireEvent.click(await screen.findByRole('tab', { name: 'Radio' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Edit' }))
+    await shareRow(container)
     await waitFor(() => {
       expect(container.querySelector('.rig-share-direct')!.textContent).toBe('127.0.0.1:4534')
     })

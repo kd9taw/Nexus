@@ -4,6 +4,7 @@
 // forgotten on leaving the tab. Unsaved text, a running test or scan, timers and the form itself live in
 // SettingsPanel and come in as props.
 import type { Settings } from '../types'
+import { SettingsSection } from './SettingsSection'
 import { popupCornerOf } from '../features/popupCorner'
 import { SOUND_IDS, SOUND_TONES, SOUND_VOLUME_MAX_PCT, soundToneOf, soundVolumePctOf } from '../alerts'
 import type { SoundId, SoundTone } from '../alerts'
@@ -78,7 +79,7 @@ export function SettingsPounce({
               and alert panels this section configures, so the wording matches on both sides.
               The <select> VALUES are persisted tokens and stay here. The rest of this file is
               NOT migrated — see the guard's scope note. */}
-          <fieldset className="settings-section" id="settings-pounce" {...fold('pounce')}>
+          <SettingsSection id="pounce" {...fold('pounce')}>
             <legend>{t('settings.pounce.legend')}</legend>
             <Help k="settings.pounce.note" tags={{ em: <em /> }} note />
             <label className="settings-field">
@@ -94,7 +95,7 @@ export function SettingsPounce({
                 <option value="atnoZoneOrState">{t('settings.pounce.threshold.atnoZoneOrState')}</option>
               </select>
             </label>
-          </fieldset>
+          </SettingsSection>
 
           </>
     </>
@@ -172,7 +173,7 @@ export function SettingsAlerts({
           {/* MIGRATED to the string catalog — see the note on the Pounce section above. The
               band-scope <option> VALUES are persisted tokens; the four labels are one shared
               vocabulary because the same four choices mean the same thing on all three. */}
-          <fieldset className="settings-section" id="settings-alerts" {...fold('alerts')}>
+          <SettingsSection id="alerts" {...fold('alerts')}>
             <legend>{t('settings.alerts.legend')}</legend>
             <div className="settings-grid">
               {/* #391: the corner's pop-ups. ON unless the file says false, so an old settings
@@ -523,13 +524,13 @@ export function SettingsAlerts({
               <span className="settings-label">{t('settings.alerts.watchlist.label')}</span>
               <WatchlistPanel />
             </div>
-          </fieldset>
+          </SettingsSection>
 
           {/* #637: how the alert sounds and the cues play, in one place: the volume of them all,
               whether each alert beeps with its pop-up, and a tone per sound. Whether a sound is on
               at all stays with its own switch, in Alerts above and in Accessibility. Every control
               reads a settings file without its key as the sounds always were (`setAlertSounds`). */}
-          <fieldset className="settings-section" id="settings-alert-sounds" {...fold('alert-sounds')}>
+          <SettingsSection id="alert-sounds" {...fold('alert-sounds')}>
             <legend>{t('settings.sounds.legend')}</legend>
             <Help k="settings.sounds.note" note />
             <SoundsOffNote />
@@ -595,8 +596,76 @@ export function SettingsAlerts({
                   </div>
                 )
               })}
+              <SettingsField as="div">
+                <label className="settings-toggle">
+                  <span className="settings-label">
+                    {t('settings.accessibility.txRxEarcon.label')}
+                  </span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={form.soundTxState ?? false}
+                    className={`toggle${form.soundTxState ? ' on' : ''}`}
+                    onClick={() => updateBool('soundTxState', !form.soundTxState)}
+                  >
+                    <span className="toggle-knob" />
+                  </button>
+                </label>
+                <Help k="settings.accessibility.txRxEarcon.hint" />
+              </SettingsField>
+              <SettingsField as="div">
+                <label className="settings-toggle">
+                  <span className="settings-label">
+                    {t('settings.accessibility.decodeTick.label')}
+                  </span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={form.soundDecodeTick ?? false}
+                    className={`toggle${form.soundDecodeTick ? ' on' : ''}`}
+                    onClick={() => updateBool('soundDecodeTick', !form.soundDecodeTick)}
+                  >
+                    <span className="toggle-knob" />
+                  </button>
+                </label>
+                <Help k="settings.accessibility.decodeTick.hint" />
+              </SettingsField>
+              <SettingsField as="div">
+                <label className="settings-toggle">
+                  <span className="settings-label">
+                    {t('settings.accessibility.cwTurnSound.label')}
+                  </span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={form.soundCwTurn ?? false}
+                    className={`toggle${form.soundCwTurn ? ' on' : ''}`}
+                    onClick={() => updateBool('soundCwTurn', !form.soundCwTurn)}
+                  >
+                    <span className="toggle-knob" />
+                  </button>
+                </label>
+                <Help k="settings.accessibility.cwTurnSound.hint" />
+              </SettingsField>
+              <SettingsField as="div">
+                <label className="settings-toggle">
+                  <span className="settings-label">
+                    {t('settings.accessibility.logPromptSound.label')}
+                  </span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={form.soundLogPrompt ?? false}
+                    className={`toggle${form.soundLogPrompt ? ' on' : ''}`}
+                    onClick={() => updateBool('soundLogPrompt', !form.soundLogPrompt)}
+                  >
+                    <span className="toggle-knob" />
+                  </button>
+                </label>
+                <Help k="settings.accessibility.logPromptSound.hint" />
+              </SettingsField>
             </div>
-          </fieldset>
+          </SettingsSection>
           </>
     </>
   )

@@ -2273,7 +2273,7 @@ describe('NOTHING PARKED COVERS STOP TX: the bottom surface squeezes into the ro
   })
 })
 
-describe('Settings ▸ Services ▸ Confirmations: the LoTW Sync buttons stay inside their column (#532)', () => {
+describe('Settings ▸ Uploads and lookups ▸ Confirmations: the LoTW Sync buttons stay inside their column (#532)', () => {
   // The two buttons ("Download confirmations", "Download everything again") shared a flex row that
   // could not wrap, each at its full text width. In a column narrower than the pair the row ran out
   // of its grid track and over the Station Location field beside it — width-driven, worse in a

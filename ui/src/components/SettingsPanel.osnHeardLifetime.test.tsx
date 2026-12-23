@@ -172,7 +172,7 @@ describe('the decodes answer does not outlive the form', () => {
   const osnSwitch = (name: string) => screen.getByRole('switch', { name })
   const heard = () => osnSwitch('Share what my radio decodes')
   const toApp = async () => {
-    fireEvent.click(screen.getByRole('tab', { name: 'App' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Spots and alerts' }))
     await screen.findByRole('switch', { name: 'Show scores' })
   }
   const openApp = async (osn: Settings['osn']) => {
@@ -202,9 +202,12 @@ describe('the decodes answer does not outlive the form', () => {
       return Promise.resolve({ settings: station })
     })
     const before = api.get('getSettings').mock.calls.length
+    fireEvent.click(screen.getByRole('tab', { name: 'Nexus itself' }))
+    await waitFor(() => expect(document.querySelector('input[type="file"][accept*="json"]')).not.toBeNull())
     const input = document.querySelector('input[type="file"][accept*="json"]') as HTMLInputElement
     const file = new File(['{}'], 'b.json', { type: 'application/json' })
     fireEvent.change(input, { target: { files: [file] } })
+    await toApp()
     await reloadedTo(before, !!osn?.sendHeard && !!osn?.takePart)
   }
   const reset = async () => {
@@ -213,8 +216,10 @@ describe('the decodes answer does not outlive the form', () => {
       return Promise.resolve({})
     })
     const before = api.get('getSettings').mock.calls.length
-    fireEvent.click(screen.getByRole('button', { name: 'Reset all settings…' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Nexus itself' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Reset all settings…' }))
     await waitFor(() => expect(api.get('getSettings').mock.calls.length).toBeGreaterThan(before))
+    await toApp()
     await waitFor(() => expect(screen.queryByRole('switch', { name: 'Share what my radio decodes' })).toBeNull())
   }
 

@@ -100,7 +100,7 @@ beforeEach(() => {
 })
 afterEach(cleanup)
 
-const openContesting = async () => fireEvent.click(await screen.findByRole('tab', { name: 'Contesting' }))
+const openContesting = async () => fireEvent.click(await screen.findByRole('tab', { name: 'Contests' }))
 /** The Power sent box, or null when the tab does not show it. */
 const powerSent = () =>
   ([...document.querySelectorAll('.settings-label')]

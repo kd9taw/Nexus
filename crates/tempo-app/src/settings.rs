@@ -286,7 +286,7 @@ pub const MAIN_SUB_SAT_RIGS: [u32; 4] = [3081, 3044, 3068, 3090];
 /// were down at once — ve7cc accepted TCP and never sent a login prompt, wa9pie refused — and
 /// every default-config install had no phone source at all; that is the whole reason the list
 /// grew. The migration recognises exactly that shipped pair and appends the rest; the operator
-/// edits the list in Settings ▸ Services ▸ Integrations & Feeds ▸ Spot Sources.
+/// edits the list in Settings ▸ Spots and alerts.
 ///
 /// ⚠️ **"Accepts TCP" is not "is a working node", and this comment previously got that wrong.**
 /// It claimed ve7cc "was answering again by 2026-09-17" on the strength of a connect check,
@@ -4030,7 +4030,7 @@ pub struct Settings {
     /// "remove the grid alerts for HF bands by default"). It shipped as "all", which made
     /// the rare tier the one grid alert still firing on HF — and on HF nearly every decode
     /// is an unworked grid, so even the rare subset reads as chatter. Grid awards are
-    /// VHF-centric; an HF grid-chaser opts in from Settings ▸ Spots & Alerts.
+    /// VHF-centric; an HF grid-chaser opts in from Settings ▸ Spots and alerts.
     #[serde(default = "default_alert_grid_bands")]
     pub alert_rare_grid_bands: String,
     /// Mouse-wheel tuning sensitivity multiplier (1.0 = stock). <1 = less sensitive
@@ -4141,7 +4141,7 @@ pub struct Settings {
     /// RETIRED (operator 2026-09-24, "One list"): the old "Wanted watch list" (W1.5) — exact
     /// calls or trailing-`*` prefixes (`"VP8*"`, `"3Y0J"`) that put a heard station at the top of
     /// the Needed board. It has had no editor since 2026-07-10, when the watch list
-    /// (Settings ▸ Spots & Alerts, kept by the UI in ui-state.json) replaced it, and NOTHING reads
+    /// (Settings ▸ Spots and alerts, kept by the UI in ui-state.json) replaced it, and NOTHING reads
     /// it now: the desktop's first launch adds its entries to the watch list
     /// (`ui/src/features/watchlistFold.ts`) and then empties it through its one writer,
     /// [`crate::engine::Engine::retire_wanted_calls`]. No form save can write it back
@@ -7119,14 +7119,14 @@ impl AddressClash {
                 format!(
                     "TCP port {port} is {q}'s Network Address ({addr}), and {a}'s rigctld TCP Port \
                      is {port} too: {q} and {a} could each read and command the other's radio. \
-                     Give {a} a different rigctld TCP Port (Settings ▸ Radio ▸ Advanced)."
+                     Give {a} a different rigctld TCP Port (Settings ▸ Other programs)."
                 )
             }
             PortHolder::Broker => format!(
                 "TCP port {port} is {q}'s Network Address ({addr}), and Share this radio with other \
                  programs is on {port} too: {q} would read and command Nexus itself instead of its \
-                 own radio. Change the Share this radio port (Settings ▸ Radio ▸ Transmit limits & \
-                 sharing)."
+                 own radio. Change the Share this radio port (Settings ▸ Other programs ▸ Programs that use this radio \
+                 (rigctld))."
             ),
         }
     }
@@ -21584,7 +21584,7 @@ mod tests {
             format!(
                 "TCP port 4533 is IC-9700's Network Address ({addr}), and FTDX10's rigctld TCP \
                  Port is 4533 too: IC-9700 and FTDX10 could each read and command the other's \
-                 radio. Give FTDX10 a different rigctld TCP Port (Settings ▸ Radio ▸ Advanced)."
+                 radio. Give FTDX10 a different rigctld TCP Port (Settings ▸ Other programs)."
             )
         };
         assert_eq!(
@@ -21600,7 +21600,7 @@ mod tests {
                         "TCP port 4532 is IC-9700's Network Address (127.0.0.1:4532), and \
                          Share this radio with other programs is on 4532 too: IC-9700 would \
                          read and command Nexus itself instead of its own radio. Change the \
-                         Share this radio port (Settings ▸ Radio ▸ Transmit limits & sharing)."
+                         Share this radio port (Settings ▸ Other programs ▸ Programs that use this radio (rigctld))."
                             .into()
                     )
                 ),
@@ -21733,13 +21733,13 @@ mod tests {
             format!(
                 "TCP port 4533 is IC-9700's Network Address ({addr}), and FTDX10's rigctld TCP \
                  Port is 4533 too: IC-9700 and FTDX10 could each read and command the other's \
-                 radio. Give FTDX10 a different rigctld TCP Port (Settings ▸ Radio ▸ Advanced)."
+                 radio. Give FTDX10 a different rigctld TCP Port (Settings ▸ Other programs)."
             )
         };
         let broker = "TCP port 4532 is IC-9700's Network Address (127.0.0.1:4532), and Share this \
                       radio with other programs is on 4532 too: IC-9700 would read and command \
                       Nexus itself instead of its own radio. Change the Share this radio port \
-                      (Settings ▸ Radio ▸ Transmit limits & sharing)."
+                      (Settings ▸ Other programs ▸ Programs that use this radio (rigctld))."
             .to_string();
         assert_eq!(
             said,

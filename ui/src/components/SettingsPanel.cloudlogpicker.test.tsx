@@ -107,7 +107,7 @@ afterEach(() => {
 
 async function openLogging() {
   renderPanel()
-  fireEvent.click(await screen.findByRole('tab', { name: 'Services' }))
+  fireEvent.click(await screen.findByRole('tab', { name: 'Uploads and lookups' }))
   await openService('Cloudlog / Wavelog')
 }
 

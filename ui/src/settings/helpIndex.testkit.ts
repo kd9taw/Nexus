@@ -16,7 +16,7 @@ const DRAWN_IN: Record<string, string> = {
   'Js8FrequencySettings.tsx': 'js8',
   'Js8ListsSettings.tsx': 'js8',
   'Js8PaneStyleSettings.tsx': 'js8',
-  'SettingsClusterNodes.tsx': 'integrations-feeds',
+  'SettingsClusterNodes.tsx': 'spot-sources',
   'SettingsColours.tsx': 'colours',
   'SettingsDateFormat.tsx': 'workspace',
   'SettingsHighlights.tsx': 'highlighting',
@@ -26,7 +26,7 @@ const DRAWN_IN: Record<string, string> = {
   // Above the Radio page's first section, beside its health read-out.
   'SettingsPanel.tsx': 'radios',
   'SharedLogSettings.tsx': 'shared-log',
-  'TciServerSettings.tsx': 'transmit-limits',
+  'TciServerSettings.tsx': 'tci-share',
 }
 
 /** Help whose key is chosen while drawing (`k={hint}`), and the keys it can be, by file. */
@@ -100,7 +100,7 @@ export function scanHelp(): ScannedHelp[] {
         const tag = el.tagName.getText()
         const id = literal(el, 'id')
         if (tag === 'SettingsGroup' && id) here = id
-        else if (tag === 'fieldset' && id?.startsWith('settings-')) here = id.slice('settings-'.length)
+        else if (tag === 'SettingsSection' && id) here = id
         if (tag === 'ServiceLine') here = literal(el, 'target') ?? here
         if (tag === 'SettingsField') {
           named = /className="settings-label">\s*\{t\('([^']+)'\)\}/.exec(node.getText())?.[1]

@@ -9,7 +9,7 @@ without a paddle, and without copying by ear if you'd rather not.
 
 CW ships enabled — the wizard turns everything on; there is no mode picker to
 miss it in. No goal profile enables it, though, so if you pick one in
-[Settings ▸ App ▸ Features](settings-reference.md#features), switch CW
+[Settings ▸ Nexus itself ▸ Features](settings-reference.md#features), switch CW
 back on there — or take **Everything (expert)**, which includes it.
 
 CW is in the **Operate** area: click **Operate** in the top bar, then **CW** in the row
@@ -235,9 +235,9 @@ contact; your saved speed does not change.
 **When it shows.** Only with the AI decoder on and the Decode panel shown, and never in an
 unassisted contest entry (no CW decoder output shows there). To hide it for good, untick
 **Turn Cue** in ⊞ Panels. A screen reader hears "Your turn" and "Hold" once per over through the
-announcements in **Settings ▸ Appearance ▸ Accessibility & eyes-free** ("Not sure" and "No reply"
-only at the fullest setting). A sound is there too, off until you turn on **CW turn sound** in the
-same section: a short rising chirp, never while you transmit.
+announcements in **Settings ▸ Look ▸ Screen reader** ("Not sure" and "No reply"
+only at the fullest setting). There is a sound too, off until you turn on **CW turn sound** in
+**Settings ▸ Spots and alerts ▸ Alert sounds**: a short rising chirp, never while you transmit.
 
 **Timing.** The AI decoder's copy lands about a second after a letter is sent, so the cue comes about
 a second after the other station stops. That is in time for a ragchew or an answer to a CQ, tight
@@ -270,7 +270,7 @@ Eight F-key macros cover a normal ragchew, in the order you'd send them:
 
 Macros expand `{MYCALL}`, `{NAME}`, `{RST}`, and his-call tokens, and
 **599 is cut down to `5NN`** automatically. Set your operator name (for `{NAME}`) in
-[Settings ▸ Station](settings-reference.md#station).
+[Settings ▸ You](settings-reference.md#you).
 
 **To change a macro** from the CW screen, hover it (or tab to it) and click **✎**,
 right-click it, or press **Ctrl+Shift** with its F-key (**Ctrl+Shift+F3** for F3,
@@ -343,7 +343,7 @@ working K9AAA as 3A WI, `F2` sends `K9AAA 3A WI` and `F6` sends `TU 3A WI`.
 
 #### The contest set
 
-Active in any other contest you pick on the Contesting tab whose exchange has a signal report:
+Active in any other contest you pick on the Contests tab whose exchange has a signal report:
 the QSO parties, CQ WW and CQ WPX. It calls `CQ TEST`: Field Day's `CQ FD` belongs to Field Day,
 and keying it in the Illinois QSO Party or CQ WW CW calls for somebody else's event. `{EXCH}` is
 that contest's own exchange without the signal report (your zone in CQ WW CW, your county in a
@@ -496,7 +496,7 @@ for your first over. The log line pre-fills **599**.
 
 The licence-class gate blocks keying outside your segment — including the
 Technician CW-only segments on 80/40/15 m. Set your class in
-[Settings ▸ Station](settings-reference.md#station).
+[Settings ▸ You](settings-reference.md#you).
 
 ## Related guides
 

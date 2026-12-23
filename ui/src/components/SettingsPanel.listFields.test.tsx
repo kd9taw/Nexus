@@ -123,7 +123,7 @@ const FIELDS: Field[] = [
 ]
 const byName = (name: string) => FIELDS.find((f) => f.name === name)!
 /** The Settings tab each fieldset is on. */
-const TAB_OF: Record<string, string> = { 'settings-aprs': 'APRS', 'settings-js8': 'JS8', 'settings-quick-reply-macros': 'FT8 / FT4' }
+const TAB_OF: Record<string, string> = { 'settings-aprs': 'APRS', 'settings-js8': 'JS8', 'settings-quick-reply-macros': 'FT8 and FT4' }
 
 /** The text box a field's label names, inside that field's own fieldset. */
 function box(f: Field): HTMLInputElement {
@@ -242,7 +242,7 @@ describe('#370 leaving the box shows the list as it was read', () => {
     typeInto(groups, 'ares,skcc')
     fireEvent.blur(groups)
     expect(groups.value).toBe('@ARES, @SKCC')
-    fireEvent.click(screen.getByRole('tab', { name: 'FT8 / FT4' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'FT8 and FT4' }))
     await waitFor(() => expect(document.getElementById('settings-quick-reply-macros')).not.toBeNull())
     const chat = box(byName('the Chat chips'))
     chat.focus()

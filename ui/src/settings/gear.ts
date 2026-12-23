@@ -53,26 +53,32 @@ export function settingsHomeFor(view: View, tier: Tier): string | null {
   return VIEW_HOME[view] ?? null
 }
 
-/** The gear's name and tooltip: the tab it opens ("FT8 / FT4 settings"), or "Settings". */
+/** The gear's name and tooltip: the tab it opens ("FT8 and FT4 settings"), or "Settings". */
 export function gearLabel(section: string | null): string {
   const tab = section ? SETTINGS_TABS.find((x) => x.id === resolveTarget(section)?.tab) : undefined
   if (!tab) return t('shell.gear.plain')
   return t('shell.gear.tab', { tab: TAB_NAME[tab.id]?.() ?? tab.label })
 }
 
-/** The tabs whose names are translated, as the Settings panel draws them; a mode tab's name (FT8 /
- *  FT4, JS8, Phone…) is the same word in every language and comes from the registry. */
+/** The tabs whose names are translated, as the Settings panel draws them; a mode tab's name (JS8,
+ *  Phone…) is the same word in every language and comes from the registry. */
 const TAB_NAME: Partial<Record<SettingsTabId, () => string>> = {
   station: () => t('settings.tabs.station'),
-  remote: () => t('settings.tabs.remote'),
+  sound: () => t('settings.tabs.sound'),
   radio: () => t('settings.tabs.radio'),
-  satellites: () => t('settings.tabs.satellites'),
-  weaksignal: () => t('settings.tabs.weaksignal'),
+  power: () => t('settings.tabs.power'),
+  antenna: () => t('settings.tabs.antenna'),
+  ft: () => t('settings.tabs.ft'),
   keyboard: () => t('settings.tabs.keyboard'),
-  spots: () => t('settings.tabs.spots'),
-  logbook: () => t('settings.tabs.logbook'),
-  services: () => t('settings.tabs.services'),
+  weaksignal: () => t('settings.tabs.weaksignal'),
+  satellites: () => t('settings.tabs.satellites'),
   contesting: () => t('settings.tabs.contesting'),
+  logbook: () => t('settings.tabs.logbook'),
+  uploads: () => t('settings.tabs.uploads'),
+  spots: () => t('settings.tabs.spots'),
+  programs: () => t('settings.tabs.programs'),
+  remote: () => t('settings.tabs.remote'),
   appearance: () => t('settings.tabs.appearance'),
+  maps: () => t('settings.tabs.maps'),
   app: () => t('settings.tabs.app'),
 }

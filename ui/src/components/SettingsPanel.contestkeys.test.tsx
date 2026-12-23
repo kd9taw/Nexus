@@ -124,7 +124,7 @@ beforeEach(() => {
 })
 afterEach(cleanup)
 
-const openContesting = async () => fireEvent.click(await screen.findByRole('tab', { name: 'Contesting' }))
+const openContesting = async () => fireEvent.click(await screen.findByRole('tab', { name: 'Contests' }))
 const save = async () => {
   fireEvent.click(await screen.findByRole('button', { name: /^Save$/i }))
   await waitFor(() => expect(api.get('setSettings')).toHaveBeenCalled())

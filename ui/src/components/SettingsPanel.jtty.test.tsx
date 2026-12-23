@@ -83,7 +83,7 @@ async function openPsk(): Promise<HTMLFieldSetElement> {
       features={features}
     />,
   )
-  fireEvent.click(await screen.findByRole('tab', { name: 'Keyboard modes' }))
+  fireEvent.click(await screen.findByRole('tab', { name: 'RTTY and PSK' }))
   await screen.findByText('Start receiving when JTTY opens')
   const fs = document.getElementById('settings-psk')
   expect(fs, 'no <fieldset id="settings-psk">').not.toBeNull()

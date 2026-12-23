@@ -49,7 +49,7 @@
 //      its pictures at the floor in English (the top and the end of its scroll), and the step's alone at the floor.
 //   (No check here holds anything about Stop TX under these dialogs: a dialog covers what is under it, Stop TX
 //      included, and nothing is drawn through it — the operator's ruling.)
-//   4. SETTINGS FOLDED: reopened (as a station reloads), Settings ▸ Appearance shows the fold note with
+//   4. SETTINGS FOLDED: reopened (as a station reloads), Settings ▸ Look shows the fold note with
 //      Show all reachable and its sections folded to their headings; Show all opens them.
 // THE CONTROL, run at every size: the same pages with a 2400 px unbreakable line planted in an About-you
 // answer and in the walk's list. The probe must see both overflow; if it does not, the check cannot fail
@@ -594,13 +594,13 @@ async function run(size, control) {
       await evaluate(OSN_CONTINUE)
     }
     const osnSaved = await until(`(() => { const s = window.__probeOsn(); return s.length && !document.querySelector('.ui-dialog.shell-welcome') ? JSON.stringify(s) : null })()`, 20)
-    // A station reopening: the answer is stored, the wizard seen. Settings, Appearance tab.
+    // A station reopening: the answer is stored, the wizard seen. Settings, the Look page.
     await call('Page.navigate', { url: `${origin}/#operate` })
     await until(`document.querySelector('.app') != null && !document.querySelector('.app.loading')`, 100)
     await sleep(500)
     const navd = await evaluate(`(() => { const b = [...document.querySelectorAll('button, a')].find((x) => [x.getAttribute('aria-label'), x.title, x.textContent].some((v) => (v ?? '').trim() === 'Settings')); b?.click(); return !!b })()`)
     await until(`!!document.querySelector('.settings-tabs')`, 100)
-    await evaluate(`(() => { const b = [...document.querySelectorAll('.settings-tab')].find((x) => x.textContent.trim() === 'Appearance'); b?.click(); return !!b })()`)
+    await evaluate(`(() => { const b = [...document.querySelectorAll('.settings-tab')].find((x) => x.textContent.trim() === 'Look'); b?.click(); return !!b })()`)
     const fold = await until(FOLD, 60)
     const foldWhy = fold ? null : await evaluate(`({ navd: ${navd}, hash: location.hash, tabs: [...document.querySelectorAll('.settings-tab')].map((t) => t.textContent.trim()), active: document.querySelector('.settings-tab.active')?.textContent, level: document.querySelector('select[aria-label="Your experience"]')?.value ?? null, stored: localStorage.getItem('probe.level'), dialogs: document.querySelectorAll('.ui-dialog').length, sections: document.querySelectorAll('.settings-section').length })`)
     let opened = null
@@ -757,7 +757,7 @@ try {
     else {
       red.push(...welcomeFaults(r.welcome))
       if (!r.chose) red.push('Choose a theme did not land on the theme gallery in Settings')
-      else if (r.chose.cards < 14 || r.chose.tab !== 'Appearance' || r.chose.seen !== '111') red.push(`after Choose a theme: ${JSON.stringify(r.chose)}`)
+      else if (r.chose.cards < 14 || r.chose.tab !== 'Look' || r.chose.seen !== '111') red.push(`after Choose a theme: ${JSON.stringify(r.chose)}`)
       if (r.welcomeAgain) red.push(`${r.welcomeAgain} dialog(s) on the next launch: the welcome, or one it replaced, came back`)
     }
     if (!r.finish?.finish) red.push('Finish is not reachable')
@@ -772,11 +772,11 @@ try {
     if (r.osnBefore !== '[]') red.push(`something was saved for the step before its Continue: ${r.osnBefore}`)
     if (r.osnSaved !== JSON.stringify([{ takePart: true, showScores: true, consented: true, figures: true, sendHeard: true }])) red.push(`the step's Continue with the box ticked saved ${r.osnSaved}`)
     if (r.osnAgain) red.push('the step led the welcome again after it was answered')
-    if (!r.fold) red.push('Settings ▸ Appearance showed no fold note')
+    if (!r.fold) red.push('Settings ▸ Look showed no fold note')
     else {
-      if (r.fold.tab !== 'Appearance') red.push(`the ${r.fold.tab} tab, not Appearance`)
+      if (r.fold.tab !== 'Look') red.push(`the ${r.fold.tab} tab, not Look`)
       if (!r.fold.note || !r.fold.showAll) red.push('the fold note or Show all is not reachable')
-      if (r.fold.folded.length < 3) red.push(`${r.fold.folded.length} sections folded on Appearance`)
+      if (r.fold.folded.length < 3) red.push(`${r.fold.folded.length} sections folded on Look`)
       for (const [id, h, legend] of r.fold.folded) {
         if (h > 80) red.push(`${id} is ${h} px tall while folded`)
         if (!legend && h > 0) { /* off screen below: reach() needs it scrolled, which it does */ }
@@ -912,7 +912,7 @@ try {
       code = code || 1
     }
   }
-  if (code === 0) console.log(`firstrun-probe: PASS — About you with its three answers and Next on screen, Look and feel with every card pressable, every picture painting its own theme on a dark page and a light one and a pick repainting the dialog, Finish writes the answer, the guide then the walk with its four lines and Got it on screen, Settings ▸ Appearance folded with Show all reachable and opening it, the Open Spotting Network step alone after the walk and as the welcome's first page (in every language and over Simple), unticked as it opens, the keyboard on its box, ticked and Continued saving both settings on with the consent and nothing before it, the band figures page and the decodes page each alone at the largest text size with every line readable in every language and its box and Continue on screen, the welcome screen once, as one dialog, with the keyboard on Start operating, the UI scale line and Keep, every group and row, every button reachable, the foot in view through the scroll and Choose a theme landing on the gallery, nothing sideways, at ${SIZES.map((s) => s.name).join(', ')}, at ${FLOOR.name} in ${LOCALES.join(', ')}, and over Simple FT and Simple's Settings at ${BELOW_FLOOR.name} and ${FLOOR.name}; each control caught`)
+  if (code === 0) console.log(`firstrun-probe: PASS — About you with its three answers and Next on screen, Look and feel with every card pressable, every picture painting its own theme on a dark page and a light one and a pick repainting the dialog, Finish writes the answer, the guide then the walk with its four lines and Got it on screen, Settings ▸ Look folded with Show all reachable and opening it, the Open Spotting Network step alone after the walk and as the welcome's first page (in every language and over Simple), unticked as it opens, the keyboard on its box, ticked and Continued saving both settings on with the consent and nothing before it, the band figures page and the decodes page each alone at the largest text size with every line readable in every language and its box and Continue on screen, the welcome screen once, as one dialog, with the keyboard on Start operating, the UI scale line and Keep, every group and row, every button reachable, the foot in view through the scroll and Choose a theme landing on the gallery, nothing sideways, at ${SIZES.map((s) => s.name).join(', ')}, at ${FLOOR.name} in ${LOCALES.join(', ')}, and over Simple FT and Simple's Settings at ${BELOW_FLOOR.name} and ${FLOOR.name}; each control caught`)
   process.exitCode = code
 } finally {
   await browser.stop()

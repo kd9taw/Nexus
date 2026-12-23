@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// "Share by TCI" in the Settings panel: it sits in Transmit limits & sharing, right after "Share
+// "Share by TCI" in the Settings panel: it sits in Other programs, right after "Share
 // this radio with other programs"; a Save carries the server's settings; the address is the one
 // the station reports; Disconnect asks the station to close that program; and a Save that would
 // put the CAT broker and the TCI server on one port is refused, naming the port, while a station
@@ -78,7 +78,7 @@ afterEach(cleanup)
 async function openSharing(radio?: Partial<RadioStatus>): Promise<HTMLElement> {
   render(
     <SettingsPanel
-      target="transmit-limits"
+      target="tci-share"
       activeRadioId={0}
       radio={radio as RadioStatus | undefined}
       scale={1 as never}
@@ -93,7 +93,7 @@ async function openSharing(radio?: Partial<RadioStatus>): Promise<HTMLElement> {
     />,
   )
   await screen.findByRole('switch', { name: EN['settings.transmit.tciServer.label'] })
-  return document.querySelector('#settings-transmit-limits') as HTMLElement
+  return document.querySelector('#settings-tci-share') as HTMLElement
 }
 
 const shareByTci = () => screen.getByRole('switch', { name: EN['settings.transmit.tciServer.label'] })
@@ -114,15 +114,13 @@ const serving = (over: Partial<TciServerStatus> = {}): TciServerStatus => ({
 })
 
 describe('Share by TCI in Settings', () => {
-  it('sits in Transmit limits & sharing, right after Share this radio with other programs', async () => {
+  it('sits in Other programs, right after Share this radio with other programs', async () => {
     const section = await openSharing()
-    const labels = [...section.querySelectorAll('.settings-label')].map((n) => n.textContent)
-    const broker = labels.indexOf(EN['settings.transmit.share.label'])
-    expect(broker, 'CONTROL: the CAT broker is in the section').toBeGreaterThanOrEqual(0)
-    expect(labels.indexOf(EN['settings.transmit.tciServer.label'])).toBeGreaterThan(broker)
-    // Nothing else comes between the two blocks (the broker's own switch for programs' PTT aside).
-    const between = labels.slice(broker + 1, labels.indexOf(EN['settings.transmit.tciServer.label']))
-    expect(between).toEqual([EN['settings.transmit.foreignPtt.label']])
+    const broker = document.getElementById('settings-rig-sharing')!
+    expect([...broker.querySelectorAll('.settings-label')].map((n) => n.textContent)).toContain(EN['settings.transmit.share.label'])
+    // Nothing else comes between the two.
+    const onPage = [...document.querySelectorAll('.settings-section')]
+    expect(onPage.indexOf(section)).toBe(onPage.indexOf(broker) + 1)
     expect(section.contains(shareByTci())).toBe(true)
   })
 
@@ -131,8 +129,10 @@ describe('Share by TCI in Settings', () => {
     fireEvent.click(shareByTci())
     const port = screen.getByLabelText(EN['settings.transmit.tciServer.port.label'], { exact: false, selector: 'input' })
     fireEvent.change(port, { target: { value: '40010' } })
-    fireEvent.click(screen.getByRole('switch', { name: EN['settings.transmit.tciServer.tx.label'] }))
     fireEvent.click(screen.getByRole('switch', { name: EN['settings.transmit.tciServer.spots.label'] }))
+    // Its transmit switch stands with the other limits, on Power and safety.
+    fireEvent.click(screen.getByRole('tab', { name: 'Power and safety' }))
+    fireEvent.click(await screen.findByRole('switch', { name: EN['settings.transmit.tciServer.tx.label'] }))
     await clickSave()
     await waitFor(() => expect(api.get('setSettings')).toHaveBeenCalled())
     expect(saved()).toMatchObject({
@@ -186,7 +186,8 @@ describe('Share by TCI in Settings', () => {
     // other setting out.
     stored = { tciServer: true, tciServerPort: 4532 }
     await openSharing()
-    fireEvent.click(screen.getByRole('switch', { name: EN['settings.transmit.bandEdgeTones.label'] }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Power and safety' }))
+    fireEvent.click(await screen.findByRole('switch', { name: EN['settings.transmit.bandEdgeTones.label'] }))
     await clickSave()
     await waitFor(() => expect(api.get('setSettings')).toHaveBeenCalled())
     expect(screen.queryByText(t('settings.save.tciServerPortClash', { port: 4532 }))).toBeNull()
