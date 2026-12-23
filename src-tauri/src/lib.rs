@@ -4353,7 +4353,7 @@ mod roster_mirror_tests {
         let run = &src[src.find("\npub fn run() {").expect("run")..];
         let run = &run[..run.find("\n}\n").expect("the end of run")];
         let gate = run
-            .find("if profile_lock == ProfileLock::HeldElsewhere && active_profile().is_none() {")
+            .find("if profile_lock == ProfileLock::HeldElsewhere && own_logbook::one_program() {")
             .expect("the default profile's second launch is handled");
         let ask = &run[gate..];
         let ask = &ask[..ask.find("\n    }\n").expect("the end of the ask")];
@@ -5305,6 +5305,9 @@ fn validate_data_dir_target(
     if let Some(why) =
         data_folder_location::FolderLocation::of(&resolved, mounts).refusal(&resolved)
     {
+        return Err(why);
+    }
+    if let Some(why) = own_logbook::not_ours(&resolved) {
         return Err(why);
     }
     let probe = resolved.join(".nexus-write-probe");
@@ -60629,6 +60632,18 @@ pub fn run() {
         return;
     }
 
+    // ⛔ The log this launch would open is not one it may open: its profile keeps its own logbook
+    // and that cannot be opened, or the folder is another profile's own (`own_logbook`). It stops
+    // here, before any log is looked at, and never opens the station's log in its place.
+    let log_in_use = log_in_use();
+    if let Some(why) = &log_in_use.stop {
+        stop_the_launch(
+            "Nexus did not start, so that no contact goes into the wrong logbook.",
+            why,
+        );
+        return;
+    }
+
     // ⛔ A second launch while another window converts this data folder's logbook stands down
     // HERE, before it has done anything — no settings written, no feed logged in, no daemon
     // started. The other window's splash already says what is happening; without this, this
@@ -60647,7 +60662,7 @@ pub fn run() {
     // settings written, no Engine, no radio (`one_copy`). Unless that copy is on its way out (a
     // restart): then the lock comes free and this launch is the one that opens.
     // The same for a profile that keeps its own logbook.
-    if profile_lock == ProfileLock::HeldElsewhere && active_profile().is_none() {
+    if profile_lock == ProfileLock::HeldElsewhere && own_logbook::one_program() {
         match one_copy::ask_forward(&config_dir(), one_copy::PATIENCE, || {
             hold_profile_lock() == ProfileLock::Held
         }) {
@@ -60666,7 +60681,7 @@ pub fn run() {
             }
         }
     }
-    if profile_lock == ProfileLock::Held && active_profile().is_none() {
+    if profile_lock == ProfileLock::Held && own_logbook::answers_a_second_start() {
         if let Err(e) = one_copy::answer_requests(
             config_dir(),
             || {
@@ -60694,6 +60709,13 @@ pub fn run() {
              and this window sends no WSJT-X UDP",
             active_profile()
         );
+    }
+    if let Err(why) = own_logbook::prepare(&log_in_use) {
+        stop_the_launch(
+            "Nexus did not start, so that no contact goes into the wrong logbook.",
+            &why,
+        );
+        return;
     }
     // One radio, one window: every window's claims live in the BASE profile's folder, so any
     // window sees any other's (`tempo_app::radio_claim`). Before anything can claim or switch.
@@ -61613,6 +61635,7 @@ fn start_on_the_logbook(
         // A log that cannot be kept at all stops the launch here, before anything starts.
         let adopted = adopt_logbook(&mut eng, &logbook_path(), logbook_store);
         adopted?;
+        own_logbook::log_opened(&log_in_use())?;
         // Club-sync position identity: generated once (8 hex), persisted, and
         // never edited — QSO ids are (posid, seq), so a changed id would
         // re-push every contact as new.

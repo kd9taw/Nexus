@@ -25,8 +25,6 @@
 //! Nothing is copied or moved when the choice changes, and nothing is ever deleted: the log stays
 //! where it is, and turning the choice on again opens it again.
 
-#![allow(dead_code)] // the rules follow
-
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -205,11 +203,28 @@ fn same(a: &Path, b: &Path) -> bool {
 /// ⛔ While the profile keeps its own logbook, `folder` is its own also when the launch must stop:
 /// nothing that asks for the folder is ever told the station's.
 pub(crate) fn resolve(root: &Path, profile: Option<&str>, variable: Option<PathBuf>) -> LogInUse {
-    let _ = profile;
+    if let Some(name) = hand_named(profile) {
+        let dir = root.join(profile_dir_name(profile));
+        let own = |stop| LogInUse {
+            folder: dir.join(FOLDER),
+            own: Some(name.to_string()),
+            stop,
+        };
+        match read_choice(&dir) {
+            Ok(Some(choice)) if choice.on && variable.is_some() => {
+                return own(Some(BOTH.to_string()))
+            }
+            Ok(Some(choice)) if choice.on => return own(refusal(root, name, choice)),
+            Ok(_) => {}
+            Err(why) => return own(Some(why)),
+        }
+    }
+    let folder = station_folder(root, variable);
+    let stop = not_ours(&folder);
     LogInUse {
-        folder: station_folder(root, variable),
+        folder,
         own: None,
-        stop: None,
+        stop,
     }
 }
 
@@ -219,22 +234,86 @@ const BOTH: &str = "This profile keeps its own logbook, and NEXUS_DATA_DIR names
 
 /// Why the station's log may not be kept in `folder`: it is a profile's own logbook.
 pub(crate) fn not_ours(folder: &Path) -> Option<String> {
-    let _ = folder;
-    None
+    owner(folder).map(|name| {
+        let whose = match name.is_empty() {
+            true => "another profile".to_string(),
+            false => format!("the profile {name}"),
+        };
+        format!(
+            "{} holds the logbook of {whose}, and only that profile opens it. Choose another \
+             folder.",
+            folder.display()
+        )
+    })
 }
 
 /// Make the own logbook's folder ready for the log to be opened in: the folder, its owner's mark,
 /// and proof that it can be written. Nothing for the station's log.
 pub(crate) fn prepare(log: &LogInUse) -> Result<(), String> {
-    let _ = log;
+    let Some(profile) = &log.own else {
+        return Ok(());
+    };
+    let folder = &log.folder;
+    let said = |e: std::io::Error| {
+        format!(
+            "The logbook of the profile {profile} cannot be kept in {}: {e}",
+            folder.display()
+        )
+    };
+    std::fs::create_dir_all(folder).map_err(said)?;
+    if owner(folder).is_none() {
+        let mark = Mark {
+            profile: profile.clone(),
+        };
+        keep(&folder.join(MARK), &mark).map_err(said)?;
+    }
+    let probe = folder.join(".nexus-write-probe");
+    std::fs::write(&probe, b"nexus").map_err(said)?;
+    std::fs::remove_file(&probe).map_err(said)?;
+    tempo_core::applog::info(
+        "startup",
+        &format!(
+            "the profile {profile} keeps its own logbook: {}",
+            folder.display()
+        ),
+    );
     Ok(())
 }
 
 /// The own logbook is open: from now on it is there, and one that is not is missing. Before the
 /// first contact can be logged. Nothing for the station's log.
 pub(crate) fn log_opened(log: &LogInUse) -> Result<(), String> {
-    let _ = log;
-    Ok(())
+    let Some(profile) = &log.own else {
+        return Ok(());
+    };
+    let said = |e: std::io::Error| {
+        format!(
+            "The logbook of the profile {profile} cannot be kept in {}: {e}",
+            log.folder.display()
+        )
+    };
+    // A session that keeps its log in log.adi alone writes that with its first contact.
+    if !has_log(&log.folder)? {
+        std::fs::write(
+            log.folder.join(LOG_FILE_NAME),
+            tempo_core::logbook::adif_header(),
+        )
+        .map_err(said)?;
+    }
+    let Some(dir) = log.folder.parent() else {
+        return Ok(());
+    };
+    match read_choice(dir)? {
+        Some(choice) if !choice.kept => keep(
+            &dir.join(CHOICE),
+            &Choice {
+                kept: true,
+                ..choice
+            },
+        )
+        .map_err(said),
+        _ => Ok(()),
+    }
 }
 
 /// Write `value` to `path`, whole or not at all, and on the disk before it is there by that name.
@@ -255,8 +334,30 @@ fn choose(
     variable: Option<PathBuf>,
     on: bool,
 ) -> Result<(), String> {
-    let _ = (root, profile, variable, on);
-    Ok(())
+    let name = hand_named(profile).ok_or(
+        "Only a profile you named yourself can keep its own logbook. The main window and the \
+         radio windows share the station's.",
+    )?;
+    let dir = root.join(profile_dir_name(profile));
+    let choice = Choice {
+        on,
+        ..read_choice(&dir)?.unwrap_or_default()
+    };
+    if on {
+        if variable.is_some() {
+            return Err(
+                "NEXUS_DATA_DIR is set for this launch. Start this profile without it to give it \
+                 its own logbook."
+                    .into(),
+            );
+        }
+        if let Some(why) = refusal(root, name, choice) {
+            return Err(why);
+        }
+    }
+    std::fs::create_dir_all(&dir)
+        .and_then(|()| keep(&dir.join(CHOICE), &choice))
+        .map_err(|e| format!("Could not keep the choice in {}: {e}", dir.display()))
 }
 
 /// The choice as Settings shows it, in a window whose profile has it.
@@ -317,11 +418,11 @@ pub(crate) fn set_own_logbook(on: bool) -> Result<Option<OwnLogbook>, String> {
 /// Whether a second start of this window's profile brings the open one forward and opens nothing:
 /// the main profile, and one that keeps its own logbook, which two programs would write at once.
 pub(crate) fn one_program() -> bool {
-    active_profile().is_none()
+    active_profile().is_none() || crate::log_in_use().own.is_some()
 }
 
 /// Whether this window answers a second start of its profile. Every one that could be asked: a
 /// hand-named profile on the station's logbook may have been given its own for the next start.
 pub(crate) fn answers_a_second_start() -> bool {
-    active_profile().is_none()
+    active_profile().is_none() || hand_named(active_profile()).is_some()
 }
