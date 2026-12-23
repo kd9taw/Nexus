@@ -144,12 +144,16 @@ fn hold_end_of(code: u8) -> Option<Option<HoldEnd>> {
     })
 }
 
+/// ⚠️ The format is frozen, so an end it has no code for goes as the nearest one it has: a stall at
+/// the station (the radio slow, or the station itself) as the audio gap it showed as before it had
+/// its own name. The computer hears that the over ended, at once; its banner reads the station's
+/// own word from the snapshot (`radio.streamMicEnded`).
 fn mic_ended(ended: Option<MicEnded>) -> u8 {
     match ended {
         None => 0,
         Some(MicEnded::Released) => 1,
         Some(MicEnded::Stopped) => 2,
-        Some(MicEnded::AudioGap) => 3,
+        Some(MicEnded::AudioGap | MicEnded::RadioSlow | MicEnded::StationSlow) => 3,
         Some(MicEnded::Presence) => 4,
         Some(MicEnded::Ceiling) => 5,
         Some(MicEnded::Watchdog) => 6,
@@ -401,6 +405,23 @@ mod tests {
             ));
         }
         downs
+    }
+
+    /// ★ An end the frozen format has no code for still reaches the computer as an end: a stall at
+    /// the station goes as the audio gap.
+    #[test]
+    fn a_stall_at_the_station_goes_as_the_audio_gap() {
+        for ended in [MicEnded::RadioSlow, MicEnded::StationSlow] {
+            let body = Down::Mic(MicStatus {
+                ended: Some(ended),
+                ..MicStatus::default()
+            })
+            .body();
+            let Some(Down::Mic(heard)) = Down::read(18, &body) else {
+                panic!("{ended:?} was not read");
+            };
+            assert_eq!(heard.ended, Some(MicEnded::AudioGap), "{ended:?}");
+        }
     }
 
     /// ★ The format is frozen: every message either way is written as the bytes 1.20.0 writes,

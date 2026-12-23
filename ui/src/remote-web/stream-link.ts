@@ -51,7 +51,7 @@ import { MicMeter, browserMicLevel, micGain, micLevel, type MicLevelEnvironment,
 import {
   MIC_CONSTRAINTS, STREAM_BLIND_MS, STREAM_CHANNELS, STREAM_CONTROL_BYTES, STREAM_HEARTBEAT_MS, STREAM_HELD_KEYS,
   STREAM_HELD_REASSERT_MS, STREAM_INPUT_FLUSH_MS, STREAM_PTT_REASSERT_MS, STREAM_SIGNAL_BYTES, STREAM_UPLINK_BUDGET_BYTES,
-  STREAM_UPLINK_STALL_MS, STREAM_VIEW_SETTLE_MS, lanCandidate, parseHeld, parseMicState, parsePttState, parseReceivedMessage,
+  STREAM_UPLINK_STALL_MS, STREAM_VIEW_SETTLE_MS, endedOtherwise, lanCandidate, parseHeld, parseMicStalled, parseMicState, parsePttState, parseReceivedMessage,
   parseStreamInput, secureAnswer, viewMessage, type BrowserStreamPayload, type MicEnded, type OfferSignature, type StreamInput,
   type StreamViewSize, type StreamWheel,
 } from './stream-protocol'
@@ -63,8 +63,9 @@ export type MicPhase = 'off' | 'asking' | 'on' | 'denied' | 'unavailable'
  *  computer's privacy settings, the browser's question closed without a choice, no microphone, one that
  *  would not start, or `other`, which the page says with the browser's own name for the error. */
 export type MicDenial = 'site' | 'system' | 'dismissed' | 'noDevice' | 'busy' | 'other'
-/** What the station says its microphone over is doing (`micState`). */
-export type StationMic = { armed: boolean; keyed: boolean; noPowerOut: boolean; ended: MicEnded | null }
+/** What the station says its microphone over is doing (`micState`). `other`: it ended, for a reason
+ *  this page does not know. */
+export type StationMic = { armed: boolean; keyed: boolean; noPowerOut: boolean; ended: MicEnded | 'other' | null }
 
 /** What the operator is shown. Each is a different thing to do about it. */
 export type StreamPhase =
@@ -290,6 +291,8 @@ export class StreamLink {
   private heartbeats = new Set<string>()
   /** The last Stop sent on `control`, so its answer is read as that Stop's (`stop`). */
   private stopRequest: string | null = null
+  /** The station's word for the end that comes next (`micStalled`), until a `micState` arrives. */
+  private stallWord: ReturnType<typeof parseMicStalled> | null = null
   private press: { holdId: string; seq: number } | null = null
   private heartbeat: ReturnType<typeof setInterval> | undefined
   private watch: ReturnType<typeof setInterval> | undefined
@@ -678,10 +681,21 @@ export class StreamLink {
       else if (!state.keyed) this.set({ keyed: false })
       return
     }
+    if (message.type === 'micStalled') {
+      try { this.stallWord = parseMicStalled(message) } catch { /* outside the contract: ignored */ }
+      return
+    }
     if (message.type === 'micState') {
+      if (endedOtherwise(message)) {
+        this.stallWord = null
+        this.set({ station: { armed: false, keyed: false, noPowerOut: false, ended: 'other' } })
+        return
+      }
       let state
       try { state = parseMicState(message) } catch { return }
-      this.set({ station: { armed: state.armed, keyed: state.keyed, noPowerOut: state.noPowerOut, ended: state.ended ?? null } })
+      const ended = (state.ended === 'audioGap' && this.stallWord) || (state.ended ?? null)
+      this.stallWord = null
+      this.set({ station: { armed: state.armed, keyed: state.keyed, noPowerOut: state.noPowerOut, ended } })
       return
     }
     if (message.type === 'operationResponse' && this.stopRequest !== null && message.requestId === this.stopRequest) {
@@ -907,7 +921,7 @@ export class StreamLink {
     clearTimeout(this.flushTimer); this.flushTimer = undefined
     clearTimeout(this.sizeTimer); this.sizeTimer = undefined; this.sizeSent = null
     this.pendingMove = null; this.pendingWheel = null
-    this.heartbeats.clear(); this.stopRequest = null; this.audioState = null
+    this.heartbeats.clear(); this.stopRequest = null; this.stallWord = null; this.audioState = null
     this.micOff(); this.micSender = null; this.backedUpSince = null
     this.audio.disconnected()
     const peer = this.peer, channels = this.channels
