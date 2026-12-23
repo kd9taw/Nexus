@@ -1,5 +1,6 @@
 //! The small journals' own writer thread: the Field Day contest journal, the
-//! store-and-forward message queue and the JS8 station's inbox.
+//! store-and-forward message queue, the JS8 station's inbox and the finished contacts held for
+//! the operator (the confirm-before-log popup's, and those waiting for Log QSO).
 //!
 //! # Why a thread
 //!
@@ -7,8 +8,9 @@
 //! fsynced, renamed over the journal, and the folder fsynced after the rename where the
 //! platform has a folder handle to sync (unix; Windows has none) — and the changes are made under the Engine lock, often by
 //! the radio loop itself: the FT Field Day sequencer journals every contact from inside the slot
-//! it logs it in, the message queue is journaled from TX planning and decode handling, and the
-//! JS8 inbox from decode handling and the once-a-second JS8 tick. The
+//! it logs it in, the message queue is journaled from TX planning and decode handling, the
+//! JS8 inbox from decode handling and the once-a-second JS8 tick, and a held contact from the
+//! decode that completes it, often during our own 73. The
 //! fsync finishes when the disk says so, and while it ran under the lock the radio loop waited
 //! on the disk. Now the caller hands the bytes to this thread — a channel send, no I/O — and the
 //! thread writes them.
@@ -33,10 +35,13 @@
 //!   ([`JournalWriter::settle`] — under the Engine lock, on a change of mode, never in a radio
 //!   tick; it waits for exactly the write the lock used to wait for);
 //! - an operator's contest-logging command, which returns only once the contact is on disk, as
-//!   it always has ([`JournalMark::wait`] — after the Engine lock is released).
+//!   it always has ([`JournalMark::wait`] — after the Engine lock is released);
+//! - an operator's Log QSO, and the popup's Log and Discard, for the held contacts' journal, the
+//!   same way.
 //!
-//! The radio loop never waits: an FT Field Day contact's journal lands a moment later. Until then
-//! the contact is in the contest log in memory, and every later write of the journal carries it.
+//! The radio loop never waits: an FT Field Day contact's journal lands a moment later, and so
+//! does a held contact's. Until then the contact is in memory, and every later write of its
+//! journal carries it.
 //!
 //! # A write that fails
 //!
@@ -68,7 +73,7 @@ enum Op {
 }
 
 /// How many writes were handed over, and how many are done.
-#[derive(Default)]
+#[derive(Debug, Default)]
 struct Counts {
     submitted: u64,
     completed: u64,
@@ -83,7 +88,7 @@ pub struct JournalTrouble {
     pub last_good_unix: Option<u64>,
 }
 
-#[derive(Default)]
+#[derive(Debug, Default)]
 struct Shared {
     counts: Mutex<Counts>,
     done: Condvar,
@@ -262,6 +267,7 @@ impl JournalWriter {
 
 /// A point in the journals' writes, to wait for once every lock is released.
 #[must_use = "a mark does nothing until it is waited for"]
+#[derive(Debug)]
 pub struct JournalMark {
     shared: Option<Arc<Shared>>,
     upto: u64,
@@ -276,6 +282,18 @@ impl JournalMark {
     pub fn wait(&self) {
         crate::logbook::io_fence::off_engine_lock("a wait for a journal write");
         self.wait_for_it();
+    }
+
+    /// [`Self::wait`], and whether the journal at `path` is on disk as it was last handed over:
+    /// false while its last write failed. Each write carries the whole journal, so a good one
+    /// after the mark says yes for the ones before it.
+    pub fn landed(&self, path: &Path) -> bool {
+        self.wait();
+        self.shared.as_ref().is_none_or(|shared| {
+            lock(&shared.outcomes)
+                .get(path)
+                .is_none_or(|o| o.failed == 0)
+        })
     }
 
     fn wait_for_it(&self) {

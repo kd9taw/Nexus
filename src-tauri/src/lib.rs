@@ -6102,6 +6102,55 @@ mod journal_tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// ⛔ A HELD CONTACT IS ON DISK WHEN THE CLICK IS ANSWERED, AND BEFORE A QUIT ENDS. Its journal
+    /// write queues behind a stalled one: neither Log QSO's answer nor the exit path comes back
+    /// while it is on its way, both wait with the engine lock released (the radio loop needs it),
+    /// and the contact is in the file when they do.
+    #[test]
+    fn a_held_contact_is_on_disk_when_the_command_answers_and_before_the_exit() {
+        for quit in [false, true] {
+            let (dir, engine) = held_up(if quit { "held-quit" } else { "held-command" });
+            engine_lock(&engine).set_pending_qso_path(dir.join("pending_qso.json"));
+            let hold = |eng: &mut Engine| {
+                let adif = "<EOH><CALL:5>K1ABC<BAND:3>20m<MODE:3>FT8<QSO_DATE:8>20261223<TIME_ON:6>010000<EOR>";
+                eng.load_pending_qso(tempo_core::logbook::parse_adif(adif).remove(0))
+            };
+            let (tx, rx) = std::sync::mpsc::channel();
+            {
+                let engine = std::sync::Arc::clone(&engine);
+                std::thread::spawn(move || {
+                    if quit {
+                        hold(&mut engine_lock(&engine));
+                        settle_journals(&engine);
+                    } else {
+                        let rt = tokio::runtime::Builder::new_current_thread()
+                            .build()
+                            .unwrap();
+                        rt.block_on(held_contact_command(engine, move |eng| {
+                            hold(eng);
+                            Ok(())
+                        }))
+                        .expect("held");
+                    }
+                    let _ = tx.send(());
+                });
+            }
+            // Observe first and assert after the release (see the exit-path test).
+            let waited = rx.recv_timeout(Duration::from_millis(400)).is_err();
+            let held = engine_try_lock(&engine).map(|e| e.snapshot().pending_log.is_some());
+            let on_its_way = !dir.join("pending_qso.json").exists();
+            release(&dir);
+            let finished = rx.recv_timeout(Duration::from_secs(10)).is_ok();
+            assert!(waited, "quit {quit}: no answer while it is on its way");
+            assert_eq!(held.ok(), Some(true), "quit {quit}: held, the lock free");
+            assert!(on_its_way, "control: it really is on its way");
+            assert!(finished, "quit {quit}: it comes back once the write lands");
+            let text = std::fs::read_to_string(dir.join("pending_qso.json")).unwrap();
+            assert!(text.contains("K1ABC"), "quit {quit}: on disk by then");
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
     /// ★ AN OPERATOR'S CONTEST CONTACT IS ON DISK WHEN THE COMMAND ANSWERS, as it was when the
     /// journal was written under the lock — but the wait is now made with the lock released,
     /// on the blocking pool. The contact is in the contest log at once; the answer waits for
@@ -11688,8 +11737,8 @@ fn persist_field_day_log(engine: &SharedEngine) {
 }
 
 /// Wait until the journals' own thread (`tempo_core::journal`) has written everything handed
-/// to it — the Field Day log's last flush, the message queue and the JS8 inbox — before the
-/// process goes.
+/// to it — the Field Day log's last flush, the message queue, the JS8 inbox and the contacts held
+/// for the operator — before the process goes.
 /// Unbounded, as the synchronous writes it replaces were. The mark is taken under the engine
 /// lock and waited on after it is released.
 fn settle_journals(engine: &SharedEngine) {
@@ -37593,17 +37642,20 @@ struct LogQsoOutcome {
     snapshot: AppSnapshot,
 }
 
-/// Operator "Log QSO": log the active QSO's contact now (inline cockpit button).
-#[tauri::command(async)]
-fn log_current_qso(state: State<'_, SharedEngine>) -> Result<LogQsoOutcome, String> {
-    let mut eng = engine_lock(&state);
-    let press = eng.log_current_qso_press();
-    Ok(LogQsoOutcome {
-        logged: press.is_some(),
-        already_waiting: press.as_ref().is_some_and(|p| p.already_waiting),
-        call: press.map(|p| p.call),
-        snapshot: eng.snapshot(),
+/// Operator "Log QSO": log the active QSO's contact now (inline cockpit button). It answers once
+/// the contact is on disk, in the log or among the held ones.
+#[tauri::command]
+async fn log_current_qso(state: State<'_, SharedEngine>) -> Result<LogQsoOutcome, String> {
+    held_contact_command(Arc::clone(&state), |eng| {
+        let press = eng.log_current_qso_press();
+        Ok(LogQsoOutcome {
+            logged: press.is_some(),
+            already_waiting: press.as_ref().is_some_and(|p| p.already_waiting),
+            call: press.map(|p| p.call),
+            snapshot: eng.snapshot(),
+        })
     })
+    .await
 }
 
 /// What a confirm or discard is told when its key is not the held contact's — the popup is
@@ -37628,42 +37680,40 @@ async fn confirm_pending_log(
     expected_key: Option<String>,
     iota_offer: Option<tempo_core::logbook::offer::IotaOffer>,
 ) -> Result<AppSnapshot, String> {
-    let engine = Arc::clone(&state);
-    durable_command(move || {
-        let mut eng = engine_lock(&engine);
-        eng.with_log_tickets(|eng| {
-            // No key is a refusal, not a free pass: a caller that cannot say WHICH contact it
-            // is confirming cannot be allowed to log one (review R2).
-            let key = expected_key.unwrap_or_default();
-            let prop_mode_was = eng.settings().log_prop_mode.clone();
-            if !eng.confirm_pending_log_with_offer(&key, record.into(), iota_offer.as_ref()) {
-                return Err(PENDING_LOG_MOVED_ON.into());
-            }
-            // The popup's propagation mode is remembered for the next contact
-            // (`Settings::log_prop_mode`), across a restart too.
-            if eng.settings().log_prop_mode != prop_mode_was {
-                persist_settings(eng.settings().clone(), |e| {
-                    eprintln!("tempo: failed to persist the log propagation mode: {e}")
-                });
-            }
-            Ok(eng.snapshot())
-        })
+    held_contact_command(Arc::clone(&state), move |eng| {
+        // No key is a refusal, not a free pass: a caller that cannot say WHICH contact it
+        // is confirming cannot be allowed to log one (review R2).
+        let key = expected_key.unwrap_or_default();
+        let prop_mode_was = eng.settings().log_prop_mode.clone();
+        if !eng.confirm_pending_log_with_offer(&key, record.into(), iota_offer.as_ref()) {
+            return Err(PENDING_LOG_MOVED_ON.into());
+        }
+        // The popup's propagation mode is remembered for the next contact
+        // (`Settings::log_prop_mode`), across a restart too.
+        if eng.settings().log_prop_mode != prop_mode_was {
+            persist_settings(eng.settings().clone(), |e| {
+                eprintln!("tempo: failed to persist the log propagation mode: {e}")
+            });
+        }
+        Ok(eng.snapshot())
     })
     .await
 }
 
 /// Discard the contact the prompt-to-log popup is showing without logging it. Same key rule.
-#[tauri::command(async)]
-fn discard_pending_log(
+#[tauri::command]
+async fn discard_pending_log(
     state: State<'_, SharedEngine>,
     expected_key: Option<String>,
 ) -> Result<AppSnapshot, String> {
-    let mut eng = engine_lock(&state);
-    let key = expected_key.unwrap_or_default();
-    if !eng.discard_pending_log(&key) {
-        return Err(PENDING_LOG_MOVED_ON.into());
-    }
-    Ok(eng.snapshot())
+    held_contact_command(Arc::clone(&state), move |eng| {
+        let key = expected_key.unwrap_or_default();
+        if !eng.discard_pending_log(&key) {
+            return Err(PENDING_LOG_MOVED_ON.into());
+        }
+        Ok(eng.snapshot())
+    })
+    .await
 }
 
 /// Manually log a contact to the ADIF logbook (the UI "Log QSO" button). Adds in
@@ -37899,15 +37949,44 @@ async fn durable_command<T: Send + 'static>(
 ) -> Result<T, String> {
     tokio::task::spawn_blocking(move || {
         let (out, durability) = body();
-        let out = out?;
-        // Turned back on every making: another window kept changing what it read. Not in the log.
-        if durability.turned_back(tempo_app::logstore::DURABLE_WAIT) {
-            return Err(tempo_app::station::LOG_BUSY.into());
-        }
-        durability
-            .wait(tempo_app::logstore::DURABLE_WAIT)
-            .map_err(durability_failed)?;
-        Ok(out)
+        answer_once_durable(out, durability)
+    })
+    .await
+    .map_err(|e| format!("logbook task failed: {e}"))?
+}
+
+/// What a log command answers, once its change is on disk. ⚠️ It waits: on the blocking pool,
+/// with no lock held.
+fn answer_once_durable<T>(
+    out: Result<T, String>,
+    durability: tempo_app::logstore::Durability,
+) -> Result<T, String> {
+    let out = out?;
+    // Turned back on every making: another window kept changing what it read. Not in the log.
+    if durability.turned_back(tempo_app::logstore::DURABLE_WAIT) {
+        return Err(tempo_app::station::LOG_BUSY.into());
+    }
+    durability
+        .wait(tempo_app::logstore::DURABLE_WAIT)
+        .map_err(durability_failed)?;
+    Ok(out)
+}
+
+/// [`durable_command`] for a command that logs, holds or discards a finished contact: it answers
+/// only once the change to the log AND the held contacts' journal are on disk. Both are waited
+/// for with the engine lock released, so the disk holds up the answer and never the radio.
+async fn held_contact_command<T: Send + 'static>(
+    engine: SharedEngine,
+    body: impl FnOnce(&mut Engine) -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    tokio::task::spawn_blocking(move || {
+        let ((out, durability), written) = {
+            let mut eng = engine_lock(&engine);
+            let made = eng.with_log_tickets(body);
+            (made, eng.journal_mark())
+        };
+        written.wait();
+        answer_once_durable(out, durability)
     })
     .await
     .map_err(|e| format!("logbook task failed: {e}"))?

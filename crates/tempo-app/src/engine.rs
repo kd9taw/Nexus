@@ -162,6 +162,9 @@ mod grid_fill_tests;
 /// Every contact held in one form: one band, one phone mode, whichever way it came in.
 #[cfg(test)]
 mod held_form_tests;
+/// The held contacts' journal on its own thread. A stall is a FIFO, so unix only.
+#[cfg(all(test, unix))]
+mod held_journal_tests;
 #[cfg(test)]
 mod iota_offer_tests;
 /// JS8's send mechanics: the TX offset moved while a message goes out.
@@ -18587,8 +18590,14 @@ impl Engine {
     /// journal (`persist_fd_log`), which already got this right per contact.
     ///
     /// Same write-tmp + fsync + rename as the FD journal, so a crash mid-write cannot leave a
-    /// truncated record. `None` removes the file — a confirmed or discarded QSO must not come
-    /// back on the next launch.
+    /// truncated record. Nothing held removes the file — a confirmed or discarded QSO must not
+    /// come back on the next launch.
+    ///
+    /// Written on the journals' own thread too ([`tempo_core::journal`]), in the order the hold
+    /// changed: the radio loop holds a contact from the decode that completes it, often during
+    /// our own 73, under the lock it needs to end that over, and the fsync is the disk's to
+    /// finish. The contact is on disk a moment after the call. A command that answers for one
+    /// waits for it with the lock released ([`Self::journal_mark`]), and the exit path waits too.
     pub fn persist_pending_qso(&self) {
         let Some(path) = &self.station.pending_qso_path else {
             return;
@@ -18599,7 +18608,7 @@ impl Engine {
             return;
         }
         if self.pending_logs.is_empty() && self.set_aside_qsos.is_empty() {
-            let _ = std::fs::remove_file(path);
+            self.station.journals.remove(path);
             return;
         }
         // THE WHOLE QUEUE, not just the contact the popup is showing: everything waiting
@@ -18611,19 +18620,12 @@ impl Engine {
         else {
             return;
         };
-        if let Some(dir) = path.parent() {
-            let _ = std::fs::create_dir_all(dir);
-        }
-        let tmp = path.with_extension("json.tmp");
-        let res = std::fs::File::create(&tmp)
-            .and_then(|mut f| {
-                std::io::Write::write_all(&mut f, text.as_bytes())?;
-                f.sync_all() // on disk BEFORE the rename publishes it
-            })
-            .and_then(|()| std::fs::rename(&tmp, path));
-        if let Err(e) = res {
-            eprintln!("tempo: failed to journal the pending QSO: {e}");
-        }
+        self.station.journals.replace(
+            path,
+            path.with_extension("json.tmp"),
+            text.into_bytes(),
+            "tempo: failed to journal the pending QSO",
+        );
     }
 
     /// Restore a QSO left in the prompt-to-log popup by a previous session (crash, power
@@ -74778,9 +74780,10 @@ mod tests {
         e.ingest_decodes_for_test(&[dec_snr("K2DEF W9XYZ -10", -7)], 1);
         e.ingest_decodes_for_test(&[dec_snr("K2DEF W9XYZ RR73", -7)], 3);
         assert!(e.snapshot().pending_log.is_some(), "held for confirm");
+        e.journal_mark().wait(); // handed over the moment it was held; on disk a moment later
         assert!(
             path.exists(),
-            "journalled the MOMENT it was held — an exit hook would miss a crash"
+            "journalled when it was held — an exit hook would miss a crash"
         );
 
         // Simulate the crash: this engine simply vanishes, nothing is flushed.
@@ -74802,6 +74805,7 @@ mod tests {
         // Confirming logs it and clears the journal, so it cannot resurrect next launch.
         assert!(confirm_held(&mut relaunched, pending.into()));
         assert_eq!(relaunched.stored_log().len(), 1, "logged exactly once");
+        relaunched.journal_mark().wait();
         assert!(
             !path.exists(),
             "journal removed on confirm — a logged QSO must not come back"
@@ -74821,8 +74825,10 @@ mod tests {
         e.call_station("W9XYZ");
         e.ingest_decodes_for_test(&[dec_snr("K2DEF W9XYZ -10", -7)], 1);
         e.ingest_decodes_for_test(&[dec_snr("K2DEF W9XYZ RR73", -7)], 3);
+        e.journal_mark().wait();
         assert!(path.exists(), "journalled while held");
         assert!(discard_held(&mut e));
+        e.journal_mark().wait();
         assert!(
             !path.exists(),
             "a discarded QSO must not be restored on the next launch"

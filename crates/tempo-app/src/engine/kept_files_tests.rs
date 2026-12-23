@@ -109,6 +109,7 @@ fn a_pending_qso_journal() -> String {
     let path = dir.join("made.json");
     let mut e = engine_on(&path);
     e.load_pending_qso(contact("W9XYZ"));
+    e.journal_mark().wait();
     let text = std::fs::read_to_string(&path).expect("the hold is journaled");
     std::fs::remove_dir_all(&dir).unwrap();
     text
@@ -127,6 +128,7 @@ fn assert_pending_qso_kept(what: &str, bytes: Vec<u8>) {
     e.restore_pending_qso_journal(NOW);
     assert_eq!(e.pending_log(), None, "{what}: nothing is read out of it");
     e.load_pending_qso(contact("K1ABC"));
+    e.journal_mark().wait();
 
     assert_eq!(
         holding(&dir, &bytes),
@@ -190,6 +192,7 @@ fn a_pending_qso_journal_that_cannot_be_moved_is_never_written_over_or_removed()
         e.discard_pending_log(&key),
         "the operator can still discard it"
     );
+    e.journal_mark().wait();
 
     assert_eq!(
         std::fs::read(&path).ok(),
@@ -231,6 +234,7 @@ fn the_remotes_hold_and_discard_never_touch_a_pending_qso_journal_kept_in_place(
         "the prepared journal is not renamed over the kept one"
     );
     assert!(e.discard_pending_log_for_sync(&pending).is_ok());
+    e.journal_mark().wait();
     assert_eq!(
         std::fs::read(&path).ok(),
         Some(bytes),
