@@ -740,7 +740,8 @@ fn the_copy_loads_back_with_nothing_lost_and_is_the_full_export() {
     assert_eq!(copy_now(&s.places, &engine), COPIED);
     let text = std::fs::read_to_string(s.path()).unwrap();
     let source = crate::logexport::Source::of(&engine.lock().unwrap());
-    let export = crate::logexport::export_logbook(&source, "adif", None, None, false).unwrap();
+    let export =
+        crate::logexport::export_logbook(&source, "adif", None, None, None, false).unwrap();
     assert_eq!(text, export.text);
     assert_eq!(s.view().last.unwrap().contacts, 2);
 
@@ -1070,7 +1071,8 @@ fn a_contact_the_logbook_refused_is_counted() {
     assert_eq!(shown.held, 1);
     assert_eq!(shown.last.unwrap().contacts, 5);
     let source = crate::logexport::Source::of(&engine_lock(&engine));
-    let export = crate::logexport::export_logbook(&source, "adif", None, None, false).unwrap();
+    let export =
+        crate::logexport::export_logbook(&source, "adif", None, None, None, false).unwrap();
     assert_eq!(export.held, shown.held, "as the Export counts them");
     assert!(!std::fs::read_to_string(s.path())
         .unwrap()
@@ -1094,7 +1096,7 @@ fn a_hung_folder_holds_up_no_logging() {
     assert_eq!(log_at_rest(&d, &engine), before);
     // Nobody reads this pipe, so opening it to write hangs as a dead share does.
     let pipe = beside(&s.path(), ".tmp");
-    let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+    let made = tempo_core::process::command("mkfifo").arg(&pipe).status();
     assert!(made.unwrap().success());
     let (p, e) = (s.places.clone(), Arc::clone(&engine));
     let hung = std::thread::spawn(move || copy_now(&p, &e));
@@ -1125,7 +1127,7 @@ fn a_quit_does_not_wait_for_a_hung_folder() {
     assert_eq!(copy_now(&s.places, &engine), COPIED);
     assert!(mark_due(&s.places.data));
     let pipe = beside(&s.path(), ".tmp");
-    let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+    let made = tempo_core::process::command("mkfifo").arg(&pipe).status();
     assert!(made.unwrap().success());
     let start = Instant::now();
     at_exit(&s.places, &engine, None, Duration::from_millis(300));
