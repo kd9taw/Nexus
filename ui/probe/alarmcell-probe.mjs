@@ -45,7 +45,7 @@
 //
 // THE UNKEY ALARMS' WORDS: an unkey the radio did not confirm, and one it did not take, mean the radio may still be on the
 // air. On RTTY and JS8 at 1366×768 the cell cut both headlines after OFF ("PTT OFF…", "PTT AUS…"): the opposite. So on every
-// screen, at the narrowest window of the md and the lg frames (1366×768, 1600×900), in all nine languages, with one of them up and with both: the words painted hold the whole headline, or the whole of
+// screen, at the narrowest window of the md and the lg frames (1366×768, 1600×900) and at 1366×768 with the largest Text size, in all nine languages, with one of them up and with both: the words painted hold the whole headline, or the whole of
 // the short words the cell has instead ("TX MAY BE ON"); the full words are there for a screen reader; and TX On/Off, Tune and
 // Stop TX stand where they stood with no alarm. Under the floor (`ALARMCELL_WORDS_SIZES`, not run by default) the short words
 // may be cut, a headline never. THE CONTROL: the short words spread out must read as cut.
@@ -147,7 +147,7 @@ const UNCONFIRMED = { audioError: 'The radio has not confirmed the unkey.', audi
 const FAILED = { slotUnkeyFailed: { at: UNKEY_AT, why: 'RPRT -1' } }
 const NO_UNKEY = { audioError: null, audioErrorKind: null, slotUnkeyFailed: null }
 const UNKEY = [['not confirmed', UNCONFIRMED], ['failed', FAILED], ['both', { ...UNCONFIRMED, ...FAILED }]]
-const WORDS_SIZES = process.env.ALARMCELL_WORDS_SIZES ? process.env.ALARMCELL_WORDS_SIZES.split(',').map((x) => x.split('x').map(Number)) : [[1366, 768], [1600, 900]]
+const WORDS_SIZES = process.env.ALARMCELL_WORDS_SIZES ? process.env.ALARMCELL_WORDS_SIZES.split(',').map((x) => x.split('x').map((v) => (isNaN(v) ? v : Number(v)))) : [[1366, 768], [1600, 900], [1366, 768, 'larger']]
 const WORDS_ONLY = process.env.ALARMCELL_ONLY === 'words'
 /** The words control: the short words spread out, which must read as cut. */
 const WORDS_SPREAD = '.alarm-short{letter-spacing:9px!important}'
@@ -449,6 +449,9 @@ async function wordsSweep(name, route, size, locales, css) {
     // Twice as long as elsewhere: with `ALARMCELL_ONLY=words` these are the first pages, which wait for the bundle.
     if (!(await settle(p)) && !(await settle(p))) return [{ name, size, error: 'the strip never drew' }]
     if (css) await p.evaluate(`(() => { const s = document.createElement('style'); s.textContent = ${JSON.stringify(css)}; document.head.appendChild(s); return 1 })()`)
+    // The Text size on the page itself: these pages share one storage and open together.
+    const text = size[2] ?? 'normal'
+    await p.evaluate(`document.documentElement.setAttribute('data-text-size', ${JSON.stringify(text)}); 1`)
     for (const loc of locales) {
       if ((await locale(p, loc)) !== loc) { rows.push({ name, size, loc, error: `the language did not switch to ${loc}` }); continue }
       const at = async (radio) => {
@@ -465,6 +468,7 @@ async function wordsSweep(name, route, size, locales, css) {
         const low = size[0] < 1366 || size[1] < 768
         const why = [!whole && !(low && on.short.startsWith(on.painted)) && `the strip reads ${JSON.stringify(on.painted)} (cell ${on.cell.join('×')} px)`,
           !heads.some((h) => on.read.includes(h) && on.title.includes(h)) && 'the full words are not in the text a screen reader reads and in the hover',
+          (await p.evaluate(`document.documentElement.getAttribute('data-text-size')`)) !== text && `the Text size is not ${text}`,
           JSON.stringify(on.place) !== JSON.stringify(off.place) && `the strip moved: ${JSON.stringify(off.place)} → ${JSON.stringify(on.place)}`].filter(Boolean)
         rows.push({ name, size, loc, alarm, why, ...on })
       }

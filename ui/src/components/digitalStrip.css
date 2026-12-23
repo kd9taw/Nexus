@@ -193,19 +193,20 @@
 .board-frame[data-frame='tempo'][data-frame-tier='md'] .dstrip-meters .ph-txmeter {
   gap: var(--space-1);
 }
-/* THE ALARM CELL AT MD AND LG, ON RTTY AND JS8: TWO SHORT LINES. The meters leave it its floor there (above), 63 px of words
+/* THE ALARM CELL AT MD AND LG, ON RTTY, JS8, PSK AND JTTY: TWO SHORT LINES. On RTTY and JS8 the meters leave it its floor there (above), 63 px of words
    at 1366×768 and as few at 1600×900, the narrowest lg frame, and on one line that held 4 letters of an alarm: of the wait
    for split off, not its way out ("SPLIT on/off"); of an unkey not confirmed, not that the transmitter may be on (Japanese,
-   Chinese, German and Russian at 1600×900). Two lines in the same width hold both in all nine languages, and twice the words
-   of every other alarm. The height is one, with an alarm or without, and less than the buttons' beside it (29 of 30 px), so
+   Chinese, German and Russian at 1600×900). PSK at the larger Text sizes, and JTTY at the
+   largest, cut the same words on one line (91 px of cell and 139). Two lines in the same width hold both in all nine
+   languages, and twice the words of every other alarm. The height is one, with an alarm or without, and less than the buttons' beside it (29 of 30 px), so
    nothing on the strip moves; the frame is an outline, which takes none of it from the words. */
-.board-frame:is([data-frame='rtty'], [data-frame='js8']):is([data-frame-tier='md'], [data-frame-tier='lg']) .cockpit-txstrip-readout-alarm {
+.board-frame:is([data-frame='rtty'], [data-frame='js8'], [data-frame='psk'], [data-frame='jtty']):is([data-frame-tier='md'], [data-frame-tier='lg']) .cockpit-txstrip-readout-alarm {
   height: 2.1em;
 }
-.board-frame:is([data-frame='rtty'], [data-frame='js8']):is([data-frame-tier='md'], [data-frame-tier='lg']) .dstrip-note > .ch-txalarm {
+.board-frame:is([data-frame='rtty'], [data-frame='js8'], [data-frame='psk'], [data-frame='jtty']):is([data-frame-tier='md'], [data-frame-tier='lg']) .dstrip-note > .ch-txalarm {
   height: auto;
 }
-.board-frame:is([data-frame='rtty'], [data-frame='js8']):is([data-frame-tier='md'], [data-frame-tier='lg']) .ch-txalarm > .ch-txalarm-text {
+.board-frame:is([data-frame='rtty'], [data-frame='js8'], [data-frame='psk'], [data-frame='jtty']):is([data-frame-tier='md'], [data-frame-tier='lg']) .ch-txalarm > .ch-txalarm-text {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
