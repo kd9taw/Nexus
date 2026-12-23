@@ -27,12 +27,14 @@
 //!   ([`Missing`]).
 //! - **A good copy is never replaced by an empty or much smaller log** ([`much_smaller`]). The
 //!   copy is first renamed to a dated name, and the screen says so. Every such file stays:
-//!   nothing here deletes a copy. The one file this module removes is its own unfinished
-//!   temporary one, by its exact name.
+//!   nothing here deletes a copy. What this module removes is its own unfinished files, by the
+//!   names it drew and recorded before it made them ([`State::unfinished`]).
 //! - **A file Nexus does not know is never replaced.** [`State::files`] holds what each file was
 //!   when this station wrote it ([`Written`]). A file under our name that is not that one — a data
 //!   folder cloned to another computer, a file restored or edited — is left alone, and the station
-//!   takes a new id, so a new name.
+//!   takes a new id, so a new name. A link is never ours, wherever it leads, and nothing is
+//!   written through one: the unfinished file is only ever a new one ([`create`]). The folder
+//!   itself may be a link: that is the operator's choice.
 //! - **Two stations never share a file.** The name carries the call and an id drawn once per data
 //!   folder ([`file_name`]). A changed call starts a new file and leaves the old one as it was.
 //!
@@ -199,6 +201,9 @@ struct State {
     /// The version about to be renamed into place: known already if the process dies between the
     /// rename and the line that records it.
     pending: Option<Written>,
+    /// Unfinished files begun and not known to be gone, oldest first: each name is drawn at random
+    /// and recorded before the file is made, so one a crash leaves behind is known to be ours.
+    unfinished: Vec<PathBuf>,
 }
 
 /// What Settings shows.
@@ -499,14 +504,19 @@ fn kept_name(path: &Path, at: u64) -> PathBuf {
         .unwrap_or_else(|| beside(path, " kept"))
 }
 
-fn stamp(path: &Path) -> std::io::Result<(u64, u64)> {
-    let m = std::fs::metadata(path)?;
+/// The length and time of the file at `path`, or `None` where something else stands there: a link is
+/// not followed.
+fn stamp(path: &Path) -> std::io::Result<Option<(u64, u64)>> {
+    let m = std::fs::symlink_metadata(path)?;
+    if !m.is_file() {
+        return Ok(None);
+    }
     let modified = m
         .modified()
         .ok()
         .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
         .map_or(0, |d| d.as_nanos() as u64);
-    Ok((m.len(), modified))
+    Ok(Some((m.len(), modified)))
 }
 
 /// What stands at a copy's name.
@@ -514,7 +524,7 @@ enum There {
     Nothing,
     /// The file this station wrote, unchanged.
     Ours(Written),
-    /// A file this station cannot account for.
+    /// A file this station cannot account for, or no file: a link, a folder.
     Unknown,
 }
 
@@ -522,7 +532,8 @@ enum There {
 /// program may set it).
 fn there(s: &State, path: &Path) -> std::io::Result<There> {
     let (len, modified) = match stamp(path) {
-        Ok(found) => found,
+        Ok(Some(found)) => found,
+        Ok(None) => return Ok(There::Unknown),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(There::Nothing),
         Err(e) => return Err(e),
     };
@@ -543,6 +554,71 @@ fn there(s: &State, path: &Path) -> std::io::Result<There> {
         Some(w) => There::Ours((*w).clone()),
         None => There::Unknown,
     })
+}
+
+/// How many [`State::unfinished`] names are kept. One whose file is on a drive that is away stays
+/// listed until the drive is back, so the list needs an end.
+const UNFINISHED_KEPT: usize = 32;
+
+/// A name for the unfinished copy that becomes `path`: beside it, and not to be guessed.
+fn unfinished_name(path: &Path) -> PathBuf {
+    let drawn = crate::fdevent::sha256_hex(&crate::loghistory::new_run());
+    beside(path, &format!(".{}.tmp", &drawn[..16]))
+}
+
+/// A new file at `tmp`. Whatever stands there already, a link that leads nowhere included, is left
+/// as it is and answered with "already exists".
+fn create(tmp: &Path) -> std::io::Result<std::fs::File> {
+    #[cfg(test)]
+    if let Some(answer) = tests::create_answer(tmp) {
+        return answer;
+    }
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(tmp)
+}
+
+/// Begin the unfinished copy, under the first of `names` that nothing has, recorded before it is
+/// made.
+fn begin(
+    data: &Path,
+    s: &mut State,
+    names: impl Iterator<Item = PathBuf>,
+) -> Result<(PathBuf, std::fs::File), Refused> {
+    let mut taken = Refused::new(Why::Other, "");
+    for tmp in names {
+        let over = (s.unfinished.len() + 1).saturating_sub(UNFINISHED_KEPT);
+        s.unfinished.drain(..over);
+        s.unfinished.push(tmp.clone());
+        write_state(data, s)?;
+        match create(&tmp) {
+            Ok(file) => return Ok((tmp, file)),
+            Err(e) => {
+                // Not made by us, so not ours to remove.
+                s.unfinished.pop();
+                let exists = e.kind() == std::io::ErrorKind::AlreadyExists;
+                taken = sorted(e);
+                if !exists {
+                    break;
+                }
+            }
+        }
+    }
+    Err(taken)
+}
+
+/// Remove this station's unfinished files from `folder`. One that is not there stays listed: its
+/// drive may be away. Something else at the name is not ours: it is left, and forgotten.
+fn clear_unfinished(s: &mut State, folder: &Path) {
+    s.unfinished.retain(|p| {
+        p.parent() != Some(folder)
+            || match p.symlink_metadata() {
+                Ok(m) if m.is_file() => std::fs::remove_file(p).is_err(),
+                Ok(_) => false,
+                Err(_) => true,
+            }
+    });
 }
 
 /// A disk's refusal, sorted for the screen.
@@ -725,6 +801,8 @@ fn write_copy(
     read: impl FnOnce() -> Result<Backup, String>,
 ) -> Result<(Made, usize, (u64, u64)), Refused> {
     check_folder(folder, places)?;
+    // First: what a crash left may be the room this copy needs.
+    clear_unfinished(s, folder);
     if s.id.is_empty() {
         s.id = new_id();
     }
@@ -751,12 +829,12 @@ fn write_copy(
     }
 
     // The folder first, the log after: one that takes no file costs no read of the log.
-    let tmp = beside(&path, ".tmp");
-    let file = std::fs::File::create(&tmp).map_err(sorted)?;
+    let names = std::iter::repeat_with(|| unfinished_name(&path)).take(3);
+    let (tmp, file) = begin(&places.data, s, names)?;
     let done = finish_copy(&path, &tmp, file, at, s, places, read);
-    if done.is_err() {
-        let _ = std::fs::remove_file(&tmp);
-    } else if missing {
+    // Whatever was not renamed into place.
+    clear_unfinished(s, folder);
+    if done.is_ok() && missing {
         tempo_core::applog::warn(
             "logbook",
             &format!("the log's last copy was not there: {}", path.display()),
@@ -788,14 +866,17 @@ fn finish_copy(
     );
     if matches!(there(s, path).map_err(sorted)?, There::Ours(w) if w.sha256 == sha256) {
         // The copy is this log already: nothing for a sync program to send again.
-        drop(file);
-        std::fs::remove_file(tmp).map_err(sorted)?;
         return Ok(answer);
     }
     file.write_all(b.text.as_bytes()).map_err(sorted)?;
     flush(&file).map_err(sorted)?;
     drop(file);
-    let (len, modified) = stamp(tmp).map_err(sorted)?;
+    let Some((len, modified)) = stamp(tmp).map_err(sorted)? else {
+        return Err(Refused::new(
+            Why::Other,
+            "the unfinished copy was replaced by something else",
+        ));
+    };
     if len != b.text.len() as u64 {
         return Err(Refused::new(
             Why::Other,
@@ -839,6 +920,7 @@ fn finish_copy(
         }
         return Err(sorted_rename(e));
     }
+    s.unfinished.retain(|p| p != tmp);
     // The rename itself on disk, where a folder can be flushed. Best effort: the file is whole.
     #[cfg(unix)]
     if let Some(dir) = path.parent() {

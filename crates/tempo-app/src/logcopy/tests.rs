@@ -17,6 +17,34 @@ pub(super) fn flush_answer() -> Option<std::io::Result<()>> {
     next.map(|n| Err(std::io::Error::from_raw_os_error(n)))
 }
 
+/// What stands in for the unfinished copy in a folder: a device or a pipe, opened to write.
+static STAND_INS: Mutex<BTreeMap<PathBuf, PathBuf>> = Mutex::new(BTreeMap::new());
+
+/// From now on a copy into `folder` writes to `device`; `None`: to a file of its own again.
+#[cfg(unix)]
+fn stand_in(folder: &Path, device: Option<&Path>) {
+    let mut all = STAND_INS.lock().unwrap();
+    match device {
+        Some(d) => all.insert(folder.to_path_buf(), d.to_path_buf()),
+        None => all.remove(folder),
+    };
+}
+
+pub(super) fn create_answer(tmp: &Path) -> Option<std::io::Result<std::fs::File>> {
+    let device = STAND_INS.lock().unwrap().get(tmp.parent()?).cloned()?;
+    Some(std::fs::OpenOptions::new().write(true).open(device))
+}
+
+/// A pipe nobody reads, so opening it to write hangs as a dead share does. Beside the folder.
+#[cfg(unix)]
+fn hang(folder: &Path) -> PathBuf {
+    let pipe = folder.with_file_name("pipe");
+    let made = tempo_core::process::command("mkfifo").arg(&pipe).status();
+    assert!(made.unwrap().success());
+    stand_in(folder, Some(&pipe));
+    pipe
+}
+
 /// A station's data folder and a folder to copy into, both this test's own.
 struct Shack {
     places: Places,
@@ -363,9 +391,10 @@ fn a_read_only_folder_costs_no_read_of_the_log() {
 fn a_full_disk_leaves_the_last_copy() {
     let s = shack("copy-full").on();
     assert_eq!(s.copy("W9XYZ", 5), COPIED);
-    // The unfinished copy's name, led to the kernel's always-full device.
-    std::os::unix::fs::symlink("/dev/full", beside(&s.path(), ".tmp")).unwrap();
+    // The unfinished copy, led to the kernel's always-full device.
+    stand_in(&s.out, Some(Path::new("/dev/full")));
     assert_eq!(why(&s.copy("W9XYZ", 6)), Some(Why::Full));
+    stand_in(&s.out, None);
     assert_eq!(held(&s.path()), 5);
     assert_eq!(s.names().len(), 1, "{:?}", s.names());
     assert_eq!(s.copy("W9XYZ", 6), COPIED, "and works once there is room");
@@ -504,7 +533,7 @@ fn a_choice_that_cannot_be_read_is_not_off() {
 fn a_folder_that_is_there_is_not_called_gone() {
     let s = shack("copy-there").on();
     assert_eq!(s.copy("W9XYZ", 5), COPIED);
-    std::os::unix::fs::symlink("/no/such/place", beside(&s.path(), ".tmp")).unwrap();
+    stand_in(&s.out, Some(Path::new("/no/such/place")));
     let Tried::Refused(r) = s.copy("W9XYZ", 6) else {
         panic!("copied");
     };
@@ -665,6 +694,171 @@ fn a_file_this_station_did_not_write_is_left_alone() {
     assert_ne!(a.path(), mine);
 }
 
+/// ★ A file others put beside the copy under a temporary name stays as it is.
+#[test]
+fn a_file_beside_the_copy_is_never_written_to() {
+    let s = shack("copy-beside").on();
+    assert_eq!(s.copy("W9XYZ", 5), COPIED);
+    let theirs = beside(&s.path(), ".tmp");
+    std::fs::write(&theirs, "not a copy").unwrap();
+    assert_eq!(s.copy("W9XYZ", 6), COPIED);
+    assert_eq!(std::fs::read(&theirs).unwrap(), b"not a copy");
+    assert_eq!((held(&s.path()), s.names().len()), (6, 2));
+}
+
+/// ★ So does a link there, and the file it leads to outside the folder.
+#[cfg(unix)]
+#[test]
+fn a_link_beside_the_copy_is_never_followed() {
+    let s = shack("copy-besidelink").on();
+    assert_eq!(s.copy("W9XYZ", 5), COPIED);
+    let (theirs, outside) = (beside(&s.path(), ".tmp"), s.out.with_file_name("outside"));
+    std::fs::write(&outside, "elsewhere").unwrap();
+    std::os::unix::fs::symlink(&outside, &theirs).unwrap();
+    assert_eq!(s.copy("W9XYZ", 6), COPIED);
+    assert_eq!(std::fs::read(&outside).unwrap(), b"elsewhere");
+    assert_eq!(std::fs::read_link(&theirs).unwrap(), outside);
+    assert_eq!((held(&s.path()), s.names().len()), (6, 2));
+}
+
+/// ★ The very name drawn for the unfinished copy is taken, by a file, by a link to one and by a
+/// link to nothing: each stays as it is, none is listed as ours, and the next free name is used.
+#[test]
+fn an_unfinished_copy_is_only_ever_a_new_file() {
+    let s = shack("copy-exclusive").on();
+    let outside = s.out.with_file_name("outside");
+    let name = |n: &str| s.out.join(n);
+    std::fs::write(name("a"), "not a copy").unwrap();
+    let mut names = vec![name("a")];
+    #[cfg(unix)]
+    {
+        std::fs::write(&outside, "elsewhere").unwrap();
+        std::os::unix::fs::symlink(&outside, name("b")).unwrap();
+        std::os::unix::fs::symlink(outside.with_file_name("nothing"), name("c")).unwrap();
+        names.extend([name("b"), name("c")]);
+    }
+    let mut st = State::default();
+    let all_taken = begin(&s.places.data, &mut st, names.clone().into_iter());
+    assert!(all_taken.is_err());
+    names.push(name("d"));
+    let (tmp, mut file) = begin(&s.places.data, &mut st, names.into_iter()).expect("a free name");
+    file.write_all(b"a copy").unwrap();
+    drop(file);
+    assert_eq!(tmp, name("d"));
+    assert_eq!(st.unfinished, [name("d")]);
+    clear_unfinished(&mut st, &s.out);
+    assert!(!name("d").exists(), "the control: ours goes");
+    assert_eq!(std::fs::read(name("a")).unwrap(), b"not a copy");
+    if cfg!(unix) {
+        assert_eq!(std::fs::read(&outside).unwrap(), b"elsewhere");
+        assert!(!outside.with_file_name("nothing").exists());
+        assert_eq!(s.names(), ["a", "b", "c"]);
+    }
+}
+
+/// ★ Killed while it wrote, again and again: the next copy removes what each run left, and only
+/// that. A name is on record before its file is made, so there is no moment at which it is not.
+#[test]
+fn what_a_kill_left_unfinished_is_removed_by_the_next_copy() {
+    let s = shack("copy-leftover").on();
+    assert_eq!(s.copy("W9XYZ", 5), COPIED);
+    let theirs = s
+        .out
+        .join("Nexus log W9XYZ 0a1b2c.adi.0123456789abcdef.tmp");
+    std::fs::write(&theirs, "another station's").unwrap();
+    for n in 6..10 {
+        // As a kill leaves it: the record on disk, the file begun, nothing after.
+        let mut st = read_state(&s.places.data);
+        let name = unfinished_name(&s.path());
+        let (tmp, mut file) = begin(&s.places.data, &mut st, [name].into_iter()).unwrap();
+        file.write_all(b"half a copy").unwrap();
+        drop(file);
+        assert_eq!(
+            read_state(&s.places.data).unfinished,
+            std::slice::from_ref(&tmp)
+        );
+        assert_eq!(s.names().len(), 3, "premise: it is there");
+        assert_eq!(s.copy("W9XYZ", n), COPIED);
+        assert!(!tmp.exists());
+        assert_eq!((held(&s.path()), s.names().len()), (n, 2));
+        assert!(read_state(&s.places.data).unfinished.is_empty());
+    }
+    assert_eq!(std::fs::read(&theirs).unwrap(), b"another station's");
+}
+
+/// What a kill left on a drive that is away stays on record until the drive is back; and a link put
+/// at a recorded name is not ours: neither it nor what it leads to is touched.
+#[cfg(unix)]
+#[test]
+fn a_leftover_waits_for_its_drive_and_a_link_is_not_one() {
+    let s = shack("copy-leftaway").on();
+    assert_eq!(s.copy("W9XYZ", 5), COPIED);
+    let mut st = read_state(&s.places.data);
+    let name = unfinished_name(&s.path());
+    let (tmp, _) = begin(&s.places.data, &mut st, [name].into_iter()).unwrap();
+    let drive = s.out.with_file_name("drive");
+    std::fs::rename(&s.out, &drive).unwrap();
+    std::fs::create_dir(&s.out).unwrap(); // Its empty mount point.
+    assert_eq!(s.copy("W9XYZ", 6), COPIED);
+    std::fs::remove_dir_all(&s.out).unwrap();
+    std::fs::rename(&drive, &s.out).unwrap();
+    assert!(tmp.exists(), "premise: back with the drive");
+    assert_eq!(s.copy("W9XYZ", 7), COPIED);
+    assert!(!tmp.exists());
+
+    let outside = s.out.with_file_name("outside");
+    std::fs::write(&outside, "elsewhere").unwrap();
+    std::os::unix::fs::symlink(&outside, &tmp).unwrap();
+    let mut st = read_state(&s.places.data);
+    st.unfinished = vec![tmp.clone()];
+    write_state(&s.places.data, &st).unwrap();
+    assert_eq!(s.copy("W9XYZ", 8), COPIED);
+    assert_eq!(std::fs::read_link(&tmp).unwrap(), outside);
+    assert_eq!(std::fs::read(&outside).unwrap(), b"elsewhere");
+    assert!(read_state(&s.places.data).unfinished.is_empty());
+}
+
+/// ★ A link at the copy's own name is not this station's file, though it leads to one with the very
+/// bytes and time of the last copy, or to nothing: it stays, and the copy takes a new name.
+#[cfg(unix)]
+#[test]
+fn a_link_at_the_copys_own_name_is_left_alone() {
+    let s = shack("copy-finallink").on();
+    assert_eq!(s.copy("W9XYZ", 5), COPIED);
+    let elsewhere = s.out.with_file_name("elsewhere.adi");
+    for n in [6, 7] {
+        let path = s.path();
+        std::fs::rename(&path, &elsewhere).unwrap();
+        std::os::unix::fs::symlink(&elsewhere, &path).unwrap();
+        if n == 7 {
+            std::fs::remove_file(&elsewhere).unwrap();
+        }
+        assert_eq!(s.copy("W9XYZ", n), COPIED);
+        assert_eq!(std::fs::read_link(&path).unwrap(), elsewhere);
+        assert_ne!(s.path(), path);
+        assert_eq!(held(&s.path()), n);
+        if n == 6 {
+            assert_eq!(held(&elsewhere), 5);
+        }
+    }
+}
+
+/// ★ The folder the operator chose may itself be a link: copies go on under one name, and nothing
+/// is left beside them.
+#[cfg(unix)]
+#[test]
+fn a_folder_that_is_a_link_works() {
+    let s = shack("copy-linkfolder");
+    let link = s.out.with_file_name("link");
+    std::os::unix::fs::symlink(&s.out, &link).unwrap();
+    set_folder(&s.places, &link).expect("taken");
+    for n in 5..8 {
+        assert_eq!(s.copy("W9XYZ", n), COPIED);
+        assert_eq!(s.path().parent(), Some(link.as_path()));
+        assert_eq!((held(&s.path()), s.names().len()), (n, 1));
+    }
+}
+
 /// The same bytes with another time are still ours: a sync program may set the time.
 #[test]
 fn a_copy_whose_time_was_changed_is_still_ours() {
@@ -764,7 +958,19 @@ fn the_kept_files_hold_only_the_copys_own_record() {
     keys.sort();
     assert_eq!(
         keys,
-        ["due", "failed", "files", "id", "kept", "last", "marks", "missing", "pending", "readAt"]
+        [
+            "due",
+            "failed",
+            "files",
+            "id",
+            "kept",
+            "last",
+            "marks",
+            "missing",
+            "pending",
+            "readAt",
+            "unfinished"
+        ]
     );
 }
 
@@ -1094,10 +1300,7 @@ fn a_hung_folder_holds_up_no_logging() {
     let before = log_at_rest(&d, &engine);
     assert_eq!(copy_now(&s.places, &engine), COPIED);
     assert_eq!(log_at_rest(&d, &engine), before);
-    // Nobody reads this pipe, so opening it to write hangs as a dead share does.
-    let pipe = beside(&s.path(), ".tmp");
-    let made = tempo_core::process::command("mkfifo").arg(&pipe).status();
-    assert!(made.unwrap().success());
+    let pipe = hang(&s.out);
     let (p, e) = (s.places.clone(), Arc::clone(&engine));
     let hung = std::thread::spawn(move || copy_now(&p, &e));
     std::thread::sleep(Duration::from_millis(500));
@@ -1126,9 +1329,7 @@ fn a_quit_does_not_wait_for_a_hung_folder() {
     let engine = Arc::new(Mutex::new(engine_on_store(&d)));
     assert_eq!(copy_now(&s.places, &engine), COPIED);
     assert!(mark_due(&s.places.data));
-    let pipe = beside(&s.path(), ".tmp");
-    let made = tempo_core::process::command("mkfifo").arg(&pipe).status();
-    assert!(made.unwrap().success());
+    let pipe = hang(&s.out);
     let start = Instant::now();
     at_exit(&s.places, &engine, None, Duration::from_millis(300));
     let took = start.elapsed();
