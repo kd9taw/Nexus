@@ -166,6 +166,9 @@ mod remote_window;
 mod render_log;
 #[cfg(test)]
 mod sat_fix_tests;
+/// A Settings save from the window and a message waiting to be sent.
+#[cfg(test)]
+mod save_keeps_over_tests;
 /// "Spot me": the operator's own activation to pota.app and the DX cluster, for the desktop and
 /// the Remote page alike.
 mod self_spot;
