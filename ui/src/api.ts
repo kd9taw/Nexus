@@ -3583,6 +3583,28 @@ export async function pickDataFolder(): Promise<string | null> {
   return invoke<string | null>('pick_data_folder')
 }
 
+/** Settings ▸ Logbook ▸ Automatic log copy (#700): on or off, the folder, and how the copies went.
+ *  Rejects with a `LogCopyRefusal` when the station cannot read whether the copy is on. */
+export async function getLogCopy(): Promise<import('./types').LogCopyView> {
+  return invoke<import('./types').LogCopyView>('get_log_copy')
+}
+
+/** Turn the log's copy on, which makes one now, or off. Rejects with a `LogCopyRefusal`. */
+export async function setLogCopy(on: boolean): Promise<import('./types').LogCopyView> {
+  return invoke<import('./types').LogCopyView>('set_log_copy', { on })
+}
+
+/** Ask for the copy's folder in the system's own dialog at the shack, take it, and copy the log
+ *  there. `null`: cancelled. Rejects with a `LogCopyRefusal`. No call here names a path. */
+export async function pickLogCopyFolder(): Promise<import('./types').LogCopyView | null> {
+  return invoke<import('./types').LogCopyView | null>('pick_log_copy_folder')
+}
+
+/** Copy the log now. A copy that failed is in the answer; rejects only when none was tried. */
+export async function logCopyNow(): Promise<import('./types').LogCopyView> {
+  return invoke<import('./types').LogCopyView>('log_copy_now')
+}
+
 /** Open the SSTV gallery folder (Pictures/Nexus SSTV) in the OS file manager — #130. */
 export async function revealSstvGallery(): Promise<void> {
   await invoke('reveal_sstv_gallery')
