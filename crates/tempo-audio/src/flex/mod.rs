@@ -577,6 +577,12 @@ impl FlexDaemon {
         self.conn().ours_on_air()
     }
 
+    /// [`Self::keyed`] for the radio loop to go on asking once it has let go of this client: its
+    /// last word when it closed, if it has.
+    pub(crate) fn keyed_word(&self) -> impl Fn() -> bool + Send + 'static {
+        self.conn().on_air_word()
+    }
+
     // ── The radio's own tune carrier (Beta, switched off until a tester's bench) ─────────────
 
     /// Whether Tune is the radio's own carrier on this client (`transmit tune`): its readback is

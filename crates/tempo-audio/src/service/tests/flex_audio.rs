@@ -4901,3 +4901,92 @@ fn a_silent_card_under_dax_audio_is_not_a_stall() {
     );
     super::fuse_quiet(&s.engine, &s.state, "a silent card under DAX audio");
 }
+
+/// ⛔ A CARRIER THE FLEX CLIENT BELIEVES IS OURS IS AN UNKEY OWED IN THE ENGINE, which a self-update
+/// waits on: the loop's own state shows nothing (an earlier session's tune carrier, still up).
+/// CONTROL: a radio with nothing of ours on the air owes nothing.
+#[test]
+fn a_carrier_the_flex_client_believes_is_ours_is_owed() {
+    let mut idle = FlexScene::new(false);
+    idle.step(now_unix_ms());
+    assert!(!idle.state.flex_keyed(), "premise");
+    assert!(!idle.engine.lock().unwrap().unkey_owed(), "CONTROL: idle");
+
+    let mut s = with_a_lost_tune();
+    s.step(now_unix_ms());
+    assert!(s.state.flex_keyed(), "premise: still up");
+    assert!(!s.rig.keyed, "premise: the loop's rig believes it unkeyed");
+    assert!(s.engine.lock().unwrap().unkey_owed());
+}
+
+/// ⛔ …AND A FIRST REOPEN THAT FAILS DOES NOT FORGET IT. The belief carried onto a link with no CAT
+/// channel goes with that link's first release, which answers Ok with nothing sent; the client's
+/// own word is what is still owed on the link opened after it. That one refusing, it goes on being
+/// asked, Stop TX asks it too, and one accepted unkey ends it.
+#[test]
+fn a_flex_unkey_outlives_a_reopen_that_fails() {
+    let mut s = with_a_lost_tune();
+    let id = s.engine.lock().unwrap().settings().active_radio;
+    s.state.remote_radio_id = Some(id);
+    let refuse = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let (addr, _, log) = mock_logging_rigctld_refusing_unkey(refuse.clone());
+    let tick = |s: &mut FlexScene, opens: bool| {
+        let backend = s.backend.clone();
+        let mut reopen_audio = move |_t: &Transport| Ok::<_, String>(backend.clone());
+        let addr = addr.clone();
+        let mut reopen_rig = move |_t: &Transport, _coexist: bool| {
+            if opens {
+                let probe = CatProbe::status(Some(true), "reopened");
+                (Rig::rigctld(&addr), None, probe)
+            } else {
+                let rig = Rig::with_control(None, crate::rig::PttMode::Cat);
+                (rig, None, CatProbe::status(Some(false), "no session"))
+            }
+        };
+        s.state
+            .step(
+                &s.engine,
+                &mut s.backend,
+                &mut s.rig,
+                &no_sinks(),
+                now_unix_ms(),
+                &mut reopen_audio,
+                &mut reopen_rig,
+                &mut StationSinks::new(),
+            )
+            .unwrap();
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    let unkeys = || log.lock().unwrap().iter().filter(|l| *l == "T 0").count();
+    save_a_cat_change(&s);
+    tick(&mut s, false);
+    assert!(!s.rig.has_control(), "premise: the reopen failed");
+    {
+        let mut e = s.engine.lock().unwrap();
+        let mut settings = e.settings().clone();
+        settings.rig_addr = "127.0.0.1:5004".into();
+        e.apply_settings(settings);
+    }
+    tick(&mut s, true);
+    assert!(s.rig.has_control(), "premise: reopened");
+    let before = unkeys();
+    for _ in 0..10 {
+        tick(&mut s, true);
+    }
+    assert!(
+        unkeys() >= before + 10,
+        "{} in ten ticks",
+        unkeys() - before
+    );
+    let before = unkeys();
+    s.engine.lock().unwrap().halt_tx();
+    tick(&mut s, true);
+    assert_eq!(unkeys() - before, 2, "Stop TX's own, and that tick's");
+    refuse.store(false, std::sync::atomic::Ordering::SeqCst);
+    let before = unkeys();
+    for _ in 0..10 {
+        tick(&mut s, true);
+    }
+    assert_eq!(unkeys() - before, 1, "taken");
+    assert!(!s.rig.keyed, "taken");
+}

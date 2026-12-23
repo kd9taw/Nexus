@@ -154,6 +154,21 @@ it('points to Reset network identity while the list of computers removed here do
   expect(screen.queryByText(EN['remote.account.removalsUnreadable']), 'CONTROL: it reads').toBeNull()
 })
 
+it('says while the list of removed devices waiting for the service does not read, and starts a new one only on a press', async () => {
+  const actions = shack(bound({ waitingRemovalsUnreadable: true }), (action, status) => action.type === 'renewRemovals'
+    ? { ...status, account: { ...status.account!, waitingRemovalsUnreadable: false } } : status)
+  const told = await screen.findByText(EN['remote.account.waitingRemovalsUnreadable'])
+  expect(told.getAttribute('role')).toBe('alert')
+  // The way back it names is the one the card has.
+  expect(told.textContent).toContain(EN['remote.controlAllow'])
+  expect(told.textContent).toContain(EN['remote.devices.details'])
+  expect(actions, 'nothing is replaced by showing it').toEqual([])
+  fireEvent.click(screen.getByRole('button', { name: EN['remote.account.startNewList'] }))
+  await waitFor(() => expect(screen.queryByText(EN['remote.account.waitingRemovalsUnreadable'])).toBeNull())
+  expect(actions).toEqual([{ type: 'renewRemovals' }])
+  expect(screen.queryByRole('button', { name: EN['remote.account.startNewList'] })).toBeNull()
+})
+
 it('asks a bound station to sign in again once its proof key is retired, and waits for the browser', async () => {
   const actions = shack(bound({ reproof: true }), (action, status) => action.type === 'signInAgain'
     ? { ...status, account: { ...status.account!, signingIn: true } }

@@ -2106,12 +2106,26 @@ function Globe3DView({
     const placed = markers.map((m) => ({ v: onGlobe(m.lat, m.lon, m.alt), r: m.r }))
     const scene = g.scene()
     const p = new THREE.Vector3()
+    const radius = onGlobe(0, 0).length()
+    /** Whether the globe stands between the camera and a point. A point raised over the ground is in sight a little
+     *  past the globe's edge, as a ship's mast is. */
+    const behindGlobe = (cam: THREE.Camera, v: THREE.Vector3) => {
+      const edge = Math.sqrt(cam.position.lengthSq() - radius * radius)
+      const d = cam.position.distanceTo(v)
+      return d >= edge && (cam.position.lengthSq() - cam.position.dot(v)) / d > edge
+    }
     const draw = (_r: unknown, _s: unknown, cam: THREE.Camera) => {
+      // THE SPOTS IN SIGHT, by the same rule as the tag's. three-globe works this out itself, but only when the camera
+      // moves: at the start, against the globe's opening turn, and never again once that ends. Until the first drag it
+      // showed spots from the far side and hid others in plain view. It hangs each spot's scene object on its datum.
+      for (const d of points as { __threeObjHtml?: THREE.Object3D }[]) {
+        if (d.__threeObjHtml) d.__threeObjHtml.visible = !behindGlobe(cam, d.__threeObjHtml.position)
+      }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
       ctx.clearRect(0, 0, w, h)
       /** Where a point is drawn, or null where the globe hides it. */
       const onScreen = (v: THREE.Vector3): [number, number] | null => {
-        if (cam.position.dot(v) <= v.lengthSq()) return null
+        if (behindGlobe(cam, v)) return null
         p.copy(v).project(cam)
         return [((p.x + 1) / 2) * w, ((1 - p.y) / 2) * h]
       }
@@ -2146,7 +2160,7 @@ function Globe3DView({
     return () => {
       scene.onBeforeRender = () => {}
     }
-  }, [ready, size, qth, myGrid, myCall, markers, panels, textScale, theme, paletteKey])
+  }, [ready, size, qth, myGrid, myCall, points, markers, panels, textScale, theme, paletteKey])
 
   // Pointer event → wrap LAYOUT coords (the .map-hover tooltip is positioned in the
   // same layout space the globe is sized in). The .app UI zoom makes visual px ≠ layout

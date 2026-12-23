@@ -202,7 +202,9 @@ again.
 
 While it holds station control, a browser can press **Listen** to hear the station's receive
 audio; **Volume** beside it sets how loud, and that browser remembers it. **Remove** on a
-browser's row removes that one browser: every other browser and computer keeps what it has.
+browser's row removes that one browser: every other browser and computer keeps what it has. It is
+out from the press, and stays out through a restart, even if the Nexus Remote service cannot be
+reached: only **Approve** lets it back in.
 **Turn off Remote** only pauses: it disconnects every browser, and turning Remote on again
 gives each still-approved browser back what it had, with the TX switch off. **End remote control**
 does the same for everyone at once: it turns Remote off (it stays off after a restart),
