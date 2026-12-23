@@ -112,6 +112,7 @@ mod lan_client;
 /// The Logbook's changes to one contact, addressed by id and the edit key of the version the
 /// caller holds (SPEC-2 v2 §3).
 mod log_by_id;
+mod log_copy;
 /// The log's folds and lookups — needs, awards, Journey, statistics, hunted parks, a station's
 /// last grid, upload health — read from the logbook store off the Engine lock (SPEC-2 v3 C14).
 mod log_folds;
@@ -5321,6 +5322,8 @@ fn data_dir_entries(from: &Path) -> Vec<PathBuf> {
         "fd-rules.meta.json",
         "tles.json",
         tempo_app::upload_start::FILE_NAME,
+        tempo_app::logcopy::CONFIG_NAME,
+        tempo_app::logcopy::STATE_NAME,
     ] {
         if from.join(name).is_file() {
             out.push(PathBuf::from(name));
@@ -8836,6 +8839,30 @@ mod data_folder_tests {
             Some(target.canonicalize().unwrap_or(target.clone())),
             "the pointer names the new folder"
         );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// The log's automatic copy goes on after a move: its choice and its record go with the log.
+    #[test]
+    fn the_log_copys_choice_moves_with_the_log() {
+        let root = scratch("logcopy");
+        let (base, current, target) = (root.join("base"), root.join("old"), root.join("new"));
+        station(&current);
+        let out = root.join("copies");
+        std::fs::create_dir_all(&out).expect("folder");
+        let places = tempo_app::logcopy::Places {
+            data: current.clone(),
+            refused: Vec::new(),
+        };
+        tempo_app::logcopy::set_folder(&places, &out).expect("taken");
+        std::fs::write(current.join(tempo_app::logcopy::STATE_NAME), "{}").expect("state");
+        apply_data_folder(&base, &current, &target, true, None, None, None).expect("copy");
+        assert_eq!(
+            tempo_app::logcopy::config(&target),
+            tempo_app::logcopy::config(&current)
+        );
+        assert!(tempo_app::logcopy::config(&target).expect("read").on);
+        assert!(target.join(tempo_app::logcopy::STATE_NAME).is_file());
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -59591,6 +59618,11 @@ fn quit_cleanup(app_handle: &tauri::AppHandle) {
         )
     };
     times.logbook = step.elapsed();
+    // The log's automatic copy, if one is due: from the log just saved, and bounded, so a folder on
+    // a share that is away cannot hold the exit.
+    let step = std::time::Instant::now();
+    log_copy::at_exit(app_handle.state::<SharedEngine>().inner());
+    times.log_copy = step.elapsed();
     // LAST: a clean exit is itself diagnostic — its absence in the file says the process
     // died rather than quit. Bounded wait; a wedged writer can never hold up an exit. The line
     // must keep starting `clean shutdown`: the problem report's last-run check looks for it.
@@ -59614,9 +59646,11 @@ struct QuitTimes {
     settings: std::time::Duration,
     logbook: std::time::Duration,
     logbook_steps: LogbookTimes,
+    /// The log's automatic copy, when one was due.
+    log_copy: std::time::Duration,
 }
 
-/// An Engine lock wait shorter than this is not worth a word in the quit's line.
+/// An Engine lock wait, or a log copy, shorter than this is not worth a word in the quit's line.
 const QUIT_LOCK_WAIT_WORTH_NAMING: std::time::Duration = std::time::Duration::from_millis(100);
 
 /// The quit's last line: `clean shutdown (quit 1840 ms: radio 1620 ms, …)`.
@@ -59643,10 +59677,15 @@ fn clean_shutdown_line(total: std::time::Duration, t: &QuitTimes) -> String {
     } else {
         String::new()
     };
+    let copy = if t.log_copy >= QUIT_LOCK_WAIT_WORTH_NAMING {
+        format!(", log copy {} ms", ms(t.log_copy))
+    } else {
+        String::new()
+    };
     format!(
         "clean shutdown (quit {} ms: geometry {} ms, radio {} ms, intake {} ms, js8 {} ms, \
          decode logs {} ms{decode_lock}, settings {} ms, logbook {} ms [shared log {} ms{}, \
-         store {} ms{journals}])",
+         store {} ms{journals}]{copy})",
         ms(total),
         ms(t.geometry),
         ms(t.radio),
@@ -59697,6 +59736,7 @@ mod quit_timing_tests {
                 store: Duration::from_millis(170),
                 journals: Some(Duration::from_millis(9)),
             },
+            log_copy: Duration::ZERO,
         }
     }
 
@@ -59751,6 +59791,13 @@ mod quit_timing_tests {
         );
         let quiet = clean_shutdown_line(Duration::from_millis(3000), &times());
         assert!(!quiet.contains("engine lock"), "{quiet}");
+        assert!(!quiet.contains("log copy"), "{quiet}");
+        t.log_copy = Duration::from_millis(900);
+        let copied = clean_shutdown_line(Duration::from_millis(3000), &t);
+        assert!(
+            copied.ends_with("store 170 ms], log copy 900 ms)"),
+            "{copied}"
+        );
     }
 
     /// ⭐ A radio loop that never confirms its unkey is named when the wait expires; one that does,
@@ -61362,6 +61409,11 @@ fn start_on_the_logbook(
         );
     }
     start_shared_log_lane(&engine);
+    // The log's automatic copy, when the operator keeps one (#700): after the attach, so it is the
+    // log it copies, and not in client mode, which keeps no log of its own.
+    if client_mode::requested().is_none() {
+        log_copy::log_open(&engine);
+    }
 
     // Parsec presence mode — reads Parsec's log off the engine lock and passes only a verdict in.
     // A no-op off Windows, and idle until the operator switches the mode on.
@@ -61401,6 +61453,9 @@ fn start_on_the_logbook(
         let sync_engine = engine.clone();
         std::thread::spawn(move || loop {
             std::thread::sleep(std::time::Duration::from_secs(300));
+            // Nothing to do with QRZ: this thread's tick is where a window learns that another one
+            // on its data folder turned the log's automatic copy on.
+            log_copy::look_out(&sync_engine);
             // On a Client of a shared station log the sync is Home's: its confirmations reach
             // this computer on Home's feed.
             let (on, hours, last) = {
@@ -62998,6 +63053,10 @@ pub(crate) fn app_commands() -> Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + 
         set_data_folder,
         clear_data_folder,
         pick_data_folder,
+        log_copy::get_log_copy,
+        log_copy::set_log_copy,
+        log_copy::pick_log_copy_folder,
+        log_copy::log_copy_now,
         reveal_all_txt,
         open_qrz_page,
         set_title_bar_theme,
