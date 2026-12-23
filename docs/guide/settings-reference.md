@@ -202,7 +202,9 @@ again.
 
 While it holds station control, a browser can press **Listen** to hear the station's receive
 audio; **Volume** beside it sets how loud, and that browser remembers it. **Remove** on a
-browser's row removes that one browser: every other browser and computer keeps what it has.
+browser's row removes that one browser: every other browser and computer keeps what it has. It is
+out from the press, and stays out through a restart, even if the Nexus Remote service cannot be
+reached: only **Approve** lets it back in.
 **Turn off Remote** only pauses: it disconnects every browser, and turning Remote on again
 gives each still-approved browser back what it had, with the TX switch off. **End remote control**
 does the same for everyone at once: it turns Remote off (it stays off after a restart),
@@ -2540,7 +2542,9 @@ whether or not something is stored. **Set** saves one, **Forget** removes it.
   location in the ADIF file"* rather than creating named Station Locations. Nexus
   then stamps your call and grid into the upload and omits `-l`. **The whole batch is signed from your current grid**,
   so if you operate from more than one
-  location, upload *before* you move.
+  location, upload *before* you move. A contact that records no station call (an old import, say) is not sent under
+  the call in Settings until you say so: Nexus tells you how many there are and
+  [asks first](logbook-qsl.md#upload-to-lotw).
 - **TQSL path (optional)** — "Only if TQSL is installed somewhere non-standard;
   otherwise leave blank to auto-detect."
 - **Upload to LoTW automatically** — every few hours, hand your un-uploaded
