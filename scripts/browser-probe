@@ -48,7 +48,7 @@ set -u
 usage() {
   cat >&2 <<USAGE
 usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
-       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|contestpick|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|stripfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|menustop1|menustop2|stopabove|stopvisible|stopvisible1|stopvisible2|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|shell1|shell2|areamenu|ftdock|radioframe|radioframematrix|radioframestage|radioframestagecw|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall|boardedit|boardedit4k|freeboard|freestage|mail|simplestop|cardcell|reportdialog|wheeltune|scopehead|stripalarm|cqdxmenu|journeygrid|needchip|awardsstate|wfpopout|guided|hiddenfeeds|neededrows|spotrev|mapkeys|spaceptt|potastay|owntag|started|updatebanner|cardplace1|cardplace2
+       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|contestpick|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|stripfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|menustop1|menustop2|stopabove|stopvisible|stopvisible1|stopvisible2|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|shell1|shell2|areamenu|ftdock|radioframe|radioframematrix|radioframestage|radioframestagecw|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall|boardedit|boardedit4k|freeboard|freestage|mail|simplestop|cardcell|reportdialog|wheeltune|scopehead|stripalarm|cqdxmenu|journeygrid|needchip|awardsstate|wfpopout|guided|hiddenfeeds|neededrows|spotrev|mapkeys|spaceptt|potastay|owntag|started|updatebanner|cardplace1|cardplace2|wxcards
        scripts/browser-probe --desktop-shard <n> <of>
 
   Window sizes: every --desktop probe takes its screens from ui/probe/sizes.mjs (the 2026-11-11
@@ -574,6 +574,13 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         before and after it), with spots, APRS stations and 3-D spots still answering the pointer, the
                         3-D globe's key on screen and the map head whole in all nine languages. A tag drawn on a spot
                         must be caught (control) (ui/probe/owntag-probe.mjs; it builds nothing)
+  --desktop wxcards     the space-weather cards on Conditions' maps in the real app: each card's ✕ and the button for
+                        the closed ones take the press at every point on Flat (1366×768, Normal and Larger text), on
+                        3D with spots behind them, and in the "+N more" list of a window 300 px wide;
+                        the button is over no control and off the callsign tag; the keyboard's way round; closed cards
+                        kept over a reload, followed by a second window, and a stronger flare back with no reload; and
+                        Stop TX beside FT stands still. Spots over a card, a covered ✕ and a button on a control must
+                        be caught (controls) (ui/probe/wxcards-probe.mjs; it builds nothing)
   --desktop spaceptt    Phone's Space bar in the real app at 1366×768, held as a keyboard holds it: with Lock off, on
                         every button of the top bars, the header and the transmit strip it keys once, unkeys as it
                         comes up and presses nothing, and Enter presses each; the same after Help and after Report
@@ -747,7 +754,7 @@ DESKTOP_ALL=(shell1 shell2 stopvisible1 stopvisible2 radioframestage menustop1 m
   radioframematrix topbarnow logwaiting analog boardeditlangs overflow seamdrag contestlog jtty atu profiles
   freestage space recallcard laptopfit firstrun freeboard tempotall contestsetup contestpick aprsmap voicenote clublog
   headheight contactcard satblur radioswitch activation spots rotor callcard
-  mail simplestop boardedit4k cardcell reportdialog wheeltune scopehead stripalarm cqdxmenu journeygrid needchip awardsstate wfpopout guided hiddenfeeds neededrows spotrev mapkeys spaceptt potastay owntag started updatebanner cardplace1 cardplace2)
+  mail simplestop boardedit4k cardcell reportdialog wheeltune scopehead stripalarm cqdxmenu journeygrid needchip awardsstate wfpopout guided hiddenfeeds neededrows spotrev mapkeys spaceptt potastay owntag started updatebanner cardplace1 cardplace2 wxcards)
 
 # THE DEAL, BY NAME: one list of scenario names per shard of the desktop-probes CI job, which runs shard <n> with
 # --desktop-shard <n> <of>. <of> must be the number of lists (15), and ci.yml's matrix is 0..14; scripts/gates.test.mjs
@@ -854,9 +861,10 @@ DESKTOP_ALL=(shell1 shell2 stopvisible1 stopvisible2 radioframestage menustop1 m
 # (2112 s) before stripalarm.
 # cardplace (2026-12-22) runs as two, by board: cardplace1 joined list 1, by then the lightest at 1588 s, and cardplace2 list 3, one
 # of the next (1594 s), at one local run's time each (about six minutes and four and a half).
+# wxcards (2026-12-22) joined list 1, by then the lightest at 1588 s, at one local run's time (under two minutes).
 DESKTOP_SHARDS=(
   "radioframestage sstvlayout seamdrag besttimes rotor"
-  "menustop1 rttyfit neededrows freestage jtty cardplace1"
+  "menustop1 rttyfit neededrows freestage jtty cardplace1 wxcards"
   "shell1 firstrun hiddenfeeds freeboard tempotall callcard"
   "stopvisible2 txmeterspane contestpick laptopfit clublog cqdxmenu cardplace2"
   "menustop2 topbarnow scopehead rosterdbl contestlog satblur"
@@ -1043,6 +1051,7 @@ if [ -n "$DESKTOP" ]; then
   [ "$DESKTOP" = neededrows ] && exec node "$ROOT/ui/probe/neededrows-probe.mjs"
   [ "$DESKTOP" = owntag ] && exec node "$ROOT/ui/probe/owntag-probe.mjs"
   [ "$DESKTOP" = mapkeys ] && exec node "$ROOT/ui/probe/mapkeys-probe.mjs"
+  [ "$DESKTOP" = wxcards ] && exec node "$ROOT/ui/probe/wxcards-probe.mjs"
   [ "$DESKTOP" = spaceptt ] && exec node "$ROOT/ui/probe/spaceptt-probe.mjs"
   [ "$DESKTOP" = potastay ] && exec node "$ROOT/ui/probe/potastay-probe.mjs"
   [ "$DESKTOP" = started ] && exec node "$ROOT/ui/probe/started-probe.mjs"
