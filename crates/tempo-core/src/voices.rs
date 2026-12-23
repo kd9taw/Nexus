@@ -177,6 +177,8 @@ struct Voice {
     whole: Vec<Line>,
     /// Nameless, and one of two pieces in one slot at one place: certainly not the only sender.
     beside_another: bool,
+    /// All that was ever heard of him is a CQ: he has written to nobody.
+    only_cq: bool,
 }
 
 impl Voice {
@@ -191,6 +193,7 @@ impl Voice {
             lines: Vec::new(),
             whole: Vec::new(),
             beside_another: false,
+            only_cq: false,
         }
     }
 
@@ -277,6 +280,7 @@ impl Voice {
     /// Take a piece; the line, once it is whole. `guess` is whom he was last known to be writing
     /// to, for a line whose announcement was not heard.
     fn take(&mut self, piece: &Piece, heard: Heard, guess: Option<&str>) -> Option<Whole> {
+        self.only_cq = false;
         let slot = heard.slot;
         let goes_on = self.fit(piece, slot) == Fit::Due;
         match &mut self.burst {
@@ -372,15 +376,21 @@ impl Voices {
     /// `None` for a CQ, a roger or a 73, which leave a line being sent as it was.
     pub fn named(&mut self, call: &str, to: Option<&str>, heard: Heard, said: &str) {
         self.tick(heard.slot);
+        let cq = said.starts_with("CQ ");
         let i = match self
             .voices
             .iter()
             .position(|v| v.from.as_deref() == Some(call))
         {
             Some(i) => i,
-            None => self.add(Voice::new(Some(call.to_string()), heard)),
+            None => {
+                let mut new = Voice::new(Some(call.to_string()), heard);
+                new.only_cq = cq;
+                self.add(new)
+            }
         };
         let v = &mut self.voices[i];
+        v.only_cq &= cq;
         let again = v.slot == heard.slot && v.said == said;
         v.hear(heard, said);
         v.left = None;
@@ -515,6 +525,14 @@ impl Voices {
         let named = |i: &usize| self.voices[*i].from.is_some();
         if possible.iter().any(named) {
             possible.retain(|i| named(i) || self.voices[*i].beside_another);
+        }
+        // A station that has only called CQ is no rival to one here that has been in contact.
+        let in_contact = |i: &usize| named(i) && !self.voices[*i].only_cq;
+        if possible
+            .iter()
+            .any(|i| in_contact(i) && self.recent(*i, heard.slot))
+        {
+            possible.retain(|i| !self.voices[*i].only_cq);
         }
         let recent = || possible.iter().filter(|&&i| self.recent(i, heard.slot));
         // One who has not finished what he began may be trying again.
