@@ -5789,9 +5789,11 @@ pub struct Engine {
     /// split is sent: this radio was in none that Nexus knows of, so a refusal of it is no split
     /// to remember in [`Self::left_in_split`]. Ends when the radio loop takes a split for it.
     split_off_for_switch: bool,
-    /// The radio's split has read OFF since the loop last took a split on for it: the split asked for
-    /// (`split_tx_mhz`, which that reading leaves alone) is then no longer the one the radio is in.
-    split_read_off: bool,
+    /// The loop has taken a split on for this radio, and the radio has neither confirmed nor read
+    /// split off since: it may be in that split, whatever has been asked for in the meantime.
+    /// Not what `split_tx_mhz` says: SPLIT off or another dial takes that away at the press, while
+    /// the radio may still be taking the split.
+    split_sent: bool,
     /// Bumped by every QSY that returns the radio to simplex (an app-commanded retune, a knob
     /// QSY, a radio handoff), and by nothing else: what [`StandingSplit::qsy_gen`] is compared
     /// with.
@@ -9154,7 +9156,7 @@ impl Engine {
             split_unknown: false,
             left_in_split: std::collections::BTreeSet::new(),
             split_off_for_switch: false,
-            split_read_off: false,
+            split_sent: false,
             split_qsy_gen: 0,
             observed_split: None,
             observed_split_held_since: None,
@@ -11216,9 +11218,11 @@ impl Engine {
         // Only a split of Nexus's own. One the radio merely READS (`observed_split`), with none of
         // Nexus's standing, was set at its own panel: it is the operator's, stays on, and is
         // followed or refused by the next reading, as ever. So is one set there after Nexus's was
-        // read off (`split_read_off`). One asked for counts until then, not only once the radio has
-        // acknowledged it: it may be on its way to the radio at this very moment.
-        if (self.split_tx_mhz.is_some() && (self.split_dirty || !self.split_read_off))
+        // off. One the loop has taken counts until then (`split_sent`), not only once the radio has
+        // acknowledged it: it may be on its way to the radio at this very moment, with SPLIT off or
+        // another dial pressed since.
+        if self.split_on_waiting()
+            || self.split_sent
             || self.split_standing.is_some()
             || (self.split_unknown && !self.split_off_for_switch)
             || self.held_split().is_some_and(|tx| tx.is_some())
@@ -11244,6 +11248,7 @@ impl Engine {
             self.split_dirty = true;
         }
         self.split_off_for_switch = !left;
+        self.split_sent = false; // …and nothing has been sent to the new one
         self.void_split_before_retune();
         // ⚠️ AND THE CLARIFIER BELIEFS, for the split's reason. RIT/XIT is a write-only
         // optimistic path: `xit_hz` is what Nexus COMMANDED the OUTGOING radio, and nothing else
@@ -14273,7 +14278,7 @@ impl Engine {
             self.split_press = None;
             if self.split_tx_mhz.is_some() {
                 self.split_off_for_switch = false;
-                self.split_read_off = false;
+                self.split_sent = true;
             }
             Some(self.split_tx_mhz)
         } else {
@@ -14439,10 +14444,20 @@ impl Engine {
         if !self.split_dirty && self.split_tx_mhz.is_some_and(|t| (t - tx_mhz).abs() < 1e-9) {
             self.split_tx_mhz = None;
         }
+        // Not sent, or not taken: only a split that stood before may still be on the radio. (One it
+        // may have taken is the loop's to say, [`Self::split_may_stand`].)
+        self.split_sent = self.split_standing.is_some();
         // The rig refused: whatever we thought it acknowledged is no longer true.
         self.tx_split_confirmed_hz = None;
         self.split_tx_on_vfo_a_hz = None; // …and a reversed split with it
         self.split_standing = None;
+    }
+
+    /// The radio loop, about a split it has just reported rejected ([`Self::split_rejected`]): the
+    /// radio took split on, or may have, and refused the rest. It may be in split until it confirms
+    /// the split off the loop sends it now, also when the operator changes radio before it does.
+    pub fn split_may_stand(&mut self) {
+        self.split_sent = true;
     }
 
     /// The operator's own split press (the cockpits' SPLIT and +/-): [`Self::request_split`],
@@ -14528,6 +14543,7 @@ impl Engine {
     /// ([`StandingSplit::qsy_gen`]): mid-pass the uplink the radio has stands.
     pub fn split_refused_while_keyed(&mut self, tx_mhz: f64) {
         let standing = self.split_standing;
+        self.split_sent = standing.is_some(); // this one never went out
         let qsy_since = standing.is_some_and(|s| s.qsy_gen != self.split_qsy_gen);
         if !self.split_dirty {
             if qsy_since {
@@ -14569,6 +14585,7 @@ impl Engine {
     /// simplex, a key on a new dial outside the licence was judged as the old split, and passed.
     /// Any split asked since is unacknowledged either way, so nothing confirmed is lost.
     pub fn rig_split_cleared(&mut self) {
+        self.split_sent = false;
         self.sat_tone_note = None;
         self.split_standing = None;
         self.split_unknown = false;
@@ -29002,7 +29019,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
             self.split_tx_on_vfo_a_hz = None; // …and a reversed split with it
             self.split_standing = None;
             self.split_unknown = false;
-            self.split_read_off = true;
+            self.split_sent = false;
         }
     }
 

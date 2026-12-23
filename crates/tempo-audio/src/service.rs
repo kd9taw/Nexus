@@ -7849,6 +7849,7 @@ impl RadioLoop {
                 ));
             }
             eng.split_rejected(tx_mhz);
+            eng.split_may_stand();
             if uplink {
                 if standing.is_some_and(|(_, uplink)| uplink) {
                     return None;

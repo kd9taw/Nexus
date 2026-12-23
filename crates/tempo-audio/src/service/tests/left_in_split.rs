@@ -51,7 +51,13 @@ struct Radio {
     off_under_mic: usize,
     /// Every split, TX dial, dial and PTT line.
     wire: Vec<String>,
+    /// It refuses every split TX frequency (`I`), split itself taken.
+    refuses_split_freq: bool,
+    /// Done once, when a line starting so has come and its answer has not gone out yet.
+    before_answer: Option<BeforeAnswer>,
 }
+
+type BeforeAnswer = (&'static str, Box<dyn FnOnce() + Send>);
 
 impl Radio {
     fn answer(&mut self, line: &str) -> Option<String> {
@@ -92,6 +98,9 @@ impl Radio {
             }
             _ if line.starts_with("S 1") => self.split = true,
             _ if line.starts_with("F ") => self.vfo_a = line[2..].parse().unwrap(),
+            _ if line.starts_with("I ") && self.refuses_split_freq => {
+                return Some("RPRT -9\n".into())
+            }
             _ if line.starts_with("I ") => self.vfo_b = line[2..].parse().unwrap(),
             _ => {}
         }
@@ -111,7 +120,16 @@ fn serve(radio: Radio) -> (String, u16, Arc<Mutex<Radio>>) {
             let mut out = stream.try_clone().unwrap();
             for line in BufReader::new(stream).lines() {
                 let Ok(line) = line else { break };
-                let Some(reply) = served.lock().unwrap().answer(line.trim()) else {
+                let (reply, before_answer) = {
+                    let mut radio = served.lock().unwrap();
+                    let reply = radio.answer(line.trim());
+                    let due = |(start, _): &mut BeforeAnswer| line.starts_with(*start);
+                    (reply, radio.before_answer.take_if(due))
+                };
+                if let Some((_, act)) = before_answer {
+                    act();
+                }
+                let Some(reply) = reply else {
                     continue;
                 };
                 if out.write_all(reply.as_bytes()).is_err() {
@@ -275,6 +293,13 @@ impl Station {
             .unwrap()
             .request_operator_split(tx)
             .unwrap();
+    }
+
+    /// `act` on the engine once, between radio A taking a line that starts so and its answer.
+    fn before_a_answers(&self, line: &'static str, act: impl FnOnce(&mut Engine) + Send + 'static) {
+        let engine = Arc::clone(&self.engine);
+        let act = Box::new(move || act(&mut engine.lock().unwrap()));
+        self.a.lock().unwrap().before_answer = Some((line, act));
     }
 
     fn ptt(&self, on: bool) {
@@ -894,6 +919,127 @@ fn a_split_on_its_way_to_the_radio_at_the_switch_counts_as_left() {
         e.set_active_radio(other);
         e.set_active_radio(first);
         assert!(e.split_unknown(), "read off before: {read_off_before}");
+    }
+}
+
+/// ⛔ The same with something pressed in between: SPLIT off, another split, another dial. Each of
+/// them replaces the split asked for, in Nexus, while the radio is still taking that split. The radio
+/// was forgotten, and the next PTT back on it went out on 14.280 in split, judged on the dial. With
+/// split on and its frequency each on its way, and "Follow the radio's split" on and off.
+#[test]
+fn a_split_on_its_way_and_replaced_before_the_switch_counts_as_left() {
+    type Press = fn(&mut Engine);
+    let presses: [(&str, Press, u64); 4] = [
+        ("nothing", |_| {}, 14_250_000),
+        (
+            "SPLIT off",
+            |e| e.request_operator_split(None).unwrap(),
+            14_250_000,
+        ),
+        (
+            "another split",
+            |e| e.request_operator_split(Some(14.270)).unwrap(),
+            14_250_000,
+        ),
+        (
+            "another dial",
+            |e| e.set_frequency(14.240, "20m", "USB"),
+            14_240_000,
+        ),
+    ];
+    let back = |line: &'static str, follow: bool, press: Press, dial: u64| {
+        let mut s = Station::new(follow);
+        let b = s.b_id;
+        s.before_a_answers(line, move |e| {
+            press(e);
+            e.set_active_radio(b);
+        });
+        s.split(Some(14.280));
+        s.run(3_000.0);
+        {
+            let a = s.a.lock().unwrap();
+            assert!(a.before_answer.is_none(), "premise: changed on its way");
+            assert!(a.split, "premise: left in it");
+        }
+        s.to(0);
+        s.run(1_000.0);
+        let over = s.over();
+        let split = s.a.lock().unwrap().split;
+        (split || over != on_the_dial(dial)).then(|| format!("in split {split}, over {over:?}"))
+    };
+    let wrong: Vec<String> = std::thread::scope(|scope| {
+        let mut runs = Vec::new();
+        for (what, press, dial) in presses {
+            for line in ["S 1", "I "] {
+                for follow in [false, true] {
+                    let run = scope.spawn(move || back(line, follow, press, dial));
+                    runs.push((format!("{what}, {line:?} on its way, follow {follow}"), run));
+                }
+            }
+        }
+        runs.into_iter()
+            .filter_map(|(case, run)| Some(format!("{case}: {}", run.join().unwrap()?)))
+            .collect()
+    });
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// ⛔ The radio took split on and refused its frequency, and is changed while the split off that
+/// follows is on its way, which it does not take either: it is still in split, so it is remembered,
+/// and back on it an over at its own microphone is not moved to the dial.
+#[test]
+fn a_refused_split_whose_split_off_is_on_its_way_at_the_switch_counts_as_left() {
+    let mut s = Station::new(false);
+    let b = s.b_id;
+    {
+        let mut a = s.a.lock().unwrap();
+        (a.vfo_b, a.refuses_split_freq, a.off) = (14_290_000, true, SplitOff::Refused);
+    }
+    s.before_a_answers("S 0", move |e| {
+        e.set_active_radio(b);
+    });
+    s.split(Some(14.280));
+    s.run(3_000.0);
+    {
+        let mut a = s.a.lock().unwrap();
+        assert!(a.before_answer.is_none(), "premise: changed on its way");
+        assert!(a.split, "premise: left in it");
+        (a.off, a.mic, a.off_under_mic) = (SplitOff::Taken, true, 0);
+    }
+    s.to(0);
+    s.run(3_000.0);
+    {
+        let a = s.a.lock().unwrap();
+        assert_eq!((a.off_under_mic, a.split), (0, true), "the over goes on");
+    }
+    assert!(!s.allowed());
+    s.a.lock().unwrap().mic = false;
+    s.run(2_000.0);
+    assert!(!s.a.lock().unwrap().split);
+    assert_eq!(s.over(), on_the_dial(14_250_000));
+}
+
+/// A split that never got to the radio leaves nothing behind: refused before it was sent, the radio
+/// is not remembered, so back on it nothing is held.
+#[test]
+fn a_split_refused_before_it_was_sent_does_not_count_as_left() {
+    type Refused = fn(&mut Engine);
+    let refusals: [(&str, Refused); 2] = [
+        ("rejected", |e| e.split_rejected(14.280)),
+        ("refused under a key", |e| {
+            e.split_refused_while_keyed(14.280)
+        }),
+    ];
+    for (what, refuse) in refusals {
+        let mut e = Engine::new("W9XYZ", "EN52", 0);
+        let first = e.settings().active_radio;
+        let other = e.add_radio();
+        e.request_split(Some(14.280));
+        assert_eq!(e.take_split_request(), Some(Some(14.280)));
+        refuse(&mut e);
+        e.set_active_radio(other);
+        e.set_active_radio(first);
+        assert!(!e.split_unknown(), "{what}");
     }
 }
 
