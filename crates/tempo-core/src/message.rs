@@ -123,6 +123,29 @@ pub fn same_call(a: &str, b: &str) -> bool {
     base_call(a) == base_call(b)
 }
 
+/// Where `call` says its station is, beside the call itself: every part that is not its base call
+/// ([`base_call`]) nor what any station signs where it is licensed (/P, /M, /QRP, a call-area
+/// digit), upper-cased. `KH6/K1ABC` is at `KH6`, `K1ABC/W4` at `W4`, `K1ABC/MM` at `MM`; empty for
+/// `K1ABC` and `K1ABC/P`.
+pub fn signed_place(call: &str) -> String {
+    let base = base_call(call);
+    unhash_call(call)
+        .to_ascii_uppercase()
+        .split('/')
+        .filter(|part| *part != base && !matches!(*part, "P" | "M" | "QRP"))
+        .filter(|part| !(part.len() == 1 && part.as_bytes()[0].is_ascii_digit()))
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+/// Whether `a` and `b` are one station at one place: the same base call, signed from the same
+/// place ([`signed_place`]). KH6/K1ABC, K1ABC/VE3 and K1ABC/MM are somewhere K1ABC is not. What a
+/// park's spot, a contact held for the operator, and a grid logged before ([`super::logbook::hot`])
+/// are matched by.
+pub fn same_station_place(a: &str, b: &str) -> bool {
+    same_call(a, b) && signed_place(a) == signed_place(b)
+}
+
 /// `to` names `mycall` WHOLE: letter for letter, case ignored, a hashed form's brackets dropped
 /// (`<PJ4/K1ABC>` is PJ4/K1ABC, `<K1ABC>` is K1ABC) and never reduced to a base call, so
 /// `K1ABC/P` is not K1ABC. Never the unresolved `<...>`.

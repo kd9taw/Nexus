@@ -2675,24 +2675,7 @@ pub(crate) fn hunted_reference(
     Ok((prog.code(), r))
 }
 
-/// Whether `a` and `b` are one station at one place, for the park a spot of one gives a contact with
-/// the other: the same base call, and every other part of the call the same but what any station
-/// signs where it is licensed (/P, /M, /QRP, a call-area digit). KH6/K1ABC, K1ABC/VE3 and K1ABC/MM
-/// are somewhere K1ABC is not.
-pub fn same_station_place(a: &str, b: &str) -> bool {
-    let elsewhere = |call: &str| -> Vec<String> {
-        let base = tempo_core::message::base_call(call);
-        tempo_core::message::unhash_call(call)
-            .trim()
-            .to_ascii_uppercase()
-            .split('/')
-            .filter(|part| *part != base && !matches!(*part, "P" | "M" | "QRP"))
-            .filter(|part| !(part.len() == 1 && part.as_bytes()[0].is_ascii_digit()))
-            .map(str::to_string)
-            .collect()
-    };
-    tempo_core::message::same_call(a, b) && elsewhere(a) == elsewhere(b)
-}
+pub use tempo_core::message::same_station_place;
 
 /// The park or summit a finished FT contact takes from the station's live spot, when the log has
 /// no better answer: the same four facts a pending hunt carries ([`StationCore::pending_hunt`])
@@ -4462,8 +4445,9 @@ impl StationCore {
         self.hot().is_duplicate(rec)
     }
 
-    /// The grid logged for `call`'s station: its NEWEST row's, in log order, if that row has
-    /// one — from the hot index's station lists. Its parity with the scan it replaced is
+    /// The grid logged for `call`'s station where `call` says it is: the NEWEST row's, in log
+    /// order, of those made from the same place ([`same_station_place`]), if that row has one —
+    /// from the hot index's station lists. Its parity with the scan it replaced is
     /// `hot.rs`'s property.
     pub(crate) fn newest_logged_grid(&self, call: &str) -> Option<String> {
         self.hot().newest_grid(call)
@@ -7142,7 +7126,7 @@ mod hot_parity_tests {
     use crate::test_util::StoredLog;
     use tempo_core::logbook::dedup::scan_for_duplicate;
     use tempo_core::logbook::{adif_header, adif_record, QslVia, UploadOutcome};
-    use tempo_core::message::{base_call, same_call};
+    use tempo_core::message::{base_call, same_station_place};
 
     /// SplitMix64 — a deterministic stream, so a failing seed replays.
     struct Rng(u64);
@@ -7466,12 +7450,12 @@ mod hot_parity_tests {
                     }
                 }
             }
-            // The partner's grid: `dx_grid_resolved`'s scan, verbatim.
+            // The partner's grid: the newest row made from the same place.
             let old_grid = log
                 .records()
                 .iter()
                 .rev()
-                .find(|r| same_call(&r.call, call))
+                .find(|r| same_station_place(&r.call, call))
                 .and_then(|r| r.grid.clone())
                 .filter(|g| !g.trim().is_empty());
             assert_eq!(

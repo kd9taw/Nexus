@@ -1227,6 +1227,31 @@ mod tests {
         }
     }
 
+    /// The same for a call signed from another country: the Logbook's update and the blank grids'
+    /// offers read the answer here, fresh and kept.
+    #[test]
+    fn an_answer_for_a_call_signed_elsewhere_never_brings_the_homes_place() {
+        let home: tempo_app::dto::QrzLookupDto = serde_json::from_value(serde_json::json!({
+            "call": "K1ABC", "name": "Pat", "qth": "Newington", "grid": "FN31pr", "state": "CT",
+            "country": "United States", "dxcc": 291, "county": "Hartford", "cqZone": 5
+        }))
+        .expect("a callbook answer");
+        let mut cb = over_cache(Ok(home));
+        let asked = ["KH6/K1ABC".to_string()];
+        let run = callbook_update::look_up(&asked, limits(), &mut cb, &mut |_| {});
+        let fresh = run.answers["KH6/K1ABC"].clone();
+        let cached = kept(&cb.cache, "KH6/K1ABC", 1_000).expect("kept, fresh");
+        for (from, a) in [("the network", fresh), ("the cache", cached)] {
+            assert_eq!(a.name.as_deref(), Some("Pat"), "{from}");
+            assert_eq!(a.state.as_deref(), Some("HI"), "{from}");
+            assert_eq!(
+                (&a.grid, &a.qth, &a.county, a.cq_zone),
+                (&None, &None, &None, None),
+                "{from}"
+            );
+        }
+    }
+
     /// What the services said, as the loop reads it: QRZ with no record for the call (and none
     /// for its base) is a no-record answer, a record for either is not; HamQTH turning down its
     /// own session fails the lookup; the sign-ins are counted.

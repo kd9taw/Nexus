@@ -10660,6 +10660,9 @@ export const EN = {
   'settings.rtty.afskSideband.lsb': 'LSB (standard)',
   'settings.rtty.afskSideband.hint':
     'The sideband the rig runs AFSK on. LSB is the RTTY convention. On USB, Nexus puts the rig in its upper data mode (DATA-U / USB-D / DIGU) and swaps the tones itself, so mark stays high on the air and the decoder still copies — leave Reverse off.',
+  'settings.rtty.afskSideband.radio': "The radio's RTTY mode (Flex, Beta)",
+  'settings.rtty.afskSideband.radioHint':
+    "Nexus puts the Flex in its own RTTY mode and still sends the tones itself. It sets the radio's RTTY mark to your low tone and the shift to yours, so the dial reads the mark, and it does not key until the radio reports both. The radio's transmit filter must pass your tones: set its low and high cut around them. If the radio refuses the mode, Nexus uses LSB (DIGL) and says so. Not yet checked on a real Flex: try it into a dummy load first.",
   'settings.rtty.fskPort.label': 'FSK serial port',
   'settings.rtty.fskPort.placeholder': 'blank = use the CAT port',
   'settings.rtty.fskPort.hint':
@@ -14882,6 +14885,12 @@ export const EN = {
     'Your Icom can show its own wide scope here: turn on <link>Native Icom CI-V in Settings ▸ Radio ▸ Rig & CAT ▸ Advanced</link>.',
   'cw.scope.nativeHint.baud':
     "Your Icom's own wide scope needs 115,200 baud: set it in <link>Settings ▸ Radio ▸ Rig & CAT</link>, and the radio's CI-V USB Baud Rate to match.",
+  'cw.scope.nativeHint.civOff.plain':
+    'Your Icom can show its own wide scope here: turn on Native Icom CI-V in Settings ▸ Radio ▸ Rig & CAT ▸ Advanced.',
+  'cw.scope.nativeHint.baud.plain':
+    "Your Icom's own wide scope needs 115,200 baud: set it in Settings ▸ Radio ▸ Rig & CAT, and the radio's CI-V USB Baud Rate to match.",
+  // The same link in the one-row scope head, where the sentence has no room: it is the link's tooltip.
+  'cw.scope.nativeHint.short': "Use the Icom's own scope…",
 
   // ── CW ▸ the rig-control strip (scope controls, DSP toggles, RX DSP levels) ──────────
   // ⚠️ `Rig\u00a0scope` and `Flex\u00a0pan` carry a NON-BREAKING SPACE, written as an
@@ -16621,6 +16630,12 @@ export const EN = {
   // The ⚙ toggle in the scope's header row, and the slow-scope look in the strip (`PhoneScope.tsx`).
   'scope.gear.aria': 'Display settings',
   'scope.gear.title': 'Display settings — resolution, smoothing, the detector, and how a slow scope scrolls',
+  // The ⚙ of a one-row scope head, where more stands behind it: what it holds, and, in its name, which of those
+  // controls are not at their usual setting ({{list}}: the two marks below, 'Scrolls up', G, Z).
+  'scope.gear.changed': 'Display settings (changed: {{list}})',
+  'scope.gear.oneRow.title': 'Display settings — G and Z, 3-D view, pause, scroll direction, resolution, smoothing, the detector, and how a slow scope scrolls',
+  'scope.gear.mark.paused': 'paused',
+  'scope.gear.mark.dss': '3-D view',
   'scope.rows.smooth.label': 'Smooth scroll',
   'scope.rows.sweep.label': 'Row per sweep',
   'scope.rows.smooth.title':

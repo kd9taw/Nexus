@@ -178,6 +178,8 @@ mod live_level_tests;
 /// A contact another program logged: its stamps and its uploads, never the log funnel.
 mod log_intake;
 #[cfg(test)]
+mod logged_grid_place_tests;
+#[cfg(test)]
 mod lotw_location_tests;
 mod meter_stats;
 mod mode_entry;
@@ -220,6 +222,7 @@ mod reply_arms_tests;
 /// `session_tests`: they read the debug build's counters.
 #[cfg(all(test, debug_assertions))]
 mod restore_session_tests;
+pub mod rtty_air;
 #[cfg(test)]
 mod rtty_sideband_tests;
 mod sharelog;
@@ -4971,7 +4974,7 @@ pub struct Engine {
     /// The pause withholds the OUTGOING CQ and nothing else. The sequencer stays in CallingCq
     /// and keeps decoding, so a station that calls during the quiet spell is worked normally.
     cq_pause_until: Option<u64>,
-    /// Recent decode `|dt|` magnitudes (seconds), most-recent-last, for the
+    /// How far off time the recent decodes were ([`clock_error`]), most-recent-last, for the
     /// DT-derived time-sync health estimate.
     recent_dt: VecDeque<f32>,
     /// True once we've seen at least one decode (so time-sync is judged, not
@@ -8039,8 +8042,24 @@ fn func_index(func: &str) -> Option<usize> {
 pub(crate) const HUNT_TTL_SECS: u64 = 4 * 3600;
 
 const DT_WINDOW: usize = 16;
-/// Time-sync is considered OK while median(|dt|) is under this many seconds.
+/// Time-sync is considered OK while median(|dt|) is under this many seconds ([`clock_error`]).
 const DT_OK_THRESHOLD: f32 = 0.5;
+/// TempoFast's own: it is read from 0.3 s early to 0.6 s late and not at all beyond, so half a
+/// second out is already a station nobody reads. The nearer edge serves both ways, because a peer
+/// heard late is one that hears us early.
+const FAST_DT_OK_THRESHOLD: f32 = 0.3;
+/// What TempoFast's decoder reports for an over sent on time: its signal starts 0.3 s into the
+/// slot (`FT1_LEAD_IN_SECS`) and the decoder counts from 0.5 s.
+const FAST_ON_TIME_DT: f32 = -0.2;
+
+/// How far off time a decode's `dt` is on `tier`, as a share of the most that tier allows: 1.0
+/// and up is out of time.
+fn clock_error(tier: Tier, dt: f32) -> f32 {
+    match tier {
+        Tier::TempoFast => (dt - FAST_ON_TIME_DT).abs() / FAST_DT_OK_THRESHOLD,
+        _ => dt.abs() / DT_OK_THRESHOLD,
+    }
+}
 
 /// The waveform an over needs, reduced to plain data.
 ///
@@ -9944,8 +9963,10 @@ impl Engine {
         // Runtime only: what the radio's link has shown about the DATA word is not a setting
         // (`crate::rig_modes`), and a save must not make the link be judged again.
         let link_refusals = std::mem::take(&mut self.settings.link_refusals);
+        let rtty_run = self.settings.rtty_run;
         self.settings = s;
         self.settings.link_refusals = link_refusals;
+        self.settings.rtty_run = rtty_run;
         if rtty_home_moved {
             self.rtty_center = None;
             self.request_rtty_afc_reset();
@@ -11416,8 +11437,10 @@ impl Engine {
         self.remote_actuation.revoke();
         self.remote_readings.invalidate();
         let link_refusals = std::mem::take(&mut self.settings.link_refusals);
+        let rtty_run = self.settings.rtty_run;
         self.settings = edited;
         self.settings.link_refusals = link_refusals;
+        self.settings.rtty_run = rtty_run;
         // Mirror the ACTIVE profile back into the flat fields — a no-op for the flat mirror when
         // id != active.
         self.settings.sync_flat_from_active();
@@ -11582,12 +11605,12 @@ impl Engine {
     /// know they are RTTY ones whatever section the station is in now: the section's home, a
     /// band pick naming RTTY and the RTTY cockpit's channel list ([`Self::rtty_channel_plan`]).
     fn rtty_plan_dial(&self, dial_mhz: f64) -> f64 {
-        if self.settings.rtty_backend.eq_ignore_ascii_case("fsk") {
+        if self.rtty_fsk() {
             return dial_mhz;
         }
-        // The SAME live mark the gate judges (`rtty_tx_mark_hz`) — a channel pick must land the
-        // signal where the plan says regardless of where the operator has netted.
-        dial_mhz + self.rtty_tx_mark_hz() / 1_000_000.0
+        // The SAME live mark the gate judges (`rtty_mark_from_dial_hz`) — a channel pick must land
+        // the signal where the plan says regardless of where the operator has netted.
+        dial_mhz + self.rtty_mark_from_dial_hz() / 1_000_000.0
     }
 
     /// The RTTY band plan as this station tunes it: each row at the dial its keying backend needs
@@ -12620,11 +12643,11 @@ impl Engine {
     fn rtty_emission_ok(&self, dial: f64) -> bool {
         use crate::settings::OperatingMode;
         let class = self.settings.license_class;
-        let shift = self.settings.rtty_shift_hz as f64 / 1_000_000.0;
+        let shift = self.rtty_air().shift_hz as f64 / 1_000_000.0;
         let span = |lo: f64, hi: f64| {
             crate::privileges::tx_span_allowed(class, lo, hi, OperatingMode::Rtty)
         };
-        if self.settings.rtty_backend.eq_ignore_ascii_case("fsk") {
+        if self.rtty_fsk() {
             span(dial - shift, dial)
         } else {
             // ⚠️ THE LIVE MARK, NOT `RTTY_AFSK_MARK_HZ`. The constant was right until 1.9.0 made
@@ -12634,7 +12657,7 @@ impl Engine {
             // outside a privileged segment. Netting UP moves an AFSK emission DOWN, so the
             // dangerous direction is the one an operator reaches for to work a station low in
             // the passband.
-            let mark = self.rtty_tx_mark_hz() / 1_000_000.0;
+            let mark = self.rtty_mark_from_dial_hz() / 1_000_000.0;
             // ⛔ AND WHICH SIDE OF THE DIAL THE AUDIO LANDS ON. This subtracted
             // unconditionally, i.e. it assumed LSB — the RTTY convention, and right for the
             // common case. On the OTHER sideband an AFSK emission sits ABOVE the dial, so the
@@ -12670,6 +12693,11 @@ impl Engine {
     /// use: a rig sitting on a sideband Nexus did not command is exactly the case this
     /// exists for, and reading our own command back would answer the wrong question.
     fn rtty_afsk_usb_side(&self) -> Option<bool> {
+        // The radio's own RTTY mode on Nexus's tones is lower sideband, and the Flex client keys
+        // it only once the radio reports that mode.
+        if self.settings.rtty_radio_mode() {
+            return Some(false);
+        }
         let word = self
             .rig_mode
             .as_deref()
@@ -12695,7 +12723,7 @@ impl Engine {
     /// they could is the whole of the 1.9.0 regression: netting moved the emission and left the
     /// gate judging a constant.
     fn rtty_tx_mark_hz(&self) -> f64 {
-        self.rtty_center_hz() as f64 - self.settings.rtty_shift_hz as f64 / 2.0
+        self.rtty_center_hz() as f64 - self.rtty_air().shift_hz as f64 / 2.0
     }
 
     /// Declare the provenance of the dial that was JUST written — the one place the
@@ -16525,17 +16553,18 @@ impl Engine {
 
     /// The grid a contact with `call` would be credited with if the exchange carried none: the
     /// roster's decoded grid, else the grid it sent on the air this session (any band, within
-    /// 24 hours), else the grid on its newest logged contact — [`Self::dx_grid_resolved`] exactly,
-    /// and never a callbook's (that one counts for the map and distance only). The Needed board
+    /// 24 hours), else the grid on its newest logged contact from the same place —
+    /// [`Self::dx_grid_resolved`] exactly, and never a callbook's (that one counts for the map and
+    /// distance only). The Needed board
     /// scores a station this radio is decoding with this grid, so "New grid" promises only a grid
     /// the log will credit.
     pub fn credited_grid(&self, call: &str) -> Option<String> {
         self.dx_grid_resolved(call, None)
     }
 
-    /// The grid this station's newest logged contact carries, if that row has one — the log's
-    /// half of [`Self::dx_grid_resolved`], for a caller outside a QSO (the rotator's
-    /// point-at-call). A lookup keyed on the call, never a guess.
+    /// The grid this station's newest logged contact from the same place carries, if that row has
+    /// one (`tempo_core::message::same_station_place`) — the log's half of
+    /// [`Self::dx_grid_resolved`], for a caller outside a QSO (the rotator's point-at-call). A lookup keyed on the call, never a guess.
     fn logged_grid(&self, call: &str) -> Option<String> {
         self.station.newest_logged_grid(call)
     }
@@ -18040,7 +18069,13 @@ impl Engine {
                 "CW" | "CWR" | "RTTY" | "RTTYR"
             )
         };
-        keyed(&self.tx_mode_effective()) && self.sat_uplink_word().is_none_or(|w| keyed(&w))
+        // The radio's own RTTY mode on Nexus's tones is the exception: there the radio transmits the
+        // audio it is sent, a voice message included. Only the RTTY section puts it in that mode.
+        let takes_audio = self.settings.operating_mode == crate::settings::OperatingMode::Rtty
+            && self.settings.rtty_radio_mode();
+        !takes_audio
+            && keyed(&self.tx_mode_effective())
+            && self.sat_uplink_word().is_none_or(|w| keyed(&w))
     }
 
     /// Queue 12 kHz mono samples (a decoded voice-keyer WAV) for transmission. REFUSED while
@@ -31970,7 +32005,11 @@ Pick the one you operate from on the Contesting tab in Settings.",
             // queued behind it — the cockpit's TX indicator.
             sending: self.rtty_sending || !self.rtty_queue.is_empty() || self.rtty_streaming(),
             latched: self.rtty_latched,
-            keyer_error: self.rtty_keyer_error.clone(),
+            // Not while an over goes out in the radio's own RTTY mode: the line is an earlier key's.
+            keyer_error: (!self.rtty_over_held())
+                .then(|| self.rtty_keyer_error.clone())
+                .flatten()
+                .or_else(|| self.rtty_fallback_line()),
             text,
             auto,
             seq_state,
@@ -32012,15 +32051,14 @@ Pick the one you operate from on the Contesting tab in Settings.",
     /// ⚠️ NOT RX-ONLY: the AFSK transmitter and the privilege gate
     /// (`rtty_tx_mark_hz`) read this too — see [`Self::rtty_net`].
     pub fn rtty_center_hz(&self) -> f32 {
-        self.rtty_center
-            .unwrap_or_else(|| self.rtty_home_center_hz())
+        self.rtty_air().center_hz
     }
 
     /// The centre of the saved tone pair, [`Settings::rtty_low_tone`] + shift/2, clamped
     /// into the same 300–3700 Hz passband a net is ([`Self::rtty_net`]), so a hand-edited
     /// settings file cannot put the pair outside what a click could reach.
     fn rtty_home_center_hz(&self) -> f32 {
-        (self.settings.rtty_low_tone() as f32 + self.rtty_shift_hz() as f32 / 2.0)
+        (self.settings.rtty_low_tone() as f32 + self.settings.rtty_shift_hz.max(1) as f32 / 2.0)
             .clamp(300.0, 3700.0)
     }
 
@@ -33977,7 +34015,7 @@ contact yourself."
     /// True if RTTY keys via the true-FSK serial keyline (vs the default soundcard
     /// AFSK) — also picks the rig mode (RTTY vs LSB, see `Settings::rig_mode`).
     pub fn rtty_fsk(&self) -> bool {
-        self.settings.rtty_backend.eq_ignore_ascii_case("fsk")
+        self.rtty_air().fsk
     }
 
     /// The FSK keyline serial port when the RTTY backend is FSK: the dedicated
@@ -34004,8 +34042,9 @@ contact yourself."
     /// RTTY baud rate for TX + RX. Sanitized: a zero/negative stored value falls
     /// back to the 45.45 standard so a bit clock can never divide by zero.
     pub fn rtty_baud(&self) -> f64 {
-        if self.settings.rtty_baud > 0.0 {
-            self.settings.rtty_baud
+        let baud = self.rtty_air().baud;
+        if baud > 0.0 {
+            baud
         } else {
             45.45
         }
@@ -34013,14 +34052,14 @@ contact yourself."
 
     /// RTTY mark/space shift (Hz) for TX + RX (min 1 — a zero shift is no FSK).
     pub fn rtty_shift_hz(&self) -> u32 {
-        self.settings.rtty_shift_hz.max(1)
+        self.rtty_air().shift_hz.max(1)
     }
 
     /// Reversed mark/space sense (TX tone pair + RX demod): the operator's Reverse XOR an
     /// AFSK rig on USB ([`Settings::rtty_tone_swap`]). TX, the decoder and the waterfall
     /// cursors all read this one getter, so the three cannot disagree about the sense.
     pub fn rtty_reverse(&self) -> bool {
-        self.settings.rtty_tone_swap()
+        self.rtty_air().swap
     }
 
     /// Stamp whether the radio loop is keying an RTTY over right now (loop-only;
@@ -36052,11 +36091,11 @@ contact yourself."
     /// the dial, and `uplink_mode_for` never mirrors it; with a word that names no side it adds
     /// nothing either. So this can only ever refuse more.
     fn rtty_emission_allowed(&self, dial: f64, word: &str) -> bool {
-        if self.settings.rtty_backend.eq_ignore_ascii_case("fsk") {
+        if self.rtty_fsk() {
             return true;
         }
-        let shift = self.settings.rtty_shift_hz as f64 / 1_000_000.0;
-        let mark = self.rtty_tx_mark_hz() / 1_000_000.0;
+        let shift = self.rtty_air().shift_hz as f64 / 1_000_000.0;
+        let mark = self.rtty_mark_from_dial_hz() / 1_000_000.0;
         let span = |lo: f64, hi: f64| {
             crate::privileges::tx_span_allowed(
                 self.settings.license_class,
@@ -36068,6 +36107,8 @@ contact yourself."
         match Self::side_is_lsb(word) {
             Some(false) => span(dial + mark, dial + mark + shift),
             Some(true) => span(dial - mark - shift, dial - mark),
+            // The radio's own RTTY mode: lower sideband from a dial that reads the mark.
+            None if self.settings.rtty_radio_mode() => span(dial - mark - shift, dial - mark),
             None => true,
         }
     }
@@ -36963,7 +37004,7 @@ contact yourself."
     }
 
     /// DT-derived time-sync health: OK until we've seen decodes, then OK only
-    /// while the median absolute DT of recent decodes is under the threshold.
+    /// while the median DT error of recent decodes is inside their mode's limit.
     /// (No NTP — this is purely derived from how far off-grid heard signals are.)
     fn time_sync_ok(&self) -> bool {
         if !self.seen_decode || self.recent_dt.is_empty() {
@@ -36977,7 +37018,7 @@ contact yourself."
         } else {
             v[mid]
         };
-        median < DT_OK_THRESHOLD
+        median < 1.0
     }
 
     /// The caller must bind the actual owned transport before starting I/O.
@@ -40881,7 +40922,7 @@ contact yourself."
         // Track recent decode DT magnitudes for the time-sync health estimate.
         for d in &decodes {
             self.seen_decode = true;
-            self.recent_dt.push_back(d.dt.abs());
+            self.recent_dt.push_back(clock_error(self.app.tier(), d.dt));
             if self.recent_dt.len() > DT_WINDOW {
                 self.recent_dt.pop_front();
             }
@@ -41841,8 +41882,8 @@ contact yourself."
                     .map(str::to_string)
             })
             .or_else(|| {
-                // Last: a grid we LOGGED for this station before — never one for the distance and
-                // the map only, which counts toward nothing (`tempo_core::logbook::counted_grid`).
+                // Last: a grid we LOGGED for this station before, at this place — never one for the
+                // distance and the map only, which counts toward nothing (`tempo_core::logbook::counted_grid`).
                 // A station with none logs blank here, and the callbook's answer, if a lookup gave
                 // one this session, fills it for the distance and the map only (`log_qso_inner`).
                 //
@@ -41862,8 +41903,10 @@ contact yourself."
                 //
                 // From the hot index's station lists (SPEC-2's C13), where this was a scan of the
                 // whole log newest-first — on every snapshot while a QSO had no grid. The same
-                // answer: the NEWEST row whose call is this station's, and its grid only if that
-                // row has one (an older row's grid is never reached for).
+                // answer: the NEWEST row of this station signed from the same place, and its grid
+                // only if that row has one (an older row's grid is never reached for). W1AW's grid
+                // is not where W1AW/KL7 is, nor KH6/K1ABC's where K1ABC is back home (operator
+                // decision, 2026-12-23).
                 self.station.newest_logged_grid(dxcall)
             })
     }
@@ -42025,11 +42068,11 @@ contact yourself."
             // So one signal logs one frequency whichever backend keys it — the one the band plan
             // quotes (`rtty_channel_dial`).
             OperatingMode::Rtty => {
-                if self.settings.rtty_backend.eq_ignore_ascii_case("fsk") {
+                if self.rtty_fsk() {
                     (0.0, false)
                 } else {
                     (
-                        self.rtty_tx_mark_hz() / 1e6,
+                        self.rtty_mark_from_dial_hz() / 1e6,
                         self.rtty_afsk_usb_side() != Some(true),
                     )
                 }
@@ -42316,7 +42359,7 @@ contact yourself."
         let decodes = &decodes[..];
         for d in decodes {
             self.seen_decode = true;
-            self.recent_dt.push_back(d.dt.abs());
+            self.recent_dt.push_back(clock_error(self.app.tier(), d.dt));
             if self.recent_dt.len() > DT_WINDOW {
                 self.recent_dt.pop_front();
             }
@@ -59397,6 +59440,31 @@ mod tests {
         );
     }
 
+    /// TempoFast is read from 0.3 s early to 0.6 s late, so its light changes at 0.3 s either way
+    /// of an on-time over, which its decoder reports as -0.2 s (0.3 s lead-in, 0.5 s nominal).
+    #[test]
+    fn the_clock_light_uses_tempofasts_own_limit() {
+        let light = |tier: Tier, dt: f32| {
+            let mut e = Engine::new("K2DEF", "FN31", 0);
+            e.set_tier(tier);
+            for s in 0..4u64 {
+                e.ingest_decodes_for_test(&[dec_dt("CQ W9XYZ EN37", dt)], s);
+            }
+            e.snapshot().radio.time_sync_ok
+        };
+        for dt in [-0.4, -0.2, 0.0] {
+            assert!(light(Tier::TempoFast, dt), "TempoFast at {dt}: green");
+        }
+        for dt in [-0.52, 0.12, 0.4] {
+            assert!(!light(Tier::TempoFast, dt), "TempoFast at {dt}: red");
+        }
+        // Every other mode keeps the half second around its own zero.
+        for tier in [Tier::Ft8, Tier::Ft4, Tier::TempoDeep] {
+            assert!(light(tier, 0.45) && light(tier, -0.45), "{tier:?} inside");
+            assert!(!light(tier, 0.5) && !light(tier, -0.5), "{tier:?} outside");
+        }
+    }
+
     /// Full engine loopback on the DX1 robust tier: station A's beacon is
     /// modulated as DX1 (non-coherent 8-FSK), placed in a 15 s capture window,
     /// and station B (also DX1) decodes it via the DX1 path — proving the
@@ -59437,6 +59505,26 @@ mod tests {
             snap.stations.iter().any(|s| s.call == "W9XYZ"),
             "roster learned the DX1 beacon's sender"
         );
+    }
+
+    /// The clock light answers to TempoDeep overs: on time keeps it green, a run of overs 1.2 s
+    /// late turns it red. Through the real decoder, whose start time it reads.
+    #[test]
+    fn late_tempodeep_overs_turn_the_clock_light_red() {
+        let cap = tempo_fast::deep::capture_len();
+        let slot_start = cap - 15 * tempo_fast::SAMPLE_RATE as usize;
+        let wave = tempo_fast::deep::encode_wave("CQ W9XYZ EN37", 1500.0, tempo_fast::SAMPLE_RATE);
+        let light_after = |late: f32| {
+            let at = slot_start + (late * tempo_fast::SAMPLE_RATE) as usize;
+            let mut window = vec![0f32; cap];
+            window[at..at + wave.len()].copy_from_slice(&wave);
+            let mut e = Engine::new("K2DEF", "FN31", 1);
+            e.set_tier(Tier::TempoDeep);
+            assert_eq!(e.ingest(&window, 0), 1, "the over is read at {late} s");
+            e.snapshot().radio.time_sync_ok
+        };
+        assert!(light_after(0.0), "on time: green");
+        assert!(!light_after(1.2), "1.2 s late: red");
     }
 
     /// DX1 full-passband acquisition (WS-B): three beacons at different carriers

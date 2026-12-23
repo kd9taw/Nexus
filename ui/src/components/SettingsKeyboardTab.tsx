@@ -4,6 +4,7 @@
 // forgotten on leaving the tab. Unsaved text, a running test or scan, timers and the form itself live in
 // SettingsPanel and come in as props.
 import type { Settings } from '../types'
+import { flexClientServes } from '../features/dax'
 import { t } from '../i18n'
 import { T } from '../i18n/T'
 import {
@@ -63,6 +64,16 @@ export function SettingsKeyboardTab({
   lowToneText,
   setLowToneText,
 }: SettingsKeyboardTabProps) {
+  // The radio's own RTTY mode on Nexus's tones: only Nexus's own Flex client, keying by CAT, can
+  // set the radio's mark and check it before a key (`Settings::rtty_radio_mode`). A saved "rtty"
+  // on any other radio runs, and reads here, as LSB.
+  const radioRtty = flexClientServes(form) && form.pttMethod === 'cat'
+  const afskSide =
+    form.rttyAfskSideband === 'usb'
+      ? 'usb'
+      : radioRtty && form.rttyAfskSideband === 'rtty'
+        ? 'rtty'
+        : 'lsb'
   return (
     <>
           {/* ---- RTTY — keying backend + signal parameters (TX + RX demod both) ---- */}
@@ -132,13 +143,18 @@ export function SettingsKeyboardTab({
                   <span className="settings-label">{t('settings.rtty.afskSideband.label')}</span>
                   <select
                     className="settings-input"
-                    value={form.rttyAfskSideband === 'usb' ? 'usb' : 'lsb'}
+                    value={afskSide}
                     onChange={(e) => update('rttyAfskSideband', e.target.value)}
                   >
                     <option value="lsb">{t('settings.rtty.afskSideband.lsb')}</option>
                     <option value="usb">{SIDEBAND_USB}</option>
+                    {radioRtty && <option value="rtty">{t('settings.rtty.afskSideband.radio')}</option>}
                   </select>
-                  <span className="settings-hint">{t('settings.rtty.afskSideband.hint')}</span>
+                  <span className="settings-hint">
+                    {afskSide === 'rtty'
+                      ? t('settings.rtty.afskSideband.radioHint')
+                      : t('settings.rtty.afskSideband.hint')}
+                  </span>
                 </label>
               )}
               {form.rttyBackend === 'fsk' && (
