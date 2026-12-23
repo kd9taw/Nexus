@@ -179,6 +179,14 @@ export function RemoteStation() {
     </div> })}
     {account?.reproof && <p role="alert">{t('remote.account.reproof')}</p>}
     {account?.removalsUnreadable && <p role="alert">{t('remote.account.removalsUnreadable')}</p>}
+    {/* The other list, of removals the service has not heard: no browser is given control back while it does not
+        read, and only this press replaces it. */}
+    {account?.waitingRemovalsUnreadable && <>
+      <p role="alert">{t('remote.account.waitingRemovalsUnreadable')}</p>
+      <div className="remote-actions">
+        <button type="button" className="remote-button" disabled={busy} onClick={() => void act({ type: 'renewRemovals' })}>{t('remote.account.startNewList')}</button>
+      </div>
+    </>}
     {/* Signing in again, for a station bound already: the same sign-in, the station otherwise as it was. */}
     {phase !== 'unpaired' && (account?.signingIn ? <>
       <p role="status">{t('remote.account.signingIn')}</p>

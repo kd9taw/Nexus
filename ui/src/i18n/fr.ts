@@ -385,6 +385,8 @@ export const FR: PartialCatalog = {
   "remote.account.allowTransmitGone": "Cet appareil n’attend plus pour émettre. Il a été retiré, ou il n’a pas été ajouté par connexion.",
   "remote.account.unconfirmed": "Le service Remote dit que cet appareil est le vôtre, mais Nexus n’a pas pu le confirmer. Ne l’approuvez que si vous l’avez ajouté vous-même.",
   "remote.account.removalWaiting": "Retiré ici. Le service Remote en sera informé quand cette station sera de nouveau en ligne.",
+  "remote.account.waitingRemovalsUnreadable": "Nexus n’a pas pu lire sa liste des appareils retirés dont le service Remote n’est pas encore informé : aucun navigateur n’a donc retrouvé le contrôle de la station. Nexus réessaie chaque fois qu’il demande vos appareils. Si ce message reste affiché, appuyez sur Commencer une nouvelle liste. Ensuite, pour chaque navigateur à garder, ouvrez Détails et appuyez sur Autoriser le contrôle de la station, et retirez ceux dont vous ne voulez plus.",
+  "remote.account.startNewList": "Commencer une nouvelle liste",
   "remote.removeElsewhere": "Retiré. Nexus n’a pas pu confirmer si cet ordinateur figure aussi sur une autre ligne sous Appareils. Vérifiez la liste et retirez-le aussi là s’il y figure.",
   "remote.devices.title": "Appareils",
   "remote.devices.hint": "Chaque ordinateur, téléphone et navigateur qui peut joindre cette station, sous la personne à qui il appartient.",

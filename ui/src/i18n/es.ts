@@ -385,6 +385,8 @@ export const ES: PartialCatalog = {
   "remote.account.allowTransmitGone": "Ese dispositivo ya no espera para transmitir. Se quitó o no se añadió al iniciar sesión.",
   "remote.account.unconfirmed": "El servicio Remote dice que este dispositivo es tuyo, pero Nexus no pudo confirmarlo. Apruébalo solo si lo añadiste tú.",
   "remote.account.removalWaiting": "Quitado aquí. El servicio Remote se enterará cuando esta estación vuelva a estar en línea.",
+  "remote.account.waitingRemovalsUnreadable": "Nexus no pudo leer su lista de dispositivos quitados de los que el servicio Remote aún no se ha enterado, así que ningún navegador ha recuperado todavía el control de la estación. Vuelve a intentarlo cada vez que consulta tus dispositivos. Si este mensaje no desaparece, pulsa Empezar una lista nueva. Después, en cada navegador que quieras conservar, abre Detalles y pulsa Permitir control de estación, y quita los que no quieras.",
+  "remote.account.startNewList": "Empezar una lista nueva",
   "remote.removeElsewhere": "Quitado. Nexus no pudo confirmar si este ordenador aparece también como otra fila en Dispositivos. Revisa la lista y quítalo también allí si aparece.",
   "remote.devices.title": "Dispositivos",
   "remote.devices.hint": "Cada ordenador, teléfono y navegador que puede llegar a esta estación, bajo la persona a la que pertenece.",

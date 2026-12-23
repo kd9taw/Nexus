@@ -375,6 +375,8 @@ export const JA: PartialCatalog = {
   "remote.account.allowTransmitGone": "この機器は送信を待っていません。削除されたか、サインインで追加されたものではありません。",
   "remote.account.unconfirmed": "Remote サービスはこの端末があなたのものだとしていますが、Nexus は確認できませんでした。自分で追加した場合にだけ承認してください。",
   "remote.account.removalWaiting": "ここで削除しました。この局がオンラインに戻ると Remote サービスに伝わります。",
+  "remote.account.waitingRemovalsUnreadable": "Nexus は、Remote サービスにまだ伝わっていない削除済みデバイスの一覧を読み取れませんでした。そのため、局の操作はまだどのブラウザーにも戻していません。デバイスを確認するたびにもう一度読み取ります。このメッセージが消えない場合は「新しい一覧を始める」を押してください。その後、引き続き使うブラウザーごとに「詳細」を開いて「局の操作を許可」を押し、不要なものは削除してください。",
+  "remote.account.startNewList": "新しい一覧を始める",
   "remote.removeElsewhere": "削除しました。このコンピューターが「デバイス」の別の行にもあるかどうかを Nexus は確認できませんでした。一覧を確認し、あればそこでも削除してください。",
   "remote.devices.title": "デバイス",
   "remote.devices.hint": "この局に接続できるすべてのコンピューター、電話、ブラウザーを、持ち主ごとに表示します。",
