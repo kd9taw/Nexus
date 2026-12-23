@@ -779,6 +779,166 @@ fn a_split_nexus_set_goes_off_on_the_way_back_with_follow_on() {
     assert_eq!(s.over(), on_the_dial(14_250_000));
 }
 
+/// ⛔ Whose split is it, over a switch away and back? One that stood in Nexus's own goes off; one the
+/// operator made at the panel after Nexus's was off (pressed off, or read off) is theirs and stays.
+/// What cannot be told from Nexus's own goes off. Each way one radio's splits can follow each other,
+/// with "Follow the radio's split" on and off: whether it is still in split back on it, and how many
+/// split offs it was sent.
+#[test]
+fn only_a_split_that_is_still_nexuss_own_goes_off_on_the_way_back() {
+    #[derive(Clone, Copy, PartialEq)]
+    enum Do {
+        /// SPLIT in Nexus on 14.280, or off.
+        Nexus(bool),
+        /// Split at the radio's panel on 14.290, or off.
+        Panel(bool),
+    }
+    use Do::{Nexus, Panel};
+    // Done before leaving, done at the panel while away, then (in split, split offs) back on it
+    // with Follow on, and with it off, where Nexus never reads what the panel did.
+    type Row = (&'static [Do], Option<Do>, (bool, usize), (bool, usize));
+    let rows: [Row; 8] = [
+        (&[Panel(true)], None, (true, 0), (true, 0)),
+        (
+            &[Nexus(true), Nexus(false), Panel(true)],
+            None,
+            (true, 0),
+            (true, 0),
+        ),
+        (&[], Some(Panel(true)), (true, 0), (true, 0)),
+        (
+            &[Nexus(true), Panel(false), Panel(true)],
+            None,
+            (true, 0),
+            (false, 1),
+        ),
+        (
+            &[Nexus(true), Panel(false)],
+            Some(Panel(true)),
+            (true, 0),
+            (false, 1),
+        ),
+        (&[Nexus(true), Panel(false)], None, (false, 0), (false, 1)),
+        (&[Nexus(true), Panel(true)], None, (false, 1), (false, 1)),
+        (&[Nexus(true)], Some(Panel(true)), (false, 1), (false, 1)),
+    ];
+    let back = |(before, away, on, off): Row, follow: bool| {
+        let want = if follow { on } else { off };
+        let mut s = Station::new(follow);
+        let act = |s: &Station, what: Do| match what {
+            Nexus(on) => s.split(on.then_some(14.280)),
+            Panel(on) => {
+                let mut a = s.a.lock().unwrap();
+                (a.split, a.vfo_b) = (on, 14_290_000);
+            }
+        };
+        for what in before {
+            act(&s, *what);
+            s.run(5_000.0);
+        }
+        s.to(s.b_id);
+        s.run(1_000.0);
+        if let Some(what) = away {
+            act(&s, what);
+        }
+        s.run(1_000.0);
+        s.a.lock().unwrap().wire.clear();
+        s.to(0);
+        s.run(5_000.0);
+        let split = s.a.lock().unwrap().split;
+        let got = (split, s.offs());
+        // Where the next over goes, and where Nexus judged it. A panel split Nexus may not read is
+        // not known to it, as ever.
+        let at = match split {
+            true if follow => Some(((14_290_000, true), 14_290_000)),
+            true => Some(((14_290_000, true), 14_250_000)),
+            false => on_the_dial(14_250_000),
+        };
+        let over = s.over();
+        (got != want || over != at)
+            .then(|| format!("{got:?}, want {want:?}; over {over:?}, want {at:?}"))
+    };
+    // Each with a station of its own, side by side: they mostly wait for their radios.
+    let wrong: Vec<String> = std::thread::scope(|scope| {
+        let runs: Vec<_> = (0..rows.len() * 2)
+            .map(|i| (i / 2, i % 2 == 0))
+            .map(|(n, follow)| (n, follow, scope.spawn(move || back(rows[n], follow))))
+            .collect();
+        runs.into_iter()
+            .filter_map(|(n, follow, run)| {
+                let wrong = run.join().unwrap()?;
+                Some(format!("row {n}, follow {follow}: {wrong}"))
+            })
+            .collect()
+    });
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// ⛔ The radio changed while the split Nexus asked for is on its way to it: taken by the loop, not
+/// yet acknowledged. The radio may have it, so back on it the split is unknown until it is off, also
+/// when its panel's split had been read off before that.
+#[test]
+fn a_split_on_its_way_to_the_radio_at_the_switch_counts_as_left() {
+    for read_off_before in [false, true] {
+        let mut e = Engine::new("W9XYZ", "EN52", 0);
+        let first = e.settings().active_radio;
+        let other = e.add_radio();
+        if read_off_before {
+            e.request_split(Some(14.270));
+            assert_eq!(e.take_split_request(), Some(Some(14.270)));
+            e.rig_split_applied(14_270_000);
+            e.observe_rig_split(false, None);
+        }
+        e.request_split(Some(14.280));
+        assert_eq!(e.take_split_request(), Some(Some(14.280)), "on its way");
+        e.set_active_radio(other);
+        e.set_active_radio(first);
+        assert!(e.split_unknown(), "read off before: {read_off_before}");
+    }
+}
+
+/// ⛔ The radio changed while Test CAT has the port, the new one keyed at its own microphone: what
+/// stands in for the radio meanwhile answers nothing, and that is not the radio's answer. It is
+/// asked once the port is back, before its split off.
+#[test]
+fn a_radio_changed_to_during_test_cat_is_asked_before_its_split_off() {
+    for held_first in [true, false] {
+        let mut s = Station::a_left_in_split();
+        drop_pooled(&mut s.pool.lock().unwrap(), &s.engine, |c| c.id == 0);
+        s.a.lock().unwrap().mic = true;
+        let addr = s.a_addr.clone();
+        let run = |s: &mut Station, ticks: u32| {
+            for _ in 0..ticks {
+                s.tick_opening(Some(&addr));
+            }
+        };
+        if held_first {
+            s.engine.lock().unwrap().hold_cat_port();
+            run(&mut s, 5);
+            s.to(0);
+        } else {
+            s.to(0);
+            s.engine.lock().unwrap().hold_cat_port();
+        }
+        run(&mut s, 60);
+        s.engine.lock().unwrap().release_cat_port();
+        run(&mut s, 200);
+        {
+            let a = s.a.lock().unwrap();
+            assert_eq!(
+                (a.off_under_mic, a.split),
+                (0, true),
+                "held first {held_first}: the over goes on in split"
+            );
+        }
+        assert!(!s.allowed(), "held first {held_first}");
+        s.a.lock().unwrap().mic = false;
+        run(&mut s, 100);
+        assert!(!s.a.lock().unwrap().split, "held first {held_first}");
+        assert!(s.allowed(), "held first {held_first}");
+    }
+}
+
 /// SPLIT pressed off and the radio changed before the split off went out: that radio is still in
 /// split.
 #[test]

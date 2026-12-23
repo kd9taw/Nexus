@@ -5789,6 +5789,9 @@ pub struct Engine {
     /// split is sent: this radio was in none that Nexus knows of, so a refusal of it is no split
     /// to remember in [`Self::left_in_split`]. Ends when the radio loop takes a split for it.
     split_off_for_switch: bool,
+    /// The radio's split has read OFF since the loop last took a split on for it: the split asked for
+    /// (`split_tx_mhz`, which that reading leaves alone) is then no longer the one the radio is in.
+    split_read_off: bool,
     /// Bumped by every QSY that returns the radio to simplex (an app-commanded retune, a knob
     /// QSY, a radio handoff), and by nothing else: what [`StandingSplit::qsy_gen`] is compared
     /// with.
@@ -9151,6 +9154,7 @@ impl Engine {
             split_unknown: false,
             left_in_split: std::collections::BTreeSet::new(),
             split_off_for_switch: false,
+            split_read_off: false,
             split_qsy_gen: 0,
             observed_split: None,
             observed_split_held_since: None,
@@ -11211,8 +11215,10 @@ impl Engine {
         //
         // Only a split of Nexus's own. One the radio merely READS (`observed_split`), with none of
         // Nexus's standing, was set at its own panel: it is the operator's, stays on, and is
-        // followed or refused by the next reading, as ever.
-        if self.split_tx_mhz.is_some()
+        // followed or refused by the next reading, as ever. So is one set there after Nexus's was
+        // read off (`split_read_off`). One asked for counts until then, not only once the radio has
+        // acknowledged it: it may be on its way to the radio at this very moment.
+        if (self.split_tx_mhz.is_some() && (self.split_dirty || !self.split_read_off))
             || self.split_standing.is_some()
             || (self.split_unknown && !self.split_off_for_switch)
             || self.held_split().is_some_and(|tx| tx.is_some())
@@ -14267,6 +14273,7 @@ impl Engine {
             self.split_press = None;
             if self.split_tx_mhz.is_some() {
                 self.split_off_for_switch = false;
+                self.split_read_off = false;
             }
             Some(self.split_tx_mhz)
         } else {
@@ -28995,6 +29002,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
             self.split_tx_on_vfo_a_hz = None; // …and a reversed split with it
             self.split_standing = None;
             self.split_unknown = false;
+            self.split_read_off = true;
         }
     }
 

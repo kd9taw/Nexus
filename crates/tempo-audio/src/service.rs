@@ -21002,7 +21002,9 @@ impl RadioLoop {
                 };
                 if now - self.last_ptt_poll >= interval {
                     self.last_ptt_poll = now;
-                    self.ptt_unasked = false;
+                    // What stands in for the radio while Test CAT has its port answers nothing: that
+                    // is not this radio's answer.
+                    self.ptt_unasked &= self.cat_hold_active;
                     let remote_read = self.remote_read(engine);
                     let ptt_read = rig.read_ptt();
                     if ptt_read == Some(false) {
