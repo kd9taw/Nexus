@@ -3373,6 +3373,10 @@ export const ZH_HANT: PartialCatalog = {
   "scope.strip.detector.average.title": "平均 — 當一個畫素覆蓋多個頻率分箱時，繪製其平均功率。噪底更平滑；寬檢視中的窄載波讀數更低。",
   "scope.gear.aria": "顯示設定",
   "scope.gear.title": "顯示設定 — 解析度、平滑、檢波器，以及慢速頻譜的捲動方式",
+  "scope.gear.changed": "顯示設定（已變更：{{list}}）",
+  "scope.gear.oneRow.title": "顯示設定 — G 和 Z、3D 檢視、暫停、捲動方向、解析度、平滑、檢波器，以及慢速頻譜的捲動方式",
+  "scope.gear.mark.paused": "已暫停",
+  "scope.gear.mark.dss": "3D 檢視",
   "scope.rows.smooth.label": "平滑捲動",
   "scope.rows.sweep.label": "每行一次掃描",
   "scope.rows.smooth.title": "平滑捲動 — 瀑布圖以穩定速率移動。當電台頻譜掃描慢於該速率時，最新掃描會被重複，直到下一條到達，且每次重複記錄為一行。點選切換為每行一次掃描。",
@@ -7619,6 +7623,11 @@ export const ZH_HANT: PartialCatalog = {
   "cw.scope.filterLimit": "顯示的是電台的 {{hz}} Hz 濾波器 — 在電台上放寬濾波器即可看到更多。",
   "cw.scope.nativeHint.civOff": "你的 Icom 可在此顯示其自身的寬頻譜：開啟 <link>設定 ▸ 電台 ▸ 電台與 CAT ▸ 進階 中的「Icom 原生 CI-V」</link>。",
   "cw.scope.nativeHint.baud": "Icom 自身的寬頻譜需要 115200 波特：在 <link>設定 ▸ 電台 ▸ 電台與 CAT</link> 中設定，並將電台的 CI-V USB Baud Rate 設為相同值。",
+  "cw.scope.nativeHint.civOff.plain":
+    "你的 Icom 可在此顯示其自身的寬頻譜：開啟 設定 ▸ 電台 ▸ 電台與 CAT ▸ 進階 中的「Icom 原生 CI-V」。",
+  "cw.scope.nativeHint.baud.plain":
+    "Icom 自身的寬頻譜需要 115200 波特：在 設定 ▸ 電台 ▸ 電台與 CAT 中設定，並將電台的 CI-V USB Baud Rate 設為相同值。",
+  "cw.scope.nativeHint.short": "使用 Icom 內建頻譜…",
   "cw.rigScope.aria": "電台頻譜控制",
   "cw.rigScope.label": "電台頻譜",
   "cw.rigScope.title": "這些控制元件操作的是電台自身的頻譜，而不只是螢幕上的縮放",

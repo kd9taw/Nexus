@@ -3302,6 +3302,10 @@ export const IT: PartialCatalog = {
   "scope.strip.detector.average.title": "Media: dove un pixel copre più bin di frequenza, disegna la loro potenza media. Rumore di fondo più uniforme; una portante stretta in una vista larga appare più bassa.",
   "scope.gear.aria": "Impostazioni di visualizzazione",
   "scope.gear.title": "Impostazioni di visualizzazione: risoluzione, smussatura, rivelatore e scorrimento di uno scope lento",
+  "scope.gear.changed": "Impostazioni di visualizzazione (modificato: {{list}})",
+  "scope.gear.oneRow.title": "Impostazioni di visualizzazione: G e Z, vista 3D, pausa, verso di scorrimento, risoluzione, smussatura, rivelatore e scorrimento di uno scope lento",
+  "scope.gear.mark.paused": "in pausa",
+  "scope.gear.mark.dss": "vista 3D",
   "scope.rows.smooth.label": "Scorrimento fluido",
   "scope.rows.sweep.label": "Riga per scansione",
   "scope.rows.smooth.title": "Scorrimento fluido: il waterfall si muove a velocità costante. Quando lo scope della radio scansiona più lentamente, l'ultima scansione viene ripetuta finché non arriva la successiva, e ogni ripetizione viene registrata come tale. Clicca per una riga per scansione.",
@@ -7708,6 +7712,11 @@ export const IT: PartialCatalog = {
   "cw.scope.filterLimit": "Mostra il filtro da {{hz}} Hz della tua radio — allargalo sulla radio per vedere di più.",
   "cw.scope.nativeHint.civOff": "La tua Icom può mostrare qui il proprio scope ampio: attiva <link>CI-V Icom nativo in Impostazioni ▸ Radio ▸ Radio e CAT ▸ Avanzate</link>.",
   "cw.scope.nativeHint.baud": "Lo scope ampio della tua Icom richiede 115,200 baud: impostalo in <link>Impostazioni ▸ Radio ▸ Radio e CAT</link>, e imposta uguale il CI-V USB Baud Rate della radio.",
+  "cw.scope.nativeHint.civOff.plain":
+    "La tua Icom può mostrare qui il proprio scope ampio: attiva CI-V Icom nativo in Impostazioni ▸ Radio ▸ Radio e CAT ▸ Avanzate.",
+  "cw.scope.nativeHint.baud.plain":
+    "Lo scope ampio della tua Icom richiede 115,200 baud: impostalo in Impostazioni ▸ Radio ▸ Radio e CAT, e imposta uguale il CI-V USB Baud Rate della radio.",
+  "cw.scope.nativeHint.short": "Usa lo scope dell'Icom…",
   "cw.rigScope.aria": "Controllo scope della radio",
   "cw.rigScope.label": "Scope radio",
   "cw.rigScope.title": "Questi comandano lo scope della radio, non solo lo zoom sullo schermo",
