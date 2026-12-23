@@ -8,6 +8,7 @@ import { render, screen, cleanup, fireEvent, act } from '@testing-library/react'
 import { SettingsPanel } from './SettingsPanel'
 import { pushToast } from '../toast'
 import { SETTINGS_TABS } from '../settings/registry'
+import { noteWaiting, takeLeftWaiting } from '../settings/waitingNote'
 import type { FeaturesApi } from '../useFeatures'
 import type { Settings } from '../types'
 import defaultSettings from './__fixtures__/defaultSettings.json'
@@ -120,6 +121,9 @@ function openOn(held: Partial<Settings> = {}, target?: string) {
   )
 }
 
+
+// jsdom has none; a deep link scrolls to its section.
+Element.prototype.scrollIntoView = () => {}
 
 beforeEach(() => {
   localStorage.clear()
@@ -275,6 +279,44 @@ describe('⛔ nothing half-set reaches the radio or a sound device', () => {
     expect(station.audioOut).toBe('other-out')
   })
 
+  it('the answer to another save leaves a waiting change waiting', async () => {
+    const plain = { dataModesPlainSsb: false }
+    openOn({ ...plain, radios: [{ ...FTDX10, ...plain }, IC7300] } as never, 'rig-control')
+    await screen.findByLabelText(/^Serial Port/, { selector: 'input, select' })
+    const ssb = () => {
+      const shut = screen.queryByRole('button', { name: /Advanced/, expanded: false })
+      if (shut) fireEvent.click(shut)
+      return screen.getByRole('switch', { name: /plain SSB/ })
+    }
+    fireEvent.click(ssb())
+    await openTab('ft')
+    fireEvent.click(box('disableTxAfter73'))
+    await rest()
+    expect(saves()).toHaveLength(1)
+    expect(saves()[0]).toMatchObject(plain)
+    await openTab('radio')
+    expect(ssb().getAttribute('aria-checked')).toBe('true')
+    fireEvent.click(screen.getByRole('button', { name: 'Apply and test' }))
+    await rest()
+    expect(saves()[1]).toMatchObject({ dataModesPlainSsb: true })
+  })
+
+  it('every save sends the settings the station holds, none missing and none new, and never touches TX', async () => {
+    openOn({}, 'rig-control')
+    const held = Object.keys(station).sort()
+    const port = await screen.findByLabelText(/^Serial Port/, { selector: 'input, select' })
+    fireEvent.change(port, { target: { value: 'COM7' } })
+    fireEvent.blur(port)
+    await openTab('ft')
+    fireEvent.click(box('disableTxAfter73'))
+    await rest()
+    fireEvent.click(screen.getByRole('button', { name: 'Apply and test' }))
+    await rest()
+    expect(saves()).toHaveLength(2)
+    for (const sent of saves()) expect(Object.keys(sent).filter((k) => sent[k as keyof Settings] !== undefined).sort()).toEqual(held)
+    expect(api.get('setTxEnabled')).not.toHaveBeenCalled()
+  })
+
   it('Discard puts the page back and sends nothing', async () => {
     openOn({}, 'rig-control')
     const port = await screen.findByLabelText(/^Serial Port/, { selector: 'input, select' })
@@ -299,6 +341,17 @@ describe('⛔ nothing half-set reaches the radio or a sound device', () => {
     expect(saves()).toHaveLength(0)
     expect(vi.mocked(pushToast).mock.calls.map((c) => c[0]).join()).toMatch(/Not sent.*Serial Port/)
     expect(localStorage.getItem('nexus.settings.waiting')).toBeNull()
+  })
+})
+
+describe('after a crash with something waiting', () => {
+  it('the next start names it once, and a damaged note is no note', () => {
+    noteWaiting(['Serial Port', 'Baud'])
+    expect(takeLeftWaiting()).toEqual(['Serial Port', 'Baud'])
+    expect(takeLeftWaiting()).toEqual([])
+    localStorage.setItem('nexus.settings.waiting', '{"a":')
+    expect(takeLeftWaiting()).toEqual([])
+    expect(api.get('setSettings')).not.toHaveBeenCalled()
   })
 })
 
