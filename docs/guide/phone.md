@@ -199,7 +199,9 @@ radio keeps the contour, so while it is on, the FT8 screen says so in its note l
 on"). The contour's width is set on the radio's own menu.
 
 **Levels** has two groups. **Receive** holds AF, SQL, RF, the
-attenuator and the preamp. **Transmit** holds RF power, Mic, COMP with its depth, and the
+attenuator and the preamp. **Transmit** holds RF power, Mic, COMP with its depth, **TX BW**
+(the radio's SSB transmit bandwidth, where it reports one: each click is the radio's next step, and
+never while you transmit; the same button as beside COMP in the transmit strip) and the
 monitor level. The RF power slider follows the rig: turn the rig's power knob and the
 slider tracks it, and your drags win while you are dragging. Both panels only ever offer
 what your radio reports. What it does not is named in one line at the foot, "Not on this

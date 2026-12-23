@@ -21,7 +21,7 @@ import { composingText } from '../features/contestExchange'
 import type { AppSnapshot, FieldDayStatus, NeedTag, Settings, SpotRow } from '../types'
 import { isOnAir } from '../types'
 import { PhoneScope } from './PhoneScope'
-import { TxMeters, TxMetersPane, TX_METERS_PANE_WEIGHT, TX_METERS_WHEN } from './TxMeters'
+import { hasTxBw, TxBwButton, TxMeters, TxMetersPane, TX_METERS_PANE_WEIGHT, TX_METERS_WHEN } from './TxMeters'
 import { BandStrip } from './BandStrip'
 import { PanelsMenu } from './PanelsMenu'
 import { ArrangePanes } from './panes/ArrangePanes'
@@ -209,6 +209,8 @@ const CONTOUR = 'CONTOUR'
 const CONTOUR_FREQ_STEP_HZ = 10
 /** The transmit monitor's own plate, as it is printed on a front panel. */
 const MON = 'MON'
+/** The transmit bandwidth's plate, set apart from the receive filter's BW. */
+const TX_BW = 'TX BW'
 const DB = 'dB'
 const DBM = 'dBm'
 const REC = 'REC'
@@ -2121,8 +2123,8 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   // tuning, while anything transmits — the rig's own PTT included.
   // The TX meters' COMP row sets what the chain's COMP controls set, through the same verbs and
   // under the same capability verdicts: a control dead or hidden in the chain is not offered on
-  // the meter either. The transmit-bandwidth step has no chain twin; TxMeters shows it only once
-  // the radio has read one back.
+  // the meter either. The transmit-bandwidth step is one button in both (TxMeters `TxBwButton`), there
+  // only once the radio has read one back.
   const txMeterControls = {
     onCompLevel: show('COMPLVL') && !dead('COMPLVL') ? (frac: number) => changeComp(Math.round(frac * 100)) : undefined,
     onProc:
@@ -3167,6 +3169,15 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
                 />
                 <span className="ph-power-val">{dead('COMPLVL') ? '—' : `${shownComp}%`}</span>
               </label>
+            </div>
+            )}
+            {/* The transmit bandwidth's second home: the strip's meters drop COMP and its buttons where the line is short. */}
+            {hasTxBw(snap.radio) && (
+            <div className="ph-chain-item">
+              <span className="ph-dsplev">
+                <span>{TX_BW}</span>
+                <TxBwButton radio={snap.radio} onPick={txMeterControls.onTxBw} className="ph-dsp-btn" />
+              </span>
             </div>
             )}
     </>

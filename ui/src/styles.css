@@ -12911,6 +12911,10 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
 .ph-dsp-btn:hover {
   border-color: var(--accent);
 }
+.ph-dsp-btn[data-ctl='txbw']:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
 .ph-dsp-btn.on {
   background: var(--sel-bg);
   color: var(--sel-ink);
