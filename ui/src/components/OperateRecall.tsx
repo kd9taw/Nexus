@@ -5,7 +5,7 @@
 // named in `RecallSnap`.
 import { useEffect, useState } from 'react'
 import type { AppSnapshot, QrzLookup } from '../types'
-import { bandKey, modeKey } from '../features/callHistory'
+import { bandKey, modeSlotWorked } from '../features/callHistory'
 import { potaDupe } from '../features/potaActivation'
 import { lookupCall, sameCall } from '../callsign'
 import { emptyAnswer } from '../features/logAnswers'
@@ -15,7 +15,7 @@ import { qrzLookup, resolveEntity } from '../api'
 import { RecallPanel } from './RecallPanel'
 
 /** The parts of the snapshot the card reads. */
-export type RecallSnap = Pick<AppSnapshot, 'stations' | 'fieldDay' | 'radio' | 'b4MatchMode' | 'logTick' | 'hunt' | 'activation' | 'mygrid'>
+export type RecallSnap = Pick<AppSnapshot, 'stations' | 'fieldDay' | 'radio' | 'b4MatchMode' | 'newModeByClass' | 'logTick' | 'hunt' | 'activation' | 'mygrid'>
 
 /**
  * THE CALLSIGN CARD FOR THE FT COCKPIT (#168 — "the details card is missing here").
@@ -175,7 +175,7 @@ export function OperateRecall({
     liveBand !== null &&
     !slots.bandsWorked.includes(liveBand)
   const newModeSlot =
-    slots.workedEver && !newBandSlot && !slots.modesWorked.includes(modeKey(mode))
+    slots.workedEver && !newBandSlot && !modeSlotWorked(slots.modesWorked, mode, snap.newModeByClass)
   // While activating: the POTA dupe (warn only) in place of "worked ever on this band". An FT
   // message carries no park, so theirs is the hunt's when the hunt is this station.
   const hunt = snap.hunt && sameCall(snap.hunt.call, cu) ? snap.hunt : null

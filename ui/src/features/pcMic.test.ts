@@ -29,6 +29,8 @@ describe('the status lane after a computer-microphone over ended', () => {
     ['loopback', 'shell.lane.pcMic.loopback'],
     ['gateDown', 'shell.lane.pcMic.gateDown'],
     ['interrupted', 'shell.lane.pcMic.interrupted'],
+    ['radioSlow', 'shell.lane.pcMic.radioSlow'],
+    ['stationSlow', 'shell.lane.pcMic.stationSlow'],
     ['keyRefused', 'shell.lane.pcMic.keyRefused'],
     ['txAudio', 'shell.lane.pcMic.txAudio'],
     ['unsure', 'shell.lane.pcMic.unsure'],

@@ -40,6 +40,7 @@ const KEY = 'nexus.connect.layersPanel.collapsed'
 
 const props = {
   myGrid: 'EN52',
+  myCall: '',
   theme: 'dark' as never,
   stations: [],
   prop: null,

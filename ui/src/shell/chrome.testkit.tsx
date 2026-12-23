@@ -57,6 +57,7 @@ interface BarsProps extends Partial<ShellTx> {
   onTierChange?: (t: Tier) => void
   onOpenGuide?: () => void
   onOpenWalk?: () => void
+  onOpenReport?: () => void
   onOpenSettings?: (where: string) => void
   field?: boolean
   onFieldChange?: (on: boolean) => void
@@ -122,6 +123,7 @@ function chromeOf(p: BarsProps): ShellChrome {
     listenLevel: p.listenLevel,
     onOpenGuide: p.onOpenGuide ?? noop,
     onOpenWalk: p.onOpenWalk,
+    onOpenReport: p.onOpenReport,
     onOpenSettings: p.onOpenSettings,
     now: {
       snap: { radio, link, mycall: p.mycall ?? 'KD9TAW', mygrid: p.mygrid ?? 'EN52' } as unknown as ShellChrome['now']['snap'],
@@ -170,12 +172,13 @@ interface NavProps {
   contestOn?: string
   /** The Field Day master switch: the Club Board button shows. On unless a test turns it off. */
   clubBoard?: boolean
+  now?: Partial<ShellChrome['now']>
 }
 
 /** The navigation alone: the areas, the sections of the area on screen, and the mode badge. */
 export function ChromeNav(p: NavProps) {
   stageShellChrome({
-    ...chromeOf({ view: p.view, mode: p.mode, enabled: p.enabled, onSelect: p.onSelect, onDigitalMode: p.onDigitalMode, tier: p.tier }),
+    ...chromeOf({ view: p.view, mode: p.mode, enabled: p.enabled, onSelect: p.onSelect, onDigitalMode: p.onDigitalMode, tier: p.tier, now: p.now }),
     onClubBoard: p.onClubBoard,
     fdActive: p.clubBoard ?? true,
     contest: p.contest,

@@ -141,7 +141,9 @@ What some of the layers draw:
 - **Sun and moon** puts each where it is overhead, the moon lit as much as the real one. During
   an M-class flare the flare layer's animated sun takes the sun's place.
 - **Reach from here (modelled)** draws where each band's first hop comes down from your grid,
-  with the skip zone as the hole in the middle. The Reach by band box gives the same reach as bars.
+  with the skip zone as the hole in the middle. Each solid ring is lettered with its band, and the
+  dashed ring inside it is the edge of the skip zone. The Reach by band box gives the same reach as
+  bars.
 - **Ionosonde MUF** shows the measured MUF at each ionosonde and between them. The
   **Propagation** board adds a card with the MUF at your location and the highest band open.
 - **Live spots** are placed by grid, fade with age, and are coloured by what they are worth to
@@ -152,8 +154,15 @@ What some of the layers draw:
   event. On a quiet sun it draws nothing.
 - **Beam heading (rotator)** shows where your rotator points and how wide the beam is.
 
+**Your own station** is an open ring with a dot in it, on your grid, with a line to a filled tag that
+carries your callsign (your grid, until a call is set). It is on every map: these, the 3D globe, the
+satellites' globe and the APRS map. The tag stands beside the ring where there is room; on a crowded
+map it moves further out along a longer line, and it never covers a spot or gets in the way of a
+click. With no grid set there is no mark. Zoomed in to **Street**, the map outlines your grid square
+instead: Nexus knows your grid, not your address.
+
 **The map's own head** has **+** and **−** to zoom, **Need** or **Signal** (colour the spots by
-what you still need, or by signal strength), your grid, a chip saying whether the data is live,
+what you still need, or by signal strength), **From** your call and grid (or **No grid set**), a chip saying whether the data is live,
 **Reset** (the view and the layers) and **Full screen**. Full screen fills the window with the
 map and hides the boxes and the board bar; **Exit full screen**, or Esc, brings them back.
 
@@ -162,12 +171,15 @@ layers with the map style at its top; under **Flare blackout** it has **☀ prev
 drawn for 60 seconds, a picture only, with no alerts) and **⟲ replay 6 h** (the last six hours of
 the sun, the night side and the flare; every other layer stays live). **Propagation**, on the
 right, has the MUF with its trend, **Band conditions** (each band Open, Marginal or Closed),
-**Outlook** (what is changing, in plain words) and **Modelled band × hour**. The legend along the
-bottom explains the dots and lines that are on.
+**Outlook** (what is changing, in plain words) and **Modelled band × hour**. On the 3D globe both
+start folded in a window narrower than 1600 pixels; once you open or fold one, it stays as you left
+it. The key in the strip under the map (over the foot of the 3D globe) explains the dots and lines
+that are on.
 
 ![The beam map on the DX chase board, centred on the station: spots as dots, dashed lines to the stations that heard it, the reach rings of the bands, the sun, and the Propagation card open on the right.](../img/manual/connect-map.webp)
-*The beam map with its Propagation card open, Nexus 1.26.0-beta.7. The labelled rings round the
-station are the bands' skip zones and first hops. Fixture data: the spots, the paths and the MUF
+*The beam map with its Propagation card open, Nexus 1.26.0-beta.7. The rings round the station are
+the bands' skip zones and first hops; since then each is lettered with its band alone and the key
+stands under the map. Fixture data: the spots, the paths and the MUF
 were made up for the picture.*
 
 Everything on the map is interactive. Hover for a tooltip with the call, entity, band, age and

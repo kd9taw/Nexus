@@ -6197,6 +6197,9 @@ struct RadioLoop {
     pc_mic_keyed: bool,
     /// When that over's audio already queued runs out (loop ms).
     pc_mic_busy_until: f64,
+    /// The last PTT hold ran out ([`Self::tx_until_ms`]) with no new one taken since. An over found
+    /// unkeyed behind it was not stopped by anyone: this words its end, and decides nothing.
+    hold_ran_out: bool,
     /// The microphone device this loop holds open for it, and the over it was opened for.
     pc_mic_open: Option<(String, u64)>,
     /// The transmit route's generation, the microphone's G7: it moves whenever the route transmit
@@ -6207,6 +6210,10 @@ struct RadioLoop {
     /// synthetic clock also drives the microphone's arrival-based timing. `None` in the app,
     /// where the monotonic clock is `Instant::now()`.
     mono_origin: Option<Instant>,
+    /// Tests only: how far into the tick the test's clock has run, in ms, with `mono_origin` set.
+    /// The slow radio moves it on by what it keeps the loop waiting (`tests/slow_radio.rs`).
+    #[cfg(test)]
+    tick_ms: Arc<std::sync::atomic::AtomicU64>,
     /// One-shot: force the RX-audio backend to rebuild on the next tick even if `audio_differs` is
     /// false. Set by a dual-radio handoff — the new radio's audio device MUST be (re)opened, and a
     /// radio whose audio is "system default" (empty) would otherwise compare equal to another empty
@@ -6373,7 +6380,8 @@ struct RadioLoop {
     /// Slot index whose WSJT-X-style EARLY decode pass, or its full pass, already ran (once
     /// per RX slot; the boundary decode then ingests only the stragglers).
     early_done_slot: Option<u64>,
-    /// Slot index whose FULL pass already ran: WSJT-X's `m_hsymStop` decode, FT8 at 14.40 s and
+    /// Slot index whose FULL pass already ran: WSJT-X's `m_hsymStop` decode, FT8 at 14.40 s
+    /// (13.824 s on the JTDX-style decoder, [`Engine::ft8_full_pass_steps`]) and
     /// FT4 at 6.048 s into the slot. It is that slot's authoritative decode, in place of the one
     /// the boundary would dispatch, so its decodes are folded before the boundary's TX decision
     /// whenever it finishes in time.
@@ -7256,10 +7264,13 @@ impl RadioLoop {
             program_over_keyed: false,
             pc_mic_keyed: false,
             pc_mic_busy_until: 0.0,
+            hold_ran_out: false,
             pc_mic_open: None,
             program_over_busy_until: 0.0,
             tx_route_gen: 0,
             mono_origin: None,
+            #[cfg(test)]
+            tick_ms: Arc::default(),
             force_audio_rebuild: false,
             audio_retry_at: None,
             audio_retry_due: false,
@@ -11001,6 +11012,8 @@ impl RadioLoop {
 
     /// The monotonic clock the microphone's timing is measured on (see `mono_origin`).
     fn mono_now(&self, now: f64) -> Instant {
+        #[cfg(test)]
+        let now = now + self.tick_ms.load(std::sync::atomic::Ordering::SeqCst) as f64;
         match self.mono_origin {
             Some(origin) => origin + Duration::from_secs_f64(now.max(0.0) / 1000.0),
             None => Instant::now(),
@@ -11958,6 +11971,18 @@ impl RadioLoop {
     /// same transmitter.
     fn extend_hold(&mut self, until: f64) {
         self.tx_until_ms = Some(self.tx_until_ms.map_or(until, |t| t.max(until)));
+        self.hold_ran_out = false;
+    }
+
+    /// The loop's `now`, moved on to this moment of the tick that began at `began` (on the
+    /// microphone's clock, [`Self::mono_now`]): when a key goes out. The hold the key takes runs
+    /// from here, so what the tick waited on the radio before it is not taken off it.
+    fn key_moment(&self, now: f64, began: Instant) -> f64 {
+        now + self
+            .mono_now(now)
+            .saturating_duration_since(began)
+            .as_secs_f64()
+            * 1000.0
     }
 
     /// After a dial push that CROSSED a band boundary, make the app the last word on the
@@ -12679,7 +12704,8 @@ impl RadioLoop {
         // synthetic clock. What this guard exists to watch is the REAL system
         // clock against the REAL monotonic one, so it reads both, together,
         // here. `ClockJumpDetector::seeded` is how the tests place a baseline.
-        if self.clock_jump.observe(now_unix_ms(), Instant::now()) {
+        let clock_stepped = self.clock_jump.observe(now_unix_ms(), Instant::now());
+        if clock_stepped {
             self.clock_offset_ms = 0;
             // ⚠️ TX INTERLOCK. `tx_until_ms` is a PTT-hold deadline built on the
             // timebase that just ceased to exist, and nothing else will notice:
@@ -12711,6 +12737,8 @@ impl RadioLoop {
         // fuse is timed on it (see CAPTURE_STALL_MS).
         let mono = self.mono_now(now);
         let now = now - self.clock_offset_ms as f64;
+        // The same instant on the steered clock, for the holds counted from a key later in the tick.
+        let tick_mono = self.mono_now(now);
 
         // Anything the last tick, or the operator since, has set going stops the S-meter's own
         // reader before this tick does any of its work.
@@ -19824,8 +19852,12 @@ impl RadioLoop {
                      from Nexus's DAX",
                 );
             }
+            // That the loop is here, and how long the radio has kept it waiting since the last tick
+            // was, for the words of an over that did not outlive it.
+            let waited = rig.take_waited();
             let (abort, tick) = {
                 let mut eng = engine_lock(engine);
+                eng.observe_radio_wait(waited, mono);
                 if left_dax {
                     // Arms the abort (the over is keyed): unkeyed and flushed below, this tick.
                     eng.end_remote_mic_off_route();
@@ -19852,7 +19884,9 @@ impl RadioLoop {
             // The engine is keying an over this loop never keyed (the loop was rebuilt under it).
             let never_keyed =
                 !self.mic_keyed && matches!(tick, MicTick::Ahead | MicTick::Samples(_));
-            if unkeyed_under || never_keyed {
+            if unkeyed_under && self.hold_ran_out {
+                engine_lock(engine).end_remote_mic_stalled(mono);
+            } else if unkeyed_under || never_keyed {
                 engine_lock(engine).drop_mic_latch();
             }
             if (abort || unkeyed_under) && self.mic_keyed {
@@ -19879,6 +19913,7 @@ impl RadioLoop {
                         // says why, and the page is told the station's audio is not ready.
                         // Rig split readied before the client is borrowed for the key.
                         let split = self.split_ready_for_key(engine, rig, "Remote microphone");
+                        let sent = self.key_moment(now, tick_mono);
                         let marked = self
                             .rigctld_proc
                             .as_ref()
@@ -19919,11 +19954,13 @@ impl RadioLoop {
                             self.mic_keyed = true;
                             self.mic_busy_until = now;
                             // The lead-in and the silent pre-roll come before any audio is
-                            // queued: hold PTT across them, and no further. An amplifier TX delay
-                            // is a longer lead-in, counted from the radio's answer (`keyed_at`).
+                            // queued: hold PTT across them, and no further, from the moment the
+                            // key went out: CAT work earlier in the tick is not taken off it. An
+                            // amplifier TX delay is a longer lead-in, counted from the radio's
+                            // answer (`keyed_at`).
                             let amp = engine_lock(engine).remote_mic_keyed_at(Instant::now());
                             let until = match amp {
-                                None => now + (MIC.lead_in_ms + MIC.ahead_ms) as f64,
+                                None => sent + (MIC.lead_in_ms + MIC.ahead_ms) as f64,
                                 Some(lead) => {
                                     (now_unix_ms() - self.clock_offset_ms as f64).max(now)
                                         + (lead + MIC.ahead_ms) as f64
@@ -20011,7 +20048,9 @@ impl RadioLoop {
                     MicTick::Key => {
                         self.ensure_commanded(rig); // read-only launch: assert before key
                         self.publish_tx_intent_now(); // before keying — the fail-safe must know
-                        let key = self.key_over(engine, rig, false, "TCI program's over");
+                        let split = self.split_ready_for_key(engine, rig, "TCI program's over");
+                        let sent = self.key_moment(now, tick_mono);
+                        let key = split.err().unwrap_or_else(|| self.key_up(rig, false));
                         self.report_key(engine, &key);
                         if let KeyUp::Refused(why) = &key {
                             // The rig did not key, so none of the program's audio may be played:
@@ -20025,8 +20064,9 @@ impl RadioLoop {
                             self.program_over_keyed = true;
                             self.program_over_busy_until = now;
                             // The lead-in and the silent pre-roll come before any audio is
-                            // queued: hold PTT across them, and no further.
-                            let until = now
+                            // queued: hold PTT across them, and no further, from the moment the
+                            // key went out (as the Remote microphone's).
+                            let until = sent
                                 + (TCI_OVER.lead_in_ms + TCI_OVER.ahead_ms) as f64
                                 + crate::slot::TX_TAIL_MS;
                             self.extend_hold(until);
@@ -20118,7 +20158,9 @@ impl RadioLoop {
             // The engine is keying an over this loop never keyed (the loop was rebuilt under it).
             let never_keyed =
                 !self.pc_mic_keyed && matches!(tick, MicTick::Ahead | MicTick::Samples(_));
-            if unkeyed_under || never_keyed {
+            if unkeyed_under && self.hold_ran_out {
+                engine_lock(engine).pc_mic_stalled(mono);
+            } else if unkeyed_under || never_keyed {
                 engine_lock(engine).pc_mic_interrupted();
             }
             if (abort || unkeyed_under) && self.pc_mic_keyed {
@@ -20164,6 +20206,7 @@ impl RadioLoop {
                         // must not put the room on the air.
                         // Rig split readied before the client is borrowed for the key.
                         let split = self.split_ready_for_key(engine, rig, "computer microphone");
+                        let sent = self.key_moment(now, tick_mono);
                         let marked = hold.and(self.rigctld_proc.as_ref().and_then(CatDaemon::flex));
                         if let Some(d) = marked {
                             d.set_voice_key(true);
@@ -20182,11 +20225,12 @@ impl RadioLoop {
                         } else {
                             self.pc_mic_keyed = true;
                             self.pc_mic_busy_until = now;
-                            // An amplifier TX delay is a longer lead-in, counted from the radio's
-                            // answer (`keyed_at`): PTT is held across it.
+                            // The hold runs from the moment the key went out (as the Remote
+                            // microphone's). An amplifier TX delay is a longer lead-in, counted
+                            // from the radio's answer (`keyed_at`): PTT is held across it.
                             let amp = engine_lock(engine).pc_mic_keyed_at(Instant::now());
                             let until = match amp {
-                                None => now + (PC_MIC.lead_in_ms + PC_MIC.ahead_ms) as f64,
+                                None => sent + (PC_MIC.lead_in_ms + PC_MIC.ahead_ms) as f64,
                                 Some(lead) => {
                                     (now_unix_ms() - self.clock_offset_ms as f64).max(now)
                                         + (lead + PC_MIC.ahead_ms) as f64
@@ -20795,6 +20839,8 @@ impl RadioLoop {
                     }
                 }
                 self.tx_until_ms = None;
+                // One the interlock ended because the clock was changed did not run out.
+                self.hold_ran_out = !clock_stepped;
                 // Split restore happens in the catch-all below (single drain
                 // point — per-site restores leaked through HaltTx/tune paths).
             }
@@ -22957,7 +23003,9 @@ impl RadioLoop {
         // - FT8 EARLY pass at `m_earlyDecode` = 41 steps = 11.808 s (mainwindow.h:666): cheap,
         //   over the audio so far, AP off (`nzhsym = 41`, :2480);
         // - FT8 FULL pass at `m_hsymStop` = 50 steps = 14.40 s (:2222), over the first 14.4 s
-        //   with the rest of the buffer zero (`d2` is zeroed at each period start, :2610);
+        //   with the rest of the buffer zero (`d2` is zeroed at each period start, :2610); the
+        //   JTDX-style decoder's at JTDX's own 48 steps = 13.824 s
+        //   (`Engine::ft8_full_pass_steps`);
         // - FT4's only pass at `m_hsymStop` = 21 steps = 6.048 s (:2226), the whole FT4 frame.
         // The full pass is the period's authoritative decode: it replaces the boundary's, and
         // the boundary keys with its decodes when it has finished. WSJT-X's third FT8 moment
@@ -22981,7 +23029,7 @@ impl RadioLoop {
             let slot_ms_now = eng.active_slot_secs() * 1000.0;
             let elapsed_now = slot_ms_now - self.clock.ms_to_next_slot(now);
             let full_at_ms = match tier_now {
-                Tier::Ft8 => Some(50.0 * HSYM_MS),
+                Tier::Ft8 => Some(f64::from(eng.ft8_full_pass_steps()) * HSYM_MS),
                 Tier::Ft4 => Some(21.0 * HSYM_MS),
                 _ => None,
             };
@@ -23005,8 +23053,11 @@ impl RadioLoop {
                 }
                 _ => None,
             };
-            // FT8's 47 step, once the early pass has run (WSJT-X's `m_earlyDecode2`).
+            // FT8's 47 step, once the early pass has run (WSJT-X's `m_earlyDecode2`). Not before a
+            // full pass that starts at 13.824 s: the step may run on to 14.3 s and hold it up, and
+            // the decoder that starts then decodes the audio afresh, without its residual.
             let residual_at_ms = (tier_now == Tier::Ft8
+                && full_at_ms.is_some_and(|at| at > FT8_RESIDUAL_GIVE_UP_MS)
                 && self.early_done_slot == Some(slot)
                 && self.residual_done_slot != Some(slot))
             .then_some(47.0 * HSYM_MS);
@@ -23123,7 +23174,7 @@ impl RadioLoop {
                     // (`lib/ft8_decode.f90:240-242`, `nzhsym.eq.41 .and. tseq.ge.13.4d0`; `tseq`
                     // is the time into the period, `timestamp` :313-328), keeping what it found.
                     // So the early pass can never hold the decoder at the full pass's moment
-                    // (14.40 s, which waits for a free decoder) nor at the boundary (where a
+                    // (13.824 s at the earliest, which waits for a free decoder) nor at the boundary (where a
                     // decoder still busy drops the period's decode). The moment, in this tick's
                     // period, as a monotonic deadline, so a wall-clock step cannot move it.
                     if tier_now == Tier::Ft8 && pass == DecodePass::Early {
@@ -23193,7 +23244,7 @@ impl RadioLoop {
                 self.rx.is_empty() || stale,
             ) {
                 if let Some((_, frame)) = full_pass {
-                    // The just-ended period's full pass (FT8 14.40 s, FT4 6.048 s) finished
+                    // The just-ended period's full pass (FT8 13.824 or 14.40 s, FT4 6.048 s) finished
                     // before this boundary, so its decodes are already folded: run the TX
                     // decision with them now, then the housekeeping, as the deferred path does
                     // once a boundary decode drains. Nothing is decoded again.
@@ -24404,8 +24455,21 @@ fn wsjtx_status(
     decoding: bool,
 ) -> WsjtxStatusOwned {
     let tier = eng.tier();
-    let (sub_mode, freq_tol, tr_period) =
-        wsjtx_mode_fields(tier, eng.settings(), eng.active_slot_secs());
+    // On a screen that is not an FT one the Status names that screen's mode (#702), and nothing of
+    // the FT screen's rides beside it: not its sub-mode, F Tol and T/R period, nor (below) the
+    // station, report and message of its contact, which a logger would take for a contact in the
+    // mode named.
+    let section_mode = eng.section_mode_name();
+    let (sub_mode, freq_tol, tr_period) = if section_mode.is_some() {
+        (String::new(), u32::MAX, u32::MAX)
+    } else {
+        wsjtx_mode_fields(
+            tier,
+            eng.settings(),
+            eng.msk144_ftol_hz(),
+            eng.active_slot_secs(),
+        )
+    };
     let mut tx = eng.wsjtx_tx_status();
     // In the JTTY section the Status names JTTY, as WSJT-X's does (its mode and TX mode are both
     // `m_mode`), and its RX offset is the JTTY Rx frequency: WSJT-X keeps its two Rx spin boxes in
@@ -24419,10 +24483,16 @@ fn wsjtx_status(
             eng.jtty_tx_hz().max(0.0) as u32,
         )
     } else {
+        if section_mode.is_some() {
+            tx.dx_call.clear();
+            tx.dx_grid.clear();
+            tx.report.clear();
+            tx.tx_message.clear();
+        }
         // REAL audio offsets (GridTracker/JTAlert show these) —
         // hardcoded 1500s confused every cooperating logger.
         (
-            tier_mode(tier),
+            section_mode.unwrap_or(tier_mode(tier)),
             eng.rx_offset_hz().max(0.0) as u32,
             eng.tx_offset_hz().max(0.0) as u32,
         )
@@ -24464,13 +24534,19 @@ fn wsjtx_status_change(last: &WsjtxStatusOwned, eng: &Engine) -> Option<WsjtxSta
 /// - Sub-mode: `current_submode ()` (mainwindow.cpp:13126-13134), a letter for JT65 and Q65 (and
 ///   JT4, not built here) when VHF features are on, else empty. Nexus always offers the JT65 and
 ///   Q65 submode, as WSJT-X does only with VHF features on, so those report their letter.
-/// - Frequency Tolerance: the F Tol box, or `quint32_max` when the mode does not show it. Nexus
-///   has no F Tol control in any mode, so it always reports `u32::MAX`, WSJT-X's "not offered".
+/// - Frequency Tolerance: the F Tol box, or `quint32_max` when the mode does not show it. Of these
+///   modes Nexus has an F Tol control in MSK144 only (`msk144_ftol`); every other reports
+///   `u32::MAX`, WSJT-X's "not offered".
 /// - T/R Period: the T/R box, or `quint32_max` when the mode hides it. WSJT-X shows it for FST4,
 ///   Q65 and MSK144 (and FST4W's own box), and hides it for FT8, FT4, JT65 and WSPR (the
 ///   `displayWidgets` strings, mainwindow.cpp:10836-11515, position 5). The modes WSJT-X does not
 ///   have (FT1, DX1, FT2, JS8) report their real period, the only honest value there.
-fn wsjtx_mode_fields(tier: Tier, settings: &Settings, slot_secs: f64) -> (String, u32, u32) {
+fn wsjtx_mode_fields(
+    tier: Tier,
+    settings: &Settings,
+    msk144_ftol: u32,
+    slot_secs: f64,
+) -> (String, u32, u32) {
     let letter = |n: u8| char::from(b'A' + n.min(25)).to_string();
     let sub_mode = match tier {
         Tier::Jt65 => letter(settings.jt65_submode),
@@ -24481,7 +24557,11 @@ fn wsjtx_mode_fields(tier: Tier, settings: &Settings, slot_secs: f64) -> (String
         Tier::Ft8 | Tier::Ft4 | Tier::Jt65 | Tier::Wspr => u32::MAX,
         _ => slot_secs.round() as u32,
     };
-    (sub_mode, u32::MAX, tr_period)
+    let freq_tol = match tier {
+        Tier::Msk144 => msk144_ftol,
+        _ => u32::MAX,
+    };
+    (sub_mode, freq_tol, tr_period)
 }
 
 fn tier_mode(tier: Tier) -> &'static str {
@@ -24573,18 +24653,20 @@ fn js8_due_speeds(
     due
 }
 
-/// Whether FT decodes may go out as WSJT-X UDP Decode datagrams now. Not in the JTTY section:
-/// WSJT-X sends no Decode in JTTY (its JTTY receive path never calls the message client, and its
-/// FT decoder is not running), and its Status says JTTY there. Nexus's FT decoder keeps running
-/// under the Keyboard section, so its lines are held off the wire there rather than sent beside a
-/// Status that names another mode. PSK Reporter still hears them: they were decoded.
+/// Whether FT decodes may go out as WSJT-X UDP Decode datagrams now: only while the Status names
+/// the FT mode they were decoded in. WSJT-X sends no Decode in JTTY (its JTTY receive path never
+/// calls the message client, and its FT decoder is not running), and its Status says JTTY there.
+/// Nexus's FT decoder can keep running under the other sections, and GridTracker files every Decode
+/// under the mode of the last Status, not the Decode's own: an FT8 line sent beside `SSB` would be
+/// a station heard, and offered to call, on Phone (#702). PSK Reporter still hears them: they were
+/// decoded.
 /// The least time between two answers to one logger's WSJT-X Replay (ms).
 const REPLAY_GAP_MS: u64 = 1_000;
 /// The most loggers whose Replay is answered within one [`REPLAY_GAP_MS`].
 const REPLAY_SOURCES: usize = 4;
 
 fn udp_decodes_allowed(eng: &Engine) -> bool {
-    !eng.jtty_section()
+    eng.section_mode_name().is_none()
 }
 
 fn emit_rx_decodes(
@@ -27444,6 +27526,7 @@ impl MskEarly {
 mod tests {
     mod amp_tx_delay;
     mod bound_monitor;
+    mod capture_drain;
     mod civ_coverage;
     mod clock_repair_tests;
     mod comp_level;
@@ -27464,6 +27547,7 @@ mod tests {
     mod flex_audio;
     #[cfg(feature = "serial")]
     mod fsk_port_log;
+    mod ft_decoder_start;
     mod ft_drive;
     mod ft_key_readback;
     mod ft_midover;
@@ -27500,6 +27584,7 @@ mod tests {
     mod rf_power_read_from;
     mod sdrconnect_scope;
     mod shutdown_keyers;
+    mod slow_radio;
     mod smeter_reader;
     mod smeter_reader_keys;
     mod smeter_reader_roads;
@@ -27520,6 +27605,7 @@ mod tests {
     mod udp_decode_time;
     mod udp_low_confidence;
     mod udp_requests;
+    mod udp_status_mode;
     mod unkey_unconfirmed;
     mod update_waits;
     mod vfo_b;
@@ -28949,35 +29035,35 @@ mod tests {
         };
         let max = u32::MAX;
         assert_eq!(
-            wsjtx_mode_fields(Tier::Ft8, &s, 15.0),
+            wsjtx_mode_fields(Tier::Ft8, &s, 100, 15.0),
             (String::new(), max, max)
         );
         assert_eq!(
-            wsjtx_mode_fields(Tier::Ft4, &s, 7.5),
+            wsjtx_mode_fields(Tier::Ft4, &s, 100, 7.5),
             (String::new(), max, max)
         );
         assert_eq!(
-            wsjtx_mode_fields(Tier::Wspr, &s, 120.0),
+            wsjtx_mode_fields(Tier::Wspr, &s, 100, 120.0),
             (String::new(), max, max)
         );
         assert_eq!(
-            wsjtx_mode_fields(Tier::Jt65, &s, 60.0),
+            wsjtx_mode_fields(Tier::Jt65, &s, 100, 60.0),
             ("B".into(), max, max)
         );
         assert_eq!(
-            wsjtx_mode_fields(Tier::Q65, &s, 30.0),
+            wsjtx_mode_fields(Tier::Q65, &s, 100, 30.0),
             ("C".into(), max, 30)
         );
         assert_eq!(
-            wsjtx_mode_fields(Tier::Msk144, &s, 15.0),
-            (String::new(), max, 15)
+            wsjtx_mode_fields(Tier::Msk144, &s, 100, 15.0),
+            (String::new(), 100, 15)
         );
         assert_eq!(
-            wsjtx_mode_fields(Tier::Fst4, &s, 60.0),
+            wsjtx_mode_fields(Tier::Fst4, &s, 100, 60.0),
             (String::new(), max, 60)
         );
         assert_eq!(
-            wsjtx_mode_fields(Tier::TempoFast, &s, 4.0),
+            wsjtx_mode_fields(Tier::TempoFast, &s, 100, 4.0),
             (String::new(), max, 4)
         );
     }
@@ -59393,6 +59479,24 @@ mod tests {
         half_width_hz: 0,
     };
 
+    /// TAURUS-1's FM uplink wants 67.0 Hz and IO-86's 88.5, and the radio was told no tone for
+    /// either (#733). At the wire, because the question is what the RADIO is told; TEVEL-2, which
+    /// needs none, is the control that the tone belongs to the bird and goes off with it.
+    #[test]
+    fn holding_taurus_1_and_io_86_tells_the_radio_their_tones() {
+        let fm = tempo_core::doppler::Transponder::channel;
+        let said = sat_tone_holds(
+            false,
+            &[
+                ("TAURUS-1|FM", fm(145_820_000, 436_760_000)),
+                ("TEVEL-2|FM", fm(145_970_000, 436_400_000)),
+                ("IO-86|FM", fm(145_880_000, 435_880_000)),
+            ],
+        );
+        let tones: Vec<_> = said.iter().map(|(t, _)| t.join(",")).collect();
+        assert_eq!(tones, ["C 670", "C 0", "C 885"]);
+    }
+
     /// Hold each `(label, transponder)` in turn on an FT-991A (Hamlib 1035, one A/B pair) through
     /// the real loop, with the A/B uplink mapping confirmed (`split`) or not, and answer, per
     /// hold, the tone lines the radio was sent and the CAT status after it.
@@ -59718,6 +59822,31 @@ mod tests {
             "scene: with the satellite split still on it"
         );
         assert!(said.starts_with("split ON — TX "), "no tone note: {said:?}");
+    }
+
+    /// DIWATA-2B (PO-101) as its listing gives it, 437.500 up and 145.900 down: the radio is told
+    /// 141.3 Hz (#733) before the uplink's mode write, which is what carries the tone to an
+    /// FT-991's uplink VFO, and Doppler corrections leave the tone alone.
+    #[test]
+    fn holding_diwata_2b_sends_141_3_hz_and_doppler_keeps_it() {
+        let mut s = ToneScene::new();
+        let fm = tempo_core::doppler::Transponder::channel(437_500_000, 145_900_000);
+        s.hold("DIWATA-2B|FM VOICE", fm, FM_BIRD);
+        assert_eq!(s.tones(), ["C 1413"]);
+        {
+            let wire = s.wire.lock().unwrap();
+            let at = |line: &str| wire.iter().position(|l| l.starts_with(line));
+            let (tone, uplink_mode) = (at("C 1413"), at("X FM"));
+            assert!(
+                uplink_mode.is_some(),
+                "scene: the uplink mode went out: {wire:?}"
+            );
+            assert!(tone < uplink_mode, "the tone goes first: {wire:?}");
+        }
+        for _ in 0..3 {
+            s.doppler();
+        }
+        assert_eq!(s.tones(), ["C 1413"], "the tone stands through the pass");
     }
 
     /// A release leaves whatever the status says alone: a high-SWR halt is still there to read.
@@ -65367,10 +65496,8 @@ mod tests {
     /// contact logs and is forwarded as usual.
     #[test]
     fn a_refused_silent_or_absent_n3fjp_never_holds_up_logging() {
-        let absent = {
-            let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-            l.local_addr().unwrap().port()
-        };
+        // A launch port, never one a `:0` bind let go: another test's server can be given that.
+        let absent = tempo_app::test_ports::launch_port();
         n3fjp_country_file();
         for (what, added) in [("refused", Some(0)), ("silent", None), ("absent", Some(1))] {
             let (mut port, seen) = fake_n3fjp(added);

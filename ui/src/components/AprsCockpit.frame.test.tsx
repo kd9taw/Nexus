@@ -61,6 +61,7 @@ async function mount(over: Record<string, unknown> = {}, myGrid = 'EM28') {
       active
       theme="dark"
       myGrid={myGrid}
+      myCall=""
       onTune={(f) => tuned.push(f)}
       radio={radio}
       frame={{ radio: radio as never, onSetTxEnabled: () => {}, onAtuTune: () => {}, onStopTx: () => {}, alarm: null }}

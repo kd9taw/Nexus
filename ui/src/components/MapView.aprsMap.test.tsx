@@ -48,7 +48,8 @@ function recordingContext(canvas: HTMLCanvasElement) {
         if (k === 'beginPath') path = []
         if (k === 'moveTo' || k === 'lineTo') path.push([Number(a[0]), Number(a[1])])
         if (k === 'stroke') strokes.push({ ink: String(t.strokeStyle), pts: path.slice() })
-        if (k === 'fillText') texts.push({ text: String(a[0]), x: Number(a[1]), y: Number(a[2]) })
+        // The stations' own labels: the tag on the operator's station is not one of them.
+        if (k === 'fillText' && a[0] !== 'EM28') texts.push({ text: String(a[0]), x: Number(a[1]), y: Number(a[2]) })
         if (k === 'measureText') return { width: String(a[0]).length * 6 }
         return { addColorStop() {} }
       }
@@ -56,10 +57,11 @@ function recordingContext(canvas: HTMLCanvasElement) {
   })
 }
 
-const W = 1000
+let W = 1000
 const H = 800
 const NOW = Math.floor(Date.now() / 1000)
 beforeEach(() => {
+  W = 1000
   localStorage.clear()
   strokes = []
   texts = []
@@ -136,6 +138,7 @@ async function mount(p: P = {}) {
       aprs={[CAR, station('W9FIX')]}
       aprsNowSec={NOW}
       myGrid="EM28"
+      myCall=""
       theme="dark"
       stations={noStations}
       prop={null}
@@ -241,5 +244,29 @@ describe('the APRS map', () => {
     // The label sits just beside its symbol, which is at the centre.
     expect(Math.abs(label.y - H / 2)).toBeLessThan(30)
     expect(Math.abs(label.x - W / 2)).toBeLessThan(60)
+  })
+
+  it('its Layers panel starts folded on a map under 900 px wide, unless the operator has chosen', async () => {
+    const KEY = 'nexus.connect.layersPanel.collapsed'
+    const open = () => screen.queryByRole('complementary', { name: 'Layers' }) != null
+    W = 899
+    await mount()
+    expect(open(), 'open on an 899 px map').toBe(false)
+    // Opening it is remembered, as before.
+    fireEvent.click(screen.getByRole('button', { name: 'Layers' }))
+    expect(open()).toBe(true)
+    expect(localStorage.getItem(KEY)).toBe('0')
+    cleanup()
+    await mount()
+    expect(open(), 'the operator’s own open panel folded on a small map').toBe(true)
+    cleanup()
+    localStorage.removeItem(KEY)
+    W = 900
+    await mount()
+    expect(open(), 'folded on a 900 px map').toBe(true)
+    cleanup()
+    localStorage.setItem(KEY, '1')
+    await mount()
+    expect(open(), 'the operator’s own folded panel opened on a wide map').toBe(false)
   })
 })

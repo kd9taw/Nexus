@@ -115,7 +115,7 @@ function makeSnap(): AppSnapshot {
   } as unknown as AppSnapshot
 }
 
-const SOURCE: BoxSource = { myGrid: 'EN52', theme: 'dark', stations: [], prop: null, needByCall: new Map() }
+const SOURCE: BoxSource = { myGrid: 'EN52', myCall: '', theme: 'dark', stations: [], prop: null, needByCall: new Map() }
 const spotsBoard = { bandPlan: [], selectedCall: null, onSelect: () => {}, onWork: () => {} }
 const neededBoard = { alerts: [], bandPlan: [], selectedCall: null, onQsy: () => {}, onSelect: () => {} }
 

@@ -42,6 +42,14 @@
 //! its number contradicts keeps it on disk until the operator changes the contact. With no
 //! resolver (a headless test's station) the file is the store's, byte for byte.
 //!
+//! # A county TQSL would refuse is not in the file (#730)
+//!
+//! A contact's own `MY_CNTY` is written in the form TQSL takes for the station's country, or left
+//! out where ADIF gives that country no counties ([`crate::station::with_county_sent`]). The log
+//! keeps what it holds, and so does the full export: the stored value rides beside it as
+//! [`MY_CNTY_STORED_FIELD`], which a load back into Nexus puts in its place, so nothing is lost.
+//! The file for another logging program has no `APP_` fields and carries the county sent alone.
+//!
 //! ⚠️ Every function here reads the store: never call one under the Engine lock (a debug build
 //! panics). Take the [`Source`] under it, release it, then call.
 
@@ -51,11 +59,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use tempo_core::logbook::{
-    Activations, Export, ExportKind, LoggedActivation, Operators, QsoRecord, RecordId,
+    fill_extra, query::MyCall, record_field, Activations, Export, ExportKind, LoggedActivation,
+    Operators, QsoRecord, RecordId, MY_CNTY_STORED_FIELD,
 };
 
 use crate::logstore::{LogRows, Standing, Unsaved, READ_WAIT};
-use crate::station::DxccCountry;
+use crate::station::{with_county_sent, DxccCountry, DxccResolve};
 
 /// How long an export waits for the changes made before it was asked for to reach the store,
 /// before it writes what the store holds and says what the file lacks — the operator's ruling,
@@ -64,12 +73,14 @@ use crate::station::DxccCountry;
 pub const EXPORT_WAIT: Duration = Duration::from_secs(10);
 
 /// What an export reads, taken under the Engine lock — handles, no I/O: the log's rows, this
-/// process's changes that were not in the store yet when the export was asked for, and the
-/// station's resolver of the country a record's DXCC number gives it.
+/// process's changes that were not in the store yet when the export was asked for, the station's
+/// resolvers of the country a record's DXCC number and its own call give it, and the live call.
 pub struct Source {
     rows: LogRows,
     unsaved: Unsaved,
     country: Option<Arc<DxccCountry>>,
+    entity: Option<Arc<DxccResolve>>,
+    call: String,
 }
 
 impl Source {
@@ -80,6 +91,8 @@ impl Source {
             rows: engine.log_rows(),
             unsaved: engine.log_unsaved(),
             country: engine.station().dxcc_country.clone(),
+            entity: engine.station().dxcc_resolve.clone(),
+            call: engine.settings().mycall.clone(),
         }
     }
 
@@ -90,20 +103,30 @@ impl Source {
             rows: LogRows::Store(store.reads()),
             unsaved: store.unsaved(),
             country: None,
+            entity: None,
+            call: String::new(),
         }
     }
 
     /// `r` as an export writes it, where that is not the record as stored: its `COUNTRY` the name
-    /// its own DXCC number gives it. `None` — write the record as it is — where it carries no
-    /// number, one that names no entity, or already says that name.
+    /// its own DXCC number gives it, and its `MY_CNTY` as TQSL takes it (module header). `None` —
+    /// write the record as it is.
     fn as_written(&self, r: &QsoRecord) -> Option<QsoRecord> {
-        let country = self.country.as_ref()?(r.dxcc?)?;
-        if r.country.as_deref() == Some(country.as_str()) {
-            return None;
+        let country = r
+            .dxcc
+            .and_then(|n| self.country.as_ref()?(n))
+            .filter(|c| r.country.as_deref() != Some(c.as_str()));
+        let mut written = self
+            .entity
+            .as_ref()
+            .and_then(|e| with_county_sent(r, &self.call, e.as_ref()));
+        if let (Some(w), Some(stored)) = (&mut written, record_field(r, "MY_CNTY")) {
+            fill_extra(w, MY_CNTY_STORED_FIELD, stored.to_string());
         }
-        let mut written = r.clone();
-        written.country = Some(country);
-        Some(written)
+        if country.is_some() {
+            written.get_or_insert_with(|| r.clone()).country = country;
+        }
+        written
     }
 }
 
@@ -111,12 +134,14 @@ impl Source {
 /// the QSOs starting in `[from_unix, to_unix]` (inclusive; absent = unbounded). The Logbook's
 /// Export button (`Logbook::adif_in_range` / `csv_in_range`). `other_logger`: the ADIF is for
 /// another logging program, in standard fields only ([`Export::for_other_logger`], #600); a CSV is
-/// the same either way.
+/// the same either way. `made_as`: only the contacts in the range made under that call, or that
+/// record none (#679).
 pub fn export_logbook(
     from: &Source,
     format: &str,
     from_unix: Option<u64>,
     to_unix: Option<u64>,
+    made_as: Option<MyCall>,
     other_logger: bool,
 ) -> Result<Exported, String> {
     let kind = match format.to_ascii_lowercase().as_str() {
@@ -129,7 +154,30 @@ pub fn export_logbook(
             to: to_unix,
         },
     };
-    export_written(from, export_of(kind, other_logger), EXPORT_WAIT)
+    export_written(
+        from,
+        export_of(kind, other_logger).made_as(made_as),
+        EXPORT_WAIT,
+    )
+}
+
+/// The whole log as the backup that loads back into Nexus — [`export_logbook`]'s ADIF with no
+/// bounds — and how many contacts it holds: what the automatic log copy writes
+/// ([`crate::logcopy`]).
+pub fn export_backup(from: &Source) -> Result<(Exported, u64), String> {
+    let mut e = Export::new(ExportKind::Adif {
+        from: None,
+        to: None,
+    });
+    let mut contacts = 0;
+    let lacking = pass(from, EXPORT_WAIT, &mut |r| {
+        contacts += 1;
+        match from.as_written(r) {
+            Some(written) => e.add(&written),
+            None => e.add(r),
+        }
+    })?;
+    Ok((Exported::of(e, &lacking), contacts))
 }
 
 /// The export range the Logbook's two date boxes give: `from` and `to` are `"YYYY-MM-DD"` UTC
@@ -234,6 +282,17 @@ pub struct Exported {
     pub held: usize,
 }
 
+impl Exported {
+    /// The file `e` wrote, which lacks `lacking`.
+    fn of(e: Export, lacking: &Standing) -> Exported {
+        Exported {
+            text: e.finish(),
+            saving: lacking.pending + lacking.retryable,
+            held: lacking.refused,
+        }
+    }
+}
+
 /// The export `kind`, waiting at most `wait` for this process's changes to reach the store —
 /// what a test shortens.
 pub(crate) fn export_waiting(
@@ -259,11 +318,7 @@ fn export_written(from: &Source, mut e: Export, wait: Duration) -> Result<Export
         Some(written) => e.add(&written),
         None => e.add(r),
     })?;
-    Ok(Exported {
-        text: e.finish(),
-        saving: lacking.pending + lacking.retryable,
-        held: lacking.refused,
-    })
+    Ok(Exported::of(e, &lacking))
 }
 
 /// Every record of the log, whole and in log order, through `take`, once this process's changes

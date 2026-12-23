@@ -420,10 +420,8 @@ mod tests {
 
     #[test]
     fn nothing_listening_is_no_answer_at_once() {
-        let port = {
-            let listener = TcpListener::bind("127.0.0.1:0").expect("a free port");
-            listener.local_addr().expect("its address").port()
-        };
+        // A launch port, never one a `:0` bind let go: another test's server can be given that.
+        let port = crate::test_ports::launch_port();
         let addr = SocketAddr::from(([127, 0, 0, 1], port));
         let (found, took) = probe_within(addr, WAIT, WAIT * 2);
         assert!(matches!(found, Err(Miss::NoAnswer(_))), "{found:?}");

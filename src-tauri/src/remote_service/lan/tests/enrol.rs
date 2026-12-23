@@ -569,6 +569,13 @@ async fn at_launch_a_computer_past_its_proofs_age_leaves_the_lan() {
     };
     let status = eventually(&lan, "the aged one stayed", |st| names(st).len() == 2).await;
     assert_eq!(names(&status), vec!["Den PC", "Fresh"]);
+    // The device cache is written after the book, on the LAN's own thread: wait for it too.
+    for _ in 0..250 {
+        if vault.device_cache().unwrap().unwrap().devices.len() == 1 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
     assert_eq!(
         vault.device_cache().unwrap().unwrap().devices,
         vec![kept(&fresh, true, signed + 1)]

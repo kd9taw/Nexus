@@ -43,6 +43,7 @@ const STRIP_CONTENT_H = 90
 
 const props = {
   myGrid: 'EN52',
+  myCall: '',
   theme: 'dark' as const,
   stations: [],
   prop: null,

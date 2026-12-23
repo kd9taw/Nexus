@@ -945,11 +945,8 @@ mod tests {
     fn a_datagram_refused_on_a_real_socket_leaves_it_receiving() {
         use std::net::UdpSocket;
         let socket = below_the_ephemeral_range();
-        // Bound and dropped at once: nobody listens there.
-        let nobody = UdpSocket::bind("127.0.0.1:0")
-            .unwrap()
-            .local_addr()
-            .unwrap();
+        // Bound and dropped at once, below the range like the socket: nobody listens there.
+        let nobody = below_the_ephemeral_range().local_addr().unwrap();
         socket.send_to(b"check", nobody).unwrap();
         socket
             .set_read_timeout(Some(Duration::from_millis(250)))

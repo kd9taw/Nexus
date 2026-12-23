@@ -167,11 +167,15 @@ const ringLayer = (
   ReactGlobe as unknown as { __ringLayer: { objs: Map<object, object>; pings: number } }
 ).__ringLayer
 
-/** The last ResizeObserver callback Globe3D installed — fired by hand to simulate a resize. */
+/** Every ResizeObserver callback Globe3D installed — fired by hand to simulate a resize. */
 let roCallback: (() => void) | null = null
 class RO {
   constructor(cb: () => void) {
-    roCallback = cb
+    const rest = roCallback
+    roCallback = () => {
+      rest?.()
+      cb()
+    }
   }
   observe() {}
   unobserve() {}
@@ -221,7 +225,7 @@ const ROSTER = [station('K1AB', 'FN42'), station('W6XY', 'CM87')]
 const clone = (s: Station[]) => s.map((x) => ({ ...x }))
 
 function props(prop: PropagationSnapshot, stations: Station[]) {
-  return { myGrid: 'EN52', prop, selectedCall: null, onSelectCall: () => {}, stations }
+  return { myGrid: 'EN52', myCall: '', prop, selectedCall: null, onSelectCall: () => {}, stations }
 }
 
 const lastArcs = () => renders[renders.length - 1].arcsData as unknown[]
@@ -398,6 +402,13 @@ describe('Globe3D renders on change only', () => {
 //    2-D half): folding the panel on one surface leaves it folded across the 2D/3D toggle.
 describe('the 3-D Layers panel', () => {
   const panel = () => screen.queryByRole('complementary', { name: 'Layers' })
+  const rail = () => screen.queryByRole('complementary', { name: 'Propagation insights' })
+  // The window is a wide one (useViewport publishes its width), unless a test says otherwise.
+  const windowWidth = (px: number) => document.documentElement.style.setProperty('--vw-eff', `${px}px`)
+  beforeEach(() => windowWidth(1600))
+  afterEach(() => {
+    document.documentElement.style.removeProperty('--vw-eff')
+  })
 
   it('collapses to a pill and back, with the state exposed to assistive tech', async () => {
     await act(async () => {
@@ -431,6 +442,53 @@ describe('the 3-D Layers panel', () => {
     })
     expect(panel(), 'the Layers panel is open over the Conditions rail at 445 px').toBeNull()
     expect(screen.getByRole('button', { name: 'Layers' })).toBeTruthy()
+  })
+
+  it('on a window under 1600 px Layers and Propagation both start folded, and open on a wider one', async () => {
+    windowWidth(1599)
+    await act(async () => {
+      render(<Globe3D {...props(snapshot([]), ROSTER)} />)
+    })
+    expect(panel(), 'Layers is open on a 1599 px window').toBeNull()
+    expect(rail(), 'Propagation is open on a 1599 px window').toBeNull()
+    // Nothing was chosen, so nothing is on record, and a window made wider opens both.
+    expect(localStorage.getItem('nexus.connect.layersPanel.collapsed')).toBeNull()
+    expect(localStorage.getItem('nexus.connect.insights.collapsed')).toBeNull()
+    await act(async () => windowWidth(1600))
+    expect(panel(), 'Layers is folded on a 1600 px window').not.toBeNull()
+    expect(rail(), 'Propagation is folded on a 1600 px window').not.toBeNull()
+  })
+
+  it('the operator’s own fold or unfold wins on any window, and opening one is remembered', async () => {
+    windowWidth(1366)
+    localStorage.setItem('nexus.connect.layersPanel.collapsed', '0')
+    localStorage.setItem('nexus.connect.insights.collapsed', '0')
+    await act(async () => {
+      render(<Globe3D {...props(snapshot([]), ROSTER)} />)
+    })
+    expect(panel(), 'Layers left open on record').not.toBeNull()
+    expect(rail(), 'Propagation left open on record').not.toBeNull()
+    cleanup()
+    windowWidth(2560)
+    localStorage.setItem('nexus.connect.layersPanel.collapsed', '1')
+    localStorage.setItem('nexus.connect.insights.collapsed', '1')
+    await act(async () => {
+      render(<Globe3D {...props(snapshot([]), ROSTER)} />)
+    })
+    expect(panel(), 'Layers left folded on record').toBeNull()
+    expect(rail(), 'Propagation left folded on record').toBeNull()
+    cleanup()
+    localStorage.clear()
+    windowWidth(1366)
+    await act(async () => {
+      render(<Globe3D {...props(snapshot([]), ROSTER)} />)
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Layers' }))
+    fireEvent.click(document.querySelector('.map-insights.collapsed')!)
+    expect(panel()).not.toBeNull()
+    expect(rail()).not.toBeNull()
+    expect(localStorage.getItem('nexus.connect.layersPanel.collapsed')).toBe('0')
+    expect(localStorage.getItem('nexus.connect.insights.collapsed')).toBe('0')
   })
 })
 

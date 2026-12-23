@@ -11,6 +11,7 @@ const ME: &str = "KD9TAW";
 
 fn station() -> Engine {
     let mut e = Engine::new(ME, "EN52", 0);
+    e.set_dxcc_resolver(|_| Some("United States".to_string()));
     e.settings.op_state = "WI".into();
     e.settings.lotw_station_location = "Home".into();
     e

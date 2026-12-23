@@ -124,6 +124,8 @@ beforeEach(() => {
   shown.lights = []
   loaded = []
   localStorage.clear()
+  // A window wide enough that the 3-D globe's Layers panel starts open.
+  document.documentElement.style.setProperty('--vw-eff', '1600px')
   const real = THREE.TextureLoader.prototype.load
   vi.spyOn(THREE.TextureLoader.prototype, 'load').mockImplementation(function (this: THREE.TextureLoader, url, onLoad, onProgress, onError) {
     loaded.push(url)
@@ -154,7 +156,7 @@ afterEach(() => {
 
 const quiet = { source: 'live', asOf: 1, spots: [], openings: [], dxpeditions: { workableNow: [] } } as unknown as PropagationSnapshot
 const GLOBES: [string, () => ReactElement][] = [
-  ['Connect', () => <Globe3D myGrid="EN52" prop={quiet} selectedCall={null} onSelectCall={() => {}} stations={[]} />],
+  ['Connect', () => <Globe3D myGrid="EN52" myCall="" prop={quiet} selectedCall={null} onSelectCall={() => {}} stations={[]} />],
   ['Logbook', () => <QsoGlobe logTick={1} />],
 ]
 

@@ -1534,6 +1534,16 @@ pub enum StreamMic {
     Keyed,
 }
 
+/// A streamed microphone over the station's own stall ended ([`RadioStatus::stream_mic_ended`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum StreamMicEnded {
+    /// The radio answered over CAT too slowly.
+    RadioSlow,
+    /// The station did not keep up, and it was not the radio it waited on.
+    StationSlow,
+}
+
 /// Why a streamed Remote operator's held PTT would not key the station right now, as the Phone
 /// cockpit and the client banner show it beside the PTT control. DISPLAY ONLY: it names the first
 /// gate [`crate::engine::Engine::arm_remote_mic`] would hit, in that order, and once a press is
@@ -1753,6 +1763,11 @@ pub enum PcMicCause {
     DeviceLost,
     /// No audio came from the microphone for longer than the over's gap.
     NoAudio,
+    /// The radio answered over CAT too slowly for the over to be kept on the air, the microphone's
+    /// audio arriving all along.
+    RadioSlow,
+    /// Nexus did not get to the over in time, and it was not the radio it waited on.
+    StationSlow,
     /// PTT was held and let go, and the microphone sent nothing but digital silence the whole
     /// time, or nothing at all (muted, or kept from Nexus by the system's privacy setting): the
     /// radio was never keyed.
@@ -2345,6 +2360,11 @@ pub struct RadioStatus {
     /// (`tx_busy_reason`), and nothing keys, refuses or releases on this.
     #[serde(default)]
     pub stream_mic: Option<StreamMic>,
+    /// The last streamed microphone over ended because the station stalled, and on what, until the
+    /// next press arms; absent otherwise. DISPLAY ONLY: the driving computer's banner says it, since
+    /// Stop's road, whose format is frozen, has no word for it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stream_mic_ended: Option<StreamMicEnded>,
     /// Why a streamed Remote operator's held PTT would not key right now, or `None` when a press
     /// would (or did) key. DISPLAY ONLY ([`PttRefusal`]): the Phone cockpit and the client banner
     /// show it beside the PTT control so a press that did nothing is explained.
@@ -5777,6 +5797,10 @@ pub struct AppSnapshot {
     /// one setting must never disagree about what "worked before" means.
     #[serde(default)]
     pub b4_match_mode: bool,
+    /// Mirror of `Settings::new_mode_by_class`, so the callsign cards' "New mode-slot" counts a
+    /// mode as the needs model does. Absent while each mode counts on its own, as it ships.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub new_mode_by_class: bool,
     /// AI CW decoder (beta): enabled flag, status line, recent window decodes.
     #[serde(default)]
     pub ai_cw: AiCwStatus,

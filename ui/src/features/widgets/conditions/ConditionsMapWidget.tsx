@@ -74,6 +74,7 @@ export function LentMap({ lent }: { lent: NonNullable<ReturnType<typeof useAppLe
       <ConditionsMap
         intent={intent}
         myGrid={lent.myGrid}
+        myCall={lent.myCall}
         theme={lent.theme}
         stations={lent.stations}
         prop={lent.prop}

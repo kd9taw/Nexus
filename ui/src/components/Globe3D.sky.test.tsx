@@ -120,6 +120,8 @@ beforeEach(() => {
     return ctxs.get(this) as RenderingContext
   })
   vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+  // A wide window, where the Layers panel these tests click in starts open (useViewport publishes the width).
+  document.documentElement.style.setProperty('--vw-eff', '1600px')
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(600)
   vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(400)
 })
@@ -139,7 +141,7 @@ async function mountAt(nowMs: number, grid = 'EN52') {
   vi.useFakeTimers({ now: nowMs })
   let r!: ReturnType<typeof render>
   await act(async () => {
-    r = render(<Globe3D myGrid={grid} prop={quiet} selectedCall={null} onSelectCall={() => {}} stations={[]} />)
+    r = render(<Globe3D myGrid={grid} myCall="" prop={quiet} selectedCall={null} onSelectCall={() => {}} stations={[]} />)
   })
   return r
 }
@@ -274,7 +276,7 @@ describe('the globe reads its layers again when the host has rewritten them', ()
   it('a new layersRev shows what the record now says', async () => {
     vi.useFakeTimers({ now: DUSK })
     const el = (rev: number) => (
-      <Globe3D myGrid="EN52" prop={quiet} selectedCall={null} onSelectCall={() => {}} stations={[]} layersRev={rev} />
+      <Globe3D myGrid="EN52" myCall="" prop={quiet} selectedCall={null} onSelectCall={() => {}} stations={[]} layersRev={rev} />
     )
     let r!: ReturnType<typeof render>
     await act(async () => {

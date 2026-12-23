@@ -30,6 +30,13 @@ export function gridToLatLon(grid: string): LatLon | null {
   return { lat, lon }
 }
 
+/** `gridToLatLon` for the operator's own station on a map: null as well for a locator that names no place on Earth
+ *  (ZZ99), so that a map says it has no grid rather than being centred off the world. */
+export function gridOnEarth(grid: string): LatLon | null {
+  const at = gridToLatLon(grid)
+  return at && Math.abs(at.lat) <= 90 && Math.abs(at.lon) <= 180 ? at : null
+}
+
 /** #483: the OpenStreetMap page for a locator, opened in the browser by `openExternalUrl` from
  *  the caller card. STRICT (4, 6 or 8 characters, Maidenhead fields only), so nothing that is not
  *  a locator can reach a URL; an 8-character locator maps at its 6-character square. A pin at the

@@ -8,7 +8,7 @@
 // of stop-line.test.tsx, which keeps the vocabulary sweep, the coverage checks and the Esc census.
 // ⚠️ A sweep file mocks the api module from stop-line.api.testkit.ts BEFORE it imports this, so the
 // cockpits below mount against those answers.
-import { expect } from 'vitest'
+import { TestRunner, expect } from 'vitest'
 import { render, screen, cleanup, act } from '@testing-library/react'
 import { PhoneCockpit } from './PhoneCockpit'
 import { CwCockpit } from './CwCockpit'
@@ -127,7 +127,7 @@ function withFeeds<T>(draw: () => T): T {
   return draw()
 }
 /** What App lends the boxes of Phone, CW and JS8 on the desktop (any pane in any area, 2026-10-07). */
-export const boxSource: BoxSource = { myGrid: 'EN52', theme: 'dark', stations: [], prop: null, needByCall: new Map() }
+export const boxSource: BoxSource = { myGrid: 'EN52', myCall: '', theme: 'dark', stations: [], prop: null, needByCall: new Map() }
 
 /**
  * One cockpit's stop-line case. `stopControls` are accessible-name matchers for the controls
@@ -609,11 +609,16 @@ export const CASES: Array<Case<any>> = [phone, cw, rtty, rttyFramed, psk, pskFra
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const CASE_BY_NAME: Readonly<Record<string, Case<any>>> = { phone, cw, rtty, rttyFramed, psk, pskFramed, jtty, jttyFramed, js8, js8Framed, sstv, sstvFramed, phoneDual, cwDual, phoneFramed, cwFramed, operateClassic, operateRoster }
 
+/** Let a mount's own promises land. A test whose budget runs out is reported by vitest but goes on running,
+ *  and its next `cleanup()` would unmount the screen of the test after it, which then reads a stop control
+ *  as gone. Every sweep waits here, so a run whose time is up ends here: a timeout reads as a timeout only. */
 export async function settle() {
+  const signal = TestRunner.getCurrentTest()?.context.signal
   await act(async () => {
     await Promise.resolve()
     await Promise.resolve()
   })
+  signal?.throwIfAborted()
 }
 
 /** Each stop control on the screen, by label: the buttons `screen.queryAllByRole('button', { name })`

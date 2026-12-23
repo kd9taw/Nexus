@@ -215,7 +215,7 @@ describe('the keyboard keeps every meaning it had', () => {
     await settle()
     const menu = screen.getByRole('menu')
     const items = screen.getAllByRole('menuitem')
-    expect(items.map((i) => i.textContent)).toEqual(['Getting started', 'Your first FT8 contact'])
+    expect(items.map((i) => i.textContent)).toEqual(['Getting started', 'Your first FT8 contact', 'Support Nexus…'])
     expect(document.activeElement).toBe(items[0])
     // Keys go where the browser sends them: to the focused item, bubbling through the menu.
     // Radix moves the roving focus a tick after the key.

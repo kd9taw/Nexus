@@ -993,6 +993,59 @@ it('shows the station\'s microphone over as the contract carries it, and refuses
   }
 })
 
+it('takes the end of an over whose reason it does not know: the page never goes on showing it on the air', async () => {
+  const h = harness()
+  await h.live()
+  const control = h.peer.channel('control')
+  control.deliver({ type: 'micState', armed: true, keyed: true, noPowerOut: false })
+  control.deliver({ type: 'micState', armed: false, keyed: false, noPowerOut: false, ended: 'aReasonOfTomorrow' })
+  expect(h.link.getSnapshot().station).toEqual({ armed: false, keyed: false, noPowerOut: false, ended: 'other' })
+  // CONTROL: only the word may be unknown. Anything else outside the contract is still ignored.
+  control.deliver({ type: 'micState', armed: true, keyed: true, noPowerOut: false })
+  for (const bad of [
+    { type: 'micState', armed: false, keyed: false, noPowerOut: false, ended: 7 },
+    { type: 'micState', armed: false, keyed: false, ended: 'aReasonOfTomorrow' },
+    { type: 'micState', armed: false, keyed: false, noPowerOut: false, ended: 'aReasonOfTomorrow', extra: 1 },
+  ]) {
+    control.deliver(bad)
+    expect(h.link.getSnapshot().station, JSON.stringify(bad)).toEqual({ armed: true, keyed: true, noPowerOut: false, ended: null })
+  }
+})
+
+it('takes the station\'s own word for a stall from the message before the end, and only for that end', async () => {
+  const h = harness()
+  await h.live()
+  const control = h.peer.channel('control')
+  const ended = () => h.link.getSnapshot().station?.ended
+  const gap = byName(CHANNEL.controlStationToBrowser, 'mic over ended: audioGap')
+  for (const why of ['radioSlow', 'stationSlow']) {
+    control.deliver({ type: 'micState', armed: true, keyed: true, noPowerOut: false })
+    control.deliver(byName(CHANNEL.stallStationToBrowser, `mic over stalled: ${why}`))
+    expect(h.link.getSnapshot().station?.keyed, 'the word alone ends nothing').toBe(true)
+    control.deliver(gap)
+    expect(h.link.getSnapshot().station).toEqual({ armed: false, keyed: false, noPowerOut: false, ended: why })
+  }
+  // CONTROL: an audio gap with no such word before it is one, and the word is not kept for a later over.
+  control.deliver({ type: 'micState', armed: true, keyed: true, noPowerOut: false })
+  control.deliver(gap)
+  expect(ended()).toBe('audioGap')
+  control.deliver(byName(CHANNEL.stallStationToBrowser, 'mic over stalled: radioSlow'))
+  control.deliver({ type: 'micState', armed: true, keyed: true, noPowerOut: false })
+  control.deliver(gap)
+  expect(ended(), 'a word from before the press').toBe('audioGap')
+  // Another end keeps its own word.
+  control.deliver(byName(CHANNEL.stallStationToBrowser, 'mic over stalled: radioSlow'))
+  control.deliver(byName(CHANNEL.controlStationToBrowser, 'mic over ended: stopped'))
+  expect(ended()).toBe('stopped')
+  // A word the page does not know: it ended, and it was not the operator's audio.
+  control.deliver({ type: 'micStalled', why: 'aReasonOfTomorrow' })
+  control.deliver(gap)
+  expect(ended()).toBe('other')
+  control.deliver({ type: 'micStalled' })
+  control.deliver(gap)
+  expect(ended(), 'outside the contract').toBe('audioGap')
+})
+
 // THE RELAY. The service mints Cloudflare TURN credentials for this stream, and the page hands
 // them to its peer beside the STUN server it always has. ICE tries every direct path before a relayed
 // one, so the relay carries the stream only where nothing direct works; and whatever stops the page

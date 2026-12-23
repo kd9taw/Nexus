@@ -2321,6 +2321,9 @@ export interface RadioStatus {
    * sign waits while it says `armed`, which the station says only while that over owns the
    * transmitter. */
   streamMic?: 'armed' | 'keyed' | null
+  /** The last streamed microphone over ended because the station stalled, on the radio or by itself;
+   * absent otherwise. DISPLAY ONLY: the driving computer's banner says it (`ClientOver`). */
+  streamMicEnded?: 'radioSlow' | 'stationSlow'
   /** True if the TX watchdog has auto-halted transmit (needs a re-enable). */
   txWatchdog: boolean
   /** The radio did not accept the key for a slot over (FT8, FT4, JS8 …), so it was not sent and
@@ -3260,12 +3263,42 @@ export interface DataFolderInfo {
   source: 'env' | 'chosen' | 'default'
   /** The folder Settings has chosen, when one is set — may differ from `current` until restart. */
   chosen: string | null
+  /** Why this window may not change the station's folder: it was started with a profile of its own,
+   *  or NEXUS_DATA_DIR names the folder for this launch. Null when it may. */
+  locked: 'profile' | 'env' | null
   /** Is there a log.adi in the folder in use? */
   logPresent: boolean
   /** The folder in use is certainly on network storage, where the logbook database is at risk. */
   network: boolean
   /** The folder in use looks like a consumer sync folder. A guess — it warns, never refuses. */
   syncSuspected: boolean
+}
+
+/** Why the log's copy was not made, or a folder not taken: `logcopy::Why`. */
+export type LogCopyWhy =
+  | 'noFolder' | 'folderGone' | 'nexusFolder' | 'readOnly' | 'full' | 'held' | 'logUnread' | 'busy' | 'other'
+
+/** What a log copy command rejects with: `logcopy::Refused`. */
+export interface LogCopyRefusal {
+  why: LogCopyWhy
+  /** The system's own words. */
+  detail: string
+}
+
+/** How the automatic log copy stands: `logcopy::View`. Times are Unix seconds. */
+export interface LogCopyView {
+  on: boolean
+  folder: string | null
+  /** The last good copy. */
+  last: { at: number; contacts: number; path: string } | null
+  /** The newest try, when it failed. */
+  failed: { at: number; why: LogCopyWhy; detail: string } | null
+  /** The last copy set aside because the log had become empty or much smaller. */
+  kept: { at: number; path: string; had: number; has: number } | null
+  /** The last copy that was not in the folder when the next one was made. */
+  missing: { at: number; path: string } | null
+  /** Changes the logbook refused, so in no copy: `LogExport.held`, as it is now. */
+  held: number
 }
 
 /** What a verified data-folder copy carried. */
@@ -3958,6 +3991,10 @@ export interface NeedAlert {
    * when its source named only a class (a cluster spot placed by its frequency). A NewMode need is a
    * need for THIS mode, so its chip shows only where the surface is that mode (`tagsForSurface`). */
   exactMode?: string | null
+  /** The NewMode here is a need for any mode of `mode`'s class (CW / Phone / Digital), not for
+   * `exactMode` alone: the operator counts a new mode by class (Settings `newModeByClass`). Absent
+   * otherwise. */
+  newModeByClass?: boolean
   /** Exact spot frequency in MHz when known (cluster/RBN), else null (band-level
    * reception needs). Lets click-to-work QSY to the spot, not just the band default. */
   freqMhz: number | null
@@ -6711,6 +6748,9 @@ export interface Settings {
   showWaeNeeds?: boolean
   /** The same for a US county not yet worked (USA-CA). Off as it ships; a chip only. */
   showCountyNeeds?: boolean
+  /** Count a "new mode" by class (CW / Phone / Digital), as the DXCC mode awards do, everywhere one
+   *  is shown. Off as it ships: each mode counts on its own. */
+  newModeByClass?: boolean
   /** WSJT-X's "dB reports to comments": the logged QSO's COMMENT carries
    *  "<mode>  Sent: <rpt>  Rcvd: <rpt>". Opt-in, exactly as WSJT-X ships it. */
   logReportsToComments?: boolean
@@ -7317,6 +7357,8 @@ export interface AppSnapshot {
   decodeLoad?: DecodeLoad
   /** Mirror of Settings b4MatchMode — the B4/Dupe scope every surface applies. */
   b4MatchMode?: boolean
+  /** Mirror of Settings newModeByClass, for the callsign cards' "New mode-slot". Absent = off. */
+  newModeByClass?: boolean
   /** AI CW decoder (beta): toggle state, status line, rolling stitched transcript. */
   aiCw: { enabled: boolean; status: string; text: string }
   link: LinkState
@@ -7973,6 +8015,8 @@ export type PcMicCause =
   | 'openFailed'
   | 'deviceLost'
   | 'noAudio'
+  | 'radioSlow'
+  | 'stationSlow'
   | 'silent'
   | 'ceiling'
   | 'watchdog'

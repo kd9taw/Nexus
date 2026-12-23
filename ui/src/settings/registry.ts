@@ -574,7 +574,9 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
       // The board's opt-in WPX and WAE chips, by the awards' names and by what they mark.
       'wpx', 'prefix', 'wae', 'worked all europe',
       // …and the county chip, by the award's name and the county hunter's.
-      'county', 'counties', 'usa-ca'],
+      'county', 'counties', 'usa-ca',
+      // …and what a new mode is: each mode on its own, or by DXCC class.
+      'new mode', 'by class', 'mode class', 'mixed digital'],
   },
   {
     // How the alert sounds and the cues play (#637): one volume, a beep switch per alert, a tone
@@ -614,6 +616,15 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
     tab: 'logbook',
     keywords: ['recently deleted', 'undo', 'history', 'keep deleted', 'retention', 'purge',
       'restore a contact'],
+  },
+  {
+    // The log's ADIF copy in a folder the operator picks (#700). "Cloud" and the sync programs' names
+    // are here because that is what an operator who wants one looks for.
+    id: 'log-copy',
+    label: 'Automatic log copy',
+    tab: 'logbook',
+    keywords: ['log copy', 'log backup', 'back up my log', 'automatic backup', 'automatic export', 'auto export',
+      'adif backup', 'cloud', 'cloud backup', 'sync folder', 'copy now'],
   },
   {
     // QRZ's callbook sign-in (the XML lookup, not the Logbook API key, which uploads and stays with

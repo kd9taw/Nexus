@@ -110,6 +110,12 @@ impl DxpeditionPlan {
 /// work-now card asks once per mode its operation announced ([`announced_need`]).
 pub trait OperatorNeeds {
     fn need(&self, entity: &str, band: Band, mode: &str) -> NeedKind;
+
+    /// Whether a new mode is counted by class (CW / Phone / Digital) rather than mode by mode, so
+    /// a row says which it is ([`LogNeeds::count_new_mode_by_class`]).
+    fn new_mode_by_class(&self) -> bool {
+        false
+    }
 }
 
 /// A simple in-memory needs model holding the **needed** slots explicitly (for
@@ -153,7 +159,10 @@ pub struct LogNeeds {
     /// `(entity, mode class)`, any band — what the "new mode" need falls back to for a station
     /// heard in a class alone (a cluster spot placed by its frequency) or in a mode no contact is
     /// logged in (a WSPR beacon), see [`exact_mode`].
+    /// Also what it reads for every station while [`Self::count_new_mode_by_class`] is on.
     worked_class: HashSet<(String, ModeClass)>,
+    /// The operator counts a new mode by class ([`Self::count_new_mode_by_class`]).
+    new_mode_by_class: bool,
     confirmed_band: HashSet<(String, Band)>,
     /// CQ zones worked, PER BAND (for WAZ "new zone" need-aware spotting) —
     /// `(zone, band)`, keyed like the awards engine's slots. See
@@ -193,6 +202,13 @@ pub struct LogNeeds {
 impl LogNeeds {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Count a "new mode" by class, CW / Phone / Digital, as the DXCC mode awards do, instead of
+    /// each mode on its own: with an entity worked on FT8, RTTY is then no new mode and CW still
+    /// is. Off in a new model. Every need asked of this model follows it.
+    pub fn count_new_mode_by_class(&mut self, on: bool) {
+        self.new_mode_by_class = on;
     }
 
     /// Fold one logged contact in, by its call alone: the entity, zone and state gate it counts
@@ -423,8 +439,9 @@ impl OperatorNeeds for LogNeeds {
         // The heard mode goes through the SAME fold the log's modes did, so working the station
         // in the mode it is heard in is exactly what clears the need. A station heard in a
         // class alone, or in a mode no contact is logged in, is new only when no mode of that
-        // class was ever worked.
-        let mode_worked = match exact_mode(mode) {
+        // class was ever worked, and so is every station while the operator counts a new mode by
+        // class.
+        let mode_worked = match exact_mode(mode).filter(|_| !self.new_mode_by_class) {
             Some(key) => self.worked_mode.contains(&(entity.to_string(), key)),
             None => self
                 .worked_class
@@ -441,6 +458,10 @@ impl OperatorNeeds for LogNeeds {
         } else {
             NeedKind::Satisfied
         }
+    }
+
+    fn new_mode_by_class(&self) -> bool {
+        self.new_mode_by_class
     }
 }
 

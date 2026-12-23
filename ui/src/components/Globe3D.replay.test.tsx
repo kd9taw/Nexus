@@ -116,6 +116,8 @@ beforeEach(() => {
     return ctxs.get(this) as RenderingContext
   })
   vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+  // A wide window, where the Layers panel these tests click in starts open (useViewport publishes the width).
+  document.documentElement.style.setProperty('--vw-eff', '1600px')
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(600)
   vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(400)
 })
@@ -152,7 +154,7 @@ function trace(): [number, number][] {
 const lane: FlareNoaa = { xrayAt: NOW_S - 60, series: trace(), recent: [], event: null, drap: null }
 function globe(xrayLong: number, prop = snap()) {
   return (
-    <Globe3D myGrid="EN52" prop={prop} selectedCall={null} onSelectCall={() => {}} stations={[]} xrayLong={xrayLong} flareNoaa={lane} />
+    <Globe3D myGrid="EN52" myCall="" prop={prop} selectedCall={null} onSelectCall={() => {}} stations={[]} xrayLong={xrayLong} flareNoaa={lane} />
   )
 }
 async function mount(xrayLong: number, prop = snap()) {

@@ -1,6 +1,8 @@
 // The map legends, shared by the 2-D map AND the 3-D globe so the two surfaces
 // explain their dots identically (2D↔3D parity, operator report 2026-07-21 — the
-// globe showed the data with no key to read it by).
+// globe showed the data with no key to read it by). The 2-D map draws them in a strip
+// under it, the globe in the same strip over its foot. Each sample is in one `.map-key` with its words, so
+// neither parts them when it wraps.
 //
 // ⚠️ ON THE MIGRATED LIST (i18n/hardcoded-strings.test.ts). The band names on the MUF
 // ticks are technical tokens and stay here; every word is a catalog entry.
@@ -18,35 +20,54 @@ export function MapLegend({ reach = false }: { reach?: boolean } = {}) {
   }, [])
   return (
     <div className="map-legend" aria-hidden="true">
-      <span className="map-legend-dot" style={{ background: '#ff5d8f' }} />
-      <span>{t('map.legend.newDxcc')}</span>
-      <span className="map-legend-dot" style={{ background: '#f5a524' }} />
-      <span>{t('map.legend.newBand')}</span>
-      <span className="map-legend-dot" style={{ background: '#b07cff' }} />
-      <span>{t('map.legend.zoneMode')}</span>
-      <span className="map-legend-dot" style={{ background: '#4ea3ff' }} />
-      <span>{t('map.legend.confirm')}</span>
-      <span className="map-legend-dot worked" />
-      <span>{t('map.legend.worked')}</span>
-      <span className="map-legend-sep" />
+      <span className="map-key">
+        <span className="map-legend-dot" style={{ background: '#ff5d8f' }} />
+        <span>{t('map.legend.newDxcc')}</span>
+      </span>
+      <span className="map-key">
+        <span className="map-legend-dot" style={{ background: '#f5a524' }} />
+        <span>{t('map.legend.newBand')}</span>
+      </span>
+      <span className="map-key">
+        <span className="map-legend-dot" style={{ background: '#b07cff' }} />
+        <span>{t('map.legend.zoneMode')}</span>
+      </span>
+      <span className="map-key">
+        <span className="map-legend-dot" style={{ background: '#4ea3ff' }} />
+        <span>{t('map.legend.confirm')}</span>
+      </span>
+      <span className="map-key">
+        <span className="map-legend-dot worked" />
+        <span>{t('map.legend.worked')}</span>
+      </span>
       {/* TX/RX path lines. A new visual encoding with no key is the exact complaint that
           created this legend, and the dash pattern is half the encoding (CVD-safe), so the
           swatches carry it rather than being two coloured bars. */}
-      <span className="map-legend-line tx" />
-      <span>{t('map.legend.txPath')}</span>
-      <span className="map-legend-line rx" />
-      <span>{t('map.legend.rxPath')}</span>
+      <span className="map-key">
+        <span className="map-legend-line tx" />
+        <span>{t('map.legend.txPath')}</span>
+      </span>
+      <span className="map-key">
+        <span className="map-legend-line rx" />
+        <span>{t('map.legend.rxPath')}</span>
+      </span>
       {reach && (
+        // The map letters each ring with its band alone: what the solid and the dashed line are is said here.
         <>
-          <span className="map-legend-sep" />
-          <span className="map-legend-line reach" />
-          <span>{t('map.legend.reach')}</span>
+          <span className="map-key">
+            <span className="map-legend-line reach" />
+            <span>{t('map.legend.reach')}</span>
+          </span>
+          <span className="map-key">
+            <span className="map-legend-line skip" />
+            <span>{t('map.legend.skip')}</span>
+          </span>
         </>
       )}
-      <span className="map-legend-sep" />
-      <span>{t('map.legend.opening')}</span>
-      <span className="map-legend-bar" style={{ background: `linear-gradient(90deg, ${stops})` }} />
-      <span className="map-legend-sep" />
+      <span className="map-key">
+        <span>{t('map.legend.opening')}</span>
+        <span className="map-legend-bar" style={{ background: `linear-gradient(90deg, ${stops})` }} />
+      </span>
       <span title={t('map.legend.heat.title')}>{t('map.legend.heat.label')}</span>
     </div>
   )
