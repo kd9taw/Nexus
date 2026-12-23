@@ -59439,6 +59439,26 @@ mod tests {
         );
     }
 
+    /// The clock light answers to TempoDeep overs: on time keeps it green, a run of overs 1.2 s
+    /// late turns it red. Through the real decoder, whose start time it reads.
+    #[test]
+    fn late_tempodeep_overs_turn_the_clock_light_red() {
+        let cap = tempo_fast::deep::capture_len();
+        let slot_start = cap - 15 * tempo_fast::SAMPLE_RATE as usize;
+        let wave = tempo_fast::deep::encode_wave("CQ W9XYZ EN37", 1500.0, tempo_fast::SAMPLE_RATE);
+        let light_after = |late: f32| {
+            let at = slot_start + (late * tempo_fast::SAMPLE_RATE) as usize;
+            let mut window = vec![0f32; cap];
+            window[at..at + wave.len()].copy_from_slice(&wave);
+            let mut e = Engine::new("K2DEF", "FN31", 1);
+            e.set_tier(Tier::TempoDeep);
+            assert_eq!(e.ingest(&window, 0), 1, "the over is read at {late} s");
+            e.snapshot().radio.time_sync_ok
+        };
+        assert!(light_after(0.0), "on time: green");
+        assert!(!light_after(1.2), "1.2 s late: red");
+    }
+
     /// DX1 full-passband acquisition (WS-B): three beacons at different carriers
     /// AND arrival times in one capture window are ALL decoded by a single
     /// `ingest` — the receiver is no longer limited to the one signal under the

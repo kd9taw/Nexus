@@ -41,10 +41,11 @@
 !   freqs     (out) : resolved carrier (Hz) per decode
 !   snrs      (out) : crude SNR estimate (dB) per decode
 !   syncs     (out) : sync correlation metric per decode
+!   dts       (out) : start of the over (its chirp), s after dd(1), per decode
 !   ndec      (out) : number of decodes found (0..maxdec)
 ! ---------------------------------------------------------------------------
 subroutine dx1_decode_all(dd, ndd, f_lo, f_hi, fsample, idt_lo, idt_hi, &
-                          maxdec, msgs, freqs, snrs, syncs, ndec)
+                          maxdec, msgs, freqs, snrs, syncs, dts, ndec)
   use dx1_params
   use packjt77
   implicit none
@@ -57,6 +58,7 @@ subroutine dx1_decode_all(dd, ndd, f_lo, f_hi, fsample, idt_lo, idt_hi, &
   real,    intent(out) :: freqs(maxdec)
   real,    intent(out) :: snrs(maxdec)
   real,    intent(out) :: syncs(maxdec)
+  real,    intent(out) :: dts(maxdec)
   integer, intent(out) :: ndec
 
   ! --- Scan geometry ---
@@ -223,6 +225,7 @@ subroutine dx1_decode_all(dd, ndd, f_lo, f_hi, fsample, idt_lo, idt_hi, &
      freqs(ndec) = f0eff
      snrs(ndec)  = snr_l
      syncs(ndec) = sync_l
+     dts(ndec)   = real(istart - NSY - 1)/fsample   ! istart = first DATA sample
   enddo
 
   deallocate(replf, cmetric, cbestit, cf0, peakidx)
