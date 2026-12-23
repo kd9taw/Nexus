@@ -204,7 +204,8 @@ pub enum StateSource {
     /// it is, and the state a contact hunted there logs.
     Park,
     /// The station's licence: the FCC callsign index, which holds the licensee's address, or the
-    /// callsign itself for Alaska and Hawaii, which are one state each.
+    /// callsign itself for Alaska and Hawaii, which are one state each, and for a US call that
+    /// names its state (`W1AW/5AR`).
     License,
     /// The station's grid square, a best guess: a square can straddle a state line.
     Grid,
@@ -4383,6 +4384,37 @@ mod tests {
         assert_eq!(ranked[0].state_from, Some(StateSource::License));
         // …and the state itself, which the Needed board's state chips filter on.
         assert_eq!(ranked[0].state.as_deref(), Some("VT"));
+    }
+
+    /// `W1AW/5AR` is no new country and no new zone to an operator who has the United States and
+    /// zone 4: the one thing it can bring is its state.
+    #[test]
+    fn a_us_call_that_names_its_state_is_no_new_country_or_zone() {
+        let mut n = LogNeeds::new();
+        n.add("W5XYZ", "20m", "SSB", None, None, true);
+        let tags = |call: &str, state: Option<&str>| {
+            score(
+                call,
+                "20m",
+                "SSB",
+                None,
+                state,
+                &n,
+                n.worked_zones(),
+                n.worked_grids(),
+                &HashSet::new(),
+            )
+            .map(|a| a.tags)
+        };
+        for call in ["W1AW/5AR", "W1AW/8OH", "W1AW/4TN", "<W1AW/5AR>"] {
+            assert_eq!(tags(call, None), None, "{call}");
+            assert_eq!(
+                tags(call, Some("AR")),
+                Some(vec![NeedTag::NewState]),
+                "{call}"
+            );
+        }
+        assert!(tags("5A1AL", None).is_some(), "CONTROL: Libya is a need");
     }
 
     #[test]

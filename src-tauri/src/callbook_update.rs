@@ -296,7 +296,7 @@ pub(crate) fn kept(
         fetched_at,
     }
     .is_fresh(crate::now_unix(), max_age)
-    .then(|| crate::callbook_answer(&dto))
+    .then(|| crate::callbook_answer(&crate::placed_by_its_call(call, dto)))
 }
 
 /// The day's network lookups as the cap reads them: the cache file's tally, or the session's.
@@ -327,6 +327,7 @@ where
     match live().await {
         Ok(dto) => {
             cache.put(call, &dto, now);
+            let dto = crate::placed_by_its_call(call, dto);
             Looked::Found(Box::new(crate::callbook_answer(&dto)))
         }
         Err(e) if crate::is_callbook_not_found(&e, call) => Looked::Unknown,

@@ -14162,6 +14162,11 @@ fn us_state_hint_from(
     if entity.is_none() && propagation::dxcc::at_sea_or_in_air(call) {
         return None;
     }
+    // A US call that names its state after itself (`W1AW/5AR`) is in that state: its licence, and
+    // a grid it was heard with elsewhere, say where its home station is.
+    if let Some(st) = propagation::dxcc::state_in_call(call) {
+        return Some((st.to_string(), License));
+    }
     if let Some(entity) = entity {
         if let Some(st) = propagation::dxcc::state_for_entity(entity) {
             return Some((st.to_string(), License));
@@ -47058,6 +47063,37 @@ where
     }
 }
 
+/// A callbook's answer to `call`, without a place `call` itself contradicts: `W1AW/5AR` is in
+/// Arkansas ([`propagation::dxcc::state_in_call`]), and the record that answers it is W1AW's own,
+/// in Connecticut. The state and country are then the call's, and the record's town, grid, county,
+/// zones, position and clock are left out. A record of the very call in that state is taken whole.
+fn placed_by_its_call(
+    call: &str,
+    mut dto: tempo_app::dto::QrzLookupDto,
+) -> tempo_app::dto::QrzLookupDto {
+    let Some(state) = propagation::dxcc::state_in_call(call) else {
+        return dto;
+    };
+    let is = |v: &str, want: &str| v.trim().eq_ignore_ascii_case(want);
+    let asked = tempo_core::message::unhash_call(call.trim());
+    if is(&dto.call, asked) && dto.state.as_deref().is_some_and(|s| is(s, state)) {
+        return dto;
+    }
+    let at = propagation::dxcc::resolve(call);
+    dto.state = Some(state.to_string());
+    dto.country = at.map(|i| i.entity.to_string());
+    dto.dxcc = at.and_then(|i| i.dxcc);
+    dto.qth = None;
+    dto.grid = None;
+    dto.county = None;
+    dto.cq_zone = None;
+    dto.itu_zone = None;
+    dto.lat = None;
+    dto.lon = None;
+    dto.utc_offset = None;
+    dto
+}
+
 /// A lookup through the cache, its answer handed to the engine whichever way it came. That hand
 /// is what warms the engine's in-memory answers from the disk: at the moment a lookup would have
 /// run, never on the logging path, which reads memory only and so never waits for this.
@@ -47078,6 +47114,7 @@ async fn callbook_lookup(
         callbook_lookup_live(&call, state, qrz_session, hamqth_session, cache, true)
     })
     .await?;
+    let dto = placed_by_its_call(&call, dto);
     note_lookup_name(state, &call, &dto);
     note_lookup_fix(state, &call, &dto);
     note_lookup_answer(state, &call, &dto);
@@ -64392,6 +64429,132 @@ mod tests {
         for call in ["W9XYZ/MM", "KH6ABC/AM", "DL1ABC/MM", "N2NL/MM", "NQ4I/AM"] {
             assert_eq!(super::us_state_hint(call, Some("EN52")), None, "{call}");
             assert!(!super::subdivision_applies(call), "{call}");
+        }
+    }
+
+    /// A US call that names its call area and state (`W1AW/5AR`) is in that state for every reader:
+    /// the State column, the WAS need, the contact logged and the fill job. Never its licence's,
+    /// which is where the club's station is, nor a grid's.
+    #[test]
+    fn a_us_call_that_names_its_state_is_in_that_state_not_its_licences() {
+        use propagation::StateSource::License;
+        let licence = |_: &str| Some("CT");
+        for (call, state, country) in [
+            ("W1AW/5AR", "AR", "United States"),
+            ("W1AW/2NJ", "NJ", "United States"),
+            ("W1AW/8OH", "OH", "United States"),
+            ("W1AW/4GA", "GA", "United States"),
+            ("<W1AW/5AR>", "AR", "United States"),
+            ("w1aw/5ar", "AR", "United States"),
+            ("W1AW/3DC", "DC", "United States"),
+            ("W1AW/7AK", "AK", "Alaska"),
+            ("W1AW/6HI", "HI", "Hawaii"),
+        ] {
+            assert_eq!(
+                super::us_state_hint_from(call, Some("FN31"), licence),
+                Some((state.to_string(), License)),
+                "{call}"
+            );
+            assert_eq!(
+                super::subdivision_hint(call, None).as_deref(),
+                Some(state),
+                "{call}"
+            );
+            assert!(super::subdivision_applies(call), "{call}");
+            assert_eq!(super::country_of(call).as_deref(), Some(country), "{call}");
+        }
+        // CONTROL: without a state in the call the licence answers as before, and a foreign call
+        // with the same suffix has none.
+        for call in ["W1AW", "W1AW/5", "W1AW/P"] {
+            assert_eq!(
+                super::us_state_hint_from(call, None, licence),
+                Some(("CT".to_string(), License)),
+                "{call}"
+            );
+        }
+        assert_eq!(super::us_state_hint_from("G3ABC/5AR", None, licence), None);
+    }
+
+    /// A callbook lookup of such a call falls back to the club's own record, which says where the
+    /// club is: none of that place reaches the log form or the engine, and the state is the call's.
+    /// A record of the very call, in that state, is taken whole.
+    #[test]
+    fn a_callbook_answer_never_places_a_call_that_names_its_state() {
+        let club = |call: &str, state: &str| -> tempo_app::dto::QrzLookupDto {
+            serde_json::from_value(serde_json::json!({
+                "call": call, "name": "Maxim Memorial Station", "nickname": null,
+                "qth": "Newington", "grid": "FN31pr", "state": state,
+                "country": "United States", "dxcc": 291,
+                "cqZone": 5, "ituZone": 8, "image": null, "lat": 41.7, "lon": -72.7,
+                "county": "Hartford", "utcOffset": -5.0
+            }))
+            .expect("a callbook answer")
+        };
+        for (asked, state) in [("W1AW/5AR", "AR"), ("w1aw/5ar", "AR"), ("W1AW/1CT", "CT")] {
+            let dto = super::placed_by_its_call(asked, club("W1AW", "CT"));
+            assert_eq!(dto.state.as_deref(), Some(state), "{asked}");
+            assert_eq!(
+                (&dto.qth, &dto.grid, &dto.county, dto.lat, dto.lon),
+                (&None, &None, &None, None, None),
+                "{asked}"
+            );
+            assert_eq!(
+                (dto.cq_zone, dto.itu_zone, dto.utc_offset),
+                (None, None, None)
+            );
+            assert_eq!(dto.name.as_deref(), Some("Maxim Memorial Station"));
+            assert_eq!(dto.country.as_deref(), Some("United States"));
+        }
+        let hawaii = super::placed_by_its_call("W1AW/6HI", club("W1AW", "CT"));
+        assert_eq!(
+            (hawaii.country.as_deref(), hawaii.dxcc),
+            (Some("Hawaii"), Some(110))
+        );
+        // A record of the very call that says another state is the club's address all the same.
+        let own = super::placed_by_its_call("W1AW/5AR", club("W1AW/5AR", "CT"));
+        assert_eq!((own.state.as_deref(), own.grid), (Some("AR"), None));
+        // Taken whole: the very call in its own state, and every call that names none.
+        for (asked, answered, state) in [
+            ("W1AW/5AR", "W1AW/5AR", "AR"),
+            ("W1AW/5", "W1AW", "CT"),
+            ("W1AW", "W1AW", "CT"),
+        ] {
+            let whole = club(answered, state);
+            assert_eq!(
+                super::placed_by_its_call(asked, whole.clone()),
+                whole,
+                "{asked}"
+            );
+        }
+    }
+
+    /// The contact as it is logged, and so uploaded and exported: the call's country, state and
+    /// continent, and nothing of where the club's own callbook record says it is.
+    #[test]
+    fn a_contact_with_a_call_that_names_its_state_is_logged_there() {
+        let mut e = tempo_app::engine::Engine::new("K2DEF", "FN31", 0);
+        super::wire_country_resolvers(&mut e);
+        e.set_state_resolver(super::subdivision_hint);
+        let club: tempo_app::dto::QrzLookupDto = serde_json::from_value(serde_json::json!({
+            "call": "W1AW", "name": "Maxim Memorial Station", "qth": "Newington",
+            "grid": "FN31pr", "state": "CT", "county": "Hartford", "cqZone": 5, "ituZone": 8
+        }))
+        .expect("a callbook answer");
+        let club = super::placed_by_its_call("W1AW/5AR", club);
+        e.note_callbook_answer("W1AW/5AR", super::callbook_answer(&club));
+        let rec = tempo_core::logbook::parse_adif(
+            "<EOH><CALL:8>W1AW/5AR<QSO_DATE:8>20261223<TIME_ON:6>120000<BAND:3>20m<MODE:3>FT8<EOR>",
+        )
+        .remove(0);
+        e.log_qso(rec);
+        let r = &e.stored_log()[0];
+        assert_eq!(r.country.as_deref(), Some("United States"));
+        assert_eq!(r.state.as_deref(), Some("AR"));
+        assert_eq!((&r.grid, &r.qth), (&None, &None));
+        let sent = tempo_core::logbook::adif_record(r);
+        assert!(sent.contains("<STATE:2>AR"), "{sent}");
+        for home in ["CQZ", "ITUZ", "CNTY", "Newington", "FN31pr", "Libya"] {
+            assert!(!sent.contains(home), "{home}: {sent}");
         }
     }
 
