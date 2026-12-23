@@ -202,3 +202,42 @@ fn none_is_dropped_for_the_rate_and_a_refused_one_is_kept() {
     let aside = std::fs::read_to_string(dir.0.join(NOT_LOGGED)).unwrap();
     assert!(aside.contains(&to_hex(foreign.as_bytes())));
 }
+
+/// ⛔ A line cut off by a power cut or a full disk, and bytes that are no text: the contacts before
+/// and after are logged, the bad lines are kept aside byte for byte, and the screen is told.
+#[test]
+fn a_bad_line_never_holds_up_the_contacts_around_it() {
+    use std::io::Write;
+    let dir = Folder::new("bad-line");
+    let file = dir.file();
+    let hold = |call: &str, at: i64| {
+        let bytes = ft8_at(call, at);
+        assert!(keep(&file, Door::Contact, local(), bytes.as_bytes()).unwrap());
+    };
+    let add = |bytes: &[u8]| {
+        let mut f = OpenOptions::new().append(true).open(&file).unwrap();
+        f.write_all(bytes).unwrap();
+    };
+    hold("W1AAA", WHEN);
+    add(b"{\"door\":\"contact\",\"from\":\"127.0");
+    hold("W2BBB", WHEN + 900);
+    add(b"\xff\xfe\n");
+    hold("W3CCC", WHEN + 1_800);
+    assert_eq!(waiting(&file), 3, "what the question counts");
+    let e = station();
+    log_them(&e, &file, &silent(), &silent()).unwrap();
+    assert_eq!(calls(&e), ["W1AAA", "W2BBB", "W3CCC"]);
+    let aside = dir.0.join(NOT_LOGGED);
+    assert_eq!(
+        std::fs::read(&aside).unwrap(),
+        b"{\"door\":\"contact\",\"from\":\"127.0\n\xff\xfe\n",
+        "the bad lines, and no good one"
+    );
+    assert!(!file.exists() && !file.with_extension("taking").exists());
+    assert!(
+        tempo_core::keep_aside::kept()
+            .iter()
+            .any(|k| k.path == aside),
+        "the screen says so"
+    );
+}

@@ -1136,6 +1136,52 @@ impl LogDb {
         Ok(n.max(0) as u64)
     }
 
+    /// Up to `n` contacts' ids, spread over the log in its order: what tells this log from another
+    /// when it is met again ([`Self::knows`]).
+    pub fn some_ids(&self, n: i64) -> Result<Vec<RecordId>> {
+        let (first, last): (Option<i64>, Option<i64>) =
+            self.conn
+                .query_row("SELECT min(rowid), max(rowid) FROM qso", [], |r| {
+                    Ok((r.get(0)?, r.get(1)?))
+                })?;
+        let (Some(first), Some(last)) = (first, last) else {
+            return Ok(Vec::new());
+        };
+        let mut at = self
+            .conn
+            .prepare("SELECT id FROM qso WHERE rowid >= ?1 ORDER BY rowid LIMIT 1")?;
+        let mut ids: Vec<RecordId> = Vec::new();
+        for i in 0..n {
+            let from = first + (last - first) * i / (n - 1).max(1);
+            let id: String = at.query_row([from], |r| r.get(0))?;
+            if let Ok(id) = id.parse() {
+                if !ids.contains(&id) {
+                    ids.push(id);
+                }
+            }
+        }
+        Ok(ids)
+    }
+
+    /// Whether the contact is, or ever was, in this log: held now, or named by its history.
+    pub fn knows(&self, id: RecordId) -> Result<bool> {
+        Ok(self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM qso WHERE id = ?1) \
+             OR EXISTS(SELECT 1 FROM qso_history WHERE qso_id = ?1)",
+            [id.to_string()],
+            |r| r.get(0),
+        )?)
+    }
+
+    /// Whether SQLite finds every page of the file there and in order: false for one still being
+    /// copied or synced.
+    pub fn is_whole(&self) -> Result<bool> {
+        let said: String = self
+            .conn
+            .query_row("PRAGMA quick_check(1)", [], |r| r.get(0))?;
+        Ok(said == "ok")
+    }
+
     /// Store one record.
     pub fn insert<'a>(&mut self, rec: &'a QsoRecord, resolved: Resolved<'a>) -> Result<()> {
         self.insert_all([(rec, resolved)])

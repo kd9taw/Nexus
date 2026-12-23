@@ -15,7 +15,7 @@
 //! the file by [`MOST`].
 
 use std::fs::{File, OpenOptions};
-use std::io::Write;
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::net::{SocketAddr, UdpSocket};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -95,19 +95,52 @@ fn keep(path: &Path, door: Door, from: SocketAddr, bytes: &[u8]) -> std::io::Res
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    let mut file: File = OpenOptions::new().create(true).append(true).open(path)?;
-    if file.metadata()?.len() >= MOST {
+    let mut file: File = OpenOptions::new()
+        .create(true)
+        .read(true)
+        .append(true)
+        .open(path)?;
+    let len = file.metadata()?.len();
+    if len >= MOST {
         return Err(std::io::Error::other("too many contacts are waiting"));
     }
+    // A line cut off by a power cut or a full disk is ended here, or this one would be lost with it.
+    let mut last = [b'\n'];
+    if len > 0 {
+        file.seek(SeekFrom::End(-1))?;
+        file.read_exact(&mut last)?;
+    }
+    let start = if last == [b'\n'] { "" } else { "\n" };
     let line = serde_json::to_string(&Waiting {
         door,
         from,
         bytes: to_hex(bytes),
     })?;
     // One write, so a line another window adds never lands inside this one.
-    file.write_all(format!("{line}\n").as_bytes())?;
+    file.write_all(format!("{start}{line}\n").as_bytes())?;
     file.sync_data()?;
     Ok(true)
+}
+
+/// The lines of a file of waiting contacts, as bytes: one that is no text is still only one line.
+fn lines_of(file: &[u8]) -> Vec<&[u8]> {
+    file.split(|b| *b == b'\n')
+        .filter(|l| !l.trim_ascii().is_empty())
+        .collect()
+}
+
+/// How many contacts wait in `path` already, kept by an earlier question that got no answer.
+pub fn waiting(path: &Path) -> usize {
+    [path.with_extension("taking"), path.to_path_buf()]
+        .iter()
+        .filter_map(|p| std::fs::read(p).ok())
+        .map(|file| {
+            lines_of(&file)
+                .iter()
+                .filter(|l| serde_json::from_slice::<Waiting>(l).is_ok())
+                .count()
+        })
+        .sum()
 }
 
 /// Listen where the station would for the contacts other programs log, keeping each in `path`,
@@ -236,7 +269,7 @@ fn log_file(
     freedv_note: &Note,
     note: &Note,
 ) -> std::io::Result<usize> {
-    let text = std::fs::read_to_string(taking)?;
+    let file = std::fs::read(taking)?;
     let failed = Arc::new(AtomicBool::new(false));
     let listening = |to: &Note| -> Note {
         let (to, failed) = (Arc::clone(to), Arc::clone(&failed));
@@ -248,11 +281,11 @@ fn log_file(
         })
     };
     let (freedv_note, note) = (listening(freedv_note), listening(note));
-    let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+    let lines = lines_of(&file);
     let mut not_logged = std::collections::BTreeSet::new();
     let mut gate = Gate::new();
     for (at, line) in lines.iter().enumerate() {
-        let datagram = serde_json::from_str::<Waiting>(line)
+        let datagram = serde_json::from_slice::<Waiting>(line)
             .ok()
             .and_then(|w| Some((w.door, w.from, from_hex(&w.bytes)?)));
         match datagram {
@@ -269,7 +302,9 @@ fn log_file(
                     }
                 }
             }
-            None => failed.store(true, Ordering::SeqCst),
+            None => {
+                not_logged.insert(at);
+            }
         }
         if at + 1 == lines.len() {
             // A WSJT-X contact whose fuller second datagram never came.
@@ -289,9 +324,10 @@ fn log_file(
     if !not_logged.is_empty() {
         let mut out = OpenOptions::new().create(true).append(true).open(aside)?;
         for at in &not_logged {
-            writeln!(out, "{}", lines[*at])?;
+            out.write_all(&[lines[*at], b"\n"].concat())?;
         }
         out.sync_data()?;
+        tempo_core::keep_aside::note_kept("contactsNotLogged", aside);
         tempo_core::applog::warn(
             "logbook",
             &format!(

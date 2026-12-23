@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// The question at the start when the log's folder is gone, through the station's five answers.
+// The question at the start when the log's folder is gone, through the station's answers.
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { LogFolderQuestion } from '../api'
@@ -11,6 +11,7 @@ const api = vi.hoisted(() => ({
   logFolderPick: vi.fn(),
   logFolderUse: vi.fn(),
   logFolderStartNew: vi.fn(),
+  logFolderOpenThere: vi.fn(),
 }))
 vi.mock('../api', () => api)
 
@@ -24,6 +25,7 @@ const GONE: LogFolderQuestion = {
   newLogIn: '/home/op/.config/tempo',
   logInStandard: null,
   kept: 0,
+  watching: false,
 }
 const open = async (q: Partial<LogFolderQuestion> = {}) => {
   api.logFolderQuestion.mockResolvedValue({ ...GONE, ...q })
@@ -100,6 +102,35 @@ describe('the question at the start when the log is gone', () => {
     expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy()
   })
 
+  it('says that Nexus looks again by itself only when it does', async () => {
+    await open()
+    expect(screen.queryByText(/looks again every few seconds/)).toBeNull()
+    cleanup()
+    await open({ watching: true })
+    expect(screen.getByText(/starts by itself, with transmit off/)).toBeTruthy()
+  })
+
+  it('another log in the place of the station’s: says so, and opens it only on its own button', async () => {
+    await open({ why: 'another' })
+    expect(screen.getByText(/another log in this folder/)).toBeTruthy()
+    expect(api.logFolderOpenThere).not.toHaveBeenCalled()
+    api.logFolderOpenThere.mockRejectedValueOnce('gone again')
+    await press('Open this log')
+    expect(screen.getByRole('alert').textContent).toMatch(/gone again/)
+    api.logFolderOpenThere.mockResolvedValueOnce(undefined)
+    await press('Open this log')
+    expect(screen.getByText('Nexus is starting…')).toBeTruthy()
+    cleanup()
+    await open()
+    expect(screen.queryByRole('button', { name: 'Open this log' }), 'control').toBeNull()
+  })
+
+  it('a log that is not all there: Try again says it opens it as it is', async () => {
+    await open({ why: 'notWhole', watching: true })
+    expect(screen.getByText(/not complete, or cannot be read yet/)).toBeTruthy()
+    expect(screen.getByText(/as it is now, complete or not/)).toBeTruthy()
+  })
+
   it('a window that may not change the folder offers only what it may do', async () => {
     await open({ locked: 'profile' })
     expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Try again'])
@@ -107,6 +138,10 @@ describe('the question at the start when the log is gone', () => {
     await open({ locked: 'env', newLogIn: '/mnt/nas' })
     expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Try again', 'Start a new log…'])
     expect(screen.getByText(/NEXUS_DATA_DIR/)).toBeTruthy()
+    cleanup()
+    // The variable's folder has a log: it can be opened, and none is started over it.
+    await open({ locked: 'env', newLogIn: null, why: 'another' })
+    expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Try again', 'Open this log'])
   })
 
   it('says how many contacts other programs sent meanwhile', async () => {

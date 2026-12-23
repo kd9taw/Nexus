@@ -142,6 +142,47 @@ describe('#289 the data & log folder control', () => {
       .replace('{{files}}', '3').replace('{{bytes}}', '42'))).toBeTruthy()
   })
 
+  // A copy onto a folder that has a log would replace it: the station copies nothing and says what is there.
+  it('a copy onto a log with contacts copies nothing, and offers the log that is there', async () => {
+    api.get('setDataFolder').mockImplementation(() =>
+      Promise.resolve({ files: 0, bytes: 0, there: { what: 'contacts', contacts: 21 } }))
+    renderPanel()
+    await waitFor(() => expect(api.get('getDataFolder')).toHaveBeenCalled())
+    fireEvent.change(path(), { target: { value: '/media/usb/log' } })
+    fireEvent.click(copyBtn())
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toContain('Nothing was copied')
+    expect(alert.textContent).toContain('21')
+    expect(alert.textContent).toContain(`Import ADIF and pick log.adi from ${FOLDER.current}`)
+    expect(screen.queryByText(/Copied 0 files/)).toBeNull()
+
+    // Typing another folder takes the words away: they are about the first.
+    fireEvent.change(path(), { target: { value: '/media/usb/other' } })
+    expect(screen.queryByRole('alert')).toBeNull()
+    fireEvent.change(path(), { target: { value: '/media/usb/log' } })
+
+    api.get('setDataFolder').mockImplementation(() => Promise.resolve({ files: 0, bytes: 0 }))
+    fireEvent.click(screen.getByRole('button', { name: EN['settings.dataFolder.there.use'] }))
+    await waitFor(() => expect(api.get('setDataFolder')).toHaveBeenLastCalledWith('/media/usb/log', false))
+    expect(await screen.findByText(EN['settings.dataFolder.chosen'])).toBeTruthy()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it.each(['unreadable', 'inUse', 'remains'] as const)(
+    'a copy onto a log it cannot take the place of says why, and offers no log (%s)',
+    async (what) => {
+      api.get('setDataFolder').mockImplementation(() => Promise.resolve({ files: 0, bytes: 0, there: { what } }))
+      renderPanel()
+      await waitFor(() => expect(api.get('getDataFolder')).toHaveBeenCalled())
+      fireEvent.change(path(), { target: { value: '/media/usb/log' } })
+      fireEvent.click(copyBtn())
+      expect((await screen.findByRole('alert')).textContent).toBe(
+        EN[`settings.dataFolder.there.${what}`].replace('{{use}}', EN['settings.dataFolder.use']),
+      )
+      expect(screen.queryByRole('button', { name: EN['settings.dataFolder.there.use'] })).toBeNull()
+    },
+  )
+
   // One folder for every window of the station: a window started with a profile of its own used to
   // offer the same buttons, and "Use the default folder" there cleared the main window's choice.
   it.each([

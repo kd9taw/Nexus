@@ -5390,6 +5390,9 @@ fn data_dir_database(from: &Path) -> Option<PathBuf> {
 struct DataCopyReport {
     files: usize,
     bytes: u64,
+    /// The log in the chosen folder that a copy would have replaced: nothing was copied.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    there: Option<log_folder::LogThere>,
 }
 
 /// Copy the data files from `from` to `to` and VERIFY each one byte for byte. Never deletes or
@@ -5400,6 +5403,25 @@ fn copy_data_dir_verified(
     to: &Path,
     live: Option<&tempo_core::logbook::writer::LogWriter>,
 ) -> Result<DataCopyReport, String> {
+    let mut made = Vec::new();
+    let copied = copy_data_dir(from, to, live, &mut made);
+    if copied.is_err() {
+        // Half a copy must not be found later as the folder's log.
+        for file in made {
+            let _ = std::fs::remove_file(file);
+        }
+    }
+    copied
+}
+
+/// [`copy_data_dir_verified`]'s work. `made` is told each file that was not there before, and the
+/// log's own: the caller has seen that the log there, if any, is empty.
+fn copy_data_dir(
+    from: &Path,
+    to: &Path,
+    live: Option<&tempo_core::logbook::writer::LogWriter>,
+    made: &mut Vec<PathBuf>,
+) -> Result<DataCopyReport, String> {
     let mut report = DataCopyReport::default();
     for rel in data_dir_entries(from) {
         let src = from.join(&rel);
@@ -5407,6 +5429,9 @@ fn copy_data_dir_verified(
         if let Some(parent) = dst.parent() {
             std::fs::create_dir_all(parent)
                 .map_err(|e| format!("Could not create {}: {e}", parent.display()))?;
+        }
+        if !dst.exists() || rel == Path::new(LOG_FILE_NAME) {
+            made.push(dst.clone());
         }
         std::fs::copy(&src, &dst).map_err(|e| format!("Could not copy {}: {e}", rel.display()))?;
         let a =
@@ -5468,10 +5493,15 @@ fn apply_data_folder(
         == current
             .canonicalize()
             .unwrap_or_else(|_| current.to_path_buf());
-    if !same && !copy && !resolved.join("log.adi").is_file() && current.join("log.adi").is_file() {
+    if copy && !same {
+        if let Some(there) = log_folder::log_there(&resolved) {
+            return Err(log_folder::not_copied(&resolved, there));
+        }
+    }
+    if !same && !copy && !log_folder::has_contacts(&resolved) && log_folder::has_contacts(current) {
         return Err(
-            "That folder has no log.adi, and this station has one. Nexus would open an empty \
-             logbook. Choose \"Copy my log and data there\" instead, or pick the folder that \
+            "That folder has no log with contacts in it, and this station has one. Nexus would \
+             open an empty logbook. Choose \"Copy my log and data there\" instead, or pick the folder that \
              already holds your log."
                 .to_string(),
         );
@@ -5913,10 +5943,21 @@ async fn set_data_folder(
         // The database in this folder is open in this process: its copy goes through its
         // writer. Taken under the engine lock, used after it is released.
         let live = engine_lock(&engine).log_store_writer();
+        let (current, target) = (shared_data_dir(), Path::new(path.trim()));
+        // Asked here too, for the screen to say it and offer the log that is there.
+        // `apply_data_folder` refuses it whoever asks.
+        if copy && !log_folder::same(target, &current) {
+            if let Some(there) = log_folder::log_there(target) {
+                return Ok(DataCopyReport {
+                    there: Some(there),
+                    ..Default::default()
+                });
+            }
+        }
         apply_data_folder(
             &base,
-            &shared_data_dir(),
-            Path::new(path.trim()),
+            &current,
+            target,
             copy,
             install.as_deref(),
             data_folder_location::mount_table().as_deref(),
@@ -5931,7 +5972,6 @@ async fn set_data_folder(
 #[tauri::command(async)]
 fn clear_data_folder() -> Result<(), String> {
     may_change_station_folder()?;
-    log_folder::forget_copy(&config_dir_for(None));
     clear_data_dir_pointer_in(&config_dir_for(None))
 }
 
@@ -27388,8 +27428,8 @@ fn save_beside(dir: &Path, name: &str, bytes: &[u8]) -> Result<String, String> {
     Err(format!("There are too many files named {name} already."))
 }
 
-/// `filename` in `dir` if it is a file there now, or the last one saved under that name with a
-/// number ([`save_beside`]). Reduced to its bare name first, as
+/// `filename` in `dir` if it is a file there now, or the one saved last under that name with a
+/// number ([`save_beside`]), also past one deleted since. Reduced to its bare name first, as
 /// [`save_text_to_downloads`] reduces what it writes, so this can never look outside `dir`.
 /// `Ok(None)` is the file having been moved, renamed or deleted; an unusable name is an error.
 fn file_in_dir(dir: &Path, filename: &str) -> Result<Option<PathBuf>, String> {
@@ -27397,8 +27437,8 @@ fn file_in_dir(dir: &Path, filename: &str) -> Result<Option<PathBuf>, String> {
     let name = name.to_string_lossy();
     Ok((1..10_000)
         .map(|n| dir.join(numbered(&name, n)))
-        .take_while(|path| path.is_file())
-        .last())
+        .filter(|path| path.is_file())
+        .max_by_key(|path| path.metadata().and_then(|m| m.modified()).ok()))
 }
 
 #[cfg(test)]

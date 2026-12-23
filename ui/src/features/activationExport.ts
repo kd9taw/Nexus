@@ -104,7 +104,9 @@ export async function exportActivation(a: LoggedActivation): Promise<LogExport &
  * nothing, and the file stays in Downloads.
  */
 export async function openPotaUpload(file: { filename: string; path: string }): Promise<void> {
-  const { filename, path } = file
+  const { path } = file
+  // The name it was saved under: with a number when an earlier export has the plain one.
+  const filename = path.split(/[\\/]/).pop() || file.filename
   const opened = await openExternalUrl(POTA_UPLOAD_URL).then(
     () => true,
     () => false,

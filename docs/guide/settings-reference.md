@@ -3651,7 +3651,11 @@ live in one folder. By default that is `%APPDATA%\tempo` on Windows and
 - **Copy my log and data there** — copy the logbook, the data tables and the
   Winlink mailbox across, check every copied file against the original, and use
   the new folder from then on. **Nothing is moved or deleted**: your old folder is
-  left exactly as it was, so a bad copy costs you nothing.
+  left exactly as it was, so a bad copy costs you nothing. A folder that already has a log
+  with contacts is refused, and nothing is written in it, because the copy would replace that
+  log. The same goes for a log Nexus cannot read, one another Nexus has open, and an empty
+  log whose deleted contacts or backup copies are still there. A log with nothing in it at
+  all is simply replaced.
 - **Use the default folder** — forget the choice and go back to the default.
 
 The folder belongs to the station, not to one window: the main window and the windows of your
@@ -3666,17 +3670,40 @@ session — the logbook is opened once at launch.
 Contacts you log between **Copy my log and data there** and the restart are added to the log in
 the new folder at the next start, each once.
 
+**To bring two logs together** — say you started a new log while the drive with your old one
+was away — do not copy one over the other. Pick the old folder and press **Use the log that is
+there** (or **Use this folder**), start Nexus again, then in the Logbook press **Import ▸ Import
+ADIF** and pick `log.adi` from the other folder. Contacts that are in both are skipped.
+
+**If you copied over an older log with Nexus 1.26.3 or earlier**, that version replaced it without
+a word. The old contacts are most likely still in the folder you copied to, in its `backups`
+folder: look for `log-<date>-<time>-shrink.adi`, dated about when you next closed Nexus. Nexus
+keeps a limited number of backups, so save a copy of that file somewhere else first, then bring
+it in with **Import ADIF**.
+
 **If the folder is not there when Nexus starts** — a drive that is not connected, a network
 folder that comes late, a folder that was renamed — or your log is no longer in it, Nexus opens
-no log and asks:
+no log and asks. It asks as well when the log there is another one, with none of the contacts
+Nexus last saw in that folder.
 
-- **Try again** — after you connect the drive or the network folder.
+- **Try again** — after you connect the drive or the network folder. For a log that is not
+  complete it opens what is there now, and the question says so.
+- **Open this log** — only when the log there is another one: use that one from now on.
 - **Choose another folder…** — the folder your log is in now.
 - **Start a new log…** — an empty log, in the folder the question names. It asks once more first.
 
-Nothing is opened or changed until you answer, and Nexus does not transmit while the question is
-open. Contacts other programs send it meanwhile are kept, and go into your log once it is open. A
-first install is never asked. In a window started with a profile of its own you can only try again;
+**If nobody is there**, Nexus looks at that folder again every few seconds. As soon as your own log
+is back in it with its contacts, Nexus opens it and starts by itself, with transmit off as after
+any start. It knows your log by the contacts it last saw in that folder, and it waits until the
+files have stopped changing and the log is complete, so a drive that comes and goes or a folder
+still being synced does not open half a log. It never starts by itself with another folder,
+another log or a new one. If it has not opened a log in that folder before (the first start after
+an update, for one), it cannot tell your log and waits for you.
+
+Until you answer or your log is back, nothing is opened or changed, and Nexus does not transmit
+while the question is open. Contacts other programs send it meanwhile are kept, and go into your log once it is open. Any it
+cannot log are kept in `contacts-not-logged.jsonl` beside your settings, and a notice names the
+file. A first install is never asked. In a window started with a profile of its own you can only try again;
 choose the folder in the main Nexus window. While `NEXUS_DATA_DIR` names the folder, change that
 variable to use another one.
 

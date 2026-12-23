@@ -3305,7 +3305,15 @@ export interface LogCopyView {
 export interface DataCopyReport {
   files: number
   bytes: number
+  /** The log in the chosen folder that a copy would have replaced: nothing was copied. */
+  there?: DataFolderLogThere
 }
+
+/** What stands in the way of a copy (mirror of Rust log_folder::LogThere): a log with contacts, one
+ *  that cannot be read, one another Nexus has open, or what is left of an emptied one. */
+export type DataFolderLogThere =
+  | { what: 'contacts'; contacts: number }
+  | { what: 'unreadable' | 'inUse' | 'remains' }
 
 /** Result of "Auto-test ports": the working (port, baud, Hamlib model) the prober
  * auto-selected, or found=false with a detail message. */

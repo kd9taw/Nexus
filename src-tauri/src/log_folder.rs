@@ -12,6 +12,21 @@
 //! asked. What it goes by is [`Memory`]: the folders a log was opened in here, kept beside the
 //! default profile's settings, never in the folder that may be missing.
 //!
+//! ## Whose log it is
+//!
+//! A log is told by its contacts: the memory keeps how many there were and the ids of a few, spread
+//! over the log ([`OpenedIn`]). A log that knows none of them, held now or named by its history, is
+//! another one in the same place, and is asked about like a missing one. One that knows any is the
+//! station's, also when every contact was deleted since.
+//!
+//! ## Nobody there
+//!
+//! While the question is open, [`Watch`] looks at that one folder every few seconds, and starts
+//! Nexus when the station's own log is back in it WHOLE: every remembered contact, no fewer than
+//! there were, every page of the database, and files that have stopped changing. Nothing else
+//! starts it: never another folder, another log or a new one. It is the same start as an answer's,
+//! so transmit is off after it as after any start.
+//!
 //! ## Nothing runs behind it
 //!
 //! The question is an app of its own ([`run`]), as client mode is: `run` in `lib.rs` branches here
@@ -33,6 +48,7 @@ use std::sync::{Arc, Mutex};
 use serde::{Deserialize, Serialize};
 use tauri::Manager;
 use tempo_core::logbook::sqlite::LogDb;
+use tempo_core::logbook::RecordId;
 
 use crate::{
     config_base, config_dir_for, data_folder_location, now_unix, shared_data_dir,
@@ -57,17 +73,24 @@ pub(crate) struct Memory {
     opened: Vec<OpenedIn>,
     /// The folders a log is to be started in: chosen on purpose, or a first install's.
     fresh: Vec<PathBuf>,
-    /// The last "Copy my log and data there".
-    carry: Option<Carry>,
+    /// The copies "Copy my log and data there" made, whose old folders are still looked at.
+    carries: Vec<Carry>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct OpenedIn {
     folder: PathBuf,
-    /// Whether the log held a contact.
-    contacts: bool,
+    /// How many contacts the log held.
+    contacts: u64,
+    /// The last change in its history then; 0 for `log.adi` alone, which has none.
+    change: i64,
+    /// The ids of a few of them, spread over the log.
+    ids: Vec<String>,
 }
+
+/// How many contacts' ids are remembered of a log.
+const IDS: i64 = 16;
 
 /// A copy of the log from one folder to another, made while the first was in use.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -111,6 +134,23 @@ impl Memory {
 
     fn opened_in(&self, folder: &Path) -> Option<&OpenedIn> {
         self.opened.iter().find(|o| o.folder == folder)
+    }
+
+    /// A log is kept in `folder`: what it holds now is what the station's log there is told by.
+    /// One that cannot be read leaves what is remembered of it.
+    fn note(&mut self, folder: &Path) {
+        self.fresh.retain(|f| f != folder);
+        let Ok(log) = Log::read(folder) else {
+            return;
+        };
+        let now = OpenedIn {
+            folder: folder.to_path_buf(),
+            contacts: log.contacts,
+            change: log.change,
+            ids: log.some_ids.iter().map(RecordId::to_string).collect(),
+        };
+        self.opened.retain(|o| o.folder != folder);
+        self.opened.push(now);
     }
 
     /// `folder` is to start a new log: chosen on purpose, or a first install's.
@@ -158,20 +198,186 @@ fn look(folder: &Path) -> Found {
     Found::NoLog
 }
 
+/// What the log in a folder holds. Read, never changed.
+struct Log {
+    contacts: u64,
+    change: i64,
+    some_ids: Vec<RecordId>,
+    held: Held,
+}
+
+enum Held {
+    Database(LogDb),
+    /// `log.adi` alone, as a folder on a network drive keeps it.
+    File(std::collections::HashSet<RecordId>),
+}
+
+impl Log {
+    /// The log in `folder`, or why it cannot be read: never taken for an empty one.
+    fn read(folder: &Path) -> Result<Log, String> {
+        let log = folder.join(LOG_FILE_NAME);
+        let db = tempo_core::logbook::migrate::database_path(&log);
+        if std::fs::metadata(&db).is_ok_and(|m| m.len() > 0) {
+            let said = |e: tempo_core::logbook::sqlite::Error| e.to_string();
+            let db = LogDb::open_reader(&db).map_err(said)?;
+            return Ok(Log {
+                contacts: db.row_count().map_err(said)?,
+                change: db.history_last_seq().map_err(said)?,
+                some_ids: db.some_ids(IDS).map_err(said)?,
+                held: Held::Database(db),
+            });
+        }
+        let ids = adif_ids(&log)?;
+        let step = (ids.len() / IDS as usize).max(1);
+        Ok(Log {
+            contacts: ids.len() as u64,
+            change: 0,
+            some_ids: ids
+                .iter()
+                .step_by(step)
+                .chain(ids.last())
+                .copied()
+                .collect(),
+            held: Held::File(ids.into_iter().collect()),
+        })
+    }
+
+    /// Whether the contact is, or was, in this log.
+    fn knows(&self, id: &str) -> Result<bool, String> {
+        let Ok(id) = id.parse() else {
+            return Ok(false);
+        };
+        match &self.held {
+            Held::Database(db) => db.knows(id).map_err(|e| e.to_string()),
+            Held::File(ids) => Ok(ids.contains(&id)),
+        }
+    }
+
+    /// Whether this is all of the log `was` tells of, and not a part still being copied or synced.
+    fn is_all_of(&self, was: &OpenedIn) -> Result<bool, String> {
+        if let Held::Database(db) = &self.held {
+            if !db.is_whole().map_err(|e| e.to_string())? {
+                return Ok(false);
+            }
+        }
+        for id in &was.ids {
+            if !self.knows(id)? {
+                return Ok(false);
+            }
+        }
+        // Contacts deleted since are in the history, so a later change accounts for fewer. An
+        // earlier one is a database whose last contacts have not come with it.
+        let all = if self.change == was.change {
+            self.contacts >= was.contacts
+        } else {
+            self.change > was.change
+        };
+        Ok(self.contacts > 0 && all)
+    }
+}
+
+/// The ids of the contacts in an ADIF log, in its order. An error for a file with something in it
+/// and no contact Nexus can read.
+fn adif_ids(log: &Path) -> Result<Vec<RecordId>, String> {
+    let bytes = match std::fs::read(log) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(e.to_string()),
+    };
+    let text = String::from_utf8_lossy(&bytes);
+    let ids = tempo_core::logbook::file_calls_and_ids(&text).1;
+    let upper = text.to_ascii_uppercase();
+    let body = upper.split_once("<EOH>").map_or(&*upper, |(_, body)| body);
+    if ids.is_empty() && !body.trim().is_empty() {
+        return Err("log.adi holds no contact Nexus can read".into());
+    }
+    Ok(ids)
+}
+
 /// Whether the log in `folder` holds a contact. A log that cannot be read is taken to: its own
 /// opening says what is wrong with it.
 fn holds_contacts(folder: &Path) -> bool {
-    let log = folder.join(LOG_FILE_NAME);
-    let db = tempo_core::logbook::migrate::database_path(&log);
-    let in_db = db.is_file()
-        && LogDb::open_reader(&db)
-            .and_then(|db| db.row_count())
-            .map_or(true, |n| n > 0);
-    in_db
-        || std::fs::read(&log).is_ok_and(|text| {
-            text.windows(5)
-                .any(|w| w.eq_ignore_ascii_case(b"<EOR>") || w.eq_ignore_ascii_case(b"<CALL"))
-        })
+    Log::read(folder).map_or(true, |log| log.contacts > 0)
+        || adif_ids(&folder.join(LOG_FILE_NAME)).map_or(true, |ids| !ids.is_empty())
+}
+
+/// Whether there is a log with contacts in `folder`, or one that cannot be read.
+pub(crate) fn has_contacts(folder: &Path) -> bool {
+    look(folder) == Found::Log && holds_contacts(folder)
+}
+
+// --- A copy onto a folder ------------------------------------------------------------------------
+
+/// What a copy of the log would replace in a folder: the copy is then not made.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", tag = "what", content = "contacts")]
+pub(crate) enum LogThere {
+    Contacts(u64),
+    /// A log that cannot be read, which is never taken for an empty one.
+    Unreadable,
+    /// Another Nexus has it open, or was not closed properly there.
+    InUse,
+    /// An empty log, with contacts deleted from it or safety copies that can still be put back.
+    Remains,
+}
+
+/// The log in `folder` a copy would replace, or none. An EMPTY log is none: it has nothing to
+/// lose, and the folder of a drive that was away often has one an older Nexus made.
+pub(crate) fn log_there(folder: &Path) -> Option<LogThere> {
+    match look(folder) {
+        Found::NoFolder => return None,
+        // The folder itself: `validate_data_dir_target` says what is wrong with it.
+        Found::Unreadable(_) => return folder.is_dir().then_some(LogThere::Unreadable),
+        Found::Log | Found::NoLog => {}
+    }
+    let file = folder.join(LOG_FILE_NAME);
+    let db = tempo_core::logbook::migrate::database_path(&file);
+    // Beside a database only while it is open, or after a crash. Asked before it is opened here.
+    if ["-wal", "-shm"].iter().any(|end| {
+        let mut name = db.clone().into_os_string();
+        name.push(end);
+        Path::new(&name).exists()
+    }) {
+        return Some(LogThere::InUse);
+    }
+    let read = Log::read(folder).and_then(|log| {
+        let deleted = match &log.held {
+            Held::Database(db) => db.history_deleted(1).map_err(|e| e.to_string())?.len(),
+            Held::File(_) => 0,
+        };
+        Ok((log.contacts.max(adif_ids(&file)?.len() as u64), deleted))
+    });
+    match read {
+        Err(_) => Some(LogThere::Unreadable),
+        Ok((0, deleted)) => {
+            let copies = tempo_core::logbook::Logbook::data_files(&file).files;
+            let kept = |f: &PathBuf| *f != file && adif_ids(f).map_or(true, |ids| !ids.is_empty());
+            (deleted > 0 || copies.iter().any(kept)).then_some(LogThere::Remains)
+        }
+        Ok((contacts, _)) => Some(LogThere::Contacts(contacts)),
+    }
+}
+
+/// The refusal in words, for a caller that has no screen of its own for it.
+pub(crate) fn not_copied(folder: &Path, there: LogThere) -> String {
+    let why = match there {
+        LogThere::Contacts(n) => format!(
+            "has a log with {n} contacts already, and the copy would replace it. To have both in \
+             one log, use the log that is there and import the other into it."
+        ),
+        LogThere::Unreadable => {
+            "has a log already (log.adi or log.sqlite3), and Nexus cannot read it. Choose an empty \
+             folder."
+                .into()
+        }
+        LogThere::InUse => "has a log that another Nexus has open, or that was not closed \
+                            properly. Choose an empty folder."
+            .into(),
+        LogThere::Remains => "has an empty log whose deleted contacts or backup copies are still \
+                              there. Choose an empty folder."
+            .into(),
+    };
+    format!("Nothing was copied. {} {why}", folder.display())
 }
 
 // --- The judgement ------------------------------------------------------------------------------
@@ -210,6 +416,11 @@ enum Why {
     NoLog,
     /// The log there is empty, and the one last opened there held contacts.
     Emptied,
+    /// The log there has contacts, and none of those in the one last opened there.
+    Another,
+    /// The station's log, or a part of it, and not all of it: a folder still being synced. Said by
+    /// [`Watch`] alone; a start opens such a log when the operator asks it to.
+    NotWhole,
     Unreadable,
     /// Which folder it is can no longer be read.
     Lost,
@@ -225,8 +436,9 @@ fn judge(home: &Home, memory: &Memory, ran_before: bool) -> Option<Why> {
     let opened = memory.opened_in(folder);
     let gone = match look(folder) {
         Found::Log => {
-            return (opened.is_some_and(|o| o.contacts) && !holds_contacts(folder))
-                .then_some(Why::Emptied)
+            return opened
+                .filter(|o| o.contacts > 0)
+                .and_then(|o| stands_in(folder, o))
         }
         Found::Unreadable(_) => return Some(Why::Unreadable),
         Found::NoFolder => Why::Missing,
@@ -242,6 +454,19 @@ fn judge(home: &Home, memory: &Memory, ran_before: bool) -> Option<Why> {
             Home::Standard(_) | Home::Lost => false,
         };
     had_a_log.then_some(gone)
+}
+
+/// Whether the log in `folder` is another than the one remembered there. One that cannot be read
+/// is opened: its own opening says what is wrong with it.
+fn stands_in(folder: &Path, was: &OpenedIn) -> Option<Why> {
+    let log = Log::read(folder).ok()?;
+    if was.ids.iter().any(|id| log.knows(id).unwrap_or(true)) {
+        return None;
+    }
+    if !holds_contacts(folder) {
+        return Some(Why::Emptied);
+    }
+    (!was.ids.is_empty()).then_some(Why::Another)
 }
 
 /// What this start asks before it opens any log, or none.
@@ -276,8 +501,10 @@ pub(crate) struct Question {
     new_log_in: Option<String>,
     /// The standard folder, when it has a log and is not the one that is missing.
     log_in_standard: Option<String>,
-    /// How many contacts other programs sent while this has been open.
+    /// How many contacts from other programs wait for a log.
     kept: usize,
+    /// Nexus looks again by itself, and starts when the station's own log is back ([`Watch`]).
+    watching: bool,
 }
 
 impl Question {
@@ -288,10 +515,9 @@ impl Question {
             Home::Lost => None,
         };
         let text = |p: &Path| p.to_string_lossy().into_owned();
-        let standard_has_one =
-            folder.as_deref() != Some(&standard) && look(&standard) == Found::Log;
+        let standard_has_one = has_contacts(&standard);
         let new_log_in = match home {
-            Home::Variable(f) => Some(text(f)),
+            Home::Variable(f) => (!has_contacts(f)).then(|| text(f)),
             _ => (!standard_has_one).then(|| text(&standard)),
         };
         let detail = folder.as_deref().and_then(|f| match look(f) {
@@ -304,8 +530,10 @@ impl Question {
             detail,
             locked: station_folder_locked(),
             new_log_in,
-            log_in_standard: standard_has_one.then(|| text(&standard)),
+            log_in_standard: (standard_has_one && folder.as_deref() != Some(&standard))
+                .then(|| text(&standard)),
             kept: 0,
+            watching: false,
         }
     }
 }
@@ -333,7 +561,12 @@ fn choose(
     mounts: Option<&str>,
 ) -> Result<Chose, String> {
     let text = |p: &Path| p.to_string_lossy().into_owned();
-    match (look(target), new_log) {
+    let found = match look(target) {
+        // An empty log is no log to go on with, and one to start a new one in.
+        Found::Log if !holds_contacts(target) => Found::NoLog,
+        found => found,
+    };
+    match (found, new_log) {
         (Found::Log, true) => return Ok(Chose::HasLog(text(target))),
         (Found::NoLog, false) => return Ok(Chose::NoLog(text(target))),
         (Found::NoFolder, false) => return Err(format!("{} is not there.", target.display())),
@@ -345,6 +578,8 @@ fn choose(
             m.start_in(target);
             m.start_in(&folder);
         });
+    } else {
+        Memory::change(base, |m| m.note(&folder));
     }
     crate::write_data_dir_pointer_in(base, &folder)?;
     Ok(Chose::Taken)
@@ -359,7 +594,7 @@ fn start_new(base: &Path, home: &Home) -> Result<Chose, String> {
         _ => standard,
     };
     // An empty log where the last one held contacts is the new log.
-    if look(&folder) == Found::Log && holds_contacts(&folder) {
+    if has_contacts(&folder) {
         return Ok(Chose::HasLog(folder.to_string_lossy().into_owned()));
     }
     std::fs::create_dir_all(&folder)
@@ -371,15 +606,167 @@ fn start_new(base: &Path, home: &Home) -> Result<Chose, String> {
     Ok(Chose::Taken)
 }
 
+/// Open the log that is there, which is not the one last opened there: it is the station's now.
+fn take_the_one_there(base: &Path, home: &Home) -> Result<(), String> {
+    match home {
+        Home::Variable(f) | Home::Chosen(f) | Home::Standard(f) if holds_contacts(f) => {
+            Memory::change(base, |m| m.note(f));
+            Ok(())
+        }
+        _ => Err("There is no log there now.".into()),
+    }
+}
+
+// --- Nobody there -------------------------------------------------------------------------------
+
+/// How often the folder is looked at while the question is open.
+const LOOK_EVERY: std::time::Duration = std::time::Duration::from_secs(5);
+/// How many looks in a row must find the same files before the log in them is read.
+const STILL: u8 = 3;
+
+/// The log's files as a look finds them: each one's length and when it was last written.
+type Files = Vec<Option<(u64, Option<std::time::SystemTime>)>>;
+
+/// The one folder the question is about, looked at until the station's own log is back in it.
+struct Watch {
+    home: Home,
+    folder: PathBuf,
+    was: OpenedIn,
+    last: Files,
+    same: u8,
+}
+
+/// What a look came to.
+#[derive(Debug, PartialEq)]
+enum Look {
+    /// The station's own log, whole: start.
+    Back,
+    /// Something else has come to rest there: what the question says of it now.
+    Now(Option<Why>),
+    /// As before, or still changing.
+    Wait,
+}
+
+impl Watch {
+    /// None when nothing is remembered of the log: Nexus could not tell it from another.
+    fn on(home: &Home, memory: &Memory) -> Option<Watch> {
+        let (Home::Variable(folder) | Home::Chosen(folder) | Home::Standard(folder)) = home else {
+            return None;
+        };
+        let was = memory.opened_in(folder)?.clone();
+        (was.contacts > 0 && !was.ids.is_empty()).then(|| Watch {
+            home: home.clone(),
+            folder: folder.clone(),
+            was,
+            last: Files::new(),
+            same: 0,
+        })
+    }
+
+    fn files(&self) -> Files {
+        let log = self.folder.join(LOG_FILE_NAME);
+        let db = tempo_core::logbook::migrate::database_path(&log);
+        let mut wal = db.clone().into_os_string();
+        wal.push("-wal");
+        [log, db, wal.into()]
+            .iter()
+            .map(|f| {
+                let m = std::fs::metadata(f).ok()?;
+                Some((m.len(), m.modified().ok()))
+            })
+            .collect()
+    }
+
+    /// Look once. Only sizes and times are read until the files have come to rest, and the log in
+    /// them once each time they do.
+    fn look(&mut self, base: &Path) -> Look {
+        let now = self.files();
+        if now != self.last {
+            (self.last, self.same) = (now, 1);
+            return Look::Wait;
+        }
+        if self.same >= STILL {
+            return Look::Wait;
+        }
+        self.same += 1;
+        if self.same < STILL {
+            return Look::Wait;
+        }
+        // Another window may have been answered meanwhile.
+        if home_now(base) != self.home {
+            return Look::Wait;
+        }
+        let why = judge(&self.home, &Memory::read(base), true);
+        if why.is_some() {
+            return Look::Now(why);
+        }
+        let whole = Log::read(&self.folder).and_then(|log| log.is_all_of(&self.was));
+        // Reading a database may tidy its `-wal` away: that is no change.
+        self.last = self.files();
+        match whole {
+            Ok(true) => return Look::Back,
+            Ok(false) => {}
+            // Perhaps only held by another program for a moment: read again at the next look.
+            Err(_) => self.same -= 1,
+        }
+        Look::Now(Some(Why::NotWhole))
+    }
+}
+
+/// Look every few seconds until the station's own log is back, on a thread of its own: a folder on
+/// a drive that is away can be slow to answer.
+fn keep_looking(app: tauri::AppHandle, mut watch: Watch) {
+    let spawned = std::thread::Builder::new()
+        .name("nexus-log-folder-watch".into())
+        .spawn(move || loop {
+            let base = config_dir_for(None);
+            let asking = app.state::<Asking>();
+            match watch.look(&base) {
+                Look::Back => {
+                    let answered = asking.answering();
+                    if !*answered && home_now(&base) == watch.home {
+                        tempo_core::applog::info(
+                            "startup",
+                            "the station's own log is back in its folder, whole",
+                        );
+                        start_again(&app, answered);
+                    }
+                    return;
+                }
+                Look::Now(Some(why)) => {
+                    let now = Question {
+                        watching: true,
+                        ..Question::of(&watch.home, why)
+                    };
+                    *asking.question.lock().unwrap_or_else(|e| e.into_inner()) = now;
+                }
+                Look::Now(None) | Look::Wait => {}
+            }
+            std::thread::sleep(LOOK_EVERY);
+        });
+    if let Err(e) = spawned {
+        tempo_core::applog::error("startup", &format!("the log's folder is not watched: {e}"));
+    }
+}
+
 // --- The question's own app ---------------------------------------------------------------------
 
 /// What the question's window shows, and the contacts kept behind it.
 struct Asking {
     question: Mutex<Question>,
     kept: Arc<AtomicUsize>,
+    /// Whether it has been answered: once, by the operator or by [`Watch`]. Held while an answer is
+    /// carried out, so that two never are.
+    answered: Mutex<bool>,
 }
 
+type Answered<'a> = std::sync::MutexGuard<'a, bool>;
+
 impl Asking {
+    fn answering(&self) -> Answered<'_> {
+        self.answered.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     fn now(&self) -> Question {
         let mut q = self
             .question
@@ -391,7 +778,8 @@ impl Asking {
     }
 }
 
-fn start_again(app: &tauri::AppHandle) {
+fn start_again(app: &tauri::AppHandle, mut answered: Answered<'_>) {
+    *answered = true;
     tempo_core::applog::info("startup", "the log's folder is settled: Nexus starts again");
     tempo_core::applog::flush();
     // The next start finds this window's profile still held for a moment, and must read that as
@@ -416,13 +804,22 @@ fn log_folder_try_again(
     app: tauri::AppHandle,
     asking: tauri::State<'_, Asking>,
 ) -> Option<Question> {
+    let answered = asking.answering();
+    if *answered {
+        return None;
+    }
     match ask() {
         None => {
-            start_again(&app);
+            start_again(&app, answered);
             None
         }
         Some(question) => {
-            *asking.question.lock().unwrap_or_else(|e| e.into_inner()) = question;
+            let mut shown = asking.question.lock().unwrap_or_else(|e| e.into_inner());
+            *shown = Question {
+                watching: shown.watching,
+                ..question
+            };
+            drop(shown);
             Some(asking.now())
         }
     }
@@ -443,8 +840,17 @@ async fn log_folder_pick(app: tauri::AppHandle) -> Option<String> {
 
 /// Use `folder`, with the log it has or for a new one.
 #[tauri::command(async)]
-fn log_folder_use(app: tauri::AppHandle, folder: String, new_log: bool) -> Result<Chose, String> {
+fn log_folder_use(
+    app: tauri::AppHandle,
+    asking: tauri::State<'_, Asking>,
+    folder: String,
+    new_log: bool,
+) -> Result<Chose, String> {
     may_choose()?;
+    let answered = asking.answering();
+    if *answered {
+        return Ok(Chose::Taken);
+    }
     let install = std::env::current_exe()
         .ok()
         .and_then(|exe| exe.parent().map(Path::to_path_buf));
@@ -456,14 +862,36 @@ fn log_folder_use(app: tauri::AppHandle, folder: String, new_log: bool) -> Resul
         data_folder_location::mount_table().as_deref(),
     )?;
     if chose == Chose::Taken {
-        start_again(&app);
+        start_again(&app, answered);
     }
     Ok(chose)
 }
 
+/// Open the log that is there though it is not the one last opened there ([`Why::Another`]).
+#[tauri::command(async)]
+fn log_folder_open_there(
+    app: tauri::AppHandle,
+    asking: tauri::State<'_, Asking>,
+) -> Result<(), String> {
+    let answered = asking.answering();
+    if !*answered {
+        let base = config_dir_for(None);
+        take_the_one_there(&base, &home_now(&base))?;
+        start_again(&app, answered);
+    }
+    Ok(())
+}
+
 /// Start a new log where the question says ([`Question::new_log_in`]).
 #[tauri::command(async)]
-fn log_folder_start_new(app: tauri::AppHandle) -> Result<Chose, String> {
+fn log_folder_start_new(
+    app: tauri::AppHandle,
+    asking: tauri::State<'_, Asking>,
+) -> Result<Chose, String> {
+    let answered = asking.answering();
+    if *answered {
+        return Ok(Chose::Taken);
+    }
     let base = config_dir_for(None);
     let home = home_now(&base);
     if !matches!(home, Home::Variable(_)) {
@@ -471,7 +899,7 @@ fn log_folder_start_new(app: tauri::AppHandle) -> Result<Chose, String> {
     }
     let chose = start_new(&base, &home)?;
     if chose == Chose::Taken {
-        start_again(&app);
+        start_again(&app, answered);
     }
     Ok(chose)
 }
@@ -480,7 +908,7 @@ fn log_folder_start_new(app: tauri::AppHandle) -> Result<Chose, String> {
 const ASK: &str = "ask=log-folder";
 
 /// Ask, and open nothing else until it is answered (see the header).
-pub(crate) fn run(question: Question) {
+pub(crate) fn run(mut question: Question) {
     tempo_core::applog::warn(
         "startup",
         &format!(
@@ -489,13 +917,19 @@ pub(crate) fn run(question: Question) {
             question.folder.as_deref().unwrap_or("unknown")
         ),
     );
+    let base = config_dir_for(None);
+    let mut watch = Watch::on(&home_now(&base), &Memory::read(&base));
+    question.watching = watch.is_some();
     let (stop, kept) = (
         Arc::new(AtomicBool::new(false)),
-        Arc::new(AtomicUsize::new(0)),
+        // Those an earlier question kept and no log has taken yet wait too.
+        Arc::new(AtomicUsize::new(tempo_app::held_contacts::waiting(
+            &held_path(),
+        ))),
     );
     let mut listening = tempo_app::held_contacts::listen(
         &held_path(),
-        &tempo_app::settings::Settings::load(&crate::settings_path()),
+        &tempo_app::settings::Settings::look(&crate::settings_path()),
         &stop,
         &kept,
     );
@@ -505,15 +939,20 @@ pub(crate) fn run(question: Question) {
         .manage(Asking {
             question: Mutex::new(question),
             kept,
+            answered: Mutex::new(false),
         })
         .invoke_handler(tauri::generate_handler![
             log_folder_question,
             log_folder_try_again,
             log_folder_pick,
             log_folder_use,
+            log_folder_open_there,
             log_folder_start_new,
         ])
-        .setup(|app| {
+        .setup(move |app| {
+            if let Some(watch) = watch.take() {
+                keep_looking(app.handle().clone(), watch);
+            }
             let _ = crate::TV_APP.set(app.handle().clone());
             if let Some(main) = app.get_webview_window("main") {
                 let waiting = main.url()?;
@@ -575,17 +1014,7 @@ fn note_opened_in(base: &Path, folder: &Path) {
     if look(folder) != Found::Log {
         return;
     }
-    let contacts = holds_contacts(folder);
-    Memory::change(base, |m| {
-        m.fresh.retain(|f| f != folder);
-        match m.opened.iter_mut().find(|o| o.folder == folder) {
-            Some(o) => o.contacts = contacts,
-            None => m.opened.push(OpenedIn {
-                folder: folder.to_path_buf(),
-                contacts,
-            }),
-        }
-    });
+    Memory::change(base, |m| m.note(folder));
 }
 
 /// The launch has attached the log: note its folder, bring in what was logged in the old folder
@@ -660,8 +1089,25 @@ pub(crate) fn note_choice(base: &Path, to: &Path, copied_from: Option<&Path>, no
     Memory::change(base, |m| {
         if starts_new {
             m.start_in(to);
+        } else {
+            m.note(to);
         }
-        m.carry = copied_from.map(|from| Carry {
+        let Some(from) = copied_from else {
+            return;
+        };
+        // A window may still be open on a folder an earlier copy was made from.
+        let earlier: Vec<Carry> = m
+            .carries
+            .iter()
+            .filter(|c| same(&c.to, from) && !same(&c.from, to))
+            .map(|c| Carry {
+                to: to.to_path_buf(),
+                ..c.clone()
+            })
+            .collect();
+        m.carries.retain(|c| !same(&c.to, to));
+        m.carries.extend(earlier);
+        m.carries.push(Carry {
             from: from.to_path_buf(),
             to: to.to_path_buf(),
             after,
@@ -670,9 +1116,10 @@ pub(crate) fn note_choice(base: &Path, to: &Path, copied_from: Option<&Path>, no
     });
 }
 
-/// Settings went back to the standard folder: a copy that was waiting for the next start is off.
-pub(crate) fn forget_copy(base: &Path) {
-    Memory::change(base, |m| m.carry = None);
+/// Whether two paths are one folder.
+pub(crate) fn same(a: &Path, b: &Path) -> bool {
+    let real = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+    real(a) == real(b)
 }
 
 /// Bring the contacts added in the old folder since the copy into the log in use, in `folder`:
@@ -684,13 +1131,23 @@ fn carry_over(
     folder: &Path,
     now: i64,
 ) -> Result<usize, String> {
-    let same = |a: &Path, b: &Path| {
-        let real = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
-        real(a) == real(b)
-    };
-    let Some(carry) = Memory::read(base).carry.filter(|c| same(&c.to, folder)) else {
-        return Ok(0);
-    };
+    let mut added = 0;
+    for carry in Memory::read(base).carries {
+        if same(&carry.to, folder) {
+            added += carry_from(engine, base, folder, &carry, now)?;
+        }
+    }
+    Ok(added)
+}
+
+/// [`carry_over`] for one old folder.
+fn carry_from(
+    engine: &Mutex<tempo_app::engine::Engine>,
+    base: &Path,
+    folder: &Path,
+    carry: &Carry,
+    now: i64,
+) -> Result<usize, String> {
     if look(&carry.from) != Found::Log {
         return Ok(0);
     }
@@ -739,15 +1196,15 @@ fn carry_over(
         tempo_app::logwrite::carry_over(engine, &text)?
     };
     Memory::change(base, |m| {
-        let Some(c) = m.carry.as_mut().filter(|c| c.to == carry.to) else {
-            return;
-        };
-        c.after = after.or(c.after);
-        if added > 0 {
-            c.since = now;
-        } else if now - c.since > CARRY_DAYS * 86_400 {
-            m.carry = None;
+        let this = |c: &Carry| c.to == carry.to && c.from == carry.from;
+        if let Some(c) = m.carries.iter_mut().find(|c| this(c)) {
+            c.after = after.or(c.after);
+            if added > 0 {
+                c.since = now;
+            }
         }
+        m.carries
+            .retain(|c| !this(c) || now - c.since <= CARRY_DAYS * 86_400);
     });
     Ok(added)
 }

@@ -3644,7 +3644,7 @@ export async function saveTextToDownloads(filename: string, text: string): Promi
 
 /** The question a start asks when the log's folder is gone (mirror of Rust log_folder::Question). */
 export interface LogFolderQuestion {
-  why: 'missing' | 'noLog' | 'emptied' | 'unreadable' | 'lost'
+  why: 'missing' | 'noLog' | 'emptied' | 'another' | 'notWhole' | 'unreadable' | 'lost'
   /** The folder the log was in; null when that can no longer be read. */
   folder: string | null
   /** The system's words for a folder it could not look at (English, from the system). */
@@ -3655,14 +3655,16 @@ export interface LogFolderQuestion {
   newLogIn: string | null
   /** The standard folder, when it has a log of its own. */
   logInStandard: string | null
-  /** How many contacts other programs sent while the question has been open. */
+  /** How many contacts from other programs wait for a log. */
   kept: number
+  /** Nexus looks again by itself, and starts when the station's own log is back. */
+  watching: boolean
 }
 
 /** What choosing a folder came to (mirror of Rust log_folder::Chose). */
 export type LogFolderChose = { did: 'taken' } | { did: 'noLog' | 'hasLog'; folder: string }
 
-/** These five are answered by the question's own app alone, never by a running station. */
+/** These six are answered by the question's own app alone, never by a running station. */
 export async function logFolderQuestion(): Promise<LogFolderQuestion> {
   return invoke<LogFolderQuestion>('log_folder_question')
 }
@@ -3676,6 +3678,10 @@ export async function logFolderPick(): Promise<string | null> {
 }
 export async function logFolderUse(folder: string, newLog: boolean): Promise<LogFolderChose> {
   return invoke<LogFolderChose>('log_folder_use', { folder, newLog })
+}
+/** Open the log that is there, though it is not the one last opened there. Nexus then starts. */
+export async function logFolderOpenThere(): Promise<void> {
+  await invoke('log_folder_open_there')
 }
 export async function logFolderStartNew(): Promise<LogFolderChose> {
   return invoke<LogFolderChose>('log_folder_start_new')

@@ -11,6 +11,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { t } from '../i18n'
 import {
+  logFolderOpenThere,
   logFolderPick,
   logFolderQuestion,
   logFolderStartNew,
@@ -87,6 +88,8 @@ export function LogFolderAsk() {
     missing: () => t('logFolder.missing'),
     noLog: () => t('logFolder.noLog'),
     emptied: () => t('logFolder.emptied'),
+    another: () => t('logFolder.another'),
+    notWhole: () => t('logFolder.notWhole'),
     unreadable: () => t('logFolder.unreadable', { reason: q.detail ?? '' }),
     lost: () => t('logFolder.lost'),
   }[q.why]()
@@ -102,6 +105,11 @@ export function LogFolderAsk() {
     act(async () => {
       const folder = await logFolderPick()
       if (folder) chose(await logFolderUse(folder, false))
+    })
+  const openThere = () =>
+    act(async () => {
+      await logFolderOpenThere()
+      setStarting(true)
     })
   const startNew = () =>
     act(async () => {
@@ -136,13 +144,24 @@ export function LogFolderAsk() {
             <p>{says}</p>
             {q.folder && <p className="log-folder-path">{q.folder}</p>}
             <p>{t('logFolder.hint')}</p>
+            {q.watching && <p>{t('logFolder.watching')}</p>}
             {q.logInStandard && <p>{t('logFolder.inStandard', { folder: q.logInStandard })}</p>}
             {q.locked && <p>{q.locked === 'env' ? t('logFolder.byVariable') : t('logFolder.inMainWindow')}</p>}
             <div className="log-folder-answers">
               <button ref={first} type="button" className="primary" disabled={busy} onClick={tryAgain} aria-describedby="log-folder-try">
                 {t('logFolder.tryAgain')}
               </button>
-              <span id="log-folder-try">{t('logFolder.tryAgain.note')}</span>
+              <span id="log-folder-try">
+                {q.why === 'notWhole' ? t('logFolder.tryAgain.notWhole') : t('logFolder.tryAgain.note')}
+              </span>
+              {q.why === 'another' && q.locked !== 'profile' && (
+                <>
+                  <button type="button" disabled={busy} onClick={openThere} aria-describedby="log-folder-there">
+                    {t('logFolder.openThere')}
+                  </button>
+                  <span id="log-folder-there">{t('logFolder.openThere.note')}</span>
+                </>
+              )}
               {q.locked === null && (
                 <>
                   <button type="button" disabled={busy} onClick={choose} aria-describedby="log-folder-choose">
@@ -151,7 +170,7 @@ export function LogFolderAsk() {
                   <span id="log-folder-choose">{t('logFolder.choose.note')}</span>
                 </>
               )}
-              {q.locked !== 'profile' && (
+              {(q.locked === null || (q.locked === 'env' && q.newLogIn)) && (
                 <>
                   <button type="button" disabled={busy} onClick={startNew} aria-describedby="log-folder-new">
                     {t('logFolder.startNew')}
