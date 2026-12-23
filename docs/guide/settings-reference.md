@@ -3699,6 +3699,12 @@ Nexus last saw in that folder.
 - **Choose another folder…** — the folder your log is in now.
 - **Start a new log…** — an empty log, in the folder the question names. It asks once more first.
 
+**If a network folder drops while Nexus runs**, Nexus writes nothing in its place and says that a
+change could not be saved. The contacts you log meanwhile are kept on this computer, in the folder
+`log-waiting` beside your settings, and go into your log, each once, when the folder is back or at
+the next start with your log open. An edit or a deletion you make to an older contact meanwhile is
+only in memory: leave Nexus open until the folder is back.
+
 **If nobody is there**, Nexus looks at that folder again every few seconds. As soon as your own log
 is back in it with its contacts, Nexus opens it and starts by itself, with transmit off as after
 any start. While it runs, Nexus notes on this computer how far your log goes, a few seconds after

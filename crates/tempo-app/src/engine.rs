@@ -42668,10 +42668,12 @@ contact yourself."
         self.station.store.tell(noted);
     }
 
-    /// Whether this session keeps its log in `log.adi` alone
-    /// ([`Self::note_log_store_problem`]).
-    pub fn log_kept_in_file(&self) -> bool {
-        self.station.store.kept_in_file()
+    /// What keeps this session's log when it is kept in `log.adi` alone
+    /// ([`Self::note_log_store_problem`]); none when it is in the database.
+    pub fn log_file_writer(
+        &self,
+    ) -> Option<std::sync::Arc<tempo_core::logbook::logfile::LogFileWriter>> {
+        self.station.store.lane().cloned()
     }
 
     /// The store's writer, for a caller that waits or copies with every lock released.

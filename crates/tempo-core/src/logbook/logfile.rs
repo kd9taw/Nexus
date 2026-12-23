@@ -51,6 +51,23 @@
 //! restated contact, and a contact the other machine deleted comes back with this machine's next
 //! rewrite. They are the price of a file with no ids and no tombstones that other loggers read.
 //!
+//! # A share that is away
+//!
+//! A share can be unmounted while Nexus runs, and leave its mount point: an empty folder on this
+//! computer's own disk, at the same path. A `log.adi` made there would be another log, with the new
+//! contact alone. So the lane remembers which folder it last had its file in
+//! (`Lane::place`). Where the file is not there, or is another one, and the folder is not that
+//! folder, nothing is written: the changes wait, and go to the file when it is back. Where the
+//! folder is the same and only the file is gone, it was deleted, and is written again whole.
+//!
+//! What waits longer than a moment is kept on this computer, so that no contact is in this
+//! process's memory alone ([`LogFileWriter::keep_waiting_in`], [`super::waiting`]). A thread of its
+//! own sees to it, because a share that hangs holds the lane.
+//!
+//! The file can also be replaced by one that lacks contacts it had: an older copy put in its place.
+//! It is taken in like any other, but it is not the whole log until the next rewrite
+//! ([`LogFileWriter::whole`]).
+//!
 //! # Order
 //!
 //! Every change the station makes is handed to the lane in the order it was made: an append with
@@ -73,10 +90,12 @@
 
 use super::mirror::{file_stamp, FileStamp, MirrorSource, Readiness, READY_WAIT};
 use super::noted::Noted;
+use super::waiting::Waiting;
 use super::{adif_record_own_file, Export, ExportKind, Logbook, QsoRecord, RecordId, Saved};
 use std::collections::{HashSet, VecDeque};
 use std::ops::ControlFlow;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -89,6 +108,10 @@ const RETRY: Duration = Duration::from_millis(1_000);
 /// at a time before it looks at what it has been handed meanwhile — so a contact logged behind
 /// that rewrite goes to the file at once ([`Lane::append_ahead`]), however long the store takes.
 const BEHIND_POLL: Duration = Duration::from_millis(20);
+
+/// How long a change may be on its way to the file before its contacts are kept on this computer
+/// ([`LogFileWriter::keep_waiting_in`]). At once when a write has failed.
+const KEEP_AFTER: Duration = Duration::from_secs(1);
 
 /// What the lane has done, for the station, a waiting command and the quit.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -164,6 +187,13 @@ struct Shared {
     /// append from writing a row the file already holds, and what the station asks when it takes
     /// the file in ([`LogFileWriter::holds`]).
     file_ids: Mutex<HashSet<RecordId>>,
+    /// The rows the file held and does not since the station took in another in its place, until a
+    /// rewrite or a file that has them ([`LogFileWriter::whole`]).
+    lost: Mutex<HashSet<RecordId>>,
+    /// The latest revision handed over.
+    rev: AtomicU64,
+    /// The handle is going away: the keeping thread ends.
+    ended: AtomicBool,
     /// Told of every write to the file before it begins ([`LogFileWriter::tell`]).
     noted: std::sync::OnceLock<Arc<Noted>>,
 }
@@ -179,9 +209,34 @@ fn file_ids(shared: &Shared) -> MutexGuard<'_, HashSet<RecordId>> {
         .unwrap_or_else(PoisonError::into_inner)
 }
 
+fn lost(shared: &Shared) -> MutexGuard<'_, HashSet<RecordId>> {
+    shared.lost.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Which folder `file` is in, told from another at the same path: the one a share leaves when it is
+/// unmounted. None when it is not there.
+fn folder_of(file: &Path) -> Option<FolderId> {
+    let folder = std::fs::metadata(file.parent()?).ok()?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        Some((folder.dev(), folder.ino()))
+    }
+    #[cfg(not(unix))]
+    folder.created().ok()
+}
+
+#[cfg(unix)]
+type FolderId = (u64, u64);
+#[cfg(not(unix))]
+type FolderId = std::time::SystemTime;
+
 /// The lane's thread and the handle onto it.
 pub struct LogFileWriter {
     path: PathBuf,
+    source: Arc<dyn MirrorSource>,
+    /// Keeps what waits ([`Self::keep_waiting_in`]).
+    keeper: Mutex<Option<std::thread::JoinHandle<()>>>,
     tx: Option<mpsc::Sender<Msg>>,
     shared: Arc<Shared>,
     handle: Option<std::thread::JoinHandle<()>>,
@@ -214,16 +269,22 @@ impl LogFileWriter {
             status: Mutex::new(Status::default()),
             changed: Condvar::new(),
             file_ids: Mutex::new(HashSet::new()),
+            lost: Mutex::new(HashSet::new()),
+            rev: AtomicU64::new(0),
+            ended: AtomicBool::new(false),
             noted: std::sync::OnceLock::new(),
         });
         let lane = Arc::clone(&shared);
         let file = path.clone();
+        let rows = Arc::clone(&source);
         let handle = std::thread::Builder::new()
             .name("nexus-log-file".into())
-            .spawn(move || run(file, source, rx, lane, retry))
+            .spawn(move || run(file, rows, rx, lane, retry))
             .ok();
         LogFileWriter {
             path,
+            source,
+            keeper: Mutex::new(None),
             tx: Some(tx),
             shared,
             handle,
@@ -236,10 +297,41 @@ impl LogFileWriter {
         let _ = self.shared.noted.set(noted);
     }
 
+    /// Keep in `dir`, a folder on this computer, the contacts the file does not hold while a change
+    /// is on its way to it, from here on ([`super::waiting`]). Once: a second is ignored.
+    pub fn keep_waiting_in(&self, dir: PathBuf) {
+        let mut keeper = self.keeper.lock().unwrap_or_else(PoisonError::into_inner);
+        if keeper.is_some() {
+            return;
+        }
+        let (shared, source) = (Arc::clone(&self.shared), Arc::clone(&self.source));
+        match std::thread::Builder::new()
+            .name("nexus-log-waiting".into())
+            .spawn(move || keep_waiting(&shared, &*source, Waiting::new(dir)))
+        {
+            Ok(thread) => *keeper = Some(thread),
+            Err(e) => crate::applog::error(
+                "logbook",
+                &format!("contacts on their way to log.adi are kept in memory only: {e}"),
+            ),
+        }
+    }
+
+    /// Whether the file is the log as this session knows it: the one the lane last wrote or the
+    /// station last took in, with every contact it had before. Not when it is gone, or when one
+    /// that lacks some was put in its place. ⚠️ It looks at the file.
+    pub fn whole(&self) -> bool {
+        let now = file_stamp(&self.path);
+        now.is_some() && now == self.status().known && lost(&self.shared).is_empty()
+    }
+
     /// Hand a change over, numbered: the number it is written under. The count moves under the
     /// same lock as the send, so the numbers are the order the lane receives the changes in.
-    fn hand_over(&self, msg: Msg) -> u64 {
+    fn hand_over(&self, rev: u64, msg: Msg) -> u64 {
         let mut st = lock(&self.shared);
+        self.shared.rev.fetch_max(rev, Ordering::SeqCst);
+        // Heard by the keeping thread.
+        self.shared.changed.notify_all();
         st.sent += 1;
         let n = st.sent;
         if let Some(tx) = &self.tx {
@@ -252,19 +344,19 @@ impl LogFileWriter {
     /// touches the disk here; returns at once, with the change's number
     /// ([`Self::wait_written`]).
     pub fn append(&self, rev: u64, rows: Vec<Arc<QsoRecord>>) -> u64 {
-        self.hand_over(Msg::Append { rev, rows })
+        self.hand_over(rev, Msg::Append { rev, rows })
     }
 
     /// The change at `rev` did anything but append: rewrite the file from the store, once the
     /// store holds it. Returns at once, with the change's number.
     pub fn rewrite(&self, rev: u64) -> u64 {
-        self.hand_over(Msg::Rewrite { rev })
+        self.hand_over(rev, Msg::Rewrite { rev })
     }
 
     /// The change at `rev` writes nothing to the file — its rows came from the file — and is in
     /// the file once every change before it is. Returns at once, with the change's number.
     pub fn noted(&self, rev: u64) -> u64 {
-        self.hand_over(Msg::Noted { rev })
+        self.hand_over(rev, Msg::Noted { rev })
     }
 
     /// The station has taken in the file with `stamp`, whose rows carry `ids`: the lane may
@@ -283,7 +375,11 @@ impl LogFileWriter {
                 st.foreign_write = false;
                 st.foreign_stamp = None;
             }
-            *file_ids(&self.shared) = ids;
+            let before = std::mem::replace(&mut *file_ids(&self.shared), ids);
+            let now = file_ids(&self.shared);
+            let mut lost = lost(&self.shared);
+            lost.retain(|id| !now.contains(id));
+            lost.extend(before.into_iter().filter(|id| !now.contains(id)));
         }
         if let Some(tx) = &self.tx {
             let _ = tx.send(Msg::Wake);
@@ -374,7 +470,105 @@ impl Drop for LogFileWriter {
         if let Some(h) = self.handle.take() {
             let _ = h.join();
         }
+        {
+            let _st = lock(&self.shared);
+            self.shared.ended.store(true, Ordering::SeqCst);
+            self.shared.changed.notify_all();
+        }
+        let keeper = self
+            .keeper
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner);
+        if let Some(h) = keeper.take() {
+            let _ = h.join();
+        }
     }
+}
+
+/// The keeping thread ([`LogFileWriter::keep_waiting_in`]): while a change is on its way to the file
+/// for more than a moment, the contacts the log has and the file does not are in `kept`. A contact
+/// deleted meanwhile is not in the log, and so not kept.
+fn keep_waiting(shared: &Shared, source: &dyn MirrorSource, mut kept: Waiting) {
+    // Where the lane stood when they were last kept, and since when it stands where it does.
+    let mut told: Option<(u64, u64)> = None;
+    let mut since: Option<(u64, Instant)> = None;
+    loop {
+        let mut st = lock(shared);
+        let ended = shared.ended.load(Ordering::SeqCst);
+        if !st.pending() {
+            if told.take().is_some() {
+                drop(st);
+                say_kept(kept.set(&[]));
+                continue;
+            }
+            if ended {
+                return;
+            }
+            since = None;
+            drop(shared.changed.wait(st));
+            continue;
+        }
+        let began = match since {
+            Some((done, began)) if done == st.done => began,
+            _ => {
+                since = Some((st.done, Instant::now()));
+                Instant::now()
+            }
+        };
+        let at = (st.sent, st.done);
+        let due = ended || st.last_error.is_some() || began.elapsed() >= KEEP_AFTER;
+        if due && told != Some(at) {
+            drop(st);
+            let rev = shared.rev.load(Ordering::SeqCst);
+            let made = say_kept(keep_now(shared, source, rev, &mut kept));
+            if ended {
+                return;
+            }
+            // Not kept: again in a moment, for no change is numbered 0.
+            told = Some(if made { at } else { (0, 0) });
+            if made {
+                continue;
+            }
+            st = lock(shared);
+        } else if ended {
+            return;
+        }
+        drop(shared.changed.wait_timeout(st, KEEP_AFTER));
+    }
+}
+
+/// Keep the contacts of the log, as it holds every change up to `rev`, that the file does not hold.
+fn keep_now(
+    shared: &Shared,
+    source: &dyn MirrorSource,
+    rev: u64,
+    kept: &mut Waiting,
+) -> std::io::Result<()> {
+    if source.ready(rev, READY_WAIT) == Readiness::Behind {
+        return Err(std::io::Error::other("the logbook is still being written"));
+    }
+    let mut rows = Vec::new();
+    let held = file_ids(shared).clone();
+    source
+        .each(&mut |r| {
+            if r.id.is_some_and(|id| !held.contains(&id)) {
+                rows.push(r.clone());
+            }
+            ControlFlow::Continue(())
+        })
+        .map_err(std::io::Error::other)?;
+    kept.set(&rows)
+}
+
+/// Whether it was kept; said when it was not.
+fn say_kept(kept: std::io::Result<()>) -> bool {
+    if let Err(e) = &kept {
+        crate::applog::error(
+            "logbook",
+            &format!("contacts on their way to log.adi are not kept on this computer: {e}"),
+        );
+    }
+    kept.is_ok()
 }
 
 /// Why the file does not hold a change yet, in words for the operator's diagnostic log.
@@ -401,6 +595,22 @@ struct Lane {
     reported: Option<FileStamp>,
     /// Whether the lane stopped last because a rewrite waits for the store ([`BEHIND_POLL`]).
     behind: bool,
+    /// The folder the file was last in ([`Lane::place`]).
+    home: Option<FolderId>,
+}
+
+/// Where the lane finds its file ([`Lane::place`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Place {
+    /// It is there, or this log has none yet.
+    Ours,
+    /// Its folder is there, and the file was deleted from it.
+    Deleted,
+    /// Its folder is not there. Another may be in its place, with another log.
+    Away,
+    /// Another folder is in the place of its folder, with a `log.adi` the station has not read
+    /// yet: the share back, and changed by another computer, or another log.
+    Unread,
 }
 
 impl Lane {
@@ -457,8 +667,69 @@ impl Lane {
         self.shared.changed.notify_all();
     }
 
-    /// 1.13's append of the change next in order ([`Self::append_rows`]), counted done.
-    fn append(&mut self, rows: &[Arc<QsoRecord>]) -> bool {
+    /// Where the file is now. The folder is taken for the lane's own once the file in it is the one
+    /// the lane knows, so a share mounted again counts as itself whatever number it gets.
+    fn place(&mut self) -> Place {
+        let had = !self.file_ids().is_empty() || !lost(&self.shared).is_empty();
+        let here = folder_of(&self.path);
+        let there = file_stamp(&self.path);
+        let same = here == self.home;
+        if there.is_none() {
+            return match self.home {
+                None if !had => Place::Ours,
+                // Asked again: the share may have gone between the two looks.
+                Some(_) if same && folder_of(&self.path) == self.home => {
+                    if had {
+                        Place::Deleted
+                    } else {
+                        Place::Ours
+                    }
+                }
+                _ => Place::Away,
+            };
+        }
+        let accounted = there == self.known();
+        let whole = accounted && lost(&self.shared).is_empty();
+        if same || self.home.is_none() || !had || whole {
+            self.home = here.or(self.home);
+            Place::Ours
+        } else if accounted {
+            Place::Away
+        } else {
+            Place::Unread
+        }
+    }
+
+    /// [`Self::place`], for a write: whether it may be made, and `Some(true)` when only a whole
+    /// rewrite may. A write that may not is said, and tried again.
+    fn may_write(&mut self) -> Option<bool> {
+        match self.place() {
+            Place::Ours => Some(false),
+            Place::Deleted => Some(true),
+            Place::Away => {
+                self.fail(
+                    "log.adi is not where Nexus had it: its folder is gone, or has another log"
+                        .into(),
+                );
+                None
+            }
+            Place::Unread => {
+                self.refuse_foreign(file_stamp(&self.path));
+                None
+            }
+        }
+    }
+
+    /// 1.13's append of the change next in order ([`Self::append_rows`]), counted done. A
+    /// `log.adi` that was deleted is written again whole first, from the store at `rev`.
+    fn append(&mut self, rev: u64, rows: &[Arc<QsoRecord>], source: &dyn MirrorSource) -> bool {
+        if !self.lacks(rows).is_empty() {
+            match self.may_write() {
+                None => return false,
+                Some(true) if !self.rewrite(rev, source) => return false,
+                Some(_) => {}
+            }
+        }
         if !self.append_rows(rows) {
             return false;
         }
@@ -471,12 +742,7 @@ impl Lane {
     /// and grew by exactly what was written. Counts nothing done: whether it can is the order's
     /// question ([`Self::work`]).
     fn append_rows(&mut self, rows: &[Arc<QsoRecord>]) -> bool {
-        let fresh: Vec<&Arc<QsoRecord>> = {
-            let held = self.file_ids();
-            rows.iter()
-                .filter(|r| r.id.is_none_or(|id| !held.contains(&id)))
-                .collect()
-        };
+        let fresh = self.lacks(rows);
         if fresh.is_empty() {
             return true;
         }
@@ -495,7 +761,12 @@ impl Lane {
         let was = before.map_or(super::adif_header().len() as u64, |(len, _)| len);
         let mut written = 0u64;
         for r in fresh {
-            match Logbook::append_for_sync(&self.path, r).and_then(|receipt| receipt.sync()) {
+            let append = if made {
+                Logbook::append_for_sync
+            } else {
+                Logbook::append_to_existing
+            };
+            match append(&self.path, r).and_then(|receipt| receipt.sync()) {
                 Ok(()) => {
                     written += adif_record_own_file(r).len() as u64;
                     if let Some(id) = r.id {
@@ -518,6 +789,14 @@ impl Lane {
         true
     }
 
+    /// Those of `rows` the file does not hold.
+    fn lacks<'a>(&self, rows: &'a [Arc<QsoRecord>]) -> Vec<&'a Arc<QsoRecord>> {
+        let held = self.file_ids();
+        rows.iter()
+            .filter(|r| r.id.is_none_or(|id| !held.contains(&id)))
+            .collect()
+    }
+
     /// Whether the file is still the one the lane may replace — or there is none to lose.
     fn unchanged(&self) -> bool {
         let now = file_stamp(&self.path);
@@ -531,6 +810,10 @@ impl Lane {
             self.behind = true;
             return false;
         }
+        if self.may_write().is_none() {
+            return false;
+        }
+        let (folder, there) = (folder_of(&self.path), file_stamp(&self.path).is_some());
         if !self.unchanged() {
             self.refuse_foreign(file_stamp(&self.path));
             return false;
@@ -564,7 +847,10 @@ impl Lane {
         let still = || {
             #[cfg(test)]
             tests::before_rename(&self.path);
-            self.unchanged()
+            // In the folder it was in, and over the file that was there if one was: a share can go
+            // while the new file is written.
+            let same = folder_of(&self.path) == folder || folder.is_none();
+            same && (!there || file_stamp(&self.path).is_some()) && self.unchanged()
         };
         let shared = Arc::clone(&self.shared);
         let _writing = shared.noted.get().map(|n| n.changing());
@@ -576,6 +862,7 @@ impl Lane {
             Ok(Saved::Replaced(stamp)) => {
                 self.set_known(stamp.map(|(t, len)| (len, t)));
                 *self.file_ids() = ids;
+                lost(&self.shared).clear();
                 self.reported = None;
                 let mut st = self.status();
                 st.foreign_write = false;
@@ -607,9 +894,9 @@ impl Lane {
                     self.advance(1);
                     jobs.pop_front();
                 }
-                Job::Append { rows, .. } => {
-                    let rows = rows.clone();
-                    if !self.append(&rows) {
+                Job::Append { rev, rows } => {
+                    let (rev, rows) = (*rev, rows.clone());
+                    if !self.append(rev, &rows, source) {
                         return;
                     }
                     jobs.pop_front();
@@ -651,6 +938,18 @@ impl Lane {
     fn append_ahead(&mut self, jobs: &VecDeque<Job>, from: usize) -> bool {
         for job in jobs.iter().skip(from) {
             if let Job::Append { rows, .. } = job {
+                if self.lacks(rows).is_empty() {
+                    continue;
+                }
+                match self.may_write() {
+                    None => return false,
+                    // Deleted: the rewrite these wait behind writes the file whole.
+                    Some(true) => {
+                        self.behind = true;
+                        return false;
+                    }
+                    Some(false) => {}
+                }
                 if !self.append_rows(rows) {
                     return false;
                 }
@@ -680,11 +979,13 @@ fn run(
     retry: Duration,
 ) {
     super::io_fence::enter_log_lane();
+    let home = folder_of(&path);
     let mut lane = Lane {
         path,
         shared,
         reported: None,
         behind: false,
+        home,
     };
     let mut jobs: VecDeque<Job> = VecDeque::new();
     let mut flushes: Vec<mpsc::SyncSender<Status>> = Vec::new();
@@ -1376,5 +1677,230 @@ mod tests {
             2,
             "the append owed at the drop is in the file"
         );
+    }
+
+    /// The share of `d` is unmounted: its mount point stays, empty. Where the share is meanwhile.
+    fn unmount(d: &Dir) -> PathBuf {
+        let away = d.0.with_extension("away");
+        let _ = std::fs::remove_dir_all(&away);
+        std::fs::rename(&d.0, &away).unwrap();
+        std::fs::create_dir(&d.0).unwrap();
+        away
+    }
+
+    /// A lane whose file holds the first `n` of `all`, keeping what waits in the folder returned.
+    fn lane_with(
+        d: &Dir,
+        held: &Arc<Held>,
+        all: &[Arc<QsoRecord>],
+        n: usize,
+    ) -> (LogFileWriter, Dir) {
+        held.set(&all[..n]);
+        let w = lane(d, held);
+        let keeps = Dir::new("keeps");
+        w.keep_waiting_in(keeps.0.clone());
+        w.rewrite(1);
+        written(&w, 1);
+        (w, keeps)
+    }
+
+    /// The calls kept in `keeps` for a later start.
+    fn kept(keeps: &Dir) -> Vec<String> {
+        let mut text = String::new();
+        for f in std::fs::read_dir(&keeps.0).unwrap().flatten() {
+            text += &std::fs::read_to_string(f.path()).unwrap_or_default();
+        }
+        let rows = super::super::parse_adif(&text);
+        rows.into_iter().map(|r| r.call).collect()
+    }
+
+    /// ⛔ THE SHARE GOES AWAY. Nothing is written where it was, neither under its mount point nor in
+    /// a folder made again; the contact is kept on this computer, and is in the file, once, when
+    /// the share is back.
+    #[test]
+    fn nothing_is_written_while_the_files_folder_is_away() {
+        for mount_point_stays in [true, false] {
+            let d = Dir::new("away");
+            let held = Arc::new(Held::default());
+            let all = rows(&d, 3);
+            let (w, keeps) = lane_with(&d, &held, &all, 2);
+            let away = unmount(&d);
+            if !mount_point_stays {
+                std::fs::remove_dir(&d.0).unwrap();
+            }
+            held.set(&all);
+            w.append(2, all[2..].to_vec());
+            assert!(w.wait_saved(2, Duration::from_secs(30)).is_err());
+            assert!(soon(|| kept(&keeps) == ["K2ABC"]), "{:?}", kept(&keeps));
+            w.rewrite(3);
+            assert!(w.wait_written(3, Duration::from_millis(300)).is_err());
+            let there = std::fs::read_dir(&d.0).map_or(0, |f| f.count());
+            assert_eq!((d.0.exists(), there), (mount_point_stays, 0));
+            assert!(!w.whole());
+
+            let _ = std::fs::remove_dir(&d.0);
+            std::fs::rename(&away, &d.0).unwrap();
+            written(&w, 3);
+            assert_eq!(calls(&d), ["K0ABC", "K1ABC", "K2ABC"]);
+            assert!(w.whole());
+            assert!(soon(|| kept(&keeps).is_empty()), "the log has it");
+        }
+    }
+
+    /// ⛔ Another log in the folder that stands where the share was gets nothing, not even once the
+    /// station has read it. The share back, changed by another computer meanwhile, is read first.
+    #[test]
+    fn another_log_where_the_share_was_is_not_written_to() {
+        let d = Dir::new("another");
+        let held = Arc::new(Held::default());
+        let all = rows(&d, 5);
+        let (w, _keeps) = lane_with(&d, &held, &all, 2);
+        let away = unmount(&d);
+        Logbook::append(&d.log(), &all[4]).unwrap();
+        let theirs = file(&d);
+        let read = |ids: &[usize]| {
+            let stamp = super::super::mirror::file_stamp(&d.log()).unwrap();
+            w.accept(stamp, ids.iter().map(|i| all[*i].id.unwrap()).collect());
+        };
+        w.append(2, all[2..3].to_vec());
+        assert!(soon(|| w.status().foreign_write), "to be read first");
+        read(&[4]);
+        assert!(soon(|| w.status().last_error.is_some()), "and is another");
+        w.rewrite(3);
+        assert!(w.wait_written(2, Duration::from_millis(300)).is_err());
+        assert_eq!(file(&d), theirs);
+
+        std::fs::remove_dir_all(&d.0).unwrap();
+        std::fs::rename(&away, &d.0).unwrap();
+        Logbook::append(&d.log(), &all[3]).unwrap();
+        held.set(&all[..4]);
+        // The poll reads it once it is asked for, or once nothing waits.
+        assert!(soon(|| w.status().foreign_write || w.status().done == 2));
+        read(&[0, 1, 2, 3]);
+        written(&w, 3);
+        assert_eq!(calls(&d), ["K0ABC", "K1ABC", "K2ABC", "K3ABC"]);
+    }
+
+    /// `log.adi` deleted from its folder is written again whole. CONTROL: a log with no contact yet
+    /// is begun by its first.
+    #[test]
+    fn a_deleted_file_is_written_again_whole() {
+        let d = Dir::new("deleted");
+        let held = Arc::new(Held::default());
+        let all = rows(&d, 4);
+        let (w, _keeps) = lane_with(&d, &held, &all, 3);
+        std::fs::remove_file(d.log()).unwrap();
+        held.set(&all);
+        w.append(2, all[3..].to_vec());
+        written(&w, 2);
+        assert_eq!(calls(&d), ["K0ABC", "K1ABC", "K2ABC", "K3ABC"]);
+
+        let d = Dir::new("begun");
+        let w = lane(&d, &held);
+        w.append(1, all[..1].to_vec());
+        written(&w, 1);
+        assert_eq!(calls(&d), ["K0ABC"], "control");
+        assert!(w.whole());
+    }
+
+    /// A contact deleted while it waits is not kept, and does not come back.
+    #[test]
+    fn a_contact_deleted_while_it_waits_is_not_kept() {
+        let d = Dir::new("deleted-waiting");
+        let held = Arc::new(Held::default());
+        let all = rows(&d, 4);
+        let (w, keeps) = lane_with(&d, &held, &all, 2);
+        let _away = unmount(&d);
+        held.set(&all);
+        w.append(2, all[2..].to_vec());
+        assert!(soon(|| kept(&keeps) == ["K2ABC", "K3ABC"]));
+        held.set(&[&all[..2], &all[3..]].concat());
+        w.rewrite(3);
+        assert!(soon(|| kept(&keeps) == ["K3ABC"]), "{:?}", kept(&keeps));
+        drop(w);
+        assert_eq!(kept(&keeps), ["K3ABC"], "and is there for the next start");
+    }
+
+    /// ⛔ A share that hangs holds the lane in the middle of a write: a contact logged then is kept
+    /// on this computer all the same, within seconds.
+    #[test]
+    fn a_contact_is_kept_while_the_share_hangs() {
+        let d = Dir::new("hangs");
+        let held = Arc::new(Held::default());
+        let all = rows(&d, 3);
+        let (w, keeps) = lane_with(&d, &held, &all, 2);
+        let (go, hold) = mpsc::channel::<()>();
+        let hook: Hook = Box::new(move || {
+            let _ = hold.recv_timeout(Duration::from_secs(60));
+        });
+        BEFORE_RENAME.lock().unwrap().push((d.log(), hook));
+        w.rewrite(2);
+        held.set(&all);
+        w.append(3, all[2..].to_vec());
+        let waits = soon(|| kept(&keeps) == ["K2ABC"]);
+        let done = w.status().done;
+        // Not before the lane is let go: a failing check would wait for it.
+        drop(go);
+        written(&w, 3);
+        BEFORE_RENAME.lock().unwrap().retain(|(p, _)| *p != d.log());
+        assert!(waits && done == 1, "kept while the lane was held");
+        assert_eq!(calls(&d), ["K0ABC", "K1ABC", "K2ABC"]);
+        assert!(soon(|| kept(&keeps).is_empty()));
+    }
+
+    /// An older file put in the place of the log's is not the whole log until it is written again.
+    #[test]
+    fn a_file_that_lost_contacts_is_not_the_whole_log() {
+        let d = Dir::new("lost");
+        let held = Arc::new(Held::default());
+        let all = rows(&d, 3);
+        let (w, _keeps) = lane_with(&d, &held, &all, 2);
+        let accept = |ids: &[usize]| {
+            let stamp = super::super::mirror::file_stamp(&d.log()).unwrap();
+            w.accept(stamp, ids.iter().map(|i| all[*i].id.unwrap()).collect());
+        };
+        Logbook::append(&d.log(), &all[2]).unwrap();
+        assert!(!w.whole(), "not read yet");
+        accept(&[0, 1, 2]);
+        assert!(w.whole(), "one more is no loss");
+        std::fs::remove_file(d.log()).unwrap();
+        Logbook::append(&d.log(), &all[0]).unwrap();
+        accept(&[0]);
+        assert!(!w.whole());
+        held.set(&all);
+        w.rewrite(2);
+        written(&w, 2);
+        assert!(w.whole());
+    }
+
+    /// ⛔ The share goes in the middle of a write: neither an append nor a rewrite then makes the
+    /// file under its mount point.
+    #[test]
+    fn a_share_that_goes_during_a_write_leaves_nothing_there() {
+        let d = Dir::new("during");
+        let held = Arc::new(Held::default());
+        let all = rows(&d, 2);
+        let (w, _keeps) = lane_with(&d, &held, &all, 2);
+        let (at, away) = (d.0.clone(), d.0.with_extension("away"));
+        let hook: Hook = Box::new(move || {
+            if std::fs::rename(&at, &away).is_ok() {
+                std::fs::create_dir(&at).unwrap();
+                // Gone before the new file was made, which is then on this side.
+                let new = format!("log.adi.{}.tmp", std::process::id());
+                std::fs::copy(away.join(&new), at.join(&new)).unwrap();
+            }
+        });
+        BEFORE_RENAME.lock().unwrap().push((d.log(), hook));
+        w.rewrite(2);
+        assert!(w.wait_saved(2, Duration::from_secs(30)).is_err());
+        BEFORE_RENAME.lock().unwrap().retain(|(p, _)| *p != d.log());
+        assert_eq!(std::fs::read_dir(&d.0).unwrap().count(), 0);
+
+        assert!(Logbook::append_to_existing(&d.log(), &all[0]).is_err());
+        assert!(!d.log().exists());
+        std::fs::remove_dir(&d.0).unwrap();
+        std::fs::rename(d.0.with_extension("away"), &d.0).unwrap();
+        written(&w, 2);
+        assert_eq!(calls(&d), ["K0ABC", "K1ABC"]);
     }
 }

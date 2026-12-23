@@ -27,6 +27,11 @@
 //! own ([`log_open`]), and [`Noted`] says at every moment whether the note holds the last change:
 //! a Nexus that is killed, or loses its power, before it does leaves a note that is not gone by.
 //!
+//! A log kept in `log.adi` alone can lose its folder while Nexus runs: a share is unmounted, or an
+//! older file is put in the log's place. The note is then left as it is
+//! ([`LogFileWriter::whole`]), and what is logged meanwhile waits for the log on this computer
+//! ([`tempo_core::logbook::waiting`]). The next start brings that in ([`bring_in_waiting`]).
+//!
 //! ## Nobody there
 //!
 //! While the question is open, [`Watch`] looks at that one folder every few seconds, and starts
@@ -54,11 +59,12 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 use serde::{Deserialize, Serialize};
 use tauri::Manager;
 use tempo_core::logbook::history::LastChange;
+use tempo_core::logbook::logfile::LogFileWriter;
 use tempo_core::logbook::noted::{Left, Noted};
 use tempo_core::logbook::sqlite::LogDb;
 use tempo_core::logbook::RecordId;
@@ -77,6 +83,8 @@ mod tests;
 const MEMORY_FILE: &str = "log-folders.json";
 /// Where each Nexus with a log open says whether the memory holds its last change ([`Noted`]).
 const NOTED_DIR: &str = "log-noted";
+/// Where the contacts wait that a `log.adi` could not take ([`tempo_core::logbook::waiting`]).
+const WAITING_DIR: &str = "log-waiting";
 /// How long after the last contact it brought a copy's old folder is still looked at.
 const CARRY_DAYS: i64 = 30;
 
@@ -1192,9 +1200,9 @@ fn held_path() -> PathBuf {
 
 /// This Nexus' word on whether the memory holds the last change of the log it has open.
 static NOTED: OnceLock<Arc<Noted>> = OnceLock::new();
-/// The log this Nexus has open, once it is attached: its folder, and whether it is kept in
+/// The log this Nexus has open, once it is attached: its folder, and what keeps it when it is kept in
 /// `log.adi` alone.
-static OPEN: OnceLock<(PathBuf, bool)> = OnceLock::new();
+static OPEN: OnceLock<(PathBuf, Option<Weak<LogFileWriter>>)> = OnceLock::new();
 
 /// The launch is about to open the log: until it is noted, what is remembered may be behind it.
 pub(crate) fn log_opens() {
@@ -1213,8 +1221,12 @@ pub(crate) fn log_opens() {
     }
 }
 
-/// The log is attached: hear of every write to it from here on.
+/// The log is attached: hear of every write to it from here on, and keep on this computer what a
+/// `log.adi` cannot take.
 pub(crate) fn hear_of_writes(engine: &tempo_app::engine::Engine) {
+    if let Some(file) = engine.log_file_writer() {
+        file.keep_waiting_in(config_dir_for(None).join(WAITING_DIR));
+    }
     if let Some(noted) = NOTED.get() {
         engine.tell_of_log_writes(Arc::clone(noted));
     }
@@ -1223,14 +1235,26 @@ pub(crate) fn hear_of_writes(engine: &tempo_app::engine::Engine) {
 /// Note the log this Nexus has open, unless it is noted as it stands. At the quit, once the log is
 /// saved, and by [`log_open`]'s thread.
 pub(crate) fn note_now() {
-    if let (Some(noted), Some((folder, in_file))) = (NOTED.get(), OPEN.get()) {
-        note_with(noted, &config_dir_for(None), folder, *in_file);
-    }
+    let (Some(noted), Some((folder, file))) = (NOTED.get(), OPEN.get()) else {
+        return;
+    };
+    let base = config_dir_for(None);
+    match file.as_ref().map(Weak::upgrade) {
+        None => note_with(noted, &base, folder, None),
+        Some(Some(file)) => note_with(noted, &base, folder, Some(&file)),
+        // The log is closed, and was noted before that or not at all.
+        Some(None) => false,
+    };
 }
 
-/// Note the log in `folder`, and say with `noted` whether that holds its last change. Whether it
-/// does.
-fn note_with(noted: &Noted, base: &Path, folder: &Path, in_file: bool) -> bool {
+/// Note the log in `folder`, kept by `file` when it is in `log.adi` alone, and say with `noted`
+/// whether that holds its last change. Whether it does. A `log.adi` that is not the whole log is
+/// not noted: the log that lost its contacts is not the one to go by.
+fn note_with(noted: &Noted, base: &Path, folder: &Path, file: Option<&LogFileWriter>) -> bool {
+    let whole = || file.is_none_or(LogFileWriter::whole);
+    if !whole() {
+        return false;
+    }
     noted.settle(|| {
         // Before the log is read: what a Nexus that is gone wrote is in it.
         let left = noted.left();
@@ -1238,7 +1262,12 @@ fn note_with(noted: &Noted, base: &Path, folder: &Path, in_file: bool) -> bool {
         let mut read = false;
         let kept = Memory::change(base, |m| {
             // Before its first contact a log kept in `log.adi` alone is no file yet.
-            read = look(folder) == Found::Log && m.note(folder, in_file);
+            let before = m.clone();
+            read = look(folder) == Found::Log && m.note(folder, file.is_some());
+            if read && !whole() {
+                // Another was put in its place while it was read.
+                (*m, read) = (before, false);
+            }
             if read && cut_off {
                 // It may have had another log open than this one.
                 let others = m.opened.iter_mut().filter(|o| o.folder != folder);
@@ -1277,14 +1306,14 @@ pub(crate) fn log_open(engine: &SharedEngine) {
     let spawned = std::thread::Builder::new()
         .name("nexus-log-folder".into())
         .spawn(move || {
-            let (writer, in_file) = {
+            let (writer, file) = {
                 let e = crate::engine_lock(&engine);
-                (e.log_store_writer(), e.log_kept_in_file())
+                (e.log_store_writer(), e.log_file_writer())
             };
             // A write begun before the writer told of its writes ends before the first note.
             let _ = writer.flush(std::time::Duration::from_secs(60));
             drop(writer);
-            let _ = OPEN.set((shared_data_dir(), in_file));
+            let _ = OPEN.set((shared_data_dir(), file.map(|f| Arc::downgrade(&f))));
             let note = || {
                 let began = std::time::Instant::now();
                 note_now();
@@ -1330,8 +1359,34 @@ pub(crate) fn log_open(engine: &SharedEngine) {
     }
 }
 
-/// Now and then: a window still open on the old folder may have logged a contact there.
+/// Bring the contacts a Nexus that is gone could not put in its `log.adi` into the log now open, each
+/// once, by its id. A file is gone once the log has all of it.
+fn bring_in_waiting(engine: &Mutex<tempo_app::engine::Engine>, base: &Path) {
+    for mut kept in tempo_core::logbook::waiting::left(&base.join(WAITING_DIR)) {
+        let brought = kept
+            .text()
+            .map_err(|e| e.to_string())
+            .and_then(|text| tempo_app::logwrite::carry_over(engine, &text));
+        match brought {
+            Ok(n) => {
+                kept.clear();
+                tempo_core::applog::info(
+                    "logbook",
+                    &format!("{n} contacts that waited for the log's folder: added to the log"),
+                );
+            }
+            Err(e) => tempo_core::applog::warn(
+                "logbook",
+                &format!("contacts that waited for the log's folder are not in the log yet: {e}"),
+            ),
+        }
+    }
+}
+
+/// Now and then: a window still open on the old folder may have logged a contact there, or one that
+/// is gone may have left contacts its log could not take.
 pub(crate) fn look_out(engine: &SharedEngine) {
+    bring_in_waiting(engine, &config_dir_for(None));
     match carry_over(
         engine,
         &config_dir_for(None),

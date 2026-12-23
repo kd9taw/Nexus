@@ -667,11 +667,6 @@ impl LogStore {
         }
     }
 
-    /// Whether the log is kept in `log.adi` alone, and the store is this process's memory.
-    pub(crate) fn kept_in_file(&self) -> bool {
-        self.lane.is_some()
-    }
-
     /// A read of the store that will see every change this process has made to it so far —
     /// taken here, under the engine lock, and used after it is released. Handles and one
     /// atomic read: no I/O.
@@ -1159,13 +1154,18 @@ impl LogStore {
             .iter()
             .filter(|f| f.resends > 0 && !f.ticket.is_resolved())
             .count();
-        let retrying = held.retryable + resending;
+        // On the 1.13 path, the changes `log.adi` would not take: they wait the same way.
+        let file = self.lane.as_ref().map(|l| l.status());
+        let file = file.filter(|st| st.pending() && st.last_error.is_some());
+        let retrying =
+            (held.retryable + resending).max(file.as_ref().map_or(0, |st| st.owed() as usize));
         (retrying + held.refused > 0).then(|| crate::dto::LogSaveTrouble {
             retrying: retrying as u32,
             held: held.refused as u32,
             reason: held
                 .retry_reason
                 .or(held.reason)
+                .or_else(|| file.and_then(|st| st.last_error))
                 .or_else(|| self.last_refusal.clone())
                 .unwrap_or_default(),
         })

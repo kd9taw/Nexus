@@ -1300,6 +1300,7 @@ pub mod share;
 pub mod share_ops;
 pub mod share_wire;
 pub mod sqlite;
+pub mod waiting;
 pub mod writer;
 pub use edit::{edited_state, FieldEdit, OtaEdit, QsoEdit};
 pub use id::{Minter, RecordId};
@@ -2391,6 +2392,20 @@ impl Logbook {
     /// may have written bytes; never automatically repeat the append.
     pub fn append_for_sync(path: &Path, rec: &QsoRecord) -> std::io::Result<LogAppendReceipt> {
         Self::append_impl(path, rec, true)
+    }
+
+    /// [`Self::append_for_sync`] to a file that is there: one that has just gone, its share
+    /// unmounted, is an error and never made anew.
+    pub(crate) fn append_to_existing(
+        path: &Path,
+        rec: &QsoRecord,
+    ) -> std::io::Result<LogAppendReceipt> {
+        use std::io::Write;
+        let mut file = std::fs::OpenOptions::new().append(true).open(path)?;
+        file.write_all(adif_record_own_file(rec).as_bytes())?;
+        Ok(LogAppendReceipt {
+            inner: Receipt::File { file, parent: None },
+        })
     }
 
     fn append_impl(

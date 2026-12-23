@@ -890,7 +890,6 @@ struct Session {
     e: Arc<Mutex<Engine>>,
     noted: Arc<Noted>,
     at: PathBuf,
-    in_file: bool,
 }
 
 impl Session {
@@ -913,12 +912,14 @@ impl Session {
             e,
             noted: Arc::new(noted),
             at: at.into(),
-            in_file,
         };
         {
             let e = crate::engine_lock(&s.e);
             e.tell_of_log_writes(Arc::clone(&s.noted));
-            assert_eq!(e.log_kept_in_file(), in_file, "control");
+            assert_eq!(e.log_file_writer().is_some(), in_file, "control");
+            if let Some(file) = e.log_file_writer() {
+                file.keep_waiting_in(base().join(WAITING_DIR));
+            }
         }
         // The launch's own trim of the history is a write as any other, and the app notes the log
         // again after it: here it is over before the one note. Trims are made in their order.
@@ -936,7 +937,7 @@ impl Session {
 
     /// What the noting thread does a moment after a change.
     fn note(&self) {
-        assert!(note_with(&self.noted, &base(), &self.at, self.in_file));
+        assert!(try_to_note(self));
     }
 }
 
@@ -1421,4 +1422,215 @@ fn the_launch_and_the_quit_keep_the_note_in_step() {
 fn a_slow_note_is_made_seldom() {
     let pause = |ms| note_pause(std::time::Duration::from_millis(ms)).as_secs();
     assert_eq!((pause(9), pause(1_000), pause(60_000)), (2, 50, 300));
+}
+
+// --- A share that drops while Nexus runs ---------------------------------------------------------
+
+/// The calls in the `log.adi` in `at`, sorted: each as often as it is there.
+fn in_the_file(at: &Path) -> Vec<String> {
+    let bytes = std::fs::read(at.join(LOG_FILE_NAME)).unwrap_or_default();
+    let mut c: Vec<String> = tempo_core::logbook::parse_adif(&String::from_utf8_lossy(&bytes))
+        .into_iter()
+        .map(|r| r.call)
+        .collect();
+    c.sort();
+    c
+}
+
+/// Nexus running on a share with 30 contacts in its `log.adi`, all of them noted: the folder, and
+/// where the share is while it is away.
+fn on_a_share(name: &str) -> (PathBuf, PathBuf, Session) {
+    let at = folder(name);
+    station_in(&at);
+    let at = at.canonicalize().unwrap();
+    let s = Session::in_a_file(&at);
+    (0..29).for_each(|n| s.log(n));
+    s.note();
+    assert_eq!(in_the_file(&at).len(), 30, "control");
+    (at, folder(&format!("{name}-away")), s)
+}
+
+/// The share is unmounted: its mount point stays, empty.
+fn drops(at: &Path, away: &Path) {
+    std::fs::rename(at, away).unwrap();
+    std::fs::create_dir(at).unwrap();
+}
+
+/// The share is mounted again. ⛔ Nothing was written under its mount point meanwhile.
+fn returns(at: &Path, away: &Path) {
+    std::fs::remove_dir(at).expect("nothing was written under the mount point");
+    std::fs::rename(away, at).unwrap();
+}
+
+/// Log a contact, and whether it is in the log's file.
+fn logged(s: &Session, call: &str) -> bool {
+    let (made, d) = tempo_app::logwrite::import_adif(&s.e, &adif(call, "050505"));
+    assert_eq!(made.expect("logged").0, 1, "control: {call} is added");
+    d.wait(std::time::Duration::from_secs(20)).is_ok()
+}
+
+/// Whether `f` comes true within some seconds.
+fn soon(mut f: impl FnMut() -> bool) -> bool {
+    (0..200).any(|_| {
+        f() || {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            false
+        }
+    })
+}
+
+/// What the noting thread does, whatever comes of it.
+fn try_to_note(s: &Session) -> bool {
+    let file = crate::engine_lock(&s.e).log_file_writer();
+    note_with(&s.noted, &base(), &s.at, file.as_deref())
+}
+
+fn contacts_noted(at: &Path) -> u64 {
+    Memory::read(&base()).opened_in(at).unwrap().contacts
+}
+
+/// ⛔ The share is unmounted while Nexus runs, contacts are logged, and Nexus is cut off or closed,
+/// before or after its next note. The start asks while the share is away, goes on by itself once
+/// it is back, and every contact is then in the station's own log, once.
+#[test]
+fn contacts_logged_while_the_share_is_away_reach_the_stations_own_log() {
+    for (name, calls, noted, quit) in [
+        ("cut-before-the-note", &["K9ONE"][..], false, false),
+        ("cut-after-the-note", &["K9ONE"], true, false),
+        ("several", &["K9ONE", "K9TWO", "K9TRE"], true, false),
+        ("closed", &["K9ONE"], true, true),
+    ] {
+        let (at, away, s) = on_a_share(name);
+        drops(&at, &away);
+        for call in calls {
+            assert!(!logged(&s, call), "{name}: not in the station's log yet");
+        }
+        assert!(
+            crate::engine_lock(&s.e)
+                .snapshot()
+                .log_save_trouble
+                .is_some(),
+            "{name}: the screen says so"
+        );
+        if quit {
+            crate::flush_logbook(&s.e, std::time::Duration::from_secs(3));
+        }
+        if noted {
+            try_to_note(&s);
+        }
+        assert_eq!(
+            contacts_noted(&at),
+            30,
+            "{name}: the note stays the station's log's"
+        );
+        drop(s);
+        assert_eq!(why(), Some(Why::NoLog), "{name}: the share is still away");
+        returns(&at, &away);
+        assert!(starts_by_itself(), "{name}: the station's own log is back");
+        for start in ["the next start", "the one after"] {
+            let s = Session::in_a_file(&at);
+            bring_in_waiting(&s.e, &base());
+            let now = in_the_file(&at);
+            assert_eq!(now.len(), 30 + calls.len(), "{name}: {start}");
+            for call in calls {
+                let times = now.iter().filter(|c| c == call).count();
+                assert_eq!(times, 1, "{name}: {call} at {start}");
+            }
+        }
+    }
+}
+
+/// ⛔ The share comes back while Nexus still runs: what was logged, and what was changed, goes to
+/// it by itself, once, and nothing is kept for a later start.
+#[test]
+fn a_share_that_returns_gets_what_was_logged_and_changed_meanwhile() {
+    let (at, away, s) = on_a_share("returns");
+    drops(&at, &away);
+    assert!(!logged(&s, "K9ONE"));
+    let gone = file_ids(&away.join(LOG_FILE_NAME)).unwrap()[0];
+    let (made, d) = tempo_app::logwrite::change_row(
+        &s.e,
+        gone,
+        "test",
+        |_, row| Ok(tempo_app::station::ops_on(row, &[LogOp::Delete(gone)])),
+        |_, _| (),
+    );
+    assert!(matches!(made, Ok(Ok(Some(())))), "control: deleted");
+    assert!(
+        d.wait(std::time::Duration::from_secs(3)).is_err(),
+        "it waits"
+    );
+    returns(&at, &away);
+    assert!(soon(|| {
+        let now = in_the_file(&at);
+        now.len() == 30 && now.contains(&"K9ONE".into()) && !now.contains(&"W1AW".into())
+    }));
+    assert!(soon(|| crate::engine_lock(&s.e)
+        .snapshot()
+        .log_save_trouble
+        .is_none()));
+    s.note();
+    assert_eq!(contacts_noted(&at), 30);
+    let waits = || std::fs::read_dir(base().join(WAITING_DIR)).unwrap().count();
+    assert!(soon(|| waits() == 0), "nothing is kept for later");
+}
+
+/// `log.adi` alone is deleted, its folder still there: the whole log is written again, never the
+/// new contact alone.
+#[test]
+fn a_deleted_log_adi_is_written_again_whole() {
+    let (at, _, s) = on_a_share("deleted");
+    std::fs::remove_file(at.join(LOG_FILE_NAME)).unwrap();
+    assert!(logged(&s, "K9ONE"));
+    assert_eq!(in_the_file(&at).len(), 31);
+    s.note();
+    assert_eq!(contacts_noted(&at), 31);
+}
+
+/// ⛔ An older `log.adi` is put in the place of the station's while Nexus runs: the note does not
+/// follow it. CONTROL: a contact another computer adds to the file is taken in and noted.
+#[test]
+fn the_note_does_not_follow_a_log_that_lost_contacts() {
+    let (at, _, s) = on_a_share("older");
+    let file = at.join(LOG_FILE_NAME);
+    let mut theirs = std::fs::read_to_string(&file).unwrap();
+    theirs.push_str(&adif("K8OTH", "070707"));
+    std::fs::write(&file, &theirs).unwrap();
+    assert!(tempo_app::engine::sync_shared_log(&s.e));
+    assert!(logged(&s, "K9ONE"));
+    s.note();
+    assert_eq!(contacts_noted(&at), 32, "control");
+
+    std::fs::write(&file, adif("W1AW", "010101")).unwrap();
+    for (call, taken_in) in [("K9TWO", false), ("K9TRE", true)] {
+        if taken_in {
+            tempo_app::engine::sync_shared_log(&s.e);
+        }
+        assert!(logged(&s, call));
+        assert!(!try_to_note(&s), "{call}");
+        assert_eq!(contacts_noted(&at), 32, "{call}");
+    }
+}
+
+/// A log kept in `log.adi` and emptied on purpose, contact by contact, is noted as it is.
+#[test]
+fn a_log_adi_emptied_on_purpose_is_not_asked_about() {
+    let at = folder("emptied");
+    station_in(&at);
+    let at = at.canonicalize().unwrap();
+    let s = Session::in_a_file(&at);
+    let id = file_ids(&at.join(LOG_FILE_NAME)).unwrap()[0];
+    let (made, d) = tempo_app::logwrite::change_row(
+        &s.e,
+        id,
+        "test",
+        |_, row| Ok(tempo_app::station::ops_on(row, &[LogOp::Delete(id)])),
+        |_, _| (),
+    );
+    assert!(matches!(made, Ok(Ok(Some(())))), "control: deleted");
+    d.wait(std::time::Duration::from_secs(20)).expect("on disk");
+    s.note();
+    drop(s);
+    assert!(in_the_file(&at).is_empty(), "control");
+    assert_eq!(why(), None);
 }
