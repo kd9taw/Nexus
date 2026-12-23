@@ -1058,6 +1058,25 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_line_whose_call_was_missed_once_is_read_when_it_is_repeated_with_its_call() {
+        // One station alone at its place. Of the first sending the call and the last piece were
+        // lost; of the second everything is heard.
+        let mut inbox = Inbox::new("K2DEF");
+        let frames = line_to_me("W9XYZ", "SELL THE OLD RADIO TODAY", 'A');
+        for i in [1, 2] {
+            inbox.observe(&[at(&frames[i], 1500.0)], 100 + 2 * i as u64);
+        }
+        for (i, f) in frames.iter().enumerate() {
+            inbox.observe(&[at(f, 1500.0)], 112 + 2 * i as u64);
+        }
+        assert_eq!(
+            read(&inbox),
+            [("W9XYZ", "K2DEF", "SELL THE OLD RADIO TODAY")]
+        );
+        assert_eq!(inbox.take_owed_acks(), [("W9XYZ".to_string(), 'A')]);
+    }
+
     // Two others on ONE tone and in one period: of two overs in a slot only one is read.
 
     #[test]

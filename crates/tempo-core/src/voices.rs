@@ -234,8 +234,12 @@ impl Voice {
             .filter(|l| !self.whole.iter().any(|w| l.repeats(w)))
     }
 
-    /// He announced or began a line that did not arrive.
+    /// He announced or began a line that did not arrive. A nameless voice counts only when it was
+    /// heard beside another sender: alone, it is likely the station whose call comes next.
     fn unfinished(&self) -> bool {
+        if self.from.is_none() {
+            return self.beside_another;
+        }
         let announced = self.burst.as_ref().is_some_and(|b| b.line.is_none());
         announced || self.open_lines().any(|l| !l.shut)
     }
@@ -633,8 +637,10 @@ impl Voices {
             possible.retain(|i| named(i) || self.voices[*i].beside_another);
         }
         let recent = || possible.iter().filter(|&&i| self.recent(i, heard.slot));
+        // One who has not finished what he began may be trying again.
+        let trying = || recent().any(|&i| self.voices[i].unfinished());
         let i = match (&due[..], recent().count()) {
-            ([i], 0) => *i,
+            ([i], _) if !trying() => *i,
             ([], 1) => *recent().next().ok_or(Unsure::Which)?,
             ([], 0) => match possible.iter().max_by_key(|&&i| self.voices[i].slot) {
                 Some(i) => *i,
