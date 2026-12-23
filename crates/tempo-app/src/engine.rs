@@ -4971,7 +4971,7 @@ pub struct Engine {
     /// The pause withholds the OUTGOING CQ and nothing else. The sequencer stays in CallingCq
     /// and keeps decoding, so a station that calls during the quiet spell is worked normally.
     cq_pause_until: Option<u64>,
-    /// Recent decode `|dt|` magnitudes (seconds), most-recent-last, for the
+    /// How far off time the recent decodes were ([`clock_error`]), most-recent-last, for the
     /// DT-derived time-sync health estimate.
     recent_dt: VecDeque<f32>,
     /// True once we've seen at least one decode (so time-sync is judged, not
@@ -8039,8 +8039,24 @@ fn func_index(func: &str) -> Option<usize> {
 pub(crate) const HUNT_TTL_SECS: u64 = 4 * 3600;
 
 const DT_WINDOW: usize = 16;
-/// Time-sync is considered OK while median(|dt|) is under this many seconds.
+/// Time-sync is considered OK while median(|dt|) is under this many seconds ([`clock_error`]).
 const DT_OK_THRESHOLD: f32 = 0.5;
+/// TempoFast's own: it is read from 0.3 s early to 0.6 s late and not at all beyond, so half a
+/// second out is already a station nobody reads. The nearer edge serves both ways, because a peer
+/// heard late is one that hears us early.
+const FAST_DT_OK_THRESHOLD: f32 = 0.3;
+/// What TempoFast's decoder reports for an over sent on time: its signal starts 0.3 s into the
+/// slot (`FT1_LEAD_IN_SECS`) and the decoder counts from 0.5 s.
+const FAST_ON_TIME_DT: f32 = -0.2;
+
+/// How far off time a decode's `dt` is on `tier`, as a share of the most that tier allows: 1.0
+/// and up is out of time.
+fn clock_error(tier: Tier, dt: f32) -> f32 {
+    match tier {
+        Tier::TempoFast => (dt - FAST_ON_TIME_DT).abs() / FAST_DT_OK_THRESHOLD,
+        _ => dt.abs() / DT_OK_THRESHOLD,
+    }
+}
 
 /// The waveform an over needs, reduced to plain data.
 ///
@@ -36963,7 +36979,7 @@ contact yourself."
     }
 
     /// DT-derived time-sync health: OK until we've seen decodes, then OK only
-    /// while the median absolute DT of recent decodes is under the threshold.
+    /// while the median DT error of recent decodes is inside their mode's limit.
     /// (No NTP — this is purely derived from how far off-grid heard signals are.)
     fn time_sync_ok(&self) -> bool {
         if !self.seen_decode || self.recent_dt.is_empty() {
@@ -36977,7 +36993,7 @@ contact yourself."
         } else {
             v[mid]
         };
-        median < DT_OK_THRESHOLD
+        median < 1.0
     }
 
     /// The caller must bind the actual owned transport before starting I/O.
@@ -40881,7 +40897,7 @@ contact yourself."
         // Track recent decode DT magnitudes for the time-sync health estimate.
         for d in &decodes {
             self.seen_decode = true;
-            self.recent_dt.push_back(d.dt.abs());
+            self.recent_dt.push_back(clock_error(self.app.tier(), d.dt));
             if self.recent_dt.len() > DT_WINDOW {
                 self.recent_dt.pop_front();
             }
@@ -42316,7 +42332,7 @@ contact yourself."
         let decodes = &decodes[..];
         for d in decodes {
             self.seen_decode = true;
-            self.recent_dt.push_back(d.dt.abs());
+            self.recent_dt.push_back(clock_error(self.app.tier(), d.dt));
             if self.recent_dt.len() > DT_WINDOW {
                 self.recent_dt.pop_front();
             }
@@ -59411,6 +59427,31 @@ mod tests {
         );
     }
 
+    /// TempoFast is read from 0.3 s early to 0.6 s late, so its light changes at 0.3 s either way
+    /// of an on-time over, which its decoder reports as -0.2 s (0.3 s lead-in, 0.5 s nominal).
+    #[test]
+    fn the_clock_light_uses_tempofasts_own_limit() {
+        let light = |tier: Tier, dt: f32| {
+            let mut e = Engine::new("K2DEF", "FN31", 0);
+            e.set_tier(tier);
+            for s in 0..4u64 {
+                e.ingest_decodes_for_test(&[dec_dt("CQ W9XYZ EN37", dt)], s);
+            }
+            e.snapshot().radio.time_sync_ok
+        };
+        for dt in [-0.4, -0.2, 0.0] {
+            assert!(light(Tier::TempoFast, dt), "TempoFast at {dt}: green");
+        }
+        for dt in [-0.52, 0.12, 0.4] {
+            assert!(!light(Tier::TempoFast, dt), "TempoFast at {dt}: red");
+        }
+        // Every other mode keeps the half second around its own zero.
+        for tier in [Tier::Ft8, Tier::Ft4, Tier::TempoDeep] {
+            assert!(light(tier, 0.45) && light(tier, -0.45), "{tier:?} inside");
+            assert!(!light(tier, 0.5) && !light(tier, -0.5), "{tier:?} outside");
+        }
+    }
+
     /// Full engine loopback on the DX1 robust tier: station A's beacon is
     /// modulated as DX1 (non-coherent 8-FSK), placed in a 15 s capture window,
     /// and station B (also DX1) decodes it via the DX1 path — proving the
@@ -59451,6 +59492,26 @@ mod tests {
             snap.stations.iter().any(|s| s.call == "W9XYZ"),
             "roster learned the DX1 beacon's sender"
         );
+    }
+
+    /// The clock light answers to TempoDeep overs: on time keeps it green, a run of overs 1.2 s
+    /// late turns it red. Through the real decoder, whose start time it reads.
+    #[test]
+    fn late_tempodeep_overs_turn_the_clock_light_red() {
+        let cap = tempo_fast::deep::capture_len();
+        let slot_start = cap - 15 * tempo_fast::SAMPLE_RATE as usize;
+        let wave = tempo_fast::deep::encode_wave("CQ W9XYZ EN37", 1500.0, tempo_fast::SAMPLE_RATE);
+        let light_after = |late: f32| {
+            let at = slot_start + (late * tempo_fast::SAMPLE_RATE) as usize;
+            let mut window = vec![0f32; cap];
+            window[at..at + wave.len()].copy_from_slice(&wave);
+            let mut e = Engine::new("K2DEF", "FN31", 1);
+            e.set_tier(Tier::TempoDeep);
+            assert_eq!(e.ingest(&window, 0), 1, "the over is read at {late} s");
+            e.snapshot().radio.time_sync_ok
+        };
+        assert!(light_after(0.0), "on time: green");
+        assert!(!light_after(1.2), "1.2 s late: red");
     }
 
     /// DX1 full-passband acquisition (WS-B): three beacons at different carriers
