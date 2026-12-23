@@ -460,7 +460,8 @@ pub mod deep {
     /// pass — the full-band acquisition analogue of [`crate::decode_frame`] for
     /// FT1, vs [`decode`]'s single carrier. Internally: a coarse chirp-correlation
     /// carrier scan (12.5 Hz grid) → median-threshold peak-pick → full decode per
-    /// survivor, gated by the LDPC CRC-14 so false peaks are rejected. Each
+    /// survivor, then a second look, timed by the data symbols, for overs whose
+    /// opening chirp faded; all gated by the LDPC CRC-14 so false peaks are rejected. Each
     /// returned [`Decode`] carries the carrier it was found at and `rv = -1` (DX1 has
     /// no IR-HARQ). Caps at 16 decodes/slot.
     ///
@@ -557,6 +558,41 @@ mod deep_tests {
                 "an over {late} s after the slot start reads {} s",
                 d[0].dt
             );
+        }
+    }
+
+    /// A fade over the opening sweep does not lose the over: the 58 symbols after it are strong,
+    /// and their own timing says where the over began.
+    #[test]
+    fn dx1_reads_a_strong_over_whose_opening_sweep_faded() {
+        let cap = deep::capture_len();
+        let sweep = 4 * 1920;
+        for (faded, f0, at) in [
+            (0.3f32, 1500.0f32, 4_320usize),
+            (0.1, 812.4, 9_001),
+            (0.0, 2203.1, 30_517),
+        ] {
+            let mut w = deep::encode_wave("CQ W9XYZ EN37", f0, SAMPLE_RATE);
+            for s in &mut w[..sweep] {
+                *s *= faded;
+            }
+            // A little noise, so nothing rests on digital silence.
+            let mut seed = 0x2545_F491_4F6C_DD1Du64;
+            let mut window: Vec<f32> = (0..cap)
+                .map(|_| {
+                    seed ^= seed << 13;
+                    seed ^= seed >> 7;
+                    seed ^= seed << 17;
+                    0.1 * ((seed >> 40) as f32 / (1u64 << 23) as f32 - 1.0)
+                })
+                .collect();
+            for (i, s) in w.iter().enumerate() {
+                window[at + i] += s;
+            }
+            let d = deep::decode_band(&window, 200.0, 2900.0, SAMPLE_RATE);
+            let texts: Vec<&str> = d.iter().map(|d| d.message.as_str()).collect();
+            assert_eq!(texts, ["CQ W9XYZ EN37"], "sweep at {faded} of the rest");
+            assert!((d[0].freq - f0).abs() <= 3.2, "carrier {}", d[0].freq);
         }
     }
 

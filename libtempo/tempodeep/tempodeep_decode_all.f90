@@ -29,6 +29,13 @@
 !            genuine codewords (nharderr >= 0) are emitted.  Carrier reported is
 !            f0_candidate + df from the refined sync.
 !
+!   Stage D  Second look.  Stages A-C find an over by its opening chirp alone, and
+!            keep only the loudest start per carrier: when the signal fades over
+!            those 0.64 s, some stretch of the data tones correlates better than the
+!            chirp does, and the whole over is lost however strong the rest is.  So
+!            the 58 data symbols are timed by themselves, several starts are tried
+!            per carrier, and the CRC picks the right one (see second_look).
+!
 ! Existing dx1_sync / dx1_detect / dx1_llr / dx1_decode are reused verbatim and
 ! left UNCHANGED -- the single-carrier path is unaffected.
 !
@@ -40,7 +47,7 @@
 !   msgs      (out) : decoded message text, one per decode (1:ndec)
 !   freqs     (out) : resolved carrier (Hz) per decode
 !   snrs      (out) : crude SNR estimate (dB) per decode
-!   syncs     (out) : sync correlation metric per decode
+!   syncs     (out) : sync correlation metric per decode (Stage D: its score)
 !   dts       (out) : start of the over (its chirp), s after dd(1), per decode
 !   ndec      (out) : number of decodes found (0..maxdec)
 ! ---------------------------------------------------------------------------
@@ -186,52 +193,177 @@ subroutine dx1_decode_all(dd, ndd, f_lo, f_hi, fsample, idt_lo, idt_hi, &
                    min(cbestit(i)+STAGE_C_MARGIN, ihi), istart, df, sync_l)
      f0eff = f0c + df
 
-     call dx1_detect(dd, ndd, istart, f0eff, fsample, energy, noisevar)
-
-     ! Crude per-symbol SNR (matches dx1_decode).
-     sigsum = 0.d0
-     do isym = 1, DX1_NSYM
-        sigsum = sigsum + dble(maxval(energy(:,isym)))
-     enddo
-     if (noisevar > 0.0) then
-        snr_l = 10.0*log10(max(real(sigsum/dble(DX1_NSYM))/noisevar, 1.0e-6))
-     else
-        snr_l = -99.0
-     endif
-
-     call dx1_llr(energy, noisevar, llr)
-     apmask = 0
-     call bpdecode174_91(llr, apmask, BP_MAXITER, msg77, cw, nh, iter, ncheck)
-     if (nh < 0) cycle
-
-     write(c77,'(77i1)') msg77
-     call unpack77(c77, 1, msg37, unpk_ok)
-     if (.not. unpk_ok) cycle
-     if (len_trim(msg37) == 0) cycle
-
-     ! De-dup identical text at a nearby carrier (same emitter via two cells).
-     dup = .false.
-     do j = 1, ndec
-        if (trim(msgs(j)) == trim(msg37) .and. &
-            abs(freqs(j) - f0eff) < MINSEP_HZ) then
-           dup = .true.
-           exit
-        endif
-     enddo
-     if (dup) cycle
-
-     ndec = ndec + 1
-     msgs(ndec)  = msg37
-     freqs(ndec) = f0eff
-     snrs(ndec)  = snr_l
-     syncs(ndec) = sync_l
-     dts(ndec)   = real(istart - NSY - 1)/fsample   ! istart = first DATA sample
+     call decode_at(istart, f0eff, sync_l)
   enddo
+
+  ! ===================== Stage D: second look =====================
+  call second_look()
 
   deallocate(replf, cmetric, cbestit, cf0, peakidx)
   return
 
 contains
+
+  ! One decode attempt with the first data symbol at sample i1 and the carrier at
+  ! fc: accepted (appended to the outputs) only when the CRC passes.
+  subroutine decode_at(i1, fc, sync)
+    integer, intent(in) :: i1
+    real,    intent(in) :: fc, sync
+
+    call dx1_detect(dd, ndd, i1, fc, fsample, energy, noisevar)
+
+    ! Crude per-symbol SNR (matches dx1_decode).
+    sigsum = 0.d0
+    do isym = 1, DX1_NSYM
+       sigsum = sigsum + dble(maxval(energy(:,isym)))
+    enddo
+    if (noisevar > 0.0) then
+       snr_l = 10.0*log10(max(real(sigsum/dble(DX1_NSYM))/noisevar, 1.0e-6))
+    else
+       snr_l = -99.0
+    endif
+
+    call dx1_llr(energy, noisevar, llr)
+    apmask = 0
+    call bpdecode174_91(llr, apmask, BP_MAXITER, msg77, cw, nh, iter, ncheck)
+    if (nh < 0) return
+
+    write(c77,'(77i1)') msg77
+    call unpack77(c77, 1, msg37, unpk_ok)
+    if (.not. unpk_ok) return
+    if (len_trim(msg37) == 0) return
+
+    ! De-dup identical text at a nearby carrier (same emitter via two cells).
+    do j = 1, ndec
+       if (trim(msgs(j)) == trim(msg37) .and. &
+           abs(freqs(j) - fc) < MINSEP_HZ) return
+    enddo
+
+    ndec = ndec + 1
+    msgs(ndec)  = msg37
+    freqs(ndec) = fc
+    snrs(ndec)  = snr_l
+    syncs(ndec) = sync
+    dts(ndec)   = real(i1 - NSY - 1)/fsample   ! i1 = first DATA sample
+  end subroutine decode_at
+
+  ! Stage D.  At the right start and carrier every data symbol is one tone, so the
+  ! loudest of its 8 tone bins holds most of their energy; summed over the 58
+  ! symbols that share is a measure of "an over starts here" that needs no chirp,
+  ! and being a share of each symbol's own energy it is not swayed by fading.  It is
+  ! taken on a grid of HOP samples x half a tone, and the best starts are tried
+  ! until the CRC passes.
+  !
+  ! An empty slot's best is about 23.5 of 58 (+-0.2), so it costs no attempt at
+  ! all; MAX_TRY bounds the work in a full one.  The FFT is not used, on purpose:
+  ! four2a keeps a plan per buffer address, and this needs none.
+  subroutine second_look()
+    integer, parameter :: HOP     = DX1_NSPS/8         ! 240 samples, 20 ms
+    integer, parameter :: NFINE   = 2*DX1_NSPS         ! 3.125 Hz = half a tone
+    real,    parameter :: MIN_SCORE = 25.0
+    integer, parameter :: MAX_TRY = 64                 ! attempts per slot
+    integer, parameter :: MAX_TRY_CARRIER = 8          ! attempts within MINSEP_HZ
+    real, allocatable :: osc(:,:), br(:), bi(:), e(:,:), sh(:,:), score(:,:)
+    integer, allocatable :: ntry(:)
+    real    :: dfine, sr, si, tot, best
+    integer :: nblk, nwin, k0, k1, nk, is0, is1, near
+    integer :: k, b, n, m, w, isy, is, kt, ks, itry, i1
+
+    dfine = fsample/real(NFINE)
+    k0 = ceiling(f_lo/dfine)
+    k1 = floor(f_hi/dfine)
+    nk = k1 - k0 + 1
+    nblk = ndd/HOP
+    nwin = nblk - 7
+    ! Data starts (in hops) whose chirp starts inside [ilo, ihi].
+    is0 = (ilo - 1 + NSY + HOP - 1)/HOP
+    is1 = min((ihi - 1 + NSY)/HOP, nwin - 1 - 8*(DX1_NSYM-1))
+    if (nk < 1 .or. is1 < is0) return
+    near = ceiling(MINSEP_HZ/dfine) - 1                ! bins closer than MINSEP_HZ
+
+    allocate(osc(2,0:NFINE-1), br(nblk), bi(nblk))
+    allocate(e(0:nwin-1, k0:k1+2*(DX1_M-1)), sh(0:nwin-1, k0:k1))
+    allocate(score(is0:is1, k0:k1), ntry(k0:k1))
+
+    ! Energy of every 1920-sample window in every half-tone bin, from sums over
+    ! HOP samples (8 to a window).
+    do n = 0, NFINE-1
+       osc(1,n) = real(cos(8.d0*atan(1.d0)*dble(n)/dble(NFINE)))
+       osc(2,n) = -real(sin(8.d0*atan(1.d0)*dble(n)/dble(NFINE)))
+    enddo
+    do k = k0, k1 + 2*(DX1_M-1)
+       m = 0
+       do b = 1, nblk
+          sr = 0.0
+          si = 0.0
+          do n = (b-1)*HOP + 1, b*HOP
+             sr = sr + dd(n)*osc(1,m)
+             si = si + dd(n)*osc(2,m)
+             m = m + k
+             if (m >= NFINE) m = m - NFINE
+          enddo
+          br(b) = sr
+          bi(b) = si
+       enddo
+       do w = 0, nwin-1
+          e(w,k) = sum(br(w+1:w+8))**2 + sum(bi(w+1:w+8))**2
+       enddo
+    enddo
+
+    ! The loudest tone's share of the 8, then its sum over the 58 symbols.
+    do k = k0, k1
+       do w = 0, nwin-1
+          tot  = 0.0
+          best = 0.0
+          do n = 0, DX1_M-1
+             tot  = tot + e(w,k+2*n)
+             best = max(best, e(w,k+2*n))
+          enddo
+          sh(w,k) = 0.0
+          if (tot > 0.0) sh(w,k) = best/tot
+       enddo
+       score(:,k) = 0.0
+       do isy = 0, DX1_NSYM-1
+          score(:,k) = score(:,k) + sh(is0+8*isy:is1+8*isy, k)
+       enddo
+    enddo
+
+    ! Carriers already read are not looked at again.
+    do i = 1, ndec
+       do k = k0, k1
+          if (abs(real(k)*dfine - freqs(i)) < MINSEP_HZ) score(:,k) = 0.0
+       enddo
+    enddo
+
+    ntry = 0
+    do itry = 1, MAX_TRY
+       if (ndec >= maxdec) exit
+       best = MIN_SCORE
+       ks = k0 - 1
+       kt = is0
+       do k = k0, k1
+          do is = is0, is1
+             if (score(is,k) > best) then
+                best = score(is,k)
+                kt = is
+                ks = k
+             endif
+          enddo
+       enddo
+       if (ks < k0) exit
+
+       i1 = kt*HOP + 1
+       n = ndec
+       call decode_at(i1, real(ks)*dfine, best)
+       score(max(kt-2,is0):min(kt+2,is1), max(ks-1,k0):min(ks+1,k1)) = 0.0
+       do k = max(ks-near,k0), min(ks+near,k1)
+          ntry(k) = ntry(k) + 1
+          if (ndec > n .or. ntry(k) >= MAX_TRY_CARRIER) score(:,k) = 0.0
+       enddo
+    enddo
+
+    deallocate(osc, br, bi, e, sh, score, ntry)
+  end subroutine second_look
 
   ! Build the NFOFF pre-folded chirp replicas at carrier f0: each column is the
   ! conjugate chirp times the conjugate of one frequency-offset phasor, so the
