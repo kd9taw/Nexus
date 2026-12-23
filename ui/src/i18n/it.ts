@@ -603,6 +603,9 @@ export const IT: PartialCatalog = {
   "shell.lane.audio.ptt.brief": "PTT NON ACCETTATO: controlla metodo PTT e porta (Impostazioni ▸ Radio ▸ Radio e CAT)",
   "shell.lane.audio.pttUnconfirmed": "PTT NON CONFERMATO",
   "shell.lane.audio.unkeyUnconfirmed": "RILASCIO PTT NON CONFERMATO",
+  "shell.lane.audio.splitOffHeld": "IN ATTESA DI SPLIT DISATTIVATO",
+  "shell.lane.audio.splitOffHeld.brief": "IN ATTESA DI SPLIT DISATTIVATO: se la radio non trasmette, attiva e disattiva SPLIT",
+  "shell.lane.audio.splitOffHeld.detail": "In attesa che la radio disattivi lo SPLIT. La radio indica che sta trasmettendo (dal proprio microfono o tasto, o da un altro programma), e Nexus non trasmetterà finché la radio non indica di aver smesso e non ha disattivato lo SPLIT. Se la radio non sta trasmettendo, attiva e disattiva SPLIT in Nexus.",
   "shell.lane.audio.flexAudio": "NESSUN AUDIO FLEX",
   "shell.lane.audio.flexAddress": "NESSUN IP RADIO FLEX",
   "shell.lane.audio.monitor": "MONITOR CUFFIE SPENTO",
@@ -9780,6 +9783,7 @@ export const IT: PartialCatalog = {
   // A tone changed under a satellite split: MACHINE TRANSLATIONS, for a native speaker to check.
   "settings.rigControl.satSplitToneChanged": "Tono cambiato a {{tone}} Hz: se il satellite non si apre, controlla sulla radio il tono del VFO di uplink.",
   "settings.rigControl.satSplitToneOff": "Tono disattivato: se il satellite non si apre, controlla sulla radio il tono del VFO di uplink.",
+  "settings.rigControl.splitOffUnconfirmed": "La radio non ha confermato lo SPLIT disattivato, quindi la trasmissione è bloccata finché non lo fa: cambia frequenza, oppure attiva e disattiva SPLIT, per inviarlo di nuovo.",
   "settings.rigControl.serialHandshake.rtsKeys": "RTS manda in trasmissione il tuo trasmettitore su questa porta, quindi Handshake seriale non può essere Hardware — impostalo su Automatico o Nessuno.",
   "settings.rigControl.hamlibCannotConfirmHolds": "Nexus non ha aperto la porta seriale: non ha potuto confermare che questa versione di Hamlib terrà basse le linee RTS e DTR, e aprire la porta senza questa garanzia può mandare in trasmissione un trasmettitore collegato a una delle due linee. Riprova e, se continua a succedere, aggiorna Hamlib o usa l'Hamlib incluso in Nexus.",
   "settings.rigControl.pttLineState.label": "Linea di commutazione all'avvio",

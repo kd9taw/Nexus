@@ -9261,6 +9261,9 @@ export const EN = {
     "Tone changed to {{tone}} Hz: if the satellite doesn't open, check the uplink VFO's tone on the radio.",
   'settings.rigControl.satSplitToneOff':
     "Tone turned off: if the satellite doesn't open, check the uplink VFO's tone on the radio.",
+  // Sent exactly so by the backend (the same file, SPLIT_OFF_UNCONFIRMED).
+  'settings.rigControl.splitOffUnconfirmed':
+    'The radio did not confirm split OFF, so transmit is held until it does: change frequency, or turn SPLIT on and off, to send it again.',
   'settings.rigControl.serialHandshake.rtsKeys':
     "RTS keys your transmitter on this port, so Serial handshake can't be Hardware — set it to Auto or None.",
   // The launch Nexus refuses when this Hamlib cannot confirm the RTS/DTR holds: the backend sends
@@ -15519,6 +15522,12 @@ export const EN = {
   'shell.lane.audio.ptt.brief': 'PTT NOT ACCEPTED: check PTT method & port (Settings ▸ Radio ▸ Rig & CAT)',
   'shell.lane.audio.pttUnconfirmed': 'PTT NOT CONFIRMED',
   'shell.lane.audio.unkeyUnconfirmed': 'PTT OFF NOT CONFIRMED',
+  // Transmit held for a split off that waits for the radio to stop transmitting. `.detail` is the
+  // exact sentence the station sends (crates/tempo-audio/src/service.rs, SPLIT_OFF_WAITS).
+  'shell.lane.audio.splitOffHeld': 'WAITING FOR SPLIT OFF',
+  'shell.lane.audio.splitOffHeld.brief': 'WAITING FOR SPLIT OFF: if the radio is not transmitting, turn SPLIT on and off',
+  'shell.lane.audio.splitOffHeld.detail':
+    'Waiting for the radio to take split OFF. The radio reports it is transmitting (from its own microphone or key, or another program), and Nexus will not transmit until the radio says it has stopped and has taken split OFF. If the radio is not transmitting, turn SPLIT on and off in Nexus.',
   'shell.lane.audio.flexAudio': 'NO FLEX AUDIO',
   'shell.lane.audio.flexAddress': 'NO FLEX RADIO IP',
   'shell.lane.audio.monitor': 'HEADPHONE MONITOR OFF',

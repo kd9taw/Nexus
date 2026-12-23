@@ -12,7 +12,7 @@
 
 import type { AudioErrorKind } from '../types'
 import type { StatusItem, StatusTier } from '../status'
-import { t } from '../i18n'
+import { EN, t } from '../i18n'
 
 /** Each kind's headline and tier. A `Record`, so a kind added to the type without words here does
  *  not compile. */
@@ -28,6 +28,9 @@ const KINDS: Record<AudioErrorKind, { tier: StatusTier; headline: () => string }
   // An unkey the radio has not confirmed: it may still be on the air, and only the operator can
   // stop it there.
   unkeyUnconfirmed: { tier: 'critical', headline: () => t('shell.lane.audio.unkeyUnconfirmed') },
+  // No key goes out until the radio has taken split off, and only the operator can end the wait on a
+  // radio that wrongly says it is transmitting.
+  splitOffHeld: { tier: 'critical', headline: () => t('shell.lane.audio.splitOffHeld') },
   // Already back on the sound card, by design.
   flexAudio: { tier: 'warning', headline: () => t('shell.lane.audio.flexAudio') },
   // Only the native panadapter waits for the address.
@@ -60,6 +63,17 @@ export function audioErrorLane(
   if (!message) return null
   const known = kind != null && Object.prototype.hasOwnProperty.call(KINDS, kind) ? KINDS[kind] : null
   if (!known) return { tier: 'critical', message: t('shell.lane.audio.other'), detail: message }
+  // What waits and its way out, in the operator's language: the station's sentence is the English
+  // catalog's exactly (`SPLIT_OFF_WAITS`), and any other keeps the station's own words.
+  if (kind === 'splitOffHeld') {
+    const sent = message === EN['shell.lane.audio.splitOffHeld.detail']
+    return {
+      tier: known.tier,
+      message: known.headline(),
+      brief: t('shell.lane.audio.splitOffHeld.brief'),
+      detail: sent ? t('shell.lane.audio.splitOffHeld.detail') : message,
+    }
+  }
   const item = { tier: known.tier, message: known.headline(), detail: message }
   return kind === 'ptt' && message.startsWith(PTT_REFUSED) ? { ...item, brief: t('shell.lane.audio.ptt.brief') } : item
 }

@@ -5835,6 +5835,7 @@ export const JA: PartialCatalog = {
   // A tone changed under a satellite split: MACHINE TRANSLATIONS, for a native speaker to check.
   "settings.rigControl.satSplitToneChanged": "トーンを{{tone}} Hzに変更しました。衛星が開かない場合は、無線機のアップリンクVFOのトーンを確認してください。",
   "settings.rigControl.satSplitToneOff": "トーンをオフにしました。衛星が開かない場合は、無線機のアップリンクVFOのトーンを確認してください。",
+  "settings.rigControl.splitOffUnconfirmed": "無線機が SPLIT オフを確認しなかったため、確認されるまで送信を保留しています。もう一度送るには、周波数を変えるか、SPLIT をオンにしてからオフにしてください。",
   "settings.rigControl.serialHandshake.rtsKeys": "このポートではRTSが送信機をキーイングするため、シリアルハンドシェイクを「ハードウェア」にはできません — 「自動」か「なし」に設定してください。",
   "settings.rigControl.hamlibCannotConfirmHolds": "Nexusはシリアルポートを開きませんでした。このHamlibがRTSとDTRの信号線をLowに保てることを確認できませんでした。確認せずにポートを開くと、どちらかの信号線でキーイングする送信機が送信状態になるおそれがあります。もう一度お試しください。繰り返し起きる場合は、Hamlibを更新するか、Nexusに同梱のHamlibを使用してください。",
   "settings.rigControl.pttLineState.label": "起動時のキーイングライン",
@@ -9948,6 +9949,9 @@ export const JA: PartialCatalog = {
   "shell.lane.audio.ptt.brief": "PTT 不受理：PTT方式とポートを確認（設定 ▸ 無線機 ▸ 無線機とCAT）",
   "shell.lane.audio.pttUnconfirmed": "PTT 未確認",
   "shell.lane.audio.unkeyUnconfirmed": "PTT 解除未確認",
+  "shell.lane.audio.splitOffHeld": "SPLIT オフ待ち",
+  "shell.lane.audio.splitOffHeld.brief": "SPLIT オフ待ち：無線機が送信中でなければ SPLIT をオンにしてからオフに",
+  "shell.lane.audio.splitOffHeld.detail": "無線機が SPLIT をオフにするのを待っています。無線機は送信中と報告しています（無線機自身のマイクやキー、または別のプログラムによる送信）。無線機が送信を終えたと報告し、SPLIT をオフにするまで、Nexus は送信しません。無線機が送信中でない場合は、Nexus で SPLIT をオンにしてからオフにしてください。",
   "shell.lane.audio.flexAudio": "Flex 音声なし",
   "shell.lane.audio.flexAddress": "Flex 無線機の IP なし",
   "shell.lane.audio.monitor": "ヘッドホンモニター停止",

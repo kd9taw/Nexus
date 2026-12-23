@@ -5780,8 +5780,8 @@ pub struct Engine {
     /// ([`TxFreqVerdict::SplitUnverified`]) until a split write settles it. A QSY sends `S 0`
     /// again for it.
     split_unknown: bool,
-    /// The radios Nexus switched away from while a split stood on them, was asked of them, or was
-    /// in doubt. Nothing turned that split off, so the radio may still transmit on it. Back on
+    /// The radios Nexus switched away from while a split of its own stood on them, was asked of
+    /// them, or was in doubt. Nothing turned that split off, so the radio may still transmit on it. Back on
     /// such a radio its split is unknown ([`Self::split_unknown`]) until the radio confirms split
     /// off, takes a new split, or itself reads split off.
     left_in_split: std::collections::BTreeSet<u32>,
@@ -11208,11 +11208,14 @@ impl Engine {
         // ⛔ THE RADIO BEING LEFT KEEPS THE SPLIT IT HAS, so it is remembered: back on it, Nexus
         // showed no split and judged the licence on the dial while the next key went out on the
         // split.
+        //
+        // Only a split of Nexus's own. One the radio merely READS (`observed_split`), with none of
+        // Nexus's standing, was set at its own panel: it is the operator's, stays on, and is
+        // followed or refused by the next reading, as ever.
         if self.split_tx_mhz.is_some()
             || self.split_standing.is_some()
             || (self.split_unknown && !self.split_off_for_switch)
             || self.held_split().is_some_and(|tx| tx.is_some())
-            || matches!(self.observed_split, Some((true, _, _)))
         {
             self.left_in_split.insert(self.settings.active_radio);
         }

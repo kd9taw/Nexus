@@ -9324,6 +9324,7 @@ export const FR: PartialCatalog = {
   // A tone changed under a satellite split: MACHINE TRANSLATIONS, for a native speaker to check.
   "settings.rigControl.satSplitToneChanged": "Tonalité changée à {{tone}} Hz : si le satellite ne s'ouvre pas, vérifiez sur la radio la tonalité du VFO de montée.",
   "settings.rigControl.satSplitToneOff": "Tonalité coupée : si le satellite ne s'ouvre pas, vérifiez sur la radio la tonalité du VFO de montée.",
+  "settings.rigControl.splitOffUnconfirmed": "La radio n'a pas confirmé l'arrêt du SPLIT, l'émission est donc bloquée jusqu'à ce qu'elle le fasse : changez de fréquence, ou activez puis coupez SPLIT, pour l'envoyer à nouveau.",
   "settings.rigControl.serialHandshake.rtsKeys": "Sur ce port, RTS met votre émetteur en émission, donc le contrôle de flux série ne peut pas être Matériel — réglez-le sur Automatique ou Aucun.",
   "settings.rigControl.hamlibCannotConfirmHolds": "Nexus n'a pas ouvert le port série : il n'a pas pu confirmer que cette version de Hamlib maintiendra RTS et DTR au niveau bas, et ouvrir le port sans cela peut mettre en émission un émetteur câblé sur l'une ou l'autre de ces lignes. Réessayez ; si cela se reproduit, mettez Hamlib à jour ou utilisez le Hamlib fourni avec Nexus.",
   "settings.rigControl.pttLineState.label": "Ligne de manipulation au démarrage",
@@ -10204,6 +10205,9 @@ export const FR: PartialCatalog = {
   "shell.lane.audio.ptt.brief": "PTT NON ACCEPTÉ : vérifiez la méthode PTT et le port (Réglages ▸ Radio ▸ Radio et CAT)",
   "shell.lane.audio.pttUnconfirmed": "PTT NON CONFIRMÉ",
   "shell.lane.audio.unkeyUnconfirmed": "ARRÊT PTT NON CONFIRMÉ",
+  "shell.lane.audio.splitOffHeld": "ATTENTE DE L'ARRÊT DU SPLIT",
+  "shell.lane.audio.splitOffHeld.brief": "ATTENTE DE L'ARRÊT DU SPLIT : si la radio n'émet pas, activez puis coupez SPLIT",
+  "shell.lane.audio.splitOffHeld.detail": "En attente que la radio coupe le SPLIT. La radio indique qu'elle émet (depuis son propre micro ou manipulateur, ou par un autre programme), et Nexus n'émettra pas tant que la radio n'aura pas indiqué qu'elle a cessé et coupé le SPLIT. Si la radio n'émet pas, activez puis coupez SPLIT dans Nexus.",
   "shell.lane.audio.flexAudio": "PAS D'AUDIO FLEX",
   "shell.lane.audio.flexAddress": "PAS D'IP DE LA RADIO FLEX",
   "shell.lane.audio.monitor": "ÉCOUTE CASQUE COUPÉE",

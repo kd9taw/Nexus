@@ -9324,6 +9324,7 @@ export const ES: PartialCatalog = {
   // A tone changed under a satellite split: MACHINE TRANSLATIONS, for a native speaker to check.
   "settings.rigControl.satSplitToneChanged": "Tono cambiado a {{tone}} Hz: si el satélite no abre, comprueba en el equipo el tono del VFO de subida.",
   "settings.rigControl.satSplitToneOff": "Tono desactivado: si el satélite no abre, comprueba en el equipo el tono del VFO de subida.",
+  "settings.rigControl.splitOffUnconfirmed": "El equipo no confirmó que el SPLIT está desactivado, así que la transmisión queda retenida hasta que lo haga: cambia de frecuencia, o activa y desactiva SPLIT, para enviarlo de nuevo.",
   "settings.rigControl.serialHandshake.rtsKeys": "En este puerto RTS pone tu transmisor en emisión, así que el control de flujo serie no puede ser Hardware — ponlo en Automático o Ninguno.",
   "settings.rigControl.hamlibCannotConfirmHolds": "Nexus no abrió el puerto serie: no pudo confirmar que esta versión de Hamlib mantendrá RTS y DTR en bajo, y abrir el puerto sin eso puede poner en emisión un transmisor conectado a cualquiera de esas líneas. Vuelve a intentarlo y, si sigue pasando, actualiza Hamlib o usa el Hamlib que viene con Nexus.",
   "settings.rigControl.pttLineState.label": "Línea de manipulación al arrancar",
@@ -10204,6 +10205,9 @@ export const ES: PartialCatalog = {
   "shell.lane.audio.ptt.brief": "PTT NO ACEPTADO: revisa el método de PTT y el puerto (Ajustes ▸ Equipo ▸ Equipo y CAT)",
   "shell.lane.audio.pttUnconfirmed": "PTT NO CONFIRMADO",
   "shell.lane.audio.unkeyUnconfirmed": "LIBERACIÓN DE PTT NO CONFIRMADA",
+  "shell.lane.audio.splitOffHeld": "ESPERANDO SPLIT DESACTIVADO",
+  "shell.lane.audio.splitOffHeld.brief": "ESPERANDO SPLIT DESACTIVADO: si el equipo no transmite, activa y desactiva SPLIT",
+  "shell.lane.audio.splitOffHeld.detail": "Esperando a que el equipo desactive el SPLIT. El equipo indica que está transmitiendo (desde su propio micrófono o manipulador, o por otro programa), y Nexus no transmitirá hasta que el equipo indique que ha parado y haya desactivado el SPLIT. Si el equipo no está transmitiendo, activa y desactiva SPLIT en Nexus.",
   "shell.lane.audio.flexAudio": "SIN AUDIO FLEX",
   "shell.lane.audio.flexAddress": "SIN IP DEL EQUIPO FLEX",
   "shell.lane.audio.monitor": "MONITOR DE AURICULARES APAGADO",

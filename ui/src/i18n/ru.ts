@@ -646,6 +646,9 @@ export const RU: PartialCatalog = {
   "shell.lane.audio.ptt.brief": "PTT НЕ ПРИНЯТ: проверьте способ PTT и порт (Настройки ▸ Трансивер ▸ Трансивер и CAT)",
   "shell.lane.audio.pttUnconfirmed": "PTT НЕ ПОДТВЕРЖДЁН",
   "shell.lane.audio.unkeyUnconfirmed": "ОТПУСКАНИЕ PTT НЕ ПОДТВЕРЖДЕНО",
+  "shell.lane.audio.splitOffHeld": "ОЖИДАНИЕ ВЫКЛЮЧЕНИЯ SPLIT",
+  "shell.lane.audio.splitOffHeld.brief": "ОЖИДАНИЕ ВЫКЛЮЧЕНИЯ SPLIT: если трансивер не передаёт, включите и выключите SPLIT",
+  "shell.lane.audio.splitOffHeld.detail": "Ожидание, пока трансивер выключит SPLIT. Трансивер сообщает, что он передаёт (от своего микрофона или ключа либо от другой программы), и Nexus не будет передавать, пока трансивер не сообщит, что закончил, и не выключит SPLIT. Если трансивер не передаёт, включите и выключите SPLIT в Nexus.",
   "shell.lane.audio.flexAudio": "НЕТ ЗВУКА FLEX",
   "shell.lane.audio.flexAddress": "НЕТ IP ТРАНСИВЕРА FLEX",
   "shell.lane.audio.monitor": "КОНТРОЛЬ В НАУШНИКАХ ВЫКЛ.",
@@ -10072,6 +10075,7 @@ export const RU: PartialCatalog = {
   // A tone changed under a satellite split: MACHINE TRANSLATIONS, for a native speaker to check.
   "settings.rigControl.satSplitToneChanged": "Тон изменён на {{tone}} Гц: если спутник не открывается, проверьте на трансивере тон VFO аплинка.",
   "settings.rigControl.satSplitToneOff": "Тон выключен: если спутник не открывается, проверьте на трансивере тон VFO аплинка.",
+  "settings.rigControl.splitOffUnconfirmed": "Трансивер не подтвердил выключение SPLIT, поэтому передача удерживается до подтверждения: смените частоту или включите и выключите SPLIT, чтобы отправить команду снова.",
   "settings.rigControl.serialHandshake.rtsKeys": "На этом порту RTS включает передачу, поэтому квитирование порта не может быть «Аппаратным» — выберите «Авто» или «Нет».",
   "settings.rigControl.hamlibCannotConfirmHolds": "Nexus не открыл последовательный порт: не удалось подтвердить, что эта версия Hamlib будет удерживать линии RTS и DTR в низком уровне, а открытие порта без этого может включить передачу на трансивере, управляемом по любой из этих линий. Повторите попытку; если это повторяется, обновите Hamlib либо используйте Hamlib, который поставляется с Nexus.",
   "settings.rigControl.pttLineState.label": "Линия манипуляции при запуске",

@@ -1609,6 +1609,9 @@ pub enum AudioErrorKind {
     /// owed seconds after Nexus let go. The radio may still be on the air; Nexus keeps sending the
     /// unkey until it is taken, and the line goes then.
     UnkeyUnconfirmed,
+    /// Transmit is held for a split off the radio has not been sent yet, because it reports it is
+    /// transmitting.
+    SplitOffHeld,
     /// Flex native audio was selected and none arrived, so receive went back to the sound card.
     FlexAudio,
     /// The Flex native panadapter is switched on with no radio address to start it on.

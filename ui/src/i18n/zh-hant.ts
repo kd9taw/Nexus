@@ -9514,6 +9514,7 @@ export const ZH_HANT: PartialCatalog = {
   // A tone changed under a satellite split: MACHINE TRANSLATIONS, for a native speaker to check.
   "settings.rigControl.satSplitToneChanged": "亞音已改為 {{tone}} Hz：如果衛星沒有開啟，請檢查電台上行 VFO 的亞音。",
   "settings.rigControl.satSplitToneOff": "亞音已關閉：如果衛星沒有開啟，請檢查電台上行 VFO 的亞音。",
+  "settings.rigControl.splitOffUnconfirmed": "電台沒有確認 SPLIT 已關閉，因此在確認之前暫不發射：請變更頻率，或開啟再關閉 SPLIT，以重新傳送。",
   "settings.rigControl.serialHandshake.rtsKeys": "此連線埠上的 RTS 會鍵控你的發射，因此串列埠握手不能設為「硬體」 — 請設為「自動」或「無」。",
   "settings.rigControl.hamlibCannotConfirmHolds": "Nexus 未開啟串列埠：無法確認此 Hamlib 會將 RTS 和 DTR 線保持為低電位；未經確認就開啟連線埠，可能使接在其中任一條線上的發射機進入發射。請重試；如果仍然發生，請更新 Hamlib，或使用 Nexus 隨附的 Hamlib。",
   "settings.rigControl.pttLineState.label": "啟動時的鍵控線狀態",
@@ -11016,6 +11017,9 @@ export const ZH_HANT: PartialCatalog = {
   "connect.basic.bestband.noWord": "致 {{region}}：試試 {{band}}。",
   "shell.lane.audio.pttUnconfirmed": "PTT 未確認",
   "shell.lane.audio.unkeyUnconfirmed": "PTT 釋放未確認",
+  "shell.lane.audio.splitOffHeld": "等待關閉 SPLIT",
+  "shell.lane.audio.splitOffHeld.brief": "等待關閉 SPLIT：如果電台沒有在發射，請開啟再關閉 SPLIT",
+  "shell.lane.audio.splitOffHeld.detail": "正在等待電台關閉 SPLIT。電台回報它正在發射（來自它自己的麥克風或電鍵，或其他程式），在電台回報已停止發射並關閉 SPLIT 之前，Nexus 不會發射。如果電台沒有在發射，請在 Nexus 中開啟再關閉 SPLIT。",
   "keyConfirm.label": "待確認的已儲存金鑰",
   "keyConfirm.cloudlog": "要對 {{address}} 使用你儲存的 Cloudlog 金鑰嗎？",
   "keyConfirm.icomLan": "要對 {{address}} 使用你為 {{radio}} 儲存的密碼嗎？",

@@ -9512,6 +9512,7 @@ export const ZH: PartialCatalog = {
   // A tone changed under a satellite split: MACHINE TRANSLATIONS, for a native speaker to check.
   "settings.rigControl.satSplitToneChanged": "亚音已改为 {{tone}} Hz：如果卫星没有开启，请检查电台上行 VFO 的亚音。",
   "settings.rigControl.satSplitToneOff": "亚音已关闭：如果卫星没有开启，请检查电台上行 VFO 的亚音。",
+  "settings.rigControl.splitOffUnconfirmed": "电台没有确认 SPLIT 已关闭，因此在确认之前暂不发射：请更改频率，或打开再关闭 SPLIT，以重新发送。",
   "settings.rigControl.serialHandshake.rtsKeys": "此端口上的 RTS 会键控你的发射，因此串口握手不能设为“硬件” — 请设为“自动”或“无”。",
   "settings.rigControl.hamlibCannotConfirmHolds": "Nexus 未打开串口：无法确认此 Hamlib 会将 RTS 和 DTR 线保持为低电平；未经确认就打开端口，可能使接在其中任一条线上的发射机进入发射。请重试；如果仍然出现，请更新 Hamlib，或使用 Nexus 自带的 Hamlib。",
   "settings.rigControl.pttLineState.label": "启动时的键控线状态",
@@ -11014,6 +11015,9 @@ export const ZH: PartialCatalog = {
   "connect.basic.bestband.noWord": "致 {{region}}：试试 {{band}}。",
   "shell.lane.audio.pttUnconfirmed": "PTT 未确认",
   "shell.lane.audio.unkeyUnconfirmed": "PTT 释放未确认",
+  "shell.lane.audio.splitOffHeld": "等待关闭 SPLIT",
+  "shell.lane.audio.splitOffHeld.brief": "等待关闭 SPLIT：如果电台没有在发射，请打开再关闭 SPLIT",
+  "shell.lane.audio.splitOffHeld.detail": "正在等待电台关闭 SPLIT。电台报告它正在发射（来自它自己的话筒或电键，或其他程序），在电台报告已停止发射并关闭 SPLIT 之前，Nexus 不会发射。如果电台没有在发射，请在 Nexus 中打开再关闭 SPLIT。",
   "keyConfirm.label": "待确认的已保存密钥",
   "keyConfirm.cloudlog": "要对 {{address}} 使用你保存的 Cloudlog 密钥吗？",
   "keyConfirm.icomLan": "要对 {{address}} 使用你为 {{radio}} 保存的密码吗？",

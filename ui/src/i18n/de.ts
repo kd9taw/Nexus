@@ -1907,6 +1907,7 @@ export const DE: PartialCatalog = {
   // A tone changed under a satellite split: MACHINE TRANSLATIONS, for a native speaker to check.
   "settings.rigControl.satSplitToneChanged": "CTCSS-Ton auf {{tone}} Hz geändert: Öffnet der Satellit nicht, prüfen Sie am Funkgerät den Ton des Uplink-VFOs.",
   "settings.rigControl.satSplitToneOff": "CTCSS-Ton ausgeschaltet: Öffnet der Satellit nicht, prüfen Sie am Funkgerät den Ton des Uplink-VFOs.",
+  "settings.rigControl.splitOffUnconfirmed": "Das Funkgerät hat SPLIT AUS nicht bestätigt, daher bleibt das Senden gesperrt, bis es das tut: Wechseln Sie die Frequenz oder schalten Sie SPLIT ein und wieder aus, um es erneut zu senden.",
   "settings.rigControl.serialHandshake.rtsKeys": "RTS tastet an diesem Port Ihren Sender, daher kann „Serielles Handshake“ nicht Hardware sein — stellen Sie es auf Automatisch oder Keines.",
   "settings.rigControl.hamlibCannotConfirmHolds": "Nexus hat den seriellen Port nicht geöffnet: Es ließ sich nicht bestätigen, dass diese Hamlib-Version die Leitungen RTS und DTR auf Low hält, und den Port ohne das zu öffnen kann einen Sender tasten, der an eine der beiden Leitungen angeschlossen ist. Versuchen Sie es erneut; passiert das weiterhin, aktualisieren Sie Hamlib oder verwenden Sie das mit Nexus mitgelieferte Hamlib.",
   "settings.rigControl.pttLineState.label": "Tastleitung beim Start",
@@ -10035,6 +10036,9 @@ export const DE: PartialCatalog = {
   "shell.lane.audio.ptt.brief": "PTT NICHT ANGENOMMEN: PTT-Methode & Port prüfen (Einstellungen ▸ Funkgerät ▸ Funkgerät & CAT)",
   "shell.lane.audio.pttUnconfirmed": "PTT NICHT BESTÄTIGT",
   "shell.lane.audio.unkeyUnconfirmed": "PTT AUS NICHT BESTÄTIGT",
+  "shell.lane.audio.splitOffHeld": "WARTET AUF SPLIT AUS",
+  "shell.lane.audio.splitOffHeld.brief": "WARTET AUF SPLIT AUS: Sendet das Funkgerät nicht, SPLIT ein- und ausschalten",
+  "shell.lane.audio.splitOffHeld.detail": "Nexus wartet darauf, dass das Funkgerät SPLIT AUS übernimmt. Das Funkgerät meldet, dass es sendet (über sein eigenes Mikrofon oder seine Taste, oder durch ein anderes Programm), und Nexus sendet nicht, bis das Funkgerät meldet, dass es aufgehört hat, und SPLIT AUS übernommen hat. Sendet das Funkgerät nicht, schalten Sie SPLIT in Nexus ein und wieder aus.",
   "shell.lane.audio.flexAudio": "KEIN FLEX-AUDIO",
   "shell.lane.audio.flexAddress": "KEINE FLEX-RADIO-IP",
   "shell.lane.audio.monitor": "KOPFHÖRER-MONITOR AUS",
