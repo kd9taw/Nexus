@@ -41,7 +41,7 @@ fn engine_on(
 
 /// The scene: the fake port, the engine, and a loop that has already applied these settings, so it
 /// keys this serial-PTT rig rather than reopening one.
-fn scene(
+pub(super) fn scene(
     port: &str,
     set: impl FnOnce(&mut tempo_app::settings::Settings),
 ) -> (Arc<Mutex<Engine>>, RadioLoop, MockBackend, Rig) {

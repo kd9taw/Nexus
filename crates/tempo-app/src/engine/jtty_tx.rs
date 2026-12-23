@@ -3143,6 +3143,30 @@ mod tests {
         }
     }
 
+    /// A self-update's halt after a JTTY watchdog trip still stops a logger's voice memory Nexus
+    /// sent: the trip lowers TX without turning the engine's record of that message into a stop.
+    /// The record is set directly (JTTY plays no memory; one played in Phone before the switch here
+    /// is set by the voice-memory tests' path). CONTROL: with no record, the halt adds no stop.
+    #[test]
+    fn the_update_halt_after_a_jtty_watchdog_trip_still_stops_a_program_memory() {
+        for sent in [false, true] {
+            let e = jtty_engine();
+            engine_lock(&e).settings.tx_watchdog_min = 1;
+            send_text(&e, "CQ CQ CQ DE W9XYZ W9XYZ", "").unwrap();
+            frames(&e, 1);
+            let mut g = engine_lock(&e);
+            g.program_voice_mem_sent = sent;
+            g.tx_watchdog_start = Some(now_unix_secs() - 61);
+            assert_eq!(g.poll_jtty(true, 0.0), JttyTick::Idle);
+            assert!(
+                g.tx_watchdog && !g.tx_enabled,
+                "premise: tripped and disarmed"
+            );
+            g.halt_tx_for_update();
+            assert_eq!(g.take_voice_mem_halt(), sent, "record {sent}");
+        }
+    }
+
     /// Pins today's behaviour of the one-shot JTTY watchdog copy (`poll_jtty`'s draining arm)
     /// for the watchdog-collapse refactor: both sides of the `elapsed >= limit` boundary and
     /// every side effect of a trip.

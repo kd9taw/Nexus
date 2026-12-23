@@ -10925,6 +10925,8 @@ export const ES: PartialCatalog = {
   "update.install.label": "Instalar y reiniciar",
   "update.install.title": "Instalar la actualización y reiniciar Nexus",
   "update.installing": "Instalando {{version}} — Nexus se reiniciará…",
+  "update.unkeyOwed": "Nexus aún no sabe si el equipo ha dejado de transmitir. Si sigue en el aire, detén la transmisión en el propio equipo. La actualización espera hasta que Nexus lo sepa. Si no puede averiguarlo (el equipo está apagado o Nexus ya no tiene conexión con él), reinicia Nexus y después instala.",
+  "update.mayBeOnAir": "¿Aún transmite?",
   "update.notNow.label": "Ahora no",
   "update.notNow.title": "Ahora no — la actualización se queda descargada",
   "update.held": "Nexus {{version}} está listo, pero este ordenador controla una estación con Nexus {{station}}. Actualiza primero la estación en el cuarto de radio, o las dos a la vez: instalar aquí ahora termina la operación remota hasta que la estación tenga también {{version}}.",
