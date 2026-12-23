@@ -46,8 +46,12 @@ export interface ConfirmOptions {
   danger?: boolean
 }
 
+/** Yes, no, or the second thing a question offers (`otherLabel`). */
+export type Answer = boolean | 'other'
+
 interface Request extends ConfirmOptions {
-  resolve: (ok: boolean) => void
+  otherLabel?: string
+  resolve: (answer: Answer) => void
   /** The control the question was asked from (focused when `confirmDialog` was called). */
   opener: HTMLElement | null
 }
@@ -56,15 +60,25 @@ let present: ((r: Request) => void) | null = null
 
 /** Ask the operator to confirm. Resolves true only on an explicit yes. */
 export function confirmDialog(opts: ConfirmOptions): Promise<boolean> {
+  return ask(opts, (answer) => answer === true)
+}
+
+/** Ask a question with a second thing to do, on a button of its own (`otherLabel`): 'other' only on
+ *  that button, true only on an explicit yes, and false for everything else, as `confirmDialog`. */
+export function chooseDialog(opts: ConfirmOptions & { otherLabel: string }): Promise<Answer> {
+  return ask(opts, (answer) => answer)
+}
+
+function ask<T>(opts: ConfirmOptions & { otherLabel?: string }, read: (answer: Answer) => T): Promise<T> {
   if (!present) {
     // No host mounted. Refuse rather than proceed: see FAIL CLOSED above.
     console.error('confirmDialog: no <ConfirmHost/> mounted — refusing the action')
-    return Promise.resolve(false)
+    return Promise.resolve(read(false))
   }
   // The control the question is asked from: the keyboard goes back to it when the question closes
   // — and, should a yes remove it, to the one that takes its place (focusReturn.ts).
   const opener = focusedControl()
-  return new Promise<boolean>((resolve) => present?.({ ...opts, resolve, opener }))
+  return new Promise<T>((resolve) => present?.({ ...opts, resolve: (answer) => resolve(read(answer)), opener }))
 }
 
 
@@ -97,11 +111,11 @@ export function ConfirmHost() {
     }
   }, [])
 
-  const close = (ok: boolean) => {
+  const close = (answer: Answer) => {
     const opener = pending.current?.opener
     // Planned now, while the page is as the question found it — before the answer is acted on.
-    returning.current = opener ? planReturn(opener, ok) : null
-    pending.current?.resolve(ok)
+    returning.current = opener ? planReturn(opener, answer !== false) : null
+    pending.current?.resolve(answer)
     pending.current = null
     setReq(null)
   }
@@ -127,6 +141,11 @@ export function ConfirmHost() {
         <button type="button" className="settings-refresh" onClick={() => close(false)} autoFocus>
           {req?.cancelLabel ?? 'Cancel'}
         </button>
+        {req?.otherLabel && (
+          <button type="button" className="settings-refresh" onClick={() => close('other')}>
+            {req.otherLabel}
+          </button>
+        )}
         <button
           type="button"
           className={req?.danger ? 'settings-save danger' : 'settings-save'}
