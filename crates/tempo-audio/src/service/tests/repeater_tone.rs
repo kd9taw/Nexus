@@ -1039,6 +1039,35 @@ fn a_refused_repeater_holds_a_key_for_its_tries_and_no_longer() {
     }
 }
 
+/// ⛔ A repeater picked in the middle of an over holds nothing up: the over goes on, nothing says it
+/// waits, and the clock that would turn transmit off never starts.
+#[test]
+fn an_over_goes_on_when_a_repeater_is_picked_under_it() {
+    for again in AGAIN {
+        let mut s = Scene::new(3085, Takes::Icom, IC705);
+        s.in_phone();
+        s.steps(4);
+        let page = (again == Again::RemoteMic).then(|| Page::open(&mut s));
+        let mark = s.mark();
+        let mut k = KeyedAgain {
+            s,
+            again,
+            page,
+            mark,
+        };
+        k.press();
+        k.run(10);
+        assert!(k.s.rig.keyed, "{again:?}: scene: keyed");
+        k.s.pick(SAME_BAND);
+        k.run(10);
+        assert!(k.s.rig.keyed, "{again:?}: the over goes on");
+        assert_eq!(k.overs().len(), 1, "{again:?}: one key-down");
+        assert!(!k.said(), "{again:?}");
+        assert!(k.s.state.key_waiting_since.is_none(), "{again:?}");
+        assert!(k.s.state.repeater_due, "{again:?}: scene: it is due");
+    }
+}
+
 /// Control: with nothing owed, a repeater picked and keyed in the same moment keys on that tick.
 #[test]
 fn a_key_with_nothing_owed_waits_for_nothing() {
