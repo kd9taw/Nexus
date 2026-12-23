@@ -308,7 +308,7 @@ fn in_the_radios_rtty_mode_a_voice_is_licensed_as_on_lsb() {
         ] {
             for step in 0..(hi - lo) * 2 {
                 let dial = f64::from(lo) / 1e3 + f64::from(step) * 0.0005;
-                let mut at = |e: &mut Engine| {
+                let at = |e: &mut Engine| {
                     e.settings.dial_mhz = dial;
                     e.voice_allowed()
                 };
