@@ -47,7 +47,7 @@ your Flex you need:
    endpoints (Nexus prefers the live **DAX TX** endpoint that actually keys, and
    **DAX Audio RX 1** for slice A). This is bit-clean digital audio with no sound
    card in the path.
-4. **Save**, then **Test CAT**.
+4. Press **Apply and test**.
 
 `127.0.0.1:5002` assumes SmartSDR CAT is running **on the same machine as
 Nexus**. If it runs on another PC — which is the normal arrangement if Nexus is

@@ -7,6 +7,7 @@
 // of theirs. The harness is SettingsPanel.js8.test.tsx's.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, within, waitFor } from '@testing-library/react'
+import { saveAll } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import defaultSettings from './__fixtures__/defaultSettings.json'
@@ -110,10 +111,7 @@ function toggle(fs: HTMLElement, label: string): HTMLElement {
 }
 
 async function clickSave() {
-  const save = (await screen.findAllByRole('button', { name: 'Save' })).find(
-    (b) => (b as HTMLButtonElement).type === 'submit',
-  )!
-  fireEvent.click(save)
+  await saveAll()
 }
 
 describe('Settings ▸ JS8: heartbeat networking and presence', () => {

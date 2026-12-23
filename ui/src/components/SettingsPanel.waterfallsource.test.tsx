@@ -9,6 +9,7 @@
 // form, a radio opened with Edit through its own patch, and the other radio never touched.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { saveAll } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import defaultSettings from './__fixtures__/defaultSettings.json'
@@ -152,12 +153,6 @@ async function pickerOnScreen(): Promise<HTMLSelectElement | null> {
   return (label?.parentElement?.querySelector('select') as HTMLSelectElement | null) ?? null
 }
 
-function footerSave() {
-  return screen
-    .getAllByRole('button', { name: 'Save' })
-    .find((b) => (b as HTMLButtonElement).type === 'submit')!
-}
-
 describe('the Waterfall source picker', () => {
   it("shows the radio's scope by default, and an older radio with no choice saved reads the same", async () => {
     for (const radio of [IC7300, { ...IC7300, nativeScope: undefined }]) {
@@ -175,7 +170,7 @@ describe('the Waterfall source picker', () => {
     renderPanel(settingsFor({}))
     const picker = (await pickerOnScreen())!
     fireEvent.change(picker, { target: { value: 'audio' } })
-    fireEvent.click(footerSave())
+    await saveAll()
     await waitFor(() => expect(api.get('setSettings')).toHaveBeenCalled())
     const saved = lastCall('setSettings')![0] as { nativeScope?: string; radios: { id: number; nativeScope: string }[] }
     expect(saved.nativeScope, 'the flat form carries the radio in use').toBe('audio')
@@ -191,7 +186,7 @@ describe('the Waterfall source picker', () => {
     const picker = (await pickerOnScreen())!
     expect(picker.value).toBe('auto')
     fireEvent.change(picker, { target: { value: 'audio' } })
-    fireEvent.click(footerSave())
+    await saveAll()
     await waitFor(() => expect(api.get('updateRadioProfile')).toHaveBeenCalled())
     const [id, patch] = lastCall('updateRadioProfile') as [number, Record<string, unknown>]
     expect(id).toBe(1)

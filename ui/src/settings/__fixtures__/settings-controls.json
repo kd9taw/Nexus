@@ -461,7 +461,6 @@
 "SettingsPanel.tsx button onClick={() => updateBool('logSpaceWeather', !form.logSpaceWeather)}",
 "SettingsPanel.tsx select onChange={(e) => update('propEngine', e.target.value)}",
 "SettingsPanel.tsx input onChange={(e) => { const num = Number(e.target.value) if (!Number.isNaN(num)) updateNum(k, num) }}",
-"SettingsPanel.tsx button type=\"submit\"",
 "SettingsPhoneTab.tsx select onChange={(e) => update('phoneMode', e.target.value)}",
 "SettingsPhoneTab.tsx select onChange={(e) => update('rptrShift', e.target.value)}",
 "SettingsPhoneTab.tsx select onChange={(e) => setForm((p) => (p ? { ...p, ctcssToneHz: Number(e.target.value) } : p)) }",

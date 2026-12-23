@@ -56,7 +56,7 @@ export const SERIAL_LINE_RTS = 'RTS'
  * THE POSITION-NAME RULE, for each save that can turn club sync on: Save, and the click that joins
  * a found club event. True when the save turns club sync on, or takes away a name that was there,
  * and leaves no position name. `saved` is what is saved before it, `next` what it leaves saved. It
- * asks about the CHANGE, never the state; `handleSubmit` says why.
+ * asks about the CHANGE, never the state; `checked` in the panel says why.
  */
 export function positionNameMissing(saved: Settings | null, next: Settings): boolean {
   const wasHosting = saved?.fdHostEnable === true

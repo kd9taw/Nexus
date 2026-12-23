@@ -1,0 +1,447 @@
+// @vitest-environment jsdom
+//
+// HOW SETTINGS SAVES. A switch or a list at once, a typed box on Enter or on leaving it, the radio's connection, the
+// sound devices and the logins only on Apply, a transmit safety value only on its own Save. Each promise below is one
+// way a half-made change could reach the radio, or a transmit guard could move by itself.
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { render, screen, cleanup, fireEvent, act } from '@testing-library/react'
+import { SettingsPanel } from './SettingsPanel'
+import { pushToast } from '../toast'
+import { SETTINGS_TABS } from '../settings/registry'
+import { noteWaiting, takeLeftWaiting } from '../settings/waitingNote'
+import type { FeaturesApi } from '../useFeatures'
+import type { Settings } from '../types'
+import defaultSettings from './__fixtures__/defaultSettings.json'
+
+vi.setConfig({ testTimeout: 15_000 })
+
+const api = vi.hoisted(() => {
+  const spies: Record<string, ReturnType<typeof vi.fn>> = {}
+  const get = (name: string) => {
+    if (!spies[name]) spies[name] = vi.fn(() => Promise.resolve(null))
+    return spies[name]
+  }
+  return { spies, get }
+})
+
+vi.mock('../api', async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown>>()
+  const mod: Record<string, unknown> = {}
+  for (const name of Object.keys(actual)) {
+    mod[name] = typeof actual[name] === 'function' ? api.get(name) : actual[name]
+  }
+  return mod
+})
+vi.mock('../toast', () => ({
+  pushToast: vi.fn(),
+  withErrorToast: vi.fn(async (fn: () => Promise<unknown>) => fn()),
+}))
+
+const FTDX10 = {
+  id: 0,
+  name: 'FTDX10',
+  enabled: true,
+  serialPort: 'COM3',
+  baud: 38400,
+  rigModel: 1042,
+  rigModelName: 'Yaesu FTDX10',
+  rigConn: 'serial',
+  rigAddr: '',
+  rigctldPort: 4532,
+  rotctldPort: 4533,
+  icomNativeCat: false,
+  audioIn: 'in-0',
+  audioOut: 'out-0',
+  txLevel: 1,
+  rxGain: 1,
+  pttMethod: 'cat',
+  rotatorModel: 0,
+  rotatorPort: '',
+  rotatorBaud: 9600,
+  rotatorHost: '',
+  nativeScope: 'auto',
+  bands: [],
+  flexRadioIp: '',
+  flexNativePan: false,
+  flexNativeAudio: false,
+}
+const IC7300 = {
+  ...FTDX10,
+  id: 1,
+  name: 'IC-7300',
+  serialPort: 'COM9',
+  rigModel: 3073,
+  rigModelName: 'Icom IC-7300',
+  rigctldPort: 4534,
+  rotctldPort: 4535,
+  audioIn: 'in-1',
+  audioOut: 'out-1',
+}
+
+let station: Record<string, unknown> = {}
+
+/** Open Settings on `held`: the settings the form loads, and holds from then on. */
+function openOn(held: Partial<Settings> = {}, target?: string) {
+  station = structuredClone({
+    ...defaultSettings,
+    ...FTDX10, // the flat mirror describes the ACTIVE radio
+    mycall: 'KD9TAW',
+    mygrid: 'EN52',
+    activeRadio: 0,
+    radios: [FTDX10, IC7300],
+    band: '20m',
+    dialMhz: 14.074,
+    sideband: 'USB',
+    qrzLogbookUpload: false,
+    lotwUsername: 'KD9TAW',
+    eqslUsername: 'KD9TAW',
+    ...held,
+  })
+  const features = {
+    enabled: () => true,
+    setEnabled: vi.fn(),
+    all: () => [],
+    profile: 'full',
+    setProfile: vi.fn(),
+  } as unknown as FeaturesApi
+  return render(
+    <SettingsPanel
+      target={target}
+      activeRadioId={0}
+      scale={1 as never}
+      scaleMode={'auto' as never}
+      scaleCap={1 as never}
+      onScaleModeChange={() => {}}
+      onScaleCapChange={() => {}}
+      density={'comfortable' as never}
+      onDensityChange={() => {}}
+      onResetLayout={() => {}}
+      features={features}
+    />,
+  )
+}
+
+
+// jsdom has none; a deep link scrolls to its section.
+Element.prototype.scrollIntoView = () => {}
+
+beforeEach(() => {
+  localStorage.clear()
+  for (const spy of Object.values(api.spies)) {
+    spy.mockClear()
+    spy.mockResolvedValue(null)
+  }
+  for (const name of ['getRigModels', 'getAllRigModels', 'getSerialPorts', 'getSerialPortsDetailed', 'getBandPlan', 'getPortlessRigModels', 'contestWindows']) {
+    api.get(name).mockResolvedValue([])
+  }
+  for (const name of ['getCredentialsStatus', 'getConnectionLog', 'detectRigs', 'getAssistanceJournal', 'getCatCwUnprovenRigModels', 'getCatCwNoMorseRigModels', 'getPttMicDataRigModels']) api.get(name).mockResolvedValue([])
+  api.get('appVersion').mockResolvedValue('1.27.0')
+  api.get('getAudioDevices').mockResolvedValue({ input: ['in-0', 'other-in'].map((name) => ({ name, label: name })), output: ['out-0', 'other-out'].map((name) => ({ name, label: name })) })
+  api.get('getSettings').mockImplementation(async () => structuredClone(station))
+  api.get('setSettings').mockImplementation(async (s: Record<string, unknown>) => {
+    station = structuredClone(s)
+    return {}
+  })
+  api.get('updateRadioProfile').mockImplementation(async (id: number, patch: Record<string, unknown>) => {
+    station = { ...station, radios: (station.radios as { id: number }[]).map((r) => (r.id === id ? { ...r, ...patch } : r)) }
+    return {}
+  })
+  api.get('testCat').mockResolvedValue({ ok: true, detail: '14.074' })
+})
+afterEach(cleanup)
+
+const saves = () => api.get('setSettings').mock.calls.map((c) => c[0] as Settings)
+const rest = () => act(() => new Promise((r) => setTimeout(r, 60)))
+const openTab = async (id: string) => {
+  const label = SETTINGS_TABS.find((t) => t.id === id)!.label
+  fireEvent.click(await screen.findByRole('tab', { name: label }))
+}
+const box = (key: string) => document.querySelector<HTMLInputElement>(`[data-setting="${key}"]`)!
+/** Typed as fingers do: focus, one change per letter, still in the box. */
+const type = (el: HTMLInputElement, text: string) => {
+  el.focus()
+  for (let i = 1; i <= text.length; i++) fireEvent.change(el, { target: { value: text.slice(0, i) } })
+}
+const field = (label: RegExp | string) => screen.getByLabelText(label, { selector: 'input, select' }) as HTMLInputElement
+
+describe('ordinary settings', () => {
+  it('a switch saves at once, says so, and Undo puts it back', async () => {
+    openOn({ disableTxAfter73: false })
+    await openTab('ft')
+    fireEvent.click(box('disableTxAfter73'))
+    expect(await screen.findByText(/Saved: Disable TX after sending 73/)).toBeTruthy()
+    expect(station.disableTxAfter73).toBe(true)
+    expect(saves()).toHaveLength(1)
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    await rest()
+    expect(station.disableTxAfter73).toBe(false)
+  })
+
+  it('a typed box saves once, on leaving it, never per letter', async () => {
+    openOn({ opName: '' })
+    await openTab('station')
+    const name = await screen.findByLabelText(/^Operator name/)
+    type(name as HTMLInputElement, 'Sam')
+    await rest()
+    expect(saves()).toHaveLength(0)
+    fireEvent.blur(name)
+    await rest()
+    expect(saves()).toHaveLength(1)
+    expect(station.opName).toBe('Sam')
+  })
+
+  it('…or on Enter', async () => {
+    openOn({ opName: '' })
+    await openTab('station')
+    const name = await screen.findByLabelText(/^Operator name/)
+    type(name as HTMLInputElement, 'Sam')
+    fireEvent.keyDown(name, { key: 'Enter', code: 'Enter' })
+    await rest()
+    expect(station.opName).toBe('Sam')
+  })
+
+  it('a list walked with a held arrow saves where it ends, once', async () => {
+    openOn({ units: 'auto' } as Partial<Settings>)
+    await openTab('station')
+    const units = (await screen.findByLabelText('Units')) as HTMLSelectElement
+    const values = [...units.options].map((o) => o.value).filter((v) => v !== units.value)
+    for (const value of values) {
+      fireEvent.keyDown(units, { key: 'ArrowDown', code: 'ArrowDown' })
+      fireEvent.change(units, { target: { value } })
+    }
+    await rest()
+    expect(saves()).toHaveLength(0)
+    fireEvent.keyUp(units, { key: 'ArrowDown', code: 'ArrowDown' })
+    await rest()
+    expect(saves()).toHaveLength(1)
+    expect(station.units).toBe(values[values.length - 1])
+  })
+
+  it('an empty callsign is not saved, and does not stop another setting', async () => {
+    openOn({ opName: '' })
+    await openTab('station')
+    const call = await screen.findByLabelText(/^Callsign/)
+    fireEvent.change(call, { target: { value: '' } })
+    fireEvent.blur(call)
+    await rest()
+    expect(saves()).toHaveLength(0)
+    const name = screen.getByLabelText(/^Operator name/)
+    type(name as HTMLInputElement, 'Sam')
+    fireEvent.blur(name)
+    await rest()
+    expect([station.mycall, station.opName]).toEqual(['KD9TAW', 'Sam'])
+  })
+
+  it('a refused save says so, is not sent again by itself, and Try again sends it', async () => {
+    openOn({ disableTxAfter73: false })
+    await openTab('ft')
+    api.get('setSettings').mockRejectedValueOnce('The disk is full')
+    fireEvent.click(box('disableTxAfter73'))
+    expect(await screen.findByText('The disk is full')).toBeTruthy()
+    await rest()
+    expect(saves()).toHaveLength(1)
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    await rest()
+    expect(station.disableTxAfter73).toBe(true)
+  })
+})
+
+describe('⛔ nothing half-set reaches the radio or a sound device', () => {
+  it('port and baud wait for Apply, through another setting saved meanwhile, and go as one change', async () => {
+    openOn({}, 'rig-control')
+    const port = await screen.findByLabelText(/^Serial Port/, { selector: 'input, select' })
+    fireEvent.change(port, { target: { value: 'COM7' } })
+    fireEvent.blur(port)
+    fireEvent.change(field(/^Baud/), { target: { value: '19200' } })
+    await rest()
+    expect(saves()).toHaveLength(0)
+    expect(screen.getByText(/Nothing has been sent to the radio/).textContent).toMatch(/COM3 → COM7.*38,400 → 19,200/)
+    await openTab('ft')
+    fireEvent.click(box('disableTxAfter73'))
+    await rest()
+    expect(saves()).toHaveLength(1)
+    expect([station.serialPort, station.baud]).toEqual(['COM3', 38400])
+    fireEvent.click(screen.getByRole('button', { name: 'Apply and test' }))
+    await rest()
+    expect(saves()).toHaveLength(2)
+    expect([station.serialPort, station.baud]).toEqual(['COM7', 19200])
+    expect(api.get('testCat')).toHaveBeenCalledTimes(1)
+    expect(screen.queryByText(/Nothing has been sent to the radio/)).toBeNull()
+  })
+
+  it('a sound device waits for its own Apply, and the radio’s Apply leaves it waiting', async () => {
+    openOn({}, 'audio')
+    fireEvent.change(await screen.findByLabelText(/^Output Device/, { selector: 'select' }), { target: { value: 'other-out' } })
+    await openTab('radio')
+    fireEvent.click(await screen.findByRole('button', { name: 'Change: Radio connection' }))
+    fireEvent.change(field(/^Serial Port/), { target: { value: 'COM7' } })
+    fireEvent.blur(field(/^Serial Port/))
+    await rest()
+    fireEvent.click(screen.getByRole('button', { name: 'Apply and test' }))
+    await rest()
+    expect([station.serialPort, station.audioOut]).toEqual(['COM7', 'out-0'])
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }))
+    await rest()
+    expect(station.audioOut).toBe('other-out')
+  })
+
+  it('the answer to another save leaves a waiting change waiting', async () => {
+    const plain = { dataModesPlainSsb: false }
+    openOn({ ...plain, radios: [{ ...FTDX10, ...plain }, IC7300] } as never, 'rig-control')
+    await screen.findByLabelText(/^Serial Port/, { selector: 'input, select' })
+    const ssb = () => {
+      const shut = screen.queryByRole('button', { name: /Advanced/, expanded: false })
+      if (shut) fireEvent.click(shut)
+      return screen.getByRole('switch', { name: /plain SSB/ })
+    }
+    fireEvent.click(ssb())
+    await openTab('ft')
+    fireEvent.click(box('disableTxAfter73'))
+    await rest()
+    expect(saves()).toHaveLength(1)
+    expect(saves()[0]).toMatchObject(plain)
+    await openTab('radio')
+    expect(ssb().getAttribute('aria-checked')).toBe('true')
+    fireEvent.click(screen.getByRole('button', { name: 'Apply and test' }))
+    await rest()
+    expect(saves()[1]).toMatchObject({ dataModesPlainSsb: true })
+  })
+
+  it('every save sends the settings the station holds, none missing and none new, and never touches TX', async () => {
+    openOn({}, 'rig-control')
+    const held = Object.keys(station).sort()
+    const port = await screen.findByLabelText(/^Serial Port/, { selector: 'input, select' })
+    fireEvent.change(port, { target: { value: 'COM7' } })
+    fireEvent.blur(port)
+    await openTab('ft')
+    fireEvent.click(box('disableTxAfter73'))
+    await rest()
+    fireEvent.click(screen.getByRole('button', { name: 'Apply and test' }))
+    await rest()
+    expect(saves()).toHaveLength(2)
+    for (const sent of saves()) expect(Object.keys(sent).filter((k) => sent[k as keyof Settings] !== undefined).sort()).toEqual(held)
+    expect(api.get('setTxEnabled')).not.toHaveBeenCalled()
+  })
+
+  it('the settled line says what is in use until the Apply', async () => {
+    openOn({}, 'rig-control')
+    // A link to the section opens the group.
+    await screen.findByRole('button', { name: 'Done: Radio connection' })
+    const line = () => document.querySelector('.settings-settled[data-group="radio"]')!.textContent
+    const port = field(/^Serial Port/)
+    fireEvent.change(port, { target: { value: 'COM7' } })
+    fireEvent.blur(port)
+    await rest()
+    expect(line()).toMatch(/COM3/)
+    fireEvent.click(screen.getByRole('button', { name: 'Apply and test' }))
+    await rest()
+    expect(line()).toMatch(/COM7/)
+  })
+
+  it('Discard puts the page back and sends nothing', async () => {
+    openOn({}, 'rig-control')
+    const port = await screen.findByLabelText(/^Serial Port/, { selector: 'input, select' })
+    fireEvent.change(port, { target: { value: 'COM7' } })
+    fireEvent.blur(port)
+    await rest()
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }))
+    await rest()
+    expect(field(/^Serial Port/).value).toBe('COM3')
+    expect(saves()).toHaveLength(0)
+  })
+
+  it('closing Settings with something waiting sends nothing and names it, without its value', async () => {
+    const page = openOn({}, 'rig-control')
+    const port = await screen.findByLabelText(/^Serial Port/, { selector: 'input, select' })
+    fireEvent.change(port, { target: { value: 'COM7' } })
+    fireEvent.blur(port)
+    await rest()
+    expect(localStorage.getItem('nexus.settings.waiting')).toBe('["Serial Port"]')
+    page.unmount()
+    await rest()
+    expect(saves()).toHaveLength(0)
+    expect(vi.mocked(pushToast).mock.calls.map((c) => c[0]).join()).toMatch(/Not sent.*Serial Port/)
+    expect(localStorage.getItem('nexus.settings.waiting')).toBeNull()
+  })
+})
+
+describe('after a crash with something waiting', () => {
+  it('the next start names it once, and a damaged note is no note', () => {
+    noteWaiting(['Serial Port', 'Baud'])
+    expect(takeLeftWaiting()).toEqual(['Serial Port', 'Baud'])
+    expect(takeLeftWaiting()).toEqual([])
+    localStorage.setItem('nexus.settings.waiting', '{"a":')
+    expect(takeLeftWaiting()).toEqual([])
+    expect(api.get('setSettings')).not.toHaveBeenCalled()
+  })
+})
+
+describe('⛔ a transmit safety value changes only by its own Save', () => {
+  it('not by leaving the box, Enter, another save, another Apply, Test CAT or closing Settings', async () => {
+    const page = openOn({ txWatchdogMin: 12, disableTxAfter73: false })
+    await openTab('power')
+    type(box('txWatchdogMin'), '2')
+    fireEvent.keyDown(box('txWatchdogMin'), { key: 'Enter', code: 'Enter' })
+    fireEvent.blur(box('txWatchdogMin'))
+    await rest()
+    expect(saves()).toHaveLength(0)
+    expect(screen.getByText('Not saved yet. Nexus still uses 12.')).toBeTruthy()
+    await openTab('ft')
+    fireEvent.click(box('disableTxAfter73'))
+    await rest()
+    expect([station.disableTxAfter73, station.txWatchdogMin]).toEqual([true, 12])
+    await openTab('radio')
+    fireEvent.click(screen.getAllByRole('button', { name: /Test CAT/ })[0])
+    await rest()
+    expect(api.get('testCat')).toHaveBeenCalled()
+    expect(station.txWatchdogMin).toBe(12)
+    page.unmount()
+    await rest()
+    expect(station.txWatchdogMin).toBe(12)
+  })
+
+  it('its Save saves it, and Keep puts the old one back', async () => {
+    openOn({ txWatchdogMin: 12 })
+    await openTab('power')
+    type(box('txWatchdogMin'), '15')
+    fireEvent.click(screen.getByRole('button', { name: 'Keep 12' }))
+    await rest()
+    expect(box('txWatchdogMin').value).toBe('12')
+    type(box('txWatchdogMin'), '15')
+    fireEvent.click(screen.getByRole('button', { name: 'Save 15' }))
+    await rest()
+    expect(station.txWatchdogMin).toBe(15)
+    expect(saves()).toHaveLength(1)
+  })
+
+  it('a held key presses a safety switch once', async () => {
+    openOn({ disableTxAfter73: false })
+    await openTab('ft')
+    const sw = box('disableTxAfter73')
+    expect(fireEvent.keyDown(sw, { key: 'Enter', code: 'Enter' })).toBe(true)
+    expect(fireEvent.keyDown(sw, { key: 'Enter', code: 'Enter', repeat: true })).toBe(false)
+  })
+
+  it('a wheel over a number box or a list with the keyboard on it is taken by the page', async () => {
+    openOn({ txWatchdogMin: 12 })
+    await openTab('power')
+    box('txWatchdogMin').focus()
+    expect(fireEvent.wheel(box('txWatchdogMin'), { deltaY: 100 })).toBe(false)
+    await openTab('station')
+    box('licenseClass').focus()
+    expect(fireEvent.wheel(box('licenseClass'), { deltaY: 100 })).toBe(false)
+  })
+
+  it('the licence class waits for its Save, however the list is moved', async () => {
+    openOn({ licenseClass: 'general' })
+    await openTab('station')
+    await screen.findByLabelText(/^Callsign/)
+    fireEvent.change(box('licenseClass'), { target: { value: 'extra' } })
+    fireEvent.blur(box('licenseClass'))
+    await rest()
+    expect(station.licenseClass).toBe('general')
+    fireEvent.click(screen.getByRole('button', { name: /^Save Amateur Extra|^Save .*Extra/ }))
+    await rest()
+    expect(station.licenseClass).toBe('extra')
+  })
+})

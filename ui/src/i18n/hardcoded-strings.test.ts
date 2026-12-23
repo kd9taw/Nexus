@@ -42,6 +42,7 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
 import { EN, type MessageKey } from './index'
+import { APPLY_GROUPS, SAFETY } from '../settings/howSaves'
 import { PANEL_FILES } from '../settings/panelSource.testkit'
 
 /**
@@ -206,6 +207,7 @@ const MIGRATED = [
   'components/SettingsSearch.tsx',
   // The help behind the "?", the services' lines and the search in the help: born catalogued.
   'components/SettingsHelp.tsx',
+  'components/SettingsSaving.tsx',
   'components/ServiceLine.tsx',
   'settings/helpSearch.ts',
   'components/OnboardingBanner.tsx',
@@ -1482,7 +1484,12 @@ describe('migrated surfaces carry no hardcoded operator-visible strings', () => 
 // ── keys and catalog agree ────────────────────────────────────────────────────────────
 
 describe('every key resolves, and every entry is used', () => {
-  const used = new Set([...MIGRATED, ...PARTIAL].flatMap((rel) => findKeys(rel, read(rel))))
+  // What the Settings bar calls a change is a table by setting, read as the values it holds.
+  const savingNames = [...Object.values(APPLY_GROUPS).flatMap((g) => [g.title, ...Object.values(g.keys)]), ...Object.values(SAFETY)]
+  const used = new Set([
+    ...[...MIGRATED, ...PARTIAL].flatMap((rel) => findKeys(rel, read(rel))),
+    ...savingNames.filter((k) => typeof k === 'string'),
+  ])
 
   it('finds keys at all — the extractor is not silently returning nothing', () => {
     expect(used.size).toBeGreaterThan(10)

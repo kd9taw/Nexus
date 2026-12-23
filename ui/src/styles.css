@@ -18587,6 +18587,69 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   border-top: 1px solid var(--border-soft);
   background: var(--bg-elev);
 }
+/* The saving bar's own part (SettingsSaving.tsx): one line per group that waits, then what was saved last. */
+.settings-savebar {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-height: calc(var(--vh-eff) * 0.3);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: var(--touch);
+}
+.settings-waits {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+.settings-waits-words {
+  flex: 1 1 18em;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--text);
+  font-size: calc(13px * var(--text-scale));
+}
+.settings-waits .settings-ok {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* A transmit safety value typed and not saved: under its own row, in the warning colour. */
+.settings-notsaved {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  margin-top: 6px;
+  padding-left: 10px;
+  border-left: 3px solid var(--alert-warning);
+  color: var(--text);
+  font-size: calc(13px * var(--text-scale));
+}
+/* A settled group's one line, and the boxes behind it: in the grid as if they stood in it themselves. */
+.settings-settled {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+}
+.settings-settled-values {
+  flex: 1 1 14em;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: calc(14px * var(--text-scale));
+}
+.settings-waitsfor {
+  display: contents;
+}
+.settings-waitsfor[hidden] {
+  display: none;
+}
 .settings-error {
   color: var(--state-weak);
   font-size: calc(13px * var(--text-scale));

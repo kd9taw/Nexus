@@ -51,7 +51,7 @@ The address programs connect to appears beside the switch, usually
 `127.0.0.1:40001`, with a **Copy** button. A second Nexus window on the same
 computer serves on the next port, `127.0.0.1:40002`, and its address says so.
 If the port is taken, a sentence saying so takes the address's place. Give
-**TCI server port** a number nothing else on this computer uses, and save.
+**TCI server port** a number nothing else on this computer uses, and press **Apply**.
 
 ### The settings
 

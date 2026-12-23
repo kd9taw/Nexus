@@ -19,6 +19,7 @@ import { render, cleanup, act, fireEvent, screen, waitFor } from '@testing-libra
 import { CwCockpit } from './CwCockpit'
 import { patchSettings } from '../settings/patch'
 import { SettingsPanel } from './SettingsPanel'
+import { saveAll } from './settingsSave.testkit'
 import { CONTEST_LAYOUT_ROLES } from '../features/esmRoles'
 import type { AppSnapshot, FieldDayStatus } from '../types'
 import type { FeaturesApi } from '../useFeatures'
@@ -363,6 +364,8 @@ describe('Save writes the store Settings ▸ CW ▸ Macros edits', () => {
   async function openSettingsCw() {
     for (const name of ['getRigModels', 'getAllRigModels', 'getSerialPortsDetailed', 'getBandPlan', 'getCredentialsStatus', 'getConnectionLog', 'detectRigs'])
       api.get(name).mockImplementation(async () => [])
+    // Settings opens on My station, which reads the feeds: none to report.
+    api.get('getFeedHealth').mockImplementation(async () => null)
     api.get('getAudioDevices').mockImplementation(async () => ({ input: [], output: [] }))
     api.get('appVersion').mockImplementation(async () => '0.0.0')
     render(
@@ -431,7 +434,7 @@ describe('Save writes the store Settings ▸ CW ▸ Macros edits', () => {
     setSettings().mockClear()
     await openSettingsCw()
     fireEvent.click(await screen.findByRole('button', { name: 'Customize' }))
-    fireEvent.click(await screen.findByRole('button', { name: /^Save$/i }))
+    await saveAll()
     await waitFor(() => expect(setSettings()).toHaveBeenCalled())
     const customized = (lastSaved().macros.cwProfiles as { macros: { key: string; label: string; text: string }[] }[])[0].macros
     expect(ours).toEqual(customized.map((m) => (m.key === 'F3' ? { ...m, text: '! UR {RST} {RST} BK' } : m)))

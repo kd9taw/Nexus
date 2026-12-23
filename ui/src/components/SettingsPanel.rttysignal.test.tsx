@@ -8,6 +8,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, within, waitFor } from '@testing-library/react'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { keepsWhatItIsSent, saveAll, saveSomethingElse } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import { RTTY_LOW_TONE_HZ_MIN, RTTY_LOW_TONE_HZ_MAX } from './settingsPanelShared'
 import type { FeaturesApi } from '../useFeatures'
@@ -101,10 +102,7 @@ function selectFor(fs: HTMLElement, label: string): HTMLSelectElement | null {
 }
 
 async function clickSave() {
-  const save = (await screen.findAllByRole('button', { name: 'Save' })).find(
-    (b) => (b as HTMLButtonElement).type === 'submit',
-  )!
-  fireEvent.click(save)
+  await saveAll()
 }
 
 /** The `<input>` in the same field box as the `.settings-label` span `label`, or null. */
@@ -167,11 +165,14 @@ function lastSaved(): unknown {
 describe('Settings ▸ Keyboard modes ▸ RTTY ▸ Low tone — never saves junk', () => {
   async function saveAfter(stored: Record<string, unknown>, ...typed: string[]) {
     const fs = await openRtty(stored)
+    keepsWhatItIsSent(api)
     const box = inputFor(fs, 'Low tone (Hz)')!
     for (const v of typed) fireEvent.change(box, { target: { value: v } })
     // A real click on Save moves focus off the box first; jsdom's click does not.
     fireEvent.blur(box)
     await clickSave()
+    // Every save carries the tone, whether it was the change or not.
+    await saveSomethingElse()
     await waitFor(() => expect(api.get('setSettings')).toHaveBeenCalled())
     return (lastSaved() as { rttyLowToneHz?: number }).rttyLowToneHz
   }
@@ -210,7 +211,7 @@ describe('Settings ▸ Keyboard modes ▸ RTTY ▸ Low tone — never saves junk
     for (const bad of [0, 9000, 299, 2701]) {
       const fs = await openRtty({ rttyLowToneHz: bad })
       expect(inputFor(fs, 'Low tone (Hz)')!.value, String(bad)).toBe('2125')
-      await clickSave()
+      await saveSomethingElse()
       await waitFor(() => expect(api.get('setSettings')).toHaveBeenCalled())
       expect((lastSaved() as { rttyLowToneHz?: number }).rttyLowToneHz, String(bad)).toBe(2125)
       cleanup()

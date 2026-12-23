@@ -7,6 +7,7 @@
 // that cannot host Parsec is told so instead of being offered a switch that would do nothing.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { saveAll } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import type { ParsecPresence } from '../types'
@@ -90,11 +91,8 @@ async function openRadioTab() {
 const theSwitch = () =>
   screen.queryByRole('switch', { name: EN['settings.transmit.parsecStop.label'] })
 
-function clickSave() {
-  const save = screen
-    .getAllByRole('button', { name: 'Save' })
-    .find((b) => (b as HTMLButtonElement).type === 'submit')!
-  fireEvent.click(save)
+async function clickSave() {
+  await saveAll()
 }
 
 const lastSaved = () => {
@@ -139,7 +137,7 @@ describe('on a Windows station — the Parsec host', () => {
     const sw = await waitFor(() => theSwitch()!)
     fireEvent.click(sw)
     expect(sw.getAttribute('aria-checked')).toBe('true')
-    clickSave()
+    await clickSave()
     await waitFor(() => expect(api.get('setSettings')).toHaveBeenCalled())
     expect(lastSaved().parsecPresenceStop).toBe(true)
   })

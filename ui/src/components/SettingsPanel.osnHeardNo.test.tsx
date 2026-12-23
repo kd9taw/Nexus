@@ -8,6 +8,7 @@
 // figures page (an operator ruling; AppShell.osnFigures.test.tsx has the shell's half).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { saveAll } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import { readOsnFiguresSeen, readOsnHeardSeen } from '../shell/osnRule'
 import type { FeaturesApi } from '../useFeatures'
@@ -168,13 +169,10 @@ afterEach(() => {
 /** The form has loaded: the Station tab shows the station's callsign. */
 const loaded = () => screen.findAllByDisplayValue('KD9TAW')
 
-/** The footer Save (`type="submit"`) — other sections carry their own "Save …" buttons. */
+/** Everything on the page saved. */
 async function save() {
-  const writes = api.get('setSettings').mock.calls.length
-  fireEvent.click(
-    screen.getAllByRole('button', { name: 'Save' }).find((b) => (b as HTMLButtonElement).type === 'submit')!,
-  )
-  await waitFor(() => expect(api.get('setSettings').mock.calls.length).toBe(writes + 1))
+  await saveAll()
+  await waitFor(() => expect(api.get('setSettings')).toHaveBeenCalled())
 }
 
 describe('a no on the decodes switch, saved, is the answer', () => {

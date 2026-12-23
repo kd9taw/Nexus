@@ -4,14 +4,32 @@ Settings is organized into twenty-four tabs. Only the active tab renders, so typ
 one field doesn't lag the whole panel. The tabs are listed down the left side in
 four groups: **My station**, **Modes**, **Log and network** and **Nexus**. Beside them is
 a list of the open tab's sections; click a name there to go to it. Each section
-is a card, and a long section holds named cards of its own. **Save** at the
-bottom right applies your
-changes; most take effect live (a few say "takes effect on restart", and a few
-apply the instant you touch them — those say so too).
+is a card, and a long section holds named cards of its own.
 
-Your callsign is required, but **Save is never greyed out**. Clicking it with an
-empty callsign takes you to the You tab with a message saying so, rather than
-leaving a dead button with no reason and no fix.
+### How Settings saves
+
+There is no Save button for the whole of Settings. Each setting is saved in the
+way that suits it, and the bar at the bottom always says what was saved last and
+what is still waiting. A few settings say "takes effect on restart".
+
+| What you change | When it is saved |
+|---|---|
+| A switch, a choice from a list, a tick | At once. **Undo** in the bottom bar puts the last one back. |
+| A box you type in | When you press Enter or leave the box, never letter by letter. |
+| A slider | When you let it go. |
+| The radio's connection, the sound devices, the rotator and the amplifier's port; a service's login; the addresses of other programs; your mailing address; what you share with the Open Spotting Network | When you press **Apply** for that group. Until then nothing is sent anywhere, and Nexus keeps using the old values. |
+| License Class, Max power by mode, the SWR limit, the Tune timeout and the two transmit watchdogs | When you press the **Save** that appears under the box you changed, and in no other way. |
+
+**A connection that is set up is one line**, such as "Icom IC-7300 · Serial · COM7 ·
+115200". Press **Change** to open its boxes. When you have changed them all, press
+**Apply and test**: Nexus sends them to the radio together and reads its frequency
+back. **Discard** puts the old ones back. Sound devices and the rotator work the same
+way, with **Apply**.
+
+If you leave Settings, or close Nexus, while something is still waiting, it is not
+sent, and Nexus names what it was.
+
+Your callsign is required: an emptied Callsign box is not saved, and a message says so.
 
 **Help is behind the ? beside each setting.** Press it (or move to it with Tab and
 press Space) to open the help for that setting, and again to close it. **Always
@@ -233,32 +251,30 @@ waterfall follow whichever radio is active."*
 
 While you **Edit** a radio that is not the one in use, Drive and RX Gain are
 that radio's own levels: moving them changes nothing on the radio in use,
-**Save** stores them on the radio you are editing, and it uses them once it
+they are stored on the radio you are editing as you let the slider go, and it uses them once it
 becomes the active radio.
 
 Nexus remembers a **Drive** for each band and mode on the FT8 / FT4 screen, for each
-radio. When you lower a radio's Drive here and press **Save**, every one of that
+radio. When you lower a radio's Drive here and let the slider go, every one of that
 radio's remembered levels above the new number comes down to it, the ones you set
 yourself included. Levels at or below it stay, and other radios are not touched.
 Raising Drive again does not bring the old levels back: bands you had tuned
 higher need setting again on the FT screen.
 
 The slider works at once on the radio in use, but the other bands come down only
-when you press **Save**. Nexus then compares the number you save with the Drive the
+when you let the slider go. Nexus then compares the number it was left at with the Drive the
 radio had before you moved the slider. If the band, mode or screen changed, or
 another slider moved the Drive, before you moved this one again, the Drive at that
 moment counts too, and the higher one is used. So a Drive turned far down and then
-nudged up a little still counts as lowered, also when you closed Settings without
-**Save** in between.
+nudged up a little still counts as lowered.
 
 Where Nexus cannot be sure you only raised the Drive (the band, mode or screen
-changed or another Drive slider moved before **Save**, a second Settings window, or a
+changed or another Drive slider moved before you let go, a second Settings window, or a
 slider move that did not reach the radio), it takes the lower power: every level
-above the number you save comes down. So raise the Drive and press **Save** before you
+above the number it was left at comes down. So raise the Drive and let the slider go before you
 change band if you want the other bands left as they are.
 
-Only **Save** lowers the other bands: a Drive you turned down and did not save before
-closing Nexus is forgotten.
+Only a slider you have let go of lowers the other bands.
 
 ### Receive audio on this computer
 
@@ -454,7 +470,7 @@ operating too.
   be using the line for flow control, and taking it away can cost you CAT.
 - **Zero-config setup ▸ Detect my radio** — "One scan for everything: USB radios
   (fills model, port, sound device) AND FlexRadios on the network (fills the
-  SmartSDR CAT config). Review, then Save." Each hit gets a **Use this** button.
+  SmartSDR CAT config)." Check what it filled, then press **Apply and test**. Each hit gets a **Use this** button.
   The list is honest about what it found: a recognised interface cable says so
   and tells you to pick the rig yourself; a generic USB bridge chip says the port
   is right but the model isn't known; a missing Windows driver links the driver.
@@ -642,8 +658,8 @@ frequency, with the dial, the passband and spots drawn on it as usual.
 - **Save current as** — snapshots the current settings under a name.
 
 No profile is "in use" and none loads at start: Nexus runs on your saved settings.
-**Save current as** stores your last saved settings under a name (not edits in the
-form you have not saved); **Load** puts one back at once (it never changes your
+**Save current as** stores your saved settings under a name (not a change that is
+still waiting for **Apply** or its own **Save**); **Load** puts one back at once (it never changes your
 call, licence or radio list).
 
 ---
@@ -3006,7 +3022,7 @@ and only FT8 and FT4 calls are recorded.
 - **Share what my radio decodes** — needs **Share how my calls end**, and goes on with it when you
   first say yes, on the welcome screen or by turning a switch on here while both were off; if you
   already shared how your calls end before this version, Nexus asks you once, on a page of its own,
-  and sends none of it until you tick that box and continue; if you turn this off here and save, that
+  and sends none of it until you tick that box and continue; if you turn this off here and press **Apply**, that
   is your answer, and the page is not shown. While this and **Share how my calls
   end** are on, about once a minute Nexus sends the FT8 and FT4 messages it decoded itself, period
   by period, with your callsign without prefix or suffix, your four-character locator, the band and
@@ -3487,7 +3503,7 @@ you take this computer away from home.
 
 **Put it on the TV:**
 
-1. Turn on **Serve Conditions on this network** and press **Save**.
+1. Turn on **Serve Conditions on this network**.
 2. Leave **Port** alone unless something else on the machine wants 7374. It is
    deliberately not the [Field Day scoreboard's](contesting-pota.md#field-day)
    port, so a club host can serve both at once.
@@ -3497,7 +3513,7 @@ you take this computer away from home.
    place of that one. **Copy** puts it on the clipboard.
 4. Type that address into the TV's browser, on the same network. That is the
    whole setup: nothing to install, no account, no pairing.
-5. To take it down, turn the switch off and save. The port closes and the TV's
+5. To take it down, turn the switch off. The port closes and the TV's
    page stops answering; refresh it there and you get a browser error rather
    than a stale display.
 
@@ -3507,7 +3523,7 @@ firewall lets the port through — the first enable on Windows can pop a prompt,
 and denying it leaves the page unreachable with no error on the Nexus side;
 and the address is the one this row shows, not `localhost`, which on the TV
 means the TV. If the row shows an error instead of an address, the port is in
-use — change it and save.
+use — change it.
 
 **What the page does when Nexus is busy.** It is a snapshot of the same
 propagation data the app has, fetched by the page as it refreshes. It loads no
@@ -3519,7 +3535,7 @@ often on a network with no route to the internet at all.
 ## Look
 
 How Nexus looks and moves: the workspace, the theme and the colours, and what a screen reader
-is told. Most of it applies at once, without **Save**.
+is told. All of it applies at once.
 
 ### Workspace
 

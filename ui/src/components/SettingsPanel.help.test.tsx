@@ -199,8 +199,8 @@ describe('what is read without a press', () => {
     ['N1MM packets, all', 'n1mm', { n1mmUpload: true, n1mmAddr: '127.0.0.1:12060' }, /^Sending for every logged QSO/],
     ['a mode Nexus does not transmit', 'fst4', {}, /transmits neither/],
     // Who else may command the radio.
-    ['sharing the radio, on', 'transmit-limits', { catBroker: true }, /Both programs can command the rig/],
-    ['sharing the radio, off', 'transmit-limits', { catBroker: false }, /other programs cannot use the radio/],
+    ['sharing the radio, on', 'rig-sharing', { catBroker: true }, /Both programs can command the rig/],
+    ['sharing the radio, off', 'rig-sharing', { catBroker: false }, /other programs cannot use the radio/],
     ['spots on an SDR program', 'rig-control', { rigConn: 'tci' }, /Clicking one there tunes Nexus/],
     // What is sent, and to whom.
     ['callook', 'callbook', {}, /Only the callsign is sent/],
@@ -210,7 +210,7 @@ describe('what is read without a press', () => {
     ['N3FJP, the band', 'n3fjp', {}, /^Tell N3FJP which band/],
     ['N3FJP, every contact', 'n3fjp', {}, /logged QSO \(not just contest contacts\) to N3FJP/],
     ['N1MM, every contact', 'n1mm', {}, /^Send the contact packet for/],
-    ['HRD Logbook', 'integrations-feeds', {}, /^push each QSO to HRD Logbook/],
+    ['HRD Logbook', 'hrd-logging', {}, /^push each QSO to HRD Logbook/],
     // Where a password or a key is kept.
     ['the QRZ password', 'callbook', {}, /this is what powers callbook lookups/],
     ['the HamQTH password', 'callbook', {}, /^Stored in the OS keychain, never on disk\.$/],
@@ -251,7 +251,7 @@ describe('a shut service line with something wrong behind it', () => {
     station(settings)
     api.get('getCredentialsStatus').mockImplementation(() => Promise.resolve([cred(over)]))
     draw('cw')
-    fireEvent.click(await screen.findByRole('tab', { name: 'Services' }))
+    fireEvent.click(await screen.findByRole('tab', { name: 'Uploads and lookups' }))
     const line = await waitFor(() => {
       const b = screen.getByRole('button', { name: /^Cloudlog \/ Wavelog: (?!Not known)/ })
       return b

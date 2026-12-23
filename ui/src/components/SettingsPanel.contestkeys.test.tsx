@@ -10,6 +10,7 @@
 // mapped is sent back exactly as it was stored — byte for byte, with no `esmRoles` key added.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { saveAll } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import defaultSettings from './__fixtures__/defaultSettings.json'
@@ -126,7 +127,7 @@ afterEach(cleanup)
 
 const openContesting = async () => fireEvent.click(await screen.findByRole('tab', { name: 'Contests' }))
 const save = async () => {
-  fireEvent.click(await screen.findByRole('button', { name: /^Save$/i }))
+  await saveAll()
   await waitFor(() => expect(api.get('setSettings')).toHaveBeenCalled())
 }
 const lastSaved = () => {

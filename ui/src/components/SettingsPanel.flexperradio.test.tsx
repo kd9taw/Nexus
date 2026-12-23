@@ -16,6 +16,7 @@
 // The fields are now per-radio end to end. This pins the UI half — the patch the panel sends.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { saveSomethingElse } from './settingsSave.testkit'
 import { SettingsPanel, radioPatch } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import defaultSettings from './__fixtures__/defaultSettings.json'
@@ -188,13 +189,9 @@ describe('the Flex config travels with the radio it belongs to', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Edit' }))
     expect(await screen.findByText(/Editing FLEX-6400/)).toBeTruthy()
 
-    // Save WITHOUT touching anything. This is the whole bug: the operator configures another
+    // Save something else, WITHOUT touching the radio. This is the whole bug: the operator configures another
     // radio, saves, and the Flex fields they never went near are wiped.
-    // The footer Save (`type="submit"`) — other sections carry their own "Save …" buttons.
-    const save = screen
-      .getAllByRole('button', { name: 'Save' })
-      .find((b) => (b as HTMLButtonElement).type === 'submit')!
-    fireEvent.click(save)
+    await saveSomethingElse()
 
     await waitFor(() => expect(api.get('updateRadioProfile')).toHaveBeenCalled())
     const calls = api.get('updateRadioProfile').mock.calls

@@ -7,6 +7,7 @@
 // operator does — a control on a tab that is not rendered must not count as found.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor, within } from '@testing-library/react'
+import { keepsWhatItIsSent, saveAll } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import { openService } from './serviceLine.testkit'
 import type { FeaturesApi } from '../useFeatures'
@@ -117,9 +118,7 @@ const section = (id: string) => {
 
 /** The footer Save, and what it sent. */
 async function saved(): Promise<Record<string, unknown>> {
-  fireEvent.click(
-    screen.getAllByRole('button', { name: 'Save' }).find((b) => (b as HTMLButtonElement).type === 'submit')!,
-  )
+  await saveAll()
   await waitFor(() => expect(api.get('setSettings')).toHaveBeenCalled())
   const calls = api.get('setSettings').mock.calls
   return calls[calls.length - 1][0] as Record<string, unknown>
@@ -163,6 +162,7 @@ describe('Settings ▸ Logbook', () => {
 
 describe('each moved control reads and writes the same setting', () => {
   it('callbook lookups: QRZ and HamQTH usernames, callook.info and the cache days', async () => {
+    keepsWhatItIsSent(api)
     await openTab('Uploads and lookups')
     const cb = section('callbook')
     const qrz = cb.getByRole('textbox', { name: /^QRZ username/ }) as HTMLInputElement
@@ -213,6 +213,7 @@ describe('each moved control reads and writes the same setting', () => {
   })
 
   it('worked-before and the LoTW users list', async () => {
+    keepsWhatItIsSent(api)
     await openTab('Logbook')
     const b4 = section('connections-b4').getByRole('switch', { name: /^Match mode too/ })
     expect(b4.getAttribute('aria-checked')).toBe('true')

@@ -19,6 +19,7 @@ import { pickJs8SoundFile } from '../api'
 import type { Theme } from '../useTheme'
 import { upperTyped } from '../typedInput'
 import { Help, SettingsField } from './SettingsHelp'
+import { SafetySave } from './SettingsSaving'
 
 interface SettingsJs8TabProps {
   markDirty: () => void
@@ -346,7 +347,8 @@ export function SettingsJs8Tab({
                 </label>
                 <span className="settings-hint">{t('settings.js8.relay.hint')}</span>
               </div>
-              <label className="settings-field">
+              <div className="settings-field">
+              <label className="settings-field-in">
                 <span className="settings-label">{t('settings.js8.idleWatchdogMin.label')}</span>
                 <input disabled={locked('js8IdleWatchdogMin')} data-setting="js8IdleWatchdogMin"
                   className="settings-input"
@@ -361,6 +363,8 @@ export function SettingsJs8Tab({
                 {setAtStation('js8IdleWatchdogMin')}
                 <span className="settings-hint">{t('settings.js8.idleWatchdogMin.hint')}</span>
               </label>
+              <SafetySave keys={['js8IdleWatchdogMin']} />
+              </div>
             </div>
 
             <div className="settings-featgroup">

@@ -6,6 +6,7 @@
 // (`fdOperator`), which a club rotates, never asks.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor, within } from '@testing-library/react'
+import { saveAll } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import { ConfirmHost } from '../confirm'
 import type { FeaturesApi } from '../useFeatures'
@@ -124,11 +125,8 @@ async function edit(label: string, value: string) {
   fireEvent.change(field, { target: { value } })
 }
 
-/** The footer Save (`type="submit"`). */
-const pressSave = () =>
-  fireEvent.click(
-    screen.getAllByRole('button', { name: 'Save' }).find((b) => (b as HTMLButtonElement).type === 'submit')!,
-  )
+/** Everything on the page saved. */
+const pressSave = () => saveAll()
 
 const BODY =
   'This entry is operated under K9ABC. Its rules allow one call per entry, and a radio used under one call may not then be used under another. Your log and Cabrillo stay under K9ABC.'
@@ -137,7 +135,7 @@ describe('a station call changed while a contest entry runs', () => {
   it('asks once, naming the entry call, and saves nothing until it is answered; Cancel saves nothing', async () => {
     openOn({ fdActive: true }, entry('K9ABC'))
     await edit('Callsign on the air', 'K9ABC/P')
-    pressSave()
+    await pressSave()
     const dialog = await screen.findByRole('dialog')
     expect(within(dialog).getByText('Change the call anyway?')).toBeTruthy()
     expect(within(dialog).getByText(BODY)).toBeTruthy()
@@ -150,7 +148,7 @@ describe('a station call changed while a contest entry runs', () => {
   it('"Change the call" saves the new call', async () => {
     openOn({ fdActive: true }, entry('K9ABC'))
     await edit('Callsign on the air', 'K9ABC/P')
-    pressSave()
+    await pressSave()
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Change the call' }))
     await waitFor(() => expect(writes()).toHaveLength(1))
     expect(writes()[0]).toMatchObject({ mycall: 'K9ABC/P' })
@@ -159,7 +157,7 @@ describe('a station call changed while a contest entry runs', () => {
   it('also for a contest started elsewhere after Settings opened (the form still holds the mode off)', async () => {
     openOn({ fdActive: false }, entry('K9ABC'))
     await edit('Callsign on the air', 'W9XYZ')
-    pressSave()
+    await pressSave()
     expect(await screen.findByRole('dialog')).toBeTruthy()
     expect(writes()).toEqual([])
   })
@@ -169,8 +167,8 @@ describe('CONTROLS: no question', () => {
   it('outside a contest entry a changed call saves at once', async () => {
     openOn({ fdActive: false }, null)
     await edit('Callsign on the air', 'K9ABC/P')
-    pressSave()
-    await waitFor(() => expect(writes()).toHaveLength(1))
+    await pressSave()
+    await waitFor(() => expect(writes()).not.toHaveLength(0))
     expect(writes()[0]).toMatchObject({ mycall: 'K9ABC/P' })
     expect(screen.queryByRole('dialog')).toBeNull()
   })
@@ -178,8 +176,8 @@ describe('CONTROLS: no question', () => {
   it('changing the operator at the key during an entry saves at once', async () => {
     openOn({ fdActive: true }, entry('K9ABC'))
     await edit('Operator at the key', 'W9OP')
-    pressSave()
-    await waitFor(() => expect(writes()).toHaveLength(1))
+    await pressSave()
+    await waitFor(() => expect(writes()).not.toHaveLength(0))
     expect(writes()[0]).toMatchObject({ mycall: 'K9ABC', fdOperator: 'W9OP' })
     expect(screen.queryByRole('dialog')).toBeNull()
   })
@@ -187,14 +185,14 @@ describe('CONTROLS: no question', () => {
   it('a Save during an entry that leaves the call as it is saves at once', async () => {
     openOn({ fdActive: true }, entry('K9ABC'))
     await edit('Callsign on the air', ' k9abc ')
-    pressSave()
-    await waitFor(() => expect(writes()).toHaveLength(1))
+    await pressSave()
+    await waitFor(() => expect(writes()).not.toHaveLength(0))
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 })
 
-describe('CONTROL: a Save that turns the contest off and changes the call', () => {
-  it('asks nothing about the call and goes straight to the contest-over checklist', async () => {
+describe('a call changed just after a profile turned the contest off', () => {
+  it('asks about the call while the entry is still on screen, and saves nothing until it is answered', async () => {
     // A config profile saved with Contest mode off. Loading it puts the mode off on the form (the
     // profile's other settings come with it); the Save after it is one that turns the contest off.
     saveProfile('Home rig', { ...(defaultSettings as unknown as Settings), fdActive: false })
@@ -221,9 +219,11 @@ describe('CONTROL: a Save that turns the contest off and changes the call', () =
     await waitFor(() => expect(writes()).toHaveLength(1))
     fireEvent.click(screen.getByRole('tab', { name: 'Contests' }))
     await edit('Callsign on the air', 'W9XYZ')
-    pressSave()
-    expect(await screen.findByRole('button', { name: 'Turn off' })).toBeTruthy()
-    expect(screen.queryByText('Change the call anyway?')).toBeNull()
+    await pressSave()
+    // The load itself turned the mode off (the write above). The session on screen is still the entry's for a moment,
+    // so the call is asked about as any other in an entry: the answer that is safe, never a silent change.
+    expect(await screen.findByText('Change the call anyway?')).toBeTruthy()
+    expect(writes()[0].fdActive).toBe(false)
     expect(writes()).toHaveLength(1)
   })
 })

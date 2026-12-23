@@ -14,6 +14,7 @@
 // blocked by a field it will never use.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor, within } from '@testing-library/react'
+import { saveAll, saveSomethingElse } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import defaultSettings from './__fixtures__/defaultSettings.json'
@@ -155,12 +156,9 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-/** The footer Save (`type="submit"`) — other sections carry their own "Save …" buttons. */
+/** Everything on the page saved. */
 async function clickSave() {
-  const save = (await screen.findAllByRole('button', { name: 'Save' })).find(
-    (b) => (b as HTMLButtonElement).type === 'submit',
-  )!
-  fireEvent.click(save)
+  await saveAll()
 }
 
 describe('a blank position name refuses a club-sync save', () => {
@@ -231,7 +229,7 @@ describe('a blank position name refuses a club-sync save', () => {
       Promise.resolve(settingsFixture({ fdHostEnable: true, fdPositionName: '' })),
     )
     renderPanel()
-    await clickSave()
+    await saveSomethingElse()
 
     await waitFor(() => expect(api.get('setSettings')).toHaveBeenCalled())
     expect(screen.queryByText(/Name this position in Settings ▸ Contests/)).toBeNull()
@@ -259,7 +257,7 @@ describe('a blank position name refuses a club-sync save', () => {
       ),
     )
     renderPanel()
-    await clickSave()
+    await saveSomethingElse()
 
     await waitFor(() => expect(api.get('setSettings')).toHaveBeenCalled())
     expect(screen.queryByText(/Name this position in Settings ▸ Contests/)).toBeNull()
@@ -465,7 +463,7 @@ describe('clicking a found club event joins it', () => {
     const join = await findEvents()
     expect(join.textContent).toBe('Join ILQP rehearsal — 192.168.1.20:42073')
     expect(join.title).toBe(
-      'Join the event at 192.168.1.20:42073 now. This saves only the join address; other changes here still need Save.',
+      'Join the event at 192.168.1.20:42073 now. This saves only the join address.',
     )
   })
 
@@ -628,7 +626,9 @@ describe('clicking a found club event joins it', () => {
       }),
     )
     await openContesting()
+    api.get('setSettings').mockRejectedValueOnce('The disk is full')
     fireEvent.click(await screen.findByRole('switch', { name: 'Disable club event hosting' }))
+    await screen.findByText('The disk is full')
     expect(joinBox().disabled).toBe(false)
     const join = await findEvents()
     expect(join.disabled).toBe(true)
@@ -818,8 +818,10 @@ describe('clicking a found club event joins it', () => {
       await openContesting()
       await screen.findByText(NOT_LOADED)
       // Picked and not saved: the section's first line speaks for the picker, so it goes.
+      api.get('setSettings').mockRejectedValueOnce('The disk is full')
       fireEvent.click(contestChip('ARRL Field Day'))
       expect(screen.queryByText(NOT_LOADED)).toBeNull()
+      await screen.findByText('The disk is full')
       fireEvent.click(await findEvents())
       await waitFor(() => expect(onSaved).toHaveBeenCalled())
       rerender(panel(undefined, onSaved))

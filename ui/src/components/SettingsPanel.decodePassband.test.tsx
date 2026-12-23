@@ -7,6 +7,7 @@
 // TIME onto what the box holds after React has answered the last key.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { keepsWhatItIsSent, saveAll } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import type { Settings } from '../types'
@@ -92,12 +93,9 @@ function typeOver(input: HTMLInputElement, text: string) {
   for (const ch of text) fireEvent.change(input, { target: { value: input.value + ch } })
 }
 
-/** The footer Save (`type="submit"`) — other sections carry their own "Save …" buttons. */
+/** Everything on the page saved. */
 async function saved(): Promise<Settings> {
-  const save = screen
-    .getAllByRole('button', { name: 'Save' })
-    .find((b) => (b as HTMLButtonElement).type === 'submit')!
-  fireEvent.click(save)
+  await saveAll()
   await waitFor(() => expect(api.get('setSettings')).toHaveBeenCalled())
   const calls = api.get('setSettings').mock.calls
   return calls[calls.length - 1][0] as Settings
@@ -108,6 +106,7 @@ const high = () => screen.getByRole('spinbutton', { name: 'Decoder F high (Hz)' 
 
 describe('Settings ▸ FT8 / FT4 decoder passband', () => {
   it('types 1500 into F low and 3500 into F high, and saves both', async () => {
+    keepsWhatItIsSent(api)
     await openDigital()
     typeOver(low(), '1500')
     expect(low().value).toBe('1500')

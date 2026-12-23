@@ -18,6 +18,7 @@ import { TciServerSettings, TciServerTx } from './TciServerSettings'
 import { IS_WINDOWS } from '../platform'
 import { ampPortIsNetwork, joinAmpAddress, KPA_NET_PORT, splitAmpAddress } from '../settings/ampAddress'
 import { Help, SettingsField } from './SettingsHelp'
+import { SafetySave, SettledLine, Waits } from './SettingsSaving'
 
 /**
  * ⭐ THE SAME RULE, FOR ROTATORS — and the reason a quarter of the picker could not work.
@@ -280,6 +281,18 @@ export function SettingsRotatorAmpLimits({
                   landed on the pointing manners alone (rotor review 2026-08-18, findings
                   26/32/42/50). The registry says where a setting lives; this is where the
                   registry always said the rotator lived. */}
+              <SettledLine
+                group="rotator"
+                values={(inUse) => [
+                  (inUse.rotatorModel ?? 0) > 0
+                    ? (ROTATOR_MODELS.find((r) => r.model === inUse.rotatorModel)?.label.split(' — ')[0] ?? String(inUse.rotatorModel))
+                    : '',
+                  (inUse.rotatorModel ?? 0) > 1 ? inUse.rotatorPort : '',
+                  (inUse.rotatorModel ?? 0) > 1 && inUse.rotatorBaud ? String(inUse.rotatorBaud) : '',
+                  inUse.rotatorHost,
+                ]}
+              />
+              <Waits group="rotator">
               <SettingsField as="div">
                 <span className="settings-label">{t('settings.rotator.model.label')}</span>
                 {(() => {
@@ -414,6 +427,7 @@ export function SettingsRotatorAmpLimits({
                 </SettingsField>
               )}
 
+              </Waits>
               <SettingsField as="div">
                 <span className="settings-label">{t('settings.rotator.external.label')}</span>
                 <input
@@ -564,6 +578,7 @@ export function SettingsRotatorAmpLimits({
                 <Help k="settings.rotator.calibration.hint" />
               </SettingsField>
 
+              <Waits group="rotator">
               <label className="settings-field">
                 <span className="settings-label">{t('settings.rotator.flip.label')}</span>
                 <span className="settings-input-row">
@@ -578,6 +593,7 @@ export function SettingsRotatorAmpLimits({
                   </span>
                 </span>
               </label>
+              </Waits>
             </div>
           </SettingsSection>
 
@@ -903,6 +919,7 @@ export function SettingsRotatorAmpLimits({
                   </label>
                 ))}
               </div>
+              <SafetySave keys={['maxPowerPhone', 'maxPowerCw', 'maxPowerDigital']} />
               {setAtStation('maxPowerPhone')}
               {thisRadio()}
               <span className="settings-hint">{t('settings.transmit.powerCaps.hint')}</span>
@@ -960,6 +977,7 @@ export function SettingsRotatorAmpLimits({
                 />
                 <span className="settings-power-cap-unit">:1</span>
               </label>
+              <SafetySave keys={['swrStopThreshold']} />
               {setAtStation('swrStopEnabled')}
               {/* ⚠️ THE MODEL COMES FROM THE ACTIVE RADIO, NOT FROM `form`. `form` mirrors
                   `editingRadioId`, which is decoupled from `activeRadioId` (see :1464) — while
@@ -985,7 +1003,8 @@ export function SettingsRotatorAmpLimits({
               </span>
             </div>
 
-            <label className="settings-field">
+            <div className="settings-field">
+            <label className="settings-field-in">
               <span className="settings-label">{t('settings.transmit.txWatchdog.label')}</span>
               <input disabled={locked('txWatchdogMin')} data-setting="txWatchdogMin"
                 className="settings-input"
@@ -1000,6 +1019,8 @@ export function SettingsRotatorAmpLimits({
               {setAtStation('txWatchdogMin')}
               <span className="settings-hint">{t('settings.transmit.txWatchdog.hint')}</span>
             </label>
+            <SafetySave keys={['txWatchdogMin']} />
+            </div>
 
             {/* THE TUNE TIMEOUT (#487): the auto-release on a key-down tune carrier. It applies to
                 Tune on every screen, so it sits with the transmit limits, beside the SWR cutoff,
@@ -1023,6 +1044,7 @@ export function SettingsRotatorAmpLimits({
                 />
                 {setAtStation('tuneTimeoutSecs')}
               </label>
+              <SafetySave keys={['tuneTimeoutSecs']} />
               <span className="settings-hint">{t('settings.transmit.tuneTimeout.hint')}</span>
             </div>
 

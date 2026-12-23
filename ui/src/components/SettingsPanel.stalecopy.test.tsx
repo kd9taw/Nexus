@@ -11,6 +11,7 @@
 // replaces it, so "changed elsewhere" is a change to `station` after the form has loaded.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor, within, type ByRoleMatcher } from '@testing-library/react'
+import { openSettled, saveAll } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import { openService } from './serviceLine.testkit'
 import { EN } from '../i18n/en'
@@ -172,13 +173,10 @@ async function turnOnQrzUpload() {
   fireEvent.click(await screen.findByRole('switch', { name: /Auto-upload QSOs to QRZ/ }))
 }
 
-/** The footer Save (`type="submit"`) — other sections carry their own "Save …" buttons. */
+/** Everything on the page saved. */
 async function save() {
-  const writes = api.get('setSettings').mock.calls.length
-  fireEvent.click(
-    screen.getAllByRole('button', { name: 'Save' }).find((b) => (b as HTMLButtonElement).type === 'submit')!,
-  )
-  await waitFor(() => expect(api.get('setSettings').mock.calls.length).toBe(writes + 1))
+  await saveAll()
+  await waitFor(() => expect(api.get('setSettings')).toHaveBeenCalled())
 }
 
 const saves: [string, () => Promise<void>][] = [
@@ -383,14 +381,15 @@ describe('what the operator changed in the form is what is saved', () => {
 // exactly one of the two lists.
 describe('an edit made in any section of Settings is saved', () => {
   /** The section's own element: its fieldset, or a group's box. */
-  const inSection = async (id: string) =>
-    within(
-      await waitFor(() => {
-        const el = document.getElementById(`settings-${id}`)
-        if (!el) throw new Error(`section ${id} is not on screen`)
-        return el
-      }),
-    )
+  const inSection = async (id: string) => {
+    const at = await waitFor(() => {
+      const el = document.getElementById(`settings-${id}`)
+      if (!el) throw new Error(`section ${id} is not on screen`)
+      return el
+    })
+    openSettled()
+    return within(at)
+  }
   const clickIn = (id: string, role: ByRoleMatcher, name: string | RegExp) => async () => {
     fireEvent.click((await inSection(id)).getByRole(role, { name }))
   }
@@ -433,7 +432,7 @@ describe('an edit made in any section of Settings is saved', () => {
     { section: 'radios', ...field('simultaneousRadios', false, false, true), edit: clickIn('radios', 'checkbox', 'Run all radios at the same time') },
     { section: 'rig-control', ...field('wheelTuneSensitivity', 1, 0.5, 1.5), edit: setIn('rig-control', 'slider', 'Mouse-wheel tuning sensitivity', '1.5') },
     { section: 'rig-advanced', ...field('dataModesPlainSsb', false, false, true), edit: opened('rig-advanced', clickIn('rig-advanced', 'switch', /^Data modes use plain SSB/)) },
-    { section: 'audio', ...field('rxGain', 1, 2, 3), edit: setIn('audio', 'slider', 'RX capture gain', '3') },
+    { section: 'audio', ...field('audioIn', 'in-0', 'in-setup', ''), edit: setIn('audio', 'combobox', /^Input Device/, '') },
     { section: 'headphone-monitor', ...field('monitorEnabled', false, false, true), edit: clickIn('headphone-monitor', 'checkbox', 'Play receive audio on this computer') },
     { section: 'scope-source', ...field('scopeSource', 'radio', 'radio', 'sdrconnect'), edit: setIn('scope-source', 'combobox', /^Draw the scope from/, 'sdrconnect') },
     { section: 'satellite-doppler', ...field('satDopplerOff', false, false, true), edit: clickIn('satellite-doppler', 'checkbox', 'Enable satellite Doppler correction') },
@@ -609,7 +608,7 @@ describe("a radio's settings changed elsewhere survive a save of the form", () =
   /** The footer Save, and the whole of it: the per-radio write follows the settings write. */
   const saveAll = async () => {
     await save()
-    await screen.findByText('Saved')
+    await screen.findByText(/^Saved/)
   }
 
   it('the radio being edited, not the one in use: its transmit sound card set elsewhere stays', async () => {
@@ -640,8 +639,8 @@ describe("a radio's settings changed elsewhere survive a save of the form", () =
     applyToRadio(1, { audioIn: 'in-setup', pttMethod: 'vox' })
     fireEvent.click(screen.getByRole('tab', { name: 'Sound' }))
     fireEvent.change(within(await waitFor(() => { const el = document.getElementById('settings-audio'); expect(el).not.toBeNull(); return el! })).getAllByRole('combobox')[1], { target: { value: '' } })
-    await saveAll()
-    expect([radioNamed(1).audioOut, radioNamed(1).audioIn, radioNamed(1).pttMethod]).toEqual(['', 'in-setup', 'vox'])
+    await save()
+    await waitFor(() => expect([radioNamed(1).audioOut, radioNamed(1).audioIn, radioNamed(1).pttMethod]).toEqual(['', 'in-setup', 'vox']))
     // …and the radio in use is not touched by it.
     expect([radioNamed(0).audioOut, station.audioOut]).toEqual(['out-0', 'out-0'])
   })

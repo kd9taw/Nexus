@@ -5,6 +5,7 @@
 // writes its own key and nothing else (operator ruling, 2026-10-25: both opt-in).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { saveAll } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import { readFileSync } from 'node:fs'
@@ -99,12 +100,9 @@ const wpx = () => screen.getByRole('switch', { name: 'Show WPX prefix needs' })
 const wae = () => screen.getByRole('switch', { name: 'Show WAE country needs' })
 
 async function save(): Promise<Doc> {
-  const before = api.get('setSettings').mock.calls.length
-  fireEvent.click(
-    screen.getAllByRole('button', { name: 'Save' }).find((b) => (b as HTMLButtonElement).type === 'submit')!,
-  )
-  await waitFor(() => expect(api.get('setSettings').mock.calls.length).toBe(before + 1))
-  return api.get('setSettings').mock.calls[before][0] as Doc
+  await saveAll()
+  await waitFor(() => expect(api.get('setSettings')).toHaveBeenCalled())
+  return api.get('setSettings').mock.lastCall![0] as Doc
 }
 
 describe('Settings ▸ Spots & Alerts: the WPX and WAE need switches', () => {

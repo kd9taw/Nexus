@@ -41,7 +41,7 @@ it first.
    is the same radio's dead port.
 3. Set **Rig Model** to your radio from the table below.
 4. Set **Baud** to **19200** (see *Baud* below).
-5. **Save**, then **Test CAT**.
+5. Press **Apply and test**.
 
 <!-- TODO: capture screenshot — Xiegu X6100 detected over USB-C with built-in audio -->
 
@@ -59,7 +59,7 @@ bridge: one port, no audio on it.
    need an external interface (a Xiegu **CE-19** data adapter or a
    **Digirig**-class interface). Select that interface as your input/output
    device in **Settings ▸ Sound ▸ Audio**.
-5. Set **Baud** to **19200**, **Save**, then **Test CAT**.
+5. Set **Baud** to **19200**, then press **Apply and test**.
 
 The **X108G** is in the model list too, behind **Show all models**. It follows
 the same steps: pick the port, pick the model, wire audio through whatever

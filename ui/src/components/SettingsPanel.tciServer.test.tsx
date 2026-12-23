@@ -7,6 +7,7 @@
 // that already had them so still saves anything else.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor, within } from '@testing-library/react'
+import { keepsWhatItIsSent, saveAll } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import type { RadioStatus, Settings, TciServerStatus } from '../types'
@@ -99,10 +100,7 @@ async function openSharing(radio?: Partial<RadioStatus>): Promise<HTMLElement> {
 const shareByTci = () => screen.getByRole('switch', { name: EN['settings.transmit.tciServer.label'] })
 
 async function clickSave() {
-  const save = (await screen.findAllByRole('button', { name: EN['settings.panel.save'] })).find(
-    (b) => (b as HTMLButtonElement).type === 'submit',
-  )!
-  fireEvent.click(save)
+  await saveAll()
 }
 const saved = () => api.get('setSettings').mock.lastCall?.[0] as Settings | undefined
 
@@ -125,6 +123,7 @@ describe('Share by TCI in Settings', () => {
   })
 
   it('saves the server, its port and "Programs on TCI may transmit" with the form', async () => {
+    keepsWhatItIsSent(api)
     await openSharing()
     fireEvent.click(shareByTci())
     const port = screen.getByLabelText(EN['settings.transmit.tciServer.port.label'], { exact: false, selector: 'input' })
@@ -163,7 +162,10 @@ describe('Share by TCI in Settings', () => {
 
   it('refuses a Save that puts the CAT broker and the TCI server on one port, and names it', async () => {
     await openSharing()
+    keepsWhatItIsSent(api)
     fireEvent.click(shareByTci())
+    await clickSave()
+    api.get('setSettings').mockClear()
     fireEvent.change(screen.getByLabelText(EN['settings.transmit.tciServer.port.label'], { exact: false, selector: 'input' }), {
       target: { value: '4532' },
     })
@@ -173,11 +175,11 @@ describe('Share by TCI in Settings', () => {
     expect(api.get('setSettings')).not.toHaveBeenCalled()
     // CONTROL: a port of its own saves.
     fireEvent.change(screen.getByLabelText(EN['settings.transmit.tciServer.port.label'], { exact: false, selector: 'input' }), {
-      target: { value: '40001' },
+      target: { value: '40002' },
     })
     await clickSave()
     await waitFor(() => expect(api.get('setSettings')).toHaveBeenCalled())
-    expect(saved()).toMatchObject({ tciServer: true, tciServerPort: 40001, catBrokerPort: 4532 })
+    expect(saved()).toMatchObject({ tciServer: true, tciServerPort: 40002, catBrokerPort: 4532 })
   })
 
   it('still saves anything else for a station that already had the two on one port', async () => {

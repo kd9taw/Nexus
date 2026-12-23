@@ -159,11 +159,11 @@ field reports genuinely valuable.
 
 Nexus drives rotators through Hamlib's `rotctld` — bundled and launched for you,
 the same way CAT is. In **Settings ▸ Antenna and rotator ▸ Rotator**, pick the model,
-set the serial port and baud (GS-232 defaults to 9600), and **Save**. Curated
+set the serial port and baud (GS-232 defaults to 9600), and press **Apply**. Curated
 models include Yaesu GS-232A/B, SPID Rot2Prog, EasyComm II/III, Hy-Gain, Green
 Heron RT-21, M2 RC2800, and more.
 
-**No hardware?** Choose **Dummy (testing — no hardware)** and Save to exercise the
+**No hardware?** Choose **Dummy (testing — no hardware)** and press **Apply** to exercise the
 whole compass and satellite-track UI with nothing attached.
 
 Once answering, rotator control appears in the Connect **Rotor** pane, a compact
