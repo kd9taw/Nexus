@@ -5797,6 +5797,8 @@ pub struct Engine {
     /// Not what `split_tx_mhz` says: SPLIT off or another dial takes that away at the press, while
     /// the radio may still be taking the split.
     split_sent: bool,
+    /// How many times the active radio has changed ([`Self::radio_switches`]).
+    radio_switches: u64,
     /// Bumped by every QSY that returns the radio to simplex (an app-commanded retune, a knob
     /// QSY, a radio handoff), and by nothing else: what [`StandingSplit::qsy_gen`] is compared
     /// with.
@@ -9176,6 +9178,7 @@ impl Engine {
             left_in_split: std::collections::BTreeSet::new(),
             split_off_for_switch: false,
             split_sent: false,
+            radio_switches: 0,
             split_qsy_gen: 0,
             observed_split: None,
             observed_split_held_since: None,
@@ -11270,6 +11273,7 @@ impl Engine {
         }
         self.split_off_for_switch = !left;
         self.split_sent = false; // …and nothing has been sent to the new one
+        self.radio_switches = self.radio_switches.wrapping_add(1);
         self.void_split_before_retune();
         // ⚠️ AND THE CLARIFIER BELIEFS, for the split's reason. RIT/XIT is a write-only
         // optimistic path: `xit_hz` is what Nexus COMMANDED the OUTGOING radio, and nothing else
@@ -14623,6 +14627,13 @@ impl Engine {
         // What the radio said of its split BEFORE this split off is no longer true of it. Kept, it
         // was judged for up to 6 s while the radio sent on its dial.
         self.observed_split = None;
+    }
+
+    /// How many times the active radio has changed. What the radio loop asked for or read before
+    /// the last change is an answer of the radio left (or of this one before it was left and come
+    /// back to), so it settles nothing about the split of the one in use now.
+    pub fn radio_switches(&self) -> u64 {
+        self.radio_switches
     }
 
     /// Whether the split is unknown ([`Self::rig_split_unknown`]): the radio did not confirm a

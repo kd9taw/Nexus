@@ -354,6 +354,169 @@ fn on_the_dial(hz: u64) -> Option<((u64, bool), u64)> {
     Some(((hz, false), hz))
 }
 
+/// ⛔ Back on A, left in split, while B still owes Nexus an answer: to the split off that went with
+/// the switch, or to a read of its split. B's answer was taken for A's, so A's split off went out
+/// without asking whether A was keyed, and moved an over at A's own microphone. Whenever B
+/// answers, or does not, and whenever the way back is taken, the over stays where it is; A's split
+/// goes off once it is over, and the next PTT is on the dial.
+#[test]
+fn an_answer_of_the_radio_just_left_is_not_taken_for_the_one_switched_to() {
+    for (line, follow) in [("S 0", false), ("s", true)] {
+        for (answers_after, back_meanwhile) in [
+            (20, true),
+            (300, true),
+            (1_200, true),
+            (20, false),
+            (1_200, false),
+        ] {
+            let row = format!("{line}, {answers_after} ms, meanwhile: {back_meanwhile}");
+            let mut s = Station::new(follow);
+            s.split(Some(14.280));
+            s.run(3_000.0);
+            if line == "s" {
+                s.to(s.b_id);
+                s.run(3_000.0);
+            }
+            s.a.lock().unwrap().mic = true;
+            let engine = Arc::clone(&s.engine);
+            let half = std::time::Duration::from_millis(answers_after / 2);
+            let answer = Box::new(move || {
+                std::thread::sleep(half);
+                if back_meanwhile {
+                    engine.lock().unwrap().set_active_radio(0);
+                }
+                std::thread::sleep(half);
+            });
+            s.b.lock().unwrap().before_answer = Some((line, answer));
+            if line == "S 0" {
+                s.to(s.b_id);
+            }
+            for _ in 0..200 {
+                s.tick();
+                if s.b.lock().unwrap().before_answer.is_none() {
+                    break;
+                }
+            }
+            assert!(
+                s.b.lock().unwrap().before_answer.is_none(),
+                "premise: {row}"
+            );
+            if !back_meanwhile {
+                s.run(500.0);
+                s.to(0);
+            }
+            s.run(3_000.0);
+            {
+                let a = s.a.lock().unwrap();
+                assert_eq!((a.off_under_mic, a.split), (0, true), "{row}");
+            }
+            assert!(!s.allowed(), "no key from Nexus meanwhile: {row}");
+            s.a.lock().unwrap().mic = false;
+            s.run(2_000.0);
+            assert!(!s.a.lock().unwrap().split, "{row}");
+            assert_eq!(s.over(), on_the_dial(14_250_000), "{row}");
+        }
+    }
+}
+
+/// The other way round: A's answers that come once Nexus is on B say nothing of B. A split A takes
+/// is not B's, and one A refuses does not hold B's transmit.
+#[test]
+fn an_answer_about_the_split_of_the_radio_left_says_nothing_of_the_other() {
+    for (refuses, off) in [
+        (false, SplitOff::Taken),
+        (true, SplitOff::Taken),
+        (true, SplitOff::Refused),
+    ] {
+        for line in ["S 1", "I ", "S 0"] {
+            if line == "S 0" && !refuses {
+                continue;
+            }
+            let row = format!("{line}, A refuses the frequency: {refuses}, split off: {off:?}");
+            let mut s = Station::new(false);
+            {
+                let mut a = s.a.lock().unwrap();
+                a.refuses_split_freq = refuses;
+                a.off = off;
+            }
+            s.b.lock().unwrap().off = SplitOff::Refused;
+            s.split(Some(14.280));
+            let b = s.b_id;
+            // The switch, and what B's own transmit is judged by at once after A's answer.
+            s.before_a_answers(line, move |e| e.set_active_radio(b));
+            for _ in 0..50 {
+                s.tick();
+                if s.a.lock().unwrap().before_answer.is_none() {
+                    break;
+                }
+            }
+            {
+                let e = s.engine.lock().unwrap();
+                assert_eq!(e.standing_split(), None, "{row}");
+                assert!(!e.split_unknown(), "{row}");
+            }
+            assert_eq!(s.judged(), 7_200_000, "{row}");
+            // A is still known to be in split, or in doubt.
+            s.a.lock().unwrap().off = SplitOff::Taken;
+            s.run(1_000.0);
+            s.to(0);
+            s.run(2_000.0);
+            assert!(!s.a.lock().unwrap().split, "{row}");
+            assert_eq!(s.over(), on_the_dial(14_250_000), "{row}");
+            // B was in no split, so nothing is owed to it on its own return, also when it refused
+            // the split off that went with the switch.
+            s.b.lock().unwrap().wire.clear();
+            s.to(b);
+            s.run(1_000.0);
+            let b = s.b.lock().unwrap();
+            assert!(!b.wire.iter().any(|l| l.starts_with("S ")), "{row}");
+        }
+    }
+}
+
+/// A split asked of A in the tick that also moves its dial, and the radio changed while A takes the
+/// dial: the split is sent no more, to neither radio.
+#[test]
+fn a_split_asked_for_before_the_switch_is_not_sent_after_it() {
+    let mut s = Station::new(false);
+    s.dial(14.260);
+    s.split(Some(14.280));
+    let b = s.b_id;
+    s.before_a_answers("F 14260000", move |e| e.set_active_radio(b));
+    s.run(3_000.0);
+    assert!(s.a.lock().unwrap().before_answer.is_none(), "premise");
+    for radio in [&s.a, &s.b] {
+        let radio = radio.lock().unwrap();
+        assert!(!radio.wire.iter().any(|l| l.starts_with("S 1")));
+    }
+    s.to(0);
+    s.run(1_000.0);
+    assert_eq!(s.over(), on_the_dial(14_260_000));
+}
+
+/// Away and back before the loop makes either switch, a microphone keyed on A since its PTT was
+/// last read: A is asked again before its split off.
+#[test]
+fn away_and_back_before_the_loop_looks_asks_the_microphone_again() {
+    let mut s = Station::new(false);
+    s.split(Some(14.280));
+    s.run(500.0);
+    for _ in 0..40 {
+        s.a.lock().unwrap().mic = true;
+        s.to(s.b_id);
+        s.to(0);
+        s.tick();
+        s.tick();
+        assert_eq!(s.a.lock().unwrap().off_under_mic, 0);
+        s.a.lock().unwrap().mic = false;
+        s.run(1_000.0);
+        assert!(!s.a.lock().unwrap().split);
+        s.split(Some(14.280));
+        s.run(520.0);
+        assert!(s.a.lock().unwrap().split, "premise");
+    }
+}
+
 /// ⛔ Split on A, over to B, back to A, PTT: A was still in split, so it went out on 14.280 while
 /// Nexus showed 14.250 with no split and judged the licence there.
 #[test]

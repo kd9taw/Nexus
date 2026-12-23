@@ -4667,12 +4667,13 @@ fn handoff_if_switched<B: AudioBackend>(
     pending: &std::sync::atomic::AtomicBool,
 ) {
     use std::sync::atomic::Ordering;
-    let (active, want_active) = {
+    let (active, want_active, switches) = {
         let e = engine_lock(engine);
         let s = e.settings();
         (
             s.active_radio,
             Transport::from_station(s, e.cat_share_port()),
+            e.radio_switches(),
         )
     };
     if active == *last_active {
@@ -4684,6 +4685,10 @@ fn handoff_if_switched<B: AudioBackend>(
         // …and so does any port claim a switch left behind.
         state.settle_port_claims(&pool.claims);
         state.handed_over = Some(active);
+        // Away and back since the last look: its PTT is asked again, as after any switch, before a
+        // split off goes to it ([`RadioLoop::split_off_waits_for_the_mic`]).
+        state.ptt_unasked |= state.handed_over_switches != switches;
+        state.handed_over_switches = switches;
         return;
     }
     // Switch in flight: pause the monitor thread's pool work so this handoff isn't
@@ -4889,6 +4894,7 @@ fn handoff_if_switched<B: AudioBackend>(
         *last_active = active;
     }
     state.handed_over = Some(*last_active);
+    state.handed_over_switches = switches;
     pending.store(false, Ordering::Relaxed);
 }
 
@@ -5919,6 +5925,11 @@ struct RadioLoop {
     /// rebuild would, and then touches nothing else: no teardown, no reopen, no retune, no key,
     /// no `applied` stamp. The next tick's handoff takes the switch, keyed hold and all.
     switch_unhanded: bool,
+    /// [`Engine::radio_switches`] as this tick read what it sends: what tells an answer about the
+    /// split that comes after a change of radio ([`Self::engine_for_split`]).
+    radio_switches: u64,
+    /// …and as the last hand-over found it.
+    handed_over_switches: u64,
     rigctld_proc: Option<CatDaemon>,
     /// Test CAT's baud-ladder probe is holding the CAT serial port (`Engine::cat_port_hold`):
     /// our daemon + control channel are dropped for the duration; the falling edge forces a
@@ -7483,6 +7494,8 @@ impl RadioLoop {
             handoff_deferred: false,
             handed_over: None,
             switch_unhanded: false,
+            radio_switches: 0,
+            handed_over_switches: 0,
             smeter_supported: None,
             smeter_misses: 0,
             smeter_retry_at: 0,
@@ -7718,7 +7731,7 @@ impl RadioLoop {
         self.operator_split_mode = None;
         self.operator_split_mode_owed = None;
         self.last_split_mode = None;
-        engine_lock(engine).rig_split_cleared();
+        self.engine_for_split(engine)?.rig_split_cleared();
         None
     }
 
@@ -7767,6 +7780,26 @@ impl RadioLoop {
             && self.radio_transmits_where_it_listens(engine, rig)
     }
 
+    /// The engine, to be told what the radio answered about its split; `None` once the operator has
+    /// changed radio since this tick asked.
+    ///
+    /// ⛔ AN ANSWER SAYS SOMETHING OF THE RADIO THAT GAVE IT, AND OF NO OTHER. A CAT answer takes up
+    /// to a second, with the engine unlocked. B's "split off" that came after the way back to A was
+    /// taken for A's, still in split: A's own split off then went out without asking whether A was
+    /// keyed, and moved an over at its microphone. The radio left keeps what
+    /// [`Engine::set_active_radio`] remembered of it, for its own return.
+    fn engine_for_split<'a>(
+        &self,
+        engine: &'a Mutex<Engine>,
+    ) -> Option<tempo_app::engine::EngineGuard<'a>> {
+        let eng = engine_lock(engine);
+        let same = eng.radio_switches() == self.radio_switches
+            && self
+                .handed_over
+                .is_none_or(|h| h == eng.settings().active_radio);
+        same.then_some(eng)
+    }
+
     /// Send the radio back to simplex, the split request's `None`, and settle what Nexus believes
     /// of it. The note for the operator, when there is one: the split off was not confirmed.
     fn write_split_off(&mut self, engine: &Mutex<Engine>, rig: &mut Rig) -> Option<String> {
@@ -7783,7 +7816,7 @@ impl RadioLoop {
         // A split Nexus never got to this radio holds nothing: the radio's split is then the
         // operator's own, as with no CAT at all, and the write below is simplex, as before.
         if !rig.has_control() && self.applied.cat_available() {
-            let mut eng = engine_lock(engine);
+            let mut eng = self.engine_for_split(engine)?;
             if self.cat_hold_active
                 || self.refused_split_off_at.is_some()
                 || eng.split_unknown()
@@ -7822,18 +7855,18 @@ impl RadioLoop {
         } else {
             self.split_on_sub = false;
         }
+        self.last_split_mode = None;
         if cleared {
             self.refused_split_off_at = None;
-            engine_lock(engine).rig_split_cleared();
+            self.engine_for_split(engine)?.rig_split_cleared();
         } else if !self.split_on_sub {
             // ⛔ A LOST OR REFUSED `S 0` IS NOT SIMPLEX. The radio may still
             // be split, on a TX frequency nothing now vouches for: the split
             // is UNKNOWN, and the gate refuses until a write settles it
             // (`Engine::rig_split_unknown`). The next QSY sends `S 0` again.
-            engine_lock(engine).rig_split_unknown();
+            self.engine_for_split(engine)?.rig_split_unknown();
             note = Some(SPLIT_OFF_UNCONFIRMED.to_string());
         }
-        self.last_split_mode = None;
         note
     }
 
@@ -7866,7 +7899,9 @@ impl RadioLoop {
         now: f64,
     ) -> Option<String> {
         {
-            let mut eng = engine_lock(engine);
+            // Another radio since: this one is remembered as in split, and its split goes off on
+            // the way back to it.
+            let mut eng = self.engine_for_split(engine)?;
             let standing = eng.standing_split();
             let uplink = eng
                 .sat_uplink_acked_for((tx_mhz * 1_000_000.0).round() as u64)
@@ -7895,7 +7930,7 @@ impl RadioLoop {
         }
         let unconfirmed = self.write_split_off(engine, rig)?;
         self.refused_split_off_at = Some(now + RIG_SPLIT_RELEASE_RETRY_MS);
-        engine_lock(engine).rig_split_unknown();
+        self.engine_for_split(engine)?.rig_split_unknown();
         Some(if self.split_on_sub {
             unconfirmed
         } else {
@@ -13386,6 +13421,7 @@ impl RadioLoop {
                 // this read belongs to a radio the handoff has not handed over (see
                 // `switch_unhanded`). Decided from THIS read, the one `want` comes from. A
                 // deferred handoff is its own case: the handoff has already unkeyed for it.
+                self.radio_switches = eng.radio_switches();
                 self.switch_unhanded = !self.handoff_deferred
                     && self.handed_over.is_some_and(|h| h != remote_want_radio);
                 let can_retune = can_retune && !self.switch_unhanded;
@@ -16721,13 +16757,17 @@ impl RadioLoop {
                                     let restore_hz = if on { rig.read_split_freq() } else { None };
                                     self.rig_split_restore = Some((on, vfo, restore_hz));
                                     if can_ask {
-                                        engine_lock(engine).observe_rig_split(on, restore_hz);
+                                        if let Some(mut eng) = self.engine_for_split(engine) {
+                                            eng.observe_rig_split(on, restore_hz);
+                                        }
                                     }
                                 } else if can_ask {
                                     let tx_hz = if on { rig.read_split_freq() } else { None };
                                     // Asymmetric by construction: "off" revokes, "on" only
                                     // records — see `Engine::observe_rig_split`.
-                                    engine_lock(engine).observe_rig_split(on, tx_hz);
+                                    if let Some(mut eng) = self.engine_for_split(engine) {
+                                        eng.observe_rig_split(on, tx_hz);
+                                    }
                                 }
                             }
                         }
@@ -17798,6 +17838,9 @@ impl RadioLoop {
                 self.write_operator_split_mode(engine, rig, &md, now);
             }
             if can_retune {
+                // Asked for before the radio was changed, in this tick's dial or mode write: it goes
+                // to neither radio, and the one left is remembered as in split where it may be.
+                let split_req = split_req.filter(|_| self.engine_for_split(engine).is_some());
                 if let Some(req) = split_req {
                     let off_owed = self.refused_split_off_at.take().is_some();
                     // Why Nexus itself refused the request before the wire, if it did.
@@ -18001,7 +18044,9 @@ impl RadioLoop {
                                             } else {
                                                 tempo_app::dualrx::ReceiverId::Main
                                             };
-                                            engine_lock(engine).rig_split_applied_on(tx_hz, rx);
+                                            if let Some(mut eng) = self.engine_for_split(engine) {
+                                                eng.rig_split_applied_on(tx_hz, rx);
+                                            }
                                         }
                                         format!("{SPLIT_ON_NOTE}{tx_mhz:.4} MHz ({vfo_name})")
                                     } else {
@@ -18016,7 +18061,9 @@ impl RadioLoop {
                                                 engine, rig, tx_mhz, silent, keyed, now,
                                             )
                                         } else {
-                                            engine_lock(engine).split_rejected(tx_mhz);
+                                            if let Some(mut eng) = self.engine_for_split(engine) {
+                                                eng.split_rejected(tx_mhz);
+                                            }
                                             None
                                         };
                                         self.operator_split_mode = None;
@@ -18110,7 +18157,9 @@ impl RadioLoop {
                             // A radio that refuses the write but reads its split off is out of it
                             // (as `retry_rig_split_release`): the operator's way out of the hold.
                             if off_owed && note.is_some() && self.radio_reads_split_off(rig) {
-                                engine_lock(engine).rig_split_cleared();
+                                if let Some(mut eng) = self.engine_for_split(engine) {
+                                    eng.rig_split_cleared();
+                                }
                                 note = None;
                             }
                             retune_note = match note {
