@@ -48,7 +48,7 @@ set -u
 usage() {
   cat >&2 <<USAGE
 usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
-       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|contestpick|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|stripfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|menustop1|menustop2|stopabove|stopvisible|stopvisible1|stopvisible2|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|shell1|shell2|areamenu|ftdock|radioframe|radioframematrix|radioframestage|radioframestagecw|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall|boardedit|boardedit4k|freeboard|freestage|mail|simplestop|cardcell|reportdialog|wheeltune|scopehead|cqdxmenu|journeygrid|needchip|awardsstate|wfpopout|guided|hiddenfeeds|neededrows|spotrev|mapkeys|spaceptt|potastay|owntag|started|updatebanner
+       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|contestpick|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|stripfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|menustop1|menustop2|stopabove|stopvisible|stopvisible1|stopvisible2|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|shell1|shell2|areamenu|ftdock|radioframe|radioframematrix|radioframestage|radioframestagecw|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall|boardedit|boardedit4k|freeboard|freestage|mail|simplestop|cardcell|reportdialog|wheeltune|scopehead|cqdxmenu|journeygrid|needchip|awardsstate|wfpopout|guided|hiddenfeeds|neededrows|spotrev|mapkeys|spaceptt|potastay|owntag|started|updatebanner|cardplace1|cardplace2
        scripts/browser-probe --desktop-shard <n> <of>
 
   Window sizes: every --desktop probe takes its screens from ui/probe/sizes.mjs (the 2026-11-11
@@ -469,17 +469,26 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         Tx messages and ATU in ⋯ Radio are whole and take a click; five planted controls it must catch
                         (ui/probe/guided-probe.mjs; it builds nothing; GUIDED_SHOTS=<dir> keeps screenshots)
   --desktop cardcell    an empty callsign card on a board of the operator's own in the real app, at 1366×768 and
-                        1920×1080: on FT, with the card in a column of its own and no station, its column takes no
-                        width and the feeds beside it fill the canvas; a station brings it back at its saved share,
-                        cleared it closes again, with no feed's scroll or the keyboard moved and the stored boards
-                        unchanged; in edit mode on FT and Phone the empty card is drawn, its ✕ hit-testable, it can
+                        1920×1080: on FT, with the card in a column of its own, the column keeps its saved share
+                        with no station, with one and cleared, the feeds beside it as wide as they were, with no
+                        feed's scroll or the keyboard moved and the stored boards
+                        unchanged; in edit mode on FT and Phone the empty card's ✕ is hit-testable, it can
                         be carried onto another panel and its ✕ removes it; Stop TX, the strip and the dock never
                         move. And FT's waterfall popped out with the real mouse (#604), on the factory board and the
                         own one, at 780×438, 1366×768 and 1920×1080: the head closes up and the canvas takes the
                         room, Stop TX in the window, topmost and stopping once on one real click, and the row's
-                        re-dock chip puts everything back where it stood, boards unchanged. The closed cell forced
-                        back into the layout, and a head held at its height, must be caught (controls)
+                        re-dock chip puts everything back where it stood, boards unchanged. The card's cell taken
+                        out of the layout, and a head held at its height, must be caught (controls)
                         (ui/probe/cardcell-probe.mjs; it builds nothing)
+  --desktop cardplace1  FT's callsign card keeps its place in the real app (1: Classic and Roster at 1366×768, 1440×900,
+  --desktop cardplace2  1920×1080 and 3440×1440; 2: Guided and three own boards at 1366×768 and 1920×1080): a caller
+                        taken, a contact ended, one click in each list, F4 and a contest's stations move no row of
+                        any list; a real double-click just after or across each, and a slow one on each top row,
+                        works the station aimed at, never another; one click on a decode shows it in the card and
+                        sends only the DX box; the card is one box empty, filled and with six contacts, its words
+                        whole in nine languages; hidden, its column has the room back; Stop TX, Tune, the strip
+                        and the dock never move. A card that lets go of its place must be caught (control)
+                        (ui/probe/cardplace-probe.mjs; it builds nothing)
   --desktop wheeltune   mouse-wheel tuning in the real app on FT, Phone, CW, RTTY and Tempo, Full and Simple, at
                         1366×768 and 1920×1080: a real wheel notch over the main dial's digits, the readout, the
                         scope and VFO A sends one set_frequency each way by that surface's step; with the snapshot
@@ -726,7 +735,7 @@ DESKTOP_ALL=(shell1 shell2 stopvisible1 stopvisible2 radioframestage menustop1 m
   radioframematrix topbarnow logwaiting analog boardeditlangs overflow seamdrag contestlog jtty atu profiles
   freestage space recallcard laptopfit firstrun freeboard tempotall contestsetup contestpick aprsmap voicenote clublog
   headheight contactcard satblur radioswitch activation spots rotor callcard
-  mail simplestop boardedit4k cardcell reportdialog wheeltune scopehead cqdxmenu journeygrid needchip awardsstate wfpopout guided hiddenfeeds neededrows spotrev mapkeys spaceptt potastay owntag started updatebanner)
+  mail simplestop boardedit4k cardcell reportdialog wheeltune scopehead cqdxmenu journeygrid needchip awardsstate wfpopout guided hiddenfeeds neededrows spotrev mapkeys spaceptt potastay owntag started updatebanner cardplace1 cardplace2)
 
 # THE DEAL, BY NAME: one list of scenario names per shard of the desktop-probes CI job, which runs shard <n> with
 # --desktop-shard <n> <of>. <of> must be the number of lists (15), and ci.yml's matrix is 0..14; scripts/gates.test.mjs
@@ -827,11 +836,13 @@ DESKTOP_ALL=(shell1 shell2 stopvisible1 stopvisible2 radioframestage menustop1 m
 # owntag (2026-12-22) joined list 8, by then the lightest at 1581 s, at one local run's time (about four and a half minutes).
 # started (2026-12-22) joined list 10, by then the lightest with 1 at 1588 s, at one local run's time (about three minutes).
 # updatebanner (2026-12-22) joined list 11 (1579 s), at under ten minutes in one local run under load.
+# cardplace (2026-12-22) runs as two, by board: cardplace1 joined list 1, by then the lightest at 1588 s, and cardplace2 list 3, one
+# of the next (1594 s), at one local run's time each (about six minutes and four and a half).
 DESKTOP_SHARDS=(
   "radioframestage sstvlayout seamdrag besttimes rotor"
-  "menustop1 rttyfit neededrows freestage jtty"
+  "menustop1 rttyfit neededrows freestage jtty cardplace1"
   "shell1 firstrun hiddenfeeds freeboard tempotall callcard"
-  "stopvisible2 txmeterspane contestpick laptopfit clublog cqdxmenu"
+  "stopvisible2 txmeterspane contestpick laptopfit clublog cqdxmenu cardplace2"
   "menustop2 topbarnow scopehead rosterdbl contestlog satblur"
   "shell2 opchip boardeditlangs radiosetup headheight spots"
   "stopvisible1 settings journeys profiles atu journeygrid"
@@ -1003,6 +1014,9 @@ if [ -n "$DESKTOP" ]; then
   [ "$DESKTOP" = headheight ] && exec node "$ROOT/ui/probe/headheight-probe.mjs"
   [ "$DESKTOP" = simplestop ] && exec node "$ROOT/ui/probe/simplestop-probe.mjs"
   [ "$DESKTOP" = cardcell ] && exec node "$ROOT/ui/probe/cardcell-probe.mjs"
+  # ONE PROBE FILE, TWO RUNS, by board.
+  [ "$DESKTOP" = cardplace1 ] && CARDPLACE_BOARDS=classic,roster exec node "$ROOT/ui/probe/cardplace-probe.mjs"
+  [ "$DESKTOP" = cardplace2 ] && CARDPLACE_BOARDS=guided,ownmid,ownstack,ownstats CARDPLACE_SIZES=1366x768,1920x1080 exec node "$ROOT/ui/probe/cardplace-probe.mjs"
   [ "$DESKTOP" = wheeltune ] && exec node "$ROOT/ui/probe/wheeltune-probe.mjs"
   [ "$DESKTOP" = scopehead ] && exec node "$ROOT/ui/probe/scopehead-probe.mjs"
   [ "$DESKTOP" = cqdxmenu ] && exec node "$ROOT/ui/probe/cqdxmenu-probe.mjs"
