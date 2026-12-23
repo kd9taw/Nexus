@@ -113,6 +113,9 @@ mod lan_client;
 /// caller holds (SPEC-2 v2 §3).
 mod log_by_id;
 mod log_copy;
+
+/// The question at the start when the folder the log is kept in, or the log in it, is gone.
+mod log_folder;
 /// The log's folds and lookups — needs, awards, Journey, statistics, hunted parks, a station's
 /// last grid, upload health — read from the logbook store off the Engine lock (SPEC-2 v3 C14).
 mod log_folds;
@@ -5216,13 +5219,36 @@ struct DataDirPointer {
     path: String,
 }
 
-/// The data dir named by the pointer in `base`, if any. A blank or unreadable pointer is "none",
-/// never an error: an unparseable file must not lock the operator out of their own logbook.
+/// What the pointer in a base folder says.
+enum Pointer {
+    /// There is none: the standard folder.
+    None,
+    To(PathBuf),
+    /// It is there, and names no folder that can be read. Never taken for "none": the start asks
+    /// ([`log_folder`]) rather than open the standard folder's log in its place.
+    Damaged,
+}
+
+/// Read the pointer in `base`.
+fn data_dir_pointer_in(base: &Path) -> Pointer {
+    let raw = match std::fs::read_to_string(base.join(DATA_DIR_POINTER)) {
+        Ok(raw) => raw,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Pointer::None,
+        Err(_) => return Pointer::Damaged,
+    };
+    match serde_json::from_str::<DataDirPointer>(&raw) {
+        Ok(p) if !p.path.trim().is_empty() => Pointer::To(PathBuf::from(p.path.trim())),
+        _ => Pointer::Damaged,
+    }
+}
+
+/// The data dir named by the pointer in `base`, if any. None for a damaged one too: a start that
+/// opens a log has been past [`log_folder::ask`], which stops for it.
 fn read_data_dir_pointer_in(base: &Path) -> Option<PathBuf> {
-    let raw = std::fs::read_to_string(base.join(DATA_DIR_POINTER)).ok()?;
-    let p: DataDirPointer = serde_json::from_str(&raw).ok()?;
-    let trimmed = p.path.trim();
-    (!trimmed.is_empty()).then(|| PathBuf::from(trimmed))
+    match data_dir_pointer_in(base) {
+        Pointer::To(folder) => Some(folder),
+        Pointer::None | Pointer::Damaged => None,
+    }
 }
 
 /// Write the pointer. Called ONLY after a requested copy has been verified.
@@ -5455,6 +5481,12 @@ fn apply_data_folder(
     } else {
         DataCopyReport::default()
     };
+    log_folder::note_choice(
+        base,
+        &resolved,
+        (copy && !same).then_some(current),
+        now_unix(),
+    );
     write_data_dir_pointer_in(base, &resolved)?;
     Ok(report)
 }
@@ -5899,6 +5931,7 @@ async fn set_data_folder(
 #[tauri::command(async)]
 fn clear_data_folder() -> Result<(), String> {
     may_change_station_folder()?;
+    log_folder::forget_copy(&config_dir_for(None));
     clear_data_dir_pointer_in(&config_dir_for(None))
 }
 
@@ -9855,9 +9888,35 @@ fn adopt_logbook(
                 _ => tempo_core::applog::error("logbook", &line),
             }
             eng.set_log_path_resolved(log.to_path_buf(), store_resolve())?;
-            eng.note_log_store_problem(&e);
+            let kept = log_file_can_be_kept(log);
+            if let Err(why) = &kept {
+                tempo_core::applog::error(
+                    "logbook",
+                    &format!("and log.adi cannot be kept there: {why}"),
+                );
+            }
+            eng.note_log_store_problem(&e, kept.is_ok());
             Ok(())
         }
+    }
+}
+
+/// Whether a session that could not open the database can keep its log in `log`: the file, when
+/// it is there, reads and takes an append, and when it is not, its folder takes one. Leaves
+/// nothing behind and changes no byte.
+fn log_file_can_be_kept(log: &Path) -> std::io::Result<()> {
+    match std::fs::OpenOptions::new()
+        .read(true)
+        .append(true)
+        .open(log)
+    {
+        Ok(_) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            let probe = log.with_file_name(".nexus-write-probe");
+            std::fs::write(&probe, b"nexus")?;
+            std::fs::remove_file(&probe)
+        }
+        Err(e) => Err(e),
     }
 }
 
@@ -27296,18 +27355,50 @@ fn save_text_to_downloads(
         .or_else(|_| app.path().home_dir())
         .map_err(|e| format!("Could not locate your Downloads folder: {e}"))?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let path = dir.join(name);
-    std::fs::write(&path, text).map_err(|e| format!("Could not write {}: {e}", path.display()))?;
-    Ok(path.display().to_string())
+    save_beside(&dir, name, text.as_bytes())
 }
 
-/// `filename` in `dir` if it is a file there now. Reduced to its bare name first, as
+/// `name` as it is, then with a number before its extension: `log.adi`, `log (2).adi`, …
+fn numbered(name: &str, n: usize) -> String {
+    if n < 2 {
+        return name.to_string();
+    }
+    match name.rsplit_once('.').filter(|(stem, _)| !stem.is_empty()) {
+        Some((stem, ext)) => format!("{stem} ({n}).{ext}"),
+        None => format!("{name} ({n})"),
+    }
+}
+
+/// Save `bytes` in `dir` as `name`, or under the next free number when a file of that name is
+/// there: a saved file never replaces an earlier one. The full path it was saved at.
+fn save_beside(dir: &Path, name: &str, bytes: &[u8]) -> Result<String, String> {
+    use std::io::Write;
+    for n in 1..10_000 {
+        let path = dir.join(numbered(name, n));
+        let said = |e: std::io::Error| format!("Could not write {}: {e}", path.display());
+        match std::fs::File::create_new(&path) {
+            Ok(mut file) => {
+                file.write_all(bytes).map_err(said)?;
+                return Ok(path.display().to_string());
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(said(e)),
+        }
+    }
+    Err(format!("There are too many files named {name} already."))
+}
+
+/// `filename` in `dir` if it is a file there now, or the last one saved under that name with a
+/// number ([`save_beside`]). Reduced to its bare name first, as
 /// [`save_text_to_downloads`] reduces what it writes, so this can never look outside `dir`.
 /// `Ok(None)` is the file having been moved, renamed or deleted; an unusable name is an error.
 fn file_in_dir(dir: &Path, filename: &str) -> Result<Option<PathBuf>, String> {
     let name = Path::new(filename).file_name().ok_or("Invalid file name")?;
-    let path = dir.join(name);
-    Ok(path.is_file().then_some(path))
+    let name = name.to_string_lossy();
+    Ok((1..10_000)
+        .map(|n| dir.join(numbered(&name, n)))
+        .take_while(|path| path.is_file())
+        .last())
 }
 
 #[cfg(test)]
@@ -27464,9 +27555,7 @@ fn save_png_to_downloads(
         .or_else(|_| app.path().home_dir())
         .map_err(|e| format!("Could not locate your Downloads folder: {e}"))?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let path = dir.join(name);
-    std::fs::write(&path, bytes).map_err(|e| format!("Could not write {}: {e}", path.display()))?;
-    Ok(path.display().to_string())
+    save_beside(&dir, name, &bytes)
 }
 
 /// Arm or disarm the native CI-V bus diagnostic log. When enabled, every byte the CI-V
@@ -59622,6 +59711,7 @@ fn quit_cleanup(app_handle: &tauri::AppHandle) {
     // a share that is away cannot hold the exit.
     let step = std::time::Instant::now();
     log_copy::at_exit(app_handle.state::<SharedEngine>().inner());
+    log_folder::note_opened();
     times.log_copy = step.elapsed();
     // LAST: a clean exit is itself diagnostic — its absence in the file says the process
     // died rather than quit. Bounded wait; a wedged writer can never hold up an exit. The line
@@ -60415,6 +60505,14 @@ pub fn run() {
     // One radio, one window: every window's claims live in the BASE profile's folder, so any
     // window sees any other's (`tempo_app::radio_claim`). Before anything can claim or switch.
     tempo_app::radio_claim::init(config_dir_for(None).join("radio-claims"));
+
+    // ⛔ The folder the log is kept in is gone, or the log in it: ask before anything is made or
+    // opened there, or anywhere else (`log_folder`). Past the profile lock, so a second click
+    // brings this question forward instead of asking twice.
+    if let Some(question) = log_folder::ask() {
+        log_folder::run(question);
+        return;
+    }
 
     // First launch of a radio profile: seed its per-instance settings from the default (shared)
     // profile so the new window inherits the radios list + all prefs — otherwise it would boot on
@@ -61456,6 +61554,8 @@ fn start_on_the_logbook(
             // Nothing to do with QRZ: this thread's tick is where a window learns that another one
             // on its data folder turned the log's automatic copy on.
             log_copy::look_out(&sync_engine);
+            // And where a contact logged by a window still open on the log's old folder comes in.
+            log_folder::look_out(&sync_engine);
             // On a Client of a shared station log the sync is Home's: its confirmations reach
             // this computer on Home's feed.
             let (on, hours, last) = {
@@ -62605,6 +62705,7 @@ fn finish_launch(handle: tauri::AppHandle, d: BuildDeps, rest: LaunchRest) {
     }
     LAUNCH_ATTACHED.store(true, std::sync::atomic::Ordering::SeqCst);
     tempo_core::applog::info("startup", "logbook attached; starting what waits on it");
+    log_folder::log_open(&d.engine);
     handle.manage(remote_service_for(
         &d,
         handle.state::<remote_monitor::Publisher>().inner().clone(),

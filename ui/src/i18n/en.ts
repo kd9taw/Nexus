@@ -2196,6 +2196,8 @@ export const EN = {
   'logbook.field.qslCard.label': 'Card received',
   'logbook.empty': 'No logged contacts yet.',
   'logbook.emptySearch': 'No contacts match “{{query}}”.',
+  'logbook.emptyFilters': 'No contacts match the filters: {{filters}}.',
+  'logbook.emptySearchFilters': 'No contacts match “{{query}}” with the filters: {{filters}}.',
   // The list before the engine has answered what the log holds: never "No logged contacts yet." until it has.
   'logbook.reading': 'Reading the logbook…',
   // A read of the log that failed, with its Retry. `{{reason}}` is the engine's own wording, untranslated.
@@ -15745,6 +15747,34 @@ export const EN = {
   // `{{reason}}` is the station's diagnostic wording, passed through untranslated. The Settings
   // paths name the tab and section as this language labels them ("Diagnostic log" is labelled
   // in English in every language today).
+  // The question at the start when the log's folder, or the log in it, is gone (LogFolderAsk).
+  'logFolder.title': 'Nexus cannot find your log',
+  'logFolder.missing': 'Your log is kept in this folder, and the folder is not there:',
+  'logFolder.noLog': 'Your log is kept in this folder, and there is no log in it:',
+  'logFolder.emptied': 'The log in this folder is empty. The last time Nexus opened it, it held contacts:',
+  'logFolder.unreadable': 'Nexus cannot read the folder your log is kept in. Reason: {{reason}}.',
+  'logFolder.lost': 'Nexus can no longer read which folder you chose for your log: the file that says so (data-dir.json) is damaged.',
+  'logFolder.hint': 'Is the drive or the network folder connected? Nexus has opened and changed nothing, and it does not transmit while this question is open.',
+  'logFolder.kept': 'Contacts other programs sent meanwhile: {{count}}. They are kept, and go into your log once it is open.',
+  'logFolder.inStandard': 'There is a log in the standard folder too: {{folder}}',
+  'logFolder.tryAgain': 'Try again',
+  'logFolder.tryAgain.note': 'Once the drive or the network folder is connected.',
+  'logFolder.stillGone': 'Nexus looked again, and the log is still not there.',
+  'logFolder.choose': 'Choose another folder…',
+  'logFolder.choose.note': 'The folder your log is in now. Nexus uses it from now on.',
+  'logFolder.startNew': 'Start a new log…',
+  'logFolder.startNew.note': 'An empty log in {{folder}}. Your earlier contacts are not in it.',
+  'logFolder.startNew.notePick': 'An empty log in a folder you choose. Your earlier contacts are not in it.',
+  'logFolder.askNew': 'Start a new, empty log in this folder?',
+  'logFolder.startThere': 'Start a new log there',
+  'logFolder.back': 'Back',
+  'logFolder.noLogThere': 'There is no log in this folder:',
+  'logFolder.hasLog': 'There is a log in this folder already: {{folder}}. To open it, use “Choose another folder”. For a new log, pick an empty folder.',
+  'logFolder.byVariable': 'NEXUS_DATA_DIR names this folder. To use another one, change that variable and start Nexus again.',
+  'logFolder.inMainWindow': 'This window runs a profile of its own. Choose the folder in the main Nexus window, then try again here.',
+  'logFolder.starting': 'Nexus is starting…',
+  'logFolder.failed': 'That did not work: {{reason}}',
+  'shell.logStore.notKept': 'Nexus cannot keep your log in its folder. Reason: {{reason}}. Contacts you log now are in memory only, and are lost when Nexus closes. Make the folder available, then start Nexus again.',
   'shell.logStore.network':
     'Nexus did not open the logbook database because your data folder is on a network drive, where a database can be damaged by the way file locking works across a network. Nothing is lost: this session keeps your log in log.adi, as before. To use the database, move the data folder to a drive inside this computer in Settings ▸ App ▸ Data & log folder.',
   'shell.logStore.failed':

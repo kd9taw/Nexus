@@ -7187,7 +7187,7 @@ pub(crate) mod tests {
     fn a_refused_store_reaches_the_snapshot_with_its_reason() {
         let seen = |err: &OpenError| {
             let mut e = Engine::new("K2DEF", "FN31", 0);
-            e.note_log_store_problem(err);
+            e.note_log_store_problem(err, true);
             e.snapshot().log_store_problem
         };
 
@@ -7206,6 +7206,7 @@ pub(crate) mod tests {
             Some(crate::dto::LogStoreProblem {
                 network_folder: true,
                 reason: err.to_string(),
+                not_kept: false,
             }),
             "a network folder, and the reason the diagnostic log gives"
         );

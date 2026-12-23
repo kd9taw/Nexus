@@ -53,7 +53,7 @@ import { QslGlyphCell, QslKey } from './QslGlyphs'
 import './Logbook.css'
 import { SectionToolbar, SectionTray } from './SectionToolbar'
 import { announce } from '../announce'
-import { LogFilterBar, MY_CALLS, MyCallOptions } from './LogFilterBar'
+import { LogFilterBar, filterChips, MY_CALLS, MyCallOptions } from './LogFilterBar'
 import { PathGradeCell } from './prop/PathGradeCell'
 import { ParkNameCell } from './ParkNameCell'
 import { onParksChanged, parkListCount } from '../features/parkNames'
@@ -232,6 +232,13 @@ interface DraftQso {
 
 /** The word the operator must type to arm the full-log purge. It is COMPARED
  * against what they type, so it is a token and not prose — translating it would move the gate. */
+/** Why the list is empty though the log is not: the search, the filters on, or both, by name. */
+function noMatchLine(query: string, on: string[]): string {
+  const filters = on.join(', ')
+  if (!filters) return t('logbook.emptySearch', { query })
+  return query ? t('logbook.emptySearchFilters', { query, filters }) : t('logbook.emptyFilters', { filters })
+}
+
 /** A toolbar group's name, as its button and its tray say it. */
 function groupLabel(g: LogGroup): string {
   switch (g) {
@@ -3728,7 +3735,7 @@ export function Logbook({
           {listSays === 'reading' && <p className="empty">{t('logbook.reading')}</p>}
           {listSays === 'empty' && <p className="empty">{t('logbook.empty')}</p>}
           {listSays === 'noMatch' && (
-            <p className="empty">{t('logbook.emptySearch', { query: deferredSearch.trim() })}</p>
+            <p className="empty">{noMatchLine(deferredSearch.trim(), [...filterChips(filter).map((c) => c.label), ...(needsConfirmOnly ? [t('logbook.filter.unconfirmedOnly.label')] : [])])}</p>
           )}
           {listTotal > 0 && (
             <div

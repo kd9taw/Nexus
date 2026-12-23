@@ -31,6 +31,7 @@ pub mod fd_scoreboard;
 pub mod fdbridge;
 pub mod fdevent;
 pub mod freedv;
+pub mod held_contacts;
 pub mod keyboard;
 pub mod log_intake;
 pub mod logcopy;

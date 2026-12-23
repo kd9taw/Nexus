@@ -1,0 +1,117 @@
+// @vitest-environment jsdom
+//
+// The question at the start when the log's folder is gone, through the station's five answers.
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { LogFolderQuestion } from '../api'
+
+const api = vi.hoisted(() => ({
+  logFolderQuestion: vi.fn(),
+  logFolderTryAgain: vi.fn(),
+  logFolderPick: vi.fn(),
+  logFolderUse: vi.fn(),
+  logFolderStartNew: vi.fn(),
+}))
+vi.mock('../api', () => api)
+
+import { LogFolderAsk } from './LogFolderAsk'
+
+const GONE: LogFolderQuestion = {
+  why: 'missing',
+  folder: '/media/usb/nexus-log',
+  detail: null,
+  locked: null,
+  newLogIn: '/home/op/.config/tempo',
+  logInStandard: null,
+  kept: 0,
+}
+const open = async (q: Partial<LogFolderQuestion> = {}) => {
+  api.logFolderQuestion.mockResolvedValue({ ...GONE, ...q })
+  render(<LogFolderAsk />)
+  await screen.findByRole('heading', { name: 'Nexus cannot find your log' })
+}
+const press = async (name: string) => {
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name }))
+  })
+}
+
+beforeEach(() => {
+  for (const f of Object.values(api)) f.mockReset()
+})
+afterEach(cleanup)
+
+describe('the question at the start when the log is gone', () => {
+  it('names the folder and offers the three answers, Try again first', async () => {
+    await open()
+    expect(screen.getByText('/media/usb/nexus-log')).toBeTruthy()
+    expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual([
+      'Try again',
+      'Choose another folder…',
+      'Start a new log…',
+    ])
+    expect(document.activeElement?.textContent).toBe('Try again')
+  })
+
+  it('Try again: still gone says so and stays, and there again starts Nexus', async () => {
+    await open()
+    api.logFolderTryAgain.mockResolvedValueOnce({ ...GONE, why: 'noLog' })
+    await press('Try again')
+    expect(screen.getByRole('alert').textContent).toMatch(/still not there/)
+    expect(screen.getByText(/there is no log in it/)).toBeTruthy()
+    api.logFolderTryAgain.mockResolvedValueOnce(null)
+    await press('Try again')
+    expect(screen.getByText('Nexus is starting…')).toBeTruthy()
+  })
+
+  it('⛔ a new log is started only by a second press, on a page that names the folder', async () => {
+    await open()
+    await press('Start a new log…')
+    expect(api.logFolderStartNew).not.toHaveBeenCalled()
+    expect(screen.getByText('/home/op/.config/tempo')).toBeTruthy()
+    expect(document.activeElement?.textContent).toBe('Back')
+    api.logFolderStartNew.mockResolvedValue({ did: 'taken' })
+    await press('Start a new log there')
+    expect(api.logFolderStartNew).toHaveBeenCalledTimes(1)
+    expect(screen.getByText('Nexus is starting…')).toBeTruthy()
+  })
+
+  it('a picked folder with no log in it is asked about, never taken as it is', async () => {
+    await open()
+    api.logFolderPick.mockResolvedValue('/data/bare')
+    api.logFolderUse.mockResolvedValueOnce({ did: 'noLog', folder: '/data/bare' })
+    await press('Choose another folder…')
+    expect(api.logFolderUse).toHaveBeenCalledWith('/data/bare', false)
+    expect(screen.getByText('There is no log in this folder:')).toBeTruthy()
+    api.logFolderUse.mockResolvedValueOnce({ did: 'taken' })
+    await press('Start a new log there')
+    expect(api.logFolderUse).toHaveBeenLastCalledWith('/data/bare', true)
+  })
+
+  it('a cancelled dialog changes nothing, and a refusal is said', async () => {
+    await open()
+    api.logFolderPick.mockResolvedValueOnce(null)
+    await press('Choose another folder…')
+    expect(api.logFolderUse).not.toHaveBeenCalled()
+    api.logFolderPick.mockResolvedValueOnce('/net/share')
+    api.logFolderUse.mockRejectedValueOnce('a network drive')
+    await press('Choose another folder…')
+    expect(screen.getByRole('alert').textContent).toMatch(/a network drive/)
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy()
+  })
+
+  it('a window that may not change the folder offers only what it may do', async () => {
+    await open({ locked: 'profile' })
+    expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Try again'])
+    cleanup()
+    await open({ locked: 'env', newLogIn: '/mnt/nas' })
+    expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Try again', 'Start a new log…'])
+    expect(screen.getByText(/NEXUS_DATA_DIR/)).toBeTruthy()
+  })
+
+  it('says how many contacts other programs sent meanwhile', async () => {
+    await open({ kept: 4, why: 'lost', folder: null })
+    expect(screen.getByRole('status').textContent).toMatch(/: 4\./)
+    expect(screen.getByText(/data-dir\.json/)).toBeTruthy()
+  })
+})

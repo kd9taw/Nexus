@@ -775,6 +775,26 @@ pub(crate) fn created_after(conn: &Connection, after_seq: i64) -> Result<HashMap
     ids_with_seq(conn, &sql, [after_seq])
 }
 
+/// The last change's place in the order; 0 in a log with no history yet.
+pub(crate) fn last_seq(conn: &Connection) -> Result<i64> {
+    Ok(
+        conn.query_row("SELECT COALESCE(MAX(seq), 0) FROM qso_history", [], |r| {
+            r.get(0)
+        })?,
+    )
+}
+
+/// The contacts of the log that any change after `after_seq` touched, an undo that put one back
+/// included, each with the latest such entry. What a copy of the log made at `after_seq` may lack.
+pub(crate) fn touched_after(conn: &Connection, after_seq: i64) -> Result<HashMap<RecordId, i64>> {
+    ids_with_seq(
+        conn,
+        "SELECT qso_id, MAX(seq) FROM qso_history \
+         WHERE seq > ?1 AND qso_id IN (SELECT id FROM qso) GROUP BY qso_id",
+        [after_seq],
+    )
+}
+
 fn ids_with_seq(
     conn: &Connection,
     sql: &str,

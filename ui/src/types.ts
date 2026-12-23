@@ -7789,6 +7789,9 @@ export interface LogStoreProblem {
   networkFolder: boolean
   /** Why, as the station's diagnostic log records it (English, from the station). */
   reason: string
+  /** log.adi cannot be kept in its place either: this session's contacts are in memory only. Absent
+   *  from a station that does not say. */
+  notKept?: boolean
 }
 
 /** Changes the logbook database refused, held in the station's memory (mirror of the Rust

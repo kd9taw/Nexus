@@ -927,6 +927,19 @@ pub(crate) fn append_new_only(
     )
 }
 
+/// Contacts added to the log's OLD folder after it was copied to the one in use, into the log now
+/// open: each under the id it has there, so one the log holds is left exactly as it is and none
+/// comes in twice ([`station::plan_append_by_id`]). Waits until they are on disk. How many it
+/// added.
+///
+/// ⚠️ It waits: never call it holding a lock.
+pub fn carry_over(engine: &Mutex<Engine>, text: &str) -> Result<usize, String> {
+    let (made, durability) = until_written(|| append_new_only(engine, text, |_, _| ()));
+    let added = made?;
+    durability.wait(crate::logstore::DURABLE_WAIT)?;
+    Ok(added)
+}
+
 /// What became of a contact another program logged ([`intake_contact`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IntakeOutcome {

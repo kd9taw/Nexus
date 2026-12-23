@@ -3663,6 +3663,23 @@ either.
 A change takes effect the next time Nexus starts, and never half-way through a
 session — the logbook is opened once at launch.
 
+Contacts you log between **Copy my log and data there** and the restart are added to the log in
+the new folder at the next start, each once.
+
+**If the folder is not there when Nexus starts** — a drive that is not connected, a network
+folder that comes late, a folder that was renamed — or your log is no longer in it, Nexus opens
+no log and asks:
+
+- **Try again** — after you connect the drive or the network folder.
+- **Choose another folder…** — the folder your log is in now.
+- **Start a new log…** — an empty log, in the folder the question names. It asks once more first.
+
+Nothing is opened or changed until you answer, and Nexus does not transmit while the question is
+open. Contacts other programs send it meanwhile are kept, and go into your log once it is open. A
+first install is never asked. In a window started with a profile of its own you can only try again;
+choose the folder in the main Nexus window. While `NEXUS_DATA_DIR` names the folder, change that
+variable to use another one.
+
 ⚠️ **Keep the folder on a drive inside the computer.** Nexus keeps your logbook in
 a database, and a database on a network drive can be damaged by the way file
 locking works across a network — the worst case is a logbook that will not open at

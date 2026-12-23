@@ -768,6 +768,8 @@ const MIGRATED = [
   'components/PanelsMenu.tsx',
   'components/ThemeSwitcher.tsx',
   'features/skins.ts',
+  // The question at the start when the log's folder is gone — born migrated. Nothing transmits behind it.
+  'components/LogFolderAsk.tsx',
   // The decode highlighting list — born migrated.
   'components/SettingsHighlights.tsx',
   'components/PalettePicker.tsx',

@@ -6068,6 +6068,10 @@ pub struct LogStoreProblem {
     pub network_folder: bool,
     /// Why, as the diagnostic log records it.
     pub reason: String,
+    /// `log.adi` cannot be kept in its place either (no folder, no right to write): what is
+    /// logged this session is in memory only.
+    #[serde(default)]
+    pub not_kept: bool,
 }
 
 /// A file Nexus could not read, and kept — see [`AppSnapshot::kept_files`]. Tokens and a path

@@ -1519,6 +1519,16 @@ impl LogDb {
         super::history::created_after(&self.conn, after_seq)
     }
 
+    /// The last change's place in the history's order ([`super::history::last_seq`]).
+    pub fn history_last_seq(&self) -> Result<i64> {
+        super::history::last_seq(&self.conn)
+    }
+
+    /// The log's contacts any change after `after_seq` touched ([`super::history::touched_after`]).
+    pub fn history_touched_after(&self, after_seq: i64) -> Result<HashMap<RecordId, i64>> {
+        super::history::touched_after(&self.conn, after_seq)
+    }
+
     /// Take out of the history, in one transaction, up to `limit` of the whole contacts deletes
     /// kept that were made before `before_ms` ([`super::history::trim`]). How many it took out:
     /// fewer than `limit` means none is left.

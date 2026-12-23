@@ -1183,9 +1183,11 @@ function App() {
     if (!problem || logStoreNoticeShown.current) return
     logStoreNoticeShown.current = true
     pushToast(
-      problem.networkFolder
-        ? t('shell.logStore.network')
-        : t('shell.logStore.failed', { reason: problem.reason }),
+      problem.notKept
+        ? t('shell.logStore.notKept', { reason: problem.reason })
+        : problem.networkFolder
+          ? t('shell.logStore.network')
+          : t('shell.logStore.failed', { reason: problem.reason }),
       'error',
       0,
     )

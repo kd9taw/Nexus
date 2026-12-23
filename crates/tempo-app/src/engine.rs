@@ -42484,10 +42484,12 @@ contact yourself."
 
     /// Record why the store could not be opened this session: the log runs on `log.adi` as
     /// 1.13 ran it, and this is what says so — in the snapshot, which the screen shows.
-    pub fn note_log_store_problem(&mut self, why: &crate::logstore::OpenError) {
+    /// `kept_in_file`: whether `log.adi` can be kept in its place.
+    pub fn note_log_store_problem(&mut self, why: &crate::logstore::OpenError, kept_in_file: bool) {
         self.station.store_problem = Some(crate::dto::LogStoreProblem {
             network_folder: matches!(why, crate::logstore::OpenError::NetworkFolder(_)),
             reason: why.to_string(),
+            not_kept: !kept_in_file,
         });
     }
 
