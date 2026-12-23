@@ -129,24 +129,43 @@ their own chronological list rather than folded into stations: a conversation of
 several lines from one station has to show all of them. Each row is age, sender,
 addressee, the sender's line number if any, and the text.
 
-**The map** opens on the local picture, not the planet — zoom 25, roughly 275 km
-in every direction, which keeps WIDE2-2 digipeated traffic on screen while a
-local net spreads across it instead of stacking into one smear. It centres on
-your grid (or, with no grid set, on the mean position of what you have heard).
+**The map** opens fitted to the stations you hear, centred on your grid (or, with
+no grid set, on the mean position of what you have heard). It fits itself once: a
+station heard later never moves it, and neither does anything else once you have
+moved it yourself. **Local** in the toolbar fits it to the stations again, and
+**Region** shows about 170 miles (275 km) each way. Drag to pan, wheel to zoom.
 Your own station carries your callsign on a filled tag, as on every map; with no
 grid set it is not marked, because Nexus does not guess where you are.
-Drag to pan, wheel to zoom. Relief, coastlines, state borders and the grid are
-on; nothing propagation-related is, because APRS is a local terrestrial picture.
+
+Rings round your station and the scale bar at the bottom right give distances in
+your own units, and faint dotted lines mark the grid squares, finer as you zoom
+in. Relief, coastlines, state borders and the grid are on; nothing
+propagation-related is, because APRS is a local terrestrial picture.
 
 Each station draws as its **own APRS symbol** — the shape says what the station
 *is* (car, weather station, digipeater, balloon, boat…), colour-coded by family,
-and any overlay character rides on top unrotated. The **ring around the glyph**
-says how it reached you: solid for RF, doubled for both, dashed and dimmed for
-internet-only. Vehicles under way are drawn nose-up to their course with a short
-course/speed vector. Below zoom 4 symbols become plain dots, because a screen of
-18 px glyphs is unreadable mush and the question at that scale is "where is there
-traffic". Only the selection and moving stations are labelled — labelling
-everything turns a busy local net into a wall of text.
+and any overlay character rides on top unrotated. The **ring around the symbol**
+says how it reached you: solid for your radio, doubled for radio and internet,
+dashed and dimmed for internet only. The ring empties as the time since the
+station was last heard runs out. An arrow marks a station that is moving, longer
+for a faster one. The key under the map shows each of these. Zoomed far out,
+symbols become plain dots.
+
+With **Labels** on, every station with room for it is named, those your radio
+heard first, and a moving one your radio heard has its speed beside its call.
+With it off, only the picked and the moving ones are.
+
+**Groups.** Three or more internet-only stations on one spot are drawn as one
+dashed circle with their number. Press it (a click, a tap, or `Tab` to the
+circles, the arrow keys and `Enter`) and the map zooms in until they stand apart;
+if they share one position, it lists them and you pick one. A station your radio
+heard, the one you picked and your own are never grouped, and the station table
+always lists every one.
+
+**The street map.** Zoomed in with no street map downloaded, the map offers one:
+**Get street map** opens the download sheet, which shows the exact size, and no
+map is downloaded until you press **Download** there. The **X** puts the offer away
+for good; **Street** in the map picker opens the same sheet at any time.
 
 When nothing is plotted the map says why, and *"No positions heard yet — status
 and message packets carry none"* is a normal state, not a fault.
@@ -256,7 +275,10 @@ is in it. The tail is the station's own comment text, printed as it arrived.*
    station card.
 3. Work the card: how it reached you and how long ago, where it is and how far
    from you, whether it came in direct or through digipeaters, what it said, and
-   the weather if it is a weather station.
+   the weather if it is a weather station. The map draws the way its packet came:
+   a line from the station through the digipeaters that carried it (those whose
+   position is known) to you, with the distance and bearing. One that only the
+   internet reported has no line.
 4. Open **Raw packet** when you want the TNC2 line itself — the path markers and
    the information field exactly as they arrived.
 5. A station with no position is a normal thing to have in the list: message and
