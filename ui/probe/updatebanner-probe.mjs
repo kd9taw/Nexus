@@ -22,7 +22,8 @@
 // (65 % at 1366×768, 175 % at 2560×1440).
 //
 // THE CONTROL: the banner forced back to its bare corner on RTTY at 1366×768. The probe must see it over Stop; if it
-// does not, the check cannot fail and the probe says so instead of passing.
+// does not, the check cannot fail and the probe says so instead of passing. And for the real clicks, on SSTV: the banner laid
+// over Send, over Stop, and a Send that takes no click; each must lose exactly that click.
 //
 // PROBE_SCREENS, PROBE_LOCALES, PROBE_SIZES (comma lists; a size by the start of its name) narrow a local run.
 // PROBE_SHOTS=<dir> saves RTTY, PSK, JTTY, SSTV and Phone at each size there, in English.
@@ -61,11 +62,14 @@ export async function getRttyState(): Promise<any> { return { ...rtty, sending: 
 export async function getPskState(): Promise<any> { return { ...psk, sending: !!W.__tx } }
 export async function getJttyState(): Promise<any> { return W.__tx ? { ...jtty, tx: { refusal: null, txHz: 1500, serial: 1, sending: true, live: false, left: 3, pending: 'CQ CQ TEST', notice: null } } : jtty }
 export async function getSstvState(): Promise<any> { return { ...sstv, sending: !!W.__tx, txMode: W.__tx ? 'Scottie 1' : null, txTotalSecs: W.__tx ? 110 : 0 } }
-export async function haltTx(): Promise<any> { count('stop-tx'); return snapshot }
-export async function rttyStop(): Promise<any> { count('esc-stop'); return rtty }
-export async function pskStop(): Promise<any> { count('esc-stop'); return psk }
-export async function jttyStop(): Promise<any> { count('esc-stop'); return jtty }
-export async function sstvStop(): Promise<any> { count('sstv-stop'); return sstv }
+// A stop answers what the reads answer: the stand-in stays on the air until \`__tx\` goes down. When the stops answered an idle
+// state, the next poll put it back on the air a moment later, and SSTV's progress bar, which stands beside Send and Stop only
+// while a picture goes out, moved both by some 200 px between the reading of Send's place and the click on it.
+export async function haltTx(): Promise<any> { count('stop-tx'); return getSnapshot() }
+export async function rttyStop(): Promise<any> { count('esc-stop'); return getRttyState() }
+export async function pskStop(): Promise<any> { count('esc-stop'); return getPskState() }
+export async function jttyStop(): Promise<any> { count('esc-stop'); return getJttyState() }
+export async function sstvStop(): Promise<any> { count('sstv-stop'); return getSstvState() }
 export async function updateRoute(): Promise<any> { return { selfUpdate: true, downloadPage: 'https://x.invalid/' } }
 export async function updateInstallBlock(): Promise<any> { return W.__tx ? 'Transmitting — finish the over first' : null }
 export async function clientStatus(): Promise<any> { return W.__client ?? null }
@@ -146,6 +150,7 @@ const TOASTS = (corner) => `(async () => { ${HELPERS}
 const app = await startApp('updatebanner', { stub: STUB })
 let red = 0, undrawn = 0, rows = 0, clicks = 0, noRoom = 0
 let control = null
+const planted = []
 const stoodOver = new Map()
 const say = (faults, at, m) => { rows++; if (faults.length) { red++; console.log(`RED  ${at}: ${JSON.stringify(m)}\n     ${faults.join('\n     ')}`) } }
 
@@ -200,16 +205,22 @@ async function row(p, at, size) {
   return m
 }
 
-/** A real click at the centre of `sel`; answers whether that very element (or what it runs) got it. */
+/** A real click at the centre of `sel`: where, whether it was disabled, what the click landed on (`on`), and how far the
+ *  control had moved from the place read when the button was let go (`moved`, px). A click that missed is never tried again. */
 async function press(p, sel) {
-  const at = await p.evaluate(`(() => { const e = [...document.querySelectorAll(${JSON.stringify(sel)})].find((x) => x.getBoundingClientRect().width > 0); if (!e) return null; const q = e.getBoundingClientRect(); return { x: q.left + q.width / 2, y: q.top + q.height / 2, off: e.disabled === true, inside: q.top >= 0 && q.bottom <= innerHeight } })()`)
+  const at = await p.evaluate(`(() => { const e = [...document.querySelectorAll(${JSON.stringify(sel)})].find((x) => x.getBoundingClientRect().width > 0); if (!e) return null; const q = e.getBoundingClientRect(); window.__on = null; window.__pressed = null
+    window.addEventListener('pointerdown', (ev) => { window.__on = ev.target }, { capture: true, once: true })
+    window.addEventListener('pointerup', () => { const r = e.getBoundingClientRect(); window.__pressed = Math.round(Math.hypot(r.left - q.left, r.top - q.top)) }, { capture: true, once: true })
+    return { x: q.left + q.width / 2, y: q.top + q.height / 2, off: e.disabled === true, inside: q.top >= 0 && q.bottom <= innerHeight } })()`)
   if (!at) return null
   for (const type of ['mousePressed', 'mouseReleased']) await p.call('Input.dispatchMouseEvent', { type, x: at.x, y: at.y, button: 'left', clickCount: 1 })
   await sleep(200)
-  return at
+  return { ...at, ...(await p.evaluate(`({ on: window.__on && (window.__on.closest('.update-banner') ? 'the update banner' : window.__on.className || window.__on.tagName), moved: window.__pressed })`)) }
 }
 
-async function realClicks(p, screen, at) {
+const why = (hit) => `it landed on ${hit.on}${hit.moved ? `, the control had moved ${hit.moved} px` : ''}${hit.off ? ', it was disabled' : ''}`
+
+async function realClicks(p, screen, at, tell = say) {
   const marks = ['stop-tx', ...(screen === 'sstv' ? ['sstv-stop'] : DOCKS.includes(screen) ? ['esc-stop'] : [])]
   for (const mark of marks) {
     await until(p, `[...document.querySelectorAll('[data-stop-control="${mark}"]')].some((e) => e.getBoundingClientRect().width > 0 && !e.disabled)`, 8000)
@@ -217,9 +228,9 @@ async function realClicks(p, screen, at) {
     const hit = await press(p, `[data-stop-control="${mark}"]`)
     const got = await p.evaluate(`window.__stops[${JSON.stringify(mark)}] ?? 0`)
     // Satellites and the sub-floor windows draw no Stop TX in some states: only a drawn one is held to the click.
-    if (!hit) { if (mark !== 'stop-tx') say([`no ${mark} on the page`], `${at} click`, null); continue }
+    if (!hit) { if (mark !== 'stop-tx') tell([`no ${mark} on the page`], `${at} click`, null); continue }
     clicks++
-    say(got >= 1 ? [] : [`a real click on ${mark} at ${Math.round(hit.x)},${Math.round(hit.y)} reached no stop command${hit.off ? ' (it was disabled)' : ''}`], `${at} click ${mark}`, hit)
+    tell(got >= 1 ? [] : [`a real click on ${mark} at ${Math.round(hit.x)},${Math.round(hit.y)} reached no stop command: ${why(hit)}`], `${at} click ${mark}`, hit)
   }
   // Send: only that the click lands on it (what it sends needs a text typed first), so it is enabled for the click and
   // the click is taken before the app sees it.
@@ -232,7 +243,7 @@ async function realClicks(p, screen, at) {
     const hit = await press(p, '[data-probe-send]')
     const got = await p.evaluate(`(() => { window.removeEventListener('click', window.__take, true); const e = document.querySelector('[data-probe-send]'); if (e) { e.disabled = e.__was; e.removeAttribute('data-probe-send') } return window.__sent })()`)
     clicks++
-    say(got === 1 ? [] : ['a real click on Send did not reach it'], `${at} click Send`, hit)
+    tell(got === 1 ? [] : [`a real click on Send did not reach it: ${why(hit)}`], `${at} click Send`, hit)
   }
   return armed
 }
@@ -285,6 +296,29 @@ try {
       for (const s of STATES) if (await setState(p, s)) for (const loc of LOCALES.filter((l) => l === 'en' || l === 'de')) { await setLocale(p, loc); await row(p, `${screen} ${size.name} at ${scale}% ${loc} ${s.name}`, size) }
     } finally { await p.close() }
   })
+  // THE CLICKS' OWN CONTROLS, on SSTV: the banner laid over Send, then over Stop, then a Send that takes no click. Each
+  // must be seen as exactly that lost click, and with nothing planted none may be lost.
+  if (SCREENS.includes('sstv')) jobs.push(async () => {
+    const p = await open('sstv', FLOOR)
+    if (!p) return
+    try {
+      if (!(await setState(p, STATES[1]))) { undrawn++; console.log('NOT DRAWN sstv: the click controls had no picture on the air'); return }
+      await settled(p)
+      const over = (sel) => `(() => { const q = document.querySelector('${sel}').getBoundingClientRect(); return '.update-banner { position: fixed !important; inset: auto !important; visibility: visible !important; left: ' + (q.left - 20) + 'px !important; top: ' + (q.top - 10) + 'px !important; width: ' + (q.width + 40) + 'px !important; height: ' + (q.height + 20) + 'px !important; overflow: hidden !important }' })()`
+      for (const [name, css, want] of [
+        ['nothing planted', `''`, []],
+        ['the banner over Send', over('.sstv-tx-send'), ['Send']],
+        ['the banner over Stop', over('.sstv-tx-stop'), ['sstv-stop']],
+        ['a dead Send', `'.sstv-tx-send { pointer-events: none !important }'`, ['Send']],
+      ]) {
+        await p.evaluate(`(() => { const s = document.createElement('style'); s.id = 'planted'; s.textContent = ${css}; document.head.appendChild(s); return 1 })()`)
+        const lost = []
+        await realClicks(p, 'sstv', name, (faults, at) => { if (faults.length) { lost.push(at.split(' click ')[1]); console.log(`planted  ${name}: ${faults[0]}`) } })
+        await p.evaluate(`document.getElementById('planted').remove(); 1`)
+        planted.push([name, JSON.stringify(lost) === JSON.stringify(want), lost])
+      }
+    } finally { await p.close() }
+  })
   // A FIRST VISIT WITH THE BANNER UP: the new screen's dock is mounted after the banner was placed.
   if (SCREENS.includes('operate') && SCREENS.includes('sstv')) for (const then of ['SSTV', 'RTTY']) jobs.push(async () => {
     const p = await open('operate', FLOOR)
@@ -304,4 +338,7 @@ for (const [what, at] of [...stoodOver].sort((a, b) => b[1].length - a[1].length
 console.log(`updatebanner: ${rows} rows, ${red} red, ${undrawn} not drawn, ${noRoom} with no room, ${clicks} real clicks, Send clicked on ${[...sends].join(' ') || 'none'}`)
 if (control === false) console.log('RED  the control: the banner forced back to its corner was not caught over Stop, so this check cannot fail')
 if (control) console.log('control ok: the banner in its bare corner is caught over RTTY’s Stop')
-process.exitCode = undrawn ? 2 : red || control === false ? 1 : 0
+const blind = planted.filter(([, ok]) => !ok)
+for (const [name, , lost] of blind) console.log(`RED  the control: with ${name} the real clicks lost were [${lost}], so the click check cannot be believed`)
+if (planted.length === 4 && !blind.length) console.log('control ok: the banner over Send, the banner over Stop and a dead Send each lose exactly that click, and nothing planted loses none')
+process.exitCode = undrawn ? 2 : red || control === false || blind.length ? 1 : 0
