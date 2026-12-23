@@ -517,6 +517,11 @@ impl<T: Send + 'static> InTurn<T> {
 
     /// `add` puts work with what waits; a task to do it, with `work`, starts unless one is at work,
     /// which then does it once what it has now is done.
+    ///
+    /// ⛔ Each piece is handed to `work` alone, and a panic in it is caught, so the task lives on:
+    /// the pieces behind that one, and any added while it panics, are done in order, once each. A
+    /// Stop is never left waiting for a task that is gone. The piece that panicked is not tried
+    /// again.
     pub(super) fn start(
         self: &Arc<Self>,
         add: impl FnOnce(&mut Vec<T>),
@@ -531,7 +536,6 @@ impl<T: Send + 'static> InTurn<T> {
         }
         let turns = self.clone();
         off_the_reading_task(move || {
-            let _at_work = AtWork(&turns);
             loop {
                 let next = {
                     let mut waiting = turns.waiting();
@@ -543,21 +547,18 @@ impl<T: Send + 'static> InTurn<T> {
                     }
                     std::mem::take(&mut waiting.0)
                 };
-                work(next);
+                for piece in next {
+                    let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        work(vec![piece])
+                    }));
+                    if let Err(panicked) = done {
+                        // Never dropped: what a panic carries can panic again as it is dropped,
+                        // here with nothing left to catch it.
+                        std::mem::forget(panicked);
+                    }
+                }
             }
         });
-    }
-}
-
-/// ⛔ A task at work that panics is no longer at work: the next work starts a task of its own, so
-/// a Stop after it is never left waiting for a task that is gone.
-struct AtWork<'a, T: Send + 'static>(&'a InTurn<T>);
-
-impl<T: Send + 'static> Drop for AtWork<'_, T> {
-    fn drop(&mut self) {
-        if std::thread::panicking() {
-            self.0.waiting().1 = false;
-        }
     }
 }
 
