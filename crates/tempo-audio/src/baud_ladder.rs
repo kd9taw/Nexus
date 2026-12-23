@@ -488,6 +488,14 @@ pub fn tone_switched_apart(dump_caps: &str) -> Option<bool> {
     Some(functions.split_whitespace().any(|f| f == "TONE"))
 }
 
+/// Does the radio this `\dump_caps` describes have a tone squelch with a switch of its own (the
+/// function TSQL)? Asked only of one whose tone is [`tone_switched_apart`]: a Yaesu's `C 0` switches
+/// both off.
+pub fn tone_squelch_switched_apart(dump_caps: &str) -> bool {
+    caps_line(dump_caps, "Set functions:")
+        .is_some_and(|functions| functions.split_whitespace().any(|f| f == "TSQL"))
+}
+
 /// Does the radio this `\dump_caps` describes switch its repeater tone off by itself when its
 /// frequency is written? Hamlib 4.7.1 says so of one, the IC-705 (`icom_set_freq`: "IC-705 as of
 /// 2024-02-01 turn off TONE on freq change"), and switches it on again only with an option
@@ -2363,6 +2371,11 @@ mod tests {
         let yaesu = "Caps dump for model: 1035\n";
         assert_eq!(tone_switched_apart(yaesu), Some(false));
         assert_eq!(tone_switched_apart("RPRT -11\n"), Some(false));
+        // The tone squelch's switch is offered by itself: only where it is on the list.
+        assert!(tone_squelch_switched_apart(whole));
+        assert!(!tone_squelch_switched_apart(
+            "Caps dump for model: 3085\nSet functions: NB TONE \n"
+        ));
     }
 
     #[test]

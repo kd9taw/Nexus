@@ -399,8 +399,8 @@ station.
 
 Set the tone in Nexus, not at the radio: when Nexus puts the radio on an FM
 channel that has no tone in Nexus (on coming into FM, on another band, or after a
-channel with a tone), it switches the radio's repeater tone off, one you set by hand
-included. A few radios have no tone switch Nexus can reach through
+channel with a tone), it switches the radio's repeater tone and tone squelch off, one you
+set by hand included. A few radios have no tone switch Nexus can reach through
 Hamlib (the TS-480 and TS-590, for example); there you switch the tone at the radio.
 
 The shift and tone follow the repeater's frequency. Pick another repeater while you are

@@ -939,6 +939,8 @@ pub(crate) mod tests_support {
         /// Fault injection — the next N CAT CW text frames (`17 <text>`, not the `17 FF` stop) are
         /// answered NG (`FA`): a radio that refused the send.
         pub nak_cw_writes: u32,
+        /// Answer the combined tone setting (`16 5D`) NG: a radio that does not have it.
+        pub nak_tone_mode: bool,
         /// Fault injection — the next N `26` READS are answered NG (`FA`). The IC-9700 answers
         /// every `26` that way in satellite mode ("In the satellite mode, 'FA' (NG) is returned",
         /// A7508-3EX-4, command 26).
@@ -1071,6 +1073,9 @@ pub(crate) mod tests_support {
         }
         if cmd == 0x1C && data.first() == Some(&0x00) && data.len() > 1 && r.ack_ptt {
             return None;
+        }
+        if cmd == 0x16 && data.first() == Some(&0x5D) && r.nak_tone_mode {
+            return Some((0xFA, Vec::new()));
         }
         // See `Regs::nak_cw_writes`.
         if cmd == 0x17 && data != [0xFF] && r.nak_cw_writes > 0 {
@@ -1646,6 +1651,7 @@ pub(crate) mod tests_support {
                         drop_ptt_writes: 0,
                         ack_ptt: false,
                         nak_cw_writes: 0,
+                        nak_tone_mode: false,
                         nak_band_mode_reads: 0,
                         band_mode_main_only: false,
                         off: false,

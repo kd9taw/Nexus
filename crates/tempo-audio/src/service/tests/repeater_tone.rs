@@ -358,7 +358,7 @@ fn an_icom_and_a_kenwood_have_the_tone_on_after_a_repeater_and_off_after_a_chann
         s.steps(4);
         assert_eq!(
             s.sent(mark),
-            ["R None", "U TONE 0"],
+            ["R None", "U TONE 0", "U TSQL 0"],
             "model {model}: the channel"
         );
         assert_eq!(s.tone(), None, "model {model}: the tone is off");
@@ -496,7 +496,11 @@ fn nothing_about_the_tone_is_sent_while_the_operator_transmits() {
     s.radio.ptt.store(false, Ordering::SeqCst);
     s.state.rig_keyed = false;
     s.steps(4);
-    assert_eq!(s.sent(mark), ["R None", "U TONE 0"], "after the unkey");
+    assert_eq!(
+        s.sent(mark),
+        ["R None", "U TONE 0", "U TSQL 0"],
+        "after the unkey"
+    );
 
     // …and the first repeater of a connection, whose capability question is still to come.
     let mut s = Scene::new(3085, Takes::Icom, IC705);

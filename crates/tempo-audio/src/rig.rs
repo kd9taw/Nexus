@@ -1019,6 +1019,9 @@ pub struct Rig {
     /// Whether this radio's repeater tone is switched by `U TONE`, apart from its frequency
     /// ([`Self::learn_tone_switch`]). `None` = not known yet.
     tone_switch: Option<bool>,
+    /// …and its tone squelch as well
+    /// ([`crate::baud_ladder::tone_squelch_switched_apart`]); learned with `tone_switch`.
+    tone_squelch_switch: bool,
     /// A shared rigctld was asked that once and did not answer.
     tone_switch_unanswered: bool,
     /// This radio switches its tone off when its frequency is written
@@ -1342,6 +1345,7 @@ impl Rig {
             never_send: &[],
             hamlib_model: 0,
             tone_switch: None,
+            tone_squelch_switch: false,
             tone_switch_unanswered: false,
             tone_drops: false,
             tone_on: false,
@@ -2906,8 +2910,14 @@ impl Rig {
                 not_in => not_in,
             }
         } else {
-            // Never `C 0` here: it sends an Icom 0.0 Hz and a Kenwood a number past its list.
-            RepeaterPush::of(self.cat(&func_line("TONE", 0)))
+            // Never `C 0` here: it sends an Icom 0.0 Hz and a Kenwood a number past its list. The
+            // tone squelch has a switch of its own, and left on it mutes a channel with no tone.
+            RepeaterPush::of(self.cat(&func_line("TONE", 0))).and(|| {
+                if !self.tone_squelch_switch {
+                    return RepeaterPush::Taken;
+                }
+                RepeaterPush::of(self.cat(&func_line("TSQL", 0)))
+            })
         };
         self.tone_switched(told == RepeaterPush::Taken && tone_hz > 0.0);
         told
@@ -2958,6 +2968,7 @@ impl Rig {
             };
             self.tone_switch = crate::baud_ladder::tone_switched_apart(&dump);
             self.tone_drops = crate::baud_ladder::tone_dropped_by_dial(&dump);
+            self.tone_squelch_switch = crate::baud_ladder::tone_squelch_switched_apart(&dump);
             if self.tone_switch.is_none() {
                 // The rest of a list cut short may still be on its way: never the next answer.
                 self.drop_connection();
