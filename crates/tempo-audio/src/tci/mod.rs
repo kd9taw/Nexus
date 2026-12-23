@@ -296,6 +296,8 @@ pub(crate) struct ClientState {
     pub(crate) tx_route: AtomicBool,
     /// The mode the radio loop last asked for, in the server's word: what an over is keyed as.
     pub(crate) asked_mode: Mutex<Option<Word>>,
+    /// The engine's stops, for the last look before a key ([`TciDaemon::set_stop_tx`]).
+    pub(crate) stop_tx: Mutex<Option<tempo_app::engine::StopTx>>,
     /// The last key the shim kept off the air: when, and why.
     pub(crate) refused: Mutex<Option<(Instant, String)>>,
 }
@@ -311,6 +313,7 @@ impl ClientState {
             voice: AtomicBool::new(false),
             tx_route: AtomicBool::new(false),
             asked_mode: Mutex::new(None),
+            stop_tx: Mutex::new(None),
             refused: Mutex::new(None),
         }
     }
@@ -725,6 +728,11 @@ impl TciDaemon {
         self.tx_intent.store(on, Ordering::Relaxed);
     }
 
+    /// The engine's stops: a key one has overtaken is not sent.
+    pub(crate) fn set_stop_tx(&self, stop: tempo_app::engine::StopTx) {
+        *lock(&self.state.stop_tx) = Some(stop);
+    }
+
     /// Mark the key the radio loop is about to ask for as carrying Nexus's own voice (a voice-keyer
     /// message, Remote's voice): in a voice mode it then takes Nexus's audio, not the SDR's
     /// microphone. Set just before that one key, cleared just after it.
@@ -810,11 +818,14 @@ impl TciDaemon {
             return Err(TUNE_LET_GO.into());
         }
         let hold = Duration::from_millis(hold_ms.min(TUNE_HOLD_MAX_MS));
-        match self.conn().key(TxStart::Tune) {
+        let stopped = shim::stop_overtakes(&self.state);
+        match self.conn().key_unless(TxStart::Tune, stopped) {
             Ok(()) => {
                 *lock(&self.watch.tune_until) = Some(Instant::now() + hold + self.tune_margin);
                 Ok(())
             }
+            // The operator's own act.
+            Err(Some(tempo_net::tci::admission::Refusal::StopPressed)) => Err(TUNE_LET_GO.into()),
             Err(Some(refusal)) => Err(format!("Tune not keyed: {refusal}.")),
             Err(None) => Err("Tune not keyed: the connection to the SDR program is closed.".into()),
         }
