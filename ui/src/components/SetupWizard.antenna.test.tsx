@@ -61,7 +61,7 @@ describe('the first page asks for the antenna and the power', () => {
   it('never holds Next, and left blank it writes nothing', () => {
     const onApply = open()
     expect((screen.getByRole('button', { name: /^Next/ }) as HTMLButtonElement).disabled).toBe(false)
-    expect(finished(onApply)).toEqual({})
+    expect(finished(onApply)).toStrictEqual({})
   })
 
   it('fills in the usual gain of a dipole and keeps it apart from a typed one', () => {
@@ -70,7 +70,7 @@ describe('the first page asks for the antenna and the power', () => {
     expect(gain().value).toBe('2.15')
     expect(screen.getByText(/The usual gain for this type/)).toBeTruthy()
     put(power(), '100')
-    expect(finished(onApply)).toEqual({ antennaKind: 'dipole', antTypeGainDbi: 2.15, stationPowerW: 100 })
+    expect(finished(onApply)).toStrictEqual({ antennaKind: 'dipole', antTypeGainDbi: 2.15, stationPowerW: 100 })
   })
 
   it.each(['vertical', 'yagi', 'endfed', 'magloop', 'other'])('%s has no single honest figure: the gain stays blank and says why', (kind) => {
@@ -80,7 +80,7 @@ describe('the first page asks for the antenna and the power', () => {
     put(type(), kind)
     expect(gain().value).toBe('')
     expect(screen.getByText(/Blank counts as 0/)).toBeTruthy()
-    expect(finished(onApply)).toEqual({ antennaKind: kind })
+    expect(finished(onApply)).toStrictEqual({ antennaKind: kind })
   })
 
   it('a gain changed by hand is the operator’s, and another type never replaces it', () => {
@@ -90,7 +90,7 @@ describe('the first page asks for the antenna and the power', () => {
     put(type(), 'loop')
     expect(gain().value).toBe('1.5')
     expect(screen.queryByText(/The usual gain for this type/)).toBeNull()
-    expect(finished(onApply)).toEqual({ antennaKind: 'loop', antTxGainDbi: 1.5 })
+    expect(finished(onApply)).toStrictEqual({ antennaKind: 'loop', antTxGainDbi: 1.5 })
   })
 
   it('a decimal can be typed through a 0, and a cleared gain stays cleared', () => {
@@ -103,7 +103,7 @@ describe('the first page asks for the antenna and the power', () => {
     put(gain(), '')
     fireEvent.blur(gain())
     expect(gain().value).toBe('')
-    expect(finished(onApply)).toEqual({ antennaKind: 'dipole' })
+    expect(finished(onApply)).toStrictEqual({ antennaKind: 'dipole' })
   })
 })
 
@@ -113,12 +113,12 @@ describe('run again', () => {
   it('shows what is stored and, untouched, writes nothing', () => {
     const onApply = open(STORED)
     expect([type().value, gain().value, power().value]).toEqual(['yagi', '7', '400'])
-    expect(finished(onApply)).toEqual({})
+    expect(finished(onApply)).toStrictEqual({})
   })
 
   it('writes only the answer that changed', () => {
     const onApply = open(STORED)
     put(power(), '')
-    expect(finished(onApply)).toEqual({ stationPowerW: null })
+    expect(finished(onApply)).toStrictEqual({ stationPowerW: null })
   })
 })
