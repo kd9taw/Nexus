@@ -24,19 +24,20 @@ export function RemoteStation() {
   const [offerFailed, setOfferFailed] = useState(false)
   // People: the address and role of the next invitation.
   const [inviteEmail, setInviteEmail] = useState('')
-  const pending = useRef(false), mounted = useRef(true), requestEpoch = useRef(0)
+  // `pending`: a press is out. `refreshing`: the card's own read is, which holds back no press.
+  const pending = useRef(false), refreshing = useRef(false), mounted = useRef(true), requestEpoch = useRef(0)
   useEffect(() => {
     mounted.current = true
     const initial = ++requestEpoch.current
     void (async () => { try { const next = await getRemoteStationStatus(); if (mounted.current && initial === requestEpoch.current) setStatus(next) } catch { if (mounted.current && initial === requestEpoch.current) setError('serviceUnavailable') } })()
     const timer = setInterval(() => {
-      if (pending.current) return
-      pending.current = true
+      if (pending.current || refreshing.current) return
+      refreshing.current = true
       const epoch = ++requestEpoch.current
       void (async () => {
         try { const next = await remoteStationAction({ type: 'refresh' }); if (mounted.current && epoch === requestEpoch.current) setStatus(next) }
         catch (error) { if (mounted.current && epoch === requestEpoch.current) setError(typeof error === 'string' ? error : 'serviceUnavailable') }
-        finally { if (epoch === requestEpoch.current) pending.current = false }
+        finally { refreshing.current = false }
       })()
     }, 5000)
     return () => { mounted.current = false; requestEpoch.current++; pending.current = false; clearInterval(timer) }
@@ -68,8 +69,10 @@ export function RemoteStation() {
       else setError('atShackOnly')
       return
     }
-    // Disable cancels the native socket even while an HTTP request is pending; a Remove on this network's
-    // list never waited for one.
+    // Every press goes out at once, whatever the card's own read is waiting for: the new epoch drops that
+    // read's late answer, so it cannot paint back what the press took away. Only another press holds one
+    // back, and its button is greyed meanwhile. Disable cancels the native socket even then; a Remove on
+    // this network's list never waited either.
     if (pending.current && action.type !== 'disable' && action.type !== 'takeOverLogging' && action.type !== 'lanRevoke') return
     const epoch = ++requestEpoch.current
     pending.current = true; setBusy(true); setError(null); setLanError(null); setRefused(false)
@@ -80,7 +83,8 @@ export function RemoteStation() {
       if (action.type === 'enable' || (action.type === 'approve' && ['connected', 'connecting', 'reconnecting'].includes(next.phase))) void offerStartAtSignIn()
     }
     catch (error) {
-      if (mounted.current && epoch === requestEpoch.current) {
+      // A press that failed says so even when a later one (Turn off) has overtaken it.
+      if (mounted.current && (epoch === requestEpoch.current || action.type !== 'refresh')) {
         if (action.type === 'lanRevoke') setLanError(typeof error === 'string' ? error : 'unavailable')
         else setError(typeof error === 'string' ? error : 'serviceUnavailable')
       }
@@ -175,10 +179,18 @@ export function RemoteStation() {
     </div> })}
     {account?.reproof && <p role="alert">{t('remote.account.reproof')}</p>}
     {account?.removalsUnreadable && <p role="alert">{t('remote.account.removalsUnreadable')}</p>}
+    {/* The other list, of removals the service has not heard: no browser is given control back while it does not
+        read, and only this press replaces it. */}
+    {account?.waitingRemovalsUnreadable && <>
+      <p role="alert">{t('remote.account.waitingRemovalsUnreadable')}</p>
+      <div className="remote-actions">
+        <button type="button" className="remote-button" disabled={busy} onClick={() => void act({ type: 'renewRemovals' })}>{t('remote.account.startNewList')}</button>
+      </div>
+    </>}
     {/* Signing in again, for a station bound already: the same sign-in, the station otherwise as it was. */}
     {phase !== 'unpaired' && (account?.signingIn ? <>
       <p role="status">{t('remote.account.signingIn')}</p>
-      <button type="button" className="remote-button" onClick={() => void act({ type: 'cancelSignInAgain' })}>{t('remote.account.cancelSignIn')}</button>
+      <button type="button" className="remote-button" disabled={busy} onClick={() => void act({ type: 'cancelSignInAgain' })}>{t('remote.account.cancelSignIn')}</button>
     </> : account?.reproof && <div className="remote-actions">
       <button type="button" className="remote-button" disabled={busy} onClick={() => void act({ type: 'signInAgain' })}>{t('remote.account.signInAgain')}</button>
     </div>)}
@@ -192,7 +204,7 @@ export function RemoteStation() {
       {/* Signing in binds the station with no code; pairing with a code stays beside it. */}
       {account?.signingIn ? <>
         <p role="status">{t('remote.account.signingIn')}</p>
-        <button type="button" className="remote-button" onClick={() => void act({ type: 'cancel' })}>{t('remote.account.cancelSignIn')}</button>
+        <button type="button" className="remote-button" disabled={busy} onClick={() => void act({ type: 'cancel' })}>{t('remote.account.cancelSignIn')}</button>
       </> : <>
         <p>{t('remote.account.signInHint')}</p>
         <div className="remote-actions">

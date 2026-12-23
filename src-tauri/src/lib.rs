@@ -58970,21 +58970,210 @@ fn live_qso(q: Option<&QsoStatus>, tx_enabled: bool) -> (Option<&str>, bool) {
     (q.dxcall.as_deref().filter(|_| on_air), q.cq_running)
 }
 
+/// Whether anything is on the air, as far as Nexus knows, for the update gate and the hand-off's
+/// wait: [`Engine::on_air`] (whoever owns the transmitter, or the radio read as keyed), or the
+/// radio loop's own word ([`Engine::loop_keyed`]).
+fn update_keyed(eng: &Engine) -> bool {
+    eng.on_air() || eng.loop_keyed()
+}
+
+/// The update gate as the engine answers it now ([`install_block_reason`]).
+///
+/// "Transmitting" is ANY mode's transmission, not FT's over flag alone: whoever owns the
+/// transmitter ([`Engine::tx_owner`]: a slot over, a held PTT, the microphone, a TCI program, a
+/// voice message, CW, RTTY, PSK, SSTV, JTTY), the radio read as keyed, or the radio loop's own word
+/// that the station is keyed ([`Engine::loop_keyed`]: an APRS frame or voice message it plays on its
+/// own deadline, a CW word on the rig's keyer, the rig keyed at the radio). A tune carrier is named
+/// as such.
+///
+/// And anything Nexus keyed or set going that is not known to have stopped
+/// ([`Engine::unkey_owed`]), with nothing of Nexus's holding the key: it may still be on the air, and
+/// the installer would end the unkeys Nexus goes on sending. Held until it is known, or Nexus
+/// restarts (operator decision). Here only a read: no unkey is sent or withheld for it.
+///
+/// And Test CAT's port hold while a stop is owed ([`update_stops_awaited`]): the radio loop sends
+/// no stop while the prober has the port, so the update waits for the test to end, and the button
+/// says so for as long as the hold lasts.
+fn update_block(eng: &Engine) -> Option<String> {
+    let snap = eng.snapshot();
+    let tx_enabled = eng.tx_enabled();
+    let tuning = eng.tuning();
+    let keyed = update_keyed(eng);
+    let (dxcall, running) = live_qso(snap.qso.as_ref(), tx_enabled);
+    // An over no radio loop is left to finish: the way past it is a restart, not the over's end.
+    if eng.unkey_owed() && !eng.radio_loop_running() {
+        return Some(UPDATE_UNKEY_OWED.into());
+    }
+    install_block_reason(keyed && !tuning, tuning, dxcall, running, tx_enabled)
+        .or_else(|| eng.unkey_owed().then(|| UPDATE_UNKEY_OWED.into()))
+        .or_else(|| {
+            (eng.cat_port_hold() && update_stops_awaited(eng))
+                .then(|| UPDATE_HELD_BY_TEST_CAT.into())
+        })
+}
+
+/// Whether a self-update waits for the radio loop to take a stop the engine keeps
+/// ([`Engine::update_stops_owed`]). Only while a radio loop ticks in this process
+/// ([`Engine::radio_loop_running`]): with none (the radio is open in another Nexus window, no sound
+/// card has opened since the launch, or the loop has ended) nothing would take it and there is no
+/// radio link for it to go to, so waiting would only hold every update, until a card opened or
+/// Nexus restarted.
+fn update_stops_awaited(eng: &Engine) -> bool {
+    eng.radio_loop_running() && eng.update_stops_owed()
+}
+
+/// What the update button shows while an update waits ([`update_install_block`]): the gate
+/// ([`update_block`]), then a stop a refused hand-off is still waiting on, for as long as the radio
+/// loop has not taken it ([`Engine::update_stops_unsent`]). Not part of the gate the hand-off
+/// asks: a stop pressed a moment before Install is one the hand-off waits for, not a refusal.
+fn update_install_reason(eng: &Engine) -> Option<String> {
+    update_block(eng).or_else(|| {
+        (eng.radio_loop_running() && eng.update_stops_unsent()).then(|| UPDATE_STOP_NOT_SENT.into())
+    })
+}
+
+/// How long the hand-off waits for the radio loop to say the station is unkeyed after its halt:
+/// the quit's own bound ([`stop_the_radio`]), long enough for a step blocked in a CAT read.
+const UPDATE_UNKEY_WAIT: std::time::Duration = std::time::Duration::from_millis(3_000);
+
+/// The hand-off's reason when a stop it keeps has not gone to the radio by its deadline.
+const UPDATE_STOP_NOT_SENT: &str = "A stop has not gone to the radio yet — try again in a moment";
+
+/// The update's reason while Nexus does not know that everything it set going has left the air
+/// ([`Engine::unkey_owed`]: a radio, a CW key line or keyer, a voice memory, a tuner), and the way
+/// past it when it cannot find out. The update banner shows it in the operator's language: the
+/// catalogues' `update.unkeyOwed`, whose English is this text.
+const UPDATE_UNKEY_OWED: &str = "Nexus does not know yet that the radio has stopped transmitting. \
+                                 If it is still on the air, stop it at the radio. The update waits \
+                                 until Nexus knows. If it cannot find out (the radio is switched \
+                                 off, or Nexus has no link to it any more), restart Nexus, then \
+                                 install.";
+
+/// The hand-off's reason when Test CAT holds the radio's port and a stop is owed: the radio loop
+/// sends no stop while the prober has the port, so the update waits for the test to end.
+const UPDATE_HELD_BY_TEST_CAT: &str = "Test CAT has the radio's port — install when the test ends";
+
+/// The last word before a self-update hands over to the installer (Windows, which ends Nexus) or
+/// relaunches (macOS, Linux): `Some(reason)` = not now, and nothing is installed; `None` = go.
+///
+/// The press asked the gate, but a transmission can start after it: while the logbook is saved
+/// before the installer, while a beta build downloads, while the new files are put in place. So
+/// the gate is asked again here, and only when it is clear does the engine halt
+/// ([`Engine::halt_tx_for_update`]: Stop TX's halt, TX off and held off, every latch dropped, but
+/// with no new stop of a voice or CW memory the radio may be playing by itself), in the same hold
+/// of the lock, so nothing can start between the two. A refusal halts nothing:
+/// stopping a transmission to install would be the very cut this exists to prevent.
+///
+/// Then, with the lock let go so the radio loop can run, it waits for the loop's word that the
+/// station is unkeyed, and for the loop to take every stop the halt left owed (a stop the operator
+/// had already pressed, a logger's voice memory Nexus sent: [`Engine::update_stops_owed`]), while a
+/// radio loop runs in this process ([`update_stops_awaited`]). On Windows the installer ends Nexus
+/// straight after the go, so a stop still owed then would never leave. Either not done by the
+/// deadline is logged and refused: Nexus never hands over keyed, nor with a stop it kept unsent
+/// that a running loop could still send. No new way to key and no TX timing here: a halt and a
+/// read.
+///
+/// Under Test CAT's port hold the loop sends no stop (the port is the prober's), so a hand-off
+/// that would leave one owed is refused before the halt, by the gate itself ([`update_block`]),
+/// and the update waits for the test to end.
+fn hand_over_for_update(engine: &SharedEngine, wait: std::time::Duration) -> Option<String> {
+    {
+        let mut eng = engine_lock(engine);
+        if let Some(why) = update_block(&eng) {
+            tempo_core::applog::info("updater", &format!("hand-off refused: {why}"));
+            return Some(why);
+        }
+        // Stop TX's halt, less the stops of a playback the radio runs by itself, which the gate
+        // cannot see and which they could only cut ([`Engine::halt_tx_for_update`]).
+        eng.halt_tx_for_update();
+    }
+    confirm_update_unkey(engine, wait)
+}
+
+/// The hand-off's second half, after its halt: `None` once the radio loop says the station is
+/// unkeyed, nothing owns the transmitter, no radio Nexus keyed has its unkey unconfirmed and the
+/// loop has taken every stop the halt left owed;
+/// refused, and logged, if that has not come by `wait`.
+///
+/// "Taken" is the loop's take of the stop, after which it sends it on its own thread with no
+/// lock held and nothing to wait for first: the engine has no later word that the stop went out.
+fn confirm_update_unkey(engine: &SharedEngine, wait: std::time::Duration) -> Option<String> {
+    let unkeyed = await_update_unkey(std::time::Instant::now() + wait, || {
+        let eng = engine_lock(engine);
+        update_keyed(&eng) || eng.unkey_owed() || update_stops_awaited(&eng)
+    });
+    if unkeyed {
+        let eng = engine_lock(engine);
+        if !eng.radio_loop_running() && eng.update_stops_owed() {
+            tempo_core::applog::info(
+                "updater",
+                "hand-off: no radio loop runs in this window, so a stop it kept has no radio to go to",
+            );
+        }
+        tempo_core::applog::info("updater", "hand-off: TX halted, the radio is unkeyed");
+        return None;
+    }
+    let eng = engine_lock(engine);
+    if update_keyed(&eng) {
+        tempo_core::applog::warn(
+            "updater",
+            "hand-off refused: the radio did not confirm its unkey after the halt",
+        );
+        Some("Transmitting — finish the over first".into())
+    } else if eng.unkey_owed() {
+        tempo_core::applog::warn(
+            "updater",
+            "hand-off refused: a radio Nexus keyed has not confirmed its unkey",
+        );
+        Some(UPDATE_UNKEY_OWED.into())
+    } else if eng.cat_port_hold() {
+        tempo_core::applog::warn(
+            "updater",
+            "hand-off refused: Test CAT took the radio's port before a stop went out",
+        );
+        Some(UPDATE_HELD_BY_TEST_CAT.into())
+    } else {
+        tempo_core::applog::warn(
+            "updater",
+            "hand-off refused: the radio loop did not take the stop the halt kept",
+        );
+        Some(UPDATE_STOP_NOT_SENT.into())
+    }
+}
+
+/// Wait until `keyed` says the station is unkeyed (`true`), or the deadline passes (`false`).
+/// Polled, so the common case returns at once.
+fn await_update_unkey(deadline: std::time::Instant, mut keyed: impl FnMut() -> bool) -> bool {
+    loop {
+        if !keyed() {
+            return true;
+        }
+        if std::time::Instant::now() >= deadline {
+            return false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
+
+/// The hand-off ([`hand_over_for_update`]) for the stable channel's installer, which the frontend
+/// runs, and for the relaunch after it. On the blocking pool: it may wait for the unkey. A computer
+/// driving another station (client mode) has no engine and no radio of its own to hand over.
+#[tauri::command]
+async fn update_handoff(app: tauri::AppHandle) -> Result<Option<String>, String> {
+    let Some(engine) = app
+        .try_state::<SharedEngine>()
+        .map(|s| Arc::clone(s.inner()))
+    else {
+        return Ok(None);
+    };
+    tauri::async_runtime::spawn_blocking(move || hand_over_for_update(&engine, UPDATE_UNKEY_WAIT))
+        .await
+        .map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 async fn update_install_block(state: State<'_, SharedEngine>) -> Result<Option<String>, String> {
-    with_engine(&state, |eng| {
-        let snap = eng.snapshot();
-        let tx_enabled = eng.tx_enabled();
-        let (dxcall, running) = live_qso(snap.qso.as_ref(), tx_enabled);
-        install_block_reason(
-            snap.radio.transmitting,
-            eng.tuning(),
-            dxcall,
-            running,
-            tx_enabled,
-        )
-    })
-    .await
+    with_engine(&state, |eng| update_install_reason(&eng)).await
 }
 
 /// Finish a self-update: restart Nexus through the ORDINARY quit path.
@@ -59038,7 +59227,14 @@ const GITHUB_RELEASES_URL: &str = "https://api.github.com/repos/kd9taw/Nexus/rel
 /// presses — the JS side cannot carry a Rust `Update` handle, so it lives here. `None` until a
 /// check finds a newer beta; taken (not cloned) at install time so a double-press can't double-run.
 #[derive(Default)]
-struct BetaUpdateState(std::sync::Mutex<Option<tauri_plugin_updater::Update>>);
+struct BetaUpdateState(std::sync::Mutex<Option<PendingBeta>>);
+
+/// The beta build waiting to be installed, and its download once there is one: a hand-off that
+/// refused keeps it, so the next press installs without downloading again.
+struct PendingBeta {
+    update: tauri_plugin_updater::Update,
+    bytes: Option<Vec<u8>>,
+}
 
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -59080,7 +59276,16 @@ async fn check_beta_update(
                 version: update.version.clone(),
                 notes: update.body.clone(),
             };
-            *state.0.lock().unwrap_or_else(|p| p.into_inner()) = Some(update);
+            let mut pending = state.0.lock().unwrap_or_else(|p| p.into_inner());
+            // The same build, already downloaded by a press the hand-off refused: kept.
+            let kept = pending
+                .take()
+                .filter(|p| p.update.version == update.version)
+                .and_then(|p| p.bytes);
+            *pending = Some(PendingBeta {
+                update,
+                bytes: kept,
+            });
             Ok(Some(info))
         }
         None => {
@@ -59098,18 +59303,47 @@ async fn check_beta_update(
 /// out of state above, so a second press finds nothing to install. Progress is deliberately not
 /// streamed — the beta banner shows an indeterminate "installing" state, which keeps this opt-in
 /// path free of the Tauri `Channel` plumbing the codebase has no other use of.
+///
+/// The download happens here, after the press's gate, so the hand-off ([`hand_over_for_update`])
+/// runs between the download and the installer: `Ok(Some(reason))` = a transmission started
+/// meanwhile, nothing installed, and the download kept for the next press; `Ok(None)` = installed.
 #[tauri::command]
-async fn install_beta_update(state: tauri::State<'_, BetaUpdateState>) -> Result<(), String> {
-    let update = state
+async fn install_beta_update(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, BetaUpdateState>,
+) -> Result<Option<String>, String> {
+    let PendingBeta { update, bytes } = state
         .0
         .lock()
         .unwrap_or_else(|p| p.into_inner())
         .take()
         .ok_or("no beta update is ready to install")?;
-    update
-        .download_and_install(|_chunk, _total| {}, || {})
+    let bytes = match bytes {
+        Some(bytes) => bytes,
+        None => update
+            .download(|_chunk, _total| {}, || {})
+            .await
+            .map_err(|e| e.to_string())?,
+    };
+    if let Some(engine) = app
+        .try_state::<SharedEngine>()
+        .map(|s| Arc::clone(s.inner()))
+    {
+        let why = tauri::async_runtime::spawn_blocking(move || {
+            hand_over_for_update(&engine, UPDATE_UNKEY_WAIT)
+        })
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+        if let Some(why) = why {
+            *state.0.lock().unwrap_or_else(|p| p.into_inner()) = Some(PendingBeta {
+                update,
+                bytes: Some(bytes),
+            });
+            return Ok(Some(why));
+        }
+    }
+    update.install(bytes).map_err(|e| e.to_string())?;
+    Ok(None)
 }
 
 /// Our own update endpoint (schema 1): a `version.json` with a direct `"latest"` field. Primary,
@@ -59761,6 +59995,10 @@ static QUIT_SKIP_GEOMETRY: std::sync::atomic::AtomicBool =
 /// logbook is flushed on every quit regardless — without an attached store that is a no-op.
 static LAUNCH_ATTACHED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// How long a quit, and the Windows update, wait for the credential store to take the last approval
+/// or removal made for Remote ([`remote_service::Service::saved`]).
+const REMOTE_SAVE_ON_EXIT: std::time::Duration = std::time::Duration::from_secs(1);
+
 /// Everything a quit must flush, in one place — reached from BOTH `RunEvent::ExitRequested`
 /// and `RunEvent::Exit` (see the `.run` closure for why two events mean one cleanup).
 ///
@@ -59836,6 +60074,19 @@ fn quit_cleanup(app_handle: &tauri::AppHandle) {
         )
     };
     times.logbook = step.elapsed();
+    // The last approval or removal made at the shack for Remote, still on its way to the credential
+    // store on the writer's thread: one lost here would leave a removed browser in the record the
+    // next launch reads. Over at once with nothing to save, and bounded: a store that does not
+    // answer holds the quit for a second and no more.
+    let kept = app_handle
+        .try_state::<remote_service::Service>()
+        .is_none_or(|remote| remote.saved(REMOTE_SAVE_ON_EXIT));
+    if !kept {
+        tempo_core::applog::warn(
+            "remote",
+            "quit: the credential store did not take the last change to Remote within 1 s",
+        );
+    }
     // The log's automatic copy, if one is due: from the log just saved, and bounded, so a folder on
     // a share that is away cannot hold the exit.
     let step = std::time::Instant::now();
@@ -60194,6 +60445,17 @@ async fn prepare_update_install(app: tauri::AppHandle) -> Result<(), String> {
         persist_other_journals(&app);
         // …and the last settings change, which the installer's exit would otherwise drop.
         flush_settings();
+        // …and the last approval or removal made for Remote, waited for as a quit waits: last, and
+        // no longer.
+        let kept = app
+            .try_state::<remote_service::Service>()
+            .is_none_or(|remote| remote.saved(REMOTE_SAVE_ON_EXIT));
+        if !kept {
+            tempo_core::applog::warn(
+                "remote",
+                "update: the credential store did not take the last change to Remote within 1 s",
+            );
+        }
         tempo_core::applog::flush();
     })
     .await
@@ -61363,6 +61625,11 @@ fn start_radio_loop((radio_engine, radio_cfg): (SharedEngine, tempo_audio::servi
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
             tempo_audio::service::run_radio(eng_for_loop, radio_cfg)
         }));
+        // The loop says it runs once it ticks (`Engine::radio_loop_running`); it no longer does,
+        // however it returned, so a self-update waits for no stop it would have taken.
+        engine_lock_result(&eng_for_report)
+            .unwrap_or_else(|e| e.into_inner())
+            .set_radio_loop_running(false);
         // The loop returns `Ok(())` only when a quit told it to stop, having unkeyed: that is the
         // quit, not a fault, and the file says so. Logged as "stopped unexpectedly", it read as a
         // radio engine that died the moment a second window started, in the very log a field
@@ -63152,6 +63419,7 @@ pub(crate) fn app_commands() -> Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + 
     let commands: Commands = Box::new(tauri::generate_handler![
         display_metrics,
         update_install_block,
+        update_handoff,
         prepare_update_install,
         restart_app,
         client_mode::client_status,
@@ -75742,6 +76010,872 @@ mod tests {
         assert_eq!(
             update_refusal(&after_call, true).as_deref(),
             Some("Transmit is armed — turn Enable TX off first")
+        );
+    }
+
+    /// An install must never cut a transmission in ANY mode. The gate read FT's over flag and the
+    /// tune carrier alone, so with TX off a voice message still playing, or anything the radio loop
+    /// still holds the key for (an APRS frame on its own deadline, a CW word, the rig keyed at the
+    /// radio), let the install go ahead mid-over.
+    #[test]
+    fn a_transmission_in_any_mode_refuses_the_install() {
+        use tempo_app::engine::Engine;
+        let idle = Engine::new("KD9TAW", "EN52", 0);
+        assert_eq!(super::update_block(&idle), None, "CONTROL: idle, TX off");
+
+        let mut voice = Engine::new("KD9TAW", "EN52", 0);
+        voice.set_voice_on_air(true);
+        assert!(
+            !voice.tx_enabled(),
+            "TX is off: only the over itself can refuse"
+        );
+        assert_eq!(
+            super::update_block(&voice).as_deref(),
+            Some("Transmitting — finish the over first"),
+            "a voice-keyer message on the air"
+        );
+
+        let mut keyed = Engine::new("KD9TAW", "EN52", 0);
+        keyed.observe_loop_keyed(true);
+        assert_eq!(
+            super::update_block(&keyed).as_deref(),
+            Some("Transmitting — finish the over first"),
+            "the radio loop still holds the key"
+        );
+    }
+
+    /// A transmission that starts after the press (during a download, or while the logbook was
+    /// saved) is refused at the hand-off, and the hand-off leaves it on the air: the refusal stops
+    /// nothing. Nothing installs while keyed.
+    #[test]
+    fn a_transmission_started_since_the_press_refuses_at_the_handoff_and_is_not_cut() {
+        use std::sync::{Arc, Mutex};
+        use tempo_app::engine::{engine_lock, Engine, TxOwner};
+        let engine: super::SharedEngine = Arc::new(Mutex::new(Engine::new("KD9TAW", "EN52", 0)));
+        assert_eq!(
+            super::update_block(&engine_lock(&engine)),
+            None,
+            "the press passed"
+        );
+        let stops = engine_lock(&engine).stop_tx_handle();
+        let before = stops.presses();
+
+        engine_lock(&engine).set_voice_on_air(true);
+        assert_eq!(
+            super::hand_over_for_update(&engine, std::time::Duration::from_millis(200)).as_deref(),
+            Some("Transmitting — finish the over first")
+        );
+        assert_eq!(stops.presses(), before, "a refused hand-off halts nothing");
+        assert_eq!(
+            engine_lock(&engine).tx_owner(),
+            Some(TxOwner::Voice),
+            "still on the air"
+        );
+    }
+
+    /// A clear hand-off goes through the ordinary halt (TX off, the stop counted) before the
+    /// installer or the relaunch, and only then lets the install go ahead.
+    #[test]
+    fn the_handoff_halts_through_the_stop_path_before_the_install() {
+        use std::sync::{Arc, Mutex};
+        use tempo_app::engine::{engine_lock, Engine};
+        let engine: super::SharedEngine = Arc::new(Mutex::new(Engine::new("KD9TAW", "EN52", 0)));
+        let stops = engine_lock(&engine).stop_tx_handle();
+        let before = stops.presses();
+        assert_eq!(
+            super::hand_over_for_update(&engine, std::time::Duration::from_millis(200)),
+            None,
+            "idle: the install goes ahead"
+        );
+        assert!(stops.presses() > before, "the halt ran");
+        assert!(!engine_lock(&engine).tx_enabled());
+    }
+
+    /// The hand-off runs only when nothing is seen on the air, so a stop it sent the radio's own
+    /// playback could reach only a message Nexus cannot see: a voice memory or a CW keyer memory
+    /// the radio plays by itself (from its front panel, or a voice memory a logger asked for
+    /// through the CAT broker), keyed without the TX latch and seen only by the once-a-second PTT
+    /// read. It would cut it. So an idle hand-off adds neither the voice-memory stop nor the CW
+    /// abort; Stop TX's own halt still arms both.
+    #[test]
+    fn an_idle_handoff_adds_no_stop_of_the_radios_own_playback() {
+        use std::sync::{Arc, Mutex};
+        use tempo_app::engine::{engine_lock, Engine};
+        let engine: super::SharedEngine = Arc::new(Mutex::new(Engine::new("KD9TAW", "EN52", 0)));
+        assert_eq!(
+            super::hand_over_for_update(&engine, std::time::Duration::from_millis(200)),
+            None,
+            "idle: the install goes ahead"
+        );
+        assert!(
+            !engine_lock(&engine).cw_abort_pending(),
+            "the hand-off must not stop a CW keyer memory it cannot see"
+        );
+        assert!(
+            !engine_lock(&engine).take_voice_mem_halt(),
+            "the hand-off must not stop a voice memory it cannot see"
+        );
+
+        let mut stop_tx = Engine::new("KD9TAW", "EN52", 0);
+        stop_tx.halt_tx();
+        assert!(
+            stop_tx.cw_abort_pending(),
+            "CONTROL: Stop TX's halt still stops the radio's CW keyer"
+        );
+        assert!(
+            stop_tx.take_voice_mem_halt(),
+            "CONTROL: Stop TX's halt still stops the radio's voice memory"
+        );
+    }
+
+    /// A stand-in for the radio loop: after `after` it takes the stops a tick sends (the CW abort,
+    /// a program's queued voice-memory stop, then the voice-memory stop at the end of the tick,
+    /// unless Test CAT holds the port) and says which it took.
+    fn stand_in_radio_loop(
+        engine: &super::SharedEngine,
+        after: std::time::Duration,
+    ) -> std::thread::JoinHandle<(bool, bool)> {
+        use tempo_app::engine::engine_lock;
+        let engine = std::sync::Arc::clone(engine);
+        std::thread::spawn(move || {
+            std::thread::sleep(after);
+            let mut e = engine_lock(&engine);
+            let asked = e.take_voice_mem() == Some(tempo_app::engine::VoiceMemCmd::Stop);
+            (e.take_cw_abort(), e.take_voice_mem_halt() || asked)
+        })
+    }
+
+    /// The premise of every hand-off that waits on a stop: a radio loop runs in this process
+    /// (`start_radio_loop` says so), the stand-in or a stalled one.
+    fn engine_running_a_radio_loop(engine: &super::SharedEngine) {
+        tempo_app::engine::engine_lock(engine).set_radio_loop_running(true);
+    }
+
+    /// An engine in which a logger played a voice memory through the CAT broker (one Nexus sent,
+    /// so the engine owes it a stop), and the operator then left Phone for FT8, which lowers TX
+    /// without turning that into a stop.
+    fn logger_memory_then_ft8() -> super::SharedEngine {
+        use std::sync::{Arc, Mutex};
+        use tempo_app::engine::{engine_lock, Engine, VoiceMemCmd};
+        let engine: super::SharedEngine = Arc::new(Mutex::new(Engine::new("KD9TAW", "EN52", 0)));
+        {
+            let mut e = engine_lock(&engine);
+            e.set_license_class("extra");
+            e.set_frequency(14.290, "20m", "USB");
+            e.set_operating_mode("phone", false);
+            assert!(e.tx_enabled(), "premise: entering Phone arms TX");
+            assert!(
+                e.request_voice_mem(1),
+                "premise: the logger's memory is accepted"
+            );
+            assert_eq!(e.take_voice_mem(), Some(VoiceMemCmd::Play(1)));
+            assert!(e.confirm_voice_mem_play(), "the loop sends it");
+            e.set_operating_mode("digital", false);
+            assert!(!e.tx_enabled(), "premise: leaving Phone lowered TX");
+        }
+        engine
+    }
+
+    /// A voice memory a logger played through the CAT broker is one Nexus sent, and the engine
+    /// owes it a stop. Leaving Phone for FT8 lowers TX without turning that into a stop, so the
+    /// hand-off's halt must still send it: Nexus closes next, and the logger's way to stop the
+    /// message closes with it. And the hand-off says go only once the radio loop has taken that
+    /// stop to send: on Windows the installer ends Nexus straight after the go.
+    #[test]
+    fn the_handoff_still_stops_a_logger_memory_after_leaving_phone() {
+        use std::time::{Duration, Instant};
+        let engine = logger_memory_then_ft8();
+        engine_running_a_radio_loop(&engine);
+        let lag = Duration::from_millis(150);
+        let started = Instant::now();
+        let radio_loop = stand_in_radio_loop(&engine, lag);
+        assert_eq!(
+            super::hand_over_for_update(&engine, Duration::from_secs(3)),
+            None,
+            "nothing seen on the air: the install goes ahead"
+        );
+        assert!(
+            started.elapsed() >= lag,
+            "the hand-off said go before the radio loop took the logger's stop"
+        );
+        let (_, voice) = radio_loop.join().unwrap();
+        assert!(
+            voice,
+            "the hand-off still stops the logger's message Nexus sent"
+        );
+    }
+
+    /// A stop the operator asked for a moment before (Stop TX, which the radio loop has not taken
+    /// yet) is still owed after the hand-off's halt (it drops only what its own halt added), and
+    /// the hand-off says go only once the radio loop has taken it to send.
+    #[test]
+    fn a_stop_owed_before_the_handoff_goes_out_before_it_says_go() {
+        use std::sync::{Arc, Mutex};
+        use std::time::{Duration, Instant};
+        use tempo_app::engine::{engine_lock, Engine};
+        let engine: super::SharedEngine = Arc::new(Mutex::new(Engine::new("KD9TAW", "EN52", 0)));
+        engine_running_a_radio_loop(&engine);
+        engine_lock(&engine).halt_tx();
+        let lag = Duration::from_millis(150);
+        let started = Instant::now();
+        let radio_loop = stand_in_radio_loop(&engine, lag);
+        assert_eq!(
+            super::hand_over_for_update(&engine, Duration::from_secs(3)),
+            None,
+            "idle after the stop: the install goes ahead"
+        );
+        assert!(
+            started.elapsed() >= lag,
+            "the hand-off said go before the radio loop took Stop TX's stops"
+        );
+        assert_eq!(
+            radio_loop.join().unwrap(),
+            (true, true),
+            "the CW abort and the voice-memory stop Stop TX asked for were still owed"
+        );
+    }
+
+    /// A stop the hand-off keeps that the radio loop never takes (the loop stalled in a CAT read,
+    /// or gone) holds the update at the deadline with its reason: never a go with it unsent.
+    #[test]
+    fn a_handoff_whose_stop_the_radio_loop_never_takes_holds_the_update() {
+        use std::sync::{Arc, Mutex};
+        use std::time::{Duration, Instant};
+        use tempo_app::engine::{engine_lock, Engine};
+        let stop_tx: super::SharedEngine = Arc::new(Mutex::new(Engine::new("KD9TAW", "EN52", 0)));
+        engine_lock(&stop_tx).halt_tx();
+        for (what, engine) in [
+            ("Stop TX's stops", stop_tx),
+            ("the logger's stop", logger_memory_then_ft8()),
+        ] {
+            engine_running_a_radio_loop(&engine);
+            let started = Instant::now();
+            assert_eq!(
+                super::hand_over_for_update(&engine, Duration::from_millis(100)).as_deref(),
+                Some(super::UPDATE_STOP_NOT_SENT),
+                "{what}"
+            );
+            assert!(
+                started.elapsed() >= Duration::from_millis(100),
+                "{what}: it waited to the deadline"
+            );
+        }
+    }
+
+    /// With no radio loop running in this window (its radio is open in another Nexus window, or
+    /// the loop has stopped), a stop owed has no radio link to go to, and nothing of this window's
+    /// can be keyed: the hand-off goes ahead at once. Held, every Install after a TX Off, Esc or
+    /// Stop TX would wait out its deadline and be refused until Nexus restarted.
+    #[test]
+    fn with_no_radio_loop_a_stop_owed_does_not_hold_the_update() {
+        use std::sync::{Arc, Mutex};
+        use std::time::{Duration, Instant};
+        use tempo_app::engine::{engine_lock, Engine};
+        let fresh =
+            || -> super::SharedEngine { Arc::new(Mutex::new(Engine::new("KD9TAW", "EN52", 0))) };
+        let tx_off = fresh();
+        {
+            let mut e = engine_lock(&tx_off);
+            e.set_tx_enabled_by_operator(true);
+            e.set_tx_enabled_by_operator(false);
+        }
+        let stop_tx = fresh();
+        engine_lock(&stop_tx).halt_tx();
+        let test_cat = fresh();
+        {
+            let mut e = engine_lock(&test_cat);
+            e.halt_tx();
+            e.hold_cat_port();
+        }
+        for (what, engine) in [
+            ("a TX Off", tx_off),
+            ("Stop TX's stops", stop_tx),
+            ("the logger's stop", logger_memory_then_ft8()),
+            ("Stop TX's stops under Test CAT's hold", test_cat),
+        ] {
+            assert!(
+                engine_lock(&engine).update_stops_owed(),
+                "{what}: premise, a stop is owed"
+            );
+            assert_eq!(
+                super::update_block(&engine_lock(&engine)),
+                None,
+                "{what}: the button stays clear"
+            );
+            let started = Instant::now();
+            assert_eq!(
+                super::hand_over_for_update(&engine, Duration::from_secs(3)),
+                None,
+                "{what}: no radio loop, so the install goes ahead"
+            );
+            assert!(
+                started.elapsed() < Duration::from_secs(1),
+                "{what}: at once, not at the deadline"
+            );
+        }
+    }
+
+    /// Under Test CAT's port hold the radio loop holds a stop back (the port is the prober's, and a
+    /// stop sent then reaches nothing), so a hand-off that would leave one owed is refused at once,
+    /// with its reason, and halts nothing: the update waits for the hold to end. CONTROL: an idle
+    /// hand-off under the hold owes nothing and goes ahead; once the hold ends, the stop goes out
+    /// and so does the update.
+    #[test]
+    fn under_the_test_cat_hold_a_handoff_that_owes_a_stop_is_refused() {
+        use std::sync::{Arc, Mutex};
+        use std::time::{Duration, Instant};
+        use tempo_app::engine::{engine_lock, Engine};
+        let stop_tx: super::SharedEngine = Arc::new(Mutex::new(Engine::new("KD9TAW", "EN52", 0)));
+        engine_lock(&stop_tx).halt_tx();
+        for (what, engine) in [
+            ("Stop TX's stops", stop_tx),
+            ("the logger's stop", logger_memory_then_ft8()),
+        ] {
+            engine_running_a_radio_loop(&engine);
+            engine_lock(&engine).hold_cat_port();
+            let stops = engine_lock(&engine).stop_tx_handle();
+            let before = stops.presses();
+            let started = Instant::now();
+            assert_eq!(
+                super::hand_over_for_update(&engine, Duration::from_secs(3)).as_deref(),
+                Some(super::UPDATE_HELD_BY_TEST_CAT),
+                "{what}"
+            );
+            assert!(
+                started.elapsed() < Duration::from_secs(1),
+                "{what}: refused at once, not at the deadline"
+            );
+            assert_eq!(
+                stops.presses(),
+                before,
+                "{what}: a refused hand-off halts nothing"
+            );
+
+            engine_lock(&engine).release_cat_port();
+            let radio_loop = stand_in_radio_loop(&engine, Duration::from_millis(50));
+            assert_eq!(
+                super::hand_over_for_update(&engine, Duration::from_secs(3)),
+                None,
+                "{what}: the hold over, the stop goes out and so does the update"
+            );
+            let (_, voice) = radio_loop.join().unwrap();
+            assert!(voice, "{what}: the voice-memory stop was still owed");
+        }
+
+        let idle: super::SharedEngine = Arc::new(Mutex::new(Engine::new("KD9TAW", "EN52", 0)));
+        engine_running_a_radio_loop(&idle);
+        engine_lock(&idle).hold_cat_port();
+        assert_eq!(
+            super::hand_over_for_update(&idle, Duration::from_millis(200)),
+            None,
+            "CONTROL: an idle hand-off under the hold owes no stop and goes ahead"
+        );
+    }
+
+    /// A TX Off pressed a moment before Install owes the radio a CW abort and nothing else (no
+    /// voice-memory stop: no program's memory was played). The hand-off says go only once the
+    /// radio loop has taken it: it is the CAT "stop CW" (and a Yaesu's keyer-memory stop) the
+    /// installer would otherwise end Nexus before.
+    #[test]
+    fn a_cw_abort_owed_alone_goes_out_before_it_says_go() {
+        use std::sync::{Arc, Mutex};
+        use std::time::{Duration, Instant};
+        use tempo_app::engine::{engine_lock, Engine};
+        let tx_off = || -> super::SharedEngine {
+            let engine = Arc::new(Mutex::new(Engine::new("KD9TAW", "EN52", 0)));
+            {
+                let mut e = engine_lock(&engine);
+                e.set_tx_enabled_by_operator(true);
+                e.set_tx_enabled_by_operator(false);
+            }
+            engine
+        };
+        {
+            let control = tx_off();
+            let mut e = engine_lock(&control);
+            assert!(e.cw_abort_pending(), "premise: a TX Off owes a CW abort");
+            assert!(
+                !e.take_voice_mem_halt(),
+                "premise: and no voice-memory stop"
+            );
+            assert!(
+                e.update_stops_owed(),
+                "premise: the CW abort alone is a stop owed"
+            );
+        }
+        let engine = tx_off();
+        engine_running_a_radio_loop(&engine);
+        let lag = Duration::from_millis(150);
+        let started = Instant::now();
+        let radio_loop = {
+            let engine = Arc::clone(&engine);
+            std::thread::spawn(move || {
+                std::thread::sleep(lag);
+                engine_lock(&engine).take_cw_abort()
+            })
+        };
+        assert_eq!(
+            super::hand_over_for_update(&engine, Duration::from_secs(3)),
+            None,
+            "nothing on the air: the install goes ahead"
+        );
+        assert!(
+            started.elapsed() >= lag,
+            "the hand-off said go before the radio loop took the CW abort"
+        );
+        assert!(radio_loop.join().unwrap(), "the CW abort was still owed");
+    }
+
+    /// A refused hand-off's reason stays on the update button while it holds: the button's poll
+    /// asks [`super::update_install_reason`], which says it for as long as the radio loop has not
+    /// taken the stop, and clears once it has. The Test CAT hold is the gate's own refusal, so the
+    /// press and the poll both say it until the test ends. Asking halts nothing. CONTROL: with no
+    /// radio loop, the same stops owed hold nothing and the button stays clear.
+    #[test]
+    fn a_refused_handoffs_reason_stays_on_the_button_while_it_holds() {
+        use std::sync::{Arc, Mutex};
+        use std::time::Duration;
+        use tempo_app::engine::{engine_lock, Engine};
+        let fresh =
+            || -> super::SharedEngine { Arc::new(Mutex::new(Engine::new("KD9TAW", "EN52", 0))) };
+
+        let stalled = fresh();
+        engine_running_a_radio_loop(&stalled);
+        engine_lock(&stalled).halt_tx();
+        assert_eq!(
+            super::hand_over_for_update(&stalled, Duration::from_millis(100)).as_deref(),
+            Some(super::UPDATE_STOP_NOT_SENT),
+            "premise: the loop took nothing, the hand-off refused"
+        );
+        let stops = engine_lock(&stalled).stop_tx_handle();
+        let before = stops.presses();
+        for poll in 0..3 {
+            assert_eq!(
+                super::update_install_reason(&engine_lock(&stalled)).as_deref(),
+                Some(super::UPDATE_STOP_NOT_SENT),
+                "poll {poll}: the button still says why"
+            );
+        }
+        assert_eq!(stops.presses(), before, "asking halts nothing");
+        {
+            let mut e = engine_lock(&stalled);
+            e.take_cw_abort();
+            e.take_voice_mem_halt();
+        }
+        assert_eq!(
+            super::update_install_reason(&engine_lock(&stalled)),
+            None,
+            "the loop took the stops: the button clears"
+        );
+
+        let test_cat = fresh();
+        engine_running_a_radio_loop(&test_cat);
+        {
+            let mut e = engine_lock(&test_cat);
+            e.halt_tx();
+            e.hold_cat_port();
+        }
+        let stops = engine_lock(&test_cat).stop_tx_handle();
+        let before = stops.presses();
+        for poll in 0..3 {
+            let e = engine_lock(&test_cat);
+            assert_eq!(
+                super::update_block(&e).as_deref(),
+                Some(super::UPDATE_HELD_BY_TEST_CAT),
+                "poll {poll}: the press is refused at the gate"
+            );
+            assert_eq!(
+                super::update_install_reason(&e).as_deref(),
+                Some(super::UPDATE_HELD_BY_TEST_CAT),
+                "poll {poll}: the button still says why"
+            );
+        }
+        assert_eq!(
+            stops.presses(),
+            before,
+            "the Test CAT refusal halts nothing"
+        );
+        engine_lock(&test_cat).release_cat_port();
+        assert_eq!(
+            super::update_block(&engine_lock(&test_cat)),
+            None,
+            "the hold over: the gate is clear"
+        );
+        {
+            let mut e = engine_lock(&test_cat);
+            e.take_cw_abort();
+            e.take_voice_mem_halt();
+        }
+        assert_eq!(
+            super::update_install_reason(&engine_lock(&test_cat)),
+            None,
+            "and once the loop has taken the stops, so is the button"
+        );
+
+        let no_loop = fresh();
+        {
+            let mut e = engine_lock(&no_loop);
+            e.halt_tx();
+            e.hold_cat_port();
+        }
+        assert_eq!(
+            super::update_install_reason(&engine_lock(&no_loop)),
+            None,
+            "CONTROL: no radio loop, nothing to wait on, the button stays clear"
+        );
+    }
+
+    /// The word the hand-off waits on is dropped once the loop has returned, on every way out (the
+    /// quit's return, an error, a panic), before anything else. It is raised by the loop itself,
+    /// where it starts to tick, and never here: this thread runs before the loop has a sound card
+    /// or a radio (tempo-audio's `the_loop_says_it_runs_only_where_it_starts_to_tick`).
+    /// Source-scanned, as the launch's gate is: no type sees the wiring.
+    #[test]
+    fn the_radio_loops_word_is_dropped_once_it_has_ended_and_never_raised_before_it() {
+        let lib = include_str!("lib.rs");
+        let rest = &lib[lib
+            .find("\nfn start_radio_loop(")
+            .expect("start_radio_loop")
+            + 1..];
+        let body = &rest[..rest.find("\n}\n").expect("the end of the function")];
+        let at = |needle: &str| body.find(needle).unwrap_or_else(|| panic!("{needle}"));
+        assert!(
+            !body.contains("set_radio_loop_running(true)"),
+            "raised before the loop ticks, a stop holds every update while no sound card opens"
+        );
+        assert!(
+            at("run_radio(") < at("set_radio_loop_running(false)")
+                && at("set_radio_loop_running(false)") < at("radio loop stopped for the quit")
+                && at("set_radio_loop_running(false)") < at("radio_loop_end(result)"),
+            "down once it has returned, before the quit's return and the fault report"
+        );
+    }
+
+    /// Every way a stop comes to be owed to the radio, each on an engine of its own with nothing on
+    /// the air: what a self-update's hand-off may have to wait on.
+    fn every_owed_stop() -> Vec<(&'static str, super::SharedEngine)> {
+        use std::sync::{Arc, Mutex};
+        use tempo_app::engine::{engine_lock, Engine};
+        let owed = |arm: fn(&mut Engine)| -> super::SharedEngine {
+            let engine = Arc::new(Mutex::new(Engine::new("KD9TAW", "EN52", 0)));
+            arm(&mut engine_lock(&engine));
+            engine
+        };
+        let all = vec![
+            (
+                "TX Off",
+                owed(|e| {
+                    e.set_tx_enabled_by_operator(true);
+                    e.set_tx_enabled_by_operator(false);
+                }),
+            ),
+            ("Stop TX or Esc", owed(|e| e.halt_tx())),
+            ("CW's own stop", owed(|e| e.stop_cw())),
+            (
+                "a program's voice-memory stop just asked for",
+                owed(|e| e.request_voice_mem_stop()),
+            ),
+            (
+                "a program's voice-memory stop kept back by Test CAT",
+                owed(|e| e.defer_voice_mem_stop()),
+            ),
+            (
+                "the halt of a band change",
+                owed(|e| e.halt_tx_for_context_change("band change")),
+            ),
+            (
+                "a logger's voice memory after leaving Phone",
+                logger_memory_then_ft8(),
+            ),
+        ];
+        for (what, engine) in &all {
+            assert!(
+                engine_lock(engine).update_stops_owed(),
+                "{what}: premise, a stop is owed"
+            );
+        }
+        all
+    }
+
+    /// The hand-off goes ahead at once and the button is clear, whichever stop is owed.
+    fn assert_no_owed_stop_holds_the_update(
+        state: &str,
+        owed: &[(&'static str, super::SharedEngine)],
+    ) {
+        use std::time::{Duration, Instant};
+        for (what, engine) in owed {
+            assert_eq!(
+                super::update_install_reason(&tempo_app::engine::engine_lock(engine)),
+                None,
+                "{state}, {what}: the button is clear"
+            );
+            let started = Instant::now();
+            assert_eq!(
+                super::hand_over_for_update(engine, Duration::from_secs(3)),
+                None,
+                "{state}, {what}: the install goes ahead"
+            );
+            assert!(
+                started.elapsed() < Duration::from_secs(1),
+                "{state}, {what}: at once, not at the deadline"
+            );
+        }
+    }
+
+    /// No radio loop has said it ticks: it was never started (the radio is open in another Nexus
+    /// window), or it is still opening a sound card at launch, which it retries for as long as none
+    /// opens. The loop raises its word only past that, so both read the same here.
+    #[test]
+    fn before_the_radio_loop_ticks_no_owed_stop_holds_the_update() {
+        assert_no_owed_stop_holds_the_update("before the loop ticks", &every_owed_stop());
+    }
+
+    /// A ticking loop that has not taken the stop holds the update, whichever stop is owed; once
+    /// it has taken it, the update goes ahead.
+    #[test]
+    fn while_the_radio_loop_ticks_every_owed_stop_is_waited_for() {
+        use std::time::Duration;
+        use tempo_app::engine::engine_lock;
+        for (what, engine) in every_owed_stop() {
+            engine_running_a_radio_loop(&engine);
+            assert_eq!(
+                super::hand_over_for_update(&engine, Duration::from_millis(60)).as_deref(),
+                Some(super::UPDATE_STOP_NOT_SENT),
+                "{what}: held while it has not been taken"
+            );
+            let radio_loop = stand_in_radio_loop(&engine, Duration::from_millis(60));
+            assert_eq!(
+                super::hand_over_for_update(&engine, Duration::from_secs(3)),
+                None,
+                "{what}: taken, so the install goes ahead"
+            );
+            let (cw, voice) = radio_loop.join().unwrap();
+            assert!(cw || voice, "{what}: the loop had a stop to take");
+            assert!(
+                !engine_lock(&engine).update_stops_owed(),
+                "{what}: none left"
+            );
+        }
+    }
+
+    /// The loop ended (an error, or a panic) with the stop never taken: nothing will take it now.
+    #[test]
+    fn after_the_radio_loop_has_ended_no_owed_stop_holds_the_update() {
+        let owed = every_owed_stop();
+        for (_, engine) in &owed {
+            engine_running_a_radio_loop(engine);
+            tempo_app::engine::engine_lock(engine).set_radio_loop_running(false);
+        }
+        assert_no_owed_stop_holds_the_update("after the loop ended", &owed);
+    }
+
+    /// A loop that starts to tick again (or late, once a sound card opens) is waited for again.
+    #[test]
+    fn a_radio_loop_that_ticks_again_is_waited_for_again() {
+        use std::time::Duration;
+        for (what, engine) in every_owed_stop() {
+            engine_running_a_radio_loop(&engine);
+            tempo_app::engine::engine_lock(&engine).set_radio_loop_running(false);
+            assert_eq!(
+                super::update_install_reason(&tempo_app::engine::engine_lock(&engine)),
+                None,
+                "{what}: premise, ended"
+            );
+            engine_running_a_radio_loop(&engine);
+            assert_eq!(
+                super::hand_over_for_update(&engine, Duration::from_millis(60)).as_deref(),
+                Some(super::UPDATE_STOP_NOT_SENT),
+                "{what}"
+            );
+        }
+    }
+
+    /// ⛔ AN UNKEY THE RADIO HAS NOT CONFIRMED HOLDS THE UPDATE. An over's unkey refused or
+    /// unanswered left nothing "on the air" by any other word, so the update went ahead, and on
+    /// Windows the installer ended Nexus together with the unkeys it goes on sending. The button,
+    /// the gate and the hand-off all refuse, in the unkey warning's words, and nothing is halted.
+    /// Whether the loop still ticks or has ended (it crashed, or the radio refused its last unkey)
+    /// makes no difference. CONTROL: it goes ahead once the radio has confirmed.
+    #[test]
+    fn an_unkey_the_radio_has_not_confirmed_refuses_the_install() {
+        use std::sync::{Arc, Mutex};
+        use std::time::Duration;
+        use tempo_app::engine::{engine_lock, Engine};
+        for loop_ticks in [true, false] {
+            let engine = Arc::new(Mutex::new(Engine::new("KD9TAW", "EN52", 0)));
+            {
+                let mut e = engine_lock(&engine);
+                e.set_radio_loop_running(loop_ticks);
+                e.observe_unkey_owed(true);
+                assert!(!e.on_air() && !e.loop_keyed() && !e.update_stops_owed());
+                let owed = Some(super::UPDATE_UNKEY_OWED);
+                assert_eq!(super::update_block(&e).as_deref(), owed, "{loop_ticks}");
+                assert_eq!(super::update_install_reason(&e).as_deref(), owed);
+            }
+            assert_eq!(
+                super::hand_over_for_update(&engine, Duration::from_millis(100)).as_deref(),
+                Some(super::UPDATE_UNKEY_OWED),
+                "loop ticks {loop_ticks}"
+            );
+            assert!(
+                !engine_lock(&engine).update_stops_owed(),
+                "a refusal halts nothing"
+            );
+            engine_lock(&engine).observe_unkey_owed(false);
+            assert_eq!(super::update_install_reason(&engine_lock(&engine)), None);
+            engine_lock(&engine).set_radio_loop_running(false);
+            assert_eq!(
+                super::hand_over_for_update(&engine, Duration::from_millis(100)),
+                None,
+                "CONTROL: confirmed"
+            );
+        }
+    }
+
+    /// The hand-off's wait holds on it too: an unkey not confirmed after the gate had cleared is
+    /// refused at the deadline with that reason, and one confirmed meanwhile lets it go.
+    #[test]
+    fn the_handoffs_wait_refuses_an_unkey_the_radio_does_not_confirm() {
+        use std::sync::{Arc, Mutex};
+        use std::time::Duration;
+        use tempo_app::engine::{engine_lock, Engine};
+        let engine = Arc::new(Mutex::new(Engine::new("KD9TAW", "EN52", 0)));
+        engine_lock(&engine).set_radio_loop_running(true);
+        engine_lock(&engine).observe_unkey_owed(true);
+        assert_eq!(
+            super::confirm_update_unkey(&engine, Duration::from_millis(100)).as_deref(),
+            Some(super::UPDATE_UNKEY_OWED)
+        );
+        let radio = Arc::clone(&engine);
+        let confirms = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(80));
+            engine_lock(&radio).observe_unkey_owed(false);
+        });
+        assert_eq!(
+            super::confirm_update_unkey(&engine, Duration::from_secs(3)),
+            None,
+            "CONTROL: the radio confirmed inside the wait"
+        );
+        confirms.join().unwrap();
+    }
+
+    /// An over in progress is still "Transmitting" (the radio is keyed because Nexus holds it); a
+    /// loop that ended mid-over names the way past instead, since nothing can finish that over.
+    #[test]
+    fn an_over_is_named_as_one_until_the_radio_loop_that_held_it_has_ended() {
+        use tempo_app::engine::Engine;
+        let mut e = Engine::new("KD9TAW", "EN52", 0);
+        e.set_radio_loop_running(true);
+        e.observe_loop_keyed(true);
+        e.observe_unkey_owed(true);
+        assert_eq!(
+            super::update_block(&e).as_deref(),
+            Some("Transmitting — finish the over first")
+        );
+        e.set_radio_loop_running(false);
+        assert_eq!(
+            super::update_block(&e).as_deref(),
+            Some(super::UPDATE_UNKEY_OWED)
+        );
+    }
+
+    /// The beta channel's install obeys the hand-off's refusal, as the stable one's does (pinned in
+    /// `useSelfUpdate.test.ts`): the download goes back for the next press and the command returns
+    /// the reason, all before the installer. The installer cannot run in a test, so it is
+    /// source-scanned.
+    #[test]
+    fn the_beta_install_obeys_the_handoffs_refusal() {
+        let lib = include_str!("lib.rs");
+        let rest = &lib[lib
+            .find("\nasync fn install_beta_update(")
+            .expect("install_beta_update")
+            + 1..];
+        let body = rest[..rest.find("\n}\n").expect("its end")]
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert_eq!(body.matches(".install(").count(), 1, "one installer call");
+        let at = |needle: &str| {
+            assert_eq!(body.matches(needle).count(), 1, "once: {needle}");
+            body.find(needle).unwrap()
+        };
+        let asked = at("let why = tauri::async_runtime::spawn_blocking(move || { \
+             hand_over_for_update(&engine, UPDATE_UNKEY_WAIT) }) .await .map_err(|e| \
+             e.to_string())?; if let Some(why) = why { *state.0.lock()");
+        let refused = at("bytes: Some(bytes), }); return Ok(Some(why)); } }");
+        assert!(asked < refused && refused < at("update.install(bytes)"));
+    }
+
+    /// The banner matches the reason by its English to show it in the operator's language, so the
+    /// two texts are one.
+    #[test]
+    fn the_unkey_reason_is_the_catalogues_english() {
+        let en = include_str!("../../ui/src/i18n/en.ts");
+        let line = format!("  'update.unkeyOwed':\n    '{}',", super::UPDATE_UNKEY_OWED);
+        assert!(en.contains(&line), "en.ts's update.unkeyOwed differs");
+    }
+
+    /// The radio read as keyed at the radio holds the update on that read alone, as in every
+    /// release that has had this check: not only once the loop's own word follows it.
+    #[test]
+    fn a_radio_read_as_keyed_refuses_the_install() {
+        use tempo_app::engine::Engine;
+        let mut e = Engine::new("KD9TAW", "EN52", 0);
+        e.observe_rig_ptt(true);
+        assert!(!e.loop_keyed(), "premise: the read alone");
+        assert_eq!(
+            super::update_block(&e).as_deref(),
+            Some("Transmitting — finish the over first")
+        );
+    }
+
+    /// The hand-off waits for the radio loop to say the station is unkeyed, and returns on it; one
+    /// that never says so is given up at the deadline, and the install does not go ahead.
+    #[test]
+    fn the_handoff_waits_for_the_unkey_and_gives_up_at_its_deadline() {
+        use std::time::{Duration, Instant};
+        let started = Instant::now();
+        assert!(
+            super::await_update_unkey(started + Duration::from_secs(3), || {
+                started.elapsed() < Duration::from_millis(40)
+            }),
+            "unkeyed"
+        );
+        assert!(started.elapsed() >= Duration::from_millis(40), "it waited");
+        assert!(
+            started.elapsed() < Duration::from_secs(1),
+            "it returned on the unkey"
+        );
+
+        let started = Instant::now();
+        assert!(
+            !super::await_update_unkey(started + Duration::from_millis(100), || true),
+            "never unkeyed"
+        );
+        assert!(
+            started.elapsed() >= Duration::from_millis(100),
+            "it waited to the deadline"
+        );
+    }
+
+    /// After its halt the hand-off goes ahead only on the radio loop's word that the station is
+    /// unkeyed: a loop still saying keyed at the deadline refuses the install, so Nexus never hands
+    /// over to the installer or relaunches keyed.
+    #[test]
+    fn a_radio_that_never_confirms_its_unkey_refuses_the_install() {
+        use std::sync::{Arc, Mutex};
+        use std::time::Duration;
+        use tempo_app::engine::{engine_lock, Engine};
+        let engine: super::SharedEngine = Arc::new(Mutex::new(Engine::new("KD9TAW", "EN52", 0)));
+        assert_eq!(
+            super::confirm_update_unkey(&engine, Duration::from_millis(100)),
+            None,
+            "CONTROL: unkeyed"
+        );
+        engine_lock(&engine).observe_loop_keyed(true);
+        assert_eq!(
+            super::confirm_update_unkey(&engine, Duration::from_millis(100)).as_deref(),
+            Some("Transmitting — finish the over first")
         );
     }
 

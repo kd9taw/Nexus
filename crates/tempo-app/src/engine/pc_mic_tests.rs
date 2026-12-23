@@ -210,6 +210,32 @@ fn the_watchdog_ends_the_over_and_disarms_tx() {
     );
 }
 
+/// A self-update's halt after the computer microphone's watchdog trip still stops a logger's voice
+/// memory Nexus sent (the engine's record of it, set here directly): the trip lowers TX without
+/// turning that record into a stop. CONTROL: with no record, the halt adds no stop.
+#[test]
+fn the_update_halt_after_the_microphones_watchdog_trip_still_stops_a_program_memory() {
+    for sent in [false, true] {
+        let mut e = station();
+        e.settings.tx_watchdog_min = 1;
+        let t0 = Instant::now();
+        keyed(&mut e, t0);
+        e.program_voice_mem_sent = sent;
+        e.tx_watchdog_start = Some(now_unix_secs() - 61);
+        let t = t0 + ms(220);
+        e.push_pc_mic(&audio(20, 0.5), t);
+        assert_eq!(e.poll_pc_mic(t, TICK, 1), MicTick::Idle);
+        assert_eq!(
+            e.pc_mic.ended.as_ref().map(|x| x.cause),
+            Some(PcMicCause::Watchdog),
+            "premise: the watchdog tripped"
+        );
+        assert!(!e.tx_enabled(), "premise: the trip left TX off");
+        e.halt_tx_for_update();
+        assert_eq!(e.take_voice_mem_halt(), sent, "record {sent}");
+    }
+}
+
 #[test]
 fn a_microphone_that_stops_delivering_ends_the_over_at_the_gap() {
     let mut e = station();

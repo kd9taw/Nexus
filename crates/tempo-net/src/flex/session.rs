@@ -2004,6 +2004,13 @@ impl Connection {
         self.shared.on_air.load(Ordering::Acquire)
     }
 
+    /// [`Self::ours_on_air`] for a reader that outlives the connection: it holds the last published
+    /// word and nothing of the session, so it keeps no thread or socket up.
+    pub fn on_air_word(&self) -> impl Fn() -> bool + Send + 'static {
+        let shared = Arc::clone(&self.shared);
+        move || shared.on_air.load(Ordering::Acquire)
+    }
+
     /// The next event, waiting up to `timeout`.
     pub fn next_event(&self, timeout: Duration) -> Option<Event> {
         self.recv_event(timeout).ok()
