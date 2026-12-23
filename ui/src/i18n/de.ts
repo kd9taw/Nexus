@@ -1425,7 +1425,7 @@ export const DE: PartialCatalog = {
   "settings.antennaGain.label": "Antennengewinn (dBi) — TX / RX",
   "settings.antennaGain.tx.aria": "TX-Antennengewinn (dBi)",
   "settings.antennaGain.rx.aria": "RX-Antennengewinn (dBi)",
-  "settings.antennaGain.hint": "Wird nur von der P.533-Streckenbilanz genutzt. 0 = einfacher Draht bzw. Vertikal (isotrop); eine 3-Element-Yagi ≈ 6–8. Ehrliche v1: nur eine glatte dB-Verschiebung — kein Diagramm, keine Abstrahlwinkel-Modellierung, und die schnelle Heuristik ignoriert ihn.",
+  "settings.antennaGain.hint": "Wird nur von den P.533-Vorhersagen genutzt, als glatte dB-Verschiebung: kein Diagramm, kein Abstrahlwinkel, und die schnelle Heuristik ignoriert ihn. Eine Vorhersage berechnet, wie gut andere dich hören, und zählt daher den TX-Gewinn, einmal. 0 = isotrop; ein Dipol hat etwa 2, eine 3-Element-Yagi etwa 7. RX nur ausfüllen, wenn du mit einer anderen Antenne hörst: Der Wert bleibt gespeichert, aber noch nutzt ihn keine Vorhersage.",
   "settings.dxkeeper.note": "Schiebt jedes geloggte QSO über den TCP Network Service in <b>DXKeeper</b>. Vorher in DXKeeper unter <em>Configuration ▸ Defaults ▸ Network Service</em> aktivieren.",
   "settings.dxkeeper.host.label": "DXKeeper-Host",
   "settings.dxkeeper.host.placeholder": "leer = aus",

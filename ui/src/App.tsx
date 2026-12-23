@@ -3913,7 +3913,7 @@ function App() {
   // (`stageFeedBoards`) as they are lent to Connect. Neither the rail nor a box stands on the hosted Remote
   // page (the desktop first), so this wiring is always the native one.
   // What the shack's modelled sweeps are computed from beside the grid: a change asks for them again.
-  const antGainDbi = (settings?.antTxGainDbi ?? 0) + (settings?.antRxGainDbi ?? 0)
+  const antGainDbi = settings?.antTxGainDbi ?? 0
   const boxSource: BoxSource = {
     myGrid: settings?.mygrid ?? '',
     myCall: snap.mycall,

@@ -7305,7 +7305,7 @@ export const JA: PartialCatalog = {
   "settings.antennaGain.label": "アンテナ利得（dBi） — TX / RX",
   "settings.antennaGain.tx.aria": "TXアンテナ利得（dBi）",
   "settings.antennaGain.rx.aria": "RXアンテナ利得（dBi）",
-  "settings.antennaGain.hint": "P.533のリンクバジェット計算のみで使われます。0 = 単純なワイヤー／バーチカル（等方性）、3エレ八木 ≈ 6–8。正直なv1実装で、単純なdBシフトのみ — パターンや打ち上げ角のモデル化はなく、高速ヒューリスティックはこの値を無視します。",
+  "settings.antennaGain.hint": "P.533の予測だけが、単純なdBシフトとして使います。パターンや打ち上げ角は扱わず、高速ヒューリスティックはこの値を無視します。予測は相手局にどれだけよく聞こえるかを計算するため、TX利得を1回だけ数えます。0 = 等方性、ダイポールは約2、3エレ八木は約7。RXは別のアンテナで受信する場合だけ入力してください。値は保存されますが、まだどの予測も使いません。",
   "settings.dxkeeper.note": "記録した各QSOをTCP Network Service経由で<b>DXKeeper</b>に送ります。先にDXKeeper側の<em>Configuration ▸ Defaults ▸ Network Service</em>で有効にしてください。",
   "settings.dxkeeper.host.label": "DXKeeperホスト",
   "settings.dxkeeper.host.placeholder": "空欄 = オフ",

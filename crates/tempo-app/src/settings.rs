@@ -3469,11 +3469,13 @@ pub struct Settings {
     /// days (WSJT-X default: 365).
     #[serde(default = "default_lotw_max_age_days")]
     pub lotw_max_age_days: u32,
-    /// Antenna gains (dBi) for the P.533 engine's link budget — TX and RX.
-    /// 0 = isotropic (the honest default for a wire). Plain dB adders to the
-    /// modelled signal; the heuristic engine ignores them.
+    /// The antenna's gain (dBi) as the operator typed it, for the P.533 engine's link budget: a
+    /// plain dB adder, 0 = isotropic, which the heuristic engine ignores. What a prediction
+    /// counts is [`Settings::prediction_gain_dbi`], never this and the next added up.
     #[serde(default)]
     pub ant_tx_gain_dbi: f64,
+    /// The gain of a separate receiving antenna. Kept as typed; no prediction asks what this
+    /// station hears, so none reads it.
     #[serde(default)]
     pub ant_rx_gain_dbi: f64,
     /// Opt-in: track a gentle weekly "on the air" streak in the Journey view.
@@ -10137,6 +10139,14 @@ impl Settings {
             &self.icom_lan_host,
             self.icom_native_cat,
         )
+    }
+
+    /// The antenna gain (dBi) a path prediction counts. Every prediction runs P.533 from this
+    /// station's grid and power to the far end, so each asks how well this station is HEARD: the
+    /// transmitting antenna's gain, once. The RX gain was once added to it, which counted one
+    /// antenna entered in both boxes twice.
+    pub fn prediction_gain_dbi(&self) -> f64 {
+        self.ant_tx_gain_dbi
     }
 
     /// Is an amplifier configured on the active radio? Then the radio's forward power is the

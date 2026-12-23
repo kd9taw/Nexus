@@ -921,7 +921,7 @@ function DetachedPanelBody({ panel }: { panel: string }) {
       myGrid: snap.mygrid ?? '',
       myCall: snap.mycall ?? '',
       stationPowerW: settings?.stationPowerW ?? null,
-      antGainDbi: (settings?.antTxGainDbi ?? 0) + (settings?.antRxGainDbi ?? 0),
+      antGainDbi: settings?.antTxGainDbi ?? 0,
       theme,
       stations: snap.stations ?? [],
       prop,
@@ -976,7 +976,7 @@ function DetachedPanelBody({ panel }: { panel: string }) {
           myGrid={snap?.mygrid ?? ''}
           myCall={snap?.mycall ?? ''}
           stationPowerW={settings?.stationPowerW ?? null}
-          antGainDbi={(settings?.antTxGainDbi ?? 0) + (settings?.antRxGainDbi ?? 0)}
+          antGainDbi={settings?.antTxGainDbi ?? 0}
           theme={theme}
           stations={snap?.stations ?? []}
           prop={prop}

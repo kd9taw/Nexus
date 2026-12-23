@@ -250,8 +250,8 @@ impl PathPredictor for HeuristicEngine {
 
 /// Build the configured path-prediction engine by name. `"p533"`, the default, returns the
 /// validated ITU-R P.533/P.372 engine (its TX power taken from the station
-/// power setting when present, plus `ant_gain_dbi` — the combined TX+RX
-/// antenna gain, 0 = isotropic — as a link-budget adder), which falls back to the heuristic if
+/// power setting when present, plus `ant_gain_dbi` — the operator's
+/// transmitting antenna, 0 = isotropic — as a link-budget adder), which falls back to the heuristic if
 /// it cannot run ([`with_fallback`]); any other name — including `"heuristic"` — returns the
 /// always-available physics-lite engine (which ignores gain), so a stale or unknown setting
 /// can never break predictions.

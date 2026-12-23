@@ -10366,7 +10366,7 @@ export const ZH_HANT: PartialCatalog = {
   "settings.antennaGain.label": "天線增益（dBi）— TX / RX",
   "settings.antennaGain.tx.aria": "TX 天線增益（dBi）",
   "settings.antennaGain.rx.aria": "RX 天線增益（dBi）",
-  "settings.antennaGain.hint": "僅供 P.533 鏈路預算使用。0 = 簡單的線天線/垂直天線（各向同性）；三單元八木 ≈ 6–8。誠實的 v1：只是簡單的 dB 平移 — 無方向圖或起飛角建模，快速啟發式會忽略它。",
+  "settings.antennaGain.hint": "僅供 P.533 預測使用，只是簡單的 dB 平移：無方向圖，無起飛角，快速啟發式會忽略它。預測計算的是別人聽到你的效果，因此只計 TX 增益，且只計一次。0 = 各向同性；偶極天線約為 2，三單元八木約為 7。僅當你用另一副天線接收時才填寫 RX：數值會保留，但目前沒有任何預測使用它。",
   "settings.dxkeeper.note": "把每次記錄的 QSO 經其 TCP 網路服務推送到 <b>DXKeeper</b>。請先在 DXKeeper 的 <em>Configuration ▸ Defaults ▸ Network Service</em> 中啟用。",
   "settings.dxkeeper.host.label": "DXKeeper 主機",
   "settings.dxkeeper.host.placeholder": "留空 = 關閉",

@@ -10810,7 +10810,7 @@ export const IT: PartialCatalog = {
   "settings.antennaGain.label": "Guadagno d'antenna (dBi): TX / RX",
   "settings.antennaGain.tx.aria": "Guadagno antenna TX (dBi)",
   "settings.antennaGain.rx.aria": "Guadagno antenna RX (dBi)",
-  "settings.antennaGain.hint": "Usato solo dal bilancio di collegamento P.533. 0 = un semplice filo/verticale (isotropico); una yagi a 3 elementi ≈ 6–8. Onestamente, v1: un semplice spostamento in dB, senza modellare diagramma o angolo di partenza, e l'euristica veloce lo ignora.",
+  "settings.antennaGain.hint": "Usato solo dalle previsioni P.533, come semplice spostamento in dB: nessun diagramma, nessun angolo di partenza, e l'euristica veloce lo ignora. Una previsione calcola quanto bene ti sentono gli altri, quindi conta il guadagno TX, una volta. 0 = isotropico; un dipolo ha circa 2, una yagi a 3 elementi circa 7. Compila RX solo se ascolti con un'altra antenna: resta salvato, ma nessuna previsione lo usa ancora.",
   "settings.dxkeeper.note": "Invia ogni QSO registrato a <b>DXKeeper</b> tramite il suo TCP Network Service. Attivalo prima in DXKeeper in <em>Configuration ▸ Defaults ▸ Network Service</em>.",
   "settings.dxkeeper.host.label": "Host DXKeeper",
   "settings.dxkeeper.host.placeholder": "vuoto = disattivato",

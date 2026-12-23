@@ -11515,7 +11515,7 @@ export const EN = {
   'settings.antennaGain.tx.aria': 'TX antenna gain (dBi)',
   'settings.antennaGain.rx.aria': 'RX antenna gain (dBi)',
   'settings.antennaGain.hint':
-    'Used by the P.533 link budget only. 0 = a simple wire/vertical (isotropic); a 3-element yagi ≈ 6–8. Honest v1: a plain dB shift — no pattern or takeoff-angle modelling, and the fast heuristic ignores it.',
+    'Used by the P.533 predictions only, as a plain dB shift: no pattern, no take-off angle, and the fast heuristic ignores it. A prediction works out how well others hear you, so it counts the TX gain, once. 0 = isotropic; a dipole is about 2, a 3-element Yagi about 7. Fill in RX only if you listen on another antenna: it is kept, but no prediction uses it yet.',
 
   // ── Settings ▸ Services ▸ DXKeeper ─────────────────────────────────────
   // ⚠️ The legend (`DXKeeper (DXLab Suite)`) and the `DXLab Base Port` label are still in the
