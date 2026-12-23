@@ -10031,6 +10031,8 @@ export const ZH_HANT: PartialCatalog = {
   "settings.rtty.afskSideband.label": "AFSK 邊帶",
   "settings.rtty.afskSideband.lsb": "LSB（標準）",
   "settings.rtty.afskSideband.hint": "電台跑 AFSK 所用的邊帶。LSB 是 RTTY 慣例。在 USB 下，Nexus 會把電台置入其上部資料模式（DATA-U / USB-D / DIGU）並自行交換音調，這樣 mark 在空中仍是高音，解碼器照樣能抄收 — 請保持「反向」關閉。",
+  "settings.rtty.afskSideband.radio": "電台自帶的 RTTY 模式（Flex，測試版）",
+  "settings.rtty.afskSideband.radioHint": "Nexus 把 Flex 置入它自己的 RTTY 模式，音調仍由 Nexus 發送。它把電台的 RTTY mark 設為你的低音調，頻移設為你的頻移，因此頻率顯示的就是 mark；在電台回報這兩項之前，Nexus 不會發射。電台的發射濾波器必須讓你的音調通過：請把低切和高切設在音調兩側。如果電台拒絕該模式，Nexus 會改用 LSB（DIGL）並提示。尚未在真實的 Flex 上驗證：請先接假負載試用。",
   "settings.rtty.fskPort.label": "FSK 串列埠",
   "settings.rtty.fskPort.placeholder": "留空 = 使用 CAT 連線埠",
   "settings.rtty.fskPort.hint": "用其 DTR 或 RTS 線鍵控電台 FSK 輸入的連線埠。留空 = 使用 CAT 串列埠，適用於單連線埠介面。帶兩個 USB 連線埠的 Yaesu 電台（FT-991A、FTDX10）在 Enhanced COM 連線埠上走 CAT，在 Standard COM 連線埠（兩者中的第二個，Linux 下通常是 /dev/ttyUSB1）上鍵控 FSK：請在此填入該連線埠，並把電台的 RTTY SHIFT PORT 選單設為下面所選的線。",

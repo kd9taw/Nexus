@@ -10662,6 +10662,9 @@ export const EN = {
   'settings.rtty.afskSideband.lsb': 'LSB (standard)',
   'settings.rtty.afskSideband.hint':
     'The sideband the rig runs AFSK on. LSB is the RTTY convention. On USB, Nexus puts the rig in its upper data mode (DATA-U / USB-D / DIGU) and swaps the tones itself, so mark stays high on the air and the decoder still copies — leave Reverse off.',
+  'settings.rtty.afskSideband.radio': "The radio's RTTY mode (Flex, Beta)",
+  'settings.rtty.afskSideband.radioHint':
+    "Nexus puts the Flex in its own RTTY mode and still sends the tones itself. It sets the radio's RTTY mark to your low tone and the shift to yours, so the dial reads the mark, and it does not key until the radio reports both. The radio's transmit filter must pass your tones: set its low and high cut around them. If the radio refuses the mode, Nexus uses LSB (DIGL) and says so. Not yet checked on a real Flex: try it into a dummy load first.",
   'settings.rtty.fskPort.label': 'FSK serial port',
   'settings.rtty.fskPort.placeholder': 'blank = use the CAT port',
   'settings.rtty.fskPort.hint':
