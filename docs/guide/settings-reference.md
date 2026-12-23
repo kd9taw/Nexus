@@ -36,8 +36,8 @@ press Space) to open the help for that setting, and again to close it. **Always
 show help**, a switch at the top of Settings on every tab, shows all of it at once,
 and Nexus remembers it. Some text never goes behind a ?: warnings about transmitting,
 anything that could harm the radio or lose data, what is sent to whom, where a
-password is kept, and why a control is off. For a logbook service or another program it
-shows once you open its line. The
+password is kept, and why a control is off. For a logbook service or a program on a
+line of its own it shows once you open that line. The
 search box also looks inside the help: a result marked "In the help" opens that
 help and takes you to it.
 
