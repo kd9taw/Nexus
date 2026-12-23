@@ -1,7 +1,7 @@
 //! End-to-end IR-HARQ proof through the FULL live RX path.
 //!
-//! A message is sent at a sub-threshold SNR where the initial transmission (RV0)
-//! mostly fails to decode on its own, then retransmitted as RV1. The receiver
+//! A message is sent with part of the initial transmission (RV0) silenced, so that
+//! it fails to decode on its own, then retransmitted as RV1. The receiver
 //! must: fail RV0 standalone, buffer it, detect the RV1 retransmission
 //! coherently (ft1_rv_detect, anchored on the stored RV0 timing), and
 //! joint-turbo-combine RV0+RV1 to recover the message — reporting rv=1.
@@ -76,24 +76,24 @@ fn harq_benefit_sweep() {
     }
 }
 
+/// The first send cannot be read on its own, on purpose: symbols 4 to 46 of it, the data between the
+/// first two sync groups, are silent. 88 of its 174 coded bits arrive, fewer than the 91 the message
+/// has, so what is read after the resend is the combine's work, however good the receiver of a single
+/// send becomes.
 #[test]
 fn harq_rv1_combines_after_rv0_fails() {
     let msg = "CQ W9XYZ EN37";
     let f0 = 1500.0;
     // RV0 (initial) and RV1 (first retransmission) waveforms via the production encoder.
-    let rv0_wave =
+    let mut rv0_wave =
         tempo_fast::gen_wave(&tempo_fast::encode_rv(msg, 0), tempo_fast::SAMPLE_RATE, f0);
     let rv1_wave =
         tempo_fast::gen_wave(&tempo_fast::encode_rv(msg, 1), tempo_fast::SAMPLE_RATE, f0);
+    let symbol = tempo_fast::SAMPLE_RATE / 28.0;
+    rv0_wave[(4.0 * symbol) as usize..(47.0 * symbol) as usize].fill(0.0);
 
-    // Aggregate over the live HARQ window: SNRs low enough that RV0 often fails
-    // standalone, but high enough that the coarse sync still acquires both frames
-    // (the live floor is acquisition-limited, ~ -14 dB). Counting over the window
-    // gives a robust positive sample of genuine RV0-fail -> RV0+RV1-combine events.
-    let snrs = [-11.0f32, -12.0, -13.0, -14.0];
-    // 45 seeds: RV0 alone now reads most of what 15 seeds used to leave to the combine, so the
-    // sample is larger to hold as many genuine combines as before.
-    let nseed = 45;
+    let snrs = [-10.0f32, -8.0, -6.0];
+    let nseed = 20;
 
     let mut n_harq_combine = 0; // RV0 failed alone, RV0+RV1 recovered it
     let mut n_rv0_alone = 0; // RV0 got through unaided (not a HARQ case)
@@ -107,8 +107,7 @@ fn harq_rv1_combines_after_rv0_fails() {
             let rx0 = channel::to_i16(&air.receive(&rv0_wave, ON_TIME_OFFSET, snr));
             let rx1 = channel::to_i16(&air.receive(&rv1_wave, ON_TIME_OFFSET, snr));
 
-            // Frame 0: RV0 (t = 0). When sub-threshold it fails standalone and is
-            // buffered for HARQ.
+            // Frame 0: RV0 (t = 0). It fails standalone and is buffered for HARQ.
             let d0 = tempo_fast::decode_frame(&rx0, 200, 2900, 3, "", "", 0, 0);
             if d0.iter().any(|d| d.message == msg) {
                 n_rv0_alone += 1;
@@ -130,9 +129,11 @@ fn harq_rv1_combines_after_rv0_fails() {
         "HARQ loopback over {} SNRs x {nseed} seeds: combines={n_harq_combine}  rv0-alone={n_rv0_alone}  rv1-tagged={n_rv1_clean}",
         snrs.len()
     );
-    // The live path must recover messages the initial transmission alone could not.
+    // The live path must recover messages the initial transmission alone could not. A whole combiner
+    // reads 28 or 29 of the 60; one that drops every second combine about 15, one that uses only half
+    // of the resend about 8.
     assert!(
-        n_harq_combine >= 4,
+        n_harq_combine >= 22,
         "live IR-HARQ must recover messages RV0 alone could not: combines={n_harq_combine} (rv0-alone={n_rv0_alone})"
     );
     // Combined decodes must self-report rv=1 (the C-ABI rv field carries it).

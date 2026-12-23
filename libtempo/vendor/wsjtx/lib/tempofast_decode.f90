@@ -770,9 +770,12 @@ contains
 
 ! ================================================================
 ! Step 2d.2: Fading path. Only for a candidate the decode above could not
-! read, so nothing it reads can be lost: find the frame again, each sync
-! group judged on its own strength, and decode with the phase followed
-! symbol by symbol. On a miss everything below goes on as before.
+! read: find the frame again, each sync group judged on its own strength,
+! and decode with the phase followed symbol by symbol. On a miss everything
+! below goes on as before. What is read here is subtracted too, with one
+! phase for the whole over, and that can cost a weak neighbour: on a full
+! fading band 16 of 2,696 lines read without this step were missed with it,
+! and 968 more were read.
 ! ================================================================
                if(nharderror.lt.0) then
                   call ft1_fading_sync(cd2,NDMAX,NFADE,df_fade,i0_fade,nfade_found)
@@ -858,6 +861,7 @@ contains
 
 ! turbo_decode_ft1 takes neither the mask nor the LLRs built below, so a second pass would repeat
 ! the first to the last bit. Once is enough: the time saved pays for the fading search above.
+! Depth 1 runs no AP pass, so it saves nothing there: a decode takes 8 to 19 % longer.
                   if(ap_tried) exit
                   ap_tried=.true.
 
