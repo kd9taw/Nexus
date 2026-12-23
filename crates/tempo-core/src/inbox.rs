@@ -1077,140 +1077,32 @@ mod tests {
         assert_eq!(inbox.take_owed_acks(), [("W9XYZ".to_string(), 'A')]);
     }
 
-    // Two others on ONE tone and in one period: of two overs in a slot only one is read.
-
     #[test]
-    fn on_one_tone_a_line_heard_with_its_call_is_read_although_the_other_has_not_finished() {
-        // Of the other's line a piece was lost. His own has the same letter and more pieces.
-        let other = line_to_me("N5ABC", "KEEP THAT NEW TOWER THERE", 'A');
-        let his = line_to_me("W9XYZ", "THE ANTENNA IS UP AND WORKING", 'A');
-        for silent in [4, 6, 20, 40] {
-            let mut inbox = Inbox::new("K2DEF");
-            for i in [0, 1, 3] {
-                inbox.observe(&[at(&other[i], 1500.0)], 100 + 2 * i as u64);
-            }
-            for (i, f) in his.iter().enumerate() {
-                inbox.observe(&[at(f, 1500.0)], 106 + silent + 2 * i as u64);
-            }
-            assert_eq!(
-                read(&inbox),
-                [("W9XYZ", "K2DEF", "THE ANTENNA IS UP AND WORKING")],
-                "{silent} slots after the other"
-            );
-            assert_eq!(inbox.take_owed_acks(), [("W9XYZ".to_string(), 'A')]);
-        }
-    }
-
-    #[test]
-    fn on_one_tone_a_line_that_could_be_the_others_is_read_when_it_comes_again() {
-        // The other's line is whole and answered. When his pause is over, a new line begins that
-        // could be his next: the call may be one station's and the pieces the other's.
-        let mut inbox = Inbox::new("K2DEF");
-        let other = line_to_me("N5ABC", "KEEP THAT NEW TOWER THERE", 'A');
-        let his = line_to_me("W9XYZ", "SELL THE OLD RADIO TODAY", 'B');
-        let hear = |inbox: &mut Inbox, frames: &[String], slot: u64| {
-            for (i, f) in frames.iter().enumerate() {
-                inbox.observe(&[at(f, 1500.0)], slot + 2 * i as u64);
-            }
-        };
-        hear(&mut inbox, &other, 100);
-        let first = ("N5ABC", "K2DEF", "KEEP THAT NEW TOWER THERE");
-        assert_eq!(read(&inbox), [first]);
-        assert_eq!(inbox.take_owed_acks().len(), 1);
-        hear(&mut inbox, &his, 112);
-        assert_eq!(read(&inbox), [first]);
-        assert!(inbox.take_owed_acks().is_empty());
-        hear(&mut inbox, &his, 124);
-        let second = ("W9XYZ", "K2DEF", "SELL THE OLD RADIO TODAY");
-        assert_eq!(read(&inbox), [first, second]);
-        assert_eq!(inbox.take_owed_acks(), [("W9XYZ".to_string(), 'B')]);
-    }
-
-    #[test]
-    fn a_line_heard_without_its_call_is_not_his_whose_own_words_were_others() {
-        // W9XYZ's second line is whole. The other one's second line comes with its call lost.
-        let mut inbox = Inbox::new("K2DEF");
-        let his = line_to_me("W9XYZ", "SELL THE OLD RADIO TODAY", 'B');
-        let other = line_to_me("N5ABC", "NO THANKS", 'B');
-        for (i, f) in his.iter().enumerate() {
-            inbox.observe(&[at(f, 1500.0)], 100 + 2 * i as u64);
-        }
-        assert_eq!(inbox.take_owed_acks().len(), 1);
-        for (i, f) in other.iter().enumerate().skip(1) {
-            inbox.observe(&[at(f, 1500.0)], 120 + 2 * i as u64);
-        }
-        let first = ("W9XYZ", "K2DEF", "SELL THE OLD RADIO TODAY");
-        let nobodys = ("?", "*", "NO THANKS");
-        assert_eq!(read(&inbox), [first, nobodys]);
-        assert!(inbox.take_owed_acks().is_empty());
-        // He repeats it, and now his call is heard.
-        for (i, f) in other.iter().enumerate() {
-            inbox.observe(&[at(f, 1500.0)], 130 + 2 * i as u64);
-        }
-        let named = ("N5ABC", "K2DEF", "NO THANKS");
-        assert_eq!(read(&inbox), [first, nobodys, named]);
-        assert_eq!(inbox.take_owed_acks(), [("N5ABC".to_string(), 'B')]);
-    }
-
-    #[test]
-    fn on_one_tone_a_line_known_to_be_the_others_never_becomes_his() {
-        // N5ABC's line is whole, but our "got it" was lost and it goes on repeating it. W9XYZ
-        // calls in the same slots, and twice his call is read and then the other's pieces.
-        let mut inbox = Inbox::new("K2DEF");
-        let other = line_to_me("N5ABC", "KEEP THAT NEW TOWER THERE", 'A');
-        for (i, f) in other.iter().enumerate() {
-            inbox.observe(&[at(f, 1500.0)], 100 + 2 * i as u64);
-        }
-        inbox.take_owed_acks();
-        for start in [112, 124] {
-            inbox.observe(&[at("K2DEF W9XYZ EN37", 1500.0)], start);
-            for (i, f) in other.iter().enumerate().skip(1) {
-                inbox.observe(&[at(f, 1500.0)], start + 2 * i as u64);
-            }
-        }
-        assert!(read(&inbox).iter().all(|m| m.0 != "W9XYZ"));
-        assert!(inbox.take_owed_acks().iter().all(|a| a.0 != "W9XYZ"));
-    }
-
-    #[test]
-    fn on_one_tone_the_others_pieces_after_his_call_are_not_his() {
-        // Both have been heard, each with a line of his own. Then they send in the same slots,
-        // twice, and in each slot either one is read: every way that can go.
-        let earlier = [
-            line_to_me("W9XYZ", "GOOD MORNING", 'A'),
-            line_to_me("N5ABC", "HELLO ALL OF YOU", 'A'),
-        ];
-        let now = [
-            line_to_me("W9XYZ", "SELL THE OLD RADIO TODAY", 'B'),
-            line_to_me("N5ABC", "KEEP THAT NEW TOWER THERE", 'B'),
-        ];
-        let texts = ["SELL THE OLD RADIO TODAY", "KEEP THAT NEW TOWER THERE"];
-        for picked in 0..1u32 << 8 {
-            let who = |i: usize| (picked >> i & 1) as usize;
-            // Left out is what no receiver can tell: the same piece after the wrong call twice.
-            if (1..4).any(|i| who(i) == who(i + 4) && who(i) != who(0) && who(i) != who(4)) {
-                continue;
-            }
-            let mut inbox = Inbox::new("K2DEF");
-            let mut slot = 100;
-            for f in earlier.iter().flatten() {
-                inbox.observe(&[at(f, 1500.0)], slot);
-                slot += 2;
-            }
-            assert_eq!(inbox.take_owed_acks().len(), 2);
-            slot += 4;
-            for i in 0..8 {
-                inbox.observe(&[at(&now[who(i)][i % 4], 1500.0)], slot);
-                slot += if i == 3 { 6 } else { 2 };
-            }
-            for (from, _, text) in read(&inbox).into_iter().skip(2) {
-                let whose = ["W9XYZ", "N5ABC"][usize::from(text == texts[1])];
-                assert!(texts.contains(&text), "{picked:08b}: {text}");
-                assert!(
-                    from == whose || from == "?",
-                    "{picked:08b}: {text} from {from}"
-                );
-            }
+    fn a_cq_from_another_station_on_his_tone_delays_no_line_into_his_chat() {
+        // N5ABC calls CQ once on W9XYZ's tone and in his period, and writes to nobody. Whatever is
+        // lost of W9XYZ's first sending, his chat shows what it shows without the CQ.
+        let frames = line_to_me("W9XYZ", "SELL THE OLD RADIO TODAY", 'A');
+        for lost in [None, Some(0), Some(1), Some(2)] {
+            let chat = |cq: bool| {
+                let mut inbox = Inbox::new("K2DEF");
+                inbox.observe(&[at("K2DEF W9XYZ RR73", 1500.0)], 100);
+                if cq {
+                    inbox.observe(&[at("CQ N5ABC EM12", 1500.0)], 104);
+                }
+                [108, 126].map(|start| {
+                    for (i, f) in frames.iter().enumerate() {
+                        if start != 108 || lost != Some(i) {
+                            inbox.observe(&[at(f, 1500.0)], start + 2 * i as u64);
+                        }
+                    }
+                    let his = |m: &&(&str, &str, &str)| m.0 == "W9XYZ" && m.1 == "K2DEF";
+                    let lines = read(&inbox).iter().filter(his).count();
+                    (lines, inbox.take_owed_acks().len())
+                })
+            };
+            let first = usize::from(lost.is_none());
+            assert_eq!(chat(true), [(first, first), (1, 1)], "lost: {lost:?}");
+            assert_eq!(chat(true), chat(false), "lost: {lost:?}");
         }
     }
 }

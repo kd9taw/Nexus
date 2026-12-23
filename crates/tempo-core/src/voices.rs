@@ -6,16 +6,12 @@
 //! period, for the whole of a line. A [`Voice`] is one sender at one place, with the lines he has
 //! begun; a piece goes to the voice at its own place.
 //!
-//! Four rules:
+//! Three rules:
 //! - **A line's addressee is settled when the line begins**, by the frame that announced it
 //!   (`TO FROM GRID`, sent before the pieces). A "got it" or a CQ sent in between, by the same
 //!   station or another, does not change it.
 //! - **Never mix.** When two senders are so near each other that a piece could be either's, it is
 //!   kept on its own and joined to nothing. The sender hears no "got it" and repeats the line.
-//! - **Two on one tone and period: in step with an announcement, or not at all.** Of two overs in
-//!   one slot only one is read, so a station's call can be followed by the other's pieces. When
-//!   the other one could have begun in that very slot ([`Voice::could_begin_with`]), a piece
-//!   counts only once it has come in step with the same station's call twice.
 //! - **Nobody else about: the last station that gave its call.** A piece at a place where nobody
 //!   was heard is that station's (it moved its tone or its period) only while no other station
 //!   has been heard for [`RECENT`] slots.
@@ -164,19 +160,6 @@ enum Fit {
     No,
 }
 
-/// What a sender's lines say of a piece, the strongest last.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum Known {
-    /// He sent nothing under its letter.
-    Nothing,
-    /// He sent something else under its letter.
-    Differs,
-    /// It fills a gap in one of them.
-    Gap,
-    /// It is in one of them.
-    Same,
-}
-
 /// One sender at one place.
 #[derive(Debug, Clone)]
 struct Voice {
@@ -194,11 +177,6 @@ struct Voice {
     whole: Vec<Line>,
     /// Nameless, and one of two pieces in one slot at one place: certainly not the only sender.
     beside_another: bool,
-    /// The letter of his last piece.
-    letter: Option<char>,
-    /// Pieces that came in step with his announcement when another could have sent them, each with
-    /// the start of that burst.
-    once: Vec<(Piece, u64)>,
 }
 
 impl Voice {
@@ -213,8 +191,6 @@ impl Voice {
             lines: Vec::new(),
             whole: Vec::new(),
             beside_another: false,
-            letter: None,
-            once: Vec::new(),
         }
     }
 
@@ -298,66 +274,10 @@ impl Voice {
         }
     }
 
-    /// The start of his burst, when its announcement was heard and this piece is exactly the next
-    /// of it, those not heard counted.
-    fn in_step(&self, piece: &Piece, slot: u64) -> Option<u64> {
-        let burst = self.burst.as_ref().filter(|b| b.to.is_some())?;
-        let sent = match burst.line {
-            None => 0,
-            Some((id, tot, seq)) if (id, tot) == (piece.id, piece.tot) => seq,
-            Some(_) => return None,
-        };
-        let next = piece.seq > sent && slot == burst.at + 2 * (piece.seq - sent) as u64;
-        next.then_some(burst.start)
-    }
-
-    /// What his lines of the last [`RECENT`] slots say of a piece.
-    fn knows(&self, piece: &Piece, slot: u64) -> Known {
-        let lines = self.lines.iter().filter(|l| !l.shut).chain(&self.whole);
-        let of_letter = lines.filter(|l| l.id == piece.id && slot.saturating_sub(l.last) <= RECENT);
-        let said = |l: &Line| match l.parts.get(&piece.seq) {
-            _ if l.tot != piece.tot => Known::Differs,
-            None => Known::Gap,
-            Some((p, _)) if *p == piece.payload => Known::Same,
-            Some(_) => Known::Differs,
-        };
-        of_letter.map(said).max().unwrap_or(Known::Nothing)
-    }
-
-    /// He could have begun a burst with this piece in slot `start`, in which another station
-    /// called: his own call was not heard then.
-    fn could_begin_with(&self, piece: &Piece, start: u64, slot: u64) -> bool {
-        if self.from.is_none() {
-            return self.beside_another;
-        }
-        let known = self.knows(piece, slot);
-        if known == Known::Differs {
-            return false;
-        }
-        let Some(burst) = &self.burst else {
-            return true;
-        };
-        // The slots he had been silent for, by what was heard of his last burst.
-        let left = burst.line.map_or(0, |(_, tot, seq)| tot - seq);
-        let silent = start.saturating_sub(burst.at + 2 * left as u64);
-        match known {
-            Known::Same => return true,
-            Known::Gap => return silent > 2,
-            _ => {}
-        }
-        // His next line may come at any time. Two who sent at once repeat at once, just when the
-        // pause is over; later it takes a line he still has to repeat.
-        let next = |l: char| piece.id as u8 == if l == 'Z' { b'A' } else { l as u8 + 1 };
-        self.letter.is_none_or(next)
-            || silent == REPEAT_GAP
-            || silent > REPEAT_GAP && self.unfinished()
-    }
-
     /// Take a piece; the line, once it is whole. `guess` is whom he was last known to be writing
     /// to, for a line whose announcement was not heard.
     fn take(&mut self, piece: &Piece, heard: Heard, guess: Option<&str>) -> Option<Whole> {
         let slot = heard.slot;
-        self.letter = Some(piece.id);
         let goes_on = self.fit(piece, slot) == Fit::Due;
         match &mut self.burst {
             Some(b) if goes_on => b.at = slot,
@@ -509,12 +429,6 @@ impl Voices {
                     self.add(unknown)
                 }
             },
-            Err(Unsure::Perhaps(i, start)) => {
-                if !self.heard_twice(i, piece, start, heard) {
-                    return self.keep_apart(piece, heard);
-                }
-                i
-            }
             Err(unsure) => {
                 if unsure == Unsure::Another {
                     // What comes next at this place may be the other one's as well.
@@ -595,40 +509,6 @@ impl Voices {
                 .filter(|&i| self.voices[i].fit(piece, heard.slot) == want)
                 .collect()
         };
-        // Another station was heard here not long ago.
-        let other = |&i: &usize| {
-            let v = &self.voices[i];
-            (v.from.is_some() || v.beside_another) && self.recent(i, heard.slot)
-        };
-        let near = |i: &usize| self.voices[*i].is_at(heard) && off(i) < nearest + CLEAR_HZ;
-        let about: Vec<usize> = (0..self.voices.len()).filter(near).filter(other).collect();
-        if about.len() > 1 {
-            let in_step = |&i: &usize| Some((i, self.voices[i].in_step(piece, heard.slot)?));
-            let begun: Vec<(usize, u64)> = here.iter().filter_map(in_step).collect();
-            let [(i, start)] = begun[..] else {
-                return Err(Unsure::Which);
-            };
-            if self.rival_beside(i, heard, beside) {
-                return Err(Unsure::Another);
-            }
-            let me = &self.voices[i];
-            let skips = |l: char| (piece.id as u8 + 26 - l as u8) % 26 > 1;
-            let doubt = me.knows(piece, heard.slot) == Known::Differs
-                || me.letter.is_some_and(skips)
-                || here.iter().any(|&j| {
-                    let v = &self.voices[j];
-                    j != i
-                        && v.fit(piece, heard.slot) != Fit::No
-                        && self.recent(j, heard.slot)
-                        && v.could_begin_with(piece, start, heard.slot)
-                });
-            return if doubt {
-                Err(Unsure::Perhaps(i, start))
-            } else {
-                Ok(Some(i))
-            };
-        }
-
         let due = with(Fit::Due);
         let mut possible = with(Fit::Possible);
         // A nameless voice at a station's own place is most likely that station, its call missed.
@@ -648,54 +528,21 @@ impl Voices {
             },
             _ => return Err(Unsure::Which),
         };
-        if self.rival_beside(i, heard, beside) {
-            return Err(Unsure::Another);
-        }
-        // What contradicts his own line is another's, unless he has just called. (A program that
-        // restarts begins at letter A again.)
-        let me = &self.voices[i];
-        let differs = piece.id != 'A' && me.knows(piece, heard.slot) == Known::Differs;
-        if differs && me.in_step(piece, heard.slot).is_none() {
-            return Err(Unsure::Which);
-        }
-        Ok(Some(i))
-    }
-
-    /// Another piece in this slot is as near to voice `i`, and is not clearly anybody else's.
-    fn rival_beside(&self, i: usize, heard: Heard, beside: &[Beside]) -> bool {
-        let off = (self.voices[i].freq - heard.freq).abs();
+        // Another piece in this slot is as near to him, and is not clearly anybody else's.
         let his = |o: &Beside| {
             let could = |p| self.voices[i].fit(p, heard.slot) != Fit::No;
             o.from.is_none() && o.piece.as_ref().is_none_or(could)
         };
-        beside.iter().filter(|o| his(o)).any(|o| {
+        let rival = beside.iter().filter(|o| his(o)).any(|o| {
             let to = |v: &Voice| (o.freq - v.freq).abs();
             let far = to(&self.voices[i]);
             let elsewhere = |v: &Voice| v.slot % 2 == heard.slot % 2 && to(v) + CLEAR_HZ <= far;
-            far < off + CLEAR_HZ && !self.voices.iter().any(elsewhere)
-        })
-    }
-
-    /// A piece in step with voice `i`, whose burst began in slot `start`, that another could have
-    /// sent. Whether it had come so before, in another burst of his and in none of anybody else's.
-    fn heard_twice(&mut self, i: usize, piece: &Piece, start: u64, heard: Heard) -> bool {
-        let others = |(j, v): (usize, &Voice)| {
-            let once = v.once.iter().any(|(p, _)| p == piece);
-            j != i && v.is_at(heard) && (once || v.knows(piece, heard.slot) == Known::Same)
-        };
-        let elsewhere = self.voices.iter().enumerate().any(others);
-        let v = &mut self.voices[i];
-        v.once
-            .retain(|(_, at)| heard.slot.saturating_sub(*at) <= RECENT);
-        if !elsewhere && v.once.iter().any(|(p, at)| p == piece && *at != start) {
-            return true;
+            far < off(&i) + CLEAR_HZ && !self.voices.iter().any(elsewhere)
+        });
+        if rival {
+            return Err(Unsure::Another);
         }
-        v.once.push((piece.clone(), start));
-        if let Some(b) = &mut v.burst {
-            b.at = heard.slot;
-            b.line = Some((piece.id, piece.tot, piece.seq));
-        }
-        false
+        Ok(Some(i))
     }
 
     /// Nobody was heard at this place: the station that last gave its call, if it is alone and
@@ -818,9 +665,6 @@ impl Voices {
 enum Unsure {
     /// Both were heard before.
     Which,
-    /// In step with this voice's burst, which began in this slot; but another heard before could
-    /// have begun with him.
-    Perhaps(usize, u64),
     /// One was not: there are two pieces here in one slot, and one sender.
     Another,
 }
