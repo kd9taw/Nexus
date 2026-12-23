@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 //
 // The question at the start when the log's folder is gone, through the station's answers.
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { LogFolderQuestion } from '../api'
 
@@ -52,7 +52,8 @@ describe('the question at the start when the log is gone', () => {
       'Choose another folder…',
       'Start a new log…',
     ])
-    expect(document.activeElement?.textContent).toBe('Try again')
+    // The focus comes just after the heading is drawn.
+    await waitFor(() => expect(document.activeElement?.textContent).toBe('Try again'))
   })
 
   it('Try again: still gone says so and stays, and there again starts Nexus', async () => {
