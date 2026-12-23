@@ -5,6 +5,7 @@
 // hint says plainly what it lets in. Search and the section's deep link reach it.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { saveAll } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import { openService } from './serviceLine.testkit'
 import type { FeaturesApi } from '../useFeatures'
@@ -115,10 +116,7 @@ describe('Accept requests from other computers', () => {
     expect(hint).toMatch(/turn TX on/)
     fireEvent.click(accept)
     expect(accept.getAttribute('aria-checked')).toBe('true')
-    const save = (await screen.findAllByRole('button', { name: EN['settings.panel.save'] })).find(
-      (b) => (b as HTMLButtonElement).type === 'submit',
-    )!
-    fireEvent.click(save)
+    await saveAll()
     await waitFor(() => expect(api.get('setSettings')).toHaveBeenCalled())
     expect(saved()?.wsjtxUdpAcceptOtherComputers).toBe(true)
   })

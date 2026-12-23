@@ -146,17 +146,9 @@ function typeInto(input: HTMLInputElement, text: string) {
 /** Select-all and delete: one change, to nothing. */
 const clear = (input: HTMLInputElement) => fireEvent.change(input, { target: { value: '' } })
 
-/** Enter in the box, as a browser handles it: implicit submission clicks the form's DEFAULT button
- *  (its first submit button in tree order) and focus never leaves the box. jsdom performs no
- *  implicit submission of its own, so this does its two steps, and checks the default button is the
- *  panel's Save. Returns what the Save sent. */
+/** Enter in the box: saves it, and focus never leaves it. Returns what was saved. */
 async function pressEnter(input: HTMLInputElement): Promise<Settings> {
   expect(fireEvent.keyDown(input, { key: 'Enter', code: 'Enter' }), 'nothing cancels the Enter').toBe(true)
-  const byDefault = [...input.form!.elements].find(
-    (el): el is HTMLButtonElement => el instanceof HTMLButtonElement && el.type === 'submit',
-  )
-  expect(byDefault?.textContent, 'the form’s default button is its Save').toBe('Save')
-  fireEvent.click(byDefault!)
   expect(document.activeElement, 'the box was never left').toBe(input)
   await waitFor(() => expect(api.get('setSettings')).toHaveBeenCalled())
   const calls = api.get('setSettings').mock.calls

@@ -18,6 +18,7 @@
 // so it cannot be satisfied by adding a name to it.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { saveAll, saveSomethingElse } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import { openService } from './serviceLine.testkit'
 import type { FeaturesApi } from '../useFeatures'
@@ -171,12 +172,9 @@ async function editTheSecondRadio() {
   expect(await screen.findByText(/Editing IC-7300/)).toBeTruthy()
 }
 
-/** The footer Save (`type="submit"`) — other sections carry their own "Save …" buttons. */
-function clickSave() {
-  const save = screen
-    .getAllByRole('button', { name: 'Save' })
-    .find((b) => (b as HTMLButtonElement).type === 'submit')!
-  fireEvent.click(save)
+/** Everything on the page saved. */
+async function clickSave() {
+  await saveAll()
 }
 
 describe('a station-wide setting survives Save while a non-active radio is being edited (#173)', () => {
@@ -190,7 +188,7 @@ describe('a station-wide setting survives Save while a non-active radio is being
     fireEvent.click(screen.getByRole('tab', { name: 'Services' }))
     await openService('QRZ')
     fireEvent.click(await screen.findByRole('switch', { name: /Auto-upload QSOs to QRZ/ }))
-    clickSave()
+    await clickSave()
 
     await waitFor(() => expect(api.get('setSettings')).toHaveBeenCalled())
     const payload = lastCall('setSettings')![0] as Record<string, unknown>
@@ -207,7 +205,7 @@ describe('a station-wide setting survives Save while a non-active radio is being
     fireEvent.click(screen.getByRole('tab', { name: 'Services' }))
     await openService('QRZ')
     fireEvent.click(await screen.findByRole('switch', { name: /Auto-upload QSOs to QRZ/ }))
-    clickSave()
+    await clickSave()
 
     await waitFor(() => expect(api.get('setSettings')).toHaveBeenCalled())
     const payload = lastCall('setSettings')![0] as Record<string, unknown>
@@ -224,7 +222,7 @@ describe('a station-wide setting survives Save while a non-active radio is being
     fireEvent.click(screen.getByRole('tab', { name: 'Services' }))
     await openService('QRZ')
     fireEvent.click(await screen.findByRole('switch', { name: /Auto-upload QSOs to QRZ/ }))
-    clickSave()
+    await clickSave()
 
     await waitFor(() => expect(api.get('updateRadioProfile')).toHaveBeenCalled())
     const [id, patch] = lastCall('updateRadioProfile')! as [
@@ -250,7 +248,7 @@ describe('a station-wide setting survives Save while a non-active radio is being
     })
     renderPanel()
     await editTheSecondRadio()
-    clickSave()
+    await saveSomethingElse()
 
     await waitFor(() => expect(order).toEqual(['setSettings', 'updateRadioProfile']))
   })

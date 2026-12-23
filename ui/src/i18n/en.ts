@@ -902,6 +902,44 @@ export const EN = {
   // The help behind the ? (components/SettingsHelp.tsx) and the service lines (components/ServiceLine.tsx).
   'settings.help.word': 'Help',
   'settings.help.for': 'Help: {{name}}',
+  'settings.saving.group.radio': "Radio connection",
+  'settings.saving.group.sound': "Sound devices",
+  'settings.saving.group.rotator': "Rotator",
+  'settings.saving.group.amplifier': "Amplifier",
+  'settings.saving.group.programs': "Other programs",
+  'settings.saving.group.js8Api': "JS8 API",
+  'settings.saving.group.club': "Club Sync",
+  'settings.saving.ampPort': "Amplifier port or address",
+  'settings.saving.maxPowerPhone': "Max power, Phone",
+  'settings.saving.maxPowerCw': "Max power, CW",
+  'settings.saving.maxPowerDigital': "Max power, Digital",
+  'settings.saving.how': "Switches and lists are saved at once. A box is saved when you press Enter or leave it.",
+  'settings.saving.notApplied': "Not applied yet:",
+  'settings.saving.nothingSent': "Nothing has been sent to the radio.",
+  'settings.saving.oldInUse': "Nexus still uses the old values.",
+  'settings.saving.change': "{{name}} {{from}} → {{to}}",
+  'settings.saving.applyTest': "Apply and test",
+  'settings.saving.apply': "Apply",
+  'settings.saving.discard': "Discard",
+  'settings.saving.saved': "Saved: {{name}}",
+  'settings.saving.savedAs': "Saved: {{name}} is now {{value}}.",
+  'settings.saving.undo': "Undo",
+  'settings.saving.on': "On",
+  'settings.saving.off': "Off",
+  'settings.saving.none': "none",
+  'settings.saving.notSet': "Not set up yet",
+  'settings.saving.refused': "Not saved: {{names}}.",
+  'settings.saving.retry': "Try again",
+  'settings.saving.putBack': "Put back",
+  'settings.saving.safetyWaits': "Transmit safety, not saved yet: {{names}}. Use the Save beside it.",
+  'settings.saving.notSavedYet': "Not saved yet. Nexus still uses {{value}}.",
+  'settings.saving.saveValue': "Save {{value}}",
+  'settings.saving.keepValue': "Keep {{value}}",
+  'settings.saving.changeIt': "Change",
+  'settings.saving.done': "Done",
+  'settings.saving.changeFor': "Change: {{name}}",
+  'settings.saving.doneFor': "Done: {{name}}",
+  'settings.saving.notSent': "Not sent, because it was still waiting: {{names}}. Nexus keeps the old values.",
   'settings.help.about': 'About this',
   'settings.help.always.label': 'Always show help',
   'settings.help.always.title': 'Shows every help text on every Settings page. Off, each one is behind its ? button. Warnings are always shown.',
@@ -7119,7 +7157,7 @@ export const EN = {
   'settings.fdClub.discover.busy': 'Listening…',
   'settings.fdClub.discover.empty': 'Nothing heard in {{secs}} s. Check that the host has Host a club event on, that both laptops are on the same network (some Wi-Fi keeps laptops apart), and, on Windows, that this laptop\'s firewall lets Nexus hear the host: press Allow Nexus through Windows Firewall, above. Or type the address the host shows after “Positions join at” into Join event at.',
   'settings.fdClub.discover.pick.label': 'Join {{event}} — {{host}}',
-  'settings.fdClub.discover.pick.title': 'Join the event at {{host}} now. This saves only the join address; other changes here still need Save.',
+  'settings.fdClub.discover.pick.title': 'Join the event at {{host}} now. This saves only the join address.',
   // ---- Connect on the TV (the read-only LAN page). The toggle IS the LAN opt-in,
   // so the copy has to name what it exposes and to whom — its threat model is not the
   // Field Day scoreboard's, which is defensible partly because a contest log is
@@ -8630,7 +8668,6 @@ export const EN = {
   'settings.licenses.unavailable':
     'This build does not carry the license texts. An installed Nexus has them in resources/ui/THIRD-PARTY.txt and resources/rust/THIRD-PARTY.txt.',
   'settings.panel.tabs.aria': 'Settings sections',
-  'settings.panel.save': 'Save',
   'settings.panel.saving': 'Saving…',
   'settings.panel.saved': 'Saved',
 
@@ -8718,7 +8755,7 @@ export const EN = {
   // The device NAME is the OS's, and it is never translated — only the note after it is.
   'settings.audio.device.notInList': '{{device}} — saved, not in the list',
   'settings.audio.device.useInstead': 'Use {{device}} instead',
-  'settings.audio.device.useInsteadHint': 'The saved device is not in the list, and this one differs from it only by the number Windows puts in front or by its spacing. Nexus never switches audio devices by itself: press to pick it, then Save.',
+  'settings.audio.device.useInsteadHint': 'The saved device is not in the list, and this one differs from it only by the number Windows puts in front or by its spacing. Nexus never switches audio devices by itself: press to pick it, then Apply.',
 
   'settings.betaUpdates.failed': 'Could not change the update channel',
   'settings.satellites.vfoMap.failed': 'Could not confirm the VFO mapping',
@@ -8767,7 +8804,7 @@ export const EN = {
     'Applied {{device}} on {{port}} — now pick your Rig Model, then Save',
   'settings.detect.applied.identifying':
     'Applied {{device}} on {{port}} — identifying via Auto-test…',
-  'settings.detect.applied.review': 'Applied {{device}} on {{port}} — review + Save settings',
+  'settings.detect.applied.review': 'Applied {{device}} on {{port}}: check it, then press Apply and test',
   // ⚠️ The port numbers (5002, 60001) are what the operator types into SmartSDR CAT and into
   // Network Address. They are dial settings, not prose, and stay exactly as written.
   'settings.detect.flex.applied':
@@ -8882,7 +8919,7 @@ export const EN = {
   'settings.radios.anotherRadio': 'another radio',
   'settings.radios.selectedRadio': 'the selected radio',
   'settings.radios.editingNote':
-    "<b>Editing {{name}}</b> — not your operating radio. <b>Save</b> writes only this radio's CAT / audio config; your active radio and station-wide settings are untouched.",
+    "<b>Editing {{name}}</b> — not your operating radio. What you change here goes only to this radio's CAT / audio config; your active radio and station-wide settings are untouched.",
   'settings.radios.name.placeholder': 'Radio name',
   'settings.radios.name.aria': 'Name of this radio',
   'settings.radios.active.badge': 'Active',
@@ -9146,7 +9183,7 @@ export const EN = {
   },
   'settings.rigControl.tci.find.unknownProgram':
     'Nexus does not know this program yet, so it treats it as a plain TCI server.',
-  'settings.rigControl.tci.find.portSet': 'TCI port is now {{port}}: Save to keep it.',
+  'settings.rigControl.tci.find.portSet': 'TCI port is now {{port}}: press Apply and test to use it.',
   'settings.rigControl.tci.find.nexus': "Port {{port}} is Nexus's own TCI server, not an SDR program.",
   'settings.rigControl.tci.find.notTci': 'Something answered on port {{port}}, but it is not a TCI server.',
   'settings.rigControl.tci.find.noReady': 'Port {{port}} answered but did not finish the TCI handshake.',
@@ -9308,14 +9345,14 @@ export const EN = {
     "Set the radio's DATA MOD input to USB (SET ▸ Connectors ▸ MOD Input ▸ DATA MOD), or beacons go out silent. With this on, APRS puts this radio in FM-D (FM with DATA on) instead of plain FM; repeater voice stays plain FM. Off, APRS uses plain FM, as it always has.",
   'settings.rigControl.civAddr.label': "CI-V address",
   'settings.rigControl.civAddr.hint':
-    "Only if you changed the CI-V Address in the radio's menu (on an Icom: SET ▸ Connectors ▸ CI-V ▸ CI-V Address). Type the same address here, in hex as the radio shows it, such as 94 or 0x94. Leave blank for the model's default, which is right for almost every radio. Used by Native CI-V and by Hamlib. Save to apply.",
+    "Only if you changed the CI-V Address in the radio's menu (on an Icom: SET ▸ Connectors ▸ CI-V ▸ CI-V Address). Type the same address here, in hex as the radio shows it, such as 94 or 0x94. Leave blank for the model's default, which is right for almost every radio. Used by Native CI-V and by Hamlib.",
   'settings.rigControl.icomNative.label': 'Native Icom CI-V (early access)',
   'settings.rigControl.icomNative.hint':
-    'Nexus drives this Icom\'s CI-V directly instead of launching rigctld — unlocking the rig\'s real spectrum scope in the waterfall ("CI-V RF") and instant dial tracking. The scope needs <b>115200 baud, set the same on BOTH the radio and Nexus</b>: (1) on the rig, Menu ▸ SET ▸ Connectors ▸ CI-V ▸ "CI-V USB Baud Rate" = <b>115200</b>; (2) on the rig, same menu, "CI-V USB Port" = "Unlink from [REMOTE]"; (3) the <b>Baud</b> field above = <b>115200</b> to match. Below that the rig refuses to stream the scope (CAT still works; the panadapter just stays off). Save to apply; turn off any time to return to the classic Hamlib path.',
+    'Nexus drives this Icom\'s CI-V directly instead of launching rigctld — unlocking the rig\'s real spectrum scope in the waterfall ("CI-V RF") and instant dial tracking. The scope needs <b>115200 baud, set the same on BOTH the radio and Nexus</b>: (1) on the rig, Menu ▸ SET ▸ Connectors ▸ CI-V ▸ "CI-V USB Baud Rate" = <b>115200</b>; (2) on the rig, same menu, "CI-V USB Port" = "Unlink from [REMOTE]"; (3) the <b>Baud</b> field above = <b>115200</b> to match. Below that the rig refuses to stream the scope (CAT still works; the panadapter just stays off). Turn off any time to return to the classic Hamlib path.',
   "settings.rigControl.waterfallSource.label": "Waterfall source",
   "settings.rigControl.waterfallSource.radio": "Radio's scope",
   "settings.rigControl.waterfallSource.audio": "Audio (sound card)",
-  "settings.rigControl.waterfallSource.hint": "Which waterfall this radio draws. Radio's scope is the radio's own spectrum scope, as before. Audio is the sound card's waterfall, as on the Hamlib path: finer close to the dial than a radio scope at a wide span. With Audio the radio stops sending its scope, and native CI-V stays connected for CAT. Save to apply.",
+  "settings.rigControl.waterfallSource.hint": "Which waterfall this radio draws. Radio's scope is the radio's own spectrum scope, as before. Audio is the sound card's waterfall, as on the Hamlib path: finer close to the dial than a radio scope at a wide span. With Audio the radio stops sending its scope, and native CI-V stays connected for CAT.",
   "settings.rigControl.waterfallSource.needsNative": "Needs the native CI-V connection above: through Hamlib the waterfall is already the audio one.",
   'settings.rigControl.flexPan.label': 'Flex native panadapter (Beta)',
   'settings.rigControl.flexPan.hint':
@@ -9331,10 +9368,10 @@ export const EN = {
     "Draws the radio's own band scope instead of the sound card's 5 kHz slice. Needs <b>SCU-LAN10 enabled in the radio's EX menu</b>, and a build that carries FTDI's LibFT4222 — which is not bundled, because it is closed source and Nexus is GPL-3.0-only. If either is missing the app says which, rather than leaving the panel empty.",
   'settings.rigControl.flexAudio.label': 'Flex native DAX audio (Beta)',
   'settings.rigControl.flexAudio.hint':
-    'Carry this FlexRadio\'s audio over the network (VITA-49 DAX) instead of the "DAX Audio RX" / "DAX TX" sound devices, which are <b>invisible under Remote Desktop</b>. <b>Needs Flex native client (Beta) on.</b> With SmartSDR CAT this does nothing: audio stays on the sound devices, and the setting is kept for the client. On the client, the decoders read receive audio straight from the radio, and <b>digital modes</b> and the Remote stream\'s voice transmit over DAX. Phone at the shack keeps the radio\'s own mic, so the voice keyer can\'t play there. Turning this off or disconnecting puts your own DAX setting back, and Nexus never changes it while SmartSDR\'s DAX is connected. <b>Beta, unverified on hardware:</b> if decodes or transmit stop, turn it back off. Save to apply.',
+    'Carry this FlexRadio\'s audio over the network (VITA-49 DAX) instead of the "DAX Audio RX" / "DAX TX" sound devices, which are <b>invisible under Remote Desktop</b>. <b>Needs Flex native client (Beta) on.</b> With SmartSDR CAT this does nothing: audio stays on the sound devices, and the setting is kept for the client. On the client, the decoders read receive audio straight from the radio, and <b>digital modes</b> and the Remote stream\'s voice transmit over DAX. Phone at the shack keeps the radio\'s own mic, so the voice keyer can\'t play there. Turning this off or disconnecting puts your own DAX setting back, and Nexus never changes it while SmartSDR\'s DAX is connected. <b>Beta, unverified on hardware:</b> if decodes or transmit stop, turn it back off.',
   'settings.rigControl.flexClient.label': 'Flex native client (Beta)',
   'settings.rigControl.flexClient.hint':
-    "Nexus connects to the radio itself, at the <b>Flex radio IP</b>, as one of its SmartSDR clients, and runs CAT and PTT on a slice of its own. Beta and <b>unverified on hardware</b>: try transmit into a dummy load first. If Nexus cannot connect, it falls back to SmartSDR CAT. Save to apply.",
+    "Nexus connects to the radio itself, at the <b>Flex radio IP</b>, as one of its SmartSDR clients, and runs CAT and PTT on a slice of its own. Beta and <b>unverified on hardware</b>: try transmit into a dummy load first. If Nexus cannot connect, it falls back to SmartSDR CAT.",
   // Under a Flex switch shown disabled because the radio is not on the network connection.
   'settings.rigControl.flexNeedsNetwork': 'Needs Connection: Network.',
   // Under the Flex native client, DAX audio and CW/Tune/ATU switches on a Flex whose Connection is
@@ -9343,7 +9380,7 @@ export const EN = {
   'settings.rigControl.flexUnbenched.label':
     'Let Nexus send CW, Tune and ATU through the native Flex client (not yet bench-tested)',
   'settings.rigControl.flexUnbenched.hint':
-    '<b>Not yet checked on a real Flex:</b> try CW, Tune and the ATU into a dummy load first. Off by default. Save to apply; Nexus reconnects to the radio.',
+    '<b>Not yet checked on a real Flex:</b> try CW, Tune and the ATU into a dummy load first. Off by default. Once applied, Nexus reconnects to the radio.',
   // The radio's spots switch, under the Flex native client: Nexus's needed spots on the radio's
   // own panadapter, every one with the radio's trigger action off.
   'settings.rigControl.flexSpots.label': "Spots on the radio's panadapter (Beta)",
@@ -9372,7 +9409,7 @@ export const EN = {
   // Test CAT reads the rig's frequency back. It is a read-only probe, not a transmit control.
   'settings.rigControl.testCat.action': 'Test CAT',
   'settings.rigControl.testCat.testing': 'Testing…',
-  'settings.rigControl.testCat.title': 'Save settings, connect to the rig, and read its frequency',
+  'settings.rigControl.testCat.title': 'Apply the radio connection, connect to the rig, and read its frequency',
 
   // ── Settings ▸ Radio ▸ Audio ────────────────────────────────────────────────────────
   // ⚠️ THE DEVICE NAMES ARE NOT HERE AND NEVER WILL BE. Every entry in these pickers is
@@ -9444,7 +9481,7 @@ export const EN = {
   // "the SAME control as the cockpit Drive" and "the meter responds" are not true there. `{{radio}}`
   // is that radio's name, as in the multi-radio banner.
   'settings.audio.multiRadio.levelHint':
-    '<b>Save</b> stores this for <b>{{radio}}</b>, and it takes effect when that radio is in use; the radio in use now does not change.',
+    'This is kept for <b>{{radio}}</b>, and it takes effect when that radio is in use; the radio in use now does not change.',
 
   // ── Settings ▸ Radio ▸ Headphone monitor ────────────────────────────────────────────
   // "System default" inside these sentences names the picker entry above, so it reads the
@@ -10590,7 +10627,7 @@ export const EN = {
   'settings.cw.macros.row.label.aria': '{{key}} label',
   'settings.cw.macros.row.text.aria': '{{key}} text',
   'settings.cw.macros.tokens.hint':
-    "Tokens: {MYCALL} {NAME} {MYGRID} {MYSTATE} {RST} · ! = the worked call · {HISNAME} {HISSTATE} = the worked station's QRZ name/state (fill in Settings ▸ Station for {MYSTATE}; the rest auto-fill from the copilot / roster click + QRZ lookup). Each key KEEPS its role — the Guided copilot's next-step highlight follows the role, so customized text still rolls through F1→F2→F3→F4 exactly as before. Keep the ! token wherever you want the other station's call inserted. Save to apply.",
+    "Tokens: {MYCALL} {NAME} {MYGRID} {MYSTATE} {RST} · ! = the worked call · {HISNAME} {HISSTATE} = the worked station's QRZ name/state (fill in Settings ▸ Station for {MYSTATE}; the rest auto-fill from the copilot / roster click + QRZ lookup). Each key KEEPS its role — the Guided copilot's next-step highlight follows the role, so customized text still rolls through F1→F2→F3→F4 exactly as before. Keep the ! token wherever you want the other station's call inserted.",
   'settings.cw.macros.reset': 'Reset to defaults',
   // HOW MANY MACRO KEYS a keyboard mode's screen shows (CW, RTTY and PSK, each its own setting).
   'settings.macroCount.label': 'Macro keys',
@@ -10720,7 +10757,7 @@ export const EN = {
   'settings.js8.freqs.export.failed': 'Could not save the JS8 frequencies',
   'settings.js8.freqs.import.action': 'Import…',
   'settings.js8.freqs.import.bad': 'That file holds no JS8 frequencies Nexus can read. Use a file this list exported.',
-  'settings.js8.freqs.import.done': 'JS8 frequencies imported: {{count}}. Save to keep them.',
+  'settings.js8.freqs.import.done': 'JS8 frequencies imported: {{count}}.',
   'settings.js8.freqs.import.confirm.title': 'Replace your JS8 frequencies?',
   'settings.js8.freqs.import.confirm.body': 'Your list is replaced by the one in this file.',
   'settings.js8.freqs.import.confirm.action': 'Replace',
@@ -11074,7 +11111,7 @@ export const EN = {
   'settings.workingFrequencies.overrides.add': 'Add override',
   'settings.workingFrequencies.overrides.reset': 'Reset to standard',
   'settings.workingFrequencies.overrides.hint':
-    'MHz is the dial (suppressed-carrier) frequency. Save to apply — band switches then use your value for that band + mode.',
+    'MHz is the dial (suppressed-carrier) frequency. Band switches then use your value for that band + mode.',
 
   // ── Settings ▸ Services ▸ Connections ───────────────────────────────────
   // The connector health grid and its event log. ⚠️ NOT here, and deliberately: the state
@@ -11254,14 +11291,14 @@ export const EN = {
   'settings.integrations.clusterNodes.addCustom.title': 'Add a custom node row',
   'settings.integrations.clusterNodes.addCustom.action': '+ Custom',
   'settings.integrations.clusterNodes.hint':
-    'We connect to ALL listed nodes and union their human SSB/phone spots — more nodes = wider phone coverage (RBN CW + digital connect automatically; RBN endpoints are ignored here). Nexus never changes this list for you. An added node connects, and a removed one disconnects, on the next Save.',
+    'We connect to ALL listed nodes and union their human SSB/phone spots — more nodes = wider phone coverage (RBN CW + digital connect automatically; RBN endpoints are ignored here). Nexus never changes this list for you. An added node connects, and a removed one disconnects, as soon as you leave the box.',
   'settings.integrations.clusterNodes.mode.auto': 'Pick working nodes automatically (recommended)',
   'settings.integrations.clusterNodes.mode.manual': 'Use my list',
   // Spot Sources in a window that gets its spots through another window's cluster logins.
   'settings.integrations.clusterNodes.viaOtherWindow':
     "Another Nexus window on this computer holds the cluster logins for this callsign, and this window gets its spots through it. While it does, its node list and Cluster login SSID are the ones in use: what you set here takes effect when this window holds the logins.",
   'settings.integrations.clusterNodes.autoHint':
-    'Nexus keeps two of these nodes connected for SSB/phone spots and spreads operators across them. A node that stops answering for five minutes, while your other spot feeds are working, is skipped for a day and another takes its place. A quiet band never counts against a node. RBN CW + digital connect automatically either way. Takes effect on the next Save.',
+    'Nexus keeps two of these nodes connected for SSB/phone spots and spreads operators across them. A node that stops answering for five minutes, while your other spot feeds are working, is skipped for a day and another takes its place. A quiet band never counts against a node. RBN CW + digital connect automatically either way.',
   // How one node is doing. `{{reason}}` is one of the clusterNodes.reason.* phrases below, and
   // `{{time}}` a clock time in the operator's own time zone.
   'settings.integrations.clusterNodes.status.inUse': 'In use',
@@ -11279,7 +11316,7 @@ export const EN = {
   'settings.integrations.clusterNodes.preset': '{{callsign}} — {{software}}, port {{port}}',
   'settings.integrations.clusterSsid.label': 'Cluster login SSID',
   'settings.integrations.clusterSsid.hint':
-    'Added to your callsign at login (2 = W9XYZ-2). A node allows one session per callsign and drops the older one, so a second Nexus — or another cluster program on the same call — knocks this one off unless each uses a different SSID. 1-99, or leave it empty to log in with your bare call. Your spots still reach the network under your plain callsign. On a node that requires registration, register the suffixed call there too or it will not let you post spots. Takes effect on the next Save.',
+    'Added to your callsign at login (2 = W9XYZ-2). A node allows one session per callsign and drops the older one, so a second Nexus — or another cluster program on the same call — knocks this one off unless each uses a different SSID. 1-99, or leave it empty to log in with your bare call. Your spots still reach the network under your plain callsign. On a node that requires registration, register the suffixed call there too or it will not let you post spots.',
   'settings.integrations.propagation.title': 'Propagation',
   'settings.integrations.openingWatch.label': 'Near-region opening watch',
   'settings.integrations.openingWatch.hint':
@@ -11501,7 +11538,7 @@ export const EN = {
   'settings.confirmations.lotw.username.label': 'LoTW username',
   'settings.confirmations.lotw.username.placeholder': 'your LoTW account login',
   'settings.confirmations.lotw.username.hint':
-    'Often your callsign, but not always — use your LoTW account login. Save settings to apply.',
+    'Often your callsign, but not always — use your LoTW account login.',
   'settings.confirmations.lotw.password.label': 'LoTW password',
   'settings.confirmations.lotw.password.placeholder': 'LoTW website password',
   // Names the Set button beside it: reword that and this sentence moves with it.
@@ -11551,7 +11588,7 @@ export const EN = {
   'settings.confirmations.eqsl.username.label': 'eQSL username',
   'settings.confirmations.eqsl.username.placeholder': 'your eQSL.cc account login',
   'settings.confirmations.eqsl.username.hint':
-    'Your eQSL.cc login (often your callsign). Save settings to apply.',
+    'Your eQSL.cc login (often your callsign).',
   'settings.confirmations.eqsl.qthNickname.label': 'QTH Nickname',
   'settings.confirmations.eqsl.qthNickname.hint':
     'Only needed when your callsign has more than one QTH profile at eQSL — those accounts can\u2019t sign in without it. Leave empty otherwise.',
@@ -11571,7 +11608,7 @@ export const EN = {
   'settings.confirmations.qrz.username.label': 'QRZ username',
   'settings.confirmations.qrz.username.placeholder': 'your QRZ.com account login',
   'settings.confirmations.qrz.username.hint':
-    "Used to look up a callsign's name + grid when logging. Save settings to apply.",
+    "Used to look up a callsign's name + grid when logging.",
   'settings.confirmations.qrz.password.label': 'QRZ password',
   'settings.confirmations.qrz.password.placeholder': 'QRZ.com account password',
   'settings.confirmations.qrz.password.hint':
@@ -11600,7 +11637,7 @@ export const EN = {
   'settings.confirmations.hamqth.username.label': 'HamQTH username',
   'settings.confirmations.hamqth.username.placeholder': 'your HamQTH.com account login',
   'settings.confirmations.hamqth.username.hint':
-    "A <b>free</b> callbook used as a fallback when QRZ isn't configured or has no match — a HamQTH account returns name, grid & US state at no charge. Save settings to apply.",
+    "A <b>free</b> callbook used as a fallback when QRZ isn't configured or has no match — a HamQTH account returns name, grid & US state at no charge.",
   'settings.confirmations.hamqth.password.label': 'HamQTH password',
   'settings.confirmations.hamqth.password.placeholder': 'HamQTH.com account password',
   'settings.confirmations.hamqth.password.hint': 'Stored in the OS keychain, never on disk.',
@@ -11609,11 +11646,11 @@ export const EN = {
   'settings.confirmations.callbookCache.callook.label': 'Also ask callook.info',
   'settings.confirmations.callbookCache.callook.hint': 'Free, no account: US licences only, asked after QRZ and HamQTH. Only the callsign is sent.',
   'settings.confirmations.callbookCache.days.label': 'Keep answers for (days)',
-  'settings.confirmations.callbookCache.days.hint': 'A call looked up within this many days is answered from this computer without asking the callbook again. Offline, a kept answer is used at any age. Save settings to apply.',
+  'settings.confirmations.callbookCache.days.hint': 'A call looked up within this many days is answered from this computer without asking the callbook again. Offline, a kept answer is used at any age.',
   'settings.confirmations.callbookCache.pace.label': 'Update from callbook: seconds between lookups',
-  'settings.confirmations.callbookCache.pace.hint': 'The Logbook’s Update from callbook waits at least this long before each lookup (1 to 60). Save settings to apply.',
+  'settings.confirmations.callbookCache.pace.hint': 'The Logbook’s Update from callbook waits at least this long before each lookup (1 to 60).',
   'settings.confirmations.callbookCache.cap.label': 'Update from callbook: lookups per day',
-  'settings.confirmations.callbookCache.cap.hint': 'The most lookups it makes in 24 hours, across runs. QRZ publishes no daily number, so 250 is a cautious default. Answers from the cache do not count. Save settings to apply.',
+  'settings.confirmations.callbookCache.cap.hint': 'The most lookups it makes in 24 hours, across runs. QRZ publishes no daily number, so 250 is a cautious default. Answers from the cache do not count.',
   'settings.confirmations.callbookCache.refresh.label': 'Refresh this call',
   'settings.confirmations.callbookCache.refresh.placeholder': 'callsign',
   'settings.confirmations.callbookCache.refresh.action': 'Refresh',
@@ -11630,7 +11667,7 @@ export const EN = {
   'settings.confirmations.clublog.email.placeholder':
     'your ClubLog account email (not a callsign)',
   'settings.confirmations.clublog.email.hint':
-    'Your ClubLog login email. Save settings to apply.',
+    'Your ClubLog login email.',
   'settings.confirmations.clublog.callsign.label': 'ClubLog callsign',
   'settings.confirmations.clublog.callsign.placeholder': 'defaults to your callsign',
   'settings.confirmations.clublog.callsign.hint':

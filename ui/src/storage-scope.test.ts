@@ -324,6 +324,8 @@ const SHARED = [
   'nexus.logbook.globe',
   // "Always show help" in Settings (settings/helpAlways): the same kind of standing preference.
   'nexus.settings.helpAlways',
+  // The names of the Settings changes still waiting for Apply (settings/waitingNote), never a value: this window's own.
+  'nexus.settings.waiting',
   // Station card on hover (features/callCardHover): the same kind of standing preference as the globe.
   'nexus.callCard.hover',
   // "Wipe an unlogged call when I QSY" (features/qsyWipe): the same kind of standing preference.

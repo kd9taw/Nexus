@@ -6,6 +6,7 @@
 // thing to hold down is the STRING that is saved, and that a saved one reads back as the network.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor, within } from '@testing-library/react'
+import { saveAll } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import defaultSettings from './__fixtures__/defaultSettings.json'
@@ -152,12 +153,9 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-/** The footer Save (`type="submit"`) — other sections carry their own "Save …" buttons. */
-function clickSave() {
-  const save = screen
-    .getAllByRole('button', { name: 'Save' })
-    .find((b) => (b as HTMLButtonElement).type === 'submit')!
-  fireEvent.click(save)
+/** Everything on the page saved. */
+async function clickSave() {
+  await saveAll()
 }
 
 
@@ -183,7 +181,7 @@ describe('Settings: a KPA1500 over the network', () => {
     expect(screen.queryByRole('textbox', { name: 'Amplifier port' })).toBeNull()
     expect((screen.getByRole('spinbutton', { name: 'Port' }) as HTMLInputElement).value).toBe('1500')
     fireEvent.change(host, { target: { value: '192.168.1.50' } })
-    clickSave()
+    await clickSave()
 
     await waitFor(() => expect(api.get('setSettings')).toHaveBeenCalled())
     const payload = lastCall('setSettings')![0] as Record<string, unknown>
@@ -208,7 +206,7 @@ describe('Settings: a KPA1500 over the network', () => {
     fireEvent.change(screen.getByRole('combobox', { name: 'Amplifier' }), { target: { value: 'spe' } })
     expect(amplifier().queryByRole('combobox', { name: 'Connection' })).toBeNull()
     expect((screen.getByRole('textbox', { name: 'Amplifier port' }) as HTMLInputElement).value).toBe('')
-    clickSave()
+    await clickSave()
     await waitFor(() => expect(api.get('setSettings')).toHaveBeenCalled())
     const payload = lastCall('setSettings')![0] as Record<string, unknown>
     expect(payload.ampModel).toBe('spe')

@@ -11,6 +11,7 @@
 // before.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { keepsWhatItIsSent, openSettled, saveAll } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import type { TciProbeResult } from '../api'
@@ -158,10 +159,7 @@ async function editHl2() {
 
 /** Save, and the patch the edited radio was saved with. */
 async function savedPatch(): Promise<Record<string, unknown>> {
-  const save = screen
-    .getAllByRole('button', { name: 'Save' })
-    .find((b) => (b as HTMLButtonElement).type === 'submit')!
-  fireEvent.click(save)
+  await saveAll()
   await waitFor(() => expect(api.get('updateRadioProfile')).toHaveBeenCalled())
   const calls = api.get('updateRadioProfile').mock.calls
   const [id, patch] = calls[calls.length - 1] as [number, Record<string, unknown>]
@@ -204,6 +202,8 @@ describe('the TCI connection is offered for every radio', () => {
   it('is offered, and Serial stays the selected default', async () => {
     renderPanel()
     fireEvent.click(await screen.findByRole('tab', { name: 'Radio' }))
+    await screen.findByText('Connection')
+    openSettled()
     const option = (await screen.findByRole('option', { name: /^TCI/ })) as HTMLOptionElement
     expect(option.value).toBe('tci')
     expect(control<HTMLSelectElement>('Connection').value, 'nothing picks it for the operator').toBe('serial')
@@ -272,6 +272,7 @@ describe('the model number', () => {
 describe('the TCI fields travel with the radio they belong to', () => {
   it('each control writes its own field', async () => {
     api.get('getSettings').mockImplementation(() => Promise.resolve(settingsWith([FTDX10, HL2_TCI])))
+    keepsWhatItIsSent(api)
     await editHl2()
     expect(control<HTMLSelectElement>('SDR program').value, 'the stored program').toBe('pihpsdr')
     expect(control<HTMLInputElement>('TCI port', 'input').value).toBe('40001')

@@ -17,6 +17,7 @@
 //     and a Save that changed nothing writes the same file back.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { saveSomethingElse } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import type { FieldDayStatus } from '../types'
@@ -523,11 +524,9 @@ describe('a stored settings file, every Contesting value set', () => {
     // The Station tab's State is the other box, holding the ragchew QTH it was given.
     await openTab('Station')
     expect((await screen.findByDisplayValue('MADISON')).closest('.settings-field')?.textContent).toMatch(/^State/)
-    // Save, having changed nothing: the file the station holds afterwards is the file it held.
-    fireEvent.click(
-      screen.getAllByRole('button', { name: 'Save' }).find((b) => (b as HTMLButtonElement).type === 'submit')!,
-    )
+    // Something else saved: every other value the station holds afterwards is the value it held.
+    await saveSomethingElse()
     await waitFor(() => expect(api.get('setSettings')).toHaveBeenCalled())
-    expect(station).toEqual(file)
+    expect(station).toEqual({ ...file, opName: (station as { opName: string }).opName })
   })
 })

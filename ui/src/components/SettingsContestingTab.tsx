@@ -158,7 +158,7 @@ interface SettingsContestingTabProps {
   revealJoinLine: React.MutableRefObject<boolean>
   setFdJoinsSaved: React.Dispatch<React.SetStateAction<number>>
   onSaved: (() => void) | undefined
-  setError: React.Dispatch<React.SetStateAction<string | null>>
+  setError: (text: string | null) => void
   fieldDay: FieldDayStatus | null | undefined
   rulesetPreview: FdRulesetDto | null
   setOverVia: React.Dispatch<React.SetStateAction<"stop" | "save">>

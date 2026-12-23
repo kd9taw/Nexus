@@ -8,6 +8,7 @@
 // VITA-49 stream to an ANAN/HL2 that cannot serve one.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent } from '@testing-library/react'
+import { openSettled } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import defaultSettings from './__fixtures__/defaultSettings.json'
@@ -132,6 +133,7 @@ async function openRadioTab(settings: unknown) {
   fireEvent.click(await screen.findByRole('tab', { name: 'Radio' }))
   // The Connection row is unconditional on this tab — wait for it before asserting absence.
   await screen.findByText('Connection')
+  openSettled()
 }
 
 /** The Flex native-stream toggles live in the collapsed "Advanced" disclosure. Open it —

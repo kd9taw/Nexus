@@ -6,6 +6,7 @@
 // and that it is gone for true FSK.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, within, waitFor } from '@testing-library/react'
+import { saveAll } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import defaultSettings from './__fixtures__/defaultSettings.json'
@@ -98,10 +99,7 @@ function selectFor(fs: HTMLElement, label: string): HTMLSelectElement | null {
 }
 
 async function clickSave() {
-  const save = (await screen.findAllByRole('button', { name: 'Save' })).find(
-    (b) => (b as HTMLButtonElement).type === 'submit',
-  )!
-  fireEvent.click(save)
+  await saveAll()
 }
 
 describe('Settings ▸ Keyboard modes ▸ RTTY ▸ AFSK sideband', () => {

@@ -17,6 +17,7 @@
 // running contest is SettingsPanel.contestOver.test.tsx.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { saveAll } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import { sectionsForTab } from '../settings/registry'
@@ -109,8 +110,7 @@ const startButton = () => screen.getByRole('button', { name: 'Start contest…' 
 async function saveAndDiff() {
   const before = structuredClone(station)
   api.get('setSettings').mockClear()
-  fireEvent.click(screen.getAllByRole('button', { name: 'Save' }).find((b) => (b as HTMLButtonElement).type === 'submit')!)
-  await waitFor(() => expect(api.get('setSettings')).toHaveBeenCalled())
+  await saveAll()
   const keys = new Set([...Object.keys(before), ...Object.keys(station)])
   return Object.fromEntries(
     [...keys].filter((k) => JSON.stringify(before[k]) !== JSON.stringify(station[k])).map((k) => [k, station[k]]),

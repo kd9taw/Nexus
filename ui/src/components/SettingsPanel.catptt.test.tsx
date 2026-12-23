@@ -9,6 +9,7 @@
 // that the operator SEES it, which no other test reads off the panel for any rig check.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor, within } from '@testing-library/react'
+import { openSettled, saveAll } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import defaultSettings from './__fixtures__/defaultSettings.json'
@@ -138,10 +139,10 @@ async function saveRadio(radio: typeof IC706) {
   renderPanel()
   fireEvent.click(await screen.findByRole('tab', { name: 'Radio' }))
   await screen.findByText('Connection')
-  const save = screen
-    .getAllByRole('button', { name: 'Save' })
-    .find((b) => (b as HTMLButtonElement).type === 'submit')!
-  fireEvent.click(save)
+  // The check is of the radio's group, so something in it is applied.
+  openSettled()
+  fireEvent.change(screen.getByLabelText(/^Baud/), { target: { value: '4800' } })
+  await saveAll()
   // A warning never blocks: the save goes out whatever the checks said.
   await waitFor(() => expect(api.get('setSettings')).toHaveBeenCalled())
 }
@@ -171,6 +172,7 @@ describe('Settings ▸ Radio explains the keying under PTT Method, live', () => 
     renderPanel()
     fireEvent.click(await screen.findByRole('tab', { name: 'Radio' }))
     await screen.findByText('Connection')
+    openSettled()
   }
 
   it.each(['vox', 'rts', 'cat'])('IC-706MKIIG on %s: the note sits under PTT Method', async (ptt) => {

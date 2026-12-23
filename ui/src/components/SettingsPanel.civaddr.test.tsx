@@ -6,6 +6,7 @@
 // native daemon and rigctld's `-c` talk on it; blank keeps the default) is pinned in service.rs.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { saveAll } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import defaultSettings from './__fixtures__/defaultSettings.json'
@@ -178,12 +179,9 @@ function activeIs(radio: typeof FT991A, civAddr = '') {
   )
 }
 
-/** The footer Save (`type="submit"`) — other sections carry their own "Save …" buttons. */
-function clickSave() {
-  const save = screen
-    .getAllByRole('button', { name: 'Save' })
-    .find((b) => (b as HTMLButtonElement).type === 'submit')!
-  fireEvent.click(save)
+/** Everything on the page saved. */
+async function clickSave() {
+  await saveAll()
 }
 
 function lastCall(name: string): unknown[] | undefined {
@@ -202,7 +200,7 @@ describe('CI-V address', () => {
     expect(input.value).toBe('')
     expect(input.closest('.settings-field')!.textContent).toContain("model's default")
     fireEvent.change(input, { target: { value: '0x96' } })
-    clickSave()
+    await clickSave()
     // The radio's own fields go through the per-radio verb, which takes the radio's every field.
     await waitFor(() => expect(api.get('updateRadioProfile')).toHaveBeenCalled())
     const patch = lastCall('updateRadioProfile')![1] as Record<string, unknown>
@@ -214,7 +212,7 @@ describe('CI-V address', () => {
     renderPanel()
     await openAdvanced()
     fireEvent.change(await field(), { target: { value: 'E0' } })
-    clickSave()
+    await clickSave()
     expect(await screen.findAllByText(/CI-V address must be one or two hex digits/)).not.toHaveLength(0)
     expect(api.get('setSettings')).not.toHaveBeenCalled()
     expect(api.get('updateRadioProfile')).not.toHaveBeenCalled()

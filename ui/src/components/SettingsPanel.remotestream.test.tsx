@@ -7,6 +7,7 @@
 // switch that would do nothing.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { saveAll } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import defaultSettings from './__fixtures__/defaultSettings.json'
@@ -87,11 +88,8 @@ const theSwitch = () => screen.queryByRole('switch', { name: EN['settings.remote
 const DISPLAY_NOTE =
   'The stream is this window as Windows draws it on this computer, so keep Nexus open, and not minimized, while a browser streams it.'
 
-function clickSave() {
-  const save = screen
-    .getAllByRole('button', { name: 'Save' })
-    .find((b) => (b as HTMLButtonElement).type === 'submit')!
-  fireEvent.click(save)
+async function clickSave() {
+  await saveAll()
 }
 
 const lastSaved = () => {
@@ -145,7 +143,7 @@ describe('on a Windows station', () => {
     const sw = await waitFor(() => theSwitch()!)
     fireEvent.click(sw)
     expect(sw.getAttribute('aria-checked')).toBe('true')
-    clickSave()
+    await clickSave()
     await waitFor(() => expect(api.get('setSettings')).toHaveBeenCalled())
     expect(lastSaved().remoteStream).toBe(true)
   })
@@ -184,7 +182,7 @@ describe('the lower-bandwidth relay switch', () => {
     await openRemoteTab()
     const sw = await waitFor(() => lighter()!)
     fireEvent.click(sw)
-    clickSave()
+    await clickSave()
     await waitFor(() => expect(api.get('setSettings')).toHaveBeenCalled())
     expect(lastSaved().remoteRelayLighter).toBe(true)
     expect(lastSaved().remoteStream).toBe(false)

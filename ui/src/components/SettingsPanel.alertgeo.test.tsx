@@ -15,6 +15,7 @@
 // the Rust side — the loud failure and the silent reset look identical from in here.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { saveAll } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import defaultSettings from './__fixtures__/defaultSettings.json'
@@ -148,11 +149,8 @@ async function openAlerts() {
 
 const box = (name: string) => screen.getByRole('checkbox', { name }) as HTMLInputElement
 
-function clickSave() {
-  const save = screen
-    .getAllByRole('button', { name: 'Save' })
-    .find((b) => (b as HTMLButtonElement).type === 'submit')!
-  fireEvent.click(save)
+async function clickSave() {
+  await saveAll()
 }
 
 const lastSaved = () => {
@@ -183,7 +181,7 @@ describe('the default is everywhere', () => {
     // Touch an unrelated field so the form is dirty and the save actually runs.
     fireEvent.click(box('Europe (EU)'))
     fireEvent.click(box('Europe (EU)'))
-    clickSave()
+    await clickSave()
     await waitFor(() => expect(api.get('setSettings')).toHaveBeenCalled())
     // Ticked and unticked, so this half WAS written — and it came back to empty, not to a scope
     // admitting nothing.
@@ -202,7 +200,7 @@ describe('ticking continents', () => {
     // Europe" from "ticked everything".
     expect(box('Asia (AS)').checked, 'Asia is untouched').toBe(false)
 
-    clickSave()
+    await clickSave()
     await waitFor(() => expect(api.get('setSettings')).toHaveBeenCalled())
     expect(lastSaved().alertContinents).toEqual(['EU'])
   })
@@ -211,13 +209,13 @@ describe('ticking continents', () => {
     await openAlerts()
     fireEvent.click(box('Asia (AS)'))
     fireEvent.click(box('Europe (EU)'))
-    clickSave()
+    await clickSave()
     await waitFor(() => expect(api.get('setSettings')).toHaveBeenCalled())
     // NA, SA, EU, AF, AS, OC — EU precedes AS, though AS was ticked first.
     expect(lastSaved().alertContinents).toEqual(['EU', 'AS'])
 
     fireEvent.click(box('Asia (AS)'))
-    clickSave()
+    await clickSave()
     await waitFor(() => expect(api.get('setSettings').mock.calls.length).toBeGreaterThan(1))
     expect(lastSaved().alertContinents).toEqual(['EU'])
   })
@@ -242,7 +240,7 @@ describe('adding a country by name', () => {
     })
 
     expect(box('Fed. Rep. of Germany').checked, 'it appears in the chosen list').toBe(true)
-    clickSave()
+    await clickSave()
     await waitFor(() => expect(api.get('setSettings')).toHaveBeenCalled())
     expect(lastSaved().alertEntities).toEqual(['Fed. Rep. of Germany'])
     // The entity half is independent of the continent half — they union, they do not replace,
@@ -262,7 +260,7 @@ describe('adding a country by name', () => {
     expect(box('Japan').checked).toBe(true)
 
     fireEvent.click(box('Japan'))
-    clickSave()
+    await clickSave()
     await waitFor(() => expect(api.get('setSettings')).toHaveBeenCalled())
     expect(lastSaved().alertEntities).toEqual([])
   })

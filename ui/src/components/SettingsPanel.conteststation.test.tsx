@@ -14,6 +14,7 @@
 // the panel reaches the `set_settings` payload, and comes back when the form reloads.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { saveAll } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import defaultSettings from './__fixtures__/defaultSettings.json'
@@ -111,7 +112,7 @@ const inputFor = async (label: string) =>
     .closest('.settings-field')!
     .querySelector('input') as HTMLInputElement
 
-const save = async () => fireEvent.click(await screen.findByRole('button', { name: /^Save$/i }))
+const save = () => saveAll()
 
 const lastSaved = () => {
   const calls = api.get('setSettings').mock.calls

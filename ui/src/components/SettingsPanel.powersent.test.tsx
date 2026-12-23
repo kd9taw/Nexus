@@ -8,6 +8,7 @@
 // that contest and for no other, and what is typed in it is saved and comes back.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { saveAll } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import { contestEntries, setContestTable, type ContestDomainList } from '../features/contestTable'
@@ -139,9 +140,7 @@ describe('a contest whose exchange sends the station\'s power', () => {
     await waitFor(() => expect(powerSent()).not.toBeNull())
     expect(powerSent()!.value).toBe('')
     fireEvent.change(powerSent()!, { target: { value: 'kw' } })
-    fireEvent.click(
-      screen.getAllByRole('button', { name: 'Save' }).find((b) => (b as HTMLButtonElement).type === 'submit')!,
-    )
+    await saveAll()
     await waitFor(() => expect(station.contestPower).toBe('KW'))
     view.unmount()
     renderPanel()

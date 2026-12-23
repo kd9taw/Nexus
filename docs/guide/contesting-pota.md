@@ -300,7 +300,7 @@ Configure [N3FJP](settings-reference.md#n3fjp-integration-club-master-log) and
 
 ### When the contest is over
 
-Turn Contest mode off, on the Contest screen or in Settings › Contesting with Save, and Nexus first
+Turn Contest mode off, on the Contest screen or with **Stop contest…** in Settings › Contesting, and Nexus first
 asks **Contest over?** with a short checklist. Nothing on it is ticked to begin with, and nothing is
 done that you have not ticked:
 

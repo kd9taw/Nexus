@@ -21,6 +21,7 @@ import { StationProfiles } from './StationProfiles'
 import { drivesAnotherStation } from '../features/durableStore'
 import { SettingsMyBands } from './SettingsMyBands'
 import { Help, SettingsField } from './SettingsHelp'
+import { SafetySave } from './SettingsSaving'
 
 type FieldKey = keyof Settings
 
@@ -143,7 +144,8 @@ export function SettingsStation({ readOnly=false, form, error, bandPlan, onUpdat
             </SettingsField>
           )
         })}
-        <label className="settings-field">
+        <div className="settings-field">
+        <label>
           <span className="settings-label">{t('settings.station.licenseClass.label')}</span>
           <select disabled={locked?.('licenseClass')} data-setting="licenseClass"
             className="settings-input"
@@ -159,6 +161,8 @@ export function SettingsStation({ readOnly=false, form, error, bandPlan, onUpdat
           {setAtStation?.('licenseClass')}
           <span className="settings-hint">{t('settings.station.licenseClass.hint')}</span>
         </label>
+        <SafetySave keys={['licenseClass']} />
+        </div>
         {/* The first-run wizard's question, changeable here. Saved on change (its own writer),
             not on Save. "Not set" is offered only while it is: an existing station that updated
             has never been asked, and nothing changes until it picks one. */}
@@ -225,7 +229,8 @@ export function SettingsStation({ readOnly=false, form, error, bandPlan, onUpdat
           station only, as the profiles above are. */}
       <SettingsMyBands readOnly={readOnly || drivesAnotherStation()} />
       <fieldset disabled={readOnly} className="settings-fieldgroup">
-      <div className="settings-freq">
+      {/* The band and the dial are one value: saved as this group is left, never a step at a time. */}
+      <div className="settings-freq" data-saves="leave">
         <span className="settings-label">{t('settings.station.frequency.label')}</span>
         <FrequencyControl
           channels={bandPlan}

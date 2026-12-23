@@ -7,6 +7,7 @@
 // off ("Nothing to allow", nothing pressable).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { saveSomethingElse } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import type { ClubFirewall } from '../types'
@@ -175,11 +176,9 @@ describe('on Windows', () => {
     renderPanel()
     await openContesting()
     await waitFor(() => expect(api.get('clubFirewallStatus')).toHaveBeenCalledTimes(1))
-    const save = screen
-      .getAllByRole('button', { name: 'Save' })
-      .find((b) => (b as HTMLButtonElement).type === 'submit')!
-    fireEvent.click(save)
-    await waitFor(() => expect(api.get('clubFirewallStatus')).toHaveBeenCalledTimes(2))
+    await saveSomethingElse()
+    await openContesting()
+    await waitFor(() => expect(api.get('clubFirewallStatus').mock.calls.length).toBeGreaterThan(1))
   })
 
   it('with the firewall off, the button says there is nothing to allow and presses nothing', async () => {

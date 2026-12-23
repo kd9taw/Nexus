@@ -260,7 +260,7 @@ interface SettingsLogProgramsProps {
   lotwPw: string
   setLotwPw: React.Dispatch<React.SetStateAction<string>>
   setLotwSyncing: React.Dispatch<React.SetStateAction<boolean>>
-  saveForm: (payload: NonNullable<Settings | null>, forced?: Partial<Settings>, changes?: Partial<Settings>) => Promise<AppSnapshot>
+  saveLogin: (payload: Settings, group: 'lotw' | 'eqsl') => Promise<AppSnapshot>
   withActiveRadioConfig: (next: NonNullable<Settings | null>) => Settings
   onSaved: (() => void) | undefined
   eqslPw: string
@@ -313,7 +313,7 @@ export function SettingsLogPrograms({
   lotwPw,
   setLotwPw,
   setLotwSyncing,
-  saveForm,
+  saveLogin,
   withActiveRadioConfig,
   onSaved,
   eqslPw,
@@ -426,11 +426,11 @@ export function SettingsLogPrograms({
     // username change resets the sync cursor). Mirrors how Test CAT saves first.
     // This is a station-wide save, so it must not carry the rig form's radio fields.
     const r = await withErrorToast(async () => {
-      await saveForm({
+      await saveLogin({
         ...withActiveRadioConfig(form),
         mycall: form.mycall.trim().toUpperCase(),
         ...(fromScratch ? { lotwLastQsl: '' } : {}),
-      })
+      }, 'lotw')
       return downloadLotwReport()
     }, t('settings.connections.lotw.sync.failed'))
     setLotwSyncing(false)
@@ -545,10 +545,10 @@ export function SettingsLogPrograms({
     // backend reads SAVED settings; a username change resets the cursor).
     // Station-wide save: must not carry the rig form's radio fields (see onSyncLotw).
     const r = await withErrorToast(async () => {
-      await saveForm({
+      await saveLogin({
         ...withActiveRadioConfig(form),
         mycall: form.mycall.trim().toUpperCase(),
-      })
+      }, 'eqsl')
       return downloadEqslReport()
     }, t('settings.connections.eqsl.sync.failed'))
     setEqslSyncing(false)

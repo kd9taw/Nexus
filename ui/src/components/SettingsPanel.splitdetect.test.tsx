@@ -8,6 +8,7 @@
 // ▸ Rig & CAT, off for a file that predates it, showing a stored value, and saved when changed.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { saveAll } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import defaultSettings from './__fixtures__/defaultSettings.json'
@@ -107,11 +108,8 @@ async function theSwitch() {
   return (await screen.findByRole('switch', { name: NAME })) as HTMLButtonElement
 }
 
-function clickSave() {
-  const save = screen
-    .getAllByRole('button', { name: 'Save' })
-    .find((b) => (b as HTMLButtonElement).type === 'submit')!
-  fireEvent.click(save)
+async function clickSave() {
+  await saveAll()
 }
 
 async function savedPayload(): Promise<Record<string, unknown>> {
@@ -142,13 +140,13 @@ describe("Follow the radio's split — the Settings switch", () => {
     const sw = await theSwitch()
     fireEvent.click(sw)
     expect(sw.getAttribute('aria-checked')).toBe('true')
-    clickSave()
+    await clickSave()
     expect((await savedPayload()).splitDetectEnabled).toBe(true)
 
     api.get('setSettings').mockClear()
     fireEvent.click(sw)
     expect(sw.getAttribute('aria-checked')).toBe('false')
-    clickSave()
+    await clickSave()
     expect((await savedPayload()).splitDetectEnabled).toBe(false)
   })
 })

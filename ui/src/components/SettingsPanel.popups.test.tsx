@@ -10,6 +10,7 @@
 // one that works until the next launch.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { saveAll } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import defaultSettings from './__fixtures__/defaultSettings.json'
@@ -130,11 +131,8 @@ async function openAlerts() {
 const popupSwitch = () =>
   screen.getByText('Pop-up notifications').closest('label')?.querySelector('button[role="switch"]') as HTMLButtonElement
 
-function clickSave() {
-  const save = screen
-    .getAllByRole('button', { name: 'Save' })
-    .find((b) => (b as HTMLButtonElement).type === 'submit')!
-  fireEvent.click(save)
+async function clickSave() {
+  await saveAll()
 }
 
 const lastSaved = () => {
@@ -153,11 +151,11 @@ describe('the pop-up switch in Settings', () => {
     await openAlerts()
     fireEvent.click(popupSwitch())
     expect(popupSwitch().getAttribute('aria-checked')).toBe('false')
-    clickSave()
+    await clickSave()
     await waitFor(() => expect(api.get('setSettings')).toHaveBeenCalled())
     expect(lastSaved().popupNotifications, 'off never reached the saved document').toBe(false)
     fireEvent.click(popupSwitch())
-    clickSave()
+    await clickSave()
     await waitFor(() => expect(api.get('setSettings').mock.calls.length).toBeGreaterThan(1))
     expect(lastSaved().popupNotifications).toBe(true)
   })
@@ -175,11 +173,11 @@ describe('the pop-up dwell in Settings (#321)', () => {
   it('writes the chosen seconds, and 0 when put back', async () => {
     await openAlerts()
     fireEvent.change(dwell(), { target: { value: '30' } })
-    clickSave()
+    await clickSave()
     await waitFor(() => expect(api.get('setSettings')).toHaveBeenCalled())
     expect(lastSaved().popupMinSecs, '30 s never reached the saved document').toBe(30)
     fireEvent.change(dwell(), { target: { value: '0' } })
-    clickSave()
+    await clickSave()
     await waitFor(() => expect(api.get('setSettings').mock.calls.length).toBeGreaterThan(1))
     expect(lastSaved().popupMinSecs).toBe(0)
   })
@@ -198,11 +196,11 @@ describe('the pop-up corner in Settings (#445)', () => {
   it('writes the chosen corner, and bottom right when put back', async () => {
     await openAlerts()
     fireEvent.change(corner(), { target: { value: 'top-left' } })
-    clickSave()
+    await clickSave()
     await waitFor(() => expect(api.get('setSettings')).toHaveBeenCalled())
     expect(lastSaved().popupCorner, 'top left never reached the saved document').toBe('top-left')
     fireEvent.change(corner(), { target: { value: 'bottom-right' } })
-    clickSave()
+    await clickSave()
     await waitFor(() => expect(api.get('setSettings').mock.calls.length).toBeGreaterThan(1))
     expect(lastSaved().popupCorner).toBe('bottom-right')
   })

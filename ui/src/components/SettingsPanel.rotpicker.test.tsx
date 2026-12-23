@@ -20,6 +20,7 @@
 // elevation axis the backend does not declare.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent } from '@testing-library/react'
+import { openSettled } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import { ROT_FIXED_BAUD, ROTATOR_MODELS, baudForRotator } from './SettingsRotatorAmpTab'
 import type { FeaturesApi } from '../useFeatures'
@@ -137,6 +138,7 @@ async function openRotator(model = 0, baud = 9600) {
   )
   fireEvent.click(await screen.findByRole('tab', { name: 'Radio' }))
   await screen.findByText('Connection')
+  openSettled()
 }
 
 const rotSelect = () => screen.getByRole('combobox', { name: 'Rotator model' }) as HTMLSelectElement

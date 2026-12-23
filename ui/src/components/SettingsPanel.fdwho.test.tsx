@@ -19,6 +19,7 @@
 //      the edit the Station tab shows and the edit that saves.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { saveAll } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import defaultSettings from './__fixtures__/defaultSettings.json'
@@ -150,12 +151,9 @@ async function openTab(name: string) {
   fireEvent.click(await screen.findByRole('tab', { name }))
 }
 
-/** The footer Save (`type="submit"`) — other sections carry their own "Save …" buttons. */
+/** Everything on the page saved. */
 async function clickSave() {
-  const save = (await screen.findAllByRole('button', { name: 'Save' })).find(
-    (b) => (b as HTMLButtonElement).type === 'submit',
-  )!
-  fireEvent.click(save)
+  await saveAll()
 }
 
 /** The fieldset under test, so a query cannot accidentally match a control elsewhere. */

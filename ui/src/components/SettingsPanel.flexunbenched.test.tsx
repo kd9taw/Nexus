@@ -13,6 +13,7 @@
 // at the shack, which goes through.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { act, render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { saveAll } from './settingsSave.testkit'
 import { SettingsPanel, radioPatch } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import { StreamInputDispatcher } from '../remote-native/stream-input'
@@ -150,11 +151,8 @@ const theSwitch = () => {
   return (label?.closest('label')?.querySelector('[role="switch"]') ?? null) as HTMLButtonElement | null
 }
 
-/** The footer Save (`type="submit"`); other sections carry their own "Save …" buttons. */
-const save = () =>
-  fireEvent.click(
-    screen.getAllByRole('button', { name: 'Save' }).find((b) => (b as HTMLButtonElement).type === 'submit')!,
-  )
+/** Everything on the page saved. */
+const save = () => saveAll()
 
 // jsdom never lays out: `elementFromPoint` does not exist. Each streamed press says what is under it.
 let under: Element | null = null
@@ -229,7 +227,7 @@ describe("the Flex client's Beta setting for CW, Tune and the ATU", () => {
     await renderAdvanced(settingsWith(FLEX), 1)
     fireEvent.click(theSwitch()!)
     expect(theSwitch()!.getAttribute('aria-checked')).toBe('true')
-    save()
+    await save()
     await waitFor(() => expect(api.get('setSettings')).toHaveBeenCalled())
     const calls = api.get('setSettings').mock.calls
     const saved = calls[calls.length - 1][0] as Record<string, unknown>
@@ -246,7 +244,7 @@ describe("the Flex client's Beta setting for CW, Tune and the ATU", () => {
     expect(theSwitch()!.getAttribute('aria-checked')).toBe('true')
     fireEvent.click(theSwitch()!)
     expect(theSwitch()!.getAttribute('aria-checked')).toBe('false')
-    save()
+    await save()
     await waitFor(() => expect(api.get('updateRadioProfile')).toHaveBeenCalled())
     const calls = api.get('updateRadioProfile').mock.calls
     const [id, patch] = calls[calls.length - 1] as [number, Record<string, unknown>]

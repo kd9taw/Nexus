@@ -10,6 +10,7 @@
 // saves on both save paths, and that a settings file from before it loads as Front/Mic.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { saveAll } from './settingsSave.testkit'
 import { SettingsPanel, radioPatch } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import defaultSettings from './__fixtures__/defaultSettings.json'
@@ -165,11 +166,8 @@ async function openRadio() {
 
 const choice = () => screen.queryByLabelText(LABEL, { selector: 'select' }) as HTMLSelectElement | null
 
-function clickSave() {
-  const save = screen
-    .getAllByRole('button', { name: 'Save' })
-    .find((b) => (b as HTMLButtonElement).type === 'submit')!
-  fireEvent.click(save)
+async function clickSave() {
+  await saveAll()
 }
 
 function lastCall(name: string): unknown[] {
@@ -251,7 +249,7 @@ describe('Transmit audio source (CAT PTT) — what it saves', () => {
     await openRadio()
     fireEvent.change(choice()!, { target: { value: 'rear' } })
     expect(choice()!.value).toBe('rear')
-    clickSave()
+    await clickSave()
     await waitFor(() => expect(api.get('setSettings')).toHaveBeenCalled())
     expect((lastCall('setSettings')[0] as Record<string, unknown>).txAudioSource).toBe('rear')
   })
@@ -266,7 +264,7 @@ describe('Transmit audio source (CAT PTT) — what it saves', () => {
     expect(await screen.findByText(/Editing TS-590SG/)).toBeTruthy()
     await waitFor(() => expect(choice()).not.toBeNull())
     fireEvent.change(choice()!, { target: { value: 'rear' } })
-    clickSave()
+    await clickSave()
     await waitFor(() => expect(api.get('updateRadioProfile')).toHaveBeenCalled())
     const [id, patch] = lastCall('updateRadioProfile') as [number, Record<string, unknown>]
     expect(id).toBe(1)

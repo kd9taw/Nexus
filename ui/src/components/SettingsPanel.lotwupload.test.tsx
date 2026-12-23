@@ -21,6 +21,7 @@
 //     courtesy half, and it is the half the operator actually sees.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, waitFor, fireEvent, act } from '@testing-library/react'
+import { saveAll } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import { openService } from './serviceLine.testkit'
 import type { FeaturesApi } from '../useFeatures'
@@ -146,8 +147,7 @@ describe('the automatic LoTW upload refuses traveler mode', () => {
     const sw = await screen.findByRole('switch', { name: /upload to lotw automatically/i })
     await act(async () => { fireEvent.click(sw) })
     await waitFor(() => expect(sw.getAttribute('aria-checked')).toBe('true'))
-    const save = screen.getByRole('button', { name: /^save$/i })
-    await act(async () => { fireEvent.click(save) })
+    await saveAll()
     await waitFor(() => expect(api.get('setSettings')).toHaveBeenCalled())
     const calls = api.get('setSettings').mock.calls
     const sent = calls[calls.length - 1]?.[0] as Record<string, unknown>

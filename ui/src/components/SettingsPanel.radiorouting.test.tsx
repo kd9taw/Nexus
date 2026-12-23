@@ -8,6 +8,7 @@
 // two radios configured, both ended up on one set of comm ports.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { openSettled } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import defaultSettings from './__fixtures__/defaultSettings.json'
@@ -219,6 +220,7 @@ describe('rig form writes go to the radio they describe', () => {
     renderPanel()
     await editTheNonActiveRadio()
 
+    openSettled()
     fireEvent.click(await screen.findByRole('button', { name: /auto-test/i }))
 
     // Radio-blind probing seeded every port with the ACTIVE radio's Hamlib model, and an Icom
@@ -266,6 +268,7 @@ describe('a refused save says why, in Test CAT and Auto-test too', () => {
     api.get('setSettings').mockImplementation(() => Promise.reject(refusal))
     renderPanel()
     fireEvent.click(await screen.findByRole('tab', { name: 'Radio' }))
+    openSettled()
     fireEvent.click(await screen.findByRole('button', { name: /auto-test/i }))
     await waitFor(() => expect(api.get('setSettings')).toHaveBeenCalled())
     await waitFor(() => expect(shown()).toBe(`✗ ${refusal}`))
@@ -281,6 +284,7 @@ describe('Auto-test says it is working while it works', () => {
     api.get('probeCatPorts').mockImplementation(() => new Promise((resolve) => (answer = resolve)))
     renderPanel()
     fireEvent.click(await screen.findByRole('tab', { name: 'Radio' }))
+    openSettled()
     fireEvent.click(await screen.findByRole('button', { name: /auto-test/i }))
     const line = () => document.querySelector('.settings-cat-test .cat-result')?.textContent ?? ''
     await waitFor(() => expect(line()).toMatch(/^Testing ports — 0s/))

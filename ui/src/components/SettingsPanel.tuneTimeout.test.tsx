@@ -7,6 +7,7 @@
 // storage key (`tuneTimeoutSecs`) and with the same save rule (cleared = the 12 s default).
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { saveAll } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import defaultSettings from './__fixtures__/defaultSettings.json'
@@ -74,11 +75,8 @@ async function openRadioTab() {
   await waitFor(() => expect(document.getElementById('settings-transmit-limits')).toBeTruthy())
 }
 
-function clickSave() {
-  const save = screen
-    .getAllByRole('button', { name: 'Save' })
-    .find((b) => (b as HTMLButtonElement).type === 'submit')!
-  fireEvent.click(save)
+async function clickSave() {
+  await saveAll()
 }
 
 const lastSaved = () => {
@@ -116,17 +114,18 @@ describe('#487 the Tune timeout lives with the other transmit limits', () => {
     const field = input!.closest('.settings-field')!
     expect(field.previousElementSibling?.querySelector('[data-setting="swrStopEnabled"]'), 'not next to the SWR cutoff').not.toBeNull()
     fireEvent.change(input!, { target: { value: '30' } })
-    clickSave()
+    await clickSave()
     await waitFor(() => expect(api.get('setSettings')).toHaveBeenCalled())
     expect(lastSaved().tuneTimeoutSecs).toBe(30)
   })
 
   it('a cleared box saves the 12 s default, never 0', async () => {
+    api.get('getSettings').mockImplementation(() => Promise.resolve(station({ tuneTimeoutSecs: 20 })))
     renderPanel()
     await openRadioTab()
     const input = document.querySelector<HTMLInputElement>('#settings-transmit-limits [data-setting="tuneTimeoutSecs"]')!
     fireEvent.change(input, { target: { value: '' } })
-    clickSave()
+    await clickSave()
     await waitFor(() => expect(api.get('setSettings')).toHaveBeenCalled())
     expect(lastSaved().tuneTimeoutSecs).toBe(12)
   })

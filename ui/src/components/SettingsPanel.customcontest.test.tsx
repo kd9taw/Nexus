@@ -6,6 +6,7 @@
 // on this computer only, never in the contest's shared definition.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { saveAll } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import type { CustomContest } from '../api'
@@ -138,7 +139,7 @@ describe("the operator's own contests in Settings", () => {
     const view = renderPanel()
     await openContesting()
     fireEvent.change(await inputFor('Your age'), { target: { value: '42' } })
-    fireEvent.click(await screen.findByRole('button', { name: /^Save$/i }))
+    await saveAll()
     await waitFor(() => expect(lastSaved()).not.toBeNull())
     expect(lastSaved()!.contestEntered).toEqual({ custom_other: { NAME: 'ALEX' }, custom_club_sprint: { AGE: '42' } })
     view.unmount()
@@ -168,7 +169,10 @@ describe("the operator's own contests in Settings", () => {
       openContestList()
       expect(contestRows().map((r) => r.textContent)).toContain('Club Sprint')
     })
+    // The save of the pick fails, so the form still holds it.
+    api.get('setSettings').mockRejectedValueOnce('The disk is full')
     pickContest('Club Sprint')
+    await screen.findByText('The disk is full')
     fireEvent.click(await screen.findByRole('button', { name: 'Delete' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Delete it' }))
     await screen.findByText('Deleted Club Sprint.')

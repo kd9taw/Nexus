@@ -11,6 +11,7 @@
 //     feature, so they are tested like the rest of it.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { keepsWhatItIsSent, saveAll } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import defaultSettings from './__fixtures__/defaultSettings.json'
@@ -127,7 +128,7 @@ describe('satellite Doppler settings', () => {
       ((await screen.findByLabelText('Enable satellite Doppler correction')) as HTMLInputElement)
         .checked,
     ).toBe(false)
-    fireEvent.click(document.querySelector('button.settings-save[type="submit"]') as HTMLButtonElement)
+    await saveAll()
     await waitFor(() => expect(api.get('setSettings')).toHaveBeenCalled())
     const saved = api.get('setSettings').mock.calls[0][0] as Record<string, unknown>
     expect(saved.satDopplerOff).toBe(true)
@@ -382,6 +383,7 @@ describe('rotator settings', () => {
     // the consent pair is backend-owned live state written by the
     // confirmSatUplink verb — see the round-3 test above — and a Save
     // payload cannot carry it.)
+    keepsWhatItIsSent(api)
     renderPanel()
     await openRadioTab()
     fireEvent.change(await screen.findByLabelText('What the rotator does after a pass'), {
@@ -391,11 +393,10 @@ describe('rotator settings', () => {
       target: { value: '180' },
     })
     fireEvent.click(await screen.findByLabelText('Allow the rotator to flip past 90 degrees elevation'))
-    // The panel's own Save (the profile editor has a Save of its own).
-    fireEvent.click(document.querySelector('button.settings-save[type="submit"]') as HTMLButtonElement)
+    await saveAll()
 
     await waitFor(() => expect(api.get('setSettings')).toHaveBeenCalled())
-    const saved = api.get('setSettings').mock.calls[0][0] as Record<string, unknown>
+    const saved = api.get('setSettings').mock.lastCall![0] as Record<string, unknown>
     expect(saved.rotPostPass).toBe('park')
     expect(saved.rotParkAz).toBe(180)
     expect(saved.rotAllowFlip).toBe(true)

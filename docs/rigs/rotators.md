@@ -59,7 +59,7 @@ in words if the saved number cannot work.
 You can wire up and exercise the whole rotator UI with no rotator attached, two
 ways:
 
-- **In-app:** choose **Dummy (testing — no hardware)** as the model and Save —
+- **In-app:** choose **Dummy (testing — no hardware)** as the model and press **Apply** —
   Nexus runs the dummy daemon for you.
 - **External:** run `rotctld -m 1` in a terminal, then put `127.0.0.1:4533` in
   the **External rotctld (advanced)** field (it overrides the model/port above).

@@ -8,6 +8,7 @@
 // would switch a running contest to one the station cannot enter is refused, saying why.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor, within } from '@testing-library/react'
+import { saveAll, saveSomethingElse } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import { contestField, eventChips, pickContest } from './__fixtures__/pickContest'
 import type { FeaturesApi } from '../useFeatures'
@@ -134,11 +135,8 @@ async function pressStop() {
   fireEvent.click(within(group).getByRole('button', { name: 'Stop contest…' }))
 }
 
-/** The footer Save (`type="submit"`). */
-const pressSave = () =>
-  fireEvent.click(
-    screen.getAllByRole('button', { name: 'Save' }).find((b) => (b as HTMLButtonElement).type === 'submit')!,
-  )
+/** Everything on the page saved. */
+const pressSave = () => saveAll()
 
 describe('Stop contest…', () => {
   it('offers the checklist first and saves nothing until it is answered', async () => {
@@ -176,7 +174,7 @@ describe('Stop contest…', () => {
     expect(within(document.getElementById('settings-contest-pick')!).getByRole('button', { name: 'Start contest…' })).toBeTruthy()
     expect(screen.getByDisplayValue('WILL')).toBeTruthy()
     // …and a Save afterwards sends the edit, never the mode back on.
-    pressSave()
+    await pressSave()
     await waitFor(() => expect(writes()).toHaveLength(2))
     expect(writes()[1]).toMatchObject({ fdActive: false, contestQthCounty: 'WILL', mycall: 'K9ABC' })
   })
@@ -249,8 +247,8 @@ describe('Start contest…', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     // Cancel saved nothing, and the form's Save still sends the mode off.
     expect(writes()).toEqual([])
-    pressSave()
-    await waitFor(() => expect(writes()).toHaveLength(1))
+    await saveSomethingElse()
+    await waitFor(() => expect(writes()).not.toHaveLength(0))
     expect(writes()[0].fdActive).toBe(false)
   })
 })
@@ -270,7 +268,11 @@ describe('a Save never switches a running contest', () => {
     const { snapshot } = openOn({ fdActive: false, fdClass: '1D', fdSection: 'WI', contestBefore: undefined }, null)
     await screen.findAllByDisplayValue('W9CLB')
     fireEvent.click(screen.getByRole('tab', { name: 'Contesting' }))
+    // The save of the pick fails, so the form still holds it.
+    api.get('setSettings').mockRejectedValueOnce('The disk is full')
     pickContest('ARRL Field Day')
+    await screen.findByText('The disk is full')
+    api.get('setSettings').mockClear()
     station = { ...station, fdActive: true }
     snapshot(running('ilqp'))
   }
@@ -280,7 +282,7 @@ describe('a Save never switches a running contest', () => {
     // Said where the pick is, before any Save.
     expect((await screen.findByText(AGAINST, { exact: false })).closest('fieldset')!.id).toBe('settings-contest-pick')
     expect(eventChips().every((b) => b.disabled)).toBe(true)
-    pressSave()
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
     expect(await screen.findByText(REFUSED)).toBeTruthy()
     expect(writes()).toEqual([])
   })
@@ -291,8 +293,8 @@ describe('a Save never switches a running contest', () => {
     expect(screen.queryByRole('button', { name: 'Keep Illinois QSO Party' })).toBeNull()
     expect(contestField()!.textContent).toContain('Illinois QSO Party')
     fireEvent.change(screen.getByDisplayValue('COOK'), { target: { value: 'WILL' } })
-    pressSave()
-    await waitFor(() => expect(writes()).toHaveLength(1))
+    await pressSave()
+    await waitFor(() => expect(writes()).not.toHaveLength(0))
     expect(writes()[0]).toMatchObject({ fdActive: true, fdEvent: 'ilqp', contestQthCounty: 'WILL' })
   })
 
@@ -301,8 +303,8 @@ describe('a Save never switches a running contest', () => {
     await screen.findAllByDisplayValue('W9CLB')
     fireEvent.click(screen.getByRole('tab', { name: 'Contesting' }))
     pickContest('ARRL Field Day')
-    pressSave()
-    await waitFor(() => expect(writes()).toHaveLength(1))
+    await pressSave()
+    await waitFor(() => expect(writes()).not.toHaveLength(0))
     expect(writes()[0]).toMatchObject({ fdActive: false, fdEvent: 'arrlfd' })
   })
 })
@@ -311,9 +313,8 @@ describe('any other Save', () => {
   it('saves at once, with no checklist, when the mode stays on', async () => {
     openOn()
     await screen.findAllByDisplayValue('W9CLB')
-    fireEvent.click(screen.getByRole('tab', { name: 'Contesting' }))
-    pressSave()
-    await waitFor(() => expect(writes()).toHaveLength(1))
+    await saveSomethingElse()
+    await waitFor(() => expect(writes()).not.toHaveLength(0))
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 })
@@ -348,8 +349,8 @@ describe('Settings reads the contest state off the live station, not its own cop
     expect(contestField()!.disabled).toBe(true)
     expect(screen.queryByRole('button', { name: /^Keep / })).toBeNull()
     fireEvent.change(screen.getByDisplayValue('COOK'), { target: { value: 'WILL' } })
-    pressSave()
-    await waitFor(() => expect(writes()).toHaveLength(1))
+    await pressSave()
+    await waitFor(() => expect(writes()).not.toHaveLength(0))
     expect(writes()[0]).toMatchObject({ fdActive: true, fdEvent: 'nyqp', contestQthCounty: 'WILL' })
   })
 
@@ -400,8 +401,8 @@ describe('a Save after the active radio changed elsewhere', () => {
     station = { ...station, fdActive: true, fdEvent: 'nyqp', activeRadio: 1 }
     fireEvent.click(screen.getByRole('tab', { name: 'Contesting' }))
     fireEvent.change(screen.getByDisplayValue('COOK'), { target: { value: 'WILL' } })
-    pressSave()
-    await waitFor(() => expect(writes()).toHaveLength(1))
+    await pressSave()
+    await waitFor(() => expect(writes()).not.toHaveLength(0))
     expect(contestFields(writes()[0])).toEqual({ fdActive: true, fdEvent: 'nyqp', contestQthCounty: 'WILL', activeRadio: 0 })
   })
 
@@ -411,8 +412,8 @@ describe('a Save after the active radio changed elsewhere', () => {
     station = { ...station, fdActive: false, activeRadio: 1 }
     fireEvent.click(screen.getByRole('tab', { name: 'Contesting' }))
     fireEvent.change(screen.getByDisplayValue('COOK'), { target: { value: 'WILL' } })
-    pressSave()
-    await waitFor(() => expect(writes()).toHaveLength(1))
+    await pressSave()
+    await waitFor(() => expect(writes()).not.toHaveLength(0))
     expect(contestFields(writes()[0])).toEqual({ fdActive: false, fdEvent: 'ilqp', contestQthCounty: 'WILL', activeRadio: 0 })
   })
 
@@ -420,10 +421,14 @@ describe('a Save after the active radio changed elsewhere', () => {
     const { snapshot } = openOn({ fdActive: false, fdClass: '1D', fdSection: 'WI', contestBefore: undefined }, null)
     await screen.findAllByDisplayValue('W9CLB')
     fireEvent.click(screen.getByRole('tab', { name: 'Contesting' }))
+    // The save of the pick fails, so the form still holds it.
+    api.get('setSettings').mockRejectedValueOnce('The disk is full')
     pickContest('ARRL Field Day')
+    await screen.findByText('The disk is full')
+    api.get('setSettings').mockClear()
     station = { ...station, fdActive: true, activeRadio: 1 }
     snapshot(running('ilqp'))
-    pressSave()
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
     expect(
       await screen.findByText(
         'Not saved: Illinois QSO Party is running, and this form holds ARRL Field Day as the event. Save does not switch contests. Choose Keep Illinois QSO Party, or use Switch contest… to end it and start another.',
@@ -438,8 +443,8 @@ describe('a Save after the active radio changed elsewhere', () => {
     station = { ...station, activeRadio: 1 }
     fireEvent.click(screen.getByRole('tab', { name: 'Contesting' }))
     pickContest('ARRL Field Day')
-    pressSave()
-    await waitFor(() => expect(writes()).toHaveLength(1))
+    await pressSave()
+    await waitFor(() => expect(writes()).not.toHaveLength(0))
     expect(contestFields(writes()[0])).toEqual({ fdActive: false, fdEvent: 'arrlfd', contestQthCounty: 'COOK', activeRadio: 0 })
   })
 })

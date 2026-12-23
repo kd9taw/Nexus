@@ -15,6 +15,7 @@
 // a pin. The hint has to say so; the tests below pin that it does.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { saveAll } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import type { RadioStatus } from '../types'
@@ -137,11 +138,8 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-function clickSave() {
-  const save = screen
-    .getAllByRole('button', { name: 'Save' })
-    .find((b) => (b as HTMLButtonElement).type === 'submit')!
-  fireEvent.click(save)
+async function clickSave() {
+  await saveAll()
 }
 
 /** The saved payload — these are all STATION-WIDE fields, so they ride `setSettings`. */
@@ -157,7 +155,7 @@ describe('Tune power — the fixed low level a tune-up keys at', () => {
     fireEvent.click(await screen.findByRole('tab', { name: 'FT8 / FT4' }))
     const input = await screen.findByLabelText(/Tune power/i)
     fireEvent.change(input, { target: { value: '10' } })
-    clickSave()
+    await clickSave()
     expect((await savedPayload()).tunePowerPct).toBe(10)
   })
 
@@ -169,8 +167,10 @@ describe('Tune power — the fixed low level a tune-up keys at', () => {
     fireEvent.click(await screen.findByRole('tab', { name: 'FT8 / FT4' }))
     const input = await screen.findByLabelText(/Tune power/i)
     fireEvent.change(input, { target: { value: '10' } })
+    await clickSave()
+    expect((await savedPayload()).tunePowerPct).toBe(10)
     fireEvent.change(input, { target: { value: '' } })
-    clickSave()
+    await clickSave()
     expect((await savedPayload()).tunePowerPct).toBeNull()
   })
 
@@ -251,7 +251,7 @@ describe('the two CAT declarations (#145 — a rig that keys at launch)', () => 
     fireEvent.change(await screen.findByLabelText(/Keying line at startup/i), {
       target: { value: 'low' },
     })
-    clickSave()
+    await clickSave()
     const payload = await savedPayload()
     expect(payload.catSerialHandshake).toBe('none')
     expect(payload.catPttLineState).toBe('low')

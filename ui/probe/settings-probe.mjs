@@ -29,6 +29,10 @@
 //      px, is what a press at its middle meets, and stands on none of its setting's own controls; the first one of the
 //      tab shows its help when pressed. "Always show help" can be pressed there and in a 390 px wide window, and with
 //      it on no "?" and no shut help is left. Its control: a "?" with something laid over it must be seen.
+//   9. WHAT WAITS IS SAID AND CAN BE PRESSED. At 1366×768 in English, German and Russian and at 390×844, with a radio
+//      connection, a sound device and a transmit safety value changed: the bar stands under the cards inside the window,
+//      each of its buttons and of the safety row's is what a press at its middle meets, the cards keep 200 px and
+//      nothing goes sideways. Its control: a sheet laid over the bar must be seen.
 //
 // THE CONTROL, run every time: a planted 4000 px element in the scroller must read as a sideways scroll, and a
 // search for a section must be able to fail (a label nobody has finds no hit); if either cannot fail the probe says
@@ -348,6 +352,58 @@ try {
         await sleep(400)
         await p.evaluate(`(() => { const f = document.querySelector('.settings-help-btn').parentElement; const d = document.createElement('div'); d.style.cssText = 'position:absolute;inset:0;z-index:9'; f.appendChild(d); return 1 })()`)
         if (!(await p.evaluate(ASKS)).bad.some((x) => x.endsWith('covered'))) red('control: a "?" with a sheet laid over it was not seen')
+      }
+      await p.close()
+    }
+  }
+
+  // ── 9. what waits is said and can be pressed ──────────────────────────────────────────────────
+  // At 1366×768 in English, German and Russian and at 390×844, with a radio connection, a sound device and a transmit
+  // safety value all changed and not applied: the bar stands inside the window under the cards, every button of it and
+  // of the safety row is what a press at its middle meets, the cards keep at least 200 px, and the page does not go sideways.
+  // Its control: a sheet laid over the bar must be seen.
+  {
+    const SET = `(el, v) => { const proto = el instanceof HTMLSelectElement ? HTMLSelectElement : HTMLInputElement; Object.getOwnPropertyDescriptor(proto.prototype, 'value').set.call(el, v); el.dispatchEvent(new Event(el instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true })) }`
+    const BAR = `(async () => {
+      const bad = []
+      const bar = document.querySelector('.settings-savebar'), sc = document.querySelector('.settings-scroll')
+      const b = bar.getBoundingClientRect(), s = sc.getBoundingClientRect()
+      if (b.bottom > innerHeight + 1 || b.top < s.bottom - 1) bad.push('the bar is not under the cards inside the window: ' + [b.top, b.bottom, s.bottom, innerHeight].map(Math.round))
+      if (s.height < 200) bad.push('the cards are left ' + Math.round(s.height) + ' px')
+      if (document.documentElement.scrollWidth > innerWidth + 1 || sc.scrollWidth > sc.clientWidth + 1) bad.push('it goes sideways')
+      const buttons = [...document.querySelectorAll('.settings-savebar button, .settings-notsaved button')].filter((x) => x.offsetHeight > 0)
+      for (const x of buttons) {
+        x.scrollIntoView({ block: 'nearest' }); await new Promise((r) => setTimeout(r, 30))
+        const r = x.getBoundingClientRect(), at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+        if (!(at && x.contains(at))) bad.push('"' + x.textContent.trim() + '" is covered')
+      }
+      return { bad, buttons: buttons.length, groups: document.querySelectorAll('.settings-waits[data-group]').length, safety: document.querySelectorAll('.settings-notsaved').length }
+    })()`
+    for (const [locale, size] of [['en', FLOOR], ['de', FLOOR], ['ru', FLOOR], ['en', { w: 390, h: 844, scale: 1, name: '390x844' }]]) {
+      const p = await openSettings(size, { 'nexus.locale': locale })
+      if (!p) continue
+      const tab = (id) => p.evaluate(`document.querySelectorAll('.settings-tabs [role=tab]')[${reg.SETTINGS_TABS.findIndex((t) => t.id === id)}].click(); 1`)
+      await tab('radio'); await sleep(500)
+      await p.evaluate(`document.querySelectorAll('.settings-settled button[aria-expanded="false"]').forEach((b) => b.click()); 1`)
+      await sleep(300)
+      const changed = await p.evaluate(`(() => {
+        const set = ${SET}
+        const boxes = [...document.querySelectorAll('.settings-waitsfor:not([hidden])')]
+        const pick = (el) => { const o = el && [...el.options].find((o) => !o.disabled && o.value !== el.value); if (o) set(el, o.value); return !!o }
+        const ptt = boxes.flatMap((b) => [...b.querySelectorAll('select')]).find((s) => [...s.options].some((o) => o.value === 'vox'))
+        const audio = document.querySelector('#settings-audio .settings-waitsfor select')
+        return { ptt: pick(ptt), audio: pick(audio) }
+      })()`)
+      await tab('ft'); await sleep(500)
+      await p.evaluate(`(() => { const set = ${SET}; const w = document.querySelector('[data-setting="txWatchdogMin"]'); w.scrollIntoView({ block: 'center' }); set(w, '3') })()`)
+      await sleep(400)
+      const at = `${locale} at ${size.name ?? size.w}`
+      const m = await p.evaluate(BAR)
+      if (!changed.ptt || !changed.audio || m.groups !== 2 || m.safety !== 1 || m.buttons < 8) red(`what waits was not all drawn in ${at}: ${JSON.stringify({ changed, ...m })}`)
+      if (m.bad.length) red(`what waits, ${at}: ${m.bad.join('; ')}`)
+      if (locale === 'en' && size === FLOOR) {
+        await p.evaluate(`(() => { const d = document.createElement('div'); d.style.cssText = 'position:fixed;left:0;right:0;bottom:0;height:200px;z-index:9999'; document.body.appendChild(d) })()`)
+        if (!(await p.evaluate(BAR)).bad.some((x) => x.endsWith('covered'))) red('control: a sheet laid over the bar was not seen')
       }
       await p.close()
     }

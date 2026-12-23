@@ -1,5 +1,5 @@
 import { localizeRefusal } from '../radioRefusal'
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { isStreamInput } from '../remote-native/stream-input'
 import { useStreamWatched } from '../remote-native/stream-watched'
 import { JS8_UNJOINABLE_GROUPS } from '../js8Vocab'
@@ -134,14 +134,14 @@ import { drivesAnotherStation } from '../features/durableStore'
 import { ShackFilesSave } from './ShackFilesSave'
 import { type CloudlogStation } from '../api'
 import { findDaxDevices, flexDaxAudioMissing, isDaxPaired } from '../features/dax'
-import type { AssistanceEvent, ClubFirewall, ClubLink, ConnEvent, CredStatus, DecodeLoad, FieldDayStatus, FreedvState, ParsecPresence } from '../types'
+import type { AppSnapshot, AssistanceEvent, ClubFirewall, ClubLink, ConnEvent, CredStatus, DecodeLoad, FieldDayStatus, FreedvState, ParsecPresence } from '../types'
 import { SettingsStation } from './SettingsStation'
 import { SettingsContestingTab } from './SettingsContestingTab'
 import { SettingsConnections, SettingsLogPrograms } from './SettingsServicesTab'
 import { ServiceLine, programState, SettingsLanding } from './ServiceLine'
 import { setHelpAlways, useHelpAlways } from '../settings/helpAlways'
 import { SettingsLogbookTab } from './SettingsLogbookTab'
-import { SettingsRotatorAmpLimits } from './SettingsRotatorAmpTab'
+import { SettingsRotatorAmpLimits, baudForRotator } from './SettingsRotatorAmpTab'
 import { SettingsFeatures, SettingsThisComputer } from './SettingsAppTab'
 import { SettingsAppearanceTab, SettingsAccessibility } from './SettingsAppearanceTab'
 import { SettingsPounce, SettingsAlerts } from './SettingsSpotsTab'
@@ -188,6 +188,10 @@ import { describeRadioRouting, ROUTE_MODES, ROUTE_MODE_LABEL, type RouteLine } f
 import { RadioSetupWizard } from './RadioSetupWizard'
 import { useDriving } from './ThisComputerAudio'
 import { asDriveForm, newDriveForm } from '../settings/driveEdit'
+import { APPLY_GROUPS, LIVE, SAFETY, groupOf, onlyThese, waits, type ApplyGroup } from '../settings/howSaves'
+import { useSaving, type SaveAnswer } from '../settings/useSaving'
+import { noteWaiting } from '../settings/waitingNote'
+import { SafetySave, SaveBar, SettingsSaving, SettledLine, Waits, useOpenGroups, waitingName, type SavingView } from './SettingsSaving'
 import { changedSince, mergeKeyEdits, mergeListEdit, patchRadio, patchSettings } from '../settings/patch'
 import type { FitRule, Scale, ScaleMode } from '../useScale'
 import { SCALE_STEPS, fitScale, scaleCeiling } from '../useScale'
@@ -749,6 +753,15 @@ function splitRadioFields(changes: Partial<Settings>): { radio: Partial<RadioPro
 /** Two programs' own names, the headings of their lines on Services: names, never translated. */
 const PROGRAM_NAMES = { wsjtx: 'WSJT-X', hrd: 'HRD Logbook' } as const
 
+/** The Connection choice in the words of its own list, for the settled line. */
+const RIG_CONN_WORDS: Record<string, MessageKey> = {
+  serial: 'settings.rigControl.conn.serial',
+  network: 'settings.rigControl.conn.network',
+  omnirig: 'settings.rigControl.conn.omnirig',
+  icomlan: 'settings.rigControl.conn.icomlan',
+  tci: 'settings.rigControl.conn.tci',
+}
+
 const OMNIRIG_SLOTS: Record<1 | 2, string> = { 1: 'RIG 1', 2: 'RIG 2' }
 
 export function SettingsPanel({
@@ -937,6 +950,9 @@ export function SettingsPanel({
     if (a.txMeterStyle) setTxMeterStyle(a.txMeterStyle)
   }
   const [form, setForm] = useState<Settings | null>(null)
+  // The form this instant: `setForm`'s value before it is drawn, for a save that follows another at once.
+  const formRef = useRef<Settings | null>(null)
+  formRef.current = form
   // The operator's own answer on the network's decodes switch in this form, or null before one. It lives as long
   // as the form does: the network's section is drawn only while the App tab shows, and an answer it kept itself
   // was forgotten on leaving the tab while the form's unsaved no lived on, so another switch re-ticked it. And no
@@ -1020,7 +1036,12 @@ export function SettingsPanel({
   const [diagLogPath, setDiagLogPath] = useState('')
   const [recordingsPath, setRecordingsPath] = useState('')
   const [status, setStatus] = useState<'idle' | 'loading' | 'saving' | 'saved'>('loading')
-  const [error, setError] = useState<string | null>(null)
+  const [error, setErrorText] = useState<string | null>(null)
+  const errorRef = useRef('')
+  const setError = (text: string | null) => {
+    if (text) errorRef.current = text
+    setErrorText(text)
+  }
   const [rigModels, setRigModels] = useState<[number, string][]>([])
   // Full Hamlib catalog (thousands of entries) — fetched lazily only when the
   // operator checks "Show all models", so the common case (curated ~50) stays fast.
@@ -1685,6 +1706,7 @@ export function SettingsPanel({
     void refreshStationFields()
   }, [activeStationProfile])
   const lastActiveRef = useRef<number | undefined>(undefined)
+  const lastEditedRef = useRef<number | undefined>(undefined)
   useEffect(() => {
     if (activeRadioId == null) return
     if (lastActiveRef.current === undefined) {
@@ -1693,8 +1715,12 @@ export function SettingsPanel({
     }
     if (lastActiveRef.current === activeRadioId) return
     lastActiveRef.current = activeRadioId
-    void getSettings()
+    void saving
+      .settle()
+      .then(() => getSettings())
       .then((s) => {
+        // The new radio's settings take the page: what waited for the old one's Apply was never sent.
+        if (lastEditedRef.current !== activeRadioId) sayNotSent()
         setForm(withValidLowTone(s))
         dirtyRef.current = false
       savedRef.current = s
@@ -1847,6 +1873,7 @@ export function SettingsPanel({
   // Tracks unsaved flat-form edits, so switching the active radio (which reloads the form) can warn
   // before discarding them. A ref (not state) — read synchronously in the switch handler, no re-render.
   const dirtyRef = useRef(false)
+  const saveDueRef = useRef<(keys: string[]) => Promise<SaveAnswer>>(async () => 'held')
   /**
    * The last SAVED settings — what the form looked like when it last matched disk.
    *
@@ -2148,8 +2175,9 @@ export function SettingsPanel({
   const handleAddRadio = async () => {
     // Selecting the new radio for editing (below) replaces what the rig form holds, so unsaved
     // edits get the same confirm as Edit gives them.
+    await saving.settle()
     if (
-      dirtyRef.current &&
+      waitingKeys().length > 0 &&
       !(await confirmDialog({
         title: t('settings.radios.edit.confirm.title'),
         body: t('settings.radios.edit.confirm.body'),
@@ -2390,8 +2418,9 @@ export function SettingsPanel({
   // writes just this radio (via update_radio_profile) when it isn't the active one.
   const handleConfigureRadio = async (id: number) => {
     if (id === editingRadioId) return
+    await saving.settle()
     if (
-      dirtyRef.current &&
+      waitingKeys().length > 0 &&
       !(await confirmDialog({
         title: t('settings.radios.edit.confirm.title'),
         body: t('settings.radios.edit.confirm.body'),
@@ -2411,8 +2440,9 @@ export function SettingsPanel({
   // MAKE ACTIVE — the operating radio swap (carrier dropped first). Separate from Edit now, so
   // configuring a second rig no longer forces you to start operating on it.
   const handleMakeActive = async (id: number) => {
+    await saving.settle()
     if (
-      dirtyRef.current &&
+      waitingKeys().length > 0 &&
       !(await confirmDialog({
         title: t('settings.radios.makeActive.confirm.title'),
         body: t('settings.radios.makeActive.confirm.body'),
@@ -2424,6 +2454,7 @@ export function SettingsPanel({
     }
     void withErrorToast(() => setActiveRadio(id), t('settings.radios.switch.failed')).then((s) => {
       if (!s) return
+      lastEditedRef.current = id // asked above: the switch below need not say it again
       void getSettings().then((full) => {
         setForm(full)
         dirtyRef.current = false
@@ -2675,6 +2706,16 @@ export function SettingsPanel({
   //
   // Takes the form explicitly: setForm is async, so a caller that just built a new form must
   // hand it over rather than let this read a stale closure.
+  const settleDrive = async (next: NonNullable<typeof form>) => {
+    const drive = driveLeftRef.current
+    // A move made while that is on its way is the next Save's, under a name of its own.
+    const left = drive && { ...drive, form: newDriveForm() }
+    driveLeftRef.current = left
+    // The form can show a lower level than the slider was left at: nothing may stay above what it shows.
+    if (drive) await saveDriveEdit(Math.min(drive.level, next.txLevel), drive.form, next.activeRadio ?? 0)
+    if (driveLeftRef.current === left) driveLeftRef.current = null
+  }
+
   const persistRadioForm = async (next: NonNullable<typeof form>, forced: Partial<Settings> = {}) => {
     // Every save moves whatever the backend derives from the saved settings — today the
     // contest role preview, which is why it reads this rather than the form.
@@ -2699,13 +2740,7 @@ export function SettingsPanel({
       await patchRadio(editingRadioId, (stored) => radioPatch({ ...stored, ...radio }))
     } else {
       await saveForm({ ...next, mycall: next.mycall.trim().toUpperCase() }, forced)
-      const drive = driveLeftRef.current
-      // A move made while that is on its way is the next Save's, under a name of its own.
-      const left = drive && { ...drive, form: newDriveForm() }
-      driveLeftRef.current = left
-      // The form can show a lower level than the slider was left at: nothing may stay above what it shows.
-      if (drive) await saveDriveEdit(Math.min(drive.level, next.txLevel), drive.form, next.activeRadio ?? 0)
-      if (driveLeftRef.current === left) driveLeftRef.current = null
+      await settleDrive(next)
     }
     // The form's `radios` is a copy, and the writes above changed the profiles it copies, so take
     // it again. Edit loads a radio from this copy and `withActiveRadioConfig` writes the operating
@@ -2719,7 +2754,7 @@ export function SettingsPanel({
     // that gives a radio its first model starts it ON for a radio with no DATA mode (a TS-480), so
     // the switch shows what that radio will be commanded in.
     const shown = radios?.find((r) => r.id === (editingRadioId ?? next.activeRadio))
-    const plainSsb = shown ? { dataModesPlainSsb: shown.dataModesPlainSsb } : {}
+    const plainSsb = shown?.dataModesPlainSsb !== undefined ? { dataModesPlainSsb: shown.dataModesPlainSsb } : {}
     // A setting this Save changed that the station keeps as it has it (set at the station only:
     // from afar, or while its screen is streamed; its field was locked after it was typed in) shows
     // the station's value now, a radio's from that radio, never the one typed, and says so.
@@ -2730,7 +2765,20 @@ export function SettingsPanel({
       if (from[key] !== (next as unknown as Record<string, unknown>)[key]) kept[key] = from[key]
     }
     if (Object.keys(kept).length > 0) pushToast(t('settings.stationOnly.kept'), 'info')
-    setForm((prev) => (prev ? { ...prev, radios, txCardModels, ...plainSsb, ...kept } : prev))
+    // …but never over a change the form holds that this save did not carry: it waits for its Apply.
+    const answered = { radios, txCardModels, ...plainSsb, ...kept }
+    const adopt = (prev: Settings): Settings => {
+      const holds = prev as unknown as Record<string, unknown>
+      const sent = next as unknown as Record<string, unknown>
+      return {
+        ...prev,
+        ...Object.fromEntries(
+          Object.entries(answered).filter(([k]) => k === 'radios' || JSON.stringify(holds[k]) === JSON.stringify(sent[k])),
+        ),
+      }
+    }
+    if (formRef.current) formRef.current = adopt(formRef.current)
+    setForm((prev) => (prev ? adopt(prev) : prev))
     // The baseline the next Save is diffed against (`saveForm`) holds the radio fields as the form
     // now holds them: the radio on the form, whichever it is, so only the operator's next edit of it
     // reads as a change. (The station-wide save of a form showing another radio leaves the radio
@@ -2738,7 +2786,10 @@ export function SettingsPanel({
     // Test CAT and Auto-test save through here too, so the radio fields move here for every caller;
     // `commitSave` then takes the whole of what this returns.
     const saved = { ...next, radios, txCardModels, ...plainSsb, ...kept }
-    if (savedRef.current) savedRef.current = { ...savedRef.current, ...radioPatch(saved), radios, txCardModels }
+    // Only the fields the form holds: `radioPatch` fills in the ones a station never stored, and a baseline with more
+    // in it than the form would read as changes nobody made.
+    const patch = Object.entries(radioPatch(saved)).filter(([k]) => (saved as unknown as Record<string, unknown>)[k] !== undefined)
+    if (savedRef.current) savedRef.current = { ...savedRef.current, ...Object.fromEntries(patch), radios, txCardModels }
     return saved
   }
 
@@ -2755,7 +2806,8 @@ export function SettingsPanel({
   // (launching rigctld for CAT) from these exact values, then probe the rig and
   // show a green/red result with the read frequency or a specific error.
   const handleTestCat = async () => {
-    if (!form) return
+    if (!form || catTesting) return
+    await saving.settle()
     if (!form.mycall.trim()) {
       setError(t('settings.cat.callsignRequired'))
       return
@@ -2764,8 +2816,12 @@ export function SettingsPanel({
     setCatResult(null)
     setError(null)
     try {
-      await persistRadioForm(form)
-      onSaved?.()
+      // ⛔ What waits in another group, and a transmit safety value not saved yet, stay where they are.
+      errorRef.current = ''
+      if ((await saving.alone(() => saveOnly(waitingIn('radio')))) !== 'saved') {
+        setCatResult({ ok: false, detail: errorRef.current || t('settings.cat.test.failed') })
+        return
+      }
       if (editingRadioId != null && editingRadioId !== form.activeRadio) {
         // test_cat reports the ACTIVE radio's CAT state — it has no radio argument. Running it
         // here would save this radio's config and then hand back a green tick earned by the
@@ -2794,6 +2850,7 @@ export function SettingsPanel({
   const handleAutoTestPorts = async (base?: typeof form) => {
     const f = base ?? form
     if (!f) return
+    await saving.settle()
     setCatTesting(true)
     setAutoTestSecs(0)
     setCatResult(null)
@@ -2815,10 +2872,16 @@ export function SettingsPanel({
             ? {}
             : { rigModel: r.model, rigModelName: r.modelName }),
         }
+        formRef.current = next
         setForm(next)
-        await persistRadioForm(next)
-        onSaved?.()
-        setCatResult({ ok: true, detail: `✓ ${r.detail}` })
+        // The connection it found, with the rest of the radio's group: nothing else that waits.
+        errorRef.current = ''
+        const answer = await saving.alone(() => saveOnly(waitingIn('radio')))
+        setCatResult(
+          answer === 'saved'
+            ? { ok: true, detail: `✓ ${r.detail}` }
+            : { ok: false, detail: errorRef.current || t('settings.cat.autoTest.failed') },
+        )
       } else {
         setCatResult({ ok: false, detail: r.detail })
       }
@@ -2836,6 +2899,7 @@ export function SettingsPanel({
   // rig/antenna/CAT/band setup in one move (loading applies via the normal Save path).
   const handleSaveProfile = async () => {
     if (!form || !newProfileName.trim()) return
+    await saving.settle()
     // Snapshot the last-SAVED settings, never the dirty form — a half-edited
     // form must not become a named configuration.
     const saved = await getSettings()
@@ -2846,6 +2910,8 @@ export function SettingsPanel({
   const handleLoadProfile = async () => {
     const p = profiles.find((x) => x.name === selectedProfile)
     if (!p) return
+    await saving.settle()
+    sayNotSent()
     // MERGE onto the current settings (see profiles.mergeProfile): identity,
     // license class, the radio roster and sync cursors never import, and a key
     // the profile predates keeps its current value — the raw replay this
@@ -2859,6 +2925,8 @@ export function SettingsPanel({
     // being edited — drop back to the active radio (the MACHINE's, never the profile's).
     setEditingRadioId(merged.activeRadio)
     driveLeftRef.current = null
+    dirtyRef.current = false
+    savedRef.current = merged
     await setSettings(merged)
     onSaved?.()
     pushToast(t('settings.profiles.loaded', { name: p.name }), 'success')
@@ -2896,15 +2964,16 @@ export function SettingsPanel({
     }
   }
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!form) return
-    if (!form.mycall.trim()) {
-      // Don't dead-end on another tab: route the operator to where the fix is instead of a
-      // silently-greyed Save button with a context-free "required" error.
+  // THE CHECKS BEFORE A SAVE. `next` is the station as this save would leave it: the settings in `keys` as the form
+  // has them, everything else as saved. So each check asks about THIS change, and a setting that is wrong elsewhere
+  // never stops another from being saved.
+  const checked = async (next: Settings, keys: readonly string[]): Promise<SaveAnswer> => {
+    const has = (...k: (keyof Settings)[]) => k.some((x) => keys.includes(x))
+    if (has('mycall') && !next.mycall.trim()) {
+      // Don't dead-end on another tab: route the operator to where the fix is, with the reason.
       setTab('station')
       setError(t('settings.save.callsignFirst'))
-      return
+      return 'held'
     }
     // The position name is MANDATORY once club sync is configured, and only then — a station
     // that never joins a club event owes nobody a tent name. It is what the club band board
@@ -2922,11 +2991,11 @@ export function SettingsPanel({
     // by its callsign on the wire. So this asks only whether THIS save turns club sync on, or
     // takes away a name that was already there. (The shipped settings reference described this
     // narrower rule all along; the code was the half that overreached.)
-    if (positionNameMissing(savedRef.current, form)) {
+    if (has('fdHostEnable', 'fdJoinAddr', 'fdPositionName') && positionNameMissing(savedRef.current, next)) {
       setTab('contesting')
       setError(t('settings.save.fdPositionName'))
       setPosNameInvalid(true)
-      return
+      return 'held'
     }
     // JS8Call will not let @APRSIS or @JS8NET be joined as a group: while either is in the Groups
     // field its Settings refuses OK, whatever else changed ("%1 is a group that cannot be joined",
@@ -2935,39 +3004,39 @@ export function SettingsPanel({
     // the switches here that save on the click, a cockpit's own settings and the backend's own
     // writers (window places, band and rig state) never pass through it, and the engine never
     // joins the group either way.
-    const unjoinable = (form.js8Groups ?? [])
+    const unjoinable = (next.js8Groups ?? [])
       .map((g) => g.trim().toUpperCase())
       .find((g) => JS8_UNJOINABLE_GROUPS.includes(g))
-    if (unjoinable) {
+    if (has('js8Groups') && unjoinable) {
       setTab('js8')
       setError(t('settings.save.js8GroupCannotJoin', { group: unjoinable }))
-      return
+      return 'held'
     }
     // JS8Call's Settings refuse a CQ message that is not empty, does not start with CQ and does not
     // hold the callsign (Configuration.cpp:3003-3008), and so does this Save.
-    if (js8CqTextRefused(form.js8CqText ?? '', form.mycall ?? '')) {
+    if (has('js8CqText', 'mycall') && js8CqTextRefused(next.js8CqText ?? '', next.mycall ?? '')) {
       setTab('js8')
       setError(t('settings.save.js8CqText'))
-      return
+      return 'held'
     }
     // "Share this radio with other programs" and "Share by TCI" on one port: whichever starts
     // second cannot have it, and the operator would find out from a refusal in the log. Refused ON
     // THE CHANGE, as the position name is: a station that already holds the two on one port (an
     // older file, or a computer driving the station, where both are the station's) still saves
     // everything else.
-    const portClash = sharePortClash(form)
+    const portClash = sharePortClash(next)
     if (portClash !== null && portClash !== sharePortClash(savedRef.current)) {
       setTab('radio')
       setError(t('settings.save.tciServerPortClash', { port: portClash }))
-      return
+      return 'held'
     }
     // Check the RADIO before saving it. Until now the callsign was the only validated field, so
     // every way of getting the rig wrong saved silently and then behaved like broken hardware —
     // the symptom always shows up far from the cause. Errors block and name the fix; warnings are
     // stated and the operator proceeds, because an unusual-but-correct station must never be
     // locked out of its own configuration by a heuristic.
-    const rigProblems = checkRigForm(
-      form,
+    const rigProblems = !keys.some((k) => groupOf(k) === 'radio' || groupOf(k) === 'sound') ? rigChecks : checkRigForm(
+      next,
       serialPorts,
       portlessRigModels,
       portInfos,
@@ -2975,12 +3044,12 @@ export function SettingsPanel({
       icomLanPwSaved,
     )
     setRigChecks(rigProblems)
-    if (blocks(rigProblems)) {
+    if (rigProblems !== rigChecks && blocks(rigProblems)) {
       setTab('radio')
       setError(
         rigProblems.find((c) => c.level === 'error')?.message ?? t('settings.save.checkRadio'),
       )
-      return
+      return 'held'
     }
     // ⭐ A SAVE NEVER SWITCHES A RUNNING CONTEST. The station ends the running contest and starts the
     // picked one when a save carries a different pick (`save_switches_contest`); from this form that
@@ -2988,18 +3057,18 @@ export function SettingsPanel({
     // so the only pick this form can hold against it is one made before it started: that Save is
     // refused whole, saying so. "Running" is the live station's (the snapshot), never this form's
     // copy. Switching is the contest setup's (Switch contest…), which asks first.
-    const writing = changedSince(savedRef.current, form)
+    const writing = changedSince(savedRef.current, next)
     if (fieldDay && 'fdEvent' in writing && ((writing.fdEvent ?? '').trim() || 'arrlfd') !== (fieldDay.event || 'arrlfd')) {
       setTab('contesting')
       setError(t('settings.save.contestRunning', { contest: contestName(fieldDay.event || 'arrlfd'), pick: pickedContest }))
-      return
+      return 'held'
     }
     // ⭐ THE STATION'S CALL CHANGED WHILE A CONTEST ENTRY RUNS asks once before it saves (the
     // operator's decision, 2026-11-01): an entry is operated under one call (ARRL Field Day rules
     // 6.12 and 6.2), and its log and Cabrillo stay under the call it was started with. Asked of the
     // station's call only, never the operator at the key (`fdOperator`), whom a club rotates. A
     // Save that turns the contest off is the checklist's below, and asks nothing here.
-    const entryCall = entryCallChanged(savedRef.current, form, fieldDay)
+    const entryCall = entryCallChanged(savedRef.current, next, fieldDay)
     if (
       entryCall &&
       !(await confirmDialog({
@@ -3008,17 +3077,20 @@ export function SettingsPanel({
         confirmLabel: t('settings.save.entryCall.action'),
       }))
     ) {
-      return
+      // Declined: the call the station has stays, on the page too.
+      const mycall = savedRef.current?.mycall ?? ''
+      setForm((prev) => (prev ? { ...prev, mycall } : prev))
+      return 'held'
     }
     // ⭐ THE CONTEST-OVER CHECKLIST (ContestOverDialog.tsx): a Save that turns Contest mode off
     // offers it FIRST and saves nothing until it is answered — the merge and the export need the
     // session the mode holds. "Now" is what this Save would leave: the live settings, with this
     // form's own changes. It says the club chip's count of contacts the host does not have yet.
     // With nothing to offer or say, the Save goes ahead as it always did.
-    if (savedRef.current?.fdActive === true && !form.fdActive) {
+    if (savedRef.current?.fdActive === true && !next.fdActive) {
       const live = await getSettings()
       const offer = contestOverOffer(
-        { ...live, ...changedSince(savedRef.current, form) },
+        { ...live, ...changedSince(savedRef.current, next) },
         fieldDay?.log?.length ?? 0,
         fieldDay?.event,
         fieldDay?.club?.queued ?? 0,
@@ -3026,11 +3098,88 @@ export function SettingsPanel({
       if (hasOffer(offer)) {
         setOverVia('save')
         setOverOffer(offer)
-        return
+        return 'asked'
       }
     }
-    await commitSave(form).catch(() => {})
+    return commitSave(next).then(
+      () => 'saved' as const,
+      () => 'held' as const,
+    )
   }
+
+  // SAVE THESE SETTINGS AND NO OTHERS: what else the form holds changed goes as it is saved, so nothing that waits
+  // for its Apply or its own Save ever rides along.
+  const saveOnly = async (keys: readonly string[]): Promise<SaveAnswer> => {
+    const now = formRef.current
+    const was = savedRef.current
+    if (!now || !was) return 'held'
+    return checked(onlyThese(now, was, saving.changed(), keys), keys)
+  }
+
+  // What the page saves by itself (`useSaving`). The Drive and the RX gain of the radio in use moved in the radio as
+  // the slider moved: the station is told the slider was let go, and no save of the settings follows, which would
+  // empty the messages waiting to go out.
+  const saveDue = async (keys: string[]): Promise<SaveAnswer> => {
+    const live = editingOtherRadio ? [] : keys.filter((k) => LIVE.includes(k as keyof Settings))
+    const rest = keys.filter((k) => !live.includes(k))
+    if (live.length > 0 && formRef.current && savedRef.current) {
+      const now = formRef.current
+      await settleDrive(now).catch(() => pushToast(t('settings.audio.txPower.failed'), 'error'))
+      savedRef.current = { ...savedRef.current, ...Object.fromEntries(live.map((k) => [k, now[k as keyof Settings]])) }
+    }
+    return rest.length === 0 ? 'saved' : saveOnly(rest)
+  }
+
+  // A confirmation download signs in with the login on the page: it saves that service's own group first, and
+  // nothing else that waits.
+  const saveLogin = (payload: Settings, group: ApplyGroup): Promise<AppSnapshot> =>
+    saving.alone(async () => {
+      const was = savedRef.current ?? payload
+      const login = waitingIn(group)
+      const keep = [...login, 'lotwLastQsl', ...(editingOtherRadio ? RADIO_FIELDS : [])]
+      const saved = await saveForm(onlyThese(payload, was, Object.keys(changedSince(was, payload)), keep))
+      const now = payload as unknown as Record<string, unknown>
+      if (savedRef.current) savedRef.current = { ...savedRef.current, ...Object.fromEntries(login.map((k) => [k, now[k]])) }
+      setSavedTick((n) => n + 1)
+      return saved
+    })
+
+  const saving = useSaving({ form, formRef, baseline: savedRef, edited: dirtyRef, save: (keys) => saveDueRef.current(keys) })
+  saveDueRef.current = saveDue
+  const waitingKeys = (): string[] => saving.changed().filter(waits)
+  const waitingIn = (group: ApplyGroup): string[] => waitingKeys().filter((k) => groupOf(k) === group)
+  const nameWaiting = (key: string) => waitingName(key, saving.shownOf(key))
+  // Something waited and is gone unsent (Settings left, the radio switched elsewhere, a profile loaded): say so.
+  const sayNotSent = () => {
+    const names = [...new Set(waitingKeys().map(nameWaiting))]
+    if (names.length > 0) pushToast(t('settings.saving.notSent', { names: names.join(', ') }), 'info', 12000)
+    noteWaiting([])
+  }
+
+  // One group's Apply, or a transmit safety value's Save: these settings, once nothing else is being saved.
+  const applyKeys = async (keys: string[]): Promise<SaveAnswer> => saving.alone(() => saveOnly(keys)).catch(() => 'held' as const)
+  const applyGroup = async (group: ApplyGroup) => {
+    // The radio in use is applied and asked: Test CAT's own press, which applies its group first.
+    if (group === 'radio' && !editingOtherRadio && (form?.rigModel ?? 0) !== 0) await handleTestCat()
+    else await applyKeys(waitingIn(group))
+  }
+  const putBack = (keys: string[]) => {
+    const was = savedRef.current as unknown as Record<string, unknown> | null
+    if (!was) return
+    const old = Object.fromEntries(keys.map((k) => [k, was[k]])) as Partial<Settings>
+    if (formRef.current) formRef.current = { ...formRef.current, ...old }
+    setForm((prev) => (prev ? { ...prev, ...old } : prev))
+    saving.release(keys)
+    setError(null)
+  }
+  const undoLast = () => {
+    const old = saving.last?.undo
+    if (!old) return
+    saving.clearLast()
+    markDirty()
+    setForm((prev) => (prev ? { ...prev, ...old } : prev))
+  }
+
 
   // Fields saved outside the form (the contest setup, Stop contest…): the form and its baseline both
   // take them, so the form neither shows them as unsaved nor sends its older values back on a Save.
@@ -3057,9 +3206,13 @@ export function SettingsPanel({
       // Editing a NON-active radio writes ONLY that radio's CAT/audio/PTT/rotator/native config;
       // the active radio, its flat mirror and station-wide settings are untouched (the backend
       // re-syncs the flat mirror from the still-active radio). No live rig swap.
+      const sent = { ...changedSince(savedRef.current, next), ...forced }
       const saved = await persistRadioForm(next, forced)
-      dirtyRef.current = false
-      savedRef.current = saved
+      // The baseline takes what this save carried, and only that: a change made meanwhile is the next save's.
+      if (savedRef.current) {
+        const now = saved as unknown as Record<string, unknown>
+        savedRef.current = { ...savedRef.current, ...Object.fromEntries(Object.keys(sent).map((k) => [k, now[k]])) }
+      }
       setStatus('saved')
       onSaved?.()
     } catch (err) {
@@ -3076,11 +3229,50 @@ export function SettingsPanel({
   // (the merge, the export and Unassisted are done by then). The form shows what was put back.
   const turnOffWithChecklist = async (putBack: Partial<Settings>) => {
     if (!form) return
-    const next = { ...form, ...putBack }
-    await commitSave(next, putBack)
-    setForm(next)
+    const now = formRef.current ?? form
+    const was = savedRef.current ?? form
+    const next = { ...onlyThese(now, was, saving.changed(), ['fdActive']), ...putBack }
+    await saving.alone(() => commitSave(next, putBack))
+    setForm((prev) => (prev ? { ...prev, ...putBack } : prev))
+    saving.release(['fdActive'])
     setOverOffer(null)
   }
+
+  const [openGroups, setGroupOpen] = useOpenGroups()
+  // A link or a search that lands on a settled group opens it.
+  useEffect(() => {
+    const at = openTarget ?? helpTarget?.name ?? ''
+    if (/^(rig-control|rig-)/.test(at) || at.startsWith('settings.rigControl')) setGroupOpen('radio', true)
+    else if (at === 'audio' || at.startsWith('settings.audio')) setGroupOpen('sound', true)
+    else if (at === 'rotator' || at.startsWith('settings.rotator')) setGroupOpen('rotator', true)
+  }, [openTarget, resolvedTarget, helpTarget])
+  // The names of what waits, kept while it waits, so a Nexus that closes or crashes can say what never went out.
+  const waitingNames = form ? [...new Set(waitingKeys().map(nameWaiting))].join('\n') : ''
+  const noted = useRef('')
+  useEffect(() => {
+    if (noted.current === waitingNames) return
+    noted.current = waitingNames
+    noteWaiting(waitingNames ? waitingNames.split('\n') : [])
+  }, [waitingNames])
+  const sayNotSentRef = useRef(sayNotSent)
+  sayNotSentRef.current = sayNotSent
+  useEffect(() => () => {
+    // Settings closed with something waiting: it is not sent, and that is said.
+    if (noted.current) sayNotSentRef.current()
+  }, [])
+  // ⛔ A wheel over a number box or a list that has the keyboard changes it in some browsers: here it scrolls the page.
+  const wheelGuard = useCallback((el: HTMLFormElement | null) => {
+    el?.addEventListener(
+      'wheel',
+      (e) => {
+        const at = e.target as Element
+        if (at !== document.activeElement || !at.matches('input[type=number], select')) return
+        e.preventDefault()
+        if (scrollRef.current) scrollRef.current.scrollTop += e.deltaY
+      },
+      { passive: false },
+    )
+  }, [])
 
   if (!form) {
     return (
@@ -3091,6 +3283,38 @@ export function SettingsPanel({
         <p className="empty" role="status">{t('settings.panel.loading')}</p>
       </section>
     )
+  }
+
+  // Settled unless something calls for the boxes: no radio picked yet, a radio or a sound card that does not answer,
+  // or another radio opened with Edit.
+  // A warning about the set-up as it stands is never behind Change either.
+  const catCannotKey =
+    form.pttMethod === 'cat' && form.rigConn !== 'omnirig' && form.rigConn !== 'icomlan' && NO_CAT_PTT_TRANSCEIVERS.includes(form.rigModel)
+  const rotatorBaudWrong = baudForRotator(form.rotatorModel ?? 0, form.rotatorBaud ?? 9600) !== null
+  const calledOpen: ApplyGroup[] = [
+    ...(editingOtherRadio || form.rigModel === 0 || radio?.catOk === false || catCannotKey ? (['radio'] as const) : []),
+    ...(editingOtherRadio || radio?.audioError || (!form.audioIn && !form.audioOut) || flexDaxAudioMissing(form) ? (['sound'] as const) : []),
+    ...(((form.rotatorModel ?? 0) === 0 && !form.rotatorHost) || rotatorBaudWrong ? (['rotator'] as const) : []),
+  ]
+  const savingView: SavingView = {
+    form,
+    saved: savedRef.current ?? form,
+    waiting: waitingKeys(),
+    shownOf: saving.shownOf,
+    status,
+    last: saving.last,
+    held: saving.held,
+    apply: (g) => void applyGroup(g),
+    saveSafety: (keys) => void applyKeys(keys.filter((k) => k in SAFETY)),
+    putBack,
+    undo: undoLast,
+    retry: () => void saving.retry(),
+    go: (g) => {
+      setTab(APPLY_GROUPS[g].tab)
+      setGroupOpen(g, true)
+    },
+    open: new Set([...openGroups, ...calledOpen]),
+    setOpen: setGroupOpen,
   }
 
   // serial-port options include the current value even if not in the enumerated
@@ -3290,7 +3514,11 @@ export function SettingsPanel({
 
       <ContestOverDialog
         offer={overOffer}
-        onNotNow={() => setOverOffer(null)}
+        onNotNow={() => {
+          setOverOffer(null)
+          // The mode was not turned off: its switch shows it on again.
+          if (overVia === 'save') putBack(['fdActive'])
+        }}
         onTurnOff={overVia === 'stop' ? stopTurnOff : turnOffWithChecklist}
         // Scored from the settings held now: bonus ticks on the Contest screen save at once.
         summaryText={fieldDay ? async () => contestSummaryText(fieldDay, await getSettings(), fieldDay.event) : undefined}
@@ -3313,7 +3541,14 @@ export function SettingsPanel({
           }}
         />
       )}
-      <form className="settings-form" onSubmit={handleSubmit}>
+      <SettingsSaving.Provider value={savingView}>
+      <form
+        className="settings-form"
+        // Nothing here submits: Enter in a box saves that box (`useSaving`).
+        onSubmit={(e) => e.preventDefault()}
+        ref={wheelGuard}
+        {...saving.formEvents}
+      >
         <SettingsStatusPane.Provider value={statusOn ? statusEl : null}>
         <div className="settings-frame" data-status={statusOn ? '' : undefined}>
         {/* THE TAB LIST: the eighteen tabs down the side, in the registry's four quiet groups. The
@@ -4117,6 +4352,18 @@ export function SettingsPanel({
           <fieldset className="settings-section" id="settings-rig-control" {...fold('rig-control')}>
             <legend>{t('settings.rigControl.legend')}</legend>
             <div className="settings-grid">
+              {/* Settled, the connection is this one line with Change; its boxes below stay on the page, hidden. */}
+              <SettledLine
+                group="radio"
+                values={[
+                  form.rigModel === 0 ? '' : (form.rigModelName ?? '').trim() || String(form.rigModel),
+                  RIG_CONN_WORDS[form.rigConn] ? t(RIG_CONN_WORDS[form.rigConn]) : form.rigConn,
+                  form.rigConn === 'network' ? form.rigAddr : form.rigConn === 'icomlan' ? form.icomLanHost : form.rigConn === 'tci' ? form.tciHost : form.rigConn === 'omnirig' ? '' : form.serialPort,
+                  form.rigConn === 'serial' && form.baud ? String(form.baud) : '',
+                  t(PTT_METHODS.find((m) => m.value === form.pttMethod)?.labelKey ?? 'settings.saving.none'),
+                ]}
+              />
+              <Waits group="radio">
               <SettingsField>
                 <span className="settings-label">{t('settings.rigControl.ptt.label')}</span>
                 <select disabled={locked('pttMethod')} data-setting="pttMethod"
@@ -4196,6 +4443,7 @@ export function SettingsPanel({
                 </span>
               </label>
 
+              </Waits>
               <SettingsField as="div">
                 <span className="settings-label">{t('settings.rigControl.detect.label')}</span>
                 <div className="settings-input-row">
@@ -4299,6 +4547,7 @@ export function SettingsPanel({
                 <Help k="settings.rigControl.detect.hint" />
               </SettingsField>
 
+              <Waits group="radio">
               {/* No model to pick on TCI: the SDR program drives whatever radio it runs, and the
                   radio keeps TCI's own number (`selectConn`), which no entry here could show. */}
               {form.rigConn !== 'tci' && (
@@ -4837,6 +5086,7 @@ export function SettingsPanel({
                 </>
               )}
 
+              </Waits>
               {/* ⭐ THE RIG'S RATED OUTPUT — full scale for the Phone cockpit's analog PO arc.
                   PER-RADIO, which is why it sits in the rig form rather than with the power
                   CAPS in Transmit limits: a station with a QRP set and a 100 W rig has two
@@ -5544,6 +5794,14 @@ export function SettingsPanel({
                   />
                 </p>
               )}
+              <SettledLine
+                group="sound"
+                values={[
+                  form.audioIn ? audioLabel(form.audioIn, 'input') : t('settings.audio.device.systemDefault'),
+                  form.audioOut ? audioLabel(form.audioOut, 'output') : t('settings.audio.device.systemDefault'),
+                ]}
+              />
+              <Waits group="sound">
               <SettingsField data-not-in-use={tciAudioOn || undefined}>
                 <span className="settings-label">{t('settings.audio.input.label')}</span>
                 <div className="settings-input-row">
@@ -5612,6 +5870,7 @@ export function SettingsPanel({
                 <Help k="settings.audio.output.hint" />
               </SettingsField>
 
+              </Waits>
               <SettingsField as="div" className="settings-field settings-audio-scope">
                 <span className="settings-label">{t('settings.audio.spectrum.label')}</span>
                 <MiniSpectrum height={84} idleHint={t('settings.audio.spectrum.idle')} />
@@ -6003,7 +6262,8 @@ export function SettingsPanel({
                   </Help>
                 </SettingsField>
 
-                <label className="settings-field">
+                <div className="settings-field">
+                <label>
                   <span className="settings-label">Tx Watchdog (min)</span>
                   <input disabled={locked('txWatchdogMin')} data-setting="txWatchdogMin"
                     className="settings-input"
@@ -6018,6 +6278,8 @@ export function SettingsPanel({
                   {setAtStation('txWatchdogMin')}
                   <span className="settings-hint">Auto-halt TX after this many minutes (0 = off).</span>
                 </label>
+                <SafetySave keys={['txWatchdogMin']} />
+                </div>
 
                 <div className="settings-field">
                   <label className="settings-toggle">
@@ -7487,7 +7749,7 @@ export function SettingsPanel({
               lotwPw={lotwPw}
               setLotwPw={setLotwPw}
               setLotwSyncing={setLotwSyncing}
-              saveForm={saveForm}
+              saveLogin={saveLogin}
               withActiveRadioConfig={withActiveRadioConfig}
               onSaved={onSaved}
               eqslPw={eqslPw}
@@ -7628,20 +7890,10 @@ export function SettingsPanel({
               </span>
             ))}
           {error && <span className="settings-error" role="alert">{error}</span>}
-          {status === 'saved' && !error && (
-            <span className="settings-ok" role="status">{t('settings.panel.saved')}</span>
-          )}
-          <button
-            type="submit"
-            className="settings-save"
-            // Not disabled on an empty callsign — clicking routes to the Station tab with a clear
-            // message (handleSubmit), rather than a greyed button that gives no reason or fix.
-            disabled={status === 'saving'}
-          >
-            {status === 'saving' ? t('settings.panel.saving') : t('settings.panel.save')}
-          </button>
+          <SaveBar />
         </div>
       </form>
+      </SettingsSaving.Provider>
     </section>
     </SettingsLanding.Provider>
     </SettingsHelpTarget.Provider>
