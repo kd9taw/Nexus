@@ -6588,9 +6588,8 @@ struct RadioLoop {
     sat_pass_engaged: bool,
     /// Last `t` poll (ms); 0.0 forces an immediate first read on going idle.
     last_ptt_poll: f64,
-    /// This radio has been asked for its PTT since the last handoff: until then `rig_keyed` is the
-    /// other radio's.
-    ptt_asked: bool,
+    /// Switched to this radio and not yet asked for its PTT: `rig_keyed` is still the other one's.
+    ptt_unasked: bool,
     /// Until when the `t` poll watches for a key this loop let go of reaching the radio after its
     /// release ([`KEY_WATCH`]).
     key_watch_until: Option<Instant>,
@@ -7283,7 +7282,7 @@ impl RadioLoop {
             test_sat_inferred_keyed: false,
             sat_pass_engaged: false,
             last_ptt_poll: 0.0,
-            ptt_asked: false,
+            ptt_unasked: false,
             key_watch_until: None,
             tx_meter_idx: 0,
             tx_meter_fast: false,
@@ -7770,7 +7769,7 @@ impl RadioLoop {
         if !eng.split_unknown() || eng.split_on_waiting() || self.cat_ok == Some(false) {
             return false;
         }
-        if !self.ptt_asked {
+        if self.ptt_unasked {
             self.last_ptt_poll = 0.0; // asked this tick
             return true;
         }
@@ -12130,7 +12129,7 @@ impl RadioLoop {
         // The old radio's split off owed; the engine sends the new one `S 0`.
         self.refused_split_off_at = None;
         // Of the new one's PTT nothing is known yet.
-        self.ptt_asked = false;
+        self.ptt_unasked = true;
         // Another connection: judged afresh (`judge_data_word`), by the next tick's engine lock,
         // before it works out the mode word.
         self.link_judgement_stale = true;
@@ -20599,7 +20598,7 @@ impl RadioLoop {
                 };
                 if now - self.last_ptt_poll >= interval {
                     self.last_ptt_poll = now;
-                    self.ptt_asked = true;
+                    self.ptt_unasked = false;
                     let remote_read = self.remote_read(engine);
                     let ptt_read = rig.read_ptt();
                     // ⛔ A KEY THIS LOOP LET GO OF, ON THE AIR AFTER ITS RELEASE. Inside the watch

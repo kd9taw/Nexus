@@ -252,7 +252,8 @@ impl Station {
     }
 
     fn judged(&self) -> u64 {
-        match self.engine.lock().unwrap().tx_freq_verdict() {
+        let verdict = self.engine.lock().unwrap().tx_freq_verdict();
+        match verdict {
             TxFreqVerdict::Simplex(f) | TxFreqVerdict::Split(f) => (f * 1e6).round() as u64,
             TxFreqVerdict::SplitUnverified => 0,
         }
