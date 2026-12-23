@@ -9568,6 +9568,11 @@ export const JA: PartialCatalog = {
   "cw.scope.filterLimit": "無線機の {{hz}} Hz フィルターを表示しています — もっと見るには無線機側でフィルターを広げてください。",
   "cw.scope.nativeHint.civOff": "お使いの Icom は自身の広いスコープをここに表示できます: <link>設定 ▸ 無線機 ▸ Rig & CAT ▸ 詳細設定 で「ネイティブIcom CI-V」</link>をオンにしてください。",
   "cw.scope.nativeHint.baud": "Icom 自身の広いスコープには 115,200 baud が必要です: <link>設定 ▸ 無線機 ▸ Rig & CAT</link> で設定し、無線機の CI-V USB ボーレートも同じ値にしてください。",
+  "cw.scope.nativeHint.civOff.plain":
+    "お使いの Icom は自身の広いスコープをここに表示できます: 設定 ▸ 無線機 ▸ Rig & CAT ▸ 詳細設定 で「ネイティブIcom CI-V」をオンにしてください。",
+  "cw.scope.nativeHint.baud.plain":
+    "Icom 自身の広いスコープには 115,200 baud が必要です: 設定 ▸ 無線機 ▸ Rig & CAT で設定し、無線機の CI-V USB ボーレートも同じ値にしてください。",
+  "cw.scope.nativeHint.short": "Icomのスコープを使う…",
   "cw.rigScope.aria": "無線機スコープ操作",
   "cw.rigScope.label": "リグ\u00a0スコープ",
   "cw.rigScope.title": "これらは画面上のズームだけでなく、無線機本体のスコープを操作します",
@@ -10699,6 +10704,10 @@ export const JA: PartialCatalog = {
   "scope.strip.detector.average.title": "平均 — 1ピクセルが複数の周波数ビンにまたがるとき、その平均電力を描きます。ノイズフロアは滑らかになり、広い表示では細いキャリアが低く見えます。",
   "scope.gear.aria": "表示設定",
   "scope.gear.title": "表示設定 — 分解能、平滑化、検波方式、遅いスコープのスクロール方法",
+  "scope.gear.changed": "表示設定(変更あり: {{list}})",
+  "scope.gear.oneRow.title": "表示設定 — GとZ、3D表示、一時停止、スクロール方向、分解能、平滑化、検波方式、遅いスコープのスクロール方法",
+  "scope.gear.mark.paused": "一時停止",
+  "scope.gear.mark.dss": "3D表示",
   "scope.rows.smooth.label": "なめらか",
   "scope.rows.sweep.label": "掃引ごとに1行",
   "scope.rows.smooth.title": "なめらかスクロール — ウォーターフォールは一定の速さで流れます。無線機のスコープの掃引がそれより遅いときは、次の掃引が届くまで最新の掃引を繰り返し、各繰り返しを繰り返しとして記録します。クリックで掃引ごとに1行に。",
