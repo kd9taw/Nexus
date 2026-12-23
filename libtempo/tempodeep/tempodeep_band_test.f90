@@ -35,7 +35,7 @@ program dx1_band_test
 
   ! band-scan outputs
   character(len=37) :: dmsg(MAXDEC)
-  real      :: dfreq(MAXDEC), dsnr(MAXDEC), dsync(MAXDEC)
+  real      :: dfreq(MAXDEC), dsnr(MAXDEC), dsync(MAXDEC), ddt(MAXDEC)
   integer   :: ndec
 
   real      :: fs, bandwidth_ratio, sig, snrdb
@@ -109,7 +109,7 @@ program dx1_band_test
   idt_hi = DX1_NMAX - DX1_NFRAME + 1
   call system_clock(c0, crate)
   call dx1_decode_all(dd, DX1_NMAX, 200.0, 2900.0, fs, idt_lo, idt_hi, &
-                      MAXDEC, dmsg, dfreq, dsnr, dsync, ndec)
+                      MAXDEC, dmsg, dfreq, dsnr, dsync, ddt, ndec)
   call system_clock(c1)
   t_scan = real(c1-c0)/real(crate)
 
