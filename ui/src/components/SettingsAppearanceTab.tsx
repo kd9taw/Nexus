@@ -265,7 +265,7 @@ export function SettingsAppearanceTab({
                         is a different answer in each case, and a sentence assembled from two
                         keys cannot be reordered by a translator who needs to. Shrink to fit off
                         has its own message, because Auto then never shrinks to fit. */}
-                    <Help k={['settings.workspace.scale.auto.hint.noShrink', 'settings.workspace.scale.auto.hint.tooSmall', 'settings.workspace.scale.auto.hint.limited', 'settings.workspace.scale.auto.hint.full']}>
+                    <Help k={['settings.workspace.scale.auto.hint.noShrink', 'settings.workspace.scale.auto.hint.tooSmall', 'settings.workspace.scale.auto.hint.limited', 'settings.workspace.scale.auto.hint.full']} stays={autoCeil < MAX_STEP}>
                       {!scaleShrink
                         ? t('settings.workspace.scale.auto.hint.noShrink', { scale, fits: autoCeil })
                         : autoCeil < 100

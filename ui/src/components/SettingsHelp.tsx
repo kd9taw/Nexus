@@ -5,8 +5,9 @@
 // text where it always stood, with no "?" at all.
 //
 // ⛔ WHAT NEVER GOES IN `<Help>`: a warning about transmitting, anything about safety, losing data, or what is sent to
-// whom, and any line that says how things stand now (a status, a reason a control is off). Those stay plain
-// `settings-hint` / `settings-note` / `settings-warn` elements, always on the page. In doubt: leave it open.
+// whom, where a password or key is kept, who else may command the radio, and any line that says how things stand now (a
+// status, a reason a control is off). Those are plain `settings-hint` / `settings-note` / `settings-warn` elements, or
+// `<Help stays>`, always on the page; a text that is only sometimes such a line `stays={when it is}`. In doubt: open.
 // `settings/helpIndex.test.ts` holds the list of the ones that must stay open.
 //
 // WHY THE BUTTON IS OUTSIDE THE LABEL. A `<label>` names its control by everything inside it and hands a click to the

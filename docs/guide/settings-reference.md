@@ -16,8 +16,10 @@ leaving a dead button with no reason and no fix.
 **Help is behind the ? beside each setting.** Press it (or move to it with Tab and
 press Space) to open the help for that setting, and again to close it. **Always
 show help**, a switch at the top of Settings on every tab, shows all of it at once,
-and Nexus remembers it. Some text never hides: warnings about transmitting,
-anything that could harm the radio or lose data, and what is sent to whom. The
+and Nexus remembers it. Some text never goes behind a ?: warnings about transmitting,
+anything that could harm the radio or lose data, what is sent to whom, where a
+password is kept, and why a control is off. For a logbook service or a program on a
+line of its own it shows once you open that line. The
 search box also looks inside the help: a result marked "In the help" opens that
 help and takes you to it.
 
@@ -2510,7 +2512,8 @@ and **Forget** removes it.
 Each logbook service is **one line**: its
 name, a light and its state in words. Press the line to open its settings. Green
 means the last upload, lookup or connection worked, red that it failed, amber that
-it needs a look, and grey that it is off or has not been checked. A link or a search
+it needs a look, and grey that it is off or has not been checked. The words also say
+when Cloudlog's address is plain http, where its API key travels unencrypted. A link or a search
 that leads to a service opens its line for you. With **Always show help** on, every
 line starts open.
 

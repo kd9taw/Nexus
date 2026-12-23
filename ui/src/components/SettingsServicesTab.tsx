@@ -50,7 +50,7 @@ import type { FieldKey } from './settingsPanelShared'
 import { StatusSlot } from './SettingsStatus'
 import { displayLocalDateTime } from '../features/dateFormat'
 import { Help, SettingsField } from './SettingsHelp'
-import { ServiceLine, accountState, programState } from './ServiceLine'
+import { ServiceLine, accountState, cloudlogState, plainHttp, programState } from './ServiceLine'
 
 // The Connections rows with a read-only Test (beside QRZ Logbook's own), by row id. Each signs in
 // with the stored credentials and reads; none uploads or changes anything on the service. Each verb
@@ -759,7 +759,7 @@ export function SettingsLogPrograms({
                 here for the same reason the mode-name tab labels do. */}
             <legend>DXKeeper (DXLab Suite)</legend>
 <ServiceLine name="DXKeeper (DXLab Suite)" target="dxkeeper" state={programState((form.dxkeeperHost ?? '').trim() !== '')}>
-            <Help k="settings.dxkeeper.note" tags={{ b: <strong />, em: <em /> }} note />
+            <Help k="settings.dxkeeper.note" stays tags={{ b: <strong />, em: <em /> }} note />
             <div className="settings-grid">
               <SettingsField>
                 <span className="settings-label">{t('settings.dxkeeper.host.label')}</span>
@@ -829,7 +829,7 @@ export function SettingsLogPrograms({
           <SettingsSection id="adif-tcp" {...fold('adif-tcp')}>
             <legend>{t('settings.adifTcp.legend')}</legend>
 <ServiceLine name={t('settings.adifTcp.legend')} target="adif-tcp" state={programState((form.adifTcpHost ?? '').trim() !== '', radio?.adifTcpLinkUp)}>
-            <Help k="settings.adifTcp.note" note />
+            <Help k="settings.adifTcp.note" stays note />
             <div className="settings-grid">
               <SettingsField>
                 <span className="settings-label">{t('settings.adifTcp.host.label')}</span>
@@ -880,7 +880,7 @@ export function SettingsLogPrograms({
           <SettingsSection id="n3fjp" {...fold('n3fjp')}>
             <legend>{t('settings.n3fjp.legend')}</legend>
 <ServiceLine name={t('settings.n3fjp.legend')} target="n3fjp" state={programState((form.n3fjpHost ?? '').trim() !== '', n3fjpTest.state === 'ok' ? true : n3fjpTest.state === 'fail' ? false : null)}>
-            <Help k="settings.n3fjp.note" tags={{ b: <strong /> }} note />
+            <Help k="settings.n3fjp.note" stays tags={{ b: <strong /> }} note />
             <div className="settings-grid">
               <SettingsField>
                 <span className="settings-label">{t('settings.n3fjp.host.label')}</span>
@@ -942,7 +942,7 @@ export function SettingsLogPrograms({
                     <span className="toggle-knob" />
                   </button>
                 </label>
-                <Help k="settings.n3fjp.reportBand.hint" />
+                <Help k="settings.n3fjp.reportBand.hint" stays />
               </SettingsField>
 
               <SettingsField as="div">
@@ -958,7 +958,7 @@ export function SettingsLogPrograms({
                     <span className="toggle-knob" />
                   </button>
                 </label>
-                <Help k="settings.n3fjp.forwardAll.hint" tags={{ b: <strong /> }} />
+                <Help k="settings.n3fjp.forwardAll.hint" stays tags={{ b: <strong /> }} />
               </SettingsField>
 
               <SettingsField as="div">
@@ -1005,14 +1005,10 @@ export function SettingsLogPrograms({
                   autoComplete="off"
                   spellCheck={false}
                 />
-                <Help k={['settings.n1mm.addr.hint', 'settings.n1mm.addr.sending', 'settings.n1mm.addr.idle']}>
-                  {t('settings.n1mm.addr.hint')}{' '}
-                  {form.n1mmUpload ? (
-                    <strong>{t('settings.n1mm.addr.sending')}</strong>
-                  ) : (
-                    <strong>{t('settings.n1mm.addr.idle')}</strong>
-                  )}
-                </Help>
+                <strong className="settings-hint">
+                  {form.n1mmUpload ? t('settings.n1mm.addr.sending') : t('settings.n1mm.addr.idle')}
+                </strong>
+                <Help k="settings.n1mm.addr.hint" />
               </SettingsField>
 
               <SettingsField as="div">
@@ -1036,7 +1032,7 @@ export function SettingsLogPrograms({
                     <span className="toggle-knob" />
                   </button>
                 </label>
-                <Help k="settings.n1mm.broadcastAll.hint">
+                <Help k="settings.n1mm.broadcastAll.hint" stays>
                   <T
                     k="settings.n1mm.broadcastAll.hint"
                     tags={{ b: <strong />, em: <em /> }}
@@ -1104,7 +1100,7 @@ export function SettingsLogPrograms({
                       {t('settings.confirmations.credential.forget.action')}
                     </button>
                   </div>
-                  <Help k="settings.confirmations.lotw.password.hint" tags={{ b: <strong /> }} />
+                  <Help k="settings.confirmations.lotw.password.hint" stays tags={{ b: <strong /> }} />
                 </SettingsField>
 
                 <SettingsField as="div">
@@ -1153,7 +1149,7 @@ export function SettingsLogPrograms({
                     autoComplete="off"
                     spellCheck={false}
                   />
-                  <Help k="settings.confirmations.lotw.stationLocation.hint">
+                  <Help k="settings.confirmations.lotw.stationLocation.hint" stays>
                     <T
                       k="settings.confirmations.lotw.stationLocation.hint"
                       tags={{ b: <strong /> }}
@@ -1314,7 +1310,7 @@ export function SettingsLogPrograms({
                       {t('settings.confirmations.credential.forget.action')}
                     </button>
                   </div>
-                  <Help k="settings.confirmations.eqsl.password.hint" />
+                  <Help k="settings.confirmations.eqsl.password.hint" stays />
                 </SettingsField>
 
                 <SettingsField as="div">
@@ -1427,18 +1423,15 @@ export function SettingsLogPrograms({
                       <span className="toggle-knob" />
                     </button>
                   </label>
-                  <Help k={['settings.confirmations.qrz.autoSync.hint', 'settings.confirmations.qrz.autoSync.lastPull']}>
-                    {t('settings.confirmations.qrz.autoSync.hint')}
-                    {form.qrzLastSyncUnix > 0 && (
-                      <>
-                        {' '}
-                        {/* Local wall-clock time, formatted by the panel — see the LoTW stamp. */}
-                        {t('settings.confirmations.qrz.autoSync.lastPull', {
-                          when: displayLocalDateTime(new Date(form.qrzLastSyncUnix * 1000)),
-                        })}
-                      </>
-                    )}
-                  </Help>
+                  <Help k="settings.confirmations.qrz.autoSync.hint" />
+                  {form.qrzLastSyncUnix > 0 && (
+                    <span className="settings-hint">
+                      {/* Local wall-clock time, formatted by the panel — see the LoTW stamp. */}
+                      {t('settings.confirmations.qrz.autoSync.lastPull', {
+                        when: displayLocalDateTime(new Date(form.qrzLastSyncUnix * 1000)),
+                      })}
+                    </span>
+                  )}
                 </SettingsField>
 
                 <SettingsField as="div">
@@ -1530,7 +1523,7 @@ export function SettingsLogPrograms({
                       {t('settings.confirmations.credential.forget.action')}
                     </button>
                   </div>
-                  <Help k="settings.confirmations.clublog.password.hint" tags={{ b: <strong /> }} />
+                  <Help k="settings.confirmations.clublog.password.hint" stays tags={{ b: <strong /> }} />
                 </SettingsField>
 
                 <SettingsField>
@@ -1643,7 +1636,7 @@ export function SettingsLogPrograms({
                       {t('settings.confirmations.credential.forget.action')}
                     </button>
                   </div>
-                  <Help k="settings.confirmations.hrdlog.code.hint" />
+                  <Help k="settings.confirmations.hrdlog.code.hint" stays />
                 </SettingsField>
 
                 <SettingsField as="div">
@@ -1703,7 +1696,7 @@ export function SettingsLogPrograms({
                       {t('settings.confirmations.credential.forget.action')}
                     </button>
                   </div>
-                  <Help k="settings.confirmations.wrl.key.hint" />
+                  <Help k="settings.confirmations.wrl.key.hint" stays />
                 </SettingsField>
 
                 <SettingsField as="div">
@@ -1771,7 +1764,7 @@ export function SettingsLogPrograms({
                       {t('settings.confirmations.credential.forget.action')}
                     </button>
                   </div>
-                  <Help k="settings.confirmations.repeaterbook.token.hint">
+                  <Help k="settings.confirmations.repeaterbook.token.hint" stays>
                     <T
                       k="settings.confirmations.repeaterbook.token.hint"
                       tags={{ b: <strong /> }}
@@ -1783,7 +1776,7 @@ export function SettingsLogPrograms({
 </div>
             <div className="settings-featgroup">
               <span className="settings-featgroup-title service-name">Cloudlog / Wavelog</span>
-<ServiceLine name="Cloudlog / Wavelog" target="confirmations--cloudlog-wavelog" state={accountState(creds, 'cloudlog')}>
+<ServiceLine name="Cloudlog / Wavelog" target="confirmations--cloudlog-wavelog" state={cloudlogState(creds, form.cloudlogUrl)}>
               <p className="settings-note">
                 <T k="settings.confirmations.cloudlog.note" tags={{ b: <strong /> }} />
               </p>
@@ -1804,7 +1797,7 @@ export function SettingsLogPrograms({
                   <Help k="settings.confirmations.cloudlog.url.hint" />
                   {/* #378: plain http:// is accepted for an address on the operator's own network
                       only, and the API key then travels unencrypted, so say so as it is typed. */}
-                  {/^http:\/\//i.test((form.cloudlogUrl ?? '').trim()) && (
+                  {plainHttp(form.cloudlogUrl) && (
                     <span className="settings-note" role="note">
                       {t('settings.confirmations.cloudlog.url.plainHttp', {
                         ranges: CONFIRMATION_EXAMPLES.lanRanges,
@@ -1928,7 +1921,7 @@ export function SettingsLogPrograms({
                       {t('settings.confirmations.credential.forget.action')}
                     </button>
                   </div>
-                  <Help k="settings.confirmations.cloudlog.apiKey.hint" />
+                  <Help k="settings.confirmations.cloudlog.apiKey.hint" stays />
                 </SettingsField>
 
                 <SettingsField as="div">

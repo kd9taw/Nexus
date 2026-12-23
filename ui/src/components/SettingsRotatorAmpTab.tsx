@@ -1159,9 +1159,9 @@ export function SettingsRotatorAmpLimits({
                   name `Hamlib NET rigctl` are the other software's own, so they are written in
                   the sentence and emphasised by the markers this call site supplies. */}
               {form.catBroker ? (
-                <Help k="settings.transmit.share.hint.on" tags={{ b: <strong />, em: <em /> }} />
+                <Help k="settings.transmit.share.hint.on" stays tags={{ b: <strong />, em: <em /> }} />
               ) : (
-                <Help k="settings.transmit.share.hint.off" tags={{ em: <em /> }} />
+                <Help k="settings.transmit.share.hint.off" stays tags={{ em: <em /> }} />
               )}
               {form.catBroker && (form.radios?.length ?? 0) > 1 && (
                 <Help k="settings.transmit.share.hint.direct">

@@ -293,6 +293,31 @@ function meterRows(radio: RadioStatus, swrCutoff: number | null): MeterRow[] {
   return rows
 }
 
+/** Whether the radio offers a choice of transmit bandwidth and has read back which one it is on. */
+export const hasTxBw = (radio: RadioStatus): boolean => !!radio.txBw && (radio.txBwSteps?.length ?? 0) > 1
+
+/** THE TRANSMIT BANDWIDTH BUTTON, one in both its homes (the meters' COMP row, and beside COMP in Phone's transmit chain): it
+ *  shows the step the radio reported, and a click asks for the radio's next one. It sends nothing by itself, and is refused
+ *  while on the air: the radio's own menu write is not one Nexus will make mid-over (the station refuses it as well). */
+export function TxBwButton({ radio, onPick, className }: { radio: RadioStatus; onPick: (step: string) => void; className: string }) {
+  if (!hasTxBw(radio)) return null
+  const steps = radio.txBwSteps ?? []
+  const step = radio.txBw ?? ''
+  return (
+    <button
+      type="button"
+      className={className}
+      data-ctl="txbw"
+      disabled={isOnAir(radio)}
+      title={isOnAir(radio) ? t('meters.tx.txbw.busy') : t('meters.tx.txbw.title', { step })}
+      aria-label={t('meters.tx.txbw.aria', { step })}
+      onClick={() => onPick(steps[(steps.indexOf(step) + 1) % steps.length])}
+    >
+      {step}
+    </button>
+  )
+}
+
 export function TxMeters({
   radio: snapshotRadio,
   pinned = false,
@@ -500,11 +525,7 @@ export function TxMeters({
   // PROC only where the radio loop says the switch's write is the maker's own command (the native
   // Icom link's `16 44`): elsewhere the processor stays on the chain's own COMP control.
   const procOn = controls?.onProc && radio.txProcSwitch && radio.comp != null ? radio.comp === true : null
-  const bwSteps = controls?.onTxBw && radio.txBw ? (radio.txBwSteps ?? []) : []
-  const bwNext = () => {
-    const i = bwSteps.indexOf(radio.txBw ?? '')
-    controls?.onTxBw?.(bwSteps[(i + 1) % bwSteps.length])
-  }
+  const hasBw = controls?.onTxBw != null && hasTxBw(radio)
   const compControls = (
     <>
       {procOn != null && (
@@ -519,20 +540,7 @@ export function TxMeters({
           {PROC}
         </button>
       )}
-      {bwSteps.length > 1 && (
-        <button
-          type="button"
-          className="ph-txmeter-btn"
-          data-ctl="txbw"
-          // Never while on the air: the radio's own menu write is not one Nexus will make mid-over.
-          disabled={isOnAir(radio)}
-          title={isOnAir(radio) ? t('meters.tx.txbw.busy') : t('meters.tx.txbw.title', { step: radio.txBw ?? '' })}
-          aria-label={t('meters.tx.txbw.aria', { step: radio.txBw ?? '' })}
-          onClick={bwNext}
-        >
-          {radio.txBw}
-        </button>
-      )}
+      {controls?.onTxBw && hasBw && <TxBwButton radio={radio} onPick={controls.onTxBw} className="ph-txmeter-btn" />}
     </>
   )
 
@@ -627,7 +635,7 @@ export function TxMeters({
           goes (FT does not use the speech processor); everywhere else COMP stays a bar beside them. */}
       {shown.filter((r) => !needle || (!isNeedle(r.key) && !(r.key === 'comp' && inline && !strip))).map((r) => {
         const slider = r.key === 'comp' && levelPct != null
-        const hasCtl = r.key === 'comp' && (slider || procOn != null || bwSteps.length > 1)
+        const hasCtl = r.key === 'comp' && (slider || procOn != null || hasBw)
         const unreported = overJudged && !seen.has(r.key)
         // ⊘ IN PLACE OF THE BAR. A meter the radio does not report has an empty track and a dash, and
         // beside them the note was wider than Operate's half of its fixed cell, which clipped it. A row
@@ -637,6 +645,7 @@ export function TxMeters({
         <div
           key={r.key}
           className={`ph-txmeter${slider ? ' settable' : ''}${hasCtl ? ' has-ctl' : ''}`}
+          data-meter={strip ? r.key : undefined}
           title={slider ? t('meters.tx.comp.level.title', { level: levelPct }) : r.title}
         >
           <span className="ph-txmeter-label">{r.label}</span>
