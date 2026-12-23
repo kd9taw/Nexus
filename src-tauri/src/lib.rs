@@ -61086,6 +61086,10 @@ pub fn run() {
     // opened there, or anywhere else (`log_folder`). Past the profile lock, so a second click
     // brings this question forward instead of asking twice.
     if let Some(question) = log_folder::ask() {
+        // A rigctld/rotctld a crash left running keeps the radio's port, and may hold its PTT, for
+        // as long as nobody answers: the sweep a start makes, by the same rule, made here first.
+        #[cfg(feature = "radio")]
+        tempo_audio::rigctld_proc::init_orphan_ledger(config_dir_for(None).join("daemon-pids"));
         log_folder::run(question);
         return;
     }

@@ -44,6 +44,7 @@
 //! So nothing can transmit while it is open, and there is no transmission for a Stop to stop. The
 //! answer starts Nexus again, which looks again. The one thing it opens beside its window is the
 //! contact port, to KEEP what other programs log meanwhile ([`tempo_app::held_contacts`]).
+//! Before it is shown, a rigctld an earlier Nexus left running is stopped, as every start does.
 //!
 //! ## Contacts logged after a copy
 //!

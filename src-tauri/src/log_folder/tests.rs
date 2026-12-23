@@ -370,6 +370,21 @@ fn the_launch_asks_before_it_opens_anything() {
     );
 }
 
+/// A rigctld a crash left running keeps the radio's port, and may hold its PTT, for as long as the
+/// question is open: it is stopped before the question is shown, by the very sweep a start makes.
+#[test]
+fn left_over_daemons_are_stopped_before_the_question() {
+    let lib = include_str!("../lib.rs");
+    let run = &lib[lib.find("\npub fn run() {").expect("run")..];
+    let sweep =
+        "tempo_audio::rigctld_proc::init_orphan_ledger(config_dir_for(None).join(\"daemon-pids\"))";
+    let asked = run.find("log_folder::ask()").expect("asks");
+    let shown = run.find("log_folder::run(question)").expect("shown");
+    let sweeps: Vec<usize> = run.match_indices(sweep).map(|(at, _)| at).collect();
+    assert_eq!(sweeps.len(), 2, "a start's own, and the question's");
+    assert!(asked < sweeps[0] && sweeps[0] < shown && shown < sweeps[1]);
+}
+
 // --- A copy onto a folder that has a log --------------------------------------------------------
 
 /// Every file under `folder`, with its bytes.
