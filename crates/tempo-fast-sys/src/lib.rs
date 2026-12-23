@@ -771,6 +771,9 @@ extern "C" {
     /// after 30 s.)
     pub fn ft1_harq_reset();
 
+    /// Decode one slot and return how many candidates went to the fading search. For tests.
+    pub fn ft1_fading_tries(iwave: *const i16, nfa: c_int, nfb: c_int, ndepth: c_int) -> c_int;
+
     // ---- DX1: non-coherent M-FSK robust tier --------------------------------
 
     /// DX1 transmit-waveform length in samples (chirp sync + 58 8-FSK symbols).

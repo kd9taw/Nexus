@@ -335,6 +335,15 @@ pub fn harq_reset() {
     unsafe { tempo_fast_sys::ft1_harq_reset() }
 }
 
+/// Decode one slot and return how many of its candidates went to the fading search, the work the
+/// decoder bounds per slot. For tests.
+#[doc(hidden)]
+pub fn fading_tries(iwave: &[i16], nfa: i32, nfb: i32, ndepth: i32) -> i32 {
+    assert!(iwave.len() >= NMAX, "need {NMAX} samples");
+    let _guard = modem_lock();
+    unsafe { tempo_fast_sys::ft1_fading_tries(iwave.as_ptr(), nfa, nfb, ndepth) }
+}
+
 /// Read a NUL- or space-padded fixed C char field into a trimmed String.
 fn cstr_field(buf: &[u8]) -> String {
     let bytes: Vec<u8> = buf.iter().take_while(|&&b| b != 0).copied().collect();

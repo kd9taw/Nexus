@@ -51,6 +51,7 @@ module ft1_decode
                                      ! is unchanged, so other implementers are unaffected)
       integer :: frame_time_ms = 0   ! wall-clock ms of this frame, for cross-frame
                                      ! IR-HARQ slot keying/expiry (set before decode())
+      integer :: fading_tries = 0    ! candidates of this frame that went to the fading search
    contains
       procedure :: decode
    end type ft1_decoder
@@ -226,6 +227,11 @@ contains
 
 ! Fading path: starts and frequencies to try, and the baseband at each
       integer, parameter :: NFADE=3
+! The most candidates of one frame that get the fading search. Each costs about 20 ms on a desktop
+! PC (one thread): the search, then at most NFADE decodes of 8 iterations. So the frame's extra work
+! is bounded whatever is on the band. The fullest fading bands tried had about 50 misses in the
+! three subtraction passes, and stopping at 40 lost no line there.
+      integer, parameter :: MAX_FADING_TRIES=40
       real    :: df_fade(NFADE)
       integer :: i0_fade(NFADE), nfade_found, ifade
       complex :: cb_fade(0:NDMAX-1)
@@ -355,6 +361,7 @@ contains
 ! Main decode loop
 ! ================================================================
       ndecodes=0
+      this%fading_tries=0
       decodes=' '
       fa=nfa
       fb=nfb
@@ -777,7 +784,8 @@ contains
 ! fading band 16 of 2,696 lines read without this step were missed with it,
 ! and 968 more were read.
 ! ================================================================
-               if(nharderror.lt.0) then
+               if(nharderror.lt.0 .and. this%fading_tries.lt.MAX_FADING_TRIES) then
+                  this%fading_tries=this%fading_tries+1
                   call ft1_fading_sync(cd2,NDMAX,NFADE,df_fade,i0_fade,nfade_found)
                   do ifade=1,nfade_found
                      do i=0,NDMAX-1
