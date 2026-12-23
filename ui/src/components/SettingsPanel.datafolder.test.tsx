@@ -168,7 +168,7 @@ describe('#289 the data & log folder control', () => {
     expect(screen.queryByRole('alert')).toBeNull()
   })
 
-  it.each(['unreadable', 'inUse', 'remains'] as const)(
+  it.each(['unreadable', 'inUse', 'cutOff', 'remains'] as const)(
     'a copy onto a log it cannot take the place of says why, and offers no log (%s)',
     async (what) => {
       api.get('setDataFolder').mockImplementation(() => Promise.resolve({ files: 0, bytes: 0, there: { what } }))

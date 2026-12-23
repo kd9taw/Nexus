@@ -3310,10 +3310,10 @@ export interface DataCopyReport {
 }
 
 /** What stands in the way of a copy (mirror of Rust log_folder::LogThere): a log with contacts, one
- *  that cannot be read, one another Nexus has open, or what is left of an emptied one. */
+ *  that cannot be read, one another Nexus has open, one from a copy that was cut off, or what is left of an emptied one. */
 export type DataFolderLogThere =
   | { what: 'contacts'; contacts: number }
-  | { what: 'unreadable' | 'inUse' | 'remains' }
+  | { what: 'unreadable' | 'inUse' | 'cutOff' | 'remains' }
 
 /** Result of "Auto-test ports": the working (port, baud, Hamlib model) the prober
  * auto-selected, or found=false with a detail message. */

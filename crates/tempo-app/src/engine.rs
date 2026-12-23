@@ -42528,6 +42528,18 @@ contact yourself."
         self.station.store.foreign_changed()
     }
 
+    /// Tell `noted` of every write to the log from here on, before it begins, on the thread that
+    /// makes it. At the launch, once the log is attached.
+    pub fn tell_of_log_writes(&self, noted: std::sync::Arc<tempo_core::logbook::noted::Noted>) {
+        self.station.store.tell(noted);
+    }
+
+    /// Whether this session keeps its log in `log.adi` alone
+    /// ([`Self::note_log_store_problem`]).
+    pub fn log_kept_in_file(&self) -> bool {
+        self.station.store.kept_in_file()
+    }
+
     /// The store's writer, for a caller that waits or copies with every lock released.
     pub fn log_store_writer(&self) -> std::sync::Arc<tempo_core::logbook::writer::LogWriter> {
         self.station.store.writer()

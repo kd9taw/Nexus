@@ -5404,12 +5404,16 @@ fn copy_data_dir_verified(
     live: Option<&tempo_core::logbook::writer::LogWriter>,
 ) -> Result<DataCopyReport, String> {
     let mut made = Vec::new();
+    log_folder::copy_begins(to)?;
     let copied = copy_data_dir(from, to, live, &mut made);
     if copied.is_err() {
         // Half a copy must not be found later as the folder's log.
-        for file in made {
+        for file in &made {
             let _ = std::fs::remove_file(file);
         }
+    }
+    if copied.is_ok() || !made.iter().any(|file| file.exists()) {
+        log_folder::copy_ended(to);
     }
     copied
 }
@@ -5434,6 +5438,11 @@ fn copy_data_dir(
             made.push(dst.clone());
         }
         std::fs::copy(&src, &dst).map_err(|e| format!("Could not copy {}: {e}", rel.display()))?;
+        // On the disk before the copy counts as finished. Where a file system cannot say, as before.
+        let _ = std::fs::OpenOptions::new()
+            .write(true)
+            .open(&dst)
+            .and_then(|f| f.sync_all());
         let a =
             std::fs::read(&src).map_err(|e| format!("Could not read {}: {e}", rel.display()))?;
         let b = std::fs::read(&dst)
@@ -5497,6 +5506,9 @@ fn apply_data_folder(
         if let Some(there) = log_folder::log_there(&resolved) {
             return Err(log_folder::not_copied(&resolved, there));
         }
+    }
+    if let Some(why) = log_folder::not_to_use(&resolved).filter(|_| !same && !copy) {
+        return Err(why);
     }
     if !same && !copy && !log_folder::has_contacts(&resolved) && log_folder::has_contacts(current) {
         return Err(
@@ -59751,7 +59763,7 @@ fn quit_cleanup(app_handle: &tauri::AppHandle) {
     // a share that is away cannot hold the exit.
     let step = std::time::Instant::now();
     log_copy::at_exit(app_handle.state::<SharedEngine>().inner());
-    log_folder::note_opened();
+    log_folder::note_now();
     times.log_copy = step.elapsed();
     // LAST: a clean exit is itself diagnostic — its absence in the file says the process
     // died rather than quit. Bounded wait; a wedged writer can never hold up an exit. The line
@@ -61463,6 +61475,7 @@ fn start_on_the_logbook(
         // A log that cannot be kept at all stops the launch here, before anything starts.
         let adopted = adopt_logbook(&mut eng, &logbook_path(), logbook_store);
         adopted?;
+        log_folder::hear_of_writes(&eng);
         // Club-sync position identity: generated once (8 hex), persisted, and
         // never edited — QSO ids are (posid, seq), so a changed id would
         // re-push every contact as new.
@@ -62716,6 +62729,7 @@ fn finish_launch(handle: tauri::AppHandle, d: BuildDeps, rest: LaunchRest) {
             "converting log.adi into the logbook database; the splash says so",
         );
     }
+    log_folder::log_opens();
     let logbook_store = open_logbook_store(&log, network, &mut |p| {
         if let Some(notes) = &notes {
             let _ = notes.send(SplashNote::Converting {

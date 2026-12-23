@@ -3,6 +3,7 @@
 use super::*;
 use tempo_app::engine::Engine;
 use tempo_core::logbook::migrate::database_path;
+use tempo_core::logbook::LogOp;
 
 fn base() -> PathBuf {
     config_dir_for(None)
@@ -864,4 +865,436 @@ fn the_question_leaves_a_damaged_settings_file_alone() {
     );
     let asks = include_str!("../log_folder.rs");
     assert!(!asks.contains("Settings::load("));
+}
+
+// --- After a kill or a power cut ----------------------------------------------------------------
+
+/// Nexus running on the log in a folder, as the launch opens it, up to its first note. Dropped, it
+/// is cut off: whatever its noting thread had not done stays undone.
+struct Session {
+    e: Arc<Mutex<Engine>>,
+    noted: Arc<Noted>,
+    at: PathBuf,
+    in_file: bool,
+}
+
+impl Session {
+    fn on(at: &Path) -> Session {
+        let noted = Noted::start(&base().join(NOTED_DIR)).unwrap();
+        Session::opened(open(at), noted, at, false)
+    }
+
+    /// The same where the log is kept in `log.adi` alone, as in a network folder.
+    fn in_a_file(at: &Path) -> Session {
+        let noted = Noted::start(&base().join(NOTED_DIR)).unwrap();
+        let mut e = Engine::new("K2DEF", "FN31", 0);
+        let refused = tempo_app::logstore::OpenError::NetworkFolder("a share".into());
+        crate::adopt_logbook(&mut e, &at.join(LOG_FILE_NAME), Err(refused)).expect("a log");
+        Session::opened(Arc::new(Mutex::new(e)), noted, at, true)
+    }
+
+    fn opened(e: Arc<Mutex<Engine>>, noted: Noted, at: &Path, in_file: bool) -> Session {
+        let s = Session {
+            e,
+            noted: Arc::new(noted),
+            at: at.into(),
+            in_file,
+        };
+        {
+            let e = crate::engine_lock(&s.e);
+            e.tell_of_log_writes(Arc::clone(&s.noted));
+            assert_eq!(e.log_kept_in_file(), in_file, "control");
+        }
+        // The launch's own trim of the history is a write as any other, and the app notes the log
+        // again after it: here it is over before the one note. Trims are made in their order.
+        let writer = crate::engine_lock(&s.e).log_store_writer();
+        let trimmed = writer.trim_history(0).recv();
+        assert_eq!(trimmed, Ok(Ok(0)), "control: nothing to trim");
+        s.note();
+        s
+    }
+
+    fn log(&self, n: usize) {
+        let call = format!("K{}Z{}{}", n % 10, letter(n), letter(n / 26));
+        log_contact(&self.e, &call, &format!("03{:02}{:02}", n / 60, n % 60));
+    }
+
+    /// What the noting thread does a moment after a change.
+    fn note(&self) {
+        assert!(note_with(&self.noted, &base(), &self.at, self.in_file));
+    }
+}
+
+fn letter(n: usize) -> char {
+    (b'A' + (n % 26) as u8) as char
+}
+
+/// Every file in `from`, as `to`: what a copy, a sync or a restore brings, or a power cut leaves.
+fn put(from: &Path, to: &Path) {
+    let _ = std::fs::remove_dir_all(to);
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap().flatten() {
+        if entry.path().is_file() {
+            std::fs::copy(entry.path(), to.join(entry.file_name())).unwrap();
+        }
+    }
+}
+
+fn beside(folder: &Path, end: &str) -> PathBuf {
+    let mut name = database_path(&folder.join(LOG_FILE_NAME)).into_os_string();
+    name.push(end);
+    name.into()
+}
+
+/// Whether Nexus starts by itself on what is in the folder now, nobody having answered.
+fn starts_by_itself() -> bool {
+    let mut w = watch();
+    (0..3 * STILL).any(|_| w.look(&base()) == Look::Back)
+}
+
+/// ⛔ A session cut off with 2 contacts at its start and 20 more: Nexus starts by itself on the
+/// whole folder, and never on an older state of it or on a part.
+#[test]
+fn after_a_cut_only_the_whole_log_starts_nexus_by_itself() {
+    let at = station_that_ran();
+    let (older, crash) = (folder("older"), folder("crash"));
+    put(&at, &older);
+    let s = Session::on(&at);
+    (0..20).for_each(|n| s.log(n));
+    s.note();
+    put(&at, &crash);
+    drop(s);
+    assert!(beside(&crash, "-wal").is_file(), "control: cut off");
+
+    put(&older, &at);
+    assert_eq!(calls(&at).len(), 2, "control: it opens, 20 short");
+    assert!(!starts_by_itself(), "the older folder");
+
+    put(&older, &at);
+    std::fs::copy(crash.join(LOG_FILE_NAME), at.join(LOG_FILE_NAME)).unwrap();
+    assert!(!starts_by_itself(), "older log.sqlite3, newer log.adi");
+
+    put(&crash, &at);
+    std::fs::remove_file(beside(&at, "-wal")).unwrap();
+    let _ = std::fs::remove_file(beside(&at, "-shm"));
+    assert!(!starts_by_itself(), "log.sqlite3 without its -wal");
+
+    put(&crash, &at);
+    let _ = std::fs::remove_file(beside(&at, "-shm"));
+    assert!(starts_by_itself(), "all of it, no -shm");
+    put(&crash, &at);
+    assert!(starts_by_itself(), "all of it");
+    assert_eq!(calls(&at).len(), 22);
+}
+
+/// ⛔ The same for a log kept in `log.adi` alone: 30 contacts at the start, 20 more, cut off.
+#[test]
+fn after_a_cut_only_the_whole_log_adi_starts_nexus_by_itself() {
+    let at = folder("nas");
+    station_in(&at);
+    let at = at.canonicalize().unwrap();
+    let file = at.join(LOG_FILE_NAME);
+    let s = Session::in_a_file(&at);
+    (0..29).for_each(|n| s.log(n));
+    drop(s);
+    let older = std::fs::read(&file).unwrap();
+    let s = Session::in_a_file(&at);
+    (30..50).for_each(|n| s.log(n));
+    s.note();
+    drop(s);
+    let whole = std::fs::read(&file).unwrap();
+    assert!(whole.len() > older.len() * 3 / 2, "control");
+
+    std::fs::write(&file, &older).unwrap();
+    assert!(!starts_by_itself(), "the older 30 of 50");
+    std::fs::write(&file, &whole[..whole.len() * 9 / 10]).unwrap();
+    assert!(!starts_by_itself(), "cut in its 45th contact");
+    std::fs::write(&file, &whole).unwrap();
+    assert!(starts_by_itself(), "all of it");
+}
+
+/// Change the contact `call` in the log in `at`, as the Logbook and the uploads do.
+fn change(e: &Mutex<Engine>, at: &Path, call: &str, op: impl Fn(RecordId) -> LogOp) {
+    let rows = LogDb::open_reader(&database_path(&at.join(LOG_FILE_NAME)))
+        .and_then(|db| db.load_all())
+        .unwrap();
+    let id = rows.iter().find(|r| r.call == call).unwrap().id.unwrap();
+    let (made, d) = tempo_app::logwrite::change_row(
+        e,
+        id,
+        "test",
+        |_, row| Ok(tempo_app::station::ops_on(row, &[op(id)])),
+        |_, _| (),
+    );
+    assert!(matches!(made, Ok(Ok(Some(())))), "control: changed");
+    d.wait(std::time::Duration::from_secs(30)).expect("on disk");
+}
+
+/// ⛔ Cut off between any change and its note, whoever made the change: Nexus does not start by
+/// itself, not even on the whole log, and says why. Cut off after the note: on the whole log only.
+#[test]
+fn a_cut_between_any_change_and_its_note_is_never_gone_by() {
+    type Make = fn(&Mutex<Engine>, &Path);
+    let kinds: [(&str, Make); 6] = [
+        ("a contact", |e, _| log_contact(e, "K3NEW", "030303")),
+        ("another program's contact", |e, _| {
+            let (made, d) = tempo_app::logwrite::intake_contact(e, &adif("K4UDP", "040404"));
+            made.expect("taken in");
+            d.wait(std::time::Duration::from_secs(30)).expect("on disk");
+        }),
+        ("an edit", |e, at| {
+            change(e, at, "W1AW", |id| LogOp::SetFields {
+                id,
+                fields: vec![("CNTY".into(), Some("CT,Hartford".into()))],
+            })
+        }),
+        ("a card", |e, at| {
+            change(e, at, "W1AW", |id| LogOp::MarkQslCard {
+                id,
+                received: true,
+                date_unix: 1_800_000_000,
+            })
+        }),
+        ("an upload's answer", |e, at| {
+            change(e, at, "W1AW", |id| LogOp::Stamp {
+                id,
+                service: tempo_core::logbook::UploadService::Lotw,
+                status: tempo_core::logbook::UploadStatus {
+                    outcome: tempo_core::logbook::UploadOutcome::Accepted,
+                    when_unix: 1_800_000_000,
+                    detail: None,
+                },
+            })
+        }),
+        ("a delete", |e, at| change(e, at, "W1AW", LogOp::Delete)),
+    ];
+    let start = station_that_ran();
+    let (older, whole) = (folder("older"), folder("whole"));
+    put(&start, &older);
+    for (what, make) in kinds {
+        for noted in [false, true] {
+            put(&older, &start);
+            let s = Session::on(&start);
+            assert!(starts_by_itself(), "control: noted, {what}");
+            make(&s.e, &start);
+            if noted {
+                s.note();
+            }
+            saved(&s.e);
+            put(&start, &whole);
+            drop(s);
+
+            put(&older, &start);
+            assert!(!starts_by_itself(), "{what}, noted {noted}: the older log");
+            put(&whole, &start);
+            let came = comes_to(&mut watch()).0;
+            let want = if noted {
+                Look::Back
+            } else {
+                Look::Now(Some(Why::NotSure))
+            };
+            assert_eq!(came, want, "{what}, noted {noted}: the whole log");
+            assert_eq!(why(), None, "and Try again opens it");
+        }
+    }
+}
+
+/// ⛔ The same for `log.adi` alone, an append and a rewrite; and a database left beside it from
+/// before says nothing of the log.
+#[test]
+fn a_cut_between_a_change_and_its_note_in_log_adi_is_never_gone_by() {
+    let at = station_that_ran();
+    let file = at.join(LOG_FILE_NAME);
+    let s = Session::in_a_file(&at);
+    s.log(1);
+    s.note();
+    let noted = std::fs::read(&file).unwrap();
+    assert!(starts_by_itself(), "control: noted");
+    s.log(2);
+    assert!(!starts_by_itself(), "an append not noted");
+    s.note();
+    assert!(starts_by_itself());
+    let whole = std::fs::read(&file).unwrap();
+    std::fs::write(&file, &noted).unwrap();
+    assert!(
+        !starts_by_itself(),
+        "the older file beside the same database"
+    );
+    std::fs::write(&file, &whole).unwrap();
+
+    let e = Arc::clone(&s.e);
+    let rows = tempo_core::logbook::parse_adif(&String::from_utf8_lossy(&whole));
+    let id = rows[0].id.unwrap();
+    let (_, d) = tempo_app::logwrite::change_row(
+        &e,
+        id,
+        "test",
+        |_, row| Ok(tempo_app::station::ops_on(row, &[LogOp::Delete(id)])),
+        |_, _| (),
+    );
+    d.wait(std::time::Duration::from_secs(30)).expect("saved");
+    assert!(std::fs::read(&file).unwrap().len() < whole.len(), "control");
+    assert!(!starts_by_itself(), "a rewrite not noted");
+    s.note();
+    assert!(starts_by_itself(), "shrunk on purpose, and noted");
+    std::fs::write(&file, &whole).unwrap();
+    assert!(!starts_by_itself(), "the file from before the delete");
+}
+
+/// ⛔ Cut off while the log is being opened, before the first note.
+#[test]
+fn a_cut_during_the_start_is_not_gone_by() {
+    let at = station_that_ran();
+    assert!(starts_by_itself(), "control");
+    let noted = Noted::start(&base().join(NOTED_DIR)).unwrap();
+    assert!(!starts_by_itself(), "opening");
+    drop(noted);
+    assert!(!starts_by_itself(), "cut off");
+    drop(Session::on(&at));
+    assert!(starts_by_itself(), "the next start opened and noted it");
+}
+
+/// ⛔ A log used in another folder since a cut: opening that one says nothing of the first, which
+/// stays unsure until it is opened itself.
+#[test]
+fn a_cut_in_one_folder_is_not_forgotten_by_a_start_in_another() {
+    let at = station_that_ran();
+    let s = Session::on(&at);
+    s.log(1);
+    drop(s);
+    let other = folder("other");
+    std::fs::create_dir_all(&other).unwrap();
+    std::fs::write(other.join(LOG_FILE_NAME), adif("K9OTHER", "030303")).unwrap();
+    drop(Session::on(&other));
+    assert!(!Noted::any_behind(&base().join(NOTED_DIR)), "control");
+    assert_eq!(comes_to(&mut watch()).0, Look::Now(Some(Why::NotSure)));
+    drop(Session::on(&at));
+    assert_eq!(comes_to(&mut watch()).0, Look::Back);
+}
+
+/// ⛔ An older copy used on another computer since has as long a history, and other changes in it.
+#[test]
+fn an_older_copy_with_changes_of_its_own_does_not_start_nexus() {
+    let at = station_that_ran();
+    let older = folder("older");
+    put(&at, &older);
+    let s = Session::on(&at);
+    (0..3).for_each(|n| s.log(n));
+    s.note();
+    drop(s);
+    let e = open(&older);
+    for (call, time) in [("K7AAA", "040404"), ("K7BBB", "050505")] {
+        log_contact(&e, call, time);
+    }
+    for _ in 0..3 {
+        change(&e, &older, "W1AW", |id| LogOp::MarkQslCard {
+            id,
+            received: true,
+            date_unix: 1_800_000_000,
+        });
+        change(&e, &older, "W1AW", |id| LogOp::MarkQslCard {
+            id,
+            received: false,
+            date_unix: 1_800_000_000,
+        });
+    }
+    crate::flush_logbook(&e, std::time::Duration::from_secs(10));
+    drop(e);
+    let changes = |at: &Path| Log::read(at, false).unwrap().last().changes;
+    assert!(changes(&older) > changes(&at), "control");
+    put(&older, &at);
+    assert_eq!(comes_to(&mut watch()).0, Look::Now(Some(Why::NotWhole)));
+}
+
+/// A log that could not be read at its look is read again at the next, though nothing in the
+/// folder has changed: another program held it for a moment.
+#[cfg(unix)]
+#[test]
+fn a_log_that_could_not_be_read_once_is_read_again() {
+    use std::os::unix::fs::PermissionsExt;
+    let at = station_that_ran();
+    let db = database_path(&at.join(LOG_FILE_NAME));
+    let rights = |mode| {
+        std::fs::set_permissions(&db, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    rights(0o000);
+    assert!(Log::read(&at, false).is_err(), "control: not run as root");
+    let mut w = watch();
+    assert_eq!(comes_to(&mut w).0, Look::Now(Some(Why::NotWhole)));
+    rights(0o644);
+    assert_eq!(comes_to(&mut w).0, Look::Back);
+}
+
+/// ⛔ Contacts in `log.adi` beside an empty database are contacts: a copy is refused.
+#[test]
+fn a_copy_never_replaces_contacts_in_log_adi_beside_an_empty_database() {
+    let to = folder("two");
+    std::fs::create_dir_all(&to).unwrap();
+    let e = open(&to);
+    crate::flush_logbook(&e, std::time::Duration::from_secs(10));
+    drop(e);
+    std::fs::write(to.join(LOG_FILE_NAME), adif("K9KEEP", "010101")).unwrap();
+    assert_eq!(log_there(&to), Some(LogThere::Contacts(1)));
+    let before = everything(&to);
+    copy_onto(&to).expect_err("refused");
+    assert!(everything(&to) == before, "something was written");
+}
+
+/// ⛔ A copy cut off by a power cut: the part of a log it left is neither replaced nor used, and
+/// nobody is sent to it. An ended copy leaves no such mark.
+#[test]
+fn a_copy_that_was_cut_off_is_never_used_for_the_log() {
+    let to = folder("two");
+    copy_begins(&to).unwrap();
+    assert_eq!(log_there(&to), None, "cut off before there was a log");
+    std::fs::write(to.join(LOG_FILE_NAME), adif("W1AW", "010101")).unwrap();
+    assert_eq!(log_there(&to), Some(LogThere::CutOff));
+    let before = everything(&to);
+    let said = copy_onto(&to).expect_err("refused");
+    assert!(
+        said.contains("cut off") && !said.contains("use the log"),
+        "{said}"
+    );
+    let from = folder("one");
+    let used = crate::apply_data_folder(&base(), &from, &to, false, None, None, None);
+    assert!(used.expect_err("not used").contains("cut off"));
+    let chosen = choose(&base(), &to, false, None, None);
+    assert!(chosen.expect_err("not chosen").contains("cut off"));
+    assert!(everything(&to) == before, "something was written");
+
+    let whole = folder("three");
+    copy_onto(&whole).expect("copied");
+    assert!(!whole.join(COPYING).exists());
+    assert!(matches!(log_there(&whole), Some(LogThere::Contacts(1))));
+}
+
+/// The launch says that the memory may be behind before it opens the log, hears of its writes
+/// before the Engine is let go, and notes the log at the quit once it is saved.
+#[test]
+fn the_launch_and_the_quit_keep_the_note_in_step() {
+    let lib = include_str!("../lib.rs");
+    let body = |from: &str| &lib[lib.find(from).unwrap_or_else(|| panic!("{from}"))..];
+    let order = |text: &str, a: &str, b: &str| {
+        let at = |s: &str| text.find(s).unwrap_or_else(|| panic!("{s}"));
+        assert!(at(a) < at(b), "{a} before {b}");
+    };
+    let launch = body("\nfn finish_launch(");
+    order(launch, "log_folder::log_opens()", "= open_logbook_store(");
+    order(launch, "= start_on_the_logbook(", "log_folder::log_open(");
+    let attach = body("let adopted = adopt_logbook(&mut eng, &logbook_path()");
+    let here = &attach[..attach.find("fd_ensure_position_id").unwrap()];
+    assert!(here.contains("log_folder::hear_of_writes(&eng)"));
+    let quit = body("\nfn quit_cleanup(");
+    order(
+        quit,
+        "persist_journals(app_handle)",
+        "log_folder::note_now()",
+    );
+}
+
+/// A note of a big log on a slow share takes a while: the longer, the longer it is left alone.
+#[test]
+fn a_slow_note_is_made_seldom() {
+    let pause = |ms| note_pause(std::time::Duration::from_millis(ms)).as_secs();
+    assert_eq!((pause(9), pause(1_000), pause(60_000)), (2, 50, 300));
 }

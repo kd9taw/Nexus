@@ -131,6 +131,13 @@ describe('the question at the start when the log is gone', () => {
     expect(screen.getByText(/as it is now, complete or not/)).toBeTruthy()
   })
 
+  it('a log it cannot be sure of says so, and does not promise to start by itself', async () => {
+    await open({ why: 'notSure', watching: false })
+    expect(screen.getByText(/cannot tell whether your last contacts are in it/)).toBeTruthy()
+    expect(screen.getByText(/as it is now, complete or not/)).toBeTruthy()
+    expect(screen.queryByText(/starts by itself/)).toBeNull()
+  })
+
   it('a window that may not change the folder offers only what it may do', async () => {
     await open({ locked: 'profile' })
     expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Try again'])

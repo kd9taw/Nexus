@@ -1285,6 +1285,7 @@ pub mod io_fence;
 pub mod logfile;
 pub mod migrate;
 pub mod mirror;
+pub mod noted;
 pub mod offer;
 #[cfg(test)]
 mod one_row_tests;

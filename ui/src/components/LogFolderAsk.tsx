@@ -90,6 +90,7 @@ export function LogFolderAsk() {
     emptied: () => t('logFolder.emptied'),
     another: () => t('logFolder.another'),
     notWhole: () => t('logFolder.notWhole'),
+    notSure: () => t('logFolder.notSure'),
     unreadable: () => t('logFolder.unreadable', { reason: q.detail ?? '' }),
     lost: () => t('logFolder.lost'),
   }[q.why]()
@@ -152,7 +153,7 @@ export function LogFolderAsk() {
                 {t('logFolder.tryAgain')}
               </button>
               <span id="log-folder-try">
-                {q.why === 'notWhole' ? t('logFolder.tryAgain.notWhole') : t('logFolder.tryAgain.note')}
+                {q.why === 'notWhole' || q.why === 'notSure' ? t('logFolder.tryAgain.notWhole') : t('logFolder.tryAgain.note')}
               </span>
               {q.why === 'another' && q.locked !== 'profile' && (
                 <>

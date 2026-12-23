@@ -19,13 +19,23 @@
 //! another one in the same place, and is asked about like a missing one. One that knows any is the
 //! station's, also when every contact was deleted since.
 //!
+//! ## Whether it is all of it
+//!
+//! The memory also keeps where the log stood ([`Last`]): the last change in its history, or, for
+//! `log.adi` alone, its bytes. A log without that change, or that does not begin with those bytes,
+//! is an older copy or a part. The log is noted again a moment after it changes, on a thread of its
+//! own ([`log_open`]), and [`Noted`] says at every moment whether the note holds the last change:
+//! a Nexus that is killed, or loses its power, before it does leaves a note that is not gone by.
+//!
 //! ## Nobody there
 //!
 //! While the question is open, [`Watch`] looks at that one folder every few seconds, and starts
 //! Nexus when the station's own log is back in it WHOLE: every remembered contact, no fewer than
-//! there were, every page of the database, and files that have stopped changing. Nothing else
-//! starts it: never another folder, another log or a new one. It is the same start as an answer's,
-//! so transmit is off after it as after any start.
+//! there were, the last change noted, every page of the database, and files that have stopped
+//! changing. Nothing else starts it: never another folder, another log or a new one. Where the
+//! last change may not have been noted, nothing does: the question says the log is back, and the
+//! operator answers it. It is the same start as an answer's, so transmit is off after it as after
+//! any start.
 //!
 //! ## Nothing runs behind it
 //!
@@ -43,10 +53,12 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use serde::{Deserialize, Serialize};
 use tauri::Manager;
+use tempo_core::logbook::history::LastChange;
+use tempo_core::logbook::noted::{Left, Noted};
 use tempo_core::logbook::sqlite::LogDb;
 use tempo_core::logbook::RecordId;
 
@@ -62,6 +74,8 @@ mod tests;
 
 /// [`Memory`]'s file, beside the default profile's settings.
 const MEMORY_FILE: &str = "log-folders.json";
+/// Where each Nexus with a log open says whether the memory holds its last change ([`Noted`]).
+const NOTED_DIR: &str = "log-noted";
 /// How long after the last contact it brought a copy's old folder is still looked at.
 const CARRY_DAYS: i64 = 30;
 
@@ -83,10 +97,29 @@ struct OpenedIn {
     folder: PathBuf,
     /// How many contacts the log held.
     contacts: u64,
-    /// The last change in its history then; 0 for `log.adi` alone, which has none.
-    change: i64,
     /// The ids of a few of them, spread over the log.
     ids: Vec<String>,
+    /// Where the log stood.
+    #[serde(default)]
+    last: Last,
+    /// False once a Nexus that may have had this log open is gone without a note of its last change:
+    /// the log is still known by its contacts, and no longer known to be all there.
+    #[serde(default)]
+    sure: bool,
+}
+
+/// Where a log stood: what an older copy of it, or a part, does not have.
+#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+struct Last {
+    /// The last change in the database's history.
+    change: Option<LastChange>,
+    /// How many changes were made to it, those its history does not name included.
+    changes: u64,
+    /// Its upload stamps ([`LogDb::upload_stamps`]).
+    stamps: (u64, i64),
+    /// `log.adi`'s length and the SHA-256 of its bytes, for a log kept in it alone.
+    file: Option<(usize, String)>,
 }
 
 /// How many contacts' ids are remembered of a log.
@@ -113,8 +146,9 @@ impl Memory {
             .unwrap_or_default()
     }
 
-    /// Read it, change it and keep it, one window at a time. Written only when it changed.
-    fn change(base: &Path, f: impl FnOnce(&mut Memory)) {
+    /// Read it, change it and keep it, one window at a time. Written only when it changed. Whether
+    /// it is on the disk.
+    fn change(base: &Path, f: impl FnOnce(&mut Memory)) -> bool {
         let _ = std::fs::create_dir_all(base);
         let lock = std::fs::File::create(base.join("log-folders.lock")).ok();
         if let Some(lock) = &lock {
@@ -123,34 +157,42 @@ impl Memory {
         let before = Memory::read(base);
         let mut now = before.clone();
         f(&mut now);
-        if now != before {
-            let kept = serde_json::to_string_pretty(&now)
-                .is_ok_and(|text| crate::write_json_atomic(&base.join(MEMORY_FILE), &text));
-            if !kept {
-                tempo_core::applog::warn("logbook", "could not note which folder the log is in");
-            }
+        if now == before {
+            return true;
         }
+        let kept = serde_json::to_string_pretty(&now)
+            .map_err(std::io::Error::from)
+            .and_then(|text| {
+                tempo_core::logbook::noted::write_synced(&base.join(MEMORY_FILE), text.as_bytes())
+            });
+        if let Err(e) = &kept {
+            tempo_core::applog::warn("logbook", &format!("could not note the log: {e}"));
+        }
+        kept.is_ok()
     }
 
     fn opened_in(&self, folder: &Path) -> Option<&OpenedIn> {
         self.opened.iter().find(|o| o.folder == folder)
     }
 
-    /// A log is kept in `folder`: what it holds now is what the station's log there is told by.
-    /// One that cannot be read leaves what is remembered of it.
-    fn note(&mut self, folder: &Path) {
+    /// A log is kept in `folder`, in `log.adi` alone when `in_file`: what it holds now is what the
+    /// station's log there is told by. One that cannot be read leaves what is remembered of it.
+    /// Whether it was read.
+    fn note(&mut self, folder: &Path, in_file: bool) -> bool {
         self.fresh.retain(|f| f != folder);
-        let Ok(log) = Log::read(folder) else {
-            return;
+        let Ok(log) = Log::read(folder, in_file) else {
+            return false;
         };
         let now = OpenedIn {
             folder: folder.to_path_buf(),
             contacts: log.contacts,
-            change: log.change,
             ids: log.some_ids.iter().map(RecordId::to_string).collect(),
+            last: log.last(),
+            sure: true,
         };
         self.opened.retain(|o| o.folder != folder);
         self.opened.push(now);
+        true
     }
 
     /// `folder` is to start a new log: chosen on purpose, or a first install's.
@@ -201,45 +243,89 @@ fn look(folder: &Path) -> Found {
 /// What the log in a folder holds. Read, never changed.
 struct Log {
     contacts: u64,
-    change: i64,
     some_ids: Vec<RecordId>,
     held: Held,
 }
 
 enum Held {
-    Database(LogDb),
+    Database {
+        db: LogDb,
+        last: Last,
+    },
     /// `log.adi` alone, as a folder on a network drive keeps it.
-    File(std::collections::HashSet<RecordId>),
+    File {
+        ids: std::collections::HashSet<RecordId>,
+        bytes: Vec<u8>,
+    },
+}
+
+/// Whether a session on `folder` keeps its log in `log.adi` alone, as the launch decides it.
+fn kept_in_file(folder: &Path) -> bool {
+    let mounts = data_folder_location::mount_table();
+    data_folder_location::FolderLocation::of(folder, mounts.as_deref())
+        .network
+        .is_some()
+}
+
+fn sha256(bytes: &[u8]) -> String {
+    tempo_app::fdevent::sha256_hex(&String::from_utf8_lossy(bytes))
 }
 
 impl Log {
-    /// The log in `folder`, or why it cannot be read: never taken for an empty one.
-    fn read(folder: &Path) -> Result<Log, String> {
+    /// The log in `folder`, or why it cannot be read: never taken for an empty one. The database,
+    /// or `log.adi` when there is none or the log is kept in the file alone (`in_file`): a database
+    /// left beside that one is not the log.
+    fn read(folder: &Path, in_file: bool) -> Result<Log, String> {
         let log = folder.join(LOG_FILE_NAME);
         let db = tempo_core::logbook::migrate::database_path(&log);
-        if std::fs::metadata(&db).is_ok_and(|m| m.len() > 0) {
+        if !in_file && std::fs::metadata(&db).is_ok_and(|m| m.len() > 0) {
             let said = |e: tempo_core::logbook::sqlite::Error| e.to_string();
             let db = LogDb::open_reader(&db).map_err(said)?;
+            // One picture: another window may be logging.
+            let (contacts, some_ids, last) = db
+                .in_one_snapshot(|db| {
+                    let last = Last {
+                        change: db.last_change()?,
+                        changes: db.index_seq()?,
+                        stamps: db.upload_stamps()?,
+                        file: None,
+                    };
+                    Ok((db.row_count()?, db.some_ids(IDS)?, last))
+                })
+                .map_err(said)?;
             return Ok(Log {
-                contacts: db.row_count().map_err(said)?,
-                change: db.history_last_seq().map_err(said)?,
-                some_ids: db.some_ids(IDS).map_err(said)?,
-                held: Held::Database(db),
+                contacts,
+                some_ids,
+                held: Held::Database { db, last },
             });
         }
-        let ids = adif_ids(&log)?;
+        let bytes = adif_bytes(&log)?;
+        let ids = adif_ids(&bytes)?;
         let step = (ids.len() / IDS as usize).max(1);
         Ok(Log {
             contacts: ids.len() as u64,
-            change: 0,
             some_ids: ids
                 .iter()
                 .step_by(step)
                 .chain(ids.last())
                 .copied()
                 .collect(),
-            held: Held::File(ids.into_iter().collect()),
+            held: Held::File {
+                ids: ids.into_iter().collect(),
+                bytes,
+            },
         })
+    }
+
+    /// Where it stands now.
+    fn last(&self) -> Last {
+        match &self.held {
+            Held::Database { last, .. } => last.clone(),
+            Held::File { bytes, .. } => Last {
+                file: Some((bytes.len(), sha256(bytes))),
+                ..Last::default()
+            },
+        }
     }
 
     /// Whether the contact is, or was, in this log.
@@ -248,43 +334,66 @@ impl Log {
             return Ok(false);
         };
         match &self.held {
-            Held::Database(db) => db.knows(id).map_err(|e| e.to_string()),
-            Held::File(ids) => Ok(ids.contains(&id)),
+            Held::Database { db, .. } => db.knows(id).map_err(|e| e.to_string()),
+            Held::File { ids, .. } => Ok(ids.contains(&id)),
         }
     }
 
-    /// Whether this is all of the log `was` tells of, and not a part still being copied or synced.
+    /// Whether this is all of the log `was` tells of, as it stood then or later, and neither an
+    /// older copy of it nor a part still being copied or synced.
     fn is_all_of(&self, was: &OpenedIn) -> Result<bool, String> {
-        if let Held::Database(db) = &self.held {
-            if !db.is_whole().map_err(|e| e.to_string())? {
-                return Ok(false);
+        let reaches = match (&self.held, &was.last.file) {
+            (Held::Database { db, last }, None) => {
+                let said = |e: tempo_core::logbook::sqlite::Error| e.to_string();
+                let noted = match &was.last.change {
+                    Some(change) => db.has_change(change).map_err(said)?,
+                    None => true,
+                };
+                // Contacts deleted since are in the history, so a later change accounts for fewer.
+                let as_then = last.change == was.last.change;
+                noted
+                    && last.changes >= was.last.changes
+                    && (!as_then
+                        || self.contacts >= was.contacts
+                            && last.stamps.0 >= was.last.stamps.0
+                            && last.stamps.1 >= was.last.stamps.1)
+                    && db.is_whole().map_err(said)?
             }
+            // What another computer appended since comes after what was there.
+            (Held::File { bytes, .. }, Some((len, hash))) => {
+                let end = bytes.trim_ascii_end();
+                bytes.get(..*len).is_some_and(|then| sha256(then) == *hash)
+                    && end.len() >= 5
+                    && end[end.len() - 5..].eq_ignore_ascii_case(b"<EOR>")
+            }
+            // The log was kept in the other of the two files.
+            _ => false,
+        };
+        if !reaches || self.contacts == 0 {
+            return Ok(false);
         }
         for id in &was.ids {
             if !self.knows(id)? {
                 return Ok(false);
             }
         }
-        // Contacts deleted since are in the history, so a later change accounts for fewer. An
-        // earlier one is a database whose last contacts have not come with it.
-        let all = if self.change == was.change {
-            self.contacts >= was.contacts
-        } else {
-            self.change > was.change
-        };
-        Ok(self.contacts > 0 && all)
+        Ok(true)
+    }
+}
+
+/// What is in an ADIF log: nothing when there is none.
+fn adif_bytes(log: &Path) -> Result<Vec<u8>, String> {
+    match std::fs::read(log) {
+        Ok(bytes) => Ok(bytes),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(e) => Err(e.to_string()),
     }
 }
 
 /// The ids of the contacts in an ADIF log, in its order. An error for a file with something in it
 /// and no contact Nexus can read.
-fn adif_ids(log: &Path) -> Result<Vec<RecordId>, String> {
-    let bytes = match std::fs::read(log) {
-        Ok(bytes) => bytes,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(e) => return Err(e.to_string()),
-    };
-    let text = String::from_utf8_lossy(&bytes);
+fn adif_ids(bytes: &[u8]) -> Result<Vec<RecordId>, String> {
+    let text = String::from_utf8_lossy(bytes);
     let ids = tempo_core::logbook::file_calls_and_ids(&text).1;
     let upper = text.to_ascii_uppercase();
     let body = upper.split_once("<EOH>").map_or(&*upper, |(_, body)| body);
@@ -294,11 +403,16 @@ fn adif_ids(log: &Path) -> Result<Vec<RecordId>, String> {
     Ok(ids)
 }
 
+/// [`adif_ids`] of the file `log`.
+fn file_ids(log: &Path) -> Result<Vec<RecordId>, String> {
+    adif_ids(&adif_bytes(log)?)
+}
+
 /// Whether the log in `folder` holds a contact. A log that cannot be read is taken to: its own
 /// opening says what is wrong with it.
 fn holds_contacts(folder: &Path) -> bool {
-    Log::read(folder).map_or(true, |log| log.contacts > 0)
-        || adif_ids(&folder.join(LOG_FILE_NAME)).map_or(true, |ids| !ids.is_empty())
+    Log::read(folder, false).map_or(true, |log| log.contacts > 0)
+        || file_ids(&folder.join(LOG_FILE_NAME)).map_or(true, |ids| !ids.is_empty())
 }
 
 /// Whether there is a log with contacts in `folder`, or one that cannot be read.
@@ -307,6 +421,46 @@ pub(crate) fn has_contacts(folder: &Path) -> bool {
 }
 
 // --- A copy onto a folder ------------------------------------------------------------------------
+
+/// In a folder from before a copy of the log and data goes into it until all of it is there and
+/// checked: found later, the copy was cut off.
+const COPYING: &str = "copy-not-finished.txt";
+
+/// A copy into `folder` begins, which has no log a copy would replace ([`log_there`]).
+pub(crate) fn copy_begins(folder: &Path) -> Result<(), String> {
+    std::fs::create_dir_all(folder)
+        .and_then(|()| {
+            tempo_core::logbook::noted::write_synced(
+                &folder.join(COPYING),
+                b"Nexus is copying a log into this folder. If Nexus is not running, the copy was cut \
+off, and the log here may not be complete. The log it was copied from is unchanged.\n",
+            )
+        })
+        .map_err(|e| format!("Could not write in {}: {e}", folder.display()))
+}
+
+/// Nothing of a copy is left in `folder`, or all of it is there and on the disk.
+pub(crate) fn copy_ended(folder: &Path) {
+    if let Err(e) = std::fs::remove_file(folder.join(COPYING)) {
+        tempo_core::applog::warn("logbook", &format!("{COPYING} could not be removed: {e}"));
+    }
+}
+
+fn copy_was_cut_off(folder: &Path) -> bool {
+    folder.join(COPYING).exists()
+}
+
+/// Why the log in `folder` is not to be used, or none: a copy into it was cut off, and it may be a
+/// part of the one it was copied from.
+pub(crate) fn not_to_use(folder: &Path) -> Option<String> {
+    (copy_was_cut_off(folder) && look(folder) == Found::Log).then(|| {
+        format!(
+            "{} has a log from a copy that was cut off, and it may not be complete. Your log is \
+             still in the folder it was copied from. Choose another folder.",
+            folder.display()
+        )
+    })
+}
 
 /// What a copy of the log would replace in a folder: the copy is then not made.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
@@ -317,6 +471,8 @@ pub(crate) enum LogThere {
     Unreadable,
     /// Another Nexus has it open, or was not closed properly there.
     InUse,
+    /// From a copy that was cut off: perhaps a part of the log it was copied from.
+    CutOff,
     /// An empty log, with contacts deleted from it or safety copies that can still be put back.
     Remains,
 }
@@ -328,6 +484,7 @@ pub(crate) fn log_there(folder: &Path) -> Option<LogThere> {
         Found::NoFolder => return None,
         // The folder itself: `validate_data_dir_target` says what is wrong with it.
         Found::Unreadable(_) => return folder.is_dir().then_some(LogThere::Unreadable),
+        Found::Log if copy_was_cut_off(folder) => return Some(LogThere::CutOff),
         Found::Log | Found::NoLog => {}
     }
     let file = folder.join(LOG_FILE_NAME);
@@ -340,18 +497,18 @@ pub(crate) fn log_there(folder: &Path) -> Option<LogThere> {
     }) {
         return Some(LogThere::InUse);
     }
-    let read = Log::read(folder).and_then(|log| {
+    let read = Log::read(folder, false).and_then(|log| {
         let deleted = match &log.held {
-            Held::Database(db) => db.history_deleted(1).map_err(|e| e.to_string())?.len(),
-            Held::File(_) => 0,
+            Held::Database { db, .. } => db.history_deleted(1).map_err(|e| e.to_string())?.len(),
+            Held::File { .. } => 0,
         };
-        Ok((log.contacts.max(adif_ids(&file)?.len() as u64), deleted))
+        Ok((log.contacts.max(file_ids(&file)?.len() as u64), deleted))
     });
     match read {
         Err(_) => Some(LogThere::Unreadable),
         Ok((0, deleted)) => {
             let copies = tempo_core::logbook::Logbook::data_files(&file).files;
-            let kept = |f: &PathBuf| *f != file && adif_ids(f).map_or(true, |ids| !ids.is_empty());
+            let kept = |f: &PathBuf| *f != file && file_ids(f).map_or(true, |ids| !ids.is_empty());
             (deleted > 0 || copies.iter().any(kept)).then_some(LogThere::Remains)
         }
         Ok((contacts, _)) => Some(LogThere::Contacts(contacts)),
@@ -372,6 +529,9 @@ pub(crate) fn not_copied(folder: &Path, there: LogThere) -> String {
         }
         LogThere::InUse => "has a log that another Nexus has open, or that was not closed \
                             properly. Choose an empty folder."
+            .into(),
+        LogThere::CutOff => "has a log from a copy that was cut off, and it may not be complete. \
+                             Choose an empty folder."
             .into(),
         LogThere::Remains => "has an empty log whose deleted contacts or backup copies are still \
                               there. Choose an empty folder."
@@ -421,6 +581,9 @@ enum Why {
     /// The station's log, or a part of it, and not all of it: a folder still being synced. Said by
     /// [`Watch`] alone; a start opens such a log when the operator asks it to.
     NotWhole,
+    /// All Nexus knows of the station's log is there, and it cannot be sure that it knows the last
+    /// contacts. Said by [`Watch`] alone, as the one before.
+    NotSure,
     Unreadable,
     /// Which folder it is can no longer be read.
     Lost,
@@ -459,7 +622,7 @@ fn judge(home: &Home, memory: &Memory, ran_before: bool) -> Option<Why> {
 /// Whether the log in `folder` is another than the one remembered there. One that cannot be read
 /// is opened: its own opening says what is wrong with it.
 fn stands_in(folder: &Path, was: &OpenedIn) -> Option<Why> {
-    let log = Log::read(folder).ok()?;
+    let log = Log::read(folder, was.last.file.is_some()).ok()?;
     if was.ids.iter().any(|id| log.knows(id).unwrap_or(true)) {
         return None;
     }
@@ -530,8 +693,10 @@ impl Question {
             detail,
             locked: station_folder_locked(),
             new_log_in,
-            log_in_standard: (standard_has_one && folder.as_deref() != Some(&standard))
-                .then(|| text(&standard)),
+            log_in_standard: (standard_has_one
+                && folder.as_deref() != Some(&standard)
+                && not_to_use(&standard).is_none())
+            .then(|| text(&standard)),
             kept: 0,
             watching: false,
         }
@@ -570,6 +735,11 @@ fn choose(
         (Found::Log, true) => return Ok(Chose::HasLog(text(target))),
         (Found::NoLog, false) => return Ok(Chose::NoLog(text(target))),
         (Found::NoFolder, false) => return Err(format!("{} is not there.", target.display())),
+        (Found::Log, false) => {
+            if let Some(why) = not_to_use(target) {
+                return Err(why);
+            }
+        }
         _ => {}
     }
     let folder = crate::validate_data_dir_target(target, install, mounts)?;
@@ -579,7 +749,7 @@ fn choose(
             m.start_in(&folder);
         });
     } else {
-        Memory::change(base, |m| m.note(&folder));
+        note_opened_in(base, &folder);
     }
     crate::write_data_dir_pointer_in(base, &folder)?;
     Ok(Chose::Taken)
@@ -610,7 +780,7 @@ fn start_new(base: &Path, home: &Home) -> Result<Chose, String> {
 fn take_the_one_there(base: &Path, home: &Home) -> Result<(), String> {
     match home {
         Home::Variable(f) | Home::Chosen(f) | Home::Standard(f) if holds_contacts(f) => {
-            Memory::change(base, |m| m.note(f));
+            note_opened_in(base, f);
             Ok(())
         }
         _ => Err("There is no log there now.".into()),
@@ -631,7 +801,6 @@ type Files = Vec<Option<(u64, Option<std::time::SystemTime>)>>;
 struct Watch {
     home: Home,
     folder: PathBuf,
-    was: OpenedIn,
     last: Files,
     same: u8,
 }
@@ -653,14 +822,22 @@ impl Watch {
         let (Home::Variable(folder) | Home::Chosen(folder) | Home::Standard(folder)) = home else {
             return None;
         };
-        let was = memory.opened_in(folder)?.clone();
+        let was = memory.opened_in(folder)?;
         (was.contacts > 0 && !was.ids.is_empty()).then(|| Watch {
             home: home.clone(),
             folder: folder.clone(),
-            was,
             last: Files::new(),
             same: 0,
         })
+    }
+
+    /// Whether what is remembered of the log holds the last change made to it, so that the log can
+    /// be told to be all there: only then does this start Nexus.
+    fn sure(&self, base: &Path) -> bool {
+        !Noted::any_behind(&base.join(NOTED_DIR))
+            && Memory::read(base)
+                .opened_in(&self.folder)
+                .is_some_and(|was| was.sure)
     }
 
     fn files(&self) -> Files {
@@ -696,15 +873,23 @@ impl Watch {
         if home_now(base) != self.home {
             return Look::Wait;
         }
-        let why = judge(&self.home, &Memory::read(base), true);
+        // Asked before the memory is read: another window may be noting the log.
+        let sure = self.sure(base);
+        let memory = Memory::read(base);
+        let why = judge(&self.home, &memory, true);
         if why.is_some() {
             return Look::Now(why);
         }
-        let whole = Log::read(&self.folder).and_then(|log| log.is_all_of(&self.was));
+        let Some(was) = memory.opened_in(&self.folder) else {
+            return Look::Wait;
+        };
+        let whole =
+            Log::read(&self.folder, was.last.file.is_some()).and_then(|log| log.is_all_of(was));
         // Reading a database may tidy its `-wal` away: that is no change.
         self.last = self.files();
         match whole {
-            Ok(true) => return Look::Back,
+            Ok(true) if sure => return Look::Back,
+            Ok(true) => return Look::Now(Some(Why::NotSure)),
             Ok(false) => {}
             // Perhaps only held by another program for a moment: read again at the next look.
             Err(_) => self.same -= 1,
@@ -735,7 +920,7 @@ fn keep_looking(app: tauri::AppHandle, mut watch: Watch) {
                 }
                 Look::Now(Some(why)) => {
                     let now = Question {
-                        watching: true,
+                        watching: watch.sure(&base),
                         ..Question::of(&watch.home, why)
                     };
                     *asking.question.lock().unwrap_or_else(|e| e.into_inner()) = now;
@@ -919,7 +1104,7 @@ pub(crate) fn run(mut question: Question) {
     );
     let base = config_dir_for(None);
     let mut watch = Watch::on(&home_now(&base), &Memory::read(&base));
-    question.watching = watch.is_some();
+    question.watching = watch.as_ref().is_some_and(|w| w.sure(&base));
     let (stop, kept) = (
         Arc::new(AtomicBool::new(false)),
         // Those an earlier question kept and no log has taken yet wait too.
@@ -1004,28 +1189,107 @@ fn held_path() -> PathBuf {
     config_dir_for(None).join(tempo_app::held_contacts::FILE_NAME)
 }
 
-/// Note that a log is kept in the folder in use, for the next start to go by.
-pub(crate) fn note_opened() {
-    note_opened_in(&config_dir_for(None), &shared_data_dir());
-}
+/// This Nexus' word on whether the memory holds the last change of the log it has open.
+static NOTED: OnceLock<Arc<Noted>> = OnceLock::new();
+/// The log this Nexus has open, once it is attached: its folder, and whether it is kept in
+/// `log.adi` alone.
+static OPEN: OnceLock<(PathBuf, bool)> = OnceLock::new();
 
-fn note_opened_in(base: &Path, folder: &Path) {
-    // Before its first contact a log kept in `log.adi` alone is no file yet: nothing to note.
-    if look(folder) != Found::Log {
-        return;
+/// The launch is about to open the log: until it is noted, what is remembered may be behind it.
+pub(crate) fn log_opens() {
+    let base = config_dir_for(None);
+    match Noted::start(&base.join(NOTED_DIR)) {
+        Ok(noted) => {
+            let _ = NOTED.set(Arc::new(noted));
+        }
+        Err(e) => {
+            tempo_core::applog::warn(
+                "logbook",
+                &format!("a missing log will not be opened by itself: {e}"),
+            );
+            Memory::change(&base, |m| m.opened.iter_mut().for_each(|o| o.sure = false));
+        }
     }
-    Memory::change(base, |m| m.note(folder));
 }
 
-/// The launch has attached the log: note its folder, bring in what was logged in the old folder
-/// since a copy, and log what other programs sent while the question was open. On a thread of its
-/// own, for the disks it reads.
+/// The log is attached: hear of every write to it from here on.
+pub(crate) fn hear_of_writes(engine: &tempo_app::engine::Engine) {
+    if let Some(noted) = NOTED.get() {
+        engine.tell_of_log_writes(Arc::clone(noted));
+    }
+}
+
+/// Note the log this Nexus has open, unless it is noted as it stands. At the quit, once the log is
+/// saved, and by [`log_open`]'s thread.
+pub(crate) fn note_now() {
+    if let (Some(noted), Some((folder, in_file))) = (NOTED.get(), OPEN.get()) {
+        note_with(noted, &config_dir_for(None), folder, *in_file);
+    }
+}
+
+/// Note the log in `folder`, and say with `noted` whether that holds its last change. Whether it
+/// does.
+fn note_with(noted: &Noted, base: &Path, folder: &Path, in_file: bool) -> bool {
+    noted.settle(|| {
+        // Before the log is read: what a Nexus that is gone wrote is in it.
+        let left = noted.left();
+        let cut_off = left.iter().any(|l| l.behind);
+        let mut read = false;
+        let kept = Memory::change(base, |m| {
+            // Before its first contact a log kept in `log.adi` alone is no file yet.
+            read = look(folder) == Found::Log && m.note(folder, in_file);
+            if read && cut_off {
+                // It may have had another log open than this one.
+                let others = m.opened.iter_mut().filter(|o| o.folder != folder);
+                others.for_each(|o| o.sure = false);
+            }
+        });
+        if read && kept {
+            left.into_iter().for_each(Left::clear);
+        }
+        read && kept
+    })
+}
+
+/// Note the log in `folder`, chosen for the station's and opened by the next start.
+fn note_opened_in(base: &Path, folder: &Path) {
+    if look(folder) == Found::Log {
+        let in_file = kept_in_file(folder);
+        Memory::change(base, |m| {
+            m.note(folder, in_file);
+        });
+    }
+}
+
+/// How long the log is left alone between two notes, the last of which took `took`: a big `log.adi`
+/// on a slow share is read whole for one, and must not be read all the time.
+fn note_pause(took: std::time::Duration) -> std::time::Duration {
+    use std::time::Duration;
+    (took * 50).clamp(Duration::from_secs(2), Duration::from_secs(300))
+}
+
+/// The launch has attached the log: note it, bring in what was logged in the old folder since a
+/// copy, log what other programs sent while the question was open, and from then on note the log a
+/// moment after it changes. On a thread of its own, for the disks it reads.
 pub(crate) fn log_open(engine: &SharedEngine) {
     let engine = Arc::clone(engine);
     let spawned = std::thread::Builder::new()
         .name("nexus-log-folder".into())
         .spawn(move || {
-            note_opened();
+            let (writer, in_file) = {
+                let e = crate::engine_lock(&engine);
+                (e.log_store_writer(), e.log_kept_in_file())
+            };
+            // A write begun before the writer told of its writes ends before the first note.
+            let _ = writer.flush(std::time::Duration::from_secs(60));
+            drop(writer);
+            let _ = OPEN.set((shared_data_dir(), in_file));
+            let note = || {
+                let began = std::time::Instant::now();
+                note_now();
+                began.elapsed()
+            };
+            let mut took = note();
             look_out(&engine);
             let line = |who: &'static str| -> tempo_app::freedv::Note {
                 Arc::new(move |level, msg| crate::conn_log(who, level, msg))
@@ -1046,6 +1310,15 @@ pub(crate) fn log_open(engine: &SharedEngine) {
                     "logbook",
                     &format!("contacts other programs sent could not be read back, kept: {e}"),
                 ),
+            }
+            drop(engine);
+            let Some(noted) = NOTED.get() else {
+                return;
+            };
+            loop {
+                noted.wait_behind();
+                std::thread::sleep(note_pause(took));
+                took = note();
             }
         });
     if let Err(e) = spawned {
@@ -1086,11 +1359,12 @@ pub(crate) fn note_choice(base: &Path, to: &Path, copied_from: Option<&Path>, no
         .then(|| LogDb::open_reader(&after).and_then(|db| db.history_last_seq()))
         .and_then(Result::ok);
     let starts_new = look(to) != Found::Log;
+    let in_file = kept_in_file(to);
     Memory::change(base, |m| {
         if starts_new {
             m.start_in(to);
         } else {
-            m.note(to);
+            m.note(to, in_file);
         }
         let Some(from) = copied_from else {
             return;

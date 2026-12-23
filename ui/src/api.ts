@@ -3644,7 +3644,7 @@ export async function saveTextToDownloads(filename: string, text: string): Promi
 
 /** The question a start asks when the log's folder is gone (mirror of Rust log_folder::Question). */
 export interface LogFolderQuestion {
-  why: 'missing' | 'noLog' | 'emptied' | 'another' | 'notWhole' | 'unreadable' | 'lost'
+  why: 'missing' | 'noLog' | 'emptied' | 'another' | 'notWhole' | 'notSure' | 'unreadable' | 'lost'
   /** The folder the log was in; null when that can no longer be read. */
   folder: string | null
   /** The system's words for a folder it could not look at (English, from the system). */

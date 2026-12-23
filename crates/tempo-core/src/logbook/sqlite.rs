@@ -1570,6 +1570,26 @@ impl LogDb {
         super::history::last_seq(&self.conn)
     }
 
+    /// The last change made to the log ([`super::history::last_change`]).
+    pub fn last_change(&self) -> Result<Option<super::history::LastChange>> {
+        super::history::last_change(&self.conn)
+    }
+
+    /// Whether `change` is in the log's history ([`super::history::has_change`]).
+    pub fn has_change(&self, change: &super::history::LastChange) -> Result<bool> {
+        super::history::has_change(&self.conn, change)
+    }
+
+    /// How many upload stamps the log holds, and the sum of their times: a stamp set or set again
+    /// moves one of the two, and is in no history.
+    pub fn upload_stamps(&self) -> Result<(u64, i64)> {
+        Ok(self.conn.query_row(
+            "SELECT COUNT(*), COALESCE(SUM(when_unix), 0) FROM qso_upload",
+            [],
+            |r| Ok((r.get::<_, i64>(0)?.max(0) as u64, r.get(1)?)),
+        )?)
+    }
+
     /// The log's contacts any change after `after_seq` touched ([`super::history::touched_after`]).
     pub fn history_touched_after(&self, after_seq: i64) -> Result<HashMap<RecordId, i64>> {
         super::history::touched_after(&self.conn, after_seq)

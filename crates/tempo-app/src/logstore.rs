@@ -658,6 +658,20 @@ impl LogStore {
         Arc::clone(&self.writer)
     }
 
+    /// Tell `noted` of every write to the log from here on, before it begins: by whichever of the
+    /// two threads writes the file the log is kept in.
+    pub(crate) fn tell(&self, noted: Arc<tempo_core::logbook::noted::Noted>) {
+        match &self.lane {
+            Some(lane) => lane.tell(noted),
+            None => self.writer.tell(noted),
+        }
+    }
+
+    /// Whether the log is kept in `log.adi` alone, and the store is this process's memory.
+    pub(crate) fn kept_in_file(&self) -> bool {
+        self.lane.is_some()
+    }
+
     /// A read of the store that will see every change this process has made to it so far —
     /// taken here, under the engine lock, and used after it is released. Handles and one
     /// atomic read: no I/O.

@@ -546,7 +546,9 @@ export function SettingsThisComputer({
                             ? t('settings.dataFolder.there.unreadable')
                             : inTheWay.log.what === 'inUse'
                               ? t('settings.dataFolder.there.inUse', { use: t('settings.dataFolder.use') })
-                              : t('settings.dataFolder.there.remains')}
+                              : inTheWay.log.what === 'cutOff'
+                                ? t('settings.dataFolder.there.cutOff')
+                                : t('settings.dataFolder.there.remains')}
                         </p>
                       )}
                     </div>

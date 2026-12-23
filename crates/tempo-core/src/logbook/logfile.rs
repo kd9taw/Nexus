@@ -72,6 +72,7 @@
 //! rewrite is in the file, and the rewrite never writes it twice.
 
 use super::mirror::{file_stamp, FileStamp, MirrorSource, Readiness, READY_WAIT};
+use super::noted::Noted;
 use super::{adif_record_own_file, Export, ExportKind, Logbook, QsoRecord, RecordId, Saved};
 use std::collections::{HashSet, VecDeque};
 use std::ops::ControlFlow;
@@ -163,6 +164,8 @@ struct Shared {
     /// append from writing a row the file already holds, and what the station asks when it takes
     /// the file in ([`LogFileWriter::holds`]).
     file_ids: Mutex<HashSet<RecordId>>,
+    /// Told of every write to the file before it begins ([`LogFileWriter::tell`]).
+    noted: std::sync::OnceLock<Arc<Noted>>,
 }
 
 fn lock(shared: &Shared) -> MutexGuard<'_, Status> {
@@ -211,6 +214,7 @@ impl LogFileWriter {
             status: Mutex::new(Status::default()),
             changed: Condvar::new(),
             file_ids: Mutex::new(HashSet::new()),
+            noted: std::sync::OnceLock::new(),
         });
         let lane = Arc::clone(&shared);
         let file = path.clone();
@@ -224,6 +228,12 @@ impl LogFileWriter {
             shared,
             handle,
         }
+    }
+
+    /// Tell `noted` of every write to the file from here on, before it begins. Once: a second is
+    /// ignored.
+    pub fn tell(&self, noted: Arc<Noted>) {
+        let _ = self.shared.noted.set(noted);
     }
 
     /// Hand a change over, numbered: the number it is written under. The count moves under the
@@ -471,6 +481,8 @@ impl Lane {
             return true;
         }
         super::io_fence::on_log_lane("an append to log.adi");
+        let shared = Arc::clone(&self.shared);
+        let _writing = shared.noted.get().map(|n| n.changing());
         let before = file_stamp(&self.path);
         // No file: 1.13's append makes it, the header first, and it holds what is written here.
         // 1.13 left such a file unaccounted, and its next recovery read it back; the lane would
@@ -554,6 +566,8 @@ impl Lane {
             tests::before_rename(&self.path);
             self.unchanged()
         };
+        let shared = Arc::clone(&self.shared);
+        let _writing = shared.noted.get().map(|n| n.changing());
         match Logbook::save_text(&self.path, &body, &still) {
             Ok(Saved::CalledOff) => {
                 self.refuse_foreign(file_stamp(&self.path));
