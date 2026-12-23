@@ -5,6 +5,9 @@
 // log, no radio and no feed until this is answered, so nothing here can transmit, and there is no
 // transmission for a Stop to stop. Every answer that opens a log starts Nexus again.
 //
+// "Try again" only looks again. A log that is another one, not complete or not known to be complete is
+// opened by "Open this log" alone, and the title says which it is.
+//
 // "Start a new log" takes a second press, on a page that names the folder: an empty log in the
 // place of a lifetime's is what this screen is here to prevent.
 // ---------------------------------------------------------------------------
@@ -96,14 +99,23 @@ export function LogFolderAsk() {
   }[q.why]()
 
   // With a log in the folder, whether the drive is connected is not the question.
-  const aLogIsThere = q.why === 'another' || q.why === 'notWhole' || q.why === 'notSure'
+  const notAllThere = q.why === 'notWhole' || q.why === 'notSure'
+  const aLogIsThere = q.why === 'another' || notAllThere
+  const title =
+    q.why === 'another'
+      ? t('logFolder.title.another')
+      : q.why === 'notWhole'
+        ? t('logFolder.title.notWhole')
+        : q.why === 'notSure'
+          ? t('logFolder.title.notSure')
+          : t('logFolder.title')
 
   const tryAgain = () =>
     act(async () => {
       const still = await logFolderTryAgain()
       if (!still) return setStarting(true)
       setQ(still)
-      setSaid(t('logFolder.stillGone'))
+      setSaid(still.why === 'notWhole' || still.why === 'notSure' ? t('logFolder.stillNotSure') : t('logFolder.stillGone'))
     })
   const choose = () =>
     act(async () => {
@@ -127,7 +139,7 @@ export function LogFolderAsk() {
   return (
     <main className="log-folder-ask">
       <div className="log-folder-ask-body">
-        <h1>{t('logFolder.title')}</h1>
+        <h1>{title}</h1>
         {asking ? (
           <>
             <p>{asking.lacked ? t('logFolder.noLogThere') : t('logFolder.askNew')}</p>
@@ -156,9 +168,10 @@ export function LogFolderAsk() {
                 {t('logFolder.tryAgain')}
               </button>
               <span id="log-folder-try">
-                {q.why === 'notWhole' || q.why === 'notSure' ? t('logFolder.tryAgain.notWhole') : t('logFolder.tryAgain.note')}
+                {aLogIsThere ? t('logFolder.tryAgain.notWhole') : t('logFolder.tryAgain.note')}
               </span>
-              {q.why === 'another' && q.locked !== 'profile' && (
+              {/* Another log is the main window's to choose; the station's own, whole or not, is any window's to open. */}
+              {(notAllThere || (q.why === 'another' && q.locked !== 'profile')) && (
                 <>
                   <button type="button" disabled={busy} onClick={openThere} aria-describedby="log-folder-there">
                     {t('logFolder.openThere')}

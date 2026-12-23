@@ -760,7 +760,7 @@ fn an_older_state_of_the_log_does_not_start_nexus_by_itself() {
     std::fs::write(&db, older).unwrap();
     assert_eq!(calls(&at), ["W1AW"], "control: it opens, one contact short");
     assert_eq!(comes_to(&mut watch()).0, Look::Now(Some(Why::NotWhole)));
-    assert_eq!(why(), None, "Try again opens it");
+    assert_eq!(why(), Some(Why::NotWhole), "nor does a start open it");
 
     // Used on another computer from there: later changes, and still not all of the station's.
     let e = open(&at);
@@ -1805,4 +1805,172 @@ fn a_log_adi_emptied_on_purpose_is_not_asked_about() {
     drop(s);
     assert!(in_the_file(&at).is_empty(), "control");
     assert_eq!(why(), None);
+}
+
+// --- An older or incomplete log at a normal start -------------------------------------------------
+
+/// What "Try again" comes to: none, and Nexus starts.
+fn tried_again() -> Option<Why> {
+    look_again().map(|q| q.why)
+}
+
+/// The operator presses "Open this log".
+fn open_there() {
+    take_the_one_there(&base(), &home_now(&base())).expect("opened");
+}
+
+/// ⛔ An older copy put in the place of the station's log is asked about at a normal start, once, and
+/// "Try again" never opens it. "Open this log" does, and it is the station's from then on.
+#[test]
+fn an_older_copy_put_back_by_hand_is_asked_about_once() {
+    let at = station_that_ran();
+    let older = folder("older");
+    put(&at, &older);
+    let s = Session::on(&at);
+    s.log(0);
+    s.note();
+    drop(s);
+    assert_eq!(why(), None, "control: the station's own log opens");
+    put(&older, &at);
+    let before = everything(&at);
+    assert_eq!(why(), Some(Why::NotWhole));
+    for _ in 0..2 {
+        assert_eq!(tried_again(), Some(Why::NotWhole));
+    }
+    assert_eq!(everything(&at), before, "looking changed nothing");
+    open_there();
+    assert_eq!((why(), tried_again()), (None, None), "asked once");
+    let s = Session::on(&at);
+    s.log(1);
+    s.note();
+    drop(s);
+    assert_eq!(why(), None, "and never again");
+}
+
+/// ⛔ The same for a log kept in `log.adi` alone: an older one, one cut short, and one that has as
+/// many contacts and not the last. One another computer added to, or changed, is not asked about.
+#[test]
+fn an_older_log_adi_is_asked_about_at_a_normal_start() {
+    let (at, _, s) = on_a_share("older-file");
+    let file = at.join(LOG_FILE_NAME);
+    let older = std::fs::read_to_string(&file).unwrap();
+    assert!(logged(&s, "K9ONE"));
+    s.note();
+    drop(s);
+    let whole = std::fs::read_to_string(&file).unwrap();
+    let with = |text: &str| {
+        std::fs::write(&file, text).unwrap();
+        (why(), tried_again())
+    };
+    let asked = (Some(Why::NotWhole), Some(Why::NotWhole));
+    assert_eq!(with(&whole), (None, None), "control");
+    assert_eq!(with(&older), asked, "older");
+    assert_eq!(with(&whole[..whole.len() - 40]), asked, "cut short");
+    let theirs = format!("{older}{}", adif("K8OTH", "070707"));
+    assert_eq!(with(&theirs), asked, "as many, not the last");
+    let added = format!("{whole}{}", adif("K8OTH", "070707"));
+    assert_eq!(with(&added), (None, None), "another computer added one");
+    // Not the first, which came from another program and has no id of its own in the file.
+    let (first, rest) = whole.split_once("<EOR>").unwrap();
+    let rest = rest.replacen("<MODE:2>CW", "<MODE:3>SSB", 1);
+    let changed = format!("{first}<EOR>{rest}");
+    assert_ne!(changed, whole, "control");
+    assert_eq!(with(&changed).0, None, "another computer changed one");
+    std::fs::write(&file, &older).unwrap();
+    open_there();
+    assert_eq!((why(), tried_again()), (None, None), "asked once");
+}
+
+/// ⛔ A log the operator shortened, emptied or put back inside Nexus is never asked about: closed
+/// properly, or cut off before the change was noted.
+#[test]
+fn a_log_changed_on_purpose_inside_nexus_is_never_asked_about() {
+    let all_out = |s: &Session| {
+        for call in calls(&s.at) {
+            delete(&s.e, &s.at, &call);
+        }
+    };
+    let one_out = |s: &Session| delete(&s.e, &s.at, "K2SECOND");
+    let back = |s: &Session| {
+        delete(&s.e, &s.at, "K2SECOND");
+        log_contact(&s.e, "K2SECOND", "020202");
+    };
+    type Way<'a> = (&'a str, &'a dyn Fn(&Session));
+    let ways: [Way; 3] = [("one", &one_out), ("all", &all_out), ("put back", &back)];
+    for (what, does) in ways {
+        for noted in [true, false] {
+            let _ = std::fs::remove_dir_all(folder("drive"));
+            let at = station_that_ran();
+            let s = Session::on(&at);
+            s.log(0);
+            s.note();
+            does(&s);
+            if noted {
+                s.note();
+            }
+            drop(s);
+            assert_eq!(why(), None, "{what}, noted: {noted}");
+        }
+    }
+}
+
+/// ⛔ Where the note may be behind the log, a normal start opens the log as ever, and "Try again"
+/// after a question does not: that the last contacts are there cannot be told.
+#[test]
+fn an_unsure_note_asks_nothing_at_a_start_and_opens_nothing_after_a_question() {
+    let at = station_that_ran();
+    let older = folder("older");
+    put(&at, &older);
+    let s = Session::on(&at);
+    s.log(0);
+    drop(s);
+    assert_eq!(why(), None, "all there, the last contact not noted");
+    assert_eq!(tried_again(), Some(Why::NotSure));
+    put(&older, &at);
+    assert_eq!(why(), None, "nothing says that this is not all of it");
+    let away = folder("away");
+    std::fs::rename(&at, &away).unwrap();
+    assert_eq!(tried_again(), Some(Why::Missing));
+    std::fs::rename(&away, &at).unwrap();
+    assert_eq!(tried_again(), Some(Why::NotSure));
+    open_there();
+    assert_eq!(why(), None, "opened by its own button");
+}
+
+/// Nexus never saw a log in the folder, or only an empty one: there is nothing to tell it by, and
+/// "Try again" starts Nexus on what is there, as after an update.
+#[test]
+fn try_again_starts_on_a_log_nexus_knows_nothing_of() {
+    let at = folder("drive");
+    station_in(&at);
+    Memory::change(&base(), |m| *m = Memory::default());
+    std::fs::rename(&at, folder("away")).unwrap();
+    assert_eq!(tried_again(), Some(Why::Missing));
+    std::fs::rename(folder("away"), &at).unwrap();
+    assert_eq!(tried_again(), None);
+}
+
+/// Two windows on one log: one that starts while the other logs is not asked, whatever the moment.
+#[test]
+fn a_second_window_is_not_asked_while_the_first_logs() {
+    let at = station_that_ran();
+    let s = Session::on(&at);
+    let done = AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        let looks = scope.spawn(|| {
+            let mut asked = 0;
+            while !done.load(Ordering::SeqCst) {
+                asked += usize::from(why().is_some());
+            }
+            asked
+        });
+        for n in 0..40 {
+            s.log(n);
+            if n % 2 == 0 {
+                s.note();
+            }
+        }
+        done.store(true, Ordering::SeqCst);
+        assert_eq!(looks.join().unwrap(), 0);
+    });
 }

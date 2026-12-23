@@ -27,10 +27,21 @@ const GONE: LogFolderQuestion = {
   kept: 0,
   watching: false,
 }
+const LOST = 'Nexus cannot find your log'
+const TITLES: Record<LogFolderQuestion['why'], string> = {
+  missing: LOST,
+  noLog: LOST,
+  emptied: LOST,
+  unreadable: LOST,
+  lost: LOST,
+  another: 'This is another log',
+  notWhole: 'Your log is not complete',
+  notSure: 'Your last contacts may be missing',
+}
 const open = async (q: Partial<LogFolderQuestion> = {}) => {
   api.logFolderQuestion.mockResolvedValue({ ...GONE, ...q })
   render(<LogFolderAsk />)
-  await screen.findByRole('heading', { name: 'Nexus cannot find your log' })
+  await screen.findByRole('heading', { name: TITLES[q.why ?? 'missing'] })
 }
 const press = async (name: string) => {
   await act(async () => {
@@ -126,17 +137,30 @@ describe('the question at the start when the log is gone', () => {
     expect(screen.queryByRole('button', { name: 'Open this log' }), 'control').toBeNull()
   })
 
-  it('a log that is not all there: Try again says it opens it as it is', async () => {
-    await open({ why: 'notWhole', watching: true })
-    expect(screen.getByText(/not complete, or cannot be read yet/)).toBeTruthy()
-    expect(screen.getByText(/as it is now, complete or not/)).toBeTruthy()
-  })
-
-  it('a log it cannot be sure of says so, and does not promise to start by itself', async () => {
-    await open({ why: 'notSure', watching: false })
-    expect(screen.getByText(/cannot tell whether your last contacts are in it/)).toBeTruthy()
-    expect(screen.getByText(/as it is now, complete or not/)).toBeTruthy()
-    expect(screen.queryByText(/starts by itself/)).toBeNull()
+  it('⛔ a log not known to be complete: only its own button opens it, and it says contacts may be missing', async () => {
+    for (const [why, says] of [
+      ['another', /none of the contacts/],
+      ['notWhole', /lacks contacts or changes it had the last time/],
+      ['notSure', /cannot tell whether your last contacts are in it/],
+    ] as const) {
+      await open({ why, watching: false })
+      expect(screen.getByText(says), why).toBeTruthy()
+      expect(screen.getByRole('button', { name: 'Try again' }).getAttribute('aria-describedby')).toBe('log-folder-try')
+      expect(document.getElementById('log-folder-try')?.textContent, why).toMatch(/never opens a log that is not known/)
+      expect(document.getElementById('log-folder-there')?.textContent, why).toMatch(/Contacts may be missing/)
+      // Try again only looks: the station answers that it is still so, and nothing starts.
+      api.logFolderTryAgain.mockResolvedValueOnce({ ...GONE, why })
+      await press('Try again')
+      expect(api.logFolderOpenThere, why).not.toHaveBeenCalled()
+      expect(screen.getByRole('alert').textContent, why).toMatch(
+        why === 'another' ? /still not there/ : /still cannot tell that all of your log is there/,
+      )
+      api.logFolderOpenThere.mockResolvedValueOnce(undefined)
+      await press('Open this log')
+      expect(screen.getByText('Nexus is starting…'), why).toBeTruthy()
+      cleanup()
+      api.logFolderOpenThere.mockReset()
+    }
   })
 
   it('asks whether the drive is connected only where no log is in the folder', async () => {
@@ -156,6 +180,13 @@ describe('the question at the start when the log is gone', () => {
   it('a window that may not change the folder offers only what it may do', async () => {
     await open({ locked: 'profile' })
     expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Try again'])
+    cleanup()
+    // Another log is chosen in the main window; the station's own, whole or not, opens in any.
+    await open({ locked: 'profile', why: 'another' })
+    expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Try again'])
+    cleanup()
+    await open({ locked: 'profile', why: 'notWhole' })
+    expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Try again', 'Open this log'])
     cleanup()
     await open({ locked: 'env', newLogIn: '/mnt/nas' })
     expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Try again', 'Start a new log…'])

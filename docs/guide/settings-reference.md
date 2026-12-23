@@ -3691,11 +3691,15 @@ it in with **Import ADIF**.
 **If the folder is not there when Nexus starts** — a drive that is not connected, a network
 folder that comes late, a folder that was renamed — or your log is no longer in it, Nexus opens
 no log and asks. It asks as well when the log there is another one, with none of the contacts
-Nexus last saw in that folder.
+Nexus last saw in that folder, and when it is an older copy of your log or a part of it, without
+contacts or changes Nexus knows it had. The title says which it is. A log you shorten, empty or
+restore in Nexus itself is never asked about.
 
-- **Try again** — after you connect the drive or the network folder. For a log that is not
-  complete it opens what is there now, and the question says so.
-- **Open this log** — only when the log there is another one: use that one from now on.
+- **Try again** — after you connect the drive or the network folder. It only looks again: Nexus
+  starts if all of your log is there, and never opens one that is not known to be complete.
+- **Open this log** — when there is a log in the folder and it is another one, is not complete, or
+  may lack your last contacts: use it as it is from now on. Contacts may be missing from it. Nexus
+  does not ask about it again.
 - **Choose another folder…** — the folder your log is in now.
 - **Start a new log…** — an empty log, in the folder the question names. It asks once more first.
 
@@ -3716,14 +3720,13 @@ by itself with another folder, another log or a new one.
 Where Nexus cannot be sure, it waits for you: when it was cut off (a crash, a power cut) after a
 change it had not noted yet, or when it has not opened a log in that folder before, as on the
 first start after an update. The question then does not say that Nexus starts by itself. Once
-your log is back it says that your last contacts may be missing; **Try again** opens the log as it
-is.
+your log is back it says that your last contacts may be missing; **Open this log** opens it as it is.
 
 Until you answer or your log is back, nothing is opened or changed, and Nexus does not transmit
 while the question is open. Contacts other programs send it meanwhile are kept, and go into your log once it is open. Any it
 cannot log are kept in `contacts-not-logged.jsonl` beside your settings, and a notice names the
-file. A first install is never asked. In a window started with a profile of its own you can only try again;
-choose the folder in the main Nexus window. While `NEXUS_DATA_DIR` names the folder, change that
+file. A first install is never asked. In a window started with a profile of its own you can only try
+again, or open your own log as it is; choose another folder or another log in the main Nexus window. While `NEXUS_DATA_DIR` names the folder, change that
 variable to use another one.
 
 ⚠️ **Keep the folder on a drive inside the computer.** Nexus keeps your logbook in

@@ -6,8 +6,8 @@
 //!
 //! ## When it asks
 //!
-//! [`judge`] looks at the folder and changes nothing. A log that is there is opened, always. One
-//! that is not is asked about, unless this start is one that makes a log: a first install, or a
+//! [`judge`] looks at the folder and changes nothing. A log that is there is opened, unless it is
+//! another one or falls short of what is known of it (below). One that is not is asked about, unless this start is one that makes a log: a first install, or a
 //! folder the operator chose knowing it has none ([`Memory::fresh`]). A first install is never
 //! asked. What it goes by is [`Memory`]: the folders a log was opened in here, kept beside the
 //! default profile's settings, never in the folder that may be missing.
@@ -26,6 +26,12 @@
 //! is an older copy or a part. The log is noted again a moment after it changes, on a thread of its
 //! own ([`log_open`]), and [`Noted`] says at every moment whether the note holds the last change:
 //! a Nexus that is killed, or loses its power, before it does leaves a note that is not gone by.
+//!
+//! A start asks about a log that lacks what a note that holds the last change knows of it
+//! ([`falls_short`]): an older copy put back by hand, or a folder half synced. Once: "Open this log"
+//! makes it the station's as it is ([`take_the_one_there`]). A log shortened, emptied or restored
+//! inside Nexus is noted after that, or the note is known to be behind, and is never asked about.
+//! "Try again" opens nothing but the whole log ([`look_again`]).
 //!
 //! A log kept in `log.adi` alone can lose its folder while Nexus runs: a share is unmounted, or an
 //! older file is put in the log's place. The note is then left as it is
@@ -348,6 +354,31 @@ impl Log {
         }
     }
 
+    /// Whether this lacks a contact or a change the log `was` tells of had: what an older copy or a
+    /// part of it is told by at every start. It asks less than [`Log::is_all_of`]: nothing that reads
+    /// the whole database, and of `log.adi` only its contacts, for another computer that shares the
+    /// file may have changed one since.
+    fn lacks_of(&self, was: &OpenedIn) -> Result<bool, String> {
+        for id in &was.ids {
+            if !self.knows(id)? {
+                return Ok(true);
+            }
+        }
+        Ok(match (&self.held, &was.last.change) {
+            (Held::Database { db, last }, change) if was.last.file.is_none() => {
+                let known = match change {
+                    Some(change) => db.has_change(change).map_err(|e| e.to_string())?,
+                    None => true,
+                };
+                // Contacts deleted since are in the history, so a later change accounts for fewer.
+                !known
+                    || last.changes < was.last.changes
+                    || last.change == was.last.change && self.contacts < was.contacts
+            }
+            _ => self.contacts < was.contacts,
+        })
+    }
+
     /// Whether this is all of the log `was` tells of, as it stood then or later, and neither an
     /// older copy of it nor a part still being copied or synced.
     fn is_all_of(&self, was: &OpenedIn) -> Result<bool, String> {
@@ -563,6 +594,15 @@ enum Home {
     Standard(PathBuf),
 }
 
+impl Home {
+    fn folder(&self) -> Option<&Path> {
+        match self {
+            Home::Variable(f) | Home::Chosen(f) | Home::Standard(f) => Some(f),
+            Home::Lost => None,
+        }
+    }
+}
+
 fn home_now(base: &Path) -> Home {
     #[cfg(not(test))]
     if let Some(d) = std::env::var_os("NEXUS_DATA_DIR").filter(|s| !s.is_empty()) {
@@ -587,11 +627,11 @@ enum Why {
     Emptied,
     /// The log there has contacts, and none of those in the one last opened there.
     Another,
-    /// The station's log, or a part of it, and not all of it: a folder still being synced. Said by
-    /// [`Watch`] alone; a start opens such a log when the operator asks it to.
+    /// The station's log, or a part of it, and not all of it: an older copy, or a folder still being
+    /// synced.
     NotWhole,
     /// All Nexus knows of the station's log is there, and it cannot be sure that it knows the last
-    /// contacts. Said by [`Watch`] alone, as the one before.
+    /// contacts. Never said at a start, which opens such a log: only once a question is open.
     NotSure,
     Unreadable,
     /// Which folder it is can no longer be read.
@@ -641,12 +681,58 @@ fn stands_in(folder: &Path, was: &OpenedIn) -> Option<Why> {
     (!was.ids.is_empty()).then_some(Why::Another)
 }
 
+/// Whether what is remembered of the log in `folder` holds the last change made to it, so that the
+/// log can be told to be all there.
+fn is_sure(base: &Path, folder: &Path) -> bool {
+    !Noted::any_behind(&base.join(NOTED_DIR))
+        && Memory::read(base)
+            .opened_in(folder)
+            .is_some_and(|was| was.sure)
+}
+
+/// What the log in `folder`, one this start would open, lacks of what is surely remembered of it, or
+/// none: an older copy or a part of it was put in its place. A log changed inside Nexus is noted
+/// after it, and not sure before that.
+fn falls_short(base: &Path, folder: &Path) -> Option<Why> {
+    // Asked before the memory is read: another window may be noting the log.
+    if !is_sure(base, folder) {
+        return None;
+    }
+    let memory = Memory::read(base);
+    let was = memory.opened_in(folder).filter(|was| was.contacts > 0)?;
+    // One that cannot be read is opened: its own opening says what is wrong with it.
+    let lacks = look(folder) == Found::Log
+        && Log::read(folder, was.last.file.is_some())
+            .and_then(|log| log.lacks_of(was))
+            .unwrap_or(false);
+    // Another window may have changed the log, and noted it, since the memory was read.
+    (lacks && is_sure(base, folder) && Memory::read(base) == memory).then_some(Why::NotWhole)
+}
+
+/// Whether the log in `folder` is all of the one remembered there, and known to be: none, or what it
+/// is instead. None too where nothing is remembered to tell it by.
+fn how_whole(base: &Path, folder: &Path) -> Result<Option<Why>, String> {
+    // Asked before the memory is read: another window may be noting the log.
+    let sure = is_sure(base, folder);
+    let memory = Memory::read(base);
+    let Some(was) = memory.opened_in(folder).filter(|was| was.contacts > 0) else {
+        return Ok(None);
+    };
+    let whole = Log::read(folder, was.last.file.is_some())?.is_all_of(was)?;
+    Ok(match (whole, sure) {
+        (true, true) => None,
+        (true, false) => Some(Why::NotSure),
+        (false, _) => Some(Why::NotWhole),
+    })
+}
+
 /// What this start asks before it opens any log, or none.
 pub(crate) fn ask() -> Option<Question> {
     let base = config_dir_for(None);
     let (home, memory) = (home_now(&base), Memory::read(&base));
     let ran_before = base.join("settings.json").exists() || memory != Memory::default();
-    let why = judge(&home, &memory, ran_before);
+    let why = judge(&home, &memory, ran_before)
+        .or_else(|| home.folder().and_then(|f| falls_short(&base, f)));
     if why.is_none() && !ran_before {
         // A first install. Should this start be cut off before its log is made, the next is not
         // asked about it either.
@@ -655,6 +741,20 @@ pub(crate) fn ask() -> Option<Question> {
         }
     }
     Some(Question::of(&home, why?))
+}
+
+/// "Try again": what stops Nexus from starting on the log that is there now, or none. More is asked
+/// of it than of a log at a start: it must be all of the station's, and be known to be. Any other is
+/// opened by its own button alone ([`take_the_one_there`]).
+fn look_again() -> Option<Question> {
+    ask().or_else(|| {
+        let base = config_dir_for(None);
+        let home = home_now(&base);
+        let why = home
+            .folder()
+            .and_then(|f| how_whole(&base, f).unwrap_or(Some(Why::NotWhole)));
+        Some(Question::of(&home, why?))
+    })
 }
 
 /// What the screen says and offers.
@@ -682,10 +782,7 @@ pub(crate) struct Question {
 impl Question {
     fn of(home: &Home, why: Why) -> Question {
         let standard = config_base().join("tempo");
-        let folder = match home {
-            Home::Variable(f) | Home::Chosen(f) | Home::Standard(f) => Some(f.clone()),
-            Home::Lost => None,
-        };
+        let folder = home.folder().map(Path::to_path_buf);
         let text = |p: &Path| p.to_string_lossy().into_owned();
         let standard_has_one = has_contacts(&standard);
         let new_log_in = match home {
@@ -785,7 +882,8 @@ fn start_new(base: &Path, home: &Home) -> Result<Chose, String> {
     Ok(Chose::Taken)
 }
 
-/// Open the log that is there, which is not the one last opened there: it is the station's now.
+/// Open the log that is there, which is not the one last opened there, or not known to be all of it:
+/// it is the station's now, as it is.
 fn take_the_one_there(base: &Path, home: &Home) -> Result<(), String> {
     match home {
         Home::Variable(f) | Home::Chosen(f) | Home::Standard(f) if holds_contacts(f) => {
@@ -840,13 +938,9 @@ impl Watch {
         })
     }
 
-    /// Whether what is remembered of the log holds the last change made to it, so that the log can
-    /// be told to be all there: only then does this start Nexus.
+    /// Whether the log can be told to be all there: only then does this start Nexus.
     fn sure(&self, base: &Path) -> bool {
-        !Noted::any_behind(&base.join(NOTED_DIR))
-            && Memory::read(base)
-                .opened_in(&self.folder)
-                .is_some_and(|was| was.sure)
+        is_sure(base, &self.folder)
     }
 
     fn files(&self) -> Files {
@@ -882,28 +976,30 @@ impl Watch {
         if home_now(base) != self.home {
             return Look::Wait;
         }
-        // Asked before the memory is read: another window may be noting the log.
-        let sure = self.sure(base);
         let memory = Memory::read(base);
         let why = judge(&self.home, &memory, true);
         if why.is_some() {
             return Look::Now(why);
         }
-        let Some(was) = memory.opened_in(&self.folder) else {
+        // Forgotten, or emptied by another window: nothing to tell it by.
+        if memory
+            .opened_in(&self.folder)
+            .is_none_or(|was| was.contacts == 0)
+        {
             return Look::Wait;
-        };
-        let whole =
-            Log::read(&self.folder, was.last.file.is_some()).and_then(|log| log.is_all_of(was));
+        }
+        let whole = how_whole(base, &self.folder);
         // Reading a database may tidy its `-wal` away: that is no change.
         self.last = self.files();
         match whole {
-            Ok(true) if sure => return Look::Back,
-            Ok(true) => return Look::Now(Some(Why::NotSure)),
-            Ok(false) => {}
-            // Perhaps only held by another program for a moment: read again at the next look.
-            Err(_) => self.same -= 1,
+            Ok(None) => Look::Back,
+            Ok(why) => Look::Now(why),
+            Err(_) => {
+                // Perhaps only held by another program for a moment: read again at the next look.
+                self.same -= 1;
+                Look::Now(Some(Why::NotWhole))
+            }
         }
-        Look::Now(Some(Why::NotWhole))
     }
 }
 
@@ -1002,7 +1098,7 @@ fn log_folder_try_again(
     if *answered {
         return None;
     }
-    match ask() {
+    match look_again() {
         None => {
             start_again(&app, answered);
             None
@@ -1061,7 +1157,7 @@ fn log_folder_use(
     Ok(chose)
 }
 
-/// Open the log that is there though it is not the one last opened there ([`Why::Another`]).
+/// Open the log that is there as it is: another one, or one that is not known to be whole.
 #[tauri::command(async)]
 fn log_folder_open_there(
     app: tauri::AppHandle,
