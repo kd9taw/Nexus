@@ -17312,6 +17312,15 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
 .settings-field[data-help] > :first-child:not(.settings-field-in) {
   margin-right: calc(var(--settings-help-w) + var(--space-2));
 }
+/* On a phone a long word breaks rather than push its control under the "?". */
+.settings-field[data-help] > .settings-toggle:first-child,
+.settings-field[data-help] .lotw-users-row:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.settings-field[data-help] > .settings-toggle:first-child > .settings-label {
+  min-width: 0;
+}
 .settings-field[data-help] > .settings-help-btn {
   position: absolute;
   /* Centred on the line of words, 16px high, that names the setting… */

@@ -25,7 +25,7 @@
 //      and in German and Russian: every point of what is sent is in one column, and every switch of the section is
 //      under the last of them in that same column, never at the head of the next one with the points left behind. Its
 //      control: the box that keeps them together, dissolved, must be seen at 1920×1080.
-//   8. EVERY "?" CAN BE PRESSED. At 1366×768 in English and German, on every tab: each help button is at least 24×24
+//   8. EVERY "?" CAN BE PRESSED. At 1366×768 in English and German and at 390×844, on every tab: each help button is at least 24×24
 //      px, is what a press at its middle meets, and stands on none of its setting's own controls; the first one of the
 //      tab shows its help when pressed. "Always show help" can be pressed there and in a 390 px wide window, and with
 //      it on no "?" and no shut help is left. Its control: a "?" with something laid over it must be seen.
@@ -334,13 +334,20 @@ try {
       await sleep(300)
       if (await p.evaluate(`document.querySelectorAll('.settings-help-btn, .settings-scroll [data-help-name][hidden]').length`)) red(`with "Always show help" on, a help text is still shut in ${locale}`)
       if (locale === 'en') {
-        await p.evaluate(`document.querySelector('.settings-help-always [role=switch]').click(); document.querySelectorAll('.settings-tabs [role=tab]')[0].click(); 1`)
-        await sleep(400)
-        await p.evaluate(`(() => { const f = document.querySelector('.settings-help-btn').parentElement; const d = document.createElement('div'); d.style.cssText = 'position:absolute;inset:0;z-index:9'; f.appendChild(d); return 1 })()`)
-        if (!(await p.evaluate(ASKS)).bad.some((x) => x.endsWith('covered'))) red('control: a "?" with a sheet laid over it was not seen')
+        await p.evaluate(`document.querySelector('.settings-help-always [role=switch]').click(); 1`)
         await p.resize({ w: 390, h: 844, scale: 1 })
         await sleep(600)
         if (!(await p.evaluate(ALWAYS))) red('"Always show help" cannot be pressed in a 390 px wide window')
+        for (const [i, tab] of reg.SETTINGS_TABS.entries()) {
+          await p.evaluate(`document.querySelectorAll('.settings-tabs [role=tab]')[${i}].click(); 1`)
+          await sleep(400)
+          const m = await p.evaluate(ASKS)
+          if (m.bad.length) red(`${tab.id} in a 390 px wide window: ${m.bad.join('; ')}`)
+        }
+        await p.evaluate(`document.querySelectorAll('.settings-tabs [role=tab]')[0].click(); 1`)
+        await sleep(400)
+        await p.evaluate(`(() => { const f = document.querySelector('.settings-help-btn').parentElement; const d = document.createElement('div'); d.style.cssText = 'position:absolute;inset:0;z-index:9'; f.appendChild(d); return 1 })()`)
+        if (!(await p.evaluate(ASKS)).bad.some((x) => x.endsWith('covered'))) red('control: a "?" with a sheet laid over it was not seen')
       }
       await p.close()
     }
