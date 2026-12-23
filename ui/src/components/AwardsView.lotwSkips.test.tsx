@@ -133,10 +133,11 @@ it('an Awards upload whose question is dismissed sends nothing and says nothing'
     </>,
   )
   await waitFor(() => expect(view.container.querySelector('.conf-btn-bulk')).toBeTruthy())
+  const before = view.container.textContent
   fireEvent.click(view.container.querySelector('.conf-btn-bulk')!)
   fireEvent.keyDown(await screen.findByRole('dialog'), { key: 'Escape' })
   await waitFor(() => expect(view.container.querySelector<HTMLButtonElement>('.conf-btn-bulk')!.disabled).toBe(false))
   expect(vi.mocked(uploadLotwReportByIds).mock.calls).toEqual([[['id-0']]])
   expect(toasts).toHaveLength(0)
-  expect(view.container.textContent).not.toMatch(/TypeError|undefined/)
+  expect(view.container.textContent, 'no result line, and no error').toBe(before)
 })
