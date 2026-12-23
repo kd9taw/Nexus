@@ -1158,6 +1158,7 @@ fn a_cut_between_a_change_and_its_note_in_log_adi_is_never_gone_by() {
     d.wait(std::time::Duration::from_secs(30)).expect("saved");
     assert!(std::fs::read(&file).unwrap().len() < whole.len(), "control");
     assert!(!starts_by_itself(), "a rewrite not noted");
+    assert_eq!(why(), None, "deleted in Nexus: a start does not ask");
     s.note();
     assert!(starts_by_itself(), "shrunk on purpose, and noted");
     std::fs::write(&file, &whole).unwrap();
@@ -1274,8 +1275,10 @@ fn a_log_from_before_a_change_with_no_history_does_not_start_nexus() {
     note_opened_in(&base(), &at);
     put(&at, &whole);
     put(&older, &at);
+    assert_eq!(why(), Some(Why::NotWhole));
     assert_eq!(comes_to(&mut watch()).0, Look::Now(Some(Why::NotWhole)));
     put(&whole, &at);
+    assert_eq!(why(), None);
     assert_eq!(comes_to(&mut watch()).0, Look::Back);
 }
 
@@ -1879,6 +1882,25 @@ fn an_older_log_adi_is_asked_about_at_a_normal_start() {
     std::fs::write(&file, &older).unwrap();
     open_there();
     assert_eq!((why(), tried_again()), (None, None), "asked once");
+}
+
+/// ⛔ One contact gone from the middle of a `log.adi`, whichever it is: only some of a longer log's
+/// contacts are remembered one by one, and the count tells of the others.
+#[test]
+fn a_log_adi_that_lacks_one_contact_is_asked_about() {
+    let (at, _, s) = on_a_share("one-gone");
+    (29..40).for_each(|n| s.log(n));
+    s.note();
+    drop(s);
+    let file = at.join(LOG_FILE_NAME);
+    let whole = std::fs::read_to_string(&file).unwrap();
+    assert_eq!(why(), None, "control");
+    let records: Vec<&str> = whole.split_inclusive("<EOR>").collect();
+    for gone in [8, 9] {
+        let rest = [&records[..gone], &records[gone + 1..]].concat().concat();
+        std::fs::write(&file, rest).unwrap();
+        assert_eq!(why(), Some(Why::NotWhole), "{gone}");
+    }
 }
 
 /// ⛔ A log the operator shortened, emptied or put back inside Nexus is never asked about: closed
