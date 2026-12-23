@@ -6263,7 +6263,7 @@ export function SettingsPanel({
                 </SettingsField>
 
                 <div className="settings-field">
-                <label>
+                <label className="settings-field-in">
                   <span className="settings-label">Tx Watchdog (min)</span>
                   <input disabled={locked('txWatchdogMin')} data-setting="txWatchdogMin"
                     className="settings-input"

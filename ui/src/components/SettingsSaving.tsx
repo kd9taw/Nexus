@@ -94,9 +94,11 @@ export function SaveBar() {
         )
       })}
       {safety.length > 0 && (
-        <span className="settings-waits-words" role="status">
-          {t('settings.saving.safetyWaits', { names: safety.map((k) => waitingName(k, v.shownOf(k))).join(', ') })}
-        </span>
+        <div className="settings-waits">
+          <span className="settings-waits-words" role="status">
+            {t('settings.saving.safetyWaits', { names: safety.map((k) => waitingName(k, v.shownOf(k))).join(', ') })}
+          </span>
+        </div>
       )}
       {v.held.length > 0 ? (
         <div className="settings-waits">

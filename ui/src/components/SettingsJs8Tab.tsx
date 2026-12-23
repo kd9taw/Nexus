@@ -347,7 +347,7 @@ export function SettingsJs8Tab({
                 <span className="settings-hint">{t('settings.js8.relay.hint')}</span>
               </div>
               <div className="settings-field">
-              <label>
+              <label className="settings-field-in">
                 <span className="settings-label">{t('settings.js8.idleWatchdogMin.label')}</span>
                 <input disabled={locked('js8IdleWatchdogMin')} data-setting="js8IdleWatchdogMin"
                   className="settings-input"

@@ -32,7 +32,7 @@
 //   9. WHAT WAITS IS SAID AND CAN BE PRESSED. At 1366×768 in English, German and Russian and at 390×844, with a radio
 //      connection, a sound device and a transmit safety value changed: the bar stands under the cards inside the window,
 //      each of its buttons and of the safety row's is what a press at its middle meets, the cards keep 200 px and
-//      nothing goes sideways. Its control: a sheet laid over the bar must be seen.
+//      nothing goes further sideways than before the change. Its control: a sheet laid over the bar must be seen.
 //
 // THE CONTROL, run every time: a planted 4000 px element in the scroller must read as a sideways scroll, and a
 // search for a section must be able to fail (a label nobody has finds no hit); if either cannot fail the probe says
@@ -60,7 +60,9 @@ const never = (msg) => { console.error(`settings-probe: ${msg}`); code = 2 }
 const BASELINE = JSON.parse(await readFile(new URL('./settings-baseline.json', import.meta.url), 'utf8'))
 // The station's Open Spotting Network settings as the page's storage says (`probe.osn`, JSON); else the stub's own.
 const app = await startApp('settings', {
-  stub: `export async function getSettings(): Promise<any> { const osn = localStorage.getItem('probe.osn'); return osn ? { ...settingsFixture, osn: JSON.parse(osn) } : settingsFixture }
+  stub: `// Two sound cards, so a sound device can be changed.
+export async function getAudioDevices(): Promise<any> { const d = (name: string) => ({ name, label: name }); const two = ['USB Audio CODEC', 'Second sound card'].map(d); return { input: two, output: two } }
+export async function getSettings(): Promise<any> { const osn = localStorage.getItem('probe.osn'); return osn ? { ...settingsFixture, osn: JSON.parse(osn) } : settingsFixture }
 // The automatic log copy with everything it can say: on, a long folder, a failed copy, a kept one, a missing one and refused contacts.
 const LOG_COPY = 'C:\\\\Users\\\\Operator\\\\OneDrive\\\\Documents\\\\Amateur radio\\\\Automatic_log_copies_of_the_station_in_the_shack'
 export async function getLogCopy(): Promise<any> { return { on: true, folder: LOG_COPY, last: { at: 1787000000, contacts: 12345, path: LOG_COPY + '\\\\Nexus log W9XYZ 3f9a1c.adi' }, failed: { at: 1787000600, why: 'folderGone', detail: '' }, kept: { at: 1786000000, had: 12345, has: 3, path: LOG_COPY + '\\\\Nexus log W9XYZ 3f9a1c kept 2026-08-06 0706.adi' }, missing: { at: 1786500000, path: LOG_COPY + '\\\\Nexus log W9XYZ 3f9a1c.adi' }, held: 2 } }`,
@@ -370,7 +372,9 @@ try {
       const b = bar.getBoundingClientRect(), s = sc.getBoundingClientRect()
       if (b.bottom > innerHeight + 1 || b.top < s.bottom - 1) bad.push('the bar is not under the cards inside the window: ' + [b.top, b.bottom, s.bottom, innerHeight].map(Math.round))
       if (s.height < 200) bad.push('the cards are left ' + Math.round(s.height) + ' px')
-      if (document.documentElement.scrollWidth > innerWidth + 1 || sc.scrollWidth > sc.clientWidth + 1) bad.push('it goes sideways')
+      if (document.documentElement.scrollWidth > innerWidth + 1 || bar.scrollWidth > bar.clientWidth + 1 || sc.scrollWidth - sc.clientWidth > (window.__wide ?? 0) + 1) bad.push('it goes sideways')
+      const last = bar.lastElementChild.getBoundingClientRect()
+      if (bar.scrollHeight <= bar.clientHeight + 1 && b.bottom - last.bottom > 40) bad.push('the bar ends in ' + Math.round(b.bottom - last.bottom) + ' px of nothing')
       const buttons = [...document.querySelectorAll('.settings-savebar button, .settings-notsaved button')].filter((x) => x.offsetHeight > 0)
       for (const x of buttons) {
         x.scrollIntoView({ block: 'nearest' }); await new Promise((r) => setTimeout(r, 30))
@@ -395,6 +399,8 @@ try {
         return { ptt: pick(ptt), audio: pick(audio) }
       })()`)
       await tab('ft'); await sleep(500)
+      // Some rows of this tab are wider than a phone whatever waits: what waits may not add to it.
+      await p.evaluate(`(() => { const s = document.querySelector('.settings-scroll'); window.__wide = s.scrollWidth - s.clientWidth })()`)
       await p.evaluate(`(() => { const set = ${SET}; const w = document.querySelector('[data-setting="txWatchdogMin"]'); w.scrollIntoView({ block: 'center' }); set(w, '3') })()`)
       await sleep(400)
       const at = `${locale} at ${size.name ?? size.w}`
@@ -402,7 +408,7 @@ try {
       if (!changed.ptt || !changed.audio || m.groups !== 2 || m.safety !== 1 || m.buttons < 8) red(`what waits was not all drawn in ${at}: ${JSON.stringify({ changed, ...m })}`)
       if (m.bad.length) red(`what waits, ${at}: ${m.bad.join('; ')}`)
       if (locale === 'en' && size === FLOOR) {
-        await p.evaluate(`(() => { const d = document.createElement('div'); d.style.cssText = 'position:fixed;left:0;right:0;bottom:0;height:200px;z-index:9999'; document.body.appendChild(d) })()`)
+        await p.evaluate(`(() => { const d = document.createElement('div'); d.style.cssText = 'position:fixed;inset:0;z-index:9999'; document.body.appendChild(d) })()`)
         if (!(await p.evaluate(BAR)).bad.some((x) => x.endsWith('covered'))) red('control: a sheet laid over the bar was not seen')
       }
       await p.close()

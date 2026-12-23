@@ -145,7 +145,7 @@ export function SettingsStation({ readOnly=false, form, error, bandPlan, onUpdat
           )
         })}
         <div className="settings-field">
-        <label>
+        <label className="settings-field-in">
           <span className="settings-label">{t('settings.station.licenseClass.label')}</span>
           <select disabled={locked?.('licenseClass')} data-setting="licenseClass"
             className="settings-input"
