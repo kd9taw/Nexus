@@ -55,8 +55,9 @@ export async function getKc2gMuf(): Promise<any> { return [] }
 ${['getLogStats', 'getBestTimes', 'getPathRegions', 'getSolarIndices', 'getKpForecast', 'getSolarRegions'].map((n) => `export async function ${n}(): Promise<any> { throw new Error('none') }`).join('\n')}
 `
 const SEEN = Object.fromEntries(['tempo-onboarded', 'nexus.features.wizardSeen', 'nexus.shell.welcomeSeen', 'nexus.shell.movedSeen', 'nexus.shell.lookSeen', 'nexus.shell.zoomResetDone', 'nexus-layout-offered', 'nexus.shell.osnSeen', 'nexus.shell.osnFiguresSeen', 'nexus.shell.osnHeardSeen'].map((k) => [k, '1']))
-// A clock at a fixed hour, so the sun and the watch's countdown stand where they stood.
-const CLOCK = `(() => { const Real = Date, off = ${Date.UTC(2026, 11, 22, 18, 7)} - Real.now(); window.Date = class extends Real { constructor(...a) { if (a.length) super(...a); else super(Real.now() + off) } static now() { return Real.now() + off } } })()`
+// A clock that starts at a fixed hour, so the sun and the watch's countdown stand where they stood: one for every window
+// and every load, as a computer has one. A window behind another would take its closes for dated ahead and show the cards.
+const CLOCK = `(() => { const Real = Date, off = ${Date.UTC(2026, 11, 22, 18, 7) - Date.now()}; window.Date = class extends Real { constructor(...a) { if (a.length) super(...a); else super(Real.now() + off) } static now() { return Real.now() + off } } })()`
 // The tag's box on every map canvas (css px of the window), recorded as it is drawn.
 const TAGREC = `(() => { const C = CanvasRenderingContext2D.prototype, was = C.roundRect; C.roundRect = function (x, y, w, h, r) { const c = this.canvas; if (c.classList.contains('globe3d-own') || c.parentElement?.classList.contains('map-canvas-wrap')) { const a = this.getTransform().transformPoint(new DOMPoint(x, y)), b = this.getTransform().transformPoint(new DOMPoint(x + w, y + h)); c.__tag = [a.x / c.width, a.y / c.height, b.x / c.width, b.y / c.height] } return was.call(this, x, y, w, h, r) } })()`
 // Software drawing, and the globe asks the card's name.
