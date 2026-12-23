@@ -14,6 +14,11 @@
 // restart, never in storage — and `LogEntry`'s `draft` prop names whose it is, so Voice's never
 // shows in CW. What a draft holds, and when a strip keeps none, is `LogEntry`'s to say (its draft
 // effect): this module keeps what it is handed and nothing else.
+//
+// AND WHO IS WAITING, for the marks outside the strip (#737): the folded Form key and the navigation
+// read `useWaitingContacts`, which changes only when a kept line's call, Start or band count does, so
+// a keystroke in a name re-renders neither.
+import { useSyncExternalStore } from 'react'
 import type { StateSource } from '../api'
 
 /** A contact as its strip showed it, and what each part of it belongs to. */
@@ -43,6 +48,8 @@ export interface LogDraft {
   enrichedFor: string
   /** When the call was entered (Unix seconds), the contact's start; null when not known. */
   enteredUnix?: number | null
+  /** When Start was pressed for this contact (Unix seconds); null or absent when it was not. */
+  startedUnix?: number | null
   /** The station's band-change count when the draft was kept (`AppSnapshot.bandChangeTick`): a
    *  band change while the cockpit was away clears the call as it would have on screen. */
   bandChangeTick?: number
@@ -106,10 +113,49 @@ export function readLogDraft(key: string): LogDraft | undefined {
 export function writeLogDraft(key: string, draft: LogDraft | null): void {
   if (draft) drafts.set(key, draft)
   else drafts.delete(key)
+  publishWaiting(key, draft)
+}
+
+/** The contact waiting in a cockpit's log line, not logged yet. */
+export interface WaitingContact {
+  call: string
+  /** When Start was pressed for it (Unix seconds); null when it was not. */
+  startedUnix: number | null
+  /** The station's band-change count it was kept at (`LogDraft.bandChangeTick`). */
+  bandChangeTick?: number
+}
+
+let waiting: ReadonlyMap<string, WaitingContact> = new Map()
+const waitingListeners = new Set<() => void>()
+
+/** A line with no call is nobody waiting: an empty one, or one that keeps only a set-aside line. */
+function publishWaiting(key: string, draft: LogDraft | null): void {
+  const was = waiting.get(key)
+  const call = draft?.call.trim().toUpperCase()
+  const now = draft && call ? { call, startedUnix: draft.startedUnix ?? null, bandChangeTick: draft.bandChangeTick } : undefined
+  if (was?.call === now?.call && was?.startedUnix === now?.startedUnix && was?.bandChangeTick === now?.bandChangeTick) return
+  const next = new Map(waiting)
+  if (now) next.set(key, now)
+  else next.delete(key)
+  waiting = next
+  for (const l of [...waitingListeners]) l()
+}
+
+const subscribeWaiting = (l: () => void) => {
+  waitingListeners.add(l)
+  return () => {
+    waitingListeners.delete(l)
+  }
+}
+
+/** Every cockpit's waiting contact, by its draft's key. */
+export function useWaitingContacts(): ReadonlyMap<string, WaitingContact> {
+  return useSyncExternalStore(subscribeWaiting, () => waiting)
 }
 
 /** Tests: no drafts, after every test (src/test-setup.ts). */
 export function __resetLogDraftsForTests(): void {
   drafts.clear()
+  waiting = new Map()
 }
 ;(globalThis as { __nexusTestResets?: Set<() => void> }).__nexusTestResets?.add(__resetLogDraftsForTests)

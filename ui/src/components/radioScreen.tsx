@@ -50,6 +50,7 @@ import { t } from '../i18n'
 import { useShellSlot } from '../shell/shellSlots'
 import { surfaceGet, surfaceSet } from '../features/windowScope'
 import { loadKeyerFold, saveKeyerFold } from '../features/keyerFold'
+import { useWaitingContacts } from '../features/logDraft'
 import { useFrameInfo } from '../features/boards/BoardFrame'
 import { radioLineRows } from '../features/widgets/ft/RadioLine'
 import { CW_BOARD, PHONE_BOARD, RADIO_ARRANGEMENTS, radioBoardArranged, type RadioArrangement } from '../features/widgets/radio/radioBoards'
@@ -454,12 +455,18 @@ function useFormRoom(ref: RefObject<HTMLDivElement>, open: boolean) {
 /** The log form's place in a Phone or CW dock (see the header). `screen`: whose open form is remembered. `pinned`: the form stays open (a contest's entry
  *  strip is the whole form). `aside`: what the log line's Enter does, first in the cell (Phone's Enter Sends Message
  *  plate: Enter in the contest strip plays a message, which keys the rig). Shown in the one-row dock only: stacked or
- *  folded, radioScreen.css hides it here and the plate stands in the keys row, which the strip parks in view. */
+ *  folded, radioScreen.css hides it here and the plate stands in the keys row, which the strip parks in view.
+ *
+ *  A CONTACT STARTED IN THE FOLDED LINE IS MARKED ON THE FORM KEY (#737): the line has no Start button, so the key reads
+ *  the start time in the room its own word had. `screen` is the draft the cockpit's form keeps (`LogEntry` `draft`). */
 export function RadioDockLog({ screen, pinned = false, aside, children }: { screen: 'phone' | 'cw'; pinned?: boolean; aside?: ReactNode; children: ReactNode }) {
   const [open, setOpen] = useLogFormOpen(screen)
   const ref = useRef<HTMLDivElement>(null)
   const form = open || pinned ? 'open' : 'line'
   useFormRoom(ref, form === 'open')
+  const waiting = useWaitingContacts().get(screen)
+  const started = form === 'line' && waiting?.startedUnix != null ? { call: waiting.call, time: new Date(waiting.startedUnix * 1000).toISOString().slice(11, 16) } : null
+  const startedTitle = started ? t('radio.dock.form.startedTitle', { call: started.call, time: started.time }) : undefined
   return (
     <div className="radio-dock-log" data-form={form} ref={ref}>
       {aside}
@@ -468,12 +475,17 @@ export function RadioDockLog({ screen, pinned = false, aside, children }: { scre
       <button
         type="button"
         className="radio-dock-formbtn"
+        data-started={started ? '' : undefined}
+        aria-label={startedTitle}
         aria-expanded={form === 'open'}
         disabled={pinned}
         onClick={() => setOpen(!open)}
-        title={pinned ? t('radio.dock.form.pinned') : form === 'open' ? t('radio.dock.form.close') : t('operate.dock.form.title')}
+        title={startedTitle ?? (pinned ? t('radio.dock.form.pinned') : form === 'open' ? t('radio.dock.form.close') : t('operate.dock.form.title'))}
       >
-        {t('operate.dock.form.label')}
+        <span className="radio-dock-formfaces">
+          <span {...(started ? { 'data-off': '', 'aria-hidden': true } : {})}>{t('operate.dock.form.label')}</span>
+          <span {...(started ? {} : { 'data-off': '', 'aria-hidden': true })}>{`${started?.time ?? '00:00'} ▴`}</span>
+        </span>
       </button>
     </div>
   )

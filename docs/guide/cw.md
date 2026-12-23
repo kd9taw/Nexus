@@ -173,7 +173,7 @@ The dock has two rows on the left and the log line on the right.
 
 - **The macro keys**, F1 to F8 (see [Macros](#macros)), with the **Keyer** menu at their right end. With more than one macro profile, a **Macros** menu beside it switches profiles.
 - **The send line**: the **turn cue**, **His call**, the box you type CW into ("Type CW to send… (Enter)") and **Send**.
-- **The log line**: Call, Sent, Rcvd (both pre-filled **599**), Name, QTH and **Log**, with **Form ▴** for the whole form, as on Phone.
+- **The log line**: Call, Sent, Rcvd (both pre-filled **599**), Name, QTH and **Log**, with **Form ▴** for the whole form, as on Phone. A contact you press **Start** on is marked until you log it: see [the log line on Phone](phone.md#the-tour).
 
 **His call** is the station you are working, and it is what the **!** in a macro sends. A
 decoded call fills it in; type over it to answer someone else, then press Enter or a macro
@@ -437,6 +437,9 @@ leaving you guessing:
    appears in **Sent**.
 3. When someone answers, their call appears in the Copilot and in **His call**. Click a
    different chip, or type the call into His call, if the decoder picked the wrong one.
+   While the call is still the decoder's guess it can change as more is read. Typing a call,
+   sending to it, or pressing **Start** in the log form keeps it: the log line, His call and
+   the F-keys then stay on that call until you log it, clear it, enter another or change band.
 4. Run **`F3`** (report + name) → **`F4`** (73) as the QSO progresses. You send each
    over — nothing fires automatically.
 5. **`Esc`** aborts keying: it clears the queue and stops the rig at once. On a Flex through

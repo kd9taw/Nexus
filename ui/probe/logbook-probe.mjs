@@ -50,7 +50,10 @@
 //   · the Export tray at the comfort floor (1366×768 at the window's own zoom) in every language: the
 //     "ADIF for" picker, its label and Export ADIF wholly in the window and each the thing under its own
 //     centre, and each of the picker's two options whole in its box (#600). Its CONTROL: the picker
-//     squeezed narrower than its options (`?control=narrowkind`), which must be caught.
+//     squeezed narrower than its options (`?control=narrowkind`), which must be caught;
+//   · your own call at the same floor in every language: the tray's "made as" picker and the Filters
+//     panel's My call picker list the log's calls whole, and Export ADIF carries the chosen call's count.
+//     CONTROL: both squeezed (`?control=narrowcall`), which must be caught.
 //
 // LOGBOOK_PROBE_SHOTS=<dir> also saves a screenshot of each size of the sweep, and of its menu open.
 //
@@ -405,6 +408,23 @@ const dockFitFaults = (m) => {
   return out
 }
 const DOCK_SLACK_PX = 30
+/** A picker measured in the page: its box and its label's against the window, the thing under its centre, and
+ *  its width against the width the same picker takes with nothing capping it. */
+const PICKER = `((sel) => {
+  const free = sel.cloneNode(true)
+  for (const [k, v] of [['position', 'absolute'], ['visibility', 'hidden'], ['max-width', 'none'], ['min-width', '0'], ['width', 'auto'], ['flex', 'none']]) free.style.setProperty(k, v, 'important')
+  sel.parentElement.appendChild(free)
+  const need = free.getBoundingClientRect().width
+  free.remove()
+  const r = sel.getBoundingClientRect()
+  const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+  return {
+    need: +need.toFixed(1), has: +r.width.toFixed(1), whole: r.width >= need - 0.5,
+    widest: [...sel.options].map((o) => o.textContent).sort((a, b) => b.length - a.length)[0],
+    inWindow: r.width > 0 && r.left >= -0.5 && r.top >= -0.5 && r.right <= innerWidth + 0.5 && r.bottom <= innerHeight + 0.5,
+    onTop: hit === sel, box: [r.left, r.top, r.right, r.bottom].map(Math.round),
+  }
+})`
 /** THE EXPORT TRAY: opened (each toolbar group in turn until the export's date boxes are drawn — the
  *  groups' names are in the page's language), then the ADIF-for picker, its label and Export ADIF measured:
  *  each box against the window, the thing under each centre, and the picker's width against the width it
@@ -420,6 +440,17 @@ const EXPORT_TRAY = `(async () => {
   if (!sel) return { picker: false }
   const label = sel.closest('label')
   const adif = label?.nextElementSibling
+  // Your own call: its picker filled in, then a portable call chosen, so the export button carries its count.
+  const mine = document.querySelector('.log-export-range option[value="none"]')?.parentElement
+  const boxOf = ${PICKER}
+  let madeAs = null
+  if (mine) {
+    const portable = [...mine.options].find((o) => o.value.endsWith('/P'))
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(mine, portable?.value ?? '')
+    mine.dispatchEvent(new Event('change', { bubbles: true }))
+    await wait(150)
+    madeAs = { ...boxOf(mine), count: /\\d+(?=\\D*$)/.exec(portable?.textContent ?? '')?.[0] ?? null }
+  }
   // Whole options: the picker at least as wide as the same picker with nothing capping it (a copy, out of
   // the flow, every width limit lifted) — the width its widest option needs, as the browser draws it.
   const free = sel.cloneNode(true)
@@ -441,7 +472,7 @@ const EXPORT_TRAY = `(async () => {
     }
   }
   return {
-    picker: true, options,
+    picker: true, options, madeAs,
     label: box(label?.querySelector('span')), select: box(sel),
     adif: box(adif), adifText: adif?.textContent ?? null,
     pageSideways: document.documentElement.scrollWidth > innerWidth + 1,
@@ -458,7 +489,29 @@ const exportFaults = (t) => {
     else if (!b.inWindow) out.push(`${name} is not wholly in the window (${b.box.join(',')})`)
     else if (!b.onTop) out.push(`${name} is covered at its centre`)
   }
+  out.push(...callFaults('made as', t.madeAs))
+  if (t.madeAs && (!t.madeAs.count || !(t.adifText ?? '').includes(t.madeAs.count))) out.push(`Export ADIF reads "${t.adifText}", not the ${t.madeAs.count} contacts its call has`)
   if (t.pageSideways) out.push('the page scrolls sideways')
+  return out
+}
+/** THE FILTERS PANEL'S My call picker: the panel opened, the picker scrolled to and measured as the export's is. */
+const MY_CALL_FILTER = `(async () => {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms))
+  document.querySelector('.log-filter-chip[aria-expanded]')?.click()
+  await wait(250)
+  const sel = document.querySelector('.log-filter-panel option[value="none"]')?.parentElement
+  if (!sel) return null
+  sel.scrollIntoView({ block: 'nearest' })
+  await wait(50)
+  return { ...${PICKER}(sel), listed: [...sel.options].map((o) => o.textContent) }
+})()`
+/** What a picker of your own call must be (empty when clear). */
+const callFaults = (name, p) => {
+  if (!p) return [`there is no "${name}" picker with the calls of the log`]
+  const out = []
+  if (!p.whole) out.push(`"${name}": its options need ${p.need} px and the picker has ${p.has} px ("${p.widest}" is cut)`)
+  if (!p.inWindow) out.push(`"${name}" is not wholly in the window (${p.box.join(',')})`)
+  else if (!p.onTop) out.push(`"${name}" is covered at its centre`)
   return out
 }
 const EXPORT_LANGS = ['en', 'de', 'es', 'fr', 'it', 'ja', 'ru', 'zh', 'zh-hant']
@@ -782,8 +835,16 @@ try {
       const { data } = await page.call('Page.captureScreenshot', { format: 'png' })
       await writeFile(join(shots, `export-tray-${lang}.png`), Buffer.from(data, 'base64'))
     }
+    const f = await page.evaluate(MY_CALL_FILTER)
+    if (shots) {
+      const { data } = await page.call('Page.captureScreenshot', { format: 'png' })
+      await writeFile(join(shots, `my-call-filter-${lang}.png`), Buffer.from(data, 'base64'))
+    }
     await page.close()
-    console.log(`logbook-probe: export tray ${FLOOR.name} ${lang}: ${JSON.stringify(t && { options: t.options, select: t.select, adif: t.adifText })}`)
+    console.log(`logbook-probe: My call filter ${FLOOR.name} ${lang}: ${JSON.stringify(f)}`)
+    for (const x of callFaults('My call', f)) red(`Filters, ${FLOOR.name}, ${lang}: ${x}`)
+    if (f && f.listed.length !== 5) red(`Filters, ${FLOOR.name}, ${lang}: My call lists ${f.listed.join(' | ')}, not Any, the log's three calls and none recorded`)
+    console.log(`logbook-probe: export tray ${FLOOR.name} ${lang}: ${JSON.stringify(t && { options: t.options, select: t.select, madeAs: t.madeAs, adif: t.adifText })}`)
     for (const f of exportFaults(t)) red(`export tray, ${FLOOR.name}, ${lang}: ${f}`)
   }
   const kindCtl = await open(FLOOR, '?lang=de&control=narrowkind')
@@ -792,6 +853,17 @@ try {
   console.log(`logbook-probe: CONTROL the ADIF-for picker squeezed, ${FLOOR.name}: ${JSON.stringify(kt && kt.options)}`)
   if (!kt || !kt.picker || !exportFaults(kt).some((f) => /options need .* px and the picker has/.test(f))) {
     console.error('logbook-probe: CONTROL FAILED — with the ADIF-for picker squeezed the export tray check still passed; it cannot fail')
+    code = code || 1
+  }
+
+  const callCtl = await open(FLOOR, '?lang=de&control=narrowcall')
+  const ct = await callCtl.evaluate(EXPORT_TRAY)
+  const cf = await callCtl.evaluate(MY_CALL_FILTER)
+  await callCtl.close()
+  console.log(`logbook-probe: CONTROL the pickers of your own call squeezed, ${FLOOR.name}: ${JSON.stringify({ madeAs: ct?.madeAs, filter: cf && { need: cf.need, has: cf.has } })}`)
+  for (const [name, p] of [['made as', ct?.madeAs], ['My call', cf]]) {
+    if (p && callFaults(name, p).some((f) => /options need .* px and the picker has/.test(f))) continue
+    console.error(`logbook-probe: CONTROL FAILED — with the "${name}" picker squeezed its check still passed; it cannot fail`)
     code = code || 1
   }
 
@@ -822,7 +894,7 @@ try {
     code = code || 1
   }
   await ctl.close()
-  if (code === 0) console.log(`logbook-probe: PASS — at ${SIZES.map((s) => s.name).join(', ')} the Logbook spans the window, nothing scrolls sideways at the page, the default table fits, every column scrolls inside the table with its header, a drag moves Notes first without sorting and a click still sorts, each row's ✎ and ⋯ are 32×32 targets 6 px apart inside a row no taller than they are with no row text cut short untold, call, date and time are whole from 1024 px up, nothing invisible in a row is clickable and its empty end sends nothing, the ⋯ menu and its submenu stay in the window with 32 px items and give the keyboard back, beside the docked card the table stands at its useful width and the card takes the rest, at Normal and Larger text the card docks exactly where it fits, a 20,000-contact log stays virtualised, the Export tray's ADIF-for picker and Export ADIF fit the comfort floor in every language; the squeezed picker, the uncapped table beside the card, the card out of step with the dock decision, the old measure, the old 22 px buttons, the padded 41 px row and a hidden row button were caught`)
+  if (code === 0) console.log(`logbook-probe: PASS — at ${SIZES.map((s) => s.name).join(', ')} the Logbook spans the window, nothing scrolls sideways at the page, the default table fits, every column scrolls inside the table with its header, a drag moves Notes first without sorting and a click still sorts, each row's ✎ and ⋯ are 32×32 targets 6 px apart inside a row no taller than they are with no row text cut short untold, call, date and time are whole from 1024 px up, nothing invisible in a row is clickable and its empty end sends nothing, the ⋯ menu and its submenu stay in the window with 32 px items and give the keyboard back, beside the docked card the table stands at its useful width and the card takes the rest, at Normal and Larger text the card docks exactly where it fits, a 20,000-contact log stays virtualised, the Export tray's made-as and ADIF-for pickers and Export ADIF with its count, and the Filters panel's My call picker, fit the comfort floor in every language; the squeezed pickers, the uncapped table beside the card, the card out of step with the dock decision, the old measure, the old 22 px buttons, the padded 41 px row and a hidden row button were caught`)
   process.exitCode = code
 } finally {
   await browser.stop()

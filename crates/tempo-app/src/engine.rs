@@ -1820,8 +1820,9 @@ type NextSource = Arc<Mutex<Option<Box<dyn SignalSource>>>>;
 /// native decode makes it before it reads the buffers. Process-wide, as the buffers are.
 static HARQ_RESET_OWED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// How long the JTDX-style decoder's full pass may take and still be in time for a reply. The full
-/// pass starts at 14.40 s (50 half-symbols); 2.1 s later is 1.5 s into the next period. A late FT8
+/// How long the JTDX-style decoder's full pass may take and still be in time for a reply. A full
+/// pass under SWL starts at 14.40 s ([`Engine::ft8_full_pass_steps`]); 2.1 s later is 1.5 s into
+/// the next period. Any other starts at 13.824 s and has 0.58 s more in hand than that. A late FT8
 /// over stays on the slot clock and skips what has gone by, so one keyed then, or switched in
 /// mid-over, has lost only sync tones: the first of its message starts 1.62 s in. Past it the
 /// pass is said to be late and nothing else changes but the depth of a pass the key waits behind
@@ -6116,6 +6117,9 @@ pub struct Engine {
     /// The band, FT mode and radio the FT drive last settled on ([`Self::settle_ft_drive`]):
     /// `None` until the first radio-loop tick, and while the station is on no FT mode.
     ft_drive_at: Option<ft_drive::FtDriveSlot>,
+    /// The last run of moves the Drive slider in Settings made ([`Self::set_tx_level_in_settings`]),
+    /// per radio, for the Save to be compared with. None until a radio's first one.
+    drive_edits: std::collections::BTreeMap<u32, ft_drive::DriveEdit>,
     /// The turn the app takes to change a saved key a notice can ask about — see
     /// [`Self::key_changes`].
     key_changes: Arc<Mutex<()>>,
@@ -9227,6 +9231,7 @@ impl Engine {
             loop_tx_hold_until: None,
             loop_keyed: false,
             ft_drive_at: None,
+            drive_edits: std::collections::BTreeMap::new(),
             key_changes: Arc::default(),
             qrz_book_turns: std::collections::BTreeMap::new(),
             rig_tx_swr: None,
@@ -9627,6 +9632,7 @@ impl Engine {
         s.repair_active_station_profile();
         // A restore is not a form: a backup's own move is due its note.
         let note_due = s.prop_engine_note_due;
+        self.end_drive_edit();
         self.apply_settings_inner(s, false);
         self.settings.prop_engine_note_due = note_due;
     }
@@ -9905,6 +9911,12 @@ impl Engine {
         // what it covers before the save lands, and hold the engine's own note over the payload's.
         let contest_was = crate::settings::ContestBefore::of(&self.settings);
         let contest_was_active = self.settings.fd_active;
+        // The Drive the form's radio had before the save (`engine/ft_drive.rs`). Not for a restore
+        // or reset: its memory comes whole with its Drive.
+        let drive_was = live_source_radios
+            .iter()
+            .find(|p| keep_live_roster && p.id == form_active)
+            .map(|p| p.tx_level);
         let live_contest_before = self.settings.contest_before.take();
         // …and the call and class a hosted club's files are written under: the save that turns
         // the mode off holds them there (`fdevent::ClubLog::note_host_settings`).
@@ -10095,6 +10107,9 @@ impl Engine {
             (live_dial, live_band, live_sideband)
         };
         self.app.set_radio(app_dial, &app_band, &app_sideband);
+        if let Some(was) = drive_was {
+            self.drive_saved_in_settings(form_active, was);
+        }
         // Re-derive the live timing/tuning state from the saved settings.
         self.tx_parity = if self.settings.tx_even { 0 } else { 1 };
         // ...but NOT these three on a form save. They are COCKPIT controls — the waterfall's
@@ -11370,7 +11385,9 @@ impl Engine {
         patch: crate::settings::RadioProfilePatch,
     ) -> Result<(), String> {
         let mut edited = self.settings.clone();
+        let mut drive_was = None;
         if let Some(p) = edited.radios.iter_mut().find(|p| p.id == id) {
+            drive_was = Some(p.tx_level);
             patch.apply_to(p);
         }
         // Keep each radio's daemon ports distinct (a bumped port must not collide).
@@ -11394,6 +11411,9 @@ impl Engine {
         // Mirror the ACTIVE profile back into the flat fields — a no-op for the flat mirror when
         // id != active.
         self.settings.sync_flat_from_active();
+        if let Some(was) = drive_was {
+            self.drive_edited(id, was);
+        }
         Ok(())
     }
 
@@ -27678,9 +27698,14 @@ Pick the one you operate from on the Contesting tab in Settings.",
     /// at the old drive was the drive the next save of anything put back over this one.
     ///
     /// On an FT mode it is also remembered for the band and mode, and brought back there
-    /// (`engine/ft_drive.rs`). This is the operator's own pick and the memory's one writer; a
-    /// restore goes around it.
+    /// (`engine/ft_drive.rs`). This is the operator's own pick; a restore goes around it.
     pub fn set_tx_level(&mut self, level: f32) {
+        self.end_drive_edit();
+        self.pick_tx_level(level);
+    }
+
+    /// The operator's pick, whichever slider made it.
+    fn pick_tx_level(&mut self, level: f32) {
         let level = level.clamp(0.0, 1.0);
         self.settings.tx_level = level;
         let active = self.settings.active_radio;
@@ -39327,17 +39352,8 @@ contact yourself."
     /// last logged. What WSJT-X passes as a constant is passed as that constant
     /// (`ft8::VarRequest::params`).
     fn jtdx_request(&self) -> Option<modes::JtdxRequest> {
-        use crate::settings::{DecoderStyle, JtdxPreset, SpecialOp};
-        let jtdx = match self.app.tier() {
-            Tier::Ft8 => {
-                self.settings.ft8_decoder == DecoderStyle::Jtdx
-                    && self.settings.special_op != SpecialOp::SuperHound
-            }
-            // FT4 has no Fox/Hound; its JTDX-style decoder is JTDX's own FT4 decoder.
-            Tier::Ft4 => self.settings.ft4_decoder == DecoderStyle::Jtdx,
-            _ => false,
-        };
-        if !jtdx {
+        use crate::settings::{JtdxPreset, SpecialOp};
+        if !self.jtdx_style() {
             return None;
         }
         let preset = self.jtdx_preset_running();
@@ -39385,6 +39401,34 @@ contact yourself."
                 3
             },
         })
+    }
+
+    /// Whether the JTDX-style decoder runs this period's full pass ([`Self::jtdx_request`]).
+    fn jtdx_style(&self) -> bool {
+        use crate::settings::{DecoderStyle, SpecialOp};
+        match self.app.tier() {
+            Tier::Ft8 => {
+                self.settings.ft8_decoder == DecoderStyle::Jtdx
+                    && self.settings.special_op != SpecialOp::SuperHound
+            }
+            // FT4 has no Fox/Hound; its JTDX-style decoder is JTDX's own FT4 decoder.
+            Tier::Ft4 => self.settings.ft4_decoder == DecoderStyle::Jtdx,
+            _ => false,
+        }
+    }
+
+    /// When FT8's full pass starts, in half-symbols of 3456 samples (0.288 s) into the period: each
+    /// decoder's own program's moment. The standard decoder's is WSJT-X's `m_hsymStop`, 50
+    /// (14.40 s, `mainwindow.cpp:2222` v3.0.2), a SuperFox Hound's period included; the JTDX-style
+    /// decoder's is [`modes::jtdx::FT8_START_STEPS`], or [`modes::jtdx::FT8_SWL_STEPS`] under SWL.
+    pub fn ft8_full_pass_steps(&self) -> i32 {
+        if !self.jtdx_style() {
+            50
+        } else if self.jtdx_plan().knobs.swl {
+            modes::jtdx::FT8_SWL_STEPS.0
+        } else {
+            modes::jtdx::FT8_START_STEPS
+        }
     }
 
     /// The cockpit's DX Call and DX Grid boxes changed (a click on a decode, a typed call, Clear
@@ -64005,6 +64049,7 @@ mod tests {
         let adif = crate::logexport::export_logbook(
             &crate::logexport::Source::of(&e),
             "adif",
+            None,
             None,
             None,
             false,
