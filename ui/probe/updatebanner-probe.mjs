@@ -25,6 +25,11 @@
 // does not, the check cannot fail and the probe says so instead of passing. And for the real clicks, on SSTV: the banner laid
 // over Send, over Stop, and a Send that takes no click; each must lose exactly that click.
 //
+// NOT MEASURED HERE, AND REAL: SSTV's dock buttons move when sending starts. Its progress bar appears to the right of Send and
+// Stop and pushes both some 150 to 240 px left, and they go back when the picture ends, so a press aimed at Stop before the
+// picture started can land on the progress bar. This probe clicks while the picture is on the air and nothing moves; a green
+// here says nothing about that jump.
+//
 // PROBE_SCREENS, PROBE_LOCALES, PROBE_SIZES (comma lists; a size by the start of its name) narrow a local run.
 // PROBE_SHOTS=<dir> saves RTTY, PSK, JTTY, SSTV and Phone at each size there, in English.
 //
