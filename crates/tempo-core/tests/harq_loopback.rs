@@ -91,7 +91,9 @@ fn harq_rv1_combines_after_rv0_fails() {
     // (the live floor is acquisition-limited, ~ -14 dB). Counting over the window
     // gives a robust positive sample of genuine RV0-fail -> RV0+RV1-combine events.
     let snrs = [-11.0f32, -12.0, -13.0, -14.0];
-    let nseed = 15;
+    // 45 seeds: RV0 alone now reads most of what 15 seeds used to leave to the combine, so the
+    // sample is larger to hold as many genuine combines as before.
+    let nseed = 45;
 
     let mut n_harq_combine = 0; // RV0 failed alone, RV0+RV1 recovered it
     let mut n_rv0_alone = 0; // RV0 got through unaided (not a HARQ case)
