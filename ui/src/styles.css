@@ -2445,6 +2445,11 @@ button.nb-chip:hover {
   color: var(--text);
   cursor: pointer;
 }
+/* The globe library gives each spot a z-index by its depth, in the thousands. Kept inside the globe's own box, or a spot
+   is drawn over the panels on the map and takes the press meant for the button under it. */
+.globe3d-wrap .scene-container {
+  isolation: isolate;
+}
 /* Live-spot markers on the 3-D globe: bright flat glowing dots (not lit 3-D cylinders),
    colored by band via the --c variable, always readable over day or night. */
 .globe3d-spot {
@@ -5152,8 +5157,16 @@ body.resizing-row {
   min-width: min(13rem, calc(100% - 16px));
   max-width: min(330px, calc(100% - 2 * var(--space-3)));
   max-height: calc(100% - 2 * var(--space-3));
-  overflow-y: auto;
   pointer-events: none;
+}
+/* The cards of the stack: its scroller, so that the button for the closed ones under it never scrolls away. */
+.wx-chip-cards {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-1);
+  min-height: 0;
+  overflow-y: auto;
 }
 /* The "+N more" chip (WxChipStack.tsx): on a narrow map it stands for the chips past the first two
    and opens them in a list. A chip's surface with a neutral rule, as wide as its words; being a
@@ -5190,6 +5203,59 @@ body.resizing-row {
 .wx-more-list .flare-chip,
 .wx-more-list .arrival-chip {
   pointer-events: auto;
+}
+/* A CARD THAT CAN BE CLOSED: its chip, and an X in the top right corner the chip's words keep clear of. A chip of one
+   line is as tall as its X. */
+.wx-card {
+  --wx-x: calc(26px * var(--text-scale));
+  position: relative;
+  flex: none;
+}
+.wx-card > .flare-chip,
+.wx-card > .arrival-chip {
+  min-height: var(--wx-x);
+  padding-right: var(--wx-x);
+}
+.wx-card-x {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: grid;
+  place-items: center;
+  width: var(--wx-x);
+  height: var(--wx-x);
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-dim);
+  cursor: pointer;
+  pointer-events: auto;
+}
+.wx-card-x:hover {
+  color: var(--text);
+  background: var(--bg-elev-2);
+}
+/* The closed cards: one small button with their count, under the cards that are up. */
+.wx-closed {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  align-self: flex-start;
+  flex: none;
+  min-height: calc(26px * var(--text-scale));
+  padding: 0 var(--space-2);
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font: inherit;
+  font-size: var(--fs-label);
+  color: var(--text);
+  cursor: pointer;
+  pointer-events: auto;
+}
+.wx-closed:hover {
+  border-color: var(--accent);
 }
 /* Live solar-flare readout (D-RAP layer) — warm accent, only rendered while a flare is actually
    degrading HF. */
@@ -5405,6 +5471,19 @@ body.resizing-row {
 .globe3d-layers.collapsed ~ .wx-chip-stack {
   left: clamp(8px, calc(16px + 2rem), calc(100% - 8px - min(13rem, calc(100% - 16px))));
   max-width: min(330px, calc(100% - 24px - 2rem));
+}
+/* With every card closed the stack is as wide as its one button, so the map has the rest back (the callsign tag keeps
+   off the stack's box), and it never slides over the Layers panel. */
+.wx-chip-stack.all-closed {
+  min-width: 0;
+}
+.map-layers ~ .wx-chip-stack.all-closed,
+.globe3d-layers ~ .wx-chip-stack.all-closed {
+  left: calc(16px + min(200px, calc(100% - 16px)));
+}
+.map-layers.collapsed ~ .wx-chip-stack.all-closed,
+.globe3d-layers.collapsed ~ .wx-chip-stack.all-closed {
+  left: calc(16px + 2rem);
 }
 /* The "coming" chip (ArrivalChip.tsx): NOAA's storm watch countdown, the model line and a measured
    arrival at L1. It is the last chip in the space-weather chip stack (`.wx-chip-stack`), under the
@@ -12444,6 +12523,35 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
 }
 .recall-rail .recall-badges:empty {
   display: none;
+}
+/* THE CARD WITH NOBODY PICKED (RecallIdle): its name as a pane's title, what fills it, its ✕. */
+.recall-idle .recall-head {
+  align-items: center;
+}
+.recall-idle .recall-acts {
+  margin-left: auto;
+  align-self: center;
+}
+.recall-idle-title {
+  flex: none;
+  font-size: var(--fs-micro);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+.recall-idle-hint {
+  min-width: 0;
+  margin: var(--space-1) 0 0;
+  font-size: var(--fs-micro);
+  line-height: 1.35;
+  color: var(--text-dim);
+}
+.recall-line .recall-idle-hint {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 /* The rail's ✕ over its ⤢: one narrow column at the head's right edge. */
 .recall-acts {

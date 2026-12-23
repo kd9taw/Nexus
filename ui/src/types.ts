@@ -3684,7 +3684,8 @@ export interface UploadState {
 /** Result of a LoTW upload (TQSL sign+upload). */
 export interface UploadReport {
   dispatched: number
-  /** "pending" | "duplicate" | "rejected" | "authfail" | "retry" | "none". */
+  /** "pending" | "duplicate" | "rejected" | "authfail" | "retry" | "none" | "askCall" (nothing
+   *  sent: `noCall` is the question). */
   outcome: string
   detail?: string | null
   /** Contacts of the batch EDITED while TQSL was signing it: the outcome is not recorded on
@@ -3715,6 +3716,30 @@ export interface UploadReport {
    *  saved to disk (one not saved is sent again). Counted in `dispatched`. Absent from an older
    *  station. */
   unconfirmedAfterError?: number
+  /** With the outcome "askCall": what the operator is asked before anything is sent
+   *  (features/lotwNoCall). Absent from an older station, which does not ask. */
+  noCall?: LotwNoCall | null
+  /** Contacts left out because they record no station call and the operator did not say to send
+   *  them: still marked not uploaded. Absent from an older station. */
+  leftNoCall?: number
+}
+
+/** The contacts of a LoTW upload signed from the ADIF that do not record the call they were made
+ *  under, and the station's call and grid they would be signed with. */
+export interface LotwNoCall {
+  count: number
+  /** How many of them name an operator other than `call`. */
+  operators: number
+  call: string
+  /** The station's grid, where one of them records none either; else empty. */
+  grid: string
+  /** Which contacts they are, by id: a yes is for these and no others. */
+  ids: string[]
+}
+
+/** The operator's answer: send them as asked, or leave them out and send the rest. */
+export interface LotwNoCallAnswer extends LotwNoCall {
+  send: boolean
 }
 
 /** A confirmation in a synced report with no matching logged QSO (diagnostic). */

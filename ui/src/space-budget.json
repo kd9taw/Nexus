@@ -41,8 +41,8 @@
           "tailPx": 0
         },
         "1920×1080": {
-          "content": 70,
-          "unalloc": 1.1,
+          "content": 65.8,
+          "unalloc": 5.5,
           "top": 141,
           "bottom": 89,
           "strips": {
@@ -56,8 +56,8 @@
           "tailPx": 0
         },
         "3840×2160 @150 % maximised": {
-          "content": 82.2,
-          "unalloc": 0,
+          "content": 78.6,
+          "unalloc": 3.7,
           "top": 141,
           "bottom": 61,
           "strips": {
@@ -71,8 +71,8 @@
           "tailPx": 0
         },
         "3440×1440": {
-          "content": 82.8,
-          "unalloc": 0,
+          "content": 79.4,
+          "unalloc": 3.4,
           "top": 141,
           "bottom": 61,
           "strips": {
@@ -86,8 +86,8 @@
           "tailPx": 0
         },
         "3840×1600": {
-          "content": 84.5,
-          "unalloc": 0,
+          "content": 81.4,
+          "unalloc": 3.1,
           "top": 141,
           "bottom": 61,
           "strips": {
@@ -101,8 +101,8 @@
           "tailPx": 0
         },
         "3840×2160": {
-          "content": 88.5,
-          "unalloc": 0,
+          "content": 86.1,
+          "unalloc": 2.4,
           "top": 141,
           "bottom": 61,
           "strips": {
@@ -116,8 +116,8 @@
           "tailPx": 0
         },
         "5120×2160": {
-          "content": 88.5,
-          "unalloc": 0,
+          "content": 86.2,
+          "unalloc": 2.3,
           "top": 141,
           "bottom": 61,
           "strips": {
@@ -9640,6 +9640,102 @@
       "from": 23,
       "to": 76,
       "reason": "Not chrome added below the content. The earlier floor read the unclipped foot of CW's Recent contacts pane, which ran 53 px past the foot of its own box and under the TX dock (to 745 px against the dock's top at 692): the pane kept its content height in a box its board row made shorter. Now it keeps to its box and scrolls its lines inside it, so the measure reads the dock that was always there (76 px). The dock, the TX strip and Stop TX are unchanged."
+    },
+    {
+      "screen": "operate",
+      "size": "1920×1080",
+      "field": "content",
+      "from": 70,
+      "to": 65.8,
+      "reason": "FT's callsign card keeps its place on Classic, Roster and Guided with nobody picked (90 px over the list of its column), so no row moves under the pointer when a caller is taken, a contact ends or a station is clicked, and a double-click never works another station; the operator approved it on 2026-12-22. With nobody picked the card's one line of hint counts as unallocated."
+    },
+    {
+      "screen": "operate",
+      "size": "1920×1080",
+      "field": "unalloc",
+      "from": 1.1,
+      "to": 5.5,
+      "reason": "FT's callsign card keeps its place on Classic, Roster and Guided with nobody picked (90 px over the list of its column), so no row moves under the pointer when a caller is taken, a contact ends or a station is clicked, and a double-click never works another station; the operator approved it on 2026-12-22. With nobody picked the card's one line of hint counts as unallocated."
+    },
+    {
+      "screen": "operate",
+      "size": "3840×2160 @150 % maximised",
+      "field": "content",
+      "from": 82.2,
+      "to": 78.6,
+      "reason": "FT's callsign card keeps its place on Classic, Roster and Guided with nobody picked (90 px over the list of its column), so no row moves under the pointer when a caller is taken, a contact ends or a station is clicked, and a double-click never works another station; the operator approved it on 2026-12-22. With nobody picked the card's one line of hint counts as unallocated."
+    },
+    {
+      "screen": "operate",
+      "size": "3840×2160 @150 % maximised",
+      "field": "unalloc",
+      "from": 0,
+      "to": 3.7,
+      "reason": "FT's callsign card keeps its place on Classic, Roster and Guided with nobody picked (90 px over the list of its column), so no row moves under the pointer when a caller is taken, a contact ends or a station is clicked, and a double-click never works another station; the operator approved it on 2026-12-22. With nobody picked the card's one line of hint counts as unallocated."
+    },
+    {
+      "screen": "operate",
+      "size": "3440×1440",
+      "field": "content",
+      "from": 82.8,
+      "to": 79.4,
+      "reason": "FT's callsign card keeps its place on Classic, Roster and Guided with nobody picked (90 px over the list of its column), so no row moves under the pointer when a caller is taken, a contact ends or a station is clicked, and a double-click never works another station; the operator approved it on 2026-12-22. With nobody picked the card's one line of hint counts as unallocated."
+    },
+    {
+      "screen": "operate",
+      "size": "3440×1440",
+      "field": "unalloc",
+      "from": 0,
+      "to": 3.4,
+      "reason": "FT's callsign card keeps its place on Classic, Roster and Guided with nobody picked (90 px over the list of its column), so no row moves under the pointer when a caller is taken, a contact ends or a station is clicked, and a double-click never works another station; the operator approved it on 2026-12-22. With nobody picked the card's one line of hint counts as unallocated."
+    },
+    {
+      "screen": "operate",
+      "size": "3840×1600",
+      "field": "content",
+      "from": 84.5,
+      "to": 81.4,
+      "reason": "FT's callsign card keeps its place on Classic, Roster and Guided with nobody picked (90 px over the list of its column), so no row moves under the pointer when a caller is taken, a contact ends or a station is clicked, and a double-click never works another station; the operator approved it on 2026-12-22. With nobody picked the card's one line of hint counts as unallocated."
+    },
+    {
+      "screen": "operate",
+      "size": "3840×1600",
+      "field": "unalloc",
+      "from": 0,
+      "to": 3.1,
+      "reason": "FT's callsign card keeps its place on Classic, Roster and Guided with nobody picked (90 px over the list of its column), so no row moves under the pointer when a caller is taken, a contact ends or a station is clicked, and a double-click never works another station; the operator approved it on 2026-12-22. With nobody picked the card's one line of hint counts as unallocated."
+    },
+    {
+      "screen": "operate",
+      "size": "3840×2160",
+      "field": "content",
+      "from": 88.5,
+      "to": 86.1,
+      "reason": "FT's callsign card keeps its place on Classic, Roster and Guided with nobody picked (90 px over the list of its column), so no row moves under the pointer when a caller is taken, a contact ends or a station is clicked, and a double-click never works another station; the operator approved it on 2026-12-22. With nobody picked the card's one line of hint counts as unallocated."
+    },
+    {
+      "screen": "operate",
+      "size": "3840×2160",
+      "field": "unalloc",
+      "from": 0,
+      "to": 2.4,
+      "reason": "FT's callsign card keeps its place on Classic, Roster and Guided with nobody picked (90 px over the list of its column), so no row moves under the pointer when a caller is taken, a contact ends or a station is clicked, and a double-click never works another station; the operator approved it on 2026-12-22. With nobody picked the card's one line of hint counts as unallocated."
+    },
+    {
+      "screen": "operate",
+      "size": "5120×2160",
+      "field": "content",
+      "from": 88.5,
+      "to": 86.2,
+      "reason": "FT's callsign card keeps its place on Classic, Roster and Guided with nobody picked (90 px over the list of its column), so no row moves under the pointer when a caller is taken, a contact ends or a station is clicked, and a double-click never works another station; the operator approved it on 2026-12-22. With nobody picked the card's one line of hint counts as unallocated."
+    },
+    {
+      "screen": "operate",
+      "size": "5120×2160",
+      "field": "unalloc",
+      "from": 0,
+      "to": 2.3,
+      "reason": "FT's callsign card keeps its place on Classic, Roster and Guided with nobody picked (90 px over the list of its column), so no row moves under the pointer when a caller is taken, a contact ends or a station is clicked, and a double-click never works another station; the operator approved it on 2026-12-22. With nobody picked the card's one line of hint counts as unallocated."
     }
   ]
 }

@@ -58,7 +58,7 @@ import { bandColor, openingModeColor } from '../bandColors'
 import { bandRings, flareFootprint, sunWarmth, warmSunInk, type FlareNoaa } from '../flareNow'
 import { FlareChip } from './prop/FlareChip'
 import { AuroraChip, PcaChip } from './prop/CapsChips'
-import { auroraPicture, auroraStorm, auroraStormWhy, capPicture, capShown, heldUntil, kpAlert, setAuroraDismissal, useAuroraDismissal, useWakeAt } from '../capsNow'
+import { auroraPicture, auroraStorm, auroraStormWhy, capPicture, capShown, heldUntil, kpAlert, setAuroraDismissal, sScale, stormLevels, useAuroraDismissal, useWakeAt } from '../capsNow'
 import { ARRIVAL_OUTLOOK, KP_FORECAST, SOLAR_REGIONS, useFeed } from '../features/connectFeeds'
 import { clampReplay, replayFlux, replayStart, replayWindow, REPLAY_SPAN_SECS } from '../replay'
 import { regionsUntil } from '../sunRegions'
@@ -2328,6 +2328,7 @@ function Globe3DView({
             flareFoot &&
             xrayLong != null && {
               key: 'flare',
+              now: { card: 'flare', flux: xrayLong },
               node: (
                 <FlareChip
                   xrayLong={xrayLong}
@@ -2343,11 +2344,12 @@ function Globe3DView({
           show.pca &&
             pca &&
             capPic &&
-            capShown(pca, capPic) && { key: 'pca', node: <PcaChip pca={pca} pic={capPic} nowMs={nowMs} /> },
+            capShown(pca, capPic) && { key: 'pca', now: { card: 'pca', level: sScale(pca) }, node: <PcaChip pca={pca} pic={capPic} nowMs={nowMs} /> },
           auroraPic &&
             auroraOval != null &&
             (storm || auroraPic.mode !== 'ovation') && {
               key: 'aurora',
+              now: { card: 'aurora', ...stormLevels(kn, arrival) },
               node: <AuroraChip pic={auroraPic} stormWhy={storm ? auroraStormWhy(kn, arrival) : null} />,
             },
         ]}
