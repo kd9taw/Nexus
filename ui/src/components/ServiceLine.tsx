@@ -8,7 +8,7 @@
 //
 // SHUT, THE SETTINGS ARE HIDDEN, NOT GONE: half-typed text stays, and a control that a Save finds out of range opens
 // its line, because the browser cannot show its message on a hidden box and the Save would stop without a word.
-import { createContext, useContext, useEffect, useId, useState } from 'react'
+import { createContext, useContext, useId, useState } from 'react'
 import type { ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { ChevronRight } from 'lucide-react'
@@ -65,12 +65,15 @@ export function ServiceLine({ name, target, state, children }: Props) {
   const [chosen, setChosen] = useState<boolean | null>(null)
   const open = chosen ?? always
   const id = useId()
-  useEffect(() => {
-    if (aim === target) setChosen(true)
-  }, [aim, target])
-  useEffect(() => {
-    if (landing && (landing.at === target || landing.at === target.split('--')[0])) setChosen(true)
-  }, [landing, target])
+  // Opened in the very draw that brings the operator here, not after it: the panel scrolls to the section as it then
+  // stands, and a line that opened later would leave the page hundreds of pixels past it.
+  const [seen, setSeen] = useState<{ aim: string | null; landing: { at: string } | null }>({ aim: null, landing: null })
+  if (seen.aim !== aim || seen.landing !== landing) {
+    setSeen({ aim, landing })
+    const aimed = seen.aim !== aim && aim === target
+    const landed = seen.landing !== landing && (landing?.at === target || landing?.at === target.split('--')[0])
+    if (aimed || landed) setChosen(true)
+  }
   return (
     <>
       <button
