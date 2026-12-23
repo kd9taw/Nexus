@@ -93,15 +93,16 @@ const CLOCK_UNIX = CLOCK_START / 1000
 /** APRS: a car, a digipeater, a weather station and a walker on RF round the station, one station heard over the
  *  internet only, and a short message exchange (the packet log is oldest first; the screen lists it newest first). */
 function aprsFixture() {
+  const heardBy = (atUnix) => ({ atUnix, how: 'heard', by: null, path: ['WIDE1-1'] })
   const st = (call, at, code, over = {}) => ({ call, ...at, symbolTable: '/', symbolCode: code, kind: 'position', text: '', speedKnots: null, courseDeg: null,
-    path: ['WIDE1-1'], rfPath: ['WIDE1-1'], raw: '', lastHeardUnix: CLOCK_UNIX - 55, lastRfUnix: CLOCK_UNIX - 55, lastInetUnix: null, sourceKind: 'rf', packets: 4,
+    path: ['WIDE1-1'], posFrom: heardBy(over.lastRfUnix ?? CLOCK_UNIX - 55), rfLast: heardBy(over.lastRfUnix ?? CLOCK_UNIX - 55), raw: '', lastHeardUnix: CLOCK_UNIX - 55, lastRfUnix: CLOCK_UNIX - 55, lastInetUnix: null, sourceKind: 'rf', packets: 4,
     firstHeardUnix: CLOCK_UNIX - 1800, wx: null, ...over })
   const stations = [
     st('K0ABC-9', near(0.12, 0.05), '>', { speedKnots: 28, courseDeg: 40 }),
     st('W0XYZ-1', near(0.21, -0.1), '#', { lastHeardUnix: CLOCK_UNIX - 70, lastRfUnix: CLOCK_UNIX - 70 }),
     st('W0XYZ-13', near(-0.06, -0.22), '_', { lastHeardUnix: CLOCK_UNIX - 130, lastRfUnix: CLOCK_UNIX - 130 }),
     st('K0ABC-7', near(-0.12, 0.14), '[', { kind: 'status', lastHeardUnix: CLOCK_UNIX - 300, lastRfUnix: CLOCK_UNIX - 300 }),
-    st('VE7XYZ-9', { lat: 49.2, lon: -123.1 }, '>', { sourceKind: 'inet', lastRfUnix: null, lastInetUnix: CLOCK_UNIX - 43, lastHeardUnix: CLOCK_UNIX - 43 }),
+    st('VE7XYZ-9', { lat: 49.2, lon: -123.1 }, '>', { sourceKind: 'inet', lastRfUnix: null, posFrom: { atUnix: CLOCK_UNIX - 43, how: 'inet', by: null, path: [] }, rfLast: null, lastInetUnix: CLOCK_UNIX - 43, lastHeardUnix: CLOCK_UNIX - 43 }),
   ]
   const msg = (source, addressee, msgId, text, ago, sourceKind = 'rf') => ({ source, dest: 'APNEXU', path: ['WIDE1-1'], lat: null, lon: null, symbolTable: '/',
     symbolCode: '>', kind: 'message', text, speedKnots: null, courseDeg: null, addressee, msgId, atUnix: CLOCK_UNIX - ago, sourceKind, raw: '' })

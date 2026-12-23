@@ -4285,6 +4285,10 @@ export const EN = {
   'map.hover.aprs.ageMins': '{{mins}}m ago',
   'map.hover.aprs.via': ' · via {{path}}',
   'map.hover.aprs.unplaced': '{{call}} (position unknown)',
+  'map.hover.aprs.relayed': 'relayed by {{call}}',
+  'map.hover.aprs.relayedNet': 'relayed from the internet by {{call}}',
+  'map.hover.aprs.placed': 'placed by {{call}}',
+  'map.hover.aprs.posInet': 'position from APRS-IS {{when}}',
   'map.hover.aprs.direct': ' · direct',
 
   // The map's right-edge insight rail (components/prop/MapInsightRail.tsx). `MUF` is the
@@ -13019,6 +13023,7 @@ export const EN = {
   'aprs.card.close': 'Close',
   'aprs.card.source.rf.label': 'Heard on RF',
   'aprs.card.source.rf.detail': 'your receiver decoded this station {{age}} ago',
+  'aprs.card.source.relay.label': 'Relayed on RF',
   'aprs.card.source.inet.label': 'Via APRS-IS',
   'aprs.card.source.inet.detail': 'the internet feed reported it {{age}} ago',
   'aprs.card.source.unknown.label': 'Source unknown',

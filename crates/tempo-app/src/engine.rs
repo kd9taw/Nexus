@@ -7038,6 +7038,22 @@ pub struct AprsHeard {
     /// Lossy UTF-8: this field is for DISPLAY. The uplink re-renders from the frame bytes so a
     /// non-UTF-8 information field is never corrupted on its way to the network.
     pub raw: String,
+    /// The station whose frame carried this packet inside it, when it was not `source`'s own.
+    #[serde(skip)]
+    pub relayed_by: Option<String>,
+    /// The object this packet puts on the map, if it is an object report: the position and the
+    /// symbol are the object's, not `source`'s.
+    #[serde(skip)]
+    pub object: Option<AprsObject>,
+}
+
+/// What an object report says besides where the object is.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AprsObject {
+    pub name: String,
+    /// Its sender took it off the map.
+    pub killed: bool,
+    pub comment: String,
 }
 
 /// Where a packet reached us from — doctrine, not decoration.
@@ -7241,6 +7257,7 @@ impl AprsHeard {
         let pos = pkt.position();
         let mut addressee = None;
         let mut msg_id = None;
+        let mut object = None;
         let (kind, text, sym_t, sym_c, spd, crs) = match &pkt.body {
             AprsBody::MicE(m) => (
                 "mice",
@@ -7268,6 +7285,11 @@ impl AprsHeard {
                 } else {
                     format!("{name} {}", position.comment)
                 };
+                object = Some(AprsObject {
+                    name: name.clone(),
+                    killed: *killed,
+                    comment: position.comment.clone(),
+                });
                 (
                     "object",
                     label,
@@ -7315,6 +7337,8 @@ impl AprsHeard {
             source_kind,
             wx: pkt.weather().map(AprsWxDto::from),
             raw,
+            relayed_by: pkt.relayed_by.as_ref().map(fmt_aprs_addr),
+            object,
         }
     }
 
@@ -7399,6 +7423,68 @@ fn track_has_not_moved(track: &[AprsTrackPoint]) -> bool {
     track.len() < 2
 }
 
+/// How one packet reached us, and so what it proves about the way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AprsHow {
+    /// The internet feed reported it: no way to our radio at all.
+    Inet,
+    /// Our radio heard it, but a gateway had put it on the air from the internet.
+    RelayedInet,
+    /// Our radio heard it inside another station's frame.
+    Relayed,
+    /// Our radio heard the station's own frame. The only one whose path is the way it came to us.
+    Heard,
+}
+
+/// One RECEPTION: when a packet reached us, how, and by whom. The map draws a line, and says
+/// "direct" or "via", only from the reception that gave the position it is showing, and only when
+/// that is [`AprsHow::Heard`]; so the two are never put together from different packets.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AprsReception {
+    pub at_unix: i64,
+    pub how: AprsHow,
+    /// The station that relayed it, where the packet says.
+    pub by: Option<String>,
+    /// The way to us, a hop that carried it marked `*`; empty when direct. Only for
+    /// [`AprsHow::Heard`]: any other path is history, not a way to our radio, and is not given.
+    pub path: Vec<String>,
+}
+
+impl AprsReception {
+    fn of(h: &AprsHeard) -> AprsReception {
+        // The marks the internet leaves in a path: its two network names, and the `q` tokens.
+        let from_inet = h.path.iter().any(|p| {
+            let p = p.trim_end_matches('*').to_ascii_uppercase();
+            p == "TCPIP" || p == "TCPXX" || (p.len() == 3 && p.starts_with("QA"))
+        });
+        let how = if h.source_kind == AprsSource::Inet {
+            AprsHow::Inet
+        } else if from_inet {
+            AprsHow::RelayedInet
+        } else if h.relayed_by.is_some() {
+            AprsHow::Relayed
+        } else {
+            AprsHow::Heard
+        };
+        AprsReception {
+            at_unix: h.at_unix,
+            how,
+            by: h.relayed_by.clone().filter(|_| how != AprsHow::Inet),
+            path: match how {
+                AprsHow::Heard => h.path.clone(),
+                _ => Vec::new(),
+            },
+        }
+    }
+
+    /// Whether it proves more about the way than another reception of the same place.
+    fn at_least(&self, other: &AprsReception) -> bool {
+        self.how >= other.how
+    }
+}
+
 /// One STATION, accumulated from every packet it has sent — the unit the map and the station list
 /// are actually about.
 ///
@@ -7411,8 +7497,12 @@ fn track_has_not_moved(track: &[AprsTrackPoint]) -> bool {
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AprsStation {
-    /// Callsign-SSID — the station identity, and the store key.
+    /// Callsign-SSID — the station identity, and the store key. An object: its name and, in
+    /// brackets, the station that put it there, so it is never taken for a station of that name.
     pub call: String,
+    /// For an object: the station that put it on the map. An object is a place somebody reported,
+    /// with a mark of its own; no packet came from it.
+    pub object_by: Option<String>,
     /// Last known position. Sticky: see [`AprsStation::merge`] for why a later packet without one
     /// must never erase it.
     pub lat: Option<f64>,
@@ -7427,9 +7517,11 @@ pub struct AprsStation {
     pub course_deg: Option<u16>,
     /// Digipeater path of the most recent packet, either source; a hop that carried it is marked `*`.
     pub path: Vec<String>,
-    /// The path of the last packet OUR RADIO heard, kept by itself: the internet's copy of the same packet came
-    /// another way, and arrives seconds later. Empty = heard with no path; `None` = never heard on the radio.
-    pub rf_path: Option<Vec<String>>,
+    /// The reception that gave the position above. The same place reported again by a weaker one
+    /// (the internet's copy, seconds later) does not replace it: it proved this very place.
+    pub pos_from: Option<AprsReception>,
+    /// The last reception by our radio, with or without a position; `None` = never on the radio.
+    pub rf_last: Option<AprsReception>,
     /// Most recent packet as a TNC2 line, for the raw readout.
     pub raw: String,
     /// Unix seconds of the most recent packet from this station, either source. Drives both the age
@@ -7461,6 +7553,7 @@ impl AprsStation {
     fn new(h: &AprsHeard) -> AprsStation {
         let mut st = AprsStation {
             call: h.source.clone(),
+            object_by: None,
             lat: None,
             lon: None,
             symbol_table: ' ',
@@ -7470,7 +7563,8 @@ impl AprsStation {
             speed_knots: None,
             course_deg: None,
             path: Vec::new(),
-            rf_path: None,
+            pos_from: None,
+            rf_last: None,
             raw: String::new(),
             last_heard_unix: h.at_unix,
             last_rf_unix: None,
@@ -7534,7 +7628,15 @@ impl AprsStation {
             // Unreachable: the match above always set one.
             (None, None) => self.source_kind,
         };
+        let got = AprsReception::of(h);
+        if h.source_kind != AprsSource::Inet {
+            self.rf_last = Some(got.clone());
+        }
         if h.lat.is_some() && h.lon.is_some() {
+            let same_place = (self.lat, self.lon) == (h.lat, h.lon);
+            if !same_place || self.pos_from.as_ref().is_none_or(|p| got.at_least(p)) {
+                self.pos_from = Some(got);
+            }
             self.lat = h.lat;
             self.lon = h.lon;
             // Course and speed belong to the position that carried them.
@@ -7558,9 +7660,6 @@ impl AprsStation {
         }
         // An empty path is an answer too: that packet came direct.
         self.path = h.path.clone();
-        if h.source_kind != AprsSource::Inet {
-            self.rf_path = Some(h.path.clone());
-        }
         if !h.raw.is_empty() {
             self.raw = h.raw.clone();
         }
@@ -31010,20 +31109,56 @@ Pick the one you operate from on the Contesting tab in Settings.",
         }
     }
 
-    /// Fold a packet into its station's state, creating the station if it is new.
+    /// Fold a packet into its station's state. An object report is about two things: the object,
+    /// which has a place and a mark of its own, and its sender, which was heard but said nothing
+    /// about where it is itself.
+    fn merge_aprs_station(&mut self, h: &AprsHeard) {
+        let Some(object) = &h.object else {
+            return self.fold_aprs_station(&h.source, None, h);
+        };
+        // `;` starts no callsign, so an object is never merged with a station of the same name.
+        let key = format!(";{}", object.name);
+        if object.killed {
+            self.aprs_stations.remove(&key);
+        } else {
+            let placed = AprsHeard {
+                source: format!("{} ({})", object.name, h.source),
+                text: object.comment.clone(),
+                ..h.clone()
+            };
+            self.fold_aprs_station(&key, Some(&h.source), &placed);
+        }
+        let sender = AprsHeard {
+            lat: None,
+            lon: None,
+            symbol_table: ' ',
+            symbol_code: ' ',
+            text: String::new(),
+            ..h.clone()
+        };
+        self.fold_aprs_station(&h.source, None, &sender);
+    }
+
+    /// Fold a packet into the record under `key`, creating it if it is new. `object_by` = the
+    /// record is an object, put there by that station (which may have taken it over from another).
     ///
     /// Expired stations are pruned and the cap enforced HERE rather than on a timer, and only when
     /// the store is actually over the cap — at feed rates a retain-per-packet would be pure waste.
-    fn merge_aprs_station(&mut self, h: &AprsHeard) {
+    fn fold_aprs_station(&mut self, key: &str, object_by: Option<&str>, h: &AprsHeard) {
         if h.source.is_empty() {
             return;
         }
-        match self.aprs_stations.get_mut(&h.source) {
-            Some(st) => st.merge(h),
-            None => {
-                self.aprs_stations
-                    .insert(h.source.clone(), AprsStation::new(h));
+        let st = match self.aprs_stations.entry(key.to_string()) {
+            std::collections::hash_map::Entry::Occupied(st) => {
+                let st = st.into_mut();
+                st.merge(h);
+                st
             }
+            std::collections::hash_map::Entry::Vacant(at) => at.insert(AprsStation::new(h)),
+        };
+        if let Some(by) = object_by {
+            st.call = h.source.clone();
+            st.object_by = Some(by.to_string());
         }
         if self.aprs_stations.len() <= APRS_STATION_CAP {
             return;
@@ -31193,10 +31328,14 @@ Pick the one you operate from on the Contesting tab in Settings.",
             if !text(&s.call, 80)
                 || !text(&s.text, 1024)
                 || !text(&s.raw, 2048)
-                || [Some(&s.path), s.rf_path.as_ref()]
-                    .into_iter()
-                    .flatten()
-                    .any(|path| path.len() > 16 || !path.iter().all(|p| text(p, 80)))
+                || !text(s.object_by.as_deref().unwrap_or(""), 80)
+                || s.path.len() > 16
+                || !s.path.iter().all(|p| text(p, 80))
+                || [&s.pos_from, &s.rf_last].into_iter().flatten().any(|r| {
+                    !text(r.by.as_deref().unwrap_or(""), 80)
+                        || r.path.len() > 16
+                        || !r.path.iter().all(|p| text(p, 80))
+                })
             {
                 return false;
             }
@@ -82457,18 +82596,29 @@ mod tests {
         );
     }
 
-    /// The way a packet came, from its TNC2 line to what the map is given. The map's own test reads the
-    /// same table and holds the drawn words to it (`MapView.aprsGroups.test.tsx`).
+    /// Every kind of APRS packet, from its TNC2 line to what the map is given. The map's own test reads the
+    /// same table and holds the drawn line and words to it (`MapView.aprsGroups.test.tsx`).
     #[test]
     fn the_way_a_packet_came_reaches_the_map_as_it_was() {
         use tempo_core::aprs::{Address, AprsPacket, Frame, Tnc2};
+        // A coordinate comes out of a decoder: near is the same. Anything else is exactly as said.
+        fn same(got: &serde_json::Value, want: &serde_json::Value) -> bool {
+            match (got.as_f64(), want.as_f64()) {
+                (Some(g), Some(w)) if want.is_f64() => (g - w).abs() < 0.001,
+                _ => got == want,
+            }
+        }
         let table: serde_json::Value =
             serde_json::from_str(include_str!("../../../ui/src/__fixtures__/aprs-ways.json"))
                 .expect("aprs-ways.json parses");
-        for case in table["cases"].as_array().expect("cases") {
+        let now = table["now"].as_i64().unwrap();
+        let cases = table["cases"].as_array().expect("cases");
+        assert!(cases.len() >= 37, "a kind of packet left the table");
+        let mut wrong = Vec::new();
+        for case in cases {
             let mut e = Engine::new("W9XYZ", "EN61", 0);
-            for (i, heard) in case["heard"].as_array().unwrap().iter().enumerate() {
-                let line = heard[1].as_str().unwrap();
+            for heard in case["heard"].as_array().unwrap() {
+                let line = heard[2].as_str().unwrap();
                 let (pkt, kind) = if heard[0] == "rf" {
                     // Off the air: through the frame's own bytes, whose used-hop bit is the `*`.
                     let t = Tnc2::split(line.as_bytes()).unwrap();
@@ -82479,15 +82629,43 @@ mod tests {
                 } else {
                     (AprsPacket::from_tnc2(line.as_bytes()), AprsSource::Inet)
                 };
-                let at = 1000 + 2 * i as i64;
+                let at = now - heard[1].as_i64().unwrap();
                 let h = AprsHeard::from_packet(&pkt.unwrap(), at, kind, line.to_string());
                 e.push_aprs_heard(h);
             }
-            let got = serde_json::to_value(&e.aprs_stations(1100).stations[0]).unwrap();
-            for (field, want) in case["station"].as_object().unwrap() {
-                assert_eq!(got.get(field), Some(want), "{}: {field}", case["name"]);
+            let got = serde_json::to_value(e.aprs_stations(now).stations).unwrap();
+            let find = |call: &serde_json::Value| {
+                let all = got.as_array().unwrap();
+                all.iter().find(|s| &s["call"] == call)
+            };
+            for want in case["stations"].as_array().unwrap() {
+                let Some(st) = find(&want["call"]) else {
+                    wrong.push(format!("{}: no {}", case["name"], want["call"]));
+                    continue;
+                };
+                for (field, value) in want.as_object().unwrap() {
+                    let is = st.get(field).unwrap_or(&serde_json::Value::Null);
+                    if st.get(field).is_none() || !same(is, value) {
+                        let call = &want["call"];
+                        wrong.push(format!(
+                            "{}: {call} {field}: {is}, not {value}",
+                            case["name"]
+                        ));
+                    }
+                }
+            }
+            for call in case["gone"].as_array().into_iter().flatten() {
+                if find(call).is_some() {
+                    wrong.push(format!("{}: {call} is still there", case["name"]));
+                }
             }
         }
+        assert!(
+            wrong.is_empty(),
+            "{} wrong:\n{}",
+            wrong.len(),
+            wrong.join("\n")
+        );
     }
 
     #[test]

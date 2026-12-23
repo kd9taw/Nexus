@@ -12,7 +12,7 @@ import { t } from '../i18n'
 import { destinationPoint } from '../mapGeo'
 import { fmtDistanceKm, fmtSpeedMph, type Units } from '../units'
 import { aprsLabelOrder, isMoving, placeAprsLabels } from './aprsMap'
-import { packetWay, ringLeft, type MarkGroup, type PacketWay } from './aprsMapView'
+import { digiPlace, packetWay, relayOf, ringLeft, type MarkGroup, type Relay } from './aprsMapView'
 import type { Box, Mark } from './ownStationTag'
 import { GRID_LEVELS, gridCells, gridEdges, type Bounds } from './streetOverlay'
 
@@ -330,20 +330,51 @@ export function drawAprsStations(ctx: CanvasRenderingContext2D, o: StationPaint)
   ctx.restore()
 }
 
-/** The way a packet came, as the end of a line: " · via W0DIG-1". `named` words a digipeater's call. */
-export function wayWords(way: PacketWay | null, named: (call: string) => string = (call) => call): string {
+/** Two receptions this close together (seconds) are copies of one packet: the engine's own window. */
+const ONE_PACKET = 30
+export function agoWords(atUnix: number, nowSec: number): string {
+  const secs = Math.max(0, Math.round(nowSec - atUnix))
+  return secs < 60 ? t('map.hover.aprs.ageSecs', { secs }) : t('map.hover.aprs.ageMins', { mins: Math.round(secs / 60) })
+}
+/** Its age, where it is not the station's newest word: a way must not borrow the time of a later packet. */
+export const lateWords = (at: number, st: AprsStation, nowSec: number) => (at < st.lastHeardUnix - ONE_PACKET ? ` · ${agoWords(at, nowSec)}` : '')
+export function relayWords({ by, net }: Relay): string {
+  if (!by) return t('aprs.card.path.internet')
+  return net ? t('map.hover.aprs.relayedNet', { call: by }) : t('map.hover.aprs.relayed', { call: by })
+}
+
+/** The way a packet came, as the end of a line: " · via W0DIG-1". Empty where nothing is known, and for a station the
+ *  internet alone reports, which is said already. `named` words a digipeater's call. */
+export function wayWords(st: AprsStation, nowSec: number, named: (call: string) => string = (call) => call): string {
+  const way = packetWay(st)
   if (!way) return ''
-  if (way.digis.length) return t('map.hover.aprs.via', { path: way.digis.map(named).join(', ') })
-  // Of one the internet alone reports, that is said already.
-  if (!way.radio) return ''
-  return way.net ? ` · ${t('aprs.card.path.internet')}` : t('map.hover.aprs.direct')
+  if (way.how === 'heard')
+    return (way.digis.length ? t('map.hover.aprs.via', { path: way.digis.map(named).join(', ') }) : t('map.hover.aprs.direct')) + lateWords(way.at, st, nowSec)
+  if (way.how === 'relayed') return ` · ${relayWords(way.relay)}${lateWords(way.at, st, nowSec)}`
+  if (way.how === 'object') return ` · ${t('map.hover.aprs.placed', { call: way.by })}${way.relay ? ` · ${relayWords(way.relay)}` : ''}`
+  if (!way.rf) return ''
+  // Two receptions, each with its own age: this position is not the one the radio heard.
+  const relay = relayOf(way.rf)
+  return ` · ${t('map.hover.aprs.posInet', { when: agoWords(way.at, nowSec) })} · ${relay ? relayWords(relay) : t('map.hover.aprs.how.rf')} ${agoWords(way.rf.atUnix, nowSec)}`
+}
+
+/** How the station's newest word reached you, for the hover line, which gives its age beside it. */
+export function howWords(st: AprsStation): string {
+  if (st.sourceKind === 'inet') return t('map.hover.aprs.how.inet')
+  const relay = relayOf(st.rfLast)
+  if (st.rfLast && (relay || st.rfLast.atUnix < st.lastHeardUnix - ONE_PACKET)) {
+    if (!relay || (st.lastInetUnix ?? 0) >= st.lastHeardUnix - ONE_PACKET) return t('map.hover.aprs.how.inet')
+    return relayWords(relay)
+  }
+  return st.sourceKind === 'both' ? t('map.hover.aprs.how.both') : t('map.hover.aprs.how.rf')
 }
 
 /** THE WAY THE PICKED STATION'S PACKET CAME: from it, through the digipeaters that carried it, to the operator, and in
- *  words how far, which way and by whom. No line is joined across a digipeater whose place is not known: that leg is two
- *  dotted ends and a question mark, and the words name the call. One that only the internet reports, or that came to
- *  the radio from the internet, did not come from there by radio, so no line is drawn to it. Null where it is not on
- *  the map. The words are drawn last, by `draw`. */
+ *  words how far, which way and by whom. A line is drawn for one kind of reception only: the station's own frame, heard
+ *  by this radio, that gave the position shown (`packetWay`: `heard`). For every other (the internet's, one relayed
+ *  inside another station's frame, an object) there is no line, and the words say what it is. No line is joined across a
+ *  digipeater whose place is not known: that leg is two dotted ends and a question mark, and the words name the call.
+ *  Null where the station is not on the map. The words are drawn last, by `draw`. */
 function drawPath(
   ctx: CanvasRenderingContext2D,
   o: StationPaint,
@@ -355,15 +386,16 @@ function drawPath(
   const p = o.place(ll)
   if (!p || !me || !o.mePx) return null
   const way = packetWay(st)
-  const at = new Map(o.heard.map((a) => [a.call.toUpperCase(), a]))
+  // An object is a place somebody reported: no packet goes through it, whatever its name.
+  const at = new Map(o.heard.filter((a) => !a.objectBy).map((a) => [a.call.toUpperCase(), a]))
   const legs: Array<[Pt, Pt]> = []
   const asks: Mark[] = []
-  if (way?.radio && !way.net) {
+  if (way?.how === 'heard') {
     const stops = [
       p,
       ...way.digis.map((call) => {
         const a = at.get(call)
-        return a ? o.place({ lat: a.lat as number, lon: a.lon as number }) : null
+        return a ? o.place(digiPlace(a, way.at)) : null
       }),
       o.mePx,
     ]
@@ -408,9 +440,8 @@ function drawPath(
     ctx.setLineDash([])
   }
   const how =
-    st.sourceKind === 'inet'
-      ? ` · ${t('map.hover.aprs.how.inet')}`
-      : wayWords(way, (call) => (at.has(call) ? call : t('map.hover.aprs.unplaced', { call })))
+    wayWords(st, o.nowSec, (call) => (at.has(call) ? call : t('map.hover.aprs.unplaced', { call }))) ||
+    (st.sourceKind === 'inet' ? ` · ${t('map.hover.aprs.how.inet')}` : '')
   const words = `${fmtDistanceKm(haversineKm(me, ll), o.units)} · ${String(Math.round(bearingDeg(me, ll)) % 360).padStart(3, '0')}°${how}`
   ctx.font = `600 ${Math.round(10.5 * s)}px ${c.mono}`
   const w = ctx.measureText(words).width + 14 * s

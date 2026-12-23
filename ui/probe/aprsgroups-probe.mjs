@@ -74,12 +74,14 @@ const app = await startApp('aprsgroups', { stub: STUB, switches: ['--enable-unsa
 // the rest from the internet, in towns.
 const HOME = { lat: 42.5, lon: -89 }
 const rnd = (i, k) => { const v = Math.sin(i * 12.9898 + k * 78.233) * 43758.5453; return v - Math.floor(v) }
+/** Heard by the radio in the station's own frame, over this path. */
+const came = (path, atUnix = Math.floor(Date.now() / 1000) - 60) => { const r = { atUnix, how: 'heard', by: null, path }; return { posFrom: r, rfLast: r } }
 const st = (i, call, north, east, over = {}) => {
   const now = Math.floor(Date.now() / 1000)
   return { call, lat: HOME.lat + north / 111.2, lon: HOME.lon + east / 82, symbolTable: '/', symbolCode: ['>', '-', '#', '_', 'k', '['][i % 6], kind: 'position', text: '', speedKnots: null,
-    courseDeg: null, path: [], rfPath: [], raw: '', lastHeardUnix: now - 30 - (i % 40) * 45, lastRfUnix: now - 60, lastInetUnix: null, sourceKind: 'rf', packets: 2, firstHeardUnix: now - 3600 + i, wx: null, ...over }
+    courseDeg: null, path: [], ...came([], now - 30 - (i % 40) * 45), raw: '', lastHeardUnix: now - 30 - (i % 40) * 45, lastRfUnix: now - 30 - (i % 40) * 45, lastInetUnix: null, sourceKind: 'rf', packets: 2, firstHeardUnix: now - 3600 + i, wx: null, ...over }
 }
-const inet = { sourceKind: 'inet', lastRfUnix: null, lastInetUnix: 1, rfPath: null }
+const inet = { sourceKind: 'inet', lastRfUnix: null, lastInetUnix: 1, posFrom: { atUnix: 1, how: 'inet', by: null, path: [] }, rfLast: null }
 const call = (i, p = 'N') => `${p}${i % 10}X${String.fromCharCode(65 + (i % 26))}${String.fromCharCode(65 + (Math.floor(i / 26) % 26))}${i >= 676 ? '-7' : ''}`
 const TOWNS = [[14, 9], [-18, 22], [6, -31], [28, -12], [-30, -20], [-8, 41], [35, 30], [-41, 6]]
 const net = (n) => Array.from({ length: n }, (_, i) => {
@@ -244,7 +246,8 @@ try {
     }
     // A click on a station opens its card, with the way its packet came.
     const digi = st(0, 'W9DIG-1', 18, 12, { symbolCode: '#' })
-    await hear(p, [...net(60), digi, st(1, 'W9FAR-9', 36, 30, { symbolCode: '>', speedKnots: 30, courseDeg: 60, path: ['WIDE2-1', 'QAR', 'W9IGT'], rfPath: ['W9DIG-1*', 'WIDE2-1'] }), st(2, 'W9GAP-7', -34, 40, { rfPath: ['W9DIG-1*', 'W9XXX-3*'] })])
+    await hear(p, [...net(60), digi, st(1, 'W9FAR-9', 36, 30, { symbolCode: '>', speedKnots: 30, courseDeg: 60, path: ['WIDE2-1', 'QAR', 'W9IGT'], ...came(['W9DIG-1*', 'WIDE2-1']) }), st(2, 'W9GAP-7', -34, 40, came(['W9DIG-1*', 'W9XXX-3*'])),
+      st(3, 'W9OLD-9', 40, -20, { sourceKind: 'both', ...came([], Math.floor(Date.now() / 1000) - 3000), posFrom: { atUnix: Math.floor(Date.now() / 1000) - 60, how: 'inet', by: null, path: [] } }), st(4, 'W9PUT-1', 20, -40, came([])), st(5, '146.970 (W9PUT-1)', -20, -45, { symbolCode: 'r', objectBy: 'W9PUT-1', ...came([]) })])
     await button(p, 'Local')
     await sleep(400)
     const at = await p.evaluate(js(`const t = __map.texts.find((x) => x[0] === 'W9DIG-1'), w = wrap.getBoundingClientRect(), z = w.width / wrap.clientWidth
@@ -270,6 +273,16 @@ try {
     say(`a digipeater with no position: ${JSON.stringify(gap)}`)
     if (gap.filter((t) => t === '?').length !== 1 || !gap.some((t) => t.endsWith('via W9DIG-1, W9XXX-3 (position unknown)'))) red(`press: a digipeater with no position reads ${JSON.stringify(gap)}`)
     await shot(p, 'picked-gap')
+    // A position the internet gave, long after the radio heard the station; and an object: no line, and never "direct".
+    for (const [name, want] of [['W9OLD-9', / · position from APRS-IS \d+[sm] ago · heard on RF 50m ago$/], ['146.970 (W9PUT-1)', / · placed by W9PUT-1$/]]) {
+      await p.evaluate(`[...document.querySelectorAll('.aprs-table tbody tr')].find((r) => r.querySelector('.aprs-from').textContent === '${name}')?.click(); 1`)
+      await sleep(500)
+      const said = (await p.evaluate('__map.texts.map((t) => t[0])')).filter((t) => / · \d{3}° · /.test(t))
+      say(`${name}: ${JSON.stringify(said)}`)
+      if (said.length !== 1 || !want.test(said[0]) || /direct/.test(said[0])) red(`press: ${name} reads ${JSON.stringify(said)}`)
+      await shot(p, `picked-${name.replace(/\W+/g, '-')}`)
+      judgeStop(`with ${name} picked`, FLOOR, await state(p))
+    }
     await hear(p, spot(330))
     await button(p, 'Local')
     await sleep(400)

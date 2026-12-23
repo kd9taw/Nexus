@@ -261,7 +261,7 @@ describe('what the tag keeps off', () => {
   })
   it('a counted circle on the APRS map, and the path of the picked station', async () => {
     const net = [0, 1, 2, 3].map((i) => ({ ...aprs[0], call: `N9ET${i}`, sourceKind: 'inet' }))
-    await mount({ embedded: { aprs: true }, aprs: [...net, aprs[3], { ...aprs[1], path: [], rfPath: [] }] as never, selectedAprs: 'K9XY1', aprsNowSec: now, projection: 'aeqd', aprsLabels: true })
+    await mount({ embedded: { aprs: true }, aprs: [...net, aprs[3], { ...aprs[1], path: [], posFrom: { atUnix: aprs[1].lastHeardUnix, how: 'heard', by: null, path: [] }, rfLast: null }] as never, selectedAprs: 'K9XY1', aprsNowSec: now, projection: 'aeqd', aprsLabels: true })
     expect(lettered()).toContain('4')
     const [x, y] = ((o) => [o.a[1], o.a[2]] as number[])(ops.find((o) => o.k === 'fillText' && o.a[0] === '4')!)
     expect(told().marks.some((m) => Math.hypot(m.x - x, m.y - y) < 1 && m.r >= 12)).toBe(true)

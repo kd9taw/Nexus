@@ -3,12 +3,13 @@
 // aprsmap-probe.mjs serves probe/waterfalls-api.ts with this file appended in place of src/api.ts. A small local
 // net around the snapshot's grid (EN52): a car that has driven a few kilometres (its track), a fixed station, a
 // weather station, a digipeater and an internet-only station. Nothing here is a radio; nothing transmits.
+const heardAt = (atUnix: number) => ({ atUnix, how: 'heard', by: null, path: ['WIDE1-1'] })
 const aprsNow = () => Math.floor(Date.now() / 1000)
 function aprsStation(call: string, lat: number, lon: number, code: string, over: Record<string, unknown> = {}): any {
   const now = aprsNow()
   return {
     call, lat, lon, symbolTable: '/', symbolCode: code, kind: 'position', text: '', speedKnots: null, courseDeg: null,
-    path: ['WIDE1-1'], rfPath: ['WIDE1-1'], raw: '', lastHeardUnix: now - 40, lastRfUnix: now - 40, lastInetUnix: null, sourceKind: 'rf',
+    path: ['WIDE1-1'], posFrom: heardAt(now - 40), rfLast: heardAt(now - 40), raw: '', lastHeardUnix: now - 40, lastRfUnix: now - 40, lastInetUnix: null, sourceKind: 'rf',
     packets: 4, firstHeardUnix: now - 1800, wx: null, ...over,
   }
 }
@@ -30,7 +31,7 @@ export async function getAprsStations(): Promise<any> {
       aprsStation('W9FIX', 41.98, -87.9, '-'),
       aprsStation('W9WX', 42.02, -88.12, '_'),
       aprsStation('W9DIG-1', 42.2, -88.2, '#'),
-      aprsStation('N9NET', 41.9, -87.7, '-', { sourceKind: 'inet', lastRfUnix: null, lastInetUnix: now - 20 }),
+      aprsStation('N9NET', 41.9, -87.7, '-', { sourceKind: 'inet', lastRfUnix: null, lastInetUnix: now - 20, posFrom: { atUnix: now - 20, how: 'inet', by: null, path: [] }, rfLast: null }),
     ],
   }
 }

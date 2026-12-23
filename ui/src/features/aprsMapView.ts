@@ -1,7 +1,7 @@
 // THE APRS MAP'S GEOMETRY, with no canvas and no DOM, so each rule is unit-testable (aprsMapView.test.ts): how far the
 // opening view reaches, what a ring and the scale bar measure, which stations stand in one counted circle and where
 // that circle goes, and when a station has aged enough to be drawn again. features/aprsMapDraw.ts draws from these.
-import type { AprsStation } from '../api'
+import type { AprsReception, AprsStation } from '../api'
 import { ageFade } from '../aprsSymbols'
 import { haversineKm, type LatLon } from '../grid'
 import { makeProjection, type Projection } from '../mapGeo'
@@ -78,44 +78,59 @@ export function scaleBar(perKm: number, maxPx: number, units: Units): { px: numb
   return { px: n * perUnit, label: roundLabel(n, units) }
 }
 
-/** A name many digipeaters answer to (`WIDE1`, `SP2`, `RELAY`), and no one's callsign. */
-const ALIAS = /^([A-Z]+\d(-\d+)?|RELAY)$/
-/** The digipeaters that carried a packet, in order: a used hop is marked `*`, and every hop before the last marked one
- *  was used too. The hops after it never happened. One that signs puts its call before the alias it answered to, which
- *  is then no second hop; an alias with no call before it is a digipeater that did not sign. */
+/** A name many digipeaters answer to (`WIDE1`, `TRACE2`, `RELAY`, a state's `MO2`), and no one's callsign. Any other
+ *  name, `HILL1` say, is a digipeater of its own. */
+const ALIAS = /^(RELAY|WIDE|TRACE|(WIDE|TRACE|[A-Z]{2})[1-7](-[0-7])?)$/
+/** The digipeaters that carried a packet to this radio, in order: the hops marked `*`, and only those. One that signs
+ *  puts its call before the alias it answered to, which is then no second hop; an alias with no call before it is a
+ *  digipeater that did not sign. */
 export function usedDigis(path: readonly string[]): string[] {
-  const last = path.reduce((n, p, i) => (p.endsWith('*') ? i : n), -1)
-  const used = path.slice(0, last + 1).map((p) => p.replace(/\*$/, '').toUpperCase())
+  const used = path.filter((p) => p.endsWith('*')).map((p) => p.slice(0, -1).toUpperCase())
   return used.filter((p, i) => i === 0 || !ALIAS.test(p) || ALIAS.test(used[i - 1]))
 }
 
-export interface PacketWay {
-  /** The way of the last packet the radio heard; false: of the internet's, for a station it alone reports. */
-  radio: boolean
-  /** The internet carried it: on the radio, a gateway put it there, so it did not come from the station by radio. */
+/** Who put a packet on the radio when it was not its own station. */
+export interface Relay {
+  /** The station whose frame it came in; null where the packet does not say. */
+  by: string | null
+  /** From the internet. */
   net: boolean
-  /** The digipeaters that carried it, in order. */
-  digis: string[]
-  /** The hops as the packet has them, without the internet's own bookkeeping (from the `q` token on). */
-  hops: string[]
 }
-/** THE WAY A STATION'S PACKET CAME. For one the radio heard it is that packet's, never the internet copy's. Null where
- *  the engine does not say (an older one). */
+/** What is known of the way to the operator. Only `heard` has one: the station's own frame, decoded by this radio, and
+ *  the one that gave the position shown (or, with no position, its last). Nothing else may be drawn or called direct. */
+export type PacketWay =
+  | { how: 'heard'; digis: string[]; hops: string[]; at: number }
+  | { how: 'relayed'; relay: Relay; at: number }
+  /** The position is the internet's. `rf`: what the radio last heard of the station, which was not this position. */
+  | { how: 'inet'; at: number; rf: AprsReception | null }
+  /** No station: a place `by` reported. */
+  | { how: 'object'; by: string; relay: Relay | null }
+
+export const relayOf = (r: AprsReception | null | undefined): Relay | null =>
+  r?.how === 'relayed' || r?.how === 'relayedInet' ? { by: r.by, net: r.how === 'relayedInet' } : null
+
+/** THE WAY A STATION'S PACKET CAME, read off one reception; the engine says which one gave the position. Null where it
+ *  does not say (an older one). */
 export function packetWay(s: AprsStation): PacketWay | null {
-  const radio = s.sourceKind !== 'inet'
-  const path = radio ? s.rfPath : s.path
-  if (!path) return null
-  const q = path.findIndex((p) => /^qA[A-Z]$/i.test(p))
-  const hops = q < 0 ? path : path.slice(0, q)
-  const net = hops.some((p) => /^TCP(IP|XX)\*?$/i.test(p))
-  return { radio, net, digis: net ? [] : usedDigis(hops), hops }
+  if (s.objectBy) return { how: 'object', by: s.objectBy, relay: relayOf(s.posFrom) }
+  if (s.rfLast === undefined) return null
+  const r = s.lat != null ? s.posFrom : s.rfLast
+  if (!r) return s.rfLast ? null : { how: 'inet', at: s.lastInetUnix ?? s.lastHeardUnix, rf: null }
+  if (r.how === 'heard') return { how: 'heard', digis: usedDigis(r.path), hops: r.path, at: r.atUnix }
+  const relay = relayOf(r)
+  return relay ? { how: 'relayed', relay, at: r.atUnix } : { how: 'inet', at: r.atUnix, rf: s.rfLast }
+}
+
+/** Where a digipeater stood when it carried a packet at `when`: one that has moved since is not where its mark is. */
+export function digiPlace(digi: AprsStation, when: number): LatLon {
+  return digi.track?.find((p) => p.atUnix >= when) ?? { lat: digi.lat as number, lon: digi.lon as number }
 }
 
 const base = (call: string) => call.trim().toUpperCase().split('-')[0]
 /** Whether a station may stand in a counted circle: only one the internet alone reports, and never the picked one or
  *  one of the operator's own. */
 export function mayGroup(s: AprsStation, selected: string | null, myCall: string): boolean {
-  return s.sourceKind === 'inet' && s.call.toUpperCase() !== selected?.toUpperCase() && (!myCall.trim() || base(s.call) !== base(myCall))
+  return s.sourceKind === 'inet' && s.call.toUpperCase() !== selected?.toUpperCase() && (!myCall.trim() || base(s.objectBy ?? s.call) !== base(myCall))
 }
 
 export interface GroupMark extends Mark {

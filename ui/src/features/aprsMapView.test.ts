@@ -74,8 +74,9 @@ describe('rings and scale', () => {
 })
 
 describe('usedDigis', () => {
-  it('names the hops that happened: up to the last one marked', () => {
-    expect(usedDigis(['W0A-1', 'W0B*', 'WIDE2-1'])).toEqual(['W0A-1', 'W0B'])
+  it('names the hops that are marked, and no other', () => {
+    expect(usedDigis(['W0A-1*', 'W0B*', 'WIDE2-1'])).toEqual(['W0A-1', 'W0B'])
+    expect(usedDigis(['W0A-1', 'W0B*', 'WIDE2-1'])).toEqual(['W0B'])
     expect(usedDigis(['WIDE1-1', 'WIDE2-1'])).toEqual([])
   })
   it('leaves out the alias a named digipeater answered to, and keeps one that nobody signed', () => {
@@ -83,6 +84,8 @@ describe('usedDigis', () => {
     expect(usedDigis(['WIDE1*', 'WIDE2-1'])).toEqual(['WIDE1'])
     expect(usedDigis(['W0A*', 'WIDE1*', 'WIDE2*'])).toEqual(['W0A', 'WIDE2'])
     expect(usedDigis(['W0A*', 'HILL*'])).toEqual(['W0A', 'HILL'])
+    expect(usedDigis(['W0A*', 'HILL1*'])).toEqual(['W0A', 'HILL1'])
+    expect(usedDigis(['W0A*', 'MO2*'])).toEqual(['W0A'])
   })
 })
 

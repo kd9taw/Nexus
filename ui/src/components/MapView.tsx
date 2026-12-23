@@ -77,7 +77,6 @@ import {
   canPart,
   groupMarks,
   mayGroup,
-  packetWay,
   pxPerKm,
   ringsFor,
   scaleBar,
@@ -85,7 +84,7 @@ import {
   zoomForReach,
   type MarkGroup,
 } from '../features/aprsMapView'
-import { arrowOf, drawAprsStations, drawGridSquares, drawRingNames, stationR, stationRim, wayWords, type PlacedStation } from '../features/aprsMapDraw'
+import { arrowOf, drawAprsStations, drawGridSquares, drawRingNames, howWords, agoWords, stationR, stationRim, wayWords, type PlacedStation } from '../features/aprsMapDraw'
 import { AprsGroupButtons, AprsGroupList, AprsMapKey, StreetOffer } from './AprsMapParts'
 import { SAT_ICON_RECTS, SAT_ICON_TILT_DEG } from '../features/satIcon'
 import { surfaceGet, surfaceHasOwn, surfaceSet } from '../features/windowScope'
@@ -1631,7 +1630,9 @@ export function MapView({
   }, [embedded?.aprs, layers.aprs.visible, aprs, selectedAprs, myQth, myCall, kind, me, focusLL, view, streetView, size, markerScale, aprsSymbolsOn]) // eslint-disable-line react-hooks/exhaustive-deps
   // The ages are read on a quarter-minute, so a busy net is painted at most that often for them.
   const aprsNow = Math.floor((aprsNowSec ?? Date.now() / 1000) / 15) * 15
-  const aprsAges = layers.aprs.visible && aprs ? aprsAgeKey(aprs, aprsNow, aprsFadeAfterMin, aprsTtlMin) : ''
+  // The picked station's words hold ages too: painted again when they change.
+  const aprsPicked = selectedAprs ? aprs?.find((a) => a.call.toUpperCase() === selectedAprs.toUpperCase()) : undefined
+  const aprsAges = layers.aprs.visible && aprs ? aprsAgeKey(aprs, aprsNow, aprsFadeAfterMin, aprsTtlMin) + (aprsPicked ? wayWords(aprsPicked, aprsNow) : '') : ''
   const aprsRings = useMemo(
     () => (embedded?.aprs && myQth && aprsMarks.perKm > 0 ? ringsFor(aprsMarks.perKm, 62 * markerScale, Math.hypot(size.w, size.h), units) : []),
     [embedded?.aprs, myQth, aprsMarks.perKm, markerScale, size, units],
@@ -3989,24 +3990,17 @@ export function MapView({
     if (hit.kind === 'aprs') {
       const a = aprs?.find((x) => x.call === hit.name)
       if (!a) return hit.name
-      const age = Math.max(0, Math.round((aprsNowSec ?? Date.now() / 1000) - a.lastHeardUnix))
-      const when =
-        age < 60
-          ? t('map.hover.aprs.ageSecs', { secs: age })
-          : t('map.hover.aprs.ageMins', { mins: Math.round(age / 60) })
-      const via = wayWords(packetWay(a))
+      const nowSec = aprsNowSec ?? Date.now() / 1000
+      const when = agoWords(a.lastHeardUnix, nowSec)
       const moving =
         a.speedKnots != null && a.speedKnots > 1
           ? ` · ${Math.round(a.speedKnots)} kn${a.courseDeg != null ? ` @ ${Math.round(a.courseDeg)}°` : ''}`
           : ''
       // Say how it reached us before saying anything else about it — "heard" and "reported" are
       // different claims, and the tooltip should not blur them.
-      const how =
-        a.sourceKind === 'inet'
-          ? t('map.hover.aprs.how.inet')
-          : a.sourceKind === 'both'
-            ? t('map.hover.aprs.how.both')
-            : t('map.hover.aprs.how.rf')
+      const how = howWords(a)
+      const way = wayWords(a, nowSec)
+      const via = way === ` · ${how}` ? '' : way
       const sym = resolveSymbol(a.symbolTable, a.symbolCode)
       const what = sym.known ? ` · ${sym.label}${sym.overlay ? ` (${sym.overlay})` : ''}` : ''
       return t('map.hover.aprs', {

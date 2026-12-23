@@ -14,7 +14,7 @@ import {
   sourceLines,
   wxRows,
 } from './AprsStationCard'
-import { openQrzPage, type AprsStation } from '../api'
+import { openQrzPage, type AprsReception, type AprsStation } from '../api'
 
 vi.mock('../api', () => ({ openQrzPage: vi.fn(async () => {}) }))
 
@@ -71,26 +71,52 @@ describe('pure helpers', () => {
     expect(ageText(NOW + 10, NOW)).toBe('0 s') // clock skew must not read as negative
   })
 
-  it('says the way the last radio packet came, not the internet copy of it', () => {
-    const says = (over: Partial<AprsStation>) => pathSummary(stn(over))
-    expect(says({ rfPath: [] })).toMatch(/^direct/)
+  const heard = (path: string[], ago = 0): AprsReception => ({ atUnix: NOW - ago, how: 'heard', by: null, path })
+  const says = (over: Partial<AprsStation>) => pathSummary(stn({ lastHeardUnix: NOW, ...over }), NOW)
+
+  it('says the way the packet that gave the position came', () => {
+    const by = (path: string[], ago = 0) => says({ posFrom: heard(path, ago), rfLast: heard([]) })
+    expect(by([])).toBe('direct — no digipeaters in the path')
     // Requested but unused hops are still direct — the `*` is what marks a hop that repeated it.
-    expect(says({ rfPath: ['WIDE1-1', 'WIDE2-1'] })).toBe('direct — requested WIDE1-1, WIDE2-1, none used')
-    expect(says({ rfPath: ['W9XYZ-1*', 'WIDE2-1'] })).toBe('digipeated via W9XYZ-1')
-    expect(says({ sourceKind: 'both', path: ['TCPIP*', 'QAC', 'T2TEST'], rfPath: ['W9XYZ-1*'] })).toBe('digipeated via W9XYZ-1')
-    expect(says({ rfPath: ['TCPIP', 'W9GAT*'] })).toBe('relayed from the internet')
+    expect(by(['WIDE1-1', 'WIDE2-1'])).toBe('direct — requested WIDE1-1, WIDE2-1, none used')
+    expect(by(['W9XYZ-1*', 'WIDE2-1'])).toBe('digipeated via W9XYZ-1')
+    // Not with the time of a later packet.
+    expect(by([], 3000)).toBe('direct — no digipeaters in the path · 50m ago')
   })
 
-  it('for a station only the internet reports, says how it reached the internet', () => {
-    const says = (path: string[]) => pathSummary(stn({ sourceKind: 'inet', lastRfUnix: null, path, rfPath: null }))
-    // From the `q` token on it is the internet's own bookkeeping, no digipeater.
-    expect(says(['W9XYZ-1*', 'WIDE2-1', 'QAR', 'W9IGT'])).toBe('digipeated via W9XYZ-1')
-    expect(says(['WIDE1-1', 'QAR', 'W9IGT'])).toBe('direct — requested WIDE1-1, none used')
-    expect(says(['TCPIP*', 'QAC', 'T2TEST'])).toBe('relayed from the internet')
+  it('never says direct of a position the radio did not hear from the station itself', () => {
+    const r = (how: AprsReception['how'], by: string | null = null): AprsReception => ({ atUnix: NOW - 10, how, by, path: [] })
+    expect(says({ posFrom: r('inet'), rfLast: heard([], 3000) })).toBe('position from APRS-IS 10s ago · heard on RF 50m ago')
+    expect(says({ posFrom: r('relayed', 'W9GAT'), rfLast: r('relayed', 'W9GAT') })).toBe('relayed by W9GAT')
+    expect(says({ posFrom: r('relayedInet', 'W9GAT'), rfLast: r('relayedInet', 'W9GAT') })).toBe('relayed from the internet by W9GAT')
+    expect(says({ posFrom: r('relayedInet'), rfLast: r('relayedInet') })).toBe('relayed from the internet')
+    expect(says({ objectBy: 'W9PUT', posFrom: heard([]), rfLast: heard([]) })).toBe('placed by W9PUT')
+  })
+
+  it('without a position, says the way of the last packet the radio heard', () => {
+    expect(says({ lat: null, lon: null, posFrom: null, rfLast: heard(['W9XYZ-1*']) })).toBe('digipeated via W9XYZ-1')
+    expect(says({ lat: null, lon: null, posFrom: null, rfLast: heard([]) })).toMatch(/^direct/)
+  })
+
+  it('for a station only the internet reports, shows the path as it came and calls nothing direct', () => {
+    const inet: AprsReception = { atUnix: NOW, how: 'inet', by: null, path: [] }
+    for (const place of [{ posFrom: inet }, { lat: null, lon: null, posFrom: null }]) {
+      const path = (p: string[]) => says({ sourceKind: 'inet', lastRfUnix: null, lastInetUnix: NOW, rfLast: null, ...place, path: p })
+      expect(path(['WIDE1-1', 'QAR', 'W9IGT'])).toBe('reported by APRS-IS · WIDE1-1, QAR, W9IGT')
+      expect(path([])).toBe('reported by APRS-IS')
+    }
+  })
+
+  it('names who relayed or placed it, where the receiver did not decode the station itself', () => {
+    const relayed: AprsReception = { atUnix: NOW - 10, how: 'relayed', by: 'W9GAT', path: [] }
+    const line = (over: Partial<AprsStation>) => sourceLines(stn({ lastRfUnix: NOW - 10, lastInetUnix: null, ...over }), NOW)
+    expect(line({ rfLast: relayed })).toEqual([{ label: 'Relayed on RF', detail: 'relayed by W9GAT · 10s ago' }])
+    expect(line({ objectBy: 'W9PUT', rfLast: heard([], 10) })).toEqual([{ label: 'Heard on RF', detail: 'placed by W9PUT · 10s ago' }])
+    expect(line({ rfLast: heard([], 10) })[0].detail).toBe('your receiver decoded this station 10 s ago')
   })
 
   it('from a Nexus that does not say which way its last radio packet came, shows the path and claims nothing', () => {
-    expect(pathSummary(stn({ path: ['W9XYZ-1', 'WIDE2-1'], rfPath: undefined }))).toBe('W9XYZ-1, WIDE2-1')
+    expect(says({ path: ['W9XYZ-1', 'WIDE2-1'] })).toBe('W9XYZ-1, WIDE2-1')
   })
 
   it('omits weather rows the station has no sensor for', () => {

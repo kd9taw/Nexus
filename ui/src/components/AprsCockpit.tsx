@@ -60,6 +60,8 @@ import {
   type AprsMapPrefs,
   type AprsTypeFilter,
 } from '../features/aprsMap'
+import { relayWords } from '../features/aprsMapDraw'
+import { relayOf } from '../features/aprsMapView'
 import { packFor, useStreetMaps } from '../features/streetMaps'
 import { MapPicker, FLAT_MAP_CHOICES } from './MapPicker'
 import { StreetDownloadSheet } from './StreetDownloadSheet'
@@ -342,6 +344,8 @@ function sameRoster(a: AprsStationsView, b: AprsStationsView): boolean {
     if (
       x.call !== y.call ||
       x.lastHeardUnix !== y.lastHeardUnix ||
+      // Any packet at all: one in the same second can still change the way it came.
+      x.packets !== y.packets ||
       x.lat !== y.lat ||
       x.lon !== y.lon ||
       x.sourceKind !== y.sourceKind ||
@@ -1809,7 +1813,7 @@ export function AprsCockpit({
                 <td className="aprs-from">{st.call}</td>
                 <td
                   className={`aprs-src aprs-src-${st.sourceKind}`}
-                  title={SOURCE_TITLE[st.sourceKind]}
+                  title={relayOf(st.rfLast) ? relayWords(relayOf(st.rfLast)!) : SOURCE_TITLE[st.sourceKind]}
                 >
                   {SOURCE_LABEL[st.sourceKind]}
                 </td>

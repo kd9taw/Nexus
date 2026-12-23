@@ -146,10 +146,18 @@ Each station draws as its **own APRS symbol** — the shape says what the statio
 *is* (car, weather station, digipeater, balloon, boat…), colour-coded by family,
 and any overlay character rides on top unrotated. The **ring around the symbol**
 says how it reached you: solid for your radio, doubled for radio and internet,
-dashed and dimmed for internet only. The ring empties as the time since the
+dashed and dimmed for internet only. A station your radio received only inside
+another station's packet has the solid ring too; its words say *"relayed by"* and
+that station's call. The ring empties as the time since the
 station was last heard runs out. An arrow marks a station that is moving, longer
 for a faster one. The key under the map shows each of these. Zoomed far out,
 symbols become plain dots.
+
+**Objects.** A station can put something else on the map: a repeater, an event, a
+storm. That object has its own mark and its own row, named with its sender in
+brackets, `146.970 (W0ABC-3)`, and the words *"placed by W0ABC-3"*. The sender
+stays where it is. When the sender takes the object off the map, it goes from
+yours.
 
 With **Labels** on, every station with room for it is named, those your radio
 heard first, and a moving one your radio heard has its speed beside its call.
@@ -179,8 +187,11 @@ reported it 20 s ago"*), never collapsed into one "last heard"; position with it
 Maidenhead square; **From you** — distance, a 16-point compass point and the
 bearing in degrees; motion (speed, course, and altitude if the comment carries an
 `/A=` token); the comment; the **path**, read as *"direct — no digipeaters in the
-path"*, *"digipeated via W0ABC-3"* or *"relayed from the internet"*, always for
-the last packet your own radio heard when it heard one; the packet count and how long
+path"* or *"digipeated via W0ABC-3"* when your own radio heard that position from
+the station itself, and otherwise as what it was: *"reported by APRS-IS"*,
+*"relayed by W0ABC-3"*, *"relayed from the internet by W0ABC-3"*, or *"position
+from APRS-IS 1m ago · heard on RF 50m ago"* when the position and your radio's
+last word of the station are two different packets; the packet count and how long
 this station has been in the roster; **decoded weather** for a weather station —
 temperature, wind and gust, humidity, pressure, rain in the last hour and 24 h,
 with any sensor the station does not carry simply omitted rather than shown as a
@@ -277,15 +288,16 @@ is in it. The tail is the station's own comment text, printed as it arrived.*
    station card.
 3. Work the card: how it reached you and how long ago, where it is and how far
    from you, whether it came in direct or through digipeaters, what it said, and
-   the weather if it is a weather station. The map draws the way its packet came:
-   a line from the station through the digipeaters that carried it to you, with
-   the distance and bearing: solid when it came direct, dashed when it was
-   digipeated. It is always the last packet your radio heard, not the internet's
-   copy. Where the position of a digipeater is not known the line stops at two
+   the weather if it is a weather station. The map gives the distance and bearing
+   and, when your radio heard that very position from the station itself, draws
+   the way it came: a solid line when it came direct, a dashed one through the
+   digipeaters that carried it. An age after the words, *"direct · 50m ago"*,
+   means the station has been heard since, but not with a new position from your
+   radio. Where the position of a digipeater is not known the line stops at two
    short dotted ends with a question mark, and the words say *"position unknown"*
-   beside its call. A station that only the internet reported has no line, and
-   neither has one a gateway put on the radio, which the words call *"relayed
-   from the internet"*.
+   beside its call. Everything else has no line: a position from the internet, one
+   that another station or a gateway relayed, and an object. A digipeater that
+   leaves no mark in the packet cannot be shown.
 4. Open **Raw packet** when you want the TNC2 line itself — the path markers and
    the information field exactly as they arrived.
 5. A station with no position is a normal thing to have in the list: message and

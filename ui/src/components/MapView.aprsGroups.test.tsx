@@ -256,22 +256,43 @@ describe('a picked station', () => {
   const pick = (over: Partial<AprsStation>, more: Partial<ComponentProps<typeof MapView>> = {}) =>
     mount({ aprs: [...LOCAL, DIGI, at('W0SEL', 25, 25, over)], selectedAprs: 'W0SEL', ...more })
 
-  // The packets themselves, through the engine: engine.rs holds it to the same table.
-  const table = ways_.cases as unknown as Array<{ name: string; station: Partial<AprsStation>; words: string }>
+  // Every kind of packet, as the engine hands it on: engine.rs holds it to the same table.
+  const table = ways_.cases as unknown as Array<{ name: string; stations: AprsStation[]; pick: string; words: string | null; line: string }>
+  it('knows every kind of packet the table was written for', () => expect(table.length).toBeGreaterThanOrEqual(37))
   for (const c of table)
-    it(`says the way its packet came: ${c.name}`, async () => {
-      await pick(c.station)
-      expect(said().replace(/^.*?° · /, '')).toBe(c.words)
+    it(`says and draws the way its packet came: ${c.name}`, async () => {
+      const heard = c.stations.map((a) => ({ ...at(a.call, 0, 0), ...a, lastRfUnix: a.rfLast?.atUnix ?? null, lastInetUnix: a.sourceKind === 'rf' ? null : a.lastHeardUnix }))
+      const { container } = await mount({ aprs: [...LOCAL, ...(heard.some((a) => a.call === 'W0DIG-1') ? [] : [DIGI]), ...heard], selectedAprs: c.pick, aprsNowSec: ways_.now })
+      expect(said().replace(/^.*?° · /, '')).toBe(c.words ?? '')
+      const kind = (l: { dash: number[] }) => (l.dash.length === 0 ? 'solid' : l.dash[0] > 4 ? 'dashed' : 'broken')
+      const drawn = ways().map(kind)
+      expect(drawn.includes('broken') ? 'broken' : (drawn[0] ?? 'none')).toBe(c.line)
+      // Whatever is drawn starts at the station picked and touches no object's place.
+      for (const a of heard.filter((x) => x.objectBy)) {
+        const [x, y] = place(container, (a.lat! - HOME.lat) * 111.2, (a.lon! - HOME.lon) * 111.2 * Math.cos((HOME.lat * Math.PI) / 180))
+        for (const l of ways()) for (const p of l.pts) expect(near(p, [x, y], 12)).toBe(false)
+      }
     })
+  /** A position the radio heard in the station's own frame, over this path. */
+  const came = (path: string[], ago = 30): Partial<AprsStation> => {
+    const r = { atUnix: NOW - ago, how: 'heard' as const, by: null, path }
+    return { posFrom: r, rfLast: r }
+  }
+  it('through a digipeater that has moved since: by the place it had', async () => {
+    const mobile = at('W0DIG-1', 15, 15, { track: [{ ...at('', 5, 20), atUnix: NOW - 100 }, { ...at('', 15, 15), atUnix: NOW - 30 }].map(({ lat, lon, atUnix }) => ({ lat: lat!, lon: lon!, atUnix })) })
+    const { container } = await mount({ aprs: [...LOCAL, mobile, at('W0SEL', 25, 25, came(['W0DIG-1*'], 200))], selectedAprs: 'W0SEL' })
+    const line = ways().find((l) => near(l.pts[0], place(container, 25, 25), 6))!
+    expect(near(line.pts[1], place(container, 5, 20), 6)).toBe(true)
+  })
 
   it('direct: one solid line to you', async () => {
-    const { container } = await pick({ rfPath: ['WIDE1-1'] })
+    const { container } = await pick(came(['WIDE1-1']))
     expect(ways().map((l) => [l.dash.length, l.pts.length])).toEqual([[0, 2]])
     expect(near(ways()[0].pts[0], place(container, 25, 25), 6)).toBe(true)
     expect(near(ways()[0].pts[1], OP)).toBe(true)
   })
   it('carried on: a dashed line through the digipeater', async () => {
-    const { container } = await pick({ rfPath: ['W0DIG-1*', 'WIDE2-1'] })
+    const { container } = await pick(came(['W0DIG-1*', 'WIDE2-1']))
     expect(ways()).toHaveLength(1)
     expect(ways()[0].dash.length).toBe(2)
     expect(ways()[0].pts).toHaveLength(3)
@@ -279,7 +300,7 @@ describe('a picked station', () => {
     expect(near(ways()[0].pts[2], OP)).toBe(true)
   })
   it('is never joined across a digipeater whose place is unknown', async () => {
-    const { container } = await pick({ rfPath: ['W0DIG-1*', 'W0XXX-3*'] })
+    const { container } = await pick(came(['W0DIG-1*', 'W0XXX-3*']))
     const digi = place(container, 15, 15)
     const full = Math.hypot(digi[0] - OP[0], digi[1] - OP[1])
     // The leg that is known is drawn; from the digipeater on there are two short dotted ends and a question mark.
@@ -290,32 +311,30 @@ describe('a picked station', () => {
     expect(texts.filter((x) => x.text === '?')).toHaveLength(1)
   })
   it('a digipeater the filter hides is still where it is', async () => {
-    const all = [...LOCAL, DIGI, at('W0SEL', 25, 25, { rfPath: ['W0DIG-1*'] })]
+    const all = [...LOCAL, DIGI, at('W0SEL', 25, 25, came(['W0DIG-1*']))]
     await mount({ aprs: all.filter((a) => a !== DIGI), aprsRoster: all, selectedAprs: 'W0SEL' })
     expect(said()).toMatch(/ · via W0DIG-1$/)
     expect(ways()[0].pts).toHaveLength(3)
   })
-  it('put on the radio from the internet, or only on the internet: no line at all', async () => {
-    await pick({ rfPath: ['TCPIP', 'W0GAT*'] })
-    expect(ways()).toEqual([])
-    cleanup()
-    await pick({ sourceKind: 'inet', lastRfUnix: null, path: ['W0DIG-1*', 'QAR', 'W0IGT'], rfPath: null })
-    expect(said()).toMatch(/ · reported by APRS-IS$/)
-    expect(ways()).toEqual([])
-  })
   it('from a Nexus that does not say which way its last radio packet came: no line and no claim', async () => {
-    await pick({ path: ['W0DIG-1', 'WIDE2-1'], rfPath: undefined })
+    await pick({ path: ['W0DIG-1', 'WIDE2-1'] })
     expect(said()).toMatch(/ mi · \d{3}°$/)
     expect(ways()).toEqual([])
   })
-  it('the hover says the same way', async () => {
-    const { container } = await pick({ sourceKind: 'both', path: ['WIDE1-1', 'QAR', 'W0IGT'], rfPath: ['W0DIG-1*', 'WIDE1*', 'WIDE2-1'] }, { selectedAprs: null })
+  const inetPos = { atUnix: NOW - 30, how: 'inet' as const, by: null, path: [] }
+  for (const [name, over, says] of [
+    ['a digipeated packet, its internet copy after it', { sourceKind: 'both', lastInetUnix: NOW - 28, ...came(['W0DIG-1*', 'WIDE1*', 'WIDE2-1']) }, /heard on RF \+ APRS-IS \d+s ago · via W0DIG-1$/],
+    ['a position from the internet, the radio long ago', { sourceKind: 'both', lastInetUnix: NOW - 30, ...came([], 3000), posFrom: inetPos }, /· reported by APRS-IS \d+s ago · position from APRS-IS \d+s ago · heard on RF 50m ago$/],
+    ['one inside another station’s frame', { posFrom: { ...inetPos, how: 'relayed', by: 'W0GAT' }, rfLast: { ...inetPos, how: 'relayed', by: 'W0GAT' } }, /· relayed by W0GAT \d+s ago$/],
+    ['an object', { objectBy: 'W0PUT', ...came([]) }, /· heard on RF \d+s ago · placed by W0PUT$/],
+  ] as Array<[string, Partial<AprsStation>, RegExp]>) it(`the hover says the same way: ${name}`, async () => {
+    const { container } = await pick(over, { selectedAprs: null })
     const c = container.querySelector('.map-canvas-wrap > canvas:not([aria-hidden])')!
     vi.spyOn(c, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, width: W, height: H, right: W, bottom: H, x: 0, y: 0, toJSON() {} })
     const [x, y] = place(container, 25, 25)
     fireEvent.pointerMove(c, { clientX: x, clientY: y })
     await settle()
-    expect(container.querySelector('.map-hover')!.textContent).toMatch(/ago · via W0DIG-1$/)
+    expect(container.querySelector('.map-hover')!.textContent).toMatch(says)
   })
 })
 
