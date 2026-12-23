@@ -16956,7 +16956,7 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   color: var(--text);
   border: 1px solid var(--border);
 }
-/* Help text, always in full under its setting: 12 px, with room between lines (1.35, above the
+/* Help text, in full under its setting while it is shown: 12 px, with room between lines (1.35, above the
    browser's own ~1.2; 1.45 made APRS scroll further at 1366 than one section per row did). */
 .settings-panel .settings-hint {
   font-size: calc(12px * var(--text-scale));
@@ -17313,8 +17313,15 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
 }
 .settings-field[data-help] > .settings-help-btn {
   position: absolute;
-  top: 0;
+  /* Centred on the line of words, 16px high, that names the setting… */
+  top: calc(8px * var(--text-scale) - 12px);
   right: 0;
+}
+/* …or on the row that holds the name and its switch. */
+.settings-field[data-help]:has(> .settings-field-in > .settings-toggle:first-child) > .settings-help-btn,
+.settings-field[data-help]:has(> .settings-inline-label:first-child) > .settings-help-btn,
+.settings-field[data-help]:has(> .settings-toggle:first-child) > .settings-help-btn {
+  top: calc(var(--touch) / 2 - 12px);
 }
 .settings-help-btn {
   display: inline-flex;
@@ -17357,6 +17364,10 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
+/* Settings that follow each other with no gap of their own were kept apart by the help between them. */
+:is(.settings-featgroup, .settings-section, .settings-cardrun, details.settings-field) > .settings-field[data-help] + :is(.settings-field, .settings-grid) {
+  margin-top: var(--space-2);
+}
 /* A help that belongs to no one setting: its "?" on a line of its own, with words. */
 .settings-help-line {
   display: block;
@@ -17367,12 +17378,31 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   outline: 2px solid var(--accent);
   outline-offset: 3px;
 }
-.settings-help-always {
+.settings-panel .settings-help-always {
   flex: 0 0 auto;
-  margin-left: var(--space-2);
+  margin: 0 var(--space-2);
   min-height: 0;
+  white-space: nowrap;
   font-size: calc(12px * var(--text-scale));
   color: var(--text-dim);
+}
+
+/* With the switch in it the header is full at 1366: its subtitle gives way first, and no button's words wrap. */
+.settings-panel > .panel-header > .settings-sub {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The smallest windows: a second row, so the switch and the buttons are all in reach. */
+[data-viewport='xs'] .settings-panel > .panel-header {
+  flex-wrap: wrap;
+  row-gap: var(--space-2);
+}
+.settings-panel > .panel-header > .settings-update-btn {
+  flex: 0 0 auto;
+  white-space: nowrap;
 }
 
 /* ---- Settings ▸ Services: one line per service (ServiceLine.tsx) ----
