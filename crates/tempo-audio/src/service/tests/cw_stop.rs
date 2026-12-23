@@ -200,6 +200,42 @@ fn an_ft710_and_an_ftx1_stop_gets_yaesus_own_playback_stop_and_no_other_radio_do
     }
 }
 
+/// ⛔ A PRESS MADE AFTER STOP TX KEYS, though both came inside one pass of the loop: Stop, TX on and
+/// PTT while the radio still answers the pass's own CW stop. The look at Stop TX right before the
+/// key measures from where the loop takes the press.
+#[cfg(feature = "serial")]
+#[test]
+fn a_press_after_a_stop_in_the_same_pass_keys() {
+    let port = "fake-press-after-stop";
+    crate::control_line::fake_ports::install(port);
+    let engine = cw_engine(3073, "cat", |_| {});
+    let hand = Arc::clone(&engine);
+    let pressed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let once = Arc::clone(&pressed);
+    let (addr, _log) = logging_rigctld(move |l| {
+        if l == "\\stop_morse" && !once.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            let mut e = hand.lock().unwrap();
+            e.halt_tx();
+            e.set_tx_enabled(true);
+            e.set_ptt(true);
+        }
+        None
+    });
+    let ptt = crate::rig::PttMode::Serial {
+        port: port.into(),
+        line: crate::rig::SerialLine::Rts,
+    };
+    let mut rig = Rig::with_control(Some(addr), ptt);
+    let mut backend = MockBackend::new();
+    let mut state = loop_state_for(&engine);
+    step(&mut state, &engine, &mut backend, &mut rig, 100.0);
+    engine.lock().unwrap().halt_tx();
+    step(&mut state, &engine, &mut backend, &mut rig, 140.0);
+    assert!(pressed.load(std::sync::atomic::Ordering::SeqCst), "premise");
+    let asked = crate::control_line::fake_ports::asked(port);
+    assert!(asked.iter().any(|a| a.rts), "the new press keys: {asked:?}");
+}
+
 /// ⭐ STOP TX ON AN FT-710 OR AN FTX-1 UNKEYS WITHIN THE PTT DEADLINE, BEHIND THE PLAYBACK STOPS.
 /// Every halt arms the CW abort, in any mode, so every Stop TX on these two radios sends the
 /// `KY` playback stops in the same tick, before the over's `T 0`. Hamlib's rigctld answers a

@@ -1102,6 +1102,22 @@ pub fn no_answer_in_time(e: &std::io::Error) -> bool {
         .is_some_and(|inner| inner.is::<NoAnswerInTime>())
 }
 
+/// The refusal of a key Stop TX or TX Off overtook, on every road.
+pub(crate) const STOPPED: &str = "not keying: Stop TX was pressed";
+
+/// The error of a key Stop TX or TX Off overtook ([`Rig::set_stop_tx`]): refused before any line
+/// moved.
+#[derive(Debug)]
+struct StopOvertook;
+
+impl std::fmt::Display for StopOvertook {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(STOPPED)
+    }
+}
+
+impl std::error::Error for StopOvertook {}
+
 /// Whether `e` is Nexus's own deadline passing with the line sent and no whole reply back: of the
 /// two cases [`no_answer_in_time`] counts, the one that is not rigctld's answer. WSJT-X sets no
 /// deadline of its own on a key and waits for Hamlib's answer, so a slot over (FT8, FT4, JS8 and
@@ -1475,7 +1491,9 @@ impl Rig {
     /// unkeyed (no answer in time, a lost connection, a line write a port that is open refused)
     /// and answers `false`, so a caller holding receive for a key holds it for those. Reads only.
     pub fn key_definitely_refused(&self, e: &std::io::Error) -> bool {
-        if refused_for_a_stranded_selection(e) {
+        if refused_for_a_stranded_selection(e)
+            || e.get_ref().is_some_and(|inner| inner.is::<StopOvertook>())
+        {
             return true; // refused before any line moved
         }
         match &self.ptt_mode {
@@ -1490,6 +1508,14 @@ impl Rig {
     /// The engine's stops ([`tempo_app::engine::StopTx`]), from the radio loop once a pass.
     pub(crate) fn set_stop_tx(&mut self, stop: tempo_app::engine::StopTx) {
         self.stop_tx = Some(stop);
+    }
+    /// ⛔ The last look before a key Nexus makes itself (a serial line, or the audio on a VOX
+    /// station): `Err` once Stop TX or TX Off has overtaken it. Never asked for an unkey.
+    fn last_look(&self) -> std::io::Result<()> {
+        match &self.stop_tx {
+            Some(stop) if stop.overtook() => Err(std::io::Error::other(StopOvertook)),
+            _ => Ok(()),
+        }
     }
     /// Whether `e`, a key's or a CW word's error, is a stop's doing: the key was refused, and Stop
     /// TX or TX Off had overtaken it. The operator's own act, so nothing warns of it. A key with no
@@ -2498,6 +2524,11 @@ impl Rig {
                 ),
             );
         }
+        // Nexus makes the key itself, so this is the last look before it: nothing is claimed or
+        // set yet.
+        if on && matches!(self.ptt_mode, PttMode::Vox | PttMode::Serial { .. }) {
+            self.last_look()?;
+        }
         // ⛔ No key-down at all while the selection may stand on Sub ([`Self::set_tx_gate`]):
         // nothing is sent on any line, and `keyed` is not set. A release always goes on. Every
         // key, on any line, claims the word here, in the same step as the check, and holds it
@@ -2636,6 +2667,10 @@ impl Rig {
             // but some rigs refuse a given rate at open, so let `control_line` find one
             // that works instead of hardcoding a rate the port may reject.
             self.serial = Some(crate::control_line::SharedControlLines::open(&port)?);
+            // The open can take a while: once more.
+            if on {
+                self.last_look()?;
+            }
         }
         let sp = self.serial.as_mut().unwrap();
         match line {
@@ -4141,6 +4176,48 @@ pub(crate) mod tests {
         // freq/mode are no-ops outside rigctld CAT — no connection attempted.
         rig.set_freq(14_074_000).unwrap();
         rig.set_mode("USB", 0).unwrap();
+    }
+
+    /// ⛔ No RTS/DTR line goes up, and no VOX over starts, once Stop TX or TX Off has come: refused
+    /// as nothing on the air. An unkey is never asked about it, and a press after the stop keys.
+    #[test]
+    fn a_stop_keeps_a_serial_or_vox_key_off() {
+        use tempo_app::engine::StopTx;
+        #[cfg(feature = "serial")]
+        crate::control_line::fake_ports::install("fake-last-look");
+        for mode in [
+            PttMode::Vox,
+            PttMode::Serial {
+                port: "fake-last-look".into(),
+                line: SerialLine::Rts,
+            },
+        ] {
+            let mut rig = Rig::with_control(None, mode.clone());
+            let stop = StopTx::default();
+            rig.set_stop_tx(stop.clone());
+            for press in [StopTx::press, StopTx::press_tx_off] {
+                press(&stop);
+                let e = rig.ptt(true).expect_err("a stop has come");
+                assert!(
+                    rig.stop_overtook(&e) && rig.key_definitely_refused(&e),
+                    "{mode:?}"
+                );
+                assert!(!rig.keyed, "{mode:?}");
+            }
+            rig.set_stop_tx(StopTx::default());
+            rig.ptt(true).expect("no stop since");
+            rig.set_stop_tx(stop);
+            rig.ptt(false).expect("an unkey always goes");
+            #[cfg(feature = "serial")]
+            if matches!(mode, PttMode::Serial { .. }) {
+                let raised: Vec<bool> = crate::control_line::fake_ports::asked("fake-last-look")
+                    .iter()
+                    .map(|a| a.rts)
+                    .collect();
+                assert_eq!(raised.iter().filter(|up| **up).count(), 1, "{raised:?}");
+                assert_eq!(raised.last(), Some(&false));
+            }
+        }
     }
 
     #[test]

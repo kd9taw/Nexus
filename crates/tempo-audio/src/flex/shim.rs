@@ -142,6 +142,7 @@ use tempo_net::flex::status::SliceDelta;
 use tempo_net::flex::wire::Reply;
 
 use crate::baud_ladder::{RigCaps, SplitDetect};
+use crate::rig::STOPPED;
 use crate::rigctld_server::{RigBackend, SetFault};
 
 use super::routing::{mode_class, ModeClass};
@@ -696,9 +697,6 @@ pub(crate) fn rtty_refuses_key(conn: &Connection, state: &ClientState) -> Option
         }),
     })
 }
-
-/// The refusal of a key Stop TX overtook ([`stop_overtakes`]).
-pub(crate) const STOPPED: &str = "not keying: Stop TX was pressed";
 
 /// ⛔ Has Stop TX or TX Off come since the radio loop took what it is keying ([`StopTx::overtook`])?
 /// For the session to ask last, right before any start goes to the radio

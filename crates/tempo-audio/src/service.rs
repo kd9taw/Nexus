@@ -5170,7 +5170,7 @@ impl KeyUp {
     /// Stop TX overtook warns of nothing: it is the operator's own act.
     fn warns(&self) -> bool {
         !matches!(self, KeyUp::Keyed)
-            && !matches!(self, KeyUp::Refused(why) if why == crate::flex::shim::STOPPED)
+            && !matches!(self, KeyUp::Refused(why) if why == crate::rig::STOPPED)
     }
 }
 
@@ -10633,9 +10633,7 @@ impl RadioLoop {
         self.mark_tci_nexus_key(false);
         match key {
             Ok(()) => KeyUp::Keyed,
-            Err(e) if rig.stop_overtook(&e) => {
-                KeyUp::Refused(crate::flex::shim::STOPPED.to_string())
-            }
+            Err(e) if rig.stop_overtook(&e) => KeyUp::Refused(crate::rig::STOPPED.to_string()),
             Err(_) if held => KeyUp::Held,
             // ⛔ A daemon of Nexus's own with no answer to the key drops the over, as it did when
             // those daemons answered the silence as a refusal. Only Hamlib's own no answer, and
@@ -18561,7 +18559,7 @@ impl RadioLoop {
                                     // …and the rest of the send with it, so it cannot resume
                                     // mid-message on a later word the radio does key. A stop drops
                                     // it itself: what is queued by now was sent after it.
-                                    if why != crate::flex::shim::STOPPED {
+                                    if why != crate::rig::STOPPED {
                                         eng.cw_key_refused();
                                     }
                                 }
