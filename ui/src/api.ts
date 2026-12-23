@@ -62,6 +62,7 @@ import type {
   Js8InboxState,
   Js8Switch,
   LoggedQso,
+  LotwNoCallAnswer,
   LotwSyncResult,
   UploadReport,
   ModeRequest,
@@ -2815,16 +2816,17 @@ export async function resetLotwCursor(): Promise<void> {
   await invoke<void>('reset_lotw_cursor')
 }
 
-/** Sign + upload QSOs to LoTW via the operator's installed TQSL. `indices` =
- *  specific log rows, or omit for the default unsent-unconfirmed batch. */
-export async function uploadLotwReport(indices?: number[]): Promise<UploadReport> {
-  return invoke<UploadReport>('upload_lotw_report', { indices: indices ?? null })
+/** Sign + upload the unsent, unconfirmed QSOs to LoTW via the operator's installed TQSL.
+ *  `noCall`: the operator's answer about those that record no station call (features/lotwNoCall);
+ *  without one, a batch that holds any sends nothing and answers the question. */
+export async function uploadLotwReport(noCall?: LotwNoCallAnswer): Promise<UploadReport> {
+  return invoke<UploadReport>('upload_lotw_report', { indices: null, noCall })
 }
 
 /** `uploadLotwReport` for the contacts these ids name (SPEC-2 v2 §3) — ids a view was handed with
  *  the rows, never positions. Refused if an id is not one the backend handed out. */
-export async function uploadLotwReportByIds(ids: string[]): Promise<UploadReport> {
-  return invoke<UploadReport>('upload_lotw_report', { indices: null, ids })
+export async function uploadLotwReportByIds(ids: string[], noCall?: LotwNoCallAnswer): Promise<UploadReport> {
+  return invoke<UploadReport>('upload_lotw_report', { indices: null, ids, noCall })
 }
 
 /** #163: the ids of the past satellite QSOs that went to LoTW with the wrong band (the downlink's)
@@ -2835,8 +2837,8 @@ export async function lotwSatBandFixes(): Promise<string[]> {
 
 /** #163: correct those satellite QSOs (each bird's uplink filled in) and re-upload them to LoTW
  *  through TQSL — only ever on the operator's click. Answers as an ordinary LoTW upload does. */
-export async function lotwFixSatBands(ids: string[]): Promise<UploadReport> {
-  return invoke<UploadReport>('lotw_fix_sat_bands', { ids })
+export async function lotwFixSatBands(ids: string[], noCall?: LotwNoCallAnswer): Promise<UploadReport> {
+  return invoke<UploadReport>('lotw_fix_sat_bands', { ids, noCall })
 }
 
 /** Ask the engine one of the UI's log questions (SPEC-2 v3 C17a): a page of the Logbook, where a

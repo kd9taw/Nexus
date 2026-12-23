@@ -19,6 +19,9 @@
 // run per Station Location, and when one cannot run at all the earlier runs' contacts have gone,
 // so the toast says both. A run TQSL signed whose mark could not be shown on disk
 // (`unconfirmedAfterError`) went to LoTW: the toast says that, not "not sent".
+//
+// …and the contacts left out because they record no station call and the operator did not say to
+// send them as the station's (`leftNoCall`, features/lotwNoCall).
 
 import { t } from '../i18n'
 import type { UploadReport } from '../types'
@@ -41,7 +44,9 @@ export function lotwSkipNote(r: UploadReport): string | null {
   const adif = r.locationFromAdif === true
   const unsent = r.unsentAfterError ?? 0
   const unconfirmed = r.unconfirmedAfterError ?? 0
+  const left = r.leftNoCall ?? 0
   const notes = [
+    left > 0 ? t('logbook.lotw.noCall.left', { count: left }) : null,
     skipped,
     heldBack,
     tie > 0

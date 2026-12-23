@@ -166,6 +166,30 @@ what you still need, or by signal strength), **From** your call and grid (or **N
 **Reset** (the view and the layers) and **Full screen**. Full screen fills the window with the
 map and hides the boxes and the board bar; **Exit full screen**, or Esc, brings them back.
 
+**The space-weather cards**, at the top left of the map, show while there is something to say: a
+flare of class M1 or stronger, a proton event, the aurora, and NOAA's geomagnetic storm watch with its
+countdown. The **✕** on a card closes it, on every map and in every Nexus window, and it stays closed
+over a restart. The closed cards become one small button with a sun and their number; press it to
+bring them all back. A card comes back by itself when there is something new:
+
+- the **flare** card for a flare at least twice as strong as the one you closed (you closed it at X1: it
+  comes back at X2, not at X1.5; ten M1 make one X1), or for any flare a day or more after you closed it;
+- the **proton** card for a stronger event (a higher S level), or for one that comes after a day
+  without any;
+- the **aurora** card for a stronger storm (a higher G level), or when a day has gone by without the
+  storm you closed it in;
+- the **storm watch** card for a new watch from NOAA, a higher G level, or an arrival just measured in
+  the solar wind on its way to Earth.
+
+The countdown running on, or a newer reading of about the same strength, does not bring a card back.
+If no map is open for a day during a long event, its proton or aurora card shows once more when you
+open one.
+
+**To turn the aurora off in a storm**, untick **Aurora oval** in the map's Layers panel (**Aurora
+(forecast)** on the 3D globe). In a geomagnetic storm, or with a NOAA storm watch in force, Nexus turns
+that layer on by itself (on the other maps the panel says **on for the storm** beside it). Your untick
+holds on every map in that window until the storm is over or you restart Nexus. Closing the aurora card leaves the aurora on the map.
+
 Two panels fold away to a pill at the map's edges. **Layers**, top left, is the same list of
 layers with the map style at its top; under **Flare blackout** it has **☀ preview** (an X2 flare
 drawn for 60 seconds, a picture only, with no alerts) and **⟲ replay 6 h** (the last six hours of

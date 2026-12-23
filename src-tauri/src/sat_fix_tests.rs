@@ -104,18 +104,18 @@ fn owed(engine: &SharedEngine) -> Vec<RecordId> {
     let rows = engine_lock(engine).log_rows();
     tempo_app::station::lotw_unsent_ids(&rows).unwrap()
 }
-/// `lotw_fix_sat_bands`'s body, with TQSL named.
+/// `lotw_fix_sat_bands`'s body, with TQSL named, before any question is answered.
 fn fix_and_upload(
     engine: &SharedEngine,
     ids: &[RecordId],
     tqsl: impl FnMut(&str, &[String]) -> Result<(i32, String), String>,
 ) -> Result<UploadReportDto, String> {
-    let (fixed, durability) = tempo_app::logwrite::fix_sat_bands(engine, ids, now_unix());
-    let fixed = fixed?;
-    durability
-        .wait(tempo_app::logstore::DURABLE_WAIT)
-        .map_err(durability_failed)?;
-    lotw_upload_batch_with(engine, LotwPick::Ids(fixed), true, tqsl)
+    lotw_fix_sat_batch(
+        engine,
+        ids.to_vec(),
+        LotwNoCallSay::Ask,
+        |e, pick, say, wait| lotw_upload_batch_answered(e, pick, say, wait, tqsl),
+    )
 }
 fn batch_text(args: &[String]) -> String {
     std::fs::read_to_string(args.last().unwrap()).unwrap()

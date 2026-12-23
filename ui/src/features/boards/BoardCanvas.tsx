@@ -38,10 +38,10 @@
 //     height, so in edit mode its frame is given one cap line's height (`EMPTY_IN_EDIT`) and its cap its grip, its
 //     name and its ✕ like every other panel's (#598); outside edit mode it is no height again.
 //   · THE CANVAS CLOSES UP ROUND A PANEL THAT HAS NOTHING TO SHOW, OUTSIDE EDIT MODE (`closeUp`, #596): a cell every
-//     widget of which says it draws nothing (today the callsign card with no station) and that is no tab group is
-//     taken out of the arrangement the canvas draws, so its column or row goes and its neighbours share the room,
-//     as 1.25.1's side rail and Classic's third column did while there was no card. It is the arrangement DRAWN,
-//     never the board: nothing is written, the card keeps its saved place and comes back there, at its width, the
+//     widget of which says it draws nothing (no shipped widget does today: features/boards/boardItemEmpty) and that is
+//     no tab group is taken out of the arrangement the canvas draws, so its column or row goes and its neighbours
+//     share the room. It is the arrangement DRAWN,
+//     never the board: nothing is written, the panel keeps its saved place and comes back there, at its width, the
 //     moment it has something to show. The closed cell stays MOUNTED, hidden and out of the layout, and every cell
 //     keeps its place in the canvas's children, so a close or a return remounts nothing and moves no DOM node (a
 //     feed's scroll stands). In edit mode nothing closes up: every panel is drawn, named and removable. The head

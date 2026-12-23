@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeAll, afterEach } from 'vitest'
-import { render, waitFor, cleanup, fireEvent } from '@testing-library/react'
+import { render, screen, waitFor, cleanup, fireEvent } from '@testing-library/react'
 import { Logbook } from './Logbook'
 import type { LogQuestion } from '../features/logAnswers'
 import { uploadLotwReportByIds } from '../api'
 import { pushToast } from '../toast'
+import { ConfirmHost } from '../confirm'
 import { t } from '../i18n'
 import { menuItem, openRowMenu } from './Logbook.rowMenu.testkit'
 
@@ -139,6 +140,21 @@ describe('Logbook row — upload one contact to LoTW', () => {
       expect(pushToast).toHaveBeenCalledWith(t('logbook.push.lotw.none', { call: 'K0ABC' }), 'info', expect.any(Number)),
     )
     expect(pushToast).toHaveBeenCalledWith(t('logbook.lotw.held', { count: 1 }), 'info', expect.any(Number))
+  })
+
+  it('asks first when the contact records no station call; left out, it is not sent and says why', async () => {
+    const noCall = { count: 1, operators: 0, call: 'KD9TAW', grid: '', ids: ['a1'] }
+    vi.mocked(uploadLotwReportByIds)
+      .mockResolvedValueOnce({ dispatched: 0, outcome: 'askCall', noCall })
+      .mockResolvedValueOnce({ dispatched: 0, outcome: 'none', leftNoCall: 1 })
+    render(<ConfirmHost />)
+    fireEvent.click(await lotwButton())
+    fireEvent.click(await screen.findByRole('button', { name: t('logbook.lotw.noCall.leave') }))
+    await waitFor(() =>
+      expect(pushToast).toHaveBeenCalledWith(t('logbook.lotw.noCall.left', { count: 1 }), 'info', expect.any(Number)),
+    )
+    const id = await rowId()
+    expect(vi.mocked(uploadLotwReportByIds).mock.calls).toEqual([[[id]], [[id], { ...noCall, send: false }]])
   })
 
   it('refuses without starting TQSL: already uploaded, already confirmed, no time of day', async () => {

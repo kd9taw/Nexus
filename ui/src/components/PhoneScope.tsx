@@ -111,6 +111,12 @@ import { useSmeterDb } from './LiveMeters'
 const DB = 'dB'
 const FLEX_RF = 'FLEX RF'
 const CIV_RF = 'CI-V RF'
+/** What the closed ⚙ of a one-row head shows for each control behind it that is not at its default. */
+const MARK_PAUSED = '⏸'
+const MARK_DSS = '◭'
+const MARK_FLOW_UP = '↑'
+const GAIN = 'G'
+const ZERO = 'Z'
 const DIAL_PLATE = 'DIAL'
 /** The plate on a second receiver's dial line: the rig's own name for it. */
 const SUB_PLATE = 'SUB'
@@ -317,6 +323,10 @@ interface Props {
    *  HiDef and ⚙; the S-meter is not drawn, and G, Z, the source badge, the ▲dB readout and the
    *  3D / pause / flow buttons move behind ⚙. */
   compact?: boolean
+  /** THE ONE-ROW HEAD (Phone's and CW's scope on a laptop-wide window): G, Z, the source badge, the ▲dB
+   *  readout and the 3D / pause / flow buttons move behind ⚙ as on a compact scope, and the S-meter
+   *  stays in the row. A control behind ⚙ that is not at its default is marked on the ⚙ itself. */
+  oneRow?: boolean
   /** Where the toolbar row goes instead of above the picture: an element in the host's pane head.
    *  Null/absent = its own row, as always. */
   toolbarHost?: HTMLElement | null
@@ -397,6 +407,7 @@ export function PhoneScope({
   feed = 'scope',
   onSweepRate,
   compact = false,
+  oneRow = false,
   toolbarHost = null,
   spots = null,
   onSpot,
@@ -2223,6 +2234,21 @@ export function PhoneScope({
       </label>
     </>
   )
+  // The set-once controls stand behind ⚙, on a compact scope and in the one-row head.
+  const behindGear = compact || oneRow
+  // What the one-row head hides that is not at its default, for the ⚙'s face and its name: a paused scope or the 3-D
+  // view with nothing on screen to say why would look broken.
+  const changed: { mark: string; name: string }[] = oneRow
+    ? [
+        ...(paused ? [{ mark: MARK_PAUSED, name: t('scope.gear.mark.paused') }] : []),
+        ...(dss ? [{ mark: MARK_DSS, name: t('scope.gear.mark.dss') }] : []),
+        ...(!newestAtTop ? [{ mark: MARK_FLOW_UP, name: t('scope.flow.up.label') }] : []),
+        ...(scale.gain !== 0 ? [{ mark: GAIN, name: GAIN }] : []),
+        ...(scale.zero !== 0 ? [{ mark: ZERO, name: ZERO }] : []),
+      ]
+    : []
+  const changedWords = changed.length > 0 ? t('scope.gear.changed', { list: changed.map((c) => c.name).join(', ') }) : null
+  const gearTitle = oneRow ? t('scope.gear.oneRow.title') : t('scope.gear.title')
   // THE TOOLBAR ROW, in its own row or, where the host gives it a place (`toolbarHost`, a compact
   // scope's pane head), portaled there, so it costs the picture no row at all.
   const toolbar = (
@@ -2256,8 +2282,8 @@ export function PhoneScope({
           <span className="ph-scope-smeter-label ph-scope-smeter-value">{sm ? sm.label : '—'}</span>
         </>
       )}
-      {!compact && sourceReadouts}
-      {!compact && gainZero}
+      {!behindGear && sourceReadouts}
+      {!behindGear && gainZero}
       {/* The CW scope's HiDef/Fast switch, in the row rather than behind ⚙: it is the one
           choice between a narrow carrier and an immediate picture, and it is made on the air. */}
       {hiDefSwitch && (
@@ -2278,13 +2304,14 @@ export function PhoneScope({
         className={`ph-scope-btn${gear ? ' on' : ''}`}
         aria-expanded={gear}
         aria-controls={gearId}
-        aria-label={t('scope.gear.aria')}
-        title={t('scope.gear.title')}
+        aria-label={changedWords ?? t('scope.gear.aria')}
+        title={changedWords ? `${changedWords}\n${gearTitle}` : gearTitle}
         onClick={() => setGear(!gear)}
       >
         ⚙
+        {changed.length > 0 && <span className="ph-scope-gear-marks">{changed.map((c) => c.mark).join('')}</span>}
       </button>
-      {!compact && viewButtons}
+      {!behindGear && viewButtons}
     </div>
   )
   return (
@@ -2292,9 +2319,9 @@ export function PhoneScope({
       {toolbarHost ? createPortal(toolbar, toolbarHost) : toolbar}
       {gear && (
         <div className="ph-scope-gear" id={gearId}>
-          {compact && gainZero}
-          {compact && sourceReadouts}
-          {compact && viewButtons}
+          {behindGear && gainZero}
+          {behindGear && sourceReadouts}
+          {behindGear && viewButtons}
           {/* No analysis window on the RF pane: its rows are the radio's own sweep, not an FFT here. */}
           {/* Nor while HiDef is on: the window is Fast's, and HiDef does not use it. */}
           <ScaleStrip settings={scale} onChange={setScale} windowControl={!rfOnly && !(hiDefSwitch && scale.hiDef)} />

@@ -189,7 +189,8 @@ for (const size of [UHD, FHD]) for (const layout of ['roster', 'classic']) {
   if (size === FHD && layout === 'roster') {
     await click(p, CHIP)
     await sleep(1000)
-    await p.evaluate(`(() => { ${FRAME} C.querySelector(':scope > .board-cell:last-of-type').style.visibility = 'hidden'; return 1 })()`)
+    // (The last cell on screen, by its class: the canvas's last child may be a panel's edge handle.)
+    await p.evaluate(`(() => { ${FRAME} [...C.querySelectorAll(':scope > .board-cell')].filter(vis).at(-1).style.visibility = 'hidden'; return 1 })()`)
     const s = await p.evaluate(STATE)
     if (!s.holes.length) red(`CONTROL: a blanked canvas cell was not caught as an empty block`)
     else console.log(`  CONTROL: a blanked canvas cell is caught (${s.holes.length} empty points)`)

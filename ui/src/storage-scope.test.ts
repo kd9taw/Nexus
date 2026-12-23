@@ -308,6 +308,9 @@ const SHARED = [
   // The contest logger window's layout (features/contestLoggerLayout): written by the main window to
   // say which layout it opens that window in, read by that window. One window, so one key.
   'nexus.contestLogger.layout',
+  // The space-weather cards closed on the map (features/wxCardsClosed): closed on one map is closed on every map and
+  // pop-out, until there is something new.
+  'nexus.map.wxClosed',
   // Display units: one preference the whole station shares, like the country exclude.
   'nexus.units',
   // The date format (features/dateFormat): mirrored from settings exactly as units are, one

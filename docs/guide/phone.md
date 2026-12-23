@@ -127,6 +127,9 @@ above the audio scope (Auto / Full / Voice / 1.5k / 800) zoom the view to the pa
 the passband you care about; Auto follows the filter width. To the right are how far the
 strongest signal stands above the noise, **G** and **Z** (visual gain and floor), **⚙**
 for the display settings, the 3D view, pause, the scroll direction and the colour palette.
+On a window under 1600 pixels wide the radio's panadapter keeps its buttons to one row:
+**G**, **Z**, the 3D view, pause and the scroll direction are then behind **⚙**, which
+shows a mark for each one you have changed (**⏸** while the scope is paused).
 
 Where your radio reports its filter width, the scope shades the passband it is listening
 through, hung on the dial. Drag the far edge (the one away from the carrier) to set the
@@ -196,7 +199,9 @@ radio keeps the contour, so while it is on, the FT8 screen says so in its note l
 on"). The contour's width is set on the radio's own menu.
 
 **Levels** has two groups. **Receive** holds AF, SQL, RF, the
-attenuator and the preamp. **Transmit** holds RF power, Mic, COMP with its depth, and the
+attenuator and the preamp. **Transmit** holds RF power, Mic, COMP with its depth, **TX BW**
+(the radio's SSB transmit bandwidth, where it reports one: each click is the radio's next step, and
+never while you transmit; the same button as beside COMP in the transmit strip) and the
 monitor level. The RF power slider follows the rig: turn the rig's power knob and the
 slider tracks it, and your drags win while you are dragging. Both panels only ever offer
 what your radio reports. What it does not is named in one line at the foot, "Not on this
@@ -234,6 +239,13 @@ Left to right:
 - **SPLIT** works split: click it, and **−** and **+** move your transmit frequency down and up from the dial, in kHz. **VOX** is here too where the radio reports it.
 - **TX▸** is what goes out when you key: the frequency, the mode, the split and the XIT offset. A green **✓rig** after a value means the radio confirmed it; an amber **⌁cmd** means it is what Nexus last commanded and the radio does not report it back. With no transmit frequency reported the strip says so and does not print your receive dial in its place.
 - **SWR, ALC, PO, COMP** (and **TEMP**, the finals' temperature, where the radio reports it) read on transmit, and the last over's readings stay after you unkey, dimmed, so you can look at what your drive did without watching a meter while you talk. On an FT-991A, FT-710 or FTDX10 the ALC bar is the radio's own, and its colours follow the radio's ALC zone, which ends at half scale: amber from 40 %, red from 48 %.
+
+Where the line cannot hold all of that (a laptop, a larger **Text size**, a transmitter alarm), what does not fit
+leaves it whole, one thing at a time, in this order: the power and last-over reading, XIT, the split offset, the mode,
+the length of the little bars, TEMP, PO with COMP and its buttons, the transmit frequency, and last the **VOX** word.
+SWR and ALC never leave it, and neither do the buttons, **VOX**, **SPLIT** or an alarm's words. Keying moves nothing on
+the line. Who holds the transmitter (your PTT, Tune, the voice keyer, a program on TCI) is written there only where
+there is room to spare, on a very wide window. On any other, hover **TX On** at the station's own computer to read it. Widen the window, or open the large meters, to see the rest.
 
 The button at the strip's right end opens **TX Meters, large**, a panel with the same
 readings at a size you can read from across the room. To draw the meters as needles with a peak mark, pick **Needle**

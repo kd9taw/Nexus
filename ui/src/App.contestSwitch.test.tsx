@@ -144,6 +144,9 @@ vi.mock('./api', async (importOriginal) => {
     askLog: vi.fn(async () => {
       throw new Error('no log in this test')
     }),
+    // `resolve_entity` answers a name or None, never an object. The callsign card reads it for the station the
+    // contest is working.
+    resolveEntity: vi.fn(async () => null),
     getSnapshot: vi.fn(async () => snapshot()),
     subscribeSnapshot: vi.fn(() => () => {}),
     getSettings: vi.fn(async () => ({ ...station.current })),

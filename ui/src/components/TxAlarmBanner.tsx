@@ -75,6 +75,13 @@ export function useCriticalLane(): StatusItem[] {
   return items
 }
 
+/** Whether the cell has words to show: a station alarm, or a critical lane item (Phone's strip gives them the readout's
+ *  room, CockpitTxStrip `alarmUp`). */
+export function useTxAlarmUp(alarms: TxAlarm[] | undefined): boolean {
+  const critical = useCriticalLane()
+  return (alarms?.length ?? 0) + critical.length > 0
+}
+
 export function TxAlarmBanner({
   alarms,
   onSnap,

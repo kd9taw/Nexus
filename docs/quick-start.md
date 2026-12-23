@@ -272,7 +272,9 @@ with Stop TX under it, your panels in the middle, the dock at the foot. The thin
 3. Watch the dock to see which message goes out next: the Tx row in use is underlined.
    That's it — you're making the contact while you learn the rhythm by watching.
 
-A **single click** just fills the DX call and grid boxes without transmitting.
+A **single click** fills the DX call and grid boxes and shows the station in the **Callsign card**,
+without transmitting. The card keeps its place with nobody picked, so the lists under it never
+move; its **✕** hides it and gives the room back.
 `Esc` halts TX instantly, as **Stop TX** does. `F4` clears the DX call, `F6` re-decodes the
 last period for a second look.
 

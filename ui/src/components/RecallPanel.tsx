@@ -199,6 +199,27 @@ export function recallCardClass(bounded?: boolean, kept?: boolean, board?: boole
   return `recall-card${bounded ? ' cockpit-recall' : ''}${bounded && kept ? ' cockpit-recall-kept' : ''}${bounded && board ? ' cockpit-recall-board' : ''}`
 }
 
+/** THE CARD WITH NOBODY PICKED, on a board: the same box as the card with a station (one height, or the one line), its
+ *  name, what fills it, and its ✕. */
+export function RecallIdle({ line, hint, paneTitle, onRemove, hideNote }: { line: boolean; hint: string; paneTitle: string; onRemove?: () => void; hideNote?: string }) {
+  return (
+    <div className={`${recallCardClass(true, true, true)}${line ? ' recall-line' : ' cockpit-recall-hold'} recall-rail recall-idle`}>
+      <div className="recall-head">
+        <span className="recall-idle-title">{paneTitle}</span>
+        {line && (
+          <span className="recall-idle-hint" title={hint}>
+            {hint}
+          </span>
+        )}
+        <div className="recall-acts">
+          <PaneCloseButton title={paneTitle} onRemove={onRemove} hideNote={hideNote} />
+        </div>
+      </div>
+      {!line && <p className="recall-idle-hint">{hint}</p>}
+    </div>
+  )
+}
+
 export function RecallPanel(props: Props) {
   const { call, band, name, qth, state, grid, country, entity, image, myGrid, hist, newEntity, newBandSlot, newModeSlot, contestDupe = 'none', contestLogsDupes = false, contestDupeByBand = true, activating = false, potaDupe = null, hasLookup = true, bounded = false, kept = false, board = false, line = false, onOpenLog, latestNote, historyNotice, calling, onShowCall, onRemove, hideNote, paneTitle, grip, full = false } = props
   const units = useUnits()
@@ -477,7 +498,7 @@ export function RecallPanel(props: Props) {
     )
 
   return (
-    <div className={`${recallCardClass(bounded && !full, kept && !full, board && !full)}${rail ? ' recall-rail' : ''}${full ? ' recall-card-full' : ''}`}>
+    <div className={`${recallCardClass(bounded && !full, kept && !full, board && !full)}${rail && board ? ' cockpit-recall-hold' : ''}${rail ? ' recall-rail' : ''}${full ? ' recall-card-full' : ''}`}>
       <div className="recall-head" data-pane-grip={full ? undefined : grip}>
         {/* Same open_qrz_page path as the roster/logbook ↗ buttons: the Rust command derives
             and sanitizes https://www.qrz.com/db/<base call>, so nothing URL-shaped is built

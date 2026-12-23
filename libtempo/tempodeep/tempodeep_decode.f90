@@ -16,7 +16,7 @@
 !   msgout   (out) : decoded message text (37 chars)
 !   msgbits  (out) : decoded 77 source bits
 !   nharderr (out) : bpdecode hard-error count (<0 => decode/CRC failure)
-!   snr_est  (out) : crude per-symbol SNR estimate (dB) from tone energies
+!   snr_est  (out) : crude SNR estimate (dB in 2500 Hz) from tone energies
 !   sync_metric(out): sync correlation peak (quality)
 ! ---------------------------------------------------------------------------
 subroutine dx1_decode(dd, ndd, f0, fsample, idt_lo, idt_hi, &
@@ -63,7 +63,7 @@ subroutine dx1_decode(dd, ndd, f0, fsample, idt_lo, idt_hi, &
      sigsum = sigsum + dble(maxval(energy(:,isym)))
   enddo
   if(noisevar.gt.0.0) then
-     snr_est = 10.0*log10(max(real(sigsum/dble(DX1_NSYM))/noisevar,1.0e-6))
+     snr_est = 10.0*log10(max(real(sigsum/dble(DX1_NSYM))/noisevar,1.0e-6)) - DX1_SNR_REF_DB
   else
      snr_est = -99.0
   endif
