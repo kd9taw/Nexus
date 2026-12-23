@@ -1207,6 +1207,26 @@ mod tests {
         );
     }
 
+    /// The callbooks answer `W1AW/5AR` with the club's own record. Fresh from the network or from
+    /// the cache, the log is told the call's state and nothing of where the club is.
+    #[test]
+    fn an_answer_for_a_call_that_names_its_state_is_placed_there_fresh_and_kept() {
+        let club: tempo_app::dto::QrzLookupDto = serde_json::from_value(serde_json::json!({
+            "call": "W1AW", "name": "Club", "qth": "Newington", "grid": "FN31pr", "state": "CT"
+        }))
+        .expect("a callbook answer");
+        let mut cb = over_cache(Ok(club));
+        let asked = ["W1AW/5AR".to_string()];
+        let run = callbook_update::look_up(&asked, limits(), &mut cb, &mut |_| {});
+        let fresh = run.answers["W1AW/5AR"].clone();
+        let cached = kept(&cb.cache, "W1AW/5AR", 1_000).expect("kept, fresh");
+        for (from, a) in [("the network", fresh), ("the cache", cached)] {
+            assert_eq!(a.name.as_deref(), Some("Club"), "{from}");
+            assert_eq!(a.state.as_deref(), Some("AR"), "{from}");
+            assert_eq!((&a.grid, &a.qth), (&None, &None), "{from}");
+        }
+    }
+
     /// What the services said, as the loop reads it: QRZ with no record for the call (and none
     /// for its base) is a no-record answer, a record for either is not; HamQTH turning down its
     /// own session fails the lookup; the sign-ins are counted.

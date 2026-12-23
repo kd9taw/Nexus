@@ -5,6 +5,11 @@ All notable changes to Nexus (formerly Tempo) are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- **W1AW/5AR is the United States, and Arkansas (#741, #742).** A US call with its call area and state after the slash was read as a country by that ending: W1AW/5AR as Libya, W1AW/8OH as Botswana, W1AW/2NJ as no country at all. So it showed as a new country and a new zone, and was logged that way. It now counts as the United States (AK as Alaska, HI as Hawaii), in the state it names and that state's CQ zone, and a callbook lookup no longer puts the home station's state, town, grid, county or zones on it. In contacts you already logged, Nexus fills in what was left blank the first time it starts; a country or state already written stays until you correct it. The Logbook chapter of the guide has the steps, under "Set a contact's country by hand".
+
 ## [1.26.3] — 2026-12-21
 
 ### Changed
