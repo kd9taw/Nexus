@@ -7,6 +7,7 @@
 // off ("Nothing to allow", nothing pressable).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { findPageRow } from './settingsPages.testkit'
 import { saveSomethingElse } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
@@ -91,7 +92,7 @@ function renderPanel() {
 }
 
 async function openContesting() {
-  fireEvent.click(await screen.findByRole('tab', { name: 'Contests' }))
+  fireEvent.click(await findPageRow('Contests'))
   await waitFor(() => expect(document.getElementById('settings-field-day-club')).toBeTruthy())
 }
 

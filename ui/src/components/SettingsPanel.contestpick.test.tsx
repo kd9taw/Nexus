@@ -14,6 +14,7 @@
 //     than one operator was at the station.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, act, waitFor } from '@testing-library/react'
+import { findPageRow } from './settingsPages.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import { t } from '../i18n'
 import type { FeaturesApi } from '../useFeatures'
@@ -95,7 +96,7 @@ beforeEach(() => {
 afterEach(cleanup)
 
 const openContesting = async () =>
-  fireEvent.click(await screen.findByRole('tab', { name: 'Contests' }))
+  fireEvent.click(await findPageRow('Contests'))
 
 /** The fieldset a control sits in, by its <legend>. */
 const sectionOf = (el: HTMLElement) =>

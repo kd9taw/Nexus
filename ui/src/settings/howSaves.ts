@@ -238,6 +238,21 @@ export const isSafety = (key: string): boolean => key in SAFETY
 /** Whether a changed setting is held until the operator says so (Apply, or its own Save). */
 export const waits = (key: string): boolean => isSafety(key) || GROUP_OF.has(key)
 
+/** Where a transmit safety value stands that is not on Power and safety. */
+const SAFETY_PAGE: Partial<Record<string, SettingsTabId>> = { licenseClass: 'station', js8IdleWatchdogMin: 'js8' }
+
+/** How many of the waiting settings stand on each page. A setting that moves with another one is not counted. */
+export function waitingByPage(keys: readonly string[]): Partial<Record<SettingsTabId, number>> {
+  const n: Partial<Record<SettingsTabId, number>> = {}
+  for (const key of keys) {
+    if (labelKeyOf(key) === null) continue
+    const g = groupOf(key)
+    const page = g ? APPLY_GROUPS[g].tab : (SAFETY_PAGE[key] ?? 'power')
+    n[page] = (n[page] ?? 0) + 1
+  }
+  return n
+}
+
 /** A waiting setting's name on the page, where the catalogue has it. */
 export function labelKeyOf(key: string): MessageKey | null {
   const g = groupOf(key)

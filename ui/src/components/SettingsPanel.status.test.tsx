@@ -6,6 +6,7 @@
 // slot, with the same handler: Prove TX keys only through the panel's own `onProveTx`, wherever it is.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { findPageRow } from './settingsPages.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import defaultSettings from './__fixtures__/defaultSettings.json'
@@ -82,7 +83,7 @@ async function openTab(name: string, fieldset: string) {
       onProveTx={proveTx}
     />,
   )
-  fireEvent.click(await screen.findByRole('tab', { name }))
+  fireEvent.click(await findPageRow(name))
   await waitFor(() => expect(document.getElementById(fieldset)).not.toBeNull())
 }
 

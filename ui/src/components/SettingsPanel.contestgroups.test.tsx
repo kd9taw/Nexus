@@ -17,6 +17,7 @@
 //     and a Save that changed nothing writes the same file back.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { findPageRow } from './settingsPages.testkit'
 import { saveSomethingElse } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
@@ -112,7 +113,7 @@ beforeEach(() => {
 })
 afterEach(cleanup)
 
-const openTab = async (name: string) => fireEvent.click(await screen.findByRole('tab', { name }))
+const openTab = async (name: string) => fireEvent.click(await findPageRow(name))
 
 /** The legend of the group a control sits in. */
 const groupOf = (el: Element | null) =>

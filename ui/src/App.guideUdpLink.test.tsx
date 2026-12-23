@@ -11,6 +11,7 @@
 // A guide that is never given the callback shows no link at all, and its own test cannot see it.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, cleanup, waitFor, fireEvent, screen, within } from '@testing-library/react'
+import { findPageRow, pageRow } from './components/settingsPages.testkit'
 import type { AppSnapshot } from './types'
 import defaultSettings from './components/__fixtures__/defaultSettings.json'
 import { EN } from './i18n'
@@ -189,7 +190,7 @@ describe('#353 — the WSJT-X note in Getting started opens the switch it names'
     // The guide closed — it is a modal, and would otherwise cover what it just opened.
     await waitFor(() => expect(document.querySelector('.gsg')).toBeNull())
     // Settings is open on the tab the section lives in…
-    const tab = await screen.findByRole('tab', { name: EN['settings.tabs.programs'] })
+    const tab = await findPageRow(EN['settings.tabs.programs'])
     expect(tab.getAttribute('aria-selected')).toBe('true')
     // …and that section is the one holding the switch the note names.
     const section = await waitFor(() => {
@@ -213,7 +214,7 @@ describe('#353 — the WSJT-X note in Getting started opens the switch it names'
     await waitFor(() => expect(document.querySelector('.app.loading')).toBeNull())
     const toSection = () => scrolledTo.filter((id) => id === 'settings-wsjtx-udp').length
     await followTheNoteLink()
-    const logging = await screen.findByRole('tab', { name: EN['settings.tabs.programs'] })
+    const logging = await findPageRow(EN['settings.tabs.programs'])
     await waitFor(() => expect(logging.getAttribute('aria-selected')).toBe('true'))
     await waitFor(() => expect(toSection()).toBeGreaterThan(0))
 
@@ -223,7 +224,7 @@ describe('#353 — the WSJT-X note in Getting started opens the switch it names'
     await waitFor(() => expect(toSection(), 'a repeat on the same tab scrolls again').toBeGreaterThan(before))
 
     // Another tab: the panel moves back to Other programs.
-    fireEvent.click(screen.getByRole('tab', { name: EN['settings.tabs.radio'] }))
+    fireEvent.click(pageRow(EN['settings.tabs.radio']))
     expect(logging.getAttribute('aria-selected')).toBe('false')
     await followTheNoteLink()
     await waitFor(() => expect(document.querySelector('.gsg')).toBeNull())

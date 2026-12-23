@@ -15,9 +15,9 @@
 //      the row's height and Stop TX's place are what they are with the gear taken out (it never pushes the
 //      transmit buttons down): on the Logbook at 1920×1080 in English (room), and on Field Day and POTA at
 //      1366×768 175 % in Russian, where the transmit row is at its tightest.
-//   4. THE TABS FIT IN EVERY LANGUAGE. At 1366×768, in all nine languages, the tab list never scrolls sideways, and the
-//      page opened with End or Home comes into its sight (the twenty-four rows are taller than the list there, which
-//      scrolls); from 1920×1080 up all of them are in sight. A name too long for the column ends in an ellipsis, its
+//   4. THE TABS FIT IN EVERY LANGUAGE. At 1366×768, in all nine languages, the list of pages never scrolls sideways, and at
+//      every size, on every page, no page is scrolled away: its row is in sight, or a fold's line in sight names it, also
+//      with Modes opened by hand; End and Home open the last page and the first in its sight. A name too long for the column ends in an ellipsis, its
 //      full words in its tooltip.
 //   6. NO PAGE SCROLLS FURTHER THAN IT DID when the 23 pages first stood: each page's scroll length in screens at the
 //      three sizes is held to probe/settings-baseline.json, 0.05 of a screen allowed for rounding, and a page the
@@ -77,6 +77,15 @@ const gear = await app.server.ssrLoadModule('/src/settings/gear.ts')
 const features = await app.server.ssrLoadModule('/src/features/registry.ts')
 const tabLabel = (id) => reg.SETTINGS_TABS.find((t) => t.id === id)?.label
 
+// Pages of the list the operator is not told of: a row out of the list's box or covered, or in a shut fold whose own line
+// is out of sight or does not name the page.
+const UNSEEN = `(() => { const rail = document.querySelector('.settings-tabs'), r = rail.getBoundingClientRect()
+  const inSight = (el) => { const q = el.getBoundingClientRect(); const e = document.elementFromPoint(q.x + q.width / 2, q.y + q.height / 2)
+    return q.height > 0 && q.top >= r.top - 1 && q.bottom <= r.bottom + 1 && !!e && el.contains(e) }
+  return [...rail.querySelectorAll('[role=tab]')].filter((t) => { const name = t.querySelector('.settings-tab-name').textContent, rows = t.closest('.settings-tabrows')
+    if (!rows.hidden) return !inSight(t)
+    const line = rows.parentElement.querySelector('.settings-tabfold')
+    return !line || !inSight(line) || !line.title.split(', ').includes(name) }).map((t) => t.textContent.trim()) })()`
 const DRAWN = `document.querySelector('.settings-tabs') && document.querySelectorAll('.settings-tabs [role=tab]').length`
 async function openSettings(size, storage = {}) {
   const p = await app.openPage('settings', size, { ...PIN, ...storage })
@@ -225,7 +234,9 @@ try {
       if (was === undefined) red(`${key} ${tabs[i]}: not in probe/settings-baseline.json, so its length is held to nothing`)
       else if (m.screens > was + 0.05) red(`${key} ${tabs[i]}: scrolls ${m.screens} screens, ${was} when recorded`)
       if (m.sideways > 1) red(`${key} ${tabs[i]}: the panel scrolls sideways by ${m.sideways} px`)
-      if (i === 0 && m.railDown > 1 && size !== FLOOR) red(`${key}: the tab list scrolls ${m.railDown} px down: a tab is out of sight`)
+      if (m.railDown > 1) red(`${key} ${tabs[i]}: the list of pages scrolls ${m.railDown} px down`)
+      const unseen = await p.evaluate(UNSEEN)
+      if (unseen.length) red(`${key} ${tabs[i]}: neither in sight nor named by a fold: ${unseen.join(', ')}`)
       if (m.railSideways > 1) red(`${key} ${tabs[i]}: the tab rail scrolls sideways by ${m.railSideways} px`)
     }
     await p.close()
@@ -238,12 +249,23 @@ try {
     const m = await p.evaluate(`(() => { const rail = document.querySelector('.settings-tabs'), r = rail.getBoundingClientRect()
       const tabs = [...rail.querySelectorAll('[role=tab]')]
       // A long name may end in an ellipsis (its full words in its tooltip); a tab out of the list's box is clipped.
-      const clipped = tabs.filter((t) => { const q = t.getBoundingClientRect(); return q.right > r.right + 1 || q.left < r.left - 1 || (t.scrollWidth > t.clientWidth + 1 && t.title !== t.textContent.trim()) }).map((t) => t.textContent.trim())
+      const clipped = tabs.filter((t) => { const q = t.getBoundingClientRect(); return q.right > r.right + 1 || q.left < r.left - 1 || !t.title.startsWith(t.querySelector('.settings-tab-name').textContent) }).map((t) => t.textContent.trim())
       return { n: tabs.length, sideways: rail.scrollWidth - rail.clientWidth, down: rail.scrollHeight - rail.clientHeight, clipped } })()`)
     record[`rail-${locale}`] = m
     if (m.n !== reg.SETTINGS_TABS.length) red(`${locale}: the rail draws ${m.n} tabs, the registry has ${reg.SETTINGS_TABS.length}`)
     if (m.sideways > 1 || m.clipped.length) red(`${locale}: the tab rail overflows (${m.sideways} px; clipped: ${m.clipped.join(', ') || 'none'})`)
-    // The list may scroll down at 1366×768, so the last page and the first, opened by keyboard, must each come into sight.
+    // The control: a list cut short must read as rows out of sight.
+    const cut = await p.evaluate(`(async () => { const rail = document.querySelector('.settings-tabs'); rail.style.maxHeight = '150px'; await new Promise((r) => setTimeout(r, 300))
+      const n = ${UNSEEN}.length; rail.style.maxHeight = ''; await new Promise((r) => setTimeout(r, 300)); return n })()`)
+    if (!cut) red(`${locale}: control: a list cut to 150 px read as every page in sight, so none out of it could be seen`)
+    // With Modes open the list is at its longest: on a mode page, and opened by hand from another.
+    const row = (i) => `document.querySelectorAll('.settings-tabs [role=tab]')[${i}].click()`
+    for (const [what, act] of [['on CW', row(reg.SETTINGS_TABS.findIndex((t) => t.id === 'cw'))],
+      ['with Modes opened by hand', `${row(0)}; setTimeout(() => document.querySelector('.settings-tabgroup[data-group=modes] .settings-tabfold').click(), 100)`]]) {
+      await p.evaluate(`${act}; 1`); await sleep(500)
+      const unseen = await p.evaluate(UNSEEN)
+      if (unseen.length) red(`${locale} ${what}: neither in sight nor named by a fold: ${unseen.join(', ')}`)
+    }
     for (const [key, i] of [['End', reg.SETTINGS_TABS.length - 1], ['Home', 0]]) {
       const seen = await p.evaluate(`(async () => {
         const rail = document.querySelector('.settings-tabs')

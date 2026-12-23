@@ -12,6 +12,7 @@
 //     pointed a Navigator owner at the one backend that cannot drive his hardware.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent } from '@testing-library/react'
+import { findPageRow } from './settingsPages.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import defaultSettings from './__fixtures__/defaultSettings.json'
@@ -98,7 +99,7 @@ async function openCw(cwKeyer: string) {
   // CW is its own tab since the eleven per-mode fieldsets were split into Phone · CW · Digital;
   // a CW operator no longer scrolls past a ~660-line FT8 fieldset and six weak-signal tiers to
   // reach their keyer.
-  fireEvent.click(await screen.findByRole('tab', { name: 'CW' }))
+  fireEvent.click(await findPageRow('CW'))
   // Unconditional on this tab — wait for it before asserting anything is absent.
   await screen.findByText('Keyer backend')
 }
@@ -177,7 +178,7 @@ describe('CAT keying that cannot report its own failure says so up front', () =>
       } as never),
     )
     renderPanel()
-    fireEvent.click(await screen.findByRole('tab', { name: 'CW' }))
+    fireEvent.click(await findPageRow('CW'))
     await screen.findByText('Keyer backend')
   }
   const caution = () => screen.queryByText(/unproven on this radio/i)
@@ -289,7 +290,7 @@ describe('a rig model whose Hamlib cannot send Morse says so where the keyer is 
       } as never),
     )
     renderPanel()
-    fireEvent.click(await screen.findByRole('tab', { name: 'CW' }))
+    fireEvent.click(await findPageRow('CW'))
     await screen.findByText('Keyer backend')
   }
   const notice = () => screen.queryByText(/can't be keyed over CAT with this rig model/i)
@@ -386,7 +387,7 @@ describe('the CAT keyer on a Flex over SmartSDR CAT says a stop may finish the w
       } as never),
     )
     renderPanel()
-    fireEvent.click(await screen.findByRole('tab', { name: 'CW' }))
+    fireEvent.click(await findPageRow('CW'))
     await screen.findByText('Keyer backend')
   }
   const note = () => screen.queryByText(/may finish the word/i)

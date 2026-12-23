@@ -5688,6 +5688,7 @@ export const JA: PartialCatalog = {
   "settings.tabs.group.modes": "モード",
   "settings.tabs.group.logging": "ログとネットワーク",
   "settings.tabs.group.program": "Nexus",
+  "settings.tabs.waiting": "適用または保存待ち：{{count}}",
   "settings.configurations.legend": "バックアップとリセット",
   "settings.configurations.note": "設定全体を1つのファイルに保存できます — 新しいPCへの移行、再構築の前、既知の正常な状態へ戻すときに使います。以前は<em>無線機 → 送信制限と共有</em>の下にあり、見つけにくい場所でした。",
   "settings.configurations.reset.label": "初期化",

@@ -7,6 +7,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { render, screen, cleanup, fireEvent, waitFor, act, within } from '@testing-library/react'
+import { pageRow } from './settingsPages.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import { PANEL_FILES } from '../settings/panelSource.testkit'
 import type { FeaturesApi } from '../useFeatures'
@@ -76,7 +77,7 @@ async function open() {
   )
   await screen.findByRole('tab', { name: 'You' })
 }
-const go = (name: string) => fireEvent.click(screen.getByRole('tab', { name }))
+const go = (name: string) => fireEvent.click(pageRow(name))
 const card = (id: string) => document.getElementById(`settings-${id}`)!
 /** Away to another tab, where the section is not drawn, and back. */
 async function awayAndBack(tab: string, id: string) {
@@ -140,9 +141,9 @@ describe('a section file', () => {
   /** A hook called in a section file is state or a subscription that ends with the tab. Comments are not read. */
   const hooksIn = (src: string) => src.replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, '').match(/\buse[A-Z]\w*\s*(?:<[^()]*>)?\(/g) ?? []
 
-  /** The front page sets nothing, so there is nothing typed to forget: its reads run only while it is open, on purpose,
-   *  and each visit asks again. */
-  const READS_ONLY: Record<string, string[]> = { 'components/SettingsHomeTab.tsx': ['useId(', 'useStationReads('] }
+  /** The front page sets nothing, so there is nothing typed to forget: it draws the checks StationHealth.tsx works
+   *  out while Settings is open. */
+  const READS_ONLY: Record<string, string[]> = { 'components/SettingsHomeTab.tsx': ['useId(', 'useContext('] }
 
   it('calls no hook: what it would keep is forgotten on leaving the tab', () => {
     const files = PANEL_FILES.filter((f) => /Tab\.tsx$/.test(f))

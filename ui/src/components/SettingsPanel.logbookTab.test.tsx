@@ -7,6 +7,7 @@
 // operator does — a control on a tab that is not rendered must not count as found.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor, within } from '@testing-library/react'
+import { pageRow } from './settingsPages.testkit'
 import { keepsWhatItIsSent, saveAll } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import { openService } from './serviceLine.testkit'
@@ -107,7 +108,7 @@ async function openTab(name: string) {
     />,
   )
   await screen.findAllByDisplayValue('KD9TAW')
-  fireEvent.click(screen.getByRole('tab', { name }))
+  fireEvent.click(pageRow(name))
 }
 
 const section = (id: string) => {

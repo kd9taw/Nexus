@@ -5,6 +5,7 @@
 // pages, and a control left outside every section are all seen.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor, act } from '@testing-library/react'
+import { pageRow } from './settingsPages.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import { SETTINGS_SECTIONS, SETTINGS_TABS } from '../settings/registry'
 import type { FeaturesApi } from '../useFeatures'
@@ -85,7 +86,7 @@ async function open() {
 /** Drawn only while something else is so: a Field Day event picked, another contest picked, this computer driving a
  *  station over the network. Each has its own test below. */
 const SOMETIMES = ['field-day', 'contest-station', 'this-computer']
-const go = (name: string) => fireEvent.click(screen.getByRole('tab', { name }))
+const go = (name: string) => fireEvent.click(pageRow(name))
 /** The section an element is, by the anchor a link to it scrolls to. */
 const sectionOf = (el: HTMLElement) =>
   SETTINGS_SECTIONS.find((s) => el.id === `settings-${s.id}` || (s.parent && el.id === s.id))?.id

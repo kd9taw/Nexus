@@ -11,6 +11,7 @@
 //     feature, so they are tested like the rest of it.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { findPageRow } from './settingsPages.testkit'
 import { keepsWhatItIsSent, saveAll } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
@@ -91,7 +92,7 @@ afterEach(cleanup)
 
 // Satellite Doppler and the orbital elements are on the Satellites tab; the radio cards and the
 // rotator stay on Radio.
-const openRadio = async () => fireEvent.click(await screen.findByRole('tab', { name: 'Satellites' }))
+const openRadio = async () => fireEvent.click(await findPageRow('Satellites'))
 const openRotatorPage = async () => fireEvent.click(await screen.findByRole('tab', { name: 'Antenna and rotator' }))
 const openRadioTab = async () => fireEvent.click(await screen.findByRole('tab', { name: 'Radio' }))
 

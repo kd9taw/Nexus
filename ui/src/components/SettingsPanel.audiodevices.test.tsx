@@ -19,6 +19,7 @@
 // VALUE switched to the label (a label reaching settings) → 2 red.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { findPageRow } from './settingsPages.testkit'
 import { saveAll } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
@@ -185,7 +186,7 @@ describe('Linux: the picker reads like the operator’s own system', () => {
     // The voice mic lives with the mode that records into it. That was `Modes` when the eleven
     // per-mode fieldsets shared one page; it is `Phone` since they were split into the three
     // tabs the nav rail itself shows.
-    fireEvent.click(await screen.findByRole('tab', { name: 'Phone' }))
+    fireEvent.click(await findPageRow('Phone'))
     const mic = await picker('Voice mic (recording)')
     expect([...mic.options].map((o) => o.textContent?.trim())).toContain('USB AUDIO CODEC')
   })

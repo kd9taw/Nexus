@@ -9,6 +9,7 @@
 // nothing at all.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, cleanup, waitFor, fireEvent, screen } from '@testing-library/react'
+import { findPageRow } from './components/settingsPages.testkit'
 import type { AppSnapshot } from './types'
 import defaultSettings from './components/__fixtures__/defaultSettings.json'
 import { EN } from './i18n'
@@ -193,7 +194,7 @@ async function rerun() {
   localStorage.setItem('nexus.shell.lookSeen', '1')
   localStorage.setItem('nexus.features.v1', JSON.stringify({ profile: 'everything', enabled: {} }))
   await mount('#settings')
-  fireEvent.click(await screen.findByRole('tab', { name: EN['settings.tabs.app'] }))
+  fireEvent.click(await findPageRow(EN['settings.tabs.app']))
   fireEvent.click(await screen.findByRole('button', { name: EN['settings.features.rerunWizard'] }))
   await screen.findByRole('heading', { name: EN['setup.station.title'] })
 }

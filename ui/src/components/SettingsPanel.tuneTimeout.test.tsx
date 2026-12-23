@@ -7,6 +7,7 @@
 // storage key (`tuneTimeoutSecs`) and with the same save rule (cleared = the 12 s default).
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { findPageRow } from './settingsPages.testkit'
 import { saveAll } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
@@ -132,7 +133,7 @@ describe('#487 the Tune timeout lives with the other transmit limits', () => {
 
   it('is not on the FT8 and FT4 page, so there is one Tune timeout', async () => {
     renderPanel()
-    fireEvent.click(await screen.findByRole('tab', { name: 'FT8 and FT4' }))
+    fireEvent.click(await findPageRow('FT8 and FT4'))
     await waitFor(() => expect(document.getElementById('settings-digital-ft8-ft4')).toBeTruthy())
     expect(document.querySelectorAll('[data-setting="tuneTimeoutSecs"]')).toHaveLength(0)
   })

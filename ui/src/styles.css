@@ -16897,8 +16897,8 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   color: var(--text);
   border-left-color: var(--accent);
 }
-/* The twenty-four tabs, top to bottom in four quiet groups. Never clipped: past its height the list
-   scrolls, as it does at 1366×768; from 1920×1080 all of them are in sight (the Settings probe). */
+/* The list of pages, top to bottom in four quiet groups. Taller than its place, it folds the groups the operator
+   is not in to one named line each (SettingsPageList.tsx); past that it scrolls, never clips. */
 .settings-tabs {
   display: flex;
   flex-direction: column;
@@ -16926,9 +16926,14 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
-/* At md the rows are 28 px, so the list scrolls less at 1366×768. */
-[data-viewport='md'] .settings-tab {
-  min-height: 28px;
+/* At md, 27 px rows and closer groups: with Modes open and the others folded the list fits 1366×768. */
+[data-viewport='md'] .settings-tab,
+[data-viewport='md'] .settings-tabfold {
+  min-height: 27px;
+}
+[data-viewport='md'] .settings-tabgroup + .settings-tabgroup {
+  margin-top: 2px;
+  padding-top: 2px;
 }
 /* Below lg the group's word gives its line to the tabs: the hairline above it is the group. */
 [data-viewport='xs'] .settings-tabgroup-label,
@@ -16936,14 +16941,72 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
 [data-viewport='md'] .settings-tabgroup-label {
   display: none;
 }
+.settings-tabrows {
+  display: flex;
+  flex-direction: column;
+}
+.settings-tabrows[hidden] {
+  display: none;
+}
+/* A folded group: its word, and shut, the names of the pages in it. One row, as a page is. */
+.settings-tabfold {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 0 var(--space-3) 0 12px;
+  border: none;
+  background: transparent;
+  color: var(--text-dim);
+  text-align: left;
+  cursor: pointer;
+}
+.settings-tabfold::before {
+  content: '›';
+  flex: none;
+}
+.settings-tabfold[aria-expanded='true']::before {
+  transform: rotate(90deg);
+}
+.settings-tabfold:hover {
+  color: var(--text);
+  background: var(--bg-elev-2);
+}
+.settings-tabfold-name {
+  flex: none;
+  font-size: calc(12px * var(--text-scale));
+  font-weight: 700;
+}
+.settings-tabfold-holds,
+.settings-tab-name {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.settings-tabfold-holds {
+  font-size: calc(11px * var(--text-scale));
+}
+/* Something on the page waits for Apply or its own Save. */
+.settings-tab-waits {
+  position: relative;
+  flex: none;
+  color: var(--alert-warning);
+  font-size: calc(11px * var(--text-scale));
+  font-weight: 700;
+}
 .settings-tab {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
   min-height: 30px;
   padding: var(--space-1) var(--space-3) var(--space-1) 10px;
   /* One line per tab, in every language: a name too long for the column ends in an ellipsis, its
      full words in its tooltip and its accessible name (Russian's long names wrapped). */
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
   border: none;
   border-left: 2px solid transparent;
   background: transparent;

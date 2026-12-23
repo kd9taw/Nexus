@@ -9,6 +9,7 @@
 // the wizard either. Re-run from Settings, the wizard keeps the screens on now.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { act, render, cleanup, waitFor, fireEvent, screen, within } from '@testing-library/react'
+import { findPageRow } from './components/settingsPages.testkit'
 import type { AppSnapshot } from './types'
 import defaultSettings from './components/__fixtures__/defaultSettings.json'
 import { EN } from './i18n'
@@ -494,7 +495,7 @@ describe('the first-run experience question in the app', () => {
     Element.prototype.scrollIntoView = () => {}
     Element.prototype.scrollTo = () => {}
     await mount('#settings')
-    fireEvent.click(await screen.findByRole('tab', { name: EN['settings.tabs.app'] }))
+    fireEvent.click(await findPageRow(EN['settings.tabs.app']))
     fireEvent.click(await screen.findByRole('button', { name: EN['settings.features.rerunWizard'] }))
     await screen.findByRole('heading', { name: EN['setup.station.title'] })
     expect(screen.queryByText(EN['setup.about.title'])).toBeNull()
@@ -658,7 +659,7 @@ describe('Look and feel in the app', () => {
     localStorage.setItem('nexus.shell.osnSeen', '1')
     localStorage.setItem('nexus.shell.lookSeen', '1')
     await mount('#settings')
-    fireEvent.click(await screen.findByRole('tab', { name: EN['settings.tabs.app'] }))
+    fireEvent.click(await findPageRow(EN['settings.tabs.app']))
     fireEvent.click(await screen.findByRole('button', { name: EN['settings.features.rerunWizard'] }))
     await screen.findByRole('heading', { name: EN['setup.station.title'] })
     fireEvent.click(screen.getByRole('button', { name: EN['setup.nav.back'] }))
@@ -716,7 +717,7 @@ describe('the UI scale reset answered in Settings, in the app', () => {
       await mount('#settings')
       expect(screen.queryByRole('dialog', { name: EN['frame.welcome.title'] })).toBeNull()
       expect(recorded()).toEqual(['pin', 'cap', 'fit'])
-      fireEvent.click(await screen.findByRole('tab', { name: EN['settings.tabs.appearance'] }))
+      fireEvent.click(await findPageRow(EN['settings.tabs.appearance']))
       const cap = await screen.findByRole('group', { name: EN['settings.workspace.scale.cap.aria'] })
       fireEvent.click(within(cap).getByRole('button', { name: '100%' }))
       expect(recorded(), 'the maximum chosen in Settings left its change unanswered, or answered others').toEqual(['pin', 'fit'])

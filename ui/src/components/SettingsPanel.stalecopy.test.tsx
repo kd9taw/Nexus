@@ -11,6 +11,7 @@
 // replaces it, so "changed elsewhere" is a change to `station` after the form has loaded.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor, within, type ByRoleMatcher } from '@testing-library/react'
+import { pageRow } from './settingsPages.testkit'
 import { openSettled, saveAll } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import { openService } from './serviceLine.testkit'
@@ -349,7 +350,7 @@ describe('what the operator changed in the form is what is saved', () => {
     openOn({ fdOperator: 'K1ABC' })
     await loaded()
     changedElsewhere({ fdOperator: 'W9XYZ' })
-    fireEvent.click(screen.getByRole('tab', { name: 'Contests' }))
+    fireEvent.click(pageRow('Contests'))
     fireEvent.change(await screen.findByDisplayValue('K1ABC'), { target: { value: 'N0AAA' } })
     await save()
     expect(station.fdOperator).toBe('N0AAA')

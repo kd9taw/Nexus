@@ -10,6 +10,7 @@
 // file them back under the heading that reads better but does not get found.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent } from '@testing-library/react'
+import { findPageRow } from './settingsPages.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import defaultSettings from './__fixtures__/defaultSettings.json'
@@ -94,7 +95,7 @@ beforeEach(() => {
 afterEach(cleanup)
 
 const openTab = async (name: string) =>
-  fireEvent.click(await screen.findByRole('tab', { name }))
+  fireEvent.click(await findPageRow(name))
 
 /** The fieldset a control sits in, by its <legend>. */
 const sectionOf = (el: HTMLElement) =>

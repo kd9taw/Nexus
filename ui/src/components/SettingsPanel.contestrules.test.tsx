@@ -7,6 +7,7 @@
 // last checked, and a line that stays after a check that failed (the toast alone is gone in seconds).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor, within } from '@testing-library/react'
+import { findPageRow } from './settingsPages.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import { pushToast } from '../toast'
@@ -87,7 +88,7 @@ beforeEach(() => {
 afterEach(cleanup)
 beforeEach(() => vi.mocked(pushToast).mockClear())
 
-const openTab = async (name: string) => fireEvent.click(await screen.findByRole('tab', { name }))
+const openTab = async (name: string) => fireEvent.click(await findPageRow(name))
 
 
 const SECTION = '#settings-contest-rules-updates'

@@ -5,6 +5,7 @@
 // way a half-made change could reach the radio, or a transmit guard could move by itself.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, act } from '@testing-library/react'
+import { findPageRow } from './settingsPages.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import { pushToast } from '../toast'
 import { SETTINGS_TABS } from '../settings/registry'
@@ -154,7 +155,7 @@ const saves = () => api.get('setSettings').mock.calls.map((c) => c[0] as Setting
 const rest = () => act(() => new Promise((r) => setTimeout(r, 60)))
 const openTab = async (id: string) => {
   const label = SETTINGS_TABS.find((t) => t.id === id)!.label
-  fireEvent.click(await screen.findByRole('tab', { name: label }))
+  fireEvent.click(await findPageRow(label))
 }
 const box = (key: string) => document.querySelector<HTMLInputElement>(`[data-setting="${key}"]`)!
 /** Typed as fingers do: focus, one change per letter, still in the box. */

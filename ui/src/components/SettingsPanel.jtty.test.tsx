@@ -8,6 +8,7 @@
 // JTTY cockpit is its one writer.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, within, waitFor } from '@testing-library/react'
+import { findPageRow } from './settingsPages.testkit'
 import { saveAll } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
@@ -84,7 +85,7 @@ async function openPsk(): Promise<HTMLFieldSetElement> {
       features={features}
     />,
   )
-  fireEvent.click(await screen.findByRole('tab', { name: 'RTTY and PSK' }))
+  fireEvent.click(await findPageRow('RTTY and PSK'))
   await screen.findByText('Start receiving when JTTY opens')
   const fs = document.getElementById('settings-psk')
   expect(fs, 'no <fieldset id="settings-psk">').not.toBeNull()

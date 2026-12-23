@@ -7,6 +7,7 @@
 // TIME onto what the box holds after React has answered the last key.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { findPageRow } from './settingsPages.testkit'
 import { keepsWhatItIsSent, saveAll } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
@@ -83,7 +84,7 @@ async function openDigital() {
       features={features}
     />,
   )
-  fireEvent.click(await screen.findByRole('tab', { name: 'FT8 and FT4' }))
+  fireEvent.click(await findPageRow('FT8 and FT4'))
   await waitFor(() => expect(document.getElementById('settings-digital-ft8-ft4')).not.toBeNull())
 }
 

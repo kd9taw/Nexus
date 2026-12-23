@@ -6,6 +6,12 @@ four groups: **My station**, **Modes**, **Log and network** and **Nexus**. Besid
 a list of the open tab's sections; click a name there to go to it. Each section
 is a card, and a long section holds named cards of its own.
 
+**Modes** is one line until you are on one of its pages or press it; press it again to
+shut it. In a small window the groups you are not in fold to one line too. Point at a
+folded line to read the pages in it. The five parts of your station each show the light
+of their check on **My station**, and an amber number beside a page counts the settings
+there that wait for **Apply** or their own **Save**.
+
 ### How Settings saves
 
 There is no Save button for the whole of Settings. Each setting is saved in the

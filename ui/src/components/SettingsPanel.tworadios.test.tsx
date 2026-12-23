@@ -24,6 +24,7 @@
 // mirrored into the edited radio's form, so Save gave the edited radio that drive.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { pageRow } from './settingsPages.testkit'
 import { saveAll, saveSomethingElse } from './settingsSave.testkit'
 import { SettingsPanel, radioPatch } from './SettingsPanel'
 import { confirmDialog } from '../confirm'
@@ -256,7 +257,7 @@ afterEach(cleanup)
 /** The page of Settings open, as an operator opens it: the radio and its CAT line on Radio, its sound cards and levels on
  *  Sound. The form being edited is one, whichever page shows. */
 function onPage(name: 'Radio' | 'Sound') {
-  const tab = screen.getByRole('tab', { name })
+  const tab = pageRow(name)
   if (tab.getAttribute('aria-selected') !== 'true') fireEvent.click(tab)
 }
 

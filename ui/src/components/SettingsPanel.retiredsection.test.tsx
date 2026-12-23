@@ -16,6 +16,7 @@
 // SEPARATE branch, by holding the generic message in place for a code that never existed.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent } from '@testing-library/react'
+import { findPageRow } from './settingsPages.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import defaultSettings from './__fixtures__/defaultSettings.json'
@@ -76,7 +77,7 @@ const withStoredSection = async (fdSection: string) => {
       Promise.resolve({ ...defaultSettings, mycall: 'KD9TAW', mygrid: 'EN52', fdSection } as never),
     )
   renderPanel()
-  fireEvent.click(await screen.findByRole('tab', { name: 'Contests' }))
+  fireEvent.click(await findPageRow('Contests'))
   return (await screen.findByText('ARRL Section', { selector: '.settings-label' })).closest(
     '.settings-field',
   ) as HTMLElement

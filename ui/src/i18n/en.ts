@@ -8870,6 +8870,7 @@ export const EN = {
   'settings.tabs.group.modes': 'Modes',
   'settings.tabs.group.logging': 'Log and network',
   'settings.tabs.group.program': 'Nexus',
+  'settings.tabs.waiting': 'Waiting for Apply or Save: {{count}}',
 
   // Backup & reset, on the App tab. `<em>` marks the OLD location in the note — an operator who knew where these
   // used to be needs to be told they moved, once, rather than left to hunt.

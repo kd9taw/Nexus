@@ -12,6 +12,7 @@ import { readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { render, screen, cleanup, fireEvent, waitFor, within } from '@testing-library/react'
+import { findPageRow } from './settingsPages.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import { EN } from '../i18n'
@@ -96,7 +97,7 @@ const PICKER = 'Whether your entry uses spotting assistance'
 /** Settings ▸ Contesting, with the Spotting assistance picker on screen. */
 const openPicker = async () => {
   renderPanel()
-  fireEvent.click(await screen.findByRole('tab', { name: 'Contests' }))
+  fireEvent.click(await findPageRow('Contests'))
   return screen.findByRole('group', { name: PICKER })
 }
 const pick = (group: HTMLElement, token: string) => fireEvent.click(within(group).getByRole('button', { name: token }))

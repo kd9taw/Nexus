@@ -6,6 +6,7 @@
 // on this computer only, never in the contest's shared definition.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { findPageRow } from './settingsPages.testkit'
 import { saveAll } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
@@ -107,7 +108,7 @@ beforeEach(() => {
 })
 afterEach(cleanup)
 
-const openContesting = async () => fireEvent.click(await screen.findByRole('tab', { name: 'Contests' }))
+const openContesting = async () => fireEvent.click(await findPageRow('Contests'))
 const inputFor = async (label: string) =>
   (await screen.findByText(label, { selector: '.settings-label' })).closest('.settings-field')!.querySelector('input') as HTMLInputElement
 const lastSaved = () => {

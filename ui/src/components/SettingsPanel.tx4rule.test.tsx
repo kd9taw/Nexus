@@ -5,6 +5,7 @@
 // operator's switch, and it says FT4 always sends RR73.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent } from '@testing-library/react'
+import { findPageRow } from './settingsPages.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import defaultSettings from './__fixtures__/defaultSettings.json'
@@ -87,7 +88,7 @@ afterEach(cleanup)
 
 async function rrrSwitch(): Promise<HTMLButtonElement> {
   renderPanel()
-  fireEvent.click(await screen.findByRole('tab', { name: 'FT8 and FT4' }))
+  fireEvent.click(await findPageRow('FT8 and FT4'))
   const span = (await screen.findAllByText('Roger with RRR (not RR73)')).find((n) => n.classList.contains('settings-label'))!
   return span.closest('.settings-field')!.querySelector<HTMLButtonElement>('button[role="switch"]')!
 }

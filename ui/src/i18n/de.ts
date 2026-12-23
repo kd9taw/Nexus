@@ -2373,6 +2373,7 @@ export const DE: PartialCatalog = {
   "settings.tabs.group.modes": "Betriebsarten",
   "settings.tabs.group.logging": "Log und Netzwerk",
   "settings.tabs.group.program": "Nexus",
+  "settings.tabs.waiting": "Wartet auf Anwenden oder Speichern: {{count}}",
   "settings.save.callsignFirst": "Vor dem Speichern das Rufzeichen unter Einstellungen ▸ Sie eintragen.",
   "settings.save.fdPositionName": "Diese Position unter Einstellungen ▸ Conteste benennen, bevor ein Club-Event gehostet oder betreten wird — die Club-Bandtafel zeigt diesen Namen.",
   "settings.save.js8GroupCannotJoin": "{{group}} ist eine Gruppe, der man nicht beitreten kann. Vor dem Speichern im Reiter JS8 aus den Gruppen entfernen.",

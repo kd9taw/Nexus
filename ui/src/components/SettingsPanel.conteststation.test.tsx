@@ -14,6 +14,7 @@
 // the panel reaches the `set_settings` payload, and comes back when the form reloads.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { findPageRow } from './settingsPages.testkit'
 import { saveAll } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
@@ -104,7 +105,7 @@ beforeEach(() => {
 afterEach(cleanup)
 
 const openContesting = async () =>
-  fireEvent.click(await screen.findByRole('tab', { name: 'Contests' }))
+  fireEvent.click(await findPageRow('Contests'))
 
 /** The input a labelled field owns. */
 const inputFor = async (label: string) =>

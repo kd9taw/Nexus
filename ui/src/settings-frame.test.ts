@@ -102,11 +102,12 @@ describe('the frame: the tab list beside one scroller of cards', () => {
     }
   })
 
-  it('draws each tab as a 28 px row at md, so the list scrolls less there, and 30 px from lg, where all of them are in sight', () => {
-    // The pane at 1366×768 is about 548 px between the bars and Save's pinned bar, less than the 24 rows need, so
-    // the list scrolls there (the Settings probe holds that the open page is in its sight).
+  it('draws each tab as a 27 px row at md, and 30 px from lg', () => {
+    // At 1366×768 the rows of every page do not fit: the groups the operator is not in fold (SettingsPageList.tsx, and
+    // the Settings probe, which holds that nothing is scrolled away).
     const tab = chain('md', TABLIST, GROUP, el('button', ['settings-tab'], { role: 'tab' }))
-    expect(value(tab, 'min-height')).toBe('28px')
+    expect(value(tab, 'min-height')).toBe('27px')
+    expect(value(chain('md', TABLIST, GROUP, el('button', ['settings-tabfold'])), 'min-height')).toBe('27px')
     expect(value(chain('lg', TABLIST, GROUP, el('button', ['settings-tab'], { role: 'tab' })), 'min-height')).toBe('30px')
     const label = chain('md', TABLIST, GROUP, el('span', ['settings-tabgroup-label']))
     expect(value(label, 'display')).toBe('none')
@@ -118,7 +119,9 @@ describe('the frame: the tab list beside one scroller of cards', () => {
   it('keeps every tab to one line, ellipsized if it must be, so the list fits at md in every language', () => {
     // Russian's five long names wrapped to two lines in the 150 px column and pushed App out of sight.
     for (const tier of TIERS) {
-      const tab = chain(tier, TABLIST, GROUP, el('button', ['settings-tab'], { role: 'tab' }))
+      const row = chain(tier, TABLIST, GROUP, el('button', ['settings-tab'], { role: 'tab' }))
+      expect(value(row, 'white-space'), tier).toBe('nowrap')
+      const tab = [...row, el('span', ['settings-tab-name'])]
       expect(value(tab, 'white-space'), tier).toBe('nowrap')
       expect(value(tab, 'text-overflow'), tier).toBe('ellipsis')
       expect(value(tab, 'overflow', 'overflow-x'), tier).toBe('hidden')

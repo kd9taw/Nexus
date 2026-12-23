@@ -11,6 +11,7 @@
 // each names the contest the operator picked, or Field Day only where the line is Field Day's.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent } from '@testing-library/react'
+import { findPageRow } from './settingsPages.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import type { FieldDayStatus } from '../types'
@@ -90,7 +91,7 @@ beforeEach(() => {
 })
 afterEach(cleanup)
 
-const openTab = async (name: string) => fireEvent.click(await screen.findByRole('tab', { name }))
+const openTab = async (name: string) => fireEvent.click(await findPageRow(name))
 
 /** The switch by its accessible name, and the hint printed beside it. */
 /** Contest mode's button: Start contest… with the mode off, Stop contest… with it on. */

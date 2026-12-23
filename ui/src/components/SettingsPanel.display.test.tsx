@@ -11,6 +11,7 @@
 //   · Performance holds Motion (Follow the computer / Reduce).
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, within, waitFor } from '@testing-library/react'
+import { pageRow } from './settingsPages.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import defaultSettings from './__fixtures__/defaultSettings.json'
 import type { FeaturesApi } from '../useFeatures'
@@ -219,7 +220,7 @@ describe('Settings ▸ Look, and Maps and waterfall: the Display sections', () =
     expect(box.checked).toBe(true)
     fireEvent.click(box)
     expect(localStorage.getItem(LOGBOOK_GLOBE_KEY)).toBe('off')
-    fireEvent.click(screen.getByRole('tab', { name: EN['settings.tabs.appearance'] }))
+    fireEvent.click(pageRow(EN['settings.tabs.appearance']))
     const w = await sectionNamed('settings.workspace.legend')
     expect(rowLabels(w)).not.toContain(EN['settings.workspace.logbookGlobe.label'])
   })

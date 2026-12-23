@@ -617,6 +617,7 @@ export const RU: PartialCatalog = {
   "settings.tabs.group.modes": "Режимы",
   "settings.tabs.group.logging": "Журнал и сеть",
   "settings.tabs.group.program": "Nexus",
+  "settings.tabs.waiting": "Ждёт «Применить» или «Сохранить»: {{count}}",
   "settings.configurations.legend": "Резервная копия и сброс",
   "settings.configurations.note": "Вся ваша конфигурация в одном файле — для нового компьютера, перед переустановкой или чтобы вернуться к заведомо рабочему состоянию. Раньше это было в разделе <em>Трансивер → Ограничения передачи и общий доступ</em>, где никто это не находил.",
   "settings.configurations.reset.label": "Начать сначала",

@@ -19,6 +19,7 @@
 // paste, and a paste never showed the bug.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, within, waitFor } from '@testing-library/react'
+import { pageRow } from './settingsPages.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import type { Settings } from '../types'
@@ -234,7 +235,7 @@ describe('#370 leaving the box shows the list as it was read', () => {
     typeInto(groups, 'ares,skcc')
     fireEvent.blur(groups)
     expect(groups.value).toBe('@ARES, @SKCC')
-    fireEvent.click(screen.getByRole('tab', { name: 'FT8 and FT4' }))
+    fireEvent.click(pageRow('FT8 and FT4'))
     await waitFor(() => expect(document.getElementById('settings-quick-reply-macros')).not.toBeNull())
     const chat = box(byName('the Chat chips'))
     chat.focus()

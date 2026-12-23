@@ -9762,6 +9762,7 @@ export const FR: PartialCatalog = {
   "settings.tabs.group.modes": "Modes",
   "settings.tabs.group.logging": "Journal et réseau",
   "settings.tabs.group.program": "Nexus",
+  "settings.tabs.waiting": "En attente d’Appliquer ou d’Enregistrer : {{count}}",
   "settings.tabs.contesting": "Concours",
   "settings.tabs.logbook": "Journal",
   "settings.tabs.sound": "Son",

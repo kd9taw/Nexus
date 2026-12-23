@@ -3,6 +3,7 @@
 // The help behind the "?" on the Settings pages, the switch that keeps it open, and the one-line services.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, waitFor, fireEvent, within } from '@testing-library/react'
+import { pageRow } from './settingsPages.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import defaultSettings from './__fixtures__/defaultSettings.json'
@@ -90,7 +91,7 @@ describe('the help behind the "?"', () => {
     expect(shown(screen.getByText(PITCH))).toBe(true)
     expect(document.querySelector('.settings-help-btn')).toBeNull()
     expect(localStorage.getItem(HELP_ALWAYS_KEY)).toBe('on')
-    fireEvent.click(screen.getByRole('tab', { name: 'SSTV' }))
+    fireEvent.click(pageRow('SSTV'))
     expect(screen.getByRole('switch', { name: 'Always show help' }).getAttribute('aria-checked')).toBe('true')
     expect(document.querySelector('.settings-scroll [data-help-name][hidden]')).toBeNull()
   })

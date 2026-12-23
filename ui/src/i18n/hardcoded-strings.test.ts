@@ -107,6 +107,8 @@ const MIGRATED = [
   'components/SettingsContestingTab.tsx',
   'components/SettingsRotatorAmpTab.tsx',
   'components/SettingsHomeTab.tsx',
+  'components/SettingsPageList.tsx',
+  'components/StationLight.tsx',
   'settings/stationHealth.ts',
   'components/SettingsAppTab.tsx',
   'components/SettingsAppearanceTab.tsx',

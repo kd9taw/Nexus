@@ -6,6 +6,7 @@
 // and that it is gone for true FSK.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, within, waitFor } from '@testing-library/react'
+import { findPageRow } from './settingsPages.testkit'
 import { saveAll } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
@@ -85,7 +86,7 @@ async function openRtty(stored: Record<string, unknown>): Promise<HTMLElement> {
     Promise.resolve({ ...defaultSettings, mycall: 'KD9TAW', mygrid: 'EN52', ...stored } as never),
   )
   renderPanel()
-  fireEvent.click(await screen.findByRole('tab', { name: 'RTTY and PSK' }))
+  fireEvent.click(await findPageRow('RTTY and PSK'))
   await screen.findByText('Keying backend')
   return document.getElementById('settings-rtty') as HTMLElement
 }

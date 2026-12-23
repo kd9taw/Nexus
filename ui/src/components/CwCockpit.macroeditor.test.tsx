@@ -16,6 +16,7 @@
 //     turns nothing off; anything live, it is the abort it always was.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, cleanup, act, fireEvent, screen, waitFor } from '@testing-library/react'
+import { findPageRow } from './settingsPages.testkit'
 import { CwCockpit } from './CwCockpit'
 import { patchSettings } from '../settings/patch'
 import { SettingsPanel } from './SettingsPanel'
@@ -383,7 +384,7 @@ describe('Save writes the store Settings ▸ CW ▸ Macros edits', () => {
         features={settingsFeatures}
       />,
     )
-    fireEvent.click(await screen.findByRole('tab', { name: 'CW' }))
+    fireEvent.click(await findPageRow('CW'))
   }
 
   it('on a profile of the operator’s own: that ONE key, over the live settings — and Settings shows it', async () => {

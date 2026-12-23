@@ -138,6 +138,8 @@ import { findDaxDevices, flexDaxAudioMissing, isDaxPaired } from '../features/da
 import type { AppSnapshot, AssistanceEvent, ClubFirewall, ClubLink, ConnEvent, CredStatus, DecodeLoad, FieldDayStatus, FreedvState, ParsecPresence } from '../types'
 import { SettingsStation } from './SettingsStation'
 import { SettingsHomeTab } from './SettingsHomeTab'
+import { SettingsPageList } from './SettingsPageList'
+import { StationHealthProvider } from './StationHealth'
 import type { Landing } from '../settings/stationHealth'
 import { SettingsContestingTab } from './SettingsContestingTab'
 import { SettingsConnections, SettingsLogPrograms } from './SettingsServicesTab'
@@ -185,13 +187,13 @@ import { ContestOverDialog, contestOverOffer, hasOffer, type ContestOverOffer } 
 import { ContestSetupWizard, SETUP_KEYS } from './ContestSetupWizard'
 import { reloadCustomContests, useCustomContests } from '../features/customContests'
 import { contestSummaryText } from './ContestView'
-import { SECTION_BOX_KEYWORDS, SETTINGS_SECTIONS, resolveTarget, sectionById, sectionsForTab, tabById, type SettingsTabGroup, type SettingsTabId } from '../settings/registry'
+import { SECTION_BOX_KEYWORDS, SETTINGS_SECTIONS, resolveTarget, sectionById, sectionsForTab, type SettingsTabId } from '../settings/registry'
 import { EXPERIENCE_LEVELS, featurePreset, foldsSettings, screensTurnedOff, startsFolded, targetOpens } from '../settings/experience'
 import { describeRadioRouting, ROUTE_MODES, ROUTE_MODE_LABEL, type RouteLine } from '../settings/describeRouting'
 import { RadioSetupWizard } from './RadioSetupWizard'
 import { useDriving } from './ThisComputerAudio'
 import { asDriveForm, newDriveForm } from '../settings/driveEdit'
-import { APPLY_GROUPS, LIVE, SAFETY, groupOf, onlyThese, waits, type ApplyGroup } from '../settings/howSaves'
+import { APPLY_GROUPS, LIVE, SAFETY, groupOf, onlyThese, waitingByPage, waits, type ApplyGroup } from '../settings/howSaves'
 import { useSaving, type SaveAnswer } from '../settings/useSaving'
 import { noteWaiting } from '../settings/waitingNote'
 import { SaveBar, SettingsSaving, SettledLine, Waits, useOpenGroups, waitingName, type SavingView } from './SettingsSaving'
@@ -623,15 +625,6 @@ function markTallCards(scroller: HTMLElement | null): void {
     if (tall !== el.hasAttribute('data-tall')) el.toggleAttribute('data-tall', tall)
   }
 }
-
-/** The tab list's four groups, in order, each with its word (read when drawn, so a language switch
- *  takes). Which tab is in which group is the registry's (`SettingsTabDef.group`). */
-const TAB_GROUPS: { id: SettingsTabGroup; label: () => string }[] = [
-  { id: 'station', label: () => t('settings.tabs.group.station') },
-  { id: 'modes', label: () => t('settings.tabs.group.modes') },
-  { id: 'logging', label: () => t('settings.tabs.group.logging') },
-  { id: 'program', label: () => t('settings.tabs.group.program') },
-]
 
 /** How the OmniRig connection option is offered, as a function of the platform.
  *
@@ -3626,6 +3619,12 @@ export function SettingsPanel({
         />
       )}
       <SettingsSaving.Provider value={savingView}>
+      <StationHealthProvider
+        saved={savedRef.current}
+        radio={radio}
+        creds={credsAt === null ? null : { value: creds, at: credsAt }}
+        deviceName={(d) => audioLabels.input[d] ?? d}
+      >
       <form
         className="settings-form"
         // Nothing here submits: Enter in a box saves that box (`useSaving`).
@@ -3635,58 +3634,8 @@ export function SettingsPanel({
       >
         <SettingsStatusPane.Provider value={statusOn ? statusEl : null}>
         <div className="settings-frame" data-status={statusOn ? '' : undefined}>
-        {/* THE TAB LIST: the pages down the side, in the registry's four quiet groups. The
-            groups are not tabs (no role, no link target); a group's word is a line from lg and a
-            hairline below it. One tablist: Up and Down walk it, Home and End jump, and the move
-            opens the tab, as a click does. Contesting is always visible (0.17.0 decision) —
-            capability, not config, gates tabs. The loop variable is `tb`, not `t`: `t` is the
-            catalog lookup this file calls. */}
-        <div
-          className="settings-tabs"
-          role="tablist"
-          aria-orientation="vertical"
-          aria-label={t('settings.panel.tabs.aria')}
-          onKeyDown={(e) => {
-            const at = SETTINGS_TABS.findIndex((tb) => tb.id === tab)
-            const n = SETTINGS_TABS.length
-            const next =
-              e.key === 'ArrowDown' ? (at + 1) % n
-              : e.key === 'ArrowUp' ? (at - 1 + n) % n
-              : e.key === 'Home' ? 0
-              : e.key === 'End' ? n - 1
-              : -1
-            if (next < 0) return
-            e.preventDefault()
-            setTab(SETTINGS_TABS[next].id)
-            const btn = e.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]')[next]
-            btn?.focus({ preventScroll: true })
-            btn?.scrollIntoView({ block: 'nearest' })
-          }}
-        >
-          {TAB_GROUPS.map((g) => (
-            <div key={g.id} className="settings-tabgroup" role="presentation" data-group={g.id}>
-              <span className="settings-tabgroup-label" aria-hidden="true">{g.label()}</span>
-              {SETTINGS_TABS.filter((tb) => tabById(tb.id)?.group === g.id).map((tb) => {
-                const name = tb.labelKey ? t(tb.labelKey) : tb.label
-                return (
-                  <button
-                    key={tb.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={tab === tb.id}
-                    tabIndex={tab === tb.id ? 0 : -1}
-                    className={`settings-tab${tab === tb.id ? ' active' : ''}`}
-                    // The full name, where a long one ends in an ellipsis in a narrow column.
-                    title={name}
-                    onClick={() => setTab(tb.id)}
-                  >
-                    {name}
-                  </button>
-                )
-              })}
-            </div>
-          ))}
-        </div>
+        {/* THE LIST OF PAGES. Contests is always in it (0.17.0 decision): capability, not config, gates pages. */}
+        <SettingsPageList pages={SETTINGS_TABS} page={tab} onPick={setTab} waiting={waitingByPage(savingView.waiting)} />
         <SettingsSectionList
           scroller={scrollRef}
           tab={tab}
@@ -3836,13 +3785,7 @@ export function SettingsPanel({
 
           {/* ---- My station, the front page ---- */}
           {tab === 'home' && (
-          <SettingsHomeTab
-            saved={savedRef.current}
-            radio={radio}
-            creds={credsAt === null ? null : { value: creds, at: credsAt }}
-            deviceName={(d) => audioLabels.input[d] ?? d}
-            onLand={landFromHome}
-          />
+          <SettingsHomeTab onLand={landFromHome} />
           )}
 
           {/* ---- Operator & radio ---- */}
@@ -7807,6 +7750,7 @@ export function SettingsPanel({
           <SaveBar />
         </div>
       </form>
+      </StationHealthProvider>
       </SettingsSaving.Provider>
     </section>
     </SettingsLanding.Provider>

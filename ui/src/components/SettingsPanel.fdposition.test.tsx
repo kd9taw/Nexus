@@ -14,6 +14,7 @@
 // blocked by a field it will never use.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor, within } from '@testing-library/react'
+import { findPageRow } from './settingsPages.testkit'
 import { saveAll, saveSomethingElse } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
@@ -164,7 +165,7 @@ async function clickSave() {
 describe('a blank position name refuses a club-sync save', () => {
   /** The Contesting tab has to be on screen before its controls can be driven. */
   async function openContesting() {
-    fireEvent.click(await screen.findByRole('tab', { name: 'Contests' }))
+    fireEvent.click(await findPageRow('Contests'))
   }
 
   it('refuses the save that TURNS HOSTING ON with the name box empty, and marks the box', async () => {
@@ -270,7 +271,7 @@ describe('a blank position name refuses a club-sync save', () => {
 // holds.
 describe('the Club Sync section says it will not run a contest the club log cannot run', () => {
   async function openContesting() {
-    fireEvent.click(await screen.findByRole('tab', { name: 'Contests' }))
+    fireEvent.click(await findPageRow('Contests'))
   }
 
   it('names the selected contest and the reason, before the switch is turned on', async () => {
@@ -338,7 +339,7 @@ describe('the Club Sync section says it will not run a contest the club log cann
 // to type; and an empty search said "same network?" and nothing else.
 describe('the club section says where the club link stands', () => {
   async function openContesting() {
-    fireEvent.click(await screen.findByRole('tab', { name: 'Contests' }))
+    fireEvent.click(await findPageRow('Contests'))
   }
   const LINK: ClubLink = {
     role: 'position',
@@ -413,7 +414,7 @@ describe('clicking a found club event joins it', () => {
   const HOSTING_REASON = 'Hosting — this position joins its own event automatically.'
 
   async function openContesting() {
-    fireEvent.click(await screen.findByRole('tab', { name: 'Contests' }))
+    fireEvent.click(await findPageRow('Contests'))
   }
   /** The backend's settings, as the shell keeps them: get_settings reads them, set_settings
    *  replaces them. `elsewhere` is another writer (Remote's settings, say). */

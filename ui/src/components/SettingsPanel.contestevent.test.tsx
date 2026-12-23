@@ -17,6 +17,7 @@
 // running contest is SettingsPanel.contestOver.test.tsx.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { findPageRow } from './settingsPages.testkit'
 import { saveAll } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
@@ -99,7 +100,7 @@ afterEach(cleanup)
 const open = async (pick: string, target?: string) => {
   station = { ...station, fdEvent: pick }
   const view = renderPanel(target)
-  if (!target) fireEvent.click(await screen.findByRole('tab', { name: 'Contests' }))
+  if (!target) fireEvent.click(await findPageRow('Contests'))
   await screen.findByRole('group', { name: 'What you are operating' })
   return view
 }

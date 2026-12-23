@@ -6,6 +6,7 @@
 // controls: what they offer, read and save.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, within, waitFor } from '@testing-library/react'
+import { findPageRow } from './settingsPages.testkit'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { keepsWhatItIsSent, saveAll, saveSomethingElse } from './settingsSave.testkit'
@@ -88,7 +89,7 @@ async function openRtty(stored: Record<string, unknown>): Promise<HTMLElement> {
     Promise.resolve({ ...defaultSettings, mycall: 'KD9TAW', mygrid: 'EN52', ...stored } as never),
   )
   renderPanel()
-  fireEvent.click(await screen.findByRole('tab', { name: 'RTTY and PSK' }))
+  fireEvent.click(await findPageRow('RTTY and PSK'))
   await screen.findByText('Keying backend')
   return document.getElementById('settings-rtty') as HTMLElement
 }

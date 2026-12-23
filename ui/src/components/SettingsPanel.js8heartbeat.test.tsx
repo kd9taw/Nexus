@@ -7,6 +7,7 @@
 // of theirs. The harness is SettingsPanel.js8.test.tsx's.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, within, waitFor } from '@testing-library/react'
+import { findPageRow } from './settingsPages.testkit'
 import { saveAll } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
@@ -92,7 +93,7 @@ async function openJs8(): Promise<HTMLElement> {
       features={features}
     />,
   )
-  fireEvent.click(await screen.findByRole('tab', { name: 'JS8' }))
+  fireEvent.click(await findPageRow('JS8'))
   await screen.findByText('Transmit speed')
   const fs = document.getElementById('settings-js8')
   expect(fs, 'no <fieldset id="settings-js8">').not.toBeNull()

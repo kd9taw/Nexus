@@ -5,6 +5,7 @@
 // the open tab's sections as cards in one scroller. The groups are not tabs: no role, no link target.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor, within } from '@testing-library/react'
+import { findPageRow, pageRow } from './settingsPages.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import defaultSettings from './__fixtures__/defaultSettings.json'
@@ -80,7 +81,7 @@ async function openTab(name: string, fieldset: string) {
       features={features}
     />,
   )
-  fireEvent.click(await screen.findByRole('tab', { name }))
+  fireEvent.click(await findPageRow(name))
   await waitFor(() => expect(document.getElementById(fieldset)).not.toBeNull())
 }
 
@@ -99,6 +100,7 @@ describe('the Settings tab list', () => {
     expect(list.getAttribute('aria-orientation')).toBe('vertical')
     const groups = [...list.querySelectorAll(':scope > .settings-tabgroup')]
     expect(groups.map((g) => g.getAttribute('data-group'))).toEqual(['station', 'modes', 'logging', 'program'])
+    pageRow('CW') // the mode pages are in a fold until it is pressed
     for (const g of groups) {
       const want = SETTINGS_TABS.filter((t) => t.group === g.getAttribute('data-group')).length
       expect(within(g as HTMLElement).getAllByRole('tab'), g.getAttribute('data-group')!).toHaveLength(want)
@@ -108,7 +110,7 @@ describe('the Settings tab list', () => {
 
   it('walks the tabs with the arrow keys, Home and End, opening and focusing each', async () => {
     const list = await open()
-    const tabs = () => within(list).getAllByRole('tab')
+    const tabs = () => within(list).getAllByRole('tab', { hidden: true })
     const first = tabs()[0]
     fireEvent.click(first)
     first.focus()

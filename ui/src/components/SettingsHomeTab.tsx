@@ -6,44 +6,15 @@
 //
 // ⛔ NOTHING HERE SETS ANYTHING, and nothing asks the radio, a sound device or a service (settings/useStationReads.ts).
 // A press goes to the line that cures what it says. Prove TX and Test CAT stay on the Radio page.
-import { useId } from 'react'
-import type { CredStatus, RadioStatus, Settings } from '../types'
+import { useContext, useId } from 'react'
 import { t } from '../i18n'
-import { alsoName, safetyName, stationHealth, type Landing, type Light, type Part, type Read } from '../settings/stationHealth'
-import { useStationReads } from '../settings/useStationReads'
+import { alsoName, safetyName, type Landing, type Part } from '../settings/stationHealth'
 import { SettingsSection } from './SettingsSection'
-import { licenseClassName } from './SettingsStation'
+import { StationHealthContext } from './StationHealth'
+import { LightMark, lightWord } from './StationLight'
 
 interface Props {
-  /** The settings as saved, never the form's unsaved ones. */
-  saved: Settings | null
-  radio: RadioStatus | undefined
-  creds: Read<CredStatus[]> | null
-  deviceName: (device: string) => string
   onLand: (to: Landing) => void
-}
-
-function lightWord(light: Light): string {
-  switch (light) {
-    case 'good':
-      return t('settings.home.light.good')
-    case 'look':
-      return t('settings.home.light.look')
-    case 'bad':
-      return t('settings.home.light.bad')
-    case 'unknown':
-      return t('settings.home.light.unknown')
-  }
-}
-
-/** The light: its shape and colour for the eye, its word for a screen reader. */
-function LightMark({ light }: { light: Light }) {
-  return (
-    <>
-      <span className="station-light" data-light={light} aria-hidden="true" />
-      <span className="sr-only">{lightWord(light)}: </span>
-    </>
-  )
 }
 
 function partName(id: Part['id']): string {
@@ -96,17 +67,8 @@ function PartCard({ part, onLand }: { part: Part; onLand: Props['onLand'] }) {
   )
 }
 
-export function SettingsHomeTab({ saved, radio, creds, deviceName, onLand }: Props) {
-  const reads = useStationReads(radio)
-  const { parts, needs, safety, also } = stationHealth({
-    ...reads,
-    saved,
-    radio,
-    creds,
-    deviceName,
-    // Its name without what the list explains after it.
-    licenceName: (value) => licenseClassName(value).split(' — ')[0],
-  })
+export function SettingsHomeTab({ onLand }: Props) {
+  const { parts, needs, safety, also } = useContext(StationHealthContext)!
   const looks = [
     ...parts.filter((p) => p.light === 'look').map((p) => `${partName(p.id)} (${p.claim})`),
     ...also.filter((a) => a.light === 'look').map((a) => `${alsoName(a.id)} (${a.claim})`),

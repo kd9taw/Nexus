@@ -8,6 +8,7 @@ import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { pageRow } from './settingsPages.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import defaultSettings from './__fixtures__/defaultSettings.json'
 import type { FeaturesApi } from '../useFeatures'
@@ -186,7 +187,7 @@ describe('Settings folding for a new operator', () => {
     // Station's one section is needed in hour one: nothing folds on this tab.
     expect(section('operator-radio').hasAttribute('data-folded')).toBe(false)
     expect(screen.queryByText(SHOW_ALL)).toBeNull()
-    fireEvent.click(screen.getByRole('tab', { name: EN['settings.tabs.appearance'] }))
+    fireEvent.click(pageRow(EN['settings.tabs.appearance']))
     await waitFor(() => expect(section('theme')).toBeTruthy())
     expect(section('theme').getAttribute('data-folded')).toBe('true')
     // The screen reader's settings never fold, for any answer.
@@ -201,7 +202,7 @@ describe('Settings folding for a new operator', () => {
   it('never folds Features on Nexus itself, where the rest folds', async () => {
     renderPanel('station', 'newToHobby')
     await waitFor(() => expect(select()).toBeTruthy())
-    fireEvent.click(screen.getByRole('tab', { name: EN['settings.tabs.app'] }))
+    fireEvent.click(pageRow(EN['settings.tabs.app']))
     await waitFor(() => expect(section('features')).toBeTruthy())
     expect(section('features').hasAttribute('data-folded')).toBe(false)
     expect(section('app-updates').getAttribute('data-folded')).toBe('true')

@@ -6,6 +6,7 @@
 // (`fdOperator`), which a club rotates, never asks.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor, within } from '@testing-library/react'
+import { pageRow } from './settingsPages.testkit'
 import { saveAll } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import { ConfirmHost } from '../confirm'
@@ -117,7 +118,7 @@ const writes = () => api.get('setSettings').mock.calls.map((c) => c[0] as Record
 /** On the Contesting tab, type `value` into the field labelled `label`. */
 async function edit(label: string, value: string) {
   await screen.findAllByDisplayValue('K9ABC')
-  fireEvent.click(screen.getByRole('tab', { name: 'Contests' }))
+  fireEvent.click(pageRow('Contests'))
   const field = screen
     .getAllByRole('textbox')
     .find((el) => el.closest('label')?.querySelector('.settings-label')?.textContent === label)
@@ -217,7 +218,7 @@ describe('a call changed just after a profile turned the contest off', () => {
     fireEvent.change(within(profiles).getByRole('combobox'), { target: { value: 'Home rig' } })
     fireEvent.click(within(profiles).getByRole('button', { name: 'Load' }))
     await waitFor(() => expect(writes()).toHaveLength(1))
-    fireEvent.click(screen.getByRole('tab', { name: 'Contests' }))
+    fireEvent.click(pageRow('Contests'))
     await edit('Callsign on the air', 'W9XYZ')
     await pressSave()
     // The load itself turned the mode off (the write above). The session on screen is still the entry's for a moment,

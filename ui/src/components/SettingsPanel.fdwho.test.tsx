@@ -18,7 +18,8 @@
 //   2. they are the SAME settings fields, not a second copy of the state — an edit made here is
 //      the edit the Station tab shows and the edit that saves.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { render, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { findPageRow } from './settingsPages.testkit'
 import { saveAll } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
@@ -148,7 +149,7 @@ afterEach(() => {
 })
 
 async function openTab(name: string) {
-  fireEvent.click(await screen.findByRole('tab', { name }))
+  fireEvent.click(await findPageRow(name))
 }
 
 /** Everything on the page saved. */

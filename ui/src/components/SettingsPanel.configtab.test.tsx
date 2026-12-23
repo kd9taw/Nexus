@@ -8,6 +8,7 @@
 // two radios configured, both ended up on one set of comm ports.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { findPageRow, pageRow } from './settingsPages.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import defaultSettings from './__fixtures__/defaultSettings.json'
@@ -196,7 +197,7 @@ describe('App tab (the old Config tab): a findable home for backup and restore',
     renderPanel()
     fireEvent.click(await screen.findByRole('tab', { name: 'Radio' }))
     for (const [page, legend] of [['Radio', 'Radios'], ['Power and safety', 'What stops a transmission']]) {
-      fireEvent.click(screen.getByRole('tab', { name: page }))
+      fireEvent.click(pageRow(page))
       await screen.findByText(legend, { selector: 'legend' })
       expect(screen.queryByRole('button', { name: 'Back up' })).toBeNull()
       expect(screen.queryByRole('button', { name: 'Restore…' })).toBeNull()
@@ -219,7 +220,7 @@ describe('App tab (the old Config tab): a findable home for backup and restore',
 describe('the station’s files: Reveal at the station, Save to this computer from afar', () => {
   // ALL.TXT and the diagnostic log are on Nexus itself, the recordings on Logbook.
   const openTab = async (tab: 'app' | 'logbook') =>
-    fireEvent.click(await screen.findByRole('tab', { name: EN[`settings.tabs.${tab}`] }))
+    fireEvent.click(await findPageRow(EN[`settings.tabs.${tab}`]))
   beforeEach(() => {
     api.get('getCredentialsStatus').mockImplementation(() => Promise.resolve([]))
     api.get('getConnectionLog').mockImplementation(() => Promise.resolve([]))

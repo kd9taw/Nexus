@@ -10,6 +10,7 @@
 // a setting (session-only, spec G3) and this file asserts its absence.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, within, waitFor } from '@testing-library/react'
+import { findPageRow } from './settingsPages.testkit'
 import { keepsWhatItIsSent, saveAll } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
@@ -109,7 +110,7 @@ afterEach(cleanup)
 
 async function openJs8(): Promise<HTMLFieldSetElement> {
   renderPanel()
-  fireEvent.click(await screen.findByRole('tab', { name: 'JS8' }))
+  fireEvent.click(await findPageRow('JS8'))
   // The panel renders once the settings promise lands; wait on a JS8 control, not the legend
   // (the word "JS8" also appears in hint text).
   await screen.findByText('Transmit speed')

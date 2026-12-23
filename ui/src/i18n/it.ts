@@ -620,6 +620,7 @@ export const IT: PartialCatalog = {
   "settings.tabs.group.modes": "Modi",
   "settings.tabs.group.logging": "Log e rete",
   "settings.tabs.group.program": "Nexus",
+  "settings.tabs.waiting": "In attesa di Applica o Salva: {{count}}",
   "settings.configurations.legend": "Backup e ripristino",
   "settings.configurations.note": "Tutta la tua configurazione in un unico file: per un nuovo computer, prima di una reinstallazione o per tornare a uno stato sicuramente funzionante. Prima si trovavano in <em>Radio → Limiti di trasmissione e condivisione</em>, dove nessuno li trovava.",
   "settings.configurations.reset.label": "Ricomincia da capo",
