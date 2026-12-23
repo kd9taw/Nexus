@@ -121,6 +121,8 @@ export interface PlacedStation extends Mark {
 /** The radius of a station's ring. */
 export const stationR = (a: AprsStation, selected: boolean, symbols: boolean, s: number) =>
   (selected ? 15.5 : a.sourceKind !== 'inet' ? 13.5 : 11.5) * s * (symbols ? 1 : 0.5)
+/** How far the rings round it reach past that: the picked one's, the second of one heard both ways. */
+export const stationRim = (a: AprsStation, selected: boolean, s: number) => (selected ? 5 : a.sourceKind === 'both' ? 2.6 : 0) * s + s
 
 export interface StationPaint {
   stations: readonly PlacedStation[]

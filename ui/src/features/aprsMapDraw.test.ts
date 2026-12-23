@@ -1,0 +1,46 @@
+// What the station paint keeps apart: names off the operator's own mark, off the panels and off each other, and which
+// names go first (features/aprsMapDraw; where the marks stand is aprsMapView.test.ts).
+import { beforeAll, describe, expect, it } from 'vitest'
+import type { AprsStation } from '../api'
+import { drawAprsStations, stationR, type StationPaint } from './aprsMapDraw'
+
+beforeAll(() => {
+  ;(globalThis as unknown as { Path2D: unknown }).Path2D ??= class {}
+})
+const NOW = 1_790_000_000
+const st = (call: string, over: Partial<AprsStation> = {}): AprsStation =>
+  ({ call, lat: 42, lon: -89, symbolTable: '/', symbolCode: '-', kind: 'position', text: '', speedKnots: null, courseDeg: null, path: [], raw: '', lastHeardUnix: NOW, lastRfUnix: NOW, lastInetUnix: null, sourceKind: 'rf', packets: 1, firstHeardUnix: NOW, wx: null, ...over }) as AprsStation
+/** Paint these, each at its place, and answer the names lettered: their boxes, 6 px a character. */
+function paint(at: [AprsStation, number, number][], over: Partial<StationPaint> = {}) {
+  const names: { text: string; x0: number; x1: number; y0: number; y1: number }[] = []
+  const ctx = new Proxy({} as Record<string | symbol, unknown>, {
+    get: (t, k) => (k in t ? t[k] : k === 'measureText' ? (x: string) => ({ width: x.length * 6 }) : () => {}),
+  }) as unknown as CanvasRenderingContext2D
+  drawAprsStations(ctx, {
+    stations: at.map(([a, x, y]) => ({ a, x, y, r: stationR(a, false, true, 1) })), groups: [], heard: at.map(([a]) => a), selected: null, labels: true, symbols: true,
+    place: () => null, map: { w: 900, h: 600 }, s: 1, nowSec: NOW, fadeAfterMin: 20, ttlMin: 60, opacity: 1, units: 'imperial', me: { lat: 42.1, lon: -89 }, mePx: null, keepOff: [],
+    ink: (_t, f) => f, letter: (text, x, y) => names.push({ text, x0: x, x1: x + text.length * 6, y0: y - 6, y1: y + 6 }), ...over,
+  })
+  return names
+}
+
+describe('the names on the APRS map', () => {
+  it('never stand over the operator’s own mark', () => {
+    // The station is just left of the operator, so its name's first place, on its right, is over the mark.
+    const alone = paint([[st('W9AAA'), 400, 300]])[0]
+    expect(alone.x0).toBeGreaterThan(400)
+    const [n] = paint([[st('W9AAA'), 400, 300]], { mePx: [440, 300] })
+    const gap = Math.hypot(Math.max(n.x0 - 440, 0, 440 - n.x1), Math.max(n.y0 - 300, 0, 300 - n.y1))
+    expect(gap).toBeGreaterThan(10)
+  })
+  it('keep off a panel', () => {
+    const panel = { x0: 412, y0: 250, x1: 520, y1: 350 }
+    const [n] = paint([[st('W9AAA'), 390, 300]], { keepOff: [panel] })
+    expect(n.x1 <= panel.x0 || n.x0 >= panel.x1 || n.y1 <= panel.y0 || n.y0 >= panel.y1).toBe(true)
+  })
+  it('go to what the radio heard before what the internet reports, and give a moving one’s speed', () => {
+    const inet = st('N0NET', { sourceKind: 'inet', speedKnots: 30, courseDeg: 10, lastHeardUnix: NOW + 5 })
+    const all = paint([[inet, 100, 100], [st('W9AAA'), 300, 300], [st('W9CAR-9', { speedKnots: 20, courseDeg: 90 }), 500, 300]]).map((n) => n.text)
+    expect(all).toEqual(['W9CAR-9', '23 mph', 'W9AAA', 'N0NET'])
+  })
+})

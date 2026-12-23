@@ -84,7 +84,7 @@ import {
   zoomForReach,
   type MarkGroup,
 } from '../features/aprsMapView'
-import { drawAprsStations, drawGridSquares, drawRingNames, stationR, type PlacedStation } from '../features/aprsMapDraw'
+import { drawAprsStations, drawGridSquares, drawRingNames, stationR, stationRim, type PlacedStation } from '../features/aprsMapDraw'
 import { AprsGroupButtons, AprsGroupList, AprsMapKey, StreetOffer } from './AprsMapParts'
 import { SAT_ICON_RECTS, SAT_ICON_TILT_DEG } from '../features/satIcon'
 import { surfaceGet, surfaceHasOwn, surfaceSet } from '../features/windowScope'
@@ -1572,17 +1572,18 @@ export function MapView({
   const aprsMarks = useMemo((): { stations: PlacedStation[]; groups: MarkGroup[]; perKm: number } => {
     const proj = layers.aprs.visible || embedded?.aprs ? (size.w > 0 ? projectionFor(size.w, size.h) : null) : null
     if (!proj) return { stations: [], groups: [], perKm: 0 }
+    const isSel = (a: AprsStation) => a.call.toUpperCase() === selectedAprs?.toUpperCase()
     const placed: PlacedStation[] = []
     for (const a of layers.aprs.visible ? (aprs ?? []) : []) {
       const p = a.lat == null || a.lon == null ? null : placePoint(kind, proj, { lat: a.lat, lon: a.lon })
-      if (p) placed.push({ a, x: p[0], y: p[1], r: stationR(a, a.call.toUpperCase() === selectedAprs?.toUpperCase(), aprsSymbolsOn, markerScale) })
+      if (p) placed.push({ a, x: p[0], y: p[1], r: stationR(a, isSel(a), aprsSymbolsOn, markerScale) })
     }
     const mine = myQth && placePoint(kind, proj, myQth)
     const { groups, loose } = groupMarks(
       placed
         .slice()
         .sort((p, q) => p.a.firstHeardUnix - q.a.firstHeardUnix || (p.a.call < q.a.call ? -1 : 1))
-        .map((p) => ({ key: p.a.call, x: p.x, y: p.y, r: p.r, may: mayGroup(p.a, selectedAprs ?? null, myCall) })),
+        .map((p) => ({ key: p.a.call, x: p.x, y: p.y, r: p.r + stationRim(p.a, isSel(p.a), markerScale), may: mayGroup(p.a, selectedAprs ?? null, myCall) })),
       { near: 23 * markerScale, s: markerScale, map: size, fixed: mine ? [{ x: mine[0], y: mine[1], r: 11 * markerScale }] : [] },
     )
     return {
@@ -1591,7 +1592,7 @@ export function MapView({
       stations: placed
         .filter((p) => loose.has(p.a.call))
         .sort((p, q) => {
-          const over = (x: PlacedStation) => (x.a.call.toUpperCase() === selectedAprs?.toUpperCase() ? 2 : x.a.sourceKind !== 'inet' ? 1 : 0)
+          const over = (x: PlacedStation) => (isSel(x.a) ? 2 : x.a.sourceKind !== 'inet' ? 1 : 0)
           return over(p) - over(q) || p.a.lastHeardUnix - q.a.lastHeardUnix
         }),
       // The street map is a Mercator: its scale at the middle of the view, not at the equator.
@@ -2481,7 +2482,7 @@ export function MapView({
       // The marks first, so the rings' names and the callsign tag keep off them. An arrow's tip is one too.
       for (const { a, x, y, r } of aprsMarks.stations) {
         const isSel = a.call.toUpperCase() === sel
-        marks.push({ x, y, r: r + (isSel ? 6 : a.sourceKind === 'both' ? 3.5 : 1) * ms })
+        marks.push({ x, y, r: r + stationRim(a, isSel, ms) })
         if (isMoving(a) && a.courseDeg != null) {
           const turn = ((a.courseDeg - 90) * Math.PI) / 180
           const out = r + Math.min(24, 9 + (a.speedKnots as number) * 0.28) * ms
