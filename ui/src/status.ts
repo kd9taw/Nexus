@@ -24,8 +24,12 @@ const listeners = new Set<Listener>()
 // critical → warning → info for display ordering.
 const ORDER: Record<StatusTier, number> = { critical: 0, warning: 1, info: 2 }
 
+/** Worst first. The log's own sign (features/logSave) is the last of the critical ones: it can stand for hours,
+ *  and must not take the first place from an alarm about the transmitter that comes up meanwhile. */
+const rank = (i: StatusItem) => (i.id === 'logSave' ? 0.5 : ORDER[i.tier])
+
 function snapshot(): StatusItem[] {
-  return [...items.values()].sort((a, b) => ORDER[a.tier] - ORDER[b.tier])
+  return [...items.values()].sort((a, b) => rank(a) - rank(b))
 }
 function emit() {
   const snap = snapshot()

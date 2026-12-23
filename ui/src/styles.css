@@ -16375,6 +16375,11 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   font-size: calc(11px * var(--text-scale));
   color: var(--text-faint);
 }
+.log-unsaved {
+  color: var(--alert-warning);
+  font-size: calc(12px * var(--text-scale));
+  font-weight: 700;
+}
 .export-btn {
   border: 1px solid var(--border);
   background: var(--bg-elev-2);

@@ -15583,6 +15583,12 @@ export const EN = {
   'shell.lane.txPowerZero.detail':
     'The radio reports 0% power and transmit is armed — it will key and put nothing on the air. Check the rig\u2019s own power for THIS mode (Yaesu rigs keep a separate level for SSB, DATA, CW and AM), or the RF power slider on the Phone, RTTY, PSK or SSTV screen.',
   'shell.lane.recording.message': 'RECORDING',
+  'shell.lane.logSave.message': 'LOG NOT SAVED',
+  'shell.lane.logSave.brief': 'LOG NOT SAVED: leave Nexus open',
+  'shell.lane.logSave.detail': {
+    one: '{{count}} change is not in your log yet: {{reason}}. Nexus keeps trying. Leave it open until this sign is gone.',
+    other: '{{count}} changes are not in your log yet: {{reason}}. Nexus keeps trying. Leave it open until this sign is gone.',
+  },
   // Parsec presence mode stopped a transmission while the operator was away; the lane keeps it
   // until they transmit again. `{{what}}` is a list of the `.what.*` entries below.
   'shell.lane.parsecStop.message': 'PARSEC DROPPED — TX STOPPED',

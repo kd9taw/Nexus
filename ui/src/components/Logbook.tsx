@@ -5,6 +5,7 @@
 // formats, identical in every language. See the invariant-token rule in `i18n/index.ts`.
 
 import { SharedLogSummary } from '../features/sharedLogStatus'
+import { useCriticalLane } from './TxAlarmBanner'
 import { Fragment, lazy, Suspense, useCallback, useDeferredValue, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { confirmDialog } from '../confirm'
 import { oneLineTyped } from '../typedInput'
@@ -378,6 +379,17 @@ const LOTW_BACKLOG = { kind: 'lotwBacklog' } as const satisfies LogQuestion
 /** How many contacts the log holds: the count badge, the purge warning, the exports' gates. */
 const LOG_SIZE = { kind: 'logSize' } as const satisfies LogQuestion
 
+/** What the log is; or, while it has not taken a change, that it is not saved (features/logSave). In words here
+ *  too, on the screen where contacts are edited: the top bar's sign can be cut to its flag. */
+function LogSub() {
+  const unsaved = useCriticalLane().find((i) => i.id === 'logSave')
+  if (!unsaved) return <span className="log-sub">{t('logbook.subtitle')}</span>
+  return (
+    <span className="log-sub log-unsaved" role="status" title={unsaved.detail}>
+      {unsaved.brief ?? unsaved.message}
+    </span>
+  )
+}
 
 export function Logbook({
   defaultBand,
@@ -3306,7 +3318,7 @@ export function Logbook({
               {logSize}
             </span>
           )}
-          <span className="log-sub">{t('logbook.subtitle')}</span>
+          <LogSub />
           {listTotal !== logSize && listTotal > 0 && (
             <span className="log-summary-item">{t('logbook.summary.shown', { count: listTotal })}</span>
           )}

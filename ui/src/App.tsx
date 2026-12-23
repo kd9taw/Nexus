@@ -262,6 +262,7 @@ import { slotOverDroppedLane } from './features/slotOverDropped'
 import { pttRefusedLane } from './features/pttRefused'
 import { pcMicLane } from './features/pcMic'
 import { voiceDroppedLane } from './features/voiceDropped'
+import { logSaveLane } from './features/logSave'
 import { atuFailedLane } from './features/atuFailed'
 import { clockRepairHoldLane } from './features/clockRepairHold'
 import { useAprsIsStatus, useCallbookLogins, useConnectionNotices } from './features/connectionNotices'
@@ -996,6 +997,12 @@ function App() {
         : null,
     )
   }, [snap?.radio.txPowerZero])
+
+  // Changes the log has not taken, for as long as one waits: the notice below can be closed, and an
+  // operator who then closes Nexus believing them saved would lose them.
+  useEffect(() => {
+    setStatus('logSave', logSaveLane(snap?.logSaveTrouble))
+  }, [snap?.logSaveTrouble])
 
   // A per-QSO recording that could not be written. The contact IS logged — only the audio failed —
   // so this is a warning in the lane rather than an error on the log action, and it names the full

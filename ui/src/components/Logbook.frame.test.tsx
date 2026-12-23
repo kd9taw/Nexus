@@ -7,6 +7,7 @@
 import { describe, it, expect, vi, beforeAll, afterEach } from 'vitest'
 import { render, waitFor, cleanup, fireEvent, screen, act } from '@testing-library/react'
 import { Logbook } from './Logbook'
+import { setStatus } from '../status'
 import type { LogQuestion } from '../features/logAnswers'
 import { logTableUsefulPx, DEFAULT_LOG_COLUMNS, renderedColumns } from '../features/logColumns'
 
@@ -227,5 +228,22 @@ describe('the day bands', () => {
     fireEvent.click(screen.getByRole('columnheader', { name: 'Call' }))
     await waitFor(() => expect(rows()[0].textContent).toContain('K1AAA'))
     await waitFor(() => expect(days()).toEqual([null, null, null, null]))
+  })
+})
+
+describe('changes the log has not taken', () => {
+  it('⛔ the summary line says so in plain words for as long as one waits, with the reason on hover', async () => {
+    engineLog.mockResolvedValue(LOG)
+    render(<Logbook defaultBand="20m" defaultFreqMhz={14.074} defaultMode="FT8" />)
+    await screen.findByText('ADIF contacts')
+    act(() =>
+      setStatus('logSave', { tier: 'critical', message: 'LOG NOT SAVED', brief: 'LOG NOT SAVED: leave Nexus open', detail: 'the reason' }),
+    )
+    const sign = screen.getByText(/LOG NOT SAVED: leave Nexus open/)
+    expect(sign.closest('.log-summary')).not.toBeNull()
+    expect(sign.getAttribute('title')).toBe('the reason')
+    expect(screen.queryByText('ADIF contacts'), 'in the place of the plain words').toBeNull()
+    act(() => setStatus('logSave', null))
+    expect(screen.getByText('ADIF contacts')).toBeTruthy()
   })
 })

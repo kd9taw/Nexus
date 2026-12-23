@@ -14,6 +14,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, cleanup, screen, act, waitFor } from '@testing-library/react'
 import { dismissToast, subscribeToasts, type Toast } from './toast'
+import { subscribeStatus, type StatusItem } from './status'
 import { t } from './i18n'
 import type { AppSnapshot} from './types'
 
@@ -180,4 +181,30 @@ describe('the logbook database refused a change (C10b)', () => {
     await screen.findByText(retrying())
   })
 
+  it('⛔ with the notice closed, a sign stays for as long as a change waits, says to leave Nexus open, and goes when all is saved', async () => {
+    let lane: StatusItem[] = []
+    const stop = subscribeStatus((now) => {
+      lane = now
+    })
+    const sign = () => lane.find((i) => i.id === 'logSave')
+    await openApp()
+    expect(sign(), 'control: nothing waits').toBeUndefined()
+    act(() => state.push?.(trouble(2, 0)))
+    await screen.findByText(retrying())
+    act(() => toasts.forEach((x) => dismissToast(x.id)))
+    act(() => state.push?.(trouble(2, 0)))
+    expect(saying(retrying()), 'the notice is gone for good').toHaveLength(0)
+    // Critical: the only tier that is on screen on every view.
+    expect(sign()).toMatchObject({ tier: 'critical', message: 'LOG NOT SAVED', brief: 'LOG NOT SAVED: leave Nexus open' })
+    expect(sign()?.detail).toBe(
+      `2 changes are not in your log yet: ${REASON}. Nexus keeps trying. Leave it open until this sign is gone.`,
+    )
+    // One the logbook refused for good: leaving Nexus open does not save it, and it is not said to.
+    act(() => state.push?.(trouble(0, 1)))
+    expect(sign()).toMatchObject({ message: 'LOG NOT SAVED', detail: held() })
+    expect(sign()?.brief).toBeUndefined()
+    act(() => state.push?.({ ...base, logSaveTrouble: null } as AppSnapshot))
+    expect(sign()).toBeUndefined()
+    stop()
+  })
 })
