@@ -48,7 +48,7 @@ export function AprsGroupButtons({
           type="button"
           data-group={g.id}
           tabIndex={g.id === current ? 0 : -1}
-          aria-label={t(lists.has(g.id) ? 'aprs.map.group.hoverList' : 'aprs.map.group.hover', { count: g.keys.length })}
+          aria-label={lists.has(g.id) ? t('aprs.map.group.hoverList', { count: g.keys.length }) : t('aprs.map.group.hover', { count: g.keys.length })}
           style={{ left: g.x - g.r, top: g.y - g.r, width: 2 * g.r, height: 2 * g.r }}
           onFocus={() => setStop(g.id)}
           onClick={(e) => {

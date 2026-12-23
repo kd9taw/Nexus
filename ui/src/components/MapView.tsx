@@ -3985,7 +3985,7 @@ export function MapView({
           : t('map.sun.regions.empty', { day })
       }`
     }
-    if (hit.kind === 'aprsGroup') return t(aprsMarks.lists.has(hit.id) ? 'aprs.map.group.hoverList' : 'aprs.map.group.hover', { count: hit.n })
+    if (hit.kind === 'aprsGroup') return aprsMarks.lists.has(hit.id) ? t('aprs.map.group.hoverList', { count: hit.n }) : t('aprs.map.group.hover', { count: hit.n })
     if (hit.kind === 'aprs') {
       const a = aprs?.find((x) => x.call === hit.name)
       if (!a) return hit.name
