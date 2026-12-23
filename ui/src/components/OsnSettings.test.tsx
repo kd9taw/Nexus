@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// SETTINGS ▸ APP ▸ OPEN SPOTTING NETWORK (components/OsnSettings.tsx): two switches, each on its
+// SETTINGS ▸ SPOTS AND ALERTS ▸ OPEN SPOTTING NETWORK (components/OsnSettings.tsx): two switches, each on its
 // own; the outbox is the file, byte for byte, as the station reads it, but for a score the operator
 // was not shown, drawn as ••• (src-tauri osn.rs tests that the
 // station's read IS the file); "Delete unsent records" removes it; the status line (in both clocks), the count and
@@ -61,7 +61,7 @@ describe('Settings ▸ Open Spotting Network', () => {
     try {
       const { container } = await mount({ takePart: true, showScores: true, consented: true })
       expect(container.querySelector('.osn-status')?.textContent).toBe(
-        'Nothing is sent: the Open Spotting Network takes only an amateur radio callsign, and it does not take W9XYZ1. Sending starts again once you change your callsign in Settings ▸ Station.',
+        'Nothing is sent: the Open Spotting Network takes only an amateur radio callsign, and it does not take W9XYZ1. Sending starts again once you change your callsign in Settings ▸ You.',
       )
     } finally {
       view = before
