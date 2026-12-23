@@ -61,6 +61,7 @@ async function cockpit(radioHasMic: boolean) {
       active
       theme="dark"
       myGrid="EM28"
+      myCall=""
       onTune={() => {}}
       radio={{
         dialMhz: 144.39,
@@ -133,6 +134,7 @@ describe('APRS while the radio has the mic', () => {
         active
         theme="dark"
         myGrid="EM28"
+        myCall=""
         onTune={() => {}}
         radio={{ dialMhz: 144.39, band: '2m', sideband: 'FM', txEnabled: true, flexRadioHasMic: true }}
       />,

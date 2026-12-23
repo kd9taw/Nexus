@@ -2291,3 +2291,52 @@ fn the_status_carries_the_stations_transmit_hold() {
     assert_eq!(hold(&client), json!({ "ownerNotified": false }));
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// ★ An over the station's own stall ended is told in the station's own word: Stop's road has none
+/// for it and says the audio gap, and the snapshot says the radio, or the station, was slow.
+/// CONTROL: an audio gap the snapshot says nothing of stays one, and another end keeps its own word
+/// whatever the snapshot still says.
+#[test]
+fn a_stall_at_the_station_is_told_in_the_stations_own_word() {
+    use crate::remote_service::lan::stop_road::Down;
+    use tempo_app::mic::{MicEnded, MicStatus};
+    let (shack, end, client, _s, dir) = present_for(Duration::from_secs(5));
+    let road = lock(&shack.road).clone().unwrap();
+    let said = |client: &Client| serde_json::to_value(client.status()).unwrap()["over"].clone();
+    for (n, ended, radio, why) in [
+        (
+            4,
+            MicEnded::RadioSlow,
+            json!({"streamMicEnded": "radioSlow"}),
+            "radioSlow",
+        ),
+        (
+            5,
+            MicEnded::StationSlow,
+            json!({"streamMicEnded": "stationSlow"}),
+            "stationSlow",
+        ),
+        (6, MicEnded::AudioGap, json!({}), "audioGap"),
+        (
+            7,
+            MicEnded::Stopped,
+            json!({"streamMicEnded": "radioSlow"}),
+            "stopped",
+        ),
+    ] {
+        shack.feeds("snapshot/1", n, json!({ "radio": radio }));
+        for (armed, ended) in [(true, None), (false, Some(ended))] {
+            end.say(&Down::Mic(MicStatus {
+                armed,
+                keyed: armed,
+                ended,
+                ..MicStatus::default()
+            }));
+            eventually("the over as the station says it", || {
+                road.heard().mic.is_some_and(|mic| mic.armed == armed)
+            });
+        }
+        assert_eq!(said(&client), json!({"phase": "ended", "why": why}));
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}

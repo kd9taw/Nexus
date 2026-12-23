@@ -53,7 +53,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-const props = { myGrid: 'EN52', stations: [], prop: null, selectedCall: null, onSelectCall: () => {}, needByCall: new Map(), intent: 'dx' as const }
+const props = { myGrid: 'EN52', myCall: '', stations: [], prop: null, selectedCall: null, onSelectCall: () => {}, needByCall: new Map(), intent: 'dx' as const }
 
 async function mount(theme: 'light' | 'dark') {
   await act(async () => {

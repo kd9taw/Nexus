@@ -59,6 +59,7 @@ export interface RailLink {
 export type BoxSource = Pick<
   DashRailProps,
   | 'myGrid'
+  | 'myCall'
   | 'stationPowerW'
   | 'antGainDbi'
   | 'theme'

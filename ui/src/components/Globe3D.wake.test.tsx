@@ -173,7 +173,7 @@ const breathing = {
   ...quiet,
   openings: [{ band: '20m', mode: 'F2', octant: 'E', bearingDeg: 60, maxKm: 7000, probability: 0.7 }],
 } as unknown as PropagationSnapshot
-const props = (myGrid: string, prop: PropagationSnapshot) => ({ myGrid, prop, selectedCall: null, onSelectCall: () => {} })
+const props = (myGrid: string, prop: PropagationSnapshot) => ({ myGrid, myCall: '', prop, selectedCall: null, onSelectCall: () => {} })
 
 /** Mount, let the still globe fall asleep, and start counting nesting from there. */
 async function asleep(myGrid = 'EN52', prop = quiet) {

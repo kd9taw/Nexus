@@ -1066,10 +1066,9 @@ mod tests {
     /// is right.
     #[test]
     fn a_transport_failure_says_what_actually_failed() {
-        // A refused connect: bind a port, drop it, connect to nothing.
-        let l = TcpListener::bind("127.0.0.1:0").expect("bind");
-        let port = l.local_addr().expect("addr").port();
-        drop(l);
+        // A refused connect: a launch port, never one a `:0` bind let go, which another test's
+        // server can be given.
+        let port = crate::live::test_ports::launch_port();
         let e = upload(
             &dest(&format!("https://127.0.0.1:{port}")),
             KEY,
@@ -1245,9 +1244,8 @@ mod tests {
     #[test]
     fn the_api_key_never_reaches_a_station_info_error_or_url_error() {
         // A port nothing listens on: a transport failure, the error most likely to quote a URL.
-        let l = TcpListener::bind("127.0.0.1:0").expect("bind");
-        let port = l.local_addr().expect("addr").port();
-        drop(l);
+        // A launch port, never one a `:0` bind let go, which another test's server can be given.
+        let port = crate::live::test_ports::launch_port();
         let e = fetch_station_info(&dest(&format!("https://127.0.0.1:{port}")), KEY).unwrap_err();
         let runs = key_runs(KEY);
         assert!(

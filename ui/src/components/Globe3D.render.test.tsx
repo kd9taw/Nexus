@@ -167,11 +167,15 @@ const ringLayer = (
   ReactGlobe as unknown as { __ringLayer: { objs: Map<object, object>; pings: number } }
 ).__ringLayer
 
-/** The last ResizeObserver callback Globe3D installed — fired by hand to simulate a resize. */
+/** Every ResizeObserver callback Globe3D installed — fired by hand to simulate a resize. */
 let roCallback: (() => void) | null = null
 class RO {
   constructor(cb: () => void) {
-    roCallback = cb
+    const rest = roCallback
+    roCallback = () => {
+      rest?.()
+      cb()
+    }
   }
   observe() {}
   unobserve() {}
@@ -221,7 +225,7 @@ const ROSTER = [station('K1AB', 'FN42'), station('W6XY', 'CM87')]
 const clone = (s: Station[]) => s.map((x) => ({ ...x }))
 
 function props(prop: PropagationSnapshot, stations: Station[]) {
-  return { myGrid: 'EN52', prop, selectedCall: null, onSelectCall: () => {}, stations }
+  return { myGrid: 'EN52', myCall: '', prop, selectedCall: null, onSelectCall: () => {}, stations }
 }
 
 const lastArcs = () => renders[renders.length - 1].arcsData as unknown[]

@@ -32,7 +32,7 @@ const prop = (spots: MapSpot[]) => ({ source: 'live', spots, openings: [], dxped
 async function hint(intent: MapIntent, p: PropagationSnapshot | null) {
   let v: ReturnType<typeof render>
   await act(async () => {
-    v = render(<MapView myGrid="EN52" theme={'dark' as never} stations={[]} prop={p} selectedCall={null} onSelectCall={() => {}} needByCall={new Map()} intent={intent} />)
+    v = render(<MapView myGrid="EN52" myCall="" theme={'dark' as never} stations={[]} prop={p} selectedCall={null} onSelectCall={() => {}} needByCall={new Map()} intent={intent} />)
   })
   return v!.container.querySelector('.map-empty-hint:not(.sats)')
 }

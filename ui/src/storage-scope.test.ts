@@ -215,6 +215,8 @@ export const PER_SURFACE = [
   'nexus.ota.program',
   'nexus.ota.sortAsc',
   'nexus.ota.sortKey',
+  // Stay on this board: what HUNT does on THIS board.
+  'nexus.ota.stay',
   // The Phone audio scope's span chips, for the same reason as CW's.
   'nexus.phone.scope.span',
   'nexus.phonescope.dss',

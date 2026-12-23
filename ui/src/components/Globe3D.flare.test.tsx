@@ -155,7 +155,7 @@ const snap = (xrayAt?: number) =>
   }) as unknown as PropagationSnapshot
 
 function globe(xrayLong: number, prop = snap()) {
-  return <Globe3D myGrid="EN52" prop={prop} selectedCall={null} onSelectCall={() => {}} stations={[]} xrayLong={xrayLong} />
+  return <Globe3D myGrid="EN52" myCall="" prop={prop} selectedCall={null} onSelectCall={() => {}} stations={[]} xrayLong={xrayLong} />
 }
 async function mount(xrayLong: number, prop = snap()) {
   vi.useFakeTimers({ now: NOW })
