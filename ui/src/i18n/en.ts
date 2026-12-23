@@ -1774,6 +1774,31 @@ export const EN = {
     one: ' {{count}} was deleted from the log.',
     other: ' {{count}} were deleted from the log.',
   },
+  // "Sign from ADIF location" on, and contacts that do not say which of the operator's calls they
+  // were made under: asked before any is signed. `{{call}}` and `{{grid}}` are the station's own,
+  // from Settings; `{{tool}}` is the clean-up tools' own words for Bulk edit. `grid` is appended to
+  // `body` and keeps its leading space, as does `operators`, where some of them name an operator who is
+  // not `{{call}}`; `{{rest}}` is `leave`, the button; `left` is the note after an upload that left
+  // some out.
+  'logbook.lotw.noCall.title': {
+    one: '{{count}} contact records no station call. Upload it as {{call}}?',
+    other: '{{count}} contacts record no station call. Upload them as {{call}}?',
+  },
+  'logbook.lotw.noCall.body':
+    'LoTW matches a contact only under the call it was made with, and Nexus cannot tell which of your calls was used here. Sign them only if it was {{call}}. “{{rest}}” leaves these out: they stay in your log unchanged, marked as not uploaded. To record a call for good, use {{tool}}.',
+  'logbook.lotw.noCall.operators': {
+    one: ' {{count}} of them names an operator other than {{call}}, and would be signed as {{call}} too.',
+    other: ' {{count}} of them name an operator other than {{call}}, and would be signed as {{call}} too.',
+  },
+  'logbook.lotw.noCall.grid':
+    ' A contact with no grid of its own is signed with your grid now, {{grid}}.',
+  'logbook.lotw.noCall.send': { one: 'Sign it as {{call}}', other: 'Sign all as {{call}}' },
+  'logbook.lotw.noCall.leave': 'Upload the rest',
+  'logbook.lotw.noCall.cancel': 'Cancel',
+  'logbook.lotw.noCall.left': {
+    one: '{{count}} contact was left out: it records no station call. It stays marked as not uploaded to LoTW.',
+    other: '{{count}} contacts were left out: they record no station call. They stay marked as not uploaded to LoTW.',
+  },
   // Contacts held back from a LoTW upload because TQSL does not know their mode yet (a JTTY
   // contact, written `MODE=MFSK SUBMODE=JTTY`): the station's own sentence, for the screen. JTTY,
   // TQSL and LoTW are names.
