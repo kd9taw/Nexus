@@ -1120,6 +1120,29 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* THE LOG TAG (shell/ShellBars LogTag): whose logbook is open, beside the call, only in a window on a profile's
+   own logbook. The operator chip's box above, and for its reasons: a zero basis and a small floor to the bar's
+   line, then a grower ahead of the lane that stops at its own text. The floor holds LOG whole, its padding and
+   border; the name ends in an ellipsis. Its colours are styles.css's. */
+.shell-logtag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4em;
+  flex: 1000 1 0;
+  min-width: 4.4em;
+  max-width: max-content;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.shell-logtag-tag {
+  flex: none;
+}
+.shell-logtag-text {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 /* THE TRANSMITTER ALARM CELL (TxAlarmBanner, `.ch-txalarm`; operator pick "One line inside the strip",
    2026-11-07): one line IN THE TX STRIP'S ROW, beside the TX state (FT: on its second line, after Log). It holds
    the station's transmitter alarm and every critical status-lane item, which the top bar's lane may cut.

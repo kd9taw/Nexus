@@ -31,6 +31,7 @@ import { withErrorToast } from '../toast'
 import type { SharedLogNotTaken, SharedLogOverview } from '../types'
 import { Dialog } from './ui/Dialog'
 import { laneLines } from '../features/sharedLogStatus'
+import { useOwnLogbook } from '../features/ownLogbook'
 
 /** Home's reason, in words. */
 function whyText(why: SharedLogNotTaken['why']): string {
@@ -69,7 +70,14 @@ function joinRefusal(code: unknown): string {
   }
 }
 
+/** The section: on a profile's own logbook it is not offered, and says why. */
 export function SharedLogSettings() {
+  return useOwnLogbook() === null
+    ? <StationSharedLog />
+    : <p className="settings-note" role="status">{t('settings.sharedLog.ownLogbook')}</p>
+}
+
+function StationSharedLog() {
   const [overview, setOverview] = useState<SharedLogOverview | null>(null)
   const [notTaken, setNotTaken] = useState<SharedLogNotTaken[] | null>(null)
   const [address, setAddress] = useState('')

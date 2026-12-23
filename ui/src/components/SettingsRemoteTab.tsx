@@ -9,6 +9,7 @@ import { LanStation } from '../remote-native/LanStation'
 import { BetaNote } from '../remote-web/BetaNote'
 import type { Settings } from '../types'
 import { t } from '../i18n'
+import { UnlessOwnLogbook } from './SettingsOwnLogbook'
 import { drivesAnotherStation } from '../features/durableStore'
 import type { FieldKey } from './settingsPanelShared'
 import { IS_WINDOWS } from '../platform'
@@ -100,7 +101,8 @@ export function SettingsRemoteTab({
                 <span className="settings-hint">{t('settings.remote.atStation')}</span>
               </div>
             ) : (
-              <>
+              // Remote gives access to the station, and a profile's own logbook is not the station's.
+              <UnlessOwnLogbook instead={<p className="settings-note" role="status">{t('settings.remote.ownLogbook')}</p>}>
                 <RemoteStation />
                 {/* Remote over this network (the operator, 2026-10-04): this station's own listener, for Nexus on
                     another computer on the same network with no internet. Windows only, as the stream it
@@ -112,7 +114,7 @@ export function SettingsRemoteTab({
                     <span className="settings-hint">{t('remote.lan.unavailable')}</span>
                   </div>
                 )}
-              </>
+              </UnlessOwnLogbook>
             )}
             {/* The other end: this PC operating a station, through the one Connect to my station…
                 entry, which finds it on this network first and otherwise reaches it over the

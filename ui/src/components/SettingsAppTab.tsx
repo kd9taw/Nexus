@@ -31,6 +31,7 @@ import type { FeatureCategory, FeatureDef, FeatureId } from '../features/registr
 import { PROFILE_LIST } from '../features/profiles'
 import { IS_LINUX } from '../platform'
 import { SettingsGraphicsCard } from './SettingsGraphicsCard'
+import { SettingsOwnLogbook, UnlessOwnLogbook } from './SettingsOwnLogbook'
 
 /** Display order for the Features section's category groups. */
 const FEATURE_CATEGORY_ORDER: FeatureCategory[] = [
@@ -419,15 +420,19 @@ export function SettingsThisComputer({
                   is also the one way to lose contacts — two machines writing one log.adi through
                   Dropbox/OneDrive resolve as a conflicted copy, not a merge. */}
               <p className="settings-note">{t('settings.dataFolder.note')}</p>
+              <SettingsOwnLogbook />
               <div className="settings-field">
                 <span className="settings-label">{t('settings.dataFolder.current.label')}</span>
                 <span className="settings-input mono" role="status">{dataFolder?.current ?? '—'}</span>
                 <span className="settings-hint">
-                  {dataFolder?.source === 'env'
-                    ? t('settings.dataFolder.source.env')
-                    : dataFolder?.source === 'chosen'
-                      ? t('settings.dataFolder.source.chosen')
-                      : t('settings.dataFolder.source.default')}
+                  {/* `source` is about the station's folder, which is not the one in use here. */}
+                  <UnlessOwnLogbook instead={t('settings.dataFolder.source.own')}>
+                    {dataFolder?.source === 'env'
+                      ? t('settings.dataFolder.source.env')
+                      : dataFolder?.source === 'chosen'
+                        ? t('settings.dataFolder.source.chosen')
+                        : t('settings.dataFolder.source.default')}
+                  </UnlessOwnLogbook>
                 </span>
                 {/* One choice for every window of the station, so a window with a profile of its own
                     reads it and cannot change it. NEXUS_DATA_DIR says so on the line above. */}

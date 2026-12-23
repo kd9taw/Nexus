@@ -150,6 +150,7 @@ import { markerWidthHz } from './waterfall'
 import { LinkPill } from './components/LinkPill'
 import type { View } from './features/registry'
 import { stageShellChrome, type DigitalMode } from './features/selfFed/shell'
+import { sayWhatWaitsElsewhere, useOwnLogbook } from './features/ownLogbook'
 import { contestName, isFieldDay } from './fdEvent'
 import { readActivities, tellActivities } from './features/boards/activityOffer'
 import { OperateCockpit as OperateCockpitView } from './components/OperateCockpit'
@@ -3613,6 +3614,8 @@ function App() {
   }, [])
 
   // ── Eyes-free operating (a11y Phase A) — hooks BEFORE the `!snap` return ──
+  const ownLogbook = useOwnLogbook()
+  useEffect(() => { void sayWhatWaitsElsewhere((words) => pushToast(words, 'info', 0)) }, [])
   // Per-view window title + a polite "now on X" announcement (navigation is
   // otherwise silent to a screen reader).
   useEffect(() => {
@@ -3620,8 +3623,12 @@ function App() {
     // Conditions' title still says "(formerly Connect)"; its label, which Settings, this
     // announcement and the website's feature list read, is the plain name (operator, 2026-10-02).
     const section = effectiveView === 'connect' ? t('features.connect.windowTitle') : label
-    document.title = t('shell.windowTitle', { section })
-    announce(label)
+    document.title = ownLogbook === null
+      ? t('shell.windowTitle', { section })
+      : t('shell.windowTitle.ownLogbook', { section, name: ownLogbook })
+  }, [effectiveView, ownLogbook])
+  useEffect(() => {
+    announce(featureById(effectiveView)?.label ?? t('features.settings.label'))
   }, [effectiveView])
   // TX state → assertive announce + opt-in earcon. Snap-safe (null pre-connect). The arbiter the
   // ON AIR sign shows, never the FT slot flag alone: that kept a voice over, CW and a tune silent

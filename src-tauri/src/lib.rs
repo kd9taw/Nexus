@@ -63107,6 +63107,10 @@ fn finish_launch(handle: tauri::AppHandle, d: BuildDeps, rest: LaunchRest) {
             return;
         }
     };
+    // Which logbook this window works on, where the system lists the windows.
+    if let Some(name) = log_in_use().own {
+        let _ = main.set_title(&format!("Nexus — {name} (own logbook)"));
+    }
     std::thread::sleep(std::time::Duration::from_secs(2));
     let _ = main.show();
     let _ = main.set_focus();

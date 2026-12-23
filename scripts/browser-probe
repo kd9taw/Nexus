@@ -624,7 +624,7 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         at a time, the bars' fold level settles and stays; with nine planted
                         controls that must be caught (ui/probe/shell-probe.mjs). CI runs it as two
                         halves: shell1 (navigation, the nine languages, the order, the second row's
-                        Stop TX) and shell2 (the slot timing, FT's countdown, the bars holding still)
+                        Stop TX, the LOG tag of a profile's own logbook) and shell2 (the slot timing, FT's countdown, the bars holding still)
   --desktop areamenu    the areas' quick lists in the real app: a real pointer resting on each area
                         opens its list at every matrix and spec screen (the Logbook and CW) and at
                         the representative and the narrowest windows (Contest, FT, SSTV, RTTY); the list
@@ -1035,7 +1035,7 @@ if [ -n "$DESKTOP" ]; then
   # ONE PROBE FILE, THREE NAMES: the whole of it (by hand) reached 1775 s on CI, 90 % of one probe's cap (PROBE_CAP_S), so
   # CI runs it as two halves by part, each part with its own controls (see DESKTOP_SHARDS).
   [ "$DESKTOP" = shell ] && exec node "$ROOT/ui/probe/shell-probe.mjs"
-  [ "$DESKTOP" = shell1 ] && SHELL_PARTS='nav,languages,order,stop' exec node "$ROOT/ui/probe/shell-probe.mjs"
+  [ "$DESKTOP" = shell1 ] && SHELL_PARTS='nav,languages,order,stop,logtag' exec node "$ROOT/ui/probe/shell-probe.mjs"
   [ "$DESKTOP" = shell2 ] && SHELL_PARTS='timing,ftcount,still' exec node "$ROOT/ui/probe/shell-probe.mjs"
   [ "$DESKTOP" = areamenu ] && exec node "$ROOT/ui/probe/areamenu-probe.mjs"
   [ "$DESKTOP" = settings ] && exec node "$ROOT/ui/probe/settings-probe.mjs"

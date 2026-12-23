@@ -13,6 +13,7 @@ import { failureText } from '../toast'
 import { displayLocalDateTime } from '../features/dateFormat'
 import { drivesAnotherStation } from '../features/durableStore'
 import { isStreamInput } from '../remote-native/stream-input'
+import { useOwnLogbook } from '../features/ownLogbook'
 
 /** How often the section looks again while it is on screen: copies are made in the background. */
 const LOOK_EVERY_MS = 10_000
@@ -42,6 +43,7 @@ const at = (unix: number): string => displayLocalDateTime(new Date(unix * 1000))
 const nameOf = (path: string): string => path.split(/[\\/]/).pop() ?? path
 
 export function LogCopySettings() {
+  const ownLogbook = useOwnLogbook()
   const [view, setView] = useState<LogCopyView | null>(null)
   const [busy, setBusy] = useState(false)
   const [refused, setRefused] = useState<string | null>(null)
@@ -93,6 +95,9 @@ export function LogCopySettings() {
   const { last, failed, kept, missing, held = 0, folder } = view ?? {}
   return (
     <>
+      {ownLogbook !== null && (
+        <p className="settings-note">{t('settings.logCopy.ownLogbook', { name: ownLogbook })}</p>
+      )}
       <label className="settings-field">
         <span className="settings-label">{t('settings.logCopy.label')}</span>
         <button

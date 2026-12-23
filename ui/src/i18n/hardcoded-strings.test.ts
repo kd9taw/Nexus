@@ -185,6 +185,8 @@ const MIGRATED = [
   'components/SettingsDateFormat.tsx',
   // The graphics card choice (#670) — born migrated: the command it names is a named constant.
   'components/SettingsGraphicsCard.tsx',
+  'components/SettingsOwnLogbook.tsx',
+  'features/ownLogbook.ts',
   // JTTY's cockpit (receive): every string through `t()`, its tokens held as named constants.
   'components/JttyCockpit.tsx',
   'features/pskMacros.ts',

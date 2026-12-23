@@ -3565,6 +3565,18 @@ export async function getDataFolder(): Promise<import('./types').DataFolderInfo>
   return invoke<import('./types').DataFolderInfo>('get_data_folder')
 }
 
+/** Which logbook this window's profile keeps (#738): `null` where there is no choice, in the main
+ *  window and the radio windows. */
+export async function getOwnLogbook(): Promise<import('./types').OwnLogbook | null> {
+  return invoke<import('./types').OwnLogbook | null>('get_own_logbook')
+}
+
+/** Give this window's profile its own logbook, or the station's, from its next start on. Nothing
+ *  is moved or copied. Rejects with the reason, in words. */
+export async function setOwnLogbook(on: boolean): Promise<import('./types').OwnLogbook | null> {
+  return invoke<import('./types').OwnLogbook | null>('set_own_logbook', { on })
+}
+
 /** Settings ▸ App ▸ Performance ▸ "Use the graphics card to draw the window" (#670), Linux only:
  *  the saved choice, and whether the variable set where Nexus started wins over it. */
 export async function getUseGraphicsCard(): Promise<{ on: boolean; operatorSet: boolean }> {
