@@ -159,6 +159,28 @@ fn a_start_cut_off_half_way_logs_none_twice() {
     assert_eq!(calls(&e), ["W2BBB", "W4DDD"]);
 }
 
+/// ⛔ A start cut off BEFORE it logged them: the next one logs them, alone or beside contacts kept
+/// since, which never take their place.
+#[test]
+fn a_start_cut_off_before_it_logged_them_loses_none() {
+    for since in [None, Some("W6FFF")] {
+        let dir = Folder::new("cut-off");
+        let file = dir.file();
+        let hold = |call: &str| {
+            let bytes = ft8_at(call, WHEN);
+            assert!(keep(&file, Door::Contact, local(), bytes.as_bytes()).unwrap());
+        };
+        hold("W5EEE");
+        std::fs::rename(&file, file.with_extension("taking")).unwrap();
+        since.into_iter().for_each(hold);
+        let e = station();
+        log_them(&e, &file, &silent(), &silent()).unwrap();
+        let all: Vec<_> = ["W5EEE"].into_iter().chain(since).collect();
+        assert_eq!(calls(&e), all);
+        assert!(!file.exists() && !file.with_extension("taking").exists());
+    }
+}
+
 /// More than the port's rate in one go, as an evening's contest is: every one is logged. And one
 /// refused (another station's call) is kept in a file of its own, never dropped.
 #[test]
