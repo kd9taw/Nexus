@@ -11368,7 +11368,7 @@ export const DE: PartialCatalog = {
   "logbook.qsl.unqueued": "Karte für {{call}} nicht mehr vorgemerkt",
   "logEntry.start.label": "Start",
   "logEntry.start.title": "Diese Verbindung jetzt beginnen: ihre Startzeit (TIME_ON) wird die aktuelle Zeit. Für eine lange Verbindung, deren Rufzeichen früh eingetragen wurde. „Loggen“ setzt weiterhin die Endzeit.",
-  "logEntry.start.setLabel": "Start {{time}}",
+  "logEntry.start.setLabel": "Gestartet {{time}}",
   "logEntry.start.setTitle": "Diese Verbindung beginnt jetzt um {{time}} UTC. Erneut drücken, um sie neu zu beginnen.",
   "settings.alerts.popupCorner.label": "Pop-up-Ecke",
   "settings.alerts.popupCorner.bottomRight": "Unten rechts",
@@ -11696,6 +11696,9 @@ export const DE: PartialCatalog = {
   "radio.dock.form.openNote": "Das vollständige Formular ist oben geöffnet",
   "radio.dock.form.pinned": "Die Contest-Eingabe bleibt geöffnet, solange ein Contest läuft",
   "radio.dock.form.close": "Das vollständige Logformular schließen",
+  "radio.dock.form.startedTitle": "Verbindung mit {{call}} um {{time}} UTC gestartet, noch nicht geloggt. Das vollständige Log-Formular öffnen",
+  "frame.waiting.started": "{{call}} wartet in {{screen}}: um {{time}} UTC gestartet, noch nicht geloggt",
+  "frame.waiting.plain": "{{call}} wartet in {{screen}}, noch nicht geloggt",
   "radioWidgets.bands.notLicensed": "für diese Betriebsart nicht in Ihrem Lizenzplan",
   // DXpeditions: on the air now, coming up (the time line), the selected operation
   "dxped.onAir.head": "Jetzt in der Luft",

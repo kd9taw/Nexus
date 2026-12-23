@@ -11336,7 +11336,7 @@ export const RU: PartialCatalog = {
   "settings.transmit.freedv.logPort.off": "Не слушает: порт 0 отключает приём.",
   "logEntry.start.label": "Начало",
   "logEntry.start.title": "Начать эту связь сейчас: время её начала (TIME_ON) станет текущим. Для долгой связи, позывной которой внесён заранее. Время окончания по-прежнему ставит «Записать».",
-  "logEntry.start.setLabel": "Начало {{time}}",
+  "logEntry.start.setLabel": "Начато {{time}}",
   "logEntry.start.setTitle": "Эта связь теперь начинается в {{time}} UTC. Нажмите ещё раз, чтобы начать заново.",
   "settings.alerts.popupCorner.label": "Угол уведомлений",
   "settings.alerts.popupCorner.bottomRight": "Справа внизу",
@@ -11668,6 +11668,9 @@ export const RU: PartialCatalog = {
   "radio.dock.form.openNote": "Полная форма открыта выше",
   "radio.dock.form.pinned": "Форма контеста остаётся открытой, пока идёт контест",
   "radio.dock.form.close": "Закрыть полную форму журнала",
+  "radio.dock.form.startedTitle": "Связь с {{call}} начата в {{time}} UTC и ещё не записана. Открыть полную форму журнала",
+  "frame.waiting.started": "{{call}} ждёт в {{screen}}: связь начата в {{time}} UTC и ещё не записана",
+  "frame.waiting.plain": "{{call}} ждёт в {{screen}}: связь ещё не записана",
   "radioWidgets.bands.notLicensed": "вне плана вашей лицензии для этого режима",
   // DXpeditions: on the air now, coming up (the time line), the selected operation
   "dxped.onAir.head": "Сейчас в эфире",
