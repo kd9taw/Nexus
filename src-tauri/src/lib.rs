@@ -133,6 +133,8 @@ mod one_copy;
 mod osn;
 /// The Open Spotting Network's band figures: the thread that asks for them, and what the screens read.
 mod osn_figures;
+/// A profile with its own logbook (#738): which log a launch works on.
+mod own_logbook;
 /// Parsec presence mode's watcher thread: stop latched transmissions when the operator's Parsec
 /// session drops (off by default; started on Windows only).
 mod parsec_presence;
@@ -3514,8 +3516,13 @@ fn wsjtx_id_for(profile: Option<&str>, bound: Option<u32>, radios: &[(u32, Strin
 /// a deliberately independent station config: the fleet-level roster/routing mirroring below applies
 /// only to the picker's radio windows.
 fn bound_radio_id() -> Option<u32> {
-    active_profile()
-        .and_then(|p| p.strip_prefix('r'))
+    active_profile().and_then(radio_of_profile)
+}
+
+/// The radio a profile of the picker's (`r<id>`) is bound to; `None` for any other profile.
+fn radio_of_profile(profile: &str) -> Option<u32> {
+    profile
+        .strip_prefix('r')
         .and_then(|s| s.parse::<u32>().ok())
 }
 
@@ -5154,35 +5161,44 @@ mod picker_radio_hold_tests {
 /// with `NEXUS_DATA_DIR` to place the log on a NAS/Drive-synced folder. That folder is refused as a
 /// database's (`data_folder_location`) and runs on the 1.13 `log.adi` path; several computers
 /// sharing one log is the shared station log's job now (`tempo_app::sharelog`).
-#[cfg(not(test))]
+///
+/// In a profile that keeps its own logbook ([`own_logbook`]) it is that profile's folder, and never
+/// the station's.
 fn shared_data_dir() -> PathBuf {
+    log_in_use().folder
+}
+
+/// `NEXUS_DATA_DIR`, where it names a folder for this launch.
+fn data_dir_variable() -> Option<PathBuf> {
+    std::env::var_os("NEXUS_DATA_DIR")
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from)
+}
+
+/// Which log this Nexus works on: the station's, or its profile's own ([`own_logbook::resolve`]).
+#[cfg(not(test))]
+fn log_in_use() -> own_logbook::LogInUse {
     // ⚠️ RESOLVED ONCE PER PROCESS (#289). The operator can choose this folder in Settings, and a
     // change must reach the app at the NEXT launch only: the logbook handle is opened from this
     // path at startup while Winlink asks again per call, so a mid-session change would split the
     // station's data across two folders. `NEXUS_DATA_DIR` still wins, for a shack that set it.
-    static RESOLVED: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    static RESOLVED: std::sync::OnceLock<own_logbook::LogInUse> = std::sync::OnceLock::new();
     RESOLVED
-        .get_or_init(
-            || match std::env::var_os("NEXUS_DATA_DIR").filter(|s| !s.is_empty()) {
-                Some(d) => PathBuf::from(d),
-                None => read_data_dir_pointer_in(&config_dir_for(None))
-                    .unwrap_or_else(|| config_base().join("tempo")),
-            },
-        )
+        .get_or_init(|| own_logbook::resolve(&config_base(), active_profile(), data_dir_variable()))
         .clone()
 }
 
-/// The test twin of `shared_data_dir`: the same rule inside the running test's own folder (see
+/// The test twin of `log_in_use`: the same rule inside the running test's own folder (see
 /// `test_dirs`), resolved once per test as the shipped one is once per launch, and blind to
 /// `NEXUS_DATA_DIR`: a contributor whose shack keeps its log on a share would otherwise have every
 /// test write beside that log.
 #[cfg(test)]
-fn shared_data_dir() -> PathBuf {
+fn log_in_use() -> own_logbook::LogInUse {
     thread_local! {
-        static RESOLVED: PathBuf = read_data_dir_pointer_in(&config_dir_for(None))
-            .unwrap_or_else(|| config_base().join("tempo"));
+        static RESOLVED: own_logbook::LogInUse =
+            own_logbook::resolve(&config_base(), active_profile(), None);
     }
-    RESOLVED.with(PathBuf::clone)
+    RESOLVED.with(own_logbook::LogInUse::clone)
 }
 
 // ───────────────────────────────────────────────────────────────────────────────────────────
@@ -9768,15 +9784,19 @@ fn stand_down_for_a_copy_that_does_not_answer() {
 /// and, on Windows, in a message box, as the launch's other refusals are; the caller then returns
 /// without starting anything that reads or writes the log.
 fn stop_for_no_log(why: &str) {
+    stop_the_launch(
+        "Nexus cannot keep a log on this computer, so it did not start.",
+        why,
+    );
+}
+
+/// Say why the launch stops, as [`stop_for_no_log`] describes: `what` in one line, then `why`.
+fn stop_the_launch(what: &str, why: &str) {
     let text = format!(
-        "Nexus cannot keep a log on this computer, so it did not start.\n\n{why}\n\n\
-         A diagnostic log has been written to:\n{}",
+        "{what}\n\n{why}\n\nA diagnostic log has been written to:\n{}",
         diag_log_path().display()
     );
-    tempo_core::applog::error(
-        "startup",
-        &format!("no log can be kept, so the launch stops: {why}"),
-    );
+    tempo_core::applog::error("startup", &format!("the launch stops: {what} {why}"));
     tempo_core::applog::flush();
     eprintln!("nexus: {text}");
     #[cfg(windows)]
@@ -60626,6 +60646,7 @@ pub fn run() {
     // ⛔ The default profile already open: bring that window forward and open nothing here — no
     // settings written, no Engine, no radio (`one_copy`). Unless that copy is on its way out (a
     // restart): then the lock comes free and this launch is the one that opens.
+    // The same for a profile that keeps its own logbook.
     if profile_lock == ProfileLock::HeldElsewhere && active_profile().is_none() {
         match one_copy::ask_forward(&config_dir(), one_copy::PATIENCE, || {
             hold_profile_lock() == ProfileLock::Held
@@ -63311,6 +63332,8 @@ pub(crate) fn app_commands() -> Box<dyn Fn(tauri::ipc::Invoke) -> bool + Send + 
         shack_files::shack_file_save,
         shack_files::shack_gallery_image,
         get_data_folder,
+        own_logbook::get_own_logbook,
+        own_logbook::set_own_logbook,
         get_use_graphics_card,
         shared_log_overview,
         shared_log_not_taken,
