@@ -3,7 +3,6 @@
 // ⛔ KEEP NO STATE HERE THAT MUST OUTLIVE THE TAB. This is drawn only while its tab shows, so anything kept in it is
 // forgotten on leaving the tab. Unsaved text, a running test or scan, timers and the form itself live in
 // SettingsPanel and come in as props.
-import { useState } from 'react'
 import { confirmDialog } from '../confirm'
 import type { Settings, DataFolderInfo, DataFolderLogThere } from '../types'
 import { pushToast, withErrorToast } from '../toast'
@@ -273,6 +272,8 @@ interface SettingsThisComputerProps {
   motion: Motion
   dataFolder: DataFolderInfo | null
   dataFolderNote: string | null
+  inTheWay: { folder: string; log: DataFolderLogThere } | null
+  setInTheWay: React.Dispatch<React.SetStateAction<{ folder: string; log: DataFolderLogThere } | null>>
   appearanceNow: () => Partial<Appearance>
   backupFileRef: React.MutableRefObject<HTMLInputElement | null>
   onRestoreBackup: (e: React.ChangeEvent<HTMLInputElement>) => Promise<void>
@@ -296,13 +297,13 @@ export function SettingsThisComputer({
   motion,
   dataFolder,
   dataFolderNote,
+  inTheWay,
+  setInTheWay,
   appearanceNow,
   backupFileRef,
   onRestoreBackup,
   handleResetConfig,
 }: SettingsThisComputerProps) {
-  // The log a copy would have replaced, and the folder it is in: said until another is typed.
-  const [inTheWay, setInTheWay] = useState<{ folder: string; log: DataFolderLogThere } | null>(null)
   const chooseDataFolder = async (copy: boolean) => {
     const target = dataFolderPath.trim()
     if (!target) return

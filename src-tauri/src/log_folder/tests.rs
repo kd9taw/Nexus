@@ -1233,7 +1233,9 @@ fn an_older_copy_with_edits_of_its_own_does_not_start_nexus() {
     let noted = Log::read(&at, false).unwrap();
     drop(s);
     let e = open(&older);
-    [true, false, true].map(|received| card(&e, &older, received));
+    for received in [true, false, true] {
+        card(&e, &older, received);
+    }
     saved(&e);
     drop(e);
     let other = Log::read(&older, false).unwrap();
