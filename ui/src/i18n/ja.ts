@@ -10150,6 +10150,7 @@ export const JA: PartialCatalog = {
   "shell.keptFile.settings": "設定を読み込めなかったため、そのファイルを変更せずに{{path}}として残し、既定の設定で開始しました。削除されたものはありません。",
   "shell.keptFile.other": "Nexusのファイルの1つを読み込めなかったため、そのファイルを変更せずに{{path}}として残し、新しいファイルを開始しました。削除されたものはありません。",
   "shell.keptFile.contactsNotLogged": "ログが開いていない間に他のプログラムから届いたもののうち、記録できなかったものがあります。それらは変更せずに{{path}}に残してあります。ログに足りない交信がないか確認してください。",
+  "shell.keptFile.contactsInLog": "ログを待っていた交信の一部は、別の経路ですでにログに記録されていたため、Nexusは重ねて追加しませんでした。それらは変更せずに{{path}}に残してあります。足りない交信があると思われる場合は、ログを確認してください。",
   "shell.keptFile.keptInPlace": "{{path}}を読み込めず、退避することもできなかったため、ファイルはそのままの場所に残し、上書きしません。削除されたものはありません。ファイルを移動または修復してから、Nexusを再起動してください。",
   "shell.intake.logged": "{{program}} から {{call}} を記録しました",
   "shell.intake.device.network": "ネットワーク上の機器",

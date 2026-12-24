@@ -929,35 +929,64 @@ pub(crate) fn append_new_only(
 
 /// Contacts added to the log's OLD folder after it was copied to the one in use, into the log now
 /// open: each under the id it has there, so one the log holds is left exactly as it is and none
-/// comes in twice ([`station::plan_append_by_id`]). Waits until they are on disk. How many it
-/// added.
+/// comes in twice ([`station::plan_append_by_id`]). Waits until they are on disk: in the log, or kept
+/// on this computer until its folder takes them. How many it added.
 ///
 /// ⚠️ It waits: never call it holding a lock.
 pub fn carry_over(engine: &Mutex<Engine>, text: &str) -> Result<usize, String> {
     let (made, durability) = until_written(|| append_new_only(engine, text, |_, _| ()));
     let added = made?;
-    durability.wait(crate::logstore::DURABLE_WAIT)?;
+    on_a_disk(&durability)?;
     Ok(added)
 }
 
+/// Wait until every contact `d` covers is on a disk. Whether that is the log's: a `log.adi` whose
+/// folder is away or refuses them has them kept on this computer until it takes them, and whoever
+/// held them before may let go.
+fn on_a_disk(d: &Durability) -> Result<bool, String> {
+    match d.wait(crate::logstore::DURABLE_WAIT) {
+        Ok(()) => Ok(true),
+        Err(_) if d.kept() => Ok(false),
+        Err(why) => Err(why),
+    }
+}
+
+/// What became of contacts that had waited ([`bring_in`]).
+#[derive(Debug)]
+pub struct BroughtIn {
+    pub added: usize,
+    /// Not added, for the log has them under another id.
+    pub there: Vec<RecordId>,
+    /// The log's file has them. Otherwise they are kept with what else waits for it.
+    pub in_log: bool,
+}
+
 /// Contacts that waited on this computer for the log now open, into it
-/// ([`station::plan_waiting`]). Waits until they are on disk. How many it added, and the ones it did
-/// not, for the log has them under another id.
+/// ([`station::plan_waiting`]). Waits until they are on disk.
 ///
 /// ⚠️ It waits: never call it holding a lock.
-pub fn bring_in(engine: &Mutex<Engine>, text: &str) -> Result<(usize, Vec<RecordId>), String> {
+pub fn bring_in(engine: &Mutex<Engine>, text: &str) -> Result<BroughtIn, String> {
+    let before = engine_lock(engine).station_mut().brought_in.clone();
     let (made, durability) = until_written(|| {
         bulk_rows(
             engine,
             "waited for the log",
             None,
-            |plan| station::plan_waiting(plan, text),
-            |_, there, appended| (appended.len(), there),
+            |plan| station::plan_waiting(plan, text, &before),
+            |e, there, appended| {
+                let ids = appended.iter().filter_map(|r| r.id);
+                e.station_mut().brought_in.extend(ids);
+                (appended.len(), there)
+            },
         )
     });
-    let made = made?;
-    durability.wait(crate::logstore::DURABLE_WAIT)?;
-    Ok(made)
+    let (added, there) = made?;
+    let in_log = on_a_disk(&durability)?;
+    Ok(BroughtIn {
+        added,
+        there,
+        in_log,
+    })
 }
 
 /// How many of `ids` the open log holds.

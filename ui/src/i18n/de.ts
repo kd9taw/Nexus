@@ -10235,6 +10235,7 @@ export const DE: PartialCatalog = {
   "shell.keptFile.settings": "Nexus konnte Ihre Einstellungen nicht lesen. Die Datei ist unverändert unter {{path}} aufbewahrt, und Nexus hat mit den Standardeinstellungen begonnen. Es wurde nichts gelöscht.",
   "shell.keptFile.other": "Nexus konnte eine seiner Dateien nicht lesen. Die Datei ist unverändert unter {{path}} aufbewahrt, und eine neue wurde begonnen. Es wurde nichts gelöscht.",
   "shell.keptFile.contactsNotLogged": "Nexus konnte nicht alles loggen, was andere Programme geschickt haben, solange kein Log offen war. Was fehlt, ist unverändert unter {{path}} aufbewahrt. Prüfen Sie, ob in Ihrem Log ein QSO fehlt.",
+  "shell.keptFile.contactsInLog": "Einige QSOs, die auf Ihr Log gewartet haben, standen schon darin, auf anderem Weg geloggt. Nexus hat sie deshalb nicht noch einmal eingetragen. Sie sind unverändert unter {{path}} aufbewahrt. Prüfen Sie Ihr Log, falls Ihnen eines zu fehlen scheint.",
   "shell.keptFile.keptInPlace": "Nexus konnte {{path}} nicht lesen und die Datei auch nicht beiseitelegen. Sie bleibt, wo sie ist, und Nexus überschreibt sie nicht. Es wurde nichts gelöscht. Verschieben oder reparieren Sie die Datei, und starten Sie Nexus dann neu.",
   "shell.intake.logged": "{{call}} von {{program}} geloggt",
   "shell.intake.device.network": "einem Gerät in Ihrem Netzwerk",

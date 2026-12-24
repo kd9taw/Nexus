@@ -3721,7 +3721,7 @@ or start a new log meanwhile, even in the same folder, they stay on this compute
 WAIT FOR ANOTHER LOG** in the top bar and in the Logbook says how many there are and for which
 folder. They go in when Nexus opens that log again. A contact that reached the log another way
 meanwhile, such as from another computer, is not added a second time: Nexus keeps its copy in
-`log-waiting`, in a file ending in `.in-the-log`.
+`log-waiting`, in a file ending in `.in-the-log`, and says on the screen where it is.
 
 **If nobody is there**, Nexus looks at that folder again every few seconds. As soon as your own log
 is back in it with its contacts, Nexus opens it and starts by itself, with transmit off as after

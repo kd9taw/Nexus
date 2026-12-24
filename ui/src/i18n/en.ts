@@ -15908,6 +15908,7 @@ export const EN = {
   'shell.keptFile.other':
     'Nexus could not read one of its files, so it kept that file, untouched, at {{path}}, and started a new one. Nothing was deleted.',
   'shell.keptFile.contactsNotLogged': 'Nexus could not log everything other programs sent while no log was open. What it could not log is kept, untouched, at {{path}}. Check your log for a contact that is missing.',
+  'shell.keptFile.contactsInLog': 'Some contacts that waited for your log were in it already, logged another way, so Nexus did not add them again. They are kept, untouched, at {{path}}. Check your log if you think one is missing.',
   'shell.keptFile.keptInPlace':
     'Nexus could not read {{path}} and could not move it aside, so it has left the file where it is and will not write over it. Nothing was deleted. Move or repair the file, then restart Nexus.',
   'shell.intake.logged': "Logged {{call}} from {{program}}",

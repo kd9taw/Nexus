@@ -8,7 +8,8 @@
 //! which log its contacts are for ([`Whose`]), and they go into no other.
 //!
 //! Each change of what is kept is a new file, on the disk before the one before it goes. A cut
-//! between the two leaves both, and the ids make them one.
+//! between the two leaves both, and the ids make them one. A file has its name only once it is whole:
+//! one cut off while it was made goes, for its contacts were never said to be kept.
 
 use super::{adif_header, adif_record_own_log, sync_parent_dir, QsoRecord, RecordId};
 use serde::{Deserialize, Serialize};
@@ -28,6 +29,8 @@ pub struct Whose {
 
 /// How many of a log's contacts [`Whose`] names.
 const NAMED: usize = 16;
+/// What a file's name ends in while it is made.
+const MAKING: &str = "new";
 /// What the first line of the file, before the ADIF, begins with.
 const FOR: &str = "Nexus keeps these contacts for this log: ";
 
@@ -39,12 +42,15 @@ pub struct Kept {
 }
 
 impl Kept {
-    /// A new file in `dir`, with no name another has.
+    /// A new file in `dir`, with no name another has, and none that is read until it is whole.
     fn new(dir: &Path) -> std::io::Result<Kept> {
         std::fs::create_dir_all(dir)?;
         let pid = std::process::id();
         for n in 0..1_000 {
-            let path = dir.join(format!("{pid}-{n}.adi"));
+            let path = dir.join(format!("{pid}-{n}.{MAKING}"));
+            if path.with_extension("adi").exists() {
+                continue;
+            }
             let file = match File::options().write(true).create_new(true).open(&path) {
                 Ok(file) => file,
                 Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
@@ -57,6 +63,16 @@ impl Kept {
             return Ok(Kept { file, path });
         }
         Err(std::io::Error::other("no free name for it"))
+    }
+
+    /// Its rows are on the disk: it is to be read, by its name, from here on.
+    fn is_whole(&mut self) -> std::io::Result<()> {
+        self.file.sync_all()?;
+        let to = self.path.with_extension("adi");
+        std::fs::rename(&self.path, &to)?;
+        self.path = to;
+        sync_parent_dir(&self.path);
+        Ok(())
     }
 
     /// The log its contacts are for, or none where it does not say; and what it holds, as ADIF.
@@ -95,6 +111,8 @@ impl Kept {
                 &format!("{} could not be removed: {e}", self.path.display()),
             );
         }
+        // A power cut would bring it back, and with it a contact deleted since.
+        sync_parent_dir(&self.path);
     }
 }
 
@@ -143,11 +161,10 @@ impl Waiting {
             // No tag of ADIF may come before its header's.
             let whose = serde_json::to_string(&whose)?.replace('<', "\\u003c");
             let written = write!(kept.file, "{FOR}{whose}\n{}{text}", adif_header());
-            if let Err(e) = written.and_then(|()| kept.file.sync_all()) {
+            if let Err(e) = written.and_then(|()| kept.is_whole()) {
                 kept.clear();
                 return Err(e);
             }
-            sync_parent_dir(&kept.path);
             Some((kept, text))
         };
         if let Some((before, _)) = std::mem::replace(&mut self.kept, next) {
@@ -157,19 +174,27 @@ impl Waiting {
     }
 }
 
-/// The files in `dir` of each Nexus that is gone.
+/// The files in `dir` of each Nexus that is gone. One it was still making is taken away.
 pub fn left(dir: &Path) -> Vec<Kept> {
     let Ok(all) = std::fs::read_dir(dir) else {
         return Vec::new();
     };
-    all.flatten()
+    let gone = |path: PathBuf| {
+        let file = File::options().read(true).write(true).open(&path).ok()?;
+        file.try_lock().ok()?;
+        Some(Kept { file, path })
+    };
+    let (making, rest): (Vec<_>, Vec<_>) = all
+        .flatten()
         .map(|f| f.path())
+        .partition(|p| p.extension().is_some_and(|e| e == MAKING));
+    making
+        .into_iter()
+        .filter_map(gone)
+        .for_each(|cut_off| cut_off.clear());
+    rest.into_iter()
         .filter(|p| p.extension().is_some_and(|e| e == "adi"))
-        .filter_map(|path| {
-            let file = File::options().read(true).write(true).open(&path).ok()?;
-            file.try_lock().ok()?;
-            Some(Kept { file, path })
-        })
+        .filter_map(gone)
         .collect()
 }
 
@@ -221,6 +246,19 @@ mod tests {
         gone.remove(0).clear();
         assert!(left(&dir).is_empty());
         assert_eq!(files(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// ⛔ Cut off while a file is being made: nothing of it is left, for its contacts were never said
+    /// to be kept.
+    #[test]
+    fn a_file_cut_off_at_its_making_is_not_left_for_ever() {
+        let dir = std::env::temp_dir().join(format!("nexus-waiting-cut-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        drop(Kept::new(&dir).unwrap());
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1, "premise");
+        assert!(left(&dir).is_empty(), "it holds no contact");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

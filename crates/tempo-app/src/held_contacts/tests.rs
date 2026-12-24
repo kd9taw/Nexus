@@ -241,3 +241,41 @@ fn a_bad_line_never_holds_up_the_contacts_around_it() {
         "the screen says so"
     );
 }
+
+/// ⛔ The log is in `log.adi` alone, and its folder refuses the contacts that waited: they are kept on
+/// this computer with the rest of what waits for that log, and the file that held them goes. Left
+/// there, the next start would log again one the operator has deleted since.
+#[cfg(unix)]
+#[test]
+fn a_contact_the_log_has_not_taken_yet_is_not_logged_again_by_the_next_start() {
+    use std::os::unix::fs::PermissionsExt;
+    let (dir, share, keeps) = (
+        Folder::new("refused"),
+        Folder::new("share"),
+        Folder::new("keeps"),
+    );
+    let log = share.0.join("log.adi");
+    std::fs::write(&log, ft8_at("W1AAA", WHEN - 900)).unwrap();
+    let mut e = Engine::new("K2DEF", "FN31", 0);
+    e.set_log_path(log.clone());
+    let lane = e.log_file_writer().expect("premise: in log.adi alone");
+    lane.keep_waiting_in(keeps.0.clone());
+    let mode = |d, f| {
+        let set = |p: &Path, m| std::fs::set_permissions(p, std::fs::Permissions::from_mode(m));
+        set(&share.0, d).and(set(&log, f)).unwrap();
+    };
+    mode(0o500, 0o400);
+    let bytes = ft8_at("W2BBB", WHEN);
+    assert!(keep(&dir.file(), Door::Contact, local(), bytes.as_bytes()).unwrap());
+    let e = Mutex::new(e);
+    log_them(&e, &dir.file(), &silent(), &silent()).unwrap();
+    assert_eq!(calls(&e), ["W1AAA", "W2BBB"], "logged");
+    assert!(lane.status().pending(), "premise: and refused");
+    let kept: String = std::fs::read_dir(&keeps.0)
+        .unwrap()
+        .map(|f| std::fs::read_to_string(f.unwrap().path()).unwrap())
+        .collect();
+    assert!(kept.contains("W2BBB"), "kept on this computer");
+    assert_eq!(waiting(&dir.file()), 0, "and there alone");
+    mode(0o700, 0o600);
+}

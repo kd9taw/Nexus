@@ -46,6 +46,11 @@
 //! station takes in a file while the lane still owes it changes, it takes in only the others:
 //! what another machine added.
 //!
+//! What the station takes in reaches the store a moment after the station says so, for the store
+//! commits on a thread of its own. So a rewrite replaces a file the station took in only once the
+//! store holds every change up to then (`Status::taken`), whichever change the rewrite is for: one that
+//! waited since before would write the other machine's contacts away.
+//!
 //! The rest of 1.13's trades with a shared file stay what they were, because the rules that make
 //! them are unchanged: an edit made on the other machine arrives as the import rules treat a
 //! restated contact, and a contact the other machine deleted comes back with this machine's next
@@ -64,7 +69,9 @@
 //! on the share, and gone with it.
 //!
 //! A share can come back under another number, changed by another computer. Whose log it has is told
-//! by the contacts in it: more than half of those the file had, and it is this log's.
+//! by the contacts in it: more than half of those the file had, and it is this log's. Any other file
+//! in another folder is another log. The station asks before it takes one in
+//! ([`LogFileWriter::is_anothers`]), so nothing of it comes into this log, and nothing is written there.
 //!
 //! What waits longer than a moment is kept on this computer, so that no contact is in this
 //! process's memory alone ([`LogFileWriter::keep_waiting_in`], [`super::waiting`]). A thread of its
@@ -159,8 +166,11 @@ pub struct Status {
     /// (`Lane::prove`): the two are the same when nothing kept is still to be found there.
     keeping: u64,
     proved: u64,
-    /// The file there is another log's (`Place::Other`).
-    elsewhere: bool,
+    /// The change up to which the store must hold the log before the file is replaced: the last there
+    /// was when the station took a file in.
+    taken: u64,
+    /// The file there that is another log's ([`LogFileWriter::is_anothers`]).
+    pub another: Option<FileStamp>,
     /// The file is not where it was, so nothing is written (`Lane::may_write`).
     away: bool,
     /// The lane waits for the store, not for the file.
@@ -254,6 +264,8 @@ struct Shared {
     ours: Mutex<HashSet<RecordId>>,
     /// The rows kept on this computer; none while they are being written there.
     kept_ids: Mutex<Option<HashSet<RecordId>>>,
+    /// The folder the file was last in.
+    home: Mutex<Home>,
     /// The latest revision handed over.
     rev: AtomicU64,
     /// The handle is going away: the keeping thread ends.
@@ -288,6 +300,10 @@ fn kept_ids(shared: &Shared) -> MutexGuard<'_, Option<HashSet<RecordId>>> {
         .unwrap_or_else(PoisonError::into_inner)
 }
 
+fn home(shared: &Shared) -> MutexGuard<'_, Home> {
+    shared.home.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 /// Whether a file with the rows `now` is the log whose file had the rows `ours`: another computer
 /// may have deleted some, and another log has few or none.
 fn is_ours(ours: &HashSet<RecordId>, now: &HashSet<RecordId>) -> bool {
@@ -311,6 +327,25 @@ fn folder_of(file: &Path) -> Option<FolderId> {
 type FolderId = (u64, u64);
 #[cfg(not(unix))]
 type FolderId = std::time::SystemTime;
+
+/// A folder as it was when it was asked for ([`LogFileWriter::folder`]).
+#[derive(Debug, Clone, Copy)]
+pub struct Folder(Option<FolderId>);
+
+/// The folder a log's file was last in, and whether its number changes under the file in it: some
+/// servers work out the time a folder was made from its last change. Then a folder that answers is
+/// the folder.
+#[derive(Debug, Clone, Copy, Default)]
+struct Home {
+    folder: Option<FolderId>,
+    drifts: bool,
+}
+
+impl Home {
+    fn is(&self, folder: Option<FolderId>) -> bool {
+        folder == self.folder || self.drifts && folder.is_some()
+    }
+}
 
 /// The lane's thread and the handle onto it.
 pub struct LogFileWriter {
@@ -353,6 +388,7 @@ impl LogFileWriter {
             tried: Mutex::new(HashSet::new()),
             ours: Mutex::new(HashSet::new()),
             kept_ids: Mutex::new(None),
+            home: Mutex::default(),
             rev: AtomicU64::new(0),
             ended: AtomicBool::new(false),
             noted: std::sync::OnceLock::new(),
@@ -470,6 +506,7 @@ impl LogFileWriter {
             let mut st = lock(&self.shared);
             if st.writes == writes {
                 st.known = Some(stamp);
+                st.taken = self.shared.rev.load(Ordering::SeqCst);
                 if st.foreign_stamp == Some(stamp) {
                     st.foreign_write = false;
                     st.foreign_stamp = None;
@@ -486,6 +523,48 @@ impl LogFileWriter {
         if let Some(tx) = &self.tx {
             let _ = tx.send(Msg::Wake);
         }
+    }
+
+    /// The folder the file is in now, asked before the file is read, for [`Self::is_anothers`].
+    /// ⚠️ It looks at the disk.
+    pub fn folder(&self) -> Folder {
+        super::io_fence::off_engine_lock("a look at the folder of log.adi");
+        Folder(folder_of(&self.path))
+    }
+
+    /// Whether the file with `stamp`, which holds the rows `ids` and was read since `before` was
+    /// asked, is another log's: it is not in the folder this log's file was in, and has half or fewer
+    /// of the contacts that file had, or that one had none to tell it by. It is not to be taken in
+    /// then, and the lane writes nothing there. ⚠️ It looks at the disk.
+    pub fn is_anothers(&self, before: Folder, stamp: FileStamp, ids: &HashSet<RecordId>) -> bool {
+        let after = self.folder();
+        let home = *home(&self.shared);
+        let at_home = home.folder.is_none() || home.is(before.0) && home.is(after.0);
+        if at_home || {
+            let ours = ours(&self.shared);
+            !ours.is_empty() && is_ours(&ours, ids)
+        } {
+            return false;
+        }
+        {
+            let mut st = lock(&self.shared);
+            st.another = Some(stamp);
+            if st.foreign_stamp == Some(stamp) {
+                st.foreign_write = false;
+                st.foreign_stamp = None;
+            }
+        }
+        if let Some(tx) = &self.tx {
+            let _ = tx.send(Msg::Wake);
+        }
+        true
+    }
+
+    /// Whether every contact of the changes numbered up to `n` is on a disk: in the file, or kept on
+    /// this computer until it is ([`Self::keep_waiting_in`]).
+    pub fn keeps(&self, n: u64) -> bool {
+        let st = lock(&self.shared);
+        st.done >= n || st.kept >= n && st.waits.is_some()
     }
 
     /// How many changes have been handed over so far: once that many are done, the file holds
@@ -595,7 +674,7 @@ impl Drop for LogFileWriter {
 /// file ([`Lane::prove`]).
 fn keep_waiting(shared: &Shared, source: &dyn MirrorSource, mut kept: Waiting) {
     // Where the lane stood when they were last kept, and since when it stands where it does.
-    let mut told: Option<(u64, u64, bool)> = None;
+    let mut told: Option<(u64, u64)> = None;
     let mut since: Option<(u64, Instant)> = None;
     loop {
         let mut st = lock(shared);
@@ -623,7 +702,7 @@ fn keep_waiting(shared: &Shared, source: &dyn MirrorSource, mut kept: Waiting) {
                 Instant::now()
             }
         };
-        let at = (st.sent, st.done, st.elsewhere);
+        let at = (st.sent, st.done);
         let due = ended || st.last_error.is_some() || began.elapsed() >= KEEP_AFTER;
         if due && told != Some(at) {
             // Taken before it is a new one, or the lane could take the old ones for it.
@@ -637,7 +716,7 @@ fn keep_waiting(shared: &Shared, source: &dyn MirrorSource, mut kept: Waiting) {
             } else {
                 before.clone()
             };
-            let now = keep_now(shared, source, at.2, &still, &mut kept);
+            let now = keep_now(shared, source, &still, &mut kept);
             let made = say_kept(now.as_ref().map(drop));
             let waits = now.as_ref().ok().map(|ids| ids.len() as u32);
             *kept_ids(shared) = Some(now.unwrap_or(before));
@@ -650,7 +729,7 @@ fn keep_waiting(shared: &Shared, source: &dyn MirrorSource, mut kept: Waiting) {
                 return;
             }
             // Not kept: again in a moment, for no change is numbered 0.
-            told = Some(if made { at } else { (0, 0, false) });
+            told = Some(if made { at } else { (0, 0) });
             if made {
                 continue;
             }
@@ -663,12 +742,10 @@ fn keep_waiting(shared: &Shared, source: &dyn MirrorSource, mut kept: Waiting) {
 }
 
 /// Keep the contacts of the log, as it now holds every change, that the file does not hold, and those
-/// of `still`, not found in it yet. Which they are. With the file `elsewhere`, this log's own is away
-/// and holds what it held.
+/// of `still`, not found in it yet. Which they are.
 fn keep_now(
     shared: &Shared,
     source: &dyn MirrorSource,
-    elsewhere: bool,
     still: &HashSet<RecordId>,
     kept: &mut Waiting,
 ) -> std::io::Result<HashSet<RecordId>> {
@@ -677,11 +754,7 @@ fn keep_now(
         return Err(std::io::Error::other("the logbook is still being written"));
     }
     let mut rows = Vec::new();
-    let held = if elsewhere {
-        ours(shared).clone()
-    } else {
-        file_ids(shared).clone()
-    };
+    let held = file_ids(shared).clone();
     source
         .each(&mut |r| {
             if r.id
@@ -731,13 +804,8 @@ struct Lane {
     reported: Option<FileStamp>,
     /// Whether the lane stopped last because a rewrite waits for the store ([`BEHIND_POLL`]).
     behind: bool,
-    /// The folder the file was last in ([`Lane::place`]).
-    home: Option<FolderId>,
-    /// Whether a folder's number may change under the file in it, and whether it has: some servers
-    /// work out the time a folder was made from its last change. Then a folder that answers is the
-    /// folder.
+    /// Whether a folder's number may change under the file in it ([`Home`]).
     may_drift: bool,
-    drifts: bool,
     /// The file last read back that lacked a contact ([`Lane::prove`]).
     lacking: Option<FileStamp>,
 }
@@ -753,8 +821,8 @@ enum Place {
     Deleted,
     /// Its folder is not there. Another may be in its place, with no log.
     Away,
-    /// Another folder is in the place of its folder, with a log that has few or none of the contacts
-    /// the file had.
+    /// Another folder is in the place of its folder, with another log
+    /// ([`LogFileWriter::is_anothers`]).
     Other,
     /// Another folder is in the place of its folder, with a `log.adi` the station has not read
     /// yet: the share back, and changed by another computer, or another log.
@@ -821,7 +889,6 @@ impl Lane {
     fn place(&mut self) -> Place {
         let place = self.look();
         let mut st = self.status();
-        st.elsewhere = place == Place::Other;
         st.away = matches!(place, Place::Other | Place::Away);
         drop(st);
         place
@@ -831,15 +898,22 @@ impl Lane {
         let had = !self.file_ids().is_empty() || !ours(&self.shared).is_empty();
         let here = folder_of(&self.path);
         let there = file_stamp(&self.path);
-        let accounted = there.is_some() && there == self.known();
-        if self.may_drift && accounted && here.is_some() && self.home.is_some() {
-            self.drifts |= here != self.home;
+        let (known, another) = {
+            let st = self.status();
+            (st.known, st.another)
+        };
+        let accounted = there.is_some() && there == known;
+        let mut home = home(&self.shared);
+        if self.may_drift && accounted && here.is_some() && home.folder.is_some() {
+            home.drifts |= here != home.folder;
         }
         if there.is_none() {
-            return match self.home {
+            let is = *home;
+            drop(home);
+            return match is.folder {
                 None if !had => Place::New,
                 // Asked again: the share may have gone between the two looks.
-                Some(_) if self.is_home(here) && self.is_home(folder_of(&self.path)) => {
+                Some(_) if is.is(here) && is.is(folder_of(&self.path)) => {
                     if had {
                         Place::Deleted
                     } else {
@@ -849,21 +923,15 @@ impl Lane {
                 _ => Place::Away,
             };
         }
-        if !self.is_home(here) && self.home.is_some() && had {
-            if !accounted {
-                return Place::Unread;
-            }
-            let held = self.file_ids();
-            if !is_ours(&ours(&self.shared), &held) {
-                return Place::Other;
-            }
+        if home.folder.is_some() && !home.is(here) && !accounted {
+            return if there == another {
+                Place::Other
+            } else {
+                Place::Unread
+            };
         }
-        self.home = here.or(self.home);
+        home.folder = here.or(home.folder);
         Place::Ours
-    }
-
-    fn is_home(&self, folder: Option<FolderId>) -> bool {
-        folder == self.home || self.drifts && folder.is_some()
     }
 
     /// [`Self::place`], for a write: where it goes ([`Place::Ours`], [`Place::New`] or
@@ -968,25 +1036,42 @@ impl Lane {
             .collect()
     }
 
-    /// Whether the file is still the one the lane may replace — or there is none to lose.
-    fn unchanged(&self) -> bool {
+    /// Whether the file is still `known`, the one the lane may replace — or there is none to lose.
+    fn unchanged(&self, known: Option<FileStamp>) -> bool {
         let now = file_stamp(&self.path);
-        now.is_none() || now == self.known()
+        now.is_none() || now == known
     }
 
-    /// 1.13's save of the store's rows, once the store holds every change up to `upto` and only
-    /// over the file the lane may replace.
+    /// 1.13's save of the store's rows, once the store holds every change up to `upto` and what the
+    /// station took in from the file, and only over the file the lane may replace.
     fn rewrite(&mut self, upto: u64, source: &dyn MirrorSource) -> bool {
-        if source.ready(upto, BEHIND_POLL) == Readiness::Behind {
-            self.behind = true;
-            return false;
+        // Read together, and once: the station may take in a file at any moment from here on, and
+        // that one is not replaced before the store was asked for what was in it.
+        let (known, taken) = {
+            let st = self.status();
+            (st.known, st.taken)
+        };
+        match source.ready(upto.max(taken), BEHIND_POLL) {
+            Readiness::Ready => {}
+            Readiness::Behind => {
+                self.behind = true;
+                return false;
+            }
+            // A change the store refused is sent to it again. Until then the file has what another
+            // computer added, and the store may not.
+            Readiness::Lost(why) => {
+                if matches!(source.ready(taken, Duration::ZERO), Readiness::Lost(_)) {
+                    self.fail(format!("the logbook has not taken a change yet: {why}"));
+                    return false;
+                }
+            }
         }
         if self.may_write().is_none() {
             return false;
         }
         let (folder, there) = (folder_of(&self.path), file_stamp(&self.path).is_some());
-        let drifts = self.drifts;
-        if !self.unchanged() {
+        let drifts = home(&self.shared).drifts;
+        if !self.unchanged(known) {
             self.refuse_foreign(file_stamp(&self.path));
             return false;
         }
@@ -1012,7 +1097,7 @@ impl Lane {
         // Again, now the text is made: reading a big log takes long enough for another machine
         // to have written meanwhile. And once more the moment before the rename, with the new
         // file written and synced — a big file on a network drive takes a while to write.
-        if !self.unchanged() {
+        if !self.unchanged(known) {
             self.refuse_foreign(file_stamp(&self.path));
             return false;
         }
@@ -1023,7 +1108,7 @@ impl Lane {
             // new file is written.
             let (now, at) = (file_stamp(&self.path), folder_of(&self.path));
             if there {
-                now.is_some() && now == self.known()
+                now.is_some() && now == known
             } else {
                 now.is_none() && (folder.is_none() || at == folder || drifts && at.is_some())
             }
@@ -1216,16 +1301,14 @@ fn run(
     retry: Duration,
 ) {
     super::io_fence::enter_log_lane();
-    let home = folder_of(&path);
+    home(&shared).folder = folder_of(&path);
     let mut lane = Lane {
         path,
         shared,
         reported: None,
         behind: false,
-        home,
         // Elsewhere a folder is told by the time it was made (`folder_of`).
         may_drift: cfg!(not(unix)),
-        drifts: false,
         lacking: None,
     };
     let mut jobs: VecDeque<Job> = VecDeque::new();
@@ -1364,6 +1447,10 @@ mod tests {
     struct Held {
         rows: Mutex<Vec<Arc<QsoRecord>>>,
         behind: std::sync::atomic::AtomicBool,
+        /// It holds the changes up to this one only, and what it says of a later one.
+        short: Mutex<Option<(u64, Readiness)>>,
+        /// Run once, when the lane next asks whether the store holds a change.
+        asked: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     }
 
     impl Held {
@@ -1380,7 +1467,14 @@ mod tests {
     }
 
     impl MirrorSource for Held {
-        fn ready(&self, _: u64, _: Duration) -> Readiness {
+        fn ready(&self, rev: u64, _: Duration) -> Readiness {
+            let asked = self.asked.lock().unwrap().take();
+            if let Some(asked) = asked {
+                asked();
+            }
+            if let Some((_, says)) = self.short.lock().unwrap().clone().filter(|s| rev > s.0) {
+                return says;
+            }
             if self.behind.load(std::sync::atomic::Ordering::SeqCst) {
                 Readiness::Behind
             } else {
@@ -2070,13 +2164,9 @@ mod tests {
         let away = unmount(&d);
         Logbook::append(&d.log(), &all[4]).unwrap();
         let theirs = file(&d);
-        let read = |ids: &[usize]| {
-            let stamp = super::super::mirror::file_stamp(&d.log()).unwrap();
-            w.accept(stamp, ids.iter().map(|i| all[*i].id.unwrap()).collect(), w.status().writes);
-        };
         w.append(2, all[2..3].to_vec());
         assert!(soon(|| w.status().foreign_write), "to be read first");
-        read(&[4]);
+        station_reads(&w, &d);
         assert!(soon(|| w.status().last_error.is_some()), "and is another");
         w.rewrite(3);
         assert!(w.wait_written(2, Duration::from_millis(300)).is_err());
@@ -2088,7 +2178,7 @@ mod tests {
         held.set(&all[..4]);
         // The poll reads it once it is asked for, or once nothing waits.
         assert!(soon(|| w.status().foreign_write || w.status().done == 2));
-        read(&[0, 1, 2, 3]);
+        station_reads(&w, &d);
         written(&w, 3);
         assert_eq!(calls(&d), ["K0ABC", "K1ABC", "K2ABC", "K3ABC"]);
     }
@@ -2229,7 +2319,11 @@ mod tests {
         let (w, _keeps) = lane_with(&d, &held, &all, 2);
         let accept = |ids: &[usize]| {
             let stamp = super::super::mirror::file_stamp(&d.log()).unwrap();
-            w.accept(stamp, ids.iter().map(|i| all[*i].id.unwrap()).collect(), w.status().writes);
+            w.accept(
+                stamp,
+                ids.iter().map(|i| all[*i].id.unwrap()).collect(),
+                w.status().writes,
+            );
         };
         Logbook::append(&d.log(), &all[2]).unwrap();
         assert!(!w.whole(), "not read yet");
@@ -2284,9 +2378,13 @@ mod tests {
 
     /// What the station's look at the file does: it reads one the lane does not know.
     fn station_reads(w: &LogFileWriter, d: &Dir) {
+        let folder = w.folder();
         if let Some(stamp) = file_stamp(&d.log()).filter(|s| w.status().known != Some(*s)) {
             let (_, ids) = crate::logbook::file_calls_and_ids(&String::from_utf8_lossy(&file(d)));
-            w.accept(stamp, ids.into_iter().collect(), w.status().writes);
+            let ids = ids.into_iter().collect();
+            if !w.is_anothers(folder, stamp, &ids) {
+                w.accept(stamp, ids, w.status().writes);
+            }
         }
     }
 
@@ -2476,14 +2574,14 @@ mod tests {
                 shared: Arc::clone(&w.shared),
                 reported: None,
                 behind: false,
-                home: folder_of(&d.0),
                 may_drift: drifts,
-                drifts: false,
                 lacking: None,
             };
-            assert_ne!(lane.home, folder_of(&d.log()), "premise: another number");
+            let another = folder_of(&d.0);
+            assert_ne!(another, folder_of(&d.log()), "premise: another number");
+            home(&w.shared).folder = another;
             assert_eq!(lane.place(), Place::Ours, "the file is known");
-            lane.home = folder_of(&d.0);
+            home(&w.shared).folder = another;
             std::fs::remove_file(d.log()).unwrap();
             let now = if drifts { Place::Deleted } else { Place::Away };
             assert_eq!(lane.place(), now);
@@ -2555,5 +2653,133 @@ mod tests {
         assert!(soon(|| kept(&keeps).is_empty()));
         AFTER_WORK.lock().unwrap().retain(|(p, _)| *p != d.log());
         assert_eq!(calls(&d), ["K0ABC", "K1ABC", "K2ABC", "K3ABC"]);
+    }
+
+    /// Another computer's contact, `all[4]`, is in the file of a lane that owes it the deletion of the
+    /// first contact and, with `then`, a new one: the store holds both, and the contact it is to take
+    /// in only up to change 3.
+    fn owes_and_is_to_take_in(
+        d: &Dir,
+        held: &Arc<Held>,
+        all: &[Arc<QsoRecord>],
+        says: Readiness,
+    ) -> LogFileWriter {
+        held.set(&all[..3]);
+        let w = lane(d, held);
+        w.rewrite(1);
+        written(&w, 1);
+        Logbook::append(&d.log(), &all[4]).unwrap();
+        held.set(&all[1..4]);
+        *held.short.lock().unwrap() = Some((3, says));
+        w.rewrite(2);
+        w.append(3, all[3..4].to_vec());
+        assert!(soon(|| w.status().foreign_write), "premise: held");
+        w
+    }
+
+    /// ⛔ ANOTHER COMPUTER'S CONTACT IS NOT WRITTEN AWAY. The station takes it in while a deletion and
+    /// then a new contact wait: the deletion's rewrite waits until the store has what was taken in.
+    /// So it does when the store refused that contact, for as long as it does.
+    #[test]
+    fn what_was_taken_in_is_not_written_away_by_a_rewrite_that_waited() {
+        for says in [Readiness::Behind, Readiness::Lost("full".into())] {
+            let d = Dir::new("taken-in");
+            let held = Arc::new(Held::default());
+            let all = rows(&d, 5);
+            let w = owes_and_is_to_take_in(&d, &held, &all, says.clone());
+            let n = w.noted(4);
+            station_reads(&w, &d);
+            std::thread::sleep(Duration::from_millis(300));
+            assert!(calls(&d).contains(&"K4ABC".to_string()), "{says:?}");
+            held.set(&all[1..]);
+            *held.short.lock().unwrap() = None;
+            written(&w, n);
+            assert_eq!(calls(&d), ["K1ABC", "K2ABC", "K3ABC", "K4ABC"], "{says:?}");
+        }
+    }
+
+    /// ⛔ The same when the station takes it in after the rewrite has asked the store, and before it
+    /// looks at the file.
+    #[test]
+    fn what_is_taken_in_as_a_rewrite_begins_is_not_written_away() {
+        let d = Dir::new("taken-in-between");
+        let held = Arc::new(Held::default());
+        let all = rows(&d, 5);
+        let w = Arc::new(owes_and_is_to_take_in(&d, &held, &all, Readiness::Behind));
+        let (lane, log) = (Arc::downgrade(&w), d.log());
+        *held.asked.lock().unwrap() = Some(Box::new(move || {
+            let w = lane.upgrade().unwrap();
+            w.noted(4);
+            let text = std::fs::read(&log).unwrap();
+            let (_, ids) = crate::logbook::file_calls_and_ids(&String::from_utf8_lossy(&text));
+            let writes = w.status().writes;
+            w.accept(file_stamp(&log).unwrap(), ids.into_iter().collect(), writes);
+        }));
+        assert!(soon(|| w.status().sent == 4), "premise: taken in there");
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(calls(&d).contains(&"K4ABC".to_string()));
+        held.set(&all[1..]);
+        *held.short.lock().unwrap() = None;
+        written(&w, 4);
+        assert_eq!(calls(&d), ["K1ABC", "K2ABC", "K3ABC", "K4ABC"]);
+    }
+
+    /// ⛔ The file went, the folder refused the whole log, and another computer's file is there now.
+    /// The station's read takes longer than the lane's pause between two tries, and is taken all the
+    /// same: a try that writes nothing is no write.
+    #[cfg(unix)]
+    #[test]
+    fn a_slow_read_is_taken_while_the_lane_tries_again() {
+        let d = Dir::new("slow-read");
+        let held = Arc::new(Held::default());
+        let all = rows(&d, 4);
+        let (w, _keeps) = lane_with(&d, &held, &all, 3);
+        std::fs::remove_file(d.log()).unwrap();
+        mode(&d.0, 0o500);
+        held.set(&all);
+        w.append(2, all[3..].to_vec());
+        assert!(soon(|| w.status().last_error.is_some()), "premise: refused");
+        mode(&d.0, 0o700);
+        for r in &all[..3] {
+            Logbook::append(&d.0.join("new"), r).unwrap();
+        }
+        std::fs::rename(d.0.join("new"), d.log()).unwrap();
+        assert!(soon(|| {
+            let writes = w.status().writes;
+            let stamp = file_stamp(&d.log()).unwrap();
+            let (_, ids) = crate::logbook::file_calls_and_ids(&String::from_utf8_lossy(&file(&d)));
+            std::thread::sleep(Duration::from_millis(100));
+            w.accept(stamp, ids.into_iter().collect(), writes);
+            std::thread::sleep(Duration::from_millis(5));
+            !w.status().pending()
+        }));
+        assert_eq!(calls(&d), ["K0ABC", "K1ABC", "K2ABC", "K3ABC"]);
+    }
+
+    /// ⛔ A log with no contact, new or emptied on purpose, has nothing to be told by: a log that
+    /// stands in another folder at its path is not taken for it, and gets nothing.
+    #[test]
+    fn an_empty_log_is_not_taken_for_the_one_under_its_mount_point() {
+        for emptied in [true, false] {
+            let d = Dir::new("empty-log");
+            let held = Arc::new(Held::default());
+            let all = rows(&d, 3);
+            let (w, keeps) = lane_with(&d, &held, &all, usize::from(emptied));
+            held.set(&[]);
+            w.rewrite(2);
+            written(&w, 2);
+            let away = unmount(&d);
+            Logbook::append(&d.log(), &all[2]).unwrap();
+            let theirs = file(&d);
+            station_reads(&w, &d);
+            held.set(&all[1..2]);
+            w.append(3, all[1..2].to_vec());
+            assert!(soon(|| kept(&keeps) == ["K1ABC"]));
+            assert_eq!(file(&d), theirs, "emptied {emptied}");
+            std::fs::remove_dir_all(&d.0).unwrap();
+            std::fs::rename(&away, &d.0).unwrap();
+            written(&w, 3);
+            assert_eq!(calls(&d), ["K1ABC"]);
+        }
     }
 }

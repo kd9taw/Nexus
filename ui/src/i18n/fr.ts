@@ -10349,6 +10349,7 @@ export const FR: PartialCatalog = {
   "shell.keptFile.settings": "Nexus n'a pas pu lire vos réglages : il a donc conservé ce fichier, intact, sous {{path}} et a démarré avec les réglages par défaut. Rien n'a été supprimé.",
   "shell.keptFile.other": "Nexus n'a pas pu lire l'un de ses fichiers : il a donc conservé ce fichier, intact, sous {{path}} et en a commencé un nouveau. Rien n'a été supprimé.",
   "shell.keptFile.contactsNotLogged": "Nexus n'a pas pu enregistrer tout ce que d'autres programmes ont envoyé pendant qu'aucun journal n'était ouvert. Ce qui manque est conservé, intact, sous {{path}}. Vérifiez s'il manque un contact dans votre journal.",
+  "shell.keptFile.contactsInLog": "Certains contacts qui attendaient votre journal y étaient déjà, enregistrés autrement ; Nexus ne les a donc pas ajoutés une seconde fois. Ils sont conservés, intacts, sous {{path}}. Vérifiez votre journal si vous pensez qu'il en manque un.",
   "shell.keptFile.keptInPlace": "Nexus n'a pas pu lire {{path}} ni le mettre de côté : il a donc laissé le fichier où il est et n'écrira pas par-dessus. Rien n'a été supprimé. Déplacez ou réparez le fichier, puis redémarrez Nexus.",
   "shell.intake.logged": "{{call}} enregistré depuis {{program}}",
   "shell.intake.device.network": "un appareil de votre réseau",

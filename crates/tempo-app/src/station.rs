@@ -1903,6 +1903,10 @@ impl FileTakeIn {
         let FileTakeIn { plan, path, from } = self;
         // Statted before it is read: a write that lands during the read leaves it unaccounted,
         // and it is read again.
+        let folder = match &from {
+            FileFrom::Lane { lane, .. } => Some(lane.folder()),
+            _ => None,
+        };
         let stamp = look_at_log_file(&path);
         if let FileFrom::Mirror { stamp: refused } = &from {
             // Only the file the mirror refused: one that has changed again since is refused
@@ -1919,10 +1923,13 @@ impl FileTakeIn {
             ..
         } = &from
         {
-            // The file as the lane last wrote it or the station last took it in: nothing to do.
-            // One the lane has written since it was asked is this log's own, or read on the next
-            // poll.
-            if (stamp.is_some() && stamp == *known) || lane.status().writes != *writes {
+            // The file as the lane last wrote it or the station last took it in, or another log's
+            // that was read already: nothing to do. One the lane has written since it was asked is
+            // this log's own, or read on the next poll.
+            let now = lane.status();
+            if (stamp.is_some() && (stamp == *known || stamp == now.another))
+                || now.writes != *writes
+            {
                 return SharedLogReady::Nothing;
             }
         }
@@ -1952,6 +1959,14 @@ impl FileTakeIn {
             FileFrom::Mirror { .. } | FileFrom::Launch { .. } => plan_import(&plan, &text)
                 .map(|((added, _, merged), planned)| (planned, None, Some((added, merged)))),
         };
+        // Under a share's mount point may stand another log: nothing of it comes into this one.
+        if let (FileFrom::Lane { lane, .. }, Some(folder), Ok((_, Some((stamp, ids)), _))) =
+            (&from, folder, &planned)
+        {
+            if lane.is_anothers(folder, *stamp, ids) {
+                return SharedLogReady::Nothing;
+            }
+        }
         match planned {
             Ok((planned, file_ids, counts)) => SharedLogReady::Planned(Box::new(TakenIn {
                 plan,
@@ -2557,10 +2572,15 @@ pub(crate) fn plan_append_by_id(
 
 /// Contacts that waited for the log planned: [`plan_append_by_id`], but one the log holds under
 /// another id ([`tempo_core::reconcile::same_by_one_operator`]) reached it another way, and is not
-/// added again. Which those are, and the plan.
+/// added again. Nor is one of `added`, added by this session already: it is not there because it was
+/// deleted since. Which those of another id are, and the plan.
 ///
 /// ⚠️ It reads the store: never under the Engine lock.
-pub(crate) fn plan_waiting(plan: &LogPlan, text: &str) -> Result<(Vec<RecordId>, Planned), String> {
+pub(crate) fn plan_waiting(
+    plan: &LogPlan,
+    text: &str,
+    added: &HashSet<RecordId>,
+) -> Result<(Vec<RecordId>, Planned), String> {
     let rows = tempo_core::logbook::parse_adif(text);
     let (calls, ids) = calls_and_ids(text);
     let held = plan.rows(&ids)?;
@@ -2570,7 +2590,7 @@ pub(crate) fn plan_waiting(plan: &LogPlan, text: &str) -> Result<(Vec<RecordId>,
         let mut there = Vec::new();
         for rec in rows {
             let Some(id) = rec.id else { continue };
-            if held.contains_key(&id) || !taken.insert(id) {
+            if held.contains_key(&id) || added.contains(&id) || !taken.insert(id) {
                 continue;
             }
             if before
@@ -2923,6 +2943,8 @@ pub struct StationCore {
     pub(crate) store: LogStore,
     /// Why the store is not in use this session, when it was asked for and could not be opened.
     pub(crate) store_problem: Option<crate::dto::LogStoreProblem>,
+    /// Contacts that had waited for this log and this session added ([`crate::logwrite::bring_in`]).
+    pub(crate) brought_in: HashSet<RecordId>,
     /// Contacts kept for logs that are not open ([`crate::dto::AppSnapshot::log_waits`]).
     pub(crate) log_waits: Vec<crate::dto::LogWaits>,
     /// The hot index set ([`tempo_core::logbook::hot`]): the duplicate guard, the B4 sets, the
@@ -3211,6 +3233,7 @@ impl StationCore {
             share: crate::sharelog::Role::Own,
             store: empty_store(),
             store_problem: None,
+            brought_in: HashSet::new(),
             log_waits: Vec::new(),
             pending_take_in: None,
             // The index of the empty log, at the log's revision: current from the start, so the

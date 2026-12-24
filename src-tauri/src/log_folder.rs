@@ -70,6 +70,7 @@ use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 use serde::{Deserialize, Serialize};
 use tauri::Manager;
+use tempo_app::logwrite::BroughtIn;
 use tempo_core::logbook::history::LastChange;
 use tempo_core::logbook::logfile::LogFileWriter;
 use tempo_core::logbook::noted::{Left, Noted};
@@ -150,6 +151,9 @@ struct Carry {
     /// The last change the copy holds, in the order of the log's history. None when the old folder
     /// keeps its log in `log.adi` alone.
     after: Option<i64>,
+    /// How much of such a `log.adi` was looked at, and its hash: its later contacts come after that.
+    #[serde(default)]
+    file: Option<(usize, String)>,
     /// When it was copied, or last brought a contact (Unix seconds).
     since: i64,
 }
@@ -1474,7 +1478,8 @@ pub(crate) fn log_open(engine: &SharedEngine) {
 /// Bring the contacts a Nexus that is gone could not put in its `log.adi` into that log, once it is
 /// the one open: each once, by its id. With another log open they stay as they are, and that is said.
 /// A file of them goes once the log, read back, has every one; one that holds a contact the log has
-/// under another id is kept beside, and not read again.
+/// under another id is kept beside, not read again, and named on the screen. When the log's folder
+/// refuses them they are kept with what else waits for it, and the file goes all the same.
 fn bring_in_waiting(engine: &Mutex<tempo_app::engine::Engine>, base: &Path) {
     let mut others: Vec<tempo_app::dto::LogWaits> = Vec::new();
     for mut kept in tempo_core::logbook::waiting::left(&base.join(WAITING_DIR)) {
@@ -1493,12 +1498,17 @@ fn bring_in_waiting(engine: &Mutex<tempo_app::engine::Engine>, base: &Path) {
                         }
                         Ok(())
                     }
-                    Some((added, there)) => {
+                    Some(BroughtIn { added, there, in_log }) => {
+                        let there = there.len();
                         let mut said = format!("{added} contacts that waited for the log's folder: added to the log");
+                        if !in_log {
+                            said += ", and kept on this computer until its folder takes them";
+                        }
                         if there == 0 {
                             kept.clear();
                         } else {
                             let at = kept.set_aside().map_err(|e| e.to_string())?;
+                            tempo_core::keep_aside::note_kept("contactsInLog", &at);
                             said += &format!("; {there} the log has already, logged another way: not added again, and kept in {}", at.display());
                         }
                         tempo_core::applog::info("logbook", &said);
@@ -1529,14 +1539,14 @@ fn bring_in_waiting(engine: &Mutex<tempo_app::engine::Engine>, base: &Path) {
 }
 
 /// The contacts in `text`, which are for the log `whose`, into the log now open when it is that one:
-/// how many were added, and how many it has under another id, once all are read back in it. None when
-/// another log is open.
+/// what became of them, once all are read back in it or kept on this computer until its folder takes
+/// them. None when another log is open.
 fn bring_into_its_log(
     engine: &Mutex<tempo_app::engine::Engine>,
     base: &Path,
     whose: &tempo_core::logbook::waiting::Whose,
     text: &str,
-) -> Result<Option<(usize, usize)>, String> {
+) -> Result<Option<BroughtIn>, String> {
     let (folder, in_file) = {
         let e = crate::engine_lock(engine);
         let folder = e.log_path().and_then(Path::parent).map(Path::to_path_buf);
@@ -1562,7 +1572,12 @@ fn bring_into_its_log(
         let ids: Vec<RecordId> = whose.ids.iter().filter_map(|id| id.parse().ok()).collect();
         known = known.min(tempo_app::logwrite::holds(engine, &ids)?);
     }
-    if !whose.ids.is_empty() && known * 2 <= whose.ids.len() {
+    // A log with no contact yet could name none: one that has some is not known to be it.
+    let is_it = match whose.ids.len() {
+        0 => log.contacts == 0,
+        named => known * 2 > named,
+    };
+    if !is_it {
         return Ok(None);
     }
     // One this log had and deleted since does not come back.
@@ -1578,16 +1593,23 @@ fn bring_into_its_log(
         }
     }
     if ids.is_empty() {
-        return Ok(Some((0, 0)));
+        return Ok(Some(BroughtIn {
+            added: 0,
+            there: Vec::new(),
+            in_log: true,
+        }));
     }
-    let (added, there) = tempo_app::logwrite::bring_in(engine, &new)?;
-    let log = Log::read(&folder, in_file)?;
-    for id in ids.iter().filter(|id| !there.contains(id)) {
-        if !log.knows(&id.to_string())? {
-            return Err("read back, the log lacks one of them".into());
+    let brought = tempo_app::logwrite::bring_in(engine, &new)?;
+    if brought.in_log {
+        let log = Log::read(&folder, in_file)?;
+        for id in ids.iter().filter(|id| !brought.there.contains(id)) {
+            // One deleted since is in neither.
+            if !log.knows(&id.to_string())? && tempo_app::logwrite::holds(engine, &[*id])? > 0 {
+                return Err("read back, the log lacks one of them".into());
+            }
         }
     }
-    Ok(Some((added, there.len())))
+    Ok(Some(brought))
 }
 
 /// Now and then: a window still open on the old folder may have logged a contact there, or one that
@@ -1621,6 +1643,12 @@ pub(crate) fn note_choice(base: &Path, to: &Path, copied_from: Option<&Path>, no
         .is_file()
         .then(|| LogDb::open_reader(&after).and_then(|db| db.history_last_seq()))
         .and_then(Result::ok);
+    let file = match after {
+        Some(_) => None,
+        None => adif_bytes(&to.join(LOG_FILE_NAME))
+            .ok()
+            .map(|copy| looked_at(&copy)),
+    };
     let starts_new = look(to) != Found::Log;
     let in_file = kept_in_file(to);
     Memory::change(base, |m| {
@@ -1648,9 +1676,19 @@ pub(crate) fn note_choice(base: &Path, to: &Path, copied_from: Option<&Path>, no
             from: from.to_path_buf(),
             to: to.to_path_buf(),
             after,
+            file,
             since: now,
         });
     });
+}
+
+/// How far a `log.adi` was looked at: up to its last whole contact, for a window may be writing one.
+fn looked_at(bytes: &[u8]) -> (usize, String) {
+    let end = bytes
+        .windows(5)
+        .rposition(|tag| tag.eq_ignore_ascii_case(b"<EOR>"))
+        .map_or(0, |at| at + 5);
+    (end, sha256(&bytes[..end]))
 }
 
 /// Whether two paths are one folder.
@@ -1690,7 +1728,7 @@ fn carry_from(
     }
     let log = carry.from.join(LOG_FILE_NAME);
     let db = tempo_core::logbook::migrate::database_path(&log);
-    let (rows, after) = if db.is_file() {
+    let (rows, after, file) = if db.is_file() {
         LogDb::open_reader(&db)
             .and_then(|db| {
                 db.in_one_snapshot(|db| {
@@ -1703,14 +1741,22 @@ fn carry_from(
                         // Copied as `log.adi` alone, and made a database since.
                         None => db.load_all()?,
                     };
-                    Ok((rows, Some(after)))
+                    Ok((rows, Some(after), None))
                 })
             })
             .map_err(|e| e.to_string())?
     } else {
         let bytes = std::fs::read(&log).map_err(|e| e.to_string())?;
-        let rows = tempo_core::logbook::parse_adif(&String::from_utf8_lossy(&bytes));
-        (rows, None)
+        // `log.adi` has no history to tell a contact deleted here since from a new one there: what was
+        // looked at before is not looked at again. Only a file written anew is, whole.
+        let before = match &carry.file {
+            Some((len, hash)) if bytes.get(..*len).is_some_and(|then| sha256(then) == *hash) => {
+                *len
+            }
+            _ => 0,
+        };
+        let rows = tempo_core::logbook::parse_adif(&String::from_utf8_lossy(&bytes[before..]));
+        (rows, None, Some(looked_at(&bytes)))
     };
     let here = tempo_core::logbook::migrate::database_path(&folder.join(LOG_FILE_NAME));
     let deleted_here: std::collections::HashSet<_> = if rows.is_empty() || !here.is_file() {
@@ -1736,6 +1782,7 @@ fn carry_from(
         let this = |c: &Carry| c.to == carry.to && c.from == carry.from;
         if let Some(c) = m.carries.iter_mut().find(|c| this(c)) {
             c.after = after.or(c.after);
+            c.file = file;
             if added > 0 {
                 c.since = now;
             }

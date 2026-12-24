@@ -1446,6 +1446,12 @@ impl Durability {
         Ok(())
     }
 
+    /// Whether every contact this covers is on a disk, though [`Self::wait`] may say it is not in the
+    /// log: kept on this computer until `log.adi` takes it ([`LogFileWriter::keeps`]).
+    pub(crate) fn kept(&self) -> bool {
+        self.lane.as_ref().is_some_and(|(lane, n)| lane.keeps(*n))
+    }
+
     /// Each change as a receipt the Remote service redeems the same way it redeems an append
     /// to `log.adi` ([`tempo_core::logbook::LogAppendReceipt::sync`]).
     pub fn into_receipts(self) -> Vec<tempo_core::logbook::LogAppendReceipt> {
@@ -2051,6 +2057,11 @@ impl Unsaved {
             let _ = lane.wait_written(*n, for_up_to.saturating_sub(start.elapsed()));
         }
         self.standing()
+    }
+
+    /// Whether every contact this covers is on a disk: [`Durability::kept`].
+    pub(crate) fn kept(&self) -> bool {
+        self.lane.as_ref().is_some_and(|(lane, n)| lane.keeps(*n))
     }
 
     /// [`Self::wait`] for the store alone, and where the changes stand in it ([`Self::stored`]).
@@ -8823,5 +8834,39 @@ pub(crate) mod tests {
             }
         }
         HotIndex::from_rows(rows, &Keys)
+    }
+
+    /// ⛔ ANOTHER COMPUTER'S CONTACTS ARE NOT WRITTEN AWAY, on the real store: an edit waits for
+    /// `log.adi`, the other computer's contacts are taken in, and the store, which commits on a thread
+    /// of its own, has them only a moment later. Many rounds, for the moment is short.
+    #[cfg(unix)]
+    #[test]
+    fn contacts_taken_in_behind_a_waiting_edit_stay_in_log_adi() {
+        let mut lost = Vec::new();
+        for round in 0..12 {
+            let d = Dir::new(&format!("taken-in-many-{round}"));
+            let mut sc = on_log_file(&d, 3);
+            let lane = lane_of(&sc);
+            folder_refuses_new_files(&d, true);
+            let mut edited = QsoRecord::clone(&sc.stored_log()[1]);
+            edited.name = Some("Edited here".into());
+            assert!(sc.update_qso(edited.id.unwrap(), edited));
+            sc.append(vec![qso("W1NEW", 1_788_300_000)], false);
+            sc.store.writer().flush(DURABLE_WAIT).unwrap();
+            let mut more = std::fs::read(d.log()).unwrap();
+            for i in 0..4_000 {
+                let r = qso("W7OTHER", 1_788_400_000 + i * 60);
+                more.extend(tempo_core::logbook::adif_record(&r).as_bytes());
+            }
+            std::fs::write(d.log(), more).unwrap();
+            folder_refuses_new_files(&d, false);
+            assert!(eventually(|| lane.status().foreign_write), "premise: held");
+            assert!(sc.take_in_shared_log(), "taken in");
+            let st = lane.flush(DURABLE_WAIT);
+            assert!(!st.pending(), "{st:?}");
+            let n = calls_in_file(&d).iter().filter(|c| *c == "W7OTHER").count();
+            lost.push(4_000 - n);
+        }
+        assert_eq!(lost, vec![0; 12], "contacts lost from log.adi, by round");
     }
 }

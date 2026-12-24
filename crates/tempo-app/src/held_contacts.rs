@@ -318,7 +318,9 @@ fn log_file(
         }
     }
     let unsaved = engine_lock(engine).log_unsaved();
-    if !unsaved.wait(crate::logstore::DURABLE_WAIT).saved() {
+    // A `log.adi` whose folder is away has them kept on this computer: were they left here too, the
+    // next start would log again one deleted since.
+    if !unsaved.wait(crate::logstore::DURABLE_WAIT).saved() && !unsaved.kept() {
         return Ok(lines.len());
     }
     if !not_logged.is_empty() {

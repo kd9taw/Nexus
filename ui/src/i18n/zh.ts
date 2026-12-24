@@ -686,6 +686,7 @@ export const ZH: PartialCatalog = {
   "shell.keptFile.settings": "Nexus 无法读取你的设置，因此将该文件原样保留在 {{path}}，并从默认设置启动。未删除任何内容。",
   "shell.keptFile.other": "Nexus 无法读取其中一个文件，因此将该文件原样保留在 {{path}}，并新建一个。未删除任何内容。",
   "shell.keptFile.contactsNotLogged": "在没有打开日志期间，其他程序发来的内容未能全部写入日志。未写入的内容原样保留在 {{path}}。请检查你的日志是否缺少通联。",
+  "shell.keptFile.contactsInLog": "部分等待写入日志的通联已通过其他途径记录在日志中，因此 Nexus 没有重复添加。它们原样保留在 {{path}}。如果你觉得缺少某个通联，请检查日志。",
   "shell.keptFile.keptInPlace": "Nexus 无法读取 {{path}} 且无法将其移开，因此将文件留在原处且不会覆盖写入。未删除任何内容。请移动或修复该文件，然后重启 Nexus。",
   "shell.intake.logged": "已记录来自 {{program}} 的 {{call}}",
   "shell.intake.device.network": "您网络中的设备",

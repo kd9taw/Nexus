@@ -2175,3 +2175,215 @@ fn what_waits_goes_into_the_copy_the_station_uses_now() {
     assert_eq!(times_in(&to, "K9ONE"), 1);
     assert_eq!(waiting_text(), "");
 }
+
+/// The contacts in the log, as Nexus holds them.
+fn rows_of(s: &Session) -> Vec<tempo_core::logbook::QsoRecord> {
+    let rows = crate::engine_lock(&s.e).log_rows();
+    let mut all = Vec::new();
+    rows.each_record(std::time::Duration::from_secs(20), &mut |r| {
+        all.push(r.clone());
+        std::ops::ControlFlow::Continue(())
+    })
+    .unwrap();
+    all
+}
+
+/// The station's poll, as the app makes it now and then.
+fn polls(s: &Session, n: usize) {
+    for _ in 0..n {
+        tempo_app::engine::sync_shared_log(&s.e);
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+}
+
+/// Delete `call`, whatever comes of the file.
+fn deleted(s: &Session, call: &str) -> tempo_app::logstore::Durability {
+    let row = rows_of(s).into_iter().find(|r| r.call == call);
+    let id = row.expect("in the log").id.unwrap();
+    let (made, d) = tempo_app::logwrite::change_row(
+        &s.e,
+        id,
+        "test",
+        |_, row| Ok(tempo_app::station::ops_on(row, &[LogOp::Delete(id)])),
+        |_, _| (),
+    );
+    assert!(matches!(made, Ok(Ok(Some(())))), "control: deleted");
+    d
+}
+
+/// ⛔ Another log stands under the share's mount point while the share is away. None of it is read
+/// into the station's log, kept for it, or written into its file later; and what was logged, edited
+/// and deleted meanwhile is in the station's file as it was meant.
+#[test]
+fn a_log_under_the_mount_point_stays_out_of_the_stations() {
+    let (at, away, s) = on_a_share("under");
+    let (gone, edited) = (rows_of(&s)[5].call.clone(), row_id(&at, 7));
+    drops(&at, &away);
+    let other = adif("K7STB", "030303") + &adif("K7STC", "030304");
+    std::fs::write(at.join(LOG_FILE_NAME), &other).unwrap();
+    polls(&s, 5);
+    assert_eq!(rows_of(&s).len(), 30, "with nothing on its way");
+    assert!(!logged(&s, "K9ONE"), "premise: not saved");
+    drop(deleted(&s, &gone));
+    drop(comment(&s, edited, "edited while away"));
+    polls(&s, 10);
+    assert_eq!(rows_of(&s).len(), 30, "with changes on their way");
+    let kept = waiting_text();
+    assert!(kept.contains("K9ONE") && !kept.contains("K7ST"), "{kept}");
+    let there = std::fs::read_to_string(at.join(LOG_FILE_NAME)).unwrap();
+    assert_eq!(there, other, "and the other log is as it was");
+    std::fs::remove_file(at.join(LOG_FILE_NAME)).unwrap();
+    returns(&at, &away);
+    assert!(soon(|| {
+        polls(&s, 1);
+        std::fs::read_to_string(at.join(LOG_FILE_NAME))
+            .unwrap()
+            .contains("edited while away")
+    }));
+    let calls = in_the_file(&at);
+    assert_eq!((times_in(&at, "K9ONE"), calls.len()), (1, 30), "{calls:?}");
+    assert!(!calls.contains(&gone), "the deleted one stays deleted");
+}
+
+/// ⛔ What waited is brought in while the folder refuses it, and the operator deletes it: no later
+/// look, and no later start, brings it back.
+#[cfg(unix)]
+#[test]
+fn a_contact_deleted_after_it_was_brought_in_stays_deleted() {
+    use std::os::unix::fs::PermissionsExt;
+    let (at, away) = cut_off_while_away("brought-in", &["K9ONE"]);
+    returns(&at, &away);
+    let s = Session::in_a_file(&at);
+    let mode = |d, f| {
+        let set = |p: &Path, m| std::fs::set_permissions(p, std::fs::Permissions::from_mode(m));
+        set(&at, d).and(set(&at.join(LOG_FILE_NAME), f)).unwrap();
+    };
+    mode(0o500, 0o400);
+    bring_in_waiting(&s.e, &base());
+    assert!(waiting_text().contains("K9ONE"), "on this computer");
+    let d = deleted(&s, "K9ONE");
+    mode(0o700, 0o600);
+    assert!(soon(|| {
+        polls(&s, 1);
+        !crate::engine_lock(&s.e)
+            .log_file_writer()
+            .unwrap()
+            .status()
+            .pending()
+    }));
+    drop(d);
+    assert_eq!(times_in(&at, "K9ONE"), 0, "control: deleted");
+    bring_in_waiting(&s.e, &base());
+    assert_eq!(times_in(&at, "K9ONE"), 0, "at the next look");
+    drop(s);
+    let s = Session::in_a_file(&at);
+    bring_in_waiting(&s.e, &base());
+    assert_eq!(times_in(&at, "K9ONE"), 0, "at the next start");
+}
+
+/// ⛔ The log was copied from one network folder to another, `log.adi` alone in both. A contact of
+/// the copy deleted since does not come back from the old folder; one logged there since comes.
+#[test]
+fn a_contact_deleted_after_a_copy_between_shares_stays_deleted() {
+    let (old, _, s) = on_a_share("old-share");
+    drop(s);
+    let new = folder("new-share");
+    put(&old, &new);
+    let new = new.canonicalize().unwrap();
+    note_choice(&base(), &new, Some(&old), 1_000_000);
+    let s = Session::in_a_file(&new);
+    let gone = rows_of(&s)[4].call.clone();
+    deleted(&s, &gone)
+        .wait(std::time::Duration::from_secs(20))
+        .unwrap();
+    let look = || carry_over(&s.e, &base(), &new, 1_000_100).expect("looked");
+    assert_eq!(look(), 0);
+    assert_eq!(times_in(&new, &gone), 0, "at the next look");
+    let mut later = tempo_core::logbook::parse_adif(&adif("K2AFTER", "060606")).remove(0);
+    later.id = Some("0000da51:0000000000000abc:2".parse().expect("an id"));
+    let mut text = std::fs::read_to_string(old.join(LOG_FILE_NAME)).unwrap();
+    text += &tempo_core::logbook::adif_record_own_log(&later);
+    std::fs::write(old.join(LOG_FILE_NAME), text).unwrap();
+    assert_eq!((look(), look()), (1, 0));
+    assert_eq!((times_in(&new, "K2AFTER"), times_in(&new, &gone)), (1, 0));
+}
+
+/// ⛔ Two contacts that name no time of day, or no second, are not known to be one: both are in the
+/// log. One that is there already is set aside, and the screen says where.
+#[test]
+fn what_waits_is_set_aside_only_when_it_is_surely_there_and_is_said() {
+    let row = |c: &str, more: &str| {
+        format!("<CALL:5>{c}<QSO_DATE:8>20260102<BAND:3>20m<MODE:2>CW{more}<EOR>\n")
+    };
+    let minute = "<TIME_ON:4>0505";
+    let park = |n| format!("{minute}<SIG:4>POTA<SIG_INFO:7>US-000{n}");
+    let second = "<TIME_ON:6>050507";
+    for (name, mine, theirs, both) in [
+        (
+            "morning",
+            "<COMMENT:7>morning".into(),
+            "<COMMENT:7>evening".into(),
+            true,
+        ),
+        ("parks", park(1), park(2), true),
+        ("minute", minute.into(), minute.into(), false),
+        (
+            "second",
+            format!("{second}<COMMENT:2>me"),
+            second.into(),
+            false,
+        ),
+    ] {
+        let (at, away, s) = on_a_share(name);
+        drops(&at, &away);
+        let mine = row("K9ONE", &mine);
+        assert_eq!(
+            tempo_app::logwrite::import_adif(&s.e, &mine).0.unwrap().0,
+            1
+        );
+        assert!(soon(|| waiting_text().contains("K9ONE")));
+        drop(s);
+        returns(&at, &away);
+        let mut text = std::fs::read_to_string(at.join(LOG_FILE_NAME)).unwrap();
+        text += &row("K9ONE", &theirs);
+        std::fs::write(at.join(LOG_FILE_NAME), text).unwrap();
+        let s = Session::in_a_file(&at);
+        bring_in_waiting(&s.e, &base());
+        assert_eq!(times_in(&at, "K9ONE"), 1 + usize::from(both), "{name}");
+        assert_eq!(waiting_text().contains("K9ONE"), !both, "{name}: kept");
+        let said = |k: &tempo_core::keep_aside::Kept| {
+            k.store == "contactsInLog" && k.path.starts_with(base()) && k.path.exists()
+        };
+        let said = tempo_core::keep_aside::kept().iter().any(said);
+        assert_eq!(said, !both, "{name}: said on the screen");
+        drop(s);
+        let _ = std::fs::remove_dir_all(base().join(WAITING_DIR));
+    }
+}
+
+/// ⛔ The first contact of a new log waits, and names no other contact to know its log by. A log with
+/// contacts that stands in the folder at the next start does not get it; the new one does.
+#[test]
+fn the_first_contact_of_a_new_log_goes_into_no_other() {
+    let (at, away) = (folder("first"), folder("first-away"));
+    std::fs::create_dir_all(&at).unwrap();
+    let at = at.canonicalize().unwrap();
+    std::fs::write(at.join(LOG_FILE_NAME), tempo_core::logbook::adif_header()).unwrap();
+    let s = Session::in_a_file(&at);
+    drops(&at, &away);
+    assert!(!logged(&s, "K9ONE"), "premise");
+    assert!(soon(|| waiting_text().contains("K9ONE")));
+    drop(s);
+    std::fs::write(at.join(LOG_FILE_NAME), adif("K7STB", "030303")).unwrap();
+    let s = Session::in_a_file(&at);
+    bring_in_waiting(&s.e, &base());
+    drop(s);
+    assert_eq!(in_the_file(&at), ["K7STB"]);
+    assert!(waiting_text().contains("K9ONE"));
+    std::fs::rename(&at, folder("first-other")).unwrap();
+    std::fs::rename(&away, &at).unwrap();
+    let s = Session::in_a_file(&at);
+    bring_in_waiting(&s.e, &base());
+    assert_eq!(in_the_file(&at), ["K9ONE"]);
+    assert_eq!(waiting_text(), "");
+}

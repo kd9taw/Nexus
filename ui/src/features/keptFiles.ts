@@ -33,6 +33,8 @@ export function keptFileMessage(f: KeptFile): string {
       return t('shell.keptFile.settings', { path: f.path })
     case 'contactsNotLogged':
       return t('shell.keptFile.contactsNotLogged', { path: f.path })
+    case 'contactsInLog':
+      return t('shell.keptFile.contactsInLog', { path: f.path })
     default:
       return t('shell.keptFile.other', { path: f.path })
   }

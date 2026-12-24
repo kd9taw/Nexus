@@ -10349,6 +10349,7 @@ export const ES: PartialCatalog = {
   "shell.keptFile.settings": "Nexus no pudo leer tus ajustes, así que conservó ese archivo, intacto, en {{path}} y empezó con los ajustes predeterminados. No se borró nada.",
   "shell.keptFile.other": "Nexus no pudo leer uno de sus archivos, así que conservó ese archivo, intacto, en {{path}} y empezó uno nuevo. No se borró nada.",
   "shell.keptFile.contactsNotLogged": "Nexus no pudo anotar todo lo que otros programas enviaron mientras no había ningún log abierto. Lo que no pudo anotar se conserva, intacto, en {{path}}. Comprueba si falta algún contacto en tu log.",
+  "shell.keptFile.contactsInLog": "Algunos contactos que esperaban a tu log ya estaban en él, anotados por otra vía, así que Nexus no los ha añadido otra vez. Se conservan, intactos, en {{path}}. Revisa tu log si crees que falta alguno.",
   "shell.keptFile.keptInPlace": "Nexus no pudo leer {{path}} ni apartarlo, así que dejó el archivo donde está y no escribirá encima de él. No se borró nada. Mueve o repara el archivo y luego reinicia Nexus.",
   "shell.intake.logged": "{{call}} registrado desde {{program}}",
   "shell.intake.device.network": "un dispositivo de tu red",
