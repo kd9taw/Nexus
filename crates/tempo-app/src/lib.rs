@@ -403,6 +403,7 @@ impl AppState {
                 slot_audio_lost: None,
                 slot_over_dropped: None,
                 ptt_refused: None,
+                ptt_dropped: None,
                 pc_mic_ended: None,
                 voice_dropped: None,
                 atu_failed: None,

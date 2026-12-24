@@ -178,7 +178,7 @@ fn a_press_still_held_after_its_stop_never_keys_by_itself_and_the_screen_says_so
                 s.state.manual_ptt_applied = false; // as `reset_for_handoff` leaves it
             }
             s.ticks(20);
-            assert!(s.eng().manual_ptt(), "{what}: premise: still held");
+            assert!(s.eng().ptt_dropped(), "{what}: premise: still held");
             assert_eq!(s.keys(), 0, "{what}: the old press keyed by itself");
             assert_eq!(s.said().as_deref(), Some(PTT_STOPPED.1), "{what}");
 
@@ -206,7 +206,45 @@ fn a_refused_key_is_not_tried_again_for_a_stop_that_came_during_it() {
         e.set_tx_enabled_by_operator(true);
     }
     s.ticks(20);
-    assert!(s.eng().manual_ptt(), "premise: still held");
+    assert!(s.eng().ptt_dropped(), "premise: still held");
     assert_eq!(s.keys(), 1, "the refused press keyed again by itself");
     assert!(s.said().is_some(), "and nothing said why");
+}
+
+/// ⭐ TX OFF DROPS A PRESS THAT IS ON THE AIR, AS STOP TX DOES. TX On, at once or a while later,
+/// keys nothing while PTT is still held; the screen says to let go and press again, and the new
+/// press keys. A program's key on the CAT port is dropped the same way.
+#[test]
+fn a_press_on_the_air_at_tx_off_never_comes_back_with_tx_on() {
+    let by_hand: fn(&mut Engine, bool) = |e, on| e.set_ptt(on);
+    let by_program: fn(&mut Engine, bool) = |e, on| {
+        e.broker_ptt(on);
+    };
+    for (who, ptt) in [("the operator", by_hand), ("a program", by_program)] {
+        for wait in [0, 1, 10] {
+            let what = format!("{who}, {wait} passes");
+            let mut s = Scene::new();
+            ptt(&mut s.eng(), true);
+            s.ticks(5);
+            assert!(s.rig.keyed && s.keys() == 1, "{what}: premise: on the air");
+            s.eng().set_tx_enabled_by_operator(false);
+            s.ticks(wait);
+            assert!(wait == 0 || !s.rig.keyed, "{what}: TX Off left it keyed");
+            assert_eq!(s.said(), None, "{what}: TX is off, as asked");
+            s.eng().set_tx_enabled_by_operator(true);
+            s.ticks(60);
+            assert_eq!(s.keys(), 1, "{what}: keyed again by itself");
+            assert!(!s.rig.keyed, "{what}: still keyed");
+            let line = (who == "the operator").then(|| PTT_STOPPED.1.to_string());
+            assert_eq!(s.said(), line, "{what}");
+
+            ptt(&mut s.eng(), false);
+            s.ticks(2);
+            assert_eq!(s.said(), None, "{what}: let go");
+            ptt(&mut s.eng(), true);
+            s.ticks(3);
+            assert_eq!((s.keys(), s.said()), (2, None), "{what}: a new press");
+            assert!(s.rig.keyed, "{what}: a new press");
+        }
+    }
 }

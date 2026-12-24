@@ -1538,6 +1538,22 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
     // A release from either side lets go of both: the shack's key and the streamed over.
     if (!on) releaseMic()
   }
+  // ⛔ A STOP OR TX OFF ENDS THE PRESS UNDER THE HAND. The engine drops it (`Engine::ptt_dropped`), and
+  // TX On does not bring it back, so the button must not stay drawn as pressed over nothing on the
+  // air. Held by hand, it reads Ended until it is let go. In Lock nobody's hand is on it, so the
+  // cockpit lets go itself: left keyed, the next click only let go of nothing. A press through the
+  // stream is no engine press, so its end is seen with TX and kept here until the release. Driving a
+  // station, the station's own refusal of the next hold says all this (`pressEndedBy`).
+  const pressDropped = !driving && (snap.radio.pttDropped === true || snap.radio.txEnabled === false)
+  useEffect(() => {
+    if (!pressDropped || !keyedRef.current) return
+    if (lock) key(false)
+    else if (micArmed.current) setPressEnded(true)
+    // Asked as the press is dropped, never as one is made: a snapshot from before a new press says
+    // nothing about it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pressDropped])
+  const ended = pressEnded || (keyed && pressDropped)
   const onPttDown = () => {
     if (lock) {
       key(!keyed) // hands-free: toggle
@@ -1564,7 +1580,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   }, [keyed, streamMic, driving])
   const pttArmed =
     keyed && snap.radio.txAllowed && snap.radio.txEnabled && (micArmed.current || driving) &&
-    !pressEnded && (streamMic === 'armed' || (streamMic === null && !micReported))
+    !ended && (streamMic === 'armed' || (streamMic === null && !micReported))
   // A refused level goes back to what the rig reports: the read-back above moves the slider only
   // when the rig's value changes, and a refusal changes nothing.
   const changePower = (pct: number) => {
@@ -4245,10 +4261,10 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
             with the operator left to guess between his cable and his software. */}
         <button
           type="button"
-          className={`ph-ptt${keyed ? ' keyed' : ''}${
-            snap.radio.txAllowed && !snap.radio.txEnabled ? ' txoff' : ''
+          className={`ph-ptt${keyed && !ended ? ' keyed' : ''}${
+            snap.radio.txAllowed && (!snap.radio.txEnabled || ended) ? ' txoff' : ''
           }`}
-          aria-pressed={lock ? keyed : undefined}
+          aria-pressed={lock ? keyed && !ended : undefined}
           // Armed reads differently and is still named what the keyed button always was.
           aria-label={pttArmed ? onAirLabel : undefined}
           onPointerDown={onPttDown}
@@ -4289,7 +4305,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
             : !snap.radio.txEnabled
               ? '■ TX OFF — CLICK TO ENABLE'
               : keyed
-                ? pressEnded
+                ? ended
                   ? overEndedLabel
                   : pttArmed
                     ? 'Armed — talk to transmit'

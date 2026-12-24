@@ -5414,11 +5414,12 @@ impl SubHandSelection {
     }
 }
 
-/// The PTT line for a press that a stop overtook and that is still held once TX is on again
-/// ([`RadioLoop::ptt_overtaken`]): it never keys by itself.
+/// The PTT line for a press that a stop overtook ([`RadioLoop::ptt_overtaken`]) or TX Off dropped
+/// ([`Engine::ptt_must_be_pressed_again`]), and that is still held once TX is on again: it never
+/// keys by itself.
 const PTT_STOPPED: (AudioErrorKind, &str) = (
     AudioErrorKind::Ptt,
-    "Not keyed: transmit was stopped just as PTT was pressed. Let go of PTT and press it again.",
+    "Not keyed: transmit was stopped after PTT was pressed. Let go of PTT and press it again.",
 );
 
 /// The PTT line for a key Nexus's CI-V daemon refused because a Sub read could not put the radio
@@ -9757,18 +9758,19 @@ impl RadioLoop {
     /// - Another press since: the stop, TX On and that press all landed inside one pass. The old
     ///   press was let go in between, which the loop did not see: seen now, so its unkey goes out
     ///   as ever, and the new press keys on the next pass.
+    ///
+    /// `again`: TX Off dropped a press the operator still holds ([`Self::ptt_overtaken`] or not).
+    /// The engine has it let go of already; the same line says so once its unkey has gone out.
     fn ptt_waits_for_a_new_press(
         &mut self,
         engine: &Arc<Mutex<Engine>>,
         rig: &Rig,
         held: bool,
         press: u64,
+        again: bool,
     ) -> bool {
-        let Some(overtaken) = self.ptt_overtaken else {
-            return false;
-        };
-        let same = overtaken == press;
-        let say = same && held && !rig.overtaken();
+        let same = self.ptt_overtaken == Some(press);
+        let say = ((same && held) || (again && !self.manual_ptt_applied)) && !rig.overtaken();
         if say != self.ptt_overtaken_said {
             self.ptt_overtaken_said = say;
             self.report_ptt_as(engine, say.then_some(PTT_STOPPED));
@@ -9776,8 +9778,7 @@ impl RadioLoop {
         if same {
             return !self.manual_ptt_applied;
         }
-        self.ptt_overtaken = None;
-        self.manual_ptt_applied
+        self.ptt_overtaken.take().is_some() && self.manual_ptt_applied
     }
 
     /// The PTT line for a key [`Self::settle_smeter_reader`] holds back, once.
@@ -21209,7 +21210,7 @@ impl RadioLoop {
         // Manual PTT (live phone) + RF power — applied via the rig on change. Only the
         // Phone section drives these (the FT8 TX path is idle there), so no PTT clash.
         {
-            let (held, press, power, split_first) = {
+            let (held, press, again, power, split_first) = {
                 let mut eng = engine_lock(engine);
                 eng.note_stops();
                 let ptt = eng.manual_ptt();
@@ -21218,12 +21219,13 @@ impl RadioLoop {
                 (
                     ptt,
                     eng.ptt_presses(),
+                    eng.ptt_must_be_pressed_again(),
                     eng.rf_power_to_command(),
                     split_first,
                 )
             };
             // Asked on every pass: a press let go takes its line with it.
-            let waits = self.ptt_waits_for_a_new_press(engine, rig, held, press);
+            let waits = self.ptt_waits_for_a_new_press(engine, rig, held, press, again);
             let ptt = held && !waits;
             // A KEY is refused while the loop doesn't own the operator's radio
             // ([`Self::may_key`]) — during a deferred switch `rig` is the OUTGOING radio, and
@@ -55975,8 +55977,8 @@ mod tests {
     }
 
     /// ⛔ NO SUB WINDOW UNDER A PTT THE ENGINE HOLDS THAT THE LOOP HAS NOT APPLIED: the press is
-    /// held (here masked, TX having gone off after it), so the engine says the transmitter is
-    /// owned, and the loop's own key terms all read idle. Only the engine's terms see it.
+    /// held (here masked, the TX watchdog having tripped after it), so the engine says the
+    /// transmitter is owned, and the loop's own key terms all read idle. Only the engine's terms see it.
     #[test]
     fn the_loop_opens_no_sub_window_under_an_engine_ptt_not_yet_applied() {
         use crate::civ::commands::IcomModel;
@@ -55987,7 +55989,7 @@ mod tests {
                 let mut eng = engine.lock().unwrap();
                 eng.set_tx_enabled(true);
                 eng.set_ptt(true);
-                eng.set_tx_enabled(false);
+                eng.trip_tx_watchdog_for_test();
                 assert!(!eng.manual_ptt(), "premise: the loop will not key it");
                 assert!(eng.tx_owner().is_some(), "premise: the engine holds it");
                 eng.sub_read_ask(Some(
