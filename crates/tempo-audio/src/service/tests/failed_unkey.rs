@@ -776,9 +776,9 @@ fn a_loggers_halt_tx_on_a_slow_radio_clears_the_queued_over_before_the_unkey() {
 
 // ── The CW stop after a failed unkey: skipped (operator, 2026-10-05: "Skip it when an unkey
 // failed") ──────────────────────────────────────────────────────────────────────────────────
-// Every halt asks the radio to stop CW (`\stop_morse`) on the next tick, before that tick's
+// Every halt asks the radio to stop CW (`\stop_morse`) on the next tick, right after that tick's
 // unkey. Nothing keys CW while a slot over ends, and a radio that has stopped answering holds the
-// command for the whole CAT deadline, the unkey waiting behind it. Stop TX, a logger's HaltTx
+// command for the whole CAT deadline, the next unkey waiting behind it. Stop TX, a logger's HaltTx
 // (above) and the refused key's halt (below) still ask.
 
 /// ⭐ A FAILED UNKEY'S HALT SENDS NO CW STOP, SO NOTHING HOLDS UP THE UNKEY AFTER IT. This radio

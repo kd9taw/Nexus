@@ -27675,8 +27675,8 @@ Pick the one you operate from on the Contesting tab in Settings.",
     /// One event, one line in the log, and no stop for a voice memory, as
     /// [`Self::halt_tx_for_refused_key`]. Nor, unlike every other halt, a CW stop (operator,
     /// 2026-10-05: "Skip it when an unkey failed"): the radio loop sends `\stop_morse` on its next
-    /// tick, before that tick's unkey, and nothing keys CW while a slot over ends, so all it could
-    /// do is hold the unkey up for a CAT deadline on a radio that has stopped answering. A Stop TX
+    /// tick, after that tick's unkey, and nothing keys CW while a slot over ends, so all it could
+    /// do is hold the next unkey up for a CAT deadline on a radio that has stopped answering. A Stop TX
     /// pressed before keeps its own, as it keeps its voice-memory stop.
     pub fn halt_tx_for_failed_unkey(&mut self, why: &str) {
         let voice_mem_halt = self.voice_mem_halt;
@@ -57090,8 +57090,8 @@ mod tests {
     #[test]
     fn a_failed_slot_unkey_asks_for_no_cw_stop_and_every_other_halt_still_does() {
         // Operator (2026-10-05): "Skip it when an unkey failed". The radio loop answers the CW
-        // abort with `\stop_morse` on its next tick, before that tick's unkey; after a slot over
-        // nothing keys CW, and a radio that has stopped answering held the unkey up behind it.
+        // abort with `\stop_morse` on its next tick, after that tick's unkey; after a slot over
+        // nothing keys CW, and a radio that has stopped answering holds the next unkey up behind it.
         let why = "rigctld PTT error: \"RPRT -1\\n\"";
         let mut e = Engine::new("K2DEF", "FN31", 0);
         e.take_cw_abort();
