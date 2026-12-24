@@ -444,7 +444,7 @@ pub struct SpotBuffer {
 }
 
 /// Two spots of one call this close together are one station (see [`SpotBuffer::push_at_ranked`]).
-const MERGE_KHZ: f64 = 2.0;
+pub const MERGE_KHZ: f64 = 2.0;
 
 /// One row of a [`SpotBuffer`].
 #[derive(Debug, Clone)]

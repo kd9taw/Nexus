@@ -36254,9 +36254,9 @@ fn work_spot(
         ),
         None => None,
     };
-    // Pile-up SPLIT: if the freshest cluster spot for this call names a listening
-    // offset ("UP 2" / "QSX …"), configure rig split so TX lands where the DX is
-    // listening, using the spot we already hold. Tolerant
+    // Pile-up SPLIT: if the clicked cluster spot, or else the freshest one near it for this
+    // call, names a listening offset ("UP 2" / "QSX …"), configure rig split so TX lands where
+    // the DX is listening, using the spot we already hold. Tolerant
     // lookup (3Y0J/MM matches 3Y0J); no spot or no offset → simplex.
     let split_up_khz = call.as_deref().and_then(|c| {
         spots
@@ -36279,6 +36279,10 @@ fn work_spot(
 
 /// The desktop and Remote inspect the same station-owned cluster evidence.
 /// A browser cannot erase a pile-up offset by omitting it from its request.
+///
+/// The row that was clicked comes first: its split is the one the operator saw. It is the row of
+/// this very call nearest to `freq_mhz`, as near as one row reaches, since a new spot may have moved
+/// it a little since. If it names no split, the freshest spot near it that names one gives it.
 fn work_spot_split_offset(
     spots: &tempo_net::cluster::SpotBuffer,
     call: &str,
@@ -36286,7 +36290,7 @@ fn work_spot_split_offset(
     now: std::time::Instant,
 ) -> Option<f64> {
     let call = call.to_uppercase();
-    spots
+    let near: Vec<_> = spots
         .recent_within(now, std::time::Duration::from_secs(1800))
         .into_iter()
         .rev() // newest first
@@ -36299,6 +36303,16 @@ fn work_spot_split_offset(
                 || call.starts_with(&format!("{dx}/")))
                 && (cs.freq_mhz() - freq_mhz).abs() < 0.05
         })
+        .collect();
+    let off = |cs: &tempo_net::cluster::ClusterSpot| (cs.freq_khz - freq_mhz * 1000.0).abs();
+    let clicked = near
+        .iter()
+        .filter(|cs| cs.dx_call.eq_ignore_ascii_case(&call))
+        .filter(|cs| off(cs) <= tempo_net::cluster::MERGE_KHZ)
+        .min_by(|a, b| off(a).total_cmp(&off(b)));
+    clicked
+        .into_iter()
+        .chain(&near)
         .find_map(|cs| cs.split_offset_khz())
 }
 
@@ -73363,14 +73377,14 @@ mod tests {
         assert_eq!(health.cluster_last.load(Relaxed), 0);
     }
 
-    /// A Work click takes its split from the freshest spot that names one, live or from before the
-    /// login, and not from an older one still in the list.
+    /// A Work click takes its split from the row that was clicked, if that row names one, else from
+    /// the freshest spot near it that does, live or from before the login.
     #[test]
-    fn a_work_click_takes_the_split_of_the_freshest_spot() {
+    fn a_work_click_takes_the_split_of_the_clicked_row_first() {
         let spots: crate::SharedSpots = Default::default();
-        let spot = |khz: f64, comment: &str| tempo_net::cluster::ClusterSpot {
+        let spot = |dx: &str, khz: f64, comment: &str| tempo_net::cluster::ClusterSpot {
             spotter: "W3LPL".into(),
-            dx_call: "3Y0J".into(),
+            dx_call: dx.into(),
             freq_khz: khz,
             comment: comment.into(),
             time_utc: None,
@@ -73378,19 +73392,31 @@ mod tests {
             corroborators: Vec::new(),
             rbn: false,
         };
-        let split = || {
+        let click = |khz: f64| {
             let now = std::time::Instant::now();
-            crate::work_spot_split_offset(&spots.lock().unwrap(), "3Y0J", 14.025, now)
+            crate::work_spot_split_offset(&spots.lock().unwrap(), "3Y0J", khz / 1000.0, now)
         };
         let min = |m: u64| std::time::Duration::from_secs(m * 60);
-        crate::take_past_spot(&spots, &spot(14_020.0, "up 5"), min(15));
-        assert_eq!(split(), Some(5.0), "control: the only one");
-        crate::take_past_spot(&spots, &spot(14_025.0, "up 2"), min(5));
-        assert_eq!(split(), Some(2.0), "the newer of two past ones");
-        crate::take_node_spot(&spots, &Default::default(), &spot(14_030.0, "up 1"));
-        assert_eq!(split(), Some(1.0), "a live one");
-        crate::take_node_spot(&spots, &Default::default(), &spot(14_035.0, "loud"));
-        assert_eq!(split(), Some(1.0), "the newest names no split");
+        let live = |s| crate::take_node_spot(&spots, &Default::default(), &s);
+        crate::take_past_spot(&spots, &spot("3Y0J", 14_020.0, "up 5"), min(15));
+        assert_eq!(click(14_025.0), Some(5.0), "control: the only one");
+        crate::take_past_spot(&spots, &spot("3Y0J", 14_025.0, "up 2"), min(5));
+        assert_eq!(click(14_025.0), Some(2.0), "the clicked row, the newer one");
+        assert_eq!(click(14_020.0), Some(5.0), "the clicked row, the older one");
+        live(spot("3Y0J", 14_030.0, "up 1"));
+        assert_eq!(click(14_020.0), Some(5.0), "a live one elsewhere is not it");
+        live(spot("3Y0J", 14_035.0, "loud"));
+        assert_eq!(click(14_035.0), Some(1.0), "it names none: the freshest");
+        assert_eq!(click(14_015.0), Some(1.0), "no row there: the freshest");
+        // The row moved a little between the picture and the click.
+        assert_eq!(click(14_020.6), Some(5.0), "the row it became");
+        // Two rows within reach of the click: the nearer.
+        live(spot("3Y0J", 14_022.5, "up 3"));
+        assert_eq!(click(14_021.0), Some(5.0));
+        assert_eq!(click(14_021.5), Some(3.0));
+        // The same station under another call, on the same frequency, is another row.
+        live(spot("3Y0J/MM", 14_020.0, "up 4"));
+        assert_eq!(click(14_020.0), Some(5.0));
     }
 
     /// Where no test reaches: a past spot is offered to Pounce by nobody, its feed asks only while

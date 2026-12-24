@@ -143,9 +143,10 @@ window comes back on the modes and bands you last chose in it.
 2. On an FT8 or FT4 row the tier switches first, then the QSY to the spot's exact
    frequency wins over the tier's default dial — click an FT4 spot and the decoder
    is on FT4, not left on FT8.
-3. If the freshest comment for that call names a listening offset — `UP 2`,
+3. If the comment of the row you click names a listening offset — `UP 2`,
    `DN 1.5`, or `QSX 14025.5` (an absolute listening frequency in kHz) — rig split
-   is pre-set so your transmit lands where the DX is listening.
+   is pre-set so your transmit lands where the DX is listening. If that row names
+   none, Nexus takes it from the newest spot of that call within 50 kHz that does.
 4. On a CW or Phone row the callsign is prefilled in the log strip; a toast
    confirms "▶ *CALL* — *mode band*, ready to log".
 5. If the matching cockpit is switched off (CW, Phone and RTTY are all opt-in),
