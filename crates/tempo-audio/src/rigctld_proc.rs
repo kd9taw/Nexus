@@ -272,6 +272,38 @@ impl ControlLines {
             rts_keys: false,
         }
     }
+
+    /// The operator's stored settings for one radio's port (`cat_rts_state`, `cat_dtr_state`,
+    /// `cat_serial_handshake`, `cat_ptt_line_state`).
+    pub(crate) fn from_settings(rts: &str, dtr: &str, handshake: &str, keying_line: &str) -> Self {
+        Self {
+            rts: LineState::from_setting(rts),
+            dtr: LineState::from_setting(dtr),
+            // The two #145 declarations. Both default to "auto"/"untouched", i.e. the
+            // inference and the silence every release up to now shipped.
+            handshake: Handshake::from_setting(handshake),
+            keying_line: LineState::from_keying_setting(keying_line),
+            // Not an operator wish and never read from settings: `resolve_lines` sets it,
+            // and only where dropping the handshake is what makes `rts` above achievable.
+            handshake_none: false,
+            // Not a wish either: `spawn_rigctld` sets it from the port's keying facts.
+            rts_keys: false,
+        }
+    }
+
+    /// The same wishes with each line that keys a transmitter held low, whatever was asked of it:
+    /// for a WATCHED radio, whose connection never keys and so never unkeys. Held high, or left to
+    /// the driver (which raises both lines on opening), such a line is a transmitter keyed for as
+    /// long as the radio is watched.
+    pub(crate) fn keying_held_low(mut self, rts_keys: bool, dtr_keys: bool) -> Self {
+        if rts_keys {
+            self.rts = LineState::Low;
+        }
+        if dtr_keys {
+            self.dtr = LineState::Low;
+        }
+        self
+    }
 }
 
 /// Which control lines Hamlib will **accept** a `<line>_state` for on this rig at all —
@@ -491,6 +523,29 @@ pub struct KeyingFacts {
     /// [`rts_keys_transmitter`] (the Hardware-handshake refusal and `rts_state` omission), never
     /// [`rts_is_deliberate`], so it cannot move the Auto handshake override.
     pub rts_keys: bool,
+    /// This daemon only WATCHES the radio: it never keys, so it can never unkey. Every line that
+    /// keys is then held low ([`ControlLines::keying_held_low`]), and where that cannot be
+    /// confirmed the port is not opened ([`keying_line_left_up`]).
+    pub watched: bool,
+    /// DTR at this port keys a transmitter. Read only for a watched radio.
+    pub dtr_keys: bool,
+}
+
+/// On a watched radio's port: is a line that keys a transmitter left to the driver by `lines` (what
+/// [`resolve_lines`] made of the wishes under this Hamlib's `-L` `dump`)? A line Hamlib will not
+/// hold is lowered by Hamlib itself where it is the backend's own PTT line (`rig_open` unkeys it);
+/// anything else it will not hold comes up raised. A backend that offers no serial parameters opens
+/// no serial port.
+fn keying_line_left_up(dump: &str, lines: &ControlLines, rts_keys: bool, dtr_keys: bool) -> bool {
+    use crate::rig::SerialLine;
+    if conf_param(dump, "serial_speed").is_none() {
+        return false;
+    }
+    let hamlib_ptt = conf_param(dump, "ptt_type").map(|(value, _)| value);
+    let up = |keys: bool, held: LineState, line: SerialLine| {
+        keys && held != LineState::Low && hamlib_ptt != Some(ptt_type_token(line))
+    };
+    up(rts_keys, lines.rts, SerialLine::Rts) || up(dtr_keys, lines.dtr, SerialLine::Dtr)
 }
 
 /// The holds a port can take. On a port with no modem lines at all
@@ -1240,6 +1295,10 @@ fn resolve_hamlib_bin_in(
 /// `Command` the bare name. Launching the bundled exe by full path lets Windows resolve its
 /// co-located DLLs (libhamlib-4.dll etc.) from the exe's own directory.
 fn resolve_rigctld() -> std::ffi::OsString {
+    #[cfg(all(test, unix))]
+    if let Some(p) = RIGCTLD_FOR_TEST.with_borrow(Clone::clone) {
+        return p.into_os_string();
+    }
     #[cfg(unix)]
     {
         if let Some(p) = find_bundled("rigctld").and_then(|p| bundled_if_runnable("rigctld", p)) {
@@ -1254,6 +1313,14 @@ fn resolve_rigctld() -> std::ffi::OsString {
         }
         std::ffi::OsString::from("rigctld")
     }
+}
+
+#[cfg(all(test, unix))]
+thread_local! {
+    /// TESTS ONLY: the `rigctld` this thread launches (its `rigctl` is the one beside it), so a
+    /// test can stand one in without touching the `PATH` every other test shares.
+    pub(crate) static RIGCTLD_FOR_TEST: std::cell::RefCell<Option<std::path::PathBuf>> =
+        const { std::cell::RefCell::new(None) };
 }
 
 /// Explain a Hamlib tool that could not be SPAWNED — the per-platform install cure, for
@@ -2214,14 +2281,33 @@ pub fn spawn_rigctld_at(
         if let Some(why) = handshake_refusal(&want) {
             return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, why));
         }
+        // A watched radio's keying lines are low whatever its settings ask, a recognised keying
+        // cable's RTS (which only the port can tell) included.
+        let want = if keying.watched {
+            want.keying_held_low(want.rts_keys, keying.dtr_keys)
+        } else {
+            want
+        };
         let want = holds_for_port(want, virtual_node.is_some());
         let conf = settable_lines_for(model, ptt_line);
         #[cfg(feature = "test-util")]
         if let Some(after) = AFTER_CAPABILITY_ASK.get() {
             after();
         }
+        let dump = match &conf {
+            // A virtual port has no lines to leave up.
+            ShowConf::Dump(d) if keying.watched && virtual_node.is_none() => Some(d.clone()),
+            _ => None,
+        };
         let settable = settable_or_refusal(conf, &want)?;
-        resolve_lines(settable, want, deliberate)
+        let lines = resolve_lines(settable, want, deliberate);
+        if dump.is_some_and(|d| keying_line_left_up(&d, &lines, want.rts_keys, keying.dtr_keys)) {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::Unsupported,
+                HoldsUnconfirmed,
+            ));
+        }
+        lines
     };
     let opened = virtual_node.as_deref().unwrap_or(addr);
     let mut args = rigctld_args(model, opened, baud, tcp_port, network, ptt_line, lines);
@@ -3924,6 +4010,7 @@ mod tests {
             ptt_line,
             rts_declared,
             rts_keys,
+            ..KeyingFacts::default()
         };
         let cases = [
             ("(a) interface keys RTS", facts(None, true, false), hw),
