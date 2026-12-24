@@ -10,6 +10,12 @@
  *
  * One save at a time, in order; changes made while one is under way go in the next. A save that was refused is not
  * sent again until the operator changes it, presses Try again, or puts it back.
+ *
+ * ⛔ A SAVE WRITES A PRESS, NEVER THE PAGE. A save can wait for the one before it, and the page goes on being used
+ * meanwhile. So what is to be written is taken down as the button is pressed, the box left or the slider let go
+ * (`Press`), and that is what `save` is handed. Whatever is changed after it differs from what was saved, so it waits
+ * for its own press and is shown as waiting, with nothing more to do. A new writer in Settings takes a `press` as it is
+ * pressed and hands it to `send`; `panelWriters.test.ts` fails for one that does not.
  */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Settings } from '../types'
@@ -37,6 +43,17 @@ export interface Saved extends Shown {
 /** What a save answered: done; `held`, with the reason said on the page; or `asked`, where a question on screen
  *  decides and saves by itself. */
 export type SaveAnswer = 'saved' | 'held' | 'asked'
+
+/** What a button, a box or a switch asked for at the moment it was used: these settings with the values they had then,
+ *  and the radio the page showed. */
+export interface Press {
+  /** The settings it named. One struck out since (put back, or a page that took their place) is in `values` no more. */
+  readonly keys: readonly string[]
+  values: Record<string, unknown>
+  readonly radio: number | undefined
+  /** The first of them whose box did not take what was in it. */
+  readonly wrong: { name: string; why: string } | null
+}
 
 const TYPED = 'input:not([type]), input[type=text], input[type=number], input[type=password], input[type=search], input[type=email], input[type=url], input[type=tel], input[type=date], input[type=time], textarea'
 /** A group of controls that make one value together (the frequency): saved as the group is left. */
@@ -66,13 +83,15 @@ interface Args {
   baseline: { current: Settings | null }
   /** True once the operator, not a load, changed the form. */
   edited: { current: boolean }
-  /** Save these settings and no others. Rejects with the reason where the station refuses. */
-  save: (keys: string[]) => Promise<SaveAnswer>
+  /** Save what was pressed and nothing else. Rejects with the reason where the station refuses. */
+  save: (press: Press) => Promise<SaveAnswer>
   /** Filled in by `save`: what it replaced, and whose it was. */
   stood: { current: Pick<Saved, 'undo' | 'radio'> | null }
+  /** The radio the page shows. */
+  shows: { current: number | undefined }
 }
 
-export function useSaving({ form, formRef, baseline, edited, save, stood }: Args) {
+export function useSaving({ form, formRef, baseline, edited, save, stood, shows }: Args) {
   const saveRef = useRef(save)
   useLayoutEffect(() => {
     formRef.current = form
@@ -95,17 +114,54 @@ export function useSaving({ form, formRef, baseline, edited, save, stood }: Args
   const running = useRef<Promise<void> | null>(null)
   // What was not to wait for the save under way (`beside`), until it is answered.
   const besides = useRef<Promise<void> | null>(null)
+  // The last job that asked to run alone: the next one goes after it, so presses are answered in the order they came.
+  const turn = useRef<Promise<void> | null>(null)
+  // Pressed, and its turn not come yet.
+  const pending = useRef(new Set<Press>())
+  // The settings of a box being typed in, a slider or a key held, each with the value it was last left with.
+  const open = useRef(new Map<string, unknown>())
+
+  const busy = () => typing.current !== null || sliding.current || keysDown.current.size > 0
+  /** Everything typed so far is meant. */
+  const close = () => {
+    typing.current = null
+    sliding.current = false
+    keysDown.current.clear()
+    open.current.clear()
+  }
 
   const changed = (): string[] =>
     formRef.current && baseline.current ? Object.keys(changedSince(baseline.current, formRef.current)) : []
 
+  /** The page as the operator is done with it: what is open as it was last left. */
+  const meant = (): Record<string, unknown> => {
+    const [now, was] = [record(formRef.current!), record(baseline.current!)]
+    return { ...now, ...Object.fromEntries([...open.current].filter(([k]) => !same(now[k], was[k]))) }
+  }
+
   const due = (): string[] => {
-    const now = formRef.current && record(formRef.current)
-    if (!now || !edited.current) return []
-    return changed().filter(
+    if (!formRef.current || !baseline.current || !edited.current) return []
+    const now = meant()
+    return Object.keys(changedSince(baseline.current, now as unknown as Settings)).filter(
       (k) => !waits(k) && !(refused.current.has(k) && same(refused.current.get(k), now[k])),
     )
   }
+
+  /** The first of these settings whose box does not take what is in it, asked as a form asks before it is sent (which
+   *  opens the shut line that holds it): its name and the box's own words. */
+  const wrongIn = (keys: readonly string[]): { name: string; why: string } | null => {
+    const key = keys.find((k) => wrong.current.has(k))
+    if (key === undefined) return null
+    const el = wrong.current.get(key)!
+    el.checkValidity()
+    return { name: shown.current.get(key)?.name || key, why: el.validationMessage }
+  }
+  const take = (keys: readonly string[], from: Record<string, unknown>): Press => ({
+    keys: [...keys],
+    values: Object.fromEntries(keys.map((k) => [k, from[k]])),
+    radio: shows.current,
+    wrong: wrongIn(keys),
+  })
 
   const refusedNow = (): string[] => {
     const open = changed()
@@ -114,12 +170,12 @@ export function useSaving({ form, formRef, baseline, edited, save, stood }: Args
 
   const run = async () => {
     for (let keys = due(); keys.length > 0; keys = due()) {
-      const sent = record(formRef.current!)
+      const press = take(keys, meant())
       stood.current = null
-      const values = new Map(keys.map((k) => [k, sent[k]]))
+      const values = new Map(Object.entries(press.values))
       let answer: SaveAnswer
       try {
-        answer = await saveRef.current(keys)
+        answer = await saveRef.current(press)
       } catch {
         answer = 'held'
       }
@@ -134,17 +190,22 @@ export function useSaving({ form, formRef, baseline, edited, save, stood }: Args
         values.forEach((v, k) => refused.current.set(k, v))
       }
       setHeld([...refused.current.keys()])
+      // Answered: a box typed in again meanwhile has nothing left to send until it is left.
+      values.forEach((v, k) => {
+        if (open.current.has(k) && same(open.current.get(k), v)) open.current.set(k, record(baseline.current!)[k])
+      })
     }
   }
 
-  /** Save what is due, unless a box is being typed in, a slider is held or a key is down. */
+  /** Save what is due: never a box being typed in, a slider held or what a held key goes through. */
   const flush = (): Promise<void> => {
+    if (!busy()) open.current.clear()
     if (running.current) return running.current
-    if (typing.current || sliding.current || keysDown.current.size > 0 || due().length === 0) return Promise.resolve()
+    if (due().length === 0) return Promise.resolve()
     const p = run().finally(() => {
       running.current = null
       // A change made as the last one was being answered.
-      if (!typing.current && !sliding.current && keysDown.current.size === 0 && due().length > 0) void flush()
+      if (due().length > 0) void flush()
     })
     running.current = p
     return p
@@ -154,15 +215,22 @@ export function useSaving({ form, formRef, baseline, edited, save, stood }: Args
     flushRef.current = flush
   })
 
-  /** Everything typed so far is meant: save it, and wait until every save under way has been answered. */
-  const settle = async (): Promise<void> => {
-    typing.current = null
-    sliding.current = false
-    keysDown.current.clear()
+  /** Until no save is under way, what is due saved first. */
+  const idle = async (): Promise<void> => {
     do {
       await flushRef.current()
       await besides.current
     } while (running.current || besides.current)
+  }
+
+  /** Everything typed so far is meant: save it, and wait until everything pressed has been answered. Never from inside a
+   *  job of `alone`, which it would wait for. */
+  const settle = async (): Promise<void> => {
+    close()
+    do {
+      await turn.current
+      await idle()
+    } while (turn.current)
   }
 
   /** Run `job` now, whatever else is being saved. All that asks for a page with nothing under way waits for it too. */
@@ -199,19 +267,40 @@ export function useSaving({ form, formRef, baseline, edited, save, stood }: Args
     }
   }
 
-  /** Run `job` with no other save under way, everything typed so far saved first. */
-  const alone = async <R,>(job: () => Promise<R>): Promise<R> => {
-    // Asked again after each wait: two presses waiting on one save go one after the other.
-    do await settle()
-    while (running.current || besides.current)
-    const p = job()
-    const mine = p.then(() => {}, () => {}).finally(() => {
-      if (running.current === mine) running.current = null
-      void flushRef.current()
+  /** Run `job` with no other save under way: after everything typed so far, and after every job asked for before it. */
+  const alone = <R,>(job: () => Promise<R>): Promise<R> => {
+    close()
+    const before = turn.current
+    const p = (async () => {
+      await before
+      await idle()
+      const work = job()
+      const mine = work.then(() => {}, () => {}).finally(() => {
+        if (running.current === mine) running.current = null
+        void flushRef.current()
+      })
+      running.current = mine
+      return work
+    })()
+    const over = p.then(() => {}, () => {}).then(() => {
+      if (turn.current === over) turn.current = null
     })
-    running.current = mine
+    turn.current = over
     return p
   }
+
+  /** What these settings are at this moment: called as the button is pressed, before anything is awaited. */
+  const press = (keys: readonly string[]): Press => {
+    const p = take(keys, record(formRef.current!))
+    pending.current.add(p)
+    return p
+  }
+  /** Save `press` (or do `job` with it) once its turn has come. */
+  const send = <R = SaveAnswer,>(p: Press, job?: (press: Press) => Promise<R>): Promise<R> =>
+    alone(() => {
+      pending.current.delete(p)
+      return job ? job(p) : (saveRef.current(p) as Promise<R>)
+    })
 
   useLayoutEffect(() => {
     const was = seen.current && record(seen.current)
@@ -238,6 +327,14 @@ export function useSaving({ form, formRef, baseline, edited, save, stood }: Args
         if (el instanceof HTMLInputElement && !el.validity.valid) wrong.current.set(k, el)
         else wrong.current.delete(k)
         if (waits(k)) setNamed((n) => n + 1)
+      }
+    }
+    if (busy()) {
+      for (const k of Object.keys(now)) {
+        if (same(now[k], was[k]) || open.current.has(k)) continue
+        // What was refused is not asked for again by typing on.
+        const no = refused.current.has(k) && same(refused.current.get(k), was[k])
+        open.current.set(k, no && baseline.current ? record(baseline.current)[k] : was[k])
       }
     }
     const still = [...refused.current].filter(([k, v]) => same(v, now[k])).map(([k]) => k)
@@ -284,9 +381,7 @@ export function useSaving({ form, formRef, baseline, edited, save, stood }: Args
       window.removeEventListener('pointercancel', pointerUp)
       // The page is gone with a box still open: what was typed in an ordinary box is saved, as leaving it does.
       // What waits for Apply or its own Save is not (`due` never holds it).
-      typing.current = null
-      keysDown.current.clear()
-      sliding.current = false
+      close()
       void flushRef.current()
     }
   }, [])
@@ -346,6 +441,12 @@ export function useSaving({ form, formRef, baseline, edited, save, stood }: Args
     settled,
     quiet,
     alone,
+    press,
+    send,
+    /** Change what was pressed and not sent yet: `edit` returns the values it still stands for. */
+    revise: (edit: (values: Record<string, unknown>) => Record<string, unknown>) => {
+      for (const p of pending.current) p.values = edit(p.values)
+    },
     beside,
     answered,
     changed,
@@ -359,15 +460,6 @@ export function useSaving({ form, formRef, baseline, edited, save, stood }: Args
     last,
     clearLast: () => setLast(null),
     shownOf: (key: string): Shown | undefined => shown.current.get(key),
-    /** The first of these settings whose box does not take what is in it, asked as a form asks before it is sent (which
-     *  opens the shut line that holds it): its name and the box's own words. */
-    wrongIn: (keys: readonly string[]): { name: string; why: string } | null => {
-      const key = keys.find((k) => wrong.current.has(k))
-      if (key === undefined) return null
-      const el = wrong.current.get(key)!
-      el.checkValidity()
-      return { name: shown.current.get(key)?.name || key, why: el.validationMessage }
-    },
     /** What was refused and still stands on the page as typed. */
     refused: refusedNow,
     /** Ask again for what was refused. */

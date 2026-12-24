@@ -78,6 +78,7 @@ export function SettingsSearch({
   onPick,
   place,
   pages = [],
+  absent = [],
 }: {
   /** `help` names the help text the pick is about, where it is one: it is opened and brought into view. */
   onPick: (target: string, help?: string) => void
@@ -85,6 +86,8 @@ export function SettingsSearch({
   place?: (hit: SettingsHit) => SettingsHit
   /** The pages by the names they are listed under. */
   pages?: readonly PageRow[]
+  /** Sections that are not on their page now: nothing in them is offered. */
+  absent?: readonly string[]
 }) {
   const [q, setQ] = useState('')
   const [open, setOpen] = useState(false)
@@ -108,24 +111,26 @@ export function SettingsSearch({
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
-  const hits = useMemo(() => (place ? searchSettings(q).map(place) : searchSettings(q)), [q, place])
+  const gone = absent.join()
+  const here = (at: string) => !gone.split(',').includes(at.split('--')[0])
+  const hits = useMemo(() => (place ? searchSettings(q).map(place) : searchSettings(q)).filter((h) => here(h.section.id)), [q, place, gone])
   // The settings by their own names. A page or section of the name typed comes first ("CW" is a page, and a switch in
   // Features), then a setting of that name, then the other sections, then the settings that have it in their name.
   const names = useMemo(
     () =>
-      searchNames(q).map((n) => {
+      searchNames(q).filter((n) => here(n.at)).map((n) => {
         const section = sectionById(n.at.split('--')[0])!
         const now = place ? place({ section, matched: n.name, score: 0 }).section : section
         return now === section ? n : { ...n, at: now.id }
       }),
-    [q, place],
+    [q, place, gone],
   )
   const whole = names.filter((n) => n.exact)
   const partly = names.filter((n) => !n.exact)
   // Words inside the help behind the "?", after the settings themselves.
-  const helpHits = useMemo(() => searchHelp(q), [q])
+  const helpHits = useMemo(() => searchHelp(q).filter((h) => here(h.entry.at)), [q, gone])
   // What was a page or a section of the old Settings answers first, with a link to each page that holds it now.
-  const oldNames = useMemo(() => searchOldNames(q), [q])
+  const oldNames = useMemo(() => searchOldNames(q).map((o) => ({ ...o, now: o.now.filter((h) => here(h.section)) })), [q, gone])
   const links = oldNames.flatMap((o) => o.now)
   const called = (h: SettingsHit) => sameName(h.group?.label ?? h.section.label, q)
   const named = hits.filter(called)

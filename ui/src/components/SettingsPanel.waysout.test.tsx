@@ -599,14 +599,15 @@ describe('an Open Spotting Network switch turned off', () => {
     await rest()
     expect(osn()).toEqual({ ...YES, sendHeard: false })
   })
-  it('refused by the station: said with the reason, and it still waits', async () => {
+  it('refused by the station: said with the reason, and drawn on, which it still is', async () => {
     await open()
     api.get('setSettings').mockRejectedValueOnce('the disk is full')
     press(PART)
     await rest()
     expect(osn().takePart).toBe(true)
     expect(toasts()).toContain('the disk is full')
-    expect(bar()).toContain('Not applied yet')
+    expect(sw(PART).getAttribute('aria-checked')).toBe('true')
+    expect(bar()).not.toContain('Not applied yet')
   })
   it('the station not asked to save what is off already', async () => {
     await open({ showScores: false })
