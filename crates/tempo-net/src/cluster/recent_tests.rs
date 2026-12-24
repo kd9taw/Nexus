@@ -331,9 +331,10 @@ fn a_hostile_answer_is_bounded_and_sends_nothing() {
 fn the_command_prompt_is_known_with_or_without_an_ssid() {
     let time = Some(cluster_time("24-Dec-2026", "0840Z"));
     for call in ["W9XYZ", "W9XYZ-1"] {
-        assert_eq!(command_prompt(PROMPT, call), time, "{call}");
+        assert_eq!(command_prompt(PROMPT, call).map(|p| p.0), time, "{call}");
     }
-    assert_eq!(command_prompt("w9xyz-1 de TEST >", "W9XYZ-1"), Some(None));
+    let undated = command_prompt("w9xyz-1 de TEST >", "W9XYZ-1");
+    assert_eq!(undated, Some((None, "")));
     for line in ["W1AW de TEST >", "W9XYZ says hello >", "W9XYZ de TEST"] {
         assert_eq!(command_prompt(line, "W9XYZ"), None, "{line}");
     }
@@ -498,4 +499,117 @@ fn a_full_buffer_keeps_its_newer_spots() {
     past(&mut b, t, spot("K1C", "W1AAA", ""), 300);
     assert_eq!(rows(&b, t, 1200).len(), 2);
     assert!(b.recent().iter().all(|s| s.dx_call != "K1C"));
+}
+
+/// Promise: a prompt ends at its own `>`. When the first line of the answer is glued to it, the date
+/// of that old spot is not the node's clock, and the spot is read like the others.
+#[test]
+fn a_prompt_glued_to_the_answer_takes_no_date_from_it() {
+    let answer = [
+        line(14025.0, "K1OLD", "24-Dec-2026 0740Z", "", "DL1ABC"),
+        line(14026.0, "K2MID", "24-Dec-2026 0741Z", "", "DL1ABC"),
+        line(14027.0, "K3NEW", "24-Dec-2026 0838Z", "", "DL1ABC"),
+    ]
+    .concat();
+    let want = [("K1OLD", 3600), ("K2MID", 3540), ("K3NEW", 120)];
+    let want = want.map(|(c, a)| (c.to_string(), a));
+    for prompt in [
+        "W9XYZ de TEST-1 >",
+        "W9XYZ de TEST-1 0840Z arc >",
+        PROMPT.trim_end(),
+    ] {
+        let glued = format!("{prompt}{answer}");
+        assert_eq!(one(&["login: ", LIVE, &glued]).past, want, "{prompt}");
+        // The prompt first, then the answer.
+        let h = one(&["login: ", LIVE, prompt, &answer]);
+        assert_eq!(h.past, want, "in two pieces: {prompt}");
+    }
+    // Without its `>` it is no prompt, and the date is the spot's.
+    let l = "W9XYZ de TEST-1 14025.0 K1OLD 24-Dec-2026 0740Z <DL1ABC>";
+    assert_eq!(command_prompt(l, "W9XYZ"), None);
+}
+
+/// Promise: a prompt without a line end swallows no spot after it, wherever the stream is cut.
+#[test]
+fn a_prompt_without_a_line_end_swallows_no_spot() {
+    let past = line(14025.0, "3Y0J", "24-Dec-2026 0838Z", "", "DL1ABC");
+    for prompt in ["W9XYZ de TEST-1 >", PROMPT.trim_end()] {
+        let text = [prompt, LIVE, prompt, prompt, LIVE, prompt, &past].concat();
+        for cut in 0..text.len() {
+            let mut s = ClusterSession::new("W9XYZ");
+            s.feed("login: ");
+            let mut all = s.feed(&text[..cut]);
+            all.extend(s.feed(&text[cut..]));
+            let kinds: String = all
+                .iter()
+                .map(|a| match a {
+                    Action::Prompt(_) => 'P',
+                    Action::Spot(_) => 'S',
+                    Action::Past(..) => 'O',
+                    Action::Send(_) => '!',
+                })
+                .collect();
+            assert_eq!(kinds, "PSPPSPO", "{prompt} cut at {cut}");
+        }
+    }
+}
+
+/// A live-form line of the DX `dx`, made at `at`.
+fn live_line(dx: &str, at: &str) -> String {
+    format!("DX de W3LPL:     14025.0  {dx:<12} {:<30} {at}\r\n", "CW")
+}
+
+/// Promise: an old spot written in the live form inside the answer is not a live one; a spot up to
+/// ten minutes behind the node's clock, or ahead of it, still is. Over midnight too.
+#[test]
+fn an_old_spot_in_the_live_form_is_not_live_while_an_answer_is_due() {
+    for (clock, at, live) in [
+        ("24-Dec-2026 0840Z", "0840Z", true),
+        ("24-Dec-2026 0840Z", "0830Z", true),
+        ("24-Dec-2026 0840Z", "0829Z", false),
+        ("24-Dec-2026 0840Z", "0850Z", true),
+        ("24-Dec-2026 0840Z", "", true),
+        ("24-Dec-2026 0840Z", "9999Z", true),
+        (" 1-Jan-2027 0005Z", "2355Z", true),
+        (" 1-Jan-2027 0005Z", "2354Z", false),
+        ("31-Dec-2026 2355Z", "0005Z", true),
+    ] {
+        let prompt = format!("W9XYZ de TEST-1 {clock} dxspider >\r\n");
+        let h = one(&["login: ", &prompt, &live_line("K1ABC", at)]);
+        let past: &[(String, u64)] = &[("K1ABC".into(), 660)];
+        assert_eq!(h.live.len(), usize::from(live), "{at:?} at {clock}");
+        assert_eq!(h.past, if live { &[] } else { past }, "{at:?} at {clock}");
+    }
+    // A whole answer in that form, an hour old.
+    let answer: String = (0..50)
+        .map(|m| live_line(&format!("K{}AB", m % 10), &format!("07{m:02}Z")))
+        .collect();
+    let h = one(&["login: ", PROMPT, &answer, LIVE]);
+    assert_eq!((h.live, h.past.len()), (vec!["UA9CDC".to_string()], 50));
+}
+
+/// …and nothing is held back when no answer is due, or when the node never said its own time: the
+/// computer's clock, or one spot's, may be wrong.
+#[test]
+fn a_live_spot_is_held_back_by_nothing_else() {
+    let old = live_line("K1ABC", "0740Z");
+    let asks = Mutex::default();
+    let h = session("n", &asks, false, &["login: ", PROMPT, &old]);
+    assert_eq!((h.live.len(), h.past.len()), (1, 0), "not asked");
+    let h = one(&["login: ", "W9XYZ de TEST-1 >\r\n", LIVE, &old]);
+    assert_eq!((h.live.len(), h.past.len()), (2, 0), "no node clock");
+
+    let t = Instant::now();
+    let mut up = CatchUp {
+        asks: &asks,
+        wanted: &|| true,
+        on_past: &mut |_, _| {},
+        on_silent: &mut || {},
+    };
+    let mut a = Asking::new("m", &mut up);
+    a.prompted(cluster_time("24-Dec-2026", "0840Z"), t);
+    assert!(a.poll(t));
+    let old = parse_dx_spot(old.trim_end()).unwrap();
+    assert!(a.took_as_past(&old, t + Duration::from_secs(59)));
+    assert!(!a.took_as_past(&old, t + Duration::from_secs(60)));
 }

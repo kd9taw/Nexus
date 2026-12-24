@@ -16,7 +16,10 @@
 //! could tell them from a spot made now.
 //!
 //! **How old a spot is** comes from the NODE's clock ([`Asking::clock`]) and the date and time on
-//! the line, not from the computer's clock, which may be wrong.
+//! the line. The computer's clock, which may be wrong, stands in only where the node gives none.
+//!
+//! **A node that answers in the live form all the same** is caught by the time on the line, if its
+//! prompt gives its date and time: see [`Asking::took_as_past`].
 //!
 //! **What a node can do with it** is bounded: a line counts only while an answer is due
 //! ([`LISTEN`]), at most [`LINES`] of them, each at most [`LINE_MAX`] bytes with no control
@@ -38,6 +41,10 @@ const LINE_MAX: usize = 256;
 /// How far ahead of the node's clock a spot may be: the line and the clock are both cut to the
 /// minute, and a node's spots come from other nodes' clocks.
 const AHEAD_SECS: i64 = 120;
+/// How far behind the node's clock a line in the live form may be and still count as live while an
+/// answer is due. Wide on purpose: a live spot comes within a minute or two, and one held back
+/// would cost an alert.
+const LATE_SECS: i64 = 10 * 60;
 /// The least time between two questions to one node, however often it drops the session.
 const ASK_EVERY: Duration = Duration::from_secs(10 * 60);
 /// How long a node must have been away before its spots are asked for again. A shorter gap costs a
@@ -117,6 +124,8 @@ pub(super) struct Asking<'a, 'b> {
     /// The node's own time (Unix seconds) and when it was read. This computer's clock stands in
     /// for a node that never says.
     clock: Option<(i64, Instant)>,
+    /// The node gave that time itself, in its prompt.
+    clock_is_nodes: bool,
     /// An answer is due: until when, and how many of its lines were read.
     due: Option<(Instant, usize)>,
 }
@@ -129,6 +138,7 @@ impl<'a, 'b> Asking<'a, 'b> {
             taken: false,
             owed: false,
             clock: None,
+            clock_is_nodes: false,
             due: None,
         }
     }
@@ -148,6 +158,7 @@ impl<'a, 'b> Asking<'a, 'b> {
     pub(super) fn prompted(&mut self, node_unix: Option<i64>, now: Instant) {
         if let Some(t) = node_unix {
             self.clock = Some((t, now));
+            self.clock_is_nodes = true;
         }
         self.accepted(now);
     }
@@ -197,12 +208,36 @@ impl<'a, 'b> Asking<'a, 'b> {
             return;
         }
         *lines += 1;
-        let (node_unix, read) = self.clock.unwrap_or((super::unix_now(), now));
-        let node_now = node_unix + now.saturating_duration_since(read).as_secs() as i64;
-        let age = node_now - made_unix;
+        let age = self.node_now(now) - made_unix;
         if age >= -AHEAD_SECS {
             (self.up.on_past)(spot, Duration::from_secs(age.max(0) as u64));
         }
+    }
+
+    /// The node's time now, Unix seconds.
+    fn node_now(&self, now: Instant) -> i64 {
+        let (node_unix, read) = self.clock.unwrap_or((super::unix_now(), now));
+        node_unix + now.saturating_duration_since(read).as_secs() as i64
+    }
+
+    /// Whether a line in the live form is an old spot of the answer, and was taken as one: an
+    /// answer is due and the line's time is more than [`LATE_SECS`] behind the node's. Only against
+    /// a time the node gave itself; the computer's clock, or another spot's time, could be wrong
+    /// and hold back a spot that is live. The line names no date, so as much AHEAD is live too.
+    pub(super) fn took_as_past(&mut self, spot: &ClusterSpot, now: Instant) -> bool {
+        if !self.clock_is_nodes || self.due.is_none_or(|(until, _)| now >= until) {
+            return false;
+        }
+        let Some(made) = spot.time_utc.as_deref().and_then(secs_of_day) else {
+            return false;
+        };
+        let node_now = self.node_now(now);
+        let behind = (node_now - made).rem_euclid(DAY);
+        if !(LATE_SECS + 1..DAY - LATE_SECS).contains(&behind) {
+            return false;
+        }
+        self.line(spot, node_now - behind, now);
+        true
     }
 
     /// The session ended.
@@ -243,21 +278,24 @@ fn cluster_time(date: &str, time: &str) -> Option<i64> {
     Some(days * DAY + secs_of_day(time)?)
 }
 
-/// Whether `line` is the node's command prompt for `call` (`W9XYZ de W1NR-1 24-Dec-2026 0840Z
-/// dxspider >`), and the date and time in it, if it has them.
-pub(super) fn command_prompt(line: &str, call: &str) -> Option<Option<i64>> {
-    let line = line.trim();
+/// The node's command prompt for `call` at the start of `text` (`W9XYZ de W1NR-1 24-Dec-2026 0840Z
+/// dxspider >`): the date and time in it, if it has them, and what follows it. It ends at its own
+/// first `>`: a node may write no line end after it, and then the next line is glued to it.
+pub(super) fn command_prompt<'t>(text: &'t str, call: &str) -> Option<(Option<i64>, &'t str)> {
+    let (prompt, rest) = text.split_once('>')?;
     // With or without the SSID: a node may greet the station by its bare call.
     let bare = |c: &str| c.split('-').next().unwrap_or(c).to_ascii_uppercase();
-    let mut words = line.split_whitespace();
-    if !line.ends_with('>')
+    let mut words = prompt.split_whitespace();
+    // A `<` before the `>` is a spotter's bracket, not a prompt.
+    if prompt.contains('<')
         || bare(words.next()?) != bare(call)
         || !words.next()?.eq_ignore_ascii_case("de")
     {
         return None;
     }
     let words: Vec<&str> = words.collect();
-    Some(words.windows(2).find_map(|w| cluster_time(w[0], w[1])))
+    let time = words.windows(2).find_map(|w| cluster_time(w[0], w[1]));
+    Some((time, rest))
 }
 
 /// A callsign as a spot names one: `EA4GUB`, `RY4ABD/P`, `W3LPL-2`, a skimmer's `K1TTT-#`, a web

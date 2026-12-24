@@ -41,8 +41,9 @@ minutes longer).
 **Catching up when you connect.** You do not start with an empty list. Once a human
 DX-cluster node has taken your login, Nexus asks it one time for its last 50 spots, and
 those from the last twenty minutes go into Spots, the Needed board, the band maps and the
-map, each with the age it really has. Nexus takes the age from the node's own clock, so a
-wrong computer clock does not matter. These spots never set off an alert or a sound and
+map, each with the age it really has. Nexus takes the age from the node's own clock wherever
+the node gives its date and time; only where it does not can a wrong computer clock make an
+age wrong. These spots never set off an alert or a sound and
 are not sent to your SDR's panadapter: only a spot that comes in live does that. After a
 lost connection Nexus asks again only if the node was away for two minutes or more, and
 never the same node twice within ten minutes. The RBN skimmer feeds are not asked, so

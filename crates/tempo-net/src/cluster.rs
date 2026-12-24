@@ -323,13 +323,14 @@ impl ClusterSession {
         let mut last_line = String::new();
         while let Some(nl) = self.buf.find('\n') {
             let line: String = self.buf.drain(..=nl).collect();
-            let text = line.trim_end_matches(['\r', '\n']);
+            let mut text = line.trim_end_matches(['\r', '\n']);
+            if self.logged_in {
+                text = self.after_prompts(text, &mut out);
+            }
             if let Some(spot) = parse_dx_spot(text) {
                 out.push(Action::Spot(spot));
             } else if self.logged_in {
-                if let Some(time) = recent::command_prompt(text, &self.call) {
-                    out.push(Action::Prompt(time));
-                } else if let Some((spot, made_unix)) = recent::parse_past_spot(text) {
+                if let Some((spot, made_unix)) = recent::parse_past_spot(text) {
                     out.push(Action::Past(spot, made_unix));
                 }
             }
@@ -349,16 +350,25 @@ impl ClusterSession {
             self.logged_in = true;
             self.buf.clear(); // discard the prompt/banner
         } else if self.logged_in {
-            // A command prompt left waiting without a newline.
-            if let Some(time) = recent::command_prompt(&self.buf, &self.call) {
-                out.push(Action::Prompt(time));
-            }
+            // A command prompt left waiting without a newline is taken off, so that the line the
+            // node sends next starts where a line starts.
+            let rest = self.after_prompts(&self.buf, &mut out).len();
+            self.buf.drain(..self.buf.len() - rest);
         }
         // Guard against unbounded growth if the server never sends a newline.
         if self.buf.len() > 8192 {
             self.buf.clear();
         }
         out
+    }
+
+    /// `text` without the command prompts at its start, each reported in `out`.
+    fn after_prompts<'t>(&self, mut text: &'t str, out: &mut Vec<Action>) -> &'t str {
+        while let Some((time, rest)) = recent::command_prompt(text, &self.call) {
+            out.push(Action::Prompt(time));
+            text = rest;
+        }
+        text
     }
 }
 
@@ -887,7 +897,13 @@ fn pump<R: Read, W: Write>(
                     answered = Some(Instant::now());
                 }
                 Action::Spot(sp) => {
-                    on_spot(&sp);
+                    // An old spot that the answer writes in the live form is not news.
+                    let past = asking
+                        .as_mut()
+                        .is_some_and(|a| a.took_as_past(&sp, Instant::now()));
+                    if !past {
+                        on_spot(&sp);
+                    }
                     // A spot proves a login only once one was answered: a `DX de` line in a
                     // banner says nothing about whether the node will take our call.
                     if answered.is_some() {
