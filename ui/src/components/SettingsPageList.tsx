@@ -55,20 +55,25 @@ export function SettingsPageList({ pages, page, onPick, waiting }: Props) {
   // fit and unfold again.
   const [tight, setTight] = useState(false)
   const modesOpen = hand.modes ?? here === 'modes'
-  const unfolded = pages.length + EDGES + (modesOpen ? 1 : 1 - rowsOf('modes').length)
+  // Each row's height as last drawn, for a row in a shut fold has none: a long name takes a second line.
+  const heights = useRef<Partial<Record<string, number>>>({})
+  const there = pages.filter((p) => modesOpen || groupOfPage(p.id) !== 'modes').map((p) => p.id).join(' ')
   useLayoutEffect(() => {
     const el = list.current
     if (!el) return
     const look = () => {
-      const row = el.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.offsetHeight ?? 0
-      if (el.clientHeight > 0 && row > 0) setTight(unfolded * row > el.clientHeight)
+      for (const row of el.querySelectorAll<HTMLElement>('[role="tab"]')) if (row.offsetHeight > 0) heights.current[row.dataset.page!] = row.offsetHeight
+      const line = Math.min(...Object.values(heights.current).map(Number))
+      if (el.clientHeight === 0 || !Number.isFinite(line)) return
+      const rows = there.split(' ').reduce((sum, id) => sum + (heights.current[id] ?? line), 0)
+      setTight(rows + (EDGES + 1) * line > el.clientHeight)
     }
     look()
     if (typeof ResizeObserver === 'undefined') return
     const seen = new ResizeObserver(look)
     seen.observe(el)
     return () => seen.disconnect()
-  }, [unfolded])
+  }, [there])
 
   const isOpen = (g: SettingsTabGroup): boolean =>
     g === 'station' || (hand[g] ?? (here === g || (g !== 'modes' && !tight)))
@@ -134,6 +139,7 @@ export function SettingsPageList({ pages, page, onPick, waiting }: Props) {
                     key={p.id}
                     type="button"
                     role="tab"
+                    data-page={p.id}
                     aria-selected={page === p.id}
                     tabIndex={page === p.id ? 0 : -1}
                     className={`settings-tab${page === p.id ? ' active' : ''}`}

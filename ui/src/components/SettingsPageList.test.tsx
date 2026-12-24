@@ -77,6 +77,21 @@ describe('the list of pages in Settings', () => {
     expect(fold(/^Log and network/)).toBeNull()
   })
 
+  it('counts a page name that takes two lines as the taller row it is', () => {
+    const rows = SETTINGS_TABS.filter((x) => x.group !== 'modes').length
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue((rows + 2) * 28 + 2)
+    const long = { page: '' }
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.dataset.page === long.page ? 42 : 28
+    })
+    render(<List />)
+    expect(fold(/^Log and network/)).toBeNull()
+    cleanup()
+    long.page = 'uploads'
+    render(<List />)
+    expect(fold(/^Log and network/)).not.toBeNull()
+  })
+
   it('folds nothing but Modes where there is room', () => {
     heights(860, 30)
     render(<List start="cw" />)
