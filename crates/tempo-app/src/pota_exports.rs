@@ -11,12 +11,14 @@
 //! not in it.
 //!
 //! Kept in its own file beside settings.json (`pota_exports.json`), written whole on each new
-//! entry (temporary file, fsync, rename), never a Settings field — the same reason as the running
+//! entry (temporary file, fsync, rename; by the journals' own thread, [`tempo_core::journal`]),
+//! never a Settings field — the same reason as the running
 //! activation's file: the Settings screen saves the whole of what it loaded.
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
+use tempo_core::journal::JournalWriter;
 use tempo_core::logbook::ActivationKey;
 
 /// The exported activation files, and the file they are kept in.
@@ -73,8 +75,14 @@ impl ExportedActivations {
     }
 
     /// The file for `reference` (upper-cased), the UTC day holding `day_unix` and `callsign` was
-    /// exported. Kept at once when it is new.
-    pub fn note(&mut self, reference: &str, day_unix: u64, callsign: Option<&str>) {
+    /// exported. Handed to `journals` to keep when it is new.
+    pub fn note(
+        &mut self,
+        journals: &JournalWriter,
+        reference: &str,
+        day_unix: u64,
+        callsign: Option<&str>,
+    ) {
         let key = (
             reference.trim().to_ascii_uppercase(),
             day_unix - day_unix % 86_400,
@@ -83,7 +91,7 @@ impl ExportedActivations {
                 .filter(|c| !c.is_empty()),
         );
         if self.keys.insert(key) {
-            self.persist();
+            self.persist(journals);
         }
     }
 
@@ -92,26 +100,19 @@ impl ExportedActivations {
         self.keys.contains(key)
     }
 
-    fn persist(&self) {
+    fn persist(&self, journals: &JournalWriter) {
         let Some(path) = &self.path else {
             return;
         };
         let Ok(text) = serde_json::to_string(&self.keys) else {
             return;
         };
-        if let Some(dir) = path.parent() {
-            let _ = std::fs::create_dir_all(dir);
-        }
-        let tmp = path.with_extension("json.tmp");
-        let res = std::fs::File::create(&tmp)
-            .and_then(|mut f| {
-                std::io::Write::write_all(&mut f, text.as_bytes())?;
-                f.sync_all()
-            })
-            .and_then(|()| std::fs::rename(&tmp, path));
-        if let Err(e) = res {
-            tempo_core::applog::warn("pota exports", &format!("not kept: {e}"));
-        }
+        journals.replace(
+            path,
+            path.with_extension("json.tmp"),
+            text.into_bytes(),
+            "tempo: the record of exported activation files was not kept",
+        );
     }
 }
 
@@ -128,7 +129,9 @@ mod tests {
         let path = dir.join("pota_exports.json");
         let mut rec = ExportedActivations::open(path.clone());
         let day = 1_767_225_600;
-        rec.note("us-1234", day + 3_600, Some("kd9taw"));
+        let journals = JournalWriter::default();
+        rec.note(&journals, "us-1234", day + 3_600, Some("kd9taw"));
+        journals.settle();
         let again = ExportedActivations::open(path);
         let key = ("US-1234".to_string(), day, Some("KD9TAW".to_string()));
         assert!(again.contains(&key));
@@ -147,7 +150,9 @@ mod tests {
         std::fs::write(&path, "{ not the record").unwrap();
         let day = 1_767_225_600;
         let mut rec = ExportedActivations::open(path.clone());
-        rec.note("US-1234", day, Some("KD9TAW"));
+        let journals = JournalWriter::default();
+        rec.note(&journals, "US-1234", day, Some("KD9TAW"));
+        journals.settle();
         let aside: Vec<_> = std::fs::read_dir(&dir)
             .unwrap()
             .map(|e| e.unwrap().file_name().into_string().unwrap())
