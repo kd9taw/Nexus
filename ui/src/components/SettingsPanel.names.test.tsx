@@ -178,7 +178,9 @@ describe('in the box', () => {
     expect(all.length).toBeGreaterThan(5)
     for (let i = 0; i < all.length; i++) {
       expect(chosen()).toBe(i)
+      const scrolled = vi.mocked(Element.prototype.scrollIntoView).mockClear().mock
       fireEvent.keyDown(input, { key: 'ArrowDown' })
+      expect(scrolled.contexts).toEqual([screen.getAllByRole('option')[(i + 1) % all.length]])
     }
     expect(chosen()).toBe(0)
   })

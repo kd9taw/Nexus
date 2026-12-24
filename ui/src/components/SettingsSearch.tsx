@@ -205,11 +205,11 @@ export function SettingsSearch({
     if (e.key === 'ArrowDown') {
       e.preventDefault()
       setOpen(true)
-      setActive((i) => (i + 1) % total)
+      stepTo((active + 1) % total)
     } else if (e.key === 'ArrowUp') {
       e.preventDefault()
       setOpen(true)
-      setActive((i) => (i - 1 + total) % total)
+      stepTo((active - 1 + total) % total)
     } else if (e.key === 'Enter') {
       e.preventDefault() // never submit the settings form from the search box
       const name = whole[active - links.length] ?? partly[active - partlyFrom]
@@ -219,6 +219,12 @@ export function SettingsSearch({
       else if (help) chooseHelp(help)
       else choose(hits[active - hitsFrom] ?? hits[0])
     }
+  }
+
+  /** The answer the arrow keys go to, in sight: the list is often taller than its box. */
+  const stepTo = (i: number) => {
+    setActive(i)
+    boxRef.current?.querySelectorAll('[role="option"]')[i]?.scrollIntoView?.({ block: 'nearest' })
   }
 
   const listId = 'settings-search-results'

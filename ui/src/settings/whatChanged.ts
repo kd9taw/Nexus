@@ -60,7 +60,7 @@ const placeOf = (key: string): Place | null => {
   const p = SETTING_PLACES[key as keyof Settings]
   return p === undefined || typeof p === 'string' ? null : p
 }
-const nameOf = (p: Place): string => (typeof p.name === 'string' ? t(p.name) : p.name.name)
+export const nameOf = (p: Pick<Place, 'name'>): string => (typeof p.name === 'string' ? t(p.name) : p.name.name)
 export const tabOf = (at: string): SettingsTabId => sectionById(at.split('--')[0])!.tab
 
 /** The lines of these settings, in the order of the pages. */

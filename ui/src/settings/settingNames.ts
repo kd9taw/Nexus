@@ -10,6 +10,7 @@ import { t, type MessageKey } from '../i18n'
 import { FEATURES } from '../features/registry'
 import { JS8_SPEED_LIST } from '../js8Vocab'
 import { SETTING_PLACES, type SettingName } from './settingPlaces'
+import { nameOf } from './whatChanged'
 
 const HERE: Record<string, readonly SettingName[]> = {
   'operator-radio': [
@@ -512,17 +513,17 @@ export interface NamedSetting {
   name: string
 }
 
-const words = (n: SettingName) => (typeof n === 'string' ? t(n) : n.name)
+const words = (name: SettingName) => nameOf({ name })
 
 /** Every name with its place, in the operator's language; each name once in a place. */
 export function settingNames(): NamedSetting[] {
   const all: NamedSetting[] = [
-    ...Object.values(SETTING_PLACES).flatMap((p) => (typeof p === 'string' ? [] : [{ at: p.at, name: words(p.name) }])),
+    ...Object.values(SETTING_PLACES).flatMap((p) => (typeof p === 'string' ? [] : [{ at: p.at, name: nameOf(p) }])),
     ...Object.entries(HERE).flatMap(([at, names]) => names.map((n) => ({ at, name: words(n) }))),
     ...JS8_SPEED_LIST.map((s) => ({ at: 'js8--speed-receiving', name: s.label })),
-    ...CONTINENTS.map(([code, k]) => ({ at: 'alerts', name: `${t(k)} (${code})` })),
-    ...BEEPS.map((k) => ({ at: 'alert-sounds', name: t('settings.sounds.beep.label', { sound: t(k) }) })),
-    ...TONES.map((k) => ({ at: 'alert-sounds', name: t('settings.sounds.tone.label', { sound: t(k) }) })),
+    ...CONTINENTS.map(([code, k]) => ({ at: 'alerts', name: `${words(k)} (${code})` })),
+    ...BEEPS.map((k) => ({ at: 'alert-sounds', name: t('settings.sounds.beep.label', { sound: words(k) }) })),
+    ...TONES.map((k) => ({ at: 'alert-sounds', name: t('settings.sounds.tone.label', { sound: words(k) }) })),
     // The profile's own name follows it on the page.
     { at: 'contest-keys', name: t('settings.contestKeys.cw.steps.label', { profile: '' }).trim() },
     ...FEATURES.filter((f) => !f.hidden).map((f) => ({ at: 'features', name: f.label })),

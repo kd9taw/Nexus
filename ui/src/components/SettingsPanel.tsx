@@ -3386,7 +3386,8 @@ export function SettingsPanel({
           setForm((prev) => (prev ? { ...prev, ...undo.back } : prev))
           return
         }
-        pushToast(t(here ? 'settings.saving.notUndone' : 'settings.saving.notUndoneRadio', { name: name || nameWaiting(Object.keys(wrote)[0]) }), 'info', 12000)
+        const what = name || nameWaiting(Object.keys(wrote)[0])
+        pushToast(here ? t('settings.saving.notUndone', { name: what }) : t('settings.saving.notUndoneRadio', { name: what }), 'info', 12000)
         if (here) adoptSaved(now as Partial<Settings>)
       })
       .catch(() => setError(t('settings.save.failed')))
