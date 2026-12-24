@@ -981,6 +981,7 @@ export const EN = {
   'settings.changed.putBack.aria': "Put {{name}} back to the default",
   'settings.changed.go': "Go to it",
   'settings.changed.go.aria': "Go to {{name}}",
+  'settings.list.all': "All settings",
   'settings.help.always.label': 'Always show help',
   'settings.help.always.title': 'Shows every help text on every Settings page. Off, each one is behind its ? button. Warnings are always shown; those of a service once its line is open.',
   'settings.search.inHelp': 'In the help: {{text}}',

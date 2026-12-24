@@ -138,7 +138,7 @@ import { findDaxDevices, flexDaxAudioMissing, isDaxPaired } from '../features/da
 import type { AppSnapshot, AssistanceEvent, ClubFirewall, ClubLink, ConnEvent, CredStatus, DecodeLoad, FieldDayStatus, FreedvState, ParsecPresence } from '../types'
 import { SettingsStation } from './SettingsStation'
 import { SettingsHomeTab } from './SettingsHomeTab'
-import { SettingsPageList } from './SettingsPageList'
+import { pageName, SettingsPageList } from './SettingsPageList'
 import { StationHealthProvider } from './StationHealth'
 import type { Landing } from '../settings/stationHealth'
 import { SettingsContestingTab } from './SettingsContestingTab'
@@ -178,6 +178,7 @@ import { LiveLevelMeter, LiveRxLevelDb, SmeterStatsLine } from './LiveMeters'
 import { TxMeters } from './TxMeters'
 import { MiniSpectrum } from './MiniSpectrum'
 import { SettingsGroup, SettingsOpenTarget } from './SettingsGroup'
+import { SettingsRail } from './SettingsRail'
 import { SettingsSearch } from './SettingsSearch'
 import { PageWasUnder } from './SettingsWasUnder'
 import { ChangedPage, ChangedRow, SettingsChangedMarks } from './SettingsChanged'
@@ -3594,19 +3595,6 @@ export function SettingsPanel({
           setLanding(help || at === null ? null : { at })
           setHelpTarget(help ? { name: help } : null)
         }} />
-        {/* In the header, so it is one press from every page. It applies at once and is no part of Save. */}
-        <label className="settings-toggle settings-help-always" title={t('settings.help.always.title')}>
-          <span>{t('settings.help.always.label')}</span>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={always}
-            className={`toggle${always ? ' on' : ''}`}
-            onClick={() => setHelpAlways(!always)}
-          >
-            <span className="toggle-knob" />
-          </button>
-        </label>
         <span className="settings-build" title={t('settings.panel.build.title')}>
           {t('settings.panel.build', { id: __BUILD_ID__ })}
         </span>
@@ -3671,10 +3659,23 @@ export function SettingsPanel({
         <SettingsChangedMarks saved={savedRef.current} page={frameRef}>
         <div ref={frameRef} className="settings-frame" data-status={statusOn ? '' : undefined}>
         {/* THE LIST OF PAGES. Contests is always in it (0.17.0 decision): capability, not config, gates pages. */}
-        <div className="settings-rail">
+        <SettingsRail here={changedOpen ? t('settings.changed.title') : pageName(SETTINGS_TABS.find((x) => x.id === tab)!)}>
           <SettingsPageList pages={SETTINGS_TABS} page={changedOpen ? null : tab} onPick={setTab} waiting={waitingByPage(savingView.waiting)} />
           <ChangedRow open={changedOpen} onOpen={() => setChangedOpen(true)} />
-        </div>
+          {/* At the list's foot, so it is one press from every page. It applies at once and is no part of Save. */}
+          <label className="settings-toggle settings-help-always" title={t('settings.help.always.title')}>
+            <span>{t('settings.help.always.label')}</span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={always}
+              className={`toggle${always ? ' on' : ''}`}
+              onClick={() => setHelpAlways(!always)}
+            >
+              <span className="toggle-knob" />
+            </button>
+          </label>
+        </SettingsRail>
         <SettingsSectionList
           scroller={scrollRef}
           tab={changedOpen ? 'changed' : tab}

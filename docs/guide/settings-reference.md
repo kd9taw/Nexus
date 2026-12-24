@@ -39,13 +39,17 @@ Your callsign is required: an emptied Callsign box is not saved, and a message s
 
 **Help is behind the ? beside each setting.** Press it (or move to it with Tab and
 press Space) to open the help for that setting, and again to close it. **Always
-show help**, a switch at the top of Settings on every tab, shows all of it at once,
+show help**, a switch at the foot of the list of pages, shows all of it at once,
 and Nexus remembers it. Some text never goes behind a ?: warnings about transmitting,
 anything that could harm the radio or lose data, what is sent to whom, where a
 password is kept, and why a control is off. For a logbook service or a program on a
 line of its own it shows once you open that line. The
 search box also looks inside the help: a result marked "In the help" opens that
 help and takes you to it.
+
+**On a phone, or in a very narrow window,** the page has the whole width and the list of
+pages waits behind **All settings**, the button above it that also names the page you are
+on. Press it to see the list; pick a page and it goes away again.
 
 **What did I change?** A violet dot by a setting's name means it is not as Nexus starts
 out. The last line of the list, **What I changed**, counts them and opens a page with all

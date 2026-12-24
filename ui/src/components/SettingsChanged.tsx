@@ -11,7 +11,7 @@ import { createContext, useContext, useEffect, useMemo, useState, type ReactNode
 import { t } from '../i18n'
 import type { Settings } from '../types'
 import { changedKeys, DEFAULTS, linesOf, startingValues, wordsFor, type Line } from '../settings/whatChanged'
-import type { PageRow } from './SettingsPageList'
+import { pageName, type PageRow } from './SettingsPageList'
 
 const Changed = createContext<readonly Line[]>([])
 
@@ -68,8 +68,6 @@ export function ChangedCount({ at }: { at?: string }) {
   const n = at ? lines.filter((l) => l.at === at).length : 0
   return n > 0 ? <span className="settings-changed-n">{t('settings.changed.count', { count: n })}</span> : null
 }
-
-const pageName = (p: PageRow): string => (p.labelKey ? t(p.labelKey) : p.label)
 
 /** The row at the foot of the list of pages. */
 export function ChangedRow({ open, onOpen }: { open: boolean; onOpen: () => void }) {

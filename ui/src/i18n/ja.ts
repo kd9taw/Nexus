@@ -519,6 +519,7 @@ export const JA: PartialCatalog = {
   'settings.changed.putBack.aria': "{{name}}を初期値に戻す",
   'settings.changed.go': "設定を開く",
   'settings.changed.go.aria': "{{name}}を開く",
+  'settings.list.all': "すべての設定",
   'settings.help.always.label': 'ヘルプを常に表示',
   'settings.help.always.title': '設定の全ページですべてのヘルプを表示します。オフのときは、それぞれ ? ボタンで開きます。警告は常に表示されます。サービスの警告は、その行を開くと表示されます。',
   'settings.search.inHelp': 'ヘルプ内: {{text}}',

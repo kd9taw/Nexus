@@ -529,6 +529,7 @@ export const FR: PartialCatalog = {
   'settings.changed.putBack.aria': "Rétablir la valeur par défaut de {{name}}",
   'settings.changed.go': "Y aller",
   'settings.changed.go.aria': "Aller à {{name}}",
+  'settings.list.all': "Tous les réglages",
   'settings.help.always.label': 'Toujours afficher l’aide',
   'settings.help.always.title': 'Affiche tous les textes d’aide sur chaque page des réglages. Désactivé, chacun est derrière son bouton ?. Les avertissements restent toujours affichés ; ceux d’un service, dès que sa ligne est ouverte.',
   'settings.search.inHelp': 'Dans l’aide : {{text}}',

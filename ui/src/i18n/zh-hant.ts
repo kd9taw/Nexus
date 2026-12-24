@@ -106,6 +106,7 @@ export const ZH_HANT: PartialCatalog = {
   'settings.changed.putBack.aria': "將{{name}}恢復為預設值",
   'settings.changed.go': "前往",
   'settings.changed.go.aria': "前往{{name}}",
+  'settings.list.all': "所有設定",
   'settings.help.always.label': '一律顯示說明',
   'settings.help.always.title': '在設定的每一頁顯示全部說明文字。關閉時，每則說明都在各自的 ? 按鈕後面。警告一律顯示；某項服務的警告在展開該行後顯示。',
   'settings.search.inHelp': '說明中：{{text}}',

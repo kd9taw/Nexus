@@ -113,6 +113,7 @@ export const RU: PartialCatalog = {
   'settings.changed.putBack.aria': "Вернуть значение по умолчанию: {{name}}",
   'settings.changed.go': "Перейти",
   'settings.changed.go.aria': "Перейти: {{name}}",
+  'settings.list.all': "Все настройки",
   'settings.help.always.label': 'Всегда показывать справку',
   'settings.help.always.title': 'Показывает все тексты справки на каждой странице настроек. Если выключено, каждый открывается своей кнопкой ?. Предупреждения видны всегда, а предупреждения службы — когда ее строка открыта.',
   'settings.search.inHelp': 'В справке: {{text}}',

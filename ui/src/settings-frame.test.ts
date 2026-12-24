@@ -43,12 +43,22 @@ describe('the frame: the tab list beside one scroller of cards', () => {
       expect(value(chain(tier), 'display'), tier).toBe('grid')
       const cols = value(chain(tier), 'grid-template-columns')!
       expect(cols, tier).toMatch(/minmax\(0, ?1fr\)$/)
-      expect(cols.split(/\s+(?![^(]*\))/).length, tier).toBe(tier === 'xs' || tier === 'sm' ? 2 : 3)
+      expect(cols.split(/\s+(?![^(]*\))/).length, tier).toBe(tier === 'xs' ? 1 : tier === 'sm' ? 2 : 3)
     }
     // Below md the section list is not drawn (its track is gone); from md it is.
     const list = (tier: Tier) => value(chain(tier, el('nav', ['settings-sections'])), 'display')
     expect(list('sm')).toBe('none')
     expect(list('md')).not.toBe('none')
+  })
+
+  it('on a phone keeps the list behind "All settings"; everywhere else the list stands beside the page, with no button', () => {
+    const rail = (tier: Tier, open: boolean) => value(chain(tier, el('div', ['settings-rail'], open ? { 'data-open': '' } : {})), 'display')
+    for (const tier of TIERS) {
+      const phone = tier === 'xs'
+      expect(value(chain(tier, el('button', ['settings-all'])), 'display') === 'none', tier).toBe(!phone)
+      expect(rail(tier, false), tier).toBe(phone ? 'none' : 'flex')
+      expect(rail(tier, true), tier).toBe('flex')
+    }
   })
 
   it('adds the status column from lg on a tab with live read-outs, as a fourth track of fixed width', () => {

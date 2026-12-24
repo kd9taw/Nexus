@@ -18,6 +18,8 @@ export interface PageRow {
   labelKey?: MessageKey
 }
 
+export const pageName = (p: PageRow): string => (p.labelKey ? t(p.labelKey) : p.label)
+
 /** The groups in order, each with its word (read when drawn, so a language switch takes). */
 const GROUPS: { id: SettingsTabGroup; label: () => string }[] = [
   { id: 'station', label: () => t('settings.tabs.group.station') },
@@ -74,7 +76,6 @@ export function SettingsPageList({ pages, page, onPick, waiting }: Props) {
   const isOpen = (g: SettingsTabGroup): boolean =>
     g === 'station' || (hand[g] ?? (here === g || (g !== 'modes' && !tight)))
   const folds = (g: SettingsTabGroup): boolean => g === 'modes' || (g !== 'station' && tight)
-  const nameOf = (p: PageRow) => (p.labelKey ? t(p.labelKey) : p.label)
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if ((e.target as HTMLElement).getAttribute('role') !== 'tab') return
@@ -113,11 +114,11 @@ export function SettingsPageList({ pages, page, onPick, waiting }: Props) {
                 type="button"
                 className="settings-tabfold"
                 aria-expanded={open}
-                title={rows.map(nameOf).join(', ')}
+                title={rows.map(pageName).join(', ')}
                 onClick={() => setHand((h) => ({ ...h, [g.id]: !open }))}
               >
                 <span className="settings-tabfold-name">{g.label()}</span>
-                {!open && <span className="settings-tabfold-holds">{rows.map(nameOf).join(', ')}</span>}
+                {!open && <span className="settings-tabfold-holds">{rows.map(pageName).join(', ')}</span>}
                 {!open && waits > 0 && <Waiting n={waits} />}
               </button>
             ) : (
@@ -125,7 +126,7 @@ export function SettingsPageList({ pages, page, onPick, waiting }: Props) {
             )}
             <div className="settings-tabrows" role="presentation" hidden={!open}>
               {rows.map((p) => {
-                const name = nameOf(p)
+                const name = pageName(p)
                 const own = health?.parts.find((x) => x.id === p.id)
                 // Radio holds the radio's sound too, and its light shows a fault of either.
                 const part = own && (p.id === 'radio' ? speaks(own, health!.parts.filter((x) => x.id === 'sound')) : own)

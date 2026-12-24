@@ -514,6 +514,7 @@ export const DE: PartialCatalog = {
   'settings.changed.putBack.aria': "{{name}} auf den Standard zurücksetzen",
   'settings.changed.go': "Dorthin",
   'settings.changed.go.aria': "Zu {{name}}",
+  'settings.list.all': "Alle Einstellungen",
   'settings.help.always.label': 'Hilfe immer anzeigen',
   'settings.help.always.title': 'Zeigt jeden Hilfetext auf jeder Seite der Einstellungen. Aus: Jeder steht hinter seiner ?-Taste. Warnungen sind immer sichtbar, die eines Dienstes, sobald seine Zeile offen ist.',
   'settings.search.inHelp': 'In der Hilfe: {{text}}',

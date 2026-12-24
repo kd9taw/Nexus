@@ -16943,6 +16943,57 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   min-height: 0;
   border-right: 1px solid var(--border-soft);
 }
+/* A PHONE (xs): no room beside the page, so the list waits behind "All settings" and takes the page's place while it is
+   open. Every other tier draws the list beside the page and no button. */
+.settings-all {
+  display: none;
+}
+[data-viewport='xs'] .settings-frame {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+}
+[data-viewport='xs'] .settings-all {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 40px;
+  padding: 0 var(--space-3);
+  border: none;
+  border-bottom: 1px solid var(--border-soft);
+  background: var(--bg-elev-2);
+  color: var(--text);
+  font-size: calc(13px * var(--text-scale));
+  text-align: left;
+  cursor: pointer;
+}
+[data-viewport='xs'] .settings-all::before {
+  content: '›';
+  flex: none;
+}
+[data-viewport='xs'] .settings-all[aria-expanded='true']::before {
+  transform: rotate(90deg);
+}
+.settings-all-name {
+  flex: none;
+  font-weight: 700;
+}
+.settings-all-here {
+  flex: 1 1 0;
+  min-width: 0;
+  color: var(--text-dim);
+  text-align: right;
+}
+[data-viewport='xs'] .settings-rail:not([data-open]),
+[data-viewport='xs'] .settings-rail[data-open] ~ .settings-scroll {
+  display: none;
+}
+[data-viewport='xs'] .settings-rail {
+  border-right: none;
+}
+[data-viewport='xs'] .settings-rail .settings-tab,
+[data-viewport='xs'] .settings-rail .settings-tabfold {
+  min-height: 40px;
+}
 .settings-rail > .settings-tabs {
   flex: 1 1 0;
   border-right: none;
@@ -17683,15 +17734,19 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   outline-offset: 3px;
 }
 .settings-panel .settings-help-always {
-  flex: 0 0 auto;
-  margin: 0 var(--space-2);
-  min-height: 0;
-  white-space: nowrap;
+  flex: none;
+  justify-content: space-between;
+  gap: var(--space-1);
+  margin: 0;
+  min-height: 30px;
+  padding: 2px var(--space-2) 2px 10px;
+  border-top: 1px solid var(--border-soft);
+  line-height: 1.2;
   font-size: calc(12px * var(--text-scale));
   color: var(--text-dim);
 }
 
-/* With the switch in it the header is full at 1366: its subtitle gives way first, and no button's words wrap. */
+/* Where the header is full its subtitle gives way first, and no button's words wrap. */
 .settings-panel > .panel-header > .settings-sub {
   margin: 0 var(--space-2);
   flex: 0 1 auto;
@@ -17700,7 +17755,7 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* The smallest windows: a second row, so the switch and the buttons are all in reach. */
+/* The smallest windows: a second row, so the buttons are all in reach. */
 [data-viewport='xs'] .settings-panel > .panel-header {
   flex-wrap: wrap;
   row-gap: var(--space-2);

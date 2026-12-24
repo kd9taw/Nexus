@@ -218,6 +218,7 @@ const MIGRATED = [
   'components/SettingsWasUnder.tsx',
   // What the operator changed: the marks, the page and its words, born catalogued.
   'components/SettingsChanged.tsx',
+  'components/SettingsRail.tsx',
   'settings/whatChanged.ts',
   'components/OnboardingBanner.tsx',
   'components/prop/ModelBasis.tsx',

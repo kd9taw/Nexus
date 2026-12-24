@@ -38,6 +38,12 @@
 //      connection, a sound device and a transmit safety value changed: the bar stands under the cards inside the window,
 //      each of its buttons and of the safety row's is what a press at its middle meets, the cards keep 200 px and
 //      nothing goes further sideways than before the change. Its control: a sheet laid over the bar must be seen.
+//  11. ON A PHONE THE LIST WAITS BEHIND "ALL SETTINGS". At 390×844 in English, German and Russian, and with Larger text: the page
+//      has the whole width, the button is what a press at its middle meets; pressed, the list takes the page's place with every
+//      page in sight or named by a fold, and the page picked is there again, the list gone. Its control: a sheet over the button.
+//  12. WHAT WAS CHANGED IS MARKED. In both themes: a changed setting's dot is drawn, stands clear against what is behind it (3:1)
+//      and by the name of its setting; "What I changed" at the list's foot can be pressed at the floor and at 390×844, counts
+//      it, and each "Put back" there is what a press at its middle meets. Its control: the dot made the colour of the page.
 //
 // THE CONTROL, run every time: a planted 4000 px element in the scroller must read as a sideways scroll, and a
 // search for a section must be able to fail (a label nobody has finds no hit); if either cannot fail the probe says
@@ -67,7 +73,7 @@ const BASELINE = JSON.parse(await readFile(new URL('./settings-baseline.json', i
 const app = await startApp('settings', {
   stub: `// Two sound cards, so a sound device can be changed.
 export async function getAudioDevices(): Promise<any> { const d = (name: string) => ({ name, label: name }); const two = ['USB Audio CODEC', 'Second sound card'].map(d); return { input: two, output: two } }
-export async function getSettings(): Promise<any> { const osn = localStorage.getItem('probe.osn'); return osn ? { ...settingsFixture, osn: JSON.parse(osn) } : settingsFixture }
+export async function getSettings(): Promise<any> { const osn = localStorage.getItem('probe.osn'), own = localStorage.getItem('probe.settings'); return { ...settingsFixture, ...(osn && { osn: JSON.parse(osn) }), ...(own && JSON.parse(own)) } }
 // The automatic log copy with everything it can say: on, a long folder, a failed copy, a kept one, a missing one and refused contacts.
 const LOG_COPY = 'C:\\\\Users\\\\Operator\\\\OneDrive\\\\Documents\\\\Amateur radio\\\\Automatic_log_copies_of_the_station_in_the_shack'
 export async function getLogCopy(): Promise<any> { return { on: true, folder: LOG_COPY, last: { at: 1787000000, contacts: 12345, path: LOG_COPY + '\\\\Nexus log W9XYZ 3f9a1c.adi' }, failed: { at: 1787000600, why: 'folderGone', detail: '' }, kept: { at: 1786000000, had: 12345, has: 3, path: LOG_COPY + '\\\\Nexus log W9XYZ 3f9a1c kept 2026-08-06 0706.adi' }, missing: { at: 1786500000, path: LOG_COPY + '\\\\Nexus log W9XYZ 3f9a1c.adi' }, held: 2 } }`,
@@ -381,7 +387,10 @@ try {
         await p.evaluate(`document.querySelector('.settings-help-always [role=switch]').click(); 1`)
         await p.resize({ w: 390, h: 844, scale: 1 })
         await sleep(600)
+        const list = `document.querySelector('.settings-all').click(); 1`
+        await p.evaluate(list); await sleep(300)
         if (!(await p.evaluate(ALWAYS))) red('"Always show help" cannot be pressed in a 390 px wide window')
+        await p.evaluate(list); await sleep(300)
         for (const [i, tab] of reg.SETTINGS_TABS.entries()) {
           await p.evaluate(`document.querySelectorAll('.settings-tabs [role=tab]')[${i}].click(); 1`)
           await sleep(400)
@@ -500,6 +509,67 @@ try {
       if (locale === 'en' && size === FLOOR) {
         await p.evaluate(`(() => { const d = document.createElement('div'); d.style.cssText = 'position:fixed;inset:0;z-index:9999'; document.body.appendChild(d) })()`)
         if (!(await p.evaluate(BAR)).bad.some((x) => x.endsWith('covered'))) red('control: a sheet laid over the bar was not seen')
+      }
+      await p.close()
+    }
+  }
+  // 11. The list behind "All settings".
+  {
+    const PHONE = { w: 390, h: 844, scale: 1 }
+    const LOOK = `(() => { const box = (q) => { const e = document.querySelector(q), r = e?.getBoundingClientRect(); return r && r.width > 0 && r.height > 0 ? { w: Math.round(r.width), h: Math.round(r.height), met: (() => { const at = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return !!at && e.contains(at) })() } : null }
+      return { button: box('.settings-all'), rail: box('.settings-rail'), page: box('.settings-scroll'), sideways: document.querySelector('.settings-all').scrollWidth - document.querySelector('.settings-all').clientWidth } })()`
+    for (const [locale, more] of [['en', {}], ['de', {}], ['ru', {}], ['en', { 'nexus-text-size': 'larger' }]]) {
+      const p = await openSettings(PHONE, { 'nexus.locale': locale, ...more })
+      if (!p) continue
+      const at = `on a phone in ${locale}${more['nexus-text-size'] ? ' with Larger text' : ''}`
+      const shut = await p.evaluate(LOOK)
+      if (!shut.button?.met || shut.button.h < 40) red(`${at}: "All settings" cannot be pressed: ${JSON.stringify(shut.button)}`)
+      if (shut.rail || !shut.page || shut.page.w < 380) red(`${at}: the page does not have the window: ${JSON.stringify(shut)}`)
+      if (shut.sideways > 1) red(`${at}: "All settings" runs out of its row by ${shut.sideways} px`)
+      await p.evaluate(`document.querySelector('.settings-all').click(); 1`); await sleep(500)
+      const open = await p.evaluate(LOOK)
+      if (!open.rail || open.rail.w < 380 || open.page) red(`${at}: the list does not take the page's place: ${JSON.stringify(open)}`)
+      const unseen = await p.evaluate(UNSEEN)
+      if (unseen.length) red(`${at}: neither in sight nor named by a fold: ${unseen.join(', ')}`)
+      await p.evaluate(`document.querySelectorAll('.settings-tabs [role=tab]')[${reg.SETTINGS_TABS.findIndex((t) => t.id === 'power')}].click(); 1`); await sleep(400)
+      const after = await p.evaluate(LOOK)
+      if (after.rail || !after.page) red(`${at}: a page picked did not put the list away: ${JSON.stringify(after)}`)
+      if (locale === 'en' && !more['nexus-text-size']) {
+        await p.evaluate(`(() => { const d = document.createElement('div'); d.style.cssText = 'position:fixed;inset:0;z-index:9999'; document.body.appendChild(d) })()`)
+        if ((await p.evaluate(LOOK)).button.met) red('control: a sheet laid over "All settings" was not seen')
+      }
+      await p.close()
+    }
+  }
+
+  // 12. What was changed is marked.
+  {
+    const DOT = `(() => {
+      const label = document.querySelector('.settings-scroll [data-changed]'); if (!label) return null
+      const rgb = (c) => { const x = document.createElement('canvas').getContext('2d', { willReadFrequently: true }); x.fillStyle = c; x.fillRect(0, 0, 1, 1); return [...x.getImageData(0, 0, 1, 1).data] }
+      const light = ([r, g, b]) => { const f = (v) => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4); return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b) }
+      let back = label; while (back && rgb(getComputedStyle(back).backgroundColor)[3] < 255) back = back.parentElement
+      const s = getComputedStyle(label, '::before'), a = light(rgb(s.backgroundColor)), b = light(rgb(getComputedStyle(back ?? document.body).backgroundColor))
+      return { name: label.textContent.trim(), w: parseFloat(s.width), h: parseFloat(s.height), ratio: Math.round(100 * (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)) / 100 } })()`
+    const BACK = `(() => { const page = document.querySelector('.settings-changed'); const buttons = [...(page?.querySelectorAll('button:not([hidden])') ?? [])]
+      const bad = buttons.filter((b) => { b.scrollIntoView({ block: 'center' }); const r = b.getBoundingClientRect(), e = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return r.height < 24 || !e || !b.contains(e) }).map((b) => b.getAttribute('aria-label'))
+      const sc = document.querySelector('.settings-scroll'); return { n: buttons.length, lines: page?.querySelectorAll('li').length ?? 0, bad, sideways: sc.scrollWidth - sc.clientWidth } })()`
+    for (const theme of ['dark', 'light']) for (const size of [FLOOR, { w: 390, h: 844, scale: 1, name: '390x844' }]) {
+      const at = `${theme} at ${size.name}`
+      const p = await openSettings(size, { 'tempo-theme': theme, 'probe.settings': JSON.stringify({ cwPitchHz: 650, popupCorner: 'top-left', txWatchdogMin: 9 }) })
+      if (!p) continue
+      await p.evaluate(`document.querySelectorAll('.settings-tabs [role=tab]')[${reg.SETTINGS_TABS.findIndex((t) => t.id === 'cw')}].click(); 1`); await sleep(500)
+      const dot = await p.evaluate(DOT)
+      if (!dot || dot.w < 6 || dot.h < 6 || dot.ratio < 3) red(`${at}: a changed setting's dot: ${JSON.stringify(dot)}`)
+      if (size !== FLOOR) { await p.evaluate(`document.querySelector('.settings-all').click(); 1`); await sleep(400) }
+      const row = await p.evaluate(`(() => { const b = document.querySelector('.settings-changed-row'), r = b.getBoundingClientRect(), e = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return { met: !!e && b.contains(e), wide: b.scrollWidth - b.clientWidth, n: Number(b.textContent.match(/\\d+/)?.[0]) } })()`)
+      if (!row.met || row.wide > 1 || !(row.n >= 3)) red(`${at}: "What I changed" in the list: ${JSON.stringify(row)}`)
+      await p.evaluate(`document.querySelector('.settings-changed-row').click(); 1`); await sleep(500)
+      const back = await p.evaluate(BACK)
+      if (back.lines !== row.n || back.n < 3 || back.bad.length || back.sideways > 1) red(`${at}: the page "What I changed": ${JSON.stringify(back)}`)
+      if (theme === 'dark' && size === FLOOR) {
+        await p.evaluate(`document.querySelectorAll('.settings-tabs [role=tab]')[${reg.SETTINGS_TABS.findIndex((t) => t.id === 'cw')}].click(); document.documentElement.style.setProperty('--setting-changed', 'var(--panel)'); 1`); await sleep(500)
+        if ((await p.evaluate(DOT))?.ratio >= 3) red('control: a dot the colour of the page was not seen')
       }
       await p.close()
     }

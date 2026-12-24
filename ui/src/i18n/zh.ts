@@ -104,6 +104,7 @@ export const ZH: PartialCatalog = {
   'settings.changed.putBack.aria': "将{{name}}恢复为默认值",
   'settings.changed.go': "前往",
   'settings.changed.go.aria': "前往{{name}}",
+  'settings.list.all': "所有设置",
   'settings.help.always.label': '始终显示帮助',
   'settings.help.always.title': '在设置的每一页显示全部帮助文字。关闭时，每条帮助都在各自的 ? 按钮后面。警告始终显示；某项服务的警告在展开该行后显示。',
   'settings.search.inHelp': '帮助中：{{text}}',
