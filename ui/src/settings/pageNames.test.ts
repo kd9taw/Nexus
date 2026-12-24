@@ -147,8 +147,6 @@ const LEFT_OUT: [RegExp, string][] = [
   [/^settings\.n3fjp\.test\.refused$/, "N3FJP's own Settings menu"],
   [/^settings\.logLine\.qsyWipe\.hint$/, 'the contest page, a screen of its own'],
   [/^frame\.moved\.digital\.what$/, 'the table of what moved: its first column is the old name'],
-  [/^osn\.(consent\.records|settings\.takePart\.hint|settings\.station\.(from|open)|step\.heard\.periods|settings\.heard\.hint)$/,
-    'the consent wording, which changes only on its own decision'],
 ]
 const leftOut = (key: string) => LEFT_OUT.some(([re]) => re.test(key))
 const formsOf = (v: unknown): string[] => (typeof v === 'string' ? [v] : v && typeof v === 'object' ? Object.values(v).map(String) : [])
@@ -279,7 +277,7 @@ const CONTROLS: [RegExp, string][] = [
   [/own rigctld port|rigctld TCP Port|"Sharing port"|"Share this radio with other programs"/, 'Other programs'],
   [/"Other programs may key transmit"|Tx Watchdog/, 'Power and safety'],
   [/CI-V (bus )?diagnostic log/, 'Nexus itself'],
-  [/set the TX audio of/, 'Sound'],
+  [/set the TX audio of/, 'Radio'],
   [/Accept requests from other computers/, 'Other programs'],
   [/serial port .* choose it/, 'Antenna and rotator'],
 ]
@@ -360,7 +358,9 @@ describe('every Settings path the guide gives starts at a page', () => {
   // picture's own caption says which version it was taken from.
   // "Advanced" and "Audio" are tabs of WSJT-X's own Settings, which the guide sends operators to.
   const sections = SETTINGS_SECTIONS.map((s) => s.label).filter((l) => l !== 'Advanced' && l !== 'Audio')
-  const own = new RegExp(`^(?:${any([...LANGUAGES.en.gone, ...sections])})${EDGE_AFTER}`, 'u')
+  // Pages of the new Settings that a test copy had and no release did: both now stand on the Radio page.
+  const never = ['Sound', 'Microphone and headphones']
+  const own = new RegExp(`^(?:${any([...LANGUAGES.en.gone, ...never, ...sections])})${EDGE_AFTER}`, 'u')
   const page = new RegExp(`^(?:${any(SETTINGS_TABS.map((t) => t.label))})${EDGE_AFTER}`, 'u')
   const wrongIn = (md: string) => {
     const text = md.replace(/!\[[^\]]*\]\([^)]*\)/g, '').replace(/\]\([^)]*\)/g, '').replace(/[[*`]/g, '').replace(/\s*\n\s*(?:> ?)?/g, ' ')
@@ -380,6 +380,7 @@ describe('every Settings path the guide gives starts at a page', () => {
   it('CONTROL: an old name and a bare section fire, across a line and inside a link; other menus do not', () => {
     expect(wrongIn('in [Settings ▸\n  Confirmations](x.md#y).')).toHaveLength(1)
     expect(wrongIn('**Settings → RTTY**, Settings › Services')).toHaveLength(2)
+    expect(wrongIn('Settings ▸ Microphone and headphones ▸ This computer, Settings ▸ Sound')).toHaveLength(2)
     expect(wrongIn('Settings ▸ Time & Language, System Settings ▸ General, Settings ▸ RTTY and PSK ▸ RTTY')).toEqual([])
   })
 })
