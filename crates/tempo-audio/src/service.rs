@@ -24133,8 +24133,9 @@ impl RadioLoop {
     ) -> Result<(), String> {
         // Save the received period as a WAV when asked (WSJT-X's Save menu:
         // "all" = every RX period, "decodes" = only periods that produced
-        // one). Best-effort — a full disk must never stall the radio loop.
-        if let Some(frame) = &rx_frame {
+        // one). Best-effort, on the recordings' own thread: this runs under the Engine lock,
+        // just after our own over has keyed, and Stop needs that lock.
+        if let Some(frame) = rx_frame {
             let mode = eng.settings().save_wav.clone();
             let want = match mode.as_str() {
                 "all" => true,
@@ -24167,12 +24168,7 @@ impl RadioLoop {
                         .collect();
                     let name = format!("{y:04}{mo:02}{d:02}_{h:02}{m:02}{sec:02}_{band}.wav");
                     let path = std::path::Path::new(&dir).join(name);
-                    if let Err(e) = crate::voice::write_wav_12k(&path, frame) {
-                        eng.set_audio_error(Some((
-                            AudioErrorKind::Recording,
-                            format!("period WAV save failed: {e}"),
-                        )));
-                    }
+                    self.recordings.period(path, frame);
                 }
             }
         }

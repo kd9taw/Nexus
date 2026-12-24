@@ -169,6 +169,65 @@ fn a_recordings_folder_that_does_not_answer_holds_up_no_stop() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// ⛔ A RECEIVED PERIOD IS SAVED WITHOUT HOLDING THE ENGINE. The save runs under the lock Stop
+/// needs, just after our own over has keyed.
+#[test]
+fn saving_a_received_period_waits_for_no_disk() {
+    let dir = scratch("period");
+    // 2026-01-01 00:00:15 UTC, on 20 m
+    let now = 1_767_225_615_000.0;
+    let file = dir.join("20260101_000015_20m.wav");
+    stall(&file);
+    let engine = Arc::new(Mutex::new(Engine::new("KD9TAW", "EN52", 0)));
+    {
+        let mut e = engine.lock().unwrap();
+        e.set_frequency(14.074, "20m", "USB");
+        let mut s = e.settings().clone();
+        s.save_wav = "all".into();
+        e.apply_settings(s);
+        e.set_periods_dir(dir.to_str().unwrap());
+    }
+    let (tx, rx) = std::sync::mpsc::channel();
+    let theirs = engine.clone();
+    std::thread::spawn(move || {
+        let mut state = loop_state_for(&theirs);
+        let period = |state: &mut RadioLoop, now: f64| {
+            let mut eng = engine_lock(&theirs);
+            let dial = eng.settings().dial_hz();
+            state
+                .emit_boundary_housekeeping(
+                    &mut eng,
+                    &no_sinks(),
+                    &mut StationSinks::new(),
+                    now,
+                    dial,
+                    true,
+                    true,
+                    Some(heard(7)),
+                )
+                .unwrap();
+        };
+        period(&mut state, now);
+        let _ = tx.send(());
+        period(&mut state, now + 30_000.0);
+    });
+    let went_on = rx.recv_timeout(Duration::from_secs(3)).is_ok();
+    answer(&file);
+    assert!(
+        went_on,
+        "the Engine lock was held while the period was written"
+    );
+    // CONTROL: the disk answers, and the next period is there as it always was, byte for byte.
+    let next = dir.join("20260101_000045_20m.wav");
+    let as_ever = dir.join("as-ever.wav");
+    crate::voice::write_wav_12k(&as_ever, &heard(7)).unwrap();
+    let want = std::fs::read(&as_ever).unwrap();
+    until("the next period's file", || {
+        std::fs::read(&next).is_ok_and(|got| got == want)
+    });
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// The recording is what the shared input heard, from REC on to REC off, on a disk that answers.
 /// Closing Nexus with REC on (the loop goes, nobody pressed REC off) keeps all of it too.
 #[test]
