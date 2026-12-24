@@ -789,7 +789,10 @@ fn a_radio_taken_over_from_its_watch_carries_nothing_of_the_watch() {
     for (what, b) in rows {
         let s = station(|_| {}, b);
         let (cat, _, _) = mock_logging_rigctld();
-        let conn = live_monitor(1, watched(&s, 1), &cat);
+        // Opened before the Keying line was saved, which reopens no watch.
+        let mut then = s.clone();
+        then.radios[1].cat_ptt_line_state = "untouched".into();
+        let conn = live_monitor(1, watched(&then, 1), &cat);
         let engine = Arc::new(Mutex::new(Engine::with_settings(s)));
         let mut state = loop_state();
         state.applied = Transport::from_station(engine.lock().unwrap().settings(), None);
