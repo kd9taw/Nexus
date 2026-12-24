@@ -3172,11 +3172,11 @@ mod tests {
         let m = compose_ladder_message(&r, "Icom IC-7610", 0x98, true, true, false);
         assert!(m.contains("answers CI-V directly"), "{m}");
         assert!(m.contains("native CI-V"), "{m}");
-        assert!(m.contains("CI-V diagnostic log"), "{m}");
+        assert!(m.contains("CI-V bus diagnostic log"), "{m}");
         // Hamlib backend → name rigctld, and no native-only log pointer.
         let m2 = compose_ladder_message(&r, "Icom IC-7610", 0x98, false, true, false);
         assert!(m2.contains("rigctld"), "{m2}");
-        assert!(!m2.contains("CI-V diagnostic log"), "{m2}");
+        assert!(!m2.contains("CI-V bus diagnostic log"), "{m2}");
     }
 
     #[test]
