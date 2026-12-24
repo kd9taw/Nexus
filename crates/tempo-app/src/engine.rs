@@ -11512,6 +11512,9 @@ impl Engine {
     /// re-synced from it so the running loop picks the edits up; if it isn't, the active radio (and
     /// its flat mirror) are left completely untouched. `active_radio` is never changed here.
     ///
+    /// ⛔ An edit that changes the radio in use voids an over planned before it and drops what waits
+    /// to be sent, as a form save of the same setting does (`settings_save`).
+    ///
     /// An edit that would put a daemon of Nexus's on a NET rigctl radio's Network Address on this
     /// computer (a rigctld TCP Port typed onto another radio's address, or an address typed onto
     /// another radio's port) is refused, by name, and changes nothing: that radio's CAT would read
@@ -11544,7 +11547,7 @@ impl Engine {
         self.remote_readings.invalidate();
         let link_refusals = std::mem::take(&mut self.settings.link_refusals);
         let rtty_run = self.settings.rtty_run;
-        self.settings = edited;
+        let before = std::mem::replace(&mut self.settings, edited);
         self.settings.link_refusals = link_refusals;
         self.settings.rtty_run = rtty_run;
         // Mirror the ACTIVE profile back into the flat fields — a no-op for the flat mirror when
@@ -11552,6 +11555,14 @@ impl Engine {
         self.settings.sync_flat_from_active();
         if let Some(was) = drive_was {
             self.drive_edited(id, was);
+        }
+        // ⛔ An edit that changed the radio IN USE, by its id or by the port repair above, voids an
+        // over planned before it and drops what waits, by the form save's own rule
+        // (`settings_save`). An edit of a radio not in use leaves both alone.
+        if !settings_save::radio_edit_keeps_waiting_overs(before, &self.settings) {
+            self.tx_gate_gen = self.tx_gate_gen.wrapping_add(1);
+            self.tx_queue.clear();
+            self.broadcast_queue.clear();
         }
         Ok(())
     }

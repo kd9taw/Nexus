@@ -9185,7 +9185,7 @@ export const EN = {
   'settings.radios.bands.hint': 'Covers bands (for auto band-routing; none = covers all):',
   'settings.radios.add.action': '+ Add radio',
   'settings.radios.hint.multi':
-    "The connection and the sound below are those of “{{name}}”. Each radio has its OWN: click “Edit” on any radio to set it up WITHOUT changing the one you're operating on; “Make active” swaps your operating radio. These are one for all your radios: “Read the sub receiver”, “Wheel tuning sensitivity” and “Sharing port”.",
+    "The connection and the sound below are those of “{{name}}”. Each radio has its OWN: click “Edit” on any radio to set it up WITHOUT changing the one you're operating on; “Make active” swaps your operating radio. These are one for all your radios: “Read the sub receiver”, “Wheel tuning sensitivity” and “Sharing port”. If a radio you are not using is on, Nexus listens to it: a new port, speed, model, PTT method or serial line setting can reconnect it at once. Choosing the transmit sound card of any radio drops messages waiting to go out.",
   'settings.radios.hint.single':
     'Run two rigs at once — e.g. an HF radio plus a VHF/UHF radio on a different antenna? Add a second radio; you can then Edit either one without interrupting the one you are operating on. Newcomers can ignore this.',
   // The accessible name is its own entry, not a slice of the hint below it: a hint is a whole
