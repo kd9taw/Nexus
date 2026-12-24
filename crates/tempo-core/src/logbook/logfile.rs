@@ -143,6 +143,10 @@ pub struct Status {
     /// replace. `None` until one of them has happened, and after a write that could not account
     /// for every byte in the file.
     pub known: Option<FileStamp>,
+    /// How many times the lane has begun a write of the file. The station's look at the file is
+    /// made with no lock held, so the lane may write meanwhile: a count that has moved says the
+    /// file it read may be the lane's own ([`LogFileWriter::accept`]).
+    pub writes: u64,
     /// Why the last write failed, while none has succeeded since.
     pub last_error: Option<String>,
     /// Since when a change has been on its way with none reaching the file.
@@ -453,24 +457,31 @@ impl LogFileWriter {
     /// Takes effect at once — the station's next look at the file finds it accounted — and wakes
     /// a rewrite held for it.
     ///
-    /// Only the file the station read: one that has changed again since is still unaccounted.
-    /// The station takes a file in only while the lane is not writing (idle, or holding a rewrite
-    /// for exactly this), so nothing of the lane's own can land between its read and this.
-    pub fn accept(&self, stamp: FileStamp, ids: HashSet<RecordId>) {
-        if file_stamp(&self.path) == Some(stamp) {
+    /// Only the file the station read. `writes` is [`Status::writes`] from before it was read: a
+    /// lane that has begun a write since leaves the file unaccounted, for the rows it wrote are
+    /// not among `ids`, and the station's next look reads it again.
+    ///
+    /// It looks at no file, for it is made under the Engine lock, and on a network folder even a
+    /// look waits for the share. Another machine may have changed the file since it was read;
+    /// that is found where it matters: the lane compares the file with what it knows before every
+    /// write over it, and the station at its next look.
+    pub fn accept(&self, stamp: FileStamp, ids: HashSet<RecordId>, writes: u64) {
+        {
             let mut st = lock(&self.shared);
-            st.known = Some(stamp);
-            if st.foreign_stamp == Some(stamp) {
-                st.foreign_write = false;
-                st.foreign_stamp = None;
+            if st.writes == writes {
+                st.known = Some(stamp);
+                if st.foreign_stamp == Some(stamp) {
+                    st.foreign_write = false;
+                    st.foreign_stamp = None;
+                }
+                let mut held = file_ids(&self.shared);
+                let mut ours = ours(&self.shared);
+                if is_ours(&ours, &ids) {
+                    ours.extend(&ids);
+                }
+                *held = ids;
+                tried(&self.shared).clear();
             }
-            let mut held = file_ids(&self.shared);
-            let mut ours = ours(&self.shared);
-            if is_ours(&ours, &ids) {
-                ours.extend(&ids);
-            }
-            *held = ids;
-            tried(&self.shared).clear();
         }
         if let Some(tx) = &self.tx {
             let _ = tx.send(Msg::Wake);
@@ -912,6 +923,7 @@ impl Lane {
             self.refuse_foreign(before);
             return false;
         }
+        self.status().writes += 1;
         // No file: 1.13's append makes it, the header first, and it holds what is written here.
         // 1.13 left such a file unaccounted, and its next recovery read it back; the lane would
         // hold its next rewrite for a look the station makes only between writes.
@@ -1023,6 +1035,7 @@ impl Lane {
             Some(dir) if folder.is_none() => std::fs::create_dir_all(dir),
             _ => Ok(()),
         };
+        self.status().writes += 1;
         match ready.and_then(|()| Logbook::save_text(&self.path, &body, &still)) {
             Ok(Saved::CalledOff) => {
                 self.refuse_foreign(file_stamp(&self.path));
@@ -1525,6 +1538,7 @@ mod tests {
         w.accept(
             crate::logbook::mirror::file_stamp(&d.log()).unwrap(),
             HashSet::new(),
+            w.status().writes,
         );
         written(&w, 2);
         assert!(!w.status().foreign_write);
@@ -1601,6 +1615,7 @@ mod tests {
         w.accept(
             crate::logbook::mirror::file_stamp(&d.log()).unwrap(),
             HashSet::new(),
+            w.status().writes,
         );
         written(&w, 2);
         assert_eq!(calls(&d), ["K0ABC", "K1ABC", "K2ABC"]);
@@ -1620,13 +1635,64 @@ mod tests {
         let read = crate::logbook::mirror::file_stamp(&d.log()).unwrap();
         std::thread::sleep(Duration::from_millis(20));
         Logbook::append(&d.log(), &all[2]).unwrap();
-        w.accept(read, HashSet::new());
+        w.accept(read, HashSet::new(), w.status().writes);
         w.rewrite(2);
         assert!(w.wait_written(2, Duration::from_millis(300)).is_err());
         assert!(
             w.status().foreign_write,
             "the second append is still unaccounted"
         );
+    }
+
+    /// An accept looks at no file: it goes by the lane's own count of its writes. A
+    /// contact the lane appended after the file was read is not among the rows read, so the file
+    /// stays unaccounted, and the lane still knows it wrote that contact.
+    #[test]
+    fn an_accept_of_a_file_read_before_the_lane_wrote_accounts_for_nothing() {
+        let d = Dir::new("accept-read");
+        let held = Arc::new(Held::default());
+        let all = rows(&d, 3);
+        held.set(&all[..1]);
+        let w = lane(&d, &held);
+        w.rewrite(1);
+        written(&w, 1);
+        Logbook::append(&d.log(), &all[1]).unwrap();
+        let writes = w.status().writes;
+        let read = crate::logbook::mirror::file_stamp(&d.log()).unwrap();
+        let ids: HashSet<RecordId> = all[..2].iter().filter_map(|r| r.id).collect();
+
+        w.append(2, vec![Arc::clone(&all[2])]);
+        written(&w, 2);
+        w.accept(read, ids.clone(), writes);
+        assert_ne!(w.status().known, Some(read), "an older file: not accounted");
+        assert!(w.holds(all[2].id.unwrap()), "the lane's own row is kept");
+
+        // The other direction: read again with the lane still, it is.
+        let writes = w.status().writes;
+        let read = crate::logbook::mirror::file_stamp(&d.log()).unwrap();
+        w.accept(read, ids, writes);
+        assert_eq!(w.status().known, Some(read));
+    }
+
+    /// Accounting for a file the station read looks at no file: it is made under the Engine lock,
+    /// and on a network folder a look waits for the share. The file is gone by then, and it is
+    /// accounted for all the same, by the stamp it was read with.
+    #[test]
+    fn accounting_for_a_file_looks_at_no_file() {
+        let d = Dir::new("accept-no-look");
+        let held = Arc::new(Held::default());
+        let all = rows(&d, 2);
+        held.set(&all[..1]);
+        let w = lane(&d, &held);
+        w.rewrite(1);
+        written(&w, 1);
+        Logbook::append(&d.log(), &all[1]).unwrap();
+        let writes = w.status().writes;
+        let read = crate::logbook::mirror::file_stamp(&d.log()).unwrap();
+        assert_ne!(w.status().known, Some(read), "premise: not accounted yet");
+        std::fs::remove_file(d.log()).unwrap();
+        w.accept(read, HashSet::new(), writes);
+        assert_eq!(w.status().known, Some(read), "it looked at the file");
     }
 
     /// An append is made whatever the file holds — appending loses nothing — and leaves the file
@@ -2006,7 +2072,7 @@ mod tests {
         let theirs = file(&d);
         let read = |ids: &[usize]| {
             let stamp = super::super::mirror::file_stamp(&d.log()).unwrap();
-            w.accept(stamp, ids.iter().map(|i| all[*i].id.unwrap()).collect());
+            w.accept(stamp, ids.iter().map(|i| all[*i].id.unwrap()).collect(), w.status().writes);
         };
         w.append(2, all[2..3].to_vec());
         assert!(soon(|| w.status().foreign_write), "to be read first");
@@ -2163,7 +2229,7 @@ mod tests {
         let (w, _keeps) = lane_with(&d, &held, &all, 2);
         let accept = |ids: &[usize]| {
             let stamp = super::super::mirror::file_stamp(&d.log()).unwrap();
-            w.accept(stamp, ids.iter().map(|i| all[*i].id.unwrap()).collect());
+            w.accept(stamp, ids.iter().map(|i| all[*i].id.unwrap()).collect(), w.status().writes);
         };
         Logbook::append(&d.log(), &all[2]).unwrap();
         assert!(!w.whole(), "not read yet");
@@ -2220,7 +2286,7 @@ mod tests {
     fn station_reads(w: &LogFileWriter, d: &Dir) {
         if let Some(stamp) = file_stamp(&d.log()).filter(|s| w.status().known != Some(*s)) {
             let (_, ids) = crate::logbook::file_calls_and_ids(&String::from_utf8_lossy(&file(d)));
-            w.accept(stamp, ids.into_iter().collect());
+            w.accept(stamp, ids.into_iter().collect(), w.status().writes);
         }
     }
 
