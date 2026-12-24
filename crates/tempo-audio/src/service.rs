@@ -3896,6 +3896,9 @@ pub fn run_radio(engine: Arc<Mutex<Engine>>, mut cfg: RadioConfig) -> Result<(),
             // WinKeyer message would otherwise keep keying on the air).
             let _ = rig.stop_morse();
             state.release_keyers_for_shutdown();
+            // The recording ends here, and its file is closed on the writer's thread: the quit
+            // waits for that (`recording_writer::settle`), this loop does not.
+            state.recordings = Default::default();
             // Give the RADIO its own audio routing back before we tell the app it may die. Nexus's
             // own Flex client puts the operator's DAX source back in its teardown (after the unkey
             // is proven), and it runs from the daemon's Drop. Dropping `state` happens after this
@@ -6209,9 +6212,13 @@ struct RadioLoop {
     af_gain_giveup: Option<f32>,
     rf_gain_giveup: Option<f32>,
     squelch_giveup: Option<f32>,
-    /// Open WAV sink while a QSO recording is streaming live RX capture to disk (audio
-    /// bridge). The loop owns the file handle so the audio never has to live in RAM.
-    qso_sink: Option<crate::voice::WavSink>,
+    /// Writes the QSO recording and the saved periods, on a thread of its own: this loop ends every
+    /// over, so it waits for no disk.
+    recordings: crate::recording_writer::RecordingWriter,
+    /// The QSO recording under way there, if one is (audio bridge).
+    qso_recording: Option<u32>,
+    /// What the writer has to tell, until the line can show it.
+    recording_news: Option<crate::recording_writer::News>,
     /// When the in-progress QSO recording started (loop ms), for the max-duration auto-stop.
     qso_started_ms: Option<f64>,
     /// A transient voice-mic input stream is live and feeding the recorder (see
@@ -7312,7 +7319,9 @@ impl RadioLoop {
             af_gain_giveup: None,
             rf_gain_giveup: None,
             squelch_giveup: None,
-            qso_sink: None,
+            recordings: Default::default(),
+            qso_recording: None,
+            recording_news: None,
             qso_started_ms: None,
             voice_mic_open: false,
             voice_mic_failed: false,
@@ -19995,40 +20004,24 @@ impl RadioLoop {
                     }
                 }
             }
-            // QSO recording (audio bridge): stream the live RX capture straight to a WAV on
-            // disk — open the sink on start, append each captured frame (the sink checkpoints
-            // the header ~1×/s so an abnormal exit still leaves a readable file), finalize on
-            // stop. No RAM buffer, so a multi-hour QSO stays bounded.
-            match (qso_rec, self.qso_sink.is_some()) {
-                (true, false) => {
+            // QSO recording (audio bridge): hand the live RX capture to the recordings' writer,
+            // which streams it to a WAV (the header brought up to date ~1×/s, so an abnormal exit
+            // still leaves a readable file) and closes the file on stop. What waits for the disk
+            // is bounded, so a multi-hour QSO is too.
+            match (qso_rec, self.qso_recording) {
+                (true, None) => {
                     if let Some(p) = qso_path {
-                        match crate::voice::WavSink::create(&p) {
-                            Ok(s) => {
-                                self.qso_sink = Some(s);
-                                self.qso_started_ms = Some(now);
-                            }
-                            // Don't spin re-trying every 20 ms: clear the engine flag (so the
-                            // REC badge stops lying) and surface why via the audio-error chip.
-                            Err(e) => {
-                                let mut eng = engine_lock(engine);
-                                eng.stop_qso_recording();
-                                eng.set_audio_error(Some((
-                                    AudioErrorKind::Recording,
-                                    format!("Could not start QSO recording: {e}"),
-                                )));
-                            }
-                        }
+                        self.qso_recording = Some(self.recordings.start(p));
+                        self.qso_started_ms = Some(now);
                     }
                 }
-                (true, true) => {
-                    if let Some(s) = self.qso_sink.as_mut() {
-                        // Always the shared RX tap: the QSO recording is the
-                        // CONTACT, never the operator's mic (which may be live
-                        // for a simultaneous voice-message recording).
-                        let _ = s.write(&captured);
-                    }
+                (true, Some(id)) => {
+                    // Always the shared RX tap: the QSO recording is the
+                    // CONTACT, never the operator's mic (which may be live
+                    // for a simultaneous voice-message recording).
+                    self.recordings.audio(id, &captured);
                     // Safety auto-stop for a forgotten recording (mirrors the tune-carrier
-                    // cap): the (false,true) arm next pass finalizes the file.
+                    // cap): the (false, Some) arm next pass finalizes the file.
                     if let Some(start) = self.qso_started_ms {
                         if now - start > MAX_QSO_REC_MS {
                             {
@@ -20038,13 +20031,28 @@ impl RadioLoop {
                         }
                     }
                 }
-                (false, true) => {
-                    if let Some(s) = self.qso_sink.take() {
-                        let _ = s.finish();
-                    }
+                (false, Some(id)) => {
+                    self.recordings.end(id);
+                    self.qso_recording = None;
                     self.qso_started_ms = None;
                 }
-                (false, false) => {}
+                (false, None) => {}
+            }
+            // What the writer has to say: a recording that could not start, or that the disk
+            // ended (the REC badge comes down with it), or a period not saved.
+            if self.recording_news.is_none() {
+                self.recording_news = self.recordings.news();
+            }
+            if let Some(news) = &self.recording_news {
+                let mut eng = engine_lock(engine);
+                if news.ended.is_some() && news.ended == self.qso_recording {
+                    eng.stop_qso_recording();
+                }
+                // ⛔ Never over the line that says the radio may still be on the air.
+                if eng.audio_error_kind() != Some(AudioErrorKind::UnkeyUnconfirmed) {
+                    eng.set_audio_error(Some((AudioErrorKind::Recording, news.words.clone())));
+                    self.recording_news = None;
+                }
             }
         }
 
@@ -24254,8 +24262,9 @@ impl RadioLoop {
     ) -> Result<(), String> {
         // Save the received period as a WAV when asked (WSJT-X's Save menu:
         // "all" = every RX period, "decodes" = only periods that produced
-        // one). Best-effort — a full disk must never stall the radio loop.
-        if let Some(frame) = &rx_frame {
+        // one). Best-effort, on the recordings' own thread: this runs under the Engine lock,
+        // just after our own over has keyed, and Stop needs that lock.
+        if let Some(frame) = rx_frame {
             let mode = eng.settings().save_wav.clone();
             let want = match mode.as_str() {
                 "all" => true,
@@ -24288,12 +24297,7 @@ impl RadioLoop {
                         .collect();
                     let name = format!("{y:04}{mo:02}{d:02}_{h:02}{m:02}{sec:02}_{band}.wav");
                     let path = std::path::Path::new(&dir).join(name);
-                    if let Err(e) = crate::voice::write_wav_12k(&path, frame) {
-                        eng.set_audio_error(Some((
-                            AudioErrorKind::Recording,
-                            format!("period WAV save failed: {e}"),
-                        )));
-                    }
+                    self.recordings.period(path, frame);
                 }
             }
         }
@@ -27975,6 +27979,8 @@ mod tests {
     mod readback_coverage;
     mod receive_source;
     mod receiver_follow;
+    #[cfg(unix)]
+    mod recording_disk;
     mod refused_key;
     mod refused_split;
     mod remote_radio;
@@ -30181,6 +30187,18 @@ mod tests {
             .expect("the quit's end")
             + quit;
         assert!(close < done, "Close goes out before the app may exit");
+    }
+
+    /// ...and lets go of the recordings' writer there, after the unkey: the quit's wait for the
+    /// recording's file starts once it is told the loop has stopped, and must find it ended.
+    #[test]
+    fn run_radio_ends_the_recording_before_the_app_may_exit() {
+        let src = include_str!("service.rs");
+        let rest = &src[src.find("\npub fn run_radio(").expect("run_radio") + 1..];
+        let body = &rest[..rest.find("\n}\n").expect("the end of run_radio")];
+        let at = |what: &str| body.find(what).unwrap_or_else(|| panic!("`{what}`"));
+        let ended = at("state.recordings = Default::default();");
+        assert!(at("state.stop_for_shutdown(") < ended && ended < at("SHUTDOWN_DONE.store(true"));
     }
 
     /// `run_radio` (a thread that opens real devices, so it is source-scanned) gives the sink its
@@ -58002,7 +58020,12 @@ mod tests {
         engine.lock().unwrap().start_qso_recording("");
         let mut backend = MockBackend::new();
         let mut state = loop_state();
-        quiet_step(&engine, &mut state, &mut backend, 0.0);
+        // The file is tried on the recordings' own thread: the notice is a tick or two later.
+        let t = std::time::Instant::now();
+        while engine.lock().unwrap().is_qso_recording() && t.elapsed() < Duration::from_secs(10) {
+            quiet_step(&engine, &mut state, &mut backend, 0.0);
+            std::thread::sleep(Duration::from_millis(5));
+        }
         let said = engine.lock().unwrap().snapshot().radio.audio_error;
         assert!(
             said.as_deref()

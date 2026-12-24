@@ -539,6 +539,12 @@ impl Gate {
         }
     }
 
+    /// The rate starts afresh: for contacts kept while no log was open
+    /// ([`crate::held_contacts`]), which came over minutes or hours and are read back at once.
+    pub(crate) fn rested(&mut self) {
+        self.limit = RateLimit::new(Instant::now());
+    }
+
     /// Say `line` once while `key` keeps being refused; again only after it has been quiet for
     /// [`REARM`] ([`Self::rearm`]).
     fn once(&mut self, key: String, note: &Note, line: String, now: Instant) {

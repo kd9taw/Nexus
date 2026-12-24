@@ -262,6 +262,7 @@ import { slotOverDroppedLane } from './features/slotOverDropped'
 import { pttRefusedLane } from './features/pttRefused'
 import { pcMicLane } from './features/pcMic'
 import { voiceDroppedLane } from './features/voiceDropped'
+import { logSaveLane, logSaveNotice, logWaitsLane } from './features/logSave'
 import { atuFailedLane } from './features/atuFailed'
 import { clockRepairHoldLane } from './features/clockRepairHold'
 import { useAprsIsStatus, useCallbookLogins, useConnectionNotices } from './features/connectionNotices'
@@ -999,6 +1000,15 @@ function App() {
     )
   }, [snap?.radio.txPowerZero])
 
+  // Changes the log has not taken, for as long as one waits: the notice below can be closed, and an
+  // operator who then closes Nexus believing them saved would lose them.
+  useEffect(() => {
+    setStatus('logSave', logSaveLane(snap?.logSaveTrouble))
+  }, [snap?.logSaveTrouble])
+  useEffect(() => {
+    setStatus('logWaits', logWaitsLane(snap?.logWaits))
+  }, [snap?.logWaits])
+
   // A per-QSO recording that could not be written. The contact IS logged — only the audio failed —
   // so this is a warning in the lane rather than an error on the log action, and it names the full
   // path because "it did not save" without saying where is exactly the report that prompted it.
@@ -1185,9 +1195,11 @@ function App() {
     if (!problem || logStoreNoticeShown.current) return
     logStoreNoticeShown.current = true
     pushToast(
-      problem.networkFolder
-        ? t('shell.logStore.network')
-        : t('shell.logStore.failed', { reason: problem.reason }),
+      problem.notKept
+        ? t('shell.logStore.notKept', { reason: problem.reason })
+        : problem.networkFolder
+          ? t('shell.logStore.network')
+          : t('shell.logStore.failed', { reason: problem.reason }),
       'error',
       0,
     )
@@ -1230,7 +1242,7 @@ function App() {
     const shown = logSaveToasts.current
     if (trouble) {
       if (trouble.retrying > 0 && shown.retrying === undefined) {
-        shown.retrying = pushToast(t('shell.logSave.retrying', { reason: trouble.reason }), 'error', 0)
+        shown.retrying = pushToast(logSaveNotice(trouble), 'error', 0)
       }
       if (trouble.held > 0 && shown.held === undefined) {
         shown.held = pushToast(t('shell.logSave.held', { reason: trouble.reason }), 'error', 0)

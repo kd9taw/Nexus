@@ -2553,12 +2553,19 @@ live in one folder. By default that is `%APPDATA%\tempo` on Windows and
   the two buttons below.
 - **Use this folder** — point Nexus at a folder that *already* holds a log. This
   is the second computer in a shack picking up the log the first one keeps in a
-  shared folder. Nexus refuses a folder with no `log.adi` when your current folder
-  has one, rather than opening an empty logbook.
+  shared folder. Nexus refuses a folder with no log with contacts in it when your
+  current one has contacts, rather than opening an empty logbook.
 - **Copy my log and data there** — copy the logbook, the data tables and the
   Winlink mailbox across, check every copied file against the original, and use
   the new folder from then on. **Nothing is moved or deleted**: your old folder is
-  left exactly as it was, so a bad copy costs you nothing.
+  left exactly as it was, so a bad copy costs you nothing. A folder that already has a log
+  with contacts is refused, and nothing is written in it, because the copy would replace that
+  log. The same goes for a log Nexus cannot read, one another Nexus has open, and an empty
+  log whose deleted contacts or backup copies are still there. A log with nothing in it at
+  all is simply replaced. If the copy is cut off, by a power cut for one, the file
+  `copy-not-finished.txt` stays in the new folder, and Nexus will not use or replace the log
+  there, which may be only a part of yours. Your own log is still in the old folder: copy
+  again, to an empty folder.
 - **Use the default folder** — forget the choice and go back to the default.
 
 The folder belongs to the station, not to one window: the main window and the windows of your
@@ -2569,6 +2576,72 @@ either.
 
 A change takes effect the next time Nexus starts, and never half-way through a
 session — the logbook is opened once at launch.
+
+Contacts you log between **Copy my log and data there** and the restart are added to the log in
+the new folder at the next start, each once.
+
+**To bring two logs together** — say you started a new log while the drive with your old one
+was away — do not copy one over the other. Pick the old folder and press **Use the log that is
+there** (or **Use this folder**), start Nexus again, then in the Logbook press **Import ▸ Import
+ADIF** and pick `log.adi` from the other folder. Contacts that are in both are skipped.
+
+**If you copied over an older log with Nexus 1.26.3 or earlier**, that version replaced it without
+a word. The old contacts are most likely still in the folder you copied to, in its `backups`
+folder: look for `log-<date>-<time>-shrink.adi`, dated about when you next closed Nexus. Nexus
+keeps a limited number of backups, so save a copy of that file somewhere else first, then bring
+it in with **Import ADIF**.
+
+**If the folder is not there when Nexus starts** — a drive that is not connected, a network
+folder that comes late, a folder that was renamed — or your log is no longer in it, Nexus opens
+no log and asks. It asks as well when the log there is another one, with none of the contacts
+Nexus last saw in that folder, and when it is an older copy of your log or a part of it, without
+contacts or changes Nexus knows it had. The title says which it is. A log you shorten, empty or
+restore in Nexus itself is never asked about.
+
+- **Try again** — after you connect the drive or the network folder. It only looks again: Nexus
+  starts if all of your log is there, and never opens one that is not known to be complete.
+- **Open this log** — when there is a log in the folder and it is another one, is not complete, or
+  may lack your last contacts: use it as it is from now on. Contacts may be missing from it. Nexus
+  does not ask about it again.
+- **Choose another folder…** — the folder your log is in now.
+- **Start a new log…** — an empty log, in the folder the question names. It asks once more first.
+
+**If a network folder drops while Nexus runs**, Nexus writes nothing in its place and names the
+folder it cannot reach. **LOG FOLDER AWAY** then stays on every screen until every change is in
+your log: in the top bar, beside **Stop TX** on the operating screens, and at the top of the
+Logbook. In the Logbook, or when you hover over it, it says how many new contacts wait. They are kept on this computer, in the
+folder `log-waiting` beside your settings, and go into your log, each once, when the folder is back
+or at the next start with your log open. (**LOG NOT SAVED** in the same place means that a change
+could not be saved for another reason, which it names.) An edit or a deletion you make to an older contact meanwhile is only
+in memory: leave Nexus open until the folder is back. If you close Nexus before that, it waits a
+minute and then asks: **Keep trying**, or quit without those changes.
+
+Those contacts go into the log they were made for and into no other. If you choose another folder
+or start a new log meanwhile, even in the same folder, they stay on this computer, and **CONTACTS
+WAIT FOR ANOTHER LOG** in the top bar and in the Logbook says how many there are and for which
+folder. They go in when Nexus opens that log again. A contact that reached the log another way
+meanwhile, such as from another computer, is not added a second time: Nexus keeps its copy in
+`log-waiting`, in a file ending in `.in-the-log`, and says on the screen where it is.
+
+**If nobody is there**, Nexus looks at that folder again every few seconds. As soon as your own log
+is back in it with its contacts, Nexus opens it and starts by itself, with transmit off as after
+any start. While it runs, Nexus notes on this computer how far your log goes, a few seconds after
+each change (up to five minutes for a big log in a network folder). It starts by itself only when
+the files have stopped changing and the log goes at least that far, so a drive that comes and
+goes, a folder still being synced or an older copy of your log does not start it. It never starts
+by itself with another folder, another log or a new one.
+
+Where Nexus cannot be sure, it waits for you: when it was cut off (a crash, a power cut) after a
+change it had not noted yet, or when it has not opened a log in that folder before, as on the
+first start after an update. The question then does not say that Nexus starts by itself. Once
+your log is back it says that your last contacts may be missing; **Open this log** opens it as it is.
+
+Until you answer or your log is back, nothing is opened or changed, and Nexus does not transmit
+while the question is open. Contacts other programs send it meanwhile are kept, and go into your log once it is open. Any it
+cannot log are kept in `contacts-not-logged.jsonl` beside your settings, and a notice names the
+file. A first install is never asked. In a window started with a profile of its own you can only try
+again, or open your own log as it is; choose another folder or another log in the main Nexus window. While `NEXUS_DATA_DIR` names the folder, change that
+variable to use another one.
 
 ⚠️ **Keep the folder on a drive inside the computer.** Nexus keeps your logbook in
 a database, and a database on a network drive can be damaged by the way file

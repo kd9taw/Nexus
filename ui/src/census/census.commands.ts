@@ -319,6 +319,11 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   problemReportSave: 'outward', // writes the report file to Downloads; the only report call that writes
   openLanStationsWindow: 'outward',
   openPanelWindow: 'outward',
+  logFolderOpenThere: 'outward', // starts Nexus with the log in the standard folder
+  logFolderPick: 'outward', // opens the computer's own folder chooser
+  logFolderStartNew: 'outward', // starts Nexus with a new log
+  logFolderTryAgain: 'outward', // starts Nexus where the log is back
+  logFolderUse: 'outward', // makes a folder the log's, and starts Nexus
   openQrzPage: 'outward',
   openQslLabels: 'outward',
   osNotify: 'outward',
@@ -594,6 +599,7 @@ export const COMMAND_CLASS: Readonly<Record<string, CommandClass>> = {
   getCtyStatus: 'read',
   getCustomAwards: 'read',
   getDataFolder: 'read',
+  logFolderQuestion: 'read',
   getLogCopy: 'read',
   getUseGraphicsCard: 'read',
   sharedLogNotTaken: 'read',

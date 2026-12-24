@@ -790,6 +790,8 @@ const MIGRATED = [
   'components/PanelsMenu.tsx',
   'components/ThemeSwitcher.tsx',
   'features/skins.ts',
+  // The question at the start when the log's folder is gone — born migrated. Nothing transmits behind it.
+  'components/LogFolderAsk.tsx',
   // The decode highlighting list — born migrated.
   'components/SettingsHighlights.tsx',
   'components/PalettePicker.tsx',
@@ -972,6 +974,8 @@ const MIGRATED = [
   // …and of a slot over the station ended when its audio stopped reaching the radio — migrated
   // from birth.
   'features/slotAudioLost.ts',
+  // …and of a change the log has not taken yet — migrated from birth.
+  'features/logSave.ts',
   // …and of an FT8/FT4 over the station dropped because the radio keyed it after its period had
   // ended — migrated from birth. How late passes through as data.
   'features/slotOverDropped.ts',

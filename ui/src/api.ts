@@ -3656,6 +3656,51 @@ export async function saveTextToDownloads(filename: string, text: string): Promi
   return invoke<string>('save_text_to_downloads', { filename, text })
 }
 
+/** The question a start asks when the log's folder is gone (mirror of Rust log_folder::Question). */
+export interface LogFolderQuestion {
+  why: 'missing' | 'noLog' | 'emptied' | 'another' | 'notWhole' | 'notSure' | 'unreadable' | 'lost'
+  /** The folder the log was in; null when that can no longer be read. */
+  folder: string | null
+  /** The system's words for a folder it could not look at (English, from the system). */
+  detail: string | null
+  /** Why this window may not choose another folder, or null. */
+  locked: 'profile' | 'env' | null
+  /** Where a new log would be started; null when the operator picks the folder. */
+  newLogIn: string | null
+  /** The standard folder, when it has a log of its own. */
+  logInStandard: string | null
+  /** How many contacts from other programs wait for a log. */
+  kept: number
+  /** Nexus looks again by itself, and starts when the station's own log is back. */
+  watching: boolean
+}
+
+/** What choosing a folder came to (mirror of Rust log_folder::Chose). */
+export type LogFolderChose = { did: 'taken' } | { did: 'noLog' | 'hasLog'; folder: string }
+
+/** These six are answered by the question's own app alone, never by a running station. */
+export async function logFolderQuestion(): Promise<LogFolderQuestion> {
+  return invoke<LogFolderQuestion>('log_folder_question')
+}
+/** Null when the log is there and Nexus starts; else the question as it now stands. */
+export async function logFolderTryAgain(): Promise<LogFolderQuestion | null> {
+  return invoke<LogFolderQuestion | null>('log_folder_try_again')
+}
+/** The computer's own folder chooser; null when it is closed without one. */
+export async function logFolderPick(): Promise<string | null> {
+  return invoke<string | null>('log_folder_pick')
+}
+export async function logFolderUse(folder: string, newLog: boolean): Promise<LogFolderChose> {
+  return invoke<LogFolderChose>('log_folder_use', { folder, newLog })
+}
+/** Open the log that is there, though it is not the one last opened there. Nexus then starts. */
+export async function logFolderOpenThere(): Promise<void> {
+  await invoke('log_folder_open_there')
+}
+export async function logFolderStartNew(): Promise<LogFolderChose> {
+  return invoke<LogFolderChose>('log_folder_start_new')
+}
+
 /** Show a file saved by saveTextToDownloads in the file manager. False when it is no longer in
  *  Downloads (moved, renamed or deleted); rejects when no file manager or folder could be opened. */
 export async function revealInDownloads(filename: string): Promise<boolean> {

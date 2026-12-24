@@ -9599,10 +9599,13 @@ impl Settings {
     /// and named on the screen), then defaults apply. When it cannot be moved, it stays where
     /// it is and [`Self::save`] refuses to write over it for the rest of the run.
     pub fn load(path: &Path) -> Self {
-        let now = std::time::SystemTime::now()
+        Self::load_at(path, Self::now_unix())
+    }
+
+    fn now_unix() -> i64 {
+        std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_secs() as i64);
-        Self::load_at(path, now)
+            .map_or(0, |d| d.as_secs() as i64)
     }
 
     /// The defaults for a settings file that is present but could not be used: the station is not a
@@ -9616,8 +9619,21 @@ impl Settings {
         }
     }
 
+    /// [`Self::load`] for a look at the settings by a start that opens nothing: a file that cannot
+    /// be read is left where it is, for the start that uses it to keep aside and say so.
+    pub fn look(path: &Path) -> Self {
+        Self::load_or(path, Self::now_unix(), &|_| {})
+    }
+
     /// [`Self::load`] with the clock given: `now_unix` dates a file kept aside.
     pub(crate) fn load_at(path: &Path, now_unix: i64) -> Self {
+        Self::load_or(path, now_unix, &|why| {
+            tempo_core::keep_aside::keep_aside("settings", path, now_unix, why);
+        })
+    }
+
+    /// The settings in `path`; `unreadable` is told why, when the file is there and cannot be read.
+    fn load_or(path: &Path, now_unix: i64, unreadable: &dyn Fn(&str)) -> Self {
         // The RETIRED `satDoppler` opt-in, read from the raw file before serde
         // discards it as an unknown key. It is dead as a switch (the downlink
         // no longer asks), but it is the one signal that separates a pre-0.26
@@ -9650,7 +9666,7 @@ impl Settings {
             // of the defaults can't clobber it. A held lock can make the rename fail
             // too: then the file stays where it is, and save() refuses to write over it.
             Err(e) => {
-                tempo_core::keep_aside::keep_aside("settings", path, now_unix, &e.to_string());
+                unreadable(&e.to_string());
                 Settings::not_a_new_install()
             }
             // A file a newer build wrote parses once its unknown choices are forgotten
@@ -9748,7 +9764,7 @@ impl Settings {
                 Err(e) => {
                     // Corrupt file: keep the evidence (defaults are still the right fallback,
                     // and when the rename fails save() refuses to write over the file).
-                    tempo_core::keep_aside::keep_aside("settings", path, now_unix, &e.to_string());
+                    unreadable(&e.to_string());
                     Settings::not_a_new_install()
                 }
             },
