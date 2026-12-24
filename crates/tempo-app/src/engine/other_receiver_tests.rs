@@ -195,6 +195,23 @@ fn a_new_split_is_not_refused_for_the_one_the_radio_left() {
     assert!(e.tx_allowed(), "what was read before the write is dropped");
 }
 
+/// …with SUB selected as well: the split writes the very dial that is shown. Asking is judged on the
+/// split's own frequency; keying waits until the radio shows it.
+#[test]
+fn a_new_split_on_sub_is_not_refused_for_the_dial_it_replaces() {
+    let mut e = station("phone", 14.200, "USB");
+    on_sub(&mut e, Some(14.250), false);
+    assert!(!e.tx_allowed(), "scene: SUB is shown outside");
+    assert_eq!(e.request_operator_split(Some(14.260)), Ok(()));
+    assert_eq!(e.take_split_request(), Some(Some(14.260)));
+    e.rig_split_applied(14_260_000);
+    assert!(!e.tx_allowed(), "the dial shown has not followed yet");
+    assert!(
+        e.request_operator_split(Some(14.200)).is_err(),
+        "control: a split outside is refused"
+    );
+}
+
 /// A split off Nexus wrote is newer than a "split on" read before it.
 #[test]
 fn a_split_nexus_ended_leaves_main_judged_on_sub() {

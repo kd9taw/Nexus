@@ -2652,6 +2652,7 @@ struct ProposedSplit<'a> {
         Option<u64>,
         Option<u64>,
         Option<OtherReceiver>,
+        bool,
     ),
 }
 
@@ -2668,6 +2669,8 @@ impl<'a> ProposedSplit<'a> {
             // …and what was read of the split it replaces: the way out of a split the radio has
             // left, or whose dial was turned there, is another press of SPLIT.
             engine.other_receiver.take(),
+            // …and the Sub's dial as shown while it is selected: this split writes over it.
+            std::mem::take(&mut engine.sub_selected),
         );
         engine.tx_split_confirmed_hz = Some(tx_hz);
         engine.tx_split_confirmed_rx = rx;
@@ -2692,6 +2695,7 @@ impl Drop for ProposedSplit<'_> {
             e.sat_uplink_acked_hz,
             e.split_tx_on_vfo_a_hz,
             e.other_receiver,
+            e.sub_selected,
         ) = self.held;
     }
 }
