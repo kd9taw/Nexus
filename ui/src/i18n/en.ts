@@ -2226,6 +2226,8 @@ export const EN = {
   'logbook.field.qslCard.label': 'Card received',
   'logbook.empty': 'No logged contacts yet.',
   'logbook.emptySearch': 'No contacts match “{{query}}”.',
+  'logbook.emptyFilters': 'No contacts match the filters: {{filters}}.',
+  'logbook.emptySearchFilters': 'No contacts match “{{query}}” with the filters: {{filters}}.',
   // The list before the engine has answered what the log holds: never "No logged contacts yet." until it has.
   'logbook.reading': 'Reading the logbook…',
   // A read of the log that failed, with its Retry. `{{reason}}` is the engine's own wording, untranslated.
@@ -12095,6 +12097,13 @@ export const EN = {
   'settings.dataFolder.copied': 'Copied {{files}} files ({{bytes}} bytes) and checked every one against the original. Nexus uses the new folder the next time it starts.',
   'settings.dataFolder.chosen': 'Saved. Nexus uses the new folder the next time it starts.',
   'settings.dataFolder.failed': 'Could not change the data folder',
+  'settings.dataFolder.there.contacts': 'Nothing was copied. There is a log in that folder already (contacts in it: {{count}}), and a copy would replace it.',
+  'settings.dataFolder.there.both': 'To have both in one log: use the log that is there, start Nexus again, then in the Logbook press Import ADIF and pick log.adi from {{file}}.',
+  'settings.dataFolder.there.use': 'Use the log that is there',
+  'settings.dataFolder.there.unreadable': 'Nothing was copied. There is a log in that folder already, and Nexus cannot read it. Choose an empty folder.',
+  'settings.dataFolder.there.inUse': 'Nothing was copied. Another Nexus has the log in that folder open, or was not closed properly there. If no other Nexus is running there, “{{use}}” opens that log. If one is, choose an empty folder.',
+  'settings.dataFolder.there.cutOff': 'Nothing was copied. An earlier copy into that folder was cut off, and the log in it may be only a part of yours. Do not use it: your own log is still in the folder it was copied from. Choose an empty folder.',
+  'settings.dataFolder.there.remains': 'Nothing was copied. The log in that folder is empty, but contacts deleted from it, or backup copies of it, are still there. Choose an empty folder.',
   'settings.workspace.panes.label': 'Pane sizes',
   'settings.workspace.panes.reset': 'Reset pane sizes',
   'settings.workspace.panes.hint': 'Restore the default left/right pane widths.',
@@ -15593,6 +15602,18 @@ export const EN = {
   'shell.lane.txPowerZero.detail':
     'The radio reports 0% power and transmit is armed — it will key and put nothing on the air. Check the rig\u2019s own power for THIS mode (Yaesu rigs keep a separate level for SSB, DATA, CW and AM), or the RF power slider on the Phone, RTTY, PSK or SSTV screen.',
   'shell.lane.recording.message': 'RECORDING',
+  'shell.lane.logSave.message': 'LOG NOT SAVED',
+  'shell.lane.logSave.brief': 'LOG NOT SAVED: leave Nexus open',
+  'shell.lane.logSave.detail': {
+    one: '{{count}} change is not in your log yet: {{reason}}. Nexus keeps trying. Leave it open until this sign is gone.',
+    other: '{{count}} changes are not in your log yet: {{reason}}. Nexus keeps trying. Leave it open until this sign is gone.',
+  },
+  'shell.lane.logSave.away.message': 'LOG FOLDER AWAY',
+  'shell.lane.logSave.away.brief': 'LOG FOLDER AWAY: leave Nexus open',
+  'shell.lane.logSave.away.waiting': 'New contacts waiting: {{n}}.',
+  'shell.lane.logWaits.message': 'CONTACTS WAIT FOR ANOTHER LOG',
+  'shell.lane.logWaits.detail':
+    'Kept on this computer for a log that is not open: {{list}}. They go into that log when Nexus opens it, and into no other.',
   // Parsec presence mode stopped a transmission while the operator was away; the lane keeps it
   // until they transmit again. `{{what}}` is a list of the `.what.*` entries below.
   'shell.lane.parsecStop.message': 'PARSEC DROPPED — TX STOPPED',
@@ -15816,6 +15837,46 @@ export const EN = {
   // `{{reason}}` is the station's diagnostic wording, passed through untranslated. The Settings
   // paths name the tab and section as this language labels them ("Diagnostic log" is labelled
   // in English in every language today).
+  // The question at the start when the log's folder, or the log in it, is gone (LogFolderAsk).
+  'logFolder.title': 'Nexus cannot find your log',
+  'logFolder.title.another': 'This is another log',
+  'logFolder.title.notWhole': 'Your log is not complete',
+  'logFolder.title.notSure': 'Your last contacts may be missing',
+  'logFolder.missing': 'Your log is kept in this folder, and the folder is not there:',
+  'logFolder.noLog': 'Your log is kept in this folder, and there is no log in it:',
+  'logFolder.emptied': 'The log in this folder is empty. The last time Nexus opened it, it held contacts:',
+  'logFolder.another': 'There is another log in this folder. It has none of the contacts Nexus saw here the last time:',
+  'logFolder.notWhole': 'The log in this folder lacks contacts or changes it had the last time, or cannot be read yet. An older copy looks like this, and so does a folder that is still being copied or synced:',
+  'logFolder.notSure': 'Your log is back in this folder. The last time, Nexus was cut off before it could note how far your log went, so it cannot tell whether your last contacts are in it:',
+  'logFolder.watching': 'Nexus looks again every few seconds. Once your own log is back in this folder with its contacts, Nexus opens it and starts by itself, with transmit off.',
+  'logFolder.tryAgain.notWhole': 'Looks at the folder again. It never opens a log that is not known to be complete.',
+  'logFolder.openThere': 'Open this log',
+  'logFolder.openThere.note': 'The log that is in this folder now, as it is. Contacts may be missing from it. Nexus uses it from now on.',
+  'logFolder.unreadable': 'Nexus cannot read the folder your log is kept in. Reason: {{reason}}.',
+  'logFolder.lost': 'Nexus can no longer read which folder you chose for your log: the file that says so (data-dir.json) is damaged.',
+  'logFolder.hint': 'Is the drive or the network folder connected? Nexus has opened and changed nothing, and it does not transmit while this question is open.',
+  'logFolder.hint.logThere': 'Nexus has opened and changed nothing, and it does not transmit while this question is open.',
+  'logFolder.kept': 'Contacts other programs sent meanwhile: {{count}}. They are kept, and go into your log once it is open.',
+  'logFolder.inStandard': 'There is a log in the standard folder too: {{folder}}',
+  'logFolder.tryAgain': 'Try again',
+  'logFolder.tryAgain.note': 'Once the drive or the network folder is connected.',
+  'logFolder.stillGone': 'Nexus looked again, and the log is still not there.',
+  'logFolder.stillNotSure': 'Nexus looked again, and still cannot tell that all of your log is there.',
+  'logFolder.choose': 'Choose another folder…',
+  'logFolder.choose.note': 'The folder your log is in now. Nexus uses it from now on.',
+  'logFolder.startNew': 'Start a new log…',
+  'logFolder.startNew.note': 'An empty log in {{folder}}. Your earlier contacts are not in it.',
+  'logFolder.startNew.notePick': 'An empty log in a folder you choose. Your earlier contacts are not in it.',
+  'logFolder.askNew': 'Start a new, empty log in this folder?',
+  'logFolder.startThere': 'Start a new log there',
+  'logFolder.back': 'Back',
+  'logFolder.noLogThere': 'There is no log in this folder:',
+  'logFolder.hasLog': 'There is a log in this folder already: {{folder}}. To open it, use “Choose another folder”. For a new log, pick an empty folder.',
+  'logFolder.byVariable': 'NEXUS_DATA_DIR names this folder. To use another one, change that variable and start Nexus again.',
+  'logFolder.inMainWindow': 'This window runs a profile of its own. Choose the folder in the main Nexus window, then try again here.',
+  'logFolder.starting': 'Nexus is starting…',
+  'logFolder.failed': 'That did not work: {{reason}}',
+  'shell.logStore.notKept': 'Nexus cannot keep your log in its folder. Reason: {{reason}}. Contacts you log now are in memory only, and are lost when Nexus closes. Make the folder available, then start Nexus again.',
   'shell.logStore.network':
     'Nexus did not open the logbook database because your data folder is on a network drive, where a database can be damaged by the way file locking works across a network. Nothing is lost: this session keeps your log in log.adi, as before. To use the database, move the data folder to a drive inside this computer in Settings ▸ App ▸ Data & log folder.',
   'shell.logStore.failed':
@@ -15867,6 +15928,8 @@ export const EN = {
     'Nexus could not read your settings, so it kept that file, untouched, at {{path}}, and started from the default settings. Nothing was deleted.',
   'shell.keptFile.other':
     'Nexus could not read one of its files, so it kept that file, untouched, at {{path}}, and started a new one. Nothing was deleted.',
+  'shell.keptFile.contactsNotLogged': 'Nexus could not log everything other programs sent while no log was open. What it could not log is kept, untouched, at {{path}}. Check your log for a contact that is missing.',
+  'shell.keptFile.contactsInLog': 'Some contacts that waited for your log were in it already, logged another way, so Nexus did not add them again. They are kept, untouched, at {{path}}. Check your log if you think one is missing.',
   'shell.keptFile.keptInPlace':
     'Nexus could not read {{path}} and could not move it aside, so it has left the file where it is and will not write over it. Nothing was deleted. Move or repair the file, then restart Nexus.',
   'shell.intake.logged': "Logged {{call}} from {{program}}",
@@ -15914,6 +15977,8 @@ export const EN = {
   // every change is saved again. `{{reason}}` is the station's diagnostic wording, untranslated.
   'shell.logSave.retrying':
     'Nexus could not save a change to the logbook: {{reason}}. It keeps the change in memory and sends it again until the logbook takes it. Nothing is lost while Nexus stays open.',
+  'shell.logSave.away':
+    'Nexus cannot reach your log in {{folder}}: the folder is away, or has another log in it. New contacts wait safely on this computer and go into your log when it is back. Edits and deletions are not safe yet: leave Nexus open until then.',
   'shell.logSave.held':
     'The logbook refused a change for good: {{reason}}. Nexus keeps it in memory for this session, and asks about it when you quit. The diagnostic log has the details.',
   'shell.logSave.saved': 'The logbook is saved again: every change it had refused is on disk now.',

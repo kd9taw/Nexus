@@ -16382,6 +16382,16 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   font-size: calc(11px * var(--text-scale));
   color: var(--text-faint);
 }
+.log-unsaved {
+  color: var(--alert-warning);
+  font-size: calc(12px * var(--text-scale));
+  font-weight: 700;
+  /* A folder can be long: cut, and whole on hover. */
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .export-btn {
   border: 1px solid var(--border);
   background: var(--bg-elev-2);
@@ -37706,4 +37716,70 @@ td.aw-cc {
   font-size: 0.85em;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+/* The question at the start when the log's folder is gone (components/LogFolderAsk): the window's
+   only content, so it scrolls in itself where the window is small. */
+.log-folder-ask {
+  position: fixed;
+  inset: 0;
+  overflow: auto;
+  display: flex;
+  padding: var(--space-4);
+  background: var(--bg);
+  color: var(--text);
+  font-size: var(--fs-body);
+  line-height: var(--lh-normal);
+}
+.log-folder-ask > * {
+  margin: auto;
+}
+.log-folder-ask-body {
+  width: 100%;
+  max-width: 720px;
+}
+.log-folder-ask h1 {
+  margin: 0 0 var(--space-3);
+  font-size: var(--fs-title);
+}
+.log-folder-ask p {
+  margin: 0 0 var(--space-3);
+  overflow-wrap: anywhere;
+}
+.log-folder-path {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elev-2);
+  font-family: var(--font-mono);
+}
+.log-folder-answers {
+  display: grid;
+  grid-template-columns: minmax(200px, max-content) minmax(0, 1fr);
+  gap: var(--space-3) var(--space-4);
+  align-items: center;
+  margin: var(--space-4) 0;
+}
+.log-folder-answers > span {
+  color: var(--text-dim);
+  overflow-wrap: anywhere;
+}
+.log-folder-pair {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin: var(--space-4) 0;
+}
+.log-folder-ask button {
+  min-height: 36px;
+  padding: var(--space-2) var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elev-2);
+  color: var(--text);
+  font-size: var(--fs-body);
+}
+.log-folder-ask button.primary {
+  border-color: var(--accent);
+  font-weight: 700;
 }

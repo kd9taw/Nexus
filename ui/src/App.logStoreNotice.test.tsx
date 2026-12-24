@@ -163,6 +163,19 @@ describe('the logbook database could not be opened (C9)', () => {
     expect(said, 'the remedy, where it is').toMatch(/Settings ▸ App ▸ Data & log folder/)
   })
 
+  it('⛔ never says nothing is lost when log.adi cannot be kept either', async () => {
+    for (const networkFolder of [false, true]) {
+      state.snap = { ...base, logStoreProblem: { networkFolder, reason: REASON, notKept: true } }
+      await openApp()
+      const said = (await screen.findByText(t('shell.logStore.notKept', { reason: REASON }))).textContent ?? ''
+      expect(said).toContain(REASON)
+      expect(said).not.toMatch(/Nothing is lost/)
+      expect(said).toMatch(/lost when Nexus closes/)
+      for (const n of [...toasts]) act(() => dismissToast(n.id))
+      cleanup()
+    }
+  })
+
   it('says it once a session: more snapshots never repeat it, and dismissed it stays gone', async () => {
     const problem = { networkFolder: false, reason: REASON }
     state.snap = { ...base, logStoreProblem: problem }

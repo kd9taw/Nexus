@@ -33,6 +33,7 @@ import type {
   RoutingRule,
   Settings,
   DataFolderInfo,
+  DataFolderLogThere,
 } from '../types'
 import {
   clearIcomLanPassword,
@@ -965,6 +966,8 @@ export function SettingsPanel({
   const [dataFolder, setDataFolderInfo] = useState<DataFolderInfo | null>(null)
   const [dataFolderPath, setDataFolderPath] = useState('')
   const [dataFolderNote, setDataFolderNote] = useState<string | null>(null)
+  // The log a copy would have replaced, and the folder it is in: said until another is typed.
+  const [inTheWay, setInTheWay] = useState<{ folder: string; log: DataFolderLogThere } | null>(null)
   useEffect(() => {
     let live = true
     getDataFolder()
@@ -3464,6 +3467,8 @@ export function SettingsPanel({
               motion={motion}
               dataFolder={dataFolder}
               dataFolderNote={dataFolderNote}
+              inTheWay={inTheWay}
+              setInTheWay={setInTheWay}
               appearanceNow={appearanceNow}
               backupFileRef={backupFileRef}
               onRestoreBackup={onRestoreBackup}

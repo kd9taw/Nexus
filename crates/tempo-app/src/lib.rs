@@ -31,6 +31,7 @@ pub mod fd_scoreboard;
 pub mod fdbridge;
 pub mod fdevent;
 pub mod freedv;
+pub mod held_contacts;
 pub mod keyboard;
 pub mod log_intake;
 pub mod logcopy;
@@ -1095,6 +1096,7 @@ impl AppState {
             club_link: None,
             // Filled by the engine from its last decodes; empty at the AppState layer.
             recent_decodes: Vec::new(),
+            earlier_decodes: Vec::new(),
             late_decodes: None,
             highlights: Vec::new(),
             clear_tick: 0,
@@ -1125,6 +1127,8 @@ impl AppState {
             log_store_problem: None,
             // Filled by the engine while the database has refused a change; None here.
             log_save_trouble: None,
+            // Filled by the engine while contacts wait for a log that is not open; none here.
+            log_waits: Vec::new(),
             // Filled by the engine from the files this run kept rather than save over; none here.
             kept_files: Vec::new(),
             // Filled by the engine while Parsec presence mode is on; None here.
