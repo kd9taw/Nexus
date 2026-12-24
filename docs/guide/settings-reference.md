@@ -23,7 +23,7 @@ what is still waiting. A few settings say "takes effect on restart".
 | A switch, a choice from a list, a tick | At once. **Undo** in the bottom bar puts the last one back. |
 | A box you type in | When you press Enter or leave the box, never letter by letter. |
 | A slider | When you let it go. |
-| The radio's connection and its sound devices, the rotator and the amplifier's port; a service's login; the addresses of other programs; your mailing address; what you share with the Open Spotting Network | When you press **Apply** for that group; a service's login also when you press **Set** beside its password. Until then nothing is sent anywhere, and Nexus keeps using the old values. |
+| The radio's connection and its sound devices, the rotator and the amplifier's port; a service's login; the addresses of other programs; your mailing address; what you share with the Open Spotting Network | When you press **Apply** for that group; a service's login also when you press **Set** beside its password. Until then nothing is sent anywhere, and Nexus keeps using the old values. The Open Spotting Network's switches wait only to be turned **on**: turned off, each stops at once, without **Apply**. |
 | License Class, Max power by mode, the SWR limit, the Tune timeout and the two transmit watchdogs | When you press the **Save** that appears under the box you changed, and in no other way. |
 
 **A connection that is set up is one line**, such as "Icom IC-7300 · Serial · COM7 ·
@@ -2671,8 +2671,9 @@ that looks stations up. It used to be called **Services**, and before that **Log
 Connectors**.
 Credentials live in the **OS keychain**, never on disk; a saved password or key isn't shown again after you click **Set**,
 and **Forget** removes it. **Set** also saves the user name, email or address waiting beside it
-(QRZ, HamQTH, LoTW, eQSL, ClubLog, Cloudlog / Wavelog), so the two are always kept together. If
-that box is empty, or Nexus cannot take what is in it, it says so and stores nothing.
+(QRZ, HamQTH, LoTW, eQSL, ClubLog, Cloudlog / Wavelog), so the two are kept together. If
+that box is empty, if Nexus cannot take what is in it, or if it changed after you pressed **Set**, Nexus says so and
+does not say the password is saved.
 
 Each logbook service is **one line**: its
 name, a light and its state in words. Press the line to open its settings. Green
@@ -3150,6 +3151,9 @@ where the box started ticked, that yes still counts: both stay on until you turn
 or sent while a contest is running, or until Nexus has your callsign and a four-character locator,
 and only FT8 and FT4 calls are recorded.
 
+Turning any of these switches off, or pressing **Stop using the band figures**, takes effect at once. Turning one on
+waits for **Apply**.
+
 - **Share how my calls end** — about once a minute Nexus asks the server for scores, sending your
   callsign, four-character locator, band and mode and the callsigns you are decoding with how
   strongly each is heard, and the server keeps its own copy of each reply for eight days, then only
@@ -3171,7 +3175,7 @@ and only FT8 and FT4 calls are recorded.
 - **Share what my radio decodes** — needs **Share how my calls end**, and goes on with it when you
   first say yes, on the welcome screen or by turning a switch on here while both were off; if you
   already shared how your calls end before this version, Nexus asks you once, on a page of its own,
-  and sends none of it until you tick that box and continue; if you turn this off here and press **Apply**, that
+  and sends none of it until you tick that box and continue; if you turn this off here, that
   is your answer, and the page is not shown. While this and **Share how my calls
   end** are on, about once a minute Nexus sends the FT8 and FT4 messages it decoded itself, period
   by period, with your callsign without prefix or suffix, your four-character locator, the band and

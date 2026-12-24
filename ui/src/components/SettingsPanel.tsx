@@ -31,6 +31,7 @@ import type {
   RouteMode,
   RadioSwitchPolicy,
   ExperienceLevel,
+  OsnSettings,
   RoutingRule,
   Settings,
   DataFolderInfo,
@@ -203,7 +204,7 @@ import { APPLY_GROUPS, ICOM_LAN_LOGIN, LIVE, LOGIN_NAMES, SAFETY, groupOf, SOUND
 import { useSaving, type SaveAnswer, type Saved } from '../settings/useSaving'
 import { noteWaiting } from '../settings/waitingNote'
 import { SaveBar, SettingsSaving, SettledLine, Waits, useOpenGroups, waitingName, type SavingView } from './SettingsSaving'
-import { changedSince, mergeKeyEdits, mergeListEdit, patchRadio, patchSettings } from '../settings/patch'
+import { changedSince, inSettingsQueue, mergeKeyEdits, mergeListEdit, osnOn, type OsnSwitch, osnTurnedOff, patchRadio, patchSettings, switchOsnOff, withOsnOff } from '../settings/patch'
 import type { FitRule, Scale, ScaleMode } from '../useScale'
 import { SCALE_STEPS, fitScale, scaleCeiling } from '../useScale'
 import type { Density } from '../useDensity'
@@ -778,6 +779,13 @@ function splitRadioFields(changes: Partial<Settings>): { radio: Partial<RadioPro
 /** What an Undo's own save ends with where the station has been given another value since the Undo was asked. */
 const SET_ELSEWHERE = 'set elsewhere since'
 const STATION_FIELDS: readonly string[] = ['mycall', 'mygrid', 'opState', 'stationPowerW']
+/** One press under way: the settings it sends as they were typed, or the password or key, and its end. */
+interface Pressed {
+  values: Map<string, string | undefined>
+  secret: string | null
+  done: Promise<unknown>
+}
+
 /** These settings as the station `s` holds them, a radio's own from that radio (nothing where it is gone). */
 function heldBy(s: Settings, keys: readonly string[], radio: number | null): Record<string, unknown> {
   const own = radio === null || radio === s.activeRadio ? s : s.radios?.find((r) => r.id === radio)
@@ -878,6 +886,7 @@ export function SettingsPanel({
       return
     }
     await withErrorToast(async () => {
+      await saving.settle()
       const text = await f.text()
       const snap = await importSettingsBundle(text)
       if (!snap) return
@@ -919,6 +928,7 @@ export function SettingsPanel({
     ) {
       return
     }
+    await saving.settle()
     const snap = await withErrorToast(
       () => resetSettings(),
       t('settings.backup.reset.failed'),
@@ -984,6 +994,11 @@ export function SettingsPanel({
   const [form, setForm] = useState<Settings | null>(null)
   // The form this instant: `setForm`'s value before it is drawn, for a save that follows another at once.
   const formRef = useRef<Settings | null>(null)
+  // What was pressed and is not answered yet (`answering`), and whether the page has gone meanwhile.
+  const pressedRef = useRef(new Set<Pressed>())
+  const goneRef = useRef(false)
+  // The last SET pressed on each login: the next one on it waits for its answer.
+  const loginTurns = useRef(new Map<LoginGroup, Promise<unknown>>())
   // What the operator gave up when asked, as it was typed then (`agree`).
   const agreedRef = useRef(new Map<string, string>())
   formRef.current = form
@@ -995,6 +1010,12 @@ export function SettingsPanel({
   const [osnHeardChoice, setOsnHeardChoice] = useState<boolean | null>(null)
   // The same for the band figures ("Use" / "Stop using the band figures"), cleared in the same places.
   const [osnFiguresChoice, setOsnFiguresChoice] = useState<boolean | null>(null)
+  // The network's table as it was saved before a switch was turned off on this page, which acts at once (`osnOff`): what
+  // a switch turned on again gives back, waiting for Apply. A yes to the figures or the decodes that was not given
+  // before the switch went off is not given by turning it on again. Ends with an Apply of the network, and with the form.
+  const osnStoodRef = useRef<OsnSettings | undefined>(undefined)
+  // The switches being turned off at this moment.
+  const osnGoingRef = useRef<OsnSwitch[]>([])
   // The RTTY Low tone box's text while it is being edited (null = show the form's value): lets the
   // operator clear it to type a new number while only a valid tone ever reaches the form.
   const [lowToneText, setLowToneText] = useState<string | null>(null)
@@ -1735,7 +1756,7 @@ export function SettingsPanel({
   const icomLanRadioId = editingRadioId ?? form?.activeRadio
   const onIcomLan = form?.rigConn === 'icomlan'
   useEffect(() => {
-    if (icomLanPw) sayNotSent([t('settings.rigControl.icomLan.password.label')])
+    if (icomLanPw && ![...pressedRef.current].some((p) => p.secret === icomLanPw)) sayNotSent([t('settings.rigControl.icomLan.password.label')])
     setIcomLanPw('')
     if (!onIcomLan || icomLanRadioId == null) {
       setIcomLanPwSaved(null)
@@ -2780,6 +2801,53 @@ export function SettingsPanel({
     const changes = changedSince(savedRef.current, payload)
     return editingRadioId != null && editingRadioId !== payload.activeRadio ? splitRadioFields(changes).rest : changes
   }
+  // ⛔ THE NETWORK'S SWITCHES ACT AT ONCE WHEN TURNED OFF, whatever else waits, is being saved, or is refused: what they
+  // send stops now, not at an Apply that may never come. Turned on, they wait for it. Where the station does not take it,
+  // that is said, and it waits for Apply like the rest.
+  const osnOff = (next: OsnSettings, off: OsnSwitch[]) => {
+    const pressed = off.find((k) => osnOn(formRef.current?.osn, k)) ?? off[0]
+    const either = next.takePart || next.showScores
+    const stood = osnStoodRef.current ?? savedRef.current?.osn
+    // Stopped by its own switch, the figures or the decodes are not given back by another one.
+    osnStoodRef.current = stood && either ? withOsnOff(stood, off) : stood
+    const name = {
+      takePart: t('osn.settings.takePart.label'),
+      showScores: t('osn.settings.showScores.label'),
+      sendHeard: t('osn.settings.heard.label'),
+      figures: t('osn.settings.figures.stop'),
+      notices: t('osn.settings.notices.label'),
+    }[pressed]
+    osnGoingRef.current = [...osnGoingRef.current, ...off]
+    void saving.beside(async () => {
+      try {
+        const read = await switchOsnOff(off)
+        if (read && off.some((k) => osnOn(read.osn, k))) {
+          pushToast(t('settings.stationOnly.kept'), 'info')
+          adoptSaved({ osn: read.osn })
+          return
+        }
+        // A no, saved, answers the page that asks (as in `saveForm`). One to a switch that was only waiting to go on is
+        // not saved yet.
+        if (read && either && off.includes('sendHeard')) markOsnHeardSeen()
+        if (read && either && off.includes('figures')) markOsnFiguresSeen()
+        if (read) {
+          onSaved?.()
+          pushToast(pressed === 'figures' ? t('settings.saving.saved', { name }) : t('settings.saving.savedAs', { name, value: t('settings.saving.off') }), 'success')
+        }
+        // ⛔ The page's saved copy moves only once the save under way has ended: that one was made up from the copy as it
+        // is, and a switch on in it would read as turned on since. An Apply takes what it carried as saved: this is later.
+        await saving.answered()
+        const was = savedRef.current?.osn
+        if (savedRef.current && was) savedRef.current = { ...savedRef.current, osn: withOsnOff(was, off) }
+        setSavedTick((n) => n + 1)
+      } catch (err) {
+        const why = typeof err === 'string' ? err : err instanceof Error ? err.message : ''
+        pushToast(`${t('settings.saving.refused', { names: name })} ${why}`.trim(), 'error', 12000)
+      } finally {
+        osnGoingRef.current = osnGoingRef.current.slice(off.length)
+      }
+    })
+  }
   const saveForm = async (
     payload: NonNullable<typeof form>,
     forced: Partial<Settings> = {},
@@ -2975,7 +3043,8 @@ export function SettingsPanel({
     try {
       // ⛔ What waits in another group, and a transmit safety value not saved yet, stay where they are.
       errorRef.current = ''
-      if ((await saving.alone(() => saveOnly(waitingIn('radio')))) !== 'saved') {
+      if ((await answering(waitingIn('radio'), null, () => saving.alone(() => saveOnly(waitingIn('radio'))))) !== 'saved') {
+        if (goneRef.current) sayRefused(waitingIn('radio'))
         setCatResult({ ok: false, detail: errorRef.current || t('settings.cat.test.failed') })
         return
       }
@@ -3076,11 +3145,16 @@ export function SettingsPanel({
     // the profile predates keeps its current value — the raw replay this
     // replaces silently removed the per-mode power ceilings from any profile
     // saved before those fields existed.
-    const merged = mergeProfile(await getSettings(), p.settings)
+    // Read and written as one: what another save on this page changes meanwhile (a network switch turned off) is
+    // neither missed by the read nor written back.
+    const merged = await inSettingsQueue(async () => {
+      const next = mergeProfile(await getSettings(), p.settings)
+      await setSettings(next)
+      return next
+    })
     // A profile is a whole-station config, so the form no longer describes whichever radio was
     // being edited — drop back to the active radio (the MACHINE's, never the profile's).
     loadPage(merged)
-    await setSettings(merged)
     onSaved?.()
     pushToast(t('settings.profiles.loaded', { name: p.name }), 'success')
   }
@@ -3092,17 +3166,16 @@ export function SettingsPanel({
   }
 
   const onSetIcomLanPassword = async () => {
-    if (!icomLanPw || icomLanRadioId == null) return
-    const rest = await withErrorToast(async () => {
-      const left = await saveNames('radio')
-      await setIcomLanPassword(icomLanRadioId, icomLanPw)
-      return left
-    }, t('settings.rigControl.icomLan.password.saveFailed'))
-    if (rest) {
-      setIcomLanPw('')
-      setIcomLanPwSaved(true)
+    const [typed, id] = [icomLanPw, icomLanRadioId]
+    if (!typed || id == null) return
+    const ok = await withErrorToast(
+      () => setLogin('radio', typed, () => setIcomLanPassword(id, typed)).then(() => true),
+      t('settings.rigControl.icomLan.password.saveFailed'),
+    )
+    if (ok) {
+      setIcomLanPw((now) => (now === typed ? '' : now))
+      if (pickedRef.current === id) setIcomLanPwSaved(true)
       pushToast(t('settings.rigControl.icomLan.password.setDone'), 'success')
-      if (rest.length > 0) pushToast(t('settings.rigControl.icomLan.password.restWaits', { names: rest.map(nameWaiting).join(', ') }), 'info', 12000)
     }
   }
 
@@ -3323,8 +3396,9 @@ export function SettingsPanel({
   }
   // Typed on the page and not at the station. The radio in use has its Drive and RX gain as the slider moves.
   const unsentKeys = () => saving.unsent().filter((k) => editingOtherRadio || !LIVE.includes(k as keyof Settings))
-  // A password or key typed beside its Set button and not Set, by its box's name.
-  const typedSecrets = () =>
+  // A password or key typed beside its Set button and not Set, by its box's name. One that is being Set as this is
+  // asked is left out with `notSent`.
+  const typedSecrets = (notSent = false) =>
     [
       [lotwPw, t('settings.confirmations.lotw.password.label')],
       [eqslPw, t('settings.confirmations.eqsl.password.label')],
@@ -3337,7 +3411,26 @@ export function SettingsPanel({
       [rbToken, t('settings.confirmations.repeaterbook.token.label')],
       [cloudlogKey, `Cloudlog / Wavelog ${t('settings.confirmations.cloudlog.apiKey.label')}`],
       [icomLanPw, t('settings.rigControl.icomLan.password.label')],
-    ].flatMap(([typed, name]) => (typed.trim() ? [name] : []))
+    ].flatMap(([typed, name]) => (typed.trim() && !(notSent && [...pressedRef.current].some((p) => p.secret === typed)) ? [name] : []))
+  // PRESSED AND NOT ANSWERED YET: an Apply, a SET, a network switch turned off. Leaving the page meanwhile does not call
+  // it unsent: its own answer says what became of it, on whatever screen is up then. What was typed since is unsent.
+  const answering = <R,>(keys: readonly string[], secret: string | null, job: () => Promise<R>): Promise<R> => {
+    const now = formRef.current as unknown as Record<string, unknown> | null
+    const mine: Pressed = { values: new Map(keys.map((k) => [k, JSON.stringify(now?.[k])])), secret, done: Promise.resolve() }
+    pressedRef.current.add(mine)
+    const p = job()
+    mine.done = p.then(() => {}, () => {}).then(() => void pressedRef.current.delete(mine))
+    return p
+  }
+  // All that differs in the network's table is switches being turned off at this moment.
+  const osnOnlyOff = (): boolean => {
+    const [now, was, off] = [formRef.current?.osn, savedRef.current?.osn, osnGoingRef.current]
+    return now !== undefined && was !== undefined && off.length > 0 && Object.keys(mergeKeyEdits(withOsnOff(was, off), now, {} as OsnSettings)).length === 0
+  }
+  const isAnswering = (key: string): boolean => {
+    const now = JSON.stringify((formRef.current as unknown as Record<string, unknown> | null)?.[key])
+    return [...pressedRef.current].some((p) => p.values.get(key) === now)
+  }
   const sayNotSent = (names: string[]) => {
     if (names.length > 0) pushToast(t('settings.saving.notSent', { names: names.join(', ') }), 'info', 12000)
   }
@@ -3373,6 +3466,7 @@ export function SettingsPanel({
     driveLeftRef.current = null
     setOsnHeardChoice(null)
     setOsnFiguresChoice(null)
+    osnStoodRef.current = undefined
     setEditingRadioId(radio)
   }
   // The operator was asked and gave up what waits now: it is not named again as it goes, and nothing typed later is meant.
@@ -3388,35 +3482,88 @@ export function SettingsPanel({
   }
 
   // One group's Apply, or a transmit safety value's Save: these settings, once nothing else is being saved.
-  const applyKeys = async (keys: string[]): Promise<SaveAnswer> => saving.alone(() => saveOnly(keys)).catch(() => 'held' as const)
-  // SET beside a password, before the password is stored: the name in the box above it goes with it (#754). What waits in
-  // that login's own group is saved first, and nothing else that waits. Throws, in words for the page, where the name is
-  // missing or refused: the caller then stores nothing and says nothing is saved. Answers what still waits.
+  const applyKeys = async (keys: string[]): Promise<SaveAnswer> => {
+    const answer = await answering(keys, null, () => saving.alone(() => saveOnly(keys)).catch(() => 'held' as const))
+    // The page that would have shown why has gone.
+    if (answer === 'held' && goneRef.current) sayRefused(keys)
+    return answer
+  }
+  // SET beside a password, for every service whose login is a name and a secret (#754): the name waiting in that login's
+  // own group is saved first, and nothing else that waits; then `ask`, where there is a question; then `store`, the
+  // secret. Throws, in words for the page, where nothing more may be stored: the caller then says nothing is saved.
+  // ⛔ WHAT STOOD IN THE BOXES AS SET WAS PRESSED IS WHAT COUNTS. The save waits its turn and the keychain can be slow:
+  // the boxes are compared as the turn comes, and the station's own names just before the secret is stored and after it.
+  // Another radio or profile on the page, a name typed on, another window: never a secret under a name nobody pressed
+  // SET for, and never "saved" then.
+  // ⛔ An Icom network login is never saved from here: an address saved on a connected radio connects it again, and a new
+  // password beside an old address is sent there. While its address, user or port waits, nothing is stored.
   // ⛔ Called before anything is awaited: a press through a stream is known only while it is handled, and what follows
   // the wait could not be refused by it any more. Where the password itself will be refused, no name is saved either.
-  const saveNames = async (group: LoginGroup): Promise<string[]> => {
+  // One SET at a time on a login: with a slow keychain an earlier password could otherwise be stored after a later one.
+  const setLogin = <A,>(
+    group: LoginGroup,
+    secret: string,
+    store: (asked: A | undefined) => Promise<unknown>,
+    ask?: () => Promise<A | undefined>,
+  ): Promise<void> => {
+    const before = loginTurns.current.get(group)
+    const p = answering(group === 'radio' ? [] : waitingIn(group), secret, () => setLoginNow(group, before, store, ask))
+    loginTurns.current.set(group, p.catch(() => undefined))
+    return p
+  }
+  const setLoginNow = async <A,>(
+    group: LoginGroup,
+    before: Promise<unknown> | undefined,
+    store: (asked: A | undefined) => Promise<unknown>,
+    ask?: () => Promise<A | undefined>,
+  ): Promise<void> => {
     if (drivesAnotherStation()) throw new Error(t('client.refused.shackOnly'))
     if (isStreamInput() || watched) throw new Error(t('remote.lan.keysLockedWhileStreamed'))
-    const now = formRef.current as unknown as Record<string, unknown>
-    const missing = LOGIN_NAMES[group].filter((k) => !String(now[k] ?? '').trim())
-    if (missing.length > 0) {
-      const names = missing.map(nameWaiting).join(', ')
-      throw new Error(t('settings.confirmations.credential.nameFirst', { names }))
+    const names: readonly string[] = LOGIN_NAMES[group]
+    const boxes = group === 'radio' ? ICOM_LAN_LOGIN : Object.keys(APPLY_GROUPS[group].keys)
+    const onPage = () => {
+      const now = formRef.current as unknown as Record<string, unknown>
+      return Object.fromEntries(boxes.map((k) => [k, String(now[k] ?? '').trim()]))
     }
-    let keys = waitingIn(group)
+    const pressed = onPage()
+    const radio = group === 'radio' ? (pickedRef.current ?? null) : null
+    const named = (keys: readonly string[]) => keys.map(nameWaiting).join(', ')
+    const missing = names.filter((k) => !pressed[k])
+    if (missing.length > 0) throw new Error(t('settings.confirmations.credential.nameFirst', { names: named(missing) }))
     if (group === 'radio') {
       const bad = checkRigForm(formRef.current!, serialPorts, portlessRigModels, portInfos, audioInfos, icomLanPwSaved).find((c) => c.level === 'error')
       if (bad) throw new Error(bad.message)
-      keys = keys.filter((k) => ICOM_LAN_LOGIN.includes(k))
-      // ⛔ SET never connects a radio. One the station already has on this connection connects again as soon as its
-      // address, port or user changes, so there they stay for Apply.
-      if (savedRef.current?.rigConn === 'icomlan') return keys
     }
-    if (keys.length === 0) return []
-    const names = keys.map(nameWaiting).join(', ')
-    if ((await applyKeys(keys)) !== 'saved') throw new Error(`${t('settings.saving.refused', { names })} ${errorRef.current}`.trim())
-    pushToast(t('settings.saving.saved', { name: names }), 'success')
-    return []
+    const changedSince = (keys: readonly string[]) => new Error(t('settings.confirmations.credential.changedSince', { names: named(keys) }))
+    const stillNamed = async () => {
+      const live = await getSettings()
+      const asSet = group === 'radio' ? boxes : names
+      const holds = heldBy(live, [...asSet, `${group}Upload`], radio)
+      const moved = asSet.filter((k) => String(holds[k] ?? '').trim() !== pressed[k])
+      if (moved.length === 0) return
+      // The box shows the station's name, unless something else is being typed there: SET pressed again is for that one.
+      const open = saving.changed()
+      if (radio === null || radio === pickedRef.current) {
+        adoptSaved(Object.fromEntries(Object.entries(holds).filter(([k, v]) => v !== undefined && !open.includes(k))) as Partial<Settings>)
+      }
+      throw changedSince(moved)
+    }
+    await before
+    await saving.alone(async () => {
+      const now = onPage()
+      const moved = boxes.filter((k) => now[k] !== pressed[k])
+      if (moved.length > 0 || (radio !== null && radio !== pickedRef.current)) throw changedSince(moved.length > 0 ? moved : names)
+      const keys = waitingIn(group).filter((k) => boxes.includes(k))
+      if (keys.length === 0) return
+      if (group === 'radio') throw new Error(t('settings.rigControl.icomLan.password.applyFirst', { names: named(keys) }))
+      const saved = named(keys)
+      if ((await saveOnly(keys)) !== 'saved') throw new Error(`${t('settings.saving.refused', { names: saved })} ${errorRef.current}`.trim())
+      pushToast(t('settings.saving.saved', { name: saved }), 'success')
+    })
+    const asked = await ask?.()
+    await stillNamed()
+    await store(asked)
+    await stillNamed()
   }
   // A sound card on its own has nothing to ask the radio, and only the radio in use can be asked.
   const asksRadio = (keys: string[]): boolean =>
@@ -3504,6 +3651,7 @@ export function SettingsPanel({
         const now = saved as unknown as Record<string, unknown>
         savedRef.current = { ...savedRef.current, ...Object.fromEntries(Object.keys(sent).map((k) => [k, now[k]])) }
       }
+      if ('osn' in sent) osnStoodRef.current = undefined
       setStatus('saved')
       onSaved?.()
     } catch (err) {
@@ -3555,24 +3703,30 @@ export function SettingsPanel({
   const leaveRef = useRef(() => {})
   leaveRef.current = () => {
     const open = unsentKeys()
-    const kept = [...waitingKeys(), ...saving.refused()]
-    sayLost(open.filter((k) => kept.includes(k)), typedSecrets())
-    // A box still open is being saved now (`useSaving`): in the note until the station has answered.
-    noteWaiting(namesOf(open.filter((k) => !kept.includes(k))), noteId)
+    const kept = [...waitingKeys(), ...saving.refused()].filter((k) => !isAnswering(k) && !(k === 'osn' && osnOnlyOff()))
+    const lost = typedSecrets(true)
+    sayLost(open.filter((k) => kept.includes(k)), lost)
+    // A box still open is being saved now (`useSaving`), and what was pressed is on its way: in the note until the
+    // station has answered.
+    noteWaiting([...namesOf(open.filter((k) => !kept.includes(k))), ...typedSecrets().filter((n) => !lost.includes(n))], noteId)
   }
   const sayRefusedRef = useRef(sayRefused)
   sayRefusedRef.current = sayRefused
   const savingRef = useRef(saving)
   savingRef.current = saving
-  useEffect(() => () => {
-    // Settings closed with something waiting or refused: it is not sent, and that is said. A box still open is being
-    // saved now: what comes back refused is said when it does.
-    const said = savingRef.current.refused()
-    leaveRef.current()
-    void savingRef.current.settle().then(() => {
-      sayRefusedRef.current(savingRef.current.refused().filter((k) => !said.includes(k)))
-      noteWaiting([], noteId)
-    })
+  useEffect(() => {
+    goneRef.current = false
+    return () => {
+      // Settings closed with something waiting or refused: it is not sent, and that is said. A box still open is being
+      // saved now: what comes back refused is said when it does.
+      const said = savingRef.current.refused()
+      goneRef.current = true
+      leaveRef.current()
+      void Promise.all([savingRef.current.settle(), ...[...pressedRef.current].map((p) => p.done)]).then(() => {
+        sayRefusedRef.current(savingRef.current.refused().filter((k) => !said.includes(k)))
+        noteWaiting([], noteId)
+      })
+    }
   }, [])
   // ⛔ A wheel over a number box or a list that has the keyboard changes it in some browsers: here it scrolls the page.
   const wheelGuard = useCallback((el: HTMLFormElement | null) => {
@@ -4014,9 +4168,13 @@ export function SettingsPanel({
               locked={locked('osn')}
               setAtStation={setAtStation('osn')}
               value={form.osn}
-              saved={savedRef.current?.osn}
+              saved={osnStoodRef.current ?? savedRef.current?.osn}
               heardChoice={osnHeardChoice}
               onHeardChoice={setOsnHeardChoice}
+              onTurn={(osn) => {
+                const off = osnTurnedOff(osn, form.osn, savedRef.current?.osn)
+                if (off.length > 0) osnOff(osn, off)
+              }}
               onFiguresChoice={setOsnFiguresChoice}
               onChange={(osn) => {
                 markDirty()
@@ -7294,7 +7452,7 @@ export function SettingsPanel({
               setQrzPw={setQrzPw}
               hamqthPw={hamqthPw}
               setHamqthPw={setHamqthPw}
-              saveNames={saveNames}
+              setLogin={setLogin}
               refreshCall={refreshCall}
               setRefreshingCall={setRefreshingCall}
               setRefreshCall={setRefreshCall}
@@ -7866,7 +8024,8 @@ export function SettingsPanel({
               setLotwPw={setLotwPw}
               setLotwSyncing={setLotwSyncing}
               saveLogin={saveLogin}
-              saveNames={saveNames}
+              setLogin={setLogin}
+              answering={answering}
               withActiveRadioConfig={withActiveRadioConfig}
               onSaved={onSaved}
               eqslPw={eqslPw}

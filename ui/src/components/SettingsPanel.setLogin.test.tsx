@@ -132,10 +132,10 @@ function openOn(held: Partial<Settings> = {}, target?: string) {
     profile: 'full',
     setProfile: vi.fn(),
   } as unknown as FeaturesApi
-  return render(
+  const page = (radio: number) => (
     <SettingsPanel
       target={target}
-      activeRadioId={0}
+      activeRadioId={radio}
       scale={1 as never}
       scaleMode={'auto' as never}
       scaleCap={1 as never}
@@ -145,8 +145,10 @@ function openOn(held: Partial<Settings> = {}, target?: string) {
       onDensityChange={() => {}}
       onResetLayout={() => {}}
       features={features}
-    />,
+    />
   )
+  const r = render(page(0))
+  return { ...r, showRadio: (radio: number) => r.rerender(page(radio)) }
 }
 
 
@@ -340,52 +342,79 @@ describe('SET on the Icom network radio', () => {
     await turns()
     return r
   }
-  const radioNow = (id: number) => (station.radios as Record<string, unknown>[]).find((x) => x.id === id)!
   const pick = async () => {
     fireEvent.change(conn(), { target: { value: 'icomlan' } })
     await turns()
   }
 
-  it('keeps the address and the user name, and connects to nothing', async () => {
-    const r = await open(IC7760)
+  const first = (...keys: string[]) => t('settings.rigControl.icomLan.password.applyFirst', { names: keys.map((k) => t(`${l}${k}.label` as never)).join(', ') })
+  const nothingStored = () => {
+    expect(api.get('setIcomLanPassword')).not.toHaveBeenCalled()
+    expect(api.get('setSettings')).not.toHaveBeenCalled()
+    expect(api.get('updateRadioProfile')).not.toHaveBeenCalled()
+    expect(api.get('testCat')).not.toHaveBeenCalled()
+    expect(good()).toEqual([])
+    expect(secret().value, 'the password stays in its box').toBe(SECRET)
+  }
+  it('with the address and the user applied, keeps the password and connects to nothing', async () => {
+    await open(ON_LAN)
+    await pressSet(secret())
+    expect(api.get('setIcomLanPassword').mock.calls).toEqual([[0, SECRET]])
+    expect(api.get('setSettings')).not.toHaveBeenCalled()
+    expect(api.get('testCat')).not.toHaveBeenCalled()
+    expect(good()).toEqual([t('settings.rigControl.icomLan.password.setDone')])
+    secretOnlyIn('setIcomLanPassword')
+  })
+  it.each([
+    ['connected that way', ON_LAN, 0],
+    ['not connected that way yet', IC7760, 0],
+  ])('on a radio %s, with its address and user waiting for Apply, stores nothing and says what comes first', async (_what, radio) => {
+    await open(radio)
     await pick()
     type(boxOf(`${l}host.label`), '192.0.2.20')
     type(boxOf(`${l}user.label`), 'net-user')
     await pressSet(secret())
-    expect([station.icomLanHost, station.icomLanUser]).toEqual(['192.0.2.20', 'net-user'])
-    expect(station.rigConn, 'the connection waits for its own Apply').toBe('serial')
-    expect(api.get('testCat')).not.toHaveBeenCalled()
-    expect(api.get('setIcomLanPassword').mock.calls).toEqual([[0, SECRET]])
-    expect(bar()).toContain(t('settings.rigControl.conn.label'))
-    r.unmount()
-    await turns()
-    expect([station.icomLanHost, station.icomLanUser, station.rigConn]).toEqual(['192.0.2.20', 'net-user', 'serial'])
-    secretOnlyIn('setIcomLanPassword')
+    nothingStored()
+    expect(said().join()).toContain(first('host', 'user'))
+    expect(bar()).toContain(t(`${l}host.label` as never))
   })
-  it('keeps them on the radio that is picked, not on the one in use', async () => {
-    await open(FTDX10, { ...IC7760, id: 1, name: 'Shack 7760', rigctldPort: 4534, rotctldPort: 4535 })
+  it('the same for the port alone', async () => {
+    await open(ON_LAN)
+    type(boxOf(`${l}port.label`), '50011')
+    await pressSet(secret())
+    nothingStored()
+    expect(said().join()).toContain(first('port'))
+  })
+  it('Apply under way and the address corrected: the corrected one still waits for its own Apply', async () => {
+    await open(IC7760)
+    await pick()
+    type(boxOf(`${l}host.label`), '192.0.2.20')
+    type(boxOf(`${l}user.label`), 'net-user')
+    const go = hold('setSettings')
+    apply()
+    await turns()
+    type(boxOf(`${l}host.label`), '192.0.2.99')
+    await pressSet(secret())
+    await go()
+    expect([station.rigConn, station.icomLanHost]).toEqual(['icomlan', '192.0.2.20'])
+    expect(api.get('setIcomLanPassword')).not.toHaveBeenCalled()
+    expect(said().join()).toContain(first('host'))
+  })
+  it('keeps it for the radio that is picked, not the one in use', async () => {
+    await open(FTDX10, { ...ON_LAN, id: 1, name: 'Shack 7760', rigctldPort: 4534, rotctldPort: 4535 })
     fireEvent.click([...document.querySelectorAll('button')].find((b) => b.textContent === 'Edit')!)
     await turns()
     openSettled()
-    await pick()
-    type(boxOf(`${l}host.label`), '192.0.2.20')
-    type(boxOf(`${l}user.label`), 'net-user')
     await pressSet(secret())
-    expect(radioNow(1)).toMatchObject({ icomLanHost: '192.0.2.20', icomLanUser: 'net-user', rigConn: 'serial' })
-    expect(station.icomLanHost ?? '').toBe('')
-    expect(api.get('setSettings')).not.toHaveBeenCalled()
     expect(api.get('setIcomLanPassword').mock.calls).toEqual([[1, SECRET]])
-  })
-  it('on a radio already connected that way, leaves a changed name to Apply and says so', async () => {
-    await open(ON_LAN)
-    type(boxOf(`${l}user.label`), 'new-user')
-    await pressSet(secret())
-    expect(station.icomLanUser, 'saving it would connect the radio again').toBe('old-user')
     expect(api.get('setSettings')).not.toHaveBeenCalled()
-    expect(api.get('testCat')).not.toHaveBeenCalled()
-    expect(api.get('setIcomLanPassword').mock.calls).toEqual([[0, SECRET]])
-    expect(said()).toContain(t('settings.rigControl.icomLan.password.restWaits', { names: t(`${l}user.label` as never) }))
-    expect(bar()).toContain(t(`${l}user.label` as never))
+  })
+  it('the address changed in another window: nothing is stored', async () => {
+    await open(ON_LAN)
+    station = { ...station, icomLanHost: '192.0.2.77' }
+    await pressSet(secret())
+    nothingStored()
+    expect(said().join()).toContain('192.0.2.77' === boxOf(`${l}host.label`).value ? t(`${l}host.label` as never) : 'the box must show the station address')
   })
   it.each([
     ['no address', '', 'net-user', () => t('settings.confirmations.credential.nameFirst', { names: t(`${l}host.label` as never) })],
@@ -403,15 +432,210 @@ describe('SET on the Icom network radio', () => {
     expect(said().join()).toContain(words())
     expect(good()).toEqual([])
   })
-  it('a radio whose serial port is not chosen yet still gets its network login', async () => {
-    // With the port-free models known, a serial radio without a port cannot be applied: not what SET is asked.
-    api.get('getPortlessRigModels').mockResolvedValue([2])
-    await open({ ...IC7760, serialPort: '' })
-    await pick()
-    type(boxOf(`${l}host.label`), '192.0.2.20')
-    type(boxOf(`${l}user.label`), 'net-user')
-    await pressSet(secret())
-    expect([station.icomLanHost, station.icomLanUser, station.rigConn]).toEqual(['192.0.2.20', 'net-user', 'serial'])
-    expect(api.get('setIcomLanPassword')).toHaveBeenCalled()
+})
+
+/** The next answers of `cmd` wait for `go`; what it does, it does then. */
+const hold = (cmd: string) => {
+  const real = api.get(cmd).getMockImplementation() as (...a: unknown[]) => unknown
+  const waiting: (() => void)[] = []
+  let open = false
+  api.get(cmd).mockImplementation(async (...a: unknown[]) => {
+    if (!open) await new Promise<void>((r) => waiting.push(r))
+    return real?.(...a) ?? null
+  })
+  return async () => {
+    open = true
+    waiting.splice(0).forEach((r) => r())
+    await turns()
+  }
+}
+const apply = () => fireEvent.click([...document.querySelectorAll<HTMLButtonElement>('.settings-savebar button')].find((b) => /^Apply/.test(b.textContent ?? ''))!)
+const changedSince = (key: string) => t('settings.confirmations.credential.changedSince', { names: t(key as never) })
+
+describe('what was in the login boxes as SET was pressed is what counts', () => {
+  const EQSL = `${c}eqsl.username.label`
+  const pw = () => document.querySelector<HTMLInputElement>(`input[placeholder="${t(`${c}eqsl.password.placeholder`)}"]`)!
+  const ON = t('settings.connections.eqsl.password.saved')
+  /** The name the station held at each call of the keychain's command. */
+  const keptUnder: unknown[] = []
+  const open = async () => {
+    keptUnder.length = 0
+    const r = openOn({ eqslUsername: 'before', hamqthUsername: '', eqslUpload: false } as never)
+    await turns()
+    await openTab('uploads')
+    await turns()
+    openSettled()
+    await turns()
+    api.get('setEqslPassword').mockImplementation(async () => { keptUnder.push(station.eqslUsername); return null })
+    return r
+  }
+  /** Another login's Apply is under way: its save waits for `go`. */
+  const busy = async () => {
+    const go = hold('setSettings')
+    type(boxOf(`${c}hamqth.username.label`), 'someone')
+    apply()
+    await turns()
+    expect(api.get('setSettings'), 'CONTROL: a save is under way').toHaveBeenCalledTimes(1)
+    return go
+  }
+  const nothingKept = () => {
+    expect(keptUnder).toEqual([])
+    expect(good()).not.toContain(ON)
+    expect(station.eqslUpload).toBe(false)
+    expect(station.eqslUsername).toBe('before')
+    expect(said().join()).toContain(changedSince(EQSL))
+    expect(pw().value, 'the password stays in its box').toBe(SECRET)
+  }
+
+  it.each([['emptied', ''], ['typed again part way', 'oth']])('the name %s while another save is under way: nothing is kept, and it says why', async (_what, now) => {
+    await open()
+    const go = await busy()
+    type(boxOf(EQSL), 'right')
+    await pressSet(pw())
+    fireEvent.change(boxOf(EQSL), { target: { value: now } })
+    await go()
+    nothingKept()
+  })
+  it('the radio switched as SET waits: never the old name', async () => {
+    const r = await open()
+    const go = await busy()
+    type(boxOf(EQSL), 'right')
+    await pressSet(pw())
+    // The switch reads the page again as soon as nothing is being saved.
+    fireEvent.change(boxOf(EQSL), { target: { value: 'before' } })
+    station = { ...station, activeRadio: 1, ...IC7300 }
+    r.showRadio(1)
+    await go()
+    nothingKept()
+  })
+  it('the name changed in another window: nothing is kept, and the box shows the name the station has', async () => {
+    await open()
+    station = { ...station, eqslUsername: 'other-window' }
+    await pressSet(pw())
+    expect(keptUnder).toEqual([])
+    expect(good()).toEqual([])
+    expect(said().join()).toContain(changedSince(EQSL))
+    expect(boxOf(EQSL).value).toBe('other-window')
+    await pressSet(pw())
+    expect(keptUnder, 'pressed again, with that name on screen').toEqual(['other-window'])
+  })
+  it('the name changed elsewhere while the question about old contacts is open: nothing is kept', async () => {
+    await open()
+    const go = hold('uploadBacklog')
+    type(boxOf(EQSL), 'right')
+    await pressSet(pw())
+    expect(station.eqslUsername, 'CONTROL: the name is saved').toBe('right')
+    station = { ...station, eqslUsername: 'other-window' }
+    await go()
+    expect(keptUnder).toEqual([])
+    expect(good()).not.toContain(ON)
+  })
+  it('the name changed elsewhere while the keychain is slow: never said to be saved or on', async () => {
+    await open()
+    const go = hold('setEqslPassword')
+    type(boxOf(EQSL), 'right')
+    await pressSet(pw())
+    station = { ...station, eqslUsername: 'other-window' }
+    await go()
+    expect(good()).not.toContain(ON)
+    expect(said().join()).toContain(changedSince(EQSL))
+  })
+  it('a second SET on the same login waits for the first: the later password is the one kept', async () => {
+    await open()
+    const go = hold('setEqslPassword')
+    type(boxOf(EQSL), 'first')
+    await pressSet(pw())
+    type(boxOf(EQSL), 'second')
+    type(pw(), 'FAKE-SECOND')
+    fireEvent.click([...pw().closest('.settings-input-row')!.querySelectorAll('button')][0])
+    await turns()
+    expect(api.get('setEqslPassword').mock.calls.map((a) => a[0]), 'the first is not answered yet').toEqual([SECRET])
+    expect(station.eqslUsername).toBe('first')
+    await go()
+    expect(api.get('setEqslPassword').mock.calls.map((a) => a[0])).toEqual([SECRET, 'FAKE-SECOND'])
+    expect(keptUnder).toEqual(['first', 'second'])
+  })
+  it('another password typed while the keychain is slow stays in its box', async () => {
+    await open()
+    const go = hold('setEqslPassword')
+    await pressSet(pw())
+    type(pw(), 'FAKE-SECOND')
+    await go()
+    expect(good()).toContain(ON)
+    expect(pw().value).toBe('FAKE-SECOND')
+  })
+})
+
+describe('SET pressed, and Settings left before the answer', () => {
+  const EQSL = `${c}eqsl.username.label`
+  const pw = () => document.querySelector<HTMLInputElement>(`input[placeholder="${t(`${c}eqsl.password.placeholder`)}"]`)!
+  const lost = () => said().filter((m) => m.startsWith('Not sent'))
+  const note = () => localStorage.getItem('nexus.settings.waiting') ?? ''
+  const open = async () => {
+    const r = openOn({ eqslUsername: '' } as never)
+    await turns()
+    await openTab('uploads')
+    await turns()
+    openSettled()
+    await turns()
+    type(boxOf(EQSL), 'right')
+    return r
+  }
+  it.each(['setSettings', 'setEqslPassword'])('%s still under way: only what really happened is said', async (cmd) => {
+    const r = await open()
+    const go = hold(cmd)
+    await pressSet(pw())
+    r.unmount()
+    await turns()
+    expect(lost()).toEqual([])
+    expect(note(), 'a Nexus that closes now still says it at its next start').toContain(t(`${c}eqsl.password.label`))
+    await go()
+    expect(station.eqslUsername).toBe('right')
+    expect(good()).toContain(t('settings.connections.eqsl.password.saved'))
+    expect(lost()).toEqual([])
+    expect(note()).toBe('')
+  })
+  it('refused after that: the reason is said, once, and never "saved"', async () => {
+    const r = await open()
+    api.get('setEqslPassword').mockRejectedValue('the keychain is locked')
+    const go = hold('setEqslPassword')
+    await pressSet(pw())
+    r.unmount()
+    await go()
+    expect(said().filter((m) => m.includes('the keychain is locked'))).toHaveLength(1)
+    expect(good()).not.toContain(t('settings.connections.eqsl.password.saved'))
+    expect(lost()).toEqual([])
+  })
+  it('something else typed and not Set is still named', async () => {
+    const r = await open()
+    const go = hold('setEqslPassword')
+    await pressSet(pw())
+    type(document.querySelector<HTMLInputElement>(`input[placeholder="${t(`${c}lotw.password.placeholder`)}"]`)!, 'FAKE-OTHER')
+    r.unmount()
+    await turns()
+    expect(lost()).toHaveLength(1)
+    expect(lost()[0]).toContain(t(`${c}lotw.password.label`))
+    expect(lost()[0]).not.toContain(t(`${c}eqsl.password.label`))
+    await go()
+  })
+  it('an Apply under way is not called unsent either', async () => {
+    const r = await open()
+    const go = hold('setSettings')
+    apply()
+    await turns()
+    r.unmount()
+    await go()
+    expect(station.eqslUsername).toBe('right')
+    expect(lost()).toEqual([])
+  })
+  it('an Apply refused after that says so', async () => {
+    const r = await open()
+    api.get('setSettings').mockRejectedValue('the disk is full')
+    const go = hold('setSettings')
+    apply()
+    await turns()
+    r.unmount()
+    await go()
+    expect(said().filter((m) => m.includes(t(EQSL)) && m.includes('the disk is full'))).toHaveLength(1)
   })
 })

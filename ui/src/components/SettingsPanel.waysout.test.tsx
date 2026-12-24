@@ -5,6 +5,7 @@
 // (`takePage` in SettingsPanel.tsx; for a Nexus that closes, the note in settings/waitingNote.ts).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { cloneElement } from 'react'
+import { t } from '../i18n'
 import { render, screen, cleanup, fireEvent, act, within } from '@testing-library/react'
 import { findPageRow } from './settingsPages.testkit'
 import { SettingsPanel } from './SettingsPanel'
@@ -436,5 +437,193 @@ describe('Nexus itself closes, restarts for an update, or crashes: nothing here 
     await rest()
     expect(station.cqMaxCalls).toBe(9)
     expect(note()).toBe('')
+  })
+})
+
+describe('a station profile saved, and its page left before the answer', () => {
+  const PROFILES = { activeStationProfile: 'home', stationProfiles: [{ id: 'home', name: 'Home', call: 'KD9TAW', grid: 'EN52' }] }
+  const editor = () => screen.getByRole('group', { name: t('settings.stationProfiles.title') })
+  const nameBox = () => within(editor()).getAllByRole('textbox')[0] as HTMLInputElement
+  const typed = async () => {
+    openOn(PROFILES as never)
+    await openTab('station')
+    fireEvent.click(screen.getByRole('button', { name: t('settings.stationProfiles.add') }))
+    type(nameBox(), 'Portable')
+    api.get('saveStationProfile').mockImplementation(async () => ({}))
+  }
+  const save = () => fireEvent.click(within(editor()).getByRole('button', { name: t('settings.stationProfiles.save') }))
+  it('is not called unsent, and stays in the note until it is answered', async () => {
+    await typed()
+    const go = hold('saveStationProfile')
+    save()
+    await openTab('cw')
+    await rest()
+    expect(toasts()).not.toContain('Not sent')
+    expect(note()).toContain(t('settings.stationProfiles.title'))
+    await go()
+    expect(toasts()).not.toContain('Not sent')
+    expect(note()).toBe('')
+  })
+  it('something typed after its Save is named as the editor shuts, once', async () => {
+    await typed()
+    const go = hold('saveStationProfile')
+    save()
+    fireEvent.change(nameBox(), { target: { value: 'Portable 2' } })
+    await go()
+    await openTab('cw')
+    await rest()
+    expect(toasts().match(/Not sent/g)).toHaveLength(1)
+  })
+})
+
+describe('an Open Spotting Network switch turned off', () => {
+  const YES = { takePart: true, showScores: true, consented: true, figures: true, notices: true, watchFields: null, sendHeard: true }
+  type Osn = typeof YES
+  const osn = () => station.osn as Osn
+  const sw = (key: string) => screen.getByRole('switch', { name: t(key as never) })
+  const PART = 'osn.settings.takePart.label'
+  const SCORES = 'osn.settings.showScores.label'
+  const HEARD = 'osn.settings.heard.label'
+  const NOTICES = 'osn.settings.notices.label'
+  const press = (key: string) => fireEvent.click(sw(key))
+  const figures = (which: 'use' | 'stop') => fireEvent.click(screen.getByRole('button', { name: t(`osn.settings.figures.${which}`) }), { detail: 1 })
+  const bar = () => document.querySelector('.settings-savebar')?.textContent ?? ''
+  const open = async (held: Partial<Osn> = {}, more: Partial<Settings> = {}) => {
+    const r = openOn({ osn: { ...YES, ...held }, ...more } as never)
+    await openTab('spots')
+    await rest()
+    return r
+  }
+  const apply = async () => {
+    fireEvent.click([...document.querySelectorAll<HTMLButtonElement>('.settings-savebar button')].find((b) => /^Apply/.test(b.textContent ?? ''))!)
+  }
+
+  it.each([
+    ['takePart', () => press(PART), { takePart: false }],
+    ['showScores', () => press(SCORES), { showScores: false }],
+    ['sendHeard', () => press(HEARD), { sendHeard: false }],
+    ['figures', () => figures('stop'), { figures: false }],
+    ['notices', () => press(NOTICES), { notices: false }],
+  ])('%s: off at the station at once, without Apply, and nothing else changed', async (_key, off, left) => {
+    await open()
+    off()
+    await rest()
+    expect(osn()).toEqual({ ...YES, ...left })
+    expect(bar()).not.toContain('Not applied yet')
+  })
+  it('both, and Settings left in the same moment: off, and nothing is called unsent', async () => {
+    const r = await open()
+    press(PART)
+    press(SCORES)
+    r.unmount()
+    await rest()
+    expect(osn()).toEqual({ ...YES, takePart: false, showScores: false, figures: false, sendHeard: false })
+    expect(toasts()).not.toContain('Not sent')
+    expect(note()).toBe('')
+  })
+  it('turned on again waits for Apply, and gives back only what stood before', async () => {
+    await open({ figures: false, sendHeard: false })
+    press(PART)
+    press(SCORES)
+    await rest()
+    press(SCORES)
+    press(PART)
+    await rest()
+    expect(osn()).toMatchObject({ takePart: false, showScores: false })
+    expect(bar()).toContain('Not applied yet')
+    await apply()
+    await rest()
+    expect(osn()).toEqual({ ...YES, figures: false, sendHeard: false })
+  })
+  it('the band figures stopped are not given back by a switch turned off and on', async () => {
+    await open({ takePart: false, sendHeard: false })
+    figures('stop')
+    press(SCORES)
+    await rest()
+    press(SCORES)
+    await apply()
+    await rest()
+    expect(osn()).toMatchObject({ showScores: true, figures: false })
+  })
+  it('one turned on beside it still waits', async () => {
+    const r = await open({ showScores: false })
+    press(SCORES)
+    press(PART)
+    await rest()
+    expect(osn()).toMatchObject({ takePart: false, showScores: false, figures: false, sendHeard: false })
+    r.unmount()
+    await rest()
+    expect(osn()).toMatchObject({ takePart: false, showScores: false })
+    expect(toasts()).toContain('Not sent')
+  })
+  it('while the Apply that turns it on is under way: off is the last word', async () => {
+    const r = await open({ takePart: false })
+    press(PART)
+    const go = hold('setSettings')
+    await apply()
+    await rest()
+    press(PART)
+    r.unmount()
+    await go()
+    await rest()
+    expect(osn().takePart).toBe(false)
+  })
+  it('while another setting is held by a question: off at once, and the answer does not bring it back', async () => {
+    let answer = (_yes: boolean) => {}
+    vi.mocked(confirmDialog).mockImplementation(() => new Promise((r) => { answer = r }))
+    const contest = { event: 'arrlfd', log: [], myCall: 'KD9TAW' }
+    openOn({ osn: YES, fdActive: true } as never)
+    cleanup()
+    const r = render(cloneElement(panel(0), { fieldDay: contest } as never))
+    await openTab('station')
+    const call = screen.getAllByDisplayValue('KD9TAW')[0] as HTMLInputElement
+    type(call, 'KD9TAX')
+    fireEvent.blur(call)
+    await rest()
+    expect(confirmDialog, 'CONTROL: the question is open').toHaveBeenCalledTimes(1)
+    await openTab('spots')
+    press(PART)
+    await rest()
+    expect(osn().takePart, 'not held by the question').toBe(false)
+    await act(async () => answer(true))
+    await rest()
+    expect(station.mycall).toBe('KD9TAX')
+    expect(osn().takePart).toBe(false)
+    expect(sw(PART).getAttribute('aria-checked')).toBe('false')
+    r.unmount()
+  })
+  it('another window turned one on since: only the one pressed here goes off', async () => {
+    await open({ showScores: false })
+    station = { ...station, osn: { ...osn(), showScores: true } }
+    press(HEARD)
+    await rest()
+    expect(osn()).toEqual({ ...YES, sendHeard: false })
+  })
+  it('refused by the station: said with the reason, and it still waits', async () => {
+    await open()
+    api.get('setSettings').mockRejectedValueOnce('the disk is full')
+    press(PART)
+    await rest()
+    expect(osn().takePart).toBe(true)
+    expect(toasts()).toContain('the disk is full')
+    expect(bar()).toContain('Not applied yet')
+  })
+  it('the station not asked to save what is off already', async () => {
+    await open({ showScores: false })
+    press(SCORES)
+    press(SCORES)
+    await rest()
+    expect(api.get('setSettings')).not.toHaveBeenCalled()
+  })
+  it('with another radio picked on the page', async () => {
+    await open()
+    await openTab('radio')
+    fireEvent.click(screen.getAllByRole('button').filter((b) => /^edit/i.test(b.getAttribute('aria-label') ?? b.textContent ?? '')).pop()!)
+    await rest()
+    await openTab('spots')
+    press(PART)
+    await rest()
+    expect(osn().takePart).toBe(false)
+    expect(api.get('updateRadioProfile')).not.toHaveBeenCalled()
   })
 })

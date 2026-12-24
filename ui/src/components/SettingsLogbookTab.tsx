@@ -38,7 +38,8 @@ interface SettingsLogbookTabProps {
   hamqthPw: string
   setHamqthPw: React.Dispatch<React.SetStateAction<string>>
   /** Saves the name beside a password before SET stores the password; throws where it is missing or refused. */
-  saveNames: (group: LoginGroup) => Promise<string[]>
+  /** SET beside a password: the login's name saved first, then `store` (SettingsPanel). */
+  setLogin: <A>(group: LoginGroup, secret: string, store: (asked: A | undefined) => Promise<unknown>, ask?: () => Promise<A | undefined>) => Promise<void>
   refreshCall: string
   setRefreshingCall: React.Dispatch<React.SetStateAction<boolean>>
   setRefreshCall: React.Dispatch<React.SetStateAction<string>>
@@ -79,7 +80,7 @@ export function SettingsLogbookTab({
   setQrzPw,
   hamqthPw,
   setHamqthPw,
-  saveNames,
+  setLogin,
   refreshCall,
   setRefreshingCall,
   setRefreshCall,
@@ -135,12 +136,11 @@ export function SettingsLogbookTab({
   const onSaveQrzPassword = async () => {
     if (!qrzPw) return
     const ok = await withErrorToast(async () => {
-      await saveNames('qrz')
-      await setQrzPassword(qrzPw)
+      await setLogin('qrz', qrzPw, () => setQrzPassword(qrzPw))
       return true
     }, t('settings.connections.qrz.password.saveFailed'))
     if (ok) {
-      setQrzPw('')
+      setQrzPw((now) => (now === qrzPw ? '' : now))
       pushToast(t('settings.connections.qrz.password.saved'), 'success')
     }
   }
@@ -159,12 +159,11 @@ export function SettingsLogbookTab({
   const onSaveHamqthPassword = async () => {
     if (!hamqthPw) return
     const ok = await withErrorToast(async () => {
-      await saveNames('hamqth')
-      await setHamqthPassword(hamqthPw)
+      await setLogin('hamqth', hamqthPw, () => setHamqthPassword(hamqthPw))
       return true
     }, t('settings.connections.hamqth.password.saveFailed'))
     if (ok) {
-      setHamqthPw('')
+      setHamqthPw((now) => (now === hamqthPw ? '' : now))
       pushToast(t('settings.connections.hamqth.password.saved'), 'success')
     }
   }

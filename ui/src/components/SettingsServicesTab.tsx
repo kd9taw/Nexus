@@ -264,7 +264,10 @@ interface SettingsLogProgramsProps {
   setLotwSyncing: React.Dispatch<React.SetStateAction<boolean>>
   saveLogin: (payload: Settings, group: 'lotw' | 'eqsl') => Promise<AppSnapshot>
   /** Saves the name beside a password before SET stores the password; throws where it is missing or refused. */
-  saveNames: (group: LoginGroup) => Promise<string[]>
+  /** SET beside a password: the login's name saved first, then `store` (SettingsPanel). */
+  setLogin: <A>(group: LoginGroup, secret: string, store: (asked: A | undefined) => Promise<unknown>, ask?: () => Promise<A | undefined>) => Promise<void>
+  /** A key with no name beside it, being Set (SettingsPanel). */
+  answering: <R>(keys: readonly string[], secret: string, job: () => Promise<R>) => Promise<R>
   withActiveRadioConfig: (next: NonNullable<Settings | null>) => Settings
   onSaved: (() => void) | undefined
   eqslPw: string
@@ -318,7 +321,8 @@ export function SettingsLogPrograms({
   setLotwPw,
   setLotwSyncing,
   saveLogin,
-  saveNames,
+  setLogin,
+  answering,
   withActiveRadioConfig,
   onSaved,
   eqslPw,
@@ -399,12 +403,11 @@ export function SettingsLogPrograms({
   const onSaveLotwPassword = async () => {
     if (!lotwPw) return
     const ok = await withErrorToast(async () => {
-      await saveNames('lotw')
-      await setLotwPassword(lotwPw)
+      await setLogin('lotw', lotwPw, () => setLotwPassword(lotwPw))
       return true
     }, t('settings.connections.lotw.password.saveFailed'))
     if (ok) {
-      setLotwPw('')
+      setLotwPw((now) => (now === lotwPw ? '' : now))
       pushToast(t('settings.connections.lotw.password.saved'), 'success')
     }
   }
@@ -521,13 +524,11 @@ export function SettingsLogPrograms({
   const onSaveEqslPassword = async () => {
     if (!eqslPw) return
     const ok = await withErrorToast(async () => {
-      await saveNames('eqsl')
-      const sendOld = await askSendOld('eqsl', 'eQSL')
-      await setEqslPassword(eqslPw, sendOld)
+      await setLogin('eqsl', eqslPw, (sendOld?: boolean) => setEqslPassword(eqslPw, sendOld), () => askSendOld('eqsl', 'eQSL'))
       return true
     }, t('settings.connections.eqsl.password.saveFailed'))
     if (ok) {
-      setEqslPw('')
+      setEqslPw((now) => (now === eqslPw ? '' : now))
       updateBool('eqslUpload', true)
       pushToast(t('settings.connections.eqsl.password.saved'), 'success')
     }
@@ -579,12 +580,11 @@ export function SettingsLogPrograms({
   const onSaveQrzLogbookKey = async () => {
     if (!qrzKey) return
     const ok = await withErrorToast(async () => {
-      const sendOld = await askSendOld('qrz', 'QRZ Logbook')
-      await setQrzLogbookKey(qrzKey, sendOld)
+      await answering([], qrzKey, async () => setQrzLogbookKey(qrzKey, await askSendOld('qrz', 'QRZ Logbook')))
       return true
     }, t('settings.connections.qrz.key.saveFailed'))
     if (ok) {
-      setQrzKey('')
+      setQrzKey((now) => (now === qrzKey ? '' : now))
       updateBool('qrzLogbookUpload', true)
       pushToast(t('settings.connections.qrz.key.saved'), 'success')
     }
@@ -630,13 +630,11 @@ export function SettingsLogPrograms({
   const onSaveClublogPassword = async () => {
     if (!clublogPw) return
     const ok = await withErrorToast(async () => {
-      await saveNames('clublog')
-      const sendOld = await askSendOld('clublog', 'ClubLog')
-      await setClublogPassword(clublogPw, sendOld)
+      await setLogin('clublog', clublogPw, (sendOld?: boolean) => setClublogPassword(clublogPw, sendOld), () => askSendOld('clublog', 'ClubLog'))
       return true
     }, t('settings.connections.clublog.password.saveFailed'))
     if (ok) {
-      setClublogPw('')
+      setClublogPw((now) => (now === clublogPw ? '' : now))
       updateBool('clublogUpload', true)
       pushToast(t('settings.connections.clublog.password.saved'), 'success')
     }
@@ -657,11 +655,11 @@ export function SettingsLogPrograms({
   const onSaveHrdlogCode = async () => {
     if (!hrdlogCode) return
     const ok = await withErrorToast(async () => {
-      await setHrdlogCode(hrdlogCode)
+      await answering([], hrdlogCode, () => setHrdlogCode(hrdlogCode))
       return true
     }, t('settings.connections.hrdlog.code.saveFailed'))
     if (ok) {
-      setHrdlogCodeField('')
+      setHrdlogCodeField((now) => (now === hrdlogCode ? '' : now))
       updateBool('hrdlogUpload', true)
       pushToast(t('settings.connections.hrdlog.code.saved'), 'success')
     }
@@ -685,8 +683,8 @@ export function SettingsLogPrograms({
     // logbook before saving — a bad key fails here with a real message, not on the
     // first QSO.
     await withErrorToast(async () => {
-      await setWrlKey(wrlKey)
-      setWrlKeyField('')
+      await answering([], wrlKey, () => setWrlKey(wrlKey))
+      setWrlKeyField((now) => (now === wrlKey ? '' : now))
       updateBool('wrlUpload', true)
       pushToast(t('settings.confirmations.wrl.key.saved'), 'success')
     }, t('settings.confirmations.wrl.key.saveFailed'))
@@ -714,11 +712,11 @@ export function SettingsLogPrograms({
   const onSaveRbToken = async () => {
     if (!rbToken) return
     const ok = await withErrorToast(async () => {
-      await setRepeaterbookToken(rbToken)
+      await answering([], rbToken, () => setRepeaterbookToken(rbToken))
       return true
     }, t('settings.connections.repeaterbook.token.saveFailed'))
     if (ok) {
-      setRbTokenField('')
+      setRbTokenField((now) => (now === rbToken ? '' : now))
       pushToast(t('settings.connections.repeaterbook.token.saved'), 'success')
     }
   }
@@ -737,12 +735,11 @@ export function SettingsLogPrograms({
   const onSaveCloudlogKey = async () => {
     if (!cloudlogKey) return
     const ok = await withErrorToast(async () => {
-      await saveNames('cloudlog')
-      await setCloudlogKey(cloudlogKey)
+      await setLogin('cloudlog', cloudlogKey, () => setCloudlogKey(cloudlogKey))
       return true
     }, t('settings.connections.cloudlog.key.saveFailed'))
     if (ok) {
-      setCloudlogKeyField('')
+      setCloudlogKeyField((now) => (now === cloudlogKey ? '' : now))
       pushToast(t('settings.connections.cloudlog.key.saved'), 'success')
     }
   }

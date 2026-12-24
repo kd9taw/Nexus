@@ -93,6 +93,8 @@ export function useSaving({ form, formRef, baseline, edited, save, stood }: Args
   const [last, setLast] = useState<Saved | null>(null)
   const wheel = useRef<number | undefined>(undefined)
   const running = useRef<Promise<void> | null>(null)
+  // What was not to wait for the save under way (`beside`), until it is answered.
+  const besides = useRef<Promise<void> | null>(null)
 
   const changed = (): string[] =>
     formRef.current && baseline.current ? Object.keys(changedSince(baseline.current, formRef.current)) : []
@@ -157,16 +159,33 @@ export function useSaving({ form, formRef, baseline, edited, save, stood }: Args
     typing.current = null
     sliding.current = false
     keysDown.current.clear()
-    do await flushRef.current()
-    while (running.current)
+    do {
+      await flushRef.current()
+      await besides.current
+    } while (running.current || besides.current)
+  }
+
+  /** Run `job` now, whatever else is being saved. All that asks for a page with nothing under way waits for it too. */
+  const beside = (job: () => Promise<void>): Promise<void> => {
+    const p = Promise.all([besides.current, job()]).then(() => {}, () => {}).finally(() => {
+      if (besides.current === p) besides.current = null
+    })
+    besides.current = p
+    return p
+  }
+
+  /** The end of the save under way, if there is one. Starts none. */
+  const answered = async (): Promise<void> => {
+    while (running.current) await running.current
   }
 
   /** What `read` answers with no save under way: one that ended meanwhile is in the answer. Saves nothing itself. */
   const quiet = async <R,>(read: () => Promise<R>): Promise<R> => {
     for (;;) {
-      while (running.current) await running.current
+      await besides.current
+      await answered()
       const got = await read()
-      if (!running.current) return got
+      if (!running.current && !besides.current) return got
     }
   }
 
@@ -176,7 +195,7 @@ export function useSaving({ form, formRef, baseline, edited, save, stood }: Args
     for (;;) {
       await settle()
       const got = await read()
-      if (!running.current && due().length === 0) return got
+      if (!running.current && !besides.current && due().length === 0) return got
     }
   }
 
@@ -184,7 +203,7 @@ export function useSaving({ form, formRef, baseline, edited, save, stood }: Args
   const alone = async <R,>(job: () => Promise<R>): Promise<R> => {
     // Asked again after each wait: two presses waiting on one save go one after the other.
     do await settle()
-    while (running.current)
+    while (running.current || besides.current)
     const p = job()
     const mine = p.then(() => {}, () => {}).finally(() => {
       if (running.current === mine) running.current = null
@@ -327,6 +346,8 @@ export function useSaving({ form, formRef, baseline, edited, save, stood }: Args
     settled,
     quiet,
     alone,
+    beside,
+    answered,
     changed,
     /** Everything typed on the page that the station does not have: what waits, what was refused, a box still open, and
      *  what is being saved this moment. */

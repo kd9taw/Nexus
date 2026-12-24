@@ -5,7 +5,7 @@
 //
 // ⚠️ ON THE MIGRATED LIST (i18n/hardcoded-strings.test.ts): every operator-visible string comes
 // from the catalog. The call, grid, park and IOTA references are tokens and stay as typed.
-import { Fragment, useEffect, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import { t } from '../i18n'
 import type { Settings, StationProfile } from '../types'
 import { HOME_STATION_PROFILE } from '../types'
@@ -18,7 +18,7 @@ import {
   stationProfileQrzKeyStored,
 } from '../api'
 import { ANTENNA_KINDS } from '../settings/antenna'
-import { sayDraftLost, useDraft } from '../settings/useDraft'
+import { useDraft } from '../settings/useDraft'
 import { withErrorToast } from '../toast'
 import { stationProfileName } from './stationProfileName'
 
@@ -127,7 +127,7 @@ function AntennaKind({ antenna, kind, onChange }: { antenna: string; kind: strin
  *  profile's contacts go up with the key in Settings ▸ Services. */
 function ProfileQrzKey({ id }: { id: string }) {
   const [key, setKey] = useState('')
-  useDraft(key.trim() ? t('settings.stationProfiles.qrzKey') : '')
+  const draft = useDraft(key.trim() ? t('settings.stationProfiles.qrzKey') : '', key)
   const [own, setOwn] = useState<boolean | null>(null)
   const [test, setTest] = useState<{ ok: boolean; msg: string } | null>(null)
   // Bumped after a write, so whether a key is stored is read again.
@@ -138,12 +138,15 @@ function ProfileQrzKey({ id }: { id: string }) {
       .catch(() => setOwn(null))
   }, [id, written])
   const write = async (value: string) => {
-    const ok = await withErrorToast(async () => {
-      await setStationProfileQrzKey(id, value)
-      return true
-    }, t('settings.stationProfiles.qrzKey.failed'))
+    const save = () =>
+      withErrorToast(async () => {
+        await setStationProfileQrzKey(id, value)
+        return true
+      }, t('settings.stationProfiles.qrzKey.failed'))
+    // Clear sends nothing that is typed.
+    const ok = await (value ? draft.send(save) : save())
     if (!ok) return
-    setKey('')
+    setKey((now) => (now === value || !value ? '' : now))
     setTest(null)
     setWritten((n) => n + 1)
   }
@@ -203,12 +206,14 @@ interface Props {
 
 export function StationProfiles({ form, readOnly, onChanged }: Props) {
   const [editing, setEditing] = useState<StationProfile | null>(null)
+  const editingRef = useRef(editing)
+  editingRef.current = editing
   // As the editor opened it: what differs since is typed and not saved.
   const [opened, setOpened] = useState<StationProfile | null>(null)
   const unsaved = editing !== null && JSON.stringify(editing) !== JSON.stringify(opened) ? t('settings.stationProfiles.title') : ''
-  useDraft(unsaved)
+  const draft = useDraft(unsaved, JSON.stringify(editing))
   const open = (p: StationProfile) => {
-    sayDraftLost(unsaved)
+    draft.lost()
     setOpened(p)
     setEditing(p)
   }
@@ -225,9 +230,12 @@ export function StationProfiles({ form, readOnly, onChanged }: Props) {
 
   const save = async () => {
     if (!editing) return
-    const done = await withErrorToast(() => saveStationProfile(editing), t('settings.stationProfiles.failed'))
+    const done = await draft.send(() => withErrorToast(() => saveStationProfile(editing), t('settings.stationProfiles.failed')))
     if (!done) return
-    setEditing(null)
+    // Something typed since is not in what was saved, and is named as the editor shuts. Another profile's stays open.
+    const now = editingRef.current
+    if (now && now !== editing && now.id === editing.id) draft.lost()
+    if (now?.id === editing.id) setEditing(null)
     onChanged()
   }
 

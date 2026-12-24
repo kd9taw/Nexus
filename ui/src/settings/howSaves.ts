@@ -168,7 +168,8 @@ export const APPLY_GROUPS: Record<ApplyGroup, Group> = {
     },
   },
   // What a station sends to the network, and its answer to each question about it: turning one switch on offers the
-  // next already on, so nothing goes out until the whole of it has been looked at.
+  // next already on, so nothing goes out until the whole of it has been looked at. Turned OFF, each acts at once, with
+  // no Apply (`osnOff` in SettingsPanel.tsx).
   osn: { tab: 'spots', title: { name: 'Open Spotting Network' }, reaches: 'other', keys: { osn: null } },
   js8Api: {
     tab: 'js8',
