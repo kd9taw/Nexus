@@ -752,7 +752,7 @@ describe('the Rig & CAT intro and the radio-cards banner name the station-wide c
   // another radio configures it WITHOUT changing the one you are operating, while seven of
   // the section's controls wrote fields the station keeps ONCE. Changing radio 2's serial
   // handshake changed radio 1's. So neither list is typed here: the CODE side is every field
-  // the rig-control fieldset writes minus the fields `radioPatch` carries per radio (Save
+  // the rig-control fieldset writes minus the fields `radioPatch` and `OWN_FIELDS` carry per radio (Save
   // sends exactly those to the edited card), and the DOC side is the control labels the
   // intro bolds and the banner quotes.
   const REF = 'docs/guide/settings-reference.md'
@@ -764,6 +764,9 @@ describe('the Rig & CAT intro and the radio-cards banner name the station-wide c
       (m) => m[1],
     ),
   )
+  // …and the radio's own lines, split, scope source and monitor, sent to the edited card where changed.
+  const ownAt = panel.indexOf('const OWN_FIELDS = [')
+  for (const m of panel.slice(ownAt, panel.indexOf('] as const', ownAt)).matchAll(/'(\w+)'/g)) perRadio.add(m[1])
 
   /** One section's source, up to the next section. */
   const sourceOf = (id: string): string => {

@@ -1922,7 +1922,9 @@ export function SettingsPanel({
   const whose = () =>
     (form?.radios?.length ?? 1) < 2 ? null : (
       <span className="settings-whose" data-in-use={!editingOtherRadio}>
-        {t(editingOtherRadio ? 'settings.radios.whose.notInUse' : 'settings.radios.whose.inUse', { name: pickedRadioName })}
+        {editingOtherRadio
+          ? t('settings.radios.whose.notInUse', { name: pickedRadioName })
+          : t('settings.radios.whose.inUse', { name: pickedRadioName })}
       </span>
     )
   // …and the hint both sliders show then, in place of their own: those call Drive the cockpit
