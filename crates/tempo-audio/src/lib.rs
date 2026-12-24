@@ -184,6 +184,8 @@ pub mod device;
 #[cfg(feature = "device")]
 mod import_worker;
 #[cfg(feature = "device")]
+pub mod recording_writer;
+#[cfg(feature = "device")]
 pub mod service;
 
 /// Taken for its whole body by every test here that holds the process's modem lock on purpose (a

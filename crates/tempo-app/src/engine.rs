@@ -18399,7 +18399,8 @@ impl Engine {
 
     // ----- QSO recording (audio bridge) — stream live RX capture to disk via the loop -----
 
-    /// Begin streaming the live RX capture to `path` (a WAV the radio loop opens + writes).
+    /// Begin streaming the live RX capture to `path` (a WAV written on the recordings' own
+    /// thread, from what the radio loop hands it).
     pub fn start_qso_recording(&mut self, path: &str) {
         self.qso_record_path = Some(path.to_string());
         self.qso_recording = true;

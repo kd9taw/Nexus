@@ -9573,6 +9573,27 @@ fn flush_settings() {
     }
 }
 
+/// How long a quit, or the Windows installer, waits for the recordings to be in their files.
+#[cfg(feature = "radio")]
+const RECORDINGS_ON_EXIT: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// Put every recording and saved period handed to their writer on the disk before the process goes.
+/// Bounded, so a recordings folder that does not answer cannot hold a quit forever; the diagnostic
+/// log says when it did not take them.
+fn settle_recordings() {
+    #[cfg(feature = "radio")]
+    if !tempo_audio::recording_writer::settle(RECORDINGS_ON_EXIT) {
+        tempo_core::applog::warn(
+            "recording",
+            &format!(
+                "exit: the recordings folder did not answer within {} s; the end of a recording may \
+                 be missing",
+                RECORDINGS_ON_EXIT.as_secs()
+            ),
+        );
+    }
+}
+
 /// Persisted geometry (logical px) + side-dock of the torn-off band-map window, so the
 /// vertical band map reopens where the operator left it instead of re-arranging it every
 /// launch. A tiny sibling of settings.json (not part of the big Settings blob — it's pure
@@ -36777,8 +36798,8 @@ fn get_voice_messages(state: State<'_, SharedEngine>) -> Result<Vec<VoiceMessage
 // ----- QSO recording (audio bridge): stream live RX capture to a WAV on disk -----
 
 /// Start recording the live RX audio to a timestamped WAV under `recordings/`. The radio
-/// loop streams capture to the file (no RAM buffer); recording persists across UI nav until
-/// `stop_qso_recording`. Only flips engine state — the loop (radio build) owns the file I/O.
+/// loop hands capture to the recordings' own thread, which writes the file; recording persists
+/// across UI nav until `stop_qso_recording`. Only flips engine state.
 #[tauri::command(async)]
 fn start_qso_recording(state: State<'_, SharedEngine>) -> Result<AppSnapshot, String> {
     #[cfg(feature = "radio")]
@@ -60508,6 +60529,11 @@ fn quit_cleanup(app_handle: &tauri::AppHandle) {
         )
     };
     times.logbook = step.elapsed();
+    // The QSO recording the radio loop ended as it stopped, and the periods it was saving: after the
+    // logbook, which cannot be made again.
+    let step = std::time::Instant::now();
+    settle_recordings();
+    times.recordings = step.elapsed();
     // The last approval or removal made at the shack for Remote, still on its way to the credential
     // store on the writer's thread: one lost here would leave a removed browser in the record the
     // next launch reads. Over at once with nothing to save, and bounded: a store that does not
@@ -60549,11 +60575,13 @@ struct QuitTimes {
     settings: std::time::Duration,
     logbook: std::time::Duration,
     logbook_steps: LogbookTimes,
+    recordings: std::time::Duration,
     /// The log's automatic copy, when one was due.
     log_copy: std::time::Duration,
 }
 
-/// An Engine lock wait, or a log copy, shorter than this is not worth a word in the quit's line.
+/// An Engine lock wait, a log copy, or the end of the recordings, shorter than this is not worth a
+/// word in the quit's line.
 const QUIT_LOCK_WAIT_WORTH_NAMING: std::time::Duration = std::time::Duration::from_millis(100);
 
 /// The quit's last line: `clean shutdown (quit 1840 ms: radio 1620 ms, …)`.
@@ -60580,6 +60608,11 @@ fn clean_shutdown_line(total: std::time::Duration, t: &QuitTimes) -> String {
     } else {
         String::new()
     };
+    let recordings = if t.recordings >= QUIT_LOCK_WAIT_WORTH_NAMING {
+        format!(", recordings {} ms", ms(t.recordings))
+    } else {
+        String::new()
+    };
     let copy = if t.log_copy >= QUIT_LOCK_WAIT_WORTH_NAMING {
         format!(", log copy {} ms", ms(t.log_copy))
     } else {
@@ -60588,7 +60621,7 @@ fn clean_shutdown_line(total: std::time::Duration, t: &QuitTimes) -> String {
     format!(
         "clean shutdown (quit {} ms: geometry {} ms, radio {} ms, intake {} ms, js8 {} ms, \
          decode logs {} ms{decode_lock}, settings {} ms, logbook {} ms [shared log {} ms{}, \
-         store {} ms{journals}]{copy})",
+         store {} ms{journals}]{recordings}{copy})",
         ms(total),
         ms(t.geometry),
         ms(t.radio),
@@ -60639,6 +60672,7 @@ mod quit_timing_tests {
                 store: Duration::from_millis(170),
                 journals: Some(Duration::from_millis(9)),
             },
+            recordings: Duration::ZERO,
             log_copy: Duration::ZERO,
         }
     }
@@ -60695,10 +60729,12 @@ mod quit_timing_tests {
         let quiet = clean_shutdown_line(Duration::from_millis(3000), &times());
         assert!(!quiet.contains("engine lock"), "{quiet}");
         assert!(!quiet.contains("log copy"), "{quiet}");
+        assert!(!quiet.contains("recordings"), "{quiet}");
+        t.recordings = Duration::from_millis(250);
         t.log_copy = Duration::from_millis(900);
         let copied = clean_shutdown_line(Duration::from_millis(3000), &t);
         assert!(
-            copied.ends_with("store 170 ms], log copy 900 ms)"),
+            copied.ends_with("store 170 ms], recordings 250 ms, log copy 900 ms)"),
             "{copied}"
         );
     }
@@ -60879,6 +60915,8 @@ async fn prepare_update_install(app: tauri::AppHandle) -> Result<(), String> {
         persist_other_journals(&app);
         // …and the last settings change, which the installer's exit would otherwise drop.
         flush_settings();
+        // …and what has been recorded so far: a recording still running reads whole up to here.
+        settle_recordings();
         // …and the last approval or removal made for Remote, waited for as a quit waits: last, and
         // no longer.
         let kept = app
