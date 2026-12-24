@@ -404,6 +404,8 @@ describe('SET on the Icom network radio', () => {
     expect(good()).toEqual([])
   })
   it('a radio whose serial port is not chosen yet still gets its network login', async () => {
+    // With the port-free models known, a serial radio without a port cannot be applied: not what SET is asked.
+    api.get('getPortlessRigModels').mockResolvedValue([2])
     await open({ ...IC7760, serialPort: '' })
     await pick()
     type(boxOf(`${l}host.label`), '192.0.2.20')
