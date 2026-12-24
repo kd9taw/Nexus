@@ -2336,6 +2336,42 @@ fn on_sub_with_main_inside_the_licence_a_press_keys() {
     );
 }
 
+/// ⛔ NEVER WITH A KEY DOWN OR DUE, whoever asks: an IC-7600 without CI-V command 25 is read by
+/// pressing MAIN and then SUB again, and that under a carrier would move it.
+#[test]
+fn main_is_never_asked_for_with_a_key_down_or_due() {
+    let keys: [(&str, Arm); 5] = [
+        ("PTT held", |s| s.engine.lock().unwrap().set_ptt(true)),
+        ("the radio keyed", |s| s.rig.keyed = true),
+        ("something on the air", |s| {
+            s.engine.lock().unwrap().app.set_transmitting(true)
+        }),
+        ("CW being sent", |s| {
+            s.engine.lock().unwrap().send_cw("TEST")
+        }),
+        ("CONTROL: nothing", |_| {}),
+    ];
+    for (what, arm) in keys {
+        let mut s = Scene::two_receivers();
+        s.stub.lock().unwrap().hz[1] = 14_300_000;
+        s.press_at_the_radio(true);
+        s.run_ms(6_000);
+        assert_eq!(s.dial(), 14_300_000, "scene: on SUB");
+        s.engine.lock().unwrap().set_tx_enabled(true);
+        arm(&mut s);
+        s.clear();
+        s.state
+            .receiver_answered(&s.engine, &mut s.rig, ReceiverId::Sub, s.now);
+        let asked = s.lines().iter().any(|l| l.contains("get_vfo_info"));
+        assert_eq!(
+            asked,
+            what.starts_with("CONTROL"),
+            "{what}: {:?}",
+            s.lines()
+        );
+    }
+}
+
 /// A MAIN that cannot be read refuses, says so without the licence, and is not asked for ever.
 #[test]
 fn on_sub_a_main_that_cannot_be_read_refuses() {
