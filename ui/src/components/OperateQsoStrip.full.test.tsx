@@ -4,6 +4,8 @@
 // rendered in Full at every width class, with every cell fed, and its markup is compared with a copy RECORDED ON THE
 // TREE BEFORE those forms were added (components/__fixtures__/ft-strip-full-*.html). A Full render that gains or
 // loses an element, an attribute, a class or an order fails here. The recorded copies are never rewritten by a run.
+// Recorded again once since, for the whole callsign (#750): the short state's three stacked words, the count's kept room and
+// the ruler's marks; nothing else in them changed.
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
 import { render, cleanup } from '@testing-library/react'
 import { OperateQsoStrip } from './OperateQsoStrip'

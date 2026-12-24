@@ -11,7 +11,9 @@
       scroller and lets the note cell's list drop below). Every line is at least 32 px, the transmit floor.
    2. NO CELL'S WIDTH DEPENDS ON STATE. Cells take no grow or shrink of their own except the two named
       absorbers: the free-text box (between 90 and 220 px) and the note cell where it stands last on its
-      line. The state cell and the message cell are fixed in `ch` and end in an ellipsis. A control whose
+      line. The state cell and the message cell are fixed, the message ending in an ellipsis. THE CALLSIGN BEING WORKED
+      IS READ WHOLE IN EVERY FORM, 11 characters of it (#750): the cell keeps its room, and what gives way is the
+      sequencer's word or the report, never the call. A control whose
       label changes is the widest of its faces (`.ftstrip-faces`).
    3. COLOUR MEANS SOMETHING OR IS NOT THERE: the note cell's alarm is the stop colour, its cautions the
       warning colour, its notes neutral. Tokens only. */
@@ -44,7 +46,7 @@
   width: 27ch;
 }
 .cockpit-ftstrip .ftstrip-ruler > [data-w='stateShort'] {
-  width: 15ch;
+  display: flex;
 }
 .cockpit-ftstrip .ftstrip-ruler > [data-w='msg'] {
   width: 24ch;
@@ -56,6 +58,12 @@
 }
 .cockpit-ftstrip .ftstrip-ruler > [data-w='noteTight'] {
   width: 4.5em;
+}
+.cockpit-ftstrip .ftstrip-ruler > [data-w='freeBox'] {
+  width: 220px;
+}
+.cockpit-ftstrip .ftstrip-ruler > [data-w='freeFloor'] {
+  width: 90px;
 }
 .cockpit-ftstrip .ftstrip-line {
   display: flex;
@@ -91,9 +99,11 @@
 .cockpit-ftstrip .ftstrip-face:not([data-shown]) {
   visibility: hidden;
 }
-/* STATE: 27ch, 15ch in the short form; Resend at its right edge. The long form's words are two rows (the TX state; the
-   sequencer, the call, the report, the attempts), each ending in an ellipsis: on one row the TX state's word took
-   nearly all of it (1920×1080). The short form's are one. */
+/* STATE: Resend at its right edge. THE LONG FORM is 27ch and its words are two rows (the TX state; the sequencer, the
+   call, the report), so the TX state's word does not take the call's room; in the second the sequencer's word shortens
+   and the call and the report never do. THE SHORT FORM is one row of kept rooms, so its width is its pieces' (the
+   ruler's mark is made of the same ones): the TX state's widest word, 11 characters of the call, the count to ×99 and
+   Resend. A flat 15ch held those with one letter of the call (#750). */
 .cockpit-ftstrip .ftstrip-state {
   display: flex;
   align-items: center;
@@ -101,7 +111,7 @@
   width: 27ch;
 }
 .cockpit-ftstrip .ftstrip-state.short {
-  width: 15ch;
+  width: max-content;
 }
 .cockpit-ftstrip .ftstrip-state-words {
   flex: 1 1 0%;
@@ -132,18 +142,65 @@
 .cockpit-ftstrip .ftstrip-state:not(.short) .cq-autocq {
   padding-block: 0;
 }
-.cockpit-ftstrip .ftstrip-state.short .ftstrip-state-words {
-  display: block;
+.cockpit-ftstrip .ftstrip-state-row > * + * {
+  margin-inline-start: var(--space-1);
+}
+.cockpit-ftstrip .ftstrip-state:not(.short) .ftstrip-state-row + .ftstrip-state-row {
+  display: flex;
+}
+.cockpit-ftstrip .ftstrip-state .cq-dx {
+  /* Whole up to its box; only a call longer than the 11 characters kept for it ends in an ellipsis. */
+  flex: none;
+  max-width: 100%;
   overflow: hidden;
-  white-space: nowrap;
   text-overflow: ellipsis;
 }
-.cockpit-ftstrip .ftstrip-state.short .ftstrip-state-row {
-  display: inline;
+.cockpit-ftstrip .ftstrip-state .cq-rpt {
+  flex: none;
 }
-.cockpit-ftstrip .ftstrip-state-row > * + *,
-.cockpit-ftstrip .ftstrip-state.short .ftstrip-state-row + .ftstrip-state-row:not(:empty) {
-  margin-inline-start: var(--space-1);
+.cockpit-ftstrip .ftstrip-state .cq-state {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cockpit-ftstrip .ftstrip-state.short .ftstrip-state-words {
+  flex: none;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-1);
+}
+.cockpit-ftstrip .ftstrip-state.short .ftstrip-state-row {
+  /* The TX state's pill whole: taller than its row's line, it lost its top and bottom to the row's clip. */
+  flex: none;
+  overflow: visible;
+}
+/* The call's box, 11 characters in the call's own type (the px is for rounding). One line high and wrapping, so a report
+   that does not fit beside the call goes under it, out of sight, whole: a report cut to "-1…" reads as another one. */
+.cockpit-ftstrip .ftstrip-state.short .ftstrip-state-row + .ftstrip-state-row {
+  display: flex;
+  flex-wrap: wrap;
+  overflow: hidden;
+  width: calc(11ch + 1px);
+  height: 1.4em;
+  line-height: 1.4em;
+  font-family: var(--font-mono);
+  font-weight: 800;
+}
+.cockpit-ftstrip .ftstrip-state.short .cq-rpt {
+  font-weight: 400;
+}
+.cockpit-ftstrip .ftstrip-state.short .cq-attempts,
+.cockpit-ftstrip .ftstrip-attempts-room {
+  flex: none;
+  width: 3.4ch;
+  font-size: 0.72rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.cockpit-ftstrip .ftstrip-state.short .cq-resend {
+  width: 32px;
+  padding-inline: 0;
 }
 /* MESSAGE, and at lg the cell it shares with the note: 24ch. */
 .cockpit-ftstrip .ftstrip-msg,
@@ -163,11 +220,12 @@
   width: 220px;
   min-width: 90px;
 }
-/* …EXCEPT ALONE ON ITS LINE (the five-line form, the fit's last resort): there the cell is the line, and where even that is
-   too narrow for the box at 220 px and its buttons (780×438 at the app's 175 %, in Russian: Send and Log cut) the BOX
-   gives way, down to its 90 px; the buttons never do. It shrinks only past the line's end, so the width the fit reads
-   is still the line's or more, and no shorter form is chosen for it. */
-.cockpit-ftstrip[data-strip-form='five'] .ftstrip-free {
+/* …EXCEPT BESIDE THE SHORT STATE CELL, from the one-line form without the message down: there the BOX gives way, to its
+   90 px, before the strip takes another line, since the whole callsign needs the room (OperateQsoStrip `fitForm` counts
+   on it, and picks no form whose line is longer than that); and alone on its line in five, where even that was too narrow
+   for the box and its buttons in Russian. The buttons never give way. The box is as wide as the language, the text size
+   and the window leave it, never as the contact does. */
+.cockpit-ftstrip:not([data-strip-form='wide']):not([data-strip-form='shared']) .ftstrip-line > .ftstrip-free {
   min-width: 0;
 }
 .cockpit-ftstrip .ftstrip-rotor {

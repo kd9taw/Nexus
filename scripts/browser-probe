@@ -370,8 +370,10 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         65, 100 and 175 %, with the dashboard rail off and on: the next-over box ("TX CQ …",
                         Free text, Send, Log) starts where its line does, the strip's left edge on the second
                         line, with and without a transmitter alarm; Stop TX is on screen and topmost, and the
-                        alarm's words are seen. The empty alarm cell planted before the box must be caught
-                        (control). FTLINE_OUT=<file> writes the geometry (ui/probe/ftline-probe.mjs; it builds
+                        alarm's words are seen; and an 11-character callsign being worked is read whole beside the
+                        TX state, the count and Resend, in the Full and Simple layouts (FTLINE_CALL=only: that alone;
+                        FTLINE_CALL=matrix: that alone, at every supported window). The empty alarm cell planted
+                        before the box must be caught (control). FTLINE_OUT=<file> writes the geometry (ui/probe/ftline-probe.mjs; it builds
                         nothing)
   --desktop ftdock      FT's board frame with its real strip and its real dock (ui/probe/boardsafety.html,
                         frame=ft) on the empty and the fullest board, at 780×438, 910×512, 700×800 and 900×600 at
