@@ -16,6 +16,22 @@ fn line(khz: f64, dx: &str, at: &str, comment: &str, by: &str) -> String {
     format!("{khz:9.1} {dx:<11} {at} {comment:<28}<{by}>\r\n")
 }
 
+/// A Unix time as a node writes it: `24-Dec-2026 0840Z`.
+fn date_time(unix: i64) -> String {
+    let at = format!("{:02}{:02}Z", unix / 3600 % 24, unix / 60 % 60);
+    let year = 1970 + unix / 31_556_952;
+    // By day first: the parser reads 30-Feb as 1-Mar.
+    (year - 1..=year + 1)
+        .flat_map(|y| (1..=31).flat_map(move |d| (0..12).map(move |m| (y, m, d))))
+        .map(|(y, m, d)| {
+            let month = &"JanFebMarAprMayJunJulAugSepOctNovDec"[m * 3..m * 3 + 3];
+            format!("{d:>2}-{month}-{y}")
+        })
+        .find(|date| cluster_time(date.trim(), &at) == Some(unix / 60 * 60))
+        .map(|date| format!("{date} {at}"))
+        .expect("a date")
+}
+
 #[derive(Default)]
 struct Heard {
     sent: String,
@@ -93,14 +109,12 @@ fn a_node_is_asked_once_after_the_login_and_its_answer_is_read() {
         ),
     ];
     let oldest_first = [newest_first[1].clone(), newest_first[0].clone()];
-    for (answer, first, second) in [
-        (newest_first.concat(), ("3Y0J", 120), ("TA7AZC", 600)),
-        (oldest_first.concat(), ("TA7AZC", 600), ("3Y0J", 120)),
-    ] {
+    let (older, newer) = (("TA7AZC", 600), ("3Y0J", 120));
+    for answer in [newest_first.concat(), oldest_first.concat()] {
         let h = one(&["login: ", PROMPT, &answer, PROMPT, LIVE, PROMPT]);
         assert_eq!(h.sent, "W9XYZ\r\nSH/DX/50\r\n");
-        let want = [first, second].map(|(c, a)| (c.to_string(), a));
-        assert_eq!(h.past, want);
+        let want = [older, newer].map(|(c, a)| (c.to_string(), a));
+        assert_eq!(h.past, want, "handed over oldest first");
         assert_eq!(h.live, ["UA9CDC"], "live spots go on");
     }
 }
@@ -178,10 +192,10 @@ fn a_spot_is_as_old_as_the_nodes_own_clock_says() {
     .concat();
     let h = one(&["login: ", prompt, &answer]);
     let want = [
-        ("K1NOW", 0),
-        ("K2LAST", 600),
-        ("K3DAY", 86_400),
         ("K4SKEW", 0),
+        ("K3DAY", 86_400),
+        ("K2LAST", 600),
+        ("K1NOW", 0),
     ];
     assert_eq!(h.past, want.map(|(c, a)| (c.to_string(), a)));
 }
@@ -206,6 +220,7 @@ fn a_live_spot_gives_the_clock_when_the_prompt_does_not() {
     a.live_spot(&live, midnight - 720, t);
     assert!(a.poll(t));
     a.line(&live, midnight - 180, t);
+    a.ended(t);
     assert_eq!(*ages.borrow(), [300]);
 }
 
@@ -501,14 +516,32 @@ fn a_full_buffer_keeps_its_newer_spots() {
     assert!(b.recent().iter().all(|s| s.dx_call != "K1C"));
 }
 
+/// CONTROL for [`date_time`]: the dates it writes are the calendar's.
+#[test]
+fn the_tests_own_dates_are_right() {
+    for (unix, want) in [
+        (1_798_761_600, " 1-Jan-2027 0000Z"),
+        (1_798_761_540, "31-Dec-2026 2359Z"),
+        (1_835_481_600, " 1-Mar-2028 0000Z"),
+        (1_835_481_540, "29-Feb-2028 2359Z"),
+    ] {
+        assert_eq!(date_time(unix), want);
+    }
+}
+
 /// Promise: a prompt ends at its own `>`. When the first line of the answer is glued to it, the date
-/// of that old spot is not the node's clock, and the spot is read like the others.
+/// of that old spot is not the node's clock, and the spot is read like the others. Two of these
+/// prompts name no date, so the day comes from this computer's clock, and so do the lines here.
 #[test]
 fn a_prompt_glued_to_the_answer_takes_no_date_from_it() {
+    let now = unix_now() / 60 * 60;
+    let ago = |min: i64| date_time(now - min * 60);
+    let clock = ago(0);
+    let live = live_line("UA9CDC", clock.split_once(' ').unwrap().1);
     let answer = [
-        line(14025.0, "K1OLD", "24-Dec-2026 0740Z", "", "DL1ABC"),
-        line(14026.0, "K2MID", "24-Dec-2026 0741Z", "", "DL1ABC"),
-        line(14027.0, "K3NEW", "24-Dec-2026 0838Z", "", "DL1ABC"),
+        line(14025.0, "K1OLD", &ago(60), "", "DL1ABC"),
+        line(14026.0, "K2MID", &ago(59), "", "DL1ABC"),
+        line(14027.0, "K3NEW", &ago(2), "", "DL1ABC"),
     ]
     .concat();
     let want = [("K1OLD", 3600), ("K2MID", 3540), ("K3NEW", 120)];
@@ -516,12 +549,12 @@ fn a_prompt_glued_to_the_answer_takes_no_date_from_it() {
     for prompt in [
         "W9XYZ de TEST-1 >",
         "W9XYZ de TEST-1 0840Z arc >",
-        PROMPT.trim_end(),
+        &format!("W9XYZ de TEST-1 {clock} dxspider >"),
     ] {
         let glued = format!("{prompt}{answer}");
-        assert_eq!(one(&["login: ", LIVE, &glued]).past, want, "{prompt}");
+        assert_eq!(one(&["login: ", &live, &glued]).past, want, "{prompt}");
         // The prompt first, then the answer.
-        let h = one(&["login: ", LIVE, prompt, &answer]);
+        let h = one(&["login: ", &live, prompt, &answer]);
         assert_eq!(h.past, want, "in two pieces: {prompt}");
     }
     // Without its `>` it is no prompt, and the date is the spot's.
@@ -560,7 +593,8 @@ fn live_line(dx: &str, at: &str) -> String {
 }
 
 /// Promise: an old spot written in the live form inside the answer is not a live one; a spot up to
-/// ten minutes behind the node's clock, or ahead of it, still is. Over midnight too.
+/// ten minutes behind the node's clock, or ahead of it by any time, still is. Over midnight too. So
+/// a node whose clock is slow loses no live spot.
 #[test]
 fn an_old_spot_in_the_live_form_is_not_live_while_an_answer_is_due() {
     for (clock, at, live) in [
@@ -568,6 +602,10 @@ fn an_old_spot_in_the_live_form_is_not_live_while_an_answer_is_due() {
         ("24-Dec-2026 0840Z", "0830Z", true),
         ("24-Dec-2026 0840Z", "0829Z", false),
         ("24-Dec-2026 0840Z", "0850Z", true),
+        ("24-Dec-2026 0829Z", "0840Z", true),
+        ("24-Dec-2026 0740Z", "0840Z", true),
+        ("24-Dec-2026 0840Z", "2039Z", true),
+        ("31-Dec-2026 2310Z", "0010Z", true),
         ("24-Dec-2026 0840Z", "", true),
         ("24-Dec-2026 0840Z", "9999Z", true),
         (" 1-Jan-2027 0005Z", "2355Z", true),
@@ -579,6 +617,14 @@ fn an_old_spot_in_the_live_form_is_not_live_while_an_answer_is_due() {
         let past: &[(String, u64)] = &[("K1ABC".into(), 660)];
         assert_eq!(h.live.len(), usize::from(live), "{at:?} at {clock}");
         assert_eq!(h.past, if live { &[] } else { past }, "{at:?} at {clock}");
+    }
+    // An hour behind, and as far behind as it can be told from ahead.
+    for (at, min) in [("0740Z", 60), ("2040Z", 720)] {
+        let h = one(&["login: ", PROMPT, &live_line("K1ABC", at)]);
+        assert_eq!(
+            (h.live.len(), h.past),
+            (0, vec![("K1ABC".into(), min * 60)])
+        );
     }
     // A whole answer in that form, an hour old.
     let answer: String = (0..50)
@@ -612,4 +658,118 @@ fn a_live_spot_is_held_back_by_nothing_else() {
     let old = parse_dx_spot(old.trim_end()).unwrap();
     assert!(a.took_as_past(&old, t + Duration::from_secs(59)));
     assert!(!a.took_as_past(&old, t + Duration::from_secs(60)));
+}
+
+/// The spots of 3Y0J in the lists, oldest first, after an answer of `lines` (kHz, minutes ago,
+/// comment) given in this order, `gap` apart.
+fn answered(lines: &[(f64, i64, &str)], gap: Duration) -> Vec<String> {
+    let b = RefCell::new(SpotBuffer::new(100));
+    let asks = Mutex::default();
+    let mut up = CatchUp {
+        asks: &asks,
+        wanted: &|| true,
+        on_past: &mut |s, age| b.borrow_mut().push_past(s.clone(), age, |_, _| 0),
+        on_silent: &mut || {},
+    };
+    let clock = cluster_time("24-Dec-2026", "0840Z").unwrap();
+    let mut a = Asking::new("n", &mut up);
+    let mut now = Instant::now();
+    a.prompted(Some(clock), now);
+    assert!(a.poll(now));
+    for (khz, ago, comment) in lines {
+        let mut s = spot("3Y0J", "DL1ABC", comment);
+        s.freq_khz = *khz;
+        a.line(&s, clock - ago * 60, now);
+        // Really later: a list's row grows older while the answer is still coming in.
+        std::thread::sleep(Duration::from_millis(2));
+        now += gap;
+        assert!(!a.poll(now));
+    }
+    a.ended(now);
+    let b = b.into_inner();
+    b.recent().into_iter().map(|s| s.comment).collect()
+}
+
+/// Promise: of two spots made in one minute, the newer in the node's own order is the newer in the
+/// lists, whichever way round the node answers, on one row and on two.
+#[test]
+fn of_two_spots_of_one_minute_the_newer_in_the_nodes_order_stands() {
+    let ms = Duration::from_millis(5);
+    for (khz, want) in [
+        (14_025.0, vec!["first", "up 2", "last"]),
+        (14_030.0, vec!["first", "up 5", "up 2", "last"]),
+    ] {
+        let mut lines = vec![
+            (14_010.0, 9, "first"),
+            (khz, 3, "up 5"),
+            (14_025.0, 3, "up 2"),
+            (14_040.0, 1, "last"),
+        ];
+        assert_eq!(answered(&lines, ms), want, "oldest first");
+        lines.reverse();
+        assert_eq!(answered(&lines, ms), want, "newest first");
+        // Spots reach a node from clocks a minute apart: one line out of step changes nothing.
+        lines.insert(3, (14_015.0, 2, "early"));
+        let got = answered(&lines, ms);
+        assert_eq!(
+            got.iter().filter(|c| *c != "early").collect::<Vec<_>>(),
+            want.iter().collect::<Vec<_>>()
+        );
+        // Nothing shows the order: newest first, as DXSpider answers.
+        let one_minute = [(14_025.0, 3, "up 2"), (khz, 3, "up 5")];
+        assert_eq!(answered(&one_minute, ms).last().unwrap(), "up 2");
+    }
+}
+
+/// An answer is handed over when it is whole: when no more of it came for two seconds, when all
+/// the lines Nexus reads are in, or when the session ends. Never later than the minute it is due in.
+#[test]
+fn an_answer_is_handed_over_when_it_is_whole() {
+    let t = Instant::now();
+    let sec = |s: u64| t + Duration::from_secs(s);
+    let clock = cluster_time("24-Dec-2026", "0840Z").unwrap();
+    let s = spot("3Y0J", "DL1ABC", "");
+    let given = std::cell::Cell::new(0);
+    let asks = Mutex::default();
+    let mut up = CatchUp {
+        asks: &asks,
+        wanted: &|| true,
+        on_past: &mut |_, _| given.set(given.get() + 1),
+        on_silent: &mut || panic!("not silent"),
+    };
+    let mut a = Asking::new("n", &mut up);
+    a.prompted(Some(clock), t);
+    assert!(a.poll(t));
+    a.line(&s, clock, sec(1));
+    a.poll(sec(2));
+    assert_eq!(given.get(), 0, "more may come");
+    a.poll(sec(3));
+    assert_eq!(given.get(), 1, "two seconds without a line");
+    a.line(&s, clock, sec(59));
+    a.poll(sec(60));
+    assert_eq!(given.get(), 2, "its time is over");
+    a.line(&s, clock, sec(60));
+    a.ended(sec(61));
+    assert_eq!(given.get(), 2, "too late");
+
+    let mut a = Asking::new("other", &mut up);
+    a.prompted(Some(clock), t);
+    assert!(a.poll(t));
+    for _ in 0..LINES {
+        a.line(&s, clock, t);
+    }
+    a.poll(t);
+    assert_eq!(given.get(), 2 + LINES, "all that is read");
+}
+
+/// Of two past spots of the same age the one handed over last stands, on a clock that did not move.
+#[test]
+fn between_past_spots_of_one_age_the_last_handed_over_stands() {
+    let t = Instant::now();
+    let mut b = SpotBuffer::new(100);
+    past(&mut b, t, spot("3Y0J", "W1AAA", "up 5"), 180);
+    past(&mut b, t, spot("3Y0J", "W1BBB", "up 2"), 180);
+    let r = b.recent();
+    assert_eq!((r.len(), r[0].comment.as_str()), (1, "up 2"));
+    assert_eq!(r[0].corroborators, ["W1AAA"]);
 }

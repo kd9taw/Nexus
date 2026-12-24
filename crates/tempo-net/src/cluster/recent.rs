@@ -21,6 +21,10 @@
 //! **A node that answers in the live form all the same** is caught by the time on the line, if its
 //! prompt gives its date and time: see [`Asking::took_as_past`].
 //!
+//! **Which of two spots is the newer** when both were made in one minute, the line cannot say; the
+//! order of the answer can. So an answer is kept until it is whole and handed over oldest first:
+//! see [`Asking::hand_over`].
+//!
 //! **What a node can do with it** is bounded: a line counts only while an answer is due
 //! ([`LISTEN`]), at most [`LINES`] of them, each at most [`LINE_MAX`] bytes with no control
 //! character. Nothing read here is ever sent to a node.
@@ -36,6 +40,8 @@ pub(super) const ASK: &str = "SH/DX/50\r\n";
 const LINES: usize = 50;
 /// How long after the question an answer is read.
 const LISTEN: Duration = Duration::from_secs(60);
+/// An answer is whole when no line of it came for this long. Nodes send it in one go.
+const QUIET: Duration = Duration::from_secs(2);
 /// The longest line read as a spot. Nodes write 80 columns, up to 130 when a user sets it.
 const LINE_MAX: usize = 256;
 /// How far ahead of the node's clock a spot may be: the line and the clock are both cut to the
@@ -106,7 +112,7 @@ pub struct CatchUp<'a> {
     /// Whether spots are wanted now. While they are not, the question waits.
     pub wanted: &'a dyn Fn() -> bool,
     /// A spot from the answer, and how long ago it was made. NOT a live spot: it may stand in a
-    /// list, and must never raise an alert.
+    /// list, and must never raise an alert. Of two of one age, the later call is the newer spot.
     pub on_past: &'a mut dyn FnMut(&ClusterSpot, Duration),
     /// The node was asked and gave nothing that reads as a spot. Once per question.
     pub on_silent: &'a mut dyn FnMut(),
@@ -126,8 +132,18 @@ pub(super) struct Asking<'a, 'b> {
     clock: Option<(i64, Instant)>,
     /// The node gave that time itself, in its prompt.
     clock_is_nodes: bool,
-    /// An answer is due: until when, and how many of its lines were read.
-    due: Option<(Instant, usize)>,
+    /// An answer is due.
+    due: Option<Due>,
+    /// The answer so far, as the node sent it: each spot, and when it was made by the node's clock.
+    held: Vec<(ClusterSpot, i64)>,
+}
+
+/// An answer that is due.
+struct Due {
+    until: Instant,
+    /// How many of its lines were read, and when the last was (at first, when it was asked for).
+    lines: usize,
+    last: Instant,
 }
 
 impl<'a, 'b> Asking<'a, 'b> {
@@ -140,6 +156,7 @@ impl<'a, 'b> Asking<'a, 'b> {
             clock: None,
             clock_is_nodes: false,
             due: None,
+            held: Vec::new(),
         }
     }
 
@@ -183,7 +200,10 @@ impl<'a, 'b> Asking<'a, 'b> {
 
     /// Called on every pass of the session's loop: whether to send [`ASK`] now.
     pub(super) fn poll(&mut self, now: Instant) -> bool {
-        if let Some((until, lines)) = self.due {
+        if let Some(Due { until, lines, last }) = self.due {
+            if now >= until || lines >= LINES || now.saturating_duration_since(last) >= QUIET {
+                self.hand_over(now);
+            }
             if now >= until {
                 self.due = None;
                 if lines == 0 {
@@ -195,22 +215,43 @@ impl<'a, 'b> Asking<'a, 'b> {
             return false;
         }
         self.owed = false;
-        self.due = Some((now + LISTEN, 0));
+        self.due = Some(Due {
+            until: now + LISTEN,
+            lines: 0,
+            last: now,
+        });
         true
     }
 
     /// A line shaped as an answer's: a spot made at `made_unix` by the node's clock.
     pub(super) fn line(&mut self, spot: &ClusterSpot, made_unix: i64, now: Instant) {
-        let Some((until, lines)) = self.due.as_mut() else {
+        let Some(due) = self.due.as_mut() else {
             return;
         };
-        if now >= *until || *lines >= LINES {
+        if now >= due.until || due.lines >= LINES {
             return;
         }
-        *lines += 1;
-        let age = self.node_now(now) - made_unix;
-        if age >= -AHEAD_SECS {
-            (self.up.on_past)(spot, Duration::from_secs(age.max(0) as u64));
+        due.lines += 1;
+        due.last = now;
+        self.held.push((spot.clone(), made_unix));
+    }
+
+    /// Hand over the answer kept so far, oldest spot first. Which end of it is the newer, the steps
+    /// from line to line say: more of them back in time, and the node answers newest first. One
+    /// line out of step, from a node with another clock, does not turn it round. With no step
+    /// either way it is read as newest first, DXSpider's order.
+    fn hand_over(&mut self, now: Instant) {
+        let mut answer = std::mem::take(&mut self.held);
+        let steps: i64 = answer.windows(2).map(|w| (w[1].1 - w[0].1).signum()).sum();
+        if steps <= 0 {
+            answer.reverse();
+        }
+        let node_now = self.node_now(now);
+        for (spot, made_unix) in answer {
+            let age = node_now - made_unix;
+            if age >= -AHEAD_SECS {
+                (self.up.on_past)(&spot, Duration::from_secs(age.max(0) as u64));
+            }
         }
     }
 
@@ -223,9 +264,12 @@ impl<'a, 'b> Asking<'a, 'b> {
     /// Whether a line in the live form is an old spot of the answer, and was taken as one: an
     /// answer is due and the line's time is more than [`LATE_SECS`] behind the node's. Only against
     /// a time the node gave itself; the computer's clock, or another spot's time, could be wrong
-    /// and hold back a spot that is live. The line names no date, so as much AHEAD is live too.
+    /// and hold back a spot that is live. The line names no date, so what is less far ahead than
+    /// behind is AHEAD, and that is live: no answer holds a spot not made yet, but a node whose
+    /// clock is slow passes on live ones. Where a node's clock is more than ten minutes fast, its
+    /// live spots do look old, and are taken as old while the answer is due.
     pub(super) fn took_as_past(&mut self, spot: &ClusterSpot, now: Instant) -> bool {
-        if !self.clock_is_nodes || self.due.is_none_or(|(until, _)| now >= until) {
+        if !self.clock_is_nodes || self.due.as_ref().is_none_or(|d| now >= d.until) {
             return false;
         }
         let Some(made) = spot.time_utc.as_deref().and_then(secs_of_day) else {
@@ -233,15 +277,16 @@ impl<'a, 'b> Asking<'a, 'b> {
         };
         let node_now = self.node_now(now);
         let behind = (node_now - made).rem_euclid(DAY);
-        if !(LATE_SECS + 1..DAY - LATE_SECS).contains(&behind) {
+        if !(LATE_SECS + 1..=DAY / 2).contains(&behind) {
             return false;
         }
         self.line(spot, node_now - behind, now);
         true
     }
 
-    /// The session ended.
-    pub(super) fn ended(self, now: Instant) {
+    /// The session ended: what came of an answer is handed over.
+    pub(super) fn ended(mut self, now: Instant) {
+        self.hand_over(now);
         if self.taken {
             self.asks().left(self.host, now);
         }

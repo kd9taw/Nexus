@@ -623,7 +623,8 @@ impl SpotBuffer {
     /// - older than the buffer keeps, it is dropped;
     /// - beside a row of the same station that is as new or newer it changes nothing of that row,
     ///   and its spotter, when it is another one, joins the row's corroborators (a live row counts
-    ///   as newer up to a minute after it, since `age` is only known to the minute);
+    ///   as newer up to a minute after it, since `age` is only known to the minute; of two past
+    ///   spots of one age, the one added last is the newer);
     /// - it takes the place of an older row, as a live spot does, but the row still says when the
     ///   station was last spotted live ([`live_within`](Self::live_within)).
     pub fn push_past(&mut self, spot: ClusterSpot, age: Duration, rank: VoiceRank) {
@@ -646,8 +647,11 @@ impl SpotBuffer {
         };
         // The newest row of the station: the rows run oldest first.
         if let Some(row) = self.spots.iter_mut().rev().find(|h| same(h)) {
-            let slack = Duration::from_secs(if row.live.is_some() { 60 } else { 0 });
-            if row.age(now) <= age + slack {
+            let stands = match row.live {
+                Some(_) => row.age(now) <= age + Duration::from_secs(60),
+                None => row.age(now) < age,
+            };
+            if stands {
                 let row = &mut row.spot;
                 let known = std::iter::once(&row.spotter)
                     .chain(&row.corroborators)
