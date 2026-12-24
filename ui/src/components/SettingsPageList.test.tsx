@@ -54,7 +54,7 @@ describe('the list of pages in Settings', () => {
   it('walks every page by key, into a shut fold and out again, with the keyboard on the open page', () => {
     render(<List start="antenna" />)
     const press = (key: string) => fireEvent.keyDown(screen.getByRole('tab', { selected: true }), { key })
-    for (const want of SETTINGS_TABS.slice(6)) {
+    for (const want of SETTINGS_TABS.slice(5)) {
       press('ArrowDown')
       expect(open()).toEqual([want.label])
       expect(document.activeElement).toBe(screen.getByRole('tab', { selected: true }))
@@ -72,7 +72,7 @@ describe('the list of pages in Settings', () => {
     expect(fold(/^Log and network.*Uploads and lookups/)!.getAttribute('aria-expanded')).toBe('false')
     expect(fold(/^Nexus.*Maps and waterfall/)!.getAttribute('aria-expanded')).toBe('false')
     // My station's pages never fold.
-    expect(seen().slice(0, 6)).toEqual(SETTINGS_TABS.slice(0, 6).map((t) => t.label))
+    expect(seen().slice(0, 5)).toEqual(SETTINGS_TABS.slice(0, 5).map((t) => t.label))
     fireEvent.click(fold(/^Modes/)!)
     expect(fold(/^Log and network/)).toBeNull()
   })
@@ -95,7 +95,7 @@ describe('the list of pages in Settings', () => {
   it('folds nothing but Modes where there is room', () => {
     heights(860, 30)
     render(<List start="cw" />)
-    expect(seen()).toHaveLength(24)
+    expect(seen()).toHaveLength(23)
   })
 
   it("carries a part's light, and what waits on a page, also on the line of the fold that hides it", () => {

@@ -119,9 +119,9 @@ describe('a deep link lands where it was pointed', () => {
   })
 
   it('opens the tab a section now lives on, not the one it used to', async () => {
-    // `headphone-monitor` was on Radio and has a page now; this is the maintainer's own complaint made navigable.
-    renderPanel('headphone-monitor')
-    await waitFor(() => expect(selectedTab()).toBe('Microphone and headphones'))
+    // `rotator` was on Radio and has a page of its own now.
+    renderPanel('rotator')
+    await waitFor(() => expect(selectedTab()).toBe('Antenna and rotator'))
   })
 
   it('follows a section that MOVED in the nine-tab split', async () => {

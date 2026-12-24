@@ -267,7 +267,7 @@ understanding *why*:
 - **QSO recording** in the Phone cockpit streams the **received** audio to a WAV
   by design — it's meant to capture the contact you're hearing, not your transmit.
 
-**Play receive audio here** (Settings ▸ Microphone and headphones ▸ Receive audio on this computer): plays the exact
+**Play receive audio here** (Settings ▸ Radio ▸ Receive audio on this computer): plays the exact
 audio the decoder hears — for level/RFI diagnosis and listening to the band.
 If you enable it and hear nothing, check the audio-status line: Nexus refuses
 to open the monitor on the rig's TX output device (monitoring into the TX

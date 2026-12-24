@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 //
 // EVERY SECTION IS DRAWN, ONCE, ON ITS PAGE. The registry says which page a section is on and in what order; this opens
-// each of the 24 pages as an operator does and reads what is really there, so a section nobody draws, one drawn on two
+// each of the 23 pages as an operator does and reads what is really there, so a section nobody draws, one drawn on two
 // pages, and a control left outside every section are all seen.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor, act } from '@testing-library/react'
@@ -114,7 +114,7 @@ describe('the pages of Settings', () => {
     const radios = [0, 1].map((id) => ({ ...defaultSettings.radios[0], id, name: `Radio ${id + 1}` }))
     api.get('getSettings').mockImplementation(() => Promise.resolve({ ...defaultSettings, mycall: 'KD9TAW', mygrid: 'EN52', radios, activeRadio: 0 } as never))
     await open()
-    expect(SETTINGS_TABS).toHaveLength(24)
+    expect(SETTINGS_TABS).toHaveLength(23)
     const at = new Map<string, string[]>()
     for (const tab of SETTINGS_TABS) {
       await page(tab.id)
@@ -153,7 +153,7 @@ describe('the pages of Settings', () => {
 })
 
 describe('the head of a page', () => {
-  it('stands above every section: which radio the microphone is for, and which one is being edited', async () => {
+  it('stands above every section: which radio is being edited', async () => {
     const radios = [{ ...defaultSettings.radios[0], id: 0, name: 'IC-7300' }, { ...defaultSettings.radios[0], id: 1, name: 'FTDX10' }]
     api.get('getSettings').mockImplementation(() => Promise.resolve({ ...defaultSettings, mycall: 'KD9TAW', radios, activeRadio: 0 } as never))
     await open()
@@ -162,7 +162,6 @@ describe('the head of a page', () => {
     await page('radio')
     expect(document.querySelector('.settings-cards')!.firstElementChild).toBe(head())
     expect(document.querySelector('#settings-radios .setup-health')).not.toBeNull()
-    await page('microphone')
     expect(document.querySelector('#settings-computer-microphone > legend')!.textContent).toContain('IC-7300')
     // Nothing of it on a page with no radio's own fields, and nothing of the edit while there is none.
     for (const tab of ['cw', 'power', 'antenna', 'programs']) {
@@ -173,7 +172,7 @@ describe('the head of a page', () => {
     await page('radio')
     fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0])
     await waitFor(() => expect(document.querySelector('.radio-editing-note')).not.toBeNull())
-    for (const tab of ['power', 'antenna', 'programs', 'microphone']) {
+    for (const tab of ['power', 'antenna', 'programs']) {
       await page(tab)
       expect(head().textContent, tab).toContain('FTDX10')
     }

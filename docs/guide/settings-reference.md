@@ -1,6 +1,6 @@
 # Settings reference
 
-Settings is organized into twenty-four tabs. Only the active tab renders, so typing in
+Settings is organized into twenty-three tabs. Only the active tab renders, so typing in
 one field doesn't lag the whole panel. The tabs are listed down the left side in
 four groups: **My station**, **Modes**, **Log and network** and **Nexus**. Beside them is
 a list of the open tab's sections; click a name there to go to it. Each section
@@ -50,7 +50,6 @@ help and takes you to it.
 The tabs, in the order they appear:
 
 [My station](#my-station) · [You](#you) · [Radio](#radio) ·
-[Microphone and headphones](#microphone-and-headphones) ·
 [Power and safety](#power-and-safety) ·
 [Antenna and rotator](#antenna-and-rotator) · [FT8 and FT4](#ft8-and-ft4) ·
 [Phone](#phone) · [CW](#cw) · [RTTY and PSK](#rtty-and-psk) · [JS8](#js8) ·
@@ -646,18 +645,17 @@ No profile is "in use" and none loads at start: Nexus runs on your saved setting
 still waiting for **Apply** or its own **Save**); **Load** puts one back at once (it never changes your
 call, licence or radio list).
 
----
+### This computer: microphone and headphones
 
-## Microphone and headphones
+At the foot of the page: the microphone you talk into and the headphones you listen on, at this
+computer. They are not the radio's own sound, which is under [Audio](#audio).
 
-The microphone and the headphones of this computer.
-
-### Computer microphone (Phone)
+#### Computer microphone (Phone)
 
 The microphone Nexus sends on Phone when you talk through this computer instead of the
 radio's own microphone. Chosen for each radio.
 
-### Receive audio on this computer
+#### Receive audio on this computer
 
 This plays the audio your radio is RECEIVING out of a device on this computer — headphones
 or speakers — so you can hear the band, or check levels and RFI, without listening on the

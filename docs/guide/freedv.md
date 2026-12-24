@@ -46,7 +46,7 @@ all use USB there.
 
 ## 3. Hearing only FreeDV
 
-Turn off Nexus's own receive audio while you run FreeDV (**Settings ▸ Microphone and headphones ▸ Receive audio on this computer ▸ Play receive audio here**),
+Turn off Nexus's own receive audio while you run FreeDV (**Settings ▸ Radio ▸ Receive audio on this computer ▸ Play receive audio here**),
 so you hear FreeDV's decoded speech and not the modem
 signal underneath it.
 

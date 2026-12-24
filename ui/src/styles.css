@@ -17057,8 +17057,22 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
    sound, each as wide as the page. What is left flows in the columns below them. */
 .settings-slot > .settings-section[id='settings-radios'],
 .settings-slot > .settings-section[id='settings-rig-control'],
-.settings-slot > .settings-section[id='settings-audio'] {
+.settings-slot > .settings-section[id='settings-audio'],
+.settings-slot > .settings-section[id='settings-computer-sound'] {
   column-span: all;
+}
+/* At the foot of Radio, across the page: this computer's microphone and headphones, side by side where there is room. */
+.settings-slot > .settings-section[id='settings-computer-sound'][data-cards]:not([data-folded]) > .settings-subsections {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr));
+  align-items: start;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+.settings-slot > .settings-section[id='settings-computer-sound'][data-cards] > .settings-subsections > .settings-section {
+  margin: 0;
 }
 /* A section's place on its page (SettingsSection.tsx): no box of its own, so the section flows in the
    columns as if it stood in them. */

@@ -89,7 +89,7 @@ Ctrl+Shift+1 before you next operate.
 | The tabs of Settings | Across the top, on two lines | One list down the left side, in four groups |
 | The settings of the digital modes | One tab, named Digital | Six tabs: FT8 and FT4, RTTY and PSK, JS8, SSTV, APRS and Weak signal |
 | Your callsign, grid and licence | Station | **You** |
-| The receive audio on this computer, and the computer's microphone | Radio | **Microphone and headphones** |
+| The receive audio on this computer, and the computer's microphone | Radio | The foot of **Radio**, under **This computer** |
 | Tx Watchdog, Tune power, station power, the power caps, the amplifier, and who may key the radio | FT8 / FT4 and Radio | **Power and safety** |
 | The rotator | Radio | **Antenna and rotator** |
 | LoTW, eQSL, QRZ, ClubLog and the other services; the callbook | Services; Logbook | **Uploads and lookups** |
@@ -104,7 +104,7 @@ The Settings tabs, in their groups:
 
 | Group | Tabs |
 |---|---|
-| **My station** | You, Radio, Microphone and headphones, Power and safety, Antenna and rotator |
+| **My station** | You, Radio, Power and safety, Antenna and rotator |
 | **Modes** | FT8 and FT4, Phone, CW, RTTY and PSK, JS8, SSTV, APRS, Weak signal, Satellites, Contests |
 | **Log and network** | Logbook, Uploads and lookups, Spots and alerts, Other programs, Remote |
 | **Nexus** | Look, Maps and waterfall, Nexus itself |

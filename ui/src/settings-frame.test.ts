@@ -1,4 +1,4 @@
-// THE SETTINGS FRAME (the redesign's Settings step): the 24 pages as a vertical list in four
+// THE SETTINGS FRAME (the redesign's Settings step): the 23 pages as a vertical list in four
 // quiet groups beside the sections, and the sections as cards in balanced columns in one scroller.
 //
 // Computed, never grepped: each check asks which declaration WINS on the element, per viewport tier,

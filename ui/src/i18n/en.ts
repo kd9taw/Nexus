@@ -905,7 +905,6 @@ export const EN = {
   'settings.help.word': 'Help',
   'settings.help.for': 'Help: {{name}}',
   'settings.saving.group.radio': 'Radio and its sound',
-  'settings.tabs.microphone': 'Microphone and headphones',
   'settings.radios.whose.inUse': '{{name}}, in use',
   'settings.radios.whose.notInUse': '{{name}}, not in use',
   'settings.radios.routing.title': 'Which radio for which band',
@@ -9648,6 +9647,7 @@ export const EN = {
   'settings.audio.rxGain.hint':
     'Boost a quiet interface until RX Level reads around 30 dB — the meter responds as you release the slider. Leave at ×1.0 unless the meter reads low (under ~15 dB) — FT8 decodes on a small signal, so you rarely need much.',
   // The computer microphone for Phone, per radio (crates/tempo-app/src/engine/pc_mic.rs).
+  'settings.computerSound.legend': 'This computer: microphone and headphones',
   'settings.audio.pcMic.title': 'Computer microphone (Phone)',
   'settings.audio.pcMic.label': 'Use this computer\'s microphone',
   'settings.audio.pcMic.hint':
@@ -9695,10 +9695,10 @@ export const EN = {
   'settings.headphoneMonitor.level.aria': 'Receive listening level',
   // #468: the same level as a slider in the top bar, shown while receive audio plays here.
   'topbar.listen.title':
-    'Listening level {{pct}}%: how loud Nexus plays the receive audio on this computer (Settings ▸ Microphone and headphones ▸ Receive audio on this computer). Past 100% it boosts up to +20 dB, for a radio whose USB audio is quiet. Click to change.',
+    'Listening level {{pct}}%: how loud Nexus plays the receive audio on this computer (Settings ▸ Radio ▸ Receive audio on this computer). Past 100% it boosts up to +20 dB, for a radio whose USB audio is quiet. Click to change.',
   // #480: past 100% the listening level is a boost, in dB.
   'topbar.listen.boostTitle':
-    'Listening level 100% + {{db}} dB of boost, for a radio whose USB audio is quiet: how loud Nexus plays the receive audio on this computer (Settings ▸ Microphone and headphones ▸ Receive audio on this computer). The decoders hear the radio’s audio unchanged. Click to change.',
+    'Listening level 100% + {{db}} dB of boost, for a radio whose USB audio is quiet: how loud Nexus plays the receive audio on this computer (Settings ▸ Radio ▸ Receive audio on this computer). The decoders hear the radio’s audio unchanged. Click to change.',
   'settings.headphoneMonitor.level.hint':
     'Headphone listening volume. Past 100% the slider boosts up to +20 dB, for a radio whose USB audio is quiet even with its volume turned up. Only what you hear changes: the decoders and TX are not affected.',
 
@@ -15865,9 +15865,9 @@ export const EN = {
   'shell.lane.pcMic.message': 'COMPUTER MIC',
   'shell.lane.pcMic.detail': 'At {{time}} UTC: {{why}}',
   'shell.lane.pcMic.noDevice':
-    'no microphone is chosen for this radio, so nothing was sent. Choose one in Settings ▸ Microphone and headphones.',
+    'no microphone is chosen for this radio, so nothing was sent. Choose one in Settings ▸ Radio ▸ Computer microphone (Phone).',
   'shell.lane.pcMic.sameAsReceive':
-    'the chosen microphone is this radio\'s receive input, so nothing was sent: that would put the band back on the air. Choose your microphone in Settings ▸ Microphone and headphones.',
+    'the chosen microphone is this radio\'s receive input, so nothing was sent: that would put the band back on the air. Choose your microphone in Settings ▸ Radio ▸ Computer microphone (Phone).',
   'shell.lane.pcMic.openFailed':
     'the microphone would not open, so nothing was sent. Check that it is plugged in and not held by another program.',
   'shell.lane.pcMic.deviceLost':
@@ -15887,9 +15887,9 @@ export const EN = {
   'shell.lane.pcMic.flexMic':
     'the radio stayed on its own mic: Nexus\'s Flex client asked it to take this computer\'s audio over DAX, and it had not switched within 2 seconds, so nothing was sent. Press PTT again.',
   'shell.lane.pcMic.radioReceive':
-    'the chosen microphone carries a radio\'s receive audio (another radio\'s receive input, or a Flex DAX receive channel), so nothing was sent: that would put the band on the air. Choose your microphone in Settings ▸ Microphone and headphones.',
+    'the chosen microphone carries a radio\'s receive audio (another radio\'s receive input, or a Flex DAX receive channel), so nothing was sent: that would put the band on the air. Choose your microphone in Settings ▸ Radio ▸ Computer microphone (Phone).',
   'shell.lane.pcMic.loopback':
-    'the chosen microphone is a loopback or a virtual cable, which carries what this computer plays, Nexus\'s own transmit audio included, so nothing was sent. Choose your microphone in Settings ▸ Microphone and headphones.',
+    'the chosen microphone is a loopback or a virtual cable, which carries what this computer plays, Nexus\'s own transmit audio included, so nothing was sent. Choose your microphone in Settings ▸ Radio ▸ Computer microphone (Phone).',
   'shell.lane.pcMic.gateDown':
     'transmit stopped being allowed during the over (TX off, outside your licence, a tune, leaving Phone, or another radio, microphone or audio route), so Nexus unkeyed the radio.',
   'shell.lane.pcMic.interrupted':
@@ -15899,7 +15899,7 @@ export const EN = {
   'shell.lane.pcMic.txAudio':
     'the radio\'s transmit audio output would not open, so the radio was not keyed: it would have gone on the air with no audio. Check that the radio is on with its USB audio connected, and that its TX audio device in Settings ▸ Radio ▸ Audio is the radio\'s.',
   'shell.lane.pcMic.unsure':
-    'the chosen microphone cannot be told apart from an input that may carry the band (a sound server\'s default input such as default, pulse or pipewire, receive set to the system default, or an input named in a sound configuration file), so nothing was sent: that could put the band on the air. Pick the microphone by its own sound card, and give this radio\'s receive input its own card (Settings ▸ Microphone and headphones, and Settings ▸ Radio ▸ Audio).',
+    'the chosen microphone cannot be told apart from an input that may carry the band (a sound server\'s default input such as default, pulse or pipewire, receive set to the system default, or an input named in a sound configuration file), so nothing was sent: that could put the band on the air. Pick the microphone by its own sound card, and give this radio\'s receive input its own card (Settings ▸ Radio ▸ Computer microphone (Phone), and Settings ▸ Radio ▸ Audio).',
   // A voice-keyer message Nexus's own Flex client dropped without keying the radio (Phone at the
   // shack, native audio on): the radio did not switch its transmit audio to DAX within 2 seconds,
   // or something else keyed it first. Never played later; the next message the keyer accepts
@@ -18052,7 +18052,7 @@ export const EN = {
   'frame.moved.tabs.to': 'One list down the left side, in four groups',
   'frame.moved.pages.what': 'The pages of {{settings}}',
   'frame.moved.pages.from': 'Eighteen tabs, one for each part of the program',
-  'frame.moved.pages.to': '24 pages, opening on {{home}} and named for what you want to do: {{sound}}, {{power}}, {{uploads}} and more',
+  'frame.moved.pages.to': '23 pages, opening on {{home}} and named for what you want to do: {{antenna}}, {{power}}, {{uploads}} and more',
   'frame.moved.digital.what': 'The Digital tab of {{settings}}',
   'frame.moved.digital.from': 'One tab',
   'frame.moved.digital.to': 'Six tabs: FT8 and FT4, {{weak}}, {{keyboard}}, JS8, SSTV and APRS',

@@ -180,7 +180,6 @@ describe('Linux: the picker reads like the operator’s own system', () => {
     renderPanel()
     await openRadioTab()
     for (const name of ['Input Device (RX)', 'Output Device (TX)', 'Headphones or speakers']) {
-      if (name === 'Headphones or speakers') fireEvent.click(await findPageRow('Microphone and headphones'))
       const sel = await picker(name)
       expect([...sel.options].map((o) => o.textContent?.trim())).toContain('USB AUDIO CODEC')
     }
