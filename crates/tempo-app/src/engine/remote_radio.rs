@@ -174,6 +174,7 @@ impl Engine {
         if self.tx_enabled() || self.tx_owner().is_some() || self.sstv_in_flight() {
             return Err(Reason::StationBusy);
         }
+        self.remote_save_idle()?;
         self.remote_radio_context_check(retune)
     }
 
