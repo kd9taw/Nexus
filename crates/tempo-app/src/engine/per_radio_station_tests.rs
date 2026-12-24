@@ -377,3 +377,209 @@ fn a_keyer_picked_in_the_cockpit_survives_the_next_save() {
         "and is the radio's own"
     );
 }
+
+/// The settings of the Radio page that a radio not in use takes through its own edit, each with a
+/// value no radio of these tests starts with: the keying lines, split, scope source and headphone
+/// monitor.
+fn page_settings() -> Vec<(&'static str, serde_json::Value)> {
+    use serde_json::json;
+    vec![
+        ("catRtsKeysPtt", json!(true)),
+        ("catSerialHandshake", json!("hardware")),
+        ("catPttLineState", json!("high")),
+        ("splitMode", json!("fakeit")),
+        ("splitDetectEnabled", json!(true)),
+        ("scopeSource", json!("radio")),
+        ("sdrconnectHost", json!("192.0.2.7")),
+        ("sdrconnectPort", json!(6001)),
+        ("sdrconnectFollow", json!("scroll")),
+        ("monitorEnabled", json!(true)),
+        ("monitorDevice", json!("Headphones B")),
+        ("monitorLevel", json!(2.0)),
+    ]
+}
+
+/// The edit Settings sends for radio `id`: its fields as stored, without the page settings above
+/// the operator did not touch, and `changed`.
+fn page_edit(
+    e: &Engine,
+    id: u32,
+    changed: &[(&str, serde_json::Value)],
+) -> crate::settings::RadioProfilePatch {
+    let p = e.settings.radios.iter().find(|p| p.id == id).unwrap();
+    let mut all = serde_json::to_value(p).unwrap();
+    let fields = all.as_object_mut().unwrap();
+    for (name, _) in page_settings() {
+        fields.remove(name);
+    }
+    for (name, value) in changed {
+        fields.insert((*name).into(), value.clone());
+    }
+    serde_json::from_value(all).unwrap()
+}
+
+/// Radio `id` as it is stored, by name on the wire.
+fn stored(e: &Engine, id: u32) -> serde_json::Value {
+    serde_json::to_value(e.settings.radios.iter().find(|p| p.id == id).unwrap()).unwrap()
+}
+
+/// Radio A in use with its own cable, and radio B, never set up.
+fn a_in_use_and_b() -> (Engine, u32) {
+    let mut e = Engine::new("KD9TAW", "EN52", 0);
+    e.settings.ensure_radio_profiles();
+    radio_a(&mut e);
+    let b = e.add_radio();
+    (e, b)
+}
+
+/// ★ EACH SETTING OF THE RADIO PAGE IS SAVED ON THE RADIO PICKED, AND ON NO OTHER. Radio A is in
+/// use; each setting in turn is saved for radio B. B has it, everything else of B's and all of A's
+/// is as it was, what the radio loop and the transmit gates read (the flat fields) has not moved,
+/// and an over planned before the save still goes out.
+#[test]
+fn a_setting_saved_for_a_radio_not_in_use_is_that_radios_and_touches_nothing_live() {
+    for (name, value) in page_settings() {
+        let (mut e, b) = a_in_use_and_b();
+        e.broadcast_queue.push_back("CQ KD9TAW".into());
+        e.tx_queue.push_back("KD9TAW TEST".into());
+        let before = (
+            e.settings.active_radio,
+            serde_json::to_value(&e.settings).unwrap(),
+        );
+        let (a_was, mut b_was, gate) = (stored(&e, 0), stored(&e, b), e.tx_gate_gen);
+        assert_ne!(b_was[name], value, "{name}: premise, B has another value");
+
+        let edit = page_edit(&e, b, &[(name, value.clone())]);
+        e.update_radio_profile(b, edit).unwrap();
+
+        b_was[name] = value.clone();
+        assert_eq!(stored(&e, b), b_was, "{name}: B has it, and only it");
+        assert_eq!(
+            stored(&e, 0),
+            a_was,
+            "{name}: the radio in use keeps its own"
+        );
+        let mut flat = serde_json::to_value(&e.settings).unwrap();
+        flat["radios"] = before.1["radios"].clone();
+        assert_eq!(flat, before.1, "{name}: nothing the radio loop reads moved");
+        assert_eq!(e.settings.active_radio, before.0, "{name}: no switch");
+        assert_eq!(e.tx_gate_gen, gate, "{name}: a planned over still keys");
+        assert_eq!(
+            (e.broadcast_queue.len(), e.tx_queue.len()),
+            (1, 1),
+            "{name}: what waited to go out still waits"
+        );
+    }
+}
+
+/// ★ MADE ACTIVE, THE RADIO WORKS AS IF THE SETTINGS HAD BEEN MADE ON IT WHILE IN USE. Set for radio
+/// B while A is in use and then switched to, or set through B's own form while B is in use: the
+/// same settings, whole.
+#[test]
+fn a_radio_set_up_while_not_in_use_works_as_if_set_up_in_use() {
+    let changed = page_settings();
+    let (mut away, b) = a_in_use_and_b();
+    let edit = page_edit(&away, b, &changed);
+    away.update_radio_profile(b, edit).unwrap();
+    away.set_active_radio(b);
+
+    let (mut inuse, b2) = a_in_use_and_b();
+    inuse.set_active_radio(b2);
+    let mut form = serde_json::to_value(&inuse.settings).unwrap();
+    for (name, value) in &changed {
+        form[*name] = value.clone();
+    }
+    inuse.apply_settings(serde_json::from_value(form).unwrap());
+
+    let all = |e: &Engine| serde_json::to_value(&e.settings).unwrap();
+    for (name, value) in &changed {
+        assert_eq!(&all(&away)[*name], value, "{name} is in force on B");
+    }
+    // The dial apart: it is noted on the radio in use as it goes, and only one of the two was in use.
+    let radio = |e: &Engine, id: u32| {
+        let mut p = stored(e, id);
+        for dial in ["lastBand", "lastDialMhz", "lastSideband"] {
+            p.as_object_mut().unwrap().remove(dial);
+        }
+        p
+    };
+    assert_eq!(radio(&away, b), radio(&inuse, b2));
+    let (mut x, mut y) = (all(&away), all(&inuse));
+    for s in [&mut x, &mut y] {
+        s.as_object_mut().unwrap().remove("radios");
+    }
+    assert_eq!(x, y);
+}
+
+/// ⛔ AN EDIT THAT SAYS NOTHING OF A KEYING LINE WRITES NONE. Another window ticked "Interface keys
+/// RTS on the CAT port" for radio B, and set its handshake and keying line; this window, opened
+/// before, saves B's baud. B keeps all three: a default written over them could hold the radio in
+/// transmit. The same for the other way round, and for a payload from before the fields.
+#[test]
+fn an_edit_of_another_setting_never_writes_a_keying_line() {
+    let lines = ["catRtsKeysPtt", "catSerialHandshake", "catPttLineState"];
+    let (mut e, b) = a_in_use_and_b();
+    let mut stale = page_edit(&e, b, &[]);
+    stale.baud = 4800;
+    let set = page_settings();
+    let edit = page_edit(&e, b, &set);
+    e.update_radio_profile(b, edit).unwrap();
+    e.update_radio_profile(b, stale).unwrap();
+    assert_eq!(stored(&e, b)["baud"], 4800, "the stale window's own change");
+    for (name, value) in &set {
+        assert_eq!(&stored(&e, b)[*name], value, "{name} kept");
+    }
+    // One line changed leaves the other two.
+    let edit = page_edit(&e, b, &[("catRtsKeysPtt", serde_json::json!(false))]);
+    e.update_radio_profile(b, edit).unwrap();
+    assert_eq!(
+        lines.map(|l| stored(&e, b)[l].clone()),
+        [
+            serde_json::json!(false),
+            serde_json::json!("hardware"),
+            serde_json::json!("high")
+        ]
+    );
+}
+
+/// ★ A SECOND RADIO THAT NEVER HAD ITS OWN KEEPS ACTING AS IT DOES TODAY. In a file whose radios
+/// have none of these settings (up to 1.26.4's own upgrade of an older one), radio 1 has no RTS
+/// keying, the handshake and keying line on Auto, and the station's split, whatever radio 0's cable
+/// is. Loading the file and editing something else of radio 1 leaves that so; ticking RTS for it
+/// sets radio 1's and leaves radio 0's lines alone.
+#[test]
+fn a_second_radio_without_its_own_lines_acts_as_before_until_they_are_set() {
+    let mut e = Engine::with_settings(old_file());
+    let own = |e: &Engine, id: u32| {
+        let p = stored(e, id);
+        (
+            p["catRtsKeysPtt"].clone(),
+            p["catSerialHandshake"].clone(),
+            p["catPttLineState"].clone(),
+            p["splitMode"].clone(),
+        )
+    };
+    let fresh = (
+        serde_json::json!(false),
+        serde_json::json!("auto"),
+        serde_json::json!("auto"),
+        serde_json::json!("rig"),
+    );
+    assert_eq!(own(&e, 1), fresh);
+    let radio0 = own(&e, 0);
+    assert_eq!(
+        (&radio0.0, &radio0.2),
+        (&serde_json::json!(true), &serde_json::json!("low"))
+    );
+
+    let mut edit = page_edit(&e, 1, &[]);
+    edit.baud = 4800;
+    e.update_radio_profile(1, edit).unwrap();
+    assert_eq!(own(&e, 1), fresh, "an edit of the baud");
+
+    let edit = page_edit(&e, 1, &[("catRtsKeysPtt", serde_json::json!(true))]);
+    e.update_radio_profile(1, edit).unwrap();
+    assert_eq!(own(&e, 1).0, serde_json::json!(true), "ticked for radio 1");
+    assert_eq!((own(&e, 1).1, own(&e, 1).2), (fresh.1, fresh.2));
+    assert_eq!(own(&e, 0), radio0, "radio 0's lines");
+}

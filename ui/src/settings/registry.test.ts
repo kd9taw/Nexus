@@ -61,7 +61,7 @@ const decode = (s: string) => {
 function panelLegends(): string[] {
   return [...panelSrc.matchAll(/<legend>([\s\S]*?)<\/legend>/g)].map((m) =>
     // The radio's name some headings carry beside theirs is no part of the heading.
-    decode(m[1].replace(/\s*\{whose\('\w+'\)\}/, '').replace(/\s+/g, ' ')),
+    decode(m[1].replace(/\s*\{whose\(\)\}/, '').replace(/\s+/g, ' ')),
   )
 }
 

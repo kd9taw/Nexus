@@ -27841,6 +27841,7 @@ mod tests {
     mod psk63_keying;
     mod ptt_lines;
     mod radio_loop_pins;
+    mod radio_not_in_use;
     mod readback_coverage;
     mod receive_source;
     mod receiver_follow;

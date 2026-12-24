@@ -372,10 +372,9 @@ the rig that ends up active.
 
 ### Rig & CAT
 
-These boxes are those of the radio you picked under **Radios**. A few settings on this page always
-belong to **the radio in use**, whichever one is shown, and say so: **Interface keys RTS on the
-CAT port**, **Split operation**, **Follow the radio's split**, **Serial handshake** and
-**Keying line at startup**. To set those for another radio, make it active first. **Read the sub receiver** and
+These boxes are those of the radio you picked under **Radios**, its serial lines, split and scope
+source included. Set up a radio that is not in use and nothing is sent to any radio: its settings
+wait until you make it active. **Read the sub receiver** and
 **Wheel tuning sensitivity** are one setting for all your radios. So is **Sharing port**, on
 [Programs that use this radio (rigctld)](#programs-that-use-this-radio-rigctld).
 
@@ -541,7 +540,7 @@ frequency, with the dial, the passband and spots drawn on it as usual.
   the dial nears the edge*), which moves SDRconnect's own display far less. A retune in
   SDRconnect's window is drawn where it went; Nexus retunes again only when the dial moves.
 - Pick the receiver, and an RSPduo's tuner mode, in SDRconnect. Nexus uses the primary tuner.
-- Each radio keeps its own scope source, and this shows that of the radio in use. The
+- Each radio keeps its own scope source, and this shows that of the radio you picked. The
   receiver's centre follows whichever radio is active, but the receiver still hears only the rig
   whose RX OUT feeds it.
 - Receive only: Nexus never transmits through SDRconnect and sends it no CAT. Clicking a spot on
@@ -562,8 +561,8 @@ frequency, with the dial, the passband and spots drawn on it as usual.
   radio's own split, so a split you set at the radio is the one it checks your
   licence privileges against; if the radio says it is split but not where it
   transmits, Nexus will not transmit. Nexus first asks each radio whether its
-  split can be read without moving it, and never asks one that cannot. It belongs to
-  the radio in use, like Split operation.
+  split can be read without moving it, and never asks one that cannot. Each
+  radio has its own, like Split operation.
 - **Read the sub receiver** — for a radio with a second receiver: **On request only**
   (the default), **Slowly** or **Off**. An IC-9700 has no way to read its
   sub receiver without switching to it, so each read briefly selects the sub band
@@ -640,7 +639,7 @@ frequency, with the dial, the passband and spots drawn on it as usual.
   rig keys at launch. If CAT stops working after a change, put it back on Auto:
   on some rigs Hamlib quietly refuses the setting and then answers without ever
   having opened the radio, so you get a CAT light and a rig that ignores you.
-  It belongs to the radio in use.
+  Each radio has its own.
 - **Keying line at startup** — **Auto** (the default), **Never touch it**,
   **Hold it low** or **Hold it high**: what the serial line that keys your
   transmitter (RTS or DTR) is held at while you are not transmitting. It exists
@@ -648,7 +647,7 @@ frequency, with the dial, the passband and spots drawn on it as usual.
   leave it on Auto unless that is happening to you. Auto changes nothing about
   how your station works today. If CAT stops working after a change, put it back
   on Auto. Only you can see whether the rig unkeys, so try it on a rig you are
-  watching. It belongs to the radio in use.
+  watching. Each radio has its own.
 
 ### Profiles
 

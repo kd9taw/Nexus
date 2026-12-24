@@ -6529,6 +6529,36 @@ pub struct RadioProfilePatch {
     /// it leaves the radio's stored value alone.
     #[serde(default)]
     pub flex_spots: Option<bool>,
+    /// The radio's own settings of the Radio page that say how its cable, split, scope source and
+    /// headphone monitor work: see `RadioProfile::cat_rts_keys_ptt` and its neighbours.
+    ///
+    /// ⛔ `Option`s, and an absent one leaves the radio's stored value alone. A line held wrongly
+    /// keys a transmitter, so no form, an older one or one opened before another window's save, may
+    /// write a default or an old copy over it: Settings sends only the ones the operator changed.
+    #[serde(default)]
+    pub cat_rts_keys_ptt: Option<bool>,
+    #[serde(default)]
+    pub cat_serial_handshake: Option<String>,
+    #[serde(default)]
+    pub cat_ptt_line_state: Option<String>,
+    #[serde(default)]
+    pub split_mode: Option<SplitMode>,
+    #[serde(default)]
+    pub split_detect_enabled: Option<bool>,
+    #[serde(default)]
+    pub scope_source: Option<String>,
+    #[serde(default)]
+    pub sdrconnect_host: Option<String>,
+    #[serde(default)]
+    pub sdrconnect_port: Option<u16>,
+    #[serde(default)]
+    pub sdrconnect_follow: Option<String>,
+    #[serde(default)]
+    pub monitor_enabled: Option<bool>,
+    #[serde(default)]
+    pub monitor_device: Option<String>,
+    #[serde(default)]
+    pub monitor_level: Option<f32>,
 }
 
 impl Settings {
@@ -6682,6 +6712,43 @@ impl RadioProfilePatch {
         }
         if let Some(v) = self.flex_spots {
             p.flex_spots = v;
+        }
+        // The radio's own lines, split, scope source and monitor, the same way.
+        if let Some(v) = self.cat_rts_keys_ptt {
+            p.cat_rts_keys_ptt = v;
+        }
+        if let Some(v) = self.cat_serial_handshake {
+            p.cat_serial_handshake = v;
+        }
+        if let Some(v) = self.cat_ptt_line_state {
+            p.cat_ptt_line_state = v;
+        }
+        if let Some(v) = self.split_mode {
+            p.split_mode = v;
+        }
+        if let Some(v) = self.split_detect_enabled {
+            p.split_detect_enabled = v;
+        }
+        if let Some(v) = self.scope_source {
+            p.scope_source = v;
+        }
+        if let Some(v) = self.sdrconnect_host {
+            p.sdrconnect_host = v;
+        }
+        if let Some(v) = self.sdrconnect_port {
+            p.sdrconnect_port = v;
+        }
+        if let Some(v) = self.sdrconnect_follow {
+            p.sdrconnect_follow = v;
+        }
+        if let Some(v) = self.monitor_enabled {
+            p.monitor_enabled = v;
+        }
+        if let Some(v) = self.monitor_device {
+            p.monitor_device = v;
+        }
+        if let Some(v) = self.monitor_level {
+            p.monitor_level = v;
         }
     }
 }
@@ -11259,6 +11326,18 @@ mod tests {
             tci_pan: Some(true),
             tci_spots: Some(true),
             flex_spots: Some(true),
+            cat_rts_keys_ptt: Some(true),
+            cat_serial_handshake: Some("hardware".into()),
+            cat_ptt_line_state: Some("low".into()),
+            split_mode: Some(SplitMode::Rig),
+            split_detect_enabled: Some(true),
+            scope_source: Some("sdrconnect".into()),
+            sdrconnect_host: Some("192.0.2.40".into()),
+            sdrconnect_port: Some(5455),
+            sdrconnect_follow: Some("scroll".into()),
+            monitor_enabled: Some(true),
+            monitor_device: Some("Headphones".into()),
+            monitor_level: Some(0.75),
         };
 
         let sent = serde_json::to_value(&patch).expect("patch serializes");
@@ -11688,12 +11767,30 @@ mod tests {
             // Never shown, never edited: says the per-radio station fields are the radio's own.
             "perRadioSeeded",
         ];
-        // The per-radio station fields are edited through the radio in use's own form (the flat
-        // mirror), as they were before they were per radio. The patch applies onto the stored
-        // profile, so an Edit of another radio leaves them as they are.
+        // The per-radio station fields that stand on other pages than Radio are edited through the
+        // radio in use's own form (the flat mirror), as they were before they were per radio. The
+        // patch applies onto the stored profile, so an Edit of another radio leaves them as they are.
+        const THROUGH_THE_RADIO_IN_USE: [&str; 16] = [
+            "catRtsState",
+            "catDtrState",
+            "cwKeyer",
+            "winkeyerPort",
+            "cwKeyPort",
+            "cwKeyLine",
+            "rttyBackend",
+            "rttyFskPort",
+            "rttyFskLine",
+            "voiceMicDevice",
+            "maxPowerPhone",
+            "maxPowerCw",
+            "maxPowerDigital",
+            "maxPowerAm",
+            "tunePowerPct",
+            "sstvTxPowerPct",
+        ];
         let not_editable: Vec<&str> = NOT_EDITABLE
             .iter()
-            .chain(PER_RADIO_STATION_FIELDS.iter())
+            .chain(THROUGH_THE_RADIO_IN_USE.iter())
             .copied()
             .collect();
         let profile = serde_json::to_value(RadioProfile::default()).expect("profile serializes");
@@ -11753,6 +11850,18 @@ mod tests {
             tci_pan: None,
             tci_spots: None,
             flex_spots: None,
+            cat_rts_keys_ptt: None,
+            cat_serial_handshake: None,
+            cat_ptt_line_state: None,
+            split_mode: None,
+            split_detect_enabled: None,
+            scope_source: None,
+            sdrconnect_host: None,
+            sdrconnect_port: None,
+            sdrconnect_follow: None,
+            monitor_enabled: None,
+            monitor_device: None,
+            monitor_level: None,
         })
         .expect("patch serializes");
         let patch_keys: Vec<&str> = patch
@@ -11928,6 +12037,18 @@ mod tests {
             tci_pan: None,
             tci_spots: None,
             flex_spots: None,
+            cat_rts_keys_ptt: None,
+            cat_serial_handshake: None,
+            cat_ptt_line_state: None,
+            split_mode: None,
+            split_detect_enabled: None,
+            scope_source: None,
+            sdrconnect_host: None,
+            sdrconnect_port: None,
+            sdrconnect_follow: None,
+            monitor_enabled: None,
+            monitor_device: None,
+            monitor_level: None,
         })
         .expect("patch serializes");
         let rust_keys: Vec<&str> = rust
@@ -12285,6 +12406,18 @@ mod tests {
             tci_pan: Some(p.tci_pan),
             tci_spots: Some(p.tci_spots),
             flex_spots: Some(p.flex_spots),
+            cat_rts_keys_ptt: Some(p.cat_rts_keys_ptt),
+            cat_serial_handshake: Some(p.cat_serial_handshake.clone()),
+            cat_ptt_line_state: Some(p.cat_ptt_line_state.clone()),
+            split_mode: Some(p.split_mode),
+            split_detect_enabled: Some(p.split_detect_enabled),
+            scope_source: Some(p.scope_source.clone()),
+            sdrconnect_host: Some(p.sdrconnect_host.clone()),
+            sdrconnect_port: Some(p.sdrconnect_port),
+            sdrconnect_follow: Some(p.sdrconnect_follow.clone()),
+            monitor_enabled: Some(p.monitor_enabled),
+            monitor_device: Some(p.monitor_device.clone()),
+            monitor_level: Some(p.monitor_level),
         }
     }
 

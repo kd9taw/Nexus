@@ -315,8 +315,8 @@ describe('the radio and its sound on one page', () => {
   it('what follows the radio in use says so while another radio is picked', async () => {
     await open([FT710, FT991A], { txLevel: 0.5 })
     await pick('FT-991A')
-    expect(at('scope-source').querySelector('legend')!.textContent).toContain('FT-710, in use')
-    for (const id of ['scope-source', 'rig-more']) expect(at(id).textContent).toContain('To set FT-991A’s own, make it active.')
+    // Only what is heard does: the scope source, the split and the serial lines are the picked radio's.
+    for (const id of ['rig-control', 'scope-source', 'rig-more']) expect(at(id).textContent).not.toContain('make it active')
     expect(at('audio').querySelector('[data-hears]')!.textContent).toContain('FT-710')
   })
 

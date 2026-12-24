@@ -7295,6 +7295,20 @@ export interface RadioProfile {
   /** Nexus's spots on a Flex radio's own panadapter, through Nexus's Flex client (off by default;
    *  a click there tunes nothing). Per radio. */
   flexSpots?: boolean
+  /** This radio's own serial lines, split, scope source and headphone monitor (the flat `Settings` fields of the same
+   *  names are the radio in use's). */
+  catRtsKeysPtt?: boolean
+  catSerialHandshake?: string
+  catPttLineState?: string
+  splitMode?: 'none' | 'rig' | 'fakeit'
+  splitDetectEnabled?: boolean
+  scopeSource?: string
+  sdrconnectHost?: string
+  sdrconnectPort?: number
+  sdrconnectFollow?: string
+  monitorEnabled?: boolean
+  monitorDevice?: string
+  monitorLevel?: number
 }
 
 /** A compact per-radio summary for the multi-radio switcher (dual-radio). One per configured

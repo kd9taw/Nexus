@@ -12,7 +12,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor, within, type ByRoleMatcher } from '@testing-library/react'
 import { pageRow } from './settingsPages.testkit'
-import { openSettled, saveAll } from './settingsSave.testkit'
+import { openSettled, saveAll, saveAll as pressSaves } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import { openService } from './serviceLine.testkit'
 import { EN } from '../i18n/en'
@@ -644,7 +644,8 @@ describe("a radio's settings changed elsewhere survive a save of the form", () =
     applyToRadio(1, { audioIn: 'in-setup', pttMethod: 'vox' })
     fireEvent.click(screen.getByRole('tab', { name: 'Radio' }))
     fireEvent.change(within(await waitFor(() => { const el = document.getElementById('settings-audio'); expect(el).not.toBeNull(); return el! })).getAllByRole('combobox')[1], { target: { value: '' } })
-    await save()
+    // Only the radio's own save goes out: nothing of the station's changed.
+    await pressSaves()
     await waitFor(() => expect([radioNamed(1).audioOut, radioNamed(1).audioIn, radioNamed(1).pttMethod]).toEqual(['', 'in-setup', 'vox']))
     // …and the radio in use is not touched by it.
     expect([radioNamed(0).audioOut, station.audioOut]).toEqual(['out-0', 'out-0'])
