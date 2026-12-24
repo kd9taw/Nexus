@@ -125,6 +125,30 @@ fn a_call_the_second_pass_reads_differently_is_replaced_not_doubled() {
     let mut e = after_the_first_pass();
     find(&mut e, decode("CQ DX K1ABC FN31", 702.0, 0.4), FULL, 4);
     assert_eq!(calls(&e), ["K1ABC", "W2XYZ"], "another text");
+    // Also when it is not the first thing the second pass finds, or only its end brings it.
+    let mut e = after_the_first_pass();
+    let new = decode("CQ N3QQ FM19", 2100.0, 0.0);
+    let (again, last) = (
+        decode("CQ K1ABD FN31", 701.0, 0.12),
+        decode("CQ W2XYA FN20", 1499.0, 0.2),
+    );
+    find(&mut e, new.clone(), FULL, 4);
+    find(&mut e, again.clone(), FULL, 4);
+    assert_eq!(calls(&e), ["K1ABD", "N3QQ", "W2XYZ"], "a later find");
+    end(&mut e, vec![new, again, last], FULL, 4);
+    assert_eq!(calls(&e), ["K1ABD", "N3QQ", "W2XYA"], "at its end");
+}
+
+/// A reading that passed its error check takes the place of one accepted without it.
+#[test]
+fn a_checked_call_replaces_an_unchecked_one() {
+    let mut e = station(Tier::Ft8);
+    let mut guess = decode("CQ G0GUESS IO91", 700.0, 0.1);
+    guess.unchecked = true;
+    find(&mut e, guess, EARLY, 4);
+    assert_eq!(calls(&e), ["G0GUESS"], "premise: the unchecked reading");
+    find(&mut e, decode("CQ K1ABC FN31", 701.0, 0.1), FULL, 4);
+    assert_eq!(calls(&e), ["K1ABC"]);
 }
 
 #[test]
@@ -144,6 +168,13 @@ fn a_station_near_another_or_read_without_a_check_replaces_nobody() {
     guess.unchecked = true;
     find(&mut e, guess, FULL, 4);
     assert!(calls(&e).contains(&"K1ABC".to_string()));
+    // Both go to the window, the guess marked: it draws only the checked one there.
+    let s = e.snapshot();
+    let marks = |rows: &[DecodeRow]| -> Vec<_> {
+        rows.iter().map(|r| (r.from.clone(), r.unchecked)).collect()
+    };
+    assert_eq!(marks(&s.recent_decodes), [(Some("N3QQ".into()), true)]);
+    assert!(marks(&s.earlier_decodes).contains(&(Some("K1ABC".into()), false)));
 }
 
 #[test]
@@ -163,6 +194,18 @@ fn the_next_period_and_a_band_change_clear_the_calls() {
     let mut e = both();
     e.set_frequency(21.074, "15m", "USB");
     assert!(calls(&e).is_empty(), "another band");
+}
+
+/// A period's pass that ends after the next period has begun never mixes the two periods' calls.
+#[test]
+fn a_late_pass_of_the_period_before_does_not_mix_the_calls() {
+    let mut e = after_the_first_pass();
+    find(&mut e, decode("CQ K4ZZ EM73", 900.0, 0.0), EARLY, 5);
+    assert_eq!(calls(&e), ["K4ZZ"], "premise: the next period has begun");
+    end(&mut e, vec![decode("CQ N3QQ FM19", 2100.0, 0.0)], FULL, 4);
+    assert_eq!(calls(&e), ["N3QQ"], "the late pass's own");
+    find(&mut e, decode("CQ K5ZZ EM10", 1300.0, 0.0), FULL, 5);
+    assert_eq!(calls(&e), ["K5ZZ"], "the next period's again");
 }
 
 /// The operator's Decode button (F6) is one more pass over the same period.

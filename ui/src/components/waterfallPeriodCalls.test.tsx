@@ -4,15 +4,20 @@
 // sends what its second pass adds as `recentDecodes`, with what the first pass had shown as `earlierDecodes`
 // (the engine's `period_calls_tests.rs` holds that half). Drawn by the waterfall on FT's board, by the FT
 // cockpit's own, and by one that comes on screen after the second pass (docked again from its own window).
+// A signal both passes read has one call over it, and the board's RF scope is given the same calls.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, render } from '@testing-library/react'
 
 vi.mock('../api', async (importOriginal) => (await import('../features/widgets/widgets.api.testkit')).widgetApi(await importOriginal<Record<string, unknown>>()))
 
+const scope = vi.hoisted(() => ({ ft: null as FtOverlay | null }))
+vi.mock('./RfScopePane', () => ({ RfScopePane: (p: { ft: FtOverlay | null }) => ((scope.ft = p.ft), null) }))
+
 import { APP_SNAPSHOT } from '../appCockpits.testkit'
 import { ftSlicesFrom, publishFtSlices } from '../features/selfFed/ft'
-import { WaterfallWidget } from '../features/widgets/ft/FtWidgets'
+import { RfScopeWidget, WaterfallWidget } from '../features/widgets/ft/FtWidgets'
 import { resetWidgetStores } from '../features/widgets/widgets.testkit'
+import type { FtOverlay } from '../spectrum/overlays'
 import type { AppSnapshot, DecodeRow, Tier } from '../types'
 import { OperateCockpit } from './OperateCockpit'
 import { panelsWith } from './stop-line.testkit'
@@ -32,8 +37,10 @@ afterEach(() => {
   resetWidgetStores(null)
 })
 
-const row = (from: string, freqHz: number, tier: Tier): DecodeRow => ({
-  from, snr: -8, dtSec: 0.1, freqHz, message: `CQ ${from} FN31`, isCq: true, directedToMe: false, worked: false, tier, rv: -1,
+/** `^` before a call: read without its error check. */
+const row = (call: string, freqHz: number, tier: Tier): DecodeRow => ({
+  from: call.replace('^', ''), snr: -8, dtSec: 0.1, freqHz, message: `CQ ${call.replace('^', '')} FN31`, isCq: true, directedToMe: false,
+  worked: false, tier, rv: -1, ...(call.startsWith('^') ? { unchecked: true } : {}),
 })
 const heard = (tier: Tier, recent: [string, number][], earlier?: [string, number][]): AppSnapshot =>
   ({
@@ -93,4 +100,29 @@ for (const tier of ['FT8', 'FT4'] as const)
         surface(tier).show(heard(tier, [['N3QQ', 2100]], [['K1ABC', 700], ['W2XYZ', 1500]]))
         expect(tags()).toEqual(['K1ABC', 'N3QQ', 'W2XYZ'])
       })
+
+      // The second pass can read a signal again without its error check: another text of the same station, or another call.
+      it.each([['the same call', '^K1ABC'], ['another call', '^G0GUESS']])('has one call on a signal read again unchecked as %s, and it goes with its period', (_, guess) => {
+        const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+        const s = surface(tier)
+        s.show(heard(tier, [['K1ABC', 700], ['W2XYZ', 1500]]))
+        s.show(heard(tier, [[guess, 700]], [['K1ABC', 700], ['W2XYZ', 1500]]))
+        expect(tags()).toEqual(['K1ABC', 'W2XYZ'])
+        s.show(heard(tier, [['K4ZZ', 900]]))
+        expect(tags()).toEqual(['K4ZZ'])
+        s.show(heard(tier, [['K5ZZ', 950], ['K6ZZ', 1960]]))
+        expect(tags()).toEqual(['K5ZZ', 'K6ZZ'])
+        expect(errors.mock.calls.filter((c) => String(c[0]).includes('same key'))).toEqual([])
+        errors.mockRestore()
+      })
     })
+
+it('gives the RF scope on the board the whole period’s calls, and the next period’s alone after it', () => {
+  const show = (snap: AppSnapshot) => act(() => publishFtSlices(ftSlicesFrom(snap, 'FT8', { needByCall: new Map() }, { theme: 'dark' }, false)))
+  const calls = () => scope.ft?.decodes.map((d) => d.call).sort()
+  show(heard('FT8', [['N3QQ', 2100]], [['K1ABC', 700], ['W2XYZ', 1500]]))
+  render(<RfScopeWidget instance="ft.rfScope" />)
+  expect(calls()).toEqual(['K1ABC', 'N3QQ', 'W2XYZ'])
+  show(heard('FT8', [['K4ZZ', 900]]))
+  expect(calls()).toEqual(['K4ZZ'])
+})
