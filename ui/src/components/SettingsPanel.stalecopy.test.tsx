@@ -576,7 +576,7 @@ describe('an edit made in any section of Settings is saved', () => {
     await loaded()
     changedElsewhere(elsewhere)
     const tab = SETTINGS_SECTIONS.find((s) => s.id === section)!.tab
-    fireEvent.click(screen.getByRole('tab', { name: SETTINGS_TABS.find((t) => t.id === tab)!.label }))
+    fireEvent.click(pageRow(SETTINGS_TABS.find((t) => t.id === tab)!.label))
     await edit()
     await save()
     expect(saved(station)).toEqual(expected)

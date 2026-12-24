@@ -16954,8 +16954,9 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   align-items: center;
   gap: 6px;
   min-height: 28px;
-  padding: 0 var(--space-3) 0 12px;
+  padding: 0 var(--space-3) 0 10px;
   border: none;
+  border-left: 2px solid transparent;
   background: transparent;
   color: var(--text-dim);
   text-align: left;
@@ -16986,14 +16987,14 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   text-overflow: ellipsis;
 }
 .settings-tabfold-holds {
-  font-size: calc(11px * var(--text-scale));
+  font-size: calc(12px * var(--text-scale));
 }
 /* Something on the page waits for Apply or its own Save. */
 .settings-tab-waits {
   position: relative;
   flex: none;
   color: var(--alert-warning);
-  font-size: calc(11px * var(--text-scale));
+  font-size: calc(12px * var(--text-scale));
   font-weight: 700;
 }
 .settings-tab {
