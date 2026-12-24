@@ -180,10 +180,11 @@ describe('the decodes answer does not outlive the form', () => {
     await toApp()
     return r
   }
-  /** A no on the decodes switch, from a saved yes. */
-  const sayNo = () => {
+  /** A no on the decodes switch, from a saved yes: at the station at once. */
+  const sayNo = async () => {
     fireEvent.click(heard())
     expect(heard().getAttribute('aria-checked'), 'the no took').toBe('false')
+    await waitFor(() => expect((station.osn as Settings['osn'])?.sendHeard).toBe(false))
   }
   /** The form reloaded from disk shows the decodes as saved there. */
   const reloadedTo = async (before: number, sendHeard: boolean) => {
@@ -225,7 +226,7 @@ describe('the decodes answer does not outlive the form', () => {
   for (const giveNo of [false, true]) {
     it(`restore of a saved yes: Show scores off and on keeps the restored yes (${giveNo ? 'after a no in the old form' : 'CONTROL'})`, async () => {
       await openApp(YESH)
-      if (giveNo) sayNo()
+      if (giveNo) await sayNo()
       await restore(YESH)
       scoresOffAndOn()
       expect(heard().getAttribute('aria-checked'), 'a no from the replaced form acted on the restored one').toBe('true')
@@ -254,7 +255,7 @@ describe('the decodes answer does not outlive the form', () => {
   for (const giveNo of [false, true]) {
     it(`the active radio changes under Settings: the reloaded yes survives Show scores off and on (${giveNo ? 'after a no in the old form' : 'CONTROL'})`, async () => {
       const { rerender } = await openApp(YESH)
-      if (giveNo) sayNo()
+      if (giveNo) await sayNo()
       // Elsewhere (the launch picker, the header) the station moves to the other radio; Settings follows it.
       station = { ...station, ...IC7300, activeRadio: 1, osn: structuredClone(YESH) }
       const before = api.get('getSettings').mock.calls.length
@@ -268,7 +269,7 @@ describe('the decodes answer does not outlive the form', () => {
   for (const giveNo of [false, true]) {
     it(`Make active: the reloaded yes survives Show scores off and on (${giveNo ? 'after a no in the old form' : 'CONTROL'})`, async () => {
       await openApp(YESH)
-      if (giveNo) sayNo()
+      if (giveNo) await sayNo()
       api.get('setActiveRadio').mockImplementation(() => {
         station = { ...station, ...IC7300, activeRadio: 1, osn: structuredClone(YESH) }
         return Promise.resolve(structuredClone(station))
@@ -324,11 +325,22 @@ describe('the decodes answer does not outlive the form', () => {
     it(`Load profile: the loaded yes survives Show scores off and on (${giveNo ? 'after a no in the old form' : 'CONTROL'})`, async () => {
       seedProfile()
       await openApp(YESH)
-      if (giveNo) sayNo()
+      if (giveNo) await sayNo()
+      // Said yes to again elsewhere: what the profile load reads.
+      station = { ...station, osn: structuredClone(YESH) }
       await loadProfile()
       expect(heard().getAttribute('aria-checked'), 'form osn back to disk yes').toBe('true')
       scoresOffAndOn()
       expect(heard().getAttribute('aria-checked'), 'a no from before the profile load acted on the loaded form').toBe('true')
     })
   }
+
+  it('Load profile the moment after a no: the no stays', async () => {
+    seedProfile()
+    await openApp(YESH)
+    fireEvent.click(heard())
+    await loadProfile()
+    await waitFor(() => expect(heard().getAttribute('aria-checked')).toBe('false'))
+    expect((station.osn as Settings['osn'])?.sendHeard).toBe(false)
+  })
 })

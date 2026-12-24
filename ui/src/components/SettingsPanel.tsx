@@ -2798,12 +2798,6 @@ export function SettingsPanel({
     const changes = changedSince(savedRef.current, payload)
     return editingRadioId != null && editingRadioId !== payload.activeRadio ? splitRadioFields(changes).rest : changes
   }
-  // ⛔ A network switch turned off stays off: a save made up before that, and sent after a question on screen, holds it on.
-  const osnKeptOff = (osn: OsnSettings, held: OsnSettings | undefined): OsnSettings => {
-    const page = formRef.current?.osn
-    const off = page ? osnTurnedOff(page, osn).filter((k) => !osnOn(held, k)) : []
-    return off.length > 0 ? withOsnOff(osn, off) : osn
-  }
   // ⛔ THE NETWORK'S SWITCHES ACT AT ONCE WHEN TURNED OFF, whatever else waits, is being saved, or is refused: what they
   // send stops now, not at an Apply that may never come. Turned on, they wait for it. Where the station does not take it,
   // that is said, and it waits for Apply like the rest.
@@ -2813,10 +2807,13 @@ export function SettingsPanel({
     const stood = osnStoodRef.current ?? savedRef.current?.osn
     // Stopped by its own switch, the figures or the decodes are not given back by another one.
     osnStoodRef.current = stood && either ? withOsnOff(stood, off) : stood
-    const name =
-      pressed === 'figures'
-        ? t('osn.settings.figures.stop')
-        : t(({ takePart: 'osn.settings.takePart.label', showScores: 'osn.settings.showScores.label', sendHeard: 'osn.settings.heard.label', notices: 'osn.settings.notices.label' } as const)[pressed])
+    const name = {
+      takePart: t('osn.settings.takePart.label'),
+      showScores: t('osn.settings.showScores.label'),
+      sendHeard: t('osn.settings.heard.label'),
+      figures: t('osn.settings.figures.stop'),
+      notices: t('osn.settings.notices.label'),
+    }[pressed]
     osnGoingRef.current = [...osnGoingRef.current, ...off]
     void saving.beside(async () => {
       try {
@@ -2826,17 +2823,20 @@ export function SettingsPanel({
           adoptSaved({ osn: read.osn })
           return
         }
-        // A no, saved, answers the page that asks (as in `saveForm`).
-        if (either && off.includes('sendHeard')) markOsnHeardSeen()
-        if (either && off.includes('figures')) markOsnFiguresSeen()
-        // An Apply under way still takes what it carried as saved when it ends: this is the later word.
+        // A no, saved, answers the page that asks (as in `saveForm`). One to a switch that was only waiting to go on is
+        // not saved yet.
+        if (read && either && off.includes('sendHeard')) markOsnHeardSeen()
+        if (read && either && off.includes('figures')) markOsnFiguresSeen()
+        if (read) {
+          onSaved?.()
+          pushToast(pressed === 'figures' ? t('settings.saving.saved', { name }) : t('settings.saving.savedAs', { name, value: t('settings.saving.off') }), 'success')
+        }
+        // ⛔ The page's saved copy moves only once the save under way has ended: that one was made up from the copy as it
+        // is, and a switch on in it would read as turned on since. An Apply takes what it carried as saved: this is later.
         await saving.answered()
         const was = savedRef.current?.osn
         if (savedRef.current && was) savedRef.current = { ...savedRef.current, osn: withOsnOff(was, off) }
         setSavedTick((n) => n + 1)
-        if (!read) return
-        onSaved?.()
-        pushToast(pressed === 'figures' ? t('settings.saving.saved', { name }) : t('settings.saving.savedAs', { name, value: t('settings.saving.off') }), 'success')
       } catch (err) {
         const why = typeof err === 'string' ? err : err instanceof Error ? err.message : ''
         pushToast(`${t('settings.saving.refused', { names: name })} ${why}`.trim(), 'error', 12000)
@@ -2865,7 +2865,7 @@ export function SettingsPanel({
       if ('js8HbAckDeny' in sent) {
         sent.js8HbAckDeny = mergeListEdit(savedRef.current?.js8HbAckDeny ?? [], payload.js8HbAckDeny ?? [], live.js8HbAckDeny ?? [])
       }
-      if (sent.osn) sent.osn = osnKeptOff(mergeKeyEdits(savedRef.current?.osn, sent.osn, live.osn), live.osn)
+      if (sent.osn) sent.osn = mergeKeyEdits(savedRef.current?.osn, sent.osn, live.osn)
       return sent
     })
     // A no on the network's decodes switch, saved, is the operator's answer: the page about the decodes is
@@ -3634,8 +3634,7 @@ export function SettingsPanel({
   // THE SAVE ITSELF, once every check above has passed (and the checklist, when it was offered, has
   // been answered). `forced` goes to the backend whatever the form held when it loaded (`saveForm`).
   // Shows the backend's words on a refusal, and rejects with them for a caller that shows them too.
-  const commitSave = async (asked: NonNullable<typeof form>, forced: Partial<Settings> = {}) => {
-    const next = asked.osn ? { ...asked, osn: osnKeptOff(asked.osn, savedRef.current?.osn) } : asked
+  const commitSave = async (next: NonNullable<typeof form>, forced: Partial<Settings> = {}) => {
     setStatus('saving')
     setError(null)
     try {
@@ -4169,12 +4168,13 @@ export function SettingsPanel({
               saved={osnStoodRef.current ?? savedRef.current?.osn}
               heardChoice={osnHeardChoice}
               onHeardChoice={setOsnHeardChoice}
+              onTurn={(osn) => {
+                const off = osnTurnedOff(osn, form.osn, savedRef.current?.osn)
+                if (off.length > 0) osnOff(osn, off)
+              }}
               onFiguresChoice={setOsnFiguresChoice}
               onChange={(osn) => {
                 markDirty()
-                const off = osnTurnedOff(osn, form.osn, savedRef.current?.osn)
-                if (off.length > 0) osnOff(osn, off)
-                if (formRef.current) formRef.current = { ...formRef.current, osn }
                 setForm((prev) => (prev ? { ...prev, osn } : prev))
               }}
             />

@@ -117,7 +117,7 @@ export const osnTurnedOff = (now: OsnSettings, ...were: (OsnSettings | undefined
  *  decodes ends too. */
 export function withOsnOff(osn: OsnSettings, off: readonly OsnSwitch[]): OsnSettings {
   const next = { ...osn }
-  for (const key of off) next[key] = false
+  for (const key of off) if (osnOn(next, key)) next[key] = false
   if (!next.takePart && !next.showScores) {
     if (next.figures) next.figures = false
     if (next.sendHeard) next.sendHeard = false

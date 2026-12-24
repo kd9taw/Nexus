@@ -90,6 +90,8 @@ interface Props {
   /** The value as it is saved, which the form's edits have not reached: what decides a fresh start. */
   saved: OsnSwitches | undefined
   onChange: (next: OsnSwitches) => void
+  /** Told of the same press just before `onChange`: Settings turns off at the station, at once, what it turns off. */
+  onTurn?: (next: OsnSwitches) => void
   /** The operator's own answer on the decodes switch in this form, or null before one. It is held with the form,
    *  by whoever holds the form, never in this section: Settings draws the section only while the App tab shows,
    *  and an answer kept here would be forgotten on leaving the tab while the form's unsaved edits live on, so
@@ -110,7 +112,8 @@ interface Props {
 export function OsnSettingsSection({
   value,
   saved,
-  onChange,
+  onChange: change,
+  onTurn,
   heardChoice,
   onHeardChoice,
   onFiguresChoice,
@@ -118,6 +121,10 @@ export function OsnSettingsSection({
   locked = false,
   setAtStation,
 }: Props) {
+  const onChange = (next: OsnSwitches) => {
+    onTurn?.(next)
+    change(next)
+  }
   const held = value ?? OFF
   // Without the network's consent the station sends nothing: both switches are off, whatever is stored.
   const osn = held.consented ? held : { ...held, takePart: false, showScores: false }
