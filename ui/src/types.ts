@@ -2355,6 +2355,10 @@ export interface RadioStatus {
    *  its mic, so Nexus's own Flex client kept the key off the air. Cleared by the next press that
    *  keys or fails for another reason; absent otherwise, and from a station older than it. */
   pttRefused?: PttRefused | null
+  /** True while the operator still holds a PTT press that a stop, TX Off or anything else that
+   *  turned TX off has ended: nothing is on the air from it, and TX On does not bring it back.
+   *  Gone once PTT is let go; absent otherwise, and from a station older than it. */
+  pttDropped?: boolean
   /** The last computer-microphone over that ended, or never keyed, for a reason the operator did not
    *  choose (crates/tempo-app/src/engine/pc_mic.rs). Absent until it happens. */
   pcMicEnded?: PcMicEnded | null

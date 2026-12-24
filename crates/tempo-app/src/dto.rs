@@ -2438,6 +2438,12 @@ pub struct RadioStatus {
     /// every snapshot before one is byte-identical.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ptt_refused: Option<PttRefused>,
+    /// `Some(true)`: the PTT press the operator still holds is over, because Stop TX, TX Off or
+    /// anything else that turned TX off dropped it, so the cockpit draws no ON AIR over it. It goes
+    /// when PTT is let go or pressed again. ABSENT until it happens, so every snapshot before one
+    /// is byte-identical.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ptt_dropped: Option<bool>,
     /// The last computer-microphone over (Phone, with this radio set to take the computer's
     /// microphone) that ended or never keyed for a reason the operator did not choose: no
     /// microphone set, it would not open, it went away mid-over, no audio came from it, or the

@@ -130,8 +130,7 @@ impl Engine {
     ///
     /// - `tuning` — the raw hold, not the privilege-masked [`Self::tuning`]: a carrier masked
     ///   by a QSY into a locked segment keys again the moment the dial comes back.
-    /// - `manual_ptt` — the operator's OWN latched key, raw for the same reason (re-arming TX
-    ///   would re-key it). Not `broker_ptt`: that is a foreign program's key.
+    /// - `manual_ptt` — the operator's OWN latched key, raw for the same reason. Not `broker_ptt`: that is a foreign program's key.
     /// - `rtty_streaming` / `psk_streaming` — the latch up, or what was typed still draining.
     fn presence_covered(&self) -> Vec<PresenceStop> {
         let mut up = Vec::new();
