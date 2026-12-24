@@ -98,6 +98,10 @@ impl Rig {
             self.remote_read_receiver_dsp(ReceiverDsp::Agc(speed), permission)?;
         }
         if repeater.is_some() {
+            permission.check(Instant::now())?;
+            if !self.learn_tone_switch() {
+                return Err(Reason::ReadingUnavailable);
+            }
             self.remote_read_repeater(retune.expected.dial_hz(), permission)?;
         }
         let target = retune.target.clone();

@@ -163,6 +163,14 @@ async function open(locale, text, more = {}) {
   await sleep(1200)
   return p
 }
+/** The strip once it stands still: two readings alike, 120 ms apart. */
+async function settled(p) {
+  let was = '', m = null
+  for (let i = 0; i < 40; i++) { await sleep(120); m = await p.evaluate('window.__strip.read()'); const k = JSON.stringify([m?.fit, m?.where]); if (m && k === was) return m; was = k }
+  return m
+}
+/** After a resize the bar above the strip is fitted again, which moves the strip: more than 700 ms on a loaded PC. */
+async function still(p) { await sleep(700); await settled(p) }
 /** The strip once a state is pushed in: read two frames later, and again where the alarms are not drawn yet. */
 async function push(p, radio, alarms) {
   const js = `window.__strip.push(${JSON.stringify(radio)}, ${JSON.stringify({ txAlarms: alarms })})`
@@ -207,7 +215,7 @@ async function walk(p, size, tag, states = STATES) {
   const found = [], got = new Map()
   const say = (st, x) => found.push(`${st.name}${st.tx ? ' keyed' : ''}: ${x}`)
   await p.resize(size)
-  await sleep(700)
+  await still(p)
   const base = {}
   let rest = null
   for (const st of states) {
@@ -252,7 +260,7 @@ async function walk(p, size, tag, states = STATES) {
  *  wide window, where there is room for it or nearly. */
 async function firstOver(p, size) {
   await p.resize(size)
-  await sleep(700)
+  await still(p)
   const f = []
   let rest = null
   for (const radio of [REST, { ...REST, ...KEY }, REST]) {
@@ -269,7 +277,7 @@ async function paths(p, size) {
   const found = []
   let tries = 0
   await p.resize(size)
-  await sleep(700)
+  await still(p)
   const wheel = async () => { const [x, y] = await p.evaluate('window.__strip.place()'); await p.call('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 600, deltaY: 0 }); await sleep(180); return p.evaluate('window.__strip.read()') }
   const poke = async () => { await p.evaluate('window.__strip.poke()'); await sleep(80); return p.evaluate('window.__strip.read()') }
   for (const [rig, extra] of Object.entries(RIGS)) for (const vox of [false, true]) for (const al of [[], [ONE]]) {
@@ -295,9 +303,7 @@ async function paths(p, size) {
 const undone = {}
 async function back(p, size, locale, text) {
   const found = [], js = (x) => p.evaluate(x)
-  const look = async () => { let was = '', m = null
-    for (let i = 0; i < 40; i++) { await sleep(120); m = await js('window.__strip.read()'); const k = JSON.stringify([m?.fit, m?.where]); if (m && k === was) return m; was = k }
-    return m }
+  const look = () => settled(p)
   const other = locale === 'en' ? 'ru' : 'en', small = text === 'larger' ? 'normal' : 'larger'
   const speak = async (l) => { await js(`__setLocale('${l}'), 1`); return put({}) } // the screen is worded again with the next snapshot
   const words = (v) => js(`document.documentElement.setAttribute('data-text-size', '${v}'), 1`)
@@ -312,7 +318,7 @@ async function back(p, size, locale, text) {
     'the processor buttons and VOX gone': [() => put({ ...PROC, vox: true }), () => put({})],
   }
   await p.resize(size)
-  await sleep(700)
+  await still(p)
   await put({})
   const base = await look()
   await js('window.__strip.watch()')
