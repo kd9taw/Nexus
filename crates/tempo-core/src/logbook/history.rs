@@ -775,6 +775,64 @@ pub(crate) fn created_after(conn: &Connection, after_seq: i64) -> Result<HashMap
     ids_with_seq(conn, &sql, [after_seq])
 }
 
+/// The last change's place in the order; 0 in a log with no history yet.
+pub(crate) fn last_seq(conn: &Connection) -> Result<i64> {
+    Ok(
+        conn.query_row("SELECT COALESCE(MAX(seq), 0) FROM qso_history", [], |r| {
+            r.get(0)
+        })?,
+    )
+}
+
+/// A change's place in the order, and what tells it from another in that place: an older copy of
+/// the log, used on its own since, has other changes there.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct LastChange {
+    seq: i64,
+    run: String,
+    contact: String,
+}
+
+/// The last change made to the log; none in a log with no history yet.
+pub(crate) fn last_change(conn: &Connection) -> Result<Option<LastChange>> {
+    Ok(conn
+        .query_row(
+            "SELECT h.seq, r.run, h.qso_id FROM qso_history h \
+             JOIN history_run r ON r.id = h.run_id ORDER BY h.seq DESC LIMIT 1",
+            [],
+            |r| {
+                Ok(LastChange {
+                    seq: r.get(0)?,
+                    run: r.get(1)?,
+                    contact: r.get(2)?,
+                })
+            },
+        )
+        .optional()?)
+}
+
+/// Whether the log's history holds `change`: it is the log that change was the last of, then or
+/// later.
+pub(crate) fn has_change(conn: &Connection, change: &LastChange) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM qso_history h JOIN history_run r ON r.id = h.run_id \
+         WHERE h.seq = ?1 AND r.run = ?2 AND h.qso_id = ?3)",
+        params![change.seq, change.run, change.contact],
+        |r| r.get(0),
+    )?)
+}
+
+/// The contacts of the log that any change after `after_seq` touched, an undo that put one back
+/// included, each with the latest such entry. What a copy of the log made at `after_seq` may lack.
+pub(crate) fn touched_after(conn: &Connection, after_seq: i64) -> Result<HashMap<RecordId, i64>> {
+    ids_with_seq(
+        conn,
+        "SELECT qso_id, MAX(seq) FROM qso_history \
+         WHERE seq > ?1 AND qso_id IN (SELECT id FROM qso) GROUP BY qso_id",
+        [after_seq],
+    )
+}
+
 fn ids_with_seq(
     conn: &Connection,
     sql: &str,

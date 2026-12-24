@@ -38279,6 +38279,7 @@ contact yourself."
         s.log_tick = self.station.log_tick();
         s.log_store_problem = self.station.store_problem.clone();
         s.log_save_trouble = self.station.store.save_trouble();
+        s.log_waits = self.station.log_waits.clone();
         s.kept_files = tempo_core::keep_aside::kept()
             .into_iter()
             .map(Into::into)
@@ -42754,12 +42755,22 @@ contact yourself."
         true
     }
 
+    /// The contacts kept on this computer for logs that are not open, for the screen. Whether that
+    /// is news.
+    pub fn set_log_waits(&mut self, waits: Vec<crate::dto::LogWaits>) -> bool {
+        let new = self.station.log_waits != waits;
+        self.station.log_waits = waits;
+        new
+    }
+
     /// Record why the store could not be opened this session: the log runs on `log.adi` as
     /// 1.13 ran it, and this is what says so — in the snapshot, which the screen shows.
-    pub fn note_log_store_problem(&mut self, why: &crate::logstore::OpenError) {
+    /// `kept_in_file`: whether `log.adi` can be kept in its place.
+    pub fn note_log_store_problem(&mut self, why: &crate::logstore::OpenError, kept_in_file: bool) {
         self.station.store_problem = Some(crate::dto::LogStoreProblem {
             network_folder: matches!(why, crate::logstore::OpenError::NetworkFolder(_)),
             reason: why.to_string(),
+            not_kept: !kept_in_file,
         });
     }
 
@@ -42796,6 +42807,20 @@ contact yourself."
     /// it — a change the next freshness poll, or the next change to existing rows, folds in.
     pub fn log_store_foreign_pending(&self) -> bool {
         self.station.store.foreign_changed()
+    }
+
+    /// Tell `noted` of every write to the log from here on, before it begins, on the thread that
+    /// makes it. At the launch, once the log is attached.
+    pub fn tell_of_log_writes(&self, noted: std::sync::Arc<tempo_core::logbook::noted::Noted>) {
+        self.station.store.tell(noted);
+    }
+
+    /// What keeps this session's log when it is kept in `log.adi` alone
+    /// ([`Self::note_log_store_problem`]); none when it is in the database.
+    pub fn log_file_writer(
+        &self,
+    ) -> Option<std::sync::Arc<tempo_core::logbook::logfile::LogFileWriter>> {
+        self.station.store.lane().cloned()
     }
 
     /// The store's writer, for a caller that waits or copies with every lock released.

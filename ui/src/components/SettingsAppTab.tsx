@@ -4,7 +4,7 @@
 // forgotten on leaving the tab. Unsaved text, a running test or scan, timers and the form itself live in
 // SettingsPanel and come in as props.
 import { confirmDialog } from '../confirm'
-import type { Settings, DataFolderInfo } from '../types'
+import type { Settings, DataFolderInfo, DataFolderLogThere } from '../types'
 import { pushToast, withErrorToast } from '../toast'
 import { t } from '../i18n'
 import { T } from '../i18n/T'
@@ -272,6 +272,8 @@ interface SettingsThisComputerProps {
   motion: Motion
   dataFolder: DataFolderInfo | null
   dataFolderNote: string | null
+  inTheWay: { folder: string; log: DataFolderLogThere } | null
+  setInTheWay: React.Dispatch<React.SetStateAction<{ folder: string; log: DataFolderLogThere } | null>>
   appearanceNow: () => Partial<Appearance>
   backupFileRef: React.MutableRefObject<HTMLInputElement | null>
   onRestoreBackup: (e: React.ChangeEvent<HTMLInputElement>) => Promise<void>
@@ -295,6 +297,8 @@ export function SettingsThisComputer({
   motion,
   dataFolder,
   dataFolderNote,
+  inTheWay,
+  setInTheWay,
   appearanceNow,
   backupFileRef,
   onRestoreBackup,
@@ -305,6 +309,8 @@ export function SettingsThisComputer({
     if (!target) return
     await withErrorToast(async () => {
       const report = await setDataFolder(target, copy)
+      setInTheWay(report.there ? { folder: target, log: report.there } : null)
+      if (report.there) return setDataFolderNote(null)
       setDataFolderNote(
         copy
           ? t('settings.dataFolder.copied', { files: report.files, bytes: report.bytes })
@@ -520,6 +526,33 @@ export function SettingsThisComputer({
                   <span className="settings-hint">{t('settings.dataFolder.restart')}</span>
                   {dataFolderNote && (
                     <span className="settings-hint" role="status">{dataFolderNote}</span>
+                  )}
+                  {inTheWay && inTheWay.folder === dataFolderPath.trim() && (
+                    <div className="settings-warn" role="alert">
+                      {inTheWay.log.what === 'contacts' ? (
+                        <>
+                          <p>{t('settings.dataFolder.there.contacts', { count: inTheWay.log.contacts })}</p>
+                          <p>{t('settings.dataFolder.there.both', { file: dataFolder?.current ?? '' })}</p>
+                          <button
+                            type="button"
+                            className="settings-linkbtn"
+                            onClick={() => void chooseDataFolder(false)}
+                          >
+                            {t('settings.dataFolder.there.use')}
+                          </button>
+                        </>
+                      ) : (
+                        <p>
+                          {inTheWay.log.what === 'unreadable'
+                            ? t('settings.dataFolder.there.unreadable')
+                            : inTheWay.log.what === 'inUse'
+                              ? t('settings.dataFolder.there.inUse', { use: t('settings.dataFolder.use') })
+                              : inTheWay.log.what === 'cutOff'
+                                ? t('settings.dataFolder.there.cutOff')
+                                : t('settings.dataFolder.there.remains')}
+                        </p>
+                      )}
+                    </div>
                   )}
                 </div>
               )}
