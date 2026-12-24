@@ -96,8 +96,8 @@ them work in opposite directions, which is the thing to learn:
   the count of what it is holding back — *Heard on my continent · 4 hidden* — so the answer to
   "where are my spots" is on the chip. Turn it off for the worldwide cluster feed.
 - **Hide worked** — **this one starts ON too.** It holds back stations you logged inside the
-  window chosen in the list beside it, on any band or mode: **Until 0000Z** (today's UTC day,
-  the default), 1 h, 4 h, 24 h or 7 days. A station the Needed board still wants on this band
+  window chosen in the list beside it, on any band or mode: **Today (UTC)** (since 0000Z,
+  the default; it starts again at 0000Z, so pick 24 h or 7 days to reach further back), 1 h, 4 h, 24 h or 7 days. A station the Needed board still wants on this band
   and mode shows anyway. The chip carries its count as well — *Hide worked · 2*.
 - **Clear** wipes the chips, the privileges toggle, the continent filter and Hide worked. **It does not touch the search box**
   — that is the one thing Clear leaves alone.

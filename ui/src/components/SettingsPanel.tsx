@@ -198,7 +198,7 @@ import { AntennaFields } from './AntennaFields'
 import { RadioSetupWizard } from './RadioSetupWizard'
 import { useDriving } from './ThisComputerAudio'
 import { asDriveForm, newDriveForm } from '../settings/driveEdit'
-import { APPLY_GROUPS, LIVE, SAFETY, groupOf, SOUND_KEYS, onlyThese, waitingByPage, waits, type ApplyGroup, type SettingKey } from '../settings/howSaves'
+import { APPLY_GROUPS, ICOM_LAN_LOGIN, LIVE, LOGIN_NAMES, SAFETY, groupOf, SOUND_KEYS, onlyThese, waitingByPage, waits, type ApplyGroup, type LoginGroup, type SettingKey } from '../settings/howSaves'
 import { useSaving, type SaveAnswer, type Saved } from '../settings/useSaving'
 import { noteWaiting } from '../settings/waitingNote'
 import { SaveBar, SettingsSaving, SettledLine, Waits, useOpenGroups, waitingName, type SavingView } from './SettingsSaving'
@@ -3090,14 +3090,16 @@ export function SettingsPanel({
 
   const onSetIcomLanPassword = async () => {
     if (!icomLanPw || icomLanRadioId == null) return
-    const ok = await withErrorToast(async () => {
+    const rest = await withErrorToast(async () => {
+      const left = await saveNames('radio')
       await setIcomLanPassword(icomLanRadioId, icomLanPw)
-      return true
+      return left
     }, t('settings.rigControl.icomLan.password.saveFailed'))
-    if (ok) {
+    if (rest) {
       setIcomLanPw('')
       setIcomLanPwSaved(true)
       pushToast(t('settings.rigControl.icomLan.password.setDone'), 'success')
+      if (rest.length > 0) pushToast(t('settings.rigControl.icomLan.password.restWaits', { names: rest.map(nameWaiting).join(', ') }), 'info', 12000)
     }
   }
 
@@ -3185,7 +3187,9 @@ export function SettingsPanel({
     // the symptom always shows up far from the cause. Errors block and name the fix; warnings are
     // stated and the operator proceeds, because an unusual-but-correct station must never be
     // locked out of its own configuration by a heuristic.
-    const rigProblems = !keys.some((k) => groupOf(k) === 'radio') ? rigChecks : checkRigForm(
+    // A network login kept for a radio that is not on that connection says nothing about the one it is on.
+    const asksRig = (k: string) => groupOf(k) === 'radio' && !(next.rigConn !== 'icomlan' && ICOM_LAN_LOGIN.includes(k))
+    const rigProblems = !keys.some(asksRig) ? rigChecks : checkRigForm(
       next,
       serialPorts,
       portlessRigModels,
@@ -3382,6 +3386,35 @@ export function SettingsPanel({
 
   // One group's Apply, or a transmit safety value's Save: these settings, once nothing else is being saved.
   const applyKeys = async (keys: string[]): Promise<SaveAnswer> => saving.alone(() => saveOnly(keys)).catch(() => 'held' as const)
+  // SET beside a password, before the password is stored: the name in the box above it goes with it (#754). What waits in
+  // that login's own group is saved first, and nothing else that waits. Throws, in words for the page, where the name is
+  // missing or refused: the caller then stores nothing and says nothing is saved. Answers what still waits.
+  // ⛔ Called before anything is awaited: a press through a stream is known only while it is handled, and what follows
+  // the wait could not be refused by it any more. Where the password itself will be refused, no name is saved either.
+  const saveNames = async (group: LoginGroup): Promise<string[]> => {
+    if (drivesAnotherStation()) throw new Error(t('client.refused.shackOnly'))
+    if (isStreamInput() || watched) throw new Error(t('remote.lan.keysLockedWhileStreamed'))
+    const now = formRef.current as unknown as Record<string, unknown>
+    const missing = LOGIN_NAMES[group].filter((k) => !String(now[k] ?? '').trim())
+    if (missing.length > 0) {
+      const names = missing.map(nameWaiting).join(', ')
+      throw new Error(t('settings.confirmations.credential.nameFirst', { names }))
+    }
+    let keys = waitingIn(group)
+    if (group === 'radio') {
+      const bad = checkRigForm(formRef.current!, serialPorts, portlessRigModels, portInfos, audioInfos, icomLanPwSaved).find((c) => c.level === 'error')
+      if (bad) throw new Error(bad.message)
+      keys = keys.filter((k) => ICOM_LAN_LOGIN.includes(k))
+      // ⛔ SET never connects a radio. One the station already has on this connection connects again as soon as its
+      // address, port or user changes, so there they stay for Apply.
+      if (savedRef.current?.rigConn === 'icomlan') return keys
+    }
+    if (keys.length === 0) return []
+    const names = keys.map(nameWaiting).join(', ')
+    if ((await applyKeys(keys)) !== 'saved') throw new Error(`${t('settings.saving.refused', { names })} ${errorRef.current}`.trim())
+    pushToast(t('settings.saving.saved', { name: names }), 'success')
+    return []
+  }
   // A sound card on its own has nothing to ask the radio, and only the radio in use can be asked.
   const asksRadio = (keys: string[]): boolean =>
     !editingOtherRadio && (form?.rigModel ?? 0) !== 0 && keys.some((k) => !SOUND_KEYS.includes(k as SettingKey))
@@ -7256,6 +7289,7 @@ export function SettingsPanel({
               setQrzPw={setQrzPw}
               hamqthPw={hamqthPw}
               setHamqthPw={setHamqthPw}
+              saveNames={saveNames}
               refreshCall={refreshCall}
               setRefreshingCall={setRefreshingCall}
               setRefreshCall={setRefreshCall}
@@ -7827,6 +7861,7 @@ export function SettingsPanel({
               setLotwPw={setLotwPw}
               setLotwSyncing={setLotwSyncing}
               saveLogin={saveLogin}
+              saveNames={saveNames}
               withActiveRadioConfig={withActiveRadioConfig}
               onSaved={onSaved}
               eqslPw={eqslPw}

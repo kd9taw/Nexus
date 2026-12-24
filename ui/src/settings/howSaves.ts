@@ -205,6 +205,21 @@ export const APPLY_GROUPS: Record<ApplyGroup, Group> = {
 /** The radio's sound: applied on its own, there is nothing to ask the radio. */
 export const SOUND_KEYS: readonly SettingKey[] = ['audioIn', 'audioOut', 'txCardModels', 'txAudioSource']
 
+/** What SET needs beside the secret it stores, by the group the login waits in: the boxes that may not be empty. */
+export const LOGIN_NAMES = {
+  lotw: ['lotwUsername'],
+  eqsl: ['eqslUsername'],
+  qrz: ['qrzUsername'],
+  clublog: ['clublogEmail'],
+  cloudlog: ['cloudlogUrl'],
+  hamqth: ['hamqthUsername'],
+  radio: ['icomLanHost', 'icomLanUser'],
+} as const satisfies Partial<Record<ApplyGroup, readonly SettingKey[]>>
+export type LoginGroup = keyof typeof LOGIN_NAMES
+
+/** Of what waits with a radio's connection, its Icom network login: read only by a radio on that connection. */
+export const ICOM_LAN_LOGIN: readonly string[] = ['icomLanHost', 'icomLanUser', 'icomLanPort']
+
 /** The transmit safety values, each saved by its own Save and no other way. The transmit safety SWITCHES are not
  *  here: a switch has no half-typed value, so it saves at once like any other, and only as its key is let go. The
  *  licence class is: a list walked with the arrow keys passes through every class on the way. */

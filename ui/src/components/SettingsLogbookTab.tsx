@@ -22,6 +22,7 @@ import {
 } from '../api'
 import type { LotwUsersStatus, FccStatesStatus, CtyStatus } from '../api'
 import { forgetLegacyMoreColumns } from '../features/logColumns'
+import type { LoginGroup } from '../settings/howSaves'
 import type { FieldKey } from './settingsPanelShared'
 import { IotaListSettings } from './Iota'
 import { LogCopySettings } from './SettingsLogCopy'
@@ -36,6 +37,8 @@ interface SettingsLogbookTabProps {
   setQrzPw: React.Dispatch<React.SetStateAction<string>>
   hamqthPw: string
   setHamqthPw: React.Dispatch<React.SetStateAction<string>>
+  /** Saves the name beside a password before SET stores the password; throws where it is missing or refused. */
+  saveNames: (group: LoginGroup) => Promise<string[]>
   refreshCall: string
   setRefreshingCall: React.Dispatch<React.SetStateAction<boolean>>
   setRefreshCall: React.Dispatch<React.SetStateAction<string>>
@@ -76,6 +79,7 @@ export function SettingsLogbookTab({
   setQrzPw,
   hamqthPw,
   setHamqthPw,
+  saveNames,
   refreshCall,
   setRefreshingCall,
   setRefreshCall,
@@ -131,6 +135,7 @@ export function SettingsLogbookTab({
   const onSaveQrzPassword = async () => {
     if (!qrzPw) return
     const ok = await withErrorToast(async () => {
+      await saveNames('qrz')
       await setQrzPassword(qrzPw)
       return true
     }, t('settings.connections.qrz.password.saveFailed'))
@@ -154,6 +159,7 @@ export function SettingsLogbookTab({
   const onSaveHamqthPassword = async () => {
     if (!hamqthPw) return
     const ok = await withErrorToast(async () => {
+      await saveNames('hamqth')
       await setHamqthPassword(hamqthPw)
       return true
     }, t('settings.connections.hamqth.password.saveFailed'))
