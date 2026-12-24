@@ -8489,7 +8489,7 @@ impl Settings {
 
     /// Build a RadioProfile mirroring the current flat rig/audio fields — the migration seed for a
     /// single-radio station's profile 0.
-    fn radio_profile_from_flat(&self, id: u32) -> RadioProfile {
+    pub fn radio_profile_from_flat(&self, id: u32) -> RadioProfile {
         let mut p = RadioProfile {
             id,
             name: if self.rig_model_name.trim().is_empty() || self.rig_model_name == "None / VOX" {

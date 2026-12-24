@@ -481,10 +481,10 @@ call, licence or radio list).
 
 Most controls here are **per radio**: they belong to whichever card you pressed
 **Edit** on, not to the station. These are **station-wide** instead, one setting
-for all your radios: **Interface keys RTS on the CAT port**, **Split operation**,
+for all your radios: **Split operation**,
 **Follow the radio's split**, **Read the sub receiver** and **Wheel tuning sensitivity**,
 and under
-Advanced, **Sharing port**, **Serial handshake** and **Keying line at startup**.
+Advanced, **Sharing port**.
 Changing one while you edit another radio changes it for the radio you are
 operating too.
 
@@ -514,7 +514,7 @@ operating too.
   leaving it up, where on some rigs it starts a transmission the moment the port
   opens. **If your radio transmits as soon as Nexus starts, this is the setting.**
   Leave it off when a plain serial cable runs straight to the rig: that radio may
-  be using the line for flow control, and taking it away can cost you CAT.
+  be using the line for flow control, and taking it away can cost you CAT. Per radio.
 - **Zero-config setup ▸ Detect my radio** — "One scan for everything: USB radios
   (fills model, port, sound device) AND FlexRadios on the network (fills the
   SmartSDR CAT config). Review, then Save." Each hit gets a **Use this** button.
@@ -662,7 +662,7 @@ operating too.
   rig keys at launch. If CAT stops working after a change, put it back on Auto:
   on some rigs Hamlib quietly refuses the setting and then answers without ever
   having opened the radio, so you get a CAT light and a rig that ignores you.
-  Station-wide.
+  Per radio.
 - **Keying line at startup** — **Auto** (the default), **Never touch it**,
   **Hold it low** or **Hold it high**: what the serial line that keys your
   transmitter (RTS or DTR) is held at while you are not transmitting. It exists
@@ -670,7 +670,15 @@ operating too.
   leave it on Auto unless that is happening to you. Auto changes nothing about
   how your station works today. If CAT stops working after a change, put it back
   on Auto. Only you can see whether the rig unkeys, so try it on a rig you are
-  watching. Station-wide.
+  watching. Per radio, and used only while you operate that radio.
+
+With two or more radios, Nexus also keeps a listening CAT connection to each radio you
+are not using. It opens that port with that radio's own settings, except that a line
+which keys a radio is held low: by **PTT Method**, the **Interface keys RTS** box or a CW
+key line, that radio's own or another radio's on the same port. If Nexus cannot be sure of
+holding it low, it leaves the port closed and the radio's button at the top says why. Every
+time a serial port is opened, RTS and DTR both go up for a moment (about a twentieth of a
+second); that comes from the computer and Hamlib, and no setting prevents it.
 
 **Test CAT** saves, launches the bundled `rigctld` (Hamlib ships with Nexus on
 Windows — no separate install), and reads the rig's frequency to confirm the

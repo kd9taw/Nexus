@@ -526,27 +526,63 @@ pub struct KeyingFacts {
     pub rts_keys: bool,
     /// This daemon only WATCHES the radio: it never keys, so it can never unkey. Every line that
     /// keys is then held low ([`ControlLines::keying_held_low`]), and where that cannot be
-    /// confirmed the port is not opened ([`keying_line_left_up`]).
+    /// confirmed the port is not opened ([`LinesUp`]).
     pub watched: bool,
     /// DTR at this port keys a transmitter. Read only for a watched radio.
     pub dtr_keys: bool,
 }
 
-/// On a watched radio's port: is a line that keys a transmitter left to the driver by `lines` (what
-/// [`resolve_lines`] made of the wishes under this Hamlib's `-L` `dump`)? A line Hamlib will not
-/// hold is lowered by Hamlib itself where it is the backend's own PTT line (`rig_open` unkeys it);
-/// anything else it will not hold comes up raised. A backend that offers no serial parameters opens
-/// no serial port.
-fn keying_line_left_up(dump: &str, lines: &ControlLines, rts_keys: bool, dtr_keys: bool) -> bool {
-    use crate::rig::SerialLine;
-    if conf_param(dump, "serial_speed").is_none() {
-        return false;
+/// The lines of a serial port that a launch leaves UP, or cannot say are low, and whether the port
+/// is a recognised keying cable's. Worked out once, from what the daemon was started with, so
+/// whoever keeps the connection can ask of the port itself what the settings do not tell: a line
+/// raised by flow control, by the operator's wish, or by the driver that opened it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct LinesUp {
+    rts: bool,
+    dtr: bool,
+    /// RTS keys here whatever the settings say ([`crate::usbrig::port_is_keying_interface`]).
+    cable: bool,
+}
+
+impl LinesUp {
+    /// `lines` as [`resolve_lines`] made them under this Hamlib's `-L` `dump` (`None`: it gave
+    /// none), the port keyed with `ptt_line`.
+    fn of(
+        dump: Option<&str>,
+        lines: &ControlLines,
+        ptt_line: Option<crate::rig::SerialLine>,
+        cable: bool,
+    ) -> Self {
+        use crate::rig::SerialLine;
+        // A backend that offers no serial parameters opens no serial port.
+        if dump.is_some_and(|d| conf_param(d, "serial_speed").is_none()) {
+            return Self::default();
+        }
+        // Under flow control RTS is the driver's, and up.
+        let rts_free = match lines.handshake {
+            Handshake::None | Handshake::XonXoff => true,
+            Handshake::Hardware => false,
+            Handshake::Auto => lines.handshake_none || dump.is_some_and(dump_proves_rts_free),
+        };
+        let hamlib_ptt = dump.and_then(|d| conf_param(d, "ptt_type")).map(|v| v.0);
+        // Low when held low, and when it is the line Hamlib itself keys with, which `rig_open`
+        // unkeys, unless a high idle level was asked of it.
+        let low = |held: LineState, line: SerialLine| {
+            held == LineState::Low
+                || (hamlib_ptt == Some(ptt_type_token(line))
+                    && !(ptt_line == Some(line) && lines.keying_line == LineState::High))
+        };
+        Self {
+            rts: !(rts_free && low(lines.rts, SerialLine::Rts)),
+            dtr: !low(lines.dtr, SerialLine::Dtr),
+            cable,
+        }
     }
-    let hamlib_ptt = conf_param(dump, "ptt_type").map(|(value, _)| value);
-    let up = |keys: bool, held: LineState, line: SerialLine| {
-        keys && held != LineState::Low && hamlib_ptt != Some(ptt_type_token(line))
-    };
-    up(rts_keys, lines.rts, SerialLine::Rts) || up(dtr_keys, lines.dtr, SerialLine::Dtr)
+
+    /// Is a line up that keys a transmitter, given which lines the settings say key one?
+    pub(crate) fn keying(&self, rts_keys: bool, dtr_keys: bool) -> bool {
+        (self.rts && (rts_keys || self.cable)) || (self.dtr && dtr_keys)
+    }
 }
 
 /// The holds a port can take. On a port with no modem lines at all
@@ -823,6 +859,8 @@ pub struct RigctldProc {
     /// Whether its exit has been written to the diagnostic log yet — it is written ONCE, the
     /// first time the exit is seen ([`RigctldProc::note_exit`]).
     exit_logged: bool,
+    /// The lines of its serial port it was started with up ([`LinesUp`]).
+    lines_up: LinesUp,
     /// Job-object handle (Windows) as an `isize`; 0 = none. Held for the daemon's
     /// lifetime so the kill-on-close guarantee is in force until Tempo exits.
     #[cfg(windows)]
@@ -1065,6 +1103,12 @@ pub(crate) fn take_exit_lines_for_test() -> Vec<String> {
 }
 
 impl RigctldProc {
+    /// The lines of its serial port it was started with up.
+    #[cfg_attr(not(feature = "device"), allow(dead_code))] // the monitor pool (service.rs, device)
+    pub(crate) fn lines_up(&self) -> LinesUp {
+        self.lines_up
+    }
+
     /// The underlying child's process id, for logging.
     pub fn id(&self) -> u32 {
         self.child.id()
@@ -1160,6 +1204,7 @@ impl RigctldProc {
             tag: "rigctld",
             port: 0,
             exit_logged: false,
+            lines_up: LinesUp::default(),
             #[cfg(windows)]
             job: 0,
         }
@@ -1517,6 +1562,7 @@ pub fn spawn_rotctld(
         tag: "rotctld",
         port: tcp_port,
         exit_logged: false,
+        lines_up: LinesUp::default(), // its lines are nobody's keying line
         #[cfg(windows)]
         job,
     })
@@ -2264,6 +2310,7 @@ pub fn spawn_rigctld_at(
     // Ask the daemon about the rig BEFORE launching it, so it cannot come up holding the
     // transmitter keyed (see [`SettableLines`]). Skipped where there is no control line at
     // all: a TCP transport, or a model that needs no port.
+    let mut lines_up = LinesUp::default();
     let lines = if network || addr.is_empty() {
         ControlLines::default()
     } else {
@@ -2296,13 +2343,17 @@ pub fn spawn_rigctld_at(
             after();
         }
         let dump = match &conf {
-            // A virtual port has no lines to leave up.
-            ShowConf::Dump(d) if keying.watched && virtual_node.is_none() => Some(d.clone()),
+            ShowConf::Dump(d) => Some(d.clone()),
             _ => None,
         };
         let settable = settable_or_refusal(conf, &want)?;
         let lines = resolve_lines(settable, want, deliberate);
-        if dump.is_some_and(|d| keying_line_left_up(&d, &lines, want.rts_keys, keying.dtr_keys)) {
+        // A virtual port has no lines to leave up.
+        if virtual_node.is_none() {
+            let cable = crate::usbrig::port_is_keying_interface(addr);
+            lines_up = LinesUp::of(dump.as_deref(), &lines, ptt_line, cable);
+        }
+        if keying.watched && lines_up.keying(want.rts_keys, keying.dtr_keys) {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::Unsupported,
                 HoldsUnconfirmed,
@@ -2362,6 +2413,7 @@ pub fn spawn_rigctld_at(
         tag: "rigctld",
         port: tcp_port,
         exit_logged: false,
+        lines_up,
         #[cfg(windows)]
         job,
     })

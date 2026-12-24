@@ -158,6 +158,12 @@ impl CatDaemon {
             CatDaemon::Tci(d) => d.is_alive(),
         }
     }
+    /// Was the port opened with a line up that keys a transmitter
+    /// ([`crate::rigctld_proc::LinesUp`])? Only Hamlib raises one: Nexus's own CI-V daemon opens
+    /// with both lines low, and the others hold no serial port.
+    fn keying_line_up(&self, rts_keys: bool, dtr_keys: bool) -> bool {
+        matches!(self, CatDaemon::Spawned(p) if p.lines_up().keying(rts_keys, dtr_keys))
+    }
     /// Is this Hamlib's own rigctld, the one Nexus spawned?
     fn is_hamlib(&self) -> bool {
         matches!(self, CatDaemon::Spawned(_))
@@ -448,34 +454,44 @@ fn cat_port_ptt_line(t: &Transport) -> Option<SerialLine> {
 /// Every comparison goes through [`crate::ports::same_port`], so no spelling of the same port
 /// escapes it, and the startup seed (healed port) and the live path (stored port) agree.
 pub fn settings_key_rts_on(s: &Settings, cat_port: &str) -> bool {
-    s.cat_rts_keys_ptt || station_keys_line_on(s, "rts", cat_port)
-}
-
-/// [`settings_key_rts_on`] for either line (`"rts"` or `"dtr"`) and any radio's port, without the
-/// declaration, which is about one radio's own cable.
-fn station_keys_line_on(s: &Settings, line: &str, cat_port: &str) -> bool {
     use crate::ports::same_port;
-    let keys = |method: &str| method.trim().eq_ignore_ascii_case(line);
-    (s.cw_keyer == tempo_app::settings::CwKeyerBackend::Serial
-        && keys(&s.cw_key_line)
-        && same_port(&s.cw_key_port, cat_port))
-        || (keys(&s.ptt_method) && same_port(&s.ptt_serial_port, cat_port))
+    let rts = |method: &str| method.trim().eq_ignore_ascii_case("rts");
+    s.cat_rts_keys_ptt
+        || (s.cw_keyer == tempo_app::settings::CwKeyerBackend::Serial
+            && rts(&s.cw_key_line)
+            && same_port(&s.cw_key_port, cat_port))
+        || (rts(&s.ptt_method) && same_port(&s.ptt_serial_port, cat_port))
         || s.radios
             .iter()
-            .any(|p| p.enabled && keys(&p.ptt_method) && same_port(&p.ptt_serial_port, cat_port))
+            .any(|p| p.enabled && rts(&p.ptt_method) && same_port(&p.ptt_serial_port, cat_port))
 }
 
-/// Does `line` of the port of `p`, a radio that is only WATCHED, key a transmitter, by the settings
-/// of every radio? [`station_keys_line_on`], and any radio's CW keyline there: the flat CW fields
-/// are the radio in use's alone, and the watched radio's own key jack is keyed by its own.
-fn watched_line_keys(s: &Settings, p: &RadioProfile, line: &str) -> bool {
-    station_keys_line_on(s, line, &p.serial_port)
-        || s.radios.iter().any(|r| {
-            r.enabled
-                && r.cw_keyer == tempo_app::settings::CwKeyerBackend::Serial
-                && r.cw_key_line.trim().eq_ignore_ascii_case(line)
-                && crate::ports::same_port(&r.cw_key_port, &p.serial_port)
-        })
+/// Does `line` (`"rts"` or `"dtr"`) of `port` key ANY radio, by the settings of every one that is
+/// enabled? The one rule for a radio that is only WATCHED, however its connection came to be
+/// watched: its port is held to this answer, since nothing on that connection would ever unkey what
+/// a raised line keys. A line keys by a radio's PTT on it (a blank PTT port is that radio's CAT
+/// port), by its "Interface keys RTS on the CAT port" box, or by its CW key line. So a second
+/// set-up of one serial port counts as much as this one. The radio in use is judged by the narrower
+/// [`settings_key_rts_on`]: what another set-up says of its port never takes its CAT away.
+fn line_keys(s: &Settings, line: &str, port: &str) -> bool {
+    use crate::ports::same_port;
+    let on = |word: &str, at: &str| word.trim().eq_ignore_ascii_case(line) && same_port(at, port);
+    // The radio in use as the flat settings have it now, its own profile may be a save behind.
+    let in_use = s.radio_profile_from_flat(s.active_radio);
+    let keys = |p: &RadioProfile| {
+        let blank = p.ptt_serial_port.trim().is_empty()
+            && !tempo_app::settings::rig_conn_is_omnirig(&p.rig_conn);
+        let ptt_port = if blank {
+            &p.serial_port
+        } else {
+            &p.ptt_serial_port
+        };
+        on(&p.ptt_method, ptt_port)
+            || (p.cat_rts_keys_ptt && on("rts", &p.serial_port))
+            || (p.cw_keyer == tempo_app::settings::CwKeyerBackend::Serial
+                && on(&p.cw_key_line, &p.cw_key_port))
+    };
+    keys(&in_use) || s.radios.iter().any(|p| p.enabled && keys(p))
 }
 
 /// Does RTS on this radio's CAT port key its transmitter — decided from the RADIO, never from
@@ -4091,6 +4107,15 @@ impl MonitorConn {
         if self.transport.rig_differs(transport) {
             return false;
         }
+        // ⛔ JUDGED BY THE LINES, NOT BY WHO OPENED IT. A radio that was in use and is left brings
+        // the connection it was used on, opened by the rules for the radio in use, which may have
+        // a line up that keys a transmitter (flow control, or a line set high). Nothing would
+        // lower it here: such a connection goes, and the radio is opened as a watch, or refused.
+        if self.rigctld_proc.as_ref().is_some_and(|d| {
+            d.keying_line_up(transport.rts_keys_cat_port, transport.dtr_keys_cat_port)
+        }) {
+            return false;
+        }
         // A failed-open placeholder owns the retry deadline too. Removing it
         // before that deadline loses both the wait and the failure count.
         if !self.rig.has_control() && now_ms < self.retry_after_ms {
@@ -4450,8 +4475,8 @@ fn monitor_want(
             // Hardware handshake an RTS-keyed port is keyed by the flow control itself and its
             // launch is refused as the active radio's is (`radio_keys_rts`), and any line of this
             // port that keys, this radio or another, is held low whatever this radio asks of it.
-            t.rts_keys_cat_port |= watched_line_keys(s, p, "rts");
-            t.dtr_keys_cat_port |= watched_line_keys(s, p, "dtr");
+            t.rts_keys_cat_port |= line_keys(s, "rts", &p.serial_port);
+            t.dtr_keys_cat_port |= line_keys(s, "dtr", &p.serial_port);
             t.control_lines = t
                 .control_lines
                 .keying_held_low(t.rts_keys_cat_port, t.dtr_keys_cat_port);
@@ -12809,6 +12834,11 @@ impl RadioLoop {
         rig.set_tx_gate(tx_gate_of(self.rigctld_proc.as_ref()));
         self.applied.broker_self_port = want_active.broker_self_port;
         self.applied.ptt_serial_port = want_active.ptt_serial_port.clone();
+        // …and nothing of the watch stays on it: what the settings say of its keying is the
+        // active side's own reading, or the next tick would find another transport and rebuild.
+        self.applied.control_lines.keying_line = want_active.control_lines.keying_line;
+        self.applied.rts_keys_cat_port = want_active.rts_keys_cat_port;
+        self.applied.dtr_keys_cat_port = want_active.dtr_keys_cat_port;
         self.applied.watched = false;
         self.reset_for_handoff();
         self.remote_radio_id = Some(conn.id);
@@ -26240,6 +26270,18 @@ impl Transport {
     /// reconnected the radio" (`fake_it_split::Rebuild::settings_changed`); the CAT broker or
     /// Nexus's TCI server starting or stopping in this radio's way is not that.
     fn connection_differs(&self, o: &Transport) -> bool {
+        // One of the two only watches the radio: a radio switch, or a watch against the saved
+        // settings. A watch keys nothing, so the level its keying line idles at is not compared
+        // (saving it reopens no watch), and whether a line keys is judged on the lines themselves
+        // (`MonitorConn::keep_for`), which the two sides may know of differently.
+        let a_watch = self.watched || o.watched;
+        let lines = |t: &Transport| {
+            let mut lines = t.control_lines;
+            if a_watch {
+                lines.keying_line = crate::rigctld_proc::LineState::Untouched;
+            }
+            lines
+        };
         self.ptt_method != o.ptt_method
             // The audio source is part of how PTT keys, so it rebuilds exactly as the PTT method
             // does. Compared by what it DOES, so an unknown word and "front" are the same key.
@@ -26248,10 +26290,10 @@ impl Transport {
             || self.rig_model != o.rig_model
             || self.serial_port != o.serial_port
             || self.ptt_serial_port != o.ptt_serial_port
-            || self.control_lines != o.control_lines
+            || lines(self) != lines(o)
             // Whether the settings say RTS keys this port decides whether its launch is refused
             // under a Hardware handshake, so a change re-decides it.
-            || self.rts_keys_cat_port != o.rts_keys_cat_port
+            || (self.watched == o.watched && self.rts_keys_cat_port != o.rts_keys_cat_port)
             || self.baud != o.baud
             || self.rig_conn != o.rig_conn
             || self.rig_addr != o.rig_addr

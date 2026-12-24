@@ -381,7 +381,18 @@ pub fn keying_interface_in(ports: &[crate::ports::UsbPort], port_name: &str) -> 
 /// Live wrapper over [`keying_interface_in`]: enumerate now, answer for `port_name`.
 #[cfg(feature = "serial")]
 pub fn port_is_keying_interface(port_name: &str) -> bool {
+    #[cfg(test)]
+    if KEYING_CABLE_FOR_TEST.with_borrow(|p| p.as_deref() == Some(port_name)) {
+        return true;
+    }
     keying_interface_in(&crate::ports::available_usb_ports(), port_name)
+}
+
+#[cfg(all(test, feature = "serial"))]
+thread_local! {
+    /// TESTS ONLY: a port this thread takes for a recognised keying cable's.
+    pub(crate) static KEYING_CABLE_FOR_TEST: std::cell::RefCell<Option<String>> =
+        const { std::cell::RefCell::new(None) };
 }
 
 /// Without `serial` there is no enumeration — claim nothing (= keep the handshake).
