@@ -15592,6 +15592,12 @@ export const EN = {
     one: '{{count}} change is not in your log yet: {{reason}}. Nexus keeps trying. Leave it open until this sign is gone.',
     other: '{{count}} changes are not in your log yet: {{reason}}. Nexus keeps trying. Leave it open until this sign is gone.',
   },
+  'shell.lane.logSave.away.message': 'LOG FOLDER AWAY',
+  'shell.lane.logSave.away.brief': 'LOG FOLDER AWAY: leave Nexus open',
+  'shell.lane.logSave.away.waiting': 'New contacts waiting: {{n}}.',
+  'shell.lane.logWaits.message': 'CONTACTS WAIT FOR ANOTHER LOG',
+  'shell.lane.logWaits.detail':
+    'Kept on this computer for a log that is not open: {{list}}. They go into that log when Nexus opens it, and into no other.',
   // Parsec presence mode stopped a transmission while the operator was away; the lane keeps it
   // until they transmit again. `{{what}}` is a list of the `.what.*` entries below.
   'shell.lane.parsecStop.message': 'PARSEC DROPPED — TX STOPPED',
@@ -15949,6 +15955,8 @@ export const EN = {
   // every change is saved again. `{{reason}}` is the station's diagnostic wording, untranslated.
   'shell.logSave.retrying':
     'Nexus could not save a change to the logbook: {{reason}}. It keeps the change in memory and sends it again until the logbook takes it. Nothing is lost while Nexus stays open.',
+  'shell.logSave.away':
+    'Nexus cannot reach your log in {{folder}}: the folder is away, or has another log in it. New contacts wait safely on this computer and go into your log when it is back. Edits and deletions are not safe yet: leave Nexus open until then.',
   'shell.logSave.held':
     'The logbook refused a change for good: {{reason}}. Nexus keeps it in memory for this session, and asks about it when you quit. The diagnostic log has the details.',
   'shell.logSave.saved': 'The logbook is saved again: every change it had refused is on disk now.',

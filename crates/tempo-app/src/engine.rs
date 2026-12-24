@@ -38165,6 +38165,7 @@ contact yourself."
         s.log_tick = self.station.log_tick();
         s.log_store_problem = self.station.store_problem.clone();
         s.log_save_trouble = self.station.store.save_trouble();
+        s.log_waits = self.station.log_waits.clone();
         s.kept_files = tempo_core::keep_aside::kept()
             .into_iter()
             .map(Into::into)
@@ -42636,6 +42637,14 @@ contact yourself."
         }
         self.station.install_session(cutoff, rule, &rows.rows);
         true
+    }
+
+    /// The contacts kept on this computer for logs that are not open, for the screen. Whether that
+    /// is news.
+    pub fn set_log_waits(&mut self, waits: Vec<crate::dto::LogWaits>) -> bool {
+        let new = self.station.log_waits != waits;
+        self.station.log_waits = waits;
+        new
     }
 
     /// Record why the store could not be opened this session: the log runs on `log.adi` as

@@ -1543,6 +1543,25 @@ fn contacts_logged_while_the_share_is_away_reach_the_stations_own_log() {
     }
 }
 
+/// While the share is away the screen names its folder and how many contacts are safe on this
+/// computer, from the first word on.
+#[test]
+fn the_screen_says_which_folder_is_away_and_how_many_contacts_wait() {
+    let (at, away, s) = on_a_share("named");
+    drops(&at, &away);
+    for (n, call) in ["K9ONE", "K9TWO"].into_iter().enumerate() {
+        assert!(!logged(&s, call));
+        let mut first = None;
+        assert!(soon(|| {
+            first = crate::engine_lock(&s.e).snapshot().log_save_trouble;
+            first.is_some()
+        }));
+        let away = first.unwrap().away.expect("away");
+        assert_eq!(PathBuf::from(away.folder), at);
+        assert_eq!(away.contacts, n as u32 + 1);
+    }
+}
+
 /// ⛔ The share comes back while Nexus still runs: what was logged, and what was changed, goes to
 /// it by itself, once, and nothing is kept for a later start.
 #[test]
@@ -2037,6 +2056,12 @@ fn what_waits_goes_only_into_its_own_log() {
     let s = Session::in_a_file(&club);
     bring_in_waiting(&s.e, &base());
     assert_eq!(in_the_file(&club), ["W1AW"], "the club's log");
+    let waits = |s: &Session| {
+        let waits = crate::engine_lock(&s.e).snapshot().log_waits;
+        let short = |o: tempo_app::dto::LogWaits| (PathBuf::from(o.folder), o.contacts);
+        waits.into_iter().map(short).collect::<Vec<_>>()
+    };
+    assert_eq!(waits(&s), [(at.clone(), 1)], "and the screen says so");
     // And one for the club's.
     let club_away = folder("club-away");
     drops(&club, &club_away);
@@ -2049,6 +2074,8 @@ fn what_waits_goes_only_into_its_own_log() {
     std::fs::write(at.join(LOG_FILE_NAME), adif("K7NEW", "020202")).unwrap();
     let s = Session::in_a_file(&at);
     bring_in_waiting(&s.e, &base());
+    let both = waits(&s);
+    assert!(both.contains(&(at.clone(), 1)) && both.contains(&(club.clone(), 1)));
     drop(s);
     assert_eq!(in_the_file(&at), ["K7NEW"], "a new log in the same place");
     let text = waiting_text();
@@ -2056,9 +2083,13 @@ fn what_waits_goes_only_into_its_own_log() {
 
     std::fs::remove_dir_all(&at).unwrap();
     std::fs::rename(&away, &at).unwrap();
-    for (folder, own, other) in [(&at, "K9ONE", "K8CLB"), (&club, "K8CLB", "K9ONE")] {
+    for (folder, own, other, left) in [
+        (&at, "K9ONE", "K8CLB", vec![(club.clone(), 1)]),
+        (&club, "K8CLB", "K9ONE", vec![]),
+    ] {
         let s = Session::in_a_file(folder);
         bring_in_waiting(&s.e, &base());
+        assert_eq!(waits(&s), left);
         drop(s);
         assert_eq!((times_in(folder, own), times_in(folder, other)), (1, 0));
     }

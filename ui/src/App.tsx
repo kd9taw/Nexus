@@ -262,7 +262,7 @@ import { slotOverDroppedLane } from './features/slotOverDropped'
 import { pttRefusedLane } from './features/pttRefused'
 import { pcMicLane } from './features/pcMic'
 import { voiceDroppedLane } from './features/voiceDropped'
-import { logSaveLane } from './features/logSave'
+import { logSaveLane, logSaveNotice, logWaitsLane } from './features/logSave'
 import { atuFailedLane } from './features/atuFailed'
 import { clockRepairHoldLane } from './features/clockRepairHold'
 import { useAprsIsStatus, useCallbookLogins, useConnectionNotices } from './features/connectionNotices'
@@ -1003,6 +1003,9 @@ function App() {
   useEffect(() => {
     setStatus('logSave', logSaveLane(snap?.logSaveTrouble))
   }, [snap?.logSaveTrouble])
+  useEffect(() => {
+    setStatus('logWaits', logWaitsLane(snap?.logWaits))
+  }, [snap?.logWaits])
 
   // A per-QSO recording that could not be written. The contact IS logged — only the audio failed —
   // so this is a warning in the lane rather than an error on the log action, and it names the full
@@ -1237,7 +1240,7 @@ function App() {
     const shown = logSaveToasts.current
     if (trouble) {
       if (trouble.retrying > 0 && shown.retrying === undefined) {
-        shown.retrying = pushToast(t('shell.logSave.retrying', { reason: trouble.reason }), 'error', 0)
+        shown.retrying = pushToast(logSaveNotice(trouble), 'error', 0)
       }
       if (trouble.held > 0 && shown.held === undefined) {
         shown.held = pushToast(t('shell.logSave.held', { reason: trouble.reason }), 'error', 0)

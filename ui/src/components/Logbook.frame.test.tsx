@@ -243,7 +243,12 @@ describe('changes the log has not taken', () => {
     expect(sign.closest('.log-summary')).not.toBeNull()
     expect(sign.getAttribute('title')).toBe('the reason')
     expect(screen.queryByText('ADIF contacts'), 'in the place of the plain words').toBeNull()
+    // Contacts kept for another log come after it, and stay.
+    act(() => setStatus('logWaits', { tier: 'warning', message: 'CONTACTS WAIT', line: 'CONTACTS WAIT: here (1)', detail: 'for which' }))
+    expect(screen.queryByText('CONTACTS WAIT: here (1)')).toBeNull()
     act(() => setStatus('logSave', null))
+    expect(screen.getByText('CONTACTS WAIT: here (1)').getAttribute('title')).toBe('for which')
+    act(() => setStatus('logWaits', null))
     expect(screen.getByText('ADIF contacts')).toBeTruthy()
   })
 })

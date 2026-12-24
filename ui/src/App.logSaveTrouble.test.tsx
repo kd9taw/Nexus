@@ -207,4 +207,55 @@ describe('the logbook database refused a change (C10b)', () => {
     expect(sign()).toBeUndefined()
     stop()
   })
+
+  it('⛔ with the log folder away it says which, how many contacts are safe here, and that edits are not', async () => {
+    let lane: StatusItem[] = []
+    const stop = subscribeStatus((now) => {
+      lane = now
+    })
+    const sign = () => lane.find((i) => i.id === 'logSave')
+    const away = (contacts: number) =>
+      ({ ...base, logSaveTrouble: { retrying: 4, held: 0, reason: REASON, away: { folder: '/mnt/nas/log', contacts } } }) as AppSnapshot
+    await openApp()
+    act(() => state.push?.(away(1)))
+    const notice =
+      'Nexus cannot reach your log in /mnt/nas/log: the folder is away, or has another log in it. New contacts wait safely on this computer and go into your log when it is back. Edits and deletions are not safe yet: leave Nexus open until then.'
+    await screen.findByText(notice)
+    act(() => state.push?.(away(3)))
+    expect(saying(notice)).toHaveLength(1)
+    expect(sign()).toMatchObject({ tier: 'critical', message: 'LOG FOLDER AWAY', brief: 'LOG FOLDER AWAY: leave Nexus open' })
+    expect(sign()?.detail).toBe(`New contacts waiting: 3. ${notice}`)
+    expect(sign()?.line).toBe('LOG FOLDER AWAY: leave Nexus open · New contacts waiting: 3.')
+    // Where they could not be kept, nothing is called safe.
+    act(() => state.push?.(trouble(4, 0)))
+    expect(sign()?.message).toBe('LOG NOT SAVED')
+    act(() => state.push?.({ ...base, logSaveTrouble: null } as AppSnapshot))
+    await screen.findByText(saved())
+    stop()
+  })
+
+  it('⛔ contacts kept for a log that is not open are told of for as long as they wait, each folder with its number', async () => {
+    let lane: StatusItem[] = []
+    const stop = subscribeStatus((now) => {
+      lane = now
+    })
+    const sign = () => lane.find((i) => i.id === 'logWaits')
+    await openApp()
+    expect(sign(), 'control').toBeUndefined()
+    const logWaits = [
+      { folder: '/mnt/nas/log', contacts: 3 },
+      { folder: 'D:\\club', contacts: 1 },
+    ]
+    act(() => state.push?.({ ...base, logWaits } as AppSnapshot))
+    expect(sign()).toMatchObject({
+      tier: 'warning',
+      message: 'CONTACTS WAIT FOR ANOTHER LOG',
+      line: 'CONTACTS WAIT FOR ANOTHER LOG: /mnt/nas/log (3), D:\\club (1)',
+      detail:
+        'Kept on this computer for a log that is not open: /mnt/nas/log (3), D:\\club (1). They go into that log when Nexus opens it, and into no other.',
+    })
+    act(() => state.push?.({ ...base } as AppSnapshot))
+    expect(sign()).toBeUndefined()
+    stop()
+  })
 })

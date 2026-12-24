@@ -7505,6 +7505,10 @@ export interface AppSnapshot {
    *  again when the refusal can pass, held for the quit when it cannot. Null while every change
    *  is in the database or on its way there; absent from a station older than the re-send. */
   logSaveTrouble?: LogSaveTrouble | null
+  /** Contacts kept on the station's computer for a log that is not the one open. Absent while there
+   *  are none, from the Remote, which never receives these folders, and from a station older than
+   *  the rule. */
+  logWaits?: LogWaits[]
   /** Files this run could not read and KEPT rather than save over (tempo_core::keep_aside).
    *  Empty on a healthy launch; absent from the Remote, which never receives these paths, and
    *  from a station older than the rule. */
@@ -7838,6 +7842,16 @@ export interface LogSaveTrouble {
   held: number
   /** The latest refusal, as the station's diagnostic log records it (English). */
   reason: string
+  /** The log's folder cannot be reached or has another log in it, and what was logged since is on the
+   *  station's disk. Absent otherwise. */
+  away?: LogWaits
+}
+
+/** Contacts kept until the log they are for can take them (mirror of the Rust LogWaits). */
+export interface LogWaits {
+  /** The log's folder. */
+  folder: string
+  contacts: number
 }
 
 // ── Program section (radio programming): repeater search + channel projects ──

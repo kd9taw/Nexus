@@ -5,7 +5,7 @@
 // formats, identical in every language. See the invariant-token rule in `i18n/index.ts`.
 
 import { SharedLogSummary } from '../features/sharedLogStatus'
-import { useCriticalLane } from './TxAlarmBanner'
+import { subscribeStatus, type StatusItem } from '../status'
 import { Fragment, lazy, Suspense, useCallback, useDeferredValue, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { confirmDialog } from '../confirm'
 import { oneLineTyped } from '../typedInput'
@@ -379,14 +379,16 @@ const LOTW_BACKLOG = { kind: 'lotwBacklog' } as const satisfies LogQuestion
 /** How many contacts the log holds: the count badge, the purge warning, the exports' gates. */
 const LOG_SIZE = { kind: 'logSize' } as const satisfies LogQuestion
 
-/** What the log is; or, while it has not taken a change, that it is not saved (features/logSave). In words here
- *  too, on the screen where contacts are edited: the top bar's sign can be cut to its flag. */
+/** What the log is; or, while it has not taken a change or contacts wait for another log, that (features/logSave).
+ *  In words here too, on the screen where contacts are edited: the top bar's sign can be cut to its flag. */
 function LogSub() {
-  const unsaved = useCriticalLane().find((i) => i.id === 'logSave')
+  const [lane, setLane] = useState<StatusItem[]>([])
+  useEffect(() => subscribeStatus(setLane), [])
+  const unsaved = lane.find((i) => i.id === 'logSave') ?? lane.find((i) => i.id === 'logWaits')
   if (!unsaved) return <span className="log-sub">{t('logbook.subtitle')}</span>
   return (
     <span className="log-sub log-unsaved" role="status" title={unsaved.detail}>
-      {unsaved.brief ?? unsaved.message}
+      {unsaved.line ?? unsaved.brief ?? unsaved.message}
     </span>
   )
 }

@@ -157,6 +157,12 @@ pub struct Status {
     proved: u64,
     /// The file there is another log's (`Place::Other`).
     elsewhere: bool,
+    /// The file is not where it was, so nothing is written (`Lane::may_write`).
+    away: bool,
+    /// The lane waits for the store, not for the file.
+    behind: bool,
+    /// How many contacts are kept on this computer; none when they could not be.
+    waits: Option<u32>,
 }
 
 impl Status {
@@ -176,9 +182,22 @@ impl Status {
     pub fn trouble(&self) -> Option<String> {
         let waited = self.owing_since?.elapsed();
         match &self.last_error {
+            // Told of once its contacts are kept, or could not be, so that it is told right.
+            Some(_) if self.keeps && self.kept <= self.done && waited < LATE => None,
             Some(e) => Some(e.clone()),
             None => (waited >= LATE).then(|| why_not(self, waited)),
         }
+    }
+}
+
+impl Status {
+    /// While the log's folder is away, has another log in it or does not answer, and what was logged
+    /// since is on this computer's disk: how many contacts that is.
+    pub fn away(&self) -> Option<u32> {
+        let hangs = self.last_error.is_none()
+            && !self.behind
+            && self.owing_since.is_some_and(|t| t.elapsed() >= LATE);
+        self.waits.filter(|_| self.away || hangs)
     }
 }
 
@@ -577,6 +596,7 @@ fn keep_waiting(shared: &Shared, source: &dyn MirrorSource, mut kept: Waiting) {
                 drop(st);
                 say_kept(kept.set(&[], &HashSet::new()));
                 *kept_ids(shared) = None;
+                lock(shared).waits = None;
                 continue;
             }
             if ended {
@@ -608,8 +628,12 @@ fn keep_waiting(shared: &Shared, source: &dyn MirrorSource, mut kept: Waiting) {
             };
             let now = keep_now(shared, source, at.2, &still, &mut kept);
             let made = say_kept(now.as_ref().map(drop));
+            let waits = now.as_ref().ok().map(|ids| ids.len() as u32);
             *kept_ids(shared) = Some(now.unwrap_or(before));
-            lock(shared).kept = at.0;
+            {
+                let mut now = lock(shared);
+                (now.kept, now.waits) = (at.0, waits);
+            }
             shared.changed.notify_all();
             if ended {
                 return;
@@ -785,7 +809,10 @@ impl Lane {
     /// log's contacts, so a share mounted again counts as itself whatever number it gets.
     fn place(&mut self) -> Place {
         let place = self.look();
-        self.status().elsewhere = place == Place::Other;
+        let mut st = self.status();
+        st.elsewhere = place == Place::Other;
+        st.away = matches!(place, Place::Other | Place::Away);
+        drop(st);
         place
     }
 
@@ -1031,6 +1058,7 @@ impl Lane {
     /// in the file at once ([`Self::append_ahead`]).
     fn work(&mut self, jobs: &mut VecDeque<Job>, source: &dyn MirrorSource) {
         self.behind = false;
+        self.status().behind = false;
         while let Some(job) = jobs.front() {
             match job {
                 Job::Noted { .. } => {
@@ -1221,6 +1249,7 @@ fn run(
             take(m, &mut jobs, &mut flushes);
         }
         lane.work(&mut jobs, &*source);
+        lane.status().behind = lane.behind;
         #[cfg(test)]
         if jobs.is_empty() {
             tests::before(&tests::AFTER_WORK, &lane.path);
@@ -2084,6 +2113,35 @@ mod tests {
         assert_eq!(late(Some(Instant::now()), None), None, "a moment");
         assert_eq!(late(Some(Instant::now()), Some("no")), Some("no".into()));
         assert!(late(long_ago, None).is_some(), "a share that hangs");
+        // Where contacts are kept, a failed write is told of once they are, or once it takes long.
+        let failed = |kept, owing_since| {
+            let st = Status {
+                sent: 1,
+                last_error: Some("no".into()),
+                owing_since,
+                keeps: true,
+                kept,
+                ..Status::default()
+            };
+            st.trouble().is_some()
+        };
+        assert!(!failed(0, Some(Instant::now())), "still being kept");
+        assert!(failed(1, Some(Instant::now())) && failed(0, long_ago));
+        // Away is said only of contacts that are on this computer's disk.
+        let away = |away, behind, waits| {
+            let st = Status {
+                owing_since: long_ago,
+                away,
+                behind,
+                waits,
+                ..Status::default()
+            };
+            st.away()
+        };
+        assert_eq!(away(true, false, Some(2)), Some(2));
+        assert_eq!(away(true, false, None), None, "they could not be kept");
+        assert_eq!(away(false, false, Some(2)), Some(2), "a share that hangs");
+        assert_eq!(away(false, true, Some(2)), None, "the store is slow");
 
         let d = Dir::new("late");
         let held = Arc::new(Held::default());

@@ -3706,14 +3706,22 @@ restore in Nexus itself is never asked about.
 - **Choose another folder…** — the folder your log is in now.
 - **Start a new log…** — an empty log, in the folder the question names. It asks once more first.
 
-**If a network folder drops while Nexus runs**, Nexus writes nothing in its place and says that
-a change could not be saved. **LOG NOT SAVED** then stays on every screen until every change is
-in your log: in the top bar, beside **Stop TX** on the operating screens, and at the top of the
-Logbook. The contacts you log meanwhile are kept on this computer, in the folder `log-waiting`
-beside your settings, and go into your log, each once, when the folder is back or at the next
-start with your log open. An edit or a deletion you make to an older contact meanwhile is only
+**If a network folder drops while Nexus runs**, Nexus writes nothing in its place and names the
+folder it cannot reach. **LOG FOLDER AWAY** then stays on every screen until every change is in
+your log: in the top bar, beside **Stop TX** on the operating screens, and at the top of the
+Logbook. In the Logbook, or when you hover over it, it says how many new contacts wait. They are kept on this computer, in the
+folder `log-waiting` beside your settings, and go into your log, each once, when the folder is back
+or at the next start with your log open. (**LOG NOT SAVED** in the same place means that a change
+could not be saved for another reason, which it names.) An edit or a deletion you make to an older contact meanwhile is only
 in memory: leave Nexus open until the folder is back. If you close Nexus before that, it waits a
 minute and then asks: **Keep trying**, or quit without those changes.
+
+Those contacts go into the log they were made for and into no other. If you choose another folder
+or start a new log meanwhile, even in the same folder, they stay on this computer, and **CONTACTS
+WAIT FOR ANOTHER LOG** in the top bar and in the Logbook says how many there are and for which
+folder. They go in when Nexus opens that log again. A contact that reached the log another way
+meanwhile, such as from another computer, is not added a second time: Nexus keeps its copy in
+`log-waiting`, in a file ending in `.in-the-log`.
 
 **If nobody is there**, Nexus looks at that folder again every few seconds. As soon as your own log
 is back in it with its contacts, Nexus opens it and starts by itself, with transmit off as after

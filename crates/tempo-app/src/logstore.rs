@@ -1156,6 +1156,13 @@ impl LogStore {
             .count();
         // On the 1.13 path, the changes `log.adi` would not take: they wait the same way.
         let lane = self.lane.as_ref().map(|l| l.status());
+        let away = lane.as_ref().and_then(|st| {
+            st.trouble()?;
+            let folder = self.log_path.as_deref()?.parent()?;
+            let folder = folder.to_string_lossy().into_owned();
+            let contacts = st.away()?;
+            Some(crate::dto::LogWaits { folder, contacts })
+        });
         let file = lane.and_then(|st| Some((st.owed() as usize, st.trouble()?)));
         let retrying = (held.retryable + resending).max(file.as_ref().map_or(0, |(owed, _)| *owed));
         (retrying + held.refused > 0).then(|| crate::dto::LogSaveTrouble {
@@ -1167,6 +1174,7 @@ impl LogStore {
                 .or_else(|| file.map(|(_, why)| why))
                 .or_else(|| self.last_refusal.clone())
                 .unwrap_or_default(),
+            away,
         })
     }
 

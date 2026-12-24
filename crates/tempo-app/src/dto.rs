@@ -5991,6 +5991,12 @@ pub struct AppSnapshot {
     /// every change is in the database or on its way there. The screen says so while it lasts.
     #[serde(default)]
     pub log_save_trouble: Option<LogSaveTrouble>,
+    /// Contacts kept on this computer for a log that is not the one open: they go into that log
+    /// once it is, and into no other. Empty when there are none, and then not sent at all. The
+    /// screen says so for as long as they wait. Folders on this computer: the Remote never
+    /// receives this field.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub log_waits: Vec<LogWaits>,
     /// Files this run could not read and KEPT rather than save over — see
     /// [`tempo_core::keep_aside`]. Empty on a healthy launch, and then not sent at all, so a
     /// healthy snapshot is the one it always was. The screen says each one once. Paths on this
@@ -6147,6 +6153,19 @@ pub struct LogSaveTrouble {
     pub held: u32,
     /// The latest refusal, as the diagnostic log records it.
     pub reason: String,
+    /// Set while the log is kept in `log.adi` alone and its folder cannot be reached or has another
+    /// log in it: what was logged since is on this computer's disk.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub away: Option<LogWaits>,
+}
+
+/// Contacts kept on this computer until the log they are for can take them.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LogWaits {
+    /// The log's folder.
+    pub folder: String,
+    pub contacts: u32,
 }
 
 // ─────────────────────────────────────────────────────────────────────────────────────────────

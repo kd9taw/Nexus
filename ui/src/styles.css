@@ -16379,6 +16379,11 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   color: var(--alert-warning);
   font-size: calc(12px * var(--text-scale));
   font-weight: 700;
+  /* A folder can be long: cut, and whole on hover. */
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .export-btn {
   border: 1px solid var(--border);

@@ -2881,6 +2881,8 @@ pub struct StationCore {
     pub(crate) store: LogStore,
     /// Why the store is not in use this session, when it was asked for and could not be opened.
     pub(crate) store_problem: Option<crate::dto::LogStoreProblem>,
+    /// Contacts kept for logs that are not open ([`crate::dto::AppSnapshot::log_waits`]).
+    pub(crate) log_waits: Vec<crate::dto::LogWaits>,
     /// The hot index set ([`tempo_core::logbook::hot`]): the duplicate guard, the B4 sets, the
     /// badges, the partner's logged grid, "last worked", the activation count and the contest
     /// session's sweep, each followed row by row as the log changes instead of swept from it.
@@ -3164,6 +3166,7 @@ impl StationCore {
             share: crate::sharelog::Role::Own,
             store: empty_store(),
             store_problem: None,
+            log_waits: Vec::new(),
             pending_take_in: None,
             // The index of the empty log, at the log's revision: current from the start, so the
             // station never has to build one from the log it holds (SPEC-2 v3 C19).

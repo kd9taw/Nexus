@@ -1476,17 +1476,21 @@ pub(crate) fn log_open(engine: &SharedEngine) {
 /// A file of them goes once the log, read back, has every one; one that holds a contact the log has
 /// under another id is kept beside, and not read again.
 fn bring_in_waiting(engine: &Mutex<tempo_app::engine::Engine>, base: &Path) {
-    let mut others = Vec::new();
+    let mut others: Vec<tempo_app::dto::LogWaits> = Vec::new();
     for mut kept in tempo_core::logbook::waiting::left(&base.join(WAITING_DIR)) {
         let brought = kept
             .read()
             .map_err(|e| e.to_string())
             .and_then(|(whose, text)| {
                 let whose = whose.unwrap_or_default();
-                let n = tempo_core::logbook::parse_adif(&text).len();
+                let contacts = tempo_core::logbook::parse_adif(&text).len() as u32;
                 match bring_into_its_log(engine, base, &whose, &text)? {
                     None => {
-                        others.push((whose.folder, n));
+                        let folder = whose.folder;
+                        match others.iter_mut().find(|o| o.folder == folder) {
+                            Some(o) => o.contacts += contacts,
+                            None => others.push(tempo_app::dto::LogWaits { folder, contacts }),
+                        }
                         Ok(())
                     }
                     Some((added, there)) => {
@@ -1510,19 +1514,17 @@ fn bring_in_waiting(engine: &Mutex<tempo_app::engine::Engine>, base: &Path) {
         }
     }
     others.sort();
-    // Once, not at every look.
-    static SAID: Mutex<Vec<(String, usize)>> = Mutex::new(Vec::new());
-    let mut said = SAID.lock().unwrap_or_else(|e| e.into_inner());
-    if *said != others {
-        for (folder, n) in &others {
+    // Said in the log file once, not at every look; on the screen for as long as they wait.
+    if crate::engine_lock(engine).set_log_waits(others.clone()) {
+        for o in &others {
             tempo_core::applog::warn(
                 "logbook",
                 &format!(
-                    "{n} contacts wait for the log in {folder}, which is not the one open: kept"
+                    "{} contacts wait for the log in {}, which is not the one open: kept",
+                    o.contacts, o.folder
                 ),
             );
         }
-        *said = others;
     }
 }
 
