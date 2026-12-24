@@ -4,7 +4,7 @@ import { t } from '../i18n'
 import { IS_MAC, modChord } from '../platform'
 import { resolveTarget, sectionById, searchSettings, tabById, type SettingsHit } from '../settings/registry'
 import { searchHelp, type HelpHit } from '../settings/helpSearch'
-import { searchNames, type NameHit } from '../settings/settingNames'
+import { sameName, searchNames, type NameHit } from '../settings/settingNames'
 import { searchOldNames, type Heir, type OldName } from '../settings/oldPlaces'
 import type { PageRow } from './SettingsPageList'
 
@@ -109,7 +109,8 @@ export function SettingsSearch({
   }, [])
 
   const hits = useMemo(() => (place ? searchSettings(q).map(place) : searchSettings(q)), [q, place])
-  // The settings by their own names: one typed whole comes before the sections, one typed in part after them.
+  // The settings by their own names. A page or section of the name typed comes first ("CW" is a page, and a switch in
+  // Features), then a setting of that name, then the other sections, then the settings that have it in their name.
   const names = useMemo(
     () =>
       searchNames(q).map((n) => {
@@ -126,8 +127,12 @@ export function SettingsSearch({
   // What was a page or a section of the old Settings answers first, with a link to each page that holds it now.
   const oldNames = useMemo(() => searchOldNames(q), [q])
   const links = oldNames.flatMap((o) => o.now)
-  const hitsFrom = links.length + whole.length
-  const partlyFrom = hitsFrom + hits.length
+  const called = (h: SettingsHit) => sameName(h.group?.label ?? h.section.label, q)
+  const named = hits.filter(called)
+  const others = hits.filter((h) => !called(h))
+  const wholeFrom = links.length + named.length
+  const othersFrom = wholeFrom + whole.length
+  const partlyFrom = othersFrom + others.length
   const helpFrom = partlyFrom + partly.length
   const total = helpFrom + helpHits.length
   const hint = useMemo(() => panelHint(q), [q])
@@ -190,6 +195,33 @@ export function SettingsSearch({
       </button>
     </li>
   )
+  const hitRow = (h: SettingsHit, at: number) => (
+    <li key={h.group?.id ?? h.section.id} role="option" aria-selected={at === active}>
+      <button
+        type="button"
+        className={`settings-search-hit${at === active ? ' active' : ''}`}
+        // pointerdown fires before the outside-click handler closes the list.
+        onPointerDown={(e) => {
+          e.preventDefault()
+          choose(h)
+        }}
+        onMouseEnter={() => setActive(at)}
+      >
+        <span className="settings-search-hit-label">{h.group?.label ?? h.section.label}</span>
+        {/* A group's hit says which section its card is in. */}
+        {h.group && (
+          <span className="settings-search-hit-why">{t('settings.search.inSection', { section: h.section.label })}</span>
+        )}
+        {/* Why this result is here. A search that cannot explain a hit trains the
+            operator to distrust it. */}
+        {!h.group && h.matched.toLowerCase() !== h.section.label.toLowerCase() && (
+          <span className="settings-search-hit-why">
+            {t('settings.search.matched', { term: h.matched })}
+          </span>
+        )}
+      </button>
+    </li>
+  )
   /** The section a help stands in, where it has no label of its own. */
   const sectionOf = (h: HelpHit) => sectionById(resolveTarget(h.entry.at)?.section ?? '')?.label ?? ''
 
@@ -212,12 +244,12 @@ export function SettingsSearch({
       stepTo((active - 1 + total) % total)
     } else if (e.key === 'Enter') {
       e.preventDefault() // never submit the settings form from the search box
-      const name = whole[active - links.length] ?? partly[active - partlyFrom]
+      const name = whole[active - wholeFrom] ?? partly[active - partlyFrom]
       const help = helpHits[active - helpFrom]
       if (links[active]) chooseHeir(links[active])
       else if (name) chooseName(name)
       else if (help) chooseHelp(help)
-      else choose(hits[active - hitsFrom] ?? hits[0])
+      else choose(named[active - links.length] ?? others[active - othersFrom] ?? hits[0])
     }
   }
 
@@ -296,33 +328,12 @@ export function SettingsSearch({
             </li>
             )
           ) : (
-            [...whole.map((n, i) => nameRow(n, links.length + i)), ...hits.map((h, i) => (
-              <li key={h.group?.id ?? h.section.id} role="option" aria-selected={hitsFrom + i === active}>
-                <button
-                  type="button"
-                  className={`settings-search-hit${hitsFrom + i === active ? ' active' : ''}`}
-                  // pointerdown fires before the outside-click handler closes the list.
-                  onPointerDown={(e) => {
-                    e.preventDefault()
-                    choose(h)
-                  }}
-                  onMouseEnter={() => setActive(hitsFrom + i)}
-                >
-                  <span className="settings-search-hit-label">{h.group?.label ?? h.section.label}</span>
-                  {/* A group's hit says which section its card is in. */}
-                  {h.group && (
-                    <span className="settings-search-hit-why">{t('settings.search.inSection', { section: h.section.label })}</span>
-                  )}
-                  {/* Why this result is here. A search that cannot explain a hit trains the
-                      operator to distrust it. */}
-                  {!h.group && h.matched.toLowerCase() !== h.section.label.toLowerCase() && (
-                    <span className="settings-search-hit-why">
-                      {t('settings.search.matched', { term: h.matched })}
-                    </span>
-                  )}
-                </button>
-              </li>
-            )), ...partly.map((n, i) => nameRow(n, partlyFrom + i))]
+            [
+              ...named.map((h, i) => hitRow(h, links.length + i)),
+              ...whole.map((n, i) => nameRow(n, wholeFrom + i)),
+              ...others.map((h, i) => hitRow(h, othersFrom + i)),
+              ...partly.map((n, i) => nameRow(n, partlyFrom + i)),
+            ]
           )}
           {helpHits.map((h, i) => (
             <li key={`help ${h.entry.name}`} role="option" aria-selected={helpFrom + i === active}>

@@ -7,7 +7,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, waitFor, fireEvent } from '@testing-library/react'
 import type { FeaturesApi } from '../useFeatures'
 import { SettingsPanel } from './SettingsPanel'
-import { SETTINGS_TABS, resolveTarget } from '../settings/registry'
+import { SETTINGS_SECTIONS, SETTINGS_TABS, resolveTarget } from '../settings/registry'
 import { pageRow } from './settingsPages.testkit'
 import defaults from '../settings/defaults.json'
 import { searchNames } from '../settings/settingNames'
@@ -168,6 +168,19 @@ describe('in the box', () => {
     expect(first.textContent).toBe('Stop transmitting when SWR is highin Power and safety')
     fireEvent.keyDown(screen.getByRole('combobox', { name: /find a setting/i }), { key: 'Enter' })
     await waitFor(() => expect(selectedTab()).toBe('Power and safety'))
+  })
+
+  it('a page or section comes before a setting of the same name', async () => {
+    await openOn({})
+    const wrong: string[] = []
+    for (const s of SETTINGS_SECTIONS) {
+      const [first] = await ask(s.label)
+      const row = first.querySelector('.settings-search-hit')
+      // An old page's name answers with its links, before everything else.
+      if (!row) continue
+      if (row.hasAttribute('data-name-hit') || !first.textContent!.startsWith(s.label)) wrong.push(`${s.label}: ${first.textContent}`)
+    }
+    expect(wrong).toEqual([])
   })
 
   it('the arrow keys walk every answer once, in the order they stand in', async () => {

@@ -535,6 +535,8 @@ export function settingNames(): NamedSetting[] {
   })
 }
 
+/** Two names an operator would call the same: case, accents and marks aside, in any script. */
+export const sameName = (a: string, b: string) => fold(a) === fold(b)
 const fold = (s: string) => s.normalize('NFKD').replace(/\p{M}+/gu, '').toLowerCase().replace(/[^\p{L}\p{N}%]+/gu, ' ').trim()
 
 export interface NameHit extends NamedSetting {
