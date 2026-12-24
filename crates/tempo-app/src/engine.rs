@@ -79866,6 +79866,18 @@ mod tests {
             tci_pan: None,
             tci_spots: None,
             flex_spots: None,
+            cat_rts_keys_ptt: None,
+            cat_serial_handshake: None,
+            cat_ptt_line_state: None,
+            split_mode: None,
+            split_detect_enabled: None,
+            scope_source: None,
+            sdrconnect_host: None,
+            sdrconnect_port: None,
+            sdrconnect_follow: None,
+            monitor_enabled: None,
+            monitor_device: None,
+            monitor_level: None,
         };
 
         let mut e = Engine::new("KD9TAW", "EN52", 0);

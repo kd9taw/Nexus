@@ -3714,7 +3714,7 @@ export const ZH: PartialCatalog = {
   "settings.radios.card.audioDefault": "默认",
   "settings.radios.bands.hint": "覆盖频段（用于自动频段路由；无 = 覆盖全部）：",
   "settings.radios.add.action": "+ 添加电台",
-  "settings.radios.hint.multi": "下方的连接和声音属于“{{name}}”。每台电台都有自己的设置：点击任意电台的“编辑”即可配置它，而不会改变你正在操作的电台；“设为活动”则交换你的操作电台。无论显示哪台电台，以下设置始终属于正在使用的电台：“接口在 CAT 端口触发 RTS”、“分频操作”、“跟随电台的分频”、“串行握手”和“启动时键控线”。以下设置为所有电台共用：“读取副接收机”、“滚轮调谐灵敏度”和“共享端口”。",
+  "settings.radios.hint.multi": "下方的连接和声音属于“{{name}}”。每台电台都有自己的设置：点击任意电台的“编辑”即可配置它，而不会改变你正在操作的电台；“设为活动”则交换你的操作电台。以下设置为所有电台共用：“读取副接收机”、“滚轮调谐灵敏度”和“共享端口”。",
   "settings.radios.hint.single": "同时运行两台电台 — 例如一台 HF 电台加一台不同天线的 VHF/UHF 电台？添加第二台电台；之后你可编辑其中任意一台而不打断正在操作的电台。新手可忽略此项。",
   "settings.radios.simultaneous.aria": "同时运行所有电台",
   "settings.radios.simultaneous.hint": "<b>同时运行所有电台</b> — 启动 Nexus 时会询问本窗口驱动哪台电台；每台电台各有自己的窗口。它们共享一个日志簿。若你一次只使用一台电台，请保持关闭（仍可从顶栏在它们之间切换）。",

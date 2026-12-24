@@ -4784,6 +4784,21 @@ export interface RadioProfilePatch {
   /** This radio's spots on its own panadapter through the Flex client (`flex_spots`; off by
    *  default). Optional in Rust, like the TCI fields; this form states it. */
   flexSpots: boolean
+  /** This radio's serial lines, split, scope source and headphone monitor. Optional, and sent only where the operator
+   *  changed them: Rust leaves an absent one as the radio has it. ⛔ A keying line held wrongly keys a transmitter, so a
+   *  default or an old copy is never sent for one. */
+  catRtsKeysPtt?: boolean
+  catSerialHandshake?: string
+  catPttLineState?: string
+  splitMode?: 'none' | 'rig' | 'fakeit'
+  splitDetectEnabled?: boolean
+  scopeSource?: string
+  sdrconnectHost?: string
+  sdrconnectPort?: number
+  sdrconnectFollow?: string
+  monitorEnabled?: boolean
+  monitorDevice?: string
+  monitorLevel?: number
 }
 
 /** Edit one radio's CAT/audio/PTT/rotator/native config IN PLACE without changing the active radio

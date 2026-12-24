@@ -9202,7 +9202,7 @@ export const ES: PartialCatalog = {
   'settings.radios.editing.badge': 'Se muestra abajo',
   'settings.radios.editing.title': 'La conexión y el sonido de abajo son de este equipo.',
   'settings.radios.editingNote': '<b>Editando {{name}}</b> — no es el equipo con el que operas. Lo que cambies aquí va solo a este equipo, salvo donde una línea diga que es del equipo en uso.',
-  "settings.radios.hint.multi": "La conexión y el sonido de abajo son los de “{{name}}”. Cada equipo tiene los SUYOS: pulsa “Editar” en cualquier equipo para configurarlo SIN cambiar aquel con el que estás operando; “Activar” cambia el equipo en uso. Estos ajustes son siempre del equipo en uso, se muestre el que se muestre: “La interfaz manipula con RTS en el puerto CAT”, “Operación en Split”, “Seguir el split del equipo”, “Control de flujo serie” y “Línea de manipulación al arrancar”. Estos son comunes a todos los equipos: “Leer el receptor secundario”, “Sensibilidad de la rueda” y “Puerto para compartir”.",
+  "settings.radios.hint.multi": "La conexión y el sonido de abajo son los de “{{name}}”. Cada equipo tiene los SUYOS: pulsa “Editar” en cualquier equipo para configurarlo SIN cambiar aquel con el que estás operando; “Activar” cambia el equipo en uso. Estos son comunes a todos los equipos: “Leer el receptor secundario”, “Sensibilidad de la rueda” y “Puerto para compartir”.",
   "settings.radios.hint.single": "¿Usas dos equipos a la vez — por ejemplo uno de HF más otro de VHF/UHF en otra antena? Añade un segundo equipo; luego podrás editar cualquiera de los dos sin interrumpir aquel con el que operas. Si empiezas, ignora esto.",
   "settings.radios.legend": "Equipos",
   "settings.radios.makeActive.action": "Activar",

@@ -735,8 +735,28 @@ export function radioPatch(s: Partial<RadioProfilePatch>): RadioProfilePatch {
   }
 }
 
+/** The radio's own serial lines, split, scope source and headphone monitor. ⛔ Not in `radioPatch`, which fills in a
+ *  default for what it is not given: a keying line held wrongly keys a transmitter, so a save sends one of these only
+ *  where the operator changed it, and the station keeps the rest as that radio has them. */
+const OWN_FIELDS = [
+  'catRtsKeysPtt',
+  'catSerialHandshake',
+  'catPttLineState',
+  'splitMode',
+  'splitDetectEnabled',
+  'scopeSource',
+  'sdrconnectHost',
+  'sdrconnectPort',
+  'sdrconnectFollow',
+  'monitorEnabled',
+  'monitorDevice',
+  'monitorLevel',
+] as const satisfies readonly (keyof RadioProfilePatch)[]
+/** The ones of those that `s` holds. */
+const ownFields = (s: Partial<RadioProfilePatch>): Partial<RadioProfilePatch> =>
+  Object.fromEntries(OWN_FIELDS.filter((k) => s[k] !== undefined).map((k) => [k, s[k]]))
 /** The per-radio fields: the ones the rig form shows for ONE radio, which a save sends to that radio. */
-const RADIO_FIELDS = Object.keys(radioPatch({})) as (keyof RadioProfilePatch)[]
+const RADIO_FIELDS = [...(Object.keys(radioPatch({})) as (keyof RadioProfilePatch)[]), ...OWN_FIELDS]
 /** `changes` split into the radio's own fields and the rest. */
 function splitRadioFields(changes: Partial<Settings>): { radio: Partial<RadioProfilePatch>; rest: Partial<Settings> } {
   const radio: Record<string, unknown> = {}
@@ -981,9 +1001,13 @@ export function SettingsPanel({
     stationOnly(key) ? (
       <span className="settings-hint" data-set-at-station={key}>{t('settings.stationOnly.hint')}</span>
     ) : null
-  // The settings each radio keeps for itself (its PTT lines, keyers, devices, split, scope and
-  // power caps): with more than one radio, say whose they are. They edit the
-  // radio in use, as the Rig & CAT form does; a switch brings the other radio's own.
+  // The settings each radio keeps for itself, with more than one radio: whose they are. On the Radio page they are the
+  // picked radio's (`pickedRadio`). On the other pages (the keyers, the power caps) they are the radio in use's; a
+  // switch brings the other radio's own (`thisRadio`).
+  const pickedRadio = () =>
+    (form?.radios?.length ?? 0) < 2 ? null : (
+      <span className="settings-hint" data-this-radio="">{t('settings.thisRadio.hint', { name: pickedRadioName })}</span>
+    )
   const thisRadio = () => {
     const radios = form?.radios ?? []
     if (radios.length < 2) return null
@@ -1788,6 +1812,11 @@ export function SettingsPanel({
       })
       .catch(() => {})
   }, [activeRadioId])
+  // Undo puts a value back in the radio on the page: with another radio there, by Edit or by a switch, one of a radio's
+  // own is no longer offered. It would go to the wrong radio.
+  useEffect(() => {
+    if (Object.keys(saving.last?.undo ?? {}).some((k) => (RADIO_FIELDS as string[]).includes(k))) saving.clearLast()
+  }, [editingRadioId])
 
   useEffect(() => {
     let mounted = true
@@ -1889,14 +1918,11 @@ export function SettingsPanel({
   const pickedId = editingRadioId ?? form?.activeRadio
   const pickedRadioName = form?.radios?.find((r) => r.id === pickedId)?.name ?? t('settings.radios.selectedRadio')
   const usedRadioName = form?.radios?.find((r) => r.id === form.activeRadio)?.name ?? ''
-  // Whose settings a card holds, beside its heading: the picked radio's, or, for what the station keeps for the radio in
-  // use only (`thisRadio`), that one's. Nothing with one radio.
-  const whose = (of: 'picked' | 'inUse') =>
+  // Whose settings a card holds, beside its heading: the picked radio's. Nothing with one radio.
+  const whose = () =>
     (form?.radios?.length ?? 1) < 2 ? null : (
-      <span className="settings-whose" data-in-use={of === 'inUse' || !editingOtherRadio}>
-        {of === 'inUse' || !editingOtherRadio
-          ? t('settings.radios.whose.inUse', { name: of === 'inUse' ? usedRadioName : pickedRadioName })
-          : t('settings.radios.whose.notInUse', { name: pickedRadioName })}
+      <span className="settings-whose" data-in-use={!editingOtherRadio}>
+        {t(editingOtherRadio ? 'settings.radios.whose.notInUse' : 'settings.radios.whose.inUse', { name: pickedRadioName })}
       </span>
     )
   // …and the hint both sliders show then, in place of their own: those call Drive the cockpit
@@ -2213,7 +2239,8 @@ export function SettingsPanel({
   // The form's rig fields now describe radio `r`, and so does the baseline a Save is diffed against:
   // only what the operator then changes is that radio's edit (`persistRadioForm`).
   const showRadio = (r: Partial<RadioProfilePatch>) => {
-    const fields = radioPatch(r)
+    // One of its own that the radio does not state is cleared, never left as the radio shown before had it.
+    const fields = { ...radioPatch(r), ...Object.fromEntries(OWN_FIELDS.map((k) => [k, r[k]])) }
     setForm((prev) => (prev ? { ...prev, ...fields } : prev))
     if (savedRef.current) savedRef.current = { ...savedRef.current, ...fields }
     driveLeftRef.current = null
@@ -2227,14 +2254,14 @@ export function SettingsPanel({
       const stored = s.radios?.find((r) => r.id === (id ?? s.activeRadio))
       const was = savedRef.current
       if (!stored || !was) return
-      const now = radioPatch(stored) as unknown as Record<string, unknown>
+      const now = { ...radioPatch(stored), ...ownFields(stored) } as unknown as Record<string, unknown>
       const base = was as unknown as Record<string, unknown>
       setForm((prev) => {
         if (!prev) return prev
         const shown = prev as unknown as Record<string, unknown>
         const fresh: Record<string, unknown> = {}
         for (const key of RADIO_FIELDS) {
-          if (JSON.stringify(shown[key]) === JSON.stringify(base[key])) fresh[key] = now[key]
+          if (key in now && JSON.stringify(shown[key]) === JSON.stringify(base[key])) fresh[key] = now[key]
         }
         savedRef.current = { ...was, ...fresh }
         return { ...prev, ...fresh }
@@ -2825,8 +2852,13 @@ export function SettingsPanel({
       // the form is sent to the edited radio, never restored from its profile.
       const mycall = next.mycall.trim().toUpperCase()
       const { radio, rest } = splitRadioFields(changedSince(savedRef.current, { ...next, mycall }))
-      await saveForm({ ...withActiveRadioConfig(next), mycall }, forced, rest)
-      await patchRadio(editingRadioId, (stored) => radioPatch({ ...stored, ...radio }))
+      // ⛔ Only where the station has something to take: a save of its settings empties the messages waiting to go out,
+      // and an edit of a radio that is not in use must not.
+      const answered = osnHeardChoice === false || osnFiguresChoice === false
+      if (answered || Object.keys({ ...rest, ...forced }).length > 0) {
+        await saveForm({ ...withActiveRadioConfig(next), mycall }, forced, rest)
+      }
+      await patchRadio(editingRadioId, (stored) => ({ ...radioPatch({ ...stored, ...radio }), ...ownFields(radio) }))
     } else {
       await saveForm({ ...next, mycall: next.mycall.trim().toUpperCase() }, forced)
       await settleDrive(next)
@@ -2877,7 +2909,7 @@ export function SettingsPanel({
     const saved = { ...next, radios, txCardModels, ...plainSsb, ...kept }
     // Only the fields the form holds: `radioPatch` fills in the ones a station never stored, and a baseline with more
     // in it than the form would read as changes nobody made.
-    const patch = Object.entries(radioPatch(saved)).filter(([k]) => (saved as unknown as Record<string, unknown>)[k] !== undefined)
+    const patch = Object.entries({ ...radioPatch(saved), ...ownFields(saved) }).filter(([k]) => (saved as unknown as Record<string, unknown>)[k] !== undefined)
     if (savedRef.current) savedRef.current = { ...savedRef.current, ...Object.fromEntries(patch), radios, txCardModels }
     return saved
   }
@@ -2888,7 +2920,7 @@ export function SettingsPanel({
   // into the payload so the fold is a no-op; everything station-wide still persists.
   const withActiveRadioConfig = (next: NonNullable<typeof form>) => {
     const active = next.radios?.find((r) => r.id === next.activeRadio)
-    return active ? { ...next, ...radioPatch(active) } : next
+    return active ? { ...next, ...radioPatch(active), ...ownFields(active) } : next
   }
 
   // Test CAT (WSJT-X-style): save the form first so the radio loop reconfigures
@@ -4407,7 +4439,7 @@ export function SettingsPanel({
           </SettingsSection>
 
           <SettingsSection id="rig-control" {...fold('rig-control')}>
-            <legend>{t('settings.rigControl.legend')} {whose('picked')}</legend>
+            <legend>{t('settings.rigControl.legend')} {whose()}</legend>
             {editingNote}
             <div className="settings-grid">
               {/* Settled, the connection and the sound cards are these two lines with one Change; the boxes of both stay on
@@ -4480,7 +4512,7 @@ export function SettingsPanel({
                   />
                 </span>
                 {setAtStation('catRtsKeysPtt')}
-                {thisRadio()}
+                {pickedRadio()}
                 <span className="settings-hint">
                   <T k="settings.rigControl.catRts.hint" tags={{ b: <strong /> }} />
                 </span>
@@ -5177,7 +5209,7 @@ export function SettingsPanel({
               Radio/Audio tabs, fldigi's Rig Control/Soundcard siblings) — an operator arriving
               from one of them expects it. Keep them together. */}
           <SettingsSection id="audio" {...fold('audio')}>
-            <legend>{t('settings.audio.legend')} {whose('picked')}</legend>
+            <legend>{t('settings.audio.legend')} {whose()}</legend>
             <div className="settings-grid">
               {/* #582: on the TCI connection with Audio over TCI on (as it ships), receive and transmit
                   audio travel in the TCI session, so the two sound cards below are not in use. Said
@@ -5396,7 +5428,7 @@ export function SettingsPanel({
               microphone to the radio by its transmit audio route (crates/tempo-app/src/engine/pc_mic.rs); off, PTT keys
               the radio's own microphone. */}
           <SettingsSection id="computer-microphone" {...fold('computer-microphone')}>
-            <legend>{t('settings.audio.pcMic.title')} {whose('picked')}</legend>
+            <legend>{t('settings.audio.pcMic.title')} {whose()}</legend>
             <div className="settings-grid">
               <div className="settings-field">
                 <span className="settings-label">{t('settings.audio.pcMic.label')}</span>
@@ -5463,7 +5495,7 @@ export function SettingsPanel({
           </SettingsSection>
 
           <SettingsSection id="headphone-monitor" {...fold('headphone-monitor')}>
-            <legend>{t('settings.headphoneMonitor.legend')} {whose('inUse')}</legend>
+            <legend>{t('settings.headphoneMonitor.legend')} {whose()}</legend>
             <div className="settings-grid">
               <SettingsField>
                 <span className="settings-label">
@@ -5530,10 +5562,10 @@ export function SettingsPanel({
           </SettingsSection>
 
           {/* ---- Scope source: the radio's own panadapter, or an SDRplay receiver through
-              SDRconnect. The station's, not a radio's: the SDR follows whichever radio is in use.
+              SDRconnect. The picked radio's own: an SDR fed from one radio's RX OUT is that radio's.
               Receive only — nothing here reaches the transmitter or the rig's CAT. ---- */}
           <SettingsSection id="scope-source" {...fold('scope-source')}>
-            <legend>{t('settings.scopeSource.legend')} {whose('inUse')}</legend>
+            <legend>{t('settings.scopeSource.legend')} {whose()}</legend>
             <Help k="settings.scopeSource.note" note />
             <div className="settings-grid">
               <SettingsField>
@@ -5547,7 +5579,7 @@ export function SettingsPanel({
                   <option value="sdrconnect">{t('settings.scopeSource.source.sdrconnect')}</option>
                 </select>
                 <Help k="settings.scopeSource.source.hint" />
-                {thisRadio()}
+                {pickedRadio()}
               </SettingsField>
               {scopeFromSdrconnect && (
                 <>
@@ -5623,12 +5655,12 @@ export function SettingsPanel({
                   ))}
                 </div>
                 <Help k="settings.rigControl.split.hint" />
-                {editingOtherRadio && thisRadio()}
+                {editingOtherRadio && pickedRadio()}
               </SettingsField>
 
               {/* `splitDetectEnabled` shipped in 1.9.1 as "new in Settings" with no control at
-                  all, so only an edited settings.json could turn it on. Station-wide, beside
-                  Split operation because both are about the radio's split. Read-only from a
+                  all, so only an edited settings.json could turn it on. Beside Split operation because
+                  both are about the radio's split, and each radio's own. Read-only from a
                   browser: the station refuses the write (WRITE_DENIED_KEYS). */}
               <div className="settings-field">
                 <label className="settings-toggle">
@@ -5644,7 +5676,7 @@ export function SettingsPanel({
                   </button>
                 </label>
                 <span className="settings-hint">{t('settings.rigControl.splitDetect.hint')}</span>
-                {thisRadio()}
+                {pickedRadio()}
               </div>
 
               {/* "Read the sub receiver" (operator ruling 2026-12-01, default On request only).
@@ -6146,7 +6178,7 @@ export function SettingsPanel({
                   </option>
                 </select>
                 {setAtStation('catSerialHandshake')}
-                {editingOtherRadio && thisRadio()}
+                {editingOtherRadio && pickedRadio()}
                 <span className="settings-hint">
                   {t('settings.rigControl.serialHandshake.hint')}
                 </span>
@@ -6169,7 +6201,7 @@ export function SettingsPanel({
                   <option value="high">{t('settings.rigControl.pttLineState.high')}</option>
                 </select>
                 {setAtStation('catPttLineState')}
-                {thisRadio()}
+                {pickedRadio()}
                 <span className="settings-hint">
                   {t('settings.rigControl.pttLineState.hint')}
                 </span>
