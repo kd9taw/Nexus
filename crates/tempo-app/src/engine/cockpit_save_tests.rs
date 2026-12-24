@@ -204,10 +204,8 @@ fn what_was_changed_during_the_wait_is_not_put_back() {
     while on_disk().cw_speed_match && t.elapsed() < Duration::from_secs(10) {
         std::thread::sleep(Duration::from_millis(5));
     }
-    for (where_, s) in [
-        ("in memory", engine_lock(&engine).settings().clone()),
-        ("on disk", on_disk()),
-    ] {
+    let in_memory = engine_lock(&engine).settings().clone();
+    for (where_, s) in [("in memory", in_memory), ("on disk", on_disk())] {
         assert_eq!(s.tx_level, 0.123, "{where_}");
         assert_eq!(s.license_class, crate::settings::LicenseClass::General);
         assert!(!s.contest_esm_cw, "{where_}: the later press");
