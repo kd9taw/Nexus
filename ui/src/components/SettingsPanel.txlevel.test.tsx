@@ -135,7 +135,7 @@ afterEach(cleanup)
 
 async function openRadioTab() {
   renderPanel()
-  fireEvent.click(await screen.findByRole('tab', { name: 'Sound' }))
+  fireEvent.click(await screen.findByRole('tab', { name: 'Radio' }))
   await screen.findByLabelText('Transmit drive level')
 }
 

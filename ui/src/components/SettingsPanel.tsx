@@ -193,7 +193,7 @@ import { describeRadioRouting, ROUTE_MODES, ROUTE_MODE_LABEL, type RouteLine } f
 import { RadioSetupWizard } from './RadioSetupWizard'
 import { useDriving } from './ThisComputerAudio'
 import { asDriveForm, newDriveForm } from '../settings/driveEdit'
-import { APPLY_GROUPS, LIVE, SAFETY, groupOf, onlyThese, waitingByPage, waits, type ApplyGroup } from '../settings/howSaves'
+import { APPLY_GROUPS, LIVE, SAFETY, groupOf, SOUND_KEYS, onlyThese, waitingByPage, waits, type ApplyGroup, type SettingKey } from '../settings/howSaves'
 import { useSaving, type SaveAnswer } from '../settings/useSaving'
 import { noteWaiting } from '../settings/waitingNote'
 import { SaveBar, SettingsSaving, SettledLine, Waits, useOpenGroups, waitingName, type SavingView } from './SettingsSaving'
@@ -555,7 +555,7 @@ function routeListText(lines: RouteLine[]): string {
 type SettingsTab =
   | 'home'
   | 'station'
-  | 'sound'
+  | 'microphone'
   | 'radio'
   | 'power'
   | 'antenna'
@@ -587,8 +587,8 @@ type SettingsTab =
 const SETTINGS_TABS: { id: SettingsTab; label: string; labelKey?: MessageKey }[] = [
   { id: 'home', label: 'My station', labelKey: 'settings.tabs.home' },
   { id: 'station', label: 'You', labelKey: 'settings.tabs.station' },
-  { id: 'sound', label: 'Sound', labelKey: 'settings.tabs.sound' },
   { id: 'radio', label: 'Radio', labelKey: 'settings.tabs.radio' },
+  { id: 'microphone', label: 'Microphone and headphones', labelKey: 'settings.tabs.microphone' },
   { id: 'power', label: 'Power and safety', labelKey: 'settings.tabs.power' },
   { id: 'antenna', label: 'Antenna and rotator', labelKey: 'settings.tabs.antenna' },
   { id: 'ft', label: 'FT8 and FT4', labelKey: 'settings.tabs.ft' },
@@ -988,6 +988,9 @@ export function SettingsPanel({
     const radios = form?.radios ?? []
     if (radios.length < 2) return null
     const name = radios.find((r) => r.id === form?.activeRadio)?.name ?? ''
+    if (editingOtherRadio) {
+      return <span className="settings-hint" data-this-radio="">{t('settings.thisRadio.other', { name, picked: pickedRadioName })}</span>
+    }
     return <span className="settings-hint" data-this-radio="">{t('settings.thisRadio.hint', { name })}</span>
   }
   // #289 — the data + log folder. Read once when Settings opens; a change applies at the next
@@ -1865,9 +1868,9 @@ export function SettingsPanel({
   // so applying them live would change the radio in use. Keyed on the LIVE active radio, as the
   // satellite VFO map's guard is, because that is the radio the two verbs act on.
   const editingOtherRadio = editingRadioId != null && editingRadioId !== (activeRadioId ?? form?.activeRadio)
-  // Which radio the per-radio fields belong to while another radio than the operating one is edited: on Radios, and at
-  // the top of every other page that holds some of them (the amplifier, the rotator, the rigctld port). Sound has a
-  // line of its own, always there with two radios.
+  // Which radio the per-radio fields belong to while another radio than the operating one is edited: over its connection
+  // and sound, and at the top of every other page that holds some of them (the amplifier, the rotator, the rigctld port,
+  // the computer's microphone).
   const editingNote =
     form && editingRadioId != null && editingRadioId !== form.activeRadio ? (
       <p className="settings-note radio-editing-note">
@@ -1882,6 +1885,20 @@ export function SettingsPanel({
         />
       </p>
     ) : null
+  // The radio the page shows: the one in use until another is picked.
+  const pickedId = editingRadioId ?? form?.activeRadio
+  const pickedRadioName = form?.radios?.find((r) => r.id === pickedId)?.name ?? t('settings.radios.selectedRadio')
+  const usedRadioName = form?.radios?.find((r) => r.id === form.activeRadio)?.name ?? ''
+  // Whose settings a card holds, beside its heading: the picked radio's, or, for what the station keeps for the radio in
+  // use only (`thisRadio`), that one's. Nothing with one radio.
+  const whose = (of: 'picked' | 'inUse') =>
+    (form?.radios?.length ?? 1) < 2 ? null : (
+      <span className="settings-whose" data-in-use={of === 'inUse' || !editingOtherRadio}>
+        {of === 'inUse' || !editingOtherRadio
+          ? t('settings.radios.whose.inUse', { name: of === 'inUse' ? usedRadioName : pickedRadioName })
+          : t('settings.radios.whose.notInUse', { name: pickedRadioName })}
+      </span>
+    )
   // …and the hint both sliders show then, in place of their own: those call Drive the cockpit
   // Drive slider's twin and say the RX Level meter answers RX Gain, which holds for the radio in use only.
   const otherRadioLevelHint = (
@@ -2505,6 +2522,7 @@ export function SettingsPanel({
     if (!r) return
     showRadio(r)
     setEditingRadioId(id)
+    setGroupOpen('radio', true)
     dirtyRef.current = false
   }
 
@@ -3106,7 +3124,7 @@ export function SettingsPanel({
     // the symptom always shows up far from the cause. Errors block and name the fix; warnings are
     // stated and the operator proceeds, because an unusual-but-correct station must never be
     // locked out of its own configuration by a heuristic.
-    const rigProblems = !keys.some((k) => groupOf(k) === 'radio' || groupOf(k) === 'sound') ? rigChecks : checkRigForm(
+    const rigProblems = !keys.some((k) => groupOf(k) === 'radio') ? rigChecks : checkRigForm(
       next,
       serialPorts,
       portlessRigModels,
@@ -3235,9 +3253,12 @@ export function SettingsPanel({
 
   // One group's Apply, or a transmit safety value's Save: these settings, once nothing else is being saved.
   const applyKeys = async (keys: string[]): Promise<SaveAnswer> => saving.alone(() => saveOnly(keys)).catch(() => 'held' as const)
+  // A sound card on its own has nothing to ask the radio, and only the radio in use can be asked.
+  const asksRadio = (keys: string[]): boolean =>
+    !editingOtherRadio && (form?.rigModel ?? 0) !== 0 && keys.some((k) => !SOUND_KEYS.includes(k as SettingKey))
   const applyGroup = async (group: ApplyGroup) => {
     // The radio in use is applied and asked: Test CAT's own press, which applies its group first.
-    if (group === 'radio' && !editingOtherRadio && (form?.rigModel ?? 0) !== 0) await handleTestCat()
+    if (group === 'radio' && asksRadio(waitingIn(group))) await handleTestCat()
     else await applyKeys(waitingIn(group))
   }
   const putBack = (keys: string[]) => {
@@ -3319,8 +3340,7 @@ export function SettingsPanel({
   // A link or a search that lands on a settled group opens it.
   useEffect(() => {
     const at = openTarget ?? helpTarget?.name ?? ''
-    if (/^rig-(?!sharing)/.test(at) || at.startsWith('settings.rigControl')) setGroupOpen('radio', true)
-    else if (at === 'audio' || at.startsWith('settings.audio')) setGroupOpen('sound', true)
+    if (/^rig-(?!sharing|more)/.test(at) || at === 'audio' || /^settings\.(rigControl|audio)/.test(at)) setGroupOpen('radio', true)
     else if (at === 'rotator' || at.startsWith('settings.rotator')) setGroupOpen('rotator', true)
   }, [openTarget, resolvedTarget, helpTarget])
   // The names of what waits, kept while it waits, so a Nexus that closes or crashes can say what never went out.
@@ -3362,15 +3382,17 @@ export function SettingsPanel({
     )
   }
 
-  // Settled unless something calls for the boxes: no radio picked yet, a radio or a sound card that does not answer,
-  // or another radio opened with Edit.
+  // Settled unless something calls for the boxes: no radio or no sound card chosen yet, or one that does not answer.
   // A warning about the set-up as it stands is never behind Change either.
   const catCannotKey =
     form.pttMethod === 'cat' && form.rigConn !== 'omnirig' && form.rigConn !== 'icomlan' && NO_CAT_PTT_TRANSCEIVERS.includes(form.rigModel)
   const rotatorBaudWrong = baudForRotator(form.rotatorModel ?? 0, form.rotatorBaud ?? 9600) !== null
   const calledOpen: ApplyGroup[] = [
-    ...(editingOtherRadio || form.rigModel === 0 || radio?.catOk === false || catCannotKey ? (['radio'] as const) : []),
-    ...(editingOtherRadio || radio?.audioError || (!form.audioIn && !form.audioOut) || flexDaxAudioMissing(form) ? (['sound'] as const) : []),
+    ...(form.rigModel === 0 || catCannotKey || (!form.audioIn && !form.audioOut) || flexDaxAudioMissing(form) ||
+    // What the station reports is the radio in use's.
+    (!editingOtherRadio && (radio?.catOk === false || radio?.audioError))
+      ? (['radio'] as const)
+      : []),
     ...(((form.rotatorModel ?? 0) === 0 && !form.rotatorHost) || rotatorBaudWrong ? (['rotator'] as const) : []),
   ]
   const savingView: SavingView = {
@@ -3382,6 +3404,8 @@ export function SettingsPanel({
     last: saving.last,
     held: saving.held,
     apply: (g) => void applyGroup(g),
+    asksRadio,
+    radioName: (form.radios?.length ?? 1) > 1 ? pickedRadioName : null,
     saveSafety: (keys) => void applyKeys(keys.filter((k) => k in SAFETY)),
     putBack,
     undo: undoLast,
@@ -3669,7 +3693,7 @@ export function SettingsPanel({
           <div className="settings-cards" ref={setSlots}>
           <SettingsPageContext.Provider value={page}>
           <SettingsSlots />
-          {shows('amplifier', 'rotator', 'rig-sharing') && <SettingsPageHead>{editingNote}</SettingsPageHead>}
+          {shows('amplifier', 'rotator', 'rig-sharing', 'computer-microphone') && <SettingsPageHead>{editingNote}</SettingsPageHead>}
           {shows('workspace', 'theme', 'colours', 'highlighting', 'waterfall-scopes', 'map-globe', 'windows', 'connect-web') && (
             <SettingsAppearanceTab
               winW={winW}
@@ -3815,48 +3839,17 @@ export function SettingsPanel({
           )}
 
           {/* ---- Rig control ---- */}
-          {(tab === 'radio' || tab === 'sound') && (
+          {(tab === 'radio' || tab === 'microphone') && (
           <>
-          {/* Setup health (Test CAT, Prove TX) and the wizard's re-entry: in the status column from
-              lg, here below it (StatusSlot draws them once, either way, with the same handlers). */}
-          {tab === 'radio' && (
-          <SettingsPageHead>
-          <StatusSlot>
-          <SetupHealth
-            radio={radio}
-            catResult={catResult}
-            onProveTx={onProveTx}
-            // In-panel navigation: the same mechanism a deep link from elsewhere in the app uses.
-            onGoTo={goTo}
-          />
-          {/* The wizard re-entry, ON THE RADIO TAB — its only home used to be a text link
-              buried in a hint on the Appearance tab (operator, 2026-08-09: "there is no
-              features tab"), which is not where anyone looks to redo setup. The Appearance
-              link stays for the profile-chip context; this button is the discoverable one. */}
-          {onRerunWizard && (
-            <SettingsField as="div">
-              <button type="button" className="settings-linkbtn" onClick={onRerunWizard}>
-                Re-run setup wizard…
-              </button>
-              <Help id="rerun-setup">
-                The guided setup — detect the radio, test CAT, pair audio. It edits in place;
-                nothing is lost by re-running it.
-              </Help>
-            </SettingsField>
-          )}
-          </StatusSlot>
-          </SettingsPageHead>
-          )}
           {/* Dual-radio roster (P2). Always shown — the "+ Add radio" button is the discovery
               affordance a single-radio operator sees; the per-radio list + band coverage only
               matter once there's a 2nd radio. */}
           <SettingsSection id="radios" {...fold('radios')}>
             <legend>{t('settings.radios.legend')}</legend>
-            {editingNote}
             <div className="radios-manager">
               {(form.radios ?? []).map((r) => {
                 const isActive = r.id === form.activeRadio
-                const isEditing = r.id === editingRadioId
+                const isEditing = r.id === pickedId
                 const multi = (form.radios?.length ?? 1) > 1
                 return (
                   <div
@@ -3894,7 +3887,7 @@ export function SettingsPanel({
                           {t('settings.radios.disabled.badge')}
                         </span>
                       )}
-                      {isEditing && !isActive && (
+                      {isEditing && multi && (
                         <span
                           className="radio-editing-badge"
                           title={t('settings.radios.editing.title')}
@@ -4013,29 +4006,6 @@ export function SettingsPanel({
                         })}
                       </div>
                     )}
-                    {multi && (
-                      <div className="radio-band-coverage">
-                        <span className="settings-hint">
-                          {t('settings.radios.bands.hint')}
-                        </span>
-                        <div className="band-chip-row">
-                          {FREQ_BANDS.map((b) => {
-                            const on = r.bands.includes(b)
-                            return (
-                              <button
-                                key={b}
-                                type="button"
-                                className={`band-chip${on ? ' on' : ''}`}
-                                aria-pressed={on}
-                                onClick={() => handleToggleRadioBand(r.id, b)}
-                              >
-                                {b}
-                              </button>
-                            )
-                          })}
-                        </div>
-                      </div>
-                    )}
                   </div>
                 )
               })}
@@ -4058,14 +4028,41 @@ export function SettingsPanel({
                 {(form.radios?.length ?? 1) > 1
                   ? t('settings.radios.hint.multi', {
                       name:
-                        form.radios?.find((r) => r.id === editingRadioId)?.name ??
+                        form.radios?.find((r) => r.id === pickedId)?.name ??
                         t('settings.radios.selectedRadio'),
                     })
                   : t('settings.radios.hint.single')}
               </Help>
             </div>
+            {/* Rarely touched, and long: the bands of the radio picked above, and the rules between the radios. */}
             {(form.radios?.length ?? 1) > 1 && (
+              <SettingsGroup id="radio-routing" title={t('settings.radios.routing.title')} defaultOpen={false}>
               <div className="routing-rules">
+                {(() => {
+                  const r = form.radios?.find((x) => x.id === pickedId)
+                  return r && (
+                    <div className="radio-band-coverage">
+                      <span className="settings-label">{r.name}</span>
+                      <span className="settings-hint">{t('settings.radios.bands.hint')}</span>
+                <div className="band-chip-row">
+                  {FREQ_BANDS.map((b) => {
+                    const on = r.bands.includes(b)
+                    return (
+                      <button
+                        key={b}
+                        type="button"
+                        className={`band-chip${on ? ' on' : ''}`}
+                        aria-pressed={on}
+                        onClick={() => handleToggleRadioBand(r.id, b)}
+                      >
+                        {b}
+                      </button>
+                    )
+                  })}
+                </div>
+                    </div>
+                  )
+                })()}
                 <Help k="settings.routing.intro" tags={{ b: <strong /> }} />
                 {/* The whole table in plain words, one line per radio, above the rules. */}
                 <ul className="routing-plain" aria-label={t('settings.routing.plain.aria')}>
@@ -4282,9 +4279,11 @@ export function SettingsPanel({
                   )}
                 </div>
               </div>
+              </SettingsGroup>
             )}
             {(form.radios?.length ?? 1) > 1 && (
               <SettingsField className="settings-field settings-simul-radios">
+                <span className="settings-label">{t('settings.radios.simultaneous.aria')}</span>
                 <span className="settings-input-row">
                   <input
                     type="checkbox"
@@ -4296,6 +4295,32 @@ export function SettingsPanel({
                 </span>
               </SettingsField>
             )}
+            {/* Setup health (Test CAT, Prove TX) and the wizard's re-entry, of the radio in use: in the status column from
+                lg, under the radios below it (StatusSlot draws them once, either way, with the same handlers). */}
+          <StatusSlot>
+          <SetupHealth
+            radio={radio}
+            catResult={catResult}
+            onProveTx={onProveTx}
+            // In-panel navigation: the same mechanism a deep link from elsewhere in the app uses.
+            onGoTo={goTo}
+          />
+          {/* The wizard re-entry, ON THE RADIO TAB — its only home used to be a text link
+              buried in a hint on the Appearance tab (operator, 2026-08-09: "there is no
+              features tab"), which is not where anyone looks to redo setup. The Appearance
+              link stays for the profile-chip context; this button is the discoverable one. */}
+          {onRerunWizard && (
+            <SettingsField as="div">
+              <button type="button" className="settings-linkbtn" onClick={onRerunWizard}>
+                Re-run setup wizard…
+              </button>
+              <Help id="rerun-setup">
+                The guided setup — detect the radio, test CAT, pair audio. It edits in place;
+                nothing is lost by re-running it.
+              </Help>
+            </SettingsField>
+          )}
+          </StatusSlot>
           </SettingsSection>
           {radioSetup && (
             <RadioSetupWizard
@@ -4382,9 +4407,11 @@ export function SettingsPanel({
           </SettingsSection>
 
           <SettingsSection id="rig-control" {...fold('rig-control')}>
-            <legend>{t('settings.rigControl.legend')}</legend>
+            <legend>{t('settings.rigControl.legend')} {whose('picked')}</legend>
+            {editingNote}
             <div className="settings-grid">
-              {/* Settled, the connection is this one line with Change; its boxes below stay on the page, hidden. */}
+              {/* Settled, the connection and the sound cards are these two lines with one Change; the boxes of both stay on
+                  the page, hidden, here and in Audio below. */}
               <SettledLine
                 group="radio"
                 values={(inUse) => [
@@ -4394,6 +4421,10 @@ export function SettingsPanel({
                   inUse.rigConn === 'serial' && inUse.baud ? String(inUse.baud) : '',
                   t(PTT_METHODS.find((m) => m.value === inUse.pttMethod)?.labelKey ?? 'settings.saving.none'),
                 ]}
+                more={(inUse) => t('settings.saving.soundLine', {
+                  input: inUse.audioIn ? audioLabel(inUse.audioIn, 'input') : t('settings.audio.device.systemDefault'),
+                  output: inUse.audioOut ? audioLabel(inUse.audioOut, 'output') : t('settings.audio.device.systemDefault'),
+                })}
               />
               <Waits group="radio">
               <SettingsField>
@@ -5099,6 +5130,479 @@ export function SettingsPanel({
               )}
 
               </Waits>
+            </div>
+            <div className="settings-cat-test">
+              <button
+                type="button"
+                className="settings-testcat"
+                onClick={handleTestCat}
+                disabled={catTesting}
+                title={t('settings.rigControl.testCat.title')}
+              >
+                {catTesting
+                  ? t('settings.rigControl.testCat.testing')
+                  : t('settings.rigControl.testCat.action')}
+              </button>
+              {(() => {
+                if (autoTestSecs != null)
+                  return (
+                    <span className="cat-result na" role="status">
+                      {t('settings.cat.autoTest.busy', { seconds: autoTestSecs })}
+                    </span>
+                  )
+                // Show the just-run test result, else the live CAT status from the snapshot.
+                const ok = catResult ? catResult.ok : radio?.catOk
+                const raw = catResult ? catResult.detail : radio?.catDetail
+                if (raw == null || raw === '') return null
+                const detail = localizeRefusal(raw)
+                const cls = ok === true ? 'ok' : ok === false ? 'fail' : 'na'
+                const mark = ok === true ? '✓ ' : ok === false ? '✗ ' : ''
+                return (
+                  <span className={`cat-result ${cls}`} role="status">
+                    {mark}
+                    {catDetailText(detail)}
+                  </span>
+                )
+              })()}
+            </div>
+          </SettingsSection>
+
+          {/* AUDIO SITS HERE, DIRECTLY UNDER THE CAT ROWS, AND THAT PLACEMENT IS THE POINT.
+              Picking the COM port and picking the sound card are not two topics — on a
+              single-cable interface (Digirig, IC-705, FT-891) they are the same cable, set in
+              the same minute. They used to be 1,129 lines and six fieldsets apart, with the
+              satellite and rotator stack wedged between them, so an operator setting up a rig
+              had to scroll past hardware they may not own to finish the job they started.
+              Every established program in the hobby puts Radio and Audio adjacent (WSJT-X's
+              Radio/Audio tabs, fldigi's Rig Control/Soundcard siblings) — an operator arriving
+              from one of them expects it. Keep them together. */}
+          <SettingsSection id="audio" {...fold('audio')}>
+            <legend>{t('settings.audio.legend')} {whose('picked')}</legend>
+            <div className="settings-grid">
+              {/* #582: on the TCI connection with Audio over TCI on (as it ships), receive and transmit
+                  audio travel in the TCI session, so the two sound cards below are not in use. Said
+                  here, where the operator looks for audio, with a way to the switch; the pickers stay,
+                  dimmed with the reason, so a choice is kept for when the switch goes off. Nothing
+                  about the routing changes here. */}
+              {tciAudioOn && (
+                <p className="settings-note" data-tci-audio-note>
+                  <T
+                    k="settings.audio.tci.note"
+                    tags={{
+                      link: (
+                        <button type="button" className="settings-linkbtn" onClick={() => goTo('rig-control')} />
+                      ),
+                    }}
+                  />
+                </p>
+              )}
+              <Waits group="radio">
+              <SettingsField data-not-in-use={tciAudioOn || undefined}>
+                <span className="settings-label">{t('settings.audio.input.label')}</span>
+                <div className="settings-input-row">
+                  <select
+                    className="settings-input"
+                    value={form.audioIn}
+                    onChange={(e) => update('audioIn', e.target.value)}
+                  >
+                    <option value="">{t('settings.audio.device.systemDefault')}</option>
+                    {audioInOptions.map((d) => (
+                      <option key={d} value={d}>
+                        {audioLabel(d, 'input')}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    className="settings-refresh"
+                    onClick={refreshAudio}
+                    disabled={audioLoading}
+                    title={t('settings.audio.refresh.title')}
+                  >
+                    {audioLoading ? '…' : t('settings.audio.refresh.action')}
+                  </button>
+                </div>
+                {useInstead('audioIn', 'input')}
+                {tciAudioOn && <span className="settings-hint">{t('settings.audio.tci.notInUse')}</span>}
+                <Help k="settings.audio.input.hint" />
+                {/* #522: with Nexus's own Flex client on, the radio's native DAX audio is a separate
+                    switch, off as it ships, so the waterfall hears this input. Said here, where the
+                    operator looks, until the audio comes from the radio (`flexDaxAudioMissing`). */}
+                {flexDaxAudioMissing(form) && (
+                  <span className="settings-hint">
+                    <T
+                      k="settings.audio.flexDax.note"
+                      tags={{
+                        link: (
+                          <button
+                            type="button"
+                            className="settings-linkbtn"
+                            onClick={() => goTo('rig-advanced')}
+                          />
+                        ),
+                      }}
+                    />
+                  </span>
+                )}
+              </SettingsField>
+
+              <SettingsField data-not-in-use={tciAudioOn || undefined}>
+                <span className="settings-label">{t('settings.audio.output.label')}</span>
+                <select
+                  className="settings-input"
+                  value={form.audioOut}
+                  onChange={(e) => pickTxDevice(e.target.value)}
+                >
+                  <option value="">{t('settings.audio.device.systemDefault')}</option>
+                  {audioOutOptions.map((d) => (
+                    <option key={d} value={d}>
+                      {audioLabel(d, 'output')}
+                    </option>
+                  ))}
+                </select>
+                {useInstead('audioOut', 'output')}
+                {tciAudioOn && <span className="settings-hint">{t('settings.audio.tci.notInUse')}</span>}
+                <Help k="settings.audio.output.hint" />
+              </SettingsField>
+
+              </Waits>
+              <SettingsField as="div" className="settings-field settings-audio-scope">
+                <span className="settings-label">{t('settings.audio.spectrum.label')}</span>
+                <MiniSpectrum height={84} idleHint={t('settings.audio.spectrum.idle')} />
+                <Help k="settings.audio.spectrum.hint" />
+                {editingOtherRadio && (
+                  <span className="settings-hint" data-hears="">{t('settings.audio.hears', { name: usedRadioName })}</span>
+                )}
+              </SettingsField>
+
+              <SettingsField as="div">
+                <span className="settings-label">
+                  {t('settings.audio.rxLevel.label')}{' '}
+                  {/* Live 100 ms poll (lock-free backend) — setting a gain against a needle
+                      that answered 0.5–0.8 s late made level-setting guesswork. */}
+                  <span className="settings-value"><LiveRxLevelDb /></span>
+                </span>
+                <LiveLevelMeter label={t('settings.audio.rxLevel.meter')} variant="full" />
+                <Help k="settings.audio.rxLevel.hint" />
+                {radio?.audioError && (
+                  <span className="cat-result fail" role="alert">✗ {radio.audioError}</span>
+                )}
+              </SettingsField>
+
+              <label className="settings-field">
+                <span className="settings-label">
+                  {t('settings.audio.txPower.label')}{' '}
+                  <span className="settings-value">{Math.round(form.txLevel * 100)}%</span>
+                </span>
+                <input
+                  className="settings-slider"
+                  type="range"
+                  min="0"
+                  max="1"
+                  step="0.01"
+                  // Slider POSITION is not tx_level directly: position^2 -> level, sqrt(level)
+                  // -> position. The real hardware-usable drive range (0 up to just past where
+                  // ALC engages) sits in only the bottom ~15-20% of a linear slider, so a
+                  // square-law curve spreads that critical region across most of the travel.
+                  // The stored/persisted tx_level meaning is completely unchanged - only how
+                  // far the slider has to travel to reach a given level. Rounded to the 0.01
+                  // step grid: an unrounded sqrt() rarely lands on a step boundary, and a
+                  // range input with a step-mismatched value fails HTML5 constraint validation
+                  // - which silently blocks the WHOLE settings form's submit, not just this
+                  // field, the moment this component mounts with a level that doesn't happen
+                  // to have a perfect-square root.
+                  value={String(Math.round(Math.sqrt(form.txLevel) * 100) / 100)}
+                  onChange={(e) => {
+                    const level = Number(e.target.value) ** 2
+                    if (!editingOtherRadio) driveLeftRef.current = { form: driveLeftRef.current?.form ?? newDriveForm(), level }
+                    updateNum('txLevel', level)
+                    applyTxLevelLive(level)
+                  }}
+                  onPointerUp={(e) =>
+                    applyTxLevelLive(Number((e.target as HTMLInputElement).value) ** 2, true)
+                  }
+                  onKeyUp={(e) =>
+                    applyTxLevelLive(Number((e.target as HTMLInputElement).value) ** 2, true)
+                  }
+                  aria-label={t('settings.audio.txPower.aria')}
+                />
+                <span className="settings-hint">
+                  {editingOtherRadio ? (
+                    otherRadioLevelHint
+                  ) : (
+                    <T k="settings.audio.txPower.hint" tags={{ b: <strong />, em: <em /> }} />
+                  )}
+                </span>
+              </label>
+
+              {/* THE TX METERS BESIDE THE DRIVE (#461): set the drive against the radio's ALC without
+                  leaving Settings. The cockpits' read-only TxMeters (`pinned`: live while keyed, the
+                  last readings held between overs), nothing in it to press. Only for the radio in
+                  use, the one they measure: under another radio's Drive they would be the wrong
+                  radio's ALC. */}
+              {radio && !editingOtherRadio && (
+                <div className="settings-field">
+                  <TxMeters radio={radio} pinned />
+                </div>
+              )}
+
+
+              <SettingsField>
+                <span className="settings-label">
+                  {t('settings.audio.rxGain.label')}{' '}
+                  <span className="settings-value">×{(form.rxGain ?? 1).toFixed(1)}</span>
+                </span>
+                <input
+                  className="settings-slider"
+                  type="range"
+                  min="1"
+                  max="8"
+                  step="0.1"
+                  value={String(form.rxGain ?? 1)}
+                  onChange={(e) => updateNum('rxGain', Number(e.target.value))}
+                  onPointerUp={(e) => applyRxGainLive(Number((e.target as HTMLInputElement).value))}
+                  onKeyUp={(e) => applyRxGainLive(Number((e.target as HTMLInputElement).value))}
+                  aria-label={t('settings.audio.rxGain.aria')}
+                />
+                <Help k="settings.audio.rxGain.hint" stays={editingOtherRadio}>
+                  {editingOtherRadio ? otherRadioLevelHint : t('settings.audio.rxGain.hint')}
+                </Help>
+              </SettingsField>
+
+              {/* #381: which input a CAT key-down selects. Offered where Rust's `cat_ptt_mode` can
+                  honour it — CAT PTT, not OmniRig (its own rig file keys the radio), a radio whose
+                  Hamlib driver has a working mic/data PTT — and hidden everywhere else, where the
+                  radio keys as it always has whatever is stored. */}
+              {form.pttMethod === 'cat' && form.rigConn !== 'omnirig' && pttMicDataModels.includes(form.rigModel) && (
+                <SettingsField>
+                  <span className="settings-label">{t('settings.rigControl.txAudio.label')}</span>
+                  <select
+                    className="settings-input"
+                    // Read as Rust reads it (`tx_audio_source_is_rear`), so the box never shows
+                    // Front/Mic for a stored value the radio loop treats as Rear/Data.
+                    value={(form.txAudioSource ?? '').trim().toLowerCase() === 'rear' ? 'rear' : 'front'}
+                    onChange={(e) => update('txAudioSource', e.target.value)}
+                  >
+                    <option value="front">{t('settings.rigControl.txAudio.front')}</option>
+                    <option value="rear">{t('settings.rigControl.txAudio.rear')}</option>
+                  </select>
+                  <Help k="settings.rigControl.txAudio.hint" tags={{ b: <strong /> }} />
+                </SettingsField>
+              )}
+            </div>
+          </SettingsSection>
+
+          {/* The computer's microphone for Phone: per radio, off by default. With it on, Phone's PTT sends this computer's
+              microphone to the radio by its transmit audio route (crates/tempo-app/src/engine/pc_mic.rs); off, PTT keys
+              the radio's own microphone. */}
+          <SettingsSection id="computer-microphone" {...fold('computer-microphone')}>
+            <legend>{t('settings.audio.pcMic.title')} {whose('picked')}</legend>
+            <div className="settings-grid">
+              <div className="settings-field">
+                <span className="settings-label">{t('settings.audio.pcMic.label')}</span>
+                <button disabled={locked('pcMic')} data-setting="pcMic"
+                  type="button"
+                  role="switch"
+                  aria-checked={form.pcMic ?? false}
+                  className={`toggle${form.pcMic ? ' on' : ''}`}
+                  onClick={() => updateBool('pcMic', !form.pcMic)}
+                  aria-label={t('settings.audio.pcMic.label')}
+                >
+                  <span className="toggle-knob" />
+                </button>
+                {setAtStation('pcMic')}
+                <span className="settings-hint">{t('settings.audio.pcMic.hint')}</span>
+              </div>
+              {/* From a computer driving the station all three are the station's, shown read-only
+                  whatever the switch says. */}
+              {(form.pcMic || stationOnly('pcMic')) && (
+                <>
+                  <label className="settings-field">
+                    <span className="settings-label">{t('settings.audio.pcMic.device.label')}</span>
+                    <select disabled={locked('pcMicDevice')} data-setting="pcMicDevice"
+                      className="settings-input"
+                      value={form.pcMicDevice ?? ''}
+                      onChange={(e) => update('pcMicDevice', e.target.value)}
+                    >
+                      <option value="">{t('settings.audio.pcMic.device.none')}</option>
+                      {pcMicOptions.map((d) => (
+                        <option key={d} value={d}>
+                          {audioLabel(d, 'input')}
+                        </option>
+                      ))}
+                    </select>
+                    {setAtStation('pcMicDevice')}
+                    <span className="settings-hint">{t('settings.audio.pcMic.device.hint')}</span>
+                    {/* Nexus keys a Front/Mic radio on its microphone input: the radio must be set
+                        to transmit the USB/rear audio this microphone arrives on (engine/pc_mic.rs). */}
+                    <span className="settings-hint">{t('settings.audio.pcMic.radioInput')}</span>
+                  </label>
+                  <label className="settings-field">
+                    <span className="settings-label">
+                      {t('settings.audio.pcMic.gain.label')}{' '}
+                      <span className="settings-value">
+                        {t('settings.audio.pcMic.gain.value', { db: Math.round(form.pcMicGainDb ?? 0) })}
+                      </span>
+                    </span>
+                    <input disabled={locked('pcMicGainDb')} data-setting="pcMicGainDb"
+                      className="settings-slider"
+                      type="range"
+                      min="-20"
+                      max="20"
+                      step="1"
+                      value={String(Math.round(form.pcMicGainDb ?? 0))}
+                      onChange={(e) => updateNum('pcMicGainDb', Number(e.target.value))}
+                      aria-label={t('settings.audio.pcMic.gain.label')}
+                    />
+                    {setAtStation('pcMicGainDb')}
+                    <span className="settings-hint">{t('settings.audio.pcMic.gain.hint')}</span>
+                  </label>
+                </>
+              )}
+            </div>
+          </SettingsSection>
+
+          <SettingsSection id="headphone-monitor" {...fold('headphone-monitor')}>
+            <legend>{t('settings.headphoneMonitor.legend')} {whose('inUse')}</legend>
+            <div className="settings-grid">
+              <SettingsField>
+                <span className="settings-label">
+                  {t('settings.headphoneMonitor.enable.label')}
+                </span>
+                <span className="settings-input-row">
+                  <input
+                    type="checkbox"
+                    checked={!!form.monitorEnabled}
+                    onChange={(e) => updateBool('monitorEnabled', e.target.checked)}
+                    aria-label={t('settings.headphoneMonitor.enable.aria')}
+                  />
+                  <Help k="settings.headphoneMonitor.enable.hint" />
+                </span>
+              </SettingsField>
+
+              <label className="settings-field">
+                <span className="settings-label">
+                  {t('settings.headphoneMonitor.device.label')}
+                </span>
+                <select
+                  className="settings-input"
+                  value={form.monitorDevice ?? ''}
+                  onChange={(e) => update('monitorDevice', e.target.value)}
+                  disabled={!form.monitorEnabled}
+                >
+                  <option value="">{t('settings.audio.device.systemDefault')}</option>
+                  {monitorOutOptions.map((d) => (
+                    <option key={d} value={d}>
+                      {audioLabel(d, 'output')}
+                    </option>
+                  ))}
+                </select>
+                <span className="settings-hint">
+                  {t('settings.headphoneMonitor.device.hint')}
+                </span>
+                {IS_LINUX && (
+                  <span className="settings-hint">
+                    {t('settings.headphoneMonitor.device.linuxHint')}
+                  </span>
+                )}
+              </label>
+
+              <SettingsField>
+                <span className="settings-label">
+                  {t('settings.headphoneMonitor.level.label')}{' '}
+                  {/* #480: past 100% the level is a boost, shown in dB (listeningLevel). */}
+                  <span className="settings-value">{levelText(form.monitorLevel ?? 0.5)}</span>
+                </span>
+                <input
+                  className="settings-slider"
+                  type="range"
+                  min="0"
+                  max={String(SLIDER_MAX)}
+                  step="0.01"
+                  value={String(Math.round(levelToSlider(form.monitorLevel ?? 0.5) * 100) / 100)}
+                  onChange={(e) => updateNum('monitorLevel', sliderToLevel(Number(e.target.value)))}
+                  disabled={!form.monitorEnabled}
+                  aria-label={t('settings.headphoneMonitor.level.aria')}
+                />
+                <Help k="settings.headphoneMonitor.level.hint" />
+              </SettingsField>
+            </div>
+          </SettingsSection>
+
+          {/* ---- Scope source: the radio's own panadapter, or an SDRplay receiver through
+              SDRconnect. The station's, not a radio's: the SDR follows whichever radio is in use.
+              Receive only — nothing here reaches the transmitter or the rig's CAT. ---- */}
+          <SettingsSection id="scope-source" {...fold('scope-source')}>
+            <legend>{t('settings.scopeSource.legend')} {whose('inUse')}</legend>
+            <Help k="settings.scopeSource.note" note />
+            <div className="settings-grid">
+              <SettingsField>
+                <span className="settings-label">{t('settings.scopeSource.source.label')}</span>
+                <select
+                  className="settings-input"
+                  value={scopeFromSdrconnect ? 'sdrconnect' : 'radio'}
+                  onChange={(e) => update('scopeSource', e.target.value)}
+                >
+                  <option value="radio">{t('settings.scopeSource.source.radio')}</option>
+                  <option value="sdrconnect">{t('settings.scopeSource.source.sdrconnect')}</option>
+                </select>
+                <Help k="settings.scopeSource.source.hint" />
+                {thisRadio()}
+              </SettingsField>
+              {scopeFromSdrconnect && (
+                <>
+                  <SettingsField>
+                    <span className="settings-label">{t('settings.scopeSource.host.label')}</span>
+                    <input
+                      className="settings-input"
+                      type="text"
+                      value={form.sdrconnectHost ?? SDRCONNECT_DEFAULT_HOST}
+                      placeholder={SDRCONNECT_DEFAULT_HOST}
+                      onChange={(e) => update('sdrconnectHost', e.target.value)}
+                      autoComplete="off"
+                      spellCheck={false}
+                    />
+                    <Help k="settings.scopeSource.host.hint" />
+                  </SettingsField>
+                  <SettingsField>
+                    <span className="settings-label">{t('settings.scopeSource.port.label')}</span>
+                    <input
+                      className="settings-input"
+                      type="number"
+                      inputMode="numeric"
+                      min="1"
+                      max="65535"
+                      value={String(form.sdrconnectPort ?? SDRCONNECT_DEFAULT_PORT)}
+                      placeholder={String(SDRCONNECT_DEFAULT_PORT)}
+                      onChange={(e) => updateNum('sdrconnectPort', Number(e.target.value))}
+                      autoComplete="off"
+                    />
+                    <Help k="settings.scopeSource.port.hint" />
+                  </SettingsField>
+                  <SettingsField>
+                    <span className="settings-label">{t('settings.scopeSource.follow.label')}</span>
+                    <select
+                      className="settings-input"
+                      value={(form.sdrconnectFollow ?? '').trim().toLowerCase() === 'scroll' ? 'scroll' : 'centre'}
+                      onChange={(e) => update('sdrconnectFollow', e.target.value)}
+                    >
+                      <option value="centre">{t('settings.scopeSource.follow.centre')}</option>
+                      <option value="scroll">{t('settings.scopeSource.follow.scroll')}</option>
+                    </select>
+                    <Help k="settings.scopeSource.follow.hint" />
+                  </SettingsField>
+                  {/* Across the whole row: the one line here about the operator's hardware. */}
+                  <p className="settings-note" data-sdrconnect-rf-safety>
+                    {t('settings.scopeSource.rfSafety')}
+                  </p>
+                </>
+              )}
+            </div>
+          </SettingsSection>
+
+          <SettingsSection id="rig-more" {...fold('rig-more')}>
+            <legend>{t('settings.rigMore.legend')}</legend>
+            <div className="settings-grid">
               <SettingsField as="div">
                 <span className="settings-label">{t('settings.rigControl.split.label')}</span>
                 <div
@@ -5119,6 +5623,7 @@ export function SettingsPanel({
                   ))}
                 </div>
                 <Help k="settings.rigControl.split.hint" />
+                {editingOtherRadio && thisRadio()}
               </SettingsField>
 
               {/* `splitDetectEnabled` shipped in 1.9.1 as "new in Settings" with no control at
@@ -5641,6 +6146,7 @@ export function SettingsPanel({
                   </option>
                 </select>
                 {setAtStation('catSerialHandshake')}
+                {editingOtherRadio && thisRadio()}
                 <span className="settings-hint">
                   {t('settings.rigControl.serialHandshake.hint')}
                 </span>
@@ -5669,490 +6175,6 @@ export function SettingsPanel({
                 </span>
               </label>
             </SettingsGroup>
-            <div className="settings-cat-test">
-              <button
-                type="button"
-                className="settings-testcat"
-                onClick={handleTestCat}
-                disabled={catTesting}
-                title={t('settings.rigControl.testCat.title')}
-              >
-                {catTesting
-                  ? t('settings.rigControl.testCat.testing')
-                  : t('settings.rigControl.testCat.action')}
-              </button>
-              {(() => {
-                if (autoTestSecs != null)
-                  return (
-                    <span className="cat-result na" role="status">
-                      {t('settings.cat.autoTest.busy', { seconds: autoTestSecs })}
-                    </span>
-                  )
-                // Show the just-run test result, else the live CAT status from the snapshot.
-                const ok = catResult ? catResult.ok : radio?.catOk
-                const raw = catResult ? catResult.detail : radio?.catDetail
-                if (raw == null || raw === '') return null
-                const detail = localizeRefusal(raw)
-                const cls = ok === true ? 'ok' : ok === false ? 'fail' : 'na'
-                const mark = ok === true ? '✓ ' : ok === false ? '✗ ' : ''
-                return (
-                  <span className={`cat-result ${cls}`} role="status">
-                    {mark}
-                    {catDetailText(detail)}
-                  </span>
-                )
-              })()}
-            </div>
-          </SettingsSection>
-
-          {/* AUDIO SITS HERE, DIRECTLY UNDER THE CAT ROWS, AND THAT PLACEMENT IS THE POINT.
-              Picking the COM port and picking the sound card are not two topics — on a
-              single-cable interface (Digirig, IC-705, FT-891) they are the same cable, set in
-              the same minute. They used to be 1,129 lines and six fieldsets apart, with the
-              satellite and rotator stack wedged between them, so an operator setting up a rig
-              had to scroll past hardware they may not own to finish the job they started.
-              Every established program in the hobby puts Radio and Audio adjacent (WSJT-X's
-              Radio/Audio tabs, fldigi's Rig Control/Soundcard siblings) — an operator arriving
-              from one of them expects it. Keep them together. */}
-          {tab === 'sound' && (form.radios?.length ?? 1) > 1 && (
-            <SettingsPageHead>
-            <div className="radio-config-banner">
-              <T
-                k="settings.audio.multiRadio.note"
-                tags={{ b: <strong /> }}
-                vals={{
-                  radio:
-                    form.radios?.find((r) => r.id === editingRadioId)?.name ??
-                    t('settings.audio.multiRadio.selectedRadio'),
-                }}
-              />
-            </div>
-            </SettingsPageHead>
-          )}
-          <SettingsSection id="audio" {...fold('audio')} {...cards('audio')}>
-            <legend>{t('settings.audio.legend')}</legend>
-            <div className="settings-grid">
-              {/* #381: which input a CAT key-down selects. Offered where Rust's `cat_ptt_mode` can
-                  honour it — CAT PTT, not OmniRig (its own rig file keys the radio), a radio whose
-                  Hamlib driver has a working mic/data PTT — and hidden everywhere else, where the
-                  radio keys as it always has whatever is stored. */}
-              {form.pttMethod === 'cat' && form.rigConn !== 'omnirig' && pttMicDataModels.includes(form.rigModel) && (
-                <SettingsField>
-                  <span className="settings-label">{t('settings.rigControl.txAudio.label')}</span>
-                  <select
-                    className="settings-input"
-                    // Read as Rust reads it (`tx_audio_source_is_rear`), so the box never shows
-                    // Front/Mic for a stored value the radio loop treats as Rear/Data.
-                    value={(form.txAudioSource ?? '').trim().toLowerCase() === 'rear' ? 'rear' : 'front'}
-                    onChange={(e) => update('txAudioSource', e.target.value)}
-                  >
-                    <option value="front">{t('settings.rigControl.txAudio.front')}</option>
-                    <option value="rear">{t('settings.rigControl.txAudio.rear')}</option>
-                  </select>
-                  <Help k="settings.rigControl.txAudio.hint" tags={{ b: <strong /> }} />
-                </SettingsField>
-              )}
-              {/* #582: on the TCI connection with Audio over TCI on (as it ships), receive and transmit
-                  audio travel in the TCI session, so the two sound cards below are not in use. Said
-                  here, where the operator looks for audio, with a way to the switch; the pickers stay,
-                  dimmed with the reason, so a choice is kept for when the switch goes off. Nothing
-                  about the routing changes here. */}
-              {tciAudioOn && (
-                <p className="settings-note" data-tci-audio-note>
-                  <T
-                    k="settings.audio.tci.note"
-                    tags={{
-                      link: (
-                        <button type="button" className="settings-linkbtn" onClick={() => goTo('rig-control')} />
-                      ),
-                    }}
-                  />
-                </p>
-              )}
-              <SettledLine
-                group="sound"
-                values={(inUse) => [
-                  inUse.audioIn ? audioLabel(inUse.audioIn, 'input') : t('settings.audio.device.systemDefault'),
-                  inUse.audioOut ? audioLabel(inUse.audioOut, 'output') : t('settings.audio.device.systemDefault'),
-                ]}
-              />
-              <Waits group="sound">
-              <SettingsField data-not-in-use={tciAudioOn || undefined}>
-                <span className="settings-label">{t('settings.audio.input.label')}</span>
-                <div className="settings-input-row">
-                  <select
-                    className="settings-input"
-                    value={form.audioIn}
-                    onChange={(e) => update('audioIn', e.target.value)}
-                  >
-                    <option value="">{t('settings.audio.device.systemDefault')}</option>
-                    {audioInOptions.map((d) => (
-                      <option key={d} value={d}>
-                        {audioLabel(d, 'input')}
-                      </option>
-                    ))}
-                  </select>
-                  <button
-                    type="button"
-                    className="settings-refresh"
-                    onClick={refreshAudio}
-                    disabled={audioLoading}
-                    title={t('settings.audio.refresh.title')}
-                  >
-                    {audioLoading ? '…' : t('settings.audio.refresh.action')}
-                  </button>
-                </div>
-                {useInstead('audioIn', 'input')}
-                {tciAudioOn && <span className="settings-hint">{t('settings.audio.tci.notInUse')}</span>}
-                <Help k="settings.audio.input.hint" />
-                {/* #522: with Nexus's own Flex client on, the radio's native DAX audio is a separate
-                    switch, off as it ships, so the waterfall hears this input. Said here, where the
-                    operator looks, until the audio comes from the radio (`flexDaxAudioMissing`). */}
-                {flexDaxAudioMissing(form) && (
-                  <span className="settings-hint">
-                    <T
-                      k="settings.audio.flexDax.note"
-                      tags={{
-                        link: (
-                          <button
-                            type="button"
-                            className="settings-linkbtn"
-                            onClick={() => goTo('rig-advanced')}
-                          />
-                        ),
-                      }}
-                    />
-                  </span>
-                )}
-              </SettingsField>
-
-              <SettingsField data-not-in-use={tciAudioOn || undefined}>
-                <span className="settings-label">{t('settings.audio.output.label')}</span>
-                <select
-                  className="settings-input"
-                  value={form.audioOut}
-                  onChange={(e) => pickTxDevice(e.target.value)}
-                >
-                  <option value="">{t('settings.audio.device.systemDefault')}</option>
-                  {audioOutOptions.map((d) => (
-                    <option key={d} value={d}>
-                      {audioLabel(d, 'output')}
-                    </option>
-                  ))}
-                </select>
-                {useInstead('audioOut', 'output')}
-                {tciAudioOn && <span className="settings-hint">{t('settings.audio.tci.notInUse')}</span>}
-                <Help k="settings.audio.output.hint" />
-              </SettingsField>
-
-              </Waits>
-              <SettingsField as="div" className="settings-field settings-audio-scope">
-                <span className="settings-label">{t('settings.audio.spectrum.label')}</span>
-                <MiniSpectrum height={84} idleHint={t('settings.audio.spectrum.idle')} />
-                <Help k="settings.audio.spectrum.hint" />
-              </SettingsField>
-
-              <label className="settings-field">
-                <span className="settings-label">
-                  {t('settings.audio.txPower.label')}{' '}
-                  <span className="settings-value">{Math.round(form.txLevel * 100)}%</span>
-                </span>
-                <input
-                  className="settings-slider"
-                  type="range"
-                  min="0"
-                  max="1"
-                  step="0.01"
-                  // Slider POSITION is not tx_level directly: position^2 -> level, sqrt(level)
-                  // -> position. The real hardware-usable drive range (0 up to just past where
-                  // ALC engages) sits in only the bottom ~15-20% of a linear slider, so a
-                  // square-law curve spreads that critical region across most of the travel.
-                  // The stored/persisted tx_level meaning is completely unchanged - only how
-                  // far the slider has to travel to reach a given level. Rounded to the 0.01
-                  // step grid: an unrounded sqrt() rarely lands on a step boundary, and a
-                  // range input with a step-mismatched value fails HTML5 constraint validation
-                  // - which silently blocks the WHOLE settings form's submit, not just this
-                  // field, the moment this component mounts with a level that doesn't happen
-                  // to have a perfect-square root.
-                  value={String(Math.round(Math.sqrt(form.txLevel) * 100) / 100)}
-                  onChange={(e) => {
-                    const level = Number(e.target.value) ** 2
-                    if (!editingOtherRadio) driveLeftRef.current = { form: driveLeftRef.current?.form ?? newDriveForm(), level }
-                    updateNum('txLevel', level)
-                    applyTxLevelLive(level)
-                  }}
-                  onPointerUp={(e) =>
-                    applyTxLevelLive(Number((e.target as HTMLInputElement).value) ** 2, true)
-                  }
-                  onKeyUp={(e) =>
-                    applyTxLevelLive(Number((e.target as HTMLInputElement).value) ** 2, true)
-                  }
-                  aria-label={t('settings.audio.txPower.aria')}
-                />
-                <span className="settings-hint">
-                  {editingOtherRadio ? (
-                    otherRadioLevelHint
-                  ) : (
-                    <T k="settings.audio.txPower.hint" tags={{ b: <strong />, em: <em /> }} />
-                  )}
-                </span>
-              </label>
-
-              {/* THE TX METERS BESIDE THE DRIVE (#461): set the drive against the radio's ALC without
-                  leaving Settings. The cockpits' read-only TxMeters (`pinned`: live while keyed, the
-                  last readings held between overs), nothing in it to press. Only for the radio in
-                  use, the one they measure: under another radio's Drive they would be the wrong
-                  radio's ALC. */}
-              {radio && !editingOtherRadio && (
-                <div className="settings-field">
-                  <TxMeters radio={radio} pinned />
-                </div>
-              )}
-
-              {/* The receive level: in the status column from lg, here below it. */}
-              <StatusSlot>
-              <SettingsField as="div">
-                <span className="settings-label">
-                  {t('settings.audio.rxLevel.label')}{' '}
-                  {/* Live 100 ms poll (lock-free backend) — setting a gain against a needle
-                      that answered 0.5–0.8 s late made level-setting guesswork. */}
-                  <span className="settings-value"><LiveRxLevelDb /></span>
-                </span>
-                <LiveLevelMeter label={t('settings.audio.rxLevel.meter')} variant="full" />
-                <Help k="settings.audio.rxLevel.hint" />
-                {radio?.audioError && (
-                  <span className="cat-result fail" role="alert">✗ {radio.audioError}</span>
-                )}
-              </SettingsField>
-              </StatusSlot>
-
-              <SettingsField>
-                <span className="settings-label">
-                  {t('settings.audio.rxGain.label')}{' '}
-                  <span className="settings-value">×{(form.rxGain ?? 1).toFixed(1)}</span>
-                </span>
-                <input
-                  className="settings-slider"
-                  type="range"
-                  min="1"
-                  max="8"
-                  step="0.1"
-                  value={String(form.rxGain ?? 1)}
-                  onChange={(e) => updateNum('rxGain', Number(e.target.value))}
-                  onPointerUp={(e) => applyRxGainLive(Number((e.target as HTMLInputElement).value))}
-                  onKeyUp={(e) => applyRxGainLive(Number((e.target as HTMLInputElement).value))}
-                  aria-label={t('settings.audio.rxGain.aria')}
-                />
-                <Help k="settings.audio.rxGain.hint" stays={editingOtherRadio}>
-                  {editingOtherRadio ? otherRadioLevelHint : t('settings.audio.rxGain.hint')}
-                </Help>
-              </SettingsField>
-            </div>
-            {/* The computer's microphone for Phone: per radio, off by default. With it on, Phone's
-                PTT sends this computer's microphone to the radio by its transmit audio route
-                (crates/tempo-app/src/engine/pc_mic.rs); off, PTT keys the radio's own microphone. */}
-            <div className="settings-featgroup">
-              <span className="settings-featgroup-title">{t('settings.audio.pcMic.title')}</span>
-              <div className="settings-field">
-                <span className="settings-label">{t('settings.audio.pcMic.label')}</span>
-                <button disabled={locked('pcMic')} data-setting="pcMic"
-                  type="button"
-                  role="switch"
-                  aria-checked={form.pcMic ?? false}
-                  className={`toggle${form.pcMic ? ' on' : ''}`}
-                  onClick={() => updateBool('pcMic', !form.pcMic)}
-                  aria-label={t('settings.audio.pcMic.label')}
-                >
-                  <span className="toggle-knob" />
-                </button>
-                {setAtStation('pcMic')}
-                <span className="settings-hint">{t('settings.audio.pcMic.hint')}</span>
-              </div>
-              {/* From a computer driving the station all three are the station's, shown read-only
-                  whatever the switch says. */}
-              {(form.pcMic || stationOnly('pcMic')) && (
-                <>
-                  <label className="settings-field">
-                    <span className="settings-label">{t('settings.audio.pcMic.device.label')}</span>
-                    <select disabled={locked('pcMicDevice')} data-setting="pcMicDevice"
-                      className="settings-input"
-                      value={form.pcMicDevice ?? ''}
-                      onChange={(e) => update('pcMicDevice', e.target.value)}
-                    >
-                      <option value="">{t('settings.audio.pcMic.device.none')}</option>
-                      {pcMicOptions.map((d) => (
-                        <option key={d} value={d}>
-                          {audioLabel(d, 'input')}
-                        </option>
-                      ))}
-                    </select>
-                    {setAtStation('pcMicDevice')}
-                    <span className="settings-hint">{t('settings.audio.pcMic.device.hint')}</span>
-                    {/* Nexus keys a Front/Mic radio on its microphone input: the radio must be set
-                        to transmit the USB/rear audio this microphone arrives on (engine/pc_mic.rs). */}
-                    <span className="settings-hint">{t('settings.audio.pcMic.radioInput')}</span>
-                  </label>
-                  <label className="settings-field">
-                    <span className="settings-label">
-                      {t('settings.audio.pcMic.gain.label')}{' '}
-                      <span className="settings-value">
-                        {t('settings.audio.pcMic.gain.value', { db: Math.round(form.pcMicGainDb ?? 0) })}
-                      </span>
-                    </span>
-                    <input disabled={locked('pcMicGainDb')} data-setting="pcMicGainDb"
-                      className="settings-slider"
-                      type="range"
-                      min="-20"
-                      max="20"
-                      step="1"
-                      value={String(Math.round(form.pcMicGainDb ?? 0))}
-                      onChange={(e) => updateNum('pcMicGainDb', Number(e.target.value))}
-                      aria-label={t('settings.audio.pcMic.gain.label')}
-                    />
-                    {setAtStation('pcMicGainDb')}
-                    <span className="settings-hint">{t('settings.audio.pcMic.gain.hint')}</span>
-                  </label>
-                </>
-              )}
-            </div>
-          </SettingsSection>
-
-          <SettingsSection id="headphone-monitor" {...fold('headphone-monitor')}>
-            <legend>{t('settings.headphoneMonitor.legend')}</legend>
-            <div className="settings-grid">
-              <SettingsField>
-                <span className="settings-label">
-                  {t('settings.headphoneMonitor.enable.label')}
-                </span>
-                <span className="settings-input-row">
-                  <input
-                    type="checkbox"
-                    checked={!!form.monitorEnabled}
-                    onChange={(e) => updateBool('monitorEnabled', e.target.checked)}
-                    aria-label={t('settings.headphoneMonitor.enable.aria')}
-                  />
-                  <Help k="settings.headphoneMonitor.enable.hint" />
-                </span>
-              </SettingsField>
-
-              <label className="settings-field">
-                <span className="settings-label">
-                  {t('settings.headphoneMonitor.device.label')}
-                </span>
-                <select
-                  className="settings-input"
-                  value={form.monitorDevice ?? ''}
-                  onChange={(e) => update('monitorDevice', e.target.value)}
-                  disabled={!form.monitorEnabled}
-                >
-                  <option value="">{t('settings.audio.device.systemDefault')}</option>
-                  {monitorOutOptions.map((d) => (
-                    <option key={d} value={d}>
-                      {audioLabel(d, 'output')}
-                    </option>
-                  ))}
-                </select>
-                <span className="settings-hint">
-                  {t('settings.headphoneMonitor.device.hint')}
-                </span>
-                {IS_LINUX && (
-                  <span className="settings-hint">
-                    {t('settings.headphoneMonitor.device.linuxHint')}
-                  </span>
-                )}
-              </label>
-
-              <SettingsField>
-                <span className="settings-label">
-                  {t('settings.headphoneMonitor.level.label')}{' '}
-                  {/* #480: past 100% the level is a boost, shown in dB (listeningLevel). */}
-                  <span className="settings-value">{levelText(form.monitorLevel ?? 0.5)}</span>
-                </span>
-                <input
-                  className="settings-slider"
-                  type="range"
-                  min="0"
-                  max={String(SLIDER_MAX)}
-                  step="0.01"
-                  value={String(Math.round(levelToSlider(form.monitorLevel ?? 0.5) * 100) / 100)}
-                  onChange={(e) => updateNum('monitorLevel', sliderToLevel(Number(e.target.value)))}
-                  disabled={!form.monitorEnabled}
-                  aria-label={t('settings.headphoneMonitor.level.aria')}
-                />
-                <Help k="settings.headphoneMonitor.level.hint" />
-              </SettingsField>
-            </div>
-          </SettingsSection>
-
-          {/* ---- Scope source: the radio's own panadapter, or an SDRplay receiver through
-              SDRconnect. The station's, not a radio's: the SDR follows whichever radio is in use.
-              Receive only — nothing here reaches the transmitter or the rig's CAT. ---- */}
-          <SettingsSection id="scope-source" {...fold('scope-source')}>
-            <legend>{t('settings.scopeSource.legend')}</legend>
-            <Help k="settings.scopeSource.note" note />
-            <div className="settings-grid">
-              <SettingsField>
-                <span className="settings-label">{t('settings.scopeSource.source.label')}</span>
-                <select
-                  className="settings-input"
-                  value={scopeFromSdrconnect ? 'sdrconnect' : 'radio'}
-                  onChange={(e) => update('scopeSource', e.target.value)}
-                >
-                  <option value="radio">{t('settings.scopeSource.source.radio')}</option>
-                  <option value="sdrconnect">{t('settings.scopeSource.source.sdrconnect')}</option>
-                </select>
-                <Help k="settings.scopeSource.source.hint" />
-                {thisRadio()}
-              </SettingsField>
-              {scopeFromSdrconnect && (
-                <>
-                  <SettingsField>
-                    <span className="settings-label">{t('settings.scopeSource.host.label')}</span>
-                    <input
-                      className="settings-input"
-                      type="text"
-                      value={form.sdrconnectHost ?? SDRCONNECT_DEFAULT_HOST}
-                      placeholder={SDRCONNECT_DEFAULT_HOST}
-                      onChange={(e) => update('sdrconnectHost', e.target.value)}
-                      autoComplete="off"
-                      spellCheck={false}
-                    />
-                    <Help k="settings.scopeSource.host.hint" />
-                  </SettingsField>
-                  <SettingsField>
-                    <span className="settings-label">{t('settings.scopeSource.port.label')}</span>
-                    <input
-                      className="settings-input"
-                      type="number"
-                      inputMode="numeric"
-                      min="1"
-                      max="65535"
-                      value={String(form.sdrconnectPort ?? SDRCONNECT_DEFAULT_PORT)}
-                      placeholder={String(SDRCONNECT_DEFAULT_PORT)}
-                      onChange={(e) => updateNum('sdrconnectPort', Number(e.target.value))}
-                      autoComplete="off"
-                    />
-                    <Help k="settings.scopeSource.port.hint" />
-                  </SettingsField>
-                  <SettingsField>
-                    <span className="settings-label">{t('settings.scopeSource.follow.label')}</span>
-                    <select
-                      className="settings-input"
-                      value={(form.sdrconnectFollow ?? '').trim().toLowerCase() === 'scroll' ? 'scroll' : 'centre'}
-                      onChange={(e) => update('sdrconnectFollow', e.target.value)}
-                    >
-                      <option value="centre">{t('settings.scopeSource.follow.centre')}</option>
-                      <option value="scroll">{t('settings.scopeSource.follow.scroll')}</option>
-                    </select>
-                    <Help k="settings.scopeSource.follow.hint" />
-                  </SettingsField>
-                  {/* Across the whole row: the one line here about the operator's hardware. */}
-                  <p className="settings-note" data-sdrconnect-rf-safety>
-                    {t('settings.scopeSource.rfSafety')}
-                  </p>
-                </>
-              )}
-            </div>
           </SettingsSection>
 
           </>

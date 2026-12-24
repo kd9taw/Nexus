@@ -166,7 +166,7 @@ async function openRadio() {
 
 /** The choice stands on Sound, with the sound cards; the radio it follows is set on Radio. This looks, and goes back. */
 function choice() {
-  fireEvent.click(screen.getByRole('tab', { name: 'Sound' }))
+  fireEvent.click(screen.getByRole('tab', { name: 'Radio' }))
   const offered = screen.queryByLabelText(LABEL, { selector: 'select' }) as HTMLSelectElement | null
   expect(document.getElementById('settings-audio'), 'Sound is open').not.toBeNull()
   fireEvent.click(screen.getByRole('tab', { name: 'Radio' }))
@@ -174,7 +174,7 @@ function choice() {
 }
 /** Pick on Sound, as an operator does. */
 function choose(value: string) {
-  fireEvent.click(screen.getByRole('tab', { name: 'Sound' }))
+  fireEvent.click(screen.getByRole('tab', { name: 'Radio' }))
   fireEvent.change(screen.getByLabelText(LABEL, { selector: 'select' }), { target: { value } })
 }
 

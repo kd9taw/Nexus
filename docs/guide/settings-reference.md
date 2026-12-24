@@ -23,14 +23,14 @@ what is still waiting. A few settings say "takes effect on restart".
 | A switch, a choice from a list, a tick | At once. **Undo** in the bottom bar puts the last one back. |
 | A box you type in | When you press Enter or leave the box, never letter by letter. |
 | A slider | When you let it go. |
-| The radio's connection, the sound devices, the rotator and the amplifier's port; a service's login; the addresses of other programs; your mailing address; what you share with the Open Spotting Network | When you press **Apply** for that group. Until then nothing is sent anywhere, and Nexus keeps using the old values. |
+| The radio's connection and its sound devices, the rotator and the amplifier's port; a service's login; the addresses of other programs; your mailing address; what you share with the Open Spotting Network | When you press **Apply** for that group. Until then nothing is sent anywhere, and Nexus keeps using the old values. |
 | License Class, Max power by mode, the SWR limit, the Tune timeout and the two transmit watchdogs | When you press the **Save** that appears under the box you changed, and in no other way. |
 
 **A connection that is set up is one line**, such as "Icom IC-7300 · Serial · COM7 ·
 115200". Press **Change** to open its boxes. When you have changed them all, press
 **Apply and test**: Nexus sends them to the radio together and reads its frequency
-back. **Discard** puts the old ones back. Sound devices and the rotator work the same
-way, with **Apply**.
+back. **Discard** puts the old ones back. The radio's sound devices open and are applied
+with its connection. The rotator works the same way, with **Apply**.
 
 If you leave Settings, or close Nexus, while something is still waiting, it is not
 sent, and Nexus names what it was.
@@ -49,7 +49,8 @@ help and takes you to it.
 
 The tabs, in the order they appear:
 
-[My station](#my-station) · [You](#you) · [Sound](#sound) · [Radio](#radio) ·
+[My station](#my-station) · [You](#you) · [Radio](#radio) ·
+[Microphone and headphones](#microphone-and-headphones) ·
 [Power and safety](#power-and-safety) ·
 [Antenna and rotator](#antenna-and-rotator) · [FT8 and FT4](#ft8-and-ft4) ·
 [Phone](#phone) · [CW](#cw) · [RTTY and PSK](#rtty-and-psk) · [JS8](#js8) ·
@@ -82,7 +83,7 @@ nothing to your radio, rotator, sound device or any service.
 ### Your station, from you to the antenna
 
 Five parts in the order a signal passes them: **You**, **Sound**, **Radio**, **Power and
-safety**, **Antenna and rotator**. Each has a light with its reason in words:
+safety**, **Antenna and rotator**. **Sound** opens the Radio page at its sound. Each has a light with its reason in words:
 
 - a green dot: Nexus checked it, and it is good
 - an amber diamond: it works, or is starting, and needs a look
@@ -207,113 +208,17 @@ Your callsign and grid, your licence, and where you start.
 
 ---
 
-## Sound
-
-Which sound cards carry the radio, how loud, and where you hear the receiver. The Radio tab
-used to hold these.
-
-### Audio
-
-With two or more radios, a banner names which radio these devices belong to:
-*"Audio devices below are for &lt;name&gt;. Each radio has its OWN input/output — click
-'Edit' on another radio (in Settings ▸ Radio ▸ Radios) to set its audio. The live RX audio +
-waterfall follow whichever radio is active."*
-
-![The Audio card: Input Device (RX), Output Device (TX), the live input spectrum, the Drive slider, the TX meters and RX Gain.](../img/manual/settings-audio.webp)
-
-*Audio for one radio in Nexus 1.26.0-beta.7. Device names are whatever your computer calls its sound cards. The spectrum is flat because this capture had no audio.*
-
-- **Transmit audio source (CAT PTT)** — appears on CAT PTT for a radio whose
-  Hamlib driver can key either of its audio inputs (the Kenwood TS-480, TS-590S,
-  TS-590SG, TS-890S and TS-990S, the Yaesu FTDX-5000, the ELAD FDM-DUO and a few
-  more). **Front/Mic** is how Nexus has always keyed the radio. **Rear/Data** keys
-  its data input instead (Hamlib's data transmit: `TX1;` on a Kenwood), for a sound
-  card on the rear DATA or ACC jack, such as a SignaLink, or on the radio's own USB
-  audio. The symptom it cures: the radio keys but sends no audio from Nexus, while
-  VOX works. The Phone cockpit's PTT and an FSK keyline key as they always have.
-  Per radio.
-- **Input Device (RX)** — "Sound card carrying receive audio." **Refresh**
-  re-scans.
-- **Output Device (TX)** — "Sound card feeding the rig (transmit)."
-- On the **TCI** connection with **Audio over TCI** on (as it ships), a note at
-  the top of Audio says the audio comes over TCI from your SDR program, with a
-  link to that switch in Rig & CAT, and both device pickers are dimmed with "Not
-  in use: audio comes over TCI." They stay, so a choice is kept for when the
-  switch is off.
-- **Live input spectrum** — what the selected input hears, live. "Band noise
-  should show as a moving floor. Confirms the RIGHT device before you leave
-  Settings." Flat means no audio on that input.
-- **Drive** — the audio **drive** into the rig, the same control as the
-  cockpit **Drive** slider (they always match). "Trim down until your rig's ALC is
-  just zero. This is *not* the rig's RF power — set that on the radio, or with the
-  **RF power** slider on the Phone, RTTY, PSK and SSTV screens." On a Yaesu
-  that turns its power down with the ALC, such as the FT-991A, the ALC reads above
-  zero whenever the power is below full, so set the drive at full power.
-- **RX Level** — a live dB meter like WSJT-X. "Aim for around 30 dB. Anything
-  from ~15–60 dB decodes fine; red means too hot." An audio error shows here.
-- **RX Gain** — "Boost a quiet interface until RX Level reads around 30 dB — the
-  meter responds as you release the slider. Leave at ×1.0 unless the meter reads
-  low (under ~15 dB) — FT8 decodes on a small signal, so you rarely need much."
-
-While you **Edit** a radio that is not the one in use, Drive and RX Gain are
-that radio's own levels: moving them changes nothing on the radio in use,
-they are stored on the radio you are editing as you let the slider go, and it uses them once it
-becomes the active radio.
-
-Nexus remembers a **Drive** for each band and mode on the FT8 / FT4 screen, for each
-radio. When you lower a radio's Drive here and let the slider go, every one of that
-radio's remembered levels above the new number comes down to it, the ones you set
-yourself included. Levels at or below it stay, and other radios are not touched.
-Raising Drive again does not bring the old levels back: bands you had tuned
-higher need setting again on the FT screen.
-
-The slider works at once on the radio in use, but the other bands come down only
-when you let the slider go. Nexus then compares the number it was left at with the Drive the
-radio had before you moved the slider. If the band, mode or screen changed, or
-another slider moved the Drive, before you moved this one again, the Drive at that
-moment counts too, and the higher one is used. So a Drive turned far down and then
-nudged up a little still counts as lowered.
-
-Where Nexus cannot be sure you only raised the Drive (the band, mode or screen
-changed or another Drive slider moved before you let go, a second Settings window, or a
-slider move that did not reach the radio), it takes the lower power: every level
-above the number it was left at comes down. So raise the Drive and let the slider go before you
-change band if you want the other bands left as they are.
-
-Only a slider you have let go of lowers the other bands.
-
-### Receive audio on this computer
-
-This plays the audio your radio is RECEIVING out of a device on this computer — headphones
-or speakers — so you can hear the band, or check levels and RFI, without listening on the
-rig itself.
-
-![Receive audio on this computer: an unticked Play receive audio here box, Headphones or speakers set to System default, and Listening level at 50%.](../img/manual/settings-receive-audio.webp)
-
-*Receive audio in Nexus 1.26.0-beta.7, off by default.*
-
-**It is not a transmit monitor.** In amateur usage "monitor" usually means hearing your own
-transmitted audio, which is what MONI on the radio does. This never plays your voice back;
-these controls used to be called "monitor" and the word was doing real harm, so it is gone
-from the labels. (The search still knows it — look for "monitor" and you will land here.)
-
-- **Play receive audio here** — off by default, and UNVERIFIED on-air until the attended
-  session. It guards against the rig's TX device by name; if your devices go by multiple
-  names, pick your headphones explicitly rather than System default.
-- **Headphones or speakers** — and "must NOT be the rig's TX output
-  device": playing the received band into the transmitter would put it back on the air.
-- **Listening level** — playback volume, with no effect on transmit.
-
 ---
 
 ## Radio
 
-The rig itself: the roster, CAT and PTT, the scope, and saved profiles.
+Pick a radio at the top; everything below it is that radio's: its connection, right under
+it its sound, its scope source and the rest. With one radio there is nothing to pick.
 
 ### Setup health
 
 A block answering "is the station actually working?", in a column of its own at
-the right of the tab on a large window and at the top of the tab on a smaller
+the right of the tab on a large window and under the radios on a smaller
 one — three
 live indicators, so setup stops running on faith:
 
@@ -336,9 +241,9 @@ Run more than one rig. Always shown — with one radio it is just a card and an
 **+ Add radio** button.
 
 - **Per-radio cards** — rename in place; **Active** marks your operating radio;
-  **Edit** loads that radio's CAT + audio into the form below *without* changing
-  the radio you're operating on (no swap, no dropped carrier) and shows an
-  **Editing** badge; **Make active** swaps rigs (dropping any carrier first);
+  **Edit** shows that radio's connection and sound below *without* changing
+  the radio you're operating on (no swap, no dropped carrier), and its card says
+  **Shown below**; **Make active** swaps rigs (dropping any carrier first);
   **Remove** deletes a non-active radio. The card's meta line shows model,
   port/address, audio device, and rigctld port.
 - **Disable** / **Enable** — with two or more radios, each card has a **Disable** button. A
@@ -349,8 +254,6 @@ Run more than one rig. Always shown — with one radio it is just a card and an
   is greyed out. **Enable** opens its CAT port again and brings the pill back. The
   radio you are operating can't be disabled (its **Disable** is greyed out): make another radio
   active first.
-- **Covers bands** — band chips per radio for auto band-routing. None = covers
-  all. Appears once you have two radios.
 - **+ Add radio** — the discovery affordance. "Run two rigs at once — e.g. an HF
   radio plus a VHF/UHF radio on a different antenna?"
 
@@ -358,8 +261,17 @@ Run more than one rig. Always shown — with one radio it is just a card and an
 
 *The first two radios of a three-radio station in Nexus 1.26.0-beta.7. The outlined card is the **active** radio; the per-radio settings on the tab edit whichever card you last pressed **Edit** on, which need not be the same one.*
 
-With two or more radios, three more controls appear:
+- **Run all radios at the same time** (with two or more radios) — launch Nexus and it asks which radio
+  this window drives; open a second window for the other. Both share one logbook.
+  Leave off if you only ever use one radio at a time — you can still switch
+  between them from the top bar.
 
+### Which radio for which band
+
+With two or more radios, a line under the cards opens these:
+
+- **Covers bands** — band chips for the radio shown below, for auto band-routing. None = covers
+  all.
 - **Routing rules** — band coverage sends a whole band to one radio; a rule adds
   the **mode**, for when two radios share a band (2 m FT8 to the digital rig,
   2 m FM and APRS to the FM rig). Each rule is band chips + a mode class
@@ -373,10 +285,6 @@ With two or more radios, three more controls appear:
 - **Test a band + mode** — pick a band and mode, click **Where would this go?**
   and the answer comes from the same resolver the radio loop uses. It does not
   QSY anything.
-- **Run both radios at the same time** — launch Nexus and it asks which radio
-  this window drives; open a second window for the other. Both share one logbook.
-  Leave off if you only ever use one radio at a time — you can still switch
-  between them from the top bar.
 
 #### How a QSY picks a radio
 
@@ -446,15 +354,12 @@ the rig that ends up active.
 
 ### Rig & CAT
 
-Most controls here are **per radio**: they belong to whichever card you pressed
-**Edit** on, not to the station. These are **station-wide** instead, one setting
-for all your radios: **Interface keys RTS on the CAT port**, **Split operation**,
-**Follow the radio's split**, **Read the sub receiver** and **Wheel tuning sensitivity**,
-and under
-Advanced, **Serial handshake** and **Keying line at startup**. So is **Sharing port**, on
+These boxes are those of the radio you picked under **Radios**. A few settings on this page always
+belong to **the radio in use**, whichever one is shown, and say so: **Interface keys RTS on the
+CAT port**, **Split operation**, **Follow the radio's split**, **Serial handshake** and
+**Keying line at startup**. To set those for another radio, make it active first. **Read the sub receiver** and
+**Wheel tuning sensitivity** are one setting for all your radios. So is **Sharing port**, on
 [Programs that use this radio (rigctld)](#programs-that-use-this-radio-rigctld).
-Changing one while you edit another radio changes it for the radio you are
-operating too.
 
 ![The top of Rig & CAT: PTT Method set to CAT (via rigctld), Interface keys RTS on the CAT port, Detect my radio, and Rig Model reading Yaesu FTDX10.](../img/manual/settings-rig-cat.webp)
 
@@ -525,6 +430,111 @@ operating too.
   *Enhanced*.
 - **Baud** (Serial only) — "match your rig's CAT setting (most modern rigs:
   38,400 or 115,200). Native Icom CI-V scope needs 115,200 here *and* on the rig."
+**Test CAT** saves, launches the bundled `rigctld` (Hamlib ships with Nexus on
+Windows — no separate install), and reads the rig's frequency to confirm the
+link.
+
+### Audio
+
+The sound of the radio picked under **Radios**: which sound cards carry it, and how loud.
+**Change** in Rig & CAT opens these pickers with the connection's boxes, and one **Apply**
+sends both. With two or more radios the heading names the radio and says whether it is in
+use. The spectrum and the level are always heard from the radio in use, and a line says so
+while another radio is picked.
+
+![The Audio card: Input Device (RX), Output Device (TX), the live input spectrum, the Drive slider, the TX meters and RX Gain.](../img/manual/settings-audio.webp)
+
+*Audio for one radio in Nexus 1.26.0-beta.7. Device names are whatever your computer calls its sound cards. The spectrum is flat because this capture had no audio.*
+
+- **Input Device (RX)** — "Sound card carrying receive audio." **Refresh**
+  re-scans.
+- **Output Device (TX)** — "Sound card feeding the rig (transmit)."
+- On the **TCI** connection with **Audio over TCI** on (as it ships), a note at
+  the top of Audio says the audio comes over TCI from your SDR program, with a
+  link to that switch in Rig & CAT, and both device pickers are dimmed with "Not
+  in use: audio comes over TCI." They stay, so a choice is kept for when the
+  switch is off.
+- **Live input spectrum** — what the selected input hears, live. "Band noise
+  should show as a moving floor. Confirms the RIGHT device before you leave
+  Settings." Flat means no audio on that input.
+- **Drive** — the audio **drive** into the rig, the same control as the
+  cockpit **Drive** slider (they always match). "Trim down until your rig's ALC is
+  just zero. This is *not* the rig's RF power — set that on the radio, or with the
+  **RF power** slider on the Phone, RTTY, PSK and SSTV screens." On a Yaesu
+  that turns its power down with the ALC, such as the FT-991A, the ALC reads above
+  zero whenever the power is below full, so set the drive at full power.
+- **RX Level** — a live dB meter like WSJT-X. "Aim for around 30 dB. Anything
+  from ~15–60 dB decodes fine; red means too hot." An audio error shows here.
+- **RX Gain** — "Boost a quiet interface until RX Level reads around 30 dB — the
+  meter responds as you release the slider. Leave at ×1.0 unless the meter reads
+  low (under ~15 dB) — FT8 decodes on a small signal, so you rarely need much."
+- **Transmit audio source (CAT PTT)** — appears on CAT PTT for a radio whose
+  Hamlib driver can key either of its audio inputs (the Kenwood TS-480, TS-590S,
+  TS-590SG, TS-890S and TS-990S, the Yaesu FTDX-5000, the ELAD FDM-DUO and a few
+  more). **Front/Mic** is how Nexus has always keyed the radio. **Rear/Data** keys
+  its data input instead (Hamlib's data transmit: `TX1;` on a Kenwood), for a sound
+  card on the rear DATA or ACC jack, such as a SignaLink, or on the radio's own USB
+  audio. The symptom it cures: the radio keys but sends no audio from Nexus, while
+  VOX works. The Phone cockpit's PTT and an FSK keyline key as they always have.
+  Per radio.
+
+While you **Edit** a radio that is not the one in use, Drive and RX Gain are
+that radio's own levels: moving them changes nothing on the radio in use,
+they are stored on the radio you are editing as you let the slider go, and it uses them once it
+becomes the active radio.
+
+Nexus remembers a **Drive** for each band and mode on the FT8 / FT4 screen, for each
+radio. When you lower a radio's Drive here and let the slider go, every one of that
+radio's remembered levels above the new number comes down to it, the ones you set
+yourself included. Levels at or below it stay, and other radios are not touched.
+Raising Drive again does not bring the old levels back: bands you had tuned
+higher need setting again on the FT screen.
+
+The slider works at once on the radio in use, but the other bands come down only
+when you let the slider go. Nexus then compares the number it was left at with the Drive the
+radio had before you moved the slider. If the band, mode or screen changed, or
+another slider moved the Drive, before you moved this one again, the Drive at that
+moment counts too, and the higher one is used. So a Drive turned far down and then
+nudged up a little still counts as lowered.
+
+Where Nexus cannot be sure you only raised the Drive (the band, mode or screen
+changed or another Drive slider moved before you let go, a second Settings window, or a
+slider move that did not reach the radio), it takes the lower power: every level
+above the number it was left at comes down. So raise the Drive and let the slider go before you
+change band if you want the other bands left as they are.
+
+Only a slider you have let go of lowers the other bands.
+
+### Scope source
+
+Where the RF scope's picture comes from. **The radio** (as it comes) is the radio's own
+panadapter — Flex, Icom CI-V, the FT-710's, a TCI program's — or the sound card's audio where the
+radio has none. **SDRconnect (SDRplay)** draws an SDRplay RSP receiver instead, through SDRplay's
+own SDRconnect program over its WebSocket API: the receiver's whole span, each station at its own
+frequency, with the dial, the passband and spots drawn on it as usual.
+
+- SDRconnect is a separate, free, closed-source program from SDRplay. Install it, turn its
+  WebSocket API on, and leave it running (with its window, or headless). Nexus ships nothing of
+  SDRplay's and loads none of its code. It serves every RSP except the original RSP1.
+- **SDRconnect computer** and **WebSocket API port** — 127.0.0.1 and 5454 unless SDRconnect runs
+  elsewhere or you moved its port.
+- **Follow the dial** — the receiver's centre is set from the rig's dial: on every change (*Keep
+  the dial in the centre*), or only when the dial nears the edge of the span (*Retune only when
+  the dial nears the edge*), which moves SDRconnect's own display far less. A retune in
+  SDRconnect's window is drawn where it went; Nexus retunes again only when the dial moves.
+- Pick the receiver, and an RSPduo's tuner mode, in SDRconnect. Nexus uses the primary tuner.
+- Each radio keeps its own scope source, and this shows that of the radio in use. The
+  receiver's centre follows whichever radio is active, but the receiver still hears only the rig
+  whose RX OUT feeds it.
+- Receive only: Nexus never transmits through SDRconnect and sends it no CAT. Clicking a spot on
+  the scope tunes the rig through Nexus's normal CAT path.
+- When SDRconnect is not running, sends no IQ, or sends IQ at a rate other than the one it
+  reports, the scope's status line says which, and Nexus keeps trying.
+- **Feed the receiver from the rig's RX OUT, or from a splitter with transmit protection** —
+  never a plain T-piece on the transmit line. An RSP takes at most 0 dBm; 100 W is +50 dBm.
+
+### More radio settings
+
 - **Split operation** — None / Rig / Fake It. "Keeps your transmitted audio
   between 1500–2000 Hz by shifting the TX dial in 500 Hz steps, so audio
   harmonics fall outside the transmit filter — cleaner signal. Rig = uses VFO B
@@ -534,8 +544,8 @@ operating too.
   radio's own split, so a split you set at the radio is the one it checks your
   licence privileges against; if the radio says it is split but not where it
   transmits, Nexus will not transmit. Nexus first asks each radio whether its
-  split can be read without moving it, and never asks one that cannot. Station-wide,
-  like Split operation.
+  split can be read without moving it, and never asks one that cannot. It belongs to
+  the radio in use, like Split operation.
 - **Read the sub receiver** — for a radio with a second receiver: **On request only**
   (the default), **Slowly** or **Off**. An IC-9700 has no way to read its
   sub receiver without switching to it, so each read briefly selects the sub band
@@ -612,7 +622,7 @@ operating too.
   rig keys at launch. If CAT stops working after a change, put it back on Auto:
   on some rigs Hamlib quietly refuses the setting and then answers without ever
   having opened the radio, so you get a CAT light and a rig that ignores you.
-  Station-wide.
+  It belongs to the radio in use.
 - **Keying line at startup** — **Auto** (the default), **Never touch it**,
   **Hold it low** or **Hold it high**: what the serial line that keys your
   transmitter (RTS or DTR) is held at while you are not transmitting. It exists
@@ -620,39 +630,7 @@ operating too.
   leave it on Auto unless that is happening to you. Auto changes nothing about
   how your station works today. If CAT stops working after a change, put it back
   on Auto. Only you can see whether the rig unkeys, so try it on a rig you are
-  watching. Station-wide.
-
-**Test CAT** saves, launches the bundled `rigctld` (Hamlib ships with Nexus on
-Windows — no separate install), and reads the rig's frequency to confirm the
-link.
-
-### Scope source
-
-Where the RF scope's picture comes from. **The radio** (as it comes) is the radio's own
-panadapter — Flex, Icom CI-V, the FT-710's, a TCI program's — or the sound card's audio where the
-radio has none. **SDRconnect (SDRplay)** draws an SDRplay RSP receiver instead, through SDRplay's
-own SDRconnect program over its WebSocket API: the receiver's whole span, each station at its own
-frequency, with the dial, the passband and spots drawn on it as usual.
-
-- SDRconnect is a separate, free, closed-source program from SDRplay. Install it, turn its
-  WebSocket API on, and leave it running (with its window, or headless). Nexus ships nothing of
-  SDRplay's and loads none of its code. It serves every RSP except the original RSP1.
-- **SDRconnect computer** and **WebSocket API port** — 127.0.0.1 and 5454 unless SDRconnect runs
-  elsewhere or you moved its port.
-- **Follow the dial** — the receiver's centre is set from the rig's dial: on every change (*Keep
-  the dial in the centre*), or only when the dial nears the edge of the span (*Retune only when
-  the dial nears the edge*), which moves SDRconnect's own display far less. A retune in
-  SDRconnect's window is drawn where it went; Nexus retunes again only when the dial moves.
-- Pick the receiver, and an RSPduo's tuner mode, in SDRconnect. Nexus uses the primary tuner.
-- The scope source is one choice for the whole station, not one per radio. With two radios the
-  receiver's centre follows whichever radio is active, but the receiver still hears only the rig
-  whose RX OUT feeds it.
-- Receive only: Nexus never transmits through SDRconnect and sends it no CAT. Clicking a spot on
-  the scope tunes the rig through Nexus's normal CAT path.
-- When SDRconnect is not running, sends no IQ, or sends IQ at a rate other than the one it
-  reports, the scope's status line says which, and Nexus keeps trying.
-- **Feed the receiver from the rig's RX OUT, or from a splitter with transmit protection** —
-  never a plain T-piece on the transmit line. An RSP takes at most 0 dBm; 100 W is +50 dBm.
+  watching. It belongs to the radio in use.
 
 ### Profiles
 
@@ -667,6 +645,39 @@ No profile is "in use" and none loads at start: Nexus runs on your saved setting
 **Save current as** stores your saved settings under a name (not a change that is
 still waiting for **Apply** or its own **Save**); **Load** puts one back at once (it never changes your
 call, licence or radio list).
+
+---
+
+## Microphone and headphones
+
+The microphone and the headphones of this computer.
+
+### Computer microphone (Phone)
+
+The microphone Nexus sends on Phone when you talk through this computer instead of the
+radio's own microphone. Chosen for each radio.
+
+### Receive audio on this computer
+
+This plays the audio your radio is RECEIVING out of a device on this computer — headphones
+or speakers — so you can hear the band, or check levels and RFI, without listening on the
+rig itself.
+
+![Receive audio on this computer: an unticked Play receive audio here box, Headphones or speakers set to System default, and Listening level at 50%.](../img/manual/settings-receive-audio.webp)
+
+*Receive audio in Nexus 1.26.0-beta.7, off by default.*
+
+**It is not a transmit monitor.** In amateur usage "monitor" usually means hearing your own
+transmitted audio, which is what MONI on the radio does. This never plays your voice back;
+these controls used to be called "monitor" and the word was doing real harm, so it is gone
+from the labels. (The search still knows it — look for "monitor" and you will land here.)
+
+- **Play receive audio here** — off by default, and UNVERIFIED on-air until the attended
+  session. It guards against the rig's TX device by name; if your devices go by multiple
+  names, pick your headphones explicitly rather than System default.
+- **Headphones or speakers** — and "must NOT be the rig's TX output
+  device": playing the received band into the transmitter would put it back on the air.
+- **Listening level** — playback volume, with no effect on transmit.
 
 ---
 
@@ -2948,7 +2959,7 @@ While this computer's default sound output is, or may be, a device a radio trans
 every alert sound and cue stays silent so that no beep goes out on the air, and a line at the
 top of the section says so and how to hear them again: make a different sound card the
 computer's default output, or, when a radio's TX audio is set to the system default, pick that
-radio's own sound card as its **Output Device (TX)**, in Sound ▸ Audio for the radio in use and
+radio's own sound card as its **Output Device (TX)**, in Radio ▸ Audio for the radio in use and
 with **Edit** in Radio ▸ Radios for another. Every radio counts, one you are not using included.
 On Linux the sound server's default output cannot be told apart from a radio's sound card, so
 the sounds stay off while any radio sends its transmit audio through the computer's sound cards

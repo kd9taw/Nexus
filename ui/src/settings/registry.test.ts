@@ -60,7 +60,8 @@ const decode = (s: string) => {
 /** Every `<legend>` in the panel, in source order. */
 function panelLegends(): string[] {
   return [...panelSrc.matchAll(/<legend>([\s\S]*?)<\/legend>/g)].map((m) =>
-    decode(m[1].replace(/\s+/g, ' ')),
+    // The radio's name some headings carry beside theirs is no part of the heading.
+    decode(m[1].replace(/\s*\{whose\('\w+'\)\}/, '').replace(/\s+/g, ' ')),
   )
 }
 
@@ -279,12 +280,12 @@ describe('resolveTarget — a stale pointer must land, never dead-end', () => {
   })
 
   it('resolves a section to its tab AND the section', () => {
-    expect(resolveTarget('audio')).toEqual({ tab: 'sound', section: 'audio' })
+    expect(resolveTarget('audio')).toEqual({ tab: 'radio', section: 'audio' })
     expect(resolveTarget('Confirmations')).toEqual({ tab: 'uploads', section: 'confirmations' })
   })
 
   it('resolves the path forms the app and docs actually write', () => {
-    expect(resolveTarget('Settings ▸ Radio ▸ Audio')).toEqual({ tab: 'sound', section: 'audio' })
+    expect(resolveTarget('Settings ▸ Radio ▸ Audio')).toEqual({ tab: 'radio', section: 'audio' })
     expect(resolveTarget('Settings -> Radio')).toEqual({ tab: 'radio' })
   })
 
@@ -404,7 +405,7 @@ describe('resolveTarget — a stale pointer must land, never dead-end', () => {
   it('prefers the section when a legacy name is also a live section', () => {
     // "Audio" is both a pre-0.17 tab name and a live section. Landing on the section is
     // strictly better: the operator asked for the control, not the page that now holds it.
-    expect(resolveTarget('Settings ▸ Audio')).toEqual({ tab: 'sound', section: 'audio' })
+    expect(resolveTarget('Settings ▸ Audio')).toEqual({ tab: 'radio', section: 'audio' })
   })
 
   it('resolves a section id however the operator capitalised it', () => {
@@ -444,8 +445,8 @@ describe('the Settings regroup — every section keeps its id and lands on one t
     expect(placed).toEqual({
       home: ['home-chain', 'home-needs', 'home-safety', 'home-checks'],
       station: ['operator-radio'],
-      sound: ['audio', 'headphone-monitor'],
-      radio: ['radios', 'rig-control', 'rig-advanced', 'scope-source', 'profiles'],
+      radio: ['radios', 'radio-routing', 'rig-control', 'audio', 'scope-source', 'rig-more', 'rig-advanced', 'profiles'],
+      microphone: ['computer-microphone', 'headphone-monitor'],
       power: ['transmit-limits', 'who-may-transmit', 'power', 'amplifier'],
       antenna: ['rotator', 'antenna-gain'],
       ft: ['digital-ft8-ft4', 'quick-reply-macros', 'working-frequencies'],
@@ -477,7 +478,7 @@ describe('the Settings regroup — every section keeps its id and lands on one t
     const runs = SETTINGS_TABS.map((t) => t.group).filter((g, i, a) => g !== a[i - 1])
     expect(runs).toEqual(['station', 'modes', 'logging', 'program'])
     const of = (group: string) => SETTINGS_TABS.filter((t) => t.group === group).map((t) => t.label)
-    expect(of('station')).toEqual(['My station', 'You', 'Sound', 'Radio', 'Power and safety', 'Antenna and rotator'])
+    expect(of('station')).toEqual(['My station', 'You', 'Radio', 'Microphone and headphones', 'Power and safety', 'Antenna and rotator'])
     expect(of('modes')).toEqual(['FT8 and FT4', 'Phone', 'CW', 'RTTY and PSK', 'JS8', 'SSTV', 'APRS', 'Weak signal',
       'Satellites', 'Contests'])
     expect(of('logging')).toEqual(['Logbook', 'Uploads and lookups', 'Spots and alerts', 'Other programs', 'Remote'])

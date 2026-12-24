@@ -93,7 +93,7 @@ describe('the experience answer', () => {
     // q65 sits inside weak-signal (a folded top-level section for a new answer).
     expect(targetOpens('weak-signal', 'q65')).toBe(true)
     expect(targetOpens('q65', 'q65')).toBe(true)
-    expect(targetOpens('rig-control', 'rig-advanced')).toBe(true)
+    expect(targetOpens('rig-more', 'rig-advanced')).toBe(true)
     // Controls: a sibling, a child of the target and no target open nothing.
     expect(targetOpens('theme', 'q65')).toBe(false)
     expect(targetOpens('q65', 'weak-signal')).toBe(false)

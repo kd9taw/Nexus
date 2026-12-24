@@ -20,7 +20,10 @@ interface Entry {
  *  Services' Connections): each top-level section, then what is named inside it. */
 function readEntries(roots: HTMLElement[]): Entry[] {
   const out: Entry[] = []
-  const text = (el: Element | null) => (el?.textContent ?? '').replace(/\s+/g, ' ').trim()
+  // Without the radio's name some headings carry beside them (`settings-whose`).
+  const text = (el: Element | null) =>
+    [...(el?.childNodes ?? [])].filter((n) => !(n instanceof Element && n.classList.contains('settings-whose')))
+      .map((n) => n.textContent).join('').replace(/\s+/g, ' ').trim()
   const sections = roots.flatMap((r) => [...r.querySelectorAll<HTMLElement>(':scope > .settings-section[id^="settings-"], :scope > .settings-slot > .settings-section[id^="settings-"]')])
   for (const sec of sections) {
     out.push({ id: sec.id.slice('settings-'.length), label: text(sec.querySelector(':scope > legend')), depth: 0 })

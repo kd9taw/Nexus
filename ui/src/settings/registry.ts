@@ -31,7 +31,7 @@ import { mailShown } from '../features/mailDev'
 export type SettingsTabId =
   | 'home'
   | 'station'
-  | 'sound'
+  | 'microphone'
   | 'radio'
   | 'power'
   | 'antenna'
@@ -68,12 +68,12 @@ export interface SettingsTabDef {
  * from this list — `docs-match-code.test.ts` parses that declaration and asserts the manual's
  * `##` headings equal these labels IN ORDER, so this array and the manual move together. */
 export const SETTINGS_TABS: SettingsTabDef[] = [
-  // The station, in the order a signal passes through it: who, the sound, the radio, what it may send, the
+  // The station, in the order a signal passes through it: who, the radio with its sound, what it may send, the
   // antenna.
   { id: 'home', label: 'My station', group: 'station' },
   { id: 'station', label: 'You', group: 'station' },
-  { id: 'sound', label: 'Sound', group: 'station' },
   { id: 'radio', label: 'Radio', group: 'station' },
+  { id: 'microphone', label: 'Microphone and headphones', group: 'station' },
   { id: 'power', label: 'Power and safety', group: 'station' },
   { id: 'antenna', label: 'Antenna and rotator', group: 'station' },
   // One page per screen an operator works from.
@@ -199,39 +199,21 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
       'my bands', 'hide band', 'hidden bands', 'show all bands', 'band buttons', 'unused bands'],
   },
 
-  // ---- Sound -----------------------------------------------------------------------
-  {
-    id: 'audio',
-    label: 'Audio',
-    tab: 'sound',
-    groups: groups('audio', 'Computer microphone (Phone)'),
-    neededInHourOne: true,
-    keywords: ['sound card', 'soundcard', 'audio device', 'input', 'output', 'codec', 'mic',
-      'microphone', 'speaker', 'usb audio', 'cm108', 'dax', 'tx level', 'rx gain', 'drive',
-      'alc', 'power', 'levels', 'pc mic', 'computer microphone'],
-  },
-  {
-    id: 'headphone-monitor',
-    // The ID stays `headphone-monitor` — it is a deep-link target and renaming it breaks links
-    // that already exist. The LABEL is what the operator reads, and "monitor" told them the
-    // opposite of what this does; see the note beside these strings in en.ts.
-    label: 'Receive audio on this computer',
-    tab: 'sound',
-    // 'monitor' stays a KEYWORD even though it left the label: an operator who learned the old
-    // name, or who reasons from the rig's MONI control, must still land here — and landing here is
-    // how they discover it is the receive side. Searching for the wrong word is not a wrong search.
-    keywords: ['headphones', 'monitor', 'listen', 'receive audio', 'rx audio', 'speakers',
-      'sidetone out', 'passthrough'],
-  },
-
   // ---- Radio -----------------------------------------------------------------------
   {
     id: 'radios',
     label: 'Radios',
     tab: 'radio',
     neededInHourOne: true,
-    keywords: ['roster', 'second radio', 'two radios', 'dual radio', 'so2r', 'routing',
-      'band routing', 'add radio', 'which radio'],
+    keywords: ['roster', 'second radio', 'two radios', 'dual radio', 'so2r', 'add radio'],
+  },
+  {
+    id: 'radio-routing',
+    label: 'Which radio for which band',
+    tab: 'radio',
+    parent: 'radios',
+    advanced: true,
+    keywords: ['routing', 'band routing', 'which radio', 'covers bands', 'routing rules'],
   },
   {
     // ⚠️ THE NAME CARRIES AN EXCLUSION CRITERION, DELIBERATELY: if it is not a model, port,
@@ -246,17 +228,10 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
     neededInHourOne: true,
     keywords: ['cat', 'com port', 'serial port', 'usb', 'baud', 'ptt', 'rig model', 'hamlib',
       'rigctld', 'flex', 'smartsdr', 'icom', 'ci-v', 'civ', 'yaesu', 'kenwood', 'detect',
-      'test cat', 'split', 'stop bits', 'parity', 'handshake', 'data bits', 'rig control',
+      'test cat', 'stop bits', 'parity', 'handshake', 'data bits', 'rig control',
       // The rig's RATED OUTPUT — full scale for the Phone meter's power arc. An operator who
       // wants it will search for what they call it, and none of those words is "rated".
       'rated power', 'watts', 'power scale', 'meter scale', 'qrp', '100w', 's meter', 'meter',
-      // #381's "Transmit audio source (CAT PTT)", under the words of its symptom and its cure: an
-      // interface on the rear jack transmitting nothing when CAT keys the radio.
-      'transmit audio source', 'rear/data', 'front/mic', 'signalink', 'acc2', 'data jack',
-      'no tx audio', 'no audio on transmit',
-      // "Follow the radio's split", under what an operator calls it: a split set at the radio's
-      // own front panel, which Nexus reads instead of only trusting one it set itself.
-      'follow split', 'radio split', 'rig split', 'front panel split', 'split detection',
       // The Icom network connection (Beta), under the words an operator brings from the radio's
       // own menus and from the programs that reach it over the network today.
       'icom network', 'lan', 'wi-fi', 'wifi', 'ip address', 'network control', 'network user',
@@ -267,16 +242,45 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
       'pihpsdr', 'anan', 'hermes lite', 'sdr program', 'websocket', '50001', '40001',
       // Expert Electronics' radios run ExpertSDR, which serves TCI (#568): the maker, the MB1 and the
       // program's short name an owner types.
-      'expert electronics', 'mb1', 'eesdr', 'colibri',
-      // "Read the sub receiver", under what an IC-9700 owner sees: the panel flicking to Sub.
-      'sub receiver', 'read the sub receiver', 'second receiver', 'dual receiver', 'sub band',
-      'flicker', 'ic-9700'],
+      'expert electronics', 'mb1', 'eesdr', 'colibri'],
+  },
+  {
+    id: 'audio',
+    label: 'Audio',
+    tab: 'radio',
+    neededInHourOne: true,
+    keywords: ['sound card', 'soundcard', 'audio device', 'input', 'output', 'codec',
+      'speaker', 'usb audio', 'cm108', 'dax', 'tx level', 'rx gain', 'drive',
+      'alc', 'power', 'levels',
+      // #381's "Transmit audio source (CAT PTT)", under the words of its symptom and its cure: an
+      // interface on the rear jack transmitting nothing when CAT keys the radio.
+      'transmit audio source', 'rear/data', 'front/mic', 'signalink', 'acc2', 'data jack',
+      'no tx audio', 'no audio on transmit'],
+  },
+  {
+    id: 'scope-source',
+    label: 'Scope source',
+    tab: 'radio',
+    // An operator with an SDRplay receiver searches for the hardware or the program, not for
+    // "scope source".
+    keywords: ['sdrplay', 'sdrconnect', 'rsp', 'rspduo', 'rsp1a', 'rsp1b', 'rspdx', 'sdr',
+      'panadapter', 'rx out', 'external receiver', 'second receiver', 'waterfall source'],
+  },
+  {
+    id: 'rig-more',
+    label: 'More radio settings',
+    tab: 'radio',
+    // "Follow the radio's split" under what an operator calls it, a split set at the radio's own front panel; and
+    // "Read the sub receiver" under what an IC-9700 owner sees, the panel flicking to Sub.
+    keywords: ['split', 'fake it', 'follow split', 'radio split', 'rig split', 'front panel split', 'split detection',
+      'sub receiver', 'read the sub receiver', 'second receiver', 'dual receiver', 'sub band', 'flicker', 'ic-9700',
+      'wheel tuning', 'mouse wheel'],
   },
   {
     id: 'rig-advanced',
     label: 'Advanced',
     tab: 'radio',
-    parent: 'rig-control',
+    parent: 'rig-more',
     advanced: true,
     keywords: ['rigctld port', 'cat broker', 'sharing port', 'native ci-v', 'flex ip',
       'panadapter', 'dax', 'diagnostic log', 'plain ssb', 'data modes', 'no rf', 'red light',
@@ -304,19 +308,31 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
       'ci-v address', 'civ address', 'civaddr', 'transceiver address', 'icom address', '0x94'],
   },
   {
-    id: 'scope-source',
-    label: 'Scope source',
-    tab: 'radio',
-    // An operator with an SDRplay receiver searches for the hardware or the program, not for
-    // "scope source".
-    keywords: ['sdrplay', 'sdrconnect', 'rsp', 'rspduo', 'rsp1a', 'rsp1b', 'rspdx', 'sdr',
-      'panadapter', 'rx out', 'external receiver', 'second receiver', 'waterfall source'],
-  },
-  {
     id: 'profiles',
     label: 'Profiles',
     tab: 'radio',
     keywords: ['home', 'field', 'portable', 'saved setup', 'preset'],
+  },
+
+  // ---- Microphone and headphones ---------------------------------------------------
+  {
+    id: 'computer-microphone',
+    label: 'Computer microphone (Phone)',
+    tab: 'microphone',
+    keywords: ['mic', 'microphone', 'pc mic', 'headset', 'voice', 'mic gain'],
+  },
+  {
+    id: 'headphone-monitor',
+    // The ID stays `headphone-monitor` — it is a deep-link target and renaming it breaks links
+    // that already exist. The LABEL is what the operator reads, and "monitor" told them the
+    // opposite of what this does; see the note beside these strings in en.ts.
+    label: 'Receive audio on this computer',
+    tab: 'microphone',
+    // 'monitor' stays a KEYWORD even though it left the label: an operator who learned the old
+    // name, or who reasons from the rig's MONI control, must still land here — and landing here is
+    // how they discover it is the receive side. Searching for the wrong word is not a wrong search.
+    keywords: ['headphones', 'monitor', 'listen', 'receive audio', 'rx audio', 'speakers',
+      'sidetone out', 'passthrough'],
   },
 
   // ---- Power and safety ------------------------------------------------------------
@@ -1226,7 +1242,8 @@ export const TAB_ALIASES: Record<string, SettingsTabId> = {
   'rig / cat': 'radio',
   'rig control': 'radio',
   cat: 'radio',
-  audio: 'sound',
+  audio: 'radio',
+  sound: 'radio',
   alerts: 'spots',
   'watch list': 'spots',
   'spot sources': 'spots',
@@ -1258,6 +1275,9 @@ export const SECTION_ALIASES: Record<string, string> = {
   'rig--cat': 'rig-control',
   'audio-devices': 'audio',
   'sound-card': 'audio',
+  // The Sound page: the radio's own sound stands with its radio, the computer's microphone has a section.
+  sound: 'audio',
+  'audio--computer-microphone-phone': 'computer-microphone',
   'logbook-qsl': 'confirmations',
   'qsl-services': 'confirmations',
   // Settings ▸ Logbook (2026-10-25). These were headings and rows inside other sections, never

@@ -904,8 +904,15 @@ export const EN = {
   // The help behind the ? (components/SettingsHelp.tsx) and the service lines (components/ServiceLine.tsx).
   'settings.help.word': 'Help',
   'settings.help.for': 'Help: {{name}}',
-  'settings.saving.group.radio': "Radio connection",
-  'settings.saving.group.sound': "Sound devices",
+  'settings.saving.group.radio': 'Radio and its sound',
+  'settings.tabs.microphone': 'Microphone and headphones',
+  'settings.radios.whose.inUse': '{{name}}, in use',
+  'settings.radios.whose.notInUse': '{{name}}, not in use',
+  'settings.radios.routing.title': 'Which radio for which band',
+  'settings.rigMore.legend': 'More radio settings',
+  'settings.saving.soundLine': 'Sound: from {{input}}, to {{output}}',
+  'settings.thisRadio.other': 'This belongs to {{name}}, the radio in use. To set {{picked}}’s own, make it active.',
+  'settings.audio.hears': 'The spectrum and the level are heard from {{name}}, the radio in use.',
   'settings.saving.group.rotator': "Rotator",
   'settings.saving.group.amplifier': "Amplifier",
   'settings.saving.group.programs': "Other programs",
@@ -5350,9 +5357,9 @@ export const EN = {
   // On Linux `linux` stands for every TX reason (no other output brings the sounds back there);
   // `unknown` is no answer yet and names no platform.
   'settings.sounds.off.txDevice': 'Alert sounds are off: this computer’s sound output is your radio’s transmit audio, so a beep would go out on the air. To hear them, make a different sound card this computer’s default output.',
-  'settings.sounds.off.txDefault': 'Alert sounds are off: a radio’s TX audio is set to the system default output, so a beep would go out on the air. Every radio counts, one you are not using included. To hear them, pick each such radio’s own sound card: in Settings ▸ Sound ▸ Audio ▸ Output Device (TX) for the radio in use, and with Edit in Settings ▸ Radio ▸ Radios for another; and keep a different one as this computer’s default output.',
+  'settings.sounds.off.txDefault': 'Alert sounds are off: a radio’s TX audio is set to the system default output, so a beep would go out on the air. Every radio counts, one you are not using included. To hear them, pick each such radio’s own sound card: in Settings ▸ Radio ▸ Audio ▸ Output Device (TX) for the radio in use, and with Edit in Settings ▸ Radio ▸ Radios for another; and keep a different one as this computer’s default output.',
   'settings.sounds.off.txUnsure': 'Alert sounds are off: Nexus cannot tell this computer’s sound output apart from a radio’s transmit audio, so a beep might go out on the air.',
-  'settings.sounds.off.linux': 'Alert sounds are off: on Linux Nexus cannot tell the sound server’s default output apart from a radio’s sound card, so a beep might go out on the air, and choosing a different output does not change that. They stay off while any radio, one you are not using included, sends its transmit audio through this computer’s sound cards or has an Output Device (TX) set (Settings ▸ Sound ▸ Audio, and Settings ▸ Radio ▸ Radios for each other radio).',
+  'settings.sounds.off.linux': 'Alert sounds are off: on Linux Nexus cannot tell the sound server’s default output apart from a radio’s sound card, so a beep might go out on the air, and choosing a different output does not change that. They stay off while any radio, one you are not using included, sends its transmit audio through this computer’s sound cards or has an Output Device (TX) set (Settings ▸ Radio ▸ Audio, and Settings ▸ Radio ▸ Radios for each other radio).',
   'settings.sounds.off.unknown': 'Alert sounds are off until Nexus has checked that this computer’s sound output is not a radio’s transmit audio, so that no beep goes out on the air.',
   'settings.sounds.volume.label': 'Volume',
   'settings.sounds.volume.aria': 'Alert sound volume',
@@ -9096,17 +9103,15 @@ export const EN = {
   // fill a `{{name}}` slot, so the sentence around them stays one whole sentence.
   'settings.radios.anotherRadio': 'another radio',
   'settings.radios.selectedRadio': 'the selected radio',
-  'settings.radios.editingNote':
-    "<b>Editing {{name}}</b> — not your operating radio. What you change here goes only to this radio's CAT / audio config; your active radio and station-wide settings are untouched.",
+  'settings.radios.editingNote': '<b>Editing {{name}}</b> — not your operating radio. What you change here goes only to this radio, except where a line says it belongs to the radio in use.',
   'settings.radios.name.placeholder': 'Radio name',
   'settings.radios.name.aria': 'Name of this radio',
   'settings.radios.active.badge': 'Active',
   'settings.radios.active.title': 'Your operating radio.',
-  'settings.radios.editing.badge': 'Editing',
-  'settings.radios.editing.title': 'Rig / CAT below and Settings ▸ Sound ▸ Audio are editing this radio.',
+  'settings.radios.editing.badge': 'Shown below',
+  'settings.radios.editing.title': 'The connection and the sound below are this radio’s.',
   'settings.radios.edit.action': 'Edit',
-  'settings.radios.edit.title':
-    "Edit this radio's CAT below and its audio in Settings ▸ Sound ▸ Audio — WITHOUT changing your operating radio (no swap, no dropped carrier).",
+  'settings.radios.edit.title': 'Show and change this radio’s connection and sound below, WITHOUT changing your operating radio (no swap, no dropped carrier).',
   'settings.radios.makeActive.action': 'Make active',
   'settings.radios.makeActive.title':
     'Make this your operating radio (swaps rigs; drops any carrier first).',
@@ -9141,7 +9146,7 @@ export const EN = {
   'settings.radios.bands.hint': 'Covers bands (for auto band-routing; none = covers all):',
   'settings.radios.add.action': '+ Add radio',
   'settings.radios.hint.multi':
-    "Rig / CAT below and Settings ▸ Sound ▸ Audio edit “{{name}}”. Each radio has its OWN CAT + audio — click “Edit” on any radio to configure it WITHOUT changing the one you're operating on; “Make active” swaps your operating radio. These Rig / CAT controls are station-wide instead, so changing one changes every radio: “Interface keys RTS on the CAT port”, “Split operation”, “Follow the radio's split”, “Read the sub receiver”, “Wheel tuning sensitivity”, and under Advanced, “Sharing port”, “Serial handshake” and “Keying line at startup”.",
+    "The connection and the sound below are those of “{{name}}”. Each radio has its OWN: click “Edit” on any radio to set it up WITHOUT changing the one you're operating on; “Make active” swaps your operating radio. These always belong to the radio in use, whichever one is shown: “Interface keys RTS on the CAT port”, “Split operation”, “Follow the radio's split”, “Serial handshake” and “Keying line at startup”. These are one for all your radios: “Read the sub receiver”, “Wheel tuning sensitivity” and “Sharing port”.",
   'settings.radios.hint.single':
     'Run two rigs at once — e.g. an HF radio plus a VHF/UHF radio on a different antenna? Add a second radio; you can then Edit either one without interrupting the one you are operating on. Newcomers can ignore this.',
   // The accessible name is its own entry, not a slice of the hint below it: a hint is a whole
@@ -9599,8 +9604,6 @@ export const EN = {
   // The multi-radio banner: ONE sentence with the radio's own name interpolated, never
   // "for" + name + "." glued — that ordering does not survive translation. `{{radio}}` is a
   // profile name the operator typed; the fallback below is prose because there is no name yet.
-  'settings.audio.multiRadio.note':
-    '🎚 Audio devices below are for <b>{{radio}}</b>. Each radio has its OWN input/output — click “Edit” on another radio (in Settings ▸ Radio ▸ Radios) to set its audio. The live RX audio + waterfall follow whichever radio is active.',
   'settings.audio.multiRadio.selectedRadio': 'the selected radio',
   // The empty `value` of these pickers, whose label says "let the OS choose". The VALUE is ''
   // in every language; only this label moves. Shared with the wizard's two audio pickers.
@@ -9687,10 +9690,10 @@ export const EN = {
   'settings.headphoneMonitor.level.aria': 'Receive listening level',
   // #468: the same level as a slider in the top bar, shown while receive audio plays here.
   'topbar.listen.title':
-    'Listening level {{pct}}%: how loud Nexus plays the receive audio on this computer (Settings ▸ Sound ▸ Receive audio on this computer). Past 100% it boosts up to +20 dB, for a radio whose USB audio is quiet. Click to change.',
+    'Listening level {{pct}}%: how loud Nexus plays the receive audio on this computer (Settings ▸ Microphone and headphones ▸ Receive audio on this computer). Past 100% it boosts up to +20 dB, for a radio whose USB audio is quiet. Click to change.',
   // #480: past 100% the listening level is a boost, in dB.
   'topbar.listen.boostTitle':
-    'Listening level 100% + {{db}} dB of boost, for a radio whose USB audio is quiet: how loud Nexus plays the receive audio on this computer (Settings ▸ Sound ▸ Receive audio on this computer). The decoders hear the radio’s audio unchanged. Click to change.',
+    'Listening level 100% + {{db}} dB of boost, for a radio whose USB audio is quiet: how loud Nexus plays the receive audio on this computer (Settings ▸ Microphone and headphones ▸ Receive audio on this computer). The decoders hear the radio’s audio unchanged. Click to change.',
   'settings.headphoneMonitor.level.hint':
     'Headphone listening volume. Past 100% the slider boosts up to +20 dB, for a radio whose USB audio is quiet even with its volume turned up. Only what you hear changes: the decoders and TX are not affected.',
 
@@ -13074,7 +13077,7 @@ export const EN = {
     'The radio is on {{dial}} — APRS needs {{want}}. Nothing on this channel can decode as APRS packet, whatever the audio level says. Tune to the APRS channel to start hearing it.',
   'aprs.health.noCapture.label': 'No input',
   'aprs.health.noCapture.detail':
-    'Armed, but no audio samples are arriving at all — the capture device is not delivering anything. Check that Input Device (RX) in Settings ▸ Sound ▸ Audio is the radio (not a microphone or a disconnected device); what you hear on the speaker does not tell you what the app is capturing.',
+    'Armed, but no audio samples are arriving at all — the capture device is not delivering anything. Check that Input Device (RX) in Settings ▸ Radio ▸ Audio is the radio (not a microphone or a disconnected device); what you hear on the speaker does not tell you what the app is capturing.',
   'aprs.health.decoding.label': '{{count}} decoded',
   'aprs.health.decoding.detail': '{{count}} packets decoded since arming. Live {{level}}.',
   'aprs.health.decoding.detail.aged':
@@ -15854,9 +15857,9 @@ export const EN = {
   'shell.lane.pcMic.message': 'COMPUTER MIC',
   'shell.lane.pcMic.detail': 'At {{time}} UTC: {{why}}',
   'shell.lane.pcMic.noDevice':
-    'no microphone is chosen for this radio, so nothing was sent. Choose one in Settings ▸ Sound ▸ Audio.',
+    'no microphone is chosen for this radio, so nothing was sent. Choose one in Settings ▸ Microphone and headphones.',
   'shell.lane.pcMic.sameAsReceive':
-    'the chosen microphone is this radio\'s receive input, so nothing was sent: that would put the band back on the air. Choose your microphone in Settings ▸ Sound ▸ Audio.',
+    'the chosen microphone is this radio\'s receive input, so nothing was sent: that would put the band back on the air. Choose your microphone in Settings ▸ Microphone and headphones.',
   'shell.lane.pcMic.openFailed':
     'the microphone would not open, so nothing was sent. Check that it is plugged in and not held by another program.',
   'shell.lane.pcMic.deviceLost':
@@ -15876,9 +15879,9 @@ export const EN = {
   'shell.lane.pcMic.flexMic':
     'the radio stayed on its own mic: Nexus\'s Flex client asked it to take this computer\'s audio over DAX, and it had not switched within 2 seconds, so nothing was sent. Press PTT again.',
   'shell.lane.pcMic.radioReceive':
-    'the chosen microphone carries a radio\'s receive audio (another radio\'s receive input, or a Flex DAX receive channel), so nothing was sent: that would put the band on the air. Choose your microphone in Settings ▸ Sound ▸ Audio.',
+    'the chosen microphone carries a radio\'s receive audio (another radio\'s receive input, or a Flex DAX receive channel), so nothing was sent: that would put the band on the air. Choose your microphone in Settings ▸ Microphone and headphones.',
   'shell.lane.pcMic.loopback':
-    'the chosen microphone is a loopback or a virtual cable, which carries what this computer plays, Nexus\'s own transmit audio included, so nothing was sent. Choose your microphone in Settings ▸ Sound ▸ Audio.',
+    'the chosen microphone is a loopback or a virtual cable, which carries what this computer plays, Nexus\'s own transmit audio included, so nothing was sent. Choose your microphone in Settings ▸ Microphone and headphones.',
   'shell.lane.pcMic.gateDown':
     'transmit stopped being allowed during the over (TX off, outside your licence, a tune, leaving Phone, or another radio, microphone or audio route), so Nexus unkeyed the radio.',
   'shell.lane.pcMic.interrupted':
@@ -15886,9 +15889,9 @@ export const EN = {
   'shell.lane.pcMic.keyRefused':
     'the radio did not accept the key, so nothing was sent.',
   'shell.lane.pcMic.txAudio':
-    'the radio\'s transmit audio output would not open, so the radio was not keyed: it would have gone on the air with no audio. Check that the radio is on with its USB audio connected, and that its TX audio device in Settings ▸ Sound ▸ Audio is the radio\'s.',
+    'the radio\'s transmit audio output would not open, so the radio was not keyed: it would have gone on the air with no audio. Check that the radio is on with its USB audio connected, and that its TX audio device in Settings ▸ Radio ▸ Audio is the radio\'s.',
   'shell.lane.pcMic.unsure':
-    'the chosen microphone cannot be told apart from an input that may carry the band (a sound server\'s default input such as default, pulse or pipewire, receive set to the system default, or an input named in a sound configuration file), so nothing was sent: that could put the band on the air. Pick the microphone by its own sound card, and give this radio\'s receive input its own card, in Settings ▸ Sound ▸ Audio.',
+    'the chosen microphone cannot be told apart from an input that may carry the band (a sound server\'s default input such as default, pulse or pipewire, receive set to the system default, or an input named in a sound configuration file), so nothing was sent: that could put the band on the air. Pick the microphone by its own sound card, and give this radio\'s receive input its own card (Settings ▸ Microphone and headphones, and Settings ▸ Radio ▸ Audio).',
   // A voice-keyer message Nexus's own Flex client dropped without keying the radio (Phone at the
   // shack, native audio on): the radio did not switch its transmit audio to DAX within 2 seconds,
   // or something else keyed it first. Never played later; the next message the keyer accepts

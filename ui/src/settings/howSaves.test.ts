@@ -52,7 +52,7 @@ describe('the groups', () => {
     const all = [...Object.values(APPLY_GROUPS).flatMap((g) => Object.keys(g.keys)), ...Object.keys(SAFETY), ...LIVE]
     expect(all.filter((k, i) => all.indexOf(k) !== i)).toEqual([])
     expect(groupOf('serialPort')).toBe('radio')
-    expect(groupOf('audioOut')).toBe('sound')
+    expect(groupOf('audioOut')).toBe('radio')
     expect(groupOf('opName')).toBeNull()
   })
 })

@@ -18,6 +18,10 @@ export interface SavingView {
   /** A save the station or a check refused: its settings, still as typed on the page. */
   held: string[]
   apply: (group: ApplyGroup) => void
+  /** Whether applying these also asks the radio (Test CAT). */
+  asksRadio: (keys: string[]) => boolean
+  /** The radio the page shows, with two or more. */
+  radioName: string | null
   saveSafety: (keys: string[]) => void
   putBack: (keys: string[]) => void
   undo: () => void
@@ -79,13 +83,13 @@ export function SaveBar() {
           <div className="settings-waits" role="status" key={g} data-group={g}>
             <span className="settings-waits-words">
               <button type="button" className="settings-linkbtn" onClick={() => v.go(g)}>
-                {titleOf(g)}
+                {g === 'radio' && v.radioName ? `${titleOf(g)}: ${v.radioName}` : titleOf(g)}
               </button>{' '}
               <strong>{t('settings.saving.notApplied')}</strong> {lines.join(' · ')}.{' '}
               {radio ? t('settings.saving.nothingSent') : t('settings.saving.oldInUse')}
             </span>
             <button type="button" className="settings-save" disabled={v.status === 'saving'} onClick={() => v.apply(g)}>
-              {g === 'radio' ? t('settings.saving.applyTest') : t('settings.saving.apply')}
+              {g === 'radio' && v.asksRadio(keys) ? t('settings.saving.applyTest') : t('settings.saving.apply')}
             </button>
             <button type="button" className="settings-refresh" onClick={() => v.putBack(keys)}>
               {t('settings.saving.discard')}
@@ -173,14 +177,22 @@ function useOpen(group: ApplyGroup): boolean {
 }
 
 /** A settled group: one line of what is in use, never of a change that waits, with Change. */
-export function SettledLine({ group, values }: { group: ApplyGroup; values: (inUse: Settings) => (string | null | undefined | false)[] }) {
+export function SettledLine({ group, values, more }: {
+  group: ApplyGroup
+  values: (inUse: Settings) => (string | null | undefined | false)[]
+  /** A second line under the first, for a group of two parts. */
+  more?: (inUse: Settings) => string
+}) {
   const v = useContext(SettingsSaving)
   const open = useOpen(group)
   if (!v || (open && !v.open.has(group))) return null
   const words = values(v.saved).filter((x): x is string => typeof x === 'string' && x.trim() !== '')
   return (
     <div className="settings-settled" data-group={group}>
-      <span className="settings-settled-values">{words.length > 0 ? words.join(' · ') : t('settings.saving.notSet')}</span>
+      <span className="settings-settled-values">
+        <span>{words.length > 0 ? words.join(' · ') : t('settings.saving.notSet')}</span>
+        {more && <span>{more(v.saved)}</span>}
+      </span>
       <button
         type="button"
         className="settings-refresh"

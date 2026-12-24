@@ -84,8 +84,8 @@ async function open() {
   await screen.findByRole('tab', { name: 'You' })
 }
 /** Drawn only while something else is so: a Field Day event picked, another contest picked, this computer driving a
- *  station over the network. Each has its own test below. */
-const SOMETIMES = ['field-day', 'contest-station', 'this-computer']
+ *  station over the network, two radios. Each is in a test below. */
+const SOMETIMES = ['field-day', 'contest-station', 'this-computer', 'radio-routing']
 const go = (name: string) => fireEvent.click(pageRow(name))
 /** The section an element is, by the anchor a link to it scrolls to. */
 const sectionOf = (el: HTMLElement) =>
@@ -110,6 +110,9 @@ const settle = () => act(async () => { await Promise.resolve() })
 
 describe('the pages of Settings', () => {
   it('draw every section once, on its own page, in the order of the registry', async () => {
+    // Two radios, so the bands of each and the rules between them are drawn.
+    const radios = [0, 1].map((id) => ({ ...defaultSettings.radios[0], id, name: `Radio ${id + 1}` }))
+    api.get('getSettings').mockImplementation(() => Promise.resolve({ ...defaultSettings, mycall: 'KD9TAW', mygrid: 'EN52', radios, activeRadio: 0 } as never))
     await open()
     expect(SETTINGS_TABS).toHaveLength(24)
     const at = new Map<string, string[]>()
@@ -118,7 +121,7 @@ describe('the pages of Settings', () => {
       const here = drawn()
       for (const d of here) at.set(d.id, [...(at.get(d.id) ?? []), tab.id])
       // The fixture has a Field Day event picked, so its card is on the page.
-      expect(here.map((d) => d.id), tab.label).toEqual(expected(tab.id, ['field-day']).map((s) => s.id))
+      expect(here.map((d) => d.id), tab.label).toEqual(expected(tab.id, ['field-day', 'radio-routing']).map((s) => s.id))
       for (const d of here) {
         const def = SETTINGS_SECTIONS.find((s) => s.id === d.id)!
         expect(d.slot, `${d.id} stands in its own place`).toBe(def.parent ? (SETTINGS_SECTIONS.find((s) => s.id === def.parent)!.parent ?? def.parent) : d.id)
@@ -150,16 +153,17 @@ describe('the pages of Settings', () => {
 })
 
 describe('the head of a page', () => {
-  it('stands above every section: Setup health on Radio, and which radio the sound cards are for on Sound', async () => {
+  it('stands above every section: which radio the microphone is for, and which one is being edited', async () => {
     const radios = [{ ...defaultSettings.radios[0], id: 0, name: 'IC-7300' }, { ...defaultSettings.radios[0], id: 1, name: 'FTDX10' }]
     api.get('getSettings').mockImplementation(() => Promise.resolve({ ...defaultSettings, mycall: 'KD9TAW', radios, activeRadio: 0 } as never))
     await open()
     const head = () => document.querySelector('.settings-cards > [data-slot="page-head"]')!
+    // Setup health stands with the radios, under the list to pick one from.
     await page('radio')
     expect(document.querySelector('.settings-cards')!.firstElementChild).toBe(head())
-    expect(head().querySelector('.setup-health')).not.toBeNull()
-    await page('sound')
-    expect(head().textContent).toContain('IC-7300')
+    expect(document.querySelector('#settings-radios .setup-health')).not.toBeNull()
+    await page('microphone')
+    expect(document.querySelector('#settings-computer-microphone > legend')!.textContent).toContain('IC-7300')
     // Nothing of it on a page with no radio's own fields, and nothing of the edit while there is none.
     for (const tab of ['cw', 'power', 'antenna', 'programs']) {
       await page(tab)
@@ -169,7 +173,7 @@ describe('the head of a page', () => {
     await page('radio')
     fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0])
     await waitFor(() => expect(document.querySelector('.radio-editing-note')).not.toBeNull())
-    for (const tab of ['power', 'antenna', 'programs', 'sound']) {
+    for (const tab of ['power', 'antenna', 'programs', 'microphone']) {
       await page(tab)
       expect(head().textContent, tab).toContain('FTDX10')
     }
@@ -206,7 +210,7 @@ describe('the twelve things people come to Settings for', () => {
   it.each([
     // [what, page, section, the words on the control]
     ['change the CAT port', 'radio', 'rig-control', 'Serial Port'],
-    ['why nothing decodes', 'sound', 'audio', 'Input Device'],
+    ['why nothing decodes', 'radio', 'audio', 'Input Device'],
     ['add a second radio', 'radio', 'radios', 'Add radio'],
     ['the LoTW password', 'uploads', 'confirmations', 'LoTW'],
     ['turn off one alert sound', 'spots', 'alert-sounds', 'New DXCC'],

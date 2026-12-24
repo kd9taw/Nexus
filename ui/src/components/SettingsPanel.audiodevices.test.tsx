@@ -126,7 +126,7 @@ beforeEach(() => {
 afterEach(cleanup)
 
 const openRadioTab = async () =>
-  fireEvent.click(await screen.findByRole('tab', { name: 'Sound' }))
+  fireEvent.click(await screen.findByRole('tab', { name: 'Radio' }))
 
 /** The <select> whose field carries this <span class="settings-label"> text. The pickers sit
  *  inside a <label> that also holds a long hint, so the accessible name is not the caption. */
@@ -180,6 +180,7 @@ describe('Linux: the picker reads like the operator’s own system', () => {
     renderPanel()
     await openRadioTab()
     for (const name of ['Input Device (RX)', 'Output Device (TX)', 'Headphones or speakers']) {
+      if (name === 'Headphones or speakers') fireEvent.click(await findPageRow('Microphone and headphones'))
       const sel = await picker(name)
       expect([...sel.options].map((o) => o.textContent?.trim())).toContain('USB AUDIO CODEC')
     }

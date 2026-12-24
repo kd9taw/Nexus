@@ -119,9 +119,9 @@ describe('a deep link lands where it was pointed', () => {
   })
 
   it('opens the tab a section now lives on, not the one it used to', async () => {
-    // `audio` was on Radio and has a page now; this is the maintainer's own complaint made navigable.
-    renderPanel('audio')
-    await waitFor(() => expect(selectedTab()).toBe('Sound'))
+    // `headphone-monitor` was on Radio and has a page now; this is the maintainer's own complaint made navigable.
+    renderPanel('headphone-monitor')
+    await waitFor(() => expect(selectedTab()).toBe('Microphone and headphones'))
   })
 
   it('follows a section that MOVED in the nine-tab split', async () => {
@@ -133,7 +133,7 @@ describe('a deep link lands where it was pointed', () => {
 
   it('scrolls the targeted section into view', async () => {
     renderPanel('audio')
-    await waitFor(() => expect(selectedTab()).toBe('Sound'))
+    await waitFor(() => expect(selectedTab()).toBe('Radio'))
     await waitFor(() => {
       const el = document.getElementById('settings-audio')
       expect(el, 'the Audio fieldset must carry its registry anchor').toBeTruthy()

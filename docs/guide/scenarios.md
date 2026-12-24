@@ -182,7 +182,7 @@ appears.
    problem, not a decoder problem. Go to step 2. A lively waterfall with no text
    means the decoder is not armed or is looking in the wrong place — go to step 4.
 2. **Check the input device.**
-   [Settings ▸ Sound ▸ Audio](settings-reference.md#audio) ▸ **Input Device (RX)**.
+   [Settings ▸ Radio ▸ Audio](settings-reference.md#audio) ▸ **Input Device (RX)**.
    The **Live input spectrum** on that page shows what the selected
    device hears; if it is flat there too, the device is wrong. **Refresh**
    re-scans, which matters after plugging a USB interface in.

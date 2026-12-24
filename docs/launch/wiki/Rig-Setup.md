@@ -146,7 +146,7 @@ cabling groups:
 - **G90 / X5105** — behind a bare **CP210x** bridge that reports only its chip
   name, so Detect fills the port (and driver link) but leaves the **model empty** —
   pick it yourself. **Audio is separate**: these have no USB codec, so you need an
-  external interface (Xiegu CE-19, Digirig-class) selected in **Settings ▸ Sound ▸ Audio**.
+  external interface (Xiegu CE-19, Digirig-class) selected in **Settings ▸ Radio ▸ Audio**.
 
 **Field status:** supported via the Icom backend but **not yet bench-verified** —
 field reports genuinely valuable.

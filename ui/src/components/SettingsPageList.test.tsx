@@ -13,7 +13,7 @@ import type { StationHealth } from '../settings/stationHealth'
 Element.prototype.scrollIntoView = Element.prototype.scrollIntoView ?? (() => {})
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
 
-const HEALTH = { parts: [{ id: 'sound', light: 'bad', claim: 'No sound arrives' }] } as unknown as StationHealth
+const HEALTH = { parts: [{ id: 'radio', light: 'good', claim: 'The radio answers' }, { id: 'sound', light: 'bad', claim: 'No sound arrives' }] } as unknown as StationHealth
 function List({ start = 'home', waiting = {} }: { start?: SettingsTabId; waiting?: Partial<Record<SettingsTabId, number>> }) {
   const [page, setPage] = useState<SettingsTabId>(start)
   return (
@@ -43,11 +43,11 @@ describe('the list of pages in Settings', () => {
   it('opens Modes on one of its pages and shuts it on leaving, but not when the operator opened it', () => {
     render(<List start="cw" />)
     expect(seen()).toContain('CW')
-    fireEvent.click(screen.getByRole('tab', { name: 'Sound' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'You' }))
     expect(seen()).not.toContain('CW')
     fireEvent.click(fold(/^Modes/)!)
     fireEvent.click(screen.getByRole('tab', { name: 'CW' }))
-    fireEvent.click(screen.getByRole('tab', { name: 'Sound' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'You' }))
     expect(seen()).toContain('CW')
   })
 
@@ -85,7 +85,8 @@ describe('the list of pages in Settings', () => {
 
   it("carries a part's light, and what waits on a page, also on the line of the fold that hides it", () => {
     render(<List waiting={{ radio: 2, js8: 1 }} />)
-    const sound = screen.getByRole('tab', { name: 'Sound' })
+    // The radio's sound stands on its page: a silent input is not hidden behind an answering radio.
+    const sound = screen.getByRole('tab', { name: 'Radio' })
     expect(sound.querySelector('.station-light')!.getAttribute('data-light')).toBe('bad')
     expect(sound.title).toContain('No sound arrives')
     expect(screen.getByRole('tab', { name: 'You' }).querySelector('.station-light')).toBeNull()

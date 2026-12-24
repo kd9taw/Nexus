@@ -16,7 +16,9 @@ const DIVIDED: Record<string, string[]> = {
   'integrations-feeds': ['wsjtx-udp', 'hrd-logging', 'spot-sources', 'propagation', 'antenna-gain', 'fault-logs',
     'qso-recording', 'logbook-display'],
   accessibility: ['screen-reader', 'alert-sounds'],
-  'rig-control': ['rig-control', 'rig-advanced', 'power', 'audio', 'rig-sharing'],
+  radios: ['radios', 'radio-routing'],
+  audio: ['audio', 'computer-microphone'],
+  'rig-control': ['rig-control', 'rig-more', 'rig-advanced', 'power', 'audio', 'rig-sharing'],
   'rig-advanced': ['rig-advanced', 'rig-sharing', 'fault-logs'],
 }
 

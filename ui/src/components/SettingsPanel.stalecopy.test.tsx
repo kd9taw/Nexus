@@ -431,9 +431,11 @@ describe('an edit made in any section of Settings is saved', () => {
   const EDITS: SectionEdit[] = [
     { section: 'operator-radio', ...field('mygrid', 'EN52', 'EN61', 'FN31'), edit: setIn('operator-radio', 'textbox', /^Grid/, 'FN31') },
     { section: 'radios', ...field('simultaneousRadios', false, false, true), edit: clickIn('radios', 'checkbox', 'Run all radios at the same time') },
-    { section: 'rig-control', ...field('wheelTuneSensitivity', 1, 0.5, 1.5), edit: setIn('rig-control', 'slider', 'Mouse-wheel tuning sensitivity', '1.5') },
+    { section: 'rig-control', ...field('pttMethod', 'cat', 'rts', 'vox'), edit: setIn('rig-control', 'combobox', /^PTT Method/, 'vox') },
+    { section: 'rig-more', ...field('wheelTuneSensitivity', 1, 0.5, 1.5), edit: setIn('rig-more', 'slider', 'Mouse-wheel tuning sensitivity', '1.5') },
     { section: 'rig-advanced', ...field('dataModesPlainSsb', false, false, true), edit: opened('rig-advanced', clickIn('rig-advanced', 'switch', /^Data modes use plain SSB/)) },
     { section: 'audio', ...field('audioIn', 'in-0', 'in-setup', ''), edit: setIn('audio', 'combobox', /^Input Device/, '') },
+    { section: 'computer-microphone', ...field('pcMic', false, false, true), edit: clickIn('computer-microphone', 'switch', "Use this computer's microphone") },
     { section: 'headphone-monitor', ...field('monitorEnabled', false, false, true), edit: clickIn('headphone-monitor', 'checkbox', 'Play receive audio on this computer') },
     { section: 'scope-source', ...field('scopeSource', 'radio', 'radio', 'sdrconnect'), edit: setIn('scope-source', 'combobox', /^Draw the scope from/, 'sdrconnect') },
     { section: 'satellite-doppler', ...field('satDopplerOff', false, false, true), edit: clickIn('satellite-doppler', 'checkbox', 'Enable satellite Doppler correction') },
@@ -553,6 +555,7 @@ describe('an edit made in any section of Settings is saved', () => {
     'map-globe': 'display preferences kept on this computer',
     windows: 'whether the windows open at the last quit reopen at start, kept on this computer',
     'logbook-display': 'the Logbook columns’ one writer, and the station card kept on this computer',
+    'radio-routing': 'the band and rule verbs, each saved at once',
     'log-line': 'the QSY wipe, kept on this computer',
     performance: 'display preferences kept on this computer',
     'app-updates': 'setBetaUpdates, the beta channel’s one writer',
@@ -638,7 +641,7 @@ describe("a radio's settings changed elsewhere survive a save of the form", () =
     await loaded()
     await editIc7300()
     applyToRadio(1, { audioIn: 'in-setup', pttMethod: 'vox' })
-    fireEvent.click(screen.getByRole('tab', { name: 'Sound' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Radio' }))
     fireEvent.change(within(await waitFor(() => { const el = document.getElementById('settings-audio'); expect(el).not.toBeNull(); return el! })).getAllByRole('combobox')[1], { target: { value: '' } })
     await save()
     await waitFor(() => expect([radioNamed(1).audioOut, radioNamed(1).audioIn, radioNamed(1).pttMethod]).toEqual(['', 'in-setup', 'vox']))
@@ -679,7 +682,7 @@ describe("a radio's settings changed elsewhere survive a save of the form", () =
     while (screen.queryByRole('button', { name: 'Next' })) fireEvent.click(screen.getByRole('button', { name: 'Next' }))
     fireEvent.click(screen.getByRole('button', { name: 'Finish' }))
     await waitFor(() => expect(radioNamed(1).audioOut).toBe(''))
-    fireEvent.click(screen.getByRole('tab', { name: 'Sound' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Radio' }))
     const tx = () => within(document.getElementById('settings-audio')!).getAllByRole('combobox')[1] as HTMLSelectElement
     await waitFor(() => expect(tx().value).toBe(''))
     await turnOnQrzUpload()

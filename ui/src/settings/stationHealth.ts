@@ -46,7 +46,7 @@ export interface Verdict {
 export type PartId = 'station' | 'sound' | 'radio' | 'power' | 'antenna'
 
 export interface Part extends Verdict {
-  /** The part's page: a Settings tab's id. */
+  /** The part's page: a Settings tab's id. The sound stands on Radio's. */
   id: PartId
   /** What is set, as values. */
   facts: string[]
@@ -156,7 +156,7 @@ const silentClaim = (r: StationReads): string =>
   r.radioAt == null ? t('settings.home.waiting') : t('settings.home.notSince', { time: clock(r.radioAt) })
 
 /** The verdict that speaks for a part: a fault, then a thing to look at, else the part's own. */
-function speaks(own: Verdict, others: Verdict[]): Verdict {
+export function speaks(own: Verdict, others: Verdict[]): Verdict {
   const worst = others.reduce((a, b) => (RANK[b.light] > RANK[a.light] ? b : a), own)
   return RANK[worst.light] > RANK.unknown ? worst : own
 }

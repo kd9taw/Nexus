@@ -10,6 +10,7 @@ import { useContext, useLayoutEffect, useRef, useState, type KeyboardEvent } fro
 import { t, type MessageKey } from '../i18n'
 import { tabById, type SettingsTabGroup, type SettingsTabId } from '../settings/registry'
 import { StationHealthContext } from './StationHealth'
+import { speaks } from '../settings/stationHealth'
 
 export interface PageRow {
   id: SettingsTabId
@@ -124,7 +125,9 @@ export function SettingsPageList({ pages, page, onPick, waiting }: Props) {
             <div className="settings-tabrows" role="presentation" hidden={!open}>
               {rows.map((p) => {
                 const name = nameOf(p)
-                const part = health?.parts.find((x) => x.id === p.id)
+                const own = health?.parts.find((x) => x.id === p.id)
+                // Radio holds the radio's sound too, and its light shows a fault of either.
+                const part = own && (p.id === 'radio' ? speaks(own, health!.parts.filter((x) => x.id === 'sound')) : own)
                 const waitsHere = waiting[p.id] ?? 0
                 return (
                   <button

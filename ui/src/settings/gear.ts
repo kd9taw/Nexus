@@ -64,7 +64,7 @@ export function gearLabel(section: string | null): string {
  *  Phone…) is the same word in every language and comes from the registry. */
 const TAB_NAME: Partial<Record<SettingsTabId, () => string>> = {
   station: () => t('settings.tabs.station'),
-  sound: () => t('settings.tabs.sound'),
+  microphone: () => t('settings.tabs.microphone'),
   radio: () => t('settings.tabs.radio'),
   power: () => t('settings.tabs.power'),
   antenna: () => t('settings.tabs.antenna'),

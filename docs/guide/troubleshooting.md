@@ -236,7 +236,7 @@ the *native* panadapter/DAX toggles cannot work through SmartLink or NAT at all.
 
 ### Picking the right devices
 
-In **Settings ▸ Sound ▸ Audio** there are two device pickers, and getting them right fixes
+In **Settings ▸ Radio ▸ Audio** there are two device pickers, and getting them right fixes
 most audio problems:
 
 - **Input (RX)** — the sound card carrying your rig's *received* audio. This is
@@ -252,7 +252,7 @@ or pick the same device by hand. **Refresh** re-scans after you plug something i
 
 Flex users route audio through SmartSDR's **DAX** virtual devices, not a physical
 sound card. Use **⚡ Pair DAX audio** in the wizard (or select the DAX devices
-manually in Settings ▸ Sound ▸ Audio).
+manually in Settings ▸ Radio ▸ Audio).
 
 ### My recording captured the band, not my voice
 
@@ -267,7 +267,7 @@ understanding *why*:
 - **QSO recording** in the Phone cockpit streams the **received** audio to a WAV
   by design — it's meant to capture the contact you're hearing, not your transmit.
 
-**Play receive audio here** (Settings ▸ Sound ▸ Receive audio on this computer): plays the exact
+**Play receive audio here** (Settings ▸ Microphone and headphones ▸ Receive audio on this computer): plays the exact
 audio the decoder hears — for level/RFI diagnosis and listening to the band.
 If you enable it and hear nothing, check the audio-status line: Nexus refuses
 to open the monitor on the rig's TX output device (monitoring into the TX
@@ -287,7 +287,7 @@ If you can hear signals by ear but Nexus decodes nothing, check in order:
    keeps delivering **silence** — no error, a flat waterfall, and every level
    reads zero. Open **System Settings ▸ Privacy & Security ▸ Microphone**, enable
    **Nexus**, and relaunch the app.
-2. **Input device** — Settings ▸ Sound ▸ Audio ▸ Input (RX) must point at the rig's
+2. **Input device** — Settings ▸ Radio ▸ Audio ▸ Input (RX) must point at the rig's
    receive audio. **Refresh** after plugging in.
 3. **Level** — watch the level meter in the top bar. Aim for the green zone. Too
    low and there's nothing to decode; red is clipping and distorts everything.

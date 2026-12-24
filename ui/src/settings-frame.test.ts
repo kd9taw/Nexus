@@ -280,7 +280,7 @@ describe('the cards: balanced columns in the one scroller', () => {
       expect(value(c, 'column-span'), id).toBe('all')
     }
     // Control: an ordinary card keeps to its column.
-    expect(value(chain('lg', SCROLL, CARDS, SLOT, SECTION), 'column-span')).not.toBe('all')
+    expect(value(chain('lg', SCROLL, CARDS, SLOT, el('fieldset', ['settings-section'], { id: 'settings-scope-source' })), 'column-span')).not.toBe('all')
   })
 })
 

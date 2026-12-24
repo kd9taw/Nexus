@@ -93,7 +93,7 @@ afterEach(() => document.documentElement.removeAttribute('data-viewport'))
 Element.prototype.scrollIntoView = Element.prototype.scrollIntoView ?? (() => {})
 
 describe('the status column', () => {
-  it.each(['md', 'lg', 'xl'])('at %s, Setup health is drawn once, in the column from lg, and the receive level once, on Sound', async (tier) => {
+  it.each(['md', 'lg', 'xl'])('at %s, Setup health is drawn once, in the column from lg, and the receive level once, with the sound cards', async (tier) => {
     at(tier)
     await openTab('Radio', 'settings-radios')
     const pane = document.querySelector('.settings-status')
@@ -102,9 +102,6 @@ describe('the status column', () => {
     const health = document.querySelectorAll('.setup-health')
     expect(health).toHaveLength(1)
     expect(!!health[0].closest('.settings-status'), tier).toBe(tier !== 'md')
-    // The receive level is Sound's, in its place among the sound cards.
-    expect(screen.queryByText('RX Level', { exact: false, selector: '.settings-label' })).toBeNull()
-    fireEvent.click(screen.getByRole('tab', { name: 'Sound' }))
     const level = await screen.findAllByText('RX Level', { exact: false, selector: '.settings-label' })
     expect(level).toHaveLength(1)
     expect(level[0].closest('#settings-audio')).not.toBeNull()

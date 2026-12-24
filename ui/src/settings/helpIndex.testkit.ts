@@ -23,7 +23,7 @@ const DRAWN_IN: Record<string, string> = {
   'SettingsLayoutRow.tsx': 'workspace',
   'SettingsLooks.tsx': 'workspace',
   'SettingsMyBands.tsx': 'operator-radio',
-  // Above the Radio page's first section, beside its health read-out.
+  // The setup wizard, drawn in the Radios section or beside the page.
   'SettingsPanel.tsx': 'radios',
   'SharedLogSettings.tsx': 'shared-log',
   'TciServerSettings.tsx': 'tci-share',

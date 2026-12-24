@@ -765,10 +765,15 @@ describe('the Rig & CAT intro and the radio-cards banner name the station-wide c
     ),
   )
 
-  const start = panel.indexOf('<SettingsSection id="rig-control"')
-  const next = /<SettingsSection id="/g
-  next.lastIndex = start + 1
-  const section = panel.slice(start, next.exec(panel)?.index ?? panel.length)
+  /** One section's source, up to the next section. */
+  const sourceOf = (id: string): string => {
+    const start = panel.indexOf(`<SettingsSection id="${id}"`)
+    const next = /<SettingsSection id="/g
+    next.lastIndex = start + 1
+    return panel.slice(start, next.exec(panel)?.index ?? panel.length)
+  }
+  // Rig & CAT and, further down the Radio page, the rest of it with the Advanced group.
+  const section = sourceOf('rig-control') + sourceOf('rig-more')
 
   interface RigCatControl {
     field: string
@@ -818,7 +823,7 @@ describe('the Rig & CAT intro and the radio-cards banner name the station-wide c
 
   it('control: reads the section through its Advanced group, and a list that drops one is reported', () => {
     const advanced = section.indexOf('id="rig-advanced"')
-    expect(advanced, 'the rig-control fieldset contains its Advanced group').toBeGreaterThan(0)
+    expect(advanced, 'the two sections contain the Advanced group').toBeGreaterThan(0)
     expect(controls.some((c) => c.at > advanced), 'a writer is found inside Advanced').toBe(true)
     expect(controls.filter((c) => !c.stationWide).length, 'per-radio writers found').toBeGreaterThan(10)
     const stationWide = controls.filter((c) => c.stationWide)

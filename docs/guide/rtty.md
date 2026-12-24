@@ -47,7 +47,7 @@ slider, **Tune**, and an **ATU** button when your rig reports a tuner — RTTY k
 carrier for the whole over, so most rigs want it run well under their SSB rating. Set it
 the way you would on the radio: key **Tune**, wind RF power back until the ALC barely moves,
 press **Tune** again. Soundcard drive is still **Drive** in
-[Settings ▸ Sound ▸ Audio](settings-reference.md#audio).
+[Settings ▸ Radio ▸ Audio](settings-reference.md#audio).
 
 **The waterfall** is the same instrument the FT cockpit uses, run at the
 live-band cadence: a new row every 50 ms rather than the 120 ms the slot-synchronous

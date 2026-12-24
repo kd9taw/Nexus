@@ -2,7 +2,7 @@
  *
  *   at once   a switch, a list, a slider when it is let go
  *   on leaving a typed box: Enter, or leaving the box
- *   Apply     things that only work together: the radio's connection, the sound devices, the rotator, the
+ *   Apply     things that only work together: the radio's connection and its sound devices, the rotator, the
  *             amplifier, a login, another program's address. They wait, and nothing of them is sent, until
  *             their group's Apply.
  *   Save      the transmit safety values: their own Save, never a scroll, a held key or leaving the page
@@ -18,7 +18,7 @@ import type { SettingsTabId } from './registry'
 
 export type SettingKey = keyof Settings
 export type ApplyGroup =
-  | 'radio' | 'sound' | 'rotator' | 'amplifier'
+  | 'radio' | 'rotator' | 'amplifier'
   | 'lotw' | 'eqsl' | 'qrz' | 'clublog' | 'cloudlog' | 'hamqth'
   | 'programs' | 'js8Api' | 'aprsIs' | 'address' | 'club' | 'osn'
 
@@ -70,13 +70,7 @@ export const APPLY_GROUPS: Record<ApplyGroup, Group> = {
       flexNativeUnbenched: 'settings.rigControl.flexUnbenched.label',
       sdrconnectHost: 'settings.scopeSource.host.label',
       sdrconnectPort: 'settings.scopeSource.port.label',
-    },
-  },
-  sound: {
-    tab: 'sound',
-    title: 'settings.saving.group.sound',
-    reaches: 'radio',
-    keys: {
+      // Its sound, picked and applied with it: on a one-cable interface they are the same cable.
       audioIn: 'settings.audio.input.label',
       audioOut: 'settings.audio.output.label',
       txCardModels: null,
@@ -207,6 +201,9 @@ export const APPLY_GROUPS: Record<ApplyGroup, Group> = {
     keys: { fdHostPort: 'settings.fdClub.hostPort.label', fdScoreboardPort: 'settings.fdBoard.port.label' },
   },
 }
+
+/** The radio's sound: applied on its own, there is nothing to ask the radio. */
+export const SOUND_KEYS: readonly SettingKey[] = ['audioIn', 'audioOut', 'txCardModels', 'txAudioSource']
 
 /** The transmit safety values, each saved by its own Save and no other way. The transmit safety SWITCHES are not
  *  here: a switch has no half-typed value, so it saves at once like any other, and only as its key is let go. The

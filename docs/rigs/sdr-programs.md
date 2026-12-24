@@ -106,7 +106,7 @@ Thetis's.
 
 ### Pick the audio devices in Nexus
 
-1. Open **Settings ▸ Sound ▸ Audio**.
+1. Open **Settings ▸ Radio ▸ Audio**.
 2. Set **Input Device (RX)** to the receive cable.
 3. Set **Output Device (TX)** to the transmit cable.
 4. Watch **Live input spectrum**. With Thetis's audio arriving, band noise

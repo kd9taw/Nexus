@@ -146,7 +146,7 @@ async function openRadio(radio: typeof FTDX10) {
   // The active radio's fields are the flat ones the form reads, as a load of this station gives them.
   api.get('getSettings').mockImplementation(() => Promise.resolve({ ...(settingsWith([radio]) as object), ...radio }))
   renderPanel()
-  fireEvent.click(await screen.findByRole('tab', { name: 'Sound' }))
+  fireEvent.click(await screen.findByRole('tab', { name: 'Radio' }))
   await screen.findByText(t('settings.audio.input.label'))
 }
 
@@ -169,12 +169,11 @@ describe('#582 Audio says when audio comes over TCI', () => {
     expect(link, 'a way to the switch').toBeTruthy()
     expect(link!.textContent).toContain('Audio over TCI')
     // The link goes to Rig control, the section that holds the Audio over TCI switch.
-    expect(document.getElementById('settings-rig-control'), 'precondition: Rig control is on another page').toBeNull()
     const scroll = vi.mocked(Element.prototype.scrollIntoView)
     scroll.mockClear()
     fireEvent.click(link!)
-    await waitFor(() => expect(document.getElementById('settings-rig-control')).toBeTruthy())
     const rigControl = document.getElementById('settings-rig-control')
+    expect(rigControl, 'Rig control is on the same page').toBeTruthy()
     await waitFor(() => expect(scroll.mock.contexts, 'the link scrolls to Rig control').toContain(rigControl))
     expect(rigControl!.hasAttribute('data-folded'), 'Rig control is open').toBe(false)
     expect(
@@ -183,8 +182,6 @@ describe('#582 Audio says when audio comes over TCI', () => {
       ),
       'the Audio over TCI switch is in the section the link opens',
     ).toBe(true)
-    fireEvent.click(screen.getByRole('tab', { name: 'Sound' }))
-    await screen.findByText(t('settings.audio.input.label'))
     for (const field of pickers()) {
       expect(field.hasAttribute('data-not-in-use'), 'marked not in use').toBe(true)
       expect(field.textContent).toContain(NOT_IN_USE())

@@ -17052,6 +17052,13 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
 [data-viewport='lg'] .settings-frame[data-status] .settings-cards {
   columns: 360px 3;
 }
+/* Radio reads down the page, not across it: the list of radios, then the picked radio's connection and right under it its
+   sound, each as wide as the page. What is left flows in the columns below them. */
+.settings-slot > .settings-section[id='settings-radios'],
+.settings-slot > .settings-section[id='settings-rig-control'],
+.settings-slot > .settings-section[id='settings-audio'] {
+  column-span: all;
+}
 /* A section's place on its page (SettingsSection.tsx): no box of its own, so the section flows in the
    columns as if it stood in them. */
 .settings-slot {
@@ -18276,10 +18283,21 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   color: var(--accent);
 }
 
-/* Dual-radio roster (Settings ▸ Rig) */
+/* Whose settings a card holds, beside its heading. */
+.settings-whose {
+  margin-left: var(--space-2);
+  color: var(--text-dim);
+  text-transform: none;
+  letter-spacing: normal;
+}
+.settings-whose[data-in-use='false'] {
+  color: var(--alert-warning);
+}
+
+/* Dual-radio roster (Settings ▸ Rig): side by side where two fit. */
 .radios-manager {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 26em), 1fr));
   gap: var(--space-3);
 }
 .radio-card {
@@ -18707,6 +18725,9 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   gap: var(--space-2) var(--space-3);
 }
 .settings-settled-values {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
   flex: 1 1 14em;
   min-width: 0;
   overflow-wrap: anywhere;
@@ -34355,7 +34376,11 @@ tr.sel .aprs-sym {
   border-radius: var(--radius-sm);
   padding: 1px var(--space-1);
 }
+.settings-section > .setup-health {
+  margin-top: var(--space-3);
+}
 .radio-editing-note {
+  margin-bottom: var(--space-3);
   border-left: 3px solid var(--accent, var(--raw-4f8cff));
 }
 

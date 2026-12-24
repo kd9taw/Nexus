@@ -284,20 +284,18 @@ describe('⛔ nothing half-set reaches the radio or a sound device', () => {
     expect(screen.queryByText(/Nothing has been sent to the radio/)).toBeNull()
   })
 
-  it('a sound device waits for its own Apply, and the radio’s Apply leaves it waiting', async () => {
+  it('a sound device waits with the radio’s connection, and one Apply sends both', async () => {
     openOn({}, 'audio')
     fireEvent.change(await screen.findByLabelText(/^Output Device/, { selector: 'select' }), { target: { value: 'other-out' } })
-    await openTab('radio')
-    fireEvent.click(await screen.findByRole('button', { name: 'Change: Radio connection' }))
     fireEvent.change(field(/^Serial Port/), { target: { value: 'COM7' } })
     fireEvent.blur(field(/^Serial Port/))
     await rest()
+    expect(saves()).toHaveLength(0)
+    expect([station.serialPort, station.audioOut]).toEqual(['COM3', 'out-0'])
     fireEvent.click(screen.getByRole('button', { name: 'Apply and test' }))
     await rest()
-    expect([station.serialPort, station.audioOut]).toEqual(['COM7', 'out-0'])
-    fireEvent.click(screen.getByRole('button', { name: 'Apply' }))
-    await rest()
-    expect(station.audioOut).toBe('other-out')
+    expect(saves()).toHaveLength(1)
+    expect([station.serialPort, station.audioOut]).toEqual(['COM7', 'other-out'])
   })
 
   it('the answer to another save leaves a waiting change waiting', async () => {
@@ -341,7 +339,7 @@ describe('⛔ nothing half-set reaches the radio or a sound device', () => {
   it('the settled line says what is in use until the Apply', async () => {
     openOn({}, 'rig-control')
     // A link to the section opens the group.
-    await screen.findByRole('button', { name: 'Done: Radio connection' })
+    await screen.findByRole('button', { name: 'Done: Radio and its sound' })
     const line = () => document.querySelector('.settings-settled[data-group="radio"]')!.textContent
     const port = field(/^Serial Port/)
     fireEvent.change(port, { target: { value: 'COM7' } })
