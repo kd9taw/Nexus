@@ -1,9 +1,15 @@
-/** WHAT WAITED AND NEVER WENT OUT. The names (never the values: some are logins) of the changes that are typed in
- *  Settings and not sent, kept on this computer while they wait. Nexus closed or crashed with some of them: the next
- *  start says which, once. Nothing is ever sent from here. */
+/** WHAT WAS TYPED AND NEVER SAVED. The names (never the values: some are logins) of the changes that are typed in
+ *  Settings and that the station does not have, kept on this computer for as long as that is so. Nexus closed, restarted
+ *  or crashed with some of them: the next start says which, once. Nothing is ever sent from here. */
 const KEY = 'nexus.settings.waiting'
 
-export function noteWaiting(names: readonly string[]): void {
+/** Whose names: the page's own, or those of an editor on it that has its own Save. */
+const noted = new Map<string, readonly string[]>()
+
+export function noteWaiting(mine: readonly string[], who = 'page'): void {
+  if (mine.length > 0) noted.set(who, mine)
+  else noted.delete(who)
+  const names = [...new Set([...noted.values()].flat())]
   try {
     if (names.length === 0) localStorage.removeItem(KEY)
     else localStorage.setItem(KEY, JSON.stringify(names))
@@ -12,7 +18,7 @@ export function noteWaiting(names: readonly string[]): void {
   }
 }
 
-/** The names left by a Nexus that closed with changes waiting, and forget them. */
+/** The names left by a Nexus that closed with changes not saved, and forget them. */
 export function takeLeftWaiting(): string[] {
   try {
     const raw = localStorage.getItem(KEY)

@@ -32,9 +32,12 @@ what is still waiting. A few settings say "takes effect on restart".
 back. **Discard** puts the old ones back. The radio's sound devices open and are applied
 with its connection. The rotator works the same way, with **Apply**.
 
-If you leave Settings, or close Nexus, while something is still waiting, it is not
-sent, and Nexus names what it was. The same for a value Nexus could not take, such as
-a number outside its limits: the old value stays, and Nexus says so.
+If you leave Settings while something is still waiting, it is not sent, and Nexus names
+what it was. The same for a value Nexus could not take, such as a number outside its
+limits, and for a password typed without pressing **Set**: the old value stays, and Nexus
+says so. It says so too when another radio, another station profile, a restored backup or
+a reset takes the boxes. If Nexus itself closes, restarts for an update or crashes, the
+next start names what had not been saved.
 
 **Undo** puts back what stood just before your change, on the radio it belongs to. If the
 same setting was changed in another window or over Nexus Remote since, Undo changes

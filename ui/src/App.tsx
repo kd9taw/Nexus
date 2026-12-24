@@ -3399,10 +3399,10 @@ function App() {
     window.addEventListener(CONTEST_SETUP_SAVED_EVENT, handleSettingsSaved)
     return () => window.removeEventListener(CONTEST_SETUP_SAVED_EVENT, handleSettingsSaved)
   }, [handleSettingsSaved])
-  // Nexus closed with changes in Settings still waiting for Apply or their own Save: none was sent, and it is said once.
+  // Nexus closed with something typed in Settings that it had not saved: said once.
   useEffect(() => {
     const names = takeLeftWaiting()
-    if (names.length > 0) pushToast(t('settings.saving.notSent', { names: names.join(', ') }), 'info', 12000)
+    if (names.length > 0) pushToast(t('settings.saving.leftUnsaved', { names: names.join(', ') }), 'info', 12000)
   }, [])
   // The operator's own contests, read once, so every contest name on screen is the one they gave it.
   useEffect(() => {

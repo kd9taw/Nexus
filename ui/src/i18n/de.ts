@@ -483,6 +483,7 @@ export const DE: PartialCatalog = {
   'settings.saving.doneFor': "Fertig: {{name}}",
   'settings.saving.notSent': "Nicht gesendet, weil es noch wartete: {{names}}. Nexus behält die alten Werte.",
   'settings.saving.notTaken': "Nicht gespeichert, weil Nexus es nicht angenommen hat: {{names}}. Der alte Wert bleibt.",
+  'settings.saving.leftUnsaved': "Nexus wurde beendet, bevor dies gespeichert war: {{names}}. Bitte in den Einstellungen nachsehen.",
   'settings.saving.notUndone': "Nicht rückgängig gemacht: {{name}} wurde inzwischen an anderer Stelle geändert. Es bleibt, wie es dort eingestellt wurde.",
   'settings.saving.notUndoneRadio': "Nicht rückgängig gemacht: {{name}} gehört zu einem Funkgerät, das nicht mehr auf dieser Seite steht.",
   'settings.help.about': 'Dazu mehr',

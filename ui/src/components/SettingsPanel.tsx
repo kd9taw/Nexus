@@ -1,6 +1,6 @@
 import { SettingsPageContext, SettingsPageHead, SettingsSection, SettingsSlots } from './SettingsSection'
 import { localizeRefusal } from '../radioRefusal'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { isStreamInput } from '../remote-native/stream-input'
 import { useStreamWatched } from '../remote-native/stream-watched'
 import { JS8_UNJOINABLE_GROUPS } from '../js8Vocab'
@@ -774,6 +774,8 @@ function splitRadioFields(changes: Partial<Settings>): { radio: Partial<RadioPro
 }
 
 /** The settings a "My station" profile holds. */
+/** What an Undo's own save ends with where the station has been given another value since the Undo was asked. */
+const SET_ELSEWHERE = 'set elsewhere since'
 const STATION_FIELDS: readonly string[] = ['mycall', 'mygrid', 'opState', 'stationPowerW']
 /** These settings as the station `s` holds them, a radio's own from that radio (nothing where it is gone). */
 function heldBy(s: Settings, keys: readonly string[], radio: number | null): Record<string, unknown> {
@@ -886,13 +888,7 @@ export function SettingsPanel({
       // values, so a restore looks like it did nothing — and the stale form is still live, so the
       // next Save writes the old values straight back over the restored ones.
       const fresh = await getSettings()
-      setForm(withValidLowTone(fresh))
-      setEditingRadioId(fresh.activeRadio)
-      dirtyRef.current = false
-      savedRef.current = fresh
-      driveLeftRef.current = null
-      setOsnHeardChoice(null)
-      setOsnFiguresChoice(null)
+      loadPage(fresh)
       onSaved?.()
       pushToast(t('settings.backup.restore.done'), 'success')
       // ⛔ A restore keeps the licence class and the transmit safety as this station has them
@@ -928,13 +924,7 @@ export function SettingsPanel({
     )
     if (snap) {
       const fresh = await getSettings()
-      setForm(withValidLowTone(fresh))
-      setEditingRadioId(fresh.activeRadio)
-      dirtyRef.current = false
-      savedRef.current = fresh
-      driveLeftRef.current = null
-      setOsnHeardChoice(null)
-      setOsnFiguresChoice(null)
+      loadPage(fresh)
       onSaved?.()
       pushToast(t('settings.backup.reset.done'), 'success')
     }
@@ -993,6 +983,8 @@ export function SettingsPanel({
   const [form, setForm] = useState<Settings | null>(null)
   // The form this instant: `setForm`'s value before it is drawn, for a save that follows another at once.
   const formRef = useRef<Settings | null>(null)
+  // What the operator gave up when asked, as it was typed then (`agree`).
+  const agreedRef = useRef(new Map<string, string>())
   formRef.current = form
   // The operator's own answer on the network's decodes switch in this form, or null before one. It lives as long
   // as the form does: the network's section is drawn only while the App tab shows, and an answer it kept itself
@@ -1470,7 +1462,7 @@ export function SettingsPanel({
           secretsSavedAtStation: s.secretsSavedAtStation,
           stationOnlySettings: s.stationOnlySettings,
         }
-        setForm((prev) => (prev ? { ...prev, ...keys } : prev))
+        takePage(keys)
         if (savedRef.current) savedRef.current = { ...savedRef.current, ...keys }
       })
       .catch(() => {})
@@ -1740,6 +1732,7 @@ export function SettingsPanel({
   const icomLanRadioId = editingRadioId ?? form?.activeRadio
   const onIcomLan = form?.rigConn === 'icomlan'
   useEffect(() => {
+    if (icomLanPw) sayNotSent([t('settings.rigControl.icomLan.password.label')])
     setIcomLanPw('')
     if (!onIcomLan || icomLanRadioId == null) {
       setIcomLanPwSaved(null)
@@ -1807,7 +1800,6 @@ export function SettingsPanel({
     void refreshStationFields()
   }, [activeStationProfile])
   const lastActiveRef = useRef<number | undefined>(undefined)
-  const lastEditedRef = useRef<number | undefined>(undefined)
   useEffect(() => {
     if (activeRadioId == null) return
     if (lastActiveRef.current === undefined) {
@@ -1818,17 +1810,7 @@ export function SettingsPanel({
     lastActiveRef.current = activeRadioId
     void saving
       .settled(getSettings)
-      .then((s) => {
-        // The new radio's settings take the page: what waited for the old one's Apply was never sent.
-        if (lastEditedRef.current !== activeRadioId) sayNotSent()
-        setForm(withValidLowTone(s))
-        dirtyRef.current = false
-      savedRef.current = s
-        driveLeftRef.current = null
-        setOsnHeardChoice(null)
-        setOsnFiguresChoice(null)
-        setEditingRadioId(activeRadioId) // form now mirrors the (new) active radio
-      })
+      .then((s) => loadPage(s, activeRadioId)) // form now mirrors the (new) active radio
       .catch(() => {})
   }, [activeRadioId])
   // Undo puts a value back in the radio on the page: with another radio there, by Edit or by a switch, one of a radio's
@@ -2025,6 +2007,9 @@ export function SettingsPanel({
   const savedRef = useRef<Settings | null>(null)
   /** The station's settings as the save under way found them, and what that save replaced (Undo). */
   const liveRef = useRef<Settings | null>(null)
+  // An Undo on its way to the station, asked once more by the very read its write is made from. True: it may be written.
+  const undoingRef = useRef<{ keys: string[]; stands: (now: Record<string, unknown>, live?: Settings) => boolean } | null>(null)
+  const undoRefusedRef = useRef(async () => {})
   const stoodRef = useRef<Pick<Saved, 'undo' | 'radio'> | null>(null)
   // ⭐ THE EVENT CARD'S OWN STATE, none of it stored. `contestView`: "Contest" was chosen on the Event
   // switch while a Field Day is still the pick, so the card asks for a contest and the pick stays
@@ -2267,7 +2252,7 @@ export function SettingsPanel({
   const showRadio = (r: Partial<RadioProfilePatch>) => {
     // One of its own that the radio does not state is cleared, never left as the radio shown before had it.
     const fields = { ...radioPatch(r), ...Object.fromEntries(OWN_FIELDS.map((k) => [k, r[k]])) }
-    setForm((prev) => (prev ? { ...prev, ...fields } : prev))
+    takePage(fields)
     if (savedRef.current) savedRef.current = { ...savedRef.current, ...fields }
     driveLeftRef.current = null
   }
@@ -2328,14 +2313,14 @@ export function SettingsPanel({
     ) {
       return
     }
+    agree()
     // Adding does not switch the station onto the new radio -- see Engine::add_radio. Select it
     // for EDITING instead, so the operator lands on the profile they just made and can configure
     // it, while the rig they are actually operating keeps running.
     void withErrorToast(() => addRadio(), t('settings.radios.add.failed')).then(async (s) => {
-      if (!s) return
+      if (!s) return agreedRef.current.clear()
       reloadRadios()
       const fresh = await saving.settled(getSettings)
-      sayRadioLost()
       const added = fresh.radios?.[fresh.radios.length - 1]
       if (!added) return
       // …with ITS config in the form, as Edit loads one. Selected without it, the form still held
@@ -2368,6 +2353,8 @@ export function SettingsPanel({
       // port, baud and sound card, the form's next Save folded them into the operating radio.
       if (editingRadioId === id) {
         const fresh = await saving.settled(getSettings)
+        // What waited was the removed radio's, and went with it.
+        agree(RADIO_FIELDS)
         const operating = fresh.radios?.find((p) => p.id === (activeRadioId ?? fresh.activeRadio))
         if (operating) showRadio(operating)
         dirtyRef.current = false
@@ -2503,7 +2490,7 @@ export function SettingsPanel({
   // The station's call, grid, state and power, its profiles and the one it is on, read again from
   // the backend into the form and its saved copy. Resolves whether it read them.
   async function refreshStationFields(): Promise<boolean> {
-    const fresh = await getSettings().catch(() => null)
+    const fresh = await saving.quiet(getSettings).catch(() => null)
     if (!fresh) return false
     const station: Partial<Settings> = {
       mycall: fresh.mycall,
@@ -2513,7 +2500,7 @@ export function SettingsPanel({
       stationProfiles: fresh.stationProfiles,
       activeStationProfile: fresh.activeStationProfile,
     }
-    setForm((prev) => (prev ? { ...prev, ...station } : prev))
+    takePage(station)
     if (savedRef.current) savedRef.current = { ...savedRef.current, ...station }
     return true
   }
@@ -2574,7 +2561,7 @@ export function SettingsPanel({
     }
     const r = form?.radios?.find((p) => p.id === id)
     if (!r) return
-    sayRadioLost()
+    agree()
     showRadio(r)
     setEditingRadioId(id)
     setGroupOpen('radio', true)
@@ -2596,19 +2583,10 @@ export function SettingsPanel({
     ) {
       return
     }
+    agree()
     void withErrorToast(() => setActiveRadio(id), t('settings.radios.switch.failed')).then((s) => {
-      if (!s) return
-      lastEditedRef.current = id // asked above: the switch below need not say it again
-      void saving.settled(getSettings).then((full) => {
-        sayRefused()
-        setForm(full)
-        dirtyRef.current = false
-      savedRef.current = full
-        driveLeftRef.current = null
-        setOsnHeardChoice(null)
-        setOsnFiguresChoice(null)
-        setEditingRadioId(id)
-      })
+      if (!s) return agreedRef.current.clear()
+      void saving.settled(getSettings).then((full) => loadPage(full, id))
       onSaved?.()
     })
   }
@@ -2805,6 +2783,8 @@ export function SettingsPanel({
     changes: Partial<Settings> = stationWideChanges(payload),
   ) => {
     const saved = await patchSettings((live) => {
+      const undoing = undoingRef.current
+      if (undoing?.keys.some((k) => k in changes) && !undoing.stands(live as unknown as Record<string, unknown>, live)) throw SET_ELSEWHERE
       liveRef.current = live
       const whole: Partial<Settings> = {
         ...payload,
@@ -2894,6 +2874,8 @@ export function SettingsPanel({
         await saveForm({ ...withActiveRadioConfig(next), mycall }, forced, rest)
       }
       await patchRadio(editingRadioId, (stored) => {
+        const undoing = undoingRef.current
+        if (undoing?.keys.some((k) => k in radio) && !undoing.stands(stored as unknown as Record<string, unknown>)) throw SET_ELSEWHERE
         own = Object.fromEntries(Object.keys(radio).map((k) => [k, (stored as unknown as Record<string, unknown>)[k]]))
         return { ...radioPatch({ ...stored, ...radio }), ...ownFields(radio) }
       })
@@ -3031,12 +3013,15 @@ export function SettingsPanel({
       // Probe on behalf of the radio being CONFIGURED, not the one being operated — its Hamlib
       // model is what seeds a bridge-chip port, and an Icom answers only at its own CI-V address.
       const r = await probeCatPorts(editingRadioId ?? f.activeRadio)
-      if (r.found) {
+      // Another radio took the page while the ports were asked: what was found is not that one's.
+      const moved = pickedRef.current !== (editingRadioId ?? f.activeRadio)
+      if (r.found && !moved) {
         // Apply port + baud (confirmed working). Only trust the MODEL when it wasn't a guess — a
         // seeded common-rig probe can be answered by a same-family sibling (FT-991A on the FTDX10
         // probe), so keep the operator's Rig Model rather than persisting a wrong one.
+        // Over the page as it stands: something may have been typed in it since.
         const next = {
-          ...f,
+          ...(formRef.current ?? f),
           serialPort: r.portName,
           baud: r.baud,
           pttMethod: 'cat',
@@ -3083,22 +3068,15 @@ export function SettingsPanel({
     const p = profiles.find((x) => x.name === selectedProfile)
     if (!p) return
     await saving.settle()
-    sayNotSent()
     // MERGE onto the current settings (see profiles.mergeProfile): identity,
     // license class, the radio roster and sync cursors never import, and a key
     // the profile predates keeps its current value — the raw replay this
     // replaces silently removed the per-mode power ceilings from any profile
     // saved before those fields existed.
     const merged = mergeProfile(await getSettings(), p.settings)
-    setForm(merged)
-    setOsnHeardChoice(null)
-    setOsnFiguresChoice(null)
     // A profile is a whole-station config, so the form no longer describes whichever radio was
     // being edited — drop back to the active radio (the MACHINE's, never the profile's).
-    setEditingRadioId(merged.activeRadio)
-    driveLeftRef.current = null
-    dirtyRef.current = false
-    savedRef.current = merged
+    loadPage(merged)
     await setSettings(merged)
     onSaved?.()
     pushToast(t('settings.profiles.loaded', { name: p.name }), 'success')
@@ -3330,21 +3308,77 @@ export function SettingsPanel({
   const waitingKeys = (): string[] => saving.changed().filter(waits)
   const waitingIn = (group: ApplyGroup): string[] => waitingKeys().filter((k) => groupOf(k) === group)
   const nameWaiting = (key: string) => waitingName(key, saving.shownOf(key))
-  // Something waited and is gone unsent (Settings left, the radio switched elsewhere, a profile loaded): say so.
-  const sayNotSent = () => {
-    const names = [...new Set(waitingKeys().map(nameWaiting))]
+  // The names of these settings. One that only moves with another (a radio's model name) has none of its own, and is
+  // named only where nothing else is.
+  const namesOf = (keys: string[]): string[] => {
+    const named = keys.filter((k) => nameWaiting(k) !== k)
+    return [...new Set((named.length > 0 ? named : keys).map(nameWaiting))]
+  }
+  // Typed on the page and not at the station. The radio in use has its Drive and RX gain as the slider moves.
+  const unsentKeys = () => saving.unsent().filter((k) => editingOtherRadio || !LIVE.includes(k as keyof Settings))
+  // A password or key typed beside its Set button and not Set, by its box's name.
+  const typedSecrets = () =>
+    [
+      [lotwPw, t('settings.confirmations.lotw.password.label')],
+      [eqslPw, t('settings.confirmations.eqsl.password.label')],
+      [qrzPw, t('settings.confirmations.qrz.password.label')],
+      [qrzKey, t('settings.confirmations.qrz.apiKey.label')],
+      [hamqthPw, t('settings.confirmations.hamqth.password.label')],
+      [clublogPw, t('settings.confirmations.clublog.password.label')],
+      [hrdlogCode, t('settings.confirmations.hrdlog.code.label')],
+      [wrlKey, `World Radio League ${t('settings.confirmations.wrl.key.label')}`],
+      [rbToken, t('settings.confirmations.repeaterbook.token.label')],
+      [cloudlogKey, `Cloudlog / Wavelog ${t('settings.confirmations.cloudlog.apiKey.label')}`],
+      [icomLanPw, t('settings.rigControl.icomLan.password.label')],
+    ].flatMap(([typed, name]) => (typed.trim() ? [name] : []))
+  const sayNotSent = (names: string[]) => {
     if (names.length > 0) pushToast(t('settings.saving.notSent', { names: names.join(', ') }), 'info', 12000)
-    sayRefused()
-    noteWaiting([])
+  }
+  // ⛔ EVERY WAY A TYPED VALUE LEAVES THE PAGE UNSAVED comes here, and is named: something else takes its box
+  // (`takePage`), or Settings closes. A Nexus that closes runs nothing: the note below holds the names for its next start.
+  const sayLost = (keys: string[], secrets: string[] = []) => {
+    const refused = saving.refused().filter((k) => keys.includes(k))
+    sayNotSent([...namesOf(keys.filter((k) => !refused.includes(k))), ...secrets])
+    sayRefused(refused)
+  }
+  // The station's own values take these boxes (all of them with `whole`): another radio, another profile, a backup.
+  const takePage = (next: Partial<Settings>, whole = false) => {
+    const now = formRef.current as unknown as Record<string, unknown> | null
+    const then = next as Record<string, unknown>
+    const json = JSON.stringify
+    if (now) {
+      sayLost(
+        unsentKeys().filter(
+          (k) => (whole || k in then) && (json(now[k]) !== json(then[k]) || (RADIO_FIELDS as string[]).includes(k)) && agreedRef.current.get(k) !== json(now[k]),
+        ),
+      )
+    }
+    agreedRef.current.clear()
+    const page = (prev: Settings | null) => (whole ? (next as Settings) : prev && { ...prev, ...next })
+    formRef.current = page(formRef.current)
+    setForm(page)
+  }
+  // The whole page as the station has it now, for the radio in use or for `radio`.
+  const loadPage = (fresh: Settings, radio = fresh.activeRadio) => {
+    takePage(withValidLowTone(fresh), true)
+    dirtyRef.current = false
+    savedRef.current = fresh
+    driveLeftRef.current = null
+    setOsnHeardChoice(null)
+    setOsnFiguresChoice(null)
+    setEditingRadioId(radio)
+  }
+  // The operator was asked and gave up what waits now: it is not named again as it goes, and nothing typed later is meant.
+  const agree = (keys: readonly string[] = waitingKeys()) => {
+    const now = formRef.current as unknown as Record<string, unknown> | null
+    agreedRef.current = new Map(keys.map((k) => [k, JSON.stringify(now?.[k])]))
   }
   // The same of a value Nexus or the station did not take, still as typed on the page: with the reason it was given.
   const sayRefused = (keys: string[] = saving.refused()) => {
-    const names = [...new Set(keys.map(nameWaiting))]
+    const names = namesOf(keys)
     if (names.length === 0) return
     pushToast(`${t('settings.saving.notTaken', { names: names.join(', ') })} ${errorRef.current}`.trim(), 'error', 12000)
   }
-  // Another radio takes the page: only the refused values of the one that leaves it are gone.
-  const sayRadioLost = () => sayRefused(saving.refused().filter((k) => (RADIO_FIELDS as string[]).includes(k)))
 
   // One group's Apply, or a transmit safety value's Save: these settings, once nothing else is being saved.
   const applyKeys = async (keys: string[]): Promise<SaveAnswer> => saving.alone(() => saveOnly(keys)).catch(() => 'held' as const)
@@ -3371,24 +3405,30 @@ export function SettingsPanel({
     const { undo, radio: owner, name } = last
     saving.clearLast()
     const wrote = undo.wrote as Record<string, unknown>
+    const keys = Object.keys(wrote)
+    const what = name || nameWaiting(keys[0])
+    const stands = (now: Record<string, unknown>, live?: Settings) =>
+      keys.every((k) => JSON.stringify(now[k]) === JSON.stringify(wrote[k])) &&
+      (live === undefined || undo.profile === undefined || undo.profile === live.activeStationProfile)
+    undoRefusedRef.current = async () => {
+      pushToast(t('settings.saving.notUndone', { name: what }), 'info', 12000)
+      adoptSaved(heldBy(await getSettings(), keys, owner) as Partial<Settings>)
+    }
     await saving
       .alone(async () => {
         const live = await getSettings()
-        const now = heldBy(live, Object.keys(wrote), owner)
         const here = owner === null || (owner === pickedRef.current && live.activeRadio === formRef.current?.activeRadio)
-        const stands =
-          Object.keys(wrote).every((k) => JSON.stringify(now[k]) === JSON.stringify(wrote[k])) &&
-          (undo.profile === undefined || undo.profile === live.activeStationProfile)
-        if (here && stands) {
+        if (!here) {
+          pushToast(t('settings.saving.notUndoneRadio', { name: what }), 'info', 12000)
+        } else if (!stands(heldBy(live, keys, owner), live)) {
+          await undoRefusedRef.current()
+        } else {
           markDirty()
+          undoingRef.current = { keys, stands }
           // At once: what waits for this to end (another radio picked) saves it first.
           if (formRef.current) formRef.current = { ...formRef.current, ...undo.back }
           setForm((prev) => (prev ? { ...prev, ...undo.back } : prev))
-          return
         }
-        const what = name || nameWaiting(Object.keys(wrote)[0])
-        pushToast(here ? t('settings.saving.notUndone', { name: what }) : t('settings.saving.notUndoneRadio', { name: what }), 'info', 12000)
-        if (here) adoptSaved(now as Partial<Settings>)
       })
       .catch(() => setError(t('settings.save.failed')))
   }
@@ -3432,11 +3472,17 @@ export function SettingsPanel({
       onSaved?.()
     } catch (err) {
       setStatus('idle')
+      if (err === SET_ELSEWHERE) {
+        await undoRefusedRef.current()
+        throw err
+      }
       // Surface the backend's actual message (Tauri rejects with the Err string) — e.g. the
       // dual-radio port-collision rejection tells the operator exactly which ports clash.
       const msg = typeof err === 'string' ? err : err instanceof Error ? err.message : ''
       setError(msg || t('settings.save.failed'))
       throw msg || t('settings.save.failed')
+    } finally {
+      undoingRef.current = null
     }
   }
 
@@ -3460,26 +3506,37 @@ export function SettingsPanel({
     if (/^rig-(?!sharing|more)/.test(at) || at === 'audio' || /^settings\.(rigControl|audio)/.test(at)) setGroupOpen('radio', true)
     else if (at === 'rotator' || at.startsWith('settings.rotator')) setGroupOpen('rotator', true)
   }, [openTarget, resolvedTarget, helpTarget])
-  // The names of what waits, kept while it waits, so a Nexus that closes or crashes can say what never went out.
-  const waitingNames = form ? [...new Set(waitingKeys().map(nameWaiting))].join('\n') : ''
+  // The names of what is typed and not saved, kept while that is so, for a Nexus that closes, restarts or crashes.
+  // After each draw: a change's own name is read off the page it is drawn on.
+  const noteId = useId()
   const noted = useRef('')
   useEffect(() => {
-    if (noted.current === waitingNames) return
-    noted.current = waitingNames
-    noteWaiting(waitingNames ? waitingNames.split('\n') : [])
-  }, [waitingNames])
-  const sayNotSentRef = useRef(sayNotSent)
-  sayNotSentRef.current = sayNotSent
+    const names = form ? [...new Set([...namesOf(unsentKeys()), ...typedSecrets()])] : []
+    if (noted.current === names.join('\n')) return
+    noted.current = names.join('\n')
+    noteWaiting(names, noteId)
+  })
+  const leaveRef = useRef(() => {})
+  leaveRef.current = () => {
+    const open = unsentKeys()
+    const kept = [...waitingKeys(), ...saving.refused()]
+    sayLost(open.filter((k) => kept.includes(k)), typedSecrets())
+    // A box still open is being saved now (`useSaving`): in the note until the station has answered.
+    noteWaiting(namesOf(open.filter((k) => !kept.includes(k))), noteId)
+  }
   const sayRefusedRef = useRef(sayRefused)
   sayRefusedRef.current = sayRefused
   const savingRef = useRef(saving)
   savingRef.current = saving
   useEffect(() => () => {
     // Settings closed with something waiting or refused: it is not sent, and that is said. A box still open is being
-    // saved now (`useSaving`): what comes back refused is said when it does.
+    // saved now: what comes back refused is said when it does.
     const said = savingRef.current.refused()
-    sayNotSentRef.current()
-    void savingRef.current.settle().then(() => sayRefusedRef.current(savingRef.current.refused().filter((k) => !said.includes(k))))
+    leaveRef.current()
+    void savingRef.current.settle().then(() => {
+      sayRefusedRef.current(savingRef.current.refused().filter((k) => !said.includes(k)))
+      noteWaiting([], noteId)
+    })
   }, [])
   // ⛔ A wheel over a number box or a list that has the keyboard changes it in some browsers: here it scrolls the page.
   const wheelGuard = useCallback((el: HTMLFormElement | null) => {

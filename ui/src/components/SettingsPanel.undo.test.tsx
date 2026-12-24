@@ -364,6 +364,39 @@ describe('an Undo puts back what stood just before', () => {
     expect(undo()).toBeNull()
   })
 
+  it.each([
+    ['of the station', 0],
+    ['of a radio that is picked and not in use', 1],
+  ])('set elsewhere between the question and the write, a value %s: nothing written, and said', async (_, picked) => {
+    openOn({ cwPitchHz: 650, radios: [FTDX10, { ...IC7300, ratedWatts: 5, ratedWattsTyped: true }] } as never)
+    if (picked) await editIc()
+    await openTab(picked ? 'power' : 'cw')
+    const el = picked ? watts() : pitch()
+    type(el, picked ? '7' : '600')
+    fireEvent.blur(el)
+    await rest()
+    const elsewhere = () => {
+      station = picked
+        ? { ...station, radios: [radioOf(0), { ...radioOf(1), ratedWatts: 9 }] }
+        : { ...station, cwPitchHz: 710 }
+    }
+    // The first read asks; the second is the one the write is made from.
+    const read = api.get('getSettings').getMockImplementation() as () => Promise<unknown>
+    let n = 0
+    api.get('getSettings').mockImplementation(async () => {
+      if (++n === 2) elsewhere()
+      return read()
+    })
+    vi.mocked(pushToast).mockClear()
+    fireEvent.click(undo()!)
+    await rest()
+    expect(picked ? radioOf(1).ratedWatts : station.cwPitchHz).toBe(picked ? 9 : 710)
+    expect((picked ? watts() : pitch()).value).toBe(picked ? '9' : '710')
+    expect(toasts()).toMatch(/Not undone/)
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
+    expect(undo()).toBeNull()
+  })
+
   it('and never one "My station" profile\'s value on another', async () => {
     const home = { id: 'home', name: 'Home', callsign: 'KD9TAW', grid: 'EN52' }
     openOn({ opState: 'WI', activeStationProfile: 'home', stationProfiles: [home, { ...home, id: 'cabin', name: 'Cabin' }] } as never)

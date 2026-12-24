@@ -498,6 +498,7 @@ export const FR: PartialCatalog = {
   'settings.saving.doneFor': "Terminé : {{name}}",
   'settings.saving.notSent': "Non envoyé, car encore en attente : {{names}}. Nexus garde les anciennes valeurs.",
   'settings.saving.notTaken': "Non enregistré, car Nexus ne l’a pas accepté : {{names}}. L’ancienne valeur reste.",
+  'settings.saving.leftUnsaved': "Nexus s’est fermé avant d’avoir enregistré : {{names}}. Vérifiez dans les Réglages.",
   'settings.saving.notUndone': "Non annulé : {{name}} a été modifié ailleurs entre-temps. Il reste tel qu’il y a été réglé.",
   'settings.saving.notUndoneRadio': "Non annulé : {{name}} appartient à une radio qui n’est plus sur cette page.",
   'settings.help.about': 'En savoir plus',

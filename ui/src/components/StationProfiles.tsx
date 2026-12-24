@@ -18,6 +18,7 @@ import {
   stationProfileQrzKeyStored,
 } from '../api'
 import { ANTENNA_KINDS } from '../settings/antenna'
+import { sayDraftLost, useDraft } from '../settings/useDraft'
 import { withErrorToast } from '../toast'
 import { stationProfileName } from './stationProfileName'
 
@@ -126,6 +127,7 @@ function AntennaKind({ antenna, kind, onChange }: { antenna: string; kind: strin
  *  profile's contacts go up with the key in Settings ▸ Services. */
 function ProfileQrzKey({ id }: { id: string }) {
   const [key, setKey] = useState('')
+  useDraft(key.trim() ? t('settings.stationProfiles.qrzKey') : '')
   const [own, setOwn] = useState<boolean | null>(null)
   const [test, setTest] = useState<{ ok: boolean; msg: string } | null>(null)
   // Bumped after a write, so whether a key is stored is read again.
@@ -201,12 +203,21 @@ interface Props {
 
 export function StationProfiles({ form, readOnly, onChanged }: Props) {
   const [editing, setEditing] = useState<StationProfile | null>(null)
+  // As the editor opened it: what differs since is typed and not saved.
+  const [opened, setOpened] = useState<StationProfile | null>(null)
+  const unsaved = editing !== null && JSON.stringify(editing) !== JSON.stringify(opened) ? t('settings.stationProfiles.title') : ''
+  useDraft(unsaved)
+  const open = (p: StationProfile) => {
+    sayDraftLost(unsaved)
+    setOpened(p)
+    setEditing(p)
+  }
   const profiles = form.stationProfiles ?? []
   const active = form.activeStationProfile ?? ''
 
   const edit = (p: StationProfile) =>
     // The profile on the air shows the station's call, grid, state and power: they are its.
-    setEditing(
+    open(
       p.id === active
         ? { ...p, call: form.mycall, grid: form.mygrid, state: form.opState ?? '', powerW: form.stationPowerW ?? null }
         : { ...p },
@@ -255,7 +266,7 @@ export function StationProfiles({ form, readOnly, onChanged }: Props) {
       {readOnly && <span className="settings-hint">{t('settings.stationProfiles.atStation')}</span>}
       {!readOnly && !editing && (
         <div className="settings-field">
-          <button type="button" className="settings-linkbtn" aria-expanded={false} onClick={() => setEditing(fromStation(form))}>
+          <button type="button" className="settings-linkbtn" aria-expanded={false} onClick={() => open(fromStation(form))}>
             {t('settings.stationProfiles.add')}
           </button>
         </div>

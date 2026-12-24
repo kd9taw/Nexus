@@ -105,6 +105,11 @@ export function useSaving({ form, formRef, baseline, edited, save, stood }: Args
     )
   }
 
+  const refusedNow = (): string[] => {
+    const open = changed()
+    return [...refused.current].filter(([k, v]) => open.includes(k) && same(v, record(formRef.current!)[k])).map(([k]) => k)
+  }
+
   const run = async () => {
     for (let keys = due(); keys.length > 0; keys = due()) {
       const sent = record(formRef.current!)
@@ -123,8 +128,9 @@ export function useSaving({ form, formRef, baseline, edited, save, stood }: Args
           setLast({ name: named?.name ?? '', from: named?.from ?? null, to: named?.to ?? null, undo: null, radio: null, ...(stood.current ?? {}) })
         }
       } else {
-        // Not asked again until it changes: the page says why.
-        values.forEach((v, k) => refused.current.set(k, v))
+        // Not asked again until it changes: the page says why. One the page has let go of since is not on it to refuse.
+        const now = record(formRef.current!)
+        values.forEach((v, k) => same(now[k], v) && refused.current.set(k, v))
       }
       setHeld([...refused.current.keys()])
     }
@@ -154,6 +160,15 @@ export function useSaving({ form, formRef, baseline, edited, save, stood }: Args
     keysDown.current.clear()
     do await flushRef.current()
     while (running.current)
+  }
+
+  /** What `read` answers with no save under way: one that ended meanwhile is in the answer. Saves nothing itself. */
+  const quiet = async <R,>(read: () => Promise<R>): Promise<R> => {
+    for (;;) {
+      while (running.current) await running.current
+      const got = await read()
+      if (!running.current) return got
+    }
   }
 
   /** What `read` answers once nothing changed on the page while it was read: a page about to show something else (another
@@ -214,6 +229,13 @@ export function useSaving({ form, formRef, baseline, edited, save, stood }: Args
     }
     void flushRef.current()
   }, [form])
+
+  // The box typed in went with its page: that is leaving it too, and a browser may say nothing of it.
+  useEffect(() => {
+    if (!typing.current || typing.current.isConnected) return
+    typing.current = null
+    void flushRef.current()
+  })
 
   // A key let go outside the page, or the window left with one down, ends the hold.
   useEffect(() => {
@@ -304,8 +326,15 @@ export function useSaving({ form, formRef, baseline, edited, save, stood }: Args
     formEvents,
     settle,
     settled,
+    quiet,
     alone,
     changed,
+    /** Everything typed on the page that the station does not have: what waits, what was refused, a box still open, and
+     *  what is being saved this moment. */
+    unsent: (): string[] => {
+      const lost = refusedNow()
+      return changed().filter((k) => edited.current || waits(k) || lost.includes(k))
+    },
     held,
     last,
     clearLast: () => setLast(null),
@@ -320,10 +349,7 @@ export function useSaving({ form, formRef, baseline, edited, save, stood }: Args
       return { name: shown.current.get(key)?.name || key, why: el.validationMessage }
     },
     /** What was refused and still stands on the page as typed. */
-    refused: (): string[] => {
-      const open = changed()
-      return [...refused.current].filter(([k, v]) => open.includes(k) && same(v, record(formRef.current!)[k])).map(([k]) => k)
-    },
+    refused: refusedNow,
     /** Ask again for what was refused. */
     retry: () => {
       // Another radio on the page since does not make a station's setting any less asked for.

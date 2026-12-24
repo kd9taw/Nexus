@@ -488,6 +488,7 @@ export const JA: PartialCatalog = {
   'settings.saving.doneFor': "完了: {{name}}",
   'settings.saving.notSent': "待機中だったため送られませんでした: {{names}}。Nexus は以前の値を使います。",
   'settings.saving.notTaken': "Nexus が受け付けなかったため保存されていません: {{names}}。元の値のままです。",
+  'settings.saving.leftUnsaved': "保存される前に Nexus が終了しました: {{names}}。設定で確認してください。",
   'settings.saving.notUndone': "元に戻していません: {{name}} はその後、別の場所で変更されました。そこで設定された値のままです。",
   'settings.saving.notUndoneRadio': "元に戻していません: {{name}} は、このページに表示されなくなった無線機の設定です。",
   'settings.help.about': '説明',

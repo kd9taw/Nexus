@@ -82,6 +82,7 @@ export const RU: PartialCatalog = {
   'settings.saving.doneFor': "Готово: {{name}}",
   'settings.saving.notSent': "Не отправлено, так как ещё ожидало: {{names}}. Nexus сохраняет прежние значения.",
   'settings.saving.notTaken': "Не сохранено, так как Nexus не принял значение: {{names}}. Остаётся прежнее значение.",
+  'settings.saving.leftUnsaved': "Nexus закрылся, не успев сохранить: {{names}}. Проверьте в настройках.",
   'settings.saving.notUndone': "Не возвращено: {{name}} с тех пор изменено в другом месте. Остаётся значение, заданное там.",
   'settings.saving.notUndoneRadio': "Не возвращено: {{name}} относится к трансиверу, которого уже нет на этой странице.",
   'settings.help.about': 'Подробнее',

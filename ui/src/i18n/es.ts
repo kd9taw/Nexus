@@ -498,6 +498,7 @@ export const ES: PartialCatalog = {
   'settings.saving.doneFor': "Listo: {{name}}",
   'settings.saving.notSent': "No se envió porque aún estaba en espera: {{names}}. Nexus conserva los valores anteriores.",
   'settings.saving.notTaken': "No guardado, porque Nexus no lo aceptó: {{names}}. Se mantiene el valor anterior.",
+  'settings.saving.leftUnsaved': "Nexus se cerró antes de guardar: {{names}}. Compruébelo en Ajustes.",
   'settings.saving.notUndone': "No se deshizo: {{name}} se cambió en otro lugar entretanto. Queda como se ajustó allí.",
   'settings.saving.notUndoneRadio': "No se deshizo: {{name}} pertenece a un equipo que ya no está en esta página.",
   'settings.help.about': 'Más sobre esto',

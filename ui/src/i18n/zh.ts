@@ -73,6 +73,7 @@ export const ZH: PartialCatalog = {
   'settings.saving.doneFor': "完成：{{name}}",
   'settings.saving.notSent': "因仍在等待而未发送：{{names}}。Nexus 保留旧值。",
   'settings.saving.notTaken': "未保存，因为 Nexus 未接受：{{names}}。保留原来的值。",
+  'settings.saving.leftUnsaved': "Nexus 在保存之前已关闭：{{names}}。请在设置中检查。",
   'settings.saving.notUndone': "未撤销：{{name}} 之后已在别处更改，保持在那里设置的值。",
   'settings.saving.notUndoneRadio': "未撤销：{{name}} 属于已不在此页面上的电台。",
   'settings.help.about': '说明',
