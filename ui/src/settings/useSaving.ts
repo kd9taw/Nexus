@@ -128,9 +128,8 @@ export function useSaving({ form, formRef, baseline, edited, save, stood }: Args
           setLast({ name: named?.name ?? '', from: named?.from ?? null, to: named?.to ?? null, undo: null, radio: null, ...(stood.current ?? {}) })
         }
       } else {
-        // Not asked again until it changes: the page says why. One the page has let go of since is not on it to refuse.
-        const now = record(formRef.current!)
-        values.forEach((v, k) => same(now[k], v) && refused.current.set(k, v))
+        // Not asked again until it changes: the page says why.
+        values.forEach((v, k) => refused.current.set(k, v))
       }
       setHeld([...refused.current.keys()])
     }

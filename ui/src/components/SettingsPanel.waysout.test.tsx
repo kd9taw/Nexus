@@ -262,6 +262,11 @@ describe('another radio takes the page', () => {
     expect(station.activeRadio).toBe(1)
     expect(toasts()).toMatch(/Stop CQ/)
     expect(toasts()).not.toMatch(/Baud/)
+    // That answer was for that switch: the same value typed again and lost elsewhere is named.
+    await elsewhere(page, 0)
+    await waitBaud()
+    await elsewhere(page, 1)
+    expect(toasts()).toMatch(/Baud/)
   })
 
   it('a "Make active" the station refused leaves nothing agreed: the next switch elsewhere names what waits', async () => {
