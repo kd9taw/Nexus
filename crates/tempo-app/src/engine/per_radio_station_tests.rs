@@ -389,7 +389,7 @@ fn page_settings() -> Vec<(&'static str, serde_json::Value)> {
         ("catPttLineState", json!("high")),
         ("splitMode", json!("fakeit")),
         ("splitDetectEnabled", json!(true)),
-        ("scopeSource", json!("sdrconnect")),
+        ("scopeSource", json!("radio")),
         ("sdrconnectHost", json!("192.0.2.7")),
         ("sdrconnectPort", json!(6001)),
         ("sdrconnectFollow", json!("scroll")),
@@ -495,7 +495,15 @@ fn a_radio_set_up_while_not_in_use_works_as_if_set_up_in_use() {
     for (name, value) in &changed {
         assert_eq!(&all(&away)[*name], value, "{name} is in force on B");
     }
-    assert_eq!(stored(&away, b), stored(&inuse, b2));
+    // The dial apart: it is noted on the radio in use as it goes, and only one of the two was in use.
+    let radio = |e: &Engine, id: u32| {
+        let mut p = stored(e, id);
+        for dial in ["lastBand", "lastDialMhz", "lastSideband"] {
+            p.as_object_mut().unwrap().remove(dial);
+        }
+        p
+    };
+    assert_eq!(radio(&away, b), radio(&inuse, b2));
     let (mut x, mut y) = (all(&away), all(&inuse));
     for s in [&mut x, &mut y] {
         s.as_object_mut().unwrap().remove("radios");
