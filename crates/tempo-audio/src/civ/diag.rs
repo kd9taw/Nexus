@@ -140,7 +140,8 @@ pub fn stop() {
 /// Take the running log out, and leave in `last` a log whose thread is not done in time.
 fn end(last: &mut Option<Arc<Log>>) {
     ENABLED.store(false, Ordering::Relaxed);
-    if let Some(log) = locked(&LOG).take() {
+    let running = locked(&LOG).take();
+    if let Some(log) = running {
         locked(&log.waiting).closing = true;
         log.work.notify_one();
         *last = Some(log);
