@@ -11445,6 +11445,12 @@ impl RadioLoop {
             && !self.cat_hold_active
     }
 
+    /// Is an over that plays to `until` still on the air? The hand-over cuts one short: it lets go of
+    /// the transmitter, and leaves the over's own end where it was.
+    fn on_air_until(&self, until: f64, now: f64) -> bool {
+        self.tx_until_ms.is_some() && now < until
+    }
+
     /// A split change kept during a transmission that has just ended: it goes to the radio on the next
     /// tick, ahead of any new key. The transmission it waits for is never cut short by it.
     fn split_waits_for_a_key_up(&self) -> bool {
@@ -19103,7 +19109,9 @@ impl RadioLoop {
                         ((deficit / char_ms).ceil() as usize).min(keyboard::RTTY.stream_max_chunk)
                     };
                     eng.poll_rtty_stream(want)
-                } else if ended || (self.changing_radio() && now >= self.rtty_busy_until) {
+                } else if ended
+                    || (self.changing_radio() && !self.on_air_until(self.rtty_busy_until, now))
+                {
                     // Nothing of it is on the air here, so one standing now is for the radio just
                     // changed to, and waits for it.
                     RttyStreamTick::Idle
@@ -19690,7 +19698,9 @@ impl RadioLoop {
                         ((deficit / char_ms).ceil() as usize).min(keyboard::PSK31.stream_max_chunk)
                     };
                     eng.poll_psk_stream(want)
-                } else if ended || (self.changing_radio() && now >= self.psk_busy_until) {
+                } else if ended
+                    || (self.changing_radio() && !self.on_air_until(self.psk_busy_until, now))
+                {
                     PskStreamTick::Idle // as RTTY's
                 } else {
                     eng.drop_psk_latch();
@@ -19916,7 +19926,9 @@ impl RadioLoop {
                 let tick = if self.owns_the_radio() {
                     // Held by the engine while the radio owes an answer, as a latch is.
                     eng.poll_jtty(want, ahead_ms)
-                } else if ended || (self.changing_radio() && now >= self.jtty_busy_until) {
+                } else if ended
+                    || (self.changing_radio() && !self.on_air_until(self.jtty_busy_until, now))
+                {
                     JttyTick::Idle // as RTTY's
                 } else {
                     eng.jtty_cannot_key();

@@ -769,13 +769,16 @@ fn a_word_overtaken_while_its_keyline_opens_never_goes_out() {
 
 /// ⛔ An over on the air when the radio is changed is ended there, and one of the same kind asked for
 /// the new radio at once is not taken down with it: it goes out on that one. The change comes
-/// between two passes, or inside one, while Nexus waits for the radio's answer.
+/// between two passes, or inside one, while Nexus waits for the radio's answer, or the hand-over has
+/// to wait a while.
 #[test]
 fn an_over_ended_by_the_change_does_not_take_the_next_one_with_it() {
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
     let _modem = super::super::remote_radio::selection::selection_test_lock();
     for road in [RttyLatch, PskLatch, Jtty, Voice, CwSound, RttyText, PskText] {
-        for inside in [false, true] {
-            let row = format!("{road:?}, inside a pass: {inside}");
+        let inside = (0..6).map(|line| (Some(line), false));
+        for (inside, waits) in inside.chain([(None, false), (None, true)]) {
+            let row = format!("{road:?}, inside a pass: {inside:?}, hand-over waits: {waits}");
             let mut b = Bench::new(road, true);
             let (a, to, new) = (Arc::clone(&b.s.a), b.s.b_id, Arc::clone(&b.s.b));
             Bench::press(road, &b.s.engine);
@@ -783,19 +786,43 @@ fn an_over_ended_by_the_change_does_not_take_the_next_one_with_it() {
             b.run(200.0);
             assert!(a.lock().unwrap().keyed, "{row}: premise, on the air");
             let engine = Arc::clone(&b.s.engine);
-            let change = move || {
-                engine.lock().unwrap().set_active_radio(to);
-                Bench::press(road, &engine);
-            };
-            if inside {
-                // Whatever it is asked next that is not asked under the engine's lock.
-                a.lock().unwrap().before_answer = Some(("l ", Box::new(change)));
-                assert!(b.until_fired(), "{row}: premise");
+            let change = move |e: &mut Engine| e.set_active_radio(to);
+            if let Some(nth) = inside {
+                let fired = Arc::new(AtomicBool::new(false));
+                let (done, lines) = (Arc::clone(&fired), AtomicUsize::new(0));
+                a.lock().unwrap().at_each_line = Some(Arc::new(move |_: &str| {
+                    if done.load(SeqCst) || lines.fetch_add(1, SeqCst) < nth {
+                        return;
+                    }
+                    // The loop may hold the engine while it waits for this very answer.
+                    let Ok(mut e) = engine.try_lock() else { return };
+                    change(&mut e);
+                    drop(e);
+                    Bench::press(road, &engine);
+                    done.store(true, SeqCst);
+                }));
+                for _ in 0..40 {
+                    b.tick();
+                    if fired.load(SeqCst) {
+                        break;
+                    }
+                }
+                if !fired.load(SeqCst) {
+                    assert!(nth > 1, "{row}: premise");
+                    continue; // the radio is asked no more than that while keyed
+                }
             } else {
-                change();
+                change(&mut engine.lock().unwrap());
+                Bench::press(road, &engine);
             }
+            let pool = Arc::clone(&b.s.pool);
+            let busy = waits.then(|| pool.lock().unwrap());
             b.tick();
             assert!(!a.lock().unwrap().keyed, "{row}: ended at once");
+            if waits {
+                b.run(200.0);
+            }
+            drop(busy);
             assert!(b.keys_within(&new), "{row}: told {:?}", b.told());
             assert_eq!(Bench::keys(&a).len(), 1, "{row}");
         }
