@@ -117,7 +117,7 @@ pub struct StationProfile {
     #[serde(skip_serializing_if = "String::is_empty")]
     pub antenna_kind: String,
     /// The TQSL Station Location its contacts are signed with on a LoTW upload; blank signs them
-    /// with the station's own (Settings ▸ Logging). A name in TQSL, never a secret.
+    /// with the station's own (Settings ▸ Uploads and lookups). A name in TQSL, never a secret.
     pub lotw_location: String,
 }
 

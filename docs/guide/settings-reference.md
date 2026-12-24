@@ -3030,7 +3030,7 @@ and only FT8 and FT4 calls are recorded.
   four-character locator, how strongly you last decoded them, how many times you transmitted, who
   started the contact, the score you had for them and whether you could see it, whether a contact
   was made within ten minutes and whether it was logged, and the version of Nexus. Records carry
-  your callsign. It also sends your station details from your Station settings (station power, and
+  your callsign. It also sends your station details from your settings (station power, and
   the antenna of the active station profile with its gain and whether it turns). No audio, no logbook and no finer locator ever leave your computer.
 - **Show scores** — the score, the estimated chance as a percentage that a call ends in a contact,
   beside FT8 and FT4 stations on the Needed board, the station list and Band Activity, for the band
@@ -3052,7 +3052,7 @@ and only FT8 and FT4 calls are recorded.
   A period in which nothing was decoded is sent as such. A period you transmitted in carries the
   message you sent, any locator in it cut to four characters, its audio offset and, only if you
   entered your radio's **Rated power** in Settings ▸ Power and safety, its power: the level your radio reports,
-  at that rated power, never the power in your Station settings. A period Nexus did not
+  at that rated power, never your **Station power** setting. A period Nexus did not
   finish decoding, in which the dial moved, or that was already under way when you turned this on
   or when a contest ended, is left out, and so are decodes no error check
   accepted and, in a very busy period, all but the strongest 150. What WSJT-X or JTDX passes to
@@ -3122,7 +3122,7 @@ and only FT8 and FT4 calls are recorded.
   **Share what my radio decodes** off, nothing new is collected, and what waits is sent only once it
   is on again.
 - **Station details sent** — what is sent about your station, read-only, exactly as it would be
-  sent. It comes from your Station settings, with a link there: the network never asks you for
+  sent. It comes from your settings, with a link to **Settings ▸ You**: the network never asks you for
   your callsign, locator or anything else Nexus already knows.
 
 ---
