@@ -220,6 +220,14 @@ fn remote_fm_partial_cross_band_failure_cannot_replay_after_later_dial_polling()
             initial.into_iter().filter(|s| s != "T 0").collect::<Vec<_>>(),
             "later CAT observations must not replay an uncertain remote transaction; ignored tone: {ignore_tone}");
         assert_eq!(s.state.remote_retune_uncertain, ignore_tone);
+        // Taken in part: the shift the radio had is still one it may have, and is judged.
+        let held = s.rig.held_repeater().shifts_hz();
+        assert!(held.contains(&Some(5_000_000)), "{held:?}");
+        assert_eq!(held.len() > 1, ignore_tone, "{held:?}");
+        // Taken in part: the shift the radio had is still one it may have, and is judged.
+        let held = s.rig.held_repeater().shifts_hz();
+        assert!(held.contains(&Some(5_000_000)), "{held:?}");
+        assert_eq!(held.len() > 1, ignore_tone, "{held:?}");
         if ignore_tone {
             let before_local = writes(&peer).len();
             let recovery = if remote_recovery {

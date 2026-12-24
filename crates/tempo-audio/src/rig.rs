@@ -264,12 +264,12 @@ impl RepeaterPush {
     }
 
     /// What the line leaves in the radio, noted in `held`: `sent` once taken, what was there before if
-    /// refused, and unknown if not answered (it may have arrived).
-    fn leaves<T>(self, held: &mut Option<T>, sent: T) -> Self {
+    /// refused, and one or the other if not answered (it may have arrived).
+    fn leaves<T: PartialEq>(self, held: &mut Held<T>, sent: T) -> Self {
         match self {
-            Self::Taken => *held = Some(sent),
+            Self::Taken => *held = Held::taken(sent),
             Self::Refused => {}
-            Self::Silent => *held = None,
+            Self::Silent => held.may_be(sent),
         }
         self
     }
@@ -287,35 +287,113 @@ impl RepeaterPush {
     }
 }
 
-/// WHAT THE RADIO HOLDS OF A REPEATER, each part as the radio last confirmed it: a pick it refuses, in
-/// whole or in part, leaves the rest there. `None` = not known. Nothing reads it back, so one set at
-/// the radio's own panel is not seen.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// One setting of the radio's: what it last said yes to, and every value sent since that it gave no
+/// answer to, any of which may be in it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Held<T> {
+    yes: Option<T>,
+    unanswered: Vec<T>,
+}
+
+impl<T> Default for Held<T> {
+    fn default() -> Self {
+        Held {
+            yes: None,
+            unanswered: Vec::new(),
+        }
+    }
+}
+
+impl<T: PartialEq> Held<T> {
+    fn taken(value: T) -> Self {
+        Held {
+            yes: Some(value),
+            unanswered: Vec::new(),
+        }
+    }
+
+    fn may_be(&mut self, value: T) {
+        if self.yes.as_ref() != Some(&value) && !self.unanswered.contains(&value) {
+            self.unanswered.push(value);
+        }
+    }
+
+    fn all(&self) -> impl Iterator<Item = &T> {
+        self.yes.iter().chain(&self.unanswered)
+    }
+}
+
+/// WHAT THE RADIO HOLDS OF A REPEATER: each part as it last said yes to it, with what was sent since
+/// and not answered. A pick it refuses, in whole or in part, leaves the rest there. Nothing reads it
+/// back, so one set at the radio's own panel is not seen.
+///
+/// ⛔ It is the RADIO's, not the link's: only a yes of the same radio replaces it. The radio loop
+/// carries it from one link to the next (`RadioLoop::carry_held_repeater`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct HeldRepeater {
     /// Which way the transmitter is shifted: up, down or (0) not at all.
-    sign: Option<i8>,
-    offset_hz: Option<i64>,
-    /// 0 = no tone.
+    sign: Held<i8>,
+    offset_hz: Held<i64>,
+    /// 0 = no tone. `None` = not known.
     tone_tenths: Option<u32>,
 }
 
 impl HeldRepeater {
-    /// How far the radio transmits from its dial, signed.
-    pub fn shift_hz(&self) -> Option<i64> {
-        match self.sign? {
-            0 => Some(0),
-            sign => Some(i64::from(sign) * self.offset_hz?),
+    /// Every shift the radio may have, signed: how far it transmits from its dial. `None` among them =
+    /// one whose offset is not known. Empty = this radio never said yes to a shift.
+    pub fn shifts_hz(&self) -> Vec<Option<i64>> {
+        if !self.known() {
+            return Vec::new();
         }
+        let mut all = Vec::new();
+        let mut add = |shift| {
+            if !all.contains(&shift) {
+                all.push(shift);
+            }
+        };
+        for &sign in self.sign.all() {
+            if sign == 0 {
+                add(Some(0));
+                continue;
+            }
+            if self.offset_hz.yes.is_none() {
+                add(None);
+            }
+            for &offset in self.offset_hz.all() {
+                add(Some(i64::from(sign) * offset));
+            }
+        }
+        all
     }
 
-    /// Is it this repeater? A part not known is not a yes, but for "no shift" and "no tone": a radio
-    /// without the command has nothing there to switch off.
+    /// About to be sent this shift and offset (0 = the offset stays), and the tone with them.
+    fn may_be(&mut self, shift: &str, offset_hz: i64) {
+        self.sign
+            .may_be(tempo_app::settings::rptr_shift_sign(shift));
+        if offset_hz > 0 {
+            self.offset_hz.may_be(offset_hz);
+        }
+        self.tone_tenths = None;
+    }
+
+    /// Has this radio ever said yes to a shift?
+    pub fn known(&self) -> bool {
+        self.sign.yes.is_some()
+    }
+
+    /// Was a shift or an offset sent that it has not answered?
+    pub fn unanswered(&self) -> bool {
+        !self.sign.unanswered.is_empty() || !self.offset_hz.unanswered.is_empty()
+    }
+
+    /// Is it this repeater, for certain? A part not known is not a yes, but for "no shift" and "no
+    /// tone": a radio without the command has nothing there to switch off.
     pub fn is(&self, shift: &str, offset_hz: i64, tone_hz: f32) -> bool {
         let sign = tempo_app::settings::rptr_shift_sign(shift);
-        let shift_hz = i64::from(sign) * offset_hz;
-        let shifted_so = match sign {
-            0 => self.sign.is_none_or(|held| held == 0),
-            _ => self.shift_hz() == Some(shift_hz),
+        let shifted_so = if sign == 0 {
+            self.sign.all().all(|held| *held == 0)
+        } else {
+            self.shifts_hz() == [Some(i64::from(sign) * offset_hz)]
         };
         shifted_so
             && self
@@ -2982,12 +3060,22 @@ impl Rig {
         if told == RepeaterPush::Refused && tone_hz > 0.0 {
             self.held.tone_tenths = None; // its frequency may be in, and only the switch refused
         }
-        told.leaves(&mut self.held.tone_tenths, tone_tenths(tone_hz))
+        match told {
+            RepeaterPush::Taken => self.held.tone_tenths = Some(tone_tenths(tone_hz)),
+            RepeaterPush::Refused => {}
+            RepeaterPush::Silent => self.held.tone_tenths = None,
+        }
+        told
     }
 
-    /// What the radio holds of a repeater, as far as it has said on this link.
-    pub fn held_repeater(&self) -> HeldRepeater {
-        self.held
+    /// What the radio holds of a repeater, as far as it has said.
+    pub fn held_repeater(&self) -> &HeldRepeater {
+        &self.held
+    }
+
+    /// …as it said on the link before this one.
+    pub fn set_held_repeater(&mut self, held: HeldRepeater) {
+        self.held = held;
     }
 
     /// A repeater was just written, and its tone switched on by `U TONE 1` or not (`on`).

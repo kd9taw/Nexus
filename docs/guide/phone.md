@@ -417,10 +417,13 @@ Hamlib (the TS-480 and TS-590, for example); there you switch the tone at the ra
 
 The shift and tone follow the repeater's frequency. Pick another repeater while you are
 transmitting and it reaches the radio when you stop. If the radio does not take the
-frequency, it stays on the last repeater, shift and tone included. The CAT line says so, and
-**TX▸** shows where the radio transmits, marked **⊘shift/tone not set**. Nexus also checks your
-license on that frequency, and does not transmit where it is outside your privileges. After the
-CAT connection was lost, Nexus sends the repeater again before it transmits.
+frequency, it stays on the one it had. Nexus then shows that one, the CAT line says so, and the
+radio gets the shift and tone you picked there. If the radio does not take the shift or the
+tone, **TX▸** shows where the radio transmits, marked **⊘shift/tone not set**. Nexus also checks
+your license on that frequency, and does not transmit where it is outside your privileges,
+also after the CAT connection is lost or switched off. To clear it, pick the channel again, or
+another one. If you set the shift at the radio instead, restart Nexus: it cannot read the shift
+back. After the CAT connection was lost, Nexus sends the repeater again before it transmits.
 
 If the radio does not confirm that it stopped transmitting, Nexus keeps telling it to
 stop, and does not transmit on another repeater until the radio has taken that

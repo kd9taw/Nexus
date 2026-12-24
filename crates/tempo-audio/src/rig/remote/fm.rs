@@ -13,6 +13,17 @@ pub struct RepeaterConfig {
     offset_hz: i64,
     tone_tenths: u32,
 }
+impl super::super::HeldRepeater {
+    /// As the radio itself reads it back.
+    fn read(actual: &RepeaterConfig) -> Self {
+        Self {
+            sign: super::super::Held::taken(tempo_app::settings::rptr_shift_sign(actual.shift)),
+            offset_hz: super::super::Held::taken(actual.offset_hz),
+            tone_tenths: Some(actual.tone_tenths),
+        }
+    }
+}
+
 impl RepeaterConfig {
     pub fn new(shift: &str, offset_hz: i64, tone_hz: f32) -> Result<Self, Reason> {
         let shift = match shift.trim().to_ascii_lowercase().as_str() {
@@ -168,9 +179,11 @@ impl Rig {
             let retone = before.tone_tenths != target.tone_tenths;
             let on = target.tone_tenths > 0;
             let apart = self.tone_switch == Some(true);
-            // Not known to be on until the whole configuration is read back, below, nor is the rest.
+            // Not known to be on until the whole configuration is read back, below. Until then the rest
+            // is as just read, or as sent from here on.
             self.tone_switched(false);
-            self.held = super::super::HeldRepeater::default();
+            self.held = super::super::HeldRepeater::read(&before);
+            self.held.may_be(target.shift, offset_hz);
             let changes = [
                 (
                     before.shift != target.shift,
@@ -224,11 +237,7 @@ impl Rig {
             }
             self.remote_require_idle(permission)?;
             self.tone_switched(on);
-            self.held = super::super::HeldRepeater {
-                sign: Some(tempo_app::settings::rptr_shift_sign(actual.shift)),
-                offset_hz: Some(actual.offset_hz),
-                tone_tenths: Some(actual.tone_tenths),
-            };
+            self.held = super::super::HeldRepeater::read(&actual);
             Ok(Readback {
                 position,
                 sampled_at,

@@ -3051,9 +3051,10 @@ pub struct RadioHolds {
     pub shown: (String, i64, f32),
     /// The dial the radio is on (Hz).
     pub dial_hz: u64,
-    /// How far from it the radio transmits, signed (Hz), as it last confirmed. `None` = not known:
+    /// How far from it the radio may transmit, signed (Hz): the shift it last confirmed, and any sent
+    /// since that it did not answer. `None` among them = not known. Empty = it never confirmed one:
     /// the shift shown is judged alone, as ever.
-    pub shift_hz: Option<i64>,
+    pub shifts_hz: Vec<Option<i64>>,
 }
 
 /// What the radio's read-back mode says a program outside Nexus sends
@@ -35639,8 +35640,10 @@ contact yourself."
         // ever refuses more.
         self.emission_judged(self.shown_emission_mhz(), &judge)
             && self
-                .held_emission_mhz()
-                .is_none_or(|held| self.emission_judged(held, &judge))
+                .held_emissions_mhz()
+                .iter()
+                .flatten()
+                .all(|&held| self.emission_judged(held, &judge))
     }
 
     /// Does `judge` pass a transmitter on `emission`, which already carries XIT?
@@ -35726,19 +35729,25 @@ contact yourself."
     /// ⭐ AND WHERE THE RADIO DOES NOT HOLD THE REPEATER SHOWN, the shift it does hold
     /// ([`Self::observe_radio_holds`]): that is what a key goes out on.
     pub(crate) fn tx_emission_mhz(&self) -> f64 {
-        self.held_emission_mhz()
-            .unwrap_or_else(|| self.shown_emission_mhz())
+        match self.held_emissions_mhz()[..] {
+            [Some(held)] => held,
+            _ => self.shown_emission_mhz(),
+        }
     }
 
-    /// [`Self::tx_emission_mhz`] on a radio that holds another shift than the one shown, on the dial
-    /// it is on. `None` = it holds the one shown, or is not known to hold another.
-    fn held_emission_mhz(&self) -> Option<f64> {
-        let holds = self.radio_holds_instead()?;
+    /// [`Self::tx_emission_mhz`] by every shift the radio may hold in place of the one shown, on the
+    /// dial it is on. `None` among them = a shift not known. Empty = it holds the one shown, or
+    /// never confirmed any.
+    fn held_emissions_mhz(&self) -> Vec<Option<f64>> {
+        let Some(holds) = self.radio_holds_instead() else {
+            return Vec::new();
+        };
         let base = match self.tx_freq_verdict() {
             TxFreqVerdict::Split(f) => f,
             _ => holds.dial_hz as f64 / 1e6,
         };
-        Some(base + self.xit_offset_mhz() + holds.shift_hz? as f64 / 1e6)
+        let on = |shift: i64| base + self.xit_offset_mhz() + shift as f64 / 1e6;
+        holds.shifts_hz.iter().map(|s| s.map(on)).collect()
     }
 
     /// …by the dial and the shift Nexus shows.
@@ -37639,9 +37648,9 @@ contact yourself."
             })
             .map(str::to_string);
         s.radio.tx_emission_mhz = Some(self.tx_emission_mhz());
-        s.radio.repeater_not_taken = self.radio_holds_instead().map(|r| match r.shift_hz {
-            Some(_) => crate::dto::RepeaterNotTaken::Holds,
-            None => crate::dto::RepeaterNotTaken::Unknown,
+        s.radio.repeater_not_taken = self.radio_holds_instead().map(|r| match r.shifts_hz[..] {
+            [Some(_)] => crate::dto::RepeaterNotTaken::Holds,
+            _ => crate::dto::RepeaterNotTaken::Unknown,
         });
         s.radio.phone_usb_only = crate::privileges::usb_only_phone(
             self.settings.license_class,

@@ -194,6 +194,8 @@ struct Scene {
     rig: Rig,
     backend: MockBackend,
     t: f64,
+    /// Keyed on a line of its own (RTS, DTR, VOX), not over CAT.
+    own_line: bool,
 }
 
 impl Scene {
@@ -219,6 +221,7 @@ impl Scene {
             rig,
             backend: MockBackend::new(),
             t: 0.0,
+            own_line: false,
         };
         s.repeater();
         s
@@ -242,8 +245,15 @@ impl Scene {
         let (sinks, mut ra) = (no_sinks(), mock_reopen_audio());
         // A link opened again reaches the same radio.
         let addr = self.radio.addr.clone();
+        let own_line = self.own_line;
         let mut rr = move |t: &Transport, _: bool| -> RigOpen {
+            if t.rig_model == 0 {
+                return (Rig::vox(), None, probe_cat(&mut Rig::vox(), t));
+            }
             let mut rig = Rig::rigctld(&addr);
+            if own_line {
+                rig.set_ptt_mode(PttMode::Vox);
+            }
             let probe = probe_cat(&mut rig, t);
             (rig, None, probe)
         };
@@ -1446,11 +1456,11 @@ fn a_link_that_was_down_is_sent_the_repeater_again() {
     }
 }
 
-/// ⛔ A REPEATER'S SHIFT AND TONE BELONG TO ITS FREQUENCY. One the radio never took, refused or not
-/// answered, takes them with it: the radio stays on the whole of the last repeater, where the dial
-/// Nexus shows is too, the CAT line says what was not set, and no key is held up.
+/// ⛔ A frequency the radio never took, refused or not answered, leaves it on the dial it had, which
+/// Nexus then shows and the CAT line says. The shift and tone shown go out there, so that the radio
+/// transmits as shown, and no key is held up.
 #[test]
-fn a_frequency_given_up_takes_its_shift_and_tone_with_it() {
+fn a_frequency_given_up_leaves_the_shift_and_tone_shown_on_the_dial_the_radio_stayed_on() {
     for (what, model, takes, caps) in RADIOS {
         for refused in [true, false] {
             let what = format!("{what}, refused {refused}");
@@ -1470,16 +1480,17 @@ fn a_frequency_given_up_takes_its_shift_and_tone_with_it() {
             s.steps(4);
             let dial = s.engine.lock().unwrap().settings().dial_mhz;
             assert_eq!(dial, FIRST.0, "scene, {what}: read back");
-            assert_eq!(s.sent(mark), Vec::<String>::new(), "{what}");
+            assert!(s.sent(mark).contains(&"R +".to_string()), "{what}");
             assert!(
-                s.cat_detail().contains("shift and tone"),
+                s.cat_detail().contains("still on 145.3100 MHz"),
                 "{what}: {}",
                 s.cat_detail()
             );
             s.engine.lock().unwrap().set_tx_enabled(true);
             s.engine.lock().unwrap().set_ptt(true);
             s.steps_of(3, 20.0);
-            assert_eq!(first_over(&s, 0), Some(over_on(FIRST)), "{what}");
+            let here = (FIRST.0, SAME_BAND.1, SAME_BAND.2, SAME_BAND.3);
+            assert_eq!(first_over(&s, 0), Some(over_on(here)), "{what}");
             // Picked again, it goes out whole.
             s.engine.lock().unwrap().set_ptt(false);
             s.steps(2);
@@ -1647,6 +1658,7 @@ fn a_radio_that_never_answered_cat_is_not_held_by_the_repeater() {
         rig: Rig::vox(),
         backend: MockBackend::new(),
         t: 0.0,
+        own_line: false,
     };
     std::mem::swap(&mut s.rig, &mut rig);
     s.engine.lock().unwrap().set_license_class("extra");
@@ -1662,6 +1674,8 @@ fn a_radio_that_never_answered_cat_is_not_held_by_the_repeater() {
 /// a key goes out on 143.790 MHz, below the band.
 fn knob_off_the_repeater(model: u32, takes: Takes, caps: &'static str) -> Scene {
     let mut s = Scene::new(model, takes, caps);
+    s.edit(|to| to.rig_model = model);
+    s.steps(2);
     s.in_phone();
     s.steps(4);
     let ways = s.a_program_a_voice_memory_and_the_tuner_may_key();
@@ -1726,33 +1740,47 @@ fn no_way_keys(what: &str, scene: impl Fn() -> Scene) {
     }
 }
 
-/// ⛔ THE LICENCE IS JUDGED WHERE THE RADIO TRANSMITS. A frequency the radio refused leaves it on the
-/// last repeater's shift, and Nexus shows the new one's: the check, and the transmit frequency on the
-/// screen, go by the shift the radio holds. No way to key lets one out below the band, pressed after
-/// the refusal or ahead of it.
+/// ⛔ THE LICENCE IS JUDGED WHERE THE RADIO TRANSMITS. A frequency the radio refused leaves it on its
+/// dial, and the shift shown is sent there: every way to key goes out on what the screen shows, never on
+/// the last repeater's shift below the band, pressed after the refusal or ahead of it.
 #[test]
-fn a_key_after_a_refused_frequency_is_judged_on_the_shift_the_radio_holds() {
+fn a_key_after_a_refused_frequency_goes_out_on_the_shift_shown() {
     for (what, model, takes, caps) in RADIOS {
-        no_way_keys(&format!("{what}, after"), || {
-            let mut s = knob_off_the_repeater(model, takes, caps);
-            s.pick_one_out_of_its_range();
-            s.steps_of(8, 20.0);
-            assert_eq!(s.engine.lock().unwrap().settings().dial_mhz, 144.390);
-            assert!(s.locked_on(143.790), "{what}: {:?}", s.transmits_on());
-            let [program, voice_memory, tuner] = s.a_program_a_voice_memory_and_the_tuner_may_key();
-            assert!(!program && !voice_memory && !tuner, "{what}");
-            s
-        });
-        no_way_keys(&format!("{what}, ahead"), || {
-            let mut s = knob_off_the_repeater(model, takes, caps);
-            s.pick_one_out_of_its_range();
-            s
-        });
+        for ahead in [false, true] {
+            for again in AGAIN {
+                let what = format!("{what}, ahead {ahead}, {again:?}");
+                let mut s = knob_off_the_repeater(model, takes, caps);
+                s.pick_one_out_of_its_range();
+                if !ahead {
+                    s.steps_of(8, 20.0);
+                    assert_eq!(s.engine.lock().unwrap().settings().dial_mhz, 144.390);
+                    assert_eq!(s.transmits_on(), (144.390, true), "{what}");
+                    let ways = s.a_program_a_voice_memory_and_the_tuner_may_key();
+                    assert_eq!(ways, [true; 3], "{what}");
+                }
+                s.arm();
+                let mark = s.mark();
+                let page = (again == Again::RemoteMic).then(|| Page::open(&mut s));
+                let mut k = KeyedAgain {
+                    s,
+                    again,
+                    page,
+                    mark,
+                };
+                k.try_to_press();
+                k.run(40);
+                let overs = k.overs();
+                assert!(ahead || !overs.is_empty(), "{what}: no key");
+                for over in overs {
+                    assert_eq!((over.0, over.1.as_str()), (144_390_000, "None"), "{what}");
+                }
+            }
+        }
     }
 }
 
 /// …also where the radio does not say what frequency it stayed on: it is on the last one it took or
-/// was read on, whatever dial Nexus shows.
+/// was read on, whatever dial Nexus shows, and the shift shown goes out there.
 #[test]
 fn a_refused_frequency_not_read_back_is_judged_on_the_dial_the_radio_was_on() {
     for (what, model, takes, caps) in RADIOS {
@@ -1761,10 +1789,11 @@ fn a_refused_frequency_not_read_back_is_judged_on_the_dial_the_radio_was_on() {
         s.pick_one_out_of_its_range();
         s.steps_of(4, 20.0);
         assert_eq!(s.engine.lock().unwrap().settings().dial_mhz, 446.000);
-        assert!(s.locked_on(143.790), "{what}: {:?}", s.transmits_on());
+        assert_eq!(s.transmits_on(), (144.390, true), "{what}");
         s.engine.lock().unwrap().set_ptt(true);
         s.steps_of(10, 20.0);
-        assert_eq!(first_over(&s, 0), None, "{what}");
+        let over = first_over(&s, 0).expect(what);
+        assert_eq!((over.0, over.1.as_str()), (144_390_000, "None"), "{what}");
     }
 }
 
@@ -1781,7 +1810,7 @@ fn a_repeater_picked_after_a_refused_one_is_judged_as_its_own_at_once() {
             }
             s.pick_one_out_of_its_range();
             s.steps_of(12, 20.0);
-            assert!(s.locked_on(143.790), "{what}: scene");
+            assert_eq!(s.transmits_on(), (144.390, true), "{what}: scene");
             s.refuse(None);
             s.silent(&[]);
             s.pick(SAME_BAND);
@@ -1874,11 +1903,11 @@ fn the_screen_is_told_where_a_repeater_the_radio_did_not_take_transmits() {
         s.steps(4);
         assert_eq!(said(&s), (None, 144.710), "{what}: the radio holds it");
 
-        // The frequency refused: the last repeater, whole.
+        // The frequency refused: the shift shown, on the dial shown.
         s.refuse(Some("F "));
         s.pick(SAME_BAND);
         s.steps_of(8, 20.0);
-        assert_eq!(said(&s), (Some(Holds), 144.710), "{what}: the frequency");
+        assert_eq!(said(&s), (None, 145.910), "{what}: the frequency");
 
         // Taken after all.
         s.refuse(None);
@@ -1956,4 +1985,424 @@ fn a_shift_not_known_is_sent_though_the_frequency_was_refused() {
         let over = first_over(&s, 0).expect(what);
         assert_eq!((over.0, over.1.as_str()), (144_390_000, "None"), "{what}");
     }
+}
+
+// ---- what a radio holds of a repeater stays believed until that radio says otherwise ----
+
+/// Simplex on the dial [`knob_off_the_repeater`] leaves the radio on: 144.390, or 143.790 with the last
+/// repeater's shift.
+const HERE: Machine = (144.390, "simplex", 0, 0.0);
+/// Simplex as well, on another dial: the same shift, offset and tone. With the last repeater's shift
+/// it is out of the band too (143.820).
+const ALSO_SIMPLEX: Machine = (144.420, "simplex", 0, 0.0);
+
+/// What became of the shift picked on [`HERE`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Shift {
+    Refused,
+    /// Never answered, while the radio answers every read.
+    Unanswered,
+}
+
+impl Scene {
+    fn edit(&mut self, change: impl FnOnce(&mut Settings)) {
+        let mut e = self.engine.lock().unwrap();
+        let mut to = e.settings().clone();
+        change(&mut to);
+        e.apply_settings(to);
+    }
+    /// The radio's PTT is on a line of its own, not over CAT: a key goes out whatever CAT does.
+    fn key_on_a_line_of_its_own(&mut self) {
+        self.own_line = true;
+        self.rig.set_ptt_mode(PttMode::Vox);
+    }
+    /// It answers nothing, and Nexus has seen it.
+    fn link_goes_down(&mut self) {
+        self.silent(&[""]);
+        for _ in 0..40 {
+            self.steps(1);
+            if self.state.cat_ok == Some(false) {
+                break;
+            }
+        }
+        assert!(self.state.cat_link_down(), "scene: down");
+    }
+    /// …but for the lines it goes on not answering.
+    fn link_comes_back(&mut self, still: &[&'static str]) {
+        self.silent(still);
+        for _ in 0..200 {
+            self.steps(1);
+            if self.state.cat_ok == Some(true) {
+                break;
+            }
+        }
+        assert_eq!(self.state.cat_ok, Some(true), "scene: back");
+        self.steps(8);
+    }
+    /// No key: neither over CAT nor on a line of the radio's own.
+    fn nothing_keys(&mut self, what: &str) {
+        let before = self.radio.heard.lock().unwrap().overs.len();
+        self.arm();
+        self.engine.lock().unwrap().set_ptt(true);
+        for _ in 0..12 {
+            self.steps_of(1, 20.0);
+            assert!(!self.rig.keyed, "{what}: keyed, {:?}", self.transmits_on());
+        }
+        let overs = self.radio.heard.lock().unwrap().overs.len();
+        assert_eq!(overs, before, "{what}: keyed over CAT");
+        self.engine.lock().unwrap().set_ptt(false);
+        self.steps_of(2, 20.0);
+    }
+    /// A key goes out, on this frequency.
+    fn keys_on_mhz(&mut self, mhz: f64, what: &str) {
+        self.arm();
+        self.engine.lock().unwrap().set_ptt(true);
+        for _ in 0..40 {
+            self.steps_of(1, 20.0);
+            if self.rig.keyed {
+                break;
+            }
+        }
+        assert!(self.rig.keyed, "{what}: no key, {:?}", self.transmits_on());
+        let on = self.radio_transmits_on();
+        assert!((on - mhz).abs() < 1e-6, "{what}: on {on}");
+        self.engine.lock().unwrap().set_ptt(false);
+        self.steps_of(4, 20.0);
+    }
+    /// Where the radio itself transmits, by its dial, mode, shift and offset.
+    fn radio_transmits_on(&self) -> f64 {
+        let h = self.radio.heard.lock().unwrap();
+        let sign = match h.shift.as_str() {
+            "-" => -1.0,
+            "+" => 1.0,
+            _ => 0.0,
+        };
+        let offset = h.offset.parse::<f64>().unwrap_or(0.0);
+        let shift = if h.mode.contains("FM") {
+            sign * offset
+        } else {
+            0.0
+        };
+        (h.dial as f64 + shift) / 1e6
+    }
+}
+
+/// The radio holds minus 600 kHz on 144.390 and has not taken the simplex picked there.
+fn holds_the_last_shift(
+    (what, model, takes, caps): (&str, u32, Takes, &'static str),
+    shift: Shift,
+    own_line: bool,
+) -> Scene {
+    let mut s = knob_off_the_repeater(model, takes, caps);
+    if own_line {
+        s.key_on_a_line_of_its_own();
+    }
+    match shift {
+        Shift::Refused => s.refuse(Some("R ")),
+        Shift::Unanswered => s.silent(&["R "]),
+    }
+    s.arm();
+    s.pick(HERE);
+    s.steps(8);
+    assert!(
+        (s.radio_transmits_on() - 143.790).abs() < 1e-6,
+        "scene, {what}"
+    );
+    s
+}
+
+/// What may happen to a station with nothing said about the shift by the radio.
+const NOTHING_LEARNT: [&str; 10] = [
+    "nothing",
+    "link down",
+    "link opened again, radio silent",
+    "radio back",
+    "CAT off",
+    "CAT off and on",
+    "PTT method changed",
+    "Test CAT",
+    "20 m and back",
+    "picked again",
+];
+
+fn happens(s: &mut Scene, event: &str) {
+    let model = s.state.applied.rig_model;
+    match event {
+        "nothing" => {}
+        "link down" => s.link_goes_down(),
+        "link opened again, radio silent" => {
+            s.link_goes_down();
+            s.edit(|to| to.baud = 19_200);
+            s.steps(4);
+            assert_eq!(s.state.applied.baud, 19_200, "scene: opened again");
+            for _ in 0..20 {
+                s.steps(1);
+                if s.state.cat_link_down() {
+                    break;
+                }
+            }
+        }
+        "radio back" => {
+            let still = s.radio.silent.lock().unwrap().clone();
+            s.link_goes_down();
+            s.link_comes_back(&still);
+        }
+        "CAT off" | "CAT off and on" => {
+            s.edit(|to| to.rig_model = 0);
+            s.steps(4);
+            assert!(!s.rig.has_control(), "scene: no CAT");
+            if event.ends_with("on") {
+                s.edit(|to| to.rig_model = model);
+                s.steps(8);
+                assert!(s.rig.has_control(), "scene: CAT again");
+            }
+        }
+        "PTT method changed" => {
+            s.own_line = !s.own_line;
+            let to_be = if s.own_line { "dtr" } else { "cat" };
+            s.edit(|to| to.ptt_method = to_be.into());
+            s.steps(8);
+            assert_eq!(*s.rig.ptt_mode() == PttMode::Vox, s.own_line, "scene");
+        }
+        "Test CAT" => {
+            s.engine.lock().unwrap().hold_cat_port();
+            s.steps(3);
+            assert!(!s.rig.has_control(), "scene: the port is let go");
+            s.engine.lock().unwrap().release_cat_port();
+            s.steps(8);
+            assert!(s.rig.has_control(), "scene: opened again");
+        }
+        "20 m and back" => {
+            s.engine.lock().unwrap().set_frequency(14.250, "20m", "USB");
+            s.steps(4);
+            s.engine.lock().unwrap().set_frequency(HERE.0, "2m", "FM");
+            s.steps(8);
+        }
+        "picked again" => {
+            s.pick(HERE);
+            s.steps(8);
+        }
+        _ => unreachable!("{event}"),
+    }
+}
+
+/// ⛔ NOTHING BUT THE RADIO'S OWN YES CHANGES WHAT IT IS BELIEVED TO HOLD. A shift it refused, or never
+/// answered, leaves the last one in it, and a key would go out below the band: refused, and said,
+/// whatever becomes of the link, the PTT line, CAT or the mode, until the radio takes a shift.
+#[test]
+fn a_shift_the_radio_did_not_take_is_judged_whatever_becomes_of_the_link() {
+    for radio in RADIOS {
+        for shift in [Shift::Refused, Shift::Unanswered] {
+            for own_line in [false, true] {
+                for event in NOTHING_LEARNT {
+                    let what = format!("{}, {shift:?}, own line {own_line}, {event}", radio.0);
+                    let mut s = holds_the_last_shift(radio, shift, own_line);
+                    happens(&mut s, event);
+                    let judged = |s: &Scene, when: &str| {
+                        let radio = s.engine.lock().unwrap().snapshot().radio;
+                        let on = radio.tx_emission_mhz;
+                        assert!(!radio.tx_allowed, "{what}, {when}: {on:?}");
+                        assert!(radio.repeater_not_taken.is_some(), "{what}, {when}: said");
+                    };
+                    // A link opened again by the operator is written nothing until a key is wanted.
+                    let unwritten = ["CAT off and on", "PTT method changed", "Test CAT"];
+                    if !unwritten.contains(&event) {
+                        judged(&s, "before");
+                    }
+                    s.nothing_keys(&what);
+                    judged(&s, "after");
+                }
+            }
+        }
+    }
+}
+
+/// …nor does a key over CAT go out as the radio comes back, ahead of the read that finds it.
+#[test]
+fn a_shift_the_radio_did_not_take_is_judged_as_the_radio_comes_back() {
+    for radio in RADIOS {
+        for shift in [Shift::Refused, Shift::Unanswered] {
+            let what = format!("{}, {shift:?}", radio.0);
+            let mut s = holds_the_last_shift(radio, shift, false);
+            s.link_goes_down();
+            s.silent(if shift == Shift::Unanswered {
+                &["R "]
+            } else {
+                &[]
+            });
+            s.nothing_keys(&what);
+        }
+    }
+}
+
+/// The way out: every pick is sent again to a radio that did not take the last one, the same channel or
+/// another with the same shift, offset and tone. Once it takes it, the key goes out there.
+#[test]
+fn a_pick_after_one_the_radio_did_not_take_is_always_sent() {
+    for radio in RADIOS {
+        for shift in [Shift::Refused, Shift::Unanswered] {
+            for to in [HERE, ALSO_SIMPLEX] {
+                let what = format!("{}, {shift:?}, to {}", radio.0, to.0);
+                let mut s = holds_the_last_shift(radio, shift, false);
+                s.refuse(None);
+                s.silent(&[]);
+                s.pick(to);
+                s.steps(4);
+                assert!(s.transmits_on().1, "{what}: {:?}", s.transmits_on());
+                s.keys_on_mhz(to.0, &what);
+            }
+            // Still not taken: the other channel is judged on what the radio holds.
+            let what = format!("{}, {shift:?}, still not taken", radio.0);
+            let mut s = holds_the_last_shift(radio, shift, false);
+            s.pick(ALSO_SIMPLEX);
+            s.steps(8);
+            s.nothing_keys(&what);
+        }
+    }
+}
+
+/// …the tone as well, which is no licence question: the key is let out, and what is missing said, also
+/// with the link down or CAT off.
+#[test]
+fn a_tone_the_radio_did_not_take_is_said_and_sent_again_at_a_pick() {
+    use tempo_app::dto::RepeaterNotTaken::Holds;
+    for (what, model, takes, caps) in RADIOS {
+        for event in ["nothing", "link down", "CAT off"] {
+            let what = format!("{what}, {event}");
+            let mut s = Scene::new(model, takes, caps);
+            s.edit(|to| to.rig_model = model);
+            s.in_phone();
+            s.steps(4);
+            s.key_on_a_line_of_its_own();
+            s.refuse(Some("C "));
+            let to = (146.940, "plus", 600_000, 88.5);
+            s.pick(to);
+            s.steps(8);
+            happens(&mut s, event);
+            let said = s.engine.lock().unwrap().snapshot().radio.repeater_not_taken;
+            assert_eq!(said, Some(Holds), "{what}");
+            s.keys_on_mhz(147.540, &what);
+            if event == "nothing" {
+                s.refuse(None);
+                let mark = s.mark();
+                s.pick(to);
+                s.steps(4);
+                assert!(!s.sent(mark).is_empty(), "{what}: sent again");
+                assert_eq!(s.tone(), Some(885), "{what}");
+            }
+        }
+    }
+}
+
+/// ⛔ A REFUSED FREQUENCY LEAVES NOTHING OF THE LAST REPEATER BEHIND: the shift and tone shown go out on
+/// the dial the radio stayed on, so that the radio transmits where Nexus shows, and the licence is
+/// judged there, whatever becomes of the link. No key goes out ahead of them.
+#[test]
+fn a_refused_frequency_puts_the_shown_shift_on_the_dial_the_radio_stayed_on() {
+    for (what, model, takes, caps) in RADIOS {
+        for own_line in [false, true] {
+            for event in NOTHING_LEARNT {
+                let what = format!("{what}, own line {own_line}, {event}");
+                let mut s = knob_off_the_repeater(model, takes, caps);
+                if own_line {
+                    s.key_on_a_line_of_its_own();
+                }
+                s.pick_one_out_of_its_range();
+                s.steps_of(12, 20.0);
+                s.refuse(None);
+                assert_eq!(s.engine.lock().unwrap().settings().dial_mhz, 144.390);
+                assert!((s.radio_transmits_on() - 144.390).abs() < 1e-6, "{what}");
+                assert_eq!(s.transmits_on(), (144.390, true), "{what}");
+                happens(&mut s, event);
+                // Over CAT nothing can key a radio that answers nothing.
+                if own_line || !["link down", "link opened again, radio silent"].contains(&event) {
+                    s.keys_on_mhz(144.390, &what);
+                }
+            }
+        }
+    }
+}
+
+/// ⛔ …but not on a dial that frequency's shift does not belong to. Refused, and the dial not read back,
+/// Nexus shows 444 MHz while the radio stands on 144.390, where plus 5 MHz is out of the band: judged
+/// on the dial the radio was last on.
+#[test]
+fn a_shift_sent_on_a_dial_nexus_does_not_show_is_judged_on_the_radio_s() {
+    for (what, model, takes, caps) in RADIOS {
+        let mut s = knob_off_the_repeater(model, takes, caps);
+        s.refuse(Some("F "));
+        s.silent(&["f"]);
+        s.pick((444.000, "plus", 5_000_000, 0.0));
+        s.arm();
+        s.steps_of(8, 20.0);
+        assert!(
+            (s.radio_transmits_on() - 149.390).abs() < 1e-6,
+            "scene, {what}"
+        );
+        assert!(s.locked_on(149.390), "{what}: {:?}", s.transmits_on());
+        s.nothing_keys(what);
+    }
+}
+
+/// ⛔ A shift sent and not answered may be in the radio, beside the last one it said yes to: with
+/// either below the band, no key goes out, until the radio says yes to one.
+#[test]
+fn a_shift_sent_and_not_answered_may_be_in_the_radio() {
+    for (what, model, takes, caps) in RADIOS {
+        let mut s = Scene::new(model, takes, caps);
+        s.in_phone();
+        s.steps(4);
+        s.pick(HERE);
+        s.steps(4);
+        assert_eq!(s.transmits_on(), (144.390, true), "scene, {what}");
+        s.silent(&["R "]);
+        s.pick(FIRST);
+        s.steps(8);
+        s.pick(HERE);
+        s.steps(8);
+        let radio = s.engine.lock().unwrap().snapshot().radio;
+        let unknown = Some(tempo_app::dto::RepeaterNotTaken::Unknown);
+        assert_eq!(radio.repeater_not_taken, unknown, "{what}");
+        assert!(!radio.tx_allowed, "{what}");
+        s.nothing_keys(what);
+        s.silent(&[]);
+        s.pick(HERE);
+        s.steps(4);
+        s.keys_on_mhz(HERE.0, what);
+    }
+}
+
+/// ⛔ Each radio's shift is its own: a switch says nothing of the next one, and the one left is still
+/// known when it comes back on another link. Another model under the same name is another radio.
+#[test]
+fn what_a_radio_holds_goes_with_the_radio() {
+    let shifts = |s: &Scene| s.rig.held_repeater().shifts_hz();
+    let mut s = holds_the_last_shift(RADIOS[0], Shift::Refused, false);
+    assert_eq!(shifts(&s), [Some(-600_000)], "scene");
+    let first = s.state.applied.clone();
+    let mut next = first.clone();
+    next.rig_model = RADIOS[3].1;
+    let mut to = |s: &mut Scene, id, transport: &Transport, from| {
+        let incoming = MonitorConn {
+            id,
+            transport: transport.clone(),
+            rig: Rig::rigctld(&s.radio.addr),
+            rigctld_proc: None,
+            last_poll: 0.0,
+            ticks: 0,
+            smeter_supported: None,
+            freq_misses: 0,
+            open_failures: 0,
+            retry_after_ms: 0.0,
+        };
+        s.state
+            .install_handoff_connection(&mut s.rig, incoming, transport, from);
+    };
+    to(&mut s, 2, &next, 1);
+    assert_eq!(shifts(&s), [], "another radio");
+    to(&mut s, 1, &first, 2);
+    assert_eq!(shifts(&s), [Some(-600_000)], "the first one again");
+    to(&mut s, 2, &next, 1);
+    to(&mut s, 1, &next, 2);
+    assert_eq!(shifts(&s), [], "another model in its place");
 }
