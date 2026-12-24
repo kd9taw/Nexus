@@ -21441,11 +21441,17 @@ impl RadioLoop {
                             }
                             self.sat_inferred_keyed = eng.sat_inferred_keyed();
                             self.split_inferred_keyed = eng.split_inferred_keyed();
-                        } else if on {
-                            // Another radio is in use, and is not shown as keyed for this one. But
-                            // this one is still in hand, and on the air: the loop goes on writing
-                            // nothing to a keyed radio, until the one in use has said.
-                            self.rig_keyed = true;
+                        } else {
+                            // Another radio is in use, but this one is still in hand: the loop goes
+                            // by what it says, both ways, and writes nothing to it while it is keyed.
+                            self.rig_keyed = on;
+                            // The radio in use is not shown as keyed for one keyed at its own
+                            // microphone. One NEXUS keyed that has not let go is on the air, and
+                            // stays shown. And "not keyed" is always told: a "keyed" known before
+                            // the change would stand for good on a radio with no PTT read.
+                            if rig.keyed || !on {
+                                engine_lock(engine).observe_rig_ptt(on);
+                            }
                         }
                         self.ptt_unanswered_since = None;
                     } else {

@@ -665,3 +665,214 @@ fn a_keyed_radio_is_never_hidden() {
         assert!(s.radio().rig_keyed, "{back}: A is on the air");
     }
 }
+
+/// ⛔ A RADIO NEXUS KEYED THAT DOES NOT LET GO IS ON THE AIR, and the change of radio waits for it.
+/// The screen says so on every tick until it has let go, beside the line that says why the change
+/// waits; and then no longer, also with a B that cannot say whether it is keyed.
+#[test]
+fn a_radio_nexus_keyed_that_does_not_let_go_stays_shown_on_the_air() {
+    for (same_dial, b_says_ptt) in [(true, true), (false, true), (true, false)] {
+        let mut s = Station::new(false);
+        s.b.lock().unwrap().no_ptt_read = !b_says_ptt;
+        if same_dial {
+            let mut e = s.engine.lock().unwrap();
+            e.set_active_radio(s.b_id);
+            e.set_frequency(14.250, "20m", "USB");
+            e.set_active_radio(0);
+            drop(e);
+            s.b.lock().unwrap().vfo_a = 14_250_000;
+            s.run(2_000.0);
+        }
+        s.ptt(true);
+        s.run(1_500.0);
+        s.a.lock().unwrap().refuses_unkey = true;
+        s.to(s.b_id);
+        let mut dark = 0;
+        for _ in 0..500 {
+            s.tick();
+            dark += usize::from(!s.radio().rig_keyed);
+        }
+        assert!(s.a.lock().unwrap().keyed, "premise: A is on the air");
+        assert_eq!(s.last_active, 0, "premise: the change waits");
+        assert_eq!(dark, 0, "ticks of 500 not shown on the air");
+        if same_dial {
+            let line = s.radio().audio_error.unwrap_or_default();
+            assert!(line.contains("has not confirmed"), "{line}");
+        }
+
+        // It lets go while the monitor still has B's connection.
+        let pool = Arc::clone(&s.pool);
+        let monitor = pool.lock().unwrap();
+        s.a.lock().unwrap().refuses_unkey = false;
+        s.run(1_500.0);
+        assert!(!s.a.lock().unwrap().keyed, "premise: A let go");
+        assert!(s.state.handoff_deferred, "premise: the change still waits");
+        assert!(
+            !s.radio().rig_keyed,
+            "A let go: B says its PTT {b_says_ptt}"
+        );
+        drop(monitor);
+        s.run(500.0);
+        assert_eq!(s.last_active, s.b_id, "the change is made");
+        assert!(!s.radio().rig_keyed, "on B, B says its PTT {b_says_ptt}");
+    }
+}
+
+/// A keyed at its own microphone, the change of radio waits, and A is let go of meanwhile: Nexus
+/// takes A's word for that. B, which cannot say whether it is keyed, is tuned at once, not after
+/// the five seconds a PTT read may go unanswered; and it is not shown as keyed.
+#[test]
+fn a_radio_let_go_of_while_the_change_waits_does_not_hold_the_new_one() {
+    for known_before in [true, false] {
+        let mut s = Station::new(false);
+        s.b.lock().unwrap().no_ptt_read = true;
+        s.a.lock().unwrap().mic = true;
+        let b = s.b_id;
+        if known_before {
+            s.run(1_100.0);
+            assert!(s.radio().rig_keyed, "premise");
+            s.to(b);
+        } else {
+            s.before_a_answers("t", move |e| e.set_active_radio(b));
+            s.until_answered("PTT");
+        }
+        assert!(s.state.rig_keyed, "premise: the loop knows A is keyed");
+        let pool = Arc::clone(&s.pool);
+        let monitor = pool.lock().unwrap();
+        s.run(300.0);
+        s.a.lock().unwrap().mic = false;
+        s.run(1_500.0);
+        assert!(s.state.handoff_deferred, "premise: the change still waits");
+        assert!(!s.radio().rig_keyed, "known before: {known_before}");
+        drop(monitor);
+        s.engine.lock().unwrap().set_frequency(7.211, "40m", "LSB");
+        let mut ticks = 0;
+        while s.b.lock().unwrap().vfo_a != 7_211_000 && ticks < 500 {
+            s.tick();
+            ticks += 1;
+        }
+        assert!(ticks <= 5, "B tuned after {} ms", ticks * 20);
+        assert!(!s.radio().rig_keyed, "known before: {known_before}");
+    }
+}
+
+/// A satellite's receive leg that A took is not confirmed for B.
+#[test]
+fn the_satellite_leg_the_radio_left_took_is_not_the_new_ones() {
+    for change in [false, true] {
+        let mut s = Station::new(false);
+        {
+            let mut e = s.engine.lock().unwrap();
+            let transponder = tempo_core::doppler::Transponder {
+                uplink_centre_hz: 145_965_000,
+                downlink_centre_hz: 435_640_000,
+                invert: true,
+                half_width_hz: 30_000,
+            };
+            e.set_sat_transponder(Some(("RS-44|linear".into(), 0, transponder)));
+            e.sat_tune_nominal(SSB_BIRD, 1_000_000);
+            assert_eq!(e.settings().active_radio, 0, "premise");
+        }
+        let b = s.b_id;
+        s.before_a_answers("F 435640000", move |e| {
+            if change {
+                e.set_active_radio(b);
+            }
+        });
+        s.until_answered("satellite leg");
+        let e = s.engine.lock().unwrap();
+        let leg = e.sat_binding().and_then(|b| b.downlink_mhz);
+        assert_eq!(leg.is_some(), !change, "{leg:?}");
+    }
+}
+
+/// The width an Icom on Nexus's own CI-V took, or kept when it refused another.
+#[test]
+fn the_width_an_icom_left_took_or_kept_is_not_the_new_ones() {
+    for (refused, change) in [(false, false), (false, true), (true, false), (true, true)] {
+        let mut s = Station::new(false);
+        let (daemon, rig, _regs) = civ_daemon_rig(false);
+        s.rig = rig;
+        s.state.rigctld_proc = Some(CatDaemon::Native(daemon));
+        s.run(3_000.0);
+        let pool = Arc::clone(&s.pool);
+        let monitor = pool.lock().unwrap();
+        if change {
+            s.to(s.b_id);
+        }
+        if refused {
+            s.state.last_mode = "PKTUSB".into();
+        }
+        {
+            let mut e = s.engine.lock().unwrap();
+            e.request_filter_width(1_900);
+            e.clear_rig_passband(); // what the press itself put on screen is not the point
+        }
+        let mut shown = None;
+        for _ in 0..200 {
+            s.tick();
+            if !s.engine.lock().unwrap().passband_request_pending() {
+                shown = Some(s.radio().filter_width_hz);
+                break;
+            }
+        }
+        drop(monitor);
+        let shown = shown.expect("the request went to the radio");
+        assert_eq!(shown.is_some(), !change, "refused {refused}: {shown:?}");
+    }
+}
+
+/// The slices of a Flex.
+#[test]
+fn the_slices_of_a_flex_left_are_not_the_new_radios() {
+    use tempo_app::engine::slices::{SliceIntent, SliceRefusal};
+    for change in [false, true] {
+        let sim = tempo_flexsim::Simulator::start(
+            tempo_flexsim::Session::v4_gui_client(),
+            tempo_flexsim::Config::default(),
+        )
+        .unwrap();
+        let station = tempo_net::flex::encode::Station::new(crate::flex::STATION).unwrap();
+        let config = tempo_net::flex::session::Config::new(station);
+        let daemon = crate::flex::FlexDaemon::start_with(sim.tcp_addr(), 0, config).unwrap();
+        let mut s = Station::new(false);
+        s.state.rigctld_proc = Some(CatDaemon::Flex(daemon));
+        let pool = Arc::clone(&s.pool);
+        let monitor = pool.lock().unwrap();
+        if change {
+            s.to(s.b_id);
+        }
+        s.run(2_000.0);
+        let agc = SliceIntent::Agc {
+            speed: "fast".into(),
+        };
+        let asked = s.engine.lock().unwrap().request_slice(0, agc);
+        drop(monitor);
+        let none_known = matches!(asked, Err(SliceRefusal::NoClient));
+        assert_eq!(none_known, change, "{asked:?}");
+    }
+}
+
+/// The VFO read that the split check makes for itself.
+#[test]
+fn the_vfo_the_split_check_reads_of_the_radio_left_is_not_the_new_ones() {
+    for change in [false, true] {
+        let mut s = Station::new(true);
+        s.a.lock().unwrap().says = vec![("s", "0\nVFOB\n"), ("v", "VFOB\n")];
+        names_a_vfo(&mut s);
+        s.state.split_detect = Some(crate::baud_ladder::SplitDetect::Native);
+        if change {
+            s.to(s.b_id);
+        }
+        s.engine.lock().unwrap().observe_rig_vfo(false);
+        s.a.lock().unwrap().asked.clear();
+        let engine = Arc::clone(&s.engine);
+        assert!(!s
+            .state
+            .radio_transmits_where_it_listens(&engine, &mut s.rig));
+        let asked = s.a.lock().unwrap().asked.iter().any(|l| l == "v");
+        assert!(asked, "premise: A was asked");
+        let vfo = s.radio().active_vfo;
+        assert_eq!(vfo == "B", !change, "{vfo}");
+    }
+}
