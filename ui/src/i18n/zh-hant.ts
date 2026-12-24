@@ -12137,7 +12137,7 @@ export const ZH_HANT: PartialCatalog = {
   "osn.consent.scores": "Nexus 還會大約每分鐘傳送一次你的呼號、四位網格定位、波段和模式，以及你的電台正在解碼的呼號和每個呼號的接收強度，用於請求評分。在「分享我的呼叫結果」開啟期間，伺服器會將這些內容與每次回覆的副本一起保留八天；此後，只保留與你呼叫過的電台有關的部分，保留時間與該次呼叫的記錄相同。",
   "osn.consent.address": "與任何伺服器一樣，伺服器能看到你的網路位址。",
   "osn.consent.notSent": "不傳送：音訊或你的日誌簿。比賽期間不傳送任何內容。",
-  "osn.consent.stop.step": "如要參與，請勾選此框；不勾選則不傳送任何內容。日後如要停止，請在 設定 ▸ Spot 與提醒 ▸ Open Spotting Network 中關閉「分享我的呼叫結果」和「顯示評分」。如只想停止波段資料，請在同一處按「停止使用波段資料」，然後按「套用」。",
+  "osn.consent.stop.step": "如要參與，請勾選此框；不勾選則不傳送任何內容。日後如要停止，請在 設定 ▸ Spot 與提醒 ▸ Open Spotting Network 中關閉「分享我的呼叫結果」和「顯示評分」。如只想停止波段資料，請在同一處按「停止使用波段資料」。",
   "osn.consent.full": "傳送和保留的全部內容，完整說明：",
   "osn.consent.removal": "如需刪除你的紀錄，請寫信至 hello@openspotting.org 並註明你的呼號。你的電台解碼到的內容不會刪除：這些內容會保留，並以你的呼號作為接收方，同時保留你發射的時間以及當天由你的網路位址產生的加擾標記。只會從中去掉你發出的訊息及其音訊偏移和功率。",
   "osn.settings.legend": "Open Spotting Network",
@@ -12186,7 +12186,7 @@ export const ZH_HANT: PartialCatalog = {
   "osn.consent.figures": "為了「傳播」中的波段資料，Nexus 會向伺服器請求，並傳送你網格定位的前兩個字母；對於「誰可能聽到我」，還會傳送波段；不帶呼號。當其中一個框顯示在螢幕上時以及之後最多一分半鐘內會請求；通知開啟期間，大約每 15 分鐘請求一次；請求失敗或回覆延遲後會提前請求。託管該伺服器的 Cloudflare 會在其請求記錄檔中保留你的網路位址以及這兩個字母，對於「誰可能聽到我」還會保留波段，最多七天。",
   // A yes starts the notices: MACHINE TRANSLATION, for a native speaker to check.
   "osn.consent.notices": "你第一次同意使用波段資料時，開通和關閉通知即為開啟狀態。",
-  "osn.consent.stop.settings.figures": "如要停止，請關閉下方的兩個開關：「分享我的呼叫結果」和「顯示評分」。只要其中任一開啟，Nexus 就會大約每分鐘請求一次評分，如果你使用波段資料，也會請求波段資料；兩者都關閉時，不傳送任何內容。如只想停止波段資料，請按「停止使用波段資料」，然後按「套用」。",
+  "osn.consent.stop.settings.figures": "如要停止，請關閉下方的兩個開關：「分享我的呼叫結果」和「顯示評分」。只要其中任一開啟，Nexus 就會大約每分鐘請求一次評分，如果你使用波段資料，也會請求波段資料；兩者都關閉時，不傳送任何內容。如只想停止波段資料，請按「停止使用波段資料」。",
   // The Open Spotting Network invitation: MACHINE TRANSLATION, for a native speaker to check.
   "osn.invite.value.h": "你能得到什麼",
   "osn.invite.value": "在「傳播」中，今天就能用的波段資料：未來一小時從你所在地區可能開通的波段、那裡聽到的 DXCC 實體，以及你可能在哪裡被聽到。電台評分仍在學習中，準備好後會顯示在 FT8 和 FT4 電台旁：每個評分是呼叫該電台最終完成通聯的機率，幫你挑選較可能通聯的電台。這一切都是為了幫你通聯更多電台，少浪費呼叫。",
@@ -12209,7 +12209,7 @@ export const ZH_HANT: PartialCatalog = {
   // "Share what my radio decodes": MACHINE TRANSLATION, for a native speaker to check.
   "osn.consent.heard": "「分享我的電台解碼內容」，隨「分享我的呼叫結果」而定：大約每分鐘一次，Nexus 傳送你的電台解碼到的FT8 和 FT4 訊息，附帶你的呼號和四位定位碼：每個時段的開始時間、波段和本振頻率，以及按解碼原樣的每則訊息及其訊號報告、時間偏移和音訊偏移。它也說明你的電台在哪些時段什麼也沒解碼到、在哪些時段你在發射，並對這些時段傳送你發出的訊息（其中的定位碼截為四位）、其音訊偏移，以及僅在你輸入了電台額定功率且電台回報電平時的功率。這些資料無限期保留，並可能以你的呼號作為接收方公開，就像 PSK Reporter 顯示誰聽到了誰一樣。",
   "osn.consent.stop.heard.step": "如只想停止傳送電台解碼內容，請在那裡關閉「分享我的電台解碼內容」。",
-  "osn.consent.stop.heard.settings": "如只想停止傳送電台解碼內容，請關閉「分享我的電台解碼內容」，然後按「套用」。",
+  "osn.consent.stop.heard.settings": "如只想停止傳送電台解碼內容，請關閉「分享我的電台解碼內容」。",
   "osn.step.heard.title": "Open Spotting Network：你的電台解碼內容",
   "osn.step.heard.what": "你正在與 Open Spotting Network 分享你的呼叫結果。現在 Nexus 也可以把你的電台解碼內容傳送給它，用於該網路關於誰聽到了誰的公開紀錄。",
   "osn.step.heard.heading": "分享會傳送什麼",

@@ -49,9 +49,9 @@ const CONSENT: Record<string, string> = {
   // Where the consent page and Settings describe the notices: a yes starts them.
   'osn.consent.notices': 'Opening and closing notices start on the first time you say yes to the band figures.',
   'osn.consent.stop.settings.figures':
-    'To stop, turn off both switches below, “Share how my calls end” and “Show scores”. While either is on, Nexus asks for scores about once a minute and, if you use them, for the band figures; with both off, nothing is sent. To stop only the band figures, press “Stop using the band figures” and press Apply.',
+    'To stop, turn off both switches below, “Share how my calls end” and “Show scores”. While either is on, Nexus asks for scores about once a minute and, if you use them, for the band figures; with both off, nothing is sent. To stop only the band figures, press “Stop using the band figures”.',
   'osn.consent.stop.step':
-    'To take part, tick the box; left unticked, nothing is sent. To stop later, turn off “Share how my calls end” and “Show scores” in Settings ▸ Spots and alerts ▸ Open Spotting Network. To stop only the band figures, press “Stop using the band figures” there and press Apply.',
+    'To take part, tick the box; left unticked, nothing is sent. To stop later, turn off “Share how my calls end” and “Show scores” in Settings ▸ Spots and alerts ▸ Open Spotting Network. To stop only the band figures, press “Stop using the band figures” there.',
   'osn.settings.figures.on': 'Band figures in Conditions: in use.',
   'osn.settings.figures.off':
     'Band figures in Conditions: not in use. Using them sends the first two letters of your locator and, for "Who may hear me", the band, with no callsign.',

@@ -3,6 +3,15 @@
 // EVERY WAY A TYPED VALUE CAN LEAVE THE PAGE UNSAVED: another radio, another "My station" profile, a configuration
 // profile, a backup, a reset, the page closed, Nexus closed. Each time the value is named, by the one road they share
 // (`takePage` in SettingsPanel.tsx; for a Nexus that closes, the note in settings/waitingNote.ts).
+import { EN } from '../i18n/en'
+import { DE } from '../i18n/de'
+import { ES } from '../i18n/es'
+import { FR } from '../i18n/fr'
+import { IT } from '../i18n/it'
+import { JA } from '../i18n/ja'
+import { RU } from '../i18n/ru'
+import { ZH } from '../i18n/zh'
+import { ZH_HANT } from '../i18n/zh-hant'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { cloneElement } from 'react'
 import { t } from '../i18n'
@@ -505,6 +514,23 @@ describe('an Open Spotting Network switch turned off', () => {
     ['figures', () => figures('stop'), { figures: false }],
     ['notices', () => press(NOTICES), { notices: false }],
   ])('%s: off at the station at once, without Apply, and nothing else changed', async (_key, off, left) => {
+    await open()
+    off()
+    await rest()
+    expect(osn()).toEqual({ ...YES, ...left })
+    expect(bar()).not.toContain('Not applied yet')
+  })
+  // What the consent text says to press is the whole of it, in every language: no Apply is asked for, and none is needed.
+  it.each([
+    ['osn.consent.stop.step', 'osn.settings.figures.stop', () => figures('stop'), { figures: false }],
+    ['osn.consent.stop.settings.figures', 'osn.settings.figures.stop', () => figures('stop'), { figures: false }],
+    ['osn.consent.stop.heard.settings', HEARD, () => press(HEARD), { sendHeard: false }],
+  ] as const)('%s: names the one control that stops it, and that control does', async (text, control, off, left) => {
+    for (const [lang, cat] of Object.entries({ en: EN, de: DE, es: ES, fr: FR, it: IT, ja: JA, ru: RU, zh: ZH, 'zh-hant': ZH_HANT })) {
+      const say = (key: string) => String((cat as Readonly<Record<string, unknown>>)[key])
+      expect(say(text), lang).toContain(say(control))
+      expect(say(text), lang).not.toContain(say('settings.saving.apply'))
+    }
     await open()
     off()
     await rest()

@@ -28,7 +28,7 @@ const CONSENT: Record<string, string> = {
   'osn.consent.stop.heard.step':
     'To stop only sending what your radio decodes, turn off “Share what my radio decodes” there.',
   'osn.consent.stop.heard.settings':
-    'To stop only sending what your radio decodes, turn off “Share what my radio decodes” and press Apply.',
+    'To stop only sending what your radio decodes, turn off “Share what my radio decodes”.',
   'osn.step.heard.title':
     'Open Spotting Network: what your radio decodes',
   'osn.step.heard.what':
