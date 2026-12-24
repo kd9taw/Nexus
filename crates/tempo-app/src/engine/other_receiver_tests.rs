@@ -264,3 +264,188 @@ fn cw_queued_before_the_press_is_dropped_with_the_reason() {
     assert_eq!(e.poll_cw_one(), None);
     assert_eq!(e.cw_keyer_error().as_deref(), Some(REFUSED_OTHER_DIAL));
 }
+
+/// A two-receiver radio with no split transmits on MAIN (IC-7610) or on the receiver selected
+/// (FTX-1); in split, on SUB.
+struct Radio {
+    hz: [f64; 2],
+    on_sub: bool,
+    split: bool,
+}
+
+impl Radio {
+    /// What the radio loop reads and tells the engine, until nothing more follows from it.
+    fn told(&mut self, e: &mut Engine) {
+        let hz = |mhz: f64| (mhz * 1e6).round() as u64;
+        for _ in 0..4 {
+            let (on, other) = if self.on_sub {
+                (Sub, Main)
+            } else {
+                (Main, Sub)
+            };
+            let shown = hz(self.hz[usize::from(self.on_sub)]);
+            let selected = e.rig_receiver() != Some(on);
+            e.observe_rig_receiver(Some(on));
+            if hz(e.settings.dial_mhz) != shown {
+                if selected {
+                    e.observe_rig_freq_after_vfo_select(shown, false);
+                } else {
+                    e.observe_rig_freq(shown);
+                }
+            }
+            if e.other_receiver_wanted() {
+                let read = hz(self.hz[usize::from(!self.on_sub)]);
+                e.observe_other_receiver(other, Some((read, self.split)));
+            }
+            if e.take_split_request() != Some(None) {
+                return;
+            }
+            // A dial turned under Nexus's split ends it, and that selects MAIN on an Icom.
+            self.split = false;
+            self.on_sub = false;
+            e.rig_split_cleared();
+        }
+        panic!("the split off never settles");
+    }
+}
+
+/// ⛔ EVERY DIAL THE RADIO MAY TRANSMIT ON IS JUDGED, THE ONE SHOWN INCLUDED, whichever receiver is
+/// selected, whoever set the split, and whether a dial was turned before SUB was pressed or after.
+/// And nothing else is: a dial it cannot transmit on refuses nobody.
+#[test]
+fn every_dial_the_radio_may_transmit_on_is_judged() {
+    let mut wrong = Vec::new();
+    for split in [
+        "off",
+        "Nexus's",
+        "Nexus's, ended at the radio",
+        "the radio's",
+    ] {
+        for case in 0..16 {
+            let [press_sub, main_out, sub_out, turned_first] =
+                [8, 4, 2, 1].map(|bit| case & bit != 0);
+            let mut e = station("phone", 14.250, "USB");
+            let mut radio = Radio {
+                hz: [14.250, 14.255],
+                on_sub: false,
+                split: false,
+            };
+            radio.told(&mut e);
+            if split.starts_with("Nexus") {
+                e.request_operator_split(Some(14.255)).unwrap();
+                assert_eq!(e.take_split_request(), Some(Some(14.255)));
+                e.rig_split_applied(14_255_000);
+                radio.split = true;
+                radio.told(&mut e);
+            }
+            radio.split = split == "the radio's" || split == "Nexus's";
+            radio.told(&mut e);
+            assert!(e.tx_allowed(), "scene: both dials inside, split {split}");
+            for turn in [turned_first, !turned_first] {
+                if turn {
+                    radio.hz = [
+                        if main_out { 14.200 } else { 14.250 },
+                        if sub_out { 14.180 } else { 14.255 },
+                    ];
+                } else {
+                    radio.on_sub = press_sub;
+                }
+                radio.told(&mut e);
+            }
+            let inside = if radio.split && !radio.on_sub && split == "the radio's" {
+                // KNOWN GAP, as it always was: a split set at the radio with MAIN selected is seen
+                // only with "Follow the radio's split" on.
+                !main_out
+            } else if radio.split {
+                !sub_out
+            } else {
+                !main_out && (!radio.on_sub || !sub_out)
+            };
+            if e.tx_allowed() != inside {
+                wrong.push(format!(
+                    "split {split}, SUB pressed {press_sub}, MAIN outside {main_out}, SUB outside \
+                     {sub_out}, turned first {turned_first}: allowed {}",
+                    e.tx_allowed()
+                ));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// ⛔ THE SAME RADIO BACK AFTER A LOST LINK is still on SUB as far as anybody knows, and its MAIN
+/// has not been read: the lock stands until it has.
+#[test]
+fn a_lost_link_leaves_sub_selected_and_main_unread() {
+    let mut e = station("phone", 14.250, "USB");
+    on_sub(&mut e, Some(14.240), false);
+    assert!(e.tx_allowed(), "control: MAIN read, inside");
+    e.rig_receivers_unread();
+    assert!(!e.tx_allowed(), "MAIN may have been turned meanwhile");
+    on_sub(&mut e, Some(14.200), true);
+    assert!(e.tx_allowed(), "control: split at the radio, SUB transmits");
+    e.rig_receivers_unread();
+    assert!(!e.tx_allowed(), "the split may have ended meanwhile");
+    on_sub(&mut e, Some(14.240), false);
+    assert!(e.tx_allowed(), "read again");
+    e.rig_receivers_unread();
+    e.observe_rig_receiver(Some(Main));
+    assert!(e.tx_allowed(), "back on MAIN: the dial shown is the one");
+}
+
+/// A radio whose MAIN cannot be read without moving it says only whether it is in split.
+#[test]
+fn on_sub_with_main_unreadable_only_a_split_keys() {
+    let mut e = station("phone", 14.250, "USB");
+    e.observe_rig_receiver(Some(Sub));
+    e.observe_radio_split_alone(Main, true);
+    assert!(e.tx_allowed(), "in split SUB transmits, the dial shown");
+    e.observe_radio_split_alone(Main, false);
+    assert!(
+        !e.tx_allowed(),
+        "MAIN transmits, and nobody knows where it is"
+    );
+    let told = e.snapshot().radio.tx_other_dial.expect("a reason");
+    assert_eq!((told.receiver.as_str(), told.mhz), ("main", None));
+}
+
+/// ⛔ A lock on the split's transmit dial does not open for want of a reading: not when SUB is
+/// pressed and then MAIN again, nor when the link is lost and back.
+#[test]
+fn a_lock_on_the_split_dial_stands_until_it_is_read_inside() {
+    let mut e = station("phone", 14.250, "USB");
+    in_nexus_split(&mut e, 14.255, 14.255, true);
+    e.observe_other_receiver(Sub, Some((14_200_000, true)));
+    assert!(!e.tx_allowed(), "scene: the Sub was turned to 14.200");
+    e.observe_other_receiver(Sub, None);
+    assert!(!e.tx_allowed(), "it could not be read");
+    e.rig_receivers_unread();
+    assert!(!e.tx_allowed(), "the link is lost");
+    e.observe_rig_receiver(Some(Main));
+    assert!(!e.tx_allowed(), "…and back, the Sub not read yet");
+    e.observe_rig_receiver(Some(Sub));
+    e.observe_rig_freq_after_vfo_select(14_200_000, false);
+    assert!(!e.tx_allowed(), "SUB pressed");
+    e.observe_rig_receiver(Some(Main));
+    e.observe_rig_freq_after_vfo_select(14_250_000, false);
+    assert!(!e.tx_allowed(), "MAIN pressed again, the Sub not read yet");
+    e.observe_other_receiver(Sub, Some((14_255_000, true)));
+    assert!(e.tx_allowed(), "control: turned back inside");
+}
+
+/// …nor does the one of a split ended at the radio, on SUB with MAIN outside.
+#[test]
+fn a_split_known_to_have_ended_is_not_taken_for_standing_after_a_lost_link() {
+    let mut e = station("phone", 14.200, "USB");
+    in_nexus_split(&mut e, 14.255, 14.255, true);
+    e.observe_rig_receiver(Some(Sub));
+    e.observe_rig_freq_after_vfo_select(14_255_000, false);
+    e.observe_other_receiver(Main, Some((14_200_000, false)));
+    assert!(!e.tx_allowed(), "scene: MAIN transmits, on 14.200");
+    e.observe_other_receiver(Main, None);
+    assert!(!e.tx_allowed(), "it could not be read");
+    e.rig_receivers_unread();
+    assert!(!e.tx_allowed(), "the link is lost");
+    e.observe_rig_receiver(Some(Sub));
+    assert!(!e.tx_allowed(), "…and back, MAIN not read yet");
+}

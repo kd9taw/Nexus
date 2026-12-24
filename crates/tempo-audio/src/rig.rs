@@ -807,6 +807,44 @@ fn receiver_reply(reply: &str) -> Option<(u64, bool)> {
     (hz >= 1.0).then_some((hz.round() as u64, split != 0))
 }
 
+/// The CI-V address (Hamlib's default) of a radio that may have no command 25, the one that reads a
+/// receiver without selecting it: an IC-7600 or IC-7800, by its firmware. Hamlib 4.7.1 tries the
+/// command as it opens these two (`x25x26_possibly`) and has it always on an IC-7610 and IC-785x
+/// (`x25x26_always`), and never says which it found.
+fn may_lack_command_25(hamlib_model: u32) -> Option<u8> {
+    match hamlib_model {
+        3056 => Some(0x6a),
+        3063 => Some(0x7a),
+        _ => None,
+    }
+}
+
+/// What came back for `25 00` sent raw ([`Rig::reads_the_other_receiver_still`]).
+#[derive(Debug, PartialEq, Eq)]
+enum Command25 {
+    /// The radio's own answer: it has the command, or refused it (`FA`).
+    Said(bool),
+    /// Only the question itself: this cable or port echoes, and the answer came behind it.
+    Echo,
+}
+
+fn command_25_reply(reply: &str) -> Option<Command25> {
+    let frame = reply
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("Send raw answer:"))?;
+    let bytes: Vec<&str> = frame.split_whitespace().collect();
+    // The question is `FE FE <radio> E0 25 00 FD`, the answer `FE FE E0 <radio> 25 00 <dial> FD`
+    // or `FE FE E0 <radio> FA FD`.
+    let echoed = bytes.get(3) == Some(&"0xe0");
+    let answer = if echoed { bytes.get(7..)? } else { &bytes[..] };
+    match (answer.get(2), answer.get(4)) {
+        (Some(&"0xe0"), Some(&"0x25")) => Some(Command25::Said(true)),
+        (Some(&"0xe0"), Some(&"0xfa")) => Some(Command25::Said(false)),
+        _ if echoed && answer.is_empty() => Some(Command25::Echo),
+        _ => None,
+    }
+}
+
 /// What Fake It's split read ([`Rig::fake_it_read_split`]) got from the radio.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SplitRead {
@@ -983,6 +1021,14 @@ pub struct Rig {
     /// width ([`tuning::hamlib_mode_width`]) and the FTX-1's AGC codes
     /// ([`crate::rigmodels::hamlib_agc_to_wire`]). Set where the link is opened.
     hamlib_model: u32,
+    /// The CI-V address the operator set for the radio on this link; `None` = the model's own.
+    civ_addr: Option<u8>,
+    /// Whether the radio has CI-V command 25, once it has said, and how often it was asked
+    /// ([`Self::reads_the_other_receiver_still`]).
+    command_25: Option<bool>,
+    command_25_asked: u8,
+    /// …and this link gives the question back ahead of the answer.
+    command_25_echoed: bool,
     /// This link reads the speech compressor's level as Icom's `14 0E` byte over 255, one of
     /// eleven steps (#633; [`crate::civ::commands::comp_level_from_read`]), so every `l COMP` it
     /// reads is turned into the step there ([`Self::level_as_read`]). Set where the link is opened.
@@ -1296,6 +1342,10 @@ impl Rig {
             split_writes: 0,
             never_send: &[],
             hamlib_model: 0,
+            civ_addr: None,
+            command_25: None,
+            command_25_asked: 0,
+            command_25_echoed: false,
             comp_level_in_civ_steps: false,
             #[cfg(test)]
             before_remote_write: None,
@@ -1422,6 +1472,11 @@ impl Rig {
     /// that radio's driver needs ([`tuning::hamlib_mode_width`]).
     pub fn set_hamlib_model(&mut self, model: u32) {
         self.hamlib_model = model;
+    }
+
+    /// The CI-V address the operator set for this radio ([`Self::civ_addr`]).
+    pub fn set_civ_addr(&mut self, addr: Option<u8>) {
+        self.civ_addr = addr;
     }
     /// Name this link as one that reads the speech compressor's level as Icom's eleven `14 0E`
     /// steps (#633), so every COMP read it makes shows the step ([`Self::level_as_read`]).
@@ -3443,15 +3498,26 @@ impl Rig {
     /// plain form prints the values even where the read failed and the code behind them, so a
     /// reader counting lines would leave that code for the next command.
     ///
-    /// ⚠️ Hamlib's Icom backend reads the receiver not selected without touching the selection
-    /// where the radio has CI-V command 25; on one that has not, it selects the receiver, reads
-    /// and goes back. So never with anything keyed.
+    /// ⛔ NEVER WHERE THAT MOVES THE RADIO. Hamlib's Icom backend reads the receiver not selected
+    /// without touching the selection where the radio has CI-V command 25; on one that has not, it
+    /// selects the receiver, reads and goes back, which the operator hears and sees. There the
+    /// dial is `None`, and only the split flag is read (`s`, which moves nothing).
     pub fn read_receiver_within(
         &mut self,
         rx: ReceiverId,
         deadline_ms: u64,
-    ) -> Option<(u64, bool)> {
+    ) -> Option<(Option<u64>, bool)> {
         self.control.as_ref()?;
+        let began = std::time::Instant::now();
+        let still = self.reads_the_other_receiver_still(deadline_ms);
+        // Both questions within the one deadline: a press may be waiting behind them.
+        let deadline_ms = deadline_ms.checked_sub(began.elapsed().as_millis() as u64)?;
+        if !still {
+            let reply = self
+                .command_lines("s\n", Some(deadline_ms), None, 2, true, false)
+                .ok()?;
+            return split_reply_as_said(&reply).map(|(on, _)| (None, on));
+        }
         let name = match rx {
             ReceiverId::Main => "Main",
             ReceiverId::Sub => "Sub",
@@ -3460,7 +3526,35 @@ impl Rig {
         let reply = self
             .command_lines(&line, Some(deadline_ms), None, 7, true, false)
             .ok()?;
-        receiver_reply(&reply)
+        receiver_reply(&reply).map(|(hz, split)| (Some(hz), split))
+    }
+
+    /// Can the receiver not selected be read without moving the radio? Where the model leaves it
+    /// open the radio is asked itself, with the question Hamlib puts to it as it opens (`25 00`,
+    /// Main's dial, sent raw). Once it has said, never again on this link; with no answer four
+    /// times at most, and until then the answer is no.
+    ///
+    /// On a link that echoes, the first question brings back only itself. The next one, a poll
+    /// later, when Hamlib has long dropped what was left, takes 13 bytes: the 7 of the echo and the
+    /// first 6 of the answer, all of a refusal and enough of a reading, so neither waits out
+    /// Hamlib's timeout.
+    fn reads_the_other_receiver_still(&mut self, deadline_ms: u64) -> bool {
+        let Some(default_addr) = may_lack_command_25(self.hamlib_model) else {
+            return true;
+        };
+        if self.command_25.is_none() && self.command_25_asked < 4 {
+            self.command_25_asked += 1;
+            let addr = self.civ_addr.unwrap_or(default_addr);
+            let until = if self.command_25_echoed { "13" } else { "icom" };
+            let line = format!("+\\send_raw {until} xfe:xfe:x{addr:02x}:xe0:x25:x00:xfd\n");
+            let reply = self.command_lines(&line, Some(deadline_ms), None, 3, true, false);
+            match reply.ok().and_then(|reply| command_25_reply(&reply)) {
+                Some(Command25::Said(has)) => self.command_25 = Some(has),
+                Some(Command25::Echo) => self.command_25_echoed = true,
+                None => {}
+            }
+        }
+        self.command_25 == Some(true)
     }
     /// The rig's OWN lowest settable RF power, in thousandths of full scale, off the same
     /// `\dump_caps` reply as [`Self::read_split_capability`].

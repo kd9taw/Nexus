@@ -71,6 +71,10 @@
 //! behind each answer that names a receiver, with Sub selected or a split of Nexus's standing, the
 //! OTHER receiver is read too ([`RadioLoop::read_other_receiver`]), and the licence gate judges
 //! every dial the radio may transmit on (`Engine::other_dials`). Nothing of it is asked at a key.
+//! And nothing that would move the radio: an IC-7600 or IC-7800 without CI-V command 25 is asked
+//! only whether it is split ([`Rig::read_receiver_within`]), so with Sub selected and no split it
+//! does not key. A lost link does not open a lock either: until the same radio has been read again
+//! it is where it was, with what is not known refused ([`ReceiverFollow::forget`]).
 //!
 //! ⛔ RECEIVE TIME ONLY, AND NOWHERE NEAR A KEY ([`RadioLoop::receiver_check_may_go`]). Nothing is
 //! asked while anything is keyed, due to key, or being stopped, nor with FT transmit armed (its
@@ -190,9 +194,11 @@ pub(super) struct ReceiverFollow {
     /// How many times in a row the receiver not selected could not be read
     /// ([`RadioLoop::read_other_receiver`]).
     other_misses: u8,
-    /// Another radio or a new connection since the engine was last told
-    /// ([`Engine::forget_rig_receivers`]).
+    /// A new connection to the same radio since the engine was last told
+    /// ([`Engine::rig_receivers_unread`])…
     new_link: bool,
+    /// …or another radio ([`Engine::forget_rig_receivers`]).
+    new_radio: bool,
 }
 
 impl ReceiverFollow {
@@ -204,15 +210,23 @@ impl ReceiverFollow {
         self.names
     }
 
-    /// A new connection, or another radio: nothing it said stands. What is on screen is taken
-    /// down by the next tick.
+    /// A new connection to the same radio, or an answer that names no receiver: nothing it said
+    /// stands, except that Sub was selected ([`Engine::rig_receivers_unread`]). What is on screen
+    /// is taken down by the next tick.
     pub(super) fn forget(&mut self) {
         *self = Self {
             shown: self.shown,
             split_writes: self.split_writes,
             new_link: true,
+            new_radio: self.new_radio,
             ..Self::default()
         };
+    }
+
+    /// Another radio: not even that stands.
+    pub(super) fn forget_radio(&mut self) {
+        self.forget();
+        self.new_radio = true;
     }
 
     /// The three-second read of `v` named nothing either: see the module header.
@@ -276,6 +290,14 @@ fn other_than(on: ReceiverId) -> ReceiverId {
     match on {
         ReceiverId::Main => ReceiverId::Sub,
         ReceiverId::Sub => ReceiverId::Main,
+    }
+}
+
+fn tell_other_receiver(eng: &mut Engine, rx: ReceiverId, read: Option<(Option<u64>, bool)>) {
+    match read {
+        Some((Some(hz), split)) => eng.observe_other_receiver(rx, Some((hz, split))),
+        Some((None, split)) => eng.observe_radio_split_alone(rx, split),
+        None => eng.observe_other_receiver(rx, None),
     }
 }
 
@@ -461,7 +483,12 @@ impl RadioLoop {
     fn show_receiver(&mut self, engine: &Arc<Mutex<Engine>>) {
         if std::mem::take(&mut self.receiver.new_link) {
             self.receiver.shown = None;
-            engine_lock(engine).forget_rig_receivers();
+            let mut eng = engine_lock(engine);
+            if std::mem::take(&mut self.receiver.new_radio) {
+                eng.forget_rig_receivers();
+            } else {
+                eng.rig_receivers_unread();
+            }
         }
         if self.receiver.shown != self.receiver.last {
             self.receiver.shown = self.receiver.last;
@@ -604,16 +631,16 @@ impl RadioLoop {
         let missed = self.receiver.other_misses > 0;
         if let Some(read) = self.ask_other_receiver(engine, rig, on) {
             if read.is_some() || missed {
-                engine_lock(engine).observe_other_receiver(other_than(on), read);
+                tell_other_receiver(&mut engine_lock(engine), other_than(on), read);
             }
         }
     }
 
     /// Ask for the receiver that is NOT selected (`on` is), where the radio may transmit on it: its
-    /// dial, and whether the radio is split. `None` = not asked; `Some(None)` = no answer.
+    /// dial (`None` where reading it would move the radio, [`Rig::read_receiver_within`]), and
+    /// whether the radio is split. `None` = not asked; `Some(None)` = no answer.
     ///
-    /// ⛔ RECEIVE TIME ONLY: some radios are read by selecting the receiver and going back. A press
-    /// that came in since the poll began is not made to wait for it either.
+    /// ⛔ RECEIVE TIME ONLY. A press that came in since the poll began is not made to wait for it.
     ///
     /// A radio that does not answer is asked again only every tenth time.
     fn ask_other_receiver(
@@ -621,7 +648,7 @@ impl RadioLoop {
         engine: &Arc<Mutex<Engine>>,
         rig: &mut Rig,
         on: ReceiverId,
-    ) -> Option<Option<(u64, bool)>> {
+    ) -> Option<Option<(Option<u64>, bool)>> {
         {
             let eng = engine_lock(engine);
             let wanted =
@@ -667,14 +694,15 @@ impl RadioLoop {
         self.receiver.other_due = Some(now + OTHER_AFTER_MS);
         let other = self.receiver.last.and_then(|on| {
             let (other, split) = self.ask_other_receiver(engine, rig, on)??;
-            let near = read.is_none_or(|hz| hz.abs_diff(other) <= OTHER_TOO_NEAR_HZ);
+            let near = other
+                .is_some_and(|other| read.is_none_or(|hz| hz.abs_diff(other) <= OTHER_TOO_NEAR_HZ));
             (!near).then_some((other_than(on), (other, split)))
         });
         let mut eng = engine_lock(engine);
         self.receiver.shown = self.receiver.last;
         eng.observe_rig_receiver(self.receiver.last);
         if let Some((rx, read)) = other {
-            eng.observe_other_receiver(rx, Some(read));
+            tell_other_receiver(&mut eng, rx, Some(read));
         }
         // Asked here, behind the read: a pick can come in while it is under way.
         let dropped = self.retune_waiting(&eng);

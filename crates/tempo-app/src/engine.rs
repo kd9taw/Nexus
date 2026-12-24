@@ -2625,7 +2625,9 @@ struct StandingSplit {
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct OtherReceiver {
     rx: crate::dualrx::ReceiverId,
-    hz: u64,
+    /// Its dial; `None` on a radio that would have to be moved to read it
+    /// ([`Engine::observe_radio_split_alone`]).
+    hz: Option<u64>,
     /// Whether the radio's split was on in the same answer; `None` since Nexus wrote a split.
     split: Option<bool>,
 }
@@ -14063,16 +14065,58 @@ impl Engine {
     /// none or is no longer known. For the screen: every frequency is judged from the dial, which
     /// the loop has read from that receiver.
     pub fn observe_rig_receiver(&mut self, receiver: Option<crate::dualrx::ReceiverId>) {
-        if receiver.is_some() && receiver != self.rig_receiver {
-            self.other_receiver = None; // what was read of the other one was read of this one
+        use crate::dualrx::ReceiverId::{Main, Sub};
+        let read = self.other_receiver;
+        match receiver {
+            Some(on) if receiver != self.rig_receiver => {
+                self.other_receiver = match (on, self.sub_selected) {
+                    // What was read of the other one was read of this one.
+                    (Sub, false) => None,
+                    // Sub again, after a moment nobody knew: Main is read afresh.
+                    (Sub, true) => self.other_receiver_unread(),
+                    // The Sub's dial is the one shown until now: judged as that until it is read,
+                    // which behind a change takes a second or two.
+                    (Main, true) => Some(OtherReceiver {
+                        rx: Sub,
+                        hz: Some((self.settings.dial_mhz * 1e6).round() as u64),
+                        split: read.and_then(|o| o.split),
+                    }),
+                    (Main, false) => read,
+                };
+                self.sub_selected = on == Sub;
+            }
+            _ => {}
         }
         self.rig_receiver = receiver;
-        if let Some(on) = receiver {
-            self.sub_selected = on == crate::dualrx::ReceiverId::Sub;
-        }
     }
 
-    /// Another radio, or a new connection: nothing the last one said of its receivers stands.
+    /// The SAME radio on a new connection, or one whose answer named no receiver: nothing of it is
+    /// known until it is read again, but the lock a lost link finds must not open when the link is
+    /// back ([`Self::other_dials`]). So Sub stays selected if it was, with Main not read; and
+    /// what was read of the Sub, the transmit dial of a split Nexus set, stands.
+    pub fn rig_receivers_unread(&mut self) {
+        self.rig_receiver = None;
+        self.other_receiver = self.other_receiver_unread();
+    }
+
+    /// What stands of the reading of the receiver not selected once it cannot be read any more:
+    /// only ever what refuses. Main's dial goes, for it refuses unread, and a split seen on with
+    /// it; a split seen ended, and the last dial of the Sub, stay.
+    fn other_receiver_unread(&self) -> Option<OtherReceiver> {
+        self.other_receiver.map(|o| {
+            if self.sub_selected {
+                OtherReceiver {
+                    hz: None,
+                    split: o.split.filter(|on| !on),
+                    ..o
+                }
+            } else {
+                o
+            }
+        })
+    }
+
+    /// Another radio: nothing the last one said of its receivers stands.
     pub fn forget_rig_receivers(&mut self) {
         self.rig_receiver = None;
         self.sub_selected = false;
@@ -14089,15 +14133,32 @@ impl Engine {
     }
 
     /// The radio loop's reading of receiver `rx`, the one not selected: its dial, and whether the
-    /// radio's split is on. `None` = it could not be read, so nothing is known of it.
+    /// radio's split is on. `None` = it could not be read ([`Self::other_receiver_unread`]).
     pub fn observe_other_receiver(
         &mut self,
         rx: crate::dualrx::ReceiverId,
         read: Option<(u64, bool)>,
     ) {
-        self.other_receiver = read.map(|(hz, split)| OtherReceiver {
+        self.other_receiver = match read {
+            Some((hz, split)) => Some(OtherReceiver {
+                rx,
+                hz: Some(hz),
+                split: Some(split),
+            }),
+            None => self.other_receiver_unread(),
+        };
+    }
+
+    /// [`Self::observe_other_receiver`] for a radio whose receiver `rx`, the one not selected,
+    /// cannot be read without moving it: only whether the radio's split is on. Its dial stays what
+    /// it was when last shown ([`Self::observe_rig_receiver`]), if that is known.
+    pub fn observe_radio_split_alone(&mut self, rx: crate::dualrx::ReceiverId, split: bool) {
+        self.other_receiver = Some(OtherReceiver {
             rx,
-            hz,
+            hz: self
+                .other_receiver
+                .filter(|o| o.rx == rx)
+                .and_then(|o| o.hz),
             split: Some(split),
         });
     }
@@ -35869,12 +35930,19 @@ contact yourself."
         let split = read.and_then(|o| o.split);
         let of = |rx| {
             read.filter(|o| o.rx == rx)
-                .map(|o| o.hz as f64 / 1_000_000.0)
+                .and_then(|o| o.hz)
+                .map(|hz| hz as f64 / 1_000_000.0)
         };
         let mut dials = Vec::new();
         if self.tx_split_confirmed_hz.is_some() {
             if split != Some(false) {
-                dials.extend(of(Sub).map(|mhz| OtherDial {
+                // The Sub's dial: the one shown while it is selected, else the one read.
+                let sub = if self.sub_selected {
+                    Some(self.settings.dial_mhz)
+                } else {
+                    of(Sub)
+                };
+                dials.extend(sub.map(|mhz| OtherDial {
                     rx: Sub,
                     mhz: Some(mhz),
                 }));
