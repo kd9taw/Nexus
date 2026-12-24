@@ -1258,7 +1258,10 @@ goes out.
 - **AFSK sideband** (AFSK only) — LSB (standard, the default) or USB. On USB,
   Nexus puts the rig in its upper data mode (DATA-U / USB-D / DIGU) and swaps
   the tones itself, so mark stays high on the air and the decoder still copies.
-  Leave Reverse off for this.
+  Leave Reverse off for this. On a FlexRadio run by the
+  **Flex native client (Beta)** with PTT by CAT there is a third choice, **The
+  radio's RTTY mode (Flex, Beta)**: see
+  [RTTY on a FlexRadio](rtty.md#rtty-on-a-flexradio-in-the-radios-own-rtty-mode).
 - **FSK serial port** (True FSK only) — the port whose control line feeds the
   rig's FSK input. Empty = the CAT serial port.
 - **FSK data line** (True FSK only) — DTR (the common wiring, leaving RTS free

@@ -129,9 +129,11 @@ fn an_offer_only_contact_stays_offer_only_across_a_restart() {
     e.settings.prompt_to_log = false;
     e.set_pending_qso_path(path.clone());
     e.hold_pending_log(held(&e, "W1AW"));
+    e.journal_mark().wait();
     let ordinary = std::fs::read_to_string(&path).unwrap();
     assert!(!ordinary.contains("confirmOnly"), "{ordinary}");
     click_their_rr73_and_send_73(&mut e, 21);
+    e.journal_mark().wait();
     let text = std::fs::read_to_string(&path).unwrap();
     assert_eq!(text.matches("\"confirmOnly\":true").count(), 1, "{text}");
 
@@ -1365,6 +1367,7 @@ fn contacts_waiting_for_log_qso_are_kept_across_a_restart() {
     work_dx_to_73(&mut e, 11);
     e.set_mode("qso-run").expect("Call CQ");
     assert_eq!(e.snapshot().log_qso_waiting, 1, "premise: one waits");
+    e.journal_mark().wait();
     assert!(path.exists(), "journaled");
     let mut r = ft8();
     r.settings.auto_log = false;
@@ -1382,6 +1385,7 @@ fn contacts_waiting_for_log_qso_are_kept_across_a_restart() {
         rows(&r),
         [(DX.to_string(), Some("-09".into()), Some("-15".into()))]
     );
+    r.journal_mark().wait();
     assert!(!path.exists(), "and the journal is cleared");
     let _ = std::fs::remove_file(&path);
 }
@@ -1408,6 +1412,7 @@ fn answering_the_popup_keeps_a_contact_waiting_for_log_qso_in_the_journal() {
     );
     let key = e.pending_qso_log_key().unwrap_or_default();
     assert!(e.discard_pending_log(&key));
+    e.journal_mark().wait();
     let mut r = ft8();
     r.set_pending_qso_path(path.clone());
     r.restore_pending_qso_journal(now_unix_secs() as i64);
@@ -1468,6 +1473,7 @@ fn a_finished_contact_a_band_change_ends_with_both_off_is_counted_kept_and_logge
     work_dx_to_73(&mut e, 11);
     e.set_frequency(7.074, "40m", "USB");
     assert_eq!(e.snapshot().log_qso_waiting, 1, "counted beside Log");
+    e.journal_mark().wait();
     assert!(path.exists(), "journaled");
     assert!(e.stored_log().is_empty() && e.pending_logs.is_empty());
     let mut r = ft8();

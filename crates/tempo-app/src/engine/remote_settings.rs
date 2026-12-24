@@ -341,8 +341,10 @@ impl Engine {
             .save_now(&next)
             .map_err(|_| Reason::PersistenceFailed)?;
         let link_refusals = std::mem::take(&mut self.settings.link_refusals);
+        let rtty_run = self.settings.rtty_run;
         self.settings = next;
         self.settings.link_refusals = link_refusals;
+        self.settings.rtty_run = rtty_run;
         Ok(())
     }
 }

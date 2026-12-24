@@ -9537,6 +9537,8 @@ export const FR: PartialCatalog = {
   "settings.rtty.afskSideband.label": "Bande latérale AFSK",
   "settings.rtty.afskSideband.lsb": "LSB (standard)",
   "settings.rtty.afskSideband.hint": "La bande latérale sur laquelle la radio émet l'AFSK. La LSB est la convention RTTY. En USB, Nexus met la radio dans son mode données supérieur (DATA-U / USB-D / DIGU) et inverse lui-même les tons, pour que le mark reste en haut sur l'air et que le décodeur copie toujours — laissez Reverse désactivé.",
+  "settings.rtty.afskSideband.radio": "Le mode RTTY de la radio (Flex, Bêta)",
+  "settings.rtty.afskSideband.radioHint": "Nexus met le Flex dans son propre mode RTTY et envoie toujours les tons lui-même. Il règle le mark RTTY de la radio sur votre ton bas et le shift sur le vôtre, si bien que la fréquence affichée est celle du mark, et il n'émet pas tant que la radio n'a pas confirmé les deux. Le filtre d'émission de la radio doit laisser passer vos tons : réglez ses coupures basse et haute autour d'eux. Si la radio refuse le mode, Nexus utilise la LSB (DIGL) et le dit. Pas encore vérifié sur un vrai Flex : essayez d'abord sur charge fictive.",
   "settings.rtty.backend.label": "Backend de manipulation",
   "settings.rtty.baud.hf": "45.45 — le standard HF",
   "settings.rtty.baud.eu": "50 — utilisé dans une partie de l’Europe",

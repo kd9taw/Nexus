@@ -648,15 +648,16 @@ Past the end of the forecast, Nexus says nothing about the weather.
 Every answer says what it rests on:
 
 - **Where the station is.** It uses the same place the rotator would point at: the grid on your
-  log form, a grid they sent on the air, the callbook's answer, or your last contact with them. If
-  Nexus knows only their country, it says "centre of … Rough." and asks the callbook once, after
-  you asked for the answer, never when you just hover. If a station is in your own country and
-  only the country is known, it gives no answer, because the centre of your own country says
-  nothing about where they are. For a ship or aircraft mobile it asks for their grid. You can
-  always type a grid for the call. For a portable call (EA8/DL1ABC) the callbook often answers
-  with the home call's record. If that address is in another country, Nexus leaves it out and
-  uses the country centre, marked Rough. If it is in the same country, Nexus uses it, and the
-  answer says it is the home call's address and they may be elsewhere.
+  log form, a grid they sent on the air, the callbook's answer, or your last contact with them
+  from the same place (a contact with W1AW says nothing of where W1AW/KL7 is). If Nexus knows only
+  their country, it says "centre of … Rough." and asks the callbook once, after you asked for the
+  answer, never when you just hover. If a station is in your own country and only the country is
+  known, it gives no answer, because the centre of your own country says nothing about where they
+  are. For a ship or aircraft mobile it asks for their grid. You can always type a grid for the
+  call. For a portable call (EA8/DL1ABC) the callbook often answers with the home call's record. If
+  that address is in another country, Nexus leaves it out and uses the country centre, marked
+  Rough. If it is in the same country, Nexus uses it, and the answer says it is the home call's
+  address and they may be elsewhere.
   Under 300 km there is no answer: that close, the model calls nearly every band open all day.
 - **The model and your station.** It follows your prediction engine (P.533 by default), its month,
   the mode you picked (FT8, FT4, CW or SSB, starting from your radio's mode), and the power and

@@ -10503,6 +10503,8 @@ export const IT: PartialCatalog = {
   "settings.rtty.afskSideband.label": "Banda laterale AFSK",
   "settings.rtty.afskSideband.lsb": "LSB (standard)",
   "settings.rtty.afskSideband.hint": "La banda laterale su cui la radio lavora in AFSK. LSB è la convenzione RTTY. In USB, Nexus mette la radio nel suo modo dati superiore (DATA-U / USB-D / DIGU) e inverte i toni da solo, così il mark resta alto in aria e il decoder continua a ricevere — lascia Inverti disattivato.",
+  "settings.rtty.afskSideband.radio": "Il modo RTTY della radio (Flex, Beta)",
+  "settings.rtty.afskSideband.radioHint": "Nexus mette il Flex nel suo modo RTTY e continua a inviare i toni da solo. Imposta il mark RTTY della radio sul tuo tono basso e lo shift sul tuo, così la frequenza indicata è quella del mark, e non trasmette finché la radio non conferma entrambi. Il filtro di trasmissione della radio deve lasciar passare i tuoi toni: regola i tagli basso e alto attorno a essi. Se la radio rifiuta il modo, Nexus usa LSB (DIGL) e lo dice. Non ancora verificato su un vero Flex: provalo prima su un carico fittizio.",
   "settings.rtty.fskPort.label": "Porta seriale FSK",
   "settings.rtty.fskPort.placeholder": "vuoto = usa la porta CAT",
   "settings.rtty.fskPort.hint": "La porta la cui linea DTR o RTS manipola l'ingresso FSK della radio. Vuoto = la porta seriale CAT, giusto per un'interfaccia a una sola porta. Uno Yaesu con due porte USB (FT-991A, FTDX10) riceve il CAT sulla porta Enhanced COM e manipola l'FSK sulla porta Standard COM, la seconda della coppia (su Linux di solito /dev/ttyUSB1): scrivi qui quella porta e imposta il menu RTTY SHIFT PORT della radio sulla linea scelta qui sotto.",

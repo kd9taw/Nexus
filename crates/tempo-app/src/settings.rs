@@ -2462,6 +2462,10 @@ pub struct Settings {
     /// ([`crate::rig_modes`]). Read by [`Self::plain_ssb_if_configured`].
     #[serde(skip)]
     pub link_refusals: crate::rig_modes::LinkRefusals,
+    /// RUNTIME ONLY, never saved, never compared: sound-card RTTY in the radio's own RTTY mode, as
+    /// the radio loop finds and holds it ([`crate::engine::rtty_air`]).
+    #[serde(skip)]
+    pub rtty_run: crate::engine::rtty_air::RttyRun,
     /// Hold the DATA submode (FM-D on FM, USB-D/LSB-D on HF) for as long as the SSTV receiver
     /// is running, for the active radio (flat mirror — see
     /// [`RadioProfile::sstv_hold_data_submode`]). Default off.
@@ -2638,6 +2642,10 @@ pub struct Settings {
     /// and swaps the AFSK tones, so mark stays HIGH on RF and the decoder still copies.
     /// Anything other than "usb" is LSB. True FSK ignores it: the rig's own RTTY mode sets
     /// the sense there.
+    ///
+    /// "rtty", on a FlexRadio behind Nexus's own Flex client only
+    /// ([`rtty_radio_mode`](Self::rtty_radio_mode)): the radio's own RTTY mode, still on
+    /// Nexus's tones, the slice's frequency reading the mark. LSB on every other radio.
     #[serde(default = "default_rtty_afsk_sideband")]
     pub rtty_afsk_sideband: String,
     /// AI CW decoder (DeepCW model): the PRIMARY CW decode — dramatically better
@@ -7903,6 +7911,7 @@ impl Default for Settings {
             tx_audio_source: default_tx_audio_source(),
             data_modes_plain_ssb: false,
             link_refusals: crate::rig_modes::LinkRefusals::default(),
+            rtty_run: Default::default(),
             sstv_hold_data_submode: false,
             aprs_data_fm: false,
             log_station_power_with_amp: false,
@@ -10222,6 +10231,18 @@ impl Settings {
             && self.rtty_afsk_sideband.trim().eq_ignore_ascii_case("usb")
     }
 
+    /// Has the operator chosen the radio's own RTTY mode for sound-card RTTY
+    /// ([`rtty_afsk_sideband`](Self::rtty_afsk_sideband) = "rtty"), on a FlexRadio set up for
+    /// Nexus's own Flex client and keyed by CAT? Whether it is in use is
+    /// [`rtty_radio_mode`](Self::rtty_radio_mode).
+    pub fn rtty_radio_mode_chosen(&self) -> bool {
+        self.rtty_afsk_sideband.trim().eq_ignore_ascii_case("rtty")
+            && !self.rtty_backend.eq_ignore_ascii_case("fsk")
+            && self.flex_native_cat
+            && flex_client_reachable(self.rig_model, &self.rig_conn, &self.flex_radio_ip)
+            && self.ptt_method.eq_ignore_ascii_case("cat")
+    }
+
     /// The saved RTTY low tone, if it is inside [`RTTY_LOW_TONE_HZ_MIN`]–[`RTTY_LOW_TONE_HZ_MAX`];
     /// otherwise the 2125 standard. Every reader goes through here, so a junk value from any
     /// writer (a hand-edited file, a Remote write-back) never moves RTTY to the passband's edge.
@@ -10441,7 +10462,8 @@ impl Settings {
             // shift. "Plain SSB" has no meaning there — only the AFSK (soundcard) path, which
             // is a DATA submode for the same reason FT8 is, can be switched.
             OperatingMode::Rtty => {
-                if self.rtty_backend.eq_ignore_ascii_case("fsk") {
+                // The radio's own RTTY mode on Nexus's tones is never "plain SSB" either.
+                if self.rtty_radio_mode() || self.rtty_backend.eq_ignore_ascii_case("fsk") {
                     "RTTY".to_string()
                 } else if self.rtty_afsk_usb() {
                     self.plain_ssb_if_configured("PKTUSB")

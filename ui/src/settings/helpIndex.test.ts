@@ -21,6 +21,7 @@ const ALWAYS_OPEN: readonly string[] = [
   'settings.js8.txOffsetWhileSending.hint',
   'settings.cw.keyer.hint',
   'settings.rtty.backend.hint',
+  'settings.rtty.afskSideband.radioHint',
   'settings.transmit.tciServer.hint.on',
   'settings.transmit.tciServer.hint.off',
   'settings.beacons.txPercent.hint',
