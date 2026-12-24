@@ -36175,12 +36175,12 @@ contact yourself."
         // ⛔ Where the radio transmits by the shift it HOLDS, when that is not the one shown
         // (`observe_radio_holds`), and by the shown one as well: both must be legal, so this only
         // ever refuses more.
-        self.emission_judged(self.shown_emission_mhz(), &judge)
+        self.emission_judged(self.shown_emission_mhz(), judge)
             && self
                 .held_emissions_mhz()
                 .iter()
                 .flatten()
-                .all(|&held| self.emission_judged(held, &judge))
+                .all(|&held| self.emission_judged(held, judge))
     }
 
     /// Does `judge` pass a transmitter on `emission`, which already carries XIT?
