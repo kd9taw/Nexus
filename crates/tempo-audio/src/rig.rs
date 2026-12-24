@@ -1512,7 +1512,7 @@ impl Rig {
         }
     }
     /// The engine's stops ([`tempo_app::engine::StopTx`]), from the radio loop once a pass.
-    pub(crate) fn set_stop_tx(&mut self, stop: tempo_app::engine::StopTx) {
+    pub fn set_stop_tx(&mut self, stop: tempo_app::engine::StopTx) {
         self.stop_tx = Some(stop);
     }
     /// ⛔ The last look before a key: `Err` once Stop TX or TX Off has overtaken it. Never asked for
@@ -3174,14 +3174,14 @@ impl Rig {
     /// Send the CW playback stops `stops` once more [`CW_STOP_AGAIN`] from now: a word Hamlib was
     /// still handing the radio at the first one starts playing after it. Kept here, with the radio
     /// it is for, so no other radio is ever sent it. New CW drops it ([`Self::send_morse`]).
-    pub(crate) fn stop_cw_again(&mut self, stops: &'static [&'static str]) {
+    pub fn stop_cw_again(&mut self, stops: &'static [&'static str]) {
         self.cw_stop_again =
             (!stops.is_empty()).then(|| (std::time::Instant::now() + CW_STOP_AGAIN, stops));
     }
 
     /// The second stop, once due. `on_air`: something else has keyed since, so it is dropped: no
     /// command goes in front of that over's unkey.
-    pub(crate) fn poll_cw_stop_again(&mut self, on_air: bool) {
+    pub fn poll_cw_stop_again(&mut self, on_air: bool) {
         if on_air {
             self.cw_stop_again = None;
         }

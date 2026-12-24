@@ -2837,7 +2837,7 @@ impl CivDaemon {
     }
 
     /// The engine's stops: a key one has overtaken is not sent.
-    pub(crate) fn set_stop_tx(&self, stop: tempo_app::engine::StopTx) {
+    pub fn set_stop_tx(&self, stop: tempo_app::engine::StopTx) {
         *self
             .civ
             .stop_tx

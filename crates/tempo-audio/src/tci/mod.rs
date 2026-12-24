@@ -729,7 +729,7 @@ impl TciDaemon {
     }
 
     /// The engine's stops: a key one has overtaken is not sent.
-    pub(crate) fn set_stop_tx(&self, stop: tempo_app::engine::StopTx) {
+    pub fn set_stop_tx(&self, stop: tempo_app::engine::StopTx) {
         *lock(&self.state.stop_tx) = Some(stop);
     }
 

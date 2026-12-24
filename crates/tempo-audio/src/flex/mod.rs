@@ -816,7 +816,7 @@ impl FlexDaemon {
 
     /// The engine's stops: no start of any kind is sent once one has overtaken it
     /// ([`shim::stop_overtakes`]).
-    pub(crate) fn set_stop_tx(&self, stop: StopTx) {
+    pub fn set_stop_tx(&self, stop: StopTx) {
         *lock(&self.state.stop_tx) = Some(stop);
     }
 
