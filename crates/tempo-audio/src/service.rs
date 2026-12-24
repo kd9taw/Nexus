@@ -11308,10 +11308,8 @@ impl RadioLoop {
     ///
     /// ⛔ …nor while the repeater's shift and tone are still to be taken ([`Self::repeater_first`]).
     fn may_key(&self) -> bool {
-        self.owns_the_radio()
-            && !(self.cat_key_waits && self.ptt_over_cat)
-            && !self.rtty_key_waits
-            && !self.repeater_first()
+        let smeter_waits = self.cat_key_waits && self.ptt_over_cat;
+        self.owns_the_radio() && !smeter_waits && !self.rtty_key_waits && !self.repeater_first()
     }
 
     /// [`Self::may_key`] for what the radio keys on a CAT command of its own (its keyer, its tuner,

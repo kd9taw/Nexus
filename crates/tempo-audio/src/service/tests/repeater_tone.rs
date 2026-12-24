@@ -1768,6 +1768,37 @@ fn a_refused_frequency_not_read_back_is_judged_on_the_dial_the_radio_was_on() {
     }
 }
 
+/// What the radio holds in place of one repeater says nothing of the next one picked: that is judged,
+/// and shown, as its own from the moment it is picked, so a press right behind the pick is taken.
+#[test]
+fn a_repeater_picked_after_a_refused_one_is_judged_as_its_own_at_once() {
+    for (what, model, takes, caps) in RADIOS {
+        for read_back in [true, false] {
+            let what = format!("{what}, read back {read_back}");
+            let mut s = knob_off_the_repeater(model, takes, caps);
+            if !read_back {
+                s.silent(&["f"]);
+            }
+            s.pick_one_out_of_its_range();
+            s.steps_of(12, 20.0);
+            assert!(s.locked_on(143.790), "{what}: scene");
+            s.refuse(None);
+            s.silent(&[]);
+            s.pick(SAME_BAND);
+            let radio = s.engine.lock().unwrap().snapshot().radio;
+            assert!(radio.tx_allowed, "{what}");
+            assert_eq!(radio.repeater_not_taken, None, "{what}");
+            assert!(
+                (radio.tx_emission_mhz.unwrap() - 147.540).abs() < 1e-6,
+                "{what}"
+            );
+            s.engine.lock().unwrap().set_ptt(true);
+            s.steps_of(20, 20.0);
+            assert_eq!(first_over(&s, 0), Some(over_on(SAME_BAND)), "{what}");
+        }
+    }
+}
+
 /// ⛔ …and after a refused SHIFT, which leaves the last one in the radio as well.
 #[test]
 fn a_key_after_a_refused_shift_is_judged_on_the_shift_the_radio_holds() {
