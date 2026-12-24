@@ -419,18 +419,19 @@ fn a_take_back_that_reaches_the_host_before_its_contact_keeps_it_out() {
     let (dir, path) = journal("before");
     let host = Host::start(&path);
 
-    // Over the wire, in that order: the take-back, then its row, then the restore.
+    // Over the wire, in that order: the take-back, then its row, then the restore. It is the
+    // position's first, so the host's answer to it leaves none out.
     let got = raw_peer(
         &host.addr,
         &[
             join_line("dddd0004"),
-            mark_line("retract", "dddd0004", 5),
-            row_line("dddd0004", 5, "N9DDD"),
+            mark_line("retract", "dddd0004", 1),
+            row_line("dddd0004", 1, "N9DDD"),
         ],
         800,
     );
     assert!(
-        got.iter().any(|m| matches!(m, fdsync::Msg::Ack { seq: 5 })),
+        got.iter().any(|m| matches!(m, fdsync::Msg::Ack { seq: 1 })),
         "the row is accounted for: {got:?}"
     );
     assert!(!club_calls(&host.eng).contains(&"N9DDD".to_string()));
@@ -440,7 +441,7 @@ fn a_take_back_that_reaches_the_host_before_its_contact_keeps_it_out() {
     std::thread::sleep(Duration::from_millis(600));
     raw_peer(
         &host.addr,
-        &[join_line("dddd0004"), mark_line("restore", "dddd0004", 5)],
+        &[join_line("dddd0004"), mark_line("restore", "dddd0004", 1)],
         800,
     );
     assert!(club_cabrillo(&host.eng).contains("N9DDD"), "restored");
