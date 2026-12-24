@@ -252,3 +252,31 @@ describe('a tone changed under a satellite split, in the CAT status', () => {
     expect(catDetailText(sent('141.3'))).toBe(sent('141.3'))
   })
 })
+
+describe('transmit held for a split off the radio did not confirm, in the CAT status', () => {
+  const KEY = 'settings.rigControl.splitOffUnconfirmed'
+
+  it('is the exact sentence the backend sends', () => {
+    const rust = read('../../../crates/tempo-audio/src/service.rs')
+    const m = rust.match(/const SPLIT_OFF_UNCONFIRMED: &str = "([^"]*)";/)
+    expect(m?.[1].replace(/\\\n\s+/g, '')).toBe(EN[KEY])
+  })
+
+  it.each([
+    ['de', DE],
+    ['es', ES],
+    ['fr', FR],
+    ['it', IT],
+    ['ja', JA],
+    ['ru', RU],
+    ['zh', ZH],
+    ['zh-hant', ZH_HANT],
+  ] as const)('%s: is translated, names SPLIT, and keeps what follows', (lang, cat) => {
+    const text = String((cat as Record<string, unknown>)[KEY])
+    expect(text).not.toBe(EN[KEY])
+    expect(text).toContain('SPLIT')
+    installCatalog(lang, cat)
+    setLocale(lang)
+    expect(catDetailText(`${EN[KEY]} (sent USB)`)).toBe(`${text} (sent USB)`)
+  })
+})

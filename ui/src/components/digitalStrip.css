@@ -193,6 +193,30 @@
 .board-frame[data-frame='tempo'][data-frame-tier='md'] .dstrip-meters .ph-txmeter {
   gap: var(--space-1);
 }
+/* THE ALARM CELL AT MD AND LG, ON RTTY, JS8, PSK AND JTTY: TWO SHORT LINES. On RTTY and JS8 the meters leave it its floor there (above), 63 px of words
+   at 1366×768 and as few at 1600×900, the narrowest lg frame, and on one line that held 4 letters of an alarm: of the wait
+   for split off, not its way out ("SPLIT on/off"); of an unkey not confirmed, not that the transmitter may be on (Japanese,
+   Chinese, German and Russian at 1600×900). PSK at the larger Text sizes, and JTTY at the
+   largest, cut the same words on one line (91 px of cell and 139). Two lines in the same width hold both in all nine
+   languages, and twice the words of every other alarm. The height is one, with an alarm or without, and less than the buttons' beside it (29 of 30 px), so
+   nothing on the strip moves; the frame is an outline, which takes none of it from the words. */
+.board-frame:is([data-frame='rtty'], [data-frame='js8'], [data-frame='psk'], [data-frame='jtty']):is([data-frame-tier='md'], [data-frame-tier='lg']) .cockpit-txstrip-readout-alarm {
+  height: 2.1em;
+}
+.board-frame:is([data-frame='rtty'], [data-frame='js8'], [data-frame='psk'], [data-frame='jtty']):is([data-frame-tier='md'], [data-frame-tier='lg']) .dstrip-note > .ch-txalarm {
+  height: auto;
+}
+.board-frame:is([data-frame='rtty'], [data-frame='js8'], [data-frame='psk'], [data-frame='jtty']):is([data-frame-tier='md'], [data-frame-tier='lg']) .ch-txalarm > .ch-txalarm-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+  line-height: 1.2;
+  padding: 0 2px;
+  border: 0;
+  outline: 1px solid color-mix(in srgb, var(--alert-warning) 55%, transparent);
+  outline-offset: -1px;
+}
 /* RTTY'S BARS AT LG: A FLOOR OF 24 PX, the length a bar is read by (its name's width). It changes nothing where the
    bars are longer, which is every lg window from 1920×1080 up (65 px there in all nine languages, measured); at
    1600×900 it puts the meters on a second line of the strip in German, Spanish, French, Italian and Russian (the bars

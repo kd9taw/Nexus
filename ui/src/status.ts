@@ -15,6 +15,9 @@ export interface StatusItem {
   /** What the TX strip's one-line alarm cell shows in place of `message — detail`, where that line
    *  would spend its room repeating itself (TxAlarmBanner). The whole `message — detail` stays its hover. */
   brief?: string
+  /** What an alarm cell shows in place of the headline where the headline does not fit whole (TxAlarmBanner
+   *  `AlarmWords`), for a headline that cut short says the opposite: "PTT OFF…" of "PTT OFF NOT CONFIRMED". */
+  short?: string
 }
 
 type Listener = (items: StatusItem[]) => void
@@ -40,7 +43,7 @@ export function setStatus(id: string, item: Omit<StatusItem, 'id'> | null): void
   }
   const next = { id, ...item }
   const prev = items.get(id)
-  if (!prev || prev.tier !== next.tier || prev.message !== next.message || prev.detail !== next.detail || prev.brief !== next.brief) {
+  if (!prev || prev.tier !== next.tier || prev.message !== next.message || prev.detail !== next.detail || prev.brief !== next.brief || prev.short !== next.short) {
     items.set(id, next)
     emit()
   }
