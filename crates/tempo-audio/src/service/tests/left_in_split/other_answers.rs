@@ -876,3 +876,83 @@ fn the_vfo_the_split_check_reads_of_the_radio_left_is_not_the_new_ones() {
         assert_eq!(vfo == "B", !change, "{vfo}");
     }
 }
+
+/// Radio A with SUB selected on 14.250 and MAIN on 14.200, where a General may not talk: Nexus
+/// keys nothing. What it says of MAIN: its dial, and whether the radio is split.
+const MAIN_NO_SPLIT: &str =
+    "get_vfo_info: Main\nFreq: 14200000\nMode: USB\nWidth: 2400\nSplit: 0\nSatMode: 0\nRPRT 0\n";
+const MAIN_IN_SPLIT: &str =
+    "get_vfo_info: Main\nFreq: 14200000\nMode: USB\nWidth: 2400\nSplit: 1\nSatMode: 0\nRPRT 0\n";
+
+fn locked_for_main() -> Station {
+    let mut s = Station::new(false);
+    names_a_vfo(&mut s);
+    s.a.lock().unwrap().says = vec![("v", "Sub\n"), ("+\\get_vfo_info", MAIN_NO_SPLIT)];
+    s.run(8_000.0);
+    assert_eq!(s.radio().receiver.as_deref(), Some("sub"), "premise");
+    assert!(!s.allowed(), "premise: locked for MAIN");
+    s
+}
+
+/// ⛔ What A says of the receiver NOT selected is told through the answers' lock too. "In split"
+/// there means SUB transmits, and the check of MAIN ends.
+#[test]
+fn the_other_receiver_of_the_radio_left_says_nothing_of_the_new_one() {
+    for change in [false, true] {
+        let mut s = locked_for_main();
+        let b = s.b_id;
+        s.a.lock().unwrap().says = vec![("v", "Sub\n"), ("+\\get_vfo_info", MAIN_IN_SPLIT)];
+        s.before_a_answers("+\\get_vfo_info", move |e| {
+            if change {
+                e.set_active_radio(b);
+            }
+        });
+        s.until_answered("the other receiver");
+        assert_eq!(s.allowed(), !change, "changed {change}");
+        s.run(3_000.0);
+        assert!(
+            s.allowed(),
+            "changed {change}: and B is not locked for A's MAIN"
+        );
+    }
+}
+
+/// The receiver A changed to, with the radio changed while the OTHER one is read behind it.
+#[test]
+fn a_receiver_picked_on_the_radio_left_is_not_the_new_ones() {
+    let mut s = Station::new(false);
+    names_a_vfo(&mut s);
+    s.a.lock().unwrap().says = vec![("v", "Main\n"), ("+\\get_vfo_info", MAIN_NO_SPLIT)];
+    s.run(6_000.0);
+    assert_eq!(s.radio().receiver.as_deref(), Some("main"), "premise");
+    s.a.lock().unwrap().says = vec![("v", "Sub\n"), ("+\\get_vfo_info", MAIN_NO_SPLIT)];
+    let b = s.b_id;
+    s.before_a_answers("+\\get_vfo_info", move |e| e.set_active_radio(b));
+    s.until_answered("the other receiver");
+    assert_ne!(s.radio().receiver.as_deref(), Some("sub"));
+    assert_eq!(s.dial_shown(), 7_200_000);
+    s.run(3_000.0);
+    assert_eq!(s.b.lock().unwrap().vfo_a, 7_200_000);
+    assert!(s.allowed());
+}
+
+/// "Another radio: nothing the last one said stands" is about the radio the loop is on. With the
+/// operator back on A before the loop's first look on B, it takes nothing of A's down; and it is
+/// not lost for it: on B once more, B is not locked for A's MAIN.
+#[test]
+fn a_new_radio_is_said_only_while_it_is_the_one_in_use() {
+    let mut s = locked_for_main();
+    let engine = Arc::clone(&s.engine);
+    let back = Box::new(move || engine.lock().unwrap().set_active_radio(0));
+    s.b.lock().unwrap().before_answer = Some(("T 0", back));
+    s.to(s.b_id);
+    s.tick();
+    assert!(s.b.lock().unwrap().before_answer.is_none(), "premise");
+    assert_eq!(s.last_active, s.b_id, "premise: the loop is on B");
+    let active = s.engine.lock().unwrap().settings().active_radio;
+    assert_eq!(active, 0, "premise: A is in use");
+    assert!(!s.allowed(), "A is still locked for its MAIN");
+    s.to(s.b_id);
+    s.run(1_000.0);
+    assert!(s.allowed(), "B is not");
+}

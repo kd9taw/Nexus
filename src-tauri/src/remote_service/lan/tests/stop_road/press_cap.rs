@@ -386,8 +386,9 @@ async fn a_reconnect_mid_press_ends_its_over_and_the_next_one_has_its_own_cap() 
         _stop: stop,
         ..
     } = first;
-    drop((socket, audio, stop));
+    // Stamped ahead of the drop: the station can end the over before the next line here runs.
     let dropped = Instant::now();
+    drop((socket, audio, stop));
     for _ in 0..6 {
         old.say(&Up::Hold { press: 9, stops: 0 }).await;
         tokio::time::sleep(Duration::from_millis(100)).await;

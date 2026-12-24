@@ -258,6 +258,14 @@ describe('Send once', () => {
     await waitFor(() => expect(sendCw()).toHaveBeenCalledWith('! DE {MYCALL} AGN?'))
   })
 
+  it('a send refused for the other receiver’s dial names that dial', async () => {
+    await renderCockpit(snap({ txAllowed: false, txOtherDial: { receiver: 'main', mhz: 14.01 } }))
+    press('F1')
+    await flush()
+    expect(sendCw()).not.toHaveBeenCalled()
+    expect(pushToast).toHaveBeenLastCalledWith(expect.stringContaining('may transmit on MAIN, 14.0100 MHz'), 'info', 3500)
+  })
+
   it('is refused exactly where the key is — outside the licence nothing reaches send_cw, and the draft stays', async () => {
     await renderCockpit(snap({ txAllowed: false, txRefusal: 'Outside your privileges here' }))
     press('F1')

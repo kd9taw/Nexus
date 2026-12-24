@@ -59240,7 +59240,10 @@ fn program_key_refusal(e: &Engine, voice_mem: bool) -> String {
     } else if !e.tx_enabled() {
         "Enable TX is off in Nexus — arm transmit before an external program can key".to_string()
     } else if !e.tx_allowed() {
-        "transmit is not allowed here (license privileges or band edge on this dial)".to_string()
+        e.other_dial_lock_text().unwrap_or_else(|| {
+            "transmit is not allowed here (license privileges or band edge on this dial)"
+                .to_string()
+        })
     } else if let Some(why) = e.outside_key_passband_refusal() {
         why
     } else if !e.outside_key_allowed() {

@@ -10,6 +10,11 @@
 use super::*;
 use tempo_app::dualrx::ReceiverId;
 
+/// An IC-7600's answer to `25 00` sent raw through rigctld 4.7.1, where it has the command and
+/// where it has not (the refusal, `FA`), as read from a real rigctld on a stand-in radio.
+const HAS_25: &str = "0xfe 0xfe 0xe0 0x7a 0x25 0x00 0x00 0x00 0x25 0x14 0x00 0xfd";
+const REFUSES_25: &str = "0xfe 0xfe 0xe0 0x7a 0xfa 0xfd";
+
 #[derive(Clone)]
 struct Stub {
     /// What `v` answers for the first and the second dial; `None` = it is never answered.
@@ -47,6 +52,17 @@ struct Stub {
     v_takes_ms: u64,
     /// What `v` answers instead of the side selected (a refusal, an empty line).
     v_reply: Option<&'static str>,
+    /// The receiver not selected cannot be read (`\\get_vfo_info`).
+    other_unreadable: bool,
+    /// What the radio answers to CI-V command 25, sent raw (`\\send_raw`); `None` = no answer.
+    command_25: Option<&'static str>,
+    /// The cable gives every CI-V command back ahead of the answer.
+    echoes: bool,
+    /// How often reading the receiver not selected moved the radio: with no command 25, Hamlib
+    /// selects it, reads, and goes back.
+    moved: u32,
+    /// What Main reads as while Hamlib has a stale dial under its name.
+    stale_main: Option<u64>,
     log: Vec<String>,
 }
 
@@ -58,6 +74,9 @@ impl Stub {
             }
         }
         self.log.push(line.to_string());
+        if line.starts_with("+\\get_vfo_info") && self.command_25 != Some(HAS_25) {
+            self.moved += 1;
+        }
         let words: Vec<&str> = line.split_whitespace().collect();
         let i = usize::from(self.aimed_at_sub);
         Some(match words.as_slice() {
@@ -109,6 +128,35 @@ impl Stub {
                 let (a, b) = self.names.unwrap_or(("VFOA", "VFOB"));
                 format!("0\n{}\n", if self.on_sub { b } else { a })
             }
+            ["+\\get_vfo_info", _] if self.other_unreadable => {
+                // Hamlib prints the values it does not have, and the code behind them.
+                "get_vfo_info: x\nFreq: 0\nMode: None\nWidth: 0\nSplit: 0\nSatMode: 0\nRPRT -9\n".to_string()
+            }
+            ["+\\send_raw", until, _] => {
+                // One frame ("icom"), or as many bytes as asked for; too few is a timeout.
+                let echo = "0xfe 0xfe 0x7a 0xe0 0x25 0x00 0xfd";
+                let answer = self.command_25.unwrap_or_default();
+                let sent = if self.echoes { format!("{echo} {answer}") } else { answer.into() };
+                let bytes: Vec<&str> = sent.split_whitespace().collect();
+                let end = match until.parse::<usize>() {
+                    Ok(n) => (bytes.len() >= n).then_some(n),
+                    Err(_) => bytes.iter().position(|b| *b == "0xfd").map(|at| at + 1),
+                };
+                match end {
+                    Some(end) => format!(
+                        "send_raw: x\nSend raw answer: {} \nRPRT 0\n",
+                        bytes[..end].join(" ")
+                    ),
+                    None => "send_raw: x\nRPRT -5\n".into(),
+                }
+            }
+            ["+\\get_vfo_info", who] => format!(
+                "get_vfo_info: {who}\nFreq: {}\nMode: None\nWidth: 0\nSplit: {}\nSatMode: 0\nRPRT 0\n",
+                self.stale_main
+                    .filter(|_| *who == "Main")
+                    .unwrap_or(self.hz[usize::from(*who == "Sub")]),
+                u8::from(self.split_on)
+            ),
             _ => "RPRT 0\n".into(),
         })
     }
@@ -146,6 +194,11 @@ impl Scene {
             keyed: false,
             v_takes_ms: 0,
             v_reply: None,
+            other_unreadable: false,
+            command_25: Some(HAS_25),
+            echoes: false,
+            moved: 0,
+            stale_main: None,
             log: Vec::new(),
         }));
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -2225,4 +2278,384 @@ fn split_off_goes_where_the_receiver_selected_cannot_be_read() {
     s.split_seen("main", None);
     s.run_ms(4_000);
     assert!(split_off_sent(&s), "S 0 sent: {:?}", s.writes());
+}
+
+/// A General with MAIN on 14.200 (an Extra's) and SUB on 14.250, as the radio has them.
+fn a_general_with_main_outside() -> Scene {
+    let mut s = Scene::two_receivers();
+    s.engine.lock().unwrap().set_license_class("general");
+    s.pick(14.200, "20m", "USB");
+    {
+        let mut radio = s.stub.lock().unwrap();
+        radio.hz = [14_200_000, 14_250_000];
+        radio.mode = ["USB".into(), "USB".into()];
+    }
+    s.run_past_a_read_of_the_vfo();
+    s
+}
+
+fn allowed(s: &Scene) -> bool {
+    s.engine.lock().unwrap().tx_allowed()
+}
+
+/// ⛔ SUB SELECTED, THE RADIO TRANSMITS ON MAIN. An IC-7610 behind Hamlib does, and nothing it
+/// answers says so. At no moment after the press may the gate pass with MAIN outside the licence.
+#[test]
+fn on_sub_the_gate_never_opens_while_main_is_outside_the_licence() {
+    let mut s = a_general_with_main_outside();
+    s.press_at_the_radio(true);
+    for _ in 0..500 {
+        s.run_ms(20);
+        assert!(!allowed(&s), "dial {}: {:?}", s.dial(), s.lines());
+    }
+    assert_eq!(s.dial(), 14_250_000, "scene: SUB is shown");
+    let ptt = |on| s.engine.lock().unwrap().set_ptt(on);
+    ptt(true);
+    s.run_ms(1_000);
+    assert!(!s.lines().iter().any(|l| l == "T 1"), "{:?}", s.lines());
+}
+
+/// ⛔ …NOR ON A STALE ANSWER. Hamlib keeps a dial for about a second, and the last poll ahead of the change
+/// read SUB's dial under MAIN's name: a MAIN asked for at once is SUB's dial, inside the licence.
+#[test]
+fn a_main_answered_with_subs_dial_just_after_the_change_does_not_open_the_gate() {
+    let mut s = a_general_with_main_outside();
+    // What Hamlib answers for MAIN for the first second after SUB is named.
+    s.stub.lock().unwrap().stale_main = Some(14_250_300);
+    s.press_at_the_radio(true);
+    while s.dial() != 14_250_000 {
+        s.run_ms(20);
+    }
+    for _ in 0..50 {
+        assert!(!allowed(&s), "{:?}", s.lines());
+        s.run_ms(20);
+    }
+    s.stub.lock().unwrap().stale_main = None;
+    for _ in 0..250 {
+        assert!(!allowed(&s), "{:?}", s.lines());
+        s.run_ms(20);
+    }
+    // CONTROL: a MAIN near SUB and inside is taken when it is read again, ahead of the next `v`.
+    let mut s = a_general_with_main_outside();
+    s.stub.lock().unwrap().hz[0] = 14_240_000;
+    s.press_at_the_radio(true);
+    while s.dial() != 14_250_000 {
+        s.run_ms(20);
+    }
+    assert!(!allowed(&s), "scene: too near to be taken at once");
+    s.run_ms(2_300);
+    assert!(allowed(&s), "{:?}", s.lines());
+}
+
+/// CONTROL: MAIN turned inside at the radio, the gate opens and a press keys.
+#[test]
+fn on_sub_with_main_inside_the_licence_a_press_keys() {
+    let mut s = a_general_with_main_outside();
+    s.press_at_the_radio(true);
+    s.run_ms(5_000);
+    s.stub.lock().unwrap().hz[0] = 14_240_000;
+    s.run_ms(4_000);
+    assert!(allowed(&s));
+    s.clear();
+    s.engine.lock().unwrap().set_ptt(true);
+    s.run_ms(4_000);
+    let lines = s.lines();
+    assert!(lines.iter().any(|l| l == "T 1"), "{lines:?}");
+    let key = lines.iter().position(|l| l == "T 1").unwrap();
+    assert!(
+        !lines[key..].iter().any(|l| l.contains("get_vfo_info")),
+        "never asked with the radio keyed: {lines:?}"
+    );
+    assert!(
+        !lines[..key].iter().any(|l| l.contains("get_vfo_info")),
+        "nor between the press and the key: {lines:?}"
+    );
+}
+
+/// ⛔ NEVER WITH A KEY DOWN OR DUE, whoever asks: an IC-7600 without CI-V command 25 is read by
+/// pressing MAIN and then SUB again, and that under a carrier would move it.
+#[test]
+fn main_is_never_asked_for_with_a_key_down_or_due() {
+    let keys: [(&str, Arm); 5] = [
+        ("PTT held", |s| s.engine.lock().unwrap().set_ptt(true)),
+        ("the radio keyed", |s| s.rig.keyed = true),
+        ("something on the air", |s| {
+            s.engine.lock().unwrap().app.set_transmitting(true)
+        }),
+        ("CW being sent", |s| {
+            s.engine.lock().unwrap().send_cw("TEST")
+        }),
+        ("CONTROL: nothing", |_| {}),
+    ];
+    for (what, arm) in keys {
+        let mut s = Scene::two_receivers();
+        s.stub.lock().unwrap().hz[1] = 14_300_000;
+        s.press_at_the_radio(true);
+        s.run_ms(6_000);
+        assert_eq!(s.dial(), 14_300_000, "scene: on SUB");
+        s.engine.lock().unwrap().set_tx_enabled(true);
+        arm(&mut s);
+        s.clear();
+        s.state
+            .receiver_answered(&s.engine, &mut s.rig, ReceiverId::Sub, s.now);
+        let asked = s.lines().iter().any(|l| l.contains("get_vfo_info"));
+        assert_eq!(
+            asked,
+            what.starts_with("CONTROL"),
+            "{what}: {:?}",
+            s.lines()
+        );
+    }
+}
+
+/// A MAIN that cannot be read refuses, says so without the licence, and is not asked for ever.
+#[test]
+fn on_sub_a_main_that_cannot_be_read_refuses() {
+    let mut s = a_general_with_main_outside();
+    s.stub.lock().unwrap().other_unreadable = true;
+    s.press_at_the_radio(true);
+    s.run_ms(5_000);
+    let told = s.engine.lock().unwrap().snapshot().radio.tx_other_dial;
+    assert_eq!(
+        told.map(|d| (d.receiver, d.mhz)),
+        Some(("main".into(), None))
+    );
+    s.clear();
+    s.run_ms(30_000);
+    let asked = |s: &Scene| {
+        let lines = s.lines();
+        lines.iter().filter(|l| l.contains("get_vfo_info")).count()
+    };
+    assert!(asked(&s) <= 2, "asked {} times in 30 s", asked(&s));
+}
+
+/// Another radio (or a new connection) starts clean: what the last one said of SUB locks nothing.
+#[test]
+fn another_radio_is_not_locked_by_the_sub_of_the_last_one() {
+    let mut s = a_general_with_main_outside();
+    s.press_at_the_radio(true);
+    s.run_ms(5_000);
+    assert!(!allowed(&s), "scene: locked for MAIN");
+    // What the loop does as it takes the other radio up, which has one receiver.
+    s.stub.lock().unwrap().names = Some(("VFOA", "VFOB"));
+    s.state.receiver.forget_radio();
+    s.run_ms(20);
+    assert!(allowed(&s));
+    s.run_ms(7_000);
+    assert!(allowed(&s), "{:?}", s.lines());
+}
+
+/// The split Nexus set is ended at the radio, SUB selected: MAIN transmits.
+#[test]
+fn a_split_ended_at_the_radio_shuts_the_gate_when_main_is_outside() {
+    let mut s = a_general_with_main_outside();
+    s.split_seen("main", Some(14.255));
+    s.run_ms(5_000);
+    s.stub.lock().unwrap().hz[1] = 14_255_000;
+    s.press_at_the_radio(true);
+    s.run_ms(5_000);
+    assert!(allowed(&s), "control: the split stands: {:?}", s.lines());
+    s.stub.lock().unwrap().split_on = false;
+    s.run_ms(5_000);
+    assert!(!allowed(&s), "{:?}", s.lines());
+}
+
+/// ⛔ A RADIO WITH ONE RECEIVER IS ASKED NOTHING NEW, in split or out of it, on A or on B. Nor is
+/// one with two while MAIN is selected and no split stands.
+#[test]
+fn the_other_receiver_is_asked_only_where_the_radio_may_transmit_on_it() {
+    let asked = |s: &Scene| s.lines().iter().any(|l| l.contains("get_vfo_info"));
+    let mut one = Scene::new(Some(("VFOA", "VFOB")));
+    one.run_ms(7_000);
+    one.press_at_the_radio(true);
+    one.run_ms(7_000);
+    one.engine
+        .lock()
+        .unwrap()
+        .request_operator_split(Some(14.255))
+        .unwrap();
+    one.run_ms(7_000);
+    assert!(!asked(&one), "{:?}", one.lines());
+
+    let mut two = Scene::two_receivers();
+    two.run_ms(7_000);
+    assert!(!asked(&two), "MAIN, no split: {:?}", two.lines());
+    two.press_at_the_radio(true);
+    two.run_ms(5_000);
+    assert!(asked(&two), "control: SUB");
+}
+
+/// ⛔ MAIN TURNED OUTSIDE DURING AN OVER, SUB SELECTED. Nothing is read while keyed, and with one short
+/// over behind another the three-second round never came: the next key went out on a MAIN nobody
+/// had looked at. It is looked at as soon as the over ends, whatever its length.
+#[test]
+fn main_turned_during_an_over_is_seen_as_soon_as_it_ends() {
+    for over_ms in [4_000, 4_600, 5_200, 5_800, 6_400] {
+        let mut s = a_general_with_main_outside();
+        s.stub.lock().unwrap().hz[0] = 14_240_000;
+        s.press_at_the_radio(true);
+        s.run_ms(8_000);
+        assert!(allowed(&s), "scene: both inside: {:?}", s.lines());
+        s.engine.lock().unwrap().set_ptt(true);
+        s.run_ms(over_ms / 2);
+        assert!(s.state.manual_ptt_applied, "scene: on the air");
+        s.stub.lock().unwrap().hz[0] = 14_200_000;
+        s.run_ms(over_ms / 2);
+        s.engine.lock().unwrap().set_ptt(false);
+        s.run_ms(1_000);
+        assert!(!allowed(&s), "an over of {over_ms} ms: {:?}", s.lines());
+    }
+}
+
+/// ⛔ THE LINK LOST AND BACK, THE SAME RADIO: at no moment does the lock MAIN put on open. The link
+/// is given up on and taken up again as in the app: nothing answers for ten seconds.
+#[test]
+fn a_link_lost_and_back_does_not_open_the_gate() {
+    let mut s = a_general_with_main_outside();
+    s.press_at_the_radio(true);
+    s.run_ms(5_000);
+    assert!(!allowed(&s), "scene: locked for MAIN");
+    let silent = |s: &Scene, on: bool| {
+        let mut radio = s.stub.lock().unwrap();
+        radio.dial_silent = on;
+        radio.v_reply = on.then_some("RPRT -5\n");
+        radio.other_unreadable = on;
+    };
+    silent(&s, true);
+    s.run_ms(10_000);
+    assert_eq!(s.state.cat_ok, Some(false), "scene: the link is given up");
+    silent(&s, false);
+    let mut unread = false;
+    for _ in 0..2_000 {
+        s.run_ms(20);
+        assert!(!allowed(&s), "dial {}: {:?}", s.dial(), s.lines());
+        unread |= s.engine.lock().unwrap().rig_receiver().is_none();
+    }
+    assert!(unread, "scene: the new link started with no receiver named");
+    assert_eq!(s.state.cat_ok, Some(true), "scene: the link is back");
+    // CONTROL: MAIN turned inside, it opens.
+    s.stub.lock().unwrap().hz[0] = 14_240_000;
+    s.run_ms(5_000);
+    assert!(allowed(&s), "{:?}", s.lines());
+}
+
+/// Hamlib makes up a "VFOA" for an Icom whose answer it did not read. Under a retune that is no
+/// other radio, and it does not open the lock.
+#[test]
+fn a_made_up_vfo_under_a_retune_does_not_open_the_gate() {
+    let mut s = a_general_with_main_outside();
+    s.press_at_the_radio(true);
+    s.run_ms(5_000);
+    s.stub.lock().unwrap().v_reply = Some("VFOA\n");
+    s.pick(14.260, "20m", "USB");
+    for _ in 0..500 {
+        s.run_ms(20);
+        assert!(!allowed(&s), "dial {}: {:?}", s.dial(), s.lines());
+    }
+}
+
+/// ⛔ A SPLIT SET IN NEXUS, ITS TRANSMIT DIAL TURNED OUTSIDE AT THE RADIO, AND THEN SUB PRESSED: the
+/// dial now shown is the one that transmits.
+#[test]
+fn a_split_dial_turned_outside_stays_locked_when_sub_is_pressed() {
+    let mut s = a_general_with_main_outside();
+    s.stub.lock().unwrap().hz[0] = 14_250_000;
+    s.run_ms(3_000);
+    s.split_seen("main", Some(14.262));
+    s.run_ms(5_000);
+    s.stub.lock().unwrap().hz[1] = 14_262_000;
+    s.run_ms(4_000);
+    assert!(
+        allowed(&s),
+        "control: the split as Nexus set it: {:?}",
+        s.lines()
+    );
+    s.stub.lock().unwrap().hz[1] = 14_200_000;
+    s.run_ms(4_000);
+    assert!(!allowed(&s), "SUB was turned to 14.200");
+    s.press_at_the_radio(true);
+    for _ in 0..500 {
+        s.run_ms(20);
+        assert!(!allowed(&s), "dial {}: {:?}", s.dial(), s.lines());
+    }
+    assert_eq!(s.dial(), 14_200_000, "scene: SUB is shown");
+}
+
+/// The scene above as an IC-7600, which answers command 25 with `command_25`.
+fn an_ic7600(command_25: Option<&'static str>) -> Scene {
+    let mut s = a_general_with_main_outside();
+    s.stub.lock().unwrap().command_25 = command_25;
+    s.rig.set_hamlib_model(3063);
+    s
+}
+
+/// ⛔ AN IC-7600 OR IC-7800 WITH NO COMMAND 25 IS NEVER MOVED. Hamlib reads its other receiver by
+/// selecting it and going back, which the operator hears and sees. So MAIN is not read there, and
+/// with SUB selected it keys only in split, where SUB transmits.
+#[test]
+fn a_radio_that_would_have_to_move_is_never_asked_for_its_other_receiver() {
+    for (command_25, echoes) in [
+        (Some(REFUSES_25), false),
+        (Some(REFUSES_25), true),
+        (None, false),
+        (None, true),
+    ] {
+        let mut s = an_ic7600(command_25);
+        s.stub.lock().unwrap().echoes = echoes;
+        s.press_at_the_radio(true);
+        for _ in 0..3_000 {
+            s.run_ms(20);
+            assert!(!allowed(&s), "dial {}", s.dial());
+        }
+        assert_eq!(s.dial(), 14_250_000, "scene: SUB is shown");
+        let told = s.engine.lock().unwrap().snapshot().radio.tx_other_dial;
+        assert_eq!(
+            told.map(|d| (d.receiver, d.mhz)),
+            Some(("main".into(), None)),
+            "the lock says why"
+        );
+        let asked = s.lines();
+        let asked = asked.iter().filter(|l| l.contains("send_raw")).count();
+        assert!((1..=4).contains(&asked), "asked {asked} times in a minute");
+        // In split SUB transmits, the dial shown.
+        s.stub.lock().unwrap().split_on = true;
+        s.run_ms(4_000);
+        assert!(allowed(&s), "{:?}", s.lines());
+        s.stub.lock().unwrap().split_on = false;
+        s.run_ms(4_000);
+        assert!(!allowed(&s), "{:?}", s.lines());
+        // A split set in Nexus from MAIN, and ended at the radio.
+        s.press_at_the_radio(false);
+        s.run_ms(4_000);
+        s.split_seen("main", Some(14.262));
+        s.run_ms(6_000);
+        assert!(
+            allowed(&s),
+            "listening outside, sending inside: {:?}",
+            s.lines()
+        );
+        s.stub.lock().unwrap().split_on = false;
+        s.run_ms(4_000);
+        assert!(!allowed(&s), "it transmits on 14.200 now: {:?}", s.lines());
+        assert_eq!(s.stub.lock().unwrap().moved, 0, "the radio was moved");
+    }
+}
+
+/// CONTROL: one that has it is read like an IC-7610, asked for the command once.
+#[test]
+fn an_ic7600_with_command_25_has_its_main_read() {
+    for (echoes, times) in [(false, 1), (true, 2)] {
+        let mut s = an_ic7600(Some(HAS_25));
+        s.stub.lock().unwrap().echoes = echoes;
+        s.press_at_the_radio(true);
+        s.run_ms(8_000);
+        let told = s.engine.lock().unwrap().snapshot().radio.tx_other_dial;
+        assert_eq!(told.map(|d| d.mhz), Some(Some(14.2)), "echo {echoes}");
+        s.stub.lock().unwrap().hz[0] = 14_240_000;
+        s.run_ms(20_000);
+        assert!(allowed(&s), "{:?}", s.lines());
+        let asked = s.lines();
+        let asked = asked.iter().filter(|l| l.contains("send_raw")).count();
+        assert_eq!(asked, times, "echo {echoes}: no more once it has said");
+    }
 }

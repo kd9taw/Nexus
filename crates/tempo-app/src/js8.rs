@@ -518,7 +518,7 @@ impl Engine {
             } else if let Some(connection) = self.connection_tx_refusal() {
                 dropped.then_some(connection)
             } else {
-                dropped.then_some(JS8_REFUSED_PRIVILEGES)
+                dropped.then(|| self.refused_dial_words(JS8_REFUSED_PRIVILEGES))
             };
             if let Some(why) = why {
                 self.js8_last_error = Some(why.to_string());
