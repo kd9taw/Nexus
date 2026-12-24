@@ -566,11 +566,14 @@ impl LinesUp {
         };
         let hamlib_ptt = dump.and_then(|d| conf_param(d, "ptt_type")).map(|v| v.0);
         // Low when held low, and when it is the line Hamlib itself keys with, which `rig_open`
-        // unkeys, unless a high idle level was asked of it.
+        // unkeys. The line it is told to key with is never held (`rigctld_args`), and a level
+        // stated for it (`keying_line`) makes Hamlib refuse the open and stay up: such a daemon
+        // never answers, so its line is not called low and nobody keeps the connection.
         let low = |held: LineState, line: SerialLine| {
-            held == LineState::Low
+            let keyed_with = ptt_line == Some(line);
+            (held == LineState::Low && !keyed_with)
                 || (hamlib_ptt == Some(ptt_type_token(line))
-                    && !(ptt_line == Some(line) && lines.keying_line == LineState::High))
+                    && !(keyed_with && lines.keying_line.value().is_some()))
         };
         Self {
             rts: !(rts_free && low(lines.rts, SerialLine::Rts)),

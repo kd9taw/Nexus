@@ -4109,7 +4109,8 @@ impl MonitorConn {
         }
         // ⛔ JUDGED BY THE LINES, NOT BY WHO OPENED IT. A radio that was in use and is left brings
         // the connection it was used on, opened by the rules for the radio in use, which may have
-        // a line up that keys a transmitter (flow control, or a line set high). Nothing would
+        // a line up that keys a transmitter (flow control, a line set high, or a level stated for
+        // the keying line, which Hamlib refuses, so that daemon does not even answer). Nothing would
         // lower it here: such a connection goes, and the radio is opened as a watch, or refused.
         if self.rigctld_proc.as_ref().is_some_and(|d| {
             d.keying_line_up(transport.rts_keys_cat_port, transport.dtr_keys_cat_port)

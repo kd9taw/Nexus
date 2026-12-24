@@ -12,7 +12,7 @@ use super::*;
 use tempo_app::settings::{CwKeyerBackend, RadioProfile};
 
 /// What a stand-in Hamlib says of a rig (`-L`): its serial handshake.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 enum Backend {
     /// No flow control (a TS-480).
     Free,
@@ -679,6 +679,39 @@ fn a_radio_left_with_a_keying_line_up_is_opened_again_as_a_watch() {
             wrong.push(format!("{what}: again {:?}, fresh {fresh:?}", left.again));
         } else {
             assert!(fresh.unwrap().contains("rts_state=OFF"), "{what}");
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// ⛔ A level stated for the line Hamlib keys with ("Keying line") makes Hamlib refuse the open and
+/// stay up all the same: that daemon never answers and never held the port, whatever level was
+/// asked. A radio left on one is opened again as a watch, which states none, and answers.
+#[test]
+fn a_radio_left_with_a_level_stated_for_its_keying_line_is_opened_again() {
+    let mut wrong = Vec::new();
+    for backend in [Backend::Free, Backend::Hardware] {
+        for (line, state) in [
+            ("rts", "low"),
+            ("rts", "high"),
+            ("dtr", "low"),
+            ("dtr", "high"),
+        ] {
+            let h = Hamlib::new(backend);
+            let mut s = station(|_| {}, |b| b.ptt_method = line.into());
+            s.radios[1].cat_ptt_line_state = state.into();
+            let fresh = watch_args(&h, &s);
+            let left = leave(&h, s);
+            let level = if state == "low" { "OFF" } else { "ON" };
+            assert!(
+                left.in_use.contains(&format!("{line}_state={level}")),
+                "premise: {}",
+                left.in_use
+            );
+            if left.again.is_none() || left.again != fresh || !left.kept {
+                let again = left.again;
+                wrong.push(format!("{backend:?}, {line} {state}: again {again:?}"));
+            }
         }
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
