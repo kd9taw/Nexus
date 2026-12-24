@@ -9529,6 +9529,9 @@ export const EN = {
     "Tone changed to {{tone}} Hz: if the satellite doesn't open, check the uplink VFO's tone on the radio.",
   'settings.rigControl.satSplitToneOff':
     "Tone turned off: if the satellite doesn't open, check the uplink VFO's tone on the radio.",
+  // Sent exactly so by the backend (the same file, SPLIT_OFF_UNCONFIRMED).
+  'settings.rigControl.splitOffUnconfirmed':
+    'The radio did not confirm split OFF, so transmit is held until it does: change frequency, or turn SPLIT on and off, to send it again.',
   'settings.rigControl.serialHandshake.rtsKeys':
     "RTS keys your transmitter on this port, so Serial handshake can't be Hardware — set it to Auto or None.",
   // The launch Nexus refuses when this Hamlib cannot confirm the RTS/DTR holds: the backend sends
@@ -15810,6 +15813,14 @@ export const EN = {
   'shell.lane.audio.ptt.brief': 'PTT NOT ACCEPTED: check PTT method & port (Settings ▸ Radio ▸ Rig & CAT)',
   'shell.lane.audio.pttUnconfirmed': 'PTT NOT CONFIRMED',
   'shell.lane.audio.unkeyUnconfirmed': 'PTT OFF NOT CONFIRMED',
+  // Transmit held for a split off that waits for the radio to stop transmitting. The line is the way
+  // out, short enough to stand whole in Phone's TX strip at 1366x768, SPLIT on and off first (RTTY's
+  // and JS8's strips hold little more there); the rest says only while the radio is not transmitting.
+  // What waits is in `.detail`, on hover: the
+  // exact sentence the station sends (crates/tempo-audio/src/service.rs, SPLIT_OFF_WAITS).
+  'shell.lane.audio.splitOffHeld': 'SPLIT on/off if radio idle',
+  'shell.lane.audio.splitOffHeld.detail':
+    'Waiting for the radio to take split OFF. The radio reports it is transmitting (from its own microphone or key, or another program), and Nexus will not transmit until the radio says it has stopped and has taken split OFF. If the radio is not transmitting, turn SPLIT on and off in Nexus.',
   'shell.lane.audio.flexAudio': 'NO FLEX AUDIO',
   'shell.lane.audio.flexAddress': 'NO FLEX RADIO IP',
   'shell.lane.audio.monitor': 'HEADPHONE MONITOR OFF',
@@ -15882,6 +15893,11 @@ export const EN = {
   // simplex, so the advice is to give OmniRig a moment, never to turn SPLIT off.
   'shell.lane.slotKeyRefused.splitUnread':
     'Nexus did not key the radio at {{time}} UTC: Split operation is Fake It, which transmits from one VFO, and OmniRig has not read the radio\'s split yet. Nothing was sent and TX was turned off. Give OmniRig a moment to read it, then turn TX on again.',
+  // Both alarms of an unkey the radio did not take ('shell.lane.audio.unkeyUnconfirmed' and the next one), where the TX
+  // strip's alarm cell is too narrow for the headline, which cut short read "PTT OFF…". ⚠️ ABOUT TEN LETTERS ON TWO
+  // LINES OF ABOUT SEVEN, AND NEVER WORDS THAT CUT SHORT WOULD SAY TX IS OFF: the cell holds 59 px on RTTY and JS8 at
+  // 1366×768. No accent on a capital: the line is as high as the letters and cuts it off.
+  'shell.lane.unkey.short': 'TX MAY BE ON',
   // The radio did not accept the unkey that ended a slot over: the station halted TX the same way,
   // keeps sending the unkey until the radio takes it, and the lane keeps this until TX is turned on
   // again. `{{why}}` is the radio's own answer, as data.
