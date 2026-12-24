@@ -774,10 +774,12 @@ fn a_word_overtaken_while_its_keyline_opens_never_goes_out() {
 #[test]
 fn an_over_ended_by_the_change_does_not_take_the_next_one_with_it() {
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
+    /// Not at a line to the radio: ahead of the overs of a pass that has begun.
+    const AHEAD: usize = usize::MAX;
     let _modem = super::super::remote_radio::selection::selection_test_lock();
     for road in [RttyLatch, PskLatch, Jtty, Voice, CwSound, RttyText, PskText] {
         let inside = (0..6).map(|line| (Some(line), false));
-        for (inside, waits) in inside.chain([(None, false), (None, true)]) {
+        for (inside, waits) in inside.chain([(None, false), (None, true), (Some(AHEAD), false)]) {
             let row = format!("{road:?}, inside a pass: {inside:?}, hand-over waits: {waits}");
             let mut b = Bench::new(road, true);
             let (a, to, new) = (Arc::clone(&b.s.a), b.s.b_id, Arc::clone(&b.s.b));
@@ -787,7 +789,12 @@ fn an_over_ended_by_the_change_does_not_take_the_next_one_with_it() {
             assert!(a.lock().unwrap().keyed, "{row}: premise, on the air");
             let engine = Arc::clone(&b.s.engine);
             let change = move |e: &mut Engine| e.set_active_radio(to);
-            if let Some(nth) = inside {
+            if inside == Some(AHEAD) {
+                b.s.backend.inside_a_pass = Some(Box::new(move || {
+                    change(&mut engine.lock().unwrap());
+                    Bench::press(road, &engine);
+                }));
+            } else if let Some(nth) = inside {
                 let fired = Arc::new(AtomicBool::new(false));
                 let (done, lines) = (Arc::clone(&fired), AtomicUsize::new(0));
                 a.lock().unwrap().at_each_line = Some(Arc::new(move |_: &str| {
@@ -818,6 +825,9 @@ fn an_over_ended_by_the_change_does_not_take_the_next_one_with_it() {
             let pool = Arc::clone(&b.s.pool);
             let busy = waits.then(|| pool.lock().unwrap());
             b.tick();
+            if inside == Some(AHEAD) {
+                b.tick(); // in that pass, or by the hand-over right after it
+            }
             assert!(!a.lock().unwrap().keyed, "{row}: ended at once");
             if waits {
                 b.run(200.0);
