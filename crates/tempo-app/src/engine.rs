@@ -228,6 +228,10 @@ mod restore_session_tests;
 pub mod rtty_air;
 #[cfg(test)]
 mod rtty_sideband_tests;
+/// Which settings a save may change without dropping what waits to be sent.
+mod settings_save;
+#[cfg(test)]
+mod settings_save_tests;
 mod sharelog;
 /// The operator's split +/- refused where it would leave the licence.
 #[cfg(test)]
@@ -5533,6 +5537,9 @@ pub struct Engine {
     /// arming/QSY verbs so `commit_tx` refuses an over planned before them —
     /// see [`TxGateStamp`].
     tx_gate_gen: u64,
+    /// Settings saves that left [`Self::tx_gate_gen`] alone, counted so that
+    /// [`Self::remote_log_context_generation`] still moves with every save.
+    settings_saves_kept: u64,
     remote_receiver_gen: u64,
     remote_actuation: crate::remote_control::Revocation,
     /// The remote TRANSMIT authority's revocation, shared with the Remote service (an `Arc`
@@ -8676,7 +8683,9 @@ pub enum SatObservation {
 /// The generation counter closes the value-identical hole: Stop TX followed by a
 /// re-arm restores every value above, and the over planned before the stop must
 /// still refuse. `halt_tx` / `set_tx_enabled` / `set_tune` / `set_frequency` /
-/// `set_operating_mode` / `apply_settings` each bump it.
+/// `set_operating_mode` each bump it, and so does `apply_settings`, except for a form save that
+/// changes only fields listed as not affecting transmitting (`settings_save`) and neither enters
+/// nor leaves the contest.
 #[derive(Debug, Clone, PartialEq)]
 struct TxGateStamp {
     /// The dial the gate was judged against — `None` while a satellite pass
@@ -9124,6 +9133,7 @@ impl Engine {
             tx_dial_shift_hz: 0,
             prebuilt_over: None,
             tx_gate_gen: 0,
+            settings_saves_kept: 0,
             remote_receiver_gen: 0,
             remote_actuation: Default::default(),
             remote_transmit_stand_down: Default::default(),
@@ -9628,9 +9638,10 @@ impl Engine {
     ///
     /// The operating mode is touched ONLY to reconcile Field Day with the
     /// `fd_active` master switch and the contest pick — a contact in flight survives a
-    /// save and stays loggable (#100). Still heavyweight in every other respect: the TX gate
-    /// generation bumps and the TX/broadcast queues are cleared, so a save is
-    /// never the way to persist one field (see [`set_qrz_sync_cursor`](Self::set_qrz_sync_cursor)
+    /// save and stays loggable (#100). A save that changes anything transmitting may depend on
+    /// bumps the TX gate generation and clears the TX/broadcast queues; one that changes only
+    /// fields listed as not doing so leaves both alone (`settings_save`). Either way it is still
+    /// heavyweight, so a save is never the way to persist one field (see [`set_qrz_sync_cursor`](Self::set_qrz_sync_cursor)
     /// and the other narrow setters — #54).
     ///
     /// A FORM SAVE keeps the live roster, routing, sat consent, blocked calls and the active
@@ -9744,10 +9755,10 @@ impl Engine {
         // incoming `radios` do NOT carry the operator's change for the active rig. Reading the
         // profile here made the clear never fire, which is what its test caught.
         let scope_was_on = self.settings.yaesu_rf_scope;
-        // A settings save can rewrite anything the TX gate reads (dial, mode,
-        // offsets, license class) — an over planned before it must not key
-        // (commit_tx checks the generation).
-        self.tx_gate_gen = self.tx_gate_gen.wrapping_add(1);
+        // The settings before the save, whole: what the save changed is judged once every field
+        // has settled, below, where the queues are cleared.
+        let before = keep_live_roster.then(|| self.settings.clone());
+        let mode_before = std::mem::discriminant(&self.mode);
         self.remote_actuation.revoke();
         // Boundary rule (same as set_frequency / with_settings): the stored band
         // is always the canonical award/ADIF identity, never a channel token —
@@ -10223,9 +10234,11 @@ impl Engine {
         // pressed while a contact was on the air lost it three ways at once.
         // The distinction is now explicit: this reset fires when Field Day is
         // being ENTERED or LEFT, and never as collateral on a live contact. It
-        // is deliberately NOT the whole of the heavyweight save — the TX gate
-        // generation still bumps and the TX/broadcast queues are still cleared
-        // below, so no over planned before the save can key after it.
+        // is deliberately NOT the whole of the heavyweight save — unless the save
+        // changed only fields listed as not affecting transmitting (`settings_save`)
+        // and neither entered nor left the contest, the TX gate generation still bumps
+        // and the TX/broadcast queues are still cleared below, so no over planned
+        // before such a save can key after it.
         if self.settings.fd_active {
             // ⭐ A NEW PICK TAKES EFFECT ON SAVE: a save that moves the pick off the contest
             // running ends that session here and the restore below opens the new one — the
@@ -10283,8 +10296,22 @@ impl Engine {
         // a bonus toggle) would leave log.band diverged, stamping later contacts
         // under the wrong band and busting dupe keys. No-op outside Field Day.
         self.sync_fd_band();
-        self.tx_queue.clear();
-        self.broadcast_queue.clear();
+        // A settings save can rewrite anything the TX gate reads (dial, mode, offsets, license
+        // class): an over planned before it must not key (`commit_tx` checks the generation), and
+        // what waits is dropped. ⛔ Unless every field that changed is one listed as nothing to do
+        // with transmitting, judged on the engine's own values, old against new, in this hold of
+        // the lock (`settings_save`), and the save did not enter or leave the contest above. A
+        // restore or a reset always drops.
+        let same_mode = std::mem::discriminant(&self.mode) == mode_before;
+        if before
+            .is_some_and(|was| same_mode && settings_save::keeps_waiting_overs(was, &self.settings))
+        {
+            self.settings_saves_kept = self.settings_saves_kept.wrapping_add(1);
+        } else {
+            self.tx_gate_gen = self.tx_gate_gen.wrapping_add(1);
+            self.tx_queue.clear();
+            self.broadcast_queue.clear();
+        }
         // Reconcile the (separate) coordinated-QSY feature with the saved flags.
         self.qsy
             .configure(self.settings.qsy_set.clone(), self.settings.qsy_cadence);
@@ -10808,8 +10835,9 @@ impl Engine {
     /// ⛔ **THE ONE WRITER of the RTTY cockpit's macro sets** — `macros.rttyProfiles` and
     /// `macros.activeRttyProfile`, from the dock's editor and its Everyday/Contest switch.
     ///
-    /// NEVER a form save, for two transmit-path reasons: `apply_settings` advances `tx_gate_gen`,
-    /// so an over the operator had just queued would not key, and it revokes Remote actuation.
+    /// NEVER a form save, for two transmit-path reasons: macros count as affecting transmitting,
+    /// so `apply_settings` would advance `tx_gate_gen` when they change and an over the operator
+    /// had just queued would not key, and every form save revokes Remote actuation.
     /// This is the atomic preference save instead ([`Self::save_remote_preferences`], the path
     /// the satellite Doppler switch reuses): the two fields replaced on a copy of the live
     /// `macros`, the copy required to round-trip EXACTLY — so a malformed entry, which a LOAD
@@ -10834,10 +10862,11 @@ impl Engine {
 
     /// ⛔ **THE ONE WRITER of the PSK cockpit's macro sets** — `macros.pskProfiles` and
     /// `macros.activePskProfile` (#316). [`Self::save_rtty_macros`] for PSK's own storage, and
-    /// every word of its contract applies here: never a form save (`apply_settings` advances
-    /// `tx_gate_gen`, so an over the operator had just queued would not key, and it revokes
-    /// Remote actuation), the copy required to round-trip EXACTLY so a malformed entry is refused
-    /// rather than silently dropped, and nothing changed by a refused or failed save.
+    /// every word of its contract applies here: never a form save (changed macros make
+    /// `apply_settings` advance `tx_gate_gen`, so an over the operator had just queued would not
+    /// key, and every form save revokes Remote actuation), the copy required to round-trip EXACTLY
+    /// so a malformed entry is refused rather than silently dropped, and nothing changed by a
+    /// refused or failed save.
     pub fn save_psk_macros(
         &mut self,
         profiles: serde_json::Value,
@@ -10856,11 +10885,12 @@ impl Engine {
 
     /// ⛔ **The CW cockpit's macro save** — `macros.cwProfiles` and `macros.activeCwProfile`, from
     /// the dock's key editor. [`Self::save_rtty_macros`] for CW's own storage, with its contract:
-    /// never a form save (`apply_settings` advances `tx_gate_gen`, revokes Remote actuation and
-    /// clears the FT and broadcast queues, so a key edited mid-QSO would cost the FT over the
-    /// operator had queued), the copy required to round-trip EXACTLY so a malformed entry is refused
-    /// rather than silently dropped, and nothing changed by a refused or failed save. Not the one
-    /// writer: Settings ▸ CW ▸ Macros saves the same profiles through its form, as it always has.
+    /// never a form save (changed macros make `apply_settings` advance `tx_gate_gen` and clear the
+    /// FT and broadcast queues, so a key edited mid-QSO would cost the FT over the operator had
+    /// queued, and every form save revokes Remote actuation), the copy required to round-trip
+    /// EXACTLY so a malformed entry is refused rather than silently dropped, and nothing changed by
+    /// a refused or failed save. Not the one writer: Settings ▸ CW ▸ Macros saves the same profiles
+    /// through its form, as it always has.
     ///
     /// The index is the profile the dock shows, so one past the list is refused here rather than
     /// clamped on the next load to a different profile than the operator was editing.
@@ -10888,8 +10918,8 @@ impl Engine {
     /// The ESM switch in a cockpit's TX dock: `contest_esm_cw`, `contest_esm_rtty` or
     /// `contest_esm_phone` (`cockpit` is `cw`, `rtty` or `phone`), saved alone.
     ///
-    /// NEVER a form save: `apply_settings` clears the transmit queues and advances
-    /// `tx_gate_gen`, and this switch is flipped in the middle of a contest. This is the atomic
+    /// NEVER a form save: when this switch changes, `apply_settings` clears the transmit queues and
+    /// advances `tx_gate_gen`, and it is flipped in the middle of a contest. This is the atomic
     /// preference save [`Self::save_rtty_macros`] uses, so it writes the one switch and cannot
     /// key, tune or touch the TX-enable latch. Settings ▸ Contesting saves the same three with
     /// its form, as it saves every other field there.
@@ -10929,9 +10959,9 @@ impl Engine {
     }
 
     /// **THE ONE WRITER of `logbook_columns`**: the Logbook's column choice, saved the moment the
-    /// operator makes it (`None` = the default table). Never a form save — it would also advance
-    /// the transmit gate's generation for a change that has nothing to do with transmitting. The
-    /// caller persists.
+    /// operator makes it (`None` = the default table). Never a form save — it would write
+    /// every other setting too, and revoke Remote actuation, for a change that has nothing to do
+    /// with transmitting. The caller persists.
     pub fn set_logbook_columns(
         &mut self,
         columns: Option<crate::settings::LogbookColumns>,
@@ -15789,8 +15819,8 @@ impl Engine {
     }
 
     /// CW speed match on or off: the contest strip's switch, saved alone. NEVER a form save, for
-    /// [`Self::set_contest_esm`]'s reason: `apply_settings` clears the transmit queues, and this is
-    /// flipped in the middle of a contest.
+    /// [`Self::set_contest_esm`]'s reason: when it changes, `apply_settings` clears the transmit
+    /// queues, and it is flipped in the middle of a contest.
     pub fn set_cw_speed_match(&mut self, on: bool) -> Result<(), crate::remote_control::Reason> {
         let mut values = serde_json::Map::new();
         values.insert("cwSpeedMatch".into(), serde_json::Value::Bool(on));
@@ -21843,7 +21873,7 @@ impl Engine {
     /// Changes with native operating/profile changes, including value-identical
     /// changes away and back. Meter ticks do not invalidate a manual log draft.
     pub fn remote_log_context_generation(&self) -> u64 {
-        self.tx_gate_gen
+        self.tx_gate_gen.wrapping_add(self.settings_saves_kept)
     }
 
     pub fn remote_receiver_context_generation(&self) -> u64 {
@@ -55204,8 +55234,10 @@ mod tests {
             "a refused save changed something"
         );
 
-        // POSITIVE CONTROL for the generation check: a form save does advance it.
-        let s = e.settings().clone();
+        // POSITIVE CONTROL for the generation check: a form save that changes a transmit setting
+        // does advance it.
+        let mut s = e.settings().clone();
+        s.tx_watchdog_min += 1;
         e.apply_settings(s);
         assert_ne!(e.tx_gate_gen, generation);
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
@@ -55333,8 +55365,10 @@ mod tests {
             "a refused save changed something"
         );
 
-        // POSITIVE CONTROL for the generation check: a form save does advance it.
-        let s = e.settings().clone();
+        // POSITIVE CONTROL for the generation check: a form save that changes a transmit setting
+        // does advance it.
+        let mut s = e.settings().clone();
+        s.tx_watchdog_min += 1;
         e.apply_settings(s);
         assert_ne!(e.tx_gate_gen, generation);
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
@@ -55509,8 +55543,9 @@ mod tests {
             "a refused save changed something"
         );
 
-        // POSITIVE CONTROL: the form save the cockpit used to make moves all three.
-        let s = e.settings().clone();
+        // POSITIVE CONTROL: a form save that changes a transmit setting moves all three.
+        let mut s = e.settings().clone();
+        s.tx_watchdog_min += 1;
         e.apply_settings(s);
         assert_ne!(e.tx_gate_gen, generation);
         assert_ne!(e.remote_actuation_context_generation(), actuation);
@@ -60126,8 +60161,9 @@ mod tests {
         e.call_station("PJ4DX");
         assert!(e.snapshot().qso.is_some(), "harness: a QSO is in flight");
         e.tx_queue.push_back("PJ4DX W9XYZ -10".into());
-        // Control: the heavyweight path drops the queued over.
-        let s = e.settings().clone();
+        // Control: the heavyweight path drops the queued over, when it changes a transmit setting.
+        let mut s = e.settings().clone();
+        s.tx_watchdog_min += 1;
         e.apply_settings(s);
         assert!(
             e.tx_queue.is_empty(),

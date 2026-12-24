@@ -166,6 +166,9 @@ mod remote_window;
 mod render_log;
 #[cfg(test)]
 mod sat_fix_tests;
+/// A Settings save from the window and a message waiting to be sent.
+#[cfg(test)]
+mod save_keeps_over_tests;
 /// "Spot me": the operator's own activation to pota.app and the DX cluster, for the desktop and
 /// the Remote page alike.
 mod self_spot;
@@ -80999,8 +81002,8 @@ mod tests {
 
     /// Editing a profile the station is not on during a CQ run is only written to disk: no settings
     /// apply, so the over already planned keys in its slot (the radio loop builds it with the Engine
-    /// unlocked, and an apply in between cancels it). CONTROL: the same over is cancelled by a
-    /// settings apply, which is what saving the profile the station is on still runs.
+    /// unlocked, and an apply that affects transmitting cancels it in between). CONTROL: the same
+    /// over is cancelled by such an apply.
     #[test]
     fn saving_a_profile_the_station_is_not_on_keeps_the_planned_over() {
         let _publishing = crate::publishing_saves();
@@ -81038,9 +81041,10 @@ mod tests {
         assert!(applied.is_none(), "the list alone: no settings apply");
         assert_eq!(e.settings().station_profiles[1].antenna, "Vertical");
         drop(e);
-        // CONTROL: a settings apply between plan and key cancels the over.
+        // CONTROL: an apply that changes a transmit setting between plan and key cancels the over.
         let plan = plan_cq(&engine, 2);
-        let now = engine_lock(&engine).settings().clone();
+        let mut now = engine_lock(&engine).settings().clone();
+        now.tx_watchdog_min += 1;
         crate::save_and_publish(&engine, now, false).expect("applied");
         let wave = plan.waveform.build();
         assert!(engine_lock(&engine).commit_tx(&plan, wave, 2).is_empty());
