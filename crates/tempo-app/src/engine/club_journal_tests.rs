@@ -193,11 +193,12 @@ fn a_write_cut_short_costs_no_contact() {
     assert_eq!(again.fd_club_log().unwrap().qsos_raw(), 2);
 }
 
-/// The journal keeps the order the club merged in, whoever sent what, through a disk that stops
-/// answering in the middle of it.
+/// The journal keeps the order the club merged in, whoever sent what, with lines waiting behind a
+/// disk that does not answer.
 #[test]
 fn the_journal_keeps_the_order_the_club_merged_in() {
     let c = Club::new("club-order");
+    c.disk(Disk::Hangs);
     let laptops: Vec<_> = ["aaaa0001", "bbbb0002", "cccc0003"]
         .into_iter()
         .map(|pos| {
@@ -209,9 +210,10 @@ fn the_journal_keeps_the_order_the_club_merged_in() {
             })
         })
         .collect();
-    std::thread::sleep(Duration::from_millis(20));
-    c.disk(Disk::Hangs);
-    std::thread::sleep(Duration::from_millis(200));
+    until("a contact of each waits", || {
+        let e = engine_lock(&c.engine);
+        e.fd_club_log().unwrap().qsos_raw() == 3
+    });
     c.disk(Disk::Works);
     for l in laptops {
         l.join().unwrap();
