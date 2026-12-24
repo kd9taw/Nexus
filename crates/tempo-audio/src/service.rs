@@ -24,9 +24,9 @@ use std::time::{Duration, Instant};
 use tempo_app::dto::SmeterPath;
 use tempo_app::engine::jtty_tx::{self, JttyTick};
 use tempo_app::engine::{
-    engine_lock, run_decode_job_streaming, run_js8_multi_job, DecodeApplied, DecodeJob, DecodePass,
-    DecodeProgress, DecodeResult, Engine, Js8MultiJob, Js8Speed, PskStreamTick, RttyStreamTick,
-    SatCatBackend, StreamedDecode, SPLIT_ON_NOTE,
+    engine_lock, engine_lock_for_answer_of, run_decode_job_streaming, run_js8_multi_job,
+    DecodeApplied, DecodeJob, DecodePass, DecodeProgress, DecodeResult, Engine, Js8MultiJob,
+    Js8Speed, PskStreamTick, RttyStreamTick, SatCatBackend, StreamedDecode, SPLIT_ON_NOTE,
 };
 use tempo_app::keyboard;
 use tempo_app::mic::{MicTick, MIC, PC_MIC, TCI_OVER};
@@ -7871,12 +7871,17 @@ impl RadioLoop {
         &self,
         engine: &'a Mutex<Engine>,
     ) -> Option<tempo_app::engine::EngineGuard<'a>> {
-        let eng = engine_lock(engine);
-        let same = eng.radio_switches() == self.radio_switches
-            && self
-                .handed_over
-                .is_none_or(|h| h == eng.settings().active_radio);
-        same.then_some(eng)
+        self.engine_for_answer(engine)
+            .filter(|eng| eng.radio_switches() == self.radio_switches)
+    }
+
+    /// The engine, to be told what the radio answered; `None` once another radio is in use
+    /// ([`engine_lock_for_answer_of`] the radio this loop is on).
+    fn engine_for_answer<'a>(
+        &self,
+        engine: &'a Mutex<Engine>,
+    ) -> Option<tempo_app::engine::EngineGuard<'a>> {
+        engine_lock_for_answer_of(engine, self.handed_over)
     }
 
     /// Send the radio back to simplex, the split request's `None`, and settle what Nexus believes
@@ -12929,7 +12934,9 @@ impl RadioLoop {
                 // returns Ok without a byte on the wire, and "confirming" off
                 // that would be the computed-not-done lie all over again.
                 if rig.has_control() {
-                    engine_lock(engine).rig_dial_applied(dial);
+                    if let Some(mut eng) = self.engine_for_answer(engine) {
+                        eng.rig_dial_applied(dial);
+                    }
                 }
                 None
             }
@@ -12988,8 +12995,7 @@ impl RadioLoop {
                     .read_freq()
                     .ok()
                     .filter(|&hz| !self.read_outside_coverage(hz, engine));
-                {
-                    let mut eng = engine_lock(engine);
+                if let Some(mut eng) = self.engine_for_answer(engine) {
                     if let Some(hz) = healed {
                         self.last_dial = hz;
                         eng.observe_rig_freq(hz);
@@ -16291,15 +16297,15 @@ impl RadioLoop {
                             && !self.read_outside_coverage(hz, engine)
                             && (hz != self.last_dial || self.split_inferred_keyed);
                         let dial_before = self.last_dial;
-                        if adopt {
-                            self.last_dial = hz;
-                        }
-                        let after_select = self.take_vfo_select_unread();
                         // The read-back and the knob adoption under ONE lock: the ISS Doppler
                         // tick must never see the first without the second (a rounded read
                         // would look like the dial was tuned away and leave it off-channel).
-                        {
-                            let mut eng = engine_lock(engine);
+                        // Nothing of it is kept, here or there, once another radio is in use.
+                        if let Some(mut eng) = self.engine_for_answer(engine) {
+                            if adopt {
+                                self.last_dial = hz;
+                            }
+                            let after_select = self.take_vfo_select_unread();
                             eng.rig_freq_read(hz);
                             self.split_written_unread = None;
                             if let (true, Some(tx_on_a)) = (adopt, after_select) {
@@ -16338,8 +16344,7 @@ impl RadioLoop {
                             // displayed. Same cadence as the range table: once per CAT
                             // confirmation, never per poll.
                             let steps = rig.read_db_steps();
-                            {
-                                let mut eng = engine_lock(engine);
+                            if let Some(mut eng) = self.engine_for_answer(engine) {
                                 eng.observe_rig_rx_ranges(self.rx_ranges.clone());
                                 eng.observe_rig_db_steps(
                                     steps.as_ref().map(|s| s.attenuator_db.clone()),
@@ -16421,9 +16426,10 @@ impl RadioLoop {
                             } else {
                                 self.tuner_misses = 0;
                                 self.tuner_seen = tuner.is_some();
-                                let mut eng = engine_lock(engine);
-                                eng.observe_rig_tuner(tuner, start_tune);
-                                eng.observe_rig_tuner_switch_out(switch_out);
+                                if let Some(mut eng) = self.engine_for_answer(engine) {
+                                    eng.observe_rig_tuner(tuner, start_tune);
+                                    eng.observe_rig_tuner_switch_out(switch_out);
+                                }
                             }
                             // A radio that reports no tuner is never asked again on this
                             // confirmation, as before.
@@ -16467,14 +16473,12 @@ impl RadioLoop {
                                     {
                                         self.rfpower_floor = Some(rig.read_rfpower_floor_milli());
                                     }
-                                    {
-                                        let mut eng = engine_lock(engine);
+                                    if let Some(mut eng) = self.engine_for_answer(engine) {
                                         if let Some(floor) = self.rfpower_floor {
                                             eng.observe_rig_power_floor(floor);
                                         }
                                         // Read from the radio this loop was handed, with no
-                                        // engine lock held: a switch can land in the read, so
-                                        // the reading names that radio, not the active one.
+                                        // engine lock held: the reading names that radio.
                                         eng.observe_rig_power_read_from(frac, self.handed_over);
                                     }
                                     true
@@ -16492,8 +16496,7 @@ impl RadioLoop {
                         {
                             let ok = match rig.read_level("MICGAIN") {
                                 Ok(frac) => {
-                                    {
-                                        let mut eng = engine_lock(engine);
+                                    if let Some(mut eng) = self.engine_for_answer(engine) {
                                         eng.observe_rig_mic_gain(frac);
                                     }
                                     true
@@ -16515,8 +16518,9 @@ impl RadioLoop {
                             let ok = match rig.read_level("COMP") {
                                 Ok(frac) => {
                                     // #633: already the step on an Icom (`Rig::level_as_read`).
-                                    let mut eng = engine_lock(engine);
-                                    eng.observe_rig_comp_level(frac);
+                                    if let Some(mut eng) = self.engine_for_answer(engine) {
+                                        eng.observe_rig_comp_level(frac);
+                                    }
                                     true
                                 }
                                 Err(_) => false,
@@ -16539,8 +16543,9 @@ impl RadioLoop {
                             // 0.0..=1.0 and a notch frequency is hundreds of Hz.
                             let ok = match rig.read_meter_f32("NOTCHF") {
                                 Some(hz) => {
-                                    let mut eng = engine_lock(engine);
-                                    eng.observe_rig_notch_freq_hz(hz);
+                                    if let Some(mut eng) = self.engine_for_answer(engine) {
+                                        eng.observe_rig_notch_freq_hz(hz);
+                                    }
                                     true
                                 }
                                 None => false,
@@ -16554,20 +16559,24 @@ impl RadioLoop {
                         // THE IF SHIFT: the range this radio declared goes to the engine every
                         // poll (a new radio's, or none, within one), and the shift is read only
                         // from a radio that declared it — signed Hz, so the raw reader.
-                        engine_lock(engine).observe_rig_if_shift_range(self.if_shift_caps.map(
-                            |c| tempo_app::dto::IfShiftRange {
-                                min_hz: c.min_hz,
-                                max_hz: c.max_hz,
-                                step_hz: c.step_hz,
-                            },
-                        ));
+                        if let Some(mut eng) = self.engine_for_answer(engine) {
+                            eng.observe_rig_if_shift_range(self.if_shift_caps.map(|c| {
+                                tempo_app::dto::IfShiftRange {
+                                    min_hz: c.min_hz,
+                                    max_hz: c.max_hz,
+                                    step_hz: c.step_hz,
+                                }
+                            }));
+                        }
                         if self.if_shift_caps.is_some()
                             && self.level_supported[LVL_IF_SHIFT] != Some(false)
                             && self.read_turns.take(HeavyRead::IfShift, have_budget())
                         {
                             let read = rig.read_if_shift_hz();
                             if let Some(hz) = read {
-                                engine_lock(engine).observe_rig_if_shift(hz);
+                                if let Some(mut eng) = self.engine_for_answer(engine) {
+                                    eng.observe_rig_if_shift(hz);
+                                }
                             }
                             note_ext_read(
                                 &mut self.level_supported[LVL_IF_SHIFT],
@@ -16579,7 +16588,7 @@ impl RadioLoop {
                         // to the engine every poll, and each part is read only from a radio that
                         // declared it. Signed, so the signed reader (the level is −40..+20 dB on
                         // an FTDX10).
-                        engine_lock(engine).observe_rig_contour_caps(self.contour_caps.map(|c| {
+                        let contour_caps = self.contour_caps.map(|c| {
                             let range =
                                 |r: crate::baud_ladder::ExtRange| tempo_app::dto::ContourRange {
                                     min: r.min,
@@ -16590,7 +16599,10 @@ impl RadioLoop {
                                 freq_range: c.freq.map(range),
                                 level_range: c.level.map(range),
                             }
-                        }));
+                        });
+                        if let Some(mut eng) = self.engine_for_answer(engine) {
+                            eng.observe_rig_contour_caps(contour_caps);
+                        }
                         if let Some(c) = self.contour_caps {
                             type Put = fn(i32) -> tempo_app::engine::ContourValues;
                             for (declared, slot, turn, token, put) in [
@@ -16631,7 +16643,9 @@ impl RadioLoop {
                                 {
                                     let read = rig.read_signed_level(token);
                                     if let Some(v) = read {
-                                        engine_lock(engine).observe_rig_contour(put(v));
+                                        if let Some(mut eng) = self.engine_for_answer(engine) {
+                                            eng.observe_rig_contour(put(v));
+                                        }
                                     }
                                     note_ext_read(
                                         &mut self.level_supported[slot],
@@ -16671,8 +16685,9 @@ impl RadioLoop {
                             }
                             let ok = match rig.read_level(token) {
                                 Ok(frac) => {
-                                    let mut eng = engine_lock(engine);
-                                    adopt(&mut eng, frac);
+                                    if let Some(mut eng) = self.engine_for_answer(engine) {
+                                        adopt(&mut eng, frac);
+                                    }
                                     true
                                 }
                                 Err(_) => false,
@@ -16690,8 +16705,9 @@ impl RadioLoop {
                         {
                             let ok = match rig.read_level("MONITOR_GAIN") {
                                 Ok(frac) => {
-                                    let mut eng = engine_lock(engine);
-                                    eng.observe_rig_monitor_gain(frac);
+                                    if let Some(mut eng) = self.engine_for_answer(engine) {
+                                        eng.observe_rig_monitor_gain(frac);
+                                    }
                                     true
                                 }
                                 Err(_) => false,
@@ -16726,8 +16742,9 @@ impl RadioLoop {
                             }
                             let ok = match read(rig) {
                                 Some(db) => {
-                                    let mut eng = engine_lock(engine);
-                                    adopt(&mut eng, db);
+                                    if let Some(mut eng) = self.engine_for_answer(engine) {
+                                        adopt(&mut eng, db);
+                                    }
                                     true
                                 }
                                 None => false,
@@ -16743,8 +16760,7 @@ impl RadioLoop {
                         {
                             let ok = match rig.read_level("NR") {
                                 Ok(frac) => {
-                                    {
-                                        let mut eng = engine_lock(engine);
+                                    if let Some(mut eng) = self.engine_for_answer(engine) {
                                         eng.observe_rig_nr_level(frac);
                                     }
                                     true
@@ -16762,8 +16778,7 @@ impl RadioLoop {
                         {
                             let ok = match rig.read_agc() {
                                 Some(v) => {
-                                    {
-                                        let mut eng = engine_lock(engine);
+                                    if let Some(mut eng) = self.engine_for_answer(engine) {
                                         eng.observe_rig_agc(agc_from_hamlib(v).to_string());
                                     }
                                     true
@@ -16800,9 +16815,8 @@ impl RadioLoop {
                                     self.smeter_retry_backoff = FUNC_RETRY_BACKOFF_BASE;
                                     // Lock-free mirror first (the fast `get_meters` reader),
                                     // then the engine snapshot copy — same value, always both.
-                                    self.meter_feed.set_smeter_db(Some(db));
-                                    {
-                                        let mut eng = engine_lock(engine);
+                                    if let Some(mut eng) = self.engine_for_answer(engine) {
+                                        self.meter_feed.set_smeter_db(Some(db));
                                         eng.observe_rig_smeter(db);
                                     }
                                 }
@@ -16876,8 +16890,7 @@ impl RadioLoop {
                                 (Some(d), Some(mode)) => Some(d.filter_width(mode)),
                                 _ => None,
                             };
-                            {
-                                let mut eng = engine_lock(engine);
+                            if let Some(mut eng) = self.engine_for_answer(engine) {
                                 eng.remote_observe_mode(remote_mode.as_ref(), m.as_deref());
                                 if let Some(ref mm) = m {
                                     eng.observe_rig_mode(mm.clone());
@@ -16933,7 +16946,11 @@ impl RadioLoop {
                                         match set {
                                             Ok(w) => {
                                                 self.width_unanswered = None;
-                                                engine_lock(engine).observe_rig_passband(Some(w))
+                                                if let Some(mut eng) =
+                                                    self.engine_for_answer(engine)
+                                                {
+                                                    eng.observe_rig_passband(Some(w));
+                                                }
                                             }
                                             Err(Refusal::NoAnswer) if !spent => engine_lock(engine)
                                                 .requeue_filter_width(hz, &width_context),
@@ -16966,18 +16983,21 @@ impl RadioLoop {
                                                         )
                                                     }),
                                                 );
-                                                let mut eng = engine_lock(engine);
-                                                match now {
-                                                    FilterWidthReading::Width(w) => {
-                                                        eng.observe_rig_passband(Some(w))
+                                                if let Some(mut eng) =
+                                                    self.engine_for_answer(engine)
+                                                {
+                                                    match now {
+                                                        FilterWidthReading::Width(w) => {
+                                                            eng.observe_rig_passband(Some(w))
+                                                        }
+                                                        FilterWidthReading::Fixed => {
+                                                            eng.clear_rig_passband()
+                                                        }
+                                                        FilterWidthReading::Unread => {}
                                                     }
-                                                    FilterWidthReading::Fixed => {
-                                                        eng.clear_rig_passband()
+                                                    if let Some(note) = note {
+                                                        eng.set_cat_status(self.cat_ok, note);
                                                     }
-                                                    FilterWidthReading::Unread => {}
-                                                }
-                                                if let Some(note) = note {
-                                                    eng.set_cat_status(self.cat_ok, note);
                                                 }
                                             }
                                         }
@@ -17004,8 +17024,10 @@ impl RadioLoop {
                                     (Some(hz), None, None) => match rig.set_passband(mode, hz) {
                                         Ok(()) => {
                                             self.width_unanswered = None;
-                                            let mut eng = engine_lock(engine);
-                                            eng.observe_rig_passband(Some(hz)); // optimistic; next read confirms
+                                            if let Some(mut eng) = self.engine_for_answer(engine) {
+                                                eng.observe_rig_passband(Some(hz));
+                                                // optimistic; next read confirms
+                                            }
                                         }
                                         // THE RIG SAID NO (Hamlib answered with an RPRT that is
                                         // not a link fault, `rprt_error`): final, as on the native
@@ -17126,7 +17148,9 @@ impl RadioLoop {
                                         }
                                         None => write_contour(rig, asked, caps),
                                     };
-                                    engine_lock(engine).contour_written(taken);
+                                    if let Some(mut eng) = self.engine_for_answer(engine) {
+                                        eng.contour_written(taken);
+                                    }
                                 }
                             }
                         }
@@ -17239,8 +17263,7 @@ impl RadioLoop {
                                 }
                             }
                             if changed {
-                                {
-                                    let mut eng = engine_lock(engine);
+                                if let Some(mut eng) = self.engine_for_answer(engine) {
                                     eng.observe_rig_funcs(self.func_state);
                                 }
                             }
@@ -17298,7 +17321,9 @@ impl RadioLoop {
                         let flex = self.rigctld_proc.as_ref().and_then(CatDaemon::flex);
                         // The client's view is read first, so the engine lock is not held over it.
                         let report = flex.map(crate::flex::FlexDaemon::slices);
-                        engine_lock(engine).observe_flex_slices(report);
+                        if let Some(mut eng) = self.engine_for_answer(engine) {
+                            eng.observe_flex_slices(report);
+                        }
                         if let Some(d) = flex.filter(|_| !self.operator_keyed()) {
                             let writes = engine_lock(engine).take_slice_writes();
                             for w in writes {
@@ -17551,7 +17576,9 @@ impl RadioLoop {
                                     // press would lose to it, until the next read caught up.
                                     // Restating the reading as what we just wrote closes the
                                     // gap; the next `v` confirms it from the radio.
-                                    engine_lock(engine).observe_rig_vfo(vfo_b);
+                                    if let Some(mut eng) = self.engine_for_answer(engine) {
+                                        eng.observe_rig_vfo(vfo_b);
+                                    }
                                 }
                             }
                         }
@@ -17593,7 +17620,9 @@ impl RadioLoop {
                                     // inventing a selection — absent is not "A".
                                     match rig.read_vfo() {
                                         Some(VfoAnswer::Vfo(vfo_b)) => {
-                                            engine_lock(engine).observe_rig_vfo(vfo_b);
+                                            if let Some(mut eng) = self.engine_for_answer(engine) {
+                                                eng.observe_rig_vfo(vfo_b);
+                                            }
                                         }
                                         Some(VfoAnswer::Receiver(on)) => {
                                             self.receiver_answered(engine, rig, on, now);
@@ -17649,8 +17678,7 @@ impl RadioLoop {
                                         }
                                     }
                                 }
-                                {
-                                    let mut eng = engine_lock(engine);
+                                if let Some(mut eng) = self.engine_for_answer(engine) {
                                     eng.observe_rig_funcs(self.func_state);
                                 }
                             }
@@ -17672,7 +17700,7 @@ impl RadioLoop {
                                 .read_turns
                                 .take_owed(HeavyRead::TxExtras, have_budget())
                             {
-                                self.tx_extras.read_one(rig, engine);
+                                self.tx_extras.read_one(rig, engine, self.handed_over);
                             }
                         }
                     }
@@ -17871,13 +17899,12 @@ impl RadioLoop {
                         && !self.read_outside_coverage(hz, engine)
                         && (hz != self.last_dial || self.split_inferred_keyed);
                     let dial_before = self.last_dial;
-                    if adopt {
-                        self.last_dial = hz;
-                    }
-                    let after_select = self.take_vfo_select_unread();
                     // One lock for both, as in the heavy poll.
-                    {
-                        let mut eng = engine_lock(engine);
+                    if let Some(mut eng) = self.engine_for_answer(engine) {
+                        if adopt {
+                            self.last_dial = hz;
+                        }
+                        let after_select = self.take_vfo_select_unread();
                         eng.rig_freq_read(hz);
                         self.split_written_unread = None;
                         if let (true, Some(tx_on_a)) = (adopt, after_select) {
@@ -17934,9 +17961,8 @@ impl RadioLoop {
                 if let Some(db) = self.read_smeter_timed(rig) {
                     // Same value onto both mirrors, lock-free bus first: `get_meters` reads the
                     // bus; the engine copy keeps the snapshot honest.
-                    self.meter_feed.set_smeter_db(Some(db));
-                    {
-                        let mut eng = engine_lock(engine);
+                    if let Some(mut eng) = self.engine_for_answer(engine) {
+                        self.meter_feed.set_smeter_db(Some(db));
                         eng.observe_rig_smeter(db);
                     }
                 }
@@ -21839,7 +21865,11 @@ impl RadioLoop {
                 } else {
                     cadence
                 };
-                if now - self.last_ptt_poll >= interval {
+                // …and at once of a radio just changed to: until it has said, all the loop knows is
+                // of the one left.
+                if now - self.last_ptt_poll >= interval
+                    || (self.ptt_unasked && !self.cat_hold_active)
+                {
                     self.last_ptt_poll = now;
                     // What stands in for the radio while Test CAT has its port answers nothing: that
                     // is not this radio's answer.
@@ -21877,49 +21907,62 @@ impl RadioLoop {
                         // engine every time — it is what retires an inferred key
                         // (`Engine::sat_note_keyed_leg`), and a poll that merely
                         // confirms "still off" is exactly the answer that must.
-                        let mut eng = engine_lock(engine);
-                        // A fresh "off" while a split TX reading is held means the NEXT reading
-                        // of that frequency is a knob turned onto it. Make that reading the very
-                        // next one, so the rig has the least time to key again in between.
-                        if !on && eng.split_inferred_keyed() {
-                            self.last_freq_poll = 0.0;
-                        }
-                        if let Some(hz) = eng.observe_rig_ptt_read(on) {
-                            // The engine took the held TX reading as the knob: the rig's dial
-                            // is there, so nothing is owed to it.
-                            self.last_dial = hz;
-                        }
-                        if on != self.rig_keyed {
-                            self.rig_keyed = on;
+                        if let Some(mut eng) = self.engine_for_answer(engine) {
+                            // A fresh "off" while a split TX reading is held means the NEXT reading
+                            // of that frequency is a knob turned onto it. Make that reading the very
+                            // next one, so the rig has the least time to key again in between.
+                            if !on && eng.split_inferred_keyed() {
+                                self.last_freq_poll = 0.0;
+                            }
+                            if let Some(hz) = eng.observe_rig_ptt_read(on) {
+                                // The engine took the held TX reading as the knob: the rig's dial
+                                // is there, so nothing is owed to it.
+                                self.last_dial = hz;
+                            }
+                            // Every time, not on a change alone: the loop may know of a key the
+                            // engine was not told of (below).
                             eng.observe_rig_ptt(on);
-                            self.log_foreign_ptt(on, now, "the radio reports its PTT off");
-                            // ⚠️ SOMEONE ELSE HAS THE TRANSMITTER, AND NEXUS IS ARMED. Said
-                            // ONCE, on the rising edge. This read alone refuses no key: it is up
-                            // to a poll old, and a radio whose answer sticks at "keyed" would
-                            // refuse every key for good. It refuses one only while a change is
-                            // held from the radio on its strength (`retune_held`), where a key
-                            // would go out where the licence gate never looked. A Flex is where this is likeliest (the SmartSDR GUI,
-                            // Maestro or N1MM on SmartSDR CAT's own ports are a second client
-                            // Nexus's broker arbiter cannot see), but every CAT rig whose `t`
-                            // answers can produce it. 2026-08-17 Flex audit, wave-2 #18.
-                            //
-                            // Not while the split is unknown: Nexus keys nothing then, and the
-                            // line that says why stays.
-                            if on && eng.tx_enabled() && !eng.split_unknown() {
-                                let ok = self.cat_ok;
-                                eng.set_cat_status(
-                                    ok,
-                                    format!(
-                                        "{KEYED_ELSEWHERE} — Nexus transmit is still armed and \
-                                         will key on top of it"
-                                    ),
-                                );
-                                self.key_on_top_gen = Some(eng.cat_probe_gen());
+                            if on != self.rig_keyed {
+                                self.rig_keyed = on;
+                                self.log_foreign_ptt(on, now, "the radio reports its PTT off");
+                                // ⚠️ SOMEONE ELSE HAS THE TRANSMITTER, AND NEXUS IS ARMED. Said
+                                // ONCE, on the rising edge. This read alone refuses no key: it is up
+                                // to a poll old, and a radio whose answer sticks at "keyed" would
+                                // refuse every key for good. It refuses one only while a change is
+                                // held from the radio on its strength (`retune_held`), where a key
+                                // would go out where the licence gate never looked. A Flex is where this is likeliest (the SmartSDR GUI,
+                                // Maestro or N1MM on SmartSDR CAT's own ports are a second client
+                                // Nexus's broker arbiter cannot see), but every CAT rig whose `t`
+                                // answers can produce it. 2026-08-17 Flex audit, wave-2 #18.
+                                //
+                                // Not while the split is unknown: Nexus keys nothing then, and the
+                                // line that says why stays.
+                                if on && eng.tx_enabled() && !eng.split_unknown() {
+                                    let ok = self.cat_ok;
+                                    eng.set_cat_status(
+                                        ok,
+                                        format!(
+                                            "{KEYED_ELSEWHERE} — Nexus transmit is still armed and \
+                                             will key on top of it"
+                                        ),
+                                    );
+                                    self.key_on_top_gen = Some(eng.cat_probe_gen());
+                                }
+                            }
+                            self.sat_inferred_keyed = eng.sat_inferred_keyed();
+                            self.split_inferred_keyed = eng.split_inferred_keyed();
+                        } else {
+                            // Another radio is in use, but this one is still in hand: the loop goes
+                            // by what it says, both ways, and writes nothing to it while it is keyed.
+                            self.rig_keyed = on;
+                            // The radio in use is not shown as keyed for one keyed at its own
+                            // microphone. One NEXUS keyed that has not let go is on the air, and
+                            // stays shown. And "not keyed" is always told: a "keyed" known before
+                            // the change would stand for good on a radio with no PTT read.
+                            if rig.keyed || !on {
+                                engine_lock(engine).observe_rig_ptt(on);
                             }
                         }
-                        self.sat_inferred_keyed = eng.sat_inferred_keyed();
-                        self.split_inferred_keyed = eng.split_inferred_keyed();
-                        drop(eng);
                         self.ptt_unanswered_since = None;
                     } else {
                         // ⛔ A RADIO THAT STOPPED ANSWERING ITS PTT READ is no longer taken as
@@ -22212,8 +22255,7 @@ impl RadioLoop {
                     // raise anything — see [`TxRfWatch`].
                     let no_rf = self.tx_rf.observe_po(now, po);
                     let ok = self.cat_ok;
-                    {
-                        let mut eng = engine_lock(engine);
+                    if let Some(mut eng) = self.engine_for_answer(engine) {
                         // ALC goes with its zone below, in one call, so the meter bus never
                         // holds the new reading with the zone it clears here.
                         eng.observe_rig_tx_meters(swr, None, po, comp);
@@ -22689,12 +22731,13 @@ impl RadioLoop {
             // and whether the read costs enough time to be felt before the carrier comes up.
             if keying && tune_pct.is_some() && self.level_supported[LVL_RFPOWER] != Some(false) {
                 if let Ok(frac) = rig.read_level("RFPOWER") {
-                    let mut e = engine_lock(engine);
-                    // Observed either way — a zero reading is exactly what the "keys and puts
-                    // nothing on the air" warning is built from. ADOPTED only if it is a level
-                    // worth putting back.
-                    e.observe_rig_power_read_from(frac, self.handed_over);
-                    e.adopt_rig_power(frac);
+                    if let Some(mut e) = self.engine_for_answer(engine) {
+                        // Observed either way — a zero reading is exactly what the "keys and puts
+                        // nothing on the air" warning is built from. ADOPTED only if it is a level
+                        // worth putting back.
+                        e.observe_rig_power_read_from(frac, self.handed_over);
+                        e.adopt_rig_power(frac);
+                    }
                 }
             }
             let tune_power = keying
