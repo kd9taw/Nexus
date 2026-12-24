@@ -906,6 +906,11 @@ button.nb-chip:hover {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* A chip that chooses its words by the room (StatusLane `FittedWords`) keeps the width of the ones it has: shrunk, it
+   would cut them. */
+.status-chip-fitted {
+  flex-shrink: 0;
+}
 .status-chip svg {
   display: block;
   flex: 0 0 auto;

@@ -49,7 +49,12 @@
 // the short words the cell has instead ("TX MAY BE ON"); the full words are there for a screen reader; and TX On/Off, Tune and
 // Stop TX stand where they stood with no alarm. Under the floor (`ALARMCELL_WORDS_SIZES`, not run by default) the short words
 // may be cut, a headline never. THE CONTROL: the short words spread out must read as cut.
-// `ALARMCELL_ONLY=words` runs this part alone.
+// THE SAME WORDS IN THE TOP BAR: its status lane has the room the bar leaves, and cut the same headlines ("PTT AUS"). On
+// two screens with no TX strip, where the lane is the only place they show, at the same windows, in all nine languages: each
+// of them reads whole, or as the whole short words, or, where those do not fit either, as its flag alone, never as a part of
+// either; a screen reader has the full words; and nothing else in the bar moves. `ALARMCELL_LANE=<view>,...` names other
+// screens. THE CONTROL: the words squeezed must read as cut.
+// `ALARMCELL_ONLY=words` runs these two parts alone.
 //
 // THE FIRST-RUN NUDGE: every screen and zoom again, in English, with no callsign set, so the first-run nudge to set one
 // (OnboardingBanner) is wherever the app draws it, as a new operator meets it. The probe's own station has a callsign,
@@ -179,6 +184,35 @@ const WORDS = `(async () => {
   const c = w.closest('.ch-txalarm, .ftstrip-note').getBoundingClientRect()
   return { place, painted: painted.trim(), read: w.textContent, title: w.title, cell: [Math.round(c.width), Math.round(c.height)], short: t('shell.lane.unkey.short'),
     heads: { 'not confirmed': t('shell.lane.audio.unkeyUnconfirmed'), failed: t('shell.lane.slotUnkeyFailed.message') } }
+})()`
+/** The screens the top bar is read on. */
+const LANE_VIEWS = process.env.ALARMCELL_LANE ? process.env.ALARMCELL_LANE.split(',') : ['logbook', 'settings']
+/** The top bar's critical chips, each as painted, and where everything else in the bar stands. */
+const LANE = `(async () => {
+  const { t } = await import('/src/i18n/index.ts')
+  const bar = document.querySelector('.shell-bar'), lane = bar?.querySelector('.status-lane')
+  if (!lane || !document.documentElement.getAttribute('data-viewport')) return null
+  const box = (e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map((v) => Math.round(v * 10) / 10) }
+  const end = lane.getBoundingClientRect(), g = document.createRange()
+  const chips = [...lane.querySelectorAll('.tier-critical')].map((c) => {
+    let painted = ''
+    const walk = document.createTreeWalker(c, NodeFilter.SHOW_TEXT)
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+      const e = n.parentElement
+      if (e.closest('.sr-only') || !e.getClientRects().length) continue
+      const own = e.getBoundingClientRect(), cut = e.scrollWidth > e.clientWidth + 1, em = parseFloat(getComputedStyle(e).fontSize)
+      for (let i = 0; i < n.data.length; i++) {
+        g.setStart(n, i); g.setEnd(n, i + 1)
+        if (g.getBoundingClientRect().right > Math.min(own.right - (cut ? em : 0), end.right) + 0.5) break
+        painted += n.data[i]
+      }
+    }
+    const read = [...c.childNodes].filter((e) => e.getAttribute?.('aria-hidden') !== 'true').map((e) => e.textContent).join('')
+    return { painted: painted.trim(), read, right: Math.round(c.getBoundingClientRect().right * 10) / 10 }
+  })
+  return { room: Math.round(end.width), fit: Number(bar.dataset.fit), end: Math.round(end.right * 10) / 10, chips, lang: document.documentElement.lang,
+    place: [box(bar), ...[...bar.querySelectorAll('button, input, select')].filter((e) => !lane.contains(e) && e.getClientRects().length).map(box)],
+    short: t('shell.lane.unkey.short'), heads: [t('shell.lane.audio.unkeyUnconfirmed'), t('shell.lane.slotUnkeyFailed.message')] }
 })()`
 const ATTEMPTS = `(() => {
   const vis = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 }
@@ -495,12 +529,66 @@ async function wordsPart() {
   if (!caught) { console.error('alarmcell-probe: WORDS CONTROL FAILED — words past the cell were judged whole; the words check cannot fail'); code = code || 1 }
 }
 
+/** The top bar's words on one screen at one size, every language. */
+async function laneSweep(name, size, locales, css) {
+  const p = await openPage(name, size, '100')
+  const rows = []
+  const read = async () => {
+    for (let i = 0, last = null; i < 160; i++) {
+      await sleep(80)
+      const m = await p.evaluate(LANE).catch(() => null), k = JSON.stringify(m)
+      if (m && k === last) return m
+      last = k
+    }
+    return null
+  }
+  try {
+    if (!(await read())) return [{ name, size, error: 'the top bar never drew' }]
+    if (css) await p.evaluate(`(() => { const s = document.createElement('style'); s.textContent = ${JSON.stringify(css)}; document.head.appendChild(s); return 1 })()`)
+    await p.evaluate(`document.documentElement.setAttribute('data-text-size', ${JSON.stringify(size[2] ?? 'normal')}); 1`)
+    for (const loc of locales) {
+      if ((await locale(p, loc)) !== loc) { rows.push({ name, size, loc, error: `the language did not switch to ${loc}` }); continue }
+      const at = async (radio) => { await p.evaluate(`globalThis.__push(${JSON.stringify({ ...NO_UNKEY, ...radio })}, { txAlarms: [] })`); return read() }
+      const off = await at({})
+      for (const [alarm, radio] of UNKEY) {
+        const on = await at(radio)
+        if (!on || !off || off.chips.length || on.chips.length !== (alarm === 'both' ? 2 : 1)) { rows.push({ name, size, loc, alarm, error: `the bar shows ${on?.chips.length} alarms, and ${off?.chips.length} with none up` }); continue }
+        const why = [...on.chips.flatMap((c) => [
+          ![...on.heads, on.short, ''].includes(c.painted) && `the bar reads ${JSON.stringify(c.painted)} (room ${on.room} px)`,
+          !on.heads.some((h) => c.read.includes(h)) && 'the full words are not in the text a screen reader reads']),
+          JSON.stringify(on.place) !== JSON.stringify(off.place) && 'the bar moved'].filter(Boolean)
+        rows.push({ name, size, loc, alarm, why, ...on })
+      }
+    }
+  } finally { await p.close() }
+  return rows
+}
+async function lanePart() {
+  const jobs = LANE_VIEWS.flatMap((name) => WORDS_SIZES.map((size) => [name, size]))
+  const all = []
+  const worker = async () => { for (let j = jobs.shift(); j; j = jobs.shift()) all.push(...await laneSweep(j[0], j[1], LOCALES, null)) }
+  await Promise.all([worker(), worker(), worker(), worker()])
+  for (const r of all) {
+    const at = `the top bar, ${r.name} at ${r.size.join('×')} ${r.loc ?? ''}, unkey ${r.alarm ?? ''}`
+    if (r.error) { console.error(`alarmcell-probe: ${at}: ${r.error}`); code = 2; continue }
+    if (r.why.length) { console.error(`alarmcell-probe: RED ${at} — ${r.why.join('; ')}`); code = code || 1 }
+  }
+  if (OUT) await writeFile(`${OUT}.lane`, JSON.stringify(all, null, 1))
+  const ok = all.filter((r) => !r.error), first = (f) => ok.filter((r) => f(r.chips[0].painted, r)).length
+  console.log(`alarmcell-probe: the unkey alarms' words in the top bar: ${ok.length} rows (${LANE_VIEWS.length} screens × ${WORDS_SIZES.length} sizes × ${LOCALES.length} languages × ${UNKEY.length}), the first alarm whole in ${first((p, r) => r.heads.includes(p))}, its short words in ${first((p, r) => p === r.short)}, its flag alone in ${first((p) => p === '')}, ${ok.filter((r) => r.why.length).length} red`)
+  const rows = await laneSweep(LANE_VIEWS[0], [1366, 768], ['en'], '.status-chip span{max-width:3em!important;overflow:hidden!important}')
+  const caught = rows.length === UNKEY.length && rows.every((r) => !r.error && r.why.some((w) => w.startsWith('the bar reads')))
+  console.log(`alarmcell-probe: TOP BAR CONTROL ${LANE_VIEWS[0]} 1366×768 en, the words squeezed: ${rows.map((r) => r.error ?? r.why.join('; ')).join(' | ')}${caught ? ' (caught)' : ''}`)
+  if (!caught) { console.error('alarmcell-probe: TOP BAR CONTROL FAILED — cut words were judged whole; the check cannot fail'); code = code || 1 }
+}
+
 const tidy = async () => { await browser.stop(); await server.close(); await rm(cacheDir, { recursive: true, force: true }); await rm(STUB_API, { force: true }) }
 
 let code = 0
 try {
   if (WORDS_ONLY) {
     await wordsPart()
+    await lanePart()
     await tidy()
     process.exit(code)
   }
@@ -522,6 +610,7 @@ try {
   const ok = all.filter((r) => !r.error)
   console.log(`alarmcell-probe: ${ok.length} rows (${SCREENS.length} screens × ${SCALES.length} zooms × ${SIZES.length} sizes × ${LOCALES.length} languages, and English with the first-run nudge up), ${ok.filter((r) => r.moved).length} moved, ${ok.filter((r) => r.hidden).length} hidden`)
   await wordsPart()
+  await lanePart()
   // FT'S CONTACT STATES: Stop TX at one place through a whole contact.
   for (const page of CONTACT_PAGES) {
     for (const [layout, temps, textSize] of [['Roster', false], ['Classic', false], ['Roster', true], ['Roster', false, 'larger'], ['Classic', false, 'larger']]) {

@@ -66,7 +66,7 @@ export function alarmWords(a: TxAlarm): string {
 export function unkeyAlarmLane(alarms: TxAlarm[] | undefined, alarmCell: boolean): Omit<StatusItem, 'id'> | null {
   const unkey = (alarms ?? []).filter((a) => a.words === 'unkeyLeftUnconfirmed')
   if (alarmCell || unkey.length === 0) return null
-  return { tier: 'critical', message: t('shell.lane.audio.unkeyUnconfirmed'), detail: unkey.map(alarmWords).join('\n') }
+  return { tier: 'critical', message: t('shell.lane.audio.unkeyUnconfirmed'), short: t('shell.lane.unkey.short'), detail: unkey.map(alarmWords).join('\n') }
 }
 
 /** The critical lane items, live (the lane's own store). */
