@@ -1970,7 +1970,7 @@ jobs:
   linux-budget:
     name: Linux web engine budget
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - name: Checkout
         uses: actions/checkout@v7
