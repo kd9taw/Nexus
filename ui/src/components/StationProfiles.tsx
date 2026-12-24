@@ -255,7 +255,7 @@ export function StationProfiles({ form, readOnly, onChanged }: Props) {
       {readOnly && <span className="settings-hint">{t('settings.stationProfiles.atStation')}</span>}
       {!readOnly && !editing && (
         <div className="settings-field">
-          <button type="button" className="settings-linkbtn" onClick={() => setEditing(fromStation(form))}>
+          <button type="button" className="settings-linkbtn" aria-expanded={false} onClick={() => setEditing(fromStation(form))}>
             {t('settings.stationProfiles.add')}
           </button>
         </div>
