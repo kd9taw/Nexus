@@ -16,6 +16,8 @@ import { searchHelp } from './helpSearch'
  * Adding to this list is free; taking a line off it is the operator's decision.
  */
 const ALWAYS_OPEN: readonly string[] = [
+  // Whom Nexus answers by itself.
+  'settings.js8.autoreplyAllow.hint',
   'settings.js8.txOffsetWhileSending.hint',
   'settings.cw.keyer.hint',
   'settings.rtty.backend.hint',

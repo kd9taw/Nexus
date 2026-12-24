@@ -742,7 +742,11 @@ settings.
 
 The two switches that let another program key this radio, side by side. Each is shown while
 its own sharing is on ([Programs that use this radio (rigctld)](#programs-that-use-this-radio-rigctld),
-[Share by TCI](#share-by-tci)); with neither on, a line says that no other program can key it.
+[Share by TCI](#share-by-tci)); with neither on, a line says so. Two other roads to transmit have
+no switch here, so a line names each while it is there: a program on the WSJT-X UDP link can answer
+a station or send free text, which turns TX on (from another computer too, with **Accept requests
+from other computers** on), and a program on a radio's
+[direct address](share-the-radio.md#4-roads-around-nexus-no-nexus-transmit-guards) goes around Nexus.
 
 - **Other programs may key transmit** — "Let the connected app key transmit
   when Nexus is idle. Off = other apps control the rig but never key it (Nexus
@@ -3240,8 +3244,8 @@ so in the Connections log.
   already owns the port.
 - **rigctld TCP Port** — "Port Nexus launches rigctld on" (default 4534).
 
-Whether a program sharing the radio this way may key it is on
-[Who else may transmit](#who-else-may-transmit).
+Whether a program sharing the radio this way may key it is set under
+[Who else may transmit](#who-else-may-transmit); a line here says whether that is on.
 
 ### Share by TCI
 
@@ -3265,7 +3269,8 @@ Whether a program sharing the radio this way may key it is on
 
   See [Share by TCI](../rigs/tci-server.md).
 
-Whether a program on TCI may transmit is on [Who else may transmit](#who-else-may-transmit).
+Whether a program on TCI may transmit is set under
+[Who else may transmit](#who-else-may-transmit); a line here says whether that is on.
 See [Share by TCI](../rigs/tci-server.md).
 
 ### Contacts other programs log

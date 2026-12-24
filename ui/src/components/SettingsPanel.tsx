@@ -6216,6 +6216,7 @@ export function SettingsPanel({
               locked={locked}
               setAtStation={setAtStation}
               thisRadio={thisRadio}
+              goTo={goTo}
               parsecPresence={parsecPresence}
               freedv={freedv}
             />
