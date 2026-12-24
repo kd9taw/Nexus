@@ -629,6 +629,38 @@ pub fn state_in_call(call: &str) -> Option<&'static str> {
     (placed == Some(state) || (placed.is_none() && entity == "United States")).then_some(state)
 }
 
+/// Does a call say its station is not at home, so that a record of the home call (a callbook's, a
+/// licence's) does not say where it is? `W1AW/KL7`, `KH6/K1ABC`, `K1ABC/W4`, `W1AW/5AR` and
+/// `K1ABC/MM` do. How a station operates (`/P`, `/M`, `/QRP`, a bare call area's digit) does not,
+/// nor does an ending that is no prefix (`/IOTA`), or one that names only the home's own country
+/// (`W1AW/K`, and the US licence classes `/AE`, `/AG`, `/KT`).
+pub fn signed_away_from_home(call: &str) -> bool {
+    let full = spelled(call);
+    if mobile_at_sea_or_in_air(&full).is_some() || us_area_and_state(&full).is_some() {
+        return true;
+    }
+    let Some((a, b)) = without_operating_suffixes(&full).split_once('/') else {
+        return false;
+    };
+    // The side [`base_call`] reads the country from, and the call beside it.
+    let (place, home) = if a.len() > b.len() { (b, a) } else { (a, b) };
+    let r = resolver();
+    let Some(prefix) = matched_prefix(r, place) else {
+        return false;
+    };
+    // The country file lists few prefixes whole: Italy is `I`, Norfolk Island `VK9`. `IN3` and
+    // `VK9N` are prefixes by their shape, at most one letter after the last digit; `JUBILEE`,
+    // which only begins like one, is not.
+    let after_digit = place
+        .rfind(|c: char| c.is_ascii_digit())
+        .map(|i| place.len() - i - 1);
+    if prefix != place && after_digit.is_none_or(|n| n > 1) {
+        return false;
+    }
+    place.contains(|c: char| c.is_ascii_digit())
+        || resolve(&full).map(|i| i.entity) != resolve(home).map(|i| i.entity)
+}
+
 /// Is this the call of a maritime or aeronautical mobile (`/MM`, `/AM`)? Its station is in no
 /// DXCC entity (the ARRL's DXCC rule 8), so [`resolve`] places it nowhere, even where the country
 /// file lists the very call.
@@ -1035,6 +1067,73 @@ pub fn dxcc_entity_names() -> Vec<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Which calls say their station is not at home: a country's prefix or a call area on either
+    /// side, a US call area and state, at sea or in the air. Not how the station operates.
+    #[test]
+    fn a_call_signed_from_somewhere_else_is_not_at_home() {
+        for call in [
+            "W1AW/KL7",
+            "KL7/W1AW",
+            "KH6/K1ABC",
+            "KH6/K1ABC/P",
+            "<KH6/K1ABC>",
+            "k1abc/kh6",
+            "K1ABC/VE3",
+            "VE7/VE3ABC",
+            "K1ABC/W4",
+            "W4/K1ABC",
+            "F/K1ABC",
+            "G3ABC/EA8/P",
+            "DL/K1ABC",
+            "VE3ABC/K",
+            "W1AW/5AR",
+            "W1AW/1CT",
+            "K1ABC/MM",
+            "K1ABC/AM",
+            "K1ABC/MM/P",
+            // Prefixes the country file holds only by their first letters: `I`, `K`, `R`, `VK9`.
+            "IN3/DL1ABC",
+            "IV3/OE1ABC",
+            "DL1ABC/IK2",
+            "I3/DL1ABC",
+            "I/DL1ABC",
+            "VK9N/DL1ABC",
+            "VK9X/DL1ABC",
+            "KC4/DL1ABC",
+            "DL1ABC/KD4",
+            "W4/DL1ABC",
+            "RA3/DL1ABC",
+            "UA1/OH2ABC",
+            "IN3/DL1ABC/P",
+        ] {
+            assert!(signed_away_from_home(call), "{call}");
+        }
+        for call in [
+            "",
+            "/",
+            "K1ABC",
+            "K1ABC/P",
+            "K1ABC/M",
+            "K1ABC/QRP",
+            "K1ABC/4",
+            "K1ABC/4/P",
+            "K1ABC/R",
+            "K1ABC/A",
+            "K1ABC/LH",
+            "K1ABC/AE",
+            "K1ABC/AG",
+            "K1ABC/KT",
+            "W1AW/K",
+            "K1ABC/100",
+            "K1ABC/IOTA",
+            "K1ABC/JUBILEE",
+            "A41LD/ND/P",
+            "\u{2615}/K1ABC",
+        ] {
+            assert!(!signed_away_from_home(call), "{call}");
+        }
+    }
 
     /// A `COUNTRY` text names the current entity whose name it is, case and spacing aside — a WAE
     /// area under its parent's number — and nothing for a text the table does not hold. A deleted

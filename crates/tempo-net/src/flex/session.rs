@@ -1762,10 +1762,18 @@ pub enum ConnError {
     Closed,
 }
 
+/// Whether Stop TX has come since a start was decided on ([`Connection::start_unless`]).
+pub type Stopped = Box<dyn Fn() -> bool + Send>;
+
 enum Request {
     Send(Command, Sender<Result<Reply, ConnError>>),
     SendQuiet(Command, Sender<Result<Reply, ConnError>>),
-    Start(TxStart, Option<u64>, Sender<Result<u32, Refusal>>),
+    Start(
+        TxStart,
+        Option<u64>,
+        Option<Stopped>,
+        Sender<Result<u32, Refusal>>,
+    ),
     Stop(TxStop, Sender<StopOutcome>),
     EndOurs(Sender<EndOutcome>),
     Route(TxAudio, Sender<Result<u32, Refusal>>),
@@ -1940,9 +1948,23 @@ impl Connection {
         start: TxStart,
         lasting_ms: Option<u64>,
     ) -> Result<u32, Option<Refusal>> {
+        self.start_unless(start, lasting_ms, None)
+    }
+
+    /// [`Self::start_lasting`], not sent once `stopped` says yes ([`Refusal::StopPressed`]).
+    ///
+    /// ⛔ ASKED ON THE DRIVER'S THREAD, RIGHT BEFORE THE WRITE: the driver can be up to [`READ_POLL`]
+    /// in a read when the start is asked for, and a Stop in that time must still keep it off the
+    /// air.
+    pub fn start_unless(
+        &self,
+        start: TxStart,
+        lasting_ms: Option<u64>,
+        stopped: Option<Stopped>,
+    ) -> Result<u32, Option<Refusal>> {
         let (tx, rx) = mpsc::channel();
         self.requests
-            .send(Request::Start(start, lasting_ms, tx))
+            .send(Request::Start(start, lasting_ms, stopped, tx))
             .map_err(|_| None)?;
         rx.recv().map_err(|_| None)?.map_err(Some)
     }
@@ -2122,8 +2144,12 @@ fn drive<S: Read + Write>(
                         Err(e) => answer(session, shared, reply, Err(ConnError::Refused(e))),
                     }
                 }
-                Ok(Request::Start(start, lasting_ms, reply)) => {
-                    let started = session.start_lasting(&mut io, start, lasting_ms, now());
+                Ok(Request::Start(start, lasting_ms, stopped, reply)) => {
+                    let started = if stopped.is_some_and(|stopped| stopped()) {
+                        Err(Refusal::StopPressed)
+                    } else {
+                        session.start_lasting(&mut io, start, lasting_ms, now())
+                    };
                     answer(session, shared, reply, started);
                 }
                 Ok(Request::Stop(stop, reply)) => {

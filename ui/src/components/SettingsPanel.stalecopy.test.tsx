@@ -539,6 +539,7 @@ describe('an edit made in any section of Settings is saved', () => {
     'home-safety': 'nothing: the values as saved, and a link',
     'home-checks': 'nothing: read-outs and links',
     'remote-access': 'its own pairing and access verbs',
+    'computer-sound': 'nothing of its own: a heading over two sections that each have a row above',
     'weak-signal': 'nothing of its own: a heading over five sections that each have a row above',
     profiles: 'named configurations kept on this computer; Load merges one over a fresh read',
     'orbital-elements': 'the orbital-element download and import verbs',

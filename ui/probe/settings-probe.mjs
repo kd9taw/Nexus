@@ -17,8 +17,8 @@
 //      1366×768 175 % in Russian, where the transmit row is at its tightest.
 //   4. THE TABS FIT IN EVERY LANGUAGE. At 1366×768, in all nine languages, the list of pages never scrolls sideways, and at
 //      every size, on every page, no page is scrolled away: its row is in sight, or a fold's line in sight names it, also
-//      with Modes opened by hand; End and Home open the last page and the first in its sight. A name too long for the column ends in an ellipsis, its
-//      full words in its tooltip.
+//      with Modes opened by hand; End and Home open the last page and the first in its sight. No page's name is
+//      cut: one too long for the column takes a second line. Its control: a name held to a few px must read as cut.
 //   6. NO PAGE SCROLLS FURTHER THAN IT DID when the 23 pages first stood: each page's scroll length in screens at the
 //      three sizes is held to probe/settings-baseline.json, 0.05 of a screen allowed for rounding, and a page the
 //      record does not name is a red. It also RECORDS today's lengths (`SETTINGS_PROBE_OUT`, JSON).
@@ -248,18 +248,22 @@ try {
     await p.close()
   }
 
-  // ── 4. the twenty-four tabs in every language ────────────────────────────────────────────────────
+  // ── 4. the twenty-three tabs in every language ────────────────────────────────────────────────────
   for (const locale of LOCALES) {
     const p = await openSettings(SIZES[0], { 'nexus.locale': locale })
     if (!p) continue
     const m = await p.evaluate(`(() => { const rail = document.querySelector('.settings-tabs'), r = rail.getBoundingClientRect()
       const tabs = [...rail.querySelectorAll('[role=tab]')], drawn = tabs.filter((t) => t.offsetHeight > 0)
-      // A long name may end in an ellipsis (its full words in its tooltip); a tab out of the list's box is clipped.
-      const clipped = drawn.filter((t) => { const q = t.getBoundingClientRect(); return q.right > r.right + 1 || q.left < r.left - 1 || !t.title.startsWith(t.querySelector('.settings-tab-name').textContent) }).map((t) => t.textContent.trim())
-      return { n: tabs.length, sideways: rail.scrollWidth - rail.clientWidth, down: rail.scrollHeight - rail.clientHeight, clipped } })()`)
+      // A name wider or taller than its own box is cut; a tab out of the list's box is clipped.
+      const cutOff = (t) => { const n = t.querySelector('.settings-tab-name'); return n.scrollWidth > n.clientWidth + 1 || n.scrollHeight > n.clientHeight + 1 || t.scrollHeight > t.clientHeight + 1 }
+      const one = drawn[1].querySelector('.settings-tab-name'); one.style.cssText = 'flex:none;width:6px;white-space:nowrap'
+      const control = cutOff(drawn[1]); one.style.cssText = ''
+      const clipped = drawn.filter((t) => { const q = t.getBoundingClientRect(); return cutOff(t) || q.right > r.right + 1 || q.left < r.left - 1 || !t.title.startsWith(t.querySelector('.settings-tab-name').textContent) }).map((t) => t.textContent.trim())
+      return { n: tabs.length, sideways: rail.scrollWidth - rail.clientWidth, down: rail.scrollHeight - rail.clientHeight, clipped, control } })()`)
     record[`rail-${locale}`] = m
     if (m.n !== reg.SETTINGS_TABS.length) red(`${locale}: the rail draws ${m.n} tabs, the registry has ${reg.SETTINGS_TABS.length}`)
     if (m.sideways > 1 || m.clipped.length) red(`${locale}: the tab rail overflows (${m.sideways} px; clipped: ${m.clipped.join(', ') || 'none'})`)
+    if (!m.control) red(`${locale}: control: a page name held to 6 px did not read as cut, so none could be seen`)
     // The control: a list cut short must read as rows out of sight.
     const cut = await p.evaluate(`(async () => { const rail = document.querySelector('.settings-tabs'); rail.style.maxHeight = '150px'; await new Promise((r) => setTimeout(r, 300))
       const n = ${UNSEEN}.length; rail.style.maxHeight = ''; await new Promise((r) => setTimeout(r, 300)); return n })()`)
@@ -438,7 +442,8 @@ try {
           await sleep(1500)
           const at = await p.evaluate(`(() => { const a = document.activeElement, s = document.querySelector('.settings-scroll'), r = a.getBoundingClientRect(), b = s.getBoundingClientRect()
             return { tab: document.querySelector('.settings-tabs [aria-selected="true"]').textContent.trim(), held: s.contains(a) && a !== s, seen: r.top >= b.top - 2 && r.bottom <= b.bottom + 2 } })()`)
-          if (at.tab !== tabLabel(part)) red(`${where}: a press on ${part} opened ${at.tab}`)
+          // The sound stands on Radio, with its radio.
+          if (at.tab !== tabLabel(part === 'sound' ? 'radio' : part)) red(`${where}: a press on ${part} opened ${at.tab}`)
           else if (!at.held || !at.seen) red(`${where}: a press on ${part} left the keys ${at.held ? 'out of view' : 'off the page it opened'}`)
         }
         await p.evaluate(`document.querySelectorAll('.settings-tabs [role=tab]')[0].click(); 1`)
@@ -488,9 +493,6 @@ try {
         const ptt = boxes.flatMap((b) => [...b.querySelectorAll('select')]).find((s) => [...s.options].some((o) => o.value === 'vox'))
         return { ptt: pick(ptt) }
       })()`)
-      await tab('sound'); await sleep(500)
-      await p.evaluate(`document.querySelectorAll('.settings-settled button[aria-expanded="false"]').forEach((b) => b.click()); 1`)
-      await sleep(300)
       changed.audio = await p.evaluate(`(() => {
         const set = ${SET}
         const el = document.querySelector('#settings-audio .settings-waitsfor select'), o = el && [...el.options].find((o) => !o.disabled && o.value !== el.value)
@@ -504,7 +506,7 @@ try {
       await sleep(400)
       const at = `${locale} at ${size.name ?? size.w}`
       const m = await p.evaluate(BAR)
-      if (!changed.ptt || !changed.audio || m.groups !== 2 || m.safety !== 1 || m.buttons < 8) red(`what waits was not all drawn in ${at}: ${JSON.stringify({ changed, ...m })}`)
+      if (!changed.ptt || !changed.audio || m.groups !== 1 || m.safety !== 1 || m.buttons < 8) red(`what waits was not all drawn in ${at}: ${JSON.stringify({ changed, ...m })}`)
       if (m.bad.length) red(`what waits, ${at}: ${m.bad.join('; ')}`)
       if (locale === 'en' && size === FLOOR) {
         await p.evaluate(`(() => { const d = document.createElement('div'); d.style.cssText = 'position:fixed;inset:0;z-index:9999'; document.body.appendChild(d) })()`)

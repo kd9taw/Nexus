@@ -526,6 +526,12 @@ which exports carry, still says Libya: pick the country all the same.
 3. Under **More fields**, remove CNTY, CQZ, ITUZ and CONT if they are there. Without them the
    contact takes its zone from the call. Then **Save**.
 
+Nexus 1.26.4 and earlier could also log an FT8 or FT4 contact with the grid of another
+place: W1AW/KL7 with W1AW's FN31, or K1ABC at home with the grid of an earlier KH6/K1ABC.
+Double-click such a contact, clear the **Grid** (or type the right one), correct the
+**State** if it is the other place's, and **Save**. If DISTANCE is under **More fields**,
+remove it there too.
+
 ### Understand why a contact isn't confirmed
 
 **Log ▸ Awards** carries a panel headed **Confirmations — why isn't this credited?**. It

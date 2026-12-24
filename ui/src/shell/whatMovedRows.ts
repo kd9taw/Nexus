@@ -97,7 +97,7 @@ export const MOVED_ROWS: readonly MovedRow[] = [
     whatKey: 'frame.moved.pages.what',
     fromKey: 'frame.moved.pages.from',
     toKey: 'frame.moved.pages.to',
-    words: () => ({ ...settingsWord(), home: t('settings.tabs.home'), sound: t('settings.tabs.sound'), power: t('settings.tabs.power'), uploads: t('settings.tabs.uploads') }),
+    words: () => ({ ...settingsWord(), home: t('settings.tabs.home'), antenna: t('settings.tabs.antenna'), power: t('settings.tabs.power'), uploads: t('settings.tabs.uploads') }),
   },
   {
     id: 'digital',

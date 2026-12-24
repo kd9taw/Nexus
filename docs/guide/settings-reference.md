@@ -1,6 +1,6 @@
 # Settings reference
 
-Settings is organized into twenty-four tabs. Only the active tab renders, so typing in
+Settings is organized into twenty-three tabs. Only the active tab renders, so typing in
 one field doesn't lag the whole panel. The tabs are listed down the left side in
 four groups: **My station**, **Modes**, **Log and network** and **Nexus**. Beside them is
 a list of the open tab's sections; click a name there to go to it. Each section
@@ -69,7 +69,6 @@ help text says it for its setting.
 The tabs, in the order they appear:
 
 [My station](#my-station) · [You](#you) · [Radio](#radio) ·
-[Microphone and headphones](#microphone-and-headphones) ·
 [Power and safety](#power-and-safety) ·
 [Antenna and rotator](#antenna-and-rotator) · [FT8 and FT4](#ft8-and-ft4) ·
 [Phone](#phone) · [CW](#cw) · [RTTY and PSK](#rtty-and-psk) · [JS8](#js8) ·
@@ -665,18 +664,17 @@ No profile is "in use" and none loads at start: Nexus runs on your saved setting
 still waiting for **Apply** or its own **Save**); **Load** puts one back at once (it never changes your
 call, licence or radio list).
 
----
+### This computer: microphone and headphones
 
-## Microphone and headphones
+At the foot of the page: the microphone you talk into and the headphones you listen on, at this
+computer. They are not the radio's own sound, which is under [Audio](#audio).
 
-The microphone and the headphones of this computer.
-
-### Computer microphone (Phone)
+#### Computer microphone (Phone)
 
 The microphone Nexus sends on Phone when you talk through this computer instead of the
 radio's own microphone. Chosen for each radio.
 
-### Receive audio on this computer
+#### Receive audio on this computer
 
 This plays the audio your radio is RECEIVING out of a device on this computer — headphones
 or speakers — so you can hear the band, or check levels and RFI, without listening on the
@@ -761,7 +759,11 @@ settings.
 
 The two switches that let another program key this radio, side by side. Each is shown while
 its own sharing is on ([Programs that use this radio (rigctld)](#programs-that-use-this-radio-rigctld),
-[Share by TCI](#share-by-tci)); with neither on, a line says that no other program can key it.
+[Share by TCI](#share-by-tci)); with neither on, a line says so. Two other roads to transmit have
+no switch here, so a line names each while it is there: a program on the WSJT-X UDP link can answer
+a station or send free text, which turns TX on (from another computer too, with **Accept requests
+from other computers** on), and a program on a radio's
+[direct address](share-the-radio.md#4-roads-around-nexus-no-nexus-transmit-guards) goes around Nexus.
 
 - **Other programs may key transmit** — "Let the connected app key transmit
   when Nexus is idle. Off = other apps control the rig but never key it (Nexus
@@ -1273,7 +1275,10 @@ goes out.
 - **AFSK sideband** (AFSK only) — LSB (standard, the default) or USB. On USB,
   Nexus puts the rig in its upper data mode (DATA-U / USB-D / DIGU) and swaps
   the tones itself, so mark stays high on the air and the decoder still copies.
-  Leave Reverse off for this.
+  Leave Reverse off for this. On a FlexRadio run by the
+  **Flex native client (Beta)** with PTT by CAT there is a third choice, **The
+  radio's RTTY mode (Flex, Beta)**: see
+  [RTTY on a FlexRadio](rtty.md#rtty-on-a-flexradio-in-the-radios-own-rtty-mode).
 - **FSK serial port** (True FSK only) — the port whose control line feeds the
   rig's FSK input. Empty = the CAT serial port.
 - **FSK data line** (True FSK only) — DTR (the common wiring, leaving RTS free
@@ -3045,7 +3050,7 @@ and only FT8 and FT4 calls are recorded.
   four-character locator, how strongly you last decoded them, how many times you transmitted, who
   started the contact, the score you had for them and whether you could see it, whether a contact
   was made within ten minutes and whether it was logged, and the version of Nexus. Records carry
-  your callsign. It also sends your station details from your Station settings (station power, and
+  your callsign. It also sends your station details from your settings (station power, and
   the antenna of the active station profile with its gain and whether it turns). No audio, no logbook and no finer locator ever leave your computer.
 - **Show scores** — the score, the estimated chance as a percentage that a call ends in a contact,
   beside FT8 and FT4 stations on the Needed board, the station list and Band Activity, for the band
@@ -3067,7 +3072,7 @@ and only FT8 and FT4 calls are recorded.
   A period in which nothing was decoded is sent as such. A period you transmitted in carries the
   message you sent, any locator in it cut to four characters, its audio offset and, only if you
   entered your radio's **Rated power** in Settings ▸ Power and safety, its power: the level your radio reports,
-  at that rated power, never the power in your Station settings. A period Nexus did not
+  at that rated power, never your **Station power** setting. A period Nexus did not
   finish decoding, in which the dial moved, or that was already under way when you turned this on
   or when a contest ended, is left out, and so are decodes no error check
   accepted and, in a very busy period, all but the strongest 150. What WSJT-X or JTDX passes to
@@ -3137,7 +3142,7 @@ and only FT8 and FT4 calls are recorded.
   **Share what my radio decodes** off, nothing new is collected, and what waits is sent only once it
   is on again.
 - **Station details sent** — what is sent about your station, read-only, exactly as it would be
-  sent. It comes from your Station settings, with a link there: the network never asks you for
+  sent. It comes from your settings, with a link to **Settings ▸ You**: the network never asks you for
   your callsign, locator or anything else Nexus already knows.
 
 ---
@@ -3259,8 +3264,8 @@ so in the Connections log.
   already owns the port.
 - **rigctld TCP Port** — "Port Nexus launches rigctld on" (default 4534).
 
-Whether a program sharing the radio this way may key it is on
-[Who else may transmit](#who-else-may-transmit).
+Whether a program sharing the radio this way may key it is set under
+[Who else may transmit](#who-else-may-transmit); a line here says whether that is on.
 
 ### Share by TCI
 
@@ -3284,7 +3289,8 @@ Whether a program sharing the radio this way may key it is on
 
   See [Share by TCI](../rigs/tci-server.md).
 
-Whether a program on TCI may transmit is on [Who else may transmit](#who-else-may-transmit).
+Whether a program on TCI may transmit is set under
+[Who else may transmit](#who-else-may-transmit); a line here says whether that is on.
 See [Share by TCI](../rigs/tci-server.md).
 
 ### Contacts other programs log

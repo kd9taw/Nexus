@@ -1,4 +1,4 @@
-// THE SETTINGS FRAME (the redesign's Settings step): the 24 pages as a vertical list in four
+// THE SETTINGS FRAME (the redesign's Settings step): the 23 pages as a vertical list in four
 // quiet groups beside the sections, and the sections as cards in balanced columns in one scroller.
 //
 // Computed, never grepped: each check asks which declaration WINS on the element, per viewport tier,
@@ -126,15 +126,15 @@ describe('the frame: the tab list beside one scroller of cards', () => {
     expect(value(lgLabel, 'display')).not.toBe('none')
   })
 
-  it('keeps every tab to one line, ellipsized if it must be, so the list fits at md in every language', () => {
-    // Russian's five long names wrapped to two lines in the 150 px column and pushed App out of sight.
+  it('never cuts a page name: one too long for the list takes a second line, in every language', () => {
+    // The list folds a group when the taller rows no longer fit (SettingsPageList.tsx).
     for (const tier of TIERS) {
       const row = chain(tier, TABLIST, GROUP, el('button', ['settings-tab'], { role: 'tab' }))
-      expect(value(row, 'white-space'), tier).toBe('nowrap')
+      expect(value(row, 'white-space'), tier).toBeNull()
       const tab = [...row, el('span', ['settings-tab-name'])]
-      expect(value(tab, 'white-space'), tier).toBe('nowrap')
-      expect(value(tab, 'text-overflow'), tier).toBe('ellipsis')
-      expect(value(tab, 'overflow', 'overflow-x'), tier).toBe('hidden')
+      expect(value(tab, 'white-space'), tier).toBeNull()
+      expect(value(tab, 'text-overflow'), tier).toBeNull()
+      expect(value(tab, 'overflow', 'overflow-x'), tier).toBeNull()
     }
   })
 

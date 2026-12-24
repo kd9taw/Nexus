@@ -445,8 +445,8 @@ describe('the Settings regroup — every section keeps its id and lands on one t
     expect(placed).toEqual({
       home: ['home-chain', 'home-needs', 'home-safety', 'home-checks'],
       station: ['operator-radio'],
-      radio: ['radios', 'radio-routing', 'rig-control', 'audio', 'scope-source', 'rig-more', 'rig-advanced', 'profiles'],
-      microphone: ['computer-microphone', 'headphone-monitor'],
+      radio: ['radios', 'radio-routing', 'rig-control', 'audio', 'scope-source', 'rig-more', 'rig-advanced', 'profiles',
+        'computer-sound', 'computer-microphone', 'headphone-monitor'],
       power: ['transmit-limits', 'who-may-transmit', 'power', 'amplifier'],
       antenna: ['rotator', 'antenna-gain'],
       ft: ['digital-ft8-ft4', 'quick-reply-macros', 'working-frequencies'],
@@ -478,7 +478,7 @@ describe('the Settings regroup — every section keeps its id and lands on one t
     const runs = SETTINGS_TABS.map((t) => t.group).filter((g, i, a) => g !== a[i - 1])
     expect(runs).toEqual(['station', 'modes', 'logging', 'program'])
     const of = (group: string) => SETTINGS_TABS.filter((t) => t.group === group).map((t) => t.label)
-    expect(of('station')).toEqual(['My station', 'You', 'Radio', 'Microphone and headphones', 'Power and safety', 'Antenna and rotator'])
+    expect(of('station')).toEqual(['My station', 'You', 'Radio', 'Power and safety', 'Antenna and rotator'])
     expect(of('modes')).toEqual(['FT8 and FT4', 'Phone', 'CW', 'RTTY and PSK', 'JS8', 'SSTV', 'APRS', 'Weak signal',
       'Satellites', 'Contests'])
     expect(of('logging')).toEqual(['Logbook', 'Uploads and lookups', 'Spots and alerts', 'Other programs', 'Remote'])

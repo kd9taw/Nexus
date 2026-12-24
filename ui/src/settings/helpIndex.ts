@@ -168,7 +168,6 @@ export const HELP_INDEX: readonly HelpEntry[] = [
   { name: 'settings.js8.callsignAgingMin.hint', at: 'js8', label: 'settings.js8.callsignAgingMin.label' },
   { name: 'settings.js8.activityAgingMin.hint', at: 'js8', label: 'settings.js8.activityAgingMin.label' },
   { name: 'settings.js8.hbAckDeny.hint', at: 'js8', label: 'settings.js8.hbAckDeny.label' },
-  { name: 'settings.js8.autoreplyAllow.hint', at: 'js8', label: 'settings.js8.autoreplyAllow.label' },
   { name: 'settings.js8.autoreplyDeny.hint', at: 'js8', label: 'settings.js8.autoreplyDeny.label' },
   { name: 'settings.js8.info.hint', at: 'js8', label: 'settings.js8.info.label' },
   { name: 'settings.js8.status.hint', at: 'js8', label: 'settings.js8.status.label' },

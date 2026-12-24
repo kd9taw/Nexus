@@ -255,7 +255,7 @@ describe('the radio and its sound on one page', () => {
   it('stands in the order an operator sets a radio up: the radios, the connection, its sound, then the rest', async () => {
     await open()
     const order = [...page().querySelectorAll('.settings-section')].map((s) => s.id.replace('settings-', ''))
-    expect(order).toEqual(['radios', 'rig-control', 'audio', 'scope-source', 'rig-more', 'profiles'])
+    expect(order).toEqual(['radios', 'rig-control', 'audio', 'scope-source', 'rig-more', 'profiles', 'computer-sound', 'computer-microphone', 'headphone-monitor'])
   })
 
   it('picking the other radio changes the connection and the sound together, and both name it', async () => {

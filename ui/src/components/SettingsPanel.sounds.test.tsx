@@ -275,7 +275,7 @@ describe('the Alert sounds section says when the sounds are off for the radio\'s
   it('names the TX audio setting when the radio transmits from the system default', async () => {
     setSoundsOutputRefused('txDefault')
     const section = await openSounds()
-    expect(offNote(section)?.textContent).toMatch(/Settings ▸ Sound ▸ Audio ▸ Output Device \(TX\)/)
+    expect(offNote(section)?.textContent).toMatch(/Settings ▸ Radio ▸ Audio ▸ Output Device \(TX\)/)
   })
 
   it('says the output may be the radio\'s when Nexus cannot tell', async () => {

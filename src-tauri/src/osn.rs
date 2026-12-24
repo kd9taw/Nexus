@@ -275,7 +275,7 @@ pub fn context(eng: &Engine) -> Context {
 }
 
 /// The station details the trial would be sent, exactly as they would be posted, built from the
-/// operator's own Station settings (the trial never asks for them): Settings ▸ Station power, the
+/// operator's own settings (the trial never asks for them): Station power, the
 /// active station profile's antenna, the antenna gain, and the radio's rotator. They are posted
 /// only while taking part. `None` while Nexus has no callsign and locator the trial takes. Reads;
 /// sends nothing.
@@ -288,7 +288,7 @@ pub async fn osn_station_preview(state: State<'_, SharedEngine>) -> Result<Optio
 }
 
 /// The antenna type `text` names, as the trial is told it while the station profile chooses none
-/// (`tempo_app::osn::antenna_kind`): the Station settings offer it as a suggestion. Reads nothing
+/// (`tempo_app::osn::antenna_kind`): the station profile's settings offer it as a suggestion. Reads nothing
 /// of the station's; stores and sends nothing.
 #[tauri::command]
 pub fn osn_antenna_kind(text: String) -> String {

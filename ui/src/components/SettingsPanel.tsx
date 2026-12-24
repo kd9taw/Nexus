@@ -559,7 +559,6 @@ function routeListText(lines: RouteLine[]): string {
 type SettingsTab =
   | 'home'
   | 'station'
-  | 'microphone'
   | 'radio'
   | 'power'
   | 'antenna'
@@ -592,7 +591,6 @@ const SETTINGS_TABS: { id: SettingsTab; label: string; labelKey?: MessageKey }[]
   { id: 'home', label: 'My station', labelKey: 'settings.tabs.home' },
   { id: 'station', label: 'You', labelKey: 'settings.tabs.station' },
   { id: 'radio', label: 'Radio', labelKey: 'settings.tabs.radio' },
-  { id: 'microphone', label: 'Microphone and headphones', labelKey: 'settings.tabs.microphone' },
   { id: 'power', label: 'Power and safety', labelKey: 'settings.tabs.power' },
   { id: 'antenna', label: 'Antenna and rotator', labelKey: 'settings.tabs.antenna' },
   { id: 'ft', label: 'FT8 and FT4', labelKey: 'settings.tabs.ft' },
@@ -3727,7 +3725,7 @@ export function SettingsPanel({
           <div className="settings-cards" ref={setSlots}>
           <SettingsPageContext.Provider value={page}>
           <SettingsSlots />
-          {shows('amplifier', 'rotator', 'rig-sharing', 'computer-microphone') && <SettingsPageHead>{editingNote}</SettingsPageHead>}
+          {shows('amplifier', 'rotator', 'rig-sharing') && <SettingsPageHead>{editingNote}</SettingsPageHead>}
           {shows('workspace', 'theme', 'colours', 'highlighting', 'waterfall-scopes', 'map-globe', 'windows', 'connect-web') && (
             <SettingsAppearanceTab
               winW={winW}
@@ -3873,7 +3871,7 @@ export function SettingsPanel({
           )}
 
           {/* ---- Rig control ---- */}
-          {(tab === 'radio' || tab === 'microphone') && (
+          {tab === 'radio' && (
           <>
           {/* Dual-radio roster (P2). Always shown — the "+ Add radio" button is the discovery
               affordance a single-radio operator sees; the per-radio list + band coverage only
@@ -5426,6 +5424,9 @@ export function SettingsPanel({
             </div>
           </SettingsSection>
 
+          <SettingsSection id="computer-sound" {...fold('computer-sound')} {...cards('computer-sound')}>
+            <legend>{t('settings.computerSound.legend')}</legend>
+            <div className="settings-subsections">
           {/* The computer's microphone for Phone: per radio, off by default. With it on, Phone's PTT sends this computer's
               microphone to the radio by its transmit audio route (crates/tempo-app/src/engine/pc_mic.rs); off, PTT keys
               the radio's own microphone. */}
@@ -5560,6 +5561,9 @@ export function SettingsPanel({
                 />
                 <Help k="settings.headphoneMonitor.level.hint" />
               </SettingsField>
+            </div>
+          </SettingsSection>
+
             </div>
           </SettingsSection>
 
@@ -6250,6 +6254,7 @@ export function SettingsPanel({
               locked={locked}
               setAtStation={setAtStation}
               thisRadio={thisRadio}
+              goTo={goTo}
               parsecPresence={parsecPresence}
               freedv={freedv}
             />

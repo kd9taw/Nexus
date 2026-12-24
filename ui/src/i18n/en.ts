@@ -905,7 +905,6 @@ export const EN = {
   'settings.help.word': 'Help',
   'settings.help.for': 'Help: {{name}}',
   'settings.saving.group.radio': 'Radio and its sound',
-  'settings.tabs.microphone': 'Microphone and headphones',
   'settings.radios.whose.inUse': '{{name}}, in use',
   'settings.radios.whose.notInUse': '{{name}}, not in use',
   'settings.radios.routing.title': 'Which radio for which band',
@@ -8769,7 +8768,12 @@ export const EN = {
   'settings.tabs.programs': 'Other programs',
   'settings.tabs.maps': 'Maps and waterfall',
   'settings.group.whoMayTransmit': 'Who else may transmit',
-  'settings.group.whoMayTransmit.none': 'No other program can key your radio now: sharing is off under Other programs.',
+  'settings.group.whoMayTransmit.none': 'Both ways of sharing the radio are off under Other programs.',
+  'settings.group.whoMayTransmit.udp': 'A program on the WSJT-X UDP link can answer a station or send free text, and that turns TX on.',
+  'settings.group.whoMayTransmit.udpOthers': 'So can a program on another computer: “{{name}}” is on.',
+  'settings.group.whoMayTransmit.direct': 'A program on a radio’s direct address goes around Nexus: if it keys the radio there, no switch here stops it, and Stop TX does not know about it.',
+  'settings.group.mayKey.on': '“{{name}}” is on. It is set under <link>Settings ▸ Power and safety</link>.',
+  'settings.group.mayKey.off': '“{{name}}” is off. It is set under <link>Settings ▸ Power and safety</link>.',
   'settings.group.power': 'Power',
   'settings.group.rigSharing': 'Programs that use this radio (rigctld)',
   'settings.group.tciShare': 'Share by TCI',
@@ -9675,6 +9679,7 @@ export const EN = {
   'settings.audio.rxGain.hint':
     'Boost a quiet interface until RX Level reads around 30 dB — the meter responds as you release the slider. Leave at ×1.0 unless the meter reads low (under ~15 dB) — FT8 decodes on a small signal, so you rarely need much.',
   // The computer microphone for Phone, per radio (crates/tempo-app/src/engine/pc_mic.rs).
+  'settings.computerSound.legend': 'This computer: microphone and headphones',
   'settings.audio.pcMic.title': 'Computer microphone (Phone)',
   'settings.audio.pcMic.label': 'Use this computer\'s microphone',
   'settings.audio.pcMic.hint':
@@ -9722,10 +9727,10 @@ export const EN = {
   'settings.headphoneMonitor.level.aria': 'Receive listening level',
   // #468: the same level as a slider in the top bar, shown while receive audio plays here.
   'topbar.listen.title':
-    'Listening level {{pct}}%: how loud Nexus plays the receive audio on this computer (Settings ▸ Microphone and headphones ▸ Receive audio on this computer). Past 100% it boosts up to +20 dB, for a radio whose USB audio is quiet. Click to change.',
+    'Listening level {{pct}}%: how loud Nexus plays the receive audio on this computer (Settings ▸ Radio ▸ Receive audio on this computer). Past 100% it boosts up to +20 dB, for a radio whose USB audio is quiet. Click to change.',
   // #480: past 100% the listening level is a boost, in dB.
   'topbar.listen.boostTitle':
-    'Listening level 100% + {{db}} dB of boost, for a radio whose USB audio is quiet: how loud Nexus plays the receive audio on this computer (Settings ▸ Microphone and headphones ▸ Receive audio on this computer). The decoders hear the radio’s audio unchanged. Click to change.',
+    'Listening level 100% + {{db}} dB of boost, for a radio whose USB audio is quiet: how loud Nexus plays the receive audio on this computer (Settings ▸ Radio ▸ Receive audio on this computer). The decoders hear the radio’s audio unchanged. Click to change.',
   'settings.headphoneMonitor.level.hint':
     'Headphone listening volume. Past 100% the slider boosts up to +20 dB, for a radio whose USB audio is quiet even with its volume turned up. Only what you hear changes: the decoders and TX are not affected.',
 
@@ -10885,6 +10890,9 @@ export const EN = {
   'settings.rtty.afskSideband.lsb': 'LSB (standard)',
   'settings.rtty.afskSideband.hint':
     'The sideband the rig runs AFSK on. LSB is the RTTY convention. On USB, Nexus puts the rig in its upper data mode (DATA-U / USB-D / DIGU) and swaps the tones itself, so mark stays high on the air and the decoder still copies — leave Reverse off.',
+  'settings.rtty.afskSideband.radio': "The radio's RTTY mode (Flex, Beta)",
+  'settings.rtty.afskSideband.radioHint':
+    "Nexus puts the Flex in its own RTTY mode and still sends the tones itself. It sets the radio's RTTY mark to your low tone and the shift to yours, so the dial reads the mark, and it does not key until the radio reports both. The radio's transmit filter must pass your tones: set its low and high cut around them. If the radio refuses the mode, Nexus uses LSB (DIGL) and says so. Not yet checked on a real Flex: try it into a dummy load first.",
   'settings.rtty.fskPort.label': 'FSK serial port',
   'settings.rtty.fskPort.placeholder': 'blank = use the CAT port',
   'settings.rtty.fskPort.hint':
@@ -15889,9 +15897,9 @@ export const EN = {
   'shell.lane.pcMic.message': 'COMPUTER MIC',
   'shell.lane.pcMic.detail': 'At {{time}} UTC: {{why}}',
   'shell.lane.pcMic.noDevice':
-    'no microphone is chosen for this radio, so nothing was sent. Choose one in Settings ▸ Microphone and headphones.',
+    'no microphone is chosen for this radio, so nothing was sent. Choose one in Settings ▸ Radio ▸ Computer microphone (Phone).',
   'shell.lane.pcMic.sameAsReceive':
-    'the chosen microphone is this radio\'s receive input, so nothing was sent: that would put the band back on the air. Choose your microphone in Settings ▸ Microphone and headphones.',
+    'the chosen microphone is this radio\'s receive input, so nothing was sent: that would put the band back on the air. Choose your microphone in Settings ▸ Radio ▸ Computer microphone (Phone).',
   'shell.lane.pcMic.openFailed':
     'the microphone would not open, so nothing was sent. Check that it is plugged in and not held by another program.',
   'shell.lane.pcMic.deviceLost':
@@ -15911,9 +15919,9 @@ export const EN = {
   'shell.lane.pcMic.flexMic':
     'the radio stayed on its own mic: Nexus\'s Flex client asked it to take this computer\'s audio over DAX, and it had not switched within 2 seconds, so nothing was sent. Press PTT again.',
   'shell.lane.pcMic.radioReceive':
-    'the chosen microphone carries a radio\'s receive audio (another radio\'s receive input, or a Flex DAX receive channel), so nothing was sent: that would put the band on the air. Choose your microphone in Settings ▸ Microphone and headphones.',
+    'the chosen microphone carries a radio\'s receive audio (another radio\'s receive input, or a Flex DAX receive channel), so nothing was sent: that would put the band on the air. Choose your microphone in Settings ▸ Radio ▸ Computer microphone (Phone).',
   'shell.lane.pcMic.loopback':
-    'the chosen microphone is a loopback or a virtual cable, which carries what this computer plays, Nexus\'s own transmit audio included, so nothing was sent. Choose your microphone in Settings ▸ Microphone and headphones.',
+    'the chosen microphone is a loopback or a virtual cable, which carries what this computer plays, Nexus\'s own transmit audio included, so nothing was sent. Choose your microphone in Settings ▸ Radio ▸ Computer microphone (Phone).',
   'shell.lane.pcMic.gateDown':
     'transmit stopped being allowed during the over (TX off, outside your licence, a tune, leaving Phone, or another radio, microphone or audio route), so Nexus unkeyed the radio.',
   'shell.lane.pcMic.interrupted':
@@ -15923,7 +15931,7 @@ export const EN = {
   'shell.lane.pcMic.txAudio':
     'the radio\'s transmit audio output would not open, so the radio was not keyed: it would have gone on the air with no audio. Check that the radio is on with its USB audio connected, and that its TX audio device in Settings ▸ Radio ▸ Audio is the radio\'s.',
   'shell.lane.pcMic.unsure':
-    'the chosen microphone cannot be told apart from an input that may carry the band (a sound server\'s default input such as default, pulse or pipewire, receive set to the system default, or an input named in a sound configuration file), so nothing was sent: that could put the band on the air. Pick the microphone by its own sound card, and give this radio\'s receive input its own card (Settings ▸ Microphone and headphones, and Settings ▸ Radio ▸ Audio).',
+    'the chosen microphone cannot be told apart from an input that may carry the band (a sound server\'s default input such as default, pulse or pipewire, receive set to the system default, or an input named in a sound configuration file), so nothing was sent: that could put the band on the air. Pick the microphone by its own sound card, and give this radio\'s receive input its own card (Settings ▸ Radio ▸ Computer microphone (Phone), and Settings ▸ Radio ▸ Audio).',
   // A voice-keyer message Nexus's own Flex client dropped without keying the radio (Phone at the
   // shack, native audio on): the radio did not switch its transmit audio to DAX within 2 seconds,
   // or something else keyed it first. Never played later; the next message the keyer accepts
@@ -17888,18 +17896,18 @@ export const EN = {
   // ⛔ What taking part sends, shown before anything is sent (shell/OsnStep.tsx OsnConsentPoints, on the step
   // and in Settings ▸ App ▸ Open Spotting Network). The network's guide requires every one of these points.
   'osn.consent.heading': 'What taking part sends',
-  'osn.consent.records': 'Each time you call a station at least twice, Nexus sends one record of how the call ended. It carries your callsign and says when you called, on which band and mode, from which four-character locator, which station, how strongly your radio heard it, how many times you transmitted, and whether it ended in a contact. While records are sent, Nexus also sends your station power and antenna as your Station settings describe them.',
+  'osn.consent.records': 'Each time you call a station at least twice, Nexus sends one record of how the call ended. It carries your callsign and says when you called, on which band and mode, from which four-character locator, which station, how strongly your radio heard it, how many times you transmitted, and whether it ended in a contact. While records are sent, Nexus also sends your station power and antenna as your settings describe them.',
   'osn.consent.published': 'After each test of the score, every call made between the start of the tested version and the test is published without your callsign: a number in its place (the same for all your calls in that test), the hour, band and mode, the score, the signal report, whether a contact was made, and the callsign of the station you called. Published calls cannot be taken back.',
   'osn.consent.linkable': 'Someone who compares these calls with public reception reports, or the station you called, may be able to tell which number is you, and so see all your calls in that test. This is more likely while few operators take part.',
   'osn.consent.scores': 'About once a minute Nexus also sends your callsign, four-character locator, band and mode, and the callsigns your radio is decoding and how strongly each is heard, to ask for scores. While “Share how my calls end” is on, the server keeps them with its copy of each reply for eight days; after that, only the part for a station you called, for as long as that call’s record.',
   'osn.consent.address': 'The server sees your internet address, as any server does.',
   'osn.consent.notSent': 'Not sent: audio or your logbook. Nothing is sent during a contest.',
-  'osn.consent.stop.step': 'To take part, tick the box; left unticked, nothing is sent. To stop later, turn off “Share how my calls end” and “Show scores” in Settings ▸ Spots and alerts ▸ Open Spotting Network. To stop only the band figures, press “Stop using the band figures” there and save.',
+  'osn.consent.stop.step': 'To take part, tick the box; left unticked, nothing is sent. To stop later, turn off “Share how my calls end” and “Show scores” in Settings ▸ Spots and alerts ▸ Open Spotting Network. To stop only the band figures, press “Stop using the band figures” there and press Apply.',
   'osn.consent.full': 'Everything that is sent and kept, in full:',
   'osn.consent.removal': 'To have your records removed, write to hello@openspotting.org and name your callsign. What your radio decoded is not deleted: it is kept, with your callsign as the receiver, the times you were transmitting and that day’s scrambled marker of your internet address. Only the messages you sent are taken out of it, with their audio offset and power.',
   'osn.settings.legend': 'Open Spotting Network',
   'osn.settings.takePart.label': 'Share how my calls end',
-  'osn.settings.takePart.hint': 'While this is on, about once a minute Nexus asks the server for scores, sending your callsign, your four-character locator, your band and mode, and the callsigns you are decoding with how strongly each is heard, and the server keeps its own copy of each reply for eight days, then only the part for a station you called, for as long as that call’s record. The copy holds your callsign, band and mode, the stations scored with how strongly you heard them, and the time. The check of whether the score predicts contacts uses that copy, so that nobody can alter a score afterwards. Each time you call a station at least twice, Nexus writes one record and later sends it: when you first called, the band and mode, your four-character locator, the station you called, how strongly you last decoded it, how many times you transmitted, who started the contact, the score you had for that station and whether you could see it, whether a contact was made within ten minutes and whether it was logged, and the name and version of Nexus. It also sends your station details, taken from your Station settings: your station power, and the antenna of your active station profile with its gain and whether it can be turned. While this is off, nothing new is recorded. Records already waiting stay on this computer until you delete them. If you turn this on again, those no more than six days old are sent.',
+  'osn.settings.takePart.hint': 'While this is on, about once a minute Nexus asks the server for scores, sending your callsign, your four-character locator, your band and mode, and the callsigns you are decoding with how strongly each is heard, and the server keeps its own copy of each reply for eight days, then only the part for a station you called, for as long as that call’s record. The copy holds your callsign, band and mode, the stations scored with how strongly you heard them, and the time. The check of whether the score predicts contacts uses that copy, so that nobody can alter a score afterwards. Each time you call a station at least twice, Nexus writes one record and later sends it: when you first called, the band and mode, your four-character locator, the station you called, how strongly you last decoded it, how many times you transmitted, who started the contact, the score you had for that station and whether you could see it, whether a contact was made within ten minutes and whether it was logged, and the name and version of Nexus. It also sends your station details, taken from your settings: your station power, and the antenna of your active station profile with its gain and whether it can be turned. While this is off, nothing new is recorded. Records already waiting stay on this computer until you delete them. If you turn this on again, those no more than six days old are sent.',
   'osn.settings.showScores.label': 'Show scores',
   'osn.settings.showScores.hint': 'Shows the score, the estimated chance that a call to a station ends in a contact, as a percentage beside FT8 and FT4 stations on the Needed board, the station list and Band Activity, for the band each one is on. While this is on, about once a minute Nexus sends the server your callsign, your four-character locator, your band and mode, and the callsigns you are decoding with how strongly each is heard. If “Share how my calls end” is also on, the server keeps its own copy of each reply, as described above. If only this switch is on, it keeps none of it beyond a scrambled marker of your address, held for up to an hour to limit how often one address can ask, and Cloudflare’s request logs. Right now the server shows no scores to anyone: they are still being learned and will appear when they are ready. From then on, the server withholds the scores of a share of stations, so that calls made with and without a score can be compared; a withheld score looks exactly like no score.',
   'osn.settings.takePart.short': 'About once a minute Nexus asks the server for scores, and the server keeps its reply; after each station you call at least twice, Nexus sends one record of how the call ended. Nothing during a contest.',
@@ -17921,8 +17929,8 @@ export const EN = {
   'osn.settings.delete': 'Delete unsent records',
   'osn.settings.delete.failed': 'The unsent records could not be deleted.',
   'osn.settings.station.label': 'Station details sent',
-  'osn.settings.station.from': 'From your Station settings, sent while “Share how my calls end” is on: the Open Spotting Network never asks for them.',
-  'osn.settings.station.open': 'Open Station settings',
+  'osn.settings.station.from': 'Your station power (Settings ▸ Power and safety) and your antenna (Settings ▸ You), sent while “Share how my calls end” is on: the Open Spotting Network never asks for them.',
+  'osn.settings.station.open': 'Open Settings ▸ You',
   'osn.settings.station.none': 'Nothing is sent until Nexus has your callsign and a locator of at least four characters.',
   'osn.chip': '{{pct}}%',
   'osn.chip.title': 'Open Spotting Network score: an estimated {{pct}}% chance that a call to this station on this band ends in a contact.',
@@ -17943,7 +17951,7 @@ export const EN = {
   'osn.consent.figures': 'For the band figures in Conditions, Nexus asks the server and sends the first two letters of your locator and, for "Who may hear me", the band, with no callsign. It asks while one of those boxes is on screen and for up to a minute and a half after, and about every 15 minutes while notices are on; sooner after a failed or late answer. Cloudflare, which hosts the server, keeps your internet address in its request logs with those two letters and, for "Who may hear me", the band, for up to seven days.',
   // Where the consent page and Settings describe the notices: a yes to the band figures starts them.
   'osn.consent.notices': 'Opening and closing notices start on the first time you say yes to the band figures.',
-  'osn.consent.stop.settings.figures': 'To stop, turn off both switches below, “Share how my calls end” and “Show scores”. While either is on, Nexus asks for scores about once a minute and, if you use them, for the band figures; with both off, nothing is sent. To stop only the band figures, press “Stop using the band figures” and save.',
+  'osn.consent.stop.settings.figures': 'To stop, turn off both switches below, “Share how my calls end” and “Show scores”. While either is on, Nexus asks for scores about once a minute and, if you use them, for the band figures; with both off, nothing is sent. To stop only the band figures, press “Stop using the band figures” and press Apply.',
   // The Open Spotting Network invitation: why take part, above what taking part sends.
   'osn.invite.value.h': 'What you get',
   'osn.invite.value': 'In Conditions, band figures you can use today: the bands likely to open from your area in the next hour, the DXCC entities being heard there, and where you may be heard. Station scores are still being learned and will show beside FT8 and FT4 stations when they are ready: each is the chance that a call to that station ends in a contact, so you can pick the ones you are likely to work. All of it is there to help you work more stations and waste fewer calls.',
@@ -17966,12 +17974,12 @@ export const EN = {
   // "Share what my radio decodes": consent text for the operator's approval, word for word (osn-heard-words.test.ts).
   'osn.consent.heard': '“Share what my radio decodes”, which follows “Share how my calls end”: about once a minute Nexus sends the FT8 and FT4 messages your radio decoded, with your callsign and four-character locator: the start of each period, the band and dial frequency, and each message as decoded with its signal report, time offset and audio offset. It also says in which periods your radio decoded nothing and in which you were transmitting, and for those the message you sent, with any locator in it cut to four characters, its audio offset and, only if you entered your radio’s rated power and the radio reports a level, its power. These are kept with no time limit and may be published with your callsign as the receiver, much as PSK Reporter shows who heard whom.',
   'osn.consent.stop.heard.step': 'To stop only sending what your radio decodes, turn off “Share what my radio decodes” there.',
-  'osn.consent.stop.heard.settings': 'To stop only sending what your radio decodes, turn off “Share what my radio decodes” and save.',
+  'osn.consent.stop.heard.settings': 'To stop only sending what your radio decodes, turn off “Share what my radio decodes” and press Apply.',
   'osn.step.heard.title': 'Open Spotting Network: what your radio decodes',
   'osn.step.heard.what': 'You share how your calls end with the Open Spotting Network. Nexus can now also send it what your radio decodes, for the network’s open record of who heard whom.',
   'osn.step.heard.heading': 'What sharing it sends',
   'osn.step.heard.sends': 'About once a minute, the FT8 and FT4 messages your radio decoded, with your callsign and four-character locator: the start of each period, the band and dial frequency, and each message as decoded with its signal report, time offset and audio offset.',
-  'osn.step.heard.periods': 'In which periods your radio decoded nothing, and in which you were transmitting. For those, the message you sent, with any locator in it cut to four characters, its audio offset and, only if you entered your radio’s rated power in Settings ▸ Power and safety, its power: the level your radio reports, at that rated power. The power in your Station settings is not sent with these.',
+  'osn.step.heard.periods': 'In which periods your radio decoded nothing, and in which you were transmitting. For those, the message you sent, with any locator in it cut to four characters, its audio offset and, only if you entered your radio’s rated power in Settings ▸ Power and safety, its power: the level your radio reports, at that rated power. Your Station power setting is not sent with these.',
   'osn.step.heard.kept': 'These are kept with no time limit and may be published with your callsign as the receiver, much as PSK Reporter shows who heard whom.',
   'osn.step.heard.only': 'Only what Nexus decodes itself is sent, not what WSJT-X or JTDX passes to it. Audio and your logbook are not sent.',
   'osn.step.heard.contest': 'Nothing is sent during a contest, Field Day or an Unassisted entry.',
@@ -17981,7 +17989,7 @@ export const EN = {
   'osn.settings.heard.label': 'Share what my radio decodes',
   'osn.settings.heard.short': 'About once a minute, the FT8 and FT4 messages your radio decodes, with your callsign. Kept with no time limit, and may be published with your callsign as the receiver. Nothing during a contest.',
   'osn.settings.heard.needsTakePart': 'It needs “Share how my calls end” to be on.',
-  'osn.settings.heard.hint': 'While this and “Share how my calls end” are on, about once a minute Nexus sends the FT8 and FT4 messages it decoded itself, period by period, with your callsign without prefix or suffix, your four-character locator, the band and dial frequency, and the name and version of Nexus. Each message goes as decoded, with its signal report, time offset, audio offset and the decoder’s marks for a-priori and low-confidence decodes. A period in which nothing was decoded is sent as such. A period you transmitted in carries the message you sent, any locator in it cut to four characters, its audio offset and, only if you entered your radio’s rated power in Settings ▸ Power and safety, its power: the level your radio reports, at that rated power, never the power in your Station settings. A period Nexus did not finish decoding, or in which the dial moved, is left out, and so are decodes no error check accepted and, in a very busy period, all but the strongest 150. What WSJT-X or JTDX passes to Nexus is not sent. These are kept with no time limit and may be published with your callsign as the receiver. They wait in a file of their own on this computer until they are sent: at most 2,000 batches, none older than about a week. While this is off, nothing new is collected, and what waits is sent only once it is on again.',
+  'osn.settings.heard.hint': 'While this and “Share how my calls end” are on, about once a minute Nexus sends the FT8 and FT4 messages it decoded itself, period by period, with your callsign without prefix or suffix, your four-character locator, the band and dial frequency, and the name and version of Nexus. Each message goes as decoded, with its signal report, time offset, audio offset and the decoder’s marks for a-priori and low-confidence decodes. A period in which nothing was decoded is sent as such. A period you transmitted in carries the message you sent, any locator in it cut to four characters, its audio offset and, only if you entered your radio’s rated power in Settings ▸ Power and safety, its power: the level your radio reports, at that rated power, never your Station power setting. A period Nexus did not finish decoding, or in which the dial moved, is left out, and so are decodes no error check accepted and, in a very busy period, all but the strongest 150. What WSJT-X or JTDX passes to Nexus is not sent. These are kept with no time limit and may be published with your callsign as the receiver. They wait in a file of their own on this computer until they are sent: at most 2,000 batches, none older than about a week. While this is off, nothing new is collected, and what waits is sent only once it is on again.',
   'osn.settings.heard.counts.label': 'What your radio decodes',
   'osn.settings.heard.sent': 'Sent: {{periods}} periods, {{messages}} messages',
   'osn.settings.heard.waiting': 'Waiting to be sent: {{periods}} periods, {{messages}} messages',
@@ -18076,7 +18084,7 @@ export const EN = {
   'frame.moved.tabs.to': 'One list down the left side, in four groups',
   'frame.moved.pages.what': 'The pages of {{settings}}',
   'frame.moved.pages.from': 'Eighteen tabs, one for each part of the program',
-  'frame.moved.pages.to': '24 pages, opening on {{home}} and named for what you want to do: {{sound}}, {{power}}, {{uploads}} and more',
+  'frame.moved.pages.to': '23 pages, opening on {{home}} and named for what you want to do: {{antenna}}, {{power}}, {{uploads}} and more',
   'frame.moved.digital.what': 'The Digital tab of {{settings}}',
   'frame.moved.digital.from': 'One tab',
   'frame.moved.digital.to': 'Six tabs: FT8 and FT4, {{weak}}, {{keyboard}}, JS8, SSTV and APRS',

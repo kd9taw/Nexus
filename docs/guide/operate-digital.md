@@ -339,7 +339,7 @@ welcome screen offers it once (on a new install, a step after the setup wizard) 
 unticked nothing is sent. About once a minute
 Nexus sends your callsign, four-character locator, band and mode and the callsigns you are
 decoding, and after each station you call at least twice it sends one record of how the call
-ended; your station power and antenna go from your Station settings, never asked again. With
+ended; your station power and antenna go from your settings, never asked again. With
 **Share what my radio decodes** on, it also sends, about once a minute, the FT8 and FT4 messages Nexus itself decoded, with your callsign as the receiver, and the periods you transmitted in with
 the message you sent. The welcome screen's tick turns this on with the rest; if you already took part
 before this version, Nexus asks you once, on a page of its own, and sends none of it until you tick

@@ -115,7 +115,8 @@ describe('"Was under"', () => {
 
   it('names the old section of every section but the front page and the ones that are new', () => {
     const none = SETTINGS_SECTIONS.filter((s) => s.tab !== 'home' && !sectionWasUnder(s.id)).map((s) => s.id)
-    expect(none).toEqual([])
+    // The card around this computer's microphone and headphones, which each say it themselves.
+    expect(none).toEqual(['computer-sound'])
     expect(sectionWasUnder('spot-sources')).toBe('Services ▸ Integrations & Feeds')
     expect(sectionWasUnder('cw')).toBe('CW')
     // One setting that came from elsewhere than its neighbours.

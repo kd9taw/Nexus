@@ -132,9 +132,10 @@ const features: FeaturesApi = {
   setProfile: vi.fn(),
 } as unknown as FeaturesApi
 
-function renderPanel() {
+function renderPanel(target?: string) {
   return render(
     <SettingsPanel
+      target={target}
       activeRadioId={0}
       scale={1 as never}
       scaleMode={'auto' as never}
@@ -169,9 +170,21 @@ afterEach(cleanup)
 
 const openRadioTab = async () => {
   fireEvent.click(await screen.findByRole('tab', { name: 'Radio' }))
+  // The rules are in a fold of the Radios card, shut until it is pressed.
+  await waitFor(() => expect(routingToggle()).toBeTruthy())
+  expect(routingToggle()!.getAttribute('aria-expanded')).toBe('false')
+  fireEvent.click(routingToggle()!)
 }
+const routingToggle = () => document.querySelector('#settings-radio-routing > .settings-group-toggle')
 
 describe('band+mode routing rules editor', () => {
+  it('is open when a link or a search leads to it', async () => {
+    Element.prototype.scrollIntoView = vi.fn() // jsdom has none
+    renderPanel('radio-routing')
+    await waitFor(() => expect(routingToggle()?.getAttribute('aria-expanded')).toBe('true'))
+    expect(await screen.findByLabelText('Rule 1 mode')).toBeTruthy()
+  })
+
   it('renders the operator three-radio table with every rule reachable', async () => {
     renderPanel()
     await openRadioTab()
@@ -334,7 +347,7 @@ describe('band+mode routing rules editor', () => {
       } as never),
     )
     renderPanel()
-    await openRadioTab()
+    fireEvent.click(await screen.findByRole('tab', { name: 'Radio' }))
     // Wait for the roster to render before asserting on ABSENCE, else the test would pass simply
     // because nothing had mounted yet.
     await screen.findByRole('button', { name: '+ Add radio' })

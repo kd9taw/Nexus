@@ -63,6 +63,8 @@ function renderPanel(target: string, level: string | undefined, features = makeF
       ...defaultSettings,
       mycall: 'KD9TAW',
       mygrid: 'EN52',
+      // The rules between the radios are drawn once there are two.
+      ...(target === 'radio-routing' ? { activeRadio: 0, radios: [0, 1].map((id) => ({ ...defaultSettings, id, name: `Radio ${id}`, bands: [] })), routingRules: [] } : {}),
       ...(level ? { experienceLevel: level } : {}),
     } as never),
   )

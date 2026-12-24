@@ -318,7 +318,7 @@ export function SettingsJs8Tab({
                   autoComplete="off"
                   spellCheck={false}
                 />
-                <Help k="settings.js8.autoreplyAllow.hint" />
+                <Help k="settings.js8.autoreplyAllow.hint" stays />
               </SettingsField>
               <SettingsField>
                 <span className="settings-label">{t('settings.js8.autoreplyDeny.label')}</span>

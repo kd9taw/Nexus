@@ -25,24 +25,25 @@ const PLACES = [
 ]
 const pathIn = (c: Catalog, place: string[]) => place.map((k) => c[k]).join(' ▸ ')
 
-/** Every `osn.*` text of the English catalog that names a path, with the place it names. */
+/** Every `osn.*` text of the English catalog that names a path, with the places it names. */
 const NAMING = Object.entries(EN as Catalog)
   .filter(([k, v]) => k.startsWith('osn.') && JSON.stringify(v).includes('▸'))
-  .map(([k, v]) => ({ key: k, place: PLACES.find((p) => JSON.stringify(v).includes(pathIn(EN, p))) }))
+  .map(([k, v]) => ({ key: k, places: PLACES.filter((p) => JSON.stringify(v).includes(pathIn(EN, p))) }))
 
 describe('the Open Spotting Network texts name Settings in the screen’s own words', () => {
   it('premise: the step names its section, and every path named is a known place', () => {
-    expect(NAMING).toContainEqual({ key: 'osn.consent.stop.step', place: PLACES[0] })
-    expect(NAMING.filter((n) => !n.place)).toEqual([])
+    expect(NAMING).toContainEqual({ key: 'osn.consent.stop.step', places: [PLACES[0]] })
+    expect(NAMING).toContainEqual({ key: 'osn.settings.station.from', places: [PLACES[1], PLACES[2]] })
+    expect(NAMING.filter((n) => n.places.length === 0)).toEqual([])
   })
 
   it.each(Object.entries(CATALOGS))('%s', (_loc, c) => {
     for (const label of PLACES.flat()) expect(typeof c[label], `premise: ${label} exists`).toBe('string')
-    for (const { key, place } of NAMING) {
+    for (const { key, places } of NAMING) {
       const text = JSON.stringify(c[key])
-      expect(text, key).toContain(pathIn(c, place!))
-      // No second path beside the right one: the arrows are all that path's own.
-      expect(text.split('▸').length, key).toBe(place!.length)
+      for (const place of places) expect(text, key).toContain(pathIn(c, place))
+      // No other path beside the right ones: the arrows are all their own.
+      expect(text.split('▸').length - 1, key).toBe(places.reduce((n, p) => n + p.length - 1, 0))
     }
   })
 })

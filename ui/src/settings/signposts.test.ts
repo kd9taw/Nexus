@@ -51,7 +51,8 @@ const OTHER_PROGRAMS: Record<string, string> = {
 export function settingsPaths(text: string): string[][] {
   const plain = text.replace(/<[^>]+>/g, '').replace(/&amp;/g, '&')
   const out: string[][] = []
-  for (const m of plain.matchAll(/Settings((?:\s*▸\s*[^▸.;:!?,"“”\n]+)+)/g)) {
+  // A path in brackets ends at its closing bracket; a name may have brackets of its own.
+  for (const m of plain.matchAll(/Settings((?:\s*▸\s*(?:[^▸.;:!?,"“”\n()]|\([^()\n]*\)?)+)+)/g)) {
     out.push(m[1].split('▸').map((x) => x.trim()).filter(Boolean))
   }
   return out

@@ -16818,15 +16818,15 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   grid-template-columns: 140px minmax(0, 1fr);
 }
 [data-viewport='md'] .settings-frame {
-  grid-template-columns: 150px 184px minmax(0, 1fr);
+  grid-template-columns: 176px 158px minmax(0, 1fr);
 }
 [data-viewport='lg'] .settings-frame {
-  grid-template-columns: 168px 208px minmax(0, 1fr);
+  grid-template-columns: 194px 182px minmax(0, 1fr);
 }
 [data-viewport='xl'] .settings-frame,
 [data-viewport='xxl'] .settings-frame,
 [data-viewport='xxxl'] .settings-frame {
-  grid-template-columns: 184px 224px minmax(0, 1fr);
+  grid-template-columns: 204px 204px minmax(0, 1fr);
 }
 [data-viewport='xxl'] .settings-frame,
 [data-viewport='xxxl'] .settings-frame {
@@ -16835,12 +16835,12 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
 /* The status column (from lg, on a tab with live read-outs: data-status): Setup health and the
    receive level on Radio, Connections on Services, drawn there by StatusSlot. Its own scroller. */
 [data-viewport='lg'] .settings-frame[data-status] {
-  grid-template-columns: 168px 208px minmax(0, 1fr) 340px;
+  grid-template-columns: 194px 182px minmax(0, 1fr) 340px;
 }
 [data-viewport='xl'] .settings-frame[data-status],
 [data-viewport='xxl'] .settings-frame[data-status],
 [data-viewport='xxxl'] .settings-frame[data-status] {
-  grid-template-columns: 184px 224px minmax(0, 1fr) 380px;
+  grid-template-columns: 204px 204px minmax(0, 1fr) 380px;
 }
 [data-viewport='xxl'] .settings-frame[data-status],
 [data-viewport='xxxl'] .settings-frame[data-status] {
@@ -17137,15 +17137,17 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   font-size: calc(12px * var(--text-scale));
   font-weight: 700;
 }
-.settings-tabfold-holds,
 .settings-tab-name {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.settings-tabfold-holds {
   flex: 1 1 0;
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-}
-.settings-tabfold-holds {
   font-size: calc(12px * var(--text-scale));
 }
 /* Something on the page waits for Apply or its own Save. */
@@ -17163,10 +17165,9 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   align-items: center;
   gap: 6px;
   min-height: 30px;
-  padding: var(--space-1) var(--space-3) var(--space-1) 10px;
-  /* One line per tab, in every language: a name too long for the column ends in an ellipsis, its
-     full words in its tooltip and its accessible name (Russian's long names wrapped). */
-  white-space: nowrap;
+  padding: 2px var(--space-3) 2px 10px;
+  /* A page's name is never cut: one too long for the column takes a second line. */
+  line-height: 1.2;
   border: none;
   border-left: 2px solid transparent;
   background: transparent;
@@ -17215,8 +17216,22 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
    sound, each as wide as the page. What is left flows in the columns below them. */
 .settings-slot > .settings-section[id='settings-radios'],
 .settings-slot > .settings-section[id='settings-rig-control'],
-.settings-slot > .settings-section[id='settings-audio'] {
+.settings-slot > .settings-section[id='settings-audio'],
+.settings-slot > .settings-section[id='settings-computer-sound'] {
   column-span: all;
+}
+/* At the foot of Radio, across the page: this computer's microphone and headphones, side by side where there is room. */
+.settings-slot > .settings-section[id='settings-computer-sound'][data-cards]:not([data-folded]) > .settings-subsections {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr));
+  align-items: start;
+  gap: 6px;
+  margin: 6px 0 0;
+  padding: 0;
+  border: none;
+}
+.settings-slot > .settings-section[id='settings-computer-sound'][data-cards] > .settings-subsections > .settings-section {
+  margin: 0;
 }
 /* A section's place on its page (SettingsSection.tsx): no box of its own, so the section flows in the
    columns as if it stood in them. */

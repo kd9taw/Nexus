@@ -31,7 +31,6 @@ import { mailShown } from '../features/mailDev'
 export type SettingsTabId =
   | 'home'
   | 'station'
-  | 'microphone'
   | 'radio'
   | 'power'
   | 'antenna'
@@ -73,7 +72,6 @@ export const SETTINGS_TABS: SettingsTabDef[] = [
   { id: 'home', label: 'My station', group: 'station' },
   { id: 'station', label: 'You', group: 'station' },
   { id: 'radio', label: 'Radio', group: 'station' },
-  { id: 'microphone', label: 'Microphone and headphones', group: 'station' },
   { id: 'power', label: 'Power and safety', group: 'station' },
   { id: 'antenna', label: 'Antenna and rotator', group: 'station' },
   // One page per screen an operator works from.
@@ -314,11 +312,18 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
     keywords: ['home', 'field', 'portable', 'saved setup', 'preset'],
   },
 
-  // ---- Microphone and headphones ---------------------------------------------------
+  // At the foot of Radio: what this computer hears and plays, not a radio's own sound card.
+  {
+    id: 'computer-sound',
+    label: 'This computer: microphone and headphones',
+    tab: 'radio',
+    keywords: ['microphone and headphones', 'computer sound'],
+  },
   {
     id: 'computer-microphone',
     label: 'Computer microphone (Phone)',
-    tab: 'microphone',
+    tab: 'radio',
+    parent: 'computer-sound',
     keywords: ['mic', 'microphone', 'pc mic', 'headset', 'voice', 'mic gain'],
   },
   {
@@ -327,7 +332,8 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
     // that already exist. The LABEL is what the operator reads, and "monitor" told them the
     // opposite of what this does; see the note beside these strings in en.ts.
     label: 'Receive audio on this computer',
-    tab: 'microphone',
+    tab: 'radio',
+    parent: 'computer-sound',
     // 'monitor' stays a KEYWORD even though it left the label: an operator who learned the old
     // name, or who reasons from the rig's MONI control, must still land here — and landing here is
     // how they discover it is the receive side. Searching for the wrong word is not a wrong search.

@@ -277,7 +277,7 @@ four-character locator, your band and mode, and the callsigns you are decoding w
 each is heard, and gets back a score for those stations. Each time you call a station at least twice, it also sends one record:
 whom you called and when, how strongly you were decoding them, how many times you transmitted, and
 whether a contact was made and logged. It also sends your station details, taken from your
-Station settings (your station power, and the antenna of your active station profile with its
+settings (your station power, and the antenna of your active station profile with its
 gain and whether it turns): the network never asks you for anything Nexus already knows. Records
 carry your callsign, so they show when you were on the air and whom you called. No audio, no logbook and no exact location are sent, only FT8 and FT4
 calls are recorded, and nothing is sent while a contest is running. The server sees your internet
@@ -313,7 +313,7 @@ your callsign and four-character locator: the start of each period, the band and
 each message as decoded with its signal report, time offset and audio offset. It also says in which
 periods your radio decoded nothing and in which you were transmitting, and for those the message you
 sent, with any locator in it cut to four characters, its audio offset and, only if you entered your
-radio's rated power and the radio reports a level, its power (never the power in your Station settings). Only what Nexus decodes itself is sent, not what WSJT-X or JTDX passes to it. These are kept
+radio's rated power and the radio reports a level, its power (never your **Station power** setting). Only what Nexus decodes itself is sent, not what WSJT-X or JTDX passes to it. These are kept
 with no time limit and may be published with your callsign as the receiver, much as PSK Reporter
 shows who heard whom. Nothing is sent during a contest, Field Day or an Unassisted entry. To stop
 only this, turn off “Share what my radio decodes” in Settings ▸ Spots and alerts ▸ Open Spotting Network.

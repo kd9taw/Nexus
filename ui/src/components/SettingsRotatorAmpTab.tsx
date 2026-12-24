@@ -203,6 +203,7 @@ interface SettingsRotatorAmpLimitsProps {
   locked: (key: FieldKey) => boolean
   setAtStation: (key: FieldKey) => JSX.Element | null
   thisRadio: () => JSX.Element | null
+  goTo: (section: string) => void
   parsecPresence: ParsecPresence | null | undefined
   freedv: FreedvState | null | undefined
 }
@@ -223,9 +224,24 @@ export function SettingsRotatorAmpLimits({
   locked,
   setAtStation,
   thisRadio,
+  goTo,
   parsecPresence,
   freedv,
 }: SettingsRotatorAmpLimitsProps) {
+  /** On Other programs, whether the programs that share the radio may key it: that switch is on Power and safety. */
+  const mayKey = (on: boolean, label: string) => {
+    const link = <button type="button" className="settings-linkbtn" onClick={() => goTo('who-may-transmit')} />
+    return (
+      <span className="settings-hint">
+        {on ? (
+          <T k="settings.group.mayKey.on" vals={{ name: label }} tags={{ link }} />
+        ) : (
+          <T k="settings.group.mayKey.off" vals={{ name: label }} tags={{ link }} />
+        )}
+      </span>
+    )
+  }
+
   // #165: where sharing really is — the station's answer while it serves, else the setting.
   const sharePort = radio?.catSharePort ?? (form?.catBrokerPort || 4532)
 
@@ -1185,6 +1201,7 @@ export function SettingsRotatorAmpLimits({
               ) : (
                 <Help k="settings.transmit.share.hint.off" stays tags={{ em: <em /> }} />
               )}
+              {form.catBroker && mayKey(form.catBrokerPtt === true, t('settings.transmit.foreignPtt.label'))}
               {form.catBroker && (form.radios?.length ?? 0) > 1 && (
                 <Help k="settings.transmit.share.hint.direct">
                   <T
@@ -1239,6 +1256,18 @@ export function SettingsRotatorAmpLimits({
             {!form.catBroker && form.tciServer !== true && (
               <p className="settings-note">{t('settings.group.whoMayTransmit.none')}</p>
             )}
+            {/* The third road to TX, whatever the two switches say (`Engine::answer_udp_reply` and its free text). */}
+            {form.wsjtxUdp && (
+              <p className="settings-note">
+                {t('settings.group.whoMayTransmit.udp')}
+                {form.wsjtxUdpAcceptOtherComputers === true &&
+                  ` ${t('settings.group.whoMayTransmit.udpOthers', { name: t('settings.integrations.wsjtxUdpAccept.label') })}`}
+              </p>
+            )}
+            {/* Shown where Other programs shows the address: that road never meets the switch below. */}
+            {form.catBroker && (form.radios?.length ?? 0) > 1 && (
+              <p className="settings-note">{t('settings.group.whoMayTransmit.direct')}</p>
+            )}
             {form.catBroker && (
               <div className="settings-field">
                 <span className="settings-label" id="settings-label-catBrokerPtt">{t('settings.transmit.foreignPtt.label')}</span>
@@ -1263,6 +1292,7 @@ export function SettingsRotatorAmpLimits({
 
           <SettingsSection id="tci-share" {...fold('tci-share')}>
             <legend>{t('settings.group.tciShare')}</legend>
+            {form.tciServer === true && mayKey(form.tciServerTx === true, t('settings.transmit.tciServer.tx.label'))}
             {/* "Share by TCI": the other way to share this radio, for programs that speak TCI. Its
                 own switch beside the CAT broker's; both may be on. */}
             <TciServerSettings
