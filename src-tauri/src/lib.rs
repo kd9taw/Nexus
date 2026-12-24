@@ -36260,6 +36260,7 @@ fn work_spot_split_offset(
     spots
         .recent_within(now, std::time::Duration::from_secs(1800))
         .into_iter()
+        .rev() // newest first
         .filter(|cs| {
             // Slash-boundary tolerance never matches K9A with K9AB. Restrict
             // the frequency neighborhood so another band cannot supply split.
@@ -73325,6 +73326,36 @@ mod tests {
         assert!(on(&announced, "K1ABC"), "control: a live spot");
         assert!(!on(&announced, "DL1ABC"), "not on the panadapter");
         assert_eq!(health.cluster_last.load(Relaxed), 0);
+    }
+
+    /// A Work click takes its split from the freshest spot that names one, live or from before the
+    /// login, and not from an older one still in the list.
+    #[test]
+    fn a_work_click_takes_the_split_of_the_freshest_spot() {
+        let spots: crate::SharedSpots = Default::default();
+        let spot = |khz: f64, comment: &str| tempo_net::cluster::ClusterSpot {
+            spotter: "W3LPL".into(),
+            dx_call: "3Y0J".into(),
+            freq_khz: khz,
+            comment: comment.into(),
+            time_utc: None,
+            received_unix: 0,
+            corroborators: Vec::new(),
+            rbn: false,
+        };
+        let split = || {
+            let now = std::time::Instant::now();
+            crate::work_spot_split_offset(&spots.lock().unwrap(), "3Y0J", 14.025, now)
+        };
+        let min = |m: u64| std::time::Duration::from_secs(m * 60);
+        crate::take_past_spot(&spots, &spot(14_020.0, "up 5"), min(15));
+        assert_eq!(split(), Some(5.0), "control: the only one");
+        crate::take_past_spot(&spots, &spot(14_025.0, "up 2"), min(5));
+        assert_eq!(split(), Some(2.0), "the newer of two past ones");
+        crate::take_node_spot(&spots, &Default::default(), &spot(14_030.0, "up 1"));
+        assert_eq!(split(), Some(1.0), "a live one");
+        crate::take_node_spot(&spots, &Default::default(), &spot(14_035.0, "loud"));
+        assert_eq!(split(), Some(1.0), "the newest names no split");
     }
 
     /// Where no test reaches: a past spot is offered to Pounce by nobody, its feed asks only while
