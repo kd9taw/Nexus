@@ -17051,7 +17051,7 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   list-style: none;
 }
 /* As wide as the page, not as one setting's box: the button stands at the end of its line. */
-.settings-panel .settings-changed-line {
+.settings-panel .settings-changed .settings-changed-line {
   max-width: none;
   display: flex;
   flex-flow: row wrap;
