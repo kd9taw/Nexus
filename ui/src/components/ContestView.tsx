@@ -27,7 +27,7 @@ import { blockerTarget, blockerText, cabrilloLineWords, READ_AS_THE_SESSION_STAR
 import { WfdObjectivesSection } from './WfdObjectivesSection'
 import { WFD_OBJECTIVES, wfdEarnedIds, type WfdObjective } from '../features/wfdObjectives'
 import { pushToast } from '../toast'
-import { ADDR_SEP, CLUB_DEAD_SECS, CLUB_PING_SECS, clubLinkLines, heardAgo, type ClubLinkLine } from '../features/clubLink'
+import { ADDR_SEP, CLUB_DEAD_SECS, CLUB_PING_SECS, clubLinkLines, heardAgo, hostWords, type ClubLinkLine } from '../features/clubLink'
 import { clubSyncRefusal, clubSyncRefusalText, contestFileStem, contestName, contestShortName, countsOnly, scoresOwnPoints, fdEventFromWindow, fdHeaderSubtitle, FD_EVENT_NAMES, isFieldDay, type ClubSyncRefusal, type FdKind } from '../fdEvent'
 import type { ContestSwitch } from '../contestSwitch'
 import { usePinnedScroll } from '../usePinnedScroll'
@@ -2354,7 +2354,7 @@ export function FdClubSection({
       ) : null}
       {club.lastError && (
         <div style={CLUB_WARN} role="alert">
-          {t('fieldDay.club.error', { msg: club.lastError })}
+          {t('fieldDay.club.error', { msg: hostWords(club.lastError) })}
         </div>
       )}
       {/* The host's alone: the laptops it turned away, each with the sentence it was sent,

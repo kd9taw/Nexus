@@ -3,7 +3,24 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { CLUB_DEAD_SECS, CLUB_PING_SECS, clubLinkLines, FIND_CLUB_EVENTS_SECS, type ClubLinkLine } from './clubLink'
+import {
+  CLUB_DEAD_SECS,
+  CLUB_PING_SECS,
+  clubLinkLines,
+  FIND_CLUB_EVENTS_SECS,
+  HOST_NOT_SAVED,
+  hostWords,
+  type ClubLinkLine,
+} from './clubLink'
+import { installCatalog, setLocale } from '../i18n'
+import { DE } from '../i18n/de'
+import { ES } from '../i18n/es'
+import { FR } from '../i18n/fr'
+import { IT } from '../i18n/it'
+import { JA } from '../i18n/ja'
+import { RU } from '../i18n/ru'
+import { ZH } from '../i18n/zh'
+import { ZH_HANT } from '../i18n/zh-hant'
 import type { ClubHosting, ClubLink } from '../types'
 
 const JOINER: ClubLink = {
@@ -178,6 +195,51 @@ describe("the host's line", () => {
       'Turned away by the host at 127.0.0.1:42073: another laptop holds this position',
       true,
     ])
+  })
+})
+
+describe("a host whose disk does not take the club's contacts", () => {
+  const TOLD = `${HOST_NOT_SAVED} (No space left on device (os error 28)). They stay in this laptop's own log, and Nexus sends them again by itself`
+  const SAYS =
+    "it has not saved this laptop's latest contacts to its disk yet. They stay in this laptop's own log, and Nexus sends them again by itself."
+
+  it('is quoted to a laptop in the words of its own language, other sentences as the host sent them', () => {
+    expect(hostWords(TOLD)).toBe(SAYS)
+    expect(said({ ...JOINER, state: 'turnedAway', told: TOLD })).toEqual([
+      [`Turned away by the host at 192.168.1.10:42073: ${SAYS}`, true],
+    ])
+    const all = { de: DE, es: ES, fr: FR, it: IT, ja: JA, ru: RU, zh: ZH, 'zh-hant': ZH_HANT }
+    const words = Object.entries(all).map(([locale, catalog]) => {
+      installCatalog(locale, catalog)
+      setLocale(locale)
+      return hostWords(TOLD)
+    })
+    setLocale('en')
+    expect(words[0]).toContain('noch nicht gespeichert')
+    expect(new Set([SAYS, ...words]).size, 'nine languages').toBe(9)
+    expect(hostWords('this club is on the air as W9AAA')).toBe('this club is on the air as W9AAA')
+  })
+
+  it('is known by the words the host sends', () => {
+    const bridge = readFileSync(
+      fileURLToPath(new URL('../../../crates/tempo-app/src/fdbridge.rs', import.meta.url)),
+      'utf8',
+    )
+    const sent = /const NOT_SAVED: &str =\s*"([^"]+)";/.exec(bridge)?.[1]
+    expect(sent, 'NOT_SAVED in fdbridge.rs').toBeDefined()
+    expect(HOST_NOT_SAVED).toBe(sent)
+  })
+
+  it('says so on its own hosting line while it lasts, and once more when it is over', () => {
+    const at = (h: Partial<ClubHosting>) => said({ ...HOST, hosting: { ...HOSTING, ...h } })
+    expect(at({ unsaved: 'No space left on device (os error 28)' })).toEqual([
+      ...said(HOST),
+      [
+        "This laptop's disk is not taking the club's contacts (No space left on device (os error 28)). Nexus keeps them and tries again every second; leave it running until this line is gone.",
+        true,
+      ],
+    ])
+    expect(at({ savedAgain: true })).toEqual([...said(HOST), ["The club's contacts are saved on this laptop's disk again.", false]])
   })
 })
 
