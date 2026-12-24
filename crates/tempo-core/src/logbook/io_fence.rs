@@ -57,26 +57,25 @@
 //! rows are still the log in memory, as much as on the store. The passes still made under the
 //! lock (the snapshot's worked sets and the other hot readers) are C13's to move.
 //!
-//! **The small journals too:** the Field Day contest journal, the message queue's and the JS8
-//! inbox's are written on their own thread (`crate::journal`), a log lane like the two above
+//! **The small journals too:** the Field Day contest journal, the message queue's, the JS8
+//! inbox's, the held contacts', the held contest uploads' and the activation files are written on their own thread (`crate::journal`), a log lane like the two above
 //! ([`on_log_lane`]), and a command's wait for them is fenced ([`off_engine_lock`]). The one
 //! wait for them under the lock is the Field Day rebuild's read-back on a change of mode —
 //! the wait the synchronous write used to make there, never in a radio tick.
+//!
+//! **And the poll's look at `log.adi`** for a write of another computer's: the log may lie on a
+//! network folder, where even its length and time wait for the share ([`off_engine_lock`]).
 //!
 //! **Not fenced, each for a reason recorded where it happens** — every one of these runs under
 //! the Engine lock today, so a fence there would stop a debug build rather than prove anything:
 //!
 //! - the exit's flush of the writer and the mirror (`flush_logbook`), under the lock
 //!   deliberately so no change lands after it — once the radio loop has stopped;
-//! - the held-QSO journal (`persist_pending_qso`), still written under the lock: Remote
-//!   publishes the same file by a rename checked against the hold under that lock, and a write
-//!   still queued on another thread could land after it; and `settings.json`'s synchronous saves
-//!   (Remote's save-then-publish, a backup restore), whose result decides the change. Neither is
-//!   the logbook store. Every other `settings.json` save is written on the file's own thread
+//! - `settings.json`'s synchronous saves (Remote's save-then-publish, a backup restore), whose
+//!   result decides the change. They are not the logbook store. Every other `settings.json` save is written on the file's own thread
 //!   (`tempo_app::settings::writer`), and a wait for one is fenced ([`off_engine_lock`]);
-//! - the 1.13 path's reads of `log.adi` — the launch's load of it into a store in memory, and
-//!   the station taking in a file another machine changed — under the lock by design, as 1.13's
-//!   were. Its writes are not: since SPEC-2 v3 C19 (D1-A) its appends and rewrites run on the
+//! - the 1.13 path's launch load of `log.adi` into a store in memory, under the lock by design,
+//!   as 1.13's was. Its writes are not: since SPEC-2 v3 C19 (D1-A) its appends and rewrites run on the
 //!   `log.adi` lane ([`on_log_lane`]), and a wait for them is fenced ([`off_engine_lock`]). A
 //!   session with no store at all — the last resort, when not even one in memory can be made —
 //!   loads, appends and saves as 1.13 did, under the lock.
