@@ -2497,11 +2497,9 @@ impl Logbook {
     /// ([`logfile`]), so the file is the file [`save`](Self::save) wrote.
     ///
     /// `still` is asked once the new file is written and synced, the moment before the rename:
-    /// `false` calls the save off, and the file is left as it is ([`Saved::CalledOff`]).
+    /// `false` calls the save off, and the file is left as it is ([`Saved::CalledOff`]). The folder
+    /// must be there: one that is not is a share that is away, and never made here.
     pub fn save_text(path: &Path, body: &str, still: &dyn Fn() -> bool) -> std::io::Result<Saved> {
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
         Self::write_whole(
             path,
             body,

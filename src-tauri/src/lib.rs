@@ -60276,7 +60276,7 @@ fn quit_cleanup(app_handle: &tauri::AppHandle) {
     // a share that is away cannot hold the exit.
     let step = std::time::Instant::now();
     log_copy::at_exit(app_handle.state::<SharedEngine>().inner());
-    log_folder::note_now();
+    log_folder::note_at_quit();
     times.log_copy = step.elapsed();
     // LAST: a clean exit is itself diagnostic — its absence in the file says the process
     // died rather than quit. Bounded wait; a wedged writer can never hold up an exit. The line

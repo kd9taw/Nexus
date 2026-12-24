@@ -940,6 +940,33 @@ pub fn carry_over(engine: &Mutex<Engine>, text: &str) -> Result<usize, String> {
     Ok(added)
 }
 
+/// Contacts that waited on this computer for the log now open, into it
+/// ([`station::plan_waiting`]). Waits until they are on disk. How many it added, and the ones it did
+/// not, for the log has them under another id.
+///
+/// ⚠️ It waits: never call it holding a lock.
+pub fn bring_in(engine: &Mutex<Engine>, text: &str) -> Result<(usize, Vec<RecordId>), String> {
+    let (made, durability) = until_written(|| {
+        bulk_rows(
+            engine,
+            "waited for the log",
+            None,
+            |plan| station::plan_waiting(plan, text),
+            |_, there, appended| (appended.len(), there),
+        )
+    });
+    let made = made?;
+    durability.wait(crate::logstore::DURABLE_WAIT)?;
+    Ok(made)
+}
+
+/// How many of `ids` the open log holds.
+///
+/// ⚠️ It reads the store: never call it holding a lock.
+pub fn holds(engine: &Mutex<Engine>, ids: &[RecordId]) -> Result<usize, String> {
+    Ok(crate::engine::log_plan(engine).rows(ids)?.len())
+}
+
 /// What became of a contact another program logged ([`intake_contact`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IntakeOutcome {

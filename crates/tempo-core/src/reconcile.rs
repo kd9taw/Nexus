@@ -139,6 +139,20 @@ fn exact_key(r: &QsoRecord) -> Key {
     )
 }
 
+/// Whether two rows under two ids look like one contact: the same call, band, mode and second, by
+/// the same operator and station. A row that names none may be by either; two operators who worked
+/// one station in the same second made two contacts.
+pub fn same_by_one_operator(a: &QsoRecord, b: &QsoRecord) -> bool {
+    let agree = |a: &Option<String>, b: &Option<String>| {
+        let name = |s: &Option<String>| s.as_deref().unwrap_or("").trim().to_ascii_uppercase();
+        let (a, b) = (name(a), name(b));
+        a.is_empty() || b.is_empty() || a == b
+    };
+    exact_key(a) == exact_key(b)
+        && agree(&a.operator, &b.operator)
+        && agree(&a.station_callsign, &b.station_callsign)
+}
+
 /// Is `b` the same CONTACT as `a` — the same record, possibly with the sync state
 /// [`apply_match`] merges moved on?
 ///

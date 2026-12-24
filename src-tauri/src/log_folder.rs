@@ -36,7 +36,8 @@
 //! A log kept in `log.adi` alone can lose its folder while Nexus runs: a share is unmounted, or an
 //! older file is put in the log's place. The note is then left as it is
 //! ([`LogFileWriter::whole`]), and what is logged meanwhile waits for the log on this computer
-//! ([`tempo_core::logbook::waiting`]). The next start brings that in ([`bring_in_waiting`]).
+//! ([`tempo_core::logbook::waiting`]). The next start on
+//! that same log brings it in, and no other gets it ([`bring_in_waiting`]).
 //!
 //! ## Nobody there
 //!
@@ -1343,6 +1344,21 @@ pub(crate) fn note_now() {
     };
 }
 
+/// [`note_now`] at the quit, on a thread of its own: a share that hangs holds the exit for a moment
+/// and no more. A note not made in time leaves the log known as not surely noted.
+pub(crate) fn note_at_quit() {
+    let (done, noted) = std::sync::mpsc::channel();
+    let spawned = std::thread::Builder::new()
+        .name("log-folder-quit".into())
+        .spawn(move || {
+            note_now();
+            let _ = done.send(());
+        });
+    if spawned.is_ok() {
+        let _ = noted.recv_timeout(tempo_app::logcopy::AT_EXIT);
+    }
+}
+
 /// Note the log in `folder`, kept by `file` when it is in `log.adi` alone, and say with `noted`
 /// whether that holds its last change. Whether it does. A `log.adi` that is not the whole log is
 /// not noted: the log that lost its contacts is not the one to go by.
@@ -1455,28 +1471,121 @@ pub(crate) fn log_open(engine: &SharedEngine) {
     }
 }
 
-/// Bring the contacts a Nexus that is gone could not put in its `log.adi` into the log now open, each
-/// once, by its id. A file is gone once the log has all of it.
+/// Bring the contacts a Nexus that is gone could not put in its `log.adi` into that log, once it is
+/// the one open: each once, by its id. With another log open they stay as they are, and that is said.
+/// A file of them goes once the log, read back, has every one; one that holds a contact the log has
+/// under another id is kept beside, and not read again.
 fn bring_in_waiting(engine: &Mutex<tempo_app::engine::Engine>, base: &Path) {
+    let mut others = Vec::new();
     for mut kept in tempo_core::logbook::waiting::left(&base.join(WAITING_DIR)) {
         let brought = kept
-            .text()
+            .read()
             .map_err(|e| e.to_string())
-            .and_then(|text| tempo_app::logwrite::carry_over(engine, &text));
-        match brought {
-            Ok(n) => {
-                kept.clear();
-                tempo_core::applog::info(
-                    "logbook",
-                    &format!("{n} contacts that waited for the log's folder: added to the log"),
-                );
-            }
-            Err(e) => tempo_core::applog::warn(
+            .and_then(|(whose, text)| {
+                let whose = whose.unwrap_or_default();
+                let n = tempo_core::logbook::parse_adif(&text).len();
+                match bring_into_its_log(engine, base, &whose, &text)? {
+                    None => {
+                        others.push((whose.folder, n));
+                        Ok(())
+                    }
+                    Some((added, there)) => {
+                        let mut said = format!("{added} contacts that waited for the log's folder: added to the log");
+                        if there == 0 {
+                            kept.clear();
+                        } else {
+                            let at = kept.set_aside().map_err(|e| e.to_string())?;
+                            said += &format!("; {there} the log has already, logged another way: not added again, and kept in {}", at.display());
+                        }
+                        tempo_core::applog::info("logbook", &said);
+                        Ok(())
+                    }
+                }
+            });
+        if let Err(e) = brought {
+            tempo_core::applog::warn(
                 "logbook",
                 &format!("contacts that waited for the log's folder are not in the log yet: {e}"),
-            ),
+            );
         }
     }
+    others.sort();
+    // Once, not at every look.
+    static SAID: Mutex<Vec<(String, usize)>> = Mutex::new(Vec::new());
+    let mut said = SAID.lock().unwrap_or_else(|e| e.into_inner());
+    if *said != others {
+        for (folder, n) in &others {
+            tempo_core::applog::warn(
+                "logbook",
+                &format!(
+                    "{n} contacts wait for the log in {folder}, which is not the one open: kept"
+                ),
+            );
+        }
+        *said = others;
+    }
+}
+
+/// The contacts in `text`, which are for the log `whose`, into the log now open when it is that one:
+/// how many were added, and how many it has under another id, once all are read back in it. None when
+/// another log is open.
+fn bring_into_its_log(
+    engine: &Mutex<tempo_app::engine::Engine>,
+    base: &Path,
+    whose: &tempo_core::logbook::waiting::Whose,
+    text: &str,
+) -> Result<Option<(usize, usize)>, String> {
+    let (folder, in_file) = {
+        let e = crate::engine_lock(engine);
+        let folder = e.log_path().and_then(Path::parent).map(Path::to_path_buf);
+        (folder, e.log_file_writer().is_some())
+    };
+    let folder = folder.ok_or("no log is open")?;
+    let from = Path::new(&whose.folder);
+    let copied = |c: &Carry| same(&c.from, from) && same(&c.to, &folder);
+    if whose.folder.is_empty()
+        || !(same(from, &folder) || Memory::read(base).carries.iter().any(copied))
+        || look(&folder) != Found::Log
+    {
+        return Ok(None);
+    }
+    // The folder may have another log in it since: told by the contacts, in the folder and in what
+    // this session holds, for the two can differ while a share comes and goes.
+    let log = Log::read(&folder, in_file)?;
+    let mut known = 0;
+    for id in &whose.ids {
+        known += usize::from(log.knows(id)?);
+    }
+    if in_file {
+        let ids: Vec<RecordId> = whose.ids.iter().filter_map(|id| id.parse().ok()).collect();
+        known = known.min(tempo_app::logwrite::holds(engine, &ids)?);
+    }
+    if !whose.ids.is_empty() && known * 2 <= whose.ids.len() {
+        return Ok(None);
+    }
+    // One this log had and deleted since does not come back.
+    let mut ids = Vec::new();
+    let mut new = String::new();
+    for row in tempo_core::logbook::parse_adif(text) {
+        let Some(id) = row.id else {
+            return Err("a contact in it has no id".into());
+        };
+        if !log.knows(&id.to_string())? {
+            new += &tempo_core::logbook::adif_record_own_log(&row);
+            ids.push(id);
+        }
+    }
+    if ids.is_empty() {
+        return Ok(Some((0, 0)));
+    }
+    let (added, there) = tempo_app::logwrite::bring_in(engine, &new)?;
+    let log = Log::read(&folder, in_file)?;
+    for id in ids.iter().filter(|id| !there.contains(id)) {
+        if !log.knows(&id.to_string())? {
+            return Err("read back, the log lacks one of them".into());
+        }
+    }
+    Ok(Some((added, there.len())))
 }
 
 /// Now and then: a window still open on the old folder may have logged a contact there, or one that

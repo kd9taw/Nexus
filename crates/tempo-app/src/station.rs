@@ -2496,6 +2496,37 @@ pub(crate) fn plan_append_by_id(
     })
 }
 
+/// Contacts that waited for the log planned: [`plan_append_by_id`], but one the log holds under
+/// another id ([`tempo_core::reconcile::same_by_one_operator`]) reached it another way, and is not
+/// added again. Which those are, and the plan.
+///
+/// ⚠️ It reads the store: never under the Engine lock.
+pub(crate) fn plan_waiting(plan: &LogPlan, text: &str) -> Result<(Vec<RecordId>, Planned), String> {
+    let rows = tempo_core::logbook::parse_adif(text);
+    let (calls, ids) = calls_and_ids(text);
+    let held = plan.rows(&ids)?;
+    plan_on_candidates(plan, calls, &ids, OpClass::Append, |log| {
+        let before = log.records().to_vec();
+        let mut taken = HashSet::new();
+        let mut there = Vec::new();
+        for rec in rows {
+            let Some(id) = rec.id else { continue };
+            if held.contains_key(&id) || !taken.insert(id) {
+                continue;
+            }
+            if before
+                .iter()
+                .any(|r| tempo_core::reconcile::same_by_one_operator(r, &rec))
+            {
+                there.push(id);
+            } else {
+                log.add(rec);
+            }
+        }
+        there
+    })
+}
+
 /// [`plan_import`] with "Import new only" (`Logbook::import_adif_new_only`): the contacts the log
 /// lacks appended, and the ones it holds left exactly as they are.
 ///

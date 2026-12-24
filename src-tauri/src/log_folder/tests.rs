@@ -1416,7 +1416,7 @@ fn the_launch_and_the_quit_keep_the_note_in_step() {
     order(
         quit,
         "persist_journals(app_handle)",
-        "log_folder::note_now()",
+        "log_folder::note_at_quit()",
     );
 }
 
@@ -1995,4 +1995,152 @@ fn a_second_window_is_not_asked_while_the_first_logs() {
         done.store(true, Ordering::SeqCst);
         assert_eq!(looks.join().unwrap(), 0);
     });
+}
+
+// --- Whose contacts wait ------------------------------------------------------------------------
+
+/// What is kept in the waiting folder, whatever its files are called.
+fn waiting_text() -> String {
+    let files = std::fs::read_dir(base().join(WAITING_DIR));
+    files.map_or(String::new(), |d| {
+        d.flatten()
+            .map(|f| std::fs::read_to_string(f.path()).unwrap_or_default())
+            .collect()
+    })
+}
+
+/// The station's log on a share that is away, with `calls` logged since, and Nexus cut off.
+fn cut_off_while_away(name: &str, calls: &[&str]) -> (PathBuf, PathBuf) {
+    let (at, away, s) = on_a_share(name);
+    drops(&at, &away);
+    for call in calls {
+        assert!(!logged(&s, call), "premise: not in the file");
+        assert!(soon(|| waiting_text().contains(call)), "premise: kept");
+    }
+    drop(s);
+    (at, away)
+}
+
+fn times_in(at: &Path, call: &str) -> usize {
+    in_the_file(at).iter().filter(|c| *c == call).count()
+}
+
+/// ⛔ What waits for the station's log goes into no other: neither a club's log chosen meanwhile nor
+/// a new one begun in the same folder. It is there until its own log is open again, and each log
+/// gets its own.
+#[test]
+fn what_waits_goes_only_into_its_own_log() {
+    let (at, away) = cut_off_while_away("station", &["K9ONE"]);
+    let club = folder("club");
+    station_in(&club);
+    let club = club.canonicalize().unwrap();
+    let s = Session::in_a_file(&club);
+    bring_in_waiting(&s.e, &base());
+    assert_eq!(in_the_file(&club), ["W1AW"], "the club's log");
+    // And one for the club's.
+    let club_away = folder("club-away");
+    drops(&club, &club_away);
+    assert!(!logged(&s, "K8CLB"));
+    assert!(soon(|| waiting_text().contains("K8CLB")));
+    drop(s);
+    returns(&club, &club_away);
+
+    // A new log in the folder the station's share was in.
+    std::fs::write(at.join(LOG_FILE_NAME), adif("K7NEW", "020202")).unwrap();
+    let s = Session::in_a_file(&at);
+    bring_in_waiting(&s.e, &base());
+    drop(s);
+    assert_eq!(in_the_file(&at), ["K7NEW"], "a new log in the same place");
+    let text = waiting_text();
+    assert!(text.contains("K9ONE") && text.contains("K8CLB"), "{text}");
+
+    std::fs::remove_dir_all(&at).unwrap();
+    std::fs::rename(&away, &at).unwrap();
+    for (folder, own, other) in [(&at, "K9ONE", "K8CLB"), (&club, "K8CLB", "K9ONE")] {
+        let s = Session::in_a_file(folder);
+        bring_in_waiting(&s.e, &base());
+        drop(s);
+        assert_eq!((times_in(folder, own), times_in(folder, other)), (1, 0));
+    }
+    assert_eq!(waiting_text(), "", "all of it is in its log");
+}
+
+/// ⛔ A contact that waited and reached the log another way, under another id, is not added again,
+/// and what was kept of it is not thrown away. Two operators' contacts of one station in the same
+/// second are two.
+#[test]
+fn what_waits_is_not_added_to_a_log_that_has_the_contact() {
+    let (at, away) = cut_off_while_away("twice", &["K9ONE", "K9TWO"]);
+    returns(&at, &away);
+    let s = Session::in_a_file(&at);
+    assert!(logged(&s, "K9ONE"), "from the online log, say");
+    bring_in_waiting(&s.e, &base());
+    bring_in_waiting(&s.e, &base());
+    assert_eq!((times_in(&at, "K9ONE"), times_in(&at, "K9TWO")), (1, 1));
+    assert!(waiting_text().contains("K9ONE"), "kept");
+    drop(s);
+
+    let (at, away, s) = on_a_share("two-operators");
+    drops(&at, &away);
+    let by = |op: &str| adif("K9ONE", "050505").replace("<EOR>", &format!("<OPERATOR:5>{op}<EOR>"));
+    let log = |s: &Session, op: &str| tempo_app::logwrite::import_adif(&s.e, &by(op)).0;
+    assert_eq!(log(&s, "K1AAA").unwrap().0, 1);
+    assert!(soon(|| waiting_text().contains("K1AAA")));
+    drop(s);
+    returns(&at, &away);
+    let s = Session::in_a_file(&at);
+    assert_eq!(log(&s, "K1BBB").unwrap().0, 1);
+    bring_in_waiting(&s.e, &base());
+    assert_eq!(times_in(&at, "K9ONE"), 2, "two operators");
+}
+
+/// ⛔ A full or read-only share refuses an edit, two contacts follow, and Nexus is cut off: both are
+/// on this computer, and in the log after the next start.
+#[cfg(unix)]
+#[test]
+fn contacts_after_a_refused_edit_survive_a_cut() {
+    use std::os::unix::fs::PermissionsExt;
+    let (at, _, s) = on_a_share("full");
+    let mode = |m| std::fs::set_permissions(&at, std::fs::Permissions::from_mode(m)).unwrap();
+    mode(0o500);
+    let gone = file_ids(&at.join(LOG_FILE_NAME)).unwrap()[0];
+    let ops = [LogOp::Delete(gone)];
+    let (_, d) = tempo_app::logwrite::change_row(
+        &s.e,
+        gone,
+        "test",
+        |_, row| Ok(tempo_app::station::ops_on(row, &ops)),
+        |_, _| (),
+    );
+    assert!(
+        d.wait(std::time::Duration::from_secs(5)).is_err(),
+        "premise"
+    );
+    assert!(!logged(&s, "K9ONE"));
+    std::thread::sleep(std::time::Duration::from_secs(2));
+    assert!(!logged(&s, "K9TWO"));
+    let both = soon(|| {
+        ["K9ONE", "K9TWO"]
+            .iter()
+            .all(|c| waiting_text().contains(c))
+    });
+    let left = waiting_text();
+    mode(0o700);
+    assert!(both, "{left}");
+}
+
+/// ⛔ The operator copied the log to another folder while a contact waited for the old one: the copy
+/// is the station's log now, and gets it.
+#[test]
+fn what_waits_goes_into_the_copy_the_station_uses_now() {
+    let (at, away) = cut_off_while_away("copied-from", &["K9ONE"]);
+    returns(&at, &away);
+    let to = folder("copied-to");
+    put(&at, &to);
+    let to = to.canonicalize().unwrap();
+    note_choice(&base(), &to, Some(&at), 1_000_000);
+    let s = Session::in_a_file(&to);
+    bring_in_waiting(&s.e, &base());
+    assert_eq!(times_in(&to, "K9ONE"), 1);
+    assert_eq!(waiting_text(), "");
 }
