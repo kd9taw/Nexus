@@ -497,10 +497,13 @@ describe('THE MAP’S PANEL fills its widget frame, over a least height that yie
     expect(of('section-map', 'min-width')).toBe('0')
   })
 
-  it('its least height is the frame’s, and the screens that lay their own map out keep the widget’s', () => {
+  it('its least height is the frame’s, and grows with Text size as its bars do', () => {
     expect(WIDGET_CATALOG.get('conditionsMap')?.minHeightKnob).toBe('--board-map-floor')
-    expect(of('board-frame', '--board-map-floor')).toBe('var(--free-board-map-floor, min(22em, calc(0.375 * var(--vh-eff))))')
-    for (const screen of ['conditions-screen', 'section-board']) expect(of(screen, '--free-board-map-floor'), screen).toBe('0px')
+    expect(of('board-frame', '--board-map-floor')).toBe('min(22em, calc(0.375 * var(--text-scale) * var(--vh-eff)))')
+  })
+
+  it('in the head it is 0: a map beside the radio line never pushes Stop TX down', () => {
+    expect(of('board-head', '--board-map-floor')).toBe('0px')
   })
 
   it('the fill guard bites: a map as tall as its own bars is seen (control)', () => {

@@ -413,7 +413,7 @@ export function ConditionsScreen(props: Props) {
   }))
 
   return (
-    <div className="conditions-screen" data-map-full={full ? '' : undefined} data-own-board={own ? '' : undefined}>
+    <div className="conditions-screen" data-map-full={full ? '' : undefined}>
       {!full && editing && (
         // While a board of the operator's own is edited here, the bar is the edit bar (no transmit strip stands under
         // a free board, so nothing has to keep its place).

@@ -18202,6 +18202,19 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
    =========================================================================== */
 .right-rail {
   gap: 0;
+  /* Tempo's Band Activity: a feed over the link's figures. It SCROLLS when its head, one row and the figures cannot
+     all fit, never one over the other (see .cockpit-rxfreq): in a short panel the figures lay over the feed's head
+     and Erase could not be clicked. */
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+/* The feed never under its head and the list's own least height (.od-scroll): the list's rows are left out of its
+   height, so the feed asks for no more than that and grows into whatever is free. */
+.right-rail > .operate-decodes {
+  flex: 1 0 auto;
+}
+.right-rail > .operate-decodes > .od-scroll {
+  contain: size;
 }
 .waterfall-wrap {
   flex: 1;

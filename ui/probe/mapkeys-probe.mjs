@@ -15,14 +15,19 @@
 //            1440p, and APRS's Layers starts folded on a map under 900 px wide; a panel opened is open after a reload;
 //   BOARDS   added to the stock board of every screen that offers it, and to a free board in its own window, the map fills
 //            its panel less its bars at the floor, full HD and 3440×1440, with at least MIN_MAP px of it, and Stop TX, the
-//            transmit strip and the dock stand where they stand without it; on FT also in a panel made taller, on Flat,
-//            Globe, Beam and 3-D, a station answering the pointer where it is drawn.
+//            transmit strip and the dock stand where they stand without it; at Text size Large and Larger too, where no
+//            control of another panel may be out of the pointer's reach that is in it without the map; on FT also in a
+//            panel made taller, on Flat, Globe, Beam and 3-D, a station answering the pointer where it is drawn;
+//   HEAD     moved above the transmit strip, beside the radio line and the waterfall, on every screen with a board, down
+//            to 1366×768 at 175 %, the map's least height moves nothing: Stop TX, the strip and the dock stand where
+//            they stand with a map that asks for none, at the stock divider and with the divider at its least; on FT the
+//            divider is also dragged with the mouse, in edit mode.
 // CONTROLS: a strip pulled up over the map must be caught by KEYS, a hover 60 px off a station must miss it, and a map
-// left at its bars' height in its panel must be caught by BOARDS.
+// left at its bars' height in its panel must be caught by BOARDS, a least height put back in the head by HEAD.
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { startApp, sleep, UI } from './realapp.mjs'
-import { FHD, FLOOR, QHD, UWQHD } from './sizes.mjs'
+import { BELOW_FLOOR, FHD, FLOOR, QHD, UWQHD } from './sizes.mjs'
 
 const MAX_STRIP = 35
 /** The least room between two band marks of the MUF scale, px. */
@@ -302,7 +307,13 @@ try {
       const add = (b, home) => { const r = be.addWidget(b, 'conditionsMap', { catalog, home, factory: fb.factoryPlaces(home) }); if (!r.ok) throw new Error(home + ': ' + r.reason); return r.board }
       for (const f of fr.FRAME_IDS.filter((f) => sc.widgetAllowed(catalog.get('conditionsMap'), f))) {
         const plain = f === 'free' ? { v: 1, id: 'plain', name: 'Plain', frame: f, layouts: { md: { cols: 1, cells: [{ x: 0, y: 0, w: 1, h: 1, items: [{ key: 'spots', widget: 'spots' }] }] } } } : { ...fb.factoryBoards(f)[0], id: 'plain', name: 'Plain' }
-        homes[f] = { boards: [{ ...add(plain, f), id: 'withmap', name: 'With map' }, plain] }
+        const withmap = { ...add(plain, f), id: 'withmap', name: 'With map' }
+        homes[f] = { boards: [withmap, plain] }
+        if (f === 'free') continue
+        const ctx = { catalog, home: f, factory: fb.factoryPlaces(f) }
+        const all = (b, edit) => ['sm', 'md', 'lg', 'xl'].reduce((x, t) => { const r = edit(x, t); if (!r.ok) throw new Error(f + ' ' + t + ': ' + r.reason); return r.board }, b)
+        const inhead = { ...all(withmap, (b, t) => be.moveWidget(b, 'conditionsMap', { to: 'edge', side: 'right' }, ctx, t, 'head')), id: 'inhead', name: 'In the head' }
+        homes[f].boards.push(inhead, { ...all(inhead, (b, t) => be.setHeadFill(b, t, 5, ctx)), id: 'inheadlow', name: 'In a low head' })
       }
       return { v: 2, homes }
     })()`)
@@ -323,6 +334,17 @@ try {
     // The 3-D globe's keys lie over its foot (styles.css .globe3d-keys): they take no room from it.
     const bars = [...s.querySelectorAll('.connect-map-bar, .map-toolbar, .map-keys:not(.globe3d-keys)')].map(h)
     return { chrome, w: Math.round(draw.getBoundingClientRect().width), panel: h(s.closest('.board-widget')), bars, map: h(draw), kind: s.querySelector('.map-view')?.dataset.projection ?? '3d' }
+  })()`
+  /** Every control of the board's other panels that no scrolling brings under the pointer. */
+  const LOST = (frame) => `(() => {
+    const f = document.querySelector('main.board-frame[data-frame="${frame}"]'), out = []
+    for (const e of f.querySelectorAll('.board-widget:not([data-widget="conditionsMap"]) :is(button, select, input, textarea, a[href])')) {
+      if (!e.getClientRects().length || getComputedStyle(e).visibility === 'hidden') continue
+      const reached = ['center', 'start', 'end', 'nearest'].some((block) => { e.scrollIntoView({ block, inline: 'nearest' }); const r = e.getBoundingClientRect(), t = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return t && (e.contains(t) || (t.tagName === 'LABEL' && t.contains(e))) })
+      if (!reached) out.push(e.closest('.board-widget').dataset.widget + ': ' + (e.getAttribute('aria-label') || e.textContent.trim() || e.title || e.className).slice(0, 40))
+    }
+    for (const e of [f, ...f.querySelectorAll('*')]) if (e.scrollTop) e.scrollTop = 0
+    return out
   })()`
   const judgePanel = (tag, k) => {
     if (!k?.panel) return [`${tag}: the map panel never drew`]
@@ -353,6 +375,19 @@ try {
       if (!was?.stop || JSON.stringify(was) !== JSON.stringify(k?.chrome)) red(`${tag}: the transmit controls stand elsewhere with the map on the board: ${JSON.stringify(k?.chrome)}, without it ${JSON.stringify(was)}`)
       if (!k?.chrome.clear) red(`${tag}: Stop TX is covered`)
     }
+    for (const text of bare ? ['normal', 'large', 'larger'] : []) for (const size of [FLOOR, FHD]) {
+      for (const q of [p, bare]) { await q.resize(size); await q.evaluate(`document.documentElement.setAttribute('data-text-size', '${text}'); 1`) }
+      const k = await app.settle(p, PANEL(frame)), was = await app.settle(bare, PANEL(frame)), tag = `board ${frame} ${size.name} text ${text}`
+      await shot(p, `board-${frame}-${size.w}-${text}`)
+      if (text !== 'normal') {
+        sayPanel(tag, k)
+        for (const x of judgePanel(tag, k)) red(x)
+        if (!was?.chrome.stop || JSON.stringify(was.chrome) !== JSON.stringify(k?.chrome)) red(`${tag}: the transmit controls stand elsewhere with the map on the board: ${JSON.stringify(k?.chrome)}, without it ${JSON.stringify(was?.chrome)}`)
+      }
+      const before = await bare.evaluate(LOST(frame)), lost = (await p.evaluate(LOST(frame))).filter((x) => !before.includes(x))
+      if (lost.length) red(`${tag}: out of reach with the map on the board: ${lost.join(', ')}`)
+    }
+    for (const q of [p, bare]) await q?.evaluate(`document.documentElement.setAttribute('data-text-size', 'normal'); 1`)
     await bare?.close()
     if (frame === 'ft') {
       // The panel made taller, by the edit a drag of its edge makes; then every map, the stations under the pointer.
@@ -386,6 +421,59 @@ try {
       else say(`CONTROL — ${caught[0]} (caught)`)
     }
     await p.close()
+  })
+  // HEAD. The same page twice at each size: as it is, and with the map asking for no least height and no fill.
+  const ASKS = (css) => `(() => { document.getElementById('probe-asks')?.remove(); const s = document.createElement('style'); s.id = 'probe-asks'; s.textContent = ${JSON.stringify(css)}; document.head.appendChild(s); return 1 })()`
+  const NONE = '.board-head.board-head { --board-map-floor: 0px } .board-map.board-map { flex: 0 1 auto }'
+  const judgeHead = async (p, frame, tag, css = '') => {
+    await p.evaluate(ASKS(css))
+    const k = await app.settle(p, PANEL(frame))
+    await p.evaluate(ASKS(NONE))
+    const was = await app.settle(p, PANEL(frame))
+    await p.evaluate(ASKS(''))
+    if (!k?.panel || !was?.chrome.stop) return [`${tag}: the map or Stop TX never drew`]
+    say(`${tag}: Stop TX at ${k.chrome.stop}, map ${k.w}×${k.map}`)
+    return [
+      ...(JSON.stringify(k.chrome) !== JSON.stringify(was.chrome) ? [`${tag}: the map's least height moves the transmit controls: ${JSON.stringify(k.chrome)}, without it ${JSON.stringify(was.chrome)}`] : []),
+      ...(k.chrome.clear ? [] : [`${tag}: Stop TX is covered`]),
+    ]
+  }
+  for (const frame of Object.keys(boards.homes).filter((f) => f !== 'free')) await part(`board head ${frame}`, async () => {
+    for (const id of ['inhead', 'inheadlow']) {
+      const p = await open(ROUTES[frame] ?? frame, FHD, onBoard(id))
+      await until(p, `the map in the ${frame} head`, `${PANEL(frame)}?.panel && document.querySelector('main.board-frame[data-frame="${frame}"] .board-head .board-map')`)
+      for (const size of [FHD, UWQHD, FLOOR, BELOW_FLOOR]) {
+        await p.resize(size)
+        for (const x of await judgeHead(p, frame, `board ${id} ${frame} ${size.name}`)) red(x)
+        if (id === 'inhead') await shot(p, `${id}-${frame}-${size.w}`)
+      }
+      if (frame === 'ft' && id === 'inhead') {
+        await p.resize(FHD)
+        const caught = await judgeHead(p, frame, 'planted', '.board-head.board-head { --board-map-floor: 22em }')
+        if (!caught.length) red("CONTROL FAILED — the map's least height put back in the head was not caught")
+        else say(`CONTROL — ${caught[0]} (caught)`)
+        // The divider under the head, by the mouse, in edit mode (Boards ▸ Edit this board…).
+        const at = (sel, text = '') => p.evaluate(`(() => { const e = [...document.querySelectorAll('${sel}')].find((e) => e.getClientRects().length && e.textContent.includes('${text}')); if (!e) return null; const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()`)
+        const SEAM = 'main.board-frame[data-frame="ft"] > .board-head-seam[role="separator"]'
+        await click(p, await at('.board-menu-btn'))
+        await until(p, 'the Boards menu', `[...document.querySelectorAll('[role="menuitem"]')].some((e) => e.textContent.includes('Edit this board'))`)
+        await click(p, await at('[role="menuitem"]', 'Edit this board'))
+        await until(p, 'the divider in edit mode', `document.querySelector('${SEAM}')`)
+        for (const by of [-60, 120]) {
+          await app.settle(p, PANEL(frame))
+          const [x, y] = await at(SEAM)
+          await mouse(p, 'mouseMoved', [x, y])
+          await mouse(p, 'mousePressed', [x, y], true)
+          for (let i = 1; i <= 6; i++) await mouse(p, 'mouseMoved', [x, y + (by * i) / 6], true)
+          await mouse(p, 'mouseReleased', [x, y + by])
+          await sleep(400)
+          const now = await at(SEAM)
+          if (Math.abs(now[1] - y) < 20) red(`board head ft: the divider dragged by ${by} px went ${Math.round(now[1] - y)}`)
+          for (const w of await judgeHead(p, frame, `board head ft, the divider dragged by ${by} px`)) red(w)
+        }
+      }
+      await p.close()
+    }
   })
   if (boards.homes.ft) await part('board 3-D', async () => {
     const p = await open('operate', FHD, onBoard('withmap'), null, `${RECORD};${GPU}`)
