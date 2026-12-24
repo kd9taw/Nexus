@@ -423,8 +423,10 @@ impl RadioLoop {
 
     fn show_receiver(&mut self, engine: &Arc<Mutex<Engine>>) {
         if self.receiver.shown != self.receiver.last {
-            self.receiver.shown = self.receiver.last;
-            engine_lock(engine).observe_rig_receiver(self.receiver.last);
+            if let Some(mut eng) = self.engine_for_answer(engine) {
+                self.receiver.shown = self.receiver.last;
+                eng.observe_rig_receiver(self.receiver.last);
+            }
         }
     }
 
@@ -483,7 +485,10 @@ impl RadioLoop {
         self.receiver.slow = true;
         self.read_turns.owe_now(HeavyRead::Vfo);
         self.vfo_select_unread = Some(false);
-        let mut eng = engine_lock(engine);
+        // Another radio is in use since: the retune waiting now is that one's.
+        let Some(mut eng) = self.engine_for_answer(engine) else {
+            return;
+        };
         let waiting = self.retune_waiting(&eng);
         let hz = eng.settings().dial_hz();
         self.receiver.strays = Some(Strays::new(
@@ -557,7 +562,11 @@ impl RadioLoop {
             .read_dial(rig, engine, None)
             .ok()
             .filter(|&hz| !self.fake_it_transient(hz) && !self.read_outside_coverage(hz, engine));
-        let mut eng = engine_lock(engine);
+        let Some(mut eng) = self.engine_for_answer(engine) else {
+            // Another radio is in use since: this one's next dial read is the select's.
+            self.vfo_select_unread = Some(false);
+            return;
+        };
         self.receiver.shown = self.receiver.last;
         eng.observe_rig_receiver(self.receiver.last);
         // Asked here, behind the read: a pick can come in while it is under way.
@@ -684,7 +693,9 @@ impl RadioLoop {
         let wait = (!self.receiver.slow).then_some(ANSWER_WITHIN_MS);
         let on_b = match rig.read_vfo_within(wait) {
             Some(VfoAnswer::Vfo(on_b)) => {
-                engine_lock(engine).observe_rig_vfo(on_b);
+                if let Some(mut eng) = self.engine_for_answer(engine) {
+                    eng.observe_rig_vfo(on_b);
+                }
                 return false;
             }
             Some(VfoAnswer::Receiver(on)) if self.receiver.last == Some(on) => {
