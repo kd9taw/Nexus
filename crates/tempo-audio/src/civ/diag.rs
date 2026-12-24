@@ -345,24 +345,35 @@ pub(crate) mod stuck {
     use std::io::Write;
     use std::os::unix::fs::OpenOptionsExt;
     use std::path::PathBuf;
-    use std::sync::{Mutex, MutexGuard, PoisonError};
 
-    /// There is one log in a process, so the tests that open it take turns.
-    static TURN: Mutex<()> = Mutex::new(());
-
-    pub(crate) fn turn() -> MutexGuard<'static, ()> {
-        TURN.lock().unwrap_or_else(PoisonError::into_inner)
+    /// Whether this is the process in which `test` runs alone. There is one log in a process, and
+    /// every CI-V engine of the tests beside this one writes to it, so a test that opens it runs
+    /// again by itself: `false` once that run passed.
+    pub(crate) fn alone(test: &str) -> bool {
+        const ALONE: &str = "NEXUS_TEST_ALONE";
+        if std::env::var_os(ALONE).is_some() {
+            return true;
+        }
+        let run = tempo_core::process::command(std::env::current_exe().unwrap())
+            .args([test, "--exact", "--nocapture"])
+            .env(ALONE, "1")
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&run.stdout) + String::from_utf8_lossy(&run.stderr);
+        assert!(
+            run.status.success() && said.contains("1 passed"),
+            "{test}, alone:\n{said}"
+        );
+        false
     }
 
     pub(crate) struct Stuck {
         pipe: std::fs::File,
         path: PathBuf,
-        _turn: MutexGuard<'static, ()>,
     }
 
     /// Turn the log on, on such a file.
     pub(crate) fn start(label: &str) -> Stuck {
-        let turn = turn();
         let path =
             std::env::temp_dir().join(format!("nexus-civ-stuck-{label}-{}", std::process::id()));
         let _ = std::fs::remove_file(&path);
@@ -379,11 +390,7 @@ pub(crate) mod stuck {
         for size in [4096, 1] {
             while pipe.write(&vec![b'.'; size]).is_ok() {}
         }
-        Stuck {
-            pipe,
-            path,
-            _turn: turn,
-        }
+        Stuck { pipe, path }
     }
 
     impl Stuck {
@@ -442,8 +449,6 @@ mod tests {
 
     #[test]
     fn disabled_by_default_is_a_noop() {
-        #[cfg(target_os = "linux")]
-        let _turn = stuck::turn();
         assert!(!is_enabled());
         log(Dir::Tx, &[0xFE, 0xFE, 0xA2, 0xE0, 0x03, 0xFD]); // must not panic
     }
@@ -457,19 +462,20 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn the_file_holds_every_line_in_order_once_it_is_off() {
-        let _turn = stuck::turn();
+        if !stuck::alone("civ::diag::tests::the_file_holds_every_line_in_order_once_it_is_off") {
+            return;
+        }
         let path = a_file("order");
         start(&path).unwrap();
         assert_eq!(status(), Some(path.display().to_string()));
         for n in 0..500 {
             note(&format!("mark {n}"));
         }
-        // An address no other test of this process uses: theirs may note something here meanwhile.
         log(
             Dir::Tx,
-            &Frame::command(0x7B, 0x1C, &[0x00, 0x00]).to_bytes(),
+            &Frame::command(0xA2, 0x1C, &[0x00, 0x00]).to_bytes(),
         );
-        log(Dir::Rx, &[0xFE, 0xFE, 0xE0, 0x7B, 0xFB, 0xFD]);
+        log(Dir::Rx, &[0xFE, 0xFE, 0xE0, 0xA2, 0xFB, 0xFD]);
         stop();
         note("mark after the end");
         assert_eq!(status(), None);
@@ -484,13 +490,12 @@ mod tests {
         let ours: Vec<&str> = lines[4..]
             .iter()
             .map(|l| l.split_once(" ms  ").expect("stamped").1)
-            .filter(|l| l.contains("; mark ") || l.contains(" 7B "))
             .collect();
         let mut want: Vec<String> = (0..500)
             .map(|n| format!("NOTE                                 ; mark {n}"))
             .collect();
-        want.push("TX\u{2192}rig    8B  FE FE 7B E0 1C 00 00 FD  ; PTT OFF (RX)".into());
-        want.push("RX\u{2190}rig    6B  FE FE E0 7B FB FD  ; ACK".into());
+        want.push("TX\u{2192}rig    8B  FE FE A2 E0 1C 00 00 FD  ; PTT OFF (RX)".into());
+        want.push("RX\u{2190}rig    6B  FE FE E0 A2 FB FD  ; ACK".into());
         assert_eq!(ours, want);
     }
 
@@ -499,6 +504,10 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn a_file_that_does_not_answer_costs_only_lines_it_counts() {
+        if !stuck::alone("civ::diag::tests::a_file_that_does_not_answer_costs_only_lines_it_counts")
+        {
+            return;
+        }
         let stuck = stuck::start("full");
         let long = "x".repeat(1 << 20);
         for n in 0..8 {
@@ -518,7 +527,7 @@ mod tests {
         let after = text.rsplit("long ").next().unwrap();
         let gap = after.split_once(" lines are missing here").expect(after);
         let lost: usize = gap.0.rsplit("; ").next().unwrap().parse().unwrap();
-        assert!(lost >= 8 - there, "{lost} of 8, {there} there");
+        assert_eq!(lost, 8 - there);
     }
 
     /// Turning the log off waits for a file that does not answer for a while and no longer; a new
@@ -526,6 +535,9 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn turning_it_off_waits_for_a_stuck_file_only_so_long() {
+        if !stuck::alone("civ::diag::tests::turning_it_off_waits_for_a_stuck_file_only_so_long") {
+            return;
+        }
         let stuck = stuck::start("off");
         note("one that waits");
         let asked = Instant::now();

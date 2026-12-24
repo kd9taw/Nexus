@@ -1999,13 +1999,17 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn a_log_that_does_not_answer_holds_up_no_unkey() {
+        use super::super::diag::stuck;
+        if !stuck::alone("civ::engine::tests::a_log_that_does_not_answer_holds_up_no_unkey") {
+            return;
+        }
         let (radio, _push) = FakeRadio::new(0xA2);
         let regs = radio.regs();
         regs.lock().unwrap().ack_ptt = true;
         let eng = CivEngine::start(Box::new(radio), 0xA2, None);
         let h = eng.handle();
         h.transact(set_ptt(0xA2, true), Expect::Ack).expect("keyed");
-        let log = super::super::diag::stuck::start("engine");
+        let log = stuck::start("engine");
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
             let _ = tx.send(h.transact(set_ptt(0xA2, false), Expect::Ack).is_ok());

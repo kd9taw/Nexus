@@ -181,9 +181,15 @@ fn a_recordings_folder_that_does_not_answer_holds_up_no_stop() {
 #[cfg(target_os = "linux")]
 #[test]
 fn a_ci_v_log_that_does_not_answer_holds_up_no_stop() {
+    use crate::civ::diag::stuck;
+    const ME: &str =
+        "service::tests::recording_disk::a_ci_v_log_that_does_not_answer_holds_up_no_stop";
+    if !stuck::alone(ME) {
+        return;
+    }
     let s = Station::new();
     s.key();
-    let log = crate::civ::diag::stuck::start("loop");
+    let log = stuck::start("loop");
     // What the loop itself notes on every tick here, standing for any note it makes.
     s.notes.store(true, SeqCst);
     std::thread::sleep(Duration::from_millis(200));
