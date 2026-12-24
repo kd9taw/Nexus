@@ -1994,6 +1994,36 @@ mod tests {
         );
     }
 
+    /// ⛔ THE UNKEY GOES OUT WHILE THE BUS LOG'S FILE DOES NOT ANSWER. Every frame is logged before it
+    /// is sent, and the log used to be written by this very thread.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_log_that_does_not_answer_holds_up_no_unkey() {
+        let (radio, _push) = FakeRadio::new(0xA2);
+        let regs = radio.regs();
+        regs.lock().unwrap().ack_ptt = true;
+        let eng = CivEngine::start(Box::new(radio), 0xA2, None);
+        let h = eng.handle();
+        h.transact(set_ptt(0xA2, true), Expect::Ack).expect("keyed");
+        let log = super::super::diag::stuck::start("engine");
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(h.transact(set_ptt(0xA2, false), Expect::Ack).is_ok());
+        });
+        let mut sent = false;
+        for _ in 0..200 {
+            std::thread::sleep(Duration::from_millis(5));
+            sent = regs.lock().unwrap().log.contains(&(0x1C, vec![0, 0]));
+            if sent {
+                break;
+            }
+        }
+        let written = log.answer();
+        assert!(sent, "the PTT-off frame waited for the log");
+        assert_eq!(rx.recv_timeout(Duration::from_secs(5)), Ok(true));
+        assert!(written.contains("PTT OFF (RX)"), "and it is in the log");
+    }
+
     /// An engine on a [`tests_support::LateBus`] with `deadline`, on a `shared` bus or not: the
     /// dial write's answer is `dial`, the unkey's `unkey`, anything else (the scope-off a bus that
     /// is not shared sends at start) an `FB` at once.

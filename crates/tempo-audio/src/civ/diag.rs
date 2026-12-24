@@ -8,28 +8,63 @@
 //! bus instead of guessing.
 //!
 //! It is **off by default and never persisted**: [`start`] opens the file and arms the tap,
-//! [`stop`] flushes and disarms it. When disarmed the hot path is a single relaxed atomic
-//! load, so leaving the two hooks compiled into the engine costs nothing in normal use.
+//! [`stop`] disarms it and writes what is left. When disarmed the hot path is a single relaxed
+//! atomic load, so leaving the two hooks compiled into the engine costs nothing in normal use.
+//!
+//! ⛔ **Nothing that records waits for the file.** [`log`] runs on the thread that sends the radio
+//! its frames, just before each one, and [`note`] on the radio loop: the two that unkey. They hand
+//! the line over in memory and a thread of the log's own writes it, in order, stamped when it was
+//! recorded. A file that does not answer costs lines once [`MOST_WAITING`] is full, and the log
+//! says how many and where.
 
 use std::fmt::Write as _;
 use std::fs::File;
-use std::io::{BufWriter, Write};
-use std::path::Path;
+use std::io::Write;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Mutex;
-use std::time::Instant;
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
 
 use super::frame::{Frame, END, PREAMBLE};
 
 /// Armed flag — a cheap relaxed load gates the hot path when logging is off.
 static ENABLED: AtomicBool = AtomicBool::new(false);
-/// The open sink, present only while logging is armed.
-static SINK: Mutex<Option<Sink>> = Mutex::new(None);
+/// The log being recorded to, present only while logging is armed. Held for a moment, never over
+/// the file.
+static LOG: Mutex<Option<Arc<Log>>> = Mutex::new(None);
+/// Taken by [`start`] and [`stop`] for as long as they last, and by nothing that records: the last
+/// log, whose thread may still wait for its file.
+static LAST: Mutex<Option<Arc<Log>>> = Mutex::new(None);
 
-struct Sink {
-    w: BufWriter<File>,
+/// The most text that waits for the file: minutes of a busy bus.
+const MOST_WAITING: usize = 4 << 20;
+
+/// How long [`stop`] waits for the last lines to be written.
+const STOP_WITHIN: Duration = Duration::from_secs(5);
+
+struct Log {
     start: Instant,
-    path: String,
+    path: PathBuf,
+    waiting: Mutex<Waiting>,
+    /// Something to write, or the end.
+    work: Condvar,
+    /// Something was written, or the thread ended.
+    written: Condvar,
+}
+
+#[derive(Default)]
+struct Waiting {
+    text: String,
+    /// Lines there was no room for, all of them after `text`.
+    lost: u64,
+    /// The thread is writing what it took.
+    busy: bool,
+    closing: bool,
+    over: bool,
+}
+
+fn locked<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// Which way a chunk of bytes crossed the wire.
@@ -49,26 +84,39 @@ pub fn is_enabled() -> bool {
 
 /// Open `path` for logging and arm the tap, replacing any current log. The file is
 /// truncated — one capture per session is the intended workflow.
+///
+/// Waits for the file, so it is for a thread that may.
 pub fn start(path: &Path) -> std::io::Result<()> {
-    let file = File::create(path)?;
-    let mut w = BufWriter::new(file);
-    writeln!(
-        w,
+    let mut last = locked(&LAST);
+    end(&mut last);
+    if last.is_some() {
+        // Its thread would write into the new file.
+        return Err(std::io::Error::other(
+            "the last log's file does not answer, and its last lines still wait for it",
+        ));
+    }
+    let mut file = File::create(path)?;
+    file.write_all(
         "# Nexus CI-V bus diagnostic log\n\
          # columns: +<ms since start>  <direction>  <bytes>B  <hex>  ; <decoded>\n\
          # TX\u{2192}rig = a command Nexus sent; RX\u{2190}rig = bytes from the radio.\n\
-         # Reproduce the issue, then turn logging off and send this file."
+         # Reproduce the issue, then turn logging off and send this file.\n"
+            .as_bytes(),
     )?;
-    w.flush()?;
-    if let Ok(mut g) = SINK.lock() {
-        *g = Some(Sink {
-            w,
-            start: Instant::now(),
-            path: path.display().to_string(),
-        });
-    }
-    // Arm only after the sink is in place: a reader that sees the flag then locks the sink
-    // is guaranteed to find it present.
+    let log = Arc::new(Log {
+        start: Instant::now(),
+        path: path.to_path_buf(),
+        waiting: Mutex::default(),
+        work: Condvar::new(),
+        written: Condvar::new(),
+    });
+    let writer = Arc::clone(&log);
+    std::thread::Builder::new()
+        .name("nexus-civ-log".into())
+        .spawn(move || write_lines(&writer, file))?;
+    *locked(&LOG) = Some(log);
+    // Arm only after the log is in place: a reader that sees the flag then locks it is guaranteed
+    // to find it present.
     ENABLED.store(true, Ordering::Relaxed);
     Ok(())
 }
@@ -80,18 +128,111 @@ pub fn status() -> Option<String> {
     if !is_enabled() {
         return None;
     }
-    SINK.lock()
-        .ok()
-        .and_then(|g| g.as_ref().map(|s| s.path.clone()))
+    locked(&LOG).as_ref().map(|l| l.path.display().to_string())
 }
 
-/// Disarm the tap, then flush and close the log.
+/// Disarm the tap, then write what is left and close the log: for at most [`STOP_WITHIN`], after
+/// which its thread goes on by itself.
 pub fn stop() {
+    end(&mut locked(&LAST));
+}
+
+/// Take the running log out, and leave in `last` a log whose thread is not done in time.
+fn end(last: &mut Option<Arc<Log>>) {
     ENABLED.store(false, Ordering::Relaxed);
-    if let Ok(mut g) = SINK.lock() {
-        if let Some(mut s) = g.take() {
-            let _ = s.w.flush();
+    if let Some(log) = locked(&LOG).take() {
+        locked(&log.waiting).closing = true;
+        log.work.notify_one();
+        *last = Some(log);
+    }
+    if last
+        .as_ref()
+        .is_some_and(|log| log.wait(STOP_WITHIN, |w| w.over))
+    {
+        *last = None;
+    }
+}
+
+/// Wait until what was recorded so far is written, at most `within`: `false` if it is not. For an
+/// exit, after the radio is let go: its last lines are the ones that matter.
+pub fn settle(within: Duration) -> bool {
+    let log = locked(&LOG).clone();
+    log.is_none_or(|log| log.wait(within, |w| w.over || (!w.busy && w.text.is_empty())))
+}
+
+impl Log {
+    fn wait(&self, within: Duration, done: impl Fn(&Waiting) -> bool) -> bool {
+        let until = Instant::now() + within;
+        let mut w = locked(&self.waiting);
+        while !done(&w) {
+            let left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return false;
+            }
+            let woken = self.written.wait_timeout(w, left);
+            w = woken.unwrap_or_else(PoisonError::into_inner).0;
         }
+        true
+    }
+
+    fn note_line(&self, msg: &str) -> String {
+        let ms = self.start.elapsed().as_millis();
+        format!("+{ms:>7} ms  NOTE                                 ; {msg}\n")
+    }
+}
+
+/// Hand over the line `make` gives, stamped and queued as one step so the file's times only rise.
+fn record(make: impl FnOnce(&Log) -> String) {
+    let Some(log) = locked(&LOG).clone() else {
+        return;
+    };
+    let mut w = locked(&log.waiting);
+    if w.closing {
+        return;
+    }
+    let line = make(&log);
+    // Once a line is lost, so is every later one until the thread takes the text: the gap is one.
+    if w.lost > 0 || w.text.len() + line.len() > MOST_WAITING {
+        w.lost += 1;
+    } else {
+        w.text.push_str(&line);
+    }
+    log.work.notify_one();
+}
+
+/// The log's thread: every line at once as it comes, because a fault we're chasing may hang or crash
+/// immediately after, and the last lines written are the ones that matter.
+fn write_lines(log: &Log, mut file: File) {
+    /// Marks the thread ended however it ends, so nobody waits for it in vain.
+    struct Over<'a>(&'a Log);
+    impl Drop for Over<'_> {
+        fn drop(&mut self) {
+            locked(&self.0.waiting).over = true;
+            self.0.written.notify_all();
+        }
+    }
+    let _over = Over(log);
+    loop {
+        let mut w = locked(&log.waiting);
+        while w.text.is_empty() {
+            if w.closing {
+                return;
+            }
+            w = log.work.wait(w).unwrap_or_else(PoisonError::into_inner);
+        }
+        let mut text = std::mem::take(&mut w.text);
+        if w.lost > 0 {
+            text.push_str(&log.note_line(&format!(
+                "{} lines are missing here: the file did not take them in time",
+                w.lost
+            )));
+            w.lost = 0;
+        }
+        w.busy = true;
+        drop(w);
+        let _ = file.write_all(text.as_bytes());
+        locked(&log.waiting).busy = false;
+        log.written.notify_all();
     }
 }
 
@@ -102,14 +243,7 @@ pub fn note(msg: &str) {
     if !is_enabled() {
         return;
     }
-    let Ok(mut g) = SINK.lock() else { return };
-    let Some(s) = g.as_mut() else { return };
-    let ms = s.start.elapsed().as_millis();
-    let _ = writeln!(
-        s.w,
-        "+{ms:>7} ms  NOTE                                 ; {msg}"
-    );
-    let _ = s.w.flush();
+    record(|log| log.note_line(msg));
 }
 
 /// Record one direction's bytes. A no-op (one relaxed load) when disarmed.
@@ -117,23 +251,15 @@ pub fn log(dir: Dir, bytes: &[u8]) {
     if !is_enabled() || bytes.is_empty() {
         return;
     }
-    let Ok(mut g) = SINK.lock() else { return };
-    let Some(s) = g.as_mut() else { return };
-    let ms = s.start.elapsed().as_millis();
     let arrow = match dir {
         Dir::Tx => "TX\u{2192}rig",
         Dir::Rx => "RX\u{2190}rig",
     };
-    // Flush every line: a fault we're chasing may hang or crash immediately after, and the
-    // last lines written are the ones that matter.
-    let _ = writeln!(
-        s.w,
-        "+{ms:>7} ms  {arrow}  {:>3}B  {}  ; {}",
-        bytes.len(),
-        to_hex(bytes),
-        describe(bytes)
-    );
-    let _ = s.w.flush();
+    record(|log| {
+        let ms = log.start.elapsed().as_millis();
+        let (n, hex, what) = (bytes.len(), to_hex(bytes), describe(bytes));
+        format!("+{ms:>7} ms  {arrow}  {n:>3}B  {hex}  ; {what}\n")
+    });
 }
 
 fn to_hex(bytes: &[u8]) -> String {
@@ -212,6 +338,74 @@ fn describe_frame(f: &Frame) -> String {
     }
 }
 
+/// A log on a file that takes nothing more, for the tests: a pipe nobody reads, full.
+#[cfg(all(test, target_os = "linux"))]
+pub(crate) mod stuck {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    use std::path::PathBuf;
+    use std::sync::{Mutex, MutexGuard, PoisonError};
+
+    /// There is one log in a process, so the tests that open it take turns.
+    static TURN: Mutex<()> = Mutex::new(());
+
+    pub(crate) fn turn() -> MutexGuard<'static, ()> {
+        TURN.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub(crate) struct Stuck {
+        pipe: std::fs::File,
+        path: PathBuf,
+        _turn: MutexGuard<'static, ()>,
+    }
+
+    /// Turn the log on, on such a file.
+    pub(crate) fn start(label: &str) -> Stuck {
+        let turn = turn();
+        let path =
+            std::env::temp_dir().join(format!("nexus-civ-stuck-{label}-{}", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let made = tempo_core::process::command("mkfifo").arg(&path).status();
+        assert!(made.expect("mkfifo runs").success(), "premise: a pipe");
+        let mut pipe = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .custom_flags(libc::O_NONBLOCK)
+            .open(&path)
+            .unwrap();
+        super::start(&path).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(50)); // its first lines are in
+        for size in [4096, 1] {
+            while pipe.write(&vec![b'.'; size]).is_ok() {}
+        }
+        Stuck {
+            pipe,
+            path,
+            _turn: turn,
+        }
+    }
+
+    impl Stuck {
+        /// The file takes everything again: turn the log off, and what was written to it.
+        pub(crate) fn answer(mut self) -> String {
+            let off = std::thread::spawn(super::stop);
+            let mut all = Vec::new();
+            loop {
+                let over = off.is_finished();
+                let mut some = [0; 4096];
+                match std::io::Read::read(&mut self.pipe, &mut some) {
+                    Ok(n) => all.extend_from_slice(&some[..n]),
+                    Err(_) if over => break,
+                    Err(_) => std::thread::sleep(std::time::Duration::from_millis(2)),
+                }
+            }
+            off.join().unwrap();
+            let _ = std::fs::remove_file(&self.path);
+            String::from_utf8_lossy(&all).replace('.', "")
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -247,7 +441,102 @@ mod tests {
 
     #[test]
     fn disabled_by_default_is_a_noop() {
+        #[cfg(target_os = "linux")]
+        let _turn = stuck::turn();
         assert!(!is_enabled());
         log(Dir::Tx, &[0xFE, 0xFE, 0xA2, 0xE0, 0x03, 0xFD]); // must not panic
+    }
+
+    fn a_file(label: &str) -> PathBuf {
+        std::env::temp_dir().join(format!("nexus-civ-log-{label}-{}.log", std::process::id()))
+    }
+
+    /// The file is what it always was: its head, then each line in the order it was recorded, with
+    /// its bytes and what they mean. Turned off, all of it is there.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_file_holds_every_line_in_order_once_it_is_off() {
+        let _turn = stuck::turn();
+        let path = a_file("order");
+        start(&path).unwrap();
+        assert_eq!(status(), Some(path.display().to_string()));
+        for n in 0..500 {
+            note(&format!("mark {n}"));
+        }
+        // An address no other test of this process uses: theirs may note something here meanwhile.
+        log(
+            Dir::Tx,
+            &Frame::command(0x7B, 0x1C, &[0x00, 0x00]).to_bytes(),
+        );
+        log(Dir::Rx, &[0xFE, 0xFE, 0xE0, 0x7B, 0xFB, 0xFD]);
+        stop();
+        note("mark after the end");
+        assert_eq!(status(), None);
+        let text = std::fs::read_to_string(&path).unwrap();
+        let _ = std::fs::remove_file(&path);
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(lines[0], "# Nexus CI-V bus diagnostic log");
+        assert_eq!(
+            lines[3],
+            "# Reproduce the issue, then turn logging off and send this file."
+        );
+        let ours: Vec<&str> = lines[4..]
+            .iter()
+            .map(|l| l.split_once(" ms  ").expect("stamped").1)
+            .filter(|l| l.contains("; mark ") || l.contains(" 7B "))
+            .collect();
+        let mut want: Vec<String> = (0..500)
+            .map(|n| format!("NOTE                                 ; mark {n}"))
+            .collect();
+        want.push("TX\u{2192}rig    8B  FE FE 7B E0 1C 00 00 FD  ; PTT OFF (RX)".into());
+        want.push("RX\u{2190}rig    6B  FE FE E0 7B FB FD  ; ACK".into());
+        assert_eq!(ours, want);
+    }
+
+    /// While the file does not answer, what is recorded waits, up to a bound; the file then says how
+    /// many lines it is short of, in their place.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_file_that_does_not_answer_costs_only_lines_it_counts() {
+        let stuck = stuck::start("full");
+        let long = "x".repeat(1 << 20);
+        for n in 0..8 {
+            note(&format!("long {n} {long}"));
+        }
+        assert!(!settle(Duration::from_millis(50)), "premise: it is stuck");
+        let waiting = {
+            let log = locked(&LOG).clone().unwrap();
+            let w = locked(&log.waiting);
+            w.text.len()
+        };
+        assert!(waiting <= MOST_WAITING, "{waiting}");
+        let text = stuck.answer();
+        let there = (0..8).filter(|n| text.contains(&format!("long {n} ")));
+        let there = there.count();
+        assert!((3..8).contains(&there), "{there}");
+        let after = text.rsplit("long ").next().unwrap();
+        let gap = after.split_once(" lines are missing here").expect(after);
+        let lost: usize = gap.0.rsplit("; ").next().unwrap().parse().unwrap();
+        assert!(lost >= 8 - there, "{lost} of 8, {there} there");
+    }
+
+    /// Turning the log off waits for a file that does not answer for a while and no longer; a new
+    /// log is refused until the last one's lines are written, so no two write one file.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn turning_it_off_waits_for_a_stuck_file_only_so_long() {
+        let stuck = stuck::start("off");
+        note("one that waits");
+        let asked = Instant::now();
+        stop();
+        assert!(asked.elapsed() < STOP_WITHIN + Duration::from_secs(3));
+        assert_eq!(status(), None);
+        let next = a_file("next");
+        start(&next).expect_err("the last one's thread still writes");
+        assert!(!next.exists(), "and the new file is not touched");
+        assert!(stuck.answer().contains("one that waits"));
+        start(&next).expect("it is done now");
+        stop();
+        let _ = std::fs::remove_file(&next);
     }
 }
