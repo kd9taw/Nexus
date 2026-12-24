@@ -40,6 +40,10 @@ mod clock_repair_hold_tests;
 /// A message of several overs part-way through, which a clock repair must not pause.
 #[cfg(test)]
 mod clock_repair_message_tests;
+/// The club journal on a disk that does not answer or takes nothing: no Stop waits for it, no
+/// contact is lost, and no laptop is told one is in that is not.
+#[cfg(test)]
+mod club_journal_tests;
 /// The host's club log as its own screen lists it: the host's alone, newest first, and the Club
 /// ADIF's contacts by value.
 #[cfg(test)]
@@ -20172,6 +20176,7 @@ impl Engine {
         let status = (!self.settings.fd_host_enable)
             .then(|| m.status(now))
             .flatten();
+        let disk = self.fd_club_journal().map(|j| j.disk());
         let hosting = self
             .settings
             .fd_host_enable
@@ -20205,6 +20210,11 @@ impl Engine {
                     .as_ref()
                     .map(|f| f.detail().to_string())
                     .unwrap_or_default(),
+                saved_again: disk == Some(crate::club_journal::DiskSays::Again),
+                unsaved: match disk {
+                    Some(crate::club_journal::DiskSays::Refuses(why)) => Some(why),
+                    _ => None,
+                },
             });
         Some(crate::dto::ClubLinkDto {
             role: if hosting.is_some() {
@@ -20772,9 +20782,9 @@ impl Engine {
         self.fd_club.as_ref()
     }
 
-    /// The host's club journal, taken under the lock and synced after it is released
-    /// ([`crate::fdevent::ClubJournal::sync`]) — `None` when this laptop hosts nothing.
-    pub fn fd_club_journal(&self) -> Option<crate::fdevent::ClubJournal> {
+    /// The host's club journal, taken under the lock and waited on after it is released
+    /// ([`crate::club_journal::ClubJournal::sync`]) — `None` when this laptop hosts nothing.
+    pub fn fd_club_journal(&self) -> Option<crate::club_journal::ClubJournal> {
         self.fd_club.as_ref().and_then(|c| c.journal())
     }
 
@@ -44751,14 +44761,22 @@ fn fd_club_import_with(
     let plan = engine_lock(engine).fd_club_import_plan(text, posid)?;
     let mut read = read(plan, text);
     loop {
-        // Each hold's rows reach the host's disk once the lock is let go, as the club link's
-        // do ([`crate::fdevent::ClubJournal::sync`]).
+        // Each hold's rows are waited for on the host's disk once the lock is let go, as the club
+        // link's are ([`crate::club_journal::ClubJournal::sync`]).
         let (done, journal) = {
             let mut e = engine_lock(engine);
             (e.fd_club_import_merge(&mut read), e.fd_club_journal())
         };
         if let Some(j) = journal {
-            j.sync();
+            // Every contact merged so far is in the club, and its journal keeps at it: an answer
+            // that counted them as saved would be the false part.
+            j.sync().map_err(|why| {
+                format!(
+                    "This computer could not save the imported contacts to its disk just now \
+                     ({why}). The ones read so far are in the club's log, and Nexus keeps trying to \
+                     save them. Import the file again once the disk works: nothing is counted twice."
+                )
+            })?;
         }
         if done? {
             return Ok(read.dto);
@@ -69349,11 +69367,11 @@ mod tests {
 
     /// ⭐ **An imported laptop's contacts reach the host's disk as a link's do**: the club journal
     /// is synced after the merge, with the Engine lock let go
-    /// ([`crate::fdevent::ClubJournal::sync`]), so a power cut on the host after the import's
+    /// ([`crate::club_journal::ClubJournal::sync`]), so a power cut on the host after the import's
     /// answer cannot cost them. Seen through the journal's test seam, by its own path.
     #[test]
     fn a_laptops_file_import_syncs_the_club_journal() {
-        use crate::fdevent::club_journal_seam::count;
+        use crate::club_journal::seam::count;
         let dir = import_dir("synced");
         let (_laptop, file) = party_laptop(&dir, "bbbb0002", &["K9AAA", "K9BBB"]);
         let host = std::sync::Mutex::new(party_host(&dir));
@@ -69365,6 +69383,28 @@ mod tests {
             count(&journal) > before,
             "the import synced the club journal"
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// ⛔ An import the host's disk did not take says so, instead of a count that reads as saved; the
+    /// contacts go to the file by themselves once it does.
+    #[test]
+    fn an_import_the_disk_refused_says_so() {
+        use crate::club_journal::seam::{set, Disk};
+        let dir = import_dir("refused");
+        let (_laptop, file) = party_laptop(&dir, "bbbb0002", &["K9AAA", "K9BBB"]);
+        let host = std::sync::Mutex::new(party_host(&dir));
+        let journal = dir.join("ilqp.ndjson");
+        set(&journal, Disk::Refuses);
+        let told = super::fd_club_import_in(&host, &file, "bbbb0002");
+        set(&journal, Disk::Works);
+        assert!(told.is_err(), "said to be in: {told:?}");
+        let again = super::fd_club_import_in(&host, &file, "bbbb0002").unwrap();
+        assert_eq!((again.added, again.already_in), (0, 2), "{again:?}");
+        let text = std::fs::read_to_string(&journal).unwrap();
+        for call in ["K9AAA", "K9BBB"] {
+            assert_eq!(text.matches(call).count(), 1, "{call} once: {text}");
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -70351,6 +70391,8 @@ mod tests {
         }
         check("the first laptop again", join(&mut e, v, &mine), &Ok(0));
         e.fd_host_stop();
+        let limit = std::time::Duration::from_secs(20);
+        crate::club_journal::settle(Some(&dir.join("ilqp.ndjson")), limit).unwrap();
         e.fd_host_start(dir.join("ilqp.ndjson")).unwrap();
         check(
             "another laptop, after a restart",
@@ -70552,6 +70594,7 @@ mod tests {
                 && calls(&e) == ["K1ABC"],
         );
         e.fd_host_stop();
+        crate::club_journal::settle(Some(&journal), std::time::Duration::from_secs(20)).unwrap();
         e.fd_host_start(journal.clone()).unwrap();
         check(
             "after a restart its contacts are in once",
@@ -70723,6 +70766,7 @@ mod tests {
             join_as(&mut e, "aaaa0001", &other).map(|a| a.acked) == Ok(0),
         );
 
+        crate::club_journal::settle(Some(&journal), std::time::Duration::from_secs(20)).unwrap();
         let kept = std::fs::read_to_string(&journal).unwrap();
         check(
             "the journal pins the host's own position by its key's hash",
