@@ -611,3 +611,361 @@ subroutine ft1_bm_prep(cd, npts, snr_est, rv, bm_out, is_data, data_idx)
 
   return
 end subroutine ft1_bm_prep
+
+
+subroutine ft1_fading_sync(cd, npts, kmax, df, i0, nk)
+!
+! Frame start and frequency for ft1_fading_decode: the kmax best (start, frequency) pairs.
+!
+! WHY NOT sync1d_ft1. It adds the three groups' magnitudes, so on a fading path a strong stretch
+! of data that happens to look like the Costas pattern beats the true start when a fade takes one
+! of the groups: the sync then lands whole symbols off, however strong the signal. Here each group
+! is judged by the share rho of ITS OWN energy that the pattern explains, scored -log(1 - rho)
+! (the likelihood ratio for an unknown amplitude and phase per group), so a faded group that fits
+! counts as much as a strong one.
+!
+! Input:
+!   cd(0:npts-1)  complex baseband, 224 Hz, 8 samples per symbol
+!   kmax          pairs wanted
+! Output:
+!   df(kmax)      frequency offset, Hz (+-12 Hz searched in 0.5 Hz steps, then interpolated)
+!   i0(kmax)      frame start, 0-indexed sample
+!   nk            pairs found, best first
+!
+  use cpm_trellis_mod
+  use matched_filter_bank_mod
+  implicit none
+  integer, intent(in)  :: npts, kmax
+  complex, intent(in)  :: cd(0:npts-1)
+  real, intent(out)    :: df(kmax)
+  integer, intent(out) :: i0(kmax), nk
+
+  integer, parameter :: NF = 24            ! Frequency steps each way
+  integer, parameter :: NT = 205           ! Latest start, as in the coarse sync
+  integer, parameter :: NG = 32            ! Samples in one sync group
+  real, parameter :: DF_STEP = 0.5
+  real, parameter :: RHO_SOFT = 0.03       ! Keeps the score finite for a perfect fit
+  real, parameter :: UNUSED = -1.0         ! Below every score (the lowest is just under zero)
+  real, parameter :: TWOPI = 6.2831853
+  complex :: ref(NG,16), cr(0:npts-1), z
+  real    :: score(0:NT,-NF:NF), energy, best, total, th, d
+  integer :: icos(4), igroup(3), loc(2)
+  integer :: s, st, i, j, k, ig, i1, n, it, jf, nstate
+
+  icos = (/0,2,3,1/)
+  igroup = (/0, 47*8, 95*8/)
+
+! The group's waveform from each correlative state (theta is an unknown phase like any other).
+  do s = 1, 16
+     st = s
+     do i = 1, 4
+        do k = 1, 8
+           ref((i-1)*8+k, s) = 0.5*conjg(mf_bank(k, st, icos(i)))   ! Unit energy over the group
+        enddo
+        st = next_state(st, icos(i))
+     enddo
+  enddo
+
+  do jf = -NF, NF
+     do i = 0, npts-1
+        th = TWOPI*DF_STEP*jf*i/224.0
+        cr(i) = cd(i)*cmplx(cos(th), -sin(th))
+     enddo
+     do it = 0, NT
+        total = 0.0
+        do ig = 1, 3
+           i1 = it + igroup(ig)
+           n = min(NG, npts-i1)
+           if(n .lt. 8) cycle              ! A late frame loses its last group
+           energy = 1.0e-9
+           do i = i1, i1+n-1
+              energy = energy + real(cr(i))**2 + aimag(cr(i))**2
+           enddo
+           nstate = 16
+           if(ig .eq. 1) nstate = 1        ! The frame starts in state 1
+           best = 0.0
+           do s = 1, nstate
+              z = sum(cr(i1:i1+n-1)*ref(1:n, s))
+              best = max(best, real(z)**2 + aimag(z)**2)
+           enddo
+           best = best/energy*NG/n
+           total = total - log(max(1.0 + RHO_SOFT - best, RHO_SOFT))*n/NG
+        enddo
+        score(it, jf) = total
+     enddo
+  enddo
+
+  nk = 0
+  do k = 1, kmax
+     loc = maxloc(score)
+     it = loc(1) - 1
+     jf = loc(2) - NF - 1
+     if(score(it, jf) .le. UNUSED) exit
+     d = 0.0
+     if(abs(jf) .lt. NF) then
+        if(min(score(it, jf-1), score(it, jf+1)) .gt. UNUSED) then
+           d = score(it, jf-1) - 2.0*score(it, jf) + score(it, jf+1)
+           if(d .lt. 0.0) then
+              d = 0.5*(score(it, jf-1) - score(it, jf+1))/d
+           else
+              d = 0.0
+           endif
+        endif
+     endif
+     nk = k
+     i0(k) = it
+     df(k) = (jf + d)*DF_STEP
+     ! The next pair is another place, not this peak's shoulder.
+     j = max(-NF, jf-4)
+     score(max(0,it-4):min(NT,it+4), j:min(NF,jf+4)) = UNUSED
+  enddo
+  return
+end subroutine ft1_fading_sync
+
+
+subroutine ft1_fading_decode(cd, npts, i0, snr_est, message91, nharderror)
+!
+! Turbo decoder for a fading path: the carrier phase is followed symbol by symbol.
+!
+! turbo_decode_ft1 takes one carrier phase from the first sync group and holds it for the whole
+! 3.5 s over. A fading path turns the phase during the over, and from there on every symbol is
+! read against the wrong reference, which no amount of signal cures.
+!
+! METHOD: the discretized-phase BCJR. The channel phase is a random walk over NPH levels, detected
+! jointly with the symbols on an expanded trellis (A. Barbieri and G. Colavolpe, "Simplified
+! Soft-Output Detection of CPM Signals over Coherent and Phase Noise Channels", IEEE Trans.
+! Wireless Commun., vol. 6, no. 7, 2007, section IV; they give 8p levels as enough, p = 4 phase
+! states for h = 1/2, hence 32). The trellis phase theta and the channel phase only ever appear as
+! a sum, so the state is (16 correlative states) x (total phase): 512, not 64 x 32. The recursions
+! run on probabilities, normalized each symbol; no logarithms inside the loop.
+!
+! The amplitude is taken from the power around each symbol, so a stretch lost in a fade carries
+! little weight. There is no OSD here: it gains nothing measurable on this road and it is the
+! step that turns noise into messages.
+!
+! Input:
+!   cd(0:npts-1)  complex baseband at the found frequency, unit mean power, 224 Hz
+!   i0            frame start, 0-indexed sample
+!   snr_est       SNR estimate (dB, 2500 Hz BW)
+! Output:
+!   message91(91) decoded message and CRC bits
+!   nharderror    hard errors, -1 if there is no decode
+!
+  use cpm_trellis_mod
+  use matched_filter_bank_mod
+  implicit none
+  integer, intent(in)    :: npts, i0
+  complex, intent(in)    :: cd(0:npts-1)
+  real, intent(in)       :: snr_est
+  integer*1, intent(out) :: message91(91)
+  integer, intent(out)   :: nharderror
+
+  integer, parameter :: NSYM = 99, NBITS = 174, NC = 16
+  integer, parameter :: NPH = 32           ! Phase levels, 11.25 degrees apart
+  integer, parameter :: NQ = NPH/4         ! Levels in the pi/2 a symbol step turns
+  integer, parameter :: NITER = 8          ! Turbo iterations
+  integer, parameter :: NAVG = 4           ! Power average: this many symbols each side
+  real, parameter :: WALK_DEG = 10.0       ! Phase walk per symbol, standard deviation
+  real, parameter :: SELF_NOISE = 0.03     ! Phase steps, timing and echoes, share of the signal
+  real, parameter :: TWOPI = 6.2831853
+
+  real, allocatable :: gam(:,:,:,:)        ! Branch likelihoods (phase, corr. state, symbol, n)
+  real, allocatable :: alpha(:,:,:)        ! Forward state probabilities
+  real    :: beta(0:NPH-1,NC), beta_new(0:NPH-1,NC), t(0:NPH-1)
+  real    :: cosp(0:NPH-1), sinp(0:NPH-1)
+  real    :: apriori(NBITS), ext(NBITS), ext_cb(NBITS), ldpc(NBITS), zn(NBITS)
+  real    :: prior(0:3), pu(0:3)
+  real    :: noise, power, amp2, gain, zmax, x, w0, w1, w2, damp
+  complex :: z(NC,0:3)
+  integer :: sync_sym(NSYM), icos(4)
+  integer :: n, c, u, k, p, s1, s2, c_next, m, m1, m2, idx, ib, it, nbp
+  integer :: nhd, iter_bp, ncheck
+  integer*1 :: apmask(NBITS), cw(NBITS)
+
+  message91 = 0
+  nharderror = -1
+  apmask = 0
+
+  icos = (/0,2,3,1/)
+  sync_sym = -1
+  sync_sym(1:4) = icos
+  sync_sym(48:51) = icos
+  sync_sym(96:99) = icos
+
+  do p = 0, NPH-1
+     cosp(p) = cos(TWOPI*p/NPH)
+     sinp(p) = sin(TWOPI*p/NPH)
+  enddo
+
+  allocate(gam(0:NPH-1,NC,0:3,NSYM), alpha(0:NPH-1,NC,0:NSYM))
+
+! ================================================================
+! Branch likelihoods. Total power is 1, so the noise share follows from the SNR.
+! ================================================================
+  noise = 1.0/(1.0 + 10.0**(snr_est/10.0)*2500.0/180.0)
+  do n = 1, NSYM
+     m1 = max(1, n-NAVG)
+     m2 = min(NSYM, n+NAVG)
+     power = 0.0
+     do idx = max(0, i0+(m1-1)*8), min(npts-1, i0+m2*8-1)
+        power = power + real(cd(idx))**2 + aimag(cd(idx))**2
+     enddo
+     power = power/(8*(m2-m1+1))
+     amp2 = max(power-noise, 0.05*(1.0-noise))
+     gain = 2.0*sqrt(8.0*amp2)/(noise + SELF_NOISE*amp2)
+
+     zmax = 0.0
+     do u = 0, 3
+        do c = 1, NC
+           z(c,u) = cmplx(0.0, 0.0)
+           do k = 1, 8
+              idx = i0 + (n-1)*8 + k - 1
+              if(idx .ge. 0 .and. idx .lt. npts) &
+                   z(c,u) = z(c,u) + cd(idx)*conjg(mf_bank(k,c,u))
+           enddo
+           zmax = max(zmax, abs(z(c,u)))
+        enddo
+     enddo
+     do u = 0, 3
+        do c = 1, NC
+           if(sync_sym(n) .ge. 0 .and. sync_sym(n) .ne. u) then
+              gam(:,c,u,n) = 0.0
+           else
+              gam(:,c,u,n) = exp(gain*(real(z(c,u))*cosp + aimag(z(c,u))*sinp - zmax))
+           endif
+        enddo
+     enddo
+  enddo
+
+! Phase walk from one symbol to the next: a Gaussian over the two nearest levels each way.
+  x = 360.0/NPH/WALK_DEG
+  w1 = exp(-0.5*x*x)
+  w2 = exp(-2.0*x*x)
+  w0 = 1.0/(1.0 + 2.0*w1 + 2.0*w2)
+  w1 = w1*w0
+  w2 = w2*w0
+
+! ================================================================
+! Turbo loop
+! ================================================================
+  apriori = 0.0
+  do it = 1, NITER
+
+! Forward. The correlative state is known at the start, the phase is not.
+     alpha(:,:,0) = 0.0
+     alpha(:,1,0) = 1.0/NPH
+     do n = 1, NSYM
+        call symbol_prior(n)
+        alpha(:,:,n) = 0.0
+        do u = 0, 3
+           if(sync_sym(n) .ge. 0 .and. sync_sym(n) .ne. u) cycle
+           do s1 = 0, 3
+              c_next = u*4 + s1 + 1
+              do s2 = 0, 3
+                 c = s1*4 + s2 + 1
+                 t = alpha(:,c,n-1)*gam(:,c,u,n)*prior(u)
+                 ! The oldest symbol leaves the pulse and adds its s2 quarter turns.
+                 m = s2*NQ
+                 alpha(m:NPH-1,c_next,n) = alpha(m:NPH-1,c_next,n) + t(0:NPH-1-m)
+                 if(m .gt. 0) alpha(0:m-1,c_next,n) = alpha(0:m-1,c_next,n) + t(NPH-m:NPH-1)
+              enddo
+           enddo
+        enddo
+        do c = 1, NC
+           call walk(alpha(:,c,n))
+        enddo
+        alpha(:,:,n) = alpha(:,:,n)/max(sum(alpha(:,:,n)), 1.0e-35)
+     enddo
+
+! Backward, with the extrinsic LLRs. The end state is unknown.
+     beta = 1.0
+     do n = NSYM, 1, -1
+        call symbol_prior(n)
+        do c = 1, NC
+           call walk(beta(:,c))
+        enddo
+        beta_new = 0.0
+        pu = 0.0
+        do u = 0, 3
+           if(sync_sym(n) .ge. 0 .and. sync_sym(n) .ne. u) cycle
+           do s1 = 0, 3
+              c_next = u*4 + s1 + 1
+              do s2 = 0, 3
+                 c = s1*4 + s2 + 1
+                 m = s2*NQ
+                 t(0:NPH-1-m) = beta(m:NPH-1,c_next)
+                 if(m .gt. 0) t(NPH-m:NPH-1) = beta(0:m-1,c_next)
+                 t = t*gam(:,c,u,n)
+                 pu(u) = pu(u) + sum(alpha(:,c,n-1)*t)
+                 beta_new(:,c) = beta_new(:,c) + t*prior(u)
+              enddo
+           enddo
+        enddo
+        if(sync_sym(n) .lt. 0) then
+           ! Gray map: first bit set for symbols 2 and 3, second for 1 and 2.
+           ib = first_bit(n)
+           pu = pu*prior + 1.0e-30
+           ext(ib)   = log((pu(2)+pu(3))/(pu(0)+pu(1))) - apriori(ib)
+           ext(ib+1) = log((pu(1)+pu(2))/(pu(0)+pu(3))) - apriori(ib+1)
+        endif
+        beta = beta_new/max(sum(beta_new), 1.0e-35)
+     enddo
+     ext = max(-30.0, min(30.0, ext))
+
+! LDPC, on the schedule of turbo_decode_ft1.
+     call ft1_interleave_real(ext, ext_cb, -1)
+     nbp = 30
+     if(it .le. 5) nbp = 20
+     if(it .le. 2) nbp = 10
+     call bpdecode174_91_beliefs(ext_cb, apmask, nbp, zn, nhd, iter_bp, ncheck)
+     if(ncheck .eq. 0 .and. nhd .ge. 0) then
+        cw = 0
+        where(zn .gt. 0.0) cw = 1
+        ! No belief either way reads as all zeros, which passes parity and CRC. Not a message.
+        if(any(cw .ne. 0)) then
+           message91 = cw(1:91)
+           nharderror = nhd
+        endif
+        return
+     endif
+     if(it .ge. 5 .and. ncheck .gt. 40) return
+
+     ldpc = max(-30.0, min(30.0, zn - ext_cb))
+     damp = 0.7
+     if(it .le. 5) damp = 0.5
+     if(it .le. 2) damp = 0.3
+     call ft1_interleave_real(ldpc, apriori, 1)
+     apriori = damp*apriori
+  enddo
+  return
+
+contains
+
+  integer function first_bit(nn)
+  ! Index of the first of the two coded bits that data symbol position nn carries.
+    integer, intent(in) :: nn
+    first_bit = 2*(nn-5) + 1
+    if(nn .gt. 51) first_bit = 2*(nn-9) + 1
+  end function first_bit
+
+  subroutine symbol_prior(nn)
+    integer, intent(in) :: nn
+    real :: l1, l2
+    prior = 1.0
+    if(sync_sym(nn) .ge. 0) return
+    l1 = apriori(first_bit(nn))
+    l2 = apriori(first_bit(nn)+1)
+    prior = (/0.0, l2, l1+l2, l1/)
+    prior = exp(prior - maxval(prior))
+  end subroutine symbol_prior
+
+  subroutine walk(v)
+    real, intent(inout) :: v(0:NPH-1)
+    real :: e(-2:NPH+1)
+    e(0:NPH-1) = v
+    e(-2:-1) = v(NPH-2:NPH-1)
+    e(NPH:NPH+1) = v(0:1)
+    v = w0*v + w1*(e(-1:NPH-2) + e(1:NPH)) + w2*(e(-2:NPH-3) + e(2:NPH+1))
+  end subroutine walk
+
+end subroutine ft1_fading_decode
