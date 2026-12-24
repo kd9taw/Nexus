@@ -1,4 +1,4 @@
-//! The band figures' worker against a local stand-in server on 127.0.0.1, with the real HTTP
+//! The band figures' worker against a local stand-in server ([`HERE`]), with the real HTTP
 //! client, and the commands through Tauri's own IPC. The rules themselves are tested in
 //! `tempo_app::osn_figures`.
 
@@ -11,6 +11,10 @@ use std::sync::Arc;
 use std::time::Instant;
 use tempo_app::osn_figures::{Gate, Phase, WANTED_S};
 use tempo_app::settings::{OsnSettings, Settings};
+
+/// Where the stand-ins listen, for the reason `osn`'s have an address of their own
+/// (`crate::osn::tests::HERE`): every connection that arrives is Nexus's, and counts.
+const HERE: std::net::Ipv4Addr = std::net::Ipv4Addr::new(127, 77, 0, 3);
 
 /// The `asOf` of the hand-written replies.
 const T: u64 = 1_797_300_000;
@@ -38,7 +42,7 @@ fn http(status: u16, headers: &str, body: &[u8]) -> Vec<u8> {
 /// A stand-in that answers each request with the next of `replies`, and refuses the connection
 /// after the last.
 fn server(replies: Vec<Vec<u8>>) -> (String, Arc<Mutex<Vec<Seen>>>) {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let listener = TcpListener::bind((HERE, 0)).unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     let seen = Arc::new(Mutex::new(Vec::new()));
     let log = seen.clone();
@@ -468,7 +472,7 @@ fn a_redirect_is_not_followed() {
 fn a_request_ends_in_its_limit_however_slowly_the_server_sends() {
     let limit = Duration::from_millis(1500);
     let asked = |head: String, body: Vec<u8>, slow_head: bool| {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = TcpListener::bind((HERE, 0)).unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         std::thread::spawn(move || {
             let (mut stream, _) = listener.accept().unwrap();
@@ -593,7 +597,7 @@ fn a_reply_marked_to_be_kept_is_asked_for_again_on_time() {
 /// never wait for a request. It ends when the server hangs up.
 #[test]
 fn a_hanging_server_holds_neither_the_engine_nor_the_figures() {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let listener = TcpListener::bind((HERE, 0)).unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     let engine = engine(|s| s.osn.notices = true);
     let figures = Arc::new(Mutex::new(Figures::default()));

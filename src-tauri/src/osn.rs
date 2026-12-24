@@ -498,7 +498,7 @@ fn log_changes(osn: &Mutex<Osn>) {
 
 #[cfg(test)]
 mod tests {
-    //! Against a local stand-in server on 127.0.0.1, with the real HTTP client: one that answers,
+    //! Against a local stand-in server ([`HERE`]), with the real HTTP client: one that answers,
     //! one that is not there, and one that accepts and never answers.
     use super::*;
     use std::io::{BufRead, BufReader, Read, Write};
@@ -506,6 +506,13 @@ mod tests {
     use std::sync::{Arc, Mutex};
     use std::time::Instant;
     use tempo_app::osn::Switches;
+
+    /// Where the stand-ins listen: a loopback address of their own, not 127.0.0.1. Other tests'
+    /// left-over clients go on dialling 127.0.0.1 at ports a stand-in may be handed, and were
+    /// counted as Nexus asking again. Nobody else dials this address, so every connection that
+    /// arrives is Nexus's and counts. (Linux, where all of 127.0.0.0/8 is this computer; macOS
+    /// would need an alias.)
+    const HERE: std::net::Ipv4Addr = std::net::Ipv4Addr::new(127, 77, 0, 2);
 
     /// What a stand-in server was sent: every body, each answered "all accepted".
     struct Taken(Mutex<Vec<String>>);
@@ -903,7 +910,7 @@ mod tests {
 
     /// [`server`], each reply with more header lines (each ending `\r\n`).
     fn server_with(replies: Vec<(u16, &'static str, String)>) -> (String, Arc<Mutex<Vec<Seen>>>) {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = TcpListener::bind((HERE, 0)).unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         let seen = Arc::new(Mutex::new(Vec::new()));
         let log = seen.clone();
@@ -1114,7 +1121,7 @@ mod tests {
     /// while it hangs the client's lock is free, so the engine's hooks never wait on it.
     #[test]
     fn a_hanging_server_holds_nothing_and_ends_at_the_timeout() {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = TcpListener::bind((HERE, 0)).unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         let _hold = std::thread::spawn(move || {
             let held: Vec<_> = listener.incoming().take(1).collect();
@@ -1159,7 +1166,7 @@ mod tests {
     /// the client's lock is free.
     #[test]
     fn a_reply_sent_a_byte_at_a_time_ends_at_the_whole_request_limit() {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = TcpListener::bind((HERE, 0)).unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         let _trickle = std::thread::spawn(move || {
             let (mut stream, _) = listener.accept().unwrap();
@@ -1636,7 +1643,7 @@ mod tests {
     /// never waits on it.
     #[test]
     fn a_hanging_server_holds_no_heard_hook_and_keeps_the_batch() {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let listener = TcpListener::bind((HERE, 0)).unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         let _hold = std::thread::spawn(move || {
             let held: Vec<_> = listener.incoming().take(1).collect();
