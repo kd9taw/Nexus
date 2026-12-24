@@ -23,7 +23,7 @@ what is still waiting. A few settings say "takes effect on restart".
 | A switch, a choice from a list, a tick | At once. **Undo** in the bottom bar puts the last one back. |
 | A box you type in | When you press Enter or leave the box, never letter by letter. |
 | A slider | When you let it go. |
-| The radio's connection and its sound devices, the rotator and the amplifier's port; a service's login; the addresses of other programs; your mailing address; what you share with the Open Spotting Network | When you press **Apply** for that group. Until then nothing is sent anywhere, and Nexus keeps using the old values. |
+| The radio's connection and its sound devices, the rotator and the amplifier's port; a service's login; the addresses of other programs; your mailing address; what you share with the Open Spotting Network | When you press **Apply** for that group; a service's login also when you press **Set** beside its password. Until then nothing is sent anywhere, and Nexus keeps using the old values. |
 | License Class, Max power by mode, the SWR limit, the Tune timeout and the two transmit watchdogs | When you press the **Save** that appears under the box you changed, and in no other way. |
 
 **A connection that is set up is one line**, such as "Icom IC-7300 · Serial · COM7 ·
