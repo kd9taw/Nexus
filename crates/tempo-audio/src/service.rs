@@ -18966,9 +18966,15 @@ impl RadioLoop {
                 self.stop_cat_cw(rig, true);
             }
             // Behind the word taken above, if any: that word drops it as it is sent.
+            //
+            // ⛔ …and behind the unkey, as the first ones ([`Self::stop_cat_cw`]): with the radio
+            // keyed and nothing of Nexus's on the air, that unkey is owed and goes out again
+            // further down this tick. It waits for the radio to take it.
             if word.is_none() {
                 let on_air = self.holds_tx() || self.tuning_keyed || self.manual_ptt_applied;
-                rig.poll_cw_stop_again(on_air);
+                if on_air || !rig.keyed {
+                    rig.poll_cw_stop_again(on_air);
+                }
             }
             // ISSUE #135 (swinn, on 1.6.1) — "CW slider does not change speed". The speed
             // used to reach the WinKeyer ONLY from inside the `if let Some(text) = word`

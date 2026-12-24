@@ -382,3 +382,296 @@ fn letting_go_of_a_radio_unkeys_before_it_stops_cw() {
         "radio change"
     );
 }
+
+/// What the operator presses next, in the scenes below.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Next {
+    Ptt,
+    Tune,
+}
+
+/// Stop TX, and as the radio hears its line `at` the operator turns TX on and presses `next`.
+/// `stop_too` counts one more Stop TX right behind that press, which the engine has not acted on.
+fn pressed_as_the_radio_hears(at: &'static str, how: How, next: Next, stop_too: bool) -> Keyed {
+    let seat: Arc<Mutex<Option<Arc<Mutex<Engine>>>>> = Arc::default();
+    let hand = Arc::clone(&seat);
+    let mut k = Keyed::new(3073, how, move |l| {
+        // Seated once the stop is pressed, and taken, so it presses once.
+        let engine = hand.lock().unwrap().take_if(|_| l == at);
+        if let Some(engine) = engine {
+            let mut e = engine.lock().unwrap();
+            e.set_tx_enabled(true);
+            match next {
+                Next::Ptt => e.set_ptt(true),
+                Next::Tune => e.set_tune(true),
+            }
+            if stop_too {
+                e.stop_tx_handle().press();
+            }
+        }
+        None
+    });
+    *seat.lock().unwrap() = Some(Arc::clone(&k.engine));
+    let (sent, _) = k.stopped_by(|e| e.halt_tx());
+    let sent = commands(&sent);
+    assert_eq!(
+        sent[..2.min(sent.len())],
+        ["T 0", "\\stop_morse"],
+        "{how:?}, {next:?}: premise: the stop"
+    );
+    assert!(seat.lock().unwrap().is_none(), "premise: pressed");
+    k
+}
+
+/// ⭐ A PRESS MADE WHILE THE STOP IS STILL GOING OUT KEYS, once, behind it. The CW stop goes out
+/// after the loop has looked at the PTT, so the press can come during the unkey or during the CW
+/// stop behind it; a Tune pressed then keys in the very same pass.
+#[test]
+fn a_press_made_while_the_stop_goes_out_keys_behind_it() {
+    for (at, how, next) in [
+        ("T 0", How::Ptt, Next::Ptt),
+        ("T 0", How::Ptt, Next::Tune),
+        ("\\stop_morse", How::Ptt, Next::Ptt),
+        ("\\stop_morse", How::Ptt, Next::Tune),
+        ("\\stop_morse", How::Over, Next::Ptt),
+        ("\\stop_morse", How::Over, Next::Tune),
+        ("\\stop_morse", How::Tune, Next::Ptt),
+        ("\\stop_morse", How::Tune, Next::Tune),
+    ] {
+        let what = format!("{next:?} as the radio hears {at}, {how:?}");
+        let mut k = pressed_as_the_radio_hears(at, how, next, false);
+        for _ in 0..5 {
+            k.tick();
+        }
+        let sent = commands(&k.lines(0));
+        assert!(k.rig.keyed, "{what}: the new press keys: {sent:?}");
+        let keys = sent.iter().filter(|l| *l == "T 1").count();
+        assert_eq!(
+            keys, 2,
+            "{what}: the stopped over's, and this one: {sent:?}"
+        );
+        let key = sent.iter().rposition(|l| l == "T 1");
+        let stop = |l: &String| l == "T 0" || l == "\\stop_morse";
+        assert!(
+            sent.iter().rposition(stop) < key,
+            "{what}: no stop behind it: {sent:?}"
+        );
+    }
+}
+
+/// …and one made before the loop has looked at the stop at all, the old press still applied: the
+/// radio stays keyed for it, and the CW stop still goes, once.
+#[test]
+fn a_press_made_before_the_loop_sees_the_stop_stays_keyed() {
+    let mut k = Keyed::new(3073, How::Ptt, |_| None);
+    let (mut sent, _) = k.stopped_by(|e| {
+        e.halt_tx();
+        e.set_tx_enabled(true);
+        e.set_ptt(true);
+    });
+    let from = k.lines(0).len();
+    for _ in 0..5 {
+        k.tick();
+    }
+    sent.extend(k.lines(from));
+    assert!(k.rig.keyed, "the new press is on the air: {sent:?}");
+    let cw_stops = sent.iter().filter(|l| *l == "\\stop_morse").count();
+    assert_eq!(cw_stops, 1, "{sent:?}");
+}
+
+/// ⛔ A STOP PRESSED JUST BEFORE THAT KEY STILL WINS: counted while the CW stop is going out, behind
+/// a new press, it keeps the press off the air before the engine has acted on it, and after.
+#[test]
+fn a_stop_pressed_while_the_cw_stop_goes_out_keeps_the_next_key_off() {
+    for how in [How::Ptt, How::Over, How::Tune] {
+        for next in [Next::Ptt, Next::Tune] {
+            let mut k = pressed_as_the_radio_hears("\\stop_morse", how, next, true);
+            for _ in 0..3 {
+                k.tick();
+            }
+            k.engine.lock().unwrap().halt_tx();
+            for _ in 0..3 {
+                k.tick();
+            }
+            let sent = commands(&k.lines(0));
+            let keys = sent.iter().filter(|l| *l == "T 1").count();
+            assert_eq!(keys, 1, "{how:?}, {next:?}: only the old over's: {sent:?}");
+            assert!(!k.rig.keyed, "{how:?}, {next:?}");
+            {
+                let mut e = k.engine.lock().unwrap();
+                e.set_tx_enabled(true);
+                e.set_ptt(true);
+            }
+            k.tick();
+            assert!(k.rig.keyed, "{how:?}, {next:?}: control: a new press keys");
+        }
+    }
+}
+
+/// ⭐ A YAESU'S SECOND PLAYBACK STOP FOLLOWS THE FIRST BY 250 ms WHEREVER THE FIRST GOES: behind an
+/// unkey and a CW stop the radio is slow to answer, it counts from the first playback stop, not from
+/// the press. New CW, a PTT or another radio in between still drops it, and so does a message queued
+/// before the loop had taken the stop.
+#[test]
+fn the_second_playback_stop_counts_from_the_first_behind_the_unkey() {
+    #[derive(Debug, PartialEq)]
+    enum Then {
+        Nothing,
+        NewCw,
+        CwAlreadyQueued,
+        Ptt,
+        AnotherRadio,
+    }
+    for then in [
+        Then::Nothing,
+        Then::NewCw,
+        Then::CwAlreadyQueued,
+        Then::Ptt,
+        Then::AnotherRadio,
+    ] {
+        let heard = Arc::new(Mutex::new(Vec::<Instant>::new()));
+        let at_radio = Arc::clone(&heard);
+        let mut k = Keyed::new(1049, How::OwedAndWord, move |l| {
+            if l == "W KY00; 0" {
+                at_radio.lock().unwrap().push(Instant::now());
+            }
+            if l == "T 0" || l == "\\stop_morse" {
+                std::thread::sleep(Duration::from_millis(120));
+            }
+            l.starts_with("W KY").then(|| "\0".to_string())
+        });
+        k.t += 5_000.0; // the first message has keyed out: a word could go on the stop's own tick
+        let (sent, _) = k.stopped_by(|e| {
+            if then == Then::CwAlreadyQueued {
+                e.set_tx_enabled(false);
+                e.set_tx_enabled(true);
+                e.send_cw_armed("K1ABC").expect("premise: queued");
+            } else {
+                e.halt_tx();
+            }
+        });
+        let stops: Vec<_> = sent
+            .iter()
+            .filter(|l| l.starts_with("T ") || l.contains("stop_morse") || l.contains("KY"))
+            .collect();
+        assert_eq!(
+            stops,
+            ["T 0", "\\stop_morse", "W KY00; 0", "W KY10; 0"],
+            "{then:?}: the first stops"
+        );
+        let (other, other_log) = logging_rigctld(|_| None);
+        {
+            let mut e = k.engine.lock().unwrap();
+            e.set_tx_enabled(true);
+            match then {
+                Then::Nothing | Then::CwAlreadyQueued => {}
+                Then::NewCw => e.send_cw("AGN"),
+                Then::Ptt => e.set_ptt(true),
+                Then::AnotherRadio => k.rig = Rig::rigctld(&other),
+            }
+        }
+        let began = Instant::now();
+        while began.elapsed() < Duration::from_millis(500) {
+            k.tick();
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let heard = heard.lock().unwrap().clone();
+        if then == Then::Nothing {
+            assert_eq!(heard.len(), 2, "{:?}", k.lines(0));
+            let apart = heard[1].duration_since(heard[0]);
+            assert!(apart >= Duration::from_millis(250), "{apart:?}");
+        } else {
+            assert_eq!(heard.len(), 1, "{then:?}: {:?}", k.lines(0));
+            let strays = lines_since(&other_log, 0);
+            assert!(!strays.iter().any(|l| l.contains("KY")), "{strays:?}");
+        }
+    }
+}
+
+/// ⛔ THE SECOND PLAYBACK STOP NEVER GOES AHEAD OF AN UNKEY THE RADIO STILL OWES: due while the
+/// radio refuses the unkey, or as Stop TX is pressed again, it waits until the unkey is taken, and
+/// then goes.
+#[test]
+fn the_second_playback_stop_waits_for_an_unkey_the_radio_still_owes() {
+    let takes = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let taken = Arc::clone(&takes);
+    let mut k = Keyed::new(1049, How::OwedAndWord, move |l| match l {
+        "T 0" if !taken.load(std::sync::atomic::Ordering::SeqCst) => Some("RPRT -1\n".into()),
+        _ => l.starts_with("W KY").then(|| "\0".to_string()),
+    });
+    let playback_stops = |k: &Keyed| k.lines(0).iter().filter(|l| *l == "W KY00; 0").count();
+    k.stopped_by(|e| e.halt_tx());
+    assert_eq!(playback_stops(&k), 1, "premise: {:?}", k.lines(0));
+    std::thread::sleep(Duration::from_millis(300));
+    let from = k.lines(0).len();
+    k.tick();
+    let sent = k.lines(from);
+    assert!(k.rig.keyed, "premise: the unkey is still owed");
+    assert!(
+        at(&sent, "T 0").is_some() && at(&sent, "W KY00; 0").is_none(),
+        "only the unkey sent again: {sent:?}"
+    );
+    let (sent, _) = k.stopped_by(|e| e.halt_tx());
+    assert_eq!(
+        commands(&sent).first().map(String::as_str),
+        Some("T 0"),
+        "Stop TX again: the unkey first: {sent:?}"
+    );
+    takes.store(true, std::sync::atomic::Ordering::SeqCst);
+    let before = playback_stops(&k);
+    for _ in 0..3 {
+        k.tick();
+    }
+    assert!(!k.rig.keyed, "premise: taken");
+    assert_eq!(playback_stops(&k), before + 1, "{:?}", k.lines(0));
+}
+
+/// ⛔ A CW STOP STILL WAITING IS NOT LOST. Stop TX and Tune again before the loop looks leave it
+/// waiting past a pass that ends early: it goes on the next pass, once.
+#[test]
+fn a_cw_stop_left_waiting_by_a_tune_goes_on_the_next_pass() {
+    let mut k = Keyed::new(3073, How::Tune, |_| None);
+    let (sent, _) = k.stopped_by(|e| {
+        e.halt_tx();
+        e.set_tx_enabled(true);
+        e.set_tune(true);
+    });
+    assert!(
+        k.state.cat_cw_stop_due && at(&sent, "\\stop_morse").is_none(),
+        "premise: it waits: {sent:?}"
+    );
+    let from = k.lines(0).len();
+    k.tick();
+    k.tick();
+    let sent = k.lines(from);
+    let cw_stops = sent.iter().filter(|l| *l == "\\stop_morse").count();
+    assert_eq!(cw_stops, 1, "{sent:?}");
+}
+
+/// …and with the radio changed before that pass, the radio being left gets it, and nothing waits for
+/// the next one.
+#[test]
+fn a_waiting_cw_stop_goes_to_the_radio_being_left() {
+    let (yaesu_addr, yaesu_port, yaesu_log) = mock_polled_rigctld();
+    let (icom_addr, icom_port, _icom_log) = mock_polled_rigctld();
+    let (engine, pool, mut rig, mut state, icom) =
+        w0_scene((&yaesu_addr, yaesu_port), (&icom_addr, icom_port), false);
+    let before = yaesu_log.lock().unwrap().len();
+    state.cat_cw_stop_due = true;
+    engine.lock().unwrap().set_active_radio(icom);
+    let mut last_active = 0u32;
+    let pending = std::sync::atomic::AtomicBool::new(false);
+    handoff_if_switched(
+        &engine,
+        &pool,
+        &mut rig,
+        &mut MockBackend::new(),
+        &mut state,
+        &mut last_active,
+        &pending,
+    );
+    assert_eq!(last_active, icom, "premise: the radio changed");
+    let left = yaesu_log.lock().unwrap()[before..].to_vec();
+    assert!(at(&left, "\\stop_morse").is_some(), "{left:?}");
+    assert!(!state.cat_cw_stop_due, "nothing waits for the next radio");
+}
