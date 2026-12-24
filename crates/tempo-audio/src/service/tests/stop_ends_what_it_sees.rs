@@ -138,6 +138,32 @@ impl Scene {
         began.elapsed()
     }
 
+    /// One tick that meets a logger's Halt Tx on the WSJT-X UDP feed.
+    fn halt_tx_from_a_logger(&mut self) {
+        let mut logger = super::ft_midover::Logger::new();
+        logger.send(&super::failed_unkey::halt_tx_datagram());
+        // Loopback need not deliver before the send returns.
+        std::thread::sleep(Duration::from_millis(20));
+        let sinks = Sinks {
+            wsjtx: Some(&logger.server),
+            ..no_sinks()
+        };
+        let t = 5_000.0 + self.started.elapsed().as_secs_f64() * 1e3;
+        let (mut audio, mut rig) = (mock_reopen_audio(), mock_reopen_rig());
+        self.state
+            .step(
+                &self.engine,
+                &mut self.backend,
+                &mut self.rig,
+                &sinks,
+                t,
+                &mut audio,
+                &mut rig,
+                &mut logger.station,
+            )
+            .unwrap();
+    }
+
     fn on(&self) -> bool {
         self.radio.on.load(SeqCst)
     }
@@ -470,4 +496,187 @@ fn a_healthy_stop_adds_nothing_to_the_wire() {
     assert_eq!(s.unkeys_since(from), 1, "{:?}", s.since(from));
     let reads = s.since(from).iter().filter(|l| *l == "t").count();
     assert!(reads <= 3, "{reads} PTT reads in 2.5 s");
+}
+
+/// The operator's own press of Stop TX, as the button makes it.
+fn press(s: &Scene) {
+    let mut e = s.engine.lock().unwrap();
+    e.halt_tx();
+    e.note_stop_tx_pressed();
+}
+
+/// ⛔ STOP TX ENDS WHAT THE RADIO SAYS IS ON THE AIR, WHOEVER KEYED IT (operator decision,
+/// 2026-12-24): a microphone, a foot switch or another program, on a radio Nexus has never keyed,
+/// keyed an over ago, or switched to. One press is one unkey, ahead of the CW stop, whether the
+/// radio lets go or the microphone holds it; between presses nothing is sent.
+#[test]
+fn each_press_of_stop_tx_sends_one_unkey_whoever_keyed_the_radio() {
+    std::thread::scope(|scope| {
+        for radio in ["never keyed", "keyed an over ago", "switched to"] {
+            // `unread`: the press that comes before the loop has read the radio as on.
+            for (held, unread) in [(true, 1), (true, 3), (false, 1), (false, 3)] {
+                scope.spawn(move || {
+                    let mut s = Scene::new(OK);
+                    if radio != "never keyed" {
+                        s.key_and_release(200);
+                        s.run(1_800);
+                    }
+                    if radio == "switched to" {
+                        s.state.reset_for_handoff();
+                        s.run(1_500);
+                    }
+                    s.radio.held.store(held, SeqCst);
+                    for n in 1..=3 {
+                        s.land();
+                        let from = s.sent();
+                        if n != unread {
+                            s.run(2_500);
+                            assert!(s.state.rig_keyed && s.on(), "{radio} {n}: premise");
+                            assert_eq!(s.unkeys_since(from), 0, "{radio} {n}: by itself");
+                        }
+                        press(&s);
+                        s.tick();
+                        let sent = s.since(from);
+                        let at = |want: &str| sent.iter().position(|l| l == want);
+                        assert_eq!(s.unkeys_since(from), 1, "{radio} {n}: {sent:?}");
+                        assert!(
+                            n == unread || at("T 0") < at("\\stop_morse"),
+                            "{radio} {n}: {sent:?}"
+                        );
+                        assert_eq!(s.on(), held, "{radio} {n}");
+                        // The microphone comes back a moment after: nobody has pressed again.
+                        s.run(700);
+                        s.land();
+                        s.run(3_000);
+                        assert_eq!(s.unkeys_since(from), 1, "{radio} {n}, held {held}: more");
+                        s.radio.on.store(false, SeqCst);
+                        s.run(2_600);
+                        assert!(!s.state.rig_keyed, "{radio} {n}: premise");
+                    }
+                });
+            }
+        }
+    });
+}
+
+/// A press that did not end it is said, until the radio reads as off.
+#[test]
+fn a_radio_still_on_the_air_after_a_press_of_stop_tx_is_said() {
+    let mut s = Scene::new(OK);
+    s.radio.held.store(true, SeqCst);
+    s.land();
+    s.run(2_500);
+    assert_eq!(s.line().0, None, "premise: {:?}", s.line());
+    press(&s);
+    s.run(2_000);
+    assert_eq!(
+        s.line().0,
+        Some(AudioErrorKind::UnkeyUnconfirmed),
+        "{:?}",
+        s.line()
+    );
+    s.radio.on.store(false, SeqCst);
+    s.run(1_500);
+    assert_eq!(s.line().0, None, "{:?}", s.line());
+}
+
+/// What Nexus stops by itself never touches a radio it has not keyed, nor does a press on a quiet
+/// one or on one that does not say whether it is on the air.
+#[test]
+fn no_halt_of_nexuss_own_and_no_press_on_a_quiet_radio_unkeys_one_it_never_keyed() {
+    for (name, stop) in STOPS {
+        let mut s = Scene::new(OK);
+        s.land();
+        s.run(2_000);
+        stop(&mut s.engine.lock().unwrap());
+        s.run(1_800);
+        assert!(s.on() && s.unkeys_since(0) == 0, "{name}: {:?}", s.since(0));
+    }
+    for silent in [false, true] {
+        let mut s = Scene::new(OK);
+        s.radio.no_ptt_read.store(silent, SeqCst);
+        s.run(1_500);
+        press(&s);
+        s.run(2_000);
+        assert_eq!(s.unkeys_since(0), 0, "silent {silent}: {:?}", s.since(0));
+    }
+}
+
+/// The CAT line promises it on a radio Nexus has never keyed as well.
+#[test]
+fn the_cat_line_says_stop_tx_reaches_a_radio_nexus_never_keyed() {
+    let mut s = Scene::new(OK);
+    s.land();
+    s.run(2_000);
+    let said = s.engine.lock().unwrap().snapshot().radio.cat_detail;
+    assert!(
+        said.contains(KEYED_ELSEWHERE) && said.contains("Stop TX sends it an unkey"),
+        "{said}"
+    );
+}
+
+/// One press reaches the loop as two stops: a cockpit sends its own stop and Stop TX, a tick or
+/// two apart, and a logger's Halt Tx unkeys at once and is acted on again the next tick. It is one
+/// unkey all the same, also on a radio Nexus has keyed, whose microphone is held; and two presses
+/// in quick succession are two.
+#[test]
+fn one_press_that_comes_as_two_stops_is_one_unkey() {
+    std::thread::scope(|scope| {
+        for ours in [false, true] {
+            for (how, presses) in [("a cockpit", 1), ("a cockpit", 2), ("a logger", 1)] {
+                scope.spawn(move || {
+                    let mut s = Scene::new(OK);
+                    if ours {
+                        s.key_and_release(200);
+                        s.run(1_800);
+                    }
+                    s.radio.held.store(true, SeqCst);
+                    s.land();
+                    s.run(2_500);
+                    assert!(s.state.rig_keyed, "premise");
+                    let from = s.sent();
+                    if how == "a logger" {
+                        s.halt_tx_from_a_logger();
+                    } else {
+                        for _ in 0..presses {
+                            s.engine.lock().unwrap().stop_cw();
+                            s.run(40);
+                            press(&s);
+                            s.run(40);
+                        }
+                    }
+                    s.run(3_000);
+                    assert_eq!(
+                        s.unkeys_since(from),
+                        presses,
+                        "{how}, {presses}, keyed by Nexus before: {ours}"
+                    );
+                    assert_eq!(s.line().0, Some(AudioErrorKind::UnkeyUnconfirmed), "{how}");
+                });
+            }
+        }
+    });
+}
+
+/// The microphone let go of after the press and taken up again is a new key: it is not said to be
+/// the one Stop TX could not end.
+#[test]
+fn a_microphone_taken_up_again_after_a_press_is_not_said_to_be_left_on() {
+    let mut s = Scene::new(OK);
+    s.land();
+    s.run_until(2_500, |s| s.state.rig_keyed);
+    press(&s);
+    s.tick();
+    assert!(!s.on(), "premise");
+    // Read at once, as on a satellite pass.
+    s.state.last_ptt_poll = 0.0;
+    s.run_until(500, |s| !s.state.rig_keyed);
+    assert!(!s.state.rig_keyed, "premise: read as off");
+    s.run(500);
+    s.land();
+    s.state.last_ptt_poll = 0.0;
+    s.run(300);
+    assert!(s.state.rig_keyed, "premise: read as on");
+    s.run(1_000);
+    assert_eq!(s.line().0, None, "{:?}", s.line());
 }

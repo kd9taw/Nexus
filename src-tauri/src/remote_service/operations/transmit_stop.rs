@@ -255,20 +255,20 @@ pub(super) fn stop_station(engine: &crate::SharedEngine) {
     tempo_app::engine::press_station_stop_tx();
     match tempo_app::engine::engine_try_lock(engine) {
         Ok(mut e) => {
-            let halt = stop(&mut e);
+            let halt = stop_pressed(&mut e);
             drop(e);
             halt_off_thread(halt);
         }
         Err(std::sync::TryLockError::Poisoned(poisoned)) => {
             let mut e = poisoned.into_inner();
-            let halt = stop(&mut e);
+            let halt = stop_pressed(&mut e);
             drop(e);
             halt_off_thread(halt);
         }
         Err(std::sync::TryLockError::WouldBlock) => {
             let engine = engine.clone();
             std::thread::spawn(move || {
-                let halt = stop(
+                let halt = stop_pressed(
                     &mut tempo_app::engine::engine_lock_result(&engine)
                         .unwrap_or_else(|poisoned| poisoned.into_inner()),
                 );
@@ -282,6 +282,14 @@ pub(super) fn stop_station(engine: &crate::SharedEngine) {
             });
         }
     }
+}
+
+/// [`stop`] for a Stop somebody pressed, on either road: that one also unkeys a radio Nexus did not
+/// key (`Engine::note_stop_tx_pressed`).
+fn stop_pressed(e: &mut tempo_app::engine::Engine) -> Option<String> {
+    let halt = stop(e);
+    e.note_stop_tx_pressed();
+    halt
 }
 
 /// Every stop verb under the one guard, returning the mast halt the caller runs once the guard is
@@ -387,7 +395,7 @@ impl RoadStop {
         authority: std::sync::Arc<Authority>,
         engine: crate::SharedEngine,
     ) -> Option<Self> {
-        Self::running(authority, engine, stop)
+        Self::running(authority, engine, stop_pressed)
     }
 
     /// [`RoadStop::new`], with `verbs` run in place of the stop verbs: a test's stand-in for a verb
@@ -487,6 +495,28 @@ mod tests {
             "the Remote Stop waited for the engine before the radio loop could see it"
         );
         drop(held);
+    }
+
+    /// Remote's Stop is a press of Stop TX on both roads, so it also unkeys a radio Nexus did not
+    /// key. The same verbs run when another computer takes the station over, which nobody pressed.
+    #[test]
+    fn a_remote_stop_is_a_press_on_both_roads_and_a_takeover_is_none() {
+        let engine: crate::SharedEngine = std::sync::Arc::new(std::sync::Mutex::new(
+            tempo_app::engine::Engine::new("W9XYZ", "EN52", 0),
+        ));
+        let pressed = || tempo_app::engine::engine_lock(&engine).take_stop_tx_pressed();
+        let _ = stop(&mut tempo_app::engine::engine_lock(&engine));
+        assert!(!pressed(), "a takeover");
+        stop_station(&engine);
+        assert!(pressed(), "the command link");
+        let road =
+            RoadStop::new(std::sync::Arc::new(Authority::default()), engine.clone()).unwrap();
+        road.stop();
+        let waiting = Instant::now();
+        while !pressed() {
+            assert!(waiting.elapsed() < LOST, "the second road");
+            std::thread::sleep(Duration::from_millis(5));
+        }
     }
 
     /// How many times [`fails_first`] ran.

@@ -4965,6 +4965,8 @@ pub struct Engine {
     /// The stop now pending ([`Self::stop_tx_pending`]) came with a change of band, mode or radio
     /// ([`Self::halt_tx_for_context_change`]), and nobody pressed Stop TX.
     halt_for_context: bool,
+    /// One-shot: the operator pressed Stop TX ([`Self::note_stop_tx_pressed`]).
+    stop_tx_pressed: bool,
     /// Skip Tx1 (WSJT-X parity): when answering a CQ, open the QSO with the report
     /// (Tx2) instead of the grid (Tx1). A SESSION flag — deliberately not persisted, so
     /// it resets to off every launch exactly like WSJT-X's control. Set by the UI via
@@ -9027,6 +9029,7 @@ impl Engine {
             tx_on_held: false,
             slot_tx_abort: false,
             halt_for_context: false,
+            stop_tx_pressed: false,
             skip_tx1: false,
             tuning: false,
             tx_watchdog: false,
@@ -28153,6 +28156,19 @@ Pick the one you operate from on the Contesting tab in Settings.",
     /// cuts is seen in [`Self::on_air`] and in the loop's own holds.
     pub fn stop_tx_pending(&self) -> bool {
         (self.slot_tx_abort || self.cw_abort) && !self.halt_for_context
+    }
+
+    /// The halt just made is the operator's own press of Stop TX (the button, Esc, Stop on Remote),
+    /// and not one Nexus made by itself through the same [`Self::halt_tx`] (high SWR, a lost
+    /// presence, a refused key). Only a press unkeys a radio that Nexus did not key: operator
+    /// decision, 2026-12-24, "whenever the radio reports it is transmitting, whoever keyed it".
+    pub fn note_stop_tx_pressed(&mut self) {
+        self.stop_tx_pressed = true;
+    }
+
+    /// Take + reset the mark of a press ([`Self::note_stop_tx_pressed`]): one press, one unkey.
+    pub fn take_stop_tx_pressed(&mut self) -> bool {
+        std::mem::take(&mut self.stop_tx_pressed)
     }
 
     /// A tune-up of the radio's own tuner, pressed and not yet sent ([`Self::take_atu_tune`]).
@@ -56388,6 +56404,20 @@ mod tests {
         assert!(!e.stop_tx_pending(), "the half of a band change left over");
         e.halt_tx();
         assert!(e.stop_tx_pending(), "Stop TX on top of that half");
+    }
+
+    /// Only the operator's own press carries the mark, and one press carries it once.
+    #[test]
+    fn a_halt_nexus_makes_by_itself_is_no_press_of_stop_tx() {
+        let mut e = Engine::new("K2DEF", "FN31", 0);
+        e.halt_tx();
+        e.set_tx_enabled(false);
+        e.halt_tx_for_context_change("band change");
+        assert!(!e.take_stop_tx_pressed());
+        e.halt_tx();
+        e.note_stop_tx_pressed();
+        assert!(e.take_stop_tx_pressed());
+        assert!(!e.take_stop_tx_pressed(), "one press, once");
     }
 
     #[test]
