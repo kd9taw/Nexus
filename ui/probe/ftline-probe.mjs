@@ -28,6 +28,10 @@
 //       at Normal and Larger text, for three calls, a first and a twelfth send, transmit off, on and keyed;
 //       there the cell and Resend keep one box through all of them. FTLINE_CALL=only runs this alone; FTLINE_CALL=matrix
 //       runs it alone over every window of probe/sizes.mjs.
+//   (h) AN UNKEY ALARM AND THE MESSAGE GOING OUT ARE READ WHOLE, whose cell gave the callsign its room: with one and two more
+//       notes beside it, "PTT OFF NOT CONFIRMED" stands whole or its short words do ("TX MAY BE ON"), at the windows where
+//       they were once cut; in the Simple layout "K1ABC KD9TAW R-10" keeps its report. The strip keeps its height and Stop TX its box
+//       and its click through all of it. FTLINE_WORDS=only runs this alone.
 // KNOWN rows (below): the ones red on main's FT cockpit too, each with its reason; any other red on them is still red,
 // and one whose defining red is gone fails until its entry is removed.
 // FTLINE_OUT=<file> writes every row's geometry for a before/after diff. FTLINE_LOCALES, FTLINE_SCALES and FTLINE_SIZES
@@ -38,6 +42,7 @@
 // (b) must then catch it; and the strip's ruler made to lie (every fixed width marked at nothing) at 2560x1440 100 %,
 // so the strip picks a form its cells do not fit: (e) must then find a cell cut. If either is not caught, the probe
 // says so instead of passing. (g)'s control: the state cell held at the 15ch it once had must read as a cut call.
+// (h)'s: the words held to one row, the "+N" beside them, must read as cut.
 //
 // exit: 0 every case holds · 1 a red, or a control that could not fail · 2 a page never drew its strip
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
@@ -339,6 +344,75 @@ async function callSweep(layout, textSize, sizes, locales = LOCALES, css = null)
   } finally { await p.close() }
   return rows
 }
+/** (h): is the text whole: the short words or the message in their box, the headline up to the ellipsis of its last row. */
+const WORDS_READ = `(() => {
+  const strip = [...document.querySelectorAll('.cockpit-ftstrip')].find((e) => e.getBoundingClientRect().width > 0)
+  const note = strip?.querySelector('.ftstrip-note > .ftstrip-note-words'), msg = strip?.querySelector('.ftstrip-msgnote > .cq-now-msg')
+  const el = note ? (note.querySelector('.alarm-short') ?? note.querySelector(':scope > span:not([aria-hidden]) > span')) : msg
+  const box = note ?? msg; if (!el || !box) return null
+  const b = box.getBoundingClientRect(), g = document.createRange(); g.selectNodeContents(el)
+  const more = box.scrollHeight > box.clientHeight + 1 || box.scrollWidth > box.clientWidth + 1, em = parseFloat(getComputedStyle(box).fontSize)
+  const rects = [...g.getClientRects()], R = (v) => Math.round(v * 10) / 10
+  const whole = rects.length > 0 && rects.every((q) => (q.top + q.bottom) / 2 < b.bottom && q.right <= b.right - (more && q.bottom + q.height / 2 > b.bottom ? em : 0) + 0.5) && !(more && el !== note?.querySelector(':scope > span:not([aria-hidden]) > span'))
+  const stop = strip.querySelector('[data-stop-control="stop-tx"]'), s = stop.getBoundingClientRect(), hit = document.elementFromPoint(s.left + s.width / 2, s.top + s.height / 2)
+  return { form: strip.dataset.stripForm, words: el.textContent, whole, room: R(b.width), title: box.title, stop: [s.left, s.top, s.width, s.height].map(R), hit: !!hit && stop.contains(hit), h: R(strip.getBoundingClientRect().height) }
+})()`
+const UNKEY = { audioError: 'The radio has not confirmed the unkey.', audioErrorKind: 'unkeyUnconfirmed' }
+const QUIET = { audioError: null, audioErrorKind: null, filterWidthHz: 3000, ifShiftHz: 0, transmitting: false, txEnabled: true }
+const WORD_STATES = [['an unkey alarm and one note', { ...UNKEY, filterWidthHz: 500 }], ['an unkey alarm and two notes', { ...UNKEY, filterWidthHz: 500, ifShiftHz: 300 }]]
+const WORD_JOBS = [
+  ['full', 'large', [[780, 438]]], // the top bar's hidden words once gave this window a scroll bar, and Stop TX rose 10 px
+  ['full', null, [[780, 438], [820, 514], [LAPTOP.w, LAPTOP.h], [2133, 1200]]], ['full', 'larger', [[900, 600], [1000, 700], [2400, 1350], [QHD.w, QHD.h]]],
+  ['simple', null, [[1280, 720], [LAPTOP.w, LAPTOP.h]]], ['simple', 'larger', [[1280, 720], [LAPTOP.w, LAPTOP.h], [MID.w, MID.h]]],
+]
+async function wordSweep(layout, textSize, sizes, locales = LOCALES, css = null) {
+  const rows = []
+  const p = await openPage(sizes[0], '100', false, textSize, layout)
+  const read = async (radio, top) => {
+    await p.evaluate(`globalThis.__push(${JSON.stringify({ ...QUIET, ...radio })}, ${JSON.stringify(top)})`)
+    let last = null
+    for (let i = 0; i < 60; i++) { await sleep(20); const m = await p.evaluate(WORDS_READ).catch(() => null), k = JSON.stringify(m); if (i > 1 && k === last) return m; last = k }
+    return null
+  }
+  try {
+    if (!(await settle(p))) return [{ layout, textSize, error: 'the strip never drew' }]
+    if (css) await p.evaluate(`(() => { const s = document.createElement('style'); s.textContent = ${JSON.stringify(css)}; document.head.appendChild(s); return 1 })()`)
+    for (const [w, h] of sizes) { await p.size(w, h); for (const loc of locales) {
+      const row = { layout, textSize: textSize ?? 'normal', w, h, loc, faults: [] }
+      rows.push(row)
+      if ((await locale(p, loc)) !== loc) { row.error = `the language did not switch to ${loc}`; continue }
+      const qso = { ...RUN, dxcall: 'K1ABC', txNow: 'K1ABC KD9TAW R-10' }
+      await p.evaluate(`globalThis.__push(${JSON.stringify(QUIET)}, ${JSON.stringify({ qso, txAlarms: [] })})`)
+      const idle = await settle(p)
+      if (!idle) { row.error = 'the strip never settled'; continue }
+      row.form = idle.form
+      const states = [...(layout === 'simple' ? [['the message going out', { transmitting: true }]] : []), ...WORD_STATES]
+      for (const [what, radio] of states) {
+        const m = await read(radio, { qso })
+        if (!m) { row.error = `no measurement with ${what}`; break }
+        if (!m.whole) row.faults.push(`${what}: "${m.words}" is cut in ${m.room} px`)
+        if (!m.title.includes(radio.audioError ?? qso.txNow)) row.faults.push(`${what}: not whole on hover`)
+        if (!m.hit) row.faults.push(`${what}: Stop TX does not take the click`)
+        if (m.stop.some((v, i) => Math.abs(v - idle.stop[i]) > 0.5) || Math.abs(m.h - idle.strip[3]) > 0.5) row.faults.push(`${what}: Stop TX or the strip moved, ${JSON.stringify([idle.stop, idle.strip[3]])} to ${JSON.stringify([m.stop, m.h])}`)
+      }
+    } }
+  } finally { await p.close() }
+  return rows
+}
+async function wordPass() {
+  const rows = []
+  for (const [layout, text, sizes] of WORD_JOBS) rows.push(...await wordSweep(layout, text, sizes))
+  for (const r of rows) {
+    const at = `the words, ${r.layout} layout at ${r.w ?? '?'}×${r.h ?? '?'} ${r.loc ?? '?'} text ${r.textSize}`
+    if (r.error) { console.error(`ftline-probe: ${at}: ${r.error}`); code = 2; continue }
+    if (r.faults.length) { console.error(`ftline-probe: RED ${at} (${r.form}) — ${r.faults.join('; ')}`); code = code || 1 }
+  }
+  console.log(`ftline-probe: the words: ${rows.length} rows, ${rows.filter((r) => r.faults?.length).length} red`)
+  const [c] = await wordSweep('full', null, [[780, 438]], ['en'], '.cockpit-ftstrip .ftstrip-note-words { -webkit-line-clamp: 1 !important } .cockpit-ftstrip .ftstrip-note-more { display: inline !important }')
+  const caught = c && !c.error && c.faults.some((f) => /is cut/.test(f))
+  console.log(`ftline-probe: CONTROL the words held to one row at 780×438: ${c?.error ?? (caught ? `caught (${c.faults[0]})` : 'judged whole')}`)
+  if (!caught) { console.error('ftline-probe: CONTROL FAILED — cut words were not caught; (h) cannot fail'); code = code || 1 }
+}
 async function callPass() {
   const rows = []
   for (const layout of ['full', 'simple']) for (const text of [null, 'larger']) rows.push(...await callSweep(layout, text, CALL_SIZES))
@@ -358,8 +432,9 @@ async function callPass() {
 
 let code = 0
 try {
-  await callPass()
-  if (!CALL_MODE) {
+  if (!process.env.FTLINE_WORDS) await callPass()
+  await wordPass()
+  if (!CALL_MODE && !process.env.FTLINE_WORDS) {
   // One zoom at a time: the pages share an origin, so their localStorage (the zoom pin) is one store.
   const all = []
   for (const [s, sizes] of JOBS) for (const rail of [false, true]) all.push(...await sweep(s, rail, sizes))
@@ -427,7 +502,7 @@ try {
     if (!caught) { console.error('ftline-probe: CONTROL FAILED — controls out of reach were not caught; (f) cannot fail'); code = code || 1 }
   }
   if (code === 0) console.log(`ftline-probe: PASS — FT's strip lines start at its edge with the ARM cell first, its line count and Stop TX hold through an alarm and a contact, every cell stands whole, the callsign being worked is read whole, Stop TX is on screen and topmost, every strip control can be scrolled to, and the alarm's words are seen, at ${JOBS.map(([s, z]) => `${s} % (${z.map((x) => x.join('×')).join(', ')})`).join('; ')} with the dashboard rail off and on, in ${LOCALES.length} languages and at Larger text`)
-  } else if (code === 0) console.log('ftline-probe: PASS (the call only; FTLINE_CALL)')
+  } else if (code === 0) console.log('ftline-probe: PASS (part only; FTLINE_CALL or FTLINE_WORDS)')
   process.exitCode = code
 } finally {
   await browser.stop(); await server.close(); await rm(cacheDir, { recursive: true, force: true }); await rm(STUB_API, { force: true })

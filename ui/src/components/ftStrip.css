@@ -54,7 +54,7 @@
 .cockpit-ftstrip .ftstrip-ruler > [data-w='note'],
 .cockpit-ftstrip .ftstrip-ruler > [data-w='noteTight'] {
   font-size: var(--fs-label);
-  width: 12em;
+  width: 14em;
 }
 .cockpit-ftstrip .ftstrip-ruler > [data-w='noteTight'] {
   width: 4.5em;
@@ -255,11 +255,12 @@
   flex: 0 1 auto;
   flex-wrap: wrap;
 }
-/* NOTE: one height always, empty or full; it takes what its line leaves, from 12em. */
+/* NOTE: one height always, empty or full; it takes what its line leaves, from 14em: an unkey alarm's
+   words, the ▲ and the "+N" (at 12em "TX MAY BE ON" lost its end beside a "+1"). */
 .cockpit-ftstrip .ftstrip-note {
   position: relative;
   flex: 1 1 0%;
-  min-width: 12em;
+  min-width: 14em;
   height: calc(1.6em + 2px);
   display: flex;
   align-items: center;
@@ -291,6 +292,30 @@
   border-inline-start: 2px solid transparent;
   border-radius: var(--radius-sm);
   color: var(--text-dim);
+}
+/* WORDS THAT DO NOT FIT ON ONE ROW TAKE A SECOND, in the same width, before they end in an ellipsis: the callsign's room
+   (#750) came out of this cell. Two rows are no taller than the line's buttons at any text size but for 2 px, which the
+   gap round the line takes, so the line's height is the same with one row, two or none. Not the notes that are a chip or
+   a list of their own. */
+.cockpit-ftstrip .ftstrip-note:not([data-note='tune'], [data-note='hound'], [data-note='nocredit'], [data-note='contest']) > .ftstrip-note-words {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+  line-height: 1.15;
+  /* The 1 px over and under the words is border, not padding: the top of a third row showed in the padding. */
+  padding-block: 0;
+  border-block: 1px solid transparent;
+}
+/* In the narrow note cell (4.5em, above) an unkey alarm's short words stand alone, as in the other strips' alarm cell:
+   with the ▲ and the "+N" beside them they were cut. The colour marks them and the hover has every note that waits. Never while
+   the full words are measured (`hidden`, TxAlarmBanner `AlarmWords`). */
+.cockpit-ftstrip:is([data-strip-form='two'], [data-strip-form='twoOwn'], [data-strip-form='three'], [data-strip-form='four'], [data-strip-form='five']) .ftstrip-note-words:has(> .alarm-short:not([hidden])) {
+  padding-inline: 1px;
+}
+.cockpit-ftstrip:is([data-strip-form='two'], [data-strip-form='twoOwn'], [data-strip-form='three'], [data-strip-form='four'], [data-strip-form='five']) .ftstrip-note-words:has(> .alarm-short:not([hidden])) > [aria-hidden='true']:not(.alarm-short),
+.cockpit-ftstrip:is([data-strip-form='two'], [data-strip-form='twoOwn'], [data-strip-form='three'], [data-strip-form='four'], [data-strip-form='five']) .ftstrip-note-words:has(> .alarm-short:not([hidden])) ~ .ftstrip-note-more {
+  display: none;
 }
 .cockpit-ftstrip .ftstrip-note[data-level='alarm'] > .ftstrip-note-words {
   color: var(--state-bad);
@@ -374,6 +399,22 @@
   flex: 1 1 0%;
   width: auto;
   min-width: 0;
+}
+/* The message going out, where it does not fit on one row: two rows in the label size (OperateQsoStrip `GoingOut`). A
+   message that fits is drawn as it always was. */
+.cockpit-ftstrip[data-strip-form='simple'] .cq-now:has(> .two-rows),
+.cockpit-ftstrip[data-strip-form='simpleTwo'] .cq-now:has(> .two-rows) {
+  padding-block: 0;
+}
+.cockpit-ftstrip[data-strip-form='simple'] .cq-now-msg.two-rows,
+.cockpit-ftstrip[data-strip-form='simpleTwo'] .cq-now-msg.two-rows {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: var(--fs-label);
+  line-height: 1.1;
 }
 .cockpit-ftstrip .ftstrip-ruler > [data-w='msgSimple'] {
   width: 16ch;

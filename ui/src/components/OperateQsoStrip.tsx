@@ -457,13 +457,17 @@ function NoteCell({ notes, onSnap, className, cell, pin }: { notes: StripNote[];
     }
   }, [open])
   const words = (n: StripNote) => n.node ?? n.text
+  // Words that may stand alone where the room is short (`AlarmWords`; ftStrip.css drops the "+N" beside them) carry the
+  // notes that wait in their own hover.
+  const whole = (n: StripNote) => n.title ?? n.text
+  const title = top && (top.level === 'alarm' && top.node ? notes.map(whole).filter(Boolean).join('\n') : whole(top))
   const dismiss = (id: number) =>
     void withErrorToast(() => dismissTxAlarm(id), t('cockpit.txAlarm.dismiss.failed')).then((s) => {
       if (s) onSnap?.(s)
     })
   return (
     <div ref={cellRef} data-cell={cell} className={className} data-level={top?.level} data-note={top?.key} role="group" aria-label={t('operate.strip.note.aria')}>
-      <span className="ftstrip-note-words" role={top?.level === 'alarm' ? 'alert' : 'status'} title={top ? (top.title ?? top.text) : undefined}>
+      <span className="ftstrip-note-words" role={top?.level === 'alarm' ? 'alert' : 'status'} title={title}>
         {top && top.level === 'alarm' && <span aria-hidden="true">▲ </span>}
         {top && words(top)}
       </span>
@@ -504,6 +508,37 @@ function NoteCell({ notes, onSnap, className, cell, pin }: { notes: StripNote[];
   )
 }
 
+
+/** THE MESSAGE GOING OUT in the Simple forms, whole on hover: on one row, or, where that row would cut it, on two smaller
+ *  ones (ftStrip.css `.two-rows`). The callsign's room (#750) came out of this cell, and an ordinary "K1ABC KD9TAW R-10" lost its
+ *  report. Decided by what the row measures, before paint, and again when the cell changes width; the cell and its
+ *  line stay as they are. */
+function GoingOut({ text }: { text: string }) {
+  const ref = useRef<HTMLSpanElement>(null)
+  const [two, setTwo] = useState(false)
+  const measure = useCallback(() => {
+    const el = ref.current
+    if (!el) return
+    const shown = el.className
+    el.classList.remove('two-rows')
+    const cut = el.scrollWidth > el.clientWidth
+    el.className = shown
+    setTwo(cut)
+  }, [])
+  useLayoutEffect(measure)
+  useEffect(() => {
+    const cell = ref.current?.parentElement
+    if (!cell || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(measure)
+    observer.observe(cell)
+    return () => observer.disconnect()
+  }, [measure])
+  return (
+    <span ref={ref} className={`cq-now-msg mono${two ? ' two-rows' : ''}`} title={text}>
+      {text}
+    </span>
+  )
+}
 
 /** Hold Tx, as the ARM cell draws it, and behind the dock's Tx messages key on the Guided board (`FtTuckedControls`). */
 function FtHoldTxButton({ radio, onSetHoldTxFreq }: { radio: RadioStatus; onSetHoldTxFreq?: (on: boolean) => void }) {
@@ -1088,6 +1123,8 @@ export function OperateQsoStrip({
     })
   }
 
+  const goingOut = noTx ? t('operate.strip.now.rxOnly') : isBeacon ? t('operate.strip.now.beacon') : (txNow ?? t('operate.strip.now.listening'))
+
   const periodFaces = [t('operate.strip.period.auto.first'), t('operate.strip.period.auto.second'), t('operate.strip.period.first'), t('operate.strip.period.second')]
   const periodShown = radio?.txCycleAuto ? (radio.txEven ? 0 : 1) : radio?.txEven ? 2 : 3
   const capClass = onAir ? 'tx' : radio?.txRefusal ? 'off' : radio?.txEnabled ? 'rx' : 'off'
@@ -1228,9 +1265,7 @@ export function OperateQsoStrip({
     msg: () => (
       <div key="msg" data-cell="msg" className={`ftstrip-cell ftstrip-msg cq-now${stalled ? ' stalled' : ''}`} role="status">
         <span className="cq-now-label">{stalled ? t('operate.strip.now.stalled') : TX_LABEL}</span>
-        <span className="cq-now-msg mono">
-          {noTx ? t('operate.strip.now.rxOnly') : isBeacon ? t('operate.strip.now.beacon') : (txNow ?? t('operate.strip.now.listening'))}
-        </span>
+        <span className="cq-now-msg mono">{goingOut}</span>
       </div>
     ),
     // AT lg THE MESSAGE AND THE NOTE SHARE ONE CELL (one fixed width): the message, until a note, a refusal or an
@@ -1241,9 +1276,7 @@ export function OperateQsoStrip({
       ) : (
         <div key="msgnote" data-cell="msgnote" className={`ftstrip-cell ftstrip-msg ftstrip-msgnote cq-now${stalled ? ' stalled' : ''}`} role="status">
           <span className="cq-now-label">{stalled ? t('operate.strip.now.stalled') : TX_LABEL}</span>
-          <span className="cq-now-msg mono">
-            {noTx ? t('operate.strip.now.rxOnly') : isBeacon ? t('operate.strip.now.beacon') : (txNow ?? t('operate.strip.now.listening'))}
-          </span>
+          {isSimpleForm(form) ? <GoingOut text={goingOut} /> : <span className="cq-now-msg mono">{goingOut}</span>}
         </div>
       ),
     free: () => (

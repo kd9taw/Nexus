@@ -907,8 +907,10 @@ button.nb-chip:hover {
   text-overflow: ellipsis;
 }
 /* A chip that chooses its words by the room (StatusLane `FittedWords`) keeps the width of the ones it has: shrunk, it
-   would cut them. */
+   would cut them. The box its hidden words are placed in, so the lane clips them: placed in the page, past the bar's end, they
+   gave a small window a scroll bar that lifted Stop TX 10 px as the alarm came (780×438). */
 .status-chip-fitted {
+  position: relative;
   flex-shrink: 0;
 }
 .status-chip svg {

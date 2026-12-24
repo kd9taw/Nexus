@@ -102,11 +102,47 @@ describe('no cell’s width depends on state', () => {
     expect(css(cell, 'width')).toBe('24ch')
     expect(css(cell, 'flex')).toBe('0 0 auto')
   })
-  it('the note cell elsewhere takes what its line leaves, from 12em, at one height', () => {
+  it('the note cell elsewhere takes what its line leaves, from 14em, at one height', () => {
     const cell = at('xl', 2500).querySelector('.ftstrip-note')!
     expect(css(cell, 'flex')).toBe('1 1 0%')
-    expect(css(cell, 'min-width')).toBe('12em')
+    expect(css(cell, 'min-width')).toBe('14em')
     expect(css(cell, 'height')).toBe('calc(1.6em + 2px)')
+  })
+  // The callsign's room (#750) came out of this cell: words that do not fit on one row take a second in the same width.
+  it('the note’s words stand on two rows at most, its height unchanged; a note that is a chip or a list of its own keeps its one', () => {
+    const c = at('xl', 2500)
+    const note = c.querySelector('.ftstrip-note')!
+    const words = note.querySelector('.ftstrip-note-words')!
+    expect(css(words, '-webkit-line-clamp')).toBe('2')
+    expect(css(words, 'white-space')).toBe('normal')
+    for (const key of ['tune', 'hound', 'nocredit', 'contest']) {
+      note.setAttribute('data-note', key)
+      expect(css(words, 'white-space'), key).toBe('nowrap')
+    }
+  })
+  it('in the narrow note cell an unkey alarm’s short words stand alone, without the ▲ and the "+N"; never while the full words are measured', () => {
+    const draw = (form: string, hidden: boolean) => {
+      cleanup()
+      const c = render(
+        <section className="cockpit-qso cockpit-ftstrip" data-strip-form={form}>
+          <div className="ftstrip-line">
+            <div className="ftstrip-cell ftstrip-note" data-level="alarm">
+              <span className="ftstrip-note-words">
+                <span aria-hidden="true">▲ </span>
+                <span className="alarm-short" aria-hidden="true" hidden={hidden}>TX MAY BE ON</span>
+              </span>
+              <button type="button" className="ftstrip-note-more">+1</button>
+            </div>
+          </div>
+        </section>,
+      ).container
+      return [c.querySelector('[aria-hidden]')!, c.querySelector('.ftstrip-note-more')!, c.querySelector('.alarm-short')!].map((e) => css(e, 'display') === 'none')
+    }
+    for (const form of ['two', 'twoOwn', 'three', 'four', 'five']) {
+      expect(draw(form, false), form).toEqual([true, true, false])
+      expect(draw(form, true), `${form}, measuring`).toEqual([false, false, false])
+    }
+    for (const form of ['wide', 'shared', 'one', 'simple', 'simpleTwo']) expect(draw(form, false), form).toEqual([false, false, false])
   })
   it('the ruler the form is decided from marks each fixed width at its cell’s width, in its cell’s font', () => {
     const c = at('xl', 2500)

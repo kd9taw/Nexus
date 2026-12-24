@@ -222,9 +222,9 @@ describe('FT’S STRIP AND DOCK SHEETS: no rule Full reads was edited, and every
   const MARK = "/* ── THE SIMPLE LAYOUT'S FORMS"
   // The sheets as they stood before the Simple forms were added (sha-256 of the whole file then: main at 6615956cf,
   // the tree the Simple layout was merged onto). ftStrip.css's was taken again when both layouts' strips gave the whole
-  // callsign its room (#750), a change to Full's own rules.
+  // callsign its room (#750), a change to Full's own rules, and when the note cell's words were given a second row.
   const BEFORE: Record<string, string> = {
-    'ftStrip.css': '8fe7a1bc828f51ef67f06d9cc7420267591b5703846b21f09520825579b20d8e',
+    'ftStrip.css': '571823cc6c2fdf4469ecc5ae92d1c00c094ae5ceaf211d9076c41bfa25e8f3a7',
     'ftDock.css': 'ef040897125fc79a14f827e39a12df31c32fe04b40d56c2c15d8c443ae098bd9',
   }
   /** What a rule added for Simple may be keyed on: a Simple form's attribute, or a class only a Simple form draws. */
