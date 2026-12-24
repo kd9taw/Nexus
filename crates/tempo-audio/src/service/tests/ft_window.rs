@@ -1767,7 +1767,8 @@ fn an_ft8_overs_audio_stop_does_not_wait_for_the_engine_lock() {
 /// with less than [`TX_METER_OVER_MIN_LEFT_MS`] left it is not asked at all. So the tick that reads
 /// it takes at most the time left plus what the same tick takes when the radio answers at once,
 /// and the audio stop, the unkey and a Stop TX come at most one tick late. The control, 2.6 s from
-/// the end, asks the meter and waits the link's whole deadline, as before: the stall is real.
+/// the end, asks the meter and waits the link's whole deadline, as before: the stall is real. On
+/// the tick that takes a Stop TX no meter is asked at all: the unkey goes first.
 #[test]
 fn a_stalled_meter_read_near_an_overs_end_never_holds_the_loop_past_it() {
     // One over of `tier`, run to the tick `at` ms into its slot with a meter read due there and the
@@ -1821,7 +1822,7 @@ fn a_stalled_meter_read_near_an_overs_end_never_holds_the_loop_past_it() {
         );
         assert_eq!(
             read,
-            left >= TX_METER_OVER_MIN_LEFT_MS,
+            left >= TX_METER_OVER_MIN_LEFT_MS && !stop,
             "{what}: a meter read asked (or not) with {left} ms left"
         );
         if left > 2_000.0 {

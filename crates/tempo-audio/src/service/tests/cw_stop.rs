@@ -200,18 +200,18 @@ fn an_ft710_and_an_ftx1_stop_gets_yaesus_own_playback_stop_and_no_other_radio_do
     }
 }
 
-/// ⭐ STOP TX ON AN FT-710 OR AN FTX-1 UNKEYS WITHIN THE PTT DEADLINE, BEHIND THE PLAYBACK STOPS.
+/// ⭐ STOP TX ON AN FT-710 OR AN FTX-1 UNKEYS WITHIN THE PTT DEADLINE, AHEAD OF THE PLAYBACK STOPS.
 /// Every halt arms the CW abort, in any mode, so every Stop TX on these two radios sends the
-/// `KY` playback stops in the same tick, before the over's `T 0`. Hamlib's rigctld answers a
+/// `KY` playback stops in the same tick, right after the over's `T 0`. Hamlib's rigctld answers a
 /// `w` (send_cmd) by waiting for the radio's reply for the radio's whole read timeout, and a
 /// Yaesu never answers a set: 1000 ms on the FT-710, 2000 ms on the FTX-1 (Hamlib 4.7.1
-/// `ft710.c` / `ftx1.c` `.timeout`), per stop, with the port held. The `T 0` waited behind both
+/// `ft710.c` / `ftx1.c` `.timeout`), per stop, with the port held. The `T 0`, then sent after them, waited behind both
 /// and missed the 700 ms PTT deadline (measured against a real rigctld: the radio got `TX0;`
 /// 2.06 s after Stop on an FT-710, 4.18 s on an FTX-1). This rigctld holds its connection the
 /// same way after a `w` set, and answers rigctld's `W <cmd> 0` (send_cmd_rx, read nothing) at
 /// once with the NUL Hamlib 4.7.1 sends.
 #[test]
-fn a_stop_on_an_ft710_or_an_ftx1_unkeys_in_time_behind_its_playback_stops() {
+fn a_stop_on_an_ft710_or_an_ftx1_unkeys_in_time_ahead_of_its_playback_stops() {
     for (model, name, hold_ms) in [(1049u32, "FT-710", 1000), (1051, "FTX-1", 2000)] {
         let engine = cw_engine(model, "cat", |_| {});
         let (addr, log) = logging_rigctld(move |l| {
@@ -237,13 +237,15 @@ fn a_stop_on_an_ft710_or_an_ftx1_unkeys_in_time_behind_its_playback_stops() {
         step(&mut state, &engine, &mut backend, &mut rig, 140.0);
         let took = started.elapsed();
         let after = lines_since(&log, from);
-        // POSITIVE CONTROL: the playback stops went out, ahead of the unkey.
-        let first_stop = after.iter().position(|l| l.contains("KY00;"));
-        let unkey = after.iter().position(|l| l == "T 0");
-        assert!(
-            matches!((first_stop, unkey), (Some(s), Some(u)) if s < u),
-            "{name}: control: the playback stops must precede the unkey: {after:?}"
-        );
+        // The unkey first, and both playback stops behind it in the same tick.
+        let sent = |want: &str| after.iter().position(|l| l.contains(want));
+        let unkey = sent("T 0");
+        for stop in ["KY00;", "KY10;"] {
+            assert!(
+                unkey.is_some() && sent(stop) > unkey,
+                "{name}: {stop} must follow the unkey: {after:?}"
+            );
+        }
         assert!(
             !rig.keyed,
             "{name}: the unkey must be answered within the PTT deadline (tick took {took:?}): \

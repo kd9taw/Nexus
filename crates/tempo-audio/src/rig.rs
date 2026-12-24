@@ -3630,13 +3630,19 @@ impl Rig {
     /// manufacturer (the WinKeyer path has a reliable Clear-Buffer abort instead).
     /// A stop: written behind any answer a late key still owes, never held back by it
     /// ([`Self::command_lines`]).
+    ///
+    /// With an unkey the radio has not taken (`keyed`), its answer is waited for no longer than a
+    /// PTT's: the next unkey goes out after it, and a link that did not answer the last one may
+    /// not answer this for its whole read window (2.5 s on a slow one).
     pub fn stop_morse(&mut self) -> std::io::Result<()> {
         self.hold_smeter_reader();
         if self.control.is_none() {
             return Ok(());
         }
         let line = "\\stop_morse\n";
-        let reply = self.command_lines(line, None, None, 1, false, true)?;
+        let owed = self.keyed;
+        let deadline = owed.then_some(PTT_DEADLINE_MS);
+        let reply = self.command_lines(line, deadline, None, 1, owed, true)?;
         Self::cat_reply(line, &reply)
     }
     /// Play the rig's voice memory `ch` — Hamlib's `\send_voice_mem`, the exact spelling
