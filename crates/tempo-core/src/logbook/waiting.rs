@@ -153,6 +153,11 @@ impl Waiting {
         let next = if rows.is_empty() {
             None
         } else {
+            #[cfg(test)]
+            {
+                use super::logfile::tests::{before, BEFORE_KEEP};
+                before(&BEFORE_KEEP, &self.dir);
+            }
             let mut kept = Kept::new(&self.dir)?;
             let whose = Whose {
                 folder: self.folder.clone(),

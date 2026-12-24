@@ -789,7 +789,10 @@ fn keep_now(
             ControlFlow::Continue(())
         })
         .map_err(std::io::Error::other)?;
-    kept.set(&rows, &ours(shared))?;
+    // A copy, not the lock: the station needs these under the Engine lock (`accept`), and with it
+    // Stop TX, while this disk may hang.
+    let log = ours(shared).clone();
+    kept.set(&rows, &log)?;
     Ok(rows.iter().filter_map(|r| r.id).collect())
 }
 
@@ -1393,11 +1396,11 @@ fn run(
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::logbook::mirror::MirrorSource;
 
-    type Hook = Arc<dyn Fn() + Send + Sync>;
+    pub(in crate::logbook) type Hook = Arc<dyn Fn() + Send + Sync>;
 
     /// What a test does the moment before a rewrite of `path` renames its new file over the old
     /// — where another machine's write can still land. One per path, so tests running beside
@@ -1407,8 +1410,10 @@ mod tests {
     pub(super) static BEFORE_APPEND: Mutex<Vec<(PathBuf, Hook)>> = Mutex::new(Vec::new());
     /// The same once everything owed is written, before the file is read back.
     pub(super) static AFTER_WORK: Mutex<Vec<(PathBuf, Hook)>> = Mutex::new(Vec::new());
+    /// The same before the contacts on their way are kept in a file, by the folder it goes in.
+    pub(in crate::logbook) static BEFORE_KEEP: Mutex<Vec<(PathBuf, Hook)>> = Mutex::new(Vec::new());
 
-    pub(super) fn before(hooks: &Mutex<Vec<(PathBuf, Hook)>>, path: &std::path::Path) {
+    pub(in crate::logbook) fn before(hooks: &Mutex<Vec<(PathBuf, Hook)>>, path: &std::path::Path) {
         // The list is let go first: a hook that waits would hold the lanes of the other tests.
         let all = hooks.lock().unwrap_or_else(PoisonError::into_inner);
         let ours: Vec<Hook> = all
@@ -2412,6 +2417,115 @@ mod tests {
                 w.accept(stamp, ids, w.status().writes);
             }
         }
+    }
+
+    /// A disk that hangs at `hooks`' next stop for `path`, until the sender returned is dropped (10 s
+    /// at most). The receiver hears that it does.
+    fn hangs(
+        hooks: &'static Mutex<Vec<(PathBuf, Hook)>>,
+        path: PathBuf,
+    ) -> (mpsc::Sender<()>, mpsc::Receiver<()>) {
+        let ((go, wait), (at, heard)) = (mpsc::channel::<()>(), mpsc::channel());
+        let once = Mutex::new(Some((at, wait)));
+        let hook: Hook = Arc::new(move || {
+            let first = once.lock().unwrap().take();
+            if let Some((at, wait)) = first {
+                let _ = at.send(());
+                let _ = wait.recv_timeout(Duration::from_secs(10));
+            }
+        });
+        hooks.lock().unwrap().push((path, hook));
+        (go, heard)
+    }
+
+    /// ⛔ The station calls these under its lock, and Stop TX needs that lock: none may wait for a
+    /// disk, the settings' or the log's, whatever the lane and the keeping thread are at.
+    #[test]
+    fn nothing_the_station_asks_under_its_lock_waits_for_a_disk() {
+        for hung in ["the kept file", "an append", "a rewrite"] {
+            let d = Dir::new("hung");
+            let held = Arc::new(Held::default());
+            let all = rows(&d, 4);
+            let (w, keeps) = lane_with(&d, &held, &all, 2);
+            let away = (hung == "the kept file").then(|| unmount(&d));
+            let (go, heard) = match hung {
+                "the kept file" => hangs(&BEFORE_KEEP, keeps.0.clone()),
+                "an append" => hangs(&BEFORE_APPEND, d.log()),
+                _ => hangs(&BEFORE_RENAME, d.log()),
+            };
+            held.set(&all[..3]);
+            if hung == "a rewrite" {
+                w.rewrite(2);
+            } else {
+                w.append(2, all[2..3].to_vec());
+            }
+            heard.recv_timeout(Duration::from_secs(10)).expect(hung);
+            let (told, done) = mpsc::channel();
+            std::thread::scope(|s| {
+                s.spawn(|| {
+                    let ids = all.iter().filter_map(|r| r.id).collect();
+                    let st = w.status();
+                    w.accept(st.known.unwrap(), ids, st.writes);
+                    w.holds(all[0].id.unwrap());
+                    w.keeps(1);
+                    w.append(3, all[3..].to_vec());
+                    w.rewrite(4);
+                    w.noted(5);
+                    w.sent();
+                    let _ = told.send(());
+                });
+                let free = done.recv_timeout(Duration::from_secs(3));
+                drop(go);
+                assert!(free.is_ok(), "waited for {hung}");
+            });
+            if let Some(away) = away {
+                std::fs::remove_dir_all(&away).unwrap();
+            }
+        }
+    }
+
+    /// ⛔ While the settings' disk takes its time over the kept file, another computer's contact is
+    /// taken in and one more is logged. What is kept then is what still waits, in one file and not
+    /// as it was before; and each contact is in the log once.
+    #[cfg(unix)]
+    #[test]
+    fn what_comes_in_while_the_kept_file_is_written_is_neither_lost_nor_doubled() {
+        let d = Dir::new("slow-keep");
+        let held = Arc::new(Held::default());
+        let all = rows(&d, 5);
+        let (w, keeps) = lane_with(&d, &held, &all, 2);
+        let second = Dir::new("slow-keep-second");
+        w.keep_waiting_in(second.0.clone());
+        let (go, heard) = hangs(&BEFORE_KEEP, keeps.0.clone());
+        mode(&d.0, 0o500);
+        held.set(&all[..3]);
+        w.rewrite(2);
+        w.append(3, all[2..3].to_vec());
+        heard.recv_timeout(Duration::from_secs(10)).unwrap();
+        Logbook::append(&d.log(), &all[4]).unwrap();
+        assert!(soon(|| w.status().foreign_write), "premise: found");
+        held.set(&all);
+        station_reads(&w, &d);
+        w.noted(4);
+        w.append(5, all[3..4].to_vec());
+        drop(go);
+        assert!(
+            soon(|| kept(&keeps) == ["K2ABC", "K3ABC"]),
+            "{:?}",
+            kept(&keeps)
+        );
+        assert_eq!(std::fs::read_dir(&keeps.0).unwrap().count(), 1);
+        mode(&d.0, 0o700);
+        written(&w, 5);
+        let mut there = calls(&d);
+        there.sort();
+        assert_eq!(there, ["K0ABC", "K1ABC", "K2ABC", "K3ABC", "K4ABC"]);
+        assert!(soon(|| std::fs::read_dir(&keeps.0).unwrap().count() == 0));
+        assert_eq!(
+            std::fs::read_dir(&second.0).unwrap().count(),
+            0,
+            "one keeps"
+        );
     }
 
     /// ⛔ The share goes while the launch loads the log from it: its mount point is not the log's
