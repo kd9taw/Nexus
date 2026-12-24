@@ -131,9 +131,8 @@ export function withOsnOff(osn: OsnSettings, off: readonly OsnSwitch[]): OsnSett
 export function switchOsnOff(off: readonly OsnSwitch[]): Promise<Settings | null> {
   return inSettingsQueue(async () => {
     const live = await getSettings()
-    const osn = live.osn && withOsnOff(live.osn, off)
-    if (!osn || JSON.stringify(osn) === JSON.stringify(live.osn)) return null
-    await setSettings({ ...live, osn })
+    if (!live.osn || !off.some((key) => osnOn(live.osn, key))) return null
+    await setSettings({ ...live, osn: withOsnOff(live.osn, off) })
     return getSettings()
   })
 }

@@ -642,6 +642,17 @@ describe('an Open Spotting Network switch turned off', () => {
     await rest()
     expect(api.get('setSettings')).not.toHaveBeenCalled()
   })
+  it('nor to tidy a yes left beside two switches that are off, when one only waiting to go on is turned off again', async () => {
+    await open({ takePart: false, showScores: false, figures: true, sendHeard: false })
+    press(PART)
+    press(HEARD)
+    await rest()
+    expect(api.get('setSettings')).not.toHaveBeenCalled()
+    await apply()
+    await rest()
+    expect(api.get('setSettings')).toHaveBeenCalledTimes(1)
+    expect(osn()).toMatchObject({ takePart: true, sendHeard: false })
+  })
   it('with another radio picked on the page', async () => {
     await open()
     await openTab('radio')
