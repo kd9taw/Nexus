@@ -267,14 +267,15 @@ function parseDoc(md) {
     const m = l && /^(#{2,3})\s+(.+?)\s*$/.exec(l)
     if (m) marks.push({ level: m[1].length, text: m[2], i })
   })
-  if (!marks.length) throw new Error(`${DOC}: no ## headings found`)
-
-  const head = trimBlock(raw.slice(0, marks[0].i).join('\n'))
   const tabs = new Map()
   const bodies = new Map()
   let chrome = null
 
   const h2s = marks.filter((m) => m.level === 2)
+  if (!h2s.length) throw new Error(`${DOC}: no ## headings found`)
+
+  // Up to the first `##`, not the first heading: the lead may hold a `###` of its own.
+  const head = trimBlock(raw.slice(0, h2s[0].i).join('\n'))
   for (let t = 0; t < h2s.length; t++) {
     const start = h2s[t]
     const end = t + 1 < h2s.length ? h2s[t + 1].i : raw.length
@@ -454,8 +455,9 @@ function render(reg, doc, warn) {
       warn.newTabs.push(tab.label)
     }
 
+    // A nested section has no `###` of its own, unless the page wrote it one: that prose stays.
     const rendered = reg.sections
-      .filter((s) => s.tab === tab.id && !s.parent)
+      .filter((s) => s.tab === tab.id && (!s.parent || byId.has(s.id)))
       .map((s) => {
         const hit = byId.get(s.id)
         if (!hit) warn.newSections.push(`${tab.label} ▸ ${s.label}`)

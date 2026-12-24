@@ -919,6 +919,27 @@ configures each one on its own radio, and the pane follows the radio you are on.
 
 The rotator that turns the antenna, and the antenna gain the propagation prediction uses.
 
+### Antenna
+
+The setup wizard's **Your station** step asks for the same things. All of it may stay blank.
+
+- **Antenna type** — "For the predictions. It fills in the usual gain of the type,
+  where there is one. The type you pick here is not sent to anyone." A dipole gets
+  2.15 dBi and a loop one wavelength round 3.3, both free-space figures. The other
+  types stay blank, because one figure would be a guess: a vertical depends on its
+  radials and the soil, a beam on its size (about 6 with 2 elements, 7 with 3, 10
+  with 5), an end-fed on its length, and a magnetic loop on its size and the band. A
+  gain you typed yourself, a 0 too, or a box you cleared is never filled in again.
+- **Antenna gain (dBi)** — "Used by the P.533 predictions as a plain dB
+  shift: no pattern, no take-off angle, and the fast heuristic ignores it. A
+  prediction works out how well others hear you, so it counts this gain once. 0 =
+  isotropic; a dipole is about 2, a 3-element Yagi about 7." Earlier versions had a
+  TX and an RX box. A gain you typed only in the RX box shows here, with a line that
+  says so, and the predictions use it; the stored RX value itself stays as it was. Under the
+  box, always in view: "If you share how your calls end (Open Spotting Network), a gain
+  you type here is sent with your station details. A gain Nexus filled in is not."
+- **Station power (W)** — the same setting as on Power and safety.
+
 ### Rotator
 
 The rotator itself, and its pointing manners. The manners apply to satellite
@@ -974,27 +995,6 @@ auto-track.
 - **Allow flip** — takes a high pass by turning azimuth 180° and running
   elevation past 90°. Off by default: **many rotators cannot mechanically go past 90° elevation.**
   Check your controller first.
-
-### Antenna
-
-The setup wizard's **Your station** step asks for the same things. All of it may stay blank.
-
-- **Antenna type** — "For the predictions. It fills in the usual gain of the type,
-  where there is one. The type you pick here is not sent to anyone." A dipole gets
-  2.15 dBi and a loop one wavelength round 3.3, both free-space figures. The other
-  types stay blank, because one figure would be a guess: a vertical depends on its
-  radials and the soil, a beam on its size (about 6 with 2 elements, 7 with 3, 10
-  with 5), an end-fed on its length, and a magnetic loop on its size and the band. A
-  gain you typed yourself, a 0 too, or a box you cleared is never filled in again.
-- **Antenna gain (dBi)** — "Used by the P.533 predictions as a plain dB
-  shift: no pattern, no take-off angle, and the fast heuristic ignores it. A
-  prediction works out how well others hear you, so it counts this gain once. 0 =
-  isotropic; a dipole is about 2, a 3-element Yagi about 7." Earlier versions had a
-  TX and an RX box. A gain you typed only in the RX box shows here, with a line that
-  says so, and the predictions use it; the stored RX value itself stays as it was. Under the
-  box, always in view: "If you share how your calls end (Open Spotting Network), a gain
-  you type here is sent with your station details. A gain Nexus filled in is not."
-- **Station power (W)** — the same setting as on Power and safety.
 
 ---
 
