@@ -669,6 +669,15 @@ frequency, with the dial, the passband and spots drawn on it as usual.
   on Auto. Only you can see whether the rig unkeys, so try it on a rig you are
   watching. Each radio has its own.
 
+With two or more radios, Nexus also keeps a listening CAT connection to each radio you
+are not using. It opens that port with that radio's own settings, except that a line
+which keys a radio is held low: by **PTT Method**, the **Interface keys RTS** box or a CW
+key line, that radio's own or another radio's on the same port. If Nexus cannot be sure of
+holding it low, it leaves the port closed and the radio's button at the top says why. Every
+time a serial port is opened, RTS and DTR both go up for a moment (about a twentieth of a
+second, and about a seventh for the PTT line of the radio you are using); that comes from
+the computer and Hamlib, and no setting prevents it.
+
 ### Profiles
 
 - **Saved profiles** — **Load** applies a profile merged onto your current

@@ -1,7 +1,8 @@
 //! SETTINGS SAVED FOR A RADIO THAT IS NOT IN USE REACH NO PORT AND NO LINE. The operator works radio
 //! A; radio B is only watched (a read-only connection). Each serial-line, split, scope and monitor
-//! setting saved for B leaves A's connection and B's watch exactly as they are, so nothing is opened,
-//! closed or relaunched and no RTS or DTR line moves; the switch to B then brings B's own.
+//! setting saved for B leaves A's connection exactly as it is. B's watch is opened with B's own lines,
+//! so a new RTS declaration or handshake opens it again, once; nothing else touches it. The switch to
+//! B then brings B's own.
 
 use super::*;
 
@@ -57,8 +58,12 @@ fn save_for_b(e: &mut Engine, changed: &[(&str, serde_json::Value)]) {
     }
 }
 
+/// The settings B's watch is opened with: a new value of one opens it again, once.
+const REOPENS_THE_WATCH: [&str; 2] = ["catRtsKeysPtt", "catSerialHandshake"];
+
 /// ⛔ Each setting alone, for B: A's connection is the one it had (nothing to relaunch or reopen,
-/// sound included), and the monitor keeps B's connection without opening another.
+/// sound included). The monitor keeps B's connection without opening another, except for the two that
+/// connection is made of.
 #[test]
 fn a_setting_saved_for_a_watched_radio_opens_closes_and_moves_nothing() {
     for (name, value) in page_settings() {
@@ -85,7 +90,8 @@ fn a_setting_saved_for_a_watched_radio_opens_closes_and_moves_nothing() {
         let a_now = Transport::from_settings(engine.lock().unwrap().settings());
         assert!(a_now == a_was, "{name}: A's connection and sound");
         watch(150.0);
-        assert_eq!(opened.get(), 1, "{name}: B's watch was reopened");
+        let opens = 1 + u32::from(REOPENS_THE_WATCH.contains(&name));
+        assert_eq!(opened.get(), opens, "{name}: times B's watch was opened");
         assert_eq!(pool.lock().unwrap().len(), 1, "{name}: B's watch closed");
 
         // CONTROL: the same check sees a change that does reopen B's watch.
@@ -94,7 +100,11 @@ fn a_setting_saved_for_a_watched_radio_opens_closes_and_moves_nothing() {
             &[("baud", serde_json::json!(1200))],
         );
         watch(300.0);
-        assert_eq!(opened.get(), 2, "{name}: control, a new baud reopens it");
+        assert_eq!(
+            opened.get(),
+            opens + 1,
+            "{name}: control, a new baud reopens it"
+        );
     }
 }
 

@@ -234,6 +234,19 @@ describe("the picked radio's own settings", () => {
     expect(own(radio(1))).toEqual(B)
   })
 
+  it.each(['auto', 'none'])('the way out a shut radio\'s button names, handshake %s: set for that radio, not for the one in use', async (to) => {
+    await open()
+    await pick('FT-991A')
+    expect(control('catSerialHandshake').shows()).toBe('hardware')
+    const before = copy(station)
+    fireEvent.change(document.querySelector('[data-setting="catSerialHandshake"]')!, { target: { value: to } })
+    await saveAll()
+    expect(radio(1).catSerialHandshake).toBe(to)
+    expect(radio(0)).toEqual(before.radios[0])
+    expect(station.catSerialHandshake).toBe(before.catSerialHandshake)
+    expect(api.get('setSettings')).not.toHaveBeenCalled()
+  })
+
   it('RTS ticked in another window since is not written back by this one', async () => {
     await open()
     await pick('FT-991A')

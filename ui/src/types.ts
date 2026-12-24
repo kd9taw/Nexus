@@ -7343,6 +7343,9 @@ export interface RadioSummary {
   /** A non-active radio whose CAT Nexus refused to start (Hardware handshake where RTS keys a
    * transmitter). Absent when false. */
   catRefused?: boolean
+  /** A non-active radio whose serial port Nexus kept shut because it could not confirm that RTS and
+   * DTR would be held low. Absent when false. */
+  catUnconfirmed?: boolean
   /** Live S-meter (dB rel S9) for the active radio; null otherwise. */
   smeterDb: number | null
   transmitting: boolean

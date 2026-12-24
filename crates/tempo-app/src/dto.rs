@@ -1135,6 +1135,10 @@ pub struct RadioSummary {
     /// false, so every snapshot without a refusal is byte-identical.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub cat_refused: bool,
+    /// A NON-active radio whose serial port Nexus kept shut because it could not confirm that the
+    /// RTS and DTR lines would be held low. The switcher pill says so. ABSENT when false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cat_unconfirmed: bool,
     /// Live S-meter (dB rel S9) for the active radio; `None` otherwise.
     pub smeter_db: Option<i32>,
     pub transmitting: bool,
