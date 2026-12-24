@@ -187,7 +187,8 @@ const control = (name: Own): Control => {
   return all[name]
 }
 const goTo = async (page: Control['page']) => {
-  if (page === 'Microphone') {
+  // On a page of its own, unless it stands on the Radio page already open.
+  if (page === 'Microphone' && !at('headphone-monitor')) {
     fireEvent.click(await findPageRow('Microphone and headphones'))
     await waitFor(() => expect(at('headphone-monitor')).toBeTruthy())
   }
