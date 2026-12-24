@@ -163,6 +163,17 @@ const ROT_POST_PASS: { value: string; labelKey: MessageKey }[] = [
   { value: 'ready', labelKey: 'settings.rotator.postPass.ready' },
 ]
 
+/** What the settled rotator line says beside the connection: a rotator set to move by itself after a pass, or to go
+ * past 90° of elevation. Nothing for one left as it ships, or for no rotator at all. */
+function movesByItself(s: Settings): string[] {
+  if (!((s.rotatorModel ?? 0) > 0 || s.rotatorHost?.trim())) return []
+  const pass = (s.rotPostPass ?? '').trim().toLowerCase()
+  return [
+    pass === 'park' ? t('settings.rotator.settled.park') : pass === 'ready' ? t('settings.rotator.settled.ready') : '',
+    s.rotAllowFlip ? t('settings.rotator.settled.flip') : '',
+  ]
+}
+
 /** Pick just the per-radio CAT/audio/PTT/rotator/native fields — the flat rig form and a radio
  * profile share these exact field names, so this serves BOTH directions: build the save patch
  * from the form, and load a radio's profile into the form (`{...form, ...radioPatch(profile)}`). */
@@ -306,6 +317,7 @@ export function SettingsRotatorAmpLimits({
                   (inUse.rotatorModel ?? 0) > 1 ? inUse.rotatorPort : '',
                   (inUse.rotatorModel ?? 0) > 1 && inUse.rotatorBaud ? String(inUse.rotatorBaud) : '',
                   inUse.rotatorHost,
+                  ...movesByItself(inUse),
                 ]}
               />
               <Waits group="rotator">
@@ -443,7 +455,6 @@ export function SettingsRotatorAmpLimits({
                 </SettingsField>
               )}
 
-              </Waits>
               <SettingsField as="div">
                 <span className="settings-label">{t('settings.rotator.external.label')}</span>
                 <input
@@ -594,7 +605,6 @@ export function SettingsRotatorAmpLimits({
                 <Help k="settings.rotator.calibration.hint" />
               </SettingsField>
 
-              <Waits group="rotator">
               <label className="settings-field">
                 <span className="settings-label">{t('settings.rotator.flip.label')}</span>
                 <span className="settings-input-row">

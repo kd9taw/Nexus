@@ -194,6 +194,7 @@ import { contestSummaryText } from './ContestView'
 import { SECTION_BOX_KEYWORDS, SETTINGS_SECTIONS, resolveTarget, sectionById, sectionsForTab, type SettingsTabId } from '../settings/registry'
 import { EXPERIENCE_LEVELS, featurePreset, foldsSettings, screensTurnedOff, startsFolded, targetOpens } from '../settings/experience'
 import { describeRadioRouting, ROUTE_MODES, ROUTE_MODE_LABEL, type RouteLine } from '../settings/describeRouting'
+import { AntennaFields } from './AntennaFields'
 import { RadioSetupWizard } from './RadioSetupWizard'
 import { useDriving } from './ThisComputerAudio'
 import { asDriveForm, newDriveForm } from '../settings/driveEdit'
@@ -3436,7 +3437,7 @@ export function SettingsPanel({
     (!editingOtherRadio && (radio?.catOk === false || radio?.audioError))
       ? (['radio'] as const)
       : []),
-    ...(((form.rotatorModel ?? 0) === 0 && !form.rotatorHost) || rotatorBaudWrong ? (['rotator'] as const) : []),
+    ...(rotatorBaudWrong ? (['rotator'] as const) : []),
   ]
   const savingView: SavingView = {
     form,
@@ -6272,6 +6273,22 @@ export function SettingsPanel({
             />
           )}
 
+          {shows('antenna-gain') && (
+            <SettingsSection id="antenna-gain" {...fold('antenna-gain')}>
+              <legend>{t('settings.group.antenna')}</legend>
+              <div className="settings-grid">
+                <AntennaFields
+                  inSettings
+                  value={form}
+                  onChange={(patch) => {
+                    markDirty()
+                    setForm((prev) => (prev ? { ...prev, ...patch } : prev))
+                  }}
+                />
+              </div>
+            </SettingsSection>
+          )}
+
           {shows('rotator', 'amplifier', 'power', 'transmit-limits', 'who-may-transmit', 'rig-sharing', 'tci-share', 'other-logs') && (
             <SettingsRotatorAmpLimits
               radio={radio}
@@ -7145,7 +7162,7 @@ export function SettingsPanel({
           )}
 
           {/* ---- Network integrations ---- */}
-          {shows('wsjtx-udp', 'hrd-logging', 'spot-sources', 'propagation', 'fault-logs', 'qso-recording', 'antenna-gain') && (
+          {shows('wsjtx-udp', 'hrd-logging', 'spot-sources', 'propagation', 'fault-logs', 'qso-recording') && (
           <>
           <SettingsSection id="wsjtx-udp" {...fold('wsjtx-udp')}>
             <legend>{t('settings.group.wsjtx')}</legend>
@@ -7647,39 +7664,6 @@ export function SettingsPanel({
                     {t('settings.integrations.qsoWav.reveal')}
                   </button>
                 )}
-              </SettingsField>
-            </div>
-          </SettingsSection>
-
-          <SettingsSection id="antenna-gain" {...fold('antenna-gain')}>
-            <legend>{t('settings.group.antenna')}</legend>
-            <div className="settings-grid">
-              <SettingsField as="div">
-                <span className="settings-label">{t('settings.antennaGain.label')}</span>
-                <div className="settings-inline-pair">
-                  {(['antTxGainDbi', 'antRxGainDbi'] as const).map((k) => (
-                    <input
-                      key={k}
-                      className="settings-input"
-                      type="number"
-                      step="0.5"
-                      min="-10"
-                      max="30"
-                      inputMode="decimal"
-                      aria-label={
-                        k === 'antTxGainDbi'
-                          ? t('settings.antennaGain.tx.aria')
-                          : t('settings.antennaGain.rx.aria')
-                      }
-                      value={form[k] ?? 0}
-                      onChange={(e) => {
-                        const num = Number(e.target.value)
-                        if (!Number.isNaN(num)) updateNum(k, num)
-                      }}
-                    />
-                  ))}
-                </div>
-                <Help k="settings.antennaGain.hint" />
               </SettingsField>
             </div>
           </SettingsSection>

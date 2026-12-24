@@ -4,7 +4,7 @@
 // sound devices and the logins only on Apply, a transmit safety value only on its own Save. Each promise below is one
 // way a half-made change could reach the radio, or a transmit guard could move by itself.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, cleanup, fireEvent, act } from '@testing-library/react'
+import { render, screen, cleanup, fireEvent, act, waitFor, within } from '@testing-library/react'
 import { findPageRow } from './settingsPages.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import { pushToast } from '../toast'
@@ -199,6 +199,96 @@ describe('ordinary settings', () => {
     fireEvent.keyDown(name, { key: 'Enter', code: 'Enter' })
     await rest()
     expect(station.opName).toBe('Sam')
+  })
+
+  it('the antenna type saves at once with its usual gain, a typed gain on leaving the box, and nothing else moves', async () => {
+    openOn()
+    await openTab('antenna')
+    fireEvent.change(await screen.findByLabelText('Antenna type'), { target: { value: 'dipole' } })
+    await rest()
+    expect(saves()).toHaveLength(1)
+    expect([station.antennaKind, station.antTypeGainDbi, station.antTxGainDbi]).toEqual(['dipole', 2.15, 0])
+    const gain = field('Antenna gain (dBi)')
+    expect(gain.value).toBe('2.15')
+    type(gain, '1.5')
+    await rest()
+    expect(saves()).toHaveLength(1)
+    fireEvent.blur(gain)
+    await rest()
+    expect(saves()).toHaveLength(2)
+    expect([station.antTypeGainDbi, station.antTxGainDbi]).toEqual([0, 1.5])
+    expect(station.stationProfiles ?? []).toEqual([])
+  })
+
+  it('one antenna gain and the station power are in view on Antenna and rotator, the antenna before the rotator', async () => {
+    openOn({ antTxGainDbi: 6, antRxGainDbi: 4, stationPowerW: 100, txLevel: 0.4 })
+    await openTab('antenna')
+    expect((await screen.findByLabelText('Antenna gain (dBi)') as HTMLInputElement).value).toBe('6')
+    expect(screen.queryByLabelText(/RX antenna gain/)).toBeNull()
+    const [antenna, rotator] = ['antenna-gain', 'rotator'].map((id) => document.getElementById(`settings-${id}`)!)
+    expect(antenna.compareDocumentPosition(rotator) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    // No rotator set up is one line too, until it is opened.
+    const shown = () => ['textbox', 'spinbutton', 'combobox', 'checkbox'].flatMap((r) => within(rotator).queryAllByRole(r)).length
+    expect(shown()).toBe(0)
+    fireEvent.click(screen.getByRole('button', { name: 'Change: Rotator' }))
+    expect(shown()).toBeGreaterThan(10)
+    const power = field('Station power (W)')
+    expect(power.value).toBe('100')
+    type(power, '50')
+    fireEvent.blur(power)
+    await rest()
+    expect([station.stationPowerW, station.txLevel, station.antRxGainDbi]).toEqual([50, 0.4, 4])
+    for (const live of ['setTxLevel', 'setRadioTxLevel']) expect(api.spies[live]?.mock.calls ?? []).toEqual([])
+  })
+
+  it('an antenna gain kept from the old RX box shows, says so, and becomes a typed gain only by typing', async () => {
+    openOn({ antRxGainDbi: 6 })
+    await openTab('antenna')
+    const gain = (await screen.findByLabelText('Antenna gain (dBi)')) as HTMLInputElement
+    expect(gain.value).toBe('6')
+    expect(screen.getByText(/from the RX box Nexus had before/)).toBeTruthy()
+    // Looked at and left: nothing is saved.
+    gain.focus()
+    fireEvent.blur(gain)
+    await rest()
+    expect(saves()).toHaveLength(0)
+    // A type picked beside it fills nothing in over it, and it is still no typed TX gain.
+    fireEvent.change(field('Antenna type'), { target: { value: 'dipole' } })
+    await rest()
+    expect([station.antTxGainDbi, station.antTypeGainDbi, station.antRxGainDbi]).toEqual([0, 0, 6])
+    expect(gain.value).toBe('6')
+    // Cleared: it stays cleared, and the old value stays in the file.
+    fireEvent.change(gain, { target: { value: '' } })
+    fireEvent.blur(gain)
+    await rest()
+    expect(gain.value).toBe('')
+    expect([station.antTxGainDbi, station.antRxGainDbi]).toEqual([0, 6])
+  })
+
+  it('says under the gain, not behind the "?", that a typed one can be sent, and the help claims no "only"', async () => {
+    openOn({ antTxGainDbi: 6 })
+    await openTab('antenna')
+    const line = await screen.findByText(/a gain you type here is sent/)
+    expect(line.closest('[hidden]')).toBeNull()
+    expect(line.closest('.settings-field')).toBe(field('Antenna gain (dBi)').closest('.settings-field'))
+    expect(document.getElementById('settings-antenna-gain')!.textContent).not.toMatch(/predictions only/)
+  })
+
+  it('the settled rotator line names what moves the rotator by itself, and nothing while that is as shipped', async () => {
+    const line = () => document.querySelector('.settings-settled[data-group="rotator"] .settings-settled-values')!.textContent
+    const ROTATOR = { rotatorModel: 601, rotatorPort: 'COM5', rotatorBaud: 9600 }
+    const with_ = async (held: Partial<Settings>) => {
+      openOn({ ...ROTATOR, ...held })
+      await openTab('antenna')
+      await waitFor(() => expect(line()).toContain('COM5'))
+      const words = line()
+      cleanup()
+      return words
+    }
+    const plain = await with_({})
+    expect(await with_({ rotPostPass: 'stop', rotAllowFlip: false })).toBe(plain)
+    expect(await with_({ rotPostPass: 'park' })).toBe(`${plain} · After a pass: Park`)
+    expect(await with_({ rotPostPass: 'ready', rotAllowFlip: true })).toBe(`${plain} · After a pass: Ready · Allow flip: on`)
   })
 
   it('a list walked with a held arrow saves where it ends, once', async () => {

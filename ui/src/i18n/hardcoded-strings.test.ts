@@ -125,6 +125,8 @@ const MIGRATED = [
   'components/SettingsWeakSignalTab.tsx',
   'components/SettingsRemoteTab.tsx',
   'components/StationProfiles.tsx',
+  'components/AntennaFields.tsx',
+  'settings/antenna.ts',
   // Settings ▸ Logbook ▸ Automatic log copy: born migrated.
   'components/SettingsLogCopy.tsx',
   // A profile's display name, apart from the editor so a panel that names a profile does not import the editor.

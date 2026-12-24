@@ -17,6 +17,7 @@ import {
   setStationProfileQrzKey,
   stationProfileQrzKeyStored,
 } from '../api'
+import { ANTENNA_KINDS } from '../settings/antenna'
 import { withErrorToast } from '../toast'
 import { stationProfileName } from './stationProfileName'
 
@@ -72,19 +73,7 @@ const NUMBER_FIELDS: { key: NumberKey; label: () => string }[] = [
   { key: 'powerW', label: () => t('settings.stationProfiles.power') },
 ]
 
-/** The antenna type, for the Open Spotting Network trial's station details only: the trial server's
- *  kinds, in its order (`tempo_app::osn::ANTENNA_KINDS`), each read through a literal key. */
-const ANTENNA_KINDS: { kind: string; label: () => string }[] = [
-  { kind: 'dipole', label: () => t('settings.stationProfiles.antennaKind.dipole') },
-  { kind: 'vertical', label: () => t('settings.stationProfiles.antennaKind.vertical') },
-  { kind: 'yagi', label: () => t('settings.stationProfiles.antennaKind.yagi') },
-  { kind: 'loop', label: () => t('settings.stationProfiles.antennaKind.loop') },
-  { kind: 'endfed', label: () => t('settings.stationProfiles.antennaKind.endfed') },
-  { kind: 'magloop', label: () => t('settings.stationProfiles.antennaKind.magloop') },
-  { kind: 'other', label: () => t('settings.stationProfiles.antennaKind.other') },
-]
-
-/** The antenna type: optional, Not set by default. Not set stores nothing, and the trial is told the
+/** The antenna type, for the Open Spotting Network trial's station details only: optional, Not set by default. Not set stores nothing, and the trial is told the
  *  type read from the antenna description, which is shown here to accept or leave. */
 function AntennaKind({ antenna, kind, onChange }: { antenna: string; kind: string; onChange: (kind: string) => void }) {
   const [read, setRead] = useState<string | null>(null)

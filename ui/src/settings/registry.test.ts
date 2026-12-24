@@ -448,7 +448,7 @@ describe('the Settings regroup — every section keeps its id and lands on one t
       radio: ['radios', 'radio-routing', 'rig-control', 'audio', 'scope-source', 'rig-more', 'rig-advanced', 'profiles',
         'computer-sound', 'computer-microphone', 'headphone-monitor'],
       power: ['transmit-limits', 'who-may-transmit', 'power', 'amplifier'],
-      antenna: ['rotator', 'antenna-gain'],
+      antenna: ['antenna-gain', 'rotator'],
       ft: ['digital-ft8-ft4', 'quick-reply-macros', 'working-frequencies'],
       phone: ['phone'],
       cw: ['cw'],

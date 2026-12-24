@@ -6992,10 +6992,19 @@ export interface Settings {
   /** LoTW-user highlight window (days; default 365) — calls with an ARRL
    * activity-list upload within this window get the LoTW mark. */
   lotwMaxAgeDays?: number
-  /** Antenna gains (dBi) for the P.533 link budget — 0 = isotropic/wire.
-   * Honest v1: plain dB adders, no pattern modelling; heuristic ignores them. */
+  /** The antenna's gain (dBi) as the operator typed it, 0 = isotropic: a plain dB adder in the P.533
+   * predictions (`predictionGainDbi`, settings/antenna.ts); the heuristic ignores it. */
   antTxGainDbi?: number
+  /** The gain once typed in an RX box of its own: kept, and the antenna's gain where no other was typed
+   * (`predictionGainDbi`). Never sent. */
   antRxGainDbi?: number
+  /** The station's antenna type (settings/antenna.ts), blank for none. Never sent: the Open Spotting Network
+   * trial is told the station profile's own type. */
+  antennaKind?: string
+  /** The usual gain Nexus filled in for `antennaKind`, 0 for none: never the operator's own figure. */
+  antTypeGainDbi?: number
+  /** The one gain box was typed in or cleared: `antRxGainDbi` no longer stands in. */
+  antGainAnswered?: boolean
   /** Editable quick-reply macros, per context. */
   macros: {
     chat: string[]

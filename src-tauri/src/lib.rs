@@ -12820,7 +12820,7 @@ impl PathStation {
             mygrid: st.mygrid.clone(),
             prop_engine: st.prop_engine.clone(),
             power: assumed_power(eng),
-            ant_gain_dbi: st.ant_tx_gain_dbi + st.ant_rx_gain_dbi,
+            ant_gain_dbi: st.prediction_gain_dbi(),
         }
     }
 }
@@ -13016,7 +13016,7 @@ async fn contact_path_day(
         (
             st.mygrid.clone(),
             st.station_power_w,
-            st.ant_tx_gain_dbi + st.ant_rx_gain_dbi,
+            st.prediction_gain_dbi(),
         )
     })
     .await?;
@@ -13052,7 +13052,7 @@ async fn get_path_regions(
             st.mygrid.clone(),
             st.prop_engine.clone(),
             assumed_power(&eng),
-            st.ant_tx_gain_dbi + st.ant_rx_gain_dbi,
+            st.prediction_gain_dbi(),
         )
     };
     let station_power_w = Some(power.watts);
@@ -13851,7 +13851,7 @@ async fn get_band_outlook(
             st.mygrid.clone(),
             st.prop_engine.clone(),
             assumed_power(&eng),
-            st.ant_tx_gain_dbi + st.ant_rx_gain_dbi,
+            st.prediction_gain_dbi(),
         )
     };
     let station_power_w = Some(power.watts);
@@ -14189,6 +14189,69 @@ mod storm_key_tests {
 }
 
 #[cfg(test)]
+mod antenna_counted_once_tests {
+    use super::{path_grades, path_regions, PathStation};
+    use propagation::SpaceWx;
+
+    /// One Yagi entered in both boxes, as the old hint asked for.
+    fn yagi_in_both() -> tempo_app::engine::Engine {
+        let mut e = tempo_app::engine::Engine::new("W9XYZ", "EN37", 0);
+        let mut s = e.settings().clone();
+        s.ant_tx_gain_dbi = 6.0;
+        s.ant_rx_gain_dbi = 6.0;
+        e.apply_settings(s);
+        e
+    }
+
+    /// Every prediction asks how well this station is heard, so it counts one gain, once.
+    #[test]
+    fn one_antenna_in_both_boxes_counts_once() {
+        let e = yagi_in_both();
+        assert_eq!(PathStation::read(&e).ant_gain_dbi, 6.0, "the path card");
+        let kept = (e.settings().ant_tx_gain_dbi, e.settings().ant_rx_gain_dbi);
+        assert_eq!(kept, (6.0, 6.0), "neither value is thrown away");
+        let shared = std::sync::Arc::new(super::Mutex::new(e));
+        let job = path_grades::capture(&shared, 0, None);
+        assert_eq!(job.ant_gain_dbi, 6.0, "the grades of the log");
+    }
+
+    /// The other predictions read their settings inside commands no test can call, so this reads
+    /// the source: nothing on the prediction side touches either gain itself.
+    #[test]
+    fn no_prediction_reads_the_gain_boxes_itself() {
+        for (file, text) in [
+            ("lib.rs", include_str!("lib.rs")),
+            ("path_grades.rs", include_str!("path_grades.rs")),
+        ] {
+            // Split so this test does not find itself.
+            for field in [
+                concat!("st.ant_tx", "_gain_dbi"),
+                concat!("st.ant_rx", "_gain_dbi"),
+            ] {
+                assert_eq!(text.matches(field).count(), 0, "{file}: {field}");
+            }
+        }
+        let asks = include_str!("lib.rs")
+            .matches(concat!("st.prediction", "_gain_dbi()"))
+            .count();
+        assert_eq!(
+            asks, 5,
+            "the path card, a contact's day, regions, outlook, DXpeditions"
+        );
+    }
+
+    /// A region sweep an older Nexus kept on disk, made with both gains added up, is not shown.
+    #[test]
+    fn a_sweep_kept_with_the_old_sum_is_not_served() {
+        let e = yagi_in_both();
+        let key = |gain: f64| {
+            path_regions::sweep_key(0, "EN37", "p533", Some(100.0), gain, &SpaceWx::default())
+        };
+        assert_ne!(key(6.0 + 6.0), key(PathStation::read(&e).ant_gain_dbi));
+    }
+}
+
+#[cfg(test)]
 mod dxped_windows_key_tests {
     use super::dxped_windows_key;
     use propagation::SpaceWx;
@@ -14235,7 +14298,7 @@ async fn get_dxped_windows(
             st.mygrid.clone(),
             st.prop_engine.clone(),
             assumed_power(&eng),
-            st.ant_tx_gain_dbi + st.ant_rx_gain_dbi,
+            st.prediction_gain_dbi(),
         )
     };
     let station_power_w = Some(power.watts);

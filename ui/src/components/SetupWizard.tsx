@@ -35,6 +35,7 @@ import { RadioSetupWizard } from './RadioSetupWizard'
 import { ImportPreview } from './ImportPreview'
 import { LocaleBetaNote } from './LocaleBetaNote'
 import { WizardServices } from './WizardServices'
+import { AntennaFields, type AntennaPower } from './AntennaFields'
 import { WizardLook, type WizardLookProps } from './WizardLook'
 import { importTooLarge } from '../features/logImport'
 import { handsOffToRadioSetup, RADIO_COUNTS, showsServices, type RadioCount } from '../settings/journeys'
@@ -55,7 +56,7 @@ import { WizardLayoutStep } from './WizardLayoutStep'
 /** What the wizard collects beyond the goal profiles: station identity + rig.
  * Only the fields the operator actually touched are set — App merges this into
  * settings with ONE apply_settings write (it's a heavyweight call). */
-export interface WizardDraft {
+export interface WizardDraft extends Partial<AntennaPower> {
   mycall?: string
   mygrid?: string
   rigConn?: string
@@ -232,7 +233,7 @@ type Lead = 'about' | 'look'
  * `settings/experience.ts`), then LOOK AND FEEL (`look`; WizardLook.tsx), early on purpose so a new
  * operator chooses how Nexus looks before anything else is asked. Re-opened from Settings the wizard
  * still opens on the station, its four steps numbered as they were, with Look and feel one step back.
- * 1. STATION (callsign + grid — the locator every feature computes from),
+ * 1. STATION (callsign + grid — the locator every feature computes from — then antenna and power),
  * 2. RIG & AUDIO (auto-detect / Serial-vs-Network with Find-my-Flex + DAX / audio),
  * 3. LOG (optional ADIF import — seeds worked-before / needs / awards from your history),
  * 4. FINISH (license class + optional starter packs + the walkthrough offer —
@@ -314,6 +315,8 @@ export function SetupWizard({ settings, radio, onApply, onTestCat, onProveTx, on
   // --- Step 1: station identity ---
   const [mycall, setMycall] = useState(() => settings?.mycall ?? '')
   const [mygrid, setMygrid] = useState(() => settings?.mygrid ?? '')
+  // The antenna and power answers given in this run, over what the station holds. Only these are written.
+  const [antenna, setAntenna] = useState<Partial<AntennaPower>>({})
 
   // --- Step 2: rig & audio (loaded lazily when the step opens) ---
   const [rigConn, setRigConn] = useState(() => settings?.rigConn ?? 'serial')
@@ -675,6 +678,16 @@ export function SetupWizard({ settings, radio, onApply, onTestCat, onProveTx, on
     if (call !== (settings?.mycall ?? '')) d.mycall = call
     const grid = mygrid.trim()
     if (grid !== (settings?.mygrid ?? '') && (grid === '' || gridOk(grid))) d.mygrid = grid
+    // Each antenna or power answer that is not what the station holds already.
+    if (antenna.antennaKind !== undefined && antenna.antennaKind !== (settings?.antennaKind ?? ''))
+      d.antennaKind = antenna.antennaKind
+    if (antenna.antTxGainDbi !== undefined && antenna.antTxGainDbi !== (settings?.antTxGainDbi ?? 0))
+      d.antTxGainDbi = antenna.antTxGainDbi
+    if (antenna.antTypeGainDbi !== undefined && antenna.antTypeGainDbi !== (settings?.antTypeGainDbi ?? 0))
+      d.antTypeGainDbi = antenna.antTypeGainDbi
+    if (antenna.antGainAnswered && !settings?.antGainAnswered) d.antGainAnswered = true
+    if (antenna.stationPowerW !== undefined && antenna.stationPowerW !== (settings?.stationPowerW ?? null))
+      d.stationPowerW = antenna.stationPowerW
     if (rigConn !== (settings?.rigConn ?? 'serial')) d.rigConn = rigConn
     if (rigAddr.trim() !== (settings?.rigAddr ?? '')) d.rigAddr = rigAddr.trim()
     if (flexRadioIp.trim() !== (settings?.flexRadioIp ?? '')) d.flexRadioIp = flexRadioIp.trim()
@@ -1086,6 +1099,12 @@ export function SetupWizard({ settings, radio, onApply, onTestCat, onProveTx, on
               </span>
             </label>
           </div>
+          <h3 className="wizard-modes-title">{t('setup.antenna.title')}</h3>
+          <AntennaFields
+            value={{ ...settings, ...antenna }}
+            onChange={(patch) => setAntenna((now) => ({ ...now, ...patch }))}
+          />
+          <p className="wizard-field-hint">{t('setup.antenna.note')}</p>
           {/* PSK Reporter spotting is on by default and public: the callsign and grid typed just
               above go up with every station heard. Said here, where they are typed. */}
           <p className="wizard-field-hint">{t('setup.station.pskReporter')}</p>
