@@ -929,11 +929,12 @@ The setup wizard's **Your station** step asks for the same things. All of it may
   radials and the soil, a beam on its size (about 6 with 2 elements, 7 with 3, 10
   with 5), an end-fed on its length, and a magnetic loop on its size and the band. A
   gain you typed yourself is never replaced.
-- **Antenna gain (dBi) — TX / RX** — "Used by the P.533 predictions only, as a
-  plain dB shift: no pattern, no take-off angle, and the fast heuristic ignores it.
-  A prediction works out how well others hear you, so it counts the TX gain, once.
-  0 = isotropic; a dipole is about 2, a 3-element Yagi about 7. Fill in RX only if
-  you listen on another antenna: it is kept, but no prediction uses it yet."
+- **Antenna gain (dBi)** — "Used by the P.533 predictions only, as a plain dB
+  shift: no pattern, no take-off angle, and the fast heuristic ignores it. A
+  prediction works out how well others hear you, so it counts this gain once. 0 =
+  isotropic; a dipole is about 2, a 3-element Yagi about 7." Earlier versions had a
+  TX and an RX box. A gain you typed only in the RX box shows here, with a line that
+  says so, and the predictions use it; the stored RX value itself stays as it was.
 - **Station power (W)** — the same setting as on Power and safety.
 
 ---

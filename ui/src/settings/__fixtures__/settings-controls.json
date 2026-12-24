@@ -2,7 +2,6 @@
 "AntennaFields.tsx select onChange={(e) => onChange(pickAntennaKind(value, e.target.value))}",
 "AntennaFields.tsx NumberBox onChange={(n) => onChange(typeAntennaGain(value, n))}",
 "AntennaFields.tsx NumberBox onChange={(stationPowerW) => onChange({ stationPowerW })}",
-"AntennaFields.tsx NumberBox onChange={(n) => onChange({ antRxGainDbi: n ?? 0 })}",
 "Js8ApiSettings.tsx button onClick={() => onSwitch(key, !on)}",
 "Js8ApiSettings.tsx input onChange={(e) => { const port = parsePort(e.target.value) if (port !== null) onPort(side.port, port) }}",
 "Js8ComposeSettings.tsx input onChange={(e) => onChange({ js8CqText: upperTyped(e.target) })}",

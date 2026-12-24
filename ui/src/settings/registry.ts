@@ -377,17 +377,17 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
 
   // ---- Antenna and rotator ---------------------------------------------------------
   {
+    id: 'antenna-gain',
+    label: 'Antenna',
+    tab: 'antenna',
+    keywords: ['gain', 'dbi', 'p.533', 'prediction', 'antenna gain', 'antenna type', 'dipole', 'station power'],
+  },
+  {
     id: 'rotator',
     label: 'Rotator',
     tab: 'antenna',
     keywords: ['rotor', 'rotator', 'azimuth', 'elevation', 'park', 'beam', 'antenna turn',
       'rotctld', 'yaesu g-5500'],
-  },
-  {
-    id: 'antenna-gain',
-    label: 'Antenna',
-    tab: 'antenna',
-    keywords: ['gain', 'dbi', 'p.533', 'prediction', 'antenna gain'],
   },
 
   // ---- FT8 and FT4 -----------------------------------------------------------------

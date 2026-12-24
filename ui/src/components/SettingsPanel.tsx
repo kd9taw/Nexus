@@ -3379,7 +3379,7 @@ export function SettingsPanel({
   const calledOpen: ApplyGroup[] = [
     ...(editingOtherRadio || form.rigModel === 0 || radio?.catOk === false || catCannotKey ? (['radio'] as const) : []),
     ...(editingOtherRadio || radio?.audioError || (!form.audioIn && !form.audioOut) || flexDaxAudioMissing(form) ? (['sound'] as const) : []),
-    ...(((form.rotatorModel ?? 0) === 0 && !form.rotatorHost) || rotatorBaudWrong ? (['rotator'] as const) : []),
+    ...(rotatorBaudWrong ? (['rotator'] as const) : []),
   ]
   const savingView: SavingView = {
     form,
@@ -6235,6 +6235,22 @@ export function SettingsPanel({
             />
           )}
 
+          {shows('antenna-gain') && (
+            <SettingsSection id="antenna-gain" {...fold('antenna-gain')}>
+              <legend>{t('settings.group.antenna')}</legend>
+              <div className="settings-grid">
+                <AntennaFields
+                  inSettings
+                  value={form}
+                  onChange={(patch) => {
+                    markDirty()
+                    setForm((prev) => (prev ? { ...prev, ...patch } : prev))
+                  }}
+                />
+              </div>
+            </SettingsSection>
+          )}
+
           {shows('rotator', 'amplifier', 'power', 'transmit-limits', 'who-may-transmit', 'rig-sharing', 'tci-share', 'other-logs') && (
             <SettingsRotatorAmpLimits
               radio={radio}
@@ -7107,7 +7123,7 @@ export function SettingsPanel({
           )}
 
           {/* ---- Network integrations ---- */}
-          {shows('wsjtx-udp', 'hrd-logging', 'spot-sources', 'propagation', 'fault-logs', 'qso-recording', 'antenna-gain') && (
+          {shows('wsjtx-udp', 'hrd-logging', 'spot-sources', 'propagation', 'fault-logs', 'qso-recording') && (
           <>
           <SettingsSection id="wsjtx-udp" {...fold('wsjtx-udp')}>
             <legend>{t('settings.group.wsjtx')}</legend>
@@ -7610,20 +7626,6 @@ export function SettingsPanel({
                   </button>
                 )}
               </SettingsField>
-            </div>
-          </SettingsSection>
-
-          <SettingsSection id="antenna-gain" {...fold('antenna-gain')}>
-            <legend>{t('settings.group.antenna')}</legend>
-            <div className="settings-grid">
-              <AntennaFields
-                inSettings
-                value={form}
-                onChange={(patch) => {
-                  markDirty()
-                  setForm((prev) => (prev ? { ...prev, ...patch } : prev))
-                }}
-              />
             </div>
           </SettingsSection>
           </>

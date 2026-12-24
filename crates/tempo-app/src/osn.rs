@@ -2731,6 +2731,7 @@ pub(crate) mod tests {
             let mut answered = s.clone();
             answered.antenna_kind = "dipole".into();
             answered.ant_type_gain_dbi = 2.15;
+            answered.ant_gain_answered = true;
             assert_eq!(
                 answered.prediction_gain_dbi(),
                 2.15,
@@ -2738,6 +2739,12 @@ pub(crate) mod tests {
             );
             let after = station_preview(&answered, "nexus/test").expect("still a call and a grid");
             assert_eq!(after, before, "profile: {profile}");
+            // A gain typed in the old RX box: the predictions use it, and it is not sent as TX.
+            let mut rx_only = s.clone();
+            rx_only.ant_rx_gain_dbi = 6.0;
+            assert_eq!(rx_only.prediction_gain_dbi(), 6.0);
+            let after = station_preview(&rx_only, "nexus/test").expect("still a call and a grid");
+            assert_eq!(after, before, "the RX gain, profile: {profile}");
             // CONTROL: a gain the operator typed is sent, as before, once an antenna is described.
             answered.ant_tx_gain_dbi = 6.0;
             let typed = station_preview(&answered, "nexus/test").expect("a body");

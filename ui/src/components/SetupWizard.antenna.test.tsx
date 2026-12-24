@@ -90,7 +90,7 @@ describe('the first page asks for the antenna and the power', () => {
     put(type(), 'loop')
     expect(gain().value).toBe('1.5')
     expect(screen.queryByText(/The usual gain for this type/)).toBeNull()
-    expect(finished(onApply)).toStrictEqual({ antennaKind: 'loop', antTxGainDbi: 1.5 })
+    expect(finished(onApply)).toStrictEqual({ antennaKind: 'loop', antTxGainDbi: 1.5, antGainAnswered: true })
   })
 
   it('a decimal can be typed through a 0, and a cleared gain stays cleared', () => {
@@ -103,7 +103,7 @@ describe('the first page asks for the antenna and the power', () => {
     put(gain(), '')
     fireEvent.blur(gain())
     expect(gain().value).toBe('')
-    expect(finished(onApply)).toStrictEqual({ antennaKind: 'dipole' })
+    expect(finished(onApply)).toStrictEqual({ antennaKind: 'dipole', antGainAnswered: true })
   })
 })
 
@@ -120,5 +120,22 @@ describe('run again', () => {
     const onApply = open(STORED)
     put(power(), '')
     expect(finished(onApply)).toStrictEqual({ stationPowerW: null })
+  })
+
+  it('a gain kept from the old RX box shows, says so, and is not written as a typed one', () => {
+    const onApply = open({ antRxGainDbi: 6 })
+    expect(gain().value).toBe('6')
+    expect(screen.getByText(/from the RX box Nexus had before/)).toBeTruthy()
+    put(type(), 'yagi')
+    expect(gain().value).toBe('6')
+    expect(finished(onApply)).toStrictEqual({ antennaKind: 'yagi' })
+  })
+
+  it('a cleared gain stays cleared with an old RX value kept', () => {
+    const onApply = open(STORED)
+    put(gain(), '')
+    fireEvent.blur(gain())
+    expect(gain().value).toBe('')
+    expect(finished(onApply)).toStrictEqual({ antTxGainDbi: 0, antGainAnswered: true })
   })
 })

@@ -196,6 +196,7 @@
   "antRxGainDbi": 0.0,
   "antennaKind": "",
   "antTypeGainDbi": 0.0,
+  "antGainAnswered": false,
   "journeyStreakEnabled": false,
   "txWatchdogMin": 6,
   "txEven": true,

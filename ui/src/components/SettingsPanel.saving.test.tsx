@@ -201,13 +201,13 @@ describe('ordinary settings', () => {
   })
 
   it('the antenna type saves at once with its usual gain, a typed gain on leaving the box, and nothing else moves', async () => {
-    openOn({ antRxGainDbi: 4 })
+    openOn()
     await openTab('antenna')
     fireEvent.change(await screen.findByLabelText('Antenna type'), { target: { value: 'dipole' } })
     await rest()
     expect(saves()).toHaveLength(1)
-    expect([station.antennaKind, station.antTypeGainDbi, station.antTxGainDbi, station.antRxGainDbi]).toEqual(['dipole', 2.15, 0, 4])
-    const gain = field('TX antenna gain (dBi)')
+    expect([station.antennaKind, station.antTypeGainDbi, station.antTxGainDbi]).toEqual(['dipole', 2.15, 0])
+    const gain = field('Antenna gain (dBi)')
     expect(gain.value).toBe('2.15')
     type(gain, '1.5')
     await rest()
@@ -215,22 +215,52 @@ describe('ordinary settings', () => {
     fireEvent.blur(gain)
     await rest()
     expect(saves()).toHaveLength(2)
-    expect([station.antTypeGainDbi, station.antTxGainDbi, station.antRxGainDbi]).toEqual([0, 1.5, 4])
+    expect([station.antTypeGainDbi, station.antTxGainDbi]).toEqual([0, 1.5])
     expect(station.stationProfiles ?? []).toEqual([])
   })
 
-  it('both antenna gains and the station power are in view on Antenna and rotator, as they were kept', async () => {
-    openOn({ antTxGainDbi: 6, antRxGainDbi: 6, stationPowerW: 100, txLevel: 0.4 })
+  it('one antenna gain and the station power are in view on Antenna and rotator, the antenna before the rotator', async () => {
+    openOn({ antTxGainDbi: 6, antRxGainDbi: 4, stationPowerW: 100, txLevel: 0.4 })
     await openTab('antenna')
-    expect((await screen.findByLabelText('TX antenna gain (dBi)') as HTMLInputElement).value).toBe('6')
-    expect(field('RX antenna gain (dBi)').value).toBe('6')
+    expect((await screen.findByLabelText('Antenna gain (dBi)') as HTMLInputElement).value).toBe('6')
+    expect(screen.queryByLabelText(/RX antenna gain/)).toBeNull()
+    const [antenna, rotator] = ['antenna-gain', 'rotator'].map((id) => document.getElementById(`settings-${id}`)!)
+    expect(antenna.compareDocumentPosition(rotator) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    // No rotator set up is one line too, until it is opened.
+    expect(document.querySelector<HTMLElement>('[data-waits="rotator"]')!.hidden).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Change: Rotator' }))
+    expect(document.querySelector<HTMLElement>('[data-waits="rotator"]')!.hidden).toBe(false)
     const power = field('Station power (W)')
     expect(power.value).toBe('100')
     type(power, '50')
     fireEvent.blur(power)
     await rest()
-    expect([station.stationPowerW, station.txLevel]).toEqual([50, 0.4])
+    expect([station.stationPowerW, station.txLevel, station.antRxGainDbi]).toEqual([50, 0.4, 4])
     for (const live of ['setTxLevel', 'setRadioTxLevel']) expect(api.spies[live]?.mock.calls ?? []).toEqual([])
+  })
+
+  it('an antenna gain kept from the old RX box shows, says so, and becomes a typed gain only by typing', async () => {
+    openOn({ antRxGainDbi: 6 })
+    await openTab('antenna')
+    const gain = (await screen.findByLabelText('Antenna gain (dBi)')) as HTMLInputElement
+    expect(gain.value).toBe('6')
+    expect(screen.getByText(/from the RX box Nexus had before/)).toBeTruthy()
+    // Looked at and left: nothing is saved.
+    gain.focus()
+    fireEvent.blur(gain)
+    await rest()
+    expect(saves()).toHaveLength(0)
+    // A type picked beside it fills nothing in over it, and it is still no typed TX gain.
+    fireEvent.change(field('Antenna type'), { target: { value: 'dipole' } })
+    await rest()
+    expect([station.antTxGainDbi, station.antTypeGainDbi, station.antRxGainDbi]).toEqual([0, 0, 6])
+    expect(gain.value).toBe('6')
+    // Cleared: it stays cleared, and the old value stays in the file.
+    fireEvent.change(gain, { target: { value: '' } })
+    fireEvent.blur(gain)
+    await rest()
+    expect(gain.value).toBe('')
+    expect([station.antTxGainDbi, station.antRxGainDbi]).toEqual([0, 6])
   })
 
   it('a list walked with a held arrow saves where it ends, once', async () => {

@@ -26,17 +26,26 @@ export const ANTENNA_KINDS: { kind: string; label: () => string }[] = [
  *  its length and transformer. Those stay blank. */
 const USUAL_GAIN_DBI: Partial<Record<string, number>> = { dipole: 2.15, loop: 3.3 }
 
-export type AntennaAnswer = Pick<Settings, 'antennaKind' | 'antTxGainDbi' | 'antTypeGainDbi'>
+export type AntennaAnswer = Pick<
+  Settings,
+  'antennaKind' | 'antTxGainDbi' | 'antRxGainDbi' | 'antTypeGainDbi' | 'antGainAnswered'
+>
+
+/** The gain kept from the RX box Nexus had before, while it stands in as the antenna's: no TX gain was typed and
+ *  the one box is not answered yet. It is never written as a typed TX gain, which the Open Spotting Network trial
+ *  may be sent. 0 for none. */
+export const oldRxGainDbi = (s: AntennaAnswer): number =>
+  s.antTxGainDbi || s.antGainAnswered ? 0 : (s.antRxGainDbi ?? 0)
 
 /** The gain the predictions count (`Settings::prediction_gain_dbi`), 0 for none. */
 export const predictionGainDbi = (s: AntennaAnswer | null | undefined): number =>
-  s?.antTxGainDbi || s?.antTypeGainDbi || 0
+  s ? s.antTxGainDbi || oldRxGainDbi(s) || s.antTypeGainDbi || 0 : 0
 
 /** A type picked: its usual gain is filled in, unless the operator typed one, which is never replaced. */
 export const pickAntennaKind = (now: AntennaAnswer, kind: string): AntennaAnswer => ({
   antennaKind: kind,
   antTxGainDbi: now.antTxGainDbi ?? 0,
-  antTypeGainDbi: now.antTxGainDbi ? 0 : (USUAL_GAIN_DBI[kind] ?? 0),
+  antTypeGainDbi: now.antTxGainDbi || oldRxGainDbi(now) ? 0 : (USUAL_GAIN_DBI[kind] ?? 0),
 })
 
 /** A gain typed, or the box cleared (`null`): it is the operator's from here on. */
@@ -44,4 +53,5 @@ export const typeAntennaGain = (now: AntennaAnswer, gain: number | null): Antenn
   antennaKind: now.antennaKind ?? '',
   antTxGainDbi: gain ?? 0,
   antTypeGainDbi: 0,
+  antGainAnswered: true,
 })

@@ -6,13 +6,10 @@
 import { useState, type ReactNode } from 'react'
 import { t } from '../i18n'
 import type { Settings } from '../types'
-import { ANTENNA_KINDS, pickAntennaKind, predictionGainDbi, typeAntennaGain } from '../settings/antenna'
+import { ANTENNA_KINDS, oldRxGainDbi, pickAntennaKind, predictionGainDbi, typeAntennaGain, type AntennaAnswer } from '../settings/antenna'
 import { Help, SettingsField } from './SettingsHelp'
 
-export type AntennaPower = Pick<
-  Settings,
-  'antennaKind' | 'antTxGainDbi' | 'antTypeGainDbi' | 'antRxGainDbi' | 'stationPowerW'
->
+export type AntennaPower = AntennaAnswer & Pick<Settings, 'stationPowerW'>
 
 /** A number that may be blank. It keeps what is being typed ("0", on the way to "0.5") until the box is left. */
 function NumberBox({
@@ -51,6 +48,7 @@ function NumberBox({
 /** What stands under the gain: whose figure it is, or why there is none. */
 function gainNote(v: AntennaPower): string | null {
   if (v.antTxGainDbi) return null
+  if (oldRxGainDbi(v)) return t('antenna.gain.oldRx')
   if (v.antTypeGainDbi) return t('antenna.gain.usual')
   if (v.antennaKind === 'yagi') return t('antenna.gain.yagi')
   return v.antennaKind ? t('antenna.gain.none') : null
@@ -63,7 +61,7 @@ export function AntennaFields({
 }: {
   value: AntennaPower
   onChange: (patch: Partial<AntennaPower>) => void
-  /** Drawn as Settings' rows, with the RX gain and the help; else as the wizard's boxes. */
+  /** Drawn as Settings' rows, with the help; else as the wizard's boxes. */
   inSettings?: boolean
 }) {
   const box = inSettings ? 'settings-input' : undefined
@@ -88,7 +86,7 @@ export function AntennaFields({
       className={box}
       min="-10"
       max="30"
-      aria-label={inSettings ? t('settings.antennaGain.tx.aria') : t('antenna.gain.label')}
+      aria-label={t('antenna.gain.label')}
       value={predictionGainDbi(value) || null}
       onChange={(n) => onChange(typeAntennaGain(value, n))}
     />
@@ -130,22 +128,9 @@ export function AntennaFields({
         <Help k="settings.antennaKind.hint" />
       </SettingsField>
       <SettingsField as="div">
-        <span className="settings-label">{t('settings.antennaGain.label')}</span>
-        <div className="settings-inline-pair">
-          {gain}
-          <NumberBox
-            className={box}
-            min="-10"
-            max="30"
-            aria-label={t('settings.antennaGain.rx.aria')}
-            value={value.antRxGainDbi || null}
-            onChange={(n) => onChange({ antRxGainDbi: n ?? 0 })}
-          />
-        </div>
-        <span className="settings-hint">
-          {note ? `${note} ` : ''}
-          {t('settings.antennaGain.rxOnly')}
-        </span>
+        <span className="settings-label">{t('antenna.gain.label')}</span>
+        {gain}
+        {note && <span className="settings-hint">{note}</span>}
         <Help k="settings.antennaGain.hint" />
       </SettingsField>
       <SettingsField as="div">

@@ -3474,8 +3474,9 @@ pub struct Settings {
     /// counts is [`Settings::prediction_gain_dbi`], never this and the next added up.
     #[serde(default)]
     pub ant_tx_gain_dbi: f64,
-    /// The gain of a separate receiving antenna. Kept as typed; no prediction asks what this
-    /// station hears, so none reads it.
+    /// The gain once typed in an RX box of its own, which the page no longer has. Kept as typed, so
+    /// an older Nexus still reads it, and it stands in as the antenna's gain where no other was
+    /// typed ([`Settings::prediction_gain_dbi`]). Never sent.
     #[serde(default)]
     pub ant_rx_gain_dbi: f64,
     /// The station's antenna type, as answered in the setup wizard or beside the gain: one of
@@ -3488,6 +3489,10 @@ pub struct Settings {
     /// [`Self::ant_tx_gain_dbi`] so a figure the operator never typed is never sent as theirs.
     #[serde(default)]
     pub ant_type_gain_dbi: f64,
+    /// The operator has typed in the one gain box, or cleared it: [`Self::ant_rx_gain_dbi`] no
+    /// longer stands in. Without this a cleared box would fill itself with the kept RX value.
+    #[serde(default)]
+    pub ant_gain_answered: bool,
     /// Opt-in: track a gentle weekly "on the air" streak in the Journey view.
     /// Off by default (the achievement layer is opt-in, never coercive).
     #[serde(default)]
@@ -8119,6 +8124,7 @@ impl Default for Settings {
             ant_rx_gain_dbi: 0.0,
             antenna_kind: String::new(),
             ant_type_gain_dbi: 0.0,
+            ant_gain_answered: false,
             journey_streak_enabled: false,
             tx_watchdog_min: 6,
             tx_even: true,
@@ -10155,13 +10161,16 @@ impl Settings {
 
     /// The antenna gain (dBi) a path prediction counts. Every prediction runs P.533 from this
     /// station's grid and power to the far end, so each asks how well this station is HEARD: the
-    /// transmitting antenna's gain, once. The RX gain was once added to it, which counted one
-    /// antenna entered in both boxes twice.
+    /// antenna's gain, once. A TX and an RX gain were once added up, which counted one antenna
+    /// entered in both boxes twice.
     ///
-    /// The gain the operator typed, else the usual gain Nexus filled in for the antenna type.
+    /// The gain the operator typed; else the one kept from the old RX box, until the one box is
+    /// answered; else the usual gain Nexus filled in for the antenna type.
     pub fn prediction_gain_dbi(&self) -> f64 {
         if self.ant_tx_gain_dbi != 0.0 {
             self.ant_tx_gain_dbi
+        } else if self.ant_rx_gain_dbi != 0.0 && !self.ant_gain_answered {
+            self.ant_rx_gain_dbi
         } else {
             self.ant_type_gain_dbi
         }
@@ -10785,23 +10794,29 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// A gain the operator typed is what a prediction counts, never with the usual one or the RX
-    /// one on top; with none typed it is the usual gain of the chosen type.
+    /// A gain the operator typed is what a prediction counts, never with another on top. With none
+    /// typed in the one box it is the kept RX gain, until that box is answered; else the usual
+    /// gain of the chosen type.
     #[test]
     fn a_prediction_counts_one_gain_the_typed_one_first() {
-        let gain = |tx: f64, rx: f64, usual: f64| {
+        let answered = |tx: f64, rx: f64, usual: f64, answered: bool| {
             Settings {
                 ant_tx_gain_dbi: tx,
                 ant_rx_gain_dbi: rx,
                 ant_type_gain_dbi: usual,
+                ant_gain_answered: answered,
                 ..Settings::default()
             }
             .prediction_gain_dbi()
         };
+        let gain = |tx, rx, usual| answered(tx, rx, usual, false);
         assert_eq!(gain(6.0, 6.0, 0.0), 6.0);
         assert_eq!(gain(6.0, 0.0, 2.15), 6.0);
-        assert_eq!(gain(0.0, 6.0, 2.15), 2.15);
-        assert_eq!(gain(0.0, 6.0, 0.0), 0.0);
+        assert_eq!(gain(0.0, 6.0, 0.0), 6.0, "only RX was ever filled in");
+        assert_eq!(gain(0.0, 6.0, 2.15), 6.0);
+        assert_eq!(gain(0.0, 0.0, 2.15), 2.15);
+        assert_eq!(answered(0.0, 6.0, 0.0, true), 0.0, "the box was cleared");
+        assert_eq!(answered(0.0, 6.0, 2.15, true), 2.15);
         assert_eq!(
             gain(-3.0, 0.0, 2.15),
             -3.0,

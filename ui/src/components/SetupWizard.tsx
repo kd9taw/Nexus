@@ -685,6 +685,7 @@ export function SetupWizard({ settings, radio, onApply, onTestCat, onProveTx, on
       d.antTxGainDbi = antenna.antTxGainDbi
     if (antenna.antTypeGainDbi !== undefined && antenna.antTypeGainDbi !== (settings?.antTypeGainDbi ?? 0))
       d.antTypeGainDbi = antenna.antTypeGainDbi
+    if (antenna.antGainAnswered && !settings?.antGainAnswered) d.antGainAnswered = true
     if (antenna.stationPowerW !== undefined && antenna.stationPowerW !== (settings?.stationPowerW ?? null))
       d.stationPowerW = antenna.stationPowerW
     if (rigConn !== (settings?.rigConn ?? 'serial')) d.rigConn = rigConn

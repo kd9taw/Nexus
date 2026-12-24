@@ -6994,13 +6994,16 @@ export interface Settings {
   /** The antenna's gain (dBi) as the operator typed it, 0 = isotropic: a plain dB adder in the P.533
    * predictions (`predictionGainDbi`, settings/antenna.ts); the heuristic ignores it. */
   antTxGainDbi?: number
-  /** A separate receiving antenna's gain: kept as typed, read by no prediction. */
+  /** The gain once typed in an RX box of its own: kept, and the antenna's gain where no other was typed
+   * (`predictionGainDbi`). Never sent. */
   antRxGainDbi?: number
   /** The station's antenna type (settings/antenna.ts), blank for none. Never sent: the Open Spotting Network
    * trial is told the station profile's own type. */
   antennaKind?: string
   /** The usual gain Nexus filled in for `antennaKind`, 0 for none: never the operator's own figure. */
   antTypeGainDbi?: number
+  /** The one gain box was typed in or cleared: `antRxGainDbi` no longer stands in. */
+  antGainAnswered?: boolean
   /** Editable quick-reply macros, per context. */
   macros: {
     chat: string[]

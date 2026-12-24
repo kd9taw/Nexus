@@ -14014,7 +14014,7 @@ mod antenna_counted_once_tests {
         e
     }
 
-    /// Every prediction asks how well this station is heard, so it counts the TX gain, once.
+    /// Every prediction asks how well this station is heard, so it counts one gain, once.
     #[test]
     fn one_antenna_in_both_boxes_counts_once() {
         let e = yagi_in_both();

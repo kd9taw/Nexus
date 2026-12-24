@@ -15,7 +15,7 @@ export interface HelpEntry {
 
 export const HELP_INDEX: readonly HelpEntry[] = [
   { name: 'settings.antennaKind.hint', at: 'antenna-gain', label: 'settings.stationProfiles.antennaKind' },
-  { name: 'settings.antennaGain.hint', at: 'antenna-gain', label: 'settings.antennaGain.label' },
+  { name: 'settings.antennaGain.hint', at: 'antenna-gain', label: 'antenna.gain.label' },
   { name: 'settings.digital.stationPower.hint', at: 'antenna-gain', label: 'settings.digital.stationPower.label' },
   { name: 'settings.js8.api.tcp.hint', at: 'js8' },
   { name: 'settings.js8.api.tcpPort.hint', at: 'js8' },
