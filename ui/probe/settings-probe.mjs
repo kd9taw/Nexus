@@ -44,6 +44,10 @@
 //  12. WHAT WAS CHANGED IS MARKED. In both themes: a changed setting's dot is drawn, stands clear against what is behind it (3:1)
 //      and by the name of its setting; "What I changed" at the list's foot can be pressed at the floor and at 390×844, counts
 //      it, and each "Put back" there is what a press at its middle meets. Its control: the dot made the colour of the page.
+//  13. THE MARK OF WHAT WAITS AND THE SEARCH'S ANSWERS ARE WHOLE. In all nine languages, at 1366×768 and at 390×844, in the three
+//      text sizes, with changes waiting on pages of three groups: no mark is cut or pushed out of the list of pages, the list
+//      goes no way sideways, and every answer of the search stands inside the window. Its controls: a mark pushed right and a
+//      list of answers moved right must be seen.
 //
 // THE CONTROL, run every time: a planted 4000 px element in the scroller must read as a sideways scroll, and a
 // search for a section must be able to fail (a label nobody has finds no hit); if either cannot fail the probe says
@@ -578,6 +582,63 @@ try {
       if (theme === 'dark' && size === FLOOR) {
         await p.evaluate(`document.querySelectorAll('.settings-tabs [role=tab]')[${reg.SETTINGS_TABS.findIndex((t) => t.id === 'cw')}].click(); document.documentElement.style.setProperty('--setting-changed', 'var(--panel)'); 1`); await sleep(500)
         if ((await p.evaluate(DOT))?.ratio >= 3) red('control: a dot the colour of the page was not seen')
+      }
+      await p.close()
+    }
+  }
+
+  // 13. The mark of what waits, and the search's answers, are whole.
+  {
+    const PLANT = `(() => { let n = 0
+      for (const e of document.querySelectorAll('.settings-scroll input[type=text], .settings-scroll input[type=number], .settings-scroll input:not([type])')) {
+        if (e.disabled || e.readOnly || n > 5) continue
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(e, e.type === 'number' ? '7' : 'x1')
+        e.dispatchEvent(new Event('input', { bubbles: true })); n++ }
+      return n })()`
+    const MARKS = `(() => { const list = document.querySelector('.settings-tabs'), r = list.getBoundingClientRect(), right = r.left + list.clientLeft + list.clientWidth
+      const bad = []
+      const marks = [...list.querySelectorAll('.settings-tab-waits')].filter((m) => m.offsetWidth > 0)
+      for (const m of marks) { m.scrollIntoView({ block: 'nearest', inline: 'nearest' }); list.scrollLeft = 0; list.closest('.settings-rail').scrollLeft = 0
+        const q = m.getBoundingClientRect(), e = document.elementFromPoint(q.right - 2, q.y + q.height / 2)
+        if (q.right > Math.min(right, innerWidth) + 1 || q.left < r.left - 1 || !e || !m.parentElement.contains(e)) bad.push(m.parentElement.textContent.trim() + ' ' + Math.round(q.left) + '..' + Math.round(q.right) + ' in ..' + Math.round(right)) }
+      return { n: marks.length, sideways: list.scrollWidth - list.clientWidth, bad } })()`
+    const ANSWERS = `(() => { const u = document.querySelector('.settings-search-results'); if (!u) return null
+      const r = u.getBoundingClientRect(), y = r.top + 20, seen = (x) => u.contains(document.elementFromPoint(x, y))
+      const over = [...u.querySelectorAll('span, button')].filter((e) => { const q = e.getBoundingClientRect(); return q.width > 0 && (q.right > Math.min(innerWidth, r.right) + 1 || q.left < r.left - 1) }).map((e) => e.textContent.slice(0, 40))
+      return { n: u.querySelectorAll('[role=option]').length, x: [Math.round(r.left), Math.round(r.right), innerWidth], seen: seen(r.left + 4) && seen(r.right - 20), sideways: u.scrollWidth - u.clientWidth, over } })()`
+    const PHONE = { w: 390, h: 844, scale: 1, name: '390x844' }
+    const answersBad = (a) => !a || !a.n || a.x[0] < 0 || a.x[1] > a.x[2] || !a.seen || a.sideways > 1 || a.over.length > 0
+    const marksBad = (m) => m.n < 2 || m.sideways > 1 || m.bad.length > 0
+    for (const locale of LOCALES) for (const size of [FLOOR, PHONE]) {
+      const p = await openSettings(size, { 'nexus.locale': locale, 'probe.settings': JSON.stringify({ rigModel: 3073, serialPort: 'COM5' }) })
+      if (!p) continue
+      for (const id of ['uploads', 'js8', 'power', 'programs', 'spots']) {
+        await p.evaluate(`document.querySelector('.settings-tab[data-page=${id}]').click(); 1`); await sleep(200)
+        await p.evaluate(`document.querySelectorAll('.service-line[aria-expanded=false], .settings-scroll .settings-group-toggle[aria-expanded=false]').forEach((x) => x.click()); 1`); await sleep(100)
+        await p.evaluate(PLANT); await sleep(100)
+      }
+      await p.evaluate(`document.querySelector('.settings-tab[data-page=home]').click(); 1`)
+      for (const text of ['', 'large', 'larger']) {
+        const at = `${locale}${text && ', ' + text + ' text'} at ${size.name}`
+        await p.evaluate(`(() => { ${text ? `document.documentElement.dataset.textSize = '${text}'` : 'delete document.documentElement.dataset.textSize'}; window.dispatchEvent(new Event('resize')); return 1 })()`); await sleep(400)
+        const list = (open) => size === PHONE && p.evaluate(`(() => { const b = document.querySelector('.settings-all'); if ((b.getAttribute('aria-expanded') === 'true') !== ${open}) b.click(); return 1 })()`)
+        await list(true); await sleep(200)
+        const m = await p.evaluate(MARKS)
+        if (marksBad(m)) red(`${at}: the marks of what waits in the list of pages: ${JSON.stringify(m)}`)
+        await p.evaluate(`(() => { const e = document.querySelector('.settings-search-input'); e.focus(); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(e, 'LoTW'); e.dispatchEvent(new Event('input', { bubbles: true })); return 1 })()`); await sleep(250)
+        const a = await p.evaluate(ANSWERS)
+        if (answersBad(a)) red(`${at}: the search's answers: ${JSON.stringify(a)}`)
+        if (process.env.SETTINGS_SHOTS) {
+          const { data } = await p.call('Page.captureScreenshot', { format: 'png' })
+          await writeFile(join(process.env.SETTINGS_SHOTS, `settings-search-${size.w}-${locale}-${text || 'normal'}.png`), Buffer.from(data, 'base64'))
+        }
+        if (locale === 'en' && !text) {
+          await p.evaluate(`(() => { const s = document.createElement('style'); s.id = 'probe-push'; s.textContent = '.settings-search-results{transform:translateX(1200px)}.settings-tab-waits{transform:translateX(60px)}'; document.head.appendChild(s); return 1 })()`); await sleep(100)
+          if (!answersBad(await p.evaluate(ANSWERS))) red('control: answers pushed out of the window were not seen')
+          if (!marksBad(await p.evaluate(MARKS))) red('control: marks pushed out of the list were not seen')
+          await p.evaluate(`document.getElementById('probe-push').remove(); 1`)
+        }
+        await p.evaluate(`(() => { const e = document.querySelector('.settings-search-input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(e, ''); e.dispatchEvent(new Event('input', { bubbles: true })); e.blur(); return 1 })()`)
       }
       await p.close()
     }
