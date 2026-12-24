@@ -4,6 +4,7 @@ import { t } from '../i18n'
 import { IS_MAC, modChord } from '../platform'
 import { resolveTarget, sectionById, searchSettings, tabById, type SettingsHit } from '../settings/registry'
 import { searchHelp, type HelpHit } from '../settings/helpSearch'
+import { searchNames, type NameHit } from '../settings/settingNames'
 import { searchOldNames, type Heir, type OldName } from '../settings/oldPlaces'
 import type { PageRow } from './SettingsPageList'
 
@@ -66,7 +67,8 @@ const oldWords = ({ kind, name }: OldName): string => {
  * what shipped instead was two reorganisations, each of which decayed. Rearranging asks the
  * operator to guess the same shape the author did. Search lets them say what they want.
  *
- * It queries the registry's `keywords`, not just headings, and THAT is the point: the words
+ * It finds every setting by its own name on its page, in the operator's language (`settingNames.ts`), and it
+ * queries the registry's `keywords`, not just headings, and THAT is the point: the words
  * operators type live in hint text, never in the heading they would have to guess. Nothing in
  * "Rig & CAT" or "Audio" contains "COM port" or "sound card". Issue #62 was an operator who
  * could not find a toggle that had already shipped, folded inside a collapsed group — and it
@@ -107,12 +109,27 @@ export function SettingsSearch({
   }, [])
 
   const hits = useMemo(() => (place ? searchSettings(q).map(place) : searchSettings(q)), [q, place])
+  // The settings by their own names: one typed whole comes before the sections, one typed in part after them.
+  const names = useMemo(
+    () =>
+      searchNames(q).map((n) => {
+        const section = sectionById(n.at.split('--')[0])!
+        const now = place ? place({ section, matched: n.name, score: 0 }).section : section
+        return now === section ? n : { ...n, at: now.id }
+      }),
+    [q, place],
+  )
+  const whole = names.filter((n) => n.exact)
+  const partly = names.filter((n) => !n.exact)
   // Words inside the help behind the "?", after the settings themselves.
   const helpHits = useMemo(() => searchHelp(q), [q])
   // What was a page or a section of the old Settings answers first, with a link to each page that holds it now.
   const oldNames = useMemo(() => searchOldNames(q), [q])
   const links = oldNames.flatMap((o) => o.now)
-  const total = links.length + hits.length + helpHits.length
+  const hitsFrom = links.length + whole.length
+  const partlyFrom = hitsFrom + hits.length
+  const helpFrom = partlyFrom + partly.length
+  const total = helpFrom + helpHits.length
   const hint = useMemo(() => panelHint(q), [q])
 
   // Clamp the highlight whenever the result set shrinks, so Enter can never fire a stale index.
@@ -149,6 +166,30 @@ export function SettingsSearch({
     setOpen(false)
     setQ('')
   }
+  const chooseName = (n: NameHit) => {
+    onPick(n.at)
+    setOpen(false)
+    setQ('')
+  }
+  const nameRow = (n: NameHit, at: number) => (
+    <li key={`name ${n.at} ${n.name}`} role="option" aria-selected={at === active}>
+      <button
+        type="button"
+        className={`settings-search-hit${at === active ? ' active' : ''}`}
+        data-name-hit={n.at}
+        onPointerDown={(e) => {
+          e.preventDefault()
+          chooseName(n)
+        }}
+        onMouseEnter={() => setActive(at)}
+      >
+        <span className="settings-search-hit-label">{n.name}</span>
+        <span className="settings-search-hit-why">
+          {t('settings.search.inSection', { section: pageName(sectionById(n.at.split('--')[0])!.tab) })}
+        </span>
+      </button>
+    </li>
+  )
   /** The section a help stands in, where it has no label of its own. */
   const sectionOf = (h: HelpHit) => sectionById(resolveTarget(h.entry.at)?.section ?? '')?.label ?? ''
 
@@ -171,11 +212,12 @@ export function SettingsSearch({
       setActive((i) => (i - 1 + total) % total)
     } else if (e.key === 'Enter') {
       e.preventDefault() // never submit the settings form from the search box
-      const at = active - links.length
-      const help = helpHits[at - hits.length]
+      const name = whole[active - links.length] ?? partly[active - partlyFrom]
+      const help = helpHits[active - helpFrom]
       if (links[active]) chooseHeir(links[active])
+      else if (name) chooseName(name)
       else if (help) chooseHelp(help)
-      else choose(hits[at] ?? hits[0])
+      else choose(hits[active - hitsFrom] ?? hits[0])
     }
   }
 
@@ -248,17 +290,17 @@ export function SettingsSearch({
             </li>
             )
           ) : (
-            hits.map((h, i) => (
-              <li key={h.group?.id ?? h.section.id} role="option" aria-selected={links.length + i === active}>
+            [...whole.map((n, i) => nameRow(n, links.length + i)), ...hits.map((h, i) => (
+              <li key={h.group?.id ?? h.section.id} role="option" aria-selected={hitsFrom + i === active}>
                 <button
                   type="button"
-                  className={`settings-search-hit${links.length + i === active ? ' active' : ''}`}
+                  className={`settings-search-hit${hitsFrom + i === active ? ' active' : ''}`}
                   // pointerdown fires before the outside-click handler closes the list.
                   onPointerDown={(e) => {
                     e.preventDefault()
                     choose(h)
                   }}
-                  onMouseEnter={() => setActive(links.length + i)}
+                  onMouseEnter={() => setActive(hitsFrom + i)}
                 >
                   <span className="settings-search-hit-label">{h.group?.label ?? h.section.label}</span>
                   {/* A group's hit says which section its card is in. */}
@@ -274,19 +316,19 @@ export function SettingsSearch({
                   )}
                 </button>
               </li>
-            ))
+            )), ...partly.map((n, i) => nameRow(n, partlyFrom + i))]
           )}
           {helpHits.map((h, i) => (
-            <li key={`help ${h.entry.name}`} role="option" aria-selected={links.length + hits.length + i === active}>
+            <li key={`help ${h.entry.name}`} role="option" aria-selected={helpFrom + i === active}>
               <button
                 type="button"
-                className={`settings-search-hit${links.length + hits.length + i === active ? ' active' : ''}`}
+                className={`settings-search-hit${helpFrom + i === active ? ' active' : ''}`}
                 data-help-hit={h.entry.name}
                 onPointerDown={(e) => {
                   e.preventDefault()
                   chooseHelp(h)
                 }}
-                onMouseEnter={() => setActive(links.length + hits.length + i)}
+                onMouseEnter={() => setActive(helpFrom + i)}
               >
                 <span className="settings-search-hit-label">{h.label ?? sectionOf(h)}</span>
                 <span className="settings-search-hit-why">{t('settings.search.inHelp', { text: h.snippet })}</span>

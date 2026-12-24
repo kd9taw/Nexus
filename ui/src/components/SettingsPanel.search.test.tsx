@@ -160,7 +160,9 @@ describe('the operator can find a setting by the words they would use', () => {
     renderPanel(undefined, onSaved)
     const box = await screen.findByRole('combobox', { name: /find a setting/i })
     fireEvent.change(box, { target: { value: 'wpm' } })
-    await screen.findByRole('option', { name: /CW/ })
+    // The section first; the settings with the word in their own name after it.
+    const [first] = await screen.findAllByRole('option')
+    expect(first.textContent).toMatch(/^CW/)
     fireEvent.keyDown(box, { key: 'Enter' })
     await waitFor(() => expect(selectedTab()).toBe('CW'))
     expect(api.spies.setSettings).not.toHaveBeenCalled()
