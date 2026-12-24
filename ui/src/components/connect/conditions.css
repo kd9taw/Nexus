@@ -890,6 +890,12 @@
   overflow-y: auto;
 }
 
+/* A BOARD OF THE OPERATOR'S OWN on this screen draws the map as every free board does, its bars with it, so the map keeps
+   the least height it has there (cockpit-panes.css `--board-map-floor`), not the stock boards'. */
+.conditions-screen[data-own-board] {
+  --free-board-map-floor: initial;
+}
+
 /* THE MAP'S CELL IS A BOX LIKE ITS NEIGHBOURS: the boxes' own line and corner round the map and its toolbar. */
 .conditions-cell > .connect-map {
   border: var(--hairline, 1px) solid var(--border);

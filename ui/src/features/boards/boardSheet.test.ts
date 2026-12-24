@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { BOARD_GAP_PX, CELL_MIN_EM, HEAD_FILL_ROW } from './boardGrid'
 import { HEAD_FILL_MIN_EM } from './boardSchema'
+import { WIDGET_CATALOG } from '../widgets/registry'
 
 // THE BOARD GRID'S STRUCTURAL RULES, COMPUTED (cockpit-panes.css, THE BOARD GRID).
 //
@@ -486,5 +487,23 @@ describe('THE PANE BOX fills its widget frame and hands the pane all of it, scro
   it('the fill guard bites: a pane box that clips, or that keeps a content-height track, is seen (controls)', () => {
     expect(of('board-pane', 'overflow-y', broken('board-pane', 'overflow-y: auto', 'overflow-y: hidden'))).toBe('hidden')
     expect(of('board-pane', 'grid-template-rows', broken('board-pane', 'grid-template-rows: minmax(0, 1fr)', 'grid-template-rows: auto'))).toBe('auto')
+  })
+})
+
+describe('THE MAP’S PANEL fills its widget frame, over a least height that yields on a short window', () => {
+  it('it grows into its widget frame and may shrink to it', () => {
+    expect(of('section-map', 'flex-grow')).toBe('1')
+    expect(of('section-map', 'min-height')).toBe('0')
+    expect(of('section-map', 'min-width')).toBe('0')
+  })
+
+  it('its least height is the frame’s, and the screens that lay their own map out keep the widget’s', () => {
+    expect(WIDGET_CATALOG.get('conditionsMap')?.minHeightKnob).toBe('--board-map-floor')
+    expect(of('board-frame', '--board-map-floor')).toBe('var(--free-board-map-floor, min(22em, calc(0.375 * var(--vh-eff))))')
+    for (const screen of ['conditions-screen', 'section-board']) expect(of(screen, '--free-board-map-floor'), screen).toBe('0px')
+  })
+
+  it('the fill guard bites: a map as tall as its own bars is seen (control)', () => {
+    expect(of('section-map', 'flex-grow', broken('section-map', 'flex: 1 1 auto', 'flex: 0 1 auto'))).toBe('0')
   })
 })

@@ -63,6 +63,15 @@ export function WidgetView({ id, instance, settings }: { id: string; instance: s
   )
   // A box draws over what App lends; a cockpit widget is self-fed and needs nothing lent.
   if (!entry || (entry.source === 'box' && !lent)) return null
+  // THE MAP HAS NO PANE BODY: it is a picture with bars of its own, so it fills its frame (cockpit-panes.css `.section-map`)
+  // with no padding and no scroller between. In a body it was as tall as its bars, and drew no map.
+  if (entry.source !== 'box' && entry.id === 'conditionsMap' && lent) {
+    return (
+      <section className="pane-frame section-map" data-slot={instance} data-widget={entry.id}>
+        <entry.component instance={instance} />
+      </section>
+    )
+  }
   return (
     <section className="pane-frame" data-slot={instance} data-widget={entry.id}>
       <div className="pane-body" style={textScale === 1 ? undefined : ({ '--box-text-scale': textScale } as CSSProperties)}>

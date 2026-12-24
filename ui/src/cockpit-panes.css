@@ -1925,6 +1925,7 @@
   --board-inset: var(--free-board-inset, 8px);
   --board-col-min: 16em;
   --board-row-min: min(10em, calc(0.25 * var(--vh-eff)));
+  --board-map-floor: var(--free-board-map-floor, min(22em, calc(0.375 * var(--vh-eff))));
 }
 .board-canvas {
   flex: 1 1 0;
@@ -2083,6 +2084,7 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
+  --free-board-map-floor: 0px;
 }
 /* THE BAND MAP'S BOX (`.section-bandmap`, features/widgets/sections/BandMapWidget): a bounded column that fills its
    widget frame, the map's own track filling it (components/BandMap measures that track). */
@@ -2093,8 +2095,16 @@
   display: flex;
   flex-direction: column;
 }
-/* THE MAP'S PANEL (`.section-map`): the Conditions map on a section board, in a panel of its own like every other
-   box there; its one child (`.conditions-cell`) fills it. */
+/* THE MAP'S PANEL (`.section-map`): the box the Conditions map stands in on any board but Conditions' own. On a section
+   board a panel of its own, its one child (`.conditions-cell`) filling it; on a free board the panel's frame
+   (features/widgets/WidgetView); on a cockpit's board, where the map is drawn bare, the map itself
+   (features/widgets/conditions/ConditionsMapWidget), which fills its widget frame or the frame above. Inside a
+   `.conditions-cell`, a grid, the map's track gives it its size and `flex` says nothing.
+   ITS LEAST HEIGHT (`--board-map-floor`, set on the frame and named by the widget's `minHeightKnob`): its picker, its
+   toolbar and its keys stand 100 to 190 px tall on most boards, more where they wrap in a narrow column, so the
+   widget's own 12em was all bars and no map. 22em leaves a map under them, and yields on a short window, so an FT
+   canvas at 1366×768 does not scroll for it. The screens whose map had its room before (Conditions' own boards, the
+   sections) hand the frame 0 and keep the 12em they were laid out with. */
 .section-map {
   flex: 1 1 auto;
   min-width: 0;
@@ -2197,6 +2207,7 @@
   flex-direction: column;
   --free-board-gap: 4px;
   --free-board-inset: 4px;
+  --free-board-map-floor: 0px;
 }
 .conditions-boardbar {
   flex: 0 0 auto;
