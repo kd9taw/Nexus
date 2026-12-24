@@ -1175,3 +1175,19 @@ fn a_change_is_made_without_the_notes() {
         assert_eq!((on_disk(&d.settings()), here.told()), (80, 1), "{what}");
     }
 }
+
+/// The notes are for the operator's account alone, as the settings beside them are, also where an
+/// earlier Nexus left them open to others.
+#[cfg(unix)]
+#[test]
+fn the_notes_have_the_rights_of_the_settings() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = Dir::new("notes-rights");
+    let notes = d.0.join("settings.json.presses");
+    std::fs::write(&notes, "{}").unwrap();
+    std::fs::set_permissions(&notes, std::fs::Permissions::from_mode(0o644)).unwrap();
+    let [here, _] = windows(&d, &Arc::default());
+    here.lands(&[1]);
+    let rights = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+    assert_eq!((rights(&notes), rights(&d.settings())), (0o600, 0o600));
+}

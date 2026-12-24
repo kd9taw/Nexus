@@ -3230,6 +3230,8 @@ fn config_dir() -> PathBuf {
 /// the departed radio's id, and with it this `tempo-r<id>/` config dir: settings, window
 /// geometry and journals included. The engine-side uplink consent prunes on remove for exactly
 /// this reason; the per-radio config dirs do not. Also noted in CHANGELOG ▸ Known limitations.
+/// A radio added in a radio window is not concerned: [`claim_radio_id`] passes over an id whose
+/// dir exists.
 fn radio_profile_key(radio_id: u32) -> String {
     format!("r{radio_id}")
 }
@@ -3947,6 +3949,37 @@ fn persist_roster_to_base(change: base_file::Part) {
         return; // the base config itself, or an independent named profile — nothing to mirror
     }
     base_file::send(&config_dir_for(None).join("settings.json"), change);
+}
+
+/// An id for a radio this window is about to add, `least` or higher, that no other window gives
+/// one. A radio window's own list does not say which ids are taken: it does not know the radios
+/// added elsewhere since it opened, and two windows would give two radios one id. So the id is
+/// taken by making the radio's config dir, which one window alone can do, and a busy
+/// `settings.json` holds up nothing. The dir stays when the radio goes: its id is not used again.
+///
+/// The base window, whose saves write its whole list, and an independent named profile keep
+/// `least`.
+///
+/// ⚠️ Never holding the Engine lock: it waits for the disk.
+fn claim_radio_id(least: u32) -> Result<u32, String> {
+    if bound_radio_id().is_none() {
+        return Ok(least);
+    }
+    tempo_core::logbook::io_fence::off_engine_lock("taking a new radio's id");
+    // The main file has the radios whose window was never opened, so without a dir.
+    let listed = roster_names(&config_dir_for(None).join("settings.json"));
+    let mut id = listed.iter().fold(least, |id, (r, _)| id.max(r + 1));
+    loop {
+        match std::fs::create_dir(config_dir_for(Some(&radio_profile_key(id)))) {
+            Ok(()) => return Ok(id),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => id += 1,
+            Err(e) => {
+                return Err(format!(
+                    "Couldn't add a radio: its folder was not made ({e})."
+                ))
+            }
+        }
+    }
 }
 
 /// Mirror ONE radio's name into the BASE profile's settings.json, after a rename in a radio window.
@@ -34533,9 +34566,12 @@ fn add_radio_without_a_password(
 ) -> Result<AppSnapshot, String> {
     let turn = engine_lock(engine).key_changes();
     let _turn = take_turn(&turn);
+    // Only an add and a restore bring a radio in, and both take this turn, so it stays free here.
+    let least = engine_lock(engine).settings().next_radio_id();
+    let id = claim_radio_id(least)?;
     let id = {
         let mut eng = engine_lock(engine);
-        let id = eng.add_radio();
+        let id = eng.add_radio_from(id);
         let mut keys = eng.keys_to_confirm().clone();
         keys.icom_lan.push(id);
         eng.set_keys_to_confirm(keys);

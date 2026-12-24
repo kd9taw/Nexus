@@ -50,9 +50,16 @@ fn put<T: PartialEq>(
     }
 }
 
-/// Have radio `id` in the list as `wanted`, or not in it, if this press still decides that.
+/// The whole list of radios, as a restored backup replaces it: its note says when.
+const LIST: &str = "radio list";
+
+/// Have radio `id` in the list as `wanted`, or not in it, if this press still decides that: no
+/// newer press of that radio, and no backup restored since.
 fn list(press: &mut Press, now: &mut Settings, id: u32, wanted: Option<&RadioProfile>) {
     let as_wanted = radio(now, id).is_some() == wanted.is_some();
+    if press.outdone(LIST, as_wanted) {
+        return;
+    }
     if press.decides(&format!("radio {id}"), as_wanted, |then, now| {
         radio(then, id).is_some() != radio(now, id).is_some()
     }) {
@@ -61,6 +68,9 @@ fn list(press: &mut Press, now: &mut Settings, id: u32, wanted: Option<&RadioPro
         now.ensure_radio_profiles();
         now.ensure_distinct_radio_ports();
         now.ensure_routing_targets();
+        // ⛔ TX: the file's operating radio can be another one now. Its port, PTT way and rig model
+        // are its own: a save copies the flat fields into it, and they are still the gone radio's.
+        now.sync_flat_from_active();
     }
 }
 
@@ -78,6 +88,8 @@ impl Part {
             Part::Added(new) => list(press, now, new.id, Some(new)),
             Part::Removed(id, _) => list(press, now, *id, None),
             Part::Restored(ours) => {
+                // Only its note.
+                press.decides(LIST, true, |_, _| false);
                 // The backup's radios first: a list is never left empty on the way.
                 for r in ours {
                     list(press, now, r.id, Some(r));

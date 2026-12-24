@@ -148,11 +148,7 @@ impl Press<'_> {
         as_wanted: bool,
         differs: impl Fn(&Settings, &Settings) -> bool,
     ) -> bool {
-        let note = self.file.notes.get(setting);
-        let came_since = note.is_some() && note != self.seen.and_then(|s| s.notes.get(setting));
-        // A note from the future is one from before the clock was put back. Unless it came while
-        // this press waited, it is an old one, and must not hold the setting for good.
-        let newer_press = note.is_some_and(|&n| n > self.at && (n <= self.now || came_since));
+        let (newer_press, came_since) = self.noted(setting);
         let changed_unnoted = !came_since
             && self
                 .seen
@@ -163,6 +159,25 @@ impl Press<'_> {
         }
         self.kept |= !as_wanted;
         false
+    }
+
+    /// Whether a newer press of `setting`, one that this change is a part of, is noted. The change
+    /// is then not made, and the caller is told, unless all is `as_wanted` already.
+    pub fn outdone(&mut self, setting: &str, as_wanted: bool) -> bool {
+        let (newer_press, _) = self.noted(setting);
+        self.kept |= newer_press && !as_wanted;
+        newer_press
+    }
+
+    /// Whether the note of `setting` is of a newer press than this one, and whether it came while
+    /// this one waited.
+    fn noted(&self, setting: &str) -> (bool, bool) {
+        let note = self.file.notes.get(setting);
+        let came_since = note.is_some() && note != self.seen.and_then(|s| s.notes.get(setting));
+        // A note from the future is one from before the clock was put back. Unless it came while
+        // this press waited, it is an old one, and must not hold the setting for good.
+        let newer_press = note.is_some_and(|&n| n > self.at && (n <= self.now || came_since));
+        (newer_press, came_since)
     }
 }
 
@@ -344,7 +359,7 @@ impl Shared {
         let tmp = beside(&self.path, &format!(".presses.{}.tmp", std::process::id()));
         let written = serde_json::to_vec(notes)
             .map_err(io::Error::other)
-            .and_then(|text| std::fs::write(&tmp, text))
+            .and_then(|text| write_private(&tmp, &text))
             .and_then(|()| std::fs::rename(&tmp, beside(&self.path, ".presses")));
         if let Err(e) = written {
             eprintln!("tempo: couldn't note the last settings change: {e}");
@@ -792,6 +807,15 @@ impl Ticket {
             None => io::Error::other("the settings were not saved"),
         })
     }
+}
+
+/// Write `text` to `path`, for the operator's account alone, as [`Settings::save`] writes.
+fn write_private(path: &Path, text: &[u8]) -> io::Result<()> {
+    let mut open = OpenOptions::new();
+    open.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut open, 0o600);
+    io::Write::write_all(&mut open.open(path)?, text)
 }
 
 /// How long a rewrite waits for another process's rewrite of the same file. A rewrite holds the

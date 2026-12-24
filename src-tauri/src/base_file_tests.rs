@@ -745,8 +745,202 @@ fn a_restored_backup_replaces_the_list_and_the_notes_do_not_grow() {
             "name 1",
             "radio 0",
             "radio 1",
+            "radio list",
             "routing rules"
         ]
     );
     assert_eq!(said(), [] as [&str; 0]);
+}
+
+/// How each radio is reached and keyed.
+type Wiring = Vec<(u32, String, String, u32)>;
+
+fn wiring(s: &Settings) -> Wiring {
+    let of = |r: &tempo_app::settings::RadioProfile| {
+        let (port, ptt) = (r.serial_port.clone(), r.ptt_method.clone());
+        (r.id, port, ptt, r.rig_model)
+    };
+    s.radios.iter().map(of).collect()
+}
+
+/// The wiring a window opens and keys: the flat fields, for the radio it operates.
+fn keyed(s: &Settings) -> Wiring {
+    let (port, ptt) = (s.serial_port.clone(), s.ptt_method.clone());
+    vec![(s.active_radio, port, ptt, s.rig_model)]
+}
+
+/// [`station`], each radio on a port, a PTT way and a rig model of its own.
+fn wired_station() -> Settings {
+    let mut s = station();
+    let wires = [
+        ("COM3", "rts", 1042),
+        ("COM5", "cat", 3073),
+        ("COM7", "dtr", 3081),
+    ];
+    for (r, (port, ptt, model)) in s.radios.iter_mut().zip(wires) {
+        r.serial_port = port.into();
+        r.ptt_method = ptt.into();
+        r.rig_model = model;
+    }
+    s.sync_flat_from_active();
+    s
+}
+
+/// What radio `id`'s own window holds when it opens for the first time: the main file's copy, on
+/// that radio, as `run` makes it.
+fn first_opened(id: u32) -> Settings {
+    let own = config_dir_for(Some(&radio_profile_key(id))).join("settings.json");
+    std::fs::create_dir_all(own.parent().unwrap()).unwrap();
+    std::fs::copy(base(), &own).unwrap();
+    let mut s = Settings::load(&own);
+    s.active_radio = id;
+    s.sync_flat_from_active();
+    s
+}
+
+/// ⛔ TX: THE NEXT RADIO NEVER GETS A GONE RADIO'S PORT, PTT WAY OR RIG MODEL. The main file's
+/// operating radio goes, by a removal in another radio's window or by a restored backup that does
+/// not have it. Every radio left keeps its own wiring, and the one operated next is opened and
+/// keyed by its own: in the main file, and in a radio's window that opens from it for the first
+/// time.
+#[test]
+fn a_radio_that_goes_leaves_its_port_and_ptt_to_no_other() {
+    if !in_a_radio_window("a_radio_that_goes_leaves_its_port_and_ptt_to_no_other") {
+        return;
+    }
+    let all = wiring(&wired_station());
+    let mut wrong = Vec::new();
+    let mut check = |how: &str, left: &[usize]| {
+        landed();
+        let now = Settings::load(&base());
+        let expected: Wiring = left.iter().map(|&i| all[i].clone()).collect();
+        let mut found = vec![("the main file", wiring(&now), expected.clone())];
+        found.push(("its operation", keyed(&now), expected[..1].to_vec()));
+        for radio in &expected {
+            let opened = first_opened(radio.0);
+            found.push(("a new window", wiring(&opened), expected.clone()));
+            found.push(("its own operation", keyed(&opened), vec![radio.clone()]));
+        }
+        for (whose, found, expected) in found {
+            if found != expected {
+                wrong.push(format!("{how}, {whose}: {found:?}, not {expected:?}"));
+            }
+        }
+    };
+
+    let main_file = wired_station();
+    assert_eq!(keyed(&main_file), all[..1], "premise: it operates radio 0");
+    main_file.save(&base()).unwrap();
+    let mut own = main_file.clone();
+    own.active_radio = 1;
+    own.sync_flat_from_active();
+    let engine: SharedEngine = Arc::new(Mutex::new(Engine::with_settings(own)));
+    remove_radio_and_its_password(&engine, 0, &NoVault).unwrap();
+    check("removed", &[1, 2]);
+    assert_eq!(keyed(engine_lock(&engine).settings()), all[1..2]);
+
+    main_file.save(&base()).unwrap();
+    let backup = main_file.radios[1..].to_vec();
+    press(&base(), base_file::Part::Restored(backup));
+    check("a backup without it", &[1, 2]);
+
+    main_file.save(&base()).unwrap();
+    let backup = main_file.radios[2..].to_vec();
+    press(&base(), base_file::Part::Restored(backup));
+    check("a backup with one other", &[2]);
+    assert_eq!(wrong, [] as [&str; 0]);
+}
+
+/// ⛔ TWO RADIOS NEVER SHARE A NUMBER. Two windows each add a radio while the main file is busy, so
+/// neither can know of the other's: each gets a number of its own, and both are in the picker. A
+/// number is not used again after its radio is removed, nor when only the main file has it.
+#[test]
+fn two_windows_that_add_a_radio_never_give_both_the_same_number() {
+    if !in_a_radio_window("two_windows_that_add_a_radio_never_give_both_the_same_number") {
+        return;
+    }
+    let add = |engine: &SharedEngine| {
+        add_radio_without_a_password(engine, &NoVault).unwrap();
+        let eng = engine_lock(engine);
+        eng.settings().radios.last().unwrap().id
+    };
+    let (one, two) = (window(), window());
+    let other = OtherWindow::holds_the_file();
+    let given = [add(&one), add(&two)];
+    other.done(|_| {});
+    landed();
+    let ids = || -> Vec<u32> {
+        let now = Settings::load(&base());
+        now.radios.iter().map(|r| r.id).collect()
+    };
+    let listed = ids();
+    remove_radio_and_its_password(&two, given[1], &NoVault).unwrap();
+    let after_a_removal = add(&two);
+    landed();
+    OtherWindow::holds_the_file().done(|s| {
+        let mut unknown_here = s.radios[0].clone();
+        unknown_here.id = 9;
+        s.radios.push(unknown_here);
+    });
+    let after_the_main_files = add(&one);
+    landed();
+    assert_eq!(
+        (given, listed, after_a_removal, after_the_main_files, ids()),
+        (
+            [3, 4],
+            vec![0, 1, 2, 3, 4],
+            5,
+            10,
+            vec![0, 1, 2, 3, 5, 9, 10]
+        ),
+        "said {:?}",
+        said()
+    );
+    assert_eq!(said(), [] as [&str; 0]);
+}
+
+/// ⛔ A backup restored in another window is the whole list of radios. What this window had pressed
+/// before it and still had waiting, a new radio or an older backup, does not join that list
+/// afterwards, and this window says so. A radio added after the restore does.
+#[test]
+fn nothing_older_joins_a_restored_list_afterwards() {
+    if !in_a_radio_window("nothing_older_joins_a_restored_list_afterwards") {
+        return;
+    }
+    let restored = station().radios[..2].to_vec();
+    let new_radio = || {
+        let mut s = station();
+        s.add_radio_profile();
+        base_file::Part::Added(Box::new(s.radios[3].clone()))
+    };
+    let older_backup = || base_file::Part::Restored(station().radios);
+    let mut wrong = Vec::new();
+    let waiting: [(&str, &dyn Fn() -> base_file::Part); 2] = [
+        ("a new radio", &new_radio),
+        ("an older backup", &older_backup),
+    ];
+    for (what, part) in waiting {
+        let _ = window();
+        let before = said().len();
+        disk_refuses(true);
+        press(&base(), part());
+        std::thread::sleep(Duration::from_millis(300));
+        disk_refuses(false);
+        press(&there(), base_file::Part::Restored(restored.clone()));
+        let theirs = SettingsWriter::of(&there()).flush(Duration::from_secs(60));
+        assert_eq!(theirs, Flushed::Saved, "premise");
+        // On a very busy computer this window's next try can come first; then nothing is refused.
+        let waited = SettingsWriter::of(&base()).flush(Duration::ZERO) == Flushed::OutOfTime;
+        landed();
+        let (now, lines) = (Settings::load(&base()).radios.len(), said().len() - before);
+        if now != 2 || (waited && lines != 1) {
+            wrong.push(format!("{what}: {now} radios, {lines} lines"));
+        }
+    }
+    let before = said().len();
+    press(&base(), new_radio());
+    landed();
+    assert_eq!(wrong, [] as [&str; 0]);
+    assert_eq!(Settings::load(&base()).radios.len(), 3, "added after it");
+    assert_eq!(said().len(), before);
 }
