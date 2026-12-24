@@ -4,7 +4,7 @@
 // sound devices and the logins only on Apply, a transmit safety value only on its own Save. Each promise below is one
 // way a half-made change could reach the radio, or a transmit guard could move by itself.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, cleanup, fireEvent, act } from '@testing-library/react'
+import { render, screen, cleanup, fireEvent, act, within } from '@testing-library/react'
 import { SettingsPanel } from './SettingsPanel'
 import { pushToast } from '../toast'
 import { SETTINGS_TABS } from '../settings/registry'
@@ -227,9 +227,10 @@ describe('ordinary settings', () => {
     const [antenna, rotator] = ['antenna-gain', 'rotator'].map((id) => document.getElementById(`settings-${id}`)!)
     expect(antenna.compareDocumentPosition(rotator) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     // No rotator set up is one line too, until it is opened.
-    expect(document.querySelector<HTMLElement>('[data-waits="rotator"]')!.hidden).toBe(true)
+    const shown = () => ['textbox', 'spinbutton', 'combobox', 'checkbox'].flatMap((r) => within(rotator).queryAllByRole(r)).length
+    expect(shown()).toBe(0)
     fireEvent.click(screen.getByRole('button', { name: 'Change: Rotator' }))
-    expect(document.querySelector<HTMLElement>('[data-waits="rotator"]')!.hidden).toBe(false)
+    expect(shown()).toBeGreaterThan(10)
     const power = field('Station power (W)')
     expect(power.value).toBe('100')
     type(power, '50')

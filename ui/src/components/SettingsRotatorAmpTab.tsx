@@ -427,7 +427,6 @@ export function SettingsRotatorAmpLimits({
                 </SettingsField>
               )}
 
-              </Waits>
               <SettingsField as="div">
                 <span className="settings-label">{t('settings.rotator.external.label')}</span>
                 <input
@@ -578,7 +577,6 @@ export function SettingsRotatorAmpLimits({
                 <Help k="settings.rotator.calibration.hint" />
               </SettingsField>
 
-              <Waits group="rotator">
               <label className="settings-field">
                 <span className="settings-label">{t('settings.rotator.flip.label')}</span>
                 <span className="settings-input-row">
