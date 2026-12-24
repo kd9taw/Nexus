@@ -40,8 +40,26 @@
 //! - **A save whose result decides the change**, Remote's save-then-publish: it stays synchronous
 //!   ([`SettingsWriter::save_now`]), under the Engine lock as before. Being newer than anything
 //!   waiting, a successful one supersedes it.
-//! - **A read-modify-write of the file**, the base profile's mirrors: [`SettingsWriter::rewrite`]
-//!   writes whatever is waiting first, then reads.
+//! - **A read-modify-write whose caller needs the answer** (a radio window's claim of its WSJT-X
+//!   id, a computer driving a station keeping its own two switches): [`SettingsWriter::rewrite`]
+//!   writes whatever is waiting first, then reads. Never under the Engine lock.
+//!
+//! # A change to a file another window writes too
+//!
+//! A radio window's changes for the base profile's file (its radios, their names, the routing
+//! table, simultaneous radios) are read-modify-writes as well, made by commands that hold the
+//! Engine lock. They used to wait there for the disk, and up to two seconds for another window, and
+//! Stop TX waited with them. Now the command hands the change over ([`SettingsWriter::change`]) and
+//! the thread makes it:
+//!
+//! - **In order.** Changes are handed over under the Engine lock and made in that order, all that
+//!   are waiting in one read and one write.
+//! - **Again, for a while.** While another window keeps the file busy, or the disk refuses the
+//!   write, the thread tries again, holding nothing between two tries, until [`CHANGE_PATIENCE`]
+//!   after the last one was handed over. Only then is the caller told that it failed.
+//! - **Never over a newer change of another window's.** Each change is given the file as it stood
+//!   when the thread first saw it, with the changes before it made, beside the file as it is now;
+//!   where the two differ, another window has been there since ([`Edited::NewerKept`]).
 //!
 //! # Several processes, one file
 //!
@@ -55,14 +73,13 @@
 //! - **A crashed window never locks the file out.** The OS drops a process's locks when it ends,
 //!   however it ends (`flock` on Unix, `LockFileEx` on Windows, through std's `File::lock`), as the
 //!   radio claims and the profile lock rely on. The file left behind means nothing.
-//! - **The wait is bounded** ([`CROSS_PROCESS_PATIENCE`]): a radio window's mirrors rewrite under
-//!   the Engine lock, so an unbounded wait on a stalled holder would stall its radio loop. Out of
-//!   patience, the rewrite fails rather than write unlocked, and its caller must say so: the
-//!   change is not in the file. One write stuck on a busy disk can outlast the patience.
+//! - **The wait is bounded** ([`CROSS_PROCESS_PATIENCE`] for a rewrite, [`CHANGE_PATIENCE`] for a
+//!   change). Out of patience, it fails rather than write unlocked, and its caller must say so:
+//!   the change is not in the file. One write stuck on a busy disk can outlast either.
 //! - **It fails open only where the filesystem cannot lock**, as the radio claims do: refusing
 //!   every rewrite there would be worse than the hazard.
 //!
-//! Only the rewrite takes it. A plain save writes a whole snapshot without reading the file, so
+//! Only a rewrite and a change take it. A plain save writes a whole snapshot without reading the file, so
 //! no lock can keep a change it never read; a lost update there is the shared store's to solve.
 //! - **A command whose answer is the save's result**: [`Ticket::wait`], once the lock is released.
 //! - **A quit, a restart, a relaunch and the Windows installer**: [`SettingsWriter::flush`], so
@@ -86,6 +103,27 @@ type Write = Arc<dyn Fn(&Settings, &Path) -> io::Result<()> + Send + Sync>;
 /// What a caller says when the write carrying its change fails.
 type OnFailure = Box<dyn FnOnce(&io::Error) + Send>;
 
+/// What a change did to the file it was given ([`SettingsWriter::change`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Edited {
+    /// The file already says so.
+    Nothing,
+    Changed,
+    /// Another window has changed the same thing since: its change stays, and the caller is told.
+    NewerKept,
+}
+
+/// A change: the file as it stood when the thread first saw the change (`None` when it could not be
+/// read), and the file to make it in. Called once for each try.
+type Edit = Box<dyn Fn(Option<&Settings>, &mut Settings) -> Edited + Send>;
+
+/// A change handed over and not yet in the file.
+struct Change {
+    edit: Edit,
+    seen: Option<Settings>,
+    on_failure: OnFailure,
+}
+
 /// The newest snapshot handed over and not yet written.
 struct Pending {
     seq: u64,
@@ -108,6 +146,15 @@ struct State {
     saved: u64,
     /// How the newest failed write failed, and its number.
     error: Option<(u64, io::ErrorKind, String)>,
+    /// The changes handed over that the thread has not taken yet, in order.
+    changes: Vec<Change>,
+    /// How many changes were ever handed over, how many of those are over (in the file, or failed
+    /// with their callers told), and how many there were when the last ones reached the file.
+    changes_made: u64,
+    changes_over: u64,
+    changes_saved: u64,
+    /// How the last changes that failed did.
+    change_error: Option<String>,
     /// The writer is going: the thread writes what is waiting, then ends.
     closing: bool,
 }
@@ -122,6 +169,8 @@ struct Shared {
     written: Condvar,
     /// Held across every write of the file; see the module header.
     file: Mutex<()>,
+    /// [`CHANGE_PATIENCE`], or less in a test.
+    change_patience: Duration,
 }
 
 /// What a flush found when it returned.
@@ -191,24 +240,127 @@ impl Shared {
         drop(st);
         self.written.notify_all();
     }
+
+    /// Note in each of `fresh` the file as it stands with the changes of `before` made: what a try
+    /// compares with, to see what another window did since. Only a look: a file that cannot be read
+    /// or parsed is left alone, never set aside as [`Settings::load`] would.
+    fn see(&self, before: &[Change], fresh: &mut [Change]) {
+        let on_disk = std::fs::read_to_string(&self.path)
+            .ok()
+            .and_then(|text| serde_json::from_str::<Settings>(&text).ok());
+        let Some(mut seen) = on_disk else { return };
+        // As a load repairs it, so the two compare alike.
+        seen.ensure_radio_profiles();
+        seen.ensure_routing_targets();
+        for change in before {
+            (change.edit)(change.seen.as_ref(), &mut seen);
+        }
+        for change in fresh {
+            change.seen = Some(seen.clone());
+            (change.edit)(change.seen.as_ref(), &mut seen);
+        }
+    }
+
+    /// Make `changes` in the file, in order, in one read and one write, waiting at most `patience`
+    /// for another process. Answers what each one did. The caller holds the file lock.
+    fn make(&self, changes: &[Change], patience: Duration) -> io::Result<Vec<Edited>> {
+        let across = hold_across_processes(&self.path, patience)?;
+        // A panic is a failed write, as in `write_pending`.
+        let made = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let mut now = Settings::load(&self.path);
+            let done: Vec<Edited> = changes
+                .iter()
+                .map(|c| (c.edit)(c.seen.as_ref(), &mut now))
+                .collect();
+            if done.contains(&Edited::Changed) {
+                (self.write)(&now, &self.path)?;
+            }
+            Ok(done)
+        }))
+        .unwrap_or_else(|_| Err(io::Error::other("the settings write panicked")));
+        drop(across);
+        made
+    }
+
+    /// Record `changes` as over, with no lock held, their callers told first as in
+    /// [`Self::finish`].
+    fn finish_changes(&self, changes: Vec<Change>, made: io::Result<Vec<Edited>>) {
+        let over = changes.len() as u64;
+        let newer =
+            io::Error::other("another Nexus window has changed it since, and that change was kept");
+        for (i, change) in changes.into_iter().enumerate() {
+            let why = match &made {
+                Err(e) => e,
+                Ok(done) if done[i] == Edited::NewerKept => &newer,
+                Ok(_) => continue,
+            };
+            let tell = change.on_failure;
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| tell(why)));
+        }
+        let mut st = lock(&self.state);
+        st.changes_over += over;
+        match made {
+            Ok(_) => st.changes_saved = st.changes_over,
+            Err(e) => st.change_error = Some(e.to_string()),
+        }
+        drop(st);
+        self.written.notify_all();
+    }
 }
 
-/// The thread: write the newest snapshot waiting, until the writer goes and nothing is left.
+/// The thread: write the newest snapshot waiting and make the changes waiting, until the writer
+/// goes and nothing is left.
 fn run(shared: Arc<Shared>) {
+    // The changes taken and not yet in the file, when to try them again, and when to give up.
+    let mut waiting: Vec<Change> = Vec::new();
+    let mut again = Instant::now();
+    let mut until = again;
     loop {
-        {
+        let mut fresh = {
             let mut st = lock(&shared.state);
-            while st.pending.is_none() && !st.closing {
-                st = shared.work.wait(st).unwrap_or_else(PoisonError::into_inner);
+            while st.pending.is_none() && st.changes.is_empty() {
+                if waiting.is_empty() {
+                    if st.closing {
+                        return;
+                    }
+                    st = shared.work.wait(st).unwrap_or_else(PoisonError::into_inner);
+                    continue;
+                }
+                let left = again.saturating_duration_since(Instant::now());
+                if left.is_zero() {
+                    break;
+                }
+                st = shared
+                    .work
+                    .wait_timeout(st, left)
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .0;
             }
-            if st.pending.is_none() {
-                return;
-            }
-        }
+            std::mem::take(&mut st.changes)
+        };
         let file = lock(&shared.file);
+        if !fresh.is_empty() {
+            // Before the snapshot is written: it can carry the same change ("use one radio").
+            shared.see(&waiting, &mut fresh);
+            waiting.append(&mut fresh);
+            until = Instant::now() + shared.change_patience;
+        }
         let written = shared.write_pending();
+        // One look at the lock and no wait for it, so nothing else that needs this file waits long.
+        let made = (!waiting.is_empty()).then(|| shared.make(&waiting, Duration::ZERO));
         drop(file);
         shared.finish(written);
+        match made {
+            None => {}
+            Some(Err(e)) if Instant::now() < until => {
+                again = Instant::now()
+                    + match e.kind() {
+                        io::ErrorKind::TimedOut => BUSY_PAUSE,
+                        _ => REFUSED_PAUSE,
+                    };
+            }
+            Some(made) => shared.finish_changes(std::mem::take(&mut waiting), made),
+        }
     }
 }
 
@@ -234,6 +386,10 @@ impl SettingsWriter {
     }
 
     fn new(path: PathBuf, write: Write) -> SettingsWriter {
+        SettingsWriter::with_patience(path, write, CHANGE_PATIENCE)
+    }
+
+    fn with_patience(path: PathBuf, write: Write, change_patience: Duration) -> SettingsWriter {
         SettingsWriter {
             shared: Arc::new(Shared {
                 path,
@@ -242,9 +398,23 @@ impl SettingsWriter {
                 work: Condvar::new(),
                 written: Condvar::new(),
                 file: Mutex::new(()),
+                change_patience,
             }),
             thread: OnceLock::new(),
         }
+    }
+
+    /// Start the thread if it is not running. False when it could not be started.
+    fn started(&self) -> bool {
+        self.thread
+            .get_or_init(|| {
+                let shared = Arc::clone(&self.shared);
+                std::thread::Builder::new()
+                    .name("nexus-settings".into())
+                    .spawn(move || run(shared))
+                    .ok()
+            })
+            .is_some()
     }
 
     /// Hand over `snapshot`, the Engine's settings as the caller's change left them, and return at
@@ -266,16 +436,7 @@ impl SettingsWriter {
              handed over; one handed over after the lock was let go can be numbered after a \
              newer one and win. Take the snapshot and queue it in one hold of the lock."
         );
-        let started = self
-            .thread
-            .get_or_init(|| {
-                let shared = Arc::clone(&self.shared);
-                std::thread::Builder::new()
-                    .name("nexus-settings".into())
-                    .spawn(move || run(shared))
-                    .ok()
-            })
-            .is_some();
+        let started = self.started();
         let mut st = lock(&self.shared.state);
         st.issued += 1;
         let seq = st.issued;
@@ -304,6 +465,47 @@ impl SettingsWriter {
         Ticket {
             seq,
             shared: Arc::clone(&self.shared),
+        }
+    }
+
+    /// Hand over a change to a file other windows write too, and return at once; the thread makes it
+    /// (see "A change to a file another window writes too" in the module header). `on_failure` is
+    /// told when it could not be made, or when another window's newer one was kept.
+    ///
+    /// ⛔ **Call it holding the Engine lock, with values taken under that same hold**, for the
+    /// reason [`Self::queue`] gives: that is the order the changes are made in. `edit` runs on the
+    /// thread, once for each try, so it takes no lock and changes nothing but the settings given.
+    pub fn change(
+        &self,
+        edit: impl Fn(Option<&Settings>, &mut Settings) -> Edited + Send + 'static,
+        on_failure: impl FnOnce(&io::Error) + Send + 'static,
+    ) {
+        debug_assert!(
+            tempo_core::logbook::io_fence::engine_guards_held() > 0,
+            "settings writer: change without the Engine lock. Changes are made in the order they \
+             are handed over: take the values and hand them over in one hold of the lock."
+        );
+        let mut change = Change {
+            edit: Box::new(edit),
+            seen: None,
+            on_failure: Box::new(on_failure),
+        };
+        let started = self.started();
+        let mut st = lock(&self.shared.state);
+        st.changes_made += 1;
+        if started {
+            st.changes.push(change);
+            drop(st);
+            self.shared.work.notify_one();
+        } else {
+            // No thread: made here, as every change was before the thread made them.
+            drop(st);
+            let file = lock(&self.shared.file);
+            self.shared.see(&[], std::slice::from_mut(&mut change));
+            let changes = vec![change];
+            let made = self.shared.make(&changes, CROSS_PROCESS_PATIENCE);
+            drop(file);
+            self.shared.finish_changes(changes, made);
         }
     }
 
@@ -346,18 +548,18 @@ impl SettingsWriter {
         result
     }
 
-    /// Read the file, let `edit` change it, and write it back when `edit` says it did: the base
-    /// profile's mirrors. Whatever was handed over and not yet written is written first, so the
-    /// read sees this process's last change, and nothing else writes the file in between.
+    /// Read the file, let `edit` change it, and write it back when `edit` says it did, for a caller
+    /// that needs the answer. The snapshot handed over and not yet written is written first, so the
+    /// read sees this process's last one, and nothing else writes the file in between.
     ///
-    /// **Exempt from the Engine-lock precondition**, deliberately: it numbers nothing and
-    /// supersedes nothing, so no hand-over can be reordered by it. The base window's "use one
-    /// radio" (`use_single_radio`) calls it with no Engine lock; a per-radio window's mirrors call
-    /// it under one.
+    /// ⚠️ **Never holding the Engine lock**: it waits for the disk, and up to
+    /// [`CROSS_PROCESS_PATIENCE`] for another window. The fence stops it in a debug build. A command
+    /// under the lock hands a [`Self::change`] over instead.
     ///
     /// Another process's rewrite of the same file is kept out from the read to the write; see
     /// "Several processes, one file" in the module header.
     pub fn rewrite(&self, edit: impl FnOnce(&mut Settings) -> bool) -> io::Result<()> {
+        tempo_core::logbook::io_fence::off_engine_lock("a rewrite of a settings file");
         let file = lock(&self.shared.file);
         let written = self.shared.write_pending();
         let result = match hold_across_processes(&self.shared.path, CROSS_PROCESS_PATIENCE) {
@@ -378,7 +580,7 @@ impl SettingsWriter {
         result
     }
 
-    /// Wait until every snapshot handed over so far has been written, for at most `within`, and
+    /// Wait until every snapshot and every change handed over so far has been written, for at most `within`, and
     /// say what was found. A quit, a restart, a relaunch and the Windows installer flush, so the
     /// last change reaches the disk before the process goes.
     ///
@@ -393,8 +595,8 @@ impl SettingsWriter {
         tempo_core::logbook::io_fence::off_engine_lock("a wait for the settings writer");
         let deadline = Instant::now() + within;
         let mut st = lock(&self.shared.state);
-        let upto = st.queued;
-        while st.done < upto {
+        let (upto, changes) = (st.queued, st.changes_made);
+        while st.done < upto || st.changes_over < changes {
             let left = deadline.saturating_duration_since(Instant::now());
             if left.is_zero() {
                 return Flushed::OutOfTime;
@@ -407,11 +609,15 @@ impl SettingsWriter {
                 .0;
         }
         // Done includes a write that failed (its callers told), so ask whether it landed.
-        if st.saved >= upto {
+        let error = if st.saved < upto {
+            st.error.as_ref().map(|(_, _, message)| message)
+        } else if st.changes_saved < changes {
+            st.change_error.as_ref()
+        } else {
             return Flushed::Saved;
-        }
-        Flushed::Failed(match &st.error {
-            Some((_, _, message)) => message.clone(),
+        };
+        Flushed::Failed(match error {
+            Some(message) => message.clone(),
             None => "the settings were not saved".to_string(),
         })
     }
@@ -462,8 +668,16 @@ impl Ticket {
 
 /// How long a rewrite waits for another process's rewrite of the same file. A rewrite holds the
 /// lock for one read and one write of a small file, milliseconds; this is for a holder that has
-/// stalled, so a radio window's loop is never held for long behind it.
+/// stalled, so a caller is never held for long behind it.
 const CROSS_PROCESS_PATIENCE: Duration = Duration::from_secs(2);
+
+/// How long changes are tried again after the last one was handed over. Nobody waits for them but a
+/// quit, and one window's write was seen stuck for 23 s on a busy disk.
+const CHANGE_PATIENCE: Duration = Duration::from_secs(30);
+
+/// The pause before the next try when another window holds the file, and when the write failed.
+const BUSY_PAUSE: Duration = Duration::from_millis(20);
+const REFUSED_PAUSE: Duration = Duration::from_secs(1);
 
 /// Take the exclusive lock every process's rewrite of `path` holds, `<file name>.lock` beside it,
 /// waiting at most `patience` for another process to let go. `Ok(None)` when this filesystem

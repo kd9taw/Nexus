@@ -841,3 +841,163 @@ fn a_window_that_crashed_holding_the_base_file_never_blocks_a_rewrite() {
     );
     assert!(Settings::load(&d.settings()).simultaneous_radios);
 }
+
+/// A change that puts `n` in the QRZ mark, as a mirror puts one setting in the base file.
+fn mark(n: u64) -> impl Fn(Option<&Settings>, &mut Settings) -> Edited + Send {
+    move |seen, now| {
+        if now.qrz_last_sync_unix == n {
+            return Edited::Nothing;
+        }
+        if seen.is_some_and(|s| s.qrz_last_sync_unix != now.qrz_last_sync_unix) {
+            return Edited::NewerKept;
+        }
+        now.qrz_last_sync_unix = n;
+        Edited::Changed
+    }
+}
+
+/// A writer that gives a change `patience`, and what its changes' callers were told.
+fn changing(
+    d: &Dir,
+    write: Write,
+    patience: Duration,
+) -> (SettingsWriter, Arc<Mutex<Vec<String>>>) {
+    Settings::default()
+        .save(&d.settings())
+        .expect("the base file");
+    let w = SettingsWriter::with_patience(d.settings(), write, patience);
+    (w, Arc::default())
+}
+
+/// Hand `n` over, a failure told into `told`.
+fn hand_over(w: &SettingsWriter, told: &Arc<Mutex<Vec<String>>>, n: u64) {
+    let told = Arc::clone(told);
+    locked(|| w.change(mark(n), move |e| lock(&told).push(format!("{n}: {e}"))));
+}
+
+/// ⛔ THE CALLER NEVER WAITS. Another window holds the file and the disk is slow: a change handed
+/// over under the Engine lock returns at once, and is made, in order with the others, once the
+/// other window lets go. Several waiting changes are one write.
+#[test]
+fn changes_wait_for_another_window_off_the_callers_thread_and_land_in_order() {
+    let d = Dir::new("change-order");
+    let (write, rec) = recording(|_| Duration::from_millis(50));
+    let (w, told) = changing(&d, write, Duration::from_secs(30));
+    let holder = File::create(rewrite_lock(&d)).unwrap();
+    holder.lock().expect("another window holds it");
+    let t = Instant::now();
+    for n in 1..=3 {
+        hand_over(&w, &told, n);
+    }
+    assert!(
+        t.elapsed() < Duration::from_millis(500),
+        "{:?}",
+        t.elapsed()
+    );
+    // Longer than a rewrite waits for another window.
+    std::thread::sleep(CROSS_PROCESS_PATIENCE + Duration::from_millis(300));
+    assert_eq!(
+        on_disk(&d.settings()),
+        0,
+        "premise: nothing written unlocked"
+    );
+    holder.unlock().unwrap();
+    assert_eq!(w.flush(Duration::from_secs(30)), Flushed::Saved);
+    assert_eq!(on_disk(&d.settings()), 3, "the last one handed over");
+    assert_eq!(rec.started(), [3], "in one write");
+    assert_eq!(*lock(&told), [] as [&str; 0]);
+}
+
+/// A disk that refuses the write is tried again too, and nothing is said once it is written.
+#[test]
+fn a_change_the_disk_refused_is_made_again() {
+    let d = Dir::new("change-refused");
+    let tries = Arc::new(AtomicUsize::new(0));
+    let t = Arc::clone(&tries);
+    let write: Write = Arc::new(move |s: &Settings, p: &Path| {
+        if t.fetch_add(1, SeqCst) == 0 {
+            return Err(io::Error::other("the disk is full"));
+        }
+        s.save(p)
+    });
+    let (w, told) = changing(&d, write, Duration::from_secs(30));
+    hand_over(&w, &told, 4);
+    assert_eq!(w.flush(Duration::from_secs(30)), Flushed::Saved);
+    assert_eq!((on_disk(&d.settings()), tries.load(SeqCst)), (4, 2));
+    assert_eq!(*lock(&told), [] as [&str; 0]);
+}
+
+/// The tries end: each caller is told, in order, nothing is written later, and a flush says the
+/// change failed. The next change starts afresh.
+#[test]
+fn a_change_that_cannot_be_made_is_given_up_and_told() {
+    let d = Dir::new("change-given-up");
+    let (w, told) = changing(&d, Arc::new(Settings::save), Duration::from_millis(300));
+    let holder = File::create(rewrite_lock(&d)).unwrap();
+    holder.lock().unwrap();
+    hand_over(&w, &told, 5);
+    hand_over(&w, &told, 6);
+    let busy = "another Nexus window is still writing this settings file";
+    assert_eq!(
+        w.flush(Duration::from_secs(30)),
+        Flushed::Failed(busy.into())
+    );
+    assert_eq!(*lock(&told), [format!("5: {busy}"), format!("6: {busy}")]);
+    holder.unlock().unwrap();
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(
+        on_disk(&d.settings()),
+        0,
+        "never written after it was given up"
+    );
+    hand_over(&w, &told, 7);
+    assert_eq!(w.flush(Duration::from_secs(30)), Flushed::Saved);
+    assert_eq!(on_disk(&d.settings()), 7);
+}
+
+/// ⛔ A change that waited never undoes a newer one of another window's: that one stays, and the
+/// caller is told. One handed over after the other window's is the newer, and is made.
+#[test]
+fn a_change_that_waited_leaves_another_windows_newer_one() {
+    let d = Dir::new("change-newer");
+    let (w, told) = changing(&d, Arc::new(Settings::save), Duration::from_secs(30));
+    let holder = File::create(rewrite_lock(&d)).unwrap();
+    holder.lock().unwrap();
+    hand_over(&w, &told, 8);
+    std::thread::sleep(Duration::from_millis(300)); // the thread has seen the file
+    marked(80).save(&d.settings()).unwrap();
+    holder.unlock().unwrap();
+    assert_eq!(w.flush(Duration::from_secs(30)), Flushed::Saved);
+    assert_eq!(on_disk(&d.settings()), 80);
+    assert_eq!(
+        *lock(&told),
+        ["8: another Nexus window has changed it since, and that change was kept"]
+    );
+    hand_over(&w, &told, 9);
+    assert_eq!(w.flush(Duration::from_secs(30)), Flushed::Saved);
+    assert_eq!(on_disk(&d.settings()), 9);
+}
+
+/// A flush waits for a change still being tried, no longer than it was given.
+#[test]
+fn a_flush_waits_for_a_change_and_only_so_long() {
+    let d = Dir::new("change-flush");
+    let (w, told) = changing(&d, Arc::new(Settings::save), Duration::from_secs(30));
+    let holder = File::create(rewrite_lock(&d)).unwrap();
+    holder.lock().unwrap();
+    hand_over(&w, &told, 10);
+    assert_eq!(w.flush(Duration::from_millis(200)), Flushed::OutOfTime);
+    holder.unlock().unwrap();
+    assert_eq!(w.flush(Duration::from_secs(30)), Flushed::Saved);
+    assert_eq!(on_disk(&d.settings()), 10);
+}
+
+/// Waiting for the disk or another window under the Engine lock stops a debug build.
+#[test]
+#[should_panic(expected = "a rewrite of a settings file")]
+#[cfg(debug_assertions)]
+fn a_rewrite_under_the_engine_lock_is_stopped() {
+    let d = Dir::new("rewrite-fence");
+    let w = SettingsWriter::new(d.settings(), Arc::new(Settings::save));
+    let _ = locked(|| w.rewrite(|_| false));
+}
