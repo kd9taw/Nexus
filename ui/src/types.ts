@@ -7408,6 +7408,9 @@ export interface AppSnapshot {
   clubLink?: ClubLink | null
   /** The most-recent RX slot's decoded signals (drives the live decode feed). */
   recentDecodes: DecodeRow[]
+  /** What the earlier decode passes over `recentDecodes`' period found: with it, every station of the
+   *  period, for the calls over the waterfall. No new decode. Absent when there is none. */
+  earlierDecodes?: DecodeRow[]
   /** The period a band or mode change caught while it was decoding (see `LateDecodes`). Absent
    *  unless there is one, until the first period of the new band or mode decodes. */
   lateDecodes?: LateDecodes

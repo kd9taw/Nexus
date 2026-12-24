@@ -1095,6 +1095,7 @@ impl AppState {
             club_link: None,
             // Filled by the engine from its last decodes; empty at the AppState layer.
             recent_decodes: Vec::new(),
+            earlier_decodes: Vec::new(),
             late_decodes: None,
             highlights: Vec::new(),
             clear_tick: 0,
