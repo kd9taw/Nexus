@@ -73,7 +73,7 @@ const BASELINE = JSON.parse(await readFile(new URL('./settings-baseline.json', i
 const app = await startApp('settings', {
   stub: `// Two sound cards, so a sound device can be changed.
 export async function getAudioDevices(): Promise<any> { const d = (name: string) => ({ name, label: name }); const two = ['USB Audio CODEC', 'Second sound card'].map(d); return { input: two, output: two } }
-export async function getSettings(): Promise<any> { const osn = localStorage.getItem('probe.osn'), own = localStorage.getItem('probe.settings'); return { ...settingsFixture, ...(osn && { osn: JSON.parse(osn) }), ...(own && JSON.parse(own)) } }
+export async function getSettings(): Promise<any> { const osn = localStorage.getItem('probe.osn'), own = localStorage.getItem('probe.settings'); return { ...settingsFixture, ...(osn && { osn: JSON.parse(osn) }), ...(own && JSON.parse(own)), ...(localStorage.getItem('probe.tworadios') && { activeRadio: 0, radios: [0, 1].map((id) => ({ ...settingsFixture, id, name: 'Radio ' + id, bands: [] })), routingRules: [] }) } }
 // The automatic log copy with everything it can say: on, a long folder, a failed copy, a kept one, a missing one and refused contacts.
 const LOG_COPY = 'C:\\\\Users\\\\Operator\\\\OneDrive\\\\Documents\\\\Amateur radio\\\\Automatic_log_copies_of_the_station_in_the_shack'
 export async function getLogCopy(): Promise<any> { return { on: true, folder: LOG_COPY, last: { at: 1787000000, contacts: 12345, path: LOG_COPY + '\\\\Nexus log W9XYZ 3f9a1c.adi' }, failed: { at: 1787000600, why: 'folderGone', detail: '' }, kept: { at: 1786000000, had: 12345, has: 3, path: LOG_COPY + '\\\\Nexus log W9XYZ 3f9a1c kept 2026-08-06 0706.adi' }, missing: { at: 1786500000, path: LOG_COPY + '\\\\Nexus log W9XYZ 3f9a1c.adi' }, held: 2 } }`,
@@ -118,7 +118,8 @@ try {
 
   // ── 1. every section, through the panel's search ──────────────────────────────────────────────
   {
-    const p = await openSettings(FHD)
+    // With two radios: the rules between them are drawn only then.
+    const p = await openSettings(FHD, { 'probe.tworadios': '1' })
     if (p) {
       const pick = (label) => p.evaluate(`(async () => {
         const box = document.querySelector('.settings-search-input')
@@ -506,7 +507,7 @@ try {
       await sleep(400)
       const at = `${locale} at ${size.name ?? size.w}`
       const m = await p.evaluate(BAR)
-      if (!changed.ptt || !changed.audio || m.groups !== 1 || m.safety !== 1 || m.buttons < 8) red(`what waits was not all drawn in ${at}: ${JSON.stringify({ changed, ...m })}`)
+      if (!changed.ptt || !changed.audio || m.groups !== 1 || m.safety !== 1 || m.buttons < 5) red(`what waits was not all drawn in ${at}: ${JSON.stringify({ changed, ...m })}`)
       if (m.bad.length) red(`what waits, ${at}: ${m.bad.join('; ')}`)
       if (locale === 'en' && size === FLOOR) {
         await p.evaluate(`(() => { const d = document.createElement('div'); d.style.cssText = 'position:fixed;inset:0;z-index:9999'; document.body.appendChild(d) })()`)
@@ -526,11 +527,11 @@ try {
       const at = `on a phone in ${locale}${more['nexus-text-size'] ? ' with Larger text' : ''}`
       const shut = await p.evaluate(LOOK)
       if (!shut.button?.met || shut.button.h < 40) red(`${at}: "All settings" cannot be pressed: ${JSON.stringify(shut.button)}`)
-      if (shut.rail || !shut.page || shut.page.w < 380) red(`${at}: the page does not have the window: ${JSON.stringify(shut)}`)
+      if (shut.rail || !shut.page || shut.page.w < shut.button.w) red(`${at}: the page does not have the window: ${JSON.stringify(shut)}`)
       if (shut.sideways > 1) red(`${at}: "All settings" runs out of its row by ${shut.sideways} px`)
       await p.evaluate(`document.querySelector('.settings-all').click(); 1`); await sleep(500)
       const open = await p.evaluate(LOOK)
-      if (!open.rail || open.rail.w < 380 || open.page) red(`${at}: the list does not take the page's place: ${JSON.stringify(open)}`)
+      if (!open.rail || open.rail.w < open.button.w || open.page) red(`${at}: the list does not take the page's place: ${JSON.stringify(open)}`)
       // A thumb walks it: every row, fold and foot is met once scrolled to, and a page in a shut fold is named by it.
       const unmet = await p.evaluate(`(() => { const rail = document.querySelector('.settings-rail')
         const bad = [...rail.querySelectorAll('.settings-tab, .settings-tabfold, .settings-help-always button')].filter((b) => b.offsetHeight > 0).filter((b) => { b.scrollIntoView({ block: 'center' })

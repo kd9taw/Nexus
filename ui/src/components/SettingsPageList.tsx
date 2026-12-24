@@ -3,7 +3,7 @@
 // FOLDS. Modes is one line, naming its pages, until the operator is on one of them or opens it; it shuts again when they
 // leave, unless they opened it. Where the list is taller than its place, Log and network and Nexus fold the same way
 // while the operator is elsewhere, so no page is scrolled away unseen: a row is in sight, or its name is on its fold's
-// line. My station never folds.
+// line. My station never folds; where the list is still a little too tall, its rows stand closer (styles.css).
 //
 // A shut fold's rows stay on the page, `hidden`. The arrow keys walk all of them: a page opened by key opens its fold.
 import { useContext, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
@@ -28,8 +28,6 @@ const GROUPS: { id: SettingsTabGroup; label: () => string }[] = [
   { id: 'program', label: () => t('settings.tabs.group.program') },
 ]
 const groupOfPage = (id: SettingsTabId | null): SettingsTabGroup => tabById(id ?? 'home')!.group
-/** Room the groups' edges take, in rows: three hairlines with their gaps. */
-const EDGES = 1
 
 interface Props {
   pages: readonly PageRow[]
@@ -54,33 +52,31 @@ export function SettingsPageList({ pages, page, onPick, waiting }: Props) {
   }
   const rowsOf = (g: SettingsTabGroup) => pages.filter((p) => groupOfPage(p.id) === g)
 
-  // Worked out from the rows there would be with only Modes folded, never from what is drawn, so folding cannot make it
-  // fit and unfold again.
+  // Whether the list is taller than its place is read with only Modes folded, and remembered for these pages, so folding
+  // cannot make it fit and unfold again.
   const [tight, setTight] = useState(false)
   const modesOpen = hand.modes ?? here === 'modes'
-  // Each row's height as last drawn, for a row in a shut fold has none: a long name takes a second line.
-  const heights = useRef<Partial<Record<string, number>>>({})
-  const there = pages.filter((p) => modesOpen || groupOfPage(p.id) !== 'modes').map((p) => p.id).join(' ')
+  const whole = useRef(new Map<string, number>())
+  const there = pages.filter((p) => modesOpen || groupOfPage(p.id) !== 'modes').map(pageName).join('\n')
   useLayoutEffect(() => {
     const el = list.current
     if (!el) return
     const look = () => {
-      for (const row of el.querySelectorAll<HTMLElement>('[role="tab"]')) if (row.offsetHeight > 0) heights.current[row.dataset.page!] = row.offsetHeight
-      const line = Math.min(...Object.values(heights.current).map(Number))
-      if (el.clientHeight === 0 || !Number.isFinite(line)) return
-      const rows = there.split(' ').reduce((sum, id) => sum + (heights.current[id] ?? line), 0)
-      setTight(rows + (EDGES + 1) * line > el.clientHeight)
+      if (el.clientHeight === 0) return
+      // Its outer width: the inner one changes with the scroll bar that folding takes away.
+      const as = `${el.offsetWidth} ${getComputedStyle(el).getPropertyValue('--text-scale')} ${there}`
+      if (!tight) whole.current.set(as, el.scrollHeight)
+      setTight((whole.current.get(as) ?? 0) > el.clientHeight + 1)
     }
     look()
     if (typeof ResizeObserver === 'undefined') return
     const seen = new ResizeObserver(look)
     seen.observe(el)
     return () => seen.disconnect()
-  }, [there])
+  }, [there, tight])
 
-  const isOpen = (g: SettingsTabGroup): boolean =>
-    g === 'station' || (hand[g] ?? (here === g || (g !== 'modes' && !tight)))
   const folds = (g: SettingsTabGroup): boolean => g === 'modes' || (g !== 'station' && tight)
+  const isOpen = (g: SettingsTabGroup): boolean => !folds(g) || (hand[g] ?? here === g)
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if ((e.target as HTMLElement).getAttribute('role') !== 'tab') return
@@ -107,7 +103,7 @@ export function SettingsPageList({ pages, page, onPick, waiting }: Props) {
   }, [page])
 
   return (
-    <div className="settings-tabs" role="tablist" aria-orientation="vertical" aria-label={t('settings.panel.tabs.aria')} ref={list} onKeyDown={onKeyDown}>
+    <div className="settings-tabs" role="tablist" aria-orientation="vertical" aria-label={t('settings.panel.tabs.aria')} data-tight={tight ? '' : undefined} ref={list} onKeyDown={onKeyDown}>
       {GROUPS.map((g) => {
         const rows = rowsOf(g.id)
         const open = isOpen(g.id)

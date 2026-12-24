@@ -25,10 +25,13 @@ function List({ start = 'home', waiting = {} }: { start?: SettingsTabId; waiting
 const fold = (name: RegExp) => screen.queryByRole('button', { name })
 const seen = () => screen.getAllByRole('tab').map((t) => t.textContent)
 const open = () => screen.getAllByRole('tab', { selected: true }).map((t) => t.textContent)
-/** The list's height and each row's, in px. */
-const heights = (list: number, row: number) => {
+/** The list's height and each row's, in px; what is drawn in it is as tall as its rows, its folds and its groups' words. */
+const heights = (list: number, row: number, tall: Record<string, number> = {}) => {
   vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(list)
-  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(row)
+  vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(function (this: HTMLElement) {
+    return [...this.querySelectorAll<HTMLElement>('.settings-tab, .settings-tabfold, .settings-tabgroup-label')]
+      .filter((e) => !e.closest('[hidden]')).reduce((sum, e) => sum + (tall[e.dataset.page ?? ''] ?? row), 0)
+  })
 }
 
 describe('the list of pages in Settings', () => {
@@ -78,18 +81,28 @@ describe('the list of pages in Settings', () => {
   })
 
   it('counts a page name that takes two lines as the taller row it is', () => {
-    const rows = SETTINGS_TABS.filter((x) => x.group !== 'modes').length
-    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue((rows + 2) * 28 + 2)
-    const long = { page: '' }
-    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
-      return this.dataset.page === long.page ? 42 : 28
-    })
+    // Every page but the modes, the line of Modes and three groups' words.
+    const room = (SETTINGS_TABS.filter((x) => x.group !== 'modes').length + 4) * 28
+    heights(room, 28)
     render(<List />)
     expect(fold(/^Log and network/)).toBeNull()
-    cleanup()
-    long.page = 'uploads'
+    cleanup(); vi.restoreAllMocks()
+    heights(room, 28, { uploads: 42 })
     render(<List />)
     expect(fold(/^Log and network/)).not.toBeNull()
+  })
+
+  it('counts the words of the groups, and shows every page again once there is room', () => {
+    // The rows alone would fit.
+    heights((SETTINGS_TABS.length + 2) * 28, 28)
+    render(<List start="cw" />)
+    expect(fold(/^Log and network/)!.getAttribute('aria-expanded')).toBe('false')
+    fireEvent.click(fold(/^Log and network/)!)
+    fireEvent.click(fold(/^Log and network/)!)
+    // Shut by hand while folded: with Modes shut there is room, and nothing stays hidden without a line to open it.
+    fireEvent.click(fold(/^Modes/)!)
+    expect(fold(/^Log and network/)).toBeNull()
+    expect(seen()).toEqual(SETTINGS_TABS.filter((x) => x.group !== 'modes').map((x) => x.label))
   })
 
   it('folds nothing but Modes where there is room', () => {

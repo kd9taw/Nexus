@@ -17102,6 +17102,19 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   margin-top: 2px;
   padding-top: 2px;
 }
+/* A list with its groups folded for want of room: rows as low as a press may be, so My station and every mode stand in
+   sight above the folds and the two rows at the foot. */
+[data-viewport='md'] .settings-tabs[data-tight] {
+  padding: 2px 0;
+}
+[data-viewport='md'] .settings-tabs[data-tight] .settings-tab,
+[data-viewport='md'] .settings-tabs[data-tight] .settings-tabfold {
+  min-height: 24px;
+}
+[data-viewport='md'] .settings-tabs[data-tight] .settings-tabgroup + .settings-tabgroup {
+  margin-top: 0;
+  padding-top: 0;
+}
 /* Below lg the group's word gives its line to the tabs: the hairline above it is the group. */
 [data-viewport='xs'] .settings-tabgroup-label,
 [data-viewport='sm'] .settings-tabgroup-label,
