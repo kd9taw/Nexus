@@ -953,6 +953,8 @@ fn a_new_radio_is_said_only_while_it_is_the_one_in_use() {
     assert_eq!(active, 0, "premise: A is in use");
     assert!(!s.allowed(), "A is still locked for its MAIN");
     s.to(s.b_id);
+    s.tick();
+    assert!(s.allowed(), "B is not, from its first turn");
     s.run(1_000.0);
     assert!(s.allowed(), "B is not");
 }
