@@ -247,9 +247,11 @@ fn cluster_time(date: &str, time: &str) -> Option<i64> {
 /// dxspider >`), and the date and time in it, if it has them.
 pub(super) fn command_prompt(line: &str, call: &str) -> Option<Option<i64>> {
     let line = line.trim();
+    // With or without the SSID: a node may greet the station by its bare call.
+    let bare = |c: &str| c.split('-').next().unwrap_or(c).to_ascii_uppercase();
     let mut words = line.split_whitespace();
     if !line.ends_with('>')
-        || !words.next()?.eq_ignore_ascii_case(call)
+        || bare(words.next()?) != bare(call)
         || !words.next()?.eq_ignore_ascii_case("de")
     {
         return None;
@@ -258,12 +260,13 @@ pub(super) fn command_prompt(line: &str, call: &str) -> Option<Option<i64>> {
     Some(words.windows(2).find_map(|w| cluster_time(w[0], w[1])))
 }
 
-/// A callsign as a spot names one: `EA4GUB`, `RY4ABD/P`, `W3LPL-2`, a skimmer's `K1TTT-#`.
+/// A callsign as a spot names one: `EA4GUB`, `RY4ABD/P`, `W3LPL-2`, a skimmer's `K1TTT-#`, a web
+/// user's `IK5PWJ-@`.
 fn call_shaped(call: &str) -> bool {
     (3..=16).contains(&call.len())
         && call
             .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'/' | b'-' | b'#'))
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'/' | b'-' | b'#' | b'@'))
         && call.bytes().any(|b| b.is_ascii_digit())
         && call.bytes().any(|b| b.is_ascii_alphabetic())
 }

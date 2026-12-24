@@ -326,6 +326,29 @@ fn a_hostile_answer_is_bounded_and_sends_nothing() {
     assert!(parse_past_spot(line(14000.0, "K1ABC", ok, "", "DL1ABC").trim_end()).is_some());
 }
 
+/// The prompt names the station with or without its SSID, and nobody else's prompt counts.
+#[test]
+fn the_command_prompt_is_known_with_or_without_an_ssid() {
+    let time = Some(cluster_time("24-Dec-2026", "0840Z"));
+    for call in ["W9XYZ", "W9XYZ-1"] {
+        assert_eq!(command_prompt(PROMPT, call), time, "{call}");
+    }
+    assert_eq!(command_prompt("w9xyz-1 de TEST >", "W9XYZ-1"), Some(None));
+    for line in ["W1AW de TEST >", "W9XYZ says hello >", "W9XYZ de TEST"] {
+        assert_eq!(command_prompt(line, "W9XYZ"), None, "{line}");
+    }
+}
+
+/// The spotters nodes really write are all read, as the live line reads them.
+#[test]
+fn every_kind_of_spotter_is_read() {
+    for by in ["DL1ABC", "K1TTT-#", "W3LPL-2", "IK5PWJ-@", "EA8/G3XYZ/P"] {
+        let l = line(14025.0, "3Y0J", "24-Dec-2026 0838Z", "up 2", by);
+        let read = parse_past_spot(l.trim_end()).map(|(s, _)| s.spotter);
+        assert_eq!(read.as_deref(), Some(by));
+    }
+}
+
 /// An answer that comes after its time, or that nobody asked for, is not read.
 #[test]
 fn a_line_nobody_is_waiting_for_is_not_read() {
