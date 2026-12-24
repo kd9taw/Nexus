@@ -1515,8 +1515,10 @@ impl Rig {
     pub(crate) fn set_stop_tx(&mut self, stop: tempo_app::engine::StopTx) {
         self.stop_tx = Some(stop);
     }
-    /// ⛔ The last look before a key Nexus makes itself (a serial line, or the audio on a VOX
-    /// station): `Err` once Stop TX or TX Off has overtaken it. Never asked for an unkey.
+    /// ⛔ The last look before a key: `Err` once Stop TX or TX Off has overtaken it. Never asked for
+    /// an unkey. A serial line goes up right after it, and VOX audio follows it. By CAT the key
+    /// still has rigctld or a client of Nexus's own in front of it, and Nexus's clients look once
+    /// more where they write it.
     fn last_look(&self) -> std::io::Result<()> {
         match &self.stop_tx {
             Some(stop) if stop.overtook() => Err(std::io::Error::other(StopOvertook)),
@@ -2530,9 +2532,9 @@ impl Rig {
                 ),
             );
         }
-        // Nexus makes the key itself, so this is the last look before it: nothing is claimed or
-        // set yet.
-        if on && matches!(self.ptt_mode, PttMode::Vox | PttMode::Serial { .. }) {
+        // Building an over's audio or settling its split came before this key: look at Stop TX and
+        // TX Off again. Nothing is claimed or set yet.
+        if on {
             self.last_look()?;
         }
         // ⛔ No key-down at all while the selection may stand on Sub ([`Self::set_tx_gate`]):
@@ -4209,10 +4211,11 @@ pub(crate) mod tests {
         rig.set_mode("USB", 0).unwrap();
     }
 
-    /// ⛔ No RTS/DTR line goes up, and no VOX over starts, once Stop TX or TX Off has come: refused
-    /// as nothing on the air. An unkey is never asked about it, and a press after the stop keys.
+    /// ⛔ No RTS/DTR line goes up, no VOX over starts and no key is sent by CAT once Stop TX or TX Off
+    /// has come: refused as nothing on the air. An unkey is never asked about it, and a press after
+    /// the stop keys.
     #[test]
-    fn a_stop_keeps_a_serial_or_vox_key_off() {
+    fn a_stop_keeps_a_key_off_on_every_road() {
         use tempo_app::engine::StopTx;
         #[cfg(feature = "serial")]
         crate::control_line::fake_ports::install("fake-last-look");
@@ -4222,8 +4225,11 @@ pub(crate) mod tests {
                 port: "fake-last-look".into(),
                 line: SerialLine::Rts,
             },
+            PttMode::Cat,
         ] {
-            let mut rig = Rig::with_control(None, mode.clone());
+            let (addr, sent) = mock_rigctld(|_| "RPRT 0\n".into());
+            let cat = (mode == PttMode::Cat).then_some(addr);
+            let mut rig = Rig::with_control(cat, mode.clone());
             let stop = StopTx::default();
             rig.set_stop_tx(stop.clone());
             for press in [StopTx::press, StopTx::press_tx_off] {
@@ -4239,6 +4245,9 @@ pub(crate) mod tests {
             rig.ptt(true).expect("no stop since");
             rig.set_stop_tx(stop);
             rig.ptt(false).expect("an unkey always goes");
+            if mode == PttMode::Cat {
+                assert_eq!(*sent.lock().unwrap(), ["T 1", "T 0"]);
+            }
             #[cfg(feature = "serial")]
             if matches!(mode, PttMode::Serial { .. }) {
                 let raised: Vec<bool> = crate::control_line::fake_ports::asked("fake-last-look")
