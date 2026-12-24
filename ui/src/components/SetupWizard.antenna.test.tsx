@@ -107,6 +107,47 @@ describe('the first page asks for the antenna and the power', () => {
   })
 })
 
+describe('what stands under the gain', () => {
+  const sent = () => screen.queryByText(/a gain you type here is sent/)
+
+  it('says that a typed gain can be sent and a filled-in one is not, whatever the box holds', () => {
+    open()
+    expect(sent()?.textContent).toMatch(/Open Spotting Network.*Nexus filled in is not/)
+    put(type(), 'dipole')
+    expect(sent()).toBeTruthy()
+    put(gain(), '6')
+    fireEvent.blur(gain())
+    expect(sent()).toBeTruthy()
+    expect(sent()!.closest('[hidden]')).toBeNull()
+  })
+
+  it.each([['dipole', '2.15'], ['loop', '3.3']])('a %s with a cleared box is not said to have no usual gain, only that blank counts as 0', (kind, usual) => {
+    open()
+    put(type(), kind)
+    expect(gain().value).toBe(usual)
+    put(gain(), '')
+    fireEvent.blur(gain())
+    expect(screen.queryByText(/no usual gain/)).toBeNull()
+    expect(screen.getByText('Blank counts as 0.')).toBeTruthy()
+  })
+
+  it('a type without one still says so', () => {
+    open()
+    put(type(), 'vertical')
+    expect(screen.getByText(/no usual gain/)).toBeTruthy()
+  })
+
+  it('a typed 0 is an answer: another type fills nothing in over it', () => {
+    const onApply = open()
+    put(type(), 'dipole')
+    put(gain(), '0')
+    fireEvent.blur(gain())
+    put(type(), 'loop')
+    expect(gain().value).toBe('')
+    expect(finished(onApply)).toStrictEqual({ antennaKind: 'loop', antGainAnswered: true })
+  })
+})
+
 describe('run again', () => {
   const STORED = { antennaKind: 'yagi', antTxGainDbi: 7, antRxGainDbi: 3, antTypeGainDbi: 0, stationPowerW: 400 }
 

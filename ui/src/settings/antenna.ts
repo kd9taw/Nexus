@@ -26,6 +26,8 @@ export const ANTENNA_KINDS: { kind: string; label: () => string }[] = [
  *  its length and transformer. Those stay blank. */
 const USUAL_GAIN_DBI: Partial<Record<string, number>> = { dipole: 2.15, loop: 3.3 }
 
+export const hasUsualGain = (kind: string | undefined): boolean => USUAL_GAIN_DBI[kind ?? ''] !== undefined
+
 export type AntennaAnswer = Pick<
   Settings,
   'antennaKind' | 'antTxGainDbi' | 'antRxGainDbi' | 'antTypeGainDbi' | 'antGainAnswered'
@@ -41,11 +43,12 @@ export const oldRxGainDbi = (s: AntennaAnswer): number =>
 export const predictionGainDbi = (s: AntennaAnswer | null | undefined): number =>
   s ? s.antTxGainDbi || oldRxGainDbi(s) || s.antTypeGainDbi || 0 : 0
 
-/** A type picked: its usual gain is filled in, unless the operator typed one, which is never replaced. */
+/** A type picked: its usual gain is filled in, unless the operator answered the gain, which is never replaced. A
+ *  typed 0 and a cleared box are answers too, stored alike: both count as 0. */
 export const pickAntennaKind = (now: AntennaAnswer, kind: string): AntennaAnswer => ({
   antennaKind: kind,
   antTxGainDbi: now.antTxGainDbi ?? 0,
-  antTypeGainDbi: now.antTxGainDbi || oldRxGainDbi(now) ? 0 : (USUAL_GAIN_DBI[kind] ?? 0),
+  antTypeGainDbi: now.antTxGainDbi || now.antGainAnswered || oldRxGainDbi(now) ? 0 : (USUAL_GAIN_DBI[kind] ?? 0),
 })
 
 /** A gain typed, or the box cleared (`null`): it is the operator's from here on. */

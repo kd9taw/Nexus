@@ -6,7 +6,7 @@
 import { useState, type ReactNode } from 'react'
 import { t } from '../i18n'
 import type { Settings } from '../types'
-import { ANTENNA_KINDS, oldRxGainDbi, pickAntennaKind, predictionGainDbi, typeAntennaGain, type AntennaAnswer } from '../settings/antenna'
+import { ANTENNA_KINDS, hasUsualGain, oldRxGainDbi, pickAntennaKind, predictionGainDbi, typeAntennaGain, type AntennaAnswer } from '../settings/antenna'
 import { Help, SettingsField } from './SettingsHelp'
 
 export type AntennaPower = AntennaAnswer & Pick<Settings, 'stationPowerW'>
@@ -51,6 +51,7 @@ function gainNote(v: AntennaPower): string | null {
   if (oldRxGainDbi(v)) return t('antenna.gain.oldRx')
   if (v.antTypeGainDbi) return t('antenna.gain.usual')
   if (v.antennaKind === 'yagi') return t('antenna.gain.yagi')
+  if (hasUsualGain(v.antennaKind)) return t('antenna.gain.blank')
   return v.antennaKind ? t('antenna.gain.none') : null
 }
 
@@ -117,6 +118,7 @@ export function AntennaFields({
         <p className="wizard-field-hint" role="status">
           {note}
         </p>
+        <p className="wizard-field-hint">{t('antenna.gain.sent')}</p>
       </>
     )
   }
@@ -131,6 +133,7 @@ export function AntennaFields({
         <span className="settings-label">{t('antenna.gain.label')}</span>
         {gain}
         {note && <span className="settings-hint">{note}</span>}
+        <span className="settings-hint">{t('antenna.gain.sent')}</span>
         <Help k="settings.antennaGain.hint" />
       </SettingsField>
       <SettingsField as="div">

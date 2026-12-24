@@ -9903,6 +9903,10 @@ export const EN = {
   'settings.rotator.calibration.el.aria': 'Elevation calibration trim (degrees)',
   'settings.rotator.calibration.hint':
     'Added to every command. Use it when the controller reads one heading and the boom points at another.',
+  // On the folded rotator's one line, only when set: each makes the rotator move by itself, or past 90°.
+  'settings.rotator.settled.park': 'After a pass: Park',
+  'settings.rotator.settled.ready': 'After a pass: Ready',
+  'settings.rotator.settled.flip': 'Allow flip: on',
   'settings.rotator.flip.label': 'Allow flip',
   'settings.rotator.flip.aria': 'Allow the rotator to flip past 90 degrees elevation',
   'settings.rotator.flip.hint':
@@ -11512,7 +11516,7 @@ export const EN = {
   // The collapsed disclosure inside Integrations & Feeds. ⚠️ dBi, TX and RX are units and the
   // radio's own two states.
   'settings.antennaGain.hint':
-    'Used by the P.533 predictions only, as a plain dB shift: no pattern, no take-off angle, and the fast heuristic ignores it. A prediction works out how well others hear you, so it counts this gain once. 0 = isotropic; a dipole is about 2, a 3-element Yagi about 7.',
+    'Used by the P.533 predictions as a plain dB shift: no pattern, no take-off angle, and the fast heuristic ignores it. A prediction works out how well others hear you, so it counts this gain once. 0 = isotropic; a dipole is about 2, a 3-element Yagi about 7.',
   // The antenna and power fields, shared by the setup wizard's first page and Settings ▸ Antenna and
   // rotator (AntennaFields.tsx). dBi and RX stay as they are.
   'setup.antenna.title': 'Your antenna and power',
@@ -11525,6 +11529,9 @@ export const EN = {
   'antenna.gain.yagi':
     'A beam’s gain depends on its size: about 6 with 2 elements, 7 with 3, 10 with 5. Blank counts as 0.',
   'antenna.gain.none': 'This type has no usual gain: it depends on the antenna. Blank counts as 0.',
+  'antenna.gain.blank': 'Blank counts as 0.',
+  // Always in view under the gain, never behind the "?": what is sent to whom.
+  'antenna.gain.sent': 'If you share how your calls end (Open Spotting Network), a gain you type here is sent with your station details. A gain Nexus filled in is not.',
   'settings.antennaKind.hint':
     'For the predictions. It fills in the usual gain of the type, where there is one. The type you pick here is not sent to anyone.',
 

@@ -4,7 +4,7 @@
 // sound devices and the logins only on Apply, a transmit safety value only on its own Save. Each promise below is one
 // way a half-made change could reach the radio, or a transmit guard could move by itself.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, cleanup, fireEvent, act, within } from '@testing-library/react'
+import { render, screen, cleanup, fireEvent, act, waitFor, within } from '@testing-library/react'
 import { SettingsPanel } from './SettingsPanel'
 import { pushToast } from '../toast'
 import { SETTINGS_TABS } from '../settings/registry'
@@ -262,6 +262,32 @@ describe('ordinary settings', () => {
     await rest()
     expect(gain.value).toBe('')
     expect([station.antTxGainDbi, station.antRxGainDbi]).toEqual([0, 6])
+  })
+
+  it('says under the gain, not behind the "?", that a typed one can be sent, and the help claims no "only"', async () => {
+    openOn({ antTxGainDbi: 6 })
+    await openTab('antenna')
+    const line = await screen.findByText(/a gain you type here is sent/)
+    expect(line.closest('[hidden]')).toBeNull()
+    expect(line.closest('.settings-field')).toBe(field('Antenna gain (dBi)').closest('.settings-field'))
+    expect(document.getElementById('settings-antenna-gain')!.textContent).not.toMatch(/predictions only/)
+  })
+
+  it('the settled rotator line names what moves the rotator by itself, and nothing while that is as shipped', async () => {
+    const line = () => document.querySelector('.settings-settled[data-group="rotator"] .settings-settled-values')!.textContent
+    const ROTATOR = { rotatorModel: 601, rotatorPort: 'COM5', rotatorBaud: 9600 }
+    const with_ = async (held: Partial<Settings>) => {
+      openOn({ ...ROTATOR, ...held })
+      await openTab('antenna')
+      await waitFor(() => expect(line()).toContain('COM5'))
+      const words = line()
+      cleanup()
+      return words
+    }
+    const plain = await with_({})
+    expect(await with_({ rotPostPass: 'stop', rotAllowFlip: false })).toBe(plain)
+    expect(await with_({ rotPostPass: 'park' })).toBe(`${plain} · After a pass: Park`)
+    expect(await with_({ rotPostPass: 'ready', rotAllowFlip: true })).toBe(`${plain} · After a pass: Ready · Allow flip: on`)
   })
 
   it('a list walked with a held arrow saves where it ends, once', async () => {

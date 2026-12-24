@@ -10831,6 +10831,10 @@ mod tests {
         let mut e = crate::engine::Engine::new("W9XYZ", "EN52", 0);
         // One save first, so what any save settles is not laid at these fields' door.
         e.apply_settings(e.settings().clone());
+        // The RF power the radio is told is the engine's own, in no setting.
+        e.set_rf_power(0.4);
+        let rf_power = e.rf_power();
+        assert!(rf_power.is_some());
         let before = e.settings().clone();
         let mut s = before.clone();
         s.antenna_kind = "dipole".into();
@@ -10841,6 +10845,7 @@ mod tests {
         assert_eq!(after.antenna_kind, "dipole");
         assert_eq!(after.ant_type_gain_dbi, 2.15);
         assert_eq!(after.station_power_w, Some(50.0));
+        assert_eq!(e.rf_power(), rf_power);
         assert!(after.station_profiles.is_empty());
         // Everything else, Drive and the power caps with it, is as it was.
         after.antenna_kind = before.antenna_kind.clone();
