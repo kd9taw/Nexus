@@ -2400,7 +2400,7 @@ fn what_a_radio_holds_goes_with_the_radio() {
     let first = s.state.applied.clone();
     let mut next = first.clone();
     next.rig_model = RADIOS[3].1;
-    let mut to = |s: &mut Scene, id, transport: &Transport, from| {
+    let to = |s: &mut Scene, id, transport: &Transport, from| {
         let incoming = MonitorConn {
             id,
             transport: transport.clone(),
