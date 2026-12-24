@@ -115,13 +115,13 @@ export function ChangedPage({ form, pages, locked, whose, onPutBack, onGo }: {
                 return (
                   <li key={line.id} className="settings-field settings-changed-line">
                     <span className="settings-label">{line.called}</span>
-                    {whose(line.keys[0])}
                     <span className="settings-changed-values">
                       {was && putBack
                         ? was.was === null ? t('settings.changed.back') : t('settings.changed.backWas', { was: was.was })
                         : first === null || yours === null
                           ? t('settings.changed.own')
                           : t('settings.changed.values', { first, yours })}
+                      {whose(line.keys[0])}
                     </span>
                     {line.putBack && !line.keys.some(locked) ? (
                       // Put back, it stays, hidden: the bar names what was saved by the control that changed it.
