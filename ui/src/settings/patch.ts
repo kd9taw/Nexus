@@ -140,7 +140,7 @@ export function switchOsnOff(off: readonly OsnSwitch[]): Promise<Settings | null
 /** Fields that describe ONE thing: a form that changed any of them saves all of them. The tune is
  *  the one another writer moves constantly (the rig's knob), and a dial typed in Settings saved
  *  beside the band the knob has since moved to would put that dial on the wrong band. */
-const TOGETHER: readonly (keyof Settings)[][] = [['dialMhz', 'band', 'sideband']]
+export const TOGETHER: readonly (keyof Settings)[][] = [['dialMhz', 'band', 'sideband']]
 
 /** The fields of `form` that differ from `baseline`: what a form changed since `baseline` was read.
  *  Compared as JSON because that is what `set_settings` receives — two values that serialise alike

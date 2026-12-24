@@ -3122,19 +3122,22 @@ export function SettingsPanel({
     const f = base ?? form
     if (!f) return
     const press = saving.press(waitingIn('radio'))
-    const asPressed = formRef.current as unknown as Record<string, unknown>
-    await saving.settle()
+    const page = (s: Settings | null) => ({ ...(s ?? f) }) as unknown as Record<string, unknown>
+    const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+    const [asPressed, wasSaved] = [page(formRef.current), page(savedRef.current)]
     setCatTesting(true)
     setAutoTestSecs(0)
     setCatResult(null)
     setError(null)
     try {
+      await saving.settle()
+      const atStart = page(savedRef.current)
       // Probe on behalf of the radio being CONFIGURED, not the one being operated — its Hamlib
       // model is what seeds a bridge-chip port, and an Icom answers only at its own CI-V address.
       const r = await probeCatPorts(editingRadioId ?? f.activeRadio)
       // Another radio took the page while the ports were asked: what was found is not that one's.
-      const moved = pickedRef.current !== (editingRadioId ?? f.activeRadio)
-      if (r.found && !moved) {
+      const moved = () => pickedRef.current !== (editingRadioId ?? f.activeRadio)
+      if (r.found && !moved()) {
         // Apply port + baud (confirmed working). Only trust the MODEL when it wasn't a guess — a
         // seeded common-rig probe can be answered by a same-family sibling (FT-991A on the FTDX10
         // probe), so keep the operator's Rig Model rather than persisting a wrong one.
@@ -3146,20 +3149,29 @@ export function SettingsPanel({
             ? {}
             : { rigModel: r.model, rigModelName: r.modelName }),
         }
-        // Over the page as it stands: a box changed since the press keeps what is in it, and waits.
-        const now = (formRef.current ?? f) as unknown as Record<string, unknown>
-        const untouched = Object.entries(found).filter(([k]) => JSON.stringify(now[k]) === JSON.stringify(asPressed[k]))
-        const next = { ...now, ...Object.fromEntries(untouched) } as unknown as Settings
-        formRef.current = next
-        setForm(next)
-        // The connection it found, with the rest of the radio's group as it was pressed: nothing else that waits.
         errorRef.current = ''
-        press.values = { ...press.values, ...found }
-        const answer = await saving.send(press)
+        // Asked as its turn comes: an Apply pressed while the ports were tried has been answered by then.
+        const answer = await saving.send(press, async ({ values, ...rest }) => {
+          const [now, saved] = [page(formRef.current), page(savedRef.current)]
+          const appliedSince = (k: string) =>
+            !same(saved[k], atStart[k]) || (!same(atStart[k], wasSaved[k]) && !same(atStart[k], asPressed[k]))
+          // ⛔ The operator applied a connection of their own since: that is the later press, and it stays.
+          if (moved() || ['rigConn', 'serialPort', 'baud', 'rigModel'].some(appliedSince)) return null
+          const use = Object.fromEntries(Object.entries(found).filter(([k]) => !appliedSince(k)))
+          // Over the page as it stands: a box changed since the press keeps what is in it, and waits.
+          const untouched = Object.entries(use).filter(([k]) => same(now[k], asPressed[k]))
+          const next = { ...now, ...Object.fromEntries(untouched) } as unknown as Settings
+          formRef.current = next
+          setForm(next)
+          // ⛔ The connection it found, and of the radio's group as it was pressed only what still waits with that
+          // value: never an old one over what was applied or put back since.
+          const waitsStill = Object.entries(values).filter(([k, v]) => !appliedSince(k) && same(now[k], v) && !same(saved[k], v))
+          return saveOnly({ ...rest, values: { ...Object.fromEntries(waitsStill), ...use } })
+        })
         setCatResult(
           answer === 'saved'
             ? { ok: true, detail: `✓ ${r.detail}` }
-            : { ok: false, detail: errorRef.current || t('settings.cat.autoTest.failed') },
+            : { ok: false, detail: answer === null ? r.detail : errorRef.current || t('settings.cat.autoTest.failed') },
         )
       } else {
         setCatResult({ ok: false, detail: r.detail })
@@ -3360,6 +3372,7 @@ export function SettingsPanel({
     ) {
       // Declined: the call the station has stays, on the page too.
       const mycall = savedRef.current?.mycall ?? ''
+      if (formRef.current) formRef.current = { ...formRef.current, mycall }
       setForm((prev) => (prev ? { ...prev, mycall } : prev))
       return 'held'
     }
@@ -3626,9 +3639,10 @@ export function SettingsPanel({
     await store(asked)
     await stillNamed()
   }
-  // A sound card on its own has nothing to ask the radio, and only the radio in use can be asked.
+  // A sound card on its own has nothing to ask the radio, and only the radio in use can be asked. While it is being
+  // asked, or its port searched for, an Apply saves and asks nothing more.
   const asksRadio = (keys: string[]): boolean =>
-    !editingOtherRadio && (form?.rigModel ?? 0) !== 0 && keys.some((k) => !SOUND_KEYS.includes(k as SettingKey))
+    !catTesting && !editingOtherRadio && (form?.rigModel ?? 0) !== 0 && keys.some((k) => !SOUND_KEYS.includes(k as SettingKey))
   const applyGroup = async (group: ApplyGroup) => {
     // The radio in use is applied and asked: Test CAT's own press, which applies its group first.
     if (group === 'radio' && asksRadio(waitingIn(group))) await handleTestCat()

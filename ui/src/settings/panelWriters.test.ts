@@ -85,6 +85,7 @@ const TABLE: Record<string, string> = {
   'components/SettingsPanel.tsx checked commitSave': UNDER,
   'components/SettingsPanel.tsx commitSave persistRadioForm': UNDER,
   'components/SettingsPanel.tsx handleAddRadio addRadio': OWN,
+  'components/SettingsPanel.tsx handleAutoTestPorts saveOnly': UNDER,
   'components/SettingsPanel.tsx handleAutoTestPorts saving.send': PRESS,
   'components/SettingsPanel.tsx handleLoadProfile inSettingsQueue': WHOLE,
   'components/SettingsPanel.tsx handleLoadProfile saving.alone': WHOLE,

@@ -19,7 +19,7 @@
  */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Settings } from '../types'
-import { changedSince } from './patch'
+import { TOGETHER, changedSince } from './patch'
 import { LIVE, SECRET, waits } from './howSaves'
 
 export interface Shown {
@@ -118,6 +118,9 @@ export function useSaving({ form, formRef, baseline, edited, save, stood, shows 
   const turn = useRef<Promise<void> | null>(null)
   // Pressed, and its turn not come yet.
   const pending = useRef(new Set<Press>())
+  // Which change of the page each setting was last part of: what one control moved together is saved together.
+  const moved = useRef(new Map<string, number>())
+  const moves = useRef(0)
   // The settings of a box being typed in, a slider or a key held, each with the value it was last left with.
   const open = useRef(new Map<string, unknown>())
 
@@ -168,8 +171,23 @@ export function useSaving({ form, formRef, baseline, edited, save, stood, shows 
     return [...refused.current].filter(([k, v]) => open.includes(k) && same(v, record(formRef.current!)[k])).map(([k]) => k)
   }
 
+  /** Of these settings, one press: what one control moved, and with it whatever no control did (a value put right as
+   *  the page loaded). */
+  const onePress = (keys: string[]): string[] => {
+    const first = keys.find((k) => moved.current.has(k))
+    const mine = keys.filter((k) => !moved.current.has(k) || moved.current.get(k) === moved.current.get(first!))
+    const units = TOGETHER.filter((unit) => unit.some((k) => mine.includes(k))).flat() as string[]
+    return keys.filter((k) => mine.includes(k) || units.includes(k))
+  }
+
   const run = async () => {
-    for (let keys = due(); keys.length > 0; keys = due()) {
+    // One refused among several: they go press by press from then on, and only the one at fault is held.
+    let apart = false
+    // Refused on its own meanwhile. Asked again once another is in: it may have needed that one.
+    const failed = new Set<string>()
+    for (let all = due(); all.length > 0; all = due()) {
+      const alike = onePress(all)
+      const keys = apart ? alike : all
       const press = take(keys, meant())
       stood.current = null
       const values = new Map(Object.entries(press.values))
@@ -179,8 +197,13 @@ export function useSaving({ form, formRef, baseline, edited, save, stood, shows 
       } catch {
         answer = 'held'
       }
+      if (answer !== 'saved' && keys.length > alike.length) {
+        apart = true
+        continue
+      }
       if (answer === 'saved') {
-        keys.forEach((k) => refused.current.delete(k))
+        for (const k of [...keys, ...failed]) refused.current.delete(k)
+        failed.clear()
         const named = keys.map((k) => shown.current.get(k)).find((s) => s !== undefined)
         if (keys.some((k) => !LIVE.includes(k as keyof Settings))) {
           setLast({ name: named?.name ?? '', from: named?.from ?? null, to: named?.to ?? null, undo: null, radio: null, ...(stood.current ?? {}) })
@@ -188,6 +211,7 @@ export function useSaving({ form, formRef, baseline, edited, save, stood, shows 
       } else {
         // Not asked again until it changes: the page says why.
         values.forEach((v, k) => refused.current.set(k, v))
+        if (answer === 'held') keys.forEach((k) => failed.add(k))
       }
       setHeld([...refused.current.keys()])
       // Answered: a box typed in again meanwhile has nothing left to send until it is left.
@@ -314,6 +338,13 @@ export function useSaving({ form, formRef, baseline, edited, save, stood, shows 
     seen.current = form
     if (!form || !was) return
     const now = record(form)
+    // Typed on, a box takes along what its first letter moved with it and is not saved yet.
+    const news = Object.keys(now).filter((k) => !same(now[k], was[k]))
+    const before = new Set(news.map((k) => moved.current.get(k)).filter((n) => n !== undefined))
+    const stored = baseline.current && record(baseline.current)
+    const along = [...moved.current].filter(([k, n]) => before.has(n) && stored && !same(now[k], stored[k])).map(([k]) => k)
+    moves.current++
+    for (const k of [...news, ...along]) moved.current.set(k, moves.current)
     const el = lastControl.current
     if (el && edited.current) {
       const name = nameOf(el)
