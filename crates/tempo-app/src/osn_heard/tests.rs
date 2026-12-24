@@ -1359,7 +1359,10 @@ fn fifteen_batches_a_request_under_the_body_cap() {
 fn the_hooks_never_wait_for_a_post() {
     struct Hangs(std::sync::mpsc::Receiver<()>);
     impl Poster for Hangs {
-        fn post_json(&self, _: &str, _: &str) -> Result<Reply, String> {
+        fn take_present(&self, _: &Mutex<Osn>) -> bool {
+            true
+        }
+        fn post_json(&self, _: crate::osn::Leave, _: &str, _: &str) -> Result<Reply, String> {
             let _ = self.0.recv_timeout(std::time::Duration::from_secs(10));
             Err("timed out".into())
         }
