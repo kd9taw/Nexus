@@ -8802,7 +8802,7 @@ impl RadioLoop {
                     AudioErrorKind::FlexAddress,
                     "Flex native panadapter is switched on but no Flex radio IP is set — \
                      nothing will start. Put the radio's LAN address in Settings ▸ Radio ▸ \
-                     \"Flex radio IP\" (Find Radios fills it in), then Save."
+                     \"Flex radio IP\" (Find Radios fills it in), then press Apply and test."
                         .to_string(),
                 )));
             }

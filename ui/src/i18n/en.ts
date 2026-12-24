@@ -6210,7 +6210,7 @@ export const EN = {
   'contestSetup.start.refusedRestored': 'The station did not enter {{contest}}: {{reason}} Your answers were put back, and {{running}} is on again.',
   'contestSetup.start.refusedRestoredUnknown': 'The station did not enter {{contest}}. Your answers were put back, and {{running}} is on again.',
   'contestSetup.start.restoreFailed': 'The station did not enter {{contest}}, and putting the earlier settings back failed: {{error}}. Contest mode may still be saved on: check Settings ▸ Contests.',
-  'settings.save.contestRunning': 'Not saved: {{contest}} is running, and this form holds {{pick}} as the event. Save does not switch contests. Choose Keep {{contest}}, or use Switch contest… to end it and start another.',
+  'settings.save.contestRunning': 'Not saved: {{contest}} is running, and this form holds {{pick}} as the event. Picking another contest here does not switch to it. Choose Keep {{contest}}, or use Switch contest… to end it and start another.',
   'settings.save.entryCall.title': 'Change the call anyway?',
   'settings.save.entryCall.body': 'This entry is operated under {{call}}. Its rules allow one call per entry, and a radio used under one call may not then be used under another. Your log and Cabrillo stay under {{call}}.',
   'settings.save.entryCall.action': 'Change the call',
@@ -6866,7 +6866,7 @@ export const EN = {
   'settings.contestPick.rstSent.hint': 'Adds an RST sent box to the contest entry, beside the received report. It shows the report each contact logs as sent (59 on phone, 599 on CW and digital), and a report typed there is logged for that contact only. Space and Tab skip it. It shows only in contests whose exchange sends a report.',
   'settings.contestPick.contest.label': 'Contest',
   'settings.contestPick.contest.hint': 'It decides the exchange, what counts as a duplicate, and how the log is scored, so the setup below belongs to the one you pick.',
-  'settings.contestPick.contest.running': 'You picked {{pick}}, and {{contest}} is running. Save does not switch contests: keep {{contest}}, or use Switch contest… to end it and start {{pick}}.',
+  'settings.contestPick.contest.running': 'You picked {{pick}}, and {{contest}} is running. The pick alone does not switch contests: keep {{contest}}, or use Switch contest… to end it and start {{pick}}.',
   'settings.contestPick.event.label': 'Event',
   'settings.contestPick.event.aria': 'What you are operating',
   'settings.contestPick.event.contest': 'Contest',
@@ -7277,7 +7277,7 @@ export const EN = {
   'settings.fdBoard.port.hint': 'TCP port the scoreboard page is served on (default 7373).',
   'settings.fdBoard.url.label': 'On the TV, open',
   'settings.fdBoard.url.copy': 'Copy',
-  'settings.fdBoard.url.pending': 'Starting up — save settings, then this row shows the address.',
+  'settings.fdBoard.url.pending': 'Starting up. The address appears here in a moment.',
   'settings.fdBoard.notHosting': 'When this station is a position, its TV shows the board of the host it joined, so the host needs Spectator scoreboard on too, on the same port. With no club at all, the TV says so and what to do.',
 
   // ── Satellites ──────────────────────────────────────────────────────────────────────
@@ -8932,12 +8932,12 @@ export const EN = {
     'Erases your radios, audio devices, callsign and preferences. Your <b>logbook is not touched</b>, and stored passwords stay in your keychain (clear those individually under Uploads and lookups). Back up first — this cannot be undone.',
   // What Save says when the form is refused. The rig checks' own wording lives above, in
   // `settings.radio.check.*` — this is only the panel's fallback when one carries no message.
-  'settings.save.callsignFirst': 'Enter your callsign in Settings ▸ You before saving.',
+  'settings.save.callsignFirst': 'Not saved: enter your callsign in Settings ▸ You first.',
   'settings.save.fdPositionName': 'Name this position in Settings ▸ Contests before hosting or joining a club event — the club band board shows this name.',
   'settings.save.js8GroupCannotJoin':
-    '{{group}} is a group that cannot be joined. Take it out of Groups on the JS8 tab before saving.',
+    '{{group}} is a group that cannot be joined. Take it out of Groups on the JS8 tab .',
   'settings.save.js8CqText':
-    'The JS8 CQ message must start with CQ or hold your callsign, as in JS8Call. Change it on the JS8 tab before saving.',
+    'The JS8 CQ message must start with CQ or hold your callsign, as in JS8Call. Change it on the JS8 tab .',
   // `{{port}}` is a port number. The two names are the switches' own labels on the Radio tab.
   'settings.save.tciServerPortClash':
     'Share this radio with other programs and Share by TCI both use port {{port}}, and only one of them can have it. Give one of them another port.',
@@ -9022,14 +9022,14 @@ export const EN = {
     'No radios found — USB: plug in + power on; Flex: must be on this network.',
   'settings.detect.unknownRadio': 'radio',
   'settings.detect.applied.interface':
-    'Applied {{device}} on {{port}} — now pick your Rig Model, then Save',
+    'Filled in {{device}} on {{port}}. Now pick your Rig Model, then press Apply and test',
   'settings.detect.applied.identifying':
     'Applied {{device}} on {{port}} — identifying via Auto-test…',
   'settings.detect.applied.review': 'Applied {{device}} on {{port}}: check it, then press Apply and test',
   // ⚠️ The port numbers (5002, 60001) are what the operator types into SmartSDR CAT and into
   // Network Address. They are dial settings, not prose, and stay exactly as written.
   'settings.detect.flex.applied':
-    'Applied {{radio}} at {{ip}} — SmartSDR CAT (slice A, port 5002); native panadapter/DAX ready to enable below. Review + Save, then Test CAT. Second slice? Use port 60001.',
+    'Filled in {{radio}} at {{ip}} — SmartSDR CAT (slice A, port 5002); native panadapter/DAX ready to enable below. Review, then press Apply and test. Second slice? Use port 60001.',
   'settings.detect.flex.found':
     'Found {{radio}} at {{ip}} — model and radio IP applied. SmartSDR CAT is Windows-only, so set Network Address yourself: the address of a Windows PC on this network running SmartSDR CAT (slice A is its port 5002). Native panadapter/DAX below talk to the radio directly and need no such PC.',
 
@@ -9308,7 +9308,7 @@ export const EN = {
   'settings.rigControl.detect.scanning': 'Scanning…',
   'settings.rigControl.detect.use': 'Use this',
   'settings.rigControl.detect.hint':
-    'One scan for everything: USB radios (fills model, port, sound device) AND FlexRadios on the network (fills the SmartSDR CAT config). Review, then Save.',
+    'One scan for everything: USB radios (fills model, port, sound device) AND FlexRadios on the network (fills the SmartSDR CAT config). Review, then press Apply and test.',
   'settings.rigControl.detect.flex.name': '{{radio}} — network',
   'settings.rigControl.detect.flex.meta':
     '{{ip}} · via SmartSDR CAT on this PC (slice A, TCP 5002)',
@@ -9575,7 +9575,7 @@ export const EN = {
   "settings.rigControl.waterfallSource.needsNative": "Needs the native CI-V connection above: through Hamlib the waterfall is already the audio one.",
   'settings.rigControl.flexPan.label': 'Flex native panadapter (Beta)',
   'settings.rigControl.flexPan.hint':
-    "Stream this FlexRadio's real SmartSDR panadapter (VITA-49 FFT) into the cockpit scope — the RF spectrum around your dial, with the Flex-pan span/ref controls. Beta and <b>unverified on hardware</b>, so it's opt-in: needs the Flex IP set (from Find Radios) and SmartSDR reachable on this network. If the scope stays blank or the app hitches, turn it back off. Save to apply.",
+    "Stream this FlexRadio's real SmartSDR panadapter (VITA-49 FFT) into the cockpit scope — the RF spectrum around your dial, with the Flex-pan span/ref controls. Beta and <b>unverified on hardware</b>, so it's opt-in: needs the Flex IP set (from Find Radios) and SmartSDR reachable on this network. If the scope stays blank or the app hitches, turn it back off.",
 
   // The FT-710's own RF panadapter. The hint names BOTH preconditions, because a silent scope has
   // exactly two causes and only one of them is on the radio — the other is a library this
@@ -10348,7 +10348,7 @@ export const EN = {
   // `Test CAT`, `Rig Model` and `Serial Port` are the names of controls in Rig & CAT, and
   // `rigctld` is the daemon's own; the call site supplies the emphasis for each.
   'settings.transmit.note':
-    "Saving applies your rig settings live (no restart). <b>Test CAT</b> saves, launches the bundled <code>rigctld</code> (Hamlib ships with Nexus on Windows — no separate install), and reads your rig's frequency to confirm CAT. For CAT, pick your <em>Rig Model</em> and <em>Serial Port</em>; serial RTS/DTR and VOX need no model.",
+    "The radio's connection changes when you press Apply (no restart). <b>Test CAT</b> applies what is waiting for the radio, launches the bundled <code>rigctld</code> (Hamlib ships with Nexus on Windows — no separate install), and reads your rig's frequency to confirm CAT. For CAT, pick your <em>Rig Model</em> and <em>Serial Port</em>; serial RTS/DTR and VOX need no model.",
 
   'settings.transmit.backup.label': 'Back up your setup',
   'settings.transmit.backup.action': 'Back up',
@@ -10408,11 +10408,11 @@ export const EN = {
   'settings.transmit.tciServer.hint.off':
     'Off. Turn it on and programs on this computer that speak TCI, such as <b>WSJT-X</b>, <b>JTDX</b>, <b>MSHV</b> and <b>Log4OM</b>, can use the radio through Nexus at the address that appears here.',
   'settings.transmit.tciServer.hint.on':
-    "Programs on this computer connect to this address as they would to an SDR program's TCI server. In WSJT-X and JTDX, pick the rig <em>TCI Client RX1</em> and give it this address as its TCI server. They follow whichever radio is active: they can tune it, switch its sideband and lower its power (never raise it), and they get its receive audio. Only programs on this computer can connect, never another computer and never a web page. Takes effect when you save.",
+    "Programs on this computer connect to this address as they would to an SDR program's TCI server. In WSJT-X and JTDX, pick the rig <em>TCI Client RX1</em> and give it this address as its TCI server. They follow whichever radio is active: they can tune it, switch its sideband and lower its power (never raise it), and they get its receive audio. Only programs on this computer can connect, never another computer and never a web page.",
   // While the switch is on and the station reports no server yet: just turned on and not saved,
   // or saved a moment ago.
   'settings.transmit.tciServer.waiting':
-    'Not listening yet. The address appears here once programs can connect. If you just turned this on, save first.',
+    'Not listening yet. The address appears here once programs can connect.',
   'settings.transmit.tciServer.port.label': 'TCI server port',
   'settings.transmit.tciServer.port.hint':
     'WSJT-X, JTDX and MSHV look for 40001. A second Nexus window uses the next port, and the address above always shows the one in use. Change it only if another program on this computer already has it.',
@@ -10977,7 +10977,7 @@ export const EN = {
   'settings.js8.freqs.badMhz': 'Type the frequency in MHz, for example {{example}}.',
   'settings.js8.freqs.reset.action': 'Reset',
   'settings.js8.freqs.reset.confirm.title': 'Reset the JS8 frequencies?',
-  'settings.js8.freqs.reset.confirm.body': "Your list is replaced by JS8Call's suggested frequencies when you save.",
+  'settings.js8.freqs.reset.confirm.body': "Your list is replaced at once by JS8Call's suggested frequencies.",
   'settings.js8.freqs.reset.confirm.action': 'Reset',
   'settings.js8.freqs.export.action': 'Export…',
   'settings.js8.freqs.export.done': 'JS8 frequencies saved to {{path}}',
@@ -11809,7 +11809,7 @@ export const EN = {
     'Only if TQSL is installed somewhere non-standard; otherwise leave blank to auto-detect.',
   'settings.confirmations.lotw.autoUpload.label': 'Upload to LoTW automatically',
   'settings.confirmations.lotw.autoUpload.hint':
-    "Every few hours, Nexus hands your un-uploaded contacts to TQSL in one batch and TQSL signs and sends them — the same thing the Logbook's <b>Upload to LoTW</b> button does, on a timer. Needs TQSL installed and the Station Location above. If a batch is refused, this stops and waits for you rather than retrying; save any LoTW setting to start it again.",
+    "Every few hours, Nexus hands your un-uploaded contacts to TQSL in one batch and TQSL signs and sends them — the same thing the Logbook's <b>Upload to LoTW</b> button does, on a timer. Needs TQSL installed and the Station Location above. If a batch is refused, this stops and waits for you rather than retrying; correct the cause, then turn this switch off and on to start it again.",
   // A whole sentence, not a clause: it says why the switch above is dead, and it is only ever
   // shown while it is. Same for the run stamp — one sentence per state, never a glued ending.
   'settings.confirmations.lotw.autoUpload.blocked':
@@ -15860,7 +15860,7 @@ export const EN = {
   // off): any over could go out of the split's TX frequency, so every over is refused, whatever
   // Split operation is set to, until the radio says SPLIT is off or the operator disconnects it.
   'shell.lane.slotKeyRefused.splitOff':
-    'Nexus did not key the radio at {{time}} UTC: Nexus could not confirm the radio\'s SPLIT is off, so nothing was sent and TX was turned off. Turn SPLIT off on the radio, then disconnect and reconnect the radio in Nexus (Settings ▸ Radio ▸ Rig & CAT: set Rig Model to None and Save, then choose your radio again and Save), then turn TX on again.',
+    'Nexus did not key the radio at {{time}} UTC: Nexus could not confirm the radio\'s SPLIT is off, so nothing was sent and TX was turned off. Turn SPLIT off on the radio, then disconnect and reconnect the radio in Nexus (Settings ▸ Radio ▸ Rig & CAT: set Rig Model to None and apply it, then choose your radio again and apply it), then turn TX on again.',
   // Nexus kept the key off the air itself because Split operation is Fake It, which transmits from
   // the radio's one VFO, and the radio reports its SPLIT is on: WSJT-X 3.0.2's Fake It stops TX the
   // same way ("Emulated split mode requires rig to be in simplex mode"). Nexus sends nothing to turn

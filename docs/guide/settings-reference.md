@@ -597,7 +597,7 @@ frequency, with the dial, the passband and spots drawn on it as usual.
   menu (SET ▸ Connectors ▸ CI-V ▸ CI-V Address): type the same address, in hex as
   the radio shows it, such as 94 or 0x94. It takes one or two hex digits from 01
   to DF. Blank is the model's default, which is right for almost every radio.
-  Native CI-V and Hamlib both use it. Save to apply.
+  Native CI-V and Hamlib both use it. Press **Apply and test** to use it.
 - **Native Icom CI-V (early access)** — appears on a serial IC-7300/7610/9700/
   705/905. Nexus drives CI-V directly instead of launching rigctld, unlocking the
   rig's real spectrum scope ("CI-V RF") and instant dial tracking. Needs 115200
@@ -622,7 +622,7 @@ frequency, with the dial, the passband and spots drawn on it as usual.
   radio; this switch lets it do all three on that radio before then. Every
   other check still applies, the TX-enable latch, your licence privileges and
   the TX watchdog among them. **Not yet checked on a real Flex**: try them into
-  a dummy load first. Save to apply; Nexus reconnects to the radio. It changes
+  a dummy load first. Press **Apply and test**; Nexus reconnects to the radio. It changes
   only at the shack, never through the Remote stream.
 - **Spots on the radio's panadapter (Beta)** — with the Flex native client:
   marks the stations you still need on the radio's own panadapter (SmartSDR,
@@ -1145,7 +1145,7 @@ everywhere. An override replaces the stock row for its band + mode."
 - **Your overrides** — rows of band + mode + dial MHz. **Add override** adds a
   row, **Reset to standard** clears them all, **✕** removes one. "MHz is the dial
   (suppressed-carrier) frequency." A duplicate band+mode is flagged inline and
-  the last row wins. Save to apply — band switches then use your value.
+  the last row wins. Each is saved as you leave its box; band switches then use your value.
 
 ---
 
@@ -3638,7 +3638,7 @@ is told. All of it applies at once.
 - **Scale digits size** — 80% to 160%, 100% to start. Makes the numbers on the
   frequency scale under every waterfall and scope bigger or smaller, on top of
   UI scale, and the strip they sit in grows with them. Nothing else on the
-  screen changes size. Kept with your settings, and applied when you save.
+  screen changes size. Kept with your settings.
 - **Density** — Comfortable, Standard, Compact or Touch. How tightly rows and
   controls pack: Compact fits more on screen, Comfortable spaces the rows a little
   further apart than Standard. **Touch** is Comfortable with bigger places to tap
