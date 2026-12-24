@@ -60723,6 +60723,8 @@ fn quit_cleanup(app_handle: &tauri::AppHandle) {
     if QUIT_CLEANUP_RAN.swap(true, Ordering::SeqCst) {
         return;
     }
+    // From here on nothing more starts towards the Open Spotting Network. A flag, and no wait.
+    osn::closing();
     // Each step is timed for the `clean shutdown` line at the end: a slow quit says in the
     // operator's log where the time went. Timing only — the order and the steps are unchanged.
     tempo_core::applog::info("startup", "quit: started");

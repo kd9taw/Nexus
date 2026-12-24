@@ -1,11 +1,13 @@
 //! The Open Spotting Network trial's worker: the HTTP and the two background threads.
 //!
 //! Every decision is `tempo_app::osn`'s and `tempo_app::osn_outbox`'s; this module only carries
-//! them out. Two threads of their own, started once per run ([`spawn`]):
+//! them out. Three threads of their own, started once per run ([`spawn`]):
 //!
-//! - **"nexus-osn"** wakes every [`EVERY`]: reads what it needs from the engine, keeps the
+//! - **"nexus-osn"** wakes every [`EVERY`]: reads what it needs from the engine and keeps the
 //!   records settled since the last pass ([`tempo_app::osn_outbox::tick_pass`], every
-//!   [`tempo_app::osn_outcome::TICK_S`]), and makes the score request when one is due
+//!   [`tempo_app::osn_outcome::TICK_S`]). It makes no request, so an off is seen at its next wake
+//!   whatever the server does, and nothing decoded from then on is collected.
+//! - **"nexus-osn-scores"** wakes every [`EVERY`] and makes the score request when one is due
 //!   ([`tempo_app::osn::score_pass`]).
 //! - **"nexus-osn-upload"** wakes every [`EVERY`] and sends a batch of the outbox when one is
 //!   due ([`tempo_app::osn_outbox::upload_pass`]), then the station details when they are
@@ -20,6 +22,11 @@
 //! hangs, and each kind of request has its own thread, so at most one of each is in flight. Every
 //! request has a [`REQUEST_TIMEOUT_S`] limit for the whole of it.
 //!
+//! ⛔ **Every request reads the settings first** ([`may_start`], through [`tempo_app::osn::ask`], which
+//! alone can start one; the band figures' go the same way). Turned off, paused, not readable
+//! because the engine is busy, or Nexus closing ([`closing`]): nothing starts, and what waited
+//! stays where it was. The last reading is never used in place of the present one.
+//!
 //! **Off means silent.** The HTTP client is built on the first request, and with both settings
 //! off no request is ever made: no socket is opened and no DNS lookup is made, at start-up or
 //! after. A lost network shows only on the Settings status line and as one log line per change
@@ -29,12 +36,13 @@
 //! test server instead (https, or plain http on this machine only: [`tempo_app::osn::server_url`]).
 //! No test here reaches the real one: they run against a local stand-in.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use tempo_app::engine::{engine_lock, engine_try_lock, Engine};
 use tempo_app::osn::{
-    lock, score_pass, server_url, station_pass, Context, Osn, OsnShared, Poster, Reply,
+    lock, score_pass, server_url, station_pass, Context, Leave, Osn, OsnShared, Poster, Reply,
     StationFacts, REQUEST_TIMEOUT_S,
 };
 use tempo_app::osn_heard::{
@@ -228,8 +236,8 @@ impl Http {
     }
 }
 
-impl Poster for Http {
-    fn post_json(&self, url: &str, body: &str) -> Result<Reply, String> {
+impl Http {
+    fn post_json(&self, _: Leave, url: &str, body: &str) -> Result<Reply, String> {
         let resp = self
             .client()?
             .post(url)
@@ -295,54 +303,138 @@ pub fn osn_antenna_kind(text: String) -> String {
     tempo_app::osn::antenna_kind(&text).to_string()
 }
 
-/// Start both threads, once per run.
+/// Raised once Nexus begins to close ([`closing`]).
+static CLOSING: AtomicBool = AtomicBool::new(false);
+
+/// Nexus is closing: from here on no request to the network starts, while its threads run on until
+/// the process ends. It only raises a flag, so it stands before the radio's stop and costs it
+/// nothing.
+pub(crate) fn closing() {
+    CLOSING.store(true, Ordering::SeqCst);
+}
+
+/// The settings as they are at this moment, read by `context` and taken in by `take`. False, and
+/// nothing taken in, when the engine is busy: it is tried, never waited for. One thread at a time
+/// from the reading to the taking in, so an older reading is never taken in over a newer one.
+fn take_present<C>(
+    engine: &SharedEngine,
+    context: impl FnOnce(&Engine) -> C,
+    take: impl FnOnce(C),
+) -> bool {
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|p| p.into_inner());
+    let read = match engine_try_lock(engine) {
+        Ok(eng) => context(&eng),
+        Err(std::sync::TryLockError::Poisoned(p)) => context(&p.into_inner()),
+        Err(std::sync::TryLockError::WouldBlock) => return false,
+    };
+    take(read);
+    true
+}
+
+/// ⛔ [`take_present`] for a request about to start, the band figures' too: false as well once Nexus
+/// is closing.
+pub(crate) fn may_start<C>(
+    engine: &SharedEngine,
+    context: impl FnOnce(&Engine) -> C,
+    take: impl FnOnce(C),
+) -> bool {
+    take_present(engine, context, take) && !CLOSING.load(Ordering::SeqCst)
+}
+
+/// The HTTP, with the engine whose settings every request asks first.
+struct Station {
+    http: Http,
+    engine: SharedEngine,
+}
+
+impl Poster for Station {
+    fn take_present(&self, osn: &Mutex<Osn>) -> bool {
+        may_start(&self.engine, context, |ctx| lock(osn).configure(ctx))
+    }
+
+    fn post_json(&self, leave: Leave, url: &str, body: &str) -> Result<Reply, String> {
+        self.http.post_json(leave, url, body)
+    }
+}
+
+/// What one of the threads does at each wake.
+type Wake = Box<dyn FnMut() + Send>;
+
+/// The three threads' names, and what each does at a wake.
+fn workers(
+    engine: &SharedEngine,
+    osn: &OsnShared,
+    outbox: &Arc<Outbox>,
+    heard: &Arc<HeardOutbox>,
+    server: &str,
+    now: fn() -> u64,
+) -> [(&'static str, Wake); 3] {
+    let station = || Station {
+        http: Http::new(),
+        engine: engine.clone(),
+    };
+    let records = {
+        let (engine, osn) = (engine.clone(), osn.clone());
+        let (outbox, heard) = (outbox.clone(), heard.clone());
+        let mut pass = 0u64;
+        move || {
+            // Nothing is kept on settings that could not be read: the next wake keeps it.
+            if take_present(&engine, context, |ctx| lock(&osn).configure(ctx)) {
+                records_pass(&osn, &outbox, &heard, &mut pass, now());
+            }
+        }
+    };
+    let scores = {
+        let (station, osn, server) = (station(), osn.clone(), server.to_string());
+        move || {
+            score_pass(&osn, &station, &server, now);
+            log_changes(&osn);
+        }
+    };
+    let uploads = {
+        let (station, osn, server) = (station(), osn.clone(), server.to_string());
+        let (outbox, heard) = (outbox.clone(), heard.clone());
+        move || {
+            upload_pass(&osn, &outbox, &station, &server, now);
+            station_pass(&osn, &station, &server, now);
+            heard_upload_pass(&osn, &heard, &station, &server, now);
+            log_changes(&osn);
+        }
+    };
+    [
+        ("nexus-osn", Box::new(records)),
+        ("nexus-osn-scores", Box::new(scores)),
+        ("nexus-osn-upload", Box::new(uploads)),
+    ]
+}
+
+/// Start the threads, once per run.
 pub fn spawn(engine: SharedEngine) {
     static STARTED: std::sync::Once = std::sync::Once::new();
     STARTED.call_once(|| {
         // The engine's hooks report to the same client (engine, then client: the lock order).
         engine_lock(&engine).set_osn(shared().clone());
-        let outbox = outbox().clone();
-        let heard = heard_outbox().clone();
-        let heard_up = heard.clone();
-        let server = server_url();
-        let (o, s) = (outbox.clone(), server.clone());
-        let records = std::thread::Builder::new()
-            .name("nexus-osn".into())
-            .spawn(move || {
-                let http = Http::new();
-                let mut pass = 0u64;
-                loop {
-                    std::thread::sleep(EVERY);
-                    let read = match engine_try_lock(&engine) {
-                        Ok(eng) => Some(context(&eng)),
-                        Err(std::sync::TryLockError::Poisoned(p)) => Some(context(&p.into_inner())),
-                        Err(std::sync::TryLockError::WouldBlock) => None,
-                    };
-                    records_pass(shared(), &o, &http, &s, read, pass, now);
-                    heard_tick_pass(shared(), &heard, now());
-                    pass += 1;
-                }
-            });
-        let uploads = std::thread::Builder::new()
-            .name("nexus-osn-upload".into())
-            .spawn(move || {
-                // A write that fails here is made good before any upload, which drops them too.
-                let _ = outbox.drop_band_changes();
-                let http = Http::new();
-                loop {
-                    std::thread::sleep(EVERY);
-                    upload_pass(shared(), &outbox, &http, &server, now);
-                    station_pass(shared(), &http, &server, now);
-                    heard_upload_pass(shared(), &heard_up, &http, &server, now);
-                    log_changes(shared());
-                }
-            });
-        // Nexus opens without the trial rather than not at all.
-        for (what, started) in [("records", records.err()), ("uploads", uploads.err())] {
-            if let Some(e) = started {
+        let (outbox, heard) = (outbox(), heard_outbox());
+        for (name, mut wake) in workers(&engine, shared(), outbox, heard, &server_url(), now) {
+            let started = std::thread::Builder::new()
+                .name(name.into())
+                .spawn(move || {
+                    if name == "nexus-osn-upload" {
+                        // A write that fails here is made good before any upload, which drops them
+                        // too.
+                        let _ = outbox.drop_band_changes();
+                    }
+                    loop {
+                        std::thread::sleep(EVERY);
+                        wake();
+                    }
+                });
+            // Nexus opens without the trial rather than not at all.
+            if let Err(e) = started {
                 tempo_core::applog::warn(
                     "osn",
-                    &format!("the Open Spotting Network {what} thread not started ({e})"),
+                    &format!("the Open Spotting Network thread {name} not started ({e})"),
                 );
             }
         }
@@ -467,24 +559,19 @@ pub fn osn_delete_unsent_heard() -> Result<OsnView, String> {
     Ok(view_of(shared(), outbox(), heard_outbox()))
 }
 
-/// One wake of the records thread: take in the engine's state if it could be read, keep what has
-/// settled every [`TICK_S`] passes, make the score request if one is due, and log a change.
-fn records_pass(
-    osn: &Mutex<Osn>,
-    outbox: &Outbox,
-    poster: &dyn Poster,
-    server: &str,
-    read: Option<Context>,
-    pass: u64,
-    now: impl Fn() -> u64,
-) {
-    if let Some(ctx) = read {
-        lock(osn).configure(ctx);
+/// One wake of the records thread, the present settings taken in: keep what has settled every
+/// [`TICK_S`] passes and the decodes that are due, and log a change. While a score request is on its
+/// way that pass waits for it: a call record is kept only with a reply behind it, and a contact
+/// logged meanwhile would lose its record.
+fn records_pass(osn: &Mutex<Osn>, outbox: &Outbox, heard: &HeardOutbox, pass: &mut u64, now: u64) {
+    let settle = pass.is_multiple_of(TICK_S);
+    if !settle || !lock(osn).awaits_scores() {
+        if settle {
+            tick_pass(osn, outbox, now);
+        }
+        *pass += 1;
     }
-    if pass.is_multiple_of(TICK_S) {
-        tick_pass(osn, outbox, now());
-    }
-    score_pass(osn, poster, server, &now);
+    heard_tick_pass(osn, heard, now);
     log_changes(osn);
 }
 
@@ -495,6 +582,9 @@ fn log_changes(osn: &Mutex<Osn>) {
         tempo_core::applog::info("osn", &line);
     }
 }
+
+#[cfg(test)]
+pub(crate) mod off_means_off;
 
 #[cfg(test)]
 mod tests {
@@ -512,19 +602,32 @@ mod tests {
     /// counted as Nexus asking again. Nobody else dials this address, so every connection that
     /// arrives is Nexus's and counts. (Linux, where all of 127.0.0.0/8 is this computer; macOS
     /// would need an alias.)
-    const HERE: std::net::Ipv4Addr = std::net::Ipv4Addr::new(127, 77, 0, 2);
+    pub(super) const HERE: std::net::Ipv4Addr = std::net::Ipv4Addr::new(127, 77, 0, 2);
 
     /// What a stand-in server was sent: every body, each answered "all accepted".
     struct Taken(Mutex<Vec<String>>);
 
     impl Poster for Taken {
-        fn post_json(&self, _url: &str, body: &str) -> Result<Reply, String> {
+        fn take_present(&self, _: &Mutex<Osn>) -> bool {
+            true
+        }
+        fn post_json(&self, _: Leave, _url: &str, body: &str) -> Result<Reply, String> {
             self.0.lock().unwrap().push(body.to_string());
             Ok(Reply {
                 status: 200,
                 body: r#"{"accepted":1,"refused":[]}"#.into(),
                 retry_after: None,
             })
+        }
+    }
+
+    /// The HTTP alone, for a client whose settings the test gave it.
+    impl Poster for Http {
+        fn take_present(&self, _: &Mutex<Osn>) -> bool {
+            true
+        }
+        fn post_json(&self, leave: Leave, url: &str, body: &str) -> Result<Reply, String> {
+            Http::post_json(self, leave, url, body)
         }
     }
 
@@ -953,6 +1056,17 @@ mod tests {
         (url, seen)
     }
 
+    /// One POST of `{}`, for what the HTTP itself does with a reply.
+    fn posted(http: &Http, url: &str) -> Result<Reply, String> {
+        tempo_app::osn::ask(
+            &Mutex::new(()),
+            |_| true,
+            |_| Some(()),
+            |leave, _| http.post_json(leave, url, "{}"),
+        )
+        .unwrap()
+    }
+
     fn dir(tag: &str) -> std::path::PathBuf {
         let d = std::env::temp_dir().join(format!("nexus-osn-shell-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
@@ -1094,17 +1208,14 @@ mod tests {
         let url = format!("http://{at}");
         let osn = client(true, true);
         let outbox = Outbox::new(&dir("unreachable"));
+        let heard = HeardOutbox::new(&dir("unreachable-heard"));
         let started = Instant::now();
+        let mut passes = 0;
         for pass in 0..10 {
-            records_pass(
-                &osn,
-                &outbox,
-                &Http::new(),
-                &url,
-                Some(ctx(true, true)),
-                pass,
-                || 1000 + pass,
-            );
+            lock(&osn).configure(ctx(true, true));
+            records_pass(&osn, &outbox, &heard, &mut passes, 1000 + pass);
+            score_pass(&osn, &Http::new(), &url, || 1000 + pass);
+            log_changes(&osn);
         }
         assert!(started.elapsed() < Duration::from_secs(5), "no stall");
         let mut o = lock(&osn);
@@ -1220,33 +1331,21 @@ mod tests {
         let osn = client(false, false);
         let outbox = Outbox::new(&dir("off"));
         outbox.append(&["{}".to_string()]).unwrap();
+        let heard = HeardOutbox::new(&dir("off-heard"));
         let http = Http::new();
-        for pass in 0..10 {
-            records_pass(
-                &osn,
-                &outbox,
-                &http,
-                &url,
-                Some(ctx(false, false)),
-                pass,
-                || 1000,
-            );
+        let mut pass = 0;
+        for _ in 0..10 {
+            lock(&osn).configure(ctx(false, false));
+            records_pass(&osn, &outbox, &heard, &mut pass, 1000);
+            score_pass(&osn, &http, &url, || 1000);
             upload_pass(&osn, &outbox, &http, &url, || 1000);
         }
         assert!(http.client.get().is_none(), "no client was made");
         assert!(seen.lock().unwrap().is_empty());
         // CONTROL: on, the same passes ask.
-        records_pass(
-            &osn,
-            &outbox,
-            &http,
-            &url,
-            Some(ctx(false, true)),
-            0,
-            || 1000,
-        );
+        lock(&osn).configure(ctx(false, true));
         lock(&osn).on_decoded(1000, "CQ K1ABC FN42", -10, "20m", "FT8");
-        records_pass(&osn, &outbox, &http, &url, None, 1, || 1000);
+        score_pass(&osn, &http, &url, || 1000);
         assert!(http.client.get().is_some());
         assert_eq!(seen.lock().unwrap().len(), 1);
     }
@@ -1494,7 +1593,7 @@ mod tests {
             (503, "", "retry-after: 1800\r\n".into()),
         ]);
         let http = Http::new();
-        let post = || http.post_json(&format!("{url}/v0/score"), "{}").unwrap();
+        let post = || posted(&http, &format!("{url}/v0/score")).unwrap();
         let first = post();
         assert_eq!((first.status, first.retry_after), (429, Some(1800)));
         let dated = post().retry_after.expect("the date form is read");
@@ -1554,9 +1653,7 @@ mod tests {
             "",
             format!("location: {elsewhere}/v0/score\r\n"),
         )]);
-        let reply = Http::new()
-            .post_json(&format!("{url}/v0/score"), "{}")
-            .unwrap();
+        let reply = posted(&Http::new(), &format!("{url}/v0/score")).unwrap();
         assert_eq!(reply.status, 307);
         assert_eq!(seen.lock().unwrap().len(), 1);
         std::thread::sleep(Duration::from_millis(200));

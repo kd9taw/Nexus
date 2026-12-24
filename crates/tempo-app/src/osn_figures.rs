@@ -40,7 +40,7 @@ use std::time::Instant;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
-use crate::osn::{my_identity, Reply, MAX_RETRY_AFTER_S};
+use crate::osn::{ask, my_identity, Leave, Reply, MAX_RETRY_AFTER_S};
 use crate::settings::Settings;
 
 /// The bands the server has figures for, as it writes them. Any other band asks nothing.
@@ -277,7 +277,13 @@ fn known_band(band: &str) -> Option<&'static str> {
 /// agent `nexus/<version>` and nothing else that could identify the machine (no cookies), follow no
 /// redirect, and fill [`Reply::retry_after`] from a 429 or a 503.
 pub trait Getter {
-    fn get(&self, url: &str) -> Result<Reply, String>;
+    /// Takes the settings as they are at this moment into `figures`, [`ask`]'s first step. False
+    /// when nothing may start now: the engine is busy, or Nexus is closing. A getter that does not
+    /// read them starts nothing.
+    fn take_present(&self, _figures: &Mutex<Figures>) -> bool {
+        false
+    }
+    fn get(&self, leave: Leave, url: &str) -> Result<Reply, String>;
 }
 
 /// How a route's figures stand.
@@ -955,19 +961,26 @@ impl Figures {
     }
 }
 
-/// One pass: build the request under the lock, make it with the lock released, and take the reply
-/// under the lock again. True when a request was made.
+/// One pass ([`ask`]): build the request under the lock, make it with the lock released, and take the
+/// reply under the lock again. True when a request was made.
 pub fn pass(
     figures: &Mutex<Figures>,
     getter: &dyn Getter,
     server: &str,
     now: impl Fn() -> u64,
 ) -> bool {
-    let request = lock(figures).next_request(now());
-    let Some(request) = request else {
+    let asked = ask(
+        figures,
+        |figures| getter.take_present(figures),
+        |f| f.next_request(now()),
+        |leave, request| {
+            let result = getter.get(leave, &format!("{server}{}", request.path));
+            (request, result)
+        },
+    );
+    let Some((request, result)) = asked else {
         return false;
     };
-    let result = getter.get(&format!("{server}{}", request.path));
     lock(figures).done(&request, now(), result);
     true
 }

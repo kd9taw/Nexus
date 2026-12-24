@@ -67,6 +67,17 @@ fn server(replies: Vec<Vec<u8>>) -> (String, Arc<Mutex<Vec<Seen>>>) {
     (url, seen)
 }
 
+/// One GET, for what the HTTP itself does with a reply.
+fn got(http: &Http, url: &str) -> Result<Reply, String> {
+    tempo_app::osn::ask(
+        &Mutex::new(()),
+        |_| true,
+        |_| Some(()),
+        |leave, _| http.get(leave, url),
+    )
+    .unwrap()
+}
+
 fn lines(seen: &Mutex<Vec<Seen>>) -> Vec<String> {
     let seen = seen.lock().unwrap();
     seen.iter().map(|s| s.line.clone()).collect()
@@ -186,7 +197,7 @@ fn no_file() -> std::path::PathBuf {
 fn look(figures: &Mutex<Figures>, http: &Http, url: &str, route: Route, at: u64) -> View {
     let band = (route == Route::Reach).then_some("20m");
     let engine = engine(|_| {});
-    lock(figures).configure(read(&engine).unwrap());
+    lock(figures).configure(context(&engine_lock(&engine)));
     lock(figures).read(route, band, at);
     wake(figures, http, url, &engine, &no_file(), || at);
     let view = lock(figures).read(route, band, at);
@@ -341,6 +352,24 @@ fn a_gate_that_shuts_stops_the_request_that_is_due() {
     assert_eq!(wake_at(true, T + 981), (Gate::On, 2), "CONTROL");
 }
 
+/// ⛔ Once Nexus is closing nothing more is asked, though the next figures are due and wanted. In a
+/// child of its own, because closing is for good. CONTROL: before it, the same wake asks.
+#[test]
+fn a_closing_nexus_asks_for_no_figures() {
+    if crate::osn::off_means_off::in_a_child(
+        "osn_figures::tests::a_closing_nexus_asks_for_no_figures",
+    ) {
+        return;
+    }
+    let (url, seen) = server(vec![opening(T), opening(T + 900)]);
+    let (figures, http, engine) = (rules(), Http::new(), engine(|s| s.osn.notices = true));
+    wake(&figures, &http, &url, &engine, &no_file(), || T);
+    assert_eq!(lines(&seen).len(), 1, "CONTROL");
+    crate::osn::closing();
+    (T + 981..T + 990).for_each(|at| wake(&figures, &http, &url, &engine, &no_file(), || at));
+    assert_eq!(lines(&seen).len(), 1);
+}
+
 /// The real client, with `meanwhile` happening while its answer is on the way.
 struct Meanwhile<'a> {
     http: Http,
@@ -348,8 +377,8 @@ struct Meanwhile<'a> {
 }
 
 impl Getter for Meanwhile<'_> {
-    fn get(&self, url: &str) -> Result<Reply, String> {
-        let reply = self.http.get(url);
+    fn get(&self, leave: Leave, url: &str) -> Result<Reply, String> {
+        let reply = self.http.get(leave, url);
         (self.meanwhile)();
         reply
     }
@@ -491,7 +520,7 @@ fn a_request_ends_in_its_limit_however_slowly_the_server_sends() {
             }
         });
         let started = Instant::now();
-        let reply = Http::within(limit).get(&url);
+        let reply = got(&Http::within(limit), &url);
         (reply, started.elapsed())
     };
     let head = |status: u16, more: &str, length: usize| {
@@ -532,7 +561,7 @@ fn a_refusal_keeps_its_retry_after_and_its_words() {
     ]);
     let client = Http::new();
     let got: Vec<_> = (0..5)
-        .map(|_| client.get(&url).unwrap())
+        .map(|_| got(&client, &url).unwrap())
         .map(|r| (r.status, r.retry_after))
         .collect();
     let waits = [Some(1800), Some(1800), Some(1800), None, None];
