@@ -700,6 +700,32 @@ fn another_programs_key_shows_and_ours_is_refused_meanwhile() {
     assert_eq!(c.ask("T 0", 1), "RPRT 0\n");
 }
 
+/// ⛔ Nor once Stop TX or TX Off has come: neither a key nor the SDR program's own tune carrier. An
+/// unkey goes out whatever was pressed, and a press after the stop keys.
+#[test]
+fn no_key_goes_out_once_a_stop_has_come() {
+    use tempo_app::engine::StopTx;
+    let sim = esdr3([]);
+    let d = daemon(&sim);
+    let mut c = Client::connect(&d);
+    assert_eq!(c.ask("M USB 0", 1), "RPRT 0\n");
+    let stop = StopTx::default();
+    d.set_stop_tx(stop.clone());
+    for press in [StopTx::press, StopTx::press_tx_off] {
+        press(&stop);
+        assert_eq!(c.ask("T 1", 1), "RPRT -1\n");
+        let tune = d.tune_on(300, None, || true);
+        assert_eq!(tune, Err(super::TUNE_LET_GO.to_string()));
+        assert!(keys(&sim.log()).is_empty());
+    }
+    d.set_stop_tx(StopTx::default());
+    assert_eq!(c.ask("T 1", 1), "RPRT 0\n");
+    wait_log(&sim, "the key", |log| keys(log).len() == 1);
+    d.set_stop_tx(stop);
+    assert_eq!(c.ask("T 0", 1), "RPRT 0\n");
+    wait_log(&sim, "the unkey", |log| unkeys(log) == 1);
+}
+
 /// No key goes out while the server forbids transmitting (at the shim): refused, with the
 /// server's reason in the operator's words, and nothing keyed.
 #[test]

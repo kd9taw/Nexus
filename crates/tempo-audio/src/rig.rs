@@ -867,6 +867,10 @@ pub struct Rig {
     /// confirmed TX mode that the radio took, a raw write, a dial read that differs, and every
     /// refused or late split write.
     pub(crate) split_confirmed: Option<SplitConfirmed>,
+    /// The radio's CW playback stops to send once more, and when ([`Self::stop_cw_again`]).
+    cw_stop_again: Option<(std::time::Instant, &'static [&'static str])>,
+    /// The engine's stops, for the last look before a key ([`Self::set_stop_tx`]).
+    stop_tx: Option<tempo_app::engine::StopTx>,
     /// The radio's split is settled OFF through this connection: Nexus's own split release was
     /// taken or read off, or a link with no split to turn off said so, or, for Split Operation
     /// Fake It on the digital screens, its split read said off or could not be read at all
@@ -1100,6 +1104,25 @@ pub fn no_answer_in_time(e: &std::io::Error) -> bool {
         .is_some_and(|inner| inner.is::<NoAnswerInTime>())
 }
 
+/// The refusal of a key Stop TX or TX Off overtook, on every road.
+pub(crate) const STOPPED: &str = "not keying: Stop TX was pressed";
+
+/// How long after a CW stop the second one goes out ([`Rig::stop_cw_again`]).
+const CW_STOP_AGAIN: std::time::Duration = std::time::Duration::from_millis(250);
+
+/// The error of a key Stop TX or TX Off overtook ([`Rig::set_stop_tx`]): refused before any line
+/// moved.
+#[derive(Debug)]
+struct StopOvertook;
+
+impl std::fmt::Display for StopOvertook {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(STOPPED)
+    }
+}
+
+impl std::error::Error for StopOvertook {}
+
 /// Whether `e` is Nexus's own deadline passing with the line sent and no whole reply back: of the
 /// two cases [`no_answer_in_time`] counts, the one that is not rigctld's answer. WSJT-X sets no
 /// deadline of its own on a key and waits for Hamlib's answer, so a slot over (FT8, FT4, JS8 and
@@ -1252,6 +1275,8 @@ impl Rig {
             split_release_pending: false,
             split_refused_at_key: false,
             split_confirmed: None,
+            cw_stop_again: None,
+            stop_tx: None,
             split_off_confirmed: false,
             split_unreadable: false,
             slow_transport: false,
@@ -1472,7 +1497,9 @@ impl Rig {
     /// unkeyed (no answer in time, a lost connection, a line write a port that is open refused)
     /// and answers `false`, so a caller holding receive for a key holds it for those. Reads only.
     pub fn key_definitely_refused(&self, e: &std::io::Error) -> bool {
-        if refused_for_a_stranded_selection(e) {
+        if refused_for_a_stranded_selection(e)
+            || e.get_ref().is_some_and(|inner| inner.is::<StopOvertook>())
+        {
             return true; // refused before any line moved
         }
         match &self.ptt_mode {
@@ -1483,6 +1510,32 @@ impl Rig {
             PttMode::Serial { .. } => false,
             PttMode::Vox => false,
         }
+    }
+    /// The engine's stops ([`tempo_app::engine::StopTx`]), from the radio loop once a pass.
+    pub fn set_stop_tx(&mut self, stop: tempo_app::engine::StopTx) {
+        self.stop_tx = Some(stop);
+    }
+    /// ⛔ The last look before a key: `Err` once Stop TX or TX Off has overtaken it. Never asked for
+    /// an unkey. A serial line goes up right after it, and VOX audio follows it. By CAT the key
+    /// still has rigctld or a client of Nexus's own in front of it, and Nexus's clients look once
+    /// more where they write it.
+    fn last_look(&self) -> std::io::Result<()> {
+        match &self.stop_tx {
+            Some(stop) if stop.overtook() => Err(std::io::Error::other(StopOvertook)),
+            _ => Ok(()),
+        }
+    }
+    /// Whether `e`, a key's or a CW word's error, is a stop's doing: the key was refused, and Stop
+    /// TX or TX Off had overtaken it. The operator's own act, so nothing warns of it. A key with no
+    /// answer may be on the air and is never this.
+    pub(crate) fn stop_overtook(&self, e: &std::io::Error) -> bool {
+        !no_answer_in_time(e) && self.overtaken()
+    }
+    /// Has Stop TX or TX Off come since the loop took what it is keying?
+    pub(crate) fn overtaken(&self) -> bool {
+        self.stop_tx
+            .as_ref()
+            .is_some_and(tempo_app::engine::StopTx::overtook)
     }
     /// How this rig is currently keyed (for the handoff to verify an adopted rig can key).
     pub fn ptt_mode(&self) -> &PttMode {
@@ -2479,6 +2532,11 @@ impl Rig {
                 ),
             );
         }
+        // Building an over's audio or settling its split came before this key: look at Stop TX and
+        // TX Off again. Nothing is claimed or set yet.
+        if on {
+            self.last_look()?;
+        }
         // ⛔ No key-down at all while the selection may stand on Sub ([`Self::set_tx_gate`]):
         // nothing is sent on any line, and `keyed` is not set. A release always goes on. Every
         // key, on any line, claims the word here, in the same step as the check, and holds it
@@ -2617,6 +2675,10 @@ impl Rig {
             // but some rigs refuse a given rate at open, so let `control_line` find one
             // that works instead of hardcoding a rate the port may reject.
             self.serial = Some(crate::control_line::SharedControlLines::open(&port)?);
+            // The open can take a while: once more.
+            if on {
+                self.last_look()?;
+            }
         }
         let sp = self.serial.as_mut().unwrap();
         match line {
@@ -3107,6 +3169,30 @@ impl Rig {
     /// answer a late key still owes, never held back by it ([`Self::command_lines`]).
     pub fn send_raw_stop(&mut self, raw: &str) -> bool {
         self.raw_set(raw, true)
+    }
+
+    /// Send the CW playback stops `stops` once more [`CW_STOP_AGAIN`] from now: a word Hamlib was
+    /// still handing the radio at the first one starts playing after it. Kept here, with the radio
+    /// it is for, so no other radio is ever sent it. New CW drops it ([`Self::send_morse`]).
+    pub fn stop_cw_again(&mut self, stops: &'static [&'static str]) {
+        self.cw_stop_again =
+            (!stops.is_empty()).then(|| (std::time::Instant::now() + CW_STOP_AGAIN, stops));
+    }
+
+    /// The second stop, once due. `on_air`: something else has keyed since, so it is dropped: no
+    /// command goes in front of that over's unkey.
+    pub fn poll_cw_stop_again(&mut self, on_air: bool) {
+        if on_air {
+            self.cw_stop_again = None;
+        }
+        if let Some((_, stops)) = self
+            .cw_stop_again
+            .take_if(|(due, _)| *due <= std::time::Instant::now())
+        {
+            for stop in stops {
+                self.send_raw_stop(stop);
+            }
+        }
     }
 
     fn raw_set(&mut self, raw: &str, ordered: bool) -> bool {
@@ -3624,6 +3710,7 @@ impl Rig {
         if let Some(why) = cw_text_refusal(text) {
             return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, why));
         }
+        self.cw_stop_again = None;
         self.cat(&morse_line(text))
     }
     /// Abort CW in progress. Newer Hamlib exposes `\stop_morse`; older builds vary by
@@ -4122,6 +4209,55 @@ pub(crate) mod tests {
         // freq/mode are no-ops outside rigctld CAT — no connection attempted.
         rig.set_freq(14_074_000).unwrap();
         rig.set_mode("USB", 0).unwrap();
+    }
+
+    /// ⛔ No RTS/DTR line goes up, no VOX over starts and no key is sent by CAT once Stop TX or TX Off
+    /// has come: refused as nothing on the air. An unkey is never asked about it, and a press after
+    /// the stop keys.
+    #[test]
+    fn a_stop_keeps_a_key_off_on_every_road() {
+        use tempo_app::engine::StopTx;
+        #[cfg(feature = "serial")]
+        crate::control_line::fake_ports::install("fake-last-look");
+        for mode in [
+            PttMode::Vox,
+            PttMode::Serial {
+                port: "fake-last-look".into(),
+                line: SerialLine::Rts,
+            },
+            PttMode::Cat,
+        ] {
+            let (addr, sent) = mock_rigctld(|_| "RPRT 0\n".into());
+            let cat = (mode == PttMode::Cat).then_some(addr);
+            let mut rig = Rig::with_control(cat, mode.clone());
+            let stop = StopTx::default();
+            rig.set_stop_tx(stop.clone());
+            for press in [StopTx::press, StopTx::press_tx_off] {
+                press(&stop);
+                let e = rig.ptt(true).expect_err("a stop has come");
+                assert!(
+                    rig.stop_overtook(&e) && rig.key_definitely_refused(&e),
+                    "{mode:?}"
+                );
+                assert!(!rig.keyed, "{mode:?}");
+            }
+            rig.set_stop_tx(StopTx::default());
+            rig.ptt(true).expect("no stop since");
+            rig.set_stop_tx(stop);
+            rig.ptt(false).expect("an unkey always goes");
+            if mode == PttMode::Cat {
+                assert_eq!(*sent.lock().unwrap(), ["T 1", "T 0"]);
+            }
+            #[cfg(feature = "serial")]
+            if matches!(mode, PttMode::Serial { .. }) {
+                let raised: Vec<bool> = crate::control_line::fake_ports::asked("fake-last-look")
+                    .iter()
+                    .map(|a| a.rts)
+                    .collect();
+                assert_eq!(raised.iter().filter(|up| **up).count(), 1, "{raised:?}");
+                assert_eq!(raised.last(), Some(&false));
+            }
+        }
     }
 
     #[test]
