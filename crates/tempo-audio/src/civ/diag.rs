@@ -530,7 +530,8 @@ mod tests {
         note("one that waits");
         let asked = Instant::now();
         stop();
-        assert!(asked.elapsed() < STOP_WITHIN + Duration::from_secs(3));
+        let took = asked.elapsed();
+        assert!((3..8).contains(&took.as_secs()), "waited {took:?}");
         assert_eq!(status(), None);
         let next = a_file("next");
         start(&next).expect_err("the last one's thread still writes");

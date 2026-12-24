@@ -27,6 +27,9 @@ impl Club {
     fn new(label: &str) -> Club {
         let d = Dir::new(label);
         let engine = Arc::new(Mutex::new(host(&d)));
+        // What starting to host wrote, out of the way of what the test does to the disk.
+        let journal = engine_lock(&engine).fd_club_journal().unwrap();
+        journal.sync().unwrap();
         Club {
             path: d.0.join("fd_event_test.jsonl"),
             bridge: Arc::new(EngineClubBackend(engine.clone())),
