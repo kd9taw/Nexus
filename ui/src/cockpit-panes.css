@@ -1097,7 +1097,8 @@
    bar's Stop TX slid left, 937 → 450 px at 1920x1080 on the Logbook (topbar-probe).
    ZERO WIDE TO THE BAR'S LINE BREAKER: width 0, its margin cancelling the bar's gap in front of it, no
    padding or border; it never wraps the bar. Its first child (`.status-lane-gap`) gives the gap back inside
-   it, so the first chip does not touch the brand. Chips shorten to an ellipsis, whole on hover.
+   it, so the first chip does not touch the brand. Chips shorten to an ellipsis, whole on hover;
+   an unkey alarm's takes shorter words, or none, instead (StatusLane `FittedWords`).
    ⛔ SAFETY, WHERE A CRITICAL ITEM GOES WHEN THE LANE IS CUT (operator pick 2026-11-07, "Never wraps, alarms
    also shown by Stop"): on the operating screens it is ALSO in the transmitter alarm cell beside Stop TX
    (TxAlarmBanner, `.ch-txalarm`), so the lane there has no floor. OFF them (no TX strip, no alarm cell:

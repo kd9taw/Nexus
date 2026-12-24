@@ -7613,6 +7613,7 @@ export type AudioErrorKind =
   | 'ptt'
   | 'pttUnconfirmed'
   | 'unkeyUnconfirmed'
+  | 'splitOffHeld'
   | 'flexAudio'
   | 'flexAddress'
   | 'monitor'

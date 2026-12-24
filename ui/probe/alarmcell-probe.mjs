@@ -43,6 +43,23 @@
 // no ellipsis takes it) and topmost at its centre; every strip cell stands whole; Stop TX and Tune are whole on screen
 // and topmost. THE CONTROL: the counter squeezed to 1ch must read as cut.
 //
+// THE UNKEY ALARMS' WORDS: an unkey the radio did not confirm, and one it did not take, mean the radio may still be on the
+// air. On RTTY and JS8 at 1366×768 the cell cut both headlines after OFF ("PTT OFF…", "PTT AUS…"): the opposite. So on every
+// screen, at the narrowest window of the md and the lg frames (1366×768, 1600×900) and at 1366×768 with the largest Text size, in all nine languages, with one of them up and with both: the words painted hold the whole headline, or the whole of
+// the short words the cell has instead ("TX MAY BE ON"); the full words are there for a screen reader; and TX On/Off, Tune and
+// Stop TX stand where they stood with no alarm. Under the floor (`ALARMCELL_WORDS_SIZES`, not run by default) the short words
+// may be cut, a headline never. THE CONTROL: the short words spread out must read as cut.
+// THE SAME WORDS IN THE TOP BAR: its status lane has the room the bar leaves, and cut the same headlines ("PTT AUS"). On
+// two screens with no TX strip, where the lane is the only place they show, at the same windows, in all nine languages: each
+// of them reads whole, or as the whole short words, or, where those do not fit either, as its flag alone, never as a part of
+// either; a screen reader has the full words; and nothing else in the bar moves. `ALARMCELL_LANE=<view>,...` names other
+// screens. THE CONTROL: the words squeezed must read as cut.
+// THE PAGE UNDER THEM: the full words a screen reader hears are still in the bar where the short ones are drawn. Placed
+// against the page, they reached past the window's right edge: the page got a horizontal scroll bar and Stop TX rose 10 px.
+// So on FT and the Logbook, at 780×438 and 1366×768, at every Text size and in all nine languages, an unkey alarm gives the
+// page no sideways scroll and leaves every Stop TX where it was. THE CONTROL: the words placed against the page again.
+// `ALARMCELL_ONLY=words` runs these three parts alone.
+//
 // THE FIRST-RUN NUDGE: every screen and zoom again, in English, with no callsign set, so the first-run nudge to set one
 // (OnboardingBanner) is wherever the app draws it, as a new operator meets it. The probe's own station has a callsign,
 // so before 2026-11-13 no row ever showed it.
@@ -133,6 +150,74 @@ const ATTEMPTS_PAGES = [[`${FLOOR.name}`, [FLOOR.w, FLOOR.h], '100', 1], ...CONT
 const ATTEMPTS_STEP = CONTACT_STEPS.find(([n]) => n === 'a long message')
 /** The counter control: squeezed to one ch, which must read as cut. */
 const ATTEMPTS_SQUEEZED = '.cockpit-ftstrip .cq-attempts{display:inline-block!important;max-width:1ch!important;overflow:hidden!important}'
+/** The unkey alarms: [name, radio fields]. */
+const UNKEY_AT = Date.UTC(2026, 11, 23, 14, 22, 33) / 1000
+const UNCONFIRMED = { audioError: 'The radio has not confirmed the unkey.', audioErrorKind: 'unkeyUnconfirmed' }
+const FAILED = { slotUnkeyFailed: { at: UNKEY_AT, why: 'RPRT -1' } }
+const NO_UNKEY = { audioError: null, audioErrorKind: null, slotUnkeyFailed: null }
+const UNKEY = [['not confirmed', UNCONFIRMED], ['failed', FAILED], ['both', { ...UNCONFIRMED, ...FAILED }]]
+const WORDS_SIZES = process.env.ALARMCELL_WORDS_SIZES ? process.env.ALARMCELL_WORDS_SIZES.split(',').map((x) => x.split('x').map((v) => (isNaN(v) ? v : Number(v)))) : [[1366, 768], [1600, 900], [1366, 768, 'larger']]
+const WORDS_ONLY = process.env.ALARMCELL_ONLY === 'words'
+/** The words control: the short words spread out, which must read as cut. */
+const WORDS_SPREAD = '.alarm-short{letter-spacing:9px!important}'
+/** Where the transmit controls stand, and the alarm's words: painted (by the letter), and as a screen reader has them. */
+const WORDS = `(async () => {
+  const { t } = await import('/src/i18n/index.ts')
+  const vis = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 }
+  const strip = [...document.querySelectorAll('.cockpit-qso, .cockpit-txstrip')].find(vis)
+  const at = (sel) => [...strip.querySelectorAll(sel)].filter(vis).map((b) => { const r = b.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map((v) => Math.round(v * 10) / 10) })
+  const place = { h: Math.round(strip.getBoundingClientRect().height * 10) / 10, buttons: at('.op-btn, .cq-txctl button') }
+  const w = strip.querySelector('.ch-txalarm-text, .ftstrip-note[data-level="alarm"] > .ftstrip-note-words')
+  if (!w) return { place, none: true }
+  const box = w.getBoundingClientRect(), em = parseFloat(getComputedStyle(w).fontSize), g = document.createRange()
+  const over = w.scrollWidth > w.clientWidth + 1 || w.scrollHeight > w.clientHeight + 2
+  let painted = '', cut = false
+  const walk = document.createTreeWalker(w, NodeFilter.SHOW_TEXT)
+  for (let n = walk.nextNode(); n && !cut; n = walk.nextNode()) {
+    const e = n.parentElement
+    if (e.closest('.sr-only') || e.closest('[aria-hidden]:first-child:not(.alarm-short)') || getComputedStyle(e).display === 'none') continue
+    for (let i = 0; i < n.data.length; i++) {
+      g.setStart(n, i); g.setEnd(n, i + 1)
+      const r = g.getBoundingClientRect()
+      if (!r.width) { painted += n.data[i]; continue }
+      const last = r.bottom + r.height / 2 > box.bottom
+      if ((r.top + r.bottom) / 2 > box.bottom || r.right > box.right - (over && last ? em : 0) + 0.5) { cut = true; break }
+      painted += n.data[i]
+    }
+  }
+  const c = w.closest('.ch-txalarm, .ftstrip-note').getBoundingClientRect()
+  return { place, painted: painted.trim(), read: w.textContent, title: w.title, cell: [Math.round(c.width), Math.round(c.height)], short: t('shell.lane.unkey.short'),
+    heads: { 'not confirmed': t('shell.lane.audio.unkeyUnconfirmed'), failed: t('shell.lane.slotUnkeyFailed.message') } }
+})()`
+/** The screens the top bar is read on. */
+const LANE_VIEWS = process.env.ALARMCELL_LANE ? process.env.ALARMCELL_LANE.split(',') : ['logbook', 'settings']
+/** The top bar's critical chips, each as painted, and where everything else in the bar stands. */
+const LANE = `(async () => {
+  const { t } = await import('/src/i18n/index.ts')
+  const bar = document.querySelector('.shell-bar'), lane = bar?.querySelector('.status-lane')
+  if (!lane || !document.documentElement.getAttribute('data-viewport')) return null
+  const box = (e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map((v) => Math.round(v * 10) / 10) }
+  const end = lane.getBoundingClientRect(), g = document.createRange()
+  const chips = [...lane.querySelectorAll('.tier-critical')].map((c) => {
+    let painted = ''
+    const walk = document.createTreeWalker(c, NodeFilter.SHOW_TEXT)
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+      const e = n.parentElement
+      if (e.closest('.sr-only') || !e.getClientRects().length) continue
+      const own = e.getBoundingClientRect(), cut = e.scrollWidth > e.clientWidth + 1, em = parseFloat(getComputedStyle(e).fontSize)
+      for (let i = 0; i < n.data.length; i++) {
+        g.setStart(n, i); g.setEnd(n, i + 1)
+        if (g.getBoundingClientRect().right > Math.min(own.right - (cut ? em : 0), end.right) + 0.5) break
+        painted += n.data[i]
+      }
+    }
+    const read = [...c.childNodes].filter((e) => e.getAttribute?.('aria-hidden') !== 'true').map((e) => e.textContent).join('')
+    return { painted: painted.trim(), read, right: Math.round(c.getBoundingClientRect().right * 10) / 10 }
+  })
+  return { room: Math.round(end.width), fit: Number(bar.dataset.fit), end: Math.round(end.right * 10) / 10, chips, lang: document.documentElement.lang,
+    place: [box(bar), ...[...bar.querySelectorAll('button, input, select')].filter((e) => !lane.contains(e) && e.getClientRects().length).map(box)],
+    short: t('shell.lane.unkey.short'), heads: [t('shell.lane.audio.unkeyUnconfirmed'), t('shell.lane.slotUnkeyFailed.message')] }
+})()`
 const ATTEMPTS = `(() => {
   const vis = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 }
   const strip = [...document.querySelectorAll('.cockpit-ftstrip')].find(vis)
@@ -394,8 +479,183 @@ async function attemptsSweep([name, size, scale, dpr], layout, css) {
   } finally { await p.close() }
 }
 
+/** The unkey alarms' words on one screen at one size, every language: [{ name, size, loc, alarm, why, ...WORDS }]. */
+async function wordsSweep(name, route, size, locales, css) {
+  const p = await openPage(route, size, '100')
+  const rows = []
+  try {
+    // Twice as long as elsewhere: with `ALARMCELL_ONLY=words` these are the first pages, which wait for the bundle.
+    if (!(await settle(p)) && !(await settle(p))) return [{ name, size, error: 'the strip never drew' }]
+    if (css) await p.evaluate(`(() => { const s = document.createElement('style'); s.textContent = ${JSON.stringify(css)}; document.head.appendChild(s); return 1 })()`)
+    // The Text size on the page itself: these pages share one storage and open together.
+    const text = size[2] ?? 'normal'
+    await p.evaluate(`document.documentElement.setAttribute('data-text-size', ${JSON.stringify(text)}); 1`)
+    for (const loc of locales) {
+      if ((await locale(p, loc)) !== loc) { rows.push({ name, size, loc, error: `the language did not switch to ${loc}` }); continue }
+      const at = async (radio) => {
+        await p.evaluate(`globalThis.__push(${JSON.stringify({ ...NO_UNKEY, ...radio })}, { txAlarms: [] })`)
+        await settle(p)
+        return p.evaluate(WORDS)
+      }
+      const off = await at({})
+      for (const [alarm, radio] of UNKEY) {
+        const on = await at(radio)
+        if (on.none || !off.none) { rows.push({ name, size, loc, alarm, error: on.none ? 'the alarm is not shown' : 'an alarm was up before it' }); continue }
+        const heads = alarm === 'both' ? Object.values(on.heads) : [on.heads[alarm]]
+        const whole = heads.some((h) => on.painted.startsWith(h)) || on.painted === on.short
+        const low = size[0] < 1366 || size[1] < 768
+        const why = [!whole && !(low && on.short.startsWith(on.painted)) && `the strip reads ${JSON.stringify(on.painted)} (cell ${on.cell.join('×')} px)`,
+          !heads.some((h) => on.read.includes(h) && on.title.includes(h)) && 'the full words are not in the text a screen reader reads and in the hover',
+          (await p.evaluate(`document.documentElement.getAttribute('data-text-size')`)) !== text && `the Text size is not ${text}`,
+          JSON.stringify(on.place) !== JSON.stringify(off.place) && `the strip moved: ${JSON.stringify(off.place)} → ${JSON.stringify(on.place)}`].filter(Boolean)
+        rows.push({ name, size, loc, alarm, why, ...on })
+      }
+    }
+  } finally { await p.close() }
+  return rows
+}
+async function wordsPart() {
+  const jobs = SCREENS.flatMap(([name, route]) => WORDS_SIZES.map((size) => [name, route, size]))
+  const all = []
+  const worker = async () => { for (let j = jobs.shift(); j; j = jobs.shift()) all.push(...await wordsSweep(j[0], j[1], j[2], LOCALES, null)) }
+  await Promise.all([worker(), worker(), worker(), worker()])
+  for (const r of all) {
+    const at = `${r.name} at ${r.size.join('×')} ${r.loc ?? ''}, unkey ${r.alarm ?? ''}`
+    if (r.error) { console.error(`alarmcell-probe: ${at}: ${r.error}`); code = 2; continue }
+    if (r.why.length) { console.error(`alarmcell-probe: RED ${at} — ${r.why.join('; ')}`); code = code || 1 }
+  }
+  if (OUT) await writeFile(`${OUT}.words`, JSON.stringify(all, null, 1))
+  const ok = all.filter((r) => !r.error)
+  console.log(`alarmcell-probe: the unkey alarms' words: ${ok.length} rows (${SCREENS.length} screens × ${WORDS_SIZES.length} sizes × ${LOCALES.length} languages × ${UNKEY.length}), ${ok.filter((r) => r.painted === r.short).length} with the short words, ${ok.filter((r) => r.why.length).length} red`)
+  const rows = await wordsSweep('RTTY', 'rtty', [1366, 768], ['en'], WORDS_SPREAD)
+  const caught = rows.length === UNKEY.length && rows.every((r) => !r.error && r.why.some((w) => w.startsWith('the strip reads')))
+  console.log(`alarmcell-probe: WORDS CONTROL RTTY 1366×768 en, the short words spread out: ${rows.map((r) => r.error ?? r.why.join('; ')).join(' | ')}${caught ? ' (caught)' : ''}`)
+  if (!caught) { console.error('alarmcell-probe: WORDS CONTROL FAILED — words past the cell were judged whole; the words check cannot fail'); code = code || 1 }
+}
+
+/** The top bar's words on one screen at one size, every language. */
+async function laneSweep(name, size, locales, css) {
+  const p = await openPage(name, size, '100')
+  const rows = []
+  const read = async () => {
+    for (let i = 0, last = null; i < 160; i++) {
+      await sleep(80)
+      const m = await p.evaluate(LANE).catch(() => null), k = JSON.stringify(m)
+      if (m && k === last) return m
+      last = k
+    }
+    return null
+  }
+  try {
+    if (!(await read())) return [{ name, size, error: 'the top bar never drew' }]
+    if (css) await p.evaluate(`(() => { const s = document.createElement('style'); s.textContent = ${JSON.stringify(css)}; document.head.appendChild(s); return 1 })()`)
+    await p.evaluate(`document.documentElement.setAttribute('data-text-size', ${JSON.stringify(size[2] ?? 'normal')}); 1`)
+    for (const loc of locales) {
+      if ((await locale(p, loc)) !== loc) { rows.push({ name, size, loc, error: `the language did not switch to ${loc}` }); continue }
+      const at = async (radio) => { await p.evaluate(`globalThis.__push(${JSON.stringify({ ...NO_UNKEY, ...radio })}, { txAlarms: [] })`); return read() }
+      const off = await at({})
+      for (const [alarm, radio] of UNKEY) {
+        const on = await at(radio)
+        if (!on || !off || off.chips.length || on.chips.length !== (alarm === 'both' ? 2 : 1)) { rows.push({ name, size, loc, alarm, error: `the bar shows ${on?.chips.length} alarms, and ${off?.chips.length} with none up` }); continue }
+        const why = [...on.chips.flatMap((c) => [
+          ![...on.heads, on.short, ''].includes(c.painted) && `the bar reads ${JSON.stringify(c.painted)} (room ${on.room} px)`,
+          !on.heads.some((h) => c.read.includes(h)) && 'the full words are not in the text a screen reader reads']),
+          JSON.stringify(on.place) !== JSON.stringify(off.place) && 'the bar moved'].filter(Boolean)
+        rows.push({ name, size, loc, alarm, why, ...on })
+      }
+    }
+  } finally { await p.close() }
+  return rows
+}
+async function lanePart() {
+  const jobs = LANE_VIEWS.flatMap((name) => WORDS_SIZES.map((size) => [name, size]))
+  const all = []
+  const worker = async () => { for (let j = jobs.shift(); j; j = jobs.shift()) all.push(...await laneSweep(j[0], j[1], LOCALES, null)) }
+  await Promise.all([worker(), worker(), worker(), worker()])
+  for (const r of all) {
+    const at = `the top bar, ${r.name} at ${r.size.join('×')} ${r.loc ?? ''}, unkey ${r.alarm ?? ''}`
+    if (r.error) { console.error(`alarmcell-probe: ${at}: ${r.error}`); code = 2; continue }
+    if (r.why.length) { console.error(`alarmcell-probe: RED ${at} — ${r.why.join('; ')}`); code = code || 1 }
+  }
+  if (OUT) await writeFile(`${OUT}.lane`, JSON.stringify(all, null, 1))
+  const ok = all.filter((r) => !r.error), first = (f) => ok.filter((r) => f(r.chips[0].painted, r)).length
+  console.log(`alarmcell-probe: the unkey alarms' words in the top bar: ${ok.length} rows (${LANE_VIEWS.length} screens × ${WORDS_SIZES.length} sizes × ${LOCALES.length} languages × ${UNKEY.length}), the first alarm whole in ${first((p, r) => r.heads.includes(p))}, its short words in ${first((p, r) => p === r.short)}, its flag alone in ${first((p) => p === '')}, ${ok.filter((r) => r.why.length).length} red`)
+  const rows = await laneSweep(LANE_VIEWS[0], [1366, 768], ['en'], '.status-chip span{max-width:3em!important;overflow:hidden!important}')
+  const caught = rows.length === UNKEY.length && rows.every((r) => !r.error && r.why.some((w) => w.startsWith('the bar reads')))
+  console.log(`alarmcell-probe: TOP BAR CONTROL ${LANE_VIEWS[0]} 1366×768 en, the words squeezed: ${rows.map((r) => r.error ?? r.why.join('; ')).join(' | ')}${caught ? ' (caught)' : ''}`)
+  if (!caught) { console.error('alarmcell-probe: TOP BAR CONTROL FAILED — cut words were judged whole; the check cannot fail'); code = code || 1 }
+}
+
+/** The page an unkey alarm comes up on: how far it scrolls sideways, what a scroll bar takes of its height, every Stop TX. */
+const PAGE = `(() => {
+  const d = document.documentElement, z = parseFloat(getComputedStyle(d).getPropertyValue('--ui-zoom')) || 1
+  const vw = parseFloat(d.style.getPropertyValue('--vw-eff')), vh = parseFloat(d.style.getPropertyValue('--vh-eff'))
+  if (!(Math.abs(vw * z - innerWidth) <= 1 && Math.abs(vh * z - innerHeight) <= 1)) return null
+  const stop = [...document.querySelectorAll('button')].filter((b) => /^stop tx$/i.test(b.textContent.trim())).map((b) => b.getBoundingClientRect())
+    .filter((q) => q.width > 0 && q.height > 0).map((q) => [q.left, q.top, q.width, q.height].map((v) => Math.round(v * 10) / 10))
+  return stop.length ? { side: d.scrollWidth - innerWidth, bar: innerHeight - d.clientHeight, stop, alarms: document.querySelectorAll('.shell-bar .status-chip-fitted').length, text: d.getAttribute('data-text-size') } : null
+})()`
+async function pageSweep(route, size, text, locales, css) {
+  const p = await openPage(route, size, '100'), rows = []
+  const read = async () => {
+    for (let i = 0, last = null; i < 160; i++) {
+      await sleep(80)
+      const m = await p.evaluate(PAGE).catch(() => null), k = JSON.stringify(m)
+      if (m && k === last) return m
+      last = k
+    }
+    return null
+  }
+  try {
+    if (!(await read())) return [{ route, size, text, error: 'no Stop TX was drawn' }]
+    if (css) await p.evaluate(`(() => { const s = document.createElement('style'); s.textContent = ${JSON.stringify(css)}; document.head.appendChild(s); return 1 })()`)
+    await p.evaluate(`document.documentElement.setAttribute('data-text-size', ${JSON.stringify(text)}); 1`)
+    for (const loc of locales) {
+      if ((await locale(p, loc)) !== loc) { rows.push({ route, size, text, loc, error: `the language did not switch to ${loc}` }); continue }
+      const at = async (radio) => { await p.evaluate(`globalThis.__push(${JSON.stringify({ ...NO_UNKEY, ...radio })}, { txAlarms: [] })`); return read() }
+      const off = await at({})
+      for (const [alarm, radio] of UNKEY) {
+        const on = await at(radio)
+        if (!on || !off || off.alarms || on.alarms !== (alarm === 'both' ? 2 : 1) || on.text !== text) { rows.push({ route, size, text, loc, alarm, error: `not the page asked for: ${JSON.stringify({ off, on })}` }); continue }
+        const why = [(on.side > 0 || on.bar > 0) && `the page scrolls sideways (${on.side} px past the window, a scroll bar of ${on.bar} px)`,
+          JSON.stringify(on.stop) !== JSON.stringify(off.stop) && `Stop TX moved: ${JSON.stringify(off.stop)} → ${JSON.stringify(on.stop)}`].filter(Boolean)
+        rows.push({ route, size, text, loc, alarm, why, off, on })
+      }
+    }
+  } finally { await p.close() }
+  return rows
+}
+async function pagePart() {
+  const views = ['operate', 'logbook'], sizes = [[780, 438], [FLOOR.w, FLOOR.h]], texts = ['normal', 'large', 'larger']
+  const jobs = views.flatMap((v) => sizes.flatMap((size) => texts.map((text) => [v, size, text])))
+  const all = []
+  const worker = async () => { for (let j = jobs.shift(); j; j = jobs.shift()) all.push(...await pageSweep(...j, LOCALES, null)) }
+  await Promise.all([worker(), worker(), worker(), worker()])
+  for (const r of all) {
+    const at = `the page, ${r.route} at ${r.size.join('×')}, Text size ${r.text}, ${r.loc ?? ''}, unkey ${r.alarm ?? ''}`
+    if (r.error) { console.error(`alarmcell-probe: ${at}: ${r.error}`); code = 2; continue }
+    if (r.why.length) { console.error(`alarmcell-probe: RED ${at} — ${r.why.join('; ')}`); code = code || 1 }
+  }
+  if (OUT) await writeFile(`${OUT}.page`, JSON.stringify(all, null, 1))
+  const ok = all.filter((r) => !r.error)
+  console.log(`alarmcell-probe: the page under an unkey alarm: ${ok.length} rows (${views.length} screens × ${sizes.length} sizes × ${texts.length} Text sizes × ${LOCALES.length} languages × ${UNKEY.length}), ${ok.filter((r) => r.why.length).length} red`)
+  const rows = await pageSweep('operate', [780, 438], 'large', ['ru'], '.status-chip-fitted{position:static!important}')
+  const caught = rows.some((r) => !r.error && r.why.length === 2)
+  console.log(`alarmcell-probe: PAGE CONTROL FT 780×438 ru, Text size large, the full words placed against the page: ${rows.map((r) => r.error ?? (r.why.join('; ') || 'nothing')).join(' | ')}${caught ? ' (caught)' : ''}`)
+  if (!caught) { console.error('alarmcell-probe: PAGE CONTROL FAILED — a page that scrolls sideways and lifts Stop TX was judged still; the check cannot fail'); code = code || 1 }
+}
+
+const tidy = async () => { await browser.stop(); await server.close(); await rm(cacheDir, { recursive: true, force: true }); await rm(STUB_API, { force: true }) }
+
 let code = 0
 try {
+  if (WORDS_ONLY) {
+    await wordsPart()
+    await lanePart()
+    await pagePart()
+    await tidy()
+    process.exit(code)
+  }
   // Four pages at a time in the one Chrome: each page is its own target with its own viewport.
   // And each screen and zoom again in English with the first-run nudge up (no callsign yet): it is a row of the window's
   // height above every screen until it is dismissed, so it is the alarm cell's case a new operator meets first.
@@ -413,6 +673,9 @@ try {
   if (OUT) await writeFile(OUT, JSON.stringify(Object.fromEntries(all.map((r) => [`${r.name} ${r.w}x${r.h} ${r.scale} ${r.loc}${r.banner ? ' nudge' : ''}`, { off: r.off, on: r.on }])), null, 1))
   const ok = all.filter((r) => !r.error)
   console.log(`alarmcell-probe: ${ok.length} rows (${SCREENS.length} screens × ${SCALES.length} zooms × ${SIZES.length} sizes × ${LOCALES.length} languages, and English with the first-run nudge up), ${ok.filter((r) => r.moved).length} moved, ${ok.filter((r) => r.hidden).length} hidden`)
+  await wordsPart()
+  await lanePart()
+  await pagePart()
   // FT'S CONTACT STATES: Stop TX at one place through a whole contact.
   for (const page of CONTACT_PAGES) {
     for (const [layout, temps, textSize] of [['Roster', false], ['Classic', false], ['Roster', true], ['Roster', false, 'larger'], ['Classic', false, 'larger']]) {
@@ -478,5 +741,5 @@ try {
   if (code === 0) console.log(`alarmcell-probe: PASS — a transmitter alarm coming and going leaves every operating screen's TX strip the same height and Stop TX where it was, its words on screen, in all ${LOCALES.length} languages at ${SCALES.join(' and ')} % (${SIZES.map((s) => s.join('×')).join(', ')}); the cell without its height moves Stop TX (control, ${bit} of ${CONTROL.length}); FT's Stop TX stands still through a whole contact in both layouts at ${CONTACT_PAGES.map(([n]) => n).join(', ')}, and moves with the contact's words loose (control)`)
   process.exitCode = code
 } finally {
-  await browser.stop(); await server.close(); await rm(cacheDir, { recursive: true, force: true }); await rm(STUB_API, { force: true })
+  await tidy()
 }

@@ -162,6 +162,9 @@ mod grid_fill_tests;
 /// Every contact held in one form: one band, one phone mode, whichever way it came in.
 #[cfg(test)]
 mod held_form_tests;
+/// The held contacts' journal on its own thread. A stall is a FIFO, so unix only.
+#[cfg(all(test, unix))]
+mod held_journal_tests;
 #[cfg(test)]
 mod iota_offer_tests;
 /// JS8's send mechanics: the TX offset moved while a message goes out.
@@ -4442,6 +4445,25 @@ pub struct LogQsoPress {
     pub already_waiting: bool,
 }
 
+/// The held contacts' journal as one command left it ([`Engine::held_contacts_written`]).
+#[derive(Debug)]
+pub struct HeldContactsWritten {
+    path: Option<PathBuf>,
+    written: tempo_core::journal::JournalMark,
+}
+
+impl HeldContactsWritten {
+    /// Wait for the disk, and say whether it holds the journal: not when its write failed, nor
+    /// when the file is one this run neither reads nor writes over
+    /// ([`tempo_core::keep_aside::refuses`]). ⚠️ Never holding the Engine lock.
+    pub fn landed(&self) -> bool {
+        self.written.wait();
+        self.path
+            .as_ref()
+            .is_none_or(|path| !tempo_core::keep_aside::refuses(path) && self.written.landed(path))
+    }
+}
+
 /// Is the contact with `station` COMPLETE, by the rule the auto-log has always used? The responder
 /// at Done with a report exchanged (or none possible, the i3=4 pairs), and the initiator at
 /// Confirming once its RR73 has gone on the air. `report_sent` is the report we sent
@@ -5801,6 +5823,22 @@ pub struct Engine {
     /// ([`TxFreqVerdict::SplitUnverified`]) until a split write settles it. A QSY sends `S 0`
     /// again for it.
     split_unknown: bool,
+    /// The radios Nexus switched away from while a split of its own stood on them, was asked of
+    /// them, or was in doubt. Nothing turned that split off, so the radio may still transmit on
+    /// it. Back on such a radio its split is unknown ([`Self::split_unknown`]) until the radio
+    /// confirms split off, takes a new split, or itself reads split off.
+    left_in_split: std::collections::BTreeSet<u32>,
+    /// The split off waiting, or not confirmed, is only the one every radio switched to from a
+    /// split is sent: this radio was in none that Nexus knows of, so a refusal of it is no split
+    /// to remember in [`Self::left_in_split`]. Ends when the radio loop takes a split for it.
+    split_off_for_switch: bool,
+    /// The loop has taken a split on for this radio, and the radio has neither confirmed nor read
+    /// split off since: it may be in that split, whatever has been asked for in the meantime.
+    /// Not what `split_tx_mhz` says: SPLIT off or another dial takes that away at the press, while
+    /// the radio may still be taking the split.
+    split_sent: bool,
+    /// How many times the active radio has changed ([`Self::radio_switches`]).
+    radio_switches: u64,
     /// Bumped by every QSY that returns the radio to simplex (an app-commanded retune, a knob
     /// QSY, a radio handoff), and by nothing else: what [`StandingSplit::qsy_gen`] is compared
     /// with.
@@ -9178,6 +9216,10 @@ impl Engine {
             sat_uplink_acked_hz: None,
             split_standing: None,
             split_unknown: false,
+            left_in_split: std::collections::BTreeSet::new(),
+            split_off_for_switch: false,
+            split_sent: false,
+            radio_switches: 0,
             split_qsy_gen: 0,
             observed_split: None,
             observed_split_held_since: None,
@@ -11233,6 +11275,25 @@ impl Engine {
         // satellite path, literally consented per radio — and leaving it dirty
         // let the loop apply that TX frequency to whichever rig came next.
         // Marking dirty commands the NEW radio back to simplex instead.
+        //
+        // ⛔ THE RADIO BEING LEFT KEEPS THE SPLIT IT HAS, so it is remembered: back on it, Nexus
+        // showed no split and judged the licence on the dial while the next key went out on the
+        // split.
+        //
+        // Only a split of Nexus's own. One the radio merely READS (`observed_split`), with none of
+        // Nexus's standing, was set at its own panel: it is the operator's, stays on, and is
+        // followed or refused by the next reading, as ever. So is one set there after Nexus's was
+        // off. One the loop has taken counts until then (`split_sent`), not only once the radio has
+        // acknowledged it: it may be on its way to the radio at this very moment, with SPLIT off or
+        // another dial pressed since.
+        if self.split_on_waiting()
+            || self.split_sent
+            || self.split_standing.is_some()
+            || (self.split_unknown && !self.split_off_for_switch)
+            || self.held_split().is_some_and(|tx| tx.is_some())
+        {
+            self.left_in_split.insert(self.settings.active_radio);
+        }
         self.tx_split_confirmed_hz = None; // the radio moved — the confirmation is void
         self.split_tx_on_vfo_a_hz = None; // …and a reversed split with it
         self.observed_split = None; // …and what the rig said about the OLD dial says nothing here
@@ -11244,6 +11305,16 @@ impl Engine {
         if self.split_tx_mhz.take().is_some() || was_unknown {
             self.split_dirty = true;
         }
+        // Back on a radio left in split: unknown, so no key from Nexus, until it confirms the
+        // split off the loop sends it now.
+        let left = self.left_in_split.remove(&id);
+        if left {
+            self.split_unknown = true;
+            self.split_dirty = true;
+        }
+        self.split_off_for_switch = !left;
+        self.split_sent = false; // …and nothing has been sent to the new one
+        self.radio_switches = self.radio_switches.wrapping_add(1);
         self.void_split_before_retune();
         // ⚠️ AND THE CLARIFIER BELIEFS, for the split's reason. RIT/XIT is a write-only
         // optimistic path: `xit_hz` is what Nexus COMMANDED the OUTGOING radio, and nothing else
@@ -11368,7 +11439,12 @@ impl Engine {
     /// the keychain has removed the password.
     pub fn remove_radio(&mut self, id: u32) -> bool {
         self.remote_actuation.revoke();
-        self.settings.remove_radio_profile(id)
+        let removed = self.settings.remove_radio_profile(id);
+        if removed {
+            // The next radio added may get this id, and was never in this one's split.
+            self.left_in_split.remove(&id);
+        }
+        removed
     }
 
     /// Rename a radio profile (operator-facing name / switcher label). Pure roster edit.
@@ -14273,6 +14349,10 @@ impl Engine {
         if self.split_dirty {
             self.split_dirty = false;
             self.split_press = None;
+            if self.split_tx_mhz.is_some() {
+                self.split_off_for_switch = false;
+                self.split_sent = true;
+            }
             Some(self.split_tx_mhz)
         } else {
             None
@@ -14437,10 +14517,20 @@ impl Engine {
         if !self.split_dirty && self.split_tx_mhz.is_some_and(|t| (t - tx_mhz).abs() < 1e-9) {
             self.split_tx_mhz = None;
         }
+        // Not sent, or not taken: only a split that stood before may still be on the radio. (One it
+        // may have taken is the loop's to say, [`Self::split_may_stand`].)
+        self.split_sent = self.split_standing.is_some();
         // The rig refused: whatever we thought it acknowledged is no longer true.
         self.tx_split_confirmed_hz = None;
         self.split_tx_on_vfo_a_hz = None; // …and a reversed split with it
         self.split_standing = None;
+    }
+
+    /// The radio loop, about a split it has just reported rejected ([`Self::split_rejected`]): the
+    /// radio took split on, or may have, and refused the rest. It may be in split until it confirms
+    /// the split off the loop sends it now, also when the operator changes radio before it does.
+    pub fn split_may_stand(&mut self) {
+        self.split_sent = true;
     }
 
     /// The operator's own split press (the cockpits' SPLIT and +/-): [`Self::request_split`],
@@ -14526,6 +14616,7 @@ impl Engine {
     /// ([`StandingSplit::qsy_gen`]): mid-pass the uplink the radio has stands.
     pub fn split_refused_while_keyed(&mut self, tx_mhz: f64) {
         let standing = self.split_standing;
+        self.split_sent = standing.is_some(); // this one never went out
         let qsy_since = standing.is_some_and(|s| s.qsy_gen != self.split_qsy_gen);
         if !self.split_dirty {
             if qsy_since {
@@ -14567,12 +14658,23 @@ impl Engine {
     /// simplex, a key on a new dial outside the licence was judged as the old split, and passed.
     /// Any split asked since is unacknowledged either way, so nothing confirmed is lost.
     pub fn rig_split_cleared(&mut self) {
+        self.split_sent = false;
         self.sat_tone_note = None;
         self.split_standing = None;
         self.split_unknown = false;
         self.tx_split_confirmed_hz = None;
         self.split_tx_on_vfo_a_hz = None; // …and a reversed split with it
         self.sat_uplink_acked_hz = None;
+        // What the radio said of its split BEFORE this split off is no longer true of it. Kept, it
+        // was judged for up to 6 s while the radio sent on its dial.
+        self.observed_split = None;
+    }
+
+    /// How many times the active radio has changed. What the radio loop asked for or read before
+    /// the last change is an answer of the radio left (or of this one before it was left and come
+    /// back to), so it settles nothing about the split of the one in use now.
+    pub fn radio_switches(&self) -> u64 {
+        self.radio_switches
     }
 
     /// Whether the split is unknown ([`Self::rig_split_unknown`]): the radio did not confirm a
@@ -18641,19 +18743,27 @@ impl Engine {
     /// journal (`persist_fd_log`), which already got this right per contact.
     ///
     /// Same write-tmp + fsync + rename as the FD journal, so a crash mid-write cannot leave a
-    /// truncated record. `None` removes the file — a confirmed or discarded QSO must not come
-    /// back on the next launch.
+    /// truncated record. Nothing held removes the file — a confirmed or discarded QSO must not
+    /// come back on the next launch.
+    ///
+    /// Written on the journals' own thread too ([`tempo_core::journal`]), in the order the hold
+    /// changed: the radio loop holds a contact from the decode that completes it, often during
+    /// our own 73, under the lock it needs to end that over, and the fsync is the disk's to
+    /// finish. The contact is on disk a moment after the call. A command that answers for one
+    /// waits for it with the lock released ([`Self::journal_mark`]), and the exit path waits too.
     pub fn persist_pending_qso(&self) {
         let Some(path) = &self.station.pending_qso_path else {
             return;
         };
+        let changes = &self.station.held_changes;
+        changes.set(changes.get() + 1);
         // A journal this run could not read and could not move aside holds contacts: it is
         // neither written over nor removed (the screen says so — `restore_pending_qso_journal`).
         if tempo_core::keep_aside::refuses(path) {
             return;
         }
         if self.pending_logs.is_empty() && self.set_aside_qsos.is_empty() {
-            let _ = std::fs::remove_file(path);
+            self.station.journals.remove(path);
             return;
         }
         // THE WHOLE QUEUE, not just the contact the popup is showing: everything waiting
@@ -18665,18 +18775,26 @@ impl Engine {
         else {
             return;
         };
-        if let Some(dir) = path.parent() {
-            let _ = std::fs::create_dir_all(dir);
-        }
-        let tmp = path.with_extension("json.tmp");
-        let res = std::fs::File::create(&tmp)
-            .and_then(|mut f| {
-                std::io::Write::write_all(&mut f, text.as_bytes())?;
-                f.sync_all() // on disk BEFORE the rename publishes it
-            })
-            .and_then(|()| std::fs::rename(&tmp, path));
-        if let Err(e) = res {
-            eprintln!("tempo: failed to journal the pending QSO: {e}");
+        self.station.journals.replace(
+            path,
+            path.with_extension("json.tmp"),
+            text.into_bytes(),
+            "tempo: failed to journal the pending QSO",
+        );
+    }
+
+    /// How many times the held contacts changed what their journal must hold: a command that
+    /// moved it has their journal to answer for ([`Self::held_contacts_written`]).
+    pub fn held_changes(&self) -> u64 {
+        self.station.held_changes.get()
+    }
+
+    /// The held contacts' journal as it is handed over now, to ask, with the Engine lock released,
+    /// whether it reached the disk ([`HeldContactsWritten::landed`]).
+    pub fn held_contacts_written(&self) -> HeldContactsWritten {
+        HeldContactsWritten {
+            path: self.station.pending_qso_path.clone(),
+            written: self.journal_mark(),
         }
     }
 
@@ -23155,7 +23273,9 @@ impl Engine {
     }
 
     /// Write the held list to its file, or remove the file when nothing is held: temp file,
-    /// fsync, rename, so a crash leaves the old list or the new one and never half of either. A
+    /// fsync, rename, so a crash leaves the old list or the new one and never half of either. The
+    /// journals' own thread does it ([`tempo_core::journal`]): an FT contest contact is held from
+    /// the radio loop, which must not wait for the disk under the Engine lock. A
     /// file this run could not read and could not move aside is neither written over nor
     /// removed. A failed write is named in the diagnostic log; the list in memory still stands.
     fn persist_contest_held_uploads(&self) {
@@ -23165,24 +23285,20 @@ impl Engine {
         if tempo_core::keep_aside::refuses(path) {
             return;
         }
-        let res = if self.contest_held_uploads.is_empty() {
-            match std::fs::remove_file(path) {
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-                other => other,
-            }
-        } else {
-            contest_held_to_json(&self.contest_held_uploads)
-                .and_then(|text| crate::scp::write_atomic(path, text.as_bytes()))
-        };
-        if let Err(e) = res {
-            tempo_core::applog::warn(
-                "upload",
-                &format!(
-                    "could not save the list of contacts waiting for contest mode to end ({}): \
-                     {e}; a restart before it ends would leave them in the Logbook unsent",
-                    path.display()
-                ),
-            );
+        if self.contest_held_uploads.is_empty() {
+            self.station.journals.remove(path);
+            return;
+        }
+        const FAILURE: &str = "could not save the list of contacts waiting for contest mode to \
+                               end; a restart before it ends would leave them in the Logbook unsent";
+        match contest_held_to_json(&self.contest_held_uploads) {
+            Ok(text) => self.station.journals.replace(
+                path,
+                path.with_extension("json.part"),
+                text.into_bytes(),
+                FAILURE,
+            ),
+            Err(e) => tempo_core::applog::warn("upload", &format!("{FAILURE}: {e}")),
         }
     }
 
@@ -29005,6 +29121,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
             self.split_tx_on_vfo_a_hz = None; // …and a reversed split with it
             self.split_standing = None;
             self.split_unknown = false;
+            self.split_sent = false;
         }
     }
 
@@ -43246,9 +43363,10 @@ contact yourself."
         day_unix: u64,
         callsign: Option<&str>,
     ) {
-        self.station
+        let station = &mut self.station;
+        station
             .pota_exports
-            .note(reference, day_unix, callsign)
+            .note(&station.journals, reference, day_unix, callsign)
     }
 
     /// The record of exported activation files.
@@ -44128,12 +44246,13 @@ fn session_rows_within<T>(
 ///   merge), and made under it, while the rows it read are still the log's.
 ///
 /// When nothing changed it costs two atomic reads under the lock and, on the 1.13 path, one
-/// `stat`.
+/// `stat` with it released: on a network folder the share answers that in its own time.
 pub fn sync_shared_log(engine: &std::sync::Mutex<Engine>) -> bool {
     use crate::station::Taken;
     let mut took = false;
     let mut files = true;
-    for _ in 0..crate::station::PLANS {
+    // One pass for the look at the file, then the tries.
+    for _ in 0..=crate::station::PLANS {
         let job = {
             let mut eng = engine_lock(engine);
             // The changes the store turned back first: each owes the index a build.
@@ -65000,6 +65119,7 @@ mod tests {
             .set_activation("POTA", "US-0001", places(&["US-ND"]))
             .unwrap();
         before.set_activation_grid("DN96").unwrap();
+        before.journal_mark().wait();
 
         let mut e = contest_at_home();
         e.set_activation_path(path);
@@ -65050,12 +65170,14 @@ mod tests {
         assert_eq!(held(&e), owned("US-0003", "ND", "DN96"));
         e.clear_activation();
         assert_eq!(held(&e), owned("", "", "EN61"), "Stop");
-        // Taken up at launch: paused, then resumed.
+        // Taken up at launch: paused, then resumed. The Stop's removal of the file lands first.
+        e.journal_mark().wait();
         let mut before = Engine::new("W9XYZ", "EN61", 0);
         before.set_activation_path(path.clone());
         before
             .set_activation("POTA", "US-0001", places(&["US-ND"]))
             .unwrap();
+        before.journal_mark().wait();
         e.restore_activation();
         assert_eq!(held(&e), owned("", "", "EN61"), "paused");
         e.resume_activation().unwrap();
@@ -65098,6 +65220,7 @@ mod tests {
         e.set_activation_grid("dn96ab").unwrap();
         let before = e.activation_record().cloned().unwrap();
         assert!(!before.restored, "started here, not taken up");
+        e.journal_mark().wait();
 
         let mut relaunched = Engine::new("K9AAA", "EN52", 0);
         relaunched.set_activation_path(path.clone());
@@ -65123,6 +65246,7 @@ mod tests {
         );
 
         relaunched.clear_activation();
+        relaunched.journal_mark().wait();
         assert!(!path.exists(), "Stop forgets it on disk");
         let mut third = Engine::new("K9AAA", "EN52", 0);
         third.set_activation_path(path);
@@ -65152,6 +65276,7 @@ mod tests {
             .set_activation("POTA", "US-1234", places(&["US-ND"]))
             .unwrap();
         saturday.set_activation_grid("DN96").unwrap();
+        saturday.journal_mark().wait();
 
         let mut e = Engine::new("K2DEF", "FN31", 0);
         home(&mut e);
@@ -65214,6 +65339,7 @@ mod tests {
         );
 
         e.clear_activation();
+        e.journal_mark().wait();
         assert!(!path.exists(), "Stop removes the file");
         assert!(e.resume_activation().is_err(), "nothing to resume");
     }
@@ -74901,9 +75027,10 @@ mod tests {
         e.ingest_decodes_for_test(&[dec_snr("K2DEF W9XYZ -10", -7)], 1);
         e.ingest_decodes_for_test(&[dec_snr("K2DEF W9XYZ RR73", -7)], 3);
         assert!(e.snapshot().pending_log.is_some(), "held for confirm");
+        e.journal_mark().wait(); // handed over the moment it was held; on disk a moment later
         assert!(
             path.exists(),
-            "journalled the MOMENT it was held — an exit hook would miss a crash"
+            "journalled when it was held — an exit hook would miss a crash"
         );
 
         // Simulate the crash: this engine simply vanishes, nothing is flushed.
@@ -74925,6 +75052,7 @@ mod tests {
         // Confirming logs it and clears the journal, so it cannot resurrect next launch.
         assert!(confirm_held(&mut relaunched, pending.into()));
         assert_eq!(relaunched.stored_log().len(), 1, "logged exactly once");
+        relaunched.journal_mark().wait();
         assert!(
             !path.exists(),
             "journal removed on confirm — a logged QSO must not come back"
@@ -74944,8 +75072,10 @@ mod tests {
         e.call_station("W9XYZ");
         e.ingest_decodes_for_test(&[dec_snr("K2DEF W9XYZ -10", -7)], 1);
         e.ingest_decodes_for_test(&[dec_snr("K2DEF W9XYZ RR73", -7)], 3);
+        e.journal_mark().wait();
         assert!(path.exists(), "journalled while held");
         assert!(discard_held(&mut e));
+        e.journal_mark().wait();
         assert!(
             !path.exists(),
             "a discarded QSO must not be restored on the next launch"

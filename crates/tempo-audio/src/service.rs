@@ -4667,12 +4667,13 @@ fn handoff_if_switched<B: AudioBackend>(
     pending: &std::sync::atomic::AtomicBool,
 ) {
     use std::sync::atomic::Ordering;
-    let (active, want_active) = {
+    let (active, want_active, switches) = {
         let e = engine_lock(engine);
         let s = e.settings();
         (
             s.active_radio,
             Transport::from_station(s, e.cat_share_port()),
+            e.radio_switches(),
         )
     };
     if active == *last_active {
@@ -4684,6 +4685,10 @@ fn handoff_if_switched<B: AudioBackend>(
         // …and so does any port claim a switch left behind.
         state.settle_port_claims(&pool.claims);
         state.handed_over = Some(active);
+        // Away and back since the last look: its PTT is asked again, as after any switch, before a
+        // split off goes to it ([`RadioLoop::split_off_waits_for_the_mic`]).
+        state.ptt_unasked |= state.handed_over_switches != switches;
+        state.handed_over_switches = switches;
         return;
     }
     // Switch in flight: pause the monitor thread's pool work so this handoff isn't
@@ -4884,9 +4889,12 @@ fn handoff_if_switched<B: AudioBackend>(
         // The active radio changed — force the RX audio to rebuild to the new radio's device even if
         // step()'s rig_differs path handles the CAT (audio_differs alone can miss an empty-vs-empty).
         state.force_audio_rebuild = true;
+        // …and its PTT has not been asked, as in the adopt branch (`reset_for_handoff`).
+        state.ptt_unasked = true;
         *last_active = active;
     }
     state.handed_over = Some(*last_active);
+    state.handed_over_switches = switches;
     pending.store(false, Ordering::Relaxed);
 }
 
@@ -5252,6 +5260,20 @@ fn retune_held_on_the_ptt_read(radio_hz: u64) -> String {
          answering wrongly: check its CAT setup.{way_out}"
     )
 }
+
+/// [`retune_held_on_the_ptt_read`] when what waits is the split off of a radio that may still be in
+/// split (`RadioLoop::split_off_waits_for_the_mic`). No key goes on any frequency meanwhile, and
+/// neither another frequency nor SPLIT off alone ends it: a split pressed on does, as it is not
+/// waited for. The screen has these words in every language by this very sentence
+/// (`shell.lane.audio.splitOffHeld.detail`).
+const SPLIT_OFF_WAITS: &str = "Waiting for the radio to take split OFF. The radio reports it is \
+     transmitting (from its own microphone or key, or another program), and Nexus will not \
+     transmit until the radio says it has stopped and has taken split OFF. If the radio is not \
+     transmitting, turn SPLIT on and off in Nexus.";
+
+/// The CAT line for a radio keyed by something else once a hold keeps Nexus from keying on top of
+/// it (`RadioLoop::key_on_top_gen`).
+const KEYED_ELSEWHERE: &str = "the radio is keyed by something else (its mic, or another program)";
 
 /// The PTT line while a split write waits for the dial read after it (`RadioLoop::
 /// split_written_unread`) and that read was asked and failed (`RadioLoop::split_unread_missed`):
@@ -5903,6 +5925,11 @@ struct RadioLoop {
     /// rebuild would, and then touches nothing else: no teardown, no reopen, no retune, no key,
     /// no `applied` stamp. The next tick's handoff takes the switch, keyed hold and all.
     switch_unhanded: bool,
+    /// [`Engine::radio_switches`] as this tick read what it sends: what tells an answer about the
+    /// split that comes after a change of radio ([`Self::engine_for_split`]).
+    radio_switches: u64,
+    /// …and as the last hand-over found it.
+    handed_over_switches: u64,
     rigctld_proc: Option<CatDaemon>,
     /// Test CAT's baud-ladder probe is holding the CAT serial port (`Engine::cat_port_hold`):
     /// our daemon + control channel are dropped for the duration; the falling edge forces a
@@ -6663,6 +6690,9 @@ struct RadioLoop {
     /// The PTT line this loop put up for `retune_held` or `split_written_unread`, if any: said
     /// again only when its words change.
     hold_line: Option<String>,
+    /// The CAT status generation of the line saying Nexus "will key on top" of a radio keyed by
+    /// something else: a hold takes that line down while it is still the one on screen.
+    key_on_top_gen: Option<u64>,
     /// ⛔ When (loop ms) a split write went to the radio this loop has not read the dial back
     /// since: what the radio's dial now reads (the receive VFO, or a keyed radio's transmit one)
     /// is not known, so `may_key` refuses until the next dial read, which is taken at once. Sent
@@ -6685,6 +6715,8 @@ struct RadioLoop {
     sat_pass_engaged: bool,
     /// Last `t` poll (ms); 0.0 forces an immediate first read on going idle.
     last_ptt_poll: f64,
+    /// Switched to this radio and not yet asked for its PTT: `rig_keyed` is still the other one's.
+    ptt_unasked: bool,
     /// Until when the `t` poll watches for a key this loop let go of reaching the radio after its
     /// release ([`KEY_WATCH`]).
     key_watch_until: Option<Instant>,
@@ -7393,6 +7425,7 @@ impl RadioLoop {
             hold_split: false,
             retune_held: false,
             hold_line: None,
+            key_on_top_gen: None,
             split_written_unread: None,
             split_unread_missed: false,
             ptt_unanswered_since: None,
@@ -7400,6 +7433,7 @@ impl RadioLoop {
             test_sat_inferred_keyed: false,
             sat_pass_engaged: false,
             last_ptt_poll: 0.0,
+            ptt_unasked: false,
             key_watch_until: None,
             tx_meter_idx: 0,
             tx_meter_fast: false,
@@ -7460,6 +7494,8 @@ impl RadioLoop {
             handoff_deferred: false,
             handed_over: None,
             switch_unhanded: false,
+            radio_switches: 0,
+            handed_over_switches: 0,
             smeter_supported: None,
             smeter_misses: 0,
             smeter_retry_at: 0,
@@ -7695,7 +7731,7 @@ impl RadioLoop {
         self.operator_split_mode = None;
         self.operator_split_mode_owed = None;
         self.last_split_mode = None;
-        engine_lock(engine).rig_split_cleared();
+        self.engine_for_split(engine)?.rig_split_cleared();
         None
     }
 
@@ -7744,6 +7780,26 @@ impl RadioLoop {
             && self.radio_transmits_where_it_listens(engine, rig)
     }
 
+    /// The engine, to be told what the radio answered about its split; `None` once the operator has
+    /// changed radio since this tick asked.
+    ///
+    /// ⛔ AN ANSWER SAYS SOMETHING OF THE RADIO THAT GAVE IT, AND OF NO OTHER. A CAT answer takes up
+    /// to a second, with the engine unlocked. B's "split off" that came after the way back to A was
+    /// taken for A's, still in split: A's own split off then went out without asking whether A was
+    /// keyed, and moved an over at its microphone. The radio left keeps what
+    /// [`Engine::set_active_radio`] remembered of it, for its own return.
+    fn engine_for_split<'a>(
+        &self,
+        engine: &'a Mutex<Engine>,
+    ) -> Option<tempo_app::engine::EngineGuard<'a>> {
+        let eng = engine_lock(engine);
+        let same = eng.radio_switches() == self.radio_switches
+            && self
+                .handed_over
+                .is_none_or(|h| h == eng.settings().active_radio);
+        same.then_some(eng)
+    }
+
     /// Send the radio back to simplex, the split request's `None`, and settle what Nexus believes
     /// of it. The note for the operator, when there is one: the split off was not confirmed.
     fn write_split_off(&mut self, engine: &Mutex<Engine>, rig: &mut Rig) -> Option<String> {
@@ -7760,7 +7816,7 @@ impl RadioLoop {
         // A split Nexus never got to this radio holds nothing: the radio's split is then the
         // operator's own, as with no CAT at all, and the write below is simplex, as before.
         if !rig.has_control() && self.applied.cat_available() {
-            let mut eng = engine_lock(engine);
+            let mut eng = self.engine_for_split(engine)?;
             if self.cat_hold_active
                 || self.refused_split_off_at.is_some()
                 || eng.split_unknown()
@@ -7799,18 +7855,18 @@ impl RadioLoop {
         } else {
             self.split_on_sub = false;
         }
+        self.last_split_mode = None;
         if cleared {
             self.refused_split_off_at = None;
-            engine_lock(engine).rig_split_cleared();
+            self.engine_for_split(engine)?.rig_split_cleared();
         } else if !self.split_on_sub {
             // ⛔ A LOST OR REFUSED `S 0` IS NOT SIMPLEX. The radio may still
             // be split, on a TX frequency nothing now vouches for: the split
             // is UNKNOWN, and the gate refuses until a write settles it
             // (`Engine::rig_split_unknown`). The next QSY sends `S 0` again.
-            engine_lock(engine).rig_split_unknown();
+            self.engine_for_split(engine)?.rig_split_unknown();
             note = Some(SPLIT_OFF_UNCONFIRMED.to_string());
         }
-        self.last_split_mode = None;
         note
     }
 
@@ -7843,7 +7899,9 @@ impl RadioLoop {
         now: f64,
     ) -> Option<String> {
         {
-            let mut eng = engine_lock(engine);
+            // Another radio since: this one is remembered as in split, and its split goes off on
+            // the way back to it.
+            let mut eng = self.engine_for_split(engine)?;
             let standing = eng.standing_split();
             let uplink = eng
                 .sat_uplink_acked_for((tx_mhz * 1_000_000.0).round() as u64)
@@ -7856,6 +7914,7 @@ impl RadioLoop {
                 ));
             }
             eng.split_rejected(tx_mhz);
+            eng.split_may_stand();
             if uplink {
                 if standing.is_some_and(|(_, uplink)| uplink) {
                     return None;
@@ -7871,12 +7930,29 @@ impl RadioLoop {
         }
         let unconfirmed = self.write_split_off(engine, rig)?;
         self.refused_split_off_at = Some(now + RIG_SPLIT_RELEASE_RETRY_MS);
-        engine_lock(engine).rig_split_unknown();
+        self.engine_for_split(engine)?.rig_split_unknown();
         Some(if self.split_on_sub {
             unconfirmed
         } else {
             REFUSED_SPLIT_STILL_ON.to_string()
         })
+    }
+
+    /// ⛔ This radio may still be in split (`Engine::split_unknown`: back on one left in split, or one
+    /// that did not confirm split off), and is to be asked first whether it is transmitting, or has
+    /// said it is. Its split off then waits, in the engine, with every key of Nexus's still refused:
+    /// sent now it would move the voice at the radio's own microphone from the split onto the
+    /// receive frequency. A radio that cannot say, or whose link is down, is not waited for; a
+    /// split pressed on goes out as ever, and ends a wait on a PTT answer that is stuck.
+    fn split_off_waits_for_the_mic(&mut self, eng: &Engine) -> bool {
+        if !eng.split_unknown() || eng.split_on_waiting() || self.cat_ok == Some(false) {
+            return false;
+        }
+        if self.ptt_unasked {
+            self.last_ptt_poll = 0.0; // asked this tick
+            return true;
+        }
+        self.rig_keyed
     }
 
     /// Which kind of CAT link the radio is on, for `crate::txextras` and the COMP write's pace.
@@ -12703,6 +12779,8 @@ impl RadioLoop {
         self.split_written_unread = None;
         // The old radio's split off owed; the engine sends the new one `S 0`.
         self.refused_split_off_at = None;
+        // Of the new one's PTT nothing is known yet.
+        self.ptt_unasked = true;
         // Another connection: judged afresh (`judge_data_word`), by the next tick's engine lock,
         // before it works out the mode word.
         self.link_judgement_stale = true;
@@ -13343,6 +13421,7 @@ impl RadioLoop {
                 // this read belongs to a radio the handoff has not handed over (see
                 // `switch_unhanded`). Decided from THIS read, the one `want` comes from. A
                 // deferred handoff is its own case: the handoff has already unkeyed for it.
+                self.radio_switches = eng.radio_switches();
                 self.switch_unhanded = !self.handoff_deferred
                     && self.handed_over.is_some_and(|h| h != remote_want_radio);
                 let can_retune = can_retune && !self.switch_unhanded;
@@ -13447,6 +13526,7 @@ impl RadioLoop {
                         && !self.radio_keyed_at_the_radio()
                         && !cat_hold
                         && !self.cat_hold_active
+                        && !self.split_off_waits_for_the_mic(&eng)
                     {
                         eng.take_split_request()
                     } else {
@@ -13494,18 +13574,31 @@ impl RadioLoop {
             let hold_line = if !retune_held {
                 (self.split_written_unread.is_some() && self.split_unread_missed)
                     .then(|| SPLIT_WRITTEN_UNREAD.1.to_string())
+            } else if self.rig_keyed && engine_lock(engine).split_unknown() {
+                Some(SPLIT_OFF_WAITS.to_string())
             } else if self.rig_keyed {
                 Some(retune_held_on_the_ptt_read(self.last_dial))
             } else {
                 Some(RETUNE_HELD.1.to_string())
             };
-            if hold_line != self.hold_line {
-                self.report_ptt_as(
-                    engine,
-                    hold_line
-                        .as_deref()
-                        .map(|words| (AudioErrorKind::Ptt, words)),
-                );
+            // Said again while it stands and no line is up: another line had the place as it began
+            // (a radio switch reopens the sound card, whose own line holds it until audio comes).
+            if hold_line != self.hold_line
+                || (hold_line.is_some() && self.err_owner == ErrOwner::None)
+            {
+                let kind = if hold_line.as_deref() == Some(SPLIT_OFF_WAITS) {
+                    AudioErrorKind::SplitOffHeld
+                } else {
+                    AudioErrorKind::Ptt
+                };
+                self.report_ptt_as(engine, hold_line.as_deref().map(|words| (kind, words)));
+                // Nexus keys nothing during a hold: a CAT line still saying that it will goes.
+                if let Some(gen) = self.key_on_top_gen.take_if(|_| hold_line.is_some()) {
+                    let mut eng = engine_lock(engine);
+                    if gen == eng.cat_probe_gen() {
+                        eng.set_cat_status(self.cat_ok, KEYED_ELSEWHERE.to_string());
+                    }
+                }
                 self.hold_line = hold_line;
             }
             // The DATA-word judgement's held re-set and verdict, only outside the key guard (D2).
@@ -15729,10 +15822,14 @@ impl RadioLoop {
                             self.on_cat_recovered();
                             {
                                 let mut eng = engine_lock(engine);
-                                eng.set_cat_status(
-                                    Some(true),
-                                    "CAT recovered — the radio is answering again".to_string(),
-                                );
+                                // Transmit held for its split (the split off was lost in the
+                                // outage): that is what the operator is to read and end.
+                                let words = if eng.split_unknown() {
+                                    SPLIT_OFF_UNCONFIRMED
+                                } else {
+                                    "CAT recovered — the radio is answering again"
+                                };
+                                eng.set_cat_status(Some(true), words.to_string());
                             }
                         }
                         // While a split TX reading is held as the rig transmitting, every
@@ -16660,13 +16757,17 @@ impl RadioLoop {
                                     let restore_hz = if on { rig.read_split_freq() } else { None };
                                     self.rig_split_restore = Some((on, vfo, restore_hz));
                                     if can_ask {
-                                        engine_lock(engine).observe_rig_split(on, restore_hz);
+                                        if let Some(mut eng) = self.engine_for_split(engine) {
+                                            eng.observe_rig_split(on, restore_hz);
+                                        }
                                     }
                                 } else if can_ask {
                                     let tx_hz = if on { rig.read_split_freq() } else { None };
                                     // Asymmetric by construction: "off" revokes, "on" only
                                     // records — see `Engine::observe_rig_split`.
-                                    engine_lock(engine).observe_rig_split(on, tx_hz);
+                                    if let Some(mut eng) = self.engine_for_split(engine) {
+                                        eng.observe_rig_split(on, tx_hz);
+                                    }
                                 }
                             }
                         }
@@ -17737,6 +17838,9 @@ impl RadioLoop {
                 self.write_operator_split_mode(engine, rig, &md, now);
             }
             if can_retune {
+                // Asked for before the radio was changed, in this tick's dial or mode write: it goes
+                // to neither radio, and the one left is remembered as in split where it may be.
+                let split_req = split_req.filter(|_| self.engine_for_split(engine).is_some());
                 if let Some(req) = split_req {
                     let off_owed = self.refused_split_off_at.take().is_some();
                     // Why Nexus itself refused the request before the wire, if it did.
@@ -17940,7 +18044,9 @@ impl RadioLoop {
                                             } else {
                                                 tempo_app::dualrx::ReceiverId::Main
                                             };
-                                            engine_lock(engine).rig_split_applied_on(tx_hz, rx);
+                                            if let Some(mut eng) = self.engine_for_split(engine) {
+                                                eng.rig_split_applied_on(tx_hz, rx);
+                                            }
                                         }
                                         format!("{SPLIT_ON_NOTE}{tx_mhz:.4} MHz ({vfo_name})")
                                     } else {
@@ -17955,7 +18061,9 @@ impl RadioLoop {
                                                 engine, rig, tx_mhz, silent, keyed, now,
                                             )
                                         } else {
-                                            engine_lock(engine).split_rejected(tx_mhz);
+                                            if let Some(mut eng) = self.engine_for_split(engine) {
+                                                eng.split_rejected(tx_mhz);
+                                            }
                                             None
                                         };
                                         self.operator_split_mode = None;
@@ -18049,7 +18157,9 @@ impl RadioLoop {
                             // A radio that refuses the write but reads its split off is out of it
                             // (as `retry_rig_split_release`): the operator's way out of the hold.
                             if off_owed && note.is_some() && self.radio_reads_split_off(rig) {
-                                engine_lock(engine).rig_split_cleared();
+                                if let Some(mut eng) = self.engine_for_split(engine) {
+                                    eng.rig_split_cleared();
+                                }
                                 note = None;
                             }
                             retune_note = match note {
@@ -18128,6 +18238,17 @@ impl RadioLoop {
                 let ok = self.cat_ok;
                 {
                     let mut eng = engine_lock(engine);
+                    // Transmit still held for a split off sent and not confirmed: a note about
+                    // the mode or the dial does not take that line, and its way out, down. (A
+                    // satellite's refused uplink holds it too, and is no split off.)
+                    let held = eng.split_unknown()
+                        && !eng.split_request_pending()
+                        && eng.sat_binding().is_none();
+                    let note = if held && !note.contains("transmit is held") {
+                        format!("{SPLIT_OFF_UNCONFIRMED} ({note})")
+                    } else {
+                        note
+                    };
                     eng.set_cat_status(ok, note);
                     self.dial_note_gen = showing_dial.then(|| eng.cat_probe_gen());
                 }
@@ -21202,6 +21323,9 @@ impl RadioLoop {
                 };
                 if now - self.last_ptt_poll >= interval {
                     self.last_ptt_poll = now;
+                    // What stands in for the radio while Test CAT has its port answers nothing: that
+                    // is not this radio's answer.
+                    self.ptt_unasked &= self.cat_hold_active;
                     let remote_read = self.remote_read(engine);
                     let ptt_read = rig.read_ptt();
                     if ptt_read == Some(false) {
@@ -21260,15 +21384,19 @@ impl RadioLoop {
                             // Maestro or N1MM on SmartSDR CAT's own ports are a second client
                             // Nexus's broker arbiter cannot see), but every CAT rig whose `t`
                             // answers can produce it. 2026-08-17 Flex audit, wave-2 #18.
-                            if on && eng.tx_enabled() {
+                            //
+                            // Not while the split is unknown: Nexus keys nothing then, and the
+                            // line that says why stays.
+                            if on && eng.tx_enabled() && !eng.split_unknown() {
                                 let ok = self.cat_ok;
                                 eng.set_cat_status(
                                     ok,
-                                    "the radio is keyed by something else (its mic, or another \
-                                     program) — Nexus transmit is still armed and will key on \
-                                     top of it"
-                                        .to_string(),
+                                    format!(
+                                        "{KEYED_ELSEWHERE} — Nexus transmit is still armed and \
+                                         will key on top of it"
+                                    ),
                                 );
+                                self.key_on_top_gen = Some(eng.cat_probe_gen());
                             }
                         }
                         self.sat_inferred_keyed = eng.sat_inferred_keyed();
@@ -27833,6 +27961,7 @@ mod tests {
     mod jtty_status;
     mod jtty_transmit;
     mod late_key;
+    mod left_in_split;
     mod meter_deadline;
     mod msk144_live;
     mod omnirig_coverage;
