@@ -2464,8 +2464,26 @@ const RIG_PTT_UNANSWERED_MS: f64 = 5_000.0;
 /// connections in order (Hamlib's does not: one lock, taken in no set order, and a mode write
 /// queued ahead that waits out Hamlib's timeout holds it for seconds), with nothing on the link to
 /// say so. A `t` that answers keyed while the loop holds nothing is that key, and is unkeyed.
+///
+/// So can a copy of a key rigctld may have sent twice (`Rig::take_key_echo`), for as long: rigctld
+/// gives a silent radio up after about 4.5 s and has reopened it a second or two later, with what
+/// it had written before still on its way. That one was answered, though, so it is unkeyed for a
+/// second and then said ([`RadioLoop::key_left_on`]).
 const KEY_WATCH: Duration = Duration::from_secs(10);
 const KEY_WATCH_POLL_MS: f64 = 250.0;
+
+/// How long after a CAT release a radio on the air is looked at as a key of Nexus's rather than as
+/// somebody else's, where no copy of the key can be under way ([`KEY_WATCH`] is for one that can):
+/// the read of the release itself and the next idle one. Longer, and the operator's microphone
+/// after a voice message would be unkeyed. The radio's own transmit tail ends within it too
+/// (`ptt_diag`'s tail): a radio never read as off since the key is let be until then.
+const KEY_LEFT_ON_LOOK: Duration = Duration::from_millis(1_500);
+/// How long an unkey is given to show in the radio's PTT read before the next one goes out.
+const UNKEY_SHOWS_WITHIN: Duration = Duration::from_millis(500);
+/// How long the loop goes on unkeying a radio that is on the air after its release: a train of
+/// copies of one key lands within it. Past it something holds the radio, and most likely the
+/// operator's own microphone: that is said, and not fought over.
+const KEY_LEFT_ON_UNKEYS_MS: f64 = 1_000.0;
 /// How long after the last CW element a radio on semi break-in may still report its transmitter
 /// on (its hang time, which radios set up to about a second): inside it a keyed `t` in the watch is
 /// that, and is unkeyed without saying a late key was.
@@ -6702,6 +6720,9 @@ struct RadioLoop {
     /// The CAT status generation of the line saying Nexus "will key on top" of a radio keyed by
     /// something else: a hold takes that line down while it is still the one on screen.
     key_on_top_gen: Option<u64>,
+    /// The status publish that says Stop TX reaches a radio seen on the air, and the words it took
+    /// the place of.
+    stop_tx_said: Option<(u64, String)>,
     /// ⛔ When (loop ms) a split write went to the radio this loop has not read the dial back
     /// since: what the radio's dial now reads (the receive VFO, or a keyed radio's transmit one)
     /// is not known, so `may_key` refuses until the next dial read, which is taken at once. Sent
@@ -6729,6 +6750,22 @@ struct RadioLoop {
     /// Until when the `t` poll watches for a key this loop let go of reaching the radio after its
     /// release ([`KEY_WATCH`]).
     key_watch_until: Option<Instant>,
+    /// That watch is for a key with no answer at all, which is unkeyed for as long as it runs.
+    key_watch_unanswered: bool,
+    /// Nexus has keyed this radio over CAT.
+    nexus_keyed: bool,
+    /// …and its PTT has not been read as off since.
+    keyed_unread: bool,
+    /// When the loop first unkeyed the radio by itself after its last key ([`Self::key_left_on`]).
+    /// A stop found the radio last read as off, or not read since its last key: its PTT is asked in
+    /// this tick, and unless it is off the radio is unkeyed ([`Self::stop_reaches_a_key_left_on`]).
+    stop_asks_ptt: bool,
+    /// Until when a key landing after a stop that ended one is unkeyed without being asked for
+    /// ([`Self::stop_reaches_a_key_left_on`]).
+    stopped_until: Option<Instant>,
+    key_left_on_since: Option<f64>,
+    /// The radio stayed on the air through that, and the screen says so.
+    key_left_on_said: bool,
     /// Last time we ran the FAST dial-only read-back (ms). The dial is mirrored on a much shorter
     /// cadence than the heavy reads so a manual VFO-knob turn tracks in ~⅕ s, not the
     /// 750 ms health poll — the heavy reads (S-meter/mode/funcs) stay slow to bound CAT traffic.
@@ -7438,6 +7475,7 @@ impl RadioLoop {
             retune_held: false,
             hold_line: None,
             key_on_top_gen: None,
+            stop_tx_said: None,
             split_written_unread: None,
             split_unread_missed: false,
             ptt_unanswered_since: None,
@@ -7447,6 +7485,13 @@ impl RadioLoop {
             last_ptt_poll: 0.0,
             ptt_unasked: false,
             key_watch_until: None,
+            key_watch_unanswered: false,
+            nexus_keyed: false,
+            keyed_unread: false,
+            stop_asks_ptt: false,
+            stopped_until: None,
+            key_left_on_since: None,
+            key_left_on_said: false,
             tx_meter_idx: 0,
             tx_meter_fast: false,
             tx_meter_fast_off: false,
@@ -9879,7 +9924,16 @@ impl RadioLoop {
     /// CAT's stand-in) confirms nothing, and the alarm records the line that keyed the radio, so
     /// that radio confirming there later takes it down. Wording only: nothing is sent.
     fn let_go_of_unkey_episode(&mut self, eng: &mut Engine, rig: &Rig, radio: u32) {
+        let left_on = std::mem::take(&mut self.key_left_on_said);
         if self.unkey_owed_since.take().is_none() {
+            // The line of a radio still on the air goes with that radio.
+            if left_on
+                && self.err_owner == ErrOwner::Ptt
+                && eng.audio_error_kind() == Some(AudioErrorKind::UnkeyUnconfirmed)
+            {
+                eng.set_audio_error(None);
+                self.err_owner = ErrOwner::None;
+            }
             return;
         }
         let said = std::mem::take(&mut self.unkey_owed_said);
@@ -9996,7 +10050,7 @@ impl RadioLoop {
     /// ([`Self::atu_cycle_left`] holds its unkey off meanwhile). A key from a dropped connection that
     /// lands after the tune-up is still watched for once the cycle is over.
     fn end_key_watch(&mut self, rig: &mut Rig) {
-        let pending = rig.take_key_watch();
+        let pending = self.take_key_watch(rig);
         let active = self
             .key_watch_until
             .is_some_and(|until| Instant::now() < until);
@@ -10007,6 +10061,152 @@ impl RadioLoop {
                     + KEY_WATCH,
             );
         }
+    }
+
+    /// Whether the rig has a key to watch for ([`KEY_WATCH`]): one with no answer
+    /// ([`Rig::take_key_watch`]), or one a copy of which may still be under way
+    /// ([`Rig::take_key_echo`]).
+    fn take_key_watch(&mut self, rig: &mut Rig) -> bool {
+        let (unanswered, echo) = (rig.take_key_watch(), rig.take_key_echo());
+        let running = self
+            .key_watch_until
+            .is_some_and(|until| Instant::now() < until);
+        self.key_watch_unanswered = unanswered || (running && self.key_watch_unanswered);
+        unanswered || echo
+    }
+
+    /// Take note of a key Nexus has sent this radio since the last look.
+    fn note_key_sent(&mut self, rig: &mut Rig) {
+        if rig.take_key_sent() {
+            self.nexus_keyed = true;
+            self.keyed_unread = true;
+            self.stopped_until = None;
+            self.key_left_on_since = None;
+            self.key_left_on_said = false;
+        }
+    }
+
+    /// The loop now serves another radio: what Nexus keyed was the last one.
+    fn forget_keys_sent(&mut self) {
+        self.nexus_keyed = false;
+        self.keyed_unread = false;
+        self.stop_asks_ptt = false;
+        self.stopped_until = None;
+        self.key_left_on_since = None;
+    }
+
+    /// Whether a stop sends this radio an unkey though the loop holds no key: Nexus has keyed it. Not
+    /// on Nexus's own Flex and TCI clients, which keep their own record of what is ours
+    /// ([`Self::flex_keyed`], [`Self::tci_keyed`]) and never stop another client's transmission.
+    fn stop_reaches_the_radio(&self) -> bool {
+        self.nexus_keyed && !self.client_knows_its_keys()
+    }
+
+    fn client_knows_its_keys(&self) -> bool {
+        matches!(
+            self.rigctld_proc,
+            Some(CatDaemon::Flex(_) | CatDaemon::Tci(_))
+        )
+    }
+
+    /// ⛔ A STOP ENDS WHAT NEXUS SEES, NOT ONLY WHAT IT HOLDS. A key can be carried out by the radio
+    /// after its unkey was confirmed; Nexus then sees the radio on the air and holds no key, and a
+    /// stop sent it no unkey, however often it was pressed. With a stop to act on (Stop TX, Esc, TX
+    /// Off, the watchdog, Remote's Stop; not a band or mode change, which is no stop) a radio Nexus
+    /// has keyed and reads as on the air is believed keyed from here on, so everything that ends a
+    /// key of Nexus's ends this one: the unkey this tick, ahead of the CW stop, again until the
+    /// radio takes it, and the line if it does not. One that last read as off is asked on the spot
+    /// ([`Self::stop_asks_ptt`]): that read is up to a second old, and the operator looks at the
+    /// radio. A radio Nexus has never keyed is left as it is, and so is a word in the radio's own
+    /// keyer, whose stop goes at once.
+    fn stop_reaches_a_key_left_on(&mut self, eng: &Engine, rig: &mut Rig, now: f64) {
+        self.note_key_sent(rig);
+        self.stop_asks_ptt = false; // asked in the stop's own tick or not at all
+        if !eng.stop_tx_pending() {
+            return;
+        }
+        // It ended something, or is about to: whatever lands behind it was to be off as well
+        // ([`Self::key_left_on`]). Not a stop pressed on a quiet radio, as Esc often is.
+        if rig.keyed || self.rig_keyed {
+            self.stopped_until = Some(Instant::now() + KEY_WATCH);
+        }
+        if self.tx_until_ms.is_some()
+            || self.tuning_keyed
+            || self.manual_ptt_applied
+            || rig.keyed
+            || now < self.cw_keying_until
+            || !self.stop_reaches_the_radio()
+        {
+            return;
+        }
+        // With the link down nothing is read: not known to be off is on.
+        if self.rig_keyed || (self.keyed_unread && self.cat_ok == Some(false)) {
+            rig.keyed = true;
+        } else {
+            self.stop_asks_ptt = true;
+            self.last_ptt_poll = 0.0;
+        }
+    }
+
+    /// ⛔ THE RADIO READS AS ON THE AIR AND THE LOOP HOLDS NO KEY. Where that may be Nexus's own key,
+    /// carried out after its release (`watching`: a copy may still be under way, [`KEY_WATCH`];
+    /// otherwise right after the release, [`KEY_LEFT_ON_LOOK`], and as long as the watch after a stop
+    /// that ended one, at the idle poll's own pace), it is unkeyed and said once. The
+    /// operator's microphone looks the same from here, so that ends after [`KEY_LEFT_ON_UNKEYS_MS`]:
+    /// from then on the screen says the radio may be on the air, until it reads as off.
+    fn key_left_on(
+        &mut self,
+        engine: &Arc<Mutex<Engine>>,
+        rig: &mut Rig,
+        watching: bool,
+        now: f64,
+    ) {
+        let just_released = rig.released_within(KEY_LEFT_ON_LOOK);
+        let stopped = self.stopped_until.is_some_and(|t| Instant::now() < t);
+        let ours =
+            watching || self.keyed_unread || just_released || stopped || self.key_left_on_said;
+        // A CW word's hang time, or a voice memory a program had the radio play, is no late key.
+        if !ours
+            || !self.stop_reaches_the_radio()
+            || now < self.cw_keying_until + CW_HANG_MS
+            || self.voice_mem_played.is_some()
+        {
+            return;
+        }
+        // Read again sooner than the idle poll would.
+        self.last_ptt_poll = now - RIG_PTT_POLL_MS + KEY_WATCH_POLL_MS;
+        // The over's own tail, or an unkey that has yet to show.
+        if rig.released_within(UNKEY_SHOWS_WITHIN)
+            || (self.keyed_unread && just_released && !watching)
+        {
+            return;
+        }
+        let first = self.key_left_on_since.is_none();
+        let since = *self.key_left_on_since.get_or_insert(now);
+        if now - since < KEY_LEFT_ON_UNKEYS_MS {
+            rig.keyed |= rig.ptt(false).is_err();
+            if first {
+                self.say_unkeyed_a_late_key(engine);
+            }
+        } else if !self.key_left_on_said {
+            self.key_left_on_said = true;
+            tempo_core::applog::warn(
+                "tx",
+                "the radio is still on the air after Nexus unkeyed it; nothing more is sent until \
+                 Stop TX is pressed",
+            );
+            self.report_ptt_as(engine, Some(PTT_UNKEY_UNCONFIRMED));
+        } else {
+            // Up again if another line had the place.
+            self.say_unkey_unconfirmed(&mut engine_lock(engine), PTT_UNKEY_UNCONFIRMED);
+        }
+    }
+
+    fn say_unkeyed_a_late_key(&mut self, engine: &Arc<Mutex<Engine>>) {
+        let words = "The radio was keyed after Nexus had let go of the key — \
+                     Nexus unkeyed it. Check the CAT link to the radio.";
+        tempo_core::applog::warn("tx", words);
+        self.report_ptt_as(engine, Some((AudioErrorKind::Ptt, words)));
     }
 
     /// How much is left of the ATU tune-up Nexus started (the cycle [`ATU_REPROBE_AFTER_TUNE_MS`]
@@ -12911,6 +13111,7 @@ impl RadioLoop {
         self.atu_tune_started_at = None;
         // A watch for a late key is the old radio's: the new one's own PTT is not its business.
         self.key_watch_until = None;
+        self.forget_keys_sent();
         self.vfo_read_native = None; // the new rig answers `v` or not on its own account
         self.if_shift_caps = None; // …and has a shift or not on its own account
         self.contour_caps = None; // …and a contour
@@ -13908,12 +14109,21 @@ impl RadioLoop {
                 // rigctld outlives the rebuild with a late key still queued in it, and "another
                 // model" may be the same radio behind it. Only Nexus's own daemon (`rigctld_proc`,
                 // still the old one here) takes its queue with it.
+                self.note_key_sent(rig);
                 let same_radio = want.rig_model == self.applied.rig_model
                     && self
                         .remote_radio_id
                         .is_none_or(|served| served == remote_want_radio);
+                // What Nexus keyed goes with the operator's radio, whatever served the link.
+                if self
+                    .remote_radio_id
+                    .is_some_and(|served| served != remote_want_radio)
+                {
+                    self.forget_keys_sent();
+                }
                 if !same_radio && self.rigctld_proc.is_some() {
                     self.key_watch_until = None;
+                    self.forget_keys_sent();
                     self.atu_tune_started_at = None;
                 }
                 // Whether `reopen_rig` may auto-coexist onto a rigctld ALREADY listening on the new
@@ -14011,7 +14221,7 @@ impl RadioLoop {
                 // started here rather than dropped with the old `Rig`. It only ever adds an unkey,
                 // under the poll's own guard (nothing of Nexus's keyed), and never shortens a
                 // watch already running (one put past an ATU tune-up's cycle).
-                if same_radio && rig.take_key_watch() {
+                if same_radio && self.take_key_watch(rig) {
                     let until = Instant::now() + KEY_WATCH;
                     self.key_watch_until =
                         Some(self.key_watch_until.map_or(until, |u| u.max(until)));
@@ -18345,6 +18555,7 @@ impl RadioLoop {
                 if paddle {
                     eng.cw_operator_break();
                 }
+                self.stop_reaches_a_key_left_on(&eng, rig, now);
                 let abort = eng.take_cw_abort();
                 // Not on a tick whose CW stop waits for the unkey (below): it would cut the word.
                 let word = if ready && !(abort && rig.keyed) {
@@ -21341,7 +21552,8 @@ impl RadioLoop {
                 // The engaged state is this tick's mirror of the engine's, which the
                 // track loop pushes at its own cadence — so the cadence follows the
                 // pass without this loop knowing anything about satellites.
-                if rig.take_key_watch() {
+                self.note_key_sent(rig);
+                if self.take_key_watch(rig) {
                     self.key_watch_until = Some(Instant::now() + KEY_WATCH);
                 }
                 let watching = self
@@ -21373,7 +21585,17 @@ impl RadioLoop {
                     // a radio that says it is keyed while the loop holds nothing (this branch is
                     // only reached with nothing held: no over, no tune, no PTT, no CW) is unkeyed,
                     // and the operator is told. It only ever adds an unkey.
-                    if watching && ptt_read == Some(true) && self.atu_cycle_left(now).is_none() {
+                    let left_on = ptt_read == Some(true) && self.atu_cycle_left(now).is_none();
+                    // A stop asked: on, or never read as off since a key of Nexus's, is unkeyed by
+                    // the idle self-heal below, in this tick and until the radio takes it.
+                    let stop_ends_it = std::mem::take(&mut self.stop_asks_ptt)
+                        && (ptt_read == Some(true) || (ptt_read.is_none() && self.keyed_unread));
+                    if stop_ends_it {
+                        rig.keyed = true;
+                        self.stopped_until = Some(Instant::now() + KEY_WATCH);
+                    } else if left_on && !(watching && self.key_watch_unanswered) {
+                        self.key_left_on(engine, rig, watching, now);
+                    } else if left_on {
                         // Not taken: believed keyed, so the idle self-heal goes on asking, also
                         // through a CW word or a tune-up started since, which it can cut short.
                         rig.keyed |= rig.ptt(false).is_err();
@@ -21381,11 +21603,12 @@ impl RadioLoop {
                         // the last CW element: keyed then is that, not a late key. The unkey is
                         // harmless and stays; the line is not said.
                         if now >= self.cw_keying_until + CW_HANG_MS {
-                            let words = "The radio was keyed after Nexus had let go of the key — \
-                                         Nexus unkeyed it. Check the CAT link to the radio.";
-                            tempo_core::applog::warn("tx", words);
-                            self.report_ptt_as(engine, Some((AudioErrorKind::Ptt, words)));
+                            self.say_unkeyed_a_late_key(engine);
                         }
+                    }
+                    if ptt_read == Some(false) {
+                        self.keyed_unread = false;
+                        self.key_left_on_said = false;
                     }
                     engine_lock(engine).remote_observe_ptt(remote_read.as_ref(), ptt_read);
                     if let Some(on) = ptt_read {
@@ -21424,16 +21647,35 @@ impl RadioLoop {
                             //
                             // Not while the split is unknown: Nexus keys nothing then, and the
                             // line that says why stays.
-                            if on && eng.tx_enabled() && !eng.split_unknown() {
-                                let ok = self.cat_ok;
-                                eng.set_cat_status(
-                                    ok,
-                                    format!(
-                                        "{KEYED_ELSEWHERE} — Nexus transmit is still armed and \
-                                         will key on top of it"
-                                    ),
-                                );
-                                self.key_on_top_gen = Some(eng.cat_probe_gen());
+                            //
+                            // On a radio Nexus has keyed it may be Nexus's own key, and Stop TX
+                            // reaches it ([`Self::stop_reaches_a_key_left_on`]): that is said, armed
+                            // or not, and taken back when the radio is off the air again. (Not over
+                            // the tail of an unkey just sent.)
+                            let ok = self.cat_ok;
+                            let armed = eng.tx_enabled();
+                            let stoppable = self.stop_reaches_the_radio();
+                            let said =
+                                armed || (stoppable && !rig.released_within(UNKEY_SHOWS_WITHIN));
+                            if on && said && !eng.split_unknown() {
+                                let before = eng.cat_detail().to_string();
+                                let mut words = KEYED_ELSEWHERE.to_string();
+                                if armed {
+                                    words +=
+                                        " — Nexus transmit is still armed and will key on top \
+                                              of it";
+                                }
+                                if stoppable {
+                                    words += ". Stop TX sends it an unkey";
+                                }
+                                eng.set_cat_status(ok, words);
+                                let gen = eng.cat_probe_gen();
+                                self.key_on_top_gen = armed.then_some(gen).or(self.key_on_top_gen);
+                                self.stop_tx_said = stoppable.then_some((gen, before));
+                            } else if let Some((gen, before)) = self.stop_tx_said.take() {
+                                if !on && gen == eng.cat_probe_gen() {
+                                    eng.set_cat_status(ok, before);
+                                }
                             }
                         }
                         self.sat_inferred_keyed = eng.sat_inferred_keyed();
@@ -22706,7 +22948,10 @@ impl RadioLoop {
                 }
             }
             self.unkey_owed_said = false;
+            // (The one for a radio that stays on the air after a confirmed unkey stands until its
+            // PTT reads as off, `Self::key_left_on`.)
             if !rig.keyed
+                && !self.key_left_on_said
                 && self.err_owner == ErrOwner::Ptt
                 && eng.audio_error_kind() == Some(AudioErrorKind::UnkeyUnconfirmed)
             {
@@ -22780,6 +23025,7 @@ impl RadioLoop {
                 if self.tx_until_ms.is_none() && !self.tuning_keyed && !self.manual_ptt_applied {
                     let atu_left = self.atu_cycle_left(now).unwrap_or_default();
                     self.key_watch_until = Some(Instant::now() + atu_left + KEY_WATCH);
+                    self.key_watch_unanswered = true;
                 }
             }
         }
@@ -28033,6 +28279,7 @@ mod tests {
     mod split_overs;
     mod stale_audio;
     mod stop_during_build;
+    mod stop_ends_what_it_sees;
     mod stop_order;
     mod tci;
     mod tci_cw;

@@ -16077,6 +16077,7 @@ impl Engine {
 
     /// Take + reset the one-shot CW abort flag (the loop calls `rig.stop_morse`).
     pub fn take_cw_abort(&mut self) -> bool {
+        self.halt_for_context &= self.slot_tx_abort; // see `take_slot_tx_abort`
         std::mem::take(&mut self.cw_abort)
     }
 
@@ -28101,7 +28102,10 @@ Pick the one you operate from on the Contesting tab in Settings.",
     /// phantom-kill a later over. A plain TX-disable never arms it (the over
     /// completes; see [`Engine::set_tx_enabled`]).
     pub fn take_slot_tx_abort(&mut self) -> bool {
-        self.halt_for_context = false;
+        // The CW half of the same halt may still wait for the loop's next pass (a Tune's end arms
+        // both in the middle of one): it is no more a stop for that. The mark goes with whichever
+        // half is taken last, or it would hide the next stop.
+        self.halt_for_context &= self.cw_abort;
         std::mem::take(&mut self.slot_tx_abort)
     }
 
@@ -34721,6 +34725,11 @@ contact yourself."
             Some(note) if detail.starts_with(SPLIT_ON_NOTE) => format!("{note} {detail}"),
             _ => detail,
         }
+    }
+
+    /// The CAT status words as last set ([`Self::set_cat_status`]).
+    pub fn cat_detail(&self) -> &str {
+        &self.cat_status.1
     }
 
     pub fn set_cat_status(&mut self, ok: Option<bool>, detail: String) {
@@ -56371,6 +56380,14 @@ mod tests {
         let _ = e.take_cw_abort();
         e.stop_cw();
         assert!(e.stop_tx_pending(), "the CW screen's own stop");
+        // Between the loop's two takes: the CW half left over is the band change's.
+        let _ = e.take_slot_tx_abort();
+        let _ = e.take_cw_abort();
+        e.halt_tx_for_context_change("band change");
+        let _ = e.take_slot_tx_abort();
+        assert!(!e.stop_tx_pending(), "the half of a band change left over");
+        e.halt_tx();
+        assert!(e.stop_tx_pending(), "Stop TX on top of that half");
     }
 
     #[test]
