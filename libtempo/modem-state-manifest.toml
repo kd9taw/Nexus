@@ -511,6 +511,14 @@ size_bytes = 4
 reason = "Component of type ft1_decoder, default 0, set by the host before decode() and read at :883 and :961 as the IR-HARQ slot key and expiry clock. Chain-specific by definition. Like cur_rv it is already per-instance; the requirement is one ft1_decoder per chain. Note the coupling: this timestamp keys into the class-1 global `slots`, so a per-chain frame_time_ms feeding a SHARED slots array is exactly the mis-attribution path. NOT IN CONTEXT (2026-07-21), and correctly so: tempofast_cabi.f90 declares `type(ft1_decoder) :: decoder` as a LOCAL of ft1_decode_frame, so a fresh instance exists per decode call and these components are already per-chain by construction. Verified at the declaration, not assumed. A module-scope or `save`d decoder object would break this."
 
 [[symbol]]
+name = "fading_tries"
+file = "tempofast_decode.f90"
+line = 54
+class = 3
+size_bytes = 4
+reason = "Component of type ft1_decoder, default 0. Zeroed at the start of every decode() and counted up in it: how many candidates went to the fading search. Per decoder instance like cur_rv, and tempofast_cabi.f90 makes a fresh instance for every frame."
+
+[[symbol]]
 name = "callback"
 file = "tempofast_decode.f90"
 line = 49

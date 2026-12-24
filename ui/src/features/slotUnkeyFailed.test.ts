@@ -19,6 +19,7 @@ describe('the status lane after a failed slot unkey', () => {
     expect(lane).not.toBeNull()
     expect(lane!.tier).toBe('critical')
     expect(lane!.message).toBe(EN['shell.lane.slotUnkeyFailed.message'])
+    expect(lane!.short, 'where the headline does not fit, never its start, "PTT OFF"').toBe('TX MAY BE ON')
     expect(lane!.detail).toContain('14:32:18')
     expect(lane!.detail).toContain(WHY)
     expect(lane!.detail).not.toMatch(/\{\{/)

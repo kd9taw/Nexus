@@ -912,6 +912,74 @@ mod tests {
     const K1N_2015_CONTRADICTED: &str = "<CALL:3>K1N<QSO_DATE:8>20150210<TIME_ON:6>123400\
         <BAND:3>20m<MODE:2>CW<DXCC:3>182<COUNTRY:13>United States<EOR>\n";
 
+    /// ★ The guide's steps for a contact logged before a US call's area and state were read: its
+    /// Country picked by hand, then its state typed and the home station's grid, town, county and
+    /// zones taken off in the contact card. The record, DXCC, WAS and WAZ all come right.
+    #[test]
+    fn the_guides_steps_put_an_old_contact_with_a_call_that_names_its_state_right() {
+        let rows = "<CALL:8>W1AW/5AR<QSO_DATE:8>20261220<TIME_ON:6>120000<BAND:3>20m<MODE:3>FT8\
+             <COUNTRY:5>Libya<CONT:2>AF<STATE:2>CT<GRIDSQUARE:4>FN31<QTH:9>Newington\
+             <CNTY:11>CT,Hartford<CQZ:1>5<ITUZ:1>8<EOR>\n\
+             <CALL:8>W1AW/4GA<QSO_DATE:8>20261220<TIME_ON:6>130000<BAND:3>20m<MODE:3>FT8\
+             <DXCC:3>375<COUNTRY:11>Philippines<CONT:2>OC<EOR>\n\
+             <CALL:8>W1AW/0AK<QSO_DATE:8>20261220<TIME_ON:6>140000<BAND:3>20m<MODE:3>FT8<EOR>\n";
+        let (dir, engine) = engine_with("area-state", rows);
+        let rt = runtime();
+        let steps = [
+            (291, "United States", "AR"),
+            (291, "United States", "GA"),
+            (6, "Alaska", "AK"),
+        ];
+        let before = awards(&engine);
+        assert_ne!(before.was.worked, 3, "premise: the states are not right");
+        assert!(chase(&engine).contains(&"Philippines".to_string()));
+
+        for (at, (number, country, state)) in steps.into_iter().enumerate() {
+            let (target, _) = row_ref(&engine, at);
+            let now = current(
+                rt.block_on(set_dxcc(engine.clone(), target.clone(), Some(number)))
+                    .expect("made"),
+            );
+            let held = on_disk(&dir, &target.id).expect("held");
+            let mut edit = QsoEdit::project(&held);
+            edit.state = Some(state.into());
+            edit.grid = None;
+            edit.qth = None;
+            let off = held
+                .extra
+                .iter()
+                .filter(|(tag, _)| ["CNTY", "CQZ", "ITUZ", "CONT"].contains(&tag.as_str()))
+                .map(|(tag, old)| FieldEdit {
+                    tag: tag.clone(),
+                    old: Some(old.clone()),
+                    new: None,
+                })
+                .collect();
+            let next = RowRef {
+                id: target.id.clone(),
+                edit_key: now.edit_key,
+            };
+            current(
+                rt.block_on(edit_row_with_fields(engine.clone(), next, edit, off))
+                    .expect("made"),
+            );
+            let r = on_disk(&dir, &target.id).expect("held");
+            assert_eq!(pair(&r), (Some(number), Some(country.into())), "{}", r.call);
+            assert_eq!(r.state.as_deref(), Some(state), "{}", r.call);
+            assert_eq!((&r.grid, &r.qth), (&None, &None), "{}", r.call);
+            for tag in ["CNTY", "CQZ", "ITUZ", "CONT"] {
+                assert!(r.extra.iter().all(|(t, _)| t != tag), "{tag}: {}", r.call);
+            }
+        }
+        let after = awards(&engine);
+        let mut worked = chase(&engine);
+        worked.sort();
+        assert_eq!(worked, ["Alaska", "United States"]);
+        assert_eq!(after.was.worked, 3, "AR, GA and AK");
+        assert_eq!(after.waz_worked, 3, "zones 4, 5 and 1");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// A contact's (DXCC, COUNTRY).
     fn pair(r: &QsoRecord) -> (Option<u32>, Option<String>) {
         (r.dxcc, r.country.clone())

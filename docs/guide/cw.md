@@ -85,6 +85,9 @@ on its own, so a steady carrier draws only a few hertz wide and keying keeps its
 the cost of running about a quarter of a second behind the audio; click it for the fast
 view. With a radio that streams its own scope, an **RF / Audio / Both** chip picks the
 radio's panadapter, the audio view, or the panadapter with the audio under it.
+On a window under 1600 pixels wide, **G**, **Z**, the 3D view, pause and the scroll
+direction are behind the scope's **⚙**, which shows a mark for each one you have changed
+(**⏸** while the scope is paused).
 
 Where the radio reports its filter width, the scope also shades the CW filter around your
 pitch; drag either edge to set the width, in the BW buttons' 50 Hz steps from 50 to

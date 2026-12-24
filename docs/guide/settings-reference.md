@@ -1538,7 +1538,10 @@ goes out.
 - **AFSK sideband** (AFSK only) — LSB (standard, the default) or USB. On USB,
   Nexus puts the rig in its upper data mode (DATA-U / USB-D / DIGU) and swaps
   the tones itself, so mark stays high on the air and the decoder still copies.
-  Leave Reverse off for this.
+  Leave Reverse off for this. On a FlexRadio run by the
+  **Flex native client (Beta)** with PTT by CAT there is a third choice, **The
+  radio's RTTY mode (Flex, Beta)**: see
+  [RTTY on a FlexRadio](rtty.md#rtty-on-a-flexradio-in-the-radios-own-rtty-mode).
 - **FSK serial port** (True FSK only) — the port whose control line feeds the
   rig's FSK input. Empty = the CAT serial port.
 - **FSK data line** (True FSK only) — DTR (the common wiring, leaving RTS free
@@ -2542,7 +2545,9 @@ whether or not something is stored. **Set** saves one, **Forget** removes it.
   location in the ADIF file"* rather than creating named Station Locations. Nexus
   then stamps your call and grid into the upload and omits `-l`. **The whole batch is signed from your current grid**,
   so if you operate from more than one
-  location, upload *before* you move.
+  location, upload *before* you move. A contact that records no station call (an old import, say) is not sent under
+  the call in Settings until you say so: Nexus tells you how many there are and
+  [asks first](logbook-qsl.md#upload-to-lotw).
 - **TQSL path (optional)** — "Only if TQSL is installed somewhere non-standard;
   otherwise leave blank to auto-detect."
 - **Upload to LoTW automatically** — every few hours, hand your un-uploaded

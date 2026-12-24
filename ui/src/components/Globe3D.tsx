@@ -58,7 +58,7 @@ import { bandColor, openingModeColor } from '../bandColors'
 import { bandRings, flareFootprint, sunWarmth, warmSunInk, type FlareNoaa } from '../flareNow'
 import { FlareChip } from './prop/FlareChip'
 import { AuroraChip, PcaChip } from './prop/CapsChips'
-import { auroraPicture, auroraStorm, auroraStormWhy, capPicture, capShown, heldUntil, kpAlert, setAuroraDismissal, useAuroraDismissal, useWakeAt } from '../capsNow'
+import { auroraPicture, auroraStorm, auroraStormWhy, capPicture, capShown, heldUntil, kpAlert, setAuroraDismissal, sScale, stormLevels, useAuroraDismissal, useWakeAt } from '../capsNow'
 import { ARRIVAL_OUTLOOK, KP_FORECAST, SOLAR_REGIONS, useFeed } from '../features/connectFeeds'
 import { clampReplay, replayFlux, replayStart, replayWindow, REPLAY_SPAN_SECS } from '../replay'
 import { regionsUntil } from '../sunRegions'
@@ -2106,12 +2106,26 @@ function Globe3DView({
     const placed = markers.map((m) => ({ v: onGlobe(m.lat, m.lon, m.alt), r: m.r }))
     const scene = g.scene()
     const p = new THREE.Vector3()
+    const radius = onGlobe(0, 0).length()
+    /** Whether the globe stands between the camera and a point. A point raised over the ground is in sight a little
+     *  past the globe's edge, as a ship's mast is. */
+    const behindGlobe = (cam: THREE.Camera, v: THREE.Vector3) => {
+      const edge = Math.sqrt(cam.position.lengthSq() - radius * radius)
+      const d = cam.position.distanceTo(v)
+      return d >= edge && (cam.position.lengthSq() - cam.position.dot(v)) / d > edge
+    }
     const draw = (_r: unknown, _s: unknown, cam: THREE.Camera) => {
+      // THE SPOTS IN SIGHT, by the same rule as the tag's. three-globe works this out itself, but only when the camera
+      // moves: at the start, against the globe's opening turn, and never again once that ends. Until the first drag it
+      // showed spots from the far side and hid others in plain view. It hangs each spot's scene object on its datum.
+      for (const d of points as { __threeObjHtml?: THREE.Object3D }[]) {
+        if (d.__threeObjHtml) d.__threeObjHtml.visible = !behindGlobe(cam, d.__threeObjHtml.position)
+      }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
       ctx.clearRect(0, 0, w, h)
       /** Where a point is drawn, or null where the globe hides it. */
       const onScreen = (v: THREE.Vector3): [number, number] | null => {
-        if (cam.position.dot(v) <= v.lengthSq()) return null
+        if (behindGlobe(cam, v)) return null
         p.copy(v).project(cam)
         return [((p.x + 1) / 2) * w, ((1 - p.y) / 2) * h]
       }
@@ -2146,7 +2160,7 @@ function Globe3DView({
     return () => {
       scene.onBeforeRender = () => {}
     }
-  }, [ready, size, qth, myGrid, myCall, markers, panels, textScale, theme, paletteKey])
+  }, [ready, size, qth, myGrid, myCall, points, markers, panels, textScale, theme, paletteKey])
 
   // Pointer event → wrap LAYOUT coords (the .map-hover tooltip is positioned in the
   // same layout space the globe is sized in). The .app UI zoom makes visual px ≠ layout
@@ -2314,6 +2328,7 @@ function Globe3DView({
             flareFoot &&
             xrayLong != null && {
               key: 'flare',
+              now: { card: 'flare', flux: xrayLong },
               node: (
                 <FlareChip
                   xrayLong={xrayLong}
@@ -2329,11 +2344,12 @@ function Globe3DView({
           show.pca &&
             pca &&
             capPic &&
-            capShown(pca, capPic) && { key: 'pca', node: <PcaChip pca={pca} pic={capPic} nowMs={nowMs} /> },
+            capShown(pca, capPic) && { key: 'pca', now: { card: 'pca', level: sScale(pca) }, node: <PcaChip pca={pca} pic={capPic} nowMs={nowMs} /> },
           auroraPic &&
             auroraOval != null &&
             (storm || auroraPic.mode !== 'ovation') && {
               key: 'aurora',
+              now: { card: 'aurora', ...stormLevels(kn, arrival) },
               node: <AuroraChip pic={auroraPic} stormWhy={storm ? auroraStormWhy(kn, arrival) : null} />,
             },
         ]}

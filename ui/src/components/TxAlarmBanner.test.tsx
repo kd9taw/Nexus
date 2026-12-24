@@ -13,10 +13,10 @@
 // line breaker, and in flow. Whether anything moves is geometry, which jsdom never lays out (a real-browser
 // sweep's job).
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest'
-import { render, cleanup, screen, fireEvent, act } from '@testing-library/react'
+import { render, renderHook, cleanup, screen, fireEvent, act } from '@testing-library/react'
 import { CockpitHeader } from './CockpitHeader'
 import { CockpitTxStrip } from './CockpitTxStrip'
-import { TxAlarmBanner, unkeyAlarmLane } from './TxAlarmBanner'
+import { TxAlarmBanner, unkeyAlarmLane, useTxAlarmUp } from './TxAlarmBanner'
 import { css, loadSheets } from '../cssCascade.testkit'
 import { dismissTxAlarm } from '../api'
 import { setStatus } from '../status'
@@ -182,6 +182,78 @@ describe('the transmitter alarm cell on the TX strip', () => {
   // "THE TRANSMITTER ALARM CELL", over the raw declarations of both sheets.
 })
 
+// A HEADLINE THAT CUT SHORT SAYS THE OPPOSITE: "PTT OFF NOT CONFIRMED" read "PTT OFF…" on RTTY and JS8 at 1366×768, while the
+// radio may still be on the air. Nothing lays out here, so the boxes are given; the real ones are probe/alarmcell-probe.mjs's.
+describe('an unkey alarm whose headline does not fit says the transmitter may be on', () => {
+  const ALARMS = [
+    ['not confirmed', () => audioErrorLane('the radio did not confirm', 'unkeyUnconfirmed')],
+    ['failed', () => slotUnkeyFailedLane({ at: 1_790_000_000, why: 'no answer' })],
+  ] as const
+  const LINE = { left: 0, top: 0, right: 60, bottom: 28, width: 60, height: 28 }
+  /** The headline drawn as these boxes `[right, top]`, 13 px high, in a line 60 px wide and two lines high. */
+  const laidOut = (headline: Array<[number, number]>) => {
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(LINE as DOMRect)
+    vi.spyOn(Element.prototype, 'getClientRects').mockReturnValue(
+      headline.map(([right, top]) => ({ left: 0, top, right, bottom: top + 13, width: right, height: 13 })) as unknown as DOMRectList,
+    )
+  }
+  afterEach(() => vi.restoreAllMocks())
+  /** What is drawn of the line, and what only a screen reader has. */
+  const drawn = () => {
+    const line = words()!.cloneNode(true) as HTMLElement
+    line.querySelectorAll('.sr-only').forEach((e) => e.remove())
+    return line.textContent
+  }
+  const read = () => {
+    const line = words()!.cloneNode(true) as HTMLElement
+    line.querySelectorAll('[aria-hidden="true"]').forEach((e) => e.remove())
+    return line.textContent
+  }
+
+  describe.each(ALARMS)('%s', (_name, lane) => {
+    const show = (headline: Array<[number, number]>) => {
+      laidOut(headline)
+      mount(snapWith(undefined))
+      act(() => setStatus('audio', lane()))
+      return lane()!
+    }
+    it.each<[string, Array<[number, number]>]>([
+      ['past the end of the line', [[61, 14]]],
+      ['under the ellipsis of the last line', [[55, 14]]],
+      ['on a line the cell does not draw', [[50, 0], [50, 14], [20, 28]]],
+    ])('%s: the short words, whole, and the full ones for a screen reader and on hover', (_why, headline) => {
+      const item = show(headline)
+      expect(drawn()).toBe('⚠ TX MAY BE ON')
+      expect(read()).toBe(`${item.message} — ${item.detail}`)
+      expect(words()!.title).toBe(`${item.message} — ${item.detail}`)
+    })
+    it('whole on the line: the headline as ever', () => {
+      const item = show([[58, 0], [40, 14]])
+      expect(drawn()).toBe(`⚠ ${item.message} — ${item.detail}`)
+      expect(document.querySelector('.alarm-short')).toBeNull()
+    })
+  })
+
+  it('fits again: the headline is back', () => {
+    laidOut([[61, 14]])
+    mount(snapWith(undefined))
+    act(() => setStatus('audio', ALARMS[0][1]()))
+    expect(drawn()).toBe('⚠ TX MAY BE ON')
+    vi.restoreAllMocks()
+    laidOut([[40, 14]])
+    act(() => setStatus('probe-critical', { tier: 'critical', message: 'SOUND CARD FAILED' }))
+    expect(drawn()).toContain('PTT OFF NOT CONFIRMED')
+  })
+
+  it('the alarms that wait behind the short words are in their hover', () => {
+    laidOut([[61, 14]])
+    mount(snapWith(undefined))
+    act(() => setStatus('audio', ALARMS[0][1]()))
+    act(() => setStatus('probe-critical', { tier: 'critical', message: 'SOUND CARD FAILED' }))
+    expect(words()!.title.split('\n')).toContain('SOUND CARD FAILED')
+  })
+})
+
 // THE TOP BAR MAY CUT ITS LANE NOW (operator pick "Never wraps, alarms also shown by Stop"), so every
 // CRITICAL lane item must also be in this cell. Each critical producer the app has, fed what makes it
 // critical, and the TX watchdog's halt (App's own item), must reach it; a warning must not.
@@ -276,5 +348,64 @@ describe('the cockpit header', () => {
   it('draws no alarm, whatever the station sends', () => {
     render(<CockpitHeader snap={snapWith([alarm(7, UNCONFIRMED, AT)])} modeIndicator={<span>USB</span>} bandControl={<span>20m</span>} />)
     expect(banner()).toBeNull()
+  })
+})
+
+describe('beside Phone’s meters and readout, the cell makes room for an alarm’s words without moving a control', () => {
+  const strip = (tier: string, txAlarms?: TxAlarm[]) => {
+    document.documentElement.setAttribute('data-viewport', tier)
+    const snap = snapWith(txAlarms)
+    render(
+      <CockpitTxStrip
+        radio={snap.radio}
+        onStopTx={() => {}}
+        extras={<button type="button">VOX</button>}
+        readout="14.285"
+        meters={<span>PO</span>}
+        alarm={<TxAlarmBanner alarms={snap.txAlarms} />}
+        alarmUp={(txAlarms?.length ?? 0) > 0}
+      />,
+    )
+    const el = document.querySelector<HTMLElement>('.cockpit-txstrip')!
+    const cells = ['ch-txalarm', 'cockpit-txstrip-extras', 'cockpit-txstrip-share', 'cockpit-txstrip-readout', 'cockpit-txstrip-meters']
+    return { el, order: [...el.children].map((c) => cells.find((n) => c.classList.contains(n))).filter(Boolean) }
+  }
+  afterEach(() => document.documentElement.removeAttribute('data-viewport'))
+
+  const share = () => document.querySelector('.cockpit-txstrip-share')!
+
+  it('at every width its words share the line with one box, the readout and the meters, and stand after VOX and Split, which they so cannot move', () => {
+    for (const tier of ['sm', 'md', 'lg', 'xl']) {
+      const { el, order } = strip(tier, [alarm(1, 'High SWR', AT)])
+      expect(order, tier).toEqual(['cockpit-txstrip-extras', 'ch-txalarm', 'cockpit-txstrip-share'])
+      expect([...share().children].map((c) => c.textContent), 'the frequency stands beside the meters').toEqual(['14.285', 'PO'])
+      expect(el.style.getPropertyValue('--txstrip-alarm-floor'), 'its own floor').toBe('')
+      expect(share().classList.contains('cockpit-txstrip-share-alarm')).toBe(true)
+      cleanup()
+    }
+  })
+
+  it('…and keeps its room on a screen that does not say whether an alarm is up', () => {
+    document.documentElement.setAttribute('data-viewport', 'md')
+    const { radio } = snapWith()
+    render(<CockpitTxStrip radio={radio} onStopTx={() => {}} readout="14.285" meters={<span>PO</span>} alarm={<TxAlarmBanner />} />)
+    expect(document.querySelector<HTMLElement>('.cockpit-txstrip')!.style.getPropertyValue('--txstrip-alarm-floor')).toBe('')
+  })
+
+  it('…and with no alarm it stands in the same place, its room and its floor with that box', () => {
+    const { el, order } = strip('md')
+    expect(order[1]).toBe('ch-txalarm')
+    expect(el.style.getPropertyValue('--txstrip-alarm-grow')).toBe('0')
+    expect(el.style.getPropertyValue('--txstrip-alarm-floor')).toBe('0px')
+    expect(share().classList.contains('cockpit-txstrip-share-alarm')).toBe(false)
+  })
+
+  it('a critical status item counts as an alarm, as the cell shows it', () => {
+    const { result } = renderHook(() => useTxAlarmUp([]))
+    expect(result.current).toBe(false)
+    act(() => setStatus('visscope-test', { tier: 'critical', message: 'PTT refused' }))
+    expect(result.current).toBe(true)
+    act(() => setStatus('visscope-test', null))
+    expect(result.current).toBe(false)
   })
 })

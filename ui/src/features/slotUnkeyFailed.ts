@@ -22,6 +22,8 @@ export function slotUnkeyFailedLane(
   return {
     tier: 'critical',
     message: t('shell.lane.slotUnkeyFailed.message'),
+    // Cut short the headline read "PTT OFF…".
+    short: t('shell.lane.unkey.short'),
     detail: t('shell.lane.slotUnkeyFailed.detail', { time, why: f.why }),
   }
 }

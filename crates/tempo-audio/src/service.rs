@@ -1384,7 +1384,9 @@ const PSK_FLUSH_SECS: f64 = 300.0;
 const N3FJP_BAND_REPORT_MS: f64 = 60_000.0;
 
 /// Tune-carrier audio tone (Hz): the engine's [`tempo_app::engine::TUNE_TONE_HZ`], the one number
-/// the licence gate judges the tune at, so the two cannot drift apart.
+/// the licence gate judges the tune at, so the two cannot drift apart. The loop plays
+/// `Engine::tune_tone_hz`, which is this but in a Flex's own RTTY mode; the tests measure this.
+#[cfg(test)]
 const TUNE_FREQ_HZ: f32 = tempo_app::engine::TUNE_TONE_HZ;
 /// How much tune carrier to keep QUEUED AHEAD of the sound card, in ms — the carrier's LEAD.
 ///
@@ -3893,6 +3895,9 @@ pub fn run_radio(engine: Arc<Mutex<Engine>>, mut cfg: RadioConfig) -> Result<(),
             // WinKeyer message would otherwise keep keying on the air).
             let _ = rig.stop_morse();
             state.release_keyers_for_shutdown();
+            // The recording ends here, and its file is closed on the writer's thread: the quit
+            // waits for that (`recording_writer::settle`), this loop does not.
+            state.recordings = Default::default();
             // Give the RADIO its own audio routing back before we tell the app it may die. Nexus's
             // own Flex client puts the operator's DAX source back in its teardown (after the unkey
             // is proven), and it runs from the daemon's Drop. Dropping `state` happens after this
@@ -4665,12 +4670,13 @@ fn handoff_if_switched<B: AudioBackend>(
     pending: &std::sync::atomic::AtomicBool,
 ) {
     use std::sync::atomic::Ordering;
-    let (active, want_active) = {
+    let (active, want_active, switches) = {
         let e = engine_lock(engine);
         let s = e.settings();
         (
             s.active_radio,
             Transport::from_station(s, e.cat_share_port()),
+            e.radio_switches(),
         )
     };
     if active == *last_active {
@@ -4682,6 +4688,10 @@ fn handoff_if_switched<B: AudioBackend>(
         // …and so does any port claim a switch left behind.
         state.settle_port_claims(&pool.claims);
         state.handed_over = Some(active);
+        // Away and back since the last look: its PTT is asked again, as after any switch, before a
+        // split off goes to it ([`RadioLoop::split_off_waits_for_the_mic`]).
+        state.ptt_unasked |= state.handed_over_switches != switches;
+        state.handed_over_switches = switches;
         return;
     }
     // Switch in flight: pause the monitor thread's pool work so this handoff isn't
@@ -4882,9 +4892,12 @@ fn handoff_if_switched<B: AudioBackend>(
         // The active radio changed — force the RX audio to rebuild to the new radio's device even if
         // step()'s rig_differs path handles the CAT (audio_differs alone can miss an empty-vs-empty).
         state.force_audio_rebuild = true;
+        // …and its PTT has not been asked, as in the adopt branch (`reset_for_handoff`).
+        state.ptt_unasked = true;
         *last_active = active;
     }
     state.handed_over = Some(*last_active);
+    state.handed_over_switches = switches;
     pending.store(false, Ordering::Relaxed);
 }
 
@@ -5164,9 +5177,11 @@ impl KeyUp {
     }
 
     /// Whether the over's warning shows: for anything but a key the radio accepted (refused,
-    /// held, or not answered in time). Not whether the over goes out: see [`Self::sends`].
+    /// held, or not answered in time). Not whether the over goes out: see [`Self::sends`]. A key
+    /// Stop TX overtook warns of nothing: it is the operator's own act.
     fn warns(&self) -> bool {
-        *self != KeyUp::Keyed
+        !matches!(self, KeyUp::Keyed)
+            && !matches!(self, KeyUp::Refused(why) if why == crate::flex::shim::STOPPED)
     }
 }
 
@@ -5174,6 +5189,22 @@ impl KeyUp {
 /// before it is dropped and transmit halted. Long enough for a radio that stops for a few seconds;
 /// short enough that one switched back on later never transmits on a press long forgotten.
 const KEY_WAIT_MAX: Duration = Duration::from_secs(10);
+
+/// A key held back for the radio's report of its RTTY mode ([`RadioLoop::settle_rtty_report`]).
+struct RttyWait {
+    since: Instant,
+    /// The Flex client's session it waits on.
+    session: std::sync::Weak<tempo_net::flex::session::Connection>,
+    /// The frequency the licence check judges it at, Hz, for a key from the RTTY section.
+    dial_hz: Option<u64>,
+    /// The section it was pressed in, and whether the TX switch was on (Tune does without it).
+    section: tempo_app::settings::OperatingMode,
+    tx_on: bool,
+}
+
+/// How long the RTTY screen keeps the reason a key was held back once the radio has come right:
+/// long enough to read it, as the press it explains is gone.
+const RTTY_LINE_STAYS: Duration = Duration::from_secs(5);
 
 /// While a key waits for that answer the radio is asked again this often at most, beginning with
 /// the press…
@@ -5232,6 +5263,20 @@ fn retune_held_on_the_ptt_read(radio_hz: u64) -> String {
          answering wrongly: check its CAT setup.{way_out}"
     )
 }
+
+/// [`retune_held_on_the_ptt_read`] when what waits is the split off of a radio that may still be in
+/// split (`RadioLoop::split_off_waits_for_the_mic`). No key goes on any frequency meanwhile, and
+/// neither another frequency nor SPLIT off alone ends it: a split pressed on does, as it is not
+/// waited for. The screen has these words in every language by this very sentence
+/// (`shell.lane.audio.splitOffHeld.detail`).
+const SPLIT_OFF_WAITS: &str = "Waiting for the radio to take split OFF. The radio reports it is \
+     transmitting (from its own microphone or key, or another program), and Nexus will not \
+     transmit until the radio says it has stopped and has taken split OFF. If the radio is not \
+     transmitting, turn SPLIT on and off in Nexus.";
+
+/// The CAT line for a radio keyed by something else once a hold keeps Nexus from keying on top of
+/// it (`RadioLoop::key_on_top_gen`).
+const KEYED_ELSEWHERE: &str = "the radio is keyed by something else (its mic, or another program)";
 
 /// The PTT line while a split write waits for the dial read after it (`RadioLoop::
 /// split_written_unread`) and that read was asked and failed (`RadioLoop::split_unread_missed`):
@@ -5883,6 +5928,11 @@ struct RadioLoop {
     /// rebuild would, and then touches nothing else: no teardown, no reopen, no retune, no key,
     /// no `applied` stamp. The next tick's handoff takes the switch, keyed hold and all.
     switch_unhanded: bool,
+    /// [`Engine::radio_switches`] as this tick read what it sends: what tells an answer about the
+    /// split that comes after a change of radio ([`Self::engine_for_split`]).
+    radio_switches: u64,
+    /// …and as the last hand-over found it.
+    handed_over_switches: u64,
     rigctld_proc: Option<CatDaemon>,
     /// Test CAT's baud-ladder probe is holding the CAT serial port (`Engine::cat_port_hold`):
     /// our daemon + control channel are dropped for the duration; the falling edge forces a
@@ -6161,9 +6211,13 @@ struct RadioLoop {
     af_gain_giveup: Option<f32>,
     rf_gain_giveup: Option<f32>,
     squelch_giveup: Option<f32>,
-    /// Open WAV sink while a QSO recording is streaming live RX capture to disk (audio
-    /// bridge). The loop owns the file handle so the audio never has to live in RAM.
-    qso_sink: Option<crate::voice::WavSink>,
+    /// Writes the QSO recording and the saved periods, on a thread of its own: this loop ends every
+    /// over, so it waits for no disk.
+    recordings: crate::recording_writer::RecordingWriter,
+    /// The QSO recording under way there, if one is (audio bridge).
+    qso_recording: Option<u32>,
+    /// What the writer has to tell, until the line can show it.
+    recording_news: Option<crate::recording_writer::News>,
     /// When the in-progress QSO recording started (loop ms), for the max-duration auto-stop.
     qso_started_ms: Option<f64>,
     /// A transient voice-mic input stream is live and feeding the recorder (see
@@ -6643,6 +6697,9 @@ struct RadioLoop {
     /// The PTT line this loop put up for `retune_held` or `split_written_unread`, if any: said
     /// again only when its words change.
     hold_line: Option<String>,
+    /// The CAT status generation of the line saying Nexus "will key on top" of a radio keyed by
+    /// something else: a hold takes that line down while it is still the one on screen.
+    key_on_top_gen: Option<u64>,
     /// ⛔ When (loop ms) a split write went to the radio this loop has not read the dial back
     /// since: what the radio's dial now reads (the receive VFO, or a keyed radio's transmit one)
     /// is not known, so `may_key` refuses until the next dial read, which is taken at once. Sent
@@ -6665,6 +6722,8 @@ struct RadioLoop {
     sat_pass_engaged: bool,
     /// Last `t` poll (ms); 0.0 forces an immediate first read on going idle.
     last_ptt_poll: f64,
+    /// Switched to this radio and not yet asked for its PTT: `rig_keyed` is still the other one's.
+    ptt_unasked: bool,
     /// Until when the `t` poll watches for a key this loop let go of reaching the radio after its
     /// release ([`KEY_WATCH`]).
     key_watch_until: Option<Instant>,
@@ -6920,6 +6979,13 @@ struct RadioLoop {
     key_wait_said: bool,
     /// An FT period of this station's has just passed unkeyed for it: to be said.
     slot_key_waited: bool,
+    /// ⛔ The radio has yet to report the RTTY mode, tones or frequency a key would go out on, or
+    /// that it left that mode: nothing may be keyed yet ([`Self::settle_rtty_report`]).
+    rtty_key_waits: bool,
+    /// The key that waits for it, if one does.
+    rtty_wait: Option<RttyWait>,
+    /// When the RTTY screen's reason for a key held back was last true.
+    rtty_line_true: Option<Instant>,
     smeter_pace: LinkPace,
     smeter_port_virtual: Option<bool>,
     /// A reader on this link has given up: said as the reason until another starts.
@@ -7252,7 +7318,9 @@ impl RadioLoop {
             af_gain_giveup: None,
             rf_gain_giveup: None,
             squelch_giveup: None,
-            qso_sink: None,
+            recordings: Default::default(),
+            qso_recording: None,
+            recording_news: None,
             qso_started_ms: None,
             voice_mic_open: false,
             voice_mic_failed: false,
@@ -7366,6 +7434,7 @@ impl RadioLoop {
             hold_split: false,
             retune_held: false,
             hold_line: None,
+            key_on_top_gen: None,
             split_written_unread: None,
             split_unread_missed: false,
             ptt_unanswered_since: None,
@@ -7373,6 +7442,7 @@ impl RadioLoop {
             test_sat_inferred_keyed: false,
             sat_pass_engaged: false,
             last_ptt_poll: 0.0,
+            ptt_unasked: false,
             key_watch_until: None,
             tx_meter_idx: 0,
             tx_meter_fast: false,
@@ -7385,6 +7455,9 @@ impl RadioLoop {
             key_waiting_since: None,
             key_wait_said: false,
             slot_key_waited: false,
+            rtty_key_waits: false,
+            rtty_wait: None,
+            rtty_line_true: None,
             smeter_pace: LinkPace::default(),
             smeter_port_virtual: None,
             smeter_gave_up: false,
@@ -7430,6 +7503,8 @@ impl RadioLoop {
             handoff_deferred: false,
             handed_over: None,
             switch_unhanded: false,
+            radio_switches: 0,
+            handed_over_switches: 0,
             smeter_supported: None,
             smeter_misses: 0,
             smeter_retry_at: 0,
@@ -7665,7 +7740,7 @@ impl RadioLoop {
         self.operator_split_mode = None;
         self.operator_split_mode_owed = None;
         self.last_split_mode = None;
-        engine_lock(engine).rig_split_cleared();
+        self.engine_for_split(engine)?.rig_split_cleared();
         None
     }
 
@@ -7714,6 +7789,26 @@ impl RadioLoop {
             && self.radio_transmits_where_it_listens(engine, rig)
     }
 
+    /// The engine, to be told what the radio answered about its split; `None` once the operator has
+    /// changed radio since this tick asked.
+    ///
+    /// ⛔ AN ANSWER SAYS SOMETHING OF THE RADIO THAT GAVE IT, AND OF NO OTHER. A CAT answer takes up
+    /// to a second, with the engine unlocked. B's "split off" that came after the way back to A was
+    /// taken for A's, still in split: A's own split off then went out without asking whether A was
+    /// keyed, and moved an over at its microphone. The radio left keeps what
+    /// [`Engine::set_active_radio`] remembered of it, for its own return.
+    fn engine_for_split<'a>(
+        &self,
+        engine: &'a Mutex<Engine>,
+    ) -> Option<tempo_app::engine::EngineGuard<'a>> {
+        let eng = engine_lock(engine);
+        let same = eng.radio_switches() == self.radio_switches
+            && self
+                .handed_over
+                .is_none_or(|h| h == eng.settings().active_radio);
+        same.then_some(eng)
+    }
+
     /// Send the radio back to simplex, the split request's `None`, and settle what Nexus believes
     /// of it. The note for the operator, when there is one: the split off was not confirmed.
     fn write_split_off(&mut self, engine: &Mutex<Engine>, rig: &mut Rig) -> Option<String> {
@@ -7730,7 +7825,7 @@ impl RadioLoop {
         // A split Nexus never got to this radio holds nothing: the radio's split is then the
         // operator's own, as with no CAT at all, and the write below is simplex, as before.
         if !rig.has_control() && self.applied.cat_available() {
-            let mut eng = engine_lock(engine);
+            let mut eng = self.engine_for_split(engine)?;
             if self.cat_hold_active
                 || self.refused_split_off_at.is_some()
                 || eng.split_unknown()
@@ -7769,18 +7864,18 @@ impl RadioLoop {
         } else {
             self.split_on_sub = false;
         }
+        self.last_split_mode = None;
         if cleared {
             self.refused_split_off_at = None;
-            engine_lock(engine).rig_split_cleared();
+            self.engine_for_split(engine)?.rig_split_cleared();
         } else if !self.split_on_sub {
             // ⛔ A LOST OR REFUSED `S 0` IS NOT SIMPLEX. The radio may still
             // be split, on a TX frequency nothing now vouches for: the split
             // is UNKNOWN, and the gate refuses until a write settles it
             // (`Engine::rig_split_unknown`). The next QSY sends `S 0` again.
-            engine_lock(engine).rig_split_unknown();
+            self.engine_for_split(engine)?.rig_split_unknown();
             note = Some(SPLIT_OFF_UNCONFIRMED.to_string());
         }
-        self.last_split_mode = None;
         note
     }
 
@@ -7813,7 +7908,9 @@ impl RadioLoop {
         now: f64,
     ) -> Option<String> {
         {
-            let mut eng = engine_lock(engine);
+            // Another radio since: this one is remembered as in split, and its split goes off on
+            // the way back to it.
+            let mut eng = self.engine_for_split(engine)?;
             let standing = eng.standing_split();
             let uplink = eng
                 .sat_uplink_acked_for((tx_mhz * 1_000_000.0).round() as u64)
@@ -7826,6 +7923,7 @@ impl RadioLoop {
                 ));
             }
             eng.split_rejected(tx_mhz);
+            eng.split_may_stand();
             if uplink {
                 if standing.is_some_and(|(_, uplink)| uplink) {
                     return None;
@@ -7841,12 +7939,29 @@ impl RadioLoop {
         }
         let unconfirmed = self.write_split_off(engine, rig)?;
         self.refused_split_off_at = Some(now + RIG_SPLIT_RELEASE_RETRY_MS);
-        engine_lock(engine).rig_split_unknown();
+        self.engine_for_split(engine)?.rig_split_unknown();
         Some(if self.split_on_sub {
             unconfirmed
         } else {
             REFUSED_SPLIT_STILL_ON.to_string()
         })
+    }
+
+    /// ⛔ This radio may still be in split (`Engine::split_unknown`: back on one left in split, or one
+    /// that did not confirm split off), and is to be asked first whether it is transmitting, or has
+    /// said it is. Its split off then waits, in the engine, with every key of Nexus's still refused:
+    /// sent now it would move the voice at the radio's own microphone from the split onto the
+    /// receive frequency. A radio that cannot say, or whose link is down, is not waited for; a
+    /// split pressed on goes out as ever, and ends a wait on a PTT answer that is stuck.
+    fn split_off_waits_for_the_mic(&mut self, eng: &Engine) -> bool {
+        if !eng.split_unknown() || eng.split_on_waiting() || self.cat_ok == Some(false) {
+            return false;
+        }
+        if self.ptt_unasked {
+            self.last_ptt_poll = 0.0; // asked this tick
+            return true;
+        }
+        self.rig_keyed
     }
 
     /// Which kind of CAT link the radio is on, for `crate::txextras` and the COMP write's pace.
@@ -8858,6 +8973,80 @@ impl RadioLoop {
         }
     }
 
+    /// Hand the Flex client what sound-card RTTY in the radio's own RTTY mode needs reported: the
+    /// engine's one description (`tempo_app::engine::rtty_air`), the held over's while there is one.
+    fn tell_rtty_tones(&self, eng: &Engine) {
+        if let Some(d) = self.rigctld_proc.as_ref().and_then(CatDaemon::flex) {
+            let tones = eng.rtty_radio_tones();
+            d.set_rtty_tones(
+                tones.map(|(mark, shift, low, dial_hz)| crate::flex::RttyTones {
+                    mark,
+                    shift,
+                    low,
+                    dial_hz,
+                }),
+                !eng.tx_mode_effective().starts_with("RTTY"),
+            );
+        }
+    }
+
+    /// The rule for an over in the radio's own RTTY mode, at the top of every pass: once nothing is
+    /// keyed the over is let go of, and the settings saved meanwhile count; while it is keyed, a
+    /// change it cannot go on through, or a radio that no longer reports what it was keyed on,
+    /// ends it. The unkey follows in this pass, and no retune goes out before it (the retune is
+    /// held while an over is keyed). Also tells the engine whether the Flex client, which alone can
+    /// confirm any of this, serves the radio, and keeps the screen's reason for a key held back to
+    /// what that client says now. Once the radio has come right the reason stays for
+    /// [`RTTY_LINE_STAYS`], or until something keys: it is why the last press did nothing.
+    fn keep_rtty_over(&mut self, engine: &Arc<Mutex<Engine>>, rig: &Rig) {
+        let keyed = self.holds_tx() || self.tuning_keyed || rig.keyed || self.flex_keyed();
+        let client = self.rigctld_proc.as_ref().and_then(CatDaemon::flex);
+        let mut eng = engine_lock(engine);
+        eng.observe_flex_client(client.is_some());
+        if !keyed {
+            eng.release_rtty();
+        } else if eng.rtty_over_held() {
+            let broken = eng.rtty_over_broken().or_else(|| match client {
+                Some(d) => d.rtty_unconfirmed(),
+                None => Some("Nexus's Flex client is not running".to_string()),
+            });
+            if let Some(why) = broken {
+                eng.end_rtty_over(&why);
+            }
+        }
+        self.tell_rtty_tones(&eng);
+        if eng.rtty_not_keying_shown() {
+            let why = client.and_then(|d| d.rtty_held_back());
+            let own_mode = eng.rtty_radio_tones().is_some() && client.is_some();
+            let now = Instant::now();
+            if why.is_some() {
+                self.rtty_line_true = Some(now);
+                eng.set_rtty_keyer_error(why);
+            } else if keyed
+                || !own_mode
+                || now.duration_since(*self.rtty_line_true.get_or_insert(now)) >= RTTY_LINE_STAYS
+            {
+                eng.set_rtty_keyer_error(None);
+            }
+        } else {
+            self.rtty_line_true = None;
+        }
+    }
+
+    /// Before any key from the RTTY section: hold what RTTY puts on the air until the unkey, and
+    /// tell the Flex client that, not what a setting saved a moment later would make it. `Err`:
+    /// an over is already on the air and cannot go on as it was keyed.
+    fn hold_rtty(&self, engine: &Arc<Mutex<Engine>>) -> Result<(), String> {
+        let mut eng = engine_lock(engine);
+        let going = eng.rtty_over_held() && self.holds_tx();
+        eng.hold_rtty()?;
+        self.tell_rtty_tones(&eng);
+        drop(eng);
+        let client = self.rigctld_proc.as_ref().and_then(CatDaemon::flex);
+        let broken = client.filter(|_| going).and_then(|d| d.rtty_unconfirmed());
+        broken.map_or(Ok(()), Err)
+    }
+
     /// "Play receive audio here" with native Flex audio on: the monitor plays the DAX receive audio
     /// the decoders take (`dax`, this tick's, the operator's RX gain already applied), resampled to
     /// the monitor's rate, in the sound card's place, as it plays Nexus's TCI client's audio
@@ -9333,7 +9522,8 @@ impl RadioLoop {
             }
             gate.pause(key_due)
         });
-        engine_lock(engine).observe_key_waits(self.cat_key_waits && self.ptt_over_cat);
+        engine_lock(engine)
+            .observe_key_waits((self.cat_key_waits && self.ptt_over_cat) || self.rtty_key_waits);
         if !self.cat_key_waits {
             self.key_waiting_since = None;
             if std::mem::take(&mut self.key_wait_said) {
@@ -9360,6 +9550,98 @@ impl RadioLoop {
                 &format!("no answer from the radio in {KEY_WAIT_MAX:?}: the key waiting for it is dropped, transmit halted"),
             );
             engine_lock(engine).halt_tx();
+        }
+    }
+
+    /// ⛔ NOTHING IS KEYED BEFORE THE RADIO REPORTS WHAT AN RTTY KEY GOES OUT ON (its own RTTY mode,
+    /// Nexus's mark and shift, the frequency judged), or that it left that mode. Asked of Nexus's
+    /// Flex client once a pass, ahead of every keying site, and never waited for: until the report
+    /// comes the loop's door is shut ([`Self::may_key`]), so a queued over, continuous TX, a tune and
+    /// a PTT stay where they are and every pass looks at Stop TX, TX off and a release first, as it
+    /// does for any key. After [`crate::flex::shim::RTTY_REPORT_WAIT`] with a key waiting the door opens,
+    /// and the client refuses that key with the reason.
+    ///
+    /// What would end the over ends one whose key waits, where nothing else drops it: TX off for a
+    /// tune, another section for a PTT still held, a link lost or replaced, and for RTTY a new dial
+    /// (`Engine::end_rtty_over`). Not FT's, whose period passes.
+    ///
+    /// Never under a key already down. An unkey owed from an earlier link (`Rig::keyed` with nothing
+    /// held) is not one: its unkeys go on, and the key waits all the same.
+    fn settle_rtty_report(&mut self, engine: &Arc<Mutex<Engine>>, rig: &mut Rig) {
+        use tempo_app::settings::OperatingMode;
+        self.rtty_key_waits = false;
+        let waited = self.rtty_wait.take();
+        if let Some(d) = self.rigctld_proc.as_ref().and_then(CatDaemon::flex) {
+            let seen = (waited.is_some() || d.rtty_in_play()).then(|| {
+                let stop = engine_lock(engine).stop_tx_handle();
+                let presses = stop.presses();
+                (stop, presses)
+            });
+            d.set_stop_seen(seen);
+        }
+        if self.holds_tx() || self.tuning_keyed || self.manual_ptt_applied {
+            return;
+        }
+        let (due, ft_armed, dial_hz, section, tx_on) = {
+            let eng = engine_lock(engine);
+            self.tell_rtty_tones(&eng);
+            let section = eng.settings().operating_mode;
+            (
+                eng.key_waiting(),
+                section == OperatingMode::Digital && eng.tx_enabled(),
+                eng.rtty_next_key_hz(),
+                section,
+                eng.tx_enabled(),
+            )
+        };
+        let client = self.rigctld_proc.as_ref().and_then(CatDaemon::flex);
+        let session = client.filter(|d| d.is_alive()).map(|d| d.session_mark());
+        let in_play = client.is_some_and(crate::flex::FlexDaemon::rtty_in_play);
+        let same = |w: &RttyWait| session.as_ref().is_some_and(|s| s.ptr_eq(&w.session));
+        if let Some(was) = waited.as_ref().filter(|_| due && !ft_armed) {
+            let why = if !same(was) {
+                Some("the connection to the radio was lost")
+            } else if was.section != section {
+                Some("the section was changed")
+            } else if was.tx_on && !tx_on {
+                Some("transmit was turned off")
+            } else if was.dial_hz.is_some() && dial_hz.is_some() && was.dial_hz != dial_hz {
+                Some("the frequency was changed")
+            } else {
+                None
+            };
+            if let Some(why) = why {
+                let mut eng = engine_lock(engine);
+                if was.dial_hz.is_some() {
+                    eng.end_rtty_over(why);
+                } else {
+                    eng.halt_tx_for_context_change(why);
+                }
+                return;
+            }
+        }
+        // A mode still to be asserted before this key is written first, so that the key waits for
+        // the report of it too.
+        if due && waited.is_none() && in_play && self.owns_the_radio() {
+            self.ensure_commanded(rig);
+        }
+        let client = self.rigctld_proc.as_ref().and_then(CatDaemon::flex);
+        if !client.is_some_and(crate::flex::FlexDaemon::rtty_key_not_yet) {
+            return;
+        }
+        self.rtty_key_waits = true;
+        let waited = waited.filter(|w| same(w));
+        if let Some(session) = session.clone().filter(|_| due || ft_armed) {
+            let mut wait = waited.unwrap_or_else(|| RttyWait {
+                since: Instant::now(),
+                session,
+                dial_hz,
+                section,
+                tx_on,
+            });
+            wait.dial_hz = wait.dial_hz.or(dial_hz);
+            self.rtty_key_waits = wait.since.elapsed() < crate::flex::shim::RTTY_REPORT_WAIT;
+            self.rtty_wait = Some(wait);
         }
     }
 
@@ -9661,6 +9943,33 @@ impl RadioLoop {
         if let Some((why, Some(cause))) = flex.and_then(|d| d.key_refused_since(asked)) {
             eng.explain_refused_key(&why, cause);
         }
+    }
+
+    /// The RTTY screen's line for a soundcard over asked for at `asked` that the radio did not
+    /// key as it should: in a Flex's own RTTY mode, the client's own words when it was the client
+    /// that kept it off the air (the mark not confirmed, the transmit filter off the tones, ...).
+    /// `None` when it keyed, or in that mode when it goes out on a key already held: the client
+    /// takes one key per over, and the over is confirmed on every pass.
+    fn afsk_not_keyed_line(
+        &self,
+        engine: &Arc<Mutex<Engine>>,
+        key: &KeyUp,
+        asked: Instant,
+    ) -> Option<String> {
+        if !key.warns() || (*key == KeyUp::Held && engine_lock(engine).rtty_over_held()) {
+            return None;
+        }
+        let line = self
+            .rigctld_proc
+            .as_ref()
+            .and_then(CatDaemon::flex)
+            .and_then(|d| d.rtty_refused_since(asked))
+            .unwrap_or_else(|| {
+                "AFSK keyer: the rig didn't accept PTT. Check your PTT method + that Nexus's \
+                 audio output is routed to the rig (like FT8)."
+                    .to_string()
+            });
+        Some(line)
     }
 
     /// A slot key Fake It just refused for a split read ON ([`Engine::halt_tx_for_refused_split`]):
@@ -10410,6 +10719,9 @@ impl RadioLoop {
                 KeyUp::Refused(format!("{DAEMON_NO_ANSWER} ({e})"))
             }
             Err(e) if crate::rig::no_answer_in_time(&e) => KeyUp::NoAnswer,
+            Err(_) if self.stop_overtook_since(asked) => {
+                KeyUp::Refused(crate::flex::shim::STOPPED.to_string())
+            }
             // Nexus's TCI client says why it kept the key off the air, in place of the rigctld
             // answer (`RPRT -1`), which carries no reason.
             Err(e) => KeyUp::Refused(
@@ -10420,6 +10732,15 @@ impl RadioLoop {
                     .unwrap_or_else(|| e.to_string()),
             ),
         }
+    }
+
+    /// Whether Nexus's Flex client kept a key asked for at `asked` off the air because Stop TX had
+    /// come since the loop looked ([`crate::flex::FlexDaemon::set_stop_seen`]).
+    fn stop_overtook_since(&self, asked: Instant) -> bool {
+        self.rigctld_proc
+            .as_ref()
+            .and_then(CatDaemon::flex)
+            .is_some_and(|d| d.stop_overtook_since(asked))
     }
 
     /// Judge, from one receive-time mode read, whether this link took the SSB DATA word NEXUS
@@ -10979,9 +11300,10 @@ impl RadioLoop {
     /// contact would be logged on a frequency it was not made on.
     ///
     /// ⛔ …nor over CAT while the radio owes the S-meter's reader an answer
-    /// ([`Self::settle_smeter_reader`]).
+    /// ([`Self::settle_smeter_reader`]), nor before a Flex reports what RTTY goes out on
+    /// ([`Self::settle_rtty_report`]).
     fn may_key(&self) -> bool {
-        self.owns_the_radio() && !(self.cat_key_waits && self.ptt_over_cat)
+        self.owns_the_radio() && !(self.cat_key_waits && self.ptt_over_cat) && !self.rtty_key_waits
     }
 
     /// [`Self::may_key`] for what the radio keys on a CAT command of its own (its keyer, its tuner,
@@ -11092,6 +11414,7 @@ impl RadioLoop {
         rig: &mut Rig,
         what: &str,
     ) -> Result<(), String> {
+        self.hold_rtty(engine)?;
         // ⛔ FIRST, A SPLIT FAKE IT LAST SAW ON KEYS NOTHING, WHATEVER THE LINK
         // ([`FakeItSplit::refuses_while_on`]): before a carrier already up, the connection or
         // whether there is a CAT link at all is looked at. Only a read that answers off lets the
@@ -12465,6 +12788,8 @@ impl RadioLoop {
         self.split_written_unread = None;
         // The old radio's split off owed; the engine sends the new one `S 0`.
         self.refused_split_off_at = None;
+        // Of the new one's PTT nothing is known yet.
+        self.ptt_unasked = true;
         // Another connection: judged afresh (`judge_data_word`), by the next tick's engine lock,
         // before it works out the mode word.
         self.link_judgement_stale = true;
@@ -13019,6 +13344,7 @@ impl RadioLoop {
             self.flex_atu_pushed = Some(flex_atu.clone());
             engine_lock(engine).observe_flex_atu(flex_atu);
         }
+        self.keep_rtty_over(engine, rig);
 
         self.apply_remote_radio(engine, rig, now);
         self.check_receiver_before_retune(engine, rig, now);
@@ -13104,6 +13430,7 @@ impl RadioLoop {
                 // this read belongs to a radio the handoff has not handed over (see
                 // `switch_unhanded`). Decided from THIS read, the one `want` comes from. A
                 // deferred handoff is its own case: the handoff has already unkeyed for it.
+                self.radio_switches = eng.radio_switches();
                 self.switch_unhanded = !self.handoff_deferred
                     && self.handed_over.is_some_and(|h| h != remote_want_radio);
                 let can_retune = can_retune && !self.switch_unhanded;
@@ -13208,6 +13535,7 @@ impl RadioLoop {
                         && !self.radio_keyed_at_the_radio()
                         && !cat_hold
                         && !self.cat_hold_active
+                        && !self.split_off_waits_for_the_mic(&eng)
                     {
                         eng.take_split_request()
                     } else {
@@ -13255,18 +13583,31 @@ impl RadioLoop {
             let hold_line = if !retune_held {
                 (self.split_written_unread.is_some() && self.split_unread_missed)
                     .then(|| SPLIT_WRITTEN_UNREAD.1.to_string())
+            } else if self.rig_keyed && engine_lock(engine).split_unknown() {
+                Some(SPLIT_OFF_WAITS.to_string())
             } else if self.rig_keyed {
                 Some(retune_held_on_the_ptt_read(self.last_dial))
             } else {
                 Some(RETUNE_HELD.1.to_string())
             };
-            if hold_line != self.hold_line {
-                self.report_ptt_as(
-                    engine,
-                    hold_line
-                        .as_deref()
-                        .map(|words| (AudioErrorKind::Ptt, words)),
-                );
+            // Said again while it stands and no line is up: another line had the place as it began
+            // (a radio switch reopens the sound card, whose own line holds it until audio comes).
+            if hold_line != self.hold_line
+                || (hold_line.is_some() && self.err_owner == ErrOwner::None)
+            {
+                let kind = if hold_line.as_deref() == Some(SPLIT_OFF_WAITS) {
+                    AudioErrorKind::SplitOffHeld
+                } else {
+                    AudioErrorKind::Ptt
+                };
+                self.report_ptt_as(engine, hold_line.as_deref().map(|words| (kind, words)));
+                // Nexus keys nothing during a hold: a CAT line still saying that it will goes.
+                if let Some(gen) = self.key_on_top_gen.take_if(|_| hold_line.is_some()) {
+                    let mut eng = engine_lock(engine);
+                    if gen == eng.cat_probe_gen() {
+                        eng.set_cat_status(self.cat_ok, KEYED_ELSEWHERE.to_string());
+                    }
+                }
                 self.hold_line = hold_line;
             }
             // The DATA-word judgement's held re-set and verdict, only outside the key guard (D2).
@@ -13708,6 +14049,22 @@ impl RadioLoop {
                 // answer would let a cache stub's "off" free a release owed on this one.
                 self.split_detect = None;
                 self.rigctld_proc = proc;
+                // The Flex client that came up, or did not, decides whether RTTY runs in the
+                // radio's own mode: the word this tick commands is asked again when it does.
+                {
+                    let serves = self
+                        .rigctld_proc
+                        .as_ref()
+                        .and_then(CatDaemon::flex)
+                        .is_some();
+                    let mut eng = engine_lock(engine);
+                    let before = eng.settings().rtty_radio_mode();
+                    eng.observe_flex_client(serves);
+                    if eng.settings().rtty_radio_mode() != before {
+                        md = eng.rig_mode_effective();
+                        self.cur_md = md.clone();
+                    }
+                }
                 // Do NOT claim last_dial/last_mode here: open_cat's set_freq/set_mode are best-effort
                 // (`let _ =`), so a failed open-time tune must be retried. Leaving these at the OLD
                 // radio's values makes the retune block below (same tick) see `dial != last_dial` and
@@ -15043,12 +15400,26 @@ impl RadioLoop {
                                             self.data_word_not_taken(engine, &md, "refused it");
                                         }
                                     }
-                                    retune_note = Some(mode_giveup_note(
-                                        &md,
-                                        saw_reject,
-                                        fallback,
-                                        &self.cat_link(),
-                                    ));
+                                    retune_note = Some(match fallback {
+                                        // Sound-card RTTY in the radio's own RTTY mode: the
+                                        // DATA mode is its word from now on, on this connection.
+                                        Some(base)
+                                            if mode_is_rtty(&md)
+                                                && engine_lock(engine)
+                                                    .refuse_radio_rtty(self.applied.rig_model) =>
+                                        {
+                                            format!(
+                                                "the radio refused its RTTY mode: RTTY runs in the \
+                                                 data mode ({base}) on this connection"
+                                            )
+                                        }
+                                        _ => mode_giveup_note(
+                                            &md,
+                                            saw_reject,
+                                            fallback,
+                                            &self.cat_link(),
+                                        ),
+                                    });
                                 }
                             }
                         }
@@ -15460,10 +15831,14 @@ impl RadioLoop {
                             self.on_cat_recovered();
                             {
                                 let mut eng = engine_lock(engine);
-                                eng.set_cat_status(
-                                    Some(true),
-                                    "CAT recovered — the radio is answering again".to_string(),
-                                );
+                                // Transmit held for its split (the split off was lost in the
+                                // outage): that is what the operator is to read and end.
+                                let words = if eng.split_unknown() {
+                                    SPLIT_OFF_UNCONFIRMED
+                                } else {
+                                    "CAT recovered — the radio is answering again"
+                                };
+                                eng.set_cat_status(Some(true), words.to_string());
                             }
                         }
                         // While a split TX reading is held as the rig transmitting, every
@@ -16391,13 +16766,17 @@ impl RadioLoop {
                                     let restore_hz = if on { rig.read_split_freq() } else { None };
                                     self.rig_split_restore = Some((on, vfo, restore_hz));
                                     if can_ask {
-                                        engine_lock(engine).observe_rig_split(on, restore_hz);
+                                        if let Some(mut eng) = self.engine_for_split(engine) {
+                                            eng.observe_rig_split(on, restore_hz);
+                                        }
                                     }
                                 } else if can_ask {
                                     let tx_hz = if on { rig.read_split_freq() } else { None };
                                     // Asymmetric by construction: "off" revokes, "on" only
                                     // records — see `Engine::observe_rig_split`.
-                                    engine_lock(engine).observe_rig_split(on, tx_hz);
+                                    if let Some(mut eng) = self.engine_for_split(engine) {
+                                        eng.observe_rig_split(on, tx_hz);
+                                    }
                                 }
                             }
                         }
@@ -17468,6 +17847,9 @@ impl RadioLoop {
                 self.write_operator_split_mode(engine, rig, &md, now);
             }
             if can_retune {
+                // Asked for before the radio was changed, in this tick's dial or mode write: it goes
+                // to neither radio, and the one left is remembered as in split where it may be.
+                let split_req = split_req.filter(|_| self.engine_for_split(engine).is_some());
                 if let Some(req) = split_req {
                     let off_owed = self.refused_split_off_at.take().is_some();
                     // Why Nexus itself refused the request before the wire, if it did.
@@ -17671,7 +18053,9 @@ impl RadioLoop {
                                             } else {
                                                 tempo_app::dualrx::ReceiverId::Main
                                             };
-                                            engine_lock(engine).rig_split_applied_on(tx_hz, rx);
+                                            if let Some(mut eng) = self.engine_for_split(engine) {
+                                                eng.rig_split_applied_on(tx_hz, rx);
+                                            }
                                         }
                                         format!("{SPLIT_ON_NOTE}{tx_mhz:.4} MHz ({vfo_name})")
                                     } else {
@@ -17686,7 +18070,9 @@ impl RadioLoop {
                                                 engine, rig, tx_mhz, silent, keyed, now,
                                             )
                                         } else {
-                                            engine_lock(engine).split_rejected(tx_mhz);
+                                            if let Some(mut eng) = self.engine_for_split(engine) {
+                                                eng.split_rejected(tx_mhz);
+                                            }
                                             None
                                         };
                                         self.operator_split_mode = None;
@@ -17780,7 +18166,9 @@ impl RadioLoop {
                             // A radio that refuses the write but reads its split off is out of it
                             // (as `retry_rig_split_release`): the operator's way out of the hold.
                             if off_owed && note.is_some() && self.radio_reads_split_off(rig) {
-                                engine_lock(engine).rig_split_cleared();
+                                if let Some(mut eng) = self.engine_for_split(engine) {
+                                    eng.rig_split_cleared();
+                                }
                                 note = None;
                             }
                             retune_note = match note {
@@ -17859,6 +18247,17 @@ impl RadioLoop {
                 let ok = self.cat_ok;
                 {
                     let mut eng = engine_lock(engine);
+                    // Transmit still held for a split off sent and not confirmed: a note about
+                    // the mode or the dial does not take that line, and its way out, down. (A
+                    // satellite's refused uplink holds it too, and is no split off.)
+                    let held = eng.split_unknown()
+                        && !eng.split_request_pending()
+                        && eng.sat_binding().is_none();
+                    let note = if held && !note.contains("transmit is held") {
+                        format!("{SPLIT_OFF_UNCONFIRMED} ({note})")
+                    } else {
+                        note
+                    };
                     eng.set_cat_status(ok, note);
                     self.dial_note_gen = showing_dial.then(|| eng.cat_probe_gen());
                 }
@@ -17877,6 +18276,7 @@ impl RadioLoop {
         }
 
         // Everything from here on may key.
+        self.settle_rtty_report(engine, rig);
         self.settle_smeter_reader(engine, rig, now, false);
 
         // CW keying: feed the rig ONE WORD AT A TIME, paced so at most one word is ever in
@@ -18492,7 +18892,7 @@ impl RadioLoop {
                 // generator exists) until its closing chunk has been rendered.
                 let latch_owns =
                     !matches!(stream_tick, RttyStreamTick::Idle) || self.rtty_stream.is_some();
-                (
+                let read = (
                     // AFTER poll_rtty_stream, so an abort IT armed (a gate went down, a
                     // ceiling tripped) is consumed on this same tick rather than one
                     // tick later with the transmitter still up.
@@ -18524,7 +18924,15 @@ impl RadioLoop {
                     // clamped to 300–3700 Hz on the way in, so it cannot leave the passband.
                     eng.rtty_center_hz(),
                     eng.rtty_fsk_port().map(|p| (p, eng.rtty_fsk_line())),
-                )
+                );
+                // An over about to go out: what was just read is what it is keyed and judged on,
+                // under this same lock. A refusal is the key's own ([`Self::hold_rtty`]).
+                if read.1.is_some()
+                    || matches!(read.2, RttyStreamTick::Text(_) | RttyStreamTick::Diddle)
+                {
+                    let _ = eng.hold_rtty();
+                }
+                read
             };
             #[cfg(not(feature = "serial"))]
             {
@@ -18806,6 +19214,7 @@ impl RadioLoop {
                             // tx_level / drive / ALC discipline applies unchanged.
                             if !buf.is_empty() {
                                 let mut key = KeyUp::Keyed;
+                                let asked = Instant::now();
                                 if need_key {
                                     self.ensure_commanded(rig); // assert before key
                                     self.publish_tx_intent_now(); // before keying
@@ -18833,13 +19242,8 @@ impl RadioLoop {
                                     note_refused_key("RTTY not keyed", why);
                                 }
                                 if key.warns() {
-                                    let mut eng = engine_lock(engine);
-                                    eng.set_rtty_keyer_error(Some(
-                                        "AFSK keyer: the rig didn't accept PTT. Check your PTT \
-                                         method + that Nexus's audio output is routed to the rig \
-                                         (like FT8)."
-                                            .to_string(),
-                                    ));
+                                    let line = self.afsk_not_keyed_line(engine, &key, asked);
+                                    engine_lock(engine).set_rtty_keyer_error(line);
                                 }
                             }
                         }
@@ -18984,6 +19388,7 @@ impl RadioLoop {
                         if !buf.is_empty() {
                             self.ensure_commanded(rig); // read-only launch: assert before key
                             self.publish_tx_intent_now(); // before keying
+                            let asked = Instant::now();
                             let key = self.key_over(engine, rig, false, "RTTY");
                             // An over the rig would not key is not played (`key_over`).
                             if key.sends() {
@@ -18999,6 +19404,7 @@ impl RadioLoop {
                             if let KeyUp::Refused(why) = &key {
                                 note_refused_key("RTTY not keyed", why);
                             }
+                            let line = self.afsk_not_keyed_line(engine, &key, asked);
                             {
                                 let mut eng = engine_lock(engine);
                                 eng.set_rtty_sending(key.sends());
@@ -19007,12 +19413,7 @@ impl RadioLoop {
                                 if key.sends() {
                                     eng.rtty_over_keyed(&text, baud, now);
                                 }
-                                eng.set_rtty_keyer_error(key.warns().then(|| {
-                                    "AFSK keyer: the rig didn't accept PTT. Check your PTT \
-                                     method + that Nexus's audio output is routed to the rig \
-                                     (like FT8)."
-                                        .to_string()
-                                }));
+                                eng.set_rtty_keyer_error(line);
                             }
                         }
                     }
@@ -19602,40 +20003,24 @@ impl RadioLoop {
                     }
                 }
             }
-            // QSO recording (audio bridge): stream the live RX capture straight to a WAV on
-            // disk — open the sink on start, append each captured frame (the sink checkpoints
-            // the header ~1×/s so an abnormal exit still leaves a readable file), finalize on
-            // stop. No RAM buffer, so a multi-hour QSO stays bounded.
-            match (qso_rec, self.qso_sink.is_some()) {
-                (true, false) => {
+            // QSO recording (audio bridge): hand the live RX capture to the recordings' writer,
+            // which streams it to a WAV (the header brought up to date ~1×/s, so an abnormal exit
+            // still leaves a readable file) and closes the file on stop. What waits for the disk
+            // is bounded, so a multi-hour QSO is too.
+            match (qso_rec, self.qso_recording) {
+                (true, None) => {
                     if let Some(p) = qso_path {
-                        match crate::voice::WavSink::create(&p) {
-                            Ok(s) => {
-                                self.qso_sink = Some(s);
-                                self.qso_started_ms = Some(now);
-                            }
-                            // Don't spin re-trying every 20 ms: clear the engine flag (so the
-                            // REC badge stops lying) and surface why via the audio-error chip.
-                            Err(e) => {
-                                let mut eng = engine_lock(engine);
-                                eng.stop_qso_recording();
-                                eng.set_audio_error(Some((
-                                    AudioErrorKind::Recording,
-                                    format!("Could not start QSO recording: {e}"),
-                                )));
-                            }
-                        }
+                        self.qso_recording = Some(self.recordings.start(p));
+                        self.qso_started_ms = Some(now);
                     }
                 }
-                (true, true) => {
-                    if let Some(s) = self.qso_sink.as_mut() {
-                        // Always the shared RX tap: the QSO recording is the
-                        // CONTACT, never the operator's mic (which may be live
-                        // for a simultaneous voice-message recording).
-                        let _ = s.write(&captured);
-                    }
+                (true, Some(id)) => {
+                    // Always the shared RX tap: the QSO recording is the
+                    // CONTACT, never the operator's mic (which may be live
+                    // for a simultaneous voice-message recording).
+                    self.recordings.audio(id, &captured);
                     // Safety auto-stop for a forgotten recording (mirrors the tune-carrier
-                    // cap): the (false,true) arm next pass finalizes the file.
+                    // cap): the (false, Some) arm next pass finalizes the file.
                     if let Some(start) = self.qso_started_ms {
                         if now - start > MAX_QSO_REC_MS {
                             {
@@ -19645,13 +20030,28 @@ impl RadioLoop {
                         }
                     }
                 }
-                (false, true) => {
-                    if let Some(s) = self.qso_sink.take() {
-                        let _ = s.finish();
-                    }
+                (false, Some(id)) => {
+                    self.recordings.end(id);
+                    self.qso_recording = None;
                     self.qso_started_ms = None;
                 }
-                (false, false) => {}
+                (false, None) => {}
+            }
+            // What the writer has to say: a recording that could not start, or that the disk
+            // ended (the REC badge comes down with it), or a period not saved.
+            if self.recording_news.is_none() {
+                self.recording_news = self.recordings.news();
+            }
+            if let Some(news) = &self.recording_news {
+                let mut eng = engine_lock(engine);
+                if news.ended.is_some() && news.ended == self.qso_recording {
+                    eng.stop_qso_recording();
+                }
+                // ⛔ Never over the line that says the radio may still be on the air.
+                if eng.audio_error_kind() != Some(AudioErrorKind::UnkeyUnconfirmed) {
+                    eng.set_audio_error(Some((AudioErrorKind::Recording, news.words.clone())));
+                    self.recording_news = None;
+                }
             }
         }
 
@@ -20931,6 +21331,9 @@ impl RadioLoop {
                 };
                 if now - self.last_ptt_poll >= interval {
                     self.last_ptt_poll = now;
+                    // What stands in for the radio while Test CAT has its port answers nothing: that
+                    // is not this radio's answer.
+                    self.ptt_unasked &= self.cat_hold_active;
                     let remote_read = self.remote_read(engine);
                     let ptt_read = rig.read_ptt();
                     if ptt_read == Some(false) {
@@ -20989,15 +21392,19 @@ impl RadioLoop {
                             // Maestro or N1MM on SmartSDR CAT's own ports are a second client
                             // Nexus's broker arbiter cannot see), but every CAT rig whose `t`
                             // answers can produce it. 2026-08-17 Flex audit, wave-2 #18.
-                            if on && eng.tx_enabled() {
+                            //
+                            // Not while the split is unknown: Nexus keys nothing then, and the
+                            // line that says why stays.
+                            if on && eng.tx_enabled() && !eng.split_unknown() {
                                 let ok = self.cat_ok;
                                 eng.set_cat_status(
                                     ok,
-                                    "the radio is keyed by something else (its mic, or another \
-                                     program) — Nexus transmit is still armed and will key on \
-                                     top of it"
-                                        .to_string(),
+                                    format!(
+                                        "{KEYED_ELSEWHERE} — Nexus transmit is still armed and \
+                                         will key on top of it"
+                                    ),
                                 );
+                                self.key_on_top_gen = Some(eng.cat_probe_gen());
                             }
                         }
                         self.sat_inferred_keyed = eng.sat_inferred_keyed();
@@ -21989,12 +22396,9 @@ impl RadioLoop {
             let top_up_ms = (TUNE_LEAD_MS - self.tune_queued_ms).max(0.0);
             self.tune_queued_ms += top_up_ms;
             let n = (tempo_fast::SAMPLE_RATE * (top_up_ms / 1000.0)) as usize;
-            let chunk = tune_carrier(
-                TUNE_FREQ_HZ,
-                n,
-                tempo_fast::SAMPLE_RATE,
-                &mut self.tune_phase,
-            );
+            // Read before the call below, which borrows the loop's own phase.
+            let tone_hz = engine_lock(engine).tune_tone_hz();
+            let chunk = tune_carrier(tone_hz, n, tempo_fast::SAMPLE_RATE, &mut self.tune_phase);
             backend.play(&chunk);
             self.rx.clear(); // don't decode our own carrier
             return Ok(());
@@ -23857,8 +24261,9 @@ impl RadioLoop {
     ) -> Result<(), String> {
         // Save the received period as a WAV when asked (WSJT-X's Save menu:
         // "all" = every RX period, "decodes" = only periods that produced
-        // one). Best-effort — a full disk must never stall the radio loop.
-        if let Some(frame) = &rx_frame {
+        // one). Best-effort, on the recordings' own thread: this runs under the Engine lock,
+        // just after our own over has keyed, and Stop needs that lock.
+        if let Some(frame) = rx_frame {
             let mode = eng.settings().save_wav.clone();
             let want = match mode.as_str() {
                 "all" => true,
@@ -23891,12 +24296,7 @@ impl RadioLoop {
                         .collect();
                     let name = format!("{y:04}{mo:02}{d:02}_{h:02}{m:02}{sec:02}_{band}.wav");
                     let path = std::path::Path::new(&dir).join(name);
-                    if let Err(e) = crate::voice::write_wav_12k(&path, frame) {
-                        eng.set_audio_error(Some((
-                            AudioErrorKind::Recording,
-                            format!("period WAV save failed: {e}"),
-                        )));
-                    }
+                    self.recordings.period(path, frame);
                 }
             }
         }
@@ -27565,6 +27965,7 @@ mod tests {
     mod jtty_status;
     mod jtty_transmit;
     mod late_key;
+    mod left_in_split;
     mod meter_deadline;
     mod msk144_live;
     mod omnirig_coverage;
@@ -27577,6 +27978,8 @@ mod tests {
     mod readback_coverage;
     mod receive_source;
     mod receiver_follow;
+    #[cfg(unix)]
+    mod recording_disk;
     mod refused_key;
     mod refused_split;
     mod remote_radio;
@@ -29783,6 +30186,18 @@ mod tests {
             .expect("the quit's end")
             + quit;
         assert!(close < done, "Close goes out before the app may exit");
+    }
+
+    /// ...and lets go of the recordings' writer there, after the unkey: the quit's wait for the
+    /// recording's file starts once it is told the loop has stopped, and must find it ended.
+    #[test]
+    fn run_radio_ends_the_recording_before_the_app_may_exit() {
+        let src = include_str!("service.rs");
+        let rest = &src[src.find("\npub fn run_radio(").expect("run_radio") + 1..];
+        let body = &rest[..rest.find("\n}\n").expect("the end of run_radio")];
+        let at = |what: &str| body.find(what).unwrap_or_else(|| panic!("`{what}`"));
+        let ended = at("state.recordings = Default::default();");
+        assert!(at("state.stop_for_shutdown(") < ended && ended < at("SHUTDOWN_DONE.store(true"));
     }
 
     /// `run_radio` (a thread that opens real devices, so it is source-scanned) gives the sink its
@@ -57604,7 +58019,12 @@ mod tests {
         engine.lock().unwrap().start_qso_recording("");
         let mut backend = MockBackend::new();
         let mut state = loop_state();
-        quiet_step(&engine, &mut state, &mut backend, 0.0);
+        // The file is tried on the recordings' own thread: the notice is a tick or two later.
+        let t = std::time::Instant::now();
+        while engine.lock().unwrap().is_qso_recording() && t.elapsed() < Duration::from_secs(10) {
+            quiet_step(&engine, &mut state, &mut backend, 0.0);
+            std::thread::sleep(Duration::from_millis(5));
+        }
         let said = engine.lock().unwrap().snapshot().radio.audio_error;
         assert!(
             said.as_deref()

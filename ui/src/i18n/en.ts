@@ -1774,6 +1774,31 @@ export const EN = {
     one: ' {{count}} was deleted from the log.',
     other: ' {{count}} were deleted from the log.',
   },
+  // "Sign from ADIF location" on, and contacts that do not say which of the operator's calls they
+  // were made under: asked before any is signed. `{{call}}` and `{{grid}}` are the station's own,
+  // from Settings; `{{tool}}` is the clean-up tools' own words for Bulk edit. `grid` is appended to
+  // `body` and keeps its leading space, as does `operators`, where some of them name an operator who is
+  // not `{{call}}`; `{{rest}}` is `leave`, the button; `left` is the note after an upload that left
+  // some out.
+  'logbook.lotw.noCall.title': {
+    one: '{{count}} contact records no station call. Upload it as {{call}}?',
+    other: '{{count}} contacts record no station call. Upload them as {{call}}?',
+  },
+  'logbook.lotw.noCall.body':
+    'LoTW matches a contact only under the call it was made with, and Nexus cannot tell which of your calls was used here. Sign them only if it was {{call}}. “{{rest}}” leaves these out: they stay in your log unchanged, marked as not uploaded. To record a call for good, use {{tool}}.',
+  'logbook.lotw.noCall.operators': {
+    one: ' {{count}} of them names an operator other than {{call}}, and would be signed as {{call}} too.',
+    other: ' {{count}} of them name an operator other than {{call}}, and would be signed as {{call}} too.',
+  },
+  'logbook.lotw.noCall.grid':
+    ' A contact with no grid of its own is signed with your grid now, {{grid}}.',
+  'logbook.lotw.noCall.send': { one: 'Sign it as {{call}}', other: 'Sign all as {{call}}' },
+  'logbook.lotw.noCall.leave': 'Upload the rest',
+  'logbook.lotw.noCall.cancel': 'Cancel',
+  'logbook.lotw.noCall.left': {
+    one: '{{count}} contact was left out: it records no station call. It stays marked as not uploaded to LoTW.',
+    other: '{{count}} contacts were left out: they record no station call. They stay marked as not uploaded to LoTW.',
+  },
   // Contacts held back from a LoTW upload because TQSL does not know their mode yet (a JTTY
   // contact, written `MODE=MFSK SUBMODE=JTTY`): the station's own sentence, for the screen. JTTY,
   // TQSL and LoTW are names.
@@ -4120,6 +4145,15 @@ export const EN = {
   'map.wx.more': '+{{n}} more',
   'map.wx.more.aria': 'Show {{n}} more space-weather chips',
   'map.wx.more.title': 'More space weather',
+  // Closing a card. {{card}} is one of the map.wx.card.* names; {{cards}} a list of them; {{n}} how many are closed.
+  'map.wx.card.flare': 'Solar flare',
+  'map.wx.card.pca': 'Proton event',
+  'map.wx.card.aurora': 'Aurora',
+  'map.wx.card.watch': 'Storm watch',
+  'map.wx.close.aria': 'Close: {{card}}',
+  'map.wx.close.title': 'Close this card until there is something new',
+  'map.wx.closed.aria': 'Closed space-weather cards: {{n}} ({{cards}}). Show them again',
+  'map.wx.closed.title': 'Closed: {{cards}}. Click to show again.',
 
   // The flare chip and its tail. Each phase is its OWN statement appended to the chip — see
   // the `logbook.import.dupes` note — because where "recovering" belongs in the sentence is
@@ -8366,6 +8400,8 @@ export const EN = {
   'recall.full.open': 'Open {{call}}\'s whole card',
   'recall.full.aria': '{{call}}: the whole card',
   'recall.full.close': 'Close the whole card',
+  'recall.idle.picked': 'Nobody picked. Click a station or a decode to see who it is.',
+  'recall.idle.typed': 'Nobody here yet. Type a call in the log entry to see who it is.',
   // #483: the caller card's grid square, a button that opens it on OpenStreetMap in the browser.
   'recall.grid.map.title': 'Open {{grid}} on OpenStreetMap (browser)',
   'recall.grid.map.error': 'Could not open {{grid}} on OpenStreetMap',
@@ -9261,6 +9297,9 @@ export const EN = {
     "Tone changed to {{tone}} Hz: if the satellite doesn't open, check the uplink VFO's tone on the radio.",
   'settings.rigControl.satSplitToneOff':
     "Tone turned off: if the satellite doesn't open, check the uplink VFO's tone on the radio.",
+  // Sent exactly so by the backend (the same file, SPLIT_OFF_UNCONFIRMED).
+  'settings.rigControl.splitOffUnconfirmed':
+    'The radio did not confirm split OFF, so transmit is held until it does: change frequency, or turn SPLIT on and off, to send it again.',
   'settings.rigControl.serialHandshake.rtsKeys':
     "RTS keys your transmitter on this port, so Serial handshake can't be Hardware — set it to Auto or None.",
   // The launch Nexus refuses when this Hamlib cannot confirm the RTS/DTR holds: the backend sends
@@ -10624,6 +10663,9 @@ export const EN = {
   'settings.rtty.afskSideband.lsb': 'LSB (standard)',
   'settings.rtty.afskSideband.hint':
     'The sideband the rig runs AFSK on. LSB is the RTTY convention. On USB, Nexus puts the rig in its upper data mode (DATA-U / USB-D / DIGU) and swaps the tones itself, so mark stays high on the air and the decoder still copies — leave Reverse off.',
+  'settings.rtty.afskSideband.radio': "The radio's RTTY mode (Flex, Beta)",
+  'settings.rtty.afskSideband.radioHint':
+    "Nexus puts the Flex in its own RTTY mode and still sends the tones itself. It sets the radio's RTTY mark to your low tone and the shift to yours, so the dial reads the mark, and it does not key until the radio reports both. The radio's transmit filter must pass your tones: set its low and high cut around them. If the radio refuses the mode, Nexus uses LSB (DIGL) and says so. Not yet checked on a real Flex: try it into a dummy load first.",
   'settings.rtty.fskPort.label': 'FSK serial port',
   'settings.rtty.fskPort.placeholder': 'blank = use the CAT port',
   'settings.rtty.fskPort.hint':
@@ -14846,6 +14888,12 @@ export const EN = {
     'Your Icom can show its own wide scope here: turn on <link>Native Icom CI-V in Settings ▸ Radio ▸ Rig & CAT ▸ Advanced</link>.',
   'cw.scope.nativeHint.baud':
     "Your Icom's own wide scope needs 115,200 baud: set it in <link>Settings ▸ Radio ▸ Rig & CAT</link>, and the radio's CI-V USB Baud Rate to match.",
+  'cw.scope.nativeHint.civOff.plain':
+    'Your Icom can show its own wide scope here: turn on Native Icom CI-V in Settings ▸ Radio ▸ Rig & CAT ▸ Advanced.',
+  'cw.scope.nativeHint.baud.plain':
+    "Your Icom's own wide scope needs 115,200 baud: set it in Settings ▸ Radio ▸ Rig & CAT, and the radio's CI-V USB Baud Rate to match.",
+  // The same link in the one-row scope head, where the sentence has no room: it is the link's tooltip.
+  'cw.scope.nativeHint.short': "Use the Icom's own scope…",
 
   // ── CW ▸ the rig-control strip (scope controls, DSP toggles, RX DSP levels) ──────────
   // ⚠️ `Rig\u00a0scope` and `Flex\u00a0pan` carry a NON-BREAKING SPACE, written as an
@@ -15519,6 +15567,14 @@ export const EN = {
   'shell.lane.audio.ptt.brief': 'PTT NOT ACCEPTED: check PTT method & port (Settings ▸ Radio ▸ Rig & CAT)',
   'shell.lane.audio.pttUnconfirmed': 'PTT NOT CONFIRMED',
   'shell.lane.audio.unkeyUnconfirmed': 'PTT OFF NOT CONFIRMED',
+  // Transmit held for a split off that waits for the radio to stop transmitting. The line is the way
+  // out, short enough to stand whole in Phone's TX strip at 1366x768, SPLIT on and off first (RTTY's
+  // and JS8's strips hold little more there); the rest says only while the radio is not transmitting.
+  // What waits is in `.detail`, on hover: the
+  // exact sentence the station sends (crates/tempo-audio/src/service.rs, SPLIT_OFF_WAITS).
+  'shell.lane.audio.splitOffHeld': 'SPLIT on/off if radio idle',
+  'shell.lane.audio.splitOffHeld.detail':
+    'Waiting for the radio to take split OFF. The radio reports it is transmitting (from its own microphone or key, or another program), and Nexus will not transmit until the radio says it has stopped and has taken split OFF. If the radio is not transmitting, turn SPLIT on and off in Nexus.',
   'shell.lane.audio.flexAudio': 'NO FLEX AUDIO',
   'shell.lane.audio.flexAddress': 'NO FLEX RADIO IP',
   'shell.lane.audio.monitor': 'HEADPHONE MONITOR OFF',
@@ -15591,6 +15647,11 @@ export const EN = {
   // simplex, so the advice is to give OmniRig a moment, never to turn SPLIT off.
   'shell.lane.slotKeyRefused.splitUnread':
     'Nexus did not key the radio at {{time}} UTC: Split operation is Fake It, which transmits from one VFO, and OmniRig has not read the radio\'s split yet. Nothing was sent and TX was turned off. Give OmniRig a moment to read it, then turn TX on again.',
+  // Both alarms of an unkey the radio did not take ('shell.lane.audio.unkeyUnconfirmed' and the next one), where the TX
+  // strip's alarm cell is too narrow for the headline, which cut short read "PTT OFF…". ⚠️ ABOUT TEN LETTERS ON TWO
+  // LINES OF ABOUT SEVEN, AND NEVER WORDS THAT CUT SHORT WOULD SAY TX IS OFF: the cell holds 59 px on RTTY and JS8 at
+  // 1366×768. No accent on a capital: the line is as high as the letters and cuts it off.
+  'shell.lane.unkey.short': 'TX MAY BE ON',
   // The radio did not accept the unkey that ended a slot over: the station halted TX the same way,
   // keeps sending the unkey until the radio takes it, and the lane keeps this until TX is turned on
   // again. `{{why}}` is the radio's own answer, as data.
@@ -16585,6 +16646,12 @@ export const EN = {
   // The ⚙ toggle in the scope's header row, and the slow-scope look in the strip (`PhoneScope.tsx`).
   'scope.gear.aria': 'Display settings',
   'scope.gear.title': 'Display settings — resolution, smoothing, the detector, and how a slow scope scrolls',
+  // The ⚙ of a one-row scope head, where more stands behind it: what it holds, and, in its name, which of those
+  // controls are not at their usual setting ({{list}}: the two marks below, 'Scrolls up', G, Z).
+  'scope.gear.changed': 'Display settings (changed: {{list}})',
+  'scope.gear.oneRow.title': 'Display settings — G and Z, 3-D view, pause, scroll direction, resolution, smoothing, the detector, and how a slow scope scrolls',
+  'scope.gear.mark.paused': 'paused',
+  'scope.gear.mark.dss': '3-D view',
   'scope.rows.smooth.label': 'Smooth scroll',
   'scope.rows.sweep.label': 'Row per sweep',
   'scope.rows.smooth.title':

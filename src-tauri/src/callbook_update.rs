@@ -296,7 +296,7 @@ pub(crate) fn kept(
         fetched_at,
     }
     .is_fresh(crate::now_unix(), max_age)
-    .then(|| crate::callbook_answer(&dto))
+    .then(|| crate::callbook_answer(&crate::placed_by_its_call(call, dto)))
 }
 
 /// The day's network lookups as the cap reads them: the cache file's tally, or the session's.
@@ -327,6 +327,7 @@ where
     match live().await {
         Ok(dto) => {
             cache.put(call, &dto, now);
+            let dto = crate::placed_by_its_call(call, dto);
             Looked::Found(Box::new(crate::callbook_answer(&dto)))
         }
         Err(e) if crate::is_callbook_not_found(&e, call) => Looked::Unknown,
@@ -1204,6 +1205,51 @@ mod tests {
             (run.stop, run.unknown),
             (Stop::Done, vec!["Q9QQQ".to_string()])
         );
+    }
+
+    /// The callbooks answer `W1AW/5AR` with the club's own record. Fresh from the network or from
+    /// the cache, the log is told the call's state and nothing of where the club is.
+    #[test]
+    fn an_answer_for_a_call_that_names_its_state_is_placed_there_fresh_and_kept() {
+        let club: tempo_app::dto::QrzLookupDto = serde_json::from_value(serde_json::json!({
+            "call": "W1AW", "name": "Club", "qth": "Newington", "grid": "FN31pr", "state": "CT"
+        }))
+        .expect("a callbook answer");
+        let mut cb = over_cache(Ok(club));
+        let asked = ["W1AW/5AR".to_string()];
+        let run = callbook_update::look_up(&asked, limits(), &mut cb, &mut |_| {});
+        let fresh = run.answers["W1AW/5AR"].clone();
+        let cached = kept(&cb.cache, "W1AW/5AR", 1_000).expect("kept, fresh");
+        for (from, a) in [("the network", fresh), ("the cache", cached)] {
+            assert_eq!(a.name.as_deref(), Some("Club"), "{from}");
+            assert_eq!(a.state.as_deref(), Some("AR"), "{from}");
+            assert_eq!((&a.grid, &a.qth), (&None, &None), "{from}");
+        }
+    }
+
+    /// The same for a call signed from another country: the Logbook's update and the blank grids'
+    /// offers read the answer here, fresh and kept.
+    #[test]
+    fn an_answer_for_a_call_signed_elsewhere_never_brings_the_homes_place() {
+        let home: tempo_app::dto::QrzLookupDto = serde_json::from_value(serde_json::json!({
+            "call": "K1ABC", "name": "Pat", "qth": "Newington", "grid": "FN31pr", "state": "CT",
+            "country": "United States", "dxcc": 291, "county": "Hartford", "cqZone": 5
+        }))
+        .expect("a callbook answer");
+        let mut cb = over_cache(Ok(home));
+        let asked = ["KH6/K1ABC".to_string()];
+        let run = callbook_update::look_up(&asked, limits(), &mut cb, &mut |_| {});
+        let fresh = run.answers["KH6/K1ABC"].clone();
+        let cached = kept(&cb.cache, "KH6/K1ABC", 1_000).expect("kept, fresh");
+        for (from, a) in [("the network", fresh), ("the cache", cached)] {
+            assert_eq!(a.name.as_deref(), Some("Pat"), "{from}");
+            assert_eq!(a.state.as_deref(), Some("HI"), "{from}");
+            assert_eq!(
+                (&a.grid, &a.qth, &a.county, a.cq_zone),
+                (&None, &None, &None, None),
+                "{from}"
+            );
+        }
     }
 
     /// What the services said, as the loop reads it: QRZ with no record for the call (and none

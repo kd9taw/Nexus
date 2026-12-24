@@ -480,3 +480,46 @@ fn local_decoder_choices_retire_pending_remote_hardware_work_without_rewriting_t
         assert!(!s.engine.tx_enabled());
     }
 }
+
+/// ⛔ A SAVE ASKED FOR FROM REMOTE IS REFUSED WHILE THE STATION TRANSMITS, or is armed to key: it
+/// writes under the lock Stop needs, so a disk that does not answer would hold the over on the air.
+/// Refused as busy, with nothing written and nothing changed; idle, each goes through.
+#[test]
+fn a_save_from_remote_is_refused_while_the_station_transmits() {
+    type Save = fn(&mut Engine, &Permit) -> Result<(), Reason>;
+    let saves: [(&str, Save); 2] = [
+        ("AI CW", |e, permit| {
+            let on = e.settings.ai_cw_enabled;
+            e.save_remote_ai_cw(on, !on, permit)
+        }),
+        ("the amplifier follows the band", |e, permit| {
+            let on = e.settings.amp_follow_band;
+            e.save_remote_amp_follow_band(e.settings.active_radio, on, !on, permit)
+        }),
+    ];
+    type Key = fn(&mut Engine);
+    let keyed: [(&str, Key); 3] = [
+        ("the microphone", |e| e.manual_ptt = true),
+        ("a tune", |e| e.tuning = true),
+        ("an over armed for the next period", |e| e.tx_enabled = true),
+    ];
+    for (what, save) in saves {
+        for (over, key) in keyed {
+            let mut s = Station::new(Tier::Ft8);
+            let permit = s.authority.permit(unexpired_deadline()).unwrap();
+            key(&mut s.engine);
+            let before = settings(&s.engine);
+            assert_eq!(
+                save(&mut s.engine, &permit),
+                Err(Reason::StationBusy),
+                "{what}, during {over}"
+            );
+            assert_eq!(settings(&s.engine), before, "{what}, during {over}");
+            assert!(!s.path.exists(), "{what}, during {over}: written");
+        }
+        let mut s = Station::new(Tier::Ft8);
+        let permit = s.authority.permit(unexpired_deadline()).unwrap();
+        assert_eq!(save(&mut s.engine, &permit), Ok(()), "{what}, idle");
+        assert!(s.path.exists(), "{what}, idle: not written");
+    }
+}
