@@ -444,7 +444,8 @@ fn a_press_tx_off_overtook_while_the_key_asked_does_not_key_at_tx_on() {
     };
     b.engine.lock().unwrap().set_tx_enabled_by_operator(true);
     run(&mut b, 1_500);
-    assert!(b.engine.lock().unwrap().manual_ptt(), "premise: still held");
+    let dropped = b.engine.lock().unwrap().ptt_dropped();
+    assert!(dropped, "premise: still held");
     assert_eq!(keyed(&b), 0, "the old press keyed by itself");
     let line = b.engine.lock().unwrap().snapshot().radio.audio_error;
     assert_eq!(line.as_deref(), Some(PTT_STOPPED.1));

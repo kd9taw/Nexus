@@ -656,11 +656,11 @@ fn the_second_playback_stop_waits_for_an_unkey_the_radio_still_owes() {
     assert_eq!(playback_stops(&k), before + 1, "{:?}", k.lines(0));
 }
 
-/// ⛔ A CW STOP STILL WAITING IS NOT LOST. Stop TX and Tune again before the loop looks leave it
-/// waiting past a pass that ends early: it goes on the next pass, once.
+/// ⛔ A CW STOP STILL WAITING IS NOT LOST. Stop TX during an over and Tune before the loop looks leave
+/// it waiting past a pass that ends early: it goes on the next pass, once.
 #[test]
 fn a_cw_stop_left_waiting_by_a_tune_goes_on_the_next_pass() {
-    let mut k = Keyed::new(3073, How::Tune, |_| None);
+    let mut k = Keyed::new(3073, How::Over, |_| None);
     let (sent, _) = k.stopped_by(|e| {
         e.halt_tx();
         e.set_tx_enabled(true);
@@ -768,4 +768,74 @@ fn a_waiting_cw_stop_goes_to_the_radio_being_left() {
     let left = yaesu_log.lock().unwrap()[before..].to_vec();
     assert!(at(&left, "\\stop_morse").is_some(), "{left:?}");
     assert!(!state.cat_cw_stop_due, "nothing waits for the next radio");
+}
+
+/// ⛔ A press dropped by TX Off, or a Tune stopped, with TX On before the loop looks: the unkey goes
+/// first, the CW stop behind it, once, and the old press keys nothing. A Tune pressed in the same
+/// moment keys behind both.
+#[test]
+fn tx_on_in_the_same_pass_leaves_the_unkey_ahead_of_the_cw_stop() {
+    for (how, tune) in [(How::Ptt, false), (How::Ptt, true), (How::Tune, true)] {
+        let what = format!("{how:?}, a Tune after it {tune}");
+        let mut k = Keyed::new(3073, how, |_| None);
+        let (mut sent, _) = k.stopped_by(|e| {
+            if how == How::Tune {
+                e.halt_tx();
+            }
+            e.set_tx_enabled(false);
+            e.set_tx_enabled(true);
+            e.set_tune(tune);
+        });
+        let from = k.lines(0).len();
+        for _ in 0..3 {
+            k.tick();
+        }
+        sent.extend(k.lines(from));
+        let sent = commands(&sent);
+        let (unkey, cw_stop) = (at(&sent, "T 0"), at(&sent, "\\stop_morse"));
+        assert!(unkey == Some(0) && cw_stop.is_some(), "{what}: {sent:?}");
+        let count = |line: &str| sent.iter().filter(|l| *l == line).count();
+        assert_eq!(count("\\stop_morse"), 1, "{what}: {sent:?}");
+        assert_eq!(count("T 1"), usize::from(tune), "{what}: {sent:?}");
+        assert!(!tune || cw_stop < at(&sent, "T 1"), "{what}: {sent:?}");
+    }
+}
+
+/// ⛔ THE WARNING THAT THE RADIO HAS NOT CONFIRMED THE UNKEY STANDS until it has. TX On with PTT still
+/// held does not put "not keyed, press again" over it: the radio may be on the air. That line comes
+/// once the unkey is taken.
+#[test]
+fn tx_on_does_not_hide_an_unkey_the_radio_still_owes() {
+    let takes = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let taken = Arc::clone(&takes);
+    let mut k = Keyed::new(3073, How::Ptt, move |l| {
+        (l == "T 0" && !taken.load(std::sync::atomic::Ordering::SeqCst))
+            .then(|| "RPRT -1\n".to_string())
+    });
+    let said = |k: &Keyed| k.engine.lock().unwrap().snapshot().radio.audio_error;
+    k.stopped_by(|e| e.set_tx_enabled(false));
+    for _ in 0..120 {
+        k.tick();
+    }
+    assert_eq!(
+        said(&k).as_deref(),
+        Some(PTT_UNKEY_UNCONFIRMED.1),
+        "premise"
+    );
+    k.engine.lock().unwrap().set_tx_enabled(true);
+    for _ in 0..5 {
+        k.tick();
+        assert_eq!(said(&k).as_deref(), Some(PTT_UNKEY_UNCONFIRMED.1));
+    }
+    takes.store(true, std::sync::atomic::Ordering::SeqCst);
+    for _ in 0..3 {
+        k.tick();
+    }
+    assert!(!k.rig.keyed, "premise: taken");
+    assert_eq!(said(&k).as_deref(), Some(PTT_STOPPED.1), "and now this");
+    k.engine.lock().unwrap().set_ptt(false);
+    k.tick();
+    assert_eq!(said(&k), None, "let go");
+    let keyed = k.lines(0).iter().filter(|l| *l == "T 1").count();
+    assert_eq!(keyed, 1, "only the first press: {:?}", k.lines(0));
 }

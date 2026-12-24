@@ -9660,7 +9660,9 @@ impl RadioLoop {
         if !self.cat_key_waits && !repeater_first {
             self.key_waiting_since = None;
             if std::mem::take(&mut self.key_wait_said) {
-                self.report_ptt_as(engine, None);
+                // A press a stop dropped while it waited is still held: that line stays.
+                let stopped = self.ptt_overtaken_said.then_some(PTT_STOPPED);
+                self.report_ptt_as(engine, stopped);
             }
             return;
         }
@@ -9816,7 +9818,8 @@ impl RadioLoop {
     ///   as ever, and the new press keys on the next pass.
     ///
     /// `again`: TX Off dropped a press the operator still holds ([`Self::ptt_overtaken`] or not).
-    /// The engine has it let go of already; the same line says so once its unkey has gone out.
+    /// The engine has it let go of already; the same line says so once its unkey has gone out, and
+    /// never over the warning that the radio has not taken it.
     fn ptt_waits_for_a_new_press(
         &mut self,
         engine: &Arc<Mutex<Engine>>,
@@ -9826,10 +9829,19 @@ impl RadioLoop {
         again: bool,
     ) -> bool {
         let same = self.ptt_overtaken == Some(press);
-        let say = ((same && held) || (again && !self.manual_ptt_applied)) && !rig.overtaken();
+        let unkeyed = !self.manual_ptt_applied && self.unkey_owed_since.is_none();
+        let say = ((same && held) || (again && unkeyed)) && !rig.overtaken();
         if say != self.ptt_overtaken_said {
             self.ptt_overtaken_said = say;
-            self.report_ptt_as(engine, say.then_some(PTT_STOPPED));
+            if say {
+                self.report_ptt_as(engine, Some(PTT_STOPPED));
+            } else if self.err_owner == ErrOwner::Ptt
+                && engine_lock(engine).audio_error_is(PTT_STOPPED.1)
+            {
+                // Back to the line of a key that waits for the radio, a new press's among them.
+                let waits = self.key_wait_said.then(|| self.key_wait_line());
+                self.report_ptt_as(engine, waits);
+            }
         }
         if same {
             return !self.manual_ptt_applied;
@@ -9848,19 +9860,23 @@ impl RadioLoop {
     /// The PTT line for a key [`Self::settle_smeter_reader`] holds back, once.
     fn say_key_waits(&mut self, engine: &Arc<Mutex<Engine>>) {
         if !std::mem::replace(&mut self.key_wait_said, true) {
-            let (why, line) = if self.repeater_first() {
-                (
-                    "the radio has not taken the repeater's shift and tone",
-                    REPEATER_NOT_TAKEN,
-                )
+            let why = if self.repeater_first() {
+                "the radio has not taken the repeater's shift and tone"
             } else {
-                (
-                    "the radio has not answered the last thing it was asked",
-                    PTT_UNCONFIRMED_DROPPED,
-                )
+                "the radio has not answered the last thing it was asked"
             };
             tempo_core::applog::info("tx", &format!("not keyed: {why}"));
+            let line = self.key_wait_line();
             self.report_ptt_as(engine, Some(line));
+        }
+    }
+
+    /// …and that line, for what it waits for now.
+    fn key_wait_line(&self) -> (AudioErrorKind, &'static str) {
+        if self.repeater_first() {
+            REPEATER_NOT_TAKEN
+        } else {
+            PTT_UNCONFIRMED_DROPPED
         }
     }
 
@@ -14007,6 +14023,9 @@ impl RadioLoop {
                 self.switch_unhanded = !self.handoff_deferred
                     && self.handed_over.is_some_and(|h| h != remote_want_radio);
                 let can_retune = can_retune && !self.switch_unhanded;
+                // ⛔ …nor ahead of an unkey: PTT let go of or dropped, with TX On in the same pass
+                // asking for the mode again. The unkey goes out further down; the retune on the next.
+                let can_retune = can_retune && (!self.manual_ptt_applied || eng.manual_ptt());
                 // FM repeater config (shift, band-offset magnitude, CTCSS) — applied below
                 // only when the mode policy resolves to FM. Computed first (owned) so the
                 // mutable take_* calls that follow don't fight the settings borrow. APRS forces
@@ -21023,7 +21042,11 @@ impl RadioLoop {
                                 not_on_dax.as_deref().unwrap_or(why),
                             );
                             let mut eng = engine_lock(engine);
-                            if not_on_dax.is_some() {
+                            if eng.pressed_again(KeyAsked::RemoteMic) {
+                                // Dropped by a stop already, which armed an abort: with nothing
+                                // keyed there is nothing to cut, and the new press is not its to end.
+                                let _ = eng.take_mic_abort();
+                            } else if not_on_dax.is_some() {
                                 eng.end_remote_mic_off_route();
                             } else {
                                 eng.drop_mic_latch();
@@ -21142,7 +21165,9 @@ impl RadioLoop {
                             // arms goes with it, since nothing was queued for it to flush.
                             note_refused_key("TCI program's over not keyed", why);
                             let mut eng = engine_lock(engine);
-                            eng.drop_tci_over();
+                            if !eng.pressed_again(KeyAsked::Program) {
+                                eng.drop_tci_over();
+                            }
                             let _ = eng.take_tci_abort();
                         } else {
                             self.program_over_keyed = true;
@@ -21310,7 +21335,9 @@ impl RadioLoop {
                             // The rig did not key, so none of the microphone may be played.
                             note_refused_key("computer microphone over not keyed", why);
                             let mut eng = engine_lock(engine);
-                            eng.pc_mic_key_refused();
+                            if !eng.pressed_again(KeyAsked::PcMic) {
+                                eng.pc_mic_key_refused();
+                            }
                             let _ = eng.take_pc_mic_abort();
                         } else {
                             self.pc_mic_keyed = true;

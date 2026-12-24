@@ -148,7 +148,11 @@ impl Station {
             return;
         }
         let mut e = engine.lock().unwrap();
-        match self.road {
+        Self::press_on(self.road, &mut e);
+    }
+
+    fn press_on(road: Road, e: &mut Engine) {
+        match road {
             Road::Ptt | Road::PcMic => e.set_ptt(true),
             Road::Broker => assert!(e.broker_ptt(true)),
             Road::Tune => e.set_tune(true),
@@ -175,6 +179,12 @@ impl Station {
             Road::TciOver => assert_eq!(e.tci_key(1, KeyKind::Tci, true), Ok(())),
             Road::Jtty => unreachable!(),
         }
+    }
+
+    /// The operator's TX On or TX Off.
+    fn tx(&self, on: bool) {
+        let mut e = self.b.engine.lock().unwrap();
+        e.set_tx_enabled_by_operator(on);
     }
 
     /// The operator's hand, which the loop's tick never holds up.
@@ -471,6 +481,148 @@ fn a_press_let_go_of_while_the_key_asks_is_gone() {
         }
         Ok(())
     });
+}
+
+/// The roads with a press that is held.
+const HELD: [Road; 5] = [
+    Road::Ptt,
+    Road::Broker,
+    Road::RemoteMic,
+    Road::TciOver,
+    Road::PcMic,
+];
+
+/// ⛔ TX Off drops a press that waits for a radio that does not answer: with TX back on, at once or a
+/// while later, the radio's answer keys nothing, though the press is still held. A new press keys.
+#[test]
+fn a_waiting_press_tx_off_dropped_never_keys_when_the_radio_answers() {
+    on_every_road(|road| {
+        if !HELD.contains(&road) {
+            return Ok(());
+        }
+        for off_ms in [0, 200] {
+            let mut s = Station::without_a_reader(road);
+            s.until_silent(60_000);
+            let pressed = Instant::now();
+            s.press();
+            s.run(1_000);
+            s.tx(false);
+            if off_ms > 0 {
+                s.run(off_ms);
+            }
+            s.tx(true);
+            s.run(300);
+            *s.b.daemon.deaf_until.lock().unwrap() = Some(Instant::now());
+            s.run(2_500);
+            if s.keyed_after(pressed).is_some() {
+                return Err(format!("off {off_ms} ms: the old press keyed by itself"));
+            }
+            Station::let_go(road, &s.b.engine);
+            s.run(100);
+            s.press();
+            s.run(1_500);
+            if s.keyed_after(pressed).is_none() {
+                return Err(format!("off {off_ms} ms: a new press never keyed"));
+            }
+        }
+        Ok(())
+    });
+}
+
+/// ⛔ TX Off, TX On and a new press while the older one's key still asks the radio: the older never
+/// keys, and the new one is not dropped in its place. It keys, and nobody is told it failed.
+#[test]
+fn a_new_press_made_while_the_older_ones_key_asks_keys() {
+    on_every_road(|road| {
+        if !HELD.contains(&road) && road != Road::Tune {
+            return Ok(());
+        }
+        let mut s = Station::without_a_reader(road);
+        s.b.state.last_rig_poll = f64::MAX; // the loop's own reads stand down
+        s.b.state.last_freq_poll = f64::MAX;
+        s.b.state.last_smeter_poll = f64::MAX;
+        s.b.state.last_ptt_poll = f64::MAX;
+        s.b.state.rig_asserted = false; // the mode goes out with the key
+        *s.b.daemon.deaf_on.lock().unwrap() = Some("M ");
+        s.b.daemon.deaf_ms.store(900, SeqCst);
+        s.press();
+        let (engine, daemon) = (Arc::clone(&s.b.engine), Arc::clone(&s.b.daemon));
+        let hand = std::thread::spawn(move || {
+            let until = Instant::now() + Duration::from_secs(5);
+            while daemon.deaf_until.lock().unwrap().is_none() {
+                if Instant::now() > until {
+                    return Err("premise: no mode goes out with the key".to_string());
+                }
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            daemon.took_ms.store(400, SeqCst); // the answer to the key's question
+            std::thread::sleep(Duration::from_millis(1_050));
+            if road == Road::Tune {
+                engine.lock().unwrap().halt_tx();
+            }
+            engine.lock().unwrap().set_tx_enabled_by_operator(false);
+            engine.lock().unwrap().set_tx_enabled_by_operator(true);
+            Station::let_go(road, &engine);
+            Station::press_on(road, &mut engine.lock().unwrap());
+            let again = Instant::now();
+            std::thread::sleep(Duration::from_millis(400));
+            daemon.took_ms.store(2, SeqCst);
+            Ok(again)
+        });
+        while !hand.is_finished() {
+            s.step();
+        }
+        let again = hand.join().unwrap()?;
+        let until = Instant::now() + Duration::from_secs(4);
+        while s.keyed_after(again).is_none() && Instant::now() < until {
+            s.step();
+        }
+        if s.keyed_after(again).is_none() || !s.told().is_empty() {
+            return Err(format!(
+                "keyed {:?}, told {:?}",
+                s.keyed_after(again).map(|at| at - again),
+                s.told()
+            ));
+        }
+        Ok(())
+    });
+}
+
+/// What the screen says of a press TX Off dropped while it waited for the radio: to let go and press
+/// again, for as long as it is held, the radio's answer included. A new press into the same silence
+/// is said to wait, and keys once the radio answers.
+#[test]
+fn a_dropped_press_that_waited_is_said_until_it_is_let_go() {
+    let line = |s: &Station| s.b.engine.lock().unwrap().snapshot().radio.audio_error;
+    for new_press in [false, true] {
+        let mut s = Station::without_a_reader(Road::Ptt);
+        s.until_silent(60_000);
+        let pressed = Instant::now();
+        s.press();
+        s.run(1_000);
+        let waits = Some(PTT_UNCONFIRMED_DROPPED.1.to_string());
+        assert_eq!(line(&s), waits, "premise: it waits, and is said to");
+        s.tx(false);
+        s.run(100);
+        s.tx(true);
+        s.run(100);
+        let stopped = Some(PTT_STOPPED.1.to_string());
+        assert_eq!(line(&s), stopped, "press again");
+        if new_press {
+            Station::let_go(s.road, &s.b.engine);
+            s.press();
+            s.run(300);
+            assert_eq!(line(&s), waits, "the new press waits");
+        }
+        *s.b.daemon.deaf_until.lock().unwrap() = Some(Instant::now());
+        s.run(2_000);
+        assert_eq!(s.keyed_after(pressed).is_some(), new_press);
+        let after = if new_press { None } else { stopped };
+        assert_eq!(line(&s), after, "after the answer, new press {new_press}");
+        Station::let_go(s.road, &s.b.engine);
+        s.run(300);
+        assert_eq!(line(&s), None, "let go");
+    }
 }
 
 /// The control: a radio that is not the operator's still ends the six, at once.

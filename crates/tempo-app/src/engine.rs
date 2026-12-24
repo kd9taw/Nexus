@@ -16140,6 +16140,19 @@ impl Engine {
         asked && self.tx_enabled
     }
 
+    /// Whether the microphone over the radio loop took to key as `key` is gone and a new press is
+    /// armed in its place, made while the loop waited for the radio. What came of the old key is not
+    /// the new press's. `false` for a key that is no microphone over.
+    pub fn pressed_again(&self, key: KeyAsked) -> bool {
+        let over = match key {
+            KeyAsked::RemoteMic => &self.mic,
+            KeyAsked::PcMic => &self.pc_mic.over,
+            KeyAsked::Program => &self.tci.over,
+            _ => return false,
+        };
+        over.active() && !over.keyed()
+    }
+
     /// Whether a CW abort ([`Self::stop_cw`]) waits for the radio loop to take it: a word the loop
     /// was about to key after its split writes keys nothing.
     pub fn cw_abort_pending(&self) -> bool {
@@ -35186,6 +35199,11 @@ contact yourself."
     /// a writer that clears only its own line can tell it is still the one shown.
     pub fn audio_error_kind(&self) -> Option<crate::dto::AudioErrorKind> {
         self.audio_error.as_ref().map(|(kind, _)| *kind)
+    }
+
+    /// …and whether it is still this very line.
+    pub fn audio_error_is(&self, line: &str) -> bool {
+        self.audio_error.as_ref().is_some_and(|(_, up)| up == line)
     }
 
     /// FreeDV's state for the screens ([`crate::freedv`]), for its listeners to write.
