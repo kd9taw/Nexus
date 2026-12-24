@@ -10281,6 +10281,9 @@ impl Engine {
         }
         self.settings.ensure_radio_profiles();
         if self.settings.active_radio != live_active {
+            // ⛔ As [`Self::set_active_radio`] halts: what was asked for, or is on the air, on the
+            // radio before is never keyed on the one the restored settings put in use.
+            self.halt_tx_for_context_change("radio changed by restored settings");
             self.note_radio_change();
         }
         // Two live rigctld daemons need distinct ports — de-conflict on EVERY save, not just at load,
@@ -35020,6 +35023,13 @@ contact yourself."
     /// a writer that clears only its own line can tell it is still the one shown.
     pub fn audio_error_kind(&self) -> Option<crate::dto::AudioErrorKind> {
         self.audio_error.as_ref().map(|(kind, _)| *kind)
+    }
+
+    /// Whether the audio-error line up now is this one.
+    pub fn audio_error_is(&self, kind: crate::dto::AudioErrorKind, words: &str) -> bool {
+        self.audio_error
+            .as_ref()
+            .is_some_and(|(k, w)| *k == kind && w == words)
     }
 
     /// FreeDV's state for the screens ([`crate::freedv`]), for its listeners to write.

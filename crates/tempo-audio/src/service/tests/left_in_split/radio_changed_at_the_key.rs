@@ -23,6 +23,7 @@ enum Road {
     Aprs,
     Sstv,
     Ft,
+    Js8,
     VoiceMemory,
     Atu,
     RemoteMic,
@@ -31,7 +32,7 @@ enum Road {
 }
 use Road::*;
 
-const ROADS: [Road; 19] = [
+const ROADS: [Road; 20] = [
     Ptt,
     Broker,
     Tune,
@@ -46,6 +47,7 @@ const ROADS: [Road; 19] = [
     Aprs,
     Sstv,
     Ft,
+    Js8,
     VoiceMemory,
     Atu,
     RemoteMic,
@@ -76,6 +78,7 @@ impl Bench {
             PskText | PskLatch => ("keyboard", 14.0705, 7.0705, "USB"),
             Jtty => ("jtty", 14.090, 7.090, "USB"),
             Ft => ("digital", 14.074, 7.074, "USB"),
+            Js8 => ("digital", 14.078, 7.078, "USB"),
             Aprs => ("aprs", 144.390, 144.390, "FM"),
             _ => ("phone", 14.250, 7.200, "USB"),
         };
@@ -107,6 +110,9 @@ impl Bench {
                 e.apply_settings(set);
                 e.set_cw_keyer(if road == CwRadio { "cat" } else { "soundcard" }, 600.0);
                 e.set_operating_mode(section, false);
+                if road == Js8 {
+                    e.js8_enter();
+                }
                 e.set_frequency(dial, band(dial), sideband);
             }
             let usb = tempo_net::tci::wire::Word::new("usb").expect("a mode word");
@@ -115,7 +121,7 @@ impl Bench {
             let now = Instant::now();
             let permit = presence.permit(now + Duration::from_secs(120)).unwrap();
             assert!(e.hold_remote_presence(permit, now));
-            e.set_tx_enabled(road != Ft);
+            e.set_tx_enabled(![Ft, Js8].contains(&road));
         }
         let mut bench = Bench {
             s,
@@ -124,8 +130,20 @@ impl Bench {
             _presence: presence,
             frames: 0,
         };
+        if road == Js8 {
+            // JS8's queue goes by the real clock, the slots by the later of the two.
+            bench.s.now = ((now_unix_ms() + 300_000.0) / 30_000.0).ceil() * 30_000.0;
+        }
         bench.run(3_000.0);
+        bench.audio_comes();
         bench
+    }
+
+    /// The sound card delivers: until it does, its own line is the one on screen.
+    fn audio_comes(&mut self) {
+        self.s.backend.queue_capture(vec![0.01; 960]);
+        self.tick();
+        self.tick();
     }
 
     fn press(road: Road, engine: &Arc<Mutex<Engine>>) {
@@ -160,6 +178,7 @@ impl Bench {
                 .sstv_send(vec![0.05; 12_000], "Scottie 1".into())
                 .expect("it is taken"),
             Ft => e.broadcast("CQ KD9TAW EN52"),
+            Js8 => e.js8_send(None, "HELLO TEST".into()).expect("it is taken"),
             VoiceMemory => assert!(e.request_voice_mem(1)),
             Atu => {
                 e.observe_rig_tuner(Some(true), true);
@@ -206,9 +225,13 @@ impl Bench {
         radio.lock().unwrap().keyed_by.clone()
     }
 
-    /// Until `radio` is keyed: an FT over in a period or two, anything else within three seconds.
+    /// Until `radio` is keyed: an FT or JS8 over in a period or two, anything else within three seconds.
     fn keys_within(&mut self, radio: &Mutex<Radio>) -> bool {
-        for _ in 0..if self.road == Ft { 2_000 } else { 150 } {
+        for _ in 0..if [Ft, Js8].contains(&self.road) {
+            2_000
+        } else {
+            150
+        } {
             if !Self::keys(radio).is_empty() {
                 return true;
             }
@@ -837,4 +860,248 @@ fn an_over_ended_by_the_change_does_not_take_the_next_one_with_it() {
             assert_eq!(Bench::keys(&a).len(), 1, "{row}");
         }
     }
+}
+
+/// Those that wait for the new radio.
+fn waiting() -> impl Iterator<Item = Road> {
+    ROADS.into_iter().filter(|road| !ENDED.contains(road))
+}
+
+/// `what` on every road that waits, each on a thread of its own.
+fn on_every_waiting_road(what: impl Fn(Road) -> Result<(), String> + Sync) {
+    on_every_road(|road| {
+        if waiting().any(|r| r == road) {
+            what(road)
+        } else {
+            Ok(())
+        }
+    });
+}
+
+impl Bench {
+    /// The loop's monotonic clock is the test's from here on.
+    fn on_the_tests_clock(&mut self) {
+        let ran = Duration::from_secs_f64(self.s.now / 1000.0);
+        self.s.state.mono_origin =
+            Some(Instant::now().checked_sub(ran).unwrap_or_else(Instant::now));
+    }
+
+    fn line(&self) -> Option<String> {
+        self.s.engine.lock().unwrap().snapshot().radio.audio_error
+    }
+
+    fn says(&self, words: &str) -> bool {
+        self.line().is_some_and(|line| line.contains(words))
+    }
+
+    /// Whether anything still stands that would key a radio.
+    fn asked(&self) -> bool {
+        asked_to_transmit(&self.s.engine.lock().unwrap())
+    }
+}
+
+/// ⛔ A change of radio that cannot finish, as the radio left does not take its unkey, or a
+/// connection is in use elsewhere: what is asked for the new radio waits [`KEY_WAIT_MAX`] at most, on
+/// every road, and the screen says so at once. Then it is dropped with transmit halted and the reason
+/// on screen, and the new radio, minutes later, is not keyed. A new press keys it.
+#[test]
+fn what_waits_for_a_change_of_radio_is_dropped_after_ten_seconds() {
+    on_every_waiting_road(|road| {
+        for stuck in [false, true] {
+            for secs in [5.0, 60.0] {
+                let row = format!("the radio left keeps its key: {stuck}, {secs} s");
+                let mut b = Bench::new(road, true);
+                b.on_the_tests_clock();
+                let (a, new, to) = (b.s.a.clone(), b.s.b.clone(), b.s.b_id);
+                if stuck {
+                    Bench::press(road, &b.s.engine);
+                    if !b.keys_within(&a) {
+                        return Err(format!("{row}: premise"));
+                    }
+                    if !a.lock().unwrap().keyed {
+                        continue; // the radio's own keyer: no unkey to refuse
+                    }
+                    a.lock().unwrap().refuses_unkey = true;
+                }
+                let before = Bench::keys(&a).len();
+                let pool = b.s.pool.clone();
+                let busy = (!stuck).then(|| pool.lock().unwrap());
+                b.s.engine.lock().unwrap().set_active_radio(to);
+                b.run(100.0);
+                if b.says("waits for the change") {
+                    return Err(format!("{row}: said with nothing asked for"));
+                }
+                Bench::press(road, &b.s.engine);
+                b.run(40.0);
+                if !b.says("waits for the change") {
+                    return Err(format!("{row}: not said at once, {:?}", b.line()));
+                }
+                b.run(4_000.0);
+                if !b.asked() || !b.says("waits for the change") {
+                    return Err(format!("{row}: gone too soon, {:?}", b.line()));
+                }
+                if stuck && !b.says("has not confirmed it stopped transmitting") {
+                    return Err(format!(
+                        "{row}: the radio left is not named, {:?}",
+                        b.line()
+                    ));
+                }
+                b.run((secs - 4.0) * 1000.0);
+                let late = secs > 10.0;
+                if late {
+                    let tx_on = b.s.engine.lock().unwrap().tx_enabled();
+                    if b.asked() || tx_on || !b.says("Not sent: the change to") {
+                        return Err(format!("{row}: not dropped, {tx_on}, {:?}", b.line()));
+                    }
+                }
+                a.lock().unwrap().refuses_unkey = false;
+                drop(busy);
+                let keyed = b.keys_within(&new);
+                if keyed == late {
+                    return Err(format!("{row}: keyed {keyed}, {:?}", b.line()));
+                }
+                if Bench::keys(&a).len() != before {
+                    return Err(format!("{row}: the radio left was keyed"));
+                }
+                if late {
+                    b.audio_comes();
+                    if !b.says("Not sent: the change to") {
+                        return Err(format!("{row}: the reason went, {:?}", b.line()));
+                    }
+                    Bench::press(road, &b.s.engine);
+                    if !b.keys_within(&new) || b.says("Not sent") {
+                        return Err(format!("{row}: a new press, {:?}", b.line()));
+                    }
+                }
+            }
+        }
+        Ok(())
+    });
+}
+
+/// With nothing asked for, a change that waits says nothing of a transmission and turns nothing off.
+#[test]
+fn a_change_of_radio_that_waits_with_nothing_asked_for_turns_nothing_off() {
+    let mut b = Bench::new(Ptt, true);
+    b.on_the_tests_clock();
+    let (pool, to) = (b.s.pool.clone(), b.s.b_id);
+    let busy = pool.lock().unwrap();
+    b.s.engine.lock().unwrap().set_active_radio(to);
+    b.run(30_000.0);
+    assert_eq!(b.line(), None);
+    assert!(b.s.engine.lock().unwrap().tx_enabled());
+    drop(busy);
+    Bench::press(Ptt, &b.s.engine);
+    let new = b.s.b.clone();
+    assert!(b.keys_within(&new));
+}
+
+/// ⛔ The new radio's connection takes longer than [`KEY_WAIT_MAX`] to open, all inside one tick: what
+/// was asked for meanwhile is dropped and said, as one that waited over many ticks is.
+#[test]
+fn a_connection_slow_to_open_does_not_key_a_press_long_forgotten() {
+    on_every_waiting_road(|road| {
+        for took in [2_000, 12_000] {
+            let mut b = Bench::new(road, true);
+            b.on_the_tests_clock();
+            let to = b.s.b_id;
+            b.s.pool.lock().unwrap().clear();
+            let (addr, _, new) = serve(Radio {
+                vfo_a: 7_200_000,
+                ..Radio::default()
+            });
+            b.s.engine.lock().unwrap().set_active_radio(to);
+            Bench::press(road, &b.s.engine);
+            b.s.tick_opening_in(Some(&addr), took);
+            b.audio_comes();
+            let said = b.says("Not sent: the change to");
+            let keyed = b.keys_within(&new);
+            if keyed != (took < 10_000) || said == keyed {
+                return Err(format!("{took} ms: keyed {keyed}, {:?}", b.line()));
+            }
+        }
+        Ok(())
+    });
+}
+
+/// ⛔ Saved settings are restored that put the other radio in use: what was held, queued or on the air
+/// on the radio before never keys that one. A new press does.
+#[test]
+fn a_restore_that_changes_the_radio_keys_nothing_without_a_new_press() {
+    on_every_road(|road| {
+        for on_air in [false, true] {
+            let row = format!("on the air: {on_air}");
+            let mut b = Bench::new(road, true);
+            let (a, new, to) = (b.s.a.clone(), b.s.b.clone(), b.s.b_id);
+            Bench::press(road, &b.s.engine);
+            if on_air && !b.keys_within(&a) {
+                return Err(format!("{row}: premise"));
+            }
+            {
+                let mut e = b.s.engine.lock().unwrap();
+                let mut saved = e.settings().clone();
+                saved.active_radio = to;
+                saved.sync_flat_from_active();
+                e.apply_restored_settings(saved);
+                assert_eq!(e.settings().active_radio, to, "premise");
+            }
+            if b.keys_within(&new) {
+                return Err(format!("{row}: keyed with no new press"));
+            }
+            if a.lock().unwrap().keyed {
+                return Err(format!("{row}: the radio before is still keyed"));
+            }
+            if !ENDED.contains(&road) {
+                Bench::press(road, &b.s.engine);
+                if !b.keys_within(&new) {
+                    return Err(format!("{row}: a new press, told {:?}", b.told()));
+                }
+            }
+        }
+        Ok(())
+    });
+}
+
+/// ⛔ The new radio comes up with no CAT though it is set up for it: what waits for it is dropped and
+/// said, never played into its sound card, and does not go out when the connection comes.
+#[test]
+fn what_waits_for_a_radio_that_comes_up_with_no_cat_is_dropped_and_said() {
+    on_every_waiting_road(|road| {
+        let mut b = Bench::new(road, true);
+        let to = b.s.b_id;
+        b.s.pool.lock().unwrap().clear();
+        b.s.engine.lock().unwrap().set_active_radio(to);
+        Bench::press(road, &b.s.engine);
+        let played = b.s.backend.played.len();
+        for _ in 0..if [Ft, Js8].contains(&road) {
+            1_600
+        } else {
+            100
+        } {
+            b.s.backend.queue_capture(vec![0.01; 960]);
+            b.s.tick_opening(None);
+        }
+        if b.s.backend.played.len() != played {
+            return Err("played into the sound card".into());
+        }
+        if b.asked() || !b.says("has no CAT connection") {
+            return Err(format!("not dropped and said: {:?}", b.line()));
+        }
+        let (addr, _, new) = serve(Radio {
+            vfo_a: 7_200_000,
+            ..Radio::default()
+        });
+        for _ in 0..if [Ft, Js8].contains(&road) {
+            2_000
+        } else {
+            500
+        } {
+            b.s.tick_opening(Some(&addr));
+        }
+        let keys = Bench::keys(&new);
+        if !keys.is_empty() {
+            return Err(format!("keyed when it came: {keys:?}"));
+        }
+        Ok(())
+    });
 }

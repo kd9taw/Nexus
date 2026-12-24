@@ -4080,6 +4080,12 @@ fn radio_name(eng: &Engine, radio: u32) -> String {
         .unwrap_or_else(|| format!("radio {radio}"))
 }
 
+/// Whether anything stands that would key a radio: a key asked for, or the slot modes' transmit
+/// armed, whose message goes out in its own period.
+fn asked_to_transmit(eng: &Engine) -> bool {
+    eng.key_waiting() || eng.slot_tx_armed()
+}
+
 /// Put on screen, naming `radio`, what Nexus's own client in `daemon` (the Flex client or the TCI
 /// client) has said about the transmitter since it was last read
 /// ([`CatDaemon::take_new_client_alarm`]): each alarm once. A session that has ended is read up to
@@ -4755,7 +4761,13 @@ fn handoff_if_switched<B: AudioBackend>(
             // the radio switched to. Spent here and not at the switch, so a switch away and back
             // before this tick (no handoff) keeps it for the radio still in hand.
             let _ = e.take_voice_mem_halt();
+            // …and the end those aborts would have put to the RTTY or PSK over cut here: left to run
+            // to the end it was planned to, it reads as one still going out, or waiting to.
+            e.set_rtty_sending(false);
+            e.set_psk_sending(false);
         }
+        state.rtty_busy_until = 0.0;
+        state.psk_busy_until = 0.0;
         #[cfg(feature = "serial")]
         state.stop_winkeyer();
         #[cfg(feature = "serial")]
@@ -5968,6 +5980,14 @@ struct RadioLoop {
     /// The loop has taken up another radio and has not reached its keys since: the connection and the
     /// sound card may still be opened for it ([`Self::unkey_before_letting_go`]).
     changed_over: bool,
+    /// Since when something has waited for a change of radio, and which change
+    /// ([`Engine::radio_switches`]): [`Self::settle_change_of_radio`].
+    change_waits_since: Option<(u64, Instant)>,
+    /// What waited for it was dropped, and why: said until transmit is on again or something else is
+    /// asked for.
+    change_dropped: Option<String>,
+    /// The PTT line this loop has up for either, if any.
+    change_line: Option<(AudioErrorKind, String)>,
     /// A tune was refused because another radio is in use now, after its DATA mode and power were
     /// set: the next tick puts them back before a tune still wanted keys.
     tune_radio_left: bool,
@@ -7556,6 +7576,9 @@ impl RadioLoop {
             switch_unhanded: false,
             radio_stops: None,
             changed_over: false,
+            change_waits_since: None,
+            change_dropped: None,
+            change_line: None,
             tune_radio_left: false,
             radio_switches: 0,
             handed_over_switches: 0,
@@ -9610,6 +9633,109 @@ impl RadioLoop {
         }
     }
 
+    /// ⛔ WHAT WAITS FOR A CHANGE OF RADIO WAITS NO LONGER THAN ANY OTHER KEY, AND IS SAID. The change
+    /// is held up for as long as the radio left does not take its unkey, or its connection or the
+    /// new one is in use elsewhere, and what was asked for the new radio waits with it, on every
+    /// road, an armed transmit of the slot modes included. After [`KEY_WAIT_MAX`] it is dropped and
+    /// transmit halted: the new radio never transmits on a press long forgotten. So it is on the
+    /// tick the change ends, if the change took that long inside that one tick (`began`, a
+    /// connection slow to open).
+    ///
+    /// ⛔ And it is dropped when the new radio came up with no CAT though it is set up for it: the
+    /// over would be played into its sound card, on a frequency Nexus never set.
+    ///
+    /// Asked once a tick, ahead of every keying site. The radio left is not touched here: its unkey
+    /// is the hand-over's and the self-heal's.
+    fn settle_change_of_radio(
+        &mut self,
+        engine: &Arc<Mutex<Engine>>,
+        rig: &Rig,
+        now: f64,
+        began: Instant,
+    ) {
+        let changing = self.waits_for_the_new_radio();
+        let arrived = std::mem::take(&mut self.changed_over);
+        let clock = self.mono_now(now);
+        let line = {
+            let mut eng = engine_lock(engine);
+            let asked = asked_to_transmit(&eng);
+            if asked || eng.tx_enabled() {
+                self.change_dropped = None;
+            }
+            let mut waits = None;
+            if asked && (changing || arrived) {
+                let to = radio_name(&eng, eng.settings().active_radio);
+                let max = KEY_WAIT_MAX.as_secs();
+                // Another change since: what is asked for now was asked after that one.
+                let change = self.radio_switches;
+                self.change_waits_since.take_if(|w| w.0 != change);
+                let since = self.change_waits_since.get_or_insert((change, began)).1;
+                let why = if clock.saturating_duration_since(since) >= KEY_WAIT_MAX {
+                    Some(format!("the change to {to} took longer than {max} seconds"))
+                } else if arrived && self.cat_ok == Some(false) {
+                    Some(format!("{to} has no CAT connection"))
+                } else {
+                    None
+                };
+                if let Some(why) = why {
+                    tempo_core::applog::warn(
+                        "tx",
+                        &format!(
+                            "not keyed: {why}; what waited for it is dropped, transmit halted"
+                        ),
+                    );
+                    eng.halt_tx();
+                    self.change_waits_since = None;
+                    self.change_dropped = Some(format!(
+                        "Not sent: {why}. What was waiting for it is dropped and TX is off. Turn TX \
+                         on and send it again."
+                    ));
+                } else if self.handoff_deferred {
+                    waits = Some(format!(
+                        "Your transmission waits for the change to {to}, {max} seconds at most."
+                    ));
+                }
+            } else {
+                self.change_waits_since = None;
+            }
+            // The radio left may still be on the air: that comes first, and in its own kind.
+            let left = self
+                .handed_over
+                .filter(|_| self.changing_radio() && rig.keyed)
+                .map(|left| radio_name(&eng, left));
+            self.change_dropped
+                .clone()
+                .or(waits)
+                .map(|words| match left {
+                    Some(left) => (
+                        AudioErrorKind::UnkeyUnconfirmed,
+                        format!(
+                        "{left} has not confirmed it stopped transmitting. If it is still on the \
+                         air, unkey it at the radio. {words}"
+                    ),
+                    ),
+                    None => (AudioErrorKind::PttUnconfirmed, words),
+                })
+        };
+        // Said again whenever it stands and is not the line up: the sound card opened for the new
+        // radio takes the place until its audio comes, and a dial the radio left will not take has a
+        // line of its own, which is no answer to a transmission that waits.
+        let covered = matches!(self.err_owner, ErrOwner::None | ErrOwner::Ptt)
+            && line
+                .as_ref()
+                .is_some_and(|(kind, words)| !engine_lock(engine).audio_error_is(*kind, words));
+        if line != self.change_line || covered {
+            if matches!(line, Some((AudioErrorKind::UnkeyUnconfirmed, _))) {
+                // It says what the owed unkey's own line would, which then leaves it standing.
+                let active = engine_lock(engine).settings().active_radio;
+                let left = self.remote_radio_id.filter(|&left| left != active);
+                self.unkey_line_named = left.map(|left| (left, active));
+            }
+            self.report_ptt_as(engine, line.as_ref().map(|(kind, words)| (*kind, &**words)));
+            self.change_line = line;
+        }
+    }
+
     /// ⛔ NOTHING IS KEYED BEFORE THE RADIO REPORTS WHAT AN RTTY KEY GOES OUT ON (its own RTTY mode,
     /// Nexus's mark and shift, the frequency judged), or that it left that mode. Asked of Nexus's
     /// Flex client once a pass, ahead of every keying site, and never waited for: until the report
@@ -9627,7 +9753,6 @@ impl RadioLoop {
     fn settle_rtty_report(&mut self, engine: &Arc<Mutex<Engine>>, rig: &mut Rig) {
         use tempo_app::settings::OperatingMode;
         self.rtty_key_waits = false;
-        self.changed_over = false;
         let waited = self.rtty_wait.take();
         self.hand_out_stops(engine, rig);
         if self.holds_tx() || self.tuning_keyed || self.manual_ptt_applied {
@@ -11445,6 +11570,13 @@ impl RadioLoop {
             && !self.cat_hold_active
     }
 
+    /// The change of radio is not over for what was asked since: it is still on its way, or the new
+    /// radio has not yet been asked whether it is transmitting, and its dial is held on what the one
+    /// left last said. A stream not yet on the air waits for both, as a queued message does.
+    fn waits_for_the_new_radio(&self) -> bool {
+        self.changing_radio() || (self.ptt_unasked && self.retune_held && !self.cat_hold_active)
+    }
+
     /// Is an over that plays to `until` still on the air? The hand-over cuts one short: it lets go of
     /// the transmitter, and leaves the over's own end where it was.
     fn on_air_until(&self, until: f64, now: f64) -> bool {
@@ -12399,8 +12531,9 @@ impl RadioLoop {
         self.clear_loop_tx_for_context(backend, rig, note);
         let mut eng = engine_lock(engine);
         // The change of radio has halted everything asked for the one before: a press standing now
-        // is for the radio changed to, nothing of it has gone out, and it keys there.
-        if (self.switch_unhanded || self.changed_over) && eng.key_waiting() {
+        // is for the radio changed to, nothing of it has gone out, and it keys there. So is a
+        // transmit of the slot modes turned on since, whose message (JS8's) waits for its period.
+        if (self.switch_unhanded || self.changed_over) && asked_to_transmit(&eng) {
             return;
         }
         // CONTEXT halt — the loop reacting to a radio switch or a CAT-config save, never an
@@ -18464,6 +18597,7 @@ impl RadioLoop {
         // Everything from here on may key.
         self.settle_rtty_report(engine, rig);
         self.settle_smeter_reader(engine, rig, now, false);
+        self.settle_change_of_radio(engine, rig, now, tick_mono);
 
         // CW keying: feed the rig ONE WORD AT A TIME, paced so at most one word is ever in
         // the rig's keyer buffer. That is what lets Stop TX actually interrupt a long macro:
@@ -19110,7 +19244,8 @@ impl RadioLoop {
                     };
                     eng.poll_rtty_stream(want)
                 } else if ended
-                    || (self.changing_radio() && !self.on_air_until(self.rtty_busy_until, now))
+                    || (self.waits_for_the_new_radio()
+                        && !self.on_air_until(self.rtty_busy_until, now))
                 {
                     // Nothing of it is on the air here, so one standing now is for the radio just
                     // changed to, and waits for it.
@@ -19699,7 +19834,8 @@ impl RadioLoop {
                     };
                     eng.poll_psk_stream(want)
                 } else if ended
-                    || (self.changing_radio() && !self.on_air_until(self.psk_busy_until, now))
+                    || (self.waits_for_the_new_radio()
+                        && !self.on_air_until(self.psk_busy_until, now))
                 {
                     PskStreamTick::Idle // as RTTY's
                 } else {
@@ -19927,7 +20063,8 @@ impl RadioLoop {
                     // Held by the engine while the radio owes an answer, as a latch is.
                     eng.poll_jtty(want, ahead_ms)
                 } else if ended
-                    || (self.changing_radio() && !self.on_air_until(self.jtty_busy_until, now))
+                    || (self.waits_for_the_new_radio()
+                        && !self.on_air_until(self.jtty_busy_until, now))
                 {
                     JttyTick::Idle // as RTTY's
                 } else {

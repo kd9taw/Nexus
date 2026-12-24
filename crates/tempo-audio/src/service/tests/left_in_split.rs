@@ -259,7 +259,13 @@ impl Station {
 
     /// A tick in which a radio with no connection is opened at `opens`, or fails to open.
     fn tick_opening(&mut self, opens: Option<&str>) {
+        self.tick_opening_in(opens, 0);
+    }
+
+    /// …the open taking `took` ms of the tick, on the test's clock.
+    fn tick_opening_in(&mut self, opens: Option<&str>, took: u64) {
         self.now += 20.0;
+        let into_tick = self.state.tick_ms.clone();
         let pending = std::sync::atomic::AtomicBool::new(false);
         handoff_if_switched(
             &self.engine,
@@ -270,13 +276,16 @@ impl Station {
             &mut self.last_active,
             &pending,
         );
-        let mut reopen = |_: &Transport, _: bool| match opens {
-            Some(addr) => (
-                Rig::with_control(Some(addr.to_string()), PttMode::Cat),
-                None,
-                CatProbe::status(Some(true), "CAT OK"),
-            ),
-            None => (Rig::vox(), None, CatProbe::status(Some(false), "no CAT")),
+        let mut reopen = |_: &Transport, _: bool| {
+            into_tick.store(took, std::sync::atomic::Ordering::SeqCst);
+            match opens {
+                Some(addr) => (
+                    Rig::with_control(Some(addr.to_string()), PttMode::Cat),
+                    None,
+                    CatProbe::status(Some(true), "CAT OK"),
+                ),
+                None => (Rig::vox(), None, CatProbe::status(Some(false), "no CAT")),
+            }
         };
         self.state
             .step(
@@ -290,6 +299,10 @@ impl Station {
                 &mut StationSinks::new(),
             )
             .unwrap();
+        self.state
+            .tick_ms
+            .store(0, std::sync::atomic::Ordering::SeqCst);
+        self.now += took as f64;
     }
 
     fn run(&mut self, ms: f64) {
