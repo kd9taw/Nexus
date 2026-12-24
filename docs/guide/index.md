@@ -110,7 +110,7 @@ where the report came from and how old it is. It has four forms:
 |---|---|---|
 | `decoded by YOUR radio on this band` | Your own receiver, this band, inside the freshness window. | None — the row exists only while the decode is fresh. |
 | `heard by <call> (<grid>, <km>) + …` | PSK Reporter reception reports from receivers near you, nearest first, three named then `+N more`. | Time of the most recent report. |
-| `spotted by <call> + … via cluster/RBN` | DX cluster and RBN skimmer spots. | The spot's own receive time off the wire. |
+| `spotted by <call> + … via cluster/RBN` | DX cluster and RBN skimmer spots. | The spot's own receive time off the wire; for a spot from before you connected, the time it was made. |
 | `your signal reaches their area (via <call>)` | An inference: a third party hears the DX, and your signal has been copied in that area on that band. Nobody near you has heard this station. | Time of the reception report the inference rests on. |
 
 Ages read `just now` under 90 seconds, then `N min ago`. Spots age out at 15

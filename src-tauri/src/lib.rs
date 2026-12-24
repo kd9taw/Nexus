@@ -1350,6 +1350,13 @@ fn share_relay(source: cluster_share::Source, spot: &tempo_net::cluster::Cluster
     }
 }
 
+/// [`share_relay`] for a spot a node was asked for after the login, made `age` ago.
+fn share_relay_past(spot: &tempo_net::cluster::ClusterSpot, age: std::time::Duration) {
+    if let Some(share) = CLUSTER_SHARE.get() {
+        share.relay_past(spot, age);
+    }
+}
+
 /// While this window follows another's cluster logins: whether the relay is up, and what the
 /// other window is logged into. `None` when this window holds its own logins (or has none).
 fn cluster_following() -> Option<(bool, cluster_share::HolderStatus)> {
@@ -1401,6 +1408,10 @@ impl cluster_share::Hooks for DesktopShare {
             cluster_share::Source::Rbn => take_rbn_spot(&self.spots, &self.health, spot),
             cluster_share::Source::Node => take_node_spot(&self.spots, &self.health, spot),
         }
+    }
+
+    fn take_past(&self, spot: &tempo_net::cluster::ClusterSpot, age: std::time::Duration) {
+        take_past_spot(&self.spots, spot, age);
     }
 
     fn next_post(&self) -> Option<String> {
@@ -2083,6 +2094,31 @@ fn take_node_spot(buf: &SharedSpots, hp: &SharedHealth, sp: &tempo_net::cluster:
     }
 }
 
+/// Take one spot a node was asked for after the login, made `age` ago
+/// ([`tempo_net::cluster::recent`]): into the same buffer as the live ones, at its own age. It is
+/// not news, so it goes to the lists only: no Pounce, and no health stamp, which say that live
+/// spots are coming in.
+fn take_past_spot(
+    buf: &SharedSpots,
+    sp: &tempo_net::cluster::ClusterSpot,
+    age: std::time::Duration,
+) {
+    // UNASSISTED mode: drop at the door — see `take_rbn_spot`.
+    if unassisted() || age > SPOTS_WINDOW {
+        return;
+    }
+    if let Ok(mut b) = buf.lock() {
+        note_spot_iota(sp);
+        // Ranked — see `take_rbn_spot`.
+        b.push_past(sp.clone(), age, spotter_evidence_rank);
+    }
+}
+
+/// When each node was last asked for its recent spots ([`tempo_net::cluster::recent`]). The
+/// program's, not a feed's: a feed the node pool stops and starts again must not ask again.
+static RECENT_ASKS: std::sync::Mutex<tempo_net::cluster::recent::RecentAsks> =
+    std::sync::Mutex::new(tempo_net::cluster::recent::RecentAsks::new());
+
 /// Start the thread for ONE human DX-cluster node feed (an SSB/phone source), on the flags of
 /// its `cluster_nodes::Feed` — the registry entry that starts, stops and counts it. `call` is the
 /// login identity. Each parsed spot stamps BOTH the aggregate `cluster_last` AND
@@ -2107,7 +2143,7 @@ fn start_human_cluster_feed(
     let call = call.to_string();
     std::thread::spawn(move || {
         let mut log = tempo_net::cluster::LogFilter::default();
-        tempo_net::cluster::run(
+        tempo_net::cluster::run_catching_up(
             &host,
             &call,
             |sp| {
@@ -2124,6 +2160,21 @@ fn start_human_cluster_feed(
                 }
                 cluster_nodes::on_outcome(&buf, &hp, &host, outcome);
             },
+            Some(tempo_net::cluster::recent::CatchUp {
+                asks: &RECENT_ASKS,
+                wanted: &|| cluster_wanted() && !unassisted(),
+                on_past: &mut |sp, age| {
+                    share_relay_past(sp, age);
+                    take_past_spot(&buf, sp, age);
+                },
+                on_silent: &mut || {
+                    conn_log(
+                        "DX Cluster",
+                        "info",
+                        format!("{host} gave no recent spots; new ones appear as they come in"),
+                    );
+                },
+            }),
         );
     });
 }
@@ -12756,12 +12807,15 @@ async fn get_propagation(
     // light band LIVENESS (no grid → activity census only).
     let mut wide = anchored.clone();
     let me_ll_for_gate = propagation::geo::maidenhead_to_latlon(mygrid.trim());
+    // Spots a node was asked for after the login join only once the openings are found: they are
+    // for the map, and a band they fill all at once has not just opened.
+    let mut past = Vec::new();
     if let Ok(buf) = spots.lock() {
-        let cluster = buf.recent_within(
-            std::time::Instant::now(),
-            std::time::Duration::from_secs(cfg.base_w as u64),
-        );
-        for cs in cluster {
+        let at = std::time::Instant::now();
+        let window = std::time::Duration::from_secs(cfg.base_w as u64);
+        let live = buf.live_within(at, window).into_iter().map(|cs| (cs, true));
+        let asked = buf.past_within(at, window).into_iter();
+        for (cs, live) in live.chain(asked.map(|cs| (cs, false))) {
             if let Some(band) = propagation::model::Band::from_mhz(cs.freq_mhz()) {
                 let rx_grid = propagation::skimmer_grid(&cs.spotter).map(str::to_string);
                 // VHF locality gate (weak-signal-sleuth principle): on 6m/4m/2m a
@@ -12793,7 +12847,8 @@ async fn get_propagation(
                         continue;
                     }
                 }
-                wide.push(propagation::PathSpot {
+                let to = if live { &mut wide } else { &mut past };
+                to.push(propagation::PathSpot {
                     // The spot's REAL receive time, not poll time — the same lie the
                     // roster path above told, bounded here by the buffer's own 20 min
                     // retention. Stamping `now` put a 19-minute-old spot in the anomaly's
@@ -12843,6 +12898,7 @@ async fn get_propagation(
         // openings log (the Connect historical-review pane reads it).
         record_opening_episodes(tr.drain_closed());
     }
+    wide.extend(past);
 
     advise_for_now(&mut snap, &mycall, &mygrid, now, &anchored, &wide, &wx);
 
@@ -73213,6 +73269,99 @@ mod tests {
             "engine_lock(&engine).set_spots_",
             "revision(b.revision());"
         )));
+    }
+
+    /// A spot a node was asked for after the login stands in the lists at its own age, and is news
+    /// to nobody: no feed health, nothing on the SDR panadapter, and nothing in an unassisted
+    /// entry's lists. A live spot, the control, is all of them.
+    #[test]
+    fn a_spot_from_before_the_login_is_in_the_lists_and_announced_nowhere() {
+        use std::sync::atomic::Ordering::Relaxed;
+        let station = BoardStation::on_the_air(
+            tempo_app::engine::Engine::new("KD9TAW", "EN52", 0),
+            &["K1ABC"],
+            &[],
+        );
+        let health: crate::SharedHealth = Default::default();
+        let spot = |dx: &str| tempo_net::cluster::ClusterSpot {
+            spotter: "W3LPL".into(),
+            dx_call: dx.into(),
+            freq_khz: 14_025.0,
+            comment: "CW 18 dB".into(),
+            time_utc: None,
+            received_unix: 0,
+            corroborators: Vec::new(),
+            rbn: false,
+        };
+        let min = |m: u64| std::time::Duration::from_secs(m * 60);
+        crate::take_past_spot(&station.spots, &spot("DL1ABC"), min(10));
+        crate::take_past_spot(&station.spots, &spot("F5XYZ"), min(17));
+        crate::take_past_spot(&station.spots, &spot("G0OLD"), min(21));
+        let now = crate::now_unix();
+
+        let age = |dx: &str| {
+            let spots = station.spots.lock().unwrap();
+            let held = spots.recent_within(std::time::Instant::now(), SPOTS_WINDOW);
+            let row = held.into_iter().find(|s| s.dx_call == dx)?;
+            Some((now - row.received_unix as i64 + 30) / 60)
+        };
+        assert_eq!(age("DL1ABC"), Some(10));
+        assert_eq!(age("F5XYZ"), Some(17));
+        assert_eq!(age("G0OLD"), None, "older than the Spots list goes back");
+        // The Needed board has the ten-minute-old one, and not the one past its own 15 minutes.
+        let on = |rows: &[propagation::NeedAlert], dx: &str| rows.iter().any(|a| a.call == dx);
+        let board = station.board();
+        assert!(on(&board, "DL1ABC") && on(&board, "K1ABC"), "{board:?}");
+        assert!(!on(&board, "F5XYZ"));
+        let row = board.iter().find(|a| a.call == "DL1ABC").unwrap();
+        let ago = now - row.admitted_at.expect("its own time");
+        assert!((598..=602).contains(&ago), "ten minutes ago: {ago}");
+
+        let announced = BoardStation {
+            spots: crate::tci_spots::live_spots(&station.spots),
+            ..station
+        }
+        .board();
+        assert!(on(&announced, "K1ABC"), "control: a live spot");
+        assert!(!on(&announced, "DL1ABC"), "not on the panadapter");
+        assert_eq!(health.cluster_last.load(Relaxed), 0);
+    }
+
+    /// Where no test reaches: a past spot is offered to Pounce by nobody, its feed asks only while
+    /// the cluster is wanted and the entry is not unassisted, the skimmer feeds never ask, and the
+    /// opening detector runs before the past spots join the map.
+    #[test]
+    fn past_spots_raise_no_alert_and_skimmers_are_not_asked() {
+        let src = include_str!("lib.rs");
+        let body = |head: &str| -> &str {
+            let start = src.find(head).unwrap_or_else(|| panic!("no {head}"));
+            let len = src[start..].find("\n}\n").expect("its end");
+            &src[start..start + len]
+        };
+        let take = body("\nfn take_past_spot(");
+        let gate = take.find("if unassisted()").expect("the gate");
+        assert!(gate < take.find(".push_past(").expect("the push"));
+        for news in ["pounce_offer(", "hp.", "push_ranked("] {
+            assert!(!take.contains(news), "{news}");
+        }
+        assert!(
+            body("\nfn take_node_spot(").contains("pounce_offer("),
+            "control"
+        );
+        let node = body("\nfn start_human_cluster_feed(");
+        assert!(node.contains("cluster::run_catching_up("));
+        assert!(node.contains("wanted: &|| cluster_wanted() && !unassisted(),"));
+        let rbn = body("\nfn start_cluster_feed(");
+        assert!(rbn.contains("cluster::run(") && !rbn.contains("run_catching_up"));
+        let prop = body("\nasync fn get_propagation(");
+        let live = prop.find("buf.live_within(").expect("the live spots");
+        let detect = prop
+            .find("propagation::detect_openings_tracked(")
+            .expect("the detector");
+        let join = prop.find("wide.extend(past);").expect("the rest");
+        assert!(live < detect && detect < join);
+        assert!(!prop.contains("buf.recent_within("));
+        assert!(prop.contains("let to = if live { &mut wide } else { &mut past };"));
     }
 
     /// The evidence ranking is the locality question the board asks OF THAT BAND, and

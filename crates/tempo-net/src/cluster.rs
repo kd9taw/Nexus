@@ -3,9 +3,11 @@
 //! drives the login handshake + spot extraction over an incremental byte stream;
 //! [`run`] is the TCP/reconnect glue; [`SpotBuffer`] holds recent spots for the
 //! need-scorer. The session/buffer/`pump` logic is fully unit-tested (no socket);
-//! `run` is the thin live-socket wrapper.
+//! `run` is the thin live-socket wrapper. [`run_catching_up`] is `run` for a human node, which it
+//! also asks once for the spots the node already holds ([`recent`]).
 
 pub mod pool;
+pub mod recent;
 
 use std::collections::VecDeque;
 use std::io::{Read, Write};
@@ -29,7 +31,8 @@ pub struct ClusterSpot {
     /// UTC time token ("1234Z") if the line carried one.
     pub time_utc: Option<String>,
     /// Unix seconds when WE received this spot (stamped at buffer insertion;
-    /// 0 in raw-parse/test paths). Drives the honest "N min ago" evidence age —
+    /// 0 in raw-parse/test paths) — or, for a spot a node was asked for after the login
+    /// ([`SpotBuffer::push_past`]), when it was MADE, by this computer's clock. Drives the honest "N min ago" evidence age —
     /// stamping poll-time made every cluster row read "just now" forever.
     pub received_unix: u64,
     /// OTHER spotters whose earlier spots of this DX were replaced in the
@@ -280,6 +283,12 @@ pub enum Action {
     Send(String),
     /// A parsed DX spot.
     Spot(ClusterSpot),
+    /// The node's command prompt after the login, with the node's own time (Unix seconds) when
+    /// the prompt names it.
+    Prompt(Option<i64>),
+    /// A line of the answer to `SH/DX`: a spot, and when it was made by the node's clock (Unix
+    /// seconds). Not a live spot.
+    Past(ClusterSpot, i64),
 }
 
 /// Drives the cluster login handshake + spot extraction over an incremental byte
@@ -314,8 +323,15 @@ impl ClusterSession {
         let mut last_line = String::new();
         while let Some(nl) = self.buf.find('\n') {
             let line: String = self.buf.drain(..=nl).collect();
-            if let Some(spot) = parse_dx_spot(line.trim_end_matches(['\r', '\n'])) {
+            let text = line.trim_end_matches(['\r', '\n']);
+            if let Some(spot) = parse_dx_spot(text) {
                 out.push(Action::Spot(spot));
+            } else if self.logged_in {
+                if let Some(time) = recent::command_prompt(text, &self.call) {
+                    out.push(Action::Prompt(time));
+                } else if let Some((spot, made_unix)) = recent::parse_past_spot(text) {
+                    out.push(Action::Past(spot, made_unix));
+                }
             }
             last_line = line;
         }
@@ -332,6 +348,11 @@ impl ClusterSession {
             out.push(Action::Send(format!("{}\r\n", self.call)));
             self.logged_in = true;
             self.buf.clear(); // discard the prompt/banner
+        } else if self.logged_in {
+            // A command prompt left waiting without a newline.
+            if let Some(time) = recent::command_prompt(&self.buf, &self.call) {
+                out.push(Action::Prompt(time));
+            }
         }
         // Guard against unbounded growth if the server never sends a newline.
         if self.buf.len() > 8192 {
@@ -402,13 +423,37 @@ pub fn flat_voice_rank(_spotter: &str, _freq_khz: f64) -> u8 {
 /// Thread-safety is the caller's (wrap in a Mutex).
 #[derive(Debug, Clone)]
 pub struct SpotBuffer {
-    spots: VecDeque<(Instant, ClusterSpot)>,
+    /// Oldest first, by [`Held::age`].
+    spots: VecDeque<Held>,
     cap: usize,
     /// Spots older than this are dropped on push. Set ≥ the consumer's read window
     /// (`get_need_alerts` reads 900 s) so the read never misses a still-valid spot.
     max_age: Duration,
     /// See [`revision`](Self::revision).
     revision: Arc<AtomicU64>,
+}
+
+/// Two spots of one call this close together are one station (see [`SpotBuffer::push_at_ranked`]).
+const MERGE_KHZ: f64 = 2.0;
+
+/// One row of a [`SpotBuffer`].
+#[derive(Debug, Clone)]
+struct Held {
+    /// When the spot came in.
+    at: Instant,
+    /// How old it already was then: zero for a live spot. Kept beside `at` rather than taken off
+    /// it, because Windows has no `Instant` from before the computer started.
+    older: Duration,
+    /// When this station was last spotted LIVE here, and the Unix time stamped on that spot.
+    /// `None` when a node was asked for it and no live spot of it has come.
+    live: Option<(Instant, u64)>,
+    spot: ClusterSpot,
+}
+
+impl Held {
+    fn age(&self, now: Instant) -> Duration {
+        now.saturating_duration_since(self.at) + self.older
+    }
 }
 
 impl SpotBuffer {
@@ -469,7 +514,6 @@ impl SpotBuffer {
         // ever matches the SAME call it can never merge two different stations; CW (band
         // bottom) and SSB (band top) of one call are hundreds of kHz apart, so they stay
         // distinct rows as before.
-        const MERGE_KHZ: f64 = 2.0;
         let dx = spot.dx_call.clone();
         let fk = spot.freq_khz;
         let same = move |s: &ClusterSpot| s.dx_call == dx && (s.freq_khz - fk).abs() <= MERGE_KHZ;
@@ -487,7 +531,7 @@ impl SpotBuffer {
         let mut carried: Option<Vec<String>> = None;
         // Rows this spot replaces, and whether one of them said all it says.
         let (mut replaced, mut said) = (0, false);
-        self.spots.retain(|(_, s)| {
+        self.spots.retain(|Held { spot: s, .. }| {
             if !same(s) {
                 return true;
             }
@@ -536,14 +580,19 @@ impl SpotBuffer {
                 spot.corroborators.truncate(CORROBORATOR_CAP);
             }
         }
-        self.spots.push_back((at, spot));
+        self.spots.push_back(Held {
+            at,
+            older: Duration::ZERO,
+            live: Some((at, spot.received_unix)),
+            spot,
+        });
         if replaced != 1 || !said {
             self.changed();
         }
         // Age-based retention is PRIMARY: drop spots older than `max_age` so a sparse
         // source (human SSB) survives the read window even while the RBN firehose floods.
-        while let Some((t, _)) = self.spots.front() {
-            if at.saturating_duration_since(*t) > self.max_age {
+        while let Some(held) = self.spots.front() {
+            if held.age(at) > self.max_age {
                 self.spots.pop_front();
             } else {
                 break;
@@ -559,17 +608,125 @@ impl SpotBuffer {
             self.spots.pop_front();
         }
     }
+    /// Add a spot a node was asked for ([`recent`]), made `age` ago. It stands in the lists by its
+    /// own age and never as a live spot:
+    /// - older than the buffer keeps, it is dropped;
+    /// - beside a row of the same station that is as new or newer it changes nothing of that row,
+    ///   and its spotter, when it is another one, joins the row's corroborators (a live row counts
+    ///   as newer up to a minute after it, since `age` is only known to the minute);
+    /// - it takes the place of an older row, as a live spot does, but the row still says when the
+    ///   station was last spotted live ([`live_within`](Self::live_within)).
+    pub fn push_past(&mut self, spot: ClusterSpot, age: Duration, rank: VoiceRank) {
+        self.push_past_at(Instant::now(), unix_now() as u64, spot, age, rank);
+    }
+    fn push_past_at(
+        &mut self,
+        now: Instant,
+        now_unix: u64,
+        mut spot: ClusterSpot,
+        age: Duration,
+        rank: VoiceRank,
+    ) {
+        let full = self.spots.len() >= self.cap;
+        if age > self.max_age || full && self.spots.front().is_some_and(|h| h.age(now) <= age) {
+            return;
+        }
+        let same = |h: &Held| {
+            h.spot.dx_call == spot.dx_call && (h.spot.freq_khz - spot.freq_khz).abs() <= MERGE_KHZ
+        };
+        // The newest row of the station: the rows run oldest first.
+        if let Some(row) = self.spots.iter_mut().rev().find(|h| same(h)) {
+            let slack = Duration::from_secs(if row.live.is_some() { 60 } else { 0 });
+            if row.age(now) <= age + slack {
+                let row = &mut row.spot;
+                let known = std::iter::once(&row.spotter)
+                    .chain(&row.corroborators)
+                    .any(|v| v.eq_ignore_ascii_case(&spot.spotter));
+                if !known {
+                    row.corroborators.push(spot.spotter);
+                    if row.corroborators.len() > CORROBORATOR_CAP {
+                        let khz = row.freq_khz;
+                        row.corroborators
+                            .sort_by_key(|c| std::cmp::Reverse(rank(c, khz)));
+                        row.corroborators.truncate(CORROBORATOR_CAP);
+                    }
+                    self.changed();
+                }
+                return;
+            }
+        }
+        let live = self
+            .spots
+            .iter()
+            .filter(|h| same(h))
+            .filter_map(|h| h.live)
+            .max();
+        spot.received_unix = now_unix.saturating_sub(age.as_secs());
+        // Replace, carry the voices and trim as for a live spot, then put the row where its age
+        // belongs.
+        self.push_at_ranked(now, spot, rank);
+        if let Some(mut row) = self.spots.pop_back() {
+            row.older = age;
+            row.live = live;
+            let place = self.spots.partition_point(|h| h.age(now) >= age);
+            self.spots.insert(place, row);
+        }
+    }
+    /// Spots that came in live, no older than `max_age` as of `now`, each with the time of its
+    /// last live spot: for what may act on a spot as news. [`recent_within`](Self::recent_within)
+    /// also has those a node was asked for.
+    pub fn live_within(&self, now: Instant, max_age: Duration) -> Vec<ClusterSpot> {
+        self.live_rows()
+            .filter(|h| h.age(now) <= max_age)
+            .map(|h| h.spot)
+            .collect()
+    }
+    /// A copy of this buffer as it would be had no node been asked for spots.
+    pub fn live_only(&self) -> Self {
+        let mut spots: Vec<Held> = self.live_rows().collect();
+        spots.sort_by_key(|h| h.at);
+        Self {
+            spots: spots.into(),
+            cap: self.cap,
+            max_age: self.max_age,
+            revision: Arc::default(),
+        }
+    }
+    fn live_rows(&self) -> impl Iterator<Item = Held> + '_ {
+        self.spots.iter().filter_map(|h| {
+            let (at, received_unix) = h.live?;
+            Some(Held {
+                at,
+                older: Duration::ZERO,
+                live: h.live,
+                spot: ClusterSpot {
+                    received_unix,
+                    ..h.spot.clone()
+                },
+            })
+        })
+    }
+    /// The spots a node was asked for, no older than `max_age` as of `now`, of stations no live
+    /// spot has named: the rest of [`recent_within`](Self::recent_within) beside
+    /// [`live_within`](Self::live_within).
+    pub fn past_within(&self, now: Instant, max_age: Duration) -> Vec<ClusterSpot> {
+        self.spots
+            .iter()
+            .filter(|h| h.live.is_none() && h.age(now) <= max_age)
+            .map(|h| h.spot.clone())
+            .collect()
+    }
     /// All buffered spots (ignores age).
     pub fn recent(&self) -> Vec<ClusterSpot> {
-        self.spots.iter().map(|(_, s)| s.clone()).collect()
+        self.spots.iter().map(|h| h.spot.clone()).collect()
     }
     /// Spots no older than `max_age` as of `now` — "heard now" means recent, so a
     /// DXpedition spotted once hours ago doesn't keep ringing the bell.
     pub fn recent_within(&self, now: Instant, max_age: Duration) -> Vec<ClusterSpot> {
         self.spots
             .iter()
-            .filter(|(t, _)| now.duration_since(*t) <= max_age)
-            .map(|(_, s)| s.clone())
+            .filter(|h| h.age(now) <= max_age)
+            .map(|h| h.spot.clone())
             .collect()
     }
     pub fn len(&self) -> usize {
@@ -641,6 +798,7 @@ fn pump<R: Read, W: Write>(
     outbox: &Mutex<VecDeque<String>>,
     timing: SessionTiming,
     on_proved: &mut dyn FnMut(),
+    mut asking: Option<&mut recent::Asking<'_, '_>>,
 ) -> Session {
     let mut session = ClusterSession::new(call);
     let mut buf = [0u8; 4096];
@@ -691,6 +849,12 @@ fn pump<R: Read, W: Write>(
                 }
             }
         }
+        // The one question a session asks, and only of a node that has taken the login.
+        if asking.as_mut().is_some_and(|a| a.poll(Instant::now()))
+            && writer.write_all(recent::ASK.as_bytes()).is_err()
+        {
+            return trace;
+        }
         let n = match reader.read(&mut buf) {
             Ok(0) => return trace, // connection closed
             Ok(n) => n,
@@ -728,11 +892,31 @@ fn pump<R: Read, W: Write>(
                     // banner says nothing about whether the node will take our call.
                     if answered.is_some() {
                         prove(&mut trace);
+                        if let Some(a) = asking.as_mut() {
+                            a.live_spot(&sp, unix_now(), Instant::now());
+                        }
+                    }
+                }
+                Action::Prompt(node_unix) => {
+                    if let Some(a) = asking.as_mut() {
+                        a.prompted(node_unix, Instant::now());
+                    }
+                }
+                Action::Past(sp, made_unix) => {
+                    if let Some(a) = asking.as_mut() {
+                        a.line(&sp, made_unix, Instant::now());
                     }
                 }
             }
         }
     }
+}
+
+/// This computer's clock, Unix seconds.
+fn unix_now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64)
 }
 
 impl Session {
@@ -765,7 +949,27 @@ impl Session {
 /// failure to count them. Two things are never reported, because neither says anything about
 /// the node: an attempt that `stop` cut short (the operator's save, or a pool that no longer
 /// wants this node), and a socket this process could not duplicate.
+///
+/// Nothing is asked of the node: this is how the skimmer feeds run. A human node's feed is
+/// [`run_catching_up`].
 pub fn run(
+    addr: &str,
+    call: &str,
+    on_spot: impl FnMut(&ClusterSpot),
+    stop: &AtomicBool,
+    connected: &AtomicBool,
+    outbox: &Mutex<VecDeque<String>>,
+    on_attempt: impl FnMut(&Outcome),
+) {
+    run_catching_up(
+        addr, call, on_spot, stop, connected, outbox, on_attempt, None,
+    );
+}
+
+/// [`run`], and once a node has taken the login, ask it for the spots it already holds, as
+/// `catch_up` says ([`recent`]).
+#[allow(clippy::too_many_arguments)]
+pub fn run_catching_up(
     addr: &str,
     call: &str,
     mut on_spot: impl FnMut(&ClusterSpot),
@@ -773,6 +977,7 @@ pub fn run(
     connected: &AtomicBool,
     outbox: &Mutex<VecDeque<String>>,
     mut on_attempt: impl FnMut(&Outcome),
+    mut catch_up: Option<recent::CatchUp<'_>>,
 ) {
     let mut backoff = BACKOFF_BASE;
     while !stop.load(Ordering::Relaxed) {
@@ -782,6 +987,7 @@ pub fn run(
                 Ok(reader) => {
                     // `connected` flips true inside pump when the login prompt is
                     // ANSWERED (not on bare TCP-establish), and clears on session end.
+                    let mut asking = catch_up.as_mut().map(|c| recent::Asking::new(addr, c));
                     let session = pump(
                         reader,
                         stream,
@@ -792,7 +998,11 @@ pub fn run(
                         outbox,
                         LIVE_TIMING,
                         &mut || on_attempt(&Outcome::LoggedIn),
+                        asking.as_mut(),
                     );
+                    if let Some(asking) = asking {
+                        asking.ended(Instant::now());
+                    }
                     // `connected` is true here iff a login prompt was ANSWERED — pump only
                     // ever sets it and this is the only place it is cleared, so the swap
                     // both reads the outcome and does the clearing.
@@ -1028,6 +1238,24 @@ mod proptests;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// [`super::pump`] as a feed that asks nothing runs it.
+    #[allow(clippy::too_many_arguments)]
+    fn pump<R: Read, W: Write>(
+        reader: R,
+        writer: W,
+        call: &str,
+        on_spot: &mut dyn FnMut(&ClusterSpot),
+        stop: &AtomicBool,
+        connected: &AtomicBool,
+        outbox: &Mutex<VecDeque<String>>,
+        timing: SessionTiming,
+        on_proved: &mut dyn FnMut(),
+    ) -> Session {
+        super::pump(
+            reader, writer, call, on_spot, stop, connected, outbox, timing, on_proved, None,
+        )
+    }
 
     #[test]
     fn parses_a_canonical_dx_spider_line() {

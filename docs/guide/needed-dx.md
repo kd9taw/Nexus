@@ -134,6 +134,9 @@ already played:
 the radio — then **Work it**, which QSYs and sets up the QSO. It fires the moment the spot
 lands rather than waiting for the board's own 30-second poll.*
 
+Only a spot that comes in live does this. The spots Nexus asks a cluster node for when it
+connects ([Catching up](spots.md#the-tour)) stand on the board as needed, without an alert.
+
 It carries the same need chip vocabulary as the board, and the bearing is there because turning
 the antenna is what those seconds get spent on. **It does not time out.** An alert that
 vanished while you were turning the rotator would be worse than none, so it stays until you

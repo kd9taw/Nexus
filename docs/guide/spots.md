@@ -1,7 +1,7 @@
 # Spots
 
-Spots is the raw feed: every DX-cluster and Reverse Beacon Network spot Nexus has
-taken in over the last twenty minutes, in one table, unranked. It is the "what's
+Spots is the raw feed: every DX-cluster and Reverse Beacon Network spot of the last
+twenty minutes that Nexus has, in one table, unranked. It is the "what's
 on the air" list — the [Needed board](needed-dx.md) is the "what should I work"
 list. Nothing here is scored against your log, nothing is hidden because you
 worked it in 1998, and nothing carries an evidence line; you get the report as it
@@ -37,6 +37,16 @@ pointer is on the list, it changes only every 15 seconds, so a row does not move
 as you click it. A spot ages out of the buffer at 20
 minutes (the Needed board's window is 15, so Spots holds a station about five
 minutes longer).
+
+**Catching up when you connect.** You do not start with an empty list. Once a human
+DX-cluster node has taken your login, Nexus asks it one time for its last 50 spots, and
+those from the last twenty minutes go into Spots, the Needed board, the band maps and the
+map, each with the age it really has. Nexus takes the age from the node's own clock, so a
+wrong computer clock does not matter. These spots never set off an alert or a sound and
+are not sent to your SDR's panadapter: only a spot that comes in live does that. After a
+lost connection Nexus asks again only if the node was away for two minutes or more, and
+never the same node twice within ten minutes. The RBN skimmer feeds are not asked, so
+their rows still build up as they come in.
 
 **One row per station per frequency.** A second report of the same call within
 2 kHz replaces the row and resets its age rather than adding another line, so a
@@ -237,8 +247,12 @@ arrive."
 - **A popped-out board forgets its other filters when you close it.** The window's
   search, sort and other chips go with the window; the next one opens on what your Spots
   view shows when you press Pop out.
-- **Twenty minutes, and nothing before that.** No history, no export, no "what did
-  I miss while I was away".
+- **Twenty minutes, and nothing before that.** When you connect, the nodes fill in up to
+  the last twenty minutes, as far as their last 50 spots go back; anything older is not
+  shown. No history and no export.
+- **Not every node can be read.** Nexus reads the answer that DXSpider and CC Cluster nodes
+  give. A node that refuses, or answers in another form, costs you nothing but the catching
+  up: live spots come in as always, and the connection log says so in one line.
 - **Declaring an unassisted entry empties the board.** The switch stops cluster/RBN
   ingestion *and* the read returns nothing, so a spot that arrived a second before
   you flipped it is invisible immediately rather than lingering until the buffer
