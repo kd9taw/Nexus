@@ -167,10 +167,10 @@ and skipped. The step is optional and you can import at any time from the
 the app useful on day one.
 
 **Where your contacts go** is on the same step. Nothing is sent from the wizard. Logins go in
-[Settings ▸ Confirmations](guide/settings-reference.md#confirmations), beside each service;
+[Settings ▸ Uploads and lookups ▸ Confirmations](guide/settings-reference.md#confirmations), beside each service;
 saving a QRZ, ClubLog or eQSL login there turns that service's upload on, and Nexus then sends
 it the contacts in your log it has no record of sending there, imported ones included. Tick
-**Open Settings ▸ Confirmations when I finish** to go there as the wizard closes.
+**Open Settings ▸ Uploads and lookups ▸ Confirmations when I finish** to go there as the wizard closes.
 
 ![Step 5 of the setup wizard, Your log: Import my ADIF log, and under Where your contacts go, the Open Settings ▸ Confirmations when I finish choice.](img/manual/wizard-log.webp)
 *Step 5 in Nexus 1.26.0-beta.7.*

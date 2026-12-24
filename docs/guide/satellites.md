@@ -511,7 +511,7 @@ plainly when it can't:
   hammers the sources. If the mirror itself is unreachable for a day, Nexus
   falls back to fetching CelesTrak's amateur group directly — a shorter list
   of 97, with every other bird keeping its row marked "no elements" until the
-  mirror is back. The Satellites section and Settings ▸ Orbital elements show
+  mirror is back. The Satellites section and Settings ▸ Satellites ▸ Orbital elements show
   the age, fetch time and source. **Update now** forces a refresh; **Import from file**
   loads a downloaded TLE/keps file — the path for offline shacks
   and brand-new launches no source carries yet.

@@ -56,7 +56,7 @@ with transmit off, and nothing in the wizard keys your radio.
 - **Look and feel** picks the theme and the text size. An install that never chooses is Dark.
 - **Your station**, **Your rig** and **Your log** take your callsign and grid, find and test
   the radio, and import an ADIF log. Nothing is uploaded from the wizard: logins stay in
-  [Settings ▸ Confirmations](settings-reference.md#confirmations).
+  [Settings ▸ Uploads and lookups ▸ Confirmations](settings-reference.md#confirmations).
 - **Layout** picks **Full** or **Simple**. The button at the right end of the top bar changes
   it at any time.
 - **Finish** asks for your license class, and says three things worth knowing: **Stop TX** is

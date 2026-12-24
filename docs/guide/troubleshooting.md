@@ -638,7 +638,7 @@ finds TQSL in:
 - Linux: `/usr/bin/tqsl`, `/usr/local/bin/tqsl`, `/opt/tqsl/bin/tqsl`, then PATH
 
 If TQSL is somewhere else, set **TQSL path** in
-[Settings ▸ Confirmations](settings-reference.md#confirmations).
+[Settings ▸ Uploads and lookups ▸ Confirmations](settings-reference.md#confirmations).
 
 **A station location must be set** before upload is allowed. TQSL exit 5 with a location marker
 in stderr means the station location name in Settings does not match any location in your TQSL
