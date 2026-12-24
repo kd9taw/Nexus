@@ -309,6 +309,29 @@ fn a_macro_sent_after_the_stop_is_not_cut_by_its_cw_stop() {
     );
 }
 
+/// …nor is a message queued behind a stop the loop has not taken yet (TX Off, TX On and Enter, all
+/// between two ticks): its first word waits for the tick after the CW stop.
+#[test]
+fn a_message_queued_behind_an_untaken_stop_is_not_cut_by_its_cw_stop() {
+    let mut k = Keyed::new(3073, How::OwedAndWord, |_| None);
+    k.t += 5_000.0; // the first message has keyed out: a word could go on the stop's own tick
+    let (mut sent, _) = k.stopped_by(|e| {
+        e.set_tx_enabled(false);
+        e.set_tx_enabled(true);
+        e.send_cw_armed("K1ABC").expect("premise: queued");
+        assert!(e.cw_abort_pending(), "premise: the stop is still to come");
+    });
+    let from = k.lines(0).len();
+    k.tick();
+    sent.extend(k.lines(from));
+    let word = sent.iter().position(|l| l.starts_with("b K1ABC"));
+    let last_stop = sent.iter().rposition(|l| l == "\\stop_morse");
+    assert!(
+        word.is_some() && last_stop.is_some() && last_stop < word,
+        "the stop, then the word: {sent:?}"
+    );
+}
+
 /// ⭐ EVERY WAY THE LOOP LETS GO OF A RADIO unkeys it first too: a radio change, the loop's own end
 /// on an error, and quitting (its stop, then the CW stop `run_radio` sends behind it).
 #[test]
