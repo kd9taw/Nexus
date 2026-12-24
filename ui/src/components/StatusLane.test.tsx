@@ -17,6 +17,7 @@ afterEach(() => {
   act(() => {
     setStatus('audio', null)
     setStatus('scope', null)
+    setStatus('logSave', null)
   })
   cleanup()
 })
@@ -117,6 +118,16 @@ describe('the lane box with nothing in it', () => {
   })
 })
 
+describe('the sign that the log is not saved, which can stand for hours', () => {
+  it('⛔ stands behind a critical alarm that comes up later, and before a warning', () => {
+    render(<StatusLane />)
+    act(() => setStatus('scope', { tier: 'warning', message: 'NO RF SCOPE' }))
+    act(() => setStatus('logSave', { tier: 'critical', message: 'LOG NOT SAVED' }))
+    act(() => setStatus('audio', { tier: 'critical', message: 'RADIO ENGINE STOPPED' }))
+    const all = [...document.querySelectorAll('.status-chip')].map((c) => c.textContent)
+    expect(all.map((c) => ['RADIO ENGINE', 'LOG NOT', 'NO RF'].findIndex((w) => c?.includes(w)))).toEqual([0, 1, 2])
+  })
+})
 
 // "PTT OFF NOT CONFIRMED" cut to "PTT OFF…" says the opposite. Nothing lays out here, so the widths are given: a chip is as
 // wide as the words it draws, 8 px a letter behind a 30 px flag. The real ones are probe/alarmcell-probe.mjs's.
