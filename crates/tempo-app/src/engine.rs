@@ -48,6 +48,11 @@ mod club_log_tests;
 /// sent, and only to that club, in that running, for that contest.
 #[cfg(test)]
 mod club_queue_tests;
+pub mod cockpit_save;
+/// The cockpits' switches and key editors, on a disk that does not answer (a FIFO, so unix only).
+#[cfg(all(test, unix))]
+mod cockpit_save_tests;
+use cockpit_save::{CockpitSave, Field};
 mod contest_before;
 /// The station as it was before the contest changed it: taken, kept, let go, round-tripped.
 #[cfg(test)]
@@ -5557,6 +5562,9 @@ pub struct Engine {
     remote_radio_command: Option<remote_radio::Request>,
     remote_radio_selection: Option<remote_selection::Request>,
     remote_settings_path: Option<std::path::PathBuf>,
+    /// The cockpits' own saves on their way, by switch or editor: what a refused write puts back
+    /// ([`cockpit_save`]).
+    cockpit_presses: std::collections::HashMap<&'static str, cockpit_save::Presses>,
     remote_selection_host_ready: bool,
     remote_transmit: Option<crate::remote_control::transmit::TransmitPermit>,
     /// A streamed session's transmit presence, and its held PTT: see `engine/remote_stream.rs`.
@@ -9134,6 +9142,7 @@ impl Engine {
             remote_radio_command: None,
             remote_radio_selection: None,
             remote_settings_path: None,
+            cockpit_presses: Default::default(),
             remote_selection_host_ready: false,
             remote_transmit: None,
             remote_presence: None,
@@ -10810,26 +10819,20 @@ impl Engine {
     ///
     /// NEVER a form save, for two transmit-path reasons: `apply_settings` advances `tx_gate_gen`,
     /// so an over the operator had just queued would not key, and it revokes Remote actuation.
-    /// This is the atomic preference save instead ([`Self::save_remote_preferences`], the path
-    /// the satellite Doppler switch reuses): the two fields replaced on a copy of the live
-    /// `macros`, the copy required to round-trip EXACTLY — so a malformed entry, which a LOAD
-    /// forgives entry by entry, is refused here rather than silently dropped — then persisted and
-    /// adopted. A refused or failed save changes nothing. `apply_settings_inner` keeps both
+    /// This is a cockpit's narrow save instead ([`cockpit_save`]): the two fields replaced on a
+    /// copy of the live settings, the copy required to round-trip EXACTLY — so a malformed entry,
+    /// which a LOAD forgives entry by entry, is refused here rather than silently dropped — then
+    /// adopted, and written off the Engine lock. A refused or failed save changes nothing. `apply_settings_inner` keeps both
     /// fields on a form save, which is what makes this the one writer.
     pub fn save_rtty_macros(
         &mut self,
         profiles: serde_json::Value,
         active: serde_json::Value,
-    ) -> Result<(), crate::remote_control::Reason> {
-        use crate::remote_control::Reason;
-        let mut macros =
-            serde_json::to_value(&self.settings.macros).map_err(|_| Reason::InvalidAction)?;
-        let fields = macros.as_object_mut().ok_or(Reason::InvalidAction)?;
-        fields.insert("rttyProfiles".into(), profiles);
-        fields.insert("activeRttyProfile".into(), active);
-        let mut values = serde_json::Map::new();
-        values.insert("macros".into(), macros);
-        self.save_remote_preferences(&values, &["macros"])
+    ) -> Result<CockpitSave, crate::remote_control::Reason> {
+        self.save_from_cockpit(vec![
+            (Field::Macros("rttyProfiles"), profiles),
+            (Field::Macros("activeRttyProfile"), active),
+        ])
     }
 
     /// ⛔ **THE ONE WRITER of the PSK cockpit's macro sets** — `macros.pskProfiles` and
@@ -10842,16 +10845,11 @@ impl Engine {
         &mut self,
         profiles: serde_json::Value,
         active: serde_json::Value,
-    ) -> Result<(), crate::remote_control::Reason> {
-        use crate::remote_control::Reason;
-        let mut macros =
-            serde_json::to_value(&self.settings.macros).map_err(|_| Reason::InvalidAction)?;
-        let fields = macros.as_object_mut().ok_or(Reason::InvalidAction)?;
-        fields.insert("pskProfiles".into(), profiles);
-        fields.insert("activePskProfile".into(), active);
-        let mut values = serde_json::Map::new();
-        values.insert("macros".into(), macros);
-        self.save_remote_preferences(&values, &["macros"])
+    ) -> Result<CockpitSave, crate::remote_control::Reason> {
+        self.save_from_cockpit(vec![
+            (Field::Macros("pskProfiles"), profiles),
+            (Field::Macros("activePskProfile"), active),
+        ])
     }
 
     /// ⛔ **The CW cockpit's macro save** — `macros.cwProfiles` and `macros.activeCwProfile`, from
@@ -10868,45 +10866,39 @@ impl Engine {
         &mut self,
         profiles: serde_json::Value,
         active: serde_json::Value,
-    ) -> Result<(), crate::remote_control::Reason> {
+    ) -> Result<CockpitSave, crate::remote_control::Reason> {
         use crate::remote_control::Reason;
         let count = profiles.as_array().ok_or(Reason::InvalidAction)?.len();
         let index = active.as_u64().ok_or(Reason::InvalidAction)?;
         if index >= count.max(1) as u64 {
             return Err(Reason::InvalidAction);
         }
-        let mut macros =
-            serde_json::to_value(&self.settings.macros).map_err(|_| Reason::InvalidAction)?;
-        let fields = macros.as_object_mut().ok_or(Reason::InvalidAction)?;
-        fields.insert("cwProfiles".into(), profiles);
-        fields.insert("activeCwProfile".into(), active);
-        let mut values = serde_json::Map::new();
-        values.insert("macros".into(), macros);
-        self.save_remote_preferences(&values, &["macros"])
+        self.save_from_cockpit(vec![
+            (Field::Macros("cwProfiles"), profiles),
+            (Field::Macros("activeCwProfile"), active),
+        ])
     }
 
     /// The ESM switch in a cockpit's TX dock: `contest_esm_cw`, `contest_esm_rtty` or
     /// `contest_esm_phone` (`cockpit` is `cw`, `rtty` or `phone`), saved alone.
     ///
     /// NEVER a form save: `apply_settings` clears the transmit queues and advances
-    /// `tx_gate_gen`, and this switch is flipped in the middle of a contest. This is the atomic
-    /// preference save [`Self::save_rtty_macros`] uses, so it writes the one switch and cannot
+    /// `tx_gate_gen`, and this switch is flipped in the middle of a contest. This is the narrow
+    /// save [`Self::save_rtty_macros`] uses, so it writes the one switch and cannot
     /// key, tune or touch the TX-enable latch. Settings ▸ Contesting saves the same three with
     /// its form, as it saves every other field there.
     pub fn set_contest_esm(
         &mut self,
         cockpit: &str,
         on: bool,
-    ) -> Result<(), crate::remote_control::Reason> {
+    ) -> Result<CockpitSave, crate::remote_control::Reason> {
         let key = match cockpit {
             "cw" => "contestEsmCw",
             "rtty" => "contestEsmRtty",
             "phone" => "contestEsmPhone",
             _ => return Err(crate::remote_control::Reason::InvalidAction),
         };
-        let mut values = serde_json::Map::new();
-        values.insert(key.into(), serde_json::Value::Bool(on));
-        self.save_remote_preferences(&values, &[key])
+        self.save_from_cockpit(vec![(Field::Top(key), on.into())])
     }
 
     /// ⛔ **THE ONE WRITER of `launch_at_login`** (Settings ▸ Start at sign-in). The caller has
@@ -15791,10 +15783,11 @@ impl Engine {
     /// CW speed match on or off: the contest strip's switch, saved alone. NEVER a form save, for
     /// [`Self::set_contest_esm`]'s reason: `apply_settings` clears the transmit queues, and this is
     /// flipped in the middle of a contest.
-    pub fn set_cw_speed_match(&mut self, on: bool) -> Result<(), crate::remote_control::Reason> {
-        let mut values = serde_json::Map::new();
-        values.insert("cwSpeedMatch".into(), serde_json::Value::Bool(on));
-        self.save_remote_preferences(&values, &["cwSpeedMatch"])
+    pub fn set_cw_speed_match(
+        &mut self,
+        on: bool,
+    ) -> Result<CockpitSave, crate::remote_control::Reason> {
+        self.save_from_cockpit(vec![(Field::Top("cwSpeedMatch"), on.into())])
     }
 
     /// Recent expanded CW transmissions (oldest→newest) — the cockpit's SENT echo.
@@ -55059,7 +55052,8 @@ mod tests {
         let (mut e, path, _lock) = rtty_macro_engine("form");
         let mut panel = e.settings().clone(); // read BEFORE the cockpit edit
         e.save_rtty_macros(contest_f1_edit(), serde_json::json!("contest"))
-            .expect("the cockpit edit saves");
+            .expect("the cockpit edit saves")
+            .written();
 
         panel.op_name = "Edited in the panel".into();
         e.apply_settings(panel);
@@ -55103,7 +55097,8 @@ mod tests {
         assert_eq!(roles(&e), mapped, "a form save did not adopt the mapping");
 
         e.save_rtty_macros(contest_f1_edit(), serde_json::json!("contest"))
-            .expect("the cockpit edit saves");
+            .expect("the cockpit edit saves")
+            .written();
         assert_eq!(
             serde_json::to_value(&e.settings().macros).unwrap()["rttyProfiles"],
             contest_f1_edit(),
@@ -55131,7 +55126,8 @@ mod tests {
     fn a_factory_reset_and_a_restored_backup_both_move_the_rtty_macros() {
         let (mut e, path, _lock) = rtty_macro_engine("restore");
         e.save_rtty_macros(contest_f1_edit(), serde_json::json!("contest"))
-            .expect("the cockpit edit saves");
+            .expect("the cockpit edit saves")
+            .written();
 
         // FACTORY RESET — what `reset_settings` sends.
         let mut fresh = Settings::default();
@@ -55183,7 +55179,8 @@ mod tests {
         expected["macros"]["activeRttyProfile"] = serde_json::json!("contest");
 
         e.save_rtty_macros(contest_f1_edit(), serde_json::json!("contest"))
-            .unwrap();
+            .unwrap()
+            .written();
         assert_eq!(
             e.tx_gate_gen, generation,
             "a macro save advanced the TX gate generation — a queued over would not key"
@@ -55247,7 +55244,8 @@ mod tests {
         let (mut e, path, _lock) = psk_macro_engine("form");
         let mut panel = e.settings().clone(); // read BEFORE the cockpit edit
         e.save_psk_macros(psk_contest_f1_edit(), serde_json::json!("contest"))
-            .expect("the cockpit edit saves");
+            .expect("the cockpit edit saves")
+            .written();
 
         panel.op_name = "Edited in the panel".into();
         e.apply_settings(panel);
@@ -55283,14 +55281,16 @@ mod tests {
         // RTTY holds a set of its own first, so "PSK wrote RTTY's field" is visible as a CHANGE
         // rather than as two empty lists that agree.
         e.save_rtty_macros(contest_f1_edit(), serde_json::json!("contest"))
-            .unwrap();
+            .unwrap()
+            .written();
         let generation = e.tx_gate_gen;
         let mut expected = serde_json::to_value(e.settings()).unwrap();
         expected["macros"]["pskProfiles"] = psk_contest_f1_edit();
         expected["macros"]["activePskProfile"] = serde_json::json!("everyday");
 
         e.save_psk_macros(psk_contest_f1_edit(), serde_json::json!("everyday"))
-            .unwrap();
+            .unwrap()
+            .written();
         assert_eq!(
             e.tx_gate_gen, generation,
             "a macro save advanced the TX gate generation — a queued over would not key"
@@ -55356,9 +55356,11 @@ mod tests {
         };
         let mut panel = serde_json::to_value(e.settings()).unwrap(); // read BEFORE the cockpit edit
         e.save_rtty_macros(sixteen("R"), serde_json::json!("everyday"))
-            .expect("sixteen RTTY keys save");
+            .expect("sixteen RTTY keys save")
+            .written();
         e.save_psk_macros(sixteen("P"), serde_json::json!(""))
-            .expect("sixteen PSK keys save");
+            .expect("sixteen PSK keys save")
+            .written();
 
         panel["macros"]["cwMacroCount"] = serde_json::json!(12);
         panel["macros"]["rttyMacroCount"] = serde_json::json!(16);
@@ -55392,7 +55394,8 @@ mod tests {
         let mut edited = sixteen("R");
         edited[0]["macros"][15]["text"] = serde_json::json!("RTTY 16 EDITED");
         e.save_rtty_macros(edited.clone(), serde_json::json!("everyday"))
-            .expect("the edit of key 16 saves");
+            .expect("the edit of key 16 saves")
+            .written();
         let live = serde_json::to_value(&e.settings().macros).unwrap();
         assert_eq!(live["rttyProfiles"], edited);
         for (field, want) in [
@@ -55455,7 +55458,8 @@ mod tests {
         expected["macros"]["activeCwProfile"] = serde_json::json!(1);
 
         e.save_cw_macros(cw_profiles_edit(), serde_json::json!(1))
-            .unwrap();
+            .unwrap()
+            .written();
         assert_eq!(
             e.remote_actuation_context_generation(),
             actuation,
@@ -57435,7 +57439,7 @@ mod tests {
             e.settings().contest_esm_phone,
             e.settings().contest_esm_call_once,
         );
-        e.set_contest_esm("cw", true).expect("saved");
+        e.set_contest_esm("cw", true).expect("saved").written();
         assert!(e.settings().contest_esm_cw);
         assert_eq!(
             (
@@ -57455,14 +57459,14 @@ mod tests {
         let saved: Settings =
             serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         assert!(saved.contest_esm_cw, "on disk");
-        e.set_contest_esm("phone", true).expect("saved");
-        e.set_contest_esm("rtty", true).expect("saved");
+        e.set_contest_esm("phone", true).expect("saved").written();
+        e.set_contest_esm("rtty", true).expect("saved").written();
         assert!(e.settings().contest_esm_phone && e.settings().contest_esm_rtty);
-        e.set_contest_esm("cw", false).expect("saved");
+        e.set_contest_esm("cw", false).expect("saved").written();
         assert!(!e.settings().contest_esm_cw);
         assert_eq!(
-            e.set_contest_esm("ft8", true),
-            Err(crate::remote_control::Reason::InvalidAction),
+            e.set_contest_esm("ft8", true).err(),
+            Some(crate::remote_control::Reason::InvalidAction),
             "no switch outside the three cockpits"
         );
         let _ = std::fs::remove_dir_all(&dir);

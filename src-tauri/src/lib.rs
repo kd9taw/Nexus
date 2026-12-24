@@ -6335,6 +6335,72 @@ mod journal_tests {
         drop(rt);
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    /// ⛔ The cockpits' own saves, by their commands: while the disk does not answer, the change is
+    /// in use, the Engine lock is free (Stop TX needs it) and no answer is given. A write that then
+    /// fails is told as not saved, and the change is taken back.
+    #[test]
+    fn a_cockpits_save_waits_for_the_disk_without_the_engine_lock() {
+        use tauri::Manager as _;
+        fn keys() -> serde_json::Value {
+            serde_json::json!([{"name": "contest", "macros": [
+                {"key": "F1", "label": "Run", "text": "CQ TEST"}
+            ]}])
+        }
+        type Press = fn(State<SharedEngine>) -> Result<(), String>;
+        let presses: [(&str, Press); 5] = [
+            ("esm", |s| set_contest_esm(s, "cw".into(), true)),
+            ("speed", |s| set_cw_speed_match(s, true)),
+            ("rtty", |s| {
+                set_rtty_macros(s, keys(), "contest".into()).map(drop)
+            }),
+            ("psk", |s| {
+                set_psk_macros(s, keys(), "contest".into()).map(drop)
+            }),
+            ("cw", |s| set_cw_macros(s, keys(), 0.into()).map(drop)),
+        ];
+        for (tag, press) in presses {
+            let dir =
+                std::env::temp_dir().join(format!("nexus-cockpit-{tag}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            let path = dir.join("settings.json");
+            let fifo = Settings::tmp_path(&path);
+            let made = std::process::Command::new("mkfifo").arg(&fifo).status();
+            assert!(made.expect("mkfifo runs").success(), "premise: a FIFO");
+            let mut e = Engine::new("W9XYZ", "EN61", 0);
+            e.configure_remote_settings_store(path);
+            let before = serde_json::to_value(e.settings()).unwrap();
+            let engine: SharedEngine = std::sync::Arc::new(std::sync::Mutex::new(e));
+            let now = |engine: &SharedEngine| {
+                serde_json::to_value(engine_lock(engine).settings()).unwrap()
+            };
+            let (tx, rx) = std::sync::mpsc::channel();
+            let theirs = engine.clone();
+            std::thread::spawn(move || {
+                let app = tauri::test::mock_app();
+                app.manage(theirs);
+                let _ = tx.send(press(app.state()));
+            });
+            let waited = rx.recv_timeout(Duration::from_millis(400)).is_err();
+            // Observe first and assert after the release (see the exit-path test).
+            let in_use = engine_try_lock(&engine)
+                .map(|e| serde_json::to_value(e.settings()).unwrap() != before);
+            let in_use = in_use.ok();
+            // Read to its end: the write then fails at its fsync, as one to a FIFO does. The name
+            // goes first, so the write that puts the change back meets an ordinary file.
+            let mut reader = std::fs::File::open(&fifo).expect("open the FIFO");
+            let _ = std::fs::remove_file(&fifo);
+            let _ = std::io::copy(&mut reader, &mut std::io::sink());
+            let answer = rx.recv_timeout(Duration::from_secs(10));
+            assert_eq!(in_use, Some(true), "{tag}: in use, and the lock free");
+            assert!(waited, "{tag}: no answer while the write is on its way");
+            let refused = answer.expect(tag).expect_err(tag);
+            assert!(refused.contains("not saved"), "{tag}: {refused}");
+            assert_eq!(now(&engine), before, "{tag}: taken back");
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -36086,9 +36152,29 @@ fn set_cw_rst_sent(state: State<'_, SharedEngine>, rst: String) -> Result<(), St
 /// save. It changes only the speed an answer keys at.
 #[tauri::command(async)]
 fn set_cw_speed_match(state: State<'_, SharedEngine>, on: bool) -> Result<(), String> {
-    engine_lock(&state)
-        .set_cw_speed_match(on)
-        .map_err(|reason| format!("CW speed match was not saved ({reason:?})"))
+    save_from_cockpit(&state, "CW speed match was", |eng| {
+        eng.set_cw_speed_match(on)
+    })
+}
+
+/// A cockpit's switch or key editor saved: `press` puts the change in use holding the Engine lock,
+/// and its write is waited for with the lock let go, so a disk that does not answer holds up this
+/// answer and nothing else. `what` begins the sentence a refusal is told in.
+fn save_from_cockpit(
+    engine: &SharedEngine,
+    what: &str,
+    press: impl FnOnce(
+        &mut Engine,
+    ) -> Result<
+        tempo_app::engine::cockpit_save::CockpitSave,
+        tempo_app::remote_control::Reason,
+    >,
+) -> Result<(), String> {
+    let saved = press(&mut engine_lock(engine))
+        .map_err(|reason| format!("{what} not saved ({reason:?})"))?;
+    saved
+        .landed(engine)
+        .map_err(|e| format!("{what} not saved: {e}"))
 }
 
 /// Set the CW keyer speed in WPM (5–50).
@@ -37319,10 +37405,11 @@ fn set_rtty_macros(
     profiles: serde_json::Value,
     active: serde_json::Value,
 ) -> Result<tempo_app::settings::Macros, String> {
-    let mut eng = engine_lock(&state);
-    eng.save_rtty_macros(profiles, active)
-        .map_err(|reason| format!("RTTY macros were not saved ({reason:?})"))?;
-    Ok(eng.settings().macros.clone())
+    save_from_cockpit(&state, "RTTY macros were", |eng| {
+        eng.save_rtty_macros(profiles, active)
+    })?;
+    let macros = engine_lock(&state).settings().macros.clone();
+    Ok(macros)
 }
 
 /// The ESM switch in the CW, RTTY or Phone cockpit's TX dock (`cockpit`: `cw`, `rtty`, `phone`):
@@ -37334,9 +37421,9 @@ fn set_contest_esm(
     cockpit: String,
     on: bool,
 ) -> Result<(), String> {
-    engine_lock(&state)
-        .set_contest_esm(&cockpit, on)
-        .map_err(|reason| format!("Enter Sends Message was not saved ({reason:?})"))
+    save_from_cockpit(&state, "Enter Sends Message was", |eng| {
+        eng.set_contest_esm(&cockpit, on)
+    })
 }
 
 /// The PSK cockpit's macro editor and its Everyday/Contest switch (#316) — `set_rtty_macros`'
@@ -37349,10 +37436,11 @@ fn set_psk_macros(
     profiles: serde_json::Value,
     active: serde_json::Value,
 ) -> Result<tempo_app::settings::Macros, String> {
-    let mut eng = engine_lock(&state);
-    eng.save_psk_macros(profiles, active)
-        .map_err(|reason| format!("PSK macros were not saved ({reason:?})"))?;
-    Ok(eng.settings().macros.clone())
+    save_from_cockpit(&state, "PSK macros were", |eng| {
+        eng.save_psk_macros(profiles, active)
+    })?;
+    let macros = engine_lock(&state).settings().macros.clone();
+    Ok(macros)
 }
 
 /// The CW cockpit's key editor: `macros.cwProfiles` + `macros.activeCwProfile` in one atomic write
@@ -37365,10 +37453,11 @@ fn set_cw_macros(
     profiles: serde_json::Value,
     active: serde_json::Value,
 ) -> Result<tempo_app::settings::Macros, String> {
-    let mut eng = engine_lock(&state);
-    eng.save_cw_macros(profiles, active)
-        .map_err(|reason| format!("CW macros were not saved ({reason:?})"))?;
-    Ok(eng.settings().macros.clone())
+    save_from_cockpit(&state, "CW macros were", |eng| {
+        eng.save_cw_macros(profiles, active)
+    })?;
+    let macros = engine_lock(&state).settings().macros.clone();
+    Ok(macros)
 }
 
 /// The contest logger window's panel slug: the whole contest screen and the log line, for a
