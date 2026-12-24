@@ -191,6 +191,8 @@ pub(super) struct ReceiverFollow {
     slow: bool,
     /// A receiver was just selected: when the other one is read again ([`OTHER_AFTER_MS`]).
     other_due: Option<f64>,
+    /// …and when it was last asked for ([`OTHER_STALE_MS`]).
+    other_asked_at: f64,
     /// How many times in a row the receiver not selected could not be read
     /// ([`RadioLoop::read_other_receiver`]).
     other_misses: u8,
@@ -283,6 +285,9 @@ impl ReceiverFollow {
 /// what is read at once is not taken within [`OTHER_TOO_NEAR_HZ`] of the new receiver's dial, and
 /// it is read again once that is over.
 const OTHER_AFTER_MS: f64 = 1_500.0;
+/// A reading of the other receiver older than this is made again at the next turn, not at the
+/// next answer to `v`: nothing is read while keyed, so behind an over it is as old as the over.
+const OTHER_STALE_MS: f64 = 3_500.0;
 /// Further than a hand turns a dial in that time.
 const OTHER_TOO_NEAR_HZ: u64 = 100_000;
 
@@ -606,30 +611,38 @@ impl RadioLoop {
             self.receiver.strays = None;
         }
         self.show_receiver(engine);
-        self.read_other_receiver(engine, rig, on);
+        self.read_other_receiver(engine, rig, on, now);
     }
 
     /// The second reading of the other receiver after a change, once it is due
-    /// ([`OTHER_AFTER_MS`]); from then on it is read behind each answer to the poll's question.
+    /// ([`OTHER_AFTER_MS`]); from then on it is read behind each answer to the poll's question, or
+    /// here where that is late ([`OTHER_STALE_MS`]).
     pub(super) fn tend_other_receiver(
         &mut self,
         engine: &Arc<Mutex<Engine>>,
         rig: &mut Rig,
         now: f64,
     ) {
-        if self.receiver.other_due.is_some_and(|due| now >= due) {
+        let stale = now - self.receiver.other_asked_at >= OTHER_STALE_MS;
+        if stale || self.receiver.other_due.is_some_and(|due| now >= due) {
             self.receiver.other_due = None;
             if let Some(on) = self.receiver.last {
-                self.read_other_receiver(engine, rig, on);
+                self.read_other_receiver(engine, rig, on, now);
             }
         }
     }
 
     /// Read the receiver that is NOT selected (`on` is) and tell the engine. After a first miss
     /// what is known of it stands; after a second nothing is known of it any more.
-    fn read_other_receiver(&mut self, engine: &Arc<Mutex<Engine>>, rig: &mut Rig, on: ReceiverId) {
+    fn read_other_receiver(
+        &mut self,
+        engine: &Arc<Mutex<Engine>>,
+        rig: &mut Rig,
+        on: ReceiverId,
+        now: f64,
+    ) {
         let missed = self.receiver.other_misses > 0;
-        if let Some(read) = self.ask_other_receiver(engine, rig, on) {
+        if let Some(read) = self.ask_other_receiver(engine, rig, on, now) {
             if read.is_some() || missed {
                 tell_other_receiver(&mut engine_lock(engine), other_than(on), read);
             }
@@ -648,6 +661,7 @@ impl RadioLoop {
         engine: &Arc<Mutex<Engine>>,
         rig: &mut Rig,
         on: ReceiverId,
+        now: f64,
     ) -> Option<Option<(Option<u64>, bool)>> {
         {
             let eng = engine_lock(engine);
@@ -657,6 +671,7 @@ impl RadioLoop {
                 return None;
             }
         }
+        self.receiver.other_asked_at = now;
         let misses = self.receiver.other_misses;
         self.receiver.other_misses = misses.wrapping_add(1).max(1);
         if misses >= 2 && !misses.is_multiple_of(10) {
@@ -693,7 +708,7 @@ impl RadioLoop {
         self.receiver.other_misses = 0;
         self.receiver.other_due = Some(now + OTHER_AFTER_MS);
         let other = self.receiver.last.and_then(|on| {
-            let (other, split) = self.ask_other_receiver(engine, rig, on)??;
+            let (other, split) = self.ask_other_receiver(engine, rig, on, now)??;
             let near = other
                 .is_some_and(|other| read.is_none_or(|hz| hz.abs_diff(other) <= OTHER_TOO_NEAR_HZ));
             (!near).then_some((other_than(on), (other, split)))

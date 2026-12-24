@@ -2485,6 +2485,28 @@ fn the_other_receiver_is_asked_only_where_the_radio_may_transmit_on_it() {
     assert!(asked(&two), "control: SUB");
 }
 
+/// ⛔ MAIN TURNED OUTSIDE DURING AN OVER, SUB SELECTED. Nothing is read while keyed, and with one short
+/// over behind another the three-second round never came: the next key went out on a MAIN nobody
+/// had looked at. It is looked at as soon as the over ends, whatever its length.
+#[test]
+fn main_turned_during_an_over_is_seen_as_soon_as_it_ends() {
+    for over_ms in [4_000, 4_600, 5_200, 5_800, 6_400] {
+        let mut s = a_general_with_main_outside();
+        s.stub.lock().unwrap().hz[0] = 14_240_000;
+        s.press_at_the_radio(true);
+        s.run_ms(8_000);
+        assert!(allowed(&s), "scene: both inside: {:?}", s.lines());
+        s.engine.lock().unwrap().set_ptt(true);
+        s.run_ms(over_ms / 2);
+        assert!(s.state.manual_ptt_applied, "scene: on the air");
+        s.stub.lock().unwrap().hz[0] = 14_200_000;
+        s.run_ms(over_ms / 2);
+        s.engine.lock().unwrap().set_ptt(false);
+        s.run_ms(1_000);
+        assert!(!allowed(&s), "an over of {over_ms} ms: {:?}", s.lines());
+    }
+}
+
 /// ⛔ THE LINK LOST AND BACK, THE SAME RADIO: at no moment does the lock MAIN put on open. The link
 /// is given up on and taken up again as in the app: nothing answers for ten seconds.
 #[test]
