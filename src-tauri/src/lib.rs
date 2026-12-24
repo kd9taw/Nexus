@@ -50148,6 +50148,14 @@ mod upload_record_tests {
 
         const NOW: i64 = 1_792_324_800;
 
+        /// Where these tests' programs stand and Nexus is told to find them: a loopback address of
+        /// their own, not 127.0.0.1. Other tests' left-over clients go on dialling 127.0.0.1 at ports
+        /// these tests may be handed, and one was counted as a second copy. At this address nobody
+        /// else connects, so every connection that arrives is Nexus's and counts, one with nothing on
+        /// it included: that is a fault too (#612). (Linux, where all of 127.0.0.0/8 is this
+        /// computer; macOS would need an alias.)
+        const HERE: std::net::Ipv4Addr = std::net::Ipv4Addr::new(127, 77, 0, 1);
+
         /// One test at a time: a port one lets go of is not then another's listener.
         static PORTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
         fn one_at_a_time() -> std::sync::MutexGuard<'static, ()> {
@@ -50172,7 +50180,7 @@ mod upload_record_tests {
             let (port, s) = crate::lan_client::tests::ports_below_the_ephemeral_range()
                 .find_map(|port| {
                     let s = unlistened();
-                    let at = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+                    let at = std::net::SocketAddr::from((HERE, port));
                     s.bind(&at.into()).ok().map(|()| (port, s))
                 })
                 .expect("a free port below the ephemeral range");
@@ -50242,24 +50250,41 @@ mod upload_record_tests {
             let l = listen(port);
             close(l);
             assert!(
-                std::net::TcpListener::bind(("127.0.0.1", port)).is_err(),
+                std::net::TcpListener::bind((HERE, port)).is_err(),
                 "another test's listener took the closed port"
             );
             assert!(
                 unlistened()
-                    .bind(&std::net::SocketAddr::from(([127, 0, 0, 1], port)).into())
+                    .bind(&std::net::SocketAddr::from((HERE, port)).into())
                     .is_err(),
                 "and a plain bind"
             );
             assert!(
-                std::net::TcpStream::connect(("127.0.0.1", port)).is_err(),
+                std::net::TcpStream::connect((HERE, port)).is_err(),
                 "nothing answers"
             );
             let l = listen(port);
-            let c = std::net::TcpStream::connect(("127.0.0.1", port));
+            let c = std::net::TcpStream::connect((HERE, port));
             assert!(c.is_ok(), "open again");
             drop(c);
             assert_eq!(arrived(&l).len(), 1);
+        }
+
+        /// The other promise ([`HERE`]): a stranger dialling the port at 127.0.0.1 does not reach the
+        /// stand-in, and a connection of Nexus's own with nothing on it does, and counts.
+        #[test]
+        fn a_stranger_never_arrives_and_an_empty_connection_of_nexus_counts() {
+            let port = free_port();
+            let l = listen(port);
+            // Bounded: some machines drop a dial to a closed port instead of refusing it.
+            let _ = std::net::TcpStream::connect_timeout(
+                &(std::net::Ipv4Addr::LOCALHOST, port).into(),
+                std::time::Duration::from_millis(100),
+            );
+            assert_eq!(arrived(&l).len(), 0, "a stranger");
+            let (host, _, _) = target(port);
+            drop(std::net::TcpStream::connect((host.as_str(), port)).unwrap());
+            assert_eq!(arrived_next(&l), [""], "Nexus's own");
         }
 
         /// What has come in, one entry a connection: the directive, empty if it brought none.
@@ -50294,14 +50319,6 @@ mod upload_record_tests {
             }
         }
 
-        /// The connections that have come in at a stand-in N3FJP carrying a command, as everything
-        /// Nexus sends it does. One with none is not Nexus's: a socket elsewhere still aimed at a
-        /// port the test was then handed (CI once counted one, in a run where Nexus wrote no N3FJP
-        /// line at all).
-        fn n3fjp_commands(l: &TcpListener) -> usize {
-            arrived(l).iter().filter(|d| d.contains("<CMD>")).count()
-        }
-
         /// The calls in what `arrived` read. A connection that brought no contact panics.
         fn calls(got: &[String]) -> Vec<String> {
             got.iter()
@@ -50318,7 +50335,7 @@ mod upload_record_tests {
         fn engine(n3fjp_port: u16) -> SharedEngine {
             let mut e = tempo_app::engine::Engine::new("W9XYZ", "EN61", 0);
             let mut s = e.settings().clone();
-            s.n3fjp_host = "127.0.0.1".into();
+            s.n3fjp_host = HERE.to_string();
             s.n3fjp_port = n3fjp_port;
             e.apply_settings(s);
             std::sync::Arc::new(std::sync::Mutex::new(e))
@@ -50378,7 +50395,7 @@ mod upload_record_tests {
         }
 
         fn target(dxk_port: u16) -> (String, u16, bool) {
-            ("127.0.0.1".to_string(), dxk_port - 1, false)
+            (HERE.to_string(), dxk_port - 1, false)
         }
 
         fn pass(
@@ -50769,7 +50786,7 @@ mod upload_record_tests {
 
             pass(&engine, gone, port, true, &mut wait);
             assert_eq!(arrived(&dxkeeper).len(), 0, "not DXKeeper");
-            assert_eq!(n3fjp_commands(&n3fjp), 0, "and not a service");
+            assert_eq!(arrived(&n3fjp).len(), 0, "and not a service");
             assert!(take(&engine).is_empty());
             assert_eq!(waiting(&engine), 0);
 
@@ -51061,7 +51078,7 @@ mod upload_record_tests {
             {
                 let mut e = crate::engine_lock(&engine);
                 let mut s = e.settings().clone();
-                s.adif_tcp_host = "127.0.0.1".into();
+                s.adif_tcp_host = HERE.to_string();
                 s.adif_tcp_port = port;
                 e.apply_settings(s);
             }
