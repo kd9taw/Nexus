@@ -468,6 +468,82 @@ describe('⛔ nothing half-set reaches the radio or a sound device', () => {
   })
 })
 
+describe('nothing typed is lost without a word', () => {
+  const said = () => vi.mocked(pushToast).mock.calls.map((c) => String(c[0])).join('\n')
+  beforeEach(() => vi.mocked(pushToast).mockClear())
+  const tooMany = async () => {
+    type(box('cqMaxCalls'), '100')
+    fireEvent.blur(box('cqMaxCalls'))
+    await rest()
+  }
+
+  it('a value outside its box\'s limits is named as Settings closes, with the reason', async () => {
+    const page = openOn({ cqMaxCalls: 8 })
+    await openTab('ft')
+    await tooMany()
+    page.unmount()
+    await rest()
+    expect(station.cqMaxCalls).toBe(8)
+    expect(said()).toMatch(/^Not saved, because Nexus did not take it: Stop CQ after N calls\. The old value stays\. ./)
+    expect(vi.mocked(pushToast).mock.calls).toHaveLength(1)
+  })
+
+  it('so is one the station refuses only after Settings is gone, once, with what it said', async () => {
+    const page = openOn({ cqMaxCalls: 8 })
+    await openTab('ft')
+    api.get('setSettings').mockRejectedValueOnce('The disk is full')
+    type(box('cqMaxCalls'), '9')
+    page.unmount()
+    await rest()
+    expect(saves()).toHaveLength(1)
+    expect(station.cqMaxCalls).toBe(8)
+    expect(said()).toMatch(/Stop CQ after N calls.*The disk is full/)
+    expect(vi.mocked(pushToast).mock.calls).toHaveLength(1)
+  })
+
+  it('and nothing is said of one that was saved, put back or typed right in the end', async () => {
+    const page = openOn({ cqMaxCalls: 8 })
+    await openTab('ft')
+    await tooMany()
+    type(box('cqMaxCalls'), '9')
+    page.unmount()
+    await rest()
+    expect(station.cqMaxCalls).toBe(9)
+    expect(said()).toBe('')
+  })
+
+  it('a refused value of the station stays through a change of radio, and Try again still asks for it', async () => {
+    openOn({ cqMaxCalls: 8 })
+    await openTab('ft')
+    api.get('setSettings').mockRejectedValueOnce('The disk is full')
+    type(box('cqMaxCalls'), '9')
+    fireEvent.blur(box('cqMaxCalls'))
+    await rest()
+    await openTab('radio')
+    const edit = screen.getAllByRole('button', { name: /edit/i })
+    fireEvent.click(edit[edit.length - 1])
+    await rest()
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    await rest()
+    expect(station.cqMaxCalls).toBe(9)
+  })
+
+  it('one of the radio that leaves the page is named', async () => {
+    openOn({ radios: [{ ...FTDX10, ratedWatts: 100 }, { ...IC7300, ratedWatts: 5 }], ratedWatts: 100 } as never)
+    await openTab('power')
+    api.get('setSettings').mockRejectedValueOnce('The disk is full')
+    const w = screen.getByLabelText(/^Rated/, { selector: 'input' }) as HTMLInputElement
+    type(w, '50')
+    fireEvent.blur(w)
+    await rest()
+    await openTab('radio')
+    const edit = screen.getAllByRole('button', { name: /edit/i })
+    fireEvent.click(edit[edit.length - 1])
+    await rest()
+    expect(said()).toMatch(/Not saved, because Nexus did not take it: Rated/)
+  })
+})
+
 describe('after a crash with something waiting', () => {
   it('the next start names it once, and a damaged note is no note', () => {
     noteWaiting(['Serial Port', 'Baud'])

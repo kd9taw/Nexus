@@ -948,6 +948,9 @@ export const EN = {
   'settings.saving.changeFor': "Change: {{name}}",
   'settings.saving.doneFor': "Done: {{name}}",
   'settings.saving.notSent': "Not sent, because it was still waiting: {{names}}. Nexus keeps the old values.",
+  'settings.saving.notTaken': "Not saved, because Nexus did not take it: {{names}}. The old value stays.",
+  'settings.saving.notUndone': "Not undone: {{name}} was changed somewhere else since. It stays as it was set there.",
+  'settings.saving.notUndoneRadio': "Not undone: {{name}} belongs to a radio that is no longer on this page.",
   'settings.help.about': 'About this',
   // The old Settings' names, for the search and the "Was under" lines (settings/oldPlaces.ts). Never reworded.
   'settings.old.station': 'Station',

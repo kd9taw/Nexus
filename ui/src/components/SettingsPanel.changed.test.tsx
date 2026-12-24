@@ -11,6 +11,7 @@ import { markLines } from './SettingsChanged'
 import { pageRow } from './settingsPages.testkit'
 import defaults from '../settings/defaults.json'
 import { linesOf } from '../settings/whatChanged'
+import { predictionGainDbi } from '../settings/antenna'
 import { SETTING_PLACES } from '../settings/settingPlaces'
 
 // THE BUDGET (2026-10-09). The slowest case here, "finds Rig & CAT by com port — a phrase absent from…", takes 0.24 s
@@ -182,6 +183,55 @@ describe('"What I changed"', () => {
     fireEvent.click(row())
     expect([...page().querySelectorAll('li > .settings-label')].map((l) => l.textContent)).toEqual(['Listening level', 'Sidetone pitch (Hz)'])
     expect(line('Listening level').textContent).toContain('Two, not in use')
+  })
+
+  it('one that waits for Apply is not back until it is applied: the line and the bar say the same', async () => {
+    await openOn({ adifTcpPort: 5000 })
+    fireEvent.click(row())
+    const li = () => [...page().querySelectorAll('li')].find((l) => /5000/.test(l.textContent!))!
+    const button = li().querySelector('button')!
+    fireEvent.click(button)
+    await waitFor(() => expect(li().textContent).toContain(`Yours: 5000 · Not applied yet: ${defaults.adifTcpPort}`))
+    expect(li().textContent).not.toMatch(/Back to the default|It was/)
+    expect(button.hidden).toBe(true)
+    expect(document.querySelector('.settings-savebar')!.textContent).toMatch(/Not applied yet:/)
+    expect(station.adifTcpPort).toBe(5000)
+    // Discarded, it can be put back again; applied, it is back.
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }))
+    await waitFor(() => expect(button.hidden).toBe(false))
+    expect(li().textContent).not.toContain('Not applied yet')
+    fireEvent.click(button)
+    fireEvent.click(await screen.findByRole('button', { name: 'Apply' }))
+    await waitFor(() => expect(station.adifTcpPort).toBe(defaults.adifTcpPort))
+    await waitFor(() => expect(li().textContent).toContain('Back to the default. It was: 5000'))
+  })
+
+  it('a refused "Put back" is not said to be done', async () => {
+    await openOn({ popupCorner: 'top-left' })
+    fireEvent.click(row())
+    api.get('setSettings').mockRejectedValueOnce('The disk is full')
+    fireEvent.click(screen.getByRole('button', { name: 'Put Pop-up corner back to the default' }))
+    await screen.findByText(/^Not saved: Pop-up corner/)
+    expect(line('Pop-up corner').textContent).toContain('Yours: Top left')
+  })
+
+  it.each([
+    ['a typed 0 over an old RX gain is no gain', { antRxGainDbi: 6, antGainAnswered: true }, null],
+    ['a typed 0 and nothing else', { antennaKind: 'loop', antGainAnswered: true }, null],
+    ['the typed gain, never the old RX one beside it', { antTxGainDbi: 9, antRxGainDbi: 6, antGainAnswered: true }, '9'],
+    ['the old RX gain while it stands in', { antRxGainDbi: 6 }, '6'],
+    ['the usual gain filled in for a type', { antennaKind: 'dipole', antTypeGainDbi: 2.15 }, '2.15'],
+  ])('lists the antenna gain in use alone: %s', async (_what, over, yours) => {
+    await openOn(over)
+    fireEvent.click(row())
+    const gain = line('Antenna gain (dBi)')
+    if (yours === null) return expect(gain).toBeUndefined()
+    expect(gain.textContent).toContain(`Default: 0 · Yours: ${yours}`)
+    expect(gain.textContent).not.toContain(' / ')
+    // Put back, no other figure steps in.
+    fireEvent.click(gain.querySelector('button')!)
+    await waitFor(() => expect(gain.textContent).toContain(`It was: ${yours}`))
+    expect(predictionGainDbi(station as never)).toBe(0)
   })
 
   it('claims no more than the difference, and shows no login', async () => {

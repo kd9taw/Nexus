@@ -21,8 +21,17 @@ export interface Shown {
   from: string | null
   to: string | null
 }
+/** What a save replaced and what it left, both read from the station: an Undo puts the first back only where the second
+ *  still stands, on the radio and in the "My station" profile the save was for. */
+export interface Undo {
+  back: Partial<Settings>
+  wrote: Partial<Settings>
+  profile?: string
+}
 export interface Saved extends Shown {
-  undo: Partial<Settings> | null
+  undo: Undo | null
+  /** The radio whose own setting this was; null for the station's. */
+  radio: number | null
 }
 
 /** What a save answered: done; `held`, with the reason said on the page; or `asked`, where a question on screen
@@ -59,9 +68,11 @@ interface Args {
   edited: { current: boolean }
   /** Save these settings and no others. Rejects with the reason where the station refuses. */
   save: (keys: string[]) => Promise<SaveAnswer>
+  /** Filled in by `save`: what it replaced, and whose it was. */
+  stood: { current: Pick<Saved, 'undo' | 'radio'> | null }
 }
 
-export function useSaving({ form, formRef, baseline, edited, save }: Args) {
+export function useSaving({ form, formRef, baseline, edited, save, stood }: Args) {
   const saveRef = useRef(save)
   useLayoutEffect(() => {
     formRef.current = form
@@ -96,9 +107,8 @@ export function useSaving({ form, formRef, baseline, edited, save }: Args) {
 
   const run = async () => {
     for (let keys = due(); keys.length > 0; keys = due()) {
-      const before = record(baseline.current!)
       const sent = record(formRef.current!)
-      const undo = Object.fromEntries(keys.map((k) => [k, before[k]])) as Partial<Settings>
+      stood.current = null
       const values = new Map(keys.map((k) => [k, sent[k]]))
       let answer: SaveAnswer
       try {
@@ -110,7 +120,7 @@ export function useSaving({ form, formRef, baseline, edited, save }: Args) {
         keys.forEach((k) => refused.current.delete(k))
         const named = keys.map((k) => shown.current.get(k)).find((s) => s !== undefined)
         if (keys.some((k) => !LIVE.includes(k as keyof Settings))) {
-          setLast({ name: named?.name ?? '', from: named?.from ?? null, to: named?.to ?? null, undo })
+          setLast({ name: named?.name ?? '', from: named?.from ?? null, to: named?.to ?? null, undo: null, radio: null, ...(stood.current ?? {}) })
         }
       } else {
         // Not asked again until it changes: the page says why.
@@ -146,6 +156,16 @@ export function useSaving({ form, formRef, baseline, edited, save }: Args) {
     while (running.current)
   }
 
+  /** What `read` answers once nothing changed on the page while it was read: a page about to show something else (another
+   *  radio) has nothing left to save, and no save of the old one ends after it. */
+  const settled = async <R,>(read: () => Promise<R>): Promise<R> => {
+    for (;;) {
+      await settle()
+      const got = await read()
+      if (!running.current && due().length === 0) return got
+    }
+  }
+
   /** Run `job` with no other save under way, everything typed so far saved first. */
   const alone = async <R,>(job: () => Promise<R>): Promise<R> => {
     // Asked again after each wait: two presses waiting on one save go one after the other.
@@ -178,7 +198,10 @@ export function useSaving({ form, formRef, baseline, edited, save }: Args) {
         if (same(now[k], was[k])) continue
         const secret = SECRET.includes(k as keyof Settings) || (el instanceof HTMLInputElement && el.type === 'password')
         const saved = baseline.current && record(baseline.current)[k]
-        shown.current.set(k, { name, from: secret ? null : say(saved), to: secret ? null : say(now[k]) })
+        // Undo is no setting's own control: the name the page had for it stays, without a value.
+        const before = name ? '' : (shown.current.get(k)?.name ?? '')
+        if (before) shown.current.set(k, { name: before, from: null, to: null })
+        else shown.current.set(k, { name, from: secret ? null : say(saved), to: secret ? null : say(now[k]) })
         if (el instanceof HTMLInputElement && !el.validity.valid) wrong.current.set(k, el)
         else wrong.current.delete(k)
         if (waits(k)) setNamed((n) => n + 1)
@@ -280,6 +303,7 @@ export function useSaving({ form, formRef, baseline, edited, save }: Args) {
   return {
     formEvents,
     settle,
+    settled,
     alone,
     changed,
     held,
@@ -295,8 +319,15 @@ export function useSaving({ form, formRef, baseline, edited, save }: Args) {
       el.checkValidity()
       return { name: shown.current.get(key)?.name || key, why: el.validationMessage }
     },
+    /** What was refused and still stands on the page as typed. */
+    refused: (): string[] => {
+      const open = changed()
+      return [...refused.current].filter(([k, v]) => open.includes(k) && same(v, record(formRef.current!)[k])).map(([k]) => k)
+    },
     /** Ask again for what was refused. */
     retry: () => {
+      // Another radio on the page since does not make a station's setting any less asked for.
+      edited.current = true
       refused.current.clear()
       setHeld([])
       return settle()

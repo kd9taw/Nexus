@@ -10,7 +10,8 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode, type RefObject } from 'react'
 import { t } from '../i18n'
 import type { Settings } from '../types'
-import { changedKeys, DEFAULTS, linesOf, startingValues, wordsFor, type Line } from '../settings/whatChanged'
+import { changedKeys, DEFAULTS, linesOf, sameValue, startingValues, wordsFor, type Line } from '../settings/whatChanged'
+import { waits } from '../settings/howSaves'
 import { pageName, type PageRow } from './SettingsPageList'
 
 const Changed = createContext<readonly Line[]>([])
@@ -80,8 +81,12 @@ export function ChangedRow({ open, onOpen }: { open: boolean; onOpen: () => void
   )
 }
 
-export function ChangedPage({ form, pages, locked, whose, onPutBack, onGo }: {
+export function ChangedPage({ form, saved, replaced, pages, locked, whose, onPutBack, onGo }: {
   form: Settings
+  /** What the station has: the page speaks of that, and of the form only where a change waits for its Apply. */
+  saved: Settings
+  /** What the last save replaced at the station, which another window may have set since this page read it. */
+  replaced: Partial<Settings> | null
   pages: readonly PageRow[]
   /** Set at the station only, while this is another computer. */
   locked: (key: keyof Settings) => boolean
@@ -92,8 +97,13 @@ export function ChangedPage({ form, pages, locked, whose, onPutBack, onGo }: {
 }) {
   const lines = useContext(Changed)
   // What was put back here stays, saying what it was, until the page is left.
-  const [back, setBack] = useState<ReadonlyMap<string, { line: Line; was: string | null }>>(new Map())
-  const now = form as unknown as Record<string, unknown>
+  const [back, setBack] = useState<ReadonlyMap<string, { line: Line; from: Record<string, unknown> }>>(new Map())
+  const now = saved as unknown as Record<string, unknown>
+  const typed = form as unknown as Record<string, unknown>
+  useEffect(() => {
+    if (!replaced) return
+    setBack((b) => new Map([...b].map(([id, x]) => [id, x.line.keys.some((k) => k in replaced) ? { ...x, from: { ...x.from, ...replaced } } : x])))
+  }, [replaced])
   const all = [...lines, ...[...back.values()].map((b) => b.line).filter((b) => !lines.some((l) => l.id === b.id))]
   return (
     <section className="settings-changed" aria-labelledby="settings-changed-title">
@@ -109,7 +119,9 @@ export function ChangedPage({ form, pages, locked, whose, onPutBack, onGo }: {
             <ul>
               {here.map((line) => {
                 const was = back.get(line.id)
-                const putBack = was !== undefined && wordsFor(line, now) === wordsFor(line, DEFAULTS)
+                const waiting = line.keys.some((k) => waits(k) && !sameValue(typed[k], now[k]))
+                const putBack = was !== undefined && !waiting && wordsFor(line, now) === wordsFor(line, DEFAULTS)
+                const old = was && wordsFor(line, was.from)
                 const first = wordsFor(line, DEFAULTS)
                 const yours = wordsFor(line, now)
                 return (
@@ -117,22 +129,23 @@ export function ChangedPage({ form, pages, locked, whose, onPutBack, onGo }: {
                     <span className="settings-label">{line.called}</span>
                     <span className="settings-changed-values">
                       {was && putBack
-                        ? was.was === null ? t('settings.changed.back') : t('settings.changed.backWas', { was: was.was })
+                        ? !old ? t('settings.changed.back') : t('settings.changed.backWas', { was: old })
                         : first === null || yours === null
                           ? t('settings.changed.own')
                           : t('settings.changed.values', { first, yours })}
+                      {waiting && ` · ${t('settings.saving.notApplied')} ${wordsFor(line, typed) ?? ''}`}
                       {whose(line.keys[0])}
                     </span>
                     {line.putBack && !line.keys.some(locked) ? (
                       // Put back, it stays, hidden: the bar names what was saved by the control that changed it.
                       <button
                         type="button"
-                        hidden={putBack}
+                        hidden={putBack || waiting}
                         className="settings-linkbtn"
                         data-saves="plain"
                         aria-label={t('settings.changed.putBack.aria', { name: line.called })}
                         onClick={() => {
-                          setBack((b) => new Map(b).set(line.id, { line, was: yours }))
+                          setBack((b) => new Map(b).set(line.id, { line, from: now }))
                           onPutBack(startingValues(line.keys))
                         }}
                       >

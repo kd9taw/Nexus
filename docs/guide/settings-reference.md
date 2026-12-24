@@ -33,7 +33,12 @@ back. **Discard** puts the old ones back. The radio's sound devices open and are
 with its connection. The rotator works the same way, with **Apply**.
 
 If you leave Settings, or close Nexus, while something is still waiting, it is not
-sent, and Nexus names what it was.
+sent, and Nexus names what it was. The same for a value Nexus could not take, such as
+a number outside its limits: the old value stays, and Nexus says so.
+
+**Undo** puts back what stood just before your change, on the radio it belongs to. If the
+same setting was changed in another window or over Nexus Remote since, Undo changes
+nothing and says so.
 
 Your callsign is required: an emptied Callsign box is not saved, and a message says so.
 
@@ -44,7 +49,8 @@ and Nexus remembers it. Some text never goes behind a ?: warnings about transmit
 anything that could harm the radio or lose data, what is sent to whom, where a
 password is kept, and why a control is off. For a logbook service or a program on a
 line of its own it shows once you open that line. The
-search box also looks inside the help: a result marked "In the help" opens that
+search box finds a setting by its name as the page shows it, all or part of it, and
+also looks inside the help: a result marked "In the help" opens that
 help and takes you to it.
 
 **On a phone, or in a very narrow window,** the page has the whole width and the list of
@@ -54,7 +60,8 @@ on. Press it to see the list; pick a page and it goes away again.
 **What did I change?** A violet dot by a setting's name means it is not as Nexus starts
 out. The last line of the list, **What I changed**, counts them and opens a page with all
 of them: the default, yours, and **Put back**, one at a time. The line then says what it
-was, and **Undo** in the bar brings it back. What limits or starts a transmission, and
+was, and **Undo** in the bar brings it back. One that waits for **Apply** says **Not
+applied yet** until you apply it. What limits or starts a transmission, and
 what is sent to the internet, has **Go to it** in place of Put back. Your callsign,
 logins, the radio's own connection and sound devices, your contest entry and the lists
 and texts you wrote are yours by nature: they are not counted. The theme and the other

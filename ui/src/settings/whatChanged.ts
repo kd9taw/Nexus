@@ -6,6 +6,7 @@
  */
 import { t } from '../i18n'
 import type { Settings } from '../types'
+import { predictionGainDbi } from './antenna'
 import defaults from './defaults.json'
 import { isSafety, SAFETY, SECRET } from './howSaves'
 import { sectionById, type SettingsTabId } from './registry'
@@ -43,16 +44,16 @@ export const isDefault = (key: string, v: unknown): boolean => {
   if (v === undefined) return true
   // A switch the station leaves out while it is off.
   if (d === undefined && v === false) return true
-  return same(d, v)
+  return sameValue(d, v)
 }
 /** The same value, whatever order its parts come in and however many digits a number was written with. */
-function same(a: unknown, b: unknown): boolean {
+export function sameValue(a: unknown, b: unknown): boolean {
   if (empty(a) && empty(b)) return true
   if (typeof a === 'number' && typeof b === 'number') return Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(a))
   if (typeof a !== 'object' || typeof b !== 'object' || !a || !b) return a === b
   if (Array.isArray(a) !== Array.isArray(b)) return false
   const [x, y] = [a as Values, b as Values]
-  return [...new Set([...Object.keys(x), ...Object.keys(y)])].every((k) => same(x[k], y[k]))
+  return [...new Set([...Object.keys(x), ...Object.keys(y)])].every((k) => sameValue(x[k], y[k]))
 }
 
 const placeOf = (key: string): Place | null => {
@@ -82,11 +83,20 @@ export function linesOf(keys: readonly string[]): Line[] {
   return [...lines.values()]
 }
 
+/** The antenna's one gain box, over the three figures it can be from: the page speaks of the one in use. All three are put
+ *  back together, or an old RX gain would step in. */
+const GAIN: ReadonlySet<string> = new Set(['antTxGainDbi', 'antRxGainDbi', 'antTypeGainDbi'])
+
 export const changedKeys = (saved: Settings): string[] =>
-  Object.entries(saved).filter(([k, v]) => placeOf(k) && !isDefault(k, v)).map(([k]) => k)
+  Object.entries(saved)
+    .filter(([k, v]) => placeOf(k) && (GAIN.has(k) ? predictionGainDbi(saved) !== 0 : !isDefault(k, v)))
+    .map(([k]) => k)
+
+const figure = (n: number): string => String(Math.round(n * 1000) / 1000)
 
 /** What a line's settings hold in `from`, in words; null where they are more than a line can say. */
 export function wordsFor(line: Line, from: Values): string | null {
+  if (line.keys.some((k) => GAIN.has(k))) return figure(predictionGainDbi(from as unknown as Settings))
   const parts = line.keys.map((key) => {
     const v = from[key]
     const words = placeOf(key)?.words
@@ -96,7 +106,7 @@ export function wordsFor(line: Line, from: Values): string | null {
     const word = words?.[String(v)]
     if (word) return t(word)
     if (typeof v === 'number' && PERCENT.has(key)) return `${Math.round(v * 100)} %`
-    if (typeof v === 'number') return String(Math.round(v * 1000) / 1000)
+    if (typeof v === 'number') return figure(v)
     if (typeof v === 'string') return v
     if (Array.isArray(v) && v.length <= 6 && v.every((x) => typeof x === 'string' || typeof x === 'number')) return v.join(', ')
     return null
