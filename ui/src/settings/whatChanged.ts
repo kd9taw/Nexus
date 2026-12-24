@@ -7,7 +7,7 @@
 import { t } from '../i18n'
 import type { Settings } from '../types'
 import defaults from './defaults.json'
-import { isSafety, SECRET } from './howSaves'
+import { isSafety, SAFETY, SECRET } from './howSaves'
 import { sectionById, type SettingsTabId } from './registry'
 import { NOT_FROM_THE_LIST, SETTING_PLACES, type Place } from './settingPlaces'
 
@@ -19,7 +19,10 @@ export interface Line {
   id: string
   tab: SettingsTabId
   at: string
+  /** Its name on its page. */
   name: string
+  /** What the list calls it: one of several under that name says which it is. */
+  called: string
   keys: (keyof Settings)[]
   /** False for what is never set from a list (settingPlaces.ts). */
   putBack: boolean
@@ -27,6 +30,9 @@ export interface Line {
 
 /** Switches named for being on whose setting says off. */
 const SAYS_OFF: ReadonlySet<string> = new Set(['satDopplerOff', 'satPassAlertSoundOff'])
+
+/** Shares of full power, which their pages show in percent. */
+const PERCENT: ReadonlySet<string> = new Set(['maxPowerPhone', 'maxPowerCw', 'maxPowerDigital', 'txLevel'])
 
 /** Nothing set, however the station writes it. */
 const empty = (v: unknown): boolean =>
@@ -61,13 +67,15 @@ export function linesOf(keys: readonly string[]): Line[] {
     const p = placeOf(key)
     if (!p) continue
     const name = nameOf(p)
-    const id = `${p.at} ${name}`
+    const own = SAFETY[key]
+    const called = own ? t(own) : name
+    const id = `${p.at} ${called}`
     const free = !NOT_FROM_THE_LIST.has(key) && !isSafety(key) && !SECRET.includes(key)
     const line = lines.get(id)
     if (line) {
       line.keys.push(key)
       line.putBack &&= free
-    } else lines.set(id, { id, tab: tabOf(p.at), at: p.at, name, keys: [key], putBack: free })
+    } else lines.set(id, { id, tab: tabOf(p.at), at: p.at, name, called, keys: [key], putBack: free })
   }
   return [...lines.values()]
 }
@@ -85,6 +93,7 @@ export function wordsFor(line: Line, from: Values): string | null {
     if (empty(v)) return t('settings.saving.none')
     const word = words?.[String(v)]
     if (word) return t(word)
+    if (typeof v === 'number' && PERCENT.has(key)) return `${Math.round(v * 100)} %`
     if (typeof v === 'number') return String(Math.round(v * 1000) / 1000)
     if (typeof v === 'string') return v
     if (Array.isArray(v) && v.length <= 6 && v.every((x) => typeof x === 'string' || typeof x === 'number')) return v.join(', ')

@@ -39,8 +39,8 @@
 //      each of its buttons and of the safety row's is what a press at its middle meets, the cards keep 200 px and
 //      nothing goes further sideways than before the change. Its control: a sheet laid over the bar must be seen.
 //  11. ON A PHONE THE LIST WAITS BEHIND "ALL SETTINGS". At 390×844 in English, German and Russian, and with Larger text: the page
-//      has the whole width, the button is what a press at its middle meets; pressed, the list takes the page's place with every
-//      page in sight or named by a fold, and the page picked is there again, the list gone. Its control: a sheet over the button.
+//      has the whole width, the button is what a press at its middle meets; pressed, the list takes the page's place where every
+//      row and the foot can be scrolled to and pressed, and the page picked is there again, the list gone. Its control: a sheet over the button.
 //  12. WHAT WAS CHANGED IS MARKED. In both themes: a changed setting's dot is drawn, stands clear against what is behind it (3:1)
 //      and by the name of its setting; "What I changed" at the list's foot can be pressed at the floor and at 390×844, counts
 //      it, and each "Put back" there is what a press at its middle meets. Its control: the dot made the colour of the page.
@@ -363,7 +363,7 @@ try {
       }
       return out
     })()`
-    const ALWAYS = `(() => { const b = document.querySelector('.settings-help-always [role=switch]'); const r = b.getBoundingClientRect(); const e = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return r.left >= 0 && r.right <= innerWidth && !!e && b.contains(e) })()`
+    const ALWAYS = `(() => { const b = document.querySelector('.settings-help-always [role=switch]'); b.scrollIntoView({ block: 'nearest' }); const r = b.getBoundingClientRect(); const e = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return r.left >= 0 && r.right <= innerWidth && !!e && b.contains(e) })()`
     for (const locale of ['en', 'de']) {
       const p = await openSettings(FLOOR, { 'nexus.locale': locale })
       if (!p) continue
@@ -531,8 +531,13 @@ try {
       await p.evaluate(`document.querySelector('.settings-all').click(); 1`); await sleep(500)
       const open = await p.evaluate(LOOK)
       if (!open.rail || open.rail.w < 380 || open.page) red(`${at}: the list does not take the page's place: ${JSON.stringify(open)}`)
-      const unseen = await p.evaluate(UNSEEN)
-      if (unseen.length) red(`${at}: neither in sight nor named by a fold: ${unseen.join(', ')}`)
+      // A thumb walks it: every row, fold and foot is met once scrolled to, and a page in a shut fold is named by it.
+      const unmet = await p.evaluate(`(() => { const rail = document.querySelector('.settings-rail')
+        const bad = [...rail.querySelectorAll('.settings-tab, .settings-tabfold, .settings-help-always button')].filter((b) => b.offsetHeight > 0).filter((b) => { b.scrollIntoView({ block: 'center' })
+          const r = b.getBoundingClientRect(), e = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return !e || !b.contains(e) || r.height < 24 }).map((b) => b.textContent.trim())
+        for (const rows of rail.querySelectorAll('.settings-tabrows[hidden]')) for (const t of rows.querySelectorAll('.settings-tab-name')) if (!rows.parentElement.querySelector('.settings-tabfold')?.title.split(', ').includes(t.textContent)) bad.push(t.textContent)
+        rail.scrollTop = 0; return bad })()`)
+      if (unmet.length) red(`${at}: in the list, out of reach or not named by a fold: ${unmet.join(', ')}`)
       await p.evaluate(`document.querySelectorAll('.settings-tabs [role=tab]')[${reg.SETTINGS_TABS.findIndex((t) => t.id === 'power')}].click(); 1`); await sleep(400)
       const after = await p.evaluate(LOOK)
       if (after.rail || !after.page) red(`${at}: a page picked did not put the list away: ${JSON.stringify(after)}`)
@@ -564,7 +569,7 @@ try {
       const dot = await p.evaluate(DOT)
       if (!dot || dot.w < 6 || dot.h < 6 || dot.ratio < 3) red(`${at}: a changed setting's dot: ${JSON.stringify(dot)}`)
       if (size !== FLOOR) { await p.evaluate(`document.querySelector('.settings-all').click(); 1`); await sleep(400) }
-      const row = await p.evaluate(`(() => { const b = document.querySelector('.settings-changed-row'), r = b.getBoundingClientRect(), e = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return { met: !!e && b.contains(e), wide: b.scrollWidth - b.clientWidth, n: Number(b.textContent.match(/\\d+/)?.[0]) } })()`)
+      const row = await p.evaluate(`(() => { const b = document.querySelector('.settings-changed-row'); b.scrollIntoView({ block: 'nearest' }); const r = b.getBoundingClientRect(), e = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return { met: !!e && b.contains(e), wide: b.scrollWidth - b.clientWidth, n: Number(b.textContent.match(/\\d+/)?.[0]) } })()`)
       if (!row.met || row.wide > 1 || !(row.n >= 3)) red(`${at}: "What I changed" in the list: ${JSON.stringify(row)}`)
       await p.evaluate(`document.querySelector('.settings-changed-row').click(); 1`); await sleep(500)
       const back = await p.evaluate(BACK)

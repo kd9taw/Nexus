@@ -507,6 +507,8 @@ export const NOT_FROM_THE_LIST: ReadonlySet<keyof Settings> = new Set<keyof Sett
   'js8HbNetworking', 'js8HbAnywhere', 'js8HbAck', 'js8HbIntervalMin', 'js8CqIntervalMin', 'js8HbQsoPause', 'js8HbAckRateLimit', 'js8AvoidAllcall',
   'js8Autoreply', 'js8AutoreplyConfirmation', 'js8Relay', 'js8SendAtOnce', 'js8HoldPtt', 'js8TxOffsetWhileSending', 'js8TxDelayMs', 'js8BandHop',
   'aprsIsEnabled', 'aprsIsUplink', 'aprsIsMessages', 'js8SpotAprs', 'js8AprsRelay', 'pskreporter', 'osn', 'freedvHeard',
+  'lotwAutoUpload', 'lotwAutoUploadHours', 'qrzLogbookUpload', 'qrzAutoSync', 'qrzSyncHours', 'clublogUpload', 'eqslUpload', 'hrdlogUpload', 'wrlUpload', 'cloudlogUpload',
+  'callookLookup',
   // Set in the station by a command of their own, not by saving the settings.
   'betaUpdates', 'launchAtLogin', 'radioSwitchPolicy', 'logbookColumns',
 ])

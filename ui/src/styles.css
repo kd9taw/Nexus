@@ -16987,8 +16987,14 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
 [data-viewport='xs'] .settings-rail[data-open] ~ .settings-scroll {
   display: none;
 }
+/* The whole of it scrolls as one there, its foot after the last page: a phone's list is walked with a thumb. */
 [data-viewport='xs'] .settings-rail {
   border-right: none;
+  overflow-y: auto;
+}
+[data-viewport='xs'] .settings-rail > .settings-tabs {
+  flex: none;
+  overflow: visible;
 }
 [data-viewport='xs'] .settings-rail .settings-tab,
 [data-viewport='xs'] .settings-rail .settings-tabfold {
@@ -17044,7 +17050,9 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   padding: 0;
   list-style: none;
 }
+/* As wide as the page, not as one setting's box: the button stands at the end of its line. */
 .settings-panel .settings-changed-line {
+  max-width: none;
   display: flex;
   flex-flow: row wrap;
   align-items: baseline;

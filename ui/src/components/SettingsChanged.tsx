@@ -112,7 +112,7 @@ export function ChangedPage({ form, pages, locked, onPutBack, onGo }: {
                 const yours = wordsFor(line, now)
                 return (
                   <li key={line.id} className="settings-field settings-changed-line">
-                    <span className="settings-label">{line.name}</span>
+                    <span className="settings-label">{line.called}</span>
                     <span className="settings-changed-values">
                       {was && putBack
                         ? was.was === null ? t('settings.changed.back') : t('settings.changed.backWas', { was: was.was })
@@ -127,7 +127,7 @@ export function ChangedPage({ form, pages, locked, onPutBack, onGo }: {
                         hidden={putBack}
                         className="settings-linkbtn"
                         data-saves="plain"
-                        aria-label={t('settings.changed.putBack.aria', { name: line.name })}
+                        aria-label={t('settings.changed.putBack.aria', { name: line.called })}
                         onClick={() => {
                           setBack((b) => new Map(b).set(line.id, { line, was: yours }))
                           onPutBack(startingValues(line.keys))
@@ -136,7 +136,7 @@ export function ChangedPage({ form, pages, locked, onPutBack, onGo }: {
                         {t('settings.changed.putBack')}
                       </button>
                     ) : (
-                      <button type="button" className="settings-linkbtn" aria-label={t('settings.changed.go.aria', { name: line.name })} onClick={() => onGo(line.at)}>
+                      <button type="button" className="settings-linkbtn" aria-label={t('settings.changed.go.aria', { name: line.called })} onClick={() => onGo(line.at)}>
                         {t('settings.changed.go')}
                       </button>
                     )}

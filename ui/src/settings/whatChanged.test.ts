@@ -61,7 +61,7 @@ describe('"Put back"', () => {
       if (typeof SETTING_PLACES[k as keyof Settings] === 'string') continue
       expect(lineOf(k).putBack, k).toBe(false)
     }
-    for (const k of ['maxPowerPhone', 'swrStopEnabled', 'swrStopThreshold', 'tuneTimeoutSecs', 'txWatchdogMin', 'bandEdgeTones', 'catBrokerPtt', 'tciServerTx', 'js8IdleWatchdogMin'])
+    for (const k of ['maxPowerPhone', 'swrStopEnabled', 'swrStopThreshold', 'tuneTimeoutSecs', 'txWatchdogMin', 'bandEdgeTones', 'catBrokerPtt', 'tciServerTx', 'clublogUpload', 'js8IdleWatchdogMin'])
       expect(lineOf(k).putBack, k).toBe(false)
     expect(lineOf('popupCorner').putBack).toBe(true)
   })
@@ -79,6 +79,10 @@ describe('the words', () => {
     expect(say('satDopplerOff', false)).toBe('On')
     expect(say('rotParkAz', 90)).toMatch(/^90/)
     expect(say('jtdxCustom', { cycles: 3 })).toBeNull()
+    // One of three under a name says which it is, and a share of full power is in percent, as its page has it.
+    expect(lineOf('maxPowerDigital').called).toMatch(/Digital/)
+    expect(lineOf('maxPowerDigital').name).toBe(lineOf('maxPowerCw').name)
+    expect(say('maxPowerDigital', 0.3)).toBe('30 %')
   })
 
   it('of every choice there is a list for has one for its start', () => {
