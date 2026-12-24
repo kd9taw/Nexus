@@ -8,17 +8,17 @@ use std::sync::atomic::Ordering;
 
 /// The ways to ask for a transmission, and to take it back.
 #[derive(Clone, Copy, Debug)]
-enum Ask {
+pub(super) enum Ask {
     Ptt,
     Tune,
     Voice,
     Cw,
 }
 
-const ASKS: [Ask; 4] = [Ask::Ptt, Ask::Tune, Ask::Voice, Ask::Cw];
+pub(super) const ASKS: [Ask; 4] = [Ask::Ptt, Ask::Tune, Ask::Voice, Ask::Cw];
 
 impl Ask {
-    fn ready(self, b: &Bench) {
+    pub(super) fn ready(self, b: &Bench) {
         let mut e = b.engine.lock().unwrap();
         e.set_operating_mode(
             if matches!(self, Ask::Cw) {
@@ -30,7 +30,7 @@ impl Ask {
         );
         e.set_tx_enabled(true);
     }
-    fn press(self, e: &mut Engine) {
+    pub(super) fn press(self, e: &mut Engine) {
         match self {
             Ask::Ptt => e.set_ptt(true),
             Ask::Tune => e.set_tune(true),
@@ -39,7 +39,7 @@ impl Ask {
         }
         assert!(e.on_air(), "{self:?}: the press counts");
     }
-    fn let_go(self, e: &mut Engine) {
+    pub(super) fn let_go(self, e: &mut Engine) {
         match self {
             Ask::Ptt => e.set_ptt(false),
             Ask::Tune => e.set_tune(false),
@@ -49,7 +49,7 @@ impl Ask {
     }
 }
 
-fn keys(line: &str) -> bool {
+pub(super) fn keys(line: &str) -> bool {
     line == "T 1" || line == "T 3" || line.starts_with("b ") || line.contains("send_morse")
 }
 
@@ -136,7 +136,7 @@ fn a_press_still_held_when_the_radio_answers_keys_it() {
     });
 }
 
-fn said(engine: &Mutex<Engine>) -> bool {
+pub(super) fn said(engine: &Mutex<Engine>) -> bool {
     let radio = engine.lock().unwrap().snapshot().radio;
     radio.audio_error.as_deref() == Some(PTT_UNCONFIRMED_DROPPED.1)
 }
@@ -319,9 +319,9 @@ fn only_what_goes_over_cat_waits() {
         ),
     ] {
         let (mut b, _gate) = owing(Ask::Cw);
-        let rig = Rig::with_control(Some("127.0.0.1:1".into()), mode.clone());
+        let mut rig = Rig::with_control(Some("127.0.0.1:1".into()), mode.clone());
         b.state
-            .settle_smeter_reader(&b.engine, &rig, b.now(), false);
+            .settle_smeter_reader(&b.engine, &mut rig, b.now(), false);
         let mut e = b.engine.lock().unwrap();
         assert_eq!(b.state.owns_the_radio(), owns, "{mode:?}");
         assert_eq!(b.state.may_key(), ptt, "{mode:?}");

@@ -23,6 +23,8 @@ pub(crate) struct Daemon {
     pub meter_ms: AtomicU64,
     pub meter_once: AtomicBool,
     pub no_meter: AtomicBool,
+    /// Commands the radio refuses, and the code it does so with.
+    pub refuses: Mutex<Vec<(&'static str, i32)>>,
     /// The next read of the S-meter has its connection closed on it, unanswered.
     pub hang_up: AtomicBool,
     /// Where the radio's dial stands, Hz.
@@ -31,6 +33,11 @@ pub(crate) struct Daemon {
     pub no_radio: AtomicBool,
     /// The next read of the S-meter finds a radio that has stopped answering, for this long (ms)…
     pub deaf_ms: AtomicU64,
+    /// …or the next of this command.
+    pub deaf_on: Mutex<Option<&'static str>>,
+    /// Commands rigctld has and has not answered, and the most there have been at once.
+    pub out: AtomicU64,
+    pub most_out: AtomicU64,
     /// …until then. Each command served meanwhile takes [`DEAF_COMMAND`] and ends unanswered.
     pub deaf_until: Mutex<Option<Instant>>,
     /// Every S-meter reading is one more than the last, so none is mistaken for another.
@@ -65,7 +72,10 @@ impl Daemon {
         let mut lines = BufReader::new(stream.try_clone().unwrap());
         let mut line = String::new();
         while matches!(lines.read_line(&mut line), Ok(n) if n > 0) {
+            let out = self.out.fetch_add(1, SeqCst) + 1;
+            self.most_out.fetch_max(out, SeqCst);
             let reply = self.command(line.trim(), client);
+            self.out.fetch_sub(1, SeqCst);
             if line.trim() == "l STRENGTH" && self.hang_up.swap(false, SeqCst) {
                 return;
             }
@@ -83,7 +93,7 @@ impl Daemon {
             client,
             line: line.to_string(),
         });
-        if line == "l STRENGTH" {
+        if line == self.deaf_on.lock().unwrap().unwrap_or("l STRENGTH") {
             let deaf = self.deaf_ms.swap(0, SeqCst);
             if deaf > 0 {
                 *self.deaf_until.lock().unwrap() =
@@ -106,6 +116,11 @@ impl Daemon {
         match line {
             "l STRENGTH" if self.no_radio.load(SeqCst) => "RPRT -5\n".into(),
             "l STRENGTH" if self.no_meter.load(SeqCst) => "RPRT -11\n".into(),
+            _ if self.refuses.lock().unwrap().iter().any(|(l, _)| *l == line) => {
+                let refuses = self.refuses.lock().unwrap();
+                let code = refuses.iter().find(|(l, _)| *l == line).unwrap().1;
+                format!("RPRT {code}\n")
+            }
             "l STRENGTH" => format!("{}\n", self.reading.fetch_add(1, SeqCst) % 60 - 50),
             "f" => format!("{}\n", self.dial.load(SeqCst)),
             "t" => "0\n".into(),

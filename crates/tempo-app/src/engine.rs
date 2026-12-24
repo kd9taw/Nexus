@@ -31948,7 +31948,12 @@ Pick the one you operate from on the Contesting tab in Settings.",
     /// Whether anything waits to be keyed, or is on the air: [`Self::tx_owner`]'s, an FT over due in
     /// this period, or an APRS frame.
     pub fn key_waiting(&self) -> bool {
-        self.tx_owner().is_some() || self.immediate_tx || !self.aprs_tx_queue.is_empty()
+        self.key_waiting_beside_a_slot() || self.immediate_tx
+    }
+
+    /// [`Self::key_waiting`] apart from the FT over due in this period.
+    pub fn key_waiting_beside_a_slot(&self) -> bool {
+        self.tx_owner().is_some() || !self.aprs_tx_queue.is_empty()
     }
 
     /// The radio loop's word, each tick ahead of the polls, that it keys nothing for now because the

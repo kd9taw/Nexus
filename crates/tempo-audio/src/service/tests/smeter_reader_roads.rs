@@ -439,7 +439,7 @@ fn shortest_settle(b: &mut Bench, pressed: bool, owe: impl Fn()) -> Duration {
         let (now, asked) = (b.now(), Instant::now());
         owe();
         b.state
-            .settle_smeter_reader(&b.engine, &b.rig, now, pressed);
+            .settle_smeter_reader(&b.engine, &mut b.rig, now, pressed);
         asked.elapsed()
     };
     (0..3).map(once).min().unwrap()
@@ -475,7 +475,8 @@ fn nothing_waits_and_no_door_shuts_under_a_key() {
             b.state.tx_until_ms = None;
             b.state.manual_ptt_applied = false;
             let now = b.now();
-            b.state.settle_smeter_reader(&b.engine, &b.rig, now, true);
+            b.state
+                .settle_smeter_reader(&b.engine, &mut b.rig, now, true);
             assert!(!b.state.may_key(), "{what}: control");
         }
     }

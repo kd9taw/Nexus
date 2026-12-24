@@ -543,6 +543,17 @@ pub(crate) fn radio_answered(reply: &str) -> bool {
     !rprt_code(reply).is_some_and(rprt_is_link_fault)
 }
 
+/// Did `reply` come from the radio? Not a refusal Hamlib makes by itself (-1 EINVAL, -4 ENIMPL,
+/// -11 ENAVAIL), nor the bare terminator of a raw write, which rigctld sends without waiting for the
+/// radio: neither says anything for one that has stopped answering.
+fn radio_spoke(reply: &str) -> bool {
+    radio_answered(reply)
+        && !matches!(rprt_code(reply), Some(-1 | -4 | -11))
+        && !reply
+            .trim_matches(|c: char| c == '\0' || c.is_whitespace())
+            .is_empty()
+}
+
 /// Turn a non-OK rigctld reply into the error the radio loop can act on: a link fault is
 /// `TimedOut` (so the loop's "no reply from the rig" wording and its circuit breaker apply);
 /// anything else stays `Other` — a genuine refusal.
@@ -907,6 +918,14 @@ pub struct Rig {
     tx_gate: Option<std::sync::Arc<crate::civ::broker::TxGate>>,
     /// The S-meter reader beside this rig's own connection ([`Self::set_smeter_gate`]).
     smeter_gate: Option<std::sync::Arc<crate::smeter_reader::Gate>>,
+    /// The radio left the last command unanswered, and has answered none sent since
+    /// ([`Self::silent_for_a_key`]).
+    silent: bool,
+    /// When it was last asked for its dial for a waiting key.
+    asked_for_a_key: Option<std::time::Instant>,
+    /// Tests: nothing heard ends the silence.
+    #[cfg(test)]
+    test_silent: bool,
     /// The word this rig took its key claim on (`TxGate::RIG_KEY`), while it holds it, whatever
     /// line keys the radio: a release lets go of only a claim this rig made, and a reconnect of
     /// its connection keeps it.
@@ -1111,6 +1130,25 @@ pub fn deadline_passed(e: &std::io::Error) -> bool {
         .is_some_and(|mark| !mark.hamlib)
 }
 
+/// What a key's error carries when nothing was sent, because the radio had not answered the command
+/// before it ([`Rig::silent_for_a_key`]).
+#[derive(Debug)]
+struct RadioSilent;
+
+impl std::fmt::Display for RadioSilent {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the radio has not answered the last command, so no key was sent")
+    }
+}
+
+impl std::error::Error for RadioSilent {}
+
+/// Whether a key was kept back from a radio that had stopped answering: nothing was sent.
+#[cfg_attr(not(feature = "device"), allow(dead_code))] // the radio loop (service.rs, device)
+pub(crate) fn kept_from_a_silent_radio(e: &std::io::Error) -> bool {
+    e.get_ref().is_some_and(|inner| inner.is::<RadioSilent>())
+}
+
 /// What a PTT line's error carries when rigctld ANSWERED it with a refusal (`RPRT <code>`, any code
 /// but a link fault): the rig, or Hamlib, said no, in the error's own words. The only failed key a
 /// CAT link can report as one that left the transmitter unkeyed ([`Rig::key_definitely_refused`]):
@@ -1260,6 +1298,10 @@ impl Rig {
             unkey_retried: false,
             tx_gate: None,
             smeter_gate: None,
+            silent: false,
+            asked_for_a_key: None,
+            #[cfg(test)]
+            test_silent: false,
             line_claim: None,
             last_long_release: None,
             last_release: None,
@@ -1594,6 +1636,77 @@ impl Rig {
         self.connection_drops
     }
 
+    /// ⛔ HAS THE RADIO LEFT THE LAST THING THE LOOP ASKED OF IT UNANSWERED? Then no new key goes to
+    /// rigctld, which would hold it and send it when the radio wakes, whatever the operator has
+    /// done since ([`crate::smeter_reader::Gate::pause`]). Any command counts, a key or a release
+    /// whose answer is owed ([`Self::command_lines`]) included; a refusal is an answer.
+    ///
+    /// With a key due (`key_due`) the radio is asked for its dial, never waited for and never with
+    /// two such questions out: the answer is owed like a late key's, so a release goes out behind
+    /// it at once. ⛔ On this rig's own connection: a peer may serve one connection at a time, and a
+    /// second one kept open would keep the unkey from it.
+    #[cfg_attr(not(feature = "device"), allow(dead_code))] // the radio loop (service.rs, device)
+    pub(crate) fn silent_for_a_key(&mut self, key_due: bool, ask_every: Duration) -> bool {
+        // An error is the connection gone, and what it owed with it.
+        if self.owed_replies > 0
+            && (!key_due || matches!(self.take_owed_answers_already_in(), Ok(false)))
+        {
+            return true;
+        }
+        let asked = self.asked_for_a_key;
+        if self.silent && key_due && asked.is_none_or(|at| at.elapsed() >= ask_every) {
+            self.asked_for_a_key = Some(std::time::Instant::now());
+            let _ = self.ask_for_the_dial(); // no connection: asked again when it is next due
+        }
+        self.silent
+    }
+
+    /// Write `f`, its answer owed ([`Self::take_owed_answers_already_in`]). Every radio has a dial,
+    /// and Hamlib asks the radio for it, where an S-meter the radio lacks is refused without asking.
+    #[cfg_attr(not(feature = "device"), allow(dead_code))] // the radio loop (service.rs, device)
+    fn ask_for_the_dial(&mut self) -> std::io::Result<()> {
+        // What an earlier answer left behind is not this one's.
+        self.take_owed_answers_already_in()?;
+        self.owed_buf.clear();
+        self.ensure_connected()?.write_all(b"f\n")?;
+        self.owed_replies = 1;
+        self.owed_since = Some(std::time::Instant::now());
+        Ok(())
+    }
+
+    /// Tests: the last command had no answer, and nothing but [`Self::hear_for_test`] ends that.
+    #[cfg(all(test, feature = "device"))]
+    pub(crate) fn fall_silent_for_test(&mut self) {
+        self.silent = true;
+        self.test_silent = true;
+    }
+
+    /// Tests: the radio has answered since.
+    #[cfg(all(test, feature = "device"))]
+    pub(crate) fn hear_for_test(&mut self) {
+        self.silent = false;
+        self.test_silent = false;
+    }
+
+    /// The same question on the point of keying, for a command unanswered since the loop looked
+    /// ([`Self::silent_for_a_key`]): here the dial's answer is waited for, as any read's is, since
+    /// a radio that never answers one command (a split read it lacks) may answer all the others.
+    pub(crate) fn still_silent(&mut self) -> bool {
+        if self.silent || self.owed_replies > 0 {
+            let _ = self.command("f\n");
+        }
+        self.silent || self.owed_replies > 0
+    }
+
+    /// What `reply` says of the radio: silent, by Hamlib's word, or heard.
+    fn judge_silence(&mut self, reply: &str) {
+        #[cfg(test)]
+        if self.test_silent {
+            return;
+        }
+        self.silent = !radio_answered(reply) || (self.silent && !radio_spoke(reply));
+    }
+
     /// Whether answers to late key lines are still owed on this connection
     /// ([`Self::command_lines`]): a command sent now first waits for them, up to its own deadline.
     #[cfg_attr(not(feature = "device"), allow(dead_code))] // the radio loop (service.rs, device)
@@ -1793,6 +1906,7 @@ impl Rig {
                 if let Some(gate) = self.smeter_gate.as_ref().filter(|_| radio_answered(&reply)) {
                     gate.heard(sent);
                 }
+                self.judge_silence(&reply);
                 self.owed_since = None;
                 // A key confirmed behind a late one is the key the radio holds now.
                 if key_down == Some(true) {
@@ -1843,6 +1957,7 @@ impl Rig {
                         self.keyed
                     ));
                 }
+                self.silent |= deadline_passed(&e);
                 self.drop_connection(); // force a clean reconnect on the next call
                 Err(e)
             }
@@ -1889,9 +2004,10 @@ impl Rig {
     /// however briefly, and [`Self::take_late_key`] says so once.
     fn owed_answers_read(&mut self, answers: &[Vec<u8>]) {
         let read = answers.len();
-        if read == 0 {
+        let Some(last) = answers.last() else {
             return;
-        }
+        };
+        self.judge_silence(&String::from_utf8_lossy(last));
         while self.owed_keys.front().is_some_and(|key| key.ahead < read) {
             let Some(key) = self.owed_keys.pop_front() else {
                 break;
@@ -2374,6 +2490,7 @@ impl Rig {
             }
         }
         if out.is_empty() {
+            self.silent = true;
             return Err(std::io::Error::other("no reply to a multi-line command"));
         }
         // ⚠️ The SAME hazard as the multi-line tail window in `command_inner`, and the same
@@ -2478,6 +2595,18 @@ impl Rig {
                     }
                 ),
             );
+        }
+        // ⛔ Nor a key-down behind a command the radio has just left unanswered: the loop looks
+        // before it keys ([`Self::silent_for_a_key`]), and this is for what it asked since. Not a
+        // slot over's (`link_window`), whose start is WSJT-X's.
+        if on
+            && link_window
+            && !self.keyed
+            && matches!(self.ptt_mode, PttMode::Cat | PttMode::CatData)
+            && self.silent
+            && self.still_silent()
+        {
+            return Err(std::io::Error::other(RadioSilent));
         }
         // ⛔ No key-down at all while the selection may stand on Sub ([`Self::set_tx_gate`]):
         // nothing is sent on any line, and `keyed` is not set. A release always goes on. Every
@@ -3624,6 +3753,9 @@ impl Rig {
         if let Some(why) = cw_text_refusal(text) {
             return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, why));
         }
+        if self.still_silent() {
+            return Err(std::io::Error::other(RadioSilent));
+        }
         self.cat(&morse_line(text))
     }
     /// Abort CW in progress. Newer Hamlib exposes `\stop_morse`; older builds vary by
@@ -3845,6 +3977,28 @@ pub(crate) mod tests {
     }
 
     use super::*;
+
+    /// What ends a silence and what does not: Hamlib refuses a command it lacks, and ends a raw
+    /// write, without a word from the radio.
+    #[test]
+    fn only_the_radios_own_answer_ends_a_silence() {
+        for (reply, was, is) in [
+            ("RPRT -5\n", false, true),
+            ("RPRT -1\n", true, true),
+            ("RPRT -4\n", true, true),
+            ("RPRT -11\n", true, true),
+            ("\0", true, true),
+            ("RPRT -11\n", false, false),
+            ("RPRT -9\n", true, false),
+            ("RPRT 0\n", true, false),
+            ("14074000\n", true, false),
+        ] {
+            let mut rig = Rig::vox();
+            rig.silent = was;
+            rig.judge_silence(reply);
+            assert_eq!(rig.silent, is, "{reply:?} after silence {was}");
+        }
+    }
 
     #[test]
     fn command_lines_match_rigctld_protocol() {

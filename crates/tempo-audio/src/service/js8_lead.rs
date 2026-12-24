@@ -61,7 +61,7 @@ impl RadioLoop {
         let next = slot + 1;
         if is_tuning
             || self.holds_tx()
-            || !self.may_key()
+            || !self.may_key_a_slot()
             || self.last_slot != Some(slot)
             || self.js8_lead.asked == Some(next)
         {
