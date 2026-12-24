@@ -1776,16 +1776,61 @@ impl AttachTakeIn {
     }
 }
 
+/// The poll's look at `log.adi`: its length and time as they stand. On a network folder the answer
+/// comes when the share gives it, and a sleeping one takes seconds.
+///
+/// ⚠️ So never under the Engine lock, which the radio loop needs to end an over (a debug build
+/// panics).
+fn look_at_log_file(path: &std::path::Path) -> Option<tempo_core::logbook::mirror::FileStamp> {
+    #[cfg(test)]
+    look_seam::looking(path);
+    tempo_core::logbook::io_fence::off_engine_lock("a look at log.adi");
+    tempo_core::logbook::mirror::file_stamp(path)
+}
+
+/// The test seam for [`look_at_log_file`]: what a test runs on this thread just before each look.
+#[cfg(test)]
+pub(crate) mod look_seam {
+    use std::cell::RefCell;
+    use std::path::Path;
+
+    type Hook = Box<dyn FnMut(&Path)>;
+    thread_local! {
+        static BEFORE: RefCell<Option<Hook>> = const { RefCell::new(None) };
+    }
+
+    /// Run `f` with `hook` called before every look this thread makes.
+    pub(crate) fn before_each<T>(hook: impl FnMut(&Path) + 'static, f: impl FnOnce() -> T) -> T {
+        BEFORE.with(|b| *b.borrow_mut() = Some(Box::new(hook)));
+        let out = f();
+        BEFORE.with(|b| *b.borrow_mut() = None);
+        out
+    }
+
+    pub(super) fn looking(path: &Path) {
+        // Out of its place while it runs: what it does may look at the file itself.
+        let hook = BEFORE.with(|b| b.borrow_mut().take());
+        if let Some(mut hook) = hook {
+            hook(path);
+            BEFORE.with(|b| *b.borrow_mut() = Some(hook));
+        }
+    }
+}
+
 /// Which path a `log.adi` to take in is on, and so how it is taken in.
 pub(crate) enum FileFrom {
     /// The 1.13 path: another machine sharing the data folder wrote to the file this session's
     /// lane keeps. 1.13's merge ([`Logbook::reconcile_disk_except`]: the other machine's contacts
     /// added, shared ones brought up to date, nothing removed); its rows came from the file, so
     /// the lane writes nothing for them. `lagging`: the lane still owed the file this log's
-    /// changes when it was asked.
+    /// changes when it was asked. `known` and `writes`: the file the lane knew then and how often
+    /// it had begun to write it. The file is looked at after the lock is released, so these say
+    /// whether what is found there is news ([`FileTakeIn::run`]).
     Lane {
         lane: Arc<tempo_core::logbook::logfile::LogFileWriter>,
         lagging: bool,
+        known: Option<tempo_core::logbook::mirror::FileStamp>,
+        writes: u64,
     },
     /// The database path: the mirror refused to replace a file something other than Nexus wrote
     /// mid-session — a 1.13 instance on the same folder. An import, with an import's rules; `stamp`
@@ -1858,12 +1903,26 @@ impl FileTakeIn {
         let FileTakeIn { plan, path, from } = self;
         // Statted before it is read: a write that lands during the read leaves it unaccounted,
         // and it is read again.
-        let stamp = tempo_core::logbook::mirror::file_stamp(&path);
+        let stamp = look_at_log_file(&path);
         if let FileFrom::Mirror { stamp: refused } = &from {
             // Only the file the mirror refused: one that has changed again since is refused
             // again, and taken in on the next poll — never replaced on the strength of an older
             // read.
             if stamp.is_none() || stamp != *refused {
+                return SharedLogReady::Nothing;
+            }
+        }
+        if let FileFrom::Lane {
+            lane,
+            known,
+            writes,
+            ..
+        } = &from
+        {
+            // The file as the lane last wrote it or the station last took it in: nothing to do.
+            // One the lane has written since it was asked is this log's own, or read on the next
+            // poll.
+            if (stamp.is_some() && stamp == *known) || lane.status().writes != *writes {
                 return SharedLogReady::Nothing;
             }
         }
@@ -1876,7 +1935,7 @@ impl FileTakeIn {
             },
         };
         let planned = match &from {
-            FileFrom::Lane { lane, lagging } => {
+            FileFrom::Lane { lane, lagging, .. } => {
                 // With the lane idle the file holds every change this log made, and the merge is
                 // 1.13's. With the lane still owing it changes, the file lags this log: a row it
                 // held when this log last accounted for it is this log's own, as it stood before
@@ -2855,6 +2914,9 @@ pub struct StationCore {
     pub(crate) fd_log_path: Option<PathBuf>,
     /// Durable journal for the single QSO held by the prompt-to-log popup.
     pub(crate) pending_qso_path: Option<PathBuf>,
+    /// How many times the held contacts changed what [`Self::pending_qso_path`] must hold
+    /// ([`Engine::held_contacts_written`](crate::engine::Engine::held_contacts_written)).
+    pub(crate) held_changes: std::cell::Cell<u64>,
     /// Journal path for the store-and-forward outbound queue (pending_msgs.json) —
     /// written on every queue mutation so held Tempo messages survive a restart.
     pub(crate) pending_msgs_path: Option<PathBuf>,
@@ -3123,6 +3185,7 @@ impl StationCore {
             log_path: None,
             fd_log_path: None,
             pending_qso_path: None,
+            held_changes: std::cell::Cell::new(0),
             pending_msgs_path: None,
             journals: Default::default(),
             dxcc_resolve: None,
@@ -5011,35 +5074,26 @@ impl StationCore {
     }
 
     /// Keep the activation as it is now in [`Self::activation_path`]: written whole (temporary
-    /// file, fsync, rename, so a crash mid-write leaves the old one), or removed when none runs.
+    /// file, fsync, rename, so a crash mid-write leaves the old one), or removed when none runs —
+    /// on the journals' own thread ([`tempo_core::journal`]), which the shell waits for with the
+    /// Engine lock released before it answers.
     fn persist_activation(&self) {
         let Some(path) = &self.activation_path else {
             return;
         };
         let Some(activation) = &self.activation else {
-            match std::fs::remove_file(path) {
-                Ok(()) => {}
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                Err(e) => tempo_core::applog::warn("activation", &format!("not removed: {e}")),
-            }
+            self.journals.remove(path);
             return;
         };
         let Ok(text) = serde_json::to_string_pretty(activation) else {
             return;
         };
-        if let Some(dir) = path.parent() {
-            let _ = std::fs::create_dir_all(dir);
-        }
-        let tmp = path.with_extension("json.tmp");
-        let res = std::fs::File::create(&tmp)
-            .and_then(|mut f| {
-                std::io::Write::write_all(&mut f, text.as_bytes())?;
-                f.sync_all()
-            })
-            .and_then(|()| std::fs::rename(&tmp, path));
-        if let Err(e) = res {
-            tempo_core::applog::warn("activation", &format!("not kept: {e}"));
-        }
+        self.journals.replace(
+            path,
+            path.with_extension("json.tmp"),
+            text.into_bytes(),
+            "tempo: the activation was not kept",
+        );
     }
 
     /// Whether this session is on the 1.13 path with its log in a store in memory — `log.adi`
@@ -5051,8 +5105,8 @@ impl StationCore {
     // ─── Another window's commits, and a `log.adi` something else wrote (SPEC-2 v3 C19, D4-A) ───
     //
     // Taken in off the Engine lock, in three steps: what there is to do, asked under the lock
-    // ([`Self::shared_log_job`] — atomics and handles, no I/O); the read, and the plan, made with
-    // it released ([`SharedLogJob::run`]); and the result made under it again
+    // ([`Self::shared_log_job`] — atomics and handles, no I/O); the look at the file, the read,
+    // and the plan, made with it released ([`SharedLogJob::run`]); and the result made under it again
     // ([`Self::take_shared_log`]) — only while it is still the station's log's, and otherwise
     // asked for again. [`crate::engine::sync_shared_log`] runs the three.
 
@@ -5079,8 +5133,9 @@ impl StationCore {
     }
 
     /// What there is to take in off the Engine lock, asked under it — no I/O: a `log.adi`
-    /// something other than Nexus wrote, the hot index to build again from the store, or
-    /// nothing. See [`crate::engine::sync_shared_log`].
+    /// something other than Nexus may have written (whether it did is for the look at it, made
+    /// with the lock released: [`FileTakeIn::run`]), the hot index to build again from the store,
+    /// or nothing. See [`crate::engine::sync_shared_log`].
     pub(crate) fn shared_log_job(&self, files: bool) -> Option<SharedLogJob> {
         let store = &self.store;
         let path = self.log_path.clone().filter(|_| files);
@@ -5098,14 +5153,14 @@ impl StationCore {
             // The lane is writing this log's own changes: the file is in motion, and it is ours.
             // It is looked at once the lane is done — or once the lane finds it changed by
             // something else, and holds its rewrite for exactly this.
-            let looking = !lane_now.pending() || lane_now.foreign_write;
-            let stamp = tempo_core::logbook::mirror::file_stamp(&path);
-            if looking && !(stamp.is_some() && stamp == lane_now.known) {
+            if !lane_now.pending() || lane_now.foreign_write {
                 return Some(SharedLogJob::TakeIn(FileTakeIn {
                     plan: self.log_view(),
                     path,
                     from: FileFrom::Lane {
                         lagging: lane_now.pending(),
+                        known: lane_now.known,
+                        writes: lane_now.writes,
                         lane,
                     },
                 }));
@@ -5114,15 +5169,14 @@ impl StationCore {
         // The database path: the mirror refused to replace `log.adi`, which something other
         // than Nexus wrote mid-session — a 1.13 instance on the same folder.
         if let (Some(status), Some(path)) = (store.mirror_status(), path) {
-            if status.foreign_write {
-                let stamp = tempo_core::logbook::mirror::file_stamp(&path);
-                if stamp.is_some() && stamp == status.foreign_stamp {
-                    return Some(SharedLogJob::TakeIn(FileTakeIn {
-                        plan: self.log_view(),
-                        path,
-                        from: FileFrom::Mirror { stamp },
-                    }));
-                }
+            if status.foreign_write && status.foreign_stamp.is_some() {
+                return Some(SharedLogJob::TakeIn(FileTakeIn {
+                    plan: self.log_view(),
+                    path,
+                    from: FileFrom::Mirror {
+                        stamp: status.foreign_stamp,
+                    },
+                }));
             }
         }
         // Another window changed what the index reads, the index let go of the log, or the store
@@ -5181,9 +5235,9 @@ impl StationCore {
                     }
                 }
                 match from {
-                    FileFrom::Lane { lane, .. } => {
+                    FileFrom::Lane { lane, writes, .. } => {
                         if let Some((stamp, ids)) = file_ids {
-                            lane.accept(stamp, ids);
+                            lane.accept(stamp, ids, writes);
                         }
                     }
                     FileFrom::Mirror { stamp } => {
@@ -5245,7 +5299,8 @@ impl StationCore {
         self.store.take_in_conflicts();
         let mut took = self.take_in_foreign_stamps();
         let mut files = true;
-        for _ in 0..PLANS {
+        // One pass for the look at the file, then the tries.
+        for _ in 0..=PLANS {
             let Some(job) = self.shared_log_job(files) else {
                 break;
             };
