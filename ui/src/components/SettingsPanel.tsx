@@ -198,7 +198,7 @@ import { AntennaFields } from './AntennaFields'
 import { RadioSetupWizard } from './RadioSetupWizard'
 import { useDriving } from './ThisComputerAudio'
 import { asDriveForm, newDriveForm } from '../settings/driveEdit'
-import { APPLY_GROUPS, ICOM_LAN_LOGIN, LIVE, LOGIN_NAMES, SAFETY, groupOf, labelKeyOf, SOUND_KEYS, onlyThese, waitingByPage, waits, type ApplyGroup, type LoginGroup, type SettingKey } from '../settings/howSaves'
+import { APPLY_GROUPS, ICOM_LAN_LOGIN, LIVE, LOGIN_NAMES, SAFETY, groupOf, SOUND_KEYS, onlyThese, waitingByPage, waits, type ApplyGroup, type LoginGroup, type SettingKey } from '../settings/howSaves'
 import { useSaving, type SaveAnswer, type Saved } from '../settings/useSaving'
 import { noteWaiting } from '../settings/waitingNote'
 import { SaveBar, SettingsSaving, SettledLine, Waits, useOpenGroups, waitingName, type SavingView } from './SettingsSaving'
@@ -3363,7 +3363,7 @@ export function SettingsPanel({
     const now = formRef.current as unknown as Record<string, unknown>
     const missing = LOGIN_NAMES[group].filter((k) => !String(now[k] ?? '').trim())
     if (missing.length > 0) {
-      const names = missing.map((k) => t(labelKeyOf(k)!)).join(', ')
+      const names = missing.map(nameWaiting).join(', ')
       throw new Error(t('settings.confirmations.credential.nameFirst', { names }))
     }
     let keys = waitingIn(group)
