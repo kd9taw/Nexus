@@ -3893,7 +3893,8 @@ export function SettingsPanel({
                           {t('settings.radios.editing.badge')}
                         </span>
                       )}
-                      {!isEditing && (
+                      {/* Also on the radio in use while none was picked by id. */}
+                      {r.id !== editingRadioId && (
                         <button
                           type="button"
                           className="settings-refresh"
