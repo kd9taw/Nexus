@@ -5386,6 +5386,13 @@ impl SubHandSelection {
     }
 }
 
+/// The PTT line for a press that a stop overtook and that is still held once TX is on again
+/// ([`RadioLoop::ptt_overtaken`]): it never keys by itself.
+const PTT_STOPPED: (AudioErrorKind, &str) = (
+    AudioErrorKind::Ptt,
+    "Not keyed: transmit was stopped just as PTT was pressed. Let go of PTT and press it again.",
+);
+
 /// The PTT line for a key Nexus's CI-V daemon refused because a Sub read could not put the radio
 /// back on its Main band (`CivBackend::selection_stranded`): keyed now, it could transmit from
 /// the band the licence check did not judge.
@@ -6151,6 +6158,12 @@ struct RadioLoop {
     /// state, so a refused key is still not tried again while it is held, and every other guard
     /// that reads it still stands down. Meaningful only while `manual_ptt_applied` is true.
     manual_ptt_refused: bool,
+    /// The press a Stop TX or a TX Off overtook on its way to the radio, by its number
+    /// ([`Engine::ptt_presses`]). ⛔ That press never keys: not on TX On, and not once a radio
+    /// change or a new link has cleared `manual_ptt_applied`. Only a press with another number does.
+    ptt_overtaken: Option<u64>,
+    /// …and the PTT line says so, while it is still held ([`PTT_STOPPED`]).
+    ptt_overtaken_said: bool,
     /// Last RF power fraction we pushed to the rig — only set on change.
     last_rf_power: Option<f32>,
     /// Last mic-gain fraction we pushed to the rig — only set on change.
@@ -7292,6 +7305,8 @@ impl RadioLoop {
             sstv_feed: None,
             manual_ptt_applied: false,
             manual_ptt_refused: false,
+            ptt_overtaken: None,
+            ptt_overtaken_said: false,
             last_rf_power: None,
             last_mic_gain: None,
             last_nr_level: None,
@@ -9659,6 +9674,38 @@ impl RadioLoop {
             d.set_stop_tx(stop.clone());
         }
         rig.set_stop_tx(stop);
+    }
+
+    /// Whether the PTT reads as let go on this pass although the engine has it `held`, `press` being
+    /// its number, because a stop overtook a press ([`Self::ptt_overtaken`]).
+    ///
+    /// - That press is still held: it never keys, and once the stop has been acted on and transmit
+    ///   is on again the screen says to press again. Applied, it stays applied until it is let go,
+    ///   as a refused key does.
+    /// - Another press since: the stop, TX On and that press all landed inside one pass. The old
+    ///   press was let go in between, which the loop did not see: seen now, so its unkey goes out
+    ///   as ever, and the new press keys on the next pass.
+    fn ptt_waits_for_a_new_press(
+        &mut self,
+        engine: &Arc<Mutex<Engine>>,
+        rig: &Rig,
+        held: bool,
+        press: u64,
+    ) -> bool {
+        let Some(overtaken) = self.ptt_overtaken else {
+            return false;
+        };
+        let same = overtaken == press;
+        let say = same && held && !rig.overtaken();
+        if say != self.ptt_overtaken_said {
+            self.ptt_overtaken_said = say;
+            self.report_ptt_as(engine, say.then_some(PTT_STOPPED));
+        }
+        if same {
+            return !self.manual_ptt_applied;
+        }
+        self.ptt_overtaken = None;
+        self.manual_ptt_applied
     }
 
     /// The PTT line for a key [`Self::settle_smeter_reader`] holds back, once.
@@ -20761,14 +20808,22 @@ impl RadioLoop {
         // Manual PTT (live phone) + RF power — applied via the rig on change. Only the
         // Phone section drives these (the FT8 TX path is idle there), so no PTT clash.
         {
-            let (ptt, power, split_first) = {
+            let (held, press, power, split_first) = {
                 let mut eng = engine_lock(engine);
                 eng.note_stops();
                 let ptt = eng.manual_ptt();
                 // A split asked for since this tick began goes out first: the press waits a tick.
                 let split_first = self.applied.is_omnirig() && eng.split_request_pending();
-                (ptt, eng.rf_power_to_command(), split_first)
+                (
+                    ptt,
+                    eng.ptt_presses(),
+                    eng.rf_power_to_command(),
+                    split_first,
+                )
             };
+            // Asked on every pass: a press let go takes its line with it.
+            let waits = self.ptt_waits_for_a_new_press(engine, rig, held, press);
+            let ptt = held && !waits;
             // A KEY is refused while the loop doesn't own the operator's radio
             // ([`Self::may_key`]) — during a deferred switch `rig` is the OUTGOING radio, and
             // under the Test-CAT hold it is a control-less `Rig::vox()` that would report a
@@ -20871,6 +20926,9 @@ impl RadioLoop {
                 }
                 self.manual_ptt_applied = ptt;
                 self.manual_ptt_refused = refused;
+                if stopped {
+                    self.ptt_overtaken = Some(press);
+                }
             }
             // ⚠️ THE LEVEL PUSHES FROM HERE ON (power, mic gain, the receive levels, NR, notch,
             // AGC) ARE NOT held on a switch the handoff has not seen (W0). That is an open
@@ -28030,6 +28088,7 @@ mod tests {
     mod pc_mic;
     mod po_derived;
     mod psk63_keying;
+    mod ptt_after_stop;
     mod ptt_lines;
     mod radio_loop_pins;
     mod readback_coverage;

@@ -384,6 +384,9 @@ impl Engine {
             since_ms: now_unix_millis(),
             section: self.settings.operating_mode,
         });
+        if ask == Ask::Mic {
+            self.ptt_presses += 1;
+        }
         if ask == Ask::Over {
             self.tci.over.arm();
             self.tci.feed.open();
@@ -1875,6 +1878,63 @@ mod tests {
         e.settings.cat_broker_ptt = true;
         assert!(e.broker_ptt(true), "premise: the broker keys");
         assert_eq!(try_key(&mut e, P1, Try::Over(true)), Err(Refusal::Owner));
+    }
+
+    /// Each press that keys PTT counts once, whoever made it ([`Engine::ptt_presses`]): the
+    /// operator's, a CAT-broker client's and a program's microphone key. Held on, asked again, let
+    /// go, refused, or masked by TX Off and back, it is no new press; made again after Stop TX, it
+    /// is one.
+    #[test]
+    fn every_press_that_keys_ptt_counts_once() {
+        type Key = (&'static str, fn(&mut Engine), fn(&mut Engine));
+        let keys: [Key; 3] = [
+            ("the operator", |e| e.set_ptt(true), |e| e.set_ptt(false)),
+            (
+                "a broker client",
+                |e| {
+                    e.broker_ptt(true);
+                },
+                |e| {
+                    e.broker_ptt(false);
+                },
+            ),
+            (
+                "a program's microphone key",
+                |e| {
+                    let _ = try_key(e, P1, Try::Mic);
+                },
+                |e| {
+                    e.tci_release(P1);
+                },
+            ),
+        ];
+        for (who, press, release) in keys {
+            let mut e = phone();
+            e.settings.cat_broker_ptt = true;
+            let start = e.ptt_presses();
+            press(&mut e);
+            assert!(e.manual_ptt(), "premise: {who} keys");
+            press(&mut e);
+            assert_eq!(e.ptt_presses(), start + 1, "{who}: held on");
+            release(&mut e);
+            assert_eq!(e.ptt_presses(), start + 1, "{who}: let go");
+            press(&mut e);
+            assert_eq!(e.ptt_presses(), start + 2, "{who}: again");
+            e.halt_tx();
+            press(&mut e);
+            assert_eq!(e.ptt_presses(), start + 2, "{who}: refused, TX is off");
+            e.set_tx_enabled_by_operator(true);
+            press(&mut e);
+            assert!(e.manual_ptt(), "premise: {who} keys after the stop");
+            assert_eq!(e.ptt_presses(), start + 3, "{who}: after Stop TX");
+        }
+        let mut e = phone();
+        e.set_ptt(true);
+        let held = e.ptt_presses();
+        e.set_tx_enabled_by_operator(false);
+        e.set_tx_enabled_by_operator(true);
+        assert!(e.manual_ptt(), "premise: held through TX Off");
+        assert_eq!(e.ptt_presses(), held, "TX Off and on is no press");
     }
 
     /// ⛔ ONE OWNER WHILE A VOICE MESSAGE PLAYS: the radio loop takes the voice keyer's message

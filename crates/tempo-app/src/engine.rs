@@ -6121,6 +6121,8 @@ pub struct Engine {
     /// Manual PTT for live phone (operator push-to-talk): the radio loop keys the rig
     /// while true. Gated by `tx_enabled` (Monitor). Operator-initiated only.
     manual_ptt: bool,
+    /// How many presses have keyed PTT, whoever made them ([`Self::ptt_presses`]).
+    ptt_presses: u64,
     /// Each page's last PTT release, by the number that page gave it
     /// ([`Self::set_ptt_from_page`]).
     ptt_released: std::collections::HashMap<String, u64>,
@@ -9349,6 +9351,7 @@ impl Engine {
             log_form_grid: None,
             cw_abort: false,
             manual_ptt: false,
+            ptt_presses: 0,
             ptt_released: std::collections::HashMap::new(),
             page_stops: std::collections::HashMap::new(),
             rf_power: None,
@@ -16304,7 +16307,11 @@ impl Engine {
         if on && !self.manual_ptt && self.cw_sending() {
             return;
         }
-        self.manual_ptt = on && self.tx_enabled && self.tx_allowed();
+        let held = on && self.tx_enabled && self.tx_allowed();
+        if held && !self.manual_ptt {
+            self.ptt_presses += 1;
+        }
+        self.manual_ptt = held;
     }
 
     /// [`Self::set_ptt`] as the page `page` sent it, its `nth` PTT call since it loaded.
@@ -16394,6 +16401,14 @@ impl Engine {
             && self.tx_allowed()
     }
 
+    /// How many presses have keyed PTT so far: the operator's, a CAT-broker client's and a TCI
+    /// program's microphone key, everything [`Self::manual_ptt`] reads. The radio loop looks at the
+    /// PTT once a pass, so a press let go or stopped and made again in between reads as held both
+    /// times; the count tells the two presses apart. A key held on through a TX Off is one press.
+    pub fn ptt_presses(&self) -> u64 {
+        self.ptt_presses
+    }
+
     /// PTT arbitration for a FOREIGN app on the CAT broker (WSJT-X/N1MM sharing
     /// the rig). Allowed ONLY when the operator opted in (settings.cat_broker_ptt),
     /// TX is enabled/legal, and Nexus itself is idle (no manual phone PTT held) —
@@ -16406,6 +16421,9 @@ impl Engine {
         }
         if !self.program_may_key() {
             return false;
+        }
+        if !self.broker_ptt {
+            self.ptt_presses += 1;
         }
         self.broker_ptt = true;
         true
