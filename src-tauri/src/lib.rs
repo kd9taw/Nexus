@@ -6341,6 +6341,7 @@ mod journal_tests {
     /// fails is told as not saved, and the change is taken back.
     #[test]
     fn a_cockpits_save_waits_for_the_disk_without_the_engine_lock() {
+        use std::io::Read as _;
         use tauri::Manager as _;
         fn keys() -> serde_json::Value {
             serde_json::json!([{"name": "contest", "macros": [
@@ -6389,9 +6390,9 @@ mod journal_tests {
             let in_use = in_use.ok();
             // Read to its end: the write then fails at its fsync, as one to a FIFO does. The name
             // goes first, so the write that puts the change back meets an ordinary file.
-            let mut reader = std::fs::File::open(&fifo).expect("open the FIFO");
+            let reader = std::fs::File::open(&fifo).expect("open the FIFO");
             let _ = std::fs::remove_file(&fifo);
-            let _ = std::io::copy(&mut reader, &mut std::io::sink());
+            let _ = std::io::copy(&mut reader.take(1 << 24), &mut std::io::sink());
             let answer = rx.recv_timeout(Duration::from_secs(10));
             assert_eq!(in_use, Some(true), "{tag}: in use, and the lock free");
             assert!(waited, "{tag}: no answer while the write is on its way");
