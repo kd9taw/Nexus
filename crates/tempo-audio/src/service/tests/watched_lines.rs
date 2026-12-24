@@ -47,9 +47,23 @@ impl Hamlib {
             Backend::Unknown => "Sideways",
         };
         let dump = dump.replace(was, &was.replace("Value: None", &format!("Value: {value}")));
+        // Asked with `-P`, Hamlib answers with that line as the one it keys with.
+        let ptt = "Default: RIG, Value: RIG\n";
+        assert!(dump.contains(ptt), "premise: the recorded dump");
+        for line in ["RTS", "DTR"] {
+            let keyed = dump.replace(ptt, &ptt.replace("Value: RIG", &format!("Value: {line}")));
+            std::fs::write(dir.join(format!("dump-{line}")), keyed).unwrap();
+        }
         std::fs::write(dir.join("dump"), dump).unwrap();
         let at = dir.display();
-        script(&dir, "rigctl", &format!("#!/bin/sh\nexec cat {at}/dump\n"));
+        script(
+            &dir,
+            "rigctl",
+            &format!(
+                "#!/bin/sh\ncase \"$*\" in\n*'-P RTS'*) exec cat {at}/dump-RTS;;\n\
+                 *'-P DTR'*) exec cat {at}/dump-DTR;;\nesac\nexec cat {at}/dump\n"
+            ),
+        );
         script(
             &dir,
             "rigctld",
@@ -618,7 +632,17 @@ fn a_radio_left_with_a_keying_line_up_is_opened_again_as_a_watch() {
         high(&mut b.cat_rts_state);
     };
     let high_rts: Set = |b| high(&mut b.cat_rts_state);
-    let rows: [(&str, Backend, Set, Set); 5] = [
+    let keyed_high: Set = |b| {
+        b.ptt_method = "rts".into();
+        b.cat_ptt_line_state = "high".into();
+    };
+    let rows: [(&str, Backend, Set, Set); 6] = [
+        (
+            "PTT RTS, Keying line high",
+            Backend::Free,
+            plain,
+            keyed_high,
+        ),
         (
             "flow control, CW key line",
             Backend::Hardware,
