@@ -46,6 +46,7 @@ import { sayExportLacks } from '../features/exportLacks'
 import type { RadioStatus, Settings, ConnEvent, CredStatus, AppSnapshot } from '../types'
 import { connState, dotClass, stateLabel, whenText } from '../settings/connHealth'
 import { cloudlogLocationMismatch } from '../settings/cloudlogLocation'
+import type { LoginGroup } from '../settings/howSaves'
 import type { FieldKey } from './settingsPanelShared'
 import { StatusSlot } from './SettingsStatus'
 import { displayLocalDateTime } from '../features/dateFormat'
@@ -262,6 +263,8 @@ interface SettingsLogProgramsProps {
   setLotwPw: React.Dispatch<React.SetStateAction<string>>
   setLotwSyncing: React.Dispatch<React.SetStateAction<boolean>>
   saveLogin: (payload: Settings, group: 'lotw' | 'eqsl') => Promise<AppSnapshot>
+  /** Saves the name beside a password before SET stores the password; throws where it is missing or refused. */
+  saveNames: (group: LoginGroup) => Promise<string[]>
   withActiveRadioConfig: (next: NonNullable<Settings | null>) => Settings
   onSaved: (() => void) | undefined
   eqslPw: string
@@ -315,6 +318,7 @@ export function SettingsLogPrograms({
   setLotwPw,
   setLotwSyncing,
   saveLogin,
+  saveNames,
   withActiveRadioConfig,
   onSaved,
   eqslPw,
@@ -395,6 +399,7 @@ export function SettingsLogPrograms({
   const onSaveLotwPassword = async () => {
     if (!lotwPw) return
     const ok = await withErrorToast(async () => {
+      await saveNames('lotw')
       await setLotwPassword(lotwPw)
       return true
     }, t('settings.connections.lotw.password.saveFailed'))
@@ -516,6 +521,7 @@ export function SettingsLogPrograms({
   const onSaveEqslPassword = async () => {
     if (!eqslPw) return
     const ok = await withErrorToast(async () => {
+      await saveNames('eqsl')
       const sendOld = await askSendOld('eqsl', 'eQSL')
       await setEqslPassword(eqslPw, sendOld)
       return true
@@ -624,6 +630,7 @@ export function SettingsLogPrograms({
   const onSaveClublogPassword = async () => {
     if (!clublogPw) return
     const ok = await withErrorToast(async () => {
+      await saveNames('clublog')
       const sendOld = await askSendOld('clublog', 'ClubLog')
       await setClublogPassword(clublogPw, sendOld)
       return true
@@ -730,6 +737,7 @@ export function SettingsLogPrograms({
   const onSaveCloudlogKey = async () => {
     if (!cloudlogKey) return
     const ok = await withErrorToast(async () => {
+      await saveNames('cloudlog')
       await setCloudlogKey(cloudlogKey)
       return true
     }, t('settings.connections.cloudlog.key.saveFailed'))

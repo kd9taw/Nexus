@@ -9366,6 +9366,8 @@ export const EN = {
   'settings.rigControl.icomLan.password.hint':
     "It is kept in this computer's keychain, one per radio, never in Settings or a log. The radio's login is scrambled on the wire, not encrypted, so use this connection on your own network.",
   'settings.rigControl.icomLan.password.setDone': 'Network password saved in the keychain',
+  // Names the Apply button, the same way.
+  "settings.rigControl.icomLan.password.restWaits": "Not applied yet: {{names}}. Press Apply to use it; Nexus then connects to the radio again.",
   'settings.rigControl.icomLan.password.clearDone': 'Network password removed from the keychain',
   'settings.rigControl.icomLan.password.saveFailed':
     "Couldn't save the network password",
@@ -11774,6 +11776,8 @@ export const EN = {
   // The Set/Forget pair sits under seven credentials with the same two words and, four times
   // over, the same tooltip. One entry each: it is one control, said once.
   'settings.confirmations.credential.set.action': 'Set',
+  // Names the Set button: reword that and this sentence moves with it.
+  "settings.confirmations.credential.nameFirst": "Fill in {{names}} too, then press Set. Nothing was saved.",
   'settings.confirmations.credential.forget.action': 'Forget',
   'settings.confirmations.credential.forget.title':
     'Remove the stored password from the system keychain',

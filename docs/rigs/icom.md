@@ -55,7 +55,7 @@ On the radio:
 
 In Nexus, **Settings ▸ Radio ▸ Rig & CAT**: pick your Icom as the **Rig Model**, then **Connection: Icom network (LAN /
 Wi-Fi) — Beta**, and fill in the **Radio address**, the **Network user** and the **Network password** (type it and press
-**Set**). The **Control port** stays at 50001 unless you moved it on the radio. Press **Apply and test**.
+**Set**, which keeps the address and the user with it and does not connect the radio). The **Control port** stays at 50001 unless you moved it on the radio. Press **Apply and test**.
 
 What to know:
 

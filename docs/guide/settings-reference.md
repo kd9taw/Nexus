@@ -2584,7 +2584,9 @@ The logbook services your contacts go to and the confirmations that come back, a
 that looks stations up. It used to be called **Services**, and before that **Logging &
 Connectors**.
 Credentials live in the **OS keychain**, never on disk; a saved password or key isn't shown again after you click **Set**,
-and **Forget** removes it.
+and **Forget** removes it. **Set** also saves the user name, email or address waiting beside it
+(QRZ, HamQTH, LoTW, eQSL, ClubLog, Cloudlog / Wavelog), so the two are always kept together. If
+that box is empty, or Nexus cannot take what is in it, it says so and stores nothing.
 
 Each logbook service is **one line**: its
 name, a light and its state in words. Press the line to open its settings. Green
