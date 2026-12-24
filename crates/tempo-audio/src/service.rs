@@ -9662,7 +9662,8 @@ impl RadioLoop {
         }
         // The loop's own silence is said from its second tick on: an over refused in the tick before
         // still counts as due in this one, and its own line stands.
-        let wait_said = waiting && (self.slot_waits || self.key_waiting_since.is_some());
+        let wait_said =
+            waiting && (self.slot_waits || repeater_first || self.key_waiting_since.is_some());
         if wait_said || std::mem::take(&mut self.slot_key_waited) {
             self.say_key_waits(engine);
         }
@@ -9834,9 +9835,10 @@ impl RadioLoop {
 
     /// ⛔ A key waits for a radio that left the loop's own command unanswered: the question asked for
     /// that key is the only one ([`Rig::silent_for_a_key`]). None of the loop's own polls goes to
-    /// rigctld beside it, nor ahead of the key once it is answered.
+    /// rigctld beside it, nor ahead of the key once it is answered. A key that waits for the repeater
+    /// alone asks nothing: the polls go on, and find a radio again whose link was down.
     fn key_asks(&self) -> bool {
-        self.key_waiting_since.is_some() && !self.slot_waits
+        self.key_waiting_since.is_some() && self.cat_key_waits && !self.slot_waits
     }
 
     /// The PTT line for a key [`Self::settle_smeter_reader`] holds back, once.
@@ -11555,10 +11557,11 @@ impl RadioLoop {
         self.owns_the_radio() && !smeter_waits && !self.rtty_key_waits && !self.repeater_first()
     }
 
-    /// [`Self::may_key`] for a slot over (FT, JS8), which only the reader's own unanswered read
-    /// holds back: the loop's leaves its start as it always was.
+    /// [`Self::may_key`] for a slot over (FT, JS8): of what the radio leaves unanswered only the
+    /// reader's own read holds it back, and the loop's leaves its start as it always was.
     fn may_key_a_slot(&self) -> bool {
-        self.owns_the_radio() && !(self.slot_waits && self.ptt_over_cat) && !self.rtty_key_waits
+        let smeter_waits = self.slot_waits && self.ptt_over_cat;
+        self.owns_the_radio() && !smeter_waits && !self.rtty_key_waits && !self.repeater_first()
     }
 
     /// [`Self::may_key`] for what the radio keys on a CAT command of its own (its keyer, its tuner,
@@ -18930,6 +18933,9 @@ impl RadioLoop {
                 .as_ref()
                 .and_then(CatDaemon::flex)
                 .is_some_and(crate::flex::FlexDaemon::take_operator_break);
+            let on_air = self.holds_tx() || self.tuning_keyed;
+            // The last tick's CW stop, and the radio still owes the unkey it goes behind.
+            let stop_held = self.cat_cw_stop_due && rig.keyed && !on_air;
             let (abort, wpm, word, starts, soundcard, pitch, winkeyer_port, serial_key, in_cw) = {
                 let mut eng = engine_lock(engine);
                 if paddle {
@@ -18938,7 +18944,7 @@ impl RadioLoop {
                 let abort = eng.take_cw_abort();
                 eng.note_stops();
                 // Not on a tick whose CW stop waits for the unkey (below): it would cut the word.
-                let word = if ready && !(abort && rig.keyed) {
+                let word = if ready && !(abort && rig.keyed) && !stop_held {
                     eng.poll_cw_word()
                 } else {
                     None
@@ -19084,8 +19090,9 @@ impl RadioLoop {
                 }
                 self.cw_busy_until = 0.0; // a fresh macro after Stop keys immediately
                 self.cw_keying_until = 0.0;
-            } else if self.cat_cw_stop_due {
-                // The last tick ended early (a tune's does), before its end sent it.
+            } else if self.cat_cw_stop_due && !stop_held {
+                // The last tick ended early (a tune's does), before its end sent it. An unkey still
+                // owed goes out again further down this tick, and it follows that.
                 self.stop_cat_cw(rig, true);
             }
             // Behind the word taken above, if any: that word drops it as it is sent.
@@ -21442,11 +21449,15 @@ impl RadioLoop {
                 }
                 // ⛔ A press kept back (the radio has just left a write of this tick's unanswered, or
                 // answered the question about it only once the operator had let go) stays in Nexus:
-                // the next tick reads it anew.
+                // the next tick reads it anew. ⛔ One a Stop TX or a TX Off came for meanwhile is never
+                // sent, as at the key's own last look.
                 if ptt
                     && split_ready.is_ok()
                     && self.ask_before_key(engine, rig, KeyAsked::Ptt).is_err()
                 {
+                    if rig.overtaken() {
+                        self.ptt_overtaken = Some(press);
+                    }
                     break 'ptt;
                 }
                 // Report only a KEYING failure (a failed unkey is the watchdog's job); a clean

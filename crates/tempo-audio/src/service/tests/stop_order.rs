@@ -678,6 +678,70 @@ fn a_cw_stop_left_waiting_by_a_tune_goes_on_the_next_pass() {
     assert_eq!(cw_stops, 1, "{sent:?}");
 }
 
+/// ⛔ …but not ahead of an unkey the radio still owes. The pass that began it ended early, at a tune
+/// whose power read the radio left unanswered, so the next one has that unkey to send again: first.
+#[test]
+fn a_cw_stop_left_waiting_goes_behind_an_unkey_the_radio_still_owes() {
+    let deaf = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let silent = Arc::clone(&deaf);
+    let mut k = Keyed::new(3073, How::OwedAndWord, move |l| match l {
+        "T 0" => Some("RPRT -1\n".into()),
+        "l RFPOWER" => {
+            silent.store(true, std::sync::atomic::Ordering::SeqCst);
+            Some("RPRT -5\n".into())
+        }
+        "f" if silent.load(std::sync::atomic::Ordering::SeqCst) => Some("RPRT -5\n".into()),
+        _ => None,
+    });
+    {
+        let mut e = k.engine.lock().unwrap();
+        let mut set = e.settings().clone();
+        set.tune_power_pct = Some(10); // a tune reads the radio's power first
+        e.apply_settings(set);
+    }
+    k.state.last_rig_poll = f64::MAX; // the loop's own reads stand down
+    k.state.last_freq_poll = f64::MAX;
+    deaf.store(false, std::sync::atomic::Ordering::SeqCst);
+    let (sent, _) = k.stopped_by(|e| {
+        e.halt_tx();
+        e.set_tx_enabled(true);
+        e.set_tune(true);
+    });
+    assert!(
+        k.state.cat_cw_stop_due && k.rig.keyed && at(&sent, "\\stop_morse").is_none(),
+        "premise: it waits: {sent:?}"
+    );
+    let from = k.lines(0).len();
+    k.tick();
+    k.tick();
+    let sent = k.lines(from);
+    let (unkey, cw_stop) = (at(&sent, "T 0"), at(&sent, "\\stop_morse"));
+    assert!(
+        cw_stop.is_some() && unkey.is_some_and(|u| Some(u) < cw_stop),
+        "{sent:?}"
+    );
+}
+
+/// …and a word queued meanwhile is not cut by it: it waits for the tick after.
+#[test]
+fn a_word_waits_for_a_cw_stop_that_waits_for_an_owed_unkey() {
+    let mut k = Keyed::new(3073, How::OwedAndWord, |l| {
+        (l == "T 0").then(|| "RPRT -1\n".to_string())
+    });
+    k.t += 5_000.0; // the first message has keyed out
+    k.state.cat_cw_stop_due = true; // as a tick that ended early leaves it
+    let from = k.lines(0).len();
+    k.tick();
+    k.tick();
+    let sent = k.lines(from);
+    let (unkey, cw_stop) = (at(&sent, "T 0"), at(&sent, "\\stop_morse"));
+    let word = sent.iter().position(|l| l.starts_with("b "));
+    assert!(
+        unkey.is_some() && unkey < cw_stop && cw_stop < word,
+        "the unkey, the stop, the word: {sent:?}"
+    );
+}
+
 /// …and with the radio changed before that pass, the radio being left gets it, and nothing waits for
 /// the next one.
 #[test]

@@ -1307,6 +1307,40 @@ fn an_ft_over_on_an_fm_channel_goes_out_with_the_tone() {
     }
 }
 
+/// ⛔ An FT over waits for a repeater the radio has not taken yet, as every other key does: it never
+/// goes out on the last one's shift and tone. CONTROL: taken, it keys on the new one.
+#[test]
+fn an_ft_over_waits_for_the_repeater() {
+    for taken in [false, true] {
+        let mut s = Scene::new(3085, Takes::Icom, IC705);
+        {
+            let mut e = s.engine.lock().unwrap();
+            e.set_operating_mode("digital", false);
+            e.repeater_tune(145.310, "minus", 600_000, 103.5).unwrap();
+        }
+        s.steps(4);
+        s.arm();
+        s.pick(SAME_BAND);
+        s.arm();
+        if !taken {
+            s.silent(&["R ", "O ", "C ", "U TONE"]);
+        }
+        s.engine.lock().unwrap().start_cq(None).unwrap();
+        for _ in 0..1_600 {
+            if !taken {
+                s.state.fm_push_misses = 0; // still trying, as in the first ticks of it
+            }
+            s.steps_of(1, 20.0);
+            if s.rig.keyed {
+                break;
+            }
+        }
+        let over = taken.then(|| over_on(SAME_BAND));
+        assert_eq!(first_over(&s, 0), over, "taken {taken}");
+        assert!(taken || s.state.repeater_first(), "premise: it still waits");
+    }
+}
+
 /// ⛔ A LINK OPENED AGAIN KNOWS NOTHING of what the last one was told: the first key on it, and the
 /// next repeater with the same shift, offset and tone, both go out with the tone on.
 #[test]
@@ -1535,7 +1569,14 @@ fn a_frequency_lost_with_the_link_goes_out_again_ahead_of_the_repeater() {
         s.steps_of(3, 20.0);
         assert_eq!(first_over(&s, 0), None, "{what}: keyed on the old dial");
         s.silent(&[]);
-        s.steps_of(80, 20.0);
+        // A key that waits has the radio asked again by the clock on the wall, so a tick lasts one.
+        for _ in 0..150 {
+            s.steps_of(1, 20.0);
+            std::thread::sleep(Duration::from_millis(20));
+            if s.rig.keyed {
+                break;
+            }
+        }
         assert_eq!(first_over(&s, 0), Some(over_on(SAME_BAND)), "{what}");
     }
 }

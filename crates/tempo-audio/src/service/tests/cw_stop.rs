@@ -293,6 +293,30 @@ fn an_ft710_gets_a_second_playback_stop_unless_the_operator_has_gone_on() {
     }
 }
 
+/// ⛔ …and new CW that a silent radio is not sent drops nothing: the word stays in Nexus, so the CW
+/// the operator stopped still gets its second stop.
+#[test]
+fn a_word_kept_from_a_silent_ft710_leaves_the_second_playback_stop() {
+    let (addr, log) = logging_rigctld(|l| l.starts_with("W KY").then(|| "\0".to_string()));
+    let mut rig = Rig::rigctld(&addr);
+    let second = |rig: &mut Rig| {
+        std::thread::sleep(Duration::from_millis(300));
+        rig.poll_cw_stop_again(false);
+        let sent = lines_since(&log, 0);
+        sent.iter().filter(|l| *l == "W KY00; 0").count()
+    };
+    let stops = crate::rigmodels::cw_playback_stops(1049);
+    rig.stop_cw_again(stops);
+    rig.fall_silent_for_test();
+    let kept = rig.send_morse("TEST").expect_err("premise: kept back");
+    assert!(crate::rig::kept_from_a_silent_radio(&kept), "{kept}");
+    assert_eq!(second(&mut rig), 1, "the word never went out");
+    rig.hear_for_test();
+    rig.stop_cw_again(stops);
+    rig.send_morse("TEST").expect("control: it goes out");
+    assert_eq!(second(&mut rig), 1, "control: new CW drops it");
+}
+
 /// ⭐ STOP TX ON AN FT-710 OR AN FTX-1 UNKEYS WITHIN THE PTT DEADLINE, AHEAD OF THE PLAYBACK STOPS.
 /// Every halt arms the CW abort, in any mode, so every Stop TX on these two radios sends the
 /// `KY` playback stops in the same tick, right after the over's `T 0`. Hamlib's rigctld answers a

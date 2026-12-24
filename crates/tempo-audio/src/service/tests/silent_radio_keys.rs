@@ -13,6 +13,8 @@ enum Back {
     LetGo,
     StopTx,
     TxOff,
+    /// Stop TX, counted at the click, which the engine gets to only later.
+    StopCounted,
 }
 
 /// What the loop asks of a radio in receive, any of which can meet the silence.
@@ -59,6 +61,7 @@ fn press_into_silence(
                 Back::LetGo => ask.let_go(&mut e),
                 Back::StopTx => e.halt_tx(),
                 Back::TxOff => e.set_tx_enabled(false),
+                Back::StopCounted => e.stop_tx_handle().press(),
             }
         }
         pressed
@@ -337,6 +340,7 @@ fn press_answered_in_the_wait(ask: Ask, line: &'static str, back: Option<Back>) 
             Back::LetGo => ask.let_go(&mut e),
             Back::StopTx => e.halt_tx(),
             Back::TxOff => e.set_tx_enabled(false),
+            Back::StopCounted => e.stop_tx_handle().press(),
         }
     });
     run(&mut b, 3_000);
@@ -382,6 +386,73 @@ fn a_press_taken_back_while_the_key_asks_never_reaches_the_radio() {
             .collect()
     });
     assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// ⛔ The last look at Stop TX comes after the radio's answer, never before the question: a click the
+/// engine has not got to yet keeps the key off all the same.
+#[test]
+fn a_stop_counted_while_the_key_asks_keeps_the_key_off() {
+    std::thread::scope(|s| {
+        for ask in [Ask::Ptt, Ask::Tune, Ask::Voice] {
+            s.spawn(move || {
+                let lines = press_answered_in_the_wait(ask, "M USB -1", Some(Back::StopCounted));
+                assert!(lines.iter().any(|l| l == "f"), "{ask:?}: premise: it asked");
+                assert!(!lines.iter().any(|l| keys(l)), "{ask:?}: {lines:?}");
+            });
+        }
+    });
+}
+
+/// ⛔ TX Off while the key asks keeps that press off the air for good, as the last look at TX Off
+/// does: still held at TX On it does not key by itself, and the screen says to press again. A new
+/// press keys.
+#[test]
+fn a_press_tx_off_overtook_while_the_key_asked_does_not_key_at_tx_on() {
+    let mut b = Bench::new(8);
+    Ask::Ptt.ready(&b);
+    run(&mut b, 1_500);
+    b.state.last_rig_poll = f64::MAX; // the loop's own reads stand down
+    b.state.last_freq_poll = f64::MAX;
+    b.state.last_smeter_poll = f64::MAX;
+    b.state.last_ptt_poll = f64::MAX;
+    b.state.rig_asserted = false; // the mode goes out with the key, and meets the silence
+    let from = b.daemon.served.lock().unwrap().len();
+    *b.daemon.deaf_on.lock().unwrap() = Some("M USB -1");
+    b.daemon.deaf_ms.store(900, SeqCst);
+    Ask::Ptt.press(&mut b.engine.lock().unwrap());
+    let (engine, daemon) = (Arc::clone(&b.engine), Arc::clone(&b.daemon));
+    let hand = std::thread::spawn(move || {
+        let until = Instant::now() + Duration::from_secs(5);
+        while daemon.deaf_until.lock().unwrap().is_none() {
+            assert!(Instant::now() < until, "premise: the mode is sent");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        std::thread::sleep(Duration::from_millis(850));
+        let mut e = engine.lock().unwrap();
+        e.set_tx_enabled_by_operator(false);
+    });
+    run(&mut b, 1);
+    assert!(
+        hand.is_finished(),
+        "premise: TX Off came in the pass of the key"
+    );
+    hand.join().unwrap();
+    run(&mut b, 200);
+    let keyed = |b: &Bench| {
+        let served = b.daemon.served.lock().unwrap();
+        served[from..].iter().filter(|s| keys(&s.line)).count()
+    };
+    b.engine.lock().unwrap().set_tx_enabled_by_operator(true);
+    run(&mut b, 1_500);
+    assert!(b.engine.lock().unwrap().manual_ptt(), "premise: still held");
+    assert_eq!(keyed(&b), 0, "the old press keyed by itself");
+    let line = b.engine.lock().unwrap().snapshot().radio.audio_error;
+    assert_eq!(line.as_deref(), Some(PTT_STOPPED.1));
+    Ask::Ptt.let_go(&mut b.engine.lock().unwrap());
+    run(&mut b, 200);
+    Ask::Ptt.press(&mut b.engine.lock().unwrap());
+    run(&mut b, 500);
+    assert_eq!(keyed(&b), 1, "a new press");
 }
 
 /// ⛔ The same for a tune-up of the radio's own tuner, a press the loop takes once and asks about.
