@@ -179,6 +179,7 @@ import { TxMeters } from './TxMeters'
 import { MiniSpectrum } from './MiniSpectrum'
 import { SettingsGroup, SettingsOpenTarget } from './SettingsGroup'
 import { SettingsSearch } from './SettingsSearch'
+import { PageWasUnder } from './SettingsWasUnder'
 import { SettingsSectionList } from './SettingsSectionList'
 import { SettingsStatusPane, StatusSlot } from './SettingsStatus'
 import { useViewportClass, viewportAtLeast } from '../useViewport'
@@ -3564,6 +3565,7 @@ export function SettingsPanel({
             in the app uses: it opens the tab, scrolls the section in and expands it if it is a
             collapsed disclosure. */}
         <SettingsSearch
+          pages={SETTINGS_TABS}
           // The ARRL section's one box is in Your station data for a contest that reads it, so a
           // search for it lands there, never on Field Day's card drawn without it.
           place={(hit) =>
@@ -3672,6 +3674,7 @@ export function SettingsPanel({
           }}
         />
         <div className="settings-scroll" ref={scrollRef}>
+          <PageWasUnder page={tab} />
           {/* For the two "new" experience answers, a tab opens on the sections a first-hour
               operator needs; the rest show their heading only, until Show all (or a search or
               deep link to one of them, which opens that one). */}

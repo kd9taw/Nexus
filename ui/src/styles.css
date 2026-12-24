@@ -16745,6 +16745,34 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   font-size: calc(11px * var(--text-scale));
   color: var(--text-dim);
 }
+.settings-search-old {
+  padding: 6px var(--space-2);
+  font-size: calc(12px * var(--text-scale));
+  line-height: 1.5;
+  color: var(--text-dim);
+}
+.settings-search-old-page {
+  min-height: 24px;
+  margin: 2px var(--space-1) 2px 0;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--accent);
+  font-size: inherit;
+  cursor: pointer;
+}
+.settings-search-old-page.active,
+.settings-search-old-page:hover {
+  background: var(--bg-elev-2);
+  border-color: var(--accent);
+}
+/* Where a page, or a setting, was before Settings was sorted anew (SettingsWasUnder.tsx). */
+.settings-was {
+  margin: 0 0 var(--space-1);
+  color: var(--text-dim);
+  font-size: calc(12px * var(--text-scale));
+}
 .settings-update-btn {
   margin-left: var(--space-2);
   font-size: calc(10px * var(--text-scale));

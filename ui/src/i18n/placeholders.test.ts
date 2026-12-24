@@ -262,7 +262,11 @@ describe('call sites agree with their catalog entries', () => {
     // setting's name and its group's (`waitingName` and `titleOf` in `SettingsSaving.tsx`, over the tables in
     // `settings/howSaves.ts`), and the settled radio line's Connection and PTT words in `SettingsPanel.tsx`, read from
     // the lists their own boxes are drawn from. The keys stay checked as literals in those tables.
-    expect(allSkipped, 'call sites with a computed key or spread params').toBeLessThan(104)
+    //
+    // 105 with the old Settings' names, and the two added were LOOKED AT, each a table read by its own row: `t(name)` in
+    // `settings/oldPlaces.ts` (`wordsOf`, over the table of the old pages in that file) and `t(p.labelKey)` in
+    // `SettingsSearch.tsx`, the name of a page from the list of pages itself. The keys stay checked as literals there.
+    expect(allSkipped, 'call sites with a computed key or spread params').toBeLessThan(106)
   })
 
   it('supplies every value its entry asks for', () => {

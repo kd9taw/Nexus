@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { ChevronRight } from 'lucide-react'
+import { SettingsSectionId } from './SettingsWasUnder'
 
 /**
  * The section id a deep link is currently pointing at, or `null`.
@@ -31,6 +32,7 @@ interface Props {
  */
 export function SettingsGroup({ title, children, id, defaultOpen = true }: Props) {
   const target = useContext(SettingsOpenTarget)
+  const outer = useContext(SettingsSectionId)
   const [open, setOpen] = useState(defaultOpen)
   // Deliberately one-way: arriving via a deep link opens the group, but a later target change
   // never re-collapses it — the operator may have opened others by hand on the way.
@@ -48,7 +50,11 @@ export function SettingsGroup({ title, children, id, defaultOpen = true }: Props
         <ChevronRight size={13} className="settings-group-chevron" aria-hidden="true" />
         {title}
       </button>
-      {open && <div className="settings-grid">{children}</div>}
+      {open && (
+        <SettingsSectionId.Provider value={id ?? outer}>
+          <div className="settings-grid">{children}</div>
+        </SettingsSectionId.Provider>
+      )}
     </div>
   )
 }

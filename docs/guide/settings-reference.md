@@ -47,6 +47,12 @@ line of its own it shows once you open that line. The
 search box also looks inside the help: a result marked "In the help" opens that
 help and takes you to it.
 
+**Looking for something under its old name?** Type the name of a page or section from
+before Settings was sorted anew ("Services", "Integrations & Feeds", "Audio"), in any of
+Nexus's languages. The first line of the answer says which pages hold it now; press one,
+or press Enter for the first. Each page says at its top what it was under, and an open
+help text says it for its setting.
+
 The tabs, in the order they appear:
 
 [My station](#my-station) · [You](#you) · [Radio](#radio) ·

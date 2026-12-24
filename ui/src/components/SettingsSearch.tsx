@@ -2,8 +2,10 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Search } from 'lucide-react'
 import { t } from '../i18n'
 import { IS_MAC, modChord } from '../platform'
-import { resolveTarget, sectionById, searchSettings, type SettingsHit } from '../settings/registry'
+import { resolveTarget, sectionById, searchSettings, tabById, type SettingsHit } from '../settings/registry'
 import { searchHelp, type HelpHit } from '../settings/helpSearch'
+import { searchOldNames, type Heir, type OldName } from '../settings/oldPlaces'
+import type { PageRow } from './SettingsPageList'
 
 /**
  * Ctrl+K — ⌘K on a Mac — puts the caret in the search box (the look-and-feel redesign, 2026-09-26;
@@ -49,6 +51,13 @@ function panelHint(query: string): string | null {
   return null
 }
 
+/** "Services was a page of the old Settings. It is now in:" */
+const oldWords = ({ kind, name }: OldName): string => {
+  if (kind === 'page') return t('settings.search.oldPage', { name })
+  if (kind === 'section') return t('settings.search.oldSection', { name })
+  return t('settings.search.nowIn', { name })
+}
+
 /**
  * Find a setting by name — the answer to "I know Nexus can do this, I cannot find where".
  *
@@ -66,11 +75,14 @@ function panelHint(query: string): string | null {
 export function SettingsSearch({
   onPick,
   place,
+  pages = [],
 }: {
   /** `help` names the help text the pick is about, where it is one: it is opened and brought into view. */
   onPick: (target: string, help?: string) => void
   /** The host's say over where a hit lands, for a control that moves between cards with the form's state. */
   place?: (hit: SettingsHit) => SettingsHit
+  /** The pages by the names they are listed under. */
+  pages?: readonly PageRow[]
 }) {
   const [q, setQ] = useState('')
   const [open, setOpen] = useState(false)
@@ -97,7 +109,10 @@ export function SettingsSearch({
   const hits = useMemo(() => (place ? searchSettings(q).map(place) : searchSettings(q)), [q, place])
   // Words inside the help behind the "?", after the settings themselves.
   const helpHits = useMemo(() => searchHelp(q), [q])
-  const total = hits.length + helpHits.length
+  // What was a page or a section of the old Settings answers first, with a link to each page that holds it now.
+  const oldNames = useMemo(() => searchOldNames(q), [q])
+  const links = oldNames.flatMap((o) => o.now)
+  const total = links.length + hits.length + helpHits.length
   const hint = useMemo(() => panelHint(q), [q])
 
   // Clamp the highlight whenever the result set shrinks, so Enter can never fire a stale index.
@@ -119,6 +134,15 @@ export function SettingsSearch({
     onPick(h.group?.id ?? h.section.id)
     setOpen(false)
     setQ('')
+  }
+  const chooseHeir = (h: Heir) => {
+    onPick(h.section)
+    setOpen(false)
+    setQ('')
+  }
+  const pageName = (id: Heir['tab']): string => {
+    const p = pages.find((x) => x.id === id)
+    return p?.labelKey ? t(p.labelKey) : (p?.label ?? tabById(id)?.label ?? id)
   }
   const chooseHelp = (h: HelpHit) => {
     onPick(h.entry.at, h.entry.name)
@@ -147,9 +171,11 @@ export function SettingsSearch({
       setActive((i) => (i - 1 + total) % total)
     } else if (e.key === 'Enter') {
       e.preventDefault() // never submit the settings form from the search box
-      const help = helpHits[active - hits.length]
-      if (help) chooseHelp(help)
-      else choose(hits[active] ?? hits[0])
+      const at = active - links.length
+      const help = helpHits[at - hits.length]
+      if (links[active]) chooseHeir(links[active])
+      else if (help) chooseHelp(help)
+      else choose(hits[at] ?? hits[0])
     }
   }
 
@@ -189,6 +215,30 @@ export function SettingsSearch({
               {hint}
             </li>
           )}
+          {oldNames.map((o, n) => {
+            const before = oldNames.slice(0, n).reduce((sum, x) => sum + x.now.length, 0)
+            return (
+              <li key={`${o.kind} ${o.name}`} className="settings-search-old" role="group" aria-label={oldWords(o)}>
+                <span>{oldWords(o)}</span>{' '}
+                {o.now.map((h, i) => (
+                  <button
+                    key={h.tab}
+                    type="button"
+                    role="option"
+                    aria-selected={before + i === active}
+                    className={`settings-search-old-page${before + i === active ? ' active' : ''}`}
+                    onPointerDown={(e) => {
+                      e.preventDefault()
+                      chooseHeir(h)
+                    }}
+                    onMouseEnter={() => setActive(before + i)}
+                  >
+                    {pageName(h.tab)}
+                  </button>
+                ))}
+              </li>
+            )
+          })}
           {total === 0 ? (
             hint ? null : (
             // Never a bare empty box: say what was searched, so "no results" reads as an answer
@@ -199,16 +249,16 @@ export function SettingsSearch({
             )
           ) : (
             hits.map((h, i) => (
-              <li key={h.group?.id ?? h.section.id} role="option" aria-selected={i === active}>
+              <li key={h.group?.id ?? h.section.id} role="option" aria-selected={links.length + i === active}>
                 <button
                   type="button"
-                  className={`settings-search-hit${i === active ? ' active' : ''}`}
+                  className={`settings-search-hit${links.length + i === active ? ' active' : ''}`}
                   // pointerdown fires before the outside-click handler closes the list.
                   onPointerDown={(e) => {
                     e.preventDefault()
                     choose(h)
                   }}
-                  onMouseEnter={() => setActive(i)}
+                  onMouseEnter={() => setActive(links.length + i)}
                 >
                   <span className="settings-search-hit-label">{h.group?.label ?? h.section.label}</span>
                   {/* A group's hit says which section its card is in. */}
@@ -227,16 +277,16 @@ export function SettingsSearch({
             ))
           )}
           {helpHits.map((h, i) => (
-            <li key={`help ${h.entry.name}`} role="option" aria-selected={hits.length + i === active}>
+            <li key={`help ${h.entry.name}`} role="option" aria-selected={links.length + hits.length + i === active}>
               <button
                 type="button"
-                className={`settings-search-hit${hits.length + i === active ? ' active' : ''}`}
+                className={`settings-search-hit${links.length + hits.length + i === active ? ' active' : ''}`}
                 data-help-hit={h.entry.name}
                 onPointerDown={(e) => {
                   e.preventDefault()
                   chooseHelp(h)
                 }}
-                onMouseEnter={() => setActive(hits.length + i)}
+                onMouseEnter={() => setActive(links.length + hits.length + i)}
               >
                 <span className="settings-search-hit-label">{h.label ?? sectionOf(h)}</span>
                 <span className="settings-search-hit-why">{t('settings.search.inHelp', { text: h.snippet })}</span>

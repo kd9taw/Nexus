@@ -43,6 +43,7 @@ import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
 import { EN, type MessageKey } from './index'
 import { APPLY_GROUPS, SAFETY } from '../settings/howSaves'
+import { OLD_PAGES } from '../settings/oldPlaces'
 import { PANEL_FILES } from '../settings/panelSource.testkit'
 
 /**
@@ -212,6 +213,9 @@ const MIGRATED = [
   'components/SettingsSaving.tsx',
   'components/ServiceLine.tsx',
   'settings/helpSearch.ts',
+  // Where the old Settings' pages and sections went, for the search and the "Was under" lines: born catalogued.
+  'settings/oldPlaces.ts',
+  'components/SettingsWasUnder.tsx',
   'components/OnboardingBanner.tsx',
   'components/prop/ModelBasis.tsx',
   'components/RevealNudge.tsx',
@@ -1488,9 +1492,11 @@ describe('migrated surfaces carry no hardcoded operator-visible strings', () => 
 describe('every key resolves, and every entry is used', () => {
   // What the Settings bar calls a change is a table by setting, read as the values it holds.
   const savingNames = [...Object.values(APPLY_GROUPS).flatMap((g) => [g.title, ...Object.values(g.keys)]), ...Object.values(SAFETY)]
+  // So is the table of what the old Settings' pages and sections were called.
+  const oldNames = OLD_PAGES.flatMap((p) => [p.name, ...Object.values(p.sections)])
   const used = new Set([
     ...[...MIGRATED, ...PARTIAL].flatMap((rel) => findKeys(rel, read(rel))),
-    ...savingNames.filter((k) => typeof k === 'string'),
+    ...[...savingNames, ...oldNames].filter((k) => typeof k === 'string'),
   ])
 
   it('finds keys at all — the extractor is not silently returning nothing', () => {

@@ -10,6 +10,7 @@
 import { createContext, useContext, type HTMLAttributes, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { SETTINGS_SECTIONS, sectionById } from '../settings/registry'
+import { SettingsSectionId } from './SettingsWasUnder'
 
 export interface SettingsPage {
   /** The open page's tab id. */
@@ -54,7 +55,7 @@ export function SettingsSection({ id, children, ...rest }: Props) {
   if (page && def?.tab !== page.tab) return null
   const box = (
     <fieldset className="settings-section" id={`settings-${id}`} {...rest}>
-      {children}
+      <SettingsSectionId.Provider value={id}>{children}</SettingsSectionId.Provider>
     </fieldset>
   )
   // A nested section stands inside its parent, which has the slot.

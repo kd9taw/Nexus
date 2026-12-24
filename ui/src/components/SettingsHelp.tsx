@@ -19,6 +19,7 @@ import { createContext, useContext, useEffect, useId, useLayoutEffect, useMemo, 
 import type { HTMLAttributes, ReactElement, ReactNode } from 'react'
 import { t, type MessageKey, type Params } from '../i18n'
 import { T } from '../i18n/T'
+import { HelpWasUnder } from './SettingsWasUnder'
 
 /** Whether every help text is shown (the switch). True where nothing provides it. */
 export const SettingsHelpAlways = createContext(true)
@@ -32,7 +33,7 @@ export const SettingsReveal = createContext<() => void>(() => {})
 interface FieldHelp {
   shown: boolean
   /** A help text joins its setting: the field draws its "?" while it has one, and names it in `aria-controls`. */
-  join: (id: string) => () => void
+  join: (id: string, name?: string) => () => void
   open: () => void
 }
 const FieldHelpContext = createContext<FieldHelp | null>(null)
@@ -87,11 +88,14 @@ export function SettingsField({ as = 'label', className = 'settings-field', chil
   const always = useContext(SettingsHelpAlways)
   const [open, setOpen] = useState(false)
   const [ids, setIds] = useState<string[]>([])
+  // The names of the help texts in it: the last one says where the setting was.
+  const [named, setNamed] = useState<string | undefined>()
   const api = useMemo<FieldHelp>(
     () => ({
       shown: always || open,
-      join: (id) => {
+      join: (id, name) => {
         setIds((prev) => [...prev, id])
+        setNamed(name)
         return () => setIds((prev) => prev.filter((x) => x !== id))
       },
       open: () => setOpen(true),
@@ -103,6 +107,7 @@ export function SettingsField({ as = 'label', className = 'settings-field', chil
     <FieldHelpContext.Provider value={api}>
       <div className={className} data-help={asks ? '' : undefined} {...rest}>
         {as === 'label' ? <label className="settings-field-in">{children}</label> : children}
+        {asks && open && <HelpWasUnder help={named} />}
         {asks && <HelpButton open={open} controls={ids.join(' ')} onToggle={() => setOpen((v) => !v)} />}
       </div>
     </FieldHelpContext.Provider>
@@ -140,7 +145,8 @@ export function Help({ k, id, vals, tags, note = false, stays = false, className
   // Joined by the field's own `join`, which is remade when it opens: only the field itself matters here.
   const joinRef = useRef(join)
   joinRef.current = join
-  useLayoutEffect(() => joinRef.current?.(domId), [domId, stays])
+  const name = names[0]
+  useLayoutEffect(() => joinRef.current?.(domId, name), [domId, stays, name])
   const wanted = target !== null && names.includes(target.name)
   useEffect(() => {
     if (!wanted) return
@@ -169,6 +175,7 @@ export function Help({ k, id, vals, tags, note = false, stays = false, className
         <HelpButton open={ownOpen} controls={domId} onToggle={() => setOwnOpen((v) => !v)} words={t('settings.help.about')} />
       </span>
       {text}
+      {ownOpen && <HelpWasUnder help={names[0]} />}
     </>
   )
 }
