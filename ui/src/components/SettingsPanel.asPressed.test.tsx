@@ -634,6 +634,20 @@ describe('what saves by itself', () => {
   })
 })
 
+it('a value put right as the page loaded starts no save of its own while a box is typed in', async () => {
+  openOn({ rttyLowToneHz: 0 } as never)
+  await turns()
+  await page('station')
+  const name = boxOf('settings.station.opName.label')
+  name.focus()
+  for (const text of ['A', 'An']) fireEvent.change(name, { target: { value: text } })
+  await wait()
+  expect(api.get('setSettings')).not.toHaveBeenCalled()
+  fireEvent.blur(name)
+  await wait()
+  expect(saves().map((s) => [s.opName, s.rttyLowToneHz])).toEqual([['An', 2125]])
+})
+
 describe('a list pressed twice before the first press is answered', () => {
   const chip = (within: string, band: string) =>
     [...document.querySelectorAll<HTMLButtonElement>(`${within} .band-chip`)].find((b) => b.textContent === band)!

@@ -197,15 +197,22 @@ export function useSaving({ form, formRef, baseline, edited, save, stood, shows 
     }
   }
 
+  /** Something to save now. With a box open only what a control was used for starts a save: a value put right as the page
+   *  loaded goes along with the next one, and a save of its own would empty the messages waiting to go out. */
+  const ready = (): boolean => {
+    const keys = due()
+    return busy() ? keys.some((k) => shown.current.has(k)) : keys.length > 0
+  }
+
   /** Save what is due: never a box being typed in, a slider held or what a held key goes through. */
   const flush = (): Promise<void> => {
     if (!busy()) open.current.clear()
     if (running.current) return running.current
-    if (due().length === 0) return Promise.resolve()
+    if (!ready()) return Promise.resolve()
     const p = run().finally(() => {
       running.current = null
       // A change made as the last one was being answered.
-      if (due().length > 0) void flush()
+      if (ready()) void flush()
     })
     running.current = p
     return p

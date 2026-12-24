@@ -171,7 +171,8 @@ describe('in the box', () => {
   })
 
   it('a page or section comes before a setting of the same name', async () => {
-    await openOn({})
+    // Two radios: the rules between them are on no page with one, and not offered then.
+    await openOn({ radios: [{ id: 0, name: 'One', enabled: true, bands: [] }, { id: 1, name: 'Two', enabled: true, bands: [] }] })
     const wrong: string[] = []
     for (const s of SETTINGS_SECTIONS) {
       const [first] = await ask(s.label)
