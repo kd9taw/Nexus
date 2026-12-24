@@ -2290,6 +2290,10 @@ export interface RadioStatus {
    *  has acknowledged one, else the operator's dial. Lets the lock NAME the frequency it is
    *  judging instead of saying "this frequency" about one you may not be transmitting on. */
   txEmissionMhz?: number | null
+  /** The radio does not hold the FM repeater (or simplex channel) shown: it refused it, or gets it when the key is
+   *  up. `holds`: it transmits on `txEmissionMhz`, by the shift it last confirmed. `unknown`: its shift is not known,
+   *  so neither is where it transmits. Absent when the radio holds what is shown. */
+  repeaterNotTaken?: 'holds' | 'unknown'
   /** Upper sideband is the only phone the licence allows where this radio transmits (60 m, every
    *  US class): the Phone cockpit greys its LSB, AM and FM picks. Absent when false. */
   phoneUsbOnly?: boolean
@@ -5490,6 +5494,11 @@ export interface ClubHosting {
   connected: number
   failed?: 'start' | 'portInUse' | 'port'
   detail?: string
+  /** Why this laptop's disk does not take the club's contacts now, in the system's words; absent
+   *  while it does. */
+  unsaved?: string
+  /** It took them again within the last minute. */
+  savedAgain?: boolean
 }
 
 /** Where Nexus's club sync rules stand in Windows Firewall on this laptop

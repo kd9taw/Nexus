@@ -465,6 +465,61 @@ pub fn parse_caps(dump_caps: &str) -> RigCaps {
     caps
 }
 
+/// Does the radio this `\dump_caps` describes switch its repeater tone with a command of its own?
+///
+/// `C <tone>` sets the tone AND switches it on in Hamlib's Yaesu drivers. In its Icom drivers and
+/// most Kenwood ones (4.7.1: `icom_set_ctcss_tone`, `kenwood_set_ctcss_tone_tn`) it only sets the
+/// frequency, and the switch is the function TONE. The TH-D72's own `C` switches as well
+/// (`thd72_set_ctcss_tone`; the TH-D74's is written the same way): there the function repeats what
+/// `C` did. A Yaesu lists TONE as well, so the list alone does not say which it is: the driver
+/// family does (backend 2 or 3 of the dump's own model number, as
+/// [`crate::rigmodels::hamlib_atu_start_tune_reaches`] reads it).
+///
+/// `None` = not answered: the list stopped ahead of the line that decides, or in the middle of it
+/// (a slow link can cut it short). A refusal (`RPRT`) is an answer: this server has no list.
+pub fn tone_switched_apart(dump_caps: &str) -> Option<bool> {
+    if dump_caps.trim_start().starts_with("RPRT") {
+        return Some(false);
+    }
+    if !matches!(caps_model(dump_caps)? / 1000, 2 | 3) {
+        return Some(false);
+    }
+    let functions = caps_line(dump_caps, "Set functions:")?;
+    Some(functions.split_whitespace().any(|f| f == "TONE"))
+}
+
+/// Does the radio this `\dump_caps` describes have a tone squelch with a switch of its own (the
+/// function TSQL)? Asked only of one whose tone is [`tone_switched_apart`]: a Yaesu's `C 0` switches
+/// both off.
+pub fn tone_squelch_switched_apart(dump_caps: &str) -> bool {
+    caps_line(dump_caps, "Set functions:")
+        .is_some_and(|functions| functions.split_whitespace().any(|f| f == "TSQL"))
+}
+
+/// Does the radio this `\dump_caps` describes switch its repeater tone off by itself when its
+/// frequency is written? Hamlib 4.7.1 says so of one, the IC-705 (`icom_set_freq`: "IC-705 as of
+/// 2024-02-01 turn off TONE on freq change"), and switches it on again only with an option
+/// (`tone_enable`) that would switch it on for every channel, those without a tone included.
+pub fn tone_dropped_by_dial(dump_caps: &str) -> bool {
+    caps_model(dump_caps) == Some(3085)
+}
+
+/// The Hamlib model number a `\dump_caps` opens with.
+fn caps_model(dump_caps: &str) -> Option<u32> {
+    caps_line(dump_caps, "Caps dump for model:")?
+        .trim()
+        .parse()
+        .ok()
+}
+
+/// The rest of the `\dump_caps` line starting with `name`, only if the whole line arrived.
+fn caps_line<'a>(dump_caps: &'a str, name: &str) -> Option<&'a str> {
+    dump_caps
+        .split_inclusive('\n')
+        .filter_map(|l| l.strip_suffix('\n'))
+        .find_map(|l| l.trim().strip_prefix(name))
+}
+
 /// [`RigCaps`] as the `--dump-caps` lines [`parse_caps`] reads — for a backend whose capabilities
 /// are AUTHORED rather than read out of Hamlib (Nexus's own Flex client), so the radio loop's one
 /// reader takes them unchanged. Only the lines [`parse_caps`] reads are written: this is not a
@@ -2300,6 +2355,27 @@ mod tests {
             unknown.covers(101_054_360),
             "no coverage = no opinion, not 'no'"
         );
+    }
+
+    /// A capability list cut short, between lines or inside one, is not an answer about the tone's
+    /// switch; a refusal, and another maker's model number, are.
+    #[test]
+    fn a_capability_list_cut_short_does_not_say_how_the_tone_is_switched() {
+        let whole = "Caps dump for model: 3085\nCan get VFO:\tN\nSet functions: NB TSQL TONE \n";
+        assert_eq!(tone_switched_apart(whole), Some(true));
+        for cut in 0..whole.len() {
+            assert_eq!(tone_switched_apart(&whole[..cut]), None, "{cut} bytes");
+        }
+        let without = "Caps dump for model: 2037\nSet functions: NB COMP \n";
+        assert_eq!(tone_switched_apart(without), Some(false));
+        let yaesu = "Caps dump for model: 1035\n";
+        assert_eq!(tone_switched_apart(yaesu), Some(false));
+        assert_eq!(tone_switched_apart("RPRT -11\n"), Some(false));
+        // The tone squelch's switch is offered by itself: only where it is on the list.
+        assert!(tone_squelch_switched_apart(whole));
+        assert!(!tone_squelch_switched_apart(
+            "Caps dump for model: 3085\nSet functions: NB TONE \n"
+        ));
     }
 
     #[test]

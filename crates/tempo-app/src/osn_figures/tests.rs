@@ -1740,8 +1740,12 @@ struct Canned {
     asked: RefCell<Vec<String>>,
 }
 
+/// Its settings are the ones the test gave the figures.
 impl Getter for Canned {
-    fn get(&self, url: &str) -> Result<Reply, String> {
+    fn take_present(&self, _: &Mutex<Figures>) -> bool {
+        true
+    }
+    fn get(&self, _: Leave, url: &str) -> Result<Reply, String> {
         self.asked.borrow_mut().push(url.to_string());
         let route = match url {
             u if u.contains("/v0/bands/now?") => Route::Bands,

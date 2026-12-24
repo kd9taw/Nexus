@@ -3539,7 +3539,20 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
       {chrome.wide && voxCell}
       <span className="ph-txc-cell" data-txc="freq" title={t('phone.txContract.freq.title')}>
         <span className="ph-txc-lbl">{TX}<span aria-hidden="true">▸</span></span>
-        {txEmission == null || repeaterUnknown ? (
+        {/* THE RADIO DOES NOT HOLD THE REPEATER SHOWN: where it does transmit, and the words, seen without a
+            hover. Said ahead of the plain repeater's "no figure" below, which is about one it does hold. */}
+        {snap.radio.repeaterNotTaken ? (
+          <>
+            <span className="ph-txc-val mono">
+              {snap.radio.repeaterNotTaken === 'holds' && txEmission != null ? formatDialMhz(txEmission) : '—'}
+            </span>
+            <TruthMark
+              kind="off"
+              word={t('phone.tx.notTakenMark')}
+              title={snap.radio.repeaterNotTaken === 'holds' ? t('phone.txContract.notTaken.title') : t('phone.txContract.notTakenUnknown.title')}
+            />
+          </>
+        ) : txEmission == null || repeaterUnknown ? (
           <>
             <span className="ph-txc-val mono">—</span>
             <TruthMark

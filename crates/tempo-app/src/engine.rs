@@ -40,6 +40,10 @@ mod clock_repair_hold_tests;
 /// A message of several overs part-way through, which a clock repair must not pause.
 #[cfg(test)]
 mod clock_repair_message_tests;
+/// The club journal on a disk that does not answer or takes nothing: no Stop waits for it, no
+/// contact is lost, and no laptop is told one is in that is not.
+#[cfg(test)]
+mod club_journal_tests;
 /// The host's club log as its own screen lists it: the host's alone, newest first, and the Club
 /// ADIF's contacts by value.
 #[cfg(test)]
@@ -381,6 +385,7 @@ use self::remote_logging::{GridSource, HeldQso};
 use crate::station::SpottedPark;
 use std::collections::VecDeque;
 use std::path::PathBuf;
+use std::sync::atomic::Ordering::SeqCst;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use tempo_core::contest::ContestSession;
@@ -2156,6 +2161,23 @@ pub fn engine_lock(m: &std::sync::Mutex<Engine>) -> EngineGuard<'_> {
     EngineGuard::new(m.lock().unwrap_or_else(|e| e.into_inner()))
 }
 
+/// [`engine_lock`], to tell the engine what `radio` answered (`None`: no radio handed over yet);
+/// `None` when the operator has changed to another radio.
+///
+/// ⛔ WHAT A RADIO ANSWERS COUNTS ONLY FOR THAT RADIO. The radio loop reads with the engine
+/// unlocked, a read can take a second, and the operator can change radio inside it: the dial of the
+/// radio left, just turned at its knob, was then taken for the new radio's, and the new radio was
+/// tuned there. So what the loop read is told through here, and the radio is checked under the lock
+/// it is told under. Changed away and back again it is the same radio, and its answer counts.
+pub fn engine_lock_for_answer_of(
+    m: &std::sync::Mutex<Engine>,
+    radio: Option<u32>,
+) -> Option<EngineGuard<'_>> {
+    let eng = engine_lock(m);
+    let in_use = radio.is_none_or(|r| r == eng.settings.active_radio);
+    in_use.then_some(eng)
+}
+
 /// `Mutex::lock` on the [`Engine`], poison reported rather than recovered — for a caller that
 /// has always answered a poisoned engine its own way (refuse, skip, report). The same call on
 /// the same mutex; only the guard is an [`EngineGuard`].
@@ -3057,6 +3079,22 @@ pub enum TxFreqVerdict {
     /// and falling back to it is how a legal-looking receive frequency permits an illegal
     /// transmit one.
     SplitUnverified,
+}
+
+/// What the radio holds in place of the FM repeater Nexus shows: it refused the frequency or the
+/// shift, or has not been sent it yet ([`Engine::observe_radio_holds`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct RadioHolds {
+    /// What was shown when this was said, dial (Hz) and [`Engine::fm_repeater_config`]: it is about
+    /// that alone.
+    pub shown_dial_hz: u64,
+    pub shown: (String, i64, f32),
+    /// The dial the radio is on (Hz).
+    pub dial_hz: u64,
+    /// How far from it the radio may transmit, signed (Hz): the shift it last confirmed, and any sent
+    /// since that it did not answer. `None` among them = not known. Empty = it never confirmed one:
+    /// the shift shown is judged alone, as ever.
+    pub shifts_hz: Vec<Option<i64>>,
 }
 
 /// What the radio's read-back mode says a program outside Nexus sends
@@ -4586,18 +4624,70 @@ const STATION_FIELDS_MAX_AGE_SECS: u64 = SPACE_WEATHER_MAX_AGE_SECS;
 /// the station's own Stop TX button counts it before it even asks for the lock
 /// ([`press_station_stop_tx`]); the loop reads the count between the writes and just before the
 /// key, and keys nothing once it has moved.
+///
+/// ⛔ AND LOOKED AT ONCE MORE BY WHATEVER WRITES THE KEY. Between the loop's look and the key on the
+/// wire there is still a wait: another thread in a read, a worker, a frame in front. So where the
+/// loop takes what it will key it notes the stops the engine has acted on ([`Self::note`]), and the
+/// thread that writes the key asks [`Self::overtook`] right before the write. A stop still waiting
+/// for the engine's lock is not acted on, so it keeps the key off too; a press made after a stop
+/// was acted on is taken with that stop noted, and goes out. ⛔ Never asked before an unkey.
+///
+/// The operator's TX Off counts beside it for that look only ([`Self::press_tx_off`]): it stops no
+/// over on the air here, as [`Self::presses`] does.
 #[derive(Clone, Default)]
-pub struct StopTx(std::sync::Arc<std::sync::atomic::AtomicU64>);
+pub struct StopTx(std::sync::Arc<StopCounts>);
+
+/// [`StopTx`]'s counts. `heard`: how many of each the engine has acted on; every press gets there
+/// with the lock its stop takes next. `noted`: both `heard`s as the radio loop last noted them; the
+/// loop is its only writer.
+#[derive(Default)]
+struct StopCounts {
+    presses: std::sync::atomic::AtomicU64,
+    presses_heard: std::sync::atomic::AtomicU64,
+    tx_offs: std::sync::atomic::AtomicU64,
+    tx_offs_heard: std::sync::atomic::AtomicU64,
+    noted: std::sync::atomic::AtomicU64,
+}
 
 impl StopTx {
-    /// Count a press.
+    /// Count a press. ⛔ The engine must act on it next ([`Engine::halt_tx`]): until it has, nothing
+    /// keys ([`Self::overtook`]).
     pub fn press(&self) {
-        self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.0.presses.fetch_add(1, SeqCst);
     }
 
     /// How many presses so far: compare two reads to see whether one came between them.
     pub fn presses(&self) -> u64 {
-        self.0.load(std::sync::atomic::Ordering::SeqCst)
+        self.0.presses.load(SeqCst)
+    }
+
+    /// Count a TX Off. ⛔ [`Engine::set_tx_enabled_by_operator`] must follow, as a halt a press.
+    pub fn press_tx_off(&self) {
+        self.0.tx_offs.fetch_add(1, SeqCst);
+    }
+
+    /// The engine has acted on every press so far.
+    fn heard(&self) {
+        self.0.presses_heard.store(self.presses(), SeqCst);
+    }
+
+    /// …and on every TX Off.
+    fn tx_off_heard(&self) {
+        let offs = self.0.tx_offs.load(SeqCst);
+        self.0.tx_offs_heard.store(offs, SeqCst);
+    }
+
+    /// The radio loop takes what it will key now, with the engine locked: whatever stop the engine
+    /// has acted on came before it.
+    pub fn note(&self) {
+        let heard = self.0.presses_heard.load(SeqCst) + self.0.tx_offs_heard.load(SeqCst);
+        self.0.noted.store(heard, SeqCst);
+    }
+
+    /// The last look before a key: has a Stop TX or a TX Off come since [`Self::note`]? Atomic
+    /// loads, no lock.
+    pub fn overtook(&self) -> bool {
+        self.presses() + self.0.tx_offs.load(SeqCst) != self.0.noted.load(SeqCst)
     }
 }
 
@@ -4623,6 +4713,18 @@ pub fn press_station_stop_tx() {
         .clone();
     if let Some(stop) = stop {
         stop.press();
+    }
+}
+
+/// [`press_station_stop_tx`] for the operator's TX Off, ahead of the
+/// [`Engine::set_tx_enabled_by_operator`] that waits for the lock.
+pub fn press_station_tx_off() {
+    let stop = STATION_STOP_TX
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone();
+    if let Some(stop) = stop {
+        stop.press_tx_off();
     }
 }
 
@@ -5637,6 +5739,8 @@ pub struct Engine {
     loop_late_at: Option<std::time::Instant>,
     /// The radio owes an answer and nothing may be keyed over CAT yet ([`Self::observe_key_waits`]).
     key_waits: bool,
+    /// What the radio holds in place of the FM repeater shown ([`Self::observe_radio_holds`]).
+    radio_holds: Option<RadioHolds>,
     /// The continuous TX latched last (RTTY's or PSK's) has put nothing on the air yet.
     latch_unkeyed: bool,
     /// The no-power warning's evidence for the current over (display only): the rig reported
@@ -6066,6 +6170,8 @@ pub struct Engine {
     /// Manual PTT for live phone (operator push-to-talk): the radio loop keys the rig
     /// while true. Gated by `tx_enabled` (Monitor). Operator-initiated only.
     manual_ptt: bool,
+    /// How many presses have keyed PTT, whoever made them ([`Self::ptt_presses`]).
+    ptt_presses: u64,
     /// Each page's last PTT release, by the number that page gave it
     /// ([`Self::set_ptt_from_page`]).
     ptt_released: std::collections::HashMap<String, u64>,
@@ -9210,6 +9316,7 @@ impl Engine {
             loop_seen_at: None,
             loop_late_at: None,
             key_waits: false,
+            radio_holds: None,
             latch_unkeyed: false,
             mic_rf_seen: false,
             mic_zero_seen: false,
@@ -9297,6 +9404,7 @@ impl Engine {
             log_form_grid: None,
             cw_abort: false,
             manual_ptt: false,
+            ptt_presses: 0,
             ptt_released: std::collections::HashMap::new(),
             page_stops: std::collections::HashMap::new(),
             rf_power: None,
@@ -16289,7 +16397,11 @@ impl Engine {
         if on && !self.manual_ptt && self.cw_sending() {
             return;
         }
-        self.manual_ptt = on && self.tx_enabled && self.tx_allowed();
+        let held = on && self.tx_enabled && self.tx_allowed();
+        if held && !self.manual_ptt {
+            self.ptt_presses += 1;
+        }
+        self.manual_ptt = held;
     }
 
     /// [`Self::set_ptt`] as the page `page` sent it, its `nth` PTT call since it loaded.
@@ -16379,6 +16491,14 @@ impl Engine {
             && self.tx_allowed()
     }
 
+    /// How many presses have keyed PTT so far: the operator's, a CAT-broker client's and a TCI
+    /// program's microphone key, everything [`Self::manual_ptt`] reads. The radio loop looks at the
+    /// PTT once a pass, so a press let go or stopped and made again in between reads as held both
+    /// times; the count tells the two presses apart. A key held on through a TX Off is one press.
+    pub fn ptt_presses(&self) -> u64 {
+        self.ptt_presses
+    }
+
     /// PTT arbitration for a FOREIGN app on the CAT broker (WSJT-X/N1MM sharing
     /// the rig). Allowed ONLY when the operator opted in (settings.cat_broker_ptt),
     /// TX is enabled/legal, and Nexus itself is idle (no manual phone PTT held) —
@@ -16391,6 +16511,9 @@ impl Engine {
         }
         if !self.program_may_key() {
             return false;
+        }
+        if !self.broker_ptt {
+            self.ptt_presses += 1;
         }
         self.broker_ptt = true;
         true
@@ -20056,6 +20179,7 @@ impl Engine {
         let status = (!self.settings.fd_host_enable)
             .then(|| m.status(now))
             .flatten();
+        let disk = self.fd_club_journal().map(|j| j.disk());
         let hosting = self
             .settings
             .fd_host_enable
@@ -20089,6 +20213,11 @@ impl Engine {
                     .as_ref()
                     .map(|f| f.detail().to_string())
                     .unwrap_or_default(),
+                saved_again: disk == Some(crate::club_journal::DiskSays::Again),
+                unsaved: match disk {
+                    Some(crate::club_journal::DiskSays::Refuses(why)) => Some(why),
+                    _ => None,
+                },
             });
         Some(crate::dto::ClubLinkDto {
             role: if hosting.is_some() {
@@ -20656,9 +20785,9 @@ impl Engine {
         self.fd_club.as_ref()
     }
 
-    /// The host's club journal, taken under the lock and synced after it is released
-    /// ([`crate::fdevent::ClubJournal::sync`]) — `None` when this laptop hosts nothing.
-    pub fn fd_club_journal(&self) -> Option<crate::fdevent::ClubJournal> {
+    /// The host's club journal, taken under the lock and waited on after it is released
+    /// ([`crate::club_journal::ClubJournal::sync`]) — `None` when this laptop hosts nothing.
+    pub fn fd_club_journal(&self) -> Option<crate::club_journal::ClubJournal> {
         self.fd_club.as_ref().and_then(|c| c.journal())
     }
 
@@ -26583,6 +26712,11 @@ Pick the one you operate from on the Contests page in Settings.",
         self.stop_tx.clone()
     }
 
+    /// [`StopTx::note`], where the radio loop takes what it will key next.
+    pub fn note_stops(&self) {
+        self.stop_tx.note();
+    }
+
     /// Update the next-slot-boundary countdown (ms) shown in the UI TopBar.
     pub fn set_slot_timing(&mut self, next_slot_ms: u64) {
         self.app.set_slot_timing(next_slot_ms);
@@ -26593,6 +26727,7 @@ Pick the one you operate from on the Contests page in Settings.",
     /// logger / JTAlert can stop Tempo keying.
     pub fn halt_tx(&mut self) {
         self.stop_tx.press();
+        self.stop_tx.heard();
         self.remote_transmit = None;
         // Kill any over planned before this instant — even one whose gate values
         // all match again by commit time (commit_tx checks the generation).
@@ -28017,6 +28152,8 @@ Pick the one you operate from on the Contests page in Settings.",
     pub fn set_tx_enabled_by_operator(&mut self, on: bool) {
         self.set_tx_enabled(on);
         if !on {
+            self.stop_tx.press_tx_off();
+            self.stop_tx.tx_off_heard();
             self.tx_stop_hold = true;
         }
     }
@@ -32010,6 +32147,22 @@ Pick the one you operate from on the Contests page in Settings.",
         self.key_waits = waits;
     }
 
+    /// The radio loop's word, ahead of anything it may key, that the radio does not hold the FM
+    /// repeater shown, and what it holds instead. `None` = it holds it, or nothing is known.
+    pub fn observe_radio_holds(&mut self, holds: Option<RadioHolds>) {
+        self.radio_holds = holds;
+    }
+
+    /// …while that is still about the dial, shift, offset and tone shown now, in FM. One picked since
+    /// is the loop's to send, and judged as ever until it has.
+    fn radio_holds_instead(&self) -> Option<&RadioHolds> {
+        self.radio_holds.as_ref().filter(|r| {
+            r.shown_dial_hz == self.settings.dial_hz()
+                && matches!(self.rig_mode_effective().as_str(), "FM" | "PKTFM")
+                && r.shown == self.fm_repeater_config()
+        })
+    }
+
     /// ⛔ Continuous TX let go of before it ever keyed, though it had the time to: the radio held it
     /// up, and what was typed must not go out after the operator let go. The loop has said so, or
     /// was itself held up by the radio and has said nothing for [`LATCH_KEYS_WITHIN_MS`]; one let go
@@ -35781,8 +35934,19 @@ contact yourself."
         if self.tx_freq_verdict() == TxFreqVerdict::SplitUnverified {
             return false;
         }
-        // `tx_emission_mhz` already carries XIT.
-        let emission = self.tx_emission_mhz();
+        // ⛔ Where the radio transmits by the shift it HOLDS, when that is not the one shown
+        // (`observe_radio_holds`), and by the shown one as well: both must be legal, so this only
+        // ever refuses more.
+        self.emission_judged(self.shown_emission_mhz(), &judge)
+            && self
+                .held_emissions_mhz()
+                .iter()
+                .flatten()
+                .all(|&held| self.emission_judged(held, &judge))
+    }
+
+    /// Does `judge` pass a transmitter on `emission`, which already carries XIT?
+    fn emission_judged(&self, emission: f64, judge: impl Fn(f64) -> bool) -> bool {
         // ⚠️ SPLIT **AND** XIT IS THE ONE COMBINATION NO DOCUMENT HERE SETTLES. Whether a radio
         // adds its XIT offset on top of the split transmit VFO — or ignores the clarifier once
         // split is on — is per-rig behaviour, and the two answers are different frequencies. So
@@ -35860,7 +36024,33 @@ contact yourself."
     /// 14.015 Extra-only, TX 14.026 legal for a General) — and it equally permitted the reverse,
     /// a legal RX dial with the transmit VFO parked in an Extra-only segment, which shipped and
     /// keyed. Fixing this tightens the gate as much as it unlocks it.
+    ///
+    /// ⭐ AND WHERE THE RADIO DOES NOT HOLD THE REPEATER SHOWN, the shift it does hold
+    /// ([`Self::observe_radio_holds`]): that is what a key goes out on.
     pub(crate) fn tx_emission_mhz(&self) -> f64 {
+        match self.held_emissions_mhz()[..] {
+            [Some(held)] => held,
+            _ => self.shown_emission_mhz(),
+        }
+    }
+
+    /// [`Self::tx_emission_mhz`] by every shift the radio may hold in place of the one shown, on the
+    /// dial it is on. `None` among them = a shift not known. Empty = it holds the one shown, or
+    /// never confirmed any.
+    fn held_emissions_mhz(&self) -> Vec<Option<f64>> {
+        let Some(holds) = self.radio_holds_instead() else {
+            return Vec::new();
+        };
+        let base = match self.tx_freq_verdict() {
+            TxFreqVerdict::Split(f) => f,
+            _ => holds.dial_hz as f64 / 1e6,
+        };
+        let on = |shift: i64| base + self.xit_offset_mhz() + shift as f64 / 1e6;
+        holds.shifts_hz.iter().map(|s| s.map(on)).collect()
+    }
+
+    /// …by the dial and the shift Nexus shows.
+    fn shown_emission_mhz(&self) -> f64 {
         let base = match self.tx_freq_verdict() {
             TxFreqVerdict::Simplex(f) | TxFreqVerdict::Split(f) => f,
             // Nothing legal to judge — the caller refuses on the verdict itself; this value is
@@ -37757,6 +37947,10 @@ contact yourself."
             })
             .map(str::to_string);
         s.radio.tx_emission_mhz = Some(self.tx_emission_mhz());
+        s.radio.repeater_not_taken = self.radio_holds_instead().map(|r| match r.shifts_hz[..] {
+            [Some(_)] => crate::dto::RepeaterNotTaken::Holds,
+            _ => crate::dto::RepeaterNotTaken::Unknown,
+        });
         s.radio.phone_usb_only = crate::privileges::usb_only_phone(
             self.settings.license_class,
             self.tx_source_verdict().emission_mhz,
@@ -44567,14 +44761,22 @@ fn fd_club_import_with(
     let plan = engine_lock(engine).fd_club_import_plan(text, posid)?;
     let mut read = read(plan, text);
     loop {
-        // Each hold's rows reach the host's disk once the lock is let go, as the club link's
-        // do ([`crate::fdevent::ClubJournal::sync`]).
+        // Each hold's rows are waited for on the host's disk once the lock is let go, as the club
+        // link's are ([`crate::club_journal::ClubJournal::sync`]).
         let (done, journal) = {
             let mut e = engine_lock(engine);
             (e.fd_club_import_merge(&mut read), e.fd_club_journal())
         };
         if let Some(j) = journal {
-            j.sync();
+            // Every contact merged so far is in the club, and its journal keeps at it: an answer
+            // that counted them as saved would be the false part.
+            j.sync().map_err(|why| {
+                format!(
+                    "This computer could not save the imported contacts to its disk just now \
+                     ({why}). The ones read so far are in the club's log, and Nexus keeps trying to \
+                     save them. Import the file again once the disk works: nothing is counted twice."
+                )
+            })?;
         }
         if done? {
             return Ok(read.dto);
@@ -69171,11 +69373,11 @@ mod tests {
 
     /// ⭐ **An imported laptop's contacts reach the host's disk as a link's do**: the club journal
     /// is synced after the merge, with the Engine lock let go
-    /// ([`crate::fdevent::ClubJournal::sync`]), so a power cut on the host after the import's
+    /// ([`crate::club_journal::ClubJournal::sync`]), so a power cut on the host after the import's
     /// answer cannot cost them. Seen through the journal's test seam, by its own path.
     #[test]
     fn a_laptops_file_import_syncs_the_club_journal() {
-        use crate::fdevent::club_journal_seam::count;
+        use crate::club_journal::seam::count;
         let dir = import_dir("synced");
         let (_laptop, file) = party_laptop(&dir, "bbbb0002", &["K9AAA", "K9BBB"]);
         let host = std::sync::Mutex::new(party_host(&dir));
@@ -69187,6 +69389,28 @@ mod tests {
             count(&journal) > before,
             "the import synced the club journal"
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// ⛔ An import the host's disk did not take says so, instead of a count that reads as saved; the
+    /// contacts go to the file by themselves once it does.
+    #[test]
+    fn an_import_the_disk_refused_says_so() {
+        use crate::club_journal::seam::{set, Disk};
+        let dir = import_dir("refused");
+        let (_laptop, file) = party_laptop(&dir, "bbbb0002", &["K9AAA", "K9BBB"]);
+        let host = std::sync::Mutex::new(party_host(&dir));
+        let journal = dir.join("ilqp.ndjson");
+        set(&journal, Disk::Refuses);
+        let told = super::fd_club_import_in(&host, &file, "bbbb0002");
+        set(&journal, Disk::Works);
+        assert!(told.is_err(), "said to be in: {told:?}");
+        let again = super::fd_club_import_in(&host, &file, "bbbb0002").unwrap();
+        assert_eq!((again.added, again.already_in), (0, 2), "{again:?}");
+        let text = std::fs::read_to_string(&journal).unwrap();
+        for call in ["K9AAA", "K9BBB"] {
+            assert_eq!(text.matches(call).count(), 1, "{call} once: {text}");
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -70173,6 +70397,8 @@ mod tests {
         }
         check("the first laptop again", join(&mut e, v, &mine), &Ok(0));
         e.fd_host_stop();
+        let limit = std::time::Duration::from_secs(20);
+        crate::club_journal::settle(Some(&dir.join("ilqp.ndjson")), limit).unwrap();
         e.fd_host_start(dir.join("ilqp.ndjson")).unwrap();
         check(
             "another laptop, after a restart",
@@ -70374,6 +70600,7 @@ mod tests {
                 && calls(&e) == ["K1ABC"],
         );
         e.fd_host_stop();
+        crate::club_journal::settle(Some(&journal), std::time::Duration::from_secs(20)).unwrap();
         e.fd_host_start(journal.clone()).unwrap();
         check(
             "after a restart its contacts are in once",
@@ -70545,6 +70772,7 @@ mod tests {
             join_as(&mut e, "aaaa0001", &other).map(|a| a.acked) == Ok(0),
         );
 
+        crate::club_journal::settle(Some(&journal), std::time::Duration::from_secs(20)).unwrap();
         let kept = std::fs::read_to_string(&journal).unwrap();
         check(
             "the journal pins the host's own position by its key's hash",

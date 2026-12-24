@@ -375,9 +375,9 @@ fn a_stop_since_the_loop_looked_keeps_the_key_off_the_air() {
         let from = Instant::now();
         let client = s.state.rigctld_proc.as_ref().and_then(CatDaemon::flex);
         let client = client.expect("the client");
-        client.set_stop_seen(Some((stop.clone(), stop.presses())));
+        client.set_stop_tx(stop.clone());
         if pressed {
-            stop.press();
+            s.engine.lock().unwrap().halt_tx();
         }
         // The radio's own carrier is switched off here: a tune no Stop overtook is refused for
         // that, by the session itself.

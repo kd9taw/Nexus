@@ -35,7 +35,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use crate::osn::{call_refusals, is_amateur_call, lock, Osn, Poster, Reply, Sent};
+use crate::osn::{ask_post, call_refusals, is_amateur_call, lock, Osn, Poster, Reply, Sent};
 
 /// The outbox. Up to 1.26.2 it was `osn-outbox.jsonl` in the data folder every radio window
 /// shares; the shell settles that file at start.
@@ -303,7 +303,8 @@ pub fn tick_pass(osn: &Mutex<Osn>, outbox: &Outbox, now: u64) {
 }
 
 /// One pass of the uploader: when an upload is due and the outbox holds something, drop what is
-/// too old, post the oldest batch with no lock held, and settle it by the reply.
+/// too old, post the oldest batch with no lock held ([`crate::osn::ask`], once the batch is read, so
+/// that a slow disk does not stand between the settings and the request), and settle it by the reply.
 pub fn upload_pass(
     osn: &Mutex<Osn>,
     outbox: &Outbox,
@@ -311,24 +312,33 @@ pub fn upload_pass(
     server: &str,
     now: impl Fn() -> u64,
 ) {
-    if outbox.contents().is_empty() || !lock(osn).begin_upload(now()) {
+    if outbox.contents().is_empty() || !lock(osn).upload_due(now()) {
         return;
     }
-    let mut sent = Sent::Nothing;
-    let mut refusal = None;
     let pruned = outbox.prune(now());
     let batch = outbox.batch();
-    if pruned.is_ok() && !batch.is_empty() {
-        let result = poster.post_json(&format!("{server}/v0/outcome"), &body(&batch));
-        refusal = result.as_ref().ok().map(|r| r.body.clone());
-        sent = match outbox.finish(&batch, result) {
-            Ok(sent) => sent,
-            Err(e) => {
-                lock(osn).outbox_failed(&e.to_string());
-                Sent::Nothing
-            }
-        };
+    if pruned.is_err() || batch.is_empty() {
+        let mut o = lock(osn);
+        if o.begin_upload(now()) {
+            o.upload_done(now(), &Sent::Nothing);
+        }
+        return;
     }
+    let body = body(&batch);
+    let result = ask_post(osn, poster, &format!("{server}/v0/outcome"), |o| {
+        o.begin_upload(now()).then_some(body)
+    });
+    let Some(result) = result else {
+        return;
+    };
+    let refusal = result.as_ref().ok().map(|r| r.body.clone());
+    let sent = match outbox.finish(&batch, result) {
+        Ok(sent) => sent,
+        Err(e) => {
+            lock(osn).outbox_failed(&e.to_string());
+            Sent::Nothing
+        }
+    };
     let mut o = lock(osn);
     o.upload_done(now(), &sent);
     // Refused for the operator's callsign: the next batch would be too, so nothing more goes.
@@ -755,7 +765,10 @@ mod tests {
     }
 
     impl Poster for Judge {
-        fn post_json(&self, _url: &str, body: &str) -> Result<Reply, String> {
+        fn take_present(&self, _: &Mutex<Osn>) -> bool {
+            true
+        }
+        fn post_json(&self, _: crate::osn::Leave, _url: &str, body: &str) -> Result<Reply, String> {
             self.asked.borrow_mut().push(body.to_string());
             let Ok(v) = serde_json::from_str::<serde_json::Value>(body) else {
                 return status(

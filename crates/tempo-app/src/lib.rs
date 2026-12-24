@@ -19,6 +19,7 @@ pub mod call_history;
 pub mod callbook_update;
 pub mod clocksync;
 pub mod club_firewall;
+pub mod club_journal;
 pub mod clubclock;
 pub mod connect_web;
 pub mod contest_table;
@@ -391,6 +392,7 @@ impl AppState {
                 tx_allowed: true,
                 tx_refusal: None,
                 tx_emission_mhz: None,
+                repeater_not_taken: None,
                 phone_usb_only: false,
                 phone_mode_refused: false,
                 data_mode_refusal: None,

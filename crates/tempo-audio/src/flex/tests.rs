@@ -1653,6 +1653,48 @@ fn atu_reported(lines: &[&str]) -> SimSession {
     )
 }
 
+/// ⛔ Nor is a key or a CW word written by the session itself once Stop TX has come, whoever asked
+/// for it before; an unkey goes out, and so does a word after the stop.
+#[test]
+fn a_stop_keeps_a_key_and_a_cw_word_from_the_radio() {
+    let sim = simulator(with_mode_echo(), vec![]);
+    let d = cw_daemon(&sim);
+    let stop = tempo_app::engine::StopTx::default();
+    d.set_stop_tx(stop.clone());
+    let mut c = Client::connect(&d);
+    in_cw(&mut c, &d);
+    stop.press();
+    assert_eq!(c.ask("b CQ", 1), "RPRT -1\n");
+    assert_eq!(c.ask("T 1", 1), "RPRT -1\n");
+    assert_eq!(c.ask("T 0", 1), "RPRT 0\n");
+    assert_eq!(cwx_wire(&sim), Vec::<String>::new());
+    assert!(!wire(&sim).contains(&"xmit 1".to_string()));
+    // The next word, after a stop the engine has acted on.
+    d.set_stop_tx(tempo_app::engine::StopTx::default());
+    assert_eq!(c.ask("b CQ", 1), "RPRT 0\n");
+    wait_count(&sim, "cwx send \"CQ\" 1", 1);
+}
+
+/// ⛔ The radio's ATU is not started once Stop TX has come, and nothing is said of it; the next press
+/// starts it.
+#[test]
+fn a_stop_keeps_the_atu_from_starting() {
+    let sim = simulator(SimSession::v4_gui_client(), vec![]);
+    let d = cw_daemon(&sim);
+    let stop = tempo_app::engine::StopTx::default();
+    d.set_stop_tx(stop.clone());
+    let mut c = Client::connect(&d);
+    wait_session(&d, "the readback idle", |s| s.transmit_ready);
+    stop.press_tx_off();
+    assert_eq!(c.ask("U TUNER 2", 1), "RPRT -1\n");
+    assert_eq!(atu_wire(&sim), Vec::<String>::new());
+    assert_eq!(*d.state.atu_refused.lock().unwrap(), None);
+    // The next one, after a stop the engine has acted on.
+    d.set_stop_tx(tempo_app::engine::StopTx::default());
+    assert_eq!(c.ask("U TUNER 2", 1), "RPRT 0\n");
+    assert_eq!(atu_wire(&sim), ["atu start"]);
+}
+
 /// ⭐ THE ATU BUTTON SHOWS ONLY FOR A FITTED TUNER, FROM THE RADIO'S OWN STATUS. Behind the door,
 /// `u TUNER` answers from the radio's `atu` status: `0` while a tuner is fitted and no cycle has
 /// matched yet (the bundled radio's `NONE`), `1` once one has, and nothing at all (`RPRT -11`, so

@@ -57,6 +57,8 @@ struct Station {
     engine: Arc<Mutex<Engine>>,
     wire: Arc<Mutex<Vec<String>>>,
     quit: Arc<AtomicBool>,
+    /// The loop notes something in the CI-V log on every tick.
+    notes: Arc<AtomicBool>,
     looped: Option<std::thread::JoinHandle<()>>,
 }
 
@@ -72,8 +74,9 @@ impl Station {
             e.set_tx_enabled(true);
         }
         let quit = Arc::new(AtomicBool::new(false));
+        let notes = Arc::new(AtomicBool::new(false));
         let looped = {
-            let (engine, quit) = (engine.clone(), quit.clone());
+            let (engine, quit, notes) = (engine.clone(), quit.clone(), notes.clone());
             std::thread::spawn(move || {
                 let mut state = loop_state_for(&engine);
                 let mut backend = MockBackend::new();
@@ -84,6 +87,9 @@ impl Station {
                 while !quit.load(SeqCst) {
                     backend.queue_capture(heard(n));
                     n += 1;
+                    if notes.load(SeqCst) {
+                        crate::civ::diag::note("the loop's own");
+                    }
                     state
                         .step(
                             &engine,
@@ -104,6 +110,7 @@ impl Station {
             engine,
             wire,
             quit,
+            notes,
             looped: Some(looped),
         }
     }
@@ -167,6 +174,30 @@ fn a_recordings_folder_that_does_not_answer_holds_up_no_stop() {
     );
     assert!(rec, "a folder slow to answer does not end the recording");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// ⛔ NOR DOES THE CI-V BUS LOG. The loop writes its own notes there, and an unkey the radio's link
+/// failed is one of them: it was written before the next try at the unkey.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_ci_v_log_that_does_not_answer_holds_up_no_stop() {
+    use crate::civ::diag::stuck;
+    const ME: &str =
+        "service::tests::recording_disk::a_ci_v_log_that_does_not_answer_holds_up_no_stop";
+    if !stuck::alone(ME) {
+        return;
+    }
+    let s = Station::new();
+    s.key();
+    let log = stuck::start("loop");
+    // What the loop itself notes on every tick here, standing for any note it makes.
+    s.notes.store(true, SeqCst);
+    std::thread::sleep(Duration::from_millis(200));
+    let stop = s.unkeyed_after(|e| e.halt_tx());
+    let written = log.answer();
+    s.close();
+    assert!(stop.is_some(), "Stop TX waited for the CI-V log");
+    assert!(written.contains("the loop's own"), "premise: it noted");
 }
 
 /// ⛔ A RECEIVED PERIOD IS SAVED WITHOUT HOLDING THE ENGINE. The save runs under the lock Stop

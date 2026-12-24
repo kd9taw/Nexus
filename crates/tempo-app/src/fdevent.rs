@@ -4,7 +4,7 @@
 //! The HOST holds a [`ClubLog`]: every position's rows merged idempotently by
 //! `(position id, seq)`, an append-only NDJSON event journal (one merged row
 //! per line, written per merge and fsynced once the Engine lock is released
-//! ([`ClubJournal::sync`]) — no whole-file clobber window, unlike the ADIF
+//! ([`crate::club_journal`]) — no whole-file clobber window, unlike the ADIF
 //! journal's rewrite), the club dupe index, sections, the multiplier values
 //! worked, per-position stats and the scored total. **The club log is always
 //! reconstructible as the union of the position journals** — the invariant
@@ -58,10 +58,10 @@
 //!
 //! Pure logic, no sockets — unit-testable. Engine wiring: `Engine::fd_club_*`.
 
+use crate::club_journal::{self, ClubJournal};
 use ring::digest::{digest, SHA256};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::io::Write;
 use std::path::PathBuf;
 use tempo_core::contest::{
     carrier, CabrilloEntrant, ContestSession, DupeRule, ExchangeSpec, FieldKind, FieldValue,
@@ -787,7 +787,9 @@ pub struct ClubPosition {
     /// what lets the host's board say a position missed its heartbeats. `0` until this run hears
     /// it (a position replayed from the journal after a restart). [`ClubLog::link`] reads it.
     pub heard_unix: u64,
-    /// High-water acked seq (what `welcome` reports back on a rejoin).
+    /// ⭐ **How far this position is told its contacts are in** (what `welcome` reports back on a
+    /// rejoin): it sends none up to here again, so none the host lacks may stand below it
+    /// ([`ClubLog::count_in`]).
     pub acked: u64,
     /// The position's clock minus this host's, in ms, as its last measured report said;
     /// `None` until one does (a Nexus older than the measurement never will). The host's
@@ -970,78 +972,6 @@ pub struct ClubLogEntry<'a> {
     pub dupe: bool,
 }
 
-/// ⭐ **The host's club journal, held so it can be fsynced OFF the Engine lock.**
-///
-/// The club log appends each merged row and note under the Engine lock (the write reaches the
-/// operating system, not yet the disk). An fsync waits on the disk, and the radio loop takes
-/// the Engine lock every tick, so the sync is made by whoever changed the club, after it
-/// released the lock: the bridge, before it acks the row to the laptop that sent it, and the
-/// host's own buttons. A note made anywhere else (a change of the hosted call or class) reaches
-/// the disk with the next sync, which syncs the whole file.
-#[derive(Clone, Debug)]
-pub struct ClubJournal {
-    file: std::sync::Arc<std::fs::File>,
-    /// Read only by the folder sync (unix) and the test seam, so a Windows build that is not a
-    /// test has no reader and leaves the field out rather than warn it is never read.
-    #[cfg(any(unix, test))]
-    path: PathBuf,
-    /// The folder is synced once, after the first sync, so the journal's own entry in it
-    /// survives a power cut when the file was new.
-    folder_synced: std::sync::Arc<std::sync::atomic::AtomicBool>,
-}
-
-impl ClubJournal {
-    /// fsync the journal — every line appended before this call — and, the first time, its
-    /// folder (unix only: Windows has no folder handle to sync). A failure is reported, as a
-    /// position journal's is, and the line stays written for the operating system to flush.
-    pub fn sync(&self) {
-        tempo_core::logbook::io_fence::off_engine_lock("a sync of the club journal");
-        if let Err(e) = self.file.sync_data() {
-            eprintln!("tempo: club journal sync failed: {e}");
-        }
-        if !self
-            .folder_synced
-            .swap(true, std::sync::atomic::Ordering::Relaxed)
-        {
-            #[cfg(unix)]
-            if let Some(dir) = self.path.parent() {
-                if let Ok(d) = std::fs::File::open(dir) {
-                    let _ = d.sync_all();
-                }
-            }
-        }
-        #[cfg(test)]
-        club_journal_seam::record(&self.path);
-    }
-}
-
-/// The test seam for [`ClubJournal::sync`]: every journal path synced, so a test sees the
-/// sync happen on the path it drove. Global to the test binary; a test reads its own path.
-#[cfg(test)]
-pub(crate) mod club_journal_seam {
-    use std::path::{Path, PathBuf};
-    use std::sync::Mutex;
-
-    static SYNCED: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
-
-    pub(crate) fn record(path: &Path) {
-        SYNCED
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .push(path.to_path_buf());
-    }
-
-    /// How many syncs of the journal at `path` were made.
-    pub(crate) fn count(path: &Path) -> usize {
-        SYNCED
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .iter()
-            .filter(|p| p.as_path() == path)
-            .count()
-    }
-}
-
 /// ⭐ **A line of the host's journal that is not a merged row**, tagged by its kind
 /// (`{"pin":{…}}`). An older Nexus's replay reads none as a row (a row's `posid`, `seq` and
 /// `call` are required) and skips it, as it skips a torn line; this build reads each before
@@ -1175,7 +1105,7 @@ pub struct ClubLog {
     /// honestly reads 0 until fresh merges arrive.
     arrivals: VecDeque<(u64, String, u64)>,
     /// The append-only event journal. `None` = not journaling (tests).
-    journal: Option<ClubJournal>,
+    journal: Option<club_journal::Writer>,
     /// Laptops this host turned away, by the position id their JOIN named and the hash of its
     /// club key (empty for none): two laptops can name one position
     /// ([`note_refused`](Self::note_refused)).
@@ -1287,7 +1217,7 @@ impl ClubLog {
     pub fn replayed(rs: &'static FdRuleset, rows: &[MergedRow]) -> Self {
         let mut club = Self::for_ruleset(rs, "");
         for row in rows {
-            club.merge_row(row.clone(), 0);
+            club.merge_row(row.clone(), 0, false);
         }
         club
     }
@@ -1904,8 +1834,9 @@ impl ClubLog {
         if let Some(dir) = path.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
-        if let Ok(text) = std::fs::read_to_string(path) {
-            for line in text.lines() {
+        if let Ok(text) = std::fs::read(path) {
+            // As bytes: a line cut inside a letter is one line that cannot be read, not a file.
+            for line in String::from_utf8_lossy(&text).lines() {
                 if let Ok(note) = serde_json::from_str::<JournalNote>(line) {
                     match note {
                         // A pin from a previous event pins nothing in this one, and the first
@@ -1965,21 +1896,11 @@ impl ClubLog {
                     if row.when_unix != 0 && !keep(row.when_unix) {
                         continue;
                     }
-                    self.merge_row(row, 0);
+                    self.merge_row(row, 0, false);
                 }
             }
         }
-        self.journal = Some(ClubJournal {
-            file: std::sync::Arc::new(
-                std::fs::OpenOptions::new()
-                    .create(true)
-                    .append(true)
-                    .open(path)?,
-            ),
-            #[cfg(any(unix, test))]
-            path: path.clone(),
-            folder_synced: std::sync::Arc::default(),
-        });
+        self.journal = Some(club_journal::Writer::open(path)?);
         Ok(())
     }
 
@@ -2001,6 +1922,11 @@ impl ClubLog {
     /// connection JOINED as: the socket loop refuses a row naming any other
     /// (`tempo_net::fdsync::ANOTHER_POSITIONS_ROW`), so the stamp is that JOIN's call.
     pub fn merge(&mut self, q: &WireQso, now: u64) -> u64 {
+        self.merge_as(q, now, true)
+    }
+
+    /// [`merge`](Self::merge); `streamed` = its position sent it, after every one before it.
+    fn merge_as(&mut self, q: &WireQso, now: u64, streamed: bool) -> u64 {
         match admit(q) {
             Ok(mut row) => {
                 if self.has_gota_station() {
@@ -2010,7 +1936,7 @@ impl ClubLog {
                         .map(|p| p.call.clone())
                         .unwrap_or_default();
                 }
-                self.merge_row(row, now);
+                self.merge_row(row, now, streamed);
             }
             Err(reason) => {
                 let (label, call) = self
@@ -2058,7 +1984,7 @@ impl ClubLog {
         }
         let dupe = match admit(q) {
             Err(reason) => {
-                self.merge(q, now);
+                self.merge_as(q, now, false);
                 return Imported::KeptOut(reason);
             }
             Ok(row) => {
@@ -2069,7 +1995,7 @@ impl ClubLog {
                         .contains(&row.dkey(&self.dupe_rule(), self.exchange()))
             }
         };
-        self.merge(q, now);
+        self.merge_as(q, now, false);
         if dupe {
             Imported::Dupe
         } else {
@@ -2078,11 +2004,16 @@ impl ClubLog {
     }
 
     /// [`merge`](Self::merge) minus the wire type; `now == 0` = a journal
-    /// replay (no arrival stamped, nothing re-journaled).
-    fn merge_row(&mut self, mut row: MergedRow, now: u64) -> bool {
+    /// replay (no arrival stamped, nothing re-journaled). `streamed` as [`merge_as`](Self::merge_as).
+    fn merge_row(&mut self, mut row: MergedRow, now: u64, streamed: bool) -> bool {
         let id = (row.posid.clone(), row.seq);
-        if row.seq == 0 || !self.ids.insert(id.clone()) {
+        if row.seq == 0 {
             return false; // seq 0 is "never assigned" — refuse, don't guess
+        }
+        let new = self.ids.insert(id.clone());
+        self.count_in(&id, streamed);
+        if !new {
+            return false;
         }
         // THE synthesis point, and the only one: both producers of a MergedRow —
         // the wire decoder and the journal replay — reach the club log through
@@ -2094,9 +2025,8 @@ impl ClubLog {
         // club's log, so the host's list no longer says it is not.
         self.kept_out
             .retain(|k| (k.pos.as_str(), k.seq) != (row.posid.as_str(), row.seq));
-        let pos = self.position(&row.posid);
-        pos.acked = pos.acked.max(row.seq);
         if now > 0 {
+            let pos = self.position(&row.posid);
             pos.last_seen_unix = now;
             pos.heard_unix = now;
         }
@@ -2119,22 +2049,50 @@ impl ClubLog {
         true
     }
 
-    /// One merged row onto the journal, written per merge: append-only, so a crash can cost at
-    /// most the final line — and the position that sent it re-pushes it on reconnect anyway. It
-    /// reaches the disk when the caller syncs the journal after releasing the Engine lock
-    /// ([`ClubJournal::sync`]).
+    /// ⭐ **Move a position's ack for its row `id`, never past a contact the host lacks**
+    /// ([`ClubPosition::acked`]). A position sends its waiting contacts in the order of their
+    /// numbers, so one `streamed` answers for every number before it. One that comes another way
+    /// does not, and moves the ack only as far as the host has every number: a row read back from
+    /// the journal, which can have lost a line; one of an imported file; and one the host still
+    /// holds taken back, which its laptop is putting back and an older Nexus sends before the
+    /// contacts that wait. What that leaves out is only sent again, and merges as a repeat.
+    fn count_in(&mut self, id: &(String, u64), streamed: bool) {
+        let mut upto = self.position(&id.0).acked;
+        if streamed && !self.gone.contains(id) {
+            upto = upto.max(id.1);
+        } else {
+            let mut next = (id.0.clone(), upto);
+            while let Some(seq) = upto.checked_add(1) {
+                next.1 = seq;
+                let known = self.ids.contains(&next)
+                    || self.gone.contains(&next)
+                    || self
+                        .kept_out
+                        .iter()
+                        .any(|k| (&k.pos, k.seq) == (&next.0, seq));
+                if !known {
+                    break;
+                }
+                upto = seq;
+            }
+        }
+        self.position(&id.0).acked = upto;
+    }
+
+    /// One merged row handed to the journal, per merge: append-only, so a crash can cost at
+    /// most the final line — and the position that sent it re-pushes it on reconnect anyway. The
+    /// journal's own thread writes it, and the caller waits for that after releasing the Engine
+    /// lock ([`ClubJournal::sync`]).
     fn journal_row(&mut self, row: &MergedRow) {
         if let (Some(j), Ok(line)) = (&self.journal, serde_json::to_string(row)) {
-            let mut f = &*j.file;
-            let _ = f.write_all(line.as_bytes());
-            let _ = f.write_all(b"\n");
+            j.line(&line);
         }
     }
 
-    /// ⭐ **The journal, for a sync after the Engine lock is released** — `None` when this
+    /// ⭐ **The journal, to wait on after the Engine lock is released** — `None` when this
     /// club journals nothing.
     pub fn journal(&self) -> Option<ClubJournal> {
-        self.journal.clone()
+        self.journal.as_ref().map(club_journal::Writer::journal)
     }
 
     /// One live row into the club's dupe keys, sections, multiplier values and its position's
@@ -2224,12 +2182,10 @@ impl ClubLog {
         }
     }
 
-    /// One [`JournalNote`] line, appended like a merged row's and synced the same way.
+    /// One [`JournalNote`] line, handed over like a merged row's.
     fn journal_note(&mut self, note: &JournalNote) {
         if let (Some(j), Ok(line)) = (&self.journal, serde_json::to_string(note)) {
-            let mut f = &*j.file;
-            let _ = f.write_all(line.as_bytes());
-            let _ = f.write_all(b"\n");
+            j.line(&line);
         }
     }
 
@@ -3387,6 +3343,12 @@ impl SyncState {
 mod tests {
     use super::*;
 
+    /// Until the journal at `path` has every line handed to it: its own thread writes them.
+    fn settled(path: &std::path::Path) {
+        let limit = std::time::Duration::from_secs(20);
+        club_journal::settle(Some(path), limit).unwrap();
+    }
+
     /// ⭐ **The host's list of the positions it turned away**: one entry per position with the
     /// sentence it was sent last, gone when that position joins, dropped a minute after its
     /// last try, and never more than sixteen, the oldest going first.
@@ -3571,6 +3533,7 @@ mod tests {
 
         // The host restarts: a fresh ClubLog replays the same journal.
         let mut reborn = ClubLog::new(FdEvent::ArrlFd, "TEST FD");
+        settled(&path);
         reborn
             .attach_journal_since(&path, 0)
             .expect("journal replays");
@@ -3582,6 +3545,7 @@ mod tests {
             "acked high-water survives the restart — the position streams only its tail"
         );
         // Replay did NOT re-journal: the file has exactly the 3 lines.
+        settled(&path);
         let lines = std::fs::read_to_string(&path).unwrap();
         assert_eq!(lines.lines().count(), 3);
 
@@ -3595,6 +3559,7 @@ mod tests {
         )
         .unwrap();
         let mut torn = ClubLog::new(FdEvent::ArrlFd, "TEST FD");
+        settled(&path);
         torn.attach_journal_since(&path, 0)
             .expect("torn journal still opens");
         assert_eq!(
@@ -3754,6 +3719,7 @@ mod tests {
         club.merge(&wq("bbbb", 3, "W9ZZZ", "15m", "CW", "IL", 500), 1_003);
         assert!(club.take_back("aaaa", 1, 1_004));
         assert!(club.put_back("aaaa", 1, 1_005));
+        settled(&path);
         let lines = std::fs::read_to_string(&path).unwrap().lines().count();
         assert_eq!(
             lines,
@@ -3762,6 +3728,7 @@ mod tests {
         );
 
         let mut reborn = ClubLog::new(FdEvent::ArrlFd, "TEST FD");
+        settled(&path);
         reborn
             .attach_journal_since(&path, 0)
             .expect("journal replays");
@@ -3849,6 +3816,7 @@ mod tests {
         assert_eq!(club_shape(&club), club_shape(&never));
 
         let mut reborn = ClubLog::new(FdEvent::ArrlFd, "TEST FD");
+        settled(&path);
         reborn.attach_journal_since(&path, 0).unwrap();
         // A replayed row has no arrival on this run, so no rate: the board is left out.
         let unrated = |c: &ClubLog| ClubShape {
@@ -3885,6 +3853,7 @@ mod tests {
         {
             // This year's host, from the same file: last year's row and tombstone age out.
             let mut host = ClubLog::new(FdEvent::ArrlFd, "event");
+            settled(&path);
             host.attach_journal(&path).unwrap();
             assert!(
                 host.taken_back("aaaa").is_empty(),
@@ -3895,6 +3864,7 @@ mod tests {
             assert!(host.take_back("aaaa", 2, now));
         }
         let mut reborn = ClubLog::new(FdEvent::ArrlFd, "event");
+        settled(&path);
         reborn.attach_journal(&path).unwrap();
         let calls: Vec<&str> = reborn.rows().iter().map(|r| r.call.as_str()).collect();
         assert_eq!(calls, ["K9NEW"], "this year's row 1 is in the club's log");
@@ -4065,6 +4035,7 @@ mod tests {
                         station_call: String::new(),
                     },
                     last_year,
+                    true,
                 );
             }
         }
@@ -4072,6 +4043,7 @@ mod tests {
 
         // This year's host replays the SAME file.
         let mut host = ClubLog::new(FdEvent::ArrlFd, "event");
+        settled(&path);
         host.attach_journal(&path).unwrap();
         assert_eq!(
             host.rows().len(),
@@ -4100,6 +4072,7 @@ mod tests {
                     station_call: String::new(),
                 },
                 now,
+                true,
             );
         }
         assert_eq!(
@@ -4111,6 +4084,7 @@ mod tests {
         // POSITIVE CONTROL: with the cutoff opened up, the bug reappears exactly as reported —
         // otherwise this test would pass against a change that simply broke journal replay.
         let mut naive = ClubLog::new(FdEvent::ArrlFd, "event");
+        settled(&path);
         naive.attach_journal_since(&path, 0).unwrap();
         assert_eq!(
             naive.rows().len(),
@@ -4136,6 +4110,7 @@ mod tests {
                 station_call: String::new(),
             },
             now,
+            true,
         );
         assert_eq!(
             naive.rows().len(),
@@ -4562,6 +4537,7 @@ mod tests {
         let corrupt = dir.join("fd_event_torn.jsonl");
         std::fs::write(&corrupt, lines.join("\n")).unwrap();
         let mut torn_host = ClubLog::new(FdEvent::ArrlFd, "GRANITE ARC FD");
+        settled(&corrupt);
         torn_host.attach_journal_since(&corrupt, 0).unwrap();
         assert_eq!(
             torn_host.qsos_raw(),
@@ -5092,6 +5068,7 @@ mod tests {
         );
         // A restarted host holds the same.
         let mut reborn = ClubLog::for_ruleset(party("ilqp"), "ILQP TEST");
+        settled(&path);
         reborn.attach_journal_since(&path, 0).unwrap();
         assert_eq!(
             under(&reborn, "K9OWN", ""),
@@ -5108,6 +5085,7 @@ mod tests {
             "each one is let go on its own value"
         );
         let mut reborn = ClubLog::for_ruleset(party("ilqp"), "ILQP TEST");
+        settled(&path);
         reborn.attach_journal_since(&path, 0).unwrap();
         assert_eq!(
             under(&reborn, "K9OWN", ""),
@@ -5240,6 +5218,7 @@ mod tests {
         let calls = |c: &ClubLog| c.rows().iter().map(|r| r.call.clone()).collect::<Vec<_>>();
 
         let mut whole = ClubLog::for_ruleset(party("ilqp"), "ILQP 2026");
+        settled(&path);
         whole.attach_journal_since(&path, 0).unwrap();
         assert_eq!(
             (calls(&whole).len(), whole.is_removed("cccc0003")),
@@ -5248,6 +5227,7 @@ mod tests {
         );
 
         let mut party_day = ClubLog::for_ruleset(party("ilqp"), "ILQP 2026");
+        settled(&path);
         party_day
             .attach_journal_at(&path, ILQP_START + 1800)
             .unwrap();
@@ -5275,6 +5255,7 @@ mod tests {
         );
 
         let mut eve = ClubLog::for_ruleset(party("ilqp"), "ILQP 2026");
+        settled(&path);
         eve.attach_journal_at(&path, rehearsal + 3600).unwrap();
         assert_eq!(
             (calls(&eve), eve.is_removed("cccc0003")),
@@ -5343,6 +5324,7 @@ mod tests {
         }
         let replay = |now: u64| {
             let mut host = ClubLog::for_ruleset(party("ilqp"), "ILQP 2026");
+            settled(&path);
             host.attach_journal_at(&path, now).unwrap();
             host
         };
@@ -6779,6 +6761,7 @@ mod tests {
         // A host restart replays the journal before any position has joined again, so the
         // call has to come back with the rows.
         let mut restarted = ClubLog::for_ruleset(party("arrlfd"), "GOTA FD");
+        settled(&journal);
         restarted.attach_journal_since(&journal, 0).unwrap();
         assert_eq!(
             restarted
@@ -6947,6 +6930,7 @@ mod tests {
                 let cab = club
                     .export_cabrillo_with("W9XYZ", session.clone(), &CabrilloEntrant::default())
                     .unwrap();
+                settled(&journal);
                 (cab, std::fs::read_to_string(&journal).unwrap())
             };
             let (cab, journal) = joined_on("K9GOT");
@@ -7308,10 +7292,12 @@ mod tests {
         ] {
             s.push_str(tail);
         }
-        assert!(club.merge_row(row.clone(), 1));
+        assert!(club.merge_row(row.clone(), 1, true));
+        settled(&path);
         let journal = std::fs::read_to_string(&path).unwrap();
         assert_eq!(journal.lines().count(), 1, "{journal}");
         let mut replayed = ClubLog::for_ruleset(party("arrlfd"), "TEST");
+        settled(&path);
         replayed.attach_journal_since(&path, 0).unwrap();
         assert_eq!(replayed.rows(), club.rows());
         assert_eq!(replayed.rows()[0], row);
@@ -7420,6 +7406,7 @@ mod tests {
         };
         assert_eq!(read(&club), ("W9ABC".into(), "K9GOT".into(), "W9OP".into()));
         let mut replayed = ClubLog::for_ruleset(party("arrlfd"), "GOTA FD");
+        settled(&path);
         replayed.attach_journal_since(&path, 0).unwrap();
         assert_eq!(replayed.rows(), club.rows(), "the very rows come back");
         assert_eq!(file(&replayed), file(&club));
@@ -7594,6 +7581,7 @@ mod tests {
             Some(mine.as_str()),
             "a pin is kept"
         );
+        settled(&path);
 
         let journal = std::fs::read_to_string(&path).unwrap();
         assert_eq!(
@@ -7605,11 +7593,13 @@ mod tests {
             "an older Nexus's replay skips the line rather than read a row from it"
         );
         let mut restarted = ClubLog::for_ruleset(party("arrlfd"), "TEST FD");
+        settled(&path);
         restarted.attach_journal_since(&path, 0).unwrap();
         assert_eq!(restarted.pinned("aaaa0001"), Some(mine.as_str()));
         assert_eq!(restarted.key_refusal("aaaa0001", &other), held);
         assert!(restarted.rows().is_empty(), "a pin is no contact");
         let mut next_event = ClubLog::for_ruleset(party("arrlfd"), "TEST FD");
+        settled(&path);
         next_event.attach_journal_since(&path, 1_001).unwrap();
         assert_eq!(
             next_event.pinned("aaaa0001"),
@@ -7678,6 +7668,7 @@ mod tests {
             Err(GiveRefusal::Stale),
             "CONTROL: an entry turned away for another reason gives nothing"
         );
+        settled(&path);
         let lines_before = std::fs::read_to_string(&path).unwrap().lines().count();
         assert_eq!(club.give(handle, 1_002), Ok(()));
         assert_eq!(club.pinned("aaaa0001"), Some(theirs.as_str()));
@@ -7697,6 +7688,7 @@ mod tests {
             1,
             "the given laptop's entry is gone; the other stays"
         );
+        settled(&path);
         let journal = std::fs::read_to_string(&path).unwrap();
         let line = journal.lines().last().unwrap();
         assert_eq!(journal.lines().count(), lines_before + 1, "one line");
@@ -7732,6 +7724,7 @@ mod tests {
 
         let replayed = |cutoff: u64| {
             let mut c = ClubLog::for_ruleset(party("arrlfd"), "TEST FD");
+            settled(&path);
             c.attach_journal_since(&path, cutoff).unwrap();
             let calls: Vec<String> = c.rows().iter().map(|r| r.call.clone()).collect();
             (
@@ -7895,6 +7888,7 @@ mod tests {
             live.merge(&wq(pos, seq, "K1ABC", "20m", "CW", "EMA", 1_000), 1_000);
         }
         let mut restarted = ClubLog::new(FdEvent::ArrlFd, "TEST");
+        settled(&path);
         restarted.attach_journal_since(&path, 0).unwrap();
         restarted.join("bbbb0002", "CW tent", "W9XYZ", 2_000);
         restarted.join("cccc0003", "CW tent", "W9XYZ", 2_001);
@@ -8009,6 +8003,7 @@ mod tests {
             "the turned-away list names no contact"
         );
         let mut restarted = ClubLog::for_ruleset(party("arrlfd"), "TEST FD");
+        settled(&path);
         restarted.attach_journal_since(&path, 0).unwrap();
         assert_eq!(listed(&restarted), want, "after a host restart");
         assert_eq!(
@@ -8016,6 +8011,7 @@ mod tests {
             1,
             "CONTROL: the contact the club took"
         );
+        settled(&path);
         let journal = std::fs::read_to_string(&path).unwrap();
         let notes: Vec<&str> = journal
             .lines()
@@ -8035,6 +8031,7 @@ mod tests {
             "merged after all: in the log"
         );
         let mut next_event = ClubLog::for_ruleset(party("arrlfd"), "TEST FD");
+        settled(&path);
         next_event.attach_journal_since(&path, 1_004).unwrap();
         assert!(next_event.kept_out().is_empty(), "a previous event's");
         let _ = std::fs::remove_dir_all(&dir);
@@ -8120,6 +8117,7 @@ mod tests {
         assert_eq!(club.heard_secs("aaaa0001", 150), Some(0), "never negative");
         drop(club);
         let mut restarted = ClubLog::new(FdEvent::ArrlFd, "TEST");
+        settled(&path);
         restarted.attach_journal_since(&path, 0).unwrap();
         assert!(restarted.positions().contains_key("aaaa0001"), "replayed");
         assert_eq!(
@@ -8191,7 +8189,10 @@ mod tests {
             POSITION_IN_USE,
             100,
         );
-        let lines = |p: &PathBuf| std::fs::read_to_string(p).unwrap().lines().count();
+        let lines = |p: &PathBuf| {
+            settled(p);
+            std::fs::read_to_string(p).unwrap().lines().count()
+        };
         let before = lines(&path);
         assert_eq!(
             club.remove("dddd0004", "aaaa0001", 101),
@@ -8333,6 +8334,7 @@ mod tests {
         let dir = scratch("remove-restart");
         let path = dir.join("fd_event_rr.jsonl");
         let restart = |since: u64| {
+            settled(&path);
             let mut c = ClubLog::new(FdEvent::ArrlFd, "TEST");
             c.attach_journal_since(&path, since).unwrap();
             c
@@ -8355,6 +8357,7 @@ mod tests {
         assert!(!club.is_removed("bbbb0002"), "let back before the restart");
         let next_event = restart(1_004);
         assert!(!next_event.is_removed("bbbb0002"), "a previous event's");
+        settled(&path);
         let text = std::fs::read_to_string(&path).unwrap();
         let notes: Vec<&str> = text
             .lines()

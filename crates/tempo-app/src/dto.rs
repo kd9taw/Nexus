@@ -1986,6 +1986,16 @@ pub struct ContourStatus {
     pub level_range: Option<ContourRange>,
 }
 
+/// The radio does not hold the FM repeater shown (`RadioStatus::repeater_not_taken`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RepeaterNotTaken {
+    /// It transmits on `tx_emission_mhz`, by the shift it last confirmed.
+    Holds,
+    /// …and its shift is not known, so neither is where it transmits.
+    Unknown,
+}
+
 /// Current radio / slot-timing status.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -2317,6 +2327,10 @@ pub struct RadioStatus {
     /// transmitting on (field report 2026-08-25). `None` on an old snapshot.
     #[serde(default)]
     pub tx_emission_mhz: Option<f64>,
+    /// The radio did not take the repeater shown, or takes it only once the key is up. Skipped when
+    /// it holds it, so every other snapshot is byte for byte what it was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repeater_not_taken: Option<RepeaterNotTaken>,
     /// Upper sideband is the only phone the licence allows where this radio transmits: 60 m, for
     /// every US class (`privileges::usb_only_phone`). The Phone cockpit greys its LSB, AM and FM
     /// picks and says why. Skipped when false, so every other snapshot is byte for byte what it was.
@@ -4264,6 +4278,13 @@ pub struct ClubHostingDto {
     /// The words that came with the failure: the engine's sentence or the system's.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub detail: String,
+    /// Why this laptop's disk does not take the club's contacts now, in the system's words
+    /// (`club_journal::DiskSays`); `None` while it does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unsaved: Option<String>,
+    /// …and it has taken them again within the last minute.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub saved_again: bool,
 }
 
 /// One entry of [`ClubHostingDto::addrs`].

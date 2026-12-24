@@ -17,6 +17,7 @@ use tempo_flexsim::{
 };
 use tempo_net::flex::encode::Station;
 
+mod last_look;
 mod pc_mic;
 mod remote_mic;
 mod rtty_mode;
