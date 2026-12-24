@@ -19,6 +19,7 @@ pub mod call_history;
 pub mod callbook_update;
 pub mod clocksync;
 pub mod club_firewall;
+pub mod club_journal;
 pub mod clubclock;
 pub mod connect_web;
 pub mod contest_table;

@@ -333,7 +333,7 @@ fn an_illinois_qso_party_club_merges_dupes_late_joins_drops_and_a_host_restart()
     host_pump_sd.store(true, Ordering::Relaxed);
     std::thread::sleep(Duration::from_millis(600));
     let host2 = party_engine("aaaa0001", "HQ", &addr);
-    engine_lock(&host2).fd_host_start(journal.clone()).unwrap();
+    tempo_app::fdbridge::start_hosting(&host2, journal.clone()).unwrap();
     assert_eq!(club_rows(&host2), 5, "the journal alone rebuilds the club");
     assert_eq!(
         engine_lock(&host2).fd_club_export(true).unwrap(),
@@ -478,7 +478,7 @@ fn the_club_files_keep_the_call_and_class_the_club_was_hosted_under() {
     std::thread::sleep(Duration::from_millis(600));
     let host2 = party_engine("aaaa0001", "HQ", &addr);
     put_back(&host2, false);
-    engine_lock(&host2).fd_host_start(journal.clone()).unwrap();
+    tempo_app::fdbridge::start_hosting(&host2, journal.clone()).unwrap();
     assert_eq!(
         club_rows(&host2),
         2,
@@ -972,7 +972,7 @@ fn a_laptop_on_the_club_call_rejoins_after_the_hosts_put_back() {
     std::thread::sleep(Duration::from_millis(600));
     let host2 = party_engine("aaaa0001", "HQ", &addr);
     put_back(&host2);
-    engine_lock(&host2).fd_host_start(journal.clone()).unwrap();
+    tempo_app::fdbridge::start_hosting(&host2, journal.clone()).unwrap();
     assert_eq!(
         (club_rows(&host2), engine_lock(&host2).fd_club_call()),
         (2, "W9XYZ".to_string()),
@@ -1233,7 +1233,7 @@ fn a_contact_logged_on_another_call_stays_out_of_the_club_log() {
         ["K9AAA", "K9EEE"],
         "CONTROL: the host's journal brings both its contacts back"
     );
-    engine_lock(&host2).fd_host_start(journal.clone()).unwrap();
+    tempo_app::fdbridge::start_hosting(&host2, journal.clone()).unwrap();
     assert_eq!(
         (club_rows(&host2), engine_lock(&host2).fd_club_call()),
         (5, "W9XYZ".to_string()),

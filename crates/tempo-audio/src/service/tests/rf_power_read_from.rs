@@ -1,4 +1,5 @@
-//! The heavy poll's RF-power reading is stamped with the radio it was READ from.
+//! The heavy poll's RF-power reading is stamped with the radio it was READ from, and is not taken
+//! at all once another radio is in use.
 //!
 //! The poll asks the radio this loop is connected to for its level with no engine lock held, and
 //! only then takes the lock to hand the reading over. A local radio switch (the operator's pick,
@@ -65,8 +66,8 @@ fn switching_rigctld(engine: Arc<Mutex<Engine>>, to: u32) -> (String, Arc<Atomic
     (addr, switched)
 }
 
-/// ⭐ The old radio's level, read before a switch and applied after it, is stamped with the old
-/// radio. CONTROL: with no switch, the reading is stamped with the radio it came from, which is
+/// ⭐ The old radio's level, read before a switch and in hand after it, is not taken: neither as
+/// the new radio's nor as anyone's. CONTROL: with no switch, the reading is stamped with the radio it came from, which is
 /// the active one.
 #[test]
 fn the_polls_power_reading_names_the_radio_it_was_read_from() {
@@ -135,8 +136,8 @@ fn the_polls_power_reading_names_the_radio_it_was_read_from() {
         );
         assert_eq!(
             e.rig_rf_power_radio(),
-            Some(a),
-            "switch {switch}: the reading names the radio the poll asked"
+            (!switch).then_some(a),
+            "switch {switch}: the reading is the radio's the poll asked, or nobody's"
         );
     }
 }

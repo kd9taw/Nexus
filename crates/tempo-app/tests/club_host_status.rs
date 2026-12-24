@@ -63,8 +63,8 @@ fn start_host(host: &Shared, journal: std::path::PathBuf) -> (String, Vec<Arc<At
         s.fd_host_enable = true;
         s.fd_host_port = port;
         e.apply_settings(s);
-        e.fd_host_start(journal).expect("the club starts");
     }
+    tempo_app::fdbridge::start_hosting(host, journal).expect("the club starts");
     let sd = Arc::new(AtomicBool::new(false));
     let backend: Arc<dyn ClubBackend> = Arc::new(EngineClubBackend(host.clone()));
     let sd2 = sd.clone();
