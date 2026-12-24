@@ -200,6 +200,17 @@ impl Engine {
         Ok(())
     }
 
+    /// ⛔ A Remote save writes `settings.json` holding the Engine lock, because its result decides
+    /// the change, and Stop TX needs that lock: so none is made while the station transmits or is
+    /// armed to key at the next slot (the operator's yes). Asked before anything is written or
+    /// changed; Remote hears that the station is busy.
+    pub(super) fn remote_save_idle(&self) -> Result<(), Reason> {
+        if self.transmit_needs_the_lock() {
+            return Err(Reason::StationBusy);
+        }
+        Ok(())
+    }
+
     pub fn save_remote_amp_follow_band(
         &mut self,
         radio_id: u32,
@@ -207,6 +218,7 @@ impl Engine {
         follow: bool,
         permit: &Permit,
     ) -> Result<(), Reason> {
+        self.remote_save_idle()?;
         if radio_id != self.settings.active_radio
             || self.settings.amp_follow_band != expected
             || self
@@ -260,6 +272,7 @@ impl Engine {
         on: bool,
         permit: &Permit,
     ) -> Result<(), Reason> {
+        self.remote_save_idle()?;
         if expected == on {
             return Err(Reason::InvalidAction);
         }
