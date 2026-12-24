@@ -115,7 +115,7 @@ impl Stub {
             }
             ["+\\get_vfo_info", _] if self.other_unreadable => {
                 // Hamlib prints the values it does not have, and the code behind them.
-                format!("get_vfo_info: x\nFreq: 0\nMode: None\nWidth: 0\nSplit: 0\nSatMode: 0\nRPRT -9\n")
+                "get_vfo_info: x\nFreq: 0\nMode: None\nWidth: 0\nSplit: 0\nSatMode: 0\nRPRT -9\n".to_string()
             }
             ["+\\get_vfo_info", who] => format!(
                 "get_vfo_info: {who}\nFreq: {}\nMode: None\nWidth: 0\nSplit: {}\nSatMode: 0\nRPRT 0\n",
