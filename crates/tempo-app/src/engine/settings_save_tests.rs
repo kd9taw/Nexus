@@ -296,8 +296,9 @@ fn every_setting_not_on_the_list_counts_as_affecting_transmitting() {
 }
 
 /// The keys the test above cannot change by itself: the port identities take only a real port's,
-/// the radio link's refusals are never saved, and `unknown` is no key of its own.
-const UNTRIED: &[&str] = &["portIdentities", "linkRefusals", "unknown"];
+/// the radio link's refusals and the RTTY over's run-time state (`rtty_run`) are never saved and
+/// always equal, so no save can change them, and `unknown` is no key of its own.
+const UNTRIED: &[&str] = &["portIdentities", "linkRefusals", "rttyRun", "unknown"];
 
 /// `snake_case` as the settings file writes it.
 fn camel(name: &str) -> String {
