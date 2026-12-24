@@ -485,7 +485,7 @@ impl TciShim {
             .conn
             .upgrade()
             .ok_or_else(|| refused(format!("not keyed: {CLOSED}")))?;
-        match conn.key(start) {
+        match conn.key_unless(start, stop_overtakes(&self.state)) {
             Ok(()) => Ok(()),
             // The drive Nexus set, put back where the server reports more (a band restore) or
             // none it can read: the one value Nexus writes before a key, and only ever down to its
@@ -512,7 +512,7 @@ impl TciShim {
                     .conn
                     .upgrade()
                     .ok_or_else(|| refused(format!("not keyed: {CLOSED}")))?;
-                match conn.key(start) {
+                match conn.key_unless(start, stop_overtakes(&self.state)) {
                     Ok(()) => Ok(()),
                     Err(Some(refusal)) => Err(refused(format!("not keyed: {refusal}"))),
                     Err(None) => Err((format!("not keyed: {CLOSED}"), SetFault::NoAnswer)),
@@ -529,6 +529,16 @@ impl TciShim {
             .upgrade()
             .is_some_and(|conn| matches!(conn.end_ours(), StopOutcome::Sent(_)))
     }
+}
+
+/// ⛔ Has Stop TX or TX Off come since the radio loop took what it is keying? For the session to ask
+/// last, right before a key goes to the SDR program
+/// ([`tempo_net::tci::session::Connection::key_unless`]).
+pub(super) fn stop_overtakes(
+    state: &super::ClientState,
+) -> Option<tempo_net::tci::session::Stopped> {
+    let stop = lock(&state.stop_tx).clone()?;
+    Some(Box::new(move || stop.overtook()))
 }
 
 impl RigBackend for TciShim {

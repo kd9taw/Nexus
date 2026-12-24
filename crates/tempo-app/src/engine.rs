@@ -377,6 +377,7 @@ use self::remote_logging::{GridSource, HeldQso};
 use crate::station::SpottedPark;
 use std::collections::VecDeque;
 use std::path::PathBuf;
+use std::sync::atomic::Ordering::SeqCst;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use tempo_core::contest::ContestSession;
@@ -3052,6 +3053,22 @@ pub enum TxFreqVerdict {
     SplitUnverified,
 }
 
+/// What the radio holds in place of the FM repeater Nexus shows: it refused the frequency or the
+/// shift, or has not been sent it yet ([`Engine::observe_radio_holds`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct RadioHolds {
+    /// What was shown when this was said, dial (Hz) and [`Engine::fm_repeater_config`]: it is about
+    /// that alone.
+    pub shown_dial_hz: u64,
+    pub shown: (String, i64, f32),
+    /// The dial the radio is on (Hz).
+    pub dial_hz: u64,
+    /// How far from it the radio may transmit, signed (Hz): the shift it last confirmed, and any sent
+    /// since that it did not answer. `None` among them = not known. Empty = it never confirmed one:
+    /// the shift shown is judged alone, as ever.
+    pub shifts_hz: Vec<Option<i64>>,
+}
+
 /// What the radio's read-back mode says a program outside Nexus sends
 /// ([`Engine::readback_emission`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -4579,18 +4596,70 @@ const STATION_FIELDS_MAX_AGE_SECS: u64 = SPACE_WEATHER_MAX_AGE_SECS;
 /// the station's own Stop TX button counts it before it even asks for the lock
 /// ([`press_station_stop_tx`]); the loop reads the count between the writes and just before the
 /// key, and keys nothing once it has moved.
+///
+/// ⛔ AND LOOKED AT ONCE MORE BY WHATEVER WRITES THE KEY. Between the loop's look and the key on the
+/// wire there is still a wait: another thread in a read, a worker, a frame in front. So where the
+/// loop takes what it will key it notes the stops the engine has acted on ([`Self::note`]), and the
+/// thread that writes the key asks [`Self::overtook`] right before the write. A stop still waiting
+/// for the engine's lock is not acted on, so it keeps the key off too; a press made after a stop
+/// was acted on is taken with that stop noted, and goes out. ⛔ Never asked before an unkey.
+///
+/// The operator's TX Off counts beside it for that look only ([`Self::press_tx_off`]): it stops no
+/// over on the air here, as [`Self::presses`] does.
 #[derive(Clone, Default)]
-pub struct StopTx(std::sync::Arc<std::sync::atomic::AtomicU64>);
+pub struct StopTx(std::sync::Arc<StopCounts>);
+
+/// [`StopTx`]'s counts. `heard`: how many of each the engine has acted on; every press gets there
+/// with the lock its stop takes next. `noted`: both `heard`s as the radio loop last noted them; the
+/// loop is its only writer.
+#[derive(Default)]
+struct StopCounts {
+    presses: std::sync::atomic::AtomicU64,
+    presses_heard: std::sync::atomic::AtomicU64,
+    tx_offs: std::sync::atomic::AtomicU64,
+    tx_offs_heard: std::sync::atomic::AtomicU64,
+    noted: std::sync::atomic::AtomicU64,
+}
 
 impl StopTx {
-    /// Count a press.
+    /// Count a press. ⛔ The engine must act on it next ([`Engine::halt_tx`]): until it has, nothing
+    /// keys ([`Self::overtook`]).
     pub fn press(&self) {
-        self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.0.presses.fetch_add(1, SeqCst);
     }
 
     /// How many presses so far: compare two reads to see whether one came between them.
     pub fn presses(&self) -> u64 {
-        self.0.load(std::sync::atomic::Ordering::SeqCst)
+        self.0.presses.load(SeqCst)
+    }
+
+    /// Count a TX Off. ⛔ [`Engine::set_tx_enabled_by_operator`] must follow, as a halt a press.
+    pub fn press_tx_off(&self) {
+        self.0.tx_offs.fetch_add(1, SeqCst);
+    }
+
+    /// The engine has acted on every press so far.
+    fn heard(&self) {
+        self.0.presses_heard.store(self.presses(), SeqCst);
+    }
+
+    /// …and on every TX Off.
+    fn tx_off_heard(&self) {
+        let offs = self.0.tx_offs.load(SeqCst);
+        self.0.tx_offs_heard.store(offs, SeqCst);
+    }
+
+    /// The radio loop takes what it will key now, with the engine locked: whatever stop the engine
+    /// has acted on came before it.
+    pub fn note(&self) {
+        let heard = self.0.presses_heard.load(SeqCst) + self.0.tx_offs_heard.load(SeqCst);
+        self.0.noted.store(heard, SeqCst);
+    }
+
+    /// The last look before a key: has a Stop TX or a TX Off come since [`Self::note`]? Atomic
+    /// loads, no lock.
+    pub fn overtook(&self) -> bool {
+        self.presses() + self.0.tx_offs.load(SeqCst) != self.0.noted.load(SeqCst)
     }
 }
 
@@ -4616,6 +4685,18 @@ pub fn press_station_stop_tx() {
         .clone();
     if let Some(stop) = stop {
         stop.press();
+    }
+}
+
+/// [`press_station_stop_tx`] for the operator's TX Off, ahead of the
+/// [`Engine::set_tx_enabled_by_operator`] that waits for the lock.
+pub fn press_station_tx_off() {
+    let stop = STATION_STOP_TX
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone();
+    if let Some(stop) = stop {
+        stop.press_tx_off();
     }
 }
 
@@ -5627,6 +5708,8 @@ pub struct Engine {
     loop_late_at: Option<std::time::Instant>,
     /// The radio owes an answer and nothing may be keyed over CAT yet ([`Self::observe_key_waits`]).
     key_waits: bool,
+    /// What the radio holds in place of the FM repeater shown ([`Self::observe_radio_holds`]).
+    radio_holds: Option<RadioHolds>,
     /// The continuous TX latched last (RTTY's or PSK's) has put nothing on the air yet.
     latch_unkeyed: bool,
     /// The no-power warning's evidence for the current over (display only): the rig reported
@@ -6056,6 +6139,8 @@ pub struct Engine {
     /// Manual PTT for live phone (operator push-to-talk): the radio loop keys the rig
     /// while true. Gated by `tx_enabled` (Monitor). Operator-initiated only.
     manual_ptt: bool,
+    /// How many presses have keyed PTT, whoever made them ([`Self::ptt_presses`]).
+    ptt_presses: u64,
     /// Each page's last PTT release, by the number that page gave it
     /// ([`Self::set_ptt_from_page`]).
     ptt_released: std::collections::HashMap<String, u64>,
@@ -9197,6 +9282,7 @@ impl Engine {
             loop_seen_at: None,
             loop_late_at: None,
             key_waits: false,
+            radio_holds: None,
             latch_unkeyed: false,
             mic_rf_seen: false,
             mic_zero_seen: false,
@@ -9284,6 +9370,7 @@ impl Engine {
             log_form_grid: None,
             cw_abort: false,
             manual_ptt: false,
+            ptt_presses: 0,
             ptt_released: std::collections::HashMap::new(),
             page_stops: std::collections::HashMap::new(),
             rf_power: None,
@@ -16239,7 +16326,11 @@ impl Engine {
         if on && !self.manual_ptt && self.cw_sending() {
             return;
         }
-        self.manual_ptt = on && self.tx_enabled && self.tx_allowed();
+        let held = on && self.tx_enabled && self.tx_allowed();
+        if held && !self.manual_ptt {
+            self.ptt_presses += 1;
+        }
+        self.manual_ptt = held;
     }
 
     /// [`Self::set_ptt`] as the page `page` sent it, its `nth` PTT call since it loaded.
@@ -16329,6 +16420,14 @@ impl Engine {
             && self.tx_allowed()
     }
 
+    /// How many presses have keyed PTT so far: the operator's, a CAT-broker client's and a TCI
+    /// program's microphone key, everything [`Self::manual_ptt`] reads. The radio loop looks at the
+    /// PTT once a pass, so a press let go or stopped and made again in between reads as held both
+    /// times; the count tells the two presses apart. A key held on through a TX Off is one press.
+    pub fn ptt_presses(&self) -> u64 {
+        self.ptt_presses
+    }
+
     /// PTT arbitration for a FOREIGN app on the CAT broker (WSJT-X/N1MM sharing
     /// the rig). Allowed ONLY when the operator opted in (settings.cat_broker_ptt),
     /// TX is enabled/legal, and Nexus itself is idle (no manual phone PTT held) —
@@ -16341,6 +16440,9 @@ impl Engine {
         }
         if !self.program_may_key() {
             return false;
+        }
+        if !self.broker_ptt {
+            self.ptt_presses += 1;
         }
         self.broker_ptt = true;
         true
@@ -26533,6 +26635,11 @@ Pick the one you operate from on the Contesting tab in Settings.",
         self.stop_tx.clone()
     }
 
+    /// [`StopTx::note`], where the radio loop takes what it will key next.
+    pub fn note_stops(&self) {
+        self.stop_tx.note();
+    }
+
     /// Update the next-slot-boundary countdown (ms) shown in the UI TopBar.
     pub fn set_slot_timing(&mut self, next_slot_ms: u64) {
         self.app.set_slot_timing(next_slot_ms);
@@ -26543,6 +26650,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
     /// logger / JTAlert can stop Tempo keying.
     pub fn halt_tx(&mut self) {
         self.stop_tx.press();
+        self.stop_tx.heard();
         self.remote_transmit = None;
         // Kill any over planned before this instant — even one whose gate values
         // all match again by commit time (commit_tx checks the generation).
@@ -27967,6 +28075,8 @@ Pick the one you operate from on the Contesting tab in Settings.",
     pub fn set_tx_enabled_by_operator(&mut self, on: bool) {
         self.set_tx_enabled(on);
         if !on {
+            self.stop_tx.press_tx_off();
+            self.stop_tx.tx_off_heard();
             self.tx_stop_hold = true;
         }
     }
@@ -31960,6 +32070,22 @@ Pick the one you operate from on the Contesting tab in Settings.",
         self.key_waits = waits;
     }
 
+    /// The radio loop's word, ahead of anything it may key, that the radio does not hold the FM
+    /// repeater shown, and what it holds instead. `None` = it holds it, or nothing is known.
+    pub fn observe_radio_holds(&mut self, holds: Option<RadioHolds>) {
+        self.radio_holds = holds;
+    }
+
+    /// …while that is still about the dial, shift, offset and tone shown now, in FM. One picked since
+    /// is the loop's to send, and judged as ever until it has.
+    fn radio_holds_instead(&self) -> Option<&RadioHolds> {
+        self.radio_holds.as_ref().filter(|r| {
+            r.shown_dial_hz == self.settings.dial_hz()
+                && matches!(self.rig_mode_effective().as_str(), "FM" | "PKTFM")
+                && r.shown == self.fm_repeater_config()
+        })
+    }
+
     /// ⛔ Continuous TX let go of before it ever keyed, though it had the time to: the radio held it
     /// up, and what was typed must not go out after the operator let go. The loop has said so, or
     /// was itself held up by the radio and has said nothing for [`LATCH_KEYS_WITHIN_MS`]; one let go
@@ -35731,8 +35857,19 @@ contact yourself."
         if self.tx_freq_verdict() == TxFreqVerdict::SplitUnverified {
             return false;
         }
-        // `tx_emission_mhz` already carries XIT.
-        let emission = self.tx_emission_mhz();
+        // ⛔ Where the radio transmits by the shift it HOLDS, when that is not the one shown
+        // (`observe_radio_holds`), and by the shown one as well: both must be legal, so this only
+        // ever refuses more.
+        self.emission_judged(self.shown_emission_mhz(), &judge)
+            && self
+                .held_emissions_mhz()
+                .iter()
+                .flatten()
+                .all(|&held| self.emission_judged(held, &judge))
+    }
+
+    /// Does `judge` pass a transmitter on `emission`, which already carries XIT?
+    fn emission_judged(&self, emission: f64, judge: impl Fn(f64) -> bool) -> bool {
         // ⚠️ SPLIT **AND** XIT IS THE ONE COMBINATION NO DOCUMENT HERE SETTLES. Whether a radio
         // adds its XIT offset on top of the split transmit VFO — or ignores the clarifier once
         // split is on — is per-rig behaviour, and the two answers are different frequencies. So
@@ -35810,7 +35947,33 @@ contact yourself."
     /// 14.015 Extra-only, TX 14.026 legal for a General) — and it equally permitted the reverse,
     /// a legal RX dial with the transmit VFO parked in an Extra-only segment, which shipped and
     /// keyed. Fixing this tightens the gate as much as it unlocks it.
+    ///
+    /// ⭐ AND WHERE THE RADIO DOES NOT HOLD THE REPEATER SHOWN, the shift it does hold
+    /// ([`Self::observe_radio_holds`]): that is what a key goes out on.
     pub(crate) fn tx_emission_mhz(&self) -> f64 {
+        match self.held_emissions_mhz()[..] {
+            [Some(held)] => held,
+            _ => self.shown_emission_mhz(),
+        }
+    }
+
+    /// [`Self::tx_emission_mhz`] by every shift the radio may hold in place of the one shown, on the
+    /// dial it is on. `None` among them = a shift not known. Empty = it holds the one shown, or
+    /// never confirmed any.
+    fn held_emissions_mhz(&self) -> Vec<Option<f64>> {
+        let Some(holds) = self.radio_holds_instead() else {
+            return Vec::new();
+        };
+        let base = match self.tx_freq_verdict() {
+            TxFreqVerdict::Split(f) => f,
+            _ => holds.dial_hz as f64 / 1e6,
+        };
+        let on = |shift: i64| base + self.xit_offset_mhz() + shift as f64 / 1e6;
+        holds.shifts_hz.iter().map(|s| s.map(on)).collect()
+    }
+
+    /// …by the dial and the shift Nexus shows.
+    fn shown_emission_mhz(&self) -> f64 {
         let base = match self.tx_freq_verdict() {
             TxFreqVerdict::Simplex(f) | TxFreqVerdict::Split(f) => f,
             // Nothing legal to judge — the caller refuses on the verdict itself; this value is
@@ -37707,6 +37870,10 @@ contact yourself."
             })
             .map(str::to_string);
         s.radio.tx_emission_mhz = Some(self.tx_emission_mhz());
+        s.radio.repeater_not_taken = self.radio_holds_instead().map(|r| match r.shifts_hz[..] {
+            [Some(_)] => crate::dto::RepeaterNotTaken::Holds,
+            _ => crate::dto::RepeaterNotTaken::Unknown,
+        });
         s.radio.phone_usb_only = crate::privileges::usb_only_phone(
             self.settings.license_class,
             self.tx_source_verdict().emission_mhz,

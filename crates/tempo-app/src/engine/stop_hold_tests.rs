@@ -928,3 +928,39 @@ fn the_remote_stop_order_ends_the_run_with_tx_off() {
         (None, "idle", false)
     );
 }
+
+/// ⛔ The last look before a key ([`StopTx::overtook`]). A stop counts from the click, before the
+/// engine has acted on it, and stays counted however often the loop looks; once the engine has
+/// acted on it and the loop has noted that, a new press keys. The operator's TX Off counts too, and
+/// is no Stop TX to what compares [`StopTx::presses`]. A program's release that halts nothing leaves
+/// nothing refused.
+#[test]
+fn a_stop_overtakes_a_key_until_the_engine_has_acted_on_it() {
+    let mut e = station();
+    let stop = e.stop_tx_handle();
+    e.note_stops();
+    assert!(!stop.overtook(), "nothing pressed");
+
+    stop.press();
+    assert!(stop.overtook());
+    e.note_stops();
+    assert!(stop.overtook(), "its halt still waits for the engine");
+    e.halt_tx();
+    assert!(stop.overtook(), "the loop has not taken a new press since");
+    e.note_stops();
+    assert!(!stop.overtook());
+
+    let presses = stop.presses();
+    stop.press_tx_off();
+    e.note_stops();
+    assert!(stop.overtook());
+    e.set_tx_enabled_by_operator(false);
+    e.note_stops();
+    assert!(!stop.overtook());
+    assert_eq!(stop.presses(), presses, "TX Off is no Stop TX");
+
+    stop.press();
+    e.tci_release(7);
+    e.note_stops();
+    assert!(!stop.overtook());
+}

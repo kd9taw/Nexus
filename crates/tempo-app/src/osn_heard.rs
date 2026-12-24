@@ -66,7 +66,7 @@ use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize, Serializer};
 
-use crate::osn::{lock, Osn, Poster, Reply, Sent};
+use crate::osn::{ask_post, lock, Osn, Poster, Reply, Sent};
 
 /// Batches are made at most this often.
 pub const SEND_EVERY_S: u64 = 60;
@@ -1041,7 +1041,8 @@ pub fn heard_delete_unsent(osn: &Mutex<Osn>, outbox: &HeardOutbox) -> io::Result
 }
 
 /// One pass of the heard uploader: when a post is due and the outbox holds something, drop what
-/// is damaged or too old, post the oldest batches with no lock held, and settle them by the reply.
+/// is damaged or too old, post the oldest batches with no lock held ([`crate::osn::ask`], once they
+/// are read from the file), and settle them by the reply.
 pub fn heard_upload_pass(
     osn: &Mutex<Osn>,
     outbox: &HeardOutbox,
@@ -1049,24 +1050,34 @@ pub fn heard_upload_pass(
     server: &str,
     now: impl Fn() -> u64,
 ) {
-    if outbox.is_empty() || !lock(osn).begin_heard_upload(now()) {
+    if outbox.is_empty() || !lock(osn).heard_upload_due(now()) {
         return;
     }
-    let mut sent = Sent::Nothing;
     let batch = match outbox.prune(now()) {
         Ok(()) => outbox.batch(),
         Err(_) => Vec::new(),
     };
-    if !batch.is_empty() {
-        let result = poster.post_json(&format!("{server}/v0/heard"), &body(&batch));
-        sent = match outbox.finish(&batch, result) {
-            Ok(sent) => sent,
-            Err(e) => {
-                lock(osn).outbox_failed(&e.to_string());
-                Sent::Nothing
-            }
-        };
+    if batch.is_empty() {
+        let mut o = lock(osn);
+        if o.begin_heard_upload(now()) {
+            o.heard_upload_done(now(), &Sent::Nothing);
+        }
+        return;
     }
+    let body = body(&batch);
+    let result = ask_post(osn, poster, &format!("{server}/v0/heard"), |o| {
+        o.begin_heard_upload(now()).then_some(body)
+    });
+    let Some(result) = result else {
+        return;
+    };
+    let sent = match outbox.finish(&batch, result) {
+        Ok(sent) => sent,
+        Err(e) => {
+            lock(osn).outbox_failed(&e.to_string());
+            Sent::Nothing
+        }
+    };
     lock(osn).heard_upload_done(now(), &sent);
 }
 
