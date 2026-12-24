@@ -1823,8 +1823,8 @@ export function SettingsPanel({
       .catch(() => {})
   }, [activeRadioId])
   // Undo puts a value back in the radio on the page: with another radio there, by Edit or by a switch, one of a radio's
-  // own is no longer offered. It would go to the wrong radio.
-  useEffect(() => {
+  // own is no longer offered. It would go to the wrong radio. Before the page is drawn, so it is never offered once.
+  useLayoutEffect(() => {
     if (Object.keys(saving.last?.undo ?? {}).some((k) => (RADIO_FIELDS as string[]).includes(k))) saving.clearLast()
   }, [editingRadioId])
 
