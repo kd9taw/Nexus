@@ -191,8 +191,7 @@ describe('the Waterfall source picker', () => {
     const [id, patch] = lastCall('updateRadioProfile') as [number, Record<string, unknown>]
     expect(id).toBe(1)
     expect(patch.nativeScope, 'the edited radio takes the choice').toBe('audio')
-    const saved = lastCall('setSettings')![0] as Record<string, unknown>
-    expect(saved.nativeScope, 'the radio in use keeps its own').toBe('auto')
+    expect(api.get('setSettings'), 'nothing is saved for the radio in use').not.toHaveBeenCalled()
   })
 
   it('is greyed with the reason while the native CI-V switch is off', async () => {
