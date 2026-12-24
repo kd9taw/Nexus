@@ -466,3 +466,33 @@ fn a_split_known_to_have_ended_is_not_taken_for_standing_after_a_lost_link() {
     e.observe_rig_receiver(Some(Sub));
     assert!(!e.tx_allowed(), "…and back, MAIN not read yet");
 }
+
+/// ⛔ THE OTHER DIAL IS JUDGED WITH THE SHIFT THE RADIO STILL HOLDS TOO, not only with the one shown:
+/// minus 600 kHz kept under a simplex on screen sends MAIN's 144.390 out on 143.790. The refusal
+/// names the frequency that is outside.
+#[test]
+fn the_other_dial_is_judged_with_the_shift_the_radio_holds() {
+    let mut e = station("phone", 14.250, "USB");
+    e.repeater_tune(146.520, "simplex", 0, 0.0).unwrap();
+    on_sub(&mut e, Some(144.390), false);
+    assert!(e.tx_allowed(), "control: nothing else held");
+    let holds = |e: &mut Engine, shifts_hz: Vec<Option<i64>>| {
+        let shown = e.fm_repeater_config();
+        e.observe_radio_holds(Some(RadioHolds {
+            shown_dial_hz: 146_520_000,
+            shown,
+            dial_hz: 146_520_000,
+            shifts_hz,
+        }));
+    };
+    holds(&mut e, vec![Some(0), Some(-600_000)]);
+    assert!(!e.tx_allowed(), "MAIN would go out on 143.790");
+    let told = e.snapshot().radio.tx_other_dial.expect("a reason");
+    assert_eq!(told.receiver, "main");
+    assert!((told.mhz.unwrap() - 143.790).abs() < 1e-6, "{:?}", told.mhz);
+    on_sub(&mut e, Some(145.390), false);
+    assert!(e.tx_allowed(), "control: 144.790 is inside");
+    on_sub(&mut e, Some(144.390), false);
+    e.observe_radio_holds(None);
+    assert!(e.tx_allowed(), "control: the radio took the simplex");
+}

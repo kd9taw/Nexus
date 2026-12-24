@@ -36111,12 +36111,26 @@ contact yourself."
         dials
     }
 
-    /// Does `judge` pass `dial`, with the XIT and the repeater shift Nexus commanded and without?
-    /// (They were commanded on the receiver selected; whether they move the other is the radio's.)
+    /// Where a transmitter on the other dial `mhz` may go out: with the XIT and the repeater shift
+    /// Nexus commanded and without, for they were commanded on the receiver selected, and whether
+    /// they move the other is the radio's. And ⛔ by every shift the radio still HOLDS in place of
+    /// the one shown ([`Self::observe_radio_holds`]).
+    fn other_dial_emissions(&self, mhz: f64) -> Vec<f64> {
+        let xit = self.xit_offset_mhz();
+        let held = self.radio_holds_instead().into_iter();
+        [mhz, mhz + xit + self.rptr_shift_mhz()]
+            .into_iter()
+            .chain(
+                held.flat_map(|r| r.shifts_hz.iter().flatten())
+                    .map(|&shift| mhz + xit + shift as f64 / 1e6),
+            )
+            .collect()
+    }
+
+    /// Does `judge` pass `dial`, wherever a transmitter on it may go out?
     fn other_dial_passes(&self, dial: OtherDial, judge: &impl Fn(f64) -> bool) -> bool {
-        let shift = self.xit_offset_mhz() + self.rptr_shift_mhz();
         match dial.mhz {
-            Some(mhz) => judge(mhz) && (shift == 0.0 || judge(mhz + shift)),
+            Some(mhz) => self.other_dial_emissions(mhz).into_iter().all(judge),
             None => matches!(
                 self.settings.license_class,
                 crate::settings::LicenseClass::Open
@@ -36125,7 +36139,8 @@ contact yourself."
     }
 
     /// The other dial that is the whole reason the licence refuses the next over: everything
-    /// judged before it passes ([`Self::other_dials`]).
+    /// judged before it passes ([`Self::other_dials`]). Its frequency is the one refused, a shift
+    /// included.
     ///
     /// DISPLAY ONLY: it picks the words for a refusal [`Self::tx_allowed`] has already made.
     fn other_dial_refused(&self) -> Option<OtherDial> {
@@ -36140,6 +36155,14 @@ contact yourself."
         self.other_dials()
             .into_iter()
             .find(|&dial| !self.other_dial_passes(dial, &judge))
+            .map(|dial| OtherDial {
+                mhz: dial.mhz.and_then(|mhz| {
+                    self.other_dial_emissions(mhz)
+                        .into_iter()
+                        .find(|&f| !judge(f))
+                }),
+                ..dial
+            })
     }
 
     /// [`Self::licence_frequencies`] for the dial or split frequency Nexus knows it transmits on.

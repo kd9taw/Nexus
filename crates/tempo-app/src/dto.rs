@@ -2800,7 +2800,8 @@ pub struct RadioStatus {
 pub struct TxOtherDial {
     /// Whose dial it is: `"main"` or `"sub"`.
     pub receiver: String,
-    /// Its frequency, MHz; `None` = the radio has not said.
+    /// The frequency refused, MHz: the dial, or where a shift puts it. `None` = the radio has not
+    /// said what the dial is.
     pub mhz: Option<f64>,
 }
 

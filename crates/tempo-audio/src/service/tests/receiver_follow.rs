@@ -63,6 +63,9 @@ struct Stub {
     moved: u32,
     /// What Main reads as while Hamlib has a stale dial under its name.
     stale_main: Option<u64>,
+    /// The FM repeater shift the radio holds, as `R` last set it, and whether it refuses another.
+    shift: String,
+    refuses_shift: bool,
     log: Vec<String>,
 }
 
@@ -118,6 +121,11 @@ impl Stub {
                     self.on_sub = false;
                     self.aimed_at_sub = false;
                 }
+                "RPRT 0\n".into()
+            }
+            ["R", _] if self.refuses_shift => "RPRT -1\n".into(),
+            ["R", shift] => {
+                self.shift = shift.to_string();
                 "RPRT 0\n".into()
             }
             ["t"] => format!("{}\n", u8::from(self.keyed)),
@@ -199,6 +207,8 @@ impl Scene {
             echoes: false,
             moved: 0,
             stale_main: None,
+            shift: "None".into(),
+            refuses_shift: false,
             log: Vec::new(),
         }));
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -2345,6 +2355,54 @@ fn a_main_answered_with_subs_dial_just_after_the_change_does_not_open_the_gate()
     assert!(!allowed(&s), "scene: too near to be taken at once");
     s.run_ms(2_300);
     assert!(allowed(&s), "{:?}", s.lines());
+}
+
+/// ⛔ …NOR WHERE THE SHIFT THE RADIO STILL HOLDS PUTS MAIN. It kept minus 600 kHz and refused the
+/// simplex Nexus shows: MAIN on 144.390 goes out on 143.790, outside the band, while SUB on 146.520
+/// is legal either way. CONTROL: with the simplex taken, the same press keys.
+#[test]
+fn on_sub_the_gate_stays_shut_where_the_shift_the_radio_holds_puts_main_outside() {
+    for refuses in [true, false] {
+        for on_sub_first in [false, true] {
+            let what = format!("refuses {refuses}, SUB pressed first {on_sub_first}");
+            let mut s = Scene::two_receivers();
+            let tune = |s: &mut Scene, mhz, shift| {
+                let mut e = s.engine.lock().unwrap();
+                e.repeater_tune(mhz, shift, 600_000, 0.0).unwrap();
+                drop(e);
+                s.run_ms(3_000);
+            };
+            tune(&mut s, 146.940, "minus");
+            {
+                let mut radio = s.stub.lock().unwrap();
+                assert_eq!(radio.shift, "-", "scene: {what}");
+                radio.refuses_shift = refuses;
+                radio.hz[1] = 146_550_000;
+            }
+            if on_sub_first {
+                s.stub.lock().unwrap().hz[0] = 144_390_000;
+                s.press_at_the_radio(true);
+                s.run_ms(5_000);
+                tune(&mut s, 146.520, "simplex");
+            } else {
+                tune(&mut s, 144.390, "simplex");
+                assert_eq!(allowed(&s), !refuses, "scene, on MAIN: {what}");
+                s.stub.lock().unwrap().hz[1] = 146_520_000;
+                s.press_at_the_radio(true);
+            }
+            s.run_ms(6_000);
+            assert_eq!(s.radio().0, [144_390_000, 146_520_000], "scene: {what}");
+            assert_eq!(s.dial(), 146_520_000, "scene, SUB is shown: {what}");
+            let holds = s.stub.lock().unwrap().shift.clone();
+            assert_eq!(holds, if refuses { "-" } else { "None" }, "scene: {what}");
+            assert_eq!(allowed(&s), !refuses, "{what}");
+            s.clear();
+            s.engine.lock().unwrap().set_ptt(true);
+            s.run_ms(2_000);
+            let keyed = s.lines().iter().any(|l| l == "T 1");
+            assert_eq!(keyed, !refuses, "{what}: {:?}", s.lines());
+        }
+    }
 }
 
 /// CONTROL: MAIN turned inside at the radio, the gate opens and a press keys.
