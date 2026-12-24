@@ -30,23 +30,49 @@ fn now_unix() -> u64 {
         .unwrap_or(0)
 }
 
+/// Start hosting the club whose journal is at `path` ([`Engine::fd_host_start`]), once the last
+/// club this Nexus hosted has written its last lines there: the file is about to be read again, and
+/// a line still on its way would be missing from the club. Waited for before the Engine lock is
+/// taken. Refused while the disk does not take them; the caller tries again.
+pub fn start_hosting(engine: &Mutex<Engine>, path: std::path::PathBuf) -> std::io::Result<()> {
+    crate::club_journal::settle(Some(&path), std::time::Duration::from_secs(8)).map_err(|why| {
+        std::io::Error::other(format!(
+            "the club's last contacts are not saved to the disk yet ({why})"
+        ))
+    })?;
+    engine_lock(engine).fd_host_start(path)
+}
+
 /// The host role: `fdsync::serve_until`'s backend over the shared engine.
 pub struct EngineClubBackend(pub Arc<Mutex<Engine>>);
 
 impl EngineClubBackend {
-    /// Run `f` on the engine, then — with the lock released — fsync the club journal it may
-    /// have appended to, so what a laptop is answered (an ack, a welcome) is on the host's
-    /// disk first ([`crate::fdevent::ClubJournal::sync`]).
-    fn journaled<T>(&self, f: impl FnOnce(&mut Engine) -> T) -> T {
+    /// Run `f` on the engine, then — with the lock released — wait until the club journal has what
+    /// it added on the host's disk ([`crate::club_journal::ClubJournal::sync`]), so what a laptop is
+    /// answered (an ack, a welcome) is there first. The second answer is the sentence for the
+    /// laptop when it is not: what `f` did stands, and the laptop is told nothing of it is saved.
+    fn journaled<T>(&self, f: impl FnOnce(&mut Engine) -> T) -> (T, Result<(), String>) {
         let (out, journal) = {
             let mut e = engine_lock(&self.0);
             let out = f(&mut e);
             (out, e.fd_club_journal())
         };
-        if let Some(j) = journal {
-            j.sync();
-        }
-        out
+        let saved = journal.map_or(Ok(()), |j| j.sync());
+        let saved = saved.map_err(|why| {
+            format!(
+                "the club's host could not save this laptop's contacts to its disk just now \
+                 ({why}), so it has not taken them. They stay in this laptop's own log, and Nexus \
+                 sends them again by itself"
+            )
+        });
+        (out, saved)
+    }
+
+    /// [`Self::journaled`], answered only when it is saved.
+    fn answered<T>(&self, f: impl FnOnce(&mut Engine) -> Result<T, String>) -> Result<T, String> {
+        let (out, saved) = self.journaled(f);
+        let out = out?;
+        saved.map(|()| out)
     }
 }
 
@@ -69,11 +95,20 @@ impl ClubBackend for EngineClubBackend {
         } else {
             String::new()
         };
-        self.journaled(|e| e.fd_club_join(v, pos, name, call, contest, role, &key_hash))
+        // The welcome carries an ack, so it waits for the disk too. Turned away for that, the laptop
+        // is not on: its next try must not meet a link of its own.
+        let (joined, saved) =
+            self.journaled(|e| e.fd_club_join(v, pos, name, call, contest, role, &key_hash));
+        let joined = joined?;
+        if let Err(why) = saved {
+            self.disconnect(pos, joined.link);
+            return Err(why);
+        }
+        Ok(joined)
     }
 
     fn merge(&self, hold: u64, row: &WireQso) -> Result<u64, String> {
-        self.journaled(|e| e.fd_club_merge(hold, row))
+        self.answered(|e| e.fd_club_merge(hold, row))
     }
 
     fn held(&self, pos: &str, hold: u64) -> Result<(), String> {
@@ -100,11 +135,11 @@ impl ClubBackend for EngineClubBackend {
     }
 
     fn retract(&self, hold: u64, pos: &str, seq: u64) -> Result<(), String> {
-        self.journaled(|e| e.fd_club_retract(hold, pos, seq))
+        self.answered(|e| e.fd_club_retract(hold, pos, seq))
     }
 
     fn restore(&self, hold: u64, pos: &str, seq: u64) -> Result<(), String> {
-        self.journaled(|e| e.fd_club_restore(hold, pos, seq))
+        self.answered(|e| e.fd_club_restore(hold, pos, seq))
     }
 
     fn retracted(&self, pos: &str) -> Vec<u64> {

@@ -212,9 +212,7 @@ impl Host {
     fn start_on(journal: &std::path::Path, listener: std::net::TcpListener, port: u16) -> Host {
         let addr = format!("127.0.0.1:{port}");
         let eng = ilqp_engine("aaaa0001", "HQ", &addr);
-        engine_lock(&eng)
-            .fd_host_start(journal.to_path_buf())
-            .expect("the club starts");
+        tempo_app::fdbridge::start_hosting(&eng, journal.to_path_buf()).expect("the club starts");
         let sds = vec![start_host(&eng, listener), start_pump(&eng, &addr)];
         Host {
             eng,
@@ -483,6 +481,7 @@ fn a_take_back_that_reaches_the_host_before_its_contact_keeps_it_out() {
 
 /// The host journal's take-back lines for `pos`, as `(kind, seq)`.
 fn journal_marks(path: &std::path::Path, pos: &str) -> Vec<(String, u64)> {
+    tempo_app::club_journal::settle(Some(path), Duration::from_secs(20)).unwrap();
     std::fs::read_to_string(path)
         .unwrap_or_default()
         .lines()

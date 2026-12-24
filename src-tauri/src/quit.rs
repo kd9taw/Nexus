@@ -879,7 +879,7 @@ mod tests {
     ///   too;
     /// - the Windows update flushes before the installer ends the process without a quit;
     /// - each of the two waits for the recordings as well, the quit once the radio loop has ended
-    ///   its own;
+    ///   its own, and for the club's last contacts and the CI-V log's last lines;
     /// - `choose_radio` flushes before it spawns the instance that seeds its profile from the file.
     #[test]
     fn every_exit_puts_the_last_settings_change_on_the_disk() {
@@ -903,6 +903,11 @@ mod tests {
                 && at(cleanup, "persist_journals(") < at(cleanup, "settle_recordings();")
                 && update.contains("settle_recordings();"),
             "a recording ends whole when Nexus closes, after the logbook"
+        );
+        assert!(
+            at(cleanup, "persist_journals(") < at(cleanup, "settle_last_lines();")
+                && update.contains("settle_last_lines();"),
+            "the club's last contacts and the CI-V log's last lines are written when Nexus closes"
         );
         let choose = body_of(lib, "fn choose_radio(");
         assert!(
