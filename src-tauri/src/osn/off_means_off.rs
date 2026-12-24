@@ -349,6 +349,26 @@ fn what_waited_stays_until_the_network_is_on_again() {
     );
 }
 
+/// The app's own start: the threads run before anything has read the settings. They read them, and
+/// everything that waited goes, once each, in whatever order their first turns fall.
+#[test]
+fn threads_that_start_with_nothing_read_send_what_waited() {
+    let server = stand_in(|_| Answer::AtOnce);
+    let s = station_at_rest("start");
+    *lock(&s.osn) = Osn::new("9.9.9");
+    assert!(!lock(&s.osn).switches().any(), "CONTROL: nothing read");
+    s.start(&server.url);
+    for route in ["/v0/outcome", "/v0/station", "/v0/heard"] {
+        server.wait_for(route);
+    }
+    s.hear();
+    server.wait_for("/v0/score");
+    assert_eq!(
+        server.routes(),
+        ["/v0/heard", "/v0/outcome", "/v0/score", "/v0/station"]
+    );
+}
+
 /// ⛔ Each request reads the settings itself: the threads that ask have nobody here to read them for
 /// them, the network was on when it was last read, and every route is due. Turned off, or the engine
 /// busy, nothing starts. CONTROL: left on, all four go.
@@ -479,6 +499,9 @@ pub(crate) fn in_a_child(name: &str) -> bool {
 
 /// ⛔ Nexus closing: its threads run on until the process ends, which can be a minute later, and
 /// nothing more starts, though what is next in the upload thread's turn is due.
+/// A request decided just before may still leave just after, and that is not this test's matter: here
+/// none can be, as both threads that ask sit in a held request until after `closing()`. So one
+/// request more is always one decided too late.
 #[test]
 fn nothing_starts_once_nexus_is_closing() {
     if in_a_child("osn::off_means_off::nothing_starts_once_nexus_is_closing") {
