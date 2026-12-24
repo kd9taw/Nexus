@@ -271,6 +271,41 @@ describe('an Undo belongs to one radio', () => {
     expect(undo()).toBeNull()
   })
 
+  it('pressed, and another radio picked before the station answers: done on its own radio first', async () => {
+    await twoPowers()
+    await rated('50')
+    const read = hold('getSettings')
+    fireEvent.click(undo()!)
+    await editIc()
+    await read()
+    await rest()
+    expect([radioOf(0).ratedWatts, radioOf(1).ratedWatts]).toEqual([100, 5])
+    expect(undo()).toBeNull()
+  })
+
+  it('the station on another radio already, this page not told yet: nothing written, and said', async () => {
+    await twoPowers()
+    await rated('50')
+    switchTo(1)
+    const before = saves().length
+    fireEvent.click(undo()!)
+    await rest()
+    expect(saves()).toHaveLength(before)
+    expect([radioOf(0).ratedWatts, radioOf(1).ratedWatts]).toEqual([50, 5])
+    expect(toasts()).toMatch(/Not undone: Rated power.*no longer on this page/)
+  })
+
+  it('another radio picked while the save is still running: its page is offered no Undo of the first', async () => {
+    await twoPowers()
+    const save = hold('setSettings')
+    await rated('50')
+    await editIc()
+    await save()
+    await rest()
+    expect([radioOf(0).ratedWatts, radioOf(1).ratedWatts]).toEqual([50, 5])
+    expect(undo()).toBeNull()
+  })
+
   it('of a radio picked and not in use goes to that radio, and the one in use hears nothing', async () => {
     await twoPowers()
     await editIc()

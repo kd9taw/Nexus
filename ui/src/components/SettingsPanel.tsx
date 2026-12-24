@@ -3381,6 +3381,8 @@ export function SettingsPanel({
           (undo.profile === undefined || undo.profile === live.activeStationProfile)
         if (here && stands) {
           markDirty()
+          // At once: what waits for this to end (another radio picked) saves it first.
+          if (formRef.current) formRef.current = { ...formRef.current, ...undo.back }
           setForm((prev) => (prev ? { ...prev, ...undo.back } : prev))
           return
         }
