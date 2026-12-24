@@ -96,6 +96,9 @@ fn script(dir: &std::path::Path, name: &str, body: &str) {
     assert!(ok, "write the stand-in {name}");
 }
 
+/// What a test sets on one radio.
+type Set = fn(&mut RadioProfile);
+
 const B_PORT: &str = "/dev/nexus-test-none-b";
 
 /// Radio 0 in use, set up by `a`; radio 1 watched, set up by `b`. Every line at its default first.
@@ -147,7 +150,6 @@ fn high(line: &mut String) {
 #[test]
 fn a_watched_radio_is_never_opened_with_a_keying_line_raised() {
     let h = Hamlib::new(Backend::Free);
-    type Set = fn(&mut RadioProfile);
     let by_rts: Set = |b| b.ptt_method = "rts".into();
     let by_dtr: Set = |b| b.ptt_method = "dtr".into();
     let by_box: Set = |b| b.cat_rts_keys_ptt = true;
@@ -370,11 +372,11 @@ fn default_lines_start_both_radios_exactly_as_before() {
 /// radio's own port changed, even where the two radios' lines differ.
 #[test]
 fn a_switch_reopens_neither_radio_for_the_other_ones_lines() {
-    let plain: fn(&mut RadioProfile) = |_| {};
-    let powered: fn(&mut RadioProfile) = |r| high(&mut r.cat_rts_state);
-    let boxed: fn(&mut RadioProfile) = |r| r.cat_rts_keys_ptt = true;
-    let by_rts: fn(&mut RadioProfile) = |r| r.ptt_method = "rts".into();
-    let own_port: fn(&mut RadioProfile) = |r| {
+    let plain: Set = |_| {};
+    let powered: Set = |r| high(&mut r.cat_rts_state);
+    let boxed: Set = |r| r.cat_rts_keys_ptt = true;
+    let by_rts: Set = |r| r.ptt_method = "rts".into();
+    let own_port: Set = |r| {
         r.ptt_method = "rts".into();
         r.ptt_serial_port = "/dev/nexus-test-none-key".into();
     };
@@ -415,7 +417,7 @@ fn a_changed_line_setting_reopens_the_watch_it_belongs_to_and_no_other() {
         )
     };
     let before = watched(&base(), 1);
-    let changes: [(&str, fn(&mut RadioProfile)); 5] = [
+    let changes: [(&str, Set); 5] = [
         ("RTS", |r| high(&mut r.cat_rts_state)),
         ("DTR", |r| high(&mut r.cat_dtr_state)),
         ("handshake", |r| r.cat_serial_handshake = "none".into()),
