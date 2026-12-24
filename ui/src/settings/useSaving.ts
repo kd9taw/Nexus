@@ -168,8 +168,10 @@ export function useSaving({ form, formRef, baseline, edited, save }: Args) {
     const el = lastControl.current
     if (el && edited.current) {
       const name = nameOf(el)
+      // A setting put back from the list: the list says the words, and the raw value is none.
+      const plain = el.closest('[data-saves="plain"]') !== null
       const say = (v: unknown): string | null =>
-        el instanceof HTMLSelectElement
+        plain ? null : el instanceof HTMLSelectElement
           ? [...el.options].find((o) => o.value === String(v ?? ''))?.text.trim() ?? null
           : typeof v === 'string' || typeof v === 'number' ? String(v) : null
       for (const k of Object.keys(now)) {

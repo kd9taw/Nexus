@@ -180,6 +180,8 @@ import { MiniSpectrum } from './MiniSpectrum'
 import { SettingsGroup, SettingsOpenTarget } from './SettingsGroup'
 import { SettingsSearch } from './SettingsSearch'
 import { PageWasUnder } from './SettingsWasUnder'
+import { ChangedPage, ChangedRow, SettingsChangedMarks } from './SettingsChanged'
+import { tabOf } from '../settings/whatChanged'
 import { SettingsSectionList } from './SettingsSectionList'
 import { SettingsStatusPane, StatusSlot } from './SettingsStatus'
 import { useViewportClass, viewportAtLeast } from '../useViewport'
@@ -1460,7 +1462,13 @@ export function SettingsPanel({
   // id and get the same result, and a repeat of the same target still lands; an unresolvable
   // target leaves the default landing rather than doing nothing.
   const resolvedTarget = useMemo(() => (target ? resolveTarget(target) : null), [target, targetSeq])
-  const [tab, setTab] = useState<SettingsTab>(resolvedTarget?.tab ?? 'home')
+  const [tab, pickTab] = useState<SettingsTab>(resolvedTarget?.tab ?? 'home')
+  // "What I changed" stands in the place of the page: going to any page leaves it.
+  const [changedOpen, setChangedOpen] = useState(false)
+  const setTab = useCallback((to: SettingsTab) => {
+    setChangedOpen(false)
+    pickTab(to)
+  }, [])
   // Super Check Partial and call history: what is held, read when the Contesting tab opens. The
   // station decides when the site is asked; this only reports, and "Update now" asks it to try.
   const [scpStatus, setScpStatus] = useState<ScpStatus | null>(null)
@@ -1603,6 +1611,7 @@ export function SettingsPanel({
   }
   // The cards' one scroller, which the section list reads and follows, and the tall-card measure below.
   const scrollRef = useRef<HTMLDivElement>(null)
+  const frameRef = useRef<HTMLDivElement>(null)
   // The open tab is always in sight in its list (the list scrolls past its height at the smallest
   // sizes): a tab opened by a deep link, a search or the keys is brought into view.
   useEffect(() => {
@@ -1617,7 +1626,7 @@ export function SettingsPanel({
   }, [tab])
   // The status column: from lg, on the tabs with live read-outs (StatusSlot, SettingsStatus.tsx).
   const vc = useViewportClass()
-  const statusOn = viewportAtLeast(vc, 'lg') && (tab === 'radio' || tab === 'uploads')
+  const statusOn = viewportAtLeast(vc, 'lg') && !changedOpen && (tab === 'radio' || tab === 'uploads')
   // Where the open page's sections are drawn (SettingsSection.tsx), and whether a component holding
   // these sections has any on the open page.
   const [slots, setSlots] = useState<HTMLElement | null>(null)
@@ -3659,12 +3668,16 @@ export function SettingsPanel({
         {...saving.formEvents}
       >
         <SettingsStatusPane.Provider value={statusOn ? statusEl : null}>
-        <div className="settings-frame" data-status={statusOn ? '' : undefined}>
+        <SettingsChangedMarks saved={savedRef.current} page={frameRef}>
+        <div ref={frameRef} className="settings-frame" data-status={statusOn ? '' : undefined}>
         {/* THE LIST OF PAGES. Contests is always in it (0.17.0 decision): capability, not config, gates pages. */}
-        <SettingsPageList pages={SETTINGS_TABS} page={tab} onPick={setTab} waiting={waitingByPage(savingView.waiting)} />
+        <div className="settings-rail">
+          <SettingsPageList pages={SETTINGS_TABS} page={changedOpen ? null : tab} onPick={setTab} waiting={waitingByPage(savingView.waiting)} />
+          <ChangedRow open={changedOpen} onOpen={() => setChangedOpen(true)} />
+        </div>
         <SettingsSectionList
           scroller={scrollRef}
-          tab={tab}
+          tab={changedOpen ? 'changed' : tab}
           onPick={(id) => {
             // A second click on the same place scrolls again; a new one lands as a deep link does
             // (the effect below), opening a disclosure on the way.
@@ -3674,6 +3687,23 @@ export function SettingsPanel({
           }}
         />
         <div className="settings-scroll" ref={scrollRef}>
+          {changedOpen && (
+            <ChangedPage
+              form={form}
+              pages={SETTINGS_TABS}
+              locked={locked}
+              onPutBack={(values) => {
+                markDirty()
+                setForm((prev) => (prev ? { ...prev, ...values } : prev))
+              }}
+              onGo={(at) => {
+                setTab(tabOf(at))
+                setOpenTarget(at)
+                setLanding({ at })
+              }}
+            />
+          )}
+          {!changedOpen && <>
           <PageWasUnder page={tab} />
           {/* For the two "new" experience answers, a tab opens on the sections a first-hour
               operator needs; the rest show their heading only, until Show all (or a search or
@@ -7753,11 +7783,13 @@ export function SettingsPanel({
 
           </SettingsPageContext.Provider>
           </div>
+          </>}
         </div>
         {/* THE STATUS COLUMN, from lg on a tab with live read-outs (Radio, Services): what StatusSlot
             draws there. Scrolls on its own; nothing in it is covered. */}
         {statusOn && <aside className="settings-status" aria-label={t('settings.status.aria')} ref={setStatusEl} />}
         </div>
+        </SettingsChangedMarks>
         </SettingsStatusPane.Provider>
 
         <div className="settings-actions">

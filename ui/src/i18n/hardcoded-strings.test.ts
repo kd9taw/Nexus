@@ -216,6 +216,9 @@ const MIGRATED = [
   // Where the old Settings' pages and sections went, for the search and the "Was under" lines: born catalogued.
   'settings/oldPlaces.ts',
   'components/SettingsWasUnder.tsx',
+  // What the operator changed: the marks, the page and its words, born catalogued.
+  'components/SettingsChanged.tsx',
+  'settings/whatChanged.ts',
   'components/OnboardingBanner.tsx',
   'components/prop/ModelBasis.tsx',
   'components/RevealNudge.tsx',

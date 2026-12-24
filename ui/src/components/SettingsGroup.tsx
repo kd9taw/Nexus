@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { ChevronRight } from 'lucide-react'
+import { ChangedCount } from './SettingsChanged'
 import { SettingsSectionId } from './SettingsWasUnder'
 
 /**
@@ -49,6 +50,7 @@ export function SettingsGroup({ title, children, id, defaultOpen = true }: Props
       >
         <ChevronRight size={13} className="settings-group-chevron" aria-hidden="true" />
         {title}
+        <ChangedCount at={id} />
       </button>
       {open && (
         <SettingsSectionId.Provider value={id ?? outer}>

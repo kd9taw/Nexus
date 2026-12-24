@@ -25,13 +25,14 @@ const GROUPS: { id: SettingsTabGroup; label: () => string }[] = [
   { id: 'logging', label: () => t('settings.tabs.group.logging') },
   { id: 'program', label: () => t('settings.tabs.group.program') },
 ]
-const groupOfPage = (id: SettingsTabId): SettingsTabGroup => tabById(id)!.group
+const groupOfPage = (id: SettingsTabId | null): SettingsTabGroup => tabById(id ?? 'home')!.group
 /** Room the groups' edges take, in rows: three hairlines with their gaps. */
 const EDGES = 1
 
 interface Props {
   pages: readonly PageRow[]
-  page: SettingsTabId
+  /** Null while none of them is open (What I changed). */
+  page: SettingsTabId | null
   onPick: (id: SettingsTabId) => void
   /** How many settings wait on each page for Apply or their own Save. */
   waiting: Partial<Record<SettingsTabId, number>>
@@ -60,7 +61,7 @@ export function SettingsPageList({ pages, page, onPick, waiting }: Props) {
     const el = list.current
     if (!el) return
     const look = () => {
-      const row = el.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.offsetHeight ?? 0
+      const row = el.querySelector<HTMLElement>('[role="tab"]')?.offsetHeight ?? 0
       if (el.clientHeight > 0 && row > 0) setTight(unfolded * row > el.clientHeight)
     }
     look()
@@ -135,7 +136,7 @@ export function SettingsPageList({ pages, page, onPick, waiting }: Props) {
                     type="button"
                     role="tab"
                     aria-selected={page === p.id}
-                    tabIndex={page === p.id ? 0 : -1}
+                    tabIndex={(page ?? pages[0].id) === p.id ? 0 : -1}
                     className={`settings-tab${page === p.id ? ' active' : ''}`}
                     aria-label={name}
                     title={[name, part?.claim, waitsHere > 0 && t('settings.tabs.waiting', { count: waitsHere })].filter(Boolean).join(' · ')}

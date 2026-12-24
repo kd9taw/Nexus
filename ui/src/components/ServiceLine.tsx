@@ -15,6 +15,7 @@ import { ChevronRight } from 'lucide-react'
 import { t } from '../i18n'
 import { connState, dotClass, stateLabel, whenText } from '../settings/connHealth'
 import type { CredStatus } from '../types'
+import { ChangedCount } from './SettingsChanged'
 import { SettingsOpenTarget } from './SettingsGroup'
 import { SettingsHelpAlways, SettingsReveal } from './SettingsHelp'
 
@@ -97,6 +98,7 @@ export function ServiceLine({ name, target, state, children }: Props) {
       >
         <span className={`conn-dot ${state.dot}`} aria-hidden="true" />
         <span className={`service-line-state ${state.dot}`}>{state.words}</span>
+        <ChangedCount at={target} />
         <ChevronRight size={13} className="service-line-chevron" aria-hidden="true" />
       </button>
       <div

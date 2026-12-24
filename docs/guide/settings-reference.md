@@ -47,6 +47,15 @@ line of its own it shows once you open that line. The
 search box also looks inside the help: a result marked "In the help" opens that
 help and takes you to it.
 
+**What did I change?** A violet dot by a setting's name means it is not as Nexus starts
+out. The last line of the list, **What I changed**, counts them and opens a page with all
+of them: the default, yours, and **Put back**, one at a time. The line then says what it
+was, and **Undo** in the bar brings it back. What limits or starts a transmission, and
+what is sent to the internet, has **Go to it** in place of Put back. Your callsign,
+logins, the radio's own connection and sound devices, your contest entry and the lists
+and texts you wrote are yours by nature: they are not counted. The theme and the other
+looks are kept on each computer and are not in the list.
+
 **Looking for something under its old name?** Type the name of a page or section from
 before Settings was sorted anew ("Services", "Integrations & Feeds", "Audio"), in any of
 Nexus's languages. The first line of the answer says which pages hold it now; press one,

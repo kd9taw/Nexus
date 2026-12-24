@@ -5708,6 +5708,7 @@ body.resizing-row {
      (data-contrast='high') for free instead of stranding one hex outdoors. Declared in the light
      block too, like the three above it, so the pairing is visible at both sites. */
   --state-pending: var(--text-dim);
+  --setting-changed: #b794f6; /* a setting the operator changed: violet, no state's colour */
   --shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
 
   /* APRS symbol categories. Colour says WHAT a station is, never how urgent it is — the map is
@@ -5829,6 +5830,7 @@ body.resizing-row {
   --state-warn: var(--alert-warning);
   --state-bad: var(--alert-critical);
   --state-pending: var(--text-dim);
+  --setting-changed: #7c3aed;
   --shadow: 0 4px 14px rgba(30, 50, 80, 0.12);
   /* The light --need-* inks do NOT live here — see the palette further down. */
 }
@@ -16934,6 +16936,84 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   overflow-y: auto;
   padding: 6px 0;
   border-right: 1px solid var(--border-soft);
+}
+.settings-rail {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-right: 1px solid var(--border-soft);
+}
+.settings-rail > .settings-tabs {
+  flex: 1 1 0;
+  border-right: none;
+}
+/* What the operator changed (SettingsChanged.tsx): one violet dot, at a setting's name, in the list and on the page. */
+.settings-changed-dot,
+.settings-panel [data-changed]::before {
+  content: '';
+  flex: none;
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 5px;
+  border-radius: 50%;
+  background: var(--setting-changed);
+  vertical-align: middle;
+}
+.settings-changed-dot {
+  margin-right: 0;
+}
+.settings-changed-n {
+  color: var(--setting-changed);
+  font-size: calc(12px * var(--text-scale));
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: normal;
+  white-space: nowrap;
+}
+.settings-group-toggle > .settings-changed-n {
+  margin-left: var(--space-2);
+}
+.settings-changed-row {
+  border-top: 1px solid var(--border-soft);
+}
+.settings-changed {
+  max-width: 900px;
+}
+.settings-changed h3 {
+  margin: 0 0 var(--space-1);
+  font-size: calc(15px * var(--text-scale));
+}
+.settings-changed h4 {
+  margin: var(--space-3) 0 var(--space-1);
+  font-size: calc(13px * var(--text-scale));
+}
+.settings-changed ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.settings-panel .settings-changed-line {
+  display: flex;
+  flex-flow: row wrap;
+  align-items: baseline;
+  gap: 2px var(--space-3);
+  padding: 5px 0;
+  border-top: 1px solid var(--border-soft);
+}
+.settings-changed-line > .settings-label {
+  flex: 1 1 220px;
+}
+.settings-changed-values {
+  flex: 1 1 240px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--text-dim);
+  font-size: calc(12px * var(--text-scale));
+}
+.settings-changed-line > .settings-linkbtn {
+  flex: none;
+  min-height: 24px;
 }
 .settings-tabgroup {
   display: flex;
