@@ -11,6 +11,8 @@ use super::*;
 use crate::rig::remote_tests::{retuning_peer, Peer};
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 
+type During = Box<dyn FnOnce() + Send>;
+
 struct Scene {
     engine: Arc<Mutex<Engine>>,
     state: RadioLoop,
@@ -21,6 +23,8 @@ struct Scene {
     lines: Arc<Mutex<Vec<String>>>,
     /// The radio refuses the next key, and a TX Off is counted as it does.
     refuse_next: Arc<AtomicBool>,
+    /// Done while the next key is on its way to the radio, which then refuses it.
+    during_next: Arc<Mutex<Option<During>>>,
     t: f64,
 }
 
@@ -38,9 +42,18 @@ impl Scene {
         let lines = Arc::new(Mutex::new(Vec::new()));
         let refuse_next = Arc::new(AtomicBool::new(false));
         let (heard, refuse) = (lines.clone(), refuse_next.clone());
+        let during_next = Arc::new(Mutex::new(None::<During>));
+        let during = during_next.clone();
         let peer = retuning_peer(14_250_000, "USB", move |line, radio| {
             if line.starts_with("T ") {
                 heard.lock().unwrap().push(line.to_string());
+            }
+            if let Some(act) = (line == "T 1")
+                .then(|| during.lock().unwrap().take())
+                .flatten()
+            {
+                act();
+                return Some("RPRT -1\n".to_string());
             }
             match line {
                 "T 1" if refuse.swap(false, SeqCst) => {
@@ -62,6 +75,7 @@ impl Scene {
             _peer: peer,
             lines,
             refuse_next,
+            during_next,
             t: now_unix_ms() + 1_000.0,
         };
         s.ticks(20);
@@ -247,4 +261,58 @@ fn a_press_on_the_air_at_tx_off_never_comes_back_with_tx_on() {
             assert!(s.rig.keyed, "{what}: a new press");
         }
     }
+}
+
+/// ⭐ Tune, a Stop and Tune again before the loop looks: the newer Tune keys, whether it came after
+/// the overtaken one was given up or while its key was on the way. Never shown on with no carrier,
+/// and never switched off for the older one's sake.
+#[test]
+fn a_tune_pressed_again_right_after_a_stop_keys() {
+    let again = |e: &mut Engine| {
+        e.halt_tx();
+        e.set_tx_enabled_by_operator(true);
+        e.set_tune(true);
+    };
+    for during_the_key in [false, true] {
+        let what = format!("pressed during the first key {during_the_key}");
+        let mut s = Scene::new();
+        let handle = s.eng().stop_tx_handle();
+        s.eng().set_tune(true);
+        let overtaken = if during_the_key {
+            let engine = s.engine.clone();
+            let act: During = Box::new(move || again(&mut engine.lock().unwrap()));
+            *s.during_next.lock().unwrap() = Some(act);
+            1 // asked for, and refused
+        } else {
+            handle.press();
+            0 // never asked for
+        };
+        s.ticks(1);
+        assert_eq!(s.keys(), overtaken, "{what}: premise");
+        if !during_the_key {
+            again(&mut s.eng());
+        }
+        s.ticks(5);
+        assert!(s.eng().tuning(), "{what}: the newer Tune was switched off");
+        assert_eq!(s.keys(), overtaken + 1, "{what}: the newer Tune's key");
+        assert!(s.rig.keyed, "{what}: shown on with no carrier");
+        s.ticks(20);
+        assert_eq!(s.keys(), overtaken + 1, "{what}: one key");
+        s.eng().set_tune(false);
+        s.ticks(3);
+        assert!(!s.rig.keyed, "{what}: Tune off");
+    }
+}
+
+/// CONTROL: the Tune a stop overtook, with no newer one, goes off and nothing keys.
+#[test]
+fn a_tune_a_stop_overtook_goes_off() {
+    let mut s = Scene::new();
+    let handle = s.eng().stop_tx_handle();
+    s.eng().set_tune(true);
+    handle.press();
+    s.ticks(1);
+    s.eng().halt_tx();
+    s.ticks(20);
+    assert_eq!((s.keys(), s.eng().tuning()), (0, false));
 }

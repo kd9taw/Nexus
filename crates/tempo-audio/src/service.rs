@@ -5907,6 +5907,8 @@ struct RadioLoop {
     /// the radio's own words.
     unkey_line_named: Option<(u32, u32)>,
     tuning_keyed: bool,
+    /// Which Tune that is ([`Engine::tune_presses`]), its key gone out or not.
+    tune_press: u64,
     /// The tune keyed is the radio's own carrier (Nexus's Flex client, `transmit tune`), not PTT and
     /// Nexus's tone: its release is the client's own stop. Read only while `tuning_keyed`.
     tune_native: bool,
@@ -7277,6 +7279,7 @@ impl RadioLoop {
             unkey_left: Vec::new(),
             unkey_line_named: None,
             tuning_keyed: false,
+            tune_press: 0,
             tune_native: false,
             tune_keyer: None,
             tune_key_down_at: None,
@@ -22566,6 +22569,13 @@ impl RadioLoop {
         // "tune", with a safety auto-release. Normal slot TX is suppressed. ---
         eng.note_stops();
         let mut is_tuning = eng.tuning();
+        // ⭐ TUNE STOPPED AND PRESSED AGAIN SINCE THE LAST LOOK. The older one, on the air or
+        // overtaken by the stop on its way there, is let go now, by the release below as ever, and
+        // the newer one keys on the next pass. Taken for the older one it stood on with no carrier.
+        let tune_press = eng.tune_presses();
+        if self.tuning_keyed && self.tune_press != tune_press {
+            is_tuning = false;
+        }
         // Operator-configurable auto-release (WSJT-X "Tune after t s"), floored at 1 s and
         // CLAMPED to the MAX_TUNE_MS hard ceiling.
         let max_ms = ((eng.settings().tune_timeout_secs.max(1) as f64) * 1000.0).min(MAX_TUNE_MS);
@@ -22826,6 +22836,7 @@ impl RadioLoop {
                     0.0
                 };
                 self.tuning_keyed = true;
+                self.tune_press = tune_press;
                 self.tune_native = native;
                 // The keyer keys down once the amplifier TX delay has passed, as the tone waits
                 // out its queued silence (below, on this tick when there is none).
@@ -22851,8 +22862,9 @@ impl RadioLoop {
                     // ⛔ The rig did not key, so no carrier goes into it (`key_over`; the client's
                     // carrier was never started). The tune ends here, through the same call its
                     // auto-release makes, and the next tick's release below unkeys and puts the
-                    // DATA mode and the power back, as it does for every tune.
-                    engine_lock(engine).set_tune(false);
+                    // DATA mode and the power back, as it does for every tune. A Tune pressed
+                    // since is not this one, and is left on to key after that release.
+                    engine_lock(engine).end_tune(tune_press);
                     return Ok(());
                 }
             }
@@ -22883,7 +22895,7 @@ impl RadioLoop {
                     tempo_core::applog::warn("tx", &format!("tune ended: {why}"));
                     let mut e = engine_lock(engine);
                     e.set_cw_keyer_error(Some(why));
-                    e.set_tune(false);
+                    e.end_tune(tune_press);
                 }
                 self.rx.clear(); // don't decode our own carrier
                 return Ok(());

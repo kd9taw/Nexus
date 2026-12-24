@@ -5067,6 +5067,8 @@ pub struct Engine {
     /// [`Engine::poll_tx`] suppresses normal slot TX (the radio loop plays a
     /// continuous carrier instead).
     tuning: bool,
+    /// How many times Tune has gone on, whoever pressed it ([`Self::tune_presses`]).
+    tune_presses: u64,
     /// Whether the transmit watchdog has tripped (auto-halted TX).
     tx_watchdog: bool,
     /// The over on the air, or the last one sent: WSJT-X's `m_currentMessage`, the Tx Message
@@ -9130,6 +9132,7 @@ impl Engine {
             halt_for_context: false,
             skip_tx1: false,
             tuning: false,
+            tune_presses: 0,
             tx_watchdog: false,
             tx_message: String::new(),
             slot_key_refused: None,
@@ -30521,6 +30524,9 @@ Pick the one you operate from on the Contesting tab in Settings.",
         // Tune is the one keying path that bypasses poll_tx (the loop keys PTT directly), so
         // the privilege lockout must gate it here: never arm a tune carrier outside privileges.
         self.tuning = on && self.tune_allowed();
+        if self.tuning && !was_tuning {
+            self.tune_presses += 1;
+        }
         self.osn_heard_tune(was_tuning);
         if on {
             self.tune_over_refused_at = None; // a press that got past the over answers anew
@@ -30586,6 +30592,20 @@ Pick the one you operate from on the Contesting tab in Settings.",
         // its Tune does not clear its ring. Nexus already resets this table on a band change
         // and a radio handoff for the identical reason; a tune joins them.
         reset();
+    }
+
+    /// How many times Tune has gone on, as [`Self::ptt_presses`] counts PTT: a Tune stopped and
+    /// pressed again between two looks of the radio loop reads as on both times.
+    pub fn tune_presses(&self) -> u64 {
+        self.tune_presses
+    }
+
+    /// End the Tune that was the `press`th to go on ([`Self::tune_presses`]), and never a newer one
+    /// pressed since.
+    pub fn end_tune(&mut self, press: u64) {
+        if self.tune_presses == press {
+            self.set_tune(false);
+        }
     }
 
     /// Whether the operator is holding a steady tune carrier (read by the loop to key PTT).
