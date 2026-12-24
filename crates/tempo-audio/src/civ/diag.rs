@@ -524,9 +524,12 @@ mod tests {
         let there = (0..8).filter(|n| text.contains(&format!("long {n} ")));
         let there = there.count();
         assert!((3..8).contains(&there), "{there}");
-        let after = text.rsplit("long ").next().unwrap();
-        let gap = after.split_once(" lines are missing here").expect(after);
-        let lost: usize = gap.0.rsplit("; ").next().unwrap().parse().unwrap();
+        // Every place it says so, in all: the file can answer while lines still come in.
+        let lost: usize = text
+            .lines()
+            .filter_map(|l| l.split_once(" lines are missing here"))
+            .map(|gap| gap.0.rsplit("; ").next().unwrap().parse::<usize>().unwrap())
+            .sum();
         assert_eq!(lost, 8 - there);
     }
 
