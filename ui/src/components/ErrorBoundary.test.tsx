@@ -175,9 +175,10 @@ describe('the boundary is actually mounted', () => {
     expect(shell).not.toContain('<ErrorBoundary')
   })
 
-  it('main.tsx wraps BOTH React roots (the pop-out gets nothing from App\'s boundary)', () => {
+  it('main.tsx wraps EVERY React root (the pop-out and the log folder question get nothing from App\'s boundary)', () => {
     const main = src('../main.tsx')
-    const bodies = [boundaryBody(main, 0), boundaryBody(main, 1)].join('\n')
+    const bodies = [boundaryBody(main, 0), boundaryBody(main, 1), boundaryBody(main, 2)].join('\n')
+    expect(bodies).toContain('<LogFolderAsk')
     expect(bodies).toContain('<DetachedPanel')
     expect(bodies).toContain('<App />')
   })

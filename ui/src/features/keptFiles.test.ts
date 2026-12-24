@@ -16,6 +16,8 @@ describe('keptFileMessage', () => {
     ['assistance', 'shell.keptFile.assistance'],
     ['conversations', 'shell.keptFile.conversations'],
     ['settings', 'shell.keptFile.settings'],
+    ['contactsNotLogged', 'shell.keptFile.contactsNotLogged'],
+    ['contactsInLog', 'shell.keptFile.contactsInLog'],
   ] as const)(
     'says what a %s file held, and where it is now',
     (store, key) => {

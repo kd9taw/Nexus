@@ -173,7 +173,7 @@ export interface DecodeTag {
 }
 
 /** What the FT cockpit draws on its RF scope: the side of the dial, the RX and TX audio offsets, and
- *  the newest slot's decodes. */
+ *  the last period's decodes. */
 export interface FtOverlay {
   side: 1 | -1
   rxHz: number
@@ -181,15 +181,43 @@ export interface FtOverlay {
   decodes: DecodeTag[]
 }
 
+/** Whether two decodes of one period read one signal, as the engine tells it (`reads_again`): within the
+ *  few Hz two passes place it apart, and the same station or the same start in time (an FT8 symbol). */
+const SIGNAL_HZ = 4
+const SIGNAL_S = 0.16
+const sameSignal = (a: DecodeRow, b: DecodeRow) =>
+  Math.abs(a.freqHz - b.freqHz) <= SIGNAL_HZ && (a.from === b.from || Math.abs(a.dtSec - b.dtSec) <= SIGNAL_S)
+
+/** The decodes to label, one call on one signal: the passes over a period can read a signal more than
+ *  once. A reading without its error check gives way to a checked one. A call that already stands there
+ *  is not drawn again (one message to us among its several still marks it as calling us), so no two
+ *  labels share a call and a pitch, which are their key on the waterfall. */
+function oncePerSignal(rows: readonly DecodeRow[]): DecodeRow[] {
+  const kept: DecodeRow[] = []
+  for (const d of rows) {
+    if (d.unchecked && rows.some((o) => !o.unchecked && sameSignal(o, d))) continue
+    const stands = kept.findIndex((o) => o.from === d.from && sameSignal(o, d))
+    if (stands < 0) kept.push(d)
+    else if (d.directedToMe) kept[stands] = { ...kept[stands], directedToMe: true }
+  }
+  return kept
+}
+
 /** The FT cockpit's overlay from its snapshot: the FT8 and FT4 decodes that name a sender, never our
- *  own transmission. */
-export function ftOverlay(decodes: readonly DecodeRow[], rxHz: number, txHz: number, sideband: string): FtOverlay {
+ *  own transmission, one call on one signal. `earlier`: what the period's earlier decode passes found
+ *  (`earlierDecodes`). */
+export function ftOverlay(
+  decodes: readonly DecodeRow[],
+  rxHz: number,
+  txHz: number,
+  sideband: string,
+  earlier: readonly DecodeRow[] = [],
+): FtOverlay {
   return {
     side: dataSide(sideband),
     rxHz,
     txHz,
-    decodes: decodes
-      .filter((d) => (d.tier === 'FT8' || d.tier === 'FT4') && !d.mine && d.from)
+    decodes: oncePerSignal([...decodes, ...earlier].filter((d) => (d.tier === 'FT8' || d.tier === 'FT4') && !d.mine && d.from))
       .map((d) => ({ call: d.from!, hz: d.freqHz, snr: d.snr, me: d.directedToMe })),
   }
 }

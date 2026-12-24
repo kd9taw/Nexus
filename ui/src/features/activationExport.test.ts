@@ -39,6 +39,15 @@ describe('openPotaUpload', () => {
     expect(api.revealInDownloads).toHaveBeenCalledWith(FILE.filename)
   })
 
+  it('names the file it was saved as, when an earlier export has the plain name', async () => {
+    for (const path of ['/home/op/Downloads/KD9TAW@US-1234-20260909 (2).adi', 'C:\\Users\\op\\Downloads\\KD9TAW@US-1234-20260909 (2).adi']) {
+      vi.mocked(pushToast).mockClear()
+      await openPotaUpload({ ...FILE, path })
+      expect(api.revealInDownloads).toHaveBeenLastCalledWith('KD9TAW@US-1234-20260909 (2).adi')
+      expect(said()[0]).toContain('KD9TAW@US-1234-20260909 (2).adi')
+    }
+  })
+
   it('makes no request of its own: the browser is the only thing that reaches POTA', async () => {
     await openPotaUpload(FILE)
     expect(fetchSpy).not.toHaveBeenCalled()
