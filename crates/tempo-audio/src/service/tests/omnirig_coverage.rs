@@ -730,6 +730,7 @@ fn a_watched_radio_is_keyed_by_its_own_program_after_a_change_of_radio() {
     s.engine.lock().unwrap().set_active_radio(other);
     program.ptt(false).expect("the unkey");
     assert!(!on_air(&s), "the unkey went to it");
+    s.engine.lock().unwrap().note_stops(); // the change's own stop is not what keeps it off
     let _ = program.ptt(true);
     assert!(!on_air(&s), "no key between the change and the hand-over");
     let _ = program.ptt(false);

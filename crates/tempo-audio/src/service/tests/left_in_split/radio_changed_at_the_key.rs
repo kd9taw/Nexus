@@ -596,10 +596,14 @@ fn in_any_order_only_the_radio_in_use_is_keyed() {
 fn a_keyer_on_a_wire_of_its_own_waits_for_the_radio_in_use() {
     use crate::control_line::fake_ports;
     let _modem = super::super::remote_radio::selection::selection_test_lock();
+    // Pressed after the change, inside a read; and pressed for the radio left, which is changed
+    // while the dial and mode go out ahead of the word: that one goes nowhere.
+    let inside = |line| (line, true);
+    let rows = READS.map(inside).into_iter().chain([("M ", false)]);
     for kind in ["serial", "winkeyer", "fsk"] {
-        for line in READS {
+        for (line, for_new) in rows.clone() {
             let row = format!("{kind}, {line}");
-            let port = format!("/dev/fake-switch-{kind}-{line}");
+            let port = format!("/dev/fake-switch-{kind}-{}", &line[..1]);
             fake_ports::install(&port);
             let wk = super::super::cw_tune_keyer::winkeyer::Wire::new();
             let mut s = Station::new(false);
@@ -634,12 +638,21 @@ fn a_keyer_on_a_wire_of_its_own_waits_for_the_radio_in_use() {
             };
             assert!(!sent(), "premise: {row}");
             let to = s.b_id;
-            s.before_a_answers(line, move |e| {
-                e.set_active_radio(to);
+            let press = move |e: &mut Engine| {
                 e.set_tx_enabled(true);
                 match kind {
                     "fsk" => e.rtty_send_text("CQ CQ TEST").expect("it is taken"),
                     _ => e.send_cw("TEST"),
+                }
+            };
+            if !for_new {
+                s.state.rig_asserted = false; // as after a start
+                press(&mut s.engine.lock().unwrap());
+            }
+            s.before_a_answers(line, move |e| {
+                e.set_active_radio(to);
+                if for_new {
+                    press(e);
                 }
             });
             let mut went = false;
@@ -648,14 +661,88 @@ fn a_keyer_on_a_wire_of_its_own_waits_for_the_radio_in_use() {
                 // The keyline's thread keys in real time.
                 std::thread::sleep(Duration::from_millis(2));
                 went = sent();
-                assert!(!went || s.last_active == to, "{row}: for the radio left");
+                assert!(
+                    !went || (for_new && s.last_active == to),
+                    "{row}: for the radio left"
+                );
                 if went {
                     break;
                 }
             }
             assert!(s.a.lock().unwrap().before_answer.is_none(), "premise");
-            assert!(went, "{row}: it never went out for the new radio");
+            assert_eq!(went, for_new, "{row}");
             assert_eq!(Bench::keys(&s.a), [] as [String; 0], "{row}");
         }
+    }
+}
+
+/// ⛔ Away and back again while Nexus prepares the key itself (the dial and mode it asserts first),
+/// with a new press: the key being prepared does not go out, and the new press is not lost with it.
+#[test]
+fn a_change_inside_the_keys_own_preparations_keeps_the_press_made_after_it() {
+    use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+    let mut inside = 0;
+    for tune in [false, true] {
+        for nth in 0..6 {
+            let mut s = Station::new(false);
+            s.state.rig_asserted = false; // as after a start: the key asserts the dial and mode
+            let press = move |e: &mut Engine| {
+                e.set_tx_enabled(true);
+                if tune {
+                    e.set_tune(true);
+                } else {
+                    e.set_ptt(true);
+                }
+            };
+            let to = s.b_id;
+            let (engine, lines) = (Arc::clone(&s.engine), Arc::new(AtomicUsize::new(0)));
+            let fired = Arc::new(Mutex::new(None));
+            let at = Arc::clone(&fired);
+            s.a.lock().unwrap().wire.clear();
+            press(&mut s.engine.lock().unwrap());
+            s.a.lock().unwrap().at_each_line = Some(Arc::new(move |line: &str| {
+                if at.lock().unwrap().is_some() || lines.fetch_add(1, SeqCst) < nth {
+                    return;
+                }
+                // The loop may hold the engine while it waits for this very answer.
+                let Ok(mut e) = engine.try_lock() else { return };
+                *at.lock().unwrap() = Some(line.to_string());
+                e.set_active_radio(to);
+                e.set_active_radio(0);
+                press(&mut e);
+            }));
+            s.run(4_000.0);
+            let fired = fired
+                .lock()
+                .unwrap()
+                .clone()
+                .expect("premise: it was asked");
+            inside += usize::from(fired.starts_with("M ") || fired == "t");
+            let a = s.a.lock().unwrap();
+            assert!(a.keyed, "tune: {tune}, line {nth}, {fired}");
+            assert_eq!(s.b.lock().unwrap().keys, [], "tune: {tune}, {fired}");
+        }
+    }
+    assert!(inside >= 3, "premise: {inside} ahead of the key");
+}
+
+/// ⛔ An over on the air when the radio is changed is ended there, and one of the same kind asked for
+/// the new radio at once is not taken down with it: it goes out on that one.
+#[test]
+fn an_over_ended_by_the_change_does_not_take_the_next_one_with_it() {
+    let _modem = super::super::remote_radio::selection::selection_test_lock();
+    for road in [RttyLatch, PskLatch, Jtty, Voice, CwSound, RttyText, PskText] {
+        let mut b = Bench::new(road, true);
+        let (a, to, new) = (Arc::clone(&b.s.a), b.s.b_id, Arc::clone(&b.s.b));
+        Bench::press(road, &b.s.engine);
+        assert!(b.keys_within(&a), "{road:?}: premise");
+        b.run(200.0);
+        assert!(a.lock().unwrap().keyed, "{road:?}: premise, on the air");
+        b.s.engine.lock().unwrap().set_active_radio(to);
+        Bench::press(road, &b.s.engine);
+        b.tick();
+        assert!(!a.lock().unwrap().keyed, "{road:?}: ended at once");
+        assert!(b.keys_within(&new), "{road:?}: told {:?}", b.told());
+        assert_eq!(Bench::keys(&a).len(), 1, "{road:?}");
     }
 }
