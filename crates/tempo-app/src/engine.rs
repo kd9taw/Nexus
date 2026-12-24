@@ -2150,6 +2150,23 @@ pub fn engine_lock(m: &std::sync::Mutex<Engine>) -> EngineGuard<'_> {
     EngineGuard::new(m.lock().unwrap_or_else(|e| e.into_inner()))
 }
 
+/// [`engine_lock`], to tell the engine what `radio` answered (`None`: no radio handed over yet);
+/// `None` when the operator has changed to another radio.
+///
+/// ⛔ WHAT A RADIO ANSWERS COUNTS ONLY FOR THAT RADIO. The radio loop reads with the engine
+/// unlocked, a read can take a second, and the operator can change radio inside it: the dial of the
+/// radio left, just turned at its knob, was then taken for the new radio's, and the new radio was
+/// tuned there. So what the loop read is told through here, and the radio is checked under the lock
+/// it is told under. Changed away and back again it is the same radio, and its answer counts.
+pub fn engine_lock_for_answer_of(
+    m: &std::sync::Mutex<Engine>,
+    radio: Option<u32>,
+) -> Option<EngineGuard<'_>> {
+    let eng = engine_lock(m);
+    let in_use = radio.is_none_or(|r| r == eng.settings.active_radio);
+    in_use.then_some(eng)
+}
+
 /// `Mutex::lock` on the [`Engine`], poison reported rather than recovered — for a caller that
 /// has always answered a poisoned engine its own way (refuse, skip, report). The same call on
 /// the same mutex; only the guard is an [`EngineGuard`].
