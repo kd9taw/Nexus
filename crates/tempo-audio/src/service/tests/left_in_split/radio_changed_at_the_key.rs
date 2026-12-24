@@ -726,23 +726,78 @@ fn a_change_inside_the_keys_own_preparations_keeps_the_press_made_after_it() {
     assert!(inside >= 3, "premise: {inside} ahead of the key");
 }
 
+/// ⛔ The radio is changed while the CW keyline's port is being opened for a word: the word was for the
+/// radio left, and the keyline never moves.
+#[cfg(feature = "serial")]
+#[test]
+fn a_word_overtaken_while_its_keyline_opens_never_goes_out() {
+    use crate::control_line::fake_ports;
+    for change in [false, true] {
+        let port = "/dev/fake-switch-opening";
+        fake_ports::install(port);
+        let mut s = Station::new(false);
+        {
+            let mut e = s.engine.lock().unwrap();
+            e.set_license_class("extra");
+            let mut set = e.settings().clone();
+            set.cw_key_port = port.into();
+            set.cw_key_line = "dtr".into();
+            e.apply_settings(set);
+            e.set_cw_keyer("serial", 600.0);
+            e.set_operating_mode("cw", false);
+            e.set_frequency(14.030, "20m", "CW");
+        }
+        s.run(3_000.0);
+        let (engine, to) = (Arc::clone(&s.engine), s.b_id);
+        fake_ports::while_opening(port, move || {
+            if change {
+                engine.lock().unwrap().set_active_radio(to);
+            }
+        });
+        {
+            let mut e = s.engine.lock().unwrap();
+            e.set_tx_enabled(true);
+            e.send_cw("TEST");
+        }
+        s.tick();
+        assert!(fake_ports::state(port).held, "premise: opened");
+        fsk_settle(port);
+        let went = fake_ports::log(port).iter().any(|l| l.dtr);
+        assert_eq!(went, !change, "changed: {change}");
+    }
+}
+
 /// ⛔ An over on the air when the radio is changed is ended there, and one of the same kind asked for
-/// the new radio at once is not taken down with it: it goes out on that one.
+/// the new radio at once is not taken down with it: it goes out on that one. The change comes
+/// between two passes, or inside one, while Nexus waits for the radio's answer.
 #[test]
 fn an_over_ended_by_the_change_does_not_take_the_next_one_with_it() {
     let _modem = super::super::remote_radio::selection::selection_test_lock();
     for road in [RttyLatch, PskLatch, Jtty, Voice, CwSound, RttyText, PskText] {
-        let mut b = Bench::new(road, true);
-        let (a, to, new) = (Arc::clone(&b.s.a), b.s.b_id, Arc::clone(&b.s.b));
-        Bench::press(road, &b.s.engine);
-        assert!(b.keys_within(&a), "{road:?}: premise");
-        b.run(200.0);
-        assert!(a.lock().unwrap().keyed, "{road:?}: premise, on the air");
-        b.s.engine.lock().unwrap().set_active_radio(to);
-        Bench::press(road, &b.s.engine);
-        b.tick();
-        assert!(!a.lock().unwrap().keyed, "{road:?}: ended at once");
-        assert!(b.keys_within(&new), "{road:?}: told {:?}", b.told());
-        assert_eq!(Bench::keys(&a).len(), 1, "{road:?}");
+        for inside in [false, true] {
+            let row = format!("{road:?}, inside a pass: {inside}");
+            let mut b = Bench::new(road, true);
+            let (a, to, new) = (Arc::clone(&b.s.a), b.s.b_id, Arc::clone(&b.s.b));
+            Bench::press(road, &b.s.engine);
+            assert!(b.keys_within(&a), "{row}: premise");
+            b.run(200.0);
+            assert!(a.lock().unwrap().keyed, "{row}: premise, on the air");
+            let engine = Arc::clone(&b.s.engine);
+            let change = move || {
+                engine.lock().unwrap().set_active_radio(to);
+                Bench::press(road, &engine);
+            };
+            if inside {
+                // Whatever it is asked next that is not asked under the engine's lock.
+                a.lock().unwrap().before_answer = Some(("l ", Box::new(change)));
+                assert!(b.until_fired(), "{row}: premise");
+            } else {
+                change();
+            }
+            b.tick();
+            assert!(!a.lock().unwrap().keyed, "{row}: ended at once");
+            assert!(b.keys_within(&new), "{row}: told {:?}", b.told());
+            assert_eq!(Bench::keys(&a).len(), 1, "{row}");
+        }
     }
 }
