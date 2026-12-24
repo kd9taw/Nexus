@@ -3939,17 +3939,14 @@ fn persist_simultaneous_to_base(enabled: bool) {
 /// own radio's live config and base's copy may legitimately differ. A rename or an enable/disable
 /// mirrors that alone ([`persist_radio_name_to_base`], [`persist_radio_enabled_to_base`]). `radio_pegged`/`active_radio` are
 /// per-window and never touched. A failure leaves base as it was and is said on screen.
-fn persist_roster_to_base(
-    radios: &[tempo_app::settings::RadioProfile],
-    change: base_file::RosterChange,
-) {
+///
+/// ⛔ Only the radio added or removed, never this window's list: a window opened earlier does not
+/// know the radios added or removed in others since. A restored backup is a whole list.
+fn persist_roster_to_base(change: base_file::Part) {
     if bound_radio_id().is_none() {
         return; // the base config itself, or an independent named profile — nothing to mirror
     }
-    base_file::send(
-        &config_dir_for(None).join("settings.json"),
-        base_file::Part::Radios(radios.to_vec(), change),
-    );
+    base_file::send(&config_dir_for(None).join("settings.json"), change);
 }
 
 /// Mirror ONE radio's name into the BASE profile's settings.json, after a rename in a radio window.
@@ -4029,14 +4026,19 @@ mod roster_mirror_tests {
         dir
     }
 
-    /// `parts` made in the base file at `base`, as its writer's thread makes them.
-    fn mirror(base: &Path, parts: &[base_file::Part]) -> std::io::Result<()> {
-        SettingsWriter::of(base).rewrite(|s| {
+    /// `parts` handed to the base file at `base`, and in it.
+    fn mirror(base: &Path, parts: Vec<base_file::Part>) -> std::io::Result<()> {
+        let engine: SharedEngine = Arc::new(Mutex::new(Engine::new("KD9TAW", "EN52", 0)));
+        {
+            let _held = engine_lock(&engine);
             for part in parts {
-                part.apply(None, s);
+                base_file::send(base, part);
             }
-            true
-        })
+        }
+        match SettingsWriter::of(base).flush(std::time::Duration::from_secs(60)) {
+            tempo_app::settings::writer::Flushed::Saved => Ok(()),
+            other => Err(std::io::Error::other(format!("{other:?}"))),
+        }
     }
 
     fn mirror_radio_identity(
@@ -4045,19 +4047,11 @@ mod roster_mirror_tests {
     ) -> std::io::Result<()> {
         mirror(
             base,
-            &[
+            vec![
                 base_file::Part::Name(radio.id, radio.name.clone()),
                 base_file::Part::Enabled(radio.id, radio.name.clone(), radio.enabled),
             ],
         )
-    }
-
-    fn mirror_roster(
-        base: &Path,
-        radios: &[tempo_app::settings::RadioProfile],
-    ) -> std::io::Result<()> {
-        let how = base_file::RosterChange::Restored;
-        mirror(base, &[base_file::Part::Radios(radios.to_vec(), how)])
     }
 
     fn names(s: &Settings) -> Vec<(u32, String, bool)> {
@@ -4124,7 +4118,8 @@ mod roster_mirror_tests {
         mirror_radio_identity(&base, &w2.radios[2]).unwrap();
         w2.radios[3].enabled = false;
         w2.add_radio_profile();
-        mirror_roster(&base, &w2.radios).unwrap();
+        let added = Box::new(w2.radios[4].clone());
+        mirror(&base, vec![base_file::Part::Added(added)]).unwrap();
         let after = Settings::load(&base);
         assert_eq!(after.radios.len(), 5, "premise: the add reached base");
         assert_eq!(after.radios[2].name, "IC-705");
@@ -21934,8 +21929,13 @@ fn save_and_publish(
             // Mirror the fleet-level multi-radio toggle to the BASE config from a per-radio window, so
             // turning it off here actually stops the launch picker (the base config drives that, and
             // the picker otherwise blocks the base window's Settings — the trap). No-op in the base.
-            if active_profile().is_some() {
-                persist_simultaneous_to_base(eng.settings().simultaneous_radios);
+            // ⛔ Only when this save switched it: this window's copy can be older than base's, and a
+            // save of another setting must not put it back. A reset replaces the station, so it does.
+            let on = eng.settings().simultaneous_radios;
+            if active_profile().is_some()
+                && (authoritative_roster || on != before.simultaneous_radios)
+            {
+                persist_simultaneous_to_base(on);
             }
             let station = eng.settings();
             Ok((
@@ -26808,7 +26808,7 @@ fn restore_settings_bundle(
             ));
         }
         // ...and into the base config, or the launch picker keeps offering the OLD roster.
-        persist_roster_to_base(&eng.settings().radios, base_file::RosterChange::Restored);
+        persist_roster_to_base(base_file::Part::Restored(eng.settings().radios.clone()));
         persist_routing_rules_to_base(eng.settings());
         persist_default_radio_to_base(eng.settings());
         Ok(())
@@ -34544,12 +34544,9 @@ fn add_radio_without_a_password(
         });
         // Mirror the new radio into the base config, or a THIRD radio added from a per-radio
         // window is invisible to the launch picker forever — see `persist_roster_to_base`.
-        let radios = &eng.settings().radios;
-        let name = radios.iter().find(|r| r.id == id).map(|r| r.name.clone());
-        persist_roster_to_base(
-            radios,
-            base_file::RosterChange::Added(name.unwrap_or_default()),
-        );
+        if let Some(radio) = eng.settings().radios.iter().find(|r| r.id == id) {
+            persist_roster_to_base(base_file::Part::Added(Box::new(radio.clone())));
+        }
         id
     };
     let cleared = vault.clear(id);
@@ -34626,10 +34623,7 @@ fn remove_radio_and_its_password(
         });
         // …and out of the base config too, else the picker keeps offering a radio that no longer
         // exists. The rules and the default aimed at it go with it there, as they did here.
-        persist_roster_to_base(
-            &eng.settings().radios,
-            base_file::RosterChange::Removed(name),
-        );
+        persist_roster_to_base(base_file::Part::Removed(id, name));
     }
     let removed = vault.clear(id);
     let mut eng = engine_lock(engine);

@@ -7,19 +7,24 @@
 //! kept the file busy used to hold them up.
 //!
 //! The thread tries a busy file again for a while, so a change can land seconds after the press.
-//! It therefore never replaces what another window has changed since: [`Part::apply`] compares the
-//! file with what it held at the press, setting by setting.
+//! It therefore never replaces what another window has changed since: [`Press::decides`] says for
+//! each setting whether this press is still the newest one.
 
 use super::{conn_log, Settings, SettingsWriter};
 use std::path::Path;
-use tempo_app::settings::writer::Edited;
+use tempo_app::settings::writer::Press;
 use tempo_app::settings::{RadioProfile, RoutingRule};
 
 /// One change to the station's main settings file.
 pub(super) enum Part {
     Simultaneous(bool),
-    /// Which radios exist: this window's whole roster, and what was done to it.
-    Radios(Vec<RadioProfile>, RosterChange),
+    /// ⛔ A radio added or removed goes alone, never with this window's list: the list can be older
+    /// than what other windows have added and removed since this one opened.
+    Added(Box<RadioProfile>),
+    /// Its id and name.
+    Removed(u32, String),
+    /// The radios of a restored backup, in place of the list.
+    Restored(Vec<RadioProfile>),
     Name(u32, String),
     /// The radio's id and name, and whether it is enabled.
     Enabled(u32, String, bool),
@@ -28,93 +33,104 @@ pub(super) enum Part {
     DefaultRadio(Option<(u32, String)>),
 }
 
-/// What changed a window's list of radios, with the radio's name.
-pub(super) enum RosterChange {
-    Added(String),
-    Removed(String),
-    Restored,
+fn radio(s: &Settings, id: u32) -> Option<&RadioProfile> {
+    s.radios.iter().find(|r| r.id == id)
 }
 
-/// Put `ours` in `now`, unless another window has changed it since the press found `seen` there.
-fn put<T: Clone + PartialEq>(seen: Option<&T>, now: &mut T, ours: &T) -> Edited {
-    if now == ours {
-        return Edited::Nothing;
+/// Put `ours` in `now`, if this press still decides `setting`, which `of` reads from a file.
+fn put<T: PartialEq>(
+    press: &mut Press,
+    setting: &str,
+    now: &mut T,
+    ours: T,
+    of: impl Fn(&Settings) -> Option<&T>,
+) {
+    if press.decides(setting, *now == ours, |then, now| of(then) != of(now)) {
+        *now = ours;
     }
-    if seen.is_some_and(|seen| seen != now) {
-        return Edited::NewerKept;
+}
+
+/// Have radio `id` in the list as `wanted`, or not in it, if this press still decides that.
+fn list(press: &mut Press, now: &mut Settings, id: u32, wanted: Option<&RadioProfile>) {
+    let as_wanted = radio(now, id).is_some() == wanted.is_some();
+    if press.decides(&format!("radio {id}"), as_wanted, |then, now| {
+        radio(then, id).is_some() != radio(now, id).is_some()
+    }) {
+        now.radios.retain(|r| r.id != id);
+        now.radios.extend(wanted.cloned());
+        now.ensure_radio_profiles();
+        now.ensure_distinct_radio_ports();
+        now.ensure_routing_targets();
     }
-    *now = ours.clone();
-    Edited::Changed
 }
 
 impl Part {
-    /// Make this change in `now`, the file as it stands. `seen` is the file as the press found it,
-    /// `None` when it could not be read.
-    pub(super) fn apply(&self, seen: Option<&Settings>, now: &mut Settings) -> Edited {
-        let seen_radio = |id: u32| seen.and_then(|s| s.radios.iter().find(|r| r.id == id));
+    /// Make this change in `now`, the file as it stands with the changes before this one.
+    pub(super) fn apply(&self, press: &mut Press, now: &mut Settings) {
         match self {
-            // Every Save in a radio window sends it. One that changed nothing here has nothing to
-            // lose to another window that did.
-            Part::Simultaneous(on) => {
-                let was = seen.map(|s| s.simultaneous_radios);
-                if was == Some(*on) {
-                    return Edited::Nothing;
+            Part::Simultaneous(on) => put(
+                press,
+                "simultaneous radios",
+                &mut now.simultaneous_radios,
+                *on,
+                |s| Some(&s.simultaneous_radios),
+            ),
+            Part::Added(new) => list(press, now, new.id, Some(new)),
+            Part::Removed(id, _) => list(press, now, *id, None),
+            Part::Restored(ours) => {
+                // The backup's radios first: a list is never left empty on the way.
+                for r in ours {
+                    list(press, now, r.id, Some(r));
                 }
-                put(was.as_ref(), &mut now.simultaneous_radios, on)
-            }
-            Part::Radios(ours, _) => {
-                let ours_has = |id: u32| ours.iter().any(|r| r.id == id);
-                let before = now.radios.len();
-                // A radio another window added since the press stays, and one it removed since is
-                // not brought back.
-                let added: Vec<_> = ours
-                    .iter()
-                    .filter(|r| !now.radios.iter().any(|b| b.id == r.id))
-                    .filter(|r| seen_radio(r.id).is_none())
-                    .cloned()
-                    .collect();
-                now.radios
-                    .retain(|b| ours_has(b.id) || (seen.is_some() && seen_radio(b.id).is_none()));
-                if added.is_empty() && now.radios.len() == before {
-                    return Edited::Nothing;
+                let others: Vec<u32> = now.radios.iter().map(|r| r.id).collect();
+                for id in others {
+                    if !ours.iter().any(|r| r.id == id) {
+                        list(press, now, id, None);
+                    }
                 }
-                now.radios.extend(added);
-                now.ensure_radio_profiles();
-                now.ensure_distinct_radio_ports();
-                now.ensure_routing_targets();
-                Edited::Changed
             }
-            Part::Name(id, name) => match now.radios.iter_mut().find(|b| b.id == *id) {
-                Some(b) => put(seen_radio(*id).map(|r| &r.name), &mut b.name, name),
-                None => Edited::Nothing, // a radio the file does not have is left to `Radios`
-            },
+            // A radio the file does not have has no name and no switch there.
+            Part::Name(id, name) => {
+                if let Some(b) = now.radios.iter_mut().find(|b| b.id == *id) {
+                    let setting = format!("name {id}");
+                    put(press, &setting, &mut b.name, name.clone(), |s| {
+                        radio(s, *id).map(|r| &r.name)
+                    });
+                }
+            }
             Part::Enabled(id, _, enabled) => {
                 // The main file's operating radio stays enabled, the rule
                 // `Engine::set_radio_enabled` keeps in every window.
                 let enabled = *enabled || *id == now.active_radio;
-                match now.radios.iter_mut().find(|b| b.id == *id) {
-                    Some(b) => put(
-                        seen_radio(*id).map(|r| &r.enabled),
-                        &mut b.enabled,
-                        &enabled,
-                    ),
-                    None => Edited::Nothing,
+                if let Some(b) = now.radios.iter_mut().find(|b| b.id == *id) {
+                    let setting = format!("enabled {id}");
+                    put(press, &setting, &mut b.enabled, enabled, |s| {
+                        radio(s, *id).map(|r| &r.enabled)
+                    });
                 }
             }
+            // For these two: what a removed radio took with it is no change of theirs.
             Part::Rules(rules) => {
-                let done = put(
-                    seen.map(|s| &s.routing_rules),
-                    &mut now.routing_rules,
-                    rules,
-                );
-                now.ensure_routing_targets();
-                done
+                let as_wanted = now.routing_rules == *rules;
+                if press.decides("routing rules", as_wanted, |then, now| {
+                    let left = then.routing_rules.iter();
+                    let left = left.filter(|r| radio(now, r.radio).is_some());
+                    !left.eq(&now.routing_rules)
+                }) {
+                    now.routing_rules = rules.clone();
+                    now.ensure_routing_targets();
+                }
             }
-            Part::DefaultRadio(radio) => {
-                let id = radio.as_ref().map(|(id, _)| *id);
-                let done = put(seen.map(|s| &s.default_radio), &mut now.default_radio, &id);
-                now.ensure_routing_targets();
-                done
+            Part::DefaultRadio(ours) => {
+                let id = ours.as_ref().map(|(id, _)| *id);
+                let as_wanted = now.default_radio == id;
+                if press.decides("default radio", as_wanted, |then, now| {
+                    let left = then.default_radio.filter(|id| radio(now, *id).is_some());
+                    left != now.default_radio
+                }) {
+                    now.default_radio = id;
+                    now.ensure_routing_targets();
+                }
             }
         }
     }
@@ -123,27 +139,26 @@ impl Part {
     /// this window already shows it sends nothing, so the advice goes by way of another value.
     fn words(&self) -> (String, String) {
         match self {
-            Part::Simultaneous(on) => (
-                format!(
-                    "the change of simultaneous radios to {}",
-                    if *on { "on" } else { "off" }
-                ),
-                "To try again, save Settings once more.".into(),
-            ),
-            Part::Radios(_, RosterChange::Added(name)) => (
-                format!("the new radio \"{name}\""),
-                "Until it is, the radio picker does not list it. The whole list is saved again the \
-                 next time you add or remove a radio in this window."
+            Part::Simultaneous(on) => {
+                let (to, back) = if *on { ("on", "off") } else { ("off", "on") };
+                (
+                    format!("the change of simultaneous radios to {to}"),
+                    format!("To try again, switch them {back} and save, then switch them {to} and save."),
+                )
+            }
+            Part::Added(new) => (
+                format!("the new radio \"{}\"", new.name),
+                "Until it is, the radio picker does not list it. To try again, remove it and add a \
+                 radio once more."
                     .into(),
             ),
-            Part::Radios(_, RosterChange::Removed(name)) => (
+            Part::Removed(_, name) => (
                 format!("the removal of the radio \"{name}\""),
                 "Until it is, the radio picker still lists it, and it comes back in this window \
-                 when the window next opens. The whole list is saved again the next time you add \
-                 or remove a radio in this window."
+                 when the window next opens. To try again, remove it again then."
                     .into(),
             ),
-            Part::Radios(_, RosterChange::Restored) => (
+            Part::Restored(_) => (
                 "the backup's list of radios".into(),
                 "To try again, restore the backup once more.".into(),
             ),
@@ -184,7 +199,7 @@ impl Part {
 pub(super) fn send(base: &Path, part: Part) {
     let (what, again) = part.words();
     SettingsWriter::of(base).change(
-        move |seen, now| part.apply(seen, now),
+        move |press, now| part.apply(press, now),
         move |e| {
             let line = format!(
                 "{what} could not be saved for the radio picker and the other radio windows: {e}. \

@@ -330,12 +330,15 @@ fn a_change_that_never_landed_is_said_and_its_advice_works() {
         ),
         (
             "simultaneous radios to off could",
-            "save Settings once more",
+            "switch them on and save, then switch them off and save",
         ),
-        ("the new radio \"Radio 4\" could", "add or remove a radio"),
+        (
+            "the new radio \"Radio 4\" could",
+            "remove it and add a radio once more",
+        ),
         (
             "the removal of the radio \"Radio 4\" could",
-            "add or remove a radio",
+            "when the window next opens. To try again, remove it again then",
         ),
     ];
     assert_eq!(lines.len(), expected.len(), "{lines:#?}");
@@ -375,4 +378,375 @@ fn a_change_that_never_landed_is_said_and_its_advice_works() {
     assert_eq!(landed(), Flushed::Saved);
     assert_eq!(holds(), ("IC-705".to_string(), false, Some(1), 1, false));
     assert_eq!(said().len(), expected.len(), "saved: nothing more is said");
+}
+
+/// Another window of this Nexus on the same main file: a second writer of it, under another
+/// spelling of its path, with the lock between them the one between two processes.
+fn there() -> PathBuf {
+    let dir = base().parent().expect("a folder").to_path_buf();
+    let name = dir.file_name().expect("its name").to_owned();
+    dir.join("..").join(name).join("settings.json")
+}
+
+fn press(file: &Path, part: base_file::Part) {
+    let any = Arc::new(Mutex::new(Engine::with_settings(station())));
+    let _held = engine_lock(&any);
+    base_file::send(file, part);
+}
+
+/// The disk refuses every write of the main file, for every window.
+fn disk_refuses(refuse: bool) {
+    let tmp = Settings::tmp_path(&base());
+    if refuse {
+        std::fs::create_dir_all(&tmp).expect("in the way of the temporary file");
+    } else {
+        std::fs::remove_dir(&tmp).expect("out of the way");
+    }
+}
+
+fn on_2m(radio: u32) -> Vec<tempo_app::settings::RoutingRule> {
+    vec![tempo_app::settings::RoutingRule {
+        bands: vec!["2m".into()],
+        radio,
+        ..Default::default()
+    }]
+}
+
+/// Each setting a radio window hands over: how it stands in [`station`], another value of it, that
+/// value written by a window that leaves no note (an older Nexus), and what the file holds, in
+/// words.
+type Look = fn(&Settings) -> String;
+type Setting = (
+    &'static str,
+    fn() -> base_file::Part,
+    fn() -> base_file::Part,
+    fn(&mut Settings),
+    Look,
+);
+
+fn settings_handed_over() -> [Setting; 5] {
+    use base_file::Part;
+    [
+        (
+            "default radio",
+            || Part::DefaultRadio(None),
+            || Part::DefaultRadio(Some((2, "IC-9700".into()))),
+            |s| s.default_radio = Some(2),
+            |s| format!("{:?}", s.default_radio),
+        ),
+        (
+            "simultaneous radios",
+            || Part::Simultaneous(true),
+            || Part::Simultaneous(false),
+            |s| s.simultaneous_radios = false,
+            |s| s.simultaneous_radios.to_string(),
+        ),
+        (
+            "name",
+            || Part::Name(1, "IC-7300".into()),
+            || Part::Name(1, "Shack".into()),
+            |s| s.radios[1].name = "Shack".into(),
+            |s| s.radios[1].name.clone(),
+        ),
+        (
+            "enabled",
+            || Part::Enabled(2, "IC-9700".into(), true),
+            || Part::Enabled(2, "IC-9700".into(), false),
+            |s| s.radios[2].enabled = false,
+            |s| s.radios[2].enabled.to_string(),
+        ),
+        (
+            "rules",
+            || Part::Rules(Vec::new()),
+            || Part::Rules(on_2m(1)),
+            |s| s.routing_rules = on_2m(1),
+            |s| format!("{:?}", s.routing_rules.first().map(|r| r.radio)),
+        ),
+    ]
+}
+
+/// ⛔ Two presses of one setting wait in this window, and another window changes the setting
+/// meanwhile, to what the first of the two had chosen: its change stays, and this window says that
+/// its own second one was not saved. For every setting a radio window hands over.
+#[test]
+fn two_waiting_changes_never_undo_another_windows_newer_one() {
+    if !in_a_radio_window("two_waiting_changes_never_undo_another_windows_newer_one") {
+        return;
+    }
+    let mut wrong = Vec::new();
+    for (what, as_found, another, unnoted, look) in settings_handed_over() {
+        let _ = window();
+        let other = OtherWindow::holds_the_file();
+        let before = said().len();
+        press(&base(), another());
+        press(&base(), as_found());
+        std::thread::sleep(Duration::from_millis(300));
+        let mut theirs = String::new();
+        other.done(|s| {
+            unnoted(s);
+            theirs = look(s);
+        });
+        landed();
+        let (now, lines) = (look(&Settings::load(&base())), said().len() - before);
+        if (&now, lines) != (&theirs, 1) {
+            wrong.push(format!("{what}: {now}, theirs {theirs}, {lines} lines"));
+        }
+    }
+    // A radio of the list: added here and removed again, and another window adds one with the
+    // same number.
+    let engine = window();
+    let other = OtherWindow::holds_the_file();
+    let before = said().len();
+    add_radio_without_a_password(&engine, &NoVault).unwrap();
+    remove_radio_and_its_password(&engine, 3, &NoVault).unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    other.done(|s| {
+        s.add_radio_profile();
+    });
+    landed();
+    let (now, lines) = (Settings::load(&base()).radios.len(), said().len() - before);
+    if (now, lines) != (4, 1) {
+        wrong.push(format!("radio list: {now} radios, {lines} lines"));
+    }
+    assert_eq!(wrong, [] as [&str; 0]);
+}
+
+/// ⛔ The last press stays, though the file never showed a difference: a change waits here for a
+/// disk that refuses it, and another window changes the same setting and changes it back. That is
+/// the newer choice, it stays, and this window says that its own was not saved.
+#[test]
+fn another_windows_change_and_change_back_is_the_newer_one() {
+    if !in_a_radio_window("another_windows_change_and_change_back_is_the_newer_one") {
+        return;
+    }
+    let mut wrong = Vec::new();
+    for (what, as_found, another, _, look) in settings_handed_over() {
+        let _ = window();
+        let found = look(&Settings::load(&base()));
+        let before = said().len();
+        disk_refuses(true);
+        press(&base(), another());
+        std::thread::sleep(Duration::from_millis(300));
+        disk_refuses(false);
+        press(&there(), another());
+        press(&there(), as_found());
+        let theirs = SettingsWriter::of(&there()).flush(Duration::from_secs(60));
+        assert_eq!(theirs, Flushed::Saved, "premise");
+        // On a very busy computer this window's next try can come first; then nothing is refused.
+        let waited = SettingsWriter::of(&base()).flush(Duration::ZERO) == Flushed::OutOfTime;
+        landed();
+        let (now, lines) = (look(&Settings::load(&base())), said().len() - before);
+        if now != found || (waited && lines != 1) {
+            wrong.push(format!("{what}: {now}, theirs {found}, {lines} lines"));
+        }
+    }
+    assert_eq!(wrong, [] as [&str; 0]);
+}
+
+/// ⛔ The last press stays when an older one of another window lands while it waits: an older one is
+/// not a newer change to keep.
+#[test]
+fn an_older_press_of_another_window_does_not_stop_a_newer_one() {
+    if !in_a_radio_window("an_older_press_of_another_window_does_not_stop_a_newer_one") {
+        return;
+    }
+    let _ = window();
+    disk_refuses(true);
+    press(
+        &there(),
+        base_file::Part::DefaultRadio(Some((2, "IC-9700".into()))),
+    );
+    std::thread::sleep(Duration::from_millis(500));
+    press(
+        &base(),
+        base_file::Part::DefaultRadio(Some((1, "IC-7300".into()))),
+    );
+    std::thread::sleep(Duration::from_millis(200));
+    disk_refuses(false);
+    SettingsWriter::of(&there()).flush(Duration::from_secs(60));
+    landed();
+    assert_eq!(
+        Settings::load(&base()).default_radio,
+        Some(1),
+        "{:?}",
+        said()
+    );
+    let mine = said().iter().filter(|l| l.contains("IC-7300")).count();
+    assert_eq!(mine, 0, "{:?}", said());
+}
+
+/// A removal elsewhere takes the default and the rules aimed at that radio with it. That is no
+/// newer choice of a default or of rules: the ones waiting here are made.
+#[test]
+fn a_removal_elsewhere_does_not_stop_a_waiting_default_or_rule() {
+    if !in_a_radio_window("a_removal_elsewhere_does_not_stop_a_waiting_default_or_rule") {
+        return;
+    }
+    let mut s = station();
+    s.default_radio = Some(2);
+    s.routing_rules = on_2m(2);
+    s.save(&base()).unwrap();
+    let engine: SharedEngine = Arc::new(Mutex::new(Engine::with_settings(s)));
+    let other = OtherWindow::holds_the_file();
+    default_radio(&engine, Some(1));
+    press(&base(), base_file::Part::Rules(on_2m(1)));
+    std::thread::sleep(Duration::from_millis(300));
+    other.done(|s| {
+        s.radios.retain(|r| r.id != 2);
+        s.ensure_routing_targets();
+    });
+    landed();
+    let now = Settings::load(&base());
+    assert_eq!(
+        (now.default_radio, now.routing_rules),
+        (Some(1), on_2m(1)),
+        "said {:?}",
+        said()
+    );
+    assert_eq!(said(), [] as [&str; 0]);
+}
+
+/// ⛔ A Save that did not touch simultaneous radios says nothing about it to the main file, whether
+/// it saves the whole form or one setting, as a page that saves each setting at once does. So it
+/// neither fails for it nor switches it on again after another window switched it off. A Save that
+/// did switch it still does.
+#[test]
+fn a_save_of_another_setting_leaves_simultaneous_radios_alone() {
+    if !in_a_radio_window("a_save_of_another_setting_leaves_simultaneous_radios_alone") {
+        return;
+    }
+    let engine = window();
+    let save = |edit: fn(&mut Settings)| {
+        let mut held = engine_lock(&engine).settings().clone();
+        edit(&mut held);
+        save_and_publish(&engine, held, false).expect("saved");
+    };
+    let other = OtherWindow::holds_the_file();
+    save(|s| s.prompt_to_log = !s.prompt_to_log);
+    save(|s| s.diag_debug_log = !s.diag_debug_log);
+    save(|_| {});
+    let waiting = SettingsWriter::of(&base()).flush(Duration::ZERO);
+    other.done(|s| s.simultaneous_radios = false);
+    landed();
+    save(|s| s.prompt_to_log = !s.prompt_to_log);
+    landed();
+    let after = Settings::load(&base()).simultaneous_radios;
+    assert_eq!(
+        (waiting, after),
+        (Flushed::Saved, false),
+        "handed over by a Save of something else"
+    );
+    save(|s| s.simultaneous_radios = false);
+    save(|s| s.simultaneous_radios = true);
+    landed();
+    assert!(Settings::load(&base()).simultaneous_radios, "switched here");
+    save(|s| s.simultaneous_radios = false);
+    landed();
+    assert!(!Settings::load(&base()).simultaneous_radios, "and off");
+    assert_eq!(said(), [] as [&str; 0]);
+}
+
+/// A reset replaces the station, so it switches simultaneous radios off in the main file though
+/// this window had them off already: the picker would come back after it.
+#[test]
+fn a_reset_switches_simultaneous_radios_off_in_the_main_file() {
+    if !in_a_radio_window("a_reset_switches_simultaneous_radios_off_in_the_main_file") {
+        return;
+    }
+    let engine = window();
+    engine_lock(&engine).set_simultaneous_radios(false);
+    save_and_publish(&engine, factory_settings(), true).expect("reset");
+    landed();
+    assert!(!Settings::load(&base()).simultaneous_radios);
+}
+
+/// ⛔ A window opened earlier, whose list of radios is out of date, changes only the radio it adds
+/// or removes: radios added in another window stay in the picker, and one removed there stays
+/// removed.
+#[test]
+fn an_old_window_changes_only_its_own_radio_in_the_picker() {
+    if !in_a_radio_window("an_old_window_changes_only_its_own_radio_in_the_picker") {
+        return;
+    }
+    let ids = || -> Vec<u32> {
+        let now = Settings::load(&base());
+        now.radios.iter().map(|r| r.id).collect()
+    };
+    let engine = window();
+    OtherWindow::holds_the_file().done(|s| {
+        s.add_radio_profile();
+        s.add_radio_profile();
+    });
+    remove_radio_and_its_password(&engine, 2, &NoVault).unwrap();
+    landed();
+    let after_remove = ids();
+
+    let engine = window();
+    OtherWindow::holds_the_file().done(|s| s.radios.retain(|r| r.id != 2));
+    add_radio_without_a_password(&engine, &NoVault).unwrap();
+    landed();
+    assert_eq!(
+        (after_remove, ids()),
+        (vec![0, 1, 3, 4], vec![0, 1, 3]),
+        "said {:?}",
+        said()
+    );
+}
+
+/// What the notes beside the main file are about.
+fn noted() -> Vec<String> {
+    let text = std::fs::read(base().with_file_name("settings.json.presses")).unwrap_or_default();
+    let notes: std::collections::BTreeMap<String, u64> =
+        serde_json::from_slice(&text).unwrap_or_default();
+    notes.into_keys().collect()
+}
+
+/// A restored backup replaces the list of radios, the rules and the default, whatever was noted
+/// before it. The notes hold one entry a setting, and those of a radio that is gone go with it.
+#[test]
+fn a_restored_backup_replaces_the_list_and_the_notes_do_not_grow() {
+    if !in_a_radio_window("a_restored_backup_replaces_the_list_and_the_notes_do_not_grow") {
+        return;
+    }
+    let engine = window();
+    for name in ["A", "B", "C"] {
+        rename(&engine, 1, name);
+        rename(&engine, 2, name);
+        enable(&engine, 2, name != "B");
+        default_radio(&engine, Some(2));
+        landed();
+    }
+    add_radio_without_a_password(&engine, &NoVault).unwrap();
+    landed();
+    assert_eq!(
+        noted(),
+        ["default radio", "enabled 2", "name 1", "name 2", "radio 3"]
+    );
+    let mut backup = station();
+    backup.radios.retain(|r| r.id != 2);
+    backup.routing_rules = on_2m(1);
+    press(&base(), base_file::Part::Restored(backup.radios.clone()));
+    press(
+        &base(),
+        base_file::Part::Rules(backup.routing_rules.clone()),
+    );
+    press(&base(), base_file::Part::DefaultRadio(None));
+    landed();
+    let now = Settings::load(&base());
+    let ids: Vec<u32> = now.radios.iter().map(|r| r.id).collect();
+    assert_eq!(
+        (ids, now.default_radio, now.routing_rules),
+        (vec![0, 1], None, on_2m(1))
+    );
+    assert_eq!(
+        noted(),
+        [
+            "default radio",
+            "name 1",
+            "radio 0",
+            "radio 1",
+            "routing rules"
+        ]
+    );
+    assert_eq!(said(), [] as [&str; 0]);
 }

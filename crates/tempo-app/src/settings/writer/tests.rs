@@ -1,6 +1,6 @@
 use super::*;
 use crate::engine::{engine_lock, engine_try_lock, Engine};
-use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering::SeqCst};
 use std::sync::mpsc;
 
 /// A scratch folder, removed with the test.
@@ -843,16 +843,13 @@ fn a_window_that_crashed_holding_the_base_file_never_blocks_a_rewrite() {
 }
 
 /// A change that puts `n` in the QRZ mark, as a mirror puts one setting in the base file.
-fn mark(n: u64) -> impl Fn(Option<&Settings>, &mut Settings) -> Edited + Send {
-    move |seen, now| {
-        if now.qrz_last_sync_unix == n {
-            return Edited::Nothing;
+fn mark(n: u64) -> impl Fn(&mut Press, &mut Settings) + Send {
+    move |press, now| {
+        if press.decides("mark", now.qrz_last_sync_unix == n, |then, now| {
+            then.qrz_last_sync_unix != now.qrz_last_sync_unix
+        }) {
+            now.qrz_last_sync_unix = n;
         }
-        if seen.is_some_and(|s| s.qrz_last_sync_unix != now.qrz_last_sync_unix) {
-            return Edited::NewerKept;
-        }
-        now.qrz_last_sync_unix = n;
-        Edited::Changed
     }
 }
 
@@ -865,7 +862,8 @@ fn changing(
     Settings::default()
         .save(&d.settings())
         .expect("the base file");
-    let w = SettingsWriter::with_patience(d.settings(), write, patience);
+    let clock = Arc::new(|| UNIX_EPOCH.elapsed().unwrap().as_micros() as u64);
+    let w = SettingsWriter::with_clock(d.settings(), write, patience, clock);
     (w, Arc::default())
 }
 
@@ -1000,4 +998,178 @@ fn a_rewrite_under_the_engine_lock_is_stopped() {
     let d = Dir::new("rewrite-fence");
     let w = SettingsWriter::new(d.settings(), Arc::new(Settings::save));
     let _ = locked(|| w.rewrite(|_| false));
+}
+
+/// One window of several on one file, each with a disk of its own that can refuse to write, on one
+/// clock that can be set.
+struct Window {
+    w: SettingsWriter,
+    told: Arc<Mutex<Vec<String>>>,
+    refuses: Arc<AtomicBool>,
+    tries: Arc<AtomicUsize>,
+}
+
+fn windows(d: &Dir, clock: &Arc<AtomicI64>) -> [Window; 2] {
+    Settings::default().save(&d.settings()).unwrap();
+    [(); 2].map(|()| {
+        let refuses = Arc::new(AtomicBool::new(false));
+        let tries = Arc::new(AtomicUsize::new(0));
+        let (r, t, c) = (refuses.clone(), tries.clone(), clock.clone());
+        let write: Write = Arc::new(move |s: &Settings, p: &Path| {
+            t.fetch_add(1, SeqCst);
+            if r.load(SeqCst) {
+                return Err(io::Error::other("the disk refuses"));
+            }
+            s.save(p)
+        });
+        let clock: Clock = Arc::new(move || {
+            let now = UNIX_EPOCH.elapsed().unwrap().as_micros() as i64;
+            (now + c.load(SeqCst)) as u64
+        });
+        Window {
+            w: SettingsWriter::with_clock(d.settings(), write, Duration::from_secs(60), clock),
+            told: Arc::default(),
+            refuses,
+            tries,
+        }
+    })
+}
+
+impl Window {
+    /// Press `n`, which waits for the disk.
+    fn waits_with(&self, n: u64) {
+        self.refuses.store(true, SeqCst);
+        let before = self.tries.load(SeqCst);
+        hand_over(&self.w, &self.told, n);
+        while self.tries.load(SeqCst) == before {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    /// The disk takes what waits, and what is pressed now.
+    fn lands(&self, presses: &[u64]) {
+        self.refuses.store(false, SeqCst);
+        for &n in presses {
+            hand_over(&self.w, &self.told, n);
+        }
+        assert_eq!(self.w.flush(Duration::from_secs(60)), Flushed::Saved);
+    }
+
+    fn told(&self) -> usize {
+        lock(&self.told).len()
+    }
+}
+
+/// ⛔ THE LAST PRESS STAYS, whichever window's reaches the file first, also when the other window's
+/// newer presses leave the file as it was; the older one's caller is told, the newer one's is not.
+#[test]
+fn the_last_press_stays_whichever_lands_first() {
+    let d = Dir::new("last-press");
+    let [here, there] = windows(&d, &Arc::default());
+    here.waits_with(1);
+    there.lands(&[1, 0]);
+    here.lands(&[]);
+    assert_eq!(on_disk(&d.settings()), 0, "changed and changed back since");
+    assert_eq!((here.told(), there.told()), (1, 0));
+
+    there.waits_with(2);
+    here.waits_with(3);
+    there.lands(&[]);
+    here.lands(&[]);
+    assert_eq!(on_disk(&d.settings()), 3, "the older one landed meanwhile");
+    assert_eq!((here.told(), there.told()), (1, 0));
+
+    there.waits_with(4);
+    here.lands(&[5]);
+    there.lands(&[]);
+    assert_eq!(on_disk(&d.settings()), 5, "the older one landed last");
+    assert_eq!((here.told(), there.told()), (1, 1));
+}
+
+/// ⛔ THE CLOCK IS SET, back or forward, before, between and after two presses. The last press
+/// stays or its caller is told, never neither; and afterwards the setting changes as ever, in both
+/// windows, with nothing said.
+#[test]
+fn a_clock_that_is_set_never_loses_a_press_in_silence() {
+    let hour = 3_600_000_000_i64;
+    std::thread::scope(|scope| {
+        for step in [-hour, -2_000_000, 2_000_000, hour] {
+            for at in 0..3 {
+                for older_first in [false, true] {
+                    scope.spawn(move || {
+                        let case = format!("clock-{step}-{at}-{older_first}");
+                        let d = Dir::new(&case);
+                        let clock = Arc::new(AtomicI64::new(0));
+                        let [older, newer] = windows(&d, &clock);
+                        let set = |moment| {
+                            if moment == at {
+                                clock.store(step, SeqCst);
+                            }
+                        };
+                        newer.lands(&[9]);
+                        set(0);
+                        older.waits_with(1);
+                        set(1);
+                        newer.waits_with(2);
+                        set(2);
+                        if older_first {
+                            older.lands(&[]);
+                            newer.lands(&[]);
+                        } else {
+                            newer.lands(&[]);
+                            older.lands(&[]);
+                        }
+                        let now = on_disk(&d.settings());
+                        assert!(now == 2 || newer.told() == 1, "{case}: {now}, in silence");
+                        assert!(older_first || older.told() == 1, "{case}: older not told");
+                        let told = (older.told(), newer.told());
+                        for (window, n) in [(&older, 3), (&newer, 4), (&older, 5), (&older, 6)] {
+                            window.lands(&[n]);
+                            // Two seconds back, and the clock can pass an old note just now.
+                            if on_disk(&d.settings()) != n && step.abs() < hour {
+                                assert_ne!((older.told(), newer.told()), told, "{case}: {n}");
+                                window.lands(&[n]);
+                            }
+                            assert_eq!(on_disk(&d.settings()), n, "{case}: stuck");
+                        }
+                        if step.abs() == hour {
+                            assert_eq!((older.told(), newer.told()), told, "{case}");
+                        }
+                    });
+                }
+            }
+        }
+    });
+}
+
+/// ⛔ THE NOTES ARE A HELP, NEVER A GATE. Missing, damaged, torn, a folder in their place, or not
+/// writable: a change is still made and nothing is said, and one that waited behind another
+/// window's newer value still leaves it and says so.
+#[test]
+fn a_change_is_made_without_the_notes() {
+    type Break = fn(&Path);
+    let breaks: [(&str, Break); 5] = [
+        ("missing", |_| {}),
+        ("damaged", |p| {
+            std::fs::write(p, b"\xff\x00not json").unwrap()
+        }),
+        ("torn", |p| std::fs::write(p, b"{\"mark\":17").unwrap()),
+        ("a folder", |p| std::fs::create_dir(p.join("")).unwrap()),
+        ("not writable", |p| {
+            let tmp = format!("settings.json.presses.{}.tmp", std::process::id());
+            std::fs::create_dir(p.with_file_name(tmp)).unwrap();
+        }),
+    ];
+    for (what, broken) in breaks {
+        let d = Dir::new(&format!("notes-{}", what.replace(' ', "-")));
+        broken(&d.0.join("settings.json.presses"));
+        let [here, _] = windows(&d, &Arc::default());
+        here.lands(&[1]);
+        here.lands(&[2]);
+        assert_eq!((on_disk(&d.settings()), here.told()), (2, 0), "{what}");
+        here.waits_with(3);
+        marked(80).save(&d.settings()).unwrap();
+        here.lands(&[]);
+        assert_eq!((on_disk(&d.settings()), here.told()), (80, 1), "{what}");
+    }
 }
