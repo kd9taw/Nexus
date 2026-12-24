@@ -4227,15 +4227,24 @@ impl Transport {
 /// Open a READ-ONLY CAT connection for a monitor radio: launch its rigctld (or share the rigctld a
 /// NET rigctl radio names on this computer) and probe by reading the dial — but NEVER set
 /// freq/mode/PTT (a monitor must not disturb the radio the operator isn't focused on). Returns the
-/// Rig + daemon handle + cat_ok.
-fn open_monitor(t: &Transport) -> (Rig, Option<CatDaemon>, Option<bool>) {
+/// Rig + daemon handle + cat_ok, and sets `unconfirmed` as [`open_read_only`] does.
+fn open_monitor_telling(
+    t: &Transport,
+    unconfirmed: &mut bool,
+) -> (Rig, Option<CatDaemon>, Option<bool>) {
     // `None`: a monitor is READ-ONLY and must never be able to key. Even for a shared-port
     // keying transport, the background rig's daemon comes up WITHOUT --ptt-type, so a stray
     // keying command cannot reach a radio the operator is not focused on.
-    open_read_only(t, None, &mut false)
+    open_read_only(t, None, unconfirmed)
 }
 
-/// The Remote selection's opener: [`open_monitor`]'s read-only open, except that a radio keying
+/// [`open_monitor_telling`] for a test that does not ask why.
+#[cfg(test)]
+fn open_monitor(t: &Transport) -> (Rig, Option<CatDaemon>, Option<bool>) {
+    open_monitor_telling(t, &mut false)
+}
+
+/// The Remote selection's opener: [`open_monitor_telling`]'s read-only open, except that a radio keying
 /// RTS/DTR on its CAT port gets a daemon told to key that line (`-P`), as the loop's own open
 /// gives it (`open_serial_ptt`). The selection is about to make that radio the active one, and
 /// a daemon without `-P` keys by the model's default PTT type instead of the configured line.
@@ -4244,7 +4253,7 @@ fn open_selection(t: &Transport) -> (Rig, Option<CatDaemon>, Option<bool>) {
     open_read_only(t, cat_port_ptt_line(t), &mut false)
 }
 
-/// [`open_monitor`]'s open, with the keying line the daemon is told to key: `None` for a
+/// [`open_monitor_telling`]'s open, with the keying line the daemon is told to key: `None` for a
 /// monitor, the CAT-port line for a radio a Remote selection opens ([`open_selection`]).
 /// `unconfirmed` is set when Nexus kept the port shut because it could not confirm that the RTS and
 /// DTR lines would be held ([`crate::rigctld_proc::HoldsUnconfirmed`]).
@@ -4468,7 +4477,7 @@ fn reconcile_pool(
 ) {
     reconcile_pool_with_open(pool, want, active, engine, now_ms, |t| {
         let mut unconfirmed = false;
-        let opened = open_read_only(t, None, &mut unconfirmed);
+        let opened = open_monitor_telling(t, &mut unconfirmed);
         // Kept shut by Nexus itself: its pill says so, as for the handshake refusal.
         engine_lock(engine).observe_radio_cat_unconfirmed(t.radio_id, unconfirmed);
         opened

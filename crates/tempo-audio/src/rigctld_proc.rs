@@ -275,6 +275,7 @@ impl ControlLines {
 
     /// The operator's stored settings for one radio's port (`cat_rts_state`, `cat_dtr_state`,
     /// `cat_serial_handshake`, `cat_ptt_line_state`).
+    #[cfg_attr(not(feature = "device"), allow(dead_code))] // the transports (service.rs, device)
     pub(crate) fn from_settings(rts: &str, dtr: &str, handshake: &str, keying_line: &str) -> Self {
         Self {
             rts: LineState::from_setting(rts),
