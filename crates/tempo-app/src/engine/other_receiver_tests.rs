@@ -145,6 +145,12 @@ fn what_was_read_of_the_other_receiver_goes_when_the_selection_changes() {
     e.observe_other_receiver(Sub, Some((14_250_000, false)));
     e.observe_rig_receiver(Some(Sub));
     assert!(!e.tx_allowed(), "MAIN has not been read since");
+    // …nor on what MAIN was the last time SUB was selected: it may have been tuned since.
+    e.observe_other_receiver(Main, Some((14_250_000, false)));
+    assert!(e.tx_allowed(), "control: MAIN read, inside");
+    e.observe_rig_receiver(Some(Main));
+    e.observe_rig_receiver(Some(Sub));
+    assert!(!e.tx_allowed(), "MAIN has not been read since");
 }
 
 #[test]
