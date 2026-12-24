@@ -6109,6 +6109,8 @@ struct RadioLoop {
     cw_lines_tried_ms: f64,
     /// When the CW word the radio's own keyer was last handed is out, its hang time included.
     cat_word_ends: Option<Instant>,
+    /// A stop's CAT CW stop, waiting for the unkey this same tick sends ([`Self::stop_cat_cw`]).
+    cat_cw_stop_due: bool,
     /// When what the WinKeyer was last handed is out: a word's length, or its own tune watchdog.
     #[cfg(feature = "serial")]
     winkeyer_ends: Option<Instant>,
@@ -7326,6 +7328,7 @@ impl RadioLoop {
             #[cfg(feature = "serial")]
             cw_lines_tried_ms: 0.0,
             cat_word_ends: None,
+            cat_cw_stop_due: false,
             #[cfg(feature = "serial")]
             winkeyer_ends: None,
             #[cfg(feature = "serial")]
@@ -10476,7 +10479,14 @@ impl RadioLoop {
     /// With `playback`, the playback stop a Yaesu's own reference defines where Hamlib sends none
     /// too (`rigmodels::cw_playback_stops`), in the form Hamlib does not wait on, so an unkey after
     /// them is not held for the radio's read timeout (`Rig::send_raw_set`).
+    ///
+    /// ⛔ NEVER AHEAD OF AN UNKEY. rigctld can crash on `\stop_morse` just after a silent radio
+    /// answers again (Hamlib 4.6.5 to 4.7.2: its CW queue is not made yet), and a radio that does
+    /// not answer holds it for a whole CAT deadline: an unkey behind it left the radio on the air
+    /// for either. So while the radio is keyed, Stop TX's waits for the tick's unkey
+    /// (`cat_cw_stop_due`).
     fn stop_cat_cw(&mut self, rig: &mut Rig, playback: bool) {
+        self.cat_cw_stop_due = false;
         let stopped = rig.stop_morse().is_ok();
         if playback {
             let stops = crate::rigmodels::cw_playback_stops(self.applied.rig_model);
@@ -18830,7 +18840,12 @@ impl RadioLoop {
                 }
                 let abort = eng.take_cw_abort();
                 eng.note_stops();
-                let word = if ready { eng.poll_cw_word() } else { None };
+                // Not on a tick whose CW stop waits for the unkey (below): it would cut the word.
+                let word = if ready && !(abort && rig.keyed) {
+                    eng.poll_cw_word()
+                } else {
+                    None
+                };
                 // CW SPEED MATCH: a matched speed changes only BETWEEN messages. A word taken now
                 // keys at its message's speed; while a MATCHED word still keys, its speed holds (a
                 // keyer told a new speed now would change it mid-word); otherwise the next queued
@@ -18958,18 +18973,34 @@ impl RadioLoop {
                 }
                 // CAT keyer abort (cut the one word in the rig buffer), and the playback stop a
                 // Yaesu's own reference defines where Hamlib sends none
-                // (`rigmodels::cw_playback_stops`), sent in the form Hamlib does not wait on, so
-                // the unkey after them is not held for the radio's read timeout
+                // (`rigmodels::cw_playback_stops`), sent in the form Hamlib does not wait on
                 // (`Rig::send_raw_set`). Both are stops: each goes out at once behind a late key's
                 // owed answer, as the release does, never held back by it (`Rig::command_lines`).
-                self.stop_cat_cw(rig, true);
+                //
+                // ⛔ THE UNKEY FIRST ([`Self::stop_cat_cw`]): with the radio keyed they go right
+                // after the unkey this tick sends below, taken or not. Not keyed, as with a word
+                // in the radio's own keyer (which never keys the PTT), they go now.
+                if rig.keyed {
+                    self.cat_cw_stop_due = true;
+                } else {
+                    self.stop_cat_cw(rig, true);
+                }
                 self.cw_busy_until = 0.0; // a fresh macro after Stop keys immediately
                 self.cw_keying_until = 0.0;
+            } else if self.cat_cw_stop_due {
+                // The last tick ended early (a tune's does), before its end sent it.
+                self.stop_cat_cw(rig, true);
             }
             // Behind the word taken above, if any: that word drops it as it is sent.
+            //
+            // ⛔ …and behind the unkey, as the first ones ([`Self::stop_cat_cw`]): with the radio
+            // keyed and nothing of Nexus's on the air, that unkey is owed and goes out again
+            // further down this tick. It waits for the radio to take it.
             if word.is_none() {
                 let on_air = self.holds_tx() || self.tuning_keyed || self.manual_ptt_applied;
-                rig.poll_cw_stop_again(on_air);
+                if on_air || !rig.keyed {
+                    rig.poll_cw_stop_again(on_air);
+                }
             }
             // ISSUE #135 (swinn, on 1.6.1) — "CW slider does not change speed". The speed
             // used to reach the WinKeyer ONLY from inside the `if let Some(text) = word`
@@ -21357,6 +21388,10 @@ impl RadioLoop {
                     self.ptt_overtaken = Some(press);
                 }
             }
+            // Unkeyed by now, by the PTT's release or a cut above: Stop TX's CW stop goes at once.
+            if self.cat_cw_stop_due && !rig.keyed {
+                self.stop_cat_cw(rig, true);
+            }
             // ⚠️ THE LEVEL PUSHES FROM HERE ON (power, mic gain, the receive levels, NR, notch,
             // AGC) ARE NOT held on a switch the handoff has not seen (W0). That is an open
             // decision (2026-09-26), not an oversight: on that tick `rig` is the radio being left,
@@ -22077,7 +22112,12 @@ impl RadioLoop {
                 );
                 let interval = tx_meter_interval_ms(self.tx_meter_fast);
                 if let Some(plan) =
-                    plan.filter(|_| lead_ok && now - self.last_tx_meter_poll >= interval)
+                    // Not ahead of the unkey a stop is about to send (`cat_cw_stop_due`).
+                    plan.filter(|_| {
+                        lead_ok
+                            && !self.cat_cw_stop_due
+                            && now - self.last_tx_meter_poll >= interval
+                    })
                 {
                     // RFPOWER_METER_WATTS (not RFPOWER_METER): Hamlib's plain RFPOWER_METER is a
                     // normalized 0..1, only the _WATTS variant is true watts, on Hamlib and on
@@ -24489,6 +24529,11 @@ impl RadioLoop {
             tempo_app::screen_probe::note_boundary(self.tx_until_ms.is_some());
         }
         drop(eng); // release before the PSK flush re-locks the engine
+
+        // Stop TX's CW stop, behind every unkey above ([`Self::stop_cat_cw`]).
+        if self.cat_cw_stop_due {
+            self.stop_cat_cw(rig, true);
+        }
 
         // ⚠️ A HALT ALSO STOPS A VOICE MEMORY the rig may be playing on its own: a logger's PLAY
         // through the broker, or the front panel. Nexus never keyed that transmission, so no
@@ -28555,6 +28600,7 @@ mod tests {
     mod split_overs;
     mod stale_audio;
     mod stop_during_build;
+    mod stop_order;
     mod tci;
     mod tci_cw;
     mod tci_pan;
@@ -36724,9 +36770,9 @@ mod tests {
             stop_tx_wait < lock_bound,
             "Stop TX's lock wait {stop_tx_wait:?}"
         );
-        // The loop step: Stop TX's CW stop (`\stop_morse`) waits for the daemon to finish the
-        // unanswered unkey ahead of it on the connection, then its unkey's 700 ms. Two seconds is
-        // what one unanswered unkey costs the daemon; it is never doubled.
+        // The loop step: Stop TX's unkey ends at its 700 ms, and its CW stop (`\stop_morse`) behind
+        // it, with that unkey not taken, at 700 ms more (`Rig::stop_morse`). Two seconds is what
+        // one unanswered unkey costs the daemon; it is never waited out, let alone doubled.
         let step_bound = Duration::from_millis(2_300);
         assert!(
             longest_step < step_bound,
