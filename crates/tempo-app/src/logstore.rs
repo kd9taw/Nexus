@@ -31,7 +31,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use tempo_core::logbook::hot::HotIndex;
-use tempo_core::logbook::logfile::LogFileWriter;
+use tempo_core::logbook::logfile::{Folder, LogFileWriter};
 use tempo_core::logbook::mirror::{
     self, FileStamp, MirrorOptions, MirrorState, MirrorWriter, StoreSource,
 };
@@ -588,12 +588,14 @@ impl LogStore {
     /// a release build: 1.0 s and 174 MiB for 150,000 contacts, 3.9 s and 404 MiB for 500,000, on
     /// top of the 0.7 s / 2.5 s the 1.13 load of `log.adi` itself takes.
     ///
-    /// `read` is `log.adi`'s stamp as it stood before the load read it: while the file still
+    /// `folder` is the one `log.adi` was in before the load read it ([`LogFileWriter::start`]).
+    /// `read` is `log.adi`'s stamp as it stood then: while the file still
     /// has it, it holds the rows loaded, and the lane may replace it without the station reading
     /// it again. Under the engine lock at launch, as 1.13's load was (see
     /// [`tempo_core::logbook::io_fence`]): the launch holds it across the attach.
     pub(crate) fn fallback(
         log_path: &Path,
+        folder: Folder,
         read: Option<FileStamp>,
         records: &[Arc<QsoRecord>],
         resolve: StoreResolve,
@@ -615,6 +617,7 @@ impl LogStore {
         let lane = Arc::new(LogFileWriter::start(
             log_path.to_path_buf(),
             Arc::new(StoreSource::new(Arc::clone(&reader), Arc::clone(&writer))),
+            folder,
         ));
         if let Some(stamp) = read {
             let ids = records.iter().filter_map(|r| r.id).collect();

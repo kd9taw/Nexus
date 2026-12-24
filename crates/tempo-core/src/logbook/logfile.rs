@@ -332,6 +332,13 @@ type FolderId = std::time::SystemTime;
 #[derive(Debug, Clone, Copy)]
 pub struct Folder(Option<FolderId>);
 
+impl Folder {
+    /// The folder `file` is in now. ⚠️ It looks at the disk.
+    pub fn of(file: &Path) -> Folder {
+        Folder(folder_of(file))
+    }
+}
+
 /// The folder a log's file was last in, and whether its number changes under the file in it: some
 /// servers work out the time a folder was made from its last change. Then a folder that answers is
 /// the folder.
@@ -370,14 +377,28 @@ impl LogFileWriter {
     /// Start the lane keeping `path` from `source`. Nothing in the file is accounted until the
     /// station says what it holds ([`Self::accept`]): the launch, for the file it loaded, or
     /// else the station's first look at it, as 1.13's first recovery read it.
-    pub fn start(path: PathBuf, source: Arc<dyn MirrorSource>) -> LogFileWriter {
-        LogFileWriter::with_retry(path, source, RETRY)
+    ///
+    /// `folder` is the file's as it was asked before the launch read the file: a big log takes a
+    /// while to load, and a share that went meanwhile would have its mount point taken for the log's
+    /// folder.
+    pub fn start(path: PathBuf, source: Arc<dyn MirrorSource>, folder: Folder) -> LogFileWriter {
+        LogFileWriter::start_in(path, source, folder, RETRY)
     }
 
     /// The lane with its retry interval named — what a test shortens.
     pub fn with_retry(
         path: PathBuf,
         source: Arc<dyn MirrorSource>,
+        retry: Duration,
+    ) -> LogFileWriter {
+        let folder = Folder::of(&path);
+        LogFileWriter::start_in(path, source, folder, retry)
+    }
+
+    fn start_in(
+        path: PathBuf,
+        source: Arc<dyn MirrorSource>,
+        Folder(folder): Folder,
         retry: Duration,
     ) -> LogFileWriter {
         let (tx, rx) = mpsc::channel::<Msg>();
@@ -388,7 +409,10 @@ impl LogFileWriter {
             tried: Mutex::new(HashSet::new()),
             ours: Mutex::new(HashSet::new()),
             kept_ids: Mutex::new(None),
-            home: Mutex::default(),
+            home: Mutex::new(Home {
+                folder,
+                drifts: false,
+            }),
             rev: AtomicU64::new(0),
             ended: AtomicBool::new(false),
             noted: std::sync::OnceLock::new(),
@@ -529,7 +553,7 @@ impl LogFileWriter {
     /// ⚠️ It looks at the disk.
     pub fn folder(&self) -> Folder {
         super::io_fence::off_engine_lock("a look at the folder of log.adi");
-        Folder(folder_of(&self.path))
+        Folder::of(&self.path)
     }
 
     /// Whether the file with `stamp`, which holds the rows `ids` and was read since `before` was
@@ -1301,7 +1325,6 @@ fn run(
     retry: Duration,
 ) {
     super::io_fence::enter_log_lane();
-    home(&shared).folder = folder_of(&path);
     let mut lane = Lane {
         path,
         shared,
@@ -1449,7 +1472,7 @@ mod tests {
         behind: std::sync::atomic::AtomicBool,
         /// It holds the changes up to this one only, and what it says of a later one.
         short: Mutex<Option<(u64, Readiness)>>,
-        /// Run once, when the lane next asks whether the store holds a change.
+        /// Run once, when a rewrite itself next asks whether the store holds a change.
         asked: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     }
 
@@ -1467,12 +1490,15 @@ mod tests {
     }
 
     impl MirrorSource for Held {
-        fn ready(&self, rev: u64, _: Duration) -> Readiness {
-            let asked = self.asked.lock().unwrap().take();
-            if let Some(asked) = asked {
-                asked();
+        fn ready(&self, rev: u64, wait: Duration) -> Readiness {
+            if wait == BEHIND_POLL {
+                let asked = self.asked.lock().unwrap().take();
+                if let Some(asked) = asked {
+                    asked();
+                }
             }
-            if let Some((_, says)) = self.short.lock().unwrap().clone().filter(|s| rev > s.0) {
+            let short = self.short.lock().unwrap().clone();
+            if let Some((_, says)) = short.filter(|s| rev > s.0) {
                 return says;
             }
             if self.behind.load(std::sync::atomic::Ordering::SeqCst) {
@@ -2386,6 +2412,35 @@ mod tests {
                 w.accept(stamp, ids, w.status().writes);
             }
         }
+    }
+
+    /// ⛔ The share goes while the launch loads the log from it: its mount point is not the log's
+    /// folder, and nothing is written there.
+    #[test]
+    fn a_share_that_goes_while_the_log_is_loaded_is_away() {
+        let d = Dir::new("gone-in-load");
+        let held = Arc::new(Held::default());
+        let all = rows(&d, 3);
+        for r in &all[..2] {
+            Logbook::append(&d.log(), r).unwrap();
+        }
+        let (folder, stamp) = (Folder::of(&d.log()), file_stamp(&d.log()).unwrap());
+        let away = unmount(&d);
+        held.set(&all[..2]);
+        let source: Arc<dyn MirrorSource> = held.clone();
+        let w = LogFileWriter::start_in(d.log(), source, folder, Duration::from_millis(20));
+        let keeps = Dir::new("gone-in-load-keeps");
+        w.keep_waiting_in(keeps.0.clone());
+        let ids = all[..2].iter().filter_map(|r| r.id).collect();
+        w.accept(stamp, ids, w.status().writes);
+        held.set(&all);
+        w.append(1, all[2..].to_vec());
+        assert!(soon(|| kept(&keeps) == ["K2ABC"]));
+        assert!(!d.log().exists(), "nothing under the mount point");
+        std::fs::remove_dir(&d.0).unwrap();
+        std::fs::rename(&away, &d.0).unwrap();
+        written(&w, 1);
+        assert_eq!(calls(&d), ["K0ABC", "K1ABC", "K2ABC"]);
     }
 
     /// ⛔ `log.adi` is gone and the folder refuses the whole log (read-only, or full): the contact

@@ -2938,4 +2938,43 @@ mod tests {
             &row("FT4", "050507")
         ));
     }
+
+    /// ⛔ Two rows that differ in who made the contact or for which park are two contacts at any time.
+    /// The rest tells two contacts apart only where the time has no seconds: a row logged twice may
+    /// have a report or a comment the other lacks or words differently.
+    #[test]
+    fn what_tells_two_contacts_of_one_time_apart() {
+        let row = |time: &str, name: &str, value: &str| {
+            let text = format!(
+                "<CALL:5>K9ONE<BAND:3>20m<MODE:2>CW<QSO_DATE:8>20260102{time}<{name}:{}>{value}<EOR>",
+                value.len()
+            );
+            crate::logbook::parse_adif(&text).remove(0)
+        };
+        let times = ["", "<TIME_ON:4>0505", "<TIME_ON:6>050507"];
+        for (name, a, b, always) in [
+            ("OPERATOR", "W1AAA", "W1BBB", true),
+            ("STATION_CALLSIGN", "W1AAA", "W1BBB", true),
+            ("MY_POTA_REF", "US-0001", "US-0002", true),
+            ("POTA_REF", "US-0001", "US-0002", true),
+            ("IOTA", "EU-005", "EU-006", true),
+            ("RST_SENT", "599", "579", false),
+            ("RST_RCVD", "599", "579", false),
+            ("GRIDSQUARE", "FN31", "EN52", false),
+            ("NAME", "Ann", "Bob", false),
+            ("COMMENT", "morning", "evening", false),
+            ("NOTES", "morning", "evening", false),
+        ] {
+            for time in times {
+                let same = same_by_one_operator(&row(time, name, a), &row(time, name, b));
+                let measured = time == times[2];
+                assert_eq!(same, measured && !always, "{name} at {time:?}");
+                let one = row(time, name, a);
+                assert!(
+                    same_by_one_operator(&one, &one),
+                    "{name} at {time:?}, one row"
+                );
+            }
+        }
+    }
 }

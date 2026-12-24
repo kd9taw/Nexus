@@ -2246,39 +2246,47 @@ fn a_log_under_the_mount_point_stays_out_of_the_stations() {
 }
 
 /// ⛔ What waited is brought in while the folder refuses it, and the operator deletes it: no later
-/// look, and no later start, brings it back.
+/// look, not even at a file that could not be removed, and no later start brings it back.
 #[cfg(unix)]
 #[test]
 fn a_contact_deleted_after_it_was_brought_in_stays_deleted() {
     use std::os::unix::fs::PermissionsExt;
-    let (at, away) = cut_off_while_away("brought-in", &["K9ONE"]);
-    returns(&at, &away);
-    let s = Session::in_a_file(&at);
-    let mode = |d, f| {
-        let set = |p: &Path, m| std::fs::set_permissions(p, std::fs::Permissions::from_mode(m));
-        set(&at, d).and(set(&at.join(LOG_FILE_NAME), f)).unwrap();
-    };
-    mode(0o500, 0o400);
-    bring_in_waiting(&s.e, &base());
-    assert!(waiting_text().contains("K9ONE"), "on this computer");
-    let d = deleted(&s, "K9ONE");
-    mode(0o700, 0o600);
-    assert!(soon(|| {
-        polls(&s, 1);
-        !crate::engine_lock(&s.e)
-            .log_file_writer()
-            .unwrap()
-            .status()
-            .pending()
-    }));
-    drop(d);
-    assert_eq!(times_in(&at, "K9ONE"), 0, "control: deleted");
-    bring_in_waiting(&s.e, &base());
-    assert_eq!(times_in(&at, "K9ONE"), 0, "at the next look");
-    drop(s);
-    let s = Session::in_a_file(&at);
-    bring_in_waiting(&s.e, &base());
-    assert_eq!(times_in(&at, "K9ONE"), 0, "at the next start");
+    for looks_again in [true, false] {
+        let name = if looks_again { "look" } else { "start" };
+        let (at, away) = cut_off_while_away(name, &["K9ONE"]);
+        returns(&at, &away);
+        let s = Session::in_a_file(&at);
+        let mode = |d, f| {
+            let set = |p: &Path, m| std::fs::set_permissions(p, std::fs::Permissions::from_mode(m));
+            set(&at, d).and(set(&at.join(LOG_FILE_NAME), f)).unwrap();
+        };
+        mode(0o500, 0o400);
+        let waited = waiting_text();
+        bring_in_waiting(&s.e, &base());
+        assert!(waiting_text().contains("K9ONE"), "on this computer");
+        let d = deleted(&s, "K9ONE");
+        mode(0o700, 0o600);
+        assert!(soon(|| {
+            polls(&s, 1);
+            !crate::engine_lock(&s.e)
+                .log_file_writer()
+                .unwrap()
+                .status()
+                .pending()
+        }));
+        drop(d);
+        assert_eq!(times_in(&at, "K9ONE"), 0, "control: deleted");
+        if looks_again {
+            bring_in_waiting(&s.e, &base());
+            assert_eq!(times_in(&at, "K9ONE"), 0, "at the next look");
+            let again = tempo_app::logwrite::bring_in(&s.e, &waited).unwrap();
+            assert_eq!(again.added, 0, "from a file that is still there");
+        }
+        drop(s);
+        let s = Session::in_a_file(&at);
+        bring_in_waiting(&s.e, &base());
+        assert_eq!(times_in(&at, "K9ONE"), 0, "at the next start: {name}");
+    }
 }
 
 /// ⛔ The log was copied from one network folder to another, `log.adi` alone in both. A contact of

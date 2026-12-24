@@ -3312,6 +3312,7 @@ impl StationCore {
     ) -> Result<(), String> {
         // The file as the load reads it — statted first, so a write that lands during the load
         // leaves it unaccounted, and it is read again before anything replaces it.
+        let folder = tempo_core::logbook::logfile::Folder::of(&path);
         let read = tempo_core::logbook::mirror::file_stamp(&path);
         let mut log = Logbook::load(&path);
         // Each contact's country and state, filled from the resolvers where it carries none, as
@@ -3324,7 +3325,7 @@ impl StationCore {
             self.dxcc_country.as_deref(),
             self.state_resolve.as_deref(),
         );
-        let store = LogStore::fallback(&path, read, log.records(), resolve)
+        let store = LogStore::fallback(&path, folder, read, log.records(), resolve)
             .map_err(|e| format!("log.adi could not be loaded into a store in memory: {e}"))?;
         // The index of exactly the rows loaded, built from them as they are handed on.
         let index = HotIndex::from_rows(
