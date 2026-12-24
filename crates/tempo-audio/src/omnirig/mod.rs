@@ -1216,6 +1216,8 @@ pub struct OmniBackend {
     /// ([`OmniDaemon::set_on_air`]). No write is held meanwhile, as the unkey waits behind it.
     keyed: AtomicBool,
     on_air: AtomicBool,
+    /// The engine's stops, for the last look before a key ([`OmniDaemon::set_stop_tx`]).
+    stop_tx: Mutex<Option<tempo_app::engine::StopTx>>,
     /// When a key was last let go: OmniRig's PTT reading may still show it for [`SETTLE`].
     key_up: Mutex<Option<Instant>>,
     /// The last split change asked for while the radio transmits ([`Self::hold_split`]).
@@ -1246,6 +1248,7 @@ impl OmniBackend {
             writing: Mutex::new(()),
             keyed: AtomicBool::new(false),
             on_air: AtomicBool::new(false),
+            stop_tx: Mutex::new(None),
             key_up: Mutex::new(None),
             held: Mutex::new(None),
             last_tx: Mutex::new(None),
@@ -2011,7 +2014,18 @@ impl RigBackend for OmniBackend {
         if on {
             self.keyed.store(true, Ordering::Relaxed);
         }
-        let taken = self.link.call(move |c| c.set_ptt(on)).is_ok();
+        // ⛔ The last look at Stop TX and TX Off, on the worker's thread: the call can wait there
+        // behind another. Never for an unkey.
+        let stop = locked(&self.stop_tx).clone().filter(|_| on);
+        let taken = self
+            .link
+            .call(move |c| {
+                if stop.is_some_and(|stop| stop.overtook()) {
+                    return Err(OmniError::Com(crate::rig::STOPPED.into()));
+                }
+                c.set_ptt(on)
+            })
+            .is_ok();
         if !on && taken {
             *locked(&self.key_up) = Some(Instant::now());
             self.keyed.store(false, Ordering::Relaxed);
@@ -2256,6 +2270,11 @@ impl OmniDaemon {
         if on {
             *locked(&self.backend.last_tx) = Some(Instant::now());
         }
+    }
+
+    /// The engine's stops: a key one has overtaken is not sent.
+    pub fn set_stop_tx(&self, stop: tempo_app::engine::StopTx) {
+        *locked(&self.backend.stop_tx) = Some(stop);
     }
 
     /// Tell the shim whether the radio loop has a key down, on whatever line keys the radio: a write
@@ -2833,6 +2852,41 @@ pub(crate) mod tests {
         );
         // The loop's guard is unchanged — that was never the broken half.
         assert_eq!(CALL_TIMEOUT, Duration::from_millis(1500));
+    }
+
+    /// ⛔ A Stop TX that comes while a key waits behind another call to OmniRig keeps it off the
+    /// radio. An unkey goes out whatever was pressed.
+    #[test]
+    fn a_stop_keeps_a_key_waiting_for_omnirig_off() {
+        let mock = Arc::new(MockOmni::online());
+        let (b, _w) = backend_over(mock.clone());
+        let stop = tempo_app::engine::StopTx::default();
+        *locked(&b.stop_tx) = Some(stop.clone());
+        std::thread::scope(|s| {
+            // The key's own look at OmniRig's status waits, another call joins the line behind it,
+            // and the key itself then waits behind that one.
+            let held = mock.status.lock().unwrap();
+            let key = s.spawn(|| reply("T 1", &b));
+            std::thread::sleep(Duration::from_millis(30));
+            s.spawn(|| {
+                b.link.call(|_| {
+                    std::thread::sleep(Duration::from_millis(150));
+                    Ok(())
+                })
+            });
+            std::thread::sleep(Duration::from_millis(30));
+            drop(held);
+            std::thread::sleep(Duration::from_millis(50));
+            stop.press();
+            assert_eq!(key.join().unwrap(), "RPRT -1\n");
+        });
+        assert!(!*mock.ptt.lock().unwrap());
+        *mock.ptt.lock().unwrap() = true;
+        assert_eq!(reply("T 0", &b), "RPRT 0\n");
+        assert!(!*mock.ptt.lock().unwrap(), "the unkey went out");
+        *locked(&b.stop_tx) = Some(Default::default());
+        assert_eq!(reply("T 1", &b), "RPRT 0\n");
+        assert!(*mock.ptt.lock().unwrap());
     }
 
     #[test]
