@@ -54,7 +54,11 @@
 // of them reads whole, or as the whole short words, or, where those do not fit either, as its flag alone, never as a part of
 // either; a screen reader has the full words; and nothing else in the bar moves. `ALARMCELL_LANE=<view>,...` names other
 // screens. THE CONTROL: the words squeezed must read as cut.
-// `ALARMCELL_ONLY=words` runs these two parts alone.
+// THE PAGE UNDER THEM: the full words a screen reader hears are still in the bar where the short ones are drawn. Placed
+// against the page, they reached past the window's right edge: the page got a horizontal scroll bar and Stop TX rose 10 px.
+// So on FT and the Logbook, at 780×438 and 1366×768, at every Text size and in all nine languages, an unkey alarm gives the
+// page no sideways scroll and leaves every Stop TX where it was. THE CONTROL: the words placed against the page again.
+// `ALARMCELL_ONLY=words` runs these three parts alone.
 //
 // THE FIRST-RUN NUDGE: every screen and zoom again, in English, with no callsign set, so the first-run nudge to set one
 // (OnboardingBanner) is wherever the app draws it, as a new operator meets it. The probe's own station has a callsign,
@@ -582,6 +586,65 @@ async function lanePart() {
   if (!caught) { console.error('alarmcell-probe: TOP BAR CONTROL FAILED — cut words were judged whole; the check cannot fail'); code = code || 1 }
 }
 
+/** The page an unkey alarm comes up on: how far it scrolls sideways, what a scroll bar takes of its height, every Stop TX. */
+const PAGE = `(() => {
+  const d = document.documentElement, z = parseFloat(getComputedStyle(d).getPropertyValue('--ui-zoom')) || 1
+  const vw = parseFloat(d.style.getPropertyValue('--vw-eff')), vh = parseFloat(d.style.getPropertyValue('--vh-eff'))
+  if (!(Math.abs(vw * z - innerWidth) <= 1 && Math.abs(vh * z - innerHeight) <= 1)) return null
+  const stop = [...document.querySelectorAll('button')].filter((b) => /^stop tx$/i.test(b.textContent.trim())).map((b) => b.getBoundingClientRect())
+    .filter((q) => q.width > 0 && q.height > 0).map((q) => [q.left, q.top, q.width, q.height].map((v) => Math.round(v * 10) / 10))
+  return stop.length ? { side: d.scrollWidth - innerWidth, bar: innerHeight - d.clientHeight, stop, alarms: document.querySelectorAll('.shell-bar .status-chip-fitted').length, text: d.getAttribute('data-text-size') } : null
+})()`
+async function pageSweep(route, size, text, locales, css) {
+  const p = await openPage(route, size, '100'), rows = []
+  const read = async () => {
+    for (let i = 0, last = null; i < 160; i++) {
+      await sleep(80)
+      const m = await p.evaluate(PAGE).catch(() => null), k = JSON.stringify(m)
+      if (m && k === last) return m
+      last = k
+    }
+    return null
+  }
+  try {
+    if (!(await read())) return [{ route, size, text, error: 'no Stop TX was drawn' }]
+    if (css) await p.evaluate(`(() => { const s = document.createElement('style'); s.textContent = ${JSON.stringify(css)}; document.head.appendChild(s); return 1 })()`)
+    await p.evaluate(`document.documentElement.setAttribute('data-text-size', ${JSON.stringify(text)}); 1`)
+    for (const loc of locales) {
+      if ((await locale(p, loc)) !== loc) { rows.push({ route, size, text, loc, error: `the language did not switch to ${loc}` }); continue }
+      const at = async (radio) => { await p.evaluate(`globalThis.__push(${JSON.stringify({ ...NO_UNKEY, ...radio })}, { txAlarms: [] })`); return read() }
+      const off = await at({})
+      for (const [alarm, radio] of UNKEY) {
+        const on = await at(radio)
+        if (!on || !off || off.alarms || on.alarms !== (alarm === 'both' ? 2 : 1) || on.text !== text) { rows.push({ route, size, text, loc, alarm, error: `not the page asked for: ${JSON.stringify({ off, on })}` }); continue }
+        const why = [(on.side > 0 || on.bar > 0) && `the page scrolls sideways (${on.side} px past the window, a scroll bar of ${on.bar} px)`,
+          JSON.stringify(on.stop) !== JSON.stringify(off.stop) && `Stop TX moved: ${JSON.stringify(off.stop)} → ${JSON.stringify(on.stop)}`].filter(Boolean)
+        rows.push({ route, size, text, loc, alarm, why, off, on })
+      }
+    }
+  } finally { await p.close() }
+  return rows
+}
+async function pagePart() {
+  const views = ['operate', 'logbook'], sizes = [[780, 438], [FLOOR.w, FLOOR.h]], texts = ['normal', 'large', 'larger']
+  const jobs = views.flatMap((v) => sizes.flatMap((size) => texts.map((text) => [v, size, text])))
+  const all = []
+  const worker = async () => { for (let j = jobs.shift(); j; j = jobs.shift()) all.push(...await pageSweep(...j, LOCALES, null)) }
+  await Promise.all([worker(), worker(), worker(), worker()])
+  for (const r of all) {
+    const at = `the page, ${r.route} at ${r.size.join('×')}, Text size ${r.text}, ${r.loc ?? ''}, unkey ${r.alarm ?? ''}`
+    if (r.error) { console.error(`alarmcell-probe: ${at}: ${r.error}`); code = 2; continue }
+    if (r.why.length) { console.error(`alarmcell-probe: RED ${at} — ${r.why.join('; ')}`); code = code || 1 }
+  }
+  if (OUT) await writeFile(`${OUT}.page`, JSON.stringify(all, null, 1))
+  const ok = all.filter((r) => !r.error)
+  console.log(`alarmcell-probe: the page under an unkey alarm: ${ok.length} rows (${views.length} screens × ${sizes.length} sizes × ${texts.length} Text sizes × ${LOCALES.length} languages × ${UNKEY.length}), ${ok.filter((r) => r.why.length).length} red`)
+  const rows = await pageSweep('operate', [780, 438], 'large', ['ru'], '.status-chip-fitted{position:static!important}')
+  const caught = rows.some((r) => !r.error && r.why.length === 2)
+  console.log(`alarmcell-probe: PAGE CONTROL FT 780×438 ru, Text size large, the full words placed against the page: ${rows.map((r) => r.error ?? (r.why.join('; ') || 'nothing')).join(' | ')}${caught ? ' (caught)' : ''}`)
+  if (!caught) { console.error('alarmcell-probe: PAGE CONTROL FAILED — a page that scrolls sideways and lifts Stop TX was judged still; the check cannot fail'); code = code || 1 }
+}
+
 const tidy = async () => { await browser.stop(); await server.close(); await rm(cacheDir, { recursive: true, force: true }); await rm(STUB_API, { force: true }) }
 
 let code = 0
@@ -589,6 +652,7 @@ try {
   if (WORDS_ONLY) {
     await wordsPart()
     await lanePart()
+    await pagePart()
     await tidy()
     process.exit(code)
   }
@@ -611,6 +675,7 @@ try {
   console.log(`alarmcell-probe: ${ok.length} rows (${SCREENS.length} screens × ${SCALES.length} zooms × ${SIZES.length} sizes × ${LOCALES.length} languages, and English with the first-run nudge up), ${ok.filter((r) => r.moved).length} moved, ${ok.filter((r) => r.hidden).length} hidden`)
   await wordsPart()
   await lanePart()
+  await pagePart()
   // FT'S CONTACT STATES: Stop TX at one place through a whole contact.
   for (const page of CONTACT_PAGES) {
     for (const [layout, temps, textSize] of [['Roster', false], ['Classic', false], ['Roster', true], ['Roster', false, 'larger'], ['Classic', false, 'larger']]) {
