@@ -2296,6 +2296,10 @@ export interface RadioStatus {
   /** The licence lock is the phone MODE alone: LSB, AM or FM on 60 m, where a USB pick would key.
    *  Name that rule instead of the frequency. `txAllowed` is false with it. Absent when false. */
   phoneModeRefused?: boolean
+  /** The licence lock is another dial than the one shown: one the radio may transmit on while the
+   *  operator listens on the other receiver. `mhz` null = the radio has not said what it is. Name
+   *  that dial (`features/txOtherDial.ts`). `txAllowed` is false with it. Absent otherwise. */
+  txOtherDial?: { receiver: 'main' | 'sub'; mhz: number | null } | null
   /** The licence lock is the data MODE alone: the same over in another mode would key. `rule`
    *  names why — wider than 2.8 kHz below 28.3 MHz, faster than 300 baud on 2200 m and 630 m, or
    *  MSK144's signal at its fixed 1500 Hz centre — and `mode` is the mode as picked ("Q65-30E").

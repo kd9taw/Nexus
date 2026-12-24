@@ -47,6 +47,12 @@ describe('the readout names a data-mode licence lock', () => {
     )
   })
 
+  it('names the other receiver’s dial when that is the lock, ahead of the tuning hint', () => {
+    expect(readoutTitle({ txOtherDial: { receiver: 'main', mhz: 14.01 } }, true)).toBe(
+      'TX locked — the radio may transmit on MAIN, 14.0100 MHz, and that is outside your license privileges.',
+    )
+  })
+
   it('keeps the tuning hint for every other lock', () => {
     expect(readoutTitle({}, true)).toBe('Scroll a digit, or click its top or bottom half, to tune it')
     expect(readoutTitle({ txAllowed: true })).toBeUndefined()

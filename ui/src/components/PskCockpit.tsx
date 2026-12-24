@@ -86,6 +86,7 @@ import {
   type PskSetId,
 } from '../features/pskMacros'
 import { upperTyped } from '../typedInput'
+import { txOtherDialWords } from '../features/txOtherDial'
 
 interface Props {
   /** Open the Logbook filtered to a callsign (#192) — handed to the log strip's recall card,
@@ -358,7 +359,8 @@ export function PskCockpit({ snap, onSnap, active = true, onSetFrequency, onSetT
       return false
     }
     if (snapRef.current && !snapRef.current.radio.txAllowed) {
-      pushToast(snapRef.current.radio.txRefusal ?? t('psk.send.txLocked'), 'info', 3500)
+      const radio = snapRef.current.radio
+      pushToast(radio.txRefusal ?? txOtherDialWords(radio) ?? t('psk.send.txLocked'), 'info', 3500)
       return false
     }
     const expanded = line

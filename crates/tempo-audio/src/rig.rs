@@ -790,6 +790,23 @@ fn split_reply_as_said(reply: &str) -> Option<(bool, Option<String>)> {
     Some((on, lines.next().map(str::to_string)))
 }
 
+/// A `+\\get_vfo_info` answer: the dial (Hz) and whether split is on. `None` for a refusal (any
+/// `RPRT` but 0), a dial of 0, or an answer without both.
+fn receiver_reply(reply: &str) -> Option<(u64, bool)> {
+    if rprt_code(reply) != Some(0) {
+        return None;
+    }
+    let field = |name: &str| {
+        reply
+            .lines()
+            .find_map(|l| l.trim().strip_prefix(name))
+            .map(str::trim)
+    };
+    let hz = field("Freq:")?.parse::<f64>().ok()?;
+    let split = field("Split:")?.parse::<u8>().ok()?;
+    (hz >= 1.0).then_some((hz.round() as u64, split != 0))
+}
+
 /// What Fake It's split read ([`Rig::fake_it_read_split`]) got from the radio.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SplitRead {
@@ -3418,6 +3435,32 @@ impl Rig {
             "Sub" => Some(VfoAnswer::Receiver(ReceiverId::Sub)),
             _ => None,
         }
+    }
+    /// Read the dial of receiver `rx`, selected or not, and whether the radio's split is on, via
+    /// rigctld `\\get_vfo_info`. It must end by `deadline_ms`, as [`Self::read_vfo_within`].
+    ///
+    /// ⚠️ Asked in rigctld's extended form (`+`), whose answer always ends in an `RPRT` line. The
+    /// plain form prints the values even where the read failed and the code behind them, so a
+    /// reader counting lines would leave that code for the next command.
+    ///
+    /// ⚠️ Hamlib's Icom backend reads the receiver not selected without touching the selection
+    /// where the radio has CI-V command 25; on one that has not, it selects the receiver, reads
+    /// and goes back. So never with anything keyed.
+    pub fn read_receiver_within(
+        &mut self,
+        rx: ReceiverId,
+        deadline_ms: u64,
+    ) -> Option<(u64, bool)> {
+        self.control.as_ref()?;
+        let name = match rx {
+            ReceiverId::Main => "Main",
+            ReceiverId::Sub => "Sub",
+        };
+        let line = format!("+\\get_vfo_info {name}\n");
+        let reply = self
+            .command_lines(&line, Some(deadline_ms), None, 7, true, false)
+            .ok()?;
+        receiver_reply(&reply)
     }
     /// The rig's OWN lowest settable RF power, in thousandths of full scale, off the same
     /// `\dump_caps` reply as [`Self::read_split_capability`].

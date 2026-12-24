@@ -189,6 +189,9 @@ mod mode_entry;
 /// Your state on a contact (ADIF `MY_STATE`): a US or Canadian one only as a state code.
 #[cfg(test)]
 mod my_state_tests;
+/// Two receivers: every dial the radio may transmit on is judged, on every road that keys.
+#[cfg(test)]
+mod other_receiver_tests;
 /// A program outside Nexus judged across the whole audio passband it could send.
 #[cfg(test)]
 mod outside_key_passband_tests;
@@ -2586,6 +2589,11 @@ const CW_ARMED_NOT_CW: &str = "Not sent: this is not the CW screen.";
 const CW_ARMED_TX_OFF: &str = "Not sent: TX is off, and Enter never turns it on. Send with an \
      F-key to turn TX back on.";
 const CW_ARMED_PRIVILEGES: &str = "Not sent: this frequency is outside your license privileges.";
+/// …and in place of any section's licence sentence when the dial shown is fine and another one the
+/// radio may transmit on is the reason ([`Engine::other_dial_refused`]).
+const REFUSED_OTHER_DIAL: &str = "Not sent: the radio may transmit on the other receiver's \
+     frequency, not on the one shown, and Nexus could not allow that one. What was queued was \
+     dropped, not held for later. The TX lock says which frequency.";
 /// The operator's split press that would put the transmitter outside the licence
 /// ([`Engine::request_operator_split`]).
 pub const SPLIT_REFUSED_PRIVILEGES: &str =
@@ -2605,6 +2613,23 @@ struct StandingSplit {
     qsy_gen: u64,
 }
 
+/// The receiver not selected, as the radio last read it ([`Engine::observe_other_receiver`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct OtherReceiver {
+    rx: crate::dualrx::ReceiverId,
+    hz: u64,
+    /// Whether the radio's split was on in the same answer; `None` since Nexus wrote a split.
+    split: Option<bool>,
+}
+
+/// A dial the radio may transmit on beside the one the gate judges ([`Engine::other_dials`]);
+/// `mhz` `None` = the radio has not said what it is.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct OtherDial {
+    rx: crate::dualrx::ReceiverId,
+    mhz: Option<f64>,
+}
+
 /// The engine seen with a PROPOSED split in place of the acknowledged one, for the key-time gate
 /// to judge ([`Engine::split_tx_allowed`]). It reads as the engine (`Deref`), and its `Drop` puts
 /// the acknowledgement back, so no early return or panic can leave a proposal standing as if the
@@ -2616,6 +2641,7 @@ struct ProposedSplit<'a> {
         crate::dualrx::ReceiverId,
         Option<u64>,
         Option<u64>,
+        Option<OtherReceiver>,
     ),
 }
 
@@ -2629,6 +2655,9 @@ impl<'a> ProposedSplit<'a> {
             // Left in, every split proposed while VFO B was selected under split was judged at
             // VFO A, so a TX dial past the band edge was admitted.
             engine.split_tx_on_vfo_a_hz.take(),
+            // …and what was read of the split it replaces: the way out of a split the radio has
+            // left, or whose dial was turned there, is another press of SPLIT.
+            engine.other_receiver.take(),
         );
         engine.tx_split_confirmed_hz = Some(tx_hz);
         engine.tx_split_confirmed_rx = rx;
@@ -2652,6 +2681,7 @@ impl Drop for ProposedSplit<'_> {
             e.tx_split_confirmed_rx,
             e.sat_uplink_acked_hz,
             e.split_tx_on_vfo_a_hz,
+            e.other_receiver,
         ) = self.held;
     }
 }
@@ -5857,6 +5887,13 @@ pub struct Engine {
     /// The receiver the radio last said is selected, so whose frequency the dial is. `None` on a
     /// radio that names none ([`Self::observe_rig_receiver`]).
     rig_receiver: Option<crate::dualrx::ReceiverId>,
+    /// The radio last named Sub as the receiver selected, and nothing since says Main. Unlike
+    /// [`Self::rig_receiver`] it stands while Nexus's own A/B press or split write leaves the
+    /// selection unknown for a moment: the radio may be on Main by then, with Sub's dial shown.
+    sub_selected: bool,
+    /// The receiver that is NOT selected, as the radio last read it
+    /// ([`Self::observe_other_receiver`]). `None` = not known.
+    other_receiver: Option<OtherReceiver>,
     /// The receiver the screen showed when the operator asked for the retune made since the radio
     /// loop last looked, with what that retune left waiting ([`Self::retune_seen_on`]). `None` =
     /// not said: a program over CAT, or a screen that showed none.
@@ -9216,6 +9253,8 @@ impl Engine {
             active_vfo_b: false,
             observed_vfo: None,
             rig_receiver: None,
+            sub_selected: false,
+            other_receiver: None,
             retune_seen_on: None,
             split_press: None,
             split_dropped_tick: 0,
@@ -14013,7 +14052,43 @@ impl Engine {
     /// none or is no longer known. For the screen: every frequency is judged from the dial, which
     /// the loop has read from that receiver.
     pub fn observe_rig_receiver(&mut self, receiver: Option<crate::dualrx::ReceiverId>) {
+        if receiver.is_some() && receiver != self.rig_receiver {
+            self.other_receiver = None; // what was read of the other one was read of this one
+        }
         self.rig_receiver = receiver;
+        if let Some(on) = receiver {
+            self.sub_selected = on == crate::dualrx::ReceiverId::Sub;
+        }
+    }
+
+    /// Another radio, or a new connection: nothing the last one said of its receivers stands.
+    pub fn forget_rig_receivers(&mut self) {
+        self.rig_receiver = None;
+        self.sub_selected = false;
+        self.other_receiver = None;
+    }
+
+    /// Does the licence gate need the dial of the receiver NOT selected? Where the radio may
+    /// transmit on it: with Sub selected, and with a split Nexus set standing
+    /// ([`Self::other_dials`]).
+    pub fn other_receiver_wanted(&self) -> bool {
+        !self.sat_pass_engaged
+            && (self.sub_selected
+                || (self.rig_receiver.is_some() && self.tx_split_confirmed_hz.is_some()))
+    }
+
+    /// The radio loop's reading of receiver `rx`, the one not selected: its dial, and whether the
+    /// radio's split is on. `None` = it could not be read, so nothing is known of it.
+    pub fn observe_other_receiver(
+        &mut self,
+        rx: crate::dualrx::ReceiverId,
+        read: Option<(u64, bool)>,
+    ) {
+        self.other_receiver = read.map(|(hz, split)| OtherReceiver {
+            rx,
+            hz,
+            split: Some(split),
+        });
     }
 
     pub fn rig_receiver(&self) -> Option<crate::dualrx::ReceiverId> {
@@ -14649,6 +14724,9 @@ impl Engine {
         // What the radio said of its split BEFORE this split off is no longer true of it. Kept, it
         // was judged for up to 6 s while the radio sent on its dial.
         self.observed_split = None;
+        self.other_receiver = self
+            .other_receiver
+            .map(|o| OtherReceiver { split: None, ..o });
     }
 
     /// How many times the active radio has changed. What the radio loop asked for or read before
@@ -15730,7 +15808,7 @@ impl Engine {
             return Err(why.to_string());
         }
         if !self.tx_allowed() {
-            return Err(CW_ARMED_PRIVILEGES.to_string());
+            return Err(self.refused_dial_words(CW_ARMED_PRIVILEGES).to_string());
         }
         if !self.tx_allowed_as(OperatingMode::Cw) {
             return Err(CW_ARMED_CW_PRIVILEGES.to_string());
@@ -16010,7 +16088,7 @@ impl Engine {
         } else if !self.tx_allowed() {
             Some((
                 "the dial is outside the licence's privileges",
-                CW_REFUSED_PRIVILEGES,
+                self.refused_dial_words(CW_REFUSED_PRIVILEGES),
             ))
         } else if !self.tx_allowed_as(crate::settings::OperatingMode::Cw) {
             Some((
@@ -17603,7 +17681,7 @@ impl Engine {
             return Err(why.to_string());
         }
         if !self.tx_allowed() {
-            return Err(self.licence_lock_text().to_string());
+            return Err(self.licence_lock_text());
         }
         // Nexus's own Flex client runs the radio's ATU: the cycle is the radio's carrier, where
         // the radio transmits, so it is judged as CW there too, as its tune carrier is. Only ever
@@ -18251,7 +18329,7 @@ impl Engine {
                 "tx",
                 "voice-keyer message refused: the dial is outside the licence's privileges",
             );
-            return Err(self.licence_lock_text().to_string());
+            return Err(self.licence_lock_text());
         }
         // The section allows its own emission here, but not a voice ([`Self::voice_allowed`]):
         // the words say it is phone the licence does not allow, not the frequency.
@@ -29174,6 +29252,11 @@ Pick the one you operate from on the Contesting tab in Settings.",
         self.tx_split_confirmed_rx = rx;
         // A split write the rig took leaves it receiving on A and transmitting on B.
         self.split_tx_on_vfo_a_hz = None;
+        // …and is newer than what was read of the split, and of the Sub it was written into.
+        self.other_receiver = self
+            .other_receiver
+            .filter(|o| o.rx == crate::dualrx::ReceiverId::Main)
+            .map(|o| OtherReceiver { split: None, ..o });
         // Whether it is the satellite's own uplink, recorded now: the next Doppler tick moves the
         // identity `sat_tx_mode_for_split` checks on to an uplink the loop has not written yet,
         // while the rig still transmits on this one ([`Self::sat_uplink_word`]).
@@ -31376,9 +31459,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
         }
         // …and the FM carrier the packet rides, at the transmit dial ([`Self::tx_carrier_allowed`]).
         if !self.tx_allowed() || !self.tx_carrier_allowed() {
-            return Err(
-                "TX locked — this frequency is outside your license privileges".to_string(),
-            );
+            return Err(self.frequency_lock_text());
         }
         if self.aprs_off_channel_on_a_pass() {
             return Err(APRS_REFUSED_PASS.to_string());
@@ -31838,7 +31919,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
             // the dial, where an FM carrier is not.
             Some((
                 "the dial is outside the licence's privileges",
-                APRS_REFUSED_PRIVILEGES,
+                self.refused_dial_words(APRS_REFUSED_PRIVILEGES),
             ))
         } else if self.aprs_off_channel_on_a_pass() {
             Some((
@@ -32480,9 +32561,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
             return Err(why.to_string());
         }
         if !self.tx_allowed() {
-            return Err(
-                "TX locked — this frequency is outside your license privileges".to_string(),
-            );
+            return Err(self.frequency_lock_text());
         }
         // Ownership from the ONE arbiter — everything except PSK itself:
         // sending while PSK transmits queues BEHIND the current over.
@@ -32536,7 +32615,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
         } else if in_section && !self.tx_allowed() {
             Some((
                 "the dial is outside the licence's privileges",
-                PSK_REFUSED_PRIVILEGES,
+                self.refused_dial_words(PSK_REFUSED_PRIVILEGES),
             ))
         } else {
             // ⛔ The keying-time call check: queued under another call than the station's now.
@@ -32969,9 +33048,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
             return Err(why.to_string());
         }
         if !self.tx_allowed() {
-            return Err(
-                "TX locked — this frequency is outside your license privileges".to_string(),
-            );
+            return Err(self.frequency_lock_text());
         }
         // Ownership from the ONE arbiter — everything except RTTY itself: sending
         // while RTTY transmits queues BEHIND the current over (type-ahead).
@@ -33137,7 +33214,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
         } else if in_section && !self.tx_allowed() {
             Some((
                 "the dial is outside the licence's privileges",
-                RTTY_REFUSED_PRIVILEGES,
+                self.refused_dial_words(RTTY_REFUSED_PRIVILEGES),
             ))
         } else {
             // ⛔ The keying-time call check: queued under another call than the station's now.
@@ -34418,7 +34495,7 @@ contact yourself."
             return Err(why.to_string());
         }
         if !self.tx_allowed() {
-            return Err(self.licence_lock_text().to_string());
+            return Err(self.licence_lock_text());
         }
         // A picture is not voice: where the class is held to CW and single-sideband voice, the
         // frequency a USB voice over keys on refuses it ([`Self::sstv_picture_allowed`]).
@@ -34541,7 +34618,7 @@ contact yourself."
                 if self.phone_mode_refused() {
                     SSTV_REFUSED_USB_ONLY
                 } else {
-                    SSTV_REFUSED_PRIVILEGES
+                    self.refused_dial_words(SSTV_REFUSED_PRIVILEGES)
                 },
             ))
         } else if in_section && !self.sstv_picture_allowed() {
@@ -35652,14 +35729,48 @@ contact yourself."
     /// on 60 m ([`Self::phone_mode_refused`]), [`PHONE_TEN_METER_SSB_ONLY`] when it is from 28.3 to
     /// 28.5 MHz ([`Self::phone_ssb_only_refused`]), else the frequency sentence every transmit path
     /// has said.
-    fn licence_lock_text(&self) -> &'static str {
+    fn licence_lock_text(&self) -> String {
         if self.phone_mode_refused() {
-            PHONE_USB_ONLY
+            PHONE_USB_ONLY.to_string()
         } else if self.phone_ssb_only_refused() {
-            PHONE_TEN_METER_SSB_ONLY
+            PHONE_TEN_METER_SSB_ONLY.to_string()
         } else {
-            "TX locked — this frequency is outside your license privileges"
+            self.frequency_lock_text()
         }
+    }
+
+    /// The frequency sentence of a licence refusal: the dial shown, or the other dial the radio may
+    /// transmit on when that one is the whole reason ([`Self::other_dial_refused`]).
+    fn frequency_lock_text(&self) -> String {
+        self.other_dial_lock_text().unwrap_or_else(|| {
+            "TX locked — this frequency is outside your license privileges".to_string()
+        })
+    }
+
+    /// What a section says of a send the licence gate dropped: `usual`, its own sentence about the
+    /// frequency shown, unless another dial is the reason.
+    pub(crate) fn refused_dial_words(&self, usual: &'static str) -> &'static str {
+        if self.other_dial_refused().is_some() {
+            REFUSED_OTHER_DIAL
+        } else {
+            usual
+        }
+    }
+
+    /// The words when the other dial is the whole reason: which one, and never the licence where
+    /// the radio has not said what it is.
+    pub fn other_dial_lock_text(&self) -> Option<String> {
+        let dial = self.other_dial_refused()?;
+        Some(match dial.mhz {
+            Some(mhz) => format!(
+                "TX locked — the radio may transmit on {}, {mhz:.4} MHz, and that is outside your \
+                 license privileges",
+                dial.rx.as_str().to_ascii_uppercase()
+            ),
+            None => "TX locked — SUB is selected, the radio may transmit on MAIN, and it has not \
+                     said which frequency MAIN is on. Press MAIN at the radio"
+                .to_string(),
+        })
     }
 
     /// THE KEY-TIME JUDGEMENT OF THE FREQUENCY THE NEXT OVER IS EMITTED ON: the whole licence
@@ -35712,6 +35823,98 @@ contact yourself."
     /// [`Self::every_tx_frequency`]'s frequency half: does `judge` pass every frequency the next
     /// over is emitted on, the connection aside?
     fn licence_frequencies(&self, judge: impl Fn(f64) -> bool) -> bool {
+        self.own_frequencies(&judge)
+            && self
+                .other_dials()
+                .into_iter()
+                .all(|dial| self.other_dial_passes(dial, &judge))
+    }
+
+    /// The dials the radio may transmit on beside the one [`Self::tx_emission_mhz`] judges, on a
+    /// radio that names its receivers (Main, Sub). All of them must be legal.
+    ///
+    /// ⛔ THE RECEIVER SELECTED IS NOT ALWAYS THE ONE THAT TRANSMITS, AND NOTHING SAYS WHICH IS.
+    /// The dial shown is the selected receiver's. With no split an IC-7610 (7600, 785x, 7800)
+    /// transmits on Main whichever is selected, an FTX-1 on the one selected; and Hamlib answers
+    /// "which VFO transmits" on such an Icom by repeating the one selected. So with Sub selected
+    /// both are judged, and a Main that has not been read refuses (not for `Open`, which no
+    /// frequency refuses).
+    ///
+    /// ⛔ AND A SPLIT NEXUS SET IS THE RADIO'S TO CHANGE. Its transmit dial (the Sub's) may be
+    /// turned, or the split ended, at the panel. What the radio last read of it is judged too: the
+    /// Sub's dial while it says split, the dials of no split once it says not.
+    ///
+    /// Only ever more to pass, on top of the gate as it was: no reading here unlocks anything. Not
+    /// on a satellite pass, whose Main and Sub are the pass's own.
+    fn other_dials(&self) -> Vec<OtherDial> {
+        use crate::dualrx::ReceiverId::{Main, Sub};
+        if self.sat_pass_engaged {
+            return Vec::new();
+        }
+        let read = self.other_receiver;
+        let split = read.and_then(|o| o.split);
+        let of = |rx| {
+            read.filter(|o| o.rx == rx)
+                .map(|o| o.hz as f64 / 1_000_000.0)
+        };
+        let mut dials = Vec::new();
+        if self.tx_split_confirmed_hz.is_some() {
+            if split != Some(false) {
+                dials.extend(of(Sub).map(|mhz| OtherDial {
+                    rx: Sub,
+                    mhz: Some(mhz),
+                }));
+                return dials;
+            }
+            dials.push(OtherDial {
+                rx: if self.sub_selected { Sub } else { Main },
+                mhz: Some(self.settings.dial_mhz),
+            });
+        } else if split == Some(true) {
+            return dials; // split at the radio: it transmits on the Sub, the dial shown
+        }
+        if self.sub_selected {
+            dials.push(OtherDial {
+                rx: Main,
+                mhz: of(Main),
+            });
+        }
+        dials
+    }
+
+    /// Does `judge` pass `dial`, with the XIT and the repeater shift Nexus commanded and without?
+    /// (They were commanded on the receiver selected; whether they move the other is the radio's.)
+    fn other_dial_passes(&self, dial: OtherDial, judge: &impl Fn(f64) -> bool) -> bool {
+        let shift = self.xit_offset_mhz() + self.rptr_shift_mhz();
+        match dial.mhz {
+            Some(mhz) => judge(mhz) && (shift == 0.0 || judge(mhz + shift)),
+            None => matches!(
+                self.settings.license_class,
+                crate::settings::LicenseClass::Open
+            ),
+        }
+    }
+
+    /// The other dial that is the whole reason the licence refuses the next over: everything
+    /// judged before it passes ([`Self::other_dials`]).
+    ///
+    /// DISPLAY ONLY: it picks the words for a refusal [`Self::tx_allowed`] has already made.
+    fn other_dial_refused(&self) -> Option<OtherDial> {
+        if self.tx_allowed() {
+            return None;
+        }
+        let frame = self.tx_data_frame();
+        let judge = |mhz| self.emission_in_use_allowed_as(self.settings.operating_mode, mhz, frame);
+        if !self.own_frequencies(&judge) {
+            return None;
+        }
+        self.other_dials()
+            .into_iter()
+            .find(|&dial| !self.other_dial_passes(dial, &judge))
+    }
+
+    /// [`Self::licence_frequencies`] for the dial or split frequency Nexus knows it transmits on.
+    fn own_frequencies(&self, judge: &impl Fn(f64) -> bool) -> bool {
         // The rig says split and we cannot say where it transmits — refuse rather than judge
         // the dial, which under split is an unrelated number.
         if self.tx_freq_verdict() == TxFreqVerdict::SplitUnverified {
@@ -37698,6 +37901,12 @@ contact yourself."
             self.tx_source_verdict().emission_mhz,
         );
         s.radio.phone_mode_refused = self.phone_mode_refused();
+        s.radio.tx_other_dial = self
+            .other_dial_refused()
+            .map(|dial| crate::dto::TxOtherDial {
+                receiver: dial.rx.as_str().to_string(),
+                mhz: dial.mhz,
+            });
         s.radio.data_mode_refusal = self.data_mode_refusal();
         // The FM-channel hold as `rig_mode_effective` reads it, so the Phone cockpit's AUTO says
         // what is commanded on a kept FM channel.

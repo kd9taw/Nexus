@@ -182,6 +182,7 @@ import { catDetailText } from '../features/catDetail'
 import { SplitControl } from './SplitControl'
 import type { MessageKey } from '../i18n'
 import { useNeededBoard, useSpotsFeed } from '../features/selfFed/feeds'
+import { txOtherDialWords } from '../features/txOtherDial'
 
 /** This cockpit's INVARIANT vocabulary — the words that are technical tokens rather than
  *  prose, gathered here so the i18n guard reads them as the deliberate constants they are:
@@ -1450,7 +1451,9 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
     if (on && !snapRef.current.radio.txAllowed) {
       const radio = snapRef.current.radio
       pushToast(
-        radio.txRefusal ?? (radio.phoneModeRefused ? t('phone.tx.usbOnly') : t('phone.tx.locked')),
+        radio.txRefusal ??
+          txOtherDialWords(radio) ??
+          (radio.phoneModeRefused ? t('phone.tx.usbOnly') : t('phone.tx.locked')),
         'info',
         3500,
       )
@@ -4263,6 +4266,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
           title={
             !snap.radio.txAllowed
               ? snap.radio.txRefusal ??
+                txOtherDialWords(snap.radio) ??
                 (snap.radio.phoneModeRefused
                   ? 'TX locked — 60 m allows only USB phone (pick USB or AUTO)'
                   : 'TX locked — outside your license privileges (pick a band, or change your license in Settings)')

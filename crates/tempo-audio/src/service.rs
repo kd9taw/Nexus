@@ -17129,6 +17129,8 @@ impl RadioLoop {
                                 }
                                 Some(false) => {}
                             }
+                        } else if have_budget() {
+                            self.tend_other_receiver(engine, rig, now);
                         }
                         // DSP funcs (NB/NR/notch=ANF/COMP/VOX): one GET per still-supported func on
                         // the slow sub-cadence, mirroring the S-meter's lazy-capability + miss-

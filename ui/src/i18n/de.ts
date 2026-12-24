@@ -4694,6 +4694,8 @@ export const DE: PartialCatalog = {
   "bandTiles.title.best": "Das derzeit beste Band laut Band-Berater",
   "bandTiles.title.rig": "Ihr Funkgerät ist auf diesem Band",
   "bandTiles.title.focus": "Klicken zeigt dieses Band auf der Karte, erneutes Klicken hebt es auf",
+  'txLock.otherDial': 'TX gesperrt — das Funkgerät sendet möglicherweise auf {{receiver}}, {{mhz}} MHz, und das liegt außerhalb der Lizenzrechte.',
+  'txLock.mainUnread': 'TX gesperrt — SUB ist gewählt, das Funkgerät sendet möglicherweise auf MAIN und hat die Frequenz von MAIN nicht gemeldet. Am Funkgerät MAIN drücken.',
   'bandPicker.txLock.splitTitle':
     'TX gesperrt — Ihre Split-Sendefrequenz, {{tx}} MHz, liegt außerhalb Ihrer Lizenzrechte. Der Empfang auf {{rx}} MHz ist in Ordnung.',
   "bandPicker.txLock.title": "Diese Frequenz/Betriebsart liegt außerhalb der Lizenzrechte — Senden ist gesperrt. Oben ein Band wählen oder die Lizenzklasse in den Einstellungen ändern.",
