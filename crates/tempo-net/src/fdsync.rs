@@ -1522,7 +1522,7 @@ pub enum Mark {
 /// ⭐ **What a position owes its host, read in one go**
 /// ([`PositionSync::outbox_after`]): its take-back marks, and its rows. One read, so the two
 /// cannot disagree about a contact taken back or put back between them. The pump sends the
-/// take-backs, then the rows, then what was put back: a host never acks a row past one this position took back before it
+/// take-backs, then the rows, then what was put back past the host's ack: a host never acks a row past one this position took back before it
 /// heard of the take-back, which is what keeps "every own live row past the ack" the whole
 /// of what a host lacks.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -1654,6 +1654,33 @@ pub fn join_target(typed: &str) -> String {
 pub fn join_address(typed: &str) -> Option<std::net::SocketAddr> {
     use std::net::ToSocketAddrs;
     join_target(typed).to_socket_addrs().ok()?.next()
+}
+
+/// Send each of `marks` this session has not sent yet (`marked`: by seq, `true` = a take-back).
+fn send_marks(
+    w: &mut impl Write,
+    marked: &mut std::collections::HashMap<u64, bool>,
+    marks: Vec<Mark>,
+) -> std::io::Result<()> {
+    for mark in marks {
+        match mark {
+            Mark::Retract { pos, seq } => {
+                if marked.insert(seq, true) != Some(true) {
+                    w.write_all(encode_line(&Msg::Retract { pos, seq }).as_bytes())?;
+                }
+            }
+            // The row first: a host that never had it merges it, kept out until the
+            // restore lifts its tombstone.
+            Mark::Restore(row) => {
+                if marked.insert(row.seq, false) != Some(false) {
+                    let (pos, seq) = (row.pos.clone(), row.seq);
+                    w.write_all(encode_line(&Msg::Qso(*row)).as_bytes())?;
+                    w.write_all(encode_line(&Msg::Restore { pos, seq }).as_bytes())?;
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 /// One connected session: join → welcome → stream the gap → duplex pump.
@@ -1801,35 +1828,21 @@ fn run_position_session(
         if welcomed && have_view {
             // Stream the outbox: the take-backs the host lacks first, then everything past
             // what is both acked and already written this session (a fresh QSO extends it
-            // live), then what was put back. ⛔ In that order: a host answers with the highest
-            // number it has, so a contact put back that reached it before the ones that wait
-            // would, on a link cut there, count them as in and they would never be sent.
+            // live). ⛔ What was put back goes with the take-backs only up to that ack, and past
+            // it after the rows: a host answers with the highest number it has, so one that
+            // reached it before the contacts that wait would, on a link cut there, count them as
+            // in, and they would never be sent.
             let from = sent_to.max(acked);
             let Outbox { marks, rows } = backend.outbox_after(from);
-            let mut put_back = Vec::new();
-            for mark in marks {
-                match mark {
-                    Mark::Retract { pos, seq } => {
-                        if marked.insert(seq, true) != Some(true) {
-                            writer.write_all(encode_line(&Msg::Retract { pos, seq }).as_bytes())?;
-                        }
-                    }
-                    Mark::Restore(row) => put_back.push(row),
-                }
-            }
+            let (last, first): (Vec<_>, Vec<_>) = marks
+                .into_iter()
+                .partition(|m| matches!(m, Mark::Restore(row) if row.seq > from));
+            send_marks(&mut writer, &mut marked, first)?;
             for row in rows {
                 sent_to = sent_to.max(row.seq);
                 writer.write_all(encode_line(&Msg::Qso(row)).as_bytes())?;
             }
-            // The row first: a host that never had it merges it, kept out until the restore
-            // lifts its tombstone.
-            for row in put_back {
-                if marked.insert(row.seq, false) != Some(false) {
-                    let (pos, seq) = (row.pos.clone(), row.seq);
-                    writer.write_all(encode_line(&Msg::Qso(*row)).as_bytes())?;
-                    writer.write_all(encode_line(&Msg::Restore { pos, seq }).as_bytes())?;
-                }
-            }
+            send_marks(&mut writer, &mut marked, last)?;
         }
         if welcomed {
             let beat = last_beat.elapsed().as_secs() >= PING_SECS;
@@ -3837,7 +3850,7 @@ mod tests {
     /// ⭐ **The pump sends nothing of its log until it has the host's view, then its take-backs
     /// before its rows, and each once.** A scripted host welcomes it (acked 2), says it holds row
     /// 2 taken back, and holds its snap back 400 ms: no row and no mark may come before the snap.
-    /// Then, in order: the take-back of row 4, row 3, then row 2 and its restore — and once the
+    /// Then, in order: the take-back of row 4, row 2 and its restore, then row 3 — and once the
     /// host has answered both, neither is sent again.
     #[test]
     fn a_position_sends_its_take_backs_before_its_rows_once_it_has_the_hosts_view() {
@@ -3903,8 +3916,8 @@ mod tests {
         let lines: Vec<&str> = log.iter().map(|(_, l)| l.as_str()).collect();
         assert_eq!(
             lines,
-            ["retract 4", "qso 3", "qso 2", "restore 2"],
-            "take-backs first, then the rows past the ack, then what was put back, each once"
+            ["retract 4", "qso 2", "restore 2", "qso 3"],
+            "take-backs first, each once, then the rows past the ack"
         );
     }
 
@@ -3976,8 +3989,8 @@ mod tests {
     }
 
     /// ⛔ **A LINK CUT AT ANY LINE LOSES NO CONTACT**, on a host whose answer is the highest number it
-    /// has, as every host before this one answers: a contact put back goes after the ones that
-    /// wait, so the host never has it without them. The host closes the link once at each line it
+    /// has, as every host before this one answers: a contact put back past that number goes after
+    /// the ones that wait, so the host never has it without them. The host closes the link once at each line it
     /// is sent, before it takes the line and after, and the laptop's next try ends with the host
     /// holding every contact.
     #[test]
