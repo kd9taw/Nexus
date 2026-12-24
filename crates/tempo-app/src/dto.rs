@@ -5857,6 +5857,11 @@ pub struct AppSnapshot {
     pub club_link: Option<ClubLinkDto>,
     /// Signals decoded in the most recent RX slot (live decode feed).
     pub recent_decodes: Vec<DecodeRow>,
+    /// What the earlier passes over the period of `recent_decodes` found, which its latest pass
+    /// left out of that list because it was shown already: with `recent_decodes`, every station of
+    /// the period, for the calls over the waterfall. Display only; nothing here is a new decode.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub earlier_decodes: Vec<DecodeRow>,
     /// The period a band or mode change caught while it was being decoded, which WSJT-X shows
     /// and so does this: display only, under the band, dial and mode it was heard on. Absent
     /// unless there is one, until the next period of the new band or mode decodes.

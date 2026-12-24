@@ -173,7 +173,7 @@ export interface DecodeTag {
 }
 
 /** What the FT cockpit draws on its RF scope: the side of the dial, the RX and TX audio offsets, and
- *  the newest slot's decodes. */
+ *  the last period's decodes. */
 export interface FtOverlay {
   side: 1 | -1
   rxHz: number
@@ -182,13 +182,19 @@ export interface FtOverlay {
 }
 
 /** The FT cockpit's overlay from its snapshot: the FT8 and FT4 decodes that name a sender, never our
- *  own transmission. */
-export function ftOverlay(decodes: readonly DecodeRow[], rxHz: number, txHz: number, sideband: string): FtOverlay {
+ *  own transmission. `earlier`: what the period's earlier decode passes found (`earlierDecodes`). */
+export function ftOverlay(
+  decodes: readonly DecodeRow[],
+  rxHz: number,
+  txHz: number,
+  sideband: string,
+  earlier: readonly DecodeRow[] = [],
+): FtOverlay {
   return {
     side: dataSide(sideband),
     rxHz,
     txHz,
-    decodes: decodes
+    decodes: [...decodes, ...earlier]
       .filter((d) => (d.tier === 'FT8' || d.tier === 'FT4') && !d.mine && d.from)
       .map((d) => ({ call: d.from!, hz: d.freqHz, snr: d.snr, me: d.directedToMe })),
   }

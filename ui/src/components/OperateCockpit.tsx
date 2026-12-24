@@ -587,10 +587,10 @@ export function OperateCockpit({
   // a restart opens on the whole band.
   const [bandSearch, setBandSearch] = useState('')
   const [rosterSort, setRosterSort] = useState<RosterSort>(DEFAULT_ROSTER_SORT)
-  // The RF scope pane's FT overlay: the newest slot's decodes and the RX/TX offsets, at dial ± offset.
+  // The RF scope pane's FT overlay: the last period's decodes and the RX/TX offsets, at dial ± offset.
   const rfFt = useMemo(
-    () => ftOverlay(snap.recentDecodes ?? [], snap.radio.rxOffsetHz, snap.radio.txOffsetHz, snap.radio.sideband),
-    [snap.recentDecodes, snap.radio.rxOffsetHz, snap.radio.txOffsetHz, snap.radio.sideband],
+    () => ftOverlay(snap.recentDecodes ?? [], snap.radio.rxOffsetHz, snap.radio.txOffsetHz, snap.radio.sideband, snap.earlierDecodes),
+    [snap.recentDecodes, snap.earlierDecodes, snap.radio.rxOffsetHz, snap.radio.txOffsetHz, snap.radio.sideband],
   )
   const slotBase = useRef({ ms: snap.radio.nextSlotMs, at: Date.now() })
   useEffect(() => {
