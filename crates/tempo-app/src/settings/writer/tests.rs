@@ -1041,7 +1041,9 @@ impl Window {
         self.refuses.store(true, SeqCst);
         let before = self.tries.load(SeqCst);
         hand_over(&self.w, &self.told, n);
+        let patience = Instant::now() + Duration::from_secs(20);
         while self.tries.load(SeqCst) == before {
+            assert!(Instant::now() < patience, "{n} was never tried");
             std::thread::sleep(Duration::from_millis(1));
         }
     }
@@ -1086,15 +1088,15 @@ fn the_last_press_stays_whichever_lands_first() {
     assert_eq!((here.told(), there.told()), (1, 1));
 }
 
-/// ⛔ THE CLOCK IS SET, back or forward, before, between and after two presses. The last press
-/// stays or its caller is told, never neither; and afterwards the setting changes as ever, in both
-/// windows, with nothing said.
+/// ⛔ THE CLOCK IS SET, back or forward, before, between and after two presses, and between the two
+/// writes. The last press stays or its caller is told, never neither; and afterwards the setting
+/// changes as ever, in both windows, with nothing said.
 #[test]
 fn a_clock_that_is_set_never_loses_a_press_in_silence() {
     let hour = 3_600_000_000_i64;
     std::thread::scope(|scope| {
         for step in [-hour, -2_000_000, 2_000_000, hour] {
-            for at in 0..3 {
+            for at in 0..4 {
                 for older_first in [false, true] {
                     scope.spawn(move || {
                         let case = format!("clock-{step}-{at}-{older_first}");
@@ -1112,13 +1114,13 @@ fn a_clock_that_is_set_never_loses_a_press_in_silence() {
                         set(1);
                         newer.waits_with(2);
                         set(2);
-                        if older_first {
-                            older.lands(&[]);
-                            newer.lands(&[]);
-                        } else {
-                            newer.lands(&[]);
-                            older.lands(&[]);
-                        }
+                        let (first, second) = match older_first {
+                            true => (&older, &newer),
+                            false => (&newer, &older),
+                        };
+                        first.lands(&[]);
+                        set(3);
+                        second.lands(&[]);
                         let now = on_disk(&d.settings());
                         assert!(now == 2 || newer.told() == 1, "{case}: {now}, in silence");
                         assert!(older_first || older.told() == 1, "{case}: older not told");
