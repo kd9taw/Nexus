@@ -61,6 +61,54 @@ fn the_rest_of_a_tempo_message_goes_out_unless_the_save_affects_transmitting() {
     assert_eq!(overs(Some(WATCHDOG)), 1);
 }
 
+/// The over a busy decoder's boundary builds, with the engine let go of, and `change` saved while
+/// it builds: how many times it keyed. `None` when this computer took more than half the slot to
+/// build it: the build waits for the modem, which every other test's decode takes too, and an over
+/// whose slot is gone is refused at its commit whatever was saved, so such a run says nothing.
+fn keyed_after_a_save_during_the_build(change: Change) -> Option<usize> {
+    let mut s = Scene::new(Tier::Ft8);
+    let _held = ft_midover::HeldWorker::install(&mut s.state);
+    to_the_busy_boundary(&mut s, false);
+    let engine = s.engine.clone();
+    let (holding, held) = std::sync::mpsc::channel();
+    let holder = std::thread::spawn(move || {
+        let modem = loop {
+            match tempo_core::modes::Ft8A7ResetGuard::try_acquire() {
+                Some(modem) => break modem,
+                None => std::thread::sleep(Duration::from_millis(10)),
+            }
+        };
+        holding.send(()).unwrap();
+        // The loop holds the engine from its look at the decoder until the over is planned, so an
+        // engine that says it transmits, and can be had, is one let go of for the build; and the
+        // build waits for the modem held here.
+        let give_up = std::time::Instant::now() + Duration::from_secs(20);
+        let mut building = false;
+        while !building && std::time::Instant::now() < give_up {
+            building = engine.lock().unwrap().snapshot().radio.transmitting;
+            if building {
+                save(&engine, change);
+            } else {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
+        drop(modem);
+        building
+    });
+    held.recv().unwrap();
+    let boundary = s.t;
+    s.run_to(boundary);
+    let late_ms = now_unix_ms() - boundary;
+    let saved = holder.join().unwrap();
+    if late_ms > s.period_ms() / 2.0 {
+        return None;
+    }
+    assert!(saved, "premise: the save landed during the build");
+    assert_eq!(s.state.dropped_decodes, 1, "premise: the decoder was busy");
+    s.run_to(s.t + 200.0);
+    Some(s.sent("T 1"))
+}
+
 /// PROMISE: an over the busy decoder's boundary is building, with the engine let go of, keys after
 /// a save that lands during the build and does not affect transmitting; ⛔ after one that does it
 /// is refused at its commit.
@@ -68,34 +116,9 @@ fn the_rest_of_a_tempo_message_goes_out_unless_the_save_affects_transmitting() {
 fn an_over_being_built_keys_unless_the_save_affects_transmitting() {
     let _one = crate::one_modem_holder();
     for (change, keyed) in [(UNITS, 1), (WATCHDOG, 0)] {
-        let mut s = Scene::new(Tier::Ft8);
-        let _held = ft_midover::HeldWorker::install(&mut s.state);
-        to_the_busy_boundary(&mut s, false);
-        let engine = s.engine.clone();
-        let (holding, held) = std::sync::mpsc::channel();
-        let holder = std::thread::spawn(move || {
-            let modem = loop {
-                match tempo_core::modes::Ft8A7ResetGuard::try_acquire() {
-                    Some(modem) => break modem,
-                    None => std::thread::sleep(Duration::from_millis(10)),
-                }
-            };
-            holding.send(()).unwrap();
-            std::thread::sleep(PRESS_AT);
-            save(&engine, change);
-            let saved = std::time::Instant::now();
-            std::thread::sleep(HOLD - PRESS_AT);
-            drop(modem);
-            saved
-        });
-        held.recv().unwrap();
-        let boundary = s.t;
-        s.run_to(boundary);
-        let built = std::time::Instant::now();
-        let saved = holder.join().unwrap();
-        assert!(saved < built, "premise: the save landed during the build");
-        assert_eq!(s.state.dropped_decodes, 1, "premise: the decoder was busy");
-        s.run_to(s.t + 200.0);
-        assert_eq!(s.sent("T 1"), keyed);
+        let sent = (0..10)
+            .find_map(|_| keyed_after_a_save_during_the_build(change))
+            .expect("premise: one build in ten is done within half a slot");
+        assert_eq!(sent, keyed);
     }
 }
