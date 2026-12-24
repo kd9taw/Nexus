@@ -1670,6 +1670,24 @@ fn a_radio_that_never_answered_cat_is_not_held_by_the_repeater() {
     assert!(s.rig.keyed);
 }
 
+/// …nor for one that is silent from the start, its PTT on a line of its own: once the link is found
+/// down the key goes out, as ever.
+#[test]
+fn a_radio_silent_from_the_start_is_not_held_by_the_repeater() {
+    for (what, model, takes, caps) in RADIOS {
+        let mut s = Scene::on(model, radio(takes, caps));
+        s.edit(|to| to.rig_model = model);
+        s.own_line = true;
+        s.state.last_rig_poll = 0.0; // the scene's clock, not the wall's
+        s.link_goes_down();
+        s.in_phone();
+        s.steps_of(4, 20.0);
+        s.engine.lock().unwrap().set_ptt(true);
+        s.steps_of(10, 20.0);
+        assert!(s.rig.keyed, "{what}");
+    }
+}
+
 /// The radio holds the first repeater, minus 600 kHz, and its own knob has it on 144.390 MHz, where
 /// a key goes out on 143.790 MHz, below the band.
 fn knob_off_the_repeater(model: u32, takes: Takes, caps: &'static str) -> Scene {
@@ -2021,7 +2039,7 @@ impl Scene {
         self.silent(&[""]);
         for _ in 0..40 {
             self.steps(1);
-            if self.state.cat_ok == Some(false) {
+            if self.state.cat_link_down() {
                 break;
             }
         }
