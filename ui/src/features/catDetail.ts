@@ -1,8 +1,8 @@
 // The CAT status / Test CAT detail, the UI half. The detail is the backend's own report and passes
 // through verbatim, in English, with these exceptions: a launch Nexus refused itself for the serial
 // handshake, one it refused because this Hamlib cannot confirm the RTS/DTR holds, a NET rigctl
-// radio that was given a serial port, transmit turned off by a silent CAT link, and a tone changed
-// under a satellite split. Those sentences are the operator's to act on, so they are shown in
+// radio that was given a serial port, transmit turned off by a silent CAT link, a tone changed
+// under a satellite split, and transmit held for a split off the radio did not confirm. Those sentences are the operator's to act on, so they are shown in
 // their language.
 //
 // The refusal: Serial handshake is declared Hardware (RTS/CTS) on a port where RTS keys the
@@ -22,6 +22,8 @@
 // A CTCSS tone changed under a standing satellite split: `SAT_SPLIT_TONE_CHANGED` (the tone in
 // `{{tone}}`, carried across as sent) and `SAT_SPLIT_TONE_OFF` in crates/tempo-audio/src/service.rs,
 // the same way.
+//
+// Transmit held for split off: `SPLIT_OFF_UNCONFIRMED` in the same file, the same way.
 
 import { EN, t } from '../i18n'
 
@@ -57,6 +59,7 @@ export function catDetailText(detail: string): string {
     )
     .replace(SAT_TONE_SENTENCE, (_, tone: string) => t('settings.rigControl.satSplitToneChanged', { tone }))
     .replace(EN['settings.rigControl.satSplitToneOff'], () => t('settings.rigControl.satSplitToneOff'))
+    .replace(EN['settings.rigControl.splitOffUnconfirmed'], () => t('settings.rigControl.splitOffUnconfirmed'))
 }
 
 /**

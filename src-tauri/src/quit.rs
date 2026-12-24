@@ -878,6 +878,8 @@ mod tests {
     ///   outside the attached-only branch: what was queued before the attach is the operator's
     ///   too;
     /// - the Windows update flushes before the installer ends the process without a quit;
+    /// - each of the two waits for the recordings as well, the quit once the radio loop has ended
+    ///   its own;
     /// - `choose_radio` flushes before it spawns the instance that seeds its profile from the file.
     #[test]
     fn every_exit_puts_the_last_settings_change_on_the_disk() {
@@ -895,6 +897,12 @@ mod tests {
         assert!(
             at(update, "persist_other_journals(&app);") < at(update, "flush_settings();"),
             "the Windows update flushes the settings before the installer"
+        );
+        assert!(
+            at(cleanup, "stop_the_radio();") < at(cleanup, "settle_recordings();")
+                && at(cleanup, "persist_journals(") < at(cleanup, "settle_recordings();")
+                && update.contains("settle_recordings();"),
+            "a recording ends whole when Nexus closes, after the logbook"
         );
         let choose = body_of(lib, "fn choose_radio(");
         assert!(

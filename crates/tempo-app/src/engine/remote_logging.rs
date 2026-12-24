@@ -291,14 +291,24 @@ impl PendingLogEdits {
     }
 }
 
-/// File and directory persistence after an Engine-owned rename/removal. This
-/// proves the specific filesystem operation, not later unchanged station state.
+/// The journal's write or removal, handed to the journals' own thread
+/// ([`tempo_core::journal`]) under Engine and waited for here with it released,
+/// then the folder's sync. This proves the journal reached the disk, not later
+/// unchanged station state.
 #[derive(Debug)]
 pub struct JournalSync {
+    written: tempo_core::journal::JournalMark,
+    path: PathBuf,
     parent: Option<File>,
+    /// Its temporary file goes with it, off Engine.
+    _prepared: Option<PreparedPendingJournal>,
 }
 impl JournalSync {
+    /// Call without holding Engine: it waits for the disk.
     pub fn sync(self) -> io::Result<()> {
+        if !self.written.landed(&self.path) {
+            return Err(io::Error::other("the held contacts' journal failed"));
+        }
         if let Some(parent) = self.parent {
             parent.sync_all()?;
         }
@@ -307,17 +317,18 @@ impl JournalSync {
 }
 
 fn journal_parent(path: &std::path::Path) -> io::Result<Option<File>> {
+    let parent = path
+        .parent()
+        .ok_or_else(|| io::Error::other("journal parent unavailable"))?;
+    if !std::fs::metadata(parent)?.is_dir() {
+        return Err(io::Error::other("the journal's folder is not a folder"));
+    }
     #[cfg(unix)]
     {
-        File::open(
-            path.parent()
-                .ok_or_else(|| io::Error::other("journal parent unavailable"))?,
-        )
-        .map(Some)
+        File::open(parent).map(Some)
     }
     #[cfg(not(unix))]
     {
-        let _ = path;
         Ok(None)
     }
 }
@@ -327,8 +338,9 @@ pub struct PendingJournalWrite {
     pending: PendingLogIdentity,
 }
 
-/// A synced temporary journal. Dropping an unpublished preparation removes only
-/// its own file. Publication must recheck the held contact under Engine.
+/// A synced temporary journal: the proof that the disk takes this contact.
+/// Dropping it removes only its own file. Publication must recheck the held
+/// contact under Engine, and writes the live queue in its place.
 #[derive(Debug)]
 pub struct PreparedPendingJournal {
     pending: PendingLogIdentity,
@@ -569,7 +581,11 @@ impl Engine {
     }
 
     /// Publish only if no local confirmation, discard, replacement or path
-    /// change occurred while the temporary file was being synced.
+    /// change occurred while the temporary file was being synced. What is
+    /// published is the live queue ([`Self::persist_pending_qso`]): the held
+    /// contact, and those that joined it since or wait for Log QSO. It goes
+    /// through the journals' own thread with every other write of the file, so
+    /// it lands in the order the hold changed.
     pub fn publish_pending_qso_journal(
         &mut self,
         mut prepared: PreparedPendingJournal,
@@ -587,25 +603,17 @@ impl Engine {
         {
             return Err(LogFailure::PersistenceUnconfirmed);
         }
-        std::fs::rename(
-            &prepared.temporary,
-            prepared
-                .pending
-                .path
-                .as_ref()
-                .ok_or(LogFailure::PersistenceUnconfirmed)?,
-        )
-        .map_err(|_| LogFailure::PersistenceUnconfirmed)?;
-        // The temporary file holds the ONE contact this publication prepared, which was the
-        // whole queue when it started (`log_current_qso_for_sync` refuses while a hold exists).
-        // A local completion can have joined the queue since — the rename would then leave those
-        // out of the journal — so rewrite it from the live queue.
-        // So can the contacts waiting for Log QSO, which this one contact leaves out too.
-        if self.pending_logs_waiting() > 0 || !self.set_aside_qsos.is_empty() {
-            self.persist_pending_qso();
-        }
+        let path = prepared
+            .pending
+            .path
+            .clone()
+            .ok_or(LogFailure::PersistenceUnconfirmed)?;
+        self.persist_pending_qso();
         Ok(JournalSync {
+            written: self.journal_mark(),
+            path,
             parent: prepared.parent.take(),
+            _prepared: Some(prepared),
         })
     }
 
@@ -657,7 +665,9 @@ impl Engine {
     }
 
     /// The host must authorize an explicit discard or hold a synced append
-    /// proof. A failed deletion retains the in-memory contact for recovery.
+    /// proof. A journal whose folder cannot be opened retains the in-memory
+    /// contact for recovery. A removal that fails later is the sync's to report:
+    /// the journal then still holds the contact, and the next launch offers it.
     pub fn discard_pending_log_for_sync(
         &mut self,
         pending: &PendingLogIdentity,
@@ -670,23 +680,16 @@ impl Engine {
             .as_ref()
             .ok_or(LogFailure::PersistenceUnconfirmed)?;
         let parent = journal_parent(path).map_err(|_| LogFailure::PersistenceUnconfirmed)?;
-        // A journal kept in place (unreadable, and it could not be moved aside) is not this hold's:
-        // nothing of this session was written there, so there is nothing to remove, and removing it
-        // would delete the contacts it holds.
-        if !tempo_core::keep_aside::refuses(path) {
-            match std::fs::remove_file(path) {
-                Ok(()) => {}
-                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-                Err(_) => return Err(LogFailure::PersistenceUnconfirmed),
-            }
-        }
         self.replace_pending_log(None);
-        // The file held everything waiting, not only this hold: the contacts behind it in the
-        // popup and those waiting for Log QSO are journaled again.
-        if !self.pending_logs.is_empty() || !self.set_aside_qsos.is_empty() {
-            self.persist_pending_qso();
-        }
-        Ok(JournalSync { parent })
+        // Written again without this hold, or removed when nothing else is held. A journal kept in
+        // place (unreadable, and it could not be moved aside) is left alone.
+        self.persist_pending_qso();
+        Ok(JournalSync {
+            written: self.journal_mark(),
+            path: path.clone(),
+            parent,
+            _prepared: None,
+        })
     }
 }
 
@@ -1211,6 +1214,7 @@ mod tests {
             GridSource::LookedUp,
         )));
         fixture.engine.persist_pending_qso();
+        fixture.engine.journal_mark().wait();
         assert_eq!(
             fixture
                 .engine
@@ -1251,6 +1255,7 @@ mod tests {
         assert!(fixture.engine.discard_pending_log(&key));
         fixture.engine.load_pending_qso(original);
         fixture.engine.persist_pending_qso();
+        fixture.engine.journal_mark().wait();
         let before = std::fs::read(fixture.dir.join("pending.json")).unwrap();
         assert_eq!(
             fixture
@@ -1260,6 +1265,7 @@ mod tests {
             LogFailure::StalePending
         );
         assert!(!temporary.exists());
+        fixture.engine.journal_mark().wait();
         assert_eq!(
             std::fs::read(fixture.dir.join("pending.json")).unwrap(),
             before

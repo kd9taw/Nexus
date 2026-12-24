@@ -605,6 +605,29 @@ contains
   end subroutine c_to_fstr12
 
   !-------------------------------------------------------------------------
+  ! ft1_fading_tries
+  !   Decode one slot and return how many candidates went to the fading search,
+  !   the work tempofast_decode.f90 bounds with MAX_FADING_TRIES. For tests.
+  !-------------------------------------------------------------------------
+  function ft1_fading_tries(iwave, nfa, nfb, ndepth) result(n) &
+       bind(C, name="ft1_fading_tries")
+    integer(c_int16_t),     intent(in) :: iwave(FT1_NMAX)
+    integer(c_int), value,  intent(in) :: nfa, nfb, ndepth
+    integer(c_int)                     :: n
+    type(ft1_decoder) :: decoder
+    integer(kind=2)   :: iwave_l(FT1_NMAX)
+    character(len=12) :: nocall
+
+    g_count = 0
+    nocall = ' '
+    iwave_l(1:FT1_NMAX) = int(iwave(1:FT1_NMAX), kind=2)
+    decoder%callback => ft1_collect_cb
+    call decoder%decode(ft1_collect_cb, iwave_l, 0, (nfa+nfb)/2, nfa, nfb, &
+         int(ndepth), .false., 0, nocall, nocall)
+    n = decoder%fading_tries
+  end function ft1_fading_tries
+
+  !-------------------------------------------------------------------------
   ! ft1_harq_reset
   !   Clear all IR-HARQ soft-combining buffers. Call this on band change, QSO
   !   change, or an intentional QSY so a new exchange does not combine with

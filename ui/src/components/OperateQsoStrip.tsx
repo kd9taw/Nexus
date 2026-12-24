@@ -55,8 +55,9 @@ import { modeMismatch } from '../shell/ShellBars'
 import { RadioTuneNote, tuneNoteShown } from './RadioTuneNote'
 import { Faces, FtAtuButton } from './FtAtuButton'
 import { upperTyped } from '../typedInput'
-import { alarmWords, useCriticalLane } from './TxAlarmBanner'
+import { AlarmWords, alarmWords, useCriticalLane } from './TxAlarmBanner'
 import { withErrorToast } from '../toast'
+import type { StatusItem } from '../status'
 import { useFrameInfo } from '../features/boards/BoardFrame'
 import type { BoardTier } from '../features/boards/boardGrid'
 import { classifyViewport, useViewportClass, useViewportSize } from '../useViewport'
@@ -995,14 +996,15 @@ export function OperateQsoStrip({
   const catOff = radio && !radio.txEnabled ? catSaysTxOff(radio.catDetail) : null
 
   // THE NOTE CELL'S ENTRIES, highest first: transmitter alarm · critical lane · TX refusal · watchdog stop ·
-  // tune note · CAT says TX is off · rig-mode mismatch · narrow filter · SuperFox / Hound · contest advisories ·
+  // tune note · CAT says TX is off · the log is not saved · rig-mode mismatch · narrow filter · SuperFox / Hound · contest advisories ·
   // contest chip · IF shift · contour.
   const notes: StripNote[] = []
   for (const a of alarms ?? []) notes.push({ key: `alarm-${a.id}`, level: 'alarm', text: alarmWords(a), alarmId: a.id })
-  for (const i of critical) {
+  const laneNote = (i: StatusItem): StripNote => {
     const whole = i.detail ? `${i.message} — ${i.detail}` : i.message
-    notes.push({ key: `lane-${i.id}`, level: 'alarm', text: i.brief ?? whole, title: whole })
+    return { key: `lane-${i.id}`, level: 'alarm', text: i.brief ?? whole, title: whole, node: i.short ? <AlarmWords item={i} short={i.short} /> : undefined }
   }
+  notes.push(...critical.filter((i) => i.id !== 'logSave').map(laneNote))
   if (radio?.txRefusal && !onAir) notes.push({ key: 'refusal', level: 'caution', text: t('operate.strip.state.connectionNoTx'), title: radio.txRefusal })
   if (watchdogStopped) notes.push({ key: 'watchdog', level: 'caution', text: t('operate.strip.state.watchdog'), title: t('operate.strip.state.watchdog.title') })
   if (radio && tuneNoteShown(radio)) notes.push({ key: 'tune', level: 'caution', text: '', node: <RadioTuneNote radio={radio} /> })
@@ -1014,6 +1016,8 @@ export function OperateQsoStrip({
       title: catOff === 'lost' ? t('settings.rigControl.catSilentTxOff') : t('settings.rigControl.catBackTxOff'),
     })
   }
+  // Critical, and yet behind every note about the transmitter: it can stand for hours (features/logSave).
+  notes.push(...critical.filter((i) => i.id === 'logSave').map(laneNote))
   if (rigDiverged) {
     notes.push({
       key: 'rigmode',

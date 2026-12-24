@@ -31,7 +31,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use tempo_core::logbook::hot::HotIndex;
-use tempo_core::logbook::logfile::LogFileWriter;
+use tempo_core::logbook::logfile::{Folder, LogFileWriter};
 use tempo_core::logbook::mirror::{
     self, FileStamp, MirrorOptions, MirrorState, MirrorWriter, StoreSource,
 };
@@ -588,12 +588,14 @@ impl LogStore {
     /// a release build: 1.0 s and 174 MiB for 150,000 contacts, 3.9 s and 404 MiB for 500,000, on
     /// top of the 0.7 s / 2.5 s the 1.13 load of `log.adi` itself takes.
     ///
-    /// `read` is `log.adi`'s stamp as it stood before the load read it: while the file still
+    /// `folder` is the one `log.adi` was in before the load read it ([`LogFileWriter::start`]).
+    /// `read` is `log.adi`'s stamp as it stood then: while the file still
     /// has it, it holds the rows loaded, and the lane may replace it without the station reading
     /// it again. Under the engine lock at launch, as 1.13's load was (see
     /// [`tempo_core::logbook::io_fence`]): the launch holds it across the attach.
     pub(crate) fn fallback(
         log_path: &Path,
+        folder: Folder,
         read: Option<FileStamp>,
         records: &[Arc<QsoRecord>],
         resolve: StoreResolve,
@@ -615,9 +617,11 @@ impl LogStore {
         let lane = Arc::new(LogFileWriter::start(
             log_path.to_path_buf(),
             Arc::new(StoreSource::new(Arc::clone(&reader), Arc::clone(&writer))),
+            folder,
         ));
         if let Some(stamp) = read {
-            lane.accept(stamp, records.iter().filter_map(|r| r.id).collect());
+            let ids = records.iter().filter_map(|r| r.id).collect();
+            lane.accept(stamp, ids, lane.status().writes);
         }
         Ok(LogStore {
             writer,
@@ -656,6 +660,15 @@ impl LogStore {
     /// The writer, for a command that waits on tickets after releasing every lock.
     pub fn writer(&self) -> Arc<LogWriter> {
         Arc::clone(&self.writer)
+    }
+
+    /// Tell `noted` of every write to the log from here on, before it begins: by whichever of the
+    /// two threads writes the file the log is kept in.
+    pub(crate) fn tell(&self, noted: Arc<tempo_core::logbook::noted::Noted>) {
+        match &self.lane {
+            Some(lane) => lane.tell(noted),
+            None => self.writer.tell(noted),
+        }
     }
 
     /// A read of the store that will see every change this process has made to it so far —
@@ -1145,15 +1158,27 @@ impl LogStore {
             .iter()
             .filter(|f| f.resends > 0 && !f.ticket.is_resolved())
             .count();
-        let retrying = held.retryable + resending;
+        // On the 1.13 path, the changes `log.adi` would not take: they wait the same way.
+        let lane = self.lane.as_ref().map(|l| l.status());
+        let away = lane.as_ref().and_then(|st| {
+            st.trouble()?;
+            let folder = self.log_path.as_deref()?.parent()?;
+            let folder = folder.to_string_lossy().into_owned();
+            let contacts = st.away()?;
+            Some(crate::dto::LogWaits { folder, contacts })
+        });
+        let file = lane.and_then(|st| Some((st.owed() as usize, st.trouble()?)));
+        let retrying = (held.retryable + resending).max(file.as_ref().map_or(0, |(owed, _)| *owed));
         (retrying + held.refused > 0).then(|| crate::dto::LogSaveTrouble {
             retrying: retrying as u32,
             held: held.refused as u32,
             reason: held
                 .retry_reason
                 .or(held.reason)
+                .or_else(|| file.map(|(_, why)| why))
                 .or_else(|| self.last_refusal.clone())
                 .unwrap_or_default(),
+            away,
         })
     }
 
@@ -1422,6 +1447,12 @@ impl Durability {
             lane.wait_saved(*n, deadline.saturating_sub(start.elapsed()))?;
         }
         Ok(())
+    }
+
+    /// Whether every contact this covers is on a disk, though [`Self::wait`] may say it is not in the
+    /// log: kept on this computer until `log.adi` takes it ([`LogFileWriter::keeps`]).
+    pub(crate) fn kept(&self) -> bool {
+        self.lane.as_ref().is_some_and(|(lane, n)| lane.keeps(*n))
     }
 
     /// Each change as a receipt the Remote service redeems the same way it redeems an append
@@ -2029,6 +2060,11 @@ impl Unsaved {
             let _ = lane.wait_written(*n, for_up_to.saturating_sub(start.elapsed()));
         }
         self.standing()
+    }
+
+    /// Whether every contact this covers is on a disk: [`Durability::kept`].
+    pub(crate) fn kept(&self) -> bool {
+        self.lane.as_ref().is_some_and(|(lane, n)| lane.keeps(*n))
     }
 
     /// [`Self::wait`] for the store alone, and where the changes stand in it ([`Self::stored`]).
@@ -7187,7 +7223,7 @@ pub(crate) mod tests {
     fn a_refused_store_reaches_the_snapshot_with_its_reason() {
         let seen = |err: &OpenError| {
             let mut e = Engine::new("K2DEF", "FN31", 0);
-            e.note_log_store_problem(err);
+            e.note_log_store_problem(err, true);
             e.snapshot().log_store_problem
         };
 
@@ -7206,6 +7242,7 @@ pub(crate) mod tests {
             Some(crate::dto::LogStoreProblem {
                 network_folder: true,
                 reason: err.to_string(),
+                not_kept: false,
             }),
             "a network folder, and the reason the diagnostic log gives"
         );
@@ -7592,6 +7629,113 @@ pub(crate) mod tests {
             "the change is in log.adi"
         );
         assert_eq!(on_disk.len(), 4, "with the other machine's contact");
+    }
+
+    /// The freshness poll, as the app makes it over a shared engine, and how many Engine guards
+    /// its thread held at each look at `log.adi`.
+    fn poll_counting_guards(engine: &Mutex<Engine>) -> (bool, Vec<u32>) {
+        let held = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let seen = std::rc::Rc::clone(&held);
+        let took = crate::station::look_seam::before_each(
+            move |_| {
+                seen.borrow_mut()
+                    .push(tempo_core::logbook::io_fence::engine_guards_held())
+            },
+            || crate::engine::sync_shared_log(engine),
+        );
+        let held = held.borrow().clone();
+        (took, held)
+    }
+
+    /// ⛔ THE LOOK AT `log.adi` HOLDS UP NOTHING. The log may lie on a network folder, and a share
+    /// that answers late (a sleeping NAS, a dropped connection) answers this look late too. The
+    /// radio loop needs the Engine lock every 20 ms to end an over, so the poll asks the share
+    /// with the lock released: when nothing changed, and when another computer's contact is
+    /// taken in.
+    #[test]
+    fn the_poll_looks_at_log_adi_with_the_engine_lock_released() {
+        let d = Dir::new("look-off-lock");
+        let engine = Mutex::new(engine_on_log_file(&d, 3));
+
+        let (took, held) = poll_counting_guards(&engine);
+        assert!(!took, "nothing changed");
+        assert!(!held.is_empty(), "control: the poll looked at the file");
+        assert!(
+            held.iter().all(|&n| n == 0),
+            "looked with the Engine lock held: {held:?}"
+        );
+
+        Logbook::append(&d.log(), &qso("W7OTHER", 1_788_400_000)).unwrap();
+        let (took, held) = poll_counting_guards(&engine);
+        assert!(took, "the other computer's contact is taken in");
+        assert!(
+            !held.is_empty() && held.iter().all(|&n| n == 0),
+            "looked with the Engine lock held: {held:?}"
+        );
+        let (took, _) = poll_counting_guards(&engine);
+        assert!(!took, "and only once: the file is accounted for");
+    }
+
+    /// The same on the database path, when the mirror found a `log.adi` something else wrote.
+    #[test]
+    fn a_log_adi_the_mirror_refused_is_looked_at_with_the_engine_lock_released() {
+        let d = Dir::new("look-off-lock-mirror");
+        std::fs::write(d.log(), legacy_log(5)).unwrap();
+        let mut e = engine_on_store(&d);
+        e.log_qso(qso("W1ONE", 1_788_000_000));
+        flush(&e);
+        Logbook::append(&d.log(), &qso("W9LIVE", 1_788_000_300)).unwrap();
+        e.log_qso(qso("W1TWO", 1_788_000_700));
+        flush(&e);
+        assert!(
+            e.log_mirror_status().is_some_and(|s| s.foreign_write),
+            "premise: the mirror refused the file"
+        );
+        let engine = Mutex::new(e);
+        let (took, held) = poll_counting_guards(&engine);
+        assert!(took, "the file is taken in");
+        assert!(
+            !held.is_empty() && held.iter().all(|&n| n == 0),
+            "looked with the Engine lock held: {held:?}"
+        );
+    }
+
+    /// The lock is free while the share answers, so a contact can be logged meanwhile and the
+    /// lane write it: the look then finds a file it did not expect, and it is this log's own.
+    /// Nothing is taken in, the contact is in the file once, and another computer's contact is
+    /// still found afterwards.
+    #[test]
+    fn a_contact_logged_during_the_look_is_not_taken_for_another_computers() {
+        let d = Dir::new("logged-during-look");
+        let engine = Arc::new(Mutex::new(engine_on_log_file(&d, 3)));
+        let logged = std::rc::Rc::new(std::cell::Cell::new(false));
+        let took = {
+            let (engine, logged) = (Arc::clone(&engine), std::rc::Rc::clone(&logged));
+            let shared = Arc::clone(&engine);
+            crate::station::look_seam::before_each(
+                move |_| {
+                    if logged.replace(true) {
+                        return;
+                    }
+                    let lane = {
+                        let mut e = engine_try_lock(&engine).expect("free during the look");
+                        e.log_qso(qso("K9MINE", 1_788_500_000));
+                        lane_of(e.station_mut())
+                    };
+                    assert!(!lane.flush(DURABLE_WAIT).pending(), "premise: written");
+                },
+                || crate::engine::sync_shared_log(&shared),
+            )
+        };
+        assert!(logged.get(), "control: the poll looked at the file");
+        assert!(!took, "its own contact is not news");
+        let mine = |d: &Dir| calls_in_file(d).iter().filter(|c| *c == "K9MINE").count();
+        assert_eq!(mine(&d), 1, "{:?}", calls_in_file(&d));
+
+        Logbook::append(&d.log(), &qso("W7OTHER", 1_788_600_000)).unwrap();
+        assert!(crate::engine::sync_shared_log(&engine), "theirs is");
+        assert_eq!(engine.stored_log().len(), 5, "each contact once");
+        assert_eq!(mine(&d), 1, "{:?}", calls_in_file(&d));
     }
 
     /// An engine on the 1.13 path, its `log.adi` in `d` holding `n` contacts, every one of them
@@ -8693,5 +8837,39 @@ pub(crate) mod tests {
             }
         }
         HotIndex::from_rows(rows, &Keys)
+    }
+
+    /// ⛔ ANOTHER COMPUTER'S CONTACTS ARE NOT WRITTEN AWAY, on the real store: an edit waits for
+    /// `log.adi`, the other computer's contacts are taken in, and the store, which commits on a thread
+    /// of its own, has them only a moment later. Many rounds, for the moment is short.
+    #[cfg(unix)]
+    #[test]
+    fn contacts_taken_in_behind_a_waiting_edit_stay_in_log_adi() {
+        let mut lost = Vec::new();
+        for round in 0..12 {
+            let d = Dir::new(&format!("taken-in-many-{round}"));
+            let mut sc = on_log_file(&d, 3);
+            let lane = lane_of(&sc);
+            folder_refuses_new_files(&d, true);
+            let mut edited = QsoRecord::clone(&sc.stored_log()[1]);
+            edited.name = Some("Edited here".into());
+            assert!(sc.update_qso(edited.id.unwrap(), edited));
+            sc.append(vec![qso("W1NEW", 1_788_300_000)], false);
+            sc.store.writer().flush(DURABLE_WAIT).unwrap();
+            let mut more = std::fs::read(d.log()).unwrap();
+            for i in 0..4_000 {
+                let r = qso("W7OTHER", 1_788_400_000 + i * 60);
+                more.extend(tempo_core::logbook::adif_record(&r).as_bytes());
+            }
+            std::fs::write(d.log(), more).unwrap();
+            folder_refuses_new_files(&d, false);
+            assert!(eventually(|| lane.status().foreign_write), "premise: held");
+            assert!(sc.take_in_shared_log(), "taken in");
+            let st = lane.flush(DURABLE_WAIT);
+            assert!(!st.pending(), "{st:?}");
+            let n = calls_in_file(&d).iter().filter(|c| *c == "W7OTHER").count();
+            lost.push(4_000 - n);
+        }
+        assert_eq!(lost, vec![0; 12], "contacts lost from log.adi, by round");
     }
 }

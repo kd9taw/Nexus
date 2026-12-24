@@ -70,6 +70,8 @@ export const API_NOT_TRANSMIT: readonly string[] = [
   'js8TypeaheadState', 'js8WordCheck', 'js8WordSuggestions', 'jttyClear',
   'jttyDecodeAgain', 'jttyLogPromptAnswer', 'jttyLogPromptRelease', 'jttySetBand', 'jttySetRx', 'jttySetSerial',
   'keysToConfirm', 'leaveDecoderScreen', 'listContests', 'listCustomContests', 'listUnusableCustomContests',
+  // The question before a start whose log is missing: no engine and no radio run behind it.
+  'logFolderOpenThere', 'logFolderPick', 'logFolderQuestion', 'logFolderStartNew', 'logFolderTryAgain', 'logFolderUse',
   'logActivations', 'logCurrentQso', 'logOperators', 'logPathGrades', 'logQso', 'logbookSaveChoice', 'lookupPark',
   'lookupParkLive', 'lotwFixSatBands', 'lotwSatBandFixes', 'lotwSatNames', 'lotwTestConnection', 'mailDev', 'markLotwUploaded',
   'markQslCardById', 'markQslSentById', 'markSetupWizardSeen', 'mergeLogDuplicates', 'n3fjpTestConnection',

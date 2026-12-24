@@ -48,6 +48,11 @@ mod club_log_tests;
 /// sent, and only to that club, in that running, for that contest.
 #[cfg(test)]
 mod club_queue_tests;
+pub mod cockpit_save;
+/// The cockpits' switches and key editors, on a disk that does not answer (a FIFO, so unix only).
+#[cfg(all(test, unix))]
+mod cockpit_save_tests;
+use cockpit_save::{CockpitSave, Field};
 mod contest_before;
 /// The station as it was before the contest changed it: taken, kept, let go, round-tripped.
 #[cfg(test)]
@@ -162,6 +167,9 @@ mod grid_fill_tests;
 /// Every contact held in one form: one band, one phone mode, whichever way it came in.
 #[cfg(test)]
 mod held_form_tests;
+/// The held contacts' journal on its own thread. A stall is a FIFO, so unix only.
+#[cfg(all(test, unix))]
+mod held_journal_tests;
 #[cfg(test)]
 mod iota_offer_tests;
 /// JS8's send mechanics: the TX offset moved while a message goes out.
@@ -177,6 +185,8 @@ mod kept_files_tests;
 mod live_level_tests;
 /// A contact another program logged: its stamps and its uploads, never the log funnel.
 mod log_intake;
+#[cfg(test)]
+mod logged_grid_place_tests;
 #[cfg(test)]
 mod lotw_location_tests;
 mod meter_stats;
@@ -258,6 +268,9 @@ mod osn_heard_tests;
 /// Each radio's own keying lines, keyers, devices, ports and power caps.
 #[cfg(test)]
 mod per_radio_station_tests;
+/// The calls over the waterfall are the whole period's, every decode pass over it included.
+#[cfg(test)]
+mod period_calls_tests;
 /// The radio switch notice's record and the switch policy's one writer.
 #[cfg(test)]
 mod radio_switch_notice_tests;
@@ -4438,6 +4451,25 @@ pub struct LogQsoPress {
     pub already_waiting: bool,
 }
 
+/// The held contacts' journal as one command left it ([`Engine::held_contacts_written`]).
+#[derive(Debug)]
+pub struct HeldContactsWritten {
+    path: Option<PathBuf>,
+    written: tempo_core::journal::JournalMark,
+}
+
+impl HeldContactsWritten {
+    /// Wait for the disk, and say whether it holds the journal: not when its write failed, nor
+    /// when the file is one this run neither reads nor writes over
+    /// ([`tempo_core::keep_aside::refuses`]). ⚠️ Never holding the Engine lock.
+    pub fn landed(&self) -> bool {
+        self.written.wait();
+        self.path
+            .as_ref()
+            .is_none_or(|path| !tempo_core::keep_aside::refuses(path) && self.written.landed(path))
+    }
+}
+
 /// Is the contact with `station` COMPLETE, by the rule the auto-log has always used? The responder
 /// at Done with a report exchanged (or none possible, the i3=4 pairs), and the initiator at
 /// Confirming once its RR73 has gone on the air. `report_sent` is the report we sent
@@ -4456,6 +4488,19 @@ fn ft_contact_complete(station: &QsoStation, report_sent: Option<i32>) -> bool {
         QsoState::Confirming => station.tx_count >= 1,
         _ => false,
     }
+}
+
+/// Whether `d`, from a later pass over the same period, is the signal `earlier` was read from, read
+/// again: at the same pitch, and the same station or the same start in time (two stations can share
+/// a pitch). A decode accepted without its error check takes no checked one's place.
+fn reads_again(d: &modes::Decode, earlier: &modes::Decode) -> bool {
+    // A pass places one signal within a few Hz of where another did; an FT8 symbol lasts 0.16 s.
+    const PITCH_HZ: f32 = 4.0;
+    const START_S: f32 = 0.16;
+    (d.freq - earlier.freq).abs() <= PITCH_HZ
+        && (earlier.unchecked || !d.unchecked)
+        && ((d.dt - earlier.dt).abs() <= START_S
+            || Msg::parse(&d.message).sender() == Msg::parse(&earlier.message).sender())
 }
 
 /// This slot's DUAL frames (`K1ABC RR73; W9XYZ <K5MGY> -08`, [`tempo_core::message::dual_frame_rr73`]),
@@ -4837,6 +4882,8 @@ pub struct Engine {
     /// Decodes from the most recent [`Engine::ingest`] (for the network layer to
     /// emit over the WSJT-X UDP API / PSK Reporter).
     last_decodes: Vec<modes::Decode>,
+    /// What the earlier passes over the period of `last_decodes` showed ([`Engine::show_decodes`]).
+    earlier_decodes: Vec<modes::Decode>,
     /// Session count of IR-HARQ rescues: decodes recovered by joint-combining
     /// retransmissions (rv > 0). Surfaced as a stats readout.
     harq_rescues: u32,
@@ -5598,6 +5645,9 @@ pub struct Engine {
     remote_radio_command: Option<remote_radio::Request>,
     remote_radio_selection: Option<remote_selection::Request>,
     remote_settings_path: Option<std::path::PathBuf>,
+    /// The cockpits' own saves on their way, by switch or editor: what a refused write puts back
+    /// ([`cockpit_save`]).
+    cockpit_presses: std::collections::HashMap<&'static str, cockpit_save::Presses>,
     remote_selection_host_ready: bool,
     remote_transmit: Option<crate::remote_control::transmit::TransmitPermit>,
     /// A streamed session's transmit presence, and its held PTT: see `engine/remote_stream.rs`.
@@ -5846,6 +5896,22 @@ pub struct Engine {
     /// ([`TxFreqVerdict::SplitUnverified`]) until a split write settles it. A QSY sends `S 0`
     /// again for it.
     split_unknown: bool,
+    /// The radios Nexus switched away from while a split of its own stood on them, was asked of
+    /// them, or was in doubt. Nothing turned that split off, so the radio may still transmit on
+    /// it. Back on such a radio its split is unknown ([`Self::split_unknown`]) until the radio
+    /// confirms split off, takes a new split, or itself reads split off.
+    left_in_split: std::collections::BTreeSet<u32>,
+    /// The split off waiting, or not confirmed, is only the one every radio switched to from a
+    /// split is sent: this radio was in none that Nexus knows of, so a refusal of it is no split
+    /// to remember in [`Self::left_in_split`]. Ends when the radio loop takes a split for it.
+    split_off_for_switch: bool,
+    /// The loop has taken a split on for this radio, and the radio has neither confirmed nor read
+    /// split off since: it may be in that split, whatever has been asked for in the meantime.
+    /// Not what `split_tx_mhz` says: SPLIT off or another dial takes that away at the press, while
+    /// the radio may still be taking the split.
+    split_sent: bool,
+    /// How many times the active radio has changed ([`Self::radio_switches`]).
+    radio_switches: u64,
     /// Bumped by every QSY that returns the radio to simplex (an app-commanded retune, a knob
     /// QSY, a radio handoff), and by nothing else: what [`StandingSplit::qsy_gen`] is compared
     /// with.
@@ -8988,6 +9054,7 @@ impl Engine {
             broadcast_id: 0,
             last_rx: None,
             last_decodes: Vec::new(),
+            earlier_decodes: Vec::new(),
             harq_rescues: 0,
             // Default native source = FT8 (matches the default link tier).
             source: Arc::new(Mutex::new(Box::new(default_source))),
@@ -9175,6 +9242,7 @@ impl Engine {
             remote_radio_command: None,
             remote_radio_selection: None,
             remote_settings_path: None,
+            cockpit_presses: Default::default(),
             remote_selection_host_ready: false,
             remote_transmit: None,
             remote_presence: None,
@@ -9222,6 +9290,10 @@ impl Engine {
             sat_uplink_acked_hz: None,
             split_standing: None,
             split_unknown: false,
+            left_in_split: std::collections::BTreeSet::new(),
+            split_off_for_switch: false,
+            split_sent: false,
+            radio_switches: 0,
             split_qsy_gen: 0,
             observed_split: None,
             observed_split_held_since: None,
@@ -10851,26 +10923,20 @@ impl Engine {
     ///
     /// NEVER a form save, for two transmit-path reasons: `apply_settings` advances `tx_gate_gen`,
     /// so an over the operator had just queued would not key, and it revokes Remote actuation.
-    /// This is the atomic preference save instead ([`Self::save_remote_preferences`], the path
-    /// the satellite Doppler switch reuses): the two fields replaced on a copy of the live
-    /// `macros`, the copy required to round-trip EXACTLY — so a malformed entry, which a LOAD
-    /// forgives entry by entry, is refused here rather than silently dropped — then persisted and
-    /// adopted. A refused or failed save changes nothing. `apply_settings_inner` keeps both
+    /// This is a cockpit's narrow save instead ([`cockpit_save`]): the two fields replaced on a
+    /// copy of the live settings, the copy required to round-trip EXACTLY — so a malformed entry,
+    /// which a LOAD forgives entry by entry, is refused here rather than silently dropped — then
+    /// adopted, and written off the Engine lock. A refused or failed save changes nothing. `apply_settings_inner` keeps both
     /// fields on a form save, which is what makes this the one writer.
     pub fn save_rtty_macros(
         &mut self,
         profiles: serde_json::Value,
         active: serde_json::Value,
-    ) -> Result<(), crate::remote_control::Reason> {
-        use crate::remote_control::Reason;
-        let mut macros =
-            serde_json::to_value(&self.settings.macros).map_err(|_| Reason::InvalidAction)?;
-        let fields = macros.as_object_mut().ok_or(Reason::InvalidAction)?;
-        fields.insert("rttyProfiles".into(), profiles);
-        fields.insert("activeRttyProfile".into(), active);
-        let mut values = serde_json::Map::new();
-        values.insert("macros".into(), macros);
-        self.save_remote_preferences(&values, &["macros"])
+    ) -> Result<CockpitSave, crate::remote_control::Reason> {
+        self.save_from_cockpit(vec![
+            (Field::Macros("rttyProfiles"), profiles),
+            (Field::Macros("activeRttyProfile"), active),
+        ])
     }
 
     /// ⛔ **THE ONE WRITER of the PSK cockpit's macro sets** — `macros.pskProfiles` and
@@ -10883,16 +10949,11 @@ impl Engine {
         &mut self,
         profiles: serde_json::Value,
         active: serde_json::Value,
-    ) -> Result<(), crate::remote_control::Reason> {
-        use crate::remote_control::Reason;
-        let mut macros =
-            serde_json::to_value(&self.settings.macros).map_err(|_| Reason::InvalidAction)?;
-        let fields = macros.as_object_mut().ok_or(Reason::InvalidAction)?;
-        fields.insert("pskProfiles".into(), profiles);
-        fields.insert("activePskProfile".into(), active);
-        let mut values = serde_json::Map::new();
-        values.insert("macros".into(), macros);
-        self.save_remote_preferences(&values, &["macros"])
+    ) -> Result<CockpitSave, crate::remote_control::Reason> {
+        self.save_from_cockpit(vec![
+            (Field::Macros("pskProfiles"), profiles),
+            (Field::Macros("activePskProfile"), active),
+        ])
     }
 
     /// ⛔ **The CW cockpit's macro save** — `macros.cwProfiles` and `macros.activeCwProfile`, from
@@ -10909,45 +10970,39 @@ impl Engine {
         &mut self,
         profiles: serde_json::Value,
         active: serde_json::Value,
-    ) -> Result<(), crate::remote_control::Reason> {
+    ) -> Result<CockpitSave, crate::remote_control::Reason> {
         use crate::remote_control::Reason;
         let count = profiles.as_array().ok_or(Reason::InvalidAction)?.len();
         let index = active.as_u64().ok_or(Reason::InvalidAction)?;
         if index >= count.max(1) as u64 {
             return Err(Reason::InvalidAction);
         }
-        let mut macros =
-            serde_json::to_value(&self.settings.macros).map_err(|_| Reason::InvalidAction)?;
-        let fields = macros.as_object_mut().ok_or(Reason::InvalidAction)?;
-        fields.insert("cwProfiles".into(), profiles);
-        fields.insert("activeCwProfile".into(), active);
-        let mut values = serde_json::Map::new();
-        values.insert("macros".into(), macros);
-        self.save_remote_preferences(&values, &["macros"])
+        self.save_from_cockpit(vec![
+            (Field::Macros("cwProfiles"), profiles),
+            (Field::Macros("activeCwProfile"), active),
+        ])
     }
 
     /// The ESM switch in a cockpit's TX dock: `contest_esm_cw`, `contest_esm_rtty` or
     /// `contest_esm_phone` (`cockpit` is `cw`, `rtty` or `phone`), saved alone.
     ///
     /// NEVER a form save: `apply_settings` clears the transmit queues and advances
-    /// `tx_gate_gen`, and this switch is flipped in the middle of a contest. This is the atomic
-    /// preference save [`Self::save_rtty_macros`] uses, so it writes the one switch and cannot
+    /// `tx_gate_gen`, and this switch is flipped in the middle of a contest. This is the narrow
+    /// save [`Self::save_rtty_macros`] uses, so it writes the one switch and cannot
     /// key, tune or touch the TX-enable latch. Settings ▸ Contesting saves the same three with
     /// its form, as it saves every other field there.
     pub fn set_contest_esm(
         &mut self,
         cockpit: &str,
         on: bool,
-    ) -> Result<(), crate::remote_control::Reason> {
+    ) -> Result<CockpitSave, crate::remote_control::Reason> {
         let key = match cockpit {
             "cw" => "contestEsmCw",
             "rtty" => "contestEsmRtty",
             "phone" => "contestEsmPhone",
             _ => return Err(crate::remote_control::Reason::InvalidAction),
         };
-        let mut values = serde_json::Map::new();
-        values.insert(key.into(), serde_json::Value::Bool(on));
-        self.save_remote_preferences(&values, &[key])
+        self.save_from_cockpit(vec![(Field::Top(key), on.into())])
     }
 
     /// ⛔ **THE ONE WRITER of `launch_at_login`** (Settings ▸ Start at sign-in). The caller has
@@ -11277,6 +11332,25 @@ impl Engine {
         // satellite path, literally consented per radio — and leaving it dirty
         // let the loop apply that TX frequency to whichever rig came next.
         // Marking dirty commands the NEW radio back to simplex instead.
+        //
+        // ⛔ THE RADIO BEING LEFT KEEPS THE SPLIT IT HAS, so it is remembered: back on it, Nexus
+        // showed no split and judged the licence on the dial while the next key went out on the
+        // split.
+        //
+        // Only a split of Nexus's own. One the radio merely READS (`observed_split`), with none of
+        // Nexus's standing, was set at its own panel: it is the operator's, stays on, and is
+        // followed or refused by the next reading, as ever. So is one set there after Nexus's was
+        // off. One the loop has taken counts until then (`split_sent`), not only once the radio has
+        // acknowledged it: it may be on its way to the radio at this very moment, with SPLIT off or
+        // another dial pressed since.
+        if self.split_on_waiting()
+            || self.split_sent
+            || self.split_standing.is_some()
+            || (self.split_unknown && !self.split_off_for_switch)
+            || self.held_split().is_some_and(|tx| tx.is_some())
+        {
+            self.left_in_split.insert(self.settings.active_radio);
+        }
         self.tx_split_confirmed_hz = None; // the radio moved — the confirmation is void
         self.split_tx_on_vfo_a_hz = None; // …and a reversed split with it
         self.observed_split = None; // …and what the rig said about the OLD dial says nothing here
@@ -11288,6 +11362,16 @@ impl Engine {
         if self.split_tx_mhz.take().is_some() || was_unknown {
             self.split_dirty = true;
         }
+        // Back on a radio left in split: unknown, so no key from Nexus, until it confirms the
+        // split off the loop sends it now.
+        let left = self.left_in_split.remove(&id);
+        if left {
+            self.split_unknown = true;
+            self.split_dirty = true;
+        }
+        self.split_off_for_switch = !left;
+        self.split_sent = false; // …and nothing has been sent to the new one
+        self.radio_switches = self.radio_switches.wrapping_add(1);
         self.void_split_before_retune();
         // ⚠️ AND THE CLARIFIER BELIEFS, for the split's reason. RIT/XIT is a write-only
         // optimistic path: `xit_hz` is what Nexus COMMANDED the OUTGOING radio, and nothing else
@@ -11412,7 +11496,12 @@ impl Engine {
     /// the keychain has removed the password.
     pub fn remove_radio(&mut self, id: u32) -> bool {
         self.remote_actuation.revoke();
-        self.settings.remove_radio_profile(id)
+        let removed = self.settings.remove_radio_profile(id);
+        if removed {
+            // The next radio added may get this id, and was never in this one's split.
+            self.left_in_split.remove(&id);
+        }
+        removed
     }
 
     /// Rename a radio profile (operator-facing name / switcher label). Pure roster edit.
@@ -14317,6 +14406,10 @@ impl Engine {
         if self.split_dirty {
             self.split_dirty = false;
             self.split_press = None;
+            if self.split_tx_mhz.is_some() {
+                self.split_off_for_switch = false;
+                self.split_sent = true;
+            }
             Some(self.split_tx_mhz)
         } else {
             None
@@ -14481,10 +14574,20 @@ impl Engine {
         if !self.split_dirty && self.split_tx_mhz.is_some_and(|t| (t - tx_mhz).abs() < 1e-9) {
             self.split_tx_mhz = None;
         }
+        // Not sent, or not taken: only a split that stood before may still be on the radio. (One it
+        // may have taken is the loop's to say, [`Self::split_may_stand`].)
+        self.split_sent = self.split_standing.is_some();
         // The rig refused: whatever we thought it acknowledged is no longer true.
         self.tx_split_confirmed_hz = None;
         self.split_tx_on_vfo_a_hz = None; // …and a reversed split with it
         self.split_standing = None;
+    }
+
+    /// The radio loop, about a split it has just reported rejected ([`Self::split_rejected`]): the
+    /// radio took split on, or may have, and refused the rest. It may be in split until it confirms
+    /// the split off the loop sends it now, also when the operator changes radio before it does.
+    pub fn split_may_stand(&mut self) {
+        self.split_sent = true;
     }
 
     /// The operator's own split press (the cockpits' SPLIT and +/-): [`Self::request_split`],
@@ -14570,6 +14673,7 @@ impl Engine {
     /// ([`StandingSplit::qsy_gen`]): mid-pass the uplink the radio has stands.
     pub fn split_refused_while_keyed(&mut self, tx_mhz: f64) {
         let standing = self.split_standing;
+        self.split_sent = standing.is_some(); // this one never went out
         let qsy_since = standing.is_some_and(|s| s.qsy_gen != self.split_qsy_gen);
         if !self.split_dirty {
             if qsy_since {
@@ -14611,12 +14715,23 @@ impl Engine {
     /// simplex, a key on a new dial outside the licence was judged as the old split, and passed.
     /// Any split asked since is unacknowledged either way, so nothing confirmed is lost.
     pub fn rig_split_cleared(&mut self) {
+        self.split_sent = false;
         self.sat_tone_note = None;
         self.split_standing = None;
         self.split_unknown = false;
         self.tx_split_confirmed_hz = None;
         self.split_tx_on_vfo_a_hz = None; // …and a reversed split with it
         self.sat_uplink_acked_hz = None;
+        // What the radio said of its split BEFORE this split off is no longer true of it. Kept, it
+        // was judged for up to 6 s while the radio sent on its dial.
+        self.observed_split = None;
+    }
+
+    /// How many times the active radio has changed. What the radio loop asked for or read before
+    /// the last change is an answer of the radio left (or of this one before it was left and come
+    /// back to), so it settles nothing about the split of the one in use now.
+    pub fn radio_switches(&self) -> u64 {
+        self.radio_switches
     }
 
     /// Whether the split is unknown ([`Self::rig_split_unknown`]): the radio did not confirm a
@@ -15832,10 +15947,11 @@ impl Engine {
     /// CW speed match on or off: the contest strip's switch, saved alone. NEVER a form save, for
     /// [`Self::set_contest_esm`]'s reason: `apply_settings` clears the transmit queues, and this is
     /// flipped in the middle of a contest.
-    pub fn set_cw_speed_match(&mut self, on: bool) -> Result<(), crate::remote_control::Reason> {
-        let mut values = serde_json::Map::new();
-        values.insert("cwSpeedMatch".into(), serde_json::Value::Bool(on));
-        self.save_remote_preferences(&values, &["cwSpeedMatch"])
+    pub fn set_cw_speed_match(
+        &mut self,
+        on: bool,
+    ) -> Result<CockpitSave, crate::remote_control::Reason> {
+        self.save_from_cockpit(vec![(Field::Top("cwSpeedMatch"), on.into())])
     }
 
     /// Recent expanded CW transmissions (oldest→newest) — the cockpit's SENT echo.
@@ -16616,17 +16732,18 @@ impl Engine {
 
     /// The grid a contact with `call` would be credited with if the exchange carried none: the
     /// roster's decoded grid, else the grid it sent on the air this session (any band, within
-    /// 24 hours), else the grid on its newest logged contact — [`Self::dx_grid_resolved`] exactly,
-    /// and never a callbook's (that one counts for the map and distance only). The Needed board
+    /// 24 hours), else the grid on its newest logged contact from the same place —
+    /// [`Self::dx_grid_resolved`] exactly, and never a callbook's (that one counts for the map and
+    /// distance only). The Needed board
     /// scores a station this radio is decoding with this grid, so "New grid" promises only a grid
     /// the log will credit.
     pub fn credited_grid(&self, call: &str) -> Option<String> {
         self.dx_grid_resolved(call, None)
     }
 
-    /// The grid this station's newest logged contact carries, if that row has one — the log's
-    /// half of [`Self::dx_grid_resolved`], for a caller outside a QSO (the rotator's
-    /// point-at-call). A lookup keyed on the call, never a guess.
+    /// The grid this station's newest logged contact from the same place carries, if that row has
+    /// one (`tempo_core::message::same_station_place`) — the log's half of
+    /// [`Self::dx_grid_resolved`], for a caller outside a QSO (the rotator's point-at-call). A lookup keyed on the call, never a guess.
     fn logged_grid(&self, call: &str) -> Option<String> {
         self.station.newest_logged_grid(call)
     }
@@ -18439,7 +18556,8 @@ impl Engine {
 
     // ----- QSO recording (audio bridge) — stream live RX capture to disk via the loop -----
 
-    /// Begin streaming the live RX capture to `path` (a WAV the radio loop opens + writes).
+    /// Begin streaming the live RX capture to `path` (a WAV written on the recordings' own
+    /// thread, from what the radio loop hands it).
     pub fn start_qso_recording(&mut self, path: &str) {
         self.qso_record_path = Some(path.to_string());
         self.qso_recording = true;
@@ -18684,19 +18802,27 @@ impl Engine {
     /// journal (`persist_fd_log`), which already got this right per contact.
     ///
     /// Same write-tmp + fsync + rename as the FD journal, so a crash mid-write cannot leave a
-    /// truncated record. `None` removes the file — a confirmed or discarded QSO must not come
-    /// back on the next launch.
+    /// truncated record. Nothing held removes the file — a confirmed or discarded QSO must not
+    /// come back on the next launch.
+    ///
+    /// Written on the journals' own thread too ([`tempo_core::journal`]), in the order the hold
+    /// changed: the radio loop holds a contact from the decode that completes it, often during
+    /// our own 73, under the lock it needs to end that over, and the fsync is the disk's to
+    /// finish. The contact is on disk a moment after the call. A command that answers for one
+    /// waits for it with the lock released ([`Self::journal_mark`]), and the exit path waits too.
     pub fn persist_pending_qso(&self) {
         let Some(path) = &self.station.pending_qso_path else {
             return;
         };
+        let changes = &self.station.held_changes;
+        changes.set(changes.get() + 1);
         // A journal this run could not read and could not move aside holds contacts: it is
         // neither written over nor removed (the screen says so — `restore_pending_qso_journal`).
         if tempo_core::keep_aside::refuses(path) {
             return;
         }
         if self.pending_logs.is_empty() && self.set_aside_qsos.is_empty() {
-            let _ = std::fs::remove_file(path);
+            self.station.journals.remove(path);
             return;
         }
         // THE WHOLE QUEUE, not just the contact the popup is showing: everything waiting
@@ -18708,18 +18834,26 @@ impl Engine {
         else {
             return;
         };
-        if let Some(dir) = path.parent() {
-            let _ = std::fs::create_dir_all(dir);
-        }
-        let tmp = path.with_extension("json.tmp");
-        let res = std::fs::File::create(&tmp)
-            .and_then(|mut f| {
-                std::io::Write::write_all(&mut f, text.as_bytes())?;
-                f.sync_all() // on disk BEFORE the rename publishes it
-            })
-            .and_then(|()| std::fs::rename(&tmp, path));
-        if let Err(e) = res {
-            eprintln!("tempo: failed to journal the pending QSO: {e}");
+        self.station.journals.replace(
+            path,
+            path.with_extension("json.tmp"),
+            text.into_bytes(),
+            "tempo: failed to journal the pending QSO",
+        );
+    }
+
+    /// How many times the held contacts changed what their journal must hold: a command that
+    /// moved it has their journal to answer for ([`Self::held_contacts_written`]).
+    pub fn held_changes(&self) -> u64 {
+        self.station.held_changes.get()
+    }
+
+    /// The held contacts' journal as it is handed over now, to ask, with the Engine lock released,
+    /// whether it reached the disk ([`HeldContactsWritten::landed`]).
+    pub fn held_contacts_written(&self) -> HeldContactsWritten {
+        HeldContactsWritten {
+            path: self.station.pending_qso_path.clone(),
+            written: self.journal_mark(),
         }
     }
 
@@ -23198,7 +23332,9 @@ impl Engine {
     }
 
     /// Write the held list to its file, or remove the file when nothing is held: temp file,
-    /// fsync, rename, so a crash leaves the old list or the new one and never half of either. A
+    /// fsync, rename, so a crash leaves the old list or the new one and never half of either. The
+    /// journals' own thread does it ([`tempo_core::journal`]): an FT contest contact is held from
+    /// the radio loop, which must not wait for the disk under the Engine lock. A
     /// file this run could not read and could not move aside is neither written over nor
     /// removed. A failed write is named in the diagnostic log; the list in memory still stands.
     fn persist_contest_held_uploads(&self) {
@@ -23208,24 +23344,20 @@ impl Engine {
         if tempo_core::keep_aside::refuses(path) {
             return;
         }
-        let res = if self.contest_held_uploads.is_empty() {
-            match std::fs::remove_file(path) {
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-                other => other,
-            }
-        } else {
-            contest_held_to_json(&self.contest_held_uploads)
-                .and_then(|text| crate::scp::write_atomic(path, text.as_bytes()))
-        };
-        if let Err(e) = res {
-            tempo_core::applog::warn(
-                "upload",
-                &format!(
-                    "could not save the list of contacts waiting for contest mode to end ({}): \
-                     {e}; a restart before it ends would leave them in the Logbook unsent",
-                    path.display()
-                ),
-            );
+        if self.contest_held_uploads.is_empty() {
+            self.station.journals.remove(path);
+            return;
+        }
+        const FAILURE: &str = "could not save the list of contacts waiting for contest mode to \
+                               end; a restart before it ends would leave them in the Logbook unsent";
+        match contest_held_to_json(&self.contest_held_uploads) {
+            Ok(text) => self.station.journals.replace(
+                path,
+                path.with_extension("json.part"),
+                text.into_bytes(),
+                FAILURE,
+            ),
+            Err(e) => tempo_core::applog::warn("upload", &format!("{FAILURE}: {e}")),
         }
     }
 
@@ -24881,6 +25013,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
         // after band change" is on and the band changed); either way they must take nothing more
         // from this feed. A period still decoding comes back as `late`, under what it was heard on.
         self.last_decodes.clear();
+        self.earlier_decodes.clear();
         self.shown_pass = None;
         self.held_pass = None;
         self.late = None;
@@ -29055,6 +29188,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
             self.split_tx_on_vfo_a_hz = None; // …and a reversed split with it
             self.split_standing = None;
             self.split_unknown = false;
+            self.split_sent = false;
         }
     }
 
@@ -38133,6 +38267,7 @@ contact yourself."
                 late.into_iter()
                     .flat_map(|l| l.decodes.iter().map(|d| (d, true))),
             )
+            .chain(self.earlier_decodes.iter().map(|d| (d, false)))
             .map(|(d, heard_before)| {
                 let (cur_band, cur_band_key, link_tier) = match late {
                     Some(l) if heard_before => (late_band, late_band_key.as_str(), l.heard.tier),
@@ -38141,6 +38276,7 @@ contact yourself."
                 self.decode_row(d, &hot, cur_band, cur_band_key, fold_mode, link_tier)
             })
             .collect();
+        s.earlier_decodes = rows.split_off(rows.len() - self.earlier_decodes.len());
         s.late_decodes = late.map(|l| crate::dto::LateDecodes {
             band: l.heard.band.clone(),
             dial_mhz: l.heard.dial_mhz,
@@ -38238,6 +38374,7 @@ contact yourself."
         s.log_tick = self.station.log_tick();
         s.log_store_problem = self.station.store_problem.clone();
         s.log_save_trouble = self.station.store.save_trouble();
+        s.log_waits = self.station.log_waits.clone();
         s.kept_files = tempo_core::keep_aside::kept()
             .into_iter()
             .map(Into::into)
@@ -40585,8 +40722,26 @@ contact yourself."
         }
         self.last_wire_decodes = checked;
         self.note_band_activity(slot);
-        self.last_decodes = fresh;
+        self.show_decodes(fresh, slot, false);
         n
+    }
+
+    /// Put a fold's decodes on the screen's feed (`last_decodes`): joining the pass already there
+    /// when they `continue` it, in its place when they start another. What the earlier passes over
+    /// the same period showed is kept beside it (`earlier_decodes`), so the calls over the
+    /// waterfall stay the whole period's; the next period starts both afresh. Display only.
+    fn show_decodes(&mut self, decodes: Vec<modes::Decode>, slot: u64, continues: bool) {
+        if !continues {
+            if self.last_decode_slot == Some(slot) {
+                self.earlier_decodes.append(&mut self.last_decodes);
+            } else {
+                self.earlier_decodes.clear();
+                self.last_decodes.clear();
+            }
+        }
+        self.earlier_decodes
+            .retain(|earlier| !decodes.iter().any(|d| reads_again(d, earlier)));
+        self.last_decodes.extend(decodes);
     }
 
     /// Fold one decode a running pass has just found ([`StreamedDecode`]), as WSJT-X hands each
@@ -41067,11 +41222,7 @@ contact yourself."
         }
         self.last_wire_decodes = wire_copy.unwrap_or_else(|| checked.into_owned());
         self.note_band_activity(slot);
-        if continues {
-            self.last_decodes.extend(decodes);
-        } else {
-            self.last_decodes = decodes;
-        }
+        self.show_decodes(decodes, slot, continues);
         self.last_decode_slot = Some(slot);
         // A period shown from before a band or mode change gives way to this context's own.
         self.late = None;
@@ -41952,8 +42103,8 @@ contact yourself."
                     .map(str::to_string)
             })
             .or_else(|| {
-                // Last: a grid we LOGGED for this station before — never one for the distance and
-                // the map only, which counts toward nothing (`tempo_core::logbook::counted_grid`).
+                // Last: a grid we LOGGED for this station before, at this place — never one for the
+                // distance and the map only, which counts toward nothing (`tempo_core::logbook::counted_grid`).
                 // A station with none logs blank here, and the callbook's answer, if a lookup gave
                 // one this session, fills it for the distance and the map only (`log_qso_inner`).
                 //
@@ -41973,8 +42124,10 @@ contact yourself."
                 //
                 // From the hot index's station lists (SPEC-2's C13), where this was a scan of the
                 // whole log newest-first — on every snapshot while a QSO had no grid. The same
-                // answer: the NEWEST row whose call is this station's, and its grid only if that
-                // row has one (an older row's grid is never reached for).
+                // answer: the NEWEST row of this station signed from the same place, and its grid
+                // only if that row has one (an older row's grid is never reached for). W1AW's grid
+                // is not where W1AW/KL7 is, nor KH6/K1ABC's where K1ABC is back home (operator
+                // decision, 2026-12-23).
                 self.station.newest_logged_grid(dxcall)
             })
     }
@@ -42711,12 +42864,22 @@ contact yourself."
         true
     }
 
+    /// The contacts kept on this computer for logs that are not open, for the screen. Whether that
+    /// is news.
+    pub fn set_log_waits(&mut self, waits: Vec<crate::dto::LogWaits>) -> bool {
+        let new = self.station.log_waits != waits;
+        self.station.log_waits = waits;
+        new
+    }
+
     /// Record why the store could not be opened this session: the log runs on `log.adi` as
     /// 1.13 ran it, and this is what says so — in the snapshot, which the screen shows.
-    pub fn note_log_store_problem(&mut self, why: &crate::logstore::OpenError) {
+    /// `kept_in_file`: whether `log.adi` can be kept in its place.
+    pub fn note_log_store_problem(&mut self, why: &crate::logstore::OpenError, kept_in_file: bool) {
         self.station.store_problem = Some(crate::dto::LogStoreProblem {
             network_folder: matches!(why, crate::logstore::OpenError::NetworkFolder(_)),
             reason: why.to_string(),
+            not_kept: !kept_in_file,
         });
     }
 
@@ -42753,6 +42916,20 @@ contact yourself."
     /// it — a change the next freshness poll, or the next change to existing rows, folds in.
     pub fn log_store_foreign_pending(&self) -> bool {
         self.station.store.foreign_changed()
+    }
+
+    /// Tell `noted` of every write to the log from here on, before it begins, on the thread that
+    /// makes it. At the launch, once the log is attached.
+    pub fn tell_of_log_writes(&self, noted: std::sync::Arc<tempo_core::logbook::noted::Noted>) {
+        self.station.store.tell(noted);
+    }
+
+    /// What keeps this session's log when it is kept in `log.adi` alone
+    /// ([`Self::note_log_store_problem`]); none when it is in the database.
+    pub fn log_file_writer(
+        &self,
+    ) -> Option<std::sync::Arc<tempo_core::logbook::logfile::LogFileWriter>> {
+        self.station.store.lane().cloned()
     }
 
     /// The store's writer, for a caller that waits or copies with every lock released.
@@ -43278,9 +43455,10 @@ contact yourself."
         day_unix: u64,
         callsign: Option<&str>,
     ) {
-        self.station
+        let station = &mut self.station;
+        station
             .pota_exports
-            .note(reference, day_unix, callsign)
+            .note(&station.journals, reference, day_unix, callsign)
     }
 
     /// The record of exported activation files.
@@ -44160,12 +44338,13 @@ fn session_rows_within<T>(
 ///   merge), and made under it, while the rows it read are still the log's.
 ///
 /// When nothing changed it costs two atomic reads under the lock and, on the 1.13 path, one
-/// `stat`.
+/// `stat` with it released: on a network folder the share answers that in its own time.
 pub fn sync_shared_log(engine: &std::sync::Mutex<Engine>) -> bool {
     use crate::station::Taken;
     let mut took = false;
     let mut files = true;
-    for _ in 0..crate::station::PLANS {
+    // One pass for the look at the file, then the tries.
+    for _ in 0..=crate::station::PLANS {
         let job = {
             let mut eng = engine_lock(engine);
             // The changes the store turned back first: each owes the index a build.
@@ -55088,7 +55267,8 @@ mod tests {
         let (mut e, path, _lock) = rtty_macro_engine("form");
         let mut panel = e.settings().clone(); // read BEFORE the cockpit edit
         e.save_rtty_macros(contest_f1_edit(), serde_json::json!("contest"))
-            .expect("the cockpit edit saves");
+            .expect("the cockpit edit saves")
+            .written();
 
         panel.op_name = "Edited in the panel".into();
         e.apply_settings(panel);
@@ -55132,7 +55312,8 @@ mod tests {
         assert_eq!(roles(&e), mapped, "a form save did not adopt the mapping");
 
         e.save_rtty_macros(contest_f1_edit(), serde_json::json!("contest"))
-            .expect("the cockpit edit saves");
+            .expect("the cockpit edit saves")
+            .written();
         assert_eq!(
             serde_json::to_value(&e.settings().macros).unwrap()["rttyProfiles"],
             contest_f1_edit(),
@@ -55160,7 +55341,8 @@ mod tests {
     fn a_factory_reset_and_a_restored_backup_both_move_the_rtty_macros() {
         let (mut e, path, _lock) = rtty_macro_engine("restore");
         e.save_rtty_macros(contest_f1_edit(), serde_json::json!("contest"))
-            .expect("the cockpit edit saves");
+            .expect("the cockpit edit saves")
+            .written();
 
         // FACTORY RESET — what `reset_settings` sends.
         let mut fresh = Settings::default();
@@ -55212,7 +55394,8 @@ mod tests {
         expected["macros"]["activeRttyProfile"] = serde_json::json!("contest");
 
         e.save_rtty_macros(contest_f1_edit(), serde_json::json!("contest"))
-            .unwrap();
+            .unwrap()
+            .written();
         assert_eq!(
             e.tx_gate_gen, generation,
             "a macro save advanced the TX gate generation — a queued over would not key"
@@ -55276,7 +55459,8 @@ mod tests {
         let (mut e, path, _lock) = psk_macro_engine("form");
         let mut panel = e.settings().clone(); // read BEFORE the cockpit edit
         e.save_psk_macros(psk_contest_f1_edit(), serde_json::json!("contest"))
-            .expect("the cockpit edit saves");
+            .expect("the cockpit edit saves")
+            .written();
 
         panel.op_name = "Edited in the panel".into();
         e.apply_settings(panel);
@@ -55312,14 +55496,16 @@ mod tests {
         // RTTY holds a set of its own first, so "PSK wrote RTTY's field" is visible as a CHANGE
         // rather than as two empty lists that agree.
         e.save_rtty_macros(contest_f1_edit(), serde_json::json!("contest"))
-            .unwrap();
+            .unwrap()
+            .written();
         let generation = e.tx_gate_gen;
         let mut expected = serde_json::to_value(e.settings()).unwrap();
         expected["macros"]["pskProfiles"] = psk_contest_f1_edit();
         expected["macros"]["activePskProfile"] = serde_json::json!("everyday");
 
         e.save_psk_macros(psk_contest_f1_edit(), serde_json::json!("everyday"))
-            .unwrap();
+            .unwrap()
+            .written();
         assert_eq!(
             e.tx_gate_gen, generation,
             "a macro save advanced the TX gate generation — a queued over would not key"
@@ -55385,9 +55571,11 @@ mod tests {
         };
         let mut panel = serde_json::to_value(e.settings()).unwrap(); // read BEFORE the cockpit edit
         e.save_rtty_macros(sixteen("R"), serde_json::json!("everyday"))
-            .expect("sixteen RTTY keys save");
+            .expect("sixteen RTTY keys save")
+            .written();
         e.save_psk_macros(sixteen("P"), serde_json::json!(""))
-            .expect("sixteen PSK keys save");
+            .expect("sixteen PSK keys save")
+            .written();
 
         panel["macros"]["cwMacroCount"] = serde_json::json!(12);
         panel["macros"]["rttyMacroCount"] = serde_json::json!(16);
@@ -55421,7 +55609,8 @@ mod tests {
         let mut edited = sixteen("R");
         edited[0]["macros"][15]["text"] = serde_json::json!("RTTY 16 EDITED");
         e.save_rtty_macros(edited.clone(), serde_json::json!("everyday"))
-            .expect("the edit of key 16 saves");
+            .expect("the edit of key 16 saves")
+            .written();
         let live = serde_json::to_value(&e.settings().macros).unwrap();
         assert_eq!(live["rttyProfiles"], edited);
         for (field, want) in [
@@ -55484,7 +55673,8 @@ mod tests {
         expected["macros"]["activeCwProfile"] = serde_json::json!(1);
 
         e.save_cw_macros(cw_profiles_edit(), serde_json::json!(1))
-            .unwrap();
+            .unwrap()
+            .written();
         assert_eq!(
             e.remote_actuation_context_generation(),
             actuation,
@@ -57464,7 +57654,7 @@ mod tests {
             e.settings().contest_esm_phone,
             e.settings().contest_esm_call_once,
         );
-        e.set_contest_esm("cw", true).expect("saved");
+        e.set_contest_esm("cw", true).expect("saved").written();
         assert!(e.settings().contest_esm_cw);
         assert_eq!(
             (
@@ -57484,14 +57674,14 @@ mod tests {
         let saved: Settings =
             serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         assert!(saved.contest_esm_cw, "on disk");
-        e.set_contest_esm("phone", true).expect("saved");
-        e.set_contest_esm("rtty", true).expect("saved");
+        e.set_contest_esm("phone", true).expect("saved").written();
+        e.set_contest_esm("rtty", true).expect("saved").written();
         assert!(e.settings().contest_esm_phone && e.settings().contest_esm_rtty);
-        e.set_contest_esm("cw", false).expect("saved");
+        e.set_contest_esm("cw", false).expect("saved").written();
         assert!(!e.settings().contest_esm_cw);
         assert_eq!(
-            e.set_contest_esm("ft8", true),
-            Err(crate::remote_control::Reason::InvalidAction),
+            e.set_contest_esm("ft8", true).err(),
+            Some(crate::remote_control::Reason::InvalidAction),
             "no switch outside the three cockpits"
         );
         let _ = std::fs::remove_dir_all(&dir);
@@ -65032,6 +65222,7 @@ mod tests {
             .set_activation("POTA", "US-0001", places(&["US-ND"]))
             .unwrap();
         before.set_activation_grid("DN96").unwrap();
+        before.journal_mark().wait();
 
         let mut e = contest_at_home();
         e.set_activation_path(path);
@@ -65082,12 +65273,14 @@ mod tests {
         assert_eq!(held(&e), owned("US-0003", "ND", "DN96"));
         e.clear_activation();
         assert_eq!(held(&e), owned("", "", "EN61"), "Stop");
-        // Taken up at launch: paused, then resumed.
+        // Taken up at launch: paused, then resumed. The Stop's removal of the file lands first.
+        e.journal_mark().wait();
         let mut before = Engine::new("W9XYZ", "EN61", 0);
         before.set_activation_path(path.clone());
         before
             .set_activation("POTA", "US-0001", places(&["US-ND"]))
             .unwrap();
+        before.journal_mark().wait();
         e.restore_activation();
         assert_eq!(held(&e), owned("", "", "EN61"), "paused");
         e.resume_activation().unwrap();
@@ -65130,6 +65323,7 @@ mod tests {
         e.set_activation_grid("dn96ab").unwrap();
         let before = e.activation_record().cloned().unwrap();
         assert!(!before.restored, "started here, not taken up");
+        e.journal_mark().wait();
 
         let mut relaunched = Engine::new("K9AAA", "EN52", 0);
         relaunched.set_activation_path(path.clone());
@@ -65155,6 +65349,7 @@ mod tests {
         );
 
         relaunched.clear_activation();
+        relaunched.journal_mark().wait();
         assert!(!path.exists(), "Stop forgets it on disk");
         let mut third = Engine::new("K9AAA", "EN52", 0);
         third.set_activation_path(path);
@@ -65184,6 +65379,7 @@ mod tests {
             .set_activation("POTA", "US-1234", places(&["US-ND"]))
             .unwrap();
         saturday.set_activation_grid("DN96").unwrap();
+        saturday.journal_mark().wait();
 
         let mut e = Engine::new("K2DEF", "FN31", 0);
         home(&mut e);
@@ -65246,6 +65442,7 @@ mod tests {
         );
 
         e.clear_activation();
+        e.journal_mark().wait();
         assert!(!path.exists(), "Stop removes the file");
         assert!(e.resume_activation().is_err(), "nothing to resume");
     }
@@ -74933,9 +75130,10 @@ mod tests {
         e.ingest_decodes_for_test(&[dec_snr("K2DEF W9XYZ -10", -7)], 1);
         e.ingest_decodes_for_test(&[dec_snr("K2DEF W9XYZ RR73", -7)], 3);
         assert!(e.snapshot().pending_log.is_some(), "held for confirm");
+        e.journal_mark().wait(); // handed over the moment it was held; on disk a moment later
         assert!(
             path.exists(),
-            "journalled the MOMENT it was held — an exit hook would miss a crash"
+            "journalled when it was held — an exit hook would miss a crash"
         );
 
         // Simulate the crash: this engine simply vanishes, nothing is flushed.
@@ -74957,6 +75155,7 @@ mod tests {
         // Confirming logs it and clears the journal, so it cannot resurrect next launch.
         assert!(confirm_held(&mut relaunched, pending.into()));
         assert_eq!(relaunched.stored_log().len(), 1, "logged exactly once");
+        relaunched.journal_mark().wait();
         assert!(
             !path.exists(),
             "journal removed on confirm — a logged QSO must not come back"
@@ -74976,8 +75175,10 @@ mod tests {
         e.call_station("W9XYZ");
         e.ingest_decodes_for_test(&[dec_snr("K2DEF W9XYZ -10", -7)], 1);
         e.ingest_decodes_for_test(&[dec_snr("K2DEF W9XYZ RR73", -7)], 3);
+        e.journal_mark().wait();
         assert!(path.exists(), "journalled while held");
         assert!(discard_held(&mut e));
+        e.journal_mark().wait();
         assert!(
             !path.exists(),
             "a discarded QSO must not be restored on the next launch"

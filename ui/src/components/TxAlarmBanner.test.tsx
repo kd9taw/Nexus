@@ -182,6 +182,78 @@ describe('the transmitter alarm cell on the TX strip', () => {
   // "THE TRANSMITTER ALARM CELL", over the raw declarations of both sheets.
 })
 
+// A HEADLINE THAT CUT SHORT SAYS THE OPPOSITE: "PTT OFF NOT CONFIRMED" read "PTT OFF…" on RTTY and JS8 at 1366×768, while the
+// radio may still be on the air. Nothing lays out here, so the boxes are given; the real ones are probe/alarmcell-probe.mjs's.
+describe('an unkey alarm whose headline does not fit says the transmitter may be on', () => {
+  const ALARMS = [
+    ['not confirmed', () => audioErrorLane('the radio did not confirm', 'unkeyUnconfirmed')],
+    ['failed', () => slotUnkeyFailedLane({ at: 1_790_000_000, why: 'no answer' })],
+  ] as const
+  const LINE = { left: 0, top: 0, right: 60, bottom: 28, width: 60, height: 28 }
+  /** The headline drawn as these boxes `[right, top]`, 13 px high, in a line 60 px wide and two lines high. */
+  const laidOut = (headline: Array<[number, number]>) => {
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(LINE as DOMRect)
+    vi.spyOn(Element.prototype, 'getClientRects').mockReturnValue(
+      headline.map(([right, top]) => ({ left: 0, top, right, bottom: top + 13, width: right, height: 13 })) as unknown as DOMRectList,
+    )
+  }
+  afterEach(() => vi.restoreAllMocks())
+  /** What is drawn of the line, and what only a screen reader has. */
+  const drawn = () => {
+    const line = words()!.cloneNode(true) as HTMLElement
+    line.querySelectorAll('.sr-only').forEach((e) => e.remove())
+    return line.textContent
+  }
+  const read = () => {
+    const line = words()!.cloneNode(true) as HTMLElement
+    line.querySelectorAll('[aria-hidden="true"]').forEach((e) => e.remove())
+    return line.textContent
+  }
+
+  describe.each(ALARMS)('%s', (_name, lane) => {
+    const show = (headline: Array<[number, number]>) => {
+      laidOut(headline)
+      mount(snapWith(undefined))
+      act(() => setStatus('audio', lane()))
+      return lane()!
+    }
+    it.each<[string, Array<[number, number]>]>([
+      ['past the end of the line', [[61, 14]]],
+      ['under the ellipsis of the last line', [[55, 14]]],
+      ['on a line the cell does not draw', [[50, 0], [50, 14], [20, 28]]],
+    ])('%s: the short words, whole, and the full ones for a screen reader and on hover', (_why, headline) => {
+      const item = show(headline)
+      expect(drawn()).toBe('⚠ TX MAY BE ON')
+      expect(read()).toBe(`${item.message} — ${item.detail}`)
+      expect(words()!.title).toBe(`${item.message} — ${item.detail}`)
+    })
+    it('whole on the line: the headline as ever', () => {
+      const item = show([[58, 0], [40, 14]])
+      expect(drawn()).toBe(`⚠ ${item.message} — ${item.detail}`)
+      expect(document.querySelector('.alarm-short')).toBeNull()
+    })
+  })
+
+  it('fits again: the headline is back', () => {
+    laidOut([[61, 14]])
+    mount(snapWith(undefined))
+    act(() => setStatus('audio', ALARMS[0][1]()))
+    expect(drawn()).toBe('⚠ TX MAY BE ON')
+    vi.restoreAllMocks()
+    laidOut([[40, 14]])
+    act(() => setStatus('probe-critical', { tier: 'critical', message: 'SOUND CARD FAILED' }))
+    expect(drawn()).toContain('PTT OFF NOT CONFIRMED')
+  })
+
+  it('the alarms that wait behind the short words are in their hover', () => {
+    laidOut([[61, 14]])
+    mount(snapWith(undefined))
+    act(() => setStatus('audio', ALARMS[0][1]()))
+    act(() => setStatus('probe-critical', { tier: 'critical', message: 'SOUND CARD FAILED' }))
+    expect(words()!.title.split('\n')).toContain('SOUND CARD FAILED')
+  })
+})
+
 // THE TOP BAR MAY CUT ITS LANE NOW (operator pick "Never wraps, alarms also shown by Stop"), so every
 // CRITICAL lane item must also be in this cell. Each critical producer the app has, fed what makes it
 // critical, and the TX watchdog's halt (App's own item), must reach it; a warning must not.
@@ -326,6 +398,20 @@ describe('beside Phone’s meters and readout, the cell makes room for an alarm�
     expect(el.style.getPropertyValue('--txstrip-alarm-grow')).toBe('0')
     expect(el.style.getPropertyValue('--txstrip-alarm-floor')).toBe('0px')
     expect(share().classList.contains('cockpit-txstrip-share-alarm')).toBe(false)
+  })
+
+  it('⛔ the sign that the log is not saved never takes the line from a transmitter alarm, however long it stands', () => {
+    act(() => setStatus('logSave', { tier: 'critical', message: 'LOG NOT SAVED', brief: 'LOG NOT SAVED: leave Nexus open' }))
+    render(<TxAlarmBanner />)
+    const line = () => document.querySelector('.ch-txalarm-text')?.textContent
+    expect(line(), 'control: alone, it has the line').toBe('⚠ LOG NOT SAVED: leave Nexus open')
+    act(() => setStatus('probe-critical', { tier: 'critical', message: 'PTT OFF FAILED — TX STOPPED' }))
+    expect(line()).toBe('⚠ PTT OFF FAILED — TX STOPPED')
+    expect(document.querySelector('.ch-txalarm-queue')?.textContent).toMatch(/^\+1/)
+    act(() => {
+      setStatus('probe-critical', null)
+      setStatus('logSave', null)
+    })
   })
 
   it('a critical status item counts as an alarm, as the cell shows it', () => {

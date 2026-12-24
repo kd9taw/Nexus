@@ -1776,16 +1776,61 @@ impl AttachTakeIn {
     }
 }
 
+/// The poll's look at `log.adi`: its length and time as they stand. On a network folder the answer
+/// comes when the share gives it, and a sleeping one takes seconds.
+///
+/// ⚠️ So never under the Engine lock, which the radio loop needs to end an over (a debug build
+/// panics).
+fn look_at_log_file(path: &std::path::Path) -> Option<tempo_core::logbook::mirror::FileStamp> {
+    #[cfg(test)]
+    look_seam::looking(path);
+    tempo_core::logbook::io_fence::off_engine_lock("a look at log.adi");
+    tempo_core::logbook::mirror::file_stamp(path)
+}
+
+/// The test seam for [`look_at_log_file`]: what a test runs on this thread just before each look.
+#[cfg(test)]
+pub(crate) mod look_seam {
+    use std::cell::RefCell;
+    use std::path::Path;
+
+    type Hook = Box<dyn FnMut(&Path)>;
+    thread_local! {
+        static BEFORE: RefCell<Option<Hook>> = const { RefCell::new(None) };
+    }
+
+    /// Run `f` with `hook` called before every look this thread makes.
+    pub(crate) fn before_each<T>(hook: impl FnMut(&Path) + 'static, f: impl FnOnce() -> T) -> T {
+        BEFORE.with(|b| *b.borrow_mut() = Some(Box::new(hook)));
+        let out = f();
+        BEFORE.with(|b| *b.borrow_mut() = None);
+        out
+    }
+
+    pub(super) fn looking(path: &Path) {
+        // Out of its place while it runs: what it does may look at the file itself.
+        let hook = BEFORE.with(|b| b.borrow_mut().take());
+        if let Some(mut hook) = hook {
+            hook(path);
+            BEFORE.with(|b| *b.borrow_mut() = Some(hook));
+        }
+    }
+}
+
 /// Which path a `log.adi` to take in is on, and so how it is taken in.
 pub(crate) enum FileFrom {
     /// The 1.13 path: another machine sharing the data folder wrote to the file this session's
     /// lane keeps. 1.13's merge ([`Logbook::reconcile_disk_except`]: the other machine's contacts
     /// added, shared ones brought up to date, nothing removed); its rows came from the file, so
     /// the lane writes nothing for them. `lagging`: the lane still owed the file this log's
-    /// changes when it was asked.
+    /// changes when it was asked. `known` and `writes`: the file the lane knew then and how often
+    /// it had begun to write it. The file is looked at after the lock is released, so these say
+    /// whether what is found there is news ([`FileTakeIn::run`]).
     Lane {
         lane: Arc<tempo_core::logbook::logfile::LogFileWriter>,
         lagging: bool,
+        known: Option<tempo_core::logbook::mirror::FileStamp>,
+        writes: u64,
     },
     /// The database path: the mirror refused to replace a file something other than Nexus wrote
     /// mid-session — a 1.13 instance on the same folder. An import, with an import's rules; `stamp`
@@ -1858,12 +1903,33 @@ impl FileTakeIn {
         let FileTakeIn { plan, path, from } = self;
         // Statted before it is read: a write that lands during the read leaves it unaccounted,
         // and it is read again.
-        let stamp = tempo_core::logbook::mirror::file_stamp(&path);
+        let folder = match &from {
+            FileFrom::Lane { lane, .. } => Some(lane.folder()),
+            _ => None,
+        };
+        let stamp = look_at_log_file(&path);
         if let FileFrom::Mirror { stamp: refused } = &from {
             // Only the file the mirror refused: one that has changed again since is refused
             // again, and taken in on the next poll — never replaced on the strength of an older
             // read.
             if stamp.is_none() || stamp != *refused {
+                return SharedLogReady::Nothing;
+            }
+        }
+        if let FileFrom::Lane {
+            lane,
+            known,
+            writes,
+            ..
+        } = &from
+        {
+            // The file as the lane last wrote it or the station last took it in, or another log's
+            // that was read already: nothing to do. One the lane has written since it was asked is
+            // this log's own, or read on the next poll.
+            let now = lane.status();
+            if (stamp.is_some() && (stamp == *known || stamp == now.another))
+                || now.writes != *writes
+            {
                 return SharedLogReady::Nothing;
             }
         }
@@ -1876,7 +1942,7 @@ impl FileTakeIn {
             },
         };
         let planned = match &from {
-            FileFrom::Lane { lane, lagging } => {
+            FileFrom::Lane { lane, lagging, .. } => {
                 // With the lane idle the file holds every change this log made, and the merge is
                 // 1.13's. With the lane still owing it changes, the file lags this log: a row it
                 // held when this log last accounted for it is this log's own, as it stood before
@@ -1893,6 +1959,14 @@ impl FileTakeIn {
             FileFrom::Mirror { .. } | FileFrom::Launch { .. } => plan_import(&plan, &text)
                 .map(|((added, _, merged), planned)| (planned, None, Some((added, merged)))),
         };
+        // Under a share's mount point may stand another log: nothing of it comes into this one.
+        if let (FileFrom::Lane { lane, .. }, Some(folder), Ok((_, Some((stamp, ids)), _))) =
+            (&from, folder, &planned)
+        {
+            if lane.is_anothers(folder, *stamp, ids) {
+                return SharedLogReady::Nothing;
+            }
+        }
         match planned {
             Ok((planned, file_ids, counts)) => SharedLogReady::Planned(Box::new(TakenIn {
                 plan,
@@ -2496,6 +2570,42 @@ pub(crate) fn plan_append_by_id(
     })
 }
 
+/// Contacts that waited for the log planned: [`plan_append_by_id`], but one the log holds under
+/// another id ([`tempo_core::reconcile::same_by_one_operator`]) reached it another way, and is not
+/// added again. Nor is one of `added`, added by this session already: it is not there because it was
+/// deleted since. Which those of another id are, and the plan.
+///
+/// ⚠️ It reads the store: never under the Engine lock.
+pub(crate) fn plan_waiting(
+    plan: &LogPlan,
+    text: &str,
+    added: &HashSet<RecordId>,
+) -> Result<(Vec<RecordId>, Planned), String> {
+    let rows = tempo_core::logbook::parse_adif(text);
+    let (calls, ids) = calls_and_ids(text);
+    let held = plan.rows(&ids)?;
+    plan_on_candidates(plan, calls, &ids, OpClass::Append, |log| {
+        let before = log.records().to_vec();
+        let mut taken = HashSet::new();
+        let mut there = Vec::new();
+        for rec in rows {
+            let Some(id) = rec.id else { continue };
+            if held.contains_key(&id) || added.contains(&id) || !taken.insert(id) {
+                continue;
+            }
+            if before
+                .iter()
+                .any(|r| tempo_core::reconcile::same_by_one_operator(r, &rec))
+            {
+                there.push(id);
+            } else {
+                log.add(rec);
+            }
+        }
+        there
+    })
+}
+
 /// [`plan_import`] with "Import new only" (`Logbook::import_adif_new_only`): the contacts the log
 /// lacks appended, and the ones it holds left exactly as they are.
 ///
@@ -2675,24 +2785,7 @@ pub(crate) fn hunted_reference(
     Ok((prog.code(), r))
 }
 
-/// Whether `a` and `b` are one station at one place, for the park a spot of one gives a contact with
-/// the other: the same base call, and every other part of the call the same but what any station
-/// signs where it is licensed (/P, /M, /QRP, a call-area digit). KH6/K1ABC, K1ABC/VE3 and K1ABC/MM
-/// are somewhere K1ABC is not.
-pub fn same_station_place(a: &str, b: &str) -> bool {
-    let elsewhere = |call: &str| -> Vec<String> {
-        let base = tempo_core::message::base_call(call);
-        tempo_core::message::unhash_call(call)
-            .trim()
-            .to_ascii_uppercase()
-            .split('/')
-            .filter(|part| *part != base && !matches!(*part, "P" | "M" | "QRP"))
-            .filter(|part| !(part.len() == 1 && part.as_bytes()[0].is_ascii_digit()))
-            .map(str::to_string)
-            .collect()
-    };
-    tempo_core::message::same_call(a, b) && elsewhere(a) == elsewhere(b)
-}
+pub use tempo_core::message::same_station_place;
 
 /// The park or summit a finished FT contact takes from the station's live spot, when the log has
 /// no better answer: the same four facts a pending hunt carries ([`StationCore::pending_hunt`])
@@ -2850,6 +2943,10 @@ pub struct StationCore {
     pub(crate) store: LogStore,
     /// Why the store is not in use this session, when it was asked for and could not be opened.
     pub(crate) store_problem: Option<crate::dto::LogStoreProblem>,
+    /// Contacts that had waited for this log and this session added ([`crate::logwrite::bring_in`]).
+    pub(crate) brought_in: HashSet<RecordId>,
+    /// Contacts kept for logs that are not open ([`crate::dto::AppSnapshot::log_waits`]).
+    pub(crate) log_waits: Vec<crate::dto::LogWaits>,
     /// The hot index set ([`tempo_core::logbook::hot`]): the duplicate guard, the B4 sets, the
     /// badges, the partner's logged grid, "last worked", the activation count and the contest
     /// session's sweep, each followed row by row as the log changes instead of swept from it.
@@ -2872,6 +2969,9 @@ pub struct StationCore {
     pub(crate) fd_log_path: Option<PathBuf>,
     /// Durable journal for the single QSO held by the prompt-to-log popup.
     pub(crate) pending_qso_path: Option<PathBuf>,
+    /// How many times the held contacts changed what [`Self::pending_qso_path`] must hold
+    /// ([`Engine::held_contacts_written`](crate::engine::Engine::held_contacts_written)).
+    pub(crate) held_changes: std::cell::Cell<u64>,
     /// Journal path for the store-and-forward outbound queue (pending_msgs.json) —
     /// written on every queue mutation so held Tempo messages survive a restart.
     pub(crate) pending_msgs_path: Option<PathBuf>,
@@ -3133,6 +3233,8 @@ impl StationCore {
             share: crate::sharelog::Role::Own,
             store: empty_store(),
             store_problem: None,
+            brought_in: HashSet::new(),
+            log_waits: Vec::new(),
             pending_take_in: None,
             // The index of the empty log, at the log's revision: current from the start, so the
             // station never has to build one from the log it holds (SPEC-2 v3 C19).
@@ -3140,6 +3242,7 @@ impl StationCore {
             log_path: None,
             fd_log_path: None,
             pending_qso_path: None,
+            held_changes: std::cell::Cell::new(0),
             pending_msgs_path: None,
             journals: Default::default(),
             dxcc_resolve: None,
@@ -3209,6 +3312,7 @@ impl StationCore {
     ) -> Result<(), String> {
         // The file as the load reads it — statted first, so a write that lands during the load
         // leaves it unaccounted, and it is read again before anything replaces it.
+        let folder = tempo_core::logbook::logfile::Folder::of(&path);
         let read = tempo_core::logbook::mirror::file_stamp(&path);
         let mut log = Logbook::load(&path);
         // Each contact's country and state, filled from the resolvers where it carries none, as
@@ -3221,7 +3325,7 @@ impl StationCore {
             self.dxcc_country.as_deref(),
             self.state_resolve.as_deref(),
         );
-        let store = LogStore::fallback(&path, read, log.records(), resolve)
+        let store = LogStore::fallback(&path, folder, read, log.records(), resolve)
             .map_err(|e| format!("log.adi could not be loaded into a store in memory: {e}"))?;
         // The index of exactly the rows loaded, built from them as they are handed on.
         let index = HotIndex::from_rows(
@@ -4462,8 +4566,9 @@ impl StationCore {
         self.hot().is_duplicate(rec)
     }
 
-    /// The grid logged for `call`'s station: its NEWEST row's, in log order, if that row has
-    /// one — from the hot index's station lists. Its parity with the scan it replaced is
+    /// The grid logged for `call`'s station where `call` says it is: the NEWEST row's, in log
+    /// order, of those made from the same place ([`same_station_place`]), if that row has one —
+    /// from the hot index's station lists. Its parity with the scan it replaced is
     /// `hot.rs`'s property.
     pub(crate) fn newest_logged_grid(&self, call: &str) -> Option<String> {
         self.hot().newest_grid(call)
@@ -5027,35 +5132,26 @@ impl StationCore {
     }
 
     /// Keep the activation as it is now in [`Self::activation_path`]: written whole (temporary
-    /// file, fsync, rename, so a crash mid-write leaves the old one), or removed when none runs.
+    /// file, fsync, rename, so a crash mid-write leaves the old one), or removed when none runs —
+    /// on the journals' own thread ([`tempo_core::journal`]), which the shell waits for with the
+    /// Engine lock released before it answers.
     fn persist_activation(&self) {
         let Some(path) = &self.activation_path else {
             return;
         };
         let Some(activation) = &self.activation else {
-            match std::fs::remove_file(path) {
-                Ok(()) => {}
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                Err(e) => tempo_core::applog::warn("activation", &format!("not removed: {e}")),
-            }
+            self.journals.remove(path);
             return;
         };
         let Ok(text) = serde_json::to_string_pretty(activation) else {
             return;
         };
-        if let Some(dir) = path.parent() {
-            let _ = std::fs::create_dir_all(dir);
-        }
-        let tmp = path.with_extension("json.tmp");
-        let res = std::fs::File::create(&tmp)
-            .and_then(|mut f| {
-                std::io::Write::write_all(&mut f, text.as_bytes())?;
-                f.sync_all()
-            })
-            .and_then(|()| std::fs::rename(&tmp, path));
-        if let Err(e) = res {
-            tempo_core::applog::warn("activation", &format!("not kept: {e}"));
-        }
+        self.journals.replace(
+            path,
+            path.with_extension("json.tmp"),
+            text.into_bytes(),
+            "tempo: the activation was not kept",
+        );
     }
 
     /// Whether this session is on the 1.13 path with its log in a store in memory — `log.adi`
@@ -5067,8 +5163,8 @@ impl StationCore {
     // ─── Another window's commits, and a `log.adi` something else wrote (SPEC-2 v3 C19, D4-A) ───
     //
     // Taken in off the Engine lock, in three steps: what there is to do, asked under the lock
-    // ([`Self::shared_log_job`] — atomics and handles, no I/O); the read, and the plan, made with
-    // it released ([`SharedLogJob::run`]); and the result made under it again
+    // ([`Self::shared_log_job`] — atomics and handles, no I/O); the look at the file, the read,
+    // and the plan, made with it released ([`SharedLogJob::run`]); and the result made under it again
     // ([`Self::take_shared_log`]) — only while it is still the station's log's, and otherwise
     // asked for again. [`crate::engine::sync_shared_log`] runs the three.
 
@@ -5095,8 +5191,9 @@ impl StationCore {
     }
 
     /// What there is to take in off the Engine lock, asked under it — no I/O: a `log.adi`
-    /// something other than Nexus wrote, the hot index to build again from the store, or
-    /// nothing. See [`crate::engine::sync_shared_log`].
+    /// something other than Nexus may have written (whether it did is for the look at it, made
+    /// with the lock released: [`FileTakeIn::run`]), the hot index to build again from the store,
+    /// or nothing. See [`crate::engine::sync_shared_log`].
     pub(crate) fn shared_log_job(&self, files: bool) -> Option<SharedLogJob> {
         let store = &self.store;
         let path = self.log_path.clone().filter(|_| files);
@@ -5114,14 +5211,14 @@ impl StationCore {
             // The lane is writing this log's own changes: the file is in motion, and it is ours.
             // It is looked at once the lane is done — or once the lane finds it changed by
             // something else, and holds its rewrite for exactly this.
-            let looking = !lane_now.pending() || lane_now.foreign_write;
-            let stamp = tempo_core::logbook::mirror::file_stamp(&path);
-            if looking && !(stamp.is_some() && stamp == lane_now.known) {
+            if !lane_now.pending() || lane_now.foreign_write {
                 return Some(SharedLogJob::TakeIn(FileTakeIn {
                     plan: self.log_view(),
                     path,
                     from: FileFrom::Lane {
                         lagging: lane_now.pending(),
+                        known: lane_now.known,
+                        writes: lane_now.writes,
                         lane,
                     },
                 }));
@@ -5130,15 +5227,14 @@ impl StationCore {
         // The database path: the mirror refused to replace `log.adi`, which something other
         // than Nexus wrote mid-session — a 1.13 instance on the same folder.
         if let (Some(status), Some(path)) = (store.mirror_status(), path) {
-            if status.foreign_write {
-                let stamp = tempo_core::logbook::mirror::file_stamp(&path);
-                if stamp.is_some() && stamp == status.foreign_stamp {
-                    return Some(SharedLogJob::TakeIn(FileTakeIn {
-                        plan: self.log_view(),
-                        path,
-                        from: FileFrom::Mirror { stamp },
-                    }));
-                }
+            if status.foreign_write && status.foreign_stamp.is_some() {
+                return Some(SharedLogJob::TakeIn(FileTakeIn {
+                    plan: self.log_view(),
+                    path,
+                    from: FileFrom::Mirror {
+                        stamp: status.foreign_stamp,
+                    },
+                }));
             }
         }
         // Another window changed what the index reads, the index let go of the log, or the store
@@ -5197,9 +5293,9 @@ impl StationCore {
                     }
                 }
                 match from {
-                    FileFrom::Lane { lane, .. } => {
+                    FileFrom::Lane { lane, writes, .. } => {
                         if let Some((stamp, ids)) = file_ids {
-                            lane.accept(stamp, ids);
+                            lane.accept(stamp, ids, writes);
                         }
                     }
                     FileFrom::Mirror { stamp } => {
@@ -5261,7 +5357,8 @@ impl StationCore {
         self.store.take_in_conflicts();
         let mut took = self.take_in_foreign_stamps();
         let mut files = true;
-        for _ in 0..PLANS {
+        // One pass for the look at the file, then the tries.
+        for _ in 0..=PLANS {
             let Some(job) = self.shared_log_job(files) else {
                 break;
             };
@@ -7142,7 +7239,7 @@ mod hot_parity_tests {
     use crate::test_util::StoredLog;
     use tempo_core::logbook::dedup::scan_for_duplicate;
     use tempo_core::logbook::{adif_header, adif_record, QslVia, UploadOutcome};
-    use tempo_core::message::{base_call, same_call};
+    use tempo_core::message::{base_call, same_station_place};
 
     /// SplitMix64 — a deterministic stream, so a failing seed replays.
     struct Rng(u64);
@@ -7466,12 +7563,12 @@ mod hot_parity_tests {
                     }
                 }
             }
-            // The partner's grid: `dx_grid_resolved`'s scan, verbatim.
+            // The partner's grid: the newest row made from the same place.
             let old_grid = log
                 .records()
                 .iter()
                 .rev()
-                .find(|r| same_call(&r.call, call))
+                .find(|r| same_station_place(&r.call, call))
                 .and_then(|r| r.grid.clone())
                 .filter(|g| !g.trim().is_empty());
             assert_eq!(
