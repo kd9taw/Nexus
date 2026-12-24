@@ -906,6 +906,13 @@ button.nb-chip:hover {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* A chip that chooses its words by the room (StatusLane `FittedWords`) keeps the width of the ones it has: shrunk, it
+   would cut them. It is the containing block of the words a screen reader hears (`.sr-only`): placed against the page,
+   they stood past the window's edge, and the page's scroll bar lifted Stop TX. */
+.status-chip-fitted {
+  position: relative;
+  flex-shrink: 0;
+}
 .status-chip svg {
   display: block;
   flex: 0 0 auto;
@@ -22321,6 +22328,18 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   border: 1px solid color-mix(in srgb, var(--alert-warning) 55%, transparent);
   border-radius: var(--radius-sm);
   line-height: 1;
+}
+/* AN ALARM'S SHORT WORDS (TxAlarmBanner `AlarmWords`: "TX MAY BE ON", in place of a "PTT OFF NOT CONFIRMED" that was cut
+   after OFF) HAVE THE CELL TO THEMSELVES: they stand only where the room is short, and with the ⚠ or the "+N" beside them
+   they were cut as well (RTTY, JS8 and PSK at 1366×768). The amber frame marks them, the alarms that wait are in their hover,
+   and a screen reader still has the count. Never while the full words are measured (`hidden`), so what is measured does not
+   depend on what is shown. */
+.ch-txalarm-text:has(> .alarm-short:not([hidden])) > .ch-txalarm-mark,
+.ch-txalarm-text:has(> .alarm-short:not([hidden])) ~ .ch-txalarm-queue > .ch-txalarm-more {
+  display: none;
+}
+.ch-txalarm-text:has(> .alarm-short:not([hidden])) ~ .ch-txalarm-queue {
+  display: contents;
 }
 
 /* ⊞ Panels — show/hide this screen's panels. Menu-only removal (no per-panel ✕ an

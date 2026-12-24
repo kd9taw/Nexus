@@ -20,7 +20,8 @@
 //   1. the station's transmitter alarm, oldest first, with its Dismiss (✕, named "Dismiss");
 //   2. the critical status-lane items (status.ts), in the lane's order, each as `headline — detail`, or as
 //      its shorter `brief` where it has one (a refused PTT: the advice first, as the line otherwise
-//      repeated the headline and its ellipsis cut the advice), whole on hover either way;
+//      repeated the headline and its ellipsis cut the advice), whole on hover either way. An item with `short`
+//      words shows those where its headline does not fit whole (`AlarmWords`, operator decision 2026-12-23);
 //   3. "+N" when there are more ("1 of N" to a screen reader, as hidden text), every other entry whole on hover.
 // THE FLOOR THE WORDS GET (cockpit-panes.css): beside the TX state the cell's minimum is 4.5em, the room
 // that line has at 900x600 175 %, so it never takes a line of its own (a 13em floor did, and the taller sticky strip
@@ -33,7 +34,7 @@
 // ⚠️ THIS FILE IS ON THE MIGRATED LIST (i18n/hardcoded-strings.test.ts). The alarm's own words are
 // the station's, as the CAT status's are, and pass through verbatim, except for an alarm the station
 // names (`words`), which this words itself; the radio's name and the time are invariant tokens.
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { dismissTxAlarm } from '../api'
 import { withErrorToast } from '../toast'
 import { subscribeStatus, type StatusItem } from '../status'
@@ -65,7 +66,7 @@ export function alarmWords(a: TxAlarm): string {
 export function unkeyAlarmLane(alarms: TxAlarm[] | undefined, alarmCell: boolean): Omit<StatusItem, 'id'> | null {
   const unkey = (alarms ?? []).filter((a) => a.words === 'unkeyLeftUnconfirmed')
   if (alarmCell || unkey.length === 0) return null
-  return { tier: 'critical', message: t('shell.lane.audio.unkeyUnconfirmed'), detail: unkey.map(alarmWords).join('\n') }
+  return { tier: 'critical', message: t('shell.lane.audio.unkeyUnconfirmed'), short: t('shell.lane.unkey.short'), detail: unkey.map(alarmWords).join('\n') }
 }
 
 /** The critical lane items, live (the lane's own store). */
@@ -74,6 +75,61 @@ export function useCriticalLane(): StatusItem[] {
   useEffect(() => subscribeStatus((all) => setItems(all.filter((i) => i.tier === 'critical'))), [])
   return items
 }
+
+/** A critical item's words on an alarm line, `headline — detail`, or its `short` words where the line has no room for
+ *  the whole headline: "PTT OFF NOT CONFIRMED" cut to "PTT OFF…" said the opposite of what it warns of (operator
+ *  decision 2026-12-23). Fitted by what the line measures, so no size, language or font needs a number here: the full
+ *  words are laid out, and stay when every word of the headline is drawn. A screen reader has the full words either
+ *  way, and the hover is the caller's. `short` is out of the way while the full words are measured, so what is measured
+ *  never depends on what is shown. */
+export function AlarmWords({ item, short }: { item: StatusItem; short: string }) {
+  const full = useRef<HTMLSpanElement>(null)
+  const headline = useRef<HTMLSpanElement>(null)
+  const shortWords = useRef<HTMLSpanElement>(null)
+  const [cut, setCut] = useState(false)
+  const measure = useCallback(() => {
+    const words = full.current
+    const line = words?.parentElement
+    if (!words || !line || !headline.current) return
+    const shown = words.className
+    words.className = ''
+    if (shortWords.current) shortWords.current.hidden = true
+    const box = line.getBoundingClientRect()
+    // Off the end of its line, or on a line the box does not draw. The last line drawn ends in an ellipsis, as wide
+    // as the words are high at most, which takes the letters under it.
+    const isCut = Array.from(headline.current.getClientRects()).some((r) => {
+      const last = r.bottom + r.height / 2 > box.bottom
+      return (r.top + r.bottom) / 2 > box.bottom || r.right + (last ? r.height : 0) > box.right
+    })
+    words.className = shown
+    if (shortWords.current) shortWords.current.hidden = false
+    setCut(isCut)
+  }, [])
+  // Before paint, at every render: the alarm, the language or what stands beside the words may have changed.
+  useLayoutEffect(measure)
+  // And when the cell around the line changes size.
+  useEffect(() => {
+    const cell = full.current?.parentElement?.parentElement
+    if (!cell || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(measure)
+    observer.observe(cell)
+    return () => observer.disconnect()
+  }, [measure])
+  return (
+    <>
+      <span ref={full} className={cut ? 'sr-only' : ''}>
+        <span ref={headline}>{item.message}</span>
+        {item.detail ? ` — ${item.detail}` : ''}
+      </span>
+      {cut && (
+        <span ref={shortWords} className="alarm-short" aria-hidden="true">
+          {short}
+        </span>
+      )}
+    </>
+  )
+}
+
 
 /** Whether the cell has words to show: a station alarm, or a critical lane item (Phone's strip gives them the readout's
  *  room, CockpitTxStrip `alarmUp`). */
@@ -95,19 +151,21 @@ export function TxAlarmBanner({
   const whole = (i: StatusItem) => (i.detail ? `${i.message} — ${i.detail}` : i.message)
   // Each entry's words on the line, and whole for the hover: a lane item may carry shorter words for the
   // line (`brief`, a refused PTT's advice first) where `message — detail` would repeat itself.
-  const entries: { line: string; whole: string }[] = [
+  const entries: { line: ReactNode; whole: string }[] = [
     ...(alarms ?? []).map((a) => ({ line: alarmWords(a), whole: alarmWords(a) })),
-    ...critical.map((i) => ({ line: i.brief ?? whole(i), whole: whole(i) })),
+    ...critical.map((i) => ({ line: i.short ? <AlarmWords key={i.id} item={i} short={i.short} /> : (i.brief ?? whole(i)), whole: whole(i) })),
   ]
   const first = entries[0]
   const rest = entries.slice(1).map((e) => e.whole)
+  // Short words have the cell to themselves (styles.css): "+N" is not drawn, so its hover is theirs.
+  const title = !shown && critical[0]?.short ? [first?.whole, ...rest].join('\n') : first?.whole
   return (
     // The always-drawn cell is no alert itself (an empty one would be a standing alert region); the words
     // are, so each alarm is announced as it arrives.
     <div className="ch-txalarm">
       {first != null && (
-        <span className="ch-txalarm-text" role="alert" title={first.whole}>
-          <span aria-hidden="true">⚠ </span>
+        <span className="ch-txalarm-text" role="alert" title={title}>
+          <span className="ch-txalarm-mark" aria-hidden="true">⚠ </span>
           {first.line}
         </span>
       )}
@@ -117,7 +175,7 @@ export function TxAlarmBanner({
         // screen reader reads (visually hidden text, `.sr-only`, out of flow: a name on a role-less span is not
         // valid ARIA, and browse mode would read "+3"), and it heads the hover, which lists every other entry.
         <span className="ch-txalarm-queue" title={[t('cockpit.txAlarm.queue', { total: entries.length }), ...rest].join('\n')}>
-          <span aria-hidden="true">+{rest.length}</span>
+          <span className="ch-txalarm-more" aria-hidden="true">+{rest.length}</span>
           <span className="sr-only">{t('cockpit.txAlarm.queue', { total: entries.length })}</span>
         </span>
       )}

@@ -2,7 +2,7 @@
 // compact, tiered chips so degradations are never silent. Reduced-motion-aware
 // (the critical pulse is CSS that the global reduced-motion rules disable; the
 // ⚑ glyph still carries it). Part of Phase-0 honest-state.
-import { useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { AlertTriangle, Flag, Info } from 'lucide-react'
 import { subscribeStatus, type StatusItem, type StatusTier } from '../status'
 import { Tooltip, TooltipProvider } from './ui/Tooltip'
@@ -15,6 +15,50 @@ const TIER_ICON = {
 
 function chipClass(tier: StatusTier): string {
   return `status-chip tier-${tier}`
+}
+
+/** The words of a chip whose item has `short` ones (an unkey the radio did not confirm or take): the headline where it is
+ *  drawn whole, else the short words where they are, else none, the chip's flag alone. Never a part of either: "PTT OFF
+ *  NOT CONFIRMED" cut to "PTT AUS" in German said the opposite (operator decision 2026-12-23). By what the lane
+ *  measures, as `AlarmWords` (TxAlarmBanner) does on the TX strip; such a chip does not shrink (styles.css), so each
+ *  form is as wide as its words and past the lane's end when it does not fit. A screen reader has the headline whatever
+ *  is drawn, and the tooltip has all of it. */
+function FittedWords({ message, short }: { message: string; short: string }) {
+  const full = useRef<HTMLSpanElement>(null)
+  const brief = useRef<HTMLSpanElement>(null)
+  const fit = useCallback(() => {
+    const chip = full.current?.parentElement
+    const lane = chip?.parentElement
+    if (!full.current || !brief.current || !chip || !lane) return
+    const past = () => chip.getBoundingClientRect().right > lane.getBoundingClientRect().right + 0.5
+    full.current.className = 'status-chip-msg'
+    brief.current.hidden = true
+    if (!past()) return
+    full.current.className = 'sr-only'
+    brief.current.hidden = false
+    if (past()) brief.current.hidden = true
+  }, [])
+  // Before paint, at every render: the alarm, the language or what stands before the chip may have changed.
+  useLayoutEffect(fit)
+  // And when the lane changes size, or the words do (the Text size).
+  useEffect(() => {
+    const chip = full.current?.parentElement
+    if (!chip?.parentElement || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(fit)
+    observer.observe(chip.parentElement)
+    observer.observe(chip)
+    return () => observer.disconnect()
+  }, [fit])
+  return (
+    <>
+      <span ref={full} className="status-chip-msg">
+        {message}
+      </span>
+      <span ref={brief} className="status-chip-msg" aria-hidden="true" hidden>
+        {short}
+      </span>
+    </>
+  )
 }
 
 /** ALWAYS DRAWN, items or none (cockpit-panes.css `.status-lane`): the lane stands where the bar's free room
@@ -41,10 +85,10 @@ export function StatusLane({ lead, keepCritical = false }: { lead?: ReactNode; k
     // holds, so a different alarm under the same id (the audio line names several) has to
     // be a new chip to pulse again. A reworded tooltip is the same alarm and keeps its chip.
     return (
-      <Tooltip key={`${it.id}\u0000${it.message}`} side="bottom" content={it.detail ?? it.message}>
-        <span className={chipClass(it.tier)} role={keep && it.tier === 'critical' ? 'alert' : undefined}>
+      <Tooltip key={`${it.id}\u0000${it.message}`} side="bottom" content={it.short && it.detail ? `${it.message} — ${it.detail}` : (it.detail ?? it.message)}>
+        <span className={it.short ? `${chipClass(it.tier)} status-chip-fitted` : chipClass(it.tier)} role={keep && it.tier === 'critical' ? 'alert' : undefined}>
           <Icon size={13} strokeWidth={2} aria-hidden="true" />
-          <span className="status-chip-msg">{it.message}</span>
+          {it.short ? <FittedWords message={it.message} short={it.short} /> : <span className="status-chip-msg">{it.message}</span>}
         </span>
       </Tooltip>
     )

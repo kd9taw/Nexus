@@ -55,7 +55,7 @@ import { modeMismatch } from '../shell/ShellBars'
 import { RadioTuneNote, tuneNoteShown } from './RadioTuneNote'
 import { Faces, FtAtuButton } from './FtAtuButton'
 import { upperTyped } from '../typedInput'
-import { alarmWords, useCriticalLane } from './TxAlarmBanner'
+import { AlarmWords, alarmWords, useCriticalLane } from './TxAlarmBanner'
 import { withErrorToast } from '../toast'
 import { useFrameInfo } from '../features/boards/BoardFrame'
 import type { BoardTier } from '../features/boards/boardGrid'
@@ -1001,7 +1001,7 @@ export function OperateQsoStrip({
   for (const a of alarms ?? []) notes.push({ key: `alarm-${a.id}`, level: 'alarm', text: alarmWords(a), alarmId: a.id })
   for (const i of critical) {
     const whole = i.detail ? `${i.message} — ${i.detail}` : i.message
-    notes.push({ key: `lane-${i.id}`, level: 'alarm', text: i.brief ?? whole, title: whole })
+    notes.push({ key: `lane-${i.id}`, level: 'alarm', text: i.brief ?? whole, title: whole, node: i.short ? <AlarmWords item={i} short={i.short} /> : undefined })
   }
   if (radio?.txRefusal && !onAir) notes.push({ key: 'refusal', level: 'caution', text: t('operate.strip.state.connectionNoTx'), title: radio.txRefusal })
   if (watchdogStopped) notes.push({ key: 'watchdog', level: 'caution', text: t('operate.strip.state.watchdog'), title: t('operate.strip.state.watchdog.title') })
