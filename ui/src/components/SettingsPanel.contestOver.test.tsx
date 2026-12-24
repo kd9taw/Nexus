@@ -260,9 +260,9 @@ describe('Start contest…', () => {
 // Save. While a contest runs the Event card is locked (SettingsPanel.contestpick.test.tsx), so the
 // only pick the form can hold against it is one made BEFORE it started. That Save is refused whole.
 describe('a Save never switches a running contest', () => {
-  const REFUSED = 'Not saved: Illinois QSO Party is running, and this form holds ARRL Field Day as the event. Save does not switch contests. Choose Keep Illinois QSO Party, or use Switch contest… to end it and start another.'
+  const REFUSED = 'Not saved: Illinois QSO Party is running, and this form holds ARRL Field Day as the event. Picking another contest here does not switch to it. Choose Keep Illinois QSO Party, or use Switch contest… to end it and start another.'
   const AGAINST =
-    'You picked ARRL Field Day, and Illinois QSO Party is running. Save does not switch contests: keep Illinois QSO Party, or use Switch contest… to end it and start ARRL Field Day.'
+    'You picked ARRL Field Day, and Illinois QSO Party is running. The pick alone does not switch contests: keep Illinois QSO Party, or use Switch contest… to end it and start ARRL Field Day.'
 
   /** Settings open with the mode off; ARRL Field Day picked, not saved; then the Illinois QSO Party
    *  is started on the Contest screen. */
@@ -433,7 +433,7 @@ describe('a Save after the active radio changed elsewhere', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
     expect(
       await screen.findByText(
-        'Not saved: Illinois QSO Party is running, and this form holds ARRL Field Day as the event. Save does not switch contests. Choose Keep Illinois QSO Party, or use Switch contest… to end it and start another.',
+        'Not saved: Illinois QSO Party is running, and this form holds ARRL Field Day as the event. Picking another contest here does not switch to it. Choose Keep Illinois QSO Party, or use Switch contest… to end it and start another.',
       ),
     ).toBeTruthy()
     expect(writes()).toEqual([])
