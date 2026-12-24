@@ -40,6 +40,8 @@ import { sliceStore } from './sliceStore'
 
 export interface FtDecodeFeed {
   decodes: DecodeRow[]
+  /** The period's earlier decode passes, for the calls over the waterfall (`AppSnapshot.earlierDecodes`). */
+  earlierDecodes?: DecodeRow[]
   lateDecodes?: LateDecodes
   highlights?: AppSnapshot['highlights']
   slot: number
@@ -121,6 +123,7 @@ export function ftSlicesFrom(
   return {
     decodes: {
       decodes: snap.recentDecodes,
+      ...(snap.earlierDecodes ? { earlierDecodes: snap.earlierDecodes } : {}),
       ...(snap.lateDecodes ? { lateDecodes: snap.lateDecodes } : {}),
       ...(snap.highlights ? { highlights: snap.highlights } : {}),
       slot: r.slot,

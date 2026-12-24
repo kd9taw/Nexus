@@ -5,6 +5,7 @@ import { ErrorBoundary } from './components/ErrorBoundary'
 import { ClientInput } from './components/ClientBanner'
 import { TextMenu } from './components/TextMenu'
 import { DetachedPanel } from './DetachedPanel'
+import { LogFolderAsk } from './components/LogFolderAsk'
 import { redockAllStalePopouts } from './features/panelState'
 import { followContestTableChanges, reloadContestTable } from './features/contestTable'
 import { migrateKeyerFold } from './features/keyerFold'
@@ -39,6 +40,9 @@ import './shell/shell.css'
 // A torn-off window (created by open_panel_window) loads the app at `?panel=<name>`
 // and renders just that panel for multi-monitor use.
 const panel = new URLSearchParams(window.location.search).get('panel')
+// The question a start asks when the log's folder is gone. Nothing of the station runs behind it
+// (src-tauri/src/log_folder.rs), so this page asks the station for nothing else.
+const asksLogFolder = new URLSearchParams(window.location.search).get('ask') === 'log-folder'
 
 // Tag the document so per-panel CSS can target one torn-off window. No rule uses it
 // today (the Needed window's font bump was removed when pop-outs stopped being pinned to
@@ -50,8 +54,8 @@ if (panel) document.documentElement.dataset.panel = panel
 // The contests the station's rules offer, and the value lists their exchanges draw on — read in
 // every window (a pop-out names contests too), before anything needs a contest's name, and again
 // whenever the station puts a newer rules file in use while it runs.
-void reloadContestTable()
-followContestTableChanges(window.__TAURI__?.event?.listen)
+if (!asksLogFolder) void reloadContestTable()
+if (!asksLogFolder) followContestTableChanges(window.__TAURI__?.event?.listen)
 
 // Fresh main-window boot: clear any stale "popped out" state. A detached panel window never
 // survives an app restart (only the main window is restored), so a leftover pop-out — e.g. from
@@ -60,7 +64,7 @@ followContestTableChanges(window.__TAURI__?.event?.listen)
 //
 // EVERY vocabulary, not just Operate's — this ran on OPERATE_PANELS alone, which left a stored
 // 'popped' in any other cockpit's record to persist across launches. See redockAllStalePopouts.
-if (!panel) {
+if (!panel && !asksLogFolder) {
   // The voice keyer's fold, carried once from the old Phone panel record to the dock's own key
   // (features/keyerFold), BEFORE anything below rewrites a record and drops the id it no longer knows.
   migrateKeyerFold()
@@ -105,7 +109,11 @@ const APP_NAME = 'Nexus'
 
 const tree = (
   <StrictMode>
-    {panel ? (
+    {asksLogFolder ? (
+      <ErrorBoundary label={APP_NAME} action={reload}>
+        <LogFolderAsk />
+      </ErrorBoundary>
+    ) : panel ? (
       <ErrorBoundary label={t('crash.panelWindow', { panel })} action={reload}>
         {/* Driving a station over the internet, input here answers "Still there?" too. */}
         <ClientInput />
@@ -138,6 +146,7 @@ const tree = (
 // window is not the station's: it feeds no hosted Remote and takes no streamed input.
 let driving = false
 void (async () => {
+  if (asksLogFolder) return
   if (isTauri()) driving = (await clientStatus().catch(() => null)) !== null
   setRemoteStation(driving)
   await loadDurable()
@@ -147,7 +156,7 @@ void (async () => {
 })().finally(() => {
   // A streamed Remote operator's input, as DOM events in this window and nowhere else. The main
   // window only: the station sends it nowhere else. Inert until a stream is admitted at the shack.
-  if (!panel && !driving) installStreamInput()
+  if (!panel && !driving && !asksLogFolder) installStreamInput()
   // Language BEFORE the first render, for the same reason the durable store is: `t()` reads a
   // module-level variable, so a locale applied after mount would leave the first paint in
   // English and switch it under the operator a frame later. Reads the stored choice, else the

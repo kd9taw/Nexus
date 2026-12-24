@@ -268,6 +268,9 @@ mod osn_heard_tests;
 /// Each radio's own keying lines, keyers, devices, ports and power caps.
 #[cfg(test)]
 mod per_radio_station_tests;
+/// The calls over the waterfall are the whole period's, every decode pass over it included.
+#[cfg(test)]
+mod period_calls_tests;
 /// The radio switch notice's record and the switch policy's one writer.
 #[cfg(test)]
 mod radio_switch_notice_tests;
@@ -4503,6 +4506,19 @@ fn ft_contact_complete(station: &QsoStation, report_sent: Option<i32>) -> bool {
     }
 }
 
+/// Whether `d`, from a later pass over the same period, is the signal `earlier` was read from, read
+/// again: at the same pitch, and the same station or the same start in time (two stations can share
+/// a pitch). A decode accepted without its error check takes no checked one's place.
+fn reads_again(d: &modes::Decode, earlier: &modes::Decode) -> bool {
+    // A pass places one signal within a few Hz of where another did; an FT8 symbol lasts 0.16 s.
+    const PITCH_HZ: f32 = 4.0;
+    const START_S: f32 = 0.16;
+    (d.freq - earlier.freq).abs() <= PITCH_HZ
+        && (earlier.unchecked || !d.unchecked)
+        && ((d.dt - earlier.dt).abs() <= START_S
+            || Msg::parse(&d.message).sender() == Msg::parse(&earlier.message).sender())
+}
+
 /// This slot's DUAL frames (`K1ABC RR73; W9XYZ <K5MGY> -08`, [`tempo_core::message::dual_frame_rr73`]),
 /// whole, before `hound_split` takes them apart: the sequencer reads their first half's roger
 /// from the frame as WSJT-X does (`QsoStation::observe_dual_frames`). Never an error-unchecked
@@ -4818,6 +4834,8 @@ pub struct Engine {
     /// Decodes from the most recent [`Engine::ingest`] (for the network layer to
     /// emit over the WSJT-X UDP API / PSK Reporter).
     last_decodes: Vec<modes::Decode>,
+    /// What the earlier passes over the period of `last_decodes` showed ([`Engine::show_decodes`]).
+    earlier_decodes: Vec<modes::Decode>,
     /// Session count of IR-HARQ rescues: decodes recovered by joint-combining
     /// retransmissions (rv > 0). Surfaced as a stats readout.
     harq_rescues: u32,
@@ -8988,6 +9006,7 @@ impl Engine {
             broadcast_id: 0,
             last_rx: None,
             last_decodes: Vec::new(),
+            earlier_decodes: Vec::new(),
             harq_rescues: 0,
             // Default native source = FT8 (matches the default link tier).
             source: Arc::new(Mutex::new(Box::new(default_source))),
@@ -24946,6 +24965,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
         // after band change" is on and the band changed); either way they must take nothing more
         // from this feed. A period still decoding comes back as `late`, under what it was heard on.
         self.last_decodes.clear();
+        self.earlier_decodes.clear();
         self.shown_pass = None;
         self.held_pass = None;
         self.late = None;
@@ -38191,6 +38211,7 @@ contact yourself."
                 late.into_iter()
                     .flat_map(|l| l.decodes.iter().map(|d| (d, true))),
             )
+            .chain(self.earlier_decodes.iter().map(|d| (d, false)))
             .map(|(d, heard_before)| {
                 let (cur_band, cur_band_key, link_tier) = match late {
                     Some(l) if heard_before => (late_band, late_band_key.as_str(), l.heard.tier),
@@ -38199,6 +38220,7 @@ contact yourself."
                 self.decode_row(d, &hot, cur_band, cur_band_key, fold_mode, link_tier)
             })
             .collect();
+        s.earlier_decodes = rows.split_off(rows.len() - self.earlier_decodes.len());
         s.late_decodes = late.map(|l| crate::dto::LateDecodes {
             band: l.heard.band.clone(),
             dial_mhz: l.heard.dial_mhz,
@@ -38296,6 +38318,7 @@ contact yourself."
         s.log_tick = self.station.log_tick();
         s.log_store_problem = self.station.store_problem.clone();
         s.log_save_trouble = self.station.store.save_trouble();
+        s.log_waits = self.station.log_waits.clone();
         s.kept_files = tempo_core::keep_aside::kept()
             .into_iter()
             .map(Into::into)
@@ -40643,8 +40666,26 @@ contact yourself."
         }
         self.last_wire_decodes = checked;
         self.note_band_activity(slot);
-        self.last_decodes = fresh;
+        self.show_decodes(fresh, slot, false);
         n
+    }
+
+    /// Put a fold's decodes on the screen's feed (`last_decodes`): joining the pass already there
+    /// when they `continue` it, in its place when they start another. What the earlier passes over
+    /// the same period showed is kept beside it (`earlier_decodes`), so the calls over the
+    /// waterfall stay the whole period's; the next period starts both afresh. Display only.
+    fn show_decodes(&mut self, decodes: Vec<modes::Decode>, slot: u64, continues: bool) {
+        if !continues {
+            if self.last_decode_slot == Some(slot) {
+                self.earlier_decodes.append(&mut self.last_decodes);
+            } else {
+                self.earlier_decodes.clear();
+                self.last_decodes.clear();
+            }
+        }
+        self.earlier_decodes
+            .retain(|earlier| !decodes.iter().any(|d| reads_again(d, earlier)));
+        self.last_decodes.extend(decodes);
     }
 
     /// Fold one decode a running pass has just found ([`StreamedDecode`]), as WSJT-X hands each
@@ -41125,11 +41166,7 @@ contact yourself."
         }
         self.last_wire_decodes = wire_copy.unwrap_or_else(|| checked.into_owned());
         self.note_band_activity(slot);
-        if continues {
-            self.last_decodes.extend(decodes);
-        } else {
-            self.last_decodes = decodes;
-        }
+        self.show_decodes(decodes, slot, continues);
         self.last_decode_slot = Some(slot);
         // A period shown from before a band or mode change gives way to this context's own.
         self.late = None;
@@ -42771,12 +42808,22 @@ contact yourself."
         true
     }
 
+    /// The contacts kept on this computer for logs that are not open, for the screen. Whether that
+    /// is news.
+    pub fn set_log_waits(&mut self, waits: Vec<crate::dto::LogWaits>) -> bool {
+        let new = self.station.log_waits != waits;
+        self.station.log_waits = waits;
+        new
+    }
+
     /// Record why the store could not be opened this session: the log runs on `log.adi` as
     /// 1.13 ran it, and this is what says so — in the snapshot, which the screen shows.
-    pub fn note_log_store_problem(&mut self, why: &crate::logstore::OpenError) {
+    /// `kept_in_file`: whether `log.adi` can be kept in its place.
+    pub fn note_log_store_problem(&mut self, why: &crate::logstore::OpenError, kept_in_file: bool) {
         self.station.store_problem = Some(crate::dto::LogStoreProblem {
             network_folder: matches!(why, crate::logstore::OpenError::NetworkFolder(_)),
             reason: why.to_string(),
+            not_kept: !kept_in_file,
         });
     }
 
@@ -42813,6 +42860,20 @@ contact yourself."
     /// it — a change the next freshness poll, or the next change to existing rows, folds in.
     pub fn log_store_foreign_pending(&self) -> bool {
         self.station.store.foreign_changed()
+    }
+
+    /// Tell `noted` of every write to the log from here on, before it begins, on the thread that
+    /// makes it. At the launch, once the log is attached.
+    pub fn tell_of_log_writes(&self, noted: std::sync::Arc<tempo_core::logbook::noted::Noted>) {
+        self.station.store.tell(noted);
+    }
+
+    /// What keeps this session's log when it is kept in `log.adi` alone
+    /// ([`Self::note_log_store_problem`]); none when it is in the database.
+    pub fn log_file_writer(
+        &self,
+    ) -> Option<std::sync::Arc<tempo_core::logbook::logfile::LogFileWriter>> {
+        self.station.store.lane().cloned()
     }
 
     /// The store's writer, for a caller that waits or copies with every lock released.

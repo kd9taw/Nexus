@@ -1136,6 +1136,52 @@ impl LogDb {
         Ok(n.max(0) as u64)
     }
 
+    /// Up to `n` contacts' ids, spread over the log in its order: what tells this log from another
+    /// when it is met again ([`Self::knows`]).
+    pub fn some_ids(&self, n: i64) -> Result<Vec<RecordId>> {
+        let (first, last): (Option<i64>, Option<i64>) =
+            self.conn
+                .query_row("SELECT min(rowid), max(rowid) FROM qso", [], |r| {
+                    Ok((r.get(0)?, r.get(1)?))
+                })?;
+        let (Some(first), Some(last)) = (first, last) else {
+            return Ok(Vec::new());
+        };
+        let mut at = self
+            .conn
+            .prepare("SELECT id FROM qso WHERE rowid >= ?1 ORDER BY rowid LIMIT 1")?;
+        let mut ids: Vec<RecordId> = Vec::new();
+        for i in 0..n {
+            let from = first + (last - first) * i / (n - 1).max(1);
+            let id: String = at.query_row([from], |r| r.get(0))?;
+            if let Ok(id) = id.parse() {
+                if !ids.contains(&id) {
+                    ids.push(id);
+                }
+            }
+        }
+        Ok(ids)
+    }
+
+    /// Whether the contact is, or ever was, in this log: held now, or named by its history.
+    pub fn knows(&self, id: RecordId) -> Result<bool> {
+        Ok(self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM qso WHERE id = ?1) \
+             OR EXISTS(SELECT 1 FROM qso_history WHERE qso_id = ?1)",
+            [id.to_string()],
+            |r| r.get(0),
+        )?)
+    }
+
+    /// Whether SQLite finds every page of the file there and in order: false for one still being
+    /// copied or synced.
+    pub fn is_whole(&self) -> Result<bool> {
+        let said: String = self
+            .conn
+            .query_row("PRAGMA quick_check(1)", [], |r| r.get(0))?;
+        Ok(said == "ok")
+    }
+
     /// Store one record.
     pub fn insert<'a>(&mut self, rec: &'a QsoRecord, resolved: Resolved<'a>) -> Result<()> {
         self.insert_all([(rec, resolved)])
@@ -1517,6 +1563,36 @@ impl LogDb {
     /// entry ([`super::history::created_after`]).
     pub fn history_created_after(&self, after_seq: i64) -> Result<HashMap<RecordId, i64>> {
         super::history::created_after(&self.conn, after_seq)
+    }
+
+    /// The last change's place in the history's order ([`super::history::last_seq`]).
+    pub fn history_last_seq(&self) -> Result<i64> {
+        super::history::last_seq(&self.conn)
+    }
+
+    /// The last change made to the log ([`super::history::last_change`]).
+    pub fn last_change(&self) -> Result<Option<super::history::LastChange>> {
+        super::history::last_change(&self.conn)
+    }
+
+    /// Whether `change` is in the log's history ([`super::history::has_change`]).
+    pub fn has_change(&self, change: &super::history::LastChange) -> Result<bool> {
+        super::history::has_change(&self.conn, change)
+    }
+
+    /// How many upload stamps the log holds, and the sum of their times: a stamp set or set again
+    /// moves one of the two, and is in no history.
+    pub fn upload_stamps(&self) -> Result<(u64, i64)> {
+        Ok(self.conn.query_row(
+            "SELECT COUNT(*), COALESCE(SUM(when_unix), 0) FROM qso_upload",
+            [],
+            |r| Ok((r.get::<_, i64>(0)?.max(0) as u64, r.get(1)?)),
+        )?)
+    }
+
+    /// The log's contacts any change after `after_seq` touched ([`super::history::touched_after`]).
+    pub fn history_touched_after(&self, after_seq: i64) -> Result<HashMap<RecordId, i64>> {
+        super::history::touched_after(&self.conn, after_seq)
     }
 
     /// Take out of the history, in one transaction, up to `limit` of the whole contacts deletes

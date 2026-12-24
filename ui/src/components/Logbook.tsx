@@ -5,6 +5,7 @@
 // formats, identical in every language. See the invariant-token rule in `i18n/index.ts`.
 
 import { SharedLogSummary } from '../features/sharedLogStatus'
+import { subscribeStatus, type StatusItem } from '../status'
 import { Fragment, lazy, Suspense, useCallback, useDeferredValue, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { confirmDialog } from '../confirm'
 import { oneLineTyped } from '../typedInput'
@@ -54,7 +55,7 @@ import { QslGlyphCell, QslKey } from './QslGlyphs'
 import './Logbook.css'
 import { SectionToolbar, SectionTray } from './SectionToolbar'
 import { announce } from '../announce'
-import { LogFilterBar, MY_CALLS, MyCallOptions } from './LogFilterBar'
+import { LogFilterBar, filterChips, MY_CALLS, MyCallOptions } from './LogFilterBar'
 import { PathGradeCell } from './prop/PathGradeCell'
 import { ParkNameCell } from './ParkNameCell'
 import { onParksChanged, parkListCount } from '../features/parkNames'
@@ -231,8 +232,13 @@ interface DraftQso {
   qslCard: string
 }
 
-/** The word the operator must type to arm the full-log purge. It is COMPARED
- * against what they type, so it is a token and not prose — translating it would move the gate. */
+/** Why the list is empty though the log is not: the search, the filters on, or both, by name. */
+function noMatchLine(query: string, on: string[]): string {
+  const filters = on.join(', ')
+  if (!filters) return t('logbook.emptySearch', { query })
+  return query ? t('logbook.emptySearchFilters', { query, filters }) : t('logbook.emptyFilters', { filters })
+}
+
 /** A toolbar group's name, as its button and its tray say it. */
 function groupLabel(g: LogGroup): string {
   switch (g) {
@@ -262,6 +268,8 @@ export const DOCK_CARD_MIN_REM = 34
 /** The toolbar's groups, each a tray of the header's buttons. */
 type LogGroup = 'import' | 'export' | 'sync' | 'tools'
 
+/** The word the operator must type to arm the full-log purge. It is COMPARED
+ * against what they type, so it is a token and not prose — translating it would move the gate. */
 const PURGE_WORD = 'DELETE'
 
 /** One contact by its id, with the edit key a change to it must send: read as the list reads its rows,
@@ -371,6 +379,19 @@ const LOTW_BACKLOG = { kind: 'lotwBacklog' } as const satisfies LogQuestion
 /** How many contacts the log holds: the count badge, the purge warning, the exports' gates. */
 const LOG_SIZE = { kind: 'logSize' } as const satisfies LogQuestion
 
+/** What the log is; or, while it has not taken a change or contacts wait for another log, that (features/logSave).
+ *  In words here too, on the screen where contacts are edited: the top bar's sign can be cut to its flag. */
+function LogSub() {
+  const [lane, setLane] = useState<StatusItem[]>([])
+  useEffect(() => subscribeStatus(setLane), [])
+  const unsaved = lane.find((i) => i.id === 'logSave') ?? lane.find((i) => i.id === 'logWaits')
+  if (!unsaved) return <span className="log-sub">{t('logbook.subtitle')}</span>
+  return (
+    <span className="log-sub log-unsaved" role="status" title={unsaved.detail}>
+      {unsaved.line ?? unsaved.brief ?? unsaved.message}
+    </span>
+  )
+}
 
 export function Logbook({
   defaultBand,
@@ -3299,7 +3320,7 @@ export function Logbook({
               {logSize}
             </span>
           )}
-          <span className="log-sub">{t('logbook.subtitle')}</span>
+          <LogSub />
           {listTotal !== logSize && listTotal > 0 && (
             <span className="log-summary-item">{t('logbook.summary.shown', { count: listTotal })}</span>
           )}
@@ -3731,7 +3752,7 @@ export function Logbook({
           {listSays === 'reading' && <p className="empty">{t('logbook.reading')}</p>}
           {listSays === 'empty' && <p className="empty">{t('logbook.empty')}</p>}
           {listSays === 'noMatch' && (
-            <p className="empty">{t('logbook.emptySearch', { query: deferredSearch.trim() })}</p>
+            <p className="empty">{noMatchLine(deferredSearch.trim(), [...filterChips(filter).map((c) => c.label), ...(needsConfirmOnly ? [t('logbook.filter.unconfirmedOnly.label')] : [])])}</p>
           )}
           {listTotal > 0 && (
             <div

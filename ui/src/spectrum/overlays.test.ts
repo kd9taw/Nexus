@@ -165,6 +165,45 @@ describe('the FT cockpit on the RF scope: decodes and offsets at dial ± offset'
       decodes: [{ call: 'K1ABC', hz: 1200, snr: -10, me: false }, { call: 'W2DEF', hz: 900, snr: 3, me: true }],
     })
   })
+  describe('one call on one signal, whatever the passes over the period read there', () => {
+    const at = (from: string, freqHz: number, over: Partial<DecodeRow> = {}): DecodeRow => ({
+      from, snr: -10, dtSec: 0.1, freqHz, message: `CQ ${from} FN42`, isCq: true, directedToMe: false, worked: false, tier: 'FT8', rv: -1, ...over,
+    })
+    const guess = { unchecked: true }
+    const drawn = (now: DecodeRow[], earlier: DecodeRow[] = []) => ftOverlay(now, 1500, 1700, 'USB', earlier).decodes.map((d) => `${d.call}@${d.hz}`)
+    it('leaves out a call that already stands within 4 Hz, and no other', () => {
+      expect(drawn([at('K1ABC', 703)], [at('K1ABC', 700)])).toEqual(['K1ABC@703'])
+      expect(drawn([at('K1ABC', 706)], [at('K1ABC', 700)])).toEqual(['K1ABC@706', 'K1ABC@700'])
+      expect(drawn([at('N3QQ', 703)], [at('K1ABC', 700)])).toEqual(['N3QQ@703', 'K1ABC@700'])
+    })
+    it('leaves out a reading without its error check on a signal that has a checked one', () => {
+      // The checked reading stands, of the same call too: neither goes for the other.
+      expect(drawn([at('K1ABC', 702, guess)], [at('K1ABC', 700)])).toEqual(['K1ABC@700'])
+      expect(drawn([at('G0GUESS', 702, guess)], [at('K1ABC', 700)])).toEqual(['K1ABC@700'])
+      // Also once a third pass has put both among the earlier ones.
+      expect(drawn([at('N3QQ', 2100)], [at('K1ABC', 700), at('G0GUESS', 700, guess), at('K1ABC', 700, guess)])).toEqual(['N3QQ@2100', 'K1ABC@700'])
+    })
+    it('still says that a station calls us when only one of its messages does', () => {
+      // A Fox's frame carries one message for each of several stations, all of them on its one pitch.
+      const toUs = { directedToMe: true }
+      for (const rows of [[at('W1AW', 700), at('W1AW', 700, toUs)], [at('W1AW', 700, toUs), at('W1AW', 700)]])
+        expect(ftOverlay(rows, 1500, 1700, 'USB').decodes).toEqual([{ call: 'W1AW', hz: 700, snr: -10, me: true }])
+    })
+    it('keeps an unchecked reading of a signal nothing else read', () => {
+      expect(drawn([at('G0GUESS', 710, guess)], [at('K1ABC', 700)])).toEqual(['G0GUESS@710', 'K1ABC@700'])
+      // The same pitch at another time in the period is another station.
+      expect(drawn([at('G0GUESS', 700, { ...guess, dtSec: 0.9 })], [at('K1ABC', 700)])).toEqual(['G0GUESS@700', 'K1ABC@700'])
+    })
+    it('never gives two labels one key, whatever the lists hold', () => {
+      const rows = [at('K1ABC', 700), at('K1ABC', 700, guess), at('K1ABC', 700, { dtSec: 0.9 }), at('K1ABC', 701, guess), at('N3QQ', 700, { dtSec: 0.9 })]
+      for (let split = 0; split <= rows.length; split++) {
+        const keys = drawn(rows.slice(0, split), rows.slice(split))
+        expect(new Set(keys).size, keys.join(' ')).toBe(keys.length)
+        expect(keys.filter((k) => k.startsWith('K1ABC'))).toHaveLength(1)
+        expect(keys).toContain('N3QQ@700')
+      }
+    })
+  })
 })
 
 // ---- The drawing, read back ----

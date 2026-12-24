@@ -3305,7 +3305,15 @@ export interface LogCopyView {
 export interface DataCopyReport {
   files: number
   bytes: number
+  /** The log in the chosen folder that a copy would have replaced: nothing was copied. */
+  there?: DataFolderLogThere
 }
+
+/** What stands in the way of a copy (mirror of Rust log_folder::LogThere): a log with contacts, one
+ *  that cannot be read, one another Nexus has open, one from a copy that was cut off, or what is left of an emptied one. */
+export type DataFolderLogThere =
+  | { what: 'contacts'; contacts: number }
+  | { what: 'unreadable' | 'inUse' | 'cutOff' | 'remains' }
 
 /** Result of "Auto-test ports": the working (port, baud, Hamlib model) the prober
  * auto-selected, or found=false with a detail message. */
@@ -7400,6 +7408,9 @@ export interface AppSnapshot {
   clubLink?: ClubLink | null
   /** The most-recent RX slot's decoded signals (drives the live decode feed). */
   recentDecodes: DecodeRow[]
+  /** What the earlier decode passes over `recentDecodes`' period found: with it, every station of the
+   *  period, for the calls over the waterfall. No new decode. Absent when there is none. */
+  earlierDecodes?: DecodeRow[]
   /** The period a band or mode change caught while it was decoding (see `LateDecodes`). Absent
    *  unless there is one, until the first period of the new band or mode decodes. */
   lateDecodes?: LateDecodes
@@ -7497,6 +7508,10 @@ export interface AppSnapshot {
    *  again when the refusal can pass, held for the quit when it cannot. Null while every change
    *  is in the database or on its way there; absent from a station older than the re-send. */
   logSaveTrouble?: LogSaveTrouble | null
+  /** Contacts kept on the station's computer for a log that is not the one open. Absent while there
+   *  are none, from the Remote, which never receives these folders, and from a station older than
+   *  the rule. */
+  logWaits?: LogWaits[]
   /** Files this run could not read and KEPT rather than save over (tempo_core::keep_aside).
    *  Empty on a healthy launch; absent from the Remote, which never receives these paths, and
    *  from a station older than the rule. */
@@ -7816,6 +7831,9 @@ export interface LogStoreProblem {
   networkFolder: boolean
   /** Why, as the station's diagnostic log records it (English, from the station). */
   reason: string
+  /** log.adi cannot be kept in its place either: this session's contacts are in memory only. Absent
+   *  from a station that does not say. */
+  notKept?: boolean
 }
 
 /** Changes the logbook database refused, held in the station's memory (mirror of the Rust
@@ -7828,6 +7846,16 @@ export interface LogSaveTrouble {
   held: number
   /** The latest refusal, as the station's diagnostic log records it (English). */
   reason: string
+  /** The log's folder cannot be reached or has another log in it, and what was logged since is on the
+   *  station's disk. Absent otherwise. */
+  away?: LogWaits
+}
+
+/** Contacts kept until the log they are for can take them (mirror of the Rust LogWaits). */
+export interface LogWaits {
+  /** The log's folder. */
+  folder: string
+  contacts: number
 }
 
 // ── Program section (radio programming): repeater search + channel projects ──

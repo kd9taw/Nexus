@@ -30,6 +30,7 @@ vi.mock('../api', async (importOriginal) => ({
 }))
 
 import { Logbook } from './Logbook'
+import { t } from '../i18n'
 import { askLog } from '../api'
 
 const EMPTY = 'No logged contacts yet.'
@@ -314,5 +315,18 @@ describe('a count from before the latest change', () => {
     await answerHeld()
     expect([badge(), badgeTitle()]).toEqual(['25', null])
     expect(rows()).toEqual(['K25ABC', ...NEWEST_FIRST])
+  })
+})
+
+describe('a list with nothing in it because of a filter', () => {
+  it('names the filter, and the search beside it when there is one', async () => {
+    engine.log = LOG_OF_24.map((q) => ({ ...q, confirmed: true, awardConfirmed: true }))
+    await open()
+    const chip = t('logbook.filter.unconfirmedOnly.label')
+    await act(async () => {
+      fireEvent.click([...document.querySelectorAll('button')].find((b) => b.textContent === chip)!)
+    })
+    await settle()
+    expect(said()).toEqual([`No contacts match the filters: ${chip}.`])
   })
 })

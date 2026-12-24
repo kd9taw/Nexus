@@ -113,6 +113,9 @@ mod lan_client;
 /// caller holds (SPEC-2 v2 §3).
 mod log_by_id;
 mod log_copy;
+
+/// The question at the start when the folder the log is kept in, or the log in it, is gone.
+mod log_folder;
 /// The log's folds and lookups — needs, awards, Journey, statistics, hunted parks, a station's
 /// last grid, upload health — read from the logbook store off the Engine lock (SPEC-2 v3 C14).
 mod log_folds;
@@ -5218,13 +5221,36 @@ struct DataDirPointer {
     path: String,
 }
 
-/// The data dir named by the pointer in `base`, if any. A blank or unreadable pointer is "none",
-/// never an error: an unparseable file must not lock the operator out of their own logbook.
+/// What the pointer in a base folder says.
+enum Pointer {
+    /// There is none: the standard folder.
+    None,
+    To(PathBuf),
+    /// It is there, and names no folder that can be read. Never taken for "none": the start asks
+    /// ([`log_folder`]) rather than open the standard folder's log in its place.
+    Damaged,
+}
+
+/// Read the pointer in `base`.
+fn data_dir_pointer_in(base: &Path) -> Pointer {
+    let raw = match std::fs::read_to_string(base.join(DATA_DIR_POINTER)) {
+        Ok(raw) => raw,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Pointer::None,
+        Err(_) => return Pointer::Damaged,
+    };
+    match serde_json::from_str::<DataDirPointer>(&raw) {
+        Ok(p) if !p.path.trim().is_empty() => Pointer::To(PathBuf::from(p.path.trim())),
+        _ => Pointer::Damaged,
+    }
+}
+
+/// The data dir named by the pointer in `base`, if any. None for a damaged one too: a start that
+/// opens a log has been past [`log_folder::ask`], which stops for it.
 fn read_data_dir_pointer_in(base: &Path) -> Option<PathBuf> {
-    let raw = std::fs::read_to_string(base.join(DATA_DIR_POINTER)).ok()?;
-    let p: DataDirPointer = serde_json::from_str(&raw).ok()?;
-    let trimmed = p.path.trim();
-    (!trimmed.is_empty()).then(|| PathBuf::from(trimmed))
+    match data_dir_pointer_in(base) {
+        Pointer::To(folder) => Some(folder),
+        Pointer::None | Pointer::Damaged => None,
+    }
 }
 
 /// Write the pointer. Called ONLY after a requested copy has been verified.
@@ -5366,6 +5392,9 @@ fn data_dir_database(from: &Path) -> Option<PathBuf> {
 struct DataCopyReport {
     files: usize,
     bytes: u64,
+    /// The log in the chosen folder that a copy would have replaced: nothing was copied.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    there: Option<log_folder::LogThere>,
 }
 
 /// Copy the data files from `from` to `to` and VERIFY each one byte for byte. Never deletes or
@@ -5376,6 +5405,29 @@ fn copy_data_dir_verified(
     to: &Path,
     live: Option<&tempo_core::logbook::writer::LogWriter>,
 ) -> Result<DataCopyReport, String> {
+    let mut made = Vec::new();
+    log_folder::copy_begins(to)?;
+    let copied = copy_data_dir(from, to, live, &mut made);
+    if copied.is_err() {
+        // Half a copy must not be found later as the folder's log.
+        for file in &made {
+            let _ = std::fs::remove_file(file);
+        }
+    }
+    if copied.is_ok() || !made.iter().any(|file| file.exists()) {
+        log_folder::copy_ended(to);
+    }
+    copied
+}
+
+/// [`copy_data_dir_verified`]'s work. `made` is told each file that was not there before, and the
+/// log's own: the caller has seen that the log there, if any, is empty.
+fn copy_data_dir(
+    from: &Path,
+    to: &Path,
+    live: Option<&tempo_core::logbook::writer::LogWriter>,
+    made: &mut Vec<PathBuf>,
+) -> Result<DataCopyReport, String> {
     let mut report = DataCopyReport::default();
     for rel in data_dir_entries(from) {
         let src = from.join(&rel);
@@ -5383,6 +5435,9 @@ fn copy_data_dir_verified(
         if let Some(parent) = dst.parent() {
             std::fs::create_dir_all(parent)
                 .map_err(|e| format!("Could not create {}: {e}", parent.display()))?;
+        }
+        if !dst.exists() || rel == Path::new(LOG_FILE_NAME) {
+            made.push(dst.clone());
         }
         std::fs::copy(&src, &dst).map_err(|e| format!("Could not copy {}: {e}", rel.display()))?;
         let a =
@@ -5395,6 +5450,13 @@ fn copy_data_dir_verified(
                 rel.display()
             ));
         }
+        // On the disk before the copy counts as finished (the database's copy sees to its own), and
+        // only now: `log.adi` may be written again at any moment. Where a file system cannot say,
+        // as before.
+        let _ = std::fs::OpenOptions::new()
+            .write(true)
+            .open(&dst)
+            .and_then(|f| f.sync_all());
         report.files += 1;
         report.bytes += a.len() as u64;
     }
@@ -5444,10 +5506,18 @@ fn apply_data_folder(
         == current
             .canonicalize()
             .unwrap_or_else(|_| current.to_path_buf());
-    if !same && !copy && !resolved.join("log.adi").is_file() && current.join("log.adi").is_file() {
+    if copy && !same {
+        if let Some(there) = log_folder::log_there(&resolved) {
+            return Err(log_folder::not_copied(&resolved, there));
+        }
+    }
+    if let Some(why) = log_folder::not_to_use(&resolved).filter(|_| !same && !copy) {
+        return Err(why);
+    }
+    if !same && !copy && !log_folder::has_contacts(&resolved) && log_folder::has_contacts(current) {
         return Err(
-            "That folder has no log.adi, and this station has one. Nexus would open an empty \
-             logbook. Choose \"Copy my log and data there\" instead, or pick the folder that \
+            "That folder has no log with contacts in it, and this station has one. Nexus would \
+             open an empty logbook. Choose \"Copy my log and data there\" instead, or pick the folder that \
              already holds your log."
                 .to_string(),
         );
@@ -5457,6 +5527,12 @@ fn apply_data_folder(
     } else {
         DataCopyReport::default()
     };
+    log_folder::note_choice(
+        base,
+        &resolved,
+        (copy && !same).then_some(current),
+        now_unix(),
+    );
     write_data_dir_pointer_in(base, &resolved)?;
     Ok(report)
 }
@@ -5883,10 +5959,21 @@ async fn set_data_folder(
         // The database in this folder is open in this process: its copy goes through its
         // writer. Taken under the engine lock, used after it is released.
         let live = engine_lock(&engine).log_store_writer();
+        let (current, target) = (shared_data_dir(), Path::new(path.trim()));
+        // Asked here too, for the screen to say it and offer the log that is there.
+        // `apply_data_folder` refuses it whoever asks.
+        if copy && !log_folder::same(target, &current) {
+            if let Some(there) = log_folder::log_there(target) {
+                return Ok(DataCopyReport {
+                    there: Some(there),
+                    ..Default::default()
+                });
+            }
+        }
         apply_data_folder(
             &base,
-            &shared_data_dir(),
-            Path::new(path.trim()),
+            &current,
+            target,
             copy,
             install.as_deref(),
             data_folder_location::mount_table().as_deref(),
@@ -10180,9 +10267,35 @@ fn adopt_logbook(
                 _ => tempo_core::applog::error("logbook", &line),
             }
             eng.set_log_path_resolved(log.to_path_buf(), store_resolve())?;
-            eng.note_log_store_problem(&e);
+            let kept = log_file_can_be_kept(log);
+            if let Err(why) = &kept {
+                tempo_core::applog::error(
+                    "logbook",
+                    &format!("and log.adi cannot be kept there: {why}"),
+                );
+            }
+            eng.note_log_store_problem(&e, kept.is_ok());
             Ok(())
         }
+    }
+}
+
+/// Whether a session that could not open the database can keep its log in `log`: the file, when
+/// it is there, reads and takes an append, and when it is not, its folder takes one. Leaves
+/// nothing behind and changes no byte.
+fn log_file_can_be_kept(log: &Path) -> std::io::Result<()> {
+    match std::fs::OpenOptions::new()
+        .read(true)
+        .append(true)
+        .open(log)
+    {
+        Ok(_) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            let probe = log.with_file_name(".nexus-write-probe");
+            std::fs::write(&probe, b"nexus")?;
+            std::fs::remove_file(&probe)
+        }
+        Err(e) => Err(e),
     }
 }
 
@@ -27680,18 +27793,50 @@ fn save_text_to_downloads(
         .or_else(|_| app.path().home_dir())
         .map_err(|e| format!("Could not locate your Downloads folder: {e}"))?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let path = dir.join(name);
-    std::fs::write(&path, text).map_err(|e| format!("Could not write {}: {e}", path.display()))?;
-    Ok(path.display().to_string())
+    save_beside(&dir, name, text.as_bytes())
 }
 
-/// `filename` in `dir` if it is a file there now. Reduced to its bare name first, as
+/// `name` as it is, then with a number before its extension: `log.adi`, `log (2).adi`, …
+fn numbered(name: &str, n: usize) -> String {
+    if n < 2 {
+        return name.to_string();
+    }
+    match name.rsplit_once('.').filter(|(stem, _)| !stem.is_empty()) {
+        Some((stem, ext)) => format!("{stem} ({n}).{ext}"),
+        None => format!("{name} ({n})"),
+    }
+}
+
+/// Save `bytes` in `dir` as `name`, or under the next free number when a file of that name is
+/// there: a saved file never replaces an earlier one. The full path it was saved at.
+fn save_beside(dir: &Path, name: &str, bytes: &[u8]) -> Result<String, String> {
+    use std::io::Write;
+    for n in 1..10_000 {
+        let path = dir.join(numbered(name, n));
+        let said = |e: std::io::Error| format!("Could not write {}: {e}", path.display());
+        match std::fs::File::create_new(&path) {
+            Ok(mut file) => {
+                file.write_all(bytes).map_err(said)?;
+                return Ok(path.display().to_string());
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(said(e)),
+        }
+    }
+    Err(format!("There are too many files named {name} already."))
+}
+
+/// `filename` in `dir` if it is a file there now, or the one saved last under that name with a
+/// number ([`save_beside`]), also past one deleted since. Reduced to its bare name first, as
 /// [`save_text_to_downloads`] reduces what it writes, so this can never look outside `dir`.
 /// `Ok(None)` is the file having been moved, renamed or deleted; an unusable name is an error.
 fn file_in_dir(dir: &Path, filename: &str) -> Result<Option<PathBuf>, String> {
     let name = Path::new(filename).file_name().ok_or("Invalid file name")?;
-    let path = dir.join(name);
-    Ok(path.is_file().then_some(path))
+    let name = name.to_string_lossy();
+    Ok((1..10_000)
+        .map(|n| dir.join(numbered(&name, n)))
+        .filter(|path| path.is_file())
+        .max_by_key(|path| path.metadata().and_then(|m| m.modified()).ok()))
 }
 
 #[cfg(test)]
@@ -27848,9 +27993,7 @@ fn save_png_to_downloads(
         .or_else(|_| app.path().home_dir())
         .map_err(|e| format!("Could not locate your Downloads folder: {e}"))?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let path = dir.join(name);
-    std::fs::write(&path, bytes).map_err(|e| format!("Could not write {}: {e}", path.display()))?;
-    Ok(path.display().to_string())
+    save_beside(&dir, name, &bytes)
 }
 
 /// Arm or disarm the native CI-V bus diagnostic log. When enabled, every byte the CI-V
@@ -50001,6 +50144,14 @@ mod upload_record_tests {
 
         const NOW: i64 = 1_792_324_800;
 
+        /// Where these tests' programs stand and Nexus is told to find them: a loopback address of
+        /// their own, not 127.0.0.1. Other tests' left-over clients go on dialling 127.0.0.1 at ports
+        /// these tests may be handed, and one was counted as a second copy. At this address nobody
+        /// else connects, so every connection that arrives is Nexus's and counts, one with nothing on
+        /// it included: that is a fault too (#612). (Linux, where all of 127.0.0.0/8 is this
+        /// computer; macOS would need an alias.)
+        const HERE: std::net::Ipv4Addr = std::net::Ipv4Addr::new(127, 77, 0, 1);
+
         /// One test at a time: a port one lets go of is not then another's listener.
         static PORTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
         fn one_at_a_time() -> std::sync::MutexGuard<'static, ()> {
@@ -50025,7 +50176,7 @@ mod upload_record_tests {
             let (port, s) = crate::lan_client::tests::ports_below_the_ephemeral_range()
                 .find_map(|port| {
                     let s = unlistened();
-                    let at = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+                    let at = std::net::SocketAddr::from((HERE, port));
                     s.bind(&at.into()).ok().map(|()| (port, s))
                 })
                 .expect("a free port below the ephemeral range");
@@ -50095,24 +50246,41 @@ mod upload_record_tests {
             let l = listen(port);
             close(l);
             assert!(
-                std::net::TcpListener::bind(("127.0.0.1", port)).is_err(),
+                std::net::TcpListener::bind((HERE, port)).is_err(),
                 "another test's listener took the closed port"
             );
             assert!(
                 unlistened()
-                    .bind(&std::net::SocketAddr::from(([127, 0, 0, 1], port)).into())
+                    .bind(&std::net::SocketAddr::from((HERE, port)).into())
                     .is_err(),
                 "and a plain bind"
             );
             assert!(
-                std::net::TcpStream::connect(("127.0.0.1", port)).is_err(),
+                std::net::TcpStream::connect((HERE, port)).is_err(),
                 "nothing answers"
             );
             let l = listen(port);
-            let c = std::net::TcpStream::connect(("127.0.0.1", port));
+            let c = std::net::TcpStream::connect((HERE, port));
             assert!(c.is_ok(), "open again");
             drop(c);
             assert_eq!(arrived(&l).len(), 1);
+        }
+
+        /// The other promise ([`HERE`]): a stranger dialling the port at 127.0.0.1 does not reach the
+        /// stand-in, and a connection of Nexus's own with nothing on it does, and counts.
+        #[test]
+        fn a_stranger_never_arrives_and_an_empty_connection_of_nexus_counts() {
+            let port = free_port();
+            let l = listen(port);
+            // Bounded: some machines drop a dial to a closed port instead of refusing it.
+            let _ = std::net::TcpStream::connect_timeout(
+                &(std::net::Ipv4Addr::LOCALHOST, port).into(),
+                std::time::Duration::from_millis(100),
+            );
+            assert_eq!(arrived(&l).len(), 0, "a stranger");
+            let (host, _, _) = target(port);
+            drop(std::net::TcpStream::connect((host.as_str(), port)).unwrap());
+            assert_eq!(arrived_next(&l), [""], "Nexus's own");
         }
 
         /// What has come in, one entry a connection: the directive, empty if it brought none.
@@ -50147,14 +50315,6 @@ mod upload_record_tests {
             }
         }
 
-        /// The connections that have come in at a stand-in N3FJP carrying a command, as everything
-        /// Nexus sends it does. One with none is not Nexus's: a socket elsewhere still aimed at a
-        /// port the test was then handed (CI once counted one, in a run where Nexus wrote no N3FJP
-        /// line at all).
-        fn n3fjp_commands(l: &TcpListener) -> usize {
-            arrived(l).iter().filter(|d| d.contains("<CMD>")).count()
-        }
-
         /// The calls in what `arrived` read. A connection that brought no contact panics.
         fn calls(got: &[String]) -> Vec<String> {
             got.iter()
@@ -50171,7 +50331,7 @@ mod upload_record_tests {
         fn engine(n3fjp_port: u16) -> SharedEngine {
             let mut e = tempo_app::engine::Engine::new("W9XYZ", "EN61", 0);
             let mut s = e.settings().clone();
-            s.n3fjp_host = "127.0.0.1".into();
+            s.n3fjp_host = HERE.to_string();
             s.n3fjp_port = n3fjp_port;
             e.apply_settings(s);
             std::sync::Arc::new(std::sync::Mutex::new(e))
@@ -50231,7 +50391,7 @@ mod upload_record_tests {
         }
 
         fn target(dxk_port: u16) -> (String, u16, bool) {
-            ("127.0.0.1".to_string(), dxk_port - 1, false)
+            (HERE.to_string(), dxk_port - 1, false)
         }
 
         fn pass(
@@ -50622,7 +50782,7 @@ mod upload_record_tests {
 
             pass(&engine, gone, port, true, &mut wait);
             assert_eq!(arrived(&dxkeeper).len(), 0, "not DXKeeper");
-            assert_eq!(n3fjp_commands(&n3fjp), 0, "and not a service");
+            assert_eq!(arrived(&n3fjp).len(), 0, "and not a service");
             assert!(take(&engine).is_empty());
             assert_eq!(waiting(&engine), 0);
 
@@ -50914,7 +51074,7 @@ mod upload_record_tests {
             {
                 let mut e = crate::engine_lock(&engine);
                 let mut s = e.settings().clone();
-                s.adif_tcp_host = "127.0.0.1".into();
+                s.adif_tcp_host = HERE.to_string();
                 s.adif_tcp_port = port;
                 e.apply_settings(s);
             }
@@ -60641,6 +60801,7 @@ fn quit_cleanup(app_handle: &tauri::AppHandle) {
     // a share that is away cannot hold the exit.
     let step = std::time::Instant::now();
     log_copy::at_exit(app_handle.state::<SharedEngine>().inner());
+    log_folder::note_at_quit();
     times.log_copy = step.elapsed();
     // LAST: a clean exit is itself diagnostic — its absence in the file says the process
     // died rather than quit. Bounded wait; a wedged writer can never hold up an exit. The line
@@ -61457,6 +61618,18 @@ pub fn run() {
     // One radio, one window: every window's claims live in the BASE profile's folder, so any
     // window sees any other's (`tempo_app::radio_claim`). Before anything can claim or switch.
     tempo_app::radio_claim::init(config_dir_for(None).join("radio-claims"));
+
+    // ⛔ The folder the log is kept in is gone, or the log in it: ask before anything is made or
+    // opened there, or anywhere else (`log_folder`). Past the profile lock, so a second click
+    // brings this question forward instead of asking twice.
+    if let Some(question) = log_folder::ask() {
+        // A rigctld/rotctld a crash left running keeps the radio's port, and may hold its PTT, for
+        // as long as nobody answers: the sweep a start makes, by the same rule, made here first.
+        #[cfg(feature = "radio")]
+        tempo_audio::rigctld_proc::init_orphan_ledger(config_dir_for(None).join("daemon-pids"));
+        log_folder::run(question);
+        return;
+    }
 
     // First launch of a radio profile: seed its per-instance settings from the default (shared)
     // profile so the new window inherits the radios list + all prefs — otherwise it would boot on
@@ -62372,6 +62545,7 @@ fn start_on_the_logbook(
         // A log that cannot be kept at all stops the launch here, before anything starts.
         let adopted = adopt_logbook(&mut eng, &logbook_path(), logbook_store);
         adopted?;
+        log_folder::hear_of_writes(&eng);
         // Club-sync position identity: generated once (8 hex), persisted, and
         // never edited — QSO ids are (posid, seq), so a changed id would
         // re-push every contact as new.
@@ -62503,6 +62677,8 @@ fn start_on_the_logbook(
             // Nothing to do with QRZ: this thread's tick is where a window learns that another one
             // on its data folder turned the log's automatic copy on.
             log_copy::look_out(&sync_engine);
+            // And where a contact logged by a window still open on the log's old folder comes in.
+            log_folder::look_out(&sync_engine);
             // On a Client of a shared station log the sync is Home's: its confirmations reach
             // this computer on Home's feed.
             let (on, hours, last) = {
@@ -63628,6 +63804,7 @@ fn finish_launch(handle: tauri::AppHandle, d: BuildDeps, rest: LaunchRest) {
             "converting log.adi into the logbook database; the splash says so",
         );
     }
+    log_folder::log_opens();
     let logbook_store = open_logbook_store(&log, network, &mut |p| {
         if let Some(notes) = &notes {
             let _ = notes.send(SplashNote::Converting {
@@ -63657,6 +63834,7 @@ fn finish_launch(handle: tauri::AppHandle, d: BuildDeps, rest: LaunchRest) {
     }
     LAUNCH_ATTACHED.store(true, std::sync::atomic::Ordering::SeqCst);
     tempo_core::applog::info("startup", "logbook attached; starting what waits on it");
+    log_folder::log_open(&d.engine);
     handle.manage(remote_service_for(
         &d,
         handle.state::<remote_monitor::Publisher>().inner().clone(),

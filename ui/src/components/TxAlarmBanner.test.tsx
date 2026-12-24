@@ -400,6 +400,20 @@ describe('beside Phone’s meters and readout, the cell makes room for an alarm�
     expect(share().classList.contains('cockpit-txstrip-share-alarm')).toBe(false)
   })
 
+  it('⛔ the sign that the log is not saved never takes the line from a transmitter alarm, however long it stands', () => {
+    act(() => setStatus('logSave', { tier: 'critical', message: 'LOG NOT SAVED', brief: 'LOG NOT SAVED: leave Nexus open' }))
+    render(<TxAlarmBanner />)
+    const line = () => document.querySelector('.ch-txalarm-text')?.textContent
+    expect(line(), 'control: alone, it has the line').toBe('⚠ LOG NOT SAVED: leave Nexus open')
+    act(() => setStatus('probe-critical', { tier: 'critical', message: 'PTT OFF FAILED — TX STOPPED' }))
+    expect(line()).toBe('⚠ PTT OFF FAILED — TX STOPPED')
+    expect(document.querySelector('.ch-txalarm-queue')?.textContent).toMatch(/^\+1/)
+    act(() => {
+      setStatus('probe-critical', null)
+      setStatus('logSave', null)
+    })
+  })
+
   it('a critical status item counts as an alarm, as the cell shows it', () => {
     const { result } = renderHook(() => useTxAlarmUp([]))
     expect(result.current).toBe(false)
