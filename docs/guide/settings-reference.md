@@ -678,7 +678,8 @@ which keys a radio is held low: by **PTT Method**, the **Interface keys RTS** bo
 key line, that radio's own or another radio's on the same port. If Nexus cannot be sure of
 holding it low, it leaves the port closed and the radio's button at the top says why. Every
 time a serial port is opened, RTS and DTR both go up for a moment (about a twentieth of a
-second); that comes from the computer and Hamlib, and no setting prevents it.
+second, and about a seventh for the PTT line of the radio you are using); that comes from
+the computer and Hamlib, and no setting prevents it.
 
 **Test CAT** saves, launches the bundled `rigctld` (Hamlib ships with Nexus on
 Windows — no separate install), and reads the rig's frequency to confirm the
