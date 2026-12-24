@@ -13,8 +13,12 @@
 //! No line is dropped meanwhile: what the disk did not take is tried again every [`RETRY`] and at
 //! every `sync`, before anything newer. The lines are the club's own contacts, which the club log
 //! holds in memory as well, so they need no bound of their own.
+//!
+//! What the Nexus before left counts too. It may have ended inside a line, or between a write and
+//! its sync, and the club was just read back from that file: opening it ends such a line and syncs
+//! the file, and the first `sync` waits for that as for a line of its own.
 
-use std::io::Write as _;
+use std::io::{Read as _, Seek as _, SeekFrom, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, Instant};
@@ -25,6 +29,12 @@ const ANSWER_WITHIN: Duration = Duration::from_secs(8);
 
 /// How long after a failure the lines are tried again when nobody asks.
 const RETRY: Duration = Duration::from_secs(1);
+
+/// What a wait of [`ANSWER_WITHIN`] says.
+const NO_ANSWER: &str = "the disk does not answer";
+
+/// How long the host's screen says that the disk takes the contacts again ([`DiskSays::Again`]).
+const AGAIN_SHOWN: Duration = Duration::from_secs(60);
 
 /// The journals of this process whose thread still runs, for [`settle`].
 static RUNNING: Mutex<Vec<Weak<Shared>>> = Mutex::new(Vec::new());
@@ -52,17 +62,33 @@ struct Shared {
     tried: Condvar,
 }
 
+/// How the journal's disk is doing, for the host's own screen ([`ClubJournal::disk`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DiskSays {
+    /// Nothing to say.
+    Fine,
+    /// It does not take the club's contacts, and why.
+    Refuses(String),
+    /// It did not, and has taken them all since, within the last [`AGAIN_SHOWN`].
+    Again,
+}
+
 #[derive(Debug, Default)]
 struct State {
     /// Lines the thread has not taken yet.
     new: Vec<u8>,
-    /// How many lines were handed over, and how many of them are on the disk.
+    /// How many lines were handed over, and how many of them are on the disk. The file as it was
+    /// opened is the first of them.
     queued: u64,
     safe: u64,
     /// Tries begun, and the last one that failed, with its reason.
     begun: u64,
     failed: u64,
     why: String,
+    /// The last try failed; since when one runs; and when a disk that failed took them again.
+    refuses: bool,
+    trying: Option<Instant>,
+    again: Option<Instant>,
     /// Somebody waits: try now, whatever [`RETRY`] says.
     asked: bool,
     closing: bool,
@@ -74,11 +100,16 @@ impl Writer {
     pub(crate) fn open(path: &Path) -> std::io::Result<Writer> {
         let file = std::fs::OpenOptions::new()
             .create(true)
+            .read(true)
             .append(true)
             .open(path)?;
+        let cut = ends_inside_a_line(&file);
         let shared = Arc::new(Shared {
             path: path.to_path_buf(),
-            state: Mutex::default(),
+            state: Mutex::new(State {
+                queued: 1,
+                ..State::default()
+            }),
             work: Condvar::new(),
             tried: Condvar::new(),
         });
@@ -87,7 +118,7 @@ impl Writer {
             .name("nexus-club-log".into())
             .spawn(move || {
                 let _over = Over(&mine);
-                write_lines(&mine, file);
+                write_lines(&mine, file, cut);
             })?;
         let mut running = locked(&RUNNING);
         running.retain(|j| j.strong_count() > 0);
@@ -119,6 +150,20 @@ impl Drop for Writer {
 }
 
 impl ClubJournal {
+    /// How the disk is doing. Never waits for it.
+    pub fn disk(&self) -> DiskSays {
+        let st = locked(&self.0.state);
+        if st.refuses {
+            DiskSays::Refuses(st.why.clone())
+        } else if st.trying.is_some_and(|t| t.elapsed() >= ANSWER_WITHIN) {
+            DiskSays::Refuses(NO_ANSWER.into())
+        } else if st.again.is_some_and(|t| t.elapsed() < AGAIN_SHOWN) {
+            DiskSays::Again
+        } else {
+            DiskSays::Fine
+        }
+    }
+
     /// Wait until every line handed over before this call is on the disk. `Err` says why one is
     /// not: the disk refused it, or did not answer in time. The lines are kept and tried again
     /// either way.
@@ -144,7 +189,7 @@ impl ClubJournal {
             }
             let left = until.saturating_duration_since(Instant::now());
             if left.is_zero() {
-                return Err("the disk does not answer".into());
+                return Err(NO_ANSWER.into());
             }
             st.asked = true;
             self.0.work.notify_one();
@@ -182,14 +227,31 @@ impl Drop for Over<'_> {
     }
 }
 
+/// Does the file end inside a line, as a full disk or a power cut leaves it? One whose end cannot be
+/// read may: an empty line too many costs nothing, a line on the end of half a one is lost.
+fn ends_inside_a_line(mut file: &std::fs::File) -> bool {
+    let mut last = [0];
+    let read = file.metadata().and_then(|m| {
+        if m.len() == 0 {
+            return Ok(b'\n');
+        }
+        file.seek(SeekFrom::End(-1))?;
+        file.read_exact(&mut last)?;
+        Ok(last[0])
+    });
+    !matches!(read, Ok(b'\n'))
+}
+
 /// The thread: everything handed over, in order, until the club log is gone and it is all written.
-fn write_lines(shared: &Shared, file: std::fs::File) {
+/// `cut`: the file as opened ends inside a line.
+fn write_lines(shared: &Shared, file: std::fs::File, cut: bool) {
     let mut out = Out {
         file,
         path: &shared.path,
         kept: Vec::new(),
         put: 0,
-        cut: false,
+        cut,
+        unsure: false,
         folder_synced: false,
     };
     let mut failing = false;
@@ -217,17 +279,25 @@ fn write_lines(shared: &Shared, file: std::fs::File) {
             out.kept.append(&mut st.new);
             st.asked = false;
             st.begun += 1;
+            st.trying = Some(Instant::now());
             (st.queued, st.begun)
         };
         let done = out.put_on_disk();
         let mut st = locked(&shared.state);
+        let took = st.trying.take().map_or(Duration::ZERO, |t| t.elapsed());
         match &done {
-            Ok(()) => st.safe = upto,
+            Ok(()) => {
+                st.safe = upto;
+                if st.refuses || took >= ANSWER_WITHIN {
+                    st.again = Some(Instant::now());
+                }
+            }
             Err(e) => {
                 st.failed = this_try;
                 st.why = e.to_string();
             }
         }
+        st.refuses = done.is_err();
         drop(st);
         shared.tried.notify_all();
         // Once per failure that lasts, not once per try.
@@ -261,6 +331,8 @@ struct Out<'a> {
     /// The file may end inside a line: the next one starts on a line of its own. A replay skips
     /// the broken one and an empty one.
     cut: bool,
+    /// The last sync failed: what it left on the disk is unknown.
+    unsure: bool,
     /// The folder is synced once, after the first sync, so a new journal's own entry in it
     /// survives a power cut.
     folder_synced: bool,
@@ -269,6 +341,15 @@ struct Out<'a> {
 impl Out<'_> {
     /// Write what is left of `kept` and fsync it all.
     fn put_on_disk(&mut self) -> std::io::Result<()> {
+        if self.unsure {
+            // A sync can succeed without what a failed one lost, so these lines are written
+            // again. Not before the disk syncs at all: one that never does would only fill up
+            // with them. A replay takes a line twice as once.
+            self.sync()?;
+            self.unsure = false;
+            self.put = 0;
+            self.cut = true;
+        }
         if self.cut {
             self.write(b"\n")
                 .and_then(|n| if n == 1 { Ok(()) } else { Err(full()) })?;
@@ -291,15 +372,8 @@ impl Out<'_> {
         self.put = whole.map_or(from, |i| from + i + 1);
         self.cut = self.put != at;
         written?;
-        #[cfg(test)]
-        let synced = seam::sync(self.path).and_then(|()| self.file.sync_data());
-        #[cfg(not(test))]
-        let synced = self.file.sync_data();
-        if let Err(e) = synced {
-            // What a failed sync leaves on the disk is unknown, and a later one can succeed
-            // without it: write these lines again. A replay takes a line twice as once.
-            self.put = 0;
-            self.cut = true;
+        if let Err(e) = self.sync() {
+            self.unsure = true;
             return Err(e);
         }
         self.kept.clear();
@@ -317,6 +391,12 @@ impl Out<'_> {
         #[cfg(test)]
         seam::synced(self.path);
         Ok(())
+    }
+
+    fn sync(&self) -> std::io::Result<()> {
+        #[cfg(test)]
+        seam::sync(self.path)?;
+        self.file.sync_data()
     }
 
     fn write(&self, bytes: &[u8]) -> std::io::Result<usize> {

@@ -43,6 +43,11 @@ pub fn start_hosting(engine: &Mutex<Engine>, path: std::path::PathBuf) -> std::i
     engine_lock(engine).fd_host_start(path)
 }
 
+/// How the sentence starts that a laptop is sent when the host's disk has not taken its contacts. Its
+/// screen knows the sentence by these words and says it in its own language (`hostWords` in
+/// `ui/src/features/clubLink.ts`), so they change in both places or in none.
+const NOT_SAVED: &str = "the club's host has not saved this laptop's contacts to its disk yet";
+
 /// The host role: `fdsync::serve_until`'s backend over the shared engine.
 pub struct EngineClubBackend(pub Arc<Mutex<Engine>>);
 
@@ -60,9 +65,8 @@ impl EngineClubBackend {
         let saved = journal.map_or(Ok(()), |j| j.sync());
         let saved = saved.map_err(|why| {
             format!(
-                "the club's host could not save this laptop's contacts to its disk just now \
-                 ({why}), so it has not taken them. They stay in this laptop's own log, and Nexus \
-                 sends them again by itself"
+                "{NOT_SAVED} ({why}). They stay in this laptop's own log, and Nexus sends them \
+                 again by itself"
             )
         });
         (out, saved)

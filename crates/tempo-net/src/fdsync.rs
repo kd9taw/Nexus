@@ -1520,9 +1520,9 @@ pub enum Mark {
 }
 
 /// ⭐ **What a position owes its host, read in one go**
-/// ([`PositionSync::outbox_after`]): its take-back marks, then its rows. One read, so the two
-/// cannot disagree about a contact taken back or put back between them, and the pump sends
-/// the marks first: a host never acks a row past one this position took back before it
+/// ([`PositionSync::outbox_after`]): its take-back marks, and its rows. One read, so the two
+/// cannot disagree about a contact taken back or put back between them. The pump sends the
+/// take-backs, then the rows, then what was put back: a host never acks a row past one this position took back before it
 /// heard of the take-back, which is what keeps "every own live row past the ack" the whole
 /// of what a host lacks.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -1801,9 +1801,12 @@ fn run_position_session(
         if welcomed && have_view {
             // Stream the outbox: the take-backs the host lacks first, then everything past
             // what is both acked and already written this session (a fresh QSO extends it
-            // live).
+            // live), then what was put back. ⛔ In that order: a host answers with the highest
+            // number it has, so a contact put back that reached it before the ones that wait
+            // would, on a link cut there, count them as in and they would never be sent.
             let from = sent_to.max(acked);
             let Outbox { marks, rows } = backend.outbox_after(from);
+            let mut put_back = Vec::new();
             for mark in marks {
                 match mark {
                     Mark::Retract { pos, seq } => {
@@ -1811,20 +1814,21 @@ fn run_position_session(
                             writer.write_all(encode_line(&Msg::Retract { pos, seq }).as_bytes())?;
                         }
                     }
-                    // The row first: a host that never had it merges it, kept out until the
-                    // restore lifts its tombstone.
-                    Mark::Restore(row) => {
-                        if marked.insert(row.seq, false) != Some(false) {
-                            let (pos, seq) = (row.pos.clone(), row.seq);
-                            writer.write_all(encode_line(&Msg::Qso(*row)).as_bytes())?;
-                            writer.write_all(encode_line(&Msg::Restore { pos, seq }).as_bytes())?;
-                        }
-                    }
+                    Mark::Restore(row) => put_back.push(row),
                 }
             }
             for row in rows {
                 sent_to = sent_to.max(row.seq);
                 writer.write_all(encode_line(&Msg::Qso(row)).as_bytes())?;
+            }
+            // The row first: a host that never had it merges it, kept out until the restore
+            // lifts its tombstone.
+            for row in put_back {
+                if marked.insert(row.seq, false) != Some(false) {
+                    let (pos, seq) = (row.pos.clone(), row.seq);
+                    writer.write_all(encode_line(&Msg::Qso(*row)).as_bytes())?;
+                    writer.write_all(encode_line(&Msg::Restore { pos, seq }).as_bytes())?;
+                }
             }
         }
         if welcomed {
@@ -2576,10 +2580,26 @@ mod tests {
         /// The club list `club_list` answers: changing it (and its stamp) is the club's list
         /// moving.
         list: Mutex<ClubListView>,
+        /// Close the link at this line of the log it is sent, counted from 1, once: before the
+        /// club takes the line, or (`true`) after.
+        cut: Mutex<Option<(u32, bool)>>,
     }
     impl FakeClub {
         fn log(&self, s: impl Into<String>) {
             self.calls.lock().unwrap().push(s.into());
+        }
+        /// Is this line, before it is taken or `after`, the one the link closes at?
+        fn cut_here(&self, after: bool) -> Result<(), String> {
+            let mut cut = self.cut.lock().unwrap();
+            match cut.as_mut() {
+                Some((1, taken)) if *taken == after => {
+                    *cut = None;
+                    return Err("cut here".into());
+                }
+                Some((n, _)) if after => *n -= 1,
+                _ => {}
+            }
+            Ok(())
         }
     }
     impl ClubBackend for FakeClub {
@@ -2623,6 +2643,7 @@ mod tests {
         }
         fn merge(&self, hold: u64, row: &WireQso) -> Result<u64, String> {
             self.held(&row.pos, hold)?;
+            self.cut_here(false)?;
             self.log(format!("merge {} {}", row.pos, row.seq));
             self.merged
                 .lock()
@@ -2632,6 +2653,7 @@ mod tests {
             let mut acked = self.acked.lock().unwrap();
             let e = acked.entry(row.pos.clone()).or_insert(0);
             *e = (*e).max(row.seq);
+            self.cut_here(true)?;
             Ok(*e)
         }
         fn held(&self, _pos: &str, hold: u64) -> Result<(), String> {
@@ -2682,15 +2704,17 @@ mod tests {
         }
         fn retract(&self, hold: u64, pos: &str, seq: u64) -> Result<(), String> {
             self.held(pos, hold)?;
+            self.cut_here(false)?;
             self.log(format!("retract {pos} {seq}"));
             self.gone.lock().unwrap().insert((pos.to_string(), seq));
-            Ok(())
+            self.cut_here(true)
         }
         fn restore(&self, hold: u64, pos: &str, seq: u64) -> Result<(), String> {
             self.held(pos, hold)?;
+            self.cut_here(false)?;
             self.log(format!("restore {pos} {seq}"));
             self.gone.lock().unwrap().remove(&(pos.to_string(), seq));
-            Ok(())
+            self.cut_here(true)
         }
         fn retracted(&self, pos: &str) -> Vec<u64> {
             let gone = self.gone.lock().unwrap();
@@ -3813,7 +3837,7 @@ mod tests {
     /// ⭐ **The pump sends nothing of its log until it has the host's view, then its take-backs
     /// before its rows, and each once.** A scripted host welcomes it (acked 2), says it holds row
     /// 2 taken back, and holds its snap back 400 ms: no row and no mark may come before the snap.
-    /// Then, in order: the take-back of row 4, row 2 and its restore, then row 3 — and once the
+    /// Then, in order: the take-back of row 4, row 3, then row 2 and its restore — and once the
     /// host has answered both, neither is sent again.
     #[test]
     fn a_position_sends_its_take_backs_before_its_rows_once_it_has_the_hosts_view() {
@@ -3879,8 +3903,131 @@ mod tests {
         let lines: Vec<&str> = log.iter().map(|(_, l)| l.as_str()).collect();
         assert_eq!(
             lines,
-            ["retract 4", "qso 2", "restore 2", "qso 3"],
-            "take-backs first, each once, then the rows past the ack"
+            ["retract 4", "qso 3", "qso 2", "restore 2"],
+            "take-backs first, then the rows past the ack, then what was put back, each once"
+        );
+    }
+
+    /// A laptop's log for [`a_link_cut_at_any_line_loses_no_contact`], and the host's view of it as
+    /// the engine keeps it: contacts 1, 2, 3 and 5 live, 3 put back since the host heard of its
+    /// take-back, 4 taken back.
+    #[derive(Default)]
+    struct PutBack {
+        acked: Mutex<u64>,
+        host_gone: Mutex<std::collections::BTreeSet<u64>>,
+    }
+    impl PositionSync for PutBack {
+        fn identity(&self) -> (String, String, String, u64) {
+            ("eeee0005".into(), "Phone tent".into(), "KD9TAW".into(), 5)
+        }
+        fn key(&self) -> PositionKey {
+            throwaway_key()
+        }
+        fn contest(&self) -> String {
+            "arrlfd".into()
+        }
+        fn host_contest(&self, _contest: &str) -> Result<(), String> {
+            Ok(())
+        }
+        fn outbox_after(&self, after: u64) -> Outbox {
+            let gone = self.host_gone.lock().unwrap();
+            let live = || [1, 2, 3, 5].into_iter();
+            let back = live().filter(|s| gone.contains(s));
+            let mut marks: Vec<Mark> = back
+                .map(|s| Mark::Restore(Box::new(TakingBack::row(s))))
+                .collect();
+            if !gone.contains(&4) {
+                marks.push(Mark::Retract {
+                    pos: "eeee0005".into(),
+                    seq: 4,
+                });
+            }
+            let rows = live().filter(|&s| s > after).map(TakingBack::row);
+            Outbox {
+                marks,
+                rows: rows.collect(),
+            }
+        }
+        fn on_welcome(&self, acked: u64, _e: &str, _h: &str, _n: u64) {
+            *self.acked.lock().unwrap() = acked;
+            self.host_gone.lock().unwrap().clear();
+        }
+        fn on_ack(&self, seq: u64) {
+            let mut acked = self.acked.lock().unwrap();
+            *acked = (*acked).max(seq);
+        }
+        fn on_retracted(&self, seq: u64, gone: bool) {
+            let mut g = self.host_gone.lock().unwrap();
+            if gone {
+                g.insert(seq);
+            } else {
+                g.remove(&seq);
+            }
+        }
+        fn on_club(&self, _snap: bool, _st: &ClubState) {}
+        fn on_rows(&self, _rows: &ClubRows) {}
+        fn on_error(&self, _msg: &str) {}
+        fn position_report(&self) -> Option<PosReport> {
+            None
+        }
+        fn on_link(&self, _connected: bool) {}
+        fn on_unreachable(&self, _why: Unreachable) {}
+        fn on_clock(&self, _sample: ClockSample) {}
+    }
+
+    /// ⛔ **A LINK CUT AT ANY LINE LOSES NO CONTACT**, on a host whose answer is the highest number it
+    /// has, as every host before this one answers: a contact put back goes after the ones that
+    /// wait, so the host never has it without them. The host closes the link once at each line it
+    /// is sent, before it takes the line and after, and the laptop's next try ends with the host
+    /// holding every contact.
+    #[test]
+    fn a_link_cut_at_any_line_loses_no_contact() {
+        let cases: Vec<_> = (1..=7).flat_map(|n| [(n, false), (n, true)]).collect();
+        let runs: Vec<_> = cases
+            .into_iter()
+            .map(|(at, taken)| {
+                std::thread::spawn(move || {
+                    let club = Arc::new(FakeClub::default());
+                    club.gone.lock().unwrap().insert(("eeee0005".into(), 3));
+                    *club.cut.lock().unwrap() = Some((at, taken));
+                    let (addr, stop_host) = start_host(club.clone());
+                    let laptop = Arc::new(PutBack::default());
+                    let (sync, sd): (Arc<dyn PositionSync>, _) =
+                        (laptop.clone(), Arc::new(AtomicBool::new(false)));
+                    let sd2 = sd.clone();
+                    let pump = std::thread::spawn(move || {
+                        run_position_until(&addr.to_string(), sync, sd2)
+                    });
+                    // In: the laptop was cut off, and has since been told all it has is in.
+                    let until = Instant::now() + Duration::from_secs(20);
+                    let settled = || {
+                        club.cut.lock().unwrap().is_none()
+                            && *laptop.acked.lock().unwrap() == 5
+                            && *club.gone.lock().unwrap() == [("eeee0005".into(), 4)].into()
+                            && *laptop.host_gone.lock().unwrap() == [4].into()
+                    };
+                    while !settled() && Instant::now() < until {
+                        std::thread::sleep(Duration::from_millis(20));
+                    }
+                    let ended = settled();
+                    sd.store(true, Ordering::Relaxed);
+                    stop_host.store(true, Ordering::Relaxed);
+                    let _ = pump.join();
+                    let mut has: Vec<u64> =
+                        club.merged.lock().unwrap().keys().map(|k| k.1).collect();
+                    has.sort_unstable();
+                    (at, taken, ended, has)
+                })
+            })
+            .collect();
+        let wrong: Vec<_> = runs
+            .into_iter()
+            .map(|r| r.join().unwrap())
+            .filter(|(_, _, ended, has)| !ended || *has != [1, 2, 3, 5])
+            .collect();
+        assert!(
+            wrong.is_empty(),
+            "(line, taken, told all is in, has): {wrong:?}"
         );
     }
 

@@ -20010,6 +20010,7 @@ impl Engine {
         let status = (!self.settings.fd_host_enable)
             .then(|| m.status(now))
             .flatten();
+        let disk = self.fd_club_journal().map(|j| j.disk());
         let hosting = self
             .settings
             .fd_host_enable
@@ -20043,6 +20044,11 @@ impl Engine {
                     .as_ref()
                     .map(|f| f.detail().to_string())
                     .unwrap_or_default(),
+                saved_again: disk == Some(crate::club_journal::DiskSays::Again),
+                unsaved: match disk {
+                    Some(crate::club_journal::DiskSays::Refuses(why)) => Some(why),
+                    _ => None,
+                },
             });
         Some(crate::dto::ClubLinkDto {
             role: if hosting.is_some() {

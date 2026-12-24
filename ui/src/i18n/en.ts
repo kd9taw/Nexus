@@ -6561,6 +6561,9 @@ export const EN = {
   'fieldDay.club.clock.ahead': 'This PC\'s clock is {{secs}} s ahead of the host\'s',
   'fieldDay.club.clock.behind': 'This PC\'s clock is {{secs}} s behind the host\'s',
   'fieldDay.club.error': 'Host: {{msg}}',
+  // The host's disk has not taken this laptop's contacts: quoted after “Host:” and after
+  // “Turned away by the host at …:”, so it starts as the rest of that sentence.
+  'fieldDay.club.notSaved': "it has not saved this laptop's latest contacts to its disk yet. They stay in this laptop's own log, and Nexus sends them again by itself.",
   'fieldDay.club.refused.chip': 'Not syncing',
   'fieldDay.club.refused.serial': 'Club sync does not run {{contest}}: its serial numbers must run in one sequence for the whole entry, and every position would give out its own. This station does not host or join a club event, and each position keeps its own log.',
   'fieldDay.club.refused.transmitter': 'Club sync does not run {{contest}}: its log must say which transmitter made each contact, and club sync does not number the transmitters. This station does not host or join a club event, and each position keeps its own log.',
@@ -6587,6 +6590,8 @@ export const EN = {
   'fieldDay.club.link.hosting': 'Hosting on port {{port}}. Positions join at:',
   'fieldDay.club.link.hostingNoAddress': 'Hosting on port {{port}}.',
   'fieldDay.club.link.connected': { one: '{{count}} other position connected.', other: '{{count}} other positions connected.' },
+  'fieldDay.club.link.diskRefuses': "This laptop's disk is not taking the club's contacts ({{detail}}). Nexus keeps them and tries again every second; leave it running until this line is gone.",
+  'fieldDay.club.link.diskAgain': "The club's contacts are saved on this laptop's disk again.",
   // Contacts this laptop logged on another call than the club's: the club's log takes a contact
   // only on the call the club is on the air under, so these stay here, and the chip does not
   // count them.

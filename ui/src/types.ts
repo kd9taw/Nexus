@@ -5490,6 +5490,11 @@ export interface ClubHosting {
   connected: number
   failed?: 'start' | 'portInUse' | 'port'
   detail?: string
+  /** Why this laptop's disk does not take the club's contacts now, in the system's words; absent
+   *  while it does. */
+  unsaved?: string
+  /** It took them again within the last minute. */
+  savedAgain?: boolean
 }
 
 /** Where Nexus's club sync rules stand in Windows Firewall on this laptop

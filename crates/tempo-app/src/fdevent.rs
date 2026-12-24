@@ -787,7 +787,9 @@ pub struct ClubPosition {
     /// what lets the host's board say a position missed its heartbeats. `0` until this run hears
     /// it (a position replayed from the journal after a restart). [`ClubLog::link`] reads it.
     pub heard_unix: u64,
-    /// High-water acked seq (what `welcome` reports back on a rejoin).
+    /// ⭐ **How far this position is told its contacts are in** (what `welcome` reports back on a
+    /// rejoin): it sends none up to here again, so none the host lacks may stand below it
+    /// ([`ClubLog::count_in`]).
     pub acked: u64,
     /// The position's clock minus this host's, in ms, as its last measured report said;
     /// `None` until one does (a Nexus older than the measurement never will). The host's
@@ -1215,7 +1217,7 @@ impl ClubLog {
     pub fn replayed(rs: &'static FdRuleset, rows: &[MergedRow]) -> Self {
         let mut club = Self::for_ruleset(rs, "");
         for row in rows {
-            club.merge_row(row.clone(), 0);
+            club.merge_row(row.clone(), 0, false);
         }
         club
     }
@@ -1832,8 +1834,9 @@ impl ClubLog {
         if let Some(dir) = path.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
-        if let Ok(text) = std::fs::read_to_string(path) {
-            for line in text.lines() {
+        if let Ok(text) = std::fs::read(path) {
+            // As bytes: a line cut inside a letter is one line that cannot be read, not a file.
+            for line in String::from_utf8_lossy(&text).lines() {
                 if let Ok(note) = serde_json::from_str::<JournalNote>(line) {
                     match note {
                         // A pin from a previous event pins nothing in this one, and the first
@@ -1893,7 +1896,7 @@ impl ClubLog {
                     if row.when_unix != 0 && !keep(row.when_unix) {
                         continue;
                     }
-                    self.merge_row(row, 0);
+                    self.merge_row(row, 0, false);
                 }
             }
         }
@@ -1919,6 +1922,11 @@ impl ClubLog {
     /// connection JOINED as: the socket loop refuses a row naming any other
     /// (`tempo_net::fdsync::ANOTHER_POSITIONS_ROW`), so the stamp is that JOIN's call.
     pub fn merge(&mut self, q: &WireQso, now: u64) -> u64 {
+        self.merge_as(q, now, true)
+    }
+
+    /// [`merge`](Self::merge); `streamed` = its position sent it, after every one before it.
+    fn merge_as(&mut self, q: &WireQso, now: u64, streamed: bool) -> u64 {
         match admit(q) {
             Ok(mut row) => {
                 if self.has_gota_station() {
@@ -1928,7 +1936,7 @@ impl ClubLog {
                         .map(|p| p.call.clone())
                         .unwrap_or_default();
                 }
-                self.merge_row(row, now);
+                self.merge_row(row, now, streamed);
             }
             Err(reason) => {
                 let (label, call) = self
@@ -1976,7 +1984,7 @@ impl ClubLog {
         }
         let dupe = match admit(q) {
             Err(reason) => {
-                self.merge(q, now);
+                self.merge_as(q, now, false);
                 return Imported::KeptOut(reason);
             }
             Ok(row) => {
@@ -1987,7 +1995,7 @@ impl ClubLog {
                         .contains(&row.dkey(&self.dupe_rule(), self.exchange()))
             }
         };
-        self.merge(q, now);
+        self.merge_as(q, now, false);
         if dupe {
             Imported::Dupe
         } else {
@@ -1996,11 +2004,16 @@ impl ClubLog {
     }
 
     /// [`merge`](Self::merge) minus the wire type; `now == 0` = a journal
-    /// replay (no arrival stamped, nothing re-journaled).
-    fn merge_row(&mut self, mut row: MergedRow, now: u64) -> bool {
+    /// replay (no arrival stamped, nothing re-journaled). `streamed` as [`merge_as`](Self::merge_as).
+    fn merge_row(&mut self, mut row: MergedRow, now: u64, streamed: bool) -> bool {
         let id = (row.posid.clone(), row.seq);
-        if row.seq == 0 || !self.ids.insert(id.clone()) {
+        if row.seq == 0 {
             return false; // seq 0 is "never assigned" — refuse, don't guess
+        }
+        let new = self.ids.insert(id.clone());
+        self.count_in(&id, streamed);
+        if !new {
+            return false;
         }
         // THE synthesis point, and the only one: both producers of a MergedRow —
         // the wire decoder and the journal replay — reach the club log through
@@ -2012,9 +2025,8 @@ impl ClubLog {
         // club's log, so the host's list no longer says it is not.
         self.kept_out
             .retain(|k| (k.pos.as_str(), k.seq) != (row.posid.as_str(), row.seq));
-        let pos = self.position(&row.posid);
-        pos.acked = pos.acked.max(row.seq);
         if now > 0 {
+            let pos = self.position(&row.posid);
             pos.last_seen_unix = now;
             pos.heard_unix = now;
         }
@@ -2035,6 +2047,36 @@ impl ClubLog {
         self.rows.push(row);
         self.list_stamp = next_list_stamp();
         true
+    }
+
+    /// ⭐ **Move a position's ack for its row `id`, never past a contact the host lacks**
+    /// ([`ClubPosition::acked`]). A position sends its waiting contacts in the order of their
+    /// numbers, so one `streamed` answers for every number before it. One that comes another way
+    /// does not, and moves the ack only as far as the host has every number: a row read back from
+    /// the journal, which can have lost a line; one of an imported file; and one the host still
+    /// holds taken back, which its laptop is putting back and an older Nexus sends before the
+    /// contacts that wait. What that leaves out is only sent again, and merges as a repeat.
+    fn count_in(&mut self, id: &(String, u64), streamed: bool) {
+        let mut upto = self.position(&id.0).acked;
+        if streamed && !self.gone.contains(id) {
+            upto = upto.max(id.1);
+        } else {
+            let mut next = (id.0.clone(), upto);
+            while let Some(seq) = upto.checked_add(1) {
+                next.1 = seq;
+                let known = self.ids.contains(&next)
+                    || self.gone.contains(&next)
+                    || self
+                        .kept_out
+                        .iter()
+                        .any(|k| (&k.pos, k.seq) == (&next.0, seq));
+                if !known {
+                    break;
+                }
+                upto = seq;
+            }
+        }
+        self.position(&id.0).acked = upto;
     }
 
     /// One merged row handed to the journal, per merge: append-only, so a crash can cost at
@@ -3993,6 +4035,7 @@ mod tests {
                         station_call: String::new(),
                     },
                     last_year,
+                    true,
                 );
             }
         }
@@ -4029,6 +4072,7 @@ mod tests {
                     station_call: String::new(),
                 },
                 now,
+                true,
             );
         }
         assert_eq!(
@@ -4066,6 +4110,7 @@ mod tests {
                 station_call: String::new(),
             },
             now,
+            true,
         );
         assert_eq!(
             naive.rows().len(),
@@ -7247,7 +7292,7 @@ mod tests {
         ] {
             s.push_str(tail);
         }
-        assert!(club.merge_row(row.clone(), 1));
+        assert!(club.merge_row(row.clone(), 1, true));
         settled(&path);
         let journal = std::fs::read_to_string(&path).unwrap();
         assert_eq!(journal.lines().count(), 1, "{journal}");
