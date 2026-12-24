@@ -39,6 +39,8 @@ const empty = (v: unknown): boolean =>
   v === null || v === undefined || v === '' || (typeof v === 'object' && Object.keys(v).length === 0)
 export const isDefault = (key: string, v: unknown): boolean => {
   const d = DEFAULTS[key]
+  // Not stated, as by a second radio from before it had its own: no difference to claim.
+  if (v === undefined) return true
   // A switch the station leaves out while it is off.
   if (d === undefined && v === false) return true
   return same(d, v)

@@ -3726,6 +3726,7 @@ export function SettingsPanel({
               form={form}
               pages={SETTINGS_TABS}
               locked={locked}
+              whose={(key) => ((RADIO_FIELDS as string[]).includes(key) ? whose() : null)}
               onPutBack={(values) => {
                 markDirty()
                 setForm((prev) => (prev ? { ...prev, ...values } : prev))

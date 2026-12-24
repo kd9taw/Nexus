@@ -80,11 +80,13 @@ export function ChangedRow({ open, onOpen }: { open: boolean; onOpen: () => void
   )
 }
 
-export function ChangedPage({ form, pages, locked, onPutBack, onGo }: {
+export function ChangedPage({ form, pages, locked, whose, onPutBack, onGo }: {
   form: Settings
   pages: readonly PageRow[]
   /** Set at the station only, while this is another computer. */
   locked: (key: keyof Settings) => boolean
+  /** With two radios, the name of the one a setting of its own belongs to. */
+  whose: (key: keyof Settings) => ReactNode
   onPutBack: (values: Partial<Settings>) => void
   onGo: (at: string) => void
 }) {
@@ -113,6 +115,7 @@ export function ChangedPage({ form, pages, locked, onPutBack, onGo }: {
                 return (
                   <li key={line.id} className="settings-field settings-changed-line">
                     <span className="settings-label">{line.called}</span>
+                    {whose(line.keys[0])}
                     <span className="settings-changed-values">
                       {was && putBack
                         ? was.was === null ? t('settings.changed.back') : t('settings.changed.backWas', { was: was.was })

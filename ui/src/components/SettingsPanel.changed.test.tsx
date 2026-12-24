@@ -166,6 +166,24 @@ describe('"What I changed"', () => {
     expect(screen.getAllByRole('button', { name: /back to the default/ })).toHaveLength(1)
   })
 
+  it('says whose a line is with two radios, and never lists what the picked one does not state', async () => {
+    const one = { bands: [], rigModel: 0, rigConn: 'serial', enabled: true, txLevel: defaults.txLevel, rxGain: defaults.rxGain }
+    await openOn({
+      cwPitchHz: 650,
+      monitorEnabled: true,
+      radios: [{ ...one, id: 0, name: 'One', monitorEnabled: true }, { ...one, id: 1, name: 'Two', monitorLevel: 0.9 }],
+    })
+    fireEvent.click(row())
+    expect(line('Play receive audio here').textContent).toContain('One, in use')
+    expect(line('Sidetone pitch (Hz)').querySelector('.settings-whose')).toBeNull()
+    fireEvent.click(pageRow('Radio'))
+    fireEvent.click([...document.querySelectorAll('.radio-card')[1].querySelectorAll('button')].find((b) => b.textContent === 'Edit')!)
+    await waitFor(() => expect(document.querySelector('.settings-whose')!.textContent).toBe('Two, not in use'))
+    fireEvent.click(row())
+    expect([...page().querySelectorAll('li > .settings-label')].map((l) => l.textContent)).toEqual(['Listening level', 'Sidetone pitch (Hz)'])
+    expect(line('Listening level').textContent).toContain('Two, not in use')
+  })
+
   it('claims no more than the difference, and shows no login', async () => {
     await openOn({ clublogApiKey: 'not-to-be-seen', qrzUsername: 'KD9TAW', popupCorner: 'top-left' })
     fireEvent.click(row())
