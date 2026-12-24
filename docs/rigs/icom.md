@@ -54,8 +54,10 @@ On the radio:
 4. Note the radio's address: **IP Address (LAN)** on an IC-7760.
 
 In Nexus, **Settings ▸ Radio ▸ Rig & CAT**: pick your Icom as the **Rig Model**, then **Connection: Icom network (LAN /
-Wi-Fi) — Beta**, and fill in the **Radio address**, the **Network user** and the **Network password** (type it and press
-**Set**, which keeps the address and the user with it and does not connect the radio). The **Control port** stays at 50001 unless you moved it on the radio. Press **Apply and test**.
+Wi-Fi) — Beta**, and fill in the **Radio address** and the **Network user**. The **Control port** stays at 50001 unless you moved it on the
+radio. Press **Apply and test**: without a password it does not sign in yet. Then type the **Network password** and
+press **Set**; Nexus then signs in by itself after a moment, or press **Test CAT**. While a changed address, user or
+port still waits for **Apply**, **Set** stores nothing and says so, so a new password is never sent to the old address.
 
 What to know:
 

@@ -64,3 +64,17 @@ describe('onlyThese', () => {
     expect(onlyThese(form, saved, ['serialPort', 'baud', 'opName', 'mygrid'], ['opName'])).toEqual({ serialPort: 'COM3', baud: 9600, opName: 'B' })
   })
 })
+
+describe('a switch that sends what the station does to somebody else', () => {
+  // Turned off, it stops at once: held for an Apply that never comes, it would go on sending. The Open Spotting Network's
+  // are one table that waits to be turned on; off is their own road (SettingsPanel.waysout.test.tsx).
+  const SENDS: SettingKey[] = [
+    'aprsIsEnabled', 'aprsIsUplink', 'clublogUpload', 'cloudlogUpload', 'clusterEnabled', 'connectWeb', 'dxkeeperUploads',
+    'eqslUpload', 'fdHostEnable', 'fdScoreboard', 'flexSpots', 'hrdLogging', 'hrdlogUpload', 'js8AprsRelay', 'js8SpotAprs',
+    'lotwAutoUpload', 'n1mmUpload', 'n3fjpReportBand', 'n3fjpUpload', 'pskreporter', 'qrzAutoSync', 'qrzLogbookUpload',
+    'remoteStream', 'tciServer', 'tciSpots', 'wrlUpload', 'wsjtxUdp',
+  ]
+  it('never waits for Apply', () => {
+    expect(SENDS.filter(waits)).toEqual([])
+  })
+})

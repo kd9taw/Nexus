@@ -3,8 +3,9 @@
 //
 // What it guarantees:
 //   · THE TWO SWITCHES ARE SEPARATE and each says in a line what it does; everything each one sends
-//     and the server keeps is the disclosure under them, in full. They are form fields like every other
-//     setting here: nothing changes until Save.
+//     and the server keeps is the disclosure under them, in full. They are form fields: turned on,
+//     nothing changes until Apply. TURNED OFF, each acts at once (`osnOff` in SettingsPanel.tsx), and `saved` stays
+//     the table from before that until the next Apply, so a switch turned off and on again gives no new yes.
 //   · THE OUTBOX SHOWN IS THE FILE THAT IS POSTED, byte for byte, but for one thing: a record whose
 //     score the operator was not shown (`"shown":false`) has its `p` drawn as ••• here, with a note
 //     saying so, so the screen never reveals a score that was hidden (the network's answer to the
