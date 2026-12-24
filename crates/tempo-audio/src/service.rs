@@ -25,8 +25,8 @@ use tempo_app::dto::SmeterPath;
 use tempo_app::engine::jtty_tx::{self, JttyTick};
 use tempo_app::engine::{
     engine_lock, run_decode_job_streaming, run_js8_multi_job, DecodeApplied, DecodeJob, DecodePass,
-    DecodeProgress, DecodeResult, Engine, Js8MultiJob, Js8Speed, PskStreamTick, RttyStreamTick,
-    SatCatBackend, StreamedDecode, SPLIT_ON_NOTE,
+    DecodeProgress, DecodeResult, Engine, Js8MultiJob, Js8Speed, KeyAsked, PskStreamTick,
+    RttyStreamTick, SatCatBackend, StreamedDecode, SPLIT_ON_NOTE,
 };
 use tempo_app::keyboard;
 use tempo_app::mic::{MicTick, MIC, PC_MIC, TCI_OVER};
@@ -5181,9 +5181,27 @@ impl KeyUp {
     /// Stop TX overtook warns of nothing: it is the operator's own act.
     fn warns(&self) -> bool {
         !matches!(self, KeyUp::Keyed)
-            && !matches!(self, KeyUp::Refused(why) if why == crate::flex::shim::STOPPED)
+            && !matches!(self, KeyUp::Refused(why)
+                if why == crate::flex::shim::STOPPED || why == LET_GO)
     }
 }
+
+/// Why [`RadioLoop::ask_before_key`] keeps a key back: nothing was sent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum KeptBack {
+    /// The radio still does not answer.
+    Silent,
+    /// It does, and the key was let go of, or stopped, while its answer was waited for.
+    LetGo,
+}
+
+/// What a key let go of before it was sent is called ([`KeptBack::LetGo`]): the operator's own act,
+/// no fault to warn of.
+const LET_GO: &str = "let go of or stopped before the radio answered";
+
+/// The CW screen's line for a CAT CW message dropped because the radio had stopped answering.
+const CW_RADIO_SILENT: &str = "The radio did not answer, so the CW message was dropped. Send it \
+                               again once the radio answers.";
 
 /// How long a key waits for a radio that does not answer ([`RadioLoop::settle_smeter_reader`])
 /// before it is dropped and transmit halted. Long enough for a radio that stops for a few seconds;
@@ -10656,8 +10674,9 @@ impl RadioLoop {
         rig: &mut Rig,
         plain: bool,
         what: &str,
+        asked: KeyAsked,
     ) -> KeyUp {
-        match self.split_ready_for_key(engine, rig, what) {
+        match self.split_ready_for_key(engine, rig, what, asked) {
             Ok(()) => self.key_up(rig, plain),
             Err(refused) => refused,
         }
@@ -10671,13 +10690,46 @@ impl RadioLoop {
         engine: &Arc<Mutex<Engine>>,
         rig: &mut Rig,
         what: &str,
+        asked: KeyAsked,
     ) -> Result<(), KeyUp> {
         self.key_refused_for_split = false;
         self.split_ready_for_a_non_slot_key(engine, rig, what)
             .map_err(|why| {
                 self.key_refused_for_split = true;
                 KeyUp::Refused(why)
-            })
+            })?;
+        match self.ask_before_key(engine, rig, asked) {
+            Ok(()) => Ok(()),
+            Err(KeptBack::Silent) => Err(KeyUp::Refused(format!(
+                "{DAEMON_NO_ANSWER} ({})",
+                crate::rig::RadioSilent
+            ))),
+            Err(KeptBack::LetGo) => Err(KeyUp::Refused(LET_GO.to_string())),
+        }
+    }
+
+    /// ⛔ The last thing before a key that is no slot over's: where the radio has left a command of
+    /// this very tick unanswered, it is asked for its dial, and that answer is waited for
+    /// ([`Rig::still_silent`]). The press was read before that wait, so it is looked at again after
+    /// it: let go of or stopped meanwhile, it keys nothing. Nothing is asked, or looked at twice,
+    /// where the radio has answered, nor under a key already down.
+    fn ask_before_key(
+        &self,
+        engine: &Arc<Mutex<Engine>>,
+        rig: &mut Rig,
+        asked: KeyAsked,
+    ) -> Result<(), KeptBack> {
+        // The radio's own keyer is keyed over CAT whatever the PTT method is.
+        let cat_cw = asked == KeyAsked::Cw && !engine_lock(engine).cw_soundcard();
+        if rig.keyed || !(self.ptt_over_cat || cat_cw) || !rig.last_unanswered() {
+            Ok(())
+        } else if rig.still_silent() {
+            Err(KeptBack::Silent)
+        } else if !engine_lock(engine).still_asked(asked) {
+            Err(KeptBack::LetGo)
+        } else {
+            Ok(())
+        }
     }
 
     /// The amplifier TX delay for an over this tick just keyed through [`Self::key_over`] or
@@ -16963,6 +17015,8 @@ impl RadioLoop {
                                          on the dial ({why})"
                                     ))
                                 })
+                                // ⛔ Stop TX, or TX off, while the radio's answer was waited for.
+                                .and_then(|()| engine_lock(engine).atu_tune_gate().map_err(Some))
                         };
                         if atu_door.is_ok() {
                             crate::civ::diag::note("ATU: operator asked the rig to tune up");
@@ -18703,7 +18757,7 @@ impl RadioLoop {
                             let continues = now < self.cw_keying_until;
                             self.ensure_commanded(rig); // read-only launch: assert before key
                             self.publish_tx_intent_now(); // before keying
-                            let key = self.key_over(engine, rig, false, "CW");
+                            let key = self.key_over(engine, rig, false, "CW", KeyAsked::Cw);
                             if key.sends() {
                                 // The amplifier TX delay, on the first word's key.
                                 self.cw_busy_until += self.queue_amp_delay(engine, backend);
@@ -18793,7 +18847,11 @@ impl RadioLoop {
                         if leaves - now > CW_LATE_SEND_MS {
                             self.cw_busy_until = leaves + cw_word_window_ms(&text, wpm);
                         }
-                        let cw_err = rig.send_morse(&text).err();
+                        let kept = self.ask_before_key(engine, rig, KeyAsked::Cw).err();
+                        let cw_err = match kept {
+                            Some(_) => Some(std::io::Error::other(crate::rig::RadioSilent)),
+                            None => rig.send_morse(&text).err(),
+                        };
                         if cw_err.is_none() {
                             self.cw_keying_until = self.cw_busy_until;
                         }
@@ -18814,9 +18872,14 @@ impl RadioLoop {
                         let unsendable = cw_err
                             .as_ref()
                             .and_then(|_| crate::rig::cw_text_refusal(&text));
-                        if unsendable.is_some() {
+                        // ⛔ So is one kept back from a radio that has stopped answering: the word
+                        // is lost, so the rest of its message goes with it, and none of it starts
+                        // by itself later. Let go of meanwhile, there is nothing to say.
+                        if unsendable.is_some() || kept.is_some() {
                             self.cw_busy_until = 0.0;
                         }
+                        let silent =
+                            (kept == Some(KeptBack::Silent)).then(|| CW_RADIO_SILENT.to_string());
                         // Nexus's own Flex client says why it sent nothing (the slice not in CW,
                         // break-in off, ...), in place of the Hamlib advice, which would be wrong
                         // there. Its refusal drops the rest of the message, as a refused key does,
@@ -18828,7 +18891,9 @@ impl RadioLoop {
                             .map(|(why, _)| why);
                         {
                             let mut eng = engine_lock(engine);
-                            if let Some(why) = unsendable.or(flex_why) {
+                            if kept == Some(KeptBack::LetGo) {
+                                eng.cw_key_refused();
+                            } else if let Some(why) = unsendable.or(silent).or(flex_why) {
                                 tempo_core::applog::info(
                                     "tx",
                                     &format!("CW not keyed: {why} (dropped)"),
@@ -19204,7 +19269,7 @@ impl RadioLoop {
                                     k.mark_before_key();
                                 }
                                 self.publish_tx_intent_now(); // before keying
-                                key = self.key_over(engine, rig, true, "RTTY");
+                                key = self.key_over(engine, rig, true, "RTTY", KeyAsked::RttyLatch);
                             }
                             if let Some((_, _, k)) = self.rtty_keyer.as_ref() {
                                 // A stream the rig would not key sends nothing (`key_over`).
@@ -19260,7 +19325,13 @@ impl RadioLoop {
                                 if need_key {
                                     self.ensure_commanded(rig); // assert before key
                                     self.publish_tx_intent_now(); // before keying
-                                    key = self.key_over(engine, rig, false, "RTTY");
+                                    key = self.key_over(
+                                        engine,
+                                        rig,
+                                        false,
+                                        "RTTY",
+                                        KeyAsked::RttyLatch,
+                                    );
                                 }
                                 // A stream the rig would not key is not played (`key_over`):
                                 // the latch goes, as on the FSK backend above.
@@ -19362,7 +19433,7 @@ impl RadioLoop {
                                 k.mark_before_key();
                             }
                             self.publish_tx_intent_now(); // before keying
-                            key = self.key_over(engine, rig, true, "RTTY");
+                            key = self.key_over(engine, rig, true, "RTTY", KeyAsked::Rtty);
                         }
                         // Mark before the first bit, behind the key-up (`LEAD_IN_MS`): the over,
                         // its pacing and its echo all start that much later.
@@ -19431,7 +19502,7 @@ impl RadioLoop {
                             self.ensure_commanded(rig); // read-only launch: assert before key
                             self.publish_tx_intent_now(); // before keying
                             let asked = Instant::now();
-                            let key = self.key_over(engine, rig, false, "RTTY");
+                            let key = self.key_over(engine, rig, false, "RTTY", KeyAsked::Rtty);
                             // An over the rig would not key is not played (`key_over`).
                             if key.sends() {
                                 self.rtty_busy_until += self.queue_amp_delay(engine, backend);
@@ -19613,7 +19684,7 @@ impl RadioLoop {
                         if need_key {
                             self.ensure_commanded(rig); // assert dial/mode before the key
                             self.publish_tx_intent_now(); // before keying
-                            key = self.key_over(engine, rig, false, "PSK");
+                            key = self.key_over(engine, rig, false, "PSK", KeyAsked::PskLatch);
                         }
                         // A stream the rig would not key is not played (`key_over`): its latch
                         // goes, as RTTY's does.
@@ -19676,7 +19747,7 @@ impl RadioLoop {
                     self.psk_busy_until = now + total_ms + keyboard::PSK31.char_ms(psk_baud);
                     self.ensure_commanded(rig); // read-only launch: assert before key
                     self.publish_tx_intent_now(); // before keying
-                    let key = self.key_over(engine, rig, false, "PSK");
+                    let key = self.key_over(engine, rig, false, "PSK", KeyAsked::Psk);
                     // An over the rig would not key is not played (`key_over`).
                     if key.sends() {
                         self.psk_busy_until += self.queue_amp_delay(engine, backend);
@@ -19749,7 +19820,7 @@ impl RadioLoop {
                 if need_key {
                     self.ensure_commanded(rig); // read-only launch: assert before key
                     self.publish_tx_intent_now(); // before keying
-                    key = self.key_over(engine, rig, false, "JTTY");
+                    key = self.key_over(engine, rig, false, "JTTY", KeyAsked::Jtty);
                 }
                 // A frame the rig would not key is not played (`key_over`), and a JTTY message
                 // cannot go on after a hole: the engine drops what it has going.
@@ -19794,7 +19865,7 @@ impl RadioLoop {
                 // receiving radio (`key_over`): say so, and never send the frame again into the
                 // same refusal. The engine's line says which frame went, and logs it.
                 let key = match split_ready {
-                    Ok(()) => self.key_over(engine, rig, false, "APRS beacon"),
+                    Ok(()) => self.key_over(engine, rig, false, "APRS beacon", KeyAsked::Beacon),
                     Err(why) => KeyUp::Refused(why),
                 };
                 if key.sends() {
@@ -19995,7 +20066,8 @@ impl RadioLoop {
                     // voice). Refused that way (the radio left DAX between the look and the key),
                     // it is the keyer's drop, and its lane says so in place of the PTT advice.
                     // Rig split readied before the client is borrowed for the key (`key_over`).
-                    let split = self.split_ready_for_key(engine, rig, "voice keyer");
+                    let split =
+                        self.split_ready_for_key(engine, rig, "voice keyer", KeyAsked::Voice);
                     let (key, not_on_dax) = {
                         let flex = self
                             .rigctld_proc
@@ -20198,7 +20270,7 @@ impl RadioLoop {
                     self.publish_tx_intent_now(); // before keying — the fail-safe must already know
                                                   // A NAK here would send the picture into a receiving rig: it is not sent
                                                   // (`key_over`, a dropped picture, never held), and the line says why.
-                    let key = self.key_over(engine, rig, false, "SSTV");
+                    let key = self.key_over(engine, rig, false, "SSTV", KeyAsked::Sstv);
                     if key.sends() {
                         // The amplifier TX delay: the picture's feed clock starts after it.
                         let lead = self.queue_amp_delay(engine, backend);
@@ -20354,7 +20426,12 @@ impl RadioLoop {
                         // no write of its own to that flag in flight. Refused that way, the client
                         // says why, and the page is told the station's audio is not ready.
                         // Rig split readied before the client is borrowed for the key.
-                        let split = self.split_ready_for_key(engine, rig, "Remote microphone");
+                        let split = self.split_ready_for_key(
+                            engine,
+                            rig,
+                            "Remote microphone",
+                            KeyAsked::RemoteMic,
+                        );
                         let sent = self.key_moment(now, tick_mono);
                         let marked = self
                             .rigctld_proc
@@ -20490,7 +20567,12 @@ impl RadioLoop {
                     MicTick::Key => {
                         self.ensure_commanded(rig); // read-only launch: assert before key
                         self.publish_tx_intent_now(); // before keying — the fail-safe must know
-                        let split = self.split_ready_for_key(engine, rig, "TCI program's over");
+                        let split = self.split_ready_for_key(
+                            engine,
+                            rig,
+                            "TCI program's over",
+                            KeyAsked::Program,
+                        );
                         let sent = self.key_moment(now, tick_mono);
                         let key = split.err().unwrap_or_else(|| self.key_up(rig, false));
                         self.report_key(engine, &key);
@@ -20647,7 +20729,12 @@ impl RadioLoop {
                         // flipping the radio back to its mic between the look above and the key
                         // must not put the room on the air.
                         // Rig split readied before the client is borrowed for the key.
-                        let split = self.split_ready_for_key(engine, rig, "computer microphone");
+                        let split = self.split_ready_for_key(
+                            engine,
+                            rig,
+                            "computer microphone",
+                            KeyAsked::PcMic,
+                        );
                         let sent = self.key_moment(now, tick_mono);
                         let marked = hold.and(self.rigctld_proc.as_ref().and_then(CatDaemon::flex));
                         if let Some(d) = marked {
@@ -20772,7 +20859,10 @@ impl RadioLoop {
             // successful key with nothing on the wire. `manual_ptt_applied` stays false, so a
             // held mic keys FOR REAL on the first tick the loop owns the right rig. An UNKEY
             // is never gated — it must always reach the radio.
-            if ptt != self.manual_ptt_applied && (!ptt || (self.may_key() && !split_first)) {
+            'ptt: {
+                if ptt == self.manual_ptt_applied || (ptt && (!self.may_key() || split_first)) {
+                    break 'ptt;
+                }
                 let mut split_ready = Ok(());
                 if ptt {
                     // ⛔ Never out of VFO B on the last over's TX dial. A press refused for it is a
@@ -20791,6 +20881,15 @@ impl RadioLoop {
                     self.ensure_commanded(rig); // read-only launch: assert before key
                     self.publish_tx_intent_now(); // before keying — the fail-safe must already know
                 }
+                // ⛔ A press kept back (the radio has just left a write of this tick's unanswered, or
+                // answered the question about it only once the operator had let go) stays in Nexus:
+                // the next tick reads it anew.
+                if ptt
+                    && split_ready.is_ok()
+                    && self.ask_before_key(engine, rig, KeyAsked::Ptt).is_err()
+                {
+                    break 'ptt;
+                }
                 // Report only a KEYING failure (a failed unkey is the watchdog's job); a clean
                 // key or any unkey clears our own PTT status.
                 //
@@ -20807,11 +20906,6 @@ impl RadioLoop {
                     rig.ptt_plain(false)
                 };
                 let ptt_failed = keyed.is_err();
-                // ⛔ Not sent, the radio having just left a write of this tick's unanswered: the
-                // press stays in Nexus, and the next tick's look holds it until the radio answers.
-                let waits = keyed
-                    .as_ref()
-                    .is_err_and(crate::rig::kept_from_a_silent_radio);
                 // A key that DEFINITELY put nothing on the air: refused for the split before any
                 // line went out, or refused by the radio or the port. Read only by the receive
                 // hold; unknown is not refused. ⛔ Not through OmniRig: its shim answers any COM
@@ -20845,8 +20939,8 @@ impl RadioLoop {
                     // the radio's microphone), so a key with no answer in time changes only the
                     // words: not confirmed, never "not accepted". Its release follows it on the
                     // same connection (`Rig::command_lines`).
-                    if split_ready.is_err() || waits {
-                        // Its own line, said where it was refused, or by the next tick's look.
+                    if split_ready.is_err() {
+                        // Its own line, said where it was refused.
                     } else if ptt_failed && self.omnirig_split_unknown() {
                         let line = self.omnirig_split_line(engine);
                         self.report_ptt_as(engine, Some(line));
@@ -20865,7 +20959,7 @@ impl RadioLoop {
                 } else {
                     self.report_ptt(engine, false);
                 }
-                self.manual_ptt_applied = ptt && !waits;
+                self.manual_ptt_applied = ptt;
                 self.manual_ptt_refused = refused;
             }
             // ⚠️ THE LEVEL PUSHES FROM HERE ON (power, mic gain, the receive levels, NR, notch,
@@ -22329,7 +22423,7 @@ impl RadioLoop {
                     tempo_core::applog::warn("tx", &format!("tune not keyed: {why}"));
                     Some(why.clone())
                 } else {
-                    let key = self.key_over(engine, rig, false, "tune");
+                    let key = self.key_over(engine, rig, false, "tune", KeyAsked::Tune);
                     // The tune's line, in the words the voice keyer gives a refused key.
                     self.report_key(engine, &key);
                     match key {

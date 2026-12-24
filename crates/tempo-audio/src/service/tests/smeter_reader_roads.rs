@@ -63,10 +63,27 @@ struct Station {
     feed: MicFeed,
     _presence: TransmitAuthority,
     frames: u64,
+    no_reader: bool,
 }
 
 impl Station {
     fn new(road: Road) -> Self {
+        let mut station = Self::on(road);
+        station.b.until_reading();
+        station.run(300);
+        station
+    }
+
+    /// The same on a link that has no S-meter reader.
+    fn without_a_reader(road: Road) -> Self {
+        let mut station = Self::on(road);
+        station.no_reader = true;
+        station.run(1_500);
+        assert!(station.b.state.smeter_reader.is_none(), "premise");
+        station
+    }
+
+    fn on(road: Road) -> Self {
         let b = Bench::new(2);
         let (feed, presence) = (MicFeed::default(), TransmitAuthority::default());
         {
@@ -114,16 +131,14 @@ impl Station {
             assert!(e.hold_remote_presence(permit, now));
             e.set_tx_enabled(true);
         }
-        let mut station = Station {
+        Station {
             road,
             b,
             feed,
             _presence: presence,
             frames: 0,
-        };
-        station.b.until_reading();
-        station.run(300);
-        station
+            no_reader: false,
+        }
     }
 
     fn press(&mut self) {
@@ -190,6 +205,9 @@ impl Station {
 
     fn step(&mut self) {
         let now = Instant::now();
+        if self.no_reader {
+            self.b.state.smeter_port_virtual = Some(true);
+        }
         match self.road {
             Road::PcMic if self.b.backend.pc_mic_open => {
                 let voice = vec![0.3; tempo_app::mic::PC_MIC.samples(20) as usize];
@@ -243,6 +261,22 @@ impl Station {
         }
         self.b.state.last_rig_poll = polls;
         self.b.state.last_freq_poll = dials;
+    }
+
+    /// Until the radio has fallen silent on a read, for `deaf_ms` from its start: the reader's own, or
+    /// without one the loop's, which has then been given up.
+    fn until_silent(&mut self, deaf_ms: u64) {
+        if !self.no_reader {
+            self.b.daemon.deaf_ms.store(deaf_ms, SeqCst);
+            return self.until_a_read_is_out();
+        }
+        *self.b.daemon.deaf_on.lock().unwrap() = Some("f");
+        self.b.daemon.deaf_ms.store(deaf_ms, SeqCst);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while self.b.daemon.deaf_until.lock().unwrap().is_none() {
+            assert!(Instant::now() < deadline, "no read");
+            self.step();
+        }
     }
 
     /// What the operator is told went wrong with an over: every place a road says it.
@@ -318,58 +352,121 @@ fn one_slow_read_loses_no_press() {
 /// answers, not before.
 #[test]
 fn a_held_press_waits_for_the_radio() {
-    on_every_road(|road| {
-        let mut s = Station::new(road);
-        s.b.daemon.deaf_ms.store(1_500, SeqCst);
-        s.until_a_read_is_out();
-        let pressed = Instant::now();
-        s.press();
-        s.run(1_000);
-        if !s.told().is_empty() {
-            return Err(format!("still held, and told {:?}", s.told()));
+    on_every_road(|road| held_press_waits(Station::new(road), 1_500));
+}
+
+/// ⛔ The same where the loop itself asked, on a link that has no reader.
+#[test]
+fn a_held_press_waits_for_the_radio_without_a_reader() {
+    on_every_road(|road| held_press_waits(Station::without_a_reader(road), 2_200));
+}
+
+fn held_press_waits(mut s: Station, deaf_ms: u64) -> Result<(), String> {
+    s.until_silent(deaf_ms);
+    let pressed = Instant::now();
+    s.press();
+    s.run(1_000);
+    if !s.told().is_empty() {
+        return Err(format!("still held, and told {:?}", s.told()));
+    }
+    let answers = s.b.daemon.deaf_until.lock().unwrap().unwrap();
+    while s.keyed_after(pressed).is_none() {
+        if answers.elapsed() > Duration::from_secs(4) {
+            return Err(format!("never keyed, told {:?}", s.told()));
         }
-        let answers = s.b.daemon.deaf_until.lock().unwrap().unwrap();
-        while s.keyed_after(pressed).is_none() {
-            if answers.elapsed() > Duration::from_secs(4) {
-                return Err(format!("never keyed, told {:?}", s.told()));
-            }
-            s.step();
-        }
-        if s.keyed_after(pressed).unwrap() < answers {
-            return Err("a key into a radio that does not answer".into());
-        }
-        Ok(())
-    });
+        s.step();
+    }
+    if s.keyed_after(pressed).unwrap() < answers {
+        return Err("a key into a radio that does not answer".into());
+    }
+    Ok(())
 }
 
 /// ⛔ …and let go of while it waits, it never goes out, a keyboard mode's typed text included.
 #[test]
 fn a_press_let_go_of_while_it_waits_is_gone() {
+    on_every_road(|road| let_go_is_gone(road, Station::new));
+}
+
+/// ⛔ The same where the loop itself asked, on a link that has no reader.
+#[test]
+fn a_press_let_go_of_while_it_waits_is_gone_without_a_reader() {
+    on_every_road(|road| let_go_is_gone(road, Station::without_a_reader));
+}
+
+fn let_go_is_gone(road: Road, station: fn(Road) -> Station) -> Result<(), String> {
+    for held_ms in [300, 1_000] {
+        let mut s = station(road);
+        // Deaf until after the release, however long a busy machine takes to get there.
+        s.until_silent(60_000);
+        let pressed = Instant::now();
+        s.press();
+        let (engine, daemon) = (Arc::clone(&s.b.engine), Arc::clone(&s.b.daemon));
+        let hand = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(held_ms));
+            Station::let_go(road, &engine);
+            let answers = Instant::now() + Duration::from_millis(600);
+            *daemon.deaf_until.lock().unwrap() = Some(answers);
+        });
+        while !hand.is_finished() {
+            s.step();
+        }
+        hand.join().unwrap();
+        s.run(3_000);
+        if let Some(at) = s.keyed_after(pressed) {
+            return Err(format!("{held_ms} ms: keyed {:?} on", at - pressed));
+        }
+        if s.b.engine.lock().unwrap().key_waiting() {
+            return Err(format!("{held_ms} ms: still waiting"));
+        }
+    }
+    Ok(())
+}
+
+/// ⛔ …and let go of while the key itself asks a radio that left a command of its own tick unanswered,
+/// it never goes out either, though the radio answers. CONTROL: held, it does.
+#[test]
+fn a_press_let_go_of_while_the_key_asks_is_gone() {
     on_every_road(|road| {
-        for held_ms in [300, 1_000] {
-            let mut s = Station::new(road);
-            // Deaf until after the release, however long a busy machine takes to get there.
-            s.b.daemon.deaf_ms.store(60_000, SeqCst);
-            s.until_a_read_is_out();
+        for held in [true, false] {
+            let mut s = Station::without_a_reader(road);
+            s.b.state.last_rig_poll = f64::MAX; // the loop's own reads stand down
+            s.b.state.last_freq_poll = f64::MAX;
+            s.b.state.last_smeter_poll = f64::MAX;
+            s.b.state.last_ptt_poll = f64::MAX;
+            s.b.state.rig_asserted = false; // the mode goes out with the key
+            *s.b.daemon.deaf_on.lock().unwrap() = Some("M ");
+            s.b.daemon.deaf_ms.store(900, SeqCst);
             let pressed = Instant::now();
             s.press();
             let (engine, daemon) = (Arc::clone(&s.b.engine), Arc::clone(&s.b.daemon));
             let hand = std::thread::spawn(move || {
-                std::thread::sleep(Duration::from_millis(held_ms));
-                Station::let_go(road, &engine);
-                let answers = Instant::now() + Duration::from_millis(600);
-                *daemon.deaf_until.lock().unwrap() = Some(answers);
+                let until = Instant::now() + Duration::from_secs(5);
+                while daemon.deaf_until.lock().unwrap().is_none() {
+                    if Instant::now() > until {
+                        return Err("premise: no mode goes out with the key".to_string());
+                    }
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                daemon.took_ms.store(400, SeqCst); // the answer to the key's question
+                std::thread::sleep(Duration::from_millis(1_050));
+                if !held {
+                    Station::let_go(road, &engine);
+                }
+                std::thread::sleep(Duration::from_millis(400));
+                daemon.took_ms.store(2, SeqCst);
+                Ok(())
             });
             while !hand.is_finished() {
                 s.step();
             }
-            hand.join().unwrap();
-            s.run(3_000);
-            if let Some(at) = s.keyed_after(pressed) {
-                return Err(format!("{held_ms} ms: keyed {:?} on", at - pressed));
-            }
-            if s.b.engine.lock().unwrap().key_waiting() {
-                return Err(format!("{held_ms} ms: still waiting"));
+            hand.join().unwrap()?;
+            s.run(2_000);
+            if s.keyed_after(pressed).is_some() != held {
+                let served = s.b.daemon.served.lock().unwrap();
+                let sent = served.iter().filter(|c| c.began >= pressed);
+                let sent: Vec<_> = sent.map(|c| c.line.clone()).collect();
+                return Err(format!("held {held}: {sent:?}, told {:?}", s.told()));
             }
         }
         Ok(())

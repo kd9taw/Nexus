@@ -307,6 +307,149 @@ fn a_silence_met_in_the_tick_of_the_key_holds_it_too() {
     }
 }
 
+/// A press on a loop whose own reads stand down, so that `line`, sent in the tick that keys, is what
+/// meets a silence of 0.9 s. The question the key then asks is answered some 0.3 s after that line was
+/// given up; `back` comes in that wait. The lines from the press on.
+fn press_answered_in_the_wait(ask: Ask, line: &'static str, back: Option<Back>) -> Vec<String> {
+    let mut b = Bench::new(8);
+    ask.ready(&b);
+    run(&mut b, 1_500);
+    b.state.last_rig_poll = f64::MAX;
+    b.state.last_freq_poll = f64::MAX;
+    b.state.last_smeter_poll = f64::MAX;
+    b.state.last_ptt_poll = f64::MAX;
+    b.state.rig_asserted = false; // the mode goes out with the key
+    let from = b.daemon.served.lock().unwrap().len();
+    *b.daemon.deaf_on.lock().unwrap() = Some(line);
+    b.daemon.deaf_ms.store(900, SeqCst);
+    let (engine, daemon) = (Arc::clone(&b.engine), Arc::clone(&b.daemon));
+    ask.press(&mut b.engine.lock().unwrap());
+    let hand = std::thread::spawn(move || {
+        let Some(back) = back else { return };
+        let until = Instant::now() + Duration::from_secs(5);
+        while daemon.deaf_until.lock().unwrap().is_none() {
+            assert!(Instant::now() < until, "{ask:?}: premise: {line} is sent");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        std::thread::sleep(Duration::from_millis(850));
+        let mut e = engine.lock().unwrap();
+        match back {
+            Back::LetGo => ask.let_go(&mut e),
+            Back::StopTx => e.halt_tx(),
+            Back::TxOff => e.set_tx_enabled(false),
+        }
+    });
+    run(&mut b, 3_000);
+    hand.join().unwrap();
+    if back.is_some() {
+        let line = b.engine.lock().unwrap().cw_keyer_error();
+        assert_eq!(line, None, "{ask:?}, {back:?}: his own act is no fault");
+    }
+    let served = b.daemon.served.lock().unwrap();
+    served[from..].iter().map(|s| s.line.clone()).collect()
+}
+
+/// ⛔ The radio answers the question a key asks in its own tick, and the operator has let go, or
+/// stopped, while it was waited for: nothing keys. CONTROL: held, it keys.
+#[test]
+fn a_press_taken_back_while_the_key_asks_never_reaches_the_radio() {
+    let sent_with = [
+        (Ask::Ptt, "M USB -1"),
+        (Ask::Tune, "M USB -1"),
+        (Ask::Voice, "M USB -1"),
+        (Ask::Cw, "M CW -1"),
+    ];
+    let backs = [
+        None,
+        Some(Back::LetGo),
+        Some(Back::StopTx),
+        Some(Back::TxOff),
+    ];
+    let wrong: Vec<_> = std::thread::scope(|s| {
+        let mut runs = Vec::new();
+        for (ask, line) in sent_with {
+            for back in backs {
+                if matches!((ask, back), (Ask::Tune, Some(Back::TxOff))) {
+                    continue; // no end of a tune
+                }
+                let run = move || press_answered_in_the_wait(ask, line, back);
+                runs.push((ask, back, s.spawn(run)));
+            }
+        }
+        runs.into_iter()
+            .map(|(ask, back, run)| (ask, back, run.join().unwrap()))
+            .filter(|(_, back, lines)| lines.iter().any(|l| keys(l)) != back.is_none())
+            .collect()
+    });
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// ⛔ The same for a tune-up of the radio's own tuner, a press the loop takes once and asks about.
+#[test]
+fn a_tune_up_stopped_while_the_loop_asks_never_reaches_the_radio() {
+    for stop in [false, true] {
+        let mut b = Bench::new(8);
+        Ask::Ptt.ready(&b);
+        run(&mut b, 1_500);
+        let from = b.daemon.served.lock().unwrap().len();
+        // The last thing asked before the press is taken, in the same poll.
+        *b.daemon.deaf_on.lock().unwrap() = Some("l STRENGTH");
+        b.daemon.deaf_ms.store(900, SeqCst);
+        b.engine.lock().unwrap().atu_tune().expect("it is taken");
+        b.state.last_smeter_poll = f64::MAX;
+        b.state.last_rig_poll = f64::MIN;
+        let (engine, daemon) = (Arc::clone(&b.engine), Arc::clone(&b.daemon));
+        let hand = std::thread::spawn(move || {
+            let until = Instant::now() + Duration::from_secs(5);
+            while daemon.deaf_until.lock().unwrap().is_none() {
+                assert!(Instant::now() < until, "premise: it is asked");
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            daemon.took_ms.store(400, SeqCst); // the answer to the question that follows
+            std::thread::sleep(Duration::from_millis(1_100));
+            if stop {
+                engine.lock().unwrap().halt_tx();
+            }
+        });
+        run(&mut b, 1);
+        hand.join().unwrap();
+        let served = b.daemon.served.lock().unwrap();
+        let tuned = served[from..].iter().any(|s| s.line == "U TUNER 2");
+        assert_eq!(tuned, !stop, "{:?}", served[from..].to_vec());
+    }
+}
+
+/// ⛔ A CAT CW word kept back from a silent radio takes the rest of its message with it, and the CW
+/// screen says why: no part of it goes out by itself once the radio answers. CONTROL: a new send does.
+#[test]
+fn a_cw_message_whose_word_is_kept_back_is_dropped_whole() {
+    let mut b = Bench::new(8);
+    Ask::Cw.ready(&b);
+    run(&mut b, 1_500);
+    b.state.last_rig_poll = f64::MAX;
+    b.state.last_freq_poll = f64::MAX;
+    b.state.last_smeter_poll = f64::MAX;
+    b.state.last_ptt_poll = f64::MAX;
+    b.state.rig_asserted = false; // the mode goes out with the word, and meets the silence
+    let from = b.daemon.served.lock().unwrap().len();
+    *b.daemon.deaf_on.lock().unwrap() = Some("M CW -1");
+    b.daemon.deaf_ms.store(2_600, SeqCst);
+    b.engine.lock().unwrap().send_cw("CQ TEST DE K1ABC");
+    run(&mut b, 1);
+    let line = b.engine.lock().unwrap().cw_keyer_error();
+    assert!(line.is_some_and(|l| l.contains("did not answer")), "said");
+    let words = |b: &Bench| -> Vec<String> {
+        let served = b.daemon.served.lock().unwrap();
+        let words = served[from..].iter().filter(|s| keys(&s.line));
+        words.map(|s| s.line.clone()).collect()
+    };
+    run(&mut b, 6_000);
+    assert_eq!(words(&b), Vec::<String>::new(), "after the radio answers");
+    b.engine.lock().unwrap().send_cw("TEST");
+    run(&mut b, 1_500);
+    assert_eq!(words(&b).len(), 1, "a new send");
+}
+
 /// ⛔ The key itself asks once more: nothing goes to a radio that has just stopped answering, a CW
 /// word included. A slot over's key is the loop's to hold, never this one's.
 #[test]

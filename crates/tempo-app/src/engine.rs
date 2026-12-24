@@ -4594,6 +4594,29 @@ impl StopTx {
     }
 }
 
+/// What a key of the radio loop's, other than a slot over's, is for ([`Engine::still_asked`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KeyAsked {
+    Ptt,
+    Tune,
+    Cw,
+    Rtty,
+    /// Continuous TX: what is typed goes out as it is typed.
+    RttyLatch,
+    Psk,
+    PskLatch,
+    Jtty,
+    /// An APRS beacon.
+    Beacon,
+    Sstv,
+    /// A message of the voice keyer's.
+    Voice,
+    RemoteMic,
+    PcMic,
+    /// A TCI program's over.
+    Program,
+}
+
 /// The station's own engine's [`StopTx`], set once the app has built it
 /// ([`register_station_stop_tx`]). A lock of its own, never the engine's, held only to clone.
 static STATION_STOP_TX: std::sync::Mutex<Option<StopTx>> = std::sync::Mutex::new(None);
@@ -15959,6 +15982,30 @@ impl Engine {
         if pitch_hz > 0.0 {
             self.settings.cw_pitch_hz = pitch_hz.clamp(300.0, 1200.0);
         }
+    }
+
+    /// Whether what the radio loop took to key as `key` is still asked for: neither let go of nor
+    /// stopped since. For a loop that had to wait for the radio between taking it and the key.
+    pub fn still_asked(&self, key: KeyAsked) -> bool {
+        let held = |over: &crate::mic::MicLatch| over.keyed() && !over.releasing();
+        let asked = match key {
+            // A tune is asked for with TX off as well.
+            KeyAsked::Tune => return self.tuning,
+            KeyAsked::Ptt => self.manual_ptt(),
+            KeyAsked::Cw => !self.cw_abort,
+            KeyAsked::Rtty => !self.rtty_abort,
+            KeyAsked::RttyLatch => !self.rtty_abort && self.rtty_latched,
+            KeyAsked::Psk => !self.psk_abort,
+            KeyAsked::PskLatch => !self.psk_abort && self.psk_latched,
+            KeyAsked::Jtty => !self.jtty_tx.abort,
+            KeyAsked::Sstv => !self.sstv_abort,
+            KeyAsked::Voice => !self.voice_abort,
+            KeyAsked::Beacon => true, // a stop turns TX off
+            KeyAsked::RemoteMic => held(&self.mic),
+            KeyAsked::PcMic => held(&self.pc_mic.over),
+            KeyAsked::Program => held(&self.tci.over),
+        };
+        asked && self.tx_enabled
     }
 
     /// Whether a CW abort ([`Self::stop_cw`]) waits for the radio loop to take it: a word the loop

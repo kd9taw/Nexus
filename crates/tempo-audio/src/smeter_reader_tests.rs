@@ -33,7 +33,7 @@ pub(crate) struct Daemon {
     pub no_radio: AtomicBool,
     /// The next read of the S-meter finds a radio that has stopped answering, for this long (ms)…
     pub deaf_ms: AtomicU64,
-    /// …or the next of this command.
+    /// …or the next command that begins so.
     pub deaf_on: Mutex<Option<&'static str>>,
     /// Commands rigctld has and has not answered, and the most there have been at once.
     pub out: AtomicU64,
@@ -93,7 +93,7 @@ impl Daemon {
             client,
             line: line.to_string(),
         });
-        if line == self.deaf_on.lock().unwrap().unwrap_or("l STRENGTH") {
+        if line.starts_with(self.deaf_on.lock().unwrap().unwrap_or("l STRENGTH")) {
             let deaf = self.deaf_ms.swap(0, SeqCst);
             if deaf > 0 {
                 *self.deaf_until.lock().unwrap() =

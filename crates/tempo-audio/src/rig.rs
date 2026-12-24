@@ -1133,7 +1133,7 @@ pub fn deadline_passed(e: &std::io::Error) -> bool {
 /// What a key's error carries when nothing was sent, because the radio had not answered the command
 /// before it ([`Rig::silent_for_a_key`]).
 #[derive(Debug)]
-struct RadioSilent;
+pub(crate) struct RadioSilent;
 
 impl std::fmt::Display for RadioSilent {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -1688,14 +1688,23 @@ impl Rig {
         self.test_silent = false;
     }
 
+    /// Whether the last command had no answer, or one is still owed: what [`Self::still_silent`]
+    /// asks about.
+    #[cfg_attr(not(feature = "device"), allow(dead_code))] // the radio loop (service.rs, device)
+    pub(crate) fn last_unanswered(&self) -> bool {
+        self.silent || self.owed_replies > 0
+    }
+
     /// The same question on the point of keying, for a command unanswered since the loop looked
     /// ([`Self::silent_for_a_key`]): here the dial's answer is waited for, as any read's is, since
     /// a radio that never answers one command (a split read it lacks) may answer all the others.
+    /// ⛔ The press is looked at again after it: it may have been let go of in that wait.
+    #[cfg_attr(not(feature = "device"), allow(dead_code))] // the radio loop (service.rs, device)
     pub(crate) fn still_silent(&mut self) -> bool {
-        if self.silent || self.owed_replies > 0 {
+        if self.last_unanswered() {
             let _ = self.command("f\n");
         }
-        self.silent || self.owed_replies > 0
+        self.last_unanswered()
     }
 
     /// What `reply` says of the radio: silent, by Hamlib's word, or heard.
@@ -2596,15 +2605,14 @@ impl Rig {
                 ),
             );
         }
-        // ⛔ Nor a key-down behind a command the radio has just left unanswered: the loop looks
-        // before it keys ([`Self::silent_for_a_key`]), and this is for what it asked since. Not a
-        // slot over's (`link_window`), whose start is WSJT-X's.
+        // ⛔ Nor a key-down behind a command the radio has just left unanswered. Nothing is asked and
+        // waited for here, where whoever let go meanwhile would be keyed: the loop asks first, and
+        // then looks at the press again. Not a slot over's (`link_window`), whose start is WSJT-X's.
         if on
             && link_window
             && !self.keyed
             && matches!(self.ptt_mode, PttMode::Cat | PttMode::CatData)
             && self.silent
-            && self.still_silent()
         {
             return Err(std::io::Error::other(RadioSilent));
         }
@@ -3753,7 +3761,8 @@ impl Rig {
         if let Some(why) = cw_text_refusal(text) {
             return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, why));
         }
-        if self.still_silent() {
+        // As in [`Self::key`]: refused, with nothing asked.
+        if self.silent {
             return Err(std::io::Error::other(RadioSilent));
         }
         self.cat(&morse_line(text))
