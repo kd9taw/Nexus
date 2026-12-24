@@ -10,6 +10,8 @@
 use super::*;
 use tempo_app::engine::TxFreqVerdict;
 
+mod radio_changed_at_the_key;
+
 /// How the radio answers `S 0`.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 enum SplitOff {
@@ -22,6 +24,8 @@ enum SplitOff {
     /// No answer at all, and not taken.
     Silent,
 }
+
+type Told = Arc<dyn Fn(&str) + Send + Sync>;
 
 #[derive(Default)]
 struct Radio {
@@ -51,8 +55,12 @@ struct Radio {
     off_under_mic: usize,
     /// Every split, TX dial, dial and PTT line.
     wire: Vec<String>,
+    /// Every line that keys the radio: its PTT, its own keyer, its voice memories, its tuner.
+    keyed_by: Vec<String>,
     /// It refuses every split TX frequency (`I`), split itself taken.
     refuses_split_freq: bool,
+    /// Told every line that comes, before its answer goes out.
+    at_each_line: Option<Told>,
     /// Done once, when a line starting so has come and its answer has not gone out yet.
     before_answer: Option<BeforeAnswer>,
 }
@@ -70,6 +78,13 @@ impl Radio {
         }
         if ["S ", "I ", "F ", "T "].iter().any(|v| line.starts_with(v)) {
             self.wire.push(line.to_string());
+        }
+        if line != "T 0"
+            && ["T ", "b ", "\\send_", "U TUNER 2"]
+                .iter()
+                .any(|v| line.starts_with(v))
+        {
+            self.keyed_by.push(line.to_string());
         }
         let ptt = u8::from(self.mic || self.keyed);
         match line {
@@ -120,12 +135,16 @@ fn serve(radio: Radio) -> (String, u16, Arc<Mutex<Radio>>) {
             let mut out = stream.try_clone().unwrap();
             for line in BufReader::new(stream).lines() {
                 let Ok(line) = line else { break };
-                let (reply, before_answer) = {
+                let (reply, before_answer, each) = {
                     let mut radio = served.lock().unwrap();
                     let reply = radio.answer(line.trim());
                     let due = |(start, _): &mut BeforeAnswer| line.starts_with(*start);
-                    (reply, radio.before_answer.take_if(due))
+                    let once = radio.before_answer.take_if(due);
+                    (reply, once, radio.at_each_line.clone())
                 };
+                if let Some(told) = each {
+                    told(line.trim());
+                }
                 if let Some((_, act)) = before_answer {
                     act();
                 }

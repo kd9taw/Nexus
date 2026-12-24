@@ -4892,6 +4892,7 @@ fn handoff_if_switched<B: AudioBackend>(
         // The active radio changed — force the RX audio to rebuild to the new radio's device even if
         // step()'s rig_differs path handles the CAT (audio_differs alone can miss an empty-vs-empty).
         state.force_audio_rebuild = true;
+        state.changed_over = true;
         // …and its PTT has not been asked, as in the adopt branch (`reset_for_handoff`).
         state.ptt_unasked = true;
         *last_active = active;
@@ -5146,6 +5147,22 @@ fn is_receive_of(
         .is_some_and(|r| std::ptr::eq(Arc::as_ptr(r), receive.as_ptr()))
 }
 
+/// Give `daemon`, whichever client of Nexus's own it is, the stops it looks at where it writes a key.
+fn hand_stops_to(daemon: Option<&CatDaemon>, stop: &tempo_app::engine::StopTx) {
+    if let Some(d) = daemon.and_then(CatDaemon::flex) {
+        d.set_stop_tx(stop.clone());
+    }
+    if let Some(d) = daemon.and_then(CatDaemon::omni) {
+        d.set_stop_tx(stop.clone());
+    }
+    if let Some(d) = daemon.and_then(CatDaemon::native) {
+        d.set_stop_tx(stop.clone());
+    }
+    if let Some(d) = daemon.and_then(CatDaemon::tci) {
+        d.set_stop_tx(stop.clone());
+    }
+}
+
 /// What came of a key for one of the loop's own overs ([`RadioLoop::key_over`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum KeyUp {
@@ -5182,6 +5199,13 @@ impl KeyUp {
     fn warns(&self) -> bool {
         !matches!(self, KeyUp::Keyed)
             && !matches!(self, KeyUp::Refused(why) if why == crate::rig::STOPPED)
+            && !self.radio_left()
+    }
+
+    /// Refused because another radio is in use now. What was taken for it went with the change of
+    /// radio, so whatever stands in the engine was asked for the new one: nothing there is dropped.
+    fn radio_left(&self) -> bool {
+        matches!(self, KeyUp::Refused(why) if why == crate::rig::RADIO_LEFT)
     }
 }
 
@@ -5935,6 +5959,18 @@ struct RadioLoop {
     /// rebuild would, and then touches nothing else: no teardown, no reopen, no retune, no key,
     /// no `applied` stamp. The next tick's handoff takes the switch, keyed hold and all.
     switch_unhanded: bool,
+    /// ⛔ The engine's stops, as the handle of the radio in hand ([`StopTx::for_radio`]): what every
+    /// key's last look asks ([`Self::hand_out_stops`]). It moves on only at the top of a tick, and
+    /// only once the radio in use is the one in hand; `None` before the first.
+    ///
+    /// [`StopTx::for_radio`]: tempo_app::engine::StopTx::for_radio
+    radio_stops: Option<tempo_app::engine::StopTx>,
+    /// The loop has taken up another radio and has not reached its keys since: the connection and the
+    /// sound card may still be opened for it ([`Self::unkey_before_letting_go`]).
+    changed_over: bool,
+    /// A tune was refused because another radio is in use now, after its DATA mode and power were
+    /// set: the next tick puts them back before a tune still wanted keys.
+    tune_radio_left: bool,
     /// [`Engine::radio_switches`] as this tick read what it sends: what tells an answer about the
     /// split that comes after a change of radio ([`Self::engine_for_split`]).
     radio_switches: u64,
@@ -7518,6 +7554,9 @@ impl RadioLoop {
             handoff_deferred: false,
             handed_over: None,
             switch_unhanded: false,
+            radio_stops: None,
+            changed_over: false,
+            tune_radio_left: false,
             radio_switches: 0,
             handed_over_switches: 0,
             smeter_supported: None,
@@ -9537,8 +9576,11 @@ impl RadioLoop {
             }
             gate.pause(key_due)
         });
-        engine_lock(engine)
-            .observe_key_waits((self.cat_key_waits && self.ptt_over_cat) || self.rtty_key_waits);
+        engine_lock(engine).observe_key_waits(
+            (self.cat_key_waits && self.ptt_over_cat)
+                || self.rtty_key_waits
+                || self.changing_radio(),
+        );
         if !self.cat_key_waits {
             self.key_waiting_since = None;
             if std::mem::take(&mut self.key_wait_said) {
@@ -9585,6 +9627,7 @@ impl RadioLoop {
     fn settle_rtty_report(&mut self, engine: &Arc<Mutex<Engine>>, rig: &mut Rig) {
         use tempo_app::settings::OperatingMode;
         self.rtty_key_waits = false;
+        self.changed_over = false;
         let waited = self.rtty_wait.take();
         self.hand_out_stops(engine, rig);
         if self.holds_tx() || self.tuning_keyed || self.manual_ptt_applied {
@@ -9658,21 +9701,19 @@ impl RadioLoop {
     /// the keying sites, on the link as it then is. Noted here for any key of this pass, and again
     /// where each is taken from the engine (`Engine::note_stops`), so a press made after a stop
     /// goes out.
+    ///
+    /// ⛔ And it is the handle of the radio in hand ([`Self::radio_stops`]): from the moment another
+    /// radio is in use, no key goes out on this link, whatever road it takes.
     fn hand_out_stops(&self, engine: &Arc<Mutex<Engine>>, rig: &mut Rig) {
-        let stop = engine_lock(engine).stop_tx_handle();
-        stop.note();
-        if let Some(d) = self.rigctld_proc.as_ref().and_then(CatDaemon::flex) {
-            d.set_stop_tx(stop.clone());
-        }
-        if let Some(d) = self.rigctld_proc.as_ref().and_then(CatDaemon::omni) {
-            d.set_stop_tx(stop.clone());
-        }
-        if let Some(d) = self.rigctld_proc.as_ref().and_then(CatDaemon::native) {
-            d.set_stop_tx(stop.clone());
-        }
-        if let Some(d) = self.rigctld_proc.as_ref().and_then(CatDaemon::tci) {
-            d.set_stop_tx(stop.clone());
-        }
+        let stop = {
+            let eng = engine_lock(engine);
+            eng.note_stops();
+            match &self.radio_stops {
+                Some(stop) => stop.clone(),
+                None => eng.stop_tx_handle(),
+            }
+        };
+        hand_stops_to(self.rigctld_proc.as_ref(), &stop);
         rig.set_stop_tx(stop);
     }
 
@@ -10663,6 +10704,9 @@ impl RadioLoop {
             Some(Err(why)) => why,
             None => crate::flex::tune_refusal_words(None),
         };
+        if self.radio_left() {
+            return Some(crate::rig::RADIO_LEFT.to_string());
+        }
         tempo_core::applog::info("tx", &format!("{why} (dropped)"));
         // The operator's own act, not a refusal: nothing for the PTT line, as with the split writes.
         if why == crate::tci::TUNE_LET_GO {
@@ -10710,7 +10754,7 @@ impl RadioLoop {
         self.key_refused_for_split = false;
         self.split_ready_for_a_non_slot_key(engine, rig, what)
             .map_err(|why| {
-                self.key_refused_for_split = true;
+                self.key_refused_for_split = why != crate::rig::RADIO_LEFT;
                 KeyUp::Refused(why)
             })
     }
@@ -10778,7 +10822,14 @@ impl RadioLoop {
         self.mark_tci_nexus_key(false);
         match key {
             Ok(()) => KeyUp::Keyed,
-            Err(e) if rig.stop_overtook(&e) => KeyUp::Refused(crate::rig::STOPPED.to_string()),
+            Err(e) if rig.stop_overtook(&e) => KeyUp::Refused(
+                if rig.radio_left() {
+                    crate::rig::RADIO_LEFT
+                } else {
+                    crate::rig::STOPPED
+                }
+                .to_string(),
+            ),
             Err(_) if held => KeyUp::Held,
             // ⛔ A daemon of Nexus's own with no answer to the key drops the over, as it did when
             // those daemons answered the silence as a refusal. Only Hamlib's own no answer, and
@@ -11373,9 +11424,25 @@ impl RadioLoop {
         !self.handoff_deferred
             && !self.cat_hold_active
             && !self.switch_unhanded
+            && !self.radio_left()
             && !self.retune_held
             && !self.split_waits_for_a_key_up()
             && self.split_written_unread.is_none()
+    }
+
+    /// Has another radio been put in use since this tick began? Asked with the engine locked it is
+    /// exact: the change is made under that lock.
+    fn radio_left(&self) -> bool {
+        self.radio_stops
+            .as_ref()
+            .is_some_and(tempo_app::engine::StopTx::radio_left)
+    }
+
+    /// The radio in hand is not the one in use, and the change to that one is on its way: what is
+    /// asked of the engine now is for that one, and waits for it. Not under the Test CAT hold.
+    fn changing_radio(&self) -> bool {
+        (self.handoff_deferred || self.switch_unhanded || self.radio_left())
+            && !self.cat_hold_active
     }
 
     /// A split change kept during a transmission that has just ended: it goes to the radio on the next
@@ -11470,6 +11537,24 @@ impl RadioLoop {
         rig: &mut Rig,
         what: &str,
     ) -> Result<(), String> {
+        let ready = self.split_ready_on_the_radio_in_hand(engine, rig, what);
+        // ⛔ Another radio in use by now: nothing keys here, and what the split did is no word on
+        // the press standing for the new one.
+        if self.radio_left() {
+            return Err(crate::rig::RADIO_LEFT.to_string());
+        }
+        ready
+    }
+
+    fn split_ready_on_the_radio_in_hand(
+        &mut self,
+        engine: &Arc<Mutex<Engine>>,
+        rig: &mut Rig,
+        what: &str,
+    ) -> Result<(), String> {
+        if self.radio_left() {
+            return Ok(()); // nothing is written to a radio no longer in use
+        }
         self.hold_rtty(engine)?;
         // ⛔ FIRST, A SPLIT FAKE IT LAST SAW ON KEYS NOTHING, WHATEVER THE LINK
         // ([`FakeItSplit::refuses_while_on`]): before a carrier already up, the connection or
@@ -12307,6 +12392,11 @@ impl RadioLoop {
     ) {
         self.clear_loop_tx_for_context(backend, rig, note);
         let mut eng = engine_lock(engine);
+        // The change of radio has halted everything asked for the one before: a press standing now
+        // is for the radio changed to, nothing of it has gone out, and it keys there.
+        if (self.switch_unhanded || self.changed_over) && eng.key_waiting() {
+            return;
+        }
         // CONTEXT halt — the loop reacting to a radio switch or a CAT-config save, never an
         // operator Stop TX. A plain `halt_tx` here silently undid the engine-side re-arm a
         // switch had just made, and the operator's next PTT press went nowhere.
@@ -12787,6 +12877,10 @@ impl RadioLoop {
         // now, so the pool never holds one — another radio may key on that same port.
         old_rig.release_ptt_port();
         let old_proc = self.rigctld_proc.take();
+        // Watched from here on: its keys are another program's, and no change of radio is theirs.
+        if let Some(stop) = &self.radio_stops {
+            hand_stops_to(old_proc.as_ref(), &stop.for_any_radio());
+        }
         // The background radio must stop its scope stream so it does not crowd
         // out the slow monitor reads. This updates the native daemon's demand.
         if let Some(daemon) = old_proc.as_ref().and_then(CatDaemon::native) {
@@ -12979,6 +13073,7 @@ impl RadioLoop {
         // (e.g. both "system default") — force it, since `audio_differs` alone would skip an
         // empty-vs-empty compare and leave the OLD radio's sound-card stream running.
         self.force_audio_rebuild = true;
+        self.changed_over = true;
     }
 
     /// A capture stream has just opened: it has delivered nothing yet, so arm the wait for its
@@ -13489,6 +13584,9 @@ impl RadioLoop {
                 self.radio_switches = eng.radio_switches();
                 self.switch_unhanded = !self.handoff_deferred
                     && self.handed_over.is_some_and(|h| h != remote_want_radio);
+                if !self.handoff_deferred && !self.switch_unhanded {
+                    self.radio_stops = Some(eng.stop_tx_handle().for_radio(self.radio_switches));
+                }
                 let can_retune = can_retune && !self.switch_unhanded;
                 // FM repeater config (shift, band-offset magnitude, CTCSS) — applied below
                 // only when the mode policy resolves to FM. Computed first (owned) so the
@@ -16956,6 +17054,7 @@ impl RadioLoop {
                         // rather than a new behaviour on Icom and Kenwood. The FT-710 is the
                         // exception: its 2 is unused and its start is 3, so the value comes
                         // from the model (`rigmodels::hamlib_atu_start_tune_value`).
+                        self.hand_out_stops(engine, rig);
                         let fire_atu = {
                             let mut eng = engine_lock(engine);
                             eng.note_stops();
@@ -17026,6 +17125,12 @@ impl RadioLoop {
                                 //
                                 // Overtaken by Stop TX or TX Off, it never went out: no refusal
                                 // to report.
+                                FuncSet::Refused(_) if rig.radio_left() => {
+                                    engine_lock(engine).note_atu_failed(
+                                        tempo_app::dto::AtuFailCause::Dropped,
+                                        Some("the radio was changed".to_string()),
+                                    );
+                                }
                                 FuncSet::Refused(_) if rig.overtaken() => {
                                     crate::civ::diag::note("ATU: Stop TX was pressed first");
                                 }
@@ -17812,7 +17917,12 @@ impl RadioLoop {
             //
             // ⚠️ A `let` of its own, never the `if let`'s scrutinee: that would hold the engine lock
             // through the whole block, which takes it again.
-            let voice_mem = engine_lock(engine).take_voice_mem();
+            self.hand_out_stops(engine, rig);
+            let voice_mem = {
+                let mut eng = engine_lock(engine);
+                eng.note_stops();
+                eng.take_voice_mem()
+            };
             if let Some(cmd) = voice_mem {
                 if matches!(cmd, tempo_app::engine::VoiceMemCmd::Play(_)) {
                     self.settle_smeter_reader(engine, rig, now, true);
@@ -17838,6 +17948,10 @@ impl RadioLoop {
                                 "voice memory NOT played: a radio switch or a Test CAT hold owns the \
                              rig this tick, and a PLAY is never held to key the next radio"
                             },
+                        );
+                        tempo_core::applog::info(
+                            "tx",
+                            "voice memory not played: the radio connection was changing (dropped)",
                         );
                         Ok(())
                     }
@@ -18403,7 +18517,12 @@ impl RadioLoop {
                 }
                 let abort = eng.take_cw_abort();
                 eng.note_stops();
-                let word = if ready { eng.poll_cw_word() } else { None };
+                // A word asked for the radio just changed to waits for it.
+                let word = if ready && !self.radio_left() {
+                    eng.poll_cw_word()
+                } else {
+                    None
+                };
                 // CW SPEED MATCH: a matched speed changes only BETWEEN messages. A word taken now
                 // keys at its message's speed; while a MATCHED word still keys, its speed holds (a
                 // keyer told a new speed now would change it mid-word); otherwise the next queued
@@ -18636,8 +18755,10 @@ impl RadioLoop {
             let word = match word {
                 Some(text) if starts => {
                     match self.split_ready_for_a_non_slot_key(engine, rig, "CW") {
-                        Err(_) => {
-                            engine_lock(engine).cw_key_refused();
+                        Err(why) => {
+                            if why != crate::rig::RADIO_LEFT {
+                                engine_lock(engine).cw_key_refused();
+                            }
                             None
                         }
                         // ⛔ Stopped during the split writes: the word keys nothing, and the
@@ -18679,7 +18800,10 @@ impl RadioLoop {
                             self.last_winkeyer_wpm = wpm;
                         }
                         let ends = Instant::now() + ms_ahead(cw_word_window_ms(&text, wpm));
-                        if wk.send(&text).is_ok() {
+                        // The last look: this keyer goes past the rig, and opening it can take a while.
+                        if rig.overtaken() {
+                            self.cw_busy_until = 0.0;
+                        } else if wk.send(&text).is_ok() {
                             self.winkeyer_ends = Some(ends);
                             self.cw_keying_until = self.cw_busy_until;
                         } else {
@@ -18702,8 +18826,13 @@ impl RadioLoop {
                     if let Some((port, line)) = &serial_key {
                         let open_err = self.ensure_serial_keyer(port, line);
                         if let Some((_, _, sk)) = self.serial_keyer.as_ref() {
-                            sk.send(&text, wpm);
-                            self.cw_keying_until = self.cw_busy_until;
+                            // The last look, as the WinKeyer's.
+                            if rig.overtaken() {
+                                self.cw_busy_until = 0.0;
+                            } else {
+                                sk.send(&text, wpm);
+                                self.cw_keying_until = self.cw_busy_until;
+                            }
                         }
                         {
                             let mut eng = engine_lock(engine);
@@ -18754,7 +18883,7 @@ impl RadioLoop {
                                     // …and the rest of the send with it, so it cannot resume
                                     // mid-message on a later word the radio does key. A stop drops
                                     // it itself: what is queued by now was sent after it.
-                                    if why != crate::rig::STOPPED {
+                                    if why != crate::rig::STOPPED && !key.radio_left() {
                                         eng.cw_key_refused();
                                     }
                                 }
@@ -18862,7 +18991,14 @@ impl RadioLoop {
                         // ⛔ Overtaken by Stop TX or TX Off, which drop the rest of the message
                         // themselves: nothing went out, so nothing is waited for, and nothing is said.
                         if cw_err.as_ref().is_some_and(|e| rig.stop_overtook(e)) {
-                            tempo_core::applog::info("tx", "CW not keyed: Stop TX was pressed");
+                            tempo_core::applog::info(
+                                "tx",
+                                if rig.radio_left() {
+                                    "CW not keyed: another radio is in use now"
+                                } else {
+                                    "CW not keyed: Stop TX was pressed"
+                                },
+                            );
                             self.cw_busy_until = 0.0;
                         } else {
                             let mut eng = engine_lock(engine);
@@ -18951,6 +19087,8 @@ impl RadioLoop {
                 // option — it is already keyed — so this drops the latch outright.
                 // A radio that only owes an answer is still the operator's: the engine
                 // holds a latch not yet keyed (`Engine::observe_key_waits`).
+                // A change of radio has ended what was going (its halt armed this abort).
+                let ended = self.changing_radio() && eng.take_rtty_abort();
                 let stream_tick = if self.owns_the_radio() {
                     // Look-ahead budget: how many characters short of
                     // RTTY_STREAM_AHEAD_CHARS the queued audio is. Zero when the ring is
@@ -18965,6 +19103,10 @@ impl RadioLoop {
                         ((deficit / char_ms).ceil() as usize).min(keyboard::RTTY.stream_max_chunk)
                     };
                     eng.poll_rtty_stream(want)
+                } else if ended || (self.changing_radio() && now >= self.rtty_busy_until) {
+                    // Nothing of it is on the air here, so one standing now is for the radio just
+                    // changed to, and waits for it.
+                    RttyStreamTick::Idle
                 } else {
                     eng.drop_rtty_latch();
                     RttyStreamTick::Idle
@@ -18977,13 +19119,13 @@ impl RadioLoop {
                     // AFTER poll_rtty_stream, so an abort IT armed (a gate went down, a
                     // ceiling tripped) is consumed on this same tick rather than one
                     // tick later with the transmitter still up.
-                    eng.take_rtty_abort(),
+                    ended || eng.take_rtty_abort(),
                     // The message queue is HELD while the latch streams: two RTTY
                     // transmitters on one rig is not a thing, and `rtty_send_text`
                     // routes macros into the stream instead while latched. HELD, not
                     // dropped — anything queued before the latch went up keys normally
                     // once it comes down.
-                    if ready && !latch_owns {
+                    if ready && !latch_owns && !self.radio_left() {
                         eng.poll_rtty_one()
                     } else {
                         None
@@ -19270,8 +19412,11 @@ impl RadioLoop {
                                     // Nothing can key on this backend (or the rig refused the
                                     // key), so the latch is a lie — drop it rather than leave
                                     // the operator looking at a lit TX button that transmits
-                                    // nothing.
-                                    eng.drop_rtty_latch();
+                                    // nothing. (One standing after a change of radio is the new
+                                    // radio's.)
+                                    if !key.radio_left() {
+                                        eng.drop_rtty_latch();
+                                    }
                                     self.rtty_stream = None;
                                 }
                                 eng.set_rtty_keyer_error(if open_err {
@@ -19315,8 +19460,9 @@ impl RadioLoop {
                                     let until = self.rtty_busy_until + crate::slot::TX_TAIL_MS;
                                     self.extend_hold(until);
                                 } else {
-                                    let mut eng = engine_lock(engine);
-                                    eng.drop_rtty_latch();
+                                    if !key.radio_left() {
+                                        engine_lock(engine).drop_rtty_latch();
+                                    }
                                     self.rtty_stream = None;
                                 }
                                 if let KeyUp::Refused(why) = &key {
@@ -19533,6 +19679,7 @@ impl RadioLoop {
                 // `may_key` is the one gate the engine cannot see; for a latched
                 // TRANSMITTER holding is not an option, so it drops the latch. (A radio
                 // that only owes an answer: as RTTY's.)
+                let ended = self.changing_radio() && eng.take_psk_abort();
                 let stream_tick = if self.owns_the_radio() {
                     let char_ms = keyboard::PSK31.char_ms(psk_baud);
                     let ahead_ms = (self.psk_busy_until - now).max(0.0);
@@ -19543,6 +19690,8 @@ impl RadioLoop {
                         ((deficit / char_ms).ceil() as usize).min(keyboard::PSK31.stream_max_chunk)
                     };
                     eng.poll_psk_stream(want)
+                } else if ended || (self.changing_radio() && now >= self.psk_busy_until) {
+                    PskStreamTick::Idle // as RTTY's
                 } else {
                     eng.drop_psk_latch();
                     PskStreamTick::Idle
@@ -19552,10 +19701,10 @@ impl RadioLoop {
                 (
                     // AFTER poll_psk_stream, so an abort IT armed is consumed on
                     // this same tick rather than one tick later still keyed.
-                    eng.take_psk_abort(),
+                    ended || eng.take_psk_abort(),
                     // The message queue is HELD while the latch streams (sends
                     // route into the stream instead while latched).
-                    if ready && !latch_owns {
+                    if ready && !latch_owns && !self.radio_left() {
                         eng.poll_psk_one()
                     } else {
                         None
@@ -19763,15 +19912,18 @@ impl RadioLoop {
                 let mut eng = engine_lock(engine);
                 eng.set_jtty_sending(now < self.jtty_busy_until);
                 eng.note_stops();
+                let ended = self.changing_radio() && eng.take_jtty_abort();
                 let tick = if self.owns_the_radio() {
                     // Held by the engine while the radio owes an answer, as a latch is.
                     eng.poll_jtty(want, ahead_ms)
+                } else if ended || (self.changing_radio() && now >= self.jtty_busy_until) {
+                    JttyTick::Idle // as RTTY's
                 } else {
                     eng.jtty_cannot_key();
                     JttyTick::Idle
                 };
                 // AFTER the poll, so a cut it armed is taken on this same tick.
-                (eng.take_jtty_abort(), tick)
+                (ended || eng.take_jtty_abort(), tick)
             };
             if abort {
                 // Only while JTTY audio is actually going (`jtty_busy_until` is the evidence), so
@@ -19806,7 +19958,7 @@ impl RadioLoop {
                     let until = self.jtty_busy_until + crate::slot::TX_TAIL_MS;
                     self.extend_hold(until);
                     engine_lock(engine).set_jtty_sending(true);
-                } else {
+                } else if !key.radio_left() {
                     engine_lock(engine).jtty_key_refused();
                 }
                 if let KeyUp::Refused(why) = &key {
@@ -19826,6 +19978,9 @@ impl RadioLoop {
         if self.tx_until_ms.is_none() && !self.manual_ptt_applied && self.may_key() {
             let beacon = Some(engine_lock(engine)).and_then(|mut e| {
                 e.note_stops();
+                if self.radio_left() {
+                    return None; // the frame waits for the radio just changed to
+                }
                 e.poll_aprs_tx()
             });
             if let Some(buf) = beacon.filter(|b| !b.is_empty()) {
@@ -19849,7 +20004,7 @@ impl RadioLoop {
                     self.tx_until_ms = Some(now + lead + dur_ms + crate::slot::TX_TAIL_MS);
                     self.aprs_on_air = true; // a report for the receive taps, nothing more
                 }
-                if let KeyUp::Refused(why) = &key {
+                if let (KeyUp::Refused(why), false) = (&key, key.radio_left()) {
                     engine_lock(engine).aprs_key_refused(why);
                 }
             }
@@ -20237,7 +20392,11 @@ impl RadioLoop {
                 let job = {
                     let mut eng = engine_lock(engine);
                     eng.note_stops();
-                    eng.poll_sstv_tx()
+                    if self.radio_left() {
+                        None // the picture waits for the radio just changed to
+                    } else {
+                        eng.poll_sstv_tx()
+                    }
                 };
                 if let Some(job) = job {
                     self.ensure_commanded(rig); // read-only launch: assert before key
@@ -20811,7 +20970,8 @@ impl RadioLoop {
             let (held, press, power, split_first) = {
                 let mut eng = engine_lock(engine);
                 eng.note_stops();
-                let ptt = eng.manual_ptt();
+                // ⛔ One held once another radio is in use is for that one: here it reads as let go of.
+                let ptt = eng.manual_ptt() && !self.radio_left();
                 // A split asked for since this tick began goes out first: the press waits a tick.
                 let split_first = self.applied.is_omnirig() && eng.split_request_pending();
                 (
@@ -20924,9 +21084,12 @@ impl RadioLoop {
                 } else {
                     self.report_ptt(engine, false);
                 }
-                self.manual_ptt_applied = ptt;
-                self.manual_ptt_refused = refused;
-                if stopped {
+                // Another radio in use before the key went out: the press still held is for that
+                // one, so it is not answered here and keys there.
+                let left = ptt && keyed.is_err() && rig.radio_left();
+                self.manual_ptt_applied = ptt && !left;
+                self.manual_ptt_refused = refused && !left;
+                if stopped && !left {
                     self.ptt_overtaken = Some(press);
                 }
             }
@@ -22181,6 +22344,11 @@ impl RadioLoop {
         if is_tuning && !self.tuning_keyed && !self.may_key() {
             is_tuning = false;
         }
+        // ⛔ …nor one keyed here run on for a Tune pressed for the radio just changed to, nor one
+        // whose key was refused for that: the release below, and the Tune still held keys afresh.
+        if (std::mem::take(&mut self.tune_radio_left) || self.radio_left()) && self.tuning_keyed {
+            is_tuning = false;
+        }
         if is_tuning {
             let keying = !self.tuning_keyed;
             // THE RADIO'S OWN TUNE CARRIER (Nexus's Flex client, Beta, switched on only once a
@@ -22258,6 +22426,10 @@ impl RadioLoop {
             // Drop the ENGINE lock before the CAT+audio work: a slow/wedged daemon must
             // freeze this tick, not every UI command sharing the mutex (the hang convoy).
             drop(eng);
+            // Another radio in use already: nothing here is for this one.
+            if keying && self.radio_left() {
+                return Ok(());
+            }
             // ⭐ ISSUE #234: HAND BACK THE LEVEL THE **RADIO** IS ON, not the last one Nexus
             // sent. The restore below is structural — forget what we commanded and let the
             // RF-power block re-command `Engine::rf_power` — and `rf_power` is the COMMANDED
@@ -22449,7 +22621,13 @@ impl RadioLoop {
                     // carrier was never started). The tune ends here, through the same call its
                     // auto-release makes, and the next tick's release below unkeys and puts the
                     // DATA mode and the power back, as it does for every tune.
-                    engine_lock(engine).set_tune(false);
+                    // One refused because another radio is in use now is that radio's to key: only
+                    // what was set here is put back.
+                    if refused.as_deref() == Some(crate::rig::RADIO_LEFT) {
+                        self.tune_radio_left = true;
+                    } else {
+                        engine_lock(engine).set_tune(false);
+                    }
                     return Ok(());
                 }
             }
@@ -22468,6 +22646,10 @@ impl RadioLoop {
                     Some("The CW keyer closed while Tune was keyed, so the tune ended.".to_string())
                 } else if self.tune_key_down_at.is_some_and(|at| now >= at) {
                     let limit = Duration::from_millis(max_ms as u64 + 1_000);
+                    if self.radio_left() {
+                        self.rx.clear();
+                        return Ok(()); // the next tick's release
+                    }
                     let sent = self.key_down_tune_keyer(kind, limit);
                     if sent.is_ok() {
                         self.tune_key_down_at = None;
@@ -37612,7 +37794,7 @@ mod tests {
         let refuse = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let (yaesu_addr, yaesu_port, yaesu_log) =
             mock_logging_rigctld_refusing_unkey(refuse.clone());
-        let (icom_addr, icom_port, _icom_log) = mock_logging_rigctld();
+        let (icom_addr, icom_port, icom_log) = mock_logging_rigctld();
         let (engine, pool, mut rig, mut state, icom) =
             w0_scene((&yaesu_addr, yaesu_port), (&icom_addr, icom_port), true);
         let mut last_active = 0u32;
@@ -37689,6 +37871,19 @@ mod tests {
         assert_eq!(
             last_active, icom,
             "the switch landed once the Yaesu unkeyed"
+        );
+        // The Yaesu's key is not carried over: the thumb still on PTT keys the Icom by a key of its
+        // own, and letting go of it unkeys it.
+        assert!(icom_log.lock().unwrap().iter().any(|l| l == "T 1"));
+        engine.lock().unwrap().set_ptt(false);
+        loop_tick(
+            &engine,
+            &pool,
+            &mut rig,
+            &mut state,
+            &mut last_active,
+            &mut backend,
+            140.0,
         );
         assert!(!rig.keyed);
     }
@@ -42685,14 +42880,8 @@ mod tests {
         );
         assert!(!sc.state.handoff_deferred, "…and cleared its deferral");
 
-        // A refusal, not a mute — the same image, once the loop owns the Icom. (The one
-        // queued mid-switch is gone: the handoff's RX-audio rebuild halts TX for the context
-        // change, which drops it with every other pending over.)
-        sc.engine
-            .lock()
-            .unwrap()
-            .sstv_send(vec![0.05f32; 12_000], "Scottie 1".to_string())
-            .expect("the engine accepts the image again once the switch has landed");
+        // A hold, not a mute: the image queued mid-switch goes out by itself once the loop owns
+        // the Icom. The switch halted only what was asked for the radio before it.
         sc.tick(200.0);
         assert!(
             sc.incoming_saw(|l| l == "T 1"),
