@@ -4985,11 +4985,11 @@ export const EN = {
   'spots.filter.worked.label': 'Hide worked',
   'spots.filter.worked.hidden': 'Hide worked · {{count}}',
   'spots.filter.worked.title':
-    'Hides stations you logged within this window, on any band or mode. Anything you still need here always shows.',
+    'Hides stations you logged in the period picked beside this button, on any band or mode. "Today (UTC)" starts again at 0000Z; pick 24 h or 7 days to reach further back. Stations you still need here or watch always show.',
   'spots.filter.workedWindow.aria': 'Worked within',
   'spots.filter.workedWindow.title': 'How far back “worked” reaches',
   'spots.filter.workedWindow.any': 'Any time',
-  'spots.filter.workedWindow.utcDay': 'Until 0000Z',
+  'spots.filter.workedWindow.utcDay': 'Today (UTC)',
   'spots.filter.workedWindow.hour1': '1 h',
   'spots.filter.workedWindow.hours4': '4 h',
   'spots.filter.workedWindow.hours24': '24 h',
@@ -9367,6 +9367,8 @@ export const EN = {
   'settings.rigControl.icomLan.password.hint':
     "It is kept in this computer's keychain, one per radio, never in Settings or a log. The radio's login is scrambled on the wire, not encrypted, so use this connection on your own network.",
   'settings.rigControl.icomLan.password.setDone': 'Network password saved in the keychain',
+  // Names the Apply button, the same way.
+  "settings.rigControl.icomLan.password.restWaits": "Not applied yet: {{names}}. Press Apply to use it; Nexus then connects to the radio again.",
   'settings.rigControl.icomLan.password.clearDone': 'Network password removed from the keychain',
   'settings.rigControl.icomLan.password.saveFailed':
     "Couldn't save the network password",
@@ -11775,6 +11777,8 @@ export const EN = {
   // The Set/Forget pair sits under seven credentials with the same two words and, four times
   // over, the same tooltip. One entry each: it is one control, said once.
   'settings.confirmations.credential.set.action': 'Set',
+  // Names the Set button: reword that and this sentence moves with it.
+  "settings.confirmations.credential.nameFirst": "Fill in {{names}} too, then press Set. Nothing was saved.",
   'settings.confirmations.credential.forget.action': 'Forget',
   'settings.confirmations.credential.forget.title':
     'Remove the stored password from the system keychain',

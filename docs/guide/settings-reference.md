@@ -23,7 +23,7 @@ what is still waiting. A few settings say "takes effect on restart".
 | A switch, a choice from a list, a tick | At once. **Undo** in the bottom bar puts the last one back. |
 | A box you type in | When you press Enter or leave the box, never letter by letter. |
 | A slider | When you let it go. |
-| The radio's connection and its sound devices, the rotator and the amplifier's port; a service's login; the addresses of other programs; your mailing address; what you share with the Open Spotting Network | When you press **Apply** for that group. Until then nothing is sent anywhere, and Nexus keeps using the old values. |
+| The radio's connection and its sound devices, the rotator and the amplifier's port; a service's login; the addresses of other programs; your mailing address; what you share with the Open Spotting Network | When you press **Apply** for that group; a service's login also when you press **Set** beside its password. Until then nothing is sent anywhere, and Nexus keeps using the old values. |
 | License Class, Max power by mode, the SWR limit, the Tune timeout and the two transmit watchdogs | When you press the **Save** that appears under the box you changed, and in no other way. |
 
 **A connection that is set up is one line**, such as "Icom IC-7300 · Serial · COM7 ·
@@ -2597,7 +2597,9 @@ The logbook services your contacts go to and the confirmations that come back, a
 that looks stations up. It used to be called **Services**, and before that **Logging &
 Connectors**.
 Credentials live in the **OS keychain**, never on disk; a saved password or key isn't shown again after you click **Set**,
-and **Forget** removes it.
+and **Forget** removes it. **Set** also saves the user name, email or address waiting beside it
+(QRZ, HamQTH, LoTW, eQSL, ClubLog, Cloudlog / Wavelog), so the two are always kept together. If
+that box is empty, or Nexus cannot take what is in it, it says so and stores nothing.
 
 Each logbook service is **one line**: its
 name, a light and its state in words. Press the line to open its settings. Green

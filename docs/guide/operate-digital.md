@@ -181,7 +181,7 @@ screen's two main boards:
   units set in [Settings ▸ You ▸ Operator & Radio](settings-reference.md#operator--radio)).
   A station that has not sent a grid yet stays on the list, because its distance
   is not known, and so does the station you are working. Beside **Hide worked** is the
-  same window picker the Spots panel has: **Any time** (the default), **Until 0000Z**, **1 h**,
+  same window picker the Spots panel has: **Any time** (the default), **Today (UTC)**, **1 h**,
   **4 h**, **24 h** or **7 days**. A station you last worked before the window shows again,
   which suits special-event calls that are on the air all week. A station you still need for
   something always shows. Nexus remembers the choice.
