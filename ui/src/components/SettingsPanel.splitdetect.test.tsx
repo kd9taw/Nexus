@@ -119,11 +119,11 @@ async function savedPayload(): Promise<Record<string, unknown>> {
 }
 
 describe("Follow the radio's split — the Settings switch", () => {
-  it('is on Radio ▸ Rig & CAT, and off for a settings file written before the setting', async () => {
+  it('is on Radio ▸ More radio settings, and off for a settings file written before the setting', async () => {
     renderPanel(settingsFixture(undefined))
     const sw = await theSwitch()
     expect(sw.getAttribute('aria-checked'), 'an old file loads as today: off').toBe('false')
-    expect(sw.closest('#settings-rig-control'), 'it lives in the Rig & CAT section').not.toBeNull()
+    expect(sw.closest('#settings-rig-more'), 'it lives in the More radio settings section').not.toBeNull()
     // The help line says what it does and what it costs, beside the switch.
     const help = sw.closest('.settings-field')?.querySelector('.settings-hint')?.textContent ?? ''
     expect(help).toMatch(/split you set at the radio/)
