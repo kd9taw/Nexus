@@ -443,6 +443,8 @@ fn begin(app: &tauri::AppHandle, request: Request) -> bool {
     {
         return false;
     }
+    // The saving can take a minute, and the network's threads run on: nothing more starts there.
+    crate::osn::closing();
     let app = app.clone();
     let started = std::thread::Builder::new()
         .name("nexus-quit".into())

@@ -487,6 +487,8 @@ pub struct CivBackend {
     /// broker's disconnect fail-safe unkey can skip while Nexus is on the air (its own Rig is a
     /// client here, and a transient reconnect must not steal the over). See `owner_transmitting`.
     tx_intent: Arc<AtomicBool>,
+    /// The engine's stops, for the last look before a key ([`CivDaemon::set_stop_tx`]).
+    stop_tx: Mutex<Option<tempo_app::engine::StopTx>>,
     /// Satellite-mode split state — and the lock is LOAD-BEARING, not
     /// decoration: the daemon serves one shared backend to a thread per TCP
     /// connection, so without it a `f` poll (Nexus's own Rig, or WSJT-X) can
@@ -561,7 +563,20 @@ fn cache_fresh(last_ok: Option<std::time::Instant>, now: std::time::Instant) -> 
     last_ok.is_some_and(|t| now.saturating_duration_since(t) <= CIV_CACHE_GRACE)
 }
 
+/// The last look at Stop TX and TX Off for a key frame ([`CivHandle::key`]).
+fn unless(stop: &Option<tempo_app::engine::StopTx>) -> Option<super::engine::Unless> {
+    let stop = stop.clone()?;
+    Some(Box::new(move || stop.overtook()))
+}
+
 impl CivBackend {
+    fn stop_tx(&self) -> Option<tempo_app::engine::StopTx> {
+        self.stop_tx
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
     pub fn new(
         h: CivHandle,
         addr: u8,
@@ -588,6 +603,7 @@ impl CivBackend {
             data_mode: std::sync::atomic::AtomicU8::new(data_mode.clamp(1, 3)),
             split: AtomicBool::new(false),
             tx_intent,
+            stop_tx: Mutex::new(None),
             band: Mutex::new(SatSplit {
                 engaged: false,
                 cap: None,
@@ -991,7 +1007,10 @@ impl CivBackend {
     /// [`Self::ack`] for a write whose client must hear WHY it did not take: `FA` is the radio
     /// refusing it; no reply, or no engine left to carry one, is the radio not answering.
     fn answer(&self, f: Frame) -> Result<(), SetFault> {
-        match self.h.transact(f, Expect::Ack) {
+        Self::answered(self.h.transact(f, Expect::Ack))
+    }
+    fn answered(r: Result<Frame, CivError>) -> Result<(), SetFault> {
+        match r {
             Ok(_) => Ok(()),
             Err(CivError::Nak) => Err(SetFault::Refused),
             Err(CivError::Timeout | CivError::Gone) => Err(SetFault::NoAnswer),
@@ -1685,11 +1704,12 @@ impl CivBackend {
 
     /// The CTCSS tone on receiver `rx` — the transmitting one, Main by default: `1B 00` sets
     /// the tone, `16 42` switches it on (both attempted whatever the first answered); tone
-    /// `0` only switches it off.
+    /// `0` switches off what mutes or tones the channel ([`Self::no_tone_on`]).
     fn set_ctcss_on(&self, rx: ReceiverId, tenths: u32) -> Option<bool> {
-        let frames = if tenths == 0 {
-            vec![(commands::set_tone_func(self.addr, false), Expect::Ack)]
-        } else {
+        if tenths == 0 {
+            return self.no_tone_on(rx);
+        }
+        let frames = {
             vec![
                 (commands::set_repeater_tone(self.addr, tenths), Expect::Ack),
                 (commands::set_tone_func(self.addr, true), Expect::Ack),
@@ -1699,6 +1719,28 @@ impl CivBackend {
             self.on_receiver(rx, frames)
                 .is_some_and(|r| r.iter().all(Result::is_ok)),
         )
+    }
+
+    /// A channel with no tone: the tone off, and the tone squelch and DTCS the last channel left on
+    /// with it. Each is a switch of its own, and with either on the receiver stays muted for a
+    /// signal without that tone. Only what the model's CI-V reference lists is sent; a radio whose
+    /// model is not known gets the tone's switch alone.
+    fn no_tone_on(&self, rx: ReceiverId) -> Option<bool> {
+        let mut frames = vec![(commands::set_tone_func(self.addr, false), Expect::Ack)];
+        if self.model.is_some() {
+            frames.push((commands::tone_squelch_off(self.addr), Expect::Ack));
+        }
+        let dtcs = self.model.is_some_and(commands::has_dtcs);
+        if dtcs {
+            frames.push((commands::tone_mode_off(self.addr), Expect::Ack));
+        }
+        let mut told = self.on_receiver(rx, frames).unwrap_or_default();
+        // A radio that refuses the combined setting still has DTCS's own switch.
+        if dtcs && told.pop().is_some_and(|r| r.is_err()) {
+            let dtcs_off = vec![(commands::dtcs_off(self.addr), Expect::Ack)];
+            told.extend(self.on_receiver(rx, dtcs_off).unwrap_or_default());
+        }
+        Some(!told.is_empty() && told.iter().all(Result::is_ok))
     }
 
     // ---- THE IF FILTER WIDTH (`1A 03`), Main's — the passband the scope's filter edges move ----
@@ -2125,7 +2167,14 @@ impl RigBackend for CivBackend {
             self.keys_written.fetch_add(1, Ordering::SeqCst);
         }
         let keys_before = self.keys_written.load(Ordering::SeqCst);
-        let mut answered = self.answer(commands::set_ptt(self.addr, on));
+        let mut answered = if on {
+            // One never written stays counted in `keys_written`: another connection's unanswered
+            // unkey then goes without its retry, never over a key.
+            let look = unless(&self.stop_tx());
+            Self::answered(self.h.key(commands::set_ptt(self.addr, true), look))
+        } else {
+            self.answer(commands::set_ptt(self.addr, false))
+        };
         if !on
             && self.retry_unkey
             && answered == Err(SetFault::NoAnswer)
@@ -2241,9 +2290,12 @@ impl RigBackend for CivBackend {
         if self.stranded_refuses("b", self.gate.try_cw()) {
             return Some(false);
         }
+        let stop = self.stop_tx();
         let ok = bytes.chunks(commands::MORSE_CHUNK).all(|c| {
             let chunk = String::from_utf8_lossy(c);
-            self.ack(commands::send_morse(self.addr, &chunk))
+            self.h
+                .key(commands::send_morse(self.addr, &chunk), unless(&stop))
+                .is_ok()
         });
         self.gate.cw_done();
         Some(ok)
@@ -2805,6 +2857,15 @@ impl CivDaemon {
     /// The service loop calls this each tick with its keyed state.
     pub fn set_tx_intent(&self, on: bool) {
         self.tx_intent.store(on, Ordering::Relaxed);
+    }
+
+    /// The engine's stops: a key one has overtaken is not sent.
+    pub fn set_stop_tx(&self, stop: tempo_app::engine::StopTx) {
+        *self
+            .civ
+            .stop_tx
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(stop);
     }
 
     /// Flip the rig's DATA mode (`1A 06`) — the TUNE path uses this so a plain-USB Icom
@@ -6350,6 +6411,72 @@ mod tests {
         "FE FE 94 E0 07 D0 FD",
     ];
 
+    /// `frames` as a known model gets them since a channel with no tone also switches the tone squelch
+    /// off, and DTCS on a radio that has it (#748): the one place those bytes moved.
+    fn with_tone_squelch_off(frames: &[&'static str], dtcs: bool) -> Vec<&'static str> {
+        let mut out = Vec::new();
+        for f in frames {
+            out.push(*f);
+            if *f == "FE FE 94 E0 16 42 00 FD" {
+                out.push("FE FE 94 E0 16 43 00 FD");
+                if dtcs {
+                    out.push("FE FE 94 E0 16 5D 00 FD");
+                }
+            }
+        }
+        out
+    }
+
+    /// ⭐ A CHANNEL WITH NO TONE IS HEARD (#748). After a repeater with tone squelch or DTCS, the tone
+    /// alone was switched off and the receiver stayed muted. Every model is sent what its CI-V
+    /// reference lists and nothing else; a radio of no known model gets what it always did.
+    #[test]
+    fn a_channel_with_no_tone_also_switches_the_tone_squelch_off() {
+        use IcomModel::*;
+        let tone_frames = |b: &CivBackend, regs: &Mutex<Regs>, tenths: u32| -> Vec<Vec<u8>> {
+            regs.lock().unwrap().log.clear();
+            assert_eq!(b.set_ctcss(tenths), Some(true));
+            let r = regs.lock().unwrap();
+            // The IC-7610 names its Main band in front (`29 00`): the command behind it.
+            r.log
+                .iter()
+                .map(|(c, d)| match c {
+                    0x29 => d[1..].to_vec(),
+                    _ => std::iter::once(*c).chain(d.iter().copied()).collect(),
+                })
+                .filter(|f: &Vec<u8>| matches!(f[0], 0x16 | 0x1B))
+                .collect()
+        };
+        let (tone, squelch, all) = (
+            vec![0x16, 0x42, 0],
+            vec![0x16, 0x43, 0],
+            vec![0x16, 0x5D, 0],
+        );
+        for model in [Ic7300, Ic7610, Ic9700, Ic705, Ic905, Ic7760, Ic7300Mk2] {
+            let (_e, b, regs) = backend_on(model.default_civ_addr(), Some(model));
+            let mut want = vec![tone.clone(), squelch.clone()];
+            if matches!(model, Ic9700 | Ic705 | Ic905) {
+                want.push(all.clone());
+            }
+            assert_eq!(tone_frames(&b, &regs, 0), want, "{model:?}");
+            // CONTROL: a channel with a tone is sent what it always was.
+            assert_eq!(
+                tone_frames(&b, &regs, 885),
+                [vec![0x1B, 0x00, 0x08, 0x85], vec![0x16, 0x42, 1]],
+                "{model:?}"
+            );
+        }
+        // One that refuses the combined setting has DTCS switched off by itself, and nothing is refused.
+        let (_e, b, regs) = backend_on(0xA2, Some(Ic9700));
+        regs.lock().unwrap().nak_tone_mode = true;
+        assert_eq!(
+            tone_frames(&b, &regs, 0),
+            [tone.clone(), squelch, all, vec![0x16, 0x4B, 0]]
+        );
+        let (_e, b, regs) = backend_on(0x94, None);
+        assert_eq!(tone_frames(&b, &regs, 0), [tone], "no known model");
+    }
+
     /// ⛔ SINGLE-RECEIVER RIGS SEE BYTE-IDENTICAL CI-V. The IC-7300 and IC-705 have one
     /// receiver; the IC-905 and a build with no model are not offered a Sub either (the
     /// capability table has no vendor statement for them — UNKNOWN, which is not a "no",
@@ -6370,7 +6497,11 @@ mod tests {
                 .collect()
         };
         let got = hex_frames(&regs.lock().unwrap().wire);
-        assert_eq!(got, without_po(IC7300_WIRE_BEFORE), "IC-7300 bytes moved");
+        assert_eq!(
+            got,
+            without_po(&with_tone_squelch_off(IC7300_WIRE_BEFORE, false)),
+            "IC-7300 bytes moved"
+        );
         assert_eq!(b.attenuator_steps_db(), vec![20]);
         assert_eq!(b.preamp_steps_db(), vec![1, 2]);
 
@@ -6390,7 +6521,7 @@ mod tests {
         drive_every_touched_verb(&b);
         assert_eq!(
             hex_frames(&regs.lock().unwrap().wire),
-            at(0xA4, IC7300_WIRE_BEFORE),
+            at(0xA4, &with_tone_squelch_off(IC7300_WIRE_BEFORE, true)),
             "IC-705 bytes moved"
         );
 
@@ -6411,7 +6542,13 @@ mod tests {
             drive_every_touched_verb(&b);
             assert_eq!(
                 hex_frames(&regs.lock().unwrap().wire),
-                at(addr, &without_po(&no_pads)),
+                at(
+                    addr,
+                    &without_po(&match model {
+                        Some(_) => with_tone_squelch_off(&no_pads, true),
+                        None => no_pads.clone(),
+                    })
+                ),
                 "{model:?} bytes moved"
             );
         }
@@ -6958,6 +7095,44 @@ mod tests {
             }
         }
         (keys_on_sub, selects_keyed)
+    }
+
+    /// ⛔ A Stop TX that comes while a key or a CW word waits its turn on the bus keeps it off the
+    /// air: here behind a command the radio never answers. An unkey goes out whatever was pressed,
+    /// and a press after the stop keys.
+    #[test]
+    fn a_stop_keeps_a_key_waiting_for_the_bus_off() {
+        let (_e, b, regs) = backend_on(0xA2, Some(IcomModel::Ic9700));
+        let _ = b.freq_hz(); // settled on Main
+        regs.lock().unwrap().ack_ptt = true;
+        let n = regs.lock().unwrap().log.len();
+        let keyed = |regs: &Mutex<Regs>| {
+            regs.lock().unwrap().log[n..]
+                .iter()
+                .filter(|(c, d)| *c == 0x17 || (*c == 0x1C && d == &[0x00, 0x01]))
+                .count()
+        };
+        for cw in [false, true] {
+            let stop = tempo_app::engine::StopTx::default();
+            *b.stop_tx.lock().unwrap() = Some(stop.clone());
+            regs.lock().unwrap().drop_ptt_writes = 1;
+            std::thread::scope(|s| {
+                s.spawn(|| b.set_ptt(false));
+                std::thread::sleep(Duration::from_millis(30));
+                let key = s.spawn(|| match cw {
+                    true => b.send_morse("CQ TEST") == Some(true),
+                    false => b.set_ptt(true),
+                });
+                std::thread::sleep(Duration::from_millis(30));
+                stop.press();
+                assert!(!key.join().unwrap(), "cw {cw}: refused");
+            });
+            assert_eq!(keyed(&regs), 0, "cw {cw}");
+            assert!(b.set_ptt(false), "the unkey goes");
+        }
+        *b.stop_tx.lock().unwrap() = Some(Default::default());
+        assert!(b.set_ptt(true));
+        assert_eq!(keyed(&regs), 1);
     }
 
     /// ⛔ NO SUB WINDOW OPENS WHILE ANOTHER CLIENT OF THE DAEMON HOLDS A KEY. WSJT-X or a logger on

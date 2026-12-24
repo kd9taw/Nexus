@@ -1,0 +1,212 @@
+//! ⛔ PTT AND A STOP INSIDE ONE PASS OF THE LOOP. A press a Stop TX or a TX Off overtook on its way
+//! to the radio is not sent ([`tempo_app::engine::StopTx::overtook`]). The loop looks at the PTT
+//! once a pass, about every 25 ms, so a stop, TX On and a new press can all land before it looks
+//! again: PTT reads held both times. The new press keys all the same. The press the stop was meant
+//! for never does, and while it is still held the screen says why.
+//!
+//! A scene counts the stop where the operator's click stands while the loop is busy: the loop takes
+//! the press in that pass, and the engine acts on the stop before the next one.
+
+use super::*;
+use crate::rig::remote_tests::{retuning_peer, Peer};
+use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+
+struct Scene {
+    engine: Arc<Mutex<Engine>>,
+    state: RadioLoop,
+    backend: MockBackend,
+    rig: Rig,
+    _peer: Peer,
+    /// Every `T` line the rigctld was sent, in order.
+    lines: Arc<Mutex<Vec<String>>>,
+    /// The radio refuses the next key, and a TX Off is counted as it does.
+    refuse_next: Arc<AtomicBool>,
+    t: f64,
+}
+
+impl Scene {
+    fn new() -> Scene {
+        let engine = Arc::new(Mutex::new(Engine::new("KD9TAW", "EN52", 0)));
+        {
+            let mut e = engine.lock().unwrap();
+            e.set_license_class("extra");
+            e.set_operating_mode("phone", false);
+            e.set_frequency(14.250, "20m", "USB");
+            e.set_tx_enabled(true);
+        }
+        let stop = engine.lock().unwrap().stop_tx_handle();
+        let lines = Arc::new(Mutex::new(Vec::new()));
+        let refuse_next = Arc::new(AtomicBool::new(false));
+        let (heard, refuse) = (lines.clone(), refuse_next.clone());
+        let peer = retuning_peer(14_250_000, "USB", move |line, radio| {
+            if line.starts_with("T ") {
+                heard.lock().unwrap().push(line.to_string());
+            }
+            match line {
+                "T 1" if refuse.swap(false, SeqCst) => {
+                    stop.press_tx_off();
+                    Some("RPRT -1\n".to_string())
+                }
+                "T 1" => {
+                    radio.keyed = true;
+                    Some("RPRT 0\n".to_string())
+                }
+                _ => None,
+            }
+        });
+        let mut s = Scene {
+            state: loop_state_for(&engine),
+            engine,
+            backend: MockBackend::new(),
+            rig: Rig::rigctld(&peer.address),
+            _peer: peer,
+            lines,
+            refuse_next,
+            t: now_unix_ms() + 1_000.0,
+        };
+        s.ticks(20);
+        s
+    }
+
+    fn ticks(&mut self, n: usize) {
+        for _ in 0..n {
+            let (sinks, mut ra, mut rr) = (no_sinks(), mock_reopen_audio(), mock_reopen_rig());
+            let mut station = StationSinks::new();
+            self.state
+                .step(
+                    &self.engine,
+                    &mut self.backend,
+                    &mut self.rig,
+                    &sinks,
+                    self.t,
+                    &mut ra,
+                    &mut rr,
+                    &mut station,
+                )
+                .unwrap();
+            self.t += 20.0;
+        }
+    }
+
+    fn eng(&self) -> std::sync::MutexGuard<'_, Engine> {
+        self.engine.lock().unwrap()
+    }
+
+    fn keys(&self) -> usize {
+        let lines = self.lines.lock().unwrap();
+        lines.iter().filter(|l| *l == "T 1").count()
+    }
+
+    fn said(&self) -> Option<String> {
+        self.eng().snapshot().radio.audio_error
+    }
+
+    /// PTT pressed, and the loop takes it with a stop counted that the engine has not got to.
+    fn overtaken(&mut self, stop: fn(&tempo_app::engine::StopTx)) {
+        let handle = self.eng().stop_tx_handle();
+        self.eng().set_ptt(true);
+        stop(&handle);
+        self.ticks(1);
+        assert_eq!(self.keys(), 0, "premise: the stop kept the key off");
+    }
+}
+
+type Act = fn(&mut Engine);
+type Count = fn(&tempo_app::engine::StopTx);
+
+const STOP: (&str, Count, Act) = ("Stop TX", |s| s.press(), |e| e.halt_tx());
+const TX_OFF: (&str, Count, Act) = (
+    "TX Off",
+    |s| s.press_tx_off(),
+    |e| e.set_tx_enabled_by_operator(false),
+);
+
+/// ⭐ PTT, a stop, TX On and PTT again, all before the loop looks at the PTT again: the new press
+/// keys, once, and stays keyed until it is let go.
+#[test]
+fn a_new_press_in_the_same_pass_as_the_stop_keys() {
+    for (what, count, act) in [STOP, TX_OFF] {
+        let mut s = Scene::new();
+        s.overtaken(count);
+        {
+            let mut e = s.eng();
+            act(&mut e);
+            e.set_ptt(false);
+            e.set_tx_enabled_by_operator(true);
+            e.set_ptt(true);
+        }
+        s.ticks(5);
+        assert_eq!((s.keys(), s.said()), (1, None), "{what}: the new press");
+        assert!(s.rig.keyed, "{what}");
+        s.eng().set_ptt(false);
+        s.ticks(2);
+        assert_eq!(s.lines.lock().unwrap().last().unwrap(), "T 0", "{what}");
+        assert!(!s.rig.keyed, "{what}: let go");
+    }
+}
+
+/// ⛔ Stop TX, TX On and no new press: nothing keys, however long the operator holds the old one.
+#[test]
+fn a_press_the_stop_was_meant_for_never_keys_after_tx_on() {
+    let mut s = Scene::new();
+    s.overtaken(STOP.1);
+    {
+        let mut e = s.eng();
+        e.halt_tx();
+        e.set_tx_enabled_by_operator(true);
+    }
+    s.ticks(20);
+    assert_eq!((s.keys(), s.said()), (0, None));
+}
+
+/// ⛔ A press held through a TX Off that overtook it never keys by itself: not on TX On, at once or
+/// a while later, and not once a radio change or a new CAT link has the loop start afresh.
+/// (Stop TX drops the press itself, and so does a program's release that halts.) The screen says to press again; the line goes with
+/// the press, and a new press keys.
+#[test]
+fn a_press_still_held_after_its_stop_never_keys_by_itself_and_the_screen_says_so() {
+    let (_, count, act) = TX_OFF;
+    for wait in [0, 10] {
+        for afresh in [false, true] {
+            let what = format!("{wait} passes, afresh {afresh}");
+            let mut s = Scene::new();
+            s.overtaken(count);
+            act(&mut s.eng());
+            s.ticks(wait);
+            s.eng().set_tx_enabled_by_operator(true);
+            if afresh {
+                s.state.manual_ptt_applied = false; // as `reset_for_handoff` leaves it
+            }
+            s.ticks(20);
+            assert!(s.eng().manual_ptt(), "{what}: premise: still held");
+            assert_eq!(s.keys(), 0, "{what}: the old press keyed by itself");
+            assert_eq!(s.said().as_deref(), Some(PTT_STOPPED.1), "{what}");
+
+            s.eng().set_ptt(false);
+            s.ticks(2);
+            assert_eq!(s.said(), None, "{what}: let go");
+            s.eng().set_ptt(true);
+            s.ticks(3);
+            assert_eq!((s.keys(), s.said()), (1, None), "{what}: a new press");
+        }
+    }
+}
+
+/// ⛔ A key the radio refused is not tried again while it is held, a stop counted during it or not.
+#[test]
+fn a_refused_key_is_not_tried_again_for_a_stop_that_came_during_it() {
+    let mut s = Scene::new();
+    s.refuse_next.store(true, SeqCst);
+    s.eng().set_ptt(true);
+    s.ticks(1);
+    assert_eq!(s.keys(), 1, "premise: asked for, and refused");
+    {
+        let mut e = s.eng();
+        e.set_tx_enabled_by_operator(false);
+        e.set_tx_enabled_by_operator(true);
+    }
+    s.ticks(20);
+    assert!(s.eng().manual_ptt(), "premise: still held");
+    assert_eq!(s.keys(), 1, "the refused press keyed again by itself");
+    assert!(s.said().is_some(), "and nothing said why");
+}

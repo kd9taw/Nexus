@@ -1438,9 +1438,12 @@ impl std::fmt::Display for ConnectError {
 
 impl std::error::Error for ConnectError {}
 
+/// Whether Stop TX has come since a key was decided on ([`Connection::key_unless`]).
+pub type Stopped = Box<dyn Fn() -> bool + Send>;
+
 enum Request {
     Send(Command, Sender<Result<(), SendError>>),
-    Key(TxStart, Sender<Result<(), Refusal>>),
+    Key(TxStart, Option<Stopped>, Sender<Result<(), Refusal>>),
     Stop(Stop, Sender<StopOutcome>),
     EndOurs(Sender<StopOutcome>),
     IqTap(Option<Arc<dyn IqTap>>, Sender<()>),
@@ -1683,9 +1686,21 @@ impl Connection {
 
     /// Key the transmitter (admission decides). `Err(None)` when the session is gone.
     pub fn key(&self, start: TxStart) -> Result<(), Option<Refusal>> {
+        self.key_unless(start, None)
+    }
+
+    /// [`Self::key`], not sent once `stopped` says yes ([`Refusal::StopPressed`]).
+    ///
+    /// ⛔ ASKED ON THE DRIVER'S THREAD, RIGHT BEFORE THE WRITE: the driver can be in a read when the
+    /// key is asked for, and a Stop in that time must still keep it off the air.
+    pub fn key_unless(
+        &self,
+        start: TxStart,
+        stopped: Option<Stopped>,
+    ) -> Result<(), Option<Refusal>> {
         let (tx, rx) = mpsc::channel();
         self.requests
-            .send(Request::Key(start, tx))
+            .send(Request::Key(start, stopped, tx))
             .map_err(|_| None)?;
         rx.recv().map_err(|_| None)?.map_err(Some)
     }
@@ -1825,8 +1840,12 @@ fn drive(
                     let sent = session.send(&mut out, &command, now());
                     answer(session, shared, reply, sent);
                 }
-                Ok(Request::Key(start, reply)) => {
-                    let keyed = session.key(&mut out, start, now());
+                Ok(Request::Key(start, stopped, reply)) => {
+                    let keyed = if stopped.is_some_and(|stopped| stopped()) {
+                        Err(Refusal::StopPressed)
+                    } else {
+                        session.key(&mut out, start, now())
+                    };
                     answer(session, shared, reply, keyed);
                 }
                 Ok(Request::Stop(stop, reply)) => {

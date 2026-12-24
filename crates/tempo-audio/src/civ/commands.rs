@@ -404,6 +404,28 @@ pub fn set_repeater_tone(radio: u8, tenths: u32) -> Frame {
 pub fn set_tone_func(radio: u8, on: bool) -> Frame {
     Frame::command(radio, 0x16, &[0x42, u8::from(on)])
 }
+/// Tone squelch off (cmd `16 43 00`): a switch of its own beside [`set_tone_func`]'s, in the CI-V
+/// reference of every [`IcomModel`].
+pub fn tone_squelch_off(radio: u8) -> Frame {
+    Frame::command(radio, 0x16, &[0x43, 0x00])
+}
+/// Every tone, tone squelch and DTCS setting off at once (cmd `16 5D 00`), on a radio that has DTCS
+/// ([`has_dtcs`]).
+pub fn tone_mode_off(radio: u8) -> Frame {
+    Frame::command(radio, 0x16, &[0x5D, 0x00])
+}
+/// DTCS off (cmd `16 4B 00`), on a radio that has it ([`has_dtcs`]).
+pub fn dtcs_off(radio: u8) -> Frame {
+    Frame::command(radio, 0x16, &[0x4B, 0x00])
+}
+/// Does this radio have DTCS (`16 4B`) and the combined tone setting (`16 5D`)? The CI-V references of
+/// the IC-705, the IC-9700 and the IC-905 list both; the other models' list neither.
+pub fn has_dtcs(model: IcomModel) -> bool {
+    match model {
+        IcomModel::Ic705 | IcomModel::Ic9700 | IcomModel::Ic905 => true,
+        IcomModel::Ic7300 | IcomModel::Ic7610 | IcomModel::Ic7760 | IcomModel::Ic7300Mk2 => false,
+    }
+}
 
 /// Satellite mode (`16 5A`): Main = downlink/RX, Sub = uplink/TX, full duplex —
 /// the IC-9700/IC-910H cross-band contract. TX always leaves on Sub while it is

@@ -122,6 +122,8 @@ pub enum Refusal {
     AudioNotAcknowledged,
     /// No receive audio from the server within [`RX_FRESH_MS`].
     NoReceiveAudio,
+    /// Stop TX came after the key was asked for ([`super::session::Connection::key_unless`]).
+    StopPressed,
 }
 
 impl fmt::Display for Refusal {
@@ -187,6 +189,7 @@ impl fmt::Display for Refusal {
             Refusal::NoReceiveAudio => {
                 f.write_str("no audio has come from the SDR program in the last second")
             }
+            Refusal::StopPressed => f.write_str("Stop TX was pressed"),
         }
     }
 }
