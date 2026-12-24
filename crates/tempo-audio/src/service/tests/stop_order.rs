@@ -459,6 +459,36 @@ fn a_press_made_while_the_stop_goes_out_keys_behind_it() {
     }
 }
 
+/// …and with Stop TX pressed once more just before it: a Tune pressed after that second stop, all
+/// while the first one's CW stop is going out, keys in the same pass and is not cut by either.
+#[test]
+fn a_tune_pressed_after_a_second_stop_in_the_same_pass_keys() {
+    let seat: Arc<Mutex<Option<Arc<Mutex<Engine>>>>> = Arc::default();
+    let hand = Arc::clone(&seat);
+    let mut k = Keyed::new(3073, How::Ptt, move |l| {
+        let engine = hand.lock().unwrap().take_if(|_| l == "\\stop_morse");
+        if let Some(engine) = engine {
+            let mut e = engine.lock().unwrap();
+            e.halt_tx();
+            e.set_tx_enabled(true);
+            e.set_tune(true);
+        }
+        None
+    });
+    *seat.lock().unwrap() = Some(Arc::clone(&k.engine));
+    let (mut sent, _) = k.stopped_by(|e| e.halt_tx());
+    assert!(seat.lock().unwrap().is_none(), "premise: pressed");
+    assert!(k.rig.keyed, "in the same pass: {sent:?}");
+    let from = k.lines(0).len();
+    for _ in 0..5 {
+        k.tick();
+    }
+    sent.extend(k.lines(from));
+    assert!(k.rig.keyed, "and it stays: {sent:?}");
+    let count = |want: &str| sent.iter().filter(|l| *l == want).count();
+    assert_eq!((count("T 1"), count("T 0")), (1, 1), "{sent:?}");
+}
+
 /// …and one made before the loop has looked at the stop at all, the old press still applied: the
 /// radio stays keyed for it, and the CW stop still goes, once.
 #[test]
