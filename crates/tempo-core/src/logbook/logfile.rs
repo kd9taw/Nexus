@@ -2515,17 +2515,14 @@ pub(super) mod tests {
             kept(&keeps)
         );
         assert_eq!(std::fs::read_dir(&keeps.0).unwrap().count(), 1);
+        let also = std::fs::read_dir(&second.0).unwrap().count();
+        assert_eq!(also, 0, "one thread keeps");
         mode(&d.0, 0o700);
         written(&w, 5);
         let mut there = calls(&d);
         there.sort();
         assert_eq!(there, ["K0ABC", "K1ABC", "K2ABC", "K3ABC", "K4ABC"]);
         assert!(soon(|| std::fs::read_dir(&keeps.0).unwrap().count() == 0));
-        assert_eq!(
-            std::fs::read_dir(&second.0).unwrap().count(),
-            0,
-            "one keeps"
-        );
     }
 
     /// ⛔ The share goes while the launch loads the log from it: its mount point is not the log's
