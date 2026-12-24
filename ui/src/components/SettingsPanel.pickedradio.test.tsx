@@ -73,14 +73,14 @@ const own = (s: Record<string, unknown>) => Object.fromEntries(OWN.filter((k) =>
 const flat = (s: Record<string, unknown>) => ({ ...radioPatch(s as Partial<RadioProfilePatch>), ...own(s) })
 const radio = (id: number) => station.radios.find((r) => r.id === id)!
 
-/** The station's own rules: a whole save goes to the radio in use, a radio's edit to that radio (a field it does not
+/** The station's own rules: a whole save goes to the radio its `activeRadio` names, a radio's edit to that radio (a field it does not
  *  carry stays as stored), and the flat fields are the radio in use's. */
 function install(radios: Profile[] = [FT710, FT991A]) {
   const mirror = (s: Station): Station => ({ ...s, ...flat(s.radios.find((r) => r.id === s.activeRadio)!) })
   station = mirror(copy({ ...defaultSettings, mycall: 'KD9TAW', mygrid: 'EN52', radios, activeRadio: 0 } as unknown as Station))
   api.get('getSettings').mockImplementation(async () => copy(station))
   api.get('setSettings').mockImplementation(async (s: Station) => {
-    station = mirror({ ...copy(s), activeRadio: station.activeRadio, radios: station.radios.map((r) => (r.id === station.activeRadio ? { ...r, ...flat(s) } : r)) })
+    station = mirror({ ...copy(s), activeRadio: station.activeRadio, radios: station.radios.map((r) => (r.id === s.activeRadio ? { ...r, ...flat(s) } : r)) })
     return {}
   })
   api.get('updateRadioProfile').mockImplementation(async (id: number, patch: Profile) => {
@@ -254,6 +254,20 @@ describe("the picked radio's own settings", () => {
     await saveAll()
     expect(own(radio(1))).toEqual({ splitDetectEnabled: true })
   })
+
+  it.each([['still in use', 0], ['no longer in use, switched in another window', 1]])(
+    "a setting of the station's saved while another radio is picked leaves both radios' own alone, the first %s",
+    async (_, inUse) => {
+      await open()
+      await pick('FT-991A')
+      station = { ...station, ...flat(radio(inUse)), activeRadio: inUse }
+      fireEvent.change(inCard('rig-more').getByRole('combobox', { name: /^Read the sub receiver/ }), { target: { value: 'off' } })
+      await saveAll()
+      expect(station.subReadMode).toBe('off')
+      expect(own(radio(0))).toEqual(A)
+      expect(own(radio(1))).toEqual(B)
+    },
+  )
 
   it("Undo puts a value back on the radio it was changed on, never on another one", async () => {
     await open()
