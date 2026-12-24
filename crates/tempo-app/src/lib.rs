@@ -1584,7 +1584,7 @@ mod tests {
         // The peer's chunked reply COMPLETES → implicit ACK: confirmed, resends stop,
         // but NOT delivered (no RR73 came).
         for (i, f) in text::chunk("QRV ES 73", 'B').iter().enumerate() {
-            app.observe(&[dec(f, -8)], 3 + i as u64);
+            app.observe(&[dec(f, -8)], 4 + 2 * i as u64);
         }
         assert!(bubble(&app).confirmed, "completed reply confirms in flight");
         assert!(!bubble(&app).delivered, "confirmed is NOT Delivered");
@@ -1608,7 +1608,7 @@ mod tests {
         app.send_message("W9XYZ", "HOW COPY?");
         let _ = app.due_frames(1, 30, 4, 3);
         for (i, f) in text::chunk("QRV", 'B').iter().enumerate() {
-            app.observe(&[dec(f, -8)], 2 + i as u64);
+            app.observe(&[dec(f, -8)], 2 + 2 * i as u64);
         }
         assert!(
             !app.conversation("W9XYZ").unwrap().messages[0].confirmed,
@@ -1626,7 +1626,7 @@ mod tests {
         app.observe(&[dec("K2DEF W9XYZ EN37", -8)], 0);
         let frames = text::chunk("MEET AT THE REPEATER AT NOON", 'A');
         for (i, f) in frames.iter().enumerate() {
-            app.observe(&[dec(f, -8)], (i as u64) + 1);
+            app.observe(&[dec(f, -8)], 2 * (i as u64) + 2);
         }
 
         // Roster learned about W9XYZ (and its grid).
@@ -1658,7 +1658,7 @@ mod tests {
         // A directed-context frame + free text that WOULD thread under FT1.
         app.observe(&[dec("K2DEF W9XYZ EN37", -8)], 0);
         for (i, f) in text::chunk("TNX 73 GL DX", 'A').iter().enumerate() {
-            app.observe(&[dec(f, -8)], (i as u64) + 1);
+            app.observe(&[dec(f, -8)], 2 * (i as u64) + 2);
         }
         assert!(
             app.conversation("W9XYZ").is_none(),
@@ -1673,7 +1673,7 @@ mod tests {
         app.set_tier(Tier::TempoFast);
         app.observe(&[dec("K2DEF N0ABC EM48", -8)], 10);
         for (i, f) in text::chunk("HI ALEX", 'B').iter().enumerate() {
-            app.observe(&[dec(f, -8)], 11 + i as u64);
+            app.observe(&[dec(f, -8)], 12 + 2 * i as u64);
         }
         assert!(
             app.conversation("N0ABC").is_some(),
