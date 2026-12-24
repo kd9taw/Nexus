@@ -45,7 +45,7 @@ pub(super) struct Scene {
     pub(super) engine: Arc<Mutex<Engine>>,
     pub(super) state: RadioLoop,
     backend: MockBackend,
-    rig: Rig,
+    pub(super) rig: Rig,
     peer: Peer,
     armed: Arc<std::sync::atomic::AtomicBool>,
     pressed: Arc<std::sync::atomic::AtomicBool>,

@@ -183,7 +183,7 @@ pub struct JttyTx {
     /// What is or was last on the air was stopped, not finished: no "complete" notice.
     stopped: bool,
     /// One-shot: the radio loop flushes JTTY's audio and unkeys.
-    abort: bool,
+    pub(super) abort: bool,
     /// JTTY audio is on the air (the radio loop's per-tick truth).
     sending: bool,
     /// When the current keyed stretch began, UTC ms.

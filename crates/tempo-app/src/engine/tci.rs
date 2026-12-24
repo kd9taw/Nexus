@@ -172,7 +172,7 @@ pub(super) struct TciState {
     /// The program whose tune carrier is up, while one is.
     tune_by: Option<u64>,
     /// A `tci` key's over, and its audio between the program and the radio loop.
-    over: MicLatch,
+    pub(super) over: MicLatch,
     feed: MicFeed,
     /// The owner's audio short of a whole [`FRAME`].
     pending: Vec<f32>,
