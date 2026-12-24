@@ -2150,6 +2150,23 @@ pub fn engine_lock(m: &std::sync::Mutex<Engine>) -> EngineGuard<'_> {
     EngineGuard::new(m.lock().unwrap_or_else(|e| e.into_inner()))
 }
 
+/// [`engine_lock`], to tell the engine what `radio` answered (`None`: no radio handed over yet);
+/// `None` when the operator has changed to another radio.
+///
+/// ⛔ WHAT A RADIO ANSWERS COUNTS ONLY FOR THAT RADIO. The radio loop reads with the engine
+/// unlocked, a read can take a second, and the operator can change radio inside it: the dial of the
+/// radio left, just turned at its knob, was then taken for the new radio's, and the new radio was
+/// tuned there. So what the loop read is told through here, and the radio is checked under the lock
+/// it is told under. Changed away and back again it is the same radio, and its answer counts.
+pub fn engine_lock_for_answer_of(
+    m: &std::sync::Mutex<Engine>,
+    radio: Option<u32>,
+) -> Option<EngineGuard<'_>> {
+    let eng = engine_lock(m);
+    let in_use = radio.is_none_or(|r| r == eng.settings.active_radio);
+    in_use.then_some(eng)
+}
+
 /// `Mutex::lock` on the [`Engine`], poison reported rather than recovered — for a caller that
 /// has always answered a poisoned engine its own way (refuse, skip, report). The same call on
 /// the same mutex; only the guard is an [`EngineGuard`].
@@ -3051,6 +3068,22 @@ pub enum TxFreqVerdict {
     /// and falling back to it is how a legal-looking receive frequency permits an illegal
     /// transmit one.
     SplitUnverified,
+}
+
+/// What the radio holds in place of the FM repeater Nexus shows: it refused the frequency or the
+/// shift, or has not been sent it yet ([`Engine::observe_radio_holds`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct RadioHolds {
+    /// What was shown when this was said, dial (Hz) and [`Engine::fm_repeater_config`]: it is about
+    /// that alone.
+    pub shown_dial_hz: u64,
+    pub shown: (String, i64, f32),
+    /// The dial the radio is on (Hz).
+    pub dial_hz: u64,
+    /// How far from it the radio may transmit, signed (Hz): the shift it last confirmed, and any sent
+    /// since that it did not answer. `None` among them = not known. Empty = it never confirmed one:
+    /// the shift shown is judged alone, as ever.
+    pub shifts_hz: Vec<Option<i64>>,
 }
 
 /// What the radio's read-back mode says a program outside Nexus sends
@@ -5730,6 +5763,8 @@ pub struct Engine {
     loop_late_at: Option<std::time::Instant>,
     /// The radio owes an answer and nothing may be keyed over CAT yet ([`Self::observe_key_waits`]).
     key_waits: bool,
+    /// What the radio holds in place of the FM repeater shown ([`Self::observe_radio_holds`]).
+    radio_holds: Option<RadioHolds>,
     /// The continuous TX latched last (RTTY's or PSK's) has put nothing on the air yet.
     latch_unkeyed: bool,
     /// The no-power warning's evidence for the current over (display only): the rig reported
@@ -9300,6 +9335,7 @@ impl Engine {
             loop_seen_at: None,
             loop_late_at: None,
             key_waits: false,
+            radio_holds: None,
             latch_unkeyed: false,
             mic_rf_seen: false,
             mic_zero_seen: false,
@@ -32098,6 +32134,22 @@ Pick the one you operate from on the Contesting tab in Settings.",
         self.key_waits = waits;
     }
 
+    /// The radio loop's word, ahead of anything it may key, that the radio does not hold the FM
+    /// repeater shown, and what it holds instead. `None` = it holds it, or nothing is known.
+    pub fn observe_radio_holds(&mut self, holds: Option<RadioHolds>) {
+        self.radio_holds = holds;
+    }
+
+    /// …while that is still about the dial, shift, offset and tone shown now, in FM. One picked since
+    /// is the loop's to send, and judged as ever until it has.
+    fn radio_holds_instead(&self) -> Option<&RadioHolds> {
+        self.radio_holds.as_ref().filter(|r| {
+            r.shown_dial_hz == self.settings.dial_hz()
+                && matches!(self.rig_mode_effective().as_str(), "FM" | "PKTFM")
+                && r.shown == self.fm_repeater_config()
+        })
+    }
+
     /// ⛔ Continuous TX let go of before it ever keyed, though it had the time to: the radio held it
     /// up, and what was typed must not go out after the operator let go. The loop has said so, or
     /// was itself held up by the radio and has said nothing for [`LATCH_KEYS_WITHIN_MS`]; one let go
@@ -35876,8 +35928,19 @@ contact yourself."
         if self.tx_freq_verdict() == TxFreqVerdict::SplitUnverified {
             return false;
         }
-        // `tx_emission_mhz` already carries XIT.
-        let emission = self.tx_emission_mhz();
+        // ⛔ Where the radio transmits by the shift it HOLDS, when that is not the one shown
+        // (`observe_radio_holds`), and by the shown one as well: both must be legal, so this only
+        // ever refuses more.
+        self.emission_judged(self.shown_emission_mhz(), &judge)
+            && self
+                .held_emissions_mhz()
+                .iter()
+                .flatten()
+                .all(|&held| self.emission_judged(held, &judge))
+    }
+
+    /// Does `judge` pass a transmitter on `emission`, which already carries XIT?
+    fn emission_judged(&self, emission: f64, judge: impl Fn(f64) -> bool) -> bool {
         // ⚠️ SPLIT **AND** XIT IS THE ONE COMBINATION NO DOCUMENT HERE SETTLES. Whether a radio
         // adds its XIT offset on top of the split transmit VFO — or ignores the clarifier once
         // split is on — is per-rig behaviour, and the two answers are different frequencies. So
@@ -35955,7 +36018,33 @@ contact yourself."
     /// 14.015 Extra-only, TX 14.026 legal for a General) — and it equally permitted the reverse,
     /// a legal RX dial with the transmit VFO parked in an Extra-only segment, which shipped and
     /// keyed. Fixing this tightens the gate as much as it unlocks it.
+    ///
+    /// ⭐ AND WHERE THE RADIO DOES NOT HOLD THE REPEATER SHOWN, the shift it does hold
+    /// ([`Self::observe_radio_holds`]): that is what a key goes out on.
     pub(crate) fn tx_emission_mhz(&self) -> f64 {
+        match self.held_emissions_mhz()[..] {
+            [Some(held)] => held,
+            _ => self.shown_emission_mhz(),
+        }
+    }
+
+    /// [`Self::tx_emission_mhz`] by every shift the radio may hold in place of the one shown, on the
+    /// dial it is on. `None` among them = a shift not known. Empty = it holds the one shown, or
+    /// never confirmed any.
+    fn held_emissions_mhz(&self) -> Vec<Option<f64>> {
+        let Some(holds) = self.radio_holds_instead() else {
+            return Vec::new();
+        };
+        let base = match self.tx_freq_verdict() {
+            TxFreqVerdict::Split(f) => f,
+            _ => holds.dial_hz as f64 / 1e6,
+        };
+        let on = |shift: i64| base + self.xit_offset_mhz() + shift as f64 / 1e6;
+        holds.shifts_hz.iter().map(|s| s.map(on)).collect()
+    }
+
+    /// …by the dial and the shift Nexus shows.
+    fn shown_emission_mhz(&self) -> f64 {
         let base = match self.tx_freq_verdict() {
             TxFreqVerdict::Simplex(f) | TxFreqVerdict::Split(f) => f,
             // Nothing legal to judge — the caller refuses on the verdict itself; this value is
@@ -37852,6 +37941,10 @@ contact yourself."
             })
             .map(str::to_string);
         s.radio.tx_emission_mhz = Some(self.tx_emission_mhz());
+        s.radio.repeater_not_taken = self.radio_holds_instead().map(|r| match r.shifts_hz[..] {
+            [Some(_)] => crate::dto::RepeaterNotTaken::Holds,
+            _ => crate::dto::RepeaterNotTaken::Unknown,
+        });
         s.radio.phone_usb_only = crate::privileges::usb_only_phone(
             self.settings.license_class,
             self.tx_source_verdict().emission_mhz,

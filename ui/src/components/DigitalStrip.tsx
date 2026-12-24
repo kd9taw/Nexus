@@ -30,6 +30,8 @@ import { useFrameInfo } from '../features/boards/BoardFrame'
 import { useShellSlot } from '../shell/shellSlots'
 import { AmpStrip } from './AmpStrip'
 import { isOnAir } from '../types'
+import { t } from '../i18n'
+import { formatDialMhz } from './FrequencyReadout'
 import './digitalStrip.css'
 
 export interface DigitalStripProps extends Pick<CockpitTxStripProps, 'radio' | 'onSetTxEnabled' | 'onTune' | 'onAtuTune' | 'onAtuBypass' | 'onStopTx' | 'hold' | 'metersPane'> {
@@ -87,6 +89,13 @@ export function DigitalStrip({ screen, active, alarm, mode, state, out, note, po
   // Below md a keyboard screen's dock draws the meters and the rotor (see `narrowExtras`): the strip draws neither.
   const inDock = narrowExtras === 'dock' && isNarrowTier(tier)
   const home = rotorHome(tier)
+  // The radio does not hold the shift and tone shown (an FM picture or packet): where it transmits, ahead of the mode's advisory.
+  const { repeaterNotTaken, txEmissionMhz } = cluster.radio
+  const notTaken = !repeaterNotTaken
+    ? null
+    : repeaterNotTaken === 'holds' && txEmissionMhz != null
+      ? t('strip.notTaken.words', { mhz: formatDialMhz(txEmissionMhz) })
+      : t('strip.notTakenUnknown.words')
   const slot = useShellSlot('modeTools', rotor != null && home === 'shell' && active)
   return (
     <>
@@ -102,7 +111,11 @@ export function DigitalStrip({ screen, active, alarm, mode, state, out, note, po
             {out != null && <div className="dstrip-out">{out}</div>}
             <div className="dstrip-note">
               {alarm}
-              {note != null && <span className="dstrip-advice">{note}</span>}
+              {notTaken ? (
+                <span className="dstrip-advice" title={notTaken}>{notTaken}</span>
+              ) : (
+                note != null && <span className="dstrip-advice">{note}</span>
+              )}
             </div>
           </div>
         }

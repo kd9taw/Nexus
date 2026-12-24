@@ -15230,6 +15230,14 @@ export const EN = {
     'otherwise, and nothing says which.',
   'phone.tx.lastOver': '{{watts}} W on the last over',
   'phone.tx.repeaterMark': 'repeater shift',
+  // The radio does not have the shift and tone shown: TX▸ then says where it transmits.
+  'phone.tx.notTakenMark': 'shift/tone not set',
+  'phone.txContract.notTaken.title':
+    'The radio does not have the shift and tone shown: it refused them, or gets them when you stop transmitting. Until then you transmit on the frequency here, with the shift and tone the radio already had. Pick the channel again, or another one. If you set them at the radio instead, restart Nexus.',
+  'phone.txContract.notTakenUnknown.title':
+    'The radio did not take the shift and tone shown, and Nexus does not know the shift it has, so it cannot say where you would transmit. Check shift and tone at the radio, then pick the channel again, or another one. If you set them at the radio instead, restart Nexus.',
+  'strip.notTaken.words': 'Shift or tone not set: the radio transmits on {{mhz}} MHz',
+  'strip.notTakenUnknown.words': 'Shift or tone not set: check them at the radio',
   // A SAFETY line, not a status one: Stop TX halts what NEXUS is doing, and a VOX-held
   // transmitter is being keyed by the operator's own voice into the microphone.
   'phone.tx.voxWarn':

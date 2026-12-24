@@ -13,6 +13,17 @@ pub struct RepeaterConfig {
     offset_hz: i64,
     tone_tenths: u32,
 }
+impl super::super::HeldRepeater {
+    /// As the radio itself reads it back.
+    fn read(actual: &RepeaterConfig) -> Self {
+        Self {
+            sign: super::super::Held::taken(tempo_app::settings::rptr_shift_sign(actual.shift)),
+            offset_hz: super::super::Held::taken(actual.offset_hz),
+            tone_tenths: Some(actual.tone_tenths),
+        }
+    }
+}
+
 impl RepeaterConfig {
     pub fn new(shift: &str, offset_hz: i64, tone_hz: f32) -> Result<Self, Reason> {
         let shift = match shift.trim().to_ascii_lowercase().as_str() {
@@ -76,6 +87,7 @@ impl Rig {
         permission: &WritePermission,
     ) -> Result<RepeaterConfig, Reason> {
         let menu = self.remote_ftx1_offset_menu(dial_hz);
+        let switched_apart = self.tone_switch == Some(true);
         let mut query = |line: &str| {
             permission.check(Instant::now())?;
             let reply = self.command(line).map_err(|_| Reason::ReadingUnavailable)?;
@@ -107,10 +119,18 @@ impl Rig {
         }
         .filter(|v| *v >= 0)
         .ok_or(Reason::ReadingUnavailable)?;
-        let tone_tenths = query("c\n")?
-            .lines()
-            .find_map(|s| s.trim().parse::<u32>().ok())
-            .ok_or(Reason::ReadingUnavailable)?;
+        let mut number = |line: &str| {
+            query(line)?
+                .lines()
+                .find_map(|s| s.trim().parse::<u32>().ok())
+                .ok_or(Reason::ReadingUnavailable)
+        };
+        // A tone switched off is no tone, whatever frequency the radio keeps for it.
+        let tone_tenths = if switched_apart && number("u TONE\n")? == 0 {
+            0
+        } else {
+            number("c\n")?
+        };
         Ok(RepeaterConfig {
             shift,
             offset_hz,
@@ -155,6 +175,15 @@ impl Rig {
                 },
                 ..target.clone()
             };
+            // As the desktop's own push: the frequency, then the switch where it is apart.
+            let retone = before.tone_tenths != target.tone_tenths;
+            let on = target.tone_tenths > 0;
+            let apart = self.tone_switch == Some(true);
+            // Not known to be on until the whole configuration is read back, below. Until then the rest
+            // is as just read, or as sent from here on.
+            self.tone_switched(false);
+            self.held = super::super::HeldRepeater::read(&before);
+            self.held.may_be(target.shift, offset_hz);
             let changes = [
                 (
                     before.shift != target.shift,
@@ -165,8 +194,12 @@ impl Rig {
                     offset_line,
                 ),
                 (
-                    before.tone_tenths != target.tone_tenths,
+                    retone && (on || !apart),
                     format!("C {}\n", target.tone_tenths),
+                ),
+                (
+                    retone && apart,
+                    super::super::func_line("TONE", u8::from(on)),
                 ),
             ];
             for (needed, line) in changes {
@@ -203,6 +236,8 @@ impl Rig {
                 return Err(Reason::HardwareUnconfirmed);
             }
             self.remote_require_idle(permission)?;
+            self.tone_switched(on);
+            self.held = super::super::HeldRepeater::read(&actual);
             Ok(Readback {
                 position,
                 sampled_at,

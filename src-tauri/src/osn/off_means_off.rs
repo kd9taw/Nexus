@@ -1,0 +1,466 @@
+//! ⛔ Off means off, for the threads the app runs ([`workers`]) against a local stand-in: once the
+//! network is turned off, paused, or cannot be asked about, no request starts, whatever the server is
+//! doing to the request before.
+//!
+//! The stand-ins hold a request for as long as a test wants, so that the change falls while both
+//! requests are out: the moment a thread used to go on with the settings it had read before.
+use super::tests::HERE;
+use super::*;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpListener;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Instant;
+use tempo_app::settings::{OsnSettings, Settings};
+
+/// Longer than a thread takes to its next wake, with time over on a loaded computer.
+const WAKES: Duration = Duration::from_secs(4);
+
+/// A stand-in that logs every request (its route and body) as it arrives and answers it after
+/// `holds` says, for its route; `None` hangs up after 2 seconds, without an answer.
+struct StandIn {
+    url: String,
+    seen: Arc<Mutex<Vec<(String, String)>>>,
+}
+
+fn stand_in(holds: fn(&str) -> Option<Duration>) -> StandIn {
+    let listener = TcpListener::bind((HERE, 0)).unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let log = seen.clone();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let (mut stream, log) = (stream.unwrap(), log.clone());
+            std::thread::spawn(move || {
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                let mut len = 0;
+                loop {
+                    let mut h = String::new();
+                    reader.read_line(&mut h).unwrap();
+                    if h.trim().is_empty() {
+                        break;
+                    }
+                    if let Some(v) = h.to_ascii_lowercase().strip_prefix("content-length:") {
+                        len = v.trim().parse().unwrap();
+                    }
+                }
+                let mut body = vec![0; len];
+                reader.read_exact(&mut body).unwrap();
+                let route = line.split(' ').nth(1).unwrap_or(&line).to_string();
+                let body = String::from_utf8(body).unwrap();
+                log.lock().unwrap().push((route.clone(), body));
+                let hold = holds(&route);
+                std::thread::sleep(hold.unwrap_or(Duration::from_secs(2)));
+                if hold.is_none() {
+                    return;
+                }
+                let reply = r#"{"accepted":1,"refused":[]}"#;
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 200 X\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{reply}",
+                    reply.len()
+                );
+            });
+        }
+    });
+    StandIn { url, seen }
+}
+
+impl StandIn {
+    /// Every route asked for so far, in order of their names.
+    fn routes(&self) -> Vec<String> {
+        let mut r: Vec<String> = self
+            .seen
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|s| s.0.clone())
+            .collect();
+        r.sort();
+        r
+    }
+
+    fn wait_for(&self, route: &str) {
+        let started = Instant::now();
+        while !self.routes().iter().any(|r| r == route) {
+            assert!(started.elapsed() < Duration::from_secs(30), "no {route}");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+}
+
+/// A station taking part, with something waiting for every route.
+struct Station {
+    engine: SharedEngine,
+    osn: OsnShared,
+    outbox: Arc<Outbox>,
+    heard: Arc<HeardOutbox>,
+    stop: Arc<AtomicBool>,
+}
+
+impl Drop for Station {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+    }
+}
+
+fn on() -> Settings {
+    Settings {
+        mycall: "Q0TEST".into(),
+        mygrid: "EN52wa".into(),
+        band: "20m".into(),
+        fd_class: "3A".into(),
+        fd_section: "WI".into(),
+        osn: OsnSettings {
+            take_part: true,
+            show_scores: true,
+            consented: true,
+            send_heard: true,
+            ..Default::default()
+        },
+        ..Default::default()
+    }
+}
+
+/// A station with the app's own threads running against `url`.
+fn station(tag: &str, url: &str) -> Station {
+    let s = station_at_rest(tag);
+    for (_, mut wake) in workers(&s.engine, &s.osn, &s.outbox, &s.heard, url, now) {
+        let stop = s.stop.clone();
+        std::thread::spawn(move || {
+            while !stop.load(Ordering::SeqCst) {
+                std::thread::sleep(EVERY);
+                wake();
+            }
+        });
+    }
+    s
+}
+
+fn station_at_rest(tag: &str) -> Station {
+    let dir = std::env::temp_dir().join(format!("nexus-osn-off-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let engine: SharedEngine = Arc::new(Mutex::new(Engine::with_settings(on())));
+    let osn = Osn::shared("9.9.9");
+    engine_lock(&engine).set_osn(osn.clone());
+    let s = Station {
+        engine,
+        osn,
+        outbox: Arc::new(Outbox::new(&dir)),
+        heard: Arc::new(HeardOutbox::new(&dir)),
+        stop: Default::default(),
+    };
+    s.leave_a_call("K1ABC");
+    s.heard
+        .append(&[format!(
+            r#"{{"v":1,"kind":"heard","call":"Q0TEST","slots":[{{"t":{},"dec":[]}}]}}"#,
+            now() - 30
+        )])
+        .unwrap();
+    s
+}
+
+impl Station {
+    fn leave_a_call(&self, dx: &str) {
+        self.outbox
+            .append(&[format!(
+                r#"{{"v":1,"kind":"call","call":"Q0TEST","dx":"{dx}","t":{}}}"#,
+                now()
+            )])
+            .unwrap();
+    }
+
+    /// The radio decodes a station, so a score request has somebody to ask about: once the threads'
+    /// first wake has found the network on, as nothing is collected before.
+    fn hear(&self) {
+        let started = Instant::now();
+        while !lock(&self.osn).switches().any() {
+            assert!(started.elapsed() < Duration::from_secs(30), "never on");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        lock(&self.osn).on_decoded(now(), "CQ K1ABC FN42", -10, "20m", "FT8");
+    }
+
+    fn turn(&self, change: impl FnOnce(&mut Settings)) {
+        let mut eng = engine_lock(&self.engine);
+        let mut s = eng.settings().clone();
+        change(&mut s);
+        eng.apply_settings(s);
+    }
+}
+
+/// Both first requests held: the upload thread's until the test has made its change, the score
+/// request to its end.
+fn until_the_change(route: &str) -> Option<Duration> {
+    Some(Duration::from_secs(if route == "/v0/score" {
+        15
+    } else {
+        2
+    }))
+}
+
+/// Both requests are out when the network goes off, by every way there is, and the one the upload
+/// thread waits for ends: what was next in its turn (station details, decodes) does not start, what
+/// waited is still in its file, and the two requests that were out are not made again. CONTROLS:
+/// left on, both start; with the decodes' own switch off, the station details start and the decodes
+/// do not.
+#[test]
+fn nothing_starts_once_the_network_is_off() {
+    const BOTH: [&str; 2] = ["/v0/outcome", "/v0/score"];
+    type Turn = fn(&Station);
+    let ways: [(&str, Turn, &[&str]); 8] = [
+        (
+            "off",
+            |s| {
+                s.turn(|s| (s.osn.take_part, s.osn.show_scores) = (false, false));
+            },
+            &BOTH,
+        ),
+        (
+            "only-scores",
+            |s| s.turn(|s| s.osn.take_part = false),
+            &BOTH,
+        ),
+        ("contest", |s| s.turn(|s| s.fd_active = true), &BOTH),
+        (
+            "field-day",
+            |s| {
+                engine_lock(&s.engine).set_mode("fieldday-sp").unwrap();
+            },
+            &BOTH,
+        ),
+        (
+            "unassisted",
+            |s| s.turn(|s| s.unassisted_mode = true),
+            &BOTH,
+        ),
+        ("no-callsign", |s| s.turn(|s| s.mycall.clear()), &BOTH),
+        (
+            "no-decodes",
+            |s| s.turn(|s| s.osn.send_heard = false),
+            &["/v0/outcome", "/v0/score", "/v0/station"],
+        ),
+        (
+            "control",
+            |_| {},
+            &["/v0/heard", "/v0/outcome", "/v0/score", "/v0/station"],
+        ),
+    ];
+    std::thread::scope(|scope| {
+        for (way, turn, expected) in ways {
+            scope.spawn(move || {
+                let server = stand_in(until_the_change);
+                let s = station(way, &server.url);
+                s.hear();
+                server.wait_for("/v0/score");
+                server.wait_for("/v0/outcome");
+                turn(&s);
+                std::thread::sleep(WAKES + WAKES);
+                assert_eq!(server.routes(), expected, "{way}");
+                assert_eq!(
+                    s.heard.contents().lines().count(),
+                    usize::from(!expected.contains(&"/v0/heard")),
+                    "{way}: the decodes that waited"
+                );
+            });
+        }
+    });
+}
+
+/// The request that was out at the off gets no answer: it is not made again, and its record stays in
+/// the file. What waited goes once the network is on again, as Settings says it waits, and not
+/// before.
+#[test]
+fn what_waited_stays_until_the_network_is_on_again() {
+    let server = stand_in(|route| (route != "/v0/outcome").then_some(Duration::ZERO));
+    let s = station("unanswered", &server.url);
+    server.wait_for("/v0/outcome");
+    s.turn(|s| (s.osn.take_part, s.osn.show_scores) = (false, false));
+    let (calls, decodes) = (s.outbox.contents(), s.heard.contents());
+    std::thread::sleep(WAKES + WAKES);
+    assert_eq!(server.routes(), ["/v0/outcome"]);
+    assert_eq!((s.outbox.contents(), s.heard.contents()), (calls, decodes));
+    s.turn(|s| s.osn.take_part = true);
+    server.wait_for("/v0/heard");
+    assert_eq!(
+        server.routes(),
+        ["/v0/heard", "/v0/outcome", "/v0/outcome", "/v0/station"]
+    );
+}
+
+/// ⛔ Each request reads the settings itself: the threads that ask have nobody here to read them for
+/// them, the network was on when it was last read, and every route is due. Turned off, or the engine
+/// busy, nothing starts. CONTROL: left on, all four go.
+#[test]
+fn each_request_reads_the_settings_itself() {
+    for (n, what) in ["off", "busy", "control"].into_iter().enumerate() {
+        let server = stand_in(|_| Some(Duration::ZERO));
+        let s = station_at_rest(&format!("itself-{n}"));
+        lock(&s.osn).configure(context(&engine_lock(&s.engine)));
+        s.hear();
+        if what == "off" {
+            s.turn(|s| s.fd_active = true);
+        }
+        let busy = (what == "busy").then(|| engine_lock(&s.engine));
+        let [_, asking @ ..] = workers(&s.engine, &s.osn, &s.outbox, &s.heard, &server.url, now);
+        for (_, mut wake) in asking {
+            wake();
+        }
+        drop(busy);
+        let expected: &[&str] = match what {
+            "control" => &["/v0/heard", "/v0/outcome", "/v0/score", "/v0/station"],
+            _ => &[],
+        };
+        assert_eq!(server.routes(), expected, "{what}");
+    }
+}
+
+/// The engine is busy, so what the operator last chose cannot be read: nothing starts, though each
+/// kind of request is due and the last reading said on. The wait is not lost: free again, they go.
+/// Turned off while it was busy, they do not.
+#[test]
+fn a_busy_engine_starts_nothing_and_the_next_wake_tries_again() {
+    std::thread::scope(|scope| {
+        for off in [false, true] {
+            scope.spawn(move || {
+                let server = stand_in(|_| Some(Duration::ZERO));
+                let s = station(if off { "busy-off" } else { "busy" }, &server.url);
+                // The first turn is over: both outboxes went, and the details. No decode yet.
+                server.wait_for("/v0/heard");
+                let before = server.routes();
+                assert_eq!(before, ["/v0/heard", "/v0/outcome", "/v0/station"]);
+                std::thread::sleep(Duration::from_secs(1));
+                let mut eng = engine_lock(&s.engine);
+                if off {
+                    let mut now_off = eng.settings().clone();
+                    (now_off.osn.take_part, now_off.osn.show_scores) = (false, false);
+                    eng.apply_settings(now_off);
+                }
+                s.hear();
+                std::thread::sleep(WAKES);
+                assert_eq!(server.routes(), before, "asked while it could not be read");
+                drop(eng);
+                if off {
+                    std::thread::sleep(WAKES);
+                    assert_eq!(server.routes(), before, "off");
+                } else {
+                    server.wait_for("/v0/score");
+                }
+            });
+        }
+    });
+}
+
+/// ⛔ An off is seen while every request hangs, so nothing decoded during it is collected, and on
+/// again soon after it is not sent as if there had been no off.
+#[test]
+fn an_off_is_seen_while_every_request_hangs() {
+    let server = stand_in(|_| Some(Duration::from_secs(15)));
+    let s = station("hang", &server.url);
+    s.hear();
+    server.wait_for("/v0/score");
+    server.wait_for("/v0/outcome");
+    assert!(lock(&s.osn).switches().heard, "CONTROL");
+    s.turn(|s| s.fd_active = true);
+    std::thread::sleep(WAKES);
+    assert_eq!(lock(&s.osn).switches(), Default::default());
+    assert_eq!(server.routes(), ["/v0/outcome", "/v0/score"]);
+}
+
+/// A contact logged while the score request that backs it is still out keeps its record: it is
+/// settled once the reply is in, and not dropped for want of it.
+#[test]
+fn a_record_waits_for_the_reply_that_backs_it() {
+    let s = station_at_rest("backed");
+    s.outbox.clear().unwrap();
+    let osn = &s.osn;
+    lock(osn).configure(context(&engine_lock(&s.engine)));
+    let t = now();
+    let mut pass = 0;
+    lock(osn).on_decoded(t, "CQ K1ABC FN42", -10, "20m", "FT8");
+    assert!(lock(osn).score_request(t).is_some());
+    for over in [t + 1, t + 31] {
+        lock(osn).on_keyed(over, "K1ABC Q0TEST EN52", "20m", "FT8");
+    }
+    lock(osn).on_logged(t + 40, "K1ABC", "20m", "FT8");
+    records_pass(osn, &s.outbox, &s.heard, &mut pass, t + 41);
+    assert!(s.outbox.contents().is_empty(), "not settled yet");
+    let scores = r#"{"v":1,"asOf":1,"ttl":120,"me":null,"scores":[],"attribution":"x"}"#;
+    lock(osn).score_done(
+        t + 42,
+        Ok(Reply {
+            status: 200,
+            body: scores.into(),
+            retry_after: None,
+        }),
+    );
+    records_pass(osn, &s.outbox, &s.heard, &mut pass, t + 43);
+    assert_eq!(s.outbox.contents().lines().count(), 1);
+}
+
+/// Runs the test `name` again in a process of its own, for what is once and for all in a process.
+/// True in the parent, once the child has passed; false in the child.
+pub(crate) fn in_a_child(name: &str) -> bool {
+    const CHILD: &str = "NEXUS_OSN_OFF_CHILD";
+    if std::env::var(CHILD).is_ok() {
+        return false;
+    }
+    let out = tempo_core::process::command(std::env::current_exe().expect("test binary"))
+        .args(["--exact", name, "--nocapture"])
+        .env(CHILD, "1")
+        .output()
+        .expect("re-run this test binary");
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success() && said.contains("1 passed"),
+        "the child failed: {said}\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    true
+}
+
+/// ⛔ Nexus closing: its threads run on until the process ends, which can be a minute later, and
+/// nothing more starts, though what is next in the upload thread's turn is due.
+#[test]
+fn nothing_starts_once_nexus_is_closing() {
+    if in_a_child("osn::off_means_off::nothing_starts_once_nexus_is_closing") {
+        return;
+    }
+    let server = stand_in(until_the_change);
+    let s = station("closing", &server.url);
+    s.hear();
+    server.wait_for("/v0/score");
+    server.wait_for("/v0/outcome");
+    closing();
+    std::thread::sleep(WAKES + WAKES);
+    assert_eq!(server.routes(), ["/v0/outcome", "/v0/score"]);
+}
+
+/// Where closing begins: the quit that holds the window to save the log, before it waits on
+/// anything, and the cleanup every quit runs, first of all. The Windows update's save is not one:
+/// Nexus goes on when its install fails.
+#[test]
+fn every_quit_tells_the_network_first() {
+    let body = |src: &'static str, head: &str| {
+        let from = &src[src.find(head).unwrap_or_else(|| panic!("`{head}`"))..];
+        &from[..from.find("\n}\n").unwrap()]
+    };
+    let (lib, quit) = (include_str!("../lib.rs"), include_str!("../quit.rs"));
+    for (body, tells, before) in [
+        (
+            body(lib, "\nfn quit_cleanup("),
+            "    osn::closing();\n",
+            "stop_the_radio();",
+        ),
+        (
+            body(quit, "\nfn begin("),
+            "    crate::osn::closing();\n",
+            "std::thread::Builder::new()",
+        ),
+    ] {
+        assert!(body.find(tells).expect(tells) < body.find(before).expect(before));
+    }
+    assert!(!body(quit, "\npub(crate) fn save_before_the_installer(").contains("osn::closing()"));
+}

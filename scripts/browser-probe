@@ -566,8 +566,12 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         stand under the map, cover none of it and take at most 35 px, each sample beside its words,
                         at 1366×768 and 2560×1440 in all nine languages; a station answers a hover, a click and a
                         drag where it is drawn, after a resize and in the pop-outs too; and the 3-D globe's and
-                        APRS's panels start folded on a small window. A strip over the map and a hover off a
-                        station must be caught (controls) (ui/probe/mapkeys-probe.mjs; it builds nothing)
+                        APRS's panels start folded on a small window; and on every board that offers the map, it
+                        fills its panel at 1366×768, 1920×1080 and 3440×1440 and at Text size Large and Larger, with
+                        Stop TX where it stood and every control of the other panels in reach; above the transmit strip
+                        its least height moves nothing, wherever the divider stands. A strip over the map, a hover off a
+                        station, a map as tall as its bars and a least height put back above the strip must be caught
+                        (controls) (ui/probe/mapkeys-probe.mjs; it builds nothing)
   --desktop owntag      your own station on every map in the real app: the callsign tag on Conditions (Flat, Globe, Beam,
                         3D), the Conditions board on the side stage beside FT at 3440×1440, Satellites and APRS in both
                         themes and at every Text size, inside the map, over no spot, station, sun or moon (their pixels

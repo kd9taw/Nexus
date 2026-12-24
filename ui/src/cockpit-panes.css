@@ -1926,6 +1926,7 @@
   --board-inset: var(--free-board-inset, 8px);
   --board-col-min: 16em;
   --board-row-min: min(10em, calc(0.25 * var(--vh-eff)));
+  --board-map-floor: min(22em, calc(0.375 * var(--text-scale) * var(--vh-eff)));
 }
 .board-canvas {
   flex: 1 1 0;
@@ -1962,6 +1963,7 @@
   z-index: 0;
   isolation: isolate;
   --cockpit-pane-flex: initial;
+  --board-map-floor: 0px;
   --board-head-fill-h: max(clamp(5em, var(--board-head-fill, 11em), calc(var(--board-head-fill-cap, 0.3) * var(--vh-eff))), var(--board-head-floor, 0px));
 }
 .board-cell {
@@ -2094,8 +2096,18 @@
   display: flex;
   flex-direction: column;
 }
-/* THE MAP'S PANEL (`.section-map`): the Conditions map on a section board, in a panel of its own like every other
-   box there; its one child (`.conditions-cell`) fills it. */
+/* THE MAP'S PANEL (`.section-map`): the box the Conditions map stands in on any board but Conditions' own. On a section
+   board a panel of its own, its one child (`.conditions-cell`) filling it; on a free board the panel's frame
+   (features/widgets/WidgetView); on a cockpit's board, where the map is drawn bare, the map itself
+   (features/widgets/conditions/ConditionsMapWidget), which fills its widget frame or the frame above. Inside a
+   `.conditions-cell`, a grid, the map's track gives it its size and `flex` says nothing.
+   ITS LEAST HEIGHT (`--board-map-floor`, set on the frame and named by the widget's `minHeightKnob`): its picker, its
+   toolbar and its keys stand 100 to 190 px tall on most boards, more where they wrap in a narrow column, so the
+   widget's own 12em was all bars and no map. 22em leaves a map under them, and yields on a short window, so an FT
+   canvas at 1366×768 does not scroll for it. What it yields to is a share of the window that grows with Text size, as
+   the bars do: held at the Normal share, Phone's and CW's bars took all of it at Larger. IN THE HEAD IT IS 0: a cell
+   that spans the radio line's row and the waterfall's would push the head, and Stop TX under it, down by what the
+   least height lacked. There the head's own height decides, and the map keeps the widget's 12em. */
 .section-map {
   flex: 1 1 auto;
   min-width: 0;

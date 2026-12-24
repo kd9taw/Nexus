@@ -10,6 +10,7 @@
 use super::*;
 use tempo_app::engine::TxFreqVerdict;
 
+mod other_answers;
 mod radio_changed_at_the_key;
 
 /// How the radio answers `S 0`.
@@ -63,6 +64,10 @@ struct Radio {
     at_each_line: Option<Told>,
     /// Done once, when a line starting so has come and its answer has not gone out yet.
     before_answer: Option<BeforeAnswer>,
+    /// What it answers to a line starting so, ahead of everything below.
+    says: Vec<(&'static str, &'static str)>,
+    /// Every line that came.
+    asked: Vec<String>,
 }
 
 type BeforeAnswer = (&'static str, Box<dyn FnOnce() + Send>);
@@ -75,6 +80,10 @@ impl Radio {
         if self.dead {
             self.lost.push(line.to_string());
             return None;
+        }
+        self.asked.push(line.to_string());
+        if let Some((_, says)) = self.says.iter().find(|(l, _)| line.starts_with(l)) {
+            return Some(says.to_string());
         }
         if ["S ", "I ", "F ", "T "].iter().any(|v| line.starts_with(v)) {
             self.wire.push(line.to_string());
