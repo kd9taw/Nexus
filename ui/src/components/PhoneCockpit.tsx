@@ -12,7 +12,7 @@
 // name and the rig's own group plates (DSP, NR, AGC, BW, REC, SPLIT) are invariant tokens
 // and stay in the code.
 import { localizeRefusal } from '../radioRefusal'
-import { Fragment, useEffect, useMemo, useState, useRef, type ReactNode } from 'react'
+import { Fragment, useEffect, useMemo, useState, useRef, type CSSProperties, type ReactNode } from 'react'
 import { dismissTuneNote, useTuneNote } from '../features/yaesuTuneNote'
 import { BOX_IDS, PHONE_PANEL_IDS, PHONE_PANELS, boxEntries, isBoxId, type BoxId, type PhonePanelId, type PanelLayoutApi } from '../features/panelState'
 import { isStockPlacement, regionGroups, type PaneDrop } from '../features/panelPlace'
@@ -21,7 +21,7 @@ import { composingText } from '../features/contestExchange'
 import type { AppSnapshot, FieldDayStatus, NeedTag, Settings, SpotRow } from '../types'
 import { isOnAir } from '../types'
 import { PhoneScope } from './PhoneScope'
-import { TxMeters, TxMetersPane, TX_METERS_PANE_WEIGHT, TX_METERS_WHEN } from './TxMeters'
+import { hasTxBw, TxBwButton, TxMeters, TxMetersPane, TX_METERS_PANE_WEIGHT, TX_METERS_WHEN } from './TxMeters'
 import { BandStrip } from './BandStrip'
 import { PanelsMenu } from './PanelsMenu'
 import { ArrangePanes } from './panes/ArrangePanes'
@@ -35,7 +35,7 @@ import { boardFormOf } from '../features/widgets/formOption'
 import { PHONE_SIMPLE_BOARD } from '../features/widgets/radio/radioBoards'
 import { AmpStrip } from './AmpStrip'
 import { CockpitTxStrip } from './CockpitTxStrip'
-import { TxAlarmBanner } from './TxAlarmBanner'
+import { TxAlarmBanner, useTxAlarmUp } from './TxAlarmBanner'
 import { CockpitPaneFrame } from './panes/CockpitPaneFrame'
 import { FreedvPane } from './FreedvPane'
 import { RegionColumnSeams } from './panes/RegionColumnSeams'
@@ -45,7 +45,7 @@ import { PaneCloseButton } from './panes/PaneCloseButton'
 import { PaneSeam } from './PaneSeam'
 import { SCOPE_SPLIT_MAX, SCOPE_SPLIT_MIN } from '../features/paneSeam'
 import { LEFT_SIDE_MIN_VW, regionColsStyle } from '../features/paneColumns'
-import { useEffectiveHeightAtLeast, useEffectiveWidthAtLeast } from '../useViewport'
+import { useEffectiveHeightAtLeast, useEffectiveWidthAtLeast, useViewportClass } from '../useViewport'
 import { useCompactChrome } from '../features/compactChrome'
 import { HeaderOverflow } from './HeaderOverflow'
 import { SpotsPanel } from './SpotsPanel'
@@ -209,6 +209,8 @@ const CONTOUR = 'CONTOUR'
 const CONTOUR_FREQ_STEP_HZ = 10
 /** The transmit monitor's own plate, as it is printed on a front panel. */
 const MON = 'MON'
+/** The transmit bandwidth's plate, set apart from the receive filter's BW. */
+const TX_BW = 'TX BW'
 const DB = 'dB'
 const DBM = 'dBm'
 const REC = 'REC'
@@ -813,6 +815,8 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   // The compact chrome (features/compactChrome): md and up, the meters stand in the TX strip and the
   // dock is one row.
   const chrome = useCompactChrome()
+  const laptopWide = useViewportClass() === 'md'
+  const alarmUp = useTxAlarmUp(snap.txAlarms)
   // The frame's Contact pane: where the log form draws its station card (LogEntry `recallHost`).
   const [contactHost, setContactHost] = useState<HTMLDivElement | null>(null)
   // The frame's scope: where its toolbar is drawn (the scope's title row).
@@ -2119,8 +2123,8 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   // tuning, while anything transmits — the rig's own PTT included.
   // The TX meters' COMP row sets what the chain's COMP controls set, through the same verbs and
   // under the same capability verdicts: a control dead or hidden in the chain is not offered on
-  // the meter either. The transmit-bandwidth step has no chain twin; TxMeters shows it only once
-  // the radio has read one back.
+  // the meter either. The transmit-bandwidth step is one button in both (TxMeters `TxBwButton`), there
+  // only once the radio has read one back.
   const txMeterControls = {
     onCompLevel: show('COMPLVL') && !dead('COMPLVL') ? (frac: number) => changeComp(Math.round(frac * 100)) : undefined,
     onProc:
@@ -3167,6 +3171,15 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
               </label>
             </div>
             )}
+            {/* The transmit bandwidth's second home: the strip's meters drop COMP and its buttons where the line is short. */}
+            {hasTxBw(snap.radio) && (
+            <div className="ph-chain-item">
+              <span className="ph-dsplev">
+                <span>{TX_BW}</span>
+                <TxBwButton radio={snap.radio} onPick={txMeterControls.onTxBw} className="ph-dsp-btn" />
+              </span>
+            </div>
+            )}
     </>
   )
   // The monitor level.
@@ -3365,6 +3378,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
       readout={more?.readout}
       tail={more?.tail}
       alarm={<TxAlarmBanner alarms={snap.txAlarms} onSnap={onSnap} />}
+      alarmUp={alarmUp}
       radio={snap.radio}
       onSetTxEnabled={
         driving
@@ -3593,8 +3607,12 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
             WHEN CAT REPORTS ONE and the last commanded value otherwise, and the snapshot
             does not say which it is — so neither mark would be supportable. The measured
             watts beside it are evidence of their own and need none. */}
-        {lastPoW.current != null && (
-          <span className="ph-txc-sub">{t('phone.tx.lastOver', { watts: Math.round(lastPoW.current) })}</span>
+        {(lastPoW.current != null || framed) && (
+          // The digits short of a kilowatt's four, and before the first over the whole of it unseen: the strip keeps its room
+          // (radioScreen.css), so neither a reading nor the first key moves anything.
+          <span className="ph-txc-sub" style={{ '--digits-short': Math.max(0, 4 - String(Math.round(lastPoW.current ?? 0)).length), visibility: lastPoW.current == null ? 'hidden' : undefined } as CSSProperties}>
+            {t('phone.tx.lastOver', { watts: Math.round(lastPoW.current ?? 0) })}
+          </span>
         )}
       </span>
       {/* ⚠️ VOX IS A SAFETY LINE, not a status one, and it belongs on the contract because
@@ -3608,8 +3626,9 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
           seven owners, and a second wording here could disagree with the one that really
           holds the rig. Absent when nobody does: an idle transmitter is not news. */}
       {snap.radio.txBusyReason && (
-        <span className="ph-txc-cell ph-txc-busy" data-txc="busy" title={snap.radio.txBusyReason}>
-          {snap.radio.txBusyReason}
+        <span className="ph-txc-cell ph-txc-busy" data-txc="busy" data-fit-floor="" title={snap.radio.txBusyReason}>
+          {/* Who holds it, then what to do about it: each is drawn whole or not at all (radioScreen.css). */}
+          {snap.radio.txBusyReason.split(/(?= — )/).map((words) => <span key={words} className="ph-txc-busy-words">{words}</span>)}
         </span>
       )}
     </div>
@@ -3866,7 +3885,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
         </>
       }
     >
-      <CockpitDial radio={snap.radio} onSnap={onSnap} onCommitDial={commitDial} wheelTune digitTune wheelStepHz={tuneStep} wheelSensitivity={wheelSensitivity} />
+      <CockpitDial radio={snap.radio} onSnap={onSnap} onCommitDial={commitDial} wheelTune digitTune wheelStepHz={tuneStep} wheelSensitivity={wheelSensitivity} well={false} />
       <VfoBandActivity
         radio={snap.radio}
         markers={hasBandPane}
@@ -4036,12 +4055,12 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
               {/* Said, not pretended: the source sweeps less than the band (an IC-9700's ±500 kHz on
                   2 m, a 48 kHz TCI stream), so what is drawn is the part it covers. */}
               {bandFit && onlyPart(scopeFeed, bandFit) && (
-                <span className="ph-scope-sub" role="status">
+                <span className="ph-scope-sub" role="status" title={t('phone.rfZoom.band.partial')}>
                   {t('phone.rfZoom.band.partial')}
                 </span>
               )}
               {slowScope && (
-                <span className="ph-scope-sub" role="status">
+                <span className="ph-scope-sub" role="status" title={t('scope.slow.hint')}>
                   {t('scope.slow.hint')}
                 </span>
               )}
@@ -4085,10 +4104,14 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
   // `inFrame && scopeCompact` (the placement's form): the picture only, its head row (the title, the span controls,
   // the scope's own toolbar, the view chips, the palette and the ✕) behind the ⚙ at its corner (components/FrameSheet
   // `PanelTools`); every control is the same.
+  // ONE ROW OVER THE RADIO'S SCOPE on a laptop-wide window (md, under 1600 px): its nine span buttons and the full
+  // toolbar took two, from a picture 70 px high. The set-once controls stand behind the scope's ⚙ there (PhoneScope
+  // `oneRow`). The audio view, whose span buttons are few, is one row with everything in it at every width.
+  const scopeOneRow = laptopWide && nativeRf && !scopeCompact
   const scopeSectionEl = (inFrame: boolean) => (
       <section className={`ph-scope-panel${inFrame ? ' radio-scope-cell' : ''}`} ref={scopePanelRef} data-form={inFrame && scopeCompact ? 'compact' : undefined}>
         <PanelTools compact={inFrame && scopeCompact} label={t('simple.tools.aria')} title={t('simple.tools.title')}>
-        <div className="ph-scope-head">
+        <div className="ph-scope-head" data-one-row={inFrame && scopeOneRow ? '' : undefined}>
           {(() => {
             // Honest per feed: soundcard FFT = the demodulated RX audio; a native
             // panadapter = the real RF spectrum, so name it a panadapter and show its span.
@@ -4101,7 +4124,8 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
             return (
               <span
                 className="ph-scope-title"
-                title={rf ? t('phone.scope.nativeRf.title') : t('phone.scope.audio.title')}
+                // The range too: the row cuts it first where it is short of room.
+                title={rf ? `${t('phone.scope.nativeRf.title')}\n${scopeSub.slice(2)}` : t('phone.scope.audio.title')}
               >
                 {rf ? t('phone.scope.nativeRf.label') : t('phone.scope.audio.label')}{' '}
                 <span className="ph-scope-sub">{scopeSub}</span>
@@ -4136,6 +4160,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
             key={singleFeed}
             feed={singleFeed}
             toolbarHost={inFrame && chrome.wide ? scopeTools : undefined}
+            oneRow={inFrame && scopeOneRow}
             hideSmeter
             wheelSliders
             active={active}

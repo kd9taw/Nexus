@@ -347,6 +347,17 @@ pub enum Command {
         slice: u8,
         mode: Mode,
     },
+    /// `slice set <n> rtty_mark=<0–4000>`: the audio tone, Hz, the slice's frequency reads in RTTY
+    /// mode (FlexRadio's API documentation, `TCPIP-slice`).
+    SliceRttyMark {
+        slice: u8,
+        hz: u32,
+    },
+    /// `slice set <n> rtty_shift=<0–2000>`: how far below the mark the space is, Hz (same page).
+    SliceRttyShift {
+        slice: u8,
+        hz: u32,
+    },
     /// `filt <n> <low Hz> <high Hz>`.
     SliceFilter {
         slice: u8,
@@ -582,6 +593,8 @@ pub enum EncodeError {
     Channel(u8),
     /// A CW speed outside the keyer's 5–100 WPM.
     Speed(u32),
+    /// An RTTY mark over 4000 Hz or a shift over 2000 Hz.
+    RttyTone(u32),
     /// A spot lifetime of 0 (for ever) or over [`SPOT_LIFETIME_MAX`].
     Lifetime(u32),
 }
@@ -612,6 +625,14 @@ fn level(value: i32) -> Result<i32, EncodeError> {
     }
 }
 
+fn rtty_hz(hz: u32, max: u32) -> Result<u32, EncodeError> {
+    if hz <= max {
+        Ok(hz)
+    } else {
+        Err(EncodeError::RttyTone(hz))
+    }
+}
+
 /// The object id as the radio's commands take it.
 fn id(value: u32) -> String {
     format!("0x{value:08x}")
@@ -624,6 +645,8 @@ impl Command {
             Command::SliceRemove { slice }
             | Command::SliceTune { slice, .. }
             | Command::SliceMode { slice, .. }
+            | Command::SliceRttyMark { slice, .. }
+            | Command::SliceRttyShift { slice, .. }
             | Command::SliceFilter { slice, .. }
             | Command::SliceAgcMode { slice, .. }
             | Command::SliceAgcThreshold { slice, .. }
@@ -728,6 +751,12 @@ pub fn render(command: &Command) -> Result<Rendered, EncodeError> {
             text
         }
         Command::SliceMode { slice, mode } => format!("slice set {slice} mode={}", mode.as_str()),
+        Command::SliceRttyMark { slice, hz } => {
+            format!("slice set {slice} rtty_mark={}", rtty_hz(*hz, 4_000)?)
+        }
+        Command::SliceRttyShift { slice, hz } => {
+            format!("slice set {slice} rtty_shift={}", rtty_hz(*hz, 2_000)?)
+        }
         Command::SliceFilter {
             slice,
             low_hz,
@@ -988,6 +1017,8 @@ pub(super) mod tests {
             Command::WaterfallRemove {
                 waterfall: 0x4200_0000,
             },
+            Command::SliceRttyMark { slice: 0, hz: 2125 },
+            Command::SliceRttyShift { slice: 0, hz: 170 },
             Command::SliceDax {
                 slice: 0,
                 channel: 1,
@@ -1028,6 +1059,8 @@ pub(super) mod tests {
                 | Command::SliceRemove { .. }
                 | Command::SliceTune { .. }
                 | Command::SliceMode { .. }
+                | Command::SliceRttyMark { .. }
+                | Command::SliceRttyShift { .. }
                 | Command::SliceFilter { .. }
                 | Command::SliceAgcMode { .. }
                 | Command::SliceAgcThreshold { .. }
@@ -1378,6 +1411,17 @@ pub(super) mod tests {
             Some(Target::Slice(1))
         );
         assert_eq!(Command::StreamCreateDaxRx { channel: 3 }.target(), None);
+    }
+
+    #[test]
+    fn the_rtty_mark_and_shift_are_written_within_the_radios_ranges() {
+        let text = |c: Command| render(&c).map(|r| r.text().to_string());
+        let mark = |hz| text(Command::SliceRttyMark { slice: 1, hz });
+        let shift = |hz| text(Command::SliceRttyShift { slice: 1, hz });
+        assert_eq!(mark(1275).unwrap(), "slice set 1 rtty_mark=1275");
+        assert_eq!(shift(170).unwrap(), "slice set 1 rtty_shift=170");
+        assert!(mark(4_000).is_ok() && mark(4_001).is_err());
+        assert!(shift(2_000).is_ok() && shift(2_001).is_err());
     }
 
     #[test]

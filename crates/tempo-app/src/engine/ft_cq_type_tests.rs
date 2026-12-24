@@ -180,6 +180,7 @@ fn a_restored_activation_changes_nothing_until_confirmed() {
         .set_activation("POTA", "US-1234", vec![])
         .expect("started");
     assert_eq!(before.snapshot().cq_type.as_deref(), Some("POTA"));
+    before.journal_mark().wait();
 
     let mut e = station();
     e.set_activation_path(path);
