@@ -3751,7 +3751,7 @@ export const ZH_HANT: PartialCatalog = {
   "settings.radios.card.audioDefault": "預設",
   "settings.radios.bands.hint": "覆蓋頻段（用於自動頻段路由；無 = 覆蓋全部）：",
   "settings.radios.add.action": "+ 新增電台",
-  "settings.radios.hint.multi": "下方的連接和聲音屬於「{{name}}」。每台電台都有自己的設定：點選任意電台的「編輯」即可配置它，而不會改變你正在操作的電台；「設為活動」則交換你的操作電台。以下設定為所有電台共用：「讀取副接收機」、「滾輪調諧靈敏度」和「共享連線埠」。",
+  "settings.radios.hint.multi": "下方的連接和聲音屬於「{{name}}」。每台電台都有自己的設定：點選任意電台的「編輯」即可配置它，而不會改變你正在操作的電台；「設為活動」則交換你的操作電台。以下設定為所有電台共用：「讀取副接收機」、「滾輪調諧靈敏度」和「共享連線埠」。如果未在使用的電台處於開啟狀態，Nexus 會監聽它：變更其連線埠、速率、型號、PTT 方式或序列線路設定，可能會立即重新連接該電台。為任何電台選擇發射音效卡，都會丟棄等待發出的訊息。",
   "settings.radios.hint.single": "同時執行兩台電台 — 例如一台 HF 電台加一台不同天線的 VHF/UHF 電台？新增第二台電台；之後你可編輯其中任意一台而不打斷正在操作的電台。新手可忽略此項。",
   "settings.radios.simultaneous.aria": "同時執行所有電台",
   "settings.radios.simultaneous.hint": "<b>同時執行所有電台</b> — 啟動 Nexus 時會詢問本視窗驅動哪台電台；每台電台各有自己的視窗。它們共享一個日誌簿。若你一次只使用一台電台，請保持關閉（仍可從頂欄在它們之間切換）。",

@@ -583,3 +583,113 @@ fn a_second_radio_without_its_own_lines_acts_as_before_until_they_are_set() {
     assert_eq!((own(&e, 1).1, own(&e, 1).2), (fresh.1, fresh.2));
     assert_eq!(own(&e, 0), radio0, "radio 0's lines");
 }
+
+/// Every key an edit of a radio can carry, as the profile writes it.
+fn editable_keys(e: &Engine) -> Vec<String> {
+    let all = page_settings();
+    let edit = serde_json::to_value(page_edit(e, 0, &all)).unwrap();
+    edit.as_object().unwrap().keys().cloned().collect()
+}
+
+/// Radio `id` edited so that `key` alone changes to a value it did not have: what
+/// `(the over planned before it, what waited)` came to, or `None` where no value was taken.
+fn after_an_edit_of(key: &str, in_use: bool) -> Option<(bool, bool)> {
+    let start = || {
+        let (mut e, plan, wave) = super::settings_save_tests::with_an_over_planned();
+        e.settings.ensure_radio_profiles();
+        e.settings.sync_active_from_flat();
+        let b = e.add_radio();
+        // Written as it is, so that an edit of nothing has nothing of its own to put right.
+        let as_is = page_edit(&e, b, &[]);
+        e.update_radio_profile(b, as_is).unwrap();
+        (e, plan, wave, if in_use { 0 } else { b })
+    };
+    let (e, _, _, id) = start();
+    let was = stored(&e, id);
+    let now = was.get(key).cloned().unwrap_or(serde_json::Value::Null);
+    super::settings_save_tests::other_values(&now)
+        .into_iter()
+        .find_map(|value| {
+            let (mut e, plan, wave, id) = start();
+            let mut all = was.clone();
+            all[key] = value;
+            let edit = serde_json::from_value(all).ok()?;
+            e.update_radio_profile(id, edit).ok()?;
+            if stored(&e, id).get(key) == was.get(key) {
+                return None;
+            }
+            let waits = (e.tx_queue.len(), e.broadcast_queue.len());
+            assert!(waits == (1, 1) || waits == (0, 0), "{key}: {waits:?}");
+            let keys = !e.commit_tx(&plan, wave, plan.slot).is_empty();
+            Some((keys, waits == (1, 1)))
+        })
+}
+
+/// ⛔ PROMISE: whatever an edit changes on the radio IN USE, an over planned before it does not key
+/// and what waited is dropped, as a form save of the same setting does. Every key an edit carries,
+/// read off the edit itself, one added later included. For a radio not in use the same edit drops
+/// nothing.
+#[test]
+fn an_edit_of_the_radio_in_use_drops_what_waits_whatever_it_changes() {
+    let (e, _) = a_in_use_and_b();
+    let keys = editable_keys(&e);
+    assert!(keys.len() > 60, "read only {} keys", keys.len());
+    let (mut kept, mut dropped, mut untried) = (vec![], vec![], vec![]);
+    for key in &keys {
+        match (after_an_edit_of(key, true), after_an_edit_of(key, false)) {
+            (Some(used), Some(other)) => {
+                if used != (false, false) {
+                    kept.push(key.as_str());
+                }
+                if other != (true, true) {
+                    dropped.push(key.as_str());
+                }
+            }
+            _ => untried.push(key.as_str()),
+        }
+    }
+    assert!(untried.is_empty(), "no value was taken: {untried:?}");
+    assert!(dropped.is_empty(), "radio not in use, dropped: {dropped:?}");
+    assert!(kept.is_empty(), "radio in use, still keys: {kept:?}");
+}
+
+/// PROMISE: an edit that changes nothing drops nothing, on the radio in use too, and the dial moved
+/// since the last save is no change of the edit's.
+#[test]
+fn an_edit_that_changes_nothing_keeps_what_waits() {
+    for id in [0, 1] {
+        let (mut e, plan, wave) = super::settings_save_tests::with_an_over_planned();
+        e.settings.ensure_radio_profiles();
+        e.settings.sync_active_from_flat();
+        assert_eq!(e.add_radio(), 1);
+        // As after a dial move: only a save writes the dial into the radio's profile.
+        e.settings.radios[0].last_dial_mhz = 7.074;
+        assert_eq!((e.settings.active_radio, e.settings.dial_mhz), (0, 14.074));
+        let edit = page_edit(&e, id, &[]);
+        e.update_radio_profile(id, edit).unwrap();
+        assert_eq!((e.tx_queue.len(), e.broadcast_queue.len()), (1, 1), "{id}");
+        assert!(!e.commit_tx(&plan, wave, plan.slot).is_empty(), "{id}");
+    }
+}
+
+/// ⛔ PROMISE: an edit of another radio that moves the radio in use, by the port repair, counts as a
+/// change of the radio in use. Radio 1 is in use; radio 0 is given its rigctld port, so radio 1's
+/// moves to a free one.
+#[test]
+fn an_edit_of_another_radio_that_moves_the_one_in_use_drops_what_waits() {
+    let (mut e, b) = a_in_use_and_b();
+    e.set_active_radio(b);
+    let port = e.settings.rigctld_port;
+    e.tx_queue.push_back("KD9TAW TEST".into());
+    e.broadcast_queue.push_back("CQ KD9TAW".into());
+    let gate = e.tx_gate_gen;
+    let mut edit = page_edit(&e, 0, &[]);
+    edit.rigctld_port = port;
+    e.update_radio_profile(0, edit).unwrap();
+    assert_ne!(
+        e.settings.rigctld_port, port,
+        "premise: the repair moved it"
+    );
+    assert_ne!(e.tx_gate_gen, gate);
+    assert_eq!((e.tx_queue.len(), e.broadcast_queue.len()), (0, 0));
+}

@@ -373,8 +373,18 @@ the rig that ends up active.
 ### Rig & CAT
 
 These boxes are those of the radio you picked under **Radios**, its serial lines, split and scope
-source included. Set up a radio that is not in use and nothing is sent to any radio: its settings
-wait until you make it active. **Read the sub receiver** and
+source included. What you set for a radio that is not in use counts when you make it active, and
+the radio in use is left alone. Two things do happen at once:
+
+- If that radio is on, Nexus is listening to it. A new port, speed, model or PTT method closes its
+  port and opens it again; a new serial line setting can do the same. If its cable keys on RTS or
+  DTR, watch the radio while you change these.
+- Choosing its transmit sound card drops the messages waiting to go out, and an over that was
+  about to start, on the radio in use too.
+
+Its split, its scope source and **Receive audio on this computer** reach no radio until then.
+
+**Read the sub receiver** and
 **Wheel tuning sensitivity** are one setting for all your radios. So is **Sharing port**, on
 [Programs that use this radio (rigctld)](#programs-that-use-this-radio-rigctld).
 

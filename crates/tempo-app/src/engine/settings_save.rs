@@ -224,3 +224,23 @@ pub(super) fn keeps_waiting_overs(was: Settings, now: &Settings) -> bool {
     }
     was == *now
 }
+
+/// Whether an edit of one radio ([`Engine::update_radio_profile`]) that turned `was` into `now`
+/// leaves alone what waits to be sent: the form save's own answer, asked of everything but the
+/// radios not in use, which nothing that waits was planned for. The edit does not write the dial
+/// into the profile of the radio in use, as every save does, so that is made good here first.
+pub(super) fn radio_edit_keeps_waiting_overs(mut was: Settings, now: &Settings) -> bool {
+    let mut now = now.clone();
+    now.sync_active_from_flat();
+    let active = now.active_radio;
+    if let Some(p) = now.radios.iter_mut().find(|p| p.id == active) {
+        (p.last_dial_mhz, p.last_band, p.last_sideband) =
+            (now.dial_mhz, now.band.clone(), now.sideband.clone());
+    }
+    for p in was.radios.iter_mut().filter(|p| p.id != active) {
+        if let Some(edited) = now.radios.iter().find(|q| q.id == p.id) {
+            p.clone_from(edited);
+        }
+    }
+    keeps_waiting_overs(was, &now)
+}

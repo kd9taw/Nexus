@@ -5,7 +5,7 @@ use super::settings_save::{keeps_waiting_overs, NOT_TRANSMITTING};
 use super::*;
 
 /// A station on 20 m FT8 with an over planned and built, and one Tempo frame in each queue.
-fn with_an_over_planned() -> (Engine, TxPlan, Vec<f32>) {
+pub(super) fn with_an_over_planned() -> (Engine, TxPlan, Vec<f32>) {
     let mut e = Engine::new("KD9TAW", "EN52", 0);
     e.set_license_class("extra");
     e.set_tier(Tier::Ft8);
@@ -179,7 +179,7 @@ fn every_save_moves_the_remote_log_context() {
 }
 
 /// Values to try for a key now holding `v`: the first the settings take and tell apart is used.
-fn other_values(v: &serde_json::Value) -> Vec<serde_json::Value> {
+pub(super) fn other_values(v: &serde_json::Value) -> Vec<serde_json::Value> {
     use serde_json::{json, Value};
     let mut out = match v {
         Value::Bool(b) => vec![json!(!b)],
