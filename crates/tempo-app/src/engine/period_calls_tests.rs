@@ -1,9 +1,9 @@
 //! The calls over the waterfall are the whole period's: what a period's second decode pass finds
 //! adds to and corrects what its first pass showed, and the next period starts afresh
-//! ([`Engine::show_decodes`], `AppSnapshot::earlier_decodes`).
+//! ([`Engine::show_decodes`], `AppSnapshot::earlier_decodes`). With every decoder for real:
+//! `tests/period_calls.rs`.
 
 use super::*;
-use crate::settings::{DecoderStyle, JtdxPreset};
 
 fn station(tier: Tier) -> Engine {
     let mut e = Engine::new("KD9TAW", "EN52", 0);
@@ -227,78 +227,4 @@ fn a_redecode_adds_to_the_calls() {
     };
     assert_eq!(e.apply_redecode(result), 1);
     assert_eq!(calls(&e), ["K1ABC", "N3QQ", "W2XYZ"]);
-}
-
-/// Every decoder, for real: a station the first pass decodes keeps its call when the second pass
-/// finds another, in FT8 and FT4 with either decoder (and every preset of the JTDX-style one) and
-/// in FT2. FT8 and FT2 decode a period early and at its end; FT4 decodes it once, and again when
-/// the operator presses Decode.
-#[test]
-fn every_decoder_keeps_the_first_passs_calls() {
-    use DecoderStyle::{Jtdx, Standard};
-    let kinds = [
-        (Tier::Ft8, modes::ModeKind::Ft8, Standard, JtdxPreset::Easy),
-        (Tier::Ft8, modes::ModeKind::Ft8, Jtdx, JtdxPreset::Easy),
-        (Tier::Ft8, modes::ModeKind::Ft8, Jtdx, JtdxPreset::Keen),
-        (Tier::Ft8, modes::ModeKind::Ft8, Jtdx, JtdxPreset::Ludicrous),
-        (Tier::Ft4, modes::ModeKind::Ft4, Standard, JtdxPreset::Easy),
-        (Tier::Ft4, modes::ModeKind::Ft4, Jtdx, JtdxPreset::Easy),
-        (Tier::Ft2, modes::ModeKind::Ft2, Standard, JtdxPreset::Easy),
-    ];
-    for (i, (tier, kind, style, preset)) in kinds.into_iter().enumerate() {
-        let what = format!("{tier:?} {style:?} {preset:?}");
-        let mode = modes::make_mode(kind);
-        // A little noise, as a receiver gives: the decoders measure signals against it.
-        let mut seed = 1u32;
-        let mut frame: Vec<f32> = std::iter::repeat_with(|| {
-            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-            0.01 * ((seed >> 16) as f32 / 32_768.0 - 1.0)
-        })
-        .take(mode.frame_samples())
-        .collect();
-        let add = |message: &str, hz: f32, frame: &mut Vec<f32>| {
-            let wave = mode.gen_wave(&mode.encode(message), 12_000.0, hz);
-            for (s, v) in frame.iter_mut().zip(wave) {
-                *s += 0.05 * v;
-            }
-        };
-        add("CQ K1ABC FN31", 800.0, &mut frame);
-        let first = frame.clone();
-        add("CQ W2XYZ FN20", 1700.0, &mut frame);
-        let mut e = station(tier);
-        e.settings.ft8_decoder = style;
-        e.settings.ft4_decoder = style;
-        e.settings.jtdx_preset = preset;
-        // The audio is received on this mode and dial, as `ingest` says of a frame it is handed.
-        e.capture_epoch = e.decode_epoch;
-        let slot = 100 + 10 * i as u64;
-        let (one, two) = match tier {
-            Tier::Ft4 => (FULL, DecodePass::Redecode),
-            _ => (EARLY, FULL),
-        };
-        for (audio, pass, want) in [
-            (first, one, vec!["K1ABC"]),
-            (frame, two, vec!["K1ABC", "W2XYZ"]),
-        ] {
-            let mut found = Found(Vec::new());
-            let job = e.build_decode_job(audio, slot, pass);
-            let result = run_decode_job_streaming(job, &mut found);
-            for d in found.0 {
-                e.apply_streamed_decode(d);
-            }
-            if pass == DecodePass::Redecode {
-                e.apply_redecode(result);
-            } else {
-                e.apply_decode_result(result);
-            }
-            assert_eq!(calls(&e), want, "{what}, {pass:?}");
-        }
-    }
-}
-
-struct Found(Vec<StreamedDecode>);
-impl DecodeProgress for Found {
-    fn found(&mut self, d: StreamedDecode) {
-        self.0.push(d);
-    }
 }
