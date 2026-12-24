@@ -907,8 +907,10 @@ button.nb-chip:hover {
   text-overflow: ellipsis;
 }
 /* A chip that chooses its words by the room (StatusLane `FittedWords`) keeps the width of the ones it has: shrunk, it
-   would cut them. */
+   would cut them. It is the containing block of the words a screen reader hears (`.sr-only`): placed against the page,
+   they stood past the window's edge, and the page's scroll bar lifted Stop TX. */
 .status-chip-fitted {
+  position: relative;
   flex-shrink: 0;
 }
 .status-chip svg {
