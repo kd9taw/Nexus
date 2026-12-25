@@ -936,6 +936,44 @@ mod held {
         );
     }
 
+    /// ⛔ AN OVER THE SESSION HAS ENDED ITSELF IS NOT SAID TO HAVE ENDED FOR WANT OF REQUESTS: a session
+    /// closing for silence ends as it always did, also when the guard's stop goes out after its own.
+    #[test]
+    fn a_silent_connection_is_not_blamed_on_the_guards_stop() {
+        let config = Config {
+            stale_ms: 800,
+            ..Config::new(trx0())
+        };
+        let (addr, heard) = scripted(asks_once);
+        let (conn, hold) = holdable(addr, config, Box::new(NoStreams));
+        let up = |s: &Snapshot| s.rx_audio_fresh && s.model.trx(trx0()).audio.is_true();
+        assert!(conn.wait_until(WAIT, up), "never ready");
+        conn.key(TxStart::Audio).expect("admitted");
+        assert!(conn.wait_until(WAIT, |s| s.timing.first_chrono_ms.is_some()));
+        // In a read until the connection counts as silent, then right after the close's first stop until
+        // the guard's has gone out as well.
+        hold.set(Place::BeforeRead, Duration::from_millis(900));
+        let from = Instant::now();
+        while !hold.taken() {
+            assert!(from.elapsed() < WAIT, "never held");
+            thread::sleep(Duration::from_millis(1));
+        }
+        hold.set(
+            Place::After("trx:0,false"),
+            Duration::from_millis(CHRONO_LIMIT_MS + 500),
+        );
+        assert!(reached(&heard, "trx:0,false;", 2), "no stop of the guard's");
+        assert!(
+            conn.snapshot().phase != Phase::Closed,
+            "premise: the session is held"
+        );
+        let seen = expect(&conn, "the end", |e| matches!(e, Event::Closed { .. }));
+        assert!(
+            !seen.iter().any(|e| matches!(e, Event::Halted(_))),
+            "{seen:?}"
+        );
+    }
+
     /// The control: a connection the server drops part way through an over ends as lost, and nothing
     /// is said to have ended the over.
     #[test]
