@@ -10,8 +10,10 @@
 //     absent at 8, so an old file saves back unchanged, and choosing fewer keeps the keys it hides.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, cleanup, act, fireEvent, screen, waitFor } from '@testing-library/react'
+import { findPageRow } from './settingsPages.testkit'
 import { CwCockpit } from './CwCockpit'
 import { SettingsPanel } from './SettingsPanel'
+import { saveAll } from './settingsSave.testkit'
 import type { AppSnapshot } from '../types'
 import type { FeaturesApi } from '../useFeatures'
 import defaultSettings from './__fixtures__/defaultSettings.json'
@@ -188,9 +190,11 @@ describe("the CW dock's keys at each count", () => {
 
 describe('Settings: the Macro keys choice, and the CW grid that shows what it chose', () => {
   const settingsFeatures = { enabled: () => true, setEnabled: vi.fn(), all: () => [], profile: 'full', setProfile: vi.fn() } as unknown as FeaturesApi
-  async function openSettings(tab: 'CW' | 'Keyboard modes') {
+  async function openSettings(tab: 'CW' | 'RTTY and PSK') {
     for (const name of ['getRigModels', 'getAllRigModels', 'getSerialPortsDetailed', 'getBandPlan', 'getCredentialsStatus', 'getConnectionLog', 'detectRigs'])
       api.get(name).mockImplementation(async () => [])
+    // Settings opens on My station, which reads the feeds: none to report.
+    api.get('getFeedHealth').mockImplementation(async () => null)
     api.get('getAudioDevices').mockImplementation(async () => ({ input: [], output: [] }))
     api.get('appVersion').mockImplementation(async () => '0.0.0')
     render(
@@ -208,13 +212,13 @@ describe('Settings: the Macro keys choice, and the CW grid that shows what it ch
         features={settingsFeatures}
       />,
     )
-    fireEvent.click(await screen.findByRole('tab', { name: tab }))
+    fireEvent.click(await findPageRow(tab))
     await screen.findAllByRole('combobox', { name: /^Macro keys/ })
   }
   // The label wraps the choice and its hint, so the hint is part of the name.
   const countSelects = () => screen.getAllByRole('combobox', { name: /^Macro keys/ }) as HTMLSelectElement[]
   const save = async () => {
-    fireEvent.click(await screen.findByRole('button', { name: /^Save$/i }))
+    await saveAll()
     await waitFor(() => expect(setSettings()).toHaveBeenCalled())
   }
 
@@ -261,7 +265,7 @@ describe('Settings: the Macro keys choice, and the CW grid that shows what it ch
 
   it('RTTY and PSK each have their own choice, written to their own field', async () => {
     withMacros({})
-    await openSettings('Keyboard modes')
+    await openSettings('RTTY and PSK')
     const [rtty, psk] = countSelects()
     expect([rtty.value, psk.value]).toEqual(['8', '8'])
     fireEvent.change(rtty, { target: { value: '12' } })

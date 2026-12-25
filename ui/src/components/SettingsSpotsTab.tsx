@@ -4,16 +4,17 @@
 // forgotten on leaving the tab. Unsaved text, a running test or scan, timers and the form itself live in
 // SettingsPanel and come in as props.
 import type { Settings } from '../types'
+import { SettingsSection } from './SettingsSection'
 import { popupCornerOf } from '../features/popupCorner'
 import { SOUND_IDS, SOUND_TONES, SOUND_VOLUME_MAX_PCT, soundToneOf, soundVolumePctOf } from '../alerts'
 import type { SoundId, SoundTone } from '../alerts'
 import { t } from '../i18n'
-import { T } from '../i18n/T'
 import { SoundsOffNote } from './SoundsOffNote'
 import { CONTINENT_CODES } from '../features/dxccGeo'
 import { continentName } from './CountryExclude'
 import type { FieldKey } from './settingsPanelShared'
 import { WatchlistPanel } from './WatchlistPanel'
+import { Help, SettingsField } from './SettingsHelp'
 
 // #637, Spots & Alerts ▸ Alert sounds. Each sound is named by the label of its own on/off switch,
 // in Alerts or in Accessibility, so the two places use one word for one sound.
@@ -78,11 +79,9 @@ export function SettingsPounce({
               and alert panels this section configures, so the wording matches on both sides.
               The <select> VALUES are persisted tokens and stay here. The rest of this file is
               NOT migrated — see the guard's scope note. */}
-          <fieldset className="settings-section" id="settings-pounce" {...fold('pounce')}>
+          <SettingsSection id="pounce" {...fold('pounce')}>
             <legend>{t('settings.pounce.legend')}</legend>
-            <p className="settings-note">
-              <T k="settings.pounce.note" tags={{ em: <em /> }} />
-            </p>
+            <Help k="settings.pounce.note" tags={{ em: <em /> }} note />
             <label className="settings-field">
               <span className="settings-label">{t('settings.pounce.threshold.label')}</span>
               <select
@@ -96,7 +95,7 @@ export function SettingsPounce({
                 <option value="atnoZoneOrState">{t('settings.pounce.threshold.atnoZoneOrState')}</option>
               </select>
             </label>
-          </fieldset>
+          </SettingsSection>
 
           </>
     </>
@@ -174,12 +173,12 @@ export function SettingsAlerts({
           {/* MIGRATED to the string catalog — see the note on the Pounce section above. The
               band-scope <option> VALUES are persisted tokens; the four labels are one shared
               vocabulary because the same four choices mean the same thing on all three. */}
-          <fieldset className="settings-section" id="settings-alerts" {...fold('alerts')}>
+          <SettingsSection id="alerts" {...fold('alerts')}>
             <legend>{t('settings.alerts.legend')}</legend>
             <div className="settings-grid">
               {/* #391: the corner's pop-ups. ON unless the file says false, so an old settings
                   file keeps them; what still pops up with them off is `popsUpWhenOff` (toast.ts). */}
-              <div className="settings-field">
+              <SettingsField as="div">
                 <label className="settings-toggle">
                   <span className="settings-label">{t('settings.alerts.popups.label')}</span>
                   <button
@@ -192,12 +191,12 @@ export function SettingsAlerts({
                     <span className="toggle-knob" />
                   </button>
                 </label>
-                <span className="settings-hint">{t('settings.alerts.popups.hint')}</span>
-              </div>
+                <Help k="settings.alerts.popups.hint" />
+              </SettingsField>
 
               {/* #321: how long a pop-up stays, at least. 0 (the default, and what an old settings
                   file reads as) is each pop-up's own time; a value only lengthens (toast.ts). */}
-              <div className="settings-field">
+              <SettingsField as="div">
                 <label className="settings-inline-label">
                   <span className="settings-label">{t('settings.alerts.popupDwell.label')}</span>
                   <select
@@ -215,12 +214,12 @@ export function SettingsAlerts({
                     ))}
                   </select>
                 </label>
-                <span className="settings-hint">{t('settings.alerts.popupDwell.hint')}</span>
-              </div>
+                <Help k="settings.alerts.popupDwell.hint" />
+              </SettingsField>
 
               {/* #445: which corner they stand in. A stored corner this build does not know shows
                   (and saves) as bottom right, where they always stood (`popupCornerOf`). */}
-              <div className="settings-field">
+              <SettingsField as="div">
                 <label className="settings-inline-label">
                   <span className="settings-label">{t('settings.alerts.popupCorner.label')}</span>
                   <select
@@ -236,10 +235,10 @@ export function SettingsAlerts({
                     <option value="top-left">{t('settings.alerts.popupCorner.topLeft')}</option>
                   </select>
                 </label>
-                <span className="settings-hint">{t('settings.alerts.popupCorner.hint')}</span>
-              </div>
+                <Help k="settings.alerts.popupCorner.hint" />
+              </SettingsField>
 
-              <div className="settings-field">
+              <SettingsField as="div">
                 <label className="settings-toggle">
                   <span className="settings-label">{t('settings.alerts.myCall.label')}</span>
                   <button
@@ -252,10 +251,10 @@ export function SettingsAlerts({
                     <span className="toggle-knob" />
                   </button>
                 </label>
-                <span className="settings-hint">{t('settings.alerts.myCall.hint')}</span>
-              </div>
+                <Help k="settings.alerts.myCall.hint" />
+              </SettingsField>
 
-              <div className="settings-field">
+              <SettingsField as="div">
                 <label className="settings-toggle">
                   <span className="settings-label">{t('settings.alerts.confirmTier.label')}</span>
                   <button disabled={locked('alertConfirmTier')}
@@ -268,12 +267,12 @@ export function SettingsAlerts({
                     <span className="toggle-knob" />
                   </button>
                 </label>
-                <span className="settings-hint">{t('settings.alerts.confirmTier.hint')}</span>
-              </div>
+                <Help k="settings.alerts.confirmTier.hint" />
+              </SettingsField>
 
               {/* What a "new mode" is, on every surface that shows one: each mode on its own, as it ships, or
                   CW / Phone / Digital as the DXCC mode awards count. */}
-              <div className="settings-field">
+              <SettingsField as="div">
                 <label className="settings-toggle">
                   <span className="settings-label">{t('settings.alerts.newModeByClass.label')}</span>
                   <button disabled={locked('newModeByClass')}
@@ -286,12 +285,12 @@ export function SettingsAlerts({
                     <span className="toggle-knob" />
                   </button>
                 </label>
-                <span className="settings-hint">{t('settings.alerts.newModeByClass.hint')}</span>
-              </div>
+                <Help k="settings.alerts.newModeByClass.hint" />
+              </SettingsField>
 
               {/* The Needed board's opt-in WPX and WAE chips (operator ruling 2026-10-25): off as they
                   ship, since almost every station is an unworked WPX prefix. Chips only, no alert. */}
-              <div className="settings-field">
+              <SettingsField as="div">
                 <label className="settings-toggle">
                   <span className="settings-label">{t('settings.alerts.wpxNeeds.label')}</span>
                   <button disabled={locked('showWpxNeeds')}
@@ -304,10 +303,10 @@ export function SettingsAlerts({
                     <span className="toggle-knob" />
                   </button>
                 </label>
-                <span className="settings-hint">{t('settings.alerts.wpxNeeds.hint')}</span>
-              </div>
+                <Help k="settings.alerts.wpxNeeds.hint" />
+              </SettingsField>
 
-              <div className="settings-field">
+              <SettingsField as="div">
                 <label className="settings-toggle">
                   <span className="settings-label">{t('settings.alerts.waeNeeds.label')}</span>
                   <button disabled={locked('showWaeNeeds')}
@@ -320,12 +319,12 @@ export function SettingsAlerts({
                     <span className="toggle-knob" />
                   </button>
                 </label>
-                <span className="settings-hint">{t('settings.alerts.waeNeeds.hint')}</span>
-              </div>
+                <Help k="settings.alerts.waeNeeds.hint" />
+              </SettingsField>
 
               {/* The county chip (USA-CA), off as it ships: where a station is comes from the callbook
                   answers already kept, never a lookup made for the board. Chip only, no alert. */}
-              <div className="settings-field">
+              <SettingsField as="div">
                 <label className="settings-toggle">
                   <span className="settings-label">{t('settings.alerts.countyNeeds.label')}</span>
                   <button disabled={locked('showCountyNeeds')}
@@ -338,10 +337,10 @@ export function SettingsAlerts({
                     <span className="toggle-knob" />
                   </button>
                 </label>
-                <span className="settings-hint">{t('settings.alerts.countyNeeds.hint')}</span>
-              </div>
+                <Help k="settings.alerts.countyNeeds.hint" />
+              </SettingsField>
 
-              <div className="settings-field">
+              <SettingsField as="div">
                 <label className="settings-toggle">
                   <span className="settings-label">{t('settings.alerts.cq.label')}</span>
                   <button
@@ -354,10 +353,10 @@ export function SettingsAlerts({
                     <span className="toggle-knob" />
                   </button>
                 </label>
-                <span className="settings-hint">{t('settings.alerts.cq.hint')}</span>
-              </div>
+                <Help k="settings.alerts.cq.hint" />
+              </SettingsField>
 
-              <div className="settings-field">
+              <SettingsField as="div">
                 <label className="settings-toggle">
                   <span className="settings-label">
                     {t('settings.alerts.potaNewActivation.label')}
@@ -374,15 +373,13 @@ export function SettingsAlerts({
                     <span className="toggle-knob" />
                   </button>
                 </label>
-                <span className="settings-hint">
-                  {t('settings.alerts.potaNewActivation.hint')}
-                </span>
-              </div>
+                <Help k="settings.alerts.potaNewActivation.hint" />
+              </SettingsField>
 
               {/* The decode alert for a new DXCC, a new grid or a rare grid: its sound and its
                   pop-up (decided at the station, `needed_alert.rs`), on the band the radio is on. Its own
                   switch, and `alertNew` is the only key it writes. */}
-              <div className="settings-field">
+              <SettingsField as="div">
                 <label className="settings-toggle">
                   <span className="settings-label">{t('settings.alerts.newAlerts.label')}</span>
                   <button
@@ -395,8 +392,8 @@ export function SettingsAlerts({
                     <span className="toggle-knob" />
                   </button>
                 </label>
-                <span className="settings-hint">{t('settings.alerts.newAlerts.hint')}</span>
-              </div>
+                <Help k="settings.alerts.newAlerts.hint" />
+              </SettingsField>
 
               {/* Per-type band scopes, one stored choice each. The Needed boards and the need
                   icons follow them, judging each need on its own band (`needScopeOk`,
@@ -404,7 +401,7 @@ export function SettingsAlerts({
                   VHF+ = 6 m and up. Each menu shows and writes its own key and nothing else:
                   they once read Off while the alert was off, though the boards went on following
                   the stored choices, and picking one from there wrote Off into the other two. */}
-              <div className="settings-field">
+              <SettingsField as="div">
                 <label className="settings-inline-label">
                   <span className="settings-label">{t('settings.alerts.dxcc.label')}</span>
                   <select
@@ -419,10 +416,10 @@ export function SettingsAlerts({
                     <option value="all">{t('settings.alerts.scope.all')}</option>
                   </select>
                 </label>
-                <span className="settings-hint">{t('settings.alerts.dxcc.hint')}</span>
-              </div>
+                <Help k="settings.alerts.dxcc.hint" />
+              </SettingsField>
 
-              <div className="settings-field">
+              <SettingsField as="div">
                 <label className="settings-inline-label">
                   <span className="settings-label">{t('settings.alerts.grid.label')}</span>
                   <select
@@ -437,10 +434,10 @@ export function SettingsAlerts({
                     <option value="all">{t('settings.alerts.scope.all')}</option>
                   </select>
                 </label>
-                <span className="settings-hint">{t('settings.alerts.grid.hint')}</span>
-              </div>
+                <Help k="settings.alerts.grid.hint" />
+              </SettingsField>
 
-              <div className="settings-field">
+              <SettingsField as="div">
                 <label className="settings-inline-label">
                   <span className="settings-label">{t('settings.alerts.rareGrid.label')}</span>
                   <select
@@ -455,13 +452,13 @@ export function SettingsAlerts({
                     <option value="all">{t('settings.alerts.scope.all')}</option>
                   </select>
                 </label>
-                <span className="settings-hint">{t('settings.alerts.rareGrid.hint')}</span>
-              </div>
+                <Help k="settings.alerts.rareGrid.hint" />
+              </SettingsField>
 
               {/* WHERE, not which band (#174). Nothing ticked = every continent and every
                   country alerts, which is exactly what this panel did before the setting
                   existed — so an operator who never opens it notices nothing. */}
-              <div className="settings-field">
+              <SettingsField as="div">
                 <span className="settings-label">{t('settings.alerts.geo.label')}</span>
                 {CONTINENT_CODES.map((code) => (
                   <label className="settings-check" key={code}>
@@ -473,10 +470,10 @@ export function SettingsAlerts({
                     <span>{`${continentName(code)} (${code})`}</span>
                   </label>
                 ))}
-                <span className="settings-hint">{t('settings.alerts.geo.hint')}</span>
-              </div>
+                <Help k="settings.alerts.geo.hint" />
+              </SettingsField>
 
-              <div className="settings-field">
+              <SettingsField as="div">
                 <label>
                   <span className="settings-label">{t('settings.alerts.geo.entities.label')}</span>
                   <input
@@ -519,26 +516,26 @@ export function SettingsAlerts({
                     <span>{n}</span>
                   </label>
                 ))}
-                <span className="settings-hint">{t('settings.alerts.geo.entities.hint')}</span>
-              </div>
+                <Help k="settings.alerts.geo.entities.hint" />
+              </SettingsField>
 
             </div>
             <div className="settings-watchlist-block">
               <span className="settings-label">{t('settings.alerts.watchlist.label')}</span>
               <WatchlistPanel />
             </div>
-          </fieldset>
+          </SettingsSection>
 
           {/* #637: how the alert sounds and the cues play, in one place: the volume of them all,
               whether each alert beeps with its pop-up, and a tone per sound. Whether a sound is on
               at all stays with its own switch, in Alerts above and in Accessibility. Every control
               reads a settings file without its key as the sounds always were (`setAlertSounds`). */}
-          <fieldset className="settings-section" id="settings-alert-sounds" {...fold('alert-sounds')}>
+          <SettingsSection id="alert-sounds" {...fold('alert-sounds')}>
             <legend>{t('settings.sounds.legend')}</legend>
-            <p className="settings-note">{t('settings.sounds.note')}</p>
+            <Help k="settings.sounds.note" note />
             <SoundsOffNote />
             <div className="settings-grid">
-              <label className="settings-field">
+              <SettingsField>
                 <span className="settings-label">
                   {t('settings.sounds.volume.label')}{' '}
                   <span className="settings-value">{soundVolumePctOf(form.soundVolumePct)}%</span>
@@ -553,8 +550,8 @@ export function SettingsAlerts({
                   onChange={(e) => updateNum('soundVolumePct', Number(e.target.value))}
                   aria-label={t('settings.sounds.volume.aria')}
                 />
-                <span className="settings-hint">{t('settings.sounds.volume.hint')}</span>
-              </label>
+                <Help k="settings.sounds.volume.hint" />
+              </SettingsField>
 
               {SOUND_BEEP_SWITCHES.map(({ key, sound }) => (
                 <div className="settings-field" key={key}>
@@ -599,8 +596,76 @@ export function SettingsAlerts({
                   </div>
                 )
               })}
+              <SettingsField as="div">
+                <label className="settings-toggle">
+                  <span className="settings-label">
+                    {t('settings.accessibility.txRxEarcon.label')}
+                  </span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={form.soundTxState ?? false}
+                    className={`toggle${form.soundTxState ? ' on' : ''}`}
+                    onClick={() => updateBool('soundTxState', !form.soundTxState)}
+                  >
+                    <span className="toggle-knob" />
+                  </button>
+                </label>
+                <Help k="settings.accessibility.txRxEarcon.hint" />
+              </SettingsField>
+              <SettingsField as="div">
+                <label className="settings-toggle">
+                  <span className="settings-label">
+                    {t('settings.accessibility.decodeTick.label')}
+                  </span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={form.soundDecodeTick ?? false}
+                    className={`toggle${form.soundDecodeTick ? ' on' : ''}`}
+                    onClick={() => updateBool('soundDecodeTick', !form.soundDecodeTick)}
+                  >
+                    <span className="toggle-knob" />
+                  </button>
+                </label>
+                <Help k="settings.accessibility.decodeTick.hint" />
+              </SettingsField>
+              <SettingsField as="div">
+                <label className="settings-toggle">
+                  <span className="settings-label">
+                    {t('settings.accessibility.cwTurnSound.label')}
+                  </span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={form.soundCwTurn ?? false}
+                    className={`toggle${form.soundCwTurn ? ' on' : ''}`}
+                    onClick={() => updateBool('soundCwTurn', !form.soundCwTurn)}
+                  >
+                    <span className="toggle-knob" />
+                  </button>
+                </label>
+                <Help k="settings.accessibility.cwTurnSound.hint" />
+              </SettingsField>
+              <SettingsField as="div">
+                <label className="settings-toggle">
+                  <span className="settings-label">
+                    {t('settings.accessibility.logPromptSound.label')}
+                  </span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={form.soundLogPrompt ?? false}
+                    className={`toggle${form.soundLogPrompt ? ' on' : ''}`}
+                    onClick={() => updateBool('soundLogPrompt', !form.soundLogPrompt)}
+                  >
+                    <span className="toggle-knob" />
+                  </button>
+                </label>
+                <Help k="settings.accessibility.logPromptSound.hint" />
+              </SettingsField>
             </div>
-          </fieldset>
+          </SettingsSection>
           </>
     </>
   )

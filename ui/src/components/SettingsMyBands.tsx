@@ -15,6 +15,7 @@ import { BAND_LABELS } from '../band'
 import { CHIP_BANDS, hideBand, showAllBands, showBand, useMyBands } from '../features/myBands'
 import { pushToast } from '../toast'
 import { t } from '../i18n'
+import { Help, SettingsField } from './SettingsHelp'
 
 const failed = () => pushToast(t('settings.save.failed'), 'error')
 
@@ -22,7 +23,7 @@ export function SettingsMyBands({ readOnly = false }: { readOnly?: boolean }) {
   const my = useMyBands()
   const shownHere = BAND_LABELS.filter((b) => my.offers(b))
   return (
-    <div className="settings-field settings-my-bands">
+    <SettingsField as="div" className="settings-field settings-my-bands">
       {/* Show all bands rides on the label's line, not one of its own: the Station tab is already
           close to a screen and a half at 1366×768. */}
       <div className="settings-my-bands-head">
@@ -63,8 +64,8 @@ export function SettingsMyBands({ readOnly = false }: { readOnly?: boolean }) {
           )
         })}
       </div>
-      <span className="settings-hint">{t('settings.station.myBands.hint')}</span>
+      <Help k="settings.station.myBands.hint" />
       {readOnly && <span className="settings-hint">{t('settings.stationProfiles.atStation')}</span>}
-    </div>
+    </SettingsField>
   )
 }

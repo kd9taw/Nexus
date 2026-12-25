@@ -9,7 +9,7 @@ digipeating.
 
 APRS ships enabled — the wizard turns everything on; there is no goal or mode
 picker to miss it in. If you have trimmed sections, switch APRS back on in
-[Settings ▸ App ▸ Features](settings-reference.md#features).
+[Settings ▸ Nexus itself ▸ Features](settings-reference.md#features).
 
 <!-- TODO: capture screenshot — the APRS cockpit at 1024×768 or wider: the left rail (beacon form, message compose, station table with mixed RF/net rows) beside the map at its default local zoom with a dozen symbols plotted, header showing "144.390 · N. America", "● Monitoring (auto)" and a green "N decoded" chip -->
 
@@ -461,5 +461,5 @@ and nothing was uploaded to make this picture — the figures are a fixture.*
 - [Phone (SSB)](phone.md) — the FM side of the same radio, repeaters and CTCSS
 - [Conditions — map + propagation](connect.md) — the full map, with everything this
   one deliberately leaves off
-- [Settings reference](settings-reference.md) — the Radio tab's Rig & CAT and
-  Audio fieldsets, and the Features toggles this section depends on
+- [Settings reference](settings-reference.md) — the Radio page's Rig & CAT and
+  Audio, and the Features toggles this section depends on

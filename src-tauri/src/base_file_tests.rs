@@ -335,7 +335,7 @@ fn a_change_that_never_landed_is_said_and_its_advice_works() {
         ),
         (
             "simultaneous radios to off could",
-            "switch them on and save, then switch them off and save",
+            "switch them on, then switch them off",
         ),
         (
             "the new radio \"Radio 4\" could",
@@ -1177,6 +1177,23 @@ fn a_reset_radio_does_not_open_as_an_old_one() {
         new > 2 && next > new && last > next,
         "{new}, then {next}, then {last}"
     );
+}
+
+/// A reset whose new radio cannot have its folder changes nothing, and speaks of the reset: nobody
+/// pressed Add radio.
+#[test]
+fn a_reset_that_cannot_make_the_folder_says_nothing_was_reset() {
+    let engine = operating(wired_station(), 0);
+    let folders = config_base();
+    std::fs::create_dir_all(&folders).unwrap();
+    std::fs::remove_dir_all(&folders).unwrap();
+    std::fs::write(&folders, "a file in the folder's place").unwrap();
+    let why = reset_station(&engine).expect_err("no folder can be made");
+    assert!(why.starts_with("Nothing was reset"), "{why}");
+    assert!(!why.contains("add a radio"), "{why}");
+    let added = add_radio_without_a_password(&engine, &NoVault).expect_err("nor for a new radio");
+    assert!(added.starts_with("Couldn't add a radio"), "{added}");
+    assert_eq!(engine_lock(&engine).settings().radios.len(), 3);
 }
 
 /// A reset in a radio's own window leaves the window on that radio. On a new radio 0, a name given

@@ -10,6 +10,7 @@
 // saves on both save paths, and that a settings file from before it loads as Front/Mic.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { saveAll } from './settingsSave.testkit'
 import { SettingsPanel, radioPatch } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import defaultSettings from './__fixtures__/defaultSettings.json'
@@ -158,18 +159,27 @@ const LABEL = /Transmit audio source \(CAT PTT\)/
  *  absence below is an answer and not a render that has not happened yet. */
 async function openRadio() {
   fireEvent.click(await screen.findByRole('tab', { name: 'Radio' }))
-  await screen.findByLabelText(/PTT Method/)
+  await screen.findByLabelText(/PTT Method/, { selector: 'select' })
   await waitFor(() => expect(api.get('getPttMicDataRigModels')).toHaveBeenCalled())
   await new Promise((r) => setTimeout(r, 0))
 }
 
-const choice = () => screen.queryByLabelText(LABEL) as HTMLSelectElement | null
+/** The choice stands on Sound, with the sound cards; the radio it follows is set on Radio. This looks, and goes back. */
+function choice() {
+  fireEvent.click(screen.getByRole('tab', { name: 'Radio' }))
+  const offered = screen.queryByLabelText(LABEL, { selector: 'select' }) as HTMLSelectElement | null
+  expect(document.getElementById('settings-audio'), 'Sound is open').not.toBeNull()
+  fireEvent.click(screen.getByRole('tab', { name: 'Radio' }))
+  return offered
+}
+/** Pick on Sound, as an operator does. */
+function choose(value: string) {
+  fireEvent.click(screen.getByRole('tab', { name: 'Radio' }))
+  fireEvent.change(screen.getByLabelText(LABEL, { selector: 'select' }), { target: { value } })
+}
 
-function clickSave() {
-  const save = screen
-    .getAllByRole('button', { name: 'Save' })
-    .find((b) => (b as HTMLButtonElement).type === 'submit')!
-  fireEvent.click(save)
+async function clickSave() {
+  await saveAll()
 }
 
 function lastCall(name: string): unknown[] {
@@ -206,9 +216,9 @@ describe('Transmit audio source (CAT PTT) — where it is offered', () => {
     renderPanel(settingsFixture({ pttMethod: 'vox' }))
     await openRadio()
     expect(choice(), 'VOX: Nexus sends no key-down at all').toBeNull()
-    fireEvent.change(screen.getByLabelText(/PTT Method/), { target: { value: 'cat' } })
+    fireEvent.change(screen.getByLabelText(/PTT Method/, { selector: 'select' }), { target: { value: 'cat' } })
     expect(choice(), 'control: the same render offers it under CAT').not.toBeNull()
-    fireEvent.change(screen.getByLabelText(/PTT Method/), { target: { value: 'rts' } })
+    fireEvent.change(screen.getByLabelText(/PTT Method/, { selector: 'select' }), { target: { value: 'rts' } })
     expect(choice(), 'a serial keying line has no audio source to choose').toBeNull()
   })
 
@@ -216,10 +226,9 @@ describe('Transmit audio source (CAT PTT) — where it is offered', () => {
     renderPanel(settingsFixture({}))
     await openRadio()
     expect(choice(), 'control: offered on the TS-590S').not.toBeNull()
-    const model = screen.getByLabelText('Enter a Hamlib rig model number directly')
-    fireEvent.change(model, { target: { value: '1042' } }) // Yaesu FTDX10: RIG_PTT_RIG only
+    fireEvent.change(screen.getByLabelText('Enter a Hamlib rig model number directly'), { target: { value: '1042' } }) // Yaesu FTDX10: RIG_PTT_RIG only
     expect(choice(), 'FTDX10').toBeNull()
-    fireEvent.change(model, { target: { value: '2037' } }) // TS-590SG: mic/data
+    fireEvent.change(screen.getByLabelText('Enter a Hamlib rig model number directly'), { target: { value: '2037' } }) // TS-590SG: mic/data
     expect(choice(), 'TS-590SG').not.toBeNull()
   })
 
@@ -227,7 +236,7 @@ describe('Transmit audio source (CAT PTT) — where it is offered', () => {
     renderPanel(settingsFixture({ rigConn: 'omnirig' }))
     await openRadio()
     expect(choice()).toBeNull()
-    fireEvent.change(screen.getByLabelText(/^Connection/), { target: { value: 'serial' } })
+    fireEvent.change(screen.getByLabelText(/^Connection/, { selector: 'select' }), { target: { value: 'serial' } })
     expect(choice(), 'control: the same radio over its serial port').not.toBeNull()
   })
 
@@ -249,9 +258,9 @@ describe('Transmit audio source (CAT PTT) — what it saves', () => {
   it('Rear/Data on the radio being operated rides the settings save as "rear"', async () => {
     renderPanel(settingsFixture({}))
     await openRadio()
-    fireEvent.change(choice()!, { target: { value: 'rear' } })
+    choose('rear')
     expect(choice()!.value).toBe('rear')
-    clickSave()
+    await clickSave()
     await waitFor(() => expect(api.get('setSettings')).toHaveBeenCalled())
     expect((lastCall('setSettings')[0] as Record<string, unknown>).txAudioSource).toBe('rear')
   })
@@ -265,8 +274,8 @@ describe('Transmit audio source (CAT PTT) — what it saves', () => {
     fireEvent.click(edits[0])
     expect(await screen.findByText(/Editing TS-590SG/)).toBeTruthy()
     await waitFor(() => expect(choice()).not.toBeNull())
-    fireEvent.change(choice()!, { target: { value: 'rear' } })
-    clickSave()
+    choose('rear')
+    await clickSave()
     await waitFor(() => expect(api.get('updateRadioProfile')).toHaveBeenCalled())
     const [id, patch] = lastCall('updateRadioProfile') as [number, Record<string, unknown>]
     expect(id).toBe(1)

@@ -4,8 +4,10 @@
 // forgotten on leaving the tab. Unsaved text, a running test or scan, timers and the form itself live in
 // SettingsPanel and come in as props.
 import type { Settings } from '../types'
+import { SettingsSection } from './SettingsSection'
 import { t } from '../i18n'
 import type { FieldKey } from './settingsPanelShared'
+import { Help, SettingsField } from './SettingsHelp'
 
 // Standard EIA CTCSS (PL) tones, Hz — for the FM repeater-access tone picker.
 const CTCSS_TONES = [
@@ -47,11 +49,11 @@ export function SettingsPhoneTab({
                MIGRATED to the string catalog (i18n/hardcoded-strings.test.ts) with the CW tab
                and the rest of the per-mode sections. The <select> VALUES are persisted tokens
                and stay here, as do the CTCSS tones and their unit. */}
-          <fieldset className="settings-section" id="settings-phone" {...fold('phone')} {...cards('phone')}>
+          <SettingsSection id="phone" {...fold('phone')} {...cards('phone')}>
             <legend>{t('settings.phone.legend')}</legend>
             <div className="settings-featgroup">
               <span className="settings-featgroup-title">{t('settings.phone.mode.title')}</span>
-              <label className="settings-field">
+              <SettingsField>
                 <span className="settings-label">{t('settings.phone.mode.label')}</span>
                 <select
                   className="settings-input"
@@ -61,12 +63,12 @@ export function SettingsPhoneTab({
                   <option value="ssb">{t('settings.phone.mode.ssb')}</option>
                   <option value="fm">{t('settings.phone.mode.fm')}</option>
                 </select>
-                <span className="settings-hint">{t('settings.phone.mode.hint')}</span>
-              </label>
+                <Help k="settings.phone.mode.hint" />
+              </SettingsField>
 
               {form.phoneMode === 'fm' && (
                 <>
-                  <label className="settings-field">
+                  <SettingsField>
                     <span className="settings-label">{t('settings.phone.shift.label')}</span>
                     <select
                       className="settings-input"
@@ -77,10 +79,10 @@ export function SettingsPhoneTab({
                       <option value="plus">{t('settings.phone.shift.plus')}</option>
                       <option value="minus">{t('settings.phone.shift.minus')}</option>
                     </select>
-                    <span className="settings-hint">{t('settings.phone.shift.hint')}</span>
-                  </label>
+                    <Help k="settings.phone.shift.hint" />
+                  </SettingsField>
 
-                  <label className="settings-field">
+                  <SettingsField>
                     <span className="settings-label">{t('settings.phone.ctcss.label')}</span>
                     <select
                       className="settings-input"
@@ -96,14 +98,14 @@ export function SettingsPhoneTab({
                         </option>
                       ))}
                     </select>
-                    <span className="settings-hint">{t('settings.phone.ctcss.hint')}</span>
-                  </label>
+                    <Help k="settings.phone.ctcss.hint" />
+                  </SettingsField>
                 </>
               )}
             </div>
             <div className="settings-featgroup">
               <span className="settings-featgroup-title">{t('settings.phone.mic.title')}</span>
-              <label className="settings-field">
+              <SettingsField>
                 <span className="settings-label">{t('settings.phone.voiceMic.label')}</span>
                 <select
                   className="settings-input"
@@ -117,11 +119,11 @@ export function SettingsPhoneTab({
                     </option>
                   ))}
                 </select>
-                <span className="settings-hint">{t('settings.phone.voiceMic.hint')}</span>
-              </label>
-              <span className="settings-hint">{t('settings.phone.mic.hint')}</span>
+                <Help k="settings.phone.voiceMic.hint" />
+              </SettingsField>
+              <Help k="settings.phone.mic.hint" />
             </div>
-          </fieldset>
+          </SettingsSection>
     </>
   )
 }

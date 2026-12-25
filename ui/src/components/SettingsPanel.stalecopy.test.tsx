@@ -11,7 +11,11 @@
 // replaces it, so "changed elsewhere" is a change to `station` after the form has loaded.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor, within, type ByRoleMatcher } from '@testing-library/react'
+import { pageRow } from './settingsPages.testkit'
+import { openSettled, saveAll, saveAll as pressSaves } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
+import { openService } from './serviceLine.testkit'
+import { EN } from '../i18n/en'
 import { SETTINGS_SECTIONS, SETTINGS_TABS } from '../settings/registry'
 import type { FeaturesApi } from '../useFeatures'
 import type { Settings } from '../types'
@@ -114,6 +118,7 @@ function openOn(held: Partial<Settings> = {}) {
   } as unknown as FeaturesApi
   render(
     <SettingsPanel
+      target="station"
       activeRadioId={0}
       scale={1 as never}
       scaleMode={'auto' as never}
@@ -164,17 +169,15 @@ const loaded = () => screen.findAllByDisplayValue('KD9TAW')
 
 /** The operator's own edit, on a tab with no radio in it: QRZ auto-upload on. */
 async function turnOnQrzUpload() {
-  fireEvent.click(screen.getByRole('tab', { name: 'Services' }))
+  fireEvent.click(screen.getByRole('tab', { name: 'Uploads and lookups' }))
+  await openService('QRZ')
   fireEvent.click(await screen.findByRole('switch', { name: /Auto-upload QSOs to QRZ/ }))
 }
 
-/** The footer Save (`type="submit"`) — other sections carry their own "Save …" buttons. */
+/** Everything on the page saved. */
 async function save() {
-  const writes = api.get('setSettings').mock.calls.length
-  fireEvent.click(
-    screen.getAllByRole('button', { name: 'Save' }).find((b) => (b as HTMLButtonElement).type === 'submit')!,
-  )
-  await waitFor(() => expect(api.get('setSettings').mock.calls.length).toBe(writes + 1))
+  await saveAll()
+  await waitFor(() => expect(api.get('setSettings')).toHaveBeenCalled())
 }
 
 const saves: [string, () => Promise<void>][] = [
@@ -192,12 +195,14 @@ const saves: [string, () => Promise<void>][] = [
   ['Download confirmations (LoTW)', async () => {
     await turnOnQrzUpload()
     const writes = api.get('setSettings').mock.calls.length
+    await openService('LoTW')
     fireEvent.click(await screen.findByRole('button', { name: 'Download confirmations' }))
     await waitFor(() => expect(api.get('setSettings').mock.calls.length).toBe(writes + 1))
   }],
   ['Sync eQSL now', async () => {
     await turnOnQrzUpload()
     const writes = api.get('setSettings').mock.calls.length
+    await openService('eQSL')
     fireEvent.click(await screen.findByRole('button', { name: 'Sync eQSL now' }))
     await waitFor(() => expect(api.get('setSettings').mock.calls.length).toBe(writes + 1))
   }],
@@ -233,10 +238,10 @@ describe('a save of the form keeps what changed elsewhere since Settings opened'
   })
 })
 
-describe('Settings ▸ App ▸ Open Spotting Network saves its own edits and no more', () => {
+describe('Settings ▸ Spots and alerts ▸ Open Spotting Network saves its own edits and no more', () => {
   const YES = { takePart: true, showScores: true, consented: true, figures: true, notices: true, watchFields: ['JO'] }
   const osnSwitch = async (name: string) => {
-    fireEvent.click(screen.getByRole('tab', { name: 'App' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Spots and alerts' }))
     return screen.findByRole('switch', { name })
   }
 
@@ -278,7 +283,7 @@ describe('the yes to the band figures, through the real Settings', () => {
   const openApp = async (osn: Settings['osn']) => {
     openOn({ osn })
     await loaded()
-    fireEvent.click(screen.getByRole('tab', { name: 'App' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Spots and alerts' }))
     await screen.findByRole('switch', { name: 'Show scores' })
   }
 
@@ -308,7 +313,7 @@ describe('the yes to the band figures, through the real Settings', () => {
   })
 
   // A no on "Share what my radio decodes" is the operator's own answer, and the form keeps it until Save. The
-  // section is drawn only while the App tab shows, and the form outlives it: leaving the tab (the section's own
+  // section is drawn only while its page shows, and the form outlives it: leaving the tab (the section's own
   // "Station settings" link does) and coming back must not forget that the no was given, or another switch
   // turns it back into a yes and Save sends the decodes. Fresh start, and from a saved yes.
   it.each([
@@ -318,18 +323,18 @@ describe('the yes to the band figures, through the real Settings', () => {
       { takePart: true, showScores: false, consented: true, figures: true, sendHeard: true },
       ['Share how my calls end', 'Show scores', 'Share how my calls end'],
     ],
-  ] as const)('a no on the decodes survives leaving the App tab and coming back (%s)', async (_, osn, clicks) => {
+  ] as const)('a no on the decodes survives leaving its page and coming back (%s)', async (_, osn, clicks) => {
     await openApp(osn)
     if (!osn.takePart) fireEvent.click(osnSwitch('Share how my calls end'))
     const heard = () => osnSwitch('Share what my radio decodes')
     expect(heard().getAttribute('aria-checked'), 'control: decodes on before the no').toBe('true')
     fireEvent.click(heard())
     expect(heard().getAttribute('aria-checked'), 'control: the no').toBe('false')
-    // Leave the App tab and come back: the section is drawn again, the form keeps its edits.
-    fireEvent.click(screen.getByRole('tab', { name: 'Station' }))
+    // Leave the page and come back: the section is drawn again, the form keeps its edits.
+    fireEvent.click(screen.getByRole('tab', { name: 'You' }))
     await loaded()
     expect(screen.queryByRole('switch', { name: 'Show scores' }), 'control: the section left the screen').toBeNull()
-    fireEvent.click(screen.getByRole('tab', { name: 'App' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Spots and alerts' }))
     await screen.findByRole('switch', { name: 'Show scores' })
     for (const name of clicks) fireEvent.click(osnSwitch(name))
     expect(heard().getAttribute('aria-checked'), 'the no was re-ticked after the section was drawn again').toBe('false')
@@ -345,7 +350,7 @@ describe('what the operator changed in the form is what is saved', () => {
     openOn({ fdOperator: 'K1ABC' })
     await loaded()
     changedElsewhere({ fdOperator: 'W9XYZ' })
-    fireEvent.click(screen.getByRole('tab', { name: 'Contesting' }))
+    fireEvent.click(pageRow('Contests'))
     fireEvent.change(await screen.findByDisplayValue('K1ABC'), { target: { value: 'N0AAA' } })
     await save()
     expect(station.fdOperator).toBe('N0AAA')
@@ -377,19 +382,26 @@ describe('what the operator changed in the form is what is saved', () => {
 // exactly one of the two lists.
 describe('an edit made in any section of Settings is saved', () => {
   /** The section's own element: its fieldset, or a group's box. */
-  const inSection = async (id: string) =>
-    within(
-      await waitFor(() => {
-        const el = document.getElementById(`settings-${id}`)
-        if (!el) throw new Error(`section ${id} is not on screen`)
-        return el
-      }),
-    )
+  const inSection = async (id: string) => {
+    const at = await waitFor(() => {
+      const el = document.getElementById(`settings-${id}`)
+      if (!el) throw new Error(`section ${id} is not on screen`)
+      return el
+    })
+    openSettled()
+    return within(at)
+  }
   const clickIn = (id: string, role: ByRoleMatcher, name: string | RegExp) => async () => {
     fireEvent.click((await inSection(id)).getByRole(role, { name }))
   }
   const setIn = (id: string, role: ByRoleMatcher, name: string | RegExp, value: string) => async () => {
     fireEvent.change((await inSection(id)).getByRole(role, { name }), { target: { value } })
+  }
+  /** A service on Uploads and lookups or Other programs: one line, opened first. */
+  const onLine = (id: string, name: string, edit: () => Promise<void>) => async () => {
+    await inSection(id)
+    await openService(name)
+    await edit()
   }
   /** A group that renders its fields only once opened. */
   const opened = (id: string, edit: () => Promise<void>) => async () => {
@@ -419,9 +431,11 @@ describe('an edit made in any section of Settings is saved', () => {
   const EDITS: SectionEdit[] = [
     { section: 'operator-radio', ...field('mygrid', 'EN52', 'EN61', 'FN31'), edit: setIn('operator-radio', 'textbox', /^Grid/, 'FN31') },
     { section: 'radios', ...field('simultaneousRadios', false, false, true), edit: clickIn('radios', 'checkbox', 'Run all radios at the same time') },
-    { section: 'rig-control', ...field('wheelTuneSensitivity', 1, 0.5, 1.5), edit: setIn('rig-control', 'slider', 'Mouse-wheel tuning sensitivity', '1.5') },
+    { section: 'rig-control', ...field('pttMethod', 'cat', 'rts', 'vox'), edit: setIn('rig-control', 'combobox', /^PTT Method/, 'vox') },
+    { section: 'rig-more', ...field('wheelTuneSensitivity', 1, 0.5, 1.5), edit: setIn('rig-more', 'slider', 'Mouse-wheel tuning sensitivity', '1.5') },
     { section: 'rig-advanced', ...field('dataModesPlainSsb', false, false, true), edit: opened('rig-advanced', clickIn('rig-advanced', 'switch', /^Data modes use plain SSB/)) },
-    { section: 'audio', ...field('rxGain', 1, 2, 3), edit: setIn('audio', 'slider', 'RX capture gain', '3') },
+    { section: 'audio', ...field('audioIn', 'in-0', 'in-setup', ''), edit: setIn('audio', 'combobox', /^Input Device/, '') },
+    { section: 'computer-microphone', ...field('pcMic', false, false, true), edit: clickIn('computer-microphone', 'switch', "Use this computer's microphone") },
     { section: 'headphone-monitor', ...field('monitorEnabled', false, false, true), edit: clickIn('headphone-monitor', 'checkbox', 'Play receive audio on this computer') },
     { section: 'scope-source', ...field('scopeSource', 'radio', 'radio', 'sdrconnect'), edit: setIn('scope-source', 'combobox', /^Draw the scope from/, 'sdrconnect') },
     { section: 'satellite-doppler', ...field('satDopplerOff', false, false, true), edit: clickIn('satellite-doppler', 'checkbox', 'Enable satellite Doppler correction') },
@@ -433,7 +447,14 @@ describe('an edit made in any section of Settings is saved', () => {
     },
     { section: 'amplifier', ...field('ampModel', '', 'kpa', 'spe'), edit: setIn('amplifier', 'combobox', 'Amplifier', 'spe') },
     { section: 'transmit-limits', ...field('bandEdgeTones', true, true, false), edit: clickIn('transmit-limits', 'switch', /^Band-edge tones/) },
-    { section: 'digital-ft8-ft4', ...field('txWatchdogMin', 5, 7, 9), edit: setIn('digital-ft8-ft4', 'spinbutton', /^Tx Watchdog \(min\)/, '9') },
+    { section: 'power', ...field('tunePowerPct', 10, 15, 20), edit: setIn('power', 'spinbutton', /^Tune power \(%\)/, '20') },
+    { section: 'who-may-transmit', ...field('catBrokerPtt', false, false, true), load: { catBroker: true, catBrokerPtt: false }, edit: clickIn('who-may-transmit', 'switch', /^Other programs may key/) },
+    { section: 'rig-sharing', ...field('catBroker', false, false, true), edit: clickIn('rig-sharing', 'switch', /^Share this radio/) },
+    { section: 'tci-share', ...field('tciServer', false, false, true), edit: clickIn('tci-share', 'switch', 'Share by TCI') },
+    { section: 'other-logs', ...field('freedvLog', false, false, true), edit: clickIn('other-logs', 'switch', /^Accept contacts other programs log/) },
+    { section: 'digital-ft8-ft4', ...field('cqMaxCalls', 5, 7, 9), edit: async () => {
+      fireEvent.change(document.querySelector('#settings-digital-ft8-ft4 [data-setting="cqMaxCalls"]')!, { target: { value: '9' } })
+    } },
     { section: 'jt65', ...field('jt65Submode', 0, 1, 2), edit: setIn('jt65', 'combobox', /^Submode \(tone spacing\)/, '2') },
     { section: 'msk144', ...field('msk144PeriodS', 15, 10, 30), edit: setIn('msk144', 'combobox', /^T\/R period/, '30') },
     { section: 'beacons-wspr-fst4w', ...field('beaconPowerDbm', 23, 27, 30), edit: setIn('beacons-wspr-fst4w', 'spinbutton', /^Transmit power \(dBm\)/, '30') },
@@ -462,19 +483,29 @@ describe('an edit made in any section of Settings is saved', () => {
     { section: 'pounce', ...field('pounceThreshold', 'off', 'atno', 'atnoOrZone'), edit: setIn('pounce', 'combobox', /^Alert me for/, 'atnoOrZone') },
     { section: 'alerts', ...field('alertMyCall', true, true, false), edit: clickIn('alerts', 'switch', /^My call/) },
     { section: 'alert-sounds', ...field('alertCqSound', true, true, false), edit: clickIn('alert-sounds', 'switch', /^CQ calls/) },
-    { section: 'accessibility', ...field('announceVerbosity', 'needed', 'off', 'all'), edit: setIn('accessibility', 'combobox', /^Announce decodes/, 'all') },
+    { section: 'screen-reader', ...field('announceVerbosity', 'needed', 'off', 'all'), edit: setIn('screen-reader', 'combobox', /^Announce decodes/, 'all') },
     { section: 'logbook-history', ...field('historySnapshotDays', 90, 30, 45), edit: setIn('logbook-history', 'spinbutton', /^Keep deleted contacts/, '45') },
     { section: 'callbook', ...field('callbookCacheDays', 30, 60, 14), edit: setIn('callbook', 'spinbutton', /^Keep answers for/, '14') },
     { section: 'connections-b4', ...field('b4MatchMode', false, false, true), edit: clickIn('connections-b4', 'switch', /^Match mode too/) },
-    { section: 'integrations-feeds', ...field('wsjtxUdp', false, false, true), edit: clickIn('integrations-feeds', 'switch', /^WSJT-X UDP API/) },
-    { section: 'antenna-gain', ...field('antTxGainDbi', 0, 3, 6), edit: opened('antenna-gain', setIn('antenna-gain', 'spinbutton', 'TX antenna gain (dBi)', '6')) },
-    { section: 'dxkeeper', ...field('dxkeeperHost', '', '10.0.0.2', '10.0.0.9'), edit: setIn('dxkeeper', 'textbox', /^DXKeeper host/, '10.0.0.9') },
-    { section: 'adif-tcp', ...field('adifTcpHost', '', '10.0.0.2', '10.0.0.9'), edit: setIn('adif-tcp', 'textbox', /^Logger host/, '10.0.0.9') },
-    { section: 'n3fjp', ...field('n3fjpHost', '', '10.0.0.2', '10.0.0.9'), edit: setIn('n3fjp', 'textbox', /^N3FJP host/, '10.0.0.9') },
+    { section: 'wsjtx-udp', ...field('wsjtxUdp', false, false, true), edit: onLine('wsjtx-udp', 'WSJT-X', clickIn('wsjtx-udp', 'switch', /^WSJT-X UDP API/)) },
+    { section: 'hrd-logging', ...field('hrdLogging', false, false, true), edit: onLine('hrd-logging', 'HRD Logbook', async () => {
+      fireEvent.click((await inSection('hrd-logging')).getAllByRole('switch')[0])
+    }) },
+    { section: 'spot-sources', ...field('clusterSsid', '', '5', '7'), edit: async () => {
+      const row = (await inSection('spot-sources')).getByText(EN['settings.integrations.clusterSsid.label'], { selector: '.settings-label' })
+      fireEvent.change(row.closest('.settings-field')!.querySelector('input')!, { target: { value: '7' } })
+    } },
+    { section: 'propagation', ...field('openingRegional', false, false, true), edit: clickIn('propagation', 'switch', /./) },
+    { section: 'fault-logs', ...field('writeAllTxt', false, false, true), edit: clickIn('fault-logs', 'switch', /ALL\.TXT/) },
+    { section: 'qso-recording', ...field('saveQsoWav', false, false, true), edit: clickIn('qso-recording', 'switch', /./) },
+    { section: 'antenna-gain', ...field('antTxGainDbi', 0, 3, 6), edit: setIn('antenna-gain', 'spinbutton', 'Antenna gain (dBi)', '6') },
+    { section: 'dxkeeper', ...field('dxkeeperHost', '', '10.0.0.2', '10.0.0.9'), edit: onLine('dxkeeper', 'DXKeeper (DXLab Suite)', setIn('dxkeeper', 'textbox', /^DXKeeper host/, '10.0.0.9')) },
+    { section: 'adif-tcp', ...field('adifTcpHost', '', '10.0.0.2', '10.0.0.9'), edit: onLine('adif-tcp', EN['settings.adifTcp.legend'], setIn('adif-tcp', 'textbox', /^Logger host/, '10.0.0.9')) },
+    { section: 'n3fjp', ...field('n3fjpHost', '', '10.0.0.2', '10.0.0.9'), edit: onLine('n3fjp', EN['settings.n3fjp.legend'], setIn('n3fjp', 'textbox', /^N3FJP host/, '10.0.0.9')) },
     { section: 'open-spotting-network', ...field('osn', { takePart: false, showScores: false }, { takePart: false, showScores: false }, { takePart: true, showScores: false, consented: true, figures: true, sendHeard: true }), edit: clickIn('open-spotting-network', 'switch', 'Share how my calls end') },
-    { section: 'n1mm', ...field('n1mmAddr', '', '10.0.0.2:12060', '10.0.0.9:12060'), edit: setIn('n1mm', 'textbox', /^N1MM contact broadcast address/, '10.0.0.9:12060') },
+    { section: 'n1mm', ...field('n1mmAddr', '', '10.0.0.2:12060', '10.0.0.9:12060'), edit: onLine('n1mm', EN['settings.n1mm.legend'], setIn('n1mm', 'textbox', /^N1MM contact broadcast address/, '10.0.0.9:12060')) },
     { section: 'lotw-users', ...field('lotwMaxAgeDays', 365, 90, 180), edit: setIn('lotw-users', 'spinbutton', /^Count as a LoTW user/, '180') },
-    { section: 'confirmations', ...field('lotwUsername', 'KD9TAW', 'KD9TAW/P', 'KD9TAW/M'), edit: setIn('confirmations', 'textbox', /^LoTW username/, 'KD9TAW/M') },
+    { section: 'confirmations', ...field('lotwUsername', 'KD9TAW', 'KD9TAW/P', 'KD9TAW/M'), edit: onLine('confirmations', 'LoTW', setIn('confirmations', 'textbox', /^LoTW username/, 'KD9TAW/M')) },
     { section: 'contest-pick', ...field('fdEvent', 'arrlfd', 'wfd', 'ohqp'), edit: async () => {
       await inSection('contest-pick')
       pickContest('Ohio QSO Party')
@@ -503,7 +534,12 @@ describe('an edit made in any section of Settings is saved', () => {
 
   /** Sections whose controls never save through the form, and what they save through instead. */
   const NOT_THE_FORM: Record<string, string> = {
+    'home-chain': 'nothing: it shows how the station stands, and its presses go to other sections',
+    'home-needs': 'nothing: links to the lines that cure a fault',
+    'home-safety': 'nothing: the values as saved, and a link',
+    'home-checks': 'nothing: read-outs and links',
     'remote-access': 'its own pairing and access verbs',
+    'computer-sound': 'nothing of its own: a heading over two sections that each have a row above',
     'weak-signal': 'nothing of its own: a heading over five sections that each have a row above',
     profiles: 'named configurations kept on this computer; Load merges one over a fresh read',
     'orbital-elements': 'the orbital-element download and import verbs',
@@ -520,6 +556,7 @@ describe('an edit made in any section of Settings is saved', () => {
     'map-globe': 'display preferences kept on this computer',
     windows: 'whether the windows open at the last quit reopen at start, kept on this computer',
     'logbook-display': 'the Logbook columns’ one writer, and the station card kept on this computer',
+    'radio-routing': 'the band and rule verbs, each saved at once',
     'log-line': 'the QSY wipe, kept on this computer',
     performance: 'display preferences kept on this computer',
     'app-updates': 'setBetaUpdates, the beta channel’s one writer',
@@ -529,7 +566,7 @@ describe('an edit made in any section of Settings is saved', () => {
     'log-copy': 'kept beside the log, through its own verbs',
     'shared-log': 'the share, stop-sharing and stop-logging verbs, each asked first',
     configurations: 'the backup, restore and reset verbs',
-    // Contest mode, the one field it saved through the form, is on the Contesting tab now.
+    // Contest mode, the one field it saved through the form, is on the Contests page now.
     features: 'which sections show and the goal profile, kept on this computer (useFeatures)',
   }
 
@@ -543,7 +580,7 @@ describe('an edit made in any section of Settings is saved', () => {
     await loaded()
     changedElsewhere(elsewhere)
     const tab = SETTINGS_SECTIONS.find((s) => s.id === section)!.tab
-    fireEvent.click(screen.getByRole('tab', { name: SETTINGS_TABS.find((t) => t.id === tab)!.label }))
+    fireEvent.click(pageRow(SETTINGS_TABS.find((t) => t.id === tab)!.label))
     await edit()
     await save()
     expect(saved(station)).toEqual(expected)
@@ -576,7 +613,7 @@ describe("a radio's settings changed elsewhere survive a save of the form", () =
   /** The footer Save, and the whole of it: the per-radio write follows the settings write. */
   const saveAll = async () => {
     await save()
-    await screen.findByText('Saved')
+    await screen.findByText(/^Saved/)
   }
 
   it('the radio being edited, not the one in use: its transmit sound card set elsewhere stays', async () => {
@@ -605,9 +642,11 @@ describe("a radio's settings changed elsewhere survive a save of the form", () =
     await loaded()
     await editIc7300()
     applyToRadio(1, { audioIn: 'in-setup', pttMethod: 'vox' })
-    fireEvent.change(within(document.getElementById('settings-audio')!).getAllByRole('combobox')[1], { target: { value: '' } })
-    await saveAll()
-    expect([radioNamed(1).audioOut, radioNamed(1).audioIn, radioNamed(1).pttMethod]).toEqual(['', 'in-setup', 'vox'])
+    fireEvent.click(screen.getByRole('tab', { name: 'Radio' }))
+    fireEvent.change(within(await waitFor(() => { const el = document.getElementById('settings-audio'); expect(el).not.toBeNull(); return el! })).getAllByRole('combobox')[1], { target: { value: '' } })
+    // Only the radio's own save goes out: nothing of the station's changed.
+    await pressSaves()
+    await waitFor(() => expect([radioNamed(1).audioOut, radioNamed(1).audioIn, radioNamed(1).pttMethod]).toEqual(['', 'in-setup', 'vox']))
     // …and the radio in use is not touched by it.
     expect([radioNamed(0).audioOut, station.audioOut]).toEqual(['out-0', 'out-0'])
   })
@@ -625,6 +664,7 @@ describe("a radio's settings changed elsewhere survive a save of the form", () =
       applyToRadio(0, { txLevel: 0.5, audioOut: 'out-setup' })
       await turnOnQrzUpload()
       const writes = api.get('setSettings').mock.calls.length
+      await openService(button === 'Sync eQSL now' ? 'eQSL' : 'LoTW')
       fireEvent.click(await screen.findByRole('button', { name: button }))
       await waitFor(() => expect(api.get('setSettings').mock.calls.length).toBe(writes + 1))
       expect(station.qrzLogbookUpload).toBe(true)
@@ -644,6 +684,7 @@ describe("a radio's settings changed elsewhere survive a save of the form", () =
     while (screen.queryByRole('button', { name: 'Next' })) fireEvent.click(screen.getByRole('button', { name: 'Next' }))
     fireEvent.click(screen.getByRole('button', { name: 'Finish' }))
     await waitFor(() => expect(radioNamed(1).audioOut).toBe(''))
+    fireEvent.click(screen.getByRole('tab', { name: 'Radio' }))
     const tx = () => within(document.getElementById('settings-audio')!).getAllByRole('combobox')[1] as HTMLSelectElement
     await waitFor(() => expect(tx().value).toBe(''))
     await turnOnQrzUpload()

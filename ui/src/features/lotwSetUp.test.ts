@@ -28,7 +28,7 @@ describe('lotwSetUp', () => {
 describe('the signpost link', () => {
   it("lands on the LoTW group of Settings' Confirmations section, on the Services tab", () => {
     expect(resolveTarget(LOTW_SETTINGS_TARGET)).toEqual({
-      tab: 'services',
+      tab: 'uploads',
       section: 'confirmations',
       group: 'confirmations--lotw',
     })

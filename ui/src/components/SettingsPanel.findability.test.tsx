@@ -140,7 +140,7 @@ function flexStation(over: Partial<typeof FLEX> = {}) {
 /** The note's link, found by the words it carries, inside the Audio section. */
 const daxLink = () =>
   [...(document.querySelectorAll('#settings-audio button') ?? [])].find((b) =>
-    b.textContent?.includes('Flex native DAX audio (Beta) in Settings ▸ Radio ▸ Rig & CAT ▸ Advanced'),
+    b.textContent?.includes('Flex native DAX audio (Beta) in Settings ▸ Radio ▸ More radio settings ▸ Advanced'),
   ) as HTMLButtonElement | undefined
 
 describe('#522: the Audio section points a Flex client operator at native DAX audio', () => {
@@ -154,7 +154,7 @@ describe('#522: the Audio section points a Flex client operator at native DAX au
     expect(field.textContent).toContain(EN['settings.audio.input.label'])
     expect(document.getElementById('settings-rig-advanced')?.querySelector('[role="switch"]') ?? null).toBeNull()
     fireEvent.click(daxLink()!)
-    // The Rig & CAT Advanced group opens on the switch.
+    // The Advanced group opens on the switch.
     const label = await screen.findByText(EN['settings.rigControl.flexAudio.label'])
     const sw = label.closest('label')!.querySelector('[role="switch"]')!
     expect(document.getElementById('settings-rig-advanced')?.contains(sw)).toBe(true)
@@ -187,7 +187,7 @@ describe('#522: the Audio section points a Flex client operator at native DAX au
 describe('#498: the WSJT-X UDP address says each saved profile carries its own', () => {
   it('says so under the address, and its link opens Settings ▸ Radio ▸ Profiles', async () => {
     stored = { wsjtxUdp: true }
-    renderAt('integrations-feeds')
+    renderAt('wsjtx-udp')
     await screen.findByText(EN['settings.integrations.udpAddr.label'])
     const field = document.querySelector('[data-setting="wsjtxUdpAddr"]')!.closest('.settings-field')!
     const link = [...field.querySelectorAll('button')].find((b) =>

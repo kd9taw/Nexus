@@ -6898,7 +6898,7 @@ export interface Settings {
   wantedCalls: string[]
   /** Pounce — how rare a spot must be before Nexus interrupts you the moment it appears. */
   pounceThreshold?: 'off' | 'atno' | 'atnoOrZone' | 'atnoZoneOrState'
-  /** "Read the sub receiver" (Settings ▸ Rig & CAT, and the SUB row): `off` = never;
+  /** "Read the sub receiver" (Settings ▸ More radio settings, and the SUB row): `off` = never;
    *  `onRequest` (the default; absent reads the same) = a read that moves the radio's selection
    *  (the IC-9700's) only on Read; `slowly` = also slowly while the dial is still. A Sub named on
    *  the wire (the IC-7610's) is read live unless `off`. */
@@ -7017,10 +7017,19 @@ export interface Settings {
   /** LoTW-user highlight window (days; default 365) — calls with an ARRL
    * activity-list upload within this window get the LoTW mark. */
   lotwMaxAgeDays?: number
-  /** Antenna gains (dBi) for the P.533 link budget — 0 = isotropic/wire.
-   * Honest v1: plain dB adders, no pattern modelling; heuristic ignores them. */
+  /** The antenna's gain (dBi) as the operator typed it, 0 = isotropic: a plain dB adder in the P.533
+   * predictions (`predictionGainDbi`, settings/antenna.ts); the heuristic ignores it. */
   antTxGainDbi?: number
+  /** The gain once typed in an RX box of its own: kept, and the antenna's gain where no other was typed
+   * (`predictionGainDbi`). Never sent. */
   antRxGainDbi?: number
+  /** The station's antenna type (settings/antenna.ts), blank for none. Never sent: the Open Spotting Network
+   * trial is told the station profile's own type. */
+  antennaKind?: string
+  /** The usual gain Nexus filled in for `antennaKind`, 0 for none: never the operator's own figure. */
+  antTypeGainDbi?: number
+  /** The one gain box was typed in or cleared: `antRxGainDbi` no longer stands in. */
+  antGainAnswered?: boolean
   /** Editable quick-reply macros, per context. */
   macros: {
     chat: string[]
@@ -7320,6 +7329,20 @@ export interface RadioProfile {
   /** Nexus's spots on a Flex radio's own panadapter, through Nexus's Flex client (off by default;
    *  a click there tunes nothing). Per radio. */
   flexSpots?: boolean
+  /** This radio's own serial lines, split, scope source and headphone monitor (the flat `Settings` fields of the same
+   *  names are the radio in use's). */
+  catRtsKeysPtt?: boolean
+  catSerialHandshake?: string
+  catPttLineState?: string
+  splitMode?: 'none' | 'rig' | 'fakeit'
+  splitDetectEnabled?: boolean
+  scopeSource?: string
+  sdrconnectHost?: string
+  sdrconnectPort?: number
+  sdrconnectFollow?: string
+  monitorEnabled?: boolean
+  monitorDevice?: string
+  monitorLevel?: number
 }
 
 /** A compact per-radio summary for the multi-radio switcher (dual-radio). One per configured
@@ -7337,6 +7360,9 @@ export interface RadioSummary {
   /** A non-active radio whose CAT Nexus refused to start (Hardware handshake where RTS keys a
    * transmitter). Absent when false. */
   catRefused?: boolean
+  /** A non-active radio whose serial port Nexus kept shut because it could not confirm that RTS and
+   * DTR would be held low. Absent when false. */
+  catUnconfirmed?: boolean
   /** Live S-meter (dB rel S9) for the active radio; null otherwise. */
   smeterDb: number | null
   transmitting: boolean

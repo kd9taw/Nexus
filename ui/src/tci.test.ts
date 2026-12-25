@@ -118,7 +118,7 @@ describe('the Find TCI server status line', () => {
     }
     const said = tciProbeMessage(r, true)
     expect(said).toContain('Found a TCI server at 127.0.0.1:40001: ExpertSDR3 2.0, SunSDR2QRP.')
-    expect(said).toContain('TCI port is now 40001: Save to keep it.')
+    expect(said).toContain('TCI port is now 40001: press Apply and test to use it.')
     expect(said).toContain("Port 50001 is Nexus's own TCI server, not an SDR program.")
     // The control: with the port unchanged, nothing says it was filled in.
     expect(tciProbeMessage(r, false)).not.toContain('TCI port is now')

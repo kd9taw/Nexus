@@ -877,12 +877,12 @@ const PAGES = {
     },
   },
   'settings-contesting': {
-    about: 'Settings, the Contesting tab: Field Day\'s own fields, and Club Sync down to Find club events',
+    about: 'Settings, the Contests page: Field Day\'s own fields, and Club Sync down to Find club events',
     files: ['settings-field-day', 'settings-club-sync'],
     async run({ open, crop }) {
       const p = await open('settings', { 'manual-shots.station': '1', 'manual-shots.fdset': '1' })
       await drawn(p); await sleep(3000)
-      await click(p, 'Contesting', '.settings-tabs [role=tab]'); await sleep(2500)
+      await click(p, 'Contests', '.settings-tabs [role=tab]'); await sleep(2500)
       const section = async (id) => { await p.evaluate(`document.querySelector('#${id}')?.scrollIntoView({ block: 'center' }); 1`); await sleep(1200); return boxOf(p, '#' + id) }
       await crop(p, 'settings-field-day', pad(await section('settings-field-day')))
       // The club section's hosting and joining half; the spectator scoreboard under it has a picture of its own.

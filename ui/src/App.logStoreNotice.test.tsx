@@ -160,7 +160,7 @@ describe('the logbook database could not be opened (C9)', () => {
     expect(said).toMatch(/network drive/)
     expect(said).toMatch(/Nothing is lost/)
     expect(said).toMatch(/log\.adi/)
-    expect(said, 'the remedy, where it is').toMatch(/Settings ▸ App ▸ Data & log folder/)
+    expect(said, 'the remedy, where it is').toMatch(/Settings ▸ Logbook ▸ Data & log folder/)
   })
 
   it('⛔ never says nothing is lost when log.adi cannot be kept either', async () => {

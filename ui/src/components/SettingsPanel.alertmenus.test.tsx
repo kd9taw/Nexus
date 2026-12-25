@@ -21,6 +21,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { saveAll, saveSomethingElse } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 
@@ -115,7 +116,7 @@ beforeEach(() => {
   api.get('getSerialPortsDetailed').mockImplementation(() => Promise.resolve([]))
   api.get('getBandPlan').mockImplementation(() => Promise.resolve([]))
   api.get('getAudioDevices').mockImplementation(() => Promise.resolve({ input: [], output: [] }))
-  api.get('getCredentialsStatus').mockImplementation(() => Promise.resolve({}))
+  api.get('getCredentialsStatus').mockImplementation(() => Promise.resolve([]))
   api.get('detectRigs').mockImplementation(() => Promise.resolve([]))
   api.get('appVersion').mockImplementation(() => Promise.resolve('1.17.0'))
   api.get('getDxccEntityNames').mockImplementation(() => Promise.resolve([]))
@@ -123,7 +124,7 @@ beforeEach(() => {
 afterEach(cleanup)
 
 async function openAlerts() {
-  fireEvent.click(await screen.findByRole('tab', { name: 'Spots & Alerts' }))
+  fireEvent.click(await screen.findByRole('tab', { name: 'Spots and alerts' }))
   await screen.findByText('Rare grid 💎')
 }
 
@@ -146,12 +147,9 @@ const pick = (label: string, value: string) => fireEvent.change(menu(label), { t
 
 /** Save, and hand back the document the backend was given. */
 async function save(): Promise<Doc> {
-  const before = api.get('setSettings').mock.calls.length
-  fireEvent.click(
-    screen.getAllByRole('button', { name: 'Save' }).find((b) => (b as HTMLButtonElement).type === 'submit')!,
-  )
-  await waitFor(() => expect(api.get('setSettings').mock.calls.length).toBe(before + 1))
-  return api.get('setSettings').mock.calls[before][0] as Doc
+  await saveAll()
+  await waitFor(() => expect(api.get('setSettings')).toHaveBeenCalled())
+  return api.get('setSettings').mock.lastCall![0] as Doc
 }
 
 describe('Settings ▸ Spots & Alerts: the band menus and the alert switch', () => {
@@ -225,7 +223,9 @@ describe('a 1.17.0 settings file or profile with the alert off round-trips uncha
     const stored = copy(onDisk)
     renderPanel()
     await openAlerts()
+    await saveSomethingElse()
     const saved = await save()
+    await openAlerts()
     // No stored key renamed or dropped, and the four come back with the values they went in with.
     expect(Object.keys(stored).filter((k) => !(k in saved)), 'keys the save dropped or renamed').toEqual([])
     expect(fourOf(saved)).toEqual(ALERT_OFF)

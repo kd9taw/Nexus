@@ -14,7 +14,7 @@ from this section.
 SSTV sits in the left rail's Digital group (FT · Tempo · RTTY · SSTV · APRS) and
 is on by default — the wizard turns everything on. It is a mode rather than a
 goal, so the five goal profiles in
-[Settings ▸ App ▸ Features](settings-reference.md#features) leave it out;
+[Settings ▸ Nexus itself ▸ Features](settings-reference.md#features) leave it out;
 **Everything (expert)** keeps it on. If the rail has no SSTV button, switch it
 back on there.
 
@@ -335,7 +335,7 @@ picture.
 ## Your callsign goes out in the picture
 
 Every picture you transmit carries your call, and **Send is refused if you have not set a callsign**
-in [Settings ▸ Station](settings-reference.md) — with no
+in [Settings ▸ You](settings-reference.md) — with no
 callsign the station has no identity to put anywhere, and that refusal has no
 exception.
 

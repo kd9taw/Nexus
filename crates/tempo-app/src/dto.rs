@@ -1135,6 +1135,10 @@ pub struct RadioSummary {
     /// false, so every snapshot without a refusal is byte-identical.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub cat_refused: bool,
+    /// A NON-active radio whose serial port Nexus kept shut because it could not confirm that the
+    /// RTS and DTR lines would be held low. The switcher pill says so. ABSENT when false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cat_unconfirmed: bool,
     /// Live S-meter (dB rel S9) for the active radio; `None` otherwise.
     pub smeter_db: Option<i32>,
     pub transmitting: bool,
@@ -5871,7 +5875,7 @@ pub struct AppSnapshot {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ft8_step_down: Option<Ft8StepDown>,
     /// What the current FT tier's full decode pass costs this computer, for the readout in
-    /// Settings ▸ FT8 / FT4 ▸ Decoder. Absent until a pass of this mode has been measured.
+    /// Settings ▸ FT8 and FT4 ▸ Decoder. Absent until a pass of this mode has been measured.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub decode_load: Option<DecodeLoad>,
     /// Mirror of `Settings::b4_match_mode` so display surfaces (the recall Dupe badge) apply

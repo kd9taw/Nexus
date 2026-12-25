@@ -344,10 +344,11 @@ pub(crate) fn keep_the_shacks_transmit_settings(
 }
 
 /// What one radio's edit from afar may not change ([`SETTINGS_FROM_AFAR`]): its PTT method and
-/// port, the Flex client's Beta for CW, Tune and the ATU, the shack computer's microphone for
-/// Phone (the switch, the device and the gain) and the amplifier TX delay, put back into `patch` as
-/// the shack has them for radio `id`. From the shack's own screen (`None`), or for a radio the
-/// shack does not have, the patch is taken as it came.
+/// port, its serial lines (RTS keying on the CAT port, the handshake and the keying line's state),
+/// the Flex client's Beta for CW, Tune and the ATU, the shack computer's microphone for Phone (the
+/// switch, the device and the gain) and the amplifier TX delay, put back into `patch` as the shack
+/// has them for radio `id`. From the shack's own screen (`None`), or for a radio the shack does not
+/// have, the patch is taken as it came.
 pub(crate) fn keep_the_shacks_radio_ptt(
     shack: &tempo_app::settings::Settings,
     id: u32,
@@ -360,6 +361,10 @@ pub(crate) fn keep_the_shacks_radio_ptt(
     if let Some(radio) = shack.radios.iter().find(|p| p.id == id) {
         patch.ptt_method = radio.ptt_method.clone();
         patch.ptt_serial_port = radio.ptt_serial_port.clone();
+        // The lines that key it. Absent, each is left as the shack has it.
+        patch.cat_rts_keys_ptt = None;
+        patch.cat_serial_handshake = None;
+        patch.cat_ptt_line_state = None;
         patch.flex_native_unbenched = radio.flex_native_unbenched;
         // The radio's transmit audio source (the shack's own microphone for Phone).
         patch.pc_mic = Some(radio.pc_mic);

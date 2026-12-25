@@ -357,7 +357,7 @@ describe('the Sub read choice on the SUB row', () => {
     expect(choice()?.value).toBe('off')
     const note = strip.querySelector('[data-sub-read-off]')
     expect(note?.textContent).toContain('reading it is Off')
-    expect(note?.textContent).toContain('Settings ▸ Radio ▸ Rig & CAT')
+    expect(note?.textContent).toContain('Settings ▸ Radio ▸ More radio settings')
     expect(strip.querySelector('[data-sub-dial]')?.getAttribute('title')).toBe('Reading the sub receiver is off.')
     // An IC-7610 read live shows the same, with no Read either way.
     cleanup()
