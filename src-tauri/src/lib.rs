@@ -13010,8 +13010,9 @@ async fn get_propagation(
             }
         }
     }
+    let mut pace = Vec::new();
     if let Ok(mut tr) = opening_tracker.lock() {
-        snap.openings = propagation::detect_openings_tracked(
+        (snap.openings, pace) = propagation::detect_openings_tracked(
             &mycall,
             &mygrid,
             now,
@@ -13124,7 +13125,7 @@ async fn get_propagation(
         now,
         &wx,
         Some(&snap.wx_trend).filter(|_| stamps.usable(propagation::model::WxKey::Sfi, now)),
-        &snap.advisory.bands,
+        &pace,
         &snap.openings,
         me_ll,
         snap.space_wx.solar_wind.as_ref(),
