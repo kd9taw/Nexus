@@ -3224,14 +3224,11 @@ fn config_dir() -> PathBuf {
 /// The config-dir profile name that a radio drives, keyed on its STABLE `RadioProfile::id`
 /// (`"r0"`, `"r1"`, …) so renaming a radio never orphans its window's config/journals.
 ///
-/// KNOWN LIMITATION (pre-existing; recorded during the 2026-08 Doppler-consent audit, out of
-/// its scope): the roster one level up REUSES freed ids — `Settings::add_radio_profile`
-/// allocates `max+1`, so removing the highest-id radio and adding another hands the newcomer
-/// the departed radio's id, and with it this `tempo-r<id>/` config dir: settings, window
-/// geometry and journals included. The engine-side uplink consent prunes on remove for exactly
-/// this reason; the per-radio config dirs do not. Also noted in CHANGELOG ▸ Known limitations.
-/// A radio added in a radio window is not concerned: [`claim_radio_id`] passes over an id whose
-/// dir exists.
+/// The roster one level up REUSES freed ids (`Settings::add_radio_profile` allocates `max+1`), and
+/// with the departed radio's id a newcomer would get this `tempo-r<id>/` dir: settings, window
+/// geometry and journals included. So the shell gives the ids: [`claim_radio_id`] passes over one
+/// whose dir exists, and a radio that goes leaves its dir ([`keep_radio_numbers_taken`]). A profile
+/// named by hand numbers by `max+1`: its radios have no such dirs.
 fn radio_profile_key(radio_id: u32) -> String {
     format!("r{radio_id}")
 }
@@ -3951,35 +3948,84 @@ fn persist_roster_to_base(change: base_file::Part) {
     base_file::send(&config_dir_for(None).join("settings.json"), change);
 }
 
-/// An id for a radio this window is about to add, `least` or higher, that no other window gives
-/// one. A radio window's own list does not say which ids are taken: it does not know the radios
-/// added elsewhere since it opened, and two windows would give two radios one id. So the id is
+/// Whether this window is of the station whose radios have the `tempo-r<id>` folders: Nexus as one
+/// radio (the base window) or a radio's own window. A profile named by hand is a station of its own.
+fn of_the_radio_windows() -> bool {
+    active_profile().is_none() || bound_radio_id().is_some()
+}
+
+/// An id for a radio this window is about to add, `least` or higher, that no radio has or had. A
+/// window's own list does not say which ids are taken: it does not know the radios added and
+/// removed elsewhere since it opened, and two windows would give two radios one id. So the id is
 /// taken by making the radio's config dir, which one window alone can do, and a busy
-/// `settings.json` holds up nothing. The dir stays when the radio goes: its id is not used again.
+/// `settings.json` holds up nothing. The dir stays when the radio goes
+/// ([`keep_radio_numbers_taken`]): its id is not used again, so no window opens a new radio with
+/// the port and PTT way it still has under that id for the old one.
 ///
-/// The base window, whose saves write its whole list, and an independent named profile keep
-/// `least`.
+/// A profile named by hand keeps `least`: its radios have no windows.
 ///
 /// ⚠️ Never holding the Engine lock: it waits for the disk.
 fn claim_radio_id(least: u32) -> Result<u32, String> {
-    if bound_radio_id().is_none() {
+    if !of_the_radio_windows() {
         return Ok(least);
     }
     tempo_core::logbook::io_fence::off_engine_lock("taking a new radio's id");
-    // The main file has the radios whose window was never opened, so without a dir.
-    let listed = roster_names(&config_dir_for(None).join("settings.json"));
-    let mut id = listed.iter().fold(least, |id, (r, _)| id.max(r + 1));
+    // The main file has the radios whose window was never opened, so without a dir; a radio
+    // window's own file can still have one an older Nexus removed.
+    let mut listed = ids_radio_windows_list();
+    listed.extend(
+        roster_names(&config_dir_for(None).join("settings.json"))
+            .iter()
+            .map(|(id, _)| *id),
+    );
+    let mut id = listed.into_iter().fold(least, |id, r| id.max(r + 1));
+    let not_made = |e| format!("Couldn't add a radio: its folder was not made ({e}).");
+    std::fs::create_dir_all(config_base()).map_err(not_made)?;
     loop {
         match std::fs::create_dir(config_dir_for(Some(&radio_profile_key(id)))) {
             Ok(()) => return Ok(id),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => id += 1,
-            Err(e) => {
-                return Err(format!(
-                    "Couldn't add a radio: its folder was not made ({e})."
-                ))
-            }
+            Err(e) => return Err(not_made(e)),
         }
     }
+}
+
+/// The ids in the radio windows' own files, their own and the other radios'.
+fn ids_radio_windows_list() -> Vec<u32> {
+    let folders = std::fs::read_dir(config_base()).into_iter().flatten();
+    let mut ids = Vec::new();
+    for folder in folders.flatten() {
+        let name = folder.file_name();
+        let own = name.to_str().and_then(|n| n.strip_prefix("tempo-r"));
+        if let Some(own) = own.and_then(|id| id.parse::<u32>().ok()) {
+            ids.push(own);
+            let listed = roster_names(&folder.path().join("settings.json"));
+            ids.extend(listed.into_iter().map(|(id, _)| id));
+        }
+    }
+    ids
+}
+
+/// Keep `id` taken for good, for [`claim_radio_id`], as its radio goes: the radio's config dir,
+/// below `folders`, made if it never had one.
+fn keep_radio_number_taken(folders: &Path, id: u32) -> std::io::Result<()> {
+    std::fs::create_dir_all(folders.join(profile_dir_name(Some(&radio_profile_key(id)))))
+}
+
+/// [`keep_radio_number_taken`] for the radios `gone` from this window's list, before they go.
+///
+/// ⚠️ Never holding the Engine lock: it waits for the disk.
+fn keep_radio_numbers_taken(gone: impl IntoIterator<Item = u32>) -> Result<(), String> {
+    if !of_the_radio_windows() {
+        return Ok(());
+    }
+    tempo_core::logbook::io_fence::off_engine_lock("keeping a removed radio's id");
+    for id in gone {
+        keep_radio_number_taken(&config_base(), id).map_err(|e| {
+            format!("Nothing was changed: the folder that keeps radio {id}'s number was not made ({e}).")
+        })?;
+    }
+    Ok(())
 }
 
 /// Mirror ONE radio's name into the BASE profile's settings.json, after a rename in a radio window.
@@ -21582,7 +21628,7 @@ fn reset_settings(
     health: State<'_, SharedHealth>,
     cache: State<'_, PropCache>,
 ) -> Result<AppSnapshot, String> {
-    let fresh = factory_settings();
+    let fresh = reset_station(&state)?;
     let before = engine_lock(&state).settings().clone();
     // The ordinary save path in full — its persistence, its feed handling and the process-global
     // state it resets — but with the ROSTER CONTRACT of a restore. Routing a reset through a form
@@ -21603,6 +21649,32 @@ fn reset_settings(
     forget_qrz_profile_keys_left_behind(&before, &after, change_keychain);
     Ok(snap)
 }
+/// [`factory_settings`] for this window, with a number for their one radio that brings no old
+/// radio's port back, and the numbers of the radios that go kept taken.
+///
+/// ⛔ TX: a radio's own window stays that radio's: on a radio 0 it would name and set up the
+/// station's radio 0. In Nexus as one radio, a radio 0 that a radio window knows would open there
+/// as the old one, on its port, so the new radio gets a new number.
+fn reset_station(engine: &SharedEngine) -> Result<Settings, String> {
+    let mut fresh = factory_settings();
+    let (gone, least): (Vec<u32>, u32) = {
+        let eng = engine_lock(engine);
+        let s = eng.settings();
+        (s.radios.iter().map(|r| r.id).collect(), s.next_radio_id())
+    };
+    let id = match bound_radio_id() {
+        Some(own) => own,
+        None if of_the_radio_windows() && ids_radio_windows_list().contains(&0) => {
+            claim_radio_id(least)?
+        }
+        None => 0,
+    };
+    keep_radio_numbers_taken(gone.into_iter().filter(|&r| r != id))?;
+    fresh.radios[0].id = id;
+    fresh.active_radio = id;
+    Ok(fresh)
+}
+
 /// The settings a factory reset puts in place ([`reset_settings`]).
 fn factory_settings() -> Settings {
     // A default Settings has an empty roster, which is not a state `load` can ever produce and
@@ -26743,6 +26815,9 @@ fn restore_settings_bundle(
         .map(|r| r.id)
         .filter(|&id| holds(&icom_lan_account(id)))
         .collect();
+    // The radios the backup does not have go, and their numbers with them.
+    let stays = |id: u32| settings.radios.iter().any(|r| r.id == id);
+    keep_radio_numbers_taken(own.radios.iter().map(|r| r.id).filter(|&id| !stays(id)))?;
     // The bundle is the authority, including for the roster -- see `apply_restored_settings`.
     // The panel's save path is deliberately NOT reused here: it keeps the engine's live roster,
     // which is right for a form and wrong for a restore. A bundle that opens a contest session
@@ -34642,6 +34717,12 @@ fn remove_radio_and_its_password(
 ) -> Result<AppSnapshot, String> {
     let turn = engine_lock(engine).key_changes();
     let _turn = take_turn(&turn);
+    let listed = engine_lock(engine)
+        .settings()
+        .radios
+        .iter()
+        .any(|r| r.id == id);
+    keep_radio_numbers_taken(listed.then_some(id))?;
     {
         let mut eng = engine_lock(engine);
         let named = eng.settings().radios.iter().find(|r| r.id == id);

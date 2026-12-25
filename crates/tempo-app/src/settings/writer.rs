@@ -131,9 +131,14 @@ pub struct Press<'a> {
     at: u64,
     now: u64,
     notes: &'a mut Notes,
-    /// Another window's newer change was kept, so the caller is told.
-    kept: bool,
+    /// Why some of it was not made, for the caller to be told.
+    kept: Option<&'static str>,
+    /// Why the disk stopped it: nothing is written, and it is tried again.
+    failed: Option<io::Error>,
 }
+
+/// What a caller is told when its change gave way to a newer one.
+const OUTDONE: &str = "another Nexus window has changed it since, and that change was kept";
 
 impl Press<'_> {
     /// ⛔ THE ONE RULE: may this press still change `setting`? True when it is the newest press of
@@ -157,15 +162,31 @@ impl Press<'_> {
             self.notes.insert(setting.to_string(), self.at);
             return !as_wanted;
         }
-        self.kept |= !as_wanted;
+        if !as_wanted {
+            self.refuse(OUTDONE);
+        }
         false
+    }
+
+    /// The change may not be made, or not all of it: the caller is told `why`, and it is not tried
+    /// again.
+    pub fn refuse(&mut self, why: &'static str) {
+        self.kept.get_or_insert(why);
+    }
+
+    /// The disk refused something the change needs first. Nothing is written, and the change is
+    /// tried again as after a refused write.
+    pub fn fail(&mut self, e: io::Error) {
+        self.failed.get_or_insert(e);
     }
 
     /// Whether a newer press of `setting`, one that this change is a part of, is noted. The change
     /// is then not made, and the caller is told, unless all is `as_wanted` already.
     pub fn outdone(&mut self, setting: &str, as_wanted: bool) -> bool {
         let (newer_press, _) = self.noted(setting);
-        self.kept |= newer_press && !as_wanted;
+        if newer_press && !as_wanted {
+            self.refuse(OUTDONE);
+        }
         newer_press
     }
 
@@ -367,9 +388,13 @@ impl Shared {
     }
 
     /// Make `changes` in the file, in order, in one read and one write, waiting at most `patience`
-    /// for another process. Answers for each whether another window's newer change was kept instead.
-    /// The caller holds the file lock.
-    fn make(&self, changes: &[Change], patience: Duration) -> io::Result<Vec<bool>> {
+    /// for another process. Answers for each why it was not made, where it was not. The caller holds
+    /// the file lock.
+    fn make(
+        &self,
+        changes: &[Change],
+        patience: Duration,
+    ) -> io::Result<Vec<Option<&'static str>>> {
         let across = hold_across_processes(&self.path, patience)?;
         // A panic is a failed write, as in `write_pending`.
         let made = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -387,9 +412,13 @@ impl Shared {
                     at: change.at(now),
                     now,
                     notes: &mut notes,
-                    kept: false,
+                    kept: None,
+                    failed: None,
                 };
                 (change.edit)(&mut press, &mut settings);
+                if let Some(e) = press.failed {
+                    return Err(e);
+                }
                 kept.push(press.kept);
             }
             let value = |s: &Settings| serde_json::to_value(s).map_err(io::Error::other);
@@ -415,15 +444,19 @@ impl Shared {
 
     /// Record `changes` as over, with no lock held, their callers told first as in
     /// [`Self::finish`].
-    fn finish_changes(&self, changes: Vec<Change>, made: io::Result<Vec<bool>>) {
+    fn finish_changes(&self, changes: Vec<Change>, made: io::Result<Vec<Option<&'static str>>>) {
         let over = changes.len() as u64;
-        let newer =
-            io::Error::other("another Nexus window has changed it since, and that change was kept");
         for (i, change) in changes.into_iter().enumerate() {
+            let kept;
             let why = match &made {
                 Err(e) => e,
-                Ok(kept) if kept[i] => &newer,
-                Ok(_) => continue,
+                Ok(all) => match all[i] {
+                    Some(why) => {
+                        kept = io::Error::other(why);
+                        &kept
+                    }
+                    None => continue,
+                },
             };
             let tell = change.on_failure;
             let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| tell(why)));
@@ -611,7 +644,7 @@ impl SettingsWriter {
 
     /// Hand over a change to a file other windows write too, and return at once; the thread makes it
     /// (see "A change to a file another window writes too" in the module header). `on_failure` is
-    /// told when it could not be made, or when another window's newer one was kept.
+    /// told when it could not be made, or why it was refused (another window's newer one was kept).
     ///
     /// ⛔ **Call it holding the Engine lock, with values taken under that same hold**, for the
     /// reason [`Self::queue`] gives: that is the order the changes are made in. `edit` runs on the

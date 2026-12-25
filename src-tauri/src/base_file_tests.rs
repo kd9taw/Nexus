@@ -13,6 +13,11 @@ const CHILD: &str = "NEXUS_BASE_FILE_CHILD";
 
 /// Run the test named `name` in a child that is radio window r1. True in the child itself.
 fn in_a_radio_window(name: &str) -> bool {
+    in_a_window_of("r1", name)
+}
+
+/// The same for a window of the profile `profile`.
+fn in_a_window_of(profile: &str, name: &str) -> bool {
     if std::env::var(CHILD).is_ok() {
         return true;
     }
@@ -23,7 +28,7 @@ fn in_a_radio_window(name: &str) -> bool {
             "--nocapture",
         ])
         .env(CHILD, "1")
-        .env("NEXUS_PROFILE", "r1")
+        .env("NEXUS_PROFILE", profile)
         .output()
         .expect("re-run this test binary");
     let stdout = String::from_utf8_lossy(&out.stdout);
@@ -943,4 +948,245 @@ fn nothing_older_joins_a_restored_list_afterwards() {
     assert_eq!(wrong, [] as [&str; 0]);
     assert_eq!(Settings::load(&base()).radios.len(), 3, "added after it");
     assert_eq!(said().len(), before);
+}
+
+/// This window, operating radio `id` of `s`, which is the main file as well.
+fn operating(mut s: Settings, id: u32) -> SharedEngine {
+    s.save(&base()).expect("the main file");
+    s.active_radio = id;
+    s.sync_flat_from_active();
+    Arc::new(Mutex::new(Engine::with_settings(s)))
+}
+
+/// Add a radio in this window: its number.
+fn add(engine: &SharedEngine) -> u32 {
+    add_radio_without_a_password(engine, &NoVault).unwrap();
+    let eng = engine_lock(engine);
+    eng.settings().radios.last().unwrap().id
+}
+
+/// No radio of this test ever had a window.
+fn no_radio_folders() {
+    for id in 0..9 {
+        let folder = config_dir_for(Some(&radio_profile_key(id)));
+        if folder.exists() {
+            std::fs::remove_dir_all(folder).unwrap();
+        }
+    }
+}
+
+/// Restore, in this window, a backup of `s`.
+fn restore(engine: &SharedEngine, s: &Settings) {
+    let bundle = serde_json::json!({"kind": "nexus-settings-backup", "schema": 1, "settings": s});
+    restore_settings_bundle(
+        engine,
+        bundle.to_string(),
+        Default::default,
+        |_| true,
+        |_| Ok(false),
+    )
+    .unwrap();
+}
+
+/// ⛔ TX: THE MAIN FILE NEVER GIVES UP ITS LAST RADIO. Two radios, each in its own window, and each
+/// window removes the other's. An empty list would be filled with a radio made up from the flat
+/// fields, one radio's name on another's port and PTT way. The last radio stays as it is, whichever
+/// it is, and the window that asked says so; its advice works.
+#[test]
+fn the_main_file_keeps_its_last_radio_and_the_window_says_so() {
+    if !in_a_radio_window("the_main_file_keeps_its_last_radio_and_the_window_says_so") {
+        return;
+    }
+    let mut two = wired_station();
+    two.radios.truncate(2);
+    let all = wiring(&two);
+    let mut wrong = Vec::new();
+    for (first, last) in [(1, 0), (0, 1)] {
+        let name = two.radios[last].name.clone();
+        let engine = operating(two.clone(), first as u32);
+        let before = said().len();
+        let gone = two.radios[first].name.clone();
+        press(&there(), base_file::Part::Removed(first as u32, gone));
+        let theirs = SettingsWriter::of(&there()).flush(Duration::from_secs(60));
+        assert_eq!(theirs, Flushed::Saved, "premise");
+        remove_radio_and_its_password(&engine, last as u32, &NoVault).unwrap();
+        landed();
+        let now = Settings::load(&base());
+        let lines = said().split_off(before);
+        let told = lines.len() == 1
+            && lines[0].contains(&format!("the removal of the radio \"{name}\""))
+            && lines[0].contains("the last radio there has to stay; add another radio first");
+        if (wiring(&now), keyed(&now)) != (vec![all[last].clone()], vec![all[last].clone()])
+            || now.radios[0].name != name
+            || !told
+        {
+            wrong.push(format!(
+                "{name} last: {:?} {:?}, operates {:?}, said {lines:?}",
+                now.radios[0].name,
+                wiring(&now),
+                keyed(&now)
+            ));
+        }
+    }
+    assert_eq!(wrong, [] as [&str; 0]);
+
+    // As the line says: another radio first, then remove it again.
+    let mut again = Settings::load(&base());
+    again.radios.insert(0, two.radios[0].clone());
+    let engine = operating(again, 0);
+    OtherWindow::holds_the_file().done(|s| s.radios.retain(|r| r.id == 1));
+    let before = said().len();
+    let new = add(&engine);
+    remove_radio_and_its_password(&engine, 1, &NoVault).unwrap();
+    landed();
+    let ids: Vec<u32> = Settings::load(&base())
+        .radios
+        .iter()
+        .map(|r| r.id)
+        .collect();
+    assert_eq!((ids, said().len()), (vec![new], before));
+}
+
+/// ⛔ TX: THE NUMBER OF A RADIO THAT IS GONE IS NOT USED AGAIN, though the radio never had a folder
+/// of its own: another window's list, or its folder, can still hold the gone radio's port under it.
+/// However the radio went: removed here, left out of a backup restored here or in another window,
+/// or removed by an older Nexus while another radio's window still has it.
+#[test]
+fn a_gone_radios_number_is_not_used_again() {
+    if !in_a_radio_window("a_gone_radios_number_is_not_used_again") {
+        return;
+    }
+    let mut again = Vec::new();
+    let roads: [(&str, &dyn Fn(&SharedEngine, u32)); 4] = [
+        ("removed here", &|engine, id| {
+            remove_radio_and_its_password(engine, id, &NoVault).unwrap();
+        }),
+        ("a backup restored here", &|engine, id| {
+            let mut backup = engine_lock(engine).settings().clone();
+            backup.radios.retain(|r| r.id != id);
+            restore(engine, &backup);
+        }),
+        ("a backup restored elsewhere", &|engine, id| {
+            // This window opened before that radio came, so it never knew it.
+            engine_lock(engine).remove_radio(id);
+            let left = engine_lock(engine).settings().radios.clone();
+            press(&there(), base_file::Part::Restored(left));
+            SettingsWriter::of(&there()).flush(Duration::from_secs(60));
+        }),
+        ("an older Nexus", &|engine, id| {
+            let own = config_dir_for(Some("r0")).join("settings.json");
+            std::fs::create_dir_all(own.parent().unwrap()).unwrap();
+            std::fs::copy(base(), &own).unwrap();
+            engine_lock(engine).remove_radio(id);
+            OtherWindow::holds_the_file().done(|s| s.radios.retain(|r| r.id != id));
+        }),
+    ];
+    for (how, go) in roads {
+        // The highest number, so the next one free again once it is gone.
+        let gone = 2;
+        no_radio_folders();
+        let engine = operating(wired_station(), 1);
+        go(&engine, gone);
+        landed();
+        let left = Settings::load(&base());
+        assert!(!left.radios.iter().any(|r| r.id == gone), "{how}: premise");
+        let new = add(&engine);
+        landed();
+        if new == gone {
+            again.push(how);
+        }
+    }
+    assert_eq!(again, [] as [&str; 0]);
+    assert_eq!(said(), [] as [&str; 0]);
+}
+
+/// ⛔ TX: NEXUS AS ONE RADIO TAKES NUMBERS THE SAME WAY. A radio is removed there, or left out of a
+/// backup restored there, and another is added. Back in separate windows, the new radio's window
+/// does not open as the gone one, on its port: with the gone radio's folder, or without one.
+#[test]
+fn nexus_as_one_radio_does_not_use_a_gone_radios_number_again() {
+    let mut wrong = Vec::new();
+    for (how, restored, folder) in [
+        ("removed, had a window", false, true),
+        ("removed, never had one", false, false),
+        ("left out of a backup", true, false),
+    ] {
+        let (mut s, gone) = (wired_station(), 2);
+        no_radio_folders();
+        let engine = operating(s.clone(), 0);
+        if folder {
+            first_opened(gone);
+        }
+        if restored {
+            s.radios.truncate(2);
+            restore(&engine, &s);
+        } else {
+            remove_radio_and_its_password(&engine, gone, &NoVault).unwrap();
+        }
+        let new = add(&engine);
+        landed();
+        let own = config_dir_for(Some(&radio_profile_key(new))).join("settings.json");
+        if new == gone || own.exists() {
+            wrong.push(how);
+        }
+    }
+    assert_eq!(wrong, [] as [&str; 0]);
+}
+
+/// A profile named by hand is a station of its own: its radios are numbered as ever, and it takes
+/// no number from the radio windows, nor makes a folder of theirs.
+#[test]
+fn a_profile_named_by_hand_numbers_its_own_radios() {
+    if !in_a_window_of("hf", "a_profile_named_by_hand_numbers_its_own_radios") {
+        return;
+    }
+    std::fs::create_dir_all(config_dir_for(Some("r3"))).unwrap();
+    let engine: SharedEngine = Arc::new(Mutex::new(Engine::with_settings(wired_station())));
+    assert_eq!(add(&engine), 3);
+    remove_radio_and_its_password(&engine, 2, &NoVault).unwrap();
+    assert!(!config_dir_for(Some("r2")).exists());
+}
+
+/// ⛔ TX: THE RADIO A FACTORY RESET MAKES IS NO RADIO THE WINDOWS KNOW. In Nexus as one radio it
+/// would be number 0 again, and in separate windows it would open as the old radio 0, on its port.
+/// The old radios' numbers are not used again either. A station that never had a radio window keeps
+/// number 0.
+#[test]
+fn a_reset_radio_does_not_open_as_an_old_one() {
+    let reset = |engine: &SharedEngine| {
+        let fresh = reset_station(engine).unwrap();
+        save_and_publish(engine, fresh, true).expect("reset");
+        landed();
+        let now = engine_lock(engine).settings().clone();
+        assert_eq!(now.radios.len(), 1, "premise");
+        assert_eq!(keyed(&now)[0].1, "", "a new radio has no port");
+        now.active_radio
+    };
+    let mut one = wired_station();
+    one.radios.truncate(1);
+    assert_eq!(reset(&operating(one, 0)), 0, "no radio window: number 0");
+
+    let engine = operating(wired_station(), 0);
+    first_opened(0);
+    let new = reset(&engine);
+    let next = add(&engine);
+    assert!(new > 2 && next > new, "{new}, then {next}");
+}
+
+/// A reset in a radio's own window leaves the window on that radio. On a new radio 0, a name given
+/// to it went to the station's radio 0 in the picker.
+#[test]
+fn a_reset_in_a_radio_window_stays_on_its_radio() {
+    if !in_a_radio_window("a_reset_in_a_radio_window_stays_on_its_radio") {
+        return;
+    }
+    let engine = operating(wired_station(), 1);
+    let fresh = reset_station(&engine).unwrap();
+    save_and_publish(&engine, fresh, true).expect("reset");
+    let active = engine_lock(&engine).settings().active_radio;
+    rename(&engine, active, "IC-705");
+    landed();
+    let now = Settings::load(&base());
+    let names: Vec<_> = now.radios.iter().map(|r| r.name.as_str()).collect();
+    assert_eq!((active, names), (1, vec!["FTDX10", "IC-705", "IC-9700"]));
 }

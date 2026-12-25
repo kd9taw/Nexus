@@ -54,15 +54,33 @@ fn put<T: PartialEq>(
 const LIST: &str = "radio list";
 
 /// Have radio `id` in the list as `wanted`, or not in it, if this press still decides that: no
-/// newer press of that radio, and no backup restored since.
-fn list(press: &mut Press, now: &mut Settings, id: u32, wanted: Option<&RadioProfile>) {
+/// newer press of that radio, and no backup restored since. `folders` holds the config folders.
+fn list(
+    press: &mut Press,
+    now: &mut Settings,
+    id: u32,
+    wanted: Option<&RadioProfile>,
+    folders: &Path,
+) {
     let as_wanted = radio(now, id).is_some() == wanted.is_some();
     if press.outdone(LIST, as_wanted) {
+        return;
+    }
+    // ⛔ TX: never the last one. An empty list is filled with a radio 0 made up from the flat
+    // fields: under the number, and so in the window, of a radio with another port and PTT way.
+    if wanted.is_none() && !as_wanted && now.radios.len() == 1 {
+        press.refuse("the last radio there has to stay; add another radio first");
         return;
     }
     if press.decides(&format!("radio {id}"), as_wanted, |then, now| {
         radio(then, id).is_some() != radio(now, id).is_some()
     }) {
+        if wanted.is_none() {
+            // A restored backup can take out a radio the window that restored it never knew.
+            if let Err(e) = super::keep_radio_number_taken(folders, id) {
+                return press.fail(e);
+            }
+        }
         now.radios.retain(|r| r.id != id);
         now.radios.extend(wanted.cloned());
         now.ensure_radio_profiles();
@@ -76,7 +94,7 @@ fn list(press: &mut Press, now: &mut Settings, id: u32, wanted: Option<&RadioPro
 
 impl Part {
     /// Make this change in `now`, the file as it stands with the changes before this one.
-    pub(super) fn apply(&self, press: &mut Press, now: &mut Settings) {
+    pub(super) fn apply(&self, press: &mut Press, now: &mut Settings, folders: &Path) {
         match self {
             Part::Simultaneous(on) => put(
                 press,
@@ -85,19 +103,19 @@ impl Part {
                 *on,
                 |s| Some(&s.simultaneous_radios),
             ),
-            Part::Added(new) => list(press, now, new.id, Some(new)),
-            Part::Removed(id, _) => list(press, now, *id, None),
+            Part::Added(new) => list(press, now, new.id, Some(new), folders),
+            Part::Removed(id, _) => list(press, now, *id, None, folders),
             Part::Restored(ours) => {
                 // Only its note.
                 press.decides(LIST, true, |_, _| false);
                 // The backup's radios first: a list is never left empty on the way.
                 for r in ours {
-                    list(press, now, r.id, Some(r));
+                    list(press, now, r.id, Some(r), folders);
                 }
                 let others: Vec<u32> = now.radios.iter().map(|r| r.id).collect();
                 for id in others {
                     if !ours.iter().any(|r| r.id == id) {
-                        list(press, now, id, None);
+                        list(press, now, id, None, folders);
                     }
                 }
             }
@@ -210,8 +228,9 @@ impl Part {
 /// it next opens.
 pub(super) fn send(base: &Path, part: Part) {
     let (what, again) = part.words();
+    let folders = super::config_base();
     SettingsWriter::of(base).change(
-        move |press, now| part.apply(press, now),
+        move |press, now| part.apply(press, now, &folders),
         move |e| {
             let line = format!(
                 "{what} could not be saved for the radio picker and the other radio windows: {e}. \
