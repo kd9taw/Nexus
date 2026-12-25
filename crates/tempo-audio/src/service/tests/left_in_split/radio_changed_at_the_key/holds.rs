@@ -605,6 +605,24 @@ fn a_change_while_the_radio_is_asked_again_ahead_of_a_key_keeps_the_press_made_a
             return Err("premise: refused".into());
         }
         asked.fetch_add(1, SeqCst);
+        // The radio refused nothing: no screen says so.
+        let warned = {
+            let e = b.s.engine.lock().unwrap();
+            let screens = [
+                e.cw_keyer_error(),
+                e.rtty_state().keyer_error,
+                e.psk_state().keyer_error,
+                e.snapshot().radio.audio_error,
+            ];
+            screens.into_iter().flatten().find(|w| {
+                ["accept PTT", "check your PTT"]
+                    .iter()
+                    .any(|s| w.contains(s))
+            })
+        };
+        if let Some(warned) = warned {
+            return Err(format!("a key kept back for the change warns: {warned}"));
+        }
         if !b.keys_within(&new) {
             return Err(format!("lost, {:?}", b.told()));
         }
@@ -614,6 +632,29 @@ fn a_change_while_the_radio_is_asked_again_ahead_of_a_key_keeps_the_press_made_a
         Ok(())
     });
     assert_eq!(asked.load(SeqCst), 12, "premise");
+}
+
+/// …and what the log is told is the change, not that the operator let go: also with the radio left
+/// silent for good.
+#[test]
+fn a_key_kept_back_for_a_change_of_radio_names_the_change() {
+    for silent_for_good in [false, true] {
+        let mut b = Bench::new(Voice, true);
+        let (a, engine, to) = (b.s.a.clone(), b.s.engine.clone(), b.s.b_id);
+        engine.lock().unwrap().set_tx_enabled(true);
+        a.lock().unwrap().leaves_writes = 1;
+        assert!(b.s.rig.set_freq(14_251_000).is_err(), "premise: unanswered");
+        let change = engine.clone();
+        b.s.rig.asked_again_for_test = Some(Box::new(move || {
+            a.lock().unwrap().dead = silent_for_good;
+            change.lock().unwrap().set_active_radio(to);
+        }));
+        let state = &mut b.s.state;
+        let key = state.split_ready_for_key(&engine, &mut b.s.rig, "voice", KeyAsked::Voice);
+        assert!(b.s.rig.asked_again_for_test.is_none(), "premise: asked");
+        let key = key.expect_err("another radio is in use");
+        assert!(key.radio_left() && !key.warns(), "{key:?}");
+    }
 }
 
 /// ⛔ A split change that has not settled, with nothing else on screen to say why a key waits, is said

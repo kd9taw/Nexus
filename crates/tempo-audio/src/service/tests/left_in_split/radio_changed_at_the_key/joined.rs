@@ -6,12 +6,12 @@ use super::*;
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 
 /// Stop TX, as the button does it.
-fn stop_tx(e: &mut Engine) {
+pub(super) fn stop_tx(e: &mut Engine) {
     e.halt_tx();
     e.note_stop_tx_pressed();
 }
 
-fn off_and_on(e: &mut Engine) {
+pub(super) fn off_and_on(e: &mut Engine) {
     e.set_tx_enabled_by_operator(false);
     e.set_tx_enabled_by_operator(true);
 }
@@ -138,7 +138,7 @@ fn unkeys(radio: &Mutex<Radio>) -> usize {
 }
 
 /// [`Bench::run`] beside the wall clock, which the watch for a late key goes by.
-fn run_for_real(b: &mut Bench, ms: u64) {
+pub(super) fn run_for_real(b: &mut Bench, ms: u64) {
     let until = Instant::now() + Duration::from_millis(ms);
     while Instant::now() < until {
         b.tick();

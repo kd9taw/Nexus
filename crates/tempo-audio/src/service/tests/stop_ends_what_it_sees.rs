@@ -424,13 +424,22 @@ fn a_cw_word_in_the_radios_keyer_ends_the_watch_of_the_stop_before_it() {
         // The radio's keyer sends for longer than the word should take, and its hang time.
         s.land();
         let from = s.sent();
-        s.run(6_000);
+        s.run(9_000);
         assert_eq!(s.on(), new_word, "{:?}", s.since(from));
         assert_eq!(s.unkeys_since(from), usize::from(!new_word));
         assert_eq!(s.says_unkeyed_a_late_key(), !new_word, "{:?}", s.line());
+        // ⛔ Left on, it is said where every screen's alarm is, and what ends it.
+        let named = s.line().1.starts_with("Press Stop TX if your CW has ended");
+        assert_eq!(named, new_word, "{:?}", s.line());
         press(&s);
         s.run(200);
         assert!(!s.on(), "one press ends it");
+        s.run(2_000);
+        assert!(
+            !s.line().1.starts_with("Press Stop TX"),
+            "off: {:?}",
+            s.line()
+        );
     }
 }
 
@@ -1039,4 +1048,79 @@ fn the_cat_line_promises_no_unkey_where_nexus_does_not_key_over_cat() {
         said.contains(KEYED_ELSEWHERE) && !said.contains("Stop TX"),
         "{said}"
     );
+}
+
+/// ⛔ A late key that lands behind a slow one while a long CQ goes out in the radio's own keyer outlasts
+/// the ten seconds with that CQ. Nothing is unkeyed by itself then, and the screen says what ends it. Not
+/// after CW alone, nor while the CW still goes out: a microphone taken up after it is no late key.
+#[test]
+fn a_late_key_that_outlasts_the_watch_behind_a_long_cq_is_said() {
+    std::thread::scope(|scope| {
+        for watched in [true, false] {
+            scope.spawn(move || {
+                let mut s = Scene::new(if watched { SLOW } else { OK });
+                {
+                    let mut e = s.engine.lock().unwrap();
+                    e.set_operating_mode("cw", false);
+                    e.set_cw_keyer("cat", 600.0);
+                    e.set_cw_wpm(20);
+                    e.set_tx_enabled(true);
+                    e.set_tune(true);
+                }
+                s.run_until(3_000, Scene::on);
+                s.run(300);
+                s.engine.lock().unwrap().set_tune(false);
+                s.run_until(3_000, |s| !s.on());
+                s.run(700);
+                s.engine.lock().unwrap().send_cw("CQ CQ DE W9XYZ W9XYZ K");
+                s.run(1_000);
+                s.land();
+                let from = s.sent();
+                let still = s.engine.lock().unwrap();
+                assert_eq!(still.audio_error_kind(), None, "premise");
+                drop(still);
+                let words = |s: &Scene| s.since(0).iter().filter(|l| l.starts_with("b ")).count();
+                s.run_until(30_000, |s| words(s) == 6);
+                assert_eq!(words(&s), 6, "premise");
+                assert_eq!(s.line().0, None, "said over the CW: {:?}", s.line());
+                s.run(8_000);
+                assert!(s.on() && s.unkeys_since(from) == 0, "{:?}", s.since(from));
+                let named = s.line().1.starts_with("Press Stop TX if your CW has ended");
+                assert_eq!(named, watched, "{:?}", s.line());
+                press(&s);
+                s.run(200);
+                assert!(!s.on(), "{watched}: one press ends it");
+            });
+        }
+    });
+}
+
+/// ⛔ A link opened again carries a guess over as a guess: a microphone the radio will not let go of is
+/// not unkeyed without end on the new link either.
+#[test]
+fn a_guess_stays_one_when_the_link_is_opened_again() {
+    let mut s = Scene::new(OK);
+    s.radio.held.store(true, SeqCst);
+    s.land();
+    s.run_until(2_500, |s| s.state.rig_keyed);
+    s.radio.deaf_at_unkey.store(true, SeqCst);
+    press(&s);
+    s.run(300);
+    assert!(s.rig.keyed, "premise: no answer, so owed");
+    {
+        // Another baud rate: the same radio on a new link.
+        let mut e = s.engine.lock().unwrap();
+        let mut set = e.settings().clone();
+        set.baud = 19_200;
+        e.apply_settings(set);
+    }
+    s.radio.refuses.store(true, SeqCst);
+    s.run(300);
+    s.radio.deaf.store(false, SeqCst);
+    s.run(3_000);
+    let from = s.sent();
+    s.run(1_500);
+    assert_eq!(s.state.applied.baud, 19_200, "premise: opened again");
+    assert!(s.on(), "premise: held");
+    assert_eq!(s.unkeys_since(from), 0, "asked without end");
 }

@@ -1098,6 +1098,11 @@ pub struct Rig {
     serial: Option<crate::control_line::SharedControlLines>,
     /// Last PTT state we commanded (also lets callers/tests observe keying).
     pub keyed: bool,
+    /// [`Self::keyed`] is a guess: the loop took a radio it held no key on for keyed, to unkey it
+    /// ([`Self::guess_keyed`]). ⛔ Only an unkey nobody has a key for is one: every key Nexus sends,
+    /// of any kind and on any line, goes through [`Self::key`], which ends the guess there, so its
+    /// unkey is owed until the radio takes it, refused or not.
+    unkey_is_a_guess: bool,
     /// Split Operation (Rig) turned split on through this connection (or sent it and got no answer,
     /// so the radio may have) and nobody has turned it off since: the next over writes only its TX
     /// dial and mode, as WSJT-X holds split between overs. Set by [`Self::hold_split_on`], cleared
@@ -1623,6 +1628,7 @@ impl Rig {
             key_watch: false,
             key_echo: false,
             key_sent: false,
+            unkey_is_a_guess: false,
             owed_bound: OWED_ANSWER_BOUND,
             waited: Duration::ZERO,
             connection_drops: 0,
@@ -2566,6 +2572,7 @@ impl Rig {
         self.owed_release = false;
         if ptt_reply(&String::from_utf8_lossy(last)).is_ok() {
             self.keyed = false;
+            self.unkey_is_a_guess = false;
             self.last_unkey_error = None;
             self.last_release_confirmed = self.release_path() == Some(ReleasePath::Cat);
             if let Some(g) = self.line_claim.take() {
@@ -2902,6 +2909,41 @@ impl Rig {
         Ok(String::from_utf8_lossy(&out).to_string())
     }
 
+    /// The radio may hold a key of Nexus's: its unkey is owed until the radio takes it.
+    pub(crate) fn owe_unkey(&mut self) {
+        self.keyed = true;
+        self.unkey_is_a_guess = false;
+    }
+
+    /// Take the radio for keyed though Nexus holds no key on it, so that it is unkeyed. An unkey
+    /// already owed stays owed.
+    #[cfg_attr(not(feature = "device"), allow(dead_code))] // the radio loop (service.rs, device)
+    pub(crate) fn guess_keyed(&mut self) {
+        self.unkey_is_a_guess |= !self.keyed;
+        self.keyed = true;
+    }
+
+    /// Whether [`Self::keyed`] is only a guess ([`Self::guess_keyed`]).
+    #[cfg_attr(not(feature = "device"), allow(dead_code))] // the radio loop (service.rs, device)
+    pub(crate) fn keyed_is_a_guess(&self) -> bool {
+        self.keyed && self.unkey_is_a_guess
+    }
+
+    /// An unkey of a radio Nexus only guesses is keyed did not go through. With no answer it is owed
+    /// until the radio gives one, as any other. ⛔ REFUSED, IT IS A TRY USED UP and no more: what is
+    /// on the air may be the operator's microphone, and the idle self-heal asked such a radio at
+    /// every tick for as long as it was held. ⛔ An unkey already owed is no guess, whether to a key
+    /// Nexus held or to one given up on with no answer: refused or not, it goes on.
+    #[cfg_attr(not(feature = "device"), allow(dead_code))] // the radio loop (service.rs, device)
+    pub(crate) fn guessed_unkey_not_taken(&mut self, why: &std::io::Error) {
+        if self.keyed && !self.unkey_is_a_guess {
+            return;
+        }
+        let refused = key_refusal_code(why).is_some();
+        self.keyed = !refused;
+        self.unkey_is_a_guess = !refused;
+    }
+
     /// Key (true) or unkey (false) the transmitter. No-op under VOX (and under CAT
     /// keying when no control channel is configured — degrades to VOX).
     ///
@@ -3023,7 +3065,7 @@ impl Rig {
             }
         }
         if on {
-            self.keyed = true;
+            self.owe_unkey();
         }
         let result = match &self.ptt_mode {
             PttMode::Vox => Ok(()),
@@ -3091,6 +3133,7 @@ impl Rig {
         }
         if !on && result.is_ok() {
             self.keyed = false;
+            self.unkey_is_a_guess = false;
             if let Some(g) = self.line_claim.take() {
                 g.release(line_bit);
             }
