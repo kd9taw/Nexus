@@ -361,6 +361,8 @@ export const IT: PartialCatalog = {
   "freq.channel.menu.aria": "Canale preimpostato della banda: {{channel}}",
   "bandMenu.condition.unknown": "Nessun dato",
   "bandMenu.condition.unknown.title": "Nessun dato attuale sulle condizioni di questa banda",
+  "txLock.otherDial": "TX bloccato: la radio potrebbe trasmettere su {{receiver}}, {{mhz}} MHz, e questo è fuori dai privilegi della tua licenza.",
+  "txLock.mainUnread": "TX bloccato: è selezionato SUB, la radio potrebbe trasmettere su MAIN e non ha indicato la frequenza di MAIN. Premi MAIN sulla radio.",
   "bandPicker.txLock.splitTitle": "TX bloccato: la tua frequenza di trasmissione split, {{tx}} MHz, è fuori dai privilegi della tua licenza. Ricevere su {{rx}} MHz va bene.",
   "bandPicker.txLock.title": "Questa frequenza/modo è fuori dai privilegi della tua licenza: la trasmissione è bloccata. Scegli una banda sopra, o cambia la classe di licenza in Impostazioni.",
   "bandPicker.txLock.usbOnlyTitle": "I 60 m consentono solo fonia USB: la trasmissione è bloccata. Scegli USB o AUTO.",

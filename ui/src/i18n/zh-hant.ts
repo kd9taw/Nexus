@@ -347,6 +347,8 @@ export const ZH_HANT: PartialCatalog = {
   "freq.channel.menu.aria": "波段頻道預設：{{channel}}",
   "bandMenu.condition.unknown": "無資料",
   "bandMenu.condition.unknown.title": "該波段暫無即時傳播條件資料",
+  "txLock.otherDial": "TX 鎖定——電台可能在 {{receiver}}（{{mhz}} MHz）上發射，而該頻率超出你的授權範圍。",
+  "txLock.mainUnread": "TX 鎖定——目前選擇的是 SUB，電台可能在 MAIN 上發射，但尚未回報 MAIN 的頻率。請在電台上按 MAIN。",
   "bandPicker.txLock.splitTitle": "TX 鎖定——你的分頻發射頻率 {{tx}} MHz 超出授權範圍。在 {{rx}} MHz 接收不受影響。",
   "bandPicker.txLock.title": "此頻率/模式超出你的授權範圍——發射被阻止。請在上方選擇波段，或在設定中更改執照等級。",
   "bandPicker.txLock.usbOnlyTitle": "60 米僅允許 USB 話音——發射被阻止。請選擇 USB 或 AUTO。",

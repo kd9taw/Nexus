@@ -579,8 +579,10 @@ operating too.
   radio's own split, so a split you set at the radio is the one it checks your
   licence privileges against; if the radio says it is split but not where it
   transmits, Nexus will not transmit. Nexus first asks each radio whether its
-  split can be read without moving it, and never asks one that cannot. Station-wide,
-  like Split operation.
+  split can be read without moving it, and never asks one that cannot. While this is
+  off, a split you switch on at the radio is not seen: the radio then transmits on its
+  other VFO or on SUB, and Nexus checks only the frequency on the screen, so check
+  the transmit frequency yourself. Station-wide, like Split operation.
 - **Read the sub receiver** — for a radio with a second receiver: **On request only**
   (the default), **Slowly** or **Off**. An IC-9700 has no way to read its
   sub receiver without switching to it, so each read briefly selects the sub band

@@ -395,6 +395,7 @@ impl AppState {
                 repeater_not_taken: None,
                 phone_usb_only: false,
                 phone_mode_refused: false,
+                tx_other_dial: None,
                 data_mode_refusal: None,
                 fm_channel: false,
                 tuning: false,
