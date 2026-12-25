@@ -6090,9 +6090,6 @@ struct RadioLoop {
     change_dropped: Option<String>,
     /// The PTT line this loop has up for either, if any.
     change_line: Option<(AudioErrorKind, String)>,
-    /// A tune was refused because another radio is in use now, after its DATA mode and power were
-    /// set: the next tick puts them back before a tune still wanted keys.
-    tune_radio_left: bool,
     /// [`Engine::radio_switches`] as this tick read what it sends: what tells an answer about the
     /// split that comes after a change of radio ([`Self::engine_for_split`]).
     radio_switches: u64,
@@ -7772,7 +7769,6 @@ impl RadioLoop {
             changed_now: false,
             change_dropped: None,
             change_line: None,
-            tune_radio_left: false,
             radio_switches: 0,
             handed_over_switches: 0,
             smeter_supported: None,
@@ -23717,9 +23713,10 @@ impl RadioLoop {
         if is_tuning && !self.tuning_keyed && !self.may_key() {
             is_tuning = false;
         }
-        // ⛔ …nor one keyed here run on for a Tune pressed for the radio just changed to, nor one
-        // whose key was refused for that: the release below, and the Tune still held keys afresh.
-        if (std::mem::take(&mut self.tune_radio_left) || self.radio_left()) && self.tuning_keyed {
+        // ⛔ …nor one keyed here run on for a Tune pressed for the radio just changed to: the release
+        // below, and the Tune still held keys afresh. (So does one whose key was refused for that,
+        // there and back too: every change of radio ends Tune, so one still held is a newer press.)
+        if self.radio_left() && self.tuning_keyed {
             is_tuning = false;
         }
         if is_tuning {
@@ -24005,7 +24002,6 @@ impl RadioLoop {
                     // One refused because another radio is in use now is that radio's to key: only
                     // what was set here is put back.
                     if why == crate::rig::RADIO_LEFT {
-                        self.tune_radio_left = true;
                         return Ok(());
                     }
                     // ⛔ One still on once the engine has acted on every stop was not let go of: TX
