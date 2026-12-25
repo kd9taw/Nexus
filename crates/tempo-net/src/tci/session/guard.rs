@@ -18,7 +18,7 @@
 use super::*;
 
 /// How long a message of the session's part way out may keep the guard's stop waiting.
-const PARTWAY_GRACE: Duration = Duration::from_millis(500);
+const PARTWAY_GRACE: Duration = Duration::from_millis(1_000);
 
 /// How long the guard's own stop may take to write.
 const STOP_WRITE: Duration = Duration::from_millis(200);

@@ -160,9 +160,11 @@ const WAIT_PING_MS: u64 = 150;
 
 /// The longest wait for a request by the clock alone, from the key or the last TX_CHRONO, however
 /// little of it counted toward [`CHRONO_WINDOW_MS`]: neither a held thread of Nexus's nor a link that
-/// comes and goes keeps a server that asks for nothing on the air. Both the session and its guard
-/// ([`guard`]) hold to it.
-pub const CHRONO_LIMIT_MS: u64 = 2_000;
+/// comes and goes keeps a server that asks for nothing on the air. As long as the silence of a whole
+/// link may last ([`KEYED_SILENCE_MS`]). Both the session and its guard ([`guard`]) hold to it. A
+/// request counts from when it was read, so on an overloaded PC, where it can lie unread and the
+/// stop can wait for a turn, the radio stays keyed longer than this by those waits.
+pub const CHRONO_LIMIT_MS: u64 = 1_500;
 
 /// How long after our first stop the server has to report the unkey before the escalation.
 pub const UNKEY_DEADLINE_MS: u64 = 2_000;
