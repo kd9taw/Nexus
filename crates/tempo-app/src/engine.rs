@@ -2696,8 +2696,8 @@ struct ProposedSplit<'a> {
         Option<u64>,
         Option<OtherReceiver>,
         bool,
-        bool,
     ),
+    on_memory: bool,
 }
 
 impl<'a> ProposedSplit<'a> {
@@ -2715,14 +2715,18 @@ impl<'a> ProposedSplit<'a> {
             engine.other_receiver.take(),
             // …and the Sub's dial as shown while it is selected: this split writes over it.
             std::mem::take(&mut engine.sub_selected),
-            // …and the memory channel, which would refuse any split in the licence's name: the
-            // key itself stays locked by it.
-            std::mem::take(&mut engine.observed_on_memory),
         );
+        // …and the memory channel, which would refuse any split in the licence's name: the key
+        // itself stays locked by it.
+        let on_memory = std::mem::take(&mut engine.observed_on_memory);
         engine.tx_split_confirmed_hz = Some(tx_hz);
         engine.tx_split_confirmed_rx = rx;
         engine.sat_uplink_acked_hz = engine.sat_uplink_acked_for(tx_hz);
-        Self { engine, held }
+        Self {
+            engine,
+            held,
+            on_memory,
+        }
     }
 }
 
@@ -2743,8 +2747,8 @@ impl Drop for ProposedSplit<'_> {
             e.split_tx_on_vfo_a_hz,
             e.other_receiver,
             e.sub_selected,
-            e.observed_on_memory,
         ) = self.held;
+        e.observed_on_memory = self.on_memory;
     }
 }
 const CW_ARMED_CW_PRIVILEGES: &str =

@@ -3,6 +3,15 @@
 use super::*;
 
 type Press = fn(&mut Engine) -> String;
+type Row = (
+    &'static str,
+    &'static str,
+    f64,
+    f64,
+    &'static str,
+    fn(&mut Engine),
+    Press,
+);
 
 fn hz(mhz: f64) -> u64 {
     (mhz * 1e6).round() as u64
@@ -30,7 +39,7 @@ fn dropped(keyed: bool, said: Option<&str>) -> String {
 
 /// Every press an operator reads an answer to from the engine: its section, a legal dial, one
 /// outside a General's licence, the mode, what is queued first while transmit is allowed, the press.
-const PRESSES: [(&str, &str, f64, f64, &str, fn(&mut Engine), Press); 14] = [
+const PRESSES: [Row; 14] = [
     (
         "voice keyer",
         "phone",
