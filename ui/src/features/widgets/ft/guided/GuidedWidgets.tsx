@@ -50,6 +50,7 @@ import { answerOffered, contactCard, stepNames, type CardState, type ContactOrde
 import { useFrameInfo } from '../../../boards/BoardFrame'
 import { useShiftGuard } from './pressGuard'
 import './guided.css'
+import { txOtherDialWords } from '../../../txOtherDial'
 
 const NO_LISTS: GuidedLists = { workable: [], watching: [], callers: [] }
 const NO_CALLS: readonly string[] = []
@@ -135,7 +136,7 @@ function useCallRefusal(): string | null {
   const radio = useFtRadio()
   const r = useFtRoster()
   if (r && (isBeacon(r.tier) || isRxOnly(r.tier))) return t('guided.call.worksNobody')
-  if (radio && !radio.txAllowed) return radio.txRefusal || t('guided.call.notAllowed')
+  if (radio && !radio.txAllowed) return radio.txRefusal || (txOtherDialWords(radio) ?? t('guided.call.notAllowed'))
   return null
 }
 

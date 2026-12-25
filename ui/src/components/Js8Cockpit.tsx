@@ -151,6 +151,7 @@ import { JS8_DEFAULT_SAVED, JS8_DEFAULT_STATUS, js8FormatSnr, js8MacroValues, re
 import { patchSettings } from '../settings/patch'
 import { upperTyped } from '../typedInput'
 import { openBestTimesCard } from './BestTimesCard'
+import { txOtherDialWords } from '../features/txOtherDial'
 
 interface Props {
   /** Open the Logbook filtered to a callsign — handed to the log strip's recall card. */
@@ -548,7 +549,8 @@ export function Js8Cockpit({
       return true
     }
     if (snapRef.current && !snapRef.current.radio.txAllowed) {
-      pushToast(snapRef.current.radio.txRefusal ?? t('js8.toast.txLocked'), 'info', 3500)
+      const radio = snapRef.current.radio
+      pushToast(radio.txRefusal ?? txOtherDialWords(radio) ?? t('js8.toast.txLocked'), 'info', 3500)
       return true
     }
     return false

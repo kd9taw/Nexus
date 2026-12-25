@@ -179,6 +179,7 @@ import { drivesAnotherStation } from '../features/durableStore'
 import { T } from '../i18n/T'
 import type { MessageKey } from '../i18n'
 import { useNeededBoard, useSpotsFeed } from '../features/selfFed/feeds'
+import { txOtherDialWords } from '../features/txOtherDial'
 
 /** This cockpit's INVARIANT vocabulary — the words that are the mode's own technical tokens
  *  rather than prose, gathered here so the i18n guard reads them as the deliberate constants
@@ -1615,7 +1616,8 @@ export function CwCockpit({
     if (!line.trim()) return false
     // The engine blocks keying outside privileges anyway; surface why up front.
     if (!snapRef.current.radio.txAllowed) {
-      pushToast(snapRef.current.radio.txRefusal ?? t('cw.send.txLocked'), 'info', 3500)
+      const radio = snapRef.current.radio
+      pushToast(radio.txRefusal ?? txOtherDialWords(radio) ?? t('cw.send.txLocked'), 'info', 3500)
       return false
     }
     // The turn cue's "send it again" names the key last sent (none after typed text).

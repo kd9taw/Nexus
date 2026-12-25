@@ -984,9 +984,9 @@ impl Engine {
             return Err("Set your callsign in Settings before transmitting JTTY.".to_string());
         }
         if !self.tx_allowed() {
-            return Err(
-                "TX locked — the Tx frequency is outside your license privileges".to_string(),
-            );
+            return Err(self.other_dial_lock_text().unwrap_or_else(|| {
+                "TX locked — the Tx frequency is outside your license privileges".to_string()
+            }));
         }
         // Ownership from the one arbiter — everything but JTTY itself: a send while JTTY is
         // transmitting chains behind what is queued.
@@ -1575,6 +1575,7 @@ impl Engine {
             watchdog_limit_secs: self.settings.tx_watchdog_min as u64 * 60,
             watchdog_start_secs: self.tx_watchdog_start,
         };
+        let refused = self.refused_dial_words(REFUSED_PRIVILEGES);
         let gate_down = |g: &KbGates| {
             if !g.in_section {
                 Some(LEFT_SCREEN)
@@ -1583,7 +1584,7 @@ impl Engine {
             } else if g.tuning {
                 Some(REFUSED_TUNE)
             } else if !g.tx_allowed {
-                Some(REFUSED_PRIVILEGES)
+                Some(refused)
             } else {
                 None
             }

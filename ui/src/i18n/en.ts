@@ -8488,6 +8488,11 @@ export const EN = {
   'bandTiles.title.best': 'The Band Advisor’s best band right now',
   'bandTiles.title.rig': 'Your radio is on this band',
   'bandTiles.title.focus': 'Click to show this band on the map, and again to clear it',
+  // The TX lock when the reason is another dial than the one shown: the radio may transmit on it while the operator
+  // listens on the other receiver. `{{receiver}}` is MAIN or SUB, as printed on the radio; `{{mhz}}` is its dial.
+  'txLock.otherDial': 'TX locked — the radio may transmit on {{receiver}}, {{mhz}} MHz, and that is outside your license privileges.',
+  // …and when the radio has not told Nexus where MAIN is. Not a licence matter: do not mention the licence.
+  'txLock.mainUnread': 'TX locked — SUB is selected, the radio may transmit on MAIN, and it has not said which frequency MAIN is on. Press MAIN at the radio.',
   'bandPicker.txLock.splitTitle':
     'TX locked — your split transmit frequency, {{tx}} MHz, is outside your license privileges. Receiving on {{rx}} MHz is fine.',
   'bandPicker.txLock.title':

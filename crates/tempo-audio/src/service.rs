@@ -13847,7 +13847,7 @@ impl RadioLoop {
         self.if_shift_caps = None; // …and has a shift or not on its own account
         self.contour_caps = None; // …and a contour
         self.vfo_b = Default::default();
-        self.receiver.forget();
+        self.receiver.forget_radio();
         self.split_detect = None; // …and its split read is native or not on its own account
         self.level_supported = [None; N_LEVELS];
         self.level_misses = [0; N_LEVELS];
@@ -15154,7 +15154,11 @@ impl RadioLoop {
                 self.if_shift_caps = None;
                 self.contour_caps = None;
                 self.vfo_b = Default::default();
-                self.receiver.forget();
+                if same_radio {
+                    self.receiver.forget();
+                } else {
+                    self.receiver.forget_radio();
+                }
                 self.cat_dead_probes = 0;
                 if !only_silence {
                     self.cat_rebuild_backoff_ms = CAT_REBUILD_BACKOFF_MS;
@@ -18131,6 +18135,8 @@ impl RadioLoop {
                                 }
                                 Some(false) => {}
                             }
+                        } else if have_budget() {
+                            self.tend_other_receiver(engine, rig, now);
                         }
                         // DSP funcs (NB/NR/notch=ANF/COMP/VOX): one GET per still-supported func on
                         // the slow sub-cadence, mirroring the S-meter's lazy-capability + miss-
@@ -28947,6 +28953,7 @@ fn probe_cat(rig: &mut Rig, t: &Transport) -> CatProbe {
     rig.set_never_send(t.hamlib_never_send());
     // …and which Hamlib model it drives, for the width a Remote mode write carries.
     rig.set_hamlib_model(t.rig_model);
+    rig.set_civ_addr(hamlib_civ_addr(t));
     // …and whether it reads the compressor's level in Icom's steps, for every COMP read it makes
     // (#633): the heavy poll's, the Remote level's and the radio handoff's alike.
     rig.set_comp_level_in_civ_steps(comp_level_in_civ_steps(t));
