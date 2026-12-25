@@ -842,6 +842,7 @@ describe('after an Apply, a limit\'s Save, a Discard or an Undo', () => {
     const bar = () => document.querySelector('.settings-savebar')!.textContent
     expect(bar()).not.toMatch(/Not applied yet/)
     expect(screen.queryByRole('button', { name: 'Apply' })).toBeNull()
+    expect(said()).toBe('Saving…')
     await act(async () => go())
     await rest()
     expect(osn().takePart).toBe(false)

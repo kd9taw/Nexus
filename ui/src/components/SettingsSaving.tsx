@@ -15,6 +15,8 @@ export interface SavingView {
   waiting: string[]
   shownOf: (key: string) => Shown | undefined
   status: 'idle' | 'saving' | 'saved' | 'loading'
+  /** An OFF of the network is on its way to the station: said, and holds up nothing. */
+  storing: boolean
   last: Saved | null
   /** A save the station or a check refused: its settings, still as typed on the page. */
   held: string[]
@@ -134,7 +136,7 @@ export function SaveBar() {
   const groups = (Object.keys(APPLY_GROUPS) as ApplyGroup[]).filter((g) => v.waiting.some((k) => groupOf(k) === g))
   const safety = v.waiting.filter(isSafety)
   const held = v.held.length > 0
-  const saving = !held && v.status === 'saving'
+  const saving = !held && (v.status === 'saving' || v.storing)
   const last = held || saving ? null : v.last
   const words = held
     ? t('settings.saving.refused', { names: v.held.map((k) => v.shownOf(k)?.name || waitingName(k)).join(', ') })

@@ -3867,6 +3867,7 @@ export function SettingsPanel({
     saved: savedRef.current ?? form,
     // An OFF of the network on its way needs no Apply.
     waiting: waitingKeys().filter((k) => !(k === 'osn' && osnOnlyOff())),
+    storing: osnOnlyOff(),
     shownOf: saving.shownOf,
     status,
     last,
