@@ -104,8 +104,8 @@ pub use dxped::{
     NeedKind, NeedsSet, OperatorNeeds, WorkStatus, WorkableCard,
 };
 pub use engine::{
-    detect_openings_tracked, offline, BandPace, OpeningView, PropagationEngine,
-    PropagationSnapshot, SpaceWxView, OPENING_BANDS,
+    detect_openings_tracked, offline, OpeningView, PropagationEngine, PropagationSnapshot,
+    SpaceWxView, OPENING_BANDS,
 };
 pub use fccstate::FccStates;
 pub use gettingout::{getting_out, GettingOut, HeardMe};

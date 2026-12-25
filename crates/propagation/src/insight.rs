@@ -8,11 +8,10 @@
 
 use serde::Serialize;
 
-use crate::engine::{BandPace, OpeningView};
+use crate::engine::OpeningView;
 use crate::geo::{km_range_token, solar_elevation_deg};
 use crate::likelihood::is_es_season;
 use crate::model::{flare_haf_mhz, r_scale, Band, SpaceWx};
-use crate::opening::OpeningConfig;
 use crate::solar_wind::SolarWind;
 use crate::space_wx::{TrendDir, WxTrend};
 
@@ -70,7 +69,7 @@ pub struct Insight {
     pub level: InsightLevel,
     /// Plain sentence for any operator.
     pub plain: String,
-    /// The numbers behind it, in the words hams use on the air: no name or score of the
+    /// What the sentence leaves out, in the words hams use on the air: no name or score of the
     /// detector's own. A distance in it is a
     /// [`crate::geo::km_token`], which the UI writes in the operator's units.
     pub technical: String,
@@ -147,44 +146,15 @@ fn said(n: u32) -> String {
     }
 }
 
-/// "40 stations", "1 station".
-fn stations(n: u32) -> String {
-    format!("{} station{}", said(n), if n == 1 { "" } else { "s" })
-}
-
-/// How long the detector's counts reach back: "the last 2 hours".
-fn counted_over() -> String {
-    format!("the last {} hours", OpeningConfig::default().base_w / 3600)
-}
-
-/// Whether the tracker saw this opening start. It gives a start only once it has listened long
-/// enough to know the band's usual level ([`crate::opening::OpeningTracker`]); one it met before
-/// that has none, raises no alert, and here may not be said to have changed.
-fn start_known(o: &OpeningView) -> bool {
-    o.is_new || o.onset_secs > 0
-}
-
-/// How the band's activity compares with its usual, for the end of a detail line; nothing when it
-/// is not clearly more.
-fn times_usual(band: &str, pace: &[BandPace]) -> String {
-    let Some(p) = pace.iter().find(|p| p.band == band) else {
-        return String::new();
-    };
-    if p.usual <= 0.0 {
-        return ", the band was quiet before".to_string();
-    }
-    match p.now / p.usual {
-        t if t < 1.5 => String::new(),
-        t if t < 2.5 => ", about twice the usual activity".to_string(),
-        t if t < 100.0 => {
-            let step = if t < 20.0 { 1.0 } else { 10.0 };
-            format!(
-                ", about {:.0} times the usual activity",
-                (t / step).round() * step
-            )
-        }
-        _ => ", more than 100 times the usual activity".to_string(),
-    }
+/// "40 stations active". Active, not heard: the count holds every call on either end of a report,
+/// so stations that only heard the operator, and the operator's own call, are in it. It gives no
+/// time, because a busy feed's reports reach back minutes and a quiet one's hours.
+fn active(n: u32) -> String {
+    format!(
+        "{} station{} active",
+        said(n),
+        if n == 1 { "" } else { "s" }
+    )
 }
 
 /// Generate the ranked insight list (cap 6). `trend` is optional so an offline
@@ -212,7 +182,7 @@ pub fn generate_insights(
     now: i64,
     wx: &SpaceWx,
     trend: Option<&WxTrend>,
-    pace: &[BandPace],
+    _bands: &[crate::advisor::BandReport],
     openings: &[OpeningView],
     me: Option<(f64, f64)>,
     solar_wind: Option<&SolarWind>,
@@ -234,9 +204,8 @@ pub fn generate_insights(
                 flare_haf_mhz(wx.xray_long)
             ),
             technical: format!(
-                "GOES X-ray {} flare, R{r} radio blackout; signals below about {:.0} MHz absorbed where the sun is overhead, less where it is lower",
-                flare_class(wx),
-                flare_haf_mhz(wx.xray_long)
+                "X-ray class {}; degraded most where the sun is overhead, less where it is lower",
+                flare_class(wx)
             ),
             band: Some("40m".to_string()),
         });
@@ -518,8 +487,8 @@ pub fn generate_insights(
 
     // 7. Opening momentum — a FRESH opening is a "go now" moment the static openings card
     // doesn't convey. Newest strong opening only (avoid feed spam); two-way status folded in.
-    // "Building" is a claim of change, so it takes a start the tracker saw and a rise that would
-    // open the band by itself; any other young opening is said to be open, and no more.
+    // Any other young opening is said to be open, never to be building: that is a claim of change, and
+    // the band's usual rate is not known well enough to make one.
     if let Some(o) = openings
         .iter()
         .filter(|o| o.is_new || o.onset_secs < 600)
@@ -536,58 +505,47 @@ pub fn generate_insights(
         })
     {
         let two_way = o.reciprocal_pairs > 0;
-        let both_ways = match o.reciprocal_pairs {
-            0 => "none both ways with you yet".to_string(),
-            n => format!("{} both ways with you", said(n)),
-        };
-        let plain = if o.is_new {
-            format!(
-                "{} just opened toward your {} — jump on it now{}",
-                o.band,
-                o.octant,
-                if two_way {
-                    "; stations there can hear you back"
-                } else {
-                    ""
-                }
-            )
-        } else if start_known(o) && o.anomaly_z >= OpeningConfig::default().z_open {
-            format!(
-                "{} to your {} is building — {} in {}{}",
-                o.band,
-                o.octant,
-                stations(o.stations),
-                counted_over(),
-                if two_way { ", and it's two-way" } else { "" }
+        let counts = format!(
+            "{}, {} both ways with you{}",
+            active(o.stations),
+            match o.reciprocal_pairs {
+                0 => "none".to_string(),
+                n => said(n),
+            },
+            if two_way { "" } else { " yet" }
+        );
+        // The tracker's start is when Nexus first took the band as open, so the time since is the
+        // least it can have been. Under a minute it may also be no start at all (an opening met
+        // before the tracker had listened long enough).
+        let (plain, technical) = if o.is_new {
+            (
+                format!(
+                    "{} just opened toward your {} — jump on it now{}",
+                    o.band,
+                    o.octant,
+                    if two_way {
+                        "; stations there can hear you back"
+                    } else {
+                        ""
+                    }
+                ),
+                counts,
             )
         } else {
-            format!(
-                "{} to your {} is open — {} heard, {both_ways}",
-                o.band,
-                o.octant,
-                stations(o.stations)
+            (
+                format!("{} to your {} is open — {counts}", o.band, o.octant),
+                match o.onset_secs / 60 {
+                    m if m < 1 => "how long it has been open is not known".to_string(),
+                    1 => "open for at least 1 minute".to_string(),
+                    m => format!("open for at least {m} minutes"),
+                },
             )
-        };
-        let since = match o.onset_secs / 60 {
-            _ if !start_known(o) => "start time not known".to_string(),
-            0 => "opened just now".to_string(),
-            1 => "opened 1 minute ago".to_string(),
-            m => format!("opened {m} minutes ago"),
         };
         out.push(Insight {
             kind: InsightKind::OpeningMomentum,
             level: InsightLevel::Good,
             plain,
-            technical: format!(
-                "{since}, {} heard in {}, {both_ways}{}",
-                stations(o.stations),
-                counted_over(),
-                if start_known(o) {
-                    times_usual(&o.band, pace)
-                } else {
-                    String::new()
-                }
-            ),
+            technical,
             band: Some(o.band.clone()),
         });
     }
@@ -604,14 +562,10 @@ pub fn generate_insights(
             kind: InsightKind::Reciprocity,
             level: InsightLevel::Caution,
             plain: format!(
-                "{} to your {} looks one-way — you're hearing them, but no one's confirmed hearing you. Try more power or another band.",
+                "{} to your {} is not two-way for you yet — no station there is known to both hear you and be heard by you. Try more power or another band.",
                 o.band, o.octant
             ),
-            technical: format!(
-                "{} heard in {}, none both ways with you",
-                stations(o.stations),
-                counted_over()
-            ),
+            technical: active(o.stations),
             band: Some(o.band.clone()),
         });
     }
@@ -924,53 +878,104 @@ mod tests {
         assert!(!ins.iter().any(|i| i.kind == InsightKind::Reciprocity));
     }
 
-    /// The line for one opening whose activity stands `z` above its earlier level.
-    fn momentum(mut o: OpeningView, z: f32) -> Insight {
-        o.anomaly_z = z;
-        generate_insights(NOW, &wx(120.0, 2.0, 1e-7), None, &[], &[o], None, None)
+    /// The sentence and the small line of one young opening; the detector's score, however large,
+    /// changes neither.
+    fn momentum(mut o: OpeningView) -> (String, String) {
+        let mut line = |z: f32| {
+            o.anomaly_z = z;
+            generate_insights(
+                NOW,
+                &wx(120.0, 2.0, 1e-7),
+                None,
+                &[],
+                std::slice::from_ref(&o),
+                None,
+                None,
+            )
             .into_iter()
             .find(|i| i.kind == InsightKind::OpeningMomentum)
+            .map(|i| (i.plain, i.technical))
             .expect("a line for a young opening")
-    }
-
-    /// In the first two hours there is nothing to compare with, so the figure behind "building" is
-    /// noise (an operator saw 72716). The tracker seeds such an opening without a start time and
-    /// holds its alert back; the line may not claim a change either.
-    #[test]
-    fn without_a_baseline_an_opening_is_open_and_never_building() {
-        let m = momentum(opening("20m", 2107, 62, 0, false), 72716.0);
-        assert_eq!(
-            m.plain,
-            "20m to your NE is open — about 2100 stations heard, 62 both ways with you"
-        );
-        assert_eq!(
-            m.technical,
-            "start time not known, about 2100 stations heard in the last 2 hours, 62 both ways with you"
-        );
+        };
+        let calm = line(0.0);
+        assert_eq!(line(72716.0), calm);
+        calm
     }
 
     #[test]
-    fn building_needs_a_known_start_and_the_trackers_own_rise() {
-        let known = || opening("20m", 40, 3, 300, false);
+    fn a_young_opening_is_open_and_the_small_line_says_since_when() {
+        let (plain, small) = momentum(opening("20m", 2107, 62, 0, false));
         assert_eq!(
-            momentum(known(), 4.0).plain,
-            "20m to your NE is building — 40 stations in the last 2 hours, and it's two-way"
+            plain,
+            "20m to your NE is open — about 2100 stations active, 62 both ways with you"
         );
-        assert!(momentum(known(), 3.9).plain.contains(" is open — "));
-        let seeded = momentum(opening("20m", 40, 3, 0, false), 4.0);
-        assert!(seeded.plain.contains(" is open — "), "{}", seeded.plain);
+        assert_eq!(small, "how long it has been open is not known");
+        let small = |secs| momentum(opening("20m", 40, 3, secs, false)).1;
+        // A clock set back gives a start in the future.
+        for secs in [-120, 30, 59] {
+            assert_eq!(small(secs), "how long it has been open is not known");
+        }
+        assert_eq!(small(60), "open for at least 1 minute");
+        assert_eq!(small(599), "open for at least 9 minutes");
     }
 
     #[test]
-    fn the_detail_line_says_since_when_in_words() {
-        let since = |secs, new| momentum(opening("20m", 1, 0, secs, new), 9.0).technical;
+    fn a_new_opening_puts_its_counts_in_the_small_line() {
         assert_eq!(
-            since(0, true),
-            "opened just now, 1 station heard in the last 2 hours, none both ways with you yet"
+            momentum(opening("20m", 1, 0, 0, true)),
+            (
+                "20m just opened toward your NE — jump on it now".to_string(),
+                "1 station active, none both ways with you yet".to_string()
+            )
         );
-        assert!(since(59, false).starts_with("opened just now, "));
-        assert!(since(60, false).starts_with("opened 1 minute ago, "));
-        assert!(since(599, false).starts_with("opened 9 minutes ago, "));
+        assert_eq!(
+            momentum(opening("20m", 40, 3, 0, true)),
+            (
+                "20m just opened toward your NE — jump on it now; stations there can hear you back"
+                    .to_string(),
+                "40 stations active, 3 both ways with you".to_string()
+            )
+        );
+    }
+
+    #[test]
+    fn the_grey_line_says_which_side_of_the_horizon_the_sun_is_on() {
+        const DAY: i64 = 1_687_000_000;
+        let said_at = |deg: f64| {
+            let now = (DAY..DAY + 86_400)
+                .step_by(60)
+                .find(|&t| (solar_elevation_deg(42.5, -89.0, t) - deg).abs() < 0.3)
+                .expect("the sun passes each of these twice a day");
+            generate_insights(
+                now,
+                &wx(120.0, 2.0, 1e-7),
+                None,
+                &[],
+                &[],
+                Some((42.5, -89.0)),
+                None,
+            )
+            .into_iter()
+            .find(|i| i.kind == InsightKind::Greyline)
+            .expect("a grey line")
+            .technical
+        };
+        assert_eq!(said_at(3.0), "sun 3° above your horizon");
+        assert_eq!(said_at(0.0), "sun on your horizon");
+        assert_eq!(said_at(-3.0), "sun 3° below your horizon");
+    }
+
+    #[test]
+    fn the_flare_lines_do_not_repeat_or_contradict_each_other() {
+        let flare = generate_insights(NOW, &wx(150.0, 2.0, 5e-5), None, &[], &[], None, None)
+            .into_iter()
+            .find(|i| i.kind == InsightKind::Flare)
+            .expect("an M5 raises the flare line");
+        assert!(flare.plain.contains(" degraded, "), "{}", flare.plain);
+        assert_eq!(
+            flare.technical,
+            "X-ray class M5.0; degraded most where the sun is overhead, less where it is lower"
+        );
     }
 
     /// Every line this module can write, in ham words: none of the detector's or the model's own.
@@ -1038,6 +1043,9 @@ mod tests {
                                     "+0.0",
                                     "-0.0",
                                     "HAF",
+                                    "absorbed",
+                                    "usual",
+                                    "2 hours",
                                 ] {
                                     assert!(!line.contains(inner), "{inner:?} in {line:?}");
                                 }
@@ -1050,39 +1058,6 @@ mod tests {
         }
         // Control: the sweep really drew every line except the solar wind's (measured names only).
         assert_eq!(kinds.len(), 9, "{kinds:?}");
-    }
-
-    #[test]
-    fn times_the_usual_is_rounded_and_never_absurd() {
-        let tail = |onset, now, usual| {
-            let pace = [BandPace {
-                band: "20m".to_string(),
-                now,
-                usual,
-            }];
-            let o = opening("20m", 40, 3, onset, false);
-            let line = generate_insights(NOW, &wx(120.0, 2.0, 1e-7), None, &pace, &[o], None, None)
-                .into_iter()
-                .find(|i| i.kind == InsightKind::OpeningMomentum)
-                .expect("a line for a young opening")
-                .technical;
-            line.split_once("3 both ways with you")
-                .expect("the counts")
-                .1
-                .to_string()
-        };
-        assert_eq!(tail(300, 1.4, 1.0), "");
-        assert_eq!(tail(300, 2.1, 1.0), ", about twice the usual activity");
-        assert_eq!(tail(300, 6.2, 1.0), ", about 6 times the usual activity");
-        assert_eq!(tail(300, 47.0, 1.0), ", about 50 times the usual activity");
-        assert_eq!(
-            tail(300, 3636.0, 0.1),
-            ", more than 100 times the usual activity"
-        );
-        assert_eq!(tail(300, 5.0, 0.0), ", the band was quiet before");
-        // No start seen: nothing to compare with, whatever the figures say.
-        assert_eq!(tail(0, 3636.0, 0.0), "");
-        assert_eq!(tail(0, 6.2, 1.0), "");
     }
 
     #[test]
@@ -1121,7 +1096,11 @@ mod tests {
             .find(|i| i.kind == InsightKind::Reciprocity)
             .expect("one-way warning for an established no-reciprocal opening");
         assert_eq!(r.level, InsightLevel::Caution);
-        assert!(r.plain.contains("one-way"));
+        assert_eq!(
+            r.plain,
+            "20m to your NE is not two-way for you yet — no station there is known to both hear you and be heard by you. Try more power or another band."
+        );
+        assert_eq!(r.technical, "6 stations active");
         // An established (not fresh) opening isn't a "go now" momentum line.
         assert!(!ins.iter().any(|i| i.kind == InsightKind::OpeningMomentum));
     }

@@ -59,16 +59,6 @@ pub struct OpeningView {
     pub note: String,
 }
 
-/// How busy an open band is, for the Outlook line's "times the usual": spots a minute in the last
-/// ten minutes, and the middle value of the earlier part of the two hours before. Beside
-/// [`OpeningView`], not in it: only the words use it, and what the views carry stays as it is.
-#[derive(Debug, Clone, PartialEq)]
-pub struct BandPace {
-    pub band: String,
-    pub now: f32,
-    pub usual: f32,
-}
-
 /// Space-weather, projected for the UI strip.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -219,7 +209,7 @@ impl PropagationEngine {
             now,
             wx,
             None,
-            &[],
+            &advisory.bands,
             &openings,
             me_latlon,
             None, // solar wind is a live-only feed; the command layer adds it
@@ -326,7 +316,7 @@ fn project_opening(
 
 /// Detect openings AND advance the stateful [`OpeningTracker`] (hysteresis +
 /// onset stamping). Returns the UI views for currently-OPEN bands with
-/// `onset_secs`/`is_new` filled, and each one's [`BandPace`]. Run this from the command layer once per poll
+/// `onset_secs`/`is_new` filled. Run this from the command layer once per poll
 /// (even on a cache hit) against a wide live-spot window so onset/alerting
 /// advances at the poll cadence, not the snapshot cache TTL.
 pub fn detect_openings_tracked(
@@ -337,7 +327,7 @@ pub fn detect_openings_tracked(
     wx: &SpaceWx,
     tracker: &mut OpeningTracker,
     regional_scope: bool,
-) -> (Vec<OpeningView>, Vec<BandPace>) {
+) -> Vec<OpeningView> {
     let cfg = OpeningConfig {
         regional_scope,
         ..OpeningConfig::default()
@@ -347,22 +337,16 @@ pub fn detect_openings_tracked(
         .update(now, &signals)
         .into_iter()
         .map(|e| {
-            let pace = BandPace {
-                band: e.band.label().to_string(),
-                now: e.features.rate_short,
-                usual: e.features.rate_base,
-            };
-            let view = project_opening(
+            project_opening(
                 e.band,
                 &e.features,
                 e.mode,
                 e.confidence,
                 e.onset_secs,
                 e.is_new,
-            );
-            (view, pace)
+            )
         })
-        .unzip()
+        .collect()
 }
 
 /// Categorical confidence word from the v2 numeric score.
@@ -404,103 +388,6 @@ pub fn offline(now: i64, me_call: &str, me_grid: &str) -> PropagationSnapshot {
 mod tests {
     use super::*;
     use crate::dxped::Ft8DxpMode;
-
-    /// Three hours of 20 m, polled as the station polls it: the same wall of stations when Nexus
-    /// starts and, after a quiet spell, once it has listened for two hours. Only the second may be
-    /// called building. The views, which the alerts, the maps and the journal read, are held to the
-    /// detector and tracker run directly beside it.
-    #[test]
-    fn only_an_opening_met_after_two_hours_of_listening_is_said_to_build() {
-        use crate::insight::{generate_insights, InsightKind};
-        const START: i64 = 1_700_000_000;
-        let (me, grid) = ("N0CALL", "EN52");
-        let eu = ["JN58", "JO31", "IO91", "JN47", "JO62"];
-        let mut spots = Vec::new();
-        let mut wall = |from: i64, to: i64| {
-            for (i, t) in (from..to).step_by(20).enumerate() {
-                let (far, far_grid) = (format!("DL{}EU", i % 30), eu[i % 5]);
-                let (tx, rx) = if i % 2 == 0 {
-                    ((far.as_str(), far_grid), (me, grid))
-                } else {
-                    ((me, grid), (far.as_str(), far_grid))
-                };
-                spots.push(PathSpot {
-                    time: t,
-                    tx_call: tx.0.to_string(),
-                    tx_grid: Some(tx.1.to_string()),
-                    rx_call: rx.0.to_string(),
-                    rx_grid: Some(rx.1.to_string()),
-                    band: Band::B20,
-                    mode: Some("FT8".to_string()),
-                    snr: None,
-                    freq_mhz: None,
-                });
-            }
-        };
-        wall(START - 600, START + 600);
-        let second = START + 9_000;
-        wall(second, second + 1_200);
-
-        let wx = SpaceWx::default();
-        let cfg = OpeningConfig::default();
-        let (mut tracker, mut direct) = (OpeningTracker::default(), OpeningTracker::default());
-        let (mut early, mut late, mut alerts) = (Vec::new(), Vec::new(), 0);
-        for now in (START..second + 1_200).step_by(60) {
-            let heard: Vec<PathSpot> = spots
-                .iter()
-                .filter(|s| s.time <= now && s.time > now - cfg.base_w)
-                .cloned()
-                .collect();
-            let (views, pace) =
-                detect_openings_tracked(me, grid, now, &heard, &wx, &mut tracker, false);
-            let signals = detect_opening_signals(&heard, me, grid, now, &wx, &cfg, &OPENING_BANDS);
-            let want: Vec<OpeningView> = direct
-                .update(now, &signals)
-                .into_iter()
-                .map(|e| {
-                    project_opening(
-                        e.band,
-                        &e.features,
-                        e.mode,
-                        e.confidence,
-                        e.onset_secs,
-                        e.is_new,
-                    )
-                })
-                .collect();
-            assert_eq!(
-                serde_json::to_string(&views).unwrap(),
-                serde_json::to_string(&want).unwrap()
-            );
-            assert_eq!(pace.len(), views.len());
-            alerts += views.iter().filter(|o| o.is_new).count();
-            let lines = generate_insights(now, &wx, None, &pace, &views, None, None);
-            let said = lines
-                .into_iter()
-                .filter(|i| i.kind == InsightKind::OpeningMomentum);
-            if now < second {
-                early.extend(said);
-            } else {
-                late.extend(said);
-            }
-        }
-        assert_eq!(
-            serde_json::to_string(&tracker.drain_closed()).unwrap(),
-            serde_json::to_string(&direct.drain_closed()).unwrap()
-        );
-        assert_eq!(alerts, 1, "one alert, for the second opening");
-        assert!(!early.is_empty(), "control: the first one has a line");
-        for i in &early {
-            assert!(i.plain.contains(" is open — "), "{}", i.plain);
-            assert!(i.technical.starts_with("start time not known, "));
-        }
-        assert!(late[0].plain.contains("just opened"), "{}", late[0].plain);
-        assert!(
-            late.iter().any(|i| i.plain.contains(" is building — ")
-                && i.technical.ends_with(", the band was quiet before")),
-            "{late:?}"
-        );
-    }
 
     /// A deterministic, RICH nowcast used ONLY to exercise the engine's
     /// classification logic (Es detection, F2 long-haul, DXpedition cards) in the
