@@ -4274,6 +4274,13 @@ pub struct ClubHostingDto {
     /// The words that came with the failure: the engine's sentence or the system's.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub detail: String,
+    /// Why this laptop's disk does not take the club's contacts now, in the system's words
+    /// (`club_journal::DiskSays`); `None` while it does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unsaved: Option<String>,
+    /// …and it has taken them again within the last minute.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub saved_again: bool,
 }
 
 /// One entry of [`ClubHostingDto::addrs`].

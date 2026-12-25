@@ -9,7 +9,7 @@ use crate::logstore::tests::Dir;
 use tempo_net::fdsync::{WireQso, PROTO_VERSION};
 
 /// 1800Z, Saturday 27 June 2026: ARRL Field Day's first minute.
-const T0: u64 = 1_782_583_200;
+pub(super) const T0: u64 = 1_782_583_200;
 
 /// The key hash a test JOIN under `pos` carries, as the bridge makes one: the hash of a key
 /// generated per run, so no test holds a real one.
@@ -25,7 +25,7 @@ fn key_hash(pos: &str) -> String {
 
 /// W9ABC, 3A WI, hosting ARRL Field Day from `d`, with its own position (HQ) and two laptops
 /// joined: the CW tent and the SSB tent.
-fn host(d: &Dir) -> Engine {
+pub(super) fn host(d: &Dir) -> Engine {
     let mut e = Engine::new("W9ABC", "EN61", 0);
     let mut s = e.settings().clone();
     s.fd_active = true;
@@ -62,7 +62,7 @@ fn join(e: &mut Engine, pos: &str, name: &str) {
 
 /// One Field Day contact as a position streams it: the class and section they sent, as data,
 /// the position's own 3A WI, and the time it was made. A digital contact went out as FT8.
-fn row(
+pub(super) fn row(
     pos: &str,
     seq: u64,
     call: &str,
@@ -358,29 +358,31 @@ fn the_hosts_club_log_is_the_club_adifs_contacts_by_value() {
 }
 
 /// ⭐ **The host's club journal reaches the disk for every row, take-back and put-back a laptop
-/// sends**: the bridge syncs it ([`crate::fdevent::ClubJournal::sync`]) once it has released the
+/// sends**: the bridge syncs it ([`crate::club_journal::ClubJournal::sync`]) once it has released the
 /// Engine lock, before the ack goes back, so a row the laptop sees acked survives a hard power
 /// cut on the host. Seen through the journal's test seam, by the journal's own path.
 #[test]
 fn the_bridge_syncs_the_club_journal_for_every_row_it_merges() {
-    use crate::fdevent::club_journal_seam::count;
+    use crate::club_journal::seam::count;
     use tempo_net::fdsync::ClubBackend;
     let d = Dir::new("club-journal-sync");
     let path = d.0.join("fd_event_test.jsonl");
     let e = host(&d);
+    // What starting to host wrote, out of the way.
+    e.fd_club_journal().unwrap().sync().unwrap();
+    let before = count(&path);
     let bridge = crate::fdbridge::EngineClubBackend(std::sync::Arc::new(std::sync::Mutex::new(e)));
-    assert_eq!(count(&path), 0, "CONTROL: nothing synced before a row");
     let q = row("bbbb0002", 1, "K1ABC", ("2A", "EMA"), "40m", "CW", T0);
     assert_eq!(bridge.merge(0, &q), Ok(1), "merged and acked");
-    assert_eq!(count(&path), 1, "the merge syncs the journal");
+    assert_eq!(count(&path), before + 1, "the merge syncs the journal");
     assert!(
         std::fs::read_to_string(&path).unwrap().contains("K1ABC"),
         "CONTROL: the synced journal holds the row"
     );
     bridge.retract(0, "bbbb0002", 1).expect("taken back");
-    assert_eq!(count(&path), 2, "a take-back syncs it");
+    assert_eq!(count(&path), before + 2, "a take-back syncs it");
     bridge.restore(0, "bbbb0002", 1).expect("put back");
-    assert_eq!(count(&path), 3, "a put-back syncs it");
+    assert_eq!(count(&path), before + 3, "a put-back syncs it");
 }
 
 /// The sync is a wait on the disk, so it is never made under the Engine lock: a debug build
@@ -391,5 +393,8 @@ fn a_club_journal_sync_under_the_engine_lock_trips_the_fence() {
     let d = Dir::new("club-journal-fence");
     let shared = std::sync::Arc::new(std::sync::Mutex::new(host(&d)));
     let e = engine_lock(&shared);
-    e.fd_club_journal().expect("hosting journals").sync();
+    e.fd_club_journal()
+        .expect("hosting journals")
+        .sync()
+        .unwrap();
 }

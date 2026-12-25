@@ -9828,6 +9828,30 @@ fn flush_settings() {
 #[cfg(feature = "radio")]
 const RECORDINGS_ON_EXIT: std::time::Duration = std::time::Duration::from_secs(10);
 
+/// How long a quit, or the Windows installer, waits for the club's and the CI-V log's last lines.
+const LAST_LINES_ON_EXIT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Put on the disk what the club this Nexus hosts has taken and the CI-V bus log has recorded, each
+/// for at most [`LAST_LINES_ON_EXIT`]. Without the Engine lock, which neither needs.
+fn settle_last_lines() {
+    if let Err(why) = tempo_app::club_journal::settle(None, LAST_LINES_ON_EXIT) {
+        tempo_core::applog::warn(
+            "club-sync",
+            &format!(
+                "exit: the club's last contacts are not all saved ({why}); each stays in the log of \
+                 the laptop that made it, which sends it again when this computer hosts again"
+            ),
+        );
+    }
+    #[cfg(feature = "radio")]
+    if !tempo_audio::civ::diag::settle(LAST_LINES_ON_EXIT) {
+        tempo_core::applog::warn(
+            "civ",
+            "exit: the CI-V log's file did not answer in time; its last lines may be missing",
+        );
+    }
+}
+
 /// Put every recording and saved period handed to their writer on the disk before the process goes.
 /// Bounded, so a recordings folder that does not answer cannot hold a quit forever; the diagnostic
 /// log says when it did not take them.
@@ -28132,7 +28156,8 @@ fn save_png_to_downloads(
 /// engine reads/writes is recorded (timestamped + decoded) to a file in the operator's
 /// Downloads folder; returns that path so the UI can show it. Off by default and not
 /// persisted — a support tool to capture the real bus traffic during a hardware-only fault.
-#[tauri::command]
+/// Waits for that folder, so never on the window's thread.
+#[tauri::command(async)]
 fn civ_diagnostic_log(app: tauri::AppHandle, enable: bool) -> Result<String, String> {
     use tauri::Manager;
     if !enable {
@@ -56986,8 +57011,9 @@ fn fd_club_allow_back(state: State<'_, SharedEngine>, posid: String) -> FdRemove
 }
 
 /// A host button's change to the club, then — with the Engine lock released — the club journal
-/// it appended to fsynced ([`tempo_app::fdevent::ClubJournal::sync`]), as the club link's own
-/// changes are.
+/// it added to waited on ([`tempo_app::club_journal::ClubJournal::sync`]), as the club link's own
+/// changes are. The change stands whatever the disk says: the journal keeps the line, tries again
+/// until it is saved, and says so in the diagnostic log.
 fn club_journaled<T>(state: &SharedEngine, f: impl FnOnce(&mut Engine) -> T) -> T {
     let (out, journal) = {
         let mut e = engine_lock(state);
@@ -56995,7 +57021,7 @@ fn club_journaled<T>(state: &SharedEngine, f: impl FnOnce(&mut Engine) -> T) -> 
         (out, e.fd_club_journal())
     };
     if let Some(j) = journal {
-        j.sync();
+        let _ = j.sync();
     }
     out
 }
@@ -60933,6 +60959,7 @@ fn quit_cleanup(app_handle: &tauri::AppHandle) {
     // logbook, which cannot be made again.
     let step = std::time::Instant::now();
     settle_recordings();
+    settle_last_lines();
     times.recordings = step.elapsed();
     // The last approval or removal made at the shack for Remote, still on its way to the credential
     // store on the writer's thread: one lost here would leave a removed browser in the record the
@@ -61318,6 +61345,8 @@ async fn prepare_update_install(app: tauri::AppHandle) -> Result<(), String> {
         flush_settings();
         // …and what has been recorded so far: a recording still running reads whole up to here.
         settle_recordings();
+        // …and what the club took and the CI-V log recorded.
+        settle_last_lines();
         // …and the last approval or removal made for Remote, waited for as a quit waits: last, and
         // no longer.
         let kept = app
@@ -63572,11 +63601,11 @@ fn start_on_the_logbook(
                     };
                     if let Some((port, contest)) = want_host.filter(|(p, _)| may_try(*p)) {
                         // Journal + club log first, so the first join sees state.
-                        let started = {
-                            let mut e = engine_lock(&mgr_engine);
-                            let name = e.settings().fd_event_name.clone();
-                            e.fd_host_start(fd_event_journal_path(&name, &contest))
-                        };
+                        let name = engine_lock(&mgr_engine).settings().fd_event_name.clone();
+                        let started = tempo_app::fdbridge::start_hosting(
+                            &mgr_engine,
+                            fd_event_journal_path(&name, &contest),
+                        );
                         // A club the engine will not host is not a port problem: it says
                         // its own reason, and nothing about the port.
                         let bound = started

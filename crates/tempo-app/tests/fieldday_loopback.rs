@@ -203,7 +203,7 @@ fn host_three_positions_outage_and_host_restart_converge_on_the_union() {
     host_pump_sd.store(true, Ordering::Relaxed);
     std::thread::sleep(Duration::from_millis(600)); // accept loop notices ≤200 ms + conn teardown
     let host2 = fd_engine("W9ABC", "aaaa0001", "HQ", &addr);
-    engine_lock(&host2).fd_host_start(journal.clone()).unwrap();
+    tempo_app::fdbridge::start_hosting(&host2, journal.clone()).unwrap();
     assert_eq!(
         club_rows(&host2),
         6,
@@ -307,7 +307,7 @@ fn a_gota_positions_contacts_keep_its_own_call_in_the_club_file_across_a_host_re
     }
     std::thread::sleep(Duration::from_millis(600));
     let host2 = fd_engine("W9XYZ", "aaaa0001", "HQ", &addr);
-    engine_lock(&host2).fd_host_start(journal.clone()).unwrap();
+    tempo_app::fdbridge::start_hosting(&host2, journal.clone()).unwrap();
     assert_eq!(
         club_rows(&host2),
         2,
