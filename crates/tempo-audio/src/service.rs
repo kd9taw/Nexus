@@ -18395,12 +18395,8 @@ impl RadioLoop {
                         } else if !engine_lock(engine).tx_allowed() {
                             // The repeater asked about just now may have been refused just now.
                             Err(Some(
-                                engine_lock(engine)
-                                    .other_dial_lock_text()
-                                    .unwrap_or_else(|| {
-                                        "the radio would transmit outside your license privileges"
-                                            .to_string()
-                                    }),
+                                "the radio would transmit outside your license privileges"
+                                    .to_string(),
                             ))
                         } else {
                             self.split_ready_for_a_non_slot_key(engine, rig, "ATU tune-up")

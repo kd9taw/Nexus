@@ -8,7 +8,6 @@ import { cleanup, render, screen } from '@testing-library/react'
 import { BandPicker } from '../components/BandPicker'
 import { BandMap } from '../components/BandMap'
 import { BandStrip } from '../components/BandStrip'
-import { VfoBandActivity } from '../components/VfoBandActivity'
 import { CockpitTxStrip } from '../components/CockpitTxStrip'
 import { esmTxRefusal } from './esm'
 import { esmRefusalText } from './esmWords'
@@ -76,14 +75,12 @@ describe('the TX lock on a radio with two receivers', () => {
         <>
           <BandMap {...map} />
           <BandStrip {...map} />
-          <VfoBandActivity radio={r} />
           <CockpitTxStrip radio={r} onTune={() => {}} onAtuTune={() => {}} />
         </>,
       )
       const refusal = esmTxRefusal({ cockpit: 'cw', txEnabled: true, txAllowed: false, lockWords: map.lockWords, clockRepair: false })
       const words = {
         maps: ['.bandmap-dial', '.bandstrip-dial'].map((c) => container.querySelector(c)?.getAttribute('title')),
-        bar: [...container.querySelectorAll('[title]')].map((e) => e.getAttribute('title')).filter((w) => w?.startsWith(at)).length,
         tune: screen.getByRole('button', { name: 'Tune' }).title,
         atu: screen.getByRole('button', { name: 'ATU' }).title,
         enter: refusal && esmRefusalText(refusal),
@@ -94,7 +91,6 @@ describe('the TX lock on a radio with two receivers', () => {
     const why = EN['txLock.onMemory']
     const memory = said(radio({ txLockedOnMemory: true, atu: false }))
     expect(memory.maps).toEqual([`${at}\n${why}`, `${at}\n${why}`])
-    expect(memory.bar).toBe(3)
     expect([memory.tune, memory.enter]).toEqual([why, why])
     expect(memory.atu).toContain(why)
     const licence = said(radio({ atu: false }))

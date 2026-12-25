@@ -337,14 +337,15 @@ fn switching_follow_off_ends_the_memory_lock_and_only_that() {
     }
 }
 
-/// A retune made on a memory channel and dropped before the radio took it: the radio is still on
-/// the memory channel, so the lock still says that, and not the licence.
+/// A retune made on a memory channel and dropped: the radio's word from before it comes back whole,
+/// so the lock says the memory channel, and not the licence.
 #[test]
 fn a_dropped_retune_puts_the_memory_channel_back_with_the_split() {
     let mut e = station("phone", 14.250, "20m", "USB");
     let _ = e.take_immediate_retune();
     e.observe_rig_on_memory();
     e.set_frequency(7.250, "40m", "LSB");
+    e.observe_rig_split(true, Some(hz(7.260)));
     e.drop_retune_for_receiver(14_250_000, true, None);
     assert!(!e.tx_allowed());
     assert_eq!(e.other_dial_lock_text().as_deref(), Some(ON_MEMORY_LOCKED));
