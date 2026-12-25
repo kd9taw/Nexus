@@ -663,6 +663,17 @@ fn the_hosts_board_carries_each_positions_measured_clock() {
 /// A peer that speaks the wire by hand: send `lines`, then read what the host answers for
 /// `ms`. Nexus never writes these lines; a LAN peer can.
 fn raw_peer(addr: &str, lines: &[String], ms: u64) -> Vec<fdsync::Msg> {
+    raw_peer_until(addr, lines, ms, |_| true)
+}
+
+/// [`raw_peer`] for an answer the host writes to its disk first, so how soon it comes is the
+/// disk's to say: read until `answered`, for half a minute at most, then for `ms` more.
+fn raw_peer_until(
+    addr: &str,
+    lines: &[String],
+    ms: u64,
+    answered: impl Fn(&[fdsync::Msg]) -> bool,
+) -> Vec<fdsync::Msg> {
     use std::io::Write;
     let s = std::net::TcpStream::connect(addr).unwrap();
     s.set_read_timeout(Some(Duration::from_millis(100)))
@@ -673,8 +684,13 @@ fn raw_peer(addr: &str, lines: &[String], ms: u64) -> Vec<fdsync::Msg> {
         w.write_all(l.as_bytes()).unwrap();
     }
     let mut got = Vec::new();
-    let deadline = Instant::now() + Duration::from_millis(ms);
+    let mut deadline = Instant::now() + Duration::from_secs(30);
+    let mut waiting = true;
     while Instant::now() < deadline {
+        if waiting && answered(&got) {
+            waiting = false;
+            deadline = Instant::now() + Duration::from_millis(ms);
+        }
         match fdsync::read_capped_line(&mut r) {
             Ok(Some(line)) => got.extend(fdsync::decode_line(&line)),
             Ok(None) => break,
@@ -1700,13 +1716,16 @@ fn a_lan_peer_cannot_take_the_hosts_own_position_before_the_host_joins_its_club(
         role: String::new(),
         key: club_key("a peer that read the host's position id off a board"),
     });
-    let got = raw_peer(
+    let turned_away = |got: &[fdsync::Msg]| told(got, tempo_app::fdevent::POSITION_HELD);
+    let acked = |got: &[fdsync::Msg]| got.iter().any(|m| matches!(m, fdsync::Msg::Ack { seq: 1 }));
+    let got = raw_peer_until(
         &addr,
         &[peer_join.clone(), row_line("aaaa0001", 1, "W1FAK")],
         800,
+        |got| turned_away(got) || acked(got),
     );
     let mut wrong = Vec::new();
-    if !told(&got, tempo_app::fdevent::POSITION_HELD) {
+    if !turned_away(&got) {
         wrong.push(format!("the peer was not turned away by name: {got:?}"));
     }
     if got.iter().any(|m| matches!(m, fdsync::Msg::Ack { .. })) {
@@ -1731,16 +1750,17 @@ fn a_lan_peer_cannot_take_the_hosts_own_position_before_the_host_joins_its_club(
         ));
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
-    let own = raw_peer(
+    let own = raw_peer_until(
         &addr,
         &[
             join_line("eeee0005", "W9XYZ"),
             row_line("eeee0005", 1, "N0XYZ"),
         ],
         800,
+        acked,
     );
     assert!(
-        own.iter().any(|m| matches!(m, fdsync::Msg::Ack { seq: 1 })),
+        acked(&own),
         "CONTROL: the peer's own position joins: {own:?}"
     );
 
@@ -1751,11 +1771,8 @@ fn a_lan_peer_cannot_take_the_hosts_own_position_before_the_host_joins_its_club(
     engine_lock(&host).fd_host_stop();
     engine_lock(&host).fd_host_start(journal.clone()).unwrap();
     let host_sd = start_host(&host, reusable_listener(port));
-    let got = raw_peer(&addr, std::slice::from_ref(&peer_join), 800);
-    assert!(
-        told(&got, tempo_app::fdevent::POSITION_HELD),
-        "after a restart: {got:?}"
-    );
+    let got = raw_peer_until(&addr, std::slice::from_ref(&peer_join), 800, turned_away);
+    assert!(turned_away(&got), "after a restart: {got:?}");
     let host_pump_sd = start_pump(&host, &addr);
     log_fd(&host, "W5DEF", "STX", "CW");
     wait_until("the host's own contacts are the club's", 30, || {

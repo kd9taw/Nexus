@@ -36,6 +36,8 @@ struct StandIn {
     url: String,
     seen: Arc<Mutex<Vec<(String, String)>>>,
     told: Arc<(Mutex<bool>, Condvar)>,
+    /// Nexus gave up a request that is never answered.
+    given_up: Arc<AtomicBool>,
 }
 
 fn stand_in(answers: fn(&str) -> Answer) -> StandIn {
@@ -43,10 +45,12 @@ fn stand_in(answers: fn(&str) -> Answer) -> StandIn {
     let url = format!("http://{}", listener.local_addr().unwrap());
     let seen = Arc::new(Mutex::new(Vec::new()));
     let told = Arc::new((Mutex::new(false), Condvar::new()));
-    let (log, gate) = (seen.clone(), told.clone());
+    let given_up = Arc::new(AtomicBool::new(false));
+    let (log, gate, gone) = (seen.clone(), told.clone(), given_up.clone());
     std::thread::spawn(move || {
         for stream in listener.incoming() {
             let (mut stream, log, gate) = (stream.unwrap(), log.clone(), gate.clone());
+            let gone = gone.clone();
             std::thread::spawn(move || {
                 let mut reader = BufReader::new(stream.try_clone().unwrap());
                 let mut line = String::new();
@@ -70,6 +74,7 @@ fn stand_in(answers: fn(&str) -> Answer) -> StandIn {
                 let answer = answers(&route);
                 if answer == Answer::Never {
                     let _ = stream.read(&mut [0]);
+                    gone.store(true, Ordering::SeqCst);
                     return;
                 }
                 if answer != Answer::AtOnce {
@@ -88,7 +93,12 @@ fn stand_in(answers: fn(&str) -> Answer) -> StandIn {
             });
         }
     });
-    StandIn { url, seen, told }
+    StandIn {
+        url,
+        seen,
+        told,
+        given_up,
+    }
 }
 
 impl StandIn {
@@ -115,6 +125,19 @@ impl StandIn {
         let started = Instant::now();
         while !self.routes().iter().any(|r| r == route) {
             assert!(started.elapsed() < Duration::from_secs(30), "no {route}");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// Waits until `n` requests have arrived, whichever they are.
+    fn wait_for_requests(&self, n: usize) {
+        let started = Instant::now();
+        while self.routes().len() < n {
+            let routes = self.routes();
+            assert!(
+                started.elapsed() < Duration::from_secs(30),
+                "{n} requests: {routes:?}"
+            );
             std::thread::sleep(Duration::from_millis(5));
         }
     }
@@ -224,6 +247,18 @@ impl Station {
         }
     }
 
+    /// The decodes that waited were taken, so they have left their file.
+    fn wait_for_the_decodes_to_go(&self) {
+        let started = Instant::now();
+        while !self.heard.contents().is_empty() {
+            assert!(
+                started.elapsed() < Duration::from_secs(30),
+                "the decodes stay"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
     fn leave_a_call(&self, dx: &str) {
         self.outbox
             .append(&[format!(
@@ -312,6 +347,11 @@ fn nothing_starts_once_the_network_is_off() {
                 turn(&s);
                 server.tell();
                 s.wait_for_the_answer();
+                // What still goes has gone; from there on, time enough for one too many.
+                server.wait_for_requests(expected.len());
+                if expected.contains(&"/v0/heard") {
+                    s.wait_for_the_decodes_to_go();
+                }
                 std::thread::sleep(WAKES + WAKES);
                 assert_eq!(server.routes(), expected, "{way}");
                 assert_eq!(
@@ -342,7 +382,9 @@ fn what_waited_stays_until_the_network_is_on_again() {
     assert_eq!(server.routes(), ["/v0/outcome"]);
     assert_eq!((s.outbox.contents(), s.heard.contents()), (calls, decodes));
     s.turn(|s| s.osn.take_part = true);
-    server.wait_for("/v0/heard");
+    // All of it, in whatever order: a thread already in its turn when the network comes on sends the
+    // rest of that turn first, and the outcome at its next.
+    server.wait_for_requests(4);
     assert_eq!(
         server.routes(),
         ["/v0/heard", "/v0/outcome", "/v0/outcome", "/v0/station"]
@@ -441,7 +483,17 @@ fn an_off_is_seen_while_every_request_hangs() {
     server.wait_for("/v0/outcome");
     assert!(lock(&s.osn).switches().heard, "CONTROL");
     s.turn(|s| s.fd_active = true);
+    let started = Instant::now();
+    while lock(&s.osn).switches() != Default::default() {
+        assert!(started.elapsed() < Duration::from_secs(30), "no off seen");
+        std::thread::sleep(Duration::from_millis(5));
+    }
     std::thread::sleep(WAKES);
+    // Asked only now: a request that ends has its own thread see the off, in the same moment.
+    assert!(
+        !server.given_up.load(Ordering::SeqCst),
+        "the off was not seen while every request hung"
+    );
     assert_eq!(lock(&s.osn).switches(), Default::default());
     assert_eq!(server.routes(), ["/v0/outcome", "/v0/score"]);
 }
