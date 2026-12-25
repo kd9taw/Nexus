@@ -299,3 +299,38 @@ describe('pressed again after the operator folded it', () => {
     }
   })
 })
+
+describe('a press that only goes there leaves the service lines shut', () => {
+  const lines = () => [...at('confirmations')!.querySelectorAll('.service-line')]
+  const open = () => lines().filter((l) => l.getAttribute('aria-expanded') === 'true')
+
+  it('a row of the section list opens none, each time it is pressed', async () => {
+    render(panel())
+    fireEvent.click(await screen.findByRole('tab', { name: 'Uploads and lookups' }))
+    const row = await waitFor(() => {
+      const a = document.querySelector<HTMLElement>('a[href="#settings-confirmations"]')
+      expect(a).toBeTruthy()
+      return a!
+    })
+    for (let n = 1; n <= 2; n++) {
+      fireEvent.click(row)
+      await waitFor(() => expect(Element.prototype.scrollIntoView).toHaveBeenCalledTimes(n))
+      expect(lines().length).toBeGreaterThan(3)
+      expect(open()).toEqual([])
+    }
+  })
+
+  it('a search that finds one help text opens the line it stands behind and no other', async () => {
+    render(panel())
+    await screen.findByRole('tab', { name: 'Radio' })
+    const box = document.querySelector<HTMLInputElement>('.settings-search-input')!
+    fireEvent.focus(box)
+    fireEvent.change(box, { target: { value: 'more than one QTH profile at eQSL' } })
+    fireEvent.pointerDown(await waitFor(() => {
+      const h = document.querySelector('.settings-search-hit')
+      expect(h).toBeTruthy()
+      return h!
+    }))
+    await waitFor(() => expect(open()).toHaveLength(1))
+  })
+})
