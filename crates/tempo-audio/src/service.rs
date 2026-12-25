@@ -9295,8 +9295,13 @@ impl RadioLoop {
         while let Some(why) = d.take_halt() {
             tempo_core::applog::info("tx", &format!("TCI: {why}; transmit halted"));
             let mut eng = engine_lock(engine);
+            let picture = eng.sstv_sending();
             eng.halt_tx();
             eng.set_cat_status(self.cat_ok, format!("TCI: {why}."));
+            // The radio's return to its voice mode after a picture takes the CAT line.
+            if picture {
+                eng.sstv_ended_by_link(&why);
+            }
         }
     }
 

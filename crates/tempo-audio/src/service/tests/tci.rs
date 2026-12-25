@@ -1509,6 +1509,41 @@ fn a_tci_over_the_sdr_program_stops_pulling_is_ended_and_says_why() {
     assert_eq!(s.sent(0, "trx:0,true,tci"), 1, "keyed again by itself");
 }
 
+/// ⭐ A PICTURE THE CLIENT ENDS SAYS WHY WHERE IT STAYS. After a picture the loop puts the radio back
+/// in its voice mode, and that answer takes the CAT line, so the reason goes on the SSTV screen's own
+/// warning line too, until the next picture keys. A Stop TX of the operator's says nothing there.
+#[test]
+fn a_picture_the_sdr_program_stops_taking_says_why_on_the_sstv_screen() {
+    let picture: Setup = |e| {
+        phone(e);
+        e.sstv_send(vec![0.05; 12_000 * 10], "Scottie 1".into())
+            .unwrap();
+    };
+    let stall = Fault::ChronoStall {
+        after: Duration::from_millis(400),
+    };
+    let mut s = TciScene::new([stall], patient(), picture);
+    s.routed("the picture");
+    s.run_until("the picture never keyed", |s| !s.keys().is_empty());
+    s.run_until("the picture goes on", |s| !s.engine().tx_enabled());
+    s.run(1_500);
+    assert_eq!(
+        s.engine().sstv_tx_notice(),
+        Some(
+            "SSTV stopped: the SDR program stopped taking Nexus's audio part way through the \
+             over, so Nexus ended it."
+        )
+    );
+    assert!(!s.engine().sstv_sending());
+
+    let mut s = TciScene::new([], patient(), picture);
+    s.routed("the control");
+    s.run_until("the picture never keyed", |s| !s.keys().is_empty());
+    s.engine().halt_tx();
+    s.run(500);
+    assert_eq!(s.engine().sstv_tx_notice(), None, "the operator's own stop");
+}
+
 /// ⭐⭐ A SHORT STALL OF THE SDR PROGRAM COSTS NO OVER, IN ANY MODE, AND LEAVES TX ON. The program asks
 /// for no audio for 320 or 700 ms, at the key or part way through, and then goes on. The over runs
 /// on: no unkey, nothing on the CAT line, TX still on, and its audio reaches the program after the
