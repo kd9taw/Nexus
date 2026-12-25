@@ -1005,11 +1005,14 @@ mod tests {
             vec![opening("20m", 6, 0, 1800, false)],
         ];
         let mut kinds = std::collections::HashSet::new();
-        let sunset = (JUNE..JUNE + 86_400)
-            .step_by(300)
-            .find(|&t| solar_elevation_deg(42.5, -89.0, t).abs() < 1.0)
-            .expect("the sun crosses the horizon once a day");
-        for now in [JUNE, sunset, NOW] {
+        // The sun three degrees up, on the horizon and three down: each has its own words.
+        let sun_at = |deg: f64| {
+            (JUNE..JUNE + 86_400)
+                .step_by(60)
+                .find(|&t| (solar_elevation_deg(42.5, -89.0, t) - deg).abs() < 0.3)
+                .expect("the sun passes each of these twice a day")
+        };
+        for now in [JUNE, sun_at(3.0), sun_at(0.0), sun_at(-3.0), NOW] {
             for (kp, xray) in [(2.0, 1e-7), (4.0, 5e-5), (6.0, 2e-3)] {
                 for t in &trends {
                     for o in &openings {
