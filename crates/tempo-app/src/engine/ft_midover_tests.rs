@@ -1537,8 +1537,10 @@ fn run_to_rr73(e: &mut Engine) -> String {
 
 /// ⭐ THE REPORTED CASE, IN A CQ RUN. W1AW did not copy our RR73 and repeats its R-report in the
 /// very next period. That fold is also the one that sets the run back to CQ, and the RR73 it earned
-/// went with the station: W1AW heard a CQ. WSJT-X keeps its partner and sends Tx4 again
-/// (`widgets/mainwindow.cpp` 3.0.2 9250-9261). One RR73, then the CQ, logged once.
+/// went with the station: W1AW heard a CQ. WSJT-X turned Enable Tx off as its RR73 keyed, and its
+/// Wait and Reply (on by default) turns it on again for the repeat and sends Tx4
+/// (`widgets/mainwindow.cpp` 3.0.2 6433-6448, then 9276-9280). Here TX is still on, for the run:
+/// one RR73, then the CQ, logged once.
 #[test]
 fn an_r_report_repeated_right_after_our_rr73_is_answered_before_the_next_cq() {
     let mut e = station();
@@ -1578,25 +1580,32 @@ fn a_contact_we_closed_with_73_never_earns_an_rr73() {
     assert_ne!(key(&mut e, 106).as_deref(), Some(RR73));
 }
 
-/// A partner that repeats its report is answered past the directed-call budget, and the TX watchdog
-/// still ends it, as it ends WSJT-X's.
+/// A partner that repeats its report is answered past the directed-call budget (eight overs), and
+/// the TX watchdog still ends it: with the budget counting only silence, nothing else does. W1AW
+/// repeats in every period, on past the watchdog's 6 minutes, and the clock runs a cycle at a time
+/// from wherever it stands, so a repeat that restarted it would show as overs with no end. The last
+/// over is the last one inside the limit; then TX is off, and no repeat turns it on.
 #[test]
 fn a_repeated_report_is_answered_until_the_watchdog() {
-    let mut e = station();
-    e.settings.directed_max_calls = Some(2);
-    work(&mut e, "KD9TAW W1AW -12", -12, 100);
-    for n in 0..6 {
-        let slot = 100 + 2 * n;
-        assert_eq!(key(&mut e, slot).as_deref(), Some(TX3), "ask {n}");
-        hear(&mut e, "KD9TAW W1AW -12", -12, slot + 2);
+    let ask = "KD9TAW W1AW -12";
+    for (tier, mhz, cycle_secs) in [(Tier::Ft8, 14.074, 30), (Tier::Ft4, 14.080, 15)] {
+        let mut e = station();
+        e.set_tier(tier);
+        e.set_frequency(mhz, "20m", "USB");
+        assert_eq!(e.settings.tx_watchdog_min, 6, "premise: the default");
+        let inside = 6 * 60 / cycle_secs;
+        work(&mut e, ask, -12, 100);
+        for n in 0..2 * inside {
+            let slot = 100 + 2 * n;
+            if n > 0 {
+                hear(&mut e, ask, -12, slot);
+                e.tx_watchdog_start = e.tx_watchdog_start.map(|start| start - cycle_secs);
+            }
+            let sent = key(&mut e, slot);
+            let due = (n < inside).then_some(TX3);
+            assert_eq!(sent.as_deref(), due, "{tier:?}, ask {n}");
+            assert_eq!(e.tx_enabled(), n < inside, "{tier:?}, ask {n}: TX");
+        }
+        assert!(e.snapshot().radio.tx_watchdog, "{tier:?}: the watchdog");
     }
-    e.tx_watchdog_start = Some(now_unix_secs().saturating_sub(9_999));
-    let mut slot = 112;
-    while e.tx_enabled() && slot < 118 {
-        key(&mut e, slot);
-        hear(&mut e, "KD9TAW W1AW -12", -12, slot + 2);
-        slot += 2;
-    }
-    assert!(!e.tx_enabled(), "the watchdog turned TX off");
-    assert_eq!(key(&mut e, slot), None, "and asking does not turn it on");
 }

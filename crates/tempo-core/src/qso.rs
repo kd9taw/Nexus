@@ -2314,6 +2314,46 @@ mod start_context_tests {
         }
     }
 
+    /// The partner's report or grid to somebody else is no ask of ours: it has moved on, and the
+    /// budget runs out as it does on a silent one.
+    #[test]
+    fn a_partner_answering_somebody_else_is_not_asking_us() {
+        for (opens, elsewhere) in [
+            ("KD9TAW W9XYZ -12", "N0ABC W9XYZ -12"),
+            ("KD9TAW W9XYZ EN61", "N0ABC W9XYZ EN61"),
+        ] {
+            let mut s = Station::answering(ME, MY_GRID, DX);
+            s.call_cap = Some(2);
+            s.observe(&[dec(opens, -8)]);
+            for over in 1..=2 {
+                assert!(s.outgoing_rv().is_some(), "{opens}: over {over}");
+                s.after_tx();
+                s.observe(&[dec(elsewhere, -8)]);
+            }
+            assert!(s.outgoing_rv().is_none(), "{elsewhere}: counted as an ask");
+        }
+    }
+
+    /// The asks of one step do not lengthen the next: W9XYZ repeats its grid five times, then sends
+    /// its report, and goes silent. Our R-report goes out for one budget.
+    #[test]
+    fn the_next_step_after_repeats_gets_one_budget() {
+        let mut s = Station::answering(ME, MY_GRID, DX);
+        s.call_cap = Some(2);
+        s.observe(&[dec("KD9TAW W9XYZ EN61", -8)]);
+        for _ in 0..5 {
+            s.after_tx();
+            s.observe(&[dec("KD9TAW W9XYZ EN61", -8)]);
+        }
+        assert_eq!((s.state, s.tx_count), (State::AwaitRoger, 5), "premise");
+        s.observe(&[dec("KD9TAW W9XYZ -12", -8)]);
+        assert_eq!(s.state, State::AwaitRr73, "premise: the next step");
+        s.after_tx();
+        assert!(s.outgoing_rv().is_some());
+        s.after_tx();
+        assert!(s.outgoing_rv().is_none(), "two overs, not seven");
+    }
+
     /// Resend, and a message the operator picks, begin the budget afresh and no more than that: an
     /// earlier ask does not lengthen it.
     #[test]
