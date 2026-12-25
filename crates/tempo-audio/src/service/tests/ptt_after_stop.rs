@@ -45,7 +45,7 @@ impl Scene {
         let during_next = Arc::new(Mutex::new(None::<During>));
         let during = during_next.clone();
         let peer = retuning_peer(14_250_000, "USB", move |line, radio| {
-            if line.starts_with("T ") {
+            if line.starts_with("T ") || line.starts_with("b ") {
                 heard.lock().unwrap().push(line.to_string());
             }
             if let Some(act) = (line == "T 1")
@@ -315,4 +315,85 @@ fn a_tune_a_stop_overtook_goes_off() {
     s.eng().halt_tx();
     s.ticks(20);
     assert_eq!((s.keys(), s.eng().tuning()), (0, false));
+}
+
+/// ⭐ PTT on the air; TX Off, TX On and something new started, all in one pass: what was started goes
+/// out. TX Off lets go of the PTT held, and the new over must not key ahead of that release, which
+/// would cut it off with nothing said. So must one started in the pass the PTT is simply let go in.
+#[test]
+fn what_is_started_in_the_pass_the_ptt_is_released_in_keys_after_the_release() {
+    type Start = fn(&mut Engine);
+    let kinds: [(&str, &str, Start); 9] = [
+        ("voice message", "phone", |e| {
+            e.send_voice(vec![0.1; 48_000]).expect("taken")
+        }),
+        ("RTTY", "rtty", |e| {
+            e.rtty_send_text("CQ CQ CQ TEST DE KD9TAW").expect("taken")
+        }),
+        ("continuous RTTY", "rtty", |e| {
+            e.set_rtty_latched(true).expect("taken");
+            let _ = e.rtty_type("CQ CQ CQ TEST");
+        }),
+        ("PSK", "keyboard", |e| {
+            e.psk_send_text("CQ CQ CQ TEST DE KD9TAW").expect("taken")
+        }),
+        ("continuous PSK", "keyboard", |e| {
+            e.set_psk_latched(true).expect("taken");
+            let _ = e.psk_type("CQ CQ CQ TEST");
+        }),
+        ("soundcard CW", "cw", |e| e.send_cw("TEST TEST")),
+        ("CW in the radio's keyer", "cw cat", |e| e.send_cw("TEST")),
+        ("Tune", "phone", |e| e.set_tune(true)),
+        ("PTT", "phone", |e| e.set_ptt(true)),
+    ];
+    let mut lost = Vec::new();
+    for tx_off in [true, false] {
+        for (kind, mode, start) in kinds {
+            let mut s = Scene::new();
+            {
+                let mut e = s.eng();
+                match mode {
+                    "cw" => e.set_cw_keyer("soundcard", 600.0),
+                    "cw cat" => e.set_cw_keyer("cat", 600.0),
+                    _ => {}
+                }
+                e.set_operating_mode(mode.split(' ').next().unwrap(), false);
+                match mode {
+                    "rtty" => e.set_frequency(14.085, "20m", "USB"),
+                    "keyboard" => e.set_frequency(14.070, "20m", "USB"),
+                    "phone" => {}
+                    _ => e.set_frequency(14.030, "20m", "CW"),
+                }
+                e.set_tx_enabled(true);
+            }
+            s.ticks(20);
+            s.eng().set_ptt(true);
+            s.ticks(10);
+            assert_eq!(s.keys(), 1, "{kind}: premise, on the air: {:?}", s.said());
+            {
+                let mut e = s.eng();
+                if tx_off {
+                    e.set_tx_enabled_by_operator(false);
+                    e.set_tx_enabled_by_operator(true);
+                }
+                e.set_ptt(false);
+                if mode == "rtty" {
+                    e.rtty_auto_arm();
+                }
+                if mode == "keyboard" {
+                    e.psk_auto_arm();
+                }
+                start(&mut e);
+            }
+            s.ticks(10);
+            let lines = s.lines.lock().unwrap().clone();
+            let last = lines.last().unwrap();
+            // Nothing cuts it: its own key or word is the last thing the radio was told, or the PTT
+            // pressed again never let go of.
+            if last != "T 1" && !last.starts_with("b ") {
+                lost.push((kind, tx_off, lines));
+            }
+        }
+    }
+    assert!(lost.is_empty(), "{lost:#?}");
 }

@@ -9824,8 +9824,10 @@ impl RadioLoop {
         {
             let mut eng = engine_lock(engine);
             waiting |= repeater_first && eng.key_waiting();
+            let ptt_first = self.ptt_goes_up_first(&eng);
             eng.observe_key_waits(
-                repeater_first
+                ptt_first
+                    || repeater_first
                     || (self.cat_key_waits && self.ptt_over_cat)
                     || self.rtty_key_waits
                     || self.stream_waits(),
@@ -10193,13 +10195,24 @@ impl RadioLoop {
         }
     }
 
+    /// ⛔ The PTT on the air has been let go of (by the operator, a Stop TX or a TX Off), and its unkey
+    /// goes out later in this pass. What is started now would key ahead of that unkey and be cut by it
+    /// with nothing said, so it waits for the next pass. Not a slot over, whose start is WSJT-X's, nor
+    /// an over already on the air.
+    fn ptt_goes_up_first(&self, eng: &Engine) -> bool {
+        self.manual_ptt_applied
+            && self.tx_until_ms.is_none()
+            && !self.tuning_keyed
+            && !eng.manual_ptt()
+    }
+
     /// [`Self::may_key`] for a CW word, by what keys it: the radio's keyer over CAT, the PTT under
     /// Nexus's own tone, or a keyer beside the radio that needs neither.
     fn may_key_cw(&self, eng: &Engine) -> bool {
         use tempo_app::settings::CwKeyerBackend;
         match eng.settings().cw_keyer {
-            CwKeyerBackend::Cat => self.may_key_by_command(),
-            CwKeyerBackend::Soundcard => self.may_key(),
+            CwKeyerBackend::Cat => self.may_key_by_command() && !self.ptt_goes_up_first(eng),
+            CwKeyerBackend::Soundcard => self.may_key() && !self.ptt_goes_up_first(eng),
             CwKeyerBackend::WinKeyer | CwKeyerBackend::Serial => self.owns_the_radio(),
         }
     }
@@ -20270,6 +20283,7 @@ impl RadioLoop {
             let ready = now >= self.rtty_busy_until && self.may_key();
             let (abort, msg, stream_tick, baud, shift, reverse, center_hz, fsk_port_line) = {
                 let mut eng = engine_lock(engine);
+                let ready = ready && !self.ptt_goes_up_first(&eng);
                 // Keep the cockpit's sending indicator honest each tick: an over is
                 // "sending" until its computed duration has fully played out.
                 //
@@ -20884,6 +20898,7 @@ impl RadioLoop {
             let ready = now >= self.psk_busy_until && self.may_key();
             let (abort, msg, stream_tick, center_hz, psk_mode) = {
                 let mut eng = engine_lock(engine);
+                let ready = ready && !self.ptt_goes_up_first(&eng);
                 eng.note_stops();
                 // Sub-mode + QPSK reverse — engine truth, one read per tick so the
                 // one-shot, the stream and the look-ahead budget all key the same
@@ -21380,7 +21395,7 @@ impl RadioLoop {
                     // Held, not dropped, while the loop doesn't own the operator's radio
                     // ([`Self::may_key`]) — `poll_voice` TAKES the message, so skipping the
                     // call is what keeps it for the rig it was recorded to go out on.
-                    if self.may_key() {
+                    if self.may_key() && !self.ptt_goes_up_first(&eng) {
                         self.take_voice(&mut eng, rig)
                     } else {
                         None
