@@ -34,7 +34,7 @@ your first transmissions into a dummy load. If something goes wrong, **Help ▸ 
 - **MSK144:** F Tol, and 50.280 MHz.
 - **FlexRadio:** RTTY in the radio's own RTTY mode (Beta, off until you pick it).
 - **Maps:** your own call on every map. On the Flat, Globe and Beam maps the keys are under the map instead of over
-  it. On the 3D globe, the wedges of band openings no longer show torn patches.
+  it. On the 3D globe, wedges of band openings that overlap no longer show dark hatched patches.
 - **Open Spotting Network, only if you say yes:** share what your radio decodes, and see which bands may open in the next
   hour.
 
@@ -57,7 +57,8 @@ your first transmissions into a dummy load. If something goes wrong, **Help ▸ 
   moves the lists under your pointer. A contact with W1AW/KL7 no longer gets W1AW's home grid.
 - **TX Off and PTT:** TX Off drops a PTT you are holding, and TX On does not bring it back. Let go and press again.
 - **Two radios:** a press right after a change of radio never keys the radio you left, and a split you set in Nexus on
-  one radio is turned off when you come back to it. A split set at the radio itself stays on.
+  one radio is turned off when you come back to it. If you set a split at a radio's own panel, look at SPLIT before
+  you key: changing to that radio can turn it off.
 - **IC-7610 and other radios with two receivers:** with SUB selected, Nexus also checks MAIN, where the radio transmits.
 - **Repeaters:** the tone is now switched on for Icom and Kenwood radios on Hamlib, except the TS-480 and TS-590.
 - **Pile-ups:** Work takes the split of the spot you click, and reads "5 up" as up 5.
