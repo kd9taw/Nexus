@@ -38,6 +38,7 @@ vi.mock('react-globe.gl', async () => {
     getCoords: (lat: number, lng: number, alt = 0) => ({ x: lng, y: lat, z: alt }),
     scene: () => scene,
     postProcessingComposer: () => ({ addPass() {}, passes: [] }),
+    camera: () => ({ near: 0.05, updateProjectionMatrix: () => {} }),
     controls: () => controls,
     // What globeWebgl.tsx hands back when the globe goes (globeWebgl.test.tsx tests that part).
     renderer: () => renderer,
