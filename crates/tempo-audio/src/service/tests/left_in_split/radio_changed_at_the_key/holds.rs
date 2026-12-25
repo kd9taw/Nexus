@@ -255,7 +255,7 @@ fn what_waits_for_a_new_radio_on_its_own_microphone_is_dropped_after_ten_seconds
 /// the air by its own word, and what is pressed then waits no longer than after any other change.
 #[test]
 fn a_press_after_going_back_to_a_radio_that_holds_its_key_is_dropped_after_ten_seconds() {
-    let waited = AtomicUsize::new(0);
+    let waited = [AtomicUsize::new(0), AtomicUsize::new(0)];
     on_every_waiting_road(|road| {
         if slots(road) || road == Sstv {
             return Ok(()); // armed as ever; a second picture is refused at the press
@@ -294,7 +294,7 @@ fn a_press_after_going_back_to_a_radio_that_holds_its_key_is_dropped_after_ten_s
             if away == 0.0 && [Ptt, Broker, Tune].contains(&road) {
                 continue; // let go of and held again inside one pass: still on the air, as asked
             }
-            waited.fetch_add(if away > 0.0 { 1 } else { 100 }, SeqCst);
+            waited[usize::from(away > 0.0)].fetch_add(1, SeqCst);
             b.audio_comes();
             b.run(4_000.0);
             b.dropped_and_said().map_err(|e| format!("{row}: {e}"))?;
@@ -306,8 +306,9 @@ fn a_press_after_going_back_to_a_radio_that_holds_its_key_is_dropped_after_ten_s
         }
         Ok(())
     });
-    let waited = waited.load(SeqCst);
-    assert!(waited % 100 > 0 && waited >= 100, "premise: {waited}");
+    for (row, n) in waited.iter().enumerate() {
+        assert!(n.load(SeqCst) > 0, "premise, row {row}: none waited");
+    }
 }
 
 /// ⛔ Changed again, and back, before the sound card was opened for the new radio: it opens for a radio
