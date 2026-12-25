@@ -1544,6 +1544,42 @@ fn a_picture_the_sdr_program_stops_taking_says_why_on_the_sstv_screen() {
     assert_eq!(s.engine().sstv_tx_notice(), None, "the operator's own stop");
 }
 
+/// The SSTV screen's line is a picture's only: an over of another mode the client ends says why on the
+/// CAT line and leaves that one empty.
+#[test]
+fn an_over_of_another_mode_the_client_ends_leaves_the_sstv_screen_alone() {
+    let overs: [(&str, Setup, bool); 2] = [
+        ("FT8", ft8_cq_at_the_boundary, true),
+        (
+            "voice",
+            |e| {
+                phone(e);
+                e.send_voice(vec![0.05; 12_000 * 6]).unwrap();
+            },
+            false,
+        ),
+    ];
+    for (mode, setup, slotted) in overs {
+        let stall = Fault::ChronoStall {
+            after: Duration::from_millis(400),
+        };
+        let mut s = TciScene::new([stall], patient(), setup);
+        s.routed(mode);
+        if slotted {
+            s = s.on_a_made_up_clock();
+        }
+        s.run_until(&format!("{mode}: never keyed"), |s| !s.keys().is_empty());
+        s.run_until(&format!("{mode}: goes on"), |s| {
+            s.engine()
+                .snapshot()
+                .radio
+                .cat_detail
+                .contains("stopped taking Nexus's audio")
+        });
+        assert_eq!(s.engine().sstv_tx_notice(), None, "{mode}");
+    }
+}
+
 /// ⭐⭐ A SHORT STALL OF THE SDR PROGRAM COSTS NO OVER, IN ANY MODE, AND LEAVES TX ON. The program asks
 /// for no audio for 320 or 700 ms, at the key or part way through, and then goes on. The over runs
 /// on: no unkey, nothing on the CAT line, TX still on, and its audio reaches the program after the

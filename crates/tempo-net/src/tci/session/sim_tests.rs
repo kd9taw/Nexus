@@ -428,6 +428,118 @@ fn a_digital_key_the_server_never_pulls_is_ended_by_the_chrono_window() {
     )));
 }
 
+/// Streams that hold the session's thread: for so long at each receive block, or once for good at
+/// the first TX_CHRONO, until the test ends it.
+struct Holding {
+    each_block: Duration,
+    at_chrono: Option<Arc<std::sync::atomic::AtomicBool>>,
+}
+
+impl Streams for Holding {
+    fn receive(&mut self, _block: &Block<'_>) {
+        std::thread::sleep(self.each_block);
+    }
+
+    fn transmit(&mut self, _rate: u32, out: &mut [f32]) -> usize {
+        if let Some(go_on) = &self.at_chrono {
+            while !go_on.load(std::sync::atomic::Ordering::Relaxed) {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
+        out.len()
+    }
+}
+
+/// When the server read our key, waiting for it.
+fn keyed_at(sim: &Simulator) -> Duration {
+    wait_log(sim, "our key", |log| {
+        command_in(log, 0, "trx:0,true,tci").is_some()
+    });
+    command_at(sim, 0, "trx:0,true,tci").expect("our key")
+}
+
+/// How long after `from` the server's transmitter went off for our stop, waiting up to 8 s.
+fn unkeyed_after(sim: &Simulator, from: Duration) -> Duration {
+    let until = Instant::now() + Duration::from_secs(8);
+    loop {
+        if let Some(at) = command_at(sim, 0, "trx:0,false") {
+            return at.saturating_sub(from);
+        }
+        assert!(Instant::now() < until, "still keyed after 8 s");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// ⛔ A PROGRAM THAT TAKES NONE OF NEXUS'S AUDIO IS UNKEYED BY THE CLOCK, WHATEVER NEXUS'S SESSION
+/// THREAD DOES: held a little at every turn, or held for good, when only the guard can. The guard's
+/// stop reaches the program as a stop, the over is said to have ended for that, and the session goes
+/// on afterwards.
+#[test]
+fn a_held_session_thread_does_not_keep_an_unasked_over_on_the_air() {
+    let limit = Duration::from_millis(CHRONO_LIMIT_MS) + Duration::from_millis(900);
+    for ms in [320, 500] {
+        let s = sim(SimDialect::expert_sdr3(), [Fault::NoChrono]);
+        let streams = Holding {
+            each_block: Duration::from_millis(ms),
+            at_chrono: None,
+        };
+        let config = Config {
+            key_echo_ms: 60_000,
+            ..Config::new(trx0())
+        };
+        let conn = Connection::connect(s.addr(), config, Box::new(streams)).expect("connected");
+        assert!(
+            conn.wait_until(Duration::from_secs(20), |s| s.phase == Phase::Ready
+                && s.rx_audio_fresh
+                && s.model.trx(trx0()).audio.is_true())
+        );
+        conn.key(TxStart::Audio).expect("admitted");
+        let key = keyed_at(&s);
+        let took = unkeyed_after(&s, key);
+        assert!(
+            took < limit,
+            "each block {ms} ms: unkeyed {took:?} after the key"
+        );
+        expect(&conn, "why", |e| *e == Event::Halted(Halt::NoChrono));
+    }
+
+    // Held for good in the first answer; the program is up all the while.
+    let s = sim(SimDialect::expert_sdr3(), []);
+    let go_on = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let streams = Holding {
+        each_block: Duration::ZERO,
+        at_chrono: Some(Arc::clone(&go_on)),
+    };
+    let conn =
+        Connection::connect(s.addr(), Config::new(trx0()), Box::new(streams)).expect("connected");
+    ready(&conn, true);
+    conn.key(TxStart::Audio).expect("admitted");
+    let key = keyed_at(&s);
+    let took = unkeyed_after(&s, key);
+    assert!(
+        took < limit,
+        "held for good: unkeyed {took:?} after the key"
+    );
+    assert!(
+        took >= Duration::from_millis(CHRONO_LIMIT_MS),
+        "not before the limit: {took:?}"
+    );
+    wait_log(&s, "the server took the guard's stop", unkeyed_in_sim);
+    go_on.store(true, std::sync::atomic::Ordering::Relaxed);
+    expect(&conn, "why", |e| matches!(e, Event::Halted(_)));
+    expect(&conn, "the unkey's report", |e| *e == Event::Unkeyed);
+    // The connection is whole: the next key goes out on it.
+    assert!(conn.wait_until(Duration::from_secs(5), |s| s.rx_audio_fresh
+        && s.keyed.is_none()));
+    conn.key(TxStart::Audio).expect("admitted again");
+    wait_log(&s, "the next key", |log| {
+        log.iter()
+            .filter(|l| matches!(&l.event, SimEvent::Keyed { .. }))
+            .count()
+            == 2
+    });
+}
+
 #[test]
 fn a_late_first_chrono_inside_the_window_keeps_the_over_and_past_it_ends_it() {
     let window = Config {

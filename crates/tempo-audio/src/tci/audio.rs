@@ -53,11 +53,12 @@
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, TryLockError, Weak};
 use std::time::Instant;
 
 use tempo_codec::tci_audio::ToServer;
 use tempo_net::tci::frame::Block;
+use tempo_net::tci::session::guard::ToSend;
 use tempo_net::tci::session::{Connection, Streams};
 
 use crate::capture_resample::CaptureResampler;
@@ -223,6 +224,16 @@ impl TciTx {
         n
     }
 
+    /// Whether some of the over is still queued, without waiting: a queue in use counts as one that
+    /// has some, because the session's guard asks this when the thread using it may be held.
+    fn to_send(&self) -> bool {
+        match self.queue.try_lock() {
+            Ok(q) => !q.modem.is_empty(),
+            Err(TryLockError::Poisoned(q)) => !q.into_inner().modem.is_empty(),
+            Err(TryLockError::WouldBlock) => true,
+        }
+    }
+
     /// How much of the over is still queued at the modem rate.
     pub fn queued(&self) -> usize {
         lock(&self.queue).modem.len()
@@ -341,6 +352,11 @@ impl Streams for SessionAudio {
 
     fn transmit(&mut self, rate: u32, out: &mut [f32]) -> usize {
         self.tx.pull(rate, out)
+    }
+
+    fn to_send(&self) -> ToSend {
+        let tx = Arc::clone(&self.tx);
+        Arc::new(move || tx.to_send())
     }
 }
 
