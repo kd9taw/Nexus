@@ -1277,6 +1277,7 @@ pub mod canonical;
 pub mod cleanup;
 pub mod dedup;
 mod edit;
+mod file_end;
 pub mod history;
 pub mod hot;
 mod id;
@@ -2395,14 +2396,15 @@ impl Logbook {
     }
 
     /// [`Self::append_for_sync`] to a file that is there: one that has just gone, its share
-    /// unmounted, is an error and never made anew.
+    /// unmounted, is an error and never made anew. `text` is the record, or what is left to write
+    /// of it, with what the file needs before it ([`file_end`]).
     pub(crate) fn append_to_existing(
         path: &Path,
-        rec: &QsoRecord,
+        text: &[u8],
     ) -> std::io::Result<LogAppendReceipt> {
         use std::io::Write;
         let mut file = std::fs::OpenOptions::new().append(true).open(path)?;
-        file.write_all(adif_record_own_file(rec).as_bytes())?;
+        file.write_all(text)?;
         Ok(LogAppendReceipt {
             inner: Receipt::File { file, parent: None },
         })
