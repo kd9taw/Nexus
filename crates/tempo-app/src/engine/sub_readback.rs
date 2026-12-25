@@ -232,7 +232,7 @@ impl std::fmt::Display for SubReadRefusal {
             SubReadRefusal::NoSub => f.write_str("this radio has no sub receiver Nexus can read"),
             SubReadRefusal::NoRoute => f.write_str("this connection cannot read the sub receiver"),
             SubReadRefusal::Off => f.write_str(
-                "reading the sub receiver is turned off (Settings ▸ Radio ▸ Rig & CAT, Read the sub receiver)",
+                "reading the sub receiver is turned off (Settings ▸ Radio ▸ More radio settings, Read the sub receiver)",
             ),
         }
     }

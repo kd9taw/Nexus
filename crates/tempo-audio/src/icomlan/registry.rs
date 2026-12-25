@@ -58,10 +58,9 @@ impl Refusal {
                  3 minutes)",
                 remaining_ms.div_ceil(1_000)
             ),
-            Refusal::Operator(why) => format!(
-                "{why}. Nexus will not reconnect by itself: press Test CAT, or save the \
-                 connection, to try again."
-            ),
+            Refusal::Operator(why) => {
+                format!("{why}. Nexus will not reconnect by itself: press Test CAT to try again.")
+            }
         }
     }
 }

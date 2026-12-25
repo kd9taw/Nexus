@@ -9671,7 +9671,7 @@ export const EN = {
   // #522: under the input device while Nexus's own Flex client runs, its native DAX audio is off and
   // the input is not a DAX device. The <link> opens the switch it names.
   'settings.audio.flexDax.note':
-    "Nexus's Flex client is on, but its native DAX audio is off and this input is not a DAX device, so the waterfall hears this sound card, not the radio. Turn on <link>Flex native DAX audio (Beta) in Settings ▸ Radio ▸ Rig & CAT ▸ Advanced</link>, or pick a DAX Audio RX device here.",
+    "Nexus's Flex client is on, but its native DAX audio is off and this input is not a DAX device, so the waterfall hears this sound card, not the radio. Turn on <link>Flex native DAX audio (Beta) in Settings ▸ Radio ▸ More radio settings ▸ Advanced</link>, or pick a DAX Audio RX device here.",
   // #582: in Audio, on the TCI connection with Audio over TCI on. The <link> opens Rig & CAT, where the switch is.
   'settings.audio.tci.note':
     "Audio comes over TCI from your SDR program, so the sound cards below are not in use. <link>Audio over TCI in Settings ▸ Radio ▸ Rig & CAT</link> turns this off.",
@@ -10317,7 +10317,7 @@ export const EN = {
   // be told "verified" and still have nothing arriving. Names the exact control that starts
   // it, because "it doesn't work" with no cure is what the `.unverified` line already says.
   'settings.transmit.swrStop.noMeterStream':
-    'Nexus is not receiving this Flex\'s own SWR meter, so this cutoff will not stop anything, however high the SWR goes. That meter comes from the radio\'s native stream, and it is off. Turn on "Flex native panadapter (Beta)" in Settings \u25b8 Radio \u25b8 Rig & CAT to start it. Until then this setting has no effect.',
+    'Nexus is not receiving this Flex\'s own SWR meter, so this cutoff will not stop anything, however high the SWR goes. That meter comes from the radio\'s native stream, and it is off. Turn on "Flex native panadapter (Beta)" in Settings \u25b8 Radio \u25b8 More radio settings \u25b8 Advanced to start it. Until then this setting has no effect.',
   // #487: the Tune timeout, moved here from the old Digital tab (it applies to Tune on every
   // screen). `s` and `12 s` are units and a number: keep them exactly.
   'settings.transmit.txWatchdog.label': 'Tx Watchdog (min)',
@@ -15157,11 +15157,11 @@ export const EN = {
   // Settings at the place they name.
   'cw.scope.filterLimit': "Showing your radio's {{hz}} Hz filter — widen it on the radio to see more.",
   'cw.scope.nativeHint.civOff':
-    'Your Icom can show its own wide scope here: turn on <link>Native Icom CI-V in Settings ▸ Radio ▸ Rig & CAT ▸ Advanced</link>.',
+    'Your Icom can show its own wide scope here: turn on <link>Native Icom CI-V in Settings ▸ Radio ▸ More radio settings ▸ Advanced</link>.',
   'cw.scope.nativeHint.baud':
     "Your Icom's own wide scope needs 115,200 baud: set it in <link>Settings ▸ Radio ▸ Rig & CAT</link>, and the radio's CI-V USB Baud Rate to match.",
   'cw.scope.nativeHint.civOff.plain':
-    'Your Icom can show its own wide scope here: turn on Native Icom CI-V in Settings ▸ Radio ▸ Rig & CAT ▸ Advanced.',
+    'Your Icom can show its own wide scope here: turn on Native Icom CI-V in Settings ▸ Radio ▸ More radio settings ▸ Advanced.',
   'cw.scope.nativeHint.baud.plain':
     "Your Icom's own wide scope needs 115,200 baud: set it in Settings ▸ Radio ▸ Rig & CAT, and the radio's CI-V USB Baud Rate to match.",
   // The same link in the one-row scope head, where the sentence has no room: it is the link's tooltip.
@@ -15422,7 +15422,7 @@ export const EN = {
   'phone.sub.readOnRequest': 'Read from the radio when you press Read, and every few seconds while the dial is still.',
   'phone.sub.readOnRequestOnly': 'Read from the radio only when you press Read.',
   'phone.sub.readOff':
-    'Nexus does not read the sub receiver: reading it is Off. To turn it on, choose On request only or Slowly here, or in Settings ▸ Radio ▸ Rig & CAT.',
+    'Nexus does not read the sub receiver: reading it is Off. To turn it on, choose On request only or Slowly here, or in Settings ▸ Radio ▸ More radio settings.',
   'phone.sub.dial.off': 'Reading the sub receiver is off.',
   'phone.sub.readMode.aria': 'Read the sub receiver',
   'phone.sub.readMode.title':
@@ -15530,7 +15530,7 @@ export const EN = {
   // screen is the only one that can say the physical microphone is disconnected.
   'phone.micDax.label': 'mic off (DAX)',
   'phone.micDax.title':
-    'Flex native DAX audio is on, so the radio takes transmit audio from DAX and your microphone is disconnected — on every slice and in every program, SmartSDR included. Turn OFF Flex native DAX audio in Settings ▸ Radio ▸ Rig & CAT to use the mic.',
+    'Flex native DAX audio is on, so the radio takes transmit audio from DAX and your microphone is disconnected — on every slice and in every program, SmartSDR included. Turn OFF Flex native DAX audio in Settings ▸ Radio ▸ More radio settings ▸ Advanced to use the mic.',
   // `{{rigMode}}` is what the rig reports over CAT and `{{mode}}` what Phone commands.
   // It used to say "Logging and TX use {{mode}}", and the logging half became FALSE on
   // 2026-09-10: the log now follows the rig's own mode, which is the whole of the AM fix
@@ -15671,7 +15671,7 @@ export const EN = {
   // filter width; the <link> runs open Settings at the place they name.
   'phone.scope.filterLimit': "Showing your radio's {{hz}} Hz filter — widen it on the radio to see more.",
   'phone.scope.nativeHint.civOff':
-    'Your Icom can show its own wide scope here: turn on <link>Native Icom CI-V in Settings ▸ Radio ▸ Rig & CAT ▸ Advanced</link>.',
+    'Your Icom can show its own wide scope here: turn on <link>Native Icom CI-V in Settings ▸ Radio ▸ More radio settings ▸ Advanced</link>.',
   'phone.scope.nativeHint.baud':
     "Your Icom's own wide scope needs 115,200 baud: set it in <link>Settings ▸ Radio ▸ Rig & CAT</link>, and the radio's CI-V USB Baud Rate to match.",
   'phone.scope.splitter.label': 'scope height',

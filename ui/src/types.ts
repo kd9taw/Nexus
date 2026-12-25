@@ -6894,7 +6894,7 @@ export interface Settings {
   wantedCalls: string[]
   /** Pounce — how rare a spot must be before Nexus interrupts you the moment it appears. */
   pounceThreshold?: 'off' | 'atno' | 'atnoOrZone' | 'atnoZoneOrState'
-  /** "Read the sub receiver" (Settings ▸ Rig & CAT, and the SUB row): `off` = never;
+  /** "Read the sub receiver" (Settings ▸ More radio settings, and the SUB row): `off` = never;
    *  `onRequest` (the default; absent reads the same) = a read that moves the radio's selection
    *  (the IC-9700's) only on Read; `slowly` = also slowly while the dial is still. A Sub named on
    *  the wire (the IC-7610's) is read live unless `off`. */

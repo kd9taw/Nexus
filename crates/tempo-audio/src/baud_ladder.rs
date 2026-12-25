@@ -1240,15 +1240,15 @@ pub fn compose_ladder_message(
             "the CAT daemon (Hamlib rigctld)"
         };
         let diag = if native_selected {
-            " If it keeps failing, turn on the CI-V bus diagnostic log (Settings ▸ Nexus itself ▸ \
-             Logs for fault finding) and send the capture with a bug report."
+            " If it keeps failing, turn on the CI-V bus diagnostic log (Settings ▸ Radio ▸ More \
+             radio settings ▸ Advanced) and send the capture with a bug report."
         } else {
             ""
         };
         return format!(
             "The rig answers CI-V directly on {port} @ {configured} baud{f} — port, cable and \
-             baud are all fine, so {backend} is what failed. Save the settings again to relaunch \
-             it.{diag}",
+             baud are all fine, so {backend} is what failed. Nexus starts \
+             it again now: press Test CAT in a moment to check.{diag}",
             f = mhz(*freq_hz)
         );
     }
@@ -1403,22 +1403,22 @@ pub fn compose_ladder_message(
         ),
         CivFamily::Icom => format!(
             "Also check: the radio is on; the rig menu CI-V Address is the {civ_addr:02X}h \
-             Nexus asked at (the model's default, or the address set in Settings ▸ Radio ▸ Rig \
-             & CAT ▸ Advanced); and if no COM ports appear at all, install Icom's USB driver."
+             Nexus asked at (the model's default, or the address set in Settings ▸ Radio ▸ More \
+             radio settings ▸ Advanced); and if no COM ports appear at all, install Icom's USB driver."
         ),
         // The address is still worth naming — a bus set to a different address is silent in
         // exactly this way — but WHERE it is set is the radio's manual, not ours to guess.
         _ if mac => format!(
             "Also check that the radio is on. Nexus asked at CI-V address {civ_addr:02X}h (the \
              default Hamlib publishes for this model, or the address set in Settings ▸ Radio ▸ \
-             Rig & CAT ▸ Advanced) — a radio answering at a different address stays silent. If no cu.* port appears at all, confirm the rig shows up in System \
+             More radio settings ▸ Advanced) — a radio answering at a different address stays silent. If no cu.* port appears at all, confirm the rig shows up in System \
              Information » USB and check Detect for a driver hint: macOS ships the Silicon Labs \
              and FTDI drivers in-kernel, but a WCH bridge can still want one on older macOS."
         ),
         _ => format!(
             "Also check that the radio is on. Nexus asked at CI-V address {civ_addr:02X}h (the \
              default Hamlib publishes for this model, or the address set in Settings ▸ Radio ▸ \
-             Rig & CAT ▸ Advanced) — a radio answering at a different address stays silent. If no COM ports appear at all, install the USB-serial driver for the \
+             More radio settings ▸ Advanced) — a radio answering at a different address stays silent. If no COM ports appear at all, install the USB-serial driver for the \
              rig's bridge chip — Detect names the chip and links its driver."
         ),
     };
@@ -1472,7 +1472,7 @@ pub fn compose_hamlib_ladder_message(r: &LadderReport, model_name: &str) -> Stri
         return format!(
             "{model_name} answers on {port} @ {configured} baud{f} when asked directly — port, \
              cable and baud are all fine, so the CAT daemon (Hamlib rigctld) is what failed. \
-             Save the settings again to relaunch it.",
+             Nexus starts it again now: press Test CAT in a moment to check.",
             f = mhz(*freq_hz)
         );
     }
@@ -2752,7 +2752,8 @@ mod tests {
         };
         let m = compose_hamlib_ladder_message(&r, "Kenwood TS-570D");
         assert!(m.contains("rigctld"), "{m}");
-        assert!(m.contains("Save the settings again"), "{m}");
+        assert!(m.contains("starts it again"), "{m}");
+        assert!(!m.contains("Save"), "{m}");
         // A busy port is its own fault with its own cure, never a baud verdict.
         let r = LadderReport {
             port: "COM4".into(),
@@ -3249,6 +3250,7 @@ mod tests {
         assert!(m.contains("answers CI-V directly"), "{m}");
         assert!(m.contains("native CI-V"), "{m}");
         assert!(m.contains("CI-V bus diagnostic log"), "{m}");
+        assert!(m.contains("starts it again"), "{m}");
         // Hamlib backend → name rigctld, and no native-only log pointer.
         let m2 = compose_ladder_message(&r, "Icom IC-7610", 0x98, false, true, false);
         assert!(m2.contains("rigctld"), "{m2}");

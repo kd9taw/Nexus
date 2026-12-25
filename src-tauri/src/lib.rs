@@ -3982,7 +3982,7 @@ fn claim_radio_id(least: u32) -> Result<u32, String> {
             .map(|(id, _)| *id),
     );
     let mut id = listed.into_iter().fold(least, |id, r| id.max(r + 1));
-    let not_made = |e| format!("Couldn't add a radio: its folder was not made ({e}).");
+    let not_made = |e| format!("the new radio's folder was not made ({e})");
     std::fs::create_dir_all(config_base()).map_err(not_made)?;
     loop {
         match std::fs::create_dir(config_dir_for(Some(&radio_profile_key(id)))) {
@@ -21750,7 +21750,9 @@ fn reset_station(engine: &SharedEngine) -> Result<Settings, String> {
     let least = engine_lock(engine).settings().next_radio_id();
     let id = match bound_radio_id() {
         Some(own) => own,
-        None if of_the_radio_windows() => claim_radio_id(least)?,
+        None if of_the_radio_windows() => {
+            claim_radio_id(least).map_err(|e| format!("Nothing was reset: {e}."))?
+        }
         None => 0,
     };
     fresh.radios[0].id = id;
@@ -34730,7 +34732,7 @@ fn add_radio_without_a_password(
     let _turn = take_turn(&turn);
     // Only an add and a restore bring a radio in, and both take this turn, so it stays free here.
     let least = engine_lock(engine).settings().next_radio_id();
-    let id = claim_radio_id(least)?;
+    let id = claim_radio_id(least).map_err(|e| format!("Couldn't add a radio: {e}."))?;
     let id = {
         let mut eng = engine_lock(engine);
         let id = eng.add_radio_from(id);
@@ -35748,7 +35750,8 @@ async fn test_cat(state: State<'_, SharedEngine>) -> Result<CatTestResult, Strin
         Ok(CatTestResult {
             ok: ok.unwrap_or(false),
             detail: if detail.is_empty() {
-                "No CAT status yet — set your rig + PTT method, Save, then test.".to_string()
+                "No CAT status yet — set your rig + PTT method, then press Apply and test."
+                    .to_string()
             } else {
                 engine_lock(&state).cat_detail_with_tx_off(ok, detail)
             },

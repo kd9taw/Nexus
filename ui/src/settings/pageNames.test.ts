@@ -111,6 +111,9 @@ function reader(loc: string, lang: Language) {
   const root = any([...new Set([...lang.root, 'Settings'])])
   const gone = `${letters[0]}(?:${any(lang.gone)})${letters[1]}`
   const holdsGone = pages.filter((p) => lang.gone.some((g) => p.includes(g) && p.includes(' ')))
+  // A section's name can end in the word for Settings ("Weitere Funkgerät-Einstellungen"): after an arrow it is a step.
+  const holdsRoot = sectionsOf(lang.catalog).filter((n) => lang.root.some((r) => n !== r && n.endsWith(r)))
+  const steps = new RegExp(`(${ARROW}\\s*)(?:${any(holdsRoot)})(?=${ARROW})`, 'gu')
   const aside = any([...lang.gone, ...sectionsOf(lang.catalog)].filter((n) => !pages.includes(n)))
   const path = new RegExp(`(?:${root})${CLOSE}${ARROW}\\s*${OPEN}(?=(.{0,60}))`, 'gu')
   const starts = new RegExp(`^(?:${any(pages)})${letters[1]}`, 'u')
@@ -122,7 +125,8 @@ function reader(loc: string, lang: Language) {
     ['old page and settings', new RegExp(`${lang.settings(`${OPEN}${gone}${CLOSE}`)}(?!${ARROW})`, 'gu')],
   ]
   return (raw: string): string[] => {
-    const text = withoutOlder(raw.replace(/<\/?[a-zA-Z]\w*>/g, '').replace(/&amp;/g, '&').replace(/\s+/g, ' '))
+    const whole = withoutOlder(raw.replace(/<\/?[a-zA-Z]\w*>/g, '').replace(/&amp;/g, '&').replace(/\s+/g, ' '))
+    const text = holdsRoot.length > 0 ? whole.replace(steps, '$1·') : whole
     const out: string[] = []
     // "Set your callsign in Settings →" is a button's own arrow: nothing is named after it.
     for (const m of text.matchAll(path)) if (m[1].trim() && !starts.test(m[1])) out.push(`path: ${m[0]}${m[1]}`)
@@ -272,11 +276,12 @@ const backend = (raw: string) => {
   return /Open Spotting Network/.test(text) ? [] : [...english(text), ...elsewhere(text)]
 }
 
-/** Controls the backend's sentences send an operator to, and the page each one is on. */
+/** Controls the backend's sentences send an operator to, and the page (and section) each one is on. */
 const CONTROLS: [RegExp, string][] = [
   [/own rigctld port|rigctld TCP Port|"Sharing port"|"Share this radio with other programs"/, 'Other programs'],
   [/"Other programs may key transmit"|Tx Watchdog/, 'Power and safety'],
-  [/CI-V (bus )?diagnostic log/, 'Nexus itself'],
+  [/CI-V (bus )?diagnostic log|Native Icom CI-V is its switch|the address set in Settings/, 'Radio ▸ More radio settings ▸ Advanced'],
+  [/Read the sub receiver/, 'Radio ▸ More radio settings'],
   [/set the TX audio of/, 'Radio'],
   [/Accept requests from other computers/, 'Other programs'],
   [/serial port .* choose it/, 'Antenna and rotator'],
@@ -314,6 +319,16 @@ describe('every Settings page the backend names is on the page list', () => {
       expect(naming.length, `premise: a sentence names ${control.source}`).toBeGreaterThan(0)
       expect(naming.filter((s) => !s.includes(`Settings ▸ ${page}`)), control.source).toEqual([])
     }
+  }, 60_000)
+
+  // Each change is saved as it is made, and a connection is put in use by Apply: there is no Save to press for either.
+  it('asks for no Save that is not there', () => {
+    const asks = /save the settings again|save the connection|and save, then|Save, then/i
+    const texts = rustFiles().flatMap((file) =>
+      rustStrings(readFileSync(resolve(repo, file), 'utf8')).map((s) => `${file}:${s.line}: ${s.text.replace(/\s+/g, ' ')}`),
+    )
+    expect(asks.test('Save the settings again to relaunch it.'), 'control').toBe(true)
+    expect(texts.filter((s) => asks.test(s))).toEqual([])
   }, 60_000)
 
   it('holds for the club scoreboard page', () => {
@@ -414,5 +429,24 @@ describe('CONTROL: each form fires on an old name and is quiet on a new one, in 
   it('the longer word is not the name: "Stationary tab", "Radiosonde"', () => {
     expect(english('a Stationary tab')).toEqual([])
     expect(english('Settings ▸ Radiosonde')).toHaveLength(1)
+  })
+})
+
+// A MESSAGE THAT NAMES A SETTING NAMES THE SECTION IT STANDS IN. When "More radio settings" took these out of "Rig &
+// CAT", the page's name stayed right and the section's did not, which no check above sees.
+describe('a message that names a radio setting names the section it is in', () => {
+  const MORE = ['phone.sub.readOff']
+  const ADVANCED = [
+    'settings.audio.flexDax.note', 'settings.transmit.swrStop.noMeterStream', 'phone.micDax.title',
+    'cw.scope.nativeHint.civOff', 'cw.scope.nativeHint.civOff.plain', 'phone.scope.nativeHint.civOff',
+  ]
+  it.each(Object.keys(LANGUAGES))('%s', (lang) => {
+    const say = LANGUAGES[lang].catalog as Record<string, string>
+    const more = `${say['settings.tabs.radio']} ▸ ${say['settings.rigMore.legend']}`
+    const wrong = [
+      ...MORE.filter((k) => !say[k].includes(more)),
+      ...ADVANCED.filter((k) => !say[k].includes(`${more} ▸ ${say['settings.rigControl.advanced.title']}`)),
+    ]
+    expect(wrong).toEqual([])
   })
 })

@@ -2420,8 +2420,8 @@ const NOTCH_MIN_HZ: f32 = 300.0;
 const NOTCH_MAX_HZ: f32 = 3400.0;
 
 const MAIN_SUB_NATIVE_CIV_SWITCH: &str =
-    "This radio can run that backend: Settings ▸ Radio ▸ Rig & CAT ▸ Advanced ▸ Native Icom CI-V \
-     is its switch, and Test CAT names what is serving now.";
+    "This radio can run that backend: Settings ▸ Radio ▸ More radio settings ▸ Advanced ▸ \
+     Native Icom CI-V is its switch, and Test CAT names what is serving now.";
 
 /// …and the honest DEAD END for every other radio that reaches the same
 /// refusal: the IC-910/IC-9100 (no `0x27` scope, so the daemon can never start
