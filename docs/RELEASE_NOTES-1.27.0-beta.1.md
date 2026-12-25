@@ -89,8 +89,8 @@ your first transmissions into a dummy load. If something goes wrong, **Help ▸ 
 - **A window for each radio:** close the main window while you use them, or a settings change can be lost. If a radio you
   removed still shows in the picker, do not open it.
 - **Restoring a backup or resetting:** turn SPLIT off first. Otherwise, if the restored radio is a different one, the
-  license check can look at the old split while the radio transmits on its own dial. In a radio's own window, open that window again afterwards. If the backup is from another
-  computer, check every radio's port first.
+  license check can look at the old split while the radio transmits on its own dial. In a radio's own window, open
+  that window again afterwards. If the backup is from another computer, check every radio's port first.
 - **A new radio's window** starts with the main window's Open Spotting Network answer. Check it if you share on one radio
   and not on another.
 
