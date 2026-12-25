@@ -167,8 +167,6 @@ pub struct TciTx {
     /// card pushes the operator's level on install.
     level: AtomicU32,
     queue: Mutex<TxQueue>,
-    /// When the session last pulled audio for an over of ours.
-    pulled: Mutex<Option<Instant>>,
 }
 
 #[derive(Default)]
@@ -185,7 +183,6 @@ impl Default for TciTx {
             conn: OnceLock::new(),
             level: AtomicU32::new(1.0f32.to_bits()),
             queue: Mutex::default(),
-            pulled: Mutex::new(None),
         }
     }
 }
@@ -209,7 +206,6 @@ impl TciTx {
     /// were written; the session sends silence for the rest. The session asks only while an over
     /// of ours that takes Nexus's audio is open. On the session's thread.
     fn pull(&self, rate: u32, out: &mut [f32]) -> usize {
-        *lock(&self.pulled) = Some(Instant::now());
         let level = f32::from_bits(self.level.load(Ordering::Relaxed));
         let mut q = lock(&self.queue);
         let TxQueue { modem, to_server } = &mut *q;
@@ -230,11 +226,6 @@ impl TciTx {
     /// How much of the over is still queued at the modem rate.
     pub fn queued(&self) -> usize {
         lock(&self.queue).modem.len()
-    }
-
-    /// When the session last pulled audio for an over of ours, if it has.
-    pub fn last_pull(&self) -> Option<Instant> {
-        *lock(&self.pulled)
     }
 }
 

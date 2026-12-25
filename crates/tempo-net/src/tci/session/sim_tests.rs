@@ -415,7 +415,7 @@ fn a_digital_key_the_server_never_pulls_is_ended_by_the_chrono_window() {
     let key = command_at(&s, 0, "trx:0,true,tci").expect("our key");
     let stop = command_at(&s, 0, "trx:0,false").expect("our stop");
     assert!(
-        stop - key < Duration::from_millis(1_500),
+        stop - key < Duration::from_millis(CHRONO_WINDOW_MS + 1_200),
         "the stop came {:?} after the key",
         stop - key
     );

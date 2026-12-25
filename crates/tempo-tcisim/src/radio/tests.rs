@@ -1051,6 +1051,24 @@ fn chrono_burst_and_chrono_stall_shape_the_pull_exactly() {
     b.advance(ms(500));
     assert_eq!(chronos(&b.frames(0, m)).len(), 5);
     assert!(b.key(0).is_some());
+    // A pause from 100 ms for 200 ms: chronos to 85.3 ms, none until 300 ms, then the same grid.
+    let mut b = Bench::new(
+        Dialect::expert_sdr3(),
+        vec![Fault::ChronoPause {
+            after: ms(100),
+            hold: ms(200),
+        }],
+    );
+    b.connect(0);
+    b.send(0, "audio_start:0;");
+    let m = b.mark();
+    b.send(0, "trx:0,true,tci;");
+    b.advance(ms(500));
+    let times = chronos(&b.frames(0, m));
+    assert_eq!(times.iter().filter(|t| **t < ms(100)).count(), 5);
+    assert!(!times.iter().any(|t| *t >= ms(100) && *t < ms(300)));
+    assert!(times.iter().filter(|t| **t >= ms(300)).count() >= 8);
+    assert!(b.key(0).is_some());
     // A late first chrono: 300 ms after the echo, then the cadence.
     let mut b = Bench::new(
         Dialect::expert_sdr3(),

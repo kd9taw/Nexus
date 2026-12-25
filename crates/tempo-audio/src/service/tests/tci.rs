@@ -1509,6 +1509,116 @@ fn a_tci_over_the_sdr_program_stops_pulling_is_ended_and_says_why() {
     assert_eq!(s.sent(0, "trx:0,true,tci"), 1, "keyed again by itself");
 }
 
+/// ⭐⭐ A SHORT STALL OF THE SDR PROGRAM COSTS NO OVER, IN ANY MODE, AND LEAVES TX ON. The program asks
+/// for no audio for 320 or 700 ms, at the key or part way through, and then goes on. The over runs
+/// on: no unkey, nothing on the CAT line, TX still on, and its audio reaches the program after the
+/// stall.
+#[test]
+fn a_short_stall_of_the_sdr_program_ends_no_over_in_any_mode() {
+    let slot: fn(&mut Engine) = |e| {
+        e.set_license_class("extra");
+        e.set_tx_enabled(true);
+    };
+    let modes: [(&str, Setup, bool); 7] = [
+        ("FT8", ft8_cq_at_the_boundary, true),
+        (
+            "FT4",
+            |e| {
+                e.set_tier(Tier::Ft4);
+                e.set_frequency(14.080, "20m", "USB");
+                e.broadcast("CQ W9XYZ EN37");
+                let _ = e.take_immediate_tx();
+            },
+            true,
+        ),
+        (
+            "JS8",
+            |e| {
+                e.js8_set_speed(0).unwrap();
+                e.js8_enter();
+                e.set_frequency(14.078, "20m", "USB");
+                e.set_tx_enabled(true);
+                e.js8_send(None, "THE QUICK BROWN FOX JUMPS OVER THE LAZY DOG".into())
+                    .unwrap();
+            },
+            true,
+        ),
+        (
+            "RTTY",
+            |e| {
+                e.set_operating_mode("rtty", false);
+                e.rtty_send_text("CQ CQ CQ DE W9XYZ W9XYZ W9XYZ K").unwrap();
+            },
+            false,
+        ),
+        (
+            "PSK",
+            |e| {
+                e.set_operating_mode("keyboard", false);
+                e.psk_send_text("CQ CQ CQ DE W9XYZ W9XYZ W9XYZ K").unwrap();
+            },
+            false,
+        ),
+        (
+            "SSTV",
+            |e| {
+                phone(e);
+                e.sstv_send(vec![0.05; 12_000 * 10], "Scottie 1".into())
+                    .unwrap();
+            },
+            false,
+        ),
+        (
+            "voice",
+            |e| {
+                phone(e);
+                e.send_voice(vec![0.05; 12_000 * 6]).unwrap();
+            },
+            false,
+        ),
+    ];
+    let mut ended = Vec::new();
+    for (mode, setup, slotted) in modes {
+        for (after, ms) in [(0, 320), (0, 700), (500, 320), (500, 700)] {
+            let what = format!("{mode}, {ms} ms from {after} ms after the key");
+            let pause = Fault::ChronoPause {
+                after: Duration::from_millis(after),
+                hold: Duration::from_millis(ms),
+            };
+            let mut s = TciScene::new([pause], waits(), |e| {
+                slot(e);
+                setup(e);
+            });
+            s.routed(&what);
+            if slotted {
+                s = s.on_a_made_up_clock();
+            }
+            if mode == "JS8" {
+                // Its message goes out at an even period's start still to come, by the real clock.
+                s.made_up =
+                    Some(((now_unix_ms() + 30_000.0) / 30_000.0).ceil() * 30_000.0 - 1_000.0);
+            }
+            s.run_until(&format!("{what}: never keyed"), |s| !s.keys().is_empty());
+            s.run(after + ms + 100);
+            let answered = s.sim.tx_audio(0).len();
+            // Past a slot over's quiet lead too, which the stall made as late as the rest.
+            s.run(1_200);
+            let words = s.engine().snapshot().radio.cat_detail.clone();
+            if s.sent(0, "trx:0,false") > 0 || words.starts_with("TCI: ") {
+                ended.push(format!("{what}: {words}"));
+                continue;
+            }
+            assert!(s.engine().tx_enabled(), "{what}: TX went off");
+            assert_eq!(s.sent(0, "trx:0,true,tci"), 1, "{what}");
+            assert!(
+                s.sim.tx_audio(0)[answered..].iter().any(|x| *x != 0.0),
+                "{what}: none of the over after the stall"
+            );
+        }
+    }
+    assert!(ended.is_empty(), "overs ended: {ended:#?}");
+}
+
 /// ⭐ THE TRANSMIT TEE GOES WITH ITS SESSION, AND AN OVER IT CARRIED ENDS: the SDR program's
 /// connection drops part way through a voice-keyer message on Nexus's audio. The loop takes the tee
 /// out, the message ends there and does not come back on the next session (whose first command is

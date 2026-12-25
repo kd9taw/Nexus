@@ -54,9 +54,15 @@
 //! - *Nexus's audio stream* stays up for the whole over: a server report that it stopped
 //!   ends the over at once ([`Halt::AudioStopped`]), and [`Session::send`] will not stop or reshape
 //!   it while a key of ours that takes it may be up ([`SendError::AudioInUse`]).
-//! - *The chrono window*: a key that takes Nexus's audio with no TX_CHRONO within
-//!   [`Config::chrono_window_ms`] of its write is ended at once ([`Halt::NoChrono`]): the server is
-//!   not taking Nexus's audio, and may be transmitting its microphone.
+//! - *The chrono window*: a key that takes Nexus's audio, and a server that is up and asks for none
+//!   of it for [`Config::chrono_window_ms`], is ended ([`Halt::NoChrono`]): the server is not
+//!   taking Nexus's audio, and may be transmitting its microphone. Only the server's own quiet
+//!   counts ([`Session::count_quiet`]): not the time this thread was held, when what the server
+//!   asked may be waiting unread, and not the time nothing at all arrived, when the link is late as
+//!   a whole (that is [`Halt::Silent`]'s to judge). While nothing arrives in such a wait the session
+//!   pings ([`WAIT_PING_MS`]), so a server that is up is heard. [`CHRONO_LIMIT_MS`] bounds the wait
+//!   by the clock. The same quiet after the first request is published ([`Snapshot::asks_nothing`])
+//!   for the owner, which knows whether the over still has audio to send.
 //! - *The echo window*: a key the server has not echoed within [`Config::key_echo_ms`] is ended
 //!   ([`Halt::NoEcho`]). An echo that names a source other than Nexus's audio for a key that takes
 //!   it ends the over at once ([`Halt::WrongSource`]).
@@ -131,9 +137,27 @@ pub const STALE_MS: u64 = 5_000;
 /// 1.25 s, so this allows a little more.
 pub const KEY_ECHO_MS: u64 = 1_500;
 
-/// How long after a key that takes Nexus's audio the first TX_CHRONO may take (it
-/// starts at 300 ms; the bench sets it).
-pub const CHRONO_WINDOW_MS: u64 = 300;
+/// How long a server that is up may ask for none of Nexus's audio during an over that takes it,
+/// from the key or its last TX_CHRONO, before it counts as not taking it. WSJT-X has no such limit
+/// (`TCITransceiver.cpp:869` answers each request when it comes); Nexus keeps one because the
+/// server may be transmitting its microphone.
+pub const CHRONO_WINDOW_MS: u64 = 1_000;
+
+/// The most one turn of the driver counts toward [`CHRONO_WINDOW_MS`]. A turn waits at most
+/// [`READ_POLL`]; a longer one was held, and what the server sent meanwhile is still unread.
+const TURN_COUNTS_MS: u64 = 100;
+
+/// Nothing arriving for this long: the link is late as a whole, and none of it counts toward
+/// [`CHRONO_WINDOW_MS`].
+const LINK_LATE_MS: u64 = 300;
+
+/// While a request is awaited and nothing arrives, how often the session pings: twice inside
+/// [`LINK_LATE_MS`], so a server that is up answers before its link counts as late.
+const WAIT_PING_MS: u64 = 150;
+
+/// The longest wait for a request by the clock, once [`LINK_LATE_MS`] of it counted: a starved
+/// thread or a link that comes and goes does not hold a server that asks for nothing on the air.
+const CHRONO_LIMIT_MS: u64 = 3_000;
 
 /// How long after our first stop the server has to report the unkey before the escalation.
 pub const UNKEY_DEADLINE_MS: u64 = 2_000;
@@ -335,8 +359,8 @@ pub enum End {
 /// Why the session ended an over of ours by itself, before anyone asked.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Halt {
-    /// No TX_CHRONO within the window after a key that takes Nexus's audio: the server is not
-    /// taking it.
+    /// No TX_CHRONO within the window after a key that takes Nexus's audio, from a server that is
+    /// up: it is not taking it.
     NoChrono,
     /// The server did not echo the key within the window.
     NoEcho,
@@ -438,6 +462,9 @@ pub struct Snapshot {
     pub key_confirmed: bool,
     /// It is open: no stop of ours has gone out for it yet.
     pub over_open: bool,
+    /// It takes Nexus's audio, and the server, though up, has asked for none for the window
+    /// ([`Config::chrono_window_ms`]), from the key or its last TX_CHRONO.
+    pub asks_nothing: bool,
     /// The server reports a transmission that is not ours.
     pub foreign: bool,
     /// A receive block for our transceiver arrived within [`RX_FRESH_MS`].
@@ -472,6 +499,11 @@ struct Keyed {
     sent_ms: Option<u64>,
     echoed: bool,
     chrono_seen: bool,
+    /// When the server last asked for audio, or the key's write until it has.
+    asked_ms: u64,
+    /// How much of the time since then counts as the server asking for nothing
+    /// ([`Session::count_quiet`]).
+    quiet_ms: u64,
     /// When our first stop for it went out.
     stop_ms: Option<u64>,
 }
@@ -574,6 +606,10 @@ pub struct Session {
     tune_drive_ceiling: Option<u32>,
     ready_deadline_ms: u64,
     last_heard_ms: u64,
+    /// When anything last arrived, a frame still partway included.
+    last_arrival_ms: u64,
+    /// The last turn of [`Session::poll`].
+    last_poll_ms: u64,
     last_ping_ms: u64,
     last_meter_poll_ms: Option<u64>,
     rx_audio_ms: Option<u64>,
@@ -611,6 +647,8 @@ impl Session {
                 sent_ms: None,
                 echoed: false,
                 chrono_seen: false,
+                asked_ms: now_ms,
+                quiet_ms: 0,
                 stop_ms: None,
             }),
             foreign: false,
@@ -618,6 +656,8 @@ impl Session {
             tune_drive_ceiling: None,
             ready_deadline_ms: now_ms.saturating_add(config.ready_timeout_ms),
             last_heard_ms: now_ms,
+            last_arrival_ms: now_ms,
+            last_poll_ms: now_ms,
             last_ping_ms: now_ms,
             last_meter_poll_ms: None,
             rx_audio_ms: None,
@@ -693,6 +733,7 @@ impl Session {
             }),
             key_confirmed: self.keyed.is_some_and(|k| k.echoed),
             over_open: self.over_open(),
+            asks_nothing: self.asks_nothing(self.now_ms),
             foreign: self.foreign,
             rx_audio_fresh: self.rx_audio_fresh(self.now_ms),
             drive_ceiling: self.drive_ceiling,
@@ -842,6 +883,8 @@ impl Session {
             sent_ms: Some(now),
             echoed: false,
             chrono_seen: false,
+            asked_ms: now,
+            quiet_ms: 0,
             stop_ms: None,
         });
         self.timing = Timing::default();
@@ -916,6 +959,13 @@ impl Session {
     pub fn heard(&mut self, now: u64) {
         self.now_ms = now;
         self.last_heard_ms = now;
+        self.last_arrival_ms = now;
+    }
+
+    /// Bytes arrived, of a message not whole yet perhaps: the link is not late, whatever they turn
+    /// out to be.
+    pub fn arrived(&mut self, now: u64) {
+        self.last_arrival_ms = now;
     }
 
     /// One text message from the server: every command in it, in order.
@@ -1195,10 +1245,12 @@ impl Session {
             self.chronos_refused = self.chronos_refused.saturating_add(1);
             return;
         }
+        if let Some(key) = self.keyed.as_mut() {
+            key.chrono_seen = true;
+            key.asked_ms = now;
+            key.quiet_ms = 0;
+        }
         if !k.chrono_seen {
-            if let Some(key) = self.keyed.as_mut() {
-                key.chrono_seen = true;
-            }
             self.timing.first_chrono_ms = k.sent_ms.map(|sent| now.saturating_sub(sent));
         }
         let mut mono = vec![0.0f32; frames];
@@ -1222,6 +1274,7 @@ impl Session {
     /// deadline, the meter poll, the reads of what is unreadable, the close.
     pub fn poll(&mut self, out: &mut dyn Outbox, now: u64) {
         self.now_ms = now;
+        self.count_quiet(now);
         match self.phase {
             Phase::Closed => return,
             Phase::Closing => {
@@ -1239,10 +1292,16 @@ impl Session {
         // A legacy spot click whose receiver-spelled twin did not come is reported on its own.
         let clicks = self.clicks.due(now);
         self.events.extend(clicks);
-        if now
-            >= self
-                .last_ping_ms
-                .saturating_add(self.config.ping_interval_ms)
+        // Sooner while an over waits for a request and nothing arrives: the answer says whether the
+        // server is up and asks for nothing, or the link is late.
+        let quiet_link = self.audio_over_open()
+            && now.saturating_sub(self.last_arrival_ms) >= WAIT_PING_MS
+            && now.saturating_sub(self.last_ping_ms) >= WAIT_PING_MS;
+        if quiet_link
+            || now
+                >= self
+                    .last_ping_ms
+                    .saturating_add(self.config.ping_interval_ms)
         {
             self.last_ping_ms = now;
             if !out.ping() {
@@ -1269,6 +1328,31 @@ impl Session {
         self.reread(out, now);
     }
 
+    /// Count this turn toward an open over's wait for a TX_CHRONO: at most [`TURN_COUNTS_MS`] of it,
+    /// and none while the link is late as a whole ([`LINK_LATE_MS`]).
+    fn count_quiet(&mut self, now: u64) {
+        let turn = now.saturating_sub(self.last_poll_ms).min(TURN_COUNTS_MS);
+        self.last_poll_ms = now;
+        let link_late = now.saturating_sub(self.last_arrival_ms) >= LINK_LATE_MS;
+        if let Some(k) = self.keyed.as_mut().filter(|_| !link_late) {
+            // Never more than has passed since the request: the turn may have begun before it.
+            let since = now.saturating_sub(k.asked_ms);
+            k.quiet_ms = k.quiet_ms.saturating_add(turn).min(since);
+        }
+    }
+
+    /// Whether an open over takes Nexus's audio and the server, though up, asks for none of it.
+    fn asks_nothing(&self, now: u64) -> bool {
+        self.keyed.is_some_and(|k| {
+            k.kind == TxStart::Audio
+                && k.stop_ms.is_none()
+                && k.sent_ms.is_some()
+                && (k.quiet_ms >= self.config.chrono_window_ms
+                    || (k.quiet_ms >= LINK_LATE_MS
+                        && now.saturating_sub(k.asked_ms) >= CHRONO_LIMIT_MS))
+        })
+    }
+
     /// Our key's chrono and echo windows while it is open, and its unkey deadline once stopped.
     fn key_windows(&mut self, out: &mut dyn Outbox, now: u64) {
         let Some(k) = self.keyed else {
@@ -1277,10 +1361,7 @@ impl Session {
         match (k.sent_ms, k.stop_ms) {
             (Some(sent), None) => {
                 let since = now.saturating_sub(sent);
-                if k.kind == TxStart::Audio
-                    && !k.chrono_seen
-                    && since >= self.config.chrono_window_ms
-                {
+                if !k.chrono_seen && self.asks_nothing(now) {
                     self.halt(out, Halt::NoChrono, now);
                 } else if !k.echoed && since >= self.config.key_echo_ms {
                     self.halt(out, Halt::NoEcho, now);
@@ -1512,6 +1593,8 @@ impl Outbox for WsOut<'_> {
 struct Socket {
     tcp: TcpStream,
     deadline: Instant,
+    /// Bytes have arrived since the driver last looked.
+    arrived: bool,
     #[cfg(test)]
     trap: Option<Trap>,
 }
@@ -1564,7 +1647,9 @@ impl Read for Socket {
             return Err(io::Error::new(ErrorKind::TimedOut, "the read's time is up"));
         }
         self.tcp.set_read_timeout(Some(left))?;
-        self.tcp.read(buf)
+        let read = self.tcp.read(buf)?;
+        self.arrived |= read > 0;
+        Ok(read)
     }
 }
 
@@ -1621,6 +1706,7 @@ impl Connection {
         let socket = Socket {
             tcp,
             deadline: Instant::now() + HANDSHAKE_TIMEOUT,
+            arrived: false,
             #[cfg(test)]
             trap: NEXT_TRAP.take(),
         };
@@ -1872,6 +1958,9 @@ fn drive(
             // on the next time round, after requests and time.
             ws.get_mut().deadline = Instant::now() + READ_POLL;
             let read = ws.read();
+            if std::mem::take(&mut ws.get_mut().arrived) {
+                session.arrived(now());
+            }
             let mut out = WsOut(ws);
             match read {
                 Ok(Message::Text(text)) => session.on_text(&mut out, text.as_str(), now()),

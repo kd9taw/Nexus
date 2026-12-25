@@ -339,10 +339,6 @@ struct Watch {
     claim: Mutex<Option<registry::Claim>>,
     /// The transmit route, when the daemon has Nexus's own audio paths.
     tx: OnceLock<Arc<audio::TciTx>>,
-    /// How long the server may leave an over of ours unpulled, part way through, while Nexus still
-    /// has its audio: the session's chrono window (`Config::chrono_window_ms`), the limit its first
-    /// pull is held to.
-    pull_gap: Duration,
     /// Nexus's spots on the panadapter, and the clicks on them kept for the radio loop ([`spots`]).
     spots: Arc<spots::Shared>,
 }
@@ -492,7 +488,6 @@ impl TciDaemon {
         let stop = Arc::new(AtomicBool::new(false));
         let watch = Arc::new(Watch {
             claim: Mutex::new(Some(claim)),
-            pull_gap: Duration::from_millis(config.chrono_window_ms),
             ..Watch::default()
         });
         let tcp_thread = {
@@ -1067,8 +1062,10 @@ fn end_a_tune_past_its_hold(conn: &Connection, server: SocketAddr, watch: &Watch
 /// End an over of ours whose audio the SDR program stopped pulling part way through while Nexus
 /// still had some of it to send: the radio would stay keyed with nothing of ours to send until the
 /// over's own end (never a silent over; the Flex client's route going ends an
-/// over the same way). Only once this key's first pull has come (until then the session's own chrono
-/// window rules), and only past the window that first pull is held to.
+/// over the same way). Only once this key's first pull has come (until then the session ends it by
+/// itself), and by the session's own judgement of a server that is up and asks for nothing
+/// (`Snapshot::asks_nothing`), the one its first pull is held to: a program busy for a moment, a late
+/// link and a held thread of Nexus's do not end an over.
 fn end_an_over_the_server_stopped_pulling(conn: &Connection, server: SocketAddr, watch: &Watch) {
     let Some(tx) = watch.tx.get() else {
         return;
@@ -1076,12 +1073,7 @@ fn end_an_over_the_server_stopped_pulling(conn: &Connection, server: SocketAddr,
     if !conn.audio_over_open() || tx.queued() == 0 {
         return;
     }
-    let pulled = conn.read(|s| s.timing.first_chrono_ms.is_some());
-    if !pulled
-        || tx
-            .last_pull()
-            .is_none_or(|at| at.elapsed() <= watch.pull_gap)
-    {
+    if !conn.read(|s| s.asks_nothing && s.timing.first_chrono_ms.is_some()) {
         return;
     }
     let _ = conn.end_ours();
