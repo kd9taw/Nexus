@@ -56,6 +56,7 @@ mod remote_radio;
 mod remote_selection;
 mod repeat_guard;
 mod selection_connection;
+mod vfo_confirm;
 use monitor_claims::{RadioClaim, RadioClaims};
 
 /// Why a split TX dial was not written into a keyed radio: it is outside the licence
@@ -6911,6 +6912,8 @@ struct RadioLoop {
     /// The loop selected VFO A or B (`Some(true)` = B) and has not read the dial since: the next
     /// read is that VFO's frequency, not a knob QSY ([`Engine::observe_rig_freq_after_vfo_select`]).
     vfo_select_unread: Option<bool>,
+    /// Whether the radio says that it transmits on VFO B, asked after a B press.
+    vfo_confirm: vfo_confirm::VfoConfirm,
     /// The receiver the radio says is selected. Reset with [`Self::vfo_read_native`].
     receiver: receiver_follow::ReceiverFollow,
     /// Last time we ran the FULL rig read-back (dial + RF power + S-meter + mode + funcs), ms.
@@ -7744,6 +7747,7 @@ impl RadioLoop {
             split_detect: None,
             rfpower_floor: None,
             vfo_read_native: None,
+            vfo_confirm: Default::default(),
             if_shift_caps: None,
             contour_caps: None,
             vfo_b: Default::default(),
@@ -14294,6 +14298,7 @@ impl RadioLoop {
         self.key_watch_until = None;
         self.forget_keys_sent();
         self.vfo_read_native = None; // the new rig answers `v` or not on its own account
+        self.vfo_confirm.new_radio();
         self.if_shift_caps = None; // …and has a shift or not on its own account
         self.contour_caps = None; // …and a contour
         self.vfo_b = Default::default();
@@ -16973,6 +16978,9 @@ impl RadioLoop {
             if engine_lock(engine).hold_observed_split_age(nexus_keyed) {
                 self.read_turns.owe_now(HeavyRead::Split);
             }
+            if !rig.has_control() {
+                engine_lock(engine).vfo_unreachable();
+            }
 
             // Live READ-BACK of the rig's actual dial, so a manual VFO knob turn (or another
             // app on the CAT broker) is mirrored in the UI. CAT-only — read_freq no-ops
@@ -17291,6 +17299,9 @@ impl RadioLoop {
                             } else if adopt {
                                 self.observe_dial_moved_at_the_radio(&mut eng, hz);
                                 self.split_tx_held(&eng, dial_before);
+                            }
+                            if adopt || hz == dial_before {
+                                self.vfo_dial_read(&mut eng);
                             }
                         }
                         // Read the radio's frequency-range table ONCE per CAT confirmation, so the
@@ -18566,7 +18577,11 @@ impl RadioLoop {
                             {
                                 // Every split command sent so far went out before this select.
                                 self.note_split_reselected_vfo_a(engine, rig);
-                                if rig.set_vfo(if vfo_b { "VFOB" } else { "VFOA" }).is_ok() {
+                                let answer = rig.set_vfo(if vfo_b { "VFOB" } else { "VFOA" });
+                                // The answer came this long after `now`, the tick's own clock.
+                                let at = now + poll_started.elapsed().as_secs_f64() * 1000.0;
+                                self.vfo_select_written(engine, vfo_b, &answer, at);
+                                if answer.is_ok() {
                                     self.vfo_select_unread = Some(vfo_b);
                                     if self.receiver.selected_by_nexus() {
                                         self.read_turns.owe(HeavyRead::Vfo);
@@ -18610,6 +18625,7 @@ impl RadioLoop {
                         if self.rig_poll_ticks % 4 == 3 {
                             self.read_turns.owe(HeavyRead::Vfo);
                         }
+                        self.owe_vfo_question(now);
                         if self.read_turns.take_owed(HeavyRead::Vfo, have_budget()) {
                             match self.vfo_read_native {
                                 None => {
@@ -18618,6 +18634,7 @@ impl RadioLoop {
                                     let caps = rig.read_caps();
                                     self.vfo_read_native =
                                         Some(caps.as_ref().is_some_and(|c| c.vfo_read_native));
+                                    self.vfo_confirm.caps_read(caps.as_ref());
                                     self.contour_caps = caps.as_ref().and_then(|c| c.contour);
                                     self.if_shift_caps = caps.and_then(|c| c.if_shift);
                                 }
@@ -18625,7 +18642,8 @@ impl RadioLoop {
                                     // `None` = a reply that names neither (`MEM`, a rejection,
                                     // a link hiccup). It leaves the indicator alone rather than
                                     // inventing a selection — absent is not "A".
-                                    match rig.read_vfo() {
+                                    let answer = rig.read_vfo();
+                                    match answer {
                                         Some(VfoAnswer::Vfo(vfo_b)) => {
                                             if let Some(mut eng) = self.engine_for_answer(engine) {
                                                 eng.observe_rig_vfo(vfo_b);
@@ -18636,6 +18654,7 @@ impl RadioLoop {
                                         }
                                         None => self.receiver.no_answer_to_the_poll(),
                                     }
+                                    self.vfo_answered(engine, rig, answer, now);
                                 }
                                 Some(false) => {}
                             }
@@ -18922,6 +18941,9 @@ impl RadioLoop {
                         } else if adopt {
                             self.observe_dial_moved_at_the_radio(&mut eng, hz);
                             self.split_tx_held(&eng, dial_before);
+                        }
+                        if adopt || hz == dial_before {
+                            self.vfo_dial_read(&mut eng);
                         }
                     }
                 }
@@ -29913,6 +29935,7 @@ mod tests {
     mod unkey_unconfirmed;
     mod update_waits;
     mod vfo_b;
+    mod vfo_b_confirmed;
     #[cfg(unix)]
     mod watched_lines;
     mod wfview;

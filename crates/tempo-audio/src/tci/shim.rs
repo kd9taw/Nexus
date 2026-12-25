@@ -222,6 +222,7 @@ pub(crate) fn filter_for(
 /// - **native VFO read**: the VFO this shim answers is the server's report, never a cache.
 pub fn authored_caps(rx_coverage: Vec<(u64, u64)>) -> RigCaps {
     RigCaps {
+        model: None,
         serial_rates: None,
         rx_coverage,
         split_detect: SplitDetect::Absent,

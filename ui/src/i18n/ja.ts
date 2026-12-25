@@ -5481,6 +5481,7 @@ export const JA: PartialCatalog = {
   "txLock.otherDial": "送信ロック中 — 無線機は {{receiver}} の {{mhz}} MHz で送信する可能性があり、その周波数は免許の範囲外です。",
   "txLock.mainUnread": "送信ロック中 — SUB が選択されています。無線機は MAIN で送信する可能性がありますが、MAIN の周波数を取得できていません。無線機の MAIN を押してください。",
   "txLock.onMemory": "送信ロック中 — 無線機がメモリーチャンネルになっており、どの周波数で送信するかを Nexus は判断できません。無線機の V/M を押して VFO に戻してください。",
+  "txLock.vfoB": "送信ロック中 — B が押されましたが、無線機が VFO B で送信することを確認できていません。確認に応答できない無線機もあります。VFO A で送信するには、Nexus の A を押してください。",
   "bandPicker.txLock.splitTitle": "送信ロック中 — スプリットの送信周波数 {{tx}} MHz が免許の範囲外です。{{rx}} MHz での受信は問題ありません。",
   "bandPicker.txLock.title": "この周波数/モードは免許の範囲外のため、送信はブロックされています。上でバンドを選ぶか、設定で免許の資格を変更してください。",
   "bandPicker.txLock.usbOnlyTitle": "60 mではUSBのPhoneのみ許可されているため、送信はブロックされています。USBかAUTOを選んでください。",

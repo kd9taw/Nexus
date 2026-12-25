@@ -337,6 +337,7 @@ mod udp_replay_tests;
 #[cfg(test)]
 mod unchecked_decode_tests;
 pub mod vfo_b;
+mod vfo_b_lock;
 /// A spot worked from afar arms nothing at the shack, and its hint says where it came from.
 #[cfg(test)]
 mod work_from_afar_tests;
@@ -6114,6 +6115,9 @@ pub struct Engine {
     /// which is the commanded value wearing a read's clothes. `None` = never asked or never
     /// answered, which must degrade to exactly the old write-only behaviour.
     observed_vfo: Option<(bool, u64)>,
+    /// The radios on which B was pressed in Nexus and which have not said that they transmit on it:
+    /// transmit is locked there ([`vfo_b_lock`]).
+    vfo_b_locks: std::collections::BTreeMap<u32, vfo_b_lock::VfoBLock>,
     /// The receiver the radio last said is selected, so whose frequency the dial is. `None` on a
     /// radio that names none ([`Self::observe_rig_receiver`]).
     rig_receiver: Option<crate::dualrx::ReceiverId>,
@@ -9498,6 +9502,7 @@ impl Engine {
             xit_hz: 0,
             active_vfo_b: false,
             observed_vfo: None,
+            vfo_b_locks: std::collections::BTreeMap::new(),
             rig_receiver: None,
             sub_selected: false,
             other_receiver: None,
@@ -11727,6 +11732,7 @@ impl Engine {
         if removed {
             // The next radio added may get this id, and was never in this one's split.
             self.left_in_split.remove(&id);
+            self.vfo_b_locks.remove(&id);
         }
         removed
     }
@@ -14299,12 +14305,14 @@ impl Engine {
         self.remote_actuation.revoke();
         self.active_vfo_b = vfo_b;
         self.vfo_dirty = true;
+        self.vfo_pressed();
     }
     /// Swap the active VFO (A↔B).
     pub fn request_swap_vfo(&mut self) {
         self.remote_actuation.revoke();
         self.active_vfo_b = !self.active_vfo_b;
         self.vfo_dirty = true;
+        self.vfo_pressed();
     }
     /// One-shot: the pending VFO selection to write (`true` = B), if any.
     pub fn take_vfo_apply(&mut self) -> Option<bool> {
@@ -36394,6 +36402,7 @@ contact yourself."
 
     /// Does `judge` pass every frequency the next over is emitted on, for a transmission judged
     /// as section `om`, whose connection refusal it applies ([`Self::connection_tx_refusal_as`])?
+    /// None while a B press waits for the radio's word ([`vfo_b_lock`]).
     /// The frame of [`Self::tx_allowed_as`], which asks it of the emission in use;
     /// [`Self::phone_mode_refused`] asks it of a USB pick, so the two never disagree about which
     /// frequencies count.
@@ -36402,7 +36411,9 @@ contact yourself."
         om: crate::settings::OperatingMode,
         judge: impl Fn(f64) -> bool,
     ) -> bool {
-        self.connection_tx_refusal_as(om).is_none() && self.licence_frequencies(judge)
+        self.connection_tx_refusal_as(om).is_none()
+            && !self.vfo_b_locks_tx()
+            && self.licence_frequencies(judge)
     }
 
     /// [`Self::tx_allowed_as_for`] with the CONNECTION refusal left out: the licence's verdict
@@ -38576,6 +38587,7 @@ contact yourself."
                 receiver: dial.rx.as_str().to_string(),
                 mhz: dial.mhz,
             });
+        s.radio.tx_vfo_b_unconfirmed = !s.radio.tx_allowed && self.vfo_b_locks_tx();
         s.radio.tx_locked_on_memory = !s.radio.tx_allowed && self.locked_on_memory();
         s.radio.data_mode_refusal = self.data_mode_refusal();
         // The FM-channel hold as `rig_mode_effective` reads it, so the Phone cockpit's AUTO says

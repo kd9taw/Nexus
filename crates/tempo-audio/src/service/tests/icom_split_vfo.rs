@@ -99,6 +99,13 @@ fn shown_vfo(engine: &Arc<Mutex<Engine>>) -> String {
 
 fn idle(_: &mut Engine) {}
 
+/// B pressed locks transmit until the radio says that it transmits on B, which an Icom cannot be
+/// asked (`vfo_b_confirmed.rs`). The tests below are about the frequency judged with that lock out
+/// of the way, so they give the word themselves.
+fn the_radio_s_word(e: &mut Engine) {
+    e.vfo_b_confirmed();
+}
+
 /// B pressed, then a split: the radio is on A (Hamlib's `07 00`), and so is the indicator.
 fn b_then_split(model: u32) -> (String, bool, Vec<String>) {
     let (addr, log, vfos) = icom_rigctld();
@@ -223,7 +230,8 @@ fn a_split_on_vfo_a_is_judged_at_vfo_b() {
 #[test]
 fn split_with_vfo_b_selected_on_a_hamlib_icom_is_judged_at_vfo_a() {
     for model in [3073u32, 3085, 3070, 3090] {
-        let (allowed, tx, lines) = general_split(model, vec![|e| e.request_vfo(true)]);
+        let (allowed, tx, lines) =
+            general_split(model, vec![|e| e.request_vfo(true), the_radio_s_word]);
         assert!(
             lines.iter().any(|l| l == "V VFOB"),
             "model {model}: {lines:?}"
@@ -257,9 +265,22 @@ fn split_back_on_vfo_a_is_judged_at_vfo_b_again() {
 /// CONTROL: the IC-9700 (satellite mode) is judged as before, at the split TX dial.
 #[test]
 fn split_with_vfo_b_selected_on_a_hamlib_ic9700_is_judged_as_before() {
-    let (allowed, tx, _) = general_split(3081, vec![|e| e.request_vfo(true)]);
+    let (allowed, tx, _) = general_split(3081, vec![|e| e.request_vfo(true), the_radio_s_word]);
     assert!((tx - 14.250).abs() < 1e-9, "judged at {tx}");
     assert!(allowed);
+}
+
+/// ⛔ …and without that word B stays locked, on every one of them, with the frequency inside the
+/// licence; A opens it.
+#[test]
+fn b_pressed_under_split_stays_locked_without_the_radio_s_word() {
+    for model in [3073u32, 3085, 3070, 3090, 3081] {
+        let (allowed, _, _) = general_split(model, vec![|e| e.request_vfo(true)]);
+        assert!(!allowed, "model {model}");
+        let back: Vec<fn(&mut Engine)> =
+            vec![|e| e.request_vfo(true), idle, |e| e.request_vfo(false)];
+        assert!(general_split(model, back).0, "model {model}: A opens it");
+    }
 }
 
 /// ⛔ A SPLIT REQUEST UNDER A HELD PTT, WHILE THE SPLIT IS REVERSED, IS JUDGED AT THE REQUEST. A
@@ -284,7 +305,7 @@ fn a_split_request_under_ptt_while_reversed_is_judged_at_the_request() {
             |e| e.request_split(Some(14.300)),
             idle,
             |e| e.request_vfo(true),
-            idle,
+            the_radio_s_word,
             idle,
             |e| {
                 assert!(
@@ -334,7 +355,7 @@ fn a_refused_split_request_under_ptt_keeps_the_reversed_split() {
             |e| e.request_split(Some(14.300)),
             idle,
             |e| e.request_vfo(true),
-            idle,
+            the_radio_s_word,
             idle,
             |e| {
                 e.set_tx_enabled(true);

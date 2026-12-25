@@ -397,6 +397,7 @@ impl AppState {
                 phone_mode_refused: false,
                 tx_other_dial: None,
                 tx_locked_on_memory: false,
+                tx_vfo_b_unconfirmed: false,
                 data_mode_refusal: None,
                 fm_channel: false,
                 tuning: false,
