@@ -10432,9 +10432,12 @@ impl RadioLoop {
     /// An unkey of a radio the loop only guesses it has keyed did not go through. With no answer it is
     /// owed until the radio gives one, as any other. ⛔ REFUSED, IT IS A TRY USED UP and no more: what
     /// is on the air may be the operator's microphone, and the idle self-heal asked such a radio at
-    /// every tick for as long as it was held. ⛔ Never of a key Nexus itself held, nor of one given up
-    /// on with no answer: those are owed until the radio takes the unkey.
+    /// every tick for as long as it was held. ⛔ An unkey already owed is no guess, whether to a key
+    /// Nexus held or to one given up on with no answer: refused or not, it goes on.
     fn unkey_not_taken(&mut self, rig: &mut Rig, why: &std::io::Error) {
+        if rig.keyed && !self.unkey_is_a_guess {
+            return;
+        }
         let refused = crate::rig::key_refusal_code(why).is_some();
         rig.keyed = !refused;
         self.unkey_is_a_guess = !refused;
