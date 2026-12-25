@@ -19317,7 +19317,8 @@ impl RadioLoop {
                 eng.note_stops();
                 // A word asked for the radio just changed to waits for it. Not on a tick whose CW stop
                 // waits for the unkey (below): it would cut the word.
-                let word = if ready && !(abort && rig.keyed) && !stop_held && !self.radio_left() {
+                let unkey_first = abort && rig.keyed;
+                let word = if ready && !unkey_first && !stop_held && !self.radio_left() {
                     eng.poll_cw_word()
                 } else {
                     None
