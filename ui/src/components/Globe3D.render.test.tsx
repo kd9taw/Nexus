@@ -45,6 +45,7 @@ vi.mock('react-globe.gl', async () => {
       return () => s
     })(),
     postProcessingComposer: () => ({ addPass() {}, passes: [] }),
+    camera: () => ({ near: 0.05, updateProjectionMatrix: () => {} }),
     controls: () => controls,
     // What globeWebgl.tsx hands back when the globe goes (globeWebgl.test.tsx tests that part).
     renderer: () => renderer,
@@ -144,7 +145,11 @@ vi.mock('react-globe.gl', async () => {
   return { default: Globe, __fake: fake, __htmlLayer: htmlLayer, __ringLayer: ringLayer }
 })
 
-import Globe3D from './Globe3D'
+import Globe3D, { SECTOR_CAP_DEG, globeNear } from './Globe3D'
+import { sectorRing } from '../mapGeo'
+import * as THREE from 'three'
+// The geometry three-globe itself builds a wedge's cap with; it needs no WebGL.
+import ConicPolygonGeometry from 'three-conic-polygon-geometry'
 import { getSatTrackStatus } from '../api'
 import * as ReactGlobe from 'react-globe.gl'
 
@@ -676,10 +681,9 @@ describe('Globe3D hands globe.gl the same layer accessors across a snapshot', ()
   // `triggerUpdate: false`, so pinning them would assert a reference the layer never reads back.
   const ACCESSORS = [
     'polygonGeoJsonGeometry',
-    'polygonCapColor',
+    'polygonCapMaterial',
     'polygonSideColor',
     'polygonStrokeColor',
-    'polygonAltitude',
   ] as const
 
   it('five identical polls change none of them', async () => {
@@ -703,6 +707,53 @@ describe('Globe3D hands globe.gl the same layer accessors across a snapshot', ()
         first[k],
       )
     }
+  })
+})
+
+// 7. NO OPENING WEDGE HIDES ANOTHER, AND NONE DIPS INTO THE GROUND. An operator saw a big wedge in dark hatched
+//    patches: the library's cap material writes depth, so of two wedges that overlap the one nearer the camera hid the
+//    other, and which one that is changed from triangle to triangle. The pixels are held by the globefills probe in a
+//    real browser; here, the material and the triangles that decide it.
+describe('the opening wedges on the globe', () => {
+  const opening = (mode: string, bearingDeg: number) => ({ band: '6m', mode, octant: 'S', bearingDeg, maxKm: 12000, probability: 0.7 })
+
+  it('every wedge is a fill that writes no depth, with no walls and no stroke, all at one height', async () => {
+    const prop = { ...snapshot([]), openings: [opening('Unknown', 170), opening('Sporadic-E', 190), opening('Sporadic-E', 215)] } as unknown as PropagationSnapshot
+    await act(async () => {
+      render(<Globe3D {...props(prop, [])} />)
+    })
+    const last = renders[renders.length - 1] as Record<string, any>
+    expect(last.polygonsData).toHaveLength(3)
+    for (const d of last.polygonsData) {
+      const m = last.polygonCapMaterial(d) as THREE.MeshBasicMaterial
+      expect(m.depthWrite, 'a fill that writes depth hides the wedge under it in patches').toBe(false)
+      expect([m.transparent, m.opacity]).toEqual([true, 0.16])
+      expect(last.polygonSideColor(d) || last.polygonStrokeColor(d)).toBe('')
+    }
+    expect(last.polygonAltitude).toBe(0.006)
+  })
+
+  it('no triangle of a wedge dips to the ground, whatever the station, direction and length', () => {
+    const dip = (deg: number) => {
+      let low = Infinity
+      for (const [lat, lon] of [[42.5, -89], [64, -150], [-41, 174], [78, 15]])
+        for (let b = 0; b < 360; b += 30)
+          for (const km of [500, 3000, 5000, 12000]) {
+            const g = new ConicPolygonGeometry([sectorRing({ lat, lon }, b, km)] as never, 0, 100, false, true, false, deg)
+            const p = g.attributes.position
+            const ix = g.index!.array
+            const at = (i: number) => new THREE.Vector3().fromBufferAttribute(p as THREE.BufferAttribute, ix[i])
+            for (let i = 0; i < ix.length; i += 3) low = Math.min(low, at(i).add(at(i + 1)).add(at(i + 2)).length() / 3)
+          }
+      return low * 1.006
+    }
+    expect(dip(SECTOR_CAP_DEG)).toBeGreaterThan(100)
+    expect(dip(5), "CONTROL: the library's own 5 degrees does dip into the ground").toBeLessThan(100)
+  })
+
+  it('the near plane keeps one depth step under the lowest layer, at every zoom', () => {
+    // The lowest lift off the ground is the coast lines' 0.15 units; the farthest zoom is 100 radii.
+    for (let alt = 0.1; alt < 9900; alt *= 1.3) expect(alt ** 2 / (globeNear(alt) * 2 ** 24), `${alt} units up`).toBeLessThan(0.075)
   })
 })
 

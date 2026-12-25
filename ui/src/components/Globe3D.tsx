@@ -107,21 +107,27 @@ const EARTH_KM = 6371 // for altKm → globe-radius altitude units
 const IDLE_RENDER_MS = 1500
 
 /**
- * Opening-sector stacking radii, in globe-radius units.
+ * How high every opening wedge lies, its fill and its outline alike, in globe radii.
  *
- * ⚠️ THESE MUST ALL DIFFER, and the outline MUST clear every fill. The fills and their outlines
- * were both at a flat 0.006 — identical radius — so each outline was coplanar with its own cap,
- * and every overlapping pair of wedges was coplanar with the other. Two surfaces at the same
- * depth have no correct draw order, so the GPU resolves it per-pixel and per-frame: the
- * flickering the operator reported once the geometry stopped tearing.
- *
- * `SECTOR_ALT_STEP` × 6371 km ≈ 2.5 km — invisible as height at any usable zoom, but far coarser
- * than the depth buffer at this range, which is what breaks the tie.
+ * ⚠️ A FILL NEVER WRITES DEPTH (`wedgeMaterial`). The library's own cap material does, so of two wedges
+ * that overlap, whichever stood nearer the camera hid the other. Each cap is flat triangles that dip
+ * under their nominal height by more than any gap between two wedges, so which one stood nearer changed
+ * across the wedge: dark hatched patches where the second fill was refused. Without the write every fill
+ * is blended, in one fixed order, and no two heights have to differ.
  */
-const SECTOR_FILL_ALT = 0.006
-const SECTOR_ALT_STEP = 0.0004
-/** Above the highest fill any plausible number of simultaneous openings can reach. */
-const SECTOR_OUTLINE_ALT = 0.014
+const SECTOR_ALT = 0.006
+/** The caps' triangles, in degrees. At the library's 5 a triangle can dip 0.8 % under its height, below
+ *  the ground at SECTOR_ALT; at 3 it stays above it. */
+export const SECTOR_CAP_DEG = 3
+
+/**
+ * The camera's near plane, `alt` world units above the ground (the globe's radius is 100). The library
+ * leaves it at 0.05 for every view, and one step of a 24-bit depth buffer is distance² / (near × 2²⁴): at
+ * the opening view that is 0.06 units and from far out more than the 0.15 to 1 that lift the lines and
+ * layers off the ground, which then fought it. At a hundredth of the height a step stays under 0.06 at
+ * the farthest zoom, and only what is that near the lens is cut.
+ */
+export const globeNear = (alt: number) => Math.max(0.05, alt * 0.01)
 
 /** Interpolate a satellite's subpoint from its per-minute ground track at unix `tSec`. */
 function satPosAt(track: [number, number, number][], tSec: number): { lat: number; lon: number } | null {
@@ -273,10 +279,11 @@ function syncLines(
   }
   if (!visible || polylines.length === 0) return
   const grp = new THREE.Group()
-  // Dash lengths in world units (the globe's radius is 100).
+  // Dash lengths in world units (the globe's radius is 100). No depth write: a see-through line that wrote it cut a
+  // gap into any fill drawn after it.
   const mat = dashed
-    ? new THREE.LineDashedMaterial({ color, transparent: true, opacity, dashSize: 1.6, gapSize: 1.1 })
-    : new THREE.LineBasicMaterial({ color, transparent: true, opacity })
+    ? new THREE.LineDashedMaterial({ color, transparent: true, opacity, dashSize: 1.6, gapSize: 1.1, depthWrite: false })
+    : new THREE.LineBasicMaterial({ color, transparent: true, opacity, depthWrite: false })
   for (const line of polylines) {
     const pts = line.map(([la, lo]) => {
       const c = g.getCoords(la, lo, alt)
@@ -536,9 +543,22 @@ const LAYER_ROWS: readonly GlobeLayerRow[] = [
 // the standard nested GeoJSON rings) — so cast to its shape.
 const polygonGeometry = (d: object) =>
   (d as { geometry: unknown }).geometry as { type: string; coordinates: number[] }
-const polygonCap = (d: object) => (d as { fill: string }).fill
-const polygonTransparent = () => 'rgba(0,0,0,0)'
-const polygonAlt = (d: object) => (d as { alt: number }).alt
+const wedgeMaterials = new Map<string, THREE.MeshBasicMaterial>()
+/** One see-through fill per opening mode, shared by its wedges. See SECTOR_ALT for `depthWrite`; the front side alone,
+ *  so the far side of the shell never shows past the globe's edge. */
+function wedgeMaterial(mode: string): THREE.MeshBasicMaterial {
+  let m = wedgeMaterials.get(mode)
+  if (!m) {
+    // The deep tint the fills have always had: the colour's linear parts read as if they were sRGB.
+    const c = new THREE.Color(openingModeColor(mode))
+    c.setRGB(c.r, c.g, c.b, THREE.SRGBColorSpace)
+    m = new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.16, depthWrite: false, side: THREE.FrontSide })
+    wedgeMaterials.set(mode, m)
+  }
+  return m
+}
+const polygonCap = (d: object) => wedgeMaterial((d as { mode: string }).mode)
+const polygonNone = () => ''
 
 /** The Connect globe. Reload, on a globe whose WebGL context was lost and never came back, mounts it
  *  afresh: the same path as picking 3D again (the layers come back from their store). */
@@ -743,29 +763,14 @@ function Globe3DView({
   const sectorPolys = useMemo(() => {
     type Poly = {
       geometry: { type: 'Polygon'; coordinates: number[][][] }
-      fill: string
-      alt: number
+      mode: string
     }
     if (!qth) return [] as Poly[]
     const polys: Poly[] = []
-    let i = 0
     for (const o of prop?.openings ?? []) {
       if (!(o.maxKm > 0)) continue
       const ring = sectorRing(qth, o.bearingDeg, o.maxKm) as unknown as number[][]
-      const c = new THREE.Color(openingModeColor(o.mode))
-      polys.push({
-        geometry: { type: 'Polygon', coordinates: [ring] },
-        fill: `rgba(${Math.round(c.r * 255)}, ${Math.round(c.g * 255)}, ${Math.round(c.b * 255)}, 0.16)`,
-        // ⚠️ EVERY SECTOR GETS ITS OWN RADIUS (operator report: heavy flickering across the
-        // non-green wedges, after the tearing fix). These were ALL at a flat 0.006, so any two
-        // openings whose wedges overlapped had exactly coplanar caps — the GPU has no
-        // consistent way to order two surfaces at the same depth, so it picks per-pixel,
-        // per-frame, and the overlap boils. Fanning them out by index gives the depth buffer an
-        // unambiguous order. The step is ~2.5 km on a 6371 km globe: far too small to see as
-        // height, far larger than the depth buffer's resolution at this range.
-        alt: SECTOR_FILL_ALT + i * SECTOR_ALT_STEP,
-      })
-      i++
+      polys.push({ geometry: { type: 'Polygon', coordinates: [ring] }, mode: o.mode })
     }
     return polys
   }, [qth, prop])
@@ -897,6 +902,22 @@ function Globe3DView({
     const onChange = () => {
       const alt = g.pointOfView().altitude
       setLineScale((s) => (s === '50m' && alt < GLOBE_TEN_BELOW ? '10m' : s === '10m' && alt > GLOBE_FIFTY_ABOVE ? '50m' : s))
+    }
+    controls.addEventListener('change', onChange)
+    onChange()
+    return () => controls.removeEventListener('change', onChange)
+  }, [ready])
+  // The near plane follows the camera's height (see `globeNear`).
+  useEffect(() => {
+    const g = globeRef.current
+    if (!g || !ready) return
+    const controls = g.controls() as unknown as THREE.EventDispatcher<Record<string, object>>
+    const cam = g.camera() as THREE.PerspectiveCamera
+    const onChange = () => {
+      const near = globeNear(g.pointOfView().altitude * 100)
+      if (near === cam.near) return
+      cam.near = near
+      cam.updateProjectionMatrix()
     }
     controls.addEventListener('change', onChange)
     onChange()
@@ -1539,7 +1560,7 @@ function Globe3DView({
       // The tracked bird belongs to the pass scene below, which draws its own
       // arc, footprint and marker. Drawing it here too would put two identical
       // lines at exactly the same radius — the coplanar-surface flicker this
-      // file has already been bitten by twice (see SECTOR_ALT_STEP).
+      // file has already been bitten by twice (see `globeNear`).
       if (passBirdKey && bird.name.trim().toUpperCase() === passBirdKey) continue
       const alt = bird.altKm / EARTH_KM
       // Orbit line: the ground track lifted to orbital altitude.
@@ -1913,9 +1934,7 @@ function Globe3DView({
         // states for labels applies to the pulse too).
         0.9,
         show.openings && lines.length > 0,
-        // Above EVERY fill (see SECTOR_OUTLINE_ALT): the outline used to sit at exactly the
-        // fills' 0.006, so each wedge's border was coplanar with its own cap.
-        SECTOR_OUTLINE_ALT,
+        SECTOR_ALT,
       )
     }
     // Sector LABELS — the 2-D map tags each wedge "6m Sporadic-E"; without them the
@@ -2420,10 +2439,11 @@ function Globe3DView({
           arcAltitudeAutoScale={0.4}
           polygonsData={show.openings ? sectorPolys : []}
           polygonGeoJsonGeometry={polygonGeometry}
-          polygonCapColor={polygonCap}
-          polygonSideColor={polygonTransparent}
-          polygonStrokeColor={polygonTransparent}
-          polygonAltitude={polygonAlt}
+          polygonCapMaterial={polygonCap}
+          polygonCapCurvatureResolution={SECTOR_CAP_DEG}
+          polygonSideColor={polygonNone}
+          polygonStrokeColor={polygonNone}
+          polygonAltitude={SECTOR_ALT}
           polygonsTransitionDuration={0}
           ringsData={rings}
           ringColor={() => '#4ea1ff'}
