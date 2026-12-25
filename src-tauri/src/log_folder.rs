@@ -71,6 +71,7 @@ use std::sync::{Arc, Mutex, OnceLock, Weak};
 use serde::{Deserialize, Serialize};
 use tauri::Manager;
 use tempo_app::logwrite::BroughtIn;
+use tempo_core::keep_aside::keep_aside;
 use tempo_core::logbook::history::LastChange;
 use tempo_core::logbook::logfile::LogFileWriter;
 use tempo_core::logbook::noted::{Left, Noted};
@@ -106,6 +107,10 @@ pub(crate) struct Memory {
     fresh: Vec<PathBuf>,
     /// The copies "Copy my log and data there" made, whose old folders are still looked at.
     carries: Vec<Carry>,
+    /// A file from before this one could not be read: a folder with no log that nothing here speaks
+    /// of may have had one.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    lost: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -159,32 +164,55 @@ struct Carry {
 }
 
 impl Memory {
+    /// What is remembered. A file that is there and cannot be read is not one that is not there: what
+    /// was in it is lost ([`Memory::lost`]).
     fn read(base: &Path) -> Memory {
-        std::fs::read_to_string(base.join(MEMORY_FILE))
-            .ok()
-            .and_then(|text| serde_json::from_str(&text).ok())
-            .unwrap_or_default()
+        Memory::load(base).unwrap_or(Memory {
+            lost: true,
+            ..Memory::default()
+        })
     }
 
-    /// Read it, change it and keep it, one window at a time. Written only when it changed. Whether
-    /// it is on the disk.
+    /// The file, or why it cannot be read: [`std::io::ErrorKind::InvalidData`] when it is damaged.
+    fn load(base: &Path) -> std::io::Result<Memory> {
+        use std::io::ErrorKind::{InvalidData, NotFound};
+        match std::fs::read_to_string(base.join(MEMORY_FILE)) {
+            Ok(text) => {
+                serde_json::from_str(&text).map_err(|e| std::io::Error::new(InvalidData, e))
+            }
+            Err(e) if e.kind() == NotFound => Ok(Memory::default()),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Read it, change it and keep it, one window at a time. Written only when it changed. A damaged
+    /// file is set aside first; one that does not open now is left as it is. Whether it is on the disk.
     fn change(base: &Path, f: impl FnOnce(&mut Memory)) -> bool {
         let _ = std::fs::create_dir_all(base);
         let lock = std::fs::File::create(base.join("log-folders.lock")).ok();
         if let Some(lock) = &lock {
             let _ = lock.lock();
         }
+        let file = base.join(MEMORY_FILE);
+        let read = Memory::load(base);
+        if let Err(e) = &read {
+            let damaged = e.kind() == std::io::ErrorKind::InvalidData;
+            if !damaged || keep_aside("logFolders", &file, now_unix(), &e.to_string()).kept_in_place
+            {
+                tempo_core::applog::warn("logbook", &format!("could not note the log: {e}"));
+                return false;
+            }
+        }
         let before = Memory::read(base);
         let mut now = before.clone();
+        now.lost |= read.is_err();
         f(&mut now);
         if now == before {
             return true;
         }
         let kept = serde_json::to_string_pretty(&now)
             .map_err(std::io::Error::from)
-            .and_then(|text| {
-                tempo_core::logbook::noted::write_synced(&base.join(MEMORY_FILE), text.as_bytes())
-            });
+            .and_then(|text| tempo_core::logbook::noted::write_synced(&file, text.as_bytes()));
         if let Err(e) = &kept {
             tempo_core::applog::warn("logbook", &format!("could not note the log: {e}"));
         }
@@ -665,6 +693,7 @@ fn judge(home: &Home, memory: &Memory, ran_before: bool) -> Option<Why> {
         return None;
     }
     let had_a_log = opened.is_some()
+        || memory.lost
         || match home {
             Home::Chosen(_) => true,
             Home::Variable(_) => ran_before,
