@@ -5181,9 +5181,14 @@ impl KeyUp {
     /// held, or not answered in time). Not whether the over goes out: see [`Self::sends`]. A key
     /// Stop TX overtook warns of nothing: it is the operator's own act.
     fn warns(&self) -> bool {
-        !matches!(self, KeyUp::Keyed)
-            && !matches!(self, KeyUp::Refused(why)
-                if why == crate::rig::STOPPED || why == LET_GO)
+        !matches!(self, KeyUp::Keyed) && !self.let_go()
+    }
+
+    /// Kept back because what it was for was let go of or stopped meanwhile. ⛔ The stop has dropped
+    /// that itself, with all that was queued: what stands in the engine by now was asked for after
+    /// it, and is not dropped in its place. It keys on a later tick, or waits as any press does.
+    fn let_go(&self) -> bool {
+        matches!(self, KeyUp::Refused(why) if why == crate::rig::STOPPED || why == LET_GO)
     }
 }
 
@@ -5439,6 +5444,13 @@ impl SubHandSelection {
 const PTT_STOPPED: (AudioErrorKind, &str) = (
     AudioErrorKind::Ptt,
     "Not keyed: transmit was stopped after PTT was pressed. Let go of PTT and press it again.",
+);
+
+/// The PTT line for a Tune that TX Off, which leaves a Tune alone, caught before its key went out.
+const TUNE_STOPPED: (AudioErrorKind, &str) = (
+    AudioErrorKind::Ptt,
+    "Tune not keyed: transmit was stopped before the radio answered. Press Tune again if you want \
+     it.",
 );
 
 /// The PTT line for a key Nexus's CI-V daemon refused because a Sub read could not put the radio
@@ -10896,8 +10908,10 @@ impl RadioLoop {
     /// ⛔ The last thing before a key that is no slot over's: where the radio has left a command of
     /// this very tick unanswered, it is asked for its dial, and that answer is waited for
     /// ([`Rig::still_silent`]). The press was read before that wait, so it is looked at again after
-    /// it: let go of or stopped meanwhile, it keys nothing. Nothing is asked, or looked at twice,
-    /// where the radio has answered, nor under a key already down.
+    /// it: let go of or stopped meanwhile, it keys nothing, and that comes first, whatever the radio
+    /// did. ⛔ A stop is asked for by itself ([`Rig::overtaken`]): the engine may hold a newer send by
+    /// now, which is not this one. Nothing is asked, or looked at twice, where the radio has
+    /// answered, nor under a key already down.
     fn ask_before_key(
         &self,
         engine: &Arc<Mutex<Engine>>,
@@ -10907,11 +10921,13 @@ impl RadioLoop {
         // The radio's own keyer is keyed over CAT whatever the PTT method is.
         let cat_cw = asked == KeyAsked::Cw && !engine_lock(engine).cw_soundcard();
         if rig.keyed || !(self.ptt_over_cat || cat_cw) || !rig.last_unanswered() {
-            Ok(())
-        } else if rig.still_silent() {
-            Err(KeptBack::Silent)
-        } else if !engine_lock(engine).still_asked(asked) {
+            return Ok(());
+        }
+        let silent = rig.still_silent();
+        if rig.overtaken() || !engine_lock(engine).still_asked(asked) {
             Err(KeptBack::LetGo)
+        } else if silent {
+            Err(KeptBack::Silent)
         } else {
             Ok(())
         }
@@ -19339,7 +19355,7 @@ impl RadioLoop {
                                     // …and the rest of the send with it, so it cannot resume
                                     // mid-message on a later word the radio does key. A stop drops
                                     // it itself: what is queued by now was sent after it.
-                                    if why != crate::rig::STOPPED {
+                                    if !key.let_go() {
                                         eng.cw_key_refused();
                                     }
                                 }
@@ -19455,14 +19471,14 @@ impl RadioLoop {
                             .map(|(why, _)| why);
                         // ⛔ Overtaken by Stop TX or TX Off, which drop the rest of the message
                         // themselves: nothing went out, so nothing is waited for, and nothing is said.
-                        if cw_err.as_ref().is_some_and(|e| rig.stop_overtook(e)) {
+                        if kept == Some(KeptBack::LetGo)
+                            || cw_err.as_ref().is_some_and(|e| rig.stop_overtook(e))
+                        {
                             tempo_core::applog::info("tx", "CW not keyed: Stop TX was pressed");
                             self.cw_busy_until = 0.0;
                         } else {
                             let mut eng = engine_lock(engine);
-                            if kept == Some(KeptBack::LetGo) {
-                                eng.cw_key_refused();
-                            } else if let Some(why) = unsendable.or(silent).or(flex_why) {
+                            if let Some(why) = unsendable.or(silent).or(flex_why) {
                                 tempo_core::applog::info(
                                     "tx",
                                     &format!("CW not keyed: {why} (dropped)"),
@@ -19866,8 +19882,10 @@ impl RadioLoop {
                                     // Nothing can key on this backend (or the rig refused the
                                     // key), so the latch is a lie — drop it rather than leave
                                     // the operator looking at a lit TX button that transmits
-                                    // nothing.
-                                    eng.drop_rtty_latch();
+                                    // nothing. Not one put on since a stop (`KeyUp::let_go`).
+                                    if !(key.let_go() && eng.rtty_latched()) {
+                                        eng.drop_rtty_latch();
+                                    }
                                     self.rtty_stream = None;
                                 }
                                 eng.set_rtty_keyer_error(if open_err {
@@ -19918,7 +19936,9 @@ impl RadioLoop {
                                     self.extend_hold(until);
                                 } else {
                                     let mut eng = engine_lock(engine);
-                                    eng.drop_rtty_latch();
+                                    if !(key.let_go() && eng.rtty_latched()) {
+                                        eng.drop_rtty_latch();
+                                    }
                                     self.rtty_stream = None;
                                 }
                                 if let KeyUp::Refused(why) = &key {
@@ -20273,7 +20293,10 @@ impl RadioLoop {
                                 st.keyed = true;
                             }
                         } else {
-                            engine_lock(engine).drop_psk_latch();
+                            let mut eng = engine_lock(engine);
+                            if !(key.let_go() && eng.psk_latched()) {
+                                eng.drop_psk_latch();
+                            }
                             self.psk_stream = None;
                         }
                         if let KeyUp::Refused(why) = &key {
@@ -20408,7 +20431,7 @@ impl RadioLoop {
                     let until = self.jtty_busy_until + crate::slot::TX_TAIL_MS;
                     self.extend_hold(until);
                     engine_lock(engine).set_jtty_sending(true);
-                } else {
+                } else if !key.let_go() {
                     engine_lock(engine).jtty_key_refused();
                 }
                 if let KeyUp::Refused(why) = &key {
@@ -23127,12 +23150,24 @@ impl RadioLoop {
                 self.tune_queued_ms = lead_ms as f32;
                 self.tx_until_ms = None; // a tune supersedes any pending slot TX tail
                 self.slot_tx_until_ms = 0.0; // …so there is no slot over left to protect
-                if refused.is_some() {
+                if let Some(why) = refused {
                     // ⛔ The rig did not key, so no carrier goes into it (`key_over`; the client's
                     // carrier was never started). The tune ends here, through the same call its
                     // auto-release makes, and the next tick's release below unkeys and puts the
                     // DATA mode and the power back, as it does for every tune. A Tune pressed
-                    // since is not this one, and is left on to key after that release.
+                    // since is not this one, and is left on to key after that release. ⛔ One still
+                    // on once the engine has acted on every stop was not let go of: TX Off caught
+                    // it, and the screen says so.
+                    let caught = [crate::rig::STOPPED, LET_GO, crate::tci::TUNE_LET_GO]
+                        .contains(&why.as_str())
+                        && {
+                            let eng = engine_lock(engine);
+                            eng.note_stops();
+                            !rig.overtaken() && eng.tuning() && eng.tune_presses() == tune_press
+                        };
+                    if caught {
+                        self.report_ptt_as(engine, Some(TUNE_STOPPED));
+                    }
                     engine_lock(engine).end_tune(tune_press);
                     return Ok(());
                 }

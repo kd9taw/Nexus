@@ -588,6 +588,314 @@ fn a_new_press_made_while_the_older_ones_key_asks_keys() {
     });
 }
 
+/// What a radio that has just left a command unanswered does with the key's own question about it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Asked {
+    Answers,
+    AnswersLater,
+    NeverAnswers,
+}
+
+/// What stops a send: the operator's TX Off and Stop TX, or its own screen's stop alone.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum StoppedBy {
+    TxOff,
+    StopTx,
+    ItsOwn,
+}
+
+/// What the screens say of a send, every line of them.
+fn on_screen(s: &Station) -> Vec<String> {
+    let mut said = s.told();
+    let e = s.b.engine.lock().unwrap();
+    let radio = e.snapshot().radio;
+    said.extend(radio.audio_error);
+    said.extend(e.jtty_state().tx.notice);
+    said.extend(e.cw_keyer_error());
+    said.extend(e.rtty_state().keyer_error);
+    said.extend(e.psk_state().keyer_error);
+    said
+}
+
+/// `road`'s own send, on its way over a radio that leaves `deaf_on` unanswered, is stopped while its
+/// key asks the radio about it, and `new` is asked for before the answer. What reached the air of the
+/// old one is `old_words`' to say.
+fn a_new_start_while_the_older_ones_key_asks(
+    road: Road,
+    ready: impl Fn(&mut Station) + Sync,
+    deaf_on: &'static str,
+    new: impl Fn(&Mutex<Engine>) + Sync,
+    old_words: &'static str,
+    stops: &[StoppedBy],
+) {
+    use Asked::*;
+    let _modem = super::remote_radio::selection::selection_test_lock();
+    let once = |stop: StoppedBy, radio: Asked| -> Result<bool, String> {
+        let mut s = Station::without_a_reader(road);
+        ready(&mut s);
+        s.b.state.last_rig_poll = f64::MAX; // the loop's own reads stand down
+        s.b.state.last_freq_poll = f64::MAX;
+        s.b.state.last_smeter_poll = f64::MAX;
+        s.b.state.last_ptt_poll = f64::MAX;
+        if deaf_on == "M " {
+            s.b.state.rig_asserted = false; // the mode goes out with the key
+        } else {
+            s.b.state.last_cat_wpm = 0; // the speed goes out with the word
+        }
+        s.b.rig.test_reply_deadline_ms = Some(5_000);
+        *s.b.daemon.deaf_on.lock().unwrap() = Some(deaf_on);
+        let deaf_ms = if radio == Answers { 900 } else { 60_000 };
+        s.b.daemon.deaf_ms.store(deaf_ms, SeqCst);
+        s.press();
+        let (engine, daemon) = (Arc::clone(&s.b.engine), Arc::clone(&s.b.daemon));
+        let new = &new;
+        let (stopped, again, in_time) = std::thread::scope(|t| {
+            let hand = t.spawn(move || {
+                let until = Instant::now() + Duration::from_secs(10);
+                let asks = |d: &crate::smeter_reader::tests::Daemon| {
+                    let served = d.served.lock().unwrap();
+                    let deaf = served.iter().rposition(|c| c.line.starts_with(deaf_on))?;
+                    let ask = served[deaf..].iter().find(|c| c.line == "f")?;
+                    Some(ask.began)
+                };
+                while daemon.deaf_until.lock().unwrap().is_none() {
+                    if Instant::now() > until {
+                        return Err("premise: the command never went out".to_string());
+                    }
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                daemon.took_ms.store(1_500, SeqCst); // the answer to the key's question
+                let asked = loop {
+                    if let Some(at) = asks(&daemon) {
+                        break at;
+                    }
+                    if Instant::now() > until {
+                        return Err("premise: the key never asked".to_string());
+                    }
+                    std::thread::sleep(Duration::from_millis(1));
+                };
+                let stopped = Instant::now();
+                {
+                    let mut e = engine.lock().unwrap();
+                    match (stop, road) {
+                        (StoppedBy::TxOff, _) => e.set_tx_enabled_by_operator(false),
+                        (StoppedBy::StopTx, _) => e.halt_tx(),
+                        (_, Road::RttyLatch) => e.rtty_stop(),
+                        (_, Road::PskLatch) => e.psk_stop(),
+                        (_, Road::Jtty) => e.jtty_stop(),
+                        _ => e.stop_cw(),
+                    }
+                    e.set_tx_enabled_by_operator(true);
+                }
+                new(&engine);
+                let again = Instant::now();
+                let window = if radio == Answers { 1_500 } else { 900 };
+                let in_time = asked.elapsed() < Duration::from_millis(window - 100);
+                daemon.took_ms.store(2, SeqCst);
+                if radio == AnswersLater {
+                    *daemon.deaf_until.lock().unwrap() = Some(again + Duration::from_secs(2));
+                }
+                Ok((stopped, again, in_time))
+            });
+            while !hand.is_finished() {
+                s.step();
+            }
+            hand.join().unwrap()
+        })?;
+        if !in_time {
+            return Ok(false);
+        }
+        let until = again + Duration::from_secs(if radio == NeverAnswers { 16 } else { 6 });
+        while Instant::now() < until && s.keyed_after(stopped).is_none() {
+            s.step();
+        }
+        let keyed = s.keyed_after(stopped).map(|at| at - stopped);
+        let said = on_screen(&s);
+        let sent: Vec<_> = {
+            let served = s.b.daemon.served.lock().unwrap();
+            let since = served.iter().filter(|c| c.began >= stopped);
+            since.map(|c| c.line.clone()).collect()
+        };
+        let old = !old_words.is_empty() && sent.iter().any(|l| l.contains(old_words));
+        let right = if radio == NeverAnswers {
+            keyed.is_none()
+                && said.contains(&PTT_UNCONFIRMED_DROPPED.1.to_string())
+                && !s.b.engine.lock().unwrap().key_waiting()
+        } else {
+            keyed.is_some() && said.is_empty()
+        };
+        if right && !old {
+            return Ok(true);
+        }
+        Err(format!("keyed {keyed:?}, said {said:?}, sent {sent:?}"))
+    };
+    let wrong: Vec<_> = std::thread::scope(|t| {
+        let runs: Vec<_> = [Answers, AnswersLater, NeverAnswers]
+            .into_iter()
+            .flat_map(|radio| stops.iter().map(move |stop| (*stop, radio)))
+            .map(|(stop, radio)| {
+                let once = &once;
+                let run = move || {
+                    // Again where a busy machine made the new start only after the answer.
+                    for _ in 0..8 {
+                        if once(stop, radio)? {
+                            return Ok(());
+                        }
+                    }
+                    Err("premise: never in time".to_string())
+                };
+                (stop, radio, t.spawn(run))
+            })
+            .collect();
+        runs.into_iter()
+            .filter_map(|(stop, radio, run)| run.join().unwrap().err().map(|e| (stop, radio, e)))
+            .collect()
+    });
+    assert!(wrong.is_empty(), "{road:?}: {wrong:#?}");
+}
+
+const EVERY_STOP: [StoppedBy; 3] = [StoppedBy::TxOff, StoppedBy::StopTx, StoppedBy::ItsOwn];
+
+fn soundcard_cw(s: &mut Station) {
+    let mut e = s.b.engine.lock().unwrap();
+    e.set_cw_keyer("soundcard", 600.0);
+    drop(e);
+    s.run(800);
+}
+
+fn contest_enter(engine: &Mutex<Engine>) {
+    let mut e = engine.lock().unwrap();
+    e.send_cw_armed("NEWONE").expect("it is taken");
+}
+
+/// ⛔ A stop drops the send whose key still asks the radio, and nothing asked for after it: that one
+/// keys once the radio answers, or is dropped after ten seconds and said. Continuous RTTY.
+#[test]
+fn a_new_rtty_latch_made_while_the_older_ones_key_asks_is_not_lost() {
+    let road = Road::RttyLatch;
+    let new = |e: &Mutex<Engine>| Station::press_on(road, &mut e.lock().unwrap());
+    a_new_start_while_the_older_ones_key_asks(road, |_| (), "M ", new, "", &EVERY_STOP);
+}
+
+/// ⛔ The same where a keyline carries the RTTY.
+#[test]
+fn a_new_rtty_latch_on_a_keyline_is_not_lost() {
+    let road = Road::RttyLatch;
+    let keyline = |s: &mut Station| {
+        let mut e = s.b.engine.lock().unwrap();
+        let mut set = e.settings().clone();
+        set.rtty_backend = "fsk".into();
+        set.rtty_fsk_port = "port".into();
+        set.rtty_fsk_line = "dtr".into();
+        e.apply_settings(set);
+        drop(e);
+        s.run(800);
+        let keyer = crate::rtty_fsk::FskKeyer::keying(|_| ());
+        s.b.state.rtty_keyer = Some(("port".into(), "dtr".into(), keyer));
+    };
+    let new = |e: &Mutex<Engine>| Station::press_on(road, &mut e.lock().unwrap());
+    a_new_start_while_the_older_ones_key_asks(road, keyline, "M ", new, "", &EVERY_STOP);
+}
+
+/// ⛔ The same for continuous PSK.
+#[test]
+fn a_new_psk_latch_made_while_the_older_ones_key_asks_is_not_lost() {
+    let road = Road::PskLatch;
+    let new = |e: &Mutex<Engine>| Station::press_on(road, &mut e.lock().unwrap());
+    a_new_start_while_the_older_ones_key_asks(road, |_| (), "M ", new, "", &EVERY_STOP);
+}
+
+/// ⛔ The same for the contest strip's Enter with the soundcard keyer, whose contact is in the log.
+#[test]
+fn a_new_contest_enter_made_while_the_older_words_key_asks_is_not_lost() {
+    a_new_start_while_the_older_ones_key_asks(
+        Road::Cw,
+        soundcard_cw,
+        "M ",
+        contest_enter,
+        "",
+        &EVERY_STOP,
+    );
+}
+
+/// ⛔ The same on the radio's own keyer.
+#[test]
+fn a_new_contest_enter_made_while_the_radios_keyer_is_asked_is_not_lost() {
+    a_new_start_while_the_older_ones_key_asks(
+        Road::Cw,
+        |_| (),
+        "L KEYSPD",
+        contest_enter,
+        "TEST",
+        &EVERY_STOP,
+    );
+}
+
+/// ⛔ …and an F-key there sends its own message, never the word the stop dropped.
+#[test]
+fn a_new_cw_message_never_brings_back_the_word_a_stop_dropped() {
+    let new = |e: &Mutex<Engine>| e.lock().unwrap().send_cw("NEWONE");
+    a_new_start_while_the_older_ones_key_asks(
+        Road::Cw,
+        |_| (),
+        "L KEYSPD",
+        new,
+        "TEST",
+        &[StoppedBy::TxOff, StoppedBy::StopTx],
+    );
+}
+
+/// ⛔ The same for JTTY, which laid it on the PTT method.
+#[test]
+fn a_new_jtty_message_made_while_the_older_ones_key_asks_is_not_lost() {
+    let new = |e: &Mutex<Engine>| {
+        jtty_tx::send_text(e, "NEW DE W9XYZ", "").expect("it is taken");
+    };
+    a_new_start_while_the_older_ones_key_asks(Road::Jtty, |_| (), "M ", new, "", &EVERY_STOP);
+}
+
+/// ⛔ A Tune that TX Off caught while its key still asked the radio does not go out like a light: the
+/// screen says to press Tune again. One the operator let go of says nothing.
+#[test]
+fn a_tune_tx_off_caught_on_its_way_is_said() {
+    for let_go in [false, true] {
+        let mut s = Station::without_a_reader(Road::Tune);
+        s.b.state.last_rig_poll = f64::MAX; // the loop's own reads stand down
+        s.b.state.last_freq_poll = f64::MAX;
+        s.b.state.last_smeter_poll = f64::MAX;
+        s.b.state.last_ptt_poll = f64::MAX;
+        s.b.state.rig_asserted = false; // the mode goes out with the key
+        *s.b.daemon.deaf_on.lock().unwrap() = Some("M ");
+        s.b.daemon.deaf_ms.store(900, SeqCst);
+        let pressed = Instant::now();
+        s.press();
+        let (engine, daemon) = (Arc::clone(&s.b.engine), Arc::clone(&s.b.daemon));
+        let hand = std::thread::spawn(move || {
+            while daemon.deaf_until.lock().unwrap().is_none() {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            daemon.took_ms.store(400, SeqCst); // the answer to the key's question
+            std::thread::sleep(Duration::from_millis(1_050));
+            if let_go {
+                Station::let_go(Road::Tune, &engine);
+            }
+            engine.lock().unwrap().set_tx_enabled_by_operator(false);
+            std::thread::sleep(Duration::from_millis(400));
+            daemon.took_ms.store(2, SeqCst);
+        });
+        while !hand.is_finished() {
+            s.step();
+        }
+        hand.join().unwrap();
+        s.run(1_500);
+        assert_eq!(s.keyed_after(pressed), None, "let go {let_go}");
+        assert!(!s.b.engine.lock().unwrap().tuning(), "let go {let_go}");
+        let line = s.b.engine.lock().unwrap().snapshot().radio.audio_error;
+        let want = (!let_go).then(|| TUNE_STOPPED.1.to_string());
+        assert_eq!(line, want, "let go {let_go}");
+    }
+}
+
 /// What the screen says of a press TX Off dropped while it waited for the radio: to let go and press
 /// again, for as long as it is held, the radio's answer included. A new press into the same silence
 /// is said to wait, and keys once the radio answers.
