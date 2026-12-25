@@ -9868,6 +9868,11 @@ impl RadioLoop {
                 ),
             );
             engine_lock(engine).halt_tx();
+            // Said once the sound card's own line is gone, where that had the place all along. The
+            // repeater's line speaks of now, and goes when the radio takes the shift.
+            if !repeater_first {
+                self.change_dropped = Some(PTT_UNCONFIRMED_DROPPED.1.to_string());
+            }
         }
     }
 

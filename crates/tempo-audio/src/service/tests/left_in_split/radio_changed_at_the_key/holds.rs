@@ -468,6 +468,39 @@ fn a_silent_radio_after_a_slow_change_is_the_same_wait() {
     });
 }
 
+/// ⛔ …also where the sound card opened for the new radio has the line all that time: what a silent
+/// radio had dropped is said once the sound comes.
+#[test]
+fn a_press_a_silent_radio_drops_under_the_sound_cards_line_is_said() {
+    on_every_waiting_road(|road| {
+        if slots(road) {
+            return Ok(()); // a slot over is not held by a silence of its radio
+        }
+        let mut b = Bench::new(road, true);
+        b.on_the_tests_clock();
+        let (new, to, pool) = (b.s.b.clone(), b.s.b_id, b.s.pool.clone());
+        let busy = pool.lock().unwrap();
+        b.s.engine.lock().unwrap().set_active_radio(to);
+        Bench::press(road, &b.s.engine);
+        b.run(100.0);
+        new.lock().unwrap().dead = true;
+        drop(busy);
+        let from = Instant::now();
+        while b.asked() && from.elapsed() < Duration::from_secs(20) {
+            b.tick(); // …and no sound
+        }
+        if b.asked() || b.says("didn't confirm PTT") || !Bench::keys(&new).is_empty() {
+            return Err(format!("premise: {:?}", b.line()));
+        }
+        b.audio_comes();
+        b.run(200.0);
+        if !b.says("didn't confirm PTT") {
+            return Err(format!("dropped, said {:?}", b.line()));
+        }
+        Ok(())
+    });
+}
+
 /// ⛔ Let go of, or stopped, while it waits for the dial read: it keys nothing when that comes.
 #[test]
 fn what_is_let_go_of_while_it_waits_for_the_dial_keys_nothing() {
