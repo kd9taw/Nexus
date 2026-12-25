@@ -18,7 +18,7 @@
 //   4. THE TABS FIT IN EVERY LANGUAGE. At 1366×768, in all nine languages, the list of pages never scrolls sideways, and at
 //      every size, on every page, no page is scrolled away: its row is in sight, or a fold's line in sight names it, also
 //      with Modes opened by hand; End and Home open the last page and the first in its sight. No page's name is
-//      cut: one too long for the column takes a second line. Its control: a name held to a few px must read as cut.
+//      cut: one too long for the column takes a second line. Its control: a name held to 1 px must read as cut.
 //   6. NO PAGE SCROLLS FURTHER THAN IT DID when the 23 pages first stood: each page's scroll length in screens at the
 //      three sizes is held to probe/settings-baseline.json, 0.05 of a screen allowed for rounding, and a page the
 //      record does not name is a red. It also RECORDS today's lengths (`SETTINGS_PROBE_OUT`, JSON).
@@ -262,14 +262,16 @@ try {
       const tabs = [...rail.querySelectorAll('[role=tab]')], drawn = tabs.filter((t) => t.offsetHeight > 0)
       // A name wider or taller than its own box is cut; a tab out of the list's box is clipped.
       const cutOff = (t) => { const n = t.querySelector('.settings-tab-name'); return n.scrollWidth > n.clientWidth + 1 || n.scrollHeight > n.clientHeight + 1 || t.scrollHeight > t.clientHeight + 1 }
-      const one = drawn[1].querySelector('.settings-tab-name'); one.style.cssText = 'flex:none;width:6px;white-space:nowrap'
+      // 1 px, not a few: in Chinese a page's name can be one character, and where no font has it the box drawn for it is
+      // narrow enough to stand whole in 6 px (CI's runner, 2026-12-25).
+      const one = drawn[1].querySelector('.settings-tab-name'); one.style.cssText = 'flex:none;width:1px;white-space:nowrap'
       const control = cutOff(drawn[1]); one.style.cssText = ''
       const clipped = drawn.filter((t) => { const q = t.getBoundingClientRect(); return cutOff(t) || q.right > r.right + 1 || q.left < r.left - 1 || !t.title.startsWith(t.querySelector('.settings-tab-name').textContent) }).map((t) => t.textContent.trim())
       return { n: tabs.length, sideways: rail.scrollWidth - rail.clientWidth, down: rail.scrollHeight - rail.clientHeight, clipped, control } })()`)
     record[`rail-${locale}`] = m
     if (m.n !== reg.SETTINGS_TABS.length) red(`${locale}: the rail draws ${m.n} tabs, the registry has ${reg.SETTINGS_TABS.length}`)
     if (m.sideways > 1 || m.clipped.length) red(`${locale}: the tab rail overflows (${m.sideways} px; clipped: ${m.clipped.join(', ') || 'none'})`)
-    if (!m.control) red(`${locale}: control: a page name held to 6 px did not read as cut, so none could be seen`)
+    if (!m.control) red(`${locale}: control: a page name held to 1 px did not read as cut, so none could be seen`)
     // The control: a list cut short must read as rows out of sight.
     const cut = await p.evaluate(`(async () => { const rail = document.querySelector('.settings-tabs'); rail.style.maxHeight = '150px'; await new Promise((r) => setTimeout(r, 300))
       const n = ${UNSEEN}.length; rail.style.maxHeight = ''; await new Promise((r) => setTimeout(r, 300)); return n })()`)
