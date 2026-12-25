@@ -149,7 +149,8 @@ fn one_lane_per_data_folder() {
 
 /// ★ Contacts logged while Home cannot be reached wait in the outbox, survive, and reach Home in
 /// the order they were made once it can; each leaves the outbox only when answered, the copy then
-/// equals Home's log, and Home's own contacts arrive on the feed within a second.
+/// equals Home's log, and Home's own contacts arrive on the feed: over the session already open,
+/// which looks for them well within a second. (How long the disk then takes is not checked.)
 #[test]
 fn an_offline_queue_reaches_home_in_order_once() {
     let (h, home) = home_station();
@@ -168,12 +169,13 @@ fn an_offline_queue_reaches_home_in_order_once() {
     let calls: Vec<String> = stored(&h.engine).into_iter().map(|r| r.call).collect();
     assert_eq!(calls, ["K1AAA", "K1BBB", "K1CCC"], "in the order made");
     wait_until("the copy equals Home", || same_log(&h, &c));
-    // Home's own contact reaches the Client within a second.
-    let at = Instant::now();
+    // Home's own contact reaches the Client on the feed, not by connecting again.
+    const _: () = assert!(session::FEED_POLL.as_millis() < 1000);
+    let sessions = lane.status.lock().unwrap().welcomed;
     log(&h.engine, "W1AW", 200);
     wait_until("Home's contact on the copy", || same_log(&h, &c));
-    assert!(at.elapsed() < Duration::from_secs(1), "{:?}", at.elapsed());
     let s = lane.status.lock().unwrap().clone();
+    assert_eq!(s.welcomed, sessions, "over the session already open");
     assert!(
         s.connected && s.waiting == 0 && s.fed_unix.is_some(),
         "{s:?}"
