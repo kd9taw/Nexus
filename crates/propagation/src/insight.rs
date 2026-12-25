@@ -488,10 +488,11 @@ pub fn generate_insights(
     // 7. Opening momentum — a FRESH opening is a "go now" moment the static openings card
     // doesn't convey. Newest strong opening only (avoid feed spam); two-way status folded in.
     // Any other young opening is said to be open, never to be building: that is a claim of change, and
-    // the band's usual rate is not known well enough to make one.
+    // the band's usual rate is not known well enough to make one. The tracker holds an opening for
+    // minutes after its last report is gone; with no station it has no bearing either, and no line.
     if let Some(o) = openings
         .iter()
-        .filter(|o| o.is_new || o.onset_secs < 600)
+        .filter(|o| o.stations > 0 && (o.is_new || o.onset_secs < 600))
         .max_by(|a, b| {
             a.confidence_score
                 .partial_cmp(&b.confidence_score)
@@ -505,14 +506,15 @@ pub fn generate_insights(
         })
     {
         let two_way = o.reciprocal_pairs > 0;
+        // What Nexus holds now, not what happened: a band change clears the operator's own decodes,
+        // so an opening that was two-way minutes ago can stand here with no pair.
         let counts = format!(
-            "{}, {} both ways with you{}",
+            "{}, {}",
             active(o.stations),
             match o.reciprocal_pairs {
-                0 => "none".to_string(),
-                n => said(n),
-            },
-            if two_way { "" } else { " yet" }
+                0 => "no two-way reports with you right now".to_string(),
+                n => format!("{} both ways with you", said(n)),
+            }
         );
         // The tracker's start is when Nexus first took the band as open, so the time since is the
         // least it can have been. Under a minute it may also be no start at all (an opening met
@@ -550,8 +552,8 @@ pub fn generate_insights(
         });
     }
 
-    // 8. Reciprocity — warn when an ESTABLISHED opening is one-way (nobody's confirmed to
-    // hear the operator): change something, don't keep calling into a dead path. A fresh
+    // 8. Reciprocity — warn when an ESTABLISHED opening has no two-way report now (it may have
+    // had some, see 7): change something, don't keep calling into a dead path. A fresh
     // opening is covered by 7 above; a two-way opening needs no warning.
     if let Some(o) = openings
         .iter()
@@ -562,7 +564,7 @@ pub fn generate_insights(
             kind: InsightKind::Reciprocity,
             level: InsightLevel::Caution,
             plain: format!(
-                "{} to your {} is not two-way for you yet — no station there is known to both hear you and be heard by you. Try more power or another band.",
+                "{} to your {} is open, but Nexus has no two-way reports with you right now. Try more power or another band.",
                 o.band, o.octant
             ),
             technical: active(o.stations),
@@ -925,7 +927,7 @@ mod tests {
             momentum(opening("20m", 1, 0, 0, true)),
             (
                 "20m just opened toward your NE — jump on it now".to_string(),
-                "1 station active, none both ways with you yet".to_string()
+                "1 station active, no two-way reports with you right now".to_string()
             )
         );
         assert_eq!(
@@ -1098,11 +1100,34 @@ mod tests {
         assert_eq!(r.level, InsightLevel::Caution);
         assert_eq!(
             r.plain,
-            "20m to your NE is not two-way for you yet — no station there is known to both hear you and be heard by you. Try more power or another band."
+            "20m to your NE is open, but Nexus has no two-way reports with you right now. Try more power or another band."
         );
         assert_eq!(r.technical, "6 stations active");
         // An established (not fresh) opening isn't a "go now" momentum line.
         assert!(!ins.iter().any(|i| i.kind == InsightKind::OpeningMomentum));
+    }
+
+    /// Both opening lines: a two-way opening gets no one-way warning at any age, and an opening the
+    /// tracker still holds after its reports are gone (no station, so no bearing) gets no line.
+    #[test]
+    fn a_two_way_opening_gets_no_warning_and_an_empty_one_no_line() {
+        let lines = |stations, pairs, secs, new| -> Vec<InsightKind> {
+            let o = opening("20m", stations, pairs, secs, new);
+            generate_insights(NOW, &wx(120.0, 2.0, 1e-7), None, &[], &[o], None, None)
+                .into_iter()
+                .map(|i| i.kind)
+                .filter(|k| matches!(k, InsightKind::OpeningMomentum | InsightKind::Reciprocity))
+                .collect()
+        };
+        for (secs, new) in [(0, true), (300, false), (600, false), (1800, false)] {
+            assert_eq!(lines(0, 0, secs, new), [], "empty, {secs} s");
+        }
+        for pairs in [1, 5] {
+            assert_eq!(lines(6, pairs, 599, false), [InsightKind::OpeningMomentum]);
+            assert_eq!(lines(6, pairs, 600, false), [], "{pairs} both ways");
+        }
+        // Control: the same opening without them is warned about.
+        assert_eq!(lines(6, 0, 600, false), [InsightKind::Reciprocity]);
     }
 
     #[test]
