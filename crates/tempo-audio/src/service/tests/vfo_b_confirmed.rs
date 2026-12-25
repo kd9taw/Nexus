@@ -51,6 +51,12 @@ struct Radio {
     log: Vec<(usize, String)>,
     /// How many of the next `v` or `s` get no answer from the radio.
     mute: Option<(&'static str, usize)>,
+    /// Hamlib's cache: for 500 ms after a `V`, `v` answers with that select, not from the radio.
+    cached_until: usize,
+    /// The receive range the radio declared, if any.
+    covers: Option<(u64, u64)>,
+    /// The select takes half a second, and the cache begins behind it.
+    slow: bool,
 }
 
 impl Radio {
@@ -67,6 +73,9 @@ impl Radio {
             tick: 0,
             log: Vec::new(),
             mute: None,
+            cached_until: 0,
+            covers: None,
+            slow: false,
         }
     }
 
@@ -86,7 +95,7 @@ impl Radio {
             *left -= 1;
             return "RPRT -5\n".into();
         }
-        let by_driver = if self.says == Says::Note {
+        let by_driver = if self.says == Says::Note || self.tick < self.cached_until {
             self.told_b
         } else {
             self.on_b
@@ -106,6 +115,11 @@ impl Radio {
                     return "RPRT -11\n".into();
                 }
                 self.told_b = b;
+                self.cached_until = self.tick + 25;
+                if self.slow {
+                    std::thread::sleep(Duration::from_millis(500));
+                    self.cached_until += 25;
+                }
                 if self.press != Press::Swallowed {
                     self.on_b = b;
                 }
@@ -215,6 +229,9 @@ fn run(radio: Radio, follow: bool, mut act: Act) -> Ran {
         s.cat_ok = Some(true);
         let (mut e, mut r) = (e2.lock().unwrap(), r2.lock().unwrap());
         r.tick = tick;
+        if let Some(range) = r.covers {
+            s.rx_ranges = Some(vec![range]);
+        }
         act(tick, &mut e, &mut r);
         let mut seen = s2.lock().unwrap();
         let allowed = e.tx_allowed();
@@ -295,12 +312,16 @@ fn a_radio_that_says_it_is_on_b_keys_there_within_two_seconds() {
 /// An answer lost on the way is asked for again at the next poll, not three seconds later.
 #[test]
 fn a_lost_answer_is_asked_for_again_at_once() {
-    for question in ["v", "s"] {
+    // At four points of the slow cadence, so that it cannot come to help each time.
+    for (question, press) in ["v", "s"]
+        .into_iter()
+        .flat_map(|q| (0..4).map(move |n| (q, PRESS + n * 38)))
+    {
         let ran = run(
             Radio::ftdx10(),
             false,
             Box::new(move |tick, e, r| {
-                if tick == PRESS {
+                if tick == press {
                     e.request_vfo(true);
                     r.mute = Some((question, 1));
                 }
@@ -308,8 +329,35 @@ fn a_lost_answer_is_asked_for_again_at_once() {
         );
         assert_eq!(ran.radio.mute, Some((question, 0)), "scene: one was lost");
         let open = ran.allowed.iter().position(|a| *a).expect("B is confirmed");
-        assert!((open - PRESS) * 20 <= 2_800, "{question}: {}", open - PRESS);
+        assert!((open - press) * 20 <= 2_800, "{question}: {}", open - press);
     }
+}
+
+/// ⛔ Said to be on B, with a dial Nexus does not take over (outside the range the radio declared):
+/// what is shown and judged is still A's, so the word opens nothing.
+#[test]
+fn b_is_not_confirmed_while_its_dial_is_not_the_one_judged() {
+    let mut radio = Radio::ftdx10();
+    (radio.a, radio.b) = (146_520_000, 7_200_000);
+    radio.covers = Some((144_000_000, 148_000_000));
+    let ran = run(radio, false, at(PRESS, press_b));
+    assert!(ran.radio.on_b && ran.allowed[PRESS - 1], "scene");
+    assert!(
+        (ran.snapshot().radio.dial_mhz - 146.52).abs() < 1e-9,
+        "scene"
+    );
+    assert_eq!(ran.unlawful, Vec::<usize>::new());
+}
+
+/// ⛔ Not from Hamlib's cache: it says B for half a second after ANY select, and behind a slow select
+/// that reaches past the next poll.
+#[test]
+fn the_note_hamlib_keeps_for_half_a_second_is_no_answer() {
+    let mut radio = Radio::new(1042, Says::Radio, Press::Swallowed);
+    radio.slow = true;
+    let ran = run(radio, false, at(PRESS, press_b));
+    assert_eq!(ran.unlawful, Vec::<usize>::new());
+    assert!(ran.snapshot().radio.tx_vfo_b_unconfirmed);
 }
 
 /// Both dials legal: the press locks all the same, for which one transmits is not known.
@@ -392,6 +440,9 @@ fn a_opens_it_again_once_the_radio_is_back_on_a() {
                 .position(|a| *a)
                 .expect("A opens it");
         assert!((open - 600) * 20 <= 2_000, "{} ms", (open - 600) * 20);
+        if press != Press::Refused {
+            assert!(open >= ran.sent("V VFOA")[0], "open before A was sent");
+        }
         assert!((ran.snapshot().radio.dial_mhz - 146.52).abs() < 1e-9);
     }
     // A 7.200: not for one tick on B's dial, though the last dial read was B's.
