@@ -21677,8 +21677,8 @@ fn reset_settings(
 /// radio's port back, and the numbers of the radios that go kept taken.
 ///
 /// ⛔ TX: a radio's own window stays that radio's: on a radio 0 it would name and set up the
-/// station's radio 0. In Nexus as one radio, a radio 0 that a radio window knows would open there
-/// as the old one, on its port, so the new radio gets a new number.
+/// station's radio 0. In Nexus as one radio, a new radio 0 would open in a radio window as the old
+/// one, on its port, and a backup from before the reset would mix the two: it gets a new number.
 fn reset_station(engine: &SharedEngine) -> Result<Settings, String> {
     let mut fresh = factory_settings();
     let (gone, least): (Vec<u32>, u32) = {
@@ -21688,9 +21688,7 @@ fn reset_station(engine: &SharedEngine) -> Result<Settings, String> {
     };
     let id = match bound_radio_id() {
         Some(own) => own,
-        None if of_the_radio_windows() && ids_radio_windows_list().contains(&0) => {
-            claim_radio_id(least)?
-        }
+        None if of_the_radio_windows() => claim_radio_id(least)?,
         None => 0,
     };
     keep_radio_numbers_taken(gone.into_iter().filter(|&r| r != id))?;

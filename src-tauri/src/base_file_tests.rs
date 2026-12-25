@@ -1149,8 +1149,7 @@ fn a_profile_named_by_hand_numbers_its_own_radios() {
 
 /// ⛔ TX: THE RADIO A FACTORY RESET MAKES IS NO RADIO THE WINDOWS KNOW. In Nexus as one radio it
 /// would be number 0 again, and in separate windows it would open as the old radio 0, on its port.
-/// The old radios' numbers are not used again either. A station that never had a radio window keeps
-/// number 0.
+/// The old radios' numbers are not used again either.
 #[test]
 fn a_reset_radio_does_not_open_as_an_old_one() {
     let reset = |engine: &SharedEngine| {
@@ -1162,10 +1161,6 @@ fn a_reset_radio_does_not_open_as_an_old_one() {
         assert_eq!(keyed(&now)[0].1, "", "a new radio has no port");
         now.active_radio
     };
-    let mut one = wired_station();
-    one.radios.truncate(1);
-    assert_eq!(reset(&operating(one, 0)), 0, "no radio window: number 0");
-
     let engine = operating(wired_station(), 0);
     first_opened(0);
     let new = reset(&engine);
