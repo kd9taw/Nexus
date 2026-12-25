@@ -527,8 +527,9 @@ export function useSaving({ form, formRef, baseline, edited, save, stood, shows,
     /** Pressed, not answered yet, and changed on the page since: put back to what the station has now, it is no change
      *  yet, and is one as soon as that press is saved. */
     changedSincePress: (): string[] => {
-      const [sent, now] = [sentNow(), record(formRef.current!)]
-      return Object.keys(sent).filter((k) => !same(now[k], sent[k]))
+      // Each press by itself: the later of two can be refused, and then what the earlier one left stands.
+      const now = record(formRef.current!)
+      return [...new Set([...underWay.current].flatMap((p) => Object.keys(p.values).filter((k) => !same(now[k], p.values[k]))))]
     },
     sentNow,
     /** Everything typed on the page that the station does not have: what waits, what was refused, a box still open, and

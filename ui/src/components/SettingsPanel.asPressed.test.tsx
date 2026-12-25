@@ -445,6 +445,20 @@ describe('the radio, asked', () => {
     expect(port().value).toBe('COM9')
     expect(waitsInBar('radio')).toContain(t('settings.saving.notApplied'))
   })
+  it('an Apply pressed after the search is the later press, also while the search waits for a save to end', async () => {
+    const go = await inRadio()
+    set(port(), 'COM9')
+    await wait()
+    api.get('probeCatPorts').mockImplementation(async () => FOUND)
+    fireEvent.click(button('settings.rigControl.serialPort.autoTest.action'))
+    await wait()
+    fireEvent.click(applyOf('radio')!)
+    await go()
+    await turns()
+    expect(api.get('probeCatPorts'), 'CONTROL: it searched').toHaveBeenCalled()
+    expect(station.serialPort, 'saved').toBe('COM9')
+  })
+
   it('an earlier Apply and a later one: each its own, in the order they were pressed', async () => {
     const go = await inRadio()
     set(port(), 'COM8')
@@ -477,6 +491,32 @@ describe('the radio, asked', () => {
     expect(saves().map((s) => s.catRtsKeysPtt)).toEqual(expect.arrayContaining([true]))
     expect(station.catRtsKeysPtt, 'saved').toBe(false)
     expect(waitsInBar('radio')).toBe('')
+  })
+
+  it('and with that second Apply refused: a third one still sends the off', async () => {
+    const go = await inRadio({ catRtsKeysPtt: false })
+    set(port(), 'COM8')
+    fireEvent.click(rts())
+    await wait()
+    fireEvent.click(applyOf('radio')!)
+    await wait()
+    fireEvent.click(rts())
+    await wait()
+    const store = real('setSettings')
+    let refused = 0
+    api.get('setSettings').mockImplementation(async (next: { serialPort: string; catRtsKeysPtt: boolean }) => {
+      if (next.serialPort === 'COM8' && !next.catRtsKeysPtt && refused++ === 0) throw 'refused by the station'
+      return store(next)
+    })
+    fireEvent.click(applyOf('radio')!)
+    await wait()
+    set(boxOf('settings.rigControl.serialPort.label'), 'COM11')
+    await wait()
+    fireEvent.click(applyOf('radio')!)
+    await go()
+    await turns()
+    expect([refused, saves()[1].catRtsKeysPtt], 'CONTROL: the first was on, the second refused').toEqual([1, true])
+    expect([station.serialPort, station.catRtsKeysPtt], 'saved').toEqual(['COM11', false])
   })
 
   it('the same with the search for the port as the second press', async () => {

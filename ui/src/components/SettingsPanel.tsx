@@ -3182,7 +3182,7 @@ export function SettingsPanel({
         const answer = await saving.send(press, async ({ values, ...rest }) => {
           const [now, saved] = [page(formRef.current), page(savedRef.current)]
           const appliedSince = (k: string) =>
-            !same(saved[k], atStart[k]) || (!same(atStart[k], wasSaved[k]) && !same(atStart[k], before[k]) && !same(atStart[k], asPressed[k]))
+            !same(saved[k], atStart[k]) || (!same(atStart[k], wasSaved[k]) && !same(atStart[k], before[k]))
           // ⛔ The operator applied a connection of their own since: that is the later press, and it stays.
           if (moved() || ['rigConn', 'serialPort', 'baud', 'rigModel'].some(appliedSince)) return null
           const use = Object.fromEntries(Object.entries(found).filter(([k]) => !appliedSince(k)))
