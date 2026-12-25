@@ -1057,7 +1057,8 @@ fn a_gone_radios_number_is_not_used_again() {
         return;
     }
     let mut again = Vec::new();
-    let roads: [(&str, &dyn Fn(&SharedEngine, u32)); 4] = [
+    type Road<'a> = (&'a str, &'a dyn Fn(&SharedEngine, u32));
+    let roads: [Road; 4] = [
         ("removed here", &|engine, id| {
             remove_radio_and_its_password(engine, id, &NoVault).unwrap();
         }),
@@ -1123,6 +1124,8 @@ fn nexus_as_one_radio_does_not_use_a_gone_radios_number_again() {
         } else {
             remove_radio_and_its_password(&engine, gone, &NoVault).unwrap();
         }
+        // In the main file as well, which this window's next number looks at.
+        landed();
         let new = add(&engine);
         landed();
         let own = config_dir_for(Some(&radio_profile_key(new))).join("settings.json");
@@ -1149,7 +1152,8 @@ fn a_profile_named_by_hand_numbers_its_own_radios() {
 
 /// ⛔ TX: THE RADIO A FACTORY RESET MAKES IS NO RADIO THE WINDOWS KNOW. In Nexus as one radio it
 /// would be number 0 again, and in separate windows it would open as the old radio 0, on its port.
-/// The old radios' numbers are not used again either.
+/// The old radios' numbers are not used again either, though a backup restored later has none
+/// higher.
 #[test]
 fn a_reset_radio_does_not_open_as_an_old_one() {
     let reset = |engine: &SharedEngine| {
@@ -1162,10 +1166,17 @@ fn a_reset_radio_does_not_open_as_an_old_one() {
         now.active_radio
     };
     let engine = operating(wired_station(), 0);
-    first_opened(0);
     let new = reset(&engine);
     let next = add(&engine);
-    assert!(new > 2 && next > new, "{new}, then {next}");
+    let mut before_the_third = wired_station();
+    before_the_third.radios.truncate(2);
+    restore(&engine, &before_the_third);
+    landed();
+    let last = add(&engine);
+    assert!(
+        new > 2 && next > new && last > next,
+        "{new}, then {next}, then {last}"
+    );
 }
 
 /// A reset in a radio's own window leaves the window on that radio. On a new radio 0, a name given
