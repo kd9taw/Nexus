@@ -7543,6 +7543,42 @@ pub(crate) mod tests {
         );
     }
 
+    /// ★ A session that starts on a `log.adi` whose last record was cut off: the contact logged next
+    /// is whole, and the half, which names a contact this log does not have, comes into the log and is
+    /// in the file still once that is written again.
+    #[test]
+    fn a_contact_after_a_cut_off_record_is_kept_and_the_half_is_taken_in() {
+        let d = Dir::new("cut-off");
+        let half = tempo_core::logbook::adif_record_own_file(&qso("W7HALF", 1_788_400_000));
+        let half = &half[..half.len() - 9];
+        std::fs::write(d.log(), legacy_log(3) + half).unwrap();
+        let mut sc = crate::station::StationCore::new();
+        sc.set_log_path(d.log());
+        let lane = lane_of(&sc);
+        assert_eq!(calls_held(&sc).len(), 3, "premise: no start reads the half");
+        let new = tempo_core::logbook::adif_record_own_file(&qso("W1NEW", 1_788_400_600));
+        assert_eq!(sc.import_adif(&new).0, 1);
+        let st = lane.flush(DURABLE_WAIT);
+        assert!(!st.pending(), "{st:?}");
+        let file = calls_in_file(&d);
+        assert_eq!(file[3..], ["W7HALF", "W1NEW"], "{file:?}");
+        assert!(sc.take_in_shared_log(), "the freshness poll reads the file");
+        let first = sc.stored_log()[0].id.unwrap();
+        assert!(
+            sc.mark_qsl_card(first, true),
+            "a change that writes it again"
+        );
+        let st = lane.flush(DURABLE_WAIT);
+        assert!(!st.pending(), "{st:?}");
+        for calls in [calls_held(&sc), calls_in_file(&d)] {
+            for call in ["W7HALF", "W1NEW"] {
+                let times = calls.iter().filter(|c| *c == call).count();
+                assert_eq!(times, 1, "{call}: {calls:?}");
+            }
+            assert_eq!(calls.len(), 5, "{calls:?}");
+        }
+    }
+
     /// ★ THE LANE NEVER REWRITES A FILE ANOTHER MACHINE HAS CHANGED — the data-loss fix D1-A adds
     /// to 1.13's rules. 1.13 read the shared file, changed the log and rewrote the file in one
     /// hold of the engine lock; the lane rewrites it a moment after the change. A contact another
