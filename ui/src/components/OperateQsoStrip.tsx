@@ -1135,6 +1135,7 @@ export function OperateQsoStrip({
 
   const periodFaces = [t('operate.strip.period.auto.first'), t('operate.strip.period.auto.second'), t('operate.strip.period.first'), t('operate.strip.period.second')]
   const periodShown = radio?.txCycleAuto ? (radio.txEven ? 0 : 1) : radio?.txEven ? 2 : 3
+  const slotDigits = '8'.repeat(Math.max(2, String(Math.ceil(radio?.trPeriodSecs ?? 0)).length))
   const capClass = onAir ? 'tx' : radio?.txRefusal ? 'off' : radio?.txEnabled ? 'rx' : 'off'
 
   const cells: Record<CellId, () => ReactNode> = {
@@ -1360,8 +1361,9 @@ export function OperateQsoStrip({
         )}
         {nextSlotSec != null && (
           <span className="cq-next" title={t('operate.strip.nextSlot.title')}>
-            {/* Two digits reserved: the countdown never moves what follows it. */}
-            <Faces faces={[t('operate.strip.nextSlot.label', { secs: nextSlotSec }), t('operate.strip.nextSlot.label', { secs: 88 })]} shown={0} />
+            {/* The digits of the whole period reserved, two at least (FST4's longest counts down from 1800): the
+                countdown never moves what follows it, and never changes the strip's form. */}
+            <Faces faces={[t('operate.strip.nextSlot.label', { secs: nextSlotSec }), t('operate.strip.nextSlot.label', { secs: slotDigits })]} shown={0} />
           </span>
         )}
       </div>

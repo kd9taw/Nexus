@@ -15,7 +15,7 @@
 import { describe, it, expect, afterEach, vi } from 'vitest'
 import { render, cleanup } from '@testing-library/react'
 
-import { OperateQsoStrip, fitForm, stripForm, stripLines, type StripForm, type StripWidths } from './OperateQsoStrip'
+import { GUIDED_DROPS, OperateQsoStrip, fitForm, stripForm, stripLines, type StripForm, type StripWidths } from './OperateQsoStrip'
 import { FrameInfoProvider } from '../features/boards/BoardFrame'
 import type { BoardTier } from '../features/boards/boardGrid'
 import type { QsoStatus, RadioStatus, TxAlarm } from '../types'
@@ -208,6 +208,14 @@ describe('the strip’s form is decided live from its cells’ fixed widths (`fi
     // CONTROL: with nothing to give, the same rooms take a line more.
     expect(fitForm({ ...EN, room: ONE - 130 }, false)).toBe('two')
   })
+  it('the Guided strip at 1366 px, English: one line whatever room the period keeps under 1000 s; the period cell alone can change it', () => {
+    // As Chrome draws it there: the period cell at 254.9 with two digits kept, 261.1 with three, 269.1 with four.
+    const guided = (period: number) => fitForm({ ...EN, room: 1328, arm: 267.9, role: 74, free: 0, meters: 516.7, note: 168, period }, true, true, GUIDED_DROPS)
+    expect(guided(254.9)).toBe('one')
+    expect(guided(261.1)).toBe('one')
+    // So the room must be the period's, not the countdown's: a count passing 1000 s would add a line and take it away.
+    expect(guided(269.1)).toBe('two')
+  })
   it('the meters end a one-line form and take a line of their own below it', () => {
     expect(fitForm({ ...EN, room: WIDE }, true), 'the one-line form with the meters is longer').not.toBe('wide')
     expect(fitForm({ ...EN, room: WIDE + EN.gap + EN.meters }, true)).toBe('wide')
@@ -274,6 +282,29 @@ describe('every control before Stop TX is its widest face’s width in every sta
     const { getByRole } = render(<Strip s={{ radio: { txEnabled: true, atu: true } }} tier="lg" width={1900} />)
     expect(getByRole('button', { name: 'TX On' })).toBeTruthy()
     expect(getByRole('button', { name: 'ATU ON' })).toBeTruthy()
+  })
+})
+
+describe('the countdown keeps one room through a whole period', () => {
+  /** The digits the kept face reserves, beside the digits the countdown shows. */
+  const digits = (trPeriodSecs: number | undefined, nextSlotSec: number) => {
+    const { container } = render(<Strip s={{ radio: { trPeriodSecs }, nextSlotSec }} tier="md" width={1366} />)
+    const [shown, kept] = [...container.querySelectorAll('.cq-next .ftstrip-face')].map((f) => f.textContent!.replace(/\D/g, '').length)
+    cleanup()
+    return { shown, kept }
+  }
+  it('as many digits as the period’s own seconds, from its first second to its last', () => {
+    for (const period of [100, 120, 300, 900, 1800]) {
+      const kept = String(period).length
+      for (const left of [period, 1000, 999, 100, 99, 9, 0].filter((n) => n <= period)) {
+        const d = digits(period, left)
+        expect(d.kept, `${period} s, ${left} left`).toBe(kept)
+        expect(d.shown, `${period} s, ${left} left`).toBeLessThanOrEqual(d.kept)
+      }
+    }
+  })
+  it('two for every period under 100 s, as FT8 and FT4 always had, and where the period is not told', () => {
+    for (const period of [7.5, 15, 60, undefined]) expect(digits(period, 5).kept, String(period)).toBe(2)
   })
 })
 
