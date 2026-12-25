@@ -10729,7 +10729,8 @@ impl RadioLoop {
     /// the same from here, so it is only where a late key is likely, for [`KEY_WATCH`]:
     /// - after a key the radio did not take promptly (`watching`: no answer, "timed out", or a slow
     ///   one), a copy of which may still be under way;
-    /// - after a Stop TX that ended a key of Nexus's ([`Self::stopped_until`]).
+    /// - after a Stop TX that ended a key of Nexus's ([`Self::stopped_until`]), until the next key or CW
+    ///   word goes out.
     ///
     /// Not after an over that went as it should: the microphone is often taken up right behind it.
     /// What lands then is on the CAT line, and one press of Stop TX ends it.
@@ -20157,6 +20158,13 @@ impl RadioLoop {
                         };
                         if cw_err.is_none() {
                             self.cw_keying_until = self.cw_busy_until;
+                            // A new transmission, as a new key is ([`Self::note_key_sent`]): the
+                            // radio on the air from here on is this word, also where its keyer is
+                            // slower than Nexus reckons. Not where it reads as on already: that is a
+                            // key that landed before the word.
+                            if !self.rig_keyed {
+                                self.stopped_until = None;
+                            }
                         }
                         // An unanswered word may be keying too, with no stop to come; one refused
                         // is not.

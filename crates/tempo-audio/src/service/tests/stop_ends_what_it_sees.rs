@@ -392,6 +392,78 @@ fn a_key_that_lands_after_a_stop_that_ended_the_over_is_unkeyed_by_itself() {
     }
 }
 
+/// ⛔ A CW word handed to the radio's own keyer is a new transmission, as a new key is: it ends those ten
+/// seconds. A keyer slower than the speed Nexus reckons with is still sending when the word should be
+/// over, and was cut near its end as a late key. A late key itself is still ended by one press.
+#[test]
+fn a_cw_word_in_the_radios_keyer_ends_the_watch_of_the_stop_before_it() {
+    for new_word in [true, false] {
+        let mut s = Scene::new(OK);
+        {
+            let mut e = s.engine.lock().unwrap();
+            e.set_operating_mode("cw", false);
+            e.set_cw_keyer("cat", 600.0);
+            e.set_cw_wpm(20);
+            e.set_tx_enabled(true);
+            e.set_tune(true);
+        }
+        s.run_until(3_000, Scene::on);
+        assert!(s.on(), "premise: the Tune is on the air");
+        s.run(300);
+        press(&s);
+        s.run_until(3_000, |s| !s.on());
+        s.run(300);
+        if new_word {
+            let mut e = s.engine.lock().unwrap();
+            e.set_tx_enabled(true);
+            e.send_cw("TEST");
+        }
+        let words = |s: &Scene| s.since(0).iter().filter(|l| l.starts_with("b ")).count();
+        s.run_until(1_000, |s| words(s) > 0);
+        assert_eq!(words(&s), usize::from(new_word), "premise");
+        // The radio's keyer sends for longer than the word should take, and its hang time.
+        s.land();
+        let from = s.sent();
+        s.run(6_000);
+        assert_eq!(s.on(), new_word, "{:?}", s.since(from));
+        assert_eq!(s.unkeys_since(from), usize::from(!new_word));
+        assert_eq!(s.says_unkeyed_a_late_key(), !new_word, "{:?}", s.line());
+        press(&s);
+        s.run(200);
+        assert!(!s.on(), "one press ends it");
+    }
+}
+
+/// ⛔ …but not for a late key already on the air as the word goes: that is still unkeyed by itself.
+#[test]
+fn a_late_key_that_landed_ahead_of_a_cw_word_is_still_unkeyed() {
+    let mut s = Scene::new(OK);
+    {
+        let mut e = s.engine.lock().unwrap();
+        e.set_operating_mode("cw", false);
+        e.set_cw_keyer("cat", 600.0);
+        e.set_cw_wpm(20);
+        e.set_tx_enabled(true);
+        e.set_tune(true);
+    }
+    s.run_until(3_000, Scene::on);
+    s.run(300);
+    press(&s);
+    s.run_until(3_000, |s| !s.on());
+    s.land();
+    s.run_until(2_000, |s| s.state.rig_keyed);
+    assert!(s.on() && s.state.rig_keyed, "premise: seen");
+    {
+        let mut e = s.engine.lock().unwrap();
+        e.set_tx_enabled(true);
+        e.send_cw("TEST");
+    }
+    s.run(7_000);
+    let words = s.since(0).iter().filter(|l| l.starts_with("b ")).count();
+    assert_eq!(words, 1, "premise");
+    assert!(!s.on(), "left on");
+}
+
 /// The operator's own microphone holds the radio through the unkey: a few unkeys
 /// within about a second, then none, and the screen says the radio may be on the air until it is
 /// read as off.
