@@ -201,6 +201,9 @@ export interface OpeningView {
   /** The distance within which 8 of 10 of the stations behind the opening are: how far the maps draw
    *  it (features/openingWedges). Absent from an older station. */
   typicalKm?: number
+  /** When the band rose above its usual (Unix seconds); with the band it names the opening. Null for a
+   *  band listed as open without that being known; absent from an older station. */
+  openedUtc?: number | null
   probability: number
   stations: number
   confidence: string

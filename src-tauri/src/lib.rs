@@ -12756,9 +12756,10 @@ async fn get_propagation(
     wx_history: State<'_, SharedWxHistory>,
     tallies: State<'_, LogTallies>,
 ) -> Result<propagation::PropagationSnapshot, String> {
-    let (mycall, mygrid, local_spots) = with_engine(&state, |eng| {
+    let (mycall, mygrid, local_spots, listening) = with_engine(&state, |eng| {
         let s = eng.settings();
         let (mycall, mygrid) = (s.mycall.clone(), s.mygrid.clone());
+        let mut listening = None;
         // The operator's OWN decoded roster on the current band → "I heard X"
         // PathSpots. This feeds the opening detector + advisor from MONITORING
         // alone — a band the operator can SEE open in their decode window now lights
@@ -12778,9 +12779,19 @@ async fn get_propagation(
                     now_unix(),
                     propagation::OpeningConfig::default().base_w,
                 );
+                // A roster of another mode is no measure of this one's, as another band's is not.
+                listening = Some(propagation::Listening {
+                    band,
+                    mode: format!(
+                        "{} {} {}",
+                        snap.radio.operating_mode,
+                        snap.radio.keyboard_mode,
+                        snap.radio.tr_period_secs
+                    ),
+                });
             }
         }
-        (mycall, mygrid, local_spots)
+        (mycall, mygrid, local_spots, listening)
     })
     .await?;
 
@@ -13019,6 +13030,7 @@ async fn get_propagation(
             &wx,
             &mut tr,
             regional_scope,
+            listening,
         );
         // Journal any episodes the tracker just closed into the persistent
         // openings log (the Connect historical-review pane reads it).
@@ -13120,12 +13132,18 @@ async fn get_propagation(
         .unwrap_or_default();
     // The trend lines ("MUF building", "flux rising") speak only while the flux they rest on
     // is measured; with a stand-in SFI the model MUF behind them is the stand-in's.
+    // Of the openings only those known to have risen above their band's usual: a band listed as open
+    // all day is not "building".
+    let risen: Vec<_> = (snap.openings.iter())
+        .filter(|o| o.opened_utc.is_some())
+        .cloned()
+        .collect();
     snap.insights = propagation::generate_insights(
         now,
         &wx,
         Some(&snap.wx_trend).filter(|_| stamps.usable(propagation::model::WxKey::Sfi, now)),
         &snap.advisory.bands,
-        &snap.openings,
+        &risen,
         me_ll,
         snap.space_wx.solar_wind.as_ref(),
     );

@@ -576,8 +576,13 @@ last change back, and **⊞ Panels ▸ Reset layout** puts back the factory boar
 
 ### Read an opening
 
-The **opening detector** compares a 10-minute window against a 2-hour robust
-baseline (median + MAD z-scores), anchored to your station, and requires
+The **opening detector** compares the last 10 minutes on a band with what is usual there:
+Nexus notes every band's activity each 10 minutes and takes the middle of the notes from the
+last two hours, leaving out the latest half hour. A band has opened when it rises to at least
+one and a half times its usual. Where the usual is not known yet, after a start or on a band
+you have just come to, a busy band is listed as open with the words "Active; whether it is more
+than usual is not known", and there is no alert. An opening stays listed until its activity
+ends. The detector is anchored to your station and requires
 **reciprocal paths (heard both ways)** before it declares — with anti-flap
 hysteresis and mode-specific dwell times. When it fires, a rule-ordered
 classifier labels the mechanism — **sporadic-E, F2/TEP, aurora** (with skip-hole

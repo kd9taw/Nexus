@@ -1,0 +1,474 @@
+//! An opening alert is news, once: the whole path the app runs (the region buffer, the detector,
+//! the tracker, what the screens get), over hours of made-up traffic. No network, no clock.
+
+use propagation::model::{Band, PathSpot, SpaceWx};
+use propagation::{
+    detect_openings_tracked, Listening, LiveSpots, OpeningEpisode, OpeningTracker, OpeningView,
+};
+use std::collections::HashMap;
+
+const START: i64 = 1_700_000_000;
+const ME: &str = "N0CALL";
+const GRID: &str = "EN52";
+const POLL: i64 = 60;
+const NEAR: [&str; 4] = ["EN61", "EN43", "EM59", "EN50"];
+const DX: [&str; 4] = ["JN58", "IO91", "PM95", "GG66"];
+const ES: [&str; 4] = ["FM18", "EL98", "DM79", "FN42"];
+
+/// Reports a minute, by hours since the start.
+type Level = fn(f64) -> f64;
+
+fn steady(_: f64) -> f64 {
+    8.0
+}
+fn off(_: f64) -> f64 {
+    0.0
+}
+
+/// A made-up station and its surroundings.
+struct Shack {
+    /// The region feed's traffic, per band.
+    region: Vec<(Band, Level)>,
+    /// CW stations the skimmers hear on 20 m, all the time.
+    skimmed: usize,
+    /// Stations the operator's receiver decodes, per band.
+    own: Vec<(Band, Level)>,
+    /// The band and mode the operator listens on.
+    on: fn(f64) -> (Band, &'static str),
+    /// Receivers that report the operator's own signal, every five minutes.
+    hear_me: Level,
+    /// Hours in which every feed is dead.
+    lost: Option<(f64, f64)>,
+    /// How many reports the region buffer holds. A busy grid fills it in minutes.
+    cap: usize,
+    seed: u64,
+}
+
+impl Default for Shack {
+    fn default() -> Self {
+        Self {
+            region: vec![],
+            skimmed: 0,
+            own: vec![],
+            on: |_| (Band::B20, "FT8"),
+            hear_me: off,
+            lost: None,
+            cap: 60_000,
+            seed: 1,
+        }
+    }
+}
+
+/// What the app said, poll by poll.
+struct Said {
+    polls: Vec<(f64, Vec<OpeningView>)>,
+    log: Vec<OpeningEpisode>,
+}
+
+impl Said {
+    /// The openings announced as new: band and hour.
+    fn alerts(&self) -> Vec<(String, f64)> {
+        let fresh = |o: &&OpeningView| o.is_new && o.onset_secs == 0;
+        self.polls
+            .iter()
+            .flat_map(|(h, os)| os.iter().filter(fresh).map(|o| (o.band.clone(), *h)))
+            .collect()
+    }
+    fn listed(&self, band: &str, from: f64, to: f64) -> (usize, usize) {
+        let span = self.polls.iter().filter(|(h, _)| *h >= from && *h <= to);
+        let on = span
+            .clone()
+            .filter(|(_, os)| os.iter().any(|o| o.band == band));
+        (on.count(), span.count())
+    }
+}
+
+impl Shack {
+    fn run(&self, hours: f64) -> Said {
+        let mut x = self.seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
+        let mut u = move || {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            (x >> 11) as f64 / (1u64 << 53) as f64
+        };
+        let wx = SpaceWx {
+            sfi: 160.0,
+            kp: 2.0,
+            ..SpaceWx::default()
+        };
+        let path =
+            |time, tx: String, txg: Option<&str>, rx: String, rxg: Option<&str>, band| PathSpot {
+                time,
+                tx_call: tx,
+                tx_grid: txg.map(str::to_string),
+                rx_call: rx,
+                rx_grid: rxg.map(str::to_string),
+                band,
+                mode: None,
+                snr: None,
+                freq_mhz: None,
+            };
+        let mut region = LiveSpots::new(self.cap);
+        // One row per station at its latest time, as the app's own buffers keep them.
+        let mut spots: HashMap<usize, i64> = HashMap::new();
+        let mut roster: HashMap<usize, i64> = HashMap::new();
+        let mut live = LiveSpots::default();
+        let mut tracker = OpeningTracker::default();
+        let mut said = Said {
+            polls: vec![],
+            log: vec![],
+        };
+        let mut on = (self.on)(0.0);
+        for k in 1..=(hours * 3600.0) as i64 / POLL {
+            let now = START + k * POLL;
+            let h = (k * POLL) as f64 / 3600.0;
+            let up = !self.lost.is_some_and(|(a, b)| h >= a && h < b);
+            for &(band, level) in self.region.iter().filter(|_| up) {
+                // Independent reports: a Poisson count, one minute's worth.
+                let (floor, mut p) = ((-level(h)).exp(), u());
+                while p > floor {
+                    let (n, f) = ((u() * 9.0) as usize, (u() * 40.0) as usize);
+                    let far = if band.is_vhf() { &ES } else { &DX };
+                    let (near, dx) = (format!("W9N{n}"), format!("F{f}AR"));
+                    let (ng, fg) = (Some(NEAR[n % 4]), Some(far[f % 4]));
+                    region.push(if u() < 0.5 {
+                        path(now, dx, fg, near, ng, band)
+                    } else {
+                        path(now, near, ng, dx, fg, band)
+                    });
+                    p *= u();
+                }
+            }
+            region.trim_older_than(now - 7800);
+            for s in 0..self.skimmed {
+                if up && u() < 0.3 {
+                    spots.insert(s, now);
+                }
+            }
+            spots.retain(|_, t| now - *t < 1200);
+            if (self.on)(h) != on {
+                on = (self.on)(h);
+                roster.clear();
+            }
+            let decodes = self.own.iter().find(|(b, _)| *b == on.0);
+            let decodes = decodes.map_or(0, |(_, l)| l(h) as usize);
+            for s in 0..decodes {
+                // Each of them is somebody else after twenty minutes, not all at once.
+                if on.1 == "FT8" && u() < 0.5 {
+                    roster.insert(s + (k as usize + s) / 20 * 100, now);
+                }
+            }
+            if up && k % 5 == 0 {
+                for s in 0..(self.hear_me)(h) as usize {
+                    let rx = Some(DX[s % 4]);
+                    live.push(path(now, ME.into(), Some(GRID), format!("R{s}X"), rx, on.0));
+                }
+            }
+
+            let mut all = live.recent(now, 7200);
+            let reg = region.recent(now, 7200);
+            let regional = !reg.is_empty();
+            all.extend(reg);
+            all.extend(
+                roster
+                    .iter()
+                    .filter(|(_, t)| now - **t < 7200)
+                    .map(|(s, t)| {
+                        let far = if on.0.is_vhf() { &ES } else { &DX };
+                        path(
+                            *t,
+                            format!("F{s}OW"),
+                            Some(far[s % 4]),
+                            ME.into(),
+                            Some(GRID),
+                            on.0,
+                        )
+                    }),
+            );
+            all.extend(
+                spots.iter().map(|(s, t)| {
+                    path(*t, format!("K{s}CW"), None, "W3LPL".into(), None, Band::B20)
+                }),
+            );
+            let listening = Listening {
+                band: on.0,
+                mode: on.1.into(),
+            };
+            let views = detect_openings_tracked(
+                ME,
+                GRID,
+                now,
+                &all,
+                &wx,
+                &mut tracker,
+                regional,
+                Some(listening),
+            );
+            said.polls.push((h, views));
+            said.log.extend(tracker.drain_closed());
+        }
+        said.log
+            .extend(tracker.close_all(START + (hours * 3600.0) as i64));
+        said
+    }
+}
+
+fn es_from_4_to_12(h: f64) -> f64 {
+    if (4.0..12.0).contains(&h) {
+        10.0
+    } else {
+        0.0
+    }
+}
+
+#[test]
+fn a_band_open_all_day_is_never_announced() {
+    for (what, region, own, skimmed, cap) in [
+        ("no feeds, own decodes only", off as Level, 20.0, 0, 60_000),
+        ("skimmers only", off, 20.0, 60, 60_000),
+        ("a quiet grid", steady, 20.0, 0, 60_000),
+        ("a quiet grid and skimmers", steady, 20.0, 60, 60_000),
+        (
+            "a busy grid: the buffer holds a quarter of an hour",
+            steady,
+            0.0,
+            0,
+            120,
+        ),
+        ("a busy grid and skimmers", steady, 20.0, 60, 120),
+    ] {
+        let said = Shack {
+            region: vec![(Band::B20, region)],
+            own: vec![(Band::B20, if own > 0.0 { |_| 20.0 } else { off })],
+            skimmed,
+            cap,
+            ..Shack::default()
+        }
+        .run(24.0);
+        assert_eq!(said.alerts(), vec![], "{what}");
+        let (on, all) = said.listed("20m", 1.0, 24.0);
+        assert!(
+            on * 100 >= all * 98,
+            "{what}: open, so listed: {on} of {all}"
+        );
+        assert!(
+            said.log.len() <= 1,
+            "{what}: {} log entries",
+            said.log.len()
+        );
+    }
+}
+
+#[test]
+fn chance_alone_is_never_announced() {
+    for seed in 1..=8 {
+        for level in [(|_| 0.5) as Level, |_| 2.0, |_| 6.0] {
+            let said = Shack {
+                region: vec![(Band::B20, level)],
+                seed,
+                ..Shack::default()
+            }
+            .run(10.0);
+            assert_eq!(
+                said.alerts(),
+                vec![],
+                "seed {seed}, {} a minute",
+                level(0.0)
+            );
+        }
+    }
+}
+
+#[test]
+fn an_eight_hour_opening_is_announced_once_logged_once_and_listed_throughout() {
+    let said = Shack {
+        region: vec![(Band::B20, steady), (Band::B6, es_from_4_to_12)],
+        ..Shack::default()
+    }
+    .run(15.0);
+    let alerts = said.alerts();
+    assert_eq!(alerts.len(), 1, "{alerts:?}");
+    assert_eq!(alerts[0].0, "6m");
+    assert!((4.0..4.25).contains(&alerts[0].1), "{alerts:?}");
+    let (on, all) = said.listed("6m", 4.25, 12.0);
+    assert_eq!(on, all, "listed for all of it");
+    let (on, _) = said.listed("6m", 12.5, 15.0);
+    assert_eq!(on, 0, "and gone when the activity has ended");
+    let six: Vec<_> = said.log.iter().filter(|e| e.band == "6m").collect();
+    assert_eq!(six.len(), 1, "one log entry");
+    assert!(six[0].onset_known);
+    assert!((7 * 3600..9 * 3600).contains(&six[0].duration_secs));
+}
+
+#[test]
+fn a_band_that_was_open_before_you_came_to_it_is_listed_and_not_announced() {
+    // 10 m and 15 m are full of stations all day; only your own receiver can tell.
+    let said = Shack {
+        region: vec![(Band::B20, steady)],
+        own: vec![
+            (Band::B20, |_| 20.0),
+            (Band::B10, |_| 20.0),
+            (Band::B15, |_| 20.0),
+        ],
+        on: |h| match h {
+            h if h < 3.0 => (Band::B20, "FT8"),
+            h if h < 5.0 => (Band::B10, "FT8"),
+            h if h < 7.0 => (Band::B15, "FT8"),
+            _ => (Band::B20, "FT8"),
+        },
+        ..Shack::default()
+    }
+    .run(9.0);
+    assert_eq!(said.alerts(), vec![]);
+    let (on, all) = said.listed("10m", 3.2, 5.0);
+    assert_eq!(on, all, "listed while you are there");
+    let ten = said.polls.iter().find(|(h, _)| *h >= 3.5).unwrap();
+    let ten = ten.1.iter().find(|o| o.band == "10m").unwrap();
+    assert_eq!((ten.is_new, ten.onset_secs), (false, 0));
+    assert!(ten.note.contains("not known"), "{}", ten.note);
+    assert!(
+        said.log.iter().all(|e| e.band == "20m"),
+        "coming to a band is no opening for the log"
+    );
+}
+
+#[test]
+fn feeds_that_come_back_after_an_hour_announce_nothing() {
+    for skimmed in [0, 60] {
+        let said = Shack {
+            region: vec![(Band::B20, steady), (Band::B6, |_| 3.0)],
+            own: vec![(Band::B20, |_| 20.0)],
+            skimmed,
+            lost: Some((5.0, 6.0)),
+            ..Shack::default()
+        }
+        .run(9.0);
+        assert_eq!(said.alerts(), vec![], "{skimmed} skimmed");
+    }
+}
+
+#[test]
+fn an_opening_the_feeds_lost_for_an_hour_is_the_same_opening() {
+    let said = Shack {
+        region: vec![(Band::B20, steady), (Band::B6, es_from_4_to_12)],
+        lost: Some((7.0, 8.0)),
+        ..Shack::default()
+    }
+    .run(14.0);
+    assert_eq!(said.alerts().len(), 1, "{:?}", said.alerts());
+    assert_eq!(said.log.iter().filter(|e| e.band == "6m").count(), 1);
+    assert_eq!(
+        said.listed("6m", 7.3, 8.0).0,
+        0,
+        "not claimed without a report"
+    );
+    let (on, all) = said.listed("6m", 8.3, 12.0);
+    assert_eq!(on, all, "listed again with the first reports");
+}
+
+#[test]
+fn starting_to_call_or_to_decode_is_no_opening() {
+    let calling = Shack {
+        region: vec![(Band::B15, |_| 0.5)],
+        hear_me: |h| if h >= 4.0 { 40.0 } else { 0.0 },
+        ..Shack::default()
+    }
+    .run(7.0);
+    assert_eq!(calling.alerts(), vec![], "you started calling");
+    let decoding = Shack {
+        own: vec![(Band::B20, |_| 20.0)],
+        on: |h| (Band::B20, if h < 4.0 { "CW" } else { "FT8" }),
+        ..Shack::default()
+    }
+    .run(7.0);
+    assert_eq!(decoding.alerts(), vec![], "you went from CW to FT8");
+}
+
+#[test]
+fn own_decodes_alone_announce_an_opening_on_the_band_you_have_been_watching() {
+    let said = Shack {
+        own: vec![(
+            Band::B6,
+            |h| if (4.0..5.5).contains(&h) { 10.0 } else { 0.0 },
+        )],
+        on: |_| (Band::B6, "FT8"),
+        ..Shack::default()
+    }
+    .run(8.0);
+    assert_eq!(said.alerts().len(), 1, "{:?}", said.alerts());
+}
+
+/// A band is listed plainly at its quiet level from the start on; its opening is still news.
+#[test]
+fn a_morning_opening_after_a_night_of_a_few_reports_is_announced_once() {
+    let said = Shack {
+        region: vec![(
+            Band::B20,
+            |h| {
+                if (5.0..17.0).contains(&h) {
+                    8.0
+                } else {
+                    0.4
+                }
+            },
+        )],
+        ..Shack::default()
+    }
+    .run(22.0);
+    let alerts = said.alerts();
+    assert_eq!(alerts.len(), 1, "{alerts:?}");
+    assert!((5.0..5.5).contains(&alerts[0].1), "{alerts:?}");
+    let known = said.log.iter().filter(|e| e.onset_known).count();
+    assert_eq!(known, 1, "{:?}", said.log);
+}
+
+/// The maps draw an opening's wedge to `typical_km`: the tracker's own judgement leaves it alone.
+#[test]
+fn the_wedge_distance_is_the_detectors_own() {
+    let spots: Vec<PathSpot> = (0..40)
+        .map(|k| PathSpot {
+            time: START - k * 9,
+            tx_call: format!("F{k}AR"),
+            tx_grid: Some(ES[k as usize % 4].into()),
+            rx_call: format!("W9N{}", k % 5),
+            rx_grid: Some(NEAR[k as usize % 4].into()),
+            band: Band::B6,
+            mode: None,
+            snr: None,
+            freq_mhz: None,
+        })
+        .collect();
+    let wx = SpaceWx::default();
+    let cfg = propagation::OpeningConfig {
+        regional_scope: true,
+        ..Default::default()
+    };
+    let bands = [Band::B6];
+    let found = propagation::detect_openings_v2(&spots, ME, GRID, START, &wx, &cfg, &bands);
+    let mut tracker = OpeningTracker::default();
+    let views = detect_openings_tracked(ME, GRID, START, &spots, &wx, &mut tracker, true, None);
+    assert!(found[0].features.typical_km > 500.0);
+    assert_eq!(views[0].typical_km, found[0].features.typical_km as f32);
+    assert_eq!(views[0].max_km, found[0].features.max_km as f32);
+}
+
+/// An openings log written by 1.26.
+#[test]
+fn an_older_openings_log_loads() {
+    let kept = r#"[{"band":"6m","mode":"Sporadic-E","startedUtc":1750000000,"endedUtc":1750021600,
+        "durationSecs":21600,"onsetKnown":true,"peakZ":56.2,"maxKm":1850.5,"peakStations":31,
+        "bearingDeg":140.0,"octant":"SE"}]"#;
+    let log: Vec<OpeningEpisode> = serde_json::from_str(kept).unwrap();
+    assert_eq!((log[0].band.as_str(), log[0].duration_secs), ("6m", 21600));
+    let again: serde_json::Value = serde_json::to_value(&log).unwrap();
+    let was: serde_json::Value = serde_json::from_str(kept).unwrap();
+    let names = |v: &serde_json::Value| -> Vec<String> {
+        v[0].as_object().unwrap().keys().cloned().collect()
+    };
+    assert_eq!(
+        names(&again),
+        names(&was),
+        "and an older Nexus can read ours"
+    );
+}

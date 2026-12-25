@@ -15,7 +15,7 @@
 //!   the operator on one end. Features are **operator-relative** ("open *for me*
 //!   to EU"), not a band-wide census; a regional/global feed is a Phase-2 fork.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 use serde::{Deserialize, Serialize};
 
@@ -106,9 +106,10 @@ pub struct OpeningConfig {
     /// Baseline hold-out: exclude the most-recent N bins (the current episode +
     /// its rising edge) from the anomaly baseline so z survives a plateau.
     pub gap_bins: usize,
-    /// Hard ceiling on how long an opening can stay latched open (a backstop so a
-    /// perpetually-"warm" band can't pin the latch forever).
-    pub max_dwell_secs: i64,
+    /// A rise is news from this many times the band's usual ([`Usual`]).
+    pub min_rise: f32,
+    /// Notes of the band's usual ([`Note`]) needed before the usual counts as known.
+    pub min_notes: usize,
 }
 
 impl Default for OpeningConfig {
@@ -142,7 +143,8 @@ impl Default for OpeningConfig {
             min_regional_near_rx: 3,
             region_near_km: 800.0,
             gap_bins: 3, // hold out the recent ~30 min (the episode + rising edge)
-            max_dwell_secs: 6 * 3600, // 6 h backstop
+            min_rise: 1.5,
+            min_notes: 5,
         }
     }
 }
@@ -234,6 +236,10 @@ pub struct BandFeatures {
     /// the band they're parked on), so a busy own-band QSO session can't dilute a
     /// genuine single-band opening's share. See [`detect`].
     pub share_rate_short: f32,
+    /// Short-window rate (spots/min) of the reports of the operator's own signal (`HeardMe`),
+    /// which come and go with the operator's transmitting. With `rate_short` and
+    /// `share_rate_short` it tells the kinds of report apart ([`BandFeatures::rates`]).
+    pub heard_me_rate_short: f32,
     /// This band's short-window share of total cross-band activity (localization;
     /// a uniform all-band surge — contest — drives every band's share down).
     pub cross_band_share: f32,
@@ -303,6 +309,7 @@ impl BandFeatures {
             anomaly_z: 0.0,
             onset_slope: 0.0,
             share_rate_short: 0.0,
+            heard_me_rate_short: 0.0,
             cross_band_share: 0.0,
             median_snr: None,
             snr_var: None,
@@ -318,9 +325,11 @@ impl BandFeatures {
     /// a feature (a rising-edge / terminator-ramp signal) for confidence + Phase-2
     /// tuning, not as the open gate.
     pub fn raw_open(&self, cfg: &OpeningConfig) -> bool {
-        if self.anomaly_z < cfg.z_open {
-            return false;
-        }
+        self.anomaly_z >= cfg.z_open && self.evidence(cfg)
+    }
+
+    /// The gate's other half: the stations and distances that make a rise an opening.
+    fn evidence(&self, cfg: &OpeningConfig) -> bool {
         let vhf = self.band.is_vhf();
         // Operator-anchored gate (v1). The two sides are different questions:
         //
@@ -433,6 +442,16 @@ impl BandFeatures {
         op_gate || regional_gate || regional_dx_gate
     }
 
+    /// The short-window rates the notes keep, apart because they come and go for different
+    /// reasons. Reports of the operator's own signal are in neither: they start when the
+    /// operator starts calling, which is no news about the band.
+    fn rates(&self) -> Rates {
+        Rates {
+            others: (self.share_rate_short - self.heard_me_rate_short).max(0.0),
+            heard: (self.rate_short - self.share_rate_short).max(0.0),
+        }
+    }
+
     /// Is the band still "warm" (above the exit threshold)?
     pub fn warm(&self, cfg: &OpeningConfig) -> bool {
         self.anomaly_z >= cfg.z_close
@@ -449,6 +468,108 @@ pub struct BandSignal {
     pub confidence: f32,
     pub raw_open: bool,
     pub warm: bool,
+    /// What this band's activity was judged against; `None` when its usual is not known. Then the
+    /// band can be listed as open, but nobody can say that it has just opened.
+    pub usual: Option<Usual>,
+    /// A feed that was there earlier is silent, or came back within the last short window: what
+    /// is missing now says nothing about the band.
+    pub feed_gap: bool,
+}
+
+/// How many reports typically arrive together, for the chance spread in [`Usual::of`].
+const REPORTS_IN_A_CLUMP: f32 = 4.0;
+
+/// A band's normal activity: the middle figure and how far it strays by chance (spots/min).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Usual {
+    pub rate: f32,
+    pub spread: f32,
+}
+
+impl Usual {
+    /// From the band's own earlier figures. The spread is never less than what chance alone does
+    /// to a count of this size (nine figures often lie closer together than that; reports come in
+    /// clumps, a receiver sends a few at a time, so chance is reckoned in clumps), nor so small
+    /// that less than `min_rise` times the usual would reach the enter threshold.
+    fn of(rates: &[f32], cfg: &OpeningConfig) -> Self {
+        let (rate, mad) = median_mad(rates);
+        let minutes = cfg.short_w.max(1) as f32 / 60.0;
+        Self {
+            rate,
+            spread: (1.4826 * mad)
+                .max(cfg.sigma_floor)
+                .max((REPORTS_IN_A_CLUMP * rate / minutes).sqrt())
+                .max(rate * (cfg.min_rise - 1.0) / cfg.z_open),
+        }
+    }
+
+    /// Nothing at all: what a band is held against while its usual is not known.
+    fn silence(cfg: &OpeningConfig) -> Self {
+        Self {
+            rate: 0.0,
+            spread: cfg.sigma_floor,
+        }
+    }
+
+    fn z(&self, rate: f32) -> f32 {
+        (rate - self.rate) / self.spread
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+struct Rates {
+    /// Other stations' reports of each other.
+    others: f32,
+    /// The operator's own decodes.
+    heard: f32,
+}
+
+/// Which feeds of other stations' reports are delivering, on any band.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+struct Feeds {
+    /// PSK Reporter's reports from around the operator (they carry grids).
+    region: bool,
+    /// Cluster and skimmer spots (they carry none for the station heard).
+    cluster: bool,
+}
+
+impl Feeds {
+    fn now(spots: &[PathSpot], me_call: &str, now: i64, cfg: &OpeningConfig) -> Self {
+        let mut f = Self::default();
+        for s in spots {
+            if s.time > now - cfg.short_w && s.time <= now && s.side(me_call) == Side::Neither {
+                f.region |= s.tx_grid.is_some();
+                f.cluster |= s.tx_grid.is_none();
+            }
+        }
+        f
+    }
+    fn lacks_any_of(self, earlier: Self) -> bool {
+        (earlier.region && !self.region) || (earlier.cluster && !self.cluster)
+    }
+}
+
+/// One line of the tracker's own memory: every band's last-short-window rates as they stood then.
+///
+/// The usual is read from these and not from the reports still in the buffers, because those do
+/// not reach back evenly: a busy grid's region buffer holds minutes, a cluster row lives 20
+/// minutes, and a station decoded again moves to its latest time. Counted afterwards, a steady
+/// band looks as if it had been silent. Counted at the time, both sides are measured alike.
+#[derive(Debug, Clone)]
+struct Note {
+    at: i64,
+    feeds: Feeds,
+    /// Where the operator's receiver had been for the whole of this note's window.
+    listening: Option<Listening>,
+    rates: HashMap<Band, Rates>,
+}
+
+/// The band the operator's receiver decodes, and in what mode: own decodes compare only with own
+/// decodes of the same.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Listening {
+    pub band: Band,
+    pub mode: String,
 }
 
 /// Operator-anchored two-way reciprocity: distinct far stations X for which BOTH
@@ -660,6 +781,7 @@ pub fn band_features(
     // inflating the cross-band denominator (see `detect`).
     let short_cutoff = now - cfg.short_w;
     let mut share_short_count = 0usize;
+    let mut heard_me_short_count = 0usize;
     // On VHF the OPEN-GATE evidence must be NOW.
     //
     // `raw_open`'s VHF rungs describe a live Es/tropo lift, which lives for
@@ -716,6 +838,7 @@ pub fn band_features(
         let side = s.side(me_call);
         if s.time > short_cutoff && s.time <= now && side != Side::IHeard {
             share_short_count += 1;
+            heard_me_short_count += usize::from(side == Side::HeardMe);
         }
         // The single grid to fold into the operator-anchored geometry pools:
         // operator spots → the far end (bit-identical to the old far_grid path);
@@ -909,6 +1032,7 @@ pub fn band_features(
     // Same per-minute unit as `rate_short` (short_w-sized bin), but over the
     // getting-out + far↔far spots only — the un-inflated cross-band denominator.
     bf.share_rate_short = share_short_count as f32 / (cfg.short_w.max(1) as f32 / 60.0);
+    bf.heard_me_rate_short = heard_me_short_count as f32 / (cfg.short_w.max(1) as f32 / 60.0);
     bf
 }
 
@@ -1038,6 +1162,10 @@ pub fn classify_signal(bf: BandFeatures, wx: &SpaceWx, cfg: &OpeningConfig) -> B
     let confidence = confidence_score(&bf, mode, geom, sw, cfg);
     let raw_open = bf.raw_open(cfg);
     let warm = bf.warm(cfg);
+    let usual = Usual {
+        rate: bf.rate_base,
+        spread: cfg.sigma_floor,
+    };
     BandSignal {
         band,
         features: bf,
@@ -1045,6 +1173,8 @@ pub fn classify_signal(bf: BandFeatures, wx: &SpaceWx, cfg: &OpeningConfig) -> B
         confidence,
         raw_open,
         warm,
+        usual: Some(usual),
+        feed_gap: false,
     }
 }
 
@@ -1105,6 +1235,14 @@ struct OpeningState {
     /// False when the opening was seeded (already live at startup / within the
     /// grace window) — its true onset is unknown, so `onset_secs` is reported 0.
     onset_known: bool,
+    /// The band's usual from before it opened: an open band is judged against that, so a long
+    /// opening does not become its own normal. `None` = listed plainly as open: there is activity,
+    /// and no telling whether it is more than usual.
+    usual: Option<Usual>,
+    /// Listed plainly, and seen at its usual since: a rise from here on is an opening.
+    settled: bool,
+    /// Whether the openings log gets it: every opening, and what was already open at startup.
+    journal: bool,
     mode: PropMode,
     /// Episode peaks, tracked while open so the close can journal an honest
     /// summary of how good the opening got (not just its dying window).
@@ -1112,6 +1250,26 @@ struct OpeningState {
     peak_km: f64,
     peak_stations: u32,
     peak_bearing_deg: f64,
+}
+
+impl OpeningState {
+    fn closed(now: i64, mode: PropMode) -> Self {
+        Self {
+            open: false,
+            open_windows: 0,
+            closed_windows: 0,
+            onset_time: now,
+            onset_known: false,
+            usual: None,
+            settled: false,
+            journal: false,
+            mode,
+            peak_z: 0.0,
+            peak_km: 0.0,
+            peak_stations: 0,
+            peak_bearing_deg: 0.0,
+        }
+    }
 }
 
 /// One completed opening episode — the persistent openings-log record. Serialized
@@ -1153,9 +1311,13 @@ pub struct OpeningEvent {
     pub is_new: bool,
     /// Seconds since onset, or 0 for a seeded opening (true onset unknown).
     pub onset_secs: i64,
+    /// The onset itself, `None` where `onset_secs` cannot say it.
+    pub opened_utc: Option<i64>,
     pub mode: PropMode,
     pub confidence: f32,
     pub features: BandFeatures,
+    /// The band's usual is known, so this is an opening; false = listed plainly as open.
+    pub usual_known: bool,
 }
 
 /// Stateful hysteresis + startup seeding over successive [`detect`] passes.
@@ -1169,12 +1331,24 @@ pub struct OpeningEvent {
 /// time-based grace (not a global flag), so a band that comes alive mid-session
 /// after grace still alerts, while a pre-existing opening that takes a few polls
 /// to register at startup does NOT false-alert.
+///
+/// **An opening is news once.** Only a rise over the band's KNOWN usual is an opening
+/// ([`Self::judge`]); a band whose usual is not known (after a start, a change of band, a feed
+/// that was switched on) is listed plainly as open, with no `is_new`, no onset and no alert. An
+/// opening lasts until its activity ends, however long that takes: there is no time limit that
+/// closes it and finds it "new" again.
 pub struct OpeningTracker {
     cfg: OpeningConfig,
     states: HashMap<Band, OpeningState>,
     start_time: Option<i64>,
     /// Episodes closed since the last [`Self::drain_closed`] — the openings-log feed.
     closed: Vec<OpeningEpisode>,
+    /// What each band was doing every short window of the last `base_w`, oldest first.
+    notes: VecDeque<Note>,
+    /// Where the operator's receiver is, and since when.
+    listening: Option<(Listening, i64)>,
+    /// Feeds are missing, or back for less than a short window, until this time.
+    feed_gap_until: i64,
 }
 
 impl Default for OpeningTracker {
@@ -1190,6 +1364,9 @@ impl OpeningTracker {
             states: HashMap::new(),
             start_time: None,
             closed: Vec::new(),
+            notes: VecDeque::new(),
+            listening: None,
+            feed_gap_until: i64::MIN,
         }
     }
 
@@ -1221,8 +1398,7 @@ impl OpeningTracker {
     pub fn close_all(&mut self, now: i64) -> Vec<OpeningEpisode> {
         let mut flushed = std::mem::take(&mut self.closed);
         for (band, st) in self.states.iter_mut() {
-            if st.open {
-                st.open = false;
+            if std::mem::take(&mut st.open) && st.journal {
                 flushed.push(Self::episode_of(*band, st, now));
             }
         }
@@ -1236,6 +1412,123 @@ impl OpeningTracker {
             PropMode::Aurora => 600,
             _ => 600, // Es / MeteorScatter / Unknown
         }
+    }
+
+    /// Judge every band against its own usual and note what it is doing now. [`detect`] measured
+    /// the bands against the reports still held, which is not their usual (see [`Note`]); this
+    /// puts the tracker's own figures in, and classifies again. Call once per poll, before
+    /// [`Self::update`], with all the `spots` the signals were made from.
+    #[allow(clippy::too_many_arguments)]
+    pub fn judge(
+        &mut self,
+        now: i64,
+        spots: &[PathSpot],
+        me_call: &str,
+        listening: Option<Listening>,
+        signals: Vec<BandSignal>,
+        wx: &SpaceWx,
+        cfg: &OpeningConfig,
+    ) -> Vec<BandSignal> {
+        let feeds = Feeds::now(spots, me_call, now, cfg);
+        while self.notes.front().is_some_and(|n| n.at <= now - cfg.base_w) {
+            self.notes.pop_front();
+        }
+        if self.notes.iter().any(|n| feeds.lacks_any_of(n.feeds)) {
+            self.feed_gap_until = now + cfg.short_w;
+        }
+        let feed_gap = now < self.feed_gap_until;
+        if self.listening.as_ref().map(|(l, _)| l) != listening.as_ref() {
+            self.listening = listening.map(|l| (l, now));
+        }
+
+        // The usual is what came before the recent half hour, as in `anomaly`.
+        let held_out = cfg.gap_bins as i64 * cfg.short_w;
+        let before: Vec<&Note> = self
+            .notes
+            .iter()
+            .filter(|n| now - n.at >= held_out)
+            .collect();
+        let judged = signals
+            .iter()
+            .map(|s| {
+                let r = s.features.rates();
+                let here = self.listening.as_ref().map(|(l, _)| l);
+                let here = here.filter(|l| l.band == s.band);
+                let past = |f: &dyn Fn(&&Note) -> bool, rate: fn(Rates) -> f32| -> Option<Usual> {
+                    let v: Vec<f32> = before
+                        .iter()
+                        .copied()
+                        .filter(f)
+                        .map(|n| rate(n.rates.get(&s.band).copied().unwrap_or_default()))
+                        .collect();
+                    (v.len() >= cfg.min_notes).then(|| Usual::of(&v, cfg))
+                };
+                // A note that had every feed there is now. (One that had more only sets the usual
+                // too high, and a rise over that is a rise.)
+                let same_feeds = |n: &&Note| !n.feeds.lacks_any_of(feeds);
+                let same_ears = |n: &&Note| here.is_some() && n.listening.as_ref() == here;
+                // Like with like: others' reports and own decodes together where the notes hold
+                // both, else others' reports.
+                let known = past(&|n| same_feeds(n) && same_ears(n), |r| r.others + r.heard)
+                    .map(|u| (r.others + r.heard, u))
+                    .or_else(|| past(&same_feeds, |r| r.others).map(|u| (r.others, u)))
+                    // More than usual only with the reports the notes cannot speak for (you came to
+                    // the band, or began to call): it may have been open all along.
+                    .filter(|(rate, u)| {
+                        u.z(*rate) >= cfg.z_open || u.z(s.features.rate_short) < cfg.z_open
+                    });
+
+                let silence = Usual::silence(cfg);
+                let total = s.features.rate_short;
+                let st = self.states.get(&s.band).filter(|st| st.open);
+                let (base, z) = match (st.and_then(|st| st.usual), known) {
+                    (Some(before_it_opened), _) => (before_it_opened, before_it_opened.z(total)),
+                    (None, Some((rate, u))) => (u, u.z(rate)),
+                    // Not a measure of a rise: enough to be listed, no more.
+                    (None, None) => (silence, silence.z(total).min(cfg.z_open)),
+                };
+                let mut f = s.features.clone();
+                f.rate_base = base.rate;
+                f.anomaly_z = z;
+                let mut out = classify_signal(f, wx, cfg);
+                out.usual = known.map(|(_, u)| u);
+                out.feed_gap = feed_gap;
+                let f = &out.features;
+                out.warm = match st.map(|st| st.usual.is_some()) {
+                    // An opening on VHF ends with its distances: the local traffic it drew in
+                    // stays, and is no opening.
+                    Some(true) => {
+                        out.warm
+                            && (!s.band.is_vhf()
+                                || f.unique_far_short_dx >= 1
+                                || f.unique_near_short_dx_rx >= 1)
+                    }
+                    Some(false) => silence.z(total) >= cfg.z_close && f.evidence(cfg),
+                    None => out.warm,
+                };
+                if known.is_none() && feed_gap {
+                    out.raw_open = false;
+                }
+                out
+            })
+            .collect();
+
+        if self.notes.back().is_none_or(|n| now - n.at >= cfg.short_w) {
+            self.notes.push_back(Note {
+                at: now,
+                feeds,
+                listening: self
+                    .listening
+                    .as_ref()
+                    .filter(|(_, since)| now - since >= cfg.short_w)
+                    .map(|(l, _)| l.clone()),
+                rates: signals
+                    .iter()
+                    .map(|s| (s.band, s.features.rates()))
+                    .collect(),
+            });
+        }
+        judged
     }
 
     /// Advance the state machine one window and return events for all OPEN bands.
@@ -1264,75 +1557,70 @@ impl OpeningTracker {
             let sig = by_band.get(&band);
             let raw_open = sig.map(|s| s.raw_open).unwrap_or(false);
             let warm = sig.map(|s| s.warm).unwrap_or(false);
+            let usual = sig.and_then(|s| s.usual);
+            let feed_gap = sig.map(|s| s.feed_gap).unwrap_or(false);
             let mode = sig.map(|s| s.mode).unwrap_or(PropMode::Unknown);
             let confidence = sig.map(|s| s.confidence).unwrap_or(0.0);
             let features = sig
                 .map(|s| s.features.clone())
                 .unwrap_or_else(|| BandFeatures::empty(band));
 
-            let st = self.states.entry(band).or_insert(OpeningState {
-                open: false,
-                open_windows: 0,
-                closed_windows: 0,
-                onset_time: now,
-                onset_known: false,
-                mode,
-                peak_z: 0.0,
-                peak_km: 0.0,
-                peak_stations: 0,
-                peak_bearing_deg: 0.0,
-            });
+            let st = self
+                .states
+                .entry(band)
+                .or_insert_with(|| OpeningState::closed(now, mode));
+            let plain = st.open && st.usual.is_none();
 
             // Update the consecutive-window counters.
             if raw_open {
                 st.open_windows = st.open_windows.saturating_add(1);
                 st.closed_windows = 0;
-            } else if warm {
+            } else if warm || (st.open && feed_gap) {
                 // Hold: neither opening nor closing.
                 st.closed_windows = 0;
             } else {
                 st.closed_windows = st.closed_windows.saturating_add(1);
                 st.open_windows = 0;
             }
+            if plain {
+                st.settled |= usual.is_some() && !raw_open;
+            }
+            // Only a rise over a known usual counts, and one straight after another.
+            if usual.is_none() || (plain && !(raw_open && st.settled)) {
+                st.open_windows = 0;
+            }
 
             let mut is_new = false;
-            if !st.open {
-                if in_grace && raw_open {
-                    // Seed a pre-existing opening silently (onset unknown).
-                    st.open = true;
-                    st.onset_time = now;
-                    st.onset_known = false;
-                    st.mode = mode;
-                    st.peak_z = 0.0;
-                    st.peak_km = 0.0;
-                    st.peak_stations = 0;
-                    st.peak_bearing_deg = 0.0;
-                } else if !in_grace && st.open_windows >= cfg.enter_windows {
-                    // Genuine in-session onset → alert once.
-                    st.open = true;
-                    st.onset_time = now;
-                    st.onset_known = true;
-                    st.mode = mode;
-                    st.peak_z = 0.0;
-                    st.peak_km = 0.0;
-                    st.peak_stations = 0;
-                    st.peak_bearing_deg = 0.0;
-                    is_new = true;
+            let rose = usual.is_some() && st.open_windows >= cfg.enter_windows;
+            if !st.open || (plain && rose) {
+                if raw_open && (in_grace || usual.is_none() || rose) {
+                    // A rise over the known usual after the grace is a genuine in-session onset →
+                    // alert once. Anything else is listed silently, onset unknown. (What was
+                    // listed plainly before a rise was the band's usual, not an opening, so
+                    // nothing of it is kept.)
+                    is_new = !in_grace && usual.is_some();
+                    *st = OpeningState {
+                        open: true,
+                        open_windows: st.open_windows,
+                        onset_known: is_new,
+                        usual,
+                        journal: in_grace || is_new,
+                        ..OpeningState::closed(now, mode)
+                    };
                 }
             } else {
-                // Already open — close after the exit count AND min dwell, or once
-                // the hard max-dwell backstop is hit (so a perpetually-"warm" band
-                // can't pin the latch forever).
-                let age = now - st.onset_time;
-                let dwell_ok = age >= Self::min_dwell(st.mode);
-                let max_hit = age >= cfg.max_dwell_secs;
-                if (st.closed_windows >= cfg.exit_windows && dwell_ok) || max_hit {
+                // Already open — close after the exit count AND min dwell. No time limit: an
+                // opening is over when its activity is, not at a certain age.
+                let dwell_ok = now - st.onset_time >= Self::min_dwell(st.mode);
+                if st.closed_windows >= cfg.exit_windows && dwell_ok {
                     st.open = false;
                     st.open_windows = 0;
                     st.closed_windows = 0;
-                    // Journal the completed episode for the openings log.
-                    let ep = Self::episode_of(band, st, now);
-                    self.closed.push(ep);
+                    if st.journal {
+                        // Journal the completed episode for the openings log.
+                        let ep = Self::episode_of(band, st, now);
+                        self.closed.push(ep);
+                    }
                 }
             }
 
@@ -1353,7 +1641,9 @@ impl OpeningTracker {
                 }
             }
 
-            if st.open {
+            // While a feed is silent the opening is kept, and listed only as long as what still
+            // comes in shows it.
+            if st.open && (warm || !feed_gap) {
                 events.push(OpeningEvent {
                     band,
                     open: true,
@@ -1363,6 +1653,7 @@ impl OpeningTracker {
                     } else {
                         0
                     },
+                    opened_utc: st.onset_known.then_some(st.onset_time),
                     mode: if mode == PropMode::Unknown {
                         st.mode
                     } else {
@@ -1370,6 +1661,7 @@ impl OpeningTracker {
                     },
                     confidence,
                     features,
+                    usual_known: st.usual.is_some(),
                 });
             }
         }
@@ -1727,6 +2019,8 @@ mod tests {
             confidence: 0.8,
             raw_open: true,
             warm: true,
+            usual: Some(Usual::silence(&OpeningConfig::default())),
+            feed_gap: false,
         }
     }
     fn closed_sig(band: Band) -> BandSignal {
@@ -1738,6 +2032,8 @@ mod tests {
             confidence: 0.0,
             raw_open: false,
             warm: false,
+            usual: Some(Usual::silence(&OpeningConfig::default())),
+            feed_gap: false,
         }
     }
 
@@ -2836,6 +3132,8 @@ mod tests {
             confidence: 0.8,
             raw_open: true,
             warm: false,
+            usual: Some(Usual::silence(&OpeningConfig::default())),
+            feed_gap: false,
         }
     }
 
