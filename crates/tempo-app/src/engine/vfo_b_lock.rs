@@ -30,7 +30,8 @@ pub(super) enum VfoBLock {
     Pressed,
     /// The radio may be on B. It has not said so.
     Sent,
-    /// The same, and a satellite's uplink went out behind it: locked once that is gone.
+    /// The same, and a split that names the transmitting VFO went out behind it: locked but for the
+    /// time a satellite's uplink stands.
     BehindUplink,
     /// A pressed after that; the radio has not taken the A select yet.
     Leaving,
@@ -127,10 +128,10 @@ impl Engine {
         }
     }
 
-    /// The radio took a split whose dial is the transmitting VFO's, whichever VFO is selected. Only
-    /// a satellite's uplink counts, and only behind the press.
+    /// The radio took a split whose dial is the transmitting VFO's, whichever VFO is selected. It
+    /// holds the lock off only while it is a satellite's uplink ([`Self::vfo_b_locks_tx`]).
     pub fn vfo_split_is_the_uplink(&mut self) {
-        if self.vfo_b_yields_to_a_split() && self.sat_uplink_acked_hz.is_some() {
+        if self.vfo_b_yields_to_a_split() {
             self.set_vfo_b_lock(Some(VfoBLock::BehindUplink));
         }
     }

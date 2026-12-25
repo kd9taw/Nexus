@@ -81,6 +81,8 @@ struct Vfos {
     b: u64,
     /// The radio takes B, and its answer is lost: the driver goes on believing A.
     lost: bool,
+    /// Keyed at the radio: Hamlib then answers a split "OK" and sends nothing.
+    keyed: bool,
 }
 
 impl Vfos {
@@ -103,6 +105,7 @@ impl Vfos {
                     return Some("RPRT -5\n".into());
                 }
             }
+            ("S", _) if self.keyed => {}
             ("S", Some(on)) => {
                 self.split = on == "1";
                 // Hamlib selects VFO A with a split unless it believes the radio is there, and not on
@@ -121,7 +124,7 @@ impl Vfos {
             ("s", None) => return Some(format!("{}\nVFOB\n", u8::from(self.split))),
             ("u", Some("SATMODE")) => return Some("0\n".into()),
             ("m", None) => return Some("USB\n2400\n".into()),
-            ("t", None) => return Some("0\n".into()),
+            ("t", None) => return Some(format!("{}\n", u8::from(self.keyed))),
             _ => {}
         }
         None
@@ -180,6 +183,7 @@ impl Pass {
                 a: 145_900_000,
                 b: 146_100_000,
                 lost: false,
+                keyed: false,
             }));
             let v = Arc::clone(&vfos);
             let (addr, log) = logging_rigctld(move |line| v.lock().unwrap().answer(line));
@@ -437,6 +441,62 @@ fn a_lost_answer_to_the_select_keeps_the_pass_locked() {
         p.doppler(2);
         assert_ne!(p.transmits_on(), p.uplink(), "{s:?}: scene");
         assert!(!p.may_key(), "{s:?}");
+    }
+}
+
+/// A split written while the radio is keyed at its own microphone is answered by Hamlib, not by the
+/// radio: it ends nothing. The next one does.
+#[test]
+fn a_split_under_the_radio_s_own_ptt_does_not_end_the_lock() {
+    let mut p = Pass::new(IC705);
+    let On::Hamlib(vfos, log) = &p.on else {
+        panic!("scene")
+    };
+    let (vfos, log) = (Arc::clone(vfos), Arc::clone(log));
+    vfos.lock().unwrap().keyed = true;
+    p.go(8, |_| {});
+    // The press goes out once the key is up; the key is down again ahead of the pick.
+    vfos.lock().unwrap().keyed = false;
+    p.go(1, |e| e.request_vfo(true));
+    while !vfos.lock().unwrap().on_b {
+        p.go(1, |_| {});
+    }
+    vfos.lock().unwrap().keyed = true;
+    p.pick();
+    let split_sent = log.lock().unwrap().iter().any(|l| l == "S 1 VFOB");
+    assert!(split_sent, "scene: the split went out under the key");
+    assert!(p.waits_for_b(), "locked: the radio is on B yet");
+    vfos.lock().unwrap().keyed = false;
+    p.go(8, |_| {});
+    p.doppler(3);
+    assert!(p.may_key(), "the pass's split is on the radio");
+    assert_eq!(p.transmits_on(), p.uplink());
+}
+
+/// A pass that needs no split (one frequency up and down), or whose split is refused, is a pass all
+/// the same: B pressed in it locks until A.
+#[test]
+fn b_pressed_in_a_pass_without_a_split_locks_until_a() {
+    let one_frequency = Scene {
+        section: "aprs",
+        bird: ISS_APRS,
+        class: FM_BIRD,
+        ..IC705
+    };
+    let refused = Scene {
+        map: SatVfoMap::MainDownSubUp,
+        ..scene(3081, false, SatVfoMap::ADownBUp, RS44, false)
+    };
+    for s in [one_frequency, refused] {
+        let mut p = Pass::new(s);
+        p.pick();
+        assert!(!p.wire().iter().any(|l| l == "S 1 VFOB"), "{s:?}: scene");
+        let pressed = p.allowed.len();
+        p.go(40, |e| e.request_vfo(true));
+        assert!(p.allowed[pressed..].iter().all(|a| !a), "{s:?}: opened");
+        assert!(p.waits_for_b(), "{s:?}: with the reason");
+        p.go(20, |e| e.request_vfo(false));
+        assert!(!p.waits_for_b(), "{s:?}: A ends it");
     }
 }
 

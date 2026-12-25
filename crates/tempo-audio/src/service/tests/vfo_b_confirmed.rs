@@ -593,7 +593,6 @@ fn an_icom_s_ok_is_not_enough_under_split_or_in_satellite_mode() {
     for model in ICOMS {
         let mut radio = Radio::icom(model);
         radio.split = true;
-        radio.b = A;
         radio.a = 146_520_000;
         let ran = run(radio, false, at(PRESS, press_b));
         assert!(ran.allowed[PRESS..].iter().all(|a| !a), "{model}: split on");
