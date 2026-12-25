@@ -173,6 +173,9 @@ mod remote_window;
 mod render_log;
 #[cfg(test)]
 mod sat_fix_tests;
+/// A Settings save from the window and a message waiting to be sent.
+#[cfg(test)]
+mod save_keeps_over_tests;
 /// "Spot me": the operator's own activation to pota.app and the DX cluster, for the desktop and
 /// the Remote page alike.
 mod self_spot;
@@ -2707,9 +2710,9 @@ fn get_feed_health(health: State<'_, SharedHealth>) -> FeedHealth {
     read_feed_health(&health)
 }
 
-/// Each human DX-cluster node's standing, for Settings ▸ Services ▸ Integrations & Feeds (Spot
-/// Sources): the nodes built into this release and the operator's own, whether each is running
-/// and logged in, and why one is failing or skipped. Desktop only — the Remote page renders no
+/// Each human DX-cluster node's standing, for Settings ▸ Spots and alerts: the nodes
+/// built into this release and the operator's own, whether each is running and logged in, and why
+/// one is failing or skipped. Desktop only — the Remote page renders no
 /// Spot Sources section, and no Remote collection reads this.
 #[tauri::command]
 fn get_cluster_nodes() -> cluster_nodes::NodesView {
@@ -3160,7 +3163,7 @@ fn sanitize_profile(s: &str) -> Option<String> {
 /// declined on 2026-09-07. The reasons, so the next reader does not add it on the strength of
 /// that reply:
 ///
-/// * The extra-detail tier already has a switch — Settings ▸ Services ▸ Integrations & Feeds ▸
+/// * The extra-detail tier already has a switch — Settings ▸ Spots and alerts ▸
 ///   "Extra detail in the diagnostic log" — and it applies LIVE, with no restart. Whatever is
 ///   being chased is usually happening right now, so a flag that only takes effect on the next
 ///   launch is the worse instrument, not the better one.
@@ -13142,7 +13145,7 @@ impl PathStation {
             mygrid: st.mygrid.clone(),
             prop_engine: st.prop_engine.clone(),
             power: assumed_power(eng),
-            ant_gain_dbi: st.ant_tx_gain_dbi + st.ant_rx_gain_dbi,
+            ant_gain_dbi: st.prediction_gain_dbi(),
         }
     }
 }
@@ -13338,7 +13341,7 @@ async fn contact_path_day(
         (
             st.mygrid.clone(),
             st.station_power_w,
-            st.ant_tx_gain_dbi + st.ant_rx_gain_dbi,
+            st.prediction_gain_dbi(),
         )
     })
     .await?;
@@ -13374,7 +13377,7 @@ async fn get_path_regions(
             st.mygrid.clone(),
             st.prop_engine.clone(),
             assumed_power(&eng),
-            st.ant_tx_gain_dbi + st.ant_rx_gain_dbi,
+            st.prediction_gain_dbi(),
         )
     };
     let station_power_w = Some(power.watts);
@@ -14173,7 +14176,7 @@ async fn get_band_outlook(
             st.mygrid.clone(),
             st.prop_engine.clone(),
             assumed_power(&eng),
-            st.ant_tx_gain_dbi + st.ant_rx_gain_dbi,
+            st.prediction_gain_dbi(),
         )
     };
     let station_power_w = Some(power.watts);
@@ -14511,6 +14514,69 @@ mod storm_key_tests {
 }
 
 #[cfg(test)]
+mod antenna_counted_once_tests {
+    use super::{path_grades, path_regions, PathStation};
+    use propagation::SpaceWx;
+
+    /// One Yagi entered in both boxes, as the old hint asked for.
+    fn yagi_in_both() -> tempo_app::engine::Engine {
+        let mut e = tempo_app::engine::Engine::new("W9XYZ", "EN37", 0);
+        let mut s = e.settings().clone();
+        s.ant_tx_gain_dbi = 6.0;
+        s.ant_rx_gain_dbi = 6.0;
+        e.apply_settings(s);
+        e
+    }
+
+    /// Every prediction asks how well this station is heard, so it counts one gain, once.
+    #[test]
+    fn one_antenna_in_both_boxes_counts_once() {
+        let e = yagi_in_both();
+        assert_eq!(PathStation::read(&e).ant_gain_dbi, 6.0, "the path card");
+        let kept = (e.settings().ant_tx_gain_dbi, e.settings().ant_rx_gain_dbi);
+        assert_eq!(kept, (6.0, 6.0), "neither value is thrown away");
+        let shared = std::sync::Arc::new(super::Mutex::new(e));
+        let job = path_grades::capture(&shared, 0, None);
+        assert_eq!(job.ant_gain_dbi, 6.0, "the grades of the log");
+    }
+
+    /// The other predictions read their settings inside commands no test can call, so this reads
+    /// the source: nothing on the prediction side touches either gain itself.
+    #[test]
+    fn no_prediction_reads_the_gain_boxes_itself() {
+        for (file, text) in [
+            ("lib.rs", include_str!("lib.rs")),
+            ("path_grades.rs", include_str!("path_grades.rs")),
+        ] {
+            // Split so this test does not find itself.
+            for field in [
+                concat!("st.ant_tx", "_gain_dbi"),
+                concat!("st.ant_rx", "_gain_dbi"),
+            ] {
+                assert_eq!(text.matches(field).count(), 0, "{file}: {field}");
+            }
+        }
+        let asks = include_str!("lib.rs")
+            .matches(concat!("st.prediction", "_gain_dbi()"))
+            .count();
+        assert_eq!(
+            asks, 5,
+            "the path card, a contact's day, regions, outlook, DXpeditions"
+        );
+    }
+
+    /// A region sweep an older Nexus kept on disk, made with both gains added up, is not shown.
+    #[test]
+    fn a_sweep_kept_with_the_old_sum_is_not_served() {
+        let e = yagi_in_both();
+        let key = |gain: f64| {
+            path_regions::sweep_key(0, "EN37", "p533", Some(100.0), gain, &SpaceWx::default())
+        };
+        assert_ne!(key(6.0 + 6.0), key(PathStation::read(&e).ant_gain_dbi));
+    }
+}
+
+#[cfg(test)]
 mod dxped_windows_key_tests {
     use super::dxped_windows_key;
     use propagation::SpaceWx;
@@ -14557,7 +14623,7 @@ async fn get_dxped_windows(
             st.mygrid.clone(),
             st.prop_engine.clone(),
             assumed_power(&eng),
-            st.ant_tx_gain_dbi + st.ant_rx_gain_dbi,
+            st.prediction_gain_dbi(),
         )
     };
     let station_power_w = Some(power.watts);
@@ -18763,7 +18829,7 @@ async fn get_sat_sked(
     };
 
     let Some(here) = propagation::geo::maidenhead_to_latlon(mygrid.trim()) else {
-        return Err("Set your own grid square in Settings ▸ Station first".into());
+        return Err("Set your own grid square in Settings ▸ You first".into());
     };
     let Some(there) = propagation::geo::maidenhead_to_latlon(&their_grid) else {
         return Err(format!("{their_grid} is not a Maidenhead grid square"));
@@ -20733,7 +20799,7 @@ async fn start_moon_track(state: State<'_, SharedEngine>) -> Result<MoonTrackDto
         };
         let Some(obs) = propagation::geo::maidenhead_to_latlon(grid.trim()) else {
             return Err(
-                "Set your grid square in Settings ▸ Station first: where the Moon stands depends \
+                "Set your grid square in Settings ▸ You first: where the Moon stands depends \
                  on where you are."
                     .to_string(),
             );
@@ -22230,7 +22296,7 @@ mod contest_session_tests {
         let clash = Err(
             "TCP port 4533 is IC-9700's Network Address (127.0.0.1:4533), and FTDX10's rigctld \
              TCP Port is 4533 too: IC-9700 and FTDX10 could each read and command the other's \
-             radio. Give FTDX10 a different rigctld TCP Port (Settings ▸ Radio ▸ Advanced)."
+             radio. Give FTDX10 a different rigctld TCP Port (Settings ▸ Other programs)."
                 .to_string(),
         );
         assert_eq!(
@@ -25895,8 +25961,7 @@ mod contest_session_tests {
             Err(
                 "TCP port 4533 is IC-9700's Network Address (127.0.0.1:4533), and FTDX10's \
                  rigctld TCP Port is 4533 too: IC-9700 and FTDX10 could each read and command \
-                 the other's radio. Give FTDX10 a different rigctld TCP Port (Settings ▸ Radio \
-                 ▸ Advanced)."
+                 the other's radio. Give FTDX10 a different rigctld TCP Port (Settings ▸ Other programs)."
                     .to_string()
             )
         );
@@ -29070,8 +29135,8 @@ fn absent_serial_port(port: &str, present: impl FnOnce() -> Vec<String>) -> Opti
     Some(format!(
         "the rotator's serial port {port} is not on this computer, so rotctld was not started. \
          Serial ports here now: {here}. A Mac renames a USB serial port when it is plugged into \
-         a different socket or hub: if one of these is the controller, choose it in Settings > \
-         Radio > Rotator. Nexus checks again every {} s.",
+         a different socket or hub: if one of these is the controller, choose it in Settings ▸ \
+         Antenna and rotator ▸ Rotator. Nexus checks again every {} s.",
         ROTCTLD_RETRY.as_secs()
     ))
 }
@@ -29700,8 +29765,8 @@ mod rotctld_supervisor_tests {
                 "the rotator's serial port /dev/cu.usbmodem13201 is not on this computer, so \
                  rotctld was not started. Serial ports here now: /dev/cu.usbmodem113201. A Mac \
                  renames a USB serial port when it is plugged into a different socket or hub: if \
-                 one of these is the controller, choose it in Settings > Radio > Rotator. Nexus \
-                 checks again every 5 s."
+                 one of these is the controller, choose it in Settings ▸ Antenna and rotator ▸ \
+                 Rotator. Nexus checks again every 5 s."
             )
         );
         assert!(
@@ -34250,7 +34315,7 @@ fn sstv_send(
     // out of the pixels, for all 15 modes, clean and at 20 dB and 10 dB SNR.
     if tempo_sstv::plate_for(width, height, &mycall).is_none() {
         return Err(
-            "No callsign set — Settings → Station. SSTV identifies your station by burning \
+            "No callsign set — Settings ▸ You. SSTV identifies your station by burning \
              your call into the picture, so it will not transmit without one."
                 .to_string(),
         );
@@ -35038,7 +35103,7 @@ fn remove_station_profile_on(
 /// keychain. Write-only, like the station-wide key ([`set_qrz_logbook_key`]); never in the
 /// settings file. While the station is on that profile its contacts go up with this key; a
 /// profile with none uses the station-wide key. Unlike the station-wide key, saving one does not
-/// switch QRZ auto-upload on: that switch is the station's, in Settings ▸ Services.
+/// switch QRZ auto-upload on: that switch is the station's, in Settings ▸ Uploads and lookups.
 #[tauri::command(async)]
 fn set_station_profile_qrz_key(
     state: State<'_, SharedEngine>,
@@ -40597,7 +40662,7 @@ fn qrz_access(engine: &SharedEngine) -> Result<QrzAccess, String> {
     let owncall = engine_lock(engine).settings().mycall.trim().to_string();
     let key = qrz_logbook_key(engine)?.ok_or_else(|| {
         "No QRZ Logbook API key stored — this is the per-logbook key from logbook.qrz.com \
-         (Settings ▸ Services ▸ Confirmations ▸ QRZ), not your QRZ password."
+         (Settings ▸ Uploads and lookups ▸ Confirmations ▸ QRZ), not your QRZ password."
             .to_string()
     })?;
     Ok(QrzAccess {
@@ -42123,7 +42188,7 @@ fn read_need_alerts(
         // Re-sort: an activation that is ALSO a new one must land among the new ones.
         alerts.sort_by(|x, y| y.priority.cmp(&x.priority));
     }
-    // THE WATCH LIST (Settings ▸ Spots & Alerts): a heard station it names tops the board even
+    // THE WATCH LIST (Settings ▸ Spots and alerts): a heard station it names tops the board even
     // when it advances no award — operator 2026-09-24, "watched counts as needed", which is what
     // the retired wanted list did, fed now by the list the operator edits. Matched as the WATCH
     // tile matches the roster, the Stations list and Spots (`tempo_app::watchlist::watched`:
@@ -43410,7 +43475,7 @@ fn hrdlog_stamp(result: &str) -> (bool, ConnDetail) {
         "authFail" => (
             false,
             conn_detail!(
-                "HRDLog would not accept the upload code — check it in Settings ▸ Services ▸ \
+                "HRDLog would not accept the upload code — check it in Settings ▸ Uploads and lookups ▸ \
                  Confirmations ▸ HRDLog."
             ),
         ),
@@ -43441,7 +43506,7 @@ fn wrl_stamp(result: &str) -> (bool, ConnDetail) {
             false,
             conn_detail!(
                 "World Radio League would not accept the API key — check it in Settings ▸ \
-                 Services ▸ Confirmations ▸ World Radio League."
+                 Uploads and lookups ▸ Confirmations ▸ World Radio League."
             ),
         ),
         "pending" => (
@@ -43526,7 +43591,7 @@ fn cloudlog_stamp(class: propagation::live::cloudlog::CloudlogFailure) -> ConnDe
         F::NotConfigured => conn_detail!(
             "nothing was sent — the Cloudlog instance URL, API key or station profile id is \
              missing, or the URL is not https:// (plain http:// is for an address on your own \
-             network only). Set them in Settings ▸ Services ▸ Confirmations ▸ \
+             network only). Set them in Settings ▸ Uploads and lookups ▸ Confirmations ▸ \
              Cloudlog / Wavelog."
         ),
         F::Unreachable => conn_detail!(
@@ -43535,13 +43600,13 @@ fn cloudlog_stamp(class: propagation::live::cloudlog::CloudlogFailure) -> ConnDe
              connection log has the exact message."
         ),
         F::Credentials => conn_detail!(
-            "the instance rejected the API key — check it in Settings ▸ Services ▸ \
+            "the instance rejected the API key — check it in Settings ▸ Uploads and lookups ▸ \
              Confirmations ▸ Cloudlog / Wavelog, and that \
              it is not a read-only key."
         ),
         F::NotAnApi => conn_detail!(
             "the URL answered, but not as a Cloudlog/Wavelog QSO API — check the instance URL \
-             in Settings ▸ Services ▸ Confirmations ▸ Cloudlog / Wavelog (Nexus appends \
+             in Settings ▸ Uploads and lookups ▸ Confirmations ▸ Cloudlog / Wavelog (Nexus appends \
              /index.php/api/qso itself)."
         ),
         F::RecordRefused => conn_detail!(
@@ -47220,7 +47285,7 @@ use screen_reason::ScreenReason;
 /// No key stored. Not a service failure at all, and the remedy is a Settings field.
 const QRZ_SYNC_NO_KEY: ConnDetail = conn_detail!(
     "no QRZ Logbook API key is stored — this is the per-logbook key from logbook.qrz.com \
-     (Settings ▸ Services ▸ Confirmations ▸ QRZ), not the QRZ password."
+     (Settings ▸ Uploads and lookups ▸ Confirmations ▸ QRZ), not the QRZ password."
 );
 /// The sync never got an answer. D#181's lesson: a transport failure is not a credential
 /// failure, and sending the operator to check their key is exactly the wrong misdirection.
@@ -47253,7 +47318,7 @@ const QRZ_SYNC_NO_PROGRESS: ConnDetail = conn_detail!(
 );
 /// QRZ answered and refused. The class; never QRZ's wording, which is the leak.
 const QRZ_SYNC_REFUSED: ConnDetail = conn_detail!(
-    "QRZ took the request and refused it — check the Logbook API key in Settings ▸ Services ▸ \
+    "QRZ took the request and refused it — check the Logbook API key in Settings ▸ Uploads and lookups ▸ \
      Confirmations ▸ QRZ. This session's connection log has QRZ's own wording."
 );
 
@@ -47586,7 +47651,7 @@ fn sync_qrz_from_keychain(
             detail: QRZ_SYNC_NO_KEY,
             message: ScreenReason::new(
                 "No QRZ Logbook API key stored — this is the per-logbook key from \
-                 logbook.qrz.com (Settings ▸ Services ▸ Confirmations ▸ QRZ), NOT your \
+                 logbook.qrz.com (Settings ▸ Uploads and lookups ▸ Confirmations ▸ QRZ), NOT your \
                  QRZ password."
                     .to_string(),
             ),
@@ -49343,7 +49408,7 @@ async fn callbook_lookup_live(
             which.push("HamQTH");
         }
         Err(format!(
-            "Callbook lookup needs your {} password — add it in Settings ▸ Logbook ▸ Callbook \
+            "Callbook lookup needs your {} password — add it in Settings ▸ Uploads and lookups ▸ Callbook \
              lookups. \
              For QRZ this is your QRZ.com login password, NOT the Logbook API key (that key \
              only uploads QSOs).",
@@ -50013,7 +50078,7 @@ async fn qrz_test_connection_impl(profile: Option<&str>, mycall: &str) -> Result
     let QrzBookKey { user, key } =
         pick_qrz_logbook_key(profile.map(String::from).as_slice(), &read_keychain_secret)?
         .ok_or_else(|| {
-            "No QRZ Logbook API key stored — note this is the per-logbook key from              logbook.qrz.com (Settings ▸ Logbook ▸ API), NOT your QRZ password."
+            "No QRZ Logbook API key stored — note this is the per-logbook key from              logbook.qrz.com (Settings ▸ Uploads and lookups ▸ Confirmations ▸ QRZ), NOT your QRZ password."
                 .to_string()
         })?;
     let body = tempo_core::qrz::build_status_body(&key);
@@ -51852,7 +51917,7 @@ static QRZ_CORRECT_MISS: std::sync::Mutex<Option<(tempo_core::qrz::QrzMissRecove
 
 /// No key for the correction, in the same sentence the push path uses.
 const QRZ_CORRECT_NO_KEY: &str =
-    "No QRZ Logbook API key stored — set it in Settings ▸ Services ▸ Confirmations ▸ QRZ.";
+    "No QRZ Logbook API key stored — set it in Settings ▸ Uploads and lookups ▸ Confirmations ▸ QRZ.";
 
 /// The per-logbook API key a correction of `record` is made with: the one its upload took
 /// ([`qrz_push_call_and_profiles`]), the key of the profile it was LOGGED under, else the
@@ -52502,7 +52567,7 @@ fn clublog_push_qso_impl(
     // API key: Settings first, else the build-time baked key (official installer).
     let api_key = effective_clublog_key(&api_setting);
     if api_key.is_empty() {
-        return Err("This build has no ClubLog application key. Official installers bundle one; building from source, get a free key at clublog.org/requestapikey.php and add it in Settings ▸ Confirmations.".to_string());
+        return Err("This build has no ClubLog application key. Official installers bundle one; building from source, get a free key at clublog.org/requestapikey.php and add it in Settings ▸ Uploads and lookups ▸ Confirmations.".to_string());
     }
     if email.is_empty() {
         return Err("Set your ClubLog email in Settings first.".to_string());
@@ -53421,7 +53486,7 @@ fn cloudlog_refusal_line(
         F::Refused => "the instance refused the upload",
     };
     Some(format!(
-        "not retrying the QSO with {call}: {why}. Fix it in Settings ▸ Services ▸ \
+        "not retrying the QSO with {call}: {why}. Fix it in Settings ▸ Uploads and lookups ▸ \
          Confirmations ▸ Cloudlog / Wavelog. This contact is not sent again on its own — to add \
          it afterwards, use Logbook ▸ Export ADIF and import the file into Wavelog or Cloudlog"
     ))
@@ -58414,7 +58479,7 @@ mod repeater_search_tests {
         let mut refused = Fixture::new(Ok(HEARHAM_EN52));
         refused.token = "rbuapp_refused".into();
         refused.repeaterbook = Err(
-            "RepeaterBook: token rejected — check the token in Settings ▸ Services ▸ Confirmations"
+            "RepeaterBook: token rejected — check the token in Settings ▸ Uploads and lookups ▸ Confirmations"
                 .into(),
         );
         let r = refused.search(EN52).expect("a refused token");
@@ -59103,11 +59168,11 @@ fn broker_bind_backoff(attempts: u32) -> std::time::Duration {
 fn broker_bind_message(port: u16, err: &std::io::Error) -> String {
     if err.kind() == std::io::ErrorKind::AddrInUse {
         format!(
-            "Not sharing this radio: another program is already listening on 127.0.0.1:{port}              — usually your own rigctld, a second copy of Nexus, or another radio's daemon.              Nexus does not need this port to drive the radio, so if that other program is the              one you want, switch off \"Share this radio with other programs\" in Settings ▸              Radio. To go on sharing through Nexus instead, set \"Sharing port\" to a number              nothing else uses. Retrying quietly."
+            "Not sharing this radio: another program is already listening on 127.0.0.1:{port}              — usually your own rigctld, a second copy of Nexus, or another radio's daemon.              Nexus does not need this port to drive the radio, so if that other program is the              one you want, switch off \"Share this radio with other programs\" in Settings ▸              Other programs. To go on sharing through Nexus instead, set \"Sharing port\" to a number              nothing else uses. Retrying quietly."
         )
     } else {
         format!(
-            "Not sharing this radio: 127.0.0.1:{port} was refused — {err}. Set \"Sharing port\"              in Settings ▸ Radio to a port this computer will allow, or switch off \"Share this              radio with other programs\". Retrying quietly."
+            "Not sharing this radio: 127.0.0.1:{port} was refused — {err}. Set \"Sharing port\"              in Settings ▸ Other programs to a port this computer will allow, or switch off \"Share this              radio with other programs\". Retrying quietly."
         )
     }
 }
@@ -59399,7 +59464,7 @@ fn program_key_refusal(e: &Engine, voice_mem: bool) -> String {
     // context hold — the band or radio moved under a client that had permission — which
     // has no accessor of its own and is the only remaining way to get here.
     if !e.settings().cat_broker_ptt {
-        "\"Other programs may key transmit\" is off in Settings ▸ Radio".to_string()
+        "\"Other programs may key transmit\" is off in Settings ▸ Power and safety".to_string()
     } else if !e.tx_enabled() {
         "Enable TX is off in Nexus — arm transmit before an external program can key".to_string()
     } else if !e.tx_allowed() {
@@ -63254,7 +63319,7 @@ fn start_on_the_logbook(
                 conn_log(
                     "ClubLog",
                     "error",
-                    "auto-upload paused — no ClubLog credentials stored (set them in Settings ▸ Confirmations)",
+                    "auto-upload paused — no ClubLog credentials stored (set them in Settings ▸ Uploads and lookups ▸ Confirmations)",
                 );
             }
             if creds_ready == Some(true) {
@@ -63617,7 +63682,7 @@ fn start_on_the_logbook(
                                         tempo_app::fdevent::HostFailure::of_bind(&e),
                                         format!(
                                             "couldn't host on port {port}: {e} — change the \
-                                             Host port in Settings ▸ Contesting or stop the \
+                                             Host port in Settings ▸ Contests or stop the \
                                              program using it."
                                         ),
                                     )
@@ -63806,7 +63871,7 @@ fn start_on_the_logbook(
                             Err(e) => {
                                 let msg = format!(
                                     "couldn't serve the scoreboard on port {port}: {e} — \
-                                     change the Board port in Settings ▸ Contesting or stop \
+                                     change the Board port in Settings ▸ Contests or stop \
                                      the program using it. Retrying quietly."
                                 );
                                 {
@@ -63911,7 +63976,7 @@ fn start_on_the_logbook(
                             Err(e) => {
                                 let msg = format!(
                                     "couldn't serve Connect on port {port}: {e} — change the \
-                                     port in Settings ▸ Appearance or stop the program using \
+                                     port in Settings ▸ Remote or stop the program using \
                                      it. Retrying quietly."
                                 );
                                 {
@@ -81418,8 +81483,8 @@ mod tests {
 
     /// Editing a profile the station is not on during a CQ run is only written to disk: no settings
     /// apply, so the over already planned keys in its slot (the radio loop builds it with the Engine
-    /// unlocked, and an apply in between cancels it). CONTROL: the same over is cancelled by a
-    /// settings apply, which is what saving the profile the station is on still runs.
+    /// unlocked, and an apply that affects transmitting cancels it in between). CONTROL: the same
+    /// over is cancelled by such an apply.
     #[test]
     fn saving_a_profile_the_station_is_not_on_keeps_the_planned_over() {
         let _publishing = crate::publishing_saves();
@@ -81457,9 +81522,10 @@ mod tests {
         assert!(applied.is_none(), "the list alone: no settings apply");
         assert_eq!(e.settings().station_profiles[1].antenna, "Vertical");
         drop(e);
-        // CONTROL: a settings apply between plan and key cancels the over.
+        // CONTROL: an apply that changes a transmit setting between plan and key cancels the over.
         let plan = plan_cq(&engine, 2);
-        let now = engine_lock(&engine).settings().clone();
+        let mut now = engine_lock(&engine).settings().clone();
+        now.tx_watchdog_min += 1;
         crate::save_and_publish(&engine, now, false).expect("applied");
         let wave = plan.waveform.build();
         assert!(engine_lock(&engine).commit_tx(&plan, wave, 2).is_empty());

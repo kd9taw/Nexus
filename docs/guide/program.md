@@ -13,7 +13,7 @@ hearham's listings only.
 Repeaters ships on: it is enabled under the **Just getting started**,
 **POTA / SOTA** and **6m / VHF** goal profiles and wherever no goal profile was
 chosen, and off only under DX chasing and contesting; it toggles either way in
-[Settings ▸ App ▸ Features](settings-reference.md#features).
+[Settings ▸ Nexus itself ▸ Features](settings-reference.md#features).
 
 <!-- TODO: capture screenshot — the Repeaters section on a wide window: fetched results on the left showing FM rows plus one badged DMR row and one OFF-AIR row, a six-channel list built on the right, the whole delivery row visible under it -->
 
@@ -36,7 +36,7 @@ list scrolling by itself; narrower, the map sits above the list and the list
 takes the rest of the height.
 
 **Near** is the one place that says where to search. **My station** carries
-your grid from [Settings ▸ Station](settings-reference.md#station) and needs no
+your grid from [Settings ▸ You](settings-reference.md#you) and needs no
 input at all. Beside it, one box takes a grid square or a city: a locator (four
 or six characters, `DM79`) is the place as typed; anything else ("Gatlinburg
 TN") is a town, geocoded when you press **Search** or Enter — never per

@@ -254,7 +254,7 @@ spot goes to and which one an APRS tune goes to.
 
 | Integration | What it does |
 |---|---|
-| **WSJT-X UDP protocol** | Full outbound Decode / Status / QsoLogged / Heartbeat + inbound HaltTx, Clear, Replay, Location, Highlight — JTAlert and GridTracker see a WSJT-X. Off until you switch on **WSJT-X UDP API** in Settings ▸ Services ▸ Integrations & Feeds |
+| **WSJT-X UDP protocol** | Full outbound Decode / Status / QsoLogged / Heartbeat + inbound HaltTx, Clear, Replay, Location, Highlight — JTAlert and GridTracker see a WSJT-X. Off until you switch on **WSJT-X UDP API** in Settings ▸ Other programs ▸ WSJT-X and programs that speak its UDP |
 | **CAT broker** | Nexus serves a rigctld-compatible TCP port so WSJT-X, N1MM+, and loggers share the radio through it |
 | **Companion mode** | Ride an upstream WSJT-X / JTDX / MSHV decode stream over UDP instead of owning the rig |
 | **N1MM+** | Native `<contactinfo>` UDP broadcast. **Broadcast every QSO** sends each logged contact, event or not, from every mode. Point a map app such as GridTracker at the address and contacts plot as you log them. Off until you switch it on |
@@ -308,7 +308,7 @@ step at a time, and your first contact.
 > Run anyway*. Verify the download against the `SHA-256` published on the
 > [release page](https://github.com/kd9taw/Nexus/releases/latest).
 >
-> On a slower Raspberry Pi, **Settings ▸ FT8 / FT4 ▸ Decode depth ▸ Fast** keeps FT8/FT4 decoding in real time.
+> On a slower Raspberry Pi, **Settings ▸ FT8 and FT4 ▸ Decode depth ▸ Fast** keeps FT8/FT4 decoding in real time.
 
 ## Status — the honest version
 
@@ -334,7 +334,7 @@ still says what a thing does *not* do, and so does every entry in the changelog.
   2026-07-26), and their **sensitivity figures are still simulation numbers**. On-air
   decode-rate-vs-SNR is the open gate and the single most useful contribution you can make.
 - **CW and Phone cockpits** are casual and ragchew grade by design: macros, voice keyer, panadapter,
-  live decoder, WinKeyer support, full logging. In a contest picked on the Contesting tab (CQ WW
+  live decoder, WinKeyer support, full logging. In a contest picked on the Contests tab (CQ WW
   RTTY among them) the log strip takes that contest's exchange and flags dupes, and the contest log
   exports to Cabrillo. Neither cockpit runs a contest for you.
 - **Windows, macOS, Linux and Raspberry Pi** builds ship together every release.
@@ -440,7 +440,7 @@ Nexus is **free software under the [GNU GPL v3](COPYING)** (GPL-3.0-only).
   JTDX callsign database `ALLCALL7.TXT` it uses to filter false decodes. JTDX's SWL mode, which
   the port left out, is carried over from JTDX 2.2.159 itself. Nexus's **JTDX-style FT4
   decoder** is JTDX 2.2.159's FT4 decoder, vendored at `libtempo/vendor/wsjtx/lib/ft4jtdx/`.
-  WSJT-X's standard decoders stay one setting away (Settings ▸ FT8 / FT4 ▸ Decoder). See
+  WSJT-X's standard decoders stay one setting away (Settings ▸ FT8 and FT4 ▸ Decoder). See
   **[NOTICE](NOTICE)**.
 - **[qracodes](https://github.com/IV3NWV/qracodes)** — **Nico Palermo IV3NWV** / Microtelecom Srl
   (© 2016, GPL-3.0-or-later). The Q-ary Repeat-Accumulate LDPC codec that **Q65** decodes with,

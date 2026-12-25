@@ -177,3 +177,12 @@ describe('a file the station could not read, and kept', () => {
     expect(notices()).toHaveLength(1)
   })
 })
+
+describe('what was typed in Settings and not saved when Nexus closed', () => {
+  it('is named once at the next start, and says no reason it cannot know', async () => {
+    localStorage.setItem('nexus.settings.waiting', JSON.stringify(['Baud', 'Stop CQ after N calls']))
+    await openApp()
+    expect(await screen.findByText('Nexus closed before it had saved: Baud, Stop CQ after N calls. Check it in Settings.')).toBeTruthy()
+    expect(localStorage.getItem('nexus.settings.waiting')).toBeNull()
+  })
+})

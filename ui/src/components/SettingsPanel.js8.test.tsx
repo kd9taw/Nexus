@@ -10,6 +10,8 @@
 // a setting (session-only, spec G3) and this file asserts its absence.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, within, waitFor } from '@testing-library/react'
+import { findPageRow } from './settingsPages.testkit'
+import { keepsWhatItIsSent, saveAll } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import { patchSettings } from '../settings/patch'
@@ -108,7 +110,7 @@ afterEach(cleanup)
 
 async function openJs8(): Promise<HTMLFieldSetElement> {
   renderPanel()
-  fireEvent.click(await screen.findByRole('tab', { name: 'JS8' }))
+  fireEvent.click(await findPageRow('JS8'))
   // The panel renders once the settings promise lands; wait on a JS8 control, not the legend
   // (the word "JS8" also appears in hint text).
   await screen.findByText('Transmit speed')
@@ -308,9 +310,10 @@ describe('Settings ▸ JS8', () => {
     }
   })
 
-  // JS8Call refuses OK while either is in its Groups field, whatever else changed
-  // (Configuration.cpp:2449-2453, asked by accept() at :2595), reading the field upper-cased.
-  it('a settings file that already holds one still loads, and no save goes through until it is taken out', async () => {
+  // JS8Call refuses OK while either is in its Groups field, whatever else changed (Configuration.cpp:2449-2453, asked by
+  // accept() at :2595). There is no one OK here: another setting saves by itself, and the Groups box is refused at every
+  // change of it until the group is out.
+  it('a settings file that already holds one still loads, and no change of the groups goes through until it is taken out', async () => {
     for (const [stored, group] of [[['@APRSIS'], '@APRSIS'], [['@ARES', '@js8net'], '@JS8NET']] as const) {
       api.get('getSettings').mockImplementation(() =>
         Promise.resolve({ ...defaultSettings, ...js8Defaults, js8Groups: [...stored], mycall: 'KD9TAW', mygrid: 'EN52' } as never),
@@ -318,7 +321,7 @@ describe('Settings ▸ JS8', () => {
       api.get('setSettings').mockClear()
       const fs = await openJs8()
       expect((control(fs, 'Groups') as HTMLInputElement).value, `${group}: it loads as it was`).toBe(stored.join(', '))
-      fireEvent.change(control(fs, 'Idle watchdog (minutes)'), { target: { value: '30' } })
+      fireEvent.change(control(fs, 'Groups'), { target: { value: `${stored.join(', ')}, @FUN` } })
       await clickSave()
       await waitFor(() =>
         expect(screen.queryByRole('alert')?.textContent ?? '', `${group}: the reason`).toContain(
@@ -340,14 +343,15 @@ describe('Settings ▸ JS8', () => {
     api.get('getSettings').mockImplementation(() =>
       Promise.resolve({ ...defaultSettings, ...js8Defaults, js8Groups: ['@APRSIS'], mycall: 'KD9TAW', mygrid: 'EN52' } as never),
     )
-    await openJs8()
+    const fs = await openJs8()
+    fireEvent.change(control(fs, 'Groups'), { target: { value: '@APRSIS, @FUN' } })
     await clickSave()
     await waitFor(() =>
       expect(screen.queryByRole('alert')?.textContent ?? '', 'control: the Save is refused').toContain(
         '@APRSIS is a group that cannot be joined',
       ),
     )
-    fireEvent.click(await screen.findByRole('tab', { name: 'App' }))
+    fireEvent.click(await screen.findByRole('tab', { name: 'Nexus itself' }))
     fireEvent.click(await screen.findByRole('switch', { name: 'Turn on beta updates' }))
     await waitFor(() => expect(api.get('setBetaUpdates'), 'the beta switch still saves').toHaveBeenCalledWith(true))
     // The CW cockpit's macro-set switch, as it writes it.
@@ -362,6 +366,7 @@ describe('Settings ▸ JS8', () => {
   // keys unattended, and its hint says so) and "Never spot these callsigns" (`SpotBlacklist`, read
   // upper-cased).
   it('the @APRSIS switch reads off, the APRS-IS relay off, the never-spot list empty, and each saves', async () => {
+    keepsWhatItIsSent(api)
     const fs = await openJs8()
     const aprs = control(fs, 'Spot @APRSIS messages to APRS-IS')
     const relay = control(fs, 'Relay APRS-IS messages to heard stations')
@@ -384,12 +389,9 @@ describe('Settings ▸ JS8', () => {
   })
 })
 
-/** The footer Save (`type="submit"`); other sections carry their own "Save …" buttons. */
+/** Everything on the page saved. */
 async function clickSave() {
-  const save = (await screen.findAllByRole('button', { name: 'Save' })).find(
-    (b) => (b as HTMLButtonElement).type === 'submit',
-  )!
-  fireEvent.click(save)
+  await saveAll()
 }
 
 // JS8Call's two send options, off as it ships them: "Hold PTT between frames while there are more to
@@ -398,6 +400,7 @@ async function clickSave() {
 // neither key, and reads off.
 describe('Settings ▸ JS8 ▸ Sending', () => {
   it('Hold PTT between frames and Allow TX offset changes while sending read off, and save on', async () => {
+    keepsWhatItIsSent(api)
     const fs = await openJs8()
     for (const label of ['Hold PTT between frames', 'Allow TX offset changes while sending']) {
       const sw = control(fs, label)

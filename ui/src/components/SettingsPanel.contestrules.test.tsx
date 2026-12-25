@@ -7,6 +7,7 @@
 // last checked, and a line that stays after a check that failed (the toast alone is gone in seconds).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor, within } from '@testing-library/react'
+import { findPageRow } from './settingsPages.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import { pushToast } from '../toast'
@@ -87,7 +88,7 @@ beforeEach(() => {
 afterEach(cleanup)
 beforeEach(() => vi.mocked(pushToast).mockClear())
 
-const openTab = async (name: string) => fireEvent.click(await screen.findByRole('tab', { name }))
+const openTab = async (name: string) => fireEvent.click(await findPageRow(name))
 
 
 const SECTION = '#settings-contest-rules-updates'
@@ -110,7 +111,7 @@ describe('the rules data has its own section, last on the tab', () => {
   it('holds the button, under its own heading, after every other section', async () => {
     rulesAre(CURRENT)
     renderPanel()
-    await openTab('Contesting')
+    await openTab('Contests')
     const btn = await checkButton()
     expect(btn.closest('fieldset.settings-section')!.id).toBe('settings-contest-rules-updates')
     expect(section().querySelector('legend')!.textContent).toBe('Contest list and rules updates')
@@ -122,7 +123,7 @@ describe('the rules data has its own section, last on the tab', () => {
   it('the first card no longer holds it: no button, no status line, no hint', async () => {
     rulesAre(CURRENT)
     renderPanel()
-    await openTab('Contesting')
+    await openTab('Contests')
     await checkButton()
     await waitFor(() => expect(statusLines()).toContain(STATUS))
     const card = document.querySelector('#settings-contest-pick') as HTMLElement
@@ -139,7 +140,7 @@ describe('the rules data has its own section, last on the tab', () => {
     for (const fdEvent of ['ilqp', 'arrlfd', 'wfd']) {
       holding({ fdEvent })
       renderPanel()
-      await openTab('Contesting')
+      await openTab('Contests')
       expect((await checkButton()).closest('fieldset')!.id, fdEvent).toBe('settings-contest-rules-updates')
       cleanup()
     }
@@ -151,7 +152,7 @@ describe('Check for rules updates does what it did', () => {
     rulesAre(CURRENT)
     api.get('fetchFdRules').mockImplementation(() => Promise.resolve({ ...CURRENT, fetchedAt: 1_800_000_000 } as never))
     renderPanel()
-    await openTab('Contesting')
+    await openTab('Contests')
     fireEvent.click(await checkButton())
     await waitFor(() => expect(pushToast).toHaveBeenCalled())
     expect(api.get('fetchFdRules')).toHaveBeenCalledTimes(1)
@@ -166,7 +167,7 @@ describe('Check for rules updates does what it did', () => {
       Promise.resolve({ ...CURRENT, installedGenerated: `${YEAR}-12-05T08:00:00Z`, fetchedAt: 1_800_000_000 } as never),
     )
     renderPanel()
-    await openTab('Contesting')
+    await openTab('Contests')
     fireEvent.click(await checkButton())
     await waitFor(() => expect(pushToast).toHaveBeenCalled())
     expect(pushToast).toHaveBeenCalledWith(`Rules data downloaded — applies at next launch (data ${YEAR}-12-05).`, 'success', 5000)
@@ -180,7 +181,7 @@ describe('Check for rules updates does what it did', () => {
     let finish: (st: unknown) => void = () => {}
     api.get('fetchFdRules').mockImplementation(() => new Promise((res) => { finish = res }))
     renderPanel()
-    await openTab('Contesting')
+    await openTab('Contests')
     const btn = await checkButton()
     fireEvent.click(btn)
     await waitFor(() => expect(btn.textContent).toBe('Checking…'))
@@ -194,7 +195,7 @@ describe('Check for rules updates does what it did', () => {
     rulesAre(CURRENT)
     api.get('fetchFdRules').mockImplementation(() => Promise.reject(new Error('no route to host')))
     renderPanel()
-    await openTab('Contesting')
+    await openTab('Contests')
     const FAILED = 'The last check failed: no route to host.'
     // CONTROL: before any check there is no such line.
     await checkButton()
@@ -217,7 +218,7 @@ describe('the status line says which data is in use and when it was checked', ()
   it('the data in use, and that this computer has never checked', async () => {
     rulesAre(CURRENT)
     renderPanel()
-    await openTab('Contesting')
+    await openTab('Contests')
     await checkButton()
     await waitFor(() => expect(statusLines()).toEqual([STATUS]))
     expect(checkedLine()).toBe('Not checked yet on this computer.')
@@ -226,7 +227,7 @@ describe('the status line says which data is in use and when it was checked', ()
   it('when it was last checked, in the operator\'s own date format', async () => {
     rulesAre({ ...CURRENT, fetchedAt: 1_796_824_920 })
     renderPanel()
-    await openTab('Contesting')
+    await openTab('Contests')
     await checkButton()
     await waitFor(() =>
       expect(checkedLine()).toBe(`Last checked ${displayLocalDateTime(new Date(1_796_824_920 * 1000))}`),
@@ -238,7 +239,7 @@ describe('the status line says which data is in use and when it was checked', ()
     rulesAre(CURRENT)
     api.get('fetchFdRules').mockImplementation(() => Promise.resolve({ ...CURRENT, fetchedAt: 1_800_000_000 } as never))
     renderPanel()
-    await openTab('Contesting')
+    await openTab('Contests')
     fireEvent.click(await checkButton())
     await waitFor(() =>
       expect(checkedLine()).toBe(`Last checked ${displayLocalDateTime(new Date(1_800_000_000 * 1000))}`),
@@ -248,7 +249,7 @@ describe('the status line says which data is in use and when it was checked', ()
   it('the station could not say: the list that came with this version', async () => {
     rulesAre(null)
     renderPanel()
-    await openTab('Contesting')
+    await openTab('Contests')
     await checkButton()
     expect(statusLines()).toEqual(['Using the contest list that came with this version of Nexus.'])
   })
@@ -256,7 +257,7 @@ describe('the status line says which data is in use and when it was checked', ()
   it('a downloaded file waiting for the next start', async () => {
     rulesAre({ ...CURRENT, installedGenerated: `${YEAR}-12-05T08:00:00Z`, fetchedAt: 1_796_824_920 })
     renderPanel()
-    await openTab('Contesting')
+    await openTab('Contests')
     await checkButton()
     await waitFor(() =>
       expect(statusLines()).toEqual([
@@ -269,7 +270,7 @@ describe('the status line says which data is in use and when it was checked', ()
   it('CONTROL: a downloaded file that is the one in use is not "waiting"', async () => {
     rulesAre({ ...CURRENT, installedGenerated: CURRENT.activeGenerated, fetchedAt: 1_796_824_920 })
     renderPanel()
-    await openTab('Contesting')
+    await openTab('Contests')
     await checkButton()
     await waitFor(() => expect(statusLines()).toEqual([STATUS]))
   })
@@ -278,7 +279,7 @@ describe('the status line says which data is in use and when it was checked', ()
     holding({ fdEvent: 'ilqp' })
     rulesAre({ ...CURRENT, rulesYear: YEAR - 1, activeGenerated: `${YEAR - 1}-11-21T08:00:00Z` })
     renderPanel()
-    await openTab('Contesting')
+    await openTab('Contests')
     await checkButton()
     const STALE = `Rules data is from ${YEAR - 1}. Check for updates before your next contest.`
     await waitFor(() => expect(statusLines()).toContain(STALE))
@@ -287,7 +288,7 @@ describe('the status line says which data is in use and when it was checked', ()
     // CONTROL: this year's rules carry no such line.
     rulesAre(CURRENT)
     renderPanel()
-    await openTab('Contesting')
+    await openTab('Contests')
     await checkButton()
     await waitFor(() => expect(statusLines()).toEqual([STATUS]))
   })
@@ -309,7 +310,7 @@ describe('the automatic check: a switch in a build with the key, words in one wi
   it('a build with no key: no switch, and the hint says only the button checks', async () => {
     rulesAre(KEYLESS)
     renderPanel()
-    await openTab('Contesting')
+    await openTab('Contests')
     await checkButton()
     await waitFor(() => expect(statusLines()).toContain(STATUS))
     expect(autoSwitch()).toBeNull()
@@ -321,7 +322,7 @@ describe('the automatic check: a switch in a build with the key, words in one wi
   it('a build with the key: the switch, on, with what it fetches, from where, how often and how to stop it', async () => {
     rulesAre(KEYED)
     renderPanel()
-    await openTab('Contesting')
+    await openTab('Contests')
     await waitFor(() => expect(autoSwitch()).not.toBeNull())
     expect(autoSwitch()!.getAttribute('aria-checked')).toBe('true')
     expect(autoSwitch()!.disabled).toBe(false)
@@ -335,7 +336,7 @@ describe('the automatic check: a switch in a build with the key, words in one wi
     rulesAre(KEYED)
     api.get('setFdRulesAutoCheck').mockImplementation((on: unknown) => Promise.resolve({ ...KEYED, autoCheck: on } as never))
     renderPanel()
-    await openTab('Contesting')
+    await openTab('Contests')
     await waitFor(() => expect(autoSwitch()).not.toBeNull())
     fireEvent.click(autoSwitch()!)
     expect(api.get('setFdRulesAutoCheck')).toHaveBeenCalledWith(false)
@@ -351,7 +352,7 @@ describe('the automatic check: a switch in a build with the key, words in one wi
     rulesAre({ ...KEYED, autoCheck: false })
     api.get('setFdRulesAutoCheck').mockImplementation(() => Promise.reject(new Error('That can only be done at the station, on its own screen.')))
     renderPanel()
-    await openTab('Contesting')
+    await openTab('Contests')
     await waitFor(() => expect(autoSwitch()).not.toBeNull())
     expect(autoSwitch()!.getAttribute('aria-checked')).toBe('false')
     fireEvent.click(autoSwitch()!)
@@ -364,7 +365,7 @@ describe('the automatic check: a switch in a build with the key, words in one wi
     api.get('clientStatus').mockImplementation(() => Promise.resolve({ station: 'shack' } as never))
     rulesAre(KEYED)
     renderPanel()
-    await openTab('Contesting')
+    await openTab('Contests')
     await waitFor(() => expect(autoSwitch()?.disabled).toBe(true))
     expect(autoSwitch()!.getAttribute('aria-checked')).toBe('true')
     expect(section().querySelector('[data-set-at-station="fdRulesAutoCheck"]')!.textContent).toBe('Set at the station')
@@ -375,7 +376,7 @@ describe('the automatic check: a switch in a build with the key, words in one wi
   it('CONTROL: at the station itself the same switch is live and carries no such line', async () => {
     rulesAre(KEYED)
     renderPanel()
-    await openTab('Contesting')
+    await openTab('Contests')
     await waitFor(() => expect(autoSwitch()).not.toBeNull())
     expect(autoSwitch()!.disabled).toBe(false)
     expect(section().querySelector('[data-set-at-station]')).toBeNull()
@@ -388,7 +389,7 @@ describe('the automatic check: a switch in a build with the key, words in one wi
       Promise.resolve({ ...KEYED, activeGenerated: NEW, installedGenerated: NEW, fetchedAt: 1_800_000_000, attemptedAt: 1_800_000_000, lastResult: 'installed' } as never),
     )
     renderPanel()
-    await openTab('Contesting')
+    await openTab('Contests')
     fireEvent.click(await checkButton())
     await waitFor(() => expect(pushToast).toHaveBeenCalled())
     expect(pushToast).toHaveBeenCalledWith(`Rules data updated: the newer file is in use (data ${YEAR}-12-05).`, 'success', 5000)
@@ -403,7 +404,7 @@ describe('the automatic check: a switch in a build with the key, words in one wi
         Promise.resolve({ ...st, installedGenerated: `${YEAR}-12-05T08:00:00Z`, fetchedAt: 1_800_000_000, attemptedAt: 1_800_000_000, lastResult: 'nextLaunch' } as never),
       )
       renderPanel()
-      await openTab('Contesting')
+      await openTab('Contests')
       fireEvent.click(await checkButton())
       await waitFor(() => expect(pushToast).toHaveBeenCalled())
       expect(pushToast).toHaveBeenCalledWith(`Rules data downloaded — applies at next launch (data ${YEAR}-12-05).`, 'success', 5000)
@@ -426,7 +427,7 @@ describe('the automatic check: a switch in a build with the key, words in one wi
     for (const [over, line] of cases) {
       rulesAre({ ...KEYED, attemptedAt: 1_796_824_920, fetchedAt: 1_796_824_920, ...over })
       renderPanel()
-      await openTab('Contesting')
+      await openTab('Contests')
       await checkButton()
       await waitFor(() => expect(statusLines(), String(over.lastResult)).toEqual([STATUS, line]))
       // Drawn as a warning exactly when something was refused or could not be saved.
@@ -441,7 +442,7 @@ describe('the automatic check: a switch in a build with the key, words in one wi
     for (const over of [{ lastResult: 'nextLaunch' }, { lastResult: '' }]) {
       rulesAre({ ...KEYED, attemptedAt: 1_796_824_920, ...over })
       renderPanel()
-      await openTab('Contesting')
+      await openTab('Contests')
       await checkButton()
       await waitFor(() => expect(statusLines()).toEqual([STATUS]))
       cleanup()
@@ -455,7 +456,7 @@ describe('the automatic check: a switch in a build with the key, words in one wi
     const warns = () => section().querySelectorAll('.settings-warn').length
     rulesAre({ ...KEYED, attemptedAt: 1_800_000_000, fetchedAt: 1_796_824_920, lastResult: 'current' })
     renderPanel()
-    await openTab('Contesting')
+    await openTab('Contests')
     await checkButton()
     await waitFor(() => expect(statusLines()).toEqual([STATUS, 'The last check found the rules current.']))
     expect(section().querySelector('[data-rules-checked]')!.textContent).toBe(`Last checked ${displayLocalDateTime(new Date(1_796_824_920 * 1000))}`)
@@ -463,7 +464,7 @@ describe('the automatic check: a switch in a build with the key, words in one wi
     cleanup()
     rulesAre({ ...KEYED, attemptedAt: 1_800_000_000, fetchedAt: 0, lastResult: '' })
     renderPanel()
-    await openTab('Contesting')
+    await openTab('Contests')
     await checkButton()
     await waitFor(() => expect(statusLines()).toEqual([STATUS]))
     expect(section().querySelector('[data-rules-checked]')!.textContent).toBe('Last checked: never (no connection)')
@@ -475,7 +476,7 @@ describe('the automatic check: a switch in a build with the key, words in one wi
     rulesAre({ ...KEYED, attemptedAt: 1_796_824_920, lastResult: 'current' })
     api.get('fetchFdRules').mockImplementation(() => Promise.reject(new Error('no route to host')))
     renderPanel()
-    await openTab('Contesting')
+    await openTab('Contests')
     await waitFor(() => expect(statusLines()).toContain('The last check found the rules current.'))
     fireEvent.click(await checkButton())
     await waitFor(() => expect(statusLines()).toEqual([STATUS, 'The last check failed: no route to host.']))

@@ -18,7 +18,7 @@ The six with a network port built in can also connect over your LAN or Wi-Fi
    download link — install it and re-scan.
 4. Set **Baud** to match the rig's CI-V menu (Nexus defaults to 38400; use the
    same value on both sides).
-5. **Save**, then **Test CAT** for a frequency read-back.
+5. Press **Apply and test** for a frequency read-back.
 
 <!-- TODO: capture screenshot — Icom IC-7300 auto-detected with model, port, and audio filled -->
 
@@ -54,8 +54,10 @@ On the radio:
 4. Note the radio's address: **IP Address (LAN)** on an IC-7760.
 
 In Nexus, **Settings ▸ Radio ▸ Rig & CAT**: pick your Icom as the **Rig Model**, then **Connection: Icom network (LAN /
-Wi-Fi) — Beta**, and fill in the **Radio address**, the **Network user** and the **Network password** (type it and press
-**Set**). The **Control port** stays at 50001 unless you moved it on the radio. **Save**, then **Test CAT**.
+Wi-Fi) — Beta**, and fill in the **Radio address** and the **Network user**. The **Control port** stays at 50001 unless you moved it on the
+radio. Press **Apply and test**: without a password it does not sign in yet. Then type the **Network password** and
+press **Set**; Nexus then signs in by itself after a moment, or press **Test CAT**. While a changed address, user or
+port still waits for **Apply**, **Set** stores nothing and says so, so a new password is never sent to the old address.
 
 What to know:
 
@@ -99,7 +101,7 @@ most 5 minutes apart) and connects once the bridge answers. **Test CAT** asks ag
 computer, Nexus talks to it through a rigctld of its own, and with wfview that one refuses PTT whenever wfview reports
 the radio switched off. If **Share this radio with other programs** is on, its port must be a different number from
 the bridge's. So must every other radio's **rigctld TCP Port**: two programs on one port would read and command each
-other's radio, so Save refuses it and names the radio to change. If an earlier version saved it that way, Nexus does
+other's radio, so Nexus refuses it and names the radio to change. If an earlier version saved it that way, Nexus does
 not connect to the bridge until you change that port, and says which one. With the radio kept connected in the radio
 switcher while you operate another, or picked from the Remote, Nexus shares the bridge's rigctld directly too.
 
@@ -128,14 +130,14 @@ treat the steps below as what should happen, and please report what your station
    `~/rig-pty1` (the number can differ). Use that name, not the `/dev/ttys…` it points at, which changes every time
    wfview starts.
 2. In Nexus, set **Connection** to **Serial**, pick your Icom's own **Rig Model** (not NET rigctl), and type the name
-   into **Serial Port**. Nexus fills in the `~` itself, and Save does not warn that the port is missing just because
+   into **Serial Port**. Nexus fills in the `~` itself, and Nexus does not warn that the port is missing just because
    it isn't in the list. The baud rate doesn't matter: a virtual port has none.
 3. For the radio's scope, turn on **Native Icom CI-V (early access)**. Nexus then reads the scope through the same
    port, if wfview passes the scope data on to it, which the check below tells you. Nexus never sends the radio's
    scope-off command on a virtual port, so that wfview's waterfall should keep running; not yet tried with wfview.
    A span or reference-level change from Nexus goes to the radio's one scope, so it is expected to move wfview's
    display too; also not yet tried.
-4. **Save**, then **Test CAT**. If it fails, Test CAT says the port is virtual and has no baud rate: check that
+4. Press **Apply and test**. If it fails, it says the port is virtual and has no baud rate: check that
    wfview is running and connected to the radio, and that the name is the one wfview made.
 
 Whether wfview passes the scope on to its virtual port depends on how the radio addresses it, and nobody has checked

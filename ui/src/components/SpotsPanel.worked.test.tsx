@@ -126,3 +126,23 @@ describe('the Hide worked chip', () => {
     expect(screen.getByText(t('spots.empty.worked', { count: 1 }))).toBeTruthy()
   })
 })
+
+// "Until 0000Z" read as "hidden until then": a station worked the evening before came back and looked like a fault (#752).
+describe('the UTC day says what it is', () => {
+  it('is "Today (UTC)" in the list, and a station worked yesterday shows with it picked', () => {
+    panel([spot('W2L', { workedAgoSecs: 72_000, workedTodayUtc: false })])
+    const list = screen.getByRole('combobox', { name: t('spots.filter.workedWindow.aria') }) as HTMLSelectElement
+    expect(list.selectedOptions[0].text).toBe('Today (UTC)')
+    expect(screen.getByText('W2L')).toBeTruthy()
+    fireEvent.change(list, { target: { value: '86400' } })
+    expect(screen.queryByText('W2L')).toBeNull()
+  })
+
+  it.each(['en', 'de', 'es', 'fr', 'it', 'ja', 'ru', 'zh', 'zh-hant'])('its help names the entry as the list does, and 0000Z (%s)', async (lang) => {
+    const catalog = Object.values(await import(`../i18n/${lang}.ts`)).find((v) => typeof v === 'object' && v !== null && 'spots.filter.worked.title' in v) as Record<string, string>
+    const entry = catalog['spots.filter.workedWindow.utcDay']
+    expect(entry).toMatch(/\(UTC\)$/)
+    expect(catalog['spots.filter.worked.title']).toContain(entry)
+    expect(catalog['spots.filter.worked.title']).toContain('0000Z')
+  })
+})

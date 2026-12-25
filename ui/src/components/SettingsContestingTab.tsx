@@ -3,6 +3,7 @@
 // ⛔ KEEP NO STATE HERE THAT MUST OUTLIVE THE TAB. This is drawn only while its tab shows, so anything kept in it is
 // forgotten on leaving the tab. Unsaved text, a running test or scan, timers and the form itself live in
 // SettingsPanel and come in as props.
+import { SettingsSection } from './SettingsSection'
 import { Fragment } from 'react'
 import type { ReactNode } from 'react'
 import type {
@@ -77,6 +78,7 @@ import { ARRL_SECTIONS_BY_DIVISION, RETIRED_SECTIONS } from '../features/arrlSec
 import { IS_WINDOWS } from '../platform'
 import { normaliseTyped, upperTyped } from '../typedInput'
 import { displayLocalDateTime } from '../features/dateFormat'
+import { Help, SettingsField } from './SettingsHelp'
 
 /** The Cabrillo `CATEGORY-OPERATOR` tokens, in the order a sponsor's template lists
  *  them. INVARIANT: each goes into the file verbatim, so none is ever translated and
@@ -157,7 +159,7 @@ interface SettingsContestingTabProps {
   revealJoinLine: React.MutableRefObject<boolean>
   setFdJoinsSaved: React.Dispatch<React.SetStateAction<number>>
   onSaved: (() => void) | undefined
-  setError: React.Dispatch<React.SetStateAction<string | null>>
+  setError: (text: string | null) => void
   fieldDay: FieldDayStatus | null | undefined
   rulesetPreview: FdRulesetDto | null
   setOverVia: React.Dispatch<React.SetStateAction<"stop" | "save">>
@@ -492,7 +494,7 @@ export function SettingsContestingTab({
                (1D, 2O, WI), the section list itself, and the event names, which are the
                events' own (FD_EVENT_NAMES). The rest of this file is NOT migrated — see the
                guard's scope note. */
-            <fieldset className="settings-section" id="settings-contest-pick" {...fold('contest-pick')}>
+            <SettingsSection id="contest-pick" {...fold('contest-pick')}>
               <legend>{t('settings.contestPick.legend')}</legend>
               {/* ⭐ THE EVENT CARD, first on the tab and across every column of it. The event decides
                   the exchange, the dupe rule, the multiplier universe and the Cabrillo headers, and
@@ -511,7 +513,7 @@ export function SettingsContestingTab({
                   never translated. */}
               <div className="settings-event">
               <div>
-              <div className="settings-field">
+              <SettingsField as="div">
                 <span className="settings-label">{t('settings.contestPick.event.label')}</span>
                 <div className="theme-switcher" role="group" aria-label={t('settings.contestPick.event.aria')}>
                   <button
@@ -552,7 +554,7 @@ export function SettingsContestingTab({
                       </span>
                     ) : null
                   })()}
-                <span className="settings-hint">{t('settings.contestPick.event.hint')}</span>
+                <Help k="settings.contestPick.event.hint" />
                 {/* The lock, said where the switch is. */}
                 {runningEvent && !pickAgainstRunning && (
                   <span className="settings-hint" data-event-locked>
@@ -573,10 +575,10 @@ export function SettingsContestingTab({
                     </button>
                   </span>
                 )}
-              </div>
+              </SettingsField>
 
               {onContest && (
-              <div className="settings-field" data-contest-picker>
+              <SettingsField as="div" data-contest-picker>
                 <span className="settings-label">{t('settings.contestPick.contest.label')}</span>
                 <ContestPicker
                   value={noContestYet ? '' : pickedEvent}
@@ -620,8 +622,8 @@ export function SettingsContestingTab({
                     {ownNote.text}
                   </span>
                 )}
-                <span className="settings-hint">{t('settings.contestPick.contest.hint')}</span>
-              </div>
+                <Help k="settings.contestPick.contest.hint" />
+              </SettingsField>
               )}
 
               {/* ⭐ THE ROLE. It is READ-ONLY and comes from the live session, because a role
@@ -681,7 +683,7 @@ export function SettingsContestingTab({
                   which saves the contest with the mode on and checks the engine entered it; Stop opens
                   the end-of-contest checklist. So Settings can no longer save the mode on with a
                   blank exchange and silently not start. Both take effect at once. */}
-              <div className="settings-field" data-contest-mode>
+              <SettingsField as="div" data-contest-mode>
                 <span className="settings-label">{t('settings.fieldDay.mode.label')}</span>
                 <span className="settings-mode-row">
                   {/* The live station's state (the snapshot), not this form's copy: a contest started or
@@ -722,10 +724,10 @@ export function SettingsContestingTab({
                     </button>
                   )}
                 </span>
-                <span className="settings-hint">{t('settings.fieldDay.mode.hint', { contest: pickedContest })}</span>
+                <Help k="settings.fieldDay.mode.hint" vals={{ contest: pickedContest }} />
+              </SettingsField>
               </div>
-              </div>
-            </fieldset>
+            </SettingsSection>
           )}
           {/* ⭐ FIELD DAY'S OWN FIELDS, for the two Field Day events and for nothing else: class
               and section are their exchange, and the power multiplier (below) is ARRL Field Day's
@@ -734,7 +736,7 @@ export function SettingsContestingTab({
               transmits. The switch serves every contest and sits in Event; the rules data has its
               own section, last on the tab. */}
           {fieldDayCard && (
-          <fieldset className="settings-section" id="settings-field-day" {...fold('field-day')}>
+          <SettingsSection id="field-day" {...fold('field-day')}>
             <legend>{t('settings.fieldDay.legend')}</legend>
             {/* Drawn for a contest only because a search or a link opened it: say whose it is. */}
             {!isFieldDay(form.fdEvent) && (
@@ -749,7 +751,7 @@ export function SettingsContestingTab({
                 </p>
               )}
             <div className="settings-grid">
-              <label className="settings-field">
+              <SettingsField>
                 <span className="settings-label">
                   {(form.fdEvent ?? 'arrlfd') === 'wfd'
                     ? t('settings.fieldDay.category.label')
@@ -763,12 +765,12 @@ export function SettingsContestingTab({
                   autoComplete="off"
                   spellCheck={false}
                 />
-                <span className="settings-hint">
+                <Help k={['settings.fieldDay.category.hint', 'settings.fieldDay.class.hint']}>
                   {(form.fdEvent ?? 'arrlfd') === 'wfd'
                     ? t('settings.fieldDay.category.hint')
                     : t('settings.fieldDay.class.hint')}
-                </span>
-              </label>
+                </Help>
+              </SettingsField>
 
               {!pickReadsSection && fdSectionField(t('settings.fieldDay.section.hint', { count: FD_SECTION_OPTIONS.length }))}
 
@@ -776,7 +778,7 @@ export function SettingsContestingTab({
                   reads it (Winter Field Day scores by its objectives), as the Contest screen's
                   scoring panel already holds. The setting itself is kept as it is. */}
               {(form.fdEvent ?? '').trim() !== 'wfd' && (
-              <div className="settings-field">
+              <SettingsField as="div">
                 <span className="settings-label">{t('settings.fieldDay.power.label')}</span>
                 <div className="theme-switcher" role="group" aria-label={t('settings.fieldDay.power.aria')}>
                   {([
@@ -799,14 +801,14 @@ export function SettingsContestingTab({
                     </button>
                   ))}
                 </div>
-                <span className="settings-hint">{t('settings.fieldDay.power.hint')}</span>
-              </div>
+                <Help k="settings.fieldDay.power.hint" />
+              </SettingsField>
               )}
             </div>
-          </fieldset>
+          </SettingsSection>
           )}
           {stationCard && (
-            <fieldset className="settings-section" id="settings-contest-station" {...fold('contest-station')}>
+            <SettingsSection id="contest-station" {...fold('contest-station')}>
               <legend>{t('settings.contestStation.legend')}</legend>
               {/* ⭐ THE STATION DATA A SENT EXCHANGE NEEDS (§3.4).
 
@@ -821,7 +823,7 @@ export function SettingsContestingTab({
                   Every field is optional and empty by default: none of them can be
                   guessed, and a guessed exchange goes on the air. The hints say which
                   contest each one is for, because most operators will fill in one. */}
-              <p className="settings-note">{t('settings.contestStation.note')}</p>
+              <Help k="settings.contestStation.note" note />
               {/* Drawn for a Field Day only because a search or a link opened it: say whose it is. */}
               {isFieldDay(form.fdEvent) && (
                 <p className="settings-note" data-off-event>
@@ -835,7 +837,7 @@ export function SettingsContestingTab({
               {(() => {
                 const boxes: [string, ReactNode][] = [
                   ['contest_qth_county', (
-                <label className="settings-field">
+                <SettingsField>
                   <span className="settings-label">{t('settings.contestStation.county.label')}</span>
                   <input
                     disabled={locked('contestQthCounty')}
@@ -846,11 +848,11 @@ export function SettingsContestingTab({
                     autoComplete="off"
                     spellCheck={false}
                   />
-                  <span className="settings-hint">{t('settings.contestStation.county.hint')}</span>
-                </label>
+                  <Help k="settings.contestStation.county.hint" />
+                </SettingsField>
                   )],
                   ['contest_qth_state', (
-                <label className="settings-field">
+                <SettingsField>
                   <span className="settings-label">{t('settings.contestStation.state.label')}</span>
                   <input
                     disabled={locked('contestQthState')}
@@ -864,11 +866,11 @@ export function SettingsContestingTab({
                   {/* ⚠️ The one confusion worth spending a line on: a section is not a
                       state. An operator in WNY who types WNY here sends a section into a
                       QSO party's state slot, and no validator downstream can tell. */}
-                  <span className="settings-hint">{t('settings.contestStation.state.hint')}</span>
-                </label>
+                  <Help k="settings.contestStation.state.hint" />
+                </SettingsField>
                   )],
                   ['contest_check', (
-                <label className="settings-field">
+                <SettingsField>
                   <span className="settings-label">{t('settings.contestStation.check.label')}</span>
                   <input
                     disabled={locked('contestCheck')}
@@ -881,11 +883,11 @@ export function SettingsContestingTab({
                     autoComplete="off"
                     spellCheck={false}
                   />
-                  <span className="settings-hint">{t('settings.contestStation.check.hint')}</span>
-                </label>
+                  <Help k="settings.contestStation.check.hint" />
+                </SettingsField>
                   )],
                   ['contest_cq_zone', (
-                <label className="settings-field">
+                <SettingsField>
                   <span className="settings-label">{t('settings.contestStation.cqZone.label')}</span>
                   <input
                     disabled={locked('contestCqZone')}
@@ -897,11 +899,11 @@ export function SettingsContestingTab({
                     onChange={(e) => update('contestCqZone', clampZone(e.target.value, 40))}
                     autoComplete="off"
                   />
-                  <span className="settings-hint">{t('settings.contestStation.cqZone.hint')}</span>
-                </label>
+                  <Help k="settings.contestStation.cqZone.hint" />
+                </SettingsField>
                   )],
                   ['contest_itu_zone', (
-                <label className="settings-field">
+                <SettingsField>
                   <span className="settings-label">{t('settings.contestStation.ituZone.label')}</span>
                   <input
                     disabled={locked('contestItuZone')}
@@ -913,8 +915,8 @@ export function SettingsContestingTab({
                     onChange={(e) => update('contestItuZone', clampZone(e.target.value, 90))}
                     autoComplete="off"
                   />
-                  <span className="settings-hint">{t('settings.contestStation.ituZone.hint')}</span>
-                </label>
+                  <Help k="settings.contestStation.ituZone.hint" />
+                </SettingsField>
                   )],
                 ]
                 const sent = boxes.filter(([name]) => pickSent?.includes(name))
@@ -953,7 +955,7 @@ export function SettingsContestingTab({
                 {(() => {
                   const event = (form.fdEvent ?? '').trim()
                   return enteredSlots.map((slot) => (
-                    <label className="settings-field" key={slot}>
+                    <SettingsField key={slot}>
                       <span className="settings-label">{enteredSlotLabel(event, slot)}</span>
                       <input
                         className="settings-input mono"
@@ -974,9 +976,9 @@ export function SettingsContestingTab({
                         autoComplete="off"
                         spellCheck={false}
                       />
-                      {slot !== 'AGE' && <span className="settings-hint">{t('customContest.entered.oneWord')}</span>}
+                      {slot !== 'AGE' && <Help k="customContest.entered.oneWord" />}
                       <span className="settings-hint">{t('customContest.entered.settingsHint', { contest: contestName(event) })}</span>
-                    </label>
+                    </SettingsField>
                   ))
                 })()}
                   </>
@@ -1013,7 +1015,7 @@ export function SettingsContestingTab({
               })()}
               {/* The entry's optional "RST sent" box (N1MM's Snt): off, the entry is what it always
                   was. It saves with the form, and shows only in a contest that sends a report. */}
-              <div className="settings-field">
+              <SettingsField as="div">
                 <label className="settings-toggle">
                   <span className="settings-label">{t('settings.contestPick.rstSent.label')}</span>
                   <button
@@ -1026,18 +1028,18 @@ export function SettingsContestingTab({
                     <span className="toggle-knob" />
                   </button>
                 </label>
-                <span className="settings-hint">{t('settings.contestPick.rstSent.hint')}</span>
-              </div>
-            </fieldset>
+                <Help k="settings.contestPick.rstSent.hint" />
+              </SettingsField>
+            </SettingsSection>
           )}
-            <fieldset className="settings-section" id="settings-contest-category" {...fold('contest-category')}>
+            <SettingsSection id="contest-category" {...fold('contest-category')}>
               <legend>{t('settings.contestCategory.legend')}</legend>
               {/* ⭐ CATEGORY-OPERATOR is a DECLARATION, so the operator makes it. It is
                   the header that shipped as the string literal `MULTI-OP`: every solo
                   Field Day entry Nexus exported claimed more than one operator was at
                   the station. A new session reads this; the exporter reads the session,
                   because one run of one contest under one callsign IS the entry. */}
-              <div className="settings-field">
+              <SettingsField as="div">
                 <span className="settings-label">{t('settings.contestPick.category.label')}</span>
                 <div className="theme-switcher" role="group" aria-label={t('settings.contestPick.category.aria')}>
                   {/* The Cabrillo TOKENS are invariant — they go in the file verbatim. */}
@@ -1054,8 +1056,8 @@ export function SettingsContestingTab({
                     </button>
                   ))}
                 </div>
-                <span className="settings-hint">{t('settings.contestPick.category.hint')}</span>
-              </div>
+                <Help k="settings.contestPick.category.hint" />
+              </SettingsField>
 
               {/* ⭐ The three axes Sweepstakes turns into its precedence letter. They are
                   here rather than under "Your station data" because they describe the
@@ -1119,7 +1121,7 @@ export function SettingsContestingTab({
                   )}
                 </div>
               ))}
-              <span className="settings-hint">{t('settings.contestPick.entryAxes.hint')}</span>
+              <Help k="settings.contestPick.entryAxes.hint" />
               {/* Winter Field Day has no high-power entry: its Cabrillo takes QRP or LOW, and a
                   power left at HIGH writes no CATEGORY-POWER line rather than one it does not
                   have. Said here, beside the picker that decides it. */}
@@ -1132,7 +1134,7 @@ export function SettingsContestingTab({
                   effect IMMEDIATELY (its own command, not Save) because an operator flips it as an event starts, and
                   a switch that needed a restart mid-contest would be useless. The form field is
                   synced so a later Save cannot write the stale value back. */}
-              <label className="settings-field">
+              <SettingsField>
                 <span className="settings-label">{t('settings.contestCategory.unassisted.label')}</span>
                 <button
                   type="button"
@@ -1148,10 +1150,8 @@ export function SettingsContestingTab({
                 >
                   <span className="toggle-knob" />
                 </button>
-                <span className="settings-hint">
-                  {t('settings.contestCategory.unassisted.hint')}
-                </span>
-              </label>
+                <Help k="settings.contestCategory.unassisted.hint" />
+              </SettingsField>
               <AssistanceNote
                 unassisted={!!form.unassistedMode}
                 sinceUnix={assistLog[0]?.tsUnix ?? null}
@@ -1180,9 +1180,7 @@ export function SettingsContestingTab({
                       </li>
                     ))}
                   </ul>
-                  <span className="settings-hint">
-                    <T k="settings.contestCategory.journal.hint" tags={{ code: <code /> }} />
-                  </span>
+                  <Help k="settings.contestCategory.journal.hint" tags={{ code: <code /> }} />
                 </div>
               )}
               {/* The address a contest log's Cabrillo EMAIL line carries. Optional, and read
@@ -1209,7 +1207,7 @@ export function SettingsContestingTab({
                   does with it. CLUB and the extra OPERATORS are typed, and all three are read
                   when the log is exported. */}
               {rulesetPreview?.entryClasses?.length ? (
-                <label className="settings-field">
+                <SettingsField>
                   <span className="settings-label">{t('settings.contestPick.entryClass.label')}</span>
                   <select
                     disabled={locked('contestEntryClass')}
@@ -1228,10 +1226,10 @@ export function SettingsContestingTab({
                       </option>
                     ))}
                   </select>
-                  <span className="settings-hint">{t('settings.contestPick.entryClass.hint')}</span>
-                </label>
+                  <Help k="settings.contestPick.entryClass.hint" />
+                </SettingsField>
               ) : null}
-              <label className="settings-field">
+              <SettingsField>
                 <span className="settings-label">{t('settings.contestPick.club.label')}</span>
                 <input
                   disabled={locked('contestClub')}
@@ -1241,9 +1239,9 @@ export function SettingsContestingTab({
                   onChange={(e) => update('contestClub', e.target.value)}
                   autoComplete="off"
                 />
-                <span className="settings-hint">{t('settings.contestPick.club.hint')}</span>
-              </label>
-              <label className="settings-field">
+                <Help k="settings.contestPick.club.hint" />
+              </SettingsField>
+              <SettingsField>
                 <span className="settings-label">{t('settings.contestPick.operators.label')}</span>
                 <input
                   disabled={locked('contestOperators')}
@@ -1254,15 +1252,15 @@ export function SettingsContestingTab({
                   autoComplete="off"
                   spellCheck={false}
                 />
-                <span className="settings-hint">{t('settings.contestPick.operators.hint')}</span>
-              </label>
+                <Help k="settings.contestPick.operators.hint" />
+              </SettingsField>
               {/* ⭐ THE BAND CATEGORY, for a contest whose sponsor lists the bands an entry is entered
                   on: ALL, or one band for a single-band entry. A declaration, never read off the
                   log, because a single-band entrant logs every contact, other bands included. The
                   tokens are the sponsor's, from the rules data; a saved band this contest does not
                   list shows as unset, which is also what the export does with it. */}
               {rulesetPreview?.bandCategories?.length ? (
-                <div className="settings-field">
+                <SettingsField as="div">
                   <span className="settings-label">{t('settings.contestPick.band.label')}</span>
                   <div className="theme-switcher" role="group" aria-label={t('settings.contestPick.band.aria')}>
                     {['', ...rulesetPreview.bandCategories].map((c) => {
@@ -1282,8 +1280,8 @@ export function SettingsContestingTab({
                       )
                     })}
                   </div>
-                  <span className="settings-hint">{t('settings.contestPick.band.hint')}</span>
-                </div>
+                  <Help k="settings.contestPick.band.hint" />
+                </SettingsField>
               ) : null}
               {/* ⭐ THE REST OF WHAT A SPONSOR'S TEMPLATE DECLARES: a multi-operator entry's class,
                   an overlay, the mailing address and the soapbox. Each is offered only for a
@@ -1294,7 +1292,7 @@ export function SettingsContestingTab({
                   are read when the log is exported. */}
               {(form.contestCategoryOperator ?? '') === 'MULTI-OP' &&
               rulesetPreview?.transmitterCategories?.length ? (
-                <div className="settings-field">
+                <SettingsField as="div">
                   <span className="settings-label">{t('settings.contestPick.transmitter.label')}</span>
                   <div className="theme-switcher" role="group" aria-label={t('settings.contestPick.transmitter.aria')}>
                     {['', ...rulesetPreview.transmitterCategories].map((c) => {
@@ -1314,11 +1312,11 @@ export function SettingsContestingTab({
                       )
                     })}
                   </div>
-                  <span className="settings-hint">{t('settings.contestPick.transmitter.hint')}</span>
-                </div>
+                  <Help k="settings.contestPick.transmitter.hint" />
+                </SettingsField>
               ) : null}
               {rulesetPreview?.overlayCategories?.length ? (
-                <div className="settings-field">
+                <SettingsField as="div">
                   <span className="settings-label">{t('settings.contestPick.overlay.label')}</span>
                   <div className="theme-switcher" role="group" aria-label={t('settings.contestPick.overlay.aria')}>
                     {['', ...rulesetPreview.overlayCategories].map((c) => {
@@ -1338,8 +1336,8 @@ export function SettingsContestingTab({
                       )
                     })}
                   </div>
-                  <span className="settings-hint">{t('settings.contestPick.overlay.hint')}</span>
-                </div>
+                  <Help k="settings.contestPick.overlay.hint" />
+                </SettingsField>
               ) : null}
               {rulesetPreview?.addressHeaders?.length ? (
                 <>
@@ -1378,7 +1376,7 @@ export function SettingsContestingTab({
                 </>
               ) : null}
               {rulesetPreview?.soapbox ? (
-                <label className="settings-field">
+                <SettingsField>
                   <span className="settings-label">{t('settings.contestPick.soapbox.label')}</span>
                   <textarea
                     disabled={locked('contestSoapbox')}
@@ -1387,11 +1385,11 @@ export function SettingsContestingTab({
                     value={form.contestSoapbox ?? ''}
                     onChange={(e) => update('contestSoapbox', e.target.value)}
                   />
-                  <span className="settings-hint">{t('settings.contestPick.soapbox.hint')}</span>
-                </label>
+                  <Help k="settings.contestPick.soapbox.hint" />
+                </SettingsField>
               ) : null}
-            </fieldset>
-            <fieldset className="settings-section" id="settings-scp-call-history" {...fold('scp-call-history')}>
+            </SettingsSection>
+            <SettingsSection id="scp-call-history" {...fold('scp-call-history')}>
               <legend>{t('settings.contestAids.legend')}</legend>
               {/* Both are help finding and copying stations, so Unassisted mode turns them off,
                   overriding these switches rather than rewriting them (`Settings::scp_active`).
@@ -1399,7 +1397,7 @@ export function SettingsContestingTab({
               {form.unassistedMode && (
                 <p className="settings-note">{t('settings.contestAids.unassisted')}</p>
               )}
-              <label className="settings-field">
+              <SettingsField>
                 <span className="settings-label">{t('settings.contestAids.scp.label')}</span>
                 <button
                   type="button"
@@ -1412,9 +1410,9 @@ export function SettingsContestingTab({
                   <span className="toggle-knob" />
                 </button>
                 {/* What is downloaded, from where and when, in plain words (operator, 2026-10-08). */}
-                <span className="settings-hint">{t('settings.contestAids.scp.hint')}</span>
-              </label>
-              <label className="settings-field">
+                <Help k="settings.contestAids.scp.hint" />
+              </SettingsField>
+              <SettingsField>
                 <span className="settings-label">{t('settings.contestAids.auto.label')}</span>
                 <button disabled={form.scpEnabled === false}
                   type="button"
@@ -1426,8 +1424,8 @@ export function SettingsContestingTab({
                 >
                   <span className="toggle-knob" />
                 </button>
-                <span className="settings-hint">{t('settings.contestAids.auto.hint')}</span>
-              </label>
+                <Help k="settings.contestAids.auto.hint" />
+              </SettingsField>
               <div className="settings-field">
                 <span className="settings-hint">
                   {scpStatus && scpStatus.count > 0
@@ -1461,7 +1459,7 @@ export function SettingsContestingTab({
                 </button>
               </div>
 
-              <label className="settings-field">
+              <SettingsField>
                 <span className="settings-label">{t('settings.contestAids.history.fill.label')}</span>
                 <button
                   type="button"
@@ -1473,8 +1471,8 @@ export function SettingsContestingTab({
                 >
                   <span className="toggle-knob" />
                 </button>
-                <span className="settings-hint">{t('settings.contestAids.history.hint')}</span>
-              </label>
+                <Help k="settings.contestAids.history.hint" />
+              </SettingsField>
               <div className="settings-field">
                 <span className="settings-label">{t('settings.contestAids.history.label')}</span>
                 <span className="settings-hint">
@@ -1562,8 +1560,8 @@ export function SettingsContestingTab({
                   }}
                 />
               </div>
-            </fieldset>
-            <fieldset className="settings-section" id="settings-contest-keys" {...fold('contest-keys')}>
+            </SettingsSection>
+            <SettingsSection id="contest-keys" {...fold('contest-keys')}>
               <legend>{t('settings.contestKeys.legend')}</legend>
               {/* ENTER SENDS MESSAGE — off in every cockpit until the operator turns it on here, one
                   switch per cockpit, then the steps each cockpit's set sends (the role picker). It
@@ -1597,7 +1595,7 @@ export function SettingsContestingTab({
                   </button>
                 </label>
               </div>
-              <div className="settings-field">
+              <SettingsField as="div">
                 <label className="settings-toggle">
                   <span className="settings-label">{t('settings.contestKeys.phone.label')}</span>
                   <button
@@ -1610,9 +1608,9 @@ export function SettingsContestingTab({
                     <span className="toggle-knob" />
                   </button>
                 </label>
-                <span className="settings-hint">{t('settings.contestKeys.phone.hint')}</span>
-              </div>
-              <div className="settings-field">
+                <Help k="settings.contestKeys.phone.hint" />
+              </SettingsField>
+              <SettingsField as="div">
                 <label className="settings-toggle">
                   <span className="settings-label">{t('settings.contestKeys.callOnce.label')}</span>
                   <button
@@ -1625,12 +1623,12 @@ export function SettingsContestingTab({
                     <span className="toggle-knob" />
                   </button>
                 </label>
-                <span className="settings-hint">{t('settings.contestKeys.callOnce.hint')}</span>
-              </div>
+                <Help k="settings.contestKeys.callOnce.hint" />
+              </SettingsField>
               {/* CW: the ACTIVE profile's steps. A profile on the built-in sets is not the
                   operator's to map — its texts change with the contest — so it shows the
                   built-in steps and no control; Customize in Settings ▸ CW makes it theirs. */}
-              <div className="settings-field cw-macro-editor">
+              <SettingsField as="div" className="settings-field cw-macro-editor">
                 <span className="settings-label">
                   {t('settings.contestKeys.cw.steps.label', {
                     profile:
@@ -1650,13 +1648,13 @@ export function SettingsContestingTab({
                 ) : (
                   <EsmRolePicker cockpit="cw" builtIn={CW_BUILT_IN_ROLES} keys={MACRO_KEYS} />
                 )}
-                <span className="settings-hint">
+                <Help k={['settings.contestKeys.cw.steps.own', 'settings.contestKeys.cw.steps.builtIn']} stays={!activeCwMacros.length}>
                   {activeCwMacros.length
                     ? t('settings.contestKeys.cw.steps.own')
                     : t('settings.contestKeys.cw.steps.builtIn')}
-                </span>
-              </div>
-              <div className="settings-field cw-macro-editor">
+                </Help>
+              </SettingsField>
+              <SettingsField as="div" className="settings-field cw-macro-editor">
                 <span className="settings-label">{t('settings.contestKeys.rtty.steps.label')}</span>
                 <div className="cw-macro-row">
                   <select
@@ -1677,9 +1675,9 @@ export function SettingsContestingTab({
                   keys={MACRO_KEYS}
                   onChange={(roles) => setRttyEsmRoles(esmRttySet, roles)}
                 />
-                <span className="settings-hint">{t('settings.contestKeys.rtty.steps.hint')}</span>
-              </div>
-              <div className="settings-field cw-macro-editor">
+                <Help k="settings.contestKeys.rtty.steps.hint" />
+              </SettingsField>
+              <SettingsField as="div" className="settings-field cw-macro-editor">
                 <span className="settings-label">{t('settings.contestKeys.phone.steps.label')}</span>
                 <EsmRolePicker
                   cockpit="phone"
@@ -1689,9 +1687,9 @@ export function SettingsContestingTab({
                   keys={VOICE_KEYS}
                   onChange={setVoiceEsmRoles}
                 />
-                <span className="settings-hint">{t('settings.contestKeys.phone.steps.hint')}</span>
-              </div>
-            </fieldset>
+                <Help k="settings.contestKeys.phone.steps.hint" />
+              </SettingsField>
+            </SettingsSection>
           {/* WHO'S WHO — the three identities a club event uses, side by side.
               A club site answers "who are you?" three ways and they are NOT the same
               answer: the club call goes on the air, the position is which tent you are
@@ -1702,9 +1700,9 @@ export function SettingsContestingTab({
               field its other home does, so a change here saves and shows there. The
               position name MOVED here from the club-sync section below: a second control
               for the same field on the same tab would have deepened the confusion. */}
-          <fieldset className="settings-section" id="settings-field-day-identity" {...fold('field-day-identity')}>
+          <SettingsSection id="field-day-identity" {...fold('field-day-identity')}>
             <legend>{t('settings.fdWho.legend')}</legend>
-            <p className="settings-note">{t('settings.fdWho.note')}</p>
+            <Help k="settings.fdWho.note" note />
             <div className="settings-grid">
               <label className="settings-field">
                 <span className="settings-label">{t('settings.fdWho.call.label')}</span>
@@ -1717,7 +1715,7 @@ export function SettingsContestingTab({
                 />
                 <span className="settings-hint">{t('settings.fdWho.call.hint')}</span>
               </label>
-              <label className="settings-field">
+              <SettingsField>
                 <span className="settings-label">{t('settings.fdWho.position.label')}</span>
                 <input
                   className={`settings-input${posNameInvalid ? ' invalid' : ''}`}
@@ -1729,9 +1727,9 @@ export function SettingsContestingTab({
                     update('fdPositionName', e.target.value)
                   }}
                 />
-                <span className="settings-hint">{t('settings.fdWho.position.hint')}</span>
-              </label>
-              <label className="settings-field">
+                <Help k="settings.fdWho.position.hint" />
+              </SettingsField>
+              <SettingsField>
                 <span className="settings-label">{t('settings.fdWho.operator.label')}</span>
                 <input
                   className="settings-input"
@@ -1741,17 +1739,17 @@ export function SettingsContestingTab({
                   autoComplete="off"
                   spellCheck={false}
                 />
-                <span className="settings-hint">{t('settings.fdWho.operator.hint')}</span>
-              </label>
+                <Help k="settings.fdWho.operator.hint" />
+              </SettingsField>
             </div>
-          </fieldset>
+          </SettingsSection>
           {/* Club sync (Nexus↔Nexus): host one event per club, every position
               streams its contacts to it over the LAN. While hosting is on, the
               port answers anyone who can reach this computer on any network it
               is on, with no join password — the toggle's copy says so — and the
               inbound surface is data-plane only (rows into the club log;
               nothing can key TX, touch CAT, or change settings). */}
-          <fieldset className="settings-section" id="settings-field-day-club" {...fold('field-day-club')}>
+          <SettingsSection id="field-day-club" {...fold('field-day-club')}>
             <legend>{t('settings.fdClub.legend')}</legend>
             {/* Club sync runs the picked contest's own rules, and the engine refuses it for a
                 contest whose merged log would be wrong whoever built it
@@ -1761,7 +1759,7 @@ export function SettingsContestingTab({
                 {clubSyncRefusalText(clubRefusalHere, contestName(form.fdEvent?.trim()))}
               </p>
             )}
-            <label className="settings-field">
+            <SettingsField>
               <span className="settings-label">{t('settings.fdClub.host.label')}</span>
               <button
                 type="button"
@@ -1780,14 +1778,12 @@ export function SettingsContestingTab({
               <span className="settings-hint">{t('settings.fdClub.host.hint')}</span>
               {/* The ports a club event needs through a firewall, said where the event is
                   switched on, on every platform. */}
-              <span className="settings-hint">
-                {t('settings.fdClub.firewall.hint', {
+              <Help k="settings.fdClub.firewall.hint" vals={{
                   host: form.fdHostPort ?? 42073,
                   search: CLUB_SEARCH_PORT,
                   board: form.fdScoreboardPort ?? 7373,
-                })}
-              </span>
-            </label>
+                }} />
+            </SettingsField>
             {/* Windows only, and never from afar: Nexus's own three rules, through Windows'
                 administrator prompt (the one Repair clock asks through), and where they stand.
                 With the firewall off there is nothing to allow, and the button says so. */}
@@ -1837,7 +1833,7 @@ export function SettingsContestingTab({
               <p className="settings-note">{t('settings.fdClub.host.note')}</p>
             )}
             <div className="settings-grid">
-              <label className="settings-field">
+              <SettingsField>
                 <span className="settings-label" id="settings-label-fdEventName">{t('settings.fdClub.eventName.label')}</span>
                 <input
                   aria-labelledby="settings-label-fdEventName"
@@ -1845,9 +1841,9 @@ export function SettingsContestingTab({
                   value={form.fdEventName ?? ''}
                   onChange={(e) => update('fdEventName', e.target.value)}
                 />
-                <span className="settings-hint">{t('settings.fdClub.eventName.hint')}</span>
-              </label>
-              <label className="settings-field">
+                <Help k="settings.fdClub.eventName.hint" />
+              </SettingsField>
+              <SettingsField>
                 <span className="settings-label" id="settings-label-fdHostPort">{t('settings.fdClub.hostPort.label')}</span>
                 <input
                   aria-labelledby="settings-label-fdHostPort"
@@ -1863,11 +1859,11 @@ export function SettingsContestingTab({
                     )
                   }}
                 />
-                <span className="settings-hint">{t('settings.fdClub.hostPort.hint')}</span>
-              </label>
+                <Help k="settings.fdClub.hostPort.hint" />
+              </SettingsField>
             </div>
             <div className="settings-grid">
-              <label className="settings-field">
+              <SettingsField>
                 <span className="settings-label" id="settings-label-fdJoinAddr">{t('settings.fdClub.join.label')}</span>
                 <input data-setting="fdJoinAddr"
                   aria-labelledby="settings-label-fdJoinAddr"
@@ -1877,12 +1873,12 @@ export function SettingsContestingTab({
                   disabled={locked('fdJoinAddr') || (!!form.fdHostEnable)}
                 />
                 {setAtStation('fdJoinAddr')}
-                <span className="settings-hint">
+                <Help k={['settings.fdClub.join.hostingHint', 'settings.fdClub.join.hint']} stays={!!form.fdHostEnable}>
                   {form.fdHostEnable
                     ? t('settings.fdClub.join.hostingHint')
                     : t('settings.fdClub.join.hint')}
-                </span>
-              </label>
+                </Help>
+              </SettingsField>
             </div>
             <div className="settings-field">
               <button
@@ -1996,7 +1992,7 @@ export function SettingsContestingTab({
             </label>
             {form.fdScoreboard && (
               <div className="settings-grid">
-                <div className="settings-field">
+                <SettingsField as="div">
                   <span className="settings-label">{t('settings.fdBoard.port.label')}</span>
                   <input
                     className="settings-input mono"
@@ -2013,9 +2009,9 @@ export function SettingsContestingTab({
                       )
                     }}
                   />
-                  <span className="settings-hint">{t('settings.fdBoard.port.hint')}</span>
-                </div>
-                <div className="settings-field">
+                  <Help k="settings.fdBoard.port.hint" />
+                </SettingsField>
+                <SettingsField as="div">
                   <span className="settings-label">{t('settings.fdBoard.url.label')}</span>
                   {fdBoard?.running && fdBoard.url ? (
                     <>
@@ -2036,12 +2032,12 @@ export function SettingsContestingTab({
                     </span>
                   )}
                   {!form.fdHostEnable && (
-                    <span className="settings-hint">{t('settings.fdBoard.notHosting')}</span>
+                    <Help k="settings.fdBoard.notHosting" stays />
                   )}
-                </div>
+                </SettingsField>
               </div>
             )}
-          </fieldset>
+          </SettingsSection>
           {/* ---- Contest list and rules updates ----
               Rules data currency (fd-rules.json): the parameters behind every contest's scoring,
               windows, bonuses and sections. It was the last row of the first card, where a check of
@@ -2055,7 +2051,7 @@ export function SettingsContestingTab({
               no switch: the button is the only check, and a download applies at the next start. The
               switch is the station's own (set_fd_rules_auto_check is refused from a computer driving
               it), so there it is drawn read-only and says so. */}
-          <fieldset className="settings-section" id="settings-contest-rules-updates" {...fold('contest-rules-updates')}>
+          <SettingsSection id="contest-rules-updates" {...fold('contest-rules-updates')}>
             <legend>{t('settings.contestRules.legend')}</legend>
             <div className="settings-field" role="status">
               <span className="settings-hint">
@@ -2118,7 +2114,7 @@ export function SettingsContestingTab({
                 <span className="settings-hint">{t('settings.fdRules.auto.hint')}</span>
               </div>
             )}
-            <div className="settings-field">
+            <SettingsField as="div">
               <div className="lotw-users-row">
                 {fdRules !== null && (
                   <span className="settings-hint" data-rules-checked>
@@ -2176,11 +2172,11 @@ export function SettingsContestingTab({
                     : t('settings.fdRules.update.action')}
                 </button>
               </div>
-              <span className="settings-hint">
+              <Help k={['settings.fdRules.hintKeyed', 'settings.fdRules.hint']}>
                 {fdRules?.keyed === true ? t('settings.fdRules.hintKeyed') : t('settings.fdRules.hint')}
-              </span>
-            </div>
-          </fieldset>
+              </Help>
+            </SettingsField>
+          </SettingsSection>
     </>
   )
 }

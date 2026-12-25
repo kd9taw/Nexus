@@ -95,9 +95,12 @@ export function foldsSettings(level: ExperienceLevel | null | undefined): boolea
   return level === 'newToHobby' || level === 'newToDigital'
 }
 
-/** Sections that never fold, whatever the answer: someone who needs Accessibility should not
- *  meet a fold first, and Features is where the answer's own hint sends the operator. */
-const NEVER_FOLDS: ReadonlySet<string> = new Set(['accessibility', 'features'])
+/** Sections that never fold, whatever the answer: someone who needs the screen reader or the
+ *  sounds should not meet a fold first, Features is where the answer's own hint sends the operator, and
+ *  what limits a transmission is always in view. */
+const NEVER_FOLDS: ReadonlySet<string> = new Set([
+  'screen-reader', 'alert-sounds', 'features', 'transmit-limits', 'who-may-transmit', 'power',
+])
 
 /** Whether a Settings section starts folded to its heading for this answer: a top-level section
  *  no first-hour operator needs. A nested one sits inside its parent and follows it; the

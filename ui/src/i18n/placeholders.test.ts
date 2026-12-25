@@ -257,7 +257,20 @@ describe('call sites agree with their catalog entries', () => {
     // (the welcome table's rows, `MOVED_ROWS` in shell/whatMovedRows.ts). Their keys stay checked as literals in
     // `labelKey` and `whatKey`/`fromKey`/`toKey` entries. The navigation's `t(sub.titleKey)` is not one of
     // the two: it was counted already, and came with the rail's table when that moved to `shell/ShellNav.tsx`.
-    expect(allSkipped, 'call sites with a computed key or spread params').toBeLessThan(100)
+    //
+    // 103 with the new way Settings saves, and the four added were LOOKED AT, each a table read by its own row: a waiting
+    // setting's name and its group's (`waitingName` and `titleOf` in `SettingsSaving.tsx`, over the tables in
+    // `settings/howSaves.ts`), and the settled radio line's Connection and PTT words in `SettingsPanel.tsx`, read from
+    // the lists their own boxes are drawn from. The keys stay checked as literals in those tables.
+    //
+    // 105 with the old Settings' names, and the two added were LOOKED AT, each a table read by its own row: `t(name)` in
+    // `settings/oldPlaces.ts` (`wordsOf`, over the table of the old pages in that file) and `t(p.labelKey)` in
+    // `SettingsSearch.tsx`, the name of a page from the list of pages itself. The keys stay checked as literals there.
+    //
+    // 108 with "What I changed", and the three added were LOOKED AT, each a table read by its own row: a setting's name and
+    // the words of its choices (`nameOf` and `wordsFor` in `settings/whatChanged.ts`, over `settings/settingPlaces.ts`),
+    // and a page's name in `SettingsChanged.tsx`. The keys stay checked: every one names a setting or choice on its page.
+    expect(allSkipped, 'call sites with a computed key or spread params').toBeLessThan(109)
   })
 
   it('supplies every value its entry asks for', () => {

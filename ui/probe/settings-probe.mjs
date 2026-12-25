@@ -1,6 +1,6 @@
 // Settings in real Chrome: `scripts/browser-probe --desktop settings`.
 //
-// THE PROMISE (the redesign's Settings step: eighteen tabs, every deep link lands, a gear on every screen):
+// THE PROMISE (the redesign's Settings step: twenty-four tabs, every deep link lands, a gear on every screen):
 //   1. EVERY SECTION IS REACHABLE. Each section of the registry (src/settings/registry.ts), picked from the panel's
 //      own search, ends with the panel on the tab the registry names and the section's anchor in view in the
 //      panel's scroller, a disclosure on the way opened. The few sections drawn only in a state the probe's stub
@@ -15,16 +15,40 @@
 //      the row's height and Stop TX's place are what they are with the gear taken out (it never pushes the
 //      transmit buttons down): on the Logbook at 1920×1080 in English (room), and on Field Day and POTA at
 //      1366×768 175 % in Russian, where the transmit row is at its tightest.
-//   4. THE TABS FIT IN EVERY LANGUAGE. At 1366×768, in all nine languages, the tab list holds all eighteen tabs in
-//      sight, without scrolling down or sideways; a name too long for the column ends in an ellipsis, its full
-//      words in its tooltip.
-//   6. NO TAB SCROLLS FURTHER THAN IT DID before the Settings frame: each tab's scroll length in screens at the three
-//      sizes is held to probe/settings-baseline.json (recorded on the old one-section-per-row layout), 0.05 of a
-//      screen allowed for rounding. It also RECORDS today's lengths (`SETTINGS_PROBE_OUT`, JSON).
-//   7. NO OPEN SPOTTING NETWORK SWITCH WITHOUT WHAT IT SENDS. On the App tab, from the floor up, as it ships and in use,
+//   4. THE TABS FIT IN EVERY LANGUAGE. At 1366×768, in all nine languages, the list of pages never scrolls sideways, and at
+//      every size, on every page, no page is scrolled away: its row is in sight, or a fold's line in sight names it, also
+//      with Modes opened by hand; End and Home open the last page and the first in its sight. No page's name is
+//      cut: one too long for the column takes a second line. Its control: a name held to a few px must read as cut.
+//   6. NO PAGE SCROLLS FURTHER THAN IT DID when the 23 pages first stood: each page's scroll length in screens at the
+//      three sizes is held to probe/settings-baseline.json, 0.05 of a screen allowed for rounding, and a page the
+//      record does not name is a red. It also RECORDS today's lengths (`SETTINGS_PROBE_OUT`, JSON).
+//   7. NO OPEN SPOTTING NETWORK SWITCH WITHOUT WHAT IT SENDS. On Spots and alerts, from the floor up, as it ships and in use,
 //      and in German and Russian: every point of what is sent is in one column, and every switch of the section is
 //      under the last of them in that same column, never at the head of the next one with the points left behind. Its
 //      control: the box that keeps them together, dissolved, must be seen at 1920×1080.
+//   8. EVERY "?" CAN BE PRESSED. At 1366×768 in English and German and at 390×844, on every tab: each help button is at least 24×24
+//      px, is what a press at its middle meets, and stands on none of its setting's own controls; the first one of the
+//      tab shows its help when pressed. "Always show help" can be pressed there and in a 390 px wide window, and with
+//      it on no "?" and no shut help is left. Its control: a "?" with something laid over it must be seen.
+//   9. MY STATION, THE FRONT PAGE. At the floor, at 1920×1080 and at 390×844, in English, German and Russian, and with Larger
+//      text: the five parts, the six other checks and every fault's button are what a press at their middle meets, no words
+//      run out of their box, and the four lights are four shapes, not one shape in four colours. A press on each part
+//      lands on its page with the line in view and the keys on it. Its control: a part with something laid over it.
+//  10. WHAT WAITS IS SAID AND CAN BE PRESSED. At 1366×768 in English, German and Russian and at 390×844, with a radio
+//      connection, a sound device and a transmit safety value changed: the bar stands under the cards inside the window,
+//      each of its buttons and of the safety row's is what a press at its middle meets, the cards keep 200 px and
+//      nothing goes further sideways than before the change. Its control: a sheet laid over the bar must be seen. Pressed with
+//      Enter, Keep and Save leave the keyboard in the limit's box and Apply on the bar's line, which says what became of it.
+//  11. ON A PHONE THE LIST WAITS BEHIND "ALL SETTINGS". At 390×844 in English, German and Russian, and with Larger text: the page
+//      has the whole width, the button is what a press at its middle meets; pressed, the list takes the page's place where every
+//      row and the foot can be scrolled to and pressed, and the page picked is there again, the list gone. Its control: a sheet over the button.
+//  12. WHAT WAS CHANGED IS MARKED. In both themes: a changed setting's dot is drawn, stands clear against what is behind it (3:1)
+//      and by the name of its setting; "What I changed" at the list's foot can be pressed at the floor and at 390×844, counts
+//      it, and each "Put back" there is what a press at its middle meets. Its control: the dot made the colour of the page.
+//  13. THE MARK OF WHAT WAITS AND THE SEARCH'S ANSWERS ARE WHOLE. In all nine languages, at 1366×768 and at 390×844, in the three
+//      text sizes, with changes waiting on pages of three groups: no mark is cut or pushed out of the list of pages, the list
+//      goes no way sideways, and every answer of the search stands inside the window. Its controls: a mark pushed right and a
+//      list of answers moved right must be seen.
 //
 // THE CONTROL, run every time: a planted 4000 px element in the scroller must read as a sideways scroll, and a
 // search for a section must be able to fail (a label nobody has finds no hit); if either cannot fail the probe says
@@ -52,7 +76,9 @@ const never = (msg) => { console.error(`settings-probe: ${msg}`); code = 2 }
 const BASELINE = JSON.parse(await readFile(new URL('./settings-baseline.json', import.meta.url), 'utf8'))
 // The station's Open Spotting Network settings as the page's storage says (`probe.osn`, JSON); else the stub's own.
 const app = await startApp('settings', {
-  stub: `export async function getSettings(): Promise<any> { const osn = localStorage.getItem('probe.osn'); return osn ? { ...settingsFixture, osn: JSON.parse(osn) } : settingsFixture }
+  stub: `// Two sound cards, so a sound device can be changed.
+export async function getAudioDevices(): Promise<any> { const d = (name: string) => ({ name, label: name }); const two = ['USB Audio CODEC', 'Second sound card'].map(d); return { input: two, output: two } }
+export async function getSettings(): Promise<any> { const osn = localStorage.getItem('probe.osn'), own = localStorage.getItem('probe.settings'); return { ...settingsFixture, ...(osn && { osn: JSON.parse(osn) }), ...(own && JSON.parse(own)), ...(localStorage.getItem('probe.tworadios') && { activeRadio: 0, radios: [0, 1].map((id) => ({ ...settingsFixture, id, name: 'Radio ' + id, bands: [] })), routingRules: [] }) } }
 // The automatic log copy with everything it can say: on, a long folder, a failed copy, a kept one, a missing one and refused contacts.
 const LOG_COPY = 'C:\\\\Users\\\\Operator\\\\OneDrive\\\\Documents\\\\Amateur radio\\\\Automatic_log_copies_of_the_station_in_the_shack'
 export async function getLogCopy(): Promise<any> { return { on: true, folder: LOG_COPY, last: { at: 1787000000, contacts: 12345, path: LOG_COPY + '\\\\Nexus log W9XYZ 3f9a1c.adi' }, failed: { at: 1787000600, why: 'folderGone', detail: '' }, kept: { at: 1786000000, had: 12345, has: 3, path: LOG_COPY + '\\\\Nexus log W9XYZ 3f9a1c kept 2026-08-06 0706.adi' }, missing: { at: 1786500000, path: LOG_COPY + '\\\\Nexus log W9XYZ 3f9a1c.adi' }, held: 2 } }`,
@@ -62,6 +88,15 @@ const gear = await app.server.ssrLoadModule('/src/settings/gear.ts')
 const features = await app.server.ssrLoadModule('/src/features/registry.ts')
 const tabLabel = (id) => reg.SETTINGS_TABS.find((t) => t.id === id)?.label
 
+// Pages of the list the operator is not told of: a row out of the list's box or covered, or in a shut fold whose own line
+// is out of sight or does not name the page.
+const UNSEEN = `(() => { const rail = document.querySelector('.settings-tabs'), r = rail.getBoundingClientRect()
+  const inSight = (el) => { const q = el.getBoundingClientRect(); const e = document.elementFromPoint(q.x + q.width / 2, q.y + q.height / 2)
+    return q.height > 0 && q.top >= r.top - 1 && q.bottom <= r.bottom + 1 && !!e && el.contains(e) }
+  return [...rail.querySelectorAll('[role=tab]')].filter((t) => { const name = t.querySelector('.settings-tab-name').textContent, rows = t.closest('.settings-tabrows')
+    if (!rows.hidden) return !inSight(t)
+    const line = rows.parentElement.querySelector('.settings-tabfold')
+    return !line || !inSight(line) || !line.title.split(', ').includes(name) }).map((t) => t.textContent.trim()) })()`
 const DRAWN = `document.querySelector('.settings-tabs') && document.querySelectorAll('.settings-tabs [role=tab]').length`
 async function openSettings(size, storage = {}) {
   const p = await app.openPage('settings', size, { ...PIN, ...storage })
@@ -88,7 +123,8 @@ try {
 
   // ── 1. every section, through the panel's search ──────────────────────────────────────────────
   {
-    const p = await openSettings(FHD)
+    // With two radios: the rules between them are drawn only then.
+    const p = await openSettings(FHD, { 'probe.tworadios': '1' })
     if (p) {
       const pick = (label) => p.evaluate(`(async () => {
         const box = document.querySelector('.settings-search-input')
@@ -143,8 +179,8 @@ try {
     await p.evaluate(`document.querySelector('.shell-gear').click(); 1`)
     await app.settle(p, DRAWN, 40, 300)
     await sleep(900)
-    const w = await p.evaluate(WHERE(home ?? 'operator-radio'))
-    const want = home ? tabLabel(reg.resolveTarget(home).tab) : tabLabel('station')
+    const w = await p.evaluate(WHERE(home ?? 'home-chain'))
+    const want = home ? tabLabel(reg.resolveTarget(home).tab) : tabLabel('home')
     record.gear[view] = { label: g.label, landed: w.tab, section: home }
     const crash = await p.evaluate(`document.querySelector('.view-crash')?.textContent.slice(0, 200) ?? null`)
     if (crash) red(`${view}: the gear opened Settings and it crashed: ${crash}`)
@@ -204,30 +240,58 @@ try {
       await p.evaluate(`document.querySelectorAll('.settings-tabs [role=tab]')[${i}].click(); 1`)
       await sleep(700)
       const m = await p.evaluate(`(() => { const sc = document.querySelector('.settings-scroll'), rail = document.querySelector('.settings-tabs')
-        return { sideways: sc.scrollWidth - sc.clientWidth, railSideways: rail.scrollWidth - rail.clientWidth, screens: Math.round(100 * sc.scrollHeight / sc.clientHeight) / 100 } })()`)
+        return { sideways: sc.scrollWidth - sc.clientWidth, railSideways: rail.scrollWidth - rail.clientWidth, railDown: rail.scrollHeight - rail.clientHeight, screens: Math.round(100 * sc.scrollHeight / sc.clientHeight) / 100 } })()`)
       record.sizes[key][tabs[i]] = m.screens
       const was = BASELINE.screens[key]?.[tabs[i]]
-      if (was !== undefined && m.screens > was + 0.05) red(`${key} ${tabs[i]}: scrolls ${m.screens} screens, ${was} before the frame`)
+      if (was === undefined) red(`${key} ${tabs[i]}: not in probe/settings-baseline.json, so its length is held to nothing`)
+      else if (m.screens > was + 0.05) red(`${key} ${tabs[i]}: scrolls ${m.screens} screens, ${was} when recorded`)
       if (m.sideways > 1) red(`${key} ${tabs[i]}: the panel scrolls sideways by ${m.sideways} px`)
+      if (m.railDown > 1) red(`${key} ${tabs[i]}: the list of pages scrolls ${m.railDown} px down`)
+      const unseen = await p.evaluate(UNSEEN)
+      if (unseen.length) red(`${key} ${tabs[i]}: neither in sight nor named by a fold: ${unseen.join(', ')}`)
       if (m.railSideways > 1) red(`${key} ${tabs[i]}: the tab rail scrolls sideways by ${m.railSideways} px`)
     }
     await p.close()
   }
 
-  // ── 4. the eighteen tabs in every language ────────────────────────────────────────────────────
+  // ── 4. the twenty-three tabs in every language ────────────────────────────────────────────────────
   for (const locale of LOCALES) {
     const p = await openSettings(SIZES[0], { 'nexus.locale': locale })
     if (!p) continue
     const m = await p.evaluate(`(() => { const rail = document.querySelector('.settings-tabs'), r = rail.getBoundingClientRect()
-      const tabs = [...rail.querySelectorAll('[role=tab]')]
-      // A long name may end in an ellipsis (its full words in its tooltip); a tab out of the list's box is clipped.
-      const clipped = tabs.filter((t) => { const q = t.getBoundingClientRect(); return q.right > r.right + 1 || q.left < r.left - 1 || (t.scrollWidth > t.clientWidth + 1 && t.title !== t.textContent.trim()) }).map((t) => t.textContent.trim())
-      return { n: tabs.length, sideways: rail.scrollWidth - rail.clientWidth, down: rail.scrollHeight - rail.clientHeight, clipped } })()`)
+      const tabs = [...rail.querySelectorAll('[role=tab]')], drawn = tabs.filter((t) => t.offsetHeight > 0)
+      // A name wider or taller than its own box is cut; a tab out of the list's box is clipped.
+      const cutOff = (t) => { const n = t.querySelector('.settings-tab-name'); return n.scrollWidth > n.clientWidth + 1 || n.scrollHeight > n.clientHeight + 1 || t.scrollHeight > t.clientHeight + 1 }
+      const one = drawn[1].querySelector('.settings-tab-name'); one.style.cssText = 'flex:none;width:6px;white-space:nowrap'
+      const control = cutOff(drawn[1]); one.style.cssText = ''
+      const clipped = drawn.filter((t) => { const q = t.getBoundingClientRect(); return cutOff(t) || q.right > r.right + 1 || q.left < r.left - 1 || !t.title.startsWith(t.querySelector('.settings-tab-name').textContent) }).map((t) => t.textContent.trim())
+      return { n: tabs.length, sideways: rail.scrollWidth - rail.clientWidth, down: rail.scrollHeight - rail.clientHeight, clipped, control } })()`)
     record[`rail-${locale}`] = m
     if (m.n !== reg.SETTINGS_TABS.length) red(`${locale}: the rail draws ${m.n} tabs, the registry has ${reg.SETTINGS_TABS.length}`)
     if (m.sideways > 1 || m.clipped.length) red(`${locale}: the tab rail overflows (${m.sideways} px; clipped: ${m.clipped.join(', ') || 'none'})`)
-    // All eighteen in sight at 1366×768: the list does not scroll in any language.
-    if (m.down > 1) red(`${locale}: the tab list scrolls ${m.down} px at 1366×768: a tab is out of sight`)
+    if (!m.control) red(`${locale}: control: a page name held to 6 px did not read as cut, so none could be seen`)
+    // The control: a list cut short must read as rows out of sight.
+    const cut = await p.evaluate(`(async () => { const rail = document.querySelector('.settings-tabs'); rail.style.maxHeight = '150px'; await new Promise((r) => setTimeout(r, 300))
+      const n = ${UNSEEN}.length; rail.style.maxHeight = ''; await new Promise((r) => setTimeout(r, 300)); return n })()`)
+    if (!cut) red(`${locale}: control: a list cut to 150 px read as every page in sight, so none out of it could be seen`)
+    // With Modes open the list is at its longest: on a mode page, and opened by hand from another.
+    const row = (i) => `document.querySelectorAll('.settings-tabs [role=tab]')[${i}].click()`
+    for (const [what, act] of [['on CW', row(reg.SETTINGS_TABS.findIndex((t) => t.id === 'cw'))],
+      ['with Modes opened by hand', `${row(0)}; setTimeout(() => document.querySelector('.settings-tabgroup[data-group=modes] .settings-tabfold').click(), 100)`]]) {
+      await p.evaluate(`${act}; 1`); await sleep(500)
+      const unseen = await p.evaluate(UNSEEN)
+      if (unseen.length) red(`${locale} ${what}: neither in sight nor named by a fold: ${unseen.join(', ')}`)
+    }
+    for (const [key, i] of [['End', reg.SETTINGS_TABS.length - 1], ['Home', 0]]) {
+      const seen = await p.evaluate(`(async () => {
+        const rail = document.querySelector('.settings-tabs')
+        rail.querySelector('[role=tab][aria-selected="true"]').dispatchEvent(new KeyboardEvent('keydown', { key: '${key}', bubbles: true }))
+        await new Promise((r) => setTimeout(r, 400))
+        const b = rail.querySelectorAll('[role=tab]')[${i}], q = b.getBoundingClientRect(), r = rail.getBoundingClientRect()
+        const e = document.elementFromPoint(q.x + q.width / 2, q.y + q.height / 2)
+        return { on: b.getAttribute('aria-selected') === 'true', inSight: q.top >= r.top - 1 && q.bottom <= r.bottom + 1 && !!e && b.contains(e) } })()`)
+      if (!seen.on || !seen.inSight) red(`${locale}: ${key} in the tab list ${seen.on ? 'opened a page whose row is out of sight' : 'did not open the page'} at 1366×768`)
+    }
     await p.close()
   }
 
@@ -257,7 +321,7 @@ try {
       const where = `${size.name} in ${locale}, the network ${osn ? 'in use' : 'off'}`
       const p = await openSettings(size, { 'nexus.locale': locale, ...(osn ? { 'probe.osn': JSON.stringify(osn) } : {}) })
       if (!p) continue
-      await p.evaluate(`document.querySelectorAll('.settings-tabs [role=tab]')[${reg.SETTINGS_TABS.findIndex((t) => t.id === 'app')}].click(); 1`)
+      await p.evaluate(`document.querySelectorAll('.settings-tabs [role=tab]')[${reg.SETTINGS_TABS.findIndex((t) => t.id === 'spots')}].click(); 1`)
       const m = await app.settle(p, CONSENT, 40, 300)
       if (!m) { never(`${where}: the Open Spotting Network section never drew`); await p.close(); continue }
       // Take part and Show scores; in use, Share what my radio decodes (drawn while taking part) and the notices' switch too.
@@ -280,6 +344,321 @@ try {
         await p.evaluate(`(() => { const s = document.createElement('style'); s.textContent = '.osn-choice{display:contents!important}'; document.head.appendChild(s); return 1 })()`)
         await sleep(600)
         if (!faults(await p.evaluate(CONSENT)).length) red('control: with the box that holds them dissolved, no switch was seen apart from the points, so none could be')
+      }
+      await p.close()
+    }
+  }
+
+  // 8. Every "?" can be pressed.
+  {
+    const ASKS = `(() => {
+      const out = { asks: 0, bad: [] }
+      const covered = (b) => { const r = b.getBoundingClientRect(); const e = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return !e || !b.contains(e) }
+      for (const b of document.querySelectorAll('.settings-panel .settings-help-btn')) {
+        if (!b.offsetWidth || b.closest('details:not([open])')) continue
+        out.asks++
+        b.scrollIntoView({ block: 'center' })
+        const r = b.getBoundingClientRect(), name = b.getAttribute('aria-label')
+        if (r.width < 24 || r.height < 24) out.bad.push(name + ' is ' + r.width + 'x' + r.height)
+        if (covered(b)) out.bad.push(name + ' is covered')
+        for (const c of b.closest('.settings-field')?.querySelectorAll('input, select, textarea, button') ?? []) {
+          if (c === b || !c.offsetWidth) continue
+          const q = c.getBoundingClientRect()
+          if (q.left < r.right - 4 && q.right > r.left + 4 && q.top < r.bottom - 5 && q.bottom > r.top + 5) { out.bad.push(name + ' stands on a control'); break }
+        }
+      }
+      return out
+    })()`
+    const ALWAYS = `(() => { const b = document.querySelector('.settings-help-always [role=switch]'); b.scrollIntoView({ block: 'nearest' }); const r = b.getBoundingClientRect(); const e = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return r.left >= 0 && r.right <= innerWidth && !!e && b.contains(e) })()`
+    for (const locale of ['en', 'de']) {
+      const p = await openSettings(FLOOR, { 'nexus.locale': locale })
+      if (!p) continue
+      let asks = 0
+      for (const [i, tab] of reg.SETTINGS_TABS.entries()) {
+        await p.evaluate(`document.querySelectorAll('.settings-tabs [role=tab]')[${i}].click(); 1`)
+        await sleep(400)
+        const m = await p.evaluate(ASKS)
+        asks += m.asks
+        if (m.bad.length) red(`${tab.id} in ${locale}: ${m.bad.join('; ')}`)
+        const opened = m.asks === 0 || (await p.evaluate(`(async () => {
+          const b = [...document.querySelectorAll('.settings-panel .settings-help-btn')].find((x) => x.offsetWidth && !x.closest('details:not([open])'))
+          b.click(); await new Promise((r) => setTimeout(r, 100))
+          const ok = b.getAttribute('aria-expanded') === 'true' && b.getAttribute('aria-controls').split(' ').some((id) => document.getElementById(id)?.offsetHeight > 0)
+          b.click(); return ok
+        })()`))
+        if (!opened) red(`${tab.id} in ${locale}: a "?" pressed showed no help`)
+      }
+      if (asks < 100) red(`only ${asks} help buttons were found in ${locale}, so the checks above say little`)
+      if (!(await p.evaluate(ALWAYS))) red(`"Always show help" cannot be pressed at ${FLOOR.name} in ${locale}`)
+      await p.evaluate(`document.querySelector('.settings-help-always [role=switch]').click(); 1`)
+      await sleep(300)
+      if (await p.evaluate(`document.querySelectorAll('.settings-help-btn, .settings-scroll [data-help-name][hidden]').length`)) red(`with "Always show help" on, a help text is still shut in ${locale}`)
+      if (locale === 'en') {
+        await p.evaluate(`document.querySelector('.settings-help-always [role=switch]').click(); 1`)
+        await p.resize({ w: 390, h: 844, scale: 1 })
+        await sleep(600)
+        const list = `document.querySelector('.settings-all').click(); 1`
+        await p.evaluate(list); await sleep(300)
+        if (!(await p.evaluate(ALWAYS))) red('"Always show help" cannot be pressed in a 390 px wide window')
+        await p.evaluate(list); await sleep(300)
+        for (const [i, tab] of reg.SETTINGS_TABS.entries()) {
+          await p.evaluate(`document.querySelectorAll('.settings-tabs [role=tab]')[${i}].click(); 1`)
+          await sleep(400)
+          const m = await p.evaluate(ASKS)
+          if (m.bad.length) red(`${tab.id} in a 390 px wide window: ${m.bad.join('; ')}`)
+        }
+        await p.evaluate(`document.querySelectorAll('.settings-tabs [role=tab]')[${reg.SETTINGS_TABS.findIndex((t) => t.id === 'station')}].click(); 1`)
+        await sleep(400)
+        await p.evaluate(`(() => { const f = document.querySelector('.settings-help-btn').parentElement; const d = document.createElement('div'); d.style.cssText = 'position:absolute;inset:0;z-index:9'; f.appendChild(d); return 1 })()`)
+        if (!(await p.evaluate(ASKS)).bad.some((x) => x.endsWith('covered'))) red('control: a "?" with a sheet laid over it was not seen')
+      }
+      await p.close()
+    }
+  }
+  // 9. My station.
+  {
+    const PAGE = `(() => {
+      const out = { parts: 0, bad: [] }
+      const buttons = [...document.querySelectorAll('.station-part-btn, .station-also button, .station-need button')]
+      out.parts = document.querySelectorAll('.station-part-btn').length
+      for (const b of buttons) {
+        b.scrollIntoView({ block: 'center' })
+        const r = b.getBoundingClientRect(), e = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2), name = b.textContent.trim().slice(0, 40)
+        if (!e || !b.contains(e)) out.bad.push(name + ' is covered')
+        if (b.scrollWidth > b.clientWidth + 1 || b.scrollHeight > b.clientHeight + 1) out.bad.push(name + ' runs out of its box')
+      }
+      const key = [...document.querySelectorAll('.station-key .station-light')].map((l) => { const c = getComputedStyle(l); return [c.borderRadius, c.transform, c.borderTopWidth].join() })
+      if (key.length !== 4 || new Set(key).size !== 4) out.bad.push('the four lights are ' + new Set(key).size + ' shapes')
+      return out
+    })()`
+    const PHONE = { w: 390, h: 844, scale: 1, name: '390×844' }
+    const cases = [[FLOOR, 'en', ''], [FLOOR, 'en', 'larger'], [FHD, 'en', ''], [PHONE, 'en', ''], [PHONE, 'en', 'larger'], [FLOOR, 'de', ''], [FLOOR, 'ru', ''], [FLOOR, 'ru', 'larger'], [PHONE, 'ru', '']]
+    for (const [size, locale, text] of cases) {
+      const where = `My station at ${size.name} in ${locale}${text && ', Larger text'}`
+      const p = await openSettings(size, { 'nexus.locale': locale, ...(text ? { 'nexus-text-size': text } : {}) })
+      if (!p) continue
+      const m = await p.evaluate(PAGE)
+      if (m.parts !== 5) red(`${where}: ${m.parts} parts`)
+      if (m.bad.length) red(`${where}: ${m.bad.join('; ')}`)
+      if (size === FLOOR && locale === 'en' && !text) {
+        for (const part of ['station', 'sound', 'radio', 'power', 'antenna']) {
+          await p.evaluate(`(() => { document.querySelectorAll('.settings-tabs [role=tab]')[0].click(); return 1 })()`)
+          await sleep(400)
+          await p.evaluate(`document.querySelector('.station-part-btn[data-part="${part}"]').click(); 1`)
+          await sleep(1500)
+          const at = await p.evaluate(`(() => { const a = document.activeElement, s = document.querySelector('.settings-scroll'), r = a.getBoundingClientRect(), b = s.getBoundingClientRect()
+            return { tab: document.querySelector('.settings-tabs [aria-selected="true"]').textContent.trim(), held: s.contains(a) && a !== s, seen: r.top >= b.top - 2 && r.bottom <= b.bottom + 2 } })()`)
+          // The sound stands on Radio, with its radio.
+          if (at.tab !== tabLabel(part === 'sound' ? 'radio' : part)) red(`${where}: a press on ${part} opened ${at.tab}`)
+          else if (!at.held || !at.seen) red(`${where}: a press on ${part} left the keys ${at.held ? 'out of view' : 'off the page it opened'}`)
+        }
+        await p.evaluate(`document.querySelectorAll('.settings-tabs [role=tab]')[0].click(); 1`)
+        await sleep(400)
+        await p.evaluate(`(() => { const d = document.createElement('div'); d.style.cssText = 'position:absolute;inset:0;z-index:9'; const f = document.querySelector('.station-part'); f.style.position = 'relative'; f.appendChild(d); return 1 })()`)
+        if (!(await p.evaluate(PAGE)).bad.some((x) => x.endsWith('covered'))) red('control: a part with a sheet laid over it was not seen')
+      }
+      await p.close()
+    }
+  }
+
+  // ── 10. what waits is said and can be pressed ──────────────────────────────────────────────────
+  // At 1366×768 in English, German and Russian and at 390×844, with a radio connection, a sound device and a transmit
+  // safety value all changed and not applied: the bar stands inside the window under the cards, every button of it and
+  // of the safety row is what a press at its middle meets, the cards keep at least 200 px, and the page does not go sideways.
+  // Its control: a sheet laid over the bar must be seen.
+  {
+    const SET = `(el, v) => { const proto = el instanceof HTMLSelectElement ? HTMLSelectElement : HTMLInputElement; Object.getOwnPropertyDescriptor(proto.prototype, 'value').set.call(el, v); el.dispatchEvent(new Event(el instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true })) }`
+    const BAR = `(async () => {
+      const bad = []
+      const bar = document.querySelector('.settings-savebar'), sc = document.querySelector('.settings-scroll')
+      const b = bar.getBoundingClientRect(), s = sc.getBoundingClientRect()
+      if (b.bottom > innerHeight + 1 || b.top < s.bottom - 1) bad.push('the bar is not under the cards inside the window: ' + [b.top, b.bottom, s.bottom, innerHeight].map(Math.round))
+      if (s.height < 200) bad.push('the cards are left ' + Math.round(s.height) + ' px')
+      if (document.documentElement.scrollWidth > innerWidth + 1 || bar.scrollWidth > bar.clientWidth + 1 || sc.scrollWidth - sc.clientWidth > (window.__wide ?? 0) + 1) bad.push('it goes sideways')
+      const last = bar.lastElementChild.getBoundingClientRect()
+      if (bar.scrollHeight <= bar.clientHeight + 1 && b.bottom - last.bottom > 40) bad.push('the bar ends in ' + Math.round(b.bottom - last.bottom) + ' px of nothing')
+      const buttons = [...document.querySelectorAll('.settings-savebar button, .settings-notsaved button')].filter((x) => x.offsetHeight > 0)
+      for (const x of buttons) {
+        x.scrollIntoView({ block: 'nearest' }); await new Promise((r) => setTimeout(r, 30))
+        const r = x.getBoundingClientRect(), at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+        if (!(at && x.contains(at))) bad.push('"' + x.textContent.trim() + '" is covered')
+      }
+      return { bad, buttons: buttons.length, groups: document.querySelectorAll('.settings-waits[data-group]').length, safety: document.querySelectorAll('.settings-notsaved').length }
+    })()`
+    for (const [locale, size] of [['en', FLOOR], ['de', FLOOR], ['ru', FLOOR], ['en', { w: 390, h: 844, scale: 1, name: '390x844' }]]) {
+      const p = await openSettings(size, { 'nexus.locale': locale })
+      if (!p) continue
+      const tab = (id) => p.evaluate(`document.querySelectorAll('.settings-tabs [role=tab]')[${reg.SETTINGS_TABS.findIndex((t) => t.id === id)}].click(); 1`)
+      await tab('radio'); await sleep(500)
+      await p.evaluate(`document.querySelectorAll('.settings-settled button[aria-expanded="false"]').forEach((b) => b.click()); 1`)
+      await sleep(300)
+      const changed = await p.evaluate(`(() => {
+        const set = ${SET}
+        const boxes = [...document.querySelectorAll('.settings-waitsfor:not([hidden])')]
+        const pick = (el) => { const o = el && [...el.options].find((o) => !o.disabled && o.value !== el.value); if (o) set(el, o.value); return !!o }
+        const ptt = boxes.flatMap((b) => [...b.querySelectorAll('select')]).find((s) => [...s.options].some((o) => o.value === 'vox'))
+        return { ptt: pick(ptt) }
+      })()`)
+      changed.audio = await p.evaluate(`(() => {
+        const set = ${SET}
+        const el = document.querySelector('#settings-audio .settings-waitsfor select'), o = el && [...el.options].find((o) => !o.disabled && o.value !== el.value)
+        if (o) set(el, o.value)
+        return !!o
+      })()`)
+      await tab('power'); await sleep(500)
+      // Some rows of this tab are wider than a phone whatever waits: what waits may not add to it.
+      await p.evaluate(`(() => { const s = document.querySelector('.settings-scroll'); window.__wide = s.scrollWidth - s.clientWidth })()`)
+      await p.evaluate(`(() => { const set = ${SET}; const w = document.querySelector('[data-setting="txWatchdogMin"]'); w.scrollIntoView({ block: 'center' }); set(w, '3') })()`)
+      await sleep(400)
+      const at = `${locale} at ${size.name ?? size.w}`
+      const m = await p.evaluate(BAR)
+      if (!changed.ptt || !changed.audio || m.groups !== 1 || m.safety !== 1 || m.buttons < 5) red(`what waits was not all drawn in ${at}: ${JSON.stringify({ changed, ...m })}`)
+      if (m.bad.length) red(`what waits, ${at}: ${m.bad.join('; ')}`)
+      if (locale === 'en' && size === FLOOR) {
+        // Pressed with the keyboard, each of these goes away with its line: the keyboard is then on the limit's box or on
+        // the bar's line, never at the top of the window, and the line says what became of it.
+        const enter = async (sel) => {
+          if (!(await p.evaluate(`(() => { const b = document.querySelector('${sel}'); b?.focus(); return !!b && document.activeElement === b })()`))) return { on: `no ${sel} to press` }
+          for (const type of ['keyDown', 'keyUp']) await p.call('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) })
+          await sleep(1500)
+          return p.evaluate(`(() => { const a = document.activeElement; return { on: a.dataset.setting || a.className || a.tagName, line: document.querySelector('.settings-saveline')?.textContent ?? '', left: document.querySelectorAll('${sel}').length } })()`)
+        }
+        const after = [['Keep', '.settings-notsaved .settings-refresh', 'txWatchdogMin', 'Put back: '], ['Save', '.settings-notsaved .settings-save', 'txWatchdogMin', 'Saved: '], ['Apply', '.settings-waits[data-group=radio] .settings-save', 'settings-saveline', 'Saved: ']]
+        for (const [what, sel, on, line] of after) {
+          if (what === 'Save') {
+            await p.evaluate(`(() => { const set = ${SET}; set(document.querySelector('[data-setting="txWatchdogMin"]'), '4') })()`)
+            await sleep(400)
+          }
+          const got = await enter(sel)
+          if (!got.on.includes(on) || !got.line.startsWith(line) || got.left) red(`${what} by the keyboard: ${JSON.stringify(got)}`)
+        }
+        await p.evaluate(`(() => { const set = ${SET}; set(document.querySelector('[data-setting="txWatchdogMin"]'), '5') })()`)
+        await sleep(400)
+        await p.evaluate(`(() => { const d = document.createElement('div'); d.style.cssText = 'position:fixed;inset:0;z-index:9999'; document.body.appendChild(d) })()`)
+        if (!(await p.evaluate(BAR)).bad.some((x) => x.endsWith('covered'))) red('control: a sheet laid over the bar was not seen')
+      }
+      await p.close()
+    }
+  }
+  // 11. The list behind "All settings".
+  {
+    const PHONE = { w: 390, h: 844, scale: 1 }
+    const LOOK = `(() => { const box = (q) => { const e = document.querySelector(q), r = e?.getBoundingClientRect(); return r && r.width > 0 && r.height > 0 ? { w: Math.round(r.width), h: Math.round(r.height), met: (() => { const at = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return !!at && e.contains(at) })() } : null }
+      return { button: box('.settings-all'), rail: box('.settings-rail'), page: box('.settings-scroll'), sideways: document.querySelector('.settings-all').scrollWidth - document.querySelector('.settings-all').clientWidth } })()`
+    for (const [locale, more] of [['en', {}], ['de', {}], ['ru', {}], ['en', { 'nexus-text-size': 'larger' }]]) {
+      const p = await openSettings(PHONE, { 'nexus.locale': locale, ...more })
+      if (!p) continue
+      const at = `on a phone in ${locale}${more['nexus-text-size'] ? ' with Larger text' : ''}`
+      const shut = await p.evaluate(LOOK)
+      if (!shut.button?.met || shut.button.h < 40) red(`${at}: "All settings" cannot be pressed: ${JSON.stringify(shut.button)}`)
+      if (shut.rail || !shut.page || shut.page.w < shut.button.w) red(`${at}: the page does not have the window: ${JSON.stringify(shut)}`)
+      if (shut.sideways > 1) red(`${at}: "All settings" runs out of its row by ${shut.sideways} px`)
+      await p.evaluate(`document.querySelector('.settings-all').click(); 1`); await sleep(500)
+      const open = await p.evaluate(LOOK)
+      if (!open.rail || open.rail.w < open.button.w || open.page) red(`${at}: the list does not take the page's place: ${JSON.stringify(open)}`)
+      // A thumb walks it: every row, fold and foot is met once scrolled to, and a page in a shut fold is named by it.
+      const unmet = await p.evaluate(`(() => { const rail = document.querySelector('.settings-rail')
+        const bad = [...rail.querySelectorAll('.settings-tab, .settings-tabfold, .settings-help-always button')].filter((b) => b.offsetHeight > 0).filter((b) => { b.scrollIntoView({ block: 'center' })
+          const r = b.getBoundingClientRect(), e = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return !e || !b.contains(e) || r.height < 24 }).map((b) => b.textContent.trim())
+        for (const rows of rail.querySelectorAll('.settings-tabrows[hidden]')) for (const t of rows.querySelectorAll('.settings-tab-name')) if (!rows.parentElement.querySelector('.settings-tabfold')?.title.split(', ').includes(t.textContent)) bad.push(t.textContent)
+        rail.scrollTop = 0; return bad })()`)
+      if (unmet.length) red(`${at}: in the list, out of reach or not named by a fold: ${unmet.join(', ')}`)
+      await p.evaluate(`document.querySelectorAll('.settings-tabs [role=tab]')[${reg.SETTINGS_TABS.findIndex((t) => t.id === 'power')}].click(); 1`); await sleep(400)
+      const after = await p.evaluate(LOOK)
+      if (after.rail || !after.page) red(`${at}: a page picked did not put the list away: ${JSON.stringify(after)}`)
+      if (locale === 'en' && !more['nexus-text-size']) {
+        await p.evaluate(`(() => { const d = document.createElement('div'); d.style.cssText = 'position:fixed;inset:0;z-index:9999'; document.body.appendChild(d) })()`)
+        if ((await p.evaluate(LOOK)).button.met) red('control: a sheet laid over "All settings" was not seen')
+      }
+      await p.close()
+    }
+  }
+
+  // 12. What was changed is marked.
+  {
+    const DOT = `(() => {
+      const label = document.querySelector('.settings-scroll [data-changed]'); if (!label) return null
+      const rgb = (c) => { const x = document.createElement('canvas').getContext('2d', { willReadFrequently: true }); x.fillStyle = c; x.fillRect(0, 0, 1, 1); return [...x.getImageData(0, 0, 1, 1).data] }
+      const light = ([r, g, b]) => { const f = (v) => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4); return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b) }
+      let back = label; while (back && rgb(getComputedStyle(back).backgroundColor)[3] < 255) back = back.parentElement
+      const s = getComputedStyle(label, '::before'), a = light(rgb(s.backgroundColor)), b = light(rgb(getComputedStyle(back ?? document.body).backgroundColor))
+      return { name: label.textContent.trim(), w: parseFloat(s.width), h: parseFloat(s.height), ratio: Math.round(100 * (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)) / 100 } })()`
+    const BACK = `(() => { const page = document.querySelector('.settings-changed'); const buttons = [...(page?.querySelectorAll('button:not([hidden])') ?? [])]
+      const bad = buttons.filter((b) => { b.scrollIntoView({ block: 'center' }); const r = b.getBoundingClientRect(), e = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return r.height < 24 || !e || !b.contains(e) }).map((b) => b.getAttribute('aria-label'))
+      const sc = document.querySelector('.settings-scroll'); return { n: buttons.length, lines: page?.querySelectorAll('li').length ?? 0, bad, sideways: sc.scrollWidth - sc.clientWidth } })()`
+    for (const theme of ['dark', 'light']) for (const size of [FLOOR, { w: 390, h: 844, scale: 1, name: '390x844' }]) {
+      const at = `${theme} at ${size.name}`
+      const p = await openSettings(size, { 'tempo-theme': theme, 'probe.settings': JSON.stringify({ cwPitchHz: 650, popupCorner: 'top-left', txWatchdogMin: 9 }) })
+      if (!p) continue
+      await p.evaluate(`document.querySelectorAll('.settings-tabs [role=tab]')[${reg.SETTINGS_TABS.findIndex((t) => t.id === 'cw')}].click(); 1`); await sleep(500)
+      const dot = await p.evaluate(DOT)
+      if (!dot || dot.w < 6 || dot.h < 6 || dot.ratio < 3) red(`${at}: a changed setting's dot: ${JSON.stringify(dot)}`)
+      if (size !== FLOOR) { await p.evaluate(`document.querySelector('.settings-all').click(); 1`); await sleep(400) }
+      const row = await p.evaluate(`(() => { const b = document.querySelector('.settings-changed-row'); b.scrollIntoView({ block: 'nearest' }); const r = b.getBoundingClientRect(), e = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return { met: !!e && b.contains(e), wide: b.scrollWidth - b.clientWidth, n: Number(b.textContent.match(/\\d+/)?.[0]) } })()`)
+      if (!row.met || row.wide > 1 || !(row.n >= 3)) red(`${at}: "What I changed" in the list: ${JSON.stringify(row)}`)
+      await p.evaluate(`document.querySelector('.settings-changed-row').click(); 1`); await sleep(500)
+      const back = await p.evaluate(BACK)
+      if (back.lines !== row.n || back.n < 3 || back.bad.length || back.sideways > 1) red(`${at}: the page "What I changed": ${JSON.stringify(back)}`)
+      if (theme === 'dark' && size === FLOOR) {
+        await p.evaluate(`document.querySelectorAll('.settings-tabs [role=tab]')[${reg.SETTINGS_TABS.findIndex((t) => t.id === 'cw')}].click(); document.documentElement.style.setProperty('--setting-changed', 'var(--panel)'); 1`); await sleep(500)
+        if ((await p.evaluate(DOT))?.ratio >= 3) red('control: a dot the colour of the page was not seen')
+      }
+      await p.close()
+    }
+  }
+
+  // 13. The mark of what waits, and the search's answers, are whole.
+  {
+    const PLANT = `(() => { let n = 0
+      for (const e of document.querySelectorAll('.settings-scroll input[type=text], .settings-scroll input[type=number], .settings-scroll input:not([type])')) {
+        if (e.disabled || e.readOnly || n > 5) continue
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(e, e.type === 'number' ? '7' : 'x1')
+        e.dispatchEvent(new Event('input', { bubbles: true })); n++ }
+      return n })()`
+    const MARKS = `(() => { const list = document.querySelector('.settings-tabs'), r = list.getBoundingClientRect(), right = r.left + list.clientLeft + list.clientWidth
+      const bad = []
+      const marks = [...list.querySelectorAll('.settings-tab-waits')].filter((m) => m.offsetWidth > 0)
+      for (const m of marks) { m.scrollIntoView({ block: 'nearest', inline: 'nearest' }); list.scrollLeft = 0; list.closest('.settings-rail').scrollLeft = 0
+        const q = m.getBoundingClientRect(), e = document.elementFromPoint(q.right - 2, q.y + q.height / 2)
+        if (q.right > Math.min(right, innerWidth) + 1 || q.left < r.left - 1 || !e || !m.parentElement.contains(e)) bad.push(m.parentElement.textContent.trim() + ' ' + Math.round(q.left) + '..' + Math.round(q.right) + ' in ..' + Math.round(right)) }
+      return { n: marks.length, sideways: list.scrollWidth - list.clientWidth, bad } })()`
+    const ANSWERS = `(() => { const u = document.querySelector('.settings-search-results'); if (!u) return null
+      const r = u.getBoundingClientRect(), y = r.top + 20, seen = (x) => u.contains(document.elementFromPoint(x, y))
+      const over = [...u.querySelectorAll('span, button')].filter((e) => { const q = e.getBoundingClientRect(); return q.width > 0 && (q.right > Math.min(innerWidth, r.right) + 1 || q.left < r.left - 1) }).map((e) => e.textContent.slice(0, 40))
+      return { n: u.querySelectorAll('[role=option]').length, x: [Math.round(r.left), Math.round(r.right), innerWidth], seen: seen(r.left + 4) && seen(r.right - 20), sideways: u.scrollWidth - u.clientWidth, over } })()`
+    const PHONE = { w: 390, h: 844, scale: 1, name: '390x844' }
+    const answersBad = (a) => !a || !a.n || a.x[0] < 0 || a.x[1] > a.x[2] || !a.seen || a.sideways > 1 || a.over.length > 0
+    const marksBad = (m) => m.n < 2 || m.sideways > 1 || m.bad.length > 0
+    for (const locale of LOCALES) for (const size of [FLOOR, PHONE]) {
+      const p = await openSettings(size, { 'nexus.locale': locale, 'probe.settings': JSON.stringify({ rigModel: 3073, serialPort: 'COM5' }) })
+      if (!p) continue
+      for (const id of ['uploads', 'js8', 'power', 'programs', 'spots']) {
+        await p.evaluate(`document.querySelector('.settings-tab[data-page=${id}]').click(); 1`); await sleep(200)
+        await p.evaluate(`document.querySelectorAll('.service-line[aria-expanded=false], .settings-scroll .settings-group-toggle[aria-expanded=false]').forEach((x) => x.click()); 1`); await sleep(100)
+        await p.evaluate(PLANT); await sleep(100)
+      }
+      await p.evaluate(`document.querySelector('.settings-tab[data-page=home]').click(); 1`)
+      for (const text of ['', 'large', 'larger']) {
+        const at = `${locale}${text && ', ' + text + ' text'} at ${size.name}`
+        await p.evaluate(`(() => { ${text ? `document.documentElement.dataset.textSize = '${text}'` : 'delete document.documentElement.dataset.textSize'}; window.dispatchEvent(new Event('resize')); return 1 })()`); await sleep(400)
+        const list = (open) => size === PHONE && p.evaluate(`(() => { const b = document.querySelector('.settings-all'); if ((b.getAttribute('aria-expanded') === 'true') !== ${open}) b.click(); return 1 })()`)
+        await list(true); await sleep(200)
+        const m = await p.evaluate(MARKS)
+        if (marksBad(m)) red(`${at}: the marks of what waits in the list of pages: ${JSON.stringify(m)}`)
+        await p.evaluate(`(() => { const e = document.querySelector('.settings-search-input'); e.focus(); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(e, 'LoTW'); e.dispatchEvent(new Event('input', { bubbles: true })); return 1 })()`); await sleep(250)
+        const a = await p.evaluate(ANSWERS)
+        if (answersBad(a)) red(`${at}: the search's answers: ${JSON.stringify(a)}`)
+        if (process.env.SETTINGS_SHOTS) {
+          const { data } = await p.call('Page.captureScreenshot', { format: 'png' })
+          await writeFile(join(process.env.SETTINGS_SHOTS, `settings-search-${size.w}-${locale}-${text || 'normal'}.png`), Buffer.from(data, 'base64'))
+        }
+        if (locale === 'en' && !text) {
+          await p.evaluate(`(() => { const s = document.createElement('style'); s.id = 'probe-push'; s.textContent = '.settings-search-results{transform:translateX(1200px)}.settings-tab-waits{transform:translateX(60px)}'; document.head.appendChild(s); return 1 })()`); await sleep(100)
+          if (!answersBad(await p.evaluate(ANSWERS))) red('control: answers pushed out of the window were not seen')
+          if (!marksBad(await p.evaluate(MARKS))) red('control: marks pushed out of the list were not seen')
+          await p.evaluate(`document.getElementById('probe-push').remove(); 1`)
+        }
+        await p.evaluate(`(() => { const e = document.querySelector('.settings-search-input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(e, ''); e.dispatchEvent(new Event('input', { bubbles: true })); e.blur(); return 1 })()`)
       }
       await p.close()
     }

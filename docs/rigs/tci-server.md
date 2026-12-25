@@ -43,7 +43,7 @@ server, see [TCI: connect to an SDR program's TCI server](tci.md).
 
 ## Turn it on
 
-1. Open **Settings ▸ Radio ▸ Transmit limits & sharing**.
+1. Open **Settings ▸ Other programs**.
 2. Turn on **Share by TCI**, below **Share this radio with other programs**.
 3. **Save.**
 
@@ -51,7 +51,7 @@ The address programs connect to appears beside the switch, usually
 `127.0.0.1:40001`, with a **Copy** button. A second Nexus window on the same
 computer serves on the next port, `127.0.0.1:40002`, and its address says so.
 If the port is taken, a sentence saying so takes the address's place. Give
-**TCI server port** a number nothing else on this computer uses, and save.
+**TCI server port** a number nothing else on this computer uses, and press **Apply**.
 
 ### The settings
 
@@ -200,7 +200,7 @@ password and no encryption, which is why it stays on this computer.
   **Audio** did not open. Check Nexus's audio settings, or untick **Use TCI
   Audio** and give WSJT-X the radio's own audio device, as you would without
   Nexus.
-- **Settings ▸ Services ▸ Connections** keeps a Connection log;
+- **Settings ▸ Uploads and lookups ▸ Connections** keeps a Connection log;
   the server's own lines there say which programs connected and what Nexus
   refused them.
 
@@ -211,5 +211,5 @@ password and no encryption, which is why it stays on this computer.
 - [TCI: connect to an SDR program's TCI server](tci.md): Nexus as the program
   connecting to an SDR's TCI server.
 - [Hermes Lite 2 and SDR Program Setup](sdr-programs.md): Thetis and piHPSDR.
-- [Settings reference ▸ Transmit limits & sharing](../guide/settings-reference.md#transmit-limits--sharing):
+- [Settings reference ▸ Share by TCI](../guide/settings-reference.md#share-by-tci):
   every setting in that section.

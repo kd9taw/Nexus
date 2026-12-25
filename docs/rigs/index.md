@@ -55,7 +55,7 @@ Kenwood, Elecraft, and Xiegu models. You set three things:
 The fastest way to fill all three is **Detect my radio** (the *Zero-config
 setup* button): one scan reads your USB devices, fills the model, port, and
 paired sound device, and — if Windows is missing a USB-serial driver — shows the
-exact download link. Review what it filled, then **Save**.
+exact download link. Check what it filled, then press **Apply and test**.
 
 <!-- TODO: capture screenshot — Settings ▸ Radio ▸ Rig & CAT with the Connection dropdown and Detect my radio button -->
 

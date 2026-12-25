@@ -59,7 +59,7 @@ const CHROME = 'Related guides'
 const NUMBER_WORDS = [
   'zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten',
   'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen',
-  'nineteen', 'twenty',
+  'nineteen', 'twenty', 'twenty-one', 'twenty-two', 'twenty-three', 'twenty-four', 'twenty-five',
 ]
 
 // The nav paragraph wraps here. 76 reproduces the hand-written wrap byte-for-byte.
@@ -267,14 +267,15 @@ function parseDoc(md) {
     const m = l && /^(#{2,3})\s+(.+?)\s*$/.exec(l)
     if (m) marks.push({ level: m[1].length, text: m[2], i })
   })
-  if (!marks.length) throw new Error(`${DOC}: no ## headings found`)
-
-  const head = trimBlock(raw.slice(0, marks[0].i).join('\n'))
   const tabs = new Map()
   const bodies = new Map()
   let chrome = null
 
   const h2s = marks.filter((m) => m.level === 2)
+  if (!h2s.length) throw new Error(`${DOC}: no ## headings found`)
+
+  // Up to the first `##`, not the first heading: the lead may hold a `###` of its own.
+  const head = trimBlock(raw.slice(0, h2s[0].i).join('\n'))
   for (let t = 0; t < h2s.length; t++) {
     const start = h2s[t]
     const end = t + 1 < h2s.length ? h2s[t + 1].i : raw.length
@@ -360,7 +361,7 @@ function renderHead(head, labels, warn) {
   // regenerated, leaving the wrong screenshot described by nobody. This one keeps firing until
   // the capture is actually replaced.
   const owned = out.match(COUNT_RE)?.[0]
-  for (const m of out.matchAll(/\b([a-z]+)\s+tabs\b/gi)) {
+  for (const m of out.matchAll(/\b([a-z-]+)\s+tabs\b/gi)) {
     if (owned && m[0] === owned.slice(owned.indexOf(count))) continue
     const said = NUMBER_WORDS.indexOf(m[1].toLowerCase())
     if (said < 0 || said === labels.length) continue
@@ -454,8 +455,9 @@ function render(reg, doc, warn) {
       warn.newTabs.push(tab.label)
     }
 
+    // A nested section has no `###` of its own, unless the page wrote it one: that prose stays.
     const rendered = reg.sections
-      .filter((s) => s.tab === tab.id && !s.parent)
+      .filter((s) => s.tab === tab.id && (!s.parent || byId.has(s.id)))
       .map((s) => {
         const hit = byId.get(s.id)
         if (!hit) warn.newSections.push(`${tab.label} ▸ ${s.label}`)

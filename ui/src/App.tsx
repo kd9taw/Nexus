@@ -298,6 +298,7 @@ import { useOperatorBoxAsk } from './features/contestKeys'
 import { OperateDecodes } from './components/OperateDecodes'
 import { Logbook } from './components/Logbook'
 import { RoamPanel } from './components/RoamPanel'
+import { takeLeftWaiting } from './settings/waitingNote'
 import { SettingsPanel } from './components/SettingsPanel'
 import { Toasts } from './components/Toasts'
 import { ConfirmHost, confirmDialog } from './confirm'
@@ -313,6 +314,7 @@ import { usePounce, type PounceAlert } from './usePounce'
 import { useStationAlerts } from './useStationAlerts'
 import { RevealNudge } from './components/RevealNudge'
 import { SetupWizard, type WizardDraft } from './components/SetupWizard'
+import { predictionGainDbi } from './settings/antenna'
 import { GettingStartedGuide } from './components/GettingStartedGuide'
 import { FirstContactWalk } from './components/FirstContactWalk'
 import { RadioPicker } from './components/RadioPicker'
@@ -3409,6 +3411,11 @@ function App() {
     window.addEventListener(CONTEST_SETUP_SAVED_EVENT, handleSettingsSaved)
     return () => window.removeEventListener(CONTEST_SETUP_SAVED_EVENT, handleSettingsSaved)
   }, [handleSettingsSaved])
+  // Nexus closed with something typed in Settings that it had not saved: said once.
+  useEffect(() => {
+    const names = takeLeftWaiting()
+    if (names.length > 0) pushToast(t('settings.saving.leftUnsaved', { names: names.join(', ') }), 'info', 12000)
+  }, [])
   // The operator's own contests, read once, so every contest name on screen is the one they gave it.
   useEffect(() => {
     void reloadCustomContests()
@@ -3919,7 +3926,7 @@ function App() {
   // (`stageFeedBoards`) as they are lent to Connect. Neither the rail nor a box stands on the hosted Remote
   // page (the desktop first), so this wiring is always the native one.
   // What the shack's modelled sweeps are computed from beside the grid: a change asks for them again.
-  const antGainDbi = (settings?.antTxGainDbi ?? 0) + (settings?.antRxGainDbi ?? 0)
+  const antGainDbi = predictionGainDbi(settings)
   const boxSource: BoxSource = {
     myGrid: settings?.mygrid ?? '',
     myCall: snap.mycall,

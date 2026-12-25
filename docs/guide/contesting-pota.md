@@ -6,9 +6,9 @@ real time, and the **POTA/SOTA hunter**, which finds activators and tags your
 contact for upload. The hunter ships enabled — the wizard turns everything on.
 **Contest mode is the exception**: it stays off until you switch it on at the
 top of the **Contest** screen (the tent in the left bar) or in
-[Contesting ▸ Event](settings-reference.md#event), beside the event, because it
+[Contests ▸ Event](settings-reference.md#event), beside the event, because it
 reshapes the app for a weekend most operators are not having. It is one switch for
-whichever contest is picked in [Settings ▸ Contesting ▸ Event](settings-reference.md#event),
+whichever contest is picked in [Settings ▸ Contests ▸ Event](settings-reference.md#event),
 Field Day or any other, and it names that contest wherever it is shown: with the
 mode on, the badge with the blue dot at the foot of the left rail reads its short
 name (**ILQP**, **NYQP**, **WFD**, **CQ WW CW**, **JAN VHF**, and **FIELD DAY** for
@@ -28,15 +28,15 @@ mode-class) dupe checking, and a scoreboard.
 
 ![The Field Day section of Settings: FD Class 4A, ARRL Section CO, and a Power multiplier row with ×2 ≤100W selected.](../img/manual/settings-field-day.webp)
 
-*Field Day in Settings ▸ Contesting, Nexus 1.26.1, with ARRL Field Day picked.
+*Field Day in Settings ▸ Contests, Nexus 1.26.1, with ARRL Field Day picked.
 The class, section and multiplier shown are the example station's — set yours
 from the rules for the event you are in.*
 
-In [Settings ▸ Contesting ▸ Field Day](settings-reference.md#field-day), shown while one of
+In [Settings ▸ Contests ▸ Field Day](settings-reference.md#field-day), shown while one of
 the two Field Days is picked:
 
 1. **Contest** — ARRL Field Day or Winter Field Day, picked in
-   [Settings ▸ Contesting ▸ Event](settings-reference.md#event) at the top of the tab.
+   [Settings ▸ Contests ▸ Event](settings-reference.md#event) at the top of the tab.
    This changes scoring labels and export headers.
 2. **Class / Category** and **ARRL Section** — these start **empty on purpose**,
    and Field Day refuses to start until you set yours. (An old default of "WI"
@@ -80,7 +80,7 @@ newer one at most once a day, and it is never shipped with Nexus. If you importe
 call-history file for this contest, the boxes it can check (a county, state, section or zone
 the contest accepts) fill from it as you type, marked **history**, and whatever you type
 wins. Unassisted mode turns both off. Both are set up in
-[Settings › Contesting](settings-reference.md#super-check-partial-and-call-history).
+[Settings › Contests](settings-reference.md#super-check-partial-and-call-history).
 
 The log strip in the [Satellites](satellites.md) section switches too, and it is
 the one strip that does **not** take the band off your dial. It files each
@@ -296,11 +296,11 @@ their FD behavior too. Winter Field Day reports none, since WSJT-X has no mode
 for it.
 
 Configure [N3FJP](settings-reference.md#n3fjp-integration-club-master-log) and
-[N1MM+](settings-reference.md#n1mm-integration) in Settings ▸ Services.
+[N1MM+](settings-reference.md#n1mm-integration) in Settings ▸ Other programs.
 
 ### When the contest is over
 
-Turn Contest mode off, on the Contest screen or in Settings › Contesting with Save, and Nexus first
+Turn Contest mode off, on the Contest screen or with **Stop contest…** in Settings › Contests, and Nexus first
 asks **Contest over?** with a short checklist. Nothing on it is ticked to begin with, and nothing is
 done that you have not ticked:
 
@@ -329,7 +329,7 @@ stays on. With no contacts and nothing changed, the mode goes off at once, as it
 
 "Before" is how each of those settings was the first time one of them changed for this contest, or
 when you turned Contest mode on, whichever came first. A change counts for the contest picked in
-Settings › Contesting from a week before it starts until it ends; with none picked, that is ARRL
+Settings › Contests from a week before it starts until it ends; with none picked, that is ARRL
 Field Day's week, the contest Contest mode runs then. So the club call you typed into Settings on
 the Friday is offered back as your own call on the Sunday night. Nexus keeps those values until you
 have put them all back, or until the contest is over and the mode is off: turn the mode off after a
@@ -410,7 +410,7 @@ The sponsor's 2027 rules say "You may spot yourself and others only via amateur 
 
 ### Enter Sends Message (ESM)
 
-With **Enter Sends Message** on, each press of Enter in the contest log strip sends the contact's next message from your F-keys, and the press for the contact's last step logs it. It works in the CW, RTTY and Phone cockpits while a contest runs. It is **off** until you turn it on, separately for each cockpit, in [Settings → Contesting ▸ Enter Sends Message](settings-reference.md#enter-sends-message) or with the ESM switch in the cockpit's TX dock.
+With **Enter Sends Message** on, each press of Enter in the contest log strip sends the contact's next message from your F-keys, and the press for the contact's last step logs it. It works in the CW, RTTY and Phone cockpits while a contest runs. It is **off** until you turn it on, separately for each cockpit, in [Settings → Contests ▸ Enter Sends Message](settings-reference.md#enter-sends-message) or with the ESM switch in the cockpit's TX dock.
 
 #### How a contact runs
 
@@ -462,20 +462,20 @@ His exchange counts as complete only with what you gave for this contact: what y
 
 The built-in sets use the standard contest F-key layout: **F1** CQ · **F2** his call and your exchange · **F3** TU · **F4** your call · **F6** your S&P exchange · **F7** QSO B4, to a dupe that calls you while you run · **F8** AGN. **F5** (his call alone) stays a key you press yourself. RTTY's Contest set uses this layout, and so do CW's contest sets and its Field Day set; the [CW chapter](cw.md#contest-and-field-day-keys) lists their texts. RTTY's Everyday set and CW's everyday set have no steps.
 
-The voice keyer's slots follow the same layout: **F1** CQ · **F2** your exchange · **F3** TU · **F4** your call · **F8** AGN. No slot holds his call and your exchange, because you say those yourself when you run. **F5**, his call alone on CW, and **F6** stay yours, because a recording cannot say a callsign. A slot with no recording plays nothing, and the strip names the slot to record. AGN used to be on **F5**: if you ran ESM in Phone with AGN there, **F5** keeps whatever you recorded and the update gives **F8** a copy of it, so every slot plays what it played before. The keyer has no F7, and no slot holds QSO B4: until you record one in a slot of your own (**F5** or **F6**) and map QSO B4 to it in Settings → Contesting ▸ Enter Sends Message, Enter plays nothing for a dupe and the strip names the step.
+The voice keyer's slots follow the same layout: **F1** CQ · **F2** your exchange · **F3** TU · **F4** your call · **F8** AGN. No slot holds his call and your exchange, because you say those yourself when you run. **F5**, his call alone on CW, and **F6** stay yours, because a recording cannot say a callsign. A slot with no recording plays nothing, and the strip names the slot to record. AGN used to be on **F5**: if you ran ESM in Phone with AGN there, **F5** keeps whatever you recorded and the update gives **F8** a copy of it, so every slot plays what it played before. The keyer has no F7, and no slot holds QSO B4: until you record one in a slot of your own (**F5** or **F6**) and map QSO B4 to it in Settings → Contests ▸ Enter Sends Message, Enter plays nothing for a dupe and the strip names the step.
 
-**Your own keys.** Settings → Contesting ▸ Enter Sends Message lists the steps for each cockpit: the active CW profile, each RTTY set, and the voice keyer. For each step, pick the key that sends it, or two keys that go out as one message (F5 then F2, for a set that sends his call and then the exchange). Phone takes one slot per step. A step you leave on *Built in* uses the built-in key, and each row shows what Enter would send there, or why it would send nothing. The mapping is saved with its set: a CW profile carries its own, and so does each RTTY set. A CW profile still on the built-in sets shows their steps and has nothing to map until you customize it in Settings → CW.
+**Your own keys.** Settings → Contests ▸ Enter Sends Message lists the steps for each cockpit: the active CW profile, each RTTY set, and the voice keyer. For each step, pick the key that sends it, or two keys that go out as one message (F5 then F2, for a set that sends his call and then the exchange). Phone takes one slot per step. A step you leave on *Built in* uses the built-in key, and each row shows what Enter would send there, or why it would send nothing. The mapping is saved with its set: a CW profile carries its own, and so does each RTTY set. A CW profile still on the built-in sets shows their steps and has nothing to map until you customize it in Settings → CW.
 
 ### Run the whole club on Nexus (club sync)
 
 ![Field Day Club Sync in Settings: Host a club event switched off, Event name "W0XYZ Field Day", Host port 42073, an empty Join event at box and a Find club events button.](../img/manual/settings-club-sync.webp)
 
-*The hosting and joining half of Club Sync (then headed Field Day Club Sync) in Settings ▸ Contesting,
+*The hosting and joining half of Club Sync (then headed Field Day Club Sync) in Settings ▸ Contests,
 Nexus 1.26.1. Hosting is off here — nothing is listening on the network until
 you turn it on.*
 
 If every position runs Nexus, you don't need a third-party master log at all.
-One PC at the site turns on **Settings ▸ Contesting ▸ Club Sync ▸ Host a club event**;
+One PC at the site turns on **Settings ▸ Contests ▸ Club Sync ▸ Host a club event**;
 every other position presses **Find club events** and
 clicks the event it finds, which joins it at once and saves only the join
 address (or types the host's address into **Join event at** and saves).
@@ -597,7 +597,7 @@ manual's Field Day page has the steps for the Illinois QSO Party.
 Before any club event:
 
 - **Windows Firewall.** On each Windows laptop, press **Allow Nexus through Windows Firewall**
-  in the club section of Settings ▸ Contesting. Windows asks
+  in the club section of Settings ▸ Contests. Windows asks
   for administrator rights once, as it does for **Repair clock**, and Nexus adds
   three inbound rules for itself on **Private and Public** networks, so a site
   network Windows calls Public works too: TCP on the **Host port** (42073 unless
@@ -629,7 +629,7 @@ Before any club event:
 
 ### The spectator scoreboard
 
-Turn on **Spectator scoreboard** (Settings ▸ Contesting ▸ Club Sync)
+Turn on **Spectator scoreboard** (Settings ▸ Contests ▸ Club Sync)
 and any browser on the site network can show the club's board: a TV or a
 projector with nothing installed. While it is on, anyone who can reach this
 computer can open the board, on any network it is on, so turn it off when you
@@ -660,7 +660,7 @@ the TV's own setting.
 ### Build your own contest
 
 A club sprint, a local QSO party or a net's contest night that Nexus does not ship can be built in
-the contest setup. Open it with **Start contest…** (Settings ▸ Contesting) or **Set up a contest…**
+the contest setup. Open it with **Start contest…** (Settings ▸ Contests) or **Set up a contest…**
 on the Contest screen. Under **Your contests**, press **Build your own…** and go through four steps:
 
 1. **Basics.** The contest's name (shown as you type it, never translated), an optional short name
@@ -689,7 +689,7 @@ on the Contest screen. Under **Your contests**, press **Build your own…** and 
 
 Next stays greyed while a box the step needs is empty, and the line above the buttons says which.
 
-**Your age, name or text** is typed on the setup's exchange step, or in Settings ▸ Contesting ▸ Your
+**Your age, name or text** is typed on the setup's exchange step, or in Settings ▸ Contests ▸ Your
 station data while the contest is picked, as one word of letters, digits and `/`. It is kept on this
 computer, for that contest only, and an exported contest file never carries it. A contest that sends one will not start while it is blank.
 
@@ -720,7 +720,7 @@ its exchange; the builder says so. On any other FT-family mode (FT2, FT1, DX1) a
 sends the standard messages.
 
 **Edit, Export, Delete and Import.** Each of your contests has **Edit…**, **Export…** and **Delete**
-in the setup's list, and in Settings ▸ Contesting while it is picked. **Export…** saves the contest's
+in the setup's list, and in Settings ▸ Contests while it is picked. **Export…** saves the contest's
 definition to a file you choose, to share with your club; **Import…** in the setup reads one. If you
 already have the contest, Nexus asks whether to **Replace it** or **Keep both** (the copy gets a new
 Cabrillo name, which you can change). **Delete** asks first, and is refused while the contest is the
@@ -865,7 +865,7 @@ tells you where the file is.
   or its own contest logs on each position.
 - **A contest that is not on the list:** build your own (above), or log it as one with the same exchange. The
   Scandinavian Activity Contest (RS plus a serial number, each station once per
-  band) logs as CQ WPX: pick it in Settings ▸ Contesting ▸ Event, then switch on
+  band) logs as CQ WPX: pick it in Settings ▸ Contests ▸ Event, then switch on
   Contest mode. Before you send the log, change the Cabrillo file's `CONTEST:`
   line to `SAC-SSB` (or `SAC-CW`) and delete its `CLAIMED-SCORE:` line: the score
   Nexus shows is WPX's, and the sponsor works out its own.

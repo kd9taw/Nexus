@@ -9,13 +9,13 @@ line), an optional QSO auto-sequencer that never transmits until you start it, a
 a log strip that fills when you double-click a callsign in the transcript.
 It is not a full contest station: it issues no serial numbers, and the
 auto-sequencer knows only the casual and Field Day exchanges. In any contest you
-pick on [Settings ▸ Contesting](settings-reference.md#event), CQ WW RTTY
+pick on [Settings ▸ Contests](settings-reference.md#event), CQ WW RTTY
 included, the log strip takes that contest's exchange and flags dupes, and the
 contest log exports to Cabrillo.
 
 RTTY ships enabled — the wizard turns everything on; there is no mode picker to
 miss it in. No goal profile enables it, though, so if you pick one in
-[Settings ▸ App ▸ Features](settings-reference.md#features), switch RTTY
+[Settings ▸ Nexus itself ▸ Features](settings-reference.md#features), switch RTTY
 back on there — or take **Everything (expert)**, which includes it.
 
 ![The RTTY screen in a 1920 × 1080 window on 40 m. The radio line carries the RTTY 45.45 · 170 Hz badge, an AFSK pill and 7.0800 MHz; the waterfall below shows the green M and orange S cursors at the 2125 / 2295 Hz tone pair with no signal between them, beside the tuning scope. Under the transmit strip the Decoded Text pane is not armed: its head offers RX, Arm RX and Clear above the line "Arm RX to decode RTTY from the receive audio". Callsign card, Spots and Needed stand to its right, and the macro row, the compose line and the log line are at the foot.](../img/manual/rtty-cockpit.webp)
@@ -28,7 +28,7 @@ transmitter are set to — then a keying-backend pill reading **AFSK** or **FSK*
 then a **TX ▲** pill that appears only while an over is on the air or queued
 behind one. The badge explains itself on hover: "RTTY — Baudot/ITA2 at the
 configured baud + shift (45.45 / 170 Hz is the HF standard; change it in
-Settings → RTTY)."
+Settings ▸ RTTY and PSK)."
 
 The big frequency readout is editable — type a dial and press Enter. It tunes
 wherever you type, off the ham bands included, so a shortwave RTTY station is
@@ -77,7 +77,7 @@ head carries, in order:
   the rig)." **Opening the section arms it for you**, so most of the time you
   will find it already reading **RX armed** and never press this. It arms by hand
   in two cases: when you have switched **Start receiving when RTTY opens** off in
-  [Settings ▸ Keyboard modes ▸ RTTY](settings-reference.md#rtty), and after you have
+  [Settings ▸ RTTY and PSK ▸ RTTY](settings-reference.md#rtty), and after you have
   stopped the decoder yourself — that stop is remembered for the rest of the
   session, so re-entering the section will not restart it behind you. Arming is
   session state and is never persisted either way, so the app never launches with
@@ -185,11 +185,11 @@ last word of the message is complete for the other station's logger. Every over 
 a macro, a line you type in the compose bar, an Auto call over — also starts and
 ends on a new line, so your call starts a line on their screen; that is
 **Start and end each RTTY over on a new line** in
-[Settings ▸ Keyboard modes ▸ RTTY](settings-reference.md#rtty), on by default. Turn it off
+[Settings ▸ RTTY and PSK ▸ RTTY](settings-reference.md#rtty), on by default. Turn it off
 and Nexus adds no new lines of its own; a line you type goes out as typed.
 
 The tokens: `{MYCALL}` is your callsign from
-[Settings ▸ Station](settings-reference.md#station); `{CALL}` is the Their-call field;
+[Settings ▸ You](settings-reference.md#you); `{CALL}` is the Their-call field;
 `{RST}` is the report, always `599`; `{EXCH}` is your exchange for the contest you
 are running, without the report; `{NL}` is a new line (CR LF) wherever you put it —
 the Auto call messages understand it too. A message that needs a value it does not have —
@@ -275,7 +275,7 @@ sequencers can never key together.
    characters. The pill shows the offset it settled on and gains its 🔒.
 4. If the copy is upside down — the classic all-garble against a strong signal —
    turn on **Reverse (swap mark/space)** in
-   [Settings ▸ Keyboard modes ▸ RTTY](settings-reference.md#rtty). There is no reverse
+   [Settings ▸ RTTY and PSK ▸ RTTY](settings-reference.md#rtty). There is no reverse
    button in the cockpit; the M and S cursors trading places on the waterfall are
    the only on-screen sign of which sense you are running.
 5. If the AFC locked onto the wrong signal, press **Re-tune** to drop and rebuild
@@ -423,7 +423,7 @@ a contact stops at Done like any other. A peer who asks for a repeat (`AGN`) is
 alive, so that resend does not count against the three.
 
 The exchange is table-driven: casual RST/name/QTH, taking name and QTH from your
-[Settings ▸ Station](settings-reference.md#station) operator name and state, or
+[Settings ▸ You](settings-reference.md#you) operator name and state, or
 Field Day class and section when the [Field Day](contesting-pota.md) master
 switch is on. Those are the only two exchanges it knows, so in any other contest
 (CQ WW RTTY, a QSO party) **Auto** refuses to turn on and says so — send your
@@ -433,7 +433,7 @@ and any class/section riding the comment field so nothing you copied is lost.
 
 ### Choose a keying backend
 
-Set this in [Settings ▸ Keyboard modes ▸ RTTY](settings-reference.md#rtty); the cockpit's
+Set this in [Settings ▸ RTTY and PSK ▸ RTTY](settings-reference.md#rtty); the cockpit's
 pill shows which one is live.
 
 - **AFSK** (default) plays a two-tone waveform through the same TX audio path
@@ -461,7 +461,7 @@ Either way the bit stream is identical — the same framed Baudot, 1 start bit,
 AFSK runs on LSB by default, the RTTY convention MMTTY and N1MM use: mark on
 the lower audio tone, which lands higher on the air. If your station is set up
 for USB instead, set **AFSK sideband** to **USB** in
-[Settings ▸ Keyboard modes ▸ RTTY](settings-reference.md#rtty). Nexus then puts the
+[Settings ▸ RTTY and PSK ▸ RTTY](settings-reference.md#rtty). Nexus then puts the
 rig in its upper data mode (DATA-U / USB-D / DIGU) on every band and swaps the
 tones itself, so mark still lands higher on the air and the decoder still
 copies. Leave **Reverse** off for this; Reverse is for copying a station that
@@ -523,7 +523,7 @@ spot so you can work it from wherever you are.
   your click. The
   auto-sequencer is the only path that writes a QSO on its own, and only when
   **Auto-log QSOs** is on in
-  [Settings ▸ FT8 / FT4](settings-reference.md#ft8-and-ft4) — with auto-log off,
+  [Settings ▸ FT8 and FT4](settings-reference.md#ft8-and-ft4) — with auto-log off,
   even a completed auto-run contact is not written anywhere. During
   [Field Day](contesting-pota.md) the strip becomes the class/section entry and
   routes the contact to the event log, scored as Digital.
@@ -535,7 +535,7 @@ spot so you can work it from wherever you are.
 - **An unanswered auto CQ repeats indefinitely** — every 30 seconds, by design
   ("the operator owns stopping a run"). A bare repeat deliberately does not reset
   the transmit watchdog, so the **Tx Watchdog** in
-  [Settings ▸ FT8 / FT4](settings-reference.md#ft8-and-ft4) (6 minutes
+  [Settings ▸ Power and safety](settings-reference.md#what-stops-a-transmission) (6 minutes
   by default) is the backstop that eventually disarms TX. Abort and Stop TX are
   the immediate ones.
 - **The report is always 599.** The built-in macros send it literally, the `{RST}`
@@ -549,7 +549,7 @@ spot so you can work it from wherever you are.
 - **A waterfall net lasts for the session.** Clicking a station moves the
   decoder and your AFSK tones onto it, but the next start comes back to the tone
   pair saved in
-  [Settings ▸ Keyboard modes ▸ RTTY ▸ Low tone](settings-reference.md#rtty) (2125/2295
+  [Settings ▸ RTTY and PSK ▸ RTTY ▸ Low tone](settings-reference.md#rtty) (2125/2295
   unless you change it). To always start on, say, 1275/1445, save it there.
   There is no TX marker on this waterfall, only M and S.
 - **One signal at a time.** A single demodulator sits on a single tone pair, so

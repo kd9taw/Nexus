@@ -7,6 +7,8 @@
 // off ("Nothing to allow", nothing pressable).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { findPageRow } from './settingsPages.testkit'
+import { saveSomethingElse } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import type { ClubFirewall } from '../types'
@@ -90,7 +92,7 @@ function renderPanel() {
 }
 
 async function openContesting() {
-  fireEvent.click(await screen.findByRole('tab', { name: /contesting/i }))
+  fireEvent.click(await findPageRow('Contests'))
   await waitFor(() => expect(document.getElementById('settings-field-day-club')).toBeTruthy())
 }
 
@@ -109,7 +111,7 @@ beforeEach(() => {
   api.get('getSerialPortsDetailed').mockImplementation(() => Promise.resolve([]))
   api.get('getBandPlan').mockImplementation(() => Promise.resolve([]))
   api.get('getAudioDevices').mockImplementation(() => Promise.resolve({ input: [], output: [] }))
-  api.get('getCredentialsStatus').mockImplementation(() => Promise.resolve({}))
+  api.get('getCredentialsStatus').mockImplementation(() => Promise.resolve([]))
   api.get('detectRigs').mockImplementation(() => Promise.resolve([]))
   api.get('appVersion').mockImplementation(() => Promise.resolve('1.17.0'))
   api.get('getSettings').mockImplementation(() =>
@@ -175,11 +177,9 @@ describe('on Windows', () => {
     renderPanel()
     await openContesting()
     await waitFor(() => expect(api.get('clubFirewallStatus')).toHaveBeenCalledTimes(1))
-    const save = screen
-      .getAllByRole('button', { name: 'Save' })
-      .find((b) => (b as HTMLButtonElement).type === 'submit')!
-    fireEvent.click(save)
-    await waitFor(() => expect(api.get('clubFirewallStatus')).toHaveBeenCalledTimes(2))
+    await saveSomethingElse()
+    await openContesting()
+    await waitFor(() => expect(api.get('clubFirewallStatus').mock.calls.length).toBeGreaterThan(1))
   })
 
   it('with the firewall off, the button says there is nothing to allow and presses nothing', async () => {

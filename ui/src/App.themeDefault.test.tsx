@@ -8,6 +8,7 @@
 // would show here.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { findPageRow } from './components/settingsPages.testkit'
 import { EN } from './i18n'
 import { offPlatform, onPlatform } from './webviewPlatforms.testkit'
 
@@ -143,7 +144,7 @@ describe('Settings â–¸ Colours names the colours the page paints (the seam App â
     Element.prototype.scrollTo = () => {}
   })
   const accentDefault = async () => {
-    fireEvent.click(await screen.findByRole('tab', { name: EN['settings.tabs.appearance'] }))
+    fireEvent.click(await findPageRow(EN['settings.tabs.appearance']))
     const legend = await screen.findByText(EN['settings.colours.legend'], { selector: 'legend' })
     const group = within(legend.closest('fieldset') as HTMLElement).getByRole('group', { name: EN['palette.accent.label'] })
     return within(group).getAllByRole('button')[0].textContent

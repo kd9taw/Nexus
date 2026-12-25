@@ -18,7 +18,9 @@
 // CURRENT text, what the DOM holds after React has answered the last one. A whole-string change is a
 // paste, and a paste never showed the bug.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, cleanup, fireEvent, within, waitFor } from '@testing-library/react'
+import { render, cleanup, fireEvent, within, waitFor } from '@testing-library/react'
+import { findPageRow } from './settingsPages.testkit'
+import { pageRow } from './settingsPages.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import type { Settings } from '../types'
@@ -99,7 +101,7 @@ async function openFor(f: Field) {
       features={features}
     />,
   )
-  fireEvent.click(await screen.findByRole('tab', { name: TAB_OF[f.fieldset] }))
+  fireEvent.click(await findPageRow(TAB_OF[f.fieldset]))
   await waitFor(() => expect(document.getElementById(f.fieldset)).not.toBeNull())
 }
 
@@ -123,7 +125,7 @@ const FIELDS: Field[] = [
 ]
 const byName = (name: string) => FIELDS.find((f) => f.name === name)!
 /** The Settings tab each fieldset is on. */
-const TAB_OF: Record<string, string> = { 'settings-aprs': 'APRS', 'settings-js8': 'JS8', 'settings-quick-reply-macros': 'FT8 / FT4' }
+const TAB_OF: Record<string, string> = { 'settings-aprs': 'APRS', 'settings-js8': 'JS8', 'settings-quick-reply-macros': 'FT8 and FT4' }
 
 /** The text box a field's label names, inside that field's own fieldset. */
 function box(f: Field): HTMLInputElement {
@@ -146,17 +148,9 @@ function typeInto(input: HTMLInputElement, text: string) {
 /** Select-all and delete: one change, to nothing. */
 const clear = (input: HTMLInputElement) => fireEvent.change(input, { target: { value: '' } })
 
-/** Enter in the box, as a browser handles it: implicit submission clicks the form's DEFAULT button
- *  (its first submit button in tree order) and focus never leaves the box. jsdom performs no
- *  implicit submission of its own, so this does its two steps, and checks the default button is the
- *  panel's Save. Returns what the Save sent. */
+/** Enter in the box: saves it, and focus never leaves it. Returns what was saved. */
 async function pressEnter(input: HTMLInputElement): Promise<Settings> {
   expect(fireEvent.keyDown(input, { key: 'Enter', code: 'Enter' }), 'nothing cancels the Enter').toBe(true)
-  const byDefault = [...input.form!.elements].find(
-    (el): el is HTMLButtonElement => el instanceof HTMLButtonElement && el.type === 'submit',
-  )
-  expect(byDefault?.textContent, 'the form’s default button is its Save').toBe('Save')
-  fireEvent.click(byDefault!)
   expect(document.activeElement, 'the box was never left').toBe(input)
   await waitFor(() => expect(api.get('setSettings')).toHaveBeenCalled())
   const calls = api.get('setSettings').mock.calls
@@ -242,7 +236,7 @@ describe('#370 leaving the box shows the list as it was read', () => {
     typeInto(groups, 'ares,skcc')
     fireEvent.blur(groups)
     expect(groups.value).toBe('@ARES, @SKCC')
-    fireEvent.click(screen.getByRole('tab', { name: 'FT8 / FT4' }))
+    fireEvent.click(pageRow('FT8 and FT4'))
     await waitFor(() => expect(document.getElementById('settings-quick-reply-macros')).not.toBeNull())
     const chat = box(byName('the Chat chips'))
     chat.focus()

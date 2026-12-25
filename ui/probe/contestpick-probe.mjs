@@ -1,7 +1,7 @@
-// The contest picker in Settings ▸ Contesting in real Chrome, for what jsdom cannot see:
+// The contest picker in Settings ▸ Contests in real Chrome, for what jsdom cannot see:
 // `scripts/browser-probe --desktop contestpick`.
 //
-// The probe serves the REAL app (probe/realapp.mjs) on Settings ▸ Contesting, the station answered by
+// The probe serves the REAL app (probe/realapp.mjs) on Settings ▸ Contests, the station answered by
 // the probe's stub: a contest saved as the pick, dates for a few contests (one running, one this week),
 // and three of the operator's own contests, one with a long name. The Event card's Contest field opens
 // the shared pick list in a floating box (src/components/ContestPicker.tsx), portaled and fixed.
@@ -34,7 +34,7 @@ import { startApp, sleep } from './realapp.mjs'
 import { BELOW_FLOOR, FLOOR, QHD } from './sizes.mjs'
 
 const LOCALES = ['en', 'de', 'es', 'fr', 'it', 'ja', 'ru', 'zh', 'zh-hant']
-/** Each run: a window, and the app's own UI scale pinned (Settings ▸ Appearance). */
+/** Each run: a window, and the app's own UI scale pinned (Settings ▸ Look). */
 const RUNS = [
   { size: BELOW_FLOOR, zoom: '100', floor: false },
   { size: FLOOR, zoom: '100', floor: true },
@@ -114,7 +114,7 @@ const OPEN = `(() => { ${HELPERS} const f = field(); if (!f || f.disabled) retur
 const CLOSE = `(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); return 1 })()`
 const CARD = `(() => { ${HELPERS}
   const cards = document.querySelector('.settings-cards'), ev = document.getElementById('settings-contest-pick')
-  const others = [...cards.querySelectorAll(':scope > .settings-section')].filter((s) => s !== ev)
+  const others = [...cards.querySelectorAll(':scope > .settings-slot > .settings-section')].filter((s) => s !== ev)
   return { cards: Math.round(rect(cards).width), event: Math.round(rect(ev).width), columns: new Set(others.map((s) => Math.round(rect(s).left))).size,
     narrowest: Math.round(Math.min(...others.map((s) => rect(s).width))) }
 })()`

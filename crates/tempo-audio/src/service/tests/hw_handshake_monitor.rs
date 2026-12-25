@@ -1,6 +1,6 @@
 //! A HARDWARE SERIAL HANDSHAKE NEVER OPENS A PORT WHERE RTS KEYS THE RADIO — monitors included.
 //!
-//! Serial handshake is a station-wide setting, so every monitored radio's rigctld gets it. Under
+//! Serial handshake is each radio's own setting, and a monitored radio's rigctld gets its own. Under
 //! RTS/CTS flow control the serial driver asserts RTS from the moment the port opens (on Windows
 //! it also refuses Hamlib's un-key and reports success), so a radio whose PTT is RTS on its CAT
 //! port is keyed for as long as the port is open. A monitor's daemon is read-only and told no
@@ -9,8 +9,8 @@
 
 use super::*;
 
-/// Radio 0 active (CAT PTT), radio 1 monitored: a TS-480 on COM99 keying with `ptt` — under
-/// the station's Hardware serial handshake.
+/// Radio 0 active (CAT PTT), radio 1 monitored: a TS-480 on COM99 keying with `ptt` — both
+/// under a Hardware serial handshake.
 fn station(monitored_ptt: &str) -> Settings {
     let radio = |id: u32, ptt: &str, port: &str| tempo_app::settings::RadioProfile {
         id,
@@ -19,6 +19,7 @@ fn station(monitored_ptt: &str) -> Settings {
         ptt_method: ptt.to_string(),
         serial_port: port.to_string(),
         rigctld_port: 4560 + id as u16,
+        cat_serial_handshake: "hardware".to_string(),
         ..tempo_app::settings::RadioProfile::default()
     };
     Settings {
@@ -60,7 +61,7 @@ fn a_monitored_rts_keyed_radio_under_a_hardware_handshake_is_refused_and_never_l
     assert_eq!(
         t.control_lines.handshake,
         crate::rigctld_proc::Handshake::Hardware,
-        "the premise: the station's handshake reaches the monitor"
+        "the premise: the radio's own handshake reaches its monitor"
     );
     assert_refused(&t, "monitored RTS PTT");
     let (rig, daemon, ok) = open_monitor(&t);
@@ -104,18 +105,22 @@ fn a_cw_keyline_on_the_cat_ports_rts_is_refused_under_a_hardware_handshake() {
     assert!(!hamlib_launch_refused(&monitored(&keyline("rts", "COM7"))));
 }
 
-/// The station-wide "Interface keys RTS on the CAT port" declaration reaches a monitor's refusal
-/// too — without becoming the monitor's `cat_rts_keys_ptt`, which would move its Auto handshake.
+/// The "Interface keys RTS on the CAT port" declaration is about one radio's cable: the monitored
+/// radio's own refuses its monitor, and reaches its daemon as the active radio's does (it is what
+/// frees RTS from a backend's own flow control). The active radio's says nothing about this port.
 #[test]
-fn the_rts_keys_declaration_refuses_a_monitor_without_moving_its_auto_handshake() {
+fn a_monitor_is_refused_by_its_own_rts_keys_declaration_not_the_active_radios() {
+    let mut s = station("cat");
+    s.radios[1].cat_rts_keys_ptt = true;
+    let t = monitored(&s);
+    assert_refused(&t, "monitor under its own declaration");
+    assert!(keying_facts(&t, None).rts_declared);
+
     let mut s = station("cat");
     s.cat_rts_keys_ptt = true;
+    s.radios[0].cat_rts_keys_ptt = true;
     let t = monitored(&s);
-    assert_refused(&t, "monitor under the declaration");
-    assert!(
-        !t.cat_rts_keys_ptt,
-        "the Auto override's input is unchanged"
-    );
+    assert!(!hamlib_launch_refused(&t));
     assert!(!keying_facts(&t, None).rts_declared);
 }
 

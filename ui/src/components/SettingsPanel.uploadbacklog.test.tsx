@@ -79,7 +79,8 @@ beforeEach(() => {
   api.get('detectRigs').mockImplementation(() => Promise.resolve([]))
   api.get('appVersion').mockImplementation(() => Promise.resolve('1.2.6'))
   api.get('getSettings').mockImplementation(() =>
-    Promise.resolve({ ...defaultSettings, mycall: 'KD9TAW', mygrid: 'EN52' } as never),
+    // The names are there: SET stores no password without one.
+    Promise.resolve({ ...defaultSettings, mycall: 'KD9TAW', mygrid: 'EN52', eqslUsername: 'KD9TAW', clublogEmail: 'kd9taw@example.invalid' } as never),
   )
   Element.prototype.scrollIntoView = vi.fn()
 })

@@ -187,7 +187,7 @@ describe('#522: the Audio section points a Flex client operator at native DAX au
 describe('#498: the WSJT-X UDP address says each saved profile carries its own', () => {
   it('says so under the address, and its link opens Settings ▸ Radio ▸ Profiles', async () => {
     stored = { wsjtxUdp: true }
-    renderAt('integrations-feeds')
+    renderAt('wsjtx-udp')
     await screen.findByText(EN['settings.integrations.udpAddr.label'])
     const field = document.querySelector('[data-setting="wsjtxUdpAddr"]')!.closest('.settings-field')!
     const link = [...field.querySelectorAll('button')].find((b) =>

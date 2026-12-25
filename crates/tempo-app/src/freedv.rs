@@ -145,7 +145,7 @@ pub fn contact_adif(q: &LoggedQso, station_call: &str) -> Result<String, String>
     let shown = text(&call, 16);
     if ours.is_empty() {
         return Err(format!(
-            "FreeDV logged {shown}, not imported: Nexus has no station call (Settings ▸ Station)"
+            "FreeDV logged {shown}, not imported: Nexus has no station call (Settings ▸ You)"
         ));
     }
     if theirs.is_empty() {
@@ -465,7 +465,7 @@ fn bind_message(what: &str, addr: &str, e: &std::io::Error, sender: &str) -> Str
     if e.kind() == std::io::ErrorKind::AddrInUse {
         format!(
             "{what} cannot listen on {addr}: another program holds that port. Pick another port \
-             in Settings ▸ Radio ▸ Transmit limits & sharing, and the same one in {sender}"
+             in Settings ▸ Other programs ▸ Contacts other programs log, and the same one in {sender}"
         )
     } else {
         format!("{what} cannot listen on {addr}: {e}")

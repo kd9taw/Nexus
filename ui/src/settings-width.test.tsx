@@ -475,7 +475,7 @@ describe('the shapes this file reasons about are the ones SettingsPanel.tsx buil
   function sectionChildren(): string[] {
     const out: string[] = []
     for (let i = 0; i < tsx.length; i++) {
-      if (!/className="settings-section[ "]/.test(tsx[i])) continue
+      if (!/className="settings-section[ "]|<SettingsSection id=/.test(tsx[i])) continue
       const base = indent(tsx[i])
       for (let j = i + 1; j < tsx.length; j++) {
         const s = tsx[j]
