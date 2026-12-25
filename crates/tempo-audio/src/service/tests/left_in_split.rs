@@ -44,6 +44,8 @@ struct Radio {
     dead: bool,
     /// Dead until a line starting with this one comes, which it answers.
     wakes_on: Option<&'static str>,
+    /// This many of the next dial and mode writes are left without an answer.
+    leaves_writes: u32,
     /// Every line that came while it was dead.
     lost: Vec<String>,
     /// It holds each `T 0` for a refusal, still keyed (its unkey stays owed).
@@ -82,6 +84,10 @@ impl Radio {
             return None;
         }
         self.asked.push(line.to_string());
+        if self.leaves_writes > 0 && ["F ", "M "].iter().any(|v| line.starts_with(v)) {
+            self.leaves_writes -= 1;
+            return None;
+        }
         if let Some((_, says)) = self.says.iter().find(|(l, _)| line.starts_with(l)) {
             return Some(says.to_string());
         }

@@ -329,7 +329,8 @@ struct DialRead {
 
 /// Whether the dial may be read this tick, and by when, while Nexus's own CW is `sending`
 /// (`left_ms` to the next word's due time; the last dial read took `last_read_ms`; the link's
-/// deadline `link_ms`). Not sending: the ordinary read. A word OWES a read once it has gone: that
+/// deadline `link_ms`). Not sending: the ordinary read. A word OWES a read once it has gone, and so
+/// does a split write, which no word goes out before (`RadioLoop::split_written_unread`): that
 /// one is asked at once with the link's deadline, and the next word waits for it, so the licence
 /// gate never keys a word on a dial older than the word before it. Any other read only when the
 /// last one says it will come back before the next word is due, and it must END by then: on a
@@ -5245,6 +5246,22 @@ const CW_RADIO_SILENT: &str = "The radio did not answer, so the CW message was d
 /// short enough that one switched back on later never transmits on a press long forgotten.
 const KEY_WAIT_MAX: Duration = Duration::from_secs(10);
 
+/// How long a key waits for a split change to settle with the radio before the screen says so: it is
+/// a pass or two on a radio that answers.
+const SPLIT_WAIT_SAID_AFTER: Duration = Duration::from_secs(1);
+
+/// The screen's reason for a press dropped because Test CAT has the radio's port.
+const CAT_TEST_DROPPED: &str = "Not sent: Nexus was testing the CAT link. Send it again when the \
+                                test is over.";
+
+/// A key kept from the radio in use, from its first pass to the one that lets it through
+/// ([`RadioLoop::settle_change_of_radio`]).
+struct RadioWait {
+    since: Instant,
+    /// [`Engine::radio_switches`]: what is asked for after another change waits afresh.
+    switches: u64,
+}
+
 /// A key held back for the radio's report of its RTTY mode ([`RadioLoop::settle_rtty_report`]).
 struct RttyWait {
     since: Instant,
@@ -6030,9 +6047,14 @@ struct RadioLoop {
     /// The loop has taken up another radio and has not reached its keys since: the connection and the
     /// sound card may still be opened for it ([`Self::unkey_before_letting_go`]).
     changed_over: bool,
-    /// Since when something has waited for a change of radio, and which change
-    /// ([`Engine::radio_switches`]): [`Self::settle_change_of_radio`].
-    change_waits_since: Option<(u64, Instant)>,
+    /// What waits for the radio in use, since when: [`Self::settle_change_of_radio`].
+    radio_wait: Option<RadioWait>,
+    /// The radio was changed, there and back too, and has not let a key through since: whatever keeps
+    /// one from it is still that change ([`Self::settle_change_of_radio`]).
+    change_open: bool,
+    /// The radio was changed since the last tick settled what waits for it, there and back too: what is
+    /// asked for now was asked since ([`Self::unkey_before_letting_go`]).
+    changed_now: bool,
     /// What waited for it was dropped, and why: said until transmit is on again or something else is
     /// asked for.
     change_dropped: Option<String>,
@@ -7660,7 +7682,9 @@ impl RadioLoop {
             switch_unhanded: false,
             radio_stops: None,
             changed_over: false,
-            change_waits_since: None,
+            radio_wait: None,
+            change_open: false,
+            changed_now: false,
             change_dropped: None,
             change_line: None,
             tune_radio_left: false,
@@ -9719,7 +9743,7 @@ impl RadioLoop {
                 repeater_first
                     || (self.cat_key_waits && self.ptt_over_cat)
                     || self.rtty_key_waits
-                    || self.changing_radio(),
+                    || self.stream_waits(),
             );
         }
         if !self.cat_key_waits && !repeater_first {
@@ -9775,6 +9799,15 @@ impl RadioLoop {
     /// ⛔ And it is dropped when the new radio came up with no CAT though it is set up for it: the
     /// over would be played into its sound card, on a frequency Nexus never set.
     ///
+    /// ⛔ THE CHANGE IS NOT OVER FOR A PRESS UNTIL IT IS LET THROUGH ([`Self::may_key`]): whatever else
+    /// keeps it from the new radio (its own microphone keyed, a repeater's shift not taken, no
+    /// answer) counts in the same ten seconds. And a split change that has not settled with the radio
+    /// ([`Self::split_unsettled`]) keeps a press no longer than that, with one radio and no change
+    /// too. The slot modes' transmit stays armed there, and waits for its period as ever.
+    ///
+    /// Under Test CAT nothing waits: the port comes back with everything asked for dropped, so a
+    /// press is dropped at once, and said.
+    ///
     /// Asked once a tick, ahead of every keying site. The radio left is not touched here: its unkey
     /// is the hand-over's and the self-heal's.
     fn settle_change_of_radio(
@@ -9786,23 +9819,45 @@ impl RadioLoop {
     ) {
         let changing = self.waits_for_the_new_radio();
         let arrived = std::mem::take(&mut self.changed_over);
+        self.changed_now = false;
         let clock = self.mono_now(now);
+        let on_air = self.holds_tx() || self.tuning_keyed || now < self.cw_keying_until;
+        let unsettled = !on_air && self.split_unsettled();
+        self.change_open |= changing || arrived;
+        self.change_open &= !(self.may_key() && self.may_key_by_command());
+        let kept = !on_air && self.change_open;
         let line = {
             let mut eng = engine_lock(engine);
             let asked = asked_to_transmit(&eng);
-            if asked || eng.tx_enabled() {
+            if asked || (eng.tx_enabled() && !self.cat_hold_active) {
                 self.change_dropped = None;
             }
             let mut waits = None;
-            if asked && (changing || arrived) {
+            if self.cat_hold_active {
+                self.radio_wait = None;
+                if eng.key_waiting_beside_a_slot() {
+                    eng.halt_tx_for_context_change("a press while Test CAT has the radio");
+                    self.change_dropped = Some(CAT_TEST_DROPPED.to_string());
+                }
+            } else if (asked && (changing || arrived))
+                || (eng.key_waiting_beside_a_slot() && (unsettled || kept))
+            {
                 let to = radio_name(&eng, eng.settings().active_radio);
                 let max = KEY_WAIT_MAX.as_secs();
                 // Another change since: what is asked for now was asked after that one.
-                let change = self.radio_switches;
-                self.change_waits_since.take_if(|w| w.0 != change);
-                let since = self.change_waits_since.get_or_insert((change, began)).1;
-                let why = if clock.saturating_duration_since(since) >= KEY_WAIT_MAX {
-                    Some(format!("the change to {to} took longer than {max} seconds"))
+                let switches = self.radio_switches;
+                self.radio_wait.take_if(|w| w.switches != switches);
+                let wait = self.radio_wait.get_or_insert(RadioWait {
+                    since: began,
+                    switches,
+                });
+                let waited = clock.saturating_duration_since(wait.since);
+                let why = if waited >= KEY_WAIT_MAX {
+                    Some(if changing || arrived || kept {
+                        format!("the change to {to} took longer than {max} seconds")
+                    } else {
+                        format!("the radio has not settled the split change in {max} seconds")
+                    })
                 } else if arrived && self.cat_ok == Some(false) {
                     Some(format!("{to} has no CAT connection"))
                 } else {
@@ -9816,7 +9871,7 @@ impl RadioLoop {
                         ),
                     );
                     eng.halt_tx();
-                    self.change_waits_since = None;
+                    self.radio_wait = None;
                     self.change_dropped = Some(format!(
                         "Not sent: {why}. What was waiting for it is dropped and TX is off. Turn TX \
                          on and send it again."
@@ -9825,9 +9880,14 @@ impl RadioLoop {
                     waits = Some(format!(
                         "Your transmission waits for the change to {to}, {max} seconds at most."
                     ));
+                } else if unsettled && waited >= SPLIT_WAIT_SAID_AFTER && self.hold_line.is_none() {
+                    waits = Some(format!(
+                        "Your transmission waits until the split change has settled with {to}, \
+                         {max} seconds at most."
+                    ));
                 }
             } else {
-                self.change_waits_since = None;
+                self.radio_wait = None;
             }
             // The radio left may still be on the air: that comes first, and in its own kind.
             let left = self
@@ -9862,7 +9922,10 @@ impl RadioLoop {
                 let left = self.remote_radio_id.filter(|&left| left != active);
                 self.unkey_line_named = left.map(|left| (left, active));
             }
-            self.report_ptt_as(engine, line.as_ref().map(|(kind, words)| (*kind, &**words)));
+            // Its place goes back to the line of a key that waits for the radio's answer, said once.
+            let shown = line.as_ref().map(|(kind, words)| (*kind, &**words));
+            let key_waits = self.key_wait_said.then(|| self.key_wait_line());
+            self.report_ptt_as(engine, shown.or(key_waits));
             self.change_line = line;
         }
     }
@@ -10025,6 +10088,10 @@ impl RadioLoop {
 
     /// The PTT line for a key [`Self::settle_smeter_reader`] holds back, once.
     fn say_key_waits(&mut self, engine: &Arc<Mutex<Engine>>) {
+        // Another line has the place (the sound card opened for a new radio): said once it goes.
+        if !matches!(self.err_owner, ErrOwner::None | ErrOwner::Ptt) {
+            return;
+        }
         if !std::mem::replace(&mut self.key_wait_said, true) {
             let why = if self.repeater_first() {
                 "the radio has not taken the repeater's shift and tone"
@@ -12098,9 +12165,24 @@ impl RadioLoop {
 
     /// The change of radio is not over for what was asked since: it is still on its way, or the new
     /// radio has not yet been asked whether it is transmitting, and its dial is held on what the one
-    /// left last said. A stream not yet on the air waits for both, as a queued message does.
+    /// left last said.
     fn waits_for_the_new_radio(&self) -> bool {
         self.changing_radio() || (self.ptt_unasked && self.retune_held && !self.cat_hold_active)
+    }
+
+    /// A split change is not settled with the radio in hand: written, and the dial not read since, or
+    /// kept until a key goes up. No key goes out meanwhile ([`Self::owns_the_radio`]).
+    fn split_unsettled(&self) -> bool {
+        !self.cat_hold_active
+            && (self.split_written_unread.is_some() || self.split_waits_for_a_key_up())
+    }
+
+    /// A stream not yet on the air waits for all of this, as a queued message does: the change of
+    /// radio, a split change, and whatever keeps what waited for the change from the new radio.
+    fn stream_waits(&self) -> bool {
+        self.waits_for_the_new_radio()
+            || self.split_unsettled()
+            || (self.change_open && !self.cat_hold_active)
     }
 
     /// Is an over that plays to `until` still on the air? The hand-over cuts one short: it lets go of
@@ -13059,7 +13141,9 @@ impl RadioLoop {
         // The change of radio has halted everything asked for the one before: a press standing now
         // is for the radio changed to, nothing of it has gone out, and it keys there. So is a
         // transmit of the slot modes turned on since, whose message (JS8's) waits for its period.
-        if (self.switch_unhanded || self.changed_over) && asked_to_transmit(&eng) {
+        // There and back as well: the sound card is opened late then, for the radio already in hand.
+        let changed = self.switch_unhanded || self.changed_over || self.changed_now;
+        if changed && asked_to_transmit(&eng) {
             return;
         }
         // CONTEXT halt — the loop reacting to a radio switch or a CAT-config save, never an
@@ -14258,7 +14342,10 @@ impl RadioLoop {
                 // this read belongs to a radio the handoff has not handed over (see
                 // `switch_unhanded`). Decided from THIS read, the one `want` comes from. A
                 // deferred handoff is its own case: the handoff has already unkeyed for it.
-                self.radio_switches = eng.radio_switches();
+                let switches = eng.radio_switches();
+                self.changed_now |= switches != self.radio_switches;
+                self.change_open |= self.changed_now;
+                self.radio_switches = switches;
                 self.switch_unhanded = !self.handoff_deferred
                     && self.handed_over.is_some_and(|h| h != remote_want_radio);
                 if !self.handoff_deferred && !self.switch_unhanded {
@@ -14610,6 +14697,9 @@ impl RadioLoop {
                         // channel, and `Rig::ptt` on a Vox rig sets `keyed` and answers Ok.
                         // `cat_hold_active` is therefore part of `may_key`, so no key-up runs
                         // until the transport is rebuilt.
+                        if eng.key_waiting_beside_a_slot() {
+                            self.change_dropped = Some(CAT_TEST_DROPPED.to_string());
+                        }
                         eng.halt_tx_for_context_change("CAT probe hold");
                         eng.remote_close_radio();
                     }
@@ -18197,7 +18287,7 @@ impl RadioLoop {
             // only a read the last one says will come back before the next word is due, by then.
             let dial_read = cw_dial_read(
                 cw_keying,
-                self.cw_dial_owed,
+                self.cw_dial_owed || self.split_written_unread.is_some(),
                 self.cw_busy_until - now_in_tick(now, tick_started),
                 self.dial_read_ms,
                 rig.transport_deadline_ms(),
@@ -19841,8 +19931,7 @@ impl RadioLoop {
                     };
                     eng.poll_rtty_stream(want)
                 } else if ended
-                    || (self.waits_for_the_new_radio()
-                        && !self.on_air_until(self.rtty_busy_until, now))
+                    || (self.stream_waits() && !self.on_air_until(self.rtty_busy_until, now))
                 {
                     // Nothing of it is on the air here, so one standing now is for the radio just
                     // changed to, and waits for it.
@@ -20437,8 +20526,7 @@ impl RadioLoop {
                     };
                     eng.poll_psk_stream(want)
                 } else if ended
-                    || (self.waits_for_the_new_radio()
-                        && !self.on_air_until(self.psk_busy_until, now))
+                    || (self.stream_waits() && !self.on_air_until(self.psk_busy_until, now))
                 {
                     PskStreamTick::Idle // as RTTY's
                 } else {
@@ -20668,8 +20756,7 @@ impl RadioLoop {
                     // Held by the engine while the radio owes an answer, as a latch is.
                     eng.poll_jtty(want, ahead_ms)
                 } else if ended
-                    || (self.waits_for_the_new_radio()
-                        && !self.on_air_until(self.jtty_busy_until, now))
+                    || (self.stream_waits() && !self.on_air_until(self.jtty_busy_until, now))
                 {
                     JttyTick::Idle // as RTTY's
                 } else {

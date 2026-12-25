@@ -1111,6 +1111,9 @@ pub struct Rig {
     /// Tests: nothing heard ends the silence.
     #[cfg(test)]
     test_silent: bool,
+    /// Tests: done once, as the radio is asked again ahead of a key ([`Self::still_silent`]).
+    #[cfg(test)]
+    pub(crate) asked_again_for_test: Option<Box<dyn FnOnce() + Send>>,
     /// The word this rig took its key claim on (`TxGate::RIG_KEY`), while it holds it, whatever
     /// line keys the radio: a release lets go of only a claim this rig made, and a reconnect of
     /// its connection keeps it.
@@ -1528,6 +1531,8 @@ impl Rig {
             asked_for_a_key: None,
             #[cfg(test)]
             test_silent: false,
+            #[cfg(test)]
+            asked_again_for_test: None,
             line_claim: None,
             last_long_release: None,
             last_release: None,
@@ -1972,6 +1977,10 @@ impl Rig {
     #[cfg_attr(not(feature = "device"), allow(dead_code))] // the radio loop (service.rs, device)
     pub(crate) fn still_silent(&mut self) -> bool {
         if self.last_unanswered() {
+            #[cfg(test)]
+            if let Some(act) = self.asked_again_for_test.take() {
+                act();
+            }
             let _ = self.command("f\n");
         }
         self.last_unanswered()

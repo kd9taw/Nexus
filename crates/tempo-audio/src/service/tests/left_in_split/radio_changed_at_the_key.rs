@@ -7,6 +7,8 @@ use tempo_app::mic::{MicFeed, MicFrame};
 use tempo_app::remote_control::transmit::TransmitAuthority;
 use tempo_net::tci::server::KeyKind;
 
+mod holds;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Road {
     Ptt,
