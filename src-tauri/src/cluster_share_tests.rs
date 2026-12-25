@@ -20,6 +20,8 @@ struct FakeNode {
     heard: Mutex<Vec<String>>,
     sessions: Mutex<Vec<TcpStream>>,
     refuse: AtomicBool,
+    /// What it answers to `SH/DX/50`, after its command prompt.
+    past: Mutex<String>,
 }
 
 impl FakeNode {
@@ -33,6 +35,7 @@ impl FakeNode {
             heard: Mutex::default(),
             sessions: Mutex::default(),
             refuse: AtomicBool::new(false),
+            past: Mutex::default(),
         });
         let n = node.clone();
         std::thread::spawn(move || {
@@ -63,11 +66,19 @@ impl FakeNode {
         let now = self.live.fetch_add(1, Ordering::SeqCst) + 1;
         self.max_live.fetch_max(now, Ordering::SeqCst);
         lock(&self.sessions).push(stream.try_clone().unwrap());
+        let answer = lock(&self.past).clone();
+        if !answer.is_empty() {
+            let prompt = format!("{} de TEST-1 24-Dec-2026 1210Z >\r\n", call.trim());
+            let _ = stream.write_all(prompt.as_bytes());
+        }
         let mut line = String::new();
         while reader.read_line(&mut line).unwrap_or(0) > 0 {
             let l = line.trim();
             if !l.is_empty() {
                 lock(&self.heard).push(l.to_string());
+            }
+            if l == "SH/DX/50" {
+                let _ = stream.write_all(answer.as_bytes());
             }
             line.clear();
         }
@@ -106,6 +117,7 @@ struct TestHooks {
     outbox: Arc<Mutex<VecDeque<String>>>,
     own: Arc<Mutex<Vec<String>>>,
     relayed: Mutex<Vec<(Source, String)>>,
+    relayed_past: Mutex<Vec<(String, u64)>>,
     feeds_started: AtomicUsize,
 }
 
@@ -123,7 +135,8 @@ impl TestHooks {
             let share = self.me.get().unwrap().clone();
             let call = self.call.clone();
             std::thread::spawn(move || {
-                tempo_net::cluster::run(
+                let asks = Mutex::default();
+                tempo_net::cluster::run_catching_up(
                     &addr.to_string(),
                     &call,
                     |sp| {
@@ -134,6 +147,12 @@ impl TestHooks {
                     &conn,
                     &outbox,
                     |_| {},
+                    Some(tempo_net::cluster::recent::CatchUp {
+                        asks: &asks,
+                        wanted: &|| true,
+                        on_past: &mut |sp, age| share.relay_past(sp, age),
+                        on_silent: &mut || {},
+                    }),
                 );
             });
         }
@@ -163,6 +182,10 @@ impl Hooks for TestHooks {
         lock(&self.relayed).push((source, spot.dx_call.clone()));
     }
 
+    fn take_past(&self, spot: &ClusterSpot, age: Duration) {
+        lock(&self.relayed_past).push((spot.dx_call.clone(), age.as_secs()));
+    }
+
     fn next_post(&self) -> Option<String> {
         lock(&self.outbox).pop_front()
     }
@@ -190,6 +213,7 @@ impl Window {
             outbox: Arc::default(),
             own: Arc::default(),
             relayed: Mutex::default(),
+            relayed_past: Mutex::default(),
             feeds_started: AtomicUsize::new(0),
         });
         let share = Share::new(dir.to_path_buf(), hooks.clone());
@@ -298,6 +322,33 @@ fn the_follower_receives_the_holders_spots() {
         0,
         "the holder takes nothing from a relay"
     );
+    a.close();
+    b.close();
+}
+
+/// A spot the node was asked for after the login reaches the other window with its age, and never
+/// as a live one.
+#[test]
+fn the_follower_receives_what_the_node_held_with_its_age() {
+    let dir = scratch("past");
+    let n = FakeNode::start();
+    let a = Window::open(&dir, "W1AW", &[&n]);
+    let b = Window::open(&dir, "W1AW", &[&n]);
+    assert!(until(Duration::from_secs(10), || following_connected(&b)));
+    // The node drops the first session; the next one finds the other window listening.
+    *lock(&n.past) = " 14025.0  K1ABC       24-Dec-2026 1201Z  CW     <W9TST>\r\n".into();
+    for s in lock(&n.sessions).drain(..) {
+        let _ = s.shutdown(std::net::Shutdown::Both);
+    }
+    assert!(
+        until(Duration::from_secs(40), || !lock(&b.hooks.relayed_past)
+            .is_empty()),
+        "the follower takes it"
+    );
+    let (dx, age) = lock(&b.hooks.relayed_past)[0].clone();
+    assert_eq!(dx, "K1ABC");
+    assert!((540..=580).contains(&age), "nine minutes old: {age}");
+    assert_eq!(b.relayed("K1ABC"), 0, "not as a live spot");
     a.close();
     b.close();
 }

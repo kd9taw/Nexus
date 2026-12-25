@@ -1,7 +1,7 @@
 # Spots
 
-Spots is the raw feed: every DX-cluster and Reverse Beacon Network spot Nexus has
-taken in over the last twenty minutes, in one table, unranked. It is the "what's
+Spots is the raw feed: every DX-cluster and Reverse Beacon Network spot of the last
+twenty minutes that Nexus has, in one table, unranked. It is the "what's
 on the air" list — the [Needed board](needed-dx.md) is the "what should I work"
 list. Nothing here is scored against your log, nothing is hidden because you
 worked it in 1998, and nothing carries an evidence line; you get the report as it
@@ -37,6 +37,17 @@ pointer is on the list, it changes only every 15 seconds, so a row does not move
 as you click it. A spot ages out of the buffer at 20
 minutes (the Needed board's window is 15, so Spots holds a station about five
 minutes longer).
+
+**Catching up when you connect.** You do not start with an empty list. Once a human
+DX-cluster node has taken your login, Nexus asks it one time for its last 50 spots, and
+those from the last twenty minutes go into Spots, the Needed board, the band maps and the
+map, each with the age it really has. Nexus takes the age from the node's own clock wherever
+the node gives its date and time; only where it does not can a wrong computer clock make an
+age wrong. These spots never set off an alert or a sound and
+are not sent to your SDR's panadapter: only a spot that comes in live does that. After a
+lost connection Nexus asks again only if the node was away for two minutes or more, and
+never the same node twice within ten minutes. The RBN skimmer feeds are not asked, so
+their rows still build up as they come in.
 
 **One row per station per frequency.** A second report of the same call within
 2 kHz replaces the row and resets its age rather than adding another line, so a
@@ -132,9 +143,12 @@ window comes back on the modes and bands you last chose in it.
 2. On an FT8 or FT4 row the tier switches first, then the QSY to the spot's exact
    frequency wins over the tier's default dial — click an FT4 spot and the decoder
    is on FT4, not left on FT8.
-3. If the freshest comment for that call names a listening offset — `UP 2`,
+3. If the comment of the row you click names a listening offset — `UP 2`,
    `DN 1.5`, or `QSX 14025.5` (an absolute listening frequency in kHz) — rig split
-   is pre-set so your transmit lands where the DX is listening.
+   is pre-set so your transmit lands where the DX is listening. `5 up` reads as up 5
+   too, and a range such as `UP 5-10` as its first number. `UP` with no number, or with
+   one before it that may be something else (`599 up`, `cq 14 up`), is up 1. If that row names
+   none, Nexus takes it from the newest spot of that call within 50 kHz that does.
 4. On a CW or Phone row the callsign is prefilled in the log strip; a toast
    confirms "▶ *CALL* — *mode band*, ready to log".
 5. If the matching cockpit is switched off (CW, Phone and RTTY are all opt-in),
@@ -237,8 +251,12 @@ arrive."
 - **A popped-out board forgets its other filters when you close it.** The window's
   search, sort and other chips go with the window; the next one opens on what your Spots
   view shows when you press Pop out.
-- **Twenty minutes, and nothing before that.** No history, no export, no "what did
-  I miss while I was away".
+- **Twenty minutes, and nothing before that.** When you connect, the nodes fill in up to
+  the last twenty minutes, as far as their last 50 spots go back; anything older is not
+  shown. No history and no export.
+- **Not every node can be read.** Nexus reads the answer that DXSpider and CC Cluster nodes
+  give. A node that refuses, or answers in another form, costs you nothing but the catching
+  up: live spots come in as always, and the connection log says so in one line.
 - **Declaring an unassisted entry empties the board.** The switch stops cluster/RBN
   ingestion *and* the read returns nothing, so a spot that arrived a second before
   you flipped it is invisible immediately rather than lingering until the buffer
