@@ -35173,6 +35173,12 @@ contact yourself."
         self.sstv_tx_notice = Some(notice.to_string());
     }
 
+    /// The link to the radio ended the picture going out (loop-only): its words, on the SSTV
+    /// cockpit's warning line ([`Self::sstv_tx_notice`]) until the next picture keys.
+    pub fn sstv_ended_by_link(&mut self, why: &str) {
+        self.sstv_tx_notice = Some(format!("SSTV stopped: {why}."));
+    }
+
     /// Stop SSTV now: drop the queued image and abort the over in progress — the radio loop
     /// consumes the one-shot abort, drops the feed, flushes the output ring and unkeys PTT
     /// (the cockpit's Stop button; `halt_tx` and TX-disarm route here too).

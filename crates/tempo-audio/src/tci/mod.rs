@@ -35,7 +35,7 @@
 //!   is up: the radio loop installs the transmit tee ([`TciDaemon::tx_tee`], [`audio::TciTx`]) once
 //!   the SDR program has taken Nexus's audio stream ([`TciDaemon::tx_route_ready`]), and only then
 //!   says so ([`TciDaemon::set_tx_route`]). An over whose audio the program stops pulling part way
-//!   through is ended by the daemon, and the radio loop reads why ([`TciDaemon::take_halt`]).
+//!   through is ended by the session, and the radio loop reads why ([`TciDaemon::take_halt`]).
 //! - **Stops are never gated**: `T 0`, the broker's disconnect fail-safe and teardown send them
 //!   whatever the session believes.
 //! - **Tune** is the SDR program's own carrier (`tune:<trx>,true;`), started and ended with typed
@@ -337,12 +337,6 @@ struct Watch {
     tune_until: Mutex<Option<Instant>>,
     /// Ended by whichever sees the session end first: the watcher, or teardown.
     claim: Mutex<Option<registry::Claim>>,
-    /// The transmit route, when the daemon has Nexus's own audio paths.
-    tx: OnceLock<Arc<audio::TciTx>>,
-    /// How long the server may leave an over of ours unpulled, part way through, while Nexus still
-    /// has its audio: the session's chrono window (`Config::chrono_window_ms`), the limit its first
-    /// pull is held to.
-    pull_gap: Duration,
     /// Nexus's spots on the panadapter, and the clicks on them kept for the radio loop ([`spots`]).
     spots: Arc<spots::Shared>,
 }
@@ -404,7 +398,6 @@ impl TciDaemon {
         tx.attach(Arc::downgrade(
             daemon.conn.as_ref().expect("held until drop"),
         ));
-        let _ = daemon.watch.tx.set(tx.clone());
         daemon.receive = Some(receive);
         daemon.tx = Some(tx);
         Ok(daemon)
@@ -492,7 +485,6 @@ impl TciDaemon {
         let stop = Arc::new(AtomicBool::new(false));
         let watch = Arc::new(Watch {
             claim: Mutex::new(Some(claim)),
-            pull_gap: Duration::from_millis(config.chrono_window_ms),
             ..Watch::default()
         });
         let tcp_thread = {
@@ -569,6 +561,12 @@ impl TciDaemon {
     #[cfg(test)]
     pub(crate) fn session(&self) -> &Connection {
         self.conn()
+    }
+
+    /// An over the session ended by itself, for tests of what the radio loop does with it.
+    #[cfg(test)]
+    pub(crate) fn halted(&self, words: &str) {
+        push_halt(&self.watch, words.to_string());
     }
 
     /// False once the session has ended (the server went away, stopped answering, or did not
@@ -1013,6 +1011,9 @@ fn halt_words(halt: &Halt) -> String {
         Halt::NoChrono => "the SDR program did not start taking Nexus's audio, so Nexus ended the \
                            over (it could have been transmitting its microphone)"
             .to_string(),
+        Halt::StoppedAsking => "the SDR program stopped taking Nexus's audio part way through the \
+                                over, so Nexus ended it"
+            .to_string(),
         Halt::NoEcho => "the SDR program did not confirm the key, so Nexus ended the over".into(),
         Halt::SdrStopped => "the SDR program stopped, so Nexus ended the over".into(),
         Halt::Silent => {
@@ -1064,33 +1065,6 @@ fn end_a_tune_past_its_hold(conn: &Connection, server: SocketAddr, watch: &Watch
     push_halt(watch, words.to_string());
 }
 
-/// End an over of ours whose audio the SDR program stopped pulling part way through while Nexus
-/// still had some of it to send: the radio would stay keyed with nothing of ours to send until the
-/// over's own end (never a silent over; the Flex client's route going ends an
-/// over the same way). Only once this key's first pull has come (until then the session's own chrono
-/// window rules), and only past the window that first pull is held to.
-fn end_an_over_the_server_stopped_pulling(conn: &Connection, server: SocketAddr, watch: &Watch) {
-    let Some(tx) = watch.tx.get() else {
-        return;
-    };
-    if !conn.audio_over_open() || tx.queued() == 0 {
-        return;
-    }
-    let pulled = conn.read(|s| s.timing.first_chrono_ms.is_some());
-    if !pulled
-        || tx
-            .last_pull()
-            .is_none_or(|at| at.elapsed() <= watch.pull_gap)
-    {
-        return;
-    }
-    let _ = conn.end_ours();
-    let words = "the SDR program stopped taking Nexus's audio part way through the over, so Nexus \
-                 ended it";
-    tempo_core::applog::warn("cat", &format!("TCI ({server}): {words}"));
-    push_halt(watch, words.to_string());
-}
-
 fn push_halt(watch: &Watch, words: String) {
     let mut halts = lock(&watch.halts);
     if halts.len() >= HALTS_KEPT {
@@ -1120,7 +1094,6 @@ fn watch_session(
     while !stop.load(Ordering::Relaxed) {
         let Some(conn) = conn.upgrade() else { break };
         end_a_tune_past_its_hold(&conn, server, watch);
-        end_an_over_the_server_stopped_pulling(&conn, server, watch);
         let mut event = conn.recv_event(WATCH_POLL);
         // The session publishes a step's state before it sends that step's events, so one already
         // reading closed may not have sent its last ones yet: read it up to `Closed`. Once it has

@@ -54,9 +54,17 @@
 //! - *Nexus's audio stream* stays up for the whole over: a server report that it stopped
 //!   ends the over at once ([`Halt::AudioStopped`]), and [`Session::send`] will not stop or reshape
 //!   it while a key of ours that takes it may be up ([`SendError::AudioInUse`]).
-//! - *The chrono window*: a key that takes Nexus's audio with no TX_CHRONO within
-//!   [`Config::chrono_window_ms`] of its write is ended at once ([`Halt::NoChrono`]): the server is
-//!   not taking Nexus's audio, and may be transmitting its microphone.
+//! - *The chrono window*: a key that takes Nexus's audio, and a server that is up and asks for none
+//!   of it for [`Config::chrono_window_ms`], is ended ([`Halt::NoChrono`]): the server is not
+//!   taking Nexus's audio, and may be transmitting its microphone. Only the server's own quiet
+//!   counts ([`Session::count_quiet`]): not the time this thread was held, when what the server
+//!   asked may be waiting unread, and not the time nothing at all arrived, when the link is late as
+//!   a whole (that is [`Halt::Silent`]'s to judge). While nothing arrives in such a wait the session
+//!   pings ([`WAIT_PING_MS`]), so a server that is up is heard. Whatever was not counted,
+//!   [`CHRONO_LIMIT_MS`] ends the wait by the clock alone, here and on a second thread
+//!   ([`guard`]), which writes the stop itself when this one is held. The same quiet after the first
+//!   request ends the over too ([`Halt::StoppedAsking`]), while the owner still has audio of it to
+//!   send ([`Streams::to_send`]).
 //! - *The echo window*: a key the server has not echoed within [`Config::key_echo_ms`] is ended
 //!   ([`Halt::NoEcho`]). An echo that names a source other than Nexus's audio for a key that takes
 //!   it ends the over at once ([`Halt::WrongSource`]).
@@ -113,6 +121,7 @@ use super::wire::{
     WireError,
 };
 use super::{Channel, Dialect, SMeter, Trx, EXPERT_SDR3};
+use guard::Line;
 
 /// How long a server has for its init burst, up to `ready;`.
 pub const READY_TIMEOUT_MS: u64 = 5_000;
@@ -131,9 +140,31 @@ pub const STALE_MS: u64 = 5_000;
 /// 1.25 s, so this allows a little more.
 pub const KEY_ECHO_MS: u64 = 1_500;
 
-/// How long after a key that takes Nexus's audio the first TX_CHRONO may take (it
-/// starts at 300 ms; the bench sets it).
-pub const CHRONO_WINDOW_MS: u64 = 300;
+/// How long a server that is up may ask for none of Nexus's audio during an over that takes it,
+/// from the key or its last TX_CHRONO, before it counts as not taking it. WSJT-X has no such limit
+/// (`TCITransceiver.cpp:869` answers each request when it comes); Nexus keeps one because the
+/// server may be transmitting its microphone.
+pub const CHRONO_WINDOW_MS: u64 = 1_000;
+
+/// The most one turn of the driver counts toward [`CHRONO_WINDOW_MS`]. A turn waits at most
+/// [`READ_POLL`]; a longer one was held, and what the server sent meanwhile is still unread.
+const TURN_COUNTS_MS: u64 = 100;
+
+/// Nothing arriving for this long: the link is late as a whole, and none of it counts toward
+/// [`CHRONO_WINDOW_MS`].
+const LINK_LATE_MS: u64 = 300;
+
+/// While a request is awaited and nothing arrives, how often the session pings: twice inside
+/// [`LINK_LATE_MS`], so a server that is up answers before its link counts as late.
+const WAIT_PING_MS: u64 = 150;
+
+/// The longest wait for a request by the clock alone, from the key or the last TX_CHRONO, however
+/// little of it counted toward [`CHRONO_WINDOW_MS`]: neither a held thread of Nexus's nor a link that
+/// comes and goes keeps a server that asks for nothing on the air. As long as the silence of a whole
+/// link may last ([`KEYED_SILENCE_MS`]). Both the session and its guard ([`guard`]) hold to it. A
+/// request counts from when it was read, so on an overloaded PC, where it can lie unread and the
+/// stop can wait for a turn, the radio stays keyed longer than this by those waits.
+pub const CHRONO_LIMIT_MS: u64 = 1_500;
 
 /// How long after our first stop the server has to report the unkey before the escalation.
 pub const UNKEY_DEADLINE_MS: u64 = 2_000;
@@ -172,8 +203,14 @@ pub const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(3);
 /// the socket.
 pub const WRITE_TIMEOUT: Duration = Duration::from_secs(2);
 
+/// What a message gets whose time ran out while the socket was not being asked to take it: this thread
+/// was held, which says nothing about the server, and the message may be a stop, or the connection of
+/// an over. Once a message, and never after a write that lasted until the time was up: a server that
+/// does not read is cut off at [`WRITE_TIMEOUT`].
+const LATE_WRITE: Duration = Duration::from_millis(50);
+
 /// How long a close reads on after its close frame, waiting for the server's own, before it lets
-/// the socket go.
+/// the socket go, a turn this thread was held in counted as at most [`READ_POLL`].
 pub const CLOSE_DRAIN: Duration = Duration::from_millis(200);
 
 /// The largest WebSocket message read. The codecs refuse anything over 64 KiB, counted, and the
@@ -286,6 +323,13 @@ pub trait Streams: Send {
         let _ = (rate, out);
         0
     }
+
+    /// Whether there is still audio of the over to give, for the session to ask at any time, on its
+    /// own thread and on its guard's ([`guard`]): it must not wait for either. A server that stops
+    /// asking part way through an over is ended while this says yes.
+    fn to_send(&self) -> guard::ToSend {
+        Arc::new(|| true)
+    }
 }
 
 /// [`Streams`] that take nothing and give silence.
@@ -335,9 +379,11 @@ pub enum End {
 /// Why the session ended an over of ours by itself, before anyone asked.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Halt {
-    /// No TX_CHRONO within the window after a key that takes Nexus's audio: the server is not
-    /// taking it.
+    /// No TX_CHRONO within the window after a key that takes Nexus's audio, from a server that is
+    /// up: it is not taking it.
     NoChrono,
+    /// The same part way through the over, with audio of it still to send.
+    StoppedAsking,
     /// The server did not echo the key within the window.
     NoEcho,
     /// The SDR program stopped (`stop;`).
@@ -472,6 +518,11 @@ struct Keyed {
     sent_ms: Option<u64>,
     echoed: bool,
     chrono_seen: bool,
+    /// When the server last asked for audio, or the key's write until it has.
+    asked_ms: u64,
+    /// How much of the time since then counts as the server asking for nothing
+    /// ([`Session::count_quiet`]).
+    quiet_ms: u64,
     /// When our first stop for it went out.
     stop_ms: Option<u64>,
 }
@@ -563,6 +614,8 @@ impl Clicks {
 
 /// The protocol core of one connection.
 pub struct Session {
+    /// The owner's [`Streams::to_send`].
+    to_send: guard::ToSend,
     config: Config,
     phase: Phase,
     model: Model,
@@ -574,6 +627,12 @@ pub struct Session {
     tune_drive_ceiling: Option<u32>,
     ready_deadline_ms: u64,
     last_heard_ms: u64,
+    /// When anything last arrived, a frame still partway included.
+    last_arrival_ms: u64,
+    /// The last turn of [`Session::poll`].
+    last_poll_ms: u64,
+    /// How long the turn before it lasted.
+    last_turn_ms: u64,
     last_ping_ms: u64,
     last_meter_poll_ms: Option<u64>,
     rx_audio_ms: Option<u64>,
@@ -600,6 +659,7 @@ impl Session {
     /// A session for a WebSocket that has just opened.
     pub fn new(config: Config, now_ms: u64) -> Session {
         Session {
+            to_send: NoStreams.to_send(),
             config,
             phase: Phase::AwaitReady,
             model: Model::new(),
@@ -611,6 +671,8 @@ impl Session {
                 sent_ms: None,
                 echoed: false,
                 chrono_seen: false,
+                asked_ms: now_ms,
+                quiet_ms: 0,
                 stop_ms: None,
             }),
             foreign: false,
@@ -618,6 +680,9 @@ impl Session {
             tune_drive_ceiling: None,
             ready_deadline_ms: now_ms.saturating_add(config.ready_timeout_ms),
             last_heard_ms: now_ms,
+            last_arrival_ms: now_ms,
+            last_poll_ms: now_ms,
+            last_turn_ms: 0,
             last_ping_ms: now_ms,
             last_meter_poll_ms: None,
             rx_audio_ms: None,
@@ -842,6 +907,8 @@ impl Session {
             sent_ms: Some(now),
             echoed: false,
             chrono_seen: false,
+            asked_ms: now,
+            quiet_ms: 0,
             stop_ms: None,
         });
         self.timing = Timing::default();
@@ -916,6 +983,13 @@ impl Session {
     pub fn heard(&mut self, now: u64) {
         self.now_ms = now;
         self.last_heard_ms = now;
+        self.last_arrival_ms = now;
+    }
+
+    /// Bytes arrived, of a message not whole yet perhaps: the link is not late, whatever they turn
+    /// out to be.
+    pub fn arrived(&mut self, now: u64) {
+        self.last_arrival_ms = now;
     }
 
     /// One text message from the server: every command in it, in order.
@@ -1195,10 +1269,12 @@ impl Session {
             self.chronos_refused = self.chronos_refused.saturating_add(1);
             return;
         }
+        if let Some(key) = self.keyed.as_mut() {
+            key.chrono_seen = true;
+            key.asked_ms = now;
+            key.quiet_ms = 0;
+        }
         if !k.chrono_seen {
-            if let Some(key) = self.keyed.as_mut() {
-                key.chrono_seen = true;
-            }
             self.timing.first_chrono_ms = k.sent_ms.map(|sent| now.saturating_sub(sent));
         }
         let mut mono = vec![0.0f32; frames];
@@ -1222,6 +1298,7 @@ impl Session {
     /// deadline, the meter poll, the reads of what is unreadable, the close.
     pub fn poll(&mut self, out: &mut dyn Outbox, now: u64) {
         self.now_ms = now;
+        self.count_quiet(now);
         match self.phase {
             Phase::Closed => return,
             Phase::Closing => {
@@ -1239,10 +1316,16 @@ impl Session {
         // A legacy spot click whose receiver-spelled twin did not come is reported on its own.
         let clicks = self.clicks.due(now);
         self.events.extend(clicks);
-        if now
-            >= self
-                .last_ping_ms
-                .saturating_add(self.config.ping_interval_ms)
+        // Sooner while an over waits for a request and nothing arrives: the answer says whether the
+        // server is up and asks for nothing, or the link is late.
+        let quiet_link = self.audio_over_open()
+            && now.saturating_sub(self.last_arrival_ms) >= WAIT_PING_MS
+            && now.saturating_sub(self.last_ping_ms) >= WAIT_PING_MS;
+        if quiet_link
+            || now
+                >= self
+                    .last_ping_ms
+                    .saturating_add(self.config.ping_interval_ms)
         {
             self.last_ping_ms = now;
             if !out.ping() {
@@ -1269,6 +1352,73 @@ impl Session {
         self.reread(out, now);
     }
 
+    /// Count this turn toward an open over's wait for a TX_CHRONO: at most [`TURN_COUNTS_MS`] of it,
+    /// and none while the link is late as a whole ([`LINK_LATE_MS`]).
+    fn count_quiet(&mut self, now: u64) {
+        self.last_turn_ms = now.saturating_sub(self.last_poll_ms);
+        let turn = self.last_turn_ms.min(TURN_COUNTS_MS);
+        self.last_poll_ms = now;
+        let link_late = now.saturating_sub(self.last_arrival_ms) >= LINK_LATE_MS;
+        if let Some(k) = self.keyed.as_mut().filter(|_| !link_late) {
+            // Never more than has passed since the request: the turn may have begun before it.
+            let since = now.saturating_sub(k.asked_ms);
+            k.quiet_ms = k.quiet_ms.saturating_add(turn).min(since);
+        }
+    }
+
+    /// Whether an open over takes Nexus's audio and the server asks for none of it: up and quiet for
+    /// the window, or, by the clock, for [`CHRONO_LIMIT_MS`] whatever the reason.
+    fn asks_nothing(&self, now: u64) -> bool {
+        self.keyed.is_some_and(|k| {
+            k.kind == TxStart::Audio
+                && k.stop_ms.is_none()
+                && k.sent_ms.is_some()
+                && (k.quiet_ms >= self.config.chrono_window_ms
+                    || now.saturating_sub(k.asked_ms) >= CHRONO_LIMIT_MS)
+        })
+    }
+
+    /// The open over of Nexus's audio, for the guard's clock; `None` when there is none.
+    fn unanswered(&self, epoch: Instant) -> Option<guard::Wait> {
+        self.keyed
+            .filter(|_| self.audio_over_open() && !self.is_closed())
+            .map(|k| guard::Wait {
+                trx: k.trx,
+                since: epoch + Duration::from_millis(k.asked_ms),
+                asked: k.chrono_seen,
+            })
+    }
+
+    /// End an open over because the server asks for none of its audio, and say which it was.
+    fn halt_unasked(&mut self, out: &mut dyn Outbox, now: u64) {
+        let why = self.why_unasked(now);
+        self.halt(out, why, now);
+    }
+
+    /// The guard ended an open over by closing the connection, and that ended the session before it
+    /// could say why: said now, before [`Event::Closed`], which is the last event. Nothing more can be
+    /// sent; the key is carried.
+    fn ended_with_the_link(&mut self, now: u64) {
+        if self.over_open() {
+            let why = Event::Halted(self.why_unasked(now));
+            self.events.insert(self.events.len().saturating_sub(1), why);
+        }
+    }
+
+    /// Why a server that asks for none of an over's audio had it ended: when nothing at all arrives,
+    /// though this thread keeps reading, the server stopped answering.
+    fn why_unasked(&self, now: u64) -> Halt {
+        let turn = self.last_turn_ms.max(now.saturating_sub(self.last_poll_ms));
+        let reading = turn <= TURN_COUNTS_MS;
+        if reading && now.saturating_sub(self.last_arrival_ms) >= LINK_LATE_MS {
+            Halt::Silent
+        } else if self.keyed.is_some_and(|k| k.chrono_seen) {
+            Halt::StoppedAsking
+        } else {
+            Halt::NoChrono
+        }
+    }
+
     /// Our key's chrono and echo windows while it is open, and its unkey deadline once stopped.
     fn key_windows(&mut self, out: &mut dyn Outbox, now: u64) {
         let Some(k) = self.keyed else {
@@ -1277,11 +1427,8 @@ impl Session {
         match (k.sent_ms, k.stop_ms) {
             (Some(sent), None) => {
                 let since = now.saturating_sub(sent);
-                if k.kind == TxStart::Audio
-                    && !k.chrono_seen
-                    && since >= self.config.chrono_window_ms
-                {
-                    self.halt(out, Halt::NoChrono, now);
+                if self.asks_nothing(now) && (!k.chrono_seen || (self.to_send)()) {
+                    self.halt_unasked(out, now);
                 } else if !k.echoed && since >= self.config.key_echo_ms {
                     self.halt(out, Halt::NoEcho, now);
                 }
@@ -1469,7 +1616,7 @@ struct WsOut<'a>(&'a mut WebSocket<Socket>);
 
 impl WsOut<'_> {
     fn send(&mut self, message: Message) -> bool {
-        self.0.get_mut().deadline = Instant::now() + WRITE_TIMEOUT;
+        self.0.get_mut().a_message();
         self.0.send(message).is_ok()
     }
 }
@@ -1491,7 +1638,7 @@ impl Outbox for WsOut<'_> {
     }
 
     fn close(&mut self) {
-        self.0.get_mut().deadline = Instant::now() + WRITE_TIMEOUT;
+        self.0.get_mut().a_message();
         let _ = self.0.close(None);
         let _ = self.0.flush();
     }
@@ -1511,9 +1658,57 @@ impl Outbox for WsOut<'_> {
 /// probe ([`super::probe`]) and the TCI server's handshake read the same way.
 struct Socket {
     tcp: TcpStream,
+    /// Its way out, shared with the guard.
+    line: Arc<Line>,
     deadline: Instant,
+    /// When the message being written began, or the socket last answered a write of it: a `deadline`
+    /// after it ran out while this thread was held ([`LATE_WRITE`]). `None`: no more time to give.
+    asked: Option<Instant>,
+    /// Bytes have arrived since the driver last looked.
+    arrived: bool,
     #[cfg(test)]
     trap: Option<Trap>,
+    #[cfg(test)]
+    hold: Option<Arc<Hold>>,
+}
+
+/// Under test, where the driver's thread is held once, as when all of Nexus stands still there.
+#[cfg(test)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Place {
+    /// At the next write of the socket, its message's time already running.
+    BeforeWrite,
+    /// Inside the next write, as the guard sees it.
+    InWrite,
+    /// Right after the text that starts so went out.
+    After(&'static str),
+    /// At the next read, its time already running.
+    BeforeRead,
+    /// The same, of the reads after the close frame.
+    BeforeDrain,
+}
+
+/// Set by the test at any time; taken by the first place that matches.
+#[cfg(test)]
+#[derive(Default)]
+struct Hold(Mutex<Option<(Place, Duration)>>);
+
+#[cfg(test)]
+impl Hold {
+    fn set(&self, place: Place, long: Duration) {
+        *lock(&self.0) = Some((place, long));
+    }
+
+    fn taken(&self) -> bool {
+        lock(&self.0).is_none()
+    }
+
+    fn at(&self, here: impl Fn(Place) -> bool) {
+        let held = lock(&self.0).take_if(|(place, _)| here(*place));
+        if let Some((_, long)) = held {
+            std::thread::sleep(long);
+        }
+    }
 }
 
 /// Under test, a fault the driver's own writes trip: the text that starts with `on` goes out whole,
@@ -1531,11 +1726,20 @@ struct Trap {
 thread_local! {
     /// The trap the next [`Connection::connect`] on this thread sets in its socket.
     static NEXT_TRAP: std::cell::Cell<Option<Trap>> = const { std::cell::Cell::new(None) };
+    /// The [`Hold`] the next [`Connection::connect`] on this thread puts in its socket.
+    static NEXT_HOLD: std::cell::Cell<Option<Arc<Hold>>> = const { std::cell::Cell::new(None) };
 }
 
 #[cfg(test)]
 impl Socket {
+    fn held(&self, here: impl Fn(Place) -> bool) {
+        if let Some(hold) = &self.hold {
+            hold.at(here);
+        }
+    }
+
     fn spring(&mut self, text: &str) {
+        self.held(|place| matches!(place, Place::After(on) if text.starts_with(on)));
         if let Some(trap) = self
             .trap
             .as_mut()
@@ -1557,14 +1761,33 @@ impl Socket {
     }
 }
 
+impl Socket {
+    /// What is written from here is one message, with [`WRITE_TIMEOUT`] for all of it.
+    fn a_message(&mut self) {
+        let now = Instant::now();
+        self.deadline = now + WRITE_TIMEOUT;
+        self.asked = Some(now);
+    }
+
+    /// One read, for at most `time`; what the WebSocket layer writes inside it has that time too.
+    fn a_read(&mut self, time: Duration) {
+        self.deadline = Instant::now() + time;
+        self.asked = None;
+    }
+}
+
 impl Read for Socket {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        #[cfg(test)]
+        self.held(|place| place == Place::BeforeRead);
         let left = self.deadline.saturating_duration_since(Instant::now());
         if left.is_zero() {
             return Err(io::Error::new(ErrorKind::TimedOut, "the read's time is up"));
         }
         self.tcp.set_read_timeout(Some(left))?;
-        self.tcp.read(buf)
+        let read = self.tcp.read(buf)?;
+        self.arrived |= read > 0;
+        Ok(read)
     }
 }
 
@@ -1572,21 +1795,48 @@ impl Write for Socket {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         #[cfg(test)]
         self.link_gone()?;
-        let left = self.deadline.saturating_duration_since(Instant::now());
-        if left.is_zero() {
-            return Err(io::Error::new(
-                ErrorKind::TimedOut,
-                "the write's time is up",
-            ));
+        #[cfg(test)]
+        self.held(|place| place == Place::BeforeWrite);
+        loop {
+            let mut left = self.deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                let held = self.asked.take().is_some_and(|at| at < self.deadline);
+                if !held {
+                    return Err(io::Error::new(
+                        ErrorKind::TimedOut,
+                        "the write's time is up",
+                    ));
+                }
+                left = LATE_WRITE;
+                self.deadline = Instant::now() + left;
+            }
+            self.line.write_begins();
+            #[cfg(test)]
+            self.held(|place| place == Place::InWrite);
+            let written = self
+                .tcp
+                .set_write_timeout(Some(left))
+                .and_then(|()| self.tcp.write(buf));
+            self.line
+                .write_ended(written.as_ref().ok().copied(), buf.len());
+            // Broken off with none of it taken, as Linux does when all of Nexus was stopped in it.
+            if !matches!(&written, Err(e) if e.kind() == ErrorKind::Interrupted) {
+                self.asked = self.asked.map(|_| Instant::now());
+                return written;
+            }
         }
-        self.tcp.set_write_timeout(Some(left))?;
-        self.tcp.write(buf)
     }
 
     fn flush(&mut self) -> io::Result<()> {
         #[cfg(test)]
         self.link_gone()?;
         self.tcp.flush()
+    }
+}
+
+impl Drop for Socket {
+    fn drop(&mut self) {
+        self.line.closed();
     }
 }
 
@@ -1618,11 +1868,17 @@ impl Connection {
         let url = format!("ws://{addr}/");
         // The whole handshake inside its deadline, our request as well as the server's answer,
         // however that answer trickles in.
+        let line = Line::new(tcp.try_clone().map_err(unreachable)?);
         let socket = Socket {
             tcp,
+            line,
             deadline: Instant::now() + HANDSHAKE_TIMEOUT,
+            asked: None,
+            arrived: false,
             #[cfg(test)]
             trap: NEXT_TRAP.take(),
+            #[cfg(test)]
+            hold: NEXT_HOLD.take(),
         };
         let (ws, _) = tungstenite::client::client_with_config(url.as_str(), socket, Some(limits))
             .map_err(|e| ConnectError::Handshake(e.to_string()))?;
@@ -1638,7 +1894,13 @@ impl Connection {
         let (requests, request_rx) = mpsc::channel();
         let (event_tx, events) = mpsc::channel();
         let epoch = Instant::now();
-        let session = Session::new(config, 0);
+        let mut session = Session::new(config, 0);
+        let to_send = streams.to_send();
+        session.to_send = Arc::clone(&to_send);
+        let line = Arc::clone(&ws.get_ref().line);
+        std::thread::Builder::new()
+            .name("tci-guard".into())
+            .spawn(move || line.guard(&to_send))?;
         let shared = Arc::new(Shared {
             snapshot: Mutex::new(session.snapshot()),
             changed: Condvar::new(),
@@ -1831,7 +2093,12 @@ fn drive(
     shared: &Shared,
 ) {
     let now = || u64::try_from(epoch.elapsed().as_millis()).unwrap_or(u64::MAX);
+    let line = Arc::clone(&ws.get_ref().line);
     loop {
+        // An over the guard ended while this thread was held, before anything asks about it.
+        if line.take_ended() {
+            session.halt_unasked(&mut WsOut(ws), now());
+        }
         // Requests first, so a stop never waits behind more than one read.
         loop {
             let mut out = WsOut(ws);
@@ -1844,6 +2111,15 @@ fn drive(
                     let keyed = if stopped.is_some_and(|stopped| stopped()) {
                         Err(Refusal::StopPressed)
                     } else {
+                        // The guard's clock starts before the key goes out, however long that takes;
+                        // the publish of the answer takes it back if the key was refused.
+                        if start == TxStart::Audio && !session.ours_on_air() {
+                            line.set(Some(guard::Wait {
+                                trx: session.config.trx,
+                                since: Instant::now(),
+                                asked: false,
+                            }));
+                        }
                         session.key(&mut out, start, now())
                     };
                     answer(session, shared, reply, keyed);
@@ -1870,9 +2146,16 @@ fn drive(
         if !session.is_closed() {
             // One read, however the server's bytes trickle in: a frame it leaves partway is read
             // on the next time round, after requests and time.
-            ws.get_mut().deadline = Instant::now() + READ_POLL;
+            ws.get_mut().a_read(READ_POLL);
             let read = ws.read();
+            if std::mem::take(&mut ws.get_mut().arrived) {
+                session.arrived(now());
+            }
             let mut out = WsOut(ws);
+            // Ended while this thread waited in the read: the over's end is ours, not the server's.
+            if line.take_ended() {
+                session.halt_unasked(&mut out, now());
+            }
             match read {
                 Ok(Message::Text(text)) => session.on_text(&mut out, text.as_str(), now()),
                 Ok(Message::Binary(bytes)) => {
@@ -1896,6 +2179,12 @@ fn drive(
             }
             session.poll(&mut out, now());
         }
+        // The guard closed a connection this thread was stuck in a write of.
+        if session.is_closed() && line.take_ended() {
+            session.ended_with_the_link(now());
+        }
+        // Before the publish, which a reader of the state can keep waiting.
+        line.set(session.unanswered(epoch));
         publish(session, shared);
         for event in session.take_events() {
             let _ = events.send(event);
@@ -1915,18 +2204,23 @@ fn drive(
 /// server that writes before it reads, or whose system drops unread data on a reset, then never
 /// reads what went out just before: the stops, `iq_stop`, the close frame. A link already gone
 /// ends it at the first read. What is still to write (a message cut off at its deadline, the
-/// answer to the server's own close frame) goes first, in the same time.
+/// answer to the server's own close frame) goes first, in the same time. ⛔ That time is counted in
+/// this thread's own turns: held through it by the clock, the close let the socket go unread.
 fn drain(ws: &mut WebSocket<Socket>) {
-    let until = Instant::now() + CLOSE_DRAIN;
-    ws.get_mut().deadline = until;
-    let _ = ws.flush();
-    loop {
+    let mut spent = Duration::ZERO;
+    while spent < CLOSE_DRAIN {
+        let turn = Instant::now();
+        ws.get_mut().a_read(READ_POLL);
+        let _ = ws.flush();
+        #[cfg(test)]
+        ws.get_ref().held(|place| place == Place::BeforeDrain);
         match ws.read() {
             Ok(Message::Close(_)) => return,
             Ok(_) => {}
-            Err(tungstenite::Error::Io(e)) if retryable(&e) && Instant::now() < until => {}
+            Err(tungstenite::Error::Io(e)) if retryable(&e) => {}
             Err(_) => return,
         }
+        spent += turn.elapsed().min(READ_POLL);
     }
 }
 
@@ -2001,6 +2295,7 @@ fn answer<T>(session: &Session, shared: &Shared, reply: Sender<T>, value: T) {
     let _ = reply.send(value);
 }
 
+pub mod guard;
 #[cfg(test)]
 mod sim_tests;
 #[cfg(test)]

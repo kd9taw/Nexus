@@ -724,3 +724,452 @@ mod slow_readers {
         );
     }
 }
+
+/// All of Nexus standing still in the middle of something: a time that ran out meanwhile says nothing
+/// about the server, and must not cost an over its stop. The driver's thread is held at one place
+/// ([`Hold`]), its times running on.
+mod held {
+    use super::*;
+
+    /// [`connect`], with the place to hold its driver.
+    fn holdable(
+        addr: SocketAddr,
+        config: Config,
+        streams: Box<dyn Streams>,
+    ) -> (Connection, Arc<Hold>) {
+        let hold = Arc::new(Hold::default());
+        NEXT_HOLD.set(Some(Arc::clone(&hold)));
+        let conn = Connection::connect(addr, config, streams).expect("connected");
+        (conn, hold)
+    }
+
+    /// Longer than one message may take, and than the drain.
+    const LONG: Duration = Duration::from_millis(2_300);
+
+    /// A server that lets a microphone key through, echoes it and its end, and says something every
+    /// 20 ms, for as long as the connection stands.
+    fn echoes(mut peer: Peer) {
+        if !peer.send(READY) || !peer.wait_for("trx:0,true;") || !peer.send("trx:0,true;") {
+            return;
+        }
+        let mut stopped = false;
+        while peer.send("rx_smeter:0,0,-100;") && peer.listen(Duration::from_millis(20)) {
+            if !stopped && lock(&peer.heard).iter().any(|t| t == "trx:0,false;") {
+                stopped = true;
+                if !peer.send("trx:0,false;") {
+                    return;
+                }
+            }
+        }
+    }
+
+    /// ⛔ A MESSAGE WHOSE TIME RAN OUT BEFORE ANY OF IT WAS TRIED STILL GOES OUT: the stop itself, and
+    /// a ping under an over, whose failure would take the connection from under it.
+    #[test]
+    fn a_message_held_past_its_time_still_goes_out() {
+        let config = Config {
+            keyed_silence_ms: 60_000,
+            stale_ms: 60_000,
+            ping_interval_ms: 60_000,
+            unkey_deadline_ms: 60_000,
+            ..Config::new(trx0())
+        };
+        for stop_held in [true, false] {
+            let what = if stop_held { "the stop" } else { "a command" };
+            let (addr, heard) = scripted(echoes);
+            let (conn, hold) = holdable(addr, config, Box::new(NoStreams));
+            assert!(conn.wait_until(WAIT, |s| s.phase == Phase::Ready));
+            conn.key(TxStart::Microphone).expect("admitted");
+            expect(&conn, "the echo", |e| {
+                *e == Event::KeyConfirmed(TxStart::Microphone)
+            });
+            hold.set(Place::BeforeWrite, LONG);
+            if !stop_held {
+                let sent = conn.send(Command::Read(Query::RxSmeter {
+                    trx: trx0(),
+                    channel: Channel::A,
+                }));
+                assert_eq!(sent, Ok(()), "{what} held past its time");
+                assert!(hold.taken(), "premise: held there");
+            }
+            let stopped = conn.end_ours();
+            assert!(hold.taken(), "premise: held there");
+            assert!(
+                matches!(stopped, StopOutcome::Sent(_)),
+                "{what} held past its time: {stopped:?}"
+            );
+            assert!(reached(&heard, "trx:0,false;", 1), "{what}: no stop came");
+            expect(&conn, "the unkey's report", |e| *e == Event::Unkeyed);
+        }
+    }
+
+    /// ⛔ A CLOSE HELD PAST ITS DRAIN READS ON ALL THE SAME: the socket let go at once, with what the
+    /// server sent still unread, would end in a reset, which can take the stops sent just before it
+    /// from a server that has not read them.
+    #[test]
+    fn a_close_held_past_its_drain_still_ends_with_a_fin() {
+        for close in 0..CLOSES {
+            let (end_tx, end) = mpsc::channel();
+            let (addr, _) = scripted(move |mut peer| {
+                let _ = end_tx.send(stream_then_read_the_end(&mut peer));
+            });
+            let (conn, hold) = holdable(addr, Config::new(trx0()), Box::new(NoStreams));
+            thread::sleep(Duration::from_millis(50));
+            hold.set(Place::BeforeDrain, CLOSE_DRAIN + Duration::from_millis(100));
+            conn.close();
+            assert!(hold.taken(), "premise: held there");
+            let end = end.recv_timeout(WAIT).expect("the server saw the end");
+            assert_eq!(end, Ok(()), "close {close}: no FIN");
+        }
+    }
+
+    /// An ExpertSDR3 server that takes Nexus's audio, asks once and then says nothing at all but its
+    /// answer to a stop.
+    fn asks_once(mut peer: Peer) {
+        if !peer.send(READY) || !peer.wait_for("audio_start:0;") || !peer.send("audio_start:0;") {
+            return;
+        }
+        while !lock(&peer.heard).iter().any(|t| t == "trx:0,true,tci;") {
+            let block = peer.ws.send(Message::binary(rx_block()));
+            if block.is_err() || !peer.listen(Duration::from_millis(20)) {
+                return;
+            }
+        }
+        let chrono = Chrono {
+            trx: trx0(),
+            sample_rate: 48_000,
+            format: SampleFormat::Float32,
+            channels: Channels::Two,
+            length: 2_048,
+        };
+        let _ = peer.send("trx:0,true,tci;")
+            && peer
+                .ws
+                .send(Message::binary(chrono.encode().expect("a chrono")))
+                .is_ok()
+            && peer.wait_for("trx:0,false;")
+            && peer.send("trx:0,false;");
+        while peer.listen(Duration::from_millis(50)) {}
+    }
+
+    /// The server's answer to the guard's stop is not the server ending the over itself: the driver
+    /// was in a read all the while, and that answer is what the read brings.
+    #[test]
+    fn the_answer_to_the_guards_stop_is_not_blamed_on_the_server() {
+        let (addr, _) = scripted(asks_once);
+        let (conn, hold) = holdable(addr, Config::new(trx0()), Box::new(NoStreams));
+        let up = |s: &Snapshot| s.rx_audio_fresh && s.model.trx(trx0()).audio.is_true();
+        assert!(conn.wait_until(WAIT, up), "never ready");
+        conn.key(TxStart::Audio).expect("admitted");
+        assert!(conn.wait_until(WAIT, |s| s.timing.first_chrono_ms.is_some()));
+        hold.set(
+            Place::BeforeRead,
+            Duration::from_millis(CHRONO_LIMIT_MS + 700),
+        );
+        let seen = expect(&conn, "the end", |e| *e == Event::Unkeyed);
+        let halts: Vec<_> = seen
+            .iter()
+            .filter(|e| matches!(e, Event::Halted(_)))
+            .collect();
+        assert_eq!(halts, [&Event::Halted(Halt::StoppedAsking)]);
+    }
+
+    /// ⛔ THE GUARD'S CLOCK RUNS FROM BEFORE THE KEY IS WRITTEN: the driver is held right after that
+    /// write, before anything of the over is known elsewhere, and the stop still comes in time.
+    #[test]
+    fn a_driver_held_right_after_its_key_is_unkeyed_in_time() {
+        let (addr, heard) = scripted(asks_once);
+        let (conn, hold) = holdable(addr, Config::new(trx0()), Box::new(NoStreams));
+        let up = |s: &Snapshot| s.rx_audio_fresh && s.model.trx(trx0()).audio.is_true();
+        assert!(conn.wait_until(WAIT, up), "never ready");
+        hold.set(Place::After("trx:0,true"), Duration::from_secs(4));
+        let asked = Instant::now();
+        thread::scope(|on| {
+            on.spawn(|| conn.key(TxStart::Audio));
+            assert!(reached(&heard, "trx:0,false;", 1), "never unkeyed");
+            let took = asked.elapsed();
+            assert!(
+                took < Duration::from_millis(CHRONO_LIMIT_MS + 900),
+                "unkeyed {took:?} after the key"
+            );
+        });
+    }
+
+    /// ⛔ THE GUARD CLOSING A STUCK CONNECTION SAYS WHY FIRST: the driver is stuck in a write past the
+    /// guard's patience, so no stop can go out and the connection is closed. The reason the over ended
+    /// comes before the session's end, once, and the key is carried.
+    #[test]
+    fn an_over_ended_by_closing_a_stuck_connection_says_why_before_the_end() {
+        let config = Config {
+            ping_interval_ms: 300,
+            ..Config::new(trx0())
+        };
+        let (addr, _) = scripted(asks_once);
+        let (conn, hold) = holdable(addr, config, Box::new(NoStreams));
+        let up = |s: &Snapshot| s.rx_audio_fresh && s.model.trx(trx0()).audio.is_true();
+        assert!(conn.wait_until(WAIT, up), "never ready");
+        conn.key(TxStart::Audio).expect("admitted");
+        assert!(conn.wait_until(WAIT, |s| s.timing.first_chrono_ms.is_some()));
+        // Inside the write as the guard sees it, for longer than its limit and its patience.
+        hold.set(
+            Place::InWrite,
+            Duration::from_millis(CHRONO_LIMIT_MS + 1_700),
+        );
+        let seen = expect(&conn, "the end", |e| matches!(e, Event::Closed { .. }));
+        let ours = OurKey {
+            trx: trx0(),
+            kind: TxStart::Audio,
+        };
+        let ends: Vec<_> = seen
+            .into_iter()
+            .filter(|e| matches!(e, Event::Halted(_) | Event::Closed { .. }))
+            .collect();
+        assert_eq!(
+            ends,
+            [
+                Event::Halted(Halt::StoppedAsking),
+                Event::Closed {
+                    end: End::Lost,
+                    carried: Some(ours)
+                }
+            ]
+        );
+    }
+
+    /// ⛔ AN OVER THE SESSION HAS ENDED ITSELF IS NOT SAID TO HAVE ENDED FOR WANT OF REQUESTS: a session
+    /// closing for silence ends as it always did, also when the guard's stop goes out after its own.
+    #[test]
+    fn a_silent_connection_is_not_blamed_on_the_guards_stop() {
+        let config = Config {
+            stale_ms: 800,
+            ..Config::new(trx0())
+        };
+        let (addr, heard) = scripted(asks_once);
+        let (conn, hold) = holdable(addr, config, Box::new(NoStreams));
+        let up = |s: &Snapshot| s.rx_audio_fresh && s.model.trx(trx0()).audio.is_true();
+        assert!(conn.wait_until(WAIT, up), "never ready");
+        conn.key(TxStart::Audio).expect("admitted");
+        assert!(conn.wait_until(WAIT, |s| s.timing.first_chrono_ms.is_some()));
+        // In a read until the connection counts as silent, then right after the close's first stop until
+        // the guard's has gone out as well.
+        hold.set(Place::BeforeRead, Duration::from_millis(900));
+        let from = Instant::now();
+        while !hold.taken() {
+            assert!(from.elapsed() < WAIT, "never held");
+            thread::sleep(Duration::from_millis(1));
+        }
+        hold.set(
+            Place::After("trx:0,false"),
+            Duration::from_millis(CHRONO_LIMIT_MS + 500),
+        );
+        assert!(reached(&heard, "trx:0,false;", 2), "no stop of the guard's");
+        assert!(
+            conn.snapshot().phase != Phase::Closed,
+            "premise: the session is held"
+        );
+        let seen = expect(&conn, "the end", |e| matches!(e, Event::Closed { .. }));
+        assert!(
+            !seen.iter().any(|e| matches!(e, Event::Halted(_))),
+            "{seen:?}"
+        );
+    }
+
+    /// The control: a connection the server drops part way through an over ends as lost, and nothing
+    /// is said to have ended the over.
+    #[test]
+    fn a_connection_the_server_drops_is_only_lost() {
+        let (addr, _) = scripted(|mut peer| {
+            let _ = peer.send(READY)
+                && peer.wait_for("trx:0,true;")
+                && peer.send("trx:0,true;")
+                && peer.listen(Duration::from_millis(50));
+        });
+        let conn = connect(addr, Config::new(trx0()));
+        assert!(conn.wait_until(WAIT, |s| s.phase == Phase::Ready));
+        conn.key(TxStart::Microphone).expect("admitted");
+        let seen = expect(&conn, "the end", |e| matches!(e, Event::Closed { .. }));
+        assert!(
+            !seen.iter().any(|e| matches!(e, Event::Halted(_))),
+            "{seen:?}"
+        );
+    }
+
+    /// A write the system broke off having taken nothing, as Linux does to one that waits while all of
+    /// Nexus is stopped and let go on, is made again. Linux only: a signal breaks it off here.
+    #[cfg(target_os = "linux")]
+    mod broken_off {
+        use std::os::unix::thread::JoinHandleExt;
+
+        use super::super::super::guard::{ToSend, Wait};
+        use super::*;
+
+        /// Both ends of a connection whose way out is full, and how much is in it.
+        fn full() -> (TcpStream, TcpStream, usize) {
+            let listener = TcpListener::bind("127.0.0.1:0").expect("a free port");
+            let addr = listener.local_addr().expect("its address");
+            let mut ours = TcpStream::connect(addr).expect("connected");
+            let (theirs, _) = listener.accept().expect("accepted");
+            ours.set_nonblocking(true).expect("not blocking");
+            // Large pieces, then byte by byte: the last packet has room for a short message still. Full
+            // once it stays so for a while: the system may enlarge its buffers yet.
+            let (mut filled, mut piece, mut refused) = (0, 65_536, 0);
+            while refused < 10 {
+                match ours.write(&vec![0; piece]) {
+                    Ok(n) => (filled, refused) = (filled + n, 0),
+                    Err(_) => {
+                        (piece, refused) = (1, refused + 1);
+                        thread::sleep(Duration::from_millis(10));
+                    }
+                }
+            }
+            ours.set_nonblocking(false).expect("blocking");
+            (ours, theirs, filled)
+        }
+
+        /// Break off what `thread` waits in.
+        fn break_off<T>(thread: &thread::JoinHandle<T>) {
+            extern "C" fn nothing(_: libc::c_int) {}
+            // SAFETY: the action is whole (zeroed, then its handler set) and its handler does
+            // nothing; the thread is not joined yet, so its id is a live one.
+            unsafe {
+                let mut action: libc::sigaction = std::mem::zeroed();
+                action.sa_sigaction = nothing as extern "C" fn(libc::c_int) as libc::sighandler_t;
+                assert_eq!(
+                    libc::sigaction(libc::SIGUSR2, &action, std::ptr::null_mut()),
+                    0
+                );
+                assert_eq!(
+                    libc::pthread_kill(thread.as_pthread_t() as libc::pthread_t, libc::SIGUSR2),
+                    0
+                );
+            }
+        }
+
+        /// How much came in all by the time `of` bytes had, or nothing more did.
+        fn drained(theirs: &mut TcpStream, of: usize) -> usize {
+            theirs.set_read_timeout(Some(WAIT)).expect("a timeout");
+            let (mut buf, mut came) = (vec![0; 65_536], 0);
+            while came < of {
+                match theirs.read(&mut buf) {
+                    Ok(n) if n > 0 => came += n,
+                    _ => break,
+                }
+            }
+            came
+        }
+
+        #[test]
+        fn the_guards_stop_is_written_again() {
+            let (ours, mut theirs, filled) = full();
+            let line = Line::new(ours);
+            let guard = Arc::clone(&line);
+            let guard = thread::spawn(move || guard.guard(&(Arc::new(|| true) as ToSend)));
+            line.set(Some(Wait {
+                trx: trx0(),
+                since: Instant::now() - Duration::from_millis(CHRONO_LIMIT_MS),
+                asked: true,
+            }));
+            thread::sleep(Duration::from_millis(60));
+            assert!(line.in_use(), "premise: the guard waits in its write");
+            break_off(&guard);
+            // The stop's text, its header and its mask.
+            let stop = "trx:0,false;".len() + 6;
+            assert_eq!(drained(&mut theirs, filled + stop), filled + stop);
+            line.closed();
+            guard.join().expect("the guard ends");
+        }
+
+        #[test]
+        fn a_message_of_the_sessions_is_written_again() {
+            let (ours, mut theirs, filled) = full();
+            let mut socket = Socket {
+                line: Line::new(ours.try_clone().expect("a clone")),
+                tcp: ours,
+                deadline: Instant::now() + WRITE_TIMEOUT,
+                asked: None,
+                arrived: false,
+                trap: None,
+                hold: None,
+            };
+            let writer =
+                thread::spawn(move || (socket.write(b"stop").map_err(|e| e.kind()), socket));
+            thread::sleep(Duration::from_millis(60));
+            assert!(!writer.is_finished(), "premise: it waits");
+            break_off(&writer);
+            assert_eq!(drained(&mut theirs, filled + 4), filled + 4);
+            assert_eq!(writer.join().expect("the writer ends").0, Ok(4));
+        }
+
+        /// A server that takes some of a message and no more gets no extra time: a stop behind it would
+        /// wait that much longer.
+        #[test]
+        fn a_message_that_waited_its_time_out_gets_no_more() {
+            let listener = TcpListener::bind("127.0.0.1:0").expect("a free port");
+            let addr = listener.local_addr().expect("its address");
+            let ours = TcpStream::connect(addr).expect("connected");
+            let _theirs = listener.accept().expect("accepted");
+            let started = Instant::now();
+            let mut socket = Socket {
+                line: Line::new(ours.try_clone().expect("a clone")),
+                tcp: ours,
+                deadline: started + Duration::from_millis(150),
+                asked: Some(started),
+                arrived: false,
+                trap: None,
+                hold: None,
+            };
+            let message = vec![0; 32 << 20];
+            let taken = socket.write(&message).expect("some of it");
+            assert!(taken < message.len(), "premise: more than it takes");
+            let more = socket.write(&message[taken..]).map_err(|e| e.kind());
+            assert_eq!(more, Err(ErrorKind::TimedOut), "not tried again");
+        }
+
+        /// The same when its time ran out while it was stopped; one that waited its time out is not
+        /// tried again.
+        #[test]
+        fn a_message_broken_off_past_its_time_is_written_once_more() {
+            for broken in [true, false] {
+                let (ours, theirs, _) = full();
+                let started = Instant::now();
+                let mut socket = Socket {
+                    line: Line::new(ours.try_clone().expect("a clone")),
+                    tcp: ours,
+                    deadline: started + Duration::from_millis(150),
+                    asked: Some(started),
+                    arrived: false,
+                    trap: None,
+                    hold: None,
+                };
+                // Waiting for longer than its time, until it is broken off: as stopped meanwhile.
+                let writer = thread::spawn(move || {
+                    if broken {
+                        let long = Some(Duration::from_secs(3));
+                        socket.tcp.set_write_timeout(long).expect("a timeout");
+                        let stopped = socket.tcp.write(b"stop").map_err(|e| e.kind());
+                        assert_eq!(stopped, Err(ErrorKind::Interrupted), "premise");
+                    }
+                    let begun = Instant::now();
+                    let written = socket.write(b"stop").map_err(|e| e.kind());
+                    (written, begun.elapsed())
+                });
+                thread::sleep(Duration::from_millis(250));
+                if broken {
+                    break_off(&writer);
+                }
+                let (written, took) = writer.join().expect("the writer ends");
+                assert_eq!(written, Err(ErrorKind::WouldBlock), "nobody reads");
+                let time = if broken {
+                    LATE_WRITE
+                } else {
+                    Duration::from_millis(150)
+                };
+                assert!(
+                    took >= time.mul_f64(0.9) && took < time + PAST_DUE,
+                    "{took:?}"
+                );
+                drop(theirs);
+            }
+        }
+    }
+}

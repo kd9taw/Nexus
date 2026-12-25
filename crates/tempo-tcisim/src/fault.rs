@@ -96,6 +96,15 @@ pub enum Fault {
     /// the way the Flex route does, and says why.
     ChronoStall { after: Duration },
 
+    /// **TX_CHRONO pauses, then goes on.** Each key's chronos stop `after` its first one is due and
+    /// go on `hold` later, on the same grid: what was due meanwhile is not asked for. Everything
+    /// else the server sends goes on, and the radio stays keyed. With `after` zero the first chrono
+    /// itself is the late one.
+    ///
+    /// *Guard:* an SDR program that was busy for a moment does not cost the over: only one that
+    /// goes on asking for nothing does.
+    ChronoPause { after: Duration, hold: Duration },
+
     /// **`length` as frames.** Every frame the server sends counts `length` in frames (per
     /// channel) instead of sample values, and its TX_CHRONO then asks for `length` frames.
     ///
@@ -260,6 +269,7 @@ impl Fault {
             Fault::ChronoLate { .. } => "ChronoLate",
             Fault::ChronoBurst { .. } => "ChronoBurst",
             Fault::ChronoStall { .. } => "ChronoStall",
+            Fault::ChronoPause { .. } => "ChronoPause",
             Fault::LengthAsFrames => "LengthAsFrames",
             Fault::FormatCode4 => "FormatCode4",
             Fault::ForeignKey { .. } => "ForeignKey",
@@ -434,6 +444,10 @@ mod tests {
             Fault::ChronoBurst { burst: 2 },
             Fault::ChronoStall {
                 after: Duration::ZERO,
+            },
+            Fault::ChronoPause {
+                after: Duration::ZERO,
+                hold: Duration::ZERO,
             },
             Fault::LengthAsFrames,
             Fault::FormatCode4,

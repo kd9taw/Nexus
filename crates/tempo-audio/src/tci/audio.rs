@@ -53,11 +53,12 @@
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, TryLockError, Weak};
 use std::time::Instant;
 
 use tempo_codec::tci_audio::ToServer;
 use tempo_net::tci::frame::Block;
+use tempo_net::tci::session::guard::ToSend;
 use tempo_net::tci::session::{Connection, Streams};
 
 use crate::capture_resample::CaptureResampler;
@@ -167,8 +168,6 @@ pub struct TciTx {
     /// card pushes the operator's level on install.
     level: AtomicU32,
     queue: Mutex<TxQueue>,
-    /// When the session last pulled audio for an over of ours.
-    pulled: Mutex<Option<Instant>>,
 }
 
 #[derive(Default)]
@@ -185,7 +184,6 @@ impl Default for TciTx {
             conn: OnceLock::new(),
             level: AtomicU32::new(1.0f32.to_bits()),
             queue: Mutex::default(),
-            pulled: Mutex::new(None),
         }
     }
 }
@@ -209,7 +207,6 @@ impl TciTx {
     /// were written; the session sends silence for the rest. The session asks only while an over
     /// of ours that takes Nexus's audio is open. On the session's thread.
     fn pull(&self, rate: u32, out: &mut [f32]) -> usize {
-        *lock(&self.pulled) = Some(Instant::now());
         let level = f32::from_bits(self.level.load(Ordering::Relaxed));
         let mut q = lock(&self.queue);
         let TxQueue { modem, to_server } = &mut *q;
@@ -227,14 +224,19 @@ impl TciTx {
         n
     }
 
+    /// Whether some of the over is still queued, without waiting: a queue in use counts as one that
+    /// has some, because the session's guard asks this when the thread using it may be held.
+    fn to_send(&self) -> bool {
+        match self.queue.try_lock() {
+            Ok(q) => !q.modem.is_empty(),
+            Err(TryLockError::Poisoned(q)) => !q.into_inner().modem.is_empty(),
+            Err(TryLockError::WouldBlock) => true,
+        }
+    }
+
     /// How much of the over is still queued at the modem rate.
     pub fn queued(&self) -> usize {
         lock(&self.queue).modem.len()
-    }
-
-    /// When the session last pulled audio for an over of ours, if it has.
-    pub fn last_pull(&self) -> Option<Instant> {
-        *lock(&self.pulled)
     }
 }
 
@@ -351,6 +353,11 @@ impl Streams for SessionAudio {
     fn transmit(&mut self, rate: u32, out: &mut [f32]) -> usize {
         self.tx.pull(rate, out)
     }
+
+    fn to_send(&self) -> ToSend {
+        let tx = Arc::clone(&self.tx);
+        Arc::new(move || tx.to_send())
+    }
 }
 
 #[cfg(test)]
@@ -390,6 +397,18 @@ mod tests {
 
     fn peak(samples: &[f32]) -> f32 {
         samples.iter().fold(0.0f32, |m, s| m.max(s.abs()))
+    }
+
+    /// The guard asks whether audio of the over is left when the thread using the queue may be held: a
+    /// queue in use counts as having some, and the asking does not wait for it.
+    #[test]
+    fn a_queue_in_use_counts_as_having_audio_left() {
+        let tx = TciTx::default();
+        assert!(!tx.to_send(), "the control: empty, and not in use");
+        let used = lock(&tx.queue);
+        assert!(tx.to_send());
+        drop(used);
+        assert!(!tx.to_send());
     }
 
     /// Channel 0 at 48 kHz arrives at the modem's 12 kHz, a quarter as many samples, with the

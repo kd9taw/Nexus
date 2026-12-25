@@ -1509,6 +1509,205 @@ fn a_tci_over_the_sdr_program_stops_pulling_is_ended_and_says_why() {
     assert_eq!(s.sent(0, "trx:0,true,tci"), 1, "keyed again by itself");
 }
 
+/// ⭐ A PICTURE THE CLIENT ENDS SAYS WHY WHERE IT STAYS. After a picture the loop puts the radio back
+/// in its voice mode, and that answer takes the CAT line, so the reason goes on the SSTV screen's own
+/// warning line too, until the next picture keys. A Stop TX of the operator's says nothing there.
+#[test]
+fn a_picture_the_sdr_program_stops_taking_says_why_on_the_sstv_screen() {
+    let picture: Setup = |e| {
+        phone(e);
+        e.sstv_send(vec![0.05; 12_000 * 10], "Scottie 1".into())
+            .unwrap();
+    };
+    let stall = Fault::ChronoStall {
+        after: Duration::from_millis(400),
+    };
+    let mut s = TciScene::new([stall], patient(), picture);
+    s.routed("the picture");
+    s.run_until("the picture never keyed", |s| !s.keys().is_empty());
+    s.run_until("the picture goes on", |s| !s.engine().tx_enabled());
+    s.run(1_500);
+    assert_eq!(
+        s.engine().sstv_tx_notice(),
+        Some(
+            "SSTV stopped: the SDR program stopped taking Nexus's audio part way through the \
+             over, so Nexus ended it."
+        )
+    );
+    assert!(!s.engine().sstv_sending());
+
+    let mut s = TciScene::new([], patient(), picture);
+    s.routed("the control");
+    s.run_until("the picture never keyed", |s| !s.keys().is_empty());
+    s.engine().halt_tx();
+    s.run(500);
+    assert_eq!(s.engine().sstv_tx_notice(), None, "the operator's own stop");
+}
+
+/// The SSTV screen's line is a picture's only: an over of another mode the client ends says why on the
+/// CAT line and leaves that one empty.
+#[test]
+fn an_over_of_another_mode_the_client_ends_leaves_the_sstv_screen_alone() {
+    let overs: [(&str, Setup, bool); 2] = [
+        ("FT8", ft8_cq_at_the_boundary, true),
+        (
+            "voice",
+            |e| {
+                phone(e);
+                e.send_voice(vec![0.05; 12_000 * 6]).unwrap();
+            },
+            false,
+        ),
+    ];
+    for (mode, setup, slotted) in overs {
+        let stall = Fault::ChronoStall {
+            after: Duration::from_millis(400),
+        };
+        let mut s = TciScene::new([stall], patient(), setup);
+        s.routed(mode);
+        if slotted {
+            s = s.on_a_made_up_clock();
+        }
+        s.run_until(&format!("{mode}: never keyed"), |s| !s.keys().is_empty());
+        s.run_until(&format!("{mode}: goes on"), |s| {
+            s.engine()
+                .snapshot()
+                .radio
+                .cat_detail
+                .contains("stopped taking Nexus's audio")
+        });
+        assert_eq!(s.engine().sstv_tx_notice(), None, "{mode}");
+    }
+}
+
+/// ⭐⭐ A SHORT STALL OF THE SDR PROGRAM COSTS NO OVER, IN ANY MODE, AND LEAVES TX ON. The program asks
+/// for no audio for 320 or 700 ms, at the key or part way through, and then goes on; or Nexus itself
+/// stands still for 1200 ms, its session's thread and the radio loop both. The over runs
+/// on: no unkey, nothing on the CAT line, TX still on, and its audio reaches the program after the
+/// stall.
+#[test]
+fn a_short_stall_of_the_sdr_program_ends_no_over_in_any_mode() {
+    let slot: fn(&mut Engine) = |e| {
+        e.set_license_class("extra");
+        e.set_tx_enabled(true);
+    };
+    let modes: [(&str, Setup, bool); 7] = [
+        ("FT8", ft8_cq_at_the_boundary, true),
+        (
+            "FT4",
+            |e| {
+                e.set_tier(Tier::Ft4);
+                e.set_frequency(14.080, "20m", "USB");
+                e.broadcast("CQ W9XYZ EN37");
+                let _ = e.take_immediate_tx();
+            },
+            true,
+        ),
+        (
+            "JS8",
+            |e| {
+                e.js8_set_speed(0).unwrap();
+                e.js8_enter();
+                e.set_frequency(14.078, "20m", "USB");
+                e.set_tx_enabled(true);
+                e.js8_send(None, "THE QUICK BROWN FOX JUMPS OVER THE LAZY DOG".into())
+                    .unwrap();
+            },
+            true,
+        ),
+        (
+            "RTTY",
+            |e| {
+                e.set_operating_mode("rtty", false);
+                e.rtty_send_text("CQ CQ CQ DE W9XYZ W9XYZ W9XYZ K").unwrap();
+            },
+            false,
+        ),
+        (
+            "PSK",
+            |e| {
+                e.set_operating_mode("keyboard", false);
+                e.psk_send_text("CQ CQ CQ DE W9XYZ W9XYZ W9XYZ K").unwrap();
+            },
+            false,
+        ),
+        (
+            "SSTV",
+            |e| {
+                phone(e);
+                e.sstv_send(vec![0.05; 12_000 * 10], "Scottie 1".into())
+                    .unwrap();
+            },
+            false,
+        ),
+        (
+            "voice",
+            |e| {
+                phone(e);
+                e.send_voice(vec![0.05; 12_000 * 6]).unwrap();
+            },
+            false,
+        ),
+    ];
+    let mut ended = Vec::new();
+    for (mode, setup, slotted) in modes {
+        for (after, ms, nexus) in [
+            (0, 320, false),
+            (0, 700, false),
+            (500, 320, false),
+            (500, 700, false),
+            (500, 1_200, true),
+        ] {
+            let who = if nexus { "Nexus" } else { "the program" };
+            let what = format!("{mode}, {who} {ms} ms from {after} ms after the key");
+            let pause = Fault::ChronoPause {
+                after: Duration::from_millis(after),
+                hold: Duration::from_millis(ms),
+            };
+            let pause = (!nexus).then_some(pause);
+            let mut s = TciScene::new(pause, waits(), |e| {
+                slot(e);
+                setup(e);
+            });
+            s.routed(&what);
+            if slotted {
+                s = s.on_a_made_up_clock();
+            }
+            if mode == "JS8" {
+                // Its message goes out at an even period's start still to come, by the real clock.
+                s.made_up =
+                    Some(((now_unix_ms() + 30_000.0) / 30_000.0).ceil() * 30_000.0 - 1_000.0);
+            }
+            s.run_until(&format!("{what}: never keyed"), |s| !s.keys().is_empty());
+            if nexus {
+                s.run(after);
+                // The session's thread cannot publish its turn while its state is being read.
+                s.daemon()
+                    .session()
+                    .read(|_| std::thread::sleep(Duration::from_millis(ms)));
+                s.run(100);
+            } else {
+                s.run(after + ms + 100);
+            }
+            let answered = s.sim.tx_audio(0).len();
+            // Past a slot over's quiet lead too, which the stall made as late as the rest.
+            s.run(1_200);
+            let words = s.engine().snapshot().radio.cat_detail.clone();
+            if s.sent(0, "trx:0,false") > 0 || words.starts_with("TCI: ") {
+                ended.push(format!("{what}: {words}"));
+                continue;
+            }
+            assert!(s.engine().tx_enabled(), "{what}: TX went off");
+            assert_eq!(s.sent(0, "trx:0,true,tci"), 1, "{what}");
+            assert!(
+                s.sim.tx_audio(0)[answered..].iter().any(|x| *x != 0.0),
+                "{what}: none of the over after the stall"
+            );
+        }
+    }
+    assert!(ended.is_empty(), "overs ended: {ended:#?}");
+}
+
 /// ⭐ THE TRANSMIT TEE GOES WITH ITS SESSION, AND AN OVER IT CARRIED ENDS: the SDR program's
 /// connection drops part way through a voice-keyer message on Nexus's audio. The loop takes the tee
 /// out, the message ends there and does not come back on the next session (whose first command is
@@ -1547,6 +1746,68 @@ fn a_tci_route_lost_mid_message_ends_the_message() {
     );
     assert!(s.card.played.lock().unwrap().is_empty(), "played");
     registry::forget(key);
+}
+
+/// ⭐ AN OVER THE SESSION ENDED AS ITS CONNECTION WENT SAYS WHY, AND TX GOES OFF, as after every over
+/// it ends: the loop reads that before it lets the dead client go, and the reason stands on the CAT
+/// line with the warning that the radio may still transmit. The control: a connection only lost
+/// leaves TX on and says that alone.
+#[test]
+fn an_over_ended_as_the_connection_went_says_why_and_turns_tx_off() {
+    const WHY: &str = "the SDR program stopped taking Nexus's audio";
+    let voice: Setup = |e| {
+        phone(e);
+        e.send_voice(vec![0.05; 12_000 * 6]).unwrap();
+    };
+    let picture: Setup = |e| {
+        phone(e);
+        e.sstv_send(vec![0.05; 12_000 * 10], "Scottie 1".into())
+            .unwrap();
+    };
+    for (what, setup, ended) in [
+        ("voice", voice, true),
+        ("a picture", picture, true),
+        ("only lost", voice, false),
+    ] {
+        let mut s = TciScene::new(
+            [Fault::DisconnectMidOver {
+                after: Duration::from_millis(400),
+                radio_stays_keyed: false,
+            }],
+            waits(),
+            setup,
+        );
+        let key = s.daemon().key();
+        s.reopen = Reopen::Client;
+        s.routed(what);
+        s.run_until(&format!("{what}: never keyed"), |s| !s.keys().is_empty());
+        // Both between two ticks of the loop, as when the guard closes a stuck connection.
+        assert!(
+            s.daemon()
+                .session()
+                .wait_until(WAIT, |s| s.phase == tempo_net::tci::session::Phase::Closed),
+            "{what}: premise: the connection drops"
+        );
+        if ended {
+            s.daemon().halted(WHY);
+        }
+        s.run_until(&format!("{what}: no next session"), |s| {
+            !s.sim.commands_from(1).is_empty()
+        });
+        let line = s.engine().snapshot().radio.cat_detail.clone();
+        assert_eq!(line.contains(WHY), ended, "{what}: {line}");
+        assert!(line.contains("may still be transmitting"), "{what}: {line}");
+        assert_eq!(s.engine().tx_enabled(), !ended, "{what}");
+        let notice = s.engine().sstv_tx_notice().map(str::to_string);
+        assert_eq!(
+            notice.is_some_and(|n| n.contains(WHY)),
+            what == "a picture",
+            "{what}"
+        );
+        s.run(500);
+        assert_eq!(s.keys().len(), 1, "{what}: keyed again by itself");
+        registry::forget(key);
+    }
 }
 
 /// The TCI radio a switch hands to the monitor leaves the loop's transmit tee behind, so its client
