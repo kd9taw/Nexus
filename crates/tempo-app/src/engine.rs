@@ -5102,6 +5102,8 @@ pub struct Engine {
     /// The stop now pending ([`Self::stop_tx_pending`]) came with a change of band, mode or radio
     /// ([`Self::halt_tx_for_context_change`]), and nobody pressed Stop TX.
     halt_for_context: bool,
+    /// One-shot: the operator pressed Stop TX ([`Self::note_stop_tx_pressed`]).
+    stop_tx_pressed: bool,
     /// Skip Tx1 (WSJT-X parity): when answering a CQ, open the QSO with the report
     /// (Tx2) instead of the grid (Tx1). A SESSION flag — deliberately not persisted, so
     /// it resets to off every launch exactly like WSJT-X's control. Set by the UI via
@@ -9174,6 +9176,7 @@ impl Engine {
             tx_on_held: false,
             slot_tx_abort: false,
             halt_for_context: false,
+            stop_tx_pressed: false,
             skip_tx1: false,
             tuning: false,
             tune_presses: 0,
@@ -16269,6 +16272,7 @@ impl Engine {
 
     /// Take + reset the one-shot CW abort flag (the loop calls `rig.stop_morse`).
     pub fn take_cw_abort(&mut self) -> bool {
+        self.halt_for_context &= self.slot_tx_abort; // see `take_slot_tx_abort`
         std::mem::take(&mut self.cw_abort)
     }
 
@@ -28377,7 +28381,10 @@ Pick the one you operate from on the Contesting tab in Settings.",
     /// phantom-kill a later over. A plain TX-disable never arms it (the over
     /// completes; see [`Engine::set_tx_enabled`]).
     pub fn take_slot_tx_abort(&mut self) -> bool {
-        self.halt_for_context = false;
+        // The CW half of the same halt may still wait for the loop's next pass (a Tune's end arms
+        // both in the middle of one): it is no more a stop for that. The mark goes with whichever
+        // half is taken last, or it would hide the next stop.
+        self.halt_for_context &= self.cw_abort;
         std::mem::take(&mut self.slot_tx_abort)
     }
 
@@ -28425,6 +28432,19 @@ Pick the one you operate from on the Contesting tab in Settings.",
     /// cuts is seen in [`Self::on_air`] and in the loop's own holds.
     pub fn stop_tx_pending(&self) -> bool {
         (self.slot_tx_abort || self.cw_abort) && !self.halt_for_context
+    }
+
+    /// The halt just made is the operator's own press of Stop TX (the button, Esc, Stop on Remote),
+    /// and not one Nexus made by itself through the same [`Self::halt_tx`] (high SWR, a lost
+    /// presence, a refused key). Only a press unkeys a radio that Nexus did not key: operator
+    /// decision, 2026-12-24, "whenever the radio reports it is transmitting, whoever keyed it".
+    pub fn note_stop_tx_pressed(&mut self) {
+        self.stop_tx_pressed = true;
+    }
+
+    /// Take + reset the mark of a press ([`Self::note_stop_tx_pressed`]): one press, one unkey.
+    pub fn take_stop_tx_pressed(&mut self) -> bool {
+        std::mem::take(&mut self.stop_tx_pressed)
     }
 
     /// A tune-up of the radio's own tuner, pressed and not yet sent ([`Self::take_atu_tune`]).
@@ -35035,6 +35055,11 @@ contact yourself."
             Some(note) if detail.starts_with(SPLIT_ON_NOTE) => format!("{note} {detail}"),
             _ => detail,
         }
+    }
+
+    /// The CAT status words as last set ([`Self::set_cat_status`]).
+    pub fn cat_detail(&self) -> &str {
+        &self.cat_status.1
     }
 
     pub fn set_cat_status(&mut self, ok: Option<bool>, detail: String) {
@@ -56740,6 +56765,28 @@ mod tests {
         let _ = e.take_cw_abort();
         e.stop_cw();
         assert!(e.stop_tx_pending(), "the CW screen's own stop");
+        // Between the loop's two takes: the CW half left over is the band change's.
+        let _ = e.take_slot_tx_abort();
+        let _ = e.take_cw_abort();
+        e.halt_tx_for_context_change("band change");
+        let _ = e.take_slot_tx_abort();
+        assert!(!e.stop_tx_pending(), "the half of a band change left over");
+        e.halt_tx();
+        assert!(e.stop_tx_pending(), "Stop TX on top of that half");
+    }
+
+    /// Only the operator's own press carries the mark, and one press carries it once.
+    #[test]
+    fn a_halt_nexus_makes_by_itself_is_no_press_of_stop_tx() {
+        let mut e = Engine::new("K2DEF", "FN31", 0);
+        e.halt_tx();
+        e.set_tx_enabled(false);
+        e.halt_tx_for_context_change("band change");
+        assert!(!e.take_stop_tx_pressed());
+        e.halt_tx();
+        e.note_stop_tx_pressed();
+        assert!(e.take_stop_tx_pressed());
+        assert!(!e.take_stop_tx_pressed(), "one press, once");
     }
 
     #[test]

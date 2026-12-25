@@ -663,7 +663,7 @@ fn stop_tx_whose_unkey_the_radio_refuses_says_so_and_the_unkey_goes_on() {
 }
 
 /// A logger's HaltTx (`WSJT-X` UDP message type 8), as JTAlert sends it.
-fn halt_tx_datagram() -> Vec<u8> {
+pub(super) fn halt_tx_datagram() -> Vec<u8> {
     let mut w = tempo_net::qds::QdsWriter::new();
     w.put_u32(tempo_net::wsjtx::MAGIC)
         .put_u32(tempo_net::wsjtx::SCHEMA)

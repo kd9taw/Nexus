@@ -1686,6 +1686,36 @@ fn the_loops_keys_are_held_to_the_sdr_programs_admission() {
     assert!(s.keys().is_empty(), "the radio keyed");
 }
 
+/// ⛔ ON A TCI RADIO ONLY A PRESS OF STOP TX ENDS A KEY THAT IS NOT NEXUS'S, though Nexus has keyed
+/// it before: the client keeps its own record of what is ours, so a halt Nexus makes by itself sends
+/// nothing. A press sends one unkey, and the CAT line promises it (operator decision, 2026-12-24).
+#[test]
+fn only_a_press_of_stop_tx_ends_another_programs_key_after_an_over_of_ours() {
+    let mut s = TciScene::new([], waits(), phone);
+    s.run(300);
+    s.engine().set_ptt(true);
+    s.run_until("the PTT never keyed", |s| s.sent(0, "trx:0,true") == 1);
+    s.engine().set_ptt(false);
+    s.run_until("the release never unkeyed", |s| !s.daemon().keyed());
+    s.run(1_700);
+    let ours = s.sent(0, "trx:0,false");
+    s.sim.operator("trx:0,true;");
+    s.run_until("the other key never showed", |s| s.state.rig_keyed);
+    s.run(200);
+    let said = s.engine().snapshot().radio.cat_detail;
+    assert!(said.contains(KEYED_ELSEWHERE), "premise: {said}");
+    assert!(said.contains("Stop TX sends it an unkey"), "{said}");
+    s.engine().halt_tx();
+    s.run(1_500);
+    assert_eq!(s.sent(0, "trx:0,false"), ours, "an unkey of ours");
+    assert!(s.state.rig_keyed, "the other program was cut");
+    s.engine().halt_tx();
+    s.engine().note_stop_tx_pressed();
+    s.run(2_500);
+    assert_eq!(s.sent(0, "trx:0,false"), ours + 1, "one press, one unkey");
+    assert!(!s.state.rig_keyed, "still on the air");
+}
+
 /// ⭐ THE OPERATOR'S PTT KEYS THE SDR PROGRAM'S MICROPHONE, AND ITS TRANSMIT METERS REACH THE ENGINE:
 /// SWR and the peak watts from the program's `tx_sensors`, while keyed.
 #[test]

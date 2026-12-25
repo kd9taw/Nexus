@@ -139,6 +139,12 @@ pub(crate) const RETRIED_RELEASE_DEADLINE_MS: u64 = SLOW_LINK_DEADLINE_MS;
 /// own connection, and short enough that such a wedge is over in half a minute.
 const OWED_ANSWER_BOUND: Duration = Duration::from_secs(30);
 
+/// A key-down answered later than this may have been written to the radio more than once: Hamlib
+/// writes it again when its own wait runs out, 500 ms on a Kenwood and 1 to 2 s on an Icom or Yaesu
+/// (`.timeout` in `rigs/`, 4.7.1), and the radio may carry out both. One answered sooner was
+/// written once.
+const KEY_MAY_REPEAT_AFTER: Duration = Duration::from_millis(400);
+
 /// Whether `b` ends one answer of an ordered line ([`Rig::command_lines`]): rigctld ends a `T` or
 /// `\stop_morse` answer with a newline, and a `W <cmd> 0` raw set with one terminator, a NUL on
 /// Hamlib 4.7.1 and a newline on 4.5.5 ([`Rig::send_raw_set`]).
@@ -1150,6 +1156,12 @@ pub struct Rig {
     /// was dropped, since [`Self::take_key_watch`] last said so: its key may reach the radio after
     /// its release, which nothing on this connection would then report.
     key_watch: bool,
+    /// A key-down was answered "timed out", or so late that rigctld may have sent it more than once
+    /// ([`KEY_MAY_REPEAT_AFTER`]), since [`Self::take_key_echo`] last said so: a copy of it may
+    /// reach the radio after its release.
+    key_echo: bool,
+    /// A key-down went out over CAT since [`Self::take_key_sent`] last said so.
+    key_sent: bool,
     /// [`OWED_ANSWER_BOUND`]; a field so a test can shorten it.
     owed_bound: Duration,
     /// How long the CAT exchanges have taken since [`Self::take_waited`] last said. Read to word why
@@ -1538,6 +1550,8 @@ impl Rig {
             late_key: None,
             owed_buf: Vec::new(),
             key_watch: false,
+            key_echo: false,
+            key_sent: false,
             owed_bound: OWED_ANSWER_BOUND,
             waited: Duration::ZERO,
             connection_drops: 0,
@@ -2279,6 +2293,9 @@ impl Rig {
             let Some(key) = self.owed_keys.pop_front() else {
                 break;
             };
+            // Missed its deadline, so it may have been sent more than once ([`KEY_MAY_REPEAT_AFTER`]).
+            let answer = ptt_reply(&String::from_utf8_lossy(&answers[key.ahead]));
+            self.key_echo |= answer.as_ref().map_or_else(no_answer_in_time, |()| true);
             if key.given_up {
                 let after = key.sent.elapsed();
                 let answer = String::from_utf8_lossy(&answers[key.ahead]).to_string();
@@ -2356,6 +2373,19 @@ impl Rig {
     /// link to say so: the radio loop then watches the radio's own PTT for a while.
     pub fn take_key_watch(&mut self) -> bool {
         std::mem::take(&mut self.key_watch)
+    }
+
+    /// Whether a key-down whose copy may still reach the radio after its release was answered since
+    /// this was last asked ([`KEY_MAY_REPEAT_AFTER`]); once.
+    #[cfg_attr(not(feature = "device"), allow(dead_code))] // the radio loop (service.rs, device)
+    pub(crate) fn take_key_echo(&mut self) -> bool {
+        std::mem::take(&mut self.key_echo)
+    }
+
+    /// Whether a key-down went out over CAT since this was last asked; once.
+    #[cfg_attr(not(feature = "device"), allow(dead_code))] // the radio loop (service.rs, device)
+    pub(crate) fn take_key_sent(&mut self) -> bool {
+        std::mem::take(&mut self.key_sent)
     }
 
     /// [`Self::split_confirmed`], taken for an over's split writes. A connection whose owed answers
@@ -2947,8 +2977,18 @@ impl Rig {
                     if !on {
                         self.last_release = Some(std::time::Instant::now());
                     }
-                    self.command_lines(&line, Some(deadline), None, 1, end_by_deadline, true)
-                        .and_then(|reply| ptt_reply(&reply))
+                    self.key_sent |= on;
+                    let asked = std::time::Instant::now();
+                    let result = self
+                        .command_lines(&line, Some(deadline), None, 1, end_by_deadline, true)
+                        .and_then(|reply| ptt_reply(&reply));
+                    // (One that missed the deadline is judged by its answer, when that is read.)
+                    self.key_echo |= on
+                        && match &result {
+                            Ok(()) => asked.elapsed() >= KEY_MAY_REPEAT_AFTER,
+                            Err(e) => no_answer_in_time(e) && !deadline_passed(e),
+                        };
+                    result
                 }
             }
         };
@@ -5857,6 +5897,37 @@ pub(crate) mod tests {
         on_time.give_up_owed_keys();
         on_time.reconnect_for_test();
         assert!(!on_time.take_key_watch(), "a key answered in time");
+    }
+
+    /// ⛔ A KEY RIGCTLD MAY HAVE SENT TWICE ASKS TO BE WATCHED FOR: one answered "timed out", at once
+    /// or late, and one accepted late. One answered at once was sent once, and a refused one keyed
+    /// nothing.
+    #[test]
+    fn a_key_answered_timed_out_or_late_may_have_a_copy_under_way() {
+        for (after_ms, answer, copy) in [
+            (0, "RPRT -5\n", true),
+            (1_200, "RPRT -5\n", true),
+            (500, "RPRT 0\n", true),
+            (1_200, "RPRT 0\n", true),
+            (0, "RPRT 0\n", false),
+            (0, "RPRT -9\n", false),
+            (1_200, "RPRT -9\n", false),
+        ] {
+            let (addr, _log) = mock_rigctld_paced(move |line| {
+                Some(match line {
+                    "T 1" => (Duration::from_millis(after_ms), answer.to_string()),
+                    _ => (Duration::ZERO, "RPRT 0\n".to_string()),
+                })
+            });
+            let mut rig = Rig::rigctld(&addr);
+            let _ = rig.ptt(true);
+            assert!(rig.take_key_sent() && !rig.take_key_sent(), "sent, once");
+            std::thread::sleep(Duration::from_millis(after_ms));
+            let _ = rig.ptt(false);
+            assert_eq!(rig.take_key_echo(), copy, "{answer:?} after {after_ms} ms");
+            assert!(!rig.take_key_echo(), "once");
+            assert!(!rig.take_key_sent(), "a release is no key");
+        }
     }
 
     /// The controls: a key answered in time, a late key nobody gave up on (the over it keyed still
