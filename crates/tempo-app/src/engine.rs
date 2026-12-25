@@ -56812,9 +56812,9 @@ mod tests {
         let mut e = Engine::new("K2DEF", "FN31", 0);
         e.set_tx_enabled(true);
         e.set_tx_enabled_by_operator(false);
+        assert!(!e.take_stop_from_a_screen(), "TX Off");
         e.halt_tx();
-        e.stop_voice();
-        assert!(!e.take_stop_from_a_screen());
+        assert!(!e.take_stop_from_a_screen(), "a halt");
         let stops: [fn(&mut Engine); 5] = [
             |e| e.stop_cw(),
             |e| e.rtty_stop(),

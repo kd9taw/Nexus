@@ -10432,12 +10432,9 @@ impl RadioLoop {
     /// An unkey of a radio the loop only guesses it has keyed did not go through. With no answer it is
     /// owed until the radio gives one, as any other. ⛔ REFUSED, IT IS A TRY USED UP and no more: what
     /// is on the air may be the operator's microphone, and the idle self-heal asked such a radio at
-    /// every tick for as long as it was held. ⛔ An unkey still owed to a key Nexus HOLDS is no guess:
-    /// refused or not, it goes on.
+    /// every tick for as long as it was held. ⛔ Never of a key Nexus itself held, nor of one given up
+    /// on with no answer: those are owed until the radio takes the unkey.
     fn unkey_not_taken(&mut self, rig: &mut Rig, why: &std::io::Error) {
-        if rig.keyed && !self.unkey_is_a_guess {
-            return;
-        }
         let refused = crate::rig::key_refusal_code(why).is_some();
         rig.keyed = !refused;
         self.unkey_is_a_guess = !refused;
@@ -22490,19 +22487,14 @@ impl RadioLoop {
                     } else if left_on && !(watching && self.key_watch_unanswered) {
                         self.key_left_on(engine, rig, watching, now);
                     } else if left_on {
-                        // Not answered: believed keyed, so the idle self-heal goes on asking, also
-                        // through a CW word or a tune-up started since, which it can cut short.
-                        // Refused: asked again for as long as the watch runs, and then said.
-                        let unkey = rig.ptt(false);
-                        if let Err(why) = &unkey {
-                            self.unkey_not_taken(rig, why);
-                        }
-                        self.key_left_on_since.get_or_insert(now);
-                        let refused = unkey.is_err() && !rig.keyed;
+                        // Not taken: believed keyed, so the idle self-heal goes on asking, also
+                        // through a CW word or a tune-up started since, which it can cut short. A
+                        // refusal too: a key with no answer at all was Nexus's, and is owed.
+                        rig.keyed |= rig.ptt(false).is_err();
                         // A radio on semi break-in holds its transmitter for its hang time after
                         // the last CW element: keyed then is that, not a late key. The unkey is
                         // harmless and stays; the line is not said.
-                        if now >= self.cw_keying_until + CW_HANG_MS && !refused {
+                        if now >= self.cw_keying_until + CW_HANG_MS {
                             self.say_unkeyed_a_late_key(engine);
                         }
                     }

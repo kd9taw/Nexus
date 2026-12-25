@@ -749,49 +749,31 @@ fn a_microphone_taken_up_again_after_a_press_is_not_said_to_be_left_on() {
 /// asks for as long as it runs and no longer.
 #[test]
 fn a_radio_that_refuses_the_unkey_gets_a_few_and_is_said() {
-    std::thread::scope(|scope| {
-        for unanswered in [false, true] {
-            scope.spawn(move || {
-                let mut s = Scene::new(TIMED_OUT);
-                s.key_and_release(200);
-                s.run(700);
-                if unanswered {
-                    s.rig.arm_key_watch_for_test();
-                    s.run(50);
-                }
-                s.radio.refuses.store(true, SeqCst);
-                let from = s.sent();
-                s.land();
-                s.run(if unanswered { 13_000 } else { 3_500 });
-                let sent = s.unkeys_since(from);
-                let most = if unanswered { 50 } else { 5 };
-                assert!((1..=most).contains(&sent), "{unanswered}: {sent} unkeys");
-                assert!(!s.rig.keyed, "{unanswered}: still asking");
-                assert_eq!(
-                    s.line().0,
-                    Some(AudioErrorKind::UnkeyUnconfirmed),
-                    "{unanswered}: {:?}",
-                    s.line()
-                );
-                s.run(2_000);
-                assert_eq!(s.unkeys_since(from), sent, "{unanswered}: hammered");
-                press(&s);
-                s.run(1_500);
-                let pressed = s.unkeys_since(from) - sent;
-                assert!(
-                    (1..=5).contains(&pressed),
-                    "{unanswered}: {pressed}, a press"
-                );
-                // It takes the next one.
-                s.radio.refuses.store(false, SeqCst);
-                press(&s);
-                s.tick();
-                assert!(!s.on(), "{unanswered}");
-                s.run(1_500);
-                assert_eq!(s.line().0, None, "{unanswered}: {:?}", s.line());
-            });
-        }
-    });
+    let mut s = Scene::new(TIMED_OUT);
+    s.key_and_release(200);
+    s.run(700);
+    s.radio.refuses.store(true, SeqCst);
+    let from = s.sent();
+    s.land();
+    s.run(3_500);
+    let sent = s.unkeys_since(from);
+    assert!((1..=5).contains(&sent), "{sent} unkeys");
+    assert!(!s.rig.keyed, "still asking");
+    let line = s.line();
+    assert_eq!(line.0, Some(AudioErrorKind::UnkeyUnconfirmed), "{line:?}");
+    s.run(2_000);
+    assert_eq!(s.unkeys_since(from), sent, "hammered");
+    press(&s);
+    s.run(1_500);
+    let pressed = s.unkeys_since(from) - sent;
+    assert!((1..=5).contains(&pressed), "{pressed}, a press");
+    // It takes the next one.
+    s.radio.refuses.store(false, SeqCst);
+    press(&s);
+    s.tick();
+    assert!(!s.on());
+    s.run(1_500);
+    assert_eq!(s.line().0, None, "{:?}", s.line());
 }
 
 /// ⛔ …and that is for a guess alone: the unkey of a key Nexus itself held, refused, goes on until the
