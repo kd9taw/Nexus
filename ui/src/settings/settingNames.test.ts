@@ -54,6 +54,16 @@ function labelsInSource(file: string, text: string): string[] {
 /** Labels that name no setting of their own. */
 const NO_SETTING: Record<string, string> = { 'settings.help.always.label': 'at the foot of the list of pages, in sight on every one' }
 
+/** Nor do these: buttons beside a setting, choices in one, names that carry a value (the list has them filled in), a
+ *  section's title and a help text. */
+const NOT_A_SETTING = [
+  'settings.js8.sound.test.label', 'settings.js8.sound.file.choose.label', 'settings.js8.sound.file.reset.label',
+  'settings.js8.style.reset.label', 'settings.panel.update.label', 'settings.fdClub.discover.pick.label',
+  'theme.light.label', 'theme.dark.label', 'settings.features.profile.custom.label',
+  'settings.contestKeys.cw.steps.label', 'settings.sounds.beep.label', 'settings.sounds.tone.label',
+  'signals.list.label', 'settings.js8.macros.label',
+]
+
 describe('the list of names', () => {
   it('stands at places there are', () => {
     expect(settingNames().filter((s) => !resolveTarget(s.at)).map((s) => `${s.at}: ${s.name}`)).toEqual([])
@@ -67,6 +77,17 @@ describe('the list of names', () => {
     expect(drawn.length).toBeGreaterThan(250)
     const have = new Set(settingNames().map((s) => s.name))
     expect(drawn.filter(([k]) => !(k in NO_SETTING) && !have.has(t(k as MessageKey))).map(([k, f]) => `${f}: ${k}`)).toEqual([])
+  })
+
+  // Whatever way it reaches the page: handed on in a variable, or drawn as a hint, is still a name on it.
+  it('holds every name the Settings files take from the catalogue, however it is drawn', () => {
+    const dir = resolve(__dirname, '../components')
+    const taken = readdirSync(dir).filter(isSettingsFile).flatMap((f) =>
+      [...readFileSync(resolve(dir, f), 'utf8').matchAll(/\bt\(\s*'([^']+\.label)'\s*[,)]/g)].map((m) => [m[1], f]))
+    expect(taken.length).toBeGreaterThan(300)
+    expect(taken.map(([k]) => k)).toEqual(expect.arrayContaining(['osn.settings.notices.label', 'settings.workspace.scale.cap.label']))
+    const have = new Set(settingNames().map((s) => s.name))
+    expect([...new Set(taken.filter(([k]) => !(k in NO_SETTING) && !NOT_A_SETTING.includes(k) && !have.has(t(k as MessageKey))).map(([k, f]) => `${f}: ${k}`))]).toEqual([])
   })
 
   it('and every setting that waits for its Apply or its own Save, by the name the bar gives it', () => {
