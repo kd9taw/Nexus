@@ -798,7 +798,8 @@ fn a_radio_that_refuses_the_unkey_gets_a_few_and_is_said() {
 /// radio takes it, also while a late copy of that key is watched for.
 #[test]
 fn a_refused_unkey_of_a_key_nexus_held_goes_on() {
-    for key in [TIMED_OUT, OK] {
+    // The last one is answered long after the loop has given its connection up.
+    for key in [TIMED_OUT, OK, ("RPRT 0\n", 4_000)] {
         let mut s = Scene::new(key);
         s.engine.lock().unwrap().set_ptt(true);
         s.run(300);
@@ -837,8 +838,19 @@ fn an_unkey_nobody_answered_stays_owed_until_the_radio_answers() {
 #[test]
 fn stop_tx_right_after_tx_off_sends_its_own_unkey() {
     std::thread::scope(|scope| {
-        for tx_off in [true, false] {
-            for gap in [0, 100, 300] {
+        type Stop = (&'static str, fn(&mut Engine), &'static [u64]);
+        let stops: [Stop; 3] = [
+            (
+                "TX Off",
+                |e| e.set_tx_enabled_by_operator(false),
+                &[0, 100, 300],
+            ),
+            ("a halt of Nexus's own", |e| e.halt_tx(), &[0, 100, 300]),
+            // The Stop key of a keyboard screen, and Stop TX itself a moment later.
+            ("a screen's own stop", |e| e.psk_stop(), &[300, 400]),
+        ];
+        for (name, stop, gaps) in stops {
+            for &gap in gaps {
                 scope.spawn(move || {
                     let mut s = Scene::new(OK);
                     s.key_and_release(200);
@@ -847,22 +859,15 @@ fn stop_tx_right_after_tx_off_sends_its_own_unkey() {
                     s.land();
                     s.run_until(2_500, |s| s.state.rig_keyed);
                     let from = s.sent();
-                    {
-                        let mut e = s.engine.lock().unwrap();
-                        if tx_off {
-                            e.set_tx_enabled_by_operator(false);
-                        } else {
-                            e.halt_tx();
-                        }
-                    }
+                    stop(&mut s.engine.lock().unwrap());
                     s.tick();
-                    assert_eq!(s.unkeys_since(from), 1, "{tx_off} {gap}: premise");
+                    assert_eq!(s.unkeys_since(from), 1, "{name} {gap}: premise");
                     s.run(gap);
                     press(&s);
                     s.tick();
                     s.tick();
                     let sent = s.since(from);
-                    assert_eq!(s.unkeys_since(from), 2, "{tx_off} {gap}: {sent:?}");
+                    assert_eq!(s.unkeys_since(from), 2, "{name} {gap}: {sent:?}");
                 });
             }
         }
