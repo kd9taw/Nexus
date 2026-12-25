@@ -1083,7 +1083,11 @@ fn a_late_key_that_outlasts_the_watch_behind_a_long_cq_is_said() {
                 s.run_until(30_000, |s| words(s) == 6);
                 assert_eq!(words(&s), 6, "premise");
                 assert_eq!(s.line().0, None, "said over the CW: {:?}", s.line());
-                s.run(8_000);
+                s.run_until(8_000, |s| s.line().0.is_some());
+                // Its keyer may be slower than Nexus reckons, and holds the radio for its hang time.
+                let past =
+                    5_000.0 + s.started.elapsed().as_secs_f64() * 1e3 - s.state.cw_keying_until;
+                assert!(past >= 3_000.0, "said {past:.0} ms after the CW");
                 assert!(s.on() && s.unkeys_since(from) == 0, "{:?}", s.since(from));
                 let named = s.line().1.starts_with("Press Stop TX if your CW has ended");
                 assert_eq!(named, watched, "{:?}", s.line());
@@ -1123,4 +1127,28 @@ fn a_guess_stays_one_when_the_link_is_opened_again() {
     assert_eq!(s.state.applied.baud, 19_200, "premise: opened again");
     assert!(s.on(), "premise: held");
     assert_eq!(s.unkeys_since(from), 0, "asked without end");
+}
+
+/// ⛔ Stop TX pressed while the radio says nothing is a guess, but a key of Nexus's given up on that
+/// turns out to have landed is not: its unkey is owed, refused or not.
+#[test]
+fn a_key_that_lands_behind_a_press_is_unkeyed_however_often_the_radio_refuses() {
+    let mut s = Scene::new(OK);
+    s.key_and_release(200);
+    s.run(1_800);
+    s.land();
+    s.run_until(2_500, |s| s.state.rig_keyed);
+    s.radio.deaf_at_unkey.store(true, SeqCst);
+    press(&s);
+    s.run_until(3_000, |s| s.rig.keyed);
+    assert!(s.rig.keyed_is_a_guess(), "premise: no answer");
+    s.rig.land_late_key_for_test(Duration::from_secs(1));
+    s.tick();
+    s.radio.refuses.store(true, SeqCst);
+    s.radio.deaf.store(false, SeqCst);
+    s.run(2_500);
+    assert!(s.on(), "premise: refused");
+    s.radio.refuses.store(false, SeqCst);
+    s.run_until(3_000, |s| !s.on());
+    assert!(!s.on(), "given up, and left on the air");
 }
