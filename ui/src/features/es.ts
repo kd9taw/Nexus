@@ -8,7 +8,7 @@ import { subsolarPoint } from '../mapGeo'
  *  an opening — real Es status comes from the spot-evidenced openings list. */
 export function isEsSeason(nowMs: number, myGrid: string): boolean {
   // The square as the engine reads it: six characters, or the first four of a shorter locator.
-  const g = myGrid.trim()
+  const g = (myGrid ?? '').trim() // defensive, as gridToLatLon is: an absent grid is no grid, never a crash
   const square = g.slice(0, g.length < 6 ? 4 : 6)
   const south = isValidGrid(square) && gridToLatLon(square)!.lat < 0
   const sun = subsolarPoint(nowMs).lat
