@@ -479,6 +479,28 @@ describe('the radio, asked', () => {
     expect(waitsInBar('radio')).toBe('')
   })
 
+  it('the same with the search for the port as the second press', async () => {
+    openOn({ ...FTDX10, serialPort: 'COM3', catRtsKeysPtt: false } as never)
+    await turns()
+    await page('radio')
+    const answer = await asked('testCat')
+    fireEvent.click(rts())
+    await wait()
+    const go = holdNext('setSettings')
+    await apply()
+    fireEvent.click(rts())
+    await wait()
+    await answer({ ok: true, detail: '' })
+    api.get('probeCatPorts').mockImplementation(async () => FOUND)
+    fireEvent.click(button('settings.rigControl.serialPort.autoTest.action'))
+    await wait()
+    await go()
+    await turns()
+    expect(station.serialPort, 'CONTROL: what it found is saved').toBe('COM7')
+    expect(station.catRtsKeysPtt, 'saved').toBe(false)
+    expect(waitsInBar('radio')).toBe('')
+  })
+
   const rts = () => box('catRtsKeysPtt')
   /** The radio is being asked, by Test CAT or by the search for its port, and has not answered. */
   const asked = async (cmd: 'testCat' | 'probeCatPorts') => {

@@ -356,6 +356,8 @@ export function useSaving({ form, formRef, baseline, edited, save, stood, shows,
     }
   }
   /** Save `press` (or do `job` with it) once its turn has come. */
+  /** What the presses not answered yet will leave at the station. */
+  const sentNow = (): Record<string, unknown> => Object.assign({}, ...[...underWay.current].map((p) => p.values))
   const send = <R = SaveAnswer,>(p: Press, job?: (press: Press) => Promise<R>): Promise<R> => {
     underWay.current.add(p)
     return alone(() => {
@@ -525,10 +527,10 @@ export function useSaving({ form, formRef, baseline, edited, save, stood, shows,
     /** Pressed, not answered yet, and changed on the page since: put back to what the station has now, it is no change
      *  yet, and is one as soon as that press is saved. */
     changedSincePress: (): string[] => {
-      const sent = Object.assign({}, ...[...underWay.current].map((p) => p.values)) as Record<string, unknown>
-      const now = record(formRef.current!)
+      const [sent, now] = [sentNow(), record(formRef.current!)]
       return Object.keys(sent).filter((k) => !same(now[k], sent[k]))
     },
+    sentNow,
     /** Everything typed on the page that the station does not have: what waits, what was refused, a box still open, and
      *  what is being saved this moment. */
     unsent: (): string[] => {

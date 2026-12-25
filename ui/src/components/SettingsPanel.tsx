@@ -3129,6 +3129,8 @@ export function SettingsPanel({
     const page = (s: Settings | null) => ({ ...(s ?? f) }) as unknown as Record<string, unknown>
     const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
     const [asPressed, wasSaved] = [page(formRef.current), page(savedRef.current)]
+    // An earlier press still under way is no later one, though it is saved after this.
+    const before = { ...wasSaved, ...saving.sentNow() }
     setCatTesting(true)
     setAutoTestSecs(0)
     setCatResult(null)
@@ -3158,7 +3160,7 @@ export function SettingsPanel({
         const answer = await saving.send(press, async ({ values, ...rest }) => {
           const [now, saved] = [page(formRef.current), page(savedRef.current)]
           const appliedSince = (k: string) =>
-            !same(saved[k], atStart[k]) || (!same(atStart[k], wasSaved[k]) && !same(atStart[k], asPressed[k]))
+            !same(saved[k], atStart[k]) || (!same(atStart[k], wasSaved[k]) && !same(atStart[k], before[k]) && !same(atStart[k], asPressed[k]))
           // ⛔ The operator applied a connection of their own since: that is the later press, and it stays.
           if (moved() || ['rigConn', 'serialPort', 'baud', 'rigModel'].some(appliedSince)) return null
           const use = Object.fromEntries(Object.entries(found).filter(([k]) => !appliedSince(k)))
