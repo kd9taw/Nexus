@@ -1581,7 +1581,8 @@ fn an_over_of_another_mode_the_client_ends_leaves_the_sstv_screen_alone() {
 }
 
 /// ⭐⭐ A SHORT STALL OF THE SDR PROGRAM COSTS NO OVER, IN ANY MODE, AND LEAVES TX ON. The program asks
-/// for no audio for 320 or 700 ms, at the key or part way through, and then goes on. The over runs
+/// for no audio for 320 or 700 ms, at the key or part way through, and then goes on; or Nexus itself
+/// stands still for 1200 ms, its session's thread and the radio loop both. The over runs
 /// on: no unkey, nothing on the CAT line, TX still on, and its audio reaches the program after the
 /// stall.
 #[test]
@@ -1650,13 +1651,21 @@ fn a_short_stall_of_the_sdr_program_ends_no_over_in_any_mode() {
     ];
     let mut ended = Vec::new();
     for (mode, setup, slotted) in modes {
-        for (after, ms) in [(0, 320), (0, 700), (500, 320), (500, 700)] {
-            let what = format!("{mode}, {ms} ms from {after} ms after the key");
+        for (after, ms, nexus) in [
+            (0, 320, false),
+            (0, 700, false),
+            (500, 320, false),
+            (500, 700, false),
+            (500, 1_200, true),
+        ] {
+            let who = if nexus { "Nexus" } else { "the program" };
+            let what = format!("{mode}, {who} {ms} ms from {after} ms after the key");
             let pause = Fault::ChronoPause {
                 after: Duration::from_millis(after),
                 hold: Duration::from_millis(ms),
             };
-            let mut s = TciScene::new([pause], waits(), |e| {
+            let pause = (!nexus).then_some(pause);
+            let mut s = TciScene::new(pause, waits(), |e| {
                 slot(e);
                 setup(e);
             });
@@ -1670,7 +1679,16 @@ fn a_short_stall_of_the_sdr_program_ends_no_over_in_any_mode() {
                     Some(((now_unix_ms() + 30_000.0) / 30_000.0).ceil() * 30_000.0 - 1_000.0);
             }
             s.run_until(&format!("{what}: never keyed"), |s| !s.keys().is_empty());
-            s.run(after + ms + 100);
+            if nexus {
+                s.run(after);
+                // The session's thread cannot publish its turn while its state is being read.
+                s.daemon()
+                    .session()
+                    .read(|_| std::thread::sleep(Duration::from_millis(ms)));
+                s.run(100);
+            } else {
+                s.run(after + ms + 100);
+            }
             let answered = s.sim.tx_audio(0).len();
             // Past a slot over's quiet lead too, which the stall made as late as the rest.
             s.run(1_200);

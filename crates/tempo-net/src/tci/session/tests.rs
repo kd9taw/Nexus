@@ -507,6 +507,31 @@ fn a_stall_late_in_an_over_counts_from_the_last_request() {
     }
 }
 
+/// The clock runs from the last request and the silence from the last thing heard, which is as late or
+/// later: a link that goes silent in an over is still said to be silent, not to ask for nothing. So
+/// is one the guard ended first. A thread that was held says nothing about the link.
+#[test]
+fn a_link_that_goes_silent_in_an_over_is_called_silent() {
+    let mut b = audio_over();
+    b.at(120).chrono(0);
+    b.at(300).rx();
+    let ended = b.turns(6_000, false).expect("never ended");
+    assert!(ended <= 160 + CHRONO_LIMIT_MS, "ended at {ended} ms");
+    assert_eq!(b.events(), [Event::Halted(Halt::Silent)]);
+
+    for (held, why) in [(false, Halt::Silent), (true, Halt::StoppedAsking)] {
+        let mut b = audio_over();
+        b.at(120).chrono(0);
+        b.poll();
+        if !held {
+            assert_eq!(b.turns(1_500, false), None);
+        }
+        b.at(1_510);
+        b.s.halt_unasked(&mut b.wire, 1_510);
+        assert_eq!(b.events(), [Event::Halted(why)], "held {held}");
+    }
+}
+
 /// A program that stops asking part way through is ended by the same rule while there is audio of
 /// the over to send, and says so; one that has taken all of it is left to the over's own end.
 #[test]

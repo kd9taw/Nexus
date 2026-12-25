@@ -625,6 +625,8 @@ pub struct Session {
     last_arrival_ms: u64,
     /// The last turn of [`Session::poll`].
     last_poll_ms: u64,
+    /// How long the turn before it lasted.
+    last_turn_ms: u64,
     last_ping_ms: u64,
     last_meter_poll_ms: Option<u64>,
     rx_audio_ms: Option<u64>,
@@ -674,6 +676,7 @@ impl Session {
             last_heard_ms: now_ms,
             last_arrival_ms: now_ms,
             last_poll_ms: now_ms,
+            last_turn_ms: 0,
             last_ping_ms: now_ms,
             last_meter_poll_ms: None,
             rx_audio_ms: None,
@@ -1346,7 +1349,8 @@ impl Session {
     /// Count this turn toward an open over's wait for a TX_CHRONO: at most [`TURN_COUNTS_MS`] of it,
     /// and none while the link is late as a whole ([`LINK_LATE_MS`]).
     fn count_quiet(&mut self, now: u64) {
-        let turn = now.saturating_sub(self.last_poll_ms).min(TURN_COUNTS_MS);
+        self.last_turn_ms = now.saturating_sub(self.last_poll_ms);
+        let turn = self.last_turn_ms.min(TURN_COUNTS_MS);
         self.last_poll_ms = now;
         let link_late = now.saturating_sub(self.last_arrival_ms) >= LINK_LATE_MS;
         if let Some(k) = self.keyed.as_mut().filter(|_| !link_late) {
@@ -1379,9 +1383,14 @@ impl Session {
             })
     }
 
-    /// End an open over because the server asks for none of its audio, and say which it was.
+    /// End an open over because the server asks for none of its audio, and say which it was: when
+    /// nothing at all arrives, though this thread keeps reading, the server stopped answering.
     fn halt_unasked(&mut self, out: &mut dyn Outbox, now: u64) {
-        let why = if self.keyed.is_some_and(|k| k.chrono_seen) {
+        let turn = self.last_turn_ms.max(now.saturating_sub(self.last_poll_ms));
+        let reading = turn <= TURN_COUNTS_MS;
+        let why = if reading && now.saturating_sub(self.last_arrival_ms) >= LINK_LATE_MS {
+            Halt::Silent
+        } else if self.keyed.is_some_and(|k| k.chrono_seen) {
             Halt::StoppedAsking
         } else {
             Halt::NoChrono

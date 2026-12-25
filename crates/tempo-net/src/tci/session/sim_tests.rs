@@ -450,6 +450,15 @@ impl Streams for Holding {
     }
 }
 
+/// Lets a [`Holding`]'s thread go on when dropped.
+struct GoOn(Arc<std::sync::atomic::AtomicBool>);
+
+impl Drop for GoOn {
+    fn drop(&mut self) {
+        self.0.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
 /// When the server read our key, waiting for it.
 fn keyed_at(sim: &Simulator) -> Duration {
     wait_log(sim, "our key", |log| {
@@ -512,6 +521,8 @@ fn a_held_session_thread_does_not_keep_an_unasked_over_on_the_air() {
     };
     let conn =
         Connection::connect(s.addr(), Config::new(trx0()), Box::new(streams)).expect("connected");
+    // Let go before the connection is dropped, which waits for that thread: a failure is reported.
+    let held = GoOn(go_on);
     ready(&conn, true);
     conn.key(TxStart::Audio).expect("admitted");
     let key = keyed_at(&s);
@@ -525,7 +536,7 @@ fn a_held_session_thread_does_not_keep_an_unasked_over_on_the_air() {
         "not before the limit: {took:?}"
     );
     wait_log(&s, "the server took the guard's stop", unkeyed_in_sim);
-    go_on.store(true, std::sync::atomic::Ordering::Relaxed);
+    drop(held);
     expect(&conn, "why", |e| matches!(e, Event::Halted(_)));
     expect(&conn, "the unkey's report", |e| *e == Event::Unkeyed);
     // The connection is whole: the next key goes out on it.
