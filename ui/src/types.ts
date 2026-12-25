@@ -7558,6 +7558,9 @@ export interface AppSnapshot {
    *  the Operate strip's TX line there, as `qso.txNow` is outside one. Absent everywhere else, from
    *  the Remote, and from an older station. */
   contestTxNow?: string
+  /** The text of the slot over on the air (`Engine::tx_on_air`), while it is: the Operate strip's
+   *  TX line until the over ends. Absent between overs, and from an older station. */
+  txOnAir?: string | null
   /** FreeDV's own app beside Nexus (`tempo_app::freedv`): its two listeners, the last contact it
    *  logged, the last refusal and the calls it heard. Absent while neither listener is wanted,
    *  from the Remote, and from an older station. */

@@ -5119,6 +5119,9 @@ pub struct Engine {
     /// keying (`commit_tx`) and to "TUNE" when the tune carrier goes up, and kept after the over
     /// ends, as upstream keeps it. Read for that report only; nothing keys on it.
     tx_message: String,
+    /// The text of the slot over last raised as transmitting (`plan_tx`), or that it was switched
+    /// to mid-over: what [`Engine::tx_on_air`] shows. Display only; nothing keys on it.
+    tx_over_text: Option<String>,
     /// The slot over whose key the radio did not accept, which halted TX
     /// ([`Engine::halt_tx_for_refused_key`]), or that Nexus would not key because the transmit
     /// audio output would not open ([`Engine::halt_tx_for_tx_audio`]). Kept until the operator
@@ -9180,6 +9183,7 @@ impl Engine {
             tuning: false,
             tx_watchdog: false,
             tx_message: String::new(),
+            tx_over_text: None,
             slot_key_refused: None,
             slot_unkey_failed: None,
             slot_audio_lost: None,
@@ -28366,6 +28370,18 @@ Pick the one you operate from on the Contesting tab in Settings.",
         }
     }
 
+    /// The slot over on the air now, as text, for the Operate strip's TX line. The sequencer counts
+    /// an over as sent when it leaves, and its last one (our 73, or our RR73) then leaves nothing
+    /// queued, so the queued message alone read as "listening" all through it. WSJT-X's label says
+    /// `Tx: ` and the message for as long as it transmits (`widgets/mainwindow.cpp` 3.0.2
+    /// 8409-8437). `None` between overs, and in JS8, whose frames are no message of their own.
+    /// Display only.
+    pub fn tx_on_air(&self) -> Option<String> {
+        (self.app.transmitting() && self.app.tier() != Tier::Js8)
+            .then(|| self.tx_over_text.clone())
+            .flatten()
+    }
+
     /// Whether the slot sequencer (FT8, FT4, JS8 and the other timed-slot modes) is armed to key:
     /// TX on, in the Digital section, on a tier that transmits. The gates [`Self::plan_tx`] opens
     /// with that hold for the whole arm, not just for one over (the dial, the licence and the clock
@@ -38817,6 +38833,7 @@ contact yourself."
         s.contest_cq_typed = self.contest_cq_typed();
         s.cq_type = self.cq_dir.clone();
         s.contest_tx_now = self.contest_tx_now();
+        s.tx_on_air = self.tx_on_air();
         s.freedv = self.freedv.is_shown().then(|| self.freedv.clone());
         s.pending_log = self.pending_log_shown().map(Into::into);
         s.spotted_park_logged = self.spotted_park_logged.clone();
@@ -39506,6 +39523,7 @@ contact yourself."
                     return None;
                 }
                 self.app.set_transmitting(true);
+                self.tx_over_text = Some(t.clone());
                 self.ft_late_reply_dropped = false;
                 // Wall-clock watchdog (WSJT-X): start the timer on the first over after
                 // an operator action, then trip (auto-halt TX) once REAL elapsed time
