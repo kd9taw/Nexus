@@ -1062,6 +1062,31 @@ mod held {
             assert_eq!(writer.join().expect("the writer ends").0, Ok(4));
         }
 
+        /// A server that takes some of a message and no more gets no extra time: a stop behind it would
+        /// wait that much longer.
+        #[test]
+        fn a_message_that_waited_its_time_out_gets_no_more() {
+            let listener = TcpListener::bind("127.0.0.1:0").expect("a free port");
+            let addr = listener.local_addr().expect("its address");
+            let ours = TcpStream::connect(addr).expect("connected");
+            let _theirs = listener.accept().expect("accepted");
+            let started = Instant::now();
+            let mut socket = Socket {
+                line: Line::new(ours.try_clone().expect("a clone")),
+                tcp: ours,
+                deadline: started + Duration::from_millis(150),
+                asked: Some(started),
+                arrived: false,
+                trap: None,
+                hold: None,
+            };
+            let message = vec![0; 32 << 20];
+            let taken = socket.write(&message).expect("some of it");
+            assert!(taken < message.len(), "premise: more than it takes");
+            let more = socket.write(&message[taken..]).map_err(|e| e.kind());
+            assert_eq!(more, Err(ErrorKind::TimedOut), "not tried again");
+        }
+
         /// The same when its time ran out while it was stopped; one that waited its time out is not
         /// tried again.
         #[test]
