@@ -30,7 +30,10 @@ pub struct Watcher {
 struct Seen {
     longest_ns: AtomicU64,
     holds: AtomicU64,
+    /// Counted once a look's findings are all written, so whoever reads the count reads them too.
     looks: AtomicU64,
+    /// Whether the last look found the lock held.
+    held: AtomicBool,
     blind_ns: AtomicU64,
     since: Mutex<Option<Instant>>,
 }
@@ -44,6 +47,9 @@ pub struct Holds {
     /// The longest time between two looks.
     pub blind: Duration,
 }
+
+/// How long the watcher may take to see what is so before the wait for it is given up.
+const NOTICED: Duration = Duration::from_secs(60);
 
 impl Watcher {
     pub fn start<T: Send + 'static>(engine: &Arc<Mutex<T>>) -> Watcher {
@@ -63,7 +69,6 @@ impl Watcher {
                         Err(TryLockError::Poisoned(_)) => false,
                     };
                     let now = Instant::now();
-                    seen.looks.fetch_add(1, Ordering::Relaxed);
                     seen.blind_ns
                         .fetch_max((now - last).as_nanos() as u64, Ordering::Relaxed);
                     last = now;
@@ -77,6 +82,8 @@ impl Watcher {
                         }
                         _ => {}
                     }
+                    seen.held.store(held, Ordering::Relaxed);
+                    seen.looks.fetch_add(1, Ordering::Release);
                     std::hint::spin_loop();
                 }
             })
@@ -88,9 +95,27 @@ impl Watcher {
         }
     }
 
+    /// Wait until a look begun after this call has found the lock held, or free. The watcher's own
+    /// word, not a time it is given to notice in: on a busy machine it may not run for a while.
+    pub fn wait_until_seen(&self, held: bool) {
+        let started = Instant::now();
+        let before = self.seen.looks.load(Ordering::Acquire);
+        // The look under way may have tried the lock before this call; the one after it did not.
+        while self.seen.looks.load(Ordering::Acquire) < before + 2
+            || self.seen.held.load(Ordering::Relaxed) != held
+        {
+            assert!(
+                started.elapsed() < NOTICED,
+                "the watcher has not seen the lock {} after {NOTICED:?}",
+                if held { "held" } else { "free" }
+            );
+            std::thread::sleep(Duration::from_micros(100));
+        }
+    }
+
     /// What the watcher saw since this was last asked, once it has seen the last release.
     pub fn holds(&self) -> Holds {
-        std::thread::sleep(Duration::from_millis(3));
+        self.wait_until_seen(false);
         let seen = &self.seen;
         let span = seen
             .since
