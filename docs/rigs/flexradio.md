@@ -174,7 +174,7 @@ audio bandwidth an SSB over occupies is whatever your SmartSDR profile last set.
 
 ## The native SmartSDR path (Beta — read this first)
 
-Two toggles in **Settings ▸ Radio ▸ Rig & CAT** talk to the radio's own SmartSDR
+Two toggles in **Settings ▸ Radio ▸ More radio settings ▸ Advanced** talk to the radio's own SmartSDR
 API on port `4992`:
 
 - **Flex native panadapter** (Beta) — streams the radio's real panadapter (VITA-49 FFT)
@@ -227,7 +227,7 @@ word, or why a press started no cycle.
 FlexRadio documents no command that stops a cycle part way, so Stop TX during a cycle sends the
 radio both its unkey and its tune-off.
 
-**CW, Tune and the ATU through the client (Beta, not yet bench-tested).** **Settings ▸ Radio ▸ Rig & CAT ▸
+**CW, Tune and the ATU through the client (Beta, not yet bench-tested).** **Settings ▸ Radio ▸ More radio settings ▸
 Advanced ▸ Let Nexus send CW, Tune and ATU through the native Flex client (not yet
 bench-tested)** turns all three on for that radio before a tester has checked them: CW goes to the
 radio's keyer a word at a time, Tune is the radio's own carrier, and the ATU button runs the

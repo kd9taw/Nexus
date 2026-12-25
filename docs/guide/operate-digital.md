@@ -280,7 +280,7 @@ end) is not implemented.
 ### Split, decode depth, and re-decode
 
 - **Split Operation** offers the stock trio in
-  [Settings ▸ Radio ▸ Rig & CAT](settings-reference.md#rig--cat): **None**, **Rig**
+  [Settings ▸ Radio ▸ More radio settings](settings-reference.md#more-radio-settings): **None**, **Rig**
   (VFO B), and **Fake It** (TX audio held to 1500–2000 Hz with the dial shifted
   in 500 Hz steps for a cleaner signal).
 - **A slow CAT link.** With **Rig**, Nexus sends the radio three commands before

@@ -461,5 +461,5 @@ and nothing was uploaded to make this picture — the figures are a fixture.*
 - [Phone (SSB)](phone.md) — the FM side of the same radio, repeaters and CTCSS
 - [Conditions — map + propagation](connect.md) — the full map, with everything this
   one deliberately leaves off
-- [Settings reference](settings-reference.md) — the Radio tab's Rig & CAT and
-  Audio fieldsets, and the Features toggles this section depends on
+- [Settings reference](settings-reference.md) — the Radio page's Rig & CAT and
+  Audio, and the Features toggles this section depends on

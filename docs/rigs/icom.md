@@ -71,8 +71,7 @@ What to know:
   settings and shows them under the connection status. A later Beta that transmits over the network will ask for the
   time-out timer on and the DATA MOD source set to LAN; nothing is changed for you.
 - **When the session drops**, Nexus says why and reconnects by itself after 1, 2, 4, 8 and 16 seconds, then every 30
-  seconds. If the radio refused the login, or another program took the radio, it waits until you press **Test CAT** or
-  save the connection again.
+  seconds. If the radio refused the login, or another program took the radio, it waits until you press **Test CAT**.
 - **Not yet tried on a radio** (NEEDS-BENCH): it is tested against a simulated radio only, and an IC-7760 is the
   first real one. Please report how it goes on yours.
 - **Going back** is one setting: **Connection: Serial**.

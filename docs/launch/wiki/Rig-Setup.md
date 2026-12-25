@@ -30,7 +30,7 @@ For almost every rig the quickest setup is **Settings ▸ Radio ▸ Rig & CAT �
 radio**. One scan reads your USB devices *and* finds FlexRadios on the LAN, then
 fills the model, port, and paired audio in one click — and if Windows is missing a
 USB-serial driver, it shows the exact download link. Review what it filled, then
-**Save** and click **Test CAT**. A read-back like `✓ 14.074 MHz` means the port
+press **Apply and test**. A read-back like `✓ 14.074 MHz` means the port
 opened, the model is right, and the rig answered.
 
 Everything comes down to one choice — the **Connection** dropdown: **Serial

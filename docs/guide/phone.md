@@ -89,8 +89,8 @@ frequency follows. To tune from the screen, scroll over a digit, click its top
 half to step it up or its bottom half to step it down, or click **MHz** (or press Enter)
 and type a frequency. The band button beside it opens the band menu. **VFO B** shows where
 the rig transmits when you work split. With split off it shows the frequency VFO B is set to on
-an Icom with **Native Icom CI-V (early access)** turned on (Settings ▸ Radio ▸ Rig & CAT; it is off
-by default) or on the Icom network connection, on an SDR program over TCI, and the Sub receiver on
+an Icom with **Native Icom CI-V (early access)** turned on (Settings ▸ Radio ▸ More radio settings ▸
+Advanced; it is off by default) or on the Icom network connection, on an SDR program over TCI, and the Sub receiver on
 an FTDX101; on any other radio it shows a dash and a short reason. On an Icom it is the VFO you are
 not listening on, so pressing A/B at the radio swaps the names VFO A and VFO B on the two panels;
 the frequencies stay right (the IC-7610 is not affected). If an Icom misses a reply, the dash
@@ -216,7 +216,7 @@ zoom what is already on screen.
 shows the sub receiver's frequency, band, mode and S reading, and a cyan **SUB** line
 marks it on the radio's own scope when it is in view; the line is only a mark, and a click
 on it tunes nothing. Which radios, what each reports and how often it is read are in
-[Settings ▸ Radio ▸ Rig & CAT](settings-reference.md#rig--cat) under Read the sub receiver.
+[Settings ▸ Radio ▸ More radio settings](settings-reference.md#more-radio-settings) under Read the sub receiver.
 
 **Nothing above the transmit strip changes while you transmit.** A panel in the head (the
 scope, the meters, VFO B) cannot be shown, hidden or moved on the air, and the screen says
