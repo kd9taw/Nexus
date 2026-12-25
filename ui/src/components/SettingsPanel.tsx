@@ -3590,7 +3590,8 @@ export function SettingsPanel({
   ): Promise<void> => {
     const before = loginTurns.current.get(group)
     const p = answering(group === 'radio' ? [] : waitingIn(group), secret, () => setLoginNow(group, before, store, ask))
-    loginTurns.current.set(group, p.catch(() => undefined))
+    // One refused at once is over before the one it stood behind.
+    loginTurns.current.set(group, Promise.all([before, p.catch(() => undefined)]))
     return p
   }
   const setLoginNow = async <A,>(
