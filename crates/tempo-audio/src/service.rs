@@ -2473,10 +2473,8 @@ const RIG_PTT_UNANSWERED_MS: f64 = 5_000.0;
 const KEY_WATCH: Duration = Duration::from_secs(10);
 const KEY_WATCH_POLL_MS: f64 = 250.0;
 
-/// How long after a CAT release a radio on the air is looked at as a key of Nexus's rather than as
-/// somebody else's, where no copy of the key can be under way ([`KEY_WATCH`] is for one that can):
-/// the read of the release itself and the next idle one. Longer, and the operator's microphone
-/// after a voice message would be unkeyed. The radio's own transmit tail ends within it too
+/// How long after an unkey a radio still on the air is taken as the same transmission: the read of
+/// the unkey itself and the next idle one. The radio's own transmit tail ends within it too
 /// (`ptt_diag`'s tail): a radio never read as off since the key is let be until then.
 const KEY_LEFT_ON_LOOK: Duration = Duration::from_millis(1_500);
 /// How long an unkey is given to show in the radio's PTT read before the next one goes out.
@@ -10392,7 +10390,7 @@ impl RadioLoop {
         // It ended a key of Nexus's, or is about to: whatever lands behind it was to be off as well
         // ([`Self::key_left_on`]). Not a stop pressed on a quiet radio, as Esc often is, nor one on
         // what may be the operator's microphone.
-        if rig.keyed || (self.rig_keyed && self.keyed_unread) {
+        if self.stopped_by_hand() && (rig.keyed || (self.rig_keyed && self.keyed_unread)) {
             self.stopped_until = Some(Instant::now() + KEY_WATCH);
         }
         if self.tx_until_ms.is_some()
@@ -10415,14 +10413,20 @@ impl RadioLoop {
     }
 
     /// The unkey of a stop pressed on a radio the loop holds no key on: believed keyed, so the idle
-    /// self-heal sends it in this tick, and again only until the radio takes it. A key right after
-    /// Nexus's own release may still be Nexus's, and keeps that release's look.
+    /// self-heal sends it in this tick, and again only until the radio takes it.
     fn unkey_on_a_press(&mut self, rig: &mut Rig) {
         self.unkey_is_a_guess |= !rig.keyed;
         rig.keyed = true;
-        self.stop_unkeyed_at = (self.stop_was_pressed || self.stop_from_a_screen)
+        self.stop_unkeyed_at = self
+            .stopped_by_hand()
             .then(|| (Instant::now(), self.stop_was_pressed));
-        self.unkeyed_on_a_press |= !self.keyed_unread && !rig.released_within(KEY_LEFT_ON_LOOK);
+        self.unkeyed_on_a_press |= !self.may_unkey_by_itself(false);
+    }
+
+    /// The stop of this tick is a press of Stop TX, or the screen's own stop that goes ahead of one;
+    /// not TX Off, the watchdog or a halt of Nexus's own.
+    fn stopped_by_hand(&self) -> bool {
+        self.stop_was_pressed || self.stop_from_a_screen
     }
 
     /// An unkey of a radio the loop only guesses it has keyed did not go through. With no answer it is
@@ -10481,10 +10485,21 @@ impl RadioLoop {
         }
     }
 
+    /// ⛔ WHEN NEXUS MAY UNKEY A RADIO BY ITSELF that is on the air with no key of the loop's, and this
+    /// is the one place that says when. A late copy of Nexus's key and the operator's microphone look
+    /// the same from here, so it is only where a late key is likely, for [`KEY_WATCH`]:
+    /// - after a key the radio did not take promptly (`watching`: no answer, "timed out", or a slow
+    ///   one), a copy of which may still be under way;
+    /// - after a Stop TX that ended a key of Nexus's ([`Self::stopped_until`]).
+    ///
+    /// Not after an over that went as it should: the microphone is often taken up right behind it.
+    /// What lands then is on the CAT line, and one press of Stop TX ends it.
+    fn may_unkey_by_itself(&self, watching: bool) -> bool {
+        watching || self.stopped_until.is_some_and(|t| Instant::now() < t)
+    }
+
     /// ⛔ THE RADIO READS AS ON THE AIR AND THE LOOP HOLDS NO KEY. Where that may be Nexus's own key,
-    /// carried out after its release (`watching`: a copy may still be under way, [`KEY_WATCH`];
-    /// otherwise right after the release, [`KEY_LEFT_ON_LOOK`], and as long as the watch after a stop
-    /// that ended one, at the idle poll's own pace), it is unkeyed and said once. The
+    /// carried out after its release ([`Self::may_unkey_by_itself`]), it is unkeyed and said once. The
     /// operator's microphone looks the same from here, so that ends after [`KEY_LEFT_ON_UNKEYS_MS`]:
     /// from then on the screen says the radio may be on the air, until it reads as off.
     fn key_left_on(
@@ -10495,15 +10510,16 @@ impl RadioLoop {
         now: f64,
     ) {
         let just_released = rig.released_within(KEY_LEFT_ON_LOOK);
-        let stopped = self.stopped_until.is_some_and(|t| Instant::now() < t);
-        let may_be_ours = watching || self.keyed_unread || stopped;
+        let by_itself = self.may_unkey_by_itself(watching);
+        // Unkeyed just now, and on all the same: the rest of its tries, or the line that says so.
+        let tried = self.key_left_on_since.is_some() && just_released;
         // Unkeyed by a press, and on ever since: said below, with no unkey added. Off in between, it
         // is a new key, and nobody has pressed since.
-        let pressed = self.unkeyed_on_a_press && !may_be_ours;
+        let pressed = self.unkeyed_on_a_press && !by_itself;
         let look = if pressed {
             self.rig_keyed && just_released
         } else {
-            (may_be_ours || just_released) && self.stop_reaches_the_radio()
+            (by_itself || tried) && self.stop_reaches_the_radio()
         };
         // A CW word's hang time, or a voice memory a program had the radio play, is no late key.
         if !(look || self.key_left_on_said)
@@ -22468,7 +22484,7 @@ impl RadioLoop {
                     self.stop_asks_ptt = false;
                     if stop_ends_it {
                         self.unkey_on_a_press(rig);
-                        if self.keyed_unread {
+                        if self.keyed_unread && self.stopped_by_hand() {
                             self.stopped_until = Some(Instant::now() + KEY_WATCH);
                         }
                     } else if left_on && !(watching && self.key_watch_unanswered) {

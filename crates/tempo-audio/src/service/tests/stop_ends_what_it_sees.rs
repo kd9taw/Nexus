@@ -327,7 +327,7 @@ fn a_stop_unkeys_a_radio_that_has_not_been_read_off_since_nexus_keyed_it() {
     }
 }
 
-/// A key answered "timed out", slowly, or at once, whose copy lands after its unkey: the
+/// A key answered "timed out", or slowly, whose copy lands after its unkey: the
 /// loop unkeys it by itself and says so. The control for the measure is the landing itself.
 #[test]
 fn a_key_that_lands_after_its_confirmed_unkey_is_unkeyed_by_itself_and_said() {
@@ -338,9 +338,6 @@ fn a_key_that_lands_after_its_confirmed_unkey_is_unkeyed_by_itself_and_said() {
         ("timed out after its tries", TIMED_OUT_LATE, 300, 8_500),
         ("answered slowly", SLOW, 300, 60),
         ("answered slowly", SLOW, 300, 8_500),
-        ("answered at once", OK, 300, 60),
-        // Read as off the air between the two.
-        ("answered at once", OK, 1_200, 300),
     ];
     std::thread::scope(|scope| {
         for (name, key, hold, after) in scenes {
@@ -384,7 +381,7 @@ fn a_key_that_lands_after_a_stop_that_ended_the_over_is_unkeyed_by_itself() {
             s.engine.lock().unwrap().set_ptt(false);
             s.run(1_800);
         }
-        s.engine.lock().unwrap().halt_tx();
+        press(&s);
         s.run(after);
         let from = s.sent();
         assert_eq!(s.unkeys_since(0), 1, "a stop on a quiet radio sends none");
@@ -400,7 +397,7 @@ fn a_key_that_lands_after_a_stop_that_ended_the_over_is_unkeyed_by_itself() {
 /// read as off.
 #[test]
 fn a_radio_that_stays_on_the_air_is_said_and_not_fought_over() {
-    for key in [OK, TIMED_OUT] {
+    for key in [SLOW, TIMED_OUT] {
         let mut s = Scene::new(key);
         s.key_and_release(200);
         s.radio.held.store(true, SeqCst);
@@ -438,23 +435,45 @@ fn a_radio_that_stays_on_the_air_is_said_and_not_fought_over() {
     }
 }
 
-/// The microphone a moment after an over that went as it should: left alone.
+/// ⛔ After an over that went as it should Nexus never unkeys by itself
+/// (`RadioLoop::may_unkey_by_itself`): not the microphone, from the moment the over ends, whether the
+/// radio was read as off in between or not. Nor after one TX Off or the watchdog ended. One press ends it.
 #[test]
 fn the_microphone_after_a_healthy_over_is_left_alone() {
-    let mut s = Scene::new(OK);
-    s.key_and_release(200);
-    s.run(1_800);
-    let from = s.sent();
-    s.land();
-    s.run(3_000);
-    assert!(s.on(), "{:?}", s.since(from));
-    assert_eq!(s.unkeys_since(from), 0);
-    assert_eq!(s.line().0, None, "{:?}", s.line());
-    // A band change stops what is Nexus's, never the microphone.
-    s.engine.lock().unwrap().halt_tx_for_context_change("test");
-    s.run(200);
-    assert_eq!(s.unkeys_since(from), 0, "a context change is no stop");
-    assert!(s.on());
+    type Ends = (&'static str, fn(&mut Engine));
+    let ends: [Ends; 3] = [
+        ("let go", |e| e.set_ptt(false)),
+        ("TX Off", |e| e.set_tx_enabled_by_operator(false)),
+        ("a halt of Nexus's own", |e| e.halt_tx()),
+    ];
+    std::thread::scope(|scope| {
+        for (name, end) in ends {
+            for after in [0, 300, 1_000, 3_000] {
+                scope.spawn(move || {
+                    let mut s = Scene::new(OK);
+                    s.engine.lock().unwrap().set_ptt(true);
+                    s.run(300);
+                    end(&mut s.engine.lock().unwrap());
+                    s.run_until(2_000, |s| !s.on() && !s.rig.keyed);
+                    s.run(after);
+                    let from = s.sent();
+                    s.land();
+                    s.run(3_500);
+                    let sent = s.since(from);
+                    assert!(s.on(), "{name}, {after} ms: {sent:?}");
+                    assert_eq!(s.unkeys_since(from), 0, "{name}, {after} ms");
+                    assert_eq!(s.line().0, None, "{name}, {after}: {:?}", s.line());
+                    // A band change stops what is Nexus's, never the microphone.
+                    s.engine.lock().unwrap().halt_tx_for_context_change("test");
+                    s.run(200);
+                    assert_eq!(s.unkeys_since(from), 0, "a context change is no stop");
+                    press(&s);
+                    s.tick();
+                    assert!(!s.on(), "{name}, {after} ms: the press");
+                });
+            }
+        }
+    });
 }
 
 /// Seen on the air with nothing of Nexus's in hand, armed or not, the CAT line says what
