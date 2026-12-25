@@ -1172,6 +1172,9 @@ pub struct Rig {
     /// Tests: nothing heard ends the silence.
     #[cfg(test)]
     test_silent: bool,
+    /// Tests: done once, as the radio is asked again ahead of a key ([`Self::still_silent`]).
+    #[cfg(test)]
+    pub(crate) asked_again_for_test: Option<Box<dyn FnOnce() + Send>>,
     /// The word this rig took its key claim on (`TxGate::RIG_KEY`), while it holds it, whatever
     /// line keys the radio: a release lets go of only a claim this rig made, and a reconnect of
     /// its connection keeps it.
@@ -1399,17 +1402,20 @@ pub fn no_answer_in_time(e: &std::io::Error) -> bool {
 /// The refusal of a key Stop TX or TX Off overtook, on every road.
 pub(crate) const STOPPED: &str = "not keying: Stop TX was pressed";
 
+/// The refusal of a key for a radio that is no longer the one in use, on every road.
+pub(crate) const RADIO_LEFT: &str = "not keying: another radio is in use now";
+
 /// How long after a CW stop the second one goes out ([`Rig::stop_cw_again`]).
 const CW_STOP_AGAIN: std::time::Duration = std::time::Duration::from_millis(250);
 
-/// The error of a key Stop TX or TX Off overtook ([`Rig::set_stop_tx`]): refused before any line
-/// moved.
+/// The error of a key Stop TX, TX Off or a change of radio overtook ([`Rig::set_stop_tx`]), with
+/// which: refused before any line moved.
 #[derive(Debug)]
-struct StopOvertook;
+struct StopOvertook(&'static str);
 
 impl std::fmt::Display for StopOvertook {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(STOPPED)
+        f.write_str(self.0)
     }
 }
 
@@ -1600,6 +1606,8 @@ impl Rig {
             asked_for_a_key: None,
             #[cfg(test)]
             test_silent: false,
+            #[cfg(test)]
+            asked_again_for_test: None,
             line_claim: None,
             last_long_release: None,
             last_release: None,
@@ -1848,23 +1856,32 @@ impl Rig {
     pub fn set_stop_tx(&mut self, stop: tempo_app::engine::StopTx) {
         self.stop_tx = Some(stop);
     }
-    /// ⛔ The last look before a key: `Err` once Stop TX or TX Off has overtaken it. Never asked for
-    /// an unkey. A serial line goes up right after it, and VOX audio follows it. By CAT the key
-    /// still has rigctld or a client of Nexus's own in front of it, and Nexus's clients look once
-    /// more where they write it.
+    /// ⛔ The last look before a key, and before every command the radio keys itself on (its keyer, its
+    /// voice memories, its tuner): `Err` once Stop TX or TX Off has overtaken it, or once another
+    /// radio is in use than the one on this connection. Never asked for an unkey. A serial line goes
+    /// up right after it, and VOX audio follows it. By CAT the key still has rigctld or a client of
+    /// Nexus's own in front of it, and Nexus's clients look once more where they write it.
     fn last_look(&self) -> std::io::Result<()> {
         match &self.stop_tx {
-            Some(stop) if stop.overtook() => Err(std::io::Error::other(StopOvertook)),
+            Some(stop) if stop.radio_left() => Err(std::io::Error::other(StopOvertook(RADIO_LEFT))),
+            Some(stop) if stop.overtook() => Err(std::io::Error::other(StopOvertook(STOPPED))),
             _ => Ok(()),
         }
     }
+    /// Is another radio in use than the one on this connection
+    /// ([`tempo_app::engine::StopTx::radio_left`])?
+    pub fn radio_left(&self) -> bool {
+        self.stop_tx
+            .as_ref()
+            .is_some_and(tempo_app::engine::StopTx::radio_left)
+    }
     /// Whether `e`, a key's or a CW word's error, is a stop's doing: the key was refused, and Stop
-    /// TX or TX Off had overtaken it. The operator's own act, so nothing warns of it. A key with no
-    /// answer may be on the air and is never this.
+    /// TX, TX Off or a change of radio had overtaken it. The operator's own act, so nothing warns of
+    /// it. A key with no answer may be on the air and is never this.
     pub(crate) fn stop_overtook(&self, e: &std::io::Error) -> bool {
         !no_answer_in_time(e) && self.overtaken()
     }
-    /// Has Stop TX or TX Off come since the loop took what it is keying?
+    /// Has Stop TX, TX Off or a change of radio come since the loop took what it is keying?
     pub(crate) fn overtaken(&self) -> bool {
         self.stop_tx
             .as_ref()
@@ -2046,6 +2063,10 @@ impl Rig {
     #[cfg_attr(not(feature = "device"), allow(dead_code))] // the radio loop (service.rs, device)
     pub(crate) fn still_silent(&mut self) -> bool {
         if self.last_unanswered() {
+            #[cfg(test)]
+            if let Some(act) = self.asked_again_for_test.take() {
+                act();
+            }
             let _ = self.command("f\n");
         }
         self.last_unanswered()
@@ -3617,6 +3638,12 @@ impl Rig {
         if token == "TUNER" {
             // A tune-up: the radio keys itself.
             self.hold_smeter_reader();
+            // 0 takes the tuner out of line and 1 puts it in: neither keys.
+            if value >= ATU_START_TUNE {
+                if let Err(why) = self.last_look() {
+                    return FuncSet::Refused(why.to_string());
+                }
+            }
         }
         match self.command(&line) {
             Ok(reply) if reply_ok(&reply) => FuncSet::Ok,
@@ -4350,6 +4377,7 @@ impl Rig {
         if self.silent {
             return Err(std::io::Error::other(RadioSilent));
         }
+        self.last_look()?;
         self.cw_stop_again = None;
         self.cat(&morse_line(text))
     }
@@ -4377,6 +4405,7 @@ impl Rig {
     /// message itself; this only relays the ask.
     pub fn send_voice_mem(&mut self, ch: u32) -> std::io::Result<()> {
         self.hold_smeter_reader();
+        self.last_look()?;
         self.cat(&format!("\\send_voice_mem {ch}\n"))
     }
     /// Abort a voice-memory playback in progress.
@@ -4877,6 +4906,57 @@ pub(crate) mod tests {
         // freq/mode are no-ops outside rigctld CAT — no connection attempted.
         rig.set_freq(14_074_000).unwrap();
         rig.set_mode("USB", 0).unwrap();
+    }
+
+    /// The stops of a radio no longer the one in use, every stop since noted: what a key on its
+    /// connection still meets is the change of radio alone.
+    pub(crate) fn stops_of_a_radio_left() -> tempo_app::engine::StopTx {
+        let mut e = tempo_app::engine::Engine::new("KD9TAW", "EN52", 0);
+        let other = e.add_radio();
+        let stop = e.stop_tx_handle().for_radio(e.radio_switches());
+        e.set_active_radio(other);
+        e.note_stops();
+        assert!(stop.radio_left() && !stop.for_any_radio().overtook());
+        stop
+    }
+
+    /// ⛔ Nothing that keys goes out on the connection of a radio no longer in use: no PTT by any
+    /// line, no CW text, no voice memory, no tune-up. The unkey and every stop still do.
+    #[test]
+    fn nothing_keys_a_radio_no_longer_in_use() {
+        #[cfg(feature = "serial")]
+        crate::control_line::fake_ports::install("fake-radio-left");
+        for mode in [
+            PttMode::Vox,
+            PttMode::Serial {
+                port: "fake-radio-left".into(),
+                line: SerialLine::Dtr,
+            },
+            PttMode::CatData,
+        ] {
+            let (addr, sent) = mock_rigctld(|_| "RPRT 0\n".into());
+            let mut rig = Rig::with_control(Some(addr), mode.clone());
+            rig.set_stop_tx(stops_of_a_radio_left());
+            for plain in [false, true] {
+                let e = rig.key_awaiting_answer(plain).expect_err("another radio");
+                assert!(rig.stop_overtook(&e) && rig.key_definitely_refused(&e));
+                assert_eq!(e.to_string(), RADIO_LEFT);
+            }
+            assert!(!rig.keyed, "{mode:?}");
+            assert!(rig.send_morse("TEST").is_err());
+            assert!(rig.send_voice_mem(1).is_err());
+            let tune_up = rig.set_func_value("TUNER", ATU_START_TUNE);
+            assert!(matches!(tune_up, FuncSet::Refused(_)));
+            assert!(sent.lock().unwrap().is_empty(), "{mode:?}");
+            #[cfg(feature = "serial")]
+            assert!(!crate::control_line::fake_ports::asked("fake-radio-left")
+                .iter()
+                .any(|a| a.dtr));
+            rig.ptt(false).expect("an unkey always goes");
+            rig.stop_morse().expect("a stop always goes");
+            rig.stop_voice_mem().expect("a stop always goes");
+            assert!(matches!(rig.set_func_value("TUNER", 0), FuncSet::Ok));
+        }
     }
 
     /// ⛔ No RTS/DTR line goes up, no VOX over starts and no key is sent by CAT once Stop TX or TX Off

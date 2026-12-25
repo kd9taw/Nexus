@@ -286,6 +286,8 @@ pub struct MockBackend {
     /// so a tick with nothing queued is a card that sent nothing. Off by default: most tests
     /// script capture only where they need it, and a gap between chunks is not a stall there.
     pub streaming: bool,
+    /// Done once, when the loop next asks after a stream error: inside a pass, ahead of its overs.
+    pub inside_a_pass: Option<Box<dyn FnOnce() + Send>>,
 }
 
 impl MockBackend {
@@ -337,6 +339,9 @@ impl AudioBackend for MockBackend {
         self.to_capture.pop_front().unwrap_or_default()
     }
     fn take_stream_error(&mut self) -> Option<String> {
+        if let Some(act) = self.inside_a_pass.take() {
+            act();
+        }
         self.stream_error.take()
     }
     fn capture_is_streaming(&self) -> bool {

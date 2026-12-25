@@ -4666,8 +4666,19 @@ const STATION_FIELDS_MAX_AGE_SECS: u64 = SPACE_WEATHER_MAX_AGE_SECS;
 ///
 /// The operator's TX Off counts beside it for that look only ([`Self::press_tx_off`]): it stops no
 /// over on the air here, as [`Self::presses`] does.
+///
+/// ⛔ AND THE KEY GOES TO THE RADIO IN USE, OR NOWHERE. The changes of radio are counted here too, by
+/// [`Engine::radio_switches`], and what the loop hands whatever writes a key is the handle of the
+/// radio on that connection ([`Self::for_radio`]). Once another radio is in use that handle keys
+/// nothing more, in the same last look: a press made right after the change is for the new radio,
+/// and the licence was judged for its dial.
 #[derive(Clone, Default)]
-pub struct StopTx(std::sync::Arc<StopCounts>);
+pub struct StopTx {
+    counts: std::sync::Arc<StopCounts>,
+    /// The count of changes of radio when this handle's radio was the one in use; `None`: a handle
+    /// of no radio in particular, which no change of radio touches.
+    radio: Option<u64>,
+}
 
 /// [`StopTx`]'s counts. `heard`: how many of each the engine has acted on; every press gets there
 /// with the lock its stop takes next. `noted`: both `heard`s as the radio loop last noted them; the
@@ -4679,47 +4690,74 @@ struct StopCounts {
     tx_offs: std::sync::atomic::AtomicU64,
     tx_offs_heard: std::sync::atomic::AtomicU64,
     noted: std::sync::atomic::AtomicU64,
+    /// How many times the radio in use has changed ([`Engine::radio_switches`]).
+    radio_changes: std::sync::atomic::AtomicU64,
 }
 
 impl StopTx {
+    /// This handle for the connection of the radio in use at `changes`
+    /// ([`Engine::radio_switches`]).
+    pub fn for_radio(&self, changes: u64) -> Self {
+        Self {
+            counts: self.counts.clone(),
+            radio: Some(changes),
+        }
+    }
+
+    /// This handle for a connection that is no longer the loop's: a watched radio, which another
+    /// program may key through Nexus.
+    pub fn for_any_radio(&self) -> Self {
+        Self {
+            counts: self.counts.clone(),
+            radio: None,
+        }
+    }
+
+    /// Has another radio been put in use since this handle's was, or the same one again?
+    pub fn radio_left(&self) -> bool {
+        self.radio
+            .is_some_and(|at| at != self.counts.radio_changes.load(SeqCst))
+    }
+
     /// Count a press. ⛔ The engine must act on it next ([`Engine::halt_tx`]): until it has, nothing
     /// keys ([`Self::overtook`]).
     pub fn press(&self) {
-        self.0.presses.fetch_add(1, SeqCst);
+        self.counts.presses.fetch_add(1, SeqCst);
     }
 
     /// How many presses so far: compare two reads to see whether one came between them.
     pub fn presses(&self) -> u64 {
-        self.0.presses.load(SeqCst)
+        self.counts.presses.load(SeqCst)
     }
 
     /// Count a TX Off. ⛔ [`Engine::set_tx_enabled_by_operator`] must follow, as a halt a press.
     pub fn press_tx_off(&self) {
-        self.0.tx_offs.fetch_add(1, SeqCst);
+        self.counts.tx_offs.fetch_add(1, SeqCst);
     }
 
     /// The engine has acted on every press so far.
     fn heard(&self) {
-        self.0.presses_heard.store(self.presses(), SeqCst);
+        self.counts.presses_heard.store(self.presses(), SeqCst);
     }
 
     /// …and on every TX Off.
     fn tx_off_heard(&self) {
-        let offs = self.0.tx_offs.load(SeqCst);
-        self.0.tx_offs_heard.store(offs, SeqCst);
+        let offs = self.counts.tx_offs.load(SeqCst);
+        self.counts.tx_offs_heard.store(offs, SeqCst);
     }
 
     /// The radio loop takes what it will key now, with the engine locked: whatever stop the engine
     /// has acted on came before it.
     pub fn note(&self) {
-        let heard = self.0.presses_heard.load(SeqCst) + self.0.tx_offs_heard.load(SeqCst);
-        self.0.noted.store(heard, SeqCst);
+        let heard = self.counts.presses_heard.load(SeqCst) + self.counts.tx_offs_heard.load(SeqCst);
+        self.counts.noted.store(heard, SeqCst);
     }
 
-    /// The last look before a key: has a Stop TX or a TX Off come since [`Self::note`]? Atomic
-    /// loads, no lock.
+    /// The last look before a key: has a Stop TX or a TX Off come since [`Self::note`], or another
+    /// radio been put in use ([`Self::radio_left`])? Atomic loads, no lock.
     pub fn overtook(&self) -> bool {
-        self.presses() + self.0.tx_offs.load(SeqCst) != self.0.noted.load(SeqCst)
+        self.radio_left()
+            || self.presses() + self.counts.tx_offs.load(SeqCst) != self.counts.noted.load(SeqCst)
     }
 }
 
@@ -5136,7 +5174,8 @@ pub struct Engine {
     /// the over in flight plays to its frame end. Mirrors `cw_abort`.
     slot_tx_abort: bool,
     /// The stop now pending ([`Self::stop_tx_pending`]) came with a change of band, mode or radio
-    /// ([`Self::halt_tx_for_context_change`]), and nobody pressed Stop TX.
+    /// ([`Self::halt_tx_for_context_change`]), or with a press that waited too long
+    /// ([`Self::halt_tx_for_a_wait_too_long`]), and nobody pressed Stop TX.
     halt_for_context: bool,
     /// One-shot: the operator pressed Stop TX ([`Self::note_stop_tx_pressed`]).
     stop_tx_pressed: bool,
@@ -6027,8 +6066,6 @@ pub struct Engine {
     /// Not what `split_tx_mhz` says: SPLIT off or another dial takes that away at the press, while
     /// the radio may still be taking the split.
     split_sent: bool,
-    /// How many times the active radio has changed ([`Self::radio_switches`]).
-    radio_switches: u64,
     /// Bumped by every QSY that returns the radio to simplex (an app-commanded retune, a knob
     /// QSY, a radio handoff), and by nothing else: what [`StandingSplit::qsy_gen`] is compared
     /// with.
@@ -9427,7 +9464,6 @@ impl Engine {
             left_in_split: std::collections::BTreeSet::new(),
             split_off_for_switch: false,
             split_sent: false,
-            radio_switches: 0,
             split_qsy_gen: 0,
             observed_split: None,
             observed_split_held_since: None,
@@ -10381,6 +10417,12 @@ impl Engine {
             self.settings.active_radio = live_active;
         }
         self.settings.ensure_radio_profiles();
+        if self.settings.active_radio != live_active {
+            // ⛔ As [`Self::set_active_radio`] halts: what was asked for, or is on the air, on the
+            // radio before is never keyed on the one the restored settings put in use.
+            self.halt_tx_for_context_change("radio changed by restored settings");
+            self.note_radio_change();
+        }
         // Two live rigctld daemons need distinct ports — de-conflict on EVERY save, not just at load,
         // else an in-session config (e.g. a flat-form port edit, or loading a pre-P2 profile) can
         // leave two radios sharing 4532; their monitors then cross-connect and command the wrong rig.
@@ -11510,7 +11552,7 @@ impl Engine {
         }
         self.split_off_for_switch = !left;
         self.split_sent = false; // …and nothing has been sent to the new one
-        self.radio_switches = self.radio_switches.wrapping_add(1);
+        self.note_radio_change();
         self.void_split_before_retune();
         // ⚠️ AND THE CLARIFIER BELIEFS, for the split's reason. RIT/XIT is a write-only
         // optimistic path: `xit_hz` is what Nexus COMMANDED the OUTGOING radio, and nothing else
@@ -14968,7 +15010,13 @@ impl Engine {
     /// the last change is an answer of the radio left (or of this one before it was left and come
     /// back to), so it settles nothing about the split of the one in use now.
     pub fn radio_switches(&self) -> u64 {
-        self.radio_switches
+        self.stop_tx.counts.radio_changes.load(SeqCst)
+    }
+
+    /// Another radio is in use from here on: nothing more is keyed on the one before
+    /// ([`StopTx::radio_left`]).
+    fn note_radio_change(&self) {
+        self.stop_tx.counts.radio_changes.fetch_add(1, SeqCst);
     }
 
     /// Whether the split is unknown ([`Self::rig_split_unknown`]): the radio did not confirm a
@@ -27275,6 +27323,15 @@ Pick the one you operate from on the Contesting tab in Settings.",
         self.quiet_tx_log = false;
     }
 
+    /// What waited for the radio is dropped, and transmit goes off as [`Self::halt_tx`] has it. ⛔ But
+    /// it is no stop: nothing of it is on the air, and what it waited behind may be the operator's own
+    /// microphone, which is sent no unkey for it. A stop pressed and not yet acted on stays one.
+    pub fn halt_tx_for_a_wait_too_long(&mut self) {
+        let stopping = self.stop_tx_pending();
+        self.halt_tx();
+        self.halt_for_context = !stopping;
+    }
+
     /// Keep where and in what mode the current contact was made ([`MadeOn`]) when it is finished
     /// and waits for Log QSO with both settings off, before a tier change moves the mode, and
     /// maybe the dial, under it. The first switch's is kept (FT8 to FT4 to FT2 logs FT8). Logging
@@ -35385,9 +35442,11 @@ contact yourself."
         self.audio_error.as_ref().map(|(kind, _)| *kind)
     }
 
-    /// …and whether it is still this very line.
-    pub fn audio_error_is(&self, line: &str) -> bool {
-        self.audio_error.as_ref().is_some_and(|(_, up)| up == line)
+    /// Whether the audio-error line up now is this one.
+    pub fn audio_error_is(&self, kind: crate::dto::AudioErrorKind, words: &str) -> bool {
+        self.audio_error
+            .as_ref()
+            .is_some_and(|(k, w)| *k == kind && w == words)
     }
 
     /// FreeDV's state for the screens ([`crate::freedv`]), for its listeners to write.
@@ -57094,6 +57153,15 @@ mod tests {
         assert!(!e.stop_tx_pending(), "the half of a band change left over");
         e.halt_tx();
         assert!(e.stop_tx_pending(), "Stop TX on top of that half");
+        // A press dropped because it waited too long is none either, and hides none.
+        let _ = e.take_slot_tx_abort();
+        let _ = e.take_cw_abort();
+        e.set_tx_enabled(true);
+        e.halt_tx_for_a_wait_too_long();
+        assert!(!e.stop_tx_pending() && !e.tx_enabled(), "a wait too long");
+        e.halt_tx();
+        e.halt_tx_for_a_wait_too_long();
+        assert!(e.stop_tx_pending(), "it does not hide a Stop TX");
     }
 
     /// Only the operator's own press carries the mark, and one press carries it once.
