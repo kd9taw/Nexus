@@ -8493,6 +8493,8 @@ export const EN = {
   'txLock.otherDial': 'TX locked — the radio may transmit on {{receiver}}, {{mhz}} MHz, and that is outside your license privileges.',
   // …and when the radio has not told Nexus where MAIN is. Not a licence matter: do not mention the licence.
   'txLock.mainUnread': 'TX locked — SUB is selected, the radio may transmit on MAIN, and it has not said which frequency MAIN is on. Press MAIN at the radio.',
+  // "V/M" is the key on the radio (VFO/memory), as it is printed there: not translated.
+  'txLock.onMemory': 'TX locked — the radio is on a memory channel, and Nexus cannot tell which frequency it transmits on there. Press V/M on the radio to go back to a VFO.',
   'bandPicker.txLock.splitTitle':
     'TX locked — your split transmit frequency, {{tx}} MHz, is outside your license privileges. Receiving on {{rx}} MHz is fine.',
   'bandPicker.txLock.title':

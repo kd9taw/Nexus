@@ -347,6 +347,7 @@ export const ZH: PartialCatalog = {
   "bandMenu.condition.unknown.title": "该波段暂无实时传播条件数据",
   "txLock.otherDial": "TX 锁定——电台可能在 {{receiver}}（{{mhz}} MHz）上发射，而该频率超出你的授权范围。",
   "txLock.mainUnread": "TX 锁定——当前选择的是 SUB，电台可能在 MAIN 上发射，但尚未报告 MAIN 的频率。请在电台上按 MAIN。",
+  "txLock.onMemory": "TX 锁定——电台当前在存储信道上，Nexus 无法得知它在该信道上以哪个频率发射。请在电台上按 V/M 回到 VFO。",
   "bandPicker.txLock.splitTitle": "TX 锁定——你的分频发射频率 {{tx}} MHz 超出授权范围。在 {{rx}} MHz 接收不受影响。",
   "bandPicker.txLock.title": "此频率/模式超出你的授权范围——发射被阻止。请在上方选择波段，或在设置中更改执照等级。",
   "bandPicker.txLock.usbOnlyTitle": "60 米仅允许 USB 话音——发射被阻止。请选择 USB 或 AUTO。",

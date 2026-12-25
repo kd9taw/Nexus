@@ -18125,20 +18125,40 @@ impl RadioLoop {
                                 // (Capability-gating the RESTORE read is a real question — an
                                 // emulated read moves the radio there too — but it is a separate
                                 // decision with its own regression, and it is not this change.)
+                                //
+                                // ⛔ `MEM` IS NOT VFO B. On a memory channel some radios name the
+                                // memory as the transmit VFO, split or not (an FT-991 behind
+                                // Hamlib), and the frequency they then answer is VFO B's, where
+                                // nothing transmits. Judged, a legal VFO B let a key out on a
+                                // channel outside the licence. So there it is unknown, and the
+                                // gate refuses.
+                                let on_memory = on && vfo == "MEM";
                                 if wants_rig_split {
                                     let restore_hz = if on { rig.read_split_freq() } else { None };
                                     self.rig_split_restore = Some((on, vfo, restore_hz));
                                     if can_ask {
                                         if let Some(mut eng) = self.engine_for_split(engine) {
-                                            eng.observe_rig_split(on, restore_hz);
+                                            if on_memory {
+                                                eng.observe_rig_on_memory();
+                                            } else {
+                                                eng.observe_rig_split(on, restore_hz);
+                                            }
                                         }
                                     }
                                 } else if can_ask {
-                                    let tx_hz = if on { rig.read_split_freq() } else { None };
+                                    let tx_hz = if on && !on_memory {
+                                        rig.read_split_freq()
+                                    } else {
+                                        None
+                                    };
                                     // Asymmetric by construction: "off" revokes, "on" only
                                     // records — see `Engine::observe_rig_split`.
                                     if let Some(mut eng) = self.engine_for_split(engine) {
-                                        eng.observe_rig_split(on, tx_hz);
+                                        if on_memory {
+                                            eng.observe_rig_on_memory();
+                                        } else {
+                                            eng.observe_rig_split(on, tx_hz);
+                                        }
                                     }
                                 }
                             }
@@ -29766,6 +29786,7 @@ mod tests {
     mod smeter_reader;
     mod smeter_reader_keys;
     mod smeter_reader_roads;
+    mod split_on_a_memory_channel;
     mod split_overs;
     mod stale_audio;
     mod stop_during_build;

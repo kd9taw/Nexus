@@ -1387,6 +1387,7 @@ export const ES: PartialCatalog = {
   "bandTiles.title.focus": "Haz clic para ver esta banda en el mapa, y otra vez para quitarla",
   'txLock.otherDial': 'TX bloqueado — la radio puede transmitir en {{receiver}}, {{mhz}} MHz, y eso queda fuera de los privilegios de tu licencia.',
   'txLock.mainUnread': 'TX bloqueado — está seleccionado SUB, la radio puede transmitir en MAIN y no ha indicado en qué frecuencia está MAIN. Pulsa MAIN en la radio.',
+  'txLock.onMemory': 'TX bloqueado — la radio está en un canal de memoria y Nexus no puede saber en qué frecuencia transmite ahí. Pulsa V/M en la radio para volver a un VFO.',
   'bandPicker.txLock.splitTitle':
     'TX bloqueado — su frecuencia de transmisión en split, {{tx}} MHz, está fuera de los privilegios de su licencia. Recibir en {{rx}} MHz no supone ningún problema.',
   "bandPicker.txLock.title": "Esta frecuencia/modo queda fuera de los privilegios de tu licencia — la transmisión está bloqueada. Elige una banda arriba o cambia tu clase de licencia en Ajustes.",

@@ -2343,6 +2343,11 @@ pub struct RadioStatus {
     /// false with it, and the cockpit names that dial. Absent otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tx_other_dial: Option<TxOtherDial>,
+    /// The lock is that the radio is on a memory channel, where it does not say on which frequency
+    /// it transmits (`Engine::observe_rig_on_memory`). `tx_allowed` is false with it, and the
+    /// cockpit says that and never names the licence. Skipped when false.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub tx_locked_on_memory: bool,
     /// The licence lock is the data MODE alone, and the rule that refuses it
     /// (`Engine::data_mode_refusal`): the same over in another mode would key. `tx_allowed` is
     /// false with it, and the cockpit names the rule and the mode instead of "this frequency is

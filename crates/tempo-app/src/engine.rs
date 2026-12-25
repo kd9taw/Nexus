@@ -6077,6 +6077,8 @@ pub struct Engine {
     /// asymmetry is the safety: "split off" REVOKES a confirmation unconditionally, while
     /// "split on at X" may only GRANT when the operator opted in and the reading is fresh.
     observed_split: Option<(bool, Option<u64>, u64)>,
+    /// …and that reading was "on a memory channel" ([`Self::observe_rig_on_memory`]).
+    observed_on_memory: bool,
     /// Since when (unix secs) a key Nexus applies has held the heavy poll off, so `observed_split`
     /// cannot be re-read: while set, the reading is aged only up to this moment, for at most
     /// [`OBSERVED_SPLIT_HOLD_MAX_SECS`] ([`Self::hold_observed_split_age`]). `None` while the
@@ -9466,6 +9468,7 @@ impl Engine {
             split_sent: false,
             split_qsy_gen: 0,
             observed_split: None,
+            observed_on_memory: false,
             observed_split_held_since: None,
             split_dirty: false,
             split_changes_held: false,
@@ -29624,6 +29627,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
     /// question is never asked at all.
     pub fn observe_rig_split(&mut self, on: bool, tx_hz: Option<u64>) {
         self.observed_split = Some((on, tx_hz, now_unix_secs()));
+        self.observed_on_memory = false;
         if !on {
             // The rig is not split. Anything we believed it had acknowledged is void.
             self.sat_tone_note = None;
@@ -29633,6 +29637,23 @@ Pick the one you operate from on the Contesting tab in Settings.",
             self.split_unknown = false;
             self.split_sent = false;
         }
+    }
+
+    /// The radio loop's report that the rig names a MEMORY channel as its transmit VFO. Some do
+    /// so split or not, and the split frequency they answer then is VFO B's, where nothing
+    /// transmits. So it is a split with no frequency known: the gate refuses, and the lock says
+    /// this and not the licence ([`Self::locked_on_memory`]).
+    pub fn observe_rig_on_memory(&mut self) {
+        self.observe_rig_split(true, None);
+        self.observed_on_memory = true;
+    }
+
+    /// Transmit is locked because the rig is on a memory channel, and for nothing else about a
+    /// split: one whose end the radio did not confirm is not ended by going back to a VFO.
+    fn locked_on_memory(&self) -> bool {
+        self.observed_on_memory
+            && !self.split_unknown
+            && self.tx_freq_verdict() == TxFreqVerdict::SplitUnverified
     }
 
     /// The radio loop's word, every tick, on whether a key Nexus applies (its own over, tune or
@@ -38489,6 +38510,7 @@ contact yourself."
                 receiver: dial.rx.as_str().to_string(),
                 mhz: dial.mhz,
             });
+        s.radio.tx_locked_on_memory = !s.radio.tx_allowed && self.locked_on_memory();
         s.radio.data_mode_refusal = self.data_mode_refusal();
         // The FM-channel hold as `rig_mode_effective` reads it, so the Phone cockpit's AUTO says
         // what is commanded on a kept FM channel.
@@ -52909,6 +52931,35 @@ mod tests {
             !e.tx_allowed(),
             "the rig says it is simplex — the gate must judge 14.015 again and refuse"
         );
+    }
+
+    /// A MEMORY CHANNEL LOCKS UNDER ITS OWN NAME, until the radio is back on a VFO, and it never
+    /// speaks for a split whose end the radio did not confirm: V/M does not settle that one.
+    #[test]
+    fn a_memory_channel_locks_under_its_own_name_until_the_radio_is_on_a_vfo() {
+        let mut e = Engine::new("KD9TAW", "EN52", 0);
+        e.set_license_class("general");
+        e.set_operating_mode("cw", false);
+        e.set_frequency(14.030, "20m", "USB");
+        e.settings.split_detect_enabled = true;
+        let lock = |e: &Engine| {
+            let radio = e.snapshot().radio;
+            (radio.tx_allowed, radio.tx_locked_on_memory)
+        };
+        assert_eq!(lock(&e), (true, false), "precondition: legal on a VFO");
+        e.observe_rig_on_memory();
+        assert_eq!(lock(&e), (false, true), "on a memory channel");
+        e.observe_rig_split(true, None);
+        assert_eq!(
+            lock(&e),
+            (false, false),
+            "a split with no frequency is not that"
+        );
+        e.observe_rig_on_memory();
+        e.rig_split_unknown();
+        assert_eq!(lock(&e), (false, false), "nor is a split off not confirmed");
+        e.observe_rig_split(false, None);
+        assert_eq!(lock(&e), (true, false), "back on a VFO, split off");
     }
 
     /// A READ CANNOT GRANT WITHOUT THE OPT-IN. The rig says it is split on a legal frequency,

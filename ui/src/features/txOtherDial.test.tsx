@@ -49,6 +49,19 @@ describe('the TX lock on a radio with two receivers', () => {
     }
   })
 
+  it('says a radio on a memory channel is why, with the key to press, and never blames the licence', () => {
+    expect(txOtherDialWords(radio({ txLockedOnMemory: true }))).toBe(EN['txLock.onMemory'])
+    const licence = /licen[csz]|lizenz|免許|лиценз|授权|授權|执照|執照/i
+    for (const words of [EN, DE, ES, FR, IT, JA, RU, ZH, ZH_HANT] as Readonly<Record<string, unknown>>[]) {
+      expect(words['txLock.onMemory']).toMatch(/Nexus.*V\/M.*VFO/)
+      expect(words['txLock.onMemory']).not.toMatch(licence)
+    }
+    // Judged on VFO B's dial, the chip once named the split and the licence here.
+    const snap = { radio: radio({ txLockedOnMemory: true, txEmissionMhz: 7.5688 }) } as AppSnapshot
+    render(<BandPicker snap={snap} mode="phone" />)
+    expect(document.querySelector('.tx-lock')?.getAttribute('title')).toBe(EN['txLock.onMemory'])
+  })
+
   it('is what the band picker chip says, ahead of the sentence about the dial shown', () => {
     const snap = { radio: radio({ txOtherDial: { receiver: 'main', mhz: 14.2 } }) } as AppSnapshot
     render(<BandPicker snap={snap} mode="phone" />)
