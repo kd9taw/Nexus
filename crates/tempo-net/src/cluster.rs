@@ -85,6 +85,11 @@ impl ClusterSpot {
     /// pile-up convention; single-letter "U"/"D" deliberately DON'T count — they
     /// false-positive on report fragments), "QSX 14025.5" → absolute kHz mapped
     /// to an offset (may be negative). `None` = no split named, stay simplex.
+    ///
+    /// The number may stand before the word ("5 up", "5up") and may be a range, of which the first
+    /// number counts ("up 5-10", "5-10 up"). A number before the word is often something else (a
+    /// report, a zone, a time), so it is read only where [`opens_a_split`] and [`split_number`] allow
+    /// it; if not, the word stands alone.
     pub fn split_offset_khz(&self) -> Option<f64> {
         let toks: Vec<&str> = self.comment.split_whitespace().collect();
         for (i, t) in toks.iter().enumerate() {
@@ -98,11 +103,29 @@ impl ClusterSpot {
                         if let Ok(k) = rest.parse::<f64>() {
                             return Some(k).filter(|k| (0.1..=20.0).contains(k));
                         }
+                        // "UP5-10".
+                        if let Some(k) = split_range(rest) {
+                            return Some(k);
+                        }
                     }
                     if let Some(rest) = tl.strip_prefix("DN") {
                         if let Ok(k) = rest.parse::<f64>() {
                             return Some(-k).filter(|k| (-20.0..=-0.1).contains(k));
                         }
+                        if let Some(k) = split_range(rest) {
+                            return Some(-k);
+                        }
+                    }
+                    // "5up", "5-10up", "2dn". Not after CQ or a zone: "cq 14up".
+                    let zone = i > 0
+                        && ["CQ", "ITU", "ZONE", "WAZ"]
+                            .iter()
+                            .any(|w| toks[i - 1].eq_ignore_ascii_case(w));
+                    let glued = [("UP", 1.0), ("DN", -1.0), ("DOWN", -1.0)]
+                        .into_iter()
+                        .find_map(|(w, dir)| Some(dir * split_number(tl.strip_suffix(w)?)?));
+                    if let Some(off) = glued.filter(|_| !zone) {
+                        return Some(off);
                     }
                     if tl == "QSX" {
                         // "QSX 14025.5" — absolute listen frequency in kHz.
@@ -116,12 +139,27 @@ impl ClusterSpot {
                     continue;
                 }
             };
+            // "5 UP" / "5-10 UP" — number in the token before.
+            let before = i
+                .checked_sub(1)
+                .filter(|&n| opens_a_split(&toks[..n]))
+                .and_then(|n| split_number(toks[n]))
+                .map(|k| dir * k);
             // "UP 2" / "DN 1.5" — number in the next token; bare → ±1 kHz convention.
             if let Some(k) = toks.get(i + 1).and_then(|n| n.parse::<f64>().ok()) {
                 let off = dir * k;
                 // An EXPLICIT but absurd offset (UP 50) is a typo/unknown — safer to
-                // stay simplex than to move TX a guessed kilohertz.
-                return Some(off).filter(|o| (0.1..=20.0).contains(&o.abs()));
+                // stay simplex than to move TX a guessed kilohertz. ("5 UP 599" names its own.)
+                return Some(off)
+                    .filter(|o| (0.1..=20.0).contains(&o.abs()))
+                    .or(before);
+            }
+            // "UP 5-10".
+            if let Some(k) = toks.get(i + 1).and_then(|n| split_range(n)) {
+                return Some(dir * k);
+            }
+            if before.is_some() {
+                return before;
             }
             if bare {
                 return Some(dir * 1.0);
@@ -129,6 +167,43 @@ impl ClusterSpot {
         }
         None
     }
+}
+
+/// A split offset as hams write one: 0.5 to 20 kHz, whole or a half. Anything finer or longer is a
+/// frequency or its last digits ("14.028", "7.2", "025"), a report, a serial or a time.
+fn split_khz(t: &str) -> Option<f64> {
+    let whole = t.strip_suffix(".5").unwrap_or(t);
+    let digits = matches!(whole.len(), 1 | 2) && whole.bytes().all(|b| b.is_ascii_digit());
+    if !digits || whole.len() == 2 && whole.starts_with('0') {
+        return None;
+    }
+    t.parse().ok().filter(|k| (0.1..=20.0).contains(k))
+}
+
+/// The first number of a range of offsets, "5-10". Both ends must be offsets and it must rise, so a
+/// date is none ("12-24"). "5-9" is none either: some write a report that way.
+fn split_range(t: &str) -> Option<f64> {
+    let (a, b) = t.split_once('-')?;
+    let (from, to) = (split_khz(a)?, split_khz(b)?);
+    let report = from == 5.0 && to <= 9.0;
+    (from < to && !report).then_some(from)
+}
+
+/// The number of a split, or the first of its range.
+fn split_number(t: &str) -> Option<f64> {
+    split_khz(t).or_else(|| split_range(t))
+}
+
+/// May a number after these words, and before "up", be the split? Yes at the start of the comment
+/// and after a word that leads to one. After any other it may be a zone, a serial, a power or a time
+/// ("cq 14 up", "599 14 up", "qrp 5 up"), and a wrong guess moves the transmitter.
+fn opens_a_split(before: &[&str]) -> bool {
+    const WORDS: &str = "CW SSB USB LSB PH PHONE RTTY SPLIT SPL QSX QRZ LISTEN LISTENS LISTENING \
+                         LSN LSTN CALL CALLING NOW PILE PILEUP LOUD STRONG TNX TKS THX TU";
+    before.last().is_none_or(|w| {
+        let w = w.trim_end_matches(|c: char| c.is_ascii_punctuation());
+        WORDS.split(' ').any(|x| w.eq_ignore_ascii_case(x))
+    })
 }
 
 /// True for a "1234Z"-style UTC time token.
@@ -1346,6 +1421,168 @@ mod tests {
             mk("59 D").split_offset_khz(),
             None,
             "single-letter D doesn't count"
+        );
+    }
+
+    /// Comments as hams write them, on a spot at 14023.0 kHz, and the split each one gives.
+    #[test]
+    fn a_split_is_read_from_a_comment_as_hams_write_it() {
+        let rows: &[(&str, Option<f64>)] = &[
+            // A number standing before.
+            ("5 up", Some(5.0)),
+            ("CW 5 up", Some(5.0)),
+            ("cw 5 UP", Some(5.0)),
+            ("5 up nice sig", Some(5.0)),
+            ("CW 2 dn", Some(-2.0)),
+            ("SSB 5 down", Some(-5.0)),
+            ("CW 1.5 up", Some(1.5)),
+            ("CW 0.5 up", Some(0.5)),
+            ("split 5 up", Some(5.0)),
+            ("CW split 3 up", Some(3.0)),
+            ("listening 5 up", Some(5.0)),
+            ("lsn 2 up", Some(2.0)),
+            ("QSX 5 up", Some(5.0)),
+            ("big pile, 5 up", Some(5.0)),
+            ("QRZ? 5 up", Some(5.0)),
+            ("tnx 5 up", Some(5.0)),
+            ("loud 5 up", Some(5.0)),
+            ("CW 20 up", Some(20.0)),
+            ("CW 5 up 599", Some(5.0)),
+            ("CW 5 up 5nn", Some(5.0)),
+            ("5 up 10", Some(10.0)),
+            // Written together.
+            ("5up", Some(5.0)),
+            ("CW 5up", Some(5.0)),
+            ("599 5up", Some(5.0)),
+            ("CW 2dn", Some(-2.0)),
+            ("SSB 5down", Some(-5.0)),
+            ("nice sig in FL 5up", Some(5.0)),
+            ("5-10up", Some(5.0)),
+            ("CW UP5-10", Some(5.0)),
+            ("CW DN2-4", Some(-2.0)),
+            // A range.
+            ("up 5-10", Some(5.0)),
+            ("CW up 5-10 big pile", Some(5.0)),
+            ("UP 2-5", Some(2.0)),
+            ("UP 1-2", Some(1.0)),
+            ("UP 1.5-3", Some(1.5)),
+            ("dn 2-3", Some(-2.0)),
+            ("5-10 up", Some(5.0)),
+            ("CW 5-10 up", Some(5.0)),
+            ("split 5-10 up", Some(5.0)),
+            ("SSB 5-10 down", Some(-5.0)),
+            ("UP 10-15", Some(10.0)),
+            // Not the split: as today.
+            ("599 up", Some(1.0)),
+            ("CW 599 up", Some(1.0)),
+            ("59 up", Some(1.0)),
+            ("5-9 up", Some(1.0)),
+            ("CW 5-9 up", Some(1.0)),
+            ("up 5-9", Some(1.0)),
+            ("tnx 73 up", Some(1.0)),
+            ("73 up", Some(1.0)),
+            ("73up", None),
+            ("1430z up", Some(1.0)),
+            ("1430 up", Some(1.0)),
+            ("from 14 up", Some(1.0)),
+            ("cq 14 up", Some(1.0)),
+            ("CQ zone 14 up", Some(1.0)),
+            ("cq 14up", None),
+            ("ITU 8 up", Some(1.0)),
+            ("599 14 up", Some(1.0)),
+            ("5nn 14 up", Some(1.0)),
+            ("nr 12 up", Some(1.0)),
+            ("# 12 up", Some(1.0)),
+            ("op 5 up", Some(1.0)),
+            ("op 5 upstate", None),
+            ("upstate NY", None),
+            ("2 x up", Some(1.0)),
+            ("2x up", Some(1.0)),
+            ("3 el up", Some(1.0)),
+            ("ant 3 up", Some(1.0)),
+            ("EN52 up", Some(1.0)),
+            ("JN5 up", Some(1.0)),
+            ("EU-005 up", Some(1.0)),
+            ("12/24 up", Some(1.0)),
+            ("12-24 up", Some(1.0)),
+            ("24-12 up", Some(1.0)),
+            ("up 12-24", Some(1.0)),
+            ("2026-12-24 up", Some(1.0)),
+            ("14.028 up", Some(1.0)),
+            ("CW 14.028 up", Some(1.0)),
+            ("CW 7.2 up", Some(1.0)),
+            ("up 14.025-14.030", Some(1.0)),
+            ("up 14025-14030", Some(1.0)),
+            ("up 025-030", Some(1.0)),
+            ("05 up", Some(1.0)),
+            ("CW 25 up", Some(1.0)),
+            ("CW 50 up", Some(1.0)),
+            ("50up", None),
+            ("5 9 up", Some(1.0)),
+            ("qrp 5 up", Some(1.0)),
+            ("100w up", Some(1.0)),
+            ("-5 up", Some(1.0)),
+            ("inf up", Some(1.0)),
+            ("up 10-5", Some(1.0)),
+            ("up 5-10-15", Some(1.0)),
+            ("5UP9", None),
+            // In doubt, so as today although the ham may well mean 5.
+            ("599 5 up", Some(1.0)),
+            ("59 5 up", Some(1.0)),
+            ("nice sig in FL 5 up", Some(1.0)),
+            ("2-3 or 5 up", Some(1.0)),
+            // Read rightly today, or not read: untouched.
+            ("up 5", Some(5.0)),
+            ("UP", Some(1.0)),
+            ("CW UP 2", Some(2.0)),
+            ("UP2 big pile", Some(2.0)),
+            ("up 2 599", Some(2.0)),
+            ("UP 5 to 10", Some(5.0)),
+            ("up 5 - 10", Some(5.0)),
+            ("CW DN 1.5", Some(-1.5)),
+            ("down 2", Some(-2.0)),
+            ("UP 50", None),
+            ("UP 599", None),
+            ("UP 5,", Some(1.0)),
+            ("UP 5khz", Some(1.0)),
+            ("UP 5+", Some(1.0)),
+            ("UP 5/10", Some(1.0)),
+            ("5 khz up", Some(1.0)),
+            ("5k up", Some(1.0)),
+            ("CW 5 up!", None),
+            ("U 5", None),
+            ("5 U", None),
+            ("QSX 14025.5", Some(2.5)),
+            ("QSX 14.028", None),
+            ("QSX 14060", None),
+            ("QSX 14028 up", Some(5.0)),
+            ("split closed", None),
+            ("simplex", None),
+            ("no split", None),
+            ("loud in NJ", None),
+        ];
+        let mut wrong = Vec::new();
+        for (comment, want) in rows {
+            let spot = ClusterSpot {
+                spotter: "W3LPL".into(),
+                dx_call: "3Y0J".into(),
+                freq_khz: 14023.0,
+                comment: (*comment).into(),
+                time_utc: None,
+                received_unix: 0,
+                corroborators: Vec::new(),
+                rbn: false,
+            };
+            let got = spot.split_offset_khz();
+            if got != *want {
+                wrong.push(format!("{comment:?}: read {got:?}, wanted {want:?}"));
+            }
+        }
+        assert!(
+            wrong.is_empty(),
+            "{} wrong:\n{}",
+            wrong.len(),
+            wrong.join("\n")
         );
     }
 

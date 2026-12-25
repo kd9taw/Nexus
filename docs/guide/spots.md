@@ -145,7 +145,9 @@ window comes back on the modes and bands you last chose in it.
    is on FT4, not left on FT8.
 3. If the comment of the row you click names a listening offset — `UP 2`,
    `DN 1.5`, or `QSX 14025.5` (an absolute listening frequency in kHz) — rig split
-   is pre-set so your transmit lands where the DX is listening. If that row names
+   is pre-set so your transmit lands where the DX is listening. `5 up` reads as up 5
+   too, and a range such as `UP 5-10` as its first number. `UP` with no number, or with
+   one before it that may be something else (`599 up`, `cq 14 up`), is up 1. If that row names
    none, Nexus takes it from the newest spot of that call within 50 kHz that does.
 4. On a CW or Phone row the callsign is prefilled in the log strip; a toast
    confirms "▶ *CALL* — *mode band*, ready to log".

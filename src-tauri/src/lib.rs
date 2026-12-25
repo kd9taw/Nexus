@@ -73417,6 +73417,11 @@ mod tests {
         // The same station under another call, on the same frequency, is another row.
         live(spot("3Y0J/MM", 14_020.0, "up 4"));
         assert_eq!(click(14_020.0), Some(5.0));
+        // The number before the word, and a range: the clicked row's own, not the "up 5" near it.
+        live(spot("3Y0J", 14_017.0, "CW 3 up"));
+        assert_eq!(click(14_017.0), Some(3.0));
+        live(spot("3Y0J", 14_017.0, "up 10-15"));
+        assert_eq!(click(14_017.0), Some(10.0));
     }
 
     /// Where no test reaches: a past spot is offered to Pounce by nobody, its feed asks only while
