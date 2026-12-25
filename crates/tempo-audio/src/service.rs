@@ -9824,8 +9824,10 @@ impl RadioLoop {
         let on_air = self.holds_tx() || self.tuning_keyed || now < self.cw_keying_until;
         let unsettled = !on_air && self.split_unsettled();
         self.change_open |= changing || arrived;
-        self.change_open &= !(self.may_key() && self.may_key_by_command());
-        let kept = !on_air && self.change_open;
+        // A dial or mode still to be written may be held in its turn: not over before it is there.
+        let written = self.cur_dial == self.last_dial && self.cur_md == self.last_mode;
+        self.change_open &= self.change_keeps_a_key() || !written;
+        let kept = !on_air && self.change_keeps_a_key();
         let line = {
             let mut eng = engine_lock(engine);
             let asked = asked_to_transmit(&eng);
@@ -9922,10 +9924,7 @@ impl RadioLoop {
                 let left = self.remote_radio_id.filter(|&left| left != active);
                 self.unkey_line_named = left.map(|left| (left, active));
             }
-            // Its place goes back to the line of a key that waits for the radio's answer, said once.
-            let shown = line.as_ref().map(|(kind, words)| (*kind, &**words));
-            let key_waits = self.key_wait_said.then(|| self.key_wait_line());
-            self.report_ptt_as(engine, shown.or(key_waits));
+            self.report_ptt_as(engine, line.as_ref().map(|(kind, words)| (*kind, &**words)));
             self.change_line = line;
         }
     }
@@ -10088,10 +10087,6 @@ impl RadioLoop {
 
     /// The PTT line for a key [`Self::settle_smeter_reader`] holds back, once.
     fn say_key_waits(&mut self, engine: &Arc<Mutex<Engine>>) {
-        // Another line has the place (the sound card opened for a new radio): said once it goes.
-        if !matches!(self.err_owner, ErrOwner::None | ErrOwner::Ptt) {
-            return;
-        }
         if !std::mem::replace(&mut self.key_wait_said, true) {
             let why = if self.repeater_first() {
                 "the radio has not taken the repeater's shift and tone"
@@ -12182,7 +12177,12 @@ impl RadioLoop {
     fn stream_waits(&self) -> bool {
         self.waits_for_the_new_radio()
             || self.split_unsettled()
-            || (self.change_open && !self.cat_hold_active)
+            || (self.change_keeps_a_key() && !self.cat_hold_active)
+    }
+
+    /// Something keeps a key from the radio in use, and has since the radio was changed.
+    fn change_keeps_a_key(&self) -> bool {
+        self.change_open && !(self.may_key() && self.may_key_by_command())
     }
 
     /// Is an over that plays to `until` still on the air? The hand-over cuts one short: it lets go of

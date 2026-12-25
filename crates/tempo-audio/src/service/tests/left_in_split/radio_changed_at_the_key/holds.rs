@@ -260,47 +260,54 @@ fn a_press_after_going_back_to_a_radio_that_holds_its_key_is_dropped_after_ten_s
         if slots(road) || road == Sstv {
             return Ok(()); // armed as ever; a second picture is refused at the press
         }
-        let mut b = Bench::new(road, true);
-        b.on_the_tests_clock();
-        let (a, to) = (b.s.a.clone(), b.s.b_id);
-        Bench::press(road, &b.s.engine);
-        if !b.keys_within(&a) {
-            return Err("premise".into());
-        }
-        if !a.lock().unwrap().keyed {
-            return Ok(()); // the radio's own keyer: no unkey to refuse
-        }
-        a.lock().unwrap().refuses_unkey = true;
-        b.run(200.0);
-        b.s.engine.lock().unwrap().set_active_radio(to);
-        b.run(4_000.0);
-        {
-            // By saved settings put back, on another frequency than it is on.
-            let mut e = b.s.engine.lock().unwrap();
-            let mut saved = e.settings().clone();
-            saved.active_radio = 0;
-            saved.sync_flat_from_active();
-            saved.dial_mhz += 0.003;
-            e.apply_restored_settings(saved);
-        }
-        Bench::press(road, &b.s.engine);
-        let keys = Bench::keys(&a).len();
-        b.run(8_000.0);
-        if Bench::keys(&a).len() != keys {
-            return Ok(()); // it went out at once, on the radio in use
-        }
-        waited.fetch_add(1, SeqCst);
-        b.audio_comes();
-        b.run(4_000.0);
-        b.dropped_and_said()?;
-        a.lock().unwrap().refuses_unkey = false;
-        b.run(6_000.0);
-        if Bench::keys(&a).len() != keys {
-            return Err("keyed late".into());
+        for away in [4_000.0, 0.0] {
+            let row = format!("away {away} ms");
+            let mut b = Bench::new(road, true);
+            b.on_the_tests_clock();
+            let (a, to) = (b.s.a.clone(), b.s.b_id);
+            Bench::press(road, &b.s.engine);
+            if !b.keys_within(&a) {
+                return Err(format!("{row}: premise"));
+            }
+            if !a.lock().unwrap().keyed {
+                return Ok(()); // the radio's own keyer: no unkey to refuse
+            }
+            a.lock().unwrap().refuses_unkey = true;
+            b.run(200.0);
+            b.s.engine.lock().unwrap().set_active_radio(to);
+            b.run(away);
+            {
+                // By saved settings put back, on another frequency than it is on.
+                let mut e = b.s.engine.lock().unwrap();
+                let mut saved = e.settings().clone();
+                saved.active_radio = 0;
+                saved.sync_flat_from_active();
+                saved.dial_mhz += 0.003;
+                e.apply_restored_settings(saved);
+            }
+            Bench::press(road, &b.s.engine);
+            let keys = Bench::keys(&a).len();
+            b.run(8_000.0);
+            if Bench::keys(&a).len() != keys {
+                continue; // it went out at once, on the radio in use
+            }
+            if away == 0.0 && [Ptt, Broker, Tune].contains(&road) {
+                continue; // let go of and held again inside one pass: still on the air, as asked
+            }
+            waited.fetch_add(if away > 0.0 { 1 } else { 100 }, SeqCst);
+            b.audio_comes();
+            b.run(4_000.0);
+            b.dropped_and_said().map_err(|e| format!("{row}: {e}"))?;
+            a.lock().unwrap().refuses_unkey = false;
+            b.run(6_000.0);
+            if Bench::keys(&a).len() != keys {
+                return Err(format!("{row}: keyed late"));
+            }
         }
         Ok(())
     });
-    assert!(waited.load(SeqCst) > 0, "premise");
+    let waited = waited.load(SeqCst);
+    assert!(waited % 100 > 0 && waited >= 100, "premise: {waited}");
 }
 
 /// ⛔ Changed again, and back, before the sound card was opened for the new radio: it opens for a radio
@@ -436,6 +443,12 @@ fn a_silent_radio_after_a_slow_change_is_the_same_wait() {
             while b.asked() && from.elapsed() < Duration::from_secs(within) {
                 b.s.backend.queue_capture(vec![0.01; 960]); // the sound card delivers
                 b.tick();
+                if held < 5_000.0 && from.elapsed().as_secs() == 5 && b.asked() {
+                    // The change is over, and its line with it: the radio's silence has its own.
+                    if !b.says(words) {
+                        return Err(format!("{row}: waits, said {:?}", b.line()));
+                    }
+                }
             }
             if b.asked() {
                 return Err(format!("{row}: stands after {:?}", from.elapsed()));
@@ -548,4 +561,26 @@ fn a_change_while_the_radio_is_asked_again_ahead_of_a_key_keeps_the_press_made_a
         Ok(())
     });
     assert_eq!(asked.load(SeqCst), 12, "premise");
+}
+
+/// ⛔ A split change that has not settled, with nothing else on screen to say why a key waits, is said
+/// within the second; a radio that takes it at once never shows it.
+#[test]
+fn a_key_that_waits_for_a_split_change_is_said_where_nothing_else_is() {
+    let mut b = Bench::new(Ptt, true);
+    b.on_the_tests_clock();
+    b.split_on();
+    b.s.split(None);
+    Bench::press(Ptt, &b.s.engine);
+    let mut said_at = None;
+    for k in 1..=100 {
+        // The dial is not due to be read, nor by the fast read, which a missed one pauses.
+        b.polls_at(f64::MAX);
+        b.s.state.freq_misses = 1;
+        b.tick();
+        if said_at.is_none() && b.says("until the split change") {
+            said_at = Some(k * 20);
+        }
+    }
+    assert!(matches!(said_at, Some(900..=1_200)), "{said_at:?}");
 }
