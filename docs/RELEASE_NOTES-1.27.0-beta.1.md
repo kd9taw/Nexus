@@ -60,6 +60,9 @@ your first transmissions into a dummy load. If something goes wrong, **Help ▸ 
 - **70 cm and above, on Phone and CW:** the frequency labels under VFO A and VFO B no longer lie on top of each other.
 - **OmniRig:** Split Operation **Rig** now works. **FlexRadio:** contacts log your real power, not 0 W.
 - **Satellites:** the microphone works on linear birds after FT8, Doppler follows FM birds, and AO-91 gets no tone.
+- **6, 4 and 2 meters south of the equator:** the sporadic-E season is now your own summer, not the northern one.
+- **Log kept only in `log.adi`, as in a network folder:** a write cut off by a power or network failure no longer spoils
+  the next contact.
 - **LoTW:** Nexus asks before it signs contacts that record no station call. A county outside the US no longer makes TQSL
   refuse the contact.
 
@@ -85,7 +88,8 @@ your first transmissions into a dummy load. If something goes wrong, **Help ▸ 
   host can still hold up Stop TX for some seconds.
 - **A window for each radio:** close the main window while you use them, or a settings change can be lost. If a radio you
   removed still shows in the picker, do not open it.
-- **Restoring a backup:** in a radio's own window, open that window again afterwards. If the backup is from another
+- **Restoring a backup or resetting:** turn SPLIT off first. Otherwise, if the restored radio is a different one, the
+  license check can look at the old split while the radio transmits on its own dial. In a radio's own window, open that window again afterwards. If the backup is from another
   computer, check every radio's port first.
 - **A new radio's window** starts with the main window's Open Spotting Network answer. Check it if you share on one radio
   and not on another.
