@@ -532,8 +532,8 @@ fn a_held_session_thread_does_not_keep_an_unasked_over_on_the_air() {
         "held for good: unkeyed {took:?} after the key"
     );
     assert!(
-        took >= Duration::from_millis(CHRONO_LIMIT_MS),
-        "not before the limit: {took:?}"
+        took >= Duration::from_millis(CHRONO_LIMIT_MS - 300),
+        "not before the limit, less how late the server read the key: {took:?}"
     );
     wait_log(&s, "the server took the guard's stop", unkeyed_in_sim);
     drop(held);
