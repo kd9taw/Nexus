@@ -47,6 +47,8 @@ your first transmissions into a dummy load. If something goes wrong, **Help ▸ 
 
 ## Repaired
 
+- **FT8 and FT4:** a station that keeps repeating its message to you keeps getting an answer, until the TX watchdog turns
+  TX off. The transmit strip shows the whole callsign you are working, up to 11 characters.
 - **FT8 and FT4:** a station that comes back with an R-report while you call CQ gets its RR73. The callsign card no longer
   moves the lists under your pointer. A contact with W1AW/KL7 no longer gets W1AW's home grid.
 - **TX Off and PTT:** TX Off drops a PTT you are holding, and TX On does not bring it back. Let go and press again.
@@ -76,8 +78,6 @@ your first transmissions into a dummy load. If something goes wrong, **Help ▸ 
 - **PTT does nothing just after a split or a change of radio?** Nexus is still waiting for the radio to confirm its split,
   though the button may blame your license. Let go and press again.
 - **Look at SPLIT before you key.** "599 5 up" and "up 5khz" are still read as up 1, and "cq cw 14 up" as up 14.
-- **FT8 and FT4** stop answering a station after 8 repeats, even if it is still calling you. Double-click
-  it to go on.
 
 **Clubs and several radios**
 
