@@ -9,6 +9,13 @@
 //!   of the select;
 //! * and the dial has been read since the select, for that dial is what the licence is judged on.
 //!
+//! ⭐ AN ICOM ANSWERS THE SELECT ITSELF, and cannot be asked for its VFO. On the models that also say
+//! whether split is on ([`TAKES_THE_SELECT`]) its own "OK" to the select is its word, with split read
+//! off. ⛔ Not in satellite mode: there Hamlib answers "OK" for the radio and sends nothing
+//! (`ic9700_set_vfo`), by what it last read of that mode. So an IC-9100 or IC-9700 is asked for the
+//! mode ahead of the select, which also corrects Hamlib, and again with the split. Any split command
+//! after the select may have moved the VFO, and voids the "OK".
+//!
 //! ⛔ `Can get VFO: Y` IS NOT ENOUGH. It means that the driver has a function, not that the function
 //! asks the radio: an FT-991's, a K3's and an FT-1000MP's repeat the last select. Nor does the
 //! dump's text tell them apart, so the models are listed. The dump names the model, so a network
@@ -43,6 +50,19 @@ const READS_ITS_VFO_AND_SPLIT: &[u32] = &[
     16009, 17001,
 ];
 
+/// The Hamlib models of the Icoms with VFO A and B whose select is answered by the radio (`07`,
+/// `FB` or `FA`) and whose split is read from it (`0F`): IC-7700, IC-7100, IC-7300, IC-705, IC-905,
+/// IC-7760, IC-7300MKII, and those of [`SATELLITE_MODE`]. The older ones and the Xiegus answer the
+/// select too, but Hamlib repeats its own note for their split.
+const TAKES_THE_SELECT: &[u32] = &[3062, 3070, 3073, 3085, 3090, 3092, 3094, 3068, 3081];
+
+/// Of those, the IC-9100 and IC-9700.
+const SATELLITE_MODE: &[u32] = &[3068, 3081];
+
+/// The Yaesus on which Hamlib puts the receiver on VFO A with every split command, as on the Icoms
+/// of [`hamlib_split_reselects_vfo_a`]: FT-991 and FTDX10 (`newcat_set_split_vfo`).
+const SPLIT_SELECTS_A: &[u32] = &[1035, 1042];
+
 /// What the loop keeps for the question.
 #[derive(Default)]
 pub(super) struct VfoConfirm {
@@ -52,25 +72,95 @@ pub(super) struct VfoConfirm {
     settled_at: f64,
     /// The question is due as soon as it may be asked, not on the poll's own cadence.
     ask: bool,
-    /// The driver of the radio in use is on the list.
-    reads_the_radio: bool,
+    /// The model `\dump_caps` names.
+    model: Option<u32>,
+    /// The last select was answered "OK", so Hamlib and the radio agree on the VFO.
+    answered: bool,
+    /// …by the radio itself, and how many split commands had gone out then.
+    ok: Option<u64>,
 }
 
 impl VfoConfirm {
     /// The radio's `\dump_caps` was read.
     pub(super) fn caps_read(&mut self, caps: Option<&crate::baud_ladder::RigCaps>) {
-        self.reads_the_radio = caps
-            .and_then(|c| c.model)
-            .is_some_and(|m| READS_ITS_VFO_AND_SPLIT.contains(&m));
+        self.model = caps.and_then(|c| c.model);
     }
 
     /// Another radio is in use: its dial has not been read.
     pub(super) fn new_radio(&mut self) {
-        self.dial_unread = true;
+        *self = VfoConfirm {
+            dial_unread: true,
+            ..Default::default()
+        };
+    }
+
+    fn reads_the_radio(&self) -> bool {
+        self.model
+            .is_some_and(|m| READS_ITS_VFO_AND_SPLIT.contains(&m))
     }
 }
 
 impl RadioLoop {
+    /// The Icom on the line whose "OK" to a VFO select is its own: by the model set, on a daemon of
+    /// Nexus's, else by the one its rigctld names.
+    fn takes_the_select(&self) -> Option<u32> {
+        let model = match &self.rigctld_proc {
+            None => self.vfo_confirm.model,
+            Some(d) if d.is_hamlib() || d.native().is_some() => Some(self.applied.rig_model),
+            Some(_) => None,
+        };
+        model.filter(|m| TAKES_THE_SELECT.contains(m))
+    }
+
+    /// Is this radio known to be out of satellite mode? `None`: it did not say.
+    fn out_of_satellite_mode(&self, rig: &mut Rig, model: u32) -> Option<bool> {
+        if !SATELLITE_MODE.contains(&model) {
+            return Some(true);
+        }
+        rig.read_func("SATMODE").map(|on| !on)
+    }
+
+    /// Write the VFO select. Its answer, and whether an "OK" is the radio's own.
+    pub(super) fn select_vfo(&mut self, rig: &mut Rig, vfo_b: bool) -> std::io::Result<()> {
+        let icom = self.takes_the_select().filter(|_| vfo_b);
+        let sent = icom.is_some_and(|m| self.out_of_satellite_mode(rig, m) == Some(true));
+        let answer = rig.set_vfo(if vfo_b { "VFOB" } else { "VFOA" });
+        self.vfo_confirm.answered = answer.is_ok();
+        self.vfo_confirm.ok = (sent && answer.is_ok()).then(|| rig.split_writes());
+        answer
+    }
+
+    /// The radio took the split command just sent, with nothing keyed.
+    pub(super) fn split_taken(&mut self, eng: &mut Engine) {
+        if self
+            .rigctld_proc
+            .as_ref()
+            .is_some_and(|d| d.native().is_some())
+        {
+            // Its own CI-V writes the VFO that transmits: the one not selected, or the Sub.
+            eng.vfo_split_is_the_uplink();
+        } else if !self.vfo_confirm.answered {
+            // Hamlib went back to believing A, and then sends no A select with a split.
+        } else if self.split_reselects_vfo_a()
+            || (self.cat_is_hamlib() && SPLIT_SELECTS_A.contains(&self.applied.rig_model))
+        {
+            eng.vfo_split_selected_a();
+        }
+    }
+
+    /// Does this Icom transmit on VFO B: it took the select, and says that split and satellite mode
+    /// are off? `None`: it did not answer.
+    fn icom_is_on_b(&self, rig: &mut Rig, model: u32) -> Option<bool> {
+        if self.vfo_confirm.ok != Some(rig.split_writes()) || self.sat_pass_engaged {
+            return Some(false);
+        }
+        let split = match self.rigctld_proc.as_ref().and_then(CatDaemon::native) {
+            Some(civ) => civ.read_split()?,
+            None => rig.read_split_as_said()?.0,
+        };
+        Some(!split && self.out_of_satellite_mode(rig, model)?)
+    }
+
     /// The VFO select `vfo_b` was written at `at` (loop clock, ms) and `answer` came back.
     pub(super) fn vfo_select_written(
         &mut self,
@@ -103,14 +193,15 @@ impl RadioLoop {
     /// Owe the `v` read now if a B press waits for it. Never while the radio transmits.
     pub(super) fn owe_vfo_question(&mut self, now: f64) {
         // A radio that cannot be asked is not: the turn would be taken from other reads.
-        self.vfo_confirm.ask &= self.vfo_read_native != Some(false);
+        self.vfo_confirm.ask &=
+            self.vfo_read_native != Some(false) || self.takes_the_select().is_some();
         if self.vfo_confirm.ask && now >= self.vfo_confirm.settled_at && !self.operator_keyed() {
             self.read_turns.owe_now(HeavyRead::Vfo);
         }
     }
 
-    /// The radio answered `v` with `answer`: does it transmit on VFO B (the module header)? Asks `s`
-    /// for it, and only while a B press waits.
+    /// The radio answered `v` with `answer`, or cannot be asked it (`None`): does it transmit on VFO B
+    /// (the module header)? Asks `s` for it, and only while a B press waits.
     pub(super) fn vfo_answered(
         &mut self,
         engine: &Arc<Mutex<Engine>>,
@@ -125,14 +216,15 @@ impl RadioLoop {
         {
             return;
         }
-        let on_b = match answer {
-            Some(VfoAnswer::Vfo(true)) if self.vfo_confirm.reads_the_radio => {
+        let on_b = match (self.takes_the_select(), answer) {
+            (Some(icom), _) => self.icom_is_on_b(rig, icom),
+            (_, Some(VfoAnswer::Vfo(true))) if self.vfo_confirm.reads_the_radio() => {
                 rig.read_split_as_said().map(|(split, _)| !split)
             }
             // Its own rule has it, except on a satellite pass, where that rule stands aside.
-            Some(VfoAnswer::Receiver(_)) => Some(!self.sat_pass_engaged),
-            Some(VfoAnswer::Vfo(_)) => Some(false),
-            None => None,
+            (_, Some(VfoAnswer::Receiver(_))) => Some(!self.sat_pass_engaged),
+            (_, Some(VfoAnswer::Vfo(_))) => Some(false),
+            (_, None) => None,
         };
         // Answered: from here on it is asked on the poll's own cadence. Unanswered, at the next poll.
         self.vfo_confirm.ask = on_b.is_none();

@@ -99,8 +99,8 @@ fn shown_vfo(engine: &Arc<Mutex<Engine>>) -> String {
 
 fn idle(_: &mut Engine) {}
 
-/// B pressed locks transmit until the radio says that it transmits on B, which an Icom cannot be
-/// asked (`vfo_b_confirmed.rs`). The tests below are about the frequency judged with that lock out
+/// B pressed locks transmit until the radio confirms that it transmits on B, which an Icom does only
+/// with split off (`vfo_b_confirmed.rs`). The tests below are about the frequency judged with that lock out
 /// of the way, so they give the word themselves.
 fn the_radio_s_word(e: &mut Engine) {
     e.vfo_b_confirmed();

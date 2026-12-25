@@ -18577,7 +18577,7 @@ impl RadioLoop {
                             {
                                 // Every split command sent so far went out before this select.
                                 self.note_split_reselected_vfo_a(engine, rig);
-                                let answer = rig.set_vfo(if vfo_b { "VFOB" } else { "VFOA" });
+                                let answer = self.select_vfo(rig, vfo_b);
                                 // The answer came this long after `now`, the tick's own clock.
                                 let at = now + poll_started.elapsed().as_secs_f64() * 1000.0;
                                 self.vfo_select_written(engine, vfo_b, &answer, at);
@@ -18656,7 +18656,8 @@ impl RadioLoop {
                                     }
                                     self.vfo_answered(engine, rig, answer, now);
                                 }
-                                Some(false) => {}
+                                // An Icom's word is its answer to the select.
+                                Some(false) => self.vfo_answered(engine, rig, None, now),
                             }
                         } else if have_budget() {
                             self.tend_other_receiver(engine, rig, now);
@@ -19589,6 +19590,10 @@ impl RadioLoop {
                                             };
                                             if let Some(mut eng) = self.engine_for_split(engine) {
                                                 eng.rig_split_applied_on(tx_hz, rx);
+                                                // Hamlib answers a split under a key itself.
+                                                if !keyed {
+                                                    self.split_taken(&mut eng);
+                                                }
                                             }
                                         }
                                         format!("{SPLIT_ON_NOTE}{tx_mhz:.4} MHz ({vfo_name})")
@@ -29936,6 +29941,7 @@ mod tests {
     mod update_waits;
     mod vfo_b;
     mod vfo_b_confirmed;
+    mod vfo_b_satellites;
     #[cfg(unix)]
     mod watched_lines;
     mod wfview;

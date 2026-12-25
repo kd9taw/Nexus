@@ -6117,7 +6117,7 @@ pub struct Engine {
     observed_vfo: Option<(bool, u64)>,
     /// The radios on which B was pressed in Nexus and which have not said that they transmit on it:
     /// transmit is locked there ([`vfo_b_lock`]).
-    vfo_b_locks: std::collections::BTreeMap<u32, vfo_b_lock::VfoBLock>,
+    vfo_b_locks: std::collections::BTreeMap<u32, vfo_b_lock::VfoBPress>,
     /// The receiver the radio last said is selected, so whose frequency the dial is. `None` on a
     /// radio that names none ([`Self::observe_rig_receiver`]).
     rig_receiver: Option<crate::dualrx::ReceiverId>,

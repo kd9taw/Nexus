@@ -2,8 +2,8 @@
 //!
 //! Some Hamlib drivers answer "OK" to the VFO select and send the radio nothing; they then repeat
 //! the press as the VFO in use, and read the dial of the VFO they were told. So the radio went on
-//! transmitting on VFO A while the licence was judged on VFO B's dial. The select's "OK" is
-//! therefore no evidence, and neither is `v` alone: the radio loop decides what is
+//! transmitting on VFO A while the licence was judged on VFO B's dial. By itself
+//! the select's "OK" is therefore no evidence, and neither is `v`: the radio loop decides what is
 //! (`service/vfo_confirm.rs`) and calls [`Engine::vfo_b_confirmed`].
 //!
 //! Pressing A ends the lock: at once where no B select has reached the radio, else once the radio
@@ -12,6 +12,12 @@
 //! ⛔ AN OVER IN FLIGHT IS NOT CUT. The radio loop writes no select while a key of Nexus's is down,
 //! so a B pressed then has not reached the radio, and the over goes on where it was judged. The
 //! lock begins behind it.
+//!
+//! ⭐ A SATELLITE PASS PICKED AFTER THE PRESS IS NOT LOCKED: its split is on the radio, which then
+//! transmits on the uplink and not on B's dial. A split that puts the radio on VFO A ends the lock as
+//! an A press does ([`Engine::vfo_split_selected_a`]); one that names the transmitting VFO by itself
+//! holds it off for as long as that uplink stands ([`Engine::vfo_split_is_the_uplink`]). B pressed
+//! during the pass locks like any other.
 //!
 //! One lock per radio: switching radios and back does not open it.
 
@@ -24,21 +30,36 @@ pub(super) enum VfoBLock {
     Pressed,
     /// The radio may be on B. It has not said so.
     Sent,
+    /// The same, and a satellite's uplink went out behind it: locked once that is gone.
+    BehindUplink,
     /// A pressed after that; the radio has not taken the A select yet.
     Leaving,
     /// The radio took the A select; its dial has not been read since.
     Left,
 }
 
+/// The lock on one radio.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct VfoBPress {
+    at: VfoBLock,
+    /// B was pressed while a satellite's uplink stood.
+    in_pass: bool,
+}
+
 impl Engine {
-    fn vfo_b_lock(&self) -> Option<VfoBLock> {
+    fn vfo_b_press(&self) -> Option<VfoBPress> {
         self.vfo_b_locks.get(&self.settings.active_radio).copied()
+    }
+
+    fn vfo_b_lock(&self) -> Option<VfoBLock> {
+        self.vfo_b_press().map(|p| p.at)
     }
 
     fn set_vfo_b_lock(&mut self, lock: Option<VfoBLock>) {
         let radio = self.settings.active_radio;
+        let in_pass = self.vfo_b_press().is_some_and(|p| p.in_pass);
         match lock {
-            Some(lock) => self.vfo_b_locks.insert(radio, lock),
+            Some(at) => self.vfo_b_locks.insert(radio, VfoBPress { at, in_pass }),
             None => self.vfo_b_locks.remove(&radio),
         };
     }
@@ -52,6 +73,10 @@ impl Engine {
             (false, false) => None,
             (false, true) => Some(VfoBLock::Leaving),
         });
+        let in_pass = self.sat_uplink_acked_hz.is_some();
+        if let Some(p) = self.vfo_b_locks.get_mut(&self.settings.active_radio) {
+            p.in_pass = in_pass;
+        }
     }
 
     /// The radio loop wrote the VFO select. `took`: for B, that the radio may have got it (all but a
@@ -83,7 +108,31 @@ impl Engine {
 
     /// Is a B select with the radio, and its word on it wanted?
     pub fn vfo_b_awaits_the_radio(&self) -> bool {
-        self.vfo_b_lock() == Some(VfoBLock::Sent) && !self.vfo_dirty
+        let sent = matches!(
+            self.vfo_b_lock(),
+            Some(VfoBLock::Sent | VfoBLock::BehindUplink)
+        );
+        sent && !self.vfo_dirty
+    }
+
+    /// Does a split outrank the B press? Not one of a pass that B was pressed in.
+    fn vfo_b_yields_to_a_split(&self) -> bool {
+        self.vfo_b_awaits_the_radio() && self.vfo_b_press().is_some_and(|p| !p.in_pass)
+    }
+
+    /// The radio took a split that selects VFO A: as good as an A select it took.
+    pub fn vfo_split_selected_a(&mut self) {
+        if self.vfo_b_yields_to_a_split() {
+            self.set_vfo_b_lock(Some(VfoBLock::Left));
+        }
+    }
+
+    /// The radio took a split whose dial is the transmitting VFO's, whichever VFO is selected. Only
+    /// a satellite's uplink counts, and only behind the press.
+    pub fn vfo_split_is_the_uplink(&mut self) {
+        if self.vfo_b_yields_to_a_split() && self.sat_uplink_acked_hz.is_some() {
+            self.set_vfo_b_lock(Some(VfoBLock::BehindUplink));
+        }
     }
 
     /// The radio said that it transmits on VFO B.
@@ -106,6 +155,7 @@ impl Engine {
         match self.vfo_b_lock() {
             None => false,
             Some(VfoBLock::Pressed) => self.observed_split_held_since.is_none(),
+            Some(VfoBLock::BehindUplink) => self.sat_uplink_acked_hz.is_none(),
             Some(_) => true,
         }
     }

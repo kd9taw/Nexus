@@ -57,6 +57,10 @@ struct Radio {
     covers: Option<(u64, u64)>,
     /// The select takes half a second, and the cache begins behind it.
     slow: bool,
+    /// Satellite mode at the radio, and as Hamlib last read it: while Hamlib has it on, `V VFOB`
+    /// answers "OK" and nothing is sent.
+    satmode: bool,
+    satmode_known: bool,
 }
 
 impl Radio {
@@ -76,6 +80,8 @@ impl Radio {
             cached_until: 0,
             covers: None,
             slow: false,
+            satmode: false,
+            satmode_known: false,
         }
     }
 
@@ -87,6 +93,11 @@ impl Radio {
     /// A Yaesu FTDX10 behind Hamlib: the press is sent, and `v` and `s` are read from the radio.
     fn ftdx10() -> Self {
         Self::new(1042, Says::Radio, Press::Taken)
+    }
+
+    /// An Icom behind Hamlib: it cannot be asked for its VFO, and answers the select itself.
+    fn icom(model: u32) -> Self {
+        Self::new(model, Says::Nothing, Press::Taken)
     }
 
     fn answer(&mut self, line: &str) -> String {
@@ -120,7 +131,7 @@ impl Radio {
                     std::thread::sleep(Duration::from_millis(500));
                     self.cached_until += 25;
                 }
-                if self.press != Press::Swallowed {
+                if self.press != Press::Swallowed && !self.satmode_known {
                     self.on_b = b;
                 }
                 if self.press == Press::Unanswered && b {
@@ -135,6 +146,10 @@ impl Radio {
             "f" => format!("{}\n", if by_driver { self.b } else { self.a }),
             "m" => "FM\n16000\n".into(),
             "t" => "0\n".into(),
+            "u SATMODE" => {
+                self.satmode_known = self.satmode;
+                format!("{}\n", u8::from(self.satmode))
+            }
             "s" => format!(
                 "{}\nVFO{}\n",
                 u8::from(self.split),
@@ -376,6 +391,8 @@ fn the_press_locks_with_both_dials_inside_the_licence() {
 fn nothing_but_the_radio_s_own_word_opens_it() {
     let mut unnamed = Radio::ftdx10();
     unnamed.model = None;
+    let refused = |model| Radio::new(model, Says::Nothing, Press::Refused);
+    let unanswered = |model| Radio::new(model, Says::Nothing, Press::Unanswered);
     for (what, radio) in [
         ("K3, a note", Radio::new(2029, Says::Note, Press::Swallowed)),
         (
@@ -386,10 +403,21 @@ fn nothing_but_the_radio_s_own_word_opens_it() {
             "FT-1000, sent but a note",
             Radio::new(1002, Says::Note, Press::Taken),
         ),
-        (
-            "IC-7300, not asked",
-            Radio::new(3073, Says::Nothing, Press::Taken),
-        ),
+        ("IC-7300, refused", refused(3073)),
+        ("IC-705, no answer", unanswered(3085)),
+        // Their split cannot be read, so "split off" is not theirs to say.
+        ("IC-7000", Radio::icom(3060)),
+        ("IC-7200", Radio::icom(3061)),
+        ("IC-706MKIIG", Radio::icom(3011)),
+        ("IC-718", Radio::icom(3013)),
+        ("IC-910", Radio::icom(3044)),
+        ("Xiegu X108G", Radio::icom(3076)),
+        ("Xiegu X6100", Radio::icom(3087)),
+        ("Xiegu G90", Radio::icom(3088)),
+        ("Xiegu X5105", Radio::icom(3089)),
+        ("Xiegu X6200", Radio::icom(3091)),
+        ("FT-857", Radio::icom(1022)),
+        ("TS-950SDX, no split read", Radio::icom(2013)),
         ("no model named", unnamed),
         (
             "K4, says A",
@@ -532,5 +560,140 @@ fn an_over_in_flight_goes_on_and_the_lock_begins_behind_it() {
         }
         assert!(ran.sent("V VFOB")[0] >= 500, "the select waited");
         assert!(ran.allowed[505..].iter().all(|a| !a), "locked behind it");
+    }
+}
+
+/// The Icoms whose split Hamlib reads from the radio, by its model numbers: IC-7700, IC-7100,
+/// IC-7300, IC-705, IC-905, IC-7760, IC-7300MKII, IC-9100, IC-9700.
+const ICOMS: [u32; 9] = [3062, 3070, 3073, 3085, 3090, 3092, 3094, 3068, 3081];
+
+/// ⭐ AN ICOM CANNOT BE ASKED FOR ITS VFO, AND ANSWERS THE SELECT ITSELF: its "OK" is its word, once
+/// it also says that split is off.
+#[test]
+fn an_icom_s_own_ok_opens_b_with_split_off() {
+    for (n, model) in ICOMS.into_iter().enumerate() {
+        let press = PRESS + n * 4;
+        let ran = run(Radio::icom(model), n % 2 == 0, at(press, press_b));
+        assert_eq!(ran.unlawful, Vec::<usize>::new(), "model {model}");
+        assert!(!ran.allowed[press], "model {model}: locked at the press");
+        let open = ran.allowed.iter().position(|a| *a);
+        let open = open.unwrap_or_else(|| panic!("model {model}: never opened"));
+        assert!(open - press <= 100, "model {model}: {} ticks", open - press);
+        assert!(ran.allowed[open..].iter().all(|a| *a), "model {model}");
+        let asked = ran.sent("s");
+        let after = |t: &usize| *t >= ran.sent("V VFOB")[0] + 30;
+        assert!(asked.iter().any(after), "model {model}: split was asked");
+    }
+}
+
+/// …and not with split on, in satellite mode, or where Hamlib may have sent nothing because the
+/// radio was in satellite mode at the press.
+#[test]
+fn an_icom_s_ok_is_not_enough_under_split_or_in_satellite_mode() {
+    for model in ICOMS {
+        let mut radio = Radio::icom(model);
+        radio.split = true;
+        radio.b = A;
+        radio.a = 146_520_000;
+        let ran = run(radio, false, at(PRESS, press_b));
+        assert!(ran.allowed[PRESS..].iter().all(|a| !a), "{model}: split on");
+    }
+    for (model, off_at) in [(3068, RUN), (3081, RUN), (3081, PRESS + 45), (3081, 600)] {
+        let mut radio = Radio::icom(model);
+        radio.a = 146_520_000;
+        radio.satmode = true;
+        radio.satmode_known = true;
+        let ran = run(
+            radio,
+            false,
+            Box::new(move |tick, e, r| {
+                if tick == off_at {
+                    r.satmode = false;
+                }
+                if tick == PRESS {
+                    press_b(e);
+                }
+            }),
+        );
+        assert!(ran.allowed[PRESS - 1], "{model}: control, A was open");
+        let shut = ran.allowed[PRESS..].iter().all(|a| !a);
+        assert!(shut, "{model}: satellite mode, off at {off_at}");
+    }
+    // Switched on at the radio between the press and the question.
+    let mut radio = Radio::icom(3081);
+    radio.a = 146_520_000;
+    let ran = run(
+        radio,
+        false,
+        Box::new(|tick, e, r| match tick {
+            PRESS => press_b(e),
+            310 => r.satmode = true,
+            _ => {}
+        }),
+    );
+    assert!(ran.allowed[PRESS..].iter().all(|a| !a), "satellite mode");
+}
+
+/// A lost answer about split or satellite mode is asked for again.
+#[test]
+fn an_icom_s_lost_answer_is_asked_for_again() {
+    for question in ["s", "u SATMODE"] {
+        let ran = run(
+            Radio::icom(3081),
+            false,
+            Box::new(move |tick, e, r| {
+                if tick == PRESS {
+                    press_b(e);
+                }
+                if tick == PRESS + 10 {
+                    r.mute = Some((question, 2));
+                }
+            }),
+        );
+        assert_eq!(ran.unlawful, Vec::<usize>::new());
+        let open = ran.allowed.iter().position(|a| *a).expect("opened");
+        assert!(open - PRESS <= 200, "{question}: {} ticks", open - PRESS);
+    }
+}
+
+/// Nexus's own CI-V: the radio's `FB` to the select, its split read with `0F`, for what this daemon
+/// answers `s` with is its own note, and its satellite mode off.
+#[test]
+fn an_icom_on_nexus_s_own_civ_opens_b_the_same_way() {
+    for (what, split, satmode, opens) in [
+        ("split off", false, false, true),
+        ("split on at the radio", true, false, false),
+        ("satellite mode at the radio", false, true, false),
+    ] {
+        let (d, rig, regs) = civ_daemon_rig(false);
+        let engine = engine_on(3081);
+        {
+            let mut e = engine.lock().unwrap();
+            e.set_license_class("extra");
+            e.set_operating_mode("phone", false);
+            e.set_frequency(145.0, "2m", "FM");
+        }
+        {
+            let mut r = regs.lock().unwrap();
+            (r.split, r.satmode) = (split, satmode);
+        }
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let (e2, s2) = (Arc::clone(&engine), Arc::clone(&seen));
+        let mut tick = 0;
+        ticks_20ms(&engine, rig, Some(CatDaemon::Native(d)), 700, move |_| {
+            let mut e = e2.lock().unwrap();
+            if tick == PRESS {
+                press_b(&mut e);
+            }
+            s2.lock().unwrap().push(e.tx_allowed());
+            tick += 1;
+        });
+        let seen = seen.lock().unwrap();
+        assert!(seen[PRESS - 1], "{what}: control, A was open");
+        assert!(!seen[PRESS], "{what}: locked at the press");
+        assert_eq!(seen[PRESS + 100..].iter().all(|a| *a), opens, "{what}");
+        assert_eq!(seen[PRESS..].iter().any(|a| *a), opens, "{what}");
+        let selected = regs.lock().unwrap().log.contains(&(0x07, vec![0x01]));
+        assert!(selected, "{what}: scene: the radio got the select");
     }
 }

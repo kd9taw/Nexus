@@ -1233,7 +1233,8 @@ pub(crate) mod tests_support {
                 r.split = v != 0;
                 None
             }
-            (0x0F, _) => None, // duplex shift
+            (0x0F, None) => Some((0x0F, vec![u8::from(r.split)])), // the split, read
+            (0x0F, _) => None,                                     // duplex shift
             // A band's dial or mode BY NAME (`25 <band>` / `26 <band>`): the IC-7610's form, `00`
             // MAIN / `01` SUB whichever band is selected (A7380-7EX-4 p. 13). No value reads, and
             // the reply names the band back; a value writes that band. See [`Regs::dial_by_band`].
