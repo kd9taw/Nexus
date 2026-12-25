@@ -41,6 +41,10 @@ mod aprs_iss_doppler;
 /// `get_arrival_outlook`: NOAA's watch, forecast days, model run and L1 wind, each kept and
 /// backed off on its own.
 mod arrival_outlook;
+/// A radio window's changes for the station's main `settings.json`, handed to its writer's thread.
+mod base_file;
+#[cfg(test)]
+mod base_file_tests;
 /// Test builds only (the `bench-road-switch` feature): the switch on a computer driving a station
 /// that blocks its command link or its Stop road, one at a time, so each road can be tried alone.
 #[cfg(feature = "bench-road-switch")]
@@ -3220,12 +3224,11 @@ fn config_dir() -> PathBuf {
 /// The config-dir profile name that a radio drives, keyed on its STABLE `RadioProfile::id`
 /// (`"r0"`, `"r1"`, …) so renaming a radio never orphans its window's config/journals.
 ///
-/// KNOWN LIMITATION (pre-existing; recorded during the 2026-08 Doppler-consent audit, out of
-/// its scope): the roster one level up REUSES freed ids — `Settings::add_radio_profile`
-/// allocates `max+1`, so removing the highest-id radio and adding another hands the newcomer
-/// the departed radio's id, and with it this `tempo-r<id>/` config dir: settings, window
-/// geometry and journals included. The engine-side uplink consent prunes on remove for exactly
-/// this reason; the per-radio config dirs do not. Also noted in CHANGELOG ▸ Known limitations.
+/// The roster one level up REUSES freed ids (`Settings::add_radio_profile` allocates `max+1`), and
+/// with the departed radio's id a newcomer would get this `tempo-r<id>/` dir: settings, window
+/// geometry and journals included. So the shell gives the ids: [`claim_radio_id`] passes over one
+/// whose dir exists, and a radio that goes leaves its dir ([`keep_radio_numbers_taken`]). A profile
+/// named by hand numbers by `max+1`: its radios have no such dirs.
 fn radio_profile_key(radio_id: u32) -> String {
     format!("r{radio_id}")
 }
@@ -3360,7 +3363,7 @@ fn radio_config_for(
 /// time it is asked ([`claim_wsjtx_id`]) and the same for the rest of the run.
 ///
 /// From base, not this window's roster: every window reads the one roster the picker lists, where
-/// each rename lands ([`persist_radio_identity_to_base`]), so two windows cannot both take a name
+/// each rename lands ([`persist_radio_name_to_base`]), so two windows cannot both take a name
 /// that one of them only holds in an older copy. Two windows under one id are one station to
 /// GridTracker, and its Reply then goes to whichever spoke last: a transmission on the wrong rig.
 ///
@@ -3394,7 +3397,7 @@ fn wsjtx_sender_id() -> String {
 /// record counts while its window is open, which its held profile lock says ([`profile_open`]),
 /// so no record outlives a window that crashed, and none needs removing on quit; a record whose
 /// window is gone is removed here. The read of base, the check and the record happen under base's
-/// cross-process rewrite lock (`SettingsWriter::rewrite`, the one every rename's mirror takes), so
+/// cross-process rewrite lock (`SettingsWriter::rewrite`; every rename's mirror takes it too), so
 /// two windows opening at once cannot both take one name. When the lock or the record fails, the
 /// id is `r<id>`, which no other window can send under (a name shaped like a radio key is refused).
 fn claim_wsjtx_id(base_dir: &Path, profile: Option<&str>, bound: Option<u32>) -> String {
@@ -3903,25 +3906,20 @@ fn choose_radio(app: tauri::AppHandle, radio_id: u32) -> Result<(), String> {
 /// one a fresh, profile-less launch reads to decide whether to show the radio picker. The picker
 /// blocks the base window's Settings, so a per-radio window is the ONLY place the operator can
 /// reach the toggle; without mirroring it here, the base config keeps the flag ON forever and the
-/// picker can never be turned off (the trap). Best-effort; a failure just leaves the old value.
+/// picker can never be turned off (the trap). A failure leaves the old value and is said on screen
+/// ([`base_file::send`]).
 ///
 /// Through the base file's writer, like every settings write: in the base window itself (the
-/// picker's "use one radio") the base file IS this window's `settings.json`, so the change it
-/// reads back must include anything still queued, and its write must not share the temporary file
-/// with the writer's thread.
+/// picker's "use one radio") the base file IS this window's `settings.json`, and the two must not
+/// share its temporary file.
+///
+/// ⛔ Like every mirror below, called holding the Engine lock, and never a wait: the file's own
+/// thread makes the change.
 fn persist_simultaneous_to_base(enabled: bool) {
-    mirror_simultaneous(&config_dir_for(None).join("settings.json"), enabled);
-}
-
-/// [`persist_simultaneous_to_base`] for the base config at `base`.
-fn mirror_simultaneous(base: &Path, enabled: bool) {
-    let _ = SettingsWriter::of(base).rewrite(|s| {
-        if s.simultaneous_radios == enabled {
-            return false;
-        }
-        s.simultaneous_radios = enabled;
-        true
-    });
+    base_file::send(
+        &config_dir_for(None).join("settings.json"),
+        base_file::Part::Simultaneous(enabled),
+    );
 }
 
 /// Mirror the ROSTER IDENTITY (which radios exist) into the BASE profile's settings.json.
@@ -3938,83 +3936,130 @@ fn mirror_simultaneous(base: &Path, enabled: bool) {
 /// Deliberately mirrors only radios base does not already have, and only their identity + config as
 /// created — a radio's per-window CAT/audio edits are NOT pushed back, because each window owns its
 /// own radio's live config and base's copy may legitimately differ. A rename or an enable/disable
-/// mirrors that one radio's identity ([`persist_radio_identity_to_base`]). `radio_pegged`/`active_radio` are
-/// per-window and never touched. Best-effort; a failure just leaves base as it was.
-fn persist_roster_to_base(radios: &[tempo_app::settings::RadioProfile]) {
+/// mirrors that alone ([`persist_radio_name_to_base`], [`persist_radio_enabled_to_base`]). `radio_pegged`/`active_radio` are
+/// per-window and never touched. A failure leaves base as it was and is said on screen.
+///
+/// ⛔ Only the radio added or removed, never this window's list: a window opened earlier does not
+/// know the radios added or removed in others since. A restored backup is a whole list.
+fn persist_roster_to_base(change: base_file::Part) {
     if bound_radio_id().is_none() {
         return; // the base config itself, or an independent named profile — nothing to mirror
     }
-    if let Err(e) = mirror_roster(&config_dir_for(None).join("settings.json"), radios) {
-        eprintln!("tempo: couldn't mirror the radio roster to the base config: {e}");
+    base_file::send(&config_dir_for(None).join("settings.json"), change);
+}
+
+/// Whether this window is of the station whose radios have the `tempo-r<id>` folders: Nexus as one
+/// radio (the base window) or a radio's own window. A profile named by hand is a station of its own.
+fn of_the_radio_windows() -> bool {
+    active_profile().is_none() || bound_radio_id().is_some()
+}
+
+/// An id for a radio this window is about to add, `least` or higher, that no radio has or had. A
+/// window's own list does not say which ids are taken: it does not know the radios added and
+/// removed elsewhere since it opened, and two windows would give two radios one id. So the id is
+/// taken by making the radio's config dir, which one window alone can do, and a busy
+/// `settings.json` holds up nothing. The dir stays when the radio goes
+/// ([`keep_radio_numbers_taken`]): its id is not used again, so no window opens a new radio with
+/// the port and PTT way it still has under that id for the old one.
+///
+/// A profile named by hand keeps `least`: its radios have no windows.
+///
+/// ⚠️ Never holding the Engine lock: it waits for the disk.
+fn claim_radio_id(least: u32) -> Result<u32, String> {
+    if !of_the_radio_windows() {
+        return Ok(least);
+    }
+    tempo_core::logbook::io_fence::off_engine_lock("taking a new radio's id");
+    // The main file has the radios whose window was never opened, so without a dir; a radio
+    // window's own file can still have one an older Nexus removed.
+    let mut listed = ids_radio_windows_list();
+    listed.extend(
+        roster_names(&config_dir_for(None).join("settings.json"))
+            .iter()
+            .map(|(id, _)| *id),
+    );
+    let mut id = listed.into_iter().fold(least, |id, r| id.max(r + 1));
+    let not_made = |e| format!("Couldn't add a radio: its folder was not made ({e}).");
+    std::fs::create_dir_all(config_base()).map_err(not_made)?;
+    loop {
+        match std::fs::create_dir(config_dir_for(Some(&radio_profile_key(id)))) {
+            Ok(()) => return Ok(id),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => id += 1,
+            Err(e) => return Err(not_made(e)),
+        }
     }
 }
 
-/// [`persist_roster_to_base`] for the base config at `base`.
-fn mirror_roster(base: &Path, radios: &[tempo_app::settings::RadioProfile]) -> std::io::Result<()> {
-    SettingsWriter::of(base).rewrite(|s| {
-        let added: Vec<_> = radios
-            .iter()
-            .filter(|r| !s.radios.iter().any(|b| b.id == r.id))
-            .cloned()
-            .collect();
-        let removed = s
-            .radios
-            .iter()
-            .any(|b| !radios.iter().any(|r| r.id == b.id));
-        if added.is_empty() && !removed {
-            return false;
+/// The ids in the radio windows' own files, their own and the other radios'.
+fn ids_radio_windows_list() -> Vec<u32> {
+    let folders = std::fs::read_dir(config_base()).into_iter().flatten();
+    let mut ids = Vec::new();
+    for folder in folders.flatten() {
+        let name = folder.file_name();
+        let own = name.to_str().and_then(|n| n.strip_prefix("tempo-r"));
+        if let Some(own) = own.and_then(|id| id.parse::<u32>().ok()) {
+            ids.push(own);
+            let listed = roster_names(&folder.path().join("settings.json"));
+            ids.extend(listed.into_iter().map(|(id, _)| id));
         }
-        s.radios.retain(|b| radios.iter().any(|r| r.id == b.id));
-        s.radios.extend(added);
-        s.ensure_radio_profiles();
-        s.ensure_distinct_radio_ports();
-        s.ensure_routing_targets();
-        true
-    })
+    }
+    ids
 }
 
-/// Mirror ONE radio's identity, its name and whether it is enabled, into the BASE profile's
-/// settings.json, after a rename or an enable/disable of that radio in a radio window. The launch
-/// picker lists base's roster, by name, enabled radios only: without this a radio named in its own
-/// window stayed "Radio 3" in the picker (#558).
+/// Keep `id` taken for good, for [`claim_radio_id`], as its radio goes: the radio's config dir,
+/// below `folders`, made if it never had one.
+fn keep_radio_number_taken(folders: &Path, id: u32) -> std::io::Result<()> {
+    std::fs::create_dir_all(folders.join(profile_dir_name(Some(&radio_profile_key(id)))))
+}
+
+/// [`keep_radio_number_taken`] for the radios `gone` from this window's list, before they go.
+///
+/// ⚠️ Never holding the Engine lock: it waits for the disk.
+fn keep_radio_numbers_taken(gone: impl IntoIterator<Item = u32>) -> Result<(), String> {
+    if !of_the_radio_windows() {
+        return Ok(());
+    }
+    tempo_core::logbook::io_fence::off_engine_lock("keeping a removed radio's id");
+    for id in gone {
+        keep_radio_number_taken(&config_base(), id).map_err(|e| {
+            format!("Nothing was changed: the folder that keeps radio {id}'s number was not made ({e}).")
+        })?;
+    }
+    Ok(())
+}
+
+/// Mirror ONE radio's name into the BASE profile's settings.json, after a rename in a radio window.
+/// The launch picker lists base's roster, by name, enabled radios only: without this a radio named
+/// in its own window stayed "Radio 3" in the picker (#558).
 ///
 /// Only the radio that changed: a window's names for the OTHER radios can be older than base's
 /// (another window renamed one since this window opened), and mirroring them would put an old name
-/// back over a newer one. Best-effort; a failure just leaves base as it was.
-fn persist_radio_identity_to_base(radio: &tempo_app::settings::RadioProfile) {
+/// back over a newer one. Only its name, for the same reason: this window's enabled flag for it can
+/// be as old. A failure leaves base as it was and is said on screen.
+fn persist_radio_name_to_base(radio: &tempo_app::settings::RadioProfile) {
     if bound_radio_id().is_none() {
         return; // the base config itself, or an independent named profile — nothing to mirror
     }
-    if let Err(e) = mirror_radio_identity(&config_dir_for(None).join("settings.json"), radio) {
-        eprintln!("tempo: couldn't mirror the radio's name to the base config: {e}");
-    }
+    base_file::send(
+        &config_dir_for(None).join("settings.json"),
+        base_file::Part::Name(radio.id, radio.name.clone()),
+    );
 }
 
-/// [`persist_radio_identity_to_base`] for the base config at `base`. Base's operating radio stays
-/// enabled, the rule `Engine::set_radio_enabled` keeps in every window. A radio base does not have
-/// is left to [`mirror_roster`].
-fn mirror_radio_identity(
-    base: &Path,
-    radio: &tempo_app::settings::RadioProfile,
-) -> std::io::Result<()> {
-    SettingsWriter::of(base).rewrite(|s| {
-        let active = s.active_radio;
-        let Some(b) = s.radios.iter_mut().find(|b| b.id == radio.id) else {
-            return false;
-        };
-        let enabled = radio.enabled || b.id == active;
-        if b.name == radio.name && b.enabled == enabled {
-            return false;
-        }
-        b.name = radio.name.clone();
-        b.enabled = enabled;
-        true
-    })
+/// [`persist_radio_name_to_base`] for whether the radio is enabled, after an enable or a disable.
+fn persist_radio_enabled_to_base(radio: &tempo_app::settings::RadioProfile) {
+    if bound_radio_id().is_none() {
+        return;
+    }
+    base_file::send(
+        &config_dir_for(None).join("settings.json"),
+        base_file::Part::Enabled(radio.id, radio.name.clone(), radio.enabled),
+    );
 }
 
 /// Take base's name and enabled flag for every radio this window knows OTHER than `bound`, the one
 /// it drives: base holds the latest of each (every rename and enable mirrors there,
-/// [`persist_radio_identity_to_base`]), where this window's copy is as old as the last time it
+/// [`persist_radio_name_to_base`]), where this window's copy is as old as the last time it
 /// opened. Its own radio keeps this window's name, which this window owns. A radio this window
 /// operates stays enabled.
 fn adopt_base_identities(settings: &mut Settings, base: &Settings, bound: u32) {
@@ -4058,6 +4103,34 @@ mod roster_mirror_tests {
         let dir = test_dirs::root().join(name);
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    /// `parts` handed to the base file at `base`, and in it.
+    fn mirror(base: &Path, parts: Vec<base_file::Part>) -> std::io::Result<()> {
+        let engine: SharedEngine = Arc::new(Mutex::new(Engine::new("KD9TAW", "EN52", 0)));
+        {
+            let _held = engine_lock(&engine);
+            for part in parts {
+                base_file::send(base, part);
+            }
+        }
+        match SettingsWriter::of(base).flush(std::time::Duration::from_secs(60)) {
+            tempo_app::settings::writer::Flushed::Saved => Ok(()),
+            other => Err(std::io::Error::other(format!("{other:?}"))),
+        }
+    }
+
+    fn mirror_radio_identity(
+        base: &Path,
+        radio: &tempo_app::settings::RadioProfile,
+    ) -> std::io::Result<()> {
+        mirror(
+            base,
+            vec![
+                base_file::Part::Name(radio.id, radio.name.clone()),
+                base_file::Part::Enabled(radio.id, radio.name.clone(), radio.enabled),
+            ],
+        )
     }
 
     fn names(s: &Settings) -> Vec<(u32, String, bool)> {
@@ -4124,7 +4197,8 @@ mod roster_mirror_tests {
         mirror_radio_identity(&base, &w2.radios[2]).unwrap();
         w2.radios[3].enabled = false;
         w2.add_radio_profile();
-        mirror_roster(&base, &w2.radios).unwrap();
+        let added = Box::new(w2.radios[4].clone());
+        mirror(&base, vec![base_file::Part::Added(added)]).unwrap();
         let after = Settings::load(&base);
         assert_eq!(after.radios.len(), 5, "premise: the add reached base");
         assert_eq!(after.radios[2].name, "IC-705");
@@ -4442,12 +4516,17 @@ mod roster_mirror_tests {
     #[test]
     fn rename_and_enable_mirror_to_base() {
         let src = include_str!("lib.rs");
-        for sig in ["fn rename_radio(", "fn set_radio_enabled("] {
+        for (sig, mirror) in [
+            ("fn rename_radio(", "persist_radio_name_to_base(radio);"),
+            (
+                "fn set_radio_enabled(",
+                "persist_radio_enabled_to_base(radio);",
+            ),
+        ] {
             let rest = &src[src.find(&format!("\n{sig}")).expect(sig) + 1..];
             let body = &rest[..rest.find("\n}\n").expect("the end of the function")];
             assert!(
-                body.contains("persist_radio_identity_to_base(radio);")
-                    && !body.contains("persist_roster_to_base("),
+                body.contains(mirror) && !body.contains("persist_roster_to_base("),
                 "{sig} must mirror the radio it changed, and only that one"
             );
         }
@@ -4575,27 +4654,33 @@ fn heal_radio_names_once(
     }
 }
 
-/// Mirror the ROUTING TABLE (rules + default radio) into the BASE profile's settings.json. Routing
-/// is a station-wide decision — which rig does 2 m FM is not a per-window opinion — and the same
-/// one-time-seed asymmetry as [`persist_roster_to_base`] would otherwise leave each window routing
-/// by a different table. Best-effort.
-fn persist_routing_to_base(live: &Settings) {
+/// Mirror the ROUTING RULES into the BASE profile's settings.json. Routing is a station-wide
+/// decision — which rig does 2 m FM is not a per-window opinion — and the same one-time-seed
+/// asymmetry as [`persist_roster_to_base`] would otherwise leave each window routing by a different
+/// table. A failure leaves base as it was and is said on screen.
+fn persist_routing_rules_to_base(live: &Settings) {
     if bound_radio_id().is_none() {
         return;
     }
-    let base = config_dir_for(None).join("settings.json");
-    let mirrored = SettingsWriter::of(&base).rewrite(|s| {
-        if s.routing_rules == live.routing_rules && s.default_radio == live.default_radio {
-            return false;
-        }
-        s.routing_rules = live.routing_rules.clone();
-        s.default_radio = live.default_radio;
-        s.ensure_routing_targets();
-        true
-    });
-    if let Err(e) = mirrored {
-        eprintln!("tempo: couldn't mirror the routing table to the base config: {e}");
+    base_file::send(
+        &config_dir_for(None).join("settings.json"),
+        base_file::Part::Rules(live.routing_rules.clone()),
+    );
+}
+
+/// [`persist_routing_rules_to_base`] for the default radio.
+fn persist_default_radio_to_base(live: &Settings) {
+    if bound_radio_id().is_none() {
+        return;
     }
+    let named = live.default_radio.map(|id| {
+        let radio = live.radios.iter().find(|r| r.id == id);
+        (id, radio.map_or_else(String::new, |r| r.name.clone()))
+    });
+    base_file::send(
+        &config_dir_for(None).join("settings.json"),
+        base_file::Part::DefaultRadio(named),
+    );
 }
 
 /// The picker's "use one radio" escape: turn simultaneous-radios OFF (in the base config the picker
@@ -4734,16 +4819,15 @@ fn use_one_radio(engine: &SharedEngine, own: &Path, base: &Path) {
     // This window's Engine learns the choice, and its own file gets it through the writer like any
     // change: its next save of anything writes the whole settings, this flag included, so an Engine
     // still holding `true` would put the picker back.
-    {
-        let mut eng = engine_lock(engine);
-        let settings = eng.set_simultaneous_radios(false).clone();
-        SettingsWriter::of(own).queue(settings, |e| {
-            eprintln!("tempo: failed to persist the single-radio choice: {e}")
-        });
-    }
-    // …and the base config the picker reads: in the base window the same file, where the write
-    // queued above lands first; from any other window, the base profile's.
-    mirror_simultaneous(base, false);
+    let mut eng = engine_lock(engine);
+    let settings = eng.set_simultaneous_radios(false).clone();
+    // …and the base config the picker reads: in the base window the same file. The change goes
+    // there as well as the snapshot, and before it, because another window that has read the file
+    // with the flag on may still write it back: the change is made after that window is done.
+    base_file::send(base, base_file::Part::Simultaneous(false));
+    SettingsWriter::of(own).queue(settings, |e| {
+        eprintln!("tempo: failed to persist the single-radio choice: {e}")
+    });
 }
 
 #[cfg(test)]
@@ -9706,24 +9790,37 @@ fn persist_settings(
 const SETTINGS_FLUSH: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// Put every settings change handed to the writer on the disk before the process goes (a quit, a
-/// restart, the Windows installer) or another instance reads the file (the picker's relaunch).
-/// Bounded, so a wedged disk cannot hold a quit forever, and never under the Engine lock. The
-/// diagnostic log says when the last change did not make it: the callers' own reports of a failed
-/// write go to stderr, which no operator sees.
+/// restart, the Windows installer) or another instance reads the file (the picker's relaunch): this
+/// window's own file, and a radio window's changes for the station's main one, which may still be
+/// waiting for another window. Bounded for the two together, so a wedged disk cannot hold a quit
+/// forever, and never under the Engine lock. The diagnostic log says when the last change did not
+/// make it: the callers' own reports of a failed write go to stderr, which no operator sees.
 fn flush_settings() {
-    match SettingsWriter::of(&settings_path()).flush(SETTINGS_FLUSH) {
-        tempo_app::settings::writer::Flushed::Saved => {}
-        tempo_app::settings::writer::Flushed::Failed(why) => tempo_core::applog::warn(
-            "settings",
-            &format!("the last settings change was not saved before exit: {why}"),
-        ),
-        tempo_app::settings::writer::Flushed::OutOfTime => tempo_core::applog::warn(
-            "settings",
-            &format!(
-                "settings.json was still being written after {} s; the last change may not be saved",
-                SETTINGS_FLUSH.as_secs()
+    let deadline = std::time::Instant::now() + SETTINGS_FLUSH;
+    let (own, base) = (settings_path(), config_dir_for(None).join("settings.json"));
+    let mut files = vec![(&own, "the last settings change")];
+    if base != own {
+        files.push((
+            &base,
+            "the last change for the radio picker and the other radio windows",
+        ));
+    }
+    for (path, change) in files {
+        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        match SettingsWriter::of(path).flush(left) {
+            tempo_app::settings::writer::Flushed::Saved => {}
+            tempo_app::settings::writer::Flushed::Failed(why) => tempo_core::applog::warn(
+                "settings",
+                &format!("{change} was not saved before exit: {why}"),
             ),
-        ),
+            tempo_app::settings::writer::Flushed::OutOfTime => tempo_core::applog::warn(
+                "settings",
+                &format!(
+                    "settings.json was still being written after {} s; {change} may not be saved",
+                    SETTINGS_FLUSH.as_secs()
+                ),
+            ),
+        }
     }
 }
 
@@ -21555,7 +21652,7 @@ fn reset_settings(
     health: State<'_, SharedHealth>,
     cache: State<'_, PropCache>,
 ) -> Result<AppSnapshot, String> {
-    let fresh = factory_settings();
+    let fresh = reset_station(&state)?;
     let before = engine_lock(&state).settings().clone();
     // The ordinary save path in full — its persistence, its feed handling and the process-global
     // state it resets — but with the ROSTER CONTRACT of a restore. Routing a reset through a form
@@ -21576,6 +21673,25 @@ fn reset_settings(
     forget_qrz_profile_keys_left_behind(&before, &after, change_keychain);
     Ok(snap)
 }
+/// [`factory_settings`] for this window, with a number for their one radio that brings no old
+/// radio's port back. Higher than any before it, it keeps the numbers of the radios that go taken.
+///
+/// ⛔ TX: a radio's own window stays that radio's: on a radio 0 it would name and set up the
+/// station's radio 0. In Nexus as one radio, a new radio 0 would open in a radio window as the old
+/// one, on its port, and a backup from before the reset would mix the two: it gets a new number.
+fn reset_station(engine: &SharedEngine) -> Result<Settings, String> {
+    let mut fresh = factory_settings();
+    let least = engine_lock(engine).settings().next_radio_id();
+    let id = match bound_radio_id() {
+        Some(own) => own,
+        None if of_the_radio_windows() => claim_radio_id(least)?,
+        None => 0,
+    };
+    fresh.radios[0].id = id;
+    fresh.active_radio = id;
+    Ok(fresh)
+}
+
 /// The settings a factory reset puts in place ([`reset_settings`]).
 fn factory_settings() -> Settings {
     // A default Settings has an empty roster, which is not a state `load` can ever produce and
@@ -21935,8 +22051,13 @@ fn save_and_publish(
             // Mirror the fleet-level multi-radio toggle to the BASE config from a per-radio window, so
             // turning it off here actually stops the launch picker (the base config drives that, and
             // the picker otherwise blocks the base window's Settings — the trap). No-op in the base.
-            if active_profile().is_some() {
-                persist_simultaneous_to_base(eng.settings().simultaneous_radios);
+            // ⛔ Only when this save switched it: this window's copy can be older than base's, and a
+            // save of another setting must not put it back. A reset replaces the station, so it does.
+            let on = eng.settings().simultaneous_radios;
+            if active_profile().is_some()
+                && (authoritative_roster || on != before.simultaneous_radios)
+            {
+                persist_simultaneous_to_base(on);
             }
             let station = eng.settings();
             Ok((
@@ -26711,6 +26832,9 @@ fn restore_settings_bundle(
         .map(|r| r.id)
         .filter(|&id| holds(&icom_lan_account(id)))
         .collect();
+    // The radios the backup does not have go, and their numbers with them.
+    let stays = |id: u32| settings.radios.iter().any(|r| r.id == id);
+    keep_radio_numbers_taken(own.radios.iter().map(|r| r.id).filter(|&id| !stays(id)))?;
     // The bundle is the authority, including for the roster -- see `apply_restored_settings`.
     // The panel's save path is deliberately NOT reused here: it keeps the engine's live roster,
     // which is right for a form and wrong for a restore. A bundle that opens a contest session
@@ -26809,8 +26933,9 @@ fn restore_settings_bundle(
             ));
         }
         // ...and into the base config, or the launch picker keeps offering the OLD roster.
-        persist_roster_to_base(&eng.settings().radios);
-        persist_routing_to_base(eng.settings());
+        persist_roster_to_base(base_file::Part::Restored(eng.settings().radios.clone()));
+        persist_routing_rules_to_base(eng.settings());
+        persist_default_radio_to_base(eng.settings());
         Ok(())
     })??;
     if carried != Default::default() {
@@ -34538,9 +34663,12 @@ fn add_radio_without_a_password(
 ) -> Result<AppSnapshot, String> {
     let turn = engine_lock(engine).key_changes();
     let _turn = take_turn(&turn);
+    // Only an add and a restore bring a radio in, and both take this turn, so it stays free here.
+    let least = engine_lock(engine).settings().next_radio_id();
+    let id = claim_radio_id(least)?;
     let id = {
         let mut eng = engine_lock(engine);
-        let id = eng.add_radio();
+        let id = eng.add_radio_from(id);
         let mut keys = eng.keys_to_confirm().clone();
         keys.icom_lan.push(id);
         eng.set_keys_to_confirm(keys);
@@ -34549,7 +34677,9 @@ fn add_radio_without_a_password(
         });
         // Mirror the new radio into the base config, or a THIRD radio added from a per-radio
         // window is invisible to the launch picker forever — see `persist_roster_to_base`.
-        persist_roster_to_base(&eng.settings().radios);
+        if let Some(radio) = eng.settings().radios.iter().find(|r| r.id == id) {
+            persist_roster_to_base(base_file::Part::Added(Box::new(radio.clone())));
+        }
         id
     };
     let cleared = vault.clear(id);
@@ -34605,8 +34735,16 @@ fn remove_radio_and_its_password(
 ) -> Result<AppSnapshot, String> {
     let turn = engine_lock(engine).key_changes();
     let _turn = take_turn(&turn);
+    let listed = engine_lock(engine)
+        .settings()
+        .radios
+        .iter()
+        .any(|r| r.id == id);
+    keep_radio_numbers_taken(listed.then_some(id))?;
     {
         let mut eng = engine_lock(engine);
+        let named = eng.settings().radios.iter().find(|r| r.id == id);
+        let name = named.map(|r| r.name.clone()).unwrap_or_default();
         if !eng.remove_radio(id) {
             return Err(
                 "Can't remove this radio: it's your operating radio (make another one active \
@@ -34623,9 +34761,8 @@ fn remove_radio_and_its_password(
             eprintln!("tempo: remove_radio save failed: {e}")
         });
         // …and out of the base config too, else the picker keeps offering a radio that no longer
-        // exists.
-        persist_roster_to_base(&eng.settings().radios);
-        persist_routing_to_base(eng.settings());
+        // exists. The rules and the default aimed at it go with it there, as they did here.
+        persist_roster_to_base(base_file::Part::Removed(id, name));
     }
     let removed = vault.clear(id);
     let mut eng = engine_lock(engine);
@@ -34665,7 +34802,7 @@ fn rename_radio(
     });
     // …and into the base config, or the launch picker keeps the old name.
     if let Some(radio) = eng.settings().radios.iter().find(|r| r.id == id) {
-        persist_radio_identity_to_base(radio);
+        persist_radio_name_to_base(radio);
     }
     Ok(eng.snapshot())
 }
@@ -34691,7 +34828,7 @@ fn set_radio_enabled(
     });
     // …and into the base config, or the launch picker offers a disabled radio, or hides one.
     if let Some(radio) = eng.settings().radios.iter().find(|r| r.id == id) {
-        persist_radio_identity_to_base(radio);
+        persist_radio_enabled_to_base(radio);
     }
     Ok(eng.snapshot())
 }
@@ -34725,7 +34862,7 @@ fn set_routing_rules(
     persist_settings(eng.settings().clone(), |e| {
         eprintln!("tempo: set_routing_rules save failed: {e}")
     });
-    persist_routing_to_base(eng.settings());
+    persist_routing_rules_to_base(eng.settings());
     Ok(eng.snapshot())
 }
 
@@ -34741,7 +34878,7 @@ fn set_default_radio(
     persist_settings(eng.settings().clone(), |e| {
         eprintln!("tempo: set_default_radio save failed: {e}")
     });
-    persist_routing_to_base(eng.settings());
+    persist_default_radio_to_base(eng.settings());
     Ok(eng.snapshot())
 }
 

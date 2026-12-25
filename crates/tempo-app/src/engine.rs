@@ -11575,8 +11575,14 @@ impl Engine {
     /// Creating a roster entry and choosing which rig you OPERATE are different acts, and the
     /// second is TX-relevant. "Make active" already exists as a deliberate button.
     pub fn add_radio(&mut self) -> u32 {
+        self.add_radio_from(0)
+    }
+
+    /// [`Self::add_radio`] with an id no lower than `least`
+    /// ([`crate::settings::Settings::add_radio_profile_from`]).
+    pub fn add_radio_from(&mut self, least: u32) -> u32 {
         self.remote_actuation.revoke();
-        self.settings.add_radio_profile()
+        self.settings.add_radio_profile_from(least)
     }
 
     /// Remove a radio from the roster (no-op on the active or last radio). Pure roster edit.
