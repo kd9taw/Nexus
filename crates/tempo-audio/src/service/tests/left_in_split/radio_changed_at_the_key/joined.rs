@@ -78,6 +78,59 @@ fn a_stop_and_a_change_while_the_old_key_waits_keep_the_press_made_after_them() 
     assert_eq!(asked.load(SeqCst), 12 * 8, "premise");
 }
 
+/// ⛔ The same for continuous RTTY where a keyline carries it: put on again after the change, alone or
+/// with a stop, it is not dropped with the older one's key.
+#[cfg(all(target_os = "linux", feature = "serial"))]
+#[test]
+fn a_new_latch_on_a_keyline_made_after_the_change_is_not_lost() {
+    use super::holds::asked_again_on;
+    use crate::control_line::fake_ports;
+    let port = "/dev/fake-joined-fsk";
+    fake_ports::install(port);
+    let _modem = super::super::super::remote_radio::selection::selection_test_lock();
+    for (name, stop) in [
+        ("no stop", None),
+        ("Stop TX", Some(stop_tx as fn(&mut Engine))),
+        ("TX Off, On", Some(off_and_on)),
+    ] {
+        let ready = || {
+            let mut b = Bench::new(RttyLatch, true);
+            {
+                let mut e = b.s.engine.lock().unwrap();
+                for radio in [b.s.b_id, 0] {
+                    e.set_active_radio(radio);
+                    let mut set = e.settings().clone();
+                    set.rtty_backend = "fsk".into();
+                    set.rtty_fsk_port = port.into();
+                    set.rtty_fsk_line = "dtr".into();
+                    e.apply_settings(set);
+                }
+            }
+            b.run(3_000.0);
+            b
+        };
+        let meanwhile = |b: &Bench| {
+            let (engine, to) = (b.s.engine.clone(), b.s.b_id);
+            move || {
+                let mut e = engine.lock().unwrap();
+                if let Some(stop) = stop {
+                    stop(&mut e);
+                }
+                e.set_active_radio(to);
+            }
+        };
+        let (mut b, taken) = [2, 1, 3, 4]
+            .into_iter()
+            .find_map(|leaves| asked_again_on(ready(), RttyLatch, leaves, meanwhile))
+            .expect("premise: never asked");
+        assert!(taken, "{name}: premise, refused");
+        let (a, new) = (b.s.a.clone(), b.s.b.clone());
+        assert!(b.keys_within(&new), "{name}: lost, {:?}", b.told());
+        assert!(b.s.state.rtty_keyer.is_some(), "{name}: premise, a keyline");
+        assert_eq!(Bench::keys(&a), [] as [String; 0], "{name}");
+    }
+}
+
 /// How many unkeys `radio` has been sent.
 fn unkeys(radio: &Mutex<Radio>) -> usize {
     let radio = radio.lock().unwrap();

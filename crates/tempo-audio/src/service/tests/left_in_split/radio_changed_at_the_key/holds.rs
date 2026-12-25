@@ -509,7 +509,16 @@ pub(super) fn asked_again<F: FnOnce() + Send + 'static>(
     leaves: u32,
     meanwhile: impl FnOnce(&Bench) -> F,
 ) -> Option<(Bench, bool)> {
-    let mut b = Bench::new(road, true);
+    asked_again_on(Bench::new(road, true), road, leaves, meanwhile)
+}
+
+/// …on a bench made ready for it.
+pub(super) fn asked_again_on<F: FnOnce() + Send + 'static>(
+    mut b: Bench,
+    road: Road,
+    leaves: u32,
+    meanwhile: impl FnOnce(&Bench) -> F,
+) -> Option<(Bench, bool)> {
     let a = b.s.a.clone();
     let act = meanwhile(&b);
     let engine = b.s.engine.clone();
