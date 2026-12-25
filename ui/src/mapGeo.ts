@@ -736,29 +736,45 @@ export function sectorRing(
   bearingDeg: number,
   maxKm: number,
 ): [number, number][] {
+  return spansRing(qth, [{ from: bearingDeg - 22.5, to: bearingDeg + 22.5, km: maxKm }])
+}
+
+/** The same ring round several sectors side by side, clockwise, each reaching `km` out: the outline of
+ *  overlapping wedges drawn as one area. All the way round the compass, it has no corner at the QTH. */
+export function spansRing(
+  qth: { lat: number; lon: number },
+  spans: readonly { from: number; to: number; km: number }[],
+): [number, number][] {
+  const ring: [number, number][] = []
+  const put = (bearing: number, km: number) => {
+    const d = destinationPoint(qth, bearing, km)
+    ring.push([d.lon, d.lat])
+  }
   // ~200 km per step keeps the worst-case sag well under a kilometre; clamped so a short
   // opening still reads as a wedge and a very long one can't explode the vertex count.
-  const radialSteps = Math.max(4, Math.min(48, Math.ceil(maxKm / 200)))
-  const ARC_STEPS = 16
-  const left = bearingDeg - 22.5
-  const right = bearingDeg + 22.5
-  const ring: [number, number][] = []
-  // Out along the left radial (skip 0 km — that IS the QTH, added last when we close).
-  for (let i = 1; i <= radialSteps; i++) {
-    const d = destinationPoint(qth, left, (maxKm * i) / radialSteps)
-    ring.push([d.lon, d.lat])
+  const along = (bearing: number, a: number, b: number) => {
+    const steps = Math.max(4, Math.min(48, Math.ceil(Math.abs(b - a) / 200)))
+    for (let i = 1; i <= steps; i++) put(bearing, a + ((b - a) * i) / steps)
   }
-  // Across the far arc, left → right.
-  for (let i = 1; i < ARC_STEPS; i++) {
-    const d = destinationPoint(qth, left + (45 * i) / ARC_STEPS, maxKm)
-    ring.push([d.lon, d.lat])
+  const last = spans[spans.length - 1]
+  const round = last.to - spans[0].from >= 360 - 1e-6
+  let km = 0
+  if (round) {
+    km = last.km
+    put(spans[0].from, km)
   }
-  // Back down the right radial to the QTH.
-  for (let i = radialSteps; i >= 1; i--) {
-    const d = destinationPoint(qth, right, (maxKm * i) / radialSteps)
-    ring.push([d.lon, d.lat])
+  for (const s of spans) {
+    if (s.km !== km) along(s.from, km, s.km)
+    km = s.km
+    // Across the far arc, 16 steps to 45 degrees.
+    const steps = Math.max(1, Math.ceil(((s.to - s.from) / 45) * 16 - 1e-6))
+    for (let i = 1; i <= steps; i++) put(s.from + ((s.to - s.from) * i) / steps, km)
   }
-  ring.push([qth.lon, qth.lat])
+  // Back down the last radial to the QTH.
+  if (!round) {
+    along(last.to, km, 0)
+    ring[ring.length - 1] = [qth.lon, qth.lat]
+  }
   ring.push(ring[0]) // close
   return ring
 }

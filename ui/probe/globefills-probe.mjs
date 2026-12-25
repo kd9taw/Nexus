@@ -8,6 +8,7 @@
 //   LAYERS  nothing on the globe (aurora, MUF, flare, polar cap, coverage, zones, lines) fights the ground for a pixel: the
 //           frame is the one a depth buffer fine enough for the view draws;
 //   STEADY  the same at every step of a slow turn.
+// The app ends a wedge at 5,000 km; here that limit is lifted, since the longest are the hardest to draw.
 // CONTROLS: wedges that hide each other (depth written, each a hair above the last), and the camera's near plane at the
 // library's 0.05, are each planted and must be caught. GLOBEFILLS_SHOTS=<dir>: a picture of each view.
 import { readFile, writeFile } from 'node:fs/promises'
@@ -17,7 +18,7 @@ import { FLOOR } from './sizes.mjs'
 
 const PROP = JSON.parse(await readFile(join(UI, 'src/remote-web/__fixtures__/navigation-connect.json'), 'utf8')).prop
 const wedge = (band, mode, bearingDeg, maxKm) => ({ band, mode, octant: 'S', bearingDeg, maxKm, probability: 0.7, stations: 40, confidence: 'Likely', confidenceScore: 0.7, reciprocalPairs: 3, anomalyZ: 5, onsetSecs: 600, isNew: false, note: '' })
-PROP.openings = [wedge('20m', 'Unknown', 170, 14000), wedge('6m', 'Sporadic-E', 190, 12000), wedge('6m', 'Sporadic-E', 215, 12000)]
+PROP.openings = [wedge('20m', 'Unknown', 170, 14000), wedge('6m', 'Sporadic-E', 190, 12000), wedge('10m', 'F2', 215, 12000)]
 PROP.spots = []
 const STUB = `
 Object.assign(settingsFixture, { mygrid: 'EN52', mycall: 'N0CALL' })
@@ -113,7 +114,16 @@ const SHOTS = process.env.GLOBEFILLS_SHOTS
 let code = 0
 const red = (why) => { code = 1; console.error(`globefills: RED — ${why}`) }
 const say = (s) => console.log(`globefills: ${s}`)
-const app = await startApp('globefills', { stub: STUB, switches: ['--enable-unsafe-swiftshader'] })
+const LONG = {
+  name: 'long-wedges', enforce: 'pre',
+  transform(code, id) {
+    if (!id.split('?')[0].endsWith('/src/features/openingWedges.ts')) return null
+    const long = code.replace('WEDGE_MAX_KM = 5000', 'WEDGE_MAX_KM = 20000')
+    if (long === code) throw new Error('globefills: openingWedges.ts no longer has the limit this probe lifts')
+    return long
+  },
+}
+const app = await startApp('globefills', { stub: STUB, switches: ['--enable-unsafe-swiftshader'], plugins: [LONG] })
 const shot = async (p, name) => SHOTS && writeFile(join(SHOTS, `${name}.png`), Buffer.from((await p.call('Page.captureScreenshot', { format: 'png' })).data, 'base64'))
 const VIEWS = [[0.25, 5, -95], [0.8, 0, -98], [1.5, 0, -98], [2.5, -5, -95], [6, 0, -98], [2.2, 0, -40]]
 async function open(scale) {

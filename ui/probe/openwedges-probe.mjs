@@ -1,0 +1,289 @@
+// THE OPENING WEDGES' NAMES, ARROWS AND HOVER, in the real app in real Chrome: `scripts/browser-probe --desktop openwedges`.
+//
+// Conditions' Flat, Globe, Beam and 3-D maps from the middle of North America, Alaska, New Zealand and Europe, with five
+// openings live: one of them has paths of 12,000 km and four fifths of its stations within 2,400, two are of one kind and
+// overlap, one is of a kind that cannot be told. At five zooms, and dragged off centre at each, held here:
+//   NAMED    each wedge of which a fair part is on the map's bare ground (tested against the areas as they were filled) has
+//            its name, once, and a wedge of which nothing is has none;
+//   INSIDE   a name is wholly inside the map, with nothing of the page standing over it, on no other name and not on the
+//            station's tag, and it stands at its own wedge or is joined to it by a line;
+//   ONE FILL no point of the map is filled twice in one colour;
+//   ARROW    a wedge some path goes farther than has an arrow, one no path does has none;
+//   HOVER    a pointer on a name says the band, the way, both distances and the number of stations.
+// CONTROLS: a name moved half a map aside, and a fill drawn twice, must be caught. OPENWEDGES_SHOTS=<dir>: a picture of each.
+import { readFile, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { startApp, sleep, UI } from './realapp.mjs'
+import { FHD } from './sizes.mjs'
+
+const PROP = JSON.parse(await readFile(join(UI, 'src/remote-web/__fixtures__/navigation-connect.json'), 'utf8')).prop
+const wedge = (band, mode, octant, bearingDeg, typicalKm, maxKm, stations) => ({ band, mode, octant, bearingDeg, typicalKm, maxKm, probability: 0.7, stations, confidence: 'Likely', confidenceScore: 0.7, reciprocalPairs: 3, anomalyZ: 5, onsetSecs: 600, isNew: false, note: '' })
+PROP.openings = [
+  wedge('6m', 'Sporadic-E', 'S', 170, 2400, 12000, 41), wedge('10m', 'F2', 'SW', 215, 4300, 9000, 77), wedge('12m', 'F2', 'SW', 240, 3000, 3100, 30),
+  wedge('20m', 'Unknown', 'NE', 50, 4600, 14000, 120), wedge('2m', 'Tropo', 'NW', 320, 900, 950, 6),
+]
+PROP.spots = []
+/** name on the map: [colour, whether a path goes farther, its hover's words]. */
+const NAMES = {
+  '6m Sporadic-E': ['#4dff88', true, ['S (170°)', '41 stations', '2400 km', '12000 km']],
+  '10m F2': ['#4dd2ff', true, ['SW (215°)', '77 stations', '4300 km', '9000 km']],
+  '12m F2': ['#4dd2ff', false, ['SW (240°)', '30 stations', '3000 km', '3100 km']],
+  '20m open': ['#8aa0b0', true, ['NE (50°)', '120 stations', '4600 km', '14000 km', 'Nexus cannot tell']],
+  '2m Tropo': ['#ffb347', false, ['NW (320°)', '6 stations', '900 km', '950 km']],
+}
+const QTHS = { EN52: 'EN52', Alaska: 'BP51', 'New Zealand': 'RE66', Europe: 'JO62' }
+const STUB = `
+const GRID = (window as any).__grid ?? 'EN52'
+Object.assign(settingsFixture, { mygrid: GRID, mycall: 'N0CALL', units: 'metric' })
+Object.assign(snapshot, { mygrid: GRID, mycall: 'N0CALL' })
+export async function getPropagation(): Promise<any> { return ${JSON.stringify(PROP)} }
+export async function getSatellites(): Promise<any> { return null }
+export async function getOpeningsLog(): Promise<any> { return [] }
+export async function getKc2gMuf(): Promise<any> { return [] }
+export async function getPca(): Promise<any> { return null }
+export async function getDeclination(): Promise<any> { return null }
+export async function getMoonStatus(): Promise<any> { return null }
+export async function readRotatorState(): Promise<any> { return null }
+export async function getOtaMapSpots(): Promise<any> { return [] }
+${['getLogStats', 'getBestTimes', 'getPathRegions', 'getArrivalOutlook', 'getAurora', 'getSolarIndices', 'getKpForecast', 'getSolarRegions', 'getXray']
+    .map((n) => `export async function ${n}(): Promise<any> { throw new Error('this station has none') }`).join('\n')}
+`
+const SEEN = Object.fromEntries(['tempo-onboarded', 'nexus.features.wizardSeen', 'nexus.shell.welcomeSeen', 'nexus.shell.movedSeen', 'nexus.shell.lookSeen',
+  'nexus.shell.zoomResetDone', 'nexus-layout-offered', 'nexus.shell.osnSeen', 'nexus.shell.osnFiguresSeen', 'nexus.shell.osnHeardSeen'].map((k) => [k, '1']))
+// What each paint of a map canvas (or of the 3-D globe's own) filled and lettered in the wedges' colours, in device px.
+const RECORD = `(() => {
+  const NAMES = ${JSON.stringify(NAMES)}, COLOURS = Object.values(NAMES).map((n) => n[0])
+  const C = CanvasRenderingContext2D.prototype
+  const isMap = (c) => c?.classList.contains('globe3d-own') || (c?.parentElement?.classList.contains('map-canvas-wrap') && !c.hasAttribute('aria-hidden')) && c.clientWidth > 0
+  const wrap = (k, f) => { const was = C[k]; C[k] = function (...a) { if (isMap(this.canvas)) f.call(this, a, was); return was.apply(this, a) } }
+  wrap('clearRect', function () { this.canvas.__paint = { areas: [], names: [], arrows: [], lines: [], pill: null } })
+  // Whether any of an outline is on the canvas: an edge can cross a corner of it with both its ends outside.
+  const seen = (cv, x, y) => x > 0 && y > 0 && x < cv.width && y < cv.height
+  const step = (line) => function ([x, y]) {
+    this.__n++
+    const q = this.getTransform().transformPoint(new DOMPoint(x, y)), p = this.__at ?? q, n = line ? 200 : 0
+    this.__at = q
+    for (let i = 0; i <= n && !this.__in; i++) this.__in = seen(this.canvas, q.x + ((p.x - q.x) * i) / 200, q.y + ((p.y - q.y) * i) / 200)
+  }
+  wrap('beginPath', function () { this.__n = 0; this.__in = false })
+  wrap('moveTo', step(false))
+  wrap('lineTo', step(true))
+  wrap('stroke', function ([given]) { if (!given && this.__n === 2 && COLOURS.includes(this.strokeStyle)) this.canvas.__paint?.lines.push(this.strokeStyle) })
+  wrap('fill', function ([given]) {
+    const p = this.canvas.__paint, col = this.fillStyle
+    if (!p || !COLOURS.includes(col) || given instanceof Path2D) return
+    if (this.__n === 3) { p.arrows.push(col); return }
+    if (this.__n < 5) return
+    // Which points of a net over the canvas this area covers.
+    const { width: W, height: H } = this.canvas, on = []
+    for (let y = 0; y < 40; y++) for (let x = 0; x < 64; x++) if (this.isPointInPath((x + 0.5) * W / 64, (y + 0.5) * H / 40)) on.push(y * 64 + x)
+    p.areas.push({ col, on, any: this.__in })
+  })
+  wrap('fillText', function ([s, x, y]) {
+    const p = this.canvas.__paint
+    if (!p || !(s in NAMES || /^\\d+m Unknown$/.test(s))) return
+    const m = this.measureText(s), t = this.getTransform(), a = t.transformPoint(new DOMPoint(x - m.actualBoundingBoxLeft, y - m.actualBoundingBoxAscent)), b = t.transformPoint(new DOMPoint(x + m.actualBoundingBoxRight, y + m.actualBoundingBoxDescent))
+    p.names.push({ s, box: [a.x, a.y, b.x, b.y] })
+  })
+  wrap('roundRect', function ([x, y, w, h]) { const p = this.canvas.__paint; if (p) { const t = this.getTransform(), a = t.transformPoint(new DOMPoint(x, y)), b = t.transformPoint(new DOMPoint(x + w, y + h)); p.pill = [a.x, a.y, b.x, b.y] } })
+  const d = window.__THREE_DEVTOOLS__ = new EventTarget()
+  d.addEventListener('observe', ({ detail: r }) => { if (!r.render) return; const was = r.render; r.render = function (scene, camera) { if (camera.isPerspectiveCamera) window.__globe = { scene, camera }; return was.call(this, scene, camera) } })
+})()`
+const GPU = `(() => { for (const G of [WebGLRenderingContext, WebGL2RenderingContext]) { const get = G.prototype.getParameter; G.prototype.getParameter = function (p) { return p === 37446 ? 'ANGLE (probe)' : get.call(this, p) } } })()`
+const FLAT = `[...document.querySelectorAll('.map-canvas-wrap > canvas:not([aria-hidden])')].find((c) => c.getBoundingClientRect().width > 0)`
+const OWN = `document.querySelector('.globe3d-own')`
+
+/** The map as drawn: per name its faults, in page px. On the 3-D globe the areas are worked out from the camera, since the
+ *  canvas over it does not fill them. */
+const JUDGE = (cv, solid) => `(() => {
+  const NAMES = ${JSON.stringify(NAMES)}, cv = ${cv}, p = cv?.__paint; if (!p) return null
+  const b = cv.getBoundingClientRect(), z = b.width / cv.width, faults = [], out = { named: [], arrows: [...p.arrows], faults }
+  const bare = (x, y) => { const e = document.elementFromPoint(b.left + x * z, b.top + y * z); return !!e && !e.closest('.map-layers, .globe3d-layers, .map-insights, .wx-chip-stack, .map-path, .map-keys, .globe3d-spin, .map-zoom, button, .map-hover') && !!e.closest('.map-canvas-wrap, .globe3d-wrap') }
+  const point = (i) => [((i % 64) + 0.5) * cv.width / 64, (Math.floor(i / 64) + 0.5) * cv.height / 40]
+  let areas = p.areas
+  if (${solid}) {
+    const { camera: c } = __globe, me = window.__qth, rad = Math.PI / 180
+    const mul = (m, [x, y, w, k]) => [0, 1, 2, 3].map((r) => m[r] * x + m[r + 4] * y + m[r + 8] * w + m[r + 12] * k)
+    const ground = (px, py) => {
+      const q = mul(c.projectionMatrixInverse.elements, [px / cv.width * 2 - 1, 1 - py / cv.height * 2, 0.5, 1]).map((v, _, a) => v / a[3])
+      const w = mul(c.matrixWorld.elements, q), o = c.position.toArray(), d = [0, 1, 2].map((i) => w[i] - o[i]), l = Math.hypot(...d), u = d.map((v) => v / l)
+      const t = o[0] * u[0] + o[1] * u[1] + o[2] * u[2], k = t * t - (o[0] ** 2 + o[1] ** 2 + o[2] ** 2 - 1e4)
+      if (k < 0 || t > 0) return null
+      const g = o.map((v, i) => (v + u[i] * (-t - Math.sqrt(k))) / 100)
+      return [Math.asin(g[1]), Math.atan2(g[0], g[2])]
+    }
+    const [la, lo] = me.map((v) => v * rad)
+    const within = (g, brg, km) => !!g && g[0] < km && Math.abs((g[1] - brg + 540) % 360 - 180) < 22.5
+    const place = (at) => { const g = ground(...at); if (!g) return null
+      const D = g[1] - lo, km = 6371 * Math.acos(Math.min(1, Math.sin(la) * Math.sin(g[0]) + Math.cos(la) * Math.cos(g[0]) * Math.cos(D)))
+      return [km, (Math.atan2(Math.sin(D) * Math.cos(g[0]), Math.cos(la) * Math.sin(g[0]) - Math.sin(la) * Math.cos(g[0]) * Math.cos(D)) / rad + 360) % 360] }
+    const net = Array.from({ length: 2560 }, (_, i) => place(point(i)))
+    // A small wedge can lie between the net's points, and a sliver at the map's edge or the globe's.
+    const fine = Array.from({ length: 64000 }, (_, i) => place([((i % 320) + 0.5) * cv.width / 320, (Math.floor(i / 320) + 0.5) * cv.height / 200]))
+    areas = ${JSON.stringify(PROP.openings.map((o) => [o.mode, o.bearingDeg, o.typicalKm]))}.map(([mode, brg, km]) => ({ col: { 'Sporadic-E': '#4dff88', F2: '#4dd2ff', Unknown: '#8aa0b0', Tropo: '#ffb347' }[mode], on: net.flatMap((g, i) => within(g, brg, km) ? [i] : []), any: fine.some((g) => within(g, brg, km)) }))
+  }
+  const colours = [...new Set(Object.values(NAMES).map((n) => n[0]))]
+  for (const col of colours) {
+    const mine = areas.filter((a) => a.col === col), times = new Map()
+    for (const a of mine) for (const i of a.on) times.set(i, (times.get(i) ?? 0) + 1)
+    if (!${solid}) { const twice = [...times.values()].filter((n) => n > 1).length; if (twice > 1) faults.push(twice + ' points filled twice in ' + col) }
+    const open = [...times.keys()].filter((i) => bare(...point(i))), here = Object.keys(NAMES).filter((s) => NAMES[s][0] === col)
+    const got = p.names.filter((n) => here.includes(n.s))
+    // Two of one colour are one area, so of those only the first name is certain.
+    if (open.length > 12 && got.length === 0) faults.push(col + ' is in sight (' + open.length + ' points) and has no name')
+    for (const n of got) {
+      const mid = [(n.box[0] + n.box[2]) / 2, (n.box[1] + n.box[3]) / 2]
+      const off = Math.min(...[...times.keys()].map((i) => { const [x, y] = point(i); return Math.hypot(Math.max(n.box[0] - x, 0, x - n.box[2]), Math.max(n.box[1] - y, 0, y - n.box[3])) }))
+      if (times.size && off * z > 90 && !p.lines.includes(col)) faults.push(n.s + ' stands ' + Math.round(off * z) + ' px from its wedge')
+      out.named.push({ s: n.s, at: [b.left + mid[0] * z, b.top + mid[1] * z] })
+    }
+    if (times.size === 0 && !mine.some((a) => a.any)) for (const n of got) faults.push(n.s + ' is named with none of it in sight')
+  }
+  for (const n of p.names) {
+    const [x0, y0, x1, y1] = n.box
+    if (/Unknown/.test(n.s)) faults.push('it reads "' + n.s + '"')
+    if (p.names.filter((o) => o.s === n.s).length > 1) faults.push(n.s + ' is written twice')
+    if (x0 < 0 || y0 < 0 || x1 > cv.width || y1 > cv.height) faults.push(n.s + ' runs off the map')
+    else if (![[x0, y0], [x1, y0], [x0, y1], [x1, y1], [(x0 + x1) / 2, (y0 + y1) / 2]].every(([x, y]) => bare(Math.min(cv.width - 1, x), Math.min(cv.height - 1, y)))) faults.push(n.s + ' is under a panel')
+    for (const o of [...p.names.filter((o) => o.s > n.s).map((o) => [o.s, o.box]), ...(p.pill ? [['the station’s tag', p.pill]] : [])]) if (x0 < o[1][2] && o[1][0] < x1 && y0 < o[1][3] && o[1][1] < y1) faults.push(n.s + ' covers ' + o[0])
+  }
+  return out
+})()`
+
+const SHOTS = process.env.OPENWEDGES_SHOTS
+const reds = []
+const red = (why) => { reds.push(why); console.error(`openwedges: RED — ${why}`) }
+const say = (s) => console.log(`openwedges: ${s}`)
+const app = await startApp('openwedges', { stub: STUB, switches: ['--enable-unsafe-swiftshader'] })
+const shot = async (p, name) => SHOTS && writeFile(join(SHOTS, `${name.replace(/\W+/g, '-')}.png`), Buffer.from((await p.call('Page.captureScreenshot', { format: 'png' })).data, 'base64'))
+const mouse = (p, type, [x, y], down = false, extra = {}) => p.call('Input.dispatchMouseEvent', { type, x, y, button: type === 'mousePressed' || type === 'mouseReleased' ? 'left' : 'none', buttons: down ? 1 : 0, ...extra })
+const until = async (p, what, expr, ms = 120_000) => {
+  let why = ''
+  for (const t0 = Date.now(); Date.now() - t0 < ms; await sleep(250)) if (await p.evaluate(`!!(${expr})`).catch((e) => ((why = String(e)), false))) return
+  await shot(p, `never ${what}`)
+  throw new Error(`never: ${what}. ${why}`)
+}
+async function open(grid, map, script = RECORD) {
+  const p = await app.openPage('connect', FHD, { ...SEEN, 'nexus.units': 'metric', 'nexus.connect.intents': JSON.stringify({ dx: { map: map === '3-D' ? '3d' : map } }) })
+  await p.call('Page.enable', {})
+  const [f, g, d, e] = [grid.charCodeAt(0) - 65, grid.charCodeAt(1) - 65, +grid[2], +grid[3]]
+  for (const source of [GPU, script, `window.__grid = '${grid}'; window.__qth = [${g * 10 - 90 + e + 0.5}, ${f * 20 - 180 + d * 2 + 1}]`]) await p.call('Page.addScriptToEvaluateOnNewDocument', { source })
+  await p.call('Page.reload', {})
+  return p
+}
+/** One view judged. */
+async function judge(p, tag, cv, solid = false) {
+  const m = await p.evaluate(JUDGE(cv, solid))
+  if (!m) return red(`${tag}: the map never drew`), null
+  for (const f of new Set(m.faults)) red(`${tag}: ${f}`)
+  return m
+}
+async function hover(p, tag, m) {
+  for (const { s, at } of m.named) {
+    await mouse(p, 'mouseMoved', at)
+    await sleep(120)
+    const got = await p.evaluate(`document.querySelector('.map-hover')?.textContent ?? ''`)
+    for (const want of [s, ...NAMES[s][2]]) if (!got.includes(want)) { red(`${tag}: a hover on ${s} says "${got}", without ${want}`); break }
+  }
+  await mouse(p, 'mouseMoved', [2, 2])
+}
+const middle = (p, cv) => p.evaluate(`(() => { const r = ${cv}.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2, r.width, r.height] })()`)
+/** Drag the map by (dx, dy) in ten moves, judged half way too: the names go with it. */
+async function drag(p, tag, cv, [x, y], dx, dy) {
+  await mouse(p, 'mousePressed', [x, y], true, { clickCount: 1 })
+  for (let i = 1; i <= 10; i++) {
+    await mouse(p, 'mouseMoved', [x + (dx * i) / 10, y + (dy * i) / 10], true)
+    if (i === 5) { await sleep(150); await judge(p, `${tag}, half way`, cv) }
+  }
+  await mouse(p, 'mouseReleased', [x + dx, y + dy], false, { clickCount: 1 })
+  await sleep(250)
+}
+let code = 0
+const only = process.env.OPENWEDGES_ONLY
+const part = async (what, run) => {
+  if (only && !new RegExp(only).test(what)) return
+  try { await run() } catch (e) { console.error(`openwedges: ${what} could not be judged: ${e.stack ?? e}`); code = 2 }
+}
+const KINDS = [['Flat', 2, 'world'], ['Globe', 0, 'globe'], ['Beam', 3, 'aeqd']]
+const pick = (p, n, kind) => until(p, `the ${kind} map`, `${FLAT}?.closest('.map-view').dataset.projection === '${kind}' || ([...document.querySelectorAll('.map-picker')].find((m) => m.getClientRects().length)?.children[${n}].click(), false)`)
+try {
+  for (const [place, grid] of Object.entries(QTHS)) {
+    await part(`${place} 2-D`, async () => {
+      const p = await open(grid, 'world')
+      await until(p, 'the first page', FLAT, 300_000)
+      for (const [name, n, kind] of KINDS) {
+        await pick(p, n, kind)
+        await sleep(900)
+        const [x, y, w, h] = await middle(p, FLAT)
+        let names = 0
+        // Five zooms, each 1.15 to the fifth over the last; off centre and back at each.
+        for (let zoom = 0; zoom < 5; zoom++) {
+          const tag = `${name} from ${place}, zoom ${(1.15 ** (5 * zoom)).toFixed(1)}`
+          const m = await judge(p, tag, FLAT)
+          names += m?.named.length ?? 0
+          await shot(p, tag)
+          if (m && zoom === 0) {
+            if (m.named.length !== 5) red(`${tag}: ${m.named.length} of 5 openings named on the whole map`)
+            const far = m.arrows.length
+            if (far !== 3) red(`${tag}: ${far} arrows, for three openings with farther paths`)
+            await hover(p, tag, m)
+          }
+          for (const [dx, dy] of [[w * 0.3, h * 0.25], [-w * 0.3, h * 0.2]]) {
+            const t = `${tag}, dragged ${Math.round(dx)},${Math.round(dy)}`
+            await drag(p, t, FLAT, [x, y], dx, dy)
+            names += (await judge(p, t, FLAT))?.named.length ?? 0
+            if (dx > 0) await shot(p, t)
+            await drag(p, `${tag}, dragged back`, FLAT, [x, y], -dx, -dy)
+          }
+          for (let i = 0; i < 5; i++) { await mouse(p, 'mouseWheel', [x, y], false, { deltaX: 0, deltaY: -120 }); await sleep(40) }
+          await sleep(300)
+        }
+        say(`${name} from ${place}: ${names} names judged`)
+        if (names < 15) red(`${name} from ${place}: only ${names} names in fifteen views`)
+        await p.evaluate(`[...document.querySelectorAll('.map-view button')].find((b) => /reset/i.test(b.title + b.textContent) && b.getClientRects().length)?.click(); 1`)
+      }
+      await p.close()
+    })
+    await part(`${place} 3-D`, async () => {
+      const p = await open(grid, '3-D')
+      await until(p, 'the 3-D globe', `window.__globe && ${OWN}?.__paint?.names.length`, 180_000)
+      await sleep(5000)
+      let names = 0
+      for (const alt of [0.3, 0.8, 1.5, 2.2, 5]) for (const [dLat, dLon] of [[0, 0], [-25, 30], [10, -80]]) {
+        const tag = `3-D from ${place}, ${alt} radii up, ${dLat},${dLon} aside`
+        await p.evaluate(`(() => { const c = __globe.camera, r = 100 * (1 + ${alt}), phi = (90 - Math.max(-85, Math.min(85, __qth[0] + ${dLat}))) * Math.PI / 180, th = (90 - __qth[1] - ${dLon}) * Math.PI / 180
+          c.position.set(r * Math.sin(phi) * Math.cos(th), r * Math.cos(phi), r * Math.sin(phi) * Math.sin(th)); c.lookAt(0, 0, 0); c.updateMatrixWorld() })()`)
+        await sleep(1500)
+        const m = await judge(p, tag, OWN, true)
+        names += m?.named.length ?? 0
+        await shot(p, tag)
+        if (m && alt === 2.2 && dLat === 0) await hover(p, tag, m)
+      }
+      say(`3-D from ${place}: ${names} names judged`)
+      if (names < 30) red(`3-D from ${place}: only ${names} names in fifteen views`)
+      await p.close()
+    })
+  }
+  await part('controls', async () => {
+    for (const [what, script, catches] of [
+      ['a name half a map aside', RECORD.replace("p.names.push({ s, box: [a.x, a.y, b.x, b.y] })", "const o = s === '6m Sporadic-E' ? this.canvas.width / 2 : 0; p.names.push({ s, box: [a.x + o, a.y, b.x + o, b.y] })"), /from its wedge|runs off/],
+      ['a fill drawn twice', RECORD.replace('p.areas.push({ col, on, any: this.__in })', 'p.areas.push({ col, on }, { col, on })'), /filled twice/],
+    ]) {
+      const p = await open('EN52', 'world', script)
+      await until(p, 'the control map', `${FLAT}?.__paint?.names.length`)
+      await sleep(900)
+      const was = reds.length, wasSay = console.error
+      console.error = () => {}
+      await judge(p, 'planted', FLAT)
+      console.error = wasSay
+      const caught = reds.splice(was)
+      if (caught.some((r) => catches.test(r))) say(`CONTROL: ${what} was caught`)
+      else red(`CONTROL FAILED: ${what} was not caught`)
+      await p.close()
+    }
+  })
+} catch (e) { console.error(`openwedges: could not be judged: ${e.stack ?? e}`); code = 2 }
+if (!code && reds.length) code = 1
+say(code ? `RED: ${reds.length} faults` : 'GREEN: every wedge in sight is named inside the map, and says what it is')
+await app.stop()
+process.exit(code)

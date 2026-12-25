@@ -19,7 +19,7 @@
 // the acronym itself and is a named constant below. The prose is in the catalog under
 // `globe.*`, and the two legends + the ★-filter hint come from `map.*` because the 2-D map
 // and this globe are deliberately identical there.
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
 import { heatPulse, sectorPulse } from '../features/pulse'
 import { loadGlobeLayers, saveGlobeLayers, type GlobeLayers } from '../features/globeLayers'
 import { useStableByKey } from '../features/useStableByKey'
@@ -55,6 +55,7 @@ import { placeHoverCard, MARKER_HALO, markerScaleFor } from './MapView'
 import { MOON_DISC, SUN_DISC, SUN_REACH, drawMoon, drawSun } from '../features/skyGlyphs'
 import { STANDARD_SKY, type SkyToken } from '../features/skins'
 import { bandColor, openingModeColor } from '../bandColors'
+import { drawWedgeTags, placeWedgeTags, wedgeFills, wedgeHoverAt, wedgeRing, wedgeTagFont, wedgeTagSize, wedgesOf, type WedgeTag, type WedgeView } from '../features/openingWedges'
 import { bandRings, flareFootprint, sunWarmth, warmSunInk, type FlareNoaa } from '../flareNow'
 import { FlareChip } from './prop/FlareChip'
 import { AuroraChip, PcaChip } from './prop/CapsChips'
@@ -68,7 +69,6 @@ import {
   moonAt,
   destinationPoint,
   rangeRing,
-  sectorRing,
 } from '../mapGeo'
 import { getAurora, getPca, getSatellites, getSatTrackStatus } from '../api'
 import { logSource } from '../features/logSource'
@@ -599,8 +599,8 @@ function Globe3DView({
   const globeRef = useRef<GlobeMethods | undefined>(undefined)
   const cloudsRef = useRef<Record<string, THREE.Points>>({})
   const linesRef = useRef<Record<string, THREE.Group>>({})
-  // Opening-sector label sprites, rebuilt with the openings (disposed each pass).
-  const openingLabelsRef = useRef<THREE.Sprite[]>([])
+  /** The openings' names as last drawn, and the view they were drawn in, for the hover. */
+  const wedgeTagsRef = useRef<{ tags: WedgeTag[]; view: WedgeView } | null>(null)
   const satGroupRef = useRef<THREE.Group | null>(null)
   const satMarkersRef = useRef<Record<string, THREE.Object3D>>({})
   // Name-designation sprites, one per drawn bird — moved with their markers.
@@ -760,20 +760,11 @@ function Globe3DView({
   // Opening-sector FILLS (2D↔3D parity): the 2-D map fills each wedge at ~16% alpha;
   // the globe's outline-only sectors read as stray arcs (operator report). Same wedge
   // geometry as the syncLines outlines, rendered via globe.gl's native polygons layer.
+  const wedges = useMemo(() => wedgesOf(prop?.openings), [prop])
   const sectorPolys = useMemo(() => {
-    type Poly = {
-      geometry: { type: 'Polygon'; coordinates: number[][][] }
-      mode: string
-    }
-    if (!qth) return [] as Poly[]
-    const polys: Poly[] = []
-    for (const o of prop?.openings ?? []) {
-      if (!(o.maxKm > 0)) continue
-      const ring = sectorRing(qth, o.bearingDeg, o.maxKm) as unknown as number[][]
-      polys.push({ geometry: { type: 'Polygon', coordinates: [ring] }, mode: o.mode })
-    }
-    return polys
-  }, [qth, prop])
+    if (!qth) return []
+    return wedgeFills(qth, wedges).map(({ mode, ring }) => ({ geometry: { type: 'Polygon', coordinates: [ring] }, mode }))
+  }, [qth, wedges])
 
   // Spots → globe points (band-colored; green = heard me).
   //
@@ -1902,27 +1893,19 @@ function Globe3DView({
       greylineLines.push(circle)
     }
     syncLines(g, linesRef.current, 'greyline', greylineLines, '#ffc86e', 0.75, show.greyline, 0.004)
-    // Opening sectors — mode-colored wedge outlines from the QTH toward each live
-    // opening's bearing (±22.5°) out to its longest path, matching the 2-D map's
-    // sector layer (tropo amber / Es green / aurora violet / F2 cyan). One
-    // syncLines key per mode so each keeps its own color; empty modes clear.
-    const openingsByMode = new Map<string, [number, number][][]>()
+    // Opening sectors: a mode-colored outline round each wedge (tropo amber / Es green / aurora
+    // violet / F2 cyan), the 2-D map's own (features/openingWedges). One syncLines key per mode so
+    // each keeps its own color; a mode that has gone is cleared. The names are drawn on the canvas
+    // over the globe (below).
+    const outlines = new Map<string, [number, number][][]>()
+    for (const key of Object.keys(linesRef.current)) if (key.startsWith('openings-')) outlines.set(key.slice('openings-'.length), [])
     if (show.openings && qth) {
-      for (const o of prop?.openings ?? []) {
-        if (!(o.maxKm > 0)) continue
-        // Same subdivided ring as the fill (see `sectorRing`) — as [lat, lon] for syncLines.
-        // These two used to build the wedge from two copies of the geometry, so the outline
-        // tore through the globe exactly like the fill did.
-        const outline: [number, number][] = sectorRing(qth, o.bearingDeg, o.maxKm).map(
-          ([lon, lat]) => [lat, lon] as [number, number],
-        )
-        const arr = openingsByMode.get(o.mode) ?? []
-        arr.push(outline)
-        openingsByMode.set(o.mode, arr)
+      for (const w of wedges) {
+        const { mode } = w.opening
+        outlines.set(mode, [...(outlines.get(mode) ?? []), wedgeRing(qth, w).map(([lon, lat]) => [lat, lon] as [number, number])])
       }
     }
-    for (const mode of ['Tropo', 'Sporadic-E', 'Aurora', 'F2', 'Unknown']) {
-      const lines = openingsByMode.get(mode) ?? []
+    for (const [mode, lines] of outlines) {
       syncLines(
         g,
         linesRef.current,
@@ -1933,32 +1916,9 @@ function Globe3DView({
         // it (the 2-D map's wedges pulse, and the parity contract this file
         // states for labels applies to the pulse too).
         0.9,
-        show.openings && lines.length > 0,
+        lines.length > 0,
         SECTOR_ALT,
       )
-    }
-    // Sector LABELS — the 2-D map tags each wedge "6m Sporadic-E"; without them the
-    // globe's outlines were unreadable (operator report). One text sprite at each
-    // sector's far edge; rebuilt (and disposed) with the openings.
-    {
-      const scene = g.scene()
-      for (const sp of openingLabelsRef.current) {
-        scene.remove(sp)
-        sp.material.map?.dispose()
-        sp.material.dispose()
-      }
-      openingLabelsRef.current = []
-      if (show.openings && qth) {
-        for (const o of prop?.openings ?? []) {
-          if (!(o.maxKm > 0)) continue
-          const tip = destinationPoint(qth, o.bearingDeg, o.maxKm)
-          const pos = g.getCoords(tip.lat, tip.lon, 0.03)
-          const sp = textSprite(`${o.band} ${o.mode}`, openingModeColor(o.mode))
-          sp.position.set(pos.x, pos.y, pos.z)
-          scene.add(sp)
-          openingLabelsRef.current.push(sp)
-        }
-      }
     }
     syncCloud(
       g,
@@ -1968,7 +1928,7 @@ function Globe3DView({
       4,
       show.coverage,
     )
-  }, [ready, nowMs, skyMs, qth, show.rings, show.cqzones, show.coverage, show.greyline, show.openings, cqzones, workedGrids, prop])
+  }, [ready, nowMs, skyMs, qth, show.rings, show.cqzones, show.coverage, show.greyline, show.openings, cqzones, workedGrids, wedges])
 
   // The selected station's path ribbon (features/pathRibbon — the 2-D map draws the same lines):
   // the short path solid and the long path dashed, in their modelled reliability inks on the band
@@ -2123,6 +2083,9 @@ function Globe3DView({
     }
     const me = qth && onGlobe(qth.lat, qth.lon)
     const placed = markers.map((m) => ({ v: onGlobe(m.lat, m.lon, m.alt), r: m.r }))
+    const wedgesOn = show.openings && qth ? wedges : []
+    ctx.font = wedgeTagFont(k)
+    const nameSize = new Map(wedgesOn.map(({ label }) => [label, wedgeTagSize(ctx.measureText(label).width, k)]))
     const scene = g.scene()
     const p = new THREE.Vector3()
     const radius = onGlobe(0, 0).length()
@@ -2149,7 +2112,8 @@ function Globe3DView({
         return [((p.x + 1) / 2) * w, ((1 - p.y) / 2) * h]
       }
       const at = me && onScreen(me)
-      if (!at) return
+      wedgeTagsRef.current = null
+      if (!at && wedgesOn.length === 0) return
       const marks: Mark[] = []
       for (const m of placed) {
         const xy = onScreen(m.v)
@@ -2159,7 +2123,7 @@ function Globe3DView({
         p.copy(bird.position).project(cam)
         marks.push({ x: ((p.x + 1) / 2) * w, y: ((1 - p.y) / 2) * h, r: 10 })
       }
-      // The words on the globe (an opening's name, a path's heading, a bird's name) are sprites.
+      // The words on the globe (a path's heading, a bird's name) are sprites.
       const words: Box[] = []
       scene.traverseVisible((o) => {
         if (!(o as THREE.Sprite).isSprite) return
@@ -2170,6 +2134,34 @@ function Globe3DView({
         const [dx, dy] = [(o.scale.x * perUnit) / 2, (o.scale.y * perUnit) / 2]
         words.push({ x0: xy[0] - dx, y0: xy[1] - dy, x1: xy[0] + dx, y1: xy[1] + dy })
       })
+      if (qth && wedgesOn.length > 0) {
+        const view: WedgeView = {
+          w,
+          h,
+          at: (ll) => onScreen(onGlobe(ll.lat, ll.lon, SECTOR_ALT)),
+          under: (x, y) => {
+            // Where the line of sight through (x, y) first meets the ground.
+            const dir = new THREE.Vector3((x / w) * 2 - 1, 1 - (y / h) * 2, 0.5).unproject(cam).sub(cam.position).normalize()
+            const hit = new THREE.Ray(cam.position, dir).intersectSphere(new THREE.Sphere(new THREE.Vector3(), radius), new THREE.Vector3())
+            if (!hit) return null
+            const { lat, lng } = g.toGeoCoords(hit)
+            return { lat, lon: lng }
+          },
+        }
+        const tags = placeWedgeTags(qth, wedgesOn, view, {
+          size: (label) => nameSize.get(label)!,
+          s,
+          panels,
+          // The ring, and the tag where it stands first: over the ring.
+          keep: at ? [{ x0: at[0] - tagSize.w / 2 - 2, y0: at[1] - 17 * s - tagSize.h, x1: at[0] + tagSize.w / 2 + 2, y1: at[1] + 10 * s }] : [],
+          marks,
+          words,
+        })
+        drawWedgeTags(ctx, tags, { s, k, halo: () => 'rgba(0, 0, 0, 0.8)' })
+        for (const tag of tags) if (tag.box) words.push(tag.box)
+        wedgeTagsRef.current = { tags, view }
+      }
+      if (!at) return
       const own = placeOwnTag({ at, size: tagSize, map: { w, h }, s, marks, panels, words, last: tagSpotRef.current })
       tagSpotRef.current = own?.tag?.spot ?? null
       if (own) drawOwnTag(ctx, own, text, { s, k, ink, paper })
@@ -2179,7 +2171,7 @@ function Globe3DView({
     return () => {
       scene.onBeforeRender = () => {}
     }
-  }, [ready, size, qth, myGrid, myCall, points, markers, panels, textScale, theme, paletteKey])
+  }, [ready, size, qth, myGrid, myCall, points, markers, wedges, show.openings, panels, textScale, theme, paletteKey])
 
   // Pointer event → wrap LAYOUT coords (the .map-hover tooltip is positioned in the
   // same layout space the globe is sized in). The .app UI zoom makes visual px ≠ layout
@@ -2235,6 +2227,16 @@ function Globe3DView({
     [wrapXY],
   )
 
+  // The openings' own hover, on the bare globe: a spot has its own, and wins.
+  const onWedgeHover = (e: PointerEvent<HTMLDivElement>) => {
+    const bare = e.target instanceof HTMLCanvasElement && e.buttons === 0
+    const on = wedgeTagsRef.current
+    const [x, y] = wrapXY(e.nativeEvent)
+    const text = bare && on && qth ? wedgeHoverAt(qth, on.tags, on.view, x, y, units) : null
+    // Off a spot, its own `onmouseleave` has already cleared the card.
+    if (text != null || bare) setHover((was) => (text == null ? null : was?.text === text && Math.hypot(was.x - x, was.y - y) < 40 ? was : { x, y, text }))
+  }
+
   // Stars exist but NONE matched (starred bird aged past the 30-day element
   // cutoff or left the group file) → the ★ filter hides every bird. Say so —
   // the 2-D map renders the same hint; a silently blank sky reads as broken.
@@ -2252,7 +2254,7 @@ function Globe3DView({
   const paused = useGlobeWebgl(globeRef, ready, () => kickRef.current())
 
   return (
-    <div ref={wrapRef} className="globe3d-wrap">
+    <div ref={wrapRef} className="globe3d-wrap" onPointerMove={onWedgeHover} onPointerLeave={() => setHover(null)}>
       <button
         type="button"
         className={`globe3d-spin${spin ? ' active' : ''}`}

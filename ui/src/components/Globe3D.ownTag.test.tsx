@@ -6,7 +6,7 @@
 // camera; the frame is the scene's own `onBeforeRender`, called as the renderer calls it.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { forwardRef, useEffect, useImperativeHandle } from 'react'
-import { act, cleanup, render } from '@testing-library/react'
+import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import type { ComponentProps } from 'react'
 import * as THREE from 'three'
 
@@ -40,6 +40,7 @@ vi.mock('react-globe.gl', async () => {
   const fake = {
     lights: () => [],
     getCoords: coords,
+    toGeoCoords: ({ x, y, z }: { x: number; y: number; z: number }) => ({ lat: 90 - (Math.acos(y / Math.hypot(x, y, z)) * 180) / Math.PI, lng: 90 - (Math.atan2(z, x) * 180) / Math.PI }),
     scene: () => scene.now,
     postProcessingComposer: () => ({ addPass() {}, passes: [] }),
     camera: () => ({ near: 0.05, updateProjectionMatrix: () => {} }),
@@ -220,5 +221,36 @@ describe('the callsign tag on the 3-D globe', () => {
     expect(own.length).toBeGreaterThan(5)
     for (const el of own) expect(takes(el), el.className).toBe(false)
     expect(takes(c.querySelector('[data-testid="globe"]')), 'the globe does').toBe(true)
+  })
+})
+
+describe("the openings' names on the 3-D globe", () => {
+  const live = (...openings: object[]) => ({ prop: { source: 'live', asOf: 1, spots: [], openings, dxpeditions: { workableNow: [] } } as never })
+  const o = { band: '20m', mode: 'Unknown', octant: 'E', bearingDeg: 90, maxKm: 9000, typicalKm: 2000, stations: 12 }
+  const named = () => ops.filter((x) => x.k === 'fillText' && x.a[0] === '20m open').map((x) => x.a.slice(1) as number[])
+
+  it('stand on the wedge while any of it shows, your station behind the globe or not, and go with the last of it', async () => {
+    localStorage.setItem('nexus.units', 'metric')
+    const page = await mount(live(o))
+    frame(42.5, -89)
+    expect(named()).toHaveLength(1)
+    const [x, y] = named()[0]
+    // On its name, and between it and the station: the wedge's own card.
+    const canvas = document.createElement('canvas')
+    page.querySelector('.globe3d-wrap')!.append(canvas)
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, width: 800, height: 600 } as DOMRect)
+    const card = () => page.querySelector('.map-hover')?.textContent ?? null
+    for (const [px, py] of [[x, y], [400 + (x - 400) / 2, 300 + (y - 300) / 2]]) {
+      fireEvent.pointerMove(canvas, { clientX: px, clientY: py })
+      expect(card()).toContain('20m open · E (90°) · 12 stations')
+    }
+    fireEvent.pointerMove(canvas, { clientX: 200, clientY: 300 })
+    expect(card(), 'CONTROL: west of the station there is no wedge').toBeNull()
+    // From 100 degrees east of the station, only the far end shows.
+    frame(10, 15)
+    expect(tags(), 'CONTROL: the station is behind the globe').toEqual([])
+    expect(named(), 'the far end is named').toHaveLength(1)
+    frame(-42.5, 91)
+    expect(named(), 'and gone with the wedge').toEqual([])
   })
 })

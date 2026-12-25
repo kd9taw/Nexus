@@ -375,6 +375,8 @@ const MIGRATED = [
   'components/SettingsStreetMaps.tsx',
   'propViz.ts',
   'openingAlert.ts',
+  // An opening's name and hover on the maps, both 2-D and 3-D.
+  'features/openingWedges.ts',
   'stormAlert.ts',
   // The Kp-now words and the aurora chip's watch word (caps and ovals).
   'capsNow.ts',

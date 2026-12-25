@@ -198,6 +198,9 @@ export interface OpeningView {
   octant: string
   bearingDeg: number
   maxKm: number
+  /** The distance within which 8 of 10 of the stations behind the opening are: how far the maps draw
+   *  it (features/openingWedges). Absent from an older station. */
+  typicalKm?: number
   probability: number
   stations: number
   confidence: string

@@ -37,6 +37,9 @@ pub struct OpeningView {
     pub octant: String,
     pub bearing_deg: f32,
     pub max_km: f32,
+    /// The distance within which 8 of 10 of the stations behind the opening are: how far the maps
+    /// draw it. Nothing else reads it.
+    pub typical_km: f32,
     /// Legacy 0..1 opening-strength score consumed by the map LUT (MapView).
     /// Currently equals `confidence_score`; kept distinct so the map render path
     /// is unaffected if the two are given separate meanings later.
@@ -302,6 +305,7 @@ fn project_opening(
         octant: compass_octant(f.bearing_mean_deg).to_string(),
         bearing_deg: f.bearing_mean_deg as f32,
         max_km: f.max_km as f32,
+        typical_km: f.typical_km as f32,
         probability: confidence,
         stations,
         confidence: confidence_word(confidence).label().to_string(),

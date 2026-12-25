@@ -146,6 +146,11 @@ What some of the layers draw:
   bars.
 - **Ionosonde MUF** shows the measured MUF at each ionosonde and between them. The
   **Propagation** board adds a card with the MUF at your location and the highest band open.
+- **Opening sectors (mode)** draws a wedge from your grid towards each live opening, in the colour
+  of its kind. It ends at the distance within which 8 of 10 of the opening's stations lie, and
+  never past 5,000 km. A small arrow at its far edge means a path goes farther. Point at the
+  wedge or its name for the band, the kind, the direction, both distances and the number of
+  stations. **20m open**, with no kind, means Nexus cannot tell which kind of opening it is.
 - **Live spots** are placed by grid, fade with age, and are coloured by what they are worth to
   your log, or by signal strength.
 - **Satellites (amateur)** move in real time, each with a fading trail behind and a dashed path

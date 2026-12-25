@@ -146,6 +146,7 @@ vi.mock('react-globe.gl', async () => {
 })
 
 import Globe3D, { SECTOR_CAP_DEG, globeNear } from './Globe3D'
+import { gridToLatLon, haversineKm } from '../grid'
 import { sectorRing } from '../mapGeo'
 import * as THREE from 'three'
 // The geometry three-globe itself builds a wedge's cap with; it needs no WebGL.
@@ -715,15 +716,18 @@ describe('Globe3D hands globe.gl the same layer accessors across a snapshot', ()
 //    other, and which one that is changed from triangle to triangle. The pixels are held by the globefills probe in a
 //    real browser; here, the material and the triangles that decide it.
 describe('the opening wedges on the globe', () => {
-  const opening = (mode: string, bearingDeg: number) => ({ band: '6m', mode, octant: 'S', bearingDeg, maxKm: 12000, probability: 0.7 })
+  const opening = (mode: string, bearingDeg: number) => ({ band: '6m', mode, octant: 'S', bearingDeg, maxKm: 12000, typicalKm: 2100, probability: 0.7, stations: 9 })
 
-  it('every wedge is a fill that writes no depth, with no walls and no stroke, all at one height', async () => {
-    const prop = { ...snapshot([]), openings: [opening('Unknown', 170), opening('Sporadic-E', 190), opening('Sporadic-E', 215)] } as unknown as PropagationSnapshot
+  it('every fill writes no depth, with no walls and no stroke, all at one height', async () => {
+    const prop = { ...snapshot([]), openings: [opening('Unknown', 170), opening('Sporadic-E', 190), opening('Sporadic-E', 215), opening('Meteor scatter', 300)] } as unknown as PropagationSnapshot
     await act(async () => {
       render(<Globe3D {...props(prop, [])} />)
     })
     const last = renders[renders.length - 1] as Record<string, any>
+    // The two green ones overlap: one area, so that no strip of it is darker.
     expect(last.polygonsData).toHaveLength(3)
+    const far = Math.max(...last.polygonsData.flatMap((d: any) => d.geometry.coordinates[0].map(([lon, lat]: number[]) => haversineKm(gridToLatLon('EN52')!, { lat, lon }))))
+    expect(far, 'drawn to where 8 of 10 stations are').toBeCloseTo(2100, 0)
     for (const d of last.polygonsData) {
       const m = last.polygonCapMaterial(d) as THREE.MeshBasicMaterial
       expect(m.depthWrite, 'a fill that writes depth hides the wedge under it in patches').toBe(false)
