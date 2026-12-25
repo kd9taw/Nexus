@@ -157,7 +157,7 @@ fn wait_count(sim: &Simulator, text: &str, n: usize) -> usize {
 fn wait_all_read(d: &FlexDaemon) {
     let level = tempo_net::flex::encode::Command::SliceAudioLevel {
         slice: 0,
-        level: 50.into(),
+        level: 50,
     };
     let answer = d.session().request(level, WAIT);
     assert!(answer.is_ok(), "the radio answers: {answer:?}");
