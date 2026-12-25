@@ -3081,7 +3081,7 @@ export function SettingsPanel({
   // show a green/red result with the read frequency or a specific error.
   const handleTestCat = async () => {
     if (!form || catTesting) return
-    const press = saving.press(waitingIn('radio'))
+    const press = saving.press(pressedIn('radio'))
     if (!form.mycall.trim()) {
       setError(t('settings.cat.callsignRequired'))
       return
@@ -3125,7 +3125,7 @@ export function SettingsPanel({
   const handleAutoTestPorts = async (base?: typeof form) => {
     const f = base ?? form
     if (!f) return
-    const press = saving.press(waitingIn('radio'))
+    const press = saving.press(pressedIn('radio'))
     const page = (s: Settings | null) => ({ ...(s ?? f) }) as unknown as Record<string, unknown>
     const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
     const [asPressed, wasSaved] = [page(formRef.current), page(savedRef.current)]
@@ -3446,7 +3446,7 @@ export function SettingsPanel({
   // A confirmation download signs in with the login on the page: it saves that service's own group first, and
   // nothing else that waits.
   const saveLogin = (payload: Settings, group: ApplyGroup): Promise<AppSnapshot> =>
-    saving.send(saving.press(waitingIn(group)), async (press) => {
+    saving.send(saving.press(pressedIn(group)), async (press) => {
       const { values } = press
       const line = lineOf(press)
       const was = savedRef.current ?? payload
@@ -3467,6 +3467,9 @@ export function SettingsPanel({
   saveDueRef.current = saveDue
   const waitingKeys = (): string[] => saving.changed().filter(waits)
   const waitingIn = (group: ApplyGroup): string[] => waitingKeys().filter((k) => groupOf(k) === group)
+  // ⛔ What a press on this group's button sends: also what an earlier one still under way has with another value.
+  const pressedIn = (group: ApplyGroup): string[] =>
+    [...new Set([...waitingIn(group), ...saving.changedSincePress().filter((k) => groupOf(k) === group)])]
   const nameWaiting = (key: string) => waitingName(key, saving.shownOf(key))
   // The names of these settings. One that only moves with another (a radio's model name) has none of its own, and is
   // named only where nothing else is.
@@ -3609,7 +3612,7 @@ export function SettingsPanel({
       return Object.fromEntries(boxes.map((k) => [k, String(now[k] ?? '').trim()]))
     }
     const pressed = onPage()
-    const press = saving.press(group === 'radio' ? [] : waitingIn(group))
+    const press = saving.press(group === 'radio' ? [] : pressedIn(group))
     const radio = group === 'radio' ? (pickedRef.current ?? null) : null
     const named = (keys: readonly string[]) => keys.map(nameWaiting).join(', ')
     const missing = names.filter((k) => !pressed[k])
@@ -3656,8 +3659,8 @@ export function SettingsPanel({
     !catTesting && !editingOtherRadio && (form?.rigModel ?? 0) !== 0 && keys.some((k) => !SOUND_KEYS.includes(k as SettingKey))
   const applyGroup = async (group: ApplyGroup) => {
     // The radio in use is applied and asked: Test CAT's own press, which applies its group first.
-    if (group === 'radio' && asksRadio(waitingIn(group))) await handleTestCat()
-    else await applyKeys(waitingIn(group))
+    if (group === 'radio' && asksRadio(pressedIn(group))) await handleTestCat()
+    else await applyKeys(pressedIn(group))
   }
   // Pressed and not sent yet, and now put back or gone from the page: it is not sent.
   const strike = (keys: readonly string[]) =>

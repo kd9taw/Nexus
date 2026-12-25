@@ -128,6 +128,8 @@ export function useSaving({ form, formRef, baseline, edited, save, stood, shows,
   const turn = useRef<Promise<void> | null>(null)
   // Pressed, and its turn not come yet.
   const pending = useRef(new Set<Press>())
+  /** Every press sent and not answered yet, the one being saved among them. */
+  const underWay = useRef(new Set<Press>())
   // Which change of the page each setting was last part of: what one control moved together is saved together.
   const moved = useRef(new Map<string, number>())
   const moves = useRef(0)
@@ -354,11 +356,13 @@ export function useSaving({ form, formRef, baseline, edited, save, stood, shows,
     }
   }
   /** Save `press` (or do `job` with it) once its turn has come. */
-  const send = <R = SaveAnswer,>(p: Press, job?: (press: Press) => Promise<R>): Promise<R> =>
-    alone(() => {
+  const send = <R = SaveAnswer,>(p: Press, job?: (press: Press) => Promise<R>): Promise<R> => {
+    underWay.current.add(p)
+    return alone(() => {
       pending.current.delete(p)
       return job ? job(p) : (store(p) as Promise<R>)
-    })
+    }).finally(() => underWay.current.delete(p))
+  }
 
   useLayoutEffect(() => {
     const was = seen.current && record(seen.current)
@@ -518,6 +522,13 @@ export function useSaving({ form, formRef, baseline, edited, save, stood, shows,
     beside,
     answered,
     changed,
+    /** Pressed, not answered yet, and changed on the page since: put back to what the station has now, it is no change
+     *  yet, and is one as soon as that press is saved. */
+    changedSincePress: (): string[] => {
+      const sent = Object.assign({}, ...[...underWay.current].map((p) => p.values)) as Record<string, unknown>
+      const now = record(formRef.current!)
+      return Object.keys(sent).filter((k) => !same(now[k], sent[k]))
+    },
     /** Everything typed on the page that the station does not have: what waits, what was refused, a box still open, and
      *  what is being saved this moment. */
     unsent: (): string[] => {

@@ -461,6 +461,24 @@ describe('the radio, asked', () => {
     expect(waitsInBar('radio')).toBe('')
   })
 
+  it('turned on and applied, turned off again and applied while the first is still under way: off is what the station gets', async () => {
+    const go = await inRadio({ catRtsKeysPtt: false })
+    expect(station.catRtsKeysPtt, 'CONTROL').toBe(false)
+    set(port(), 'COM8')
+    fireEvent.click(rts())
+    await wait()
+    fireEvent.click(applyOf('radio')!)
+    await wait()
+    fireEvent.click(rts())
+    await wait()
+    fireEvent.click(applyOf('radio')!)
+    await go()
+    await turns()
+    expect(saves().map((s) => s.catRtsKeysPtt)).toEqual(expect.arrayContaining([true]))
+    expect(station.catRtsKeysPtt, 'saved').toBe(false)
+    expect(waitsInBar('radio')).toBe('')
+  })
+
   const rts = () => box('catRtsKeysPtt')
   /** The radio is being asked, by Test CAT or by the search for its port, and has not answered. */
   const asked = async (cmd: 'testCat' | 'probeCatPorts') => {
