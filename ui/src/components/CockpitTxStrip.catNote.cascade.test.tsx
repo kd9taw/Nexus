@@ -27,7 +27,7 @@ afterEach(cleanup)
 const n = vi.fn()
 
 describe('the CAT words take no room the strip lays out by', () => {
-  it("FT's: they ride in the note cell, one height always, its words ending in an ellipsis", () => {
+  it("FT's: they ride in the note cell, one height always, its words on two rows at most and ending in an ellipsis", () => {
     const { container } = render(
       <OperateQsoStrip qso={null} radio={radio} onSetMode={n} onCallCq={n} onResend={n} onFreetext={n} onLog={n}
         onSetTxEnabled={n} onSetTune={n} onHaltTx={n} onSetHoldTxFreq={n} />,
@@ -39,7 +39,8 @@ describe('the CAT words take no room the strip lays out by', () => {
     expect(css(cell, 'flex')).toBe('1 1 0%')
     expect(css(cell, 'height'), 'one height, words or none').toBe('calc(1.6em + 2px)')
     expect(css(words, 'min-width')).toBe('0px')
-    expect(css(words, 'white-space')).toBe('nowrap')
+    expect(css(words, '-webkit-line-clamp'), 'a second row before the ellipsis, inside the one height').toBe('2')
+    expect(css(words, 'white-space')).toBe('normal')
     expect(css(words, 'overflow')).toBe('hidden')
     expect(css(words, 'text-overflow')).toBe('ellipsis')
   })

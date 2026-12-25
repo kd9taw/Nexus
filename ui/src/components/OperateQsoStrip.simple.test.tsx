@@ -158,6 +158,32 @@ describe('what is drawn with no press', () => {
   })
 })
 
+// The callsign's room (#750) came out of the message cell: "K1ABC KD9TAW R-10" lost its report on a laptop.
+describe('the message going out is never cut while two rows would hold it', () => {
+  const widths = (text: number, room: number) => {
+    vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockReturnValue(text)
+    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(room)
+  }
+  afterEach(() => vi.restoreAllMocks())
+  const msg = (l: 'simple' | 'full') => draw(l, 'lg').strip.querySelector<HTMLElement>('.cq-now-msg')!
+
+  it('too long for its row: two rows, and whole on hover', () => {
+    widths(180, 150)
+    const m = msg('simple')
+    expect(m.classList.contains('two-rows')).toBe(true)
+    expect(m.textContent).toBe(QSO.txNow)
+    expect(m.title).toBe(QSO.txNow)
+  })
+  it('fits: one row, as ever', () => {
+    widths(150, 150)
+    expect(msg('simple').classList.contains('two-rows')).toBe(false)
+  })
+  it('Full draws the message as it did', () => {
+    widths(180, 150)
+    expect(msg('full').outerHTML).toBe(`<span class="cq-now-msg mono">${QSO.txNow}</span>`)
+  })
+})
+
 describe('⋯ opens the sheet and fires nothing', () => {
   it('pressing ⋯ calls no handler, moves no cell, and draws the free text, the period, Skip Tx1, the countdown and Drive', () => {
     const { strip, more, spies } = draw('simple', 'md')

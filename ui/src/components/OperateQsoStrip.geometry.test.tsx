@@ -167,6 +167,7 @@ const EN: StripWidths = {
   arm: 468,
   role: 132,
   free: 230,
+  freeGive: 0,
   period: 264,
   meters: 300,
   rotor: 0,
@@ -197,6 +198,15 @@ describe('the strip’s form is decided live from its cells’ fixed widths (`fi
     // The free-text cell's line too long for the window: it takes a line of its own (Send was cut at 780×438 @175 %).
     expect(at(FOUR - 1)).toBe('five')
     expect(at(FIVE - 1), 'nothing fits: the shortest lines').toBe('five')
+  })
+  it('beside the short state cell the free-text box gives way before a line is added; the long forms never count on it', () => {
+    const at = (room: number) => fitForm({ ...EN, freeGive: 130, room }, false)
+    expect(at(WIDE - 1)).toBe('shared')
+    expect(at(SHARED - 1)).toBe('one')
+    expect(at(ONE - 130)).toBe('one')
+    expect(at(ONE - 131)).toBe('two')
+    // CONTROL: with nothing to give, the same rooms take a line more.
+    expect(fitForm({ ...EN, room: ONE - 130 }, false)).toBe('two')
   })
   it('the meters end a one-line form and take a line of their own below it', () => {
     expect(fitForm({ ...EN, room: WIDE }, true), 'the one-line form with the meters is longer').not.toBe('wide')
@@ -402,7 +412,7 @@ describe('the strip’s fit re-runs when any measured cell resizes', () => {
 describe('the rotor’s width, once seen, holds the form through the rotor’s remount', () => {
   it('a rotor that is wide on line 1 and empty once moved does not flip the form back', () => {
     const W: Record<string, number> = { arm: 492, role: 140, free: 418, period: 352, meters: 294 }
-    const RULE: Record<string, number> = { state: 240, stateShort: 134, msg: 214, note: 144, noteTight: 54 }
+    const RULE: Record<string, number> = { freeBox: 418, freeFloor: 418, state: 240, stateShort: 134, msg: 214, note: 144, noteTight: 54 }
     const ROOM = 2213
     const rect = (width: number) => ({ width, height: 32, left: 0, top: 0, right: width, bottom: 32, x: 0, y: 0, toJSON() {} }) as DOMRect
     const spyRect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
@@ -433,5 +443,43 @@ describe('the rotor’s width, once seen, holds the form through the rotor’s r
       spyRect.mockRestore()
       spyOffset.mockRestore()
     }
+  })
+})
+
+// THE FREE-TEXT CELL IS COUNTED BY WHAT IT HOLDS, NOT AS DRAWN. Its box gives way beside the short state cell, and a cell
+// squeezed by a line too long for it measures less than its box and buttons: read as drawn, that line looked like one that
+// fits, the form stood, and Send was drawn over the period (1366×768 at Larger text).
+describe('a free-text cell already squeezed does not make its own line fit', () => {
+  it('the form is the one its box at the floor and its whole buttons fit', () => {
+    const RULE: Record<string, number> = { freeBox: 220, freeFloor: 90, state: 300, stateShort: 200, msg: 270, note: 180, noteTight: 60 }
+    const W: Record<string, number> = { arm: 500, role: 150, free: 40, period: 300, meters: 400 }
+    const formAt = (room: number) => {
+      const rect = (width: number) => ({ width, height: 32, left: 0, top: 0, right: width, bottom: 32, x: 0, y: 0, toJSON() {} }) as DOMRect
+      const spies = [
+        vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+          if (this.classList.contains('ftstrip-line')) return rect(room)
+          if (this.dataset.w) return rect(RULE[this.dataset.w] ?? 0)
+          if (this.parentElement?.dataset.cell === 'free' && this.tagName === 'BUTTON') return rect(70)
+          return rect(W[this.dataset.cell ?? ''] ?? 0)
+        }),
+        vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (this: HTMLElement) {
+          return this.classList.contains('ftstrip-line') ? room : 0
+        }),
+      ]
+      const n = vi.fn()
+      const { container } = render(
+        <FrameInfoProvider value={{ tier: 'md', width: 1300, widgets: new Set() }}>
+          <OperateQsoStrip qso={null} radio={BASE_RADIO} onSetMode={n} onCallCq={n} onResend={n} onFreetext={n} onSetTxEnabled={n} onSetTune={n}
+            onHaltTx={n} onSetHoldTxFreq={n} telemetry={<i />} />
+        </FrameInfoProvider>,
+      )
+      const form = container.querySelector('.cockpit-ftstrip')!.getAttribute('data-strip-form')
+      spies.forEach((s) => s.mockRestore())
+      cleanup()
+      return form
+    }
+    // Line 2 of `two`: 200 + (90 + Send's 70) + 300 + 400 = 1060 (this sheetless host has no gaps).
+    expect(formAt(1060)).toBe('two')
+    expect(formAt(1050)).toBe('twoOwn')
   })
 })
