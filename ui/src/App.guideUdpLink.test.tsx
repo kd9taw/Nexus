@@ -237,3 +237,21 @@ describe('#353 — the WSJT-X note in Getting started opens the switch it names'
     expect(document.getElementById('settings-wsjtx-udp')).not.toBeNull()
   })
 })
+
+describe('the first-run nudge "Set your callsign & station in Settings"', () => {
+  it('lands on the callsign, not on the front page', async () => {
+    const was = snapshot.mycall
+    snapshot.mycall = ''
+    try {
+      window.location.hash = '#operate'
+      render(<App />)
+      await waitFor(() => expect(document.querySelector('.app.loading')).toBeNull())
+      fireEvent.click(await screen.findByRole('button', { name: EN['onboarding.setStation'] }))
+      const page = await findPageRow(EN['settings.tabs.station'])
+      await waitFor(() => expect(page.getAttribute('aria-selected')).toBe('true'))
+      await waitFor(() => expect(scrolledTo).toContain('settings-operator-radio'))
+    } finally {
+      snapshot.mycall = was
+    }
+  })
+})

@@ -8,7 +8,7 @@
 //
 // SHUT, THE SETTINGS ARE HIDDEN, NOT GONE: half-typed text stays, and a control that a Save finds out of range opens
 // its line, because the browser cannot show its message on a hidden box and the Save would stop without a word.
-import { createContext, useContext, useId, useState } from 'react'
+import { useContext, useId, useState } from 'react'
 import type { ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { ChevronRight } from 'lucide-react'
@@ -16,13 +16,8 @@ import { t } from '../i18n'
 import { connState, dotClass, stateLabel, whenText } from '../settings/connHealth'
 import type { CredStatus } from '../types'
 import { ChangedCount } from './SettingsChanged'
-import { SettingsOpenTarget } from './SettingsGroup'
+import { SettingsLanding, SettingsOpenTarget, type Landed } from './SettingsGroup'
 import { SettingsHelpAlways, SettingsReveal } from './SettingsHelp'
-
-/** Where a link or a search has just brought the operator, a new object each time. Brought to a whole section, its lines
- *  open: what they came for is behind one of them, and it is on the page, as it was when nothing was shut. A press on
- *  the section list only goes there. */
-export const SettingsLanding = createContext<{ at: string } | null>(null)
 
 export interface LineState {
   dot: 'on' | 'bad' | 'warn' | 'off'
@@ -79,11 +74,11 @@ export function ServiceLine({ name, target, state, children }: Props) {
   const id = useId()
   // Opened in the very draw that brings the operator here, not after it: the panel scrolls to the section as it then
   // stands, and a line that opened later would leave the page hundreds of pixels past it.
-  const [seen, setSeen] = useState<{ aim: string | null; landing: { at: string } | null }>({ aim: null, landing: null })
+  const [seen, setSeen] = useState<{ aim: string | null; landing: Landed | null }>({ aim: null, landing: null })
   if (seen.aim !== aim || seen.landing !== landing) {
     setSeen({ aim, landing })
     const aimed = seen.aim !== aim && aim === target
-    const landed = seen.landing !== landing && (landing?.at === target || landing?.at === target.split('--')[0])
+    const landed = seen.landing !== landing && landing?.whole && (landing.at === target || landing.at === target.split('--')[0])
     if (aimed || landed) setChosen(true)
   }
   return (

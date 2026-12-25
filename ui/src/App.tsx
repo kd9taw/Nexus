@@ -4910,7 +4910,7 @@ function App() {
 
           {needsOnboarding && (
             <OnboardingBanner
-              onOpenSettings={() => handleView('settings')}
+              onOpenSettings={() => openSettingsAt('operator-radio')}
               onDismiss={handleDismissOnboarding}
             />
           )}

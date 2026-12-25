@@ -145,7 +145,7 @@ import { StationHealthProvider } from './StationHealth'
 import type { Landing } from '../settings/stationHealth'
 import { SettingsContestingTab } from './SettingsContestingTab'
 import { SettingsConnections, SettingsLogPrograms } from './SettingsServicesTab'
-import { ServiceLine, programState, SettingsLanding } from './ServiceLine'
+import { ServiceLine, programState } from './ServiceLine'
 import { setHelpAlways, useHelpAlways } from '../settings/helpAlways'
 import { SettingsLogbookTab } from './SettingsLogbookTab'
 import { SettingsRotatorAmpLimits, baudForRotator } from './SettingsRotatorAmpTab'
@@ -179,7 +179,7 @@ import type { PaletteRoleId, PaletteSelection } from '../features/paletteRoles'
 import { LiveLevelMeter, LiveRxLevelDb, SmeterStatsLine } from './LiveMeters'
 import { TxMeters } from './TxMeters'
 import { MiniSpectrum } from './MiniSpectrum'
-import { SettingsGroup, SettingsOpenTarget } from './SettingsGroup'
+import { SettingsGroup, SettingsLanding, SettingsOpenTarget, type Landed } from './SettingsGroup'
 import { SettingsRail } from './SettingsRail'
 import { SettingsSearch } from './SettingsSearch'
 import { PageWasUnder } from './SettingsWasUnder'
@@ -1650,12 +1650,12 @@ export function SettingsPanel({
     setTab(target.tab)
     const at = target.group ?? target.section ?? null
     setOpenTarget(at)
-    setLanding(to.help || at === null ? null : { at })
+    setLanding(at === null ? null : { at, whole: !to.help })
     setHelpTarget(to.help ? { name: to.help } : null)
     setLineTarget({ setting: to.setting })
   }
-  // Where a link or a search has just landed: a service's one line opens for it (ServiceLine.tsx).
-  const [landing, setLanding] = useState<{ at: string } | null>(null)
+  // Where a link, a search or the section list has just landed: a disclosure and a service's one line open for it.
+  const [landing, setLanding] = useState<Landed | null>(null)
   const always = useHelpAlways()
   const foldingTab =
     foldsSettings(form?.experienceLevel) &&
@@ -1670,7 +1670,7 @@ export function SettingsPanel({
     setTab(resolvedTarget.tab)
     const at = resolvedTarget.group ?? resolvedTarget.section ?? null
     setOpenTarget(at)
-    setLanding(at === null ? null : { at })
+    setLanding(at === null ? null : { at, whole: true })
     setHelpTarget(null)
   }, [resolvedTarget])
   /** A link inside Settings to one of its own sections, on whichever page the registry has it. */
@@ -1678,6 +1678,7 @@ export function SettingsPanel({
     const at = resolveTarget(section)
     if (at) setTab(at.tab)
     setOpenTarget(section)
+    setLanding({ at: section, whole: true })
     setHelpTarget(null)
   }
   // The cards' one scroller, which the section list reads and follows, and the tall-card measure below.
@@ -1765,7 +1766,7 @@ export function SettingsPanel({
       cancelAnimationFrame(outer)
       cancelAnimationFrame(inner)
     }
-  }, [openTarget, tab, resolvedTarget, helpTarget])
+  }, [openTarget, tab, resolvedTarget, helpTarget, landing])
   // Which radio the Radio-tab form is currently EDITING — decoupled from which radio is operating
   // (activeRadioId). Editing a non-active radio writes just that profile (no live rig swap).
   const [editingRadioId, setEditingRadioId] = useState<number | undefined>(activeRadioId)
@@ -3813,7 +3814,7 @@ export function SettingsPanel({
     const at = openTarget ?? helpTarget?.name ?? ''
     if (/^rig-(?!sharing|more)/.test(at) || at === 'audio' || /^settings\.(rigControl|audio)/.test(at)) setGroupOpen('radio', true)
     else if (at === 'rotator' || at.startsWith('settings.rotator')) setGroupOpen('rotator', true)
-  }, [openTarget, resolvedTarget, helpTarget])
+  }, [openTarget, resolvedTarget, helpTarget, landing])
   // The names of what is typed and not saved, kept while that is so, for a Nexus that closes, restarts or crashes.
   // After each draw: a change's own name is read off the page it is drawn on.
   const noteId = useId()
@@ -4081,7 +4082,7 @@ export function SettingsPanel({
           const at = target.group ?? target.section ?? null
           setOpenTarget(at)
           // A help text opens the line it stands behind, not the whole section.
-          setLanding(help || at === null ? null : { at })
+          setLanding(at === null ? null : { at, whole: !help })
           setHelpTarget(help ? { name: help } : null)
         }} />
         <span className="settings-build" title={t('settings.panel.build.title')}>
@@ -4169,10 +4170,9 @@ export function SettingsPanel({
           scroller={scrollRef}
           tab={changedOpen ? 'changed' : tab}
           onPick={(id) => {
-            // A second click on the same place scrolls again; a new one lands as a deep link does
-            // (the effect below), opening a disclosure on the way.
-            if (id === openTarget) document.getElementById(`settings-${id}`)?.scrollIntoView({ block: 'start', behavior: 'smooth' })
-            else setOpenTarget(id)
+            // Lands as a deep link does, opening a disclosure on the way; a second click on the same place too.
+            setOpenTarget(id)
+            setLanding({ at: id, whole: false })
             setHelpTarget(null)
           }}
         />
@@ -4192,7 +4192,7 @@ export function SettingsPanel({
               onGo={(at) => {
                 setTab(tabOf(at))
                 setOpenTarget(at)
-                setLanding({ at })
+                setLanding({ at, whole: true })
               }}
             />
           )}

@@ -97,7 +97,7 @@ export function useRadioSwitchNotice({ snap, policy, selectRadio, openSettingsAt
     const id = pushToast(message, 'info', RADIO_SWITCH_NOTICE_MS, {
       action: undo,
       actionLabel: t('radioSwitch.undo'),
-      secondaryAction: () => latest.current.openSettingsAt('radios'),
+      secondaryAction: () => latest.current.openSettingsAt('radio-routing'),
       secondaryLabel: t('radioSwitch.why'),
     })
     shown.current = { id, toId: to }
