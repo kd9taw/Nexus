@@ -603,6 +603,9 @@ interface Props {
    * station it works and the over it sends — a logger's Reply to a CQ is worked there, with no
    * click on this screen (a field report). */
   contest?: { state: string; dxcall?: string | null; txNow?: string | null } | null
+  /** The over on the air now (`snap.txOnAir`): the TX line shows it until it ends, ahead of the one
+   * queued next, as WSJT-X's "Tx:" label does. Our 73 leaves nothing queued behind it. */
+  txOnAir?: string | null
   /** Switch the sequencer role (Call CQ / Monitor S&P). */
   onSetMode: (mode: ModeRequest) => void
   /** Start a CQ run with the Tx6 row's text, as WSJT-X's CQ is its Tx6 box: a CQ word typed there
@@ -857,6 +860,7 @@ export function OperateQsoStrip({
   qso,
   contestRunning,
   contest,
+  txOnAir,
   onSetMode,
   onCallCq,
   callCqText,
@@ -1225,7 +1229,7 @@ export function OperateQsoStrip({
       <div key="msg" data-cell="msg" className={`ftstrip-cell ftstrip-msg cq-now${stalled ? ' stalled' : ''}`} role="status">
         <span className="cq-now-label">{stalled ? t('operate.strip.now.stalled') : TX_LABEL}</span>
         <span className="cq-now-msg mono">
-          {noTx ? t('operate.strip.now.rxOnly') : isBeacon ? t('operate.strip.now.beacon') : (txNow ?? t('operate.strip.now.listening'))}
+          {noTx ? t('operate.strip.now.rxOnly') : isBeacon ? t('operate.strip.now.beacon') : (txOnAir ?? txNow ?? t('operate.strip.now.listening'))}
         </span>
       </div>
     ),
@@ -1238,7 +1242,7 @@ export function OperateQsoStrip({
         <div key="msgnote" data-cell="msgnote" className={`ftstrip-cell ftstrip-msg ftstrip-msgnote cq-now${stalled ? ' stalled' : ''}`} role="status">
           <span className="cq-now-label">{stalled ? t('operate.strip.now.stalled') : TX_LABEL}</span>
           <span className="cq-now-msg mono">
-            {noTx ? t('operate.strip.now.rxOnly') : isBeacon ? t('operate.strip.now.beacon') : (txNow ?? t('operate.strip.now.listening'))}
+            {noTx ? t('operate.strip.now.rxOnly') : isBeacon ? t('operate.strip.now.beacon') : (txOnAir ?? txNow ?? t('operate.strip.now.listening'))}
           </span>
         </div>
       ),

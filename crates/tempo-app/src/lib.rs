@@ -1145,6 +1145,7 @@ impl AppState {
             contest_cq_typed: false,
             cq_type: None,
             contest_tx_now: None,
+            tx_on_air: None,
             freedv: None,
         }
     }

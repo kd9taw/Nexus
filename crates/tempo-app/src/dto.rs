@@ -6101,6 +6101,11 @@ pub struct AppSnapshot {
     /// the Remote never receives this field.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub contest_tx_now: Option<String>,
+    /// The text of the slot over on the air ([`crate::engine::Engine::tx_on_air`]), while it is:
+    /// what the Operate strip's TX line shows until the over ends, ahead of the over queued next.
+    /// `None`, and then not sent at all, everywhere else.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tx_on_air: Option<String>,
     /// FreeDV's own app beside Nexus ([`crate::freedv`]): its two listeners, the last contact it
     /// logged and the calls it heard. `None`, and then not sent at all, while neither listener is
     /// wanted, so every other snapshot is the one it always was. For the screens on this
