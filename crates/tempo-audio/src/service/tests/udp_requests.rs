@@ -438,7 +438,7 @@ fn a_refused_request_is_one_line_in_the_diagnostic_log() {
         "Reply",
         ANOTHER_COMPUTER,
         "Settings",
-        "Integrations & Feeds",
+        "Settings ▸ Other programs ▸ WSJT-X and programs that speak its UDP",
     ] {
         assert!(lines[0].contains(word), "{word} in: {}", lines[0]);
     }

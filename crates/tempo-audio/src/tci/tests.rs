@@ -700,6 +700,53 @@ fn another_programs_key_shows_and_ours_is_refused_meanwhile() {
     assert_eq!(c.ask("T 0", 1), "RPRT 0\n");
 }
 
+/// ⛔ Nor once Stop TX or TX Off has come: neither a key nor the SDR program's own tune carrier. An
+/// unkey goes out whatever was pressed, and a press after the stop keys.
+#[test]
+fn no_key_goes_out_once_a_stop_has_come() {
+    use tempo_app::engine::StopTx;
+    let sim = esdr3([]);
+    let d = daemon(&sim);
+    let mut c = Client::connect(&d);
+    assert_eq!(c.ask("M USB 0", 1), "RPRT 0\n");
+    let stop = StopTx::default();
+    d.set_stop_tx(stop.clone());
+    for press in [StopTx::press, StopTx::press_tx_off] {
+        press(&stop);
+        assert_eq!(c.ask("T 1", 1), "RPRT -1\n");
+        let tune = d.tune_on(300, None, || true);
+        assert_eq!(tune, Err(super::TUNE_LET_GO.to_string()));
+        assert!(keys(&sim.log()).is_empty());
+    }
+    d.set_stop_tx(StopTx::default());
+    assert_eq!(c.ask("T 1", 1), "RPRT 0\n");
+    wait_log(&sim, "the key", |log| keys(log).len() == 1);
+    d.set_stop_tx(stop);
+    assert_eq!(c.ask("T 0", 1), "RPRT 0\n");
+    wait_log(&sim, "the unkey", |log| unkeys(log) == 1);
+}
+
+/// ⛔ Nor on the connection of a radio no longer in use; its unkey still goes out.
+#[test]
+fn no_key_goes_out_to_a_radio_no_longer_in_use() {
+    let sim = esdr3([]);
+    let d = daemon(&sim);
+    let mut c = Client::connect(&d);
+    assert_eq!(c.ask("M USB 0", 1), "RPRT 0\n");
+    let left = crate::rig::tests::stops_of_a_radio_left();
+    d.set_stop_tx(left.clone());
+    assert_eq!(c.ask("T 1", 1), "RPRT -1\n");
+    assert!(d.tune_on(300, None, || true).is_err());
+    assert!(keys(&sim.log()).is_empty());
+    // Watched from here on: another program may key it.
+    d.set_stop_tx(left.for_any_radio());
+    assert_eq!(c.ask("T 1", 1), "RPRT 0\n");
+    wait_log(&sim, "the key", |log| keys(log).len() == 1);
+    d.set_stop_tx(left);
+    assert_eq!(c.ask("T 0", 1), "RPRT 0\n");
+    wait_log(&sim, "the unkey", |log| unkeys(log) == 1);
+}
+
 /// No key goes out while the server forbids transmitting (at the shim): refused, with the
 /// server's reason in the operator's words, and nothing keyed.
 #[test]
@@ -1610,7 +1657,7 @@ fn a_tci_switch_with_nothing_left_a_grown_queue_or_no_over_open_changes_nothing(
 
 /// ⭐⭐ NEVER A SILENT OVER, PART WAY THROUGH EITHER. The SDR program stops
 /// pulling Nexus's audio part way through an over and stays keyed. The daemon ends the over: our
-/// stop goes out once the last pull is older than the chrono window, and the radio loop reads why,
+/// stop goes out once the program has asked for nothing for the chrono window, and the radio loop reads why,
 /// as it reads the session's own halts.
 #[test]
 fn an_over_whose_audio_the_sdr_program_stops_pulling_is_ended_and_says_why() {
@@ -1643,7 +1690,7 @@ fn an_over_whose_audio_the_sdr_program_stops_pulling_is_ended_and_says_why() {
     let stop = command_at(&log, 0, "trx:0,false").expect("our stop");
     let after = stop.saturating_sub(stalled);
     assert!(
-        after <= Duration::from_millis(1_500),
+        after <= Duration::from_millis(tempo_net::tci::session::CHRONO_WINDOW_MS + 1_200),
         "our stop {after:?} after the stall"
     );
     assert!(tx.queued() > 0, "premise: the over still had audio to send");
@@ -1651,7 +1698,125 @@ fn an_over_whose_audio_the_sdr_program_stops_pulling_is_ended_and_says_why() {
     assert_eq!(d.take_halt(), None, "one halt");
 }
 
-/// The watch on the last pull ends nothing a healthy server does: an over pulled to its end with
+/// A link between Nexus and `sim` whose way back can be held: what the server sends waits, in order,
+/// while [`Link::hold`] sleeps, as on a network that is late as a whole.
+struct Link {
+    port: u16,
+    gate: Arc<Mutex<()>>,
+}
+
+impl Link {
+    fn to(sim: &Simulator) -> Link {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("a free port");
+        let port = listener.local_addr().expect("its address").port();
+        let (server, gate) = (sim.addr(), Arc::new(Mutex::new(())));
+        let held = gate.clone();
+        std::thread::spawn(move || {
+            let Ok((client, _)) = listener.accept() else {
+                return;
+            };
+            let server = TcpStream::connect(server).expect("the simulator answers");
+            for s in [&client, &server] {
+                s.set_nodelay(true).expect("no delay");
+            }
+            let (mut up_from, mut up_to) = (
+                client.try_clone().expect("a clone"),
+                server.try_clone().expect("a clone"),
+            );
+            std::thread::spawn(move || std::io::copy(&mut up_from, &mut up_to));
+            let (mut from, mut to) = (server, client);
+            let mut buf = [0u8; 65_536];
+            while let Ok(n) = std::io::Read::read(&mut from, &mut buf) {
+                let open = lock(&held);
+                if n == 0 || to.write_all(&buf[..n]).is_err() {
+                    break;
+                }
+                drop(open);
+            }
+        });
+        Link { port, gate }
+    }
+
+    fn hold(&self, ms: u64) {
+        let _held = lock(&self.gate);
+        std::thread::sleep(Duration::from_millis(ms));
+    }
+}
+
+/// ⭐⭐ A SHORT STALL DOES NOT COST THE OVER, wherever it is: in the SDR program (it asks for no
+/// audio for a while), in the link (nothing arrives, then all of it), or in Nexus's own session
+/// thread (what the program asked waits unread). At the key and part way through, 320 and 700 ms,
+/// and for the link and Nexus's thread longer than the window too. The over goes on: one key, no
+/// stop of ours, no halt, and every sample of it out once, in order.
+#[test]
+fn a_short_stall_anywhere_does_not_end_the_over() {
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum In {
+        Program,
+        Link,
+        Nexus,
+    }
+    let mut ended = Vec::new();
+    for (stalled, ms) in [
+        (In::Program, 320),
+        (In::Program, 700),
+        (In::Link, 320),
+        (In::Link, 700),
+        (In::Link, 1_200),
+        (In::Nexus, 320),
+        (In::Nexus, 700),
+        (In::Nexus, 1_200),
+    ] {
+        for after in [0, 500] {
+            let what = format!("{stalled:?} stalled {ms} ms, {after} ms after the key");
+            let pause = Fault::ChronoPause {
+                after: Duration::from_millis(after),
+                hold: Duration::from_millis(ms),
+            };
+            let sim = esdr3((stalled == In::Program).then_some(pause));
+            let link = Link::to(&sim);
+            registry::forget((SocketAddr::from(([127, 0, 0, 1], link.port)), trx0()));
+            let through = Target {
+                port: link.port,
+                ..target(&sim)
+            };
+            let d = TciDaemon::start_receiving(&through, Options::default()).expect("starts");
+            wait_audio(&d);
+            d.set_tx_route(true);
+            let mut c = Client::connect(&d);
+            assert_eq!(c.ask("M PKTUSB 0", 1), "RPRT 0\n");
+            let tx = route(&d);
+            let over = tone_at(1.5, 1_000.0, 0.5);
+            assert_eq!(c.ask("T 1", 1), "RPRT 0\n");
+            tx.feed(&over);
+            std::thread::sleep(Duration::from_millis(after));
+            match stalled {
+                In::Program => {}
+                In::Link => link.hold(ms),
+                // The session's thread cannot publish its turn while its state is being read.
+                In::Nexus => d
+                    .session()
+                    .read(|_| std::thread::sleep(Duration::from_millis(ms))),
+            }
+            if d.session()
+                .wait_until(Duration::from_millis(2_300), |s| !s.over_open)
+            {
+                ended.push(format!("{what}: {}", halt(&d)));
+                continue;
+            }
+            assert_eq!(count_in(&sim.log(), 0, "trx:0,false"), 0, "{what}: stopped");
+            assert_eq!(count_in(&sim.log(), 0, "trx:0,true,tci"), 1, "{what}");
+            until(&format!("{what}: the over pulled to its end"), || {
+                start_of(&sim.tx_audio(0), &at_48k(&over, 1.0)).is_some()
+            });
+            assert_eq!(c.ask("T 0", 1), "RPRT 0\n");
+            wait_unkeyed(&d);
+        }
+    }
+    assert!(ended.is_empty(), "overs ended: {ended:#?}");
+}
+
+/// The watch on the pulls ends nothing a healthy server does: an over pulled to its end with
 /// silence after it, chronos in bursts, a first chrono that comes late after an earlier over's last
 /// pull (the session's own window rules until the first pull), and a server that stops pulling only
 /// once the over's audio has all gone out (the over was whole; what is left is its tail).
@@ -1684,13 +1849,8 @@ fn the_pull_watch_ends_nothing_a_healthy_server_does() {
                 // Well past the window since the last over's last pull.
                 assert!(
                     !d.session()
-                        .wait_until(Duration::from_millis(600), |s| s.keyed.is_some()),
+                        .wait_until(Duration::from_millis(1_300), |s| s.keyed.is_some()),
                     "{what}: premise: nothing of ours keyed between the overs"
-                );
-                assert!(
-                    tx.last_pull()
-                        .is_some_and(|at| at.elapsed() >= Duration::from_millis(600)),
-                    "{what}: premise: the last over's last pull is older than the window"
                 );
             }
             assert_eq!(c.ask("T 1", 1), "RPRT 0\n");

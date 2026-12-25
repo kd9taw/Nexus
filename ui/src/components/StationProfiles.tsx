@@ -5,7 +5,7 @@
 //
 // ⚠️ ON THE MIGRATED LIST (i18n/hardcoded-strings.test.ts): every operator-visible string comes
 // from the catalog. The call, grid, park and IOTA references are tokens and stay as typed.
-import { Fragment, useEffect, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import { t } from '../i18n'
 import type { Settings, StationProfile } from '../types'
 import { HOME_STATION_PROFILE } from '../types'
@@ -17,6 +17,8 @@ import {
   setStationProfileQrzKey,
   stationProfileQrzKeyStored,
 } from '../api'
+import { ANTENNA_KINDS } from '../settings/antenna'
+import { useDraft } from '../settings/useDraft'
 import { withErrorToast } from '../toast'
 import { stationProfileName } from './stationProfileName'
 
@@ -72,19 +74,7 @@ const NUMBER_FIELDS: { key: NumberKey; label: () => string }[] = [
   { key: 'powerW', label: () => t('settings.stationProfiles.power') },
 ]
 
-/** The antenna type, for the Open Spotting Network trial's station details only: the trial server's
- *  kinds, in its order (`tempo_app::osn::ANTENNA_KINDS`), each read through a literal key. */
-const ANTENNA_KINDS: { kind: string; label: () => string }[] = [
-  { kind: 'dipole', label: () => t('settings.stationProfiles.antennaKind.dipole') },
-  { kind: 'vertical', label: () => t('settings.stationProfiles.antennaKind.vertical') },
-  { kind: 'yagi', label: () => t('settings.stationProfiles.antennaKind.yagi') },
-  { kind: 'loop', label: () => t('settings.stationProfiles.antennaKind.loop') },
-  { kind: 'endfed', label: () => t('settings.stationProfiles.antennaKind.endfed') },
-  { kind: 'magloop', label: () => t('settings.stationProfiles.antennaKind.magloop') },
-  { kind: 'other', label: () => t('settings.stationProfiles.antennaKind.other') },
-]
-
-/** The antenna type: optional, Not set by default. Not set stores nothing, and the trial is told the
+/** The antenna type, for the Open Spotting Network trial's station details only: optional, Not set by default. Not set stores nothing, and the trial is told the
  *  type read from the antenna description, which is shown here to accept or leave. */
 function AntennaKind({ antenna, kind, onChange }: { antenna: string; kind: string; onChange: (kind: string) => void }) {
   const [read, setRead] = useState<string | null>(null)
@@ -137,6 +127,7 @@ function AntennaKind({ antenna, kind, onChange }: { antenna: string; kind: strin
  *  profile's contacts go up with the key in Settings ▸ Services. */
 function ProfileQrzKey({ id }: { id: string }) {
   const [key, setKey] = useState('')
+  const draft = useDraft(key.trim() ? t('settings.stationProfiles.qrzKey') : '', key)
   const [own, setOwn] = useState<boolean | null>(null)
   const [test, setTest] = useState<{ ok: boolean; msg: string } | null>(null)
   // Bumped after a write, so whether a key is stored is read again.
@@ -147,12 +138,15 @@ function ProfileQrzKey({ id }: { id: string }) {
       .catch(() => setOwn(null))
   }, [id, written])
   const write = async (value: string) => {
-    const ok = await withErrorToast(async () => {
-      await setStationProfileQrzKey(id, value)
-      return true
-    }, t('settings.stationProfiles.qrzKey.failed'))
+    const save = () =>
+      withErrorToast(async () => {
+        await setStationProfileQrzKey(id, value)
+        return true
+      }, t('settings.stationProfiles.qrzKey.failed'))
+    // Clear sends nothing that is typed.
+    const ok = await (value ? draft.send(save) : save())
     if (!ok) return
-    setKey('')
+    setKey((now) => (now === value || !value ? '' : now))
     setTest(null)
     setWritten((n) => n + 1)
   }
@@ -212,12 +206,23 @@ interface Props {
 
 export function StationProfiles({ form, readOnly, onChanged }: Props) {
   const [editing, setEditing] = useState<StationProfile | null>(null)
+  const editingRef = useRef(editing)
+  editingRef.current = editing
+  // As the editor opened it: what differs since is typed and not saved.
+  const [opened, setOpened] = useState<StationProfile | null>(null)
+  const unsaved = editing !== null && JSON.stringify(editing) !== JSON.stringify(opened) ? t('settings.stationProfiles.title') : ''
+  const draft = useDraft(unsaved, JSON.stringify(editing))
+  const open = (p: StationProfile) => {
+    draft.lost()
+    setOpened(p)
+    setEditing(p)
+  }
   const profiles = form.stationProfiles ?? []
   const active = form.activeStationProfile ?? ''
 
   const edit = (p: StationProfile) =>
     // The profile on the air shows the station's call, grid, state and power: they are its.
-    setEditing(
+    open(
       p.id === active
         ? { ...p, call: form.mycall, grid: form.mygrid, state: form.opState ?? '', powerW: form.stationPowerW ?? null }
         : { ...p },
@@ -225,9 +230,12 @@ export function StationProfiles({ form, readOnly, onChanged }: Props) {
 
   const save = async () => {
     if (!editing) return
-    const done = await withErrorToast(() => saveStationProfile(editing), t('settings.stationProfiles.failed'))
+    const done = await draft.send(() => withErrorToast(() => saveStationProfile(editing), t('settings.stationProfiles.failed')))
     if (!done) return
-    setEditing(null)
+    // Something typed since is not in what was saved, and is named as the editor shuts. Another profile's stays open.
+    const now = editingRef.current
+    if (now && now !== editing && now.id === editing.id) draft.lost()
+    if (now?.id === editing.id) setEditing(null)
     onChanged()
   }
 
@@ -266,7 +274,7 @@ export function StationProfiles({ form, readOnly, onChanged }: Props) {
       {readOnly && <span className="settings-hint">{t('settings.stationProfiles.atStation')}</span>}
       {!readOnly && !editing && (
         <div className="settings-field">
-          <button type="button" className="settings-linkbtn" onClick={() => setEditing(fromStation(form))}>
+          <button type="button" className="settings-linkbtn" aria-expanded={false} onClick={() => open(fromStation(form))}>
             {t('settings.stationProfiles.add')}
           </button>
         </div>

@@ -5,7 +5,8 @@
 // registry.ts `groups`; the section list, the search and a deep link to a group all read that list, so a
 // group added, renamed or moved in the JSX without the registry is caught here, as legends are.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { render, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { findPageRow } from '../components/settingsPages.testkit'
 import { SettingsPanel } from '../components/SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import defaultSettings from '../components/__fixtures__/defaultSettings.json'
@@ -82,7 +83,7 @@ async function openTab(name: string, fieldset: string) {
       features={features}
     />,
   )
-  fireEvent.click(await screen.findByRole('tab', { name }))
+  fireEvent.click(await findPageRow(name))
   await waitFor(() => expect(document.getElementById(fieldset)).not.toBeNull())
 }
 

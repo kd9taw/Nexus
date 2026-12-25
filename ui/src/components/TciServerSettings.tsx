@@ -29,6 +29,7 @@ import { t } from '../i18n'
 import { T } from '../i18n/T'
 import type { Settings, TciProgramStatus, TciServerStatus } from '../types'
 import { parsePort } from './Js8ApiSettings'
+import { Help, SettingsField } from './SettingsHelp'
 
 export type TciServerSwitch = 'tciServer' | 'tciServerTx' | 'tciServerCw' | 'tciServerSpots'
 export type TciServerKey = TciServerSwitch | 'tciServerPort'
@@ -76,10 +77,10 @@ export function TciServerSettings({
   const label = t('settings.transmit.tciServer.label')
 
   // A switch on its own row: the CW and the spots tiers, each on as it comes.
-  const tier = (key: 'tciServerCw' | 'tciServerSpots', name: string, hint: string) => {
+  const tier = (key: 'tciServerCw' | 'tciServerSpots', name: string, help: ReactNode) => {
     const value = form[key] !== false
     return (
-      <div className="settings-field">
+      <SettingsField as="div">
         <label className="settings-toggle">
           <span className="settings-label">{name}</span>
           <button disabled={locked(key)} data-setting={key}
@@ -94,8 +95,8 @@ export function TciServerSettings({
           </button>
         </label>
         {setAtStation(key)}
-        <span className="settings-hint">{hint}</span>
-      </div>
+        {help}
+      </SettingsField>
     )
   }
 
@@ -134,7 +135,7 @@ export function TciServerSettings({
   }
 
   return (
-    <div className="settings-field" data-tci-server>
+    <SettingsField as="div" data-tci-server>
       <span className="settings-label">{label}</span>
       <div className="rig-share-row">
         <button disabled={locked('tciServer')} data-setting="tciServer"
@@ -189,7 +190,7 @@ export function TciServerSettings({
       </span>
       {on && (
         <>
-          <label className="settings-field">
+          <SettingsField>
             <span className="settings-label">{t('settings.transmit.tciServer.port.label')}</span>
             <input disabled={locked('tciServerPort')} data-setting="tciServerPort"
               className="settings-input"
@@ -206,45 +207,17 @@ export function TciServerSettings({
               autoComplete="off"
             />
             {setAtStation('tciServerPort')}
-            <span className="settings-hint">{t('settings.transmit.tciServer.port.hint')}</span>
-          </label>
-          {/* ⛔ THE TRANSMIT SWITCH: drawn at the station only (see the header). From afar the row
-              keeps its name and says where it is set, with no switch, not even a read-only one. */}
-          <div className="settings-field" data-tci-server-tx>
-            <label className="settings-toggle">
-              <span className="settings-label">{t('settings.transmit.tciServer.tx.label')}</span>
-              {!locked('tciServerTx') && (
-                <button disabled={locked('tciServerTx')} data-setting="tciServerTx"
-                  type="button"
-                  role="switch"
-                  aria-checked={form.tciServerTx === true}
-                  aria-label={t('settings.transmit.tciServer.tx.label')}
-                  className={`toggle${form.tciServerTx === true ? ' on' : ''}`}
-                  onClick={() => onSwitch('tciServerTx', form.tciServerTx !== true)}
-                >
-                  <span className="toggle-knob" />
-                </button>
-              )}
-            </label>
-            {locked('tciServerTx') && (
-              <span className="settings-hint" data-set-at-station="tciServerTx">
-                {t('settings.stationOnly.hint')}
-              </span>
-            )}
-            <span className="settings-hint">{t('settings.transmit.tciServer.tx.hint')}</span>
-            <span className="settings-hint" data-tci-server-slot-timed>
-              {t('settings.transmit.tciServer.tx.slotTimed')}
-            </span>
-          </div>
+            <Help k="settings.transmit.tciServer.port.hint" />
+          </SettingsField>
           {tier(
             'tciServerCw',
             t('settings.transmit.tciServer.cw.label'),
-            t('settings.transmit.tciServer.cw.hint'),
+            <span className="settings-hint">{t('settings.transmit.tciServer.cw.hint')}</span>,
           )}
           {tier(
             'tciServerSpots',
             t('settings.transmit.tciServer.spots.label'),
-            t('settings.transmit.tciServer.spots.hint'),
+            <Help k="settings.transmit.tciServer.spots.hint" />,
           )}
           <div className="settings-field" data-tci-server-programs>
             <span className="settings-label">{t('settings.transmit.tciServer.programs.label')}</span>
@@ -258,6 +231,40 @@ export function TciServerSettings({
           </div>
         </>
       )}
+    </SettingsField>
+  )
+}
+
+/* ⛔ THE TRANSMIT SWITCH: drawn at the station only (see the header). From afar the row
+              keeps its name and says where it is set, with no switch, not even a read-only one. *
+   Its row stands on Power and safety, beside the CAT share's own; it is drawn while sharing by TCI is on. */
+export function TciServerTx({ form, locked, onSwitch }: Pick<TciServerSettingsProps, 'form' | 'locked' | 'onSwitch'>) {
+  return (
+    <div className="settings-field" data-tci-server-tx>
+      <label className="settings-toggle">
+        <span className="settings-label">{t('settings.transmit.tciServer.tx.label')}</span>
+        {!locked('tciServerTx') && (
+          <button disabled={locked('tciServerTx')} data-setting="tciServerTx"
+            type="button"
+            role="switch"
+            aria-checked={form.tciServerTx === true}
+            aria-label={t('settings.transmit.tciServer.tx.label')}
+            className={`toggle${form.tciServerTx === true ? ' on' : ''}`}
+            onClick={() => onSwitch('tciServerTx', form.tciServerTx !== true)}
+          >
+            <span className="toggle-knob" />
+          </button>
+        )}
+      </label>
+      {locked('tciServerTx') && (
+        <span className="settings-hint" data-set-at-station="tciServerTx">
+          {t('settings.stationOnly.hint')}
+        </span>
+      )}
+      <span className="settings-hint">{t('settings.transmit.tciServer.tx.hint')}</span>
+      <span className="settings-hint" data-tci-server-slot-timed>
+        {t('settings.transmit.tciServer.tx.slotTimed')}
+      </span>
     </div>
   )
 }

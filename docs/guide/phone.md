@@ -8,7 +8,7 @@ and your logbook and licence privileges wired in.
 
 Phone ships enabled — the wizard turns everything on; there is no mode picker to
 miss it in. No goal profile enables it, though, so if you pick one in
-[Settings ▸ App ▸ Features](settings-reference.md#features), switch Phone
+[Settings ▸ Nexus itself ▸ Features](settings-reference.md#features), switch Phone
 back on there — or take **Everything (expert)**, which includes it.
 
 Phone is in the **Operate** area: click **Operate** in the top bar, then **Phone** in the
@@ -62,7 +62,7 @@ are the two tabs at the lower left.*
 
 **Bands.** One button per band; the band you are on is lit. A band outside your licence's
 plan for phone is dimmed. The grid shows 160 m to 6 m and 2 m to start; to add another
-band (70 cm, say), tick it in [Settings ▸ Station](settings-reference.md#station) under
+band (70 cm, say), tick it in [Settings ▸ You](settings-reference.md#you) under
 My bands. The grid stays the same height however many bands you add: past twelve it scrolls,
 and the band you are on is always scrolled into view. To take a band you never use off the
 grid, right-click it and choose **Hide**, or untick it there.
@@ -89,8 +89,8 @@ frequency follows. To tune from the screen, scroll over a digit, click its top
 half to step it up or its bottom half to step it down, or click **MHz** (or press Enter)
 and type a frequency. The band button beside it opens the band menu. **VFO B** shows where
 the rig transmits when you work split. With split off it shows the frequency VFO B is set to on
-an Icom with **Native Icom CI-V (early access)** turned on (Settings ▸ Radio ▸ Rig & CAT; it is off
-by default) or on the Icom network connection, on an SDR program over TCI, and the Sub receiver on
+an Icom with **Native Icom CI-V (early access)** turned on (Settings ▸ Radio ▸ More radio settings ▸
+Advanced; it is off by default) or on the Icom network connection, on an SDR program over TCI, and the Sub receiver on
 an FTDX101; on any other radio it shows a dash and a short reason. On an Icom it is the VFO you are
 not listening on, so pressing A/B at the radio swaps the names VFO A and VFO B on the two panels;
 the frequencies stay right (the IC-7610 is not affected). If an Icom misses a reply, the dash
@@ -216,7 +216,7 @@ zoom what is already on screen.
 shows the sub receiver's frequency, band, mode and S reading, and a cyan **SUB** line
 marks it on the radio's own scope when it is in view; the line is only a mark, and a click
 on it tunes nothing. Which radios, what each reports and how often it is read are in
-[Settings ▸ Radio ▸ Rig & CAT](settings-reference.md#rig--cat) under Read the sub receiver.
+[Settings ▸ Radio ▸ More radio settings](settings-reference.md#more-radio-settings) under Read the sub receiver.
 
 **Nothing above the transmit strip changes while you transmit.** A panel in the head (the
 scope, the meters, VFO B) cannot be shown, hidden or moved on the air, and the screen says
@@ -237,7 +237,7 @@ Left to right:
 - **Stop TX** stops whatever is going out. **Esc** does the same.
 - The state word says whether transmit is off, the rig is receiving, or it is **TRANSMITTING**.
 - **SPLIT** works split: click it, and **−** and **+** move your transmit frequency down and up from the dial, in kHz. With two radios, a radio you left in a split set in Nexus comes back with split off: Nexus turns it off at the radio and does not transmit until the radio has taken it. If the radio reports it is transmitting, Nexus waits for it to stop, and the TX strip says **SPLIT on/off if radio idle**: if the radio is not really transmitting, turn **SPLIT** on and off to end the wait. A split you set at the radio's own panel is left on, with two exceptions. Where split was set in Nexus on that radio and Nexus has not read it off since, Nexus takes the split for its own and turns it off, also when you changed it at the panel. And when you change from a radio that is in a split set in Nexus, Nexus turns split off on the radio you change **to** as well. With "Follow the radio's split" off, Nexus does not know of a split you set at the panel: you transmit on that split while your licence privileges are checked on the dial. **VOX** is here too where the radio reports it.
-- **TX▸** is what goes out when you key: the frequency, the mode, the split and the XIT offset. A green **✓rig** after a value means the radio confirmed it; an amber **⌁cmd** means it is what Nexus last commanded and the radio does not report it back. With no transmit frequency reported the strip says so and does not print your receive dial in its place.
+- **TX▸** is what goes out when you key: the frequency, the mode, the split and the XIT offset. A green **✓rig** after a value means the radio confirmed it; an amber **⌁cmd** means it is what Nexus last commanded and the radio does not report it back. With no transmit frequency reported the strip says so and does not print your receive dial in its place. **⊘shift/tone not set** means the radio does not have the FM shift and tone on the screen: the frequency before it is where the radio transmits, with the shift and tone it already had, or a dash where Nexus does not know the shift it has.
 - **SWR, ALC, PO, COMP** (and **TEMP**, the finals' temperature, where the radio reports it) read on transmit, and the last over's readings stay after you unkey, dimmed, so you can look at what your drive did without watching a meter while you talk. On an FT-991A, FT-710 or FTDX10 the ALC bar is the radio's own, and its colours follow the radio's ALC zone, which ends at half scale: amber from 40 %, red from 48 %.
 
 Where the line cannot hold all of that (a laptop, a larger **Text size**, a transmitter alarm), what does not fit
@@ -249,7 +249,7 @@ there is room to spare, on a very wide window. On any other, hover **TX On** at 
 
 The button at the strip's right end opens **TX Meters, large**, a panel with the same
 readings at a size you can read from across the room. To draw the meters as needles with a peak mark, pick **Needle**
-under TX meters in [Settings ▸ Appearance ▸ Workspace](settings-reference.md#workspace).
+under TX meters in [Settings ▸ Look ▸ Workspace](settings-reference.md#workspace).
 
 ### The panels
 
@@ -278,7 +278,7 @@ screens'.
 
 The **FreeDV** panel shows whether the FreeDV program is connected and the calls it has
 heard; click a call to put it in the log line. It is switched on in
-[Settings ▸ Radio ▸ Transmit limits & sharing](settings-reference.md#transmit-limits--sharing).
+[Settings ▸ Other programs ▸ Contacts other programs log](settings-reference.md#contacts-other-programs-log).
 
 To move, resize or swap panels, or to add a Conditions panel such as the Clock or Space
 weather, use **⠿ Arrange**. The first change makes a board of your own; the factory board
@@ -409,6 +409,30 @@ station.
    and access tone through CAT. The transmit strip's **TX▸** shows the frequency
    you will actually transmit on.
 
+Set the tone in Nexus, not at the radio: when Nexus puts the radio on an FM
+channel that has no tone in Nexus (on coming into FM, on another band, or after a
+channel with a tone), it switches the radio's repeater tone and tone squelch off, one you
+set by hand included. A few radios have no tone switch Nexus can reach through
+Hamlib (the TS-480 and TS-590, for example); there you switch the tone at the radio.
+
+The shift and tone follow the repeater's frequency. Pick another repeater while you are
+transmitting and it reaches the radio when you stop. If the radio does not take the
+frequency, it stays on the one it had. Nexus then shows that one, the CAT line says so, and the
+radio gets the shift and tone you picked there. If the radio does not take the shift or the
+tone, **TX▸** shows where the radio transmits, marked **⊘shift/tone not set**. Nexus also checks
+your license on that frequency, and does not transmit where it is outside your privileges,
+also after the CAT connection is lost or switched off. To clear it, pick the channel again, or
+another one. If you set the shift at the radio instead, restart Nexus: it cannot read the shift
+back. After the CAT connection was lost, Nexus sends the repeater again before it transmits.
+
+If the radio does not confirm that it stopped transmitting, Nexus keeps telling it to
+stop, and does not transmit on another repeater until the radio has taken that
+repeater's shift and tone. A PTT press, a tune or a voice message waits meanwhile, and
+the screen says so. Letting go or **Stop TX** cancels it. After 10 seconds it is dropped
+and transmit is turned off. If the radio refuses the shift or the tone, Nexus tries three
+times, says so, and transmits, unless the shift the radio still has puts it outside your
+privileges: check the radio's duplex and tone first.
+
 ### Use the voice keyer
 
 A new station has seven messages, on F1–F6 and F8: **CQ, My Call, Report, QRZ?, 73, Again, AGN**.
@@ -454,12 +478,13 @@ The file is written with crash-safe headers, and a recording you forget stops it
 
 To keep a short recording of every contact without pressing anything, turn on
 **Save a WAV per logged QSO** in
-[Settings ▸ Services ▸ Integrations & Feeds](settings-reference.md#integrations--feeds): on each log, Nexus saves about the last 60 seconds of receive audio.
+[Settings ▸ Logbook ▸ Recordings of contacts](settings-reference.md#recordings-of-contacts): on each log, Nexus saves about the last 60 seconds of receive audio.
 
 ![The Save a WAV per logged QSO switch in Settings.](../img/manual/phone-qso-recording.webp)
 
-*Settings ▸ Services ▸ Integrations & Feeds in Nexus 1.26.0-beta.7. The per-period setting
-under it is a decoder-debugging tool, not a QSO recorder: "All" writes about 2 GB a day.*
+*The switch in Nexus 1.26.0-beta.7. The per-period setting under it in the picture is now on
+Settings ▸ Nexus itself: a decoder-debugging tool, not a QSO recorder ("All" writes about 2 GB a
+day).*
 
 ## Field Day and logging
 
@@ -474,7 +499,7 @@ the dial do the same, turn on **Wipe an unlogged call when I QSY** in
 [Settings ▸ Logbook](settings-reference.md#log-line), under Log line.
 
 Licence-class enforcement hard-blocks PTT outside your privileges — see
-[Settings ▸ Station](settings-reference.md#station).
+[Settings ▸ You](settings-reference.md#you).
 
 ## Honest limits
 

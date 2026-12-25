@@ -8,6 +8,8 @@
 // that contest and for no other, and what is typed in it is saved and comes back.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { findPageRow } from './settingsPages.testkit'
+import { saveAll } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import { contestEntries, setContestTable, type ContestDomainList } from '../features/contestTable'
@@ -100,7 +102,7 @@ beforeEach(() => {
 })
 afterEach(cleanup)
 
-const openContesting = async () => fireEvent.click(await screen.findByRole('tab', { name: 'Contesting' }))
+const openContesting = async () => fireEvent.click(await findPageRow('Contests'))
 /** The Power sent box, or null when the tab does not show it. */
 const powerSent = () =>
   ([...document.querySelectorAll('.settings-label')]
@@ -139,9 +141,7 @@ describe('a contest whose exchange sends the station\'s power', () => {
     await waitFor(() => expect(powerSent()).not.toBeNull())
     expect(powerSent()!.value).toBe('')
     fireEvent.change(powerSent()!, { target: { value: 'kw' } })
-    fireEvent.click(
-      screen.getAllByRole('button', { name: 'Save' }).find((b) => (b as HTMLButtonElement).type === 'submit')!,
-    )
+    await saveAll()
     await waitFor(() => expect(station.contestPower).toBe('KW'))
     view.unmount()
     renderPanel()

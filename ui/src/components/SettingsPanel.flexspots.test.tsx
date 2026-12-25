@@ -9,6 +9,7 @@
 // for one being edited.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { saveAll } from './settingsSave.testkit'
 import { SettingsPanel, radioPatch } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import defaultSettings from './__fixtures__/defaultSettings.json'
@@ -137,7 +138,7 @@ async function renderAdvanced(settings: unknown, activeRadioId: number) {
   expect(group, 'the Rig & CAT Advanced group renders').not.toBeNull()
   fireEvent.click(group!.querySelector('button.settings-group-toggle')!)
   // The control every visibility case below is measured against: the group really is open.
-  await screen.findByText('rigctld TCP Port')
+  await screen.findByText('Data modes use plain SSB')
 }
 
 const theSwitch = () => {
@@ -145,11 +146,8 @@ const theSwitch = () => {
   return (label?.closest('label')?.querySelector('[role="switch"]') ?? null) as HTMLButtonElement | null
 }
 
-/** The footer Save (`type="submit"`); other sections carry their own "Save …" buttons. */
-const save = () =>
-  fireEvent.click(
-    screen.getAllByRole('button', { name: 'Save' }).find((b) => (b as HTMLButtonElement).type === 'submit')!,
-  )
+/** Everything on the page saved. */
+const save = () => saveAll()
 
 beforeEach(() => {
   for (const spy of Object.values(api.spies)) {
@@ -162,7 +160,7 @@ beforeEach(() => {
   api.get('getSerialPortsDetailed').mockImplementation(() => Promise.resolve([]))
   api.get('getBandPlan').mockImplementation(() => Promise.resolve([]))
   api.get('getAudioDevices').mockImplementation(() => Promise.resolve({ input: [], output: [] }))
-  api.get('getCredentialsStatus').mockImplementation(() => Promise.resolve({}))
+  api.get('getCredentialsStatus').mockImplementation(() => Promise.resolve([]))
   api.get('detectRigs').mockImplementation(() => Promise.resolve([]))
   api.get('appVersion').mockImplementation(() => Promise.resolve('1.6.1'))
 })
@@ -193,7 +191,7 @@ describe("the Flex radio's spots switch", () => {
     await renderAdvanced(settingsWith(FLEX), 1)
     fireEvent.click(theSwitch()!)
     expect(theSwitch()!.getAttribute('aria-checked')).toBe('true')
-    save()
+    await save()
     await waitFor(() => expect(api.get('setSettings')).toHaveBeenCalled())
     const calls = api.get('setSettings').mock.calls
     const saved = calls[calls.length - 1][0] as Record<string, unknown>
@@ -209,7 +207,7 @@ describe("the Flex radio's spots switch", () => {
     expect(await screen.findByText(/Editing FLEX-6400/)).toBeTruthy()
     expect(theSwitch()!.getAttribute('aria-checked')).toBe('true')
     fireEvent.click(theSwitch()!)
-    save()
+    await save()
     await waitFor(() => expect(api.get('updateRadioProfile')).toHaveBeenCalled())
     const calls = api.get('updateRadioProfile').mock.calls
     const [id, patch] = calls[calls.length - 1] as [number, Record<string, unknown>]

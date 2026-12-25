@@ -20,7 +20,7 @@ hand.
 
 ## Setup
 
-Everything lives in **Settings ▸ Radio ▸ Rotator**:
+Everything lives in **Settings ▸ Antenna and rotator ▸ Rotator**:
 
 1. Pick your **rotator model** from the dropdown.
 2. Set its **serial port** (COM7 on Windows, `/dev/cu.usbserial-…` on macOS,
@@ -59,7 +59,7 @@ in words if the saved number cannot work.
 You can wire up and exercise the whole rotator UI with no rotator attached, two
 ways:
 
-- **In-app:** choose **Dummy (testing — no hardware)** as the model and Save —
+- **In-app:** choose **Dummy (testing — no hardware)** as the model and press **Apply** —
   Nexus runs the dummy daemon for you.
 - **External:** run `rotctld -m 1` in a terminal, then put `127.0.0.1:4533` in
   the **External rotctld (advanced)** field (it overrides the model/port above).
@@ -207,7 +207,7 @@ rotator it falls back to azimuth tracking (no elevation), which is the right
 behavior for a typical az rotator working low-orbit birds. Combined with an
 IC-9700 (see [icom.md](icom.md)), this is a complete hands-off satellite station.
 
-**Allow flip** (Settings ▸ Radio ▸ Rotator) is for a mount that can drive past
+**Allow flip** (Settings ▸ Antenna and rotator ▸ Rotator) is for a mount that can drive past
 90° elevation. On a pass above 85° it keeps the antenna on the bearing the bird
 rose on and runs elevation up through 90° and out the far side, instead of
 swinging the mast 180° at the top of the pass. Many rotators cannot mechanically
@@ -219,14 +219,14 @@ do this — check your controller before turning it on.
 
 ## Following the Moon (EME)
 
-Once your grid square is set in Settings ▸ Station, the Rotor pane shows a ☾ line
+Once your grid square is set in Settings ▸ You, the Rotor pane shows a ☾ line
 with where the Moon is from your station: azimuth from true north and elevation,
 computed for your own spot on the Earth's surface and without atmospheric
 refraction.
 
 - **Follow the Moon** turns the rotator to the Moon and keeps it there. Nexus
   looks again every few seconds but sends a new position only once the Moon has
-  moved past the rotator's **Tolerance** (Settings ▸ Radio ▸ Rotator), so with
+  moved past the rotator's **Tolerance** (Settings ▸ Antenna and rotator ▸ Rotator), so with
   the default 2° the rotator moves every several minutes, not continuously. On a
   rotator with an elevation axis the elevation follows too; on an azimuth-only
   rotator only the azimuth does, and the line says so.

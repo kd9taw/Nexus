@@ -928,3 +928,76 @@ fn the_remote_stop_order_ends_the_run_with_tx_off() {
         (None, "idle", false)
     );
 }
+
+/// ⛔ A handle given for a radio keys nothing once another radio is in use, by the switch or by a
+/// restore of saved settings, and not on coming back to it either: until the loop has taken up the
+/// radio in use and has a new one. One for no radio in particular minds no change.
+#[test]
+fn a_change_of_radio_overtakes_every_key_for_the_one_left() {
+    let mut e = station();
+    let first = e.settings().active_radio;
+    let other = e.add_radio();
+    let taken_up = |e: &Engine| {
+        e.note_stops();
+        e.stop_tx_handle().for_radio(e.radio_switches())
+    };
+    let stop = taken_up(&e);
+    assert!(!stop.overtook());
+    e.set_active_radio(first);
+    e.apply_settings(e.settings().clone());
+    e.note_stops();
+    assert!(!stop.radio_left(), "no change of radio");
+
+    e.set_active_radio(other);
+    e.note_stops();
+    assert!(stop.radio_left() && stop.overtook());
+    assert!(!stop.for_any_radio().overtook() && !e.stop_tx_handle().overtook());
+    e.set_active_radio(first);
+    e.note_stops();
+    assert!(stop.overtook(), "away and back");
+    assert!(!taken_up(&e).overtook());
+
+    let stop = taken_up(&e);
+    let mut bundle = e.settings().clone();
+    bundle.active_radio = other;
+    e.apply_replacement_settings(bundle);
+    assert_eq!(e.settings().active_radio, other, "premise");
+    e.note_stops();
+    assert!(stop.overtook(), "a restore");
+}
+
+/// ⛔ The last look before a key ([`StopTx::overtook`]). A stop counts from the click, before the
+/// engine has acted on it, and stays counted however often the loop looks; once the engine has
+/// acted on it and the loop has noted that, a new press keys. The operator's TX Off counts too, and
+/// is no Stop TX to what compares [`StopTx::presses`]. A program's release that halts nothing leaves
+/// nothing refused.
+#[test]
+fn a_stop_overtakes_a_key_until_the_engine_has_acted_on_it() {
+    let mut e = station();
+    let stop = e.stop_tx_handle();
+    e.note_stops();
+    assert!(!stop.overtook(), "nothing pressed");
+
+    stop.press();
+    assert!(stop.overtook());
+    e.note_stops();
+    assert!(stop.overtook(), "its halt still waits for the engine");
+    e.halt_tx();
+    assert!(stop.overtook(), "the loop has not taken a new press since");
+    e.note_stops();
+    assert!(!stop.overtook());
+
+    let presses = stop.presses();
+    stop.press_tx_off();
+    e.note_stops();
+    assert!(stop.overtook());
+    e.set_tx_enabled_by_operator(false);
+    e.note_stops();
+    assert!(!stop.overtook());
+    assert_eq!(stop.presses(), presses, "TX Off is no Stop TX");
+
+    stop.press();
+    e.tci_release(7);
+    e.note_stops();
+    assert!(!stop.overtook());
+}

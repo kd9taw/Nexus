@@ -42,6 +42,8 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
 import { EN, type MessageKey } from './index'
+import { APPLY_GROUPS, SAFETY } from '../settings/howSaves'
+import { OLD_PAGES } from '../settings/oldPlaces'
 import { PANEL_FILES } from '../settings/panelSource.testkit'
 
 /**
@@ -105,6 +107,10 @@ const MIGRATED = [
   'components/SettingsStation.tsx',
   'components/SettingsContestingTab.tsx',
   'components/SettingsRotatorAmpTab.tsx',
+  'components/SettingsHomeTab.tsx',
+  'components/SettingsPageList.tsx',
+  'components/StationLight.tsx',
+  'settings/stationHealth.ts',
   'components/SettingsAppTab.tsx',
   'components/SettingsAppearanceTab.tsx',
   'components/SettingsSpotsTab.tsx',
@@ -119,6 +125,8 @@ const MIGRATED = [
   'components/SettingsWeakSignalTab.tsx',
   'components/SettingsRemoteTab.tsx',
   'components/StationProfiles.tsx',
+  'components/AntennaFields.tsx',
+  'settings/antenna.ts',
   // Settings ▸ Logbook ▸ Automatic log copy: born migrated.
   'components/SettingsLogCopy.tsx',
   // A profile's display name, apart from the editor so a panel that names a profile does not import the editor.
@@ -202,6 +210,18 @@ const MIGRATED = [
   'useLayoutOffer.ts',
   'components/SettingsClusterNodes.tsx',
   'components/SettingsSearch.tsx',
+  // The help behind the "?", the services' lines and the search in the help: born catalogued.
+  'components/SettingsHelp.tsx',
+  'components/SettingsSaving.tsx',
+  'components/ServiceLine.tsx',
+  'settings/helpSearch.ts',
+  // Where the old Settings' pages and sections went, for the search and the "Was under" lines: born catalogued.
+  'settings/oldPlaces.ts',
+  'components/SettingsWasUnder.tsx',
+  // What the operator changed: the marks, the page and its words, born catalogued.
+  'components/SettingsChanged.tsx',
+  'components/SettingsRail.tsx',
+  'settings/whatChanged.ts',
   'components/OnboardingBanner.tsx',
   'components/prop/ModelBasis.tsx',
   'components/RevealNudge.tsx',
@@ -220,6 +240,8 @@ const MIGRATED = [
   // The CAT launch Nexus refuses itself (a Hardware handshake where RTS keys the transmitter),
   // shown in the operator's language in the CAT status and Test CAT — born migrated.
   'features/catDetail.ts',
+  // Why TX is locked for the dial that is not shown.
+  'features/txOtherDial.ts',
   // The one-window radio refusal in the operator's language (its English is the backend's, matched, never shown).
   'radioRefusal.ts',
   // PTT Method VOX keys nothing, said on a Phone PTT press (2026-12-11), born migrated.
@@ -770,6 +792,8 @@ const MIGRATED = [
   'components/PanelsMenu.tsx',
   'components/ThemeSwitcher.tsx',
   'features/skins.ts',
+  // The question at the start when the log's folder is gone — born migrated. Nothing transmits behind it.
+  'components/LogFolderAsk.tsx',
   // The decode highlighting list — born migrated.
   'components/SettingsHighlights.tsx',
   'components/PalettePicker.tsx',
@@ -952,6 +976,8 @@ const MIGRATED = [
   // …and of a slot over the station ended when its audio stopped reaching the radio — migrated
   // from birth.
   'features/slotAudioLost.ts',
+  // …and of a change the log has not taken yet — migrated from birth.
+  'features/logSave.ts',
   // …and of an FT8/FT4 over the station dropped because the radio keyed it after its period had
   // ended — migrated from birth. How late passes through as data.
   'features/slotOverDropped.ts',
@@ -1476,7 +1502,14 @@ describe('migrated surfaces carry no hardcoded operator-visible strings', () => 
 // ── keys and catalog agree ────────────────────────────────────────────────────────────
 
 describe('every key resolves, and every entry is used', () => {
-  const used = new Set([...MIGRATED, ...PARTIAL].flatMap((rel) => findKeys(rel, read(rel))))
+  // What the Settings bar calls a change is a table by setting, read as the values it holds.
+  const savingNames = [...Object.values(APPLY_GROUPS).flatMap((g) => [g.title, ...Object.values(g.keys)]), ...Object.values(SAFETY)]
+  // So is the table of what the old Settings' pages and sections were called.
+  const oldNames = OLD_PAGES.flatMap((p) => [p.name, ...Object.values(p.sections)])
+  const used = new Set([
+    ...[...MIGRATED, ...PARTIAL].flatMap((rel) => findKeys(rel, read(rel))),
+    ...[...savingNames, ...oldNames].filter((k) => typeof k === 'string'),
+  ])
 
   it('finds keys at all — the extractor is not silently returning nothing', () => {
     expect(used.size).toBeGreaterThan(10)

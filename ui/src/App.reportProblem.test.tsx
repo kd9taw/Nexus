@@ -7,6 +7,7 @@
 // (The fourth entry point, a section's error screen, is ErrorBoundary.test.tsx.)
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, cleanup, waitFor, fireEvent, screen, within } from '@testing-library/react'
+import { findPageRow } from './components/settingsPages.testkit'
 import type { AppSnapshot } from './types'
 import type { ProblemReport, ReportLastRun } from './api'
 import defaultSettings from './components/__fixtures__/defaultSettings.json'
@@ -196,7 +197,7 @@ describe('Report a problem — the entry points in the app', () => {
     window.location.hash = '#settings'
     render(<App />)
     await waitFor(() => expect(document.querySelector('.app.loading')).toBeNull())
-    fireEvent.click(await screen.findByRole('tab', { name: EN['settings.tabs.services'] }))
+    fireEvent.click(await findPageRow(EN['settings.tabs.app']))
     const button = await screen.findByRole('button', { name: EN['report.settings.button'] })
     button.focus()
     fireEvent.click(button)

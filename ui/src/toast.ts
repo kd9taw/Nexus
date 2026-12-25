@@ -5,7 +5,8 @@
 // Used to surface friendly errors instead of failing silently. (Its one import puts the
 // one-window radio refusal into the operator's language: `failureText`.)
 
-import { isRadioRefusal, localizeRefusal } from './radioRefusal'
+import { failureText } from './radioRefusal'
+export { failureText }
 
 export type ToastKind = 'error' | 'info' | 'success'
 
@@ -206,15 +207,6 @@ export function keepToast(id: number, note?: string): void {
     toasts = toasts.map((t) => (t.id === id ? { ...t, note } : t))
     emit()
   }
-}
-
-/** A failure in words: `fallback`, and what `err` said, if anything. */
-export function failureText(fallback: string, err: unknown): string {
-  const raw = err instanceof Error ? err.message : typeof err === 'string' ? err : ''
-  // The one-window refusal is said whole, in the operator's language, without the fallback.
-  if (isRadioRefusal(raw)) return localizeRefusal(raw)
-  const detail = raw
-  return detail ? `${fallback}: ${detail}` : fallback
 }
 
 /**

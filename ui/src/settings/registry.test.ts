@@ -60,7 +60,8 @@ const decode = (s: string) => {
 /** Every `<legend>` in the panel, in source order. */
 function panelLegends(): string[] {
   return [...panelSrc.matchAll(/<legend>([\s\S]*?)<\/legend>/g)].map((m) =>
-    decode(m[1].replace(/\s+/g, ' ')),
+    // The radio's name some headings carry beside theirs is no part of the heading.
+    decode(m[1].replace(/\s*\{whose\(\)\}/, '').replace(/\s+/g, ' ')),
   )
 }
 
@@ -81,6 +82,10 @@ function panelGroups(): string[] {
     .filter((t): t is string => Boolean(t))
     .map(decode)
 }
+
+/** How many places of the panel's source draw a section: `<SettingsSection id>` or a disclosure's `<SettingsGroup id>`. */
+const anchorsOf = (id: string) =>
+  [...panelSrc.matchAll(new RegExp(`<Settings(?:Section|Group)\\s+id="${id}"`, 'g'))].length
 
 describe('the registry describes the panel that actually renders', () => {
   it('registers every legend the panel renders', () => {
@@ -162,44 +167,14 @@ describe('the panel rail and the registry agree', () => {
     expect(panelTabs).toEqual(SETTINGS_TABS.map((t) => ({ id: t.id, label: t.label })))
   })
 
-  it('lists sections in the order the panel renders them', () => {
-    // Membership is not enough. The generated manual walks this array, so an array that holds
-    // the right sections in the wrong order publishes a reference that describes a panel nobody
-    // has — which is the drift this registry exists to stop, just quieter. Caught exactly that
-    // way: the JSX move that put Audio under the CAT rows left this array still listing it after
-    // the satellite stack, and the manual dutifully documented the old order.
-    // Compared PER TAB, deliberately. The panel's source order is not the rail's order — the
-    // Appearance blocks are declared first in the file — and only the active tab ever mounts, so
-    // cross-tab source order is invisible to an operator and meaningless to the manual. What
-    // must agree is the order WITHIN a page.
-    const rendered = [...panelSrc.matchAll(/id="settings-([a-z0-9-]+)"/g)].map((m) => m[1])
-    // Nested disclosures render inside their parent's fieldset, so compare only top-level ones.
-    const nested = new Set(SETTINGS_SECTIONS.filter((s) => s.parent).map((s) => s.id))
-    const byId = new Map(SETTINGS_SECTIONS.map((s) => [s.id, s]))
-    for (const tab of SETTINGS_TABS) {
-      const declared = SETTINGS_SECTIONS.filter((s) => s.tab === tab.id && !nested.has(s.id)).map(
-        (s) => s.id,
-      )
-      const actual = rendered.filter((id) => !nested.has(id) && byId.get(id)?.tab === tab.id)
-      expect(actual, `${tab.label} renders its sections in a different order than declared`).toEqual(
-        declared,
-      )
-    }
-  })
+  // The ORDER of a page is the registry's own: `SettingsSlots` draws one place per section in this array's
+  // order, and every section draws into its own (SettingsPanel.pages.test.tsx renders each page and checks).
 
   it('anchors every section it renders', () => {
     // The anchor is what a deep link scrolls to; a section without one is reachable only by
     // landing on its tab and scrolling by eye, which is the state this whole change exists to end.
-    const anchored = new Set(
-      [...panelSrc.matchAll(/id="settings-([a-z0-9-]+)"/g)].map((m) => m[1]),
-    )
-    const groupAnchored = new Set(
-      [...panelSrc.matchAll(/<SettingsGroup\s+id="([a-z0-9-]+)"/g)].map((m) => m[1]),
-    )
-    const missing = SETTINGS_SECTIONS.filter(
-      (s) => !anchored.has(s.id) && !groupAnchored.has(s.id),
-    ).map((s) => s.id)
-    expect(missing, 'sections with no DOM anchor in SettingsPanel.tsx').toEqual([])
+    const missing = SETTINGS_SECTIONS.filter((s) => anchorsOf(s.id) !== 1).map((s) => `${s.id}: ${anchorsOf(s.id)}`)
+    expect(missing, 'sections that are not drawn at exactly one place in the panel').toEqual([])
   })
 })
 
@@ -301,12 +276,12 @@ describe('density — the guard the four prior reorgs lacked', () => {
 describe('resolveTarget — a stale pointer must land, never dead-end', () => {
   it('resolves a plain tab id and a tab label', () => {
     expect(resolveTarget('radio')).toEqual({ tab: 'radio' })
-    expect(resolveTarget('Services')).toEqual({ tab: 'services' })
+    expect(resolveTarget('Services')).toEqual({ tab: 'uploads' })
   })
 
   it('resolves a section to its tab AND the section', () => {
     expect(resolveTarget('audio')).toEqual({ tab: 'radio', section: 'audio' })
-    expect(resolveTarget('Confirmations')).toEqual({ tab: 'services', section: 'confirmations' })
+    expect(resolveTarget('Confirmations')).toEqual({ tab: 'uploads', section: 'confirmations' })
   })
 
   it('resolves the path forms the app and docs actually write', () => {
@@ -347,9 +322,9 @@ describe('resolveTarget — a stale pointer must land, never dead-end', () => {
     // These four are the residue the 0.17 sweep missed and are STILL cited in the app today:
     // Features ×11, Logbook & QSL ×6, Integrations ×4, Connections ×3.
     expect(resolveTarget('Settings ▸ Features')?.tab).toBe('app')
-    expect(resolveTarget('Settings ▸ Logbook & QSL')?.tab).toBe('services')
-    expect(resolveTarget('Settings ▸ Integrations')?.tab).toBe('services')
-    expect(resolveTarget('Settings ▸ Connections')?.tab).toBe('services')
+    expect(resolveTarget('Settings ▸ Logbook & QSL')?.tab).toBe('uploads')
+    expect(resolveTarget('Settings ▸ Integrations')?.tab).toBe('uploads')
+    expect(resolveTarget('Settings ▸ Connections')?.tab).toBe('uploads')
     // And the pre-0.17 names for what is now the Radio tab.
     expect(resolveTarget('Settings ▸ Rig / CAT')?.tab).toBe('radio')
     expect(resolveTarget('Settings ▸ Rig Control')?.tab).toBe('radio')
@@ -452,31 +427,8 @@ describe('resolveTarget — a stale pointer must land, never dead-end', () => {
 describe('the Settings regroup — every section keeps its id and lands on one tab', () => {
   // The regroup moved sections between tabs (Satellites, Services and App are new; Logging &
   // Connectors and Config are gone) WITHOUT renaming a section id: the ids are the deep-link
-  // targets, the manual's anchors and the search results. A move is a registry edit AND a JSX
-  // wrapper edit, and these hold the two halves together.
-
-  /** The tab wrapper each anchor renders under: the nearest `{tab === 'x'` before it. */
-  function wrapperTabOf(anchorIndex: number): string | undefined {
-    const before = panelSrc.slice(0, anchorIndex)
-    const all = [...before.matchAll(/\{tab === '([a-z0-9]+)'/g)]
-    return all[all.length - 1]?.[1]
-  }
-
-  it('renders every section exactly once, under the wrapper of the tab the registry names', () => {
-    const wrong: string[] = []
-    for (const s of SETTINGS_SECTIONS) {
-      const anchors = [
-        ...panelSrc.matchAll(new RegExp(`id="settings-${s.id}"|<SettingsGroup\\s+id="${s.id}"`, 'g')),
-      ]
-      if (anchors.length !== 1) {
-        wrong.push(`${s.id} has ${anchors.length} anchors`)
-        continue
-      }
-      const under = wrapperTabOf(anchors[0].index!)
-      if (under !== s.tab) wrong.push(`${s.id}: registry says ${s.tab}, renders under ${under}`)
-    }
-    expect(wrong).toEqual([])
-  })
+  // targets, the manual's anchors and the search results. A move is an
+  // edit of the registry alone, and these hold every id to it.
 
   it('resolves every section id to its own tab and itself', () => {
     const tabIds = new Set(SETTINGS_TABS.map((t) => t.id))
@@ -486,79 +438,64 @@ describe('the Settings regroup — every section keeps its id and lands on one t
     }
   })
 
-  it('puts each section on its new tab', () => {
-    const tabOf = (id: string) => sectionById(id)?.tab
-    expect(['satellite-doppler', 'orbital-elements'].map(tabOf)).toEqual(['satellites', 'satellites'])
-    for (const id of ['confirmations', 'connections', 'integrations-feeds', 'antenna-gain', 'dxkeeper', 'adif-tcp', 'n3fjp', 'n1mm'])
-      expect(tabOf(id), id).toBe('services')
-    for (const id of ['features', 'app-updates', 'start-at-sign-in', 'this-computer', 'performance', 'data-folder', 'configurations'])
-      expect(tabOf(id), id).toBe('app')
-    for (const id of ['workspace', 'theme', 'colours', 'waterfall-scopes', 'map-globe', 'connect-web', 'accessibility'])
-      expect(tabOf(id), id).toBe('appearance')
-    // Remote keeps its own tab.
-    expect(tabOf('remote-access')).toBe('remote')
-    for (const id of ['jt65', 'msk144', 'beacons-wspr-fst4w', 'fst4', 'q65']) {
-      expect(tabOf(id), id).toBe('weaksignal')
-      expect(sectionById(id)?.parent, id).toBe('weak-signal')
-    }
-    expect(SETTINGS_TABS.map((t) => t.id)).toEqual([
-      'station', 'remote', 'radio', 'satellites', 'phone', 'cw', 'ft', 'weaksignal', 'keyboard',
-      'js8', 'sstv', 'aprs', 'spots', 'logbook', 'services', 'contesting', 'appearance', 'app',
-    ])
-  })
-
-  it('puts every section on the tab of the Digital split, in order (the step\'s table of eighteen)', () => {
-    // The whole placement, tab by tab, sections in panel order: a section that drifts to another
-    // tab, or a tab that gains or loses one, is a deliberate edit of this table.
+  it('puts every section on its page, in order', () => {
+    // The whole placement, page by page: a section that drifts to another page, or a page that gains or
+    // loses one, is a deliberate edit of this table.
     const placed = Object.fromEntries(SETTINGS_TABS.map((t) => [t.id, sectionsForTab(t.id).map((s) => s.id)]))
     expect(placed).toEqual({
+      home: ['home-chain', 'home-needs', 'home-safety', 'home-checks'],
       station: ['operator-radio'],
-      remote: ['remote-access'],
-      radio: ['radios', 'profiles', 'rig-control', 'rig-advanced', 'audio', 'headphone-monitor', 'scope-source',
-        'rotator', 'amplifier', 'transmit-limits'],
-      satellites: ['satellite-doppler', 'orbital-elements'],
+      radio: ['radios', 'radio-routing', 'rig-control', 'audio', 'scope-source', 'rig-more', 'rig-advanced', 'profiles',
+        'computer-sound', 'computer-microphone', 'headphone-monitor'],
+      power: ['transmit-limits', 'who-may-transmit', 'power', 'amplifier'],
+      antenna: ['antenna-gain', 'rotator'],
+      ft: ['digital-ft8-ft4', 'quick-reply-macros', 'working-frequencies'],
       phone: ['phone'],
       cw: ['cw'],
-      ft: ['digital-ft8-ft4', 'quick-reply-macros', 'working-frequencies'],
-      weaksignal: ['weak-signal', 'jt65', 'msk144', 'beacons-wspr-fst4w', 'fst4', 'q65'],
       keyboard: ['rtty', 'psk'],
       js8: ['js8'],
       sstv: ['sstv'],
       aprs: ['aprs'],
-      spots: ['pounce', 'alerts', 'alert-sounds'],
-      logbook: ['logbook-display', 'log-line', 'logbook-history', 'log-copy', 'callbook', 'connections-b4', 'lotw-users', 'callsign-state',
-        'country-file', 'iota-list'],
-      services: ['connections', 'integrations-feeds', 'antenna-gain', 'dxkeeper', 'adif-tcp', 'n3fjp', 'n1mm', 'confirmations'],
+      weaksignal: ['weak-signal', 'jt65', 'msk144', 'beacons-wspr-fst4w', 'fst4', 'q65'],
+      satellites: ['satellite-doppler', 'orbital-elements'],
       contesting: ['contest-pick', 'field-day', 'contest-station', 'contest-category', 'scp-call-history', 'contest-keys',
         'field-day-identity', 'field-day-club', 'contest-rules-updates'],
-      appearance: ['workspace', 'theme', 'colours', 'highlighting', 'waterfall-scopes', 'map-globe', 'windows',
-        'connect-web', 'accessibility'],
-      app: ['features', 'app-updates', 'open-spotting-network', 'start-at-sign-in', 'this-computer', 'performance',
-        'data-folder', 'shared-log', 'configurations'],
+      logbook: ['logbook-display', 'log-line', 'connections-b4', 'log-copy', 'shared-log', 'logbook-history', 'lotw-users',
+        'callsign-state', 'country-file', 'iota-list', 'data-folder', 'qso-recording'],
+      uploads: ['connections', 'confirmations', 'callbook'],
+      spots: ['spot-sources', 'pounce', 'alerts', 'alert-sounds', 'propagation', 'open-spotting-network'],
+      programs: ['wsjtx-udp', 'hrd-logging', 'dxkeeper', 'n3fjp', 'n1mm', 'adif-tcp', 'rig-sharing', 'tci-share',
+        'other-logs'],
+      remote: ['remote-access', 'connect-web'],
+      appearance: ['workspace', 'theme', 'colours', 'highlighting', 'screen-reader', 'performance'],
+      maps: ['waterfall-scopes', 'map-globe'],
+      app: ['features', 'app-updates', 'start-at-sign-in', 'windows', 'configurations', 'fault-logs', 'this-computer'],
     })
-    // Every section is on one of them: none was dropped by the split.
     expect(Object.values(placed).flat().sort()).toEqual(SETTINGS_SECTIONS.map((s) => s.id).sort())
   })
 
   it('draws the tabs in four groups, in order: station, modes, logging, program', () => {
     const runs = SETTINGS_TABS.map((t) => t.group).filter((g, i, a) => g !== a[i - 1])
     expect(runs).toEqual(['station', 'modes', 'logging', 'program'])
-    expect(SETTINGS_TABS.filter((t) => t.group === 'modes').map((t) => t.id)).toEqual([
-      'phone', 'cw', 'ft', 'weaksignal', 'keyboard', 'js8', 'sstv', 'aprs',
-    ])
+    const of = (group: string) => SETTINGS_TABS.filter((t) => t.group === group).map((t) => t.label)
+    expect(of('station')).toEqual(['My station', 'You', 'Radio', 'Power and safety', 'Antenna and rotator'])
+    expect(of('modes')).toEqual(['FT8 and FT4', 'Phone', 'CW', 'RTTY and PSK', 'JS8', 'SSTV', 'APRS', 'Weak signal',
+      'Satellites', 'Contests'])
+    expect(of('logging')).toEqual(['Logbook', 'Uploads and lookups', 'Spots and alerts', 'Other programs', 'Remote'])
+    expect(of('program')).toEqual(['Look', 'Maps and waterfall', 'Nexus itself'])
   })
 
   it('lands the removed tabs\' names on their new homes', () => {
     // Old tab ids, as a stored deep link or a pointer may still carry them.
-    expect(resolveTarget('logging')).toEqual({ tab: 'services' })
+    expect(resolveTarget('logging')).toEqual({ tab: 'uploads' })
     // `configurations` is also a section id (Backup & reset), on App: the section wins.
     expect(resolveTarget('configurations')).toEqual({ tab: 'app', section: 'configurations' })
     expect(resolveTarget('config')).toEqual({ tab: 'app' })
     // Their old labels, bare and in a path.
-    expect(resolveTarget('Logging & Connectors')).toEqual({ tab: 'services' })
+    expect(resolveTarget('Logging & Connectors')).toEqual({ tab: 'uploads' })
     expect(resolveTarget('Config')).toEqual({ tab: 'app' })
     expect(resolveTarget('Settings ▸ Logging & Connectors ▸ Confirmations')).toEqual({
-      tab: 'services',
+      tab: 'uploads',
       section: 'confirmations',
     })
     expect(resolveTarget('Settings ▸ Config ▸ Backup & reset')).toEqual({ tab: 'app', section: 'configurations' })
@@ -574,16 +511,16 @@ describe('the Settings regroup — every section keeps its id and lands on one t
     expect(resolveTarget('Settings ▸ Loggingg')).toBeNull()
   })
 
-  it('never folds Accessibility or Features, on the tabs they now live on', () => {
+  it('never folds the screen reader or Features, on the pages they now live on', () => {
     for (const level of ['newToHobby', 'newToDigital'] as const) {
-      expect(startsFolded('accessibility', level), level).toBe(false)
+      expect(startsFolded('screen-reader', level), level).toBe(false)
       expect(startsFolded('features', level), level).toBe(false)
       // Control: a section beside each, on the same tab, does fold.
       expect(startsFolded('theme', level), level).toBe(true)
       expect(startsFolded('app-updates', level), level).toBe(true)
     }
     // Top-level, so no folding parent can hide them either.
-    expect(sectionById('accessibility')?.parent).toBeUndefined()
+    expect(sectionById('screen-reader')?.parent).toBeUndefined()
     expect(sectionById('features')?.parent).toBeUndefined()
   })
 
@@ -593,7 +530,7 @@ describe('the Settings regroup — every section keeps its id and lands on one t
     expect(ids('services')).toContain('connections')
     expect(ids('app')).toContain('app-updates')
     expect(ids('weak signal')).toContain('weak-signal')
-    // The six tabs of the Digital split, by the names the tab list shows.
+    // The mode pages by the names they had before.
     expect(ids('FT8 / FT4')).toContain('digital-ft8-ft4')
     expect(ids('Weak-signal')).toContain('weak-signal')
     expect(ids('Keyboard modes')).toContain('rtty')
@@ -683,7 +620,7 @@ describe('searchSettings — the operator types their own words', () => {
     // test used 'CI-V' and 'civ', both of which are LISTED KEYWORDS — so it passed with the
     // punctuation handling deliberately removed, and proved nothing. Every spelling below is
     // absent from `keywords`, so each one fails unless the search really is punctuation-blind.
-    expect(ids('wsjtx')).toContain('integrations-feeds') // keyword is 'wsjt-x'
+    expect(ids('wsjtx')).toContain('wsjtx-udp') // the label says WSJT-X
     expect(ids('civ')).toContain('rig-control') // (a listed keyword, but see 'ciV' below)
     expect(ids('ciV')).toContain('rig-control') // case-blind
     expect(ids('pltone')).toContain('phone') // keyword is 'pl tone'
@@ -738,8 +675,8 @@ describe('the named groups: a place to land, and a search result', () => {
   it('resolves a group by its id, and by its words after its section or tab', () => {
     expect(resolveTarget('js8--lists-and-marks')).toEqual({ tab: 'js8', section: 'js8', group: 'js8--lists-and-marks' })
     expect(resolveTarget('Settings ▸ JS8 ▸ Lists and marks')).toEqual({ tab: 'js8', section: 'js8', group: 'js8--lists-and-marks' })
-    expect(resolveTarget('Settings ▸ Services ▸ Confirmations ▸ QRZ')).toEqual({ tab: 'services', section: 'confirmations', group: 'confirmations--qrz' })
-    expect(resolveTarget('Settings ▸ Logbook ▸ QRZ')).toEqual({ tab: 'logbook', section: 'callbook', group: 'callbook--qrz' })
+    expect(resolveTarget('Settings ▸ Services ▸ Confirmations ▸ QRZ')).toEqual({ tab: 'uploads', section: 'confirmations', group: 'confirmations--qrz' })
+    expect(resolveTarget('Settings ▸ Logbook ▸ Callbook lookups ▸ QRZ')).toEqual({ tab: 'uploads', section: 'callbook', group: 'callbook--qrz' })
     // A control's name after a section is still only that section (no group by that name).
     expect(resolveTarget('Settings ▸ JS8 ▸ Sounds')).toEqual({ tab: 'js8', section: 'js8', group: 'js8--sounds' })
     expect(resolveTarget('Settings ▸ JS8 ▸ Allow TX offset changes while sending')).toEqual({ tab: 'js8', section: 'js8' })

@@ -19,6 +19,8 @@
 // VALUE switched to the label (a label reaching settings) → 2 red.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { findPageRow } from './settingsPages.testkit'
+import { saveAll } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import defaultSettings from './__fixtures__/defaultSettings.json'
@@ -184,7 +186,7 @@ describe('Linux: the picker reads like the operator’s own system', () => {
     // The voice mic lives with the mode that records into it. That was `Modes` when the eleven
     // per-mode fieldsets shared one page; it is `Phone` since they were split into the three
     // tabs the nav rail itself shows.
-    fireEvent.click(await screen.findByRole('tab', { name: 'Phone' }))
+    fireEvent.click(await findPageRow('Phone'))
     const mic = await picker('Voice mic (recording)')
     expect([...mic.options].map((o) => o.textContent?.trim())).toContain('USB AUDIO CODEC')
   })
@@ -319,10 +321,7 @@ describe('#425: a saved device Windows renumbered or respaced', () => {
 
 describe("a radio's TX device picked from the list", () => {
   /** The footer Save (`type="submit"`). */
-  const clickSave = () =>
-    fireEvent.click(
-      screen.getAllByRole('button', { name: 'Save' }).find((b) => (b as HTMLButtonElement).type === 'submit')!,
-    )
+  const clickSave = () => saveAll()
   const saved = () => {
     const calls = api.get('setSettings').mock.calls
     return calls[calls.length - 1]?.[0] as Record<string, unknown> | undefined
@@ -339,7 +338,7 @@ describe("a radio's TX device picked from the list", () => {
     const tx = await picker('Output Device (TX)')
     fireEvent.change(tx, { target: { value: 'Speakers (Realtek(R) Audio)' } })
     fireEvent.change(tx, { target: { value: 'Speakers (USB Audio CODEC)' } })
-    clickSave()
+    await clickSave()
     await waitFor(() => expect(saved()).toBeTruthy())
     expect(saved()!.audioOut).toBe('Speakers (USB Audio CODEC)')
     expect((saved()!.txCardModels as Record<string, string>)['Speakers (USB Audio CODEC)']).toBe('')

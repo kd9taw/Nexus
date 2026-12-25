@@ -262,6 +262,7 @@ import { slotOverDroppedLane } from './features/slotOverDropped'
 import { pttRefusedLane } from './features/pttRefused'
 import { pcMicLane } from './features/pcMic'
 import { voiceDroppedLane } from './features/voiceDropped'
+import { logSaveLane, logSaveNotice, logWaitsLane } from './features/logSave'
 import { atuFailedLane } from './features/atuFailed'
 import { clockRepairHoldLane } from './features/clockRepairHold'
 import { useAprsIsStatus, useCallbookLogins, useConnectionNotices } from './features/connectionNotices'
@@ -297,6 +298,7 @@ import { useOperatorBoxAsk } from './features/contestKeys'
 import { OperateDecodes } from './components/OperateDecodes'
 import { Logbook } from './components/Logbook'
 import { RoamPanel } from './components/RoamPanel'
+import { takeLeftWaiting } from './settings/waitingNote'
 import { SettingsPanel } from './components/SettingsPanel'
 import { Toasts } from './components/Toasts'
 import { ConfirmHost, confirmDialog } from './confirm'
@@ -312,6 +314,7 @@ import { usePounce, type PounceAlert } from './usePounce'
 import { useStationAlerts } from './useStationAlerts'
 import { RevealNudge } from './components/RevealNudge'
 import { SetupWizard, type WizardDraft } from './components/SetupWizard'
+import { predictionGainDbi } from './settings/antenna'
 import { GettingStartedGuide } from './components/GettingStartedGuide'
 import { FirstContactWalk } from './components/FirstContactWalk'
 import { RadioPicker } from './components/RadioPicker'
@@ -997,6 +1000,15 @@ function App() {
     )
   }, [snap?.radio.txPowerZero])
 
+  // Changes the log has not taken, for as long as one waits: the notice below can be closed, and an
+  // operator who then closes Nexus believing them saved would lose them.
+  useEffect(() => {
+    setStatus('logSave', logSaveLane(snap?.logSaveTrouble))
+  }, [snap?.logSaveTrouble])
+  useEffect(() => {
+    setStatus('logWaits', logWaitsLane(snap?.logWaits))
+  }, [snap?.logWaits])
+
   // A per-QSO recording that could not be written. The contact IS logged — only the audio failed —
   // so this is a warning in the lane rather than an error on the log action, and it names the full
   // path because "it did not save" without saying where is exactly the report that prompted it.
@@ -1183,9 +1195,11 @@ function App() {
     if (!problem || logStoreNoticeShown.current) return
     logStoreNoticeShown.current = true
     pushToast(
-      problem.networkFolder
-        ? t('shell.logStore.network')
-        : t('shell.logStore.failed', { reason: problem.reason }),
+      problem.notKept
+        ? t('shell.logStore.notKept', { reason: problem.reason })
+        : problem.networkFolder
+          ? t('shell.logStore.network')
+          : t('shell.logStore.failed', { reason: problem.reason }),
       'error',
       0,
     )
@@ -1228,7 +1242,7 @@ function App() {
     const shown = logSaveToasts.current
     if (trouble) {
       if (trouble.retrying > 0 && shown.retrying === undefined) {
-        shown.retrying = pushToast(t('shell.logSave.retrying', { reason: trouble.reason }), 'error', 0)
+        shown.retrying = pushToast(logSaveNotice(trouble), 'error', 0)
       }
       if (trouble.held > 0 && shown.held === undefined) {
         shown.held = pushToast(t('shell.logSave.held', { reason: trouble.reason }), 'error', 0)
@@ -3397,6 +3411,11 @@ function App() {
     window.addEventListener(CONTEST_SETUP_SAVED_EVENT, handleSettingsSaved)
     return () => window.removeEventListener(CONTEST_SETUP_SAVED_EVENT, handleSettingsSaved)
   }, [handleSettingsSaved])
+  // Nexus closed with something typed in Settings that it had not saved: said once.
+  useEffect(() => {
+    const names = takeLeftWaiting()
+    if (names.length > 0) pushToast(t('settings.saving.leftUnsaved', { names: names.join(', ') }), 'info', 12000)
+  }, [])
   // The operator's own contests, read once, so every contest name on screen is the one they gave it.
   useEffect(() => {
     void reloadCustomContests()
@@ -3907,7 +3926,7 @@ function App() {
   // (`stageFeedBoards`) as they are lent to Connect. Neither the rail nor a box stands on the hosted Remote
   // page (the desktop first), so this wiring is always the native one.
   // What the shack's modelled sweeps are computed from beside the grid: a change asks for them again.
-  const antGainDbi = (settings?.antTxGainDbi ?? 0) + (settings?.antRxGainDbi ?? 0)
+  const antGainDbi = predictionGainDbi(settings)
   const boxSource: BoxSource = {
     myGrid: settings?.mygrid ?? '',
     myCall: snap.mycall,
@@ -4891,7 +4910,7 @@ function App() {
 
           {needsOnboarding && (
             <OnboardingBanner
-              onOpenSettings={() => handleView('settings')}
+              onOpenSettings={() => openSettingsAt('operator-radio')}
               onDismiss={handleDismissOnboarding}
             />
           )}

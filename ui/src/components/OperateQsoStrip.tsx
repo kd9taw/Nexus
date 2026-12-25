@@ -57,6 +57,7 @@ import { Faces, FtAtuButton } from './FtAtuButton'
 import { upperTyped } from '../typedInput'
 import { AlarmWords, alarmWords, useCriticalLane } from './TxAlarmBanner'
 import { withErrorToast } from '../toast'
+import type { StatusItem } from '../status'
 import { useFrameInfo } from '../features/boards/BoardFrame'
 import type { BoardTier } from '../features/boards/boardGrid'
 import { classifyViewport, useViewportClass, useViewportSize } from '../useViewport'
@@ -647,6 +648,9 @@ interface Props {
    * station it works and the over it sends — a logger's Reply to a CQ is worked there, with no
    * click on this screen (a field report). */
   contest?: { state: string; dxcall?: string | null; txNow?: string | null } | null
+  /** The over on the air now (`snap.txOnAir`): the TX line shows it until it ends, ahead of the one
+   * queued next, as WSJT-X's "Tx:" label does. Our 73 leaves nothing queued behind it. */
+  txOnAir?: string | null
   /** Switch the sequencer role (Call CQ / Monitor S&P). */
   onSetMode: (mode: ModeRequest) => void
   /** Start a CQ run with the Tx6 row's text, as WSJT-X's CQ is its Tx6 box: a CQ word typed there
@@ -901,6 +905,7 @@ export function OperateQsoStrip({
   qso,
   contestRunning,
   contest,
+  txOnAir,
   onSetMode,
   onCallCq,
   callCqText,
@@ -1040,14 +1045,15 @@ export function OperateQsoStrip({
   const catOff = radio && !radio.txEnabled ? catSaysTxOff(radio.catDetail) : null
 
   // THE NOTE CELL'S ENTRIES, highest first: transmitter alarm · critical lane · TX refusal · watchdog stop ·
-  // tune note · CAT says TX is off · rig-mode mismatch · narrow filter · SuperFox / Hound · contest advisories ·
+  // tune note · CAT says TX is off · the log is not saved · rig-mode mismatch · narrow filter · SuperFox / Hound · contest advisories ·
   // contest chip · IF shift · contour.
   const notes: StripNote[] = []
   for (const a of alarms ?? []) notes.push({ key: `alarm-${a.id}`, level: 'alarm', text: alarmWords(a), alarmId: a.id })
-  for (const i of critical) {
+  const laneNote = (i: StatusItem): StripNote => {
     const whole = i.detail ? `${i.message} — ${i.detail}` : i.message
-    notes.push({ key: `lane-${i.id}`, level: 'alarm', text: i.brief ?? whole, title: whole, node: i.short ? <AlarmWords item={i} short={i.short} /> : undefined })
+    return { key: `lane-${i.id}`, level: 'alarm', text: i.brief ?? whole, title: whole, node: i.short ? <AlarmWords item={i} short={i.short} /> : undefined }
   }
+  notes.push(...critical.filter((i) => i.id !== 'logSave').map(laneNote))
   if (radio?.txRefusal && !onAir) notes.push({ key: 'refusal', level: 'caution', text: t('operate.strip.state.connectionNoTx'), title: radio.txRefusal })
   if (watchdogStopped) notes.push({ key: 'watchdog', level: 'caution', text: t('operate.strip.state.watchdog'), title: t('operate.strip.state.watchdog.title') })
   if (radio && tuneNoteShown(radio)) notes.push({ key: 'tune', level: 'caution', text: '', node: <RadioTuneNote radio={radio} /> })
@@ -1059,6 +1065,8 @@ export function OperateQsoStrip({
       title: catOff === 'lost' ? t('settings.rigControl.catSilentTxOff') : t('settings.rigControl.catBackTxOff'),
     })
   }
+  // Critical, and yet behind every note about the transmitter: it can stand for hours (features/logSave).
+  notes.push(...critical.filter((i) => i.id === 'logSave').map(laneNote))
   if (rigDiverged) {
     notes.push({
       key: 'rigmode',
@@ -1123,7 +1131,7 @@ export function OperateQsoStrip({
     })
   }
 
-  const goingOut = noTx ? t('operate.strip.now.rxOnly') : isBeacon ? t('operate.strip.now.beacon') : (txNow ?? t('operate.strip.now.listening'))
+  const goingOut = noTx ? t('operate.strip.now.rxOnly') : isBeacon ? t('operate.strip.now.beacon') : (txOnAir ?? txNow ?? t('operate.strip.now.listening'))
 
   const periodFaces = [t('operate.strip.period.auto.first'), t('operate.strip.period.auto.second'), t('operate.strip.period.first'), t('operate.strip.period.second')]
   const periodShown = radio?.txCycleAuto ? (radio.txEven ? 0 : 1) : radio?.txEven ? 2 : 3

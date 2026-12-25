@@ -13,6 +13,7 @@ import { BandMenu, type BandMenuItem } from './BandMenu'
 import { t } from '../i18n'
 import { showWhenDriving } from '../features/drivingRefusal'
 import { phoneOutsideBandPlan } from '../bandPlanAdvice'
+import { txOtherDialWords } from '../features/txOtherDial'
 
 interface Props {
   snap: AppSnapshot
@@ -134,14 +135,15 @@ export function BandPicker({ snap, mode, onSnap, onOpenSatellite }: Props) {
             // confirmed split TX differs from the dial, say so explicitly; otherwise the plain
             // sentence is still exactly right. Where the phone MODE is the whole reason (LSB,
             // AM or FM on 60 m, where USB would key) the frequency is fine, so name the rule.
-            snap.radio.phoneModeRefused
+            txOtherDialWords(snap.radio) ??
+            (snap.radio.phoneModeRefused
               ? t('bandPicker.txLock.usbOnlyTitle')
               : splitTx != null
                 ? t('bandPicker.txLock.splitTitle', {
                     tx: splitTx.toFixed(4),
                     rx: snap.radio.dialMhz.toFixed(4),
                   })
-                : t('bandPicker.txLock.title')
+                : t('bandPicker.txLock.title'))
           }
         >
           {t('bandPicker.txLock.label')}

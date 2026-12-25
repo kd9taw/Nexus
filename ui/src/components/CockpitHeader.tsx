@@ -20,6 +20,7 @@ import { useWheelTune } from '../useWheelTune'
 import { wheelDialOf, wheelTuneOpen } from '../wheelTuningPolicy'
 import { t } from '../i18n'
 import { catDetailText } from '../features/catDetail'
+import { txOtherDialWords } from '../features/txOtherDial'
 
 /** The header's annunciator plates — state, not prose: the CAT link's ✓/✗ pill. */
 const CAT_OK = 'CAT ✓'
@@ -364,15 +365,16 @@ export function CockpitDial({
       className={well ? 'ch-readout well' : 'ch-readout'}
       ref={readoutRef}
       title={
-        // The red readout's reason when the data MODE is the whole licence lock; every other
-        // lock keeps the red readout alone, as before.
-        radio.dataModeRefusal
+        // The red readout's reason when another dial than this one, or the data MODE, is the whole
+        // licence lock; every other lock keeps the red readout alone, as before.
+        txOtherDialWords(radio) ??
+        (radio.dataModeRefusal
           ? dataModeLockTitle(radio.dataModeRefusal)
           : digitTune
             ? t('cockpit.header.readout.digitTune.title')
             : wheelTune
               ? t('cockpit.header.readout.wheelTune.title')
-              : undefined
+              : undefined)
       }
     >
       <FrequencyReadout

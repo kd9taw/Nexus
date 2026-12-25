@@ -7,8 +7,9 @@
 //! The loop is the real `RadioLoop::step`, a 20 ms tick at a time, on a rigctld that keys and a
 //! mock sound card, which a scene tells how far its playback has got (`MockBackend::tx_unplayed`).
 //! The decode is the real decoder's, on a real FT8/FT4 capture of the partner's over, handed to the
-//! loop as its worker hands it over. Every scene runs 30 s or more ahead of the real clock, on an
-//! even (this station's) boundary.
+//! loop as its worker hands it over. Every scene runs a day ahead of the real clock, on an even (this
+//! station's) boundary: the key reads the real clock again and shortens an over it finds keyed late
+//! (`slot_clock_at`), so a scene the real clock caught up with would lose the start of its over.
 
 use super::decode_in_flight::ft8_frame;
 use super::*;
@@ -92,6 +93,12 @@ impl Logger {
         }
     }
 
+    pub(super) fn send(&self, datagram: &[u8]) {
+        self.socket
+            .send_to(datagram, self.server.local_addr().unwrap())
+            .unwrap();
+    }
+
     /// The Tx Message of each Status the logger got while the loop was transmitting, in order and
     /// without repeats: what it was told is on the air.
     pub(super) fn told_on_the_air(&self) -> Vec<String> {
@@ -170,7 +177,7 @@ impl<B: AudioBackend + Default> Qso<B> {
             e.active_slot_secs() * 1000.0
         };
         let pair = 2.0 * period_ms;
-        let t0 = ((now_unix_ms() + 30_000.0) / pair).ceil() * pair;
+        let t0 = ((now_unix_ms() + 86_400_000.0) / pair).ceil() * pair;
         let slot = (t0 / period_ms) as u64;
         {
             let mut e = engine.lock().unwrap();

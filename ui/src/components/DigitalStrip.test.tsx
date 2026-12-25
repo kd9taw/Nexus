@@ -74,6 +74,22 @@ describe('the digital strip', () => {
     }
   })
 
+  it('says where the radio transmits when it does not hold the shift shown, in place of the advisory', () => {
+    const note = (radio: Partial<RadioStatus>) => {
+      const { container } = stripAt('lg', radio)
+      const words = [...container.querySelectorAll('.dstrip-note > .dstrip-advice')].map((e) => e.textContent)
+      cleanup()
+      return words
+    }
+    expect(note({ txEmissionMhz: 144.39 })).toEqual(['advice'])
+    const [held, ...rest] = note({ txEmissionMhz: 143.79, repeaterNotTaken: 'holds', transmitting: true })
+    expect(held).toMatch(/not set.*143\.7900 MHz/)
+    expect(rest).toEqual([])
+    const [unknown] = note({ txEmissionMhz: 144.39, repeaterNotTaken: 'unknown' })
+    expect(unknown).toMatch(/not set/)
+    expect(unknown).not.toContain('144.39')
+  })
+
   it('keeps the alarm cell in the note in every state', () => {
     for (const note of [undefined, <>advice</>]) {
       const { container } = stripAt('lg', {}, { note })

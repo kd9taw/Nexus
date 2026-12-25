@@ -251,6 +251,29 @@ describe('FM through a repeater: no confident wrong number', () => {
   })
 })
 
+// The radio refused the repeater (or gets it when the key is up): it transmits by the shift it already had, which the
+// engine then puts in `txEmissionMhz`. The words are in the cell itself, keyed or not: a hover is not seen mid-over.
+describe('FM where the radio does not hold the repeater shown', () => {
+  for (const [shift, transmitting] of [['simplex', false], ['simplex', true], ['plus', true]] as const) {
+    it(`says where it transmits, in words on the strip (${shift}, transmitting ${transmitting})`, async () => {
+      vi.mocked(getSettings).mockResolvedValue({ rptrShift: shift } as never)
+      mount({ dialMhz: 144.39, txEmissionMhz: 143.79, rigMode: 'FM', repeaterNotTaken: 'holds', transmitting }, undefined, 'fm')
+      await act(async () => { await Promise.resolve() })
+      expect(cell('freq')!.textContent).toContain('143.7900')
+      expect(cell('freq')!.textContent).not.toContain('144.39')
+      expect(markIn('freq')!.textContent).toMatch(/⊘.*not set/)
+    })
+  }
+
+  it('states no frequency where the shift the radio has is not known', async () => {
+    vi.mocked(getSettings).mockResolvedValue({ rptrShift: 'simplex' } as never)
+    mount({ dialMhz: 146.94, txEmissionMhz: 146.94, rigMode: 'FM', repeaterNotTaken: 'unknown' }, undefined, 'fm')
+    await act(async () => { await Promise.resolve() })
+    expect(cell('freq')!.textContent).not.toContain('146.94')
+    expect(markIn('freq')!.textContent).toMatch(/⊘.*not set/)
+  })
+})
+
 describe('the mode, split and XIT cells each say how well they are known', () => {
   it('the mode is ✓rig when the radio read it back', () => {
     mount({ rigMode: 'USB', catOk: true })

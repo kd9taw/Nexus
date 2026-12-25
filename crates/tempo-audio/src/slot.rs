@@ -971,6 +971,11 @@ pub(crate) fn key_slot_transmitter(
         let _ = rig.ptt(false);
         return false;
     }
+    // ⛔ Kept off the air by the last look at Stop TX and TX Off: their own halt or disarm follows,
+    // and there is no refusal to report.
+    if key.as_ref().is_err_and(|e| rig.stop_overtook(e)) {
+        return false;
+    }
     if let Some(why) = slot_key_failure(&key, held) {
         eng.halt_tx_for_refused_key(&why);
         return false;

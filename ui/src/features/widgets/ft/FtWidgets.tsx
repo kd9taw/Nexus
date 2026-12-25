@@ -420,7 +420,7 @@ export function WaterfallWidget({ settings }: CockpitWidgetProps) {
   const lineCompact = boardFormOf(info, 'radioLine') === 'compact'
   const decodeHere = info.widgets.has('radioLine') && toolHomes(info.tier, info.widgets, false, lineCompact, waterfallHasBar(wf?.tier, frame.waterfall?.state)).decode === 'waterfall'
   const overlay = useMemo(
-    () => (radio && d ? ftOverlay(d.decodes ?? [], radio.rxOffsetHz, radio.txOffsetHz, radio.sideband) : null),
+    () => (radio && d ? ftOverlay(d.decodes ?? [], radio.rxOffsetHz, radio.txOffsetHz, radio.sideband, d.earlierDecodes) : null),
     [d, radio],
   )
   const dx = (frame.dxCall ?? '').trim().toUpperCase()
@@ -517,7 +517,7 @@ export function RfScopeWidget(_: CockpitWidgetProps) {
   const d = useFtDecodes()
   const wf = useFtWaterfall()
   const frame = useFtFrame()
-  const overlay = useMemo(() => (radio && d ? ftOverlay(d.decodes ?? [], radio.rxOffsetHz, radio.txOffsetHz, radio.sideband) : null), [d, radio])
+  const overlay = useMemo(() => (radio && d ? ftOverlay(d.decodes ?? [], radio.rxOffsetHz, radio.txOffsetHz, radio.sideband, d.earlierDecodes) : null), [d, radio])
   if (!radio || !wf) return null
   return (
     <RfScopePane

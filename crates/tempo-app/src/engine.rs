@@ -40,6 +40,10 @@ mod clock_repair_hold_tests;
 /// A message of several overs part-way through, which a clock repair must not pause.
 #[cfg(test)]
 mod clock_repair_message_tests;
+/// The club journal on a disk that does not answer or takes nothing: no Stop waits for it, no
+/// contact is lost, and no laptop is told one is in that is not.
+#[cfg(test)]
+mod club_journal_tests;
 /// The host's club log as its own screen lists it: the host's alone, newest first, and the Club
 /// ADIF's contacts by value.
 #[cfg(test)]
@@ -48,6 +52,11 @@ mod club_log_tests;
 /// sent, and only to that club, in that running, for that contest.
 #[cfg(test)]
 mod club_queue_tests;
+pub mod cockpit_save;
+/// The cockpits' switches and key editors, on a disk that does not answer (a FIFO, so unix only).
+#[cfg(all(test, unix))]
+mod cockpit_save_tests;
+use cockpit_save::{CockpitSave, Field};
 mod contest_before;
 /// The station as it was before the contest changed it: taken, kept, let go, round-tripped.
 #[cfg(test)]
@@ -189,6 +198,9 @@ mod mode_entry;
 /// Your state on a contact (ADIF `MY_STATE`): a US or Canadian one only as a state code.
 #[cfg(test)]
 mod my_state_tests;
+/// Two receivers: every dial the radio may transmit on is judged, on every road that keys.
+#[cfg(test)]
+mod other_receiver_tests;
 /// A program outside Nexus judged across the whole audio passband it could send.
 #[cfg(test)]
 mod outside_key_passband_tests;
@@ -228,6 +240,10 @@ mod restore_session_tests;
 pub mod rtty_air;
 #[cfg(test)]
 mod rtty_sideband_tests;
+/// Which settings a save may change without dropping what waits to be sent.
+mod settings_save;
+#[cfg(test)]
+mod settings_save_tests;
 mod sharelog;
 /// The operator's split +/- refused where it would leave the licence.
 #[cfg(test)]
@@ -252,6 +268,9 @@ mod decode_refill_tests;
 mod experience_level_tests;
 #[cfg(test)]
 mod ft4_jtdx_tests;
+/// ⛔ TX Off drops a held PTT, as Stop TX does.
+#[cfg(test)]
+mod held_ptt_tests;
 #[cfg(test)]
 mod jtdx_calls_tests;
 #[cfg(test)]
@@ -263,6 +282,9 @@ mod osn_heard_tests;
 /// Each radio's own keying lines, keyers, devices, ports and power caps.
 #[cfg(test)]
 mod per_radio_station_tests;
+/// The calls over the waterfall are the whole period's, every decode pass over it included.
+#[cfg(test)]
+mod period_calls_tests;
 /// The radio switch notice's record and the switch policy's one writer.
 #[cfg(test)]
 mod radio_switch_notice_tests;
@@ -369,6 +391,7 @@ use self::remote_logging::{GridSource, HeldQso};
 use crate::station::SpottedPark;
 use std::collections::VecDeque;
 use std::path::PathBuf;
+use std::sync::atomic::Ordering::SeqCst;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use tempo_core::contest::ContestSession;
@@ -1777,6 +1800,9 @@ pub struct RadioLive {
     /// Nexus refused to start this radio's CAT itself: a declared Hardware serial handshake on a
     /// port where RTS keys a transmitter. Its pill says why, not just "not answering".
     pub cat_refused: bool,
+    /// Nexus kept this radio's serial port shut because it could not confirm that the RTS and DTR
+    /// lines would be held low. Its pill says that too.
+    pub cat_unconfirmed: bool,
 }
 
 /// How many CONSECUTIVE failed amplifier polls before the link indicator goes down.
@@ -2141,6 +2167,23 @@ pub fn engine_lock(m: &std::sync::Mutex<Engine>) -> EngineGuard<'_> {
     EngineGuard::new(m.lock().unwrap_or_else(|e| e.into_inner()))
 }
 
+/// [`engine_lock`], to tell the engine what `radio` answered (`None`: no radio handed over yet);
+/// `None` when the operator has changed to another radio.
+///
+/// ⛔ WHAT A RADIO ANSWERS COUNTS ONLY FOR THAT RADIO. The radio loop reads with the engine
+/// unlocked, a read can take a second, and the operator can change radio inside it: the dial of the
+/// radio left, just turned at its knob, was then taken for the new radio's, and the new radio was
+/// tuned there. So what the loop read is told through here, and the radio is checked under the lock
+/// it is told under. Changed away and back again it is the same radio, and its answer counts.
+pub fn engine_lock_for_answer_of(
+    m: &std::sync::Mutex<Engine>,
+    radio: Option<u32>,
+) -> Option<EngineGuard<'_>> {
+    let eng = engine_lock(m);
+    let in_use = radio.is_none_or(|r| r == eng.settings.active_radio);
+    in_use.then_some(eng)
+}
+
 /// `Mutex::lock` on the [`Engine`], poison reported rather than recovered — for a caller that
 /// has always answered a poisoned engine its own way (refuse, skip, report). The same call on
 /// the same mutex; only the guard is an [`EngineGuard`].
@@ -2380,8 +2423,8 @@ const NOTCH_MIN_HZ: f32 = 300.0;
 const NOTCH_MAX_HZ: f32 = 3400.0;
 
 const MAIN_SUB_NATIVE_CIV_SWITCH: &str =
-    "This radio can run that backend: Settings ▸ Radio ▸ Rig Control ▸ Native Icom CI-V is its \
-     switch, and Test CAT names what is serving now.";
+    "This radio can run that backend: Settings ▸ Radio ▸ More radio settings ▸ Advanced ▸ \
+     Native Icom CI-V is its switch, and Test CAT names what is serving now.";
 
 /// …and the honest DEAD END for every other radio that reaches the same
 /// refusal: the IC-910/IC-9100 (no `0x27` scope, so the daemon can never start
@@ -2586,6 +2629,11 @@ const CW_ARMED_NOT_CW: &str = "Not sent: this is not the CW screen.";
 const CW_ARMED_TX_OFF: &str = "Not sent: TX is off, and Enter never turns it on. Send with an \
      F-key to turn TX back on.";
 const CW_ARMED_PRIVILEGES: &str = "Not sent: this frequency is outside your license privileges.";
+/// …and in place of any section's licence sentence when the dial shown is fine and another one the
+/// radio may transmit on is the reason ([`Engine::other_dial_refused`]).
+const REFUSED_OTHER_DIAL: &str = "Not sent: the radio may transmit on the other receiver's \
+     frequency, not on the one shown, and Nexus could not allow that one. What was queued was \
+     dropped, not held for later. The TX lock says which frequency.";
 /// The operator's split press that would put the transmitter outside the licence
 /// ([`Engine::request_operator_split`]).
 pub const SPLIT_REFUSED_PRIVILEGES: &str =
@@ -2605,6 +2653,25 @@ struct StandingSplit {
     qsy_gen: u64,
 }
 
+/// The receiver not selected, as the radio last read it ([`Engine::observe_other_receiver`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct OtherReceiver {
+    rx: crate::dualrx::ReceiverId,
+    /// Its dial; `None` on a radio that would have to be moved to read it
+    /// ([`Engine::observe_radio_split_alone`]).
+    hz: Option<u64>,
+    /// Whether the radio's split was on in the same answer; `None` since Nexus wrote a split.
+    split: Option<bool>,
+}
+
+/// A dial the radio may transmit on beside the one the gate judges ([`Engine::other_dials`]);
+/// `mhz` `None` = the radio has not said what it is.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct OtherDial {
+    rx: crate::dualrx::ReceiverId,
+    mhz: Option<f64>,
+}
+
 /// The engine seen with a PROPOSED split in place of the acknowledged one, for the key-time gate
 /// to judge ([`Engine::split_tx_allowed`]). It reads as the engine (`Deref`), and its `Drop` puts
 /// the acknowledgement back, so no early return or panic can leave a proposal standing as if the
@@ -2616,6 +2683,8 @@ struct ProposedSplit<'a> {
         crate::dualrx::ReceiverId,
         Option<u64>,
         Option<u64>,
+        Option<OtherReceiver>,
+        bool,
     ),
 }
 
@@ -2629,6 +2698,11 @@ impl<'a> ProposedSplit<'a> {
             // Left in, every split proposed while VFO B was selected under split was judged at
             // VFO A, so a TX dial past the band edge was admitted.
             engine.split_tx_on_vfo_a_hz.take(),
+            // …and what was read of the split it replaces: the way out of a split the radio has
+            // left, or whose dial was turned there, is another press of SPLIT.
+            engine.other_receiver.take(),
+            // …and the Sub's dial as shown while it is selected: this split writes over it.
+            std::mem::take(&mut engine.sub_selected),
         );
         engine.tx_split_confirmed_hz = Some(tx_hz);
         engine.tx_split_confirmed_rx = rx;
@@ -2652,6 +2726,8 @@ impl Drop for ProposedSplit<'_> {
             e.tx_split_confirmed_rx,
             e.sat_uplink_acked_hz,
             e.split_tx_on_vfo_a_hz,
+            e.other_receiver,
+            e.sub_selected,
         ) = self.held;
     }
 }
@@ -3042,6 +3118,22 @@ pub enum TxFreqVerdict {
     /// and falling back to it is how a legal-looking receive frequency permits an illegal
     /// transmit one.
     SplitUnverified,
+}
+
+/// What the radio holds in place of the FM repeater Nexus shows: it refused the frequency or the
+/// shift, or has not been sent it yet ([`Engine::observe_radio_holds`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct RadioHolds {
+    /// What was shown when this was said, dial (Hz) and [`Engine::fm_repeater_config`]: it is about
+    /// that alone.
+    pub shown_dial_hz: u64,
+    pub shown: (String, i64, f32),
+    /// The dial the radio is on (Hz).
+    pub dial_hz: u64,
+    /// How far from it the radio may transmit, signed (Hz): the shift it last confirmed, and any sent
+    /// since that it did not answer. `None` among them = not known. Empty = it never confirmed one:
+    /// the shift shown is judged alone, as ever.
+    pub shifts_hz: Vec<Option<i64>>,
 }
 
 /// What the radio's read-back mode says a program outside Nexus sends
@@ -4481,6 +4573,19 @@ fn ft_contact_complete(station: &QsoStation, report_sent: Option<i32>) -> bool {
     }
 }
 
+/// Whether `d`, from a later pass over the same period, is the signal `earlier` was read from, read
+/// again: at the same pitch, and the same station or the same start in time (two stations can share
+/// a pitch). A decode accepted without its error check takes no checked one's place.
+fn reads_again(d: &modes::Decode, earlier: &modes::Decode) -> bool {
+    // A pass places one signal within a few Hz of where another did; an FT8 symbol lasts 0.16 s.
+    const PITCH_HZ: f32 = 4.0;
+    const START_S: f32 = 0.16;
+    (d.freq - earlier.freq).abs() <= PITCH_HZ
+        && (earlier.unchecked || !d.unchecked)
+        && ((d.dt - earlier.dt).abs() <= START_S
+            || Msg::parse(&d.message).sender() == Msg::parse(&earlier.message).sender())
+}
+
 /// This slot's DUAL frames (`K1ABC RR73; W9XYZ <K5MGY> -08`, [`tempo_core::message::dual_frame_rr73`]),
 /// whole, before `hound_split` takes them apart: the sequencer reads their first half's roger
 /// from the frame as WSJT-X does (`QsoStation::observe_dual_frames`). Never an error-unchecked
@@ -4558,19 +4663,141 @@ const STATION_FIELDS_MAX_AGE_SECS: u64 = SPACE_WEATHER_MAX_AGE_SECS;
 /// the station's own Stop TX button counts it before it even asks for the lock
 /// ([`press_station_stop_tx`]); the loop reads the count between the writes and just before the
 /// key, and keys nothing once it has moved.
+///
+/// ⛔ AND LOOKED AT ONCE MORE BY WHATEVER WRITES THE KEY. Between the loop's look and the key on the
+/// wire there is still a wait: another thread in a read, a worker, a frame in front. So where the
+/// loop takes what it will key it notes the stops the engine has acted on ([`Self::note`]), and the
+/// thread that writes the key asks [`Self::overtook`] right before the write. A stop still waiting
+/// for the engine's lock is not acted on, so it keeps the key off too; a press made after a stop
+/// was acted on is taken with that stop noted, and goes out. ⛔ Never asked before an unkey.
+///
+/// The operator's TX Off counts beside it for that look only ([`Self::press_tx_off`]): it stops no
+/// over on the air here, as [`Self::presses`] does.
+///
+/// ⛔ AND THE KEY GOES TO THE RADIO IN USE, OR NOWHERE. The changes of radio are counted here too, by
+/// [`Engine::radio_switches`], and what the loop hands whatever writes a key is the handle of the
+/// radio on that connection ([`Self::for_radio`]). Once another radio is in use that handle keys
+/// nothing more, in the same last look: a press made right after the change is for the new radio,
+/// and the licence was judged for its dial.
 #[derive(Clone, Default)]
-pub struct StopTx(std::sync::Arc<std::sync::atomic::AtomicU64>);
+pub struct StopTx {
+    counts: std::sync::Arc<StopCounts>,
+    /// The count of changes of radio when this handle's radio was the one in use; `None`: a handle
+    /// of no radio in particular, which no change of radio touches.
+    radio: Option<u64>,
+}
+
+/// [`StopTx`]'s counts. `heard`: how many of each the engine has acted on; every press gets there
+/// with the lock its stop takes next. `noted`: both `heard`s as the radio loop last noted them; the
+/// loop is its only writer.
+#[derive(Default)]
+struct StopCounts {
+    presses: std::sync::atomic::AtomicU64,
+    presses_heard: std::sync::atomic::AtomicU64,
+    tx_offs: std::sync::atomic::AtomicU64,
+    tx_offs_heard: std::sync::atomic::AtomicU64,
+    noted: std::sync::atomic::AtomicU64,
+    /// How many times the radio in use has changed ([`Engine::radio_switches`]).
+    radio_changes: std::sync::atomic::AtomicU64,
+}
 
 impl StopTx {
-    /// Count a press.
+    /// This handle for the connection of the radio in use at `changes`
+    /// ([`Engine::radio_switches`]).
+    pub fn for_radio(&self, changes: u64) -> Self {
+        Self {
+            counts: self.counts.clone(),
+            radio: Some(changes),
+        }
+    }
+
+    /// This handle for a connection that is no longer the loop's: a watched radio, which another
+    /// program may key through Nexus.
+    pub fn for_any_radio(&self) -> Self {
+        Self {
+            counts: self.counts.clone(),
+            radio: None,
+        }
+    }
+
+    /// Has another radio been put in use since this handle's was, or the same one again?
+    pub fn radio_left(&self) -> bool {
+        self.radio
+            .is_some_and(|at| at != self.counts.radio_changes.load(SeqCst))
+    }
+
+    /// Count a press. ⛔ The engine must act on it next ([`Engine::halt_tx`]): until it has, nothing
+    /// keys ([`Self::overtook`]).
     pub fn press(&self) {
-        self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.counts.presses.fetch_add(1, SeqCst);
     }
 
     /// How many presses so far: compare two reads to see whether one came between them.
     pub fn presses(&self) -> u64 {
-        self.0.load(std::sync::atomic::Ordering::SeqCst)
+        self.counts.presses.load(SeqCst)
     }
+
+    /// Count a TX Off. ⛔ [`Engine::set_tx_enabled_by_operator`] must follow, as a halt a press.
+    pub fn press_tx_off(&self) {
+        self.counts.tx_offs.fetch_add(1, SeqCst);
+    }
+
+    /// The engine has acted on every press so far.
+    fn heard(&self) {
+        self.counts.presses_heard.store(self.presses(), SeqCst);
+    }
+
+    /// …and on every TX Off.
+    fn tx_off_heard(&self) {
+        let offs = self.counts.tx_offs.load(SeqCst);
+        self.counts.tx_offs_heard.store(offs, SeqCst);
+    }
+
+    /// The radio loop takes what it will key now, with the engine locked: whatever stop the engine
+    /// has acted on came before it.
+    pub fn note(&self) {
+        let heard = self.counts.presses_heard.load(SeqCst) + self.counts.tx_offs_heard.load(SeqCst);
+        self.counts.noted.store(heard, SeqCst);
+    }
+
+    /// The last look before a key: has a Stop TX or a TX Off come since [`Self::note`], or another
+    /// radio been put in use ([`Self::radio_left`])? Atomic loads, no lock.
+    pub fn overtook(&self) -> bool {
+        self.radio_left()
+            || self.presses() + self.counts.tx_offs.load(SeqCst) != self.counts.noted.load(SeqCst)
+    }
+}
+
+/// What a key of the radio loop's, other than a slot over's, is for ([`Engine::still_asked`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KeyAsked {
+    Ptt,
+    Tune,
+    Cw,
+    Rtty,
+    /// Continuous TX: what is typed goes out as it is typed.
+    RttyLatch,
+    Psk,
+    PskLatch,
+    Jtty,
+    /// An APRS beacon.
+    Beacon,
+    Sstv,
+    /// A message of the voice keyer's.
+    Voice,
+    RemoteMic,
+    PcMic,
+    /// A TCI program's over.
+    Program,
+}
+
+/// What dropped a PTT press the operator still holds ([`Engine::drop_held_ptt`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PttDropped {
+    /// Stop TX, or a halt of Nexus's own.
+    Stop,
+    /// TX Off, by the operator or by Nexus.
+    TxOff,
 }
 
 /// The station's own engine's [`StopTx`], set once the app has built it
@@ -4595,6 +4822,18 @@ pub fn press_station_stop_tx() {
         .clone();
     if let Some(stop) = stop {
         stop.press();
+    }
+}
+
+/// [`press_station_stop_tx`] for the operator's TX Off, ahead of the
+/// [`Engine::set_tx_enabled_by_operator`] that waits for the lock.
+pub fn press_station_tx_off() {
+    let stop = STATION_STOP_TX
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone();
+    if let Some(stop) = stop {
+        stop.press_tx_off();
     }
 }
 
@@ -4796,6 +5035,8 @@ pub struct Engine {
     /// Decodes from the most recent [`Engine::ingest`] (for the network layer to
     /// emit over the WSJT-X UDP API / PSK Reporter).
     last_decodes: Vec<modes::Decode>,
+    /// What the earlier passes over the period of `last_decodes` showed ([`Engine::show_decodes`]).
+    earlier_decodes: Vec<modes::Decode>,
     /// Session count of IR-HARQ rescues: decodes recovered by joint-combining
     /// retransmissions (rv > 0). Surfaced as a stats readout.
     harq_rescues: u32,
@@ -4940,8 +5181,14 @@ pub struct Engine {
     /// the over in flight plays to its frame end. Mirrors `cw_abort`.
     slot_tx_abort: bool,
     /// The stop now pending ([`Self::stop_tx_pending`]) came with a change of band, mode or radio
-    /// ([`Self::halt_tx_for_context_change`]), and nobody pressed Stop TX.
+    /// ([`Self::halt_tx_for_context_change`]), or with a press that waited too long
+    /// ([`Self::halt_tx_for_a_wait_too_long`]), and nobody pressed Stop TX.
     halt_for_context: bool,
+    /// One-shot: the operator pressed Stop TX ([`Self::note_stop_tx_pressed`]).
+    stop_tx_pressed: bool,
+    /// One-shot: a screen's own stop ran ([`Self::stop_cw`] and its like), which that screen's Stop
+    /// TX sends ahead of [`Self::halt_tx`] for one press.
+    stop_from_a_screen: bool,
     /// Skip Tx1 (WSJT-X parity): when answering a CQ, open the QSO with the report
     /// (Tx2) instead of the grid (Tx1). A SESSION flag — deliberately not persisted, so
     /// it resets to off every launch exactly like WSJT-X's control. Set by the UI via
@@ -4951,6 +5198,8 @@ pub struct Engine {
     /// [`Engine::poll_tx`] suppresses normal slot TX (the radio loop plays a
     /// continuous carrier instead).
     tuning: bool,
+    /// How many times Tune has gone on, whoever pressed it ([`Self::tune_presses`]).
+    tune_presses: u64,
     /// Whether the transmit watchdog has tripped (auto-halted TX).
     tx_watchdog: bool,
     /// The over on the air, or the last one sent: WSJT-X's `m_currentMessage`, the Tx Message
@@ -4958,6 +5207,9 @@ pub struct Engine {
     /// keying (`commit_tx`) and to "TUNE" when the tune carrier goes up, and kept after the over
     /// ends, as upstream keeps it. Read for that report only; nothing keys on it.
     tx_message: String,
+    /// The text of the slot over last raised as transmitting (`plan_tx`), or that it was switched
+    /// to mid-over: what [`Engine::tx_on_air`] shows. Display only; nothing keys on it.
+    tx_over_text: Option<String>,
     /// The slot over whose key the radio did not accept, which halted TX
     /// ([`Engine::halt_tx_for_refused_key`]), or that Nexus would not key because the transmit
     /// audio output would not open ([`Engine::halt_tx_for_tx_audio`]). Kept until the operator
@@ -5495,7 +5747,7 @@ pub struct Engine {
     /// A purge since the TCP ADIF drain last took its queue ([`Self::adif_tcp_cancelled`]).
     adif_tcp_purged_since_take: bool,
     /// Last TCP ADIF outcome: `Some(true)` the logger took the connection, `Some(false)` no
-    /// logger there (queued), `None` nothing sent yet. Settings ▸ Services shows it.
+    /// logger there (queued), `None` nothing sent yet. Settings ▸ Uploads and lookups shows it.
     adif_tcp_link_up: Option<bool>,
     /// No TCP ADIF send before this (unix seconds): after the logger was not there, the drain
     /// waits [`ADIF_TCP_RETRY_SECS`] so a host that never answers costs the upload worker one
@@ -5533,6 +5785,9 @@ pub struct Engine {
     /// arming/QSY verbs so `commit_tx` refuses an over planned before them —
     /// see [`TxGateStamp`].
     tx_gate_gen: u64,
+    /// Settings saves that left [`Self::tx_gate_gen`] alone, counted so that
+    /// [`Self::remote_log_context_generation`] still moves with every save.
+    settings_saves_kept: u64,
     remote_receiver_gen: u64,
     remote_actuation: crate::remote_control::Revocation,
     /// The remote TRANSMIT authority's revocation, shared with the Remote service (an `Arc`
@@ -5557,6 +5812,9 @@ pub struct Engine {
     remote_radio_command: Option<remote_radio::Request>,
     remote_radio_selection: Option<remote_selection::Request>,
     remote_settings_path: Option<std::path::PathBuf>,
+    /// The cockpits' own saves on their way, by switch or editor: what a refused write puts back
+    /// ([`cockpit_save`]).
+    cockpit_presses: std::collections::HashMap<&'static str, cockpit_save::Presses>,
     remote_selection_host_ready: bool,
     remote_transmit: Option<crate::remote_control::transmit::TransmitPermit>,
     /// A streamed session's transmit presence, and its held PTT: see `engine/remote_stream.rs`.
@@ -5601,6 +5859,8 @@ pub struct Engine {
     loop_late_at: Option<std::time::Instant>,
     /// The radio owes an answer and nothing may be keyed over CAT yet ([`Self::observe_key_waits`]).
     key_waits: bool,
+    /// What the radio holds in place of the FM repeater shown ([`Self::observe_radio_holds`]).
+    radio_holds: Option<RadioHolds>,
     /// The continuous TX latched last (RTTY's or PSK's) has put nothing on the air yet.
     latch_unkeyed: bool,
     /// The no-power warning's evidence for the current over (display only): the rig reported
@@ -5819,8 +6079,6 @@ pub struct Engine {
     /// Not what `split_tx_mhz` says: SPLIT off or another dial takes that away at the press, while
     /// the radio may still be taking the split.
     split_sent: bool,
-    /// How many times the active radio has changed ([`Self::radio_switches`]).
-    radio_switches: u64,
     /// Bumped by every QSY that returns the radio to simplex (an app-commanded retune, a knob
     /// QSY, a radio handoff), and by nothing else: what [`StandingSplit::qsy_gen`] is compared
     /// with.
@@ -5857,6 +6115,13 @@ pub struct Engine {
     /// The receiver the radio last said is selected, so whose frequency the dial is. `None` on a
     /// radio that names none ([`Self::observe_rig_receiver`]).
     rig_receiver: Option<crate::dualrx::ReceiverId>,
+    /// The radio last named Sub as the receiver selected, and nothing since says Main. Unlike
+    /// [`Self::rig_receiver`] it stands while Nexus's own A/B press or split write leaves the
+    /// selection unknown for a moment: the radio may be on Main by then, with Sub's dial shown.
+    sub_selected: bool,
+    /// The receiver that is NOT selected, as the radio last read it
+    /// ([`Self::observe_other_receiver`]). `None` = not known.
+    other_receiver: Option<OtherReceiver>,
     /// The receiver the screen showed when the operator asked for the retune made since the radio
     /// loop last looked, with what that retune left waiting ([`Self::retune_seen_on`]). `None` =
     /// not said: a program over CAT, or a screen that showed none.
@@ -6030,6 +6295,12 @@ pub struct Engine {
     /// Manual PTT for live phone (operator push-to-talk): the radio loop keys the rig
     /// while true. Gated by `tx_enabled` (Monitor). Operator-initiated only.
     manual_ptt: bool,
+    /// How many presses have keyed PTT, whoever made them ([`Self::ptt_presses`]).
+    ptt_presses: u64,
+    /// The operator's hand is on a press the engine took, until [`Self::set_ptt`] lets go of it.
+    ptt_down: bool,
+    /// …and that press is over, dropped under the hand by this ([`Self::drop_held_ptt`]).
+    ptt_dropped: Option<PttDropped>,
     /// Each page's last PTT release, by the number that page gave it
     /// ([`Self::set_ptt_from_page`]).
     ptt_released: std::collections::HashMap<String, u64>,
@@ -8692,7 +8963,9 @@ pub enum SatObservation {
 /// The generation counter closes the value-identical hole: Stop TX followed by a
 /// re-arm restores every value above, and the over planned before the stop must
 /// still refuse. `halt_tx` / `set_tx_enabled` / `set_tune` / `set_frequency` /
-/// `set_operating_mode` / `apply_settings` each bump it.
+/// `set_operating_mode` each bump it, and so does `apply_settings`, except for a form save that
+/// changes only fields listed as not affecting transmitting (`settings_save`) and neither enters
+/// nor leaves the contest.
 #[derive(Debug, Clone, PartialEq)]
 struct TxGateStamp {
     /// The dial the gate was judged against — `None` while a satellite pass
@@ -8963,6 +9236,7 @@ impl Engine {
             broadcast_id: 0,
             last_rx: None,
             last_decodes: Vec::new(),
+            earlier_decodes: Vec::new(),
             harq_rescues: 0,
             // Default native source = FT8 (matches the default link tier).
             source: Arc::new(Mutex::new(Box::new(default_source))),
@@ -9000,10 +9274,14 @@ impl Engine {
             tx_on_held: false,
             slot_tx_abort: false,
             halt_for_context: false,
+            stop_tx_pressed: false,
+            stop_from_a_screen: false,
             skip_tx1: false,
             tuning: false,
+            tune_presses: 0,
             tx_watchdog: false,
             tx_message: String::new(),
+            tx_over_text: None,
             slot_key_refused: None,
             slot_unkey_failed: None,
             slot_audio_lost: None,
@@ -9140,6 +9418,7 @@ impl Engine {
             tx_dial_shift_hz: 0,
             prebuilt_over: None,
             tx_gate_gen: 0,
+            settings_saves_kept: 0,
             remote_receiver_gen: 0,
             remote_actuation: Default::default(),
             remote_transmit_stand_down: Default::default(),
@@ -9150,6 +9429,7 @@ impl Engine {
             remote_radio_command: None,
             remote_radio_selection: None,
             remote_settings_path: None,
+            cockpit_presses: Default::default(),
             remote_selection_host_ready: false,
             remote_transmit: None,
             remote_presence: None,
@@ -9169,6 +9449,7 @@ impl Engine {
             loop_seen_at: None,
             loop_late_at: None,
             key_waits: false,
+            radio_holds: None,
             latch_unkeyed: false,
             mic_rf_seen: false,
             mic_zero_seen: false,
@@ -9200,7 +9481,6 @@ impl Engine {
             left_in_split: std::collections::BTreeSet::new(),
             split_off_for_switch: false,
             split_sent: false,
-            radio_switches: 0,
             split_qsy_gen: 0,
             observed_split: None,
             observed_split_held_since: None,
@@ -9216,6 +9496,8 @@ impl Engine {
             active_vfo_b: false,
             observed_vfo: None,
             rig_receiver: None,
+            sub_selected: false,
+            other_receiver: None,
             retune_seen_on: None,
             split_press: None,
             split_dropped_tick: 0,
@@ -9256,6 +9538,9 @@ impl Engine {
             log_form_grid: None,
             cw_abort: false,
             manual_ptt: false,
+            ptt_presses: 0,
+            ptt_down: false,
+            ptt_dropped: None,
             ptt_released: std::collections::HashMap::new(),
             page_stops: std::collections::HashMap::new(),
             rf_power: None,
@@ -9611,7 +9896,7 @@ impl Engine {
             return Err(format!(
                 "{} is a beacon — it transmits your callsign, grid and power on a \
                  schedule, and has no QSO sequence. Set the transmit percentage in \
-                 Settings ▸ Weak-signal ▸ Beacons (WSPR & FST4W), or switch to FT8, FT4, Q65 \
+                 Settings ▸ Weak signal ▸ Beacons (WSPR & FST4W), or switch to FT8, FT4, Q65 \
                  or FST4 to work stations.",
                 tier.label()
             ));
@@ -9648,9 +9933,10 @@ impl Engine {
     ///
     /// The operating mode is touched ONLY to reconcile Field Day with the
     /// `fd_active` master switch and the contest pick — a contact in flight survives a
-    /// save and stays loggable (#100). Still heavyweight in every other respect: the TX gate
-    /// generation bumps and the TX/broadcast queues are cleared, so a save is
-    /// never the way to persist one field (see [`set_qrz_sync_cursor`](Self::set_qrz_sync_cursor)
+    /// save and stays loggable (#100). A save that changes anything transmitting may depend on
+    /// bumps the TX gate generation and clears the TX/broadcast queues; one that changes only
+    /// fields listed as not doing so leaves both alone (`settings_save`). Either way it is still
+    /// heavyweight, so a save is never the way to persist one field (see [`set_qrz_sync_cursor`](Self::set_qrz_sync_cursor)
     /// and the other narrow setters — #54).
     ///
     /// A FORM SAVE keeps the live roster, routing, sat consent, blocked calls and the active
@@ -9764,10 +10050,10 @@ impl Engine {
         // incoming `radios` do NOT carry the operator's change for the active rig. Reading the
         // profile here made the clear never fire, which is what its test caught.
         let scope_was_on = self.settings.yaesu_rf_scope;
-        // A settings save can rewrite anything the TX gate reads (dial, mode,
-        // offsets, license class) — an over planned before it must not key
-        // (commit_tx checks the generation).
-        self.tx_gate_gen = self.tx_gate_gen.wrapping_add(1);
+        // The settings before the save, whole: what the save changed is judged once every field
+        // has settled, below, where the queues are cleared.
+        let before = keep_live_roster.then(|| self.settings.clone());
+        let mode_before = std::mem::discriminant(&self.mode);
         self.remote_actuation.revoke();
         // Boundary rule (same as set_frequency / with_settings): the stored band
         // is always the canonical award/ADIF identity, never a channel token —
@@ -10149,6 +10435,12 @@ impl Engine {
             self.settings.active_radio = live_active;
         }
         self.settings.ensure_radio_profiles();
+        if self.settings.active_radio != live_active {
+            // ⛔ As [`Self::set_active_radio`] halts: what was asked for, or is on the air, on the
+            // radio before is never keyed on the one the restored settings put in use.
+            self.halt_tx_for_context_change("radio changed by restored settings");
+            self.note_radio_change();
+        }
         // Two live rigctld daemons need distinct ports — de-conflict on EVERY save, not just at load,
         // else an in-session config (e.g. a flat-form port edit, or loading a pre-P2 profile) can
         // leave two radios sharing 4532; their monitors then cross-connect and command the wrong rig.
@@ -10243,9 +10535,11 @@ impl Engine {
         // pressed while a contact was on the air lost it three ways at once.
         // The distinction is now explicit: this reset fires when Field Day is
         // being ENTERED or LEFT, and never as collateral on a live contact. It
-        // is deliberately NOT the whole of the heavyweight save — the TX gate
-        // generation still bumps and the TX/broadcast queues are still cleared
-        // below, so no over planned before the save can key after it.
+        // is deliberately NOT the whole of the heavyweight save — unless the save
+        // changed only fields listed as not affecting transmitting (`settings_save`)
+        // and neither entered nor left the contest, the TX gate generation still bumps
+        // and the TX/broadcast queues are still cleared below, so no over planned
+        // before such a save can key after it.
         if self.settings.fd_active {
             // ⭐ A NEW PICK TAKES EFFECT ON SAVE: a save that moves the pick off the contest
             // running ends that session here and the restore below opens the new one — the
@@ -10303,8 +10597,22 @@ impl Engine {
         // a bonus toggle) would leave log.band diverged, stamping later contacts
         // under the wrong band and busting dupe keys. No-op outside Field Day.
         self.sync_fd_band();
-        self.tx_queue.clear();
-        self.broadcast_queue.clear();
+        // A settings save can rewrite anything the TX gate reads (dial, mode, offsets, license
+        // class): an over planned before it must not key (`commit_tx` checks the generation), and
+        // what waits is dropped. ⛔ Unless every field that changed is one listed as nothing to do
+        // with transmitting, judged on the engine's own values, old against new, in this hold of
+        // the lock (`settings_save`), and the save did not enter or leave the contest above. A
+        // restore or a reset always drops.
+        let same_mode = std::mem::discriminant(&self.mode) == mode_before;
+        if before
+            .is_some_and(|was| same_mode && settings_save::keeps_waiting_overs(was, &self.settings))
+        {
+            self.settings_saves_kept = self.settings_saves_kept.wrapping_add(1);
+        } else {
+            self.tx_gate_gen = self.tx_gate_gen.wrapping_add(1);
+            self.tx_queue.clear();
+            self.broadcast_queue.clear();
+        }
         // Reconcile the (separate) coordinated-QSY feature with the saved flags.
         self.qsy
             .configure(self.settings.qsy_set.clone(), self.settings.qsy_cadence);
@@ -10828,59 +11136,51 @@ impl Engine {
     /// ⛔ **THE ONE WRITER of the RTTY cockpit's macro sets** — `macros.rttyProfiles` and
     /// `macros.activeRttyProfile`, from the dock's editor and its Everyday/Contest switch.
     ///
-    /// NEVER a form save, for two transmit-path reasons: `apply_settings` advances `tx_gate_gen`,
-    /// so an over the operator had just queued would not key, and it revokes Remote actuation.
-    /// This is the atomic preference save instead ([`Self::save_remote_preferences`], the path
-    /// the satellite Doppler switch reuses): the two fields replaced on a copy of the live
-    /// `macros`, the copy required to round-trip EXACTLY — so a malformed entry, which a LOAD
-    /// forgives entry by entry, is refused here rather than silently dropped — then persisted and
-    /// adopted. A refused or failed save changes nothing. `apply_settings_inner` keeps both
+    /// NEVER a form save, for two transmit-path reasons: macros count as affecting transmitting,
+    /// so `apply_settings` would advance `tx_gate_gen` when they change and an over the operator
+    /// had just queued would not key, and every form save revokes Remote actuation.
+    /// This is a cockpit's narrow save instead ([`cockpit_save`]): the two fields replaced on a
+    /// copy of the live settings, the copy required to round-trip EXACTLY — so a malformed entry,
+    /// which a LOAD forgives entry by entry, is refused here rather than silently dropped — then
+    /// adopted, and written off the Engine lock. A refused or failed save changes nothing. `apply_settings_inner` keeps both
     /// fields on a form save, which is what makes this the one writer.
     pub fn save_rtty_macros(
         &mut self,
         profiles: serde_json::Value,
         active: serde_json::Value,
-    ) -> Result<(), crate::remote_control::Reason> {
-        use crate::remote_control::Reason;
-        let mut macros =
-            serde_json::to_value(&self.settings.macros).map_err(|_| Reason::InvalidAction)?;
-        let fields = macros.as_object_mut().ok_or(Reason::InvalidAction)?;
-        fields.insert("rttyProfiles".into(), profiles);
-        fields.insert("activeRttyProfile".into(), active);
-        let mut values = serde_json::Map::new();
-        values.insert("macros".into(), macros);
-        self.save_remote_preferences(&values, &["macros"])
+    ) -> Result<CockpitSave, crate::remote_control::Reason> {
+        self.save_from_cockpit(vec![
+            (Field::Macros("rttyProfiles"), profiles),
+            (Field::Macros("activeRttyProfile"), active),
+        ])
     }
 
     /// ⛔ **THE ONE WRITER of the PSK cockpit's macro sets** — `macros.pskProfiles` and
     /// `macros.activePskProfile` (#316). [`Self::save_rtty_macros`] for PSK's own storage, and
-    /// every word of its contract applies here: never a form save (`apply_settings` advances
-    /// `tx_gate_gen`, so an over the operator had just queued would not key, and it revokes
-    /// Remote actuation), the copy required to round-trip EXACTLY so a malformed entry is refused
-    /// rather than silently dropped, and nothing changed by a refused or failed save.
+    /// every word of its contract applies here: never a form save (changed macros make
+    /// `apply_settings` advance `tx_gate_gen`, so an over the operator had just queued would not
+    /// key, and every form save revokes Remote actuation), the copy required to round-trip EXACTLY
+    /// so a malformed entry is refused rather than silently dropped, and nothing changed by a
+    /// refused or failed save.
     pub fn save_psk_macros(
         &mut self,
         profiles: serde_json::Value,
         active: serde_json::Value,
-    ) -> Result<(), crate::remote_control::Reason> {
-        use crate::remote_control::Reason;
-        let mut macros =
-            serde_json::to_value(&self.settings.macros).map_err(|_| Reason::InvalidAction)?;
-        let fields = macros.as_object_mut().ok_or(Reason::InvalidAction)?;
-        fields.insert("pskProfiles".into(), profiles);
-        fields.insert("activePskProfile".into(), active);
-        let mut values = serde_json::Map::new();
-        values.insert("macros".into(), macros);
-        self.save_remote_preferences(&values, &["macros"])
+    ) -> Result<CockpitSave, crate::remote_control::Reason> {
+        self.save_from_cockpit(vec![
+            (Field::Macros("pskProfiles"), profiles),
+            (Field::Macros("activePskProfile"), active),
+        ])
     }
 
     /// ⛔ **The CW cockpit's macro save** — `macros.cwProfiles` and `macros.activeCwProfile`, from
     /// the dock's key editor. [`Self::save_rtty_macros`] for CW's own storage, with its contract:
-    /// never a form save (`apply_settings` advances `tx_gate_gen`, revokes Remote actuation and
-    /// clears the FT and broadcast queues, so a key edited mid-QSO would cost the FT over the
-    /// operator had queued), the copy required to round-trip EXACTLY so a malformed entry is refused
-    /// rather than silently dropped, and nothing changed by a refused or failed save. Not the one
-    /// writer: Settings ▸ CW ▸ Macros saves the same profiles through its form, as it always has.
+    /// never a form save (changed macros make `apply_settings` advance `tx_gate_gen` and clear the
+    /// FT and broadcast queues, so a key edited mid-QSO would cost the FT over the operator had
+    /// queued, and every form save revokes Remote actuation), the copy required to round-trip
+    /// EXACTLY so a malformed entry is refused rather than silently dropped, and nothing changed by
+    /// a refused or failed save. Not the one writer: Settings ▸ CW ▸ Macros saves the same profiles
+    /// through its form, as it always has.
     ///
     /// The index is the profile the dock shows, so one past the list is refused here rather than
     /// clamped on the next load to a different profile than the operator was editing.
@@ -10888,45 +11188,39 @@ impl Engine {
         &mut self,
         profiles: serde_json::Value,
         active: serde_json::Value,
-    ) -> Result<(), crate::remote_control::Reason> {
+    ) -> Result<CockpitSave, crate::remote_control::Reason> {
         use crate::remote_control::Reason;
         let count = profiles.as_array().ok_or(Reason::InvalidAction)?.len();
         let index = active.as_u64().ok_or(Reason::InvalidAction)?;
         if index >= count.max(1) as u64 {
             return Err(Reason::InvalidAction);
         }
-        let mut macros =
-            serde_json::to_value(&self.settings.macros).map_err(|_| Reason::InvalidAction)?;
-        let fields = macros.as_object_mut().ok_or(Reason::InvalidAction)?;
-        fields.insert("cwProfiles".into(), profiles);
-        fields.insert("activeCwProfile".into(), active);
-        let mut values = serde_json::Map::new();
-        values.insert("macros".into(), macros);
-        self.save_remote_preferences(&values, &["macros"])
+        self.save_from_cockpit(vec![
+            (Field::Macros("cwProfiles"), profiles),
+            (Field::Macros("activeCwProfile"), active),
+        ])
     }
 
     /// The ESM switch in a cockpit's TX dock: `contest_esm_cw`, `contest_esm_rtty` or
     /// `contest_esm_phone` (`cockpit` is `cw`, `rtty` or `phone`), saved alone.
     ///
-    /// NEVER a form save: `apply_settings` clears the transmit queues and advances
-    /// `tx_gate_gen`, and this switch is flipped in the middle of a contest. This is the atomic
-    /// preference save [`Self::save_rtty_macros`] uses, so it writes the one switch and cannot
+    /// NEVER a form save: when this switch changes, `apply_settings` clears the transmit queues and
+    /// advances `tx_gate_gen`, and it is flipped in the middle of a contest. This is the narrow
+    /// save [`Self::save_rtty_macros`] uses, so it writes the one switch and cannot
     /// key, tune or touch the TX-enable latch. Settings ▸ Contesting saves the same three with
     /// its form, as it saves every other field there.
     pub fn set_contest_esm(
         &mut self,
         cockpit: &str,
         on: bool,
-    ) -> Result<(), crate::remote_control::Reason> {
+    ) -> Result<CockpitSave, crate::remote_control::Reason> {
         let key = match cockpit {
             "cw" => "contestEsmCw",
             "rtty" => "contestEsmRtty",
             "phone" => "contestEsmPhone",
             _ => return Err(crate::remote_control::Reason::InvalidAction),
         };
-        let mut values = serde_json::Map::new();
-        values.insert(key.into(), serde_json::Value::Bool(on));
-        self.save_remote_preferences(&values, &[key])
+        self.save_from_cockpit(vec![(Field::Top(key), on.into())])
     }
 
     /// ⛔ **THE ONE WRITER of `launch_at_login`** (Settings ▸ Start at sign-in). The caller has
@@ -10949,9 +11243,9 @@ impl Engine {
     }
 
     /// **THE ONE WRITER of `logbook_columns`**: the Logbook's column choice, saved the moment the
-    /// operator makes it (`None` = the default table). Never a form save — it would also advance
-    /// the transmit gate's generation for a change that has nothing to do with transmitting. The
-    /// caller persists.
+    /// operator makes it (`None` = the default table). Never a form save — it would write
+    /// every other setting too, and revoke Remote actuation, for a change that has nothing to do
+    /// with transmitting. The caller persists.
     pub fn set_logbook_columns(
         &mut self,
         columns: Option<crate::settings::LogbookColumns>,
@@ -11295,7 +11589,7 @@ impl Engine {
         }
         self.split_off_for_switch = !left;
         self.split_sent = false; // …and nothing has been sent to the new one
-        self.radio_switches = self.radio_switches.wrapping_add(1);
+        self.note_radio_change();
         self.void_split_before_retune();
         // ⚠️ AND THE CLARIFIER BELIEFS, for the split's reason. RIT/XIT is a write-only
         // optimistic path: `xit_hz` is what Nexus COMMANDED the OUTGOING radio, and nothing else
@@ -11411,8 +11705,14 @@ impl Engine {
     /// Creating a roster entry and choosing which rig you OPERATE are different acts, and the
     /// second is TX-relevant. "Make active" already exists as a deliberate button.
     pub fn add_radio(&mut self) -> u32 {
+        self.add_radio_from(0)
+    }
+
+    /// [`Self::add_radio`] with an id no lower than `least`
+    /// ([`crate::settings::Settings::add_radio_profile_from`]).
+    pub fn add_radio_from(&mut self, least: u32) -> u32 {
         self.remote_actuation.revoke();
-        self.settings.add_radio_profile()
+        self.settings.add_radio_profile_from(least)
     }
 
     /// Remove a radio from the roster (no-op on the active or last radio). Pure roster edit.
@@ -11482,6 +11782,9 @@ impl Engine {
     /// re-synced from it so the running loop picks the edits up; if it isn't, the active radio (and
     /// its flat mirror) are left completely untouched. `active_radio` is never changed here.
     ///
+    /// ⛔ An edit that changes the radio in use voids an over planned before it and drops what waits
+    /// to be sent, as a form save of the same setting does (`settings_save`).
+    ///
     /// An edit that would put a daemon of Nexus's on a NET rigctl radio's Network Address on this
     /// computer (a rigctld TCP Port typed onto another radio's address, or an address typed onto
     /// another radio's port) is refused, by name, and changes nothing: that radio's CAT would read
@@ -11514,7 +11817,7 @@ impl Engine {
         self.remote_readings.invalidate();
         let link_refusals = std::mem::take(&mut self.settings.link_refusals);
         let rtty_run = self.settings.rtty_run;
-        self.settings = edited;
+        let before = std::mem::replace(&mut self.settings, edited);
         self.settings.link_refusals = link_refusals;
         self.settings.rtty_run = rtty_run;
         // Mirror the ACTIVE profile back into the flat fields — a no-op for the flat mirror when
@@ -11522,6 +11825,14 @@ impl Engine {
         self.settings.sync_flat_from_active();
         if let Some(was) = drive_was {
             self.drive_edited(id, was);
+        }
+        // ⛔ An edit that changed the radio IN USE, by its id or by the port repair above, voids an
+        // over planned before it and drops what waits, by the form save's own rule
+        // (`settings_save`). An edit of a radio not in use leaves both alone.
+        if !settings_save::radio_edit_keeps_waiting_overs(before, &self.settings) {
+            self.tx_gate_gen = self.tx_gate_gen.wrapping_add(1);
+            self.tx_queue.clear();
+            self.broadcast_queue.clear();
         }
         Ok(())
     }
@@ -12469,6 +12780,12 @@ impl Engine {
         self.radio_live.entry(id).or_default().cat_refused = refused;
     }
 
+    /// The same for a port kept shut because the RTS and DTR holds could not be confirmed
+    /// ([`RadioLive::cat_unconfirmed`]).
+    pub fn observe_radio_cat_unconfirmed(&mut self, id: u32, unconfirmed: bool) {
+        self.radio_live.entry(id).or_default().cat_unconfirmed = unconfirmed;
+    }
+
     /// Drop a radio's live cache (it left the monitor pool — became active, was removed, or
     /// disconnected). The snapshot then falls back to its profile `last_*`.
     pub fn forget_radio_live(&mut self, id: u32) {
@@ -12592,7 +12909,7 @@ impl Engine {
         // can actually check. Operator-confirmed 2026-09-14. See `bandplan::is_us_callsign`.
         //
         // Applied BEFORE the operator's overrides, so
-        // Settings ▸ FT8 / FT4 ▸ Working Frequencies still wins, and a band pick lands on exactly
+        // Settings ▸ FT8 and FT4 ▸ Working Frequencies still wins, and a band pick lands on exactly
         // this row (the Digital arm of `band_pick_default` reads `band_plan`).
         if tier == Tier::Ft8 && !crate::bandplan::is_us_callsign(&self.settings.mycall) {
             if let Some(c) = plan.iter_mut().find(|c| c.band == "60m") {
@@ -14013,7 +14330,102 @@ impl Engine {
     /// none or is no longer known. For the screen: every frequency is judged from the dial, which
     /// the loop has read from that receiver.
     pub fn observe_rig_receiver(&mut self, receiver: Option<crate::dualrx::ReceiverId>) {
+        use crate::dualrx::ReceiverId::{Main, Sub};
+        let read = self.other_receiver;
+        match receiver {
+            Some(on) if receiver != self.rig_receiver => {
+                self.other_receiver = match (on, self.sub_selected) {
+                    // What was read of the other one was read of this one.
+                    (Sub, false) => None,
+                    // Sub again, after a moment nobody knew: Main is read afresh.
+                    (Sub, true) => self.other_receiver_unread(),
+                    // The Sub's dial is the one shown until now: judged as that until it is read,
+                    // which behind a change takes a second or two.
+                    (Main, true) => Some(OtherReceiver {
+                        rx: Sub,
+                        hz: Some((self.settings.dial_mhz * 1e6).round() as u64),
+                        split: read.and_then(|o| o.split),
+                    }),
+                    (Main, false) => read,
+                };
+                self.sub_selected = on == Sub;
+            }
+            _ => {}
+        }
         self.rig_receiver = receiver;
+    }
+
+    /// The SAME radio on a new connection, or one whose answer named no receiver: nothing of it is
+    /// known until it is read again, but the lock a lost link finds must not open when the link is
+    /// back ([`Self::other_dials`]). So Sub stays selected if it was, with Main not read; and
+    /// what was read of the Sub, the transmit dial of a split Nexus set, stands.
+    pub fn rig_receivers_unread(&mut self) {
+        self.rig_receiver = None;
+        self.other_receiver = self.other_receiver_unread();
+    }
+
+    /// What stands of the reading of the receiver not selected once it cannot be read any more:
+    /// only ever what refuses. Main's dial goes, for it refuses unread, and a split seen on with
+    /// it; a split seen ended, and the last dial of the Sub, stay.
+    fn other_receiver_unread(&self) -> Option<OtherReceiver> {
+        self.other_receiver.map(|o| {
+            if self.sub_selected {
+                OtherReceiver {
+                    hz: None,
+                    split: o.split.filter(|on| !on),
+                    ..o
+                }
+            } else {
+                o
+            }
+        })
+    }
+
+    /// Another radio: nothing the last one said of its receivers stands.
+    pub fn forget_rig_receivers(&mut self) {
+        self.rig_receiver = None;
+        self.sub_selected = false;
+        self.other_receiver = None;
+    }
+
+    /// Does the licence gate need the dial of the receiver NOT selected? Where the radio may
+    /// transmit on it: with Sub selected, and with a split Nexus set standing
+    /// ([`Self::other_dials`]).
+    pub fn other_receiver_wanted(&self) -> bool {
+        !self.sat_pass_engaged
+            && (self.sub_selected
+                || (self.rig_receiver.is_some() && self.tx_split_confirmed_hz.is_some()))
+    }
+
+    /// The radio loop's reading of receiver `rx`, the one not selected: its dial, and whether the
+    /// radio's split is on. `None` = it could not be read ([`Self::other_receiver_unread`]).
+    pub fn observe_other_receiver(
+        &mut self,
+        rx: crate::dualrx::ReceiverId,
+        read: Option<(u64, bool)>,
+    ) {
+        self.other_receiver = match read {
+            Some((hz, split)) => Some(OtherReceiver {
+                rx,
+                hz: Some(hz),
+                split: Some(split),
+            }),
+            None => self.other_receiver_unread(),
+        };
+    }
+
+    /// [`Self::observe_other_receiver`] for a radio whose receiver `rx`, the one not selected,
+    /// cannot be read without moving it: only whether the radio's split is on. Its dial stays what
+    /// it was when last shown ([`Self::observe_rig_receiver`]), if that is known.
+    pub fn observe_radio_split_alone(&mut self, rx: crate::dualrx::ReceiverId, split: bool) {
+        self.other_receiver = Some(OtherReceiver {
+            rx,
+            hz: self
+                .other_receiver
+                .filter(|o| o.rx == rx)
+                .and_then(|o| o.hz),
+            split: Some(split),
+        });
     }
 
     pub fn rig_receiver(&self) -> Option<crate::dualrx::ReceiverId> {
@@ -14649,13 +15061,22 @@ impl Engine {
         // What the radio said of its split BEFORE this split off is no longer true of it. Kept, it
         // was judged for up to 6 s while the radio sent on its dial.
         self.observed_split = None;
+        self.other_receiver = self
+            .other_receiver
+            .map(|o| OtherReceiver { split: None, ..o });
     }
 
     /// How many times the active radio has changed. What the radio loop asked for or read before
     /// the last change is an answer of the radio left (or of this one before it was left and come
     /// back to), so it settles nothing about the split of the one in use now.
     pub fn radio_switches(&self) -> u64 {
-        self.radio_switches
+        self.stop_tx.counts.radio_changes.load(SeqCst)
+    }
+
+    /// Another radio is in use from here on: nothing more is keyed on the one before
+    /// ([`StopTx::radio_left`]).
+    fn note_radio_change(&self) {
+        self.stop_tx.counts.radio_changes.fetch_add(1, SeqCst);
     }
 
     /// Whether the split is unknown ([`Self::rig_split_unknown`]): the radio did not confirm a
@@ -15665,6 +16086,9 @@ impl Engine {
             // as TX On does (`tx_stop_hold`): entering a cockpit after it arms again. Entry alone
             // never re-arms behind a stop; this does.
             tempo_core::applog::info("tx", &format!("CW over queued: {expanded:?}"));
+            if !self.tx_enabled {
+                self.drop_presses_before_tx_on();
+            }
             self.tx_enabled = true;
             self.cat_silence_tx_off = false;
             self.tx_stop_hold = false;
@@ -15730,7 +16154,7 @@ impl Engine {
             return Err(why.to_string());
         }
         if !self.tx_allowed() {
-            return Err(CW_ARMED_PRIVILEGES.to_string());
+            return Err(self.refused_dial_words(CW_ARMED_PRIVILEGES).to_string());
         }
         if !self.tx_allowed_as(OperatingMode::Cw) {
             return Err(CW_ARMED_CW_PRIVILEGES.to_string());
@@ -15869,12 +16293,13 @@ impl Engine {
     }
 
     /// CW speed match on or off: the contest strip's switch, saved alone. NEVER a form save, for
-    /// [`Self::set_contest_esm`]'s reason: `apply_settings` clears the transmit queues, and this is
-    /// flipped in the middle of a contest.
-    pub fn set_cw_speed_match(&mut self, on: bool) -> Result<(), crate::remote_control::Reason> {
-        let mut values = serde_json::Map::new();
-        values.insert("cwSpeedMatch".into(), serde_json::Value::Bool(on));
-        self.save_remote_preferences(&values, &["cwSpeedMatch"])
+    /// [`Self::set_contest_esm`]'s reason: when it changes, `apply_settings` clears the transmit
+    /// queues, and it is flipped in the middle of a contest.
+    pub fn set_cw_speed_match(
+        &mut self,
+        on: bool,
+    ) -> Result<CockpitSave, crate::remote_control::Reason> {
+        self.save_from_cockpit(vec![(Field::Top("cwSpeedMatch"), on.into())])
     }
 
     /// Recent expanded CW transmissions (oldest→newest) — the cockpit's SENT echo.
@@ -15949,6 +16374,43 @@ impl Engine {
         }
     }
 
+    /// Whether what the radio loop took to key as `key` is still asked for: neither let go of nor
+    /// stopped since. For a loop that had to wait for the radio between taking it and the key.
+    pub fn still_asked(&self, key: KeyAsked) -> bool {
+        let held = |over: &crate::mic::MicLatch| over.keyed() && !over.releasing();
+        let asked = match key {
+            // A tune is asked for with TX off as well.
+            KeyAsked::Tune => return self.tuning,
+            KeyAsked::Ptt => self.manual_ptt(),
+            KeyAsked::Cw => !self.cw_abort,
+            KeyAsked::Rtty => !self.rtty_abort,
+            KeyAsked::RttyLatch => !self.rtty_abort && self.rtty_latched,
+            KeyAsked::Psk => !self.psk_abort,
+            KeyAsked::PskLatch => !self.psk_abort && self.psk_latched,
+            KeyAsked::Jtty => !self.jtty_tx.abort,
+            KeyAsked::Sstv => !self.sstv_abort,
+            KeyAsked::Voice => !self.voice_abort,
+            KeyAsked::Beacon => true, // a stop turns TX off
+            KeyAsked::RemoteMic => held(&self.mic),
+            KeyAsked::PcMic => held(&self.pc_mic.over),
+            KeyAsked::Program => held(&self.tci.over),
+        };
+        asked && self.tx_enabled
+    }
+
+    /// Whether the microphone over the radio loop took to key as `key` is gone and a new press is
+    /// armed in its place, made while the loop waited for the radio. What came of the old key is not
+    /// the new press's. `false` for a key that is no microphone over.
+    pub fn pressed_again(&self, key: KeyAsked) -> bool {
+        let over = match key {
+            KeyAsked::RemoteMic => &self.mic,
+            KeyAsked::PcMic => &self.pc_mic.over,
+            KeyAsked::Program => &self.tci.over,
+            _ => return false,
+        };
+        over.active() && !over.keyed()
+    }
+
     /// Whether a CW abort ([`Self::stop_cw`]) waits for the radio loop to take it: a word the loop
     /// was about to key after its split writes keys nothing.
     pub fn cw_abort_pending(&self) -> bool {
@@ -15957,6 +16419,7 @@ impl Engine {
 
     /// Abort CW in progress: the radio loop stops the rig and the queue is cleared.
     pub fn stop_cw(&mut self) {
+        self.stop_from_a_screen = true;
         self.cw_queue.clear();
         self.cw_abort = true;
         // The word is cut, so it no longer owns the transmitter.
@@ -16010,7 +16473,7 @@ impl Engine {
         } else if !self.tx_allowed() {
             Some((
                 "the dial is outside the licence's privileges",
-                CW_REFUSED_PRIVILEGES,
+                self.refused_dial_words(CW_REFUSED_PRIVILEGES),
             ))
         } else if !self.tx_allowed_as(crate::settings::OperatingMode::Cw) {
             Some((
@@ -16065,6 +16528,7 @@ impl Engine {
 
     /// Take + reset the one-shot CW abort flag (the loop calls `rig.stop_morse`).
     pub fn take_cw_abort(&mut self) -> bool {
+        self.halt_for_context &= self.slot_tx_abort; // see `take_slot_tx_abort`
         std::mem::take(&mut self.cw_abort)
     }
 
@@ -16207,9 +16671,14 @@ impl Engine {
         // (`engine/pc_mic.rs`). The release is never refused, and ends an over whatever the
         // setting now says.
         if !on {
+            self.ptt_down = false;
+            self.ptt_dropped = None;
             self.release_pc_mic();
         } else if self.pc_mic_wanted() && !self.manual_ptt {
-            self.arm_pc_mic();
+            if self.arm_pc_mic() {
+                self.ptt_down = true;
+                self.ptt_dropped = None;
+            }
             return;
         }
         // A clock repair holds transmit: a new key is refused, and one already held is never
@@ -16227,7 +16696,43 @@ impl Engine {
         if on && !self.manual_ptt && self.cw_sending() {
             return;
         }
-        self.manual_ptt = on && self.tx_enabled && self.tx_allowed();
+        let held = on && self.tx_enabled && self.tx_allowed();
+        if held {
+            self.ptt_presses += u64::from(!self.manual_ptt);
+            self.ptt_down = true;
+            self.ptt_dropped = None;
+        }
+        self.manual_ptt = held;
+    }
+
+    /// ⛔ Stop TX, TX Off, or TX off for any other reason DROPS the PTT held: the operator's and a
+    /// CAT-broker client's. Not a mask that goes with the latch: TX On is a click on a button, and
+    /// a microphone must never go live from it (the operator, 2026-12-24). What a held press is
+    /// besides these, a microphone over or a TCI program's key, has its own drop beside each call.
+    fn drop_held_ptt(&mut self, by: PttDropped) {
+        self.manual_ptt = false;
+        self.broker_ptt = false;
+        if self.ptt_down {
+            self.ptt_dropped.get_or_insert(by);
+        }
+    }
+
+    /// ⛔ TX is coming on from off: NOTHING IS HELD, whatever turned it off. TX Off dropped every
+    /// press already ([`Self::set_tx_enabled`]); the watchdog and leaving a manual mode lower the
+    /// latch alone, and a press made on Remote while TX was off may not have been looked at yet.
+    /// Not a Tune or a program's CW, which are no PTT.
+    fn drop_presses_before_tx_on(&mut self) {
+        self.drop_held_ptt(PttDropped::TxOff);
+        self.drop_tci_press();
+        if self.mic_armed() {
+            self.drop_mic_latch();
+        }
+        if self.pc_mic_armed() {
+            self.drop_pc_mic();
+        }
+        if let Some(hold) = &self.remote_ptt_hold {
+            hold.end();
+        }
     }
 
     /// [`Self::set_ptt`] as the page `page` sent it, its `nth` PTT call since it loaded.
@@ -16317,6 +16822,26 @@ impl Engine {
             && self.tx_allowed()
     }
 
+    /// How many presses have keyed PTT so far: the operator's, a CAT-broker client's and a TCI
+    /// program's microphone key, everything [`Self::manual_ptt`] reads. The radio loop looks at the
+    /// PTT once a pass, so a press let go or stopped and made again in between reads as held both
+    /// times; the count tells the two presses apart.
+    pub fn ptt_presses(&self) -> u64 {
+        self.ptt_presses
+    }
+
+    /// Whether the press the operator still holds is over: Stop TX, TX Off or another end of TX
+    /// dropped it. Until PTT is let go or pressed again; the button draws no ON AIR meanwhile.
+    pub fn ptt_dropped(&self) -> bool {
+        self.ptt_dropped.is_some()
+    }
+
+    /// Whether to tell the operator to let go of PTT and press it again: TX went off under the
+    /// press they still hold, and is on again. Not after Stop TX, which says nothing.
+    pub fn ptt_must_be_pressed_again(&self) -> bool {
+        self.ptt_dropped == Some(PttDropped::TxOff) && self.tx_enabled && self.tx_allowed()
+    }
+
     /// PTT arbitration for a FOREIGN app on the CAT broker (WSJT-X/N1MM sharing
     /// the rig). Allowed ONLY when the operator opted in (settings.cat_broker_ptt),
     /// TX is enabled/legal, and Nexus itself is idle (no manual phone PTT held) —
@@ -16329,6 +16854,9 @@ impl Engine {
         }
         if !self.program_may_key() {
             return false;
+        }
+        if !self.broker_ptt {
+            self.ptt_presses += 1;
         }
         self.broker_ptt = true;
         true
@@ -17603,7 +18131,7 @@ impl Engine {
             return Err(why.to_string());
         }
         if !self.tx_allowed() {
-            return Err(self.licence_lock_text().to_string());
+            return Err(self.licence_lock_text());
         }
         // Nexus's own Flex client runs the radio's ATU: the cycle is the radio's carrier, where
         // the radio transmits, so it is judged as CW there too, as its tune carrier is. Only ever
@@ -18251,7 +18779,7 @@ impl Engine {
                 "tx",
                 "voice-keyer message refused: the dial is outside the licence's privileges",
             );
-            return Err(self.licence_lock_text().to_string());
+            return Err(self.licence_lock_text());
         }
         // The section allows its own emission here, but not a voice ([`Self::voice_allowed`]):
         // the words say it is phone the licence does not allow, not the frequency.
@@ -18479,7 +19007,8 @@ impl Engine {
 
     // ----- QSO recording (audio bridge) — stream live RX capture to disk via the loop -----
 
-    /// Begin streaming the live RX capture to `path` (a WAV the radio loop opens + writes).
+    /// Begin streaming the live RX capture to `path` (a WAV written on the recordings' own
+    /// thread, from what the radio loop hands it).
     pub fn start_qso_recording(&mut self, path: &str) {
         self.qso_record_path = Some(path.to_string());
         self.qso_recording = true;
@@ -19993,6 +20522,7 @@ impl Engine {
         let status = (!self.settings.fd_host_enable)
             .then(|| m.status(now))
             .flatten();
+        let disk = self.fd_club_journal().map(|j| j.disk());
         let hosting = self
             .settings
             .fd_host_enable
@@ -20026,6 +20556,11 @@ impl Engine {
                     .as_ref()
                     .map(|f| f.detail().to_string())
                     .unwrap_or_default(),
+                saved_again: disk == Some(crate::club_journal::DiskSays::Again),
+                unsaved: match disk {
+                    Some(crate::club_journal::DiskSays::Refuses(why)) => Some(why),
+                    _ => None,
+                },
             });
         Some(crate::dto::ClubLinkDto {
             role: if hosting.is_some() {
@@ -20593,9 +21128,9 @@ impl Engine {
         self.fd_club.as_ref()
     }
 
-    /// The host's club journal, taken under the lock and synced after it is released
-    /// ([`crate::fdevent::ClubJournal::sync`]) — `None` when this laptop hosts nothing.
-    pub fn fd_club_journal(&self) -> Option<crate::fdevent::ClubJournal> {
+    /// The host's club journal, taken under the lock and waited on after it is released
+    /// ([`crate::club_journal::ClubJournal::sync`]) — `None` when this laptop hosts nothing.
+    pub fn fd_club_journal(&self) -> Option<crate::club_journal::ClubJournal> {
         self.fd_club.as_ref().and_then(|c| c.journal())
     }
 
@@ -21923,7 +22458,7 @@ impl Engine {
     /// Changes with native operating/profile changes, including value-identical
     /// changes away and back. Meter ticks do not invalidate a manual log draft.
     pub fn remote_log_context_generation(&self) -> u64 {
-        self.tx_gate_gen
+        self.tx_gate_gen.wrapping_add(self.settings_saves_kept)
     }
 
     pub fn remote_receiver_context_generation(&self) -> u64 {
@@ -23596,7 +24131,7 @@ impl Engine {
             if let Some(r) = tempo_core::fd_rules::retired_section(&self.settings.fd_section) {
                 return Err(format!(
                     "{} is no longer an ARRL/RAC section — {} was replaced by {}. \
-Pick the one you operate from on the Contesting tab in Settings.",
+Pick the one you operate from on the Contests page in Settings.",
                     r.code,
                     r.name,
                     r.successors.join(", ")
@@ -24935,6 +25470,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
         // after band change" is on and the band changed); either way they must take nothing more
         // from this feed. A period still decoding comes back as `late`, under what it was heard on.
         self.last_decodes.clear();
+        self.earlier_decodes.clear();
         self.shown_pass = None;
         self.held_pass = None;
         self.late = None;
@@ -26223,7 +26759,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
         }
         // WSJT-X-style: switching the mode moves the rig to the NEW mode's dial for the
         // CURRENT band (FT8 14.074 → FT4 14.080; FT1 → the native plan), honoring any
-        // Settings ▸ FT8 / FT4 ▸ Working Frequencies overrides — so you land where the new mode
+        // Settings ▸ FT8 and FT4 ▸ Working Frequencies overrides — so you land where the new mode
         // actually calls instead of being left on the old tier's frequency. In-band QSY (band
         // unchanged), so the decode context is preserved. Companion mode tracks the upstream rig,
         // so skip it there. (`band_plan()` is tier-aware off the just-set tier.)
@@ -26519,6 +27055,11 @@ Pick the one you operate from on the Contesting tab in Settings.",
         self.stop_tx.clone()
     }
 
+    /// [`StopTx::note`], where the radio loop takes what it will key next.
+    pub fn note_stops(&self) {
+        self.stop_tx.note();
+    }
+
     /// Update the next-slot-boundary countdown (ms) shown in the UI TopBar.
     pub fn set_slot_timing(&mut self, next_slot_ms: u64) {
         self.app.set_slot_timing(next_slot_ms);
@@ -26529,6 +27070,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
     /// logger / JTAlert can stop Tempo keying.
     pub fn halt_tx(&mut self) {
         self.stop_tx.press();
+        self.stop_tx.heard();
         self.remote_transmit = None;
         // Kill any over planned before this instant — even one whose gate values
         // all match again by commit time (commit_tx checks the generation).
@@ -26575,8 +27117,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
         // Drop any LATCHED key intent too (manual PTT-lock / a broker client holding
         // T 1): Stop TX and a radio switch must release PTT, not merely mask it until
         // TX re-enables — else re-arming TX re-keys the radio with nobody holding it.
-        self.manual_ptt = false;
-        self.broker_ptt = false;
+        self.drop_held_ptt(PttDropped::Stop);
         // …and a streamed operator's microphone over: dropped, its feed closed, and the abort
         // armed so the loop flushes and unkeys (M10: halt_tx is still the universal stop).
         self.drop_mic_latch();
@@ -26615,6 +27156,8 @@ Pick the one you operate from on the Contesting tab in Settings.",
         self.drop_psk_latch();
         // …and JTTY: queue, live session and the cut (WSJT-X's Halt Tx cancels them all).
         self.jtty_stop();
+        // (Run by the halt here, not by the screen.)
+        self.stop_from_a_screen = false;
         self.aprs_tx_queue.clear(); // drop any queued APRS beacon so Stop TX cancels it
         self.voice_tx = None; // drop any queued voice-keyer audio too
         self.voice_dax = None;
@@ -26838,6 +27381,15 @@ Pick the one you operate from on the Contesting tab in Settings.",
         // Not a stop: the halt above set the hold and the restore cleared it; put back what was.
         self.tx_stop_hold = stop_hold;
         self.quiet_tx_log = false;
+    }
+
+    /// What waited for the radio is dropped, and transmit goes off as [`Self::halt_tx`] has it. ⛔ But
+    /// it is no stop: nothing of it is on the air, and what it waited behind may be the operator's own
+    /// microphone, which is sent no unkey for it. A stop pressed and not yet acted on stays one.
+    pub fn halt_tx_for_a_wait_too_long(&mut self) {
+        let stopping = self.stop_tx_pending();
+        self.halt_tx();
+        self.halt_for_context = !stopping;
     }
 
     /// Keep where and in what mode the current contact was made ([`MadeOn`]) when it is finished
@@ -27553,8 +28105,8 @@ Pick the one you operate from on the Contesting tab in Settings.",
     /// One event, one line in the log, and no stop for a voice memory, as
     /// [`Self::halt_tx_for_refused_key`]. Nor, unlike every other halt, a CW stop (operator,
     /// 2026-10-05: "Skip it when an unkey failed"): the radio loop sends `\stop_morse` on its next
-    /// tick, before that tick's unkey, and nothing keys CW while a slot over ends, so all it could
-    /// do is hold the unkey up for a CAT deadline on a radio that has stopped answering. A Stop TX
+    /// tick, after that tick's unkey, and nothing keys CW while a slot over ends, so all it could
+    /// do is hold the next unkey up for a CAT deadline on a radio that has stopped answering. A Stop TX
     /// pressed before keeps its own, as it keeps its voice-memory stop.
     pub fn halt_tx_for_failed_unkey(&mut self, why: &str) {
         let voice_mem_halt = self.voice_mem_halt;
@@ -27830,8 +28382,12 @@ Pick the one you operate from on the Contesting tab in Settings.",
             self.immediate_retune = true;
         }
         if !on {
-            // A TX kill switch drops a foreign key too…
-            self.broker_ptt = false;
+            // A TX kill switch drops a held PTT, the operator's and a foreign key, as Stop TX does…
+            self.drop_held_ptt(PttDropped::TxOff);
+            // …with a press on Remote the radio loop has not looked at yet…
+            if let Some(hold) = &self.remote_ptt_hold {
+                hold.end();
+            }
             // …and a program's voice memory: one still queued goes, one the radio may be playing
             // is stopped.
             if matches!(self.pending_voice_mem, Some(VoiceMemCmd::Play(_))) {
@@ -27846,6 +28402,9 @@ Pick the one you operate from on the Contesting tab in Settings.",
         // double-click, Tx-slot click, UDP Reply). Without this the stale
         // one-shot fired on the next loop tick and silently undid the arm
         // (worst case: a CQ run started right after an S&P contact never keyed).
+        if on && !was {
+            self.drop_presses_before_tx_on();
+        }
         if on {
             self.pending_tx_disable = false;
             // An operator arm is the consent a foreign broker key waits for after the station
@@ -27907,6 +28466,8 @@ Pick the one you operate from on the Contesting tab in Settings.",
             self.drop_psk_latch();
             // …and JTTY's, which has the same latched shape in its live entry.
             self.jtty_stop();
+            // (Run by TX Off here, not by the screen.)
+            self.stop_from_a_screen = false;
             // The microphone over joins RTTY and SSTV (the audio design's M10): it is latched,
             // with no end of its own, so TX Off ends it in flight rather than letting it run.
             self.drop_mic_latch();
@@ -27953,6 +28514,8 @@ Pick the one you operate from on the Contesting tab in Settings.",
     pub fn set_tx_enabled_by_operator(&mut self, on: bool) {
         self.set_tx_enabled(on);
         if !on {
+            self.stop_tx.press_tx_off();
+            self.stop_tx.tx_off_heard();
             self.tx_stop_hold = true;
         }
     }
@@ -28066,6 +28629,18 @@ Pick the one you operate from on the Contesting tab in Settings.",
         }
     }
 
+    /// The slot over on the air now, as text, for the Operate strip's TX line. The sequencer counts
+    /// an over as sent when it leaves, and its last one (our 73, or our RR73) then leaves nothing
+    /// queued, so the queued message alone read as "listening" all through it. WSJT-X's label says
+    /// `Tx: ` and the message for as long as it transmits (`widgets/mainwindow.cpp` 3.0.2
+    /// 8409-8437). `None` between overs, and in JS8, whose frames are no message of their own.
+    /// Display only.
+    pub fn tx_on_air(&self) -> Option<String> {
+        (self.app.transmitting() && self.app.tier() != Tier::Js8)
+            .then(|| self.tx_over_text.clone())
+            .flatten()
+    }
+
     /// Whether the slot sequencer (FT8, FT4, JS8 and the other timed-slot modes) is armed to key:
     /// TX on, in the Digital section, on a tier that transmits. The gates [`Self::plan_tx`] opens
     /// with that hold for the whole arm, not just for one over (the dial, the licence and the clock
@@ -28087,7 +28662,10 @@ Pick the one you operate from on the Contesting tab in Settings.",
     /// phantom-kill a later over. A plain TX-disable never arms it (the over
     /// completes; see [`Engine::set_tx_enabled`]).
     pub fn take_slot_tx_abort(&mut self) -> bool {
-        self.halt_for_context = false;
+        // The CW half of the same halt may still wait for the loop's next pass (a Tune's end arms
+        // both in the middle of one): it is no more a stop for that. The mark goes with whichever
+        // half is taken last, or it would hide the next stop.
+        self.halt_for_context &= self.cw_abort;
         std::mem::take(&mut self.slot_tx_abort)
     }
 
@@ -28135,6 +28713,24 @@ Pick the one you operate from on the Contesting tab in Settings.",
     /// cuts is seen in [`Self::on_air`] and in the loop's own holds.
     pub fn stop_tx_pending(&self) -> bool {
         (self.slot_tx_abort || self.cw_abort) && !self.halt_for_context
+    }
+
+    /// The halt just made is the operator's own press of Stop TX (the button, Esc, Stop on Remote),
+    /// and not one Nexus made by itself through the same [`Self::halt_tx`] (high SWR, a lost
+    /// presence, a refused key). Only a press unkeys a radio that Nexus did not key: operator
+    /// decision, 2026-12-24, "whenever the radio reports it is transmitting, whoever keyed it".
+    pub fn note_stop_tx_pressed(&mut self) {
+        self.stop_tx_pressed = true;
+    }
+
+    /// Take + reset the mark of a press ([`Self::note_stop_tx_pressed`]): one press, one unkey.
+    pub fn take_stop_tx_pressed(&mut self) -> bool {
+        std::mem::take(&mut self.stop_tx_pressed)
+    }
+
+    /// Take + reset the mark of a screen's own stop, which may be the first half of a press.
+    pub fn take_stop_from_a_screen(&mut self) -> bool {
+        std::mem::take(&mut self.stop_from_a_screen)
     }
 
     /// A tune-up of the radio's own tuner, pressed and not yet sent ([`Self::take_atu_tune`]).
@@ -29174,6 +29770,11 @@ Pick the one you operate from on the Contesting tab in Settings.",
         self.tx_split_confirmed_rx = rx;
         // A split write the rig took leaves it receiving on A and transmitting on B.
         self.split_tx_on_vfo_a_hz = None;
+        // …and is newer than what was read of the split, and of the Sub it was written into.
+        self.other_receiver = self
+            .other_receiver
+            .filter(|o| o.rx == crate::dualrx::ReceiverId::Main)
+            .map(|o| OtherReceiver { split: None, ..o });
         // Whether it is the satellite's own uplink, recorded now: the next Doppler tick moves the
         // identity `sat_tx_mode_for_split` checks on to an uplink the loop has not written yet,
         // while the rig still transmits on this one ([`Self::sat_uplink_word`]).
@@ -30321,6 +30922,9 @@ Pick the one you operate from on the Contesting tab in Settings.",
         // Tune is the one keying path that bypasses poll_tx (the loop keys PTT directly), so
         // the privilege lockout must gate it here: never arm a tune carrier outside privileges.
         self.tuning = on && self.tune_allowed();
+        if self.tuning && !was_tuning {
+            self.tune_presses += 1;
+        }
         self.osn_heard_tune(was_tuning);
         if on {
             self.tune_over_refused_at = None; // a press that got past the over answers anew
@@ -30386,6 +30990,20 @@ Pick the one you operate from on the Contesting tab in Settings.",
         // its Tune does not clear its ring. Nexus already resets this table on a band change
         // and a radio handoff for the identical reason; a tune joins them.
         reset();
+    }
+
+    /// How many times Tune has gone on, as [`Self::ptt_presses`] counts PTT: a Tune stopped and
+    /// pressed again between two looks of the radio loop reads as on both times.
+    pub fn tune_presses(&self) -> u64 {
+        self.tune_presses
+    }
+
+    /// End the Tune that was the `press`th to go on ([`Self::tune_presses`]), and never a newer one
+    /// pressed since.
+    pub fn end_tune(&mut self, press: u64) {
+        if self.tune_presses == press {
+            self.set_tune(false);
+        }
     }
 
     /// Whether the operator is holding a steady tune carrier (read by the loop to key PTT).
@@ -31376,9 +31994,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
         }
         // …and the FM carrier the packet rides, at the transmit dial ([`Self::tx_carrier_allowed`]).
         if !self.tx_allowed() || !self.tx_carrier_allowed() {
-            return Err(
-                "TX locked — this frequency is outside your license privileges".to_string(),
-            );
+            return Err(self.frequency_lock_text());
         }
         if self.aprs_off_channel_on_a_pass() {
             return Err(APRS_REFUSED_PASS.to_string());
@@ -31838,7 +32454,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
             // the dial, where an FM carrier is not.
             Some((
                 "the dial is outside the licence's privileges",
-                APRS_REFUSED_PRIVILEGES,
+                self.refused_dial_words(APRS_REFUSED_PRIVILEGES),
             ))
         } else if self.aprs_off_channel_on_a_pass() {
             Some((
@@ -31934,7 +32550,12 @@ Pick the one you operate from on the Contesting tab in Settings.",
     /// Whether anything waits to be keyed, or is on the air: [`Self::tx_owner`]'s, an FT over due in
     /// this period, or an APRS frame.
     pub fn key_waiting(&self) -> bool {
-        self.tx_owner().is_some() || self.immediate_tx || !self.aprs_tx_queue.is_empty()
+        self.key_waiting_beside_a_slot() || self.immediate_tx
+    }
+
+    /// [`Self::key_waiting`] apart from the FT over due in this period.
+    pub fn key_waiting_beside_a_slot(&self) -> bool {
+        self.tx_owner().is_some() || !self.aprs_tx_queue.is_empty()
     }
 
     /// The radio loop's word, each tick ahead of the polls, that it keys nothing for now because the
@@ -31944,6 +32565,22 @@ Pick the one you operate from on the Contesting tab in Settings.",
     /// letting go ends it.
     pub fn observe_key_waits(&mut self, waits: bool) {
         self.key_waits = waits;
+    }
+
+    /// The radio loop's word, ahead of anything it may key, that the radio does not hold the FM
+    /// repeater shown, and what it holds instead. `None` = it holds it, or nothing is known.
+    pub fn observe_radio_holds(&mut self, holds: Option<RadioHolds>) {
+        self.radio_holds = holds;
+    }
+
+    /// …while that is still about the dial, shift, offset and tone shown now, in FM. One picked since
+    /// is the loop's to send, and judged as ever until it has.
+    fn radio_holds_instead(&self) -> Option<&RadioHolds> {
+        self.radio_holds.as_ref().filter(|r| {
+            r.shown_dial_hz == self.settings.dial_hz()
+                && matches!(self.rig_mode_effective().as_str(), "FM" | "PKTFM")
+                && r.shown == self.fm_repeater_config()
+        })
     }
 
     /// ⛔ Continuous TX let go of before it ever keyed, though it had the time to: the radio held it
@@ -32250,7 +32887,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
     ///
     /// Only ever an upgrade from disarmed; refuses once the operator has
     /// explicitly stopped the decoder this session, and refuses for good when
-    /// Settings ▸ Keyboard modes ▸ PSK ▸ "Start receiving when PSK opens" is off. The
+    /// Settings ▸ RTTY and PSK ▸ PSK ▸ "Start receiving when PSK opens" is off. The
     /// policy lives here rather than in the view so it survives a remount and is
     /// testable without a webview. RX ONLY — arming the decoder cannot key
     /// anything (TX starts only from an explicit send behind `psk_tx_gate`).
@@ -32480,9 +33117,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
             return Err(why.to_string());
         }
         if !self.tx_allowed() {
-            return Err(
-                "TX locked — this frequency is outside your license privileges".to_string(),
-            );
+            return Err(self.frequency_lock_text());
         }
         // Ownership from the ONE arbiter — everything except PSK itself:
         // sending while PSK transmits queues BEHIND the current over.
@@ -32498,6 +33133,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
     /// radio loop flushes the audio ring and unkeys PTT. The cockpit's Stop
     /// button (`halt_tx` also does this).
     pub fn psk_stop(&mut self) {
+        self.stop_from_a_screen = true;
         self.psk_queue.clear();
         self.psk_abort = true;
         // …and the PTT tail past psk_busy_until (see rtty_stop).
@@ -32536,7 +33172,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
         } else if in_section && !self.tx_allowed() {
             Some((
                 "the dial is outside the licence's privileges",
-                PSK_REFUSED_PRIVILEGES,
+                self.refused_dial_words(PSK_REFUSED_PRIVILEGES),
             ))
         } else {
             // ⛔ The keying-time call check: queued under another call than the station's now.
@@ -32969,9 +33605,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
             return Err(why.to_string());
         }
         if !self.tx_allowed() {
-            return Err(
-                "TX locked — this frequency is outside your license privileges".to_string(),
-            );
+            return Err(self.frequency_lock_text());
         }
         // Ownership from the ONE arbiter — everything except RTTY itself: sending
         // while RTTY transmits queues BEHIND the current over (type-ahead).
@@ -33077,6 +33711,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
     /// run. TX is NOT turned off here: that is the halt's job, and this verb's only other change
     /// is the run.
     pub fn rtty_stop(&mut self) {
+        self.stop_from_a_screen = true;
         self.rtty_queue.clear();
         self.rtty_abort = true;
         // …and the PTT tail past rtty_busy_until (see stop_cw).
@@ -33137,7 +33772,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
         } else if in_section && !self.tx_allowed() {
             Some((
                 "the dial is outside the licence's privileges",
-                RTTY_REFUSED_PRIVILEGES,
+                self.refused_dial_words(RTTY_REFUSED_PRIVILEGES),
             ))
         } else {
             // ⛔ The keying-time call check: queued under another call than the station's now.
@@ -34418,7 +35053,7 @@ contact yourself."
             return Err(why.to_string());
         }
         if !self.tx_allowed() {
-            return Err(self.licence_lock_text().to_string());
+            return Err(self.licence_lock_text());
         }
         // A picture is not voice: where the class is held to CW and single-sideband voice, the
         // frequency a USB voice over keys on refuses it ([`Self::sstv_picture_allowed`]).
@@ -34479,7 +35114,7 @@ contact yourself."
         if ceiling_secs > 0.0 && duration_secs + 15.0 > ceiling_secs {
             return Err(format!(
                 "{mode_name} needs ≈{duration_secs:.0} s of key-down, past your TX watchdog \
-                 ({} min) — raise Settings → TX watchdog or pick a faster mode",
+                 ({} min) — raise Tx Watchdog in Settings ▸ Power and safety or pick a faster mode",
                 self.settings.tx_watchdog_min
             ));
         }
@@ -34541,7 +35176,7 @@ contact yourself."
                 if self.phone_mode_refused() {
                     SSTV_REFUSED_USB_ONLY
                 } else {
-                    SSTV_REFUSED_PRIVILEGES
+                    self.refused_dial_words(SSTV_REFUSED_PRIVILEGES)
                 },
             ))
         } else if in_section && !self.sstv_picture_allowed() {
@@ -34604,10 +35239,17 @@ contact yourself."
         self.sstv_tx_notice = Some(notice.to_string());
     }
 
+    /// The link to the radio ended the picture going out (loop-only): its words, on the SSTV
+    /// cockpit's warning line ([`Self::sstv_tx_notice`]) until the next picture keys.
+    pub fn sstv_ended_by_link(&mut self, why: &str) {
+        self.sstv_tx_notice = Some(format!("SSTV stopped: {why}."));
+    }
+
     /// Stop SSTV now: drop the queued image and abort the over in progress — the radio loop
     /// consumes the one-shot abort, drops the feed, flushes the output ring and unkeys PTT
     /// (the cockpit's Stop button; `halt_tx` and TX-disarm route here too).
     pub fn sstv_stop(&mut self) {
+        self.stop_from_a_screen = true;
         self.sstv_tx = None;
         self.sstv_abort = true;
         self.sstv_tx_mode = None;
@@ -34707,6 +35349,11 @@ contact yourself."
             Some(note) if detail.starts_with(SPLIT_ON_NOTE) => format!("{note} {detail}"),
             _ => detail,
         }
+    }
+
+    /// The CAT status words as last set ([`Self::set_cat_status`]).
+    pub fn cat_detail(&self) -> &str {
+        &self.cat_status.1
     }
 
     pub fn set_cat_status(&mut self, ok: Option<bool>, detail: String) {
@@ -34871,6 +35518,13 @@ contact yourself."
     /// a writer that clears only its own line can tell it is still the one shown.
     pub fn audio_error_kind(&self) -> Option<crate::dto::AudioErrorKind> {
         self.audio_error.as_ref().map(|(kind, _)| *kind)
+    }
+
+    /// Whether the audio-error line up now is this one.
+    pub fn audio_error_is(&self, kind: crate::dto::AudioErrorKind, words: &str) -> bool {
+        self.audio_error
+            .as_ref()
+            .is_some_and(|(k, w)| *k == kind && w == words)
     }
 
     /// FreeDV's state for the screens ([`crate::freedv`]), for its listeners to write.
@@ -35652,14 +36306,48 @@ contact yourself."
     /// on 60 m ([`Self::phone_mode_refused`]), [`PHONE_TEN_METER_SSB_ONLY`] when it is from 28.3 to
     /// 28.5 MHz ([`Self::phone_ssb_only_refused`]), else the frequency sentence every transmit path
     /// has said.
-    fn licence_lock_text(&self) -> &'static str {
+    fn licence_lock_text(&self) -> String {
         if self.phone_mode_refused() {
-            PHONE_USB_ONLY
+            PHONE_USB_ONLY.to_string()
         } else if self.phone_ssb_only_refused() {
-            PHONE_TEN_METER_SSB_ONLY
+            PHONE_TEN_METER_SSB_ONLY.to_string()
         } else {
-            "TX locked — this frequency is outside your license privileges"
+            self.frequency_lock_text()
         }
+    }
+
+    /// The frequency sentence of a licence refusal: the dial shown, or the other dial the radio may
+    /// transmit on when that one is the whole reason ([`Self::other_dial_refused`]).
+    fn frequency_lock_text(&self) -> String {
+        self.other_dial_lock_text().unwrap_or_else(|| {
+            "TX locked — this frequency is outside your license privileges".to_string()
+        })
+    }
+
+    /// What a section says of a send the licence gate dropped: `usual`, its own sentence about the
+    /// frequency shown, unless another dial is the reason.
+    pub(crate) fn refused_dial_words(&self, usual: &'static str) -> &'static str {
+        if self.other_dial_refused().is_some() {
+            REFUSED_OTHER_DIAL
+        } else {
+            usual
+        }
+    }
+
+    /// The words when the other dial is the whole reason: which one, and never the licence where
+    /// the radio has not said what it is.
+    pub fn other_dial_lock_text(&self) -> Option<String> {
+        let dial = self.other_dial_refused()?;
+        Some(match dial.mhz {
+            Some(mhz) => format!(
+                "TX locked — the radio may transmit on {}, {mhz:.4} MHz, and that is outside your \
+                 license privileges",
+                dial.rx.as_str().to_ascii_uppercase()
+            ),
+            None => "TX locked — SUB is selected, the radio may transmit on MAIN, and it has not \
+                     said which frequency MAIN is on. Press MAIN at the radio"
+                .to_string(),
+        })
     }
 
     /// THE KEY-TIME JUDGEMENT OF THE FREQUENCY THE NEXT OVER IS EMITTED ON: the whole licence
@@ -35712,13 +36400,146 @@ contact yourself."
     /// [`Self::every_tx_frequency`]'s frequency half: does `judge` pass every frequency the next
     /// over is emitted on, the connection aside?
     fn licence_frequencies(&self, judge: impl Fn(f64) -> bool) -> bool {
+        self.own_frequencies(&judge)
+            && self
+                .other_dials()
+                .into_iter()
+                .all(|dial| self.other_dial_passes(dial, &judge))
+    }
+
+    /// The dials the radio may transmit on beside the one [`Self::tx_emission_mhz`] judges, on a
+    /// radio that names its receivers (Main, Sub). All of them must be legal.
+    ///
+    /// ⛔ THE RECEIVER SELECTED IS NOT ALWAYS THE ONE THAT TRANSMITS, AND NOTHING SAYS WHICH IS.
+    /// The dial shown is the selected receiver's. With no split an IC-7610 (7600, 785x, 7800)
+    /// transmits on Main whichever is selected, an FTX-1 on the one selected; and Hamlib answers
+    /// "which VFO transmits" on such an Icom by repeating the one selected. So with Sub selected
+    /// both are judged, and a Main that has not been read refuses (not for `Open`, which no
+    /// frequency refuses).
+    ///
+    /// ⛔ AND A SPLIT NEXUS SET IS THE RADIO'S TO CHANGE. Its transmit dial (the Sub's) may be
+    /// turned, or the split ended, at the panel. What the radio last read of it is judged too: the
+    /// Sub's dial while it says split, the dials of no split once it says not.
+    ///
+    /// Only ever more to pass, on top of the gate as it was: no reading here unlocks anything. Not
+    /// on a satellite pass, whose Main and Sub are the pass's own.
+    fn other_dials(&self) -> Vec<OtherDial> {
+        use crate::dualrx::ReceiverId::{Main, Sub};
+        if self.sat_pass_engaged {
+            return Vec::new();
+        }
+        let read = self.other_receiver;
+        let split = read.and_then(|o| o.split);
+        let of = |rx| {
+            read.filter(|o| o.rx == rx)
+                .and_then(|o| o.hz)
+                .map(|hz| hz as f64 / 1_000_000.0)
+        };
+        let mut dials = Vec::new();
+        if self.tx_split_confirmed_hz.is_some() {
+            if split != Some(false) {
+                // The Sub's dial: the one shown while it is selected, else the one read.
+                let sub = if self.sub_selected {
+                    Some(self.settings.dial_mhz)
+                } else {
+                    of(Sub)
+                };
+                dials.extend(sub.map(|mhz| OtherDial {
+                    rx: Sub,
+                    mhz: Some(mhz),
+                }));
+                return dials;
+            }
+            dials.push(OtherDial {
+                rx: if self.sub_selected { Sub } else { Main },
+                mhz: Some(self.settings.dial_mhz),
+            });
+        } else if split == Some(true) {
+            return dials; // split at the radio: it transmits on the Sub, the dial shown
+        }
+        if self.sub_selected {
+            dials.push(OtherDial {
+                rx: Main,
+                mhz: of(Main),
+            });
+        }
+        dials
+    }
+
+    /// Where a transmitter on the other dial `mhz` may go out: with the XIT and the repeater shift
+    /// Nexus commanded and without, for they were commanded on the receiver selected, and whether
+    /// they move the other is the radio's. And ⛔ by every shift the radio still HOLDS in place of
+    /// the one shown ([`Self::observe_radio_holds`]).
+    fn other_dial_emissions(&self, mhz: f64) -> Vec<f64> {
+        let xit = self.xit_offset_mhz();
+        let held = self.radio_holds_instead().into_iter();
+        [mhz, mhz + xit + self.rptr_shift_mhz()]
+            .into_iter()
+            .chain(
+                held.flat_map(|r| r.shifts_hz.iter().flatten())
+                    .map(|&shift| mhz + xit + shift as f64 / 1e6),
+            )
+            .collect()
+    }
+
+    /// Does `judge` pass `dial`, wherever a transmitter on it may go out?
+    fn other_dial_passes(&self, dial: OtherDial, judge: &impl Fn(f64) -> bool) -> bool {
+        match dial.mhz {
+            Some(mhz) => self.other_dial_emissions(mhz).into_iter().all(judge),
+            None => matches!(
+                self.settings.license_class,
+                crate::settings::LicenseClass::Open
+            ),
+        }
+    }
+
+    /// The other dial that is the whole reason the licence refuses the next over: everything
+    /// judged before it passes ([`Self::other_dials`]). Its frequency is the one refused, a shift
+    /// included.
+    ///
+    /// DISPLAY ONLY: it picks the words for a refusal [`Self::tx_allowed`] has already made.
+    fn other_dial_refused(&self) -> Option<OtherDial> {
+        if self.tx_allowed() {
+            return None;
+        }
+        let frame = self.tx_data_frame();
+        let judge = |mhz| self.emission_in_use_allowed_as(self.settings.operating_mode, mhz, frame);
+        if !self.own_frequencies(&judge) {
+            return None;
+        }
+        self.other_dials()
+            .into_iter()
+            .find(|&dial| !self.other_dial_passes(dial, &judge))
+            .map(|dial| OtherDial {
+                mhz: dial.mhz.and_then(|mhz| {
+                    self.other_dial_emissions(mhz)
+                        .into_iter()
+                        .find(|&f| !judge(f))
+                }),
+                ..dial
+            })
+    }
+
+    /// [`Self::licence_frequencies`] for the dial or split frequency Nexus knows it transmits on.
+    fn own_frequencies(&self, judge: &impl Fn(f64) -> bool) -> bool {
         // The rig says split and we cannot say where it transmits — refuse rather than judge
         // the dial, which under split is an unrelated number.
         if self.tx_freq_verdict() == TxFreqVerdict::SplitUnverified {
             return false;
         }
-        // `tx_emission_mhz` already carries XIT.
-        let emission = self.tx_emission_mhz();
+        // ⛔ Where the radio transmits by the shift it HOLDS, when that is not the one shown
+        // (`observe_radio_holds`), and by the shown one as well: both must be legal, so this only
+        // ever refuses more.
+        self.emission_judged(self.shown_emission_mhz(), judge)
+            && self
+                .held_emissions_mhz()
+                .iter()
+                .flatten()
+                .all(|&held| self.emission_judged(held, judge))
+    }
+
+    /// Does `judge` pass a transmitter on `emission`, which already carries XIT?
+    fn emission_judged(&self, emission: f64, judge: impl Fn(f64) -> bool) -> bool {
         // ⚠️ SPLIT **AND** XIT IS THE ONE COMBINATION NO DOCUMENT HERE SETTLES. Whether a radio
         // adds its XIT offset on top of the split transmit VFO — or ignores the clarifier once
         // split is on — is per-rig behaviour, and the two answers are different frequencies. So
@@ -35796,7 +36617,33 @@ contact yourself."
     /// 14.015 Extra-only, TX 14.026 legal for a General) — and it equally permitted the reverse,
     /// a legal RX dial with the transmit VFO parked in an Extra-only segment, which shipped and
     /// keyed. Fixing this tightens the gate as much as it unlocks it.
+    ///
+    /// ⭐ AND WHERE THE RADIO DOES NOT HOLD THE REPEATER SHOWN, the shift it does hold
+    /// ([`Self::observe_radio_holds`]): that is what a key goes out on.
     pub(crate) fn tx_emission_mhz(&self) -> f64 {
+        match self.held_emissions_mhz()[..] {
+            [Some(held)] => held,
+            _ => self.shown_emission_mhz(),
+        }
+    }
+
+    /// [`Self::tx_emission_mhz`] by every shift the radio may hold in place of the one shown, on the
+    /// dial it is on. `None` among them = a shift not known. Empty = it holds the one shown, or
+    /// never confirmed any.
+    fn held_emissions_mhz(&self) -> Vec<Option<f64>> {
+        let Some(holds) = self.radio_holds_instead() else {
+            return Vec::new();
+        };
+        let base = match self.tx_freq_verdict() {
+            TxFreqVerdict::Split(f) => f,
+            _ => holds.dial_hz as f64 / 1e6,
+        };
+        let on = |shift: i64| base + self.xit_offset_mhz() + shift as f64 / 1e6;
+        holds.shifts_hz.iter().map(|s| s.map(on)).collect()
+    }
+
+    /// …by the dial and the shift Nexus shows.
+    fn shown_emission_mhz(&self) -> f64 {
         let base = match self.tx_freq_verdict() {
             TxFreqVerdict::Simplex(f) | TxFreqVerdict::Split(f) => f,
             // Nothing legal to judge — the caller refuses on the verdict itself; this value is
@@ -37693,11 +38540,21 @@ contact yourself."
             })
             .map(str::to_string);
         s.radio.tx_emission_mhz = Some(self.tx_emission_mhz());
+        s.radio.repeater_not_taken = self.radio_holds_instead().map(|r| match r.shifts_hz[..] {
+            [Some(_)] => crate::dto::RepeaterNotTaken::Holds,
+            _ => crate::dto::RepeaterNotTaken::Unknown,
+        });
         s.radio.phone_usb_only = crate::privileges::usb_only_phone(
             self.settings.license_class,
             self.tx_source_verdict().emission_mhz,
         );
         s.radio.phone_mode_refused = self.phone_mode_refused();
+        s.radio.tx_other_dial = self
+            .other_dial_refused()
+            .map(|dial| crate::dto::TxOtherDial {
+                receiver: dial.rx.as_str().to_string(),
+                mhz: dial.mhz,
+            });
         s.radio.data_mode_refusal = self.data_mode_refusal();
         // The FM-channel hold as `rig_mode_effective` reads it, so the Phone cockpit's AUTO says
         // what is commanded on a kept FM channel.
@@ -37753,6 +38610,7 @@ contact yourself."
         // a failed unkey's halt, the TX watchdog).
         s.radio.slot_over_dropped = self.slot_over_dropped.clone().filter(|_| self.tx_enabled);
         s.radio.ptt_refused = self.ptt_refused.clone();
+        s.radio.ptt_dropped = self.ptt_dropped().then_some(true);
         s.radio.pc_mic_ended = self.pc_mic.ended.clone();
         s.radio.voice_dropped = self.voice_dropped.clone();
         s.radio.atu_failed = self.atu_failed.clone();
@@ -38043,6 +38901,7 @@ contact yourself."
                             cat_ok: self.cat_status.0,
                             // The active radio's refusal is its own CAT status line.
                             cat_refused: false,
+                            cat_unconfirmed: false,
                             smeter_db: self.rig_smeter_db,
                             transmitting: s.radio.transmitting,
                             bands: p.bands.clone(),
@@ -38065,6 +38924,7 @@ contact yourself."
                             is_active: false,
                             cat_ok: live.and_then(|l| l.cat_ok),
                             cat_refused: live.is_some_and(|l| l.cat_refused),
+                            cat_unconfirmed: live.is_some_and(|l| l.cat_unconfirmed),
                             smeter_db: live.and_then(|l| l.smeter_db),
                             transmitting: false,
                             bands: p.bands.clone(),
@@ -38180,6 +39040,7 @@ contact yourself."
                 late.into_iter()
                     .flat_map(|l| l.decodes.iter().map(|d| (d, true))),
             )
+            .chain(self.earlier_decodes.iter().map(|d| (d, false)))
             .map(|(d, heard_before)| {
                 let (cur_band, cur_band_key, link_tier) = match late {
                     Some(l) if heard_before => (late_band, late_band_key.as_str(), l.heard.tier),
@@ -38188,6 +39049,7 @@ contact yourself."
                 self.decode_row(d, &hot, cur_band, cur_band_key, fold_mode, link_tier)
             })
             .collect();
+        s.earlier_decodes = rows.split_off(rows.len() - self.earlier_decodes.len());
         s.late_decodes = late.map(|l| crate::dto::LateDecodes {
             band: l.heard.band.clone(),
             dial_mhz: l.heard.dial_mhz,
@@ -38285,6 +39147,7 @@ contact yourself."
         s.log_tick = self.station.log_tick();
         s.log_store_problem = self.station.store_problem.clone();
         s.log_save_trouble = self.station.store.save_trouble();
+        s.log_waits = self.station.log_waits.clone();
         s.kept_files = tempo_core::keep_aside::kept()
             .into_iter()
             .map(Into::into)
@@ -38296,6 +39159,7 @@ contact yourself."
         s.contest_cq_typed = self.contest_cq_typed();
         s.cq_type = self.cq_dir.clone();
         s.contest_tx_now = self.contest_tx_now();
+        s.tx_on_air = self.tx_on_air();
         s.freedv = self.freedv.is_shown().then(|| self.freedv.clone());
         s.pending_log = self.pending_log_shown().map(Into::into);
         s.spotted_park_logged = self.spotted_park_logged.clone();
@@ -38985,6 +39849,7 @@ contact yourself."
                     return None;
                 }
                 self.app.set_transmitting(true);
+                self.tx_over_text = Some(t.clone());
                 self.ft_late_reply_dropped = false;
                 // Wall-clock watchdog (WSJT-X): start the timer on the first over after
                 // an operator action, then trip (auto-halt TX) once REAL elapsed time
@@ -40632,8 +41497,26 @@ contact yourself."
         }
         self.last_wire_decodes = checked;
         self.note_band_activity(slot);
-        self.last_decodes = fresh;
+        self.show_decodes(fresh, slot, false);
         n
+    }
+
+    /// Put a fold's decodes on the screen's feed (`last_decodes`): joining the pass already there
+    /// when they `continue` it, in its place when they start another. What the earlier passes over
+    /// the same period showed is kept beside it (`earlier_decodes`), so the calls over the
+    /// waterfall stay the whole period's; the next period starts both afresh. Display only.
+    fn show_decodes(&mut self, decodes: Vec<modes::Decode>, slot: u64, continues: bool) {
+        if !continues {
+            if self.last_decode_slot == Some(slot) {
+                self.earlier_decodes.append(&mut self.last_decodes);
+            } else {
+                self.earlier_decodes.clear();
+                self.last_decodes.clear();
+            }
+        }
+        self.earlier_decodes
+            .retain(|earlier| !decodes.iter().any(|d| reads_again(d, earlier)));
+        self.last_decodes.extend(decodes);
     }
 
     /// Fold one decode a running pass has just found ([`StreamedDecode`]), as WSJT-X hands each
@@ -41114,11 +41997,7 @@ contact yourself."
         }
         self.last_wire_decodes = wire_copy.unwrap_or_else(|| checked.into_owned());
         self.note_band_activity(slot);
-        if continues {
-            self.last_decodes.extend(decodes);
-        } else {
-            self.last_decodes = decodes;
-        }
+        self.show_decodes(decodes, slot, continues);
         self.last_decode_slot = Some(slot);
         // A period shown from before a band or mode change gives way to this context's own.
         self.late = None;
@@ -42760,12 +43639,22 @@ contact yourself."
         true
     }
 
+    /// The contacts kept on this computer for logs that are not open, for the screen. Whether that
+    /// is news.
+    pub fn set_log_waits(&mut self, waits: Vec<crate::dto::LogWaits>) -> bool {
+        let new = self.station.log_waits != waits;
+        self.station.log_waits = waits;
+        new
+    }
+
     /// Record why the store could not be opened this session: the log runs on `log.adi` as
     /// 1.13 ran it, and this is what says so — in the snapshot, which the screen shows.
-    pub fn note_log_store_problem(&mut self, why: &crate::logstore::OpenError) {
+    /// `kept_in_file`: whether `log.adi` can be kept in its place.
+    pub fn note_log_store_problem(&mut self, why: &crate::logstore::OpenError, kept_in_file: bool) {
         self.station.store_problem = Some(crate::dto::LogStoreProblem {
             network_folder: matches!(why, crate::logstore::OpenError::NetworkFolder(_)),
             reason: why.to_string(),
+            not_kept: !kept_in_file,
         });
     }
 
@@ -42802,6 +43691,20 @@ contact yourself."
     /// it — a change the next freshness poll, or the next change to existing rows, folds in.
     pub fn log_store_foreign_pending(&self) -> bool {
         self.station.store.foreign_changed()
+    }
+
+    /// Tell `noted` of every write to the log from here on, before it begins, on the thread that
+    /// makes it. At the launch, once the log is attached.
+    pub fn tell_of_log_writes(&self, noted: std::sync::Arc<tempo_core::logbook::noted::Noted>) {
+        self.station.store.tell(noted);
+    }
+
+    /// What keeps this session's log when it is kept in `log.adi` alone
+    /// ([`Self::note_log_store_problem`]); none when it is in the database.
+    pub fn log_file_writer(
+        &self,
+    ) -> Option<std::sync::Arc<tempo_core::logbook::logfile::LogFileWriter>> {
+        self.station.store.lane().cloned()
     }
 
     /// The store's writer, for a caller that waits or copies with every lock released.
@@ -44460,14 +45363,22 @@ fn fd_club_import_with(
     let plan = engine_lock(engine).fd_club_import_plan(text, posid)?;
     let mut read = read(plan, text);
     loop {
-        // Each hold's rows reach the host's disk once the lock is let go, as the club link's
-        // do ([`crate::fdevent::ClubJournal::sync`]).
+        // Each hold's rows are waited for on the host's disk once the lock is let go, as the club
+        // link's are ([`crate::club_journal::ClubJournal::sync`]).
         let (done, journal) = {
             let mut e = engine_lock(engine);
             (e.fd_club_import_merge(&mut read), e.fd_club_journal())
         };
         if let Some(j) = journal {
-            j.sync();
+            // Every contact merged so far is in the club, and its journal keeps at it: an answer
+            // that counted them as saved would be the false part.
+            j.sync().map_err(|why| {
+                format!(
+                    "This computer could not save the imported contacts to its disk just now \
+                     ({why}). The ones read so far are in the club's log, and Nexus keeps trying to \
+                     save them. Import the file again once the disk works: nothing is counted twice."
+                )
+            })?;
         }
         if done? {
             return Ok(read.dto);
@@ -55139,7 +56050,8 @@ mod tests {
         let (mut e, path, _lock) = rtty_macro_engine("form");
         let mut panel = e.settings().clone(); // read BEFORE the cockpit edit
         e.save_rtty_macros(contest_f1_edit(), serde_json::json!("contest"))
-            .expect("the cockpit edit saves");
+            .expect("the cockpit edit saves")
+            .written();
 
         panel.op_name = "Edited in the panel".into();
         e.apply_settings(panel);
@@ -55183,7 +56095,8 @@ mod tests {
         assert_eq!(roles(&e), mapped, "a form save did not adopt the mapping");
 
         e.save_rtty_macros(contest_f1_edit(), serde_json::json!("contest"))
-            .expect("the cockpit edit saves");
+            .expect("the cockpit edit saves")
+            .written();
         assert_eq!(
             serde_json::to_value(&e.settings().macros).unwrap()["rttyProfiles"],
             contest_f1_edit(),
@@ -55211,7 +56124,8 @@ mod tests {
     fn a_factory_reset_and_a_restored_backup_both_move_the_rtty_macros() {
         let (mut e, path, _lock) = rtty_macro_engine("restore");
         e.save_rtty_macros(contest_f1_edit(), serde_json::json!("contest"))
-            .expect("the cockpit edit saves");
+            .expect("the cockpit edit saves")
+            .written();
 
         // FACTORY RESET — what `reset_settings` sends.
         let mut fresh = Settings::default();
@@ -55263,7 +56177,8 @@ mod tests {
         expected["macros"]["activeRttyProfile"] = serde_json::json!("contest");
 
         e.save_rtty_macros(contest_f1_edit(), serde_json::json!("contest"))
-            .unwrap();
+            .unwrap()
+            .written();
         assert_eq!(
             e.tx_gate_gen, generation,
             "a macro save advanced the TX gate generation — a queued over would not key"
@@ -55285,8 +56200,10 @@ mod tests {
             "a refused save changed something"
         );
 
-        // POSITIVE CONTROL for the generation check: a form save does advance it.
-        let s = e.settings().clone();
+        // POSITIVE CONTROL for the generation check: a form save that changes a transmit setting
+        // does advance it.
+        let mut s = e.settings().clone();
+        s.tx_watchdog_min += 1;
         e.apply_settings(s);
         assert_ne!(e.tx_gate_gen, generation);
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
@@ -55327,7 +56244,8 @@ mod tests {
         let (mut e, path, _lock) = psk_macro_engine("form");
         let mut panel = e.settings().clone(); // read BEFORE the cockpit edit
         e.save_psk_macros(psk_contest_f1_edit(), serde_json::json!("contest"))
-            .expect("the cockpit edit saves");
+            .expect("the cockpit edit saves")
+            .written();
 
         panel.op_name = "Edited in the panel".into();
         e.apply_settings(panel);
@@ -55363,14 +56281,16 @@ mod tests {
         // RTTY holds a set of its own first, so "PSK wrote RTTY's field" is visible as a CHANGE
         // rather than as two empty lists that agree.
         e.save_rtty_macros(contest_f1_edit(), serde_json::json!("contest"))
-            .unwrap();
+            .unwrap()
+            .written();
         let generation = e.tx_gate_gen;
         let mut expected = serde_json::to_value(e.settings()).unwrap();
         expected["macros"]["pskProfiles"] = psk_contest_f1_edit();
         expected["macros"]["activePskProfile"] = serde_json::json!("everyday");
 
         e.save_psk_macros(psk_contest_f1_edit(), serde_json::json!("everyday"))
-            .unwrap();
+            .unwrap()
+            .written();
         assert_eq!(
             e.tx_gate_gen, generation,
             "a macro save advanced the TX gate generation — a queued over would not key"
@@ -55414,8 +56334,10 @@ mod tests {
             "a refused save changed something"
         );
 
-        // POSITIVE CONTROL for the generation check: a form save does advance it.
-        let s = e.settings().clone();
+        // POSITIVE CONTROL for the generation check: a form save that changes a transmit setting
+        // does advance it.
+        let mut s = e.settings().clone();
+        s.tx_watchdog_min += 1;
         e.apply_settings(s);
         assert_ne!(e.tx_gate_gen, generation);
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
@@ -55436,9 +56358,11 @@ mod tests {
         };
         let mut panel = serde_json::to_value(e.settings()).unwrap(); // read BEFORE the cockpit edit
         e.save_rtty_macros(sixteen("R"), serde_json::json!("everyday"))
-            .expect("sixteen RTTY keys save");
+            .expect("sixteen RTTY keys save")
+            .written();
         e.save_psk_macros(sixteen("P"), serde_json::json!(""))
-            .expect("sixteen PSK keys save");
+            .expect("sixteen PSK keys save")
+            .written();
 
         panel["macros"]["cwMacroCount"] = serde_json::json!(12);
         panel["macros"]["rttyMacroCount"] = serde_json::json!(16);
@@ -55472,7 +56396,8 @@ mod tests {
         let mut edited = sixteen("R");
         edited[0]["macros"][15]["text"] = serde_json::json!("RTTY 16 EDITED");
         e.save_rtty_macros(edited.clone(), serde_json::json!("everyday"))
-            .expect("the edit of key 16 saves");
+            .expect("the edit of key 16 saves")
+            .written();
         let live = serde_json::to_value(&e.settings().macros).unwrap();
         assert_eq!(live["rttyProfiles"], edited);
         for (field, want) in [
@@ -55535,7 +56460,8 @@ mod tests {
         expected["macros"]["activeCwProfile"] = serde_json::json!(1);
 
         e.save_cw_macros(cw_profiles_edit(), serde_json::json!(1))
-            .unwrap();
+            .unwrap()
+            .written();
         assert_eq!(
             e.remote_actuation_context_generation(),
             actuation,
@@ -55590,8 +56516,9 @@ mod tests {
             "a refused save changed something"
         );
 
-        // POSITIVE CONTROL: the form save the cockpit used to make moves all three.
-        let s = e.settings().clone();
+        // POSITIVE CONTROL: a form save that changes a transmit setting moves all three.
+        let mut s = e.settings().clone();
+        s.tx_watchdog_min += 1;
         e.apply_settings(s);
         assert_ne!(e.tx_gate_gen, generation);
         assert_ne!(e.remote_actuation_context_generation(), actuation);
@@ -56305,6 +57232,59 @@ mod tests {
         let _ = e.take_cw_abort();
         e.stop_cw();
         assert!(e.stop_tx_pending(), "the CW screen's own stop");
+        // Between the loop's two takes: the CW half left over is the band change's.
+        let _ = e.take_slot_tx_abort();
+        let _ = e.take_cw_abort();
+        e.halt_tx_for_context_change("band change");
+        let _ = e.take_slot_tx_abort();
+        assert!(!e.stop_tx_pending(), "the half of a band change left over");
+        e.halt_tx();
+        assert!(e.stop_tx_pending(), "Stop TX on top of that half");
+        // A press dropped because it waited too long is none either, and hides none.
+        let _ = e.take_slot_tx_abort();
+        let _ = e.take_cw_abort();
+        e.set_tx_enabled(true);
+        e.halt_tx_for_a_wait_too_long();
+        assert!(!e.stop_tx_pending() && !e.tx_enabled(), "a wait too long");
+        e.halt_tx();
+        e.halt_tx_for_a_wait_too_long();
+        assert!(e.stop_tx_pending(), "it does not hide a Stop TX");
+    }
+
+    /// Only the operator's own press carries the mark, and one press carries it once.
+    #[test]
+    fn a_halt_nexus_makes_by_itself_is_no_press_of_stop_tx() {
+        let mut e = Engine::new("K2DEF", "FN31", 0);
+        e.halt_tx();
+        e.set_tx_enabled(false);
+        e.halt_tx_for_context_change("band change");
+        assert!(!e.take_stop_tx_pressed());
+        e.halt_tx();
+        e.note_stop_tx_pressed();
+        assert!(e.take_stop_tx_pressed());
+        assert!(!e.take_stop_tx_pressed(), "one press, once");
+    }
+
+    /// Only a screen's own stop can be the first half of a press of Stop TX: not TX Off, nor a halt.
+    #[test]
+    fn only_a_screens_own_stop_is_marked_as_one() {
+        let mut e = Engine::new("K2DEF", "FN31", 0);
+        e.set_tx_enabled(true);
+        e.set_tx_enabled_by_operator(false);
+        assert!(!e.take_stop_from_a_screen(), "TX Off");
+        e.halt_tx();
+        assert!(!e.take_stop_from_a_screen(), "a halt");
+        let stops: [fn(&mut Engine); 5] = [
+            |e| e.stop_cw(),
+            |e| e.rtty_stop(),
+            |e| e.psk_stop(),
+            |e| e.jtty_stop(),
+            |e| e.sstv_stop(),
+        ];
+        for stop in stops {
+            stop(&mut e);
+            assert!(e.take_stop_from_a_screen() && !e.take_stop_from_a_screen());
+        }
     }
 
     #[test]
@@ -56857,8 +57837,8 @@ mod tests {
     #[test]
     fn a_failed_slot_unkey_asks_for_no_cw_stop_and_every_other_halt_still_does() {
         // Operator (2026-10-05): "Skip it when an unkey failed". The radio loop answers the CW
-        // abort with `\stop_morse` on its next tick, before that tick's unkey; after a slot over
-        // nothing keys CW, and a radio that has stopped answering held the unkey up behind it.
+        // abort with `\stop_morse` on its next tick, after that tick's unkey; after a slot over
+        // nothing keys CW, and a radio that has stopped answering holds the next unkey up behind it.
         let why = "rigctld PTT error: \"RPRT -1\\n\"";
         let mut e = Engine::new("K2DEF", "FN31", 0);
         e.take_cw_abort();
@@ -57515,7 +58495,7 @@ mod tests {
             e.settings().contest_esm_phone,
             e.settings().contest_esm_call_once,
         );
-        e.set_contest_esm("cw", true).expect("saved");
+        e.set_contest_esm("cw", true).expect("saved").written();
         assert!(e.settings().contest_esm_cw);
         assert_eq!(
             (
@@ -57535,14 +58515,14 @@ mod tests {
         let saved: Settings =
             serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         assert!(saved.contest_esm_cw, "on disk");
-        e.set_contest_esm("phone", true).expect("saved");
-        e.set_contest_esm("rtty", true).expect("saved");
+        e.set_contest_esm("phone", true).expect("saved").written();
+        e.set_contest_esm("rtty", true).expect("saved").written();
         assert!(e.settings().contest_esm_phone && e.settings().contest_esm_rtty);
-        e.set_contest_esm("cw", false).expect("saved");
+        e.set_contest_esm("cw", false).expect("saved").written();
         assert!(!e.settings().contest_esm_cw);
         assert_eq!(
-            e.set_contest_esm("ft8", true),
-            Err(crate::remote_control::Reason::InvalidAction),
+            e.set_contest_esm("ft8", true).err(),
+            Some(crate::remote_control::Reason::InvalidAction),
             "no switch outside the three cockpits"
         );
         let _ = std::fs::remove_dir_all(&dir);
@@ -60207,8 +61187,9 @@ mod tests {
         e.call_station("PJ4DX");
         assert!(e.snapshot().qso.is_some(), "harness: a QSO is in flight");
         e.tx_queue.push_back("PJ4DX W9XYZ -10".into());
-        // Control: the heavyweight path drops the queued over.
-        let s = e.settings().clone();
+        // Control: the heavyweight path drops the queued over, when it changes a transmit setting.
+        let mut s = e.settings().clone();
+        s.tx_watchdog_min += 1;
         e.apply_settings(s);
         assert!(
             e.tx_queue.is_empty(),
@@ -62592,7 +63573,7 @@ mod tests {
         );
     }
 
-    /// Set an amplifier up on the active radio (Settings ▸ Radio ▸ Amplifier).
+    /// Set an amplifier up on the active radio (Settings ▸ Power and safety ▸ Amplifier).
     fn with_amp(e: &mut Engine) {
         e.settings.ensure_radio_profiles();
         e.settings.sync_active_from_flat();
@@ -69047,11 +70028,11 @@ mod tests {
 
     /// ⭐ **An imported laptop's contacts reach the host's disk as a link's do**: the club journal
     /// is synced after the merge, with the Engine lock let go
-    /// ([`crate::fdevent::ClubJournal::sync`]), so a power cut on the host after the import's
+    /// ([`crate::club_journal::ClubJournal::sync`]), so a power cut on the host after the import's
     /// answer cannot cost them. Seen through the journal's test seam, by its own path.
     #[test]
     fn a_laptops_file_import_syncs_the_club_journal() {
-        use crate::fdevent::club_journal_seam::count;
+        use crate::club_journal::seam::count;
         let dir = import_dir("synced");
         let (_laptop, file) = party_laptop(&dir, "bbbb0002", &["K9AAA", "K9BBB"]);
         let host = std::sync::Mutex::new(party_host(&dir));
@@ -69063,6 +70044,28 @@ mod tests {
             count(&journal) > before,
             "the import synced the club journal"
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// ⛔ An import the host's disk did not take says so, instead of a count that reads as saved; the
+    /// contacts go to the file by themselves once it does.
+    #[test]
+    fn an_import_the_disk_refused_says_so() {
+        use crate::club_journal::seam::{set, Disk};
+        let dir = import_dir("refused");
+        let (_laptop, file) = party_laptop(&dir, "bbbb0002", &["K9AAA", "K9BBB"]);
+        let host = std::sync::Mutex::new(party_host(&dir));
+        let journal = dir.join("ilqp.ndjson");
+        set(&journal, Disk::Refuses);
+        let told = super::fd_club_import_in(&host, &file, "bbbb0002");
+        set(&journal, Disk::Works);
+        assert!(told.is_err(), "said to be in: {told:?}");
+        let again = super::fd_club_import_in(&host, &file, "bbbb0002").unwrap();
+        assert_eq!((again.added, again.already_in), (0, 2), "{again:?}");
+        let text = std::fs::read_to_string(&journal).unwrap();
+        for call in ["K9AAA", "K9BBB"] {
+            assert_eq!(text.matches(call).count(), 1, "{call} once: {text}");
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -69640,7 +70643,7 @@ mod tests {
             "it says which value differs: {err}"
         );
         assert!(
-            err.contains("Your station data") && err.contains("Contesting tab"),
+            err.contains("Your station data") && err.contains("Contests page"),
             "and where to set it: {err}"
         );
         // The host's own screen says so too: who, and what they were told.
@@ -69776,7 +70779,7 @@ mod tests {
         assert!(
             err.contains(
                 "Set Callsign on the air under Who's who at this event on the \
-                 Contesting tab in Settings to W9XYZ"
+                 Contests page in Settings (the Contesting tab in Nexus 1.26 and older) to W9XYZ"
             ),
             "and where to set it: {err}"
         );
@@ -70049,6 +71052,8 @@ mod tests {
         }
         check("the first laptop again", join(&mut e, v, &mine), &Ok(0));
         e.fd_host_stop();
+        let limit = std::time::Duration::from_secs(20);
+        crate::club_journal::settle(Some(&dir.join("ilqp.ndjson")), limit).unwrap();
         e.fd_host_start(dir.join("ilqp.ndjson")).unwrap();
         check(
             "another laptop, after a restart",
@@ -70250,6 +71255,7 @@ mod tests {
                 && calls(&e) == ["K1ABC"],
         );
         e.fd_host_stop();
+        crate::club_journal::settle(Some(&journal), std::time::Duration::from_secs(20)).unwrap();
         e.fd_host_start(journal.clone()).unwrap();
         check(
             "after a restart its contacts are in once",
@@ -70421,6 +71427,7 @@ mod tests {
             join_as(&mut e, "aaaa0001", &other).map(|a| a.acked) == Ok(0),
         );
 
+        crate::club_journal::settle(Some(&journal), std::time::Duration::from_secs(20)).unwrap();
         let kept = std::fs::read_to_string(&journal).unwrap();
         check(
             "the journal pins the host's own position by its key's hash",
@@ -71443,8 +72450,8 @@ mod tests {
         assert_eq!(
             other,
             "this club is running ARRL Field Day, and this Nexus is logging Illinois QSO \
-             Party. Pick ARRL Field Day as the contest on the Contesting tab in Settings, then \
-             rejoin. Contacts you log meanwhile stay in your own log.",
+             Party. Pick ARRL Field Day as the contest on the Contests page in Settings (the \
+             Contesting tab in Nexus 1.26 and older), then rejoin. Contacts you log meanwhile stay in your own log.",
             "both contests named as the picker names them"
         );
         // A pick that differs from the running session — set here directly, because a SAVE that
@@ -80023,6 +81030,18 @@ mod tests {
             tci_pan: None,
             tci_spots: None,
             flex_spots: None,
+            cat_rts_keys_ptt: None,
+            cat_serial_handshake: None,
+            cat_ptt_line_state: None,
+            split_mode: None,
+            split_detect_enabled: None,
+            scope_source: None,
+            sdrconnect_host: None,
+            sdrconnect_port: None,
+            sdrconnect_follow: None,
+            monitor_enabled: None,
+            monitor_device: None,
+            monitor_level: None,
         };
 
         let mut e = Engine::new("KD9TAW", "EN52", 0);
@@ -80152,7 +81171,7 @@ mod tests {
                         "TCP port 4533 is IC-9700's Network Address (127.0.0.1:4533), and \
                          FTDX10's rigctld TCP Port is 4533 too: IC-9700 and FTDX10 could each \
                          read and command the other's radio. Give FTDX10 a different rigctld \
-                         TCP Port (Settings ▸ Radio ▸ Advanced)."
+                         TCP Port (Settings ▸ Other programs)."
                             .to_string()
                     ),
                     ends(4535, "127.0.0.1:4533"),
@@ -80162,7 +81181,7 @@ mod tests {
                         "TCP port 4535 is IC-9700's Network Address (127.0.0.1:4535), and \
                          FTDX10's rigctld TCP Port is 4535 too: IC-9700 and FTDX10 could each \
                          read and command the other's radio. Give FTDX10 a different rigctld \
-                         TCP Port (Settings ▸ Radio ▸ Advanced)."
+                         TCP Port (Settings ▸ Other programs)."
                             .to_string()
                     ),
                     ends(4535, "127.0.0.1:4533"),
@@ -80278,7 +81297,7 @@ mod tests {
                     "TCP port 4533 is IC-9700's Network Address (127.0.0.1:4533), and FTDX10's \
                      rigctld TCP Port is 4533 too: IC-9700 and FTDX10 could each read and \
                      command the other's radio. Give FTDX10 a different rigctld TCP Port \
-                     (Settings ▸ Radio ▸ Advanced)."
+                     (Settings ▸ Other programs)."
                         .to_string()
                 )
             )

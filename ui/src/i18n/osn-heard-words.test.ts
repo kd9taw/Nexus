@@ -28,7 +28,7 @@ const CONSENT: Record<string, string> = {
   'osn.consent.stop.heard.step':
     'To stop only sending what your radio decodes, turn off “Share what my radio decodes” there.',
   'osn.consent.stop.heard.settings':
-    'To stop only sending what your radio decodes, turn off “Share what my radio decodes” and save.',
+    'To stop only sending what your radio decodes, turn off “Share what my radio decodes”.',
   'osn.step.heard.title':
     'Open Spotting Network: what your radio decodes',
   'osn.step.heard.what':
@@ -38,7 +38,7 @@ const CONSENT: Record<string, string> = {
   'osn.step.heard.sends':
     'About once a minute, the FT8 and FT4 messages your radio decoded, with your callsign and four-character locator: the start of each period, the band and dial frequency, and each message as decoded with its signal report, time offset and audio offset.',
   'osn.step.heard.periods':
-    'In which periods your radio decoded nothing, and in which you were transmitting. For those, the message you sent, with any locator in it cut to four characters, its audio offset and, only if you entered your radio’s rated power in Settings ▸ Radio, its power: the level your radio reports, at that rated power. The power in your Station settings is not sent with these.',
+    'In which periods your radio decoded nothing, and in which you were transmitting. For those, the message you sent, with any locator in it cut to four characters, its audio offset and, only if you entered your radio’s rated power in Settings ▸ Power and safety, its power: the level your radio reports, at that rated power. Your Station power setting is not sent with these.',
   'osn.step.heard.kept':
     'These are kept with no time limit and may be published with your callsign as the receiver, much as PSK Reporter shows who heard whom.',
   'osn.step.heard.only':
@@ -50,7 +50,7 @@ const CONSENT: Record<string, string> = {
   'osn.step.heard.join':
     'Share what my radio decodes',
   'osn.step.heard.unticked':
-    'Left unticked, nothing new is sent. In Settings ▸ App ▸ Open Spotting Network you can turn on “Share what my radio decodes” later, or off again.',
+    'Left unticked, nothing new is sent. In Settings ▸ Spots and alerts ▸ Open Spotting Network you can turn on “Share what my radio decodes” later, or off again.',
   'osn.settings.heard.label':
     'Share what my radio decodes',
   'osn.settings.heard.short':
@@ -58,7 +58,7 @@ const CONSENT: Record<string, string> = {
   'osn.settings.heard.needsTakePart':
     'It needs “Share how my calls end” to be on.',
   'osn.settings.heard.hint':
-    'While this and “Share how my calls end” are on, about once a minute Nexus sends the FT8 and FT4 messages it decoded itself, period by period, with your callsign without prefix or suffix, your four-character locator, the band and dial frequency, and the name and version of Nexus. Each message goes as decoded, with its signal report, time offset, audio offset and the decoder’s marks for a-priori and low-confidence decodes. A period in which nothing was decoded is sent as such. A period you transmitted in carries the message you sent, any locator in it cut to four characters, its audio offset and, only if you entered your radio’s rated power in Settings ▸ Radio, its power: the level your radio reports, at that rated power, never the power in your Station settings. A period Nexus did not finish decoding, or in which the dial moved, is left out, and so are decodes no error check accepted and, in a very busy period, all but the strongest 150. What WSJT-X or JTDX passes to Nexus is not sent. These are kept with no time limit and may be published with your callsign as the receiver. They wait in a file of their own on this computer until they are sent: at most 2,000 batches, none older than about a week. While this is off, nothing new is collected, and what waits is sent only once it is on again.',
+    'While this and “Share how my calls end” are on, about once a minute Nexus sends the FT8 and FT4 messages it decoded itself, period by period, with your callsign without prefix or suffix, your four-character locator, the band and dial frequency, and the name and version of Nexus. Each message goes as decoded, with its signal report, time offset, audio offset and the decoder’s marks for a-priori and low-confidence decodes. A period in which nothing was decoded is sent as such. A period you transmitted in carries the message you sent, any locator in it cut to four characters, its audio offset and, only if you entered your radio’s rated power in Settings ▸ Power and safety, its power: the level your radio reports, at that rated power, never your Station power setting. A period Nexus did not finish decoding, or in which the dial moved, is left out, and so are decodes no error check accepted and, in a very busy period, all but the strongest 150. What WSJT-X or JTDX passes to Nexus is not sent. These are kept with no time limit and may be published with your callsign as the receiver. They wait in a file of their own on this computer until they are sent: at most 2,000 batches, none older than about a week. While this is off, nothing new is collected, and what waits is sent only once it is on again.',
 }
 
 const ALL = [...Object.keys(CONSENT), 'osn.settings.heard.counts.label', 'osn.settings.heard.sent', 'osn.settings.heard.waiting', 'osn.settings.heard.delete', 'osn.settings.heard.delete.failed']

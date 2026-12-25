@@ -384,9 +384,9 @@ fn the_chrono_window_ends_a_digital_key_the_server_does_not_pull() {
     b.at(101).text("trx:0,true;");
     b.wire.take();
     b.events();
-    b.at(399).poll();
+    assert_eq!(b.turns(1_099, true), None, "inside the window");
     assert!(b.wire.texts().is_empty(), "inside the window");
-    b.at(400).poll();
+    assert_eq!(b.turns(1_110, true), Some(1_110), "past it");
     assert_eq!(b.wire.texts(), ["trx:0,false;"]);
     assert_eq!(b.events(), [Event::Halted(Halt::NoChrono)]);
     assert!(b.s.ours_on_air(), "kept until the server reports the unkey");
@@ -395,9 +395,10 @@ fn the_chrono_window_ends_a_digital_key_the_server_does_not_pull() {
     let mut b = Bench::ready(Config::new(trx(0)));
     b.at(100).key(TxStart::Audio).expect("admitted");
     b.at(101).text("trx:0,true;");
-    assert!(b.at(399).chrono(0).is_some());
+    assert_eq!(b.turns(1_099, true), None);
+    assert!(b.at(1_099).chrono(0).is_some());
     b.events();
-    for t in (400..1_400).step_by(100) {
+    for t in (1_100..3_400).step_by(100) {
         b.at(t).chrono(0);
         b.poll();
     }
@@ -408,8 +409,214 @@ fn the_chrono_window_ends_a_digital_key_the_server_does_not_pull() {
     b.at(100).key(TxStart::Microphone).expect("admitted");
     b.at(101).text("trx:0,true;");
     b.events();
-    b.at(1_000).poll();
+    for t in (120..4_500).step_by(20) {
+        b.at(t).rx();
+        b.poll();
+    }
     assert!(b.events().is_empty());
+}
+
+/// An over of Nexus's audio keyed at 100 ms and echoed, nothing else yet.
+fn audio_over() -> Bench {
+    let mut b = Bench::ready(Config::new(trx(0)));
+    b.at(100).key(TxStart::Audio).expect("admitted");
+    b.at(101).text("trx:0,true;");
+    b.wire.take();
+    b.events();
+    b
+}
+
+impl Bench {
+    /// The driver's turns from here to `until`, one each 20 ms; the server heard from (receive
+    /// audio) at each when `up`. When the over was ended, if it was.
+    fn turns(&mut self, until: u64, up: bool) -> Option<u64> {
+        while self.now < until {
+            self.now = (self.now + 20).min(until);
+            if up {
+                self.rx();
+            }
+            self.poll();
+            if !self.s.audio_over_open() {
+                return Some(self.now);
+            }
+        }
+        None
+    }
+}
+
+/// ⭐ A SHORT STALL DOES NOT END AN OVER BEFORE ITS FIRST REQUEST, wherever it is. The SDR program
+/// is up but late with its first TX_CHRONO; or Nexus's own thread was held, and what the program
+/// sent waits unread; or nothing at all came through the link. Then the request comes, and the over
+/// goes on.
+#[test]
+fn a_stall_before_the_first_request_does_not_end_the_over() {
+    for ms in [320, 700] {
+        let mut b = audio_over();
+        assert_eq!(b.turns(100 + ms, true), None, "the program, {ms} ms");
+        assert!(b.chrono(0).is_some(), "the program, {ms} ms");
+
+        // Held: one turn that long, which reads one message, the request behind it.
+        let mut b = audio_over();
+        b.at(101 + ms).rx();
+        b.poll();
+        assert!(b.s.audio_over_open(), "Nexus's thread, {ms} ms");
+        assert!(b.chrono(0).is_some(), "Nexus's thread, {ms} ms");
+
+        let mut b = audio_over();
+        assert_eq!(b.turns(100 + ms, false), None, "the link, {ms} ms");
+        b.rx();
+        b.poll();
+        assert!(b.chrono(0).is_some(), "the link, {ms} ms");
+        assert!(b.events().is_empty());
+    }
+    // A link late by more than the window, and Nexus's thread held for longer: still not a program
+    // that asks for nothing, once its request is read.
+    let mut b = audio_over();
+    assert_eq!(b.turns(1_400, false), None, "the link, 1300 ms");
+    b.rx();
+    b.poll();
+    assert!(b.chrono(0).is_some(), "the link, 1300 ms");
+    let mut b = audio_over();
+    b.at(1_300).rx();
+    b.poll();
+    assert!(b.s.audio_over_open(), "Nexus's thread, 1200 ms");
+    assert!(b.chrono(0).is_some());
+}
+
+/// A stall counts from the program's LAST request, not from the key: one late in an over costs it no
+/// more than one at its start.
+#[test]
+fn a_stall_late_in_an_over_counts_from_the_last_request() {
+    for ms in [320, 700] {
+        let mut b = audio_over();
+        for t in (120..=4_100).step_by(20) {
+            b.at(t).chrono(0);
+            b.poll();
+        }
+        assert_eq!(b.turns(4_100 + ms, true), None, "the program, {ms} ms");
+        b.chrono(0);
+        b.poll();
+        assert!(b.s.audio_over_open(), "the program, {ms} ms");
+
+        // The link: nothing at all arrives.
+        assert_eq!(b.turns(b.now + ms, false), None, "the link, {ms} ms");
+        b.rx();
+        b.poll();
+        assert!(b.s.audio_over_open(), "the link, {ms} ms");
+        assert!(b.events().is_empty());
+    }
+}
+
+/// The clock runs from the last request and the silence from the last thing heard, which is as late or
+/// later: a link that goes silent in an over is still said to be silent, not to ask for nothing. So
+/// is one the guard ended first. A thread that was held says nothing about the link.
+#[test]
+fn a_link_that_goes_silent_in_an_over_is_called_silent() {
+    let mut b = audio_over();
+    b.at(120).chrono(0);
+    b.at(300).rx();
+    let ended = b.turns(6_000, false).expect("never ended");
+    assert!(ended <= 160 + CHRONO_LIMIT_MS, "ended at {ended} ms");
+    assert_eq!(b.events(), [Event::Halted(Halt::Silent)]);
+
+    for (held, why) in [(false, Halt::Silent), (true, Halt::StoppedAsking)] {
+        let mut b = audio_over();
+        b.at(120).chrono(0);
+        b.poll();
+        if !held {
+            assert_eq!(b.turns(1_500, false), None);
+        }
+        b.at(1_510);
+        b.s.halt_unasked(&mut b.wire, 1_510);
+        assert_eq!(b.events(), [Event::Halted(why)], "held {held}");
+    }
+}
+
+/// A program that stops asking part way through is ended by the same rule while there is audio of
+/// the over to send, and says so; one that has taken all of it is left to the over's own end.
+#[test]
+fn a_program_that_stops_asking_is_ended_only_while_audio_is_left() {
+    for left in [true, false] {
+        let mut b = audio_over();
+        b.s.to_send = Arc::new(move || left);
+        assert!(b.at(120).chrono(0).is_some());
+        let ended = b.turns(6_000, true);
+        if left {
+            let ended = ended.expect("never ended");
+            assert!(ended <= 160 + CHRONO_WINDOW_MS, "ended at {ended} ms");
+            assert_eq!(b.events(), [Event::Halted(Halt::StoppedAsking)]);
+            assert_eq!(b.wire.texts(), ["trx:0,false;"]);
+        } else {
+            assert_eq!(ended, None);
+            assert!(b.events().is_empty());
+        }
+    }
+}
+
+/// ⛔ A PROGRAM THAT IS UP AND ASKS FOR NOTHING IS STILL ENDED: it may be sending its microphone. At
+/// the window and no later while it is heard from, and within the longest wait however Nexus's
+/// thread is starved or the link comes and goes.
+#[test]
+fn a_program_that_never_asks_is_ended_whatever_else_is_late() {
+    let window = CHRONO_WINDOW_MS;
+    let mut b = audio_over();
+    let ended = b.turns(10_000, true).expect("never ended");
+    assert!(
+        (100 + window..=140 + window).contains(&ended),
+        "ended at {ended} ms"
+    );
+    assert_eq!(b.events(), [Event::Halted(Halt::NoChrono)]);
+    assert_eq!(b.wire.texts(), ["trx:0,false;"]);
+
+    // Heard only through its answers to Nexus's pings.
+    let mut b = audio_over();
+    let mut ended = None;
+    while ended.is_none() && b.now < 10_000 {
+        ended = b.turns(b.now + 20, false);
+        if b.wire.take().contains(&Out::Ping) {
+            b.s.heard(b.now);
+        }
+    }
+    let ended = ended.expect("never ended");
+    assert!(ended <= 200 + window, "ended at {ended} ms");
+    assert_eq!(b.events(), [Event::Halted(Halt::NoChrono)]);
+
+    // Nexus's thread held at every turn, before it reads or between the read and its timers, and the
+    // link gone and back for one message, over and over: by the clock, whatever was counted.
+    for (hold_read, hold_after) in [
+        (400, 0),
+        (0, 320),
+        (0, 700),
+        (200, 200),
+        (900, 0),
+        (0, 1_900),
+    ] {
+        let mut b = audio_over();
+        while b.s.audio_over_open() && b.now < 20_000 {
+            b.now += 20 + hold_read;
+            b.rx();
+            b.now += hold_after;
+            b.poll();
+        }
+        let last_turn = 20 + hold_read + hold_after;
+        assert!(
+            b.now <= 100 + CHRONO_LIMIT_MS + last_turn,
+            "held {hold_read} ms before the read, {hold_after} after: ended at {} ms",
+            b.now
+        );
+    }
+    let mut b = audio_over();
+    while b.s.audio_over_open() && b.now < 20_000 {
+        let next = b.now + 900;
+        b.turns(next, false);
+        b.rx();
+        b.poll();
+    }
+    assert!(
+        b.now <= 100 + CHRONO_LIMIT_MS + 20,
+        "gaps: ended at {} ms",
+        b.now
+    );
 }
 
 #[test]

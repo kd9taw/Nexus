@@ -1060,7 +1060,7 @@ impl UploadDetail {
         match self {
             UploadDetail::Credentials => {
                 "The service turned the stored credentials down — fix them in Settings ▸ \
-                 Services ▸ Confirmations, then upload again."
+                 Uploads and lookups ▸ Confirmations, then upload again."
             }
             UploadDetail::CallsignCertificate => {
                 "TQSL has no usable Callsign Certificate for this callsign — request or renew \
@@ -1069,7 +1069,7 @@ impl UploadDetail {
             UploadDetail::StationLocation => {
                 "TQSL could not use the Station Location this upload asked for — create it in \
                  TQSL, or set the name of one you already have in Settings ▸ \
-                 Services ▸ Confirmations ▸ LoTW."
+                 Uploads and lookups ▸ Confirmations ▸ LoTW."
             }
             UploadDetail::RecordRefused => {
                 "The service took the request and refused this record — fix the QSO, then \
@@ -1285,6 +1285,7 @@ pub mod io_fence;
 pub mod logfile;
 pub mod migrate;
 pub mod mirror;
+pub mod noted;
 pub mod offer;
 #[cfg(test)]
 mod one_row_tests;
@@ -1299,6 +1300,7 @@ pub mod share;
 pub mod share_ops;
 pub mod share_wire;
 pub mod sqlite;
+pub mod waiting;
 pub mod writer;
 pub use edit::{edited_state, FieldEdit, OtaEdit, QsoEdit};
 pub use id::{Minter, RecordId};
@@ -2392,6 +2394,20 @@ impl Logbook {
         Self::append_impl(path, rec, true)
     }
 
+    /// [`Self::append_for_sync`] to a file that is there: one that has just gone, its share
+    /// unmounted, is an error and never made anew.
+    pub(crate) fn append_to_existing(
+        path: &Path,
+        rec: &QsoRecord,
+    ) -> std::io::Result<LogAppendReceipt> {
+        use std::io::Write;
+        let mut file = std::fs::OpenOptions::new().append(true).open(path)?;
+        file.write_all(adif_record_own_file(rec).as_bytes())?;
+        Ok(LogAppendReceipt {
+            inner: Receipt::File { file, parent: None },
+        })
+    }
+
     fn append_impl(
         path: &Path,
         rec: &QsoRecord,
@@ -2481,11 +2497,9 @@ impl Logbook {
     /// ([`logfile`]), so the file is the file [`save`](Self::save) wrote.
     ///
     /// `still` is asked once the new file is written and synced, the moment before the rename:
-    /// `false` calls the save off, and the file is left as it is ([`Saved::CalledOff`]).
+    /// `false` calls the save off, and the file is left as it is ([`Saved::CalledOff`]). The folder
+    /// must be there: one that is not is a share that is away, and never made here.
     pub fn save_text(path: &Path, body: &str, still: &dyn Fn() -> bool) -> std::io::Result<Saved> {
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
         Self::write_whole(
             path,
             body,

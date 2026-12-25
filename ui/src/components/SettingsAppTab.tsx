@@ -3,8 +3,9 @@
 // ⛔ KEEP NO STATE HERE THAT MUST OUTLIVE THE TAB. This is drawn only while its tab shows, so anything kept in it is
 // forgotten on leaving the tab. Unsaved text, a running test or scan, timers and the form itself live in
 // SettingsPanel and come in as props.
+import { SettingsSection } from './SettingsSection'
 import { confirmDialog } from '../confirm'
-import type { Settings, DataFolderInfo } from '../types'
+import type { Settings, DataFolderInfo, DataFolderLogThere } from '../types'
 import { pushToast, withErrorToast } from '../toast'
 import { t } from '../i18n'
 import { T } from '../i18n/T'
@@ -31,6 +32,7 @@ import type { FeatureCategory, FeatureDef, FeatureId } from '../features/registr
 import { PROFILE_LIST } from '../features/profiles'
 import { IS_LINUX } from '../platform'
 import { SettingsGraphicsCard } from './SettingsGraphicsCard'
+import { Help, SettingsField } from './SettingsHelp'
 
 /** Display order for the Features section's category groups. */
 const FEATURE_CATEGORY_ORDER: FeatureCategory[] = [
@@ -134,7 +136,7 @@ export function SettingsFeatures({
   return (
     <>
           {/* ---- Features (modular toggles + goal profiles) ---- */}
-          <fieldset className="settings-section" id="settings-features" {...fold('features')} {...cards('features')}>
+          <SettingsSection id="features" {...fold('features')} {...cards('features')}>
             <legend>{t('settings.features.legend')}</legend>
             <div className="settings-field">
               <span className="settings-label">{t('settings.features.profile.label')}</span>
@@ -228,11 +230,11 @@ export function SettingsFeatures({
                 </div>
               )
             })}
-          </fieldset>
+          </SettingsSection>
           {/* ---- App updates: the beta (pre-release) channel opt-in ---- */}
-          <fieldset className="settings-section" id="settings-app-updates" {...fold('app-updates')}>
+          <SettingsSection id="app-updates" {...fold('app-updates')}>
             <legend>{t('settings.betaUpdates.legend')}</legend>
-            <label className="settings-field">
+            <SettingsField>
               <span className="settings-label">{t('settings.betaUpdates.label')}</span>
               <button
                 type="button"
@@ -248,9 +250,9 @@ export function SettingsFeatures({
               >
                 <span className="toggle-knob" />
               </button>
-              <span className="settings-hint">{t('settings.betaUpdates.hint')}</span>
-            </label>
-          </fieldset>
+              <Help k="settings.betaUpdates.hint" />
+            </SettingsField>
+          </SettingsSection>
     </>
   )
 }
@@ -272,6 +274,8 @@ interface SettingsThisComputerProps {
   motion: Motion
   dataFolder: DataFolderInfo | null
   dataFolderNote: string | null
+  inTheWay: { folder: string; log: DataFolderLogThere } | null
+  setInTheWay: React.Dispatch<React.SetStateAction<{ folder: string; log: DataFolderLogThere } | null>>
   appearanceNow: () => Partial<Appearance>
   backupFileRef: React.MutableRefObject<HTMLInputElement | null>
   onRestoreBackup: (e: React.ChangeEvent<HTMLInputElement>) => Promise<void>
@@ -295,6 +299,8 @@ export function SettingsThisComputer({
   motion,
   dataFolder,
   dataFolderNote,
+  inTheWay,
+  setInTheWay,
   appearanceNow,
   backupFileRef,
   onRestoreBackup,
@@ -305,6 +311,8 @@ export function SettingsThisComputer({
     if (!target) return
     await withErrorToast(async () => {
       const report = await setDataFolder(target, copy)
+      setInTheWay(report.there ? { folder: target, log: report.there } : null)
+      if (report.there) return setDataFolderNote(null)
       setDataFolderNote(
         copy
           ? t('settings.dataFolder.copied', { files: report.files, bytes: report.bytes })
@@ -339,7 +347,7 @@ export function SettingsThisComputer({
   return (
     <>
           {/* ---- Start at sign-in: launch Nexus when the operator signs in to this computer ---- */}
-          <fieldset className="settings-section" id="settings-start-at-sign-in" {...fold('start-at-sign-in')}>
+          <SettingsSection id="start-at-sign-in" {...fold('start-at-sign-in')}>
             <legend>{t('settings.launchAtLogin.legend')}</legend>
             <label className="settings-field">
               <span className="settings-label">{t('settings.launchAtLogin.label')}</span>
@@ -360,27 +368,27 @@ export function SettingsThisComputer({
               <span className="settings-hint">{t('settings.launchAtLogin.hint')}</span>
             </label>
             {launchAtLoginError && <p className="settings-note" role="alert">{launchAtLoginError}</p>}
-          </fieldset>
+          </SettingsSection>
           {/* ---- This computer: what belongs to the computer the operator sits at while it drives a
               station over this network (client mode), kept here and never sent to the station. Its
               Audio is the headset the station's audio plays on and the microphone. ---- */}
           {driving && (
-          <fieldset className="settings-section" id="settings-this-computer" {...fold('this-computer')}>
+          <SettingsSection id="this-computer" {...fold('this-computer')}>
             <legend>{t('settings.thisComputer.legend')}</legend>
             <div className="settings-featgroup">
               <span className="settings-featgroup-title">{t('settings.thisComputer.audio.title')}</span>
               <ThisComputerAudio />
             </div>
-          </fieldset>
+          </SettingsSection>
           )}
           {/* ---- Performance: Motion ----
               `useMotion` (App owns it) had no control in Settings before this: Reduce was reachable
               only through the computer's own reduce-motion setting. Per machine, like the theme. */}
           {onMotionChange && (
-          <fieldset className="settings-section" id="settings-performance" {...fold('performance')}>
+          <SettingsSection id="performance" {...fold('performance')}>
             <legend>{t('settings.performance.legend')}</legend>
             <div className="settings-grid settings-grid--lone">
-              <div className="settings-field">
+              <SettingsField as="div">
                 <span className="settings-label">{t('settings.performance.motion.label')}</span>
                 <div
                   className="theme-switcher"
@@ -404,16 +412,16 @@ export function SettingsThisComputer({
                     {t('settings.performance.motion.reduce')}
                   </button>
                 </div>
-                <span className="settings-hint">{t('settings.performance.motion.hint')}</span>
-              </div>
+                <Help k="settings.performance.motion.hint" />
+              </SettingsField>
               {/* #670: how the window is drawn, from the next start. Linux's desktop app only:
                   Windows and macOS draw with the graphics card already, and a browser has no
                   start of its own to change. */}
               {IS_LINUX && isTauri() && <SettingsGraphicsCard />}
             </div>
-          </fieldset>
+          </SettingsSection>
           )}
-            <fieldset className="settings-section" id="settings-data-folder" {...fold('data-folder')}>
+            <SettingsSection id="data-folder" {...fold('data-folder')}>
               <legend>{t('settings.dataFolder.legend')}</legend>
               {/* The warning first: a synced folder is the reason most operators come here, and it
                   is also the one way to lose contacts — two machines writing one log.adi through
@@ -521,24 +529,49 @@ export function SettingsThisComputer({
                   {dataFolderNote && (
                     <span className="settings-hint" role="status">{dataFolderNote}</span>
                   )}
+                  {inTheWay && inTheWay.folder === dataFolderPath.trim() && (
+                    <div className="settings-warn" role="alert">
+                      {inTheWay.log.what === 'contacts' ? (
+                        <>
+                          <p>{t('settings.dataFolder.there.contacts', { count: inTheWay.log.contacts })}</p>
+                          <p>{t('settings.dataFolder.there.both', { file: dataFolder?.current ?? '' })}</p>
+                          <button
+                            type="button"
+                            className="settings-linkbtn"
+                            onClick={() => void chooseDataFolder(false)}
+                          >
+                            {t('settings.dataFolder.there.use')}
+                          </button>
+                        </>
+                      ) : (
+                        <p>
+                          {inTheWay.log.what === 'unreadable'
+                            ? t('settings.dataFolder.there.unreadable')
+                            : inTheWay.log.what === 'inUse'
+                              ? t('settings.dataFolder.there.inUse', { use: t('settings.dataFolder.use') })
+                              : inTheWay.log.what === 'cutOff'
+                                ? t('settings.dataFolder.there.cutOff')
+                                : t('settings.dataFolder.there.remains')}
+                        </p>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
-            </fieldset>
-            <fieldset className="settings-section" id="settings-shared-log" {...fold('shared-log')}>
+            </SettingsSection>
+            <SettingsSection id="shared-log" {...fold('shared-log')}>
               <legend>{t('settings.sharedLog.legend')}</legend>
               <SharedLogSettings />
-            </fieldset>
-            <fieldset className="settings-section" id="settings-configurations" {...fold('configurations')}>
+            </SettingsSection>
+            <SettingsSection id="configurations" {...fold('configurations')}>
               <legend>{t('settings.configurations.legend')}</legend>
-              <p className="settings-note">
-                <T k="settings.configurations.note" tags={{ em: <em /> }} />
-              </p>
+              <Help k="settings.configurations.note" tags={{ em: <em /> }} note />
               {/* Back up / restore the whole station (#28 item 4). MOVED here from Radio →
                   Transmit limits & sharing, unchanged: same handlers, same catalog keys, same
                   markup. Backing up a whole station has nothing to do with transmit limits, and
                   that mismatch is why operators did not find it — the registry's own comment on
                   that section already said so. */}
-              <div className="settings-field">
+              <SettingsField as="div">
                 <span className="settings-label">{t('settings.transmit.backup.label')}</span>
                 <div className="rig-share-row">
                   <button
@@ -595,8 +628,8 @@ export function SettingsThisComputer({
                 <span className="settings-hint">
                   <T k="settings.transmit.backup.hint" tags={{ b: <strong /> }} />
                 </span>
-                <span className="settings-hint">{t('settings.transmit.backup.appearance')}</span>
-              </div>
+                <Help k="settings.transmit.backup.appearance" />
+              </SettingsField>
 
                 {/* Start over. Deliberately the LAST thing in this tab: an operator who arrives
                     here wanting a clean slate reads the backup affordance on the way past. */}
@@ -616,7 +649,7 @@ export function SettingsThisComputer({
                   <T k="settings.configurations.reset.hint" tags={{ b: <strong /> }} />
                 </span>
               </div>
-            </fieldset>
+            </SettingsSection>
     </>
   )
 }

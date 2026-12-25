@@ -42,16 +42,16 @@ const CONSENT: Record<string, string> = {
   'osn.step.figures.rest': 'Everything else you share with the network stays as it is, whatever you answer here.',
   'osn.step.figures.join': 'Use the band figures',
   'osn.step.figures.unticked':
-    'Left unticked, nothing new is sent. In Settings ▸ App ▸ Open Spotting Network you can turn them on later, or stop them with “Stop using the band figures”.',
+    'Left unticked, nothing new is sent. In Settings ▸ Spots and alerts ▸ Open Spotting Network you can turn them on later, or stop them with “Stop using the band figures”.',
   // The welcome step and Settings.
   'osn.consent.figures':
     'For the band figures in Conditions, Nexus asks the server and sends the first two letters of your locator and, for "Who may hear me", the band, with no callsign. It asks while one of those boxes is on screen and for up to a minute and a half after, and about every 15 minutes while notices are on; sooner after a failed or late answer. Cloudflare, which hosts the server, keeps your internet address in its request logs with those two letters and, for "Who may hear me", the band, for up to seven days.',
   // Where the consent page and Settings describe the notices: a yes starts them.
   'osn.consent.notices': 'Opening and closing notices start on the first time you say yes to the band figures.',
   'osn.consent.stop.settings.figures':
-    'To stop, turn off both switches below, “Share how my calls end” and “Show scores”. While either is on, Nexus asks for scores about once a minute and, if you use them, for the band figures; with both off, nothing is sent. To stop only the band figures, press “Stop using the band figures” and save.',
+    'To stop, turn off both switches below, “Share how my calls end” and “Show scores”. While either is on, Nexus asks for scores about once a minute and, if you use them, for the band figures; with both off, nothing is sent. To stop only the band figures, press “Stop using the band figures”.',
   'osn.consent.stop.step':
-    'To take part, tick the box; left unticked, nothing is sent. To stop later, turn off “Share how my calls end” and “Show scores” in Settings ▸ App ▸ Open Spotting Network. To stop only the band figures, press “Stop using the band figures” there and save.',
+    'To take part, tick the box; left unticked, nothing is sent. To stop later, turn off “Share how my calls end” and “Show scores” in Settings ▸ Spots and alerts ▸ Open Spotting Network. To stop only the band figures, press “Stop using the band figures” there.',
   'osn.settings.figures.on': 'Band figures in Conditions: in use.',
   'osn.settings.figures.off':
     'Band figures in Conditions: not in use. Using them sends the first two letters of your locator and, for "Who may hear me", the band, with no callsign.',
@@ -72,7 +72,7 @@ const ON_SCREEN: Record<string, string> = {
   'connect.pane.osnReach.title': 'Who may hear me',
   'osn.fig.source': 'Open Spotting Network · {{modes}} reports',
   'osn.fig.off': 'Uses the Open Spotting Network, which is off on this station.',
-  'osn.fig.notInUse': 'Band figures are not in use. See Settings ▸ App ▸ Open Spotting Network.',
+  'osn.fig.notInUse': 'Band figures are not in use. See Settings ▸ Spots and alerts ▸ Open Spotting Network.',
   'osn.fig.paused': 'Paused during a contest. Nothing is asked.',
   'osn.fig.asking': 'Asking the Open Spotting Network…',
   'osn.fig.none': 'No current figures.',

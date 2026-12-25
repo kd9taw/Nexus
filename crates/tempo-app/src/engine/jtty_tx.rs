@@ -183,7 +183,7 @@ pub struct JttyTx {
     /// What is or was last on the air was stopped, not finished: no "complete" notice.
     stopped: bool,
     /// One-shot: the radio loop flushes JTTY's audio and unkeys.
-    abort: bool,
+    pub(super) abort: bool,
     /// JTTY audio is on the air (the radio loop's per-tick truth).
     sending: bool,
     /// When the current keyed stretch began, UTC ms.
@@ -984,9 +984,9 @@ impl Engine {
             return Err("Set your callsign in Settings before transmitting JTTY.".to_string());
         }
         if !self.tx_allowed() {
-            return Err(
-                "TX locked — the Tx frequency is outside your license privileges".to_string(),
-            );
+            return Err(self.other_dial_lock_text().unwrap_or_else(|| {
+                "TX locked — the Tx frequency is outside your license privileges".to_string()
+            }));
         }
         // Ownership from the one arbiter — everything but JTTY itself: a send while JTTY is
         // transmitting chains behind what is queued.
@@ -1360,6 +1360,7 @@ impl Engine {
     /// cut (the radio loop flushes and unkeys). Stop TX, Esc, TX Off, the halt and leaving the
     /// screen all come here; it never waits and is never refused.
     pub fn jtty_stop(&mut self) {
+        self.stop_from_a_screen = true;
         self.jtty_drop(CANCELLED);
     }
 
@@ -1574,6 +1575,7 @@ impl Engine {
             watchdog_limit_secs: self.settings.tx_watchdog_min as u64 * 60,
             watchdog_start_secs: self.tx_watchdog_start,
         };
+        let refused = self.refused_dial_words(REFUSED_PRIVILEGES);
         let gate_down = |g: &KbGates| {
             if !g.in_section {
                 Some(LEFT_SCREEN)
@@ -1582,7 +1584,7 @@ impl Engine {
             } else if g.tuning {
                 Some(REFUSED_TUNE)
             } else if !g.tx_allowed {
-                Some(REFUSED_PRIVILEGES)
+                Some(refused)
             } else {
                 None
             }

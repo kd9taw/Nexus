@@ -5715,6 +5715,7 @@ body.resizing-row {
      (data-contrast='high') for free instead of stranding one hex outdoors. Declared in the light
      block too, like the three above it, so the pairing is visible at both sites. */
   --state-pending: var(--text-dim);
+  --setting-changed: #b794f6; /* a setting the operator changed: violet, no state's colour */
   --shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
 
   /* APRS symbol categories. Colour says WHAT a station is, never how urgent it is — the map is
@@ -5836,6 +5837,7 @@ body.resizing-row {
   --state-warn: var(--alert-warning);
   --state-bad: var(--alert-critical);
   --state-pending: var(--text-dim);
+  --setting-changed: #7c3aed;
   --shadow: 0 4px 14px rgba(30, 50, 80, 0.12);
   /* The light --need-* inks do NOT live here — see the palette further down. */
 }
@@ -16382,6 +16384,16 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   font-size: calc(11px * var(--text-scale));
   color: var(--text-faint);
 }
+.log-unsaved {
+  color: var(--alert-warning);
+  font-size: calc(12px * var(--text-scale));
+  font-weight: 700;
+  /* A folder can be long: cut, and whole on hover. */
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .export-btn {
   border: 1px solid var(--border);
   background: var(--bg-elev-2);
@@ -16722,6 +16734,12 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   border-radius: var(--radius-sm);
   box-shadow: 0 6px 18px var(--raw-000000-a35);
 }
+/* A phone: the box stands at the right edge, so its answers grow from there, over the width of the window. */
+[data-viewport='xs'] .settings-search-results {
+  left: auto;
+  right: 0;
+  max-width: calc(var(--vw-eff) - 60px);
+}
 .settings-search-hit {
   display: flex;
   flex-direction: column;
@@ -16751,6 +16769,34 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   padding: 6px var(--space-2);
   font-size: calc(11px * var(--text-scale));
   color: var(--text-dim);
+}
+.settings-search-old {
+  padding: 6px var(--space-2);
+  font-size: calc(12px * var(--text-scale));
+  line-height: 1.5;
+  color: var(--text-dim);
+}
+.settings-search-old-page {
+  min-height: 24px;
+  margin: 2px var(--space-1) 2px 0;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--accent);
+  font-size: inherit;
+  cursor: pointer;
+}
+.settings-search-old-page.active,
+.settings-search-old-page:hover {
+  background: var(--bg-elev-2);
+  border-color: var(--accent);
+}
+/* Where a page, or a setting, was before Settings was sorted anew (SettingsWasUnder.tsx). */
+.settings-was {
+  margin: 0 0 var(--space-1);
+  color: var(--text-dim);
+  font-size: calc(12px * var(--text-scale));
 }
 .settings-update-btn {
   margin-left: var(--space-2);
@@ -16795,15 +16841,15 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   grid-template-columns: 140px minmax(0, 1fr);
 }
 [data-viewport='md'] .settings-frame {
-  grid-template-columns: 150px 184px minmax(0, 1fr);
+  grid-template-columns: 176px 158px minmax(0, 1fr);
 }
 [data-viewport='lg'] .settings-frame {
-  grid-template-columns: 168px 208px minmax(0, 1fr);
+  grid-template-columns: 194px 182px minmax(0, 1fr);
 }
 [data-viewport='xl'] .settings-frame,
 [data-viewport='xxl'] .settings-frame,
 [data-viewport='xxxl'] .settings-frame {
-  grid-template-columns: 184px 224px minmax(0, 1fr);
+  grid-template-columns: 204px 204px minmax(0, 1fr);
 }
 [data-viewport='xxl'] .settings-frame,
 [data-viewport='xxxl'] .settings-frame {
@@ -16812,12 +16858,12 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
 /* The status column (from lg, on a tab with live read-outs: data-status): Setup health and the
    receive level on Radio, Connections on Services, drawn there by StatusSlot. Its own scroller. */
 [data-viewport='lg'] .settings-frame[data-status] {
-  grid-template-columns: 168px 208px minmax(0, 1fr) 340px;
+  grid-template-columns: 194px 182px minmax(0, 1fr) 340px;
 }
 [data-viewport='xl'] .settings-frame[data-status],
 [data-viewport='xxl'] .settings-frame[data-status],
 [data-viewport='xxxl'] .settings-frame[data-status] {
-  grid-template-columns: 184px 224px minmax(0, 1fr) 380px;
+  grid-template-columns: 204px 204px minmax(0, 1fr) 380px;
 }
 [data-viewport='xxl'] .settings-frame[data-status],
 [data-viewport='xxxl'] .settings-frame[data-status] {
@@ -16904,8 +16950,8 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   color: var(--text);
   border-left-color: var(--accent);
 }
-/* The eighteen tabs, top to bottom in four quiet groups. Never clipped: past its height the list
-   scrolls (18 rows of 32 px and three hairlines fit the 626 px pane at 1366×768, measured). */
+/* The list of pages, top to bottom in four quiet groups. Taller than its place, it folds the groups the operator
+   is not in to one named line each (SettingsPageList.tsx); past that it scrolls, never clips. */
 .settings-tabs {
   display: flex;
   flex-direction: column;
@@ -16913,6 +16959,143 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   overflow-y: auto;
   padding: 6px 0;
   border-right: 1px solid var(--border-soft);
+}
+.settings-rail {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-right: 1px solid var(--border-soft);
+}
+/* A PHONE (xs): no room beside the page, so the list waits behind "All settings" and takes the page's place while it is
+   open. Every other tier draws the list beside the page and no button. */
+.settings-all {
+  display: none;
+}
+[data-viewport='xs'] .settings-frame {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+}
+[data-viewport='xs'] .settings-all {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 40px;
+  padding: 0 var(--space-3);
+  border: none;
+  border-bottom: 1px solid var(--border-soft);
+  background: var(--bg-elev-2);
+  color: var(--text);
+  font-size: calc(13px * var(--text-scale));
+  text-align: left;
+  cursor: pointer;
+}
+[data-viewport='xs'] .settings-all::before {
+  content: '›';
+  flex: none;
+}
+[data-viewport='xs'] .settings-all[aria-expanded='true']::before {
+  transform: rotate(90deg);
+}
+.settings-all-name {
+  flex: none;
+  font-weight: 700;
+}
+.settings-all-here {
+  flex: 1 1 0;
+  min-width: 0;
+  color: var(--text-dim);
+  text-align: right;
+}
+[data-viewport='xs'] .settings-rail:not([data-open]),
+[data-viewport='xs'] .settings-rail[data-open] ~ .settings-scroll {
+  display: none;
+}
+/* The whole of it scrolls as one there, its foot after the last page: a phone's list is walked with a thumb. */
+[data-viewport='xs'] .settings-rail {
+  border-right: none;
+  overflow-y: auto;
+}
+[data-viewport='xs'] .settings-rail > .settings-tabs {
+  flex: none;
+  overflow: visible;
+}
+[data-viewport='xs'] .settings-rail .settings-tab,
+[data-viewport='xs'] .settings-rail .settings-tabfold {
+  min-height: 40px;
+}
+.settings-rail > .settings-tabs {
+  flex: 1 1 0;
+  border-right: none;
+}
+/* What the operator changed (SettingsChanged.tsx): one violet dot, at a setting's name, in the list and on the page. */
+.settings-changed-dot,
+.settings-panel [data-changed]::before {
+  content: '';
+  flex: none;
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 5px;
+  border-radius: 50%;
+  background: var(--setting-changed);
+  vertical-align: middle;
+}
+.settings-changed-dot {
+  margin-right: 0;
+}
+.settings-changed-n {
+  color: var(--setting-changed);
+  font-size: calc(12px * var(--text-scale));
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: normal;
+  white-space: nowrap;
+}
+.settings-group-toggle > .settings-changed-n {
+  margin-left: var(--space-2);
+}
+.settings-changed-row {
+  border-top: 1px solid var(--border-soft);
+}
+.settings-changed {
+  max-width: 900px;
+}
+.settings-changed h3 {
+  margin: 0 0 var(--space-1);
+  font-size: calc(15px * var(--text-scale));
+}
+.settings-changed h4 {
+  margin: var(--space-3) 0 var(--space-1);
+  font-size: calc(13px * var(--text-scale));
+}
+.settings-changed ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+/* As wide as the page, not as one setting's box: the button stands at the end of its line. */
+.settings-panel .settings-changed .settings-changed-line {
+  max-width: none;
+  display: flex;
+  flex-flow: row wrap;
+  align-items: baseline;
+  gap: 2px var(--space-3);
+  padding: 5px 0;
+  border-top: 1px solid var(--border-soft);
+}
+.settings-changed-line > .settings-label {
+  flex: 1 1 220px;
+}
+.settings-changed-values {
+  flex: 1 1 240px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--text-dim);
+  font-size: calc(12px * var(--text-scale));
+}
+.settings-changed-line > .settings-linkbtn {
+  flex: none;
+  min-height: 24px;
 }
 .settings-tabgroup {
   display: flex;
@@ -16933,10 +17116,27 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
-/* At md the rows are 28 px: the eighteen and their hairlines fit the pane at 1366×768 with Save's bar
-   pinned under it (32 px rows put Appearance half under the bar and App out of sight). */
-[data-viewport='md'] .settings-tab {
-  min-height: 28px;
+/* At md, 27 px rows and closer groups: with Modes open and the others folded the list fits 1366×768. */
+[data-viewport='md'] .settings-tab,
+[data-viewport='md'] .settings-tabfold {
+  min-height: 27px;
+}
+[data-viewport='md'] .settings-tabgroup + .settings-tabgroup {
+  margin-top: 2px;
+  padding-top: 2px;
+}
+/* A list with its groups folded for want of room: rows as low as a press may be, so My station and every mode stand in
+   sight above the folds and the two rows at the foot. */
+[data-viewport='md'] .settings-tabs[data-tight] {
+  padding: 2px 0;
+}
+[data-viewport='md'] .settings-tabs[data-tight] .settings-tab,
+[data-viewport='md'] .settings-tabs[data-tight] .settings-tabfold {
+  min-height: 24px;
+}
+[data-viewport='md'] .settings-tabs[data-tight] .settings-tabgroup + .settings-tabgroup {
+  margin-top: 0;
+  padding-top: 0;
 }
 /* Below lg the group's word gives its line to the tabs: the hairline above it is the group. */
 [data-viewport='xs'] .settings-tabgroup-label,
@@ -16944,15 +17144,77 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
 [data-viewport='md'] .settings-tabgroup-label {
   display: none;
 }
-.settings-tab {
-  min-height: 32px;
-  padding: var(--space-1) var(--space-3) var(--space-1) 10px;
-  /* One line per tab, in every language: a name too long for the column ends in an ellipsis, its
-     full words in its tooltip and its accessible name (Russian's five long names wrapped and pushed
-     App out of sight at 1366). */
-  white-space: nowrap;
+.settings-tabrows {
+  display: flex;
+  flex-direction: column;
+}
+.settings-tabrows[hidden] {
+  display: none;
+}
+/* A folded group: its word, and shut, the names of the pages in it. One row, as a page is. */
+.settings-tabfold {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 0 var(--space-3) 0 10px;
+  border: none;
+  border-left: 2px solid transparent;
+  background: transparent;
+  color: var(--text-dim);
+  text-align: left;
+  cursor: pointer;
+}
+.settings-tabfold::before {
+  content: '›';
+  flex: none;
+}
+.settings-tabfold[aria-expanded='true']::before {
+  transform: rotate(90deg);
+}
+.settings-tabfold:hover {
+  color: var(--text);
+  background: var(--bg-elev-2);
+}
+/* Its word takes a second line, as a page's name does, before the mark of what waits is pushed out of the list. */
+.settings-tabfold-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: calc(12px * var(--text-scale));
+  font-weight: 700;
+}
+.settings-tab-name {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.settings-tabfold-holds {
+  flex: 1 1 0;
+  min-width: 0;
   overflow: hidden;
+  white-space: nowrap;
   text-overflow: ellipsis;
+  font-size: calc(12px * var(--text-scale));
+}
+/* Something on the page waits for Apply or its own Save. */
+.settings-tab-waits {
+  position: relative;
+  flex: none;
+  color: var(--alert-warning);
+  font-size: calc(12px * var(--text-scale));
+  font-weight: 700;
+}
+.settings-tab {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 2px var(--space-3) 2px 10px;
+  /* A page's name is never cut: one too long for the column takes a second line. */
+  line-height: 1.2;
   border: none;
   border-left: 2px solid transparent;
   background: transparent;
@@ -16997,16 +17259,42 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
 [data-viewport='lg'] .settings-frame[data-status] .settings-cards {
   columns: 360px 3;
 }
-.settings-cards > .settings-section {
+/* Radio reads down the page, not across it: the list of radios, then the picked radio's connection and right under it its
+   sound, each as wide as the page. What is left flows in the columns below them. */
+.settings-slot > .settings-section[id='settings-radios'],
+.settings-slot > .settings-section[id='settings-rig-control'],
+.settings-slot > .settings-section[id='settings-audio'],
+.settings-slot > .settings-section[id='settings-computer-sound'] {
+  column-span: all;
+}
+/* At the foot of Radio, across the page: this computer's microphone and headphones, side by side where there is room. */
+.settings-slot > .settings-section[id='settings-computer-sound'][data-cards]:not([data-folded]) > .settings-subsections {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr));
+  align-items: start;
+  gap: 6px;
+  margin: 6px 0 0;
+  padding: 0;
+  border: none;
+}
+.settings-slot > .settings-section[id='settings-computer-sound'][data-cards] > .settings-subsections > .settings-section {
+  margin: 0;
+}
+/* A section's place on its page (SettingsSection.tsx): no box of its own, so the section flows in the
+   columns as if it stood in them. */
+.settings-slot {
+  display: contents;
+}
+.settings-slot > .settings-section {
   break-inside: avoid;
   margin-bottom: 6px;
 }
 /* At md and lg a column is too narrow for the two tables, so they span them all; from xl a column holds
    them. */
-[data-viewport='md'] .settings-cards > .settings-section[id='settings-highlighting'],
-[data-viewport='md'] .settings-cards > .settings-section[id='settings-working-frequencies'],
-[data-viewport='lg'] .settings-cards > .settings-section[id='settings-highlighting'],
-[data-viewport='lg'] .settings-cards > .settings-section[id='settings-working-frequencies'] {
+[data-viewport='md'] .settings-slot > .settings-section[id='settings-highlighting'],
+[data-viewport='md'] .settings-slot > .settings-section[id='settings-working-frequencies'],
+[data-viewport='lg'] .settings-slot > .settings-section[id='settings-highlighting'],
+[data-viewport='lg'] .settings-slot > .settings-section[id='settings-working-frequencies'] {
   column-span: all;
 }
 /* Even in a card that continues into the next column (data-tall), a field, a note, a help line or a
@@ -17019,7 +17307,7 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
 }
 /* Station's Band & frequency, a card of its own now: no separator line and band above it (they parted
    it from the fields above when it was one long section). */
-.settings-cards > .settings-section[data-cards] > .settings-fieldgroup > .settings-freq {
+.settings-slot > .settings-section[data-cards] > .settings-fieldgroup > .settings-freq {
   margin-top: 0;
   padding-top: 0;
   border-top: none;
@@ -17046,9 +17334,9 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
    second selector also takes a note among that grid's fields, which only asks the card not to break
    after it. A note nested deeper, inside a card's own grid, may still end a column. Never the last
    child, whose break-after would pass to the card's own end and hold it to the card after it. */
-.settings-cards > .settings-section > .settings-note:not(:last-child),
-.settings-cards > .settings-section[data-cards] > * > .settings-note:not(:last-child),
-.settings-cards > .settings-section[data-cards] > .settings-subsections > .settings-section > .settings-note:not(:last-child) {
+.settings-slot > .settings-section > .settings-note:not(:last-child),
+.settings-slot > .settings-section[data-cards] > * > .settings-note:not(:last-child),
+.settings-slot > .settings-section[data-cards] > .settings-subsections > .settings-section > .settings-note:not(:last-child) {
   break-after: avoid;
 }
 /* A disclosure's title (Advanced) is neutral: the accent is for selection and focus. */
@@ -17074,7 +17362,7 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   color: var(--text);
   border: 1px solid var(--border);
 }
-/* Help text, always in full under its setting: 12 px, with room between lines (1.35, above the
+/* Help text, in full under its setting while it is shown: 12 px, with room between lines (1.35, above the
    browser's own ~1.2; 1.45 made APRS scroll further at 1366 than one section per row did). */
 .settings-panel .settings-hint {
   font-size: calc(12px * var(--text-scale));
@@ -17083,13 +17371,13 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
 /* A section with named groups (registry `groups`, `data-cards`) is drawn as its groups' cards: its own
    box has no frame and flows across the columns, its legend a heading over the first card, and each
    child (a group, or a field the section keeps outside its groups) is a card that keeps to one column. */
-.settings-cards > .settings-section[data-cards] {
+.settings-slot > .settings-section[data-cards] {
   break-inside: auto;
   border: none;
   padding: 0;
   margin-bottom: 0;
 }
-.settings-cards > .settings-section[data-cards] > *:not(legend) {
+.settings-slot > .settings-section[data-cards] > *:not(legend) {
   break-inside: avoid;
   border: 1px solid var(--border-soft);
   border-radius: var(--radius);
@@ -17098,19 +17386,19 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
 }
 /* The weak-signal modes, each a section of its own inside the group's box: each a card. */
 /* Not while the group is folded to its heading: the fold's own rule hides the box then. */
-.settings-cards > .settings-section[data-cards]:not([data-folded]) > .settings-subsections {
+.settings-slot > .settings-section[data-cards]:not([data-folded]) > .settings-subsections {
   display: contents;
 }
-.settings-cards > .settings-section[data-cards] > .settings-subsections > .settings-section {
+.settings-slot > .settings-section[data-cards] > .settings-subsections > .settings-section {
   break-inside: avoid;
   margin: 0 0 6px;
 }
 /* A card taller than about 0.6 of the scroller (data-tall, measured by the panel) may continue in the
    next column, between its fields: kept to one column it would make the tab scroll further than one
    section per row did. Every other card keeps to one column. */
-.settings-cards > .settings-section[data-tall],
-.settings-cards > .settings-section[data-cards] > *[data-tall]:not(legend),
-.settings-cards > .settings-section[data-cards] > .settings-subsections > .settings-section[data-tall] {
+.settings-slot > .settings-section[data-tall],
+.settings-slot > .settings-section[data-cards] > *[data-tall]:not(legend),
+.settings-slot > .settings-section[data-cards] > .settings-subsections > .settings-section[data-tall] {
   break-inside: auto;
 }
 .settings-fold-note + .settings-cards {
@@ -17411,6 +17699,435 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
 .settings-hint {
   font-size: calc(11px * var(--text-scale));
   color: var(--text-faint);
+}
+
+/* ---- Settings: the help behind the "?" (SettingsHelp.tsx) ----
+   The button stands at the end of the setting's name row, which keeps room for it only while it is drawn: with "Always
+   show help" on there is no button and the page is laid out as it was. */
+.settings-field-in {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.settings-field[data-help] {
+  --settings-help-w: 24px;
+  position: relative;
+}
+.settings-field[data-help] > .settings-field-in > :first-child,
+.settings-field[data-help] > :first-child:not(.settings-field-in) {
+  margin-right: calc(var(--settings-help-w) + var(--space-2));
+}
+/* On a phone a long word breaks rather than push its control under the "?". */
+.settings-field[data-help] > .settings-toggle:first-child,
+.settings-field[data-help] .lotw-users-row:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.settings-field[data-help] > .settings-toggle:first-child > .settings-label {
+  min-width: 0;
+}
+.settings-field[data-help] > .settings-help-btn {
+  position: absolute;
+  /* Centred on the line of words, 16px high, that names the setting… */
+  top: calc(8px * var(--text-scale) - 12px);
+  right: 0;
+}
+/* …or on the row that holds the name and its switch. */
+.settings-field[data-help]:has(> .settings-field-in > .settings-toggle:first-child) > .settings-help-btn,
+.settings-field[data-help]:has(> .settings-inline-label:first-child) > .settings-help-btn,
+.settings-field[data-help]:has(> .settings-toggle:first-child) > .settings-help-btn {
+  top: calc(var(--touch) / 2 - 12px);
+}
+.settings-help-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--text-dim);
+  font: inherit;
+  font-size: calc(12px * var(--text-scale));
+  cursor: pointer;
+}
+.settings-help-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(16px * var(--text-scale));
+  height: calc(16px * var(--text-scale));
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  font-size: calc(12px * var(--text-scale));
+  font-weight: 700;
+  line-height: 1;
+}
+.settings-help-mark::before {
+  content: '?';
+}
+.settings-help-btn:hover,
+.settings-help-btn[aria-expanded='true'] {
+  color: var(--text);
+}
+.settings-help-btn[aria-expanded='true'] .settings-help-mark {
+  background: var(--bg-elev-2);
+}
+.settings-help-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+/* Settings that follow each other with no gap of their own were kept apart by the help between them. */
+:is(.settings-featgroup, .settings-section, .settings-cardrun, details.settings-field) > .settings-field[data-help] + :is(.settings-field, .settings-grid),
+:is(.settings-featgroup, .settings-section, .settings-cardrun, details.settings-field) > .settings-field + .settings-field[data-help] {
+  margin-top: var(--space-2);
+}
+/* A help that belongs to no one setting: its "?" on a line of its own, with words. */
+.settings-help-line {
+  display: block;
+  grid-column: 1 / -1;
+}
+/* The help a search was about. */
+.settings-panel [data-help-found] {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+.settings-panel .settings-help-always {
+  flex: none;
+  justify-content: space-between;
+  gap: var(--space-1);
+  margin: 0;
+  min-height: 30px;
+  padding: 2px var(--space-2) 2px 10px;
+  border-top: 1px solid var(--border-soft);
+  line-height: 1.2;
+  font-size: calc(12px * var(--text-scale));
+  color: var(--text-dim);
+}
+
+/* Where the header is full its subtitle gives way first, and no button's words wrap. */
+.settings-panel > .panel-header > .settings-sub {
+  margin: 0 var(--space-2);
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The smallest windows: a second row, so the buttons are all in reach. */
+[data-viewport='xs'] .settings-panel > .panel-header {
+  flex-wrap: wrap;
+  row-gap: var(--space-2);
+}
+.settings-panel > .panel-header > .settings-update-btn {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+/* ---- Settings ▸ Services: one line per service (ServiceLine.tsx) ----
+   The card's own heading at the start of the row, its light and state at the end; a press anywhere on the row opens it. */
+#settings-confirmations > .settings-featgroup,
+#settings-dxkeeper,
+#settings-adif-tcp,
+#settings-n3fjp,
+#settings-n1mm,
+.service-item {
+  position: relative;
+}
+.service-item {
+  grid-column: 1 / -1;
+}
+#settings-dxkeeper > legend,
+#settings-adif-tcp > legend,
+#settings-n3fjp > legend,
+#settings-n1mm > legend,
+.settings-panel .service-name {
+  float: left;
+  max-width: 50%;
+  margin: 0;
+  padding: 0;
+  line-height: 28px;
+}
+.service-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  margin-left: auto;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--text-dim);
+  font: inherit;
+  font-size: calc(12px * var(--text-scale));
+  text-align: right;
+  cursor: pointer;
+}
+/* The whole row takes the press: this covers the heading beside the button. */
+.service-line::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 40px;
+}
+.service-line:hover {
+  color: var(--text);
+}
+.service-line:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.service-line-state.bad {
+  color: var(--state-weak);
+}
+.service-line-chevron {
+  flex: none;
+}
+.service-line[aria-expanded='true'] .service-line-chevron {
+  transform: rotate(90deg);
+}
+.service-line-body {
+  clear: both;
+  padding-top: var(--space-2);
+}
+/* MY STATION (Settings' front page, SettingsHomeTab.tsx). Its four sections stand one under the other over all the
+   columns: they are read top to bottom, and the chain is one row of five. */
+.settings-slot > .settings-section[id='settings-home-chain'],
+.settings-slot > .settings-section[id='settings-home-needs'],
+.settings-slot > .settings-section[id='settings-home-safety'],
+.settings-slot > .settings-section[id='settings-home-checks'] {
+  column-span: all;
+  margin-bottom: 6px;
+}
+/* A light: its shape says as much as its colour. Round and filled good, a diamond a look, a square failing, a hollow
+   ring not checked. */
+.station-light {
+  flex: none;
+  display: inline-block;
+  box-sizing: border-box;
+  width: calc(10px * var(--text-scale));
+  height: calc(10px * var(--text-scale));
+}
+.station-light[data-light='good'] {
+  border-radius: 50%;
+  background: var(--state-good);
+}
+.station-light[data-light='look'] {
+  background: var(--state-ok);
+  transform: rotate(45deg) scale(0.85);
+}
+.station-light[data-light='bad'] {
+  background: var(--state-weak);
+}
+.station-light[data-light='unknown'] {
+  border: 2px solid var(--text-dim);
+  border-radius: 50%;
+}
+.station-chain {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: var(--space-3);
+  margin: var(--space-2) 0;
+  padding: 0;
+  list-style: none;
+}
+[data-viewport='xs'] .station-chain,
+[data-viewport='sm'] .station-chain {
+  grid-template-columns: minmax(0, 1fr);
+}
+.station-part {
+  position: relative;
+  display: flex;
+  min-width: 0;
+}
+/* The line that joins a part to the one before it: across the gap, or down it where they stand in one column. */
+.station-part + .station-part::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  right: 100%;
+  width: var(--space-3);
+  height: 2px;
+  background: var(--border);
+}
+[data-viewport='xs'] .station-part + .station-part::before,
+[data-viewport='sm'] .station-part + .station-part::before {
+  top: auto;
+  right: auto;
+  bottom: 100%;
+  left: 50%;
+  width: 2px;
+  height: var(--space-3);
+}
+.station-part-btn {
+  position: relative;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-elev);
+  color: var(--text);
+  font: inherit;
+  font-size: calc(12px * var(--text-scale));
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.station-part-btn[data-light='look'] {
+  border-color: var(--state-ok);
+}
+.station-part-btn[data-light='bad'] {
+  border-color: var(--state-weak);
+}
+.station-part-btn:hover,
+.station-also button:hover {
+  border-color: var(--accent);
+}
+.station-part-btn:focus-visible,
+.station-also button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.station-part-name {
+  font-size: calc(14px * var(--text-scale));
+  font-weight: 700;
+}
+.station-part-facts {
+  display: flex;
+  flex-direction: column;
+  color: var(--text-dim);
+}
+.station-claim,
+.station-other {
+  position: relative;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+.station-claim {
+  margin-top: auto;
+  padding-top: var(--space-1);
+  font-weight: 700;
+}
+.station-part-others {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  color: var(--text-dim);
+  font-size: calc(12px * var(--text-scale));
+}
+.station-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  margin: 0;
+  color: var(--text-dim);
+  font-size: calc(12px * var(--text-scale));
+}
+.station-need {
+  position: relative;
+  margin-top: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border-soft);
+  border-left: 3px solid var(--state-ok);
+  border-radius: var(--radius-sm);
+  font-size: calc(12px * var(--text-scale));
+}
+.station-need[data-light='bad'] {
+  border-left-color: var(--state-weak);
+}
+.station-need h4 {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin: 0;
+  font-size: calc(14px * var(--text-scale));
+}
+.station-need p,
+.station-need ol {
+  margin: var(--space-1) 0;
+  overflow-wrap: anywhere;
+}
+.station-need .settings-test-btn {
+  margin-left: 0;
+}
+.station-safety {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-2);
+  font-size: calc(12px * var(--text-scale));
+}
+.station-safety > div {
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--border-soft);
+  border-left: 3px solid var(--state-ok);
+  border-radius: var(--radius-sm);
+}
+.station-safety dt {
+  color: var(--text-dim);
+}
+.station-safety dd {
+  margin: 0;
+  font-weight: 700;
+}
+[id='settings-home-safety'] > .settings-linkbtn {
+  font-size: calc(12px * var(--text-scale));
+}
+.station-also {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+[data-viewport='xs'] .station-also,
+[data-viewport='sm'] .station-also {
+  grid-template-columns: minmax(0, 1fr);
+}
+.station-also button {
+  position: relative;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  width: 100%;
+  min-height: 28px;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: calc(12px * var(--text-scale));
+  text-align: left;
+  cursor: pointer;
+}
+.station-also-name {
+  font-weight: 700;
+}
+.station-also-claim {
+  min-width: 0;
+  color: var(--text-dim);
+  overflow-wrap: anywhere;
+}
+/* On a phone the claim goes under the name, the row's whole width to itself. */
+[data-viewport='xs'] .station-also button,
+[data-viewport='sm'] .station-also button {
+  flex-wrap: wrap;
+}
+[data-viewport='xs'] .station-also-claim,
+[data-viewport='sm'] .station-also-claim {
+  flex: 1 1 100%;
 }
 /* Per-mode RF-power ceilings (Settings ▸ Rig) — three compact percent inputs in a row. */
 .settings-power-caps {
@@ -17791,10 +18508,21 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   color: var(--accent);
 }
 
-/* Dual-radio roster (Settings ▸ Rig) */
+/* Whose settings a card holds, beside its heading. */
+.settings-whose {
+  margin-left: var(--space-2);
+  color: var(--text-dim);
+  text-transform: none;
+  letter-spacing: normal;
+}
+.settings-whose[data-in-use='false'] {
+  color: var(--alert-warning);
+}
+
+/* Dual-radio roster (Settings ▸ Rig): side by side where two fit. */
 .radios-manager {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 26em), 1fr));
   gap: var(--space-3);
 }
 .radio-card {
@@ -18160,6 +18888,20 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   border-radius: 999px;
   padding: 2px 10px;
 }
+/* What was not done, over the saving bar: a line each, then Dismiss. */
+.settings-refusals {
+  flex: 0 0 auto;
+  max-height: calc(var(--vh-eff) * 0.3);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: 10px 18px;
+  border-top: 1px solid var(--border-soft);
+  background: var(--bg-elev);
+  overflow-wrap: anywhere;
+}
 .settings-actions {
   flex: 0 0 auto;
   display: flex;
@@ -18169,6 +18911,76 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   padding: 14px 18px;
   border-top: 1px solid var(--border-soft);
   background: var(--bg-elev);
+}
+/* The saving bar's own part (SettingsSaving.tsx): one line per group that waits, then what was saved last. */
+.settings-savebar {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-height: calc(var(--vh-eff) * 0.3);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: var(--touch);
+}
+.settings-waits {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+.settings-waits-words {
+  flex: 1 1 18em;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--text);
+  font-size: calc(13px * var(--text-scale));
+}
+.settings-waits .settings-ok {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* With nothing to say its line stays, for a screen reader, and takes no room. */
+.settings-waits[data-empty] {
+  margin-top: calc(-1 * var(--space-2));
+}
+/* A transmit safety value typed and not saved: under its own row, in the warning colour. */
+.settings-notsaved {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  margin-top: 6px;
+  padding-left: 10px;
+  border-left: 3px solid var(--alert-warning);
+  color: var(--text);
+  font-size: calc(13px * var(--text-scale));
+}
+/* A settled group's one line, and the boxes behind it: in the grid as if they stood in it themselves. */
+.settings-settled {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+}
+.settings-settled-values {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1 1 14em;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: calc(14px * var(--text-scale));
+}
+.settings-waitsfor {
+  display: contents;
+}
+.settings-waitsfor[hidden] {
+  display: none;
 }
 .settings-error {
   color: var(--state-weak);
@@ -18209,6 +19021,19 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
    =========================================================================== */
 .right-rail {
   gap: 0;
+  /* Tempo's Band Activity: a feed over the link's figures. It SCROLLS when its head, one row and the figures cannot
+     all fit, never one over the other (see .cockpit-rxfreq): in a short panel the figures lay over the feed's head
+     and Erase could not be clicked. */
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+/* The feed never under its head and the list's own least height (.od-scroll): the list's rows are left out of its
+   height, so the feed asks for no more than that and grows into whatever is free. */
+.right-rail > .operate-decodes {
+  flex: 1 0 auto;
+}
+.right-rail > .operate-decodes > .od-scroll {
+  contain: size;
 }
 .waterfall-wrap {
   flex: 1;
@@ -29184,6 +30009,17 @@ button.sat-chip:disabled {
   min-width: 180px;
   flex: 1;
 }
+/* Antenna type, gain and power on one line: the type's names are the long ones, the figures are short. */
+.wizard-antenna {
+  /* A label that takes two lines in some languages must not push its box off the line. */
+  align-items: flex-end;
+}
+.wizard-antenna > .wizard-field {
+  min-width: 140px;
+}
+.wizard-antenna > .wizard-field:first-child {
+  flex: 1.7;
+}
 .wizard-field > span:first-child {
   font-size: calc(12px * var(--text-scale));
   color: var(--text-dim);
@@ -33819,7 +34655,11 @@ tr.sel .aprs-sym {
   border-radius: var(--radius-sm);
   padding: 1px var(--space-1);
 }
+.settings-section > .setup-health {
+  margin-top: var(--space-3);
+}
 .radio-editing-note {
+  margin-bottom: var(--space-3);
   border-left: 3px solid var(--accent, var(--raw-4f8cff));
 }
 
@@ -35937,7 +36777,7 @@ tr.sel .aprs-sym {
 }
 /* Settings' Event card: it spans every column of the cards (the two tables' mechanism), and from md
    holds the event and its contest on the left, Contest mode and its buttons on the right. */
-.settings-cards > .settings-section[id='settings-contest-pick'] {
+.settings-slot > .settings-section[id='settings-contest-pick'] {
   column-span: all;
 }
 .settings-event {
@@ -37706,4 +38546,70 @@ td.aw-cc {
   font-size: 0.85em;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+/* The question at the start when the log's folder is gone (components/LogFolderAsk): the window's
+   only content, so it scrolls in itself where the window is small. */
+.log-folder-ask {
+  position: fixed;
+  inset: 0;
+  overflow: auto;
+  display: flex;
+  padding: var(--space-4);
+  background: var(--bg);
+  color: var(--text);
+  font-size: var(--fs-body);
+  line-height: var(--lh-normal);
+}
+.log-folder-ask > * {
+  margin: auto;
+}
+.log-folder-ask-body {
+  width: 100%;
+  max-width: 720px;
+}
+.log-folder-ask h1 {
+  margin: 0 0 var(--space-3);
+  font-size: var(--fs-title);
+}
+.log-folder-ask p {
+  margin: 0 0 var(--space-3);
+  overflow-wrap: anywhere;
+}
+.log-folder-path {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elev-2);
+  font-family: var(--font-mono);
+}
+.log-folder-answers {
+  display: grid;
+  grid-template-columns: minmax(200px, max-content) minmax(0, 1fr);
+  gap: var(--space-3) var(--space-4);
+  align-items: center;
+  margin: var(--space-4) 0;
+}
+.log-folder-answers > span {
+  color: var(--text-dim);
+  overflow-wrap: anywhere;
+}
+.log-folder-pair {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin: var(--space-4) 0;
+}
+.log-folder-ask button {
+  min-height: 36px;
+  padding: var(--space-2) var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elev-2);
+  color: var(--text);
+  font-size: var(--fs-body);
+}
+.log-folder-ask button.primary {
+  border-color: var(--accent);
+  font-weight: 700;
 }

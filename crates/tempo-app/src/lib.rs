@@ -19,6 +19,7 @@ pub mod call_history;
 pub mod callbook_update;
 pub mod clocksync;
 pub mod club_firewall;
+pub mod club_journal;
 pub mod clubclock;
 pub mod connect_web;
 pub mod contest_table;
@@ -31,6 +32,7 @@ pub mod fd_scoreboard;
 pub mod fdbridge;
 pub mod fdevent;
 pub mod freedv;
+pub mod held_contacts;
 pub mod keyboard;
 pub mod log_intake;
 pub mod logcopy;
@@ -390,8 +392,10 @@ impl AppState {
                 tx_allowed: true,
                 tx_refusal: None,
                 tx_emission_mhz: None,
+                repeater_not_taken: None,
                 phone_usb_only: false,
                 phone_mode_refused: false,
+                tx_other_dial: None,
                 data_mode_refusal: None,
                 fm_channel: false,
                 tuning: false,
@@ -401,6 +405,7 @@ impl AppState {
                 slot_audio_lost: None,
                 slot_over_dropped: None,
                 ptt_refused: None,
+                ptt_dropped: None,
                 pc_mic_ended: None,
                 voice_dropped: None,
                 atu_failed: None,
@@ -1094,6 +1099,7 @@ impl AppState {
             club_link: None,
             // Filled by the engine from its last decodes; empty at the AppState layer.
             recent_decodes: Vec::new(),
+            earlier_decodes: Vec::new(),
             late_decodes: None,
             highlights: Vec::new(),
             clear_tick: 0,
@@ -1124,6 +1130,8 @@ impl AppState {
             log_store_problem: None,
             // Filled by the engine while the database has refused a change; None here.
             log_save_trouble: None,
+            // Filled by the engine while contacts wait for a log that is not open; none here.
+            log_waits: Vec::new(),
             // Filled by the engine from the files this run kept rather than save over; none here.
             kept_files: Vec::new(),
             // Filled by the engine while Parsec presence mode is on; None here.
@@ -1137,6 +1145,7 @@ impl AppState {
             contest_cq_typed: false,
             cq_type: None,
             contest_tx_now: None,
+            tx_on_air: None,
             freedv: None,
         }
     }
@@ -1584,7 +1593,7 @@ mod tests {
         // The peer's chunked reply COMPLETES → implicit ACK: confirmed, resends stop,
         // but NOT delivered (no RR73 came).
         for (i, f) in text::chunk("QRV ES 73", 'B').iter().enumerate() {
-            app.observe(&[dec(f, -8)], 3 + i as u64);
+            app.observe(&[dec(f, -8)], 4 + 2 * i as u64);
         }
         assert!(bubble(&app).confirmed, "completed reply confirms in flight");
         assert!(!bubble(&app).delivered, "confirmed is NOT Delivered");
@@ -1608,7 +1617,7 @@ mod tests {
         app.send_message("W9XYZ", "HOW COPY?");
         let _ = app.due_frames(1, 30, 4, 3);
         for (i, f) in text::chunk("QRV", 'B').iter().enumerate() {
-            app.observe(&[dec(f, -8)], 2 + i as u64);
+            app.observe(&[dec(f, -8)], 2 + 2 * i as u64);
         }
         assert!(
             !app.conversation("W9XYZ").unwrap().messages[0].confirmed,
@@ -1626,7 +1635,7 @@ mod tests {
         app.observe(&[dec("K2DEF W9XYZ EN37", -8)], 0);
         let frames = text::chunk("MEET AT THE REPEATER AT NOON", 'A');
         for (i, f) in frames.iter().enumerate() {
-            app.observe(&[dec(f, -8)], (i as u64) + 1);
+            app.observe(&[dec(f, -8)], 2 * (i as u64) + 2);
         }
 
         // Roster learned about W9XYZ (and its grid).
@@ -1658,7 +1667,7 @@ mod tests {
         // A directed-context frame + free text that WOULD thread under FT1.
         app.observe(&[dec("K2DEF W9XYZ EN37", -8)], 0);
         for (i, f) in text::chunk("TNX 73 GL DX", 'A').iter().enumerate() {
-            app.observe(&[dec(f, -8)], (i as u64) + 1);
+            app.observe(&[dec(f, -8)], 2 * (i as u64) + 2);
         }
         assert!(
             app.conversation("W9XYZ").is_none(),
@@ -1673,7 +1682,7 @@ mod tests {
         app.set_tier(Tier::TempoFast);
         app.observe(&[dec("K2DEF N0ABC EM48", -8)], 10);
         for (i, f) in text::chunk("HI ALEX", 'B').iter().enumerate() {
-            app.observe(&[dec(f, -8)], 11 + i as u64);
+            app.observe(&[dec(f, -8)], 12 + 2 * i as u64);
         }
         assert!(
             app.conversation("N0ABC").is_some(),

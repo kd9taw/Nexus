@@ -36,7 +36,7 @@ If Nexus is not installed yet, [install it](../install.md) first, then run the
 What the app needs from you before it can do anything:
 
 - **Your callsign and grid.** Nothing else is required. Set them in
-  [Settings ▸ Station ▸ Operator & Radio](settings-reference.md#operator--radio).
+  [Settings ▸ You ▸ Operator & Radio](settings-reference.md#operator--radio).
 - **A radio, if you want CAT and transmit.** Receive-only operation works with
   audio alone. Rig setup is
   [Settings ▸ Radio ▸ Rig & CAT](settings-reference.md#rig--cat).
@@ -54,9 +54,10 @@ with transmit off, and nothing in the wizard keys your radio.
   Nexus will run: with two or more, you set up the first on the rig step and add the next
   there, and Nexus then asks which radio does which bands and modes.
 - **Look and feel** picks the theme and the text size. An install that never chooses is Dark.
-- **Your station**, **Your rig** and **Your log** take your callsign and grid, find and test
-  the radio, and import an ADIF log. Nothing is uploaded from the wizard: logins stay in
-  [Settings ▸ Confirmations](settings-reference.md#confirmations).
+- **Your station**, **Your rig** and **Your log** take your callsign and grid (and, if you
+  like, your antenna and power, for the predictions), find and test the radio, and import an
+  ADIF log. Nothing is uploaded from the wizard: logins stay in
+  [Settings ▸ Uploads and lookups ▸ Confirmations](settings-reference.md#confirmations).
 - **Layout** picks **Full** or **Simple**. The button at the right end of the top bar changes
   it at any time.
 - **Finish** asks for your license class, and says three things worth knowing: **Stop TX** is
@@ -64,8 +65,8 @@ with transmit off, and nothing in the wizard keys your radio.
   and **Help** has the guides and the way to report a problem.
 
 Every step is skippable and everything it sets stays editable later: the answer in
-[Settings ▸ Station](settings-reference.md#operator--radio), any section on or off in
-[Settings ▸ App ▸ Features](settings-reference.md#features). Run again from Settings, the
+[Settings ▸ You](settings-reference.md#operator--radio), any section on or off in
+[Settings ▸ Nexus itself ▸ Features](settings-reference.md#features). Run again from Settings, the
 wizard edits station, rig and log only and keeps the screens you have on. The
 [quick start](../quick-start.md) goes through the seven steps one at a time, with a picture
 of each.
@@ -110,7 +111,7 @@ where the report came from and how old it is. It has four forms:
 |---|---|---|
 | `decoded by YOUR radio on this band` | Your own receiver, this band, inside the freshness window. | None — the row exists only while the decode is fresh. |
 | `heard by <call> (<grid>, <km>) + …` | PSK Reporter reception reports from receivers near you, nearest first, three named then `+N more`. | Time of the most recent report. |
-| `spotted by <call> + … via cluster/RBN` | DX cluster and RBN skimmer spots. | The spot's own receive time off the wire. |
+| `spotted by <call> + … via cluster/RBN` | DX cluster and RBN skimmer spots. | The spot's own receive time off the wire; for a spot from before you connected, the time it was made. |
 | `your signal reaches their area (via <call>)` | An inference: a third party hears the DX, and your signal has been copied in that area on that band. Nobody near you has heard this station. | Time of the reception report the inference rests on. |
 
 Ages read `just now` under 90 seconds, then `N min ago`. Spots age out at 15
@@ -228,32 +229,35 @@ of a page.
 
 | I want to… | Go to |
 |---|---|
-| Set my callsign, grid or license class | [Settings ▸ Station ▸ Operator & Radio](settings-reference.md#operator--radio) |
+| Set my callsign, grid or license class | [Settings ▸ You ▸ Operator & Radio](settings-reference.md#operator--radio) |
 | Pick a COM port, rig model or baud rate | [Settings ▸ Radio ▸ Rig & CAT](settings-reference.md#rig--cat) |
 | Connect a Hermes Lite 2, or another SDR run by Thetis or piHPSDR | [Hermes Lite 2 and SDR Program Setup](../rigs/sdr-programs.md) |
 | Pick the sound card the radio is on | [Settings ▸ Radio ▸ Audio](settings-reference.md#audio) |
 | Hear the radio through the computer's speakers | [Settings ▸ Radio ▸ Receive audio on this computer](settings-reference.md#receive-audio-on-this-computer) |
 | Check why the rig is not connecting | The [Setup health strip](settings-reference.md#setup-health) in Settings ▸ Radio |
 | Add a second radio, or route bands between radios | [Settings ▸ Radio ▸ Radios](settings-reference.md#radios) |
-| Cap transmit power or share the rig with another program | [Settings ▸ Radio ▸ Transmit limits & sharing](settings-reference.md#transmit-limits--sharing) |
-| Set up a rotator | [Settings ▸ Radio ▸ Rotator](settings-reference.md#rotator) |
-| Set up an amplifier | [Settings ▸ Radio ▸ Amplifier](settings-reference.md#amplifier) |
-| Turn auto-sequencing, TX enable or decode depth up or down | [Settings ▸ FT8 / FT4 ▸ FT8 and FT4](settings-reference.md#ft8-and-ft4) |
-| Change the dial frequency a mode starts on | [Settings ▸ FT8 / FT4 ▸ Working Frequencies](settings-reference.md#working-frequencies) |
+| Cap transmit power, or set the TX watchdog and what else stops a transmission | [Settings ▸ Power and safety ▸ What stops a transmission](settings-reference.md#what-stops-a-transmission) |
+| Share the rig with another program | [Settings ▸ Other programs ▸ Programs that use this radio (rigctld)](settings-reference.md#programs-that-use-this-radio-rigctld) |
+| Let another program key the radio | [Settings ▸ Power and safety ▸ Who else may transmit](settings-reference.md#who-else-may-transmit) |
+| Set up a rotator | [Settings ▸ Antenna and rotator ▸ Rotator](settings-reference.md#rotator) |
+| Set up an amplifier | [Settings ▸ Power and safety ▸ Amplifier](settings-reference.md#amplifier) |
+| Turn auto-sequencing, TX enable or decode depth up or down | [Settings ▸ FT8 and FT4](settings-reference.md#ft8-and-ft4) |
+| Change the dial frequency a mode starts on | [Settings ▸ FT8 and FT4 ▸ Working Frequencies](settings-reference.md#working-frequencies) |
 | Set keyer speed, sidetone or the keying backend | [Settings ▸ CW](settings-reference.md#cw) |
 | Set repeater shift, CTCSS tone or mic gain | [Settings ▸ Phone ▸ Phone (SSB / FM)](settings-reference.md#phone-ssb--fm) |
-| Add a DX cluster, RBN or PSK Reporter feed | [Settings ▸ Services ▸ Integrations & Feeds](settings-reference.md#integrations--feeds) |
-| Feed WSJT-X, GridTracker or JTAlert over UDP | [Settings ▸ Services ▸ Integrations & Feeds](settings-reference.md#integrations--feeds) |
-| Turn on LoTW, QRZ, ClubLog, eQSL or HRDLog upload | [Settings ▸ Services ▸ Confirmations](settings-reference.md#confirmations) |
-| See whether an upload actually went | [Settings ▸ Services ▸ Connections](settings-reference.md#connections) |
+| Add a DX cluster, RBN or PSK Reporter feed | [Settings ▸ Spots and alerts](settings-reference.md#where-spots-come-from-and-who-hears-you) |
+| Feed WSJT-X, GridTracker or JTAlert over UDP | [Settings ▸ Other programs ▸ WSJT-X and programs that speak its UDP](settings-reference.md#wsjt-x-and-programs-that-speak-its-udp) |
+| Turn on LoTW, QRZ, ClubLog, eQSL or HRDLog upload | [Settings ▸ Uploads and lookups ▸ Confirmations](settings-reference.md#confirmations) |
+| See whether an upload actually went | [Settings ▸ Uploads and lookups ▸ Connections](settings-reference.md#connections) |
 | Change how "worked before" is decided | [Settings ▸ Logbook ▸ Worked-before (B4) & dupes](settings-reference.md#worked-before-b4--dupes) |
-| Get an alert when a new one appears | [Settings ▸ Spots & Alerts ▸ Pounce](settings-reference.md#pounce--new-one-alert) |
-| Set the Field Day class, section and exchange | [Settings ▸ Contesting ▸ Field Day](settings-reference.md#field-day) |
-| Change theme, contrast or Night | [Settings ▸ Appearance ▸ Theme](settings-reference.md#theme) |
-| Change UI scale, text size or density, or pick a one-tap look | [Settings ▸ Appearance ▸ Workspace](settings-reference.md#workspace) |
-| Turn a whole section off | [Settings ▸ App ▸ Features](settings-reference.md#features) |
-| Turn on screen-reader announcements and earcons | [Settings ▸ Appearance ▸ Accessibility & eyes-free](settings-reference.md#accessibility--eyes-free) |
-| Back up, restore or reset everything | [Settings ▸ App ▸ Backup & reset](settings-reference.md#backup--reset) |
+| Get an alert when a new one appears | [Settings ▸ Spots and alerts ▸ Pounce](settings-reference.md#pounce--new-one-alert) |
+| Set the Field Day class, section and exchange | [Settings ▸ Contests ▸ Field Day](settings-reference.md#field-day) |
+| Change theme, contrast or Night | [Settings ▸ Look ▸ Theme](settings-reference.md#theme) |
+| Change UI scale, text size or density, or pick a one-tap look | [Settings ▸ Look ▸ Workspace](settings-reference.md#workspace) |
+| Turn a whole section off | [Settings ▸ Nexus itself ▸ Features](settings-reference.md#features) |
+| Turn on screen-reader announcements | [Settings ▸ Look ▸ Screen reader](settings-reference.md#screen-reader) |
+| Turn on sound cues for operating by ear | [Settings ▸ Spots and alerts ▸ Alert sounds](settings-reference.md#alert-sounds) |
+| Back up, restore or reset everything | [Settings ▸ Nexus itself ▸ Backup & reset](settings-reference.md#backup--reset) |
 | Stop a transmission that is already going out | [Scenarios ▸ Stop a transmission](scenarios.md#stop-a-transmission) |
 | Work out why nothing is decoding | [Scenarios ▸ Nothing is decoding](scenarios.md#nothing-is-decoding) |
 | Work out why the rig will not key | [Scenarios ▸ The rig will not key](scenarios.md#the-rig-will-not-key) |
@@ -291,7 +295,7 @@ the cursor.
 | `Alt+N` | FT — **fires while typing too** | TX On / TX Off, as the strip's button. |
 | `Alt+T` | FT — **fires while typing too** | Tune on / off. |
 | `Alt+D` | FT — **fires while typing too** | Decode the last period again, as `F6`. |
-| `Alt+E` | FT — **fires while typing too** | Erase, as WSJT-X 3.0.2: Band Activity (Rx Frequency with **Alternate Erase button behavior** off, Settings ▸ FT8 / FT4 ▸ Decoder, and then both windows in WSPR and FST4W); pressed again within half a second, both windows. Each window's own **Erase** empties only that window, and never counts toward this double press. |
+| `Alt+E` | FT — **fires while typing too** | Erase, as WSJT-X 3.0.2: Band Activity (Rx Frequency with **Alternate Erase button behavior** off, Settings ▸ FT8 and FT4 ▸ Decoder, and then both windows in WSPR and FST4W); pressed again within half a second, both windows. Each window's own **Erase** empties only that window, and never counts toward this double press. |
 | `Alt+G` | FT — **fires while typing too** | Generate the standard messages. |
 | `Alt+Q` | FT — **fires while typing too** | Log QSO. |
 | `Alt+R` | FT — **fires while typing too** | Make Tx4 RR73 when it is RRR, as WSJT-X does (the same switch as Settings' RRR choice). It changes the message only; nothing transmits. Already RR73, it does nothing. A compound call such as `/MM` that is not on WSJT-X's short list always sends RRR, so there it does nothing either. |

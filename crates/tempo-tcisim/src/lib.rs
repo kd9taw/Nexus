@@ -51,6 +51,7 @@
 //! | [`Fault::ChronoLate`] | the first TX_CHRONO late by a set delay | the chrono window at its limit; timing measured |
 //! | [`Fault::ChronoBurst`] | TX_CHRONO in groups at the same average rate | each chrono answered with exactly its size |
 //! | [`Fault::ChronoStall`] | TX_CHRONO stops mid-over, the radio stays keyed | never a silent over |
+//! | [`Fault::ChronoPause`] | TX_CHRONO stops for a moment and goes on | a short stall does not end the over |
 //! | [`Fault::LengthAsFrames`] | `length` counted in frames; chronos ask for frames | accept the reading the payload fits |
 //! | [`Fault::FormatCode4`] | receive and IQ frames say format 4 | an unknown format rejected and counted |
 //! | [`Fault::ForeignKey`] | another program keys; optionally its chronos reach us | audio only for our key |

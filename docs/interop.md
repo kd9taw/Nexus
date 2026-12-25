@@ -25,7 +25,7 @@ WSJT-X broadcasts a stream of UDP datagrams that the whole ham ecosystem listens
 sender id **`Nexus`** — or **`Nexus - r1`**, **`Nexus - r2`**, … for each radio window, the way
 WSJT-X names an instance started with `--rig-name`.
 
-**Enable it:** Settings → Services ▸ Integrations & Feeds → turn on **WSJT-X UDP API** (`wsjtx_udp`, **off by default**). The target
+**Enable it:** Settings → Other programs → turn on **WSJT-X UDP API** (`wsjtx_udp`, **off by default**). The target
 address defaults to **`127.0.0.1:2237`** (`wsjtx_udp_addr`) — WSJT-X's own default —
 so most consumers need no reconfiguration. To feed several apps on this computer, list
 one address per app, with commas: **`127.0.0.1:2237, 127.0.0.1:2238`**. Each app keeps
@@ -128,8 +128,8 @@ Only one program can own a radio's serial port at a time. Nexus's **CAT broker**
 solves the classic conflict: Nexus owns the rig, and other apps talk to the radio
 *through* Nexus by speaking the same text protocol Hamlib's `rigctld` does.
 
-- **It is on by default** (`cat_broker`, on since 1.1.0): **Settings → Radio → Transmit limits &
-  sharing → Share this radio with other programs**. It listens on `cat_broker_port`, default
+- **It is on by default** (`cat_broker`, on since 1.1.0): **Settings → Other programs → Programs that use
+  this radio (rigctld) → Share this radio with other programs**. It listens on `cat_broker_port`, default
   **`4532`** — Hamlib's NET rigctl default — on 127.0.0.1 only.
 - **Point your other app at it:** in WSJT-X, FreeDV, fldigi, VarAC, or anything
   Hamlib-based, choose the **"Hamlib NET rigctl"** radio and set its address to

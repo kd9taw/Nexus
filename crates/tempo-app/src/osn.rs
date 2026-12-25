@@ -15,6 +15,10 @@
 //!   DNS lookup, at start-up or ever. Both are paused while any contest runs, assisted or
 //!   unassisted, Field Day included, and off until Nexus has a valid callsign and a locator of
 //!   four characters or more ([`crate::settings::Settings::osn_switches`]).
+//! - ⛔ **Every request asks the present settings first** ([`ask`], the one way a request starts,
+//!   the band figures' included): off, paused, or not readable at this moment, and nothing starts.
+//!   One already on its way when the network is turned off cannot be called back; it is not made
+//!   again, and its reply is dropped (but for a 429's wait).
 //! - **Nothing is sent under a callsign the network does not take** ([`is_amateur_call`], its
 //!   decision 121: some part between slashes shaped as an amateur callsign can be): no score
 //!   request, no record, no station details, no retry, and the status line says why once
@@ -487,7 +491,59 @@ pub struct Reply {
 /// `nexus/<version>`, and nothing else that could identify the machine (no cookies); follow no
 /// redirect; and fill [`Reply::retry_after`] from a 429.
 pub trait Poster {
-    fn post_json(&self, url: &str, body: &str) -> Result<Reply, String>;
+    /// Takes the settings as they are at this moment into `osn`: [`ask`]'s first step. False when
+    /// nothing may start now: the engine is busy, or Nexus is closing. A poster that does not read
+    /// them starts nothing.
+    fn take_present(&self, _osn: &Mutex<Osn>) -> bool {
+        false
+    }
+    fn post_json(&self, leave: Leave, url: &str, body: &str) -> Result<Reply, String>;
+}
+
+/// Leave to make one request to the network. Only [`ask`] gives it, and the HTTP takes it
+/// ([`Poster::post_json`], [`crate::osn_figures::Getter::get`]), so a request that has not asked the
+/// present settings does not compile.
+#[derive(Debug)]
+pub struct Leave(());
+
+/// ⛔ The ONE way a request to the network starts, whatever it carries. `present` takes the settings
+/// as they are at this moment into `state`; `due` decides on them, under the lock; and `send` makes
+/// the request at once, the lock released. When `present` could not (false) nothing is begun, so
+/// the next wake finds the request as due as it was. `None`: no request was made.
+///
+/// The settings read at an earlier wake are not enough: the thread that read them may have sat in a
+/// request of its own since, for [`REQUEST_TIMEOUT_S`], and the operator turned the network off or
+/// started a contest meanwhile.
+pub fn ask<S, T, R>(
+    state: &Mutex<S>,
+    present: impl FnOnce(&Mutex<S>) -> bool,
+    due: impl FnOnce(&mut S) -> Option<T>,
+    send: impl FnOnce(Leave, T) -> R,
+) -> Option<R> {
+    if !present(state) {
+        return None;
+    }
+    let request = due(&mut state.lock().unwrap_or_else(|p| p.into_inner()))?;
+    Some(send(Leave(()), request))
+}
+
+/// [`ask`], for a POST of the body `due` gives. With the network off as last read, the engine is not
+/// even read: the records thread's wake is what finds it on again.
+pub(crate) fn ask_post(
+    osn: &Mutex<Osn>,
+    poster: &dyn Poster,
+    url: &str,
+    due: impl FnOnce(&mut Osn) -> Option<String>,
+) -> Option<Result<Reply, String>> {
+    if !lock(osn).switches().any() {
+        return None;
+    }
+    ask(
+        osn,
+        |osn| poster.take_present(osn),
+        due,
+        |leave, body| poster.post_json(leave, url, &body),
+    )
 }
 
 /// The wait before the next score request: a minute, doubling after each failure up to ten
@@ -1058,6 +1114,11 @@ impl Osn {
         Some(ScoreRequest { body })
     }
 
+    /// A score request is on its way: its reply may be what backs a call record ([`Osn::tick`]).
+    pub fn awaits_scores(&self) -> bool {
+        self.score_in_flight.is_some()
+    }
+
     /// Whether a call starting at `now` to `call` (a base call) may make an early score request:
     /// the station was decoded on the radio's band and mode in the last [`RECENT_S`] seconds, the
     /// last request did not name it on that band and mode, it has not had its early request, the
@@ -1129,12 +1190,13 @@ impl Osn {
     /// after the feature was switched off is dropped unread, except that a 429 still holds score
     /// requests until its `Retry-After` has passed.
     pub fn score_done(&mut self, now: u64, result: Result<Reply, String>) {
-        let Some(made) = self.score_in_flight.take() else {
-            return;
-        };
+        // First: the server's limit runs on for a request forgotten by an off meanwhile, too.
         self.score_held_until = self
             .score_held_until
             .max(now.saturating_add(retry_after(&result, now)));
+        let Some(made) = self.score_in_flight.take() else {
+            return;
+        };
         if !self.ctx.switches.any() {
             return;
         }
@@ -1281,13 +1343,16 @@ impl Osn {
     // ---- uploads ----
 
     /// Whether to send a batch at `now`: taking part, none in flight, and the last one at least
-    /// [`UPLOAD_EVERY_S`] ago. The shell asks only when the outbox holds something. `true`
-    /// starts one.
+    /// [`UPLOAD_EVERY_S`] ago. The shell asks only when the outbox holds something.
+    pub fn upload_due(&self, now: u64) -> bool {
+        self.ctx.switches.take_part
+            && !self.upload_in_flight
+            && now >= self.next_upload_at.max(self.upload_held_until)
+    }
+
+    /// [`Osn::upload_due`], and `true` starts one.
     pub fn begin_upload(&mut self, now: u64) -> bool {
-        if !self.ctx.switches.take_part
-            || self.upload_in_flight
-            || now < self.next_upload_at.max(self.upload_held_until)
-        {
+        if !self.upload_due(now) {
             return false;
         }
         self.upload_in_flight = true;
@@ -1368,13 +1433,17 @@ impl Osn {
 
     /// Whether to post heard batches at `now`: sending them is on, none in flight, the last post
     /// at least [`crate::osn_heard::SEND_EVERY_S`] ago (after a failure [`UPLOAD_EVERY_S`]), and
-    /// no 429 holding them. `true` starts one.
+    /// no 429 holding them.
+    pub fn heard_upload_due(&self, now: u64) -> bool {
+        self.ctx.switches.heard
+            && self.ctx.switches.take_part
+            && !self.heard_upload_in_flight
+            && now >= self.next_heard_upload_at.max(self.heard_held_until)
+    }
+
+    /// [`Osn::heard_upload_due`], and `true` starts one.
     pub fn begin_heard_upload(&mut self, now: u64) -> bool {
-        let on = self.ctx.switches.heard && self.ctx.switches.take_part;
-        if !on
-            || self.heard_upload_in_flight
-            || now < self.next_heard_upload_at.max(self.heard_held_until)
-        {
+        if !self.heard_upload_due(now) {
             return false;
         }
         self.heard_upload_in_flight = true;
@@ -1610,22 +1679,24 @@ fn minutes(s: u64) -> String {
     }
 }
 
-/// One pass of the score request: build it under the lock, post it with the lock released, and
-/// take the reply under the lock again. Nothing else waits for the request.
+/// One pass of the score request ([`ask`]): build it under the lock, post it with the lock released,
+/// and take the reply under the lock again. Nothing else waits for the request.
 pub fn score_pass(osn: &Mutex<Osn>, poster: &dyn Poster, server: &str, now: impl Fn() -> u64) {
-    let request = lock(osn).score_request(now());
-    if let Some(request) = request {
-        let result = poster.post_json(&format!("{server}/v0/score"), &request.body);
+    let result = ask_post(osn, poster, &format!("{server}/v0/score"), |o| {
+        o.score_request(now()).map(|request| request.body)
+    });
+    if let Some(result) = result {
         lock(osn).score_done(now(), result);
     }
 }
 
-/// One pass of the station details: build them under the lock, post them with the lock released,
-/// and take the reply under the lock again.
+/// One pass of the station details ([`ask`]): build them under the lock, post them with the lock
+/// released, and take the reply under the lock again.
 pub fn station_pass(osn: &Mutex<Osn>, poster: &dyn Poster, server: &str, now: impl Fn() -> u64) {
-    let body = lock(osn).station_request(now());
-    if let Some(body) = body {
-        let result = poster.post_json(&format!("{server}/v0/station"), &body);
+    let result = ask_post(osn, poster, &format!("{server}/v0/station"), |o| {
+        o.station_request(now())
+    });
+    if let Some(result) = result {
         lock(osn).station_done(now(), result);
     }
 }
@@ -1661,8 +1732,12 @@ pub(crate) mod tests {
         }
     }
 
+    /// Its settings are the ones the test gave the client.
     impl Poster for Mock {
-        fn post_json(&self, url: &str, body: &str) -> Result<Reply, String> {
+        fn take_present(&self, _: &Mutex<Osn>) -> bool {
+            true
+        }
+        fn post_json(&self, _: Leave, url: &str, body: &str) -> Result<Reply, String> {
             self.asked
                 .borrow_mut()
                 .push((url.to_string(), body.to_string()));
@@ -2082,6 +2157,70 @@ pub(crate) mod tests {
                 DEFAULT_SERVER,
                 "{refused}"
             );
+        }
+    }
+
+    // ---- every request asks the present settings first ----
+
+    /// ⛔ The one way a request starts: settings that cannot be read (a busy engine, Nexus closing)
+    /// start nothing and begin nothing, so the next wake finds the request still due. A poster that
+    /// does not read them starts nothing at all. CONTROL: read, it goes.
+    #[test]
+    fn a_request_starts_only_once_the_present_settings_are_read() {
+        struct Unread(Mock);
+        impl Poster for Unread {
+            fn post_json(&self, leave: Leave, url: &str, body: &str) -> Result<Reply, String> {
+                self.0.post_json(leave, url, body)
+            }
+        }
+        let m = Mutex::new(osn(true, true));
+        hear(&mut lock(&m), 1000, &["K1ABC"]);
+        let unread = Unread(Mock::default());
+        for t in 1000..1010 {
+            score_pass(&m, &unread, "http://mock", || t);
+            station_pass(&m, &unread, "http://mock", || t);
+        }
+        assert!(unread.0.asked.borrow().is_empty());
+        let mock = Mock::default();
+        score_pass(&m, &mock, "http://mock", || 1010);
+        station_pass(&m, &mock, "http://mock", || 1010);
+        assert_eq!(mock.asked.borrow().len(), 2, "CONTROL: still due");
+        // What is decided, is decided on what was just read.
+        let order = RefCell::new(Vec::new());
+        let sent = ask(
+            &Mutex::new(false),
+            |on| {
+                *on.lock().unwrap() = true;
+                true
+            },
+            |on| on.then(|| order.borrow_mut().push("due")),
+            |_, ()| order.borrow_mut().push("sent"),
+        );
+        assert!(sent.is_some());
+        assert_eq!(*order.borrow(), ["due", "sent"]);
+    }
+
+    /// Turned off and on again while a request was out (its thread waits for the reply, another
+    /// reads the settings): the reply is dropped, and its 429 still holds the next request.
+    #[test]
+    fn a_429_holds_though_the_network_was_off_and_on_again_meanwhile() {
+        for (status, asks) in [(429, false), (200, true)] {
+            let mut o = osn(false, true);
+            hear(&mut o, 1000, &["K1ABC"]);
+            assert!(o.score_request(1000).is_some());
+            o.configure(ctx(false, false));
+            o.configure(ctx(false, true));
+            o.score_done(
+                1010,
+                Ok(Reply {
+                    status,
+                    body: REPLY.into(),
+                    retry_after: (status == 429).then_some(600),
+                }),
+            );
+            assert!(o.shown_scores(1010).is_empty(), "{status}: dropped");
+            hear(&mut o, 1011, &["K1ABC"]);
+            assert_eq!(o.score_request(1012).is_some(), asks, "{status}");
         }
     }
 
@@ -2711,6 +2850,45 @@ pub(crate) mod tests {
             None,
             "not a server kind"
         );
+    }
+
+    /// The antenna type and the gain Nexus fills in for it (the setup wizard's first page) are for
+    /// the predictions: the trial is sent byte for byte what it was sent without them.
+    #[test]
+    fn the_wizards_antenna_answers_are_never_sent() {
+        let mut s = crate::settings::Settings {
+            mycall: "W9XYZ".into(),
+            mygrid: "EN52".into(),
+            ..Default::default()
+        };
+        for profile in [false, true] {
+            if profile {
+                s.ensure_station_profiles();
+                s.station_profiles[0].antenna = "Hex beam".into();
+            }
+            let before = station_preview(&s, "nexus/test").expect("a call and a grid");
+            let mut answered = s.clone();
+            answered.antenna_kind = "dipole".into();
+            answered.ant_type_gain_dbi = 2.15;
+            answered.ant_gain_answered = true;
+            assert_eq!(
+                answered.prediction_gain_dbi(),
+                2.15,
+                "the predictions count it"
+            );
+            let after = station_preview(&answered, "nexus/test").expect("still a call and a grid");
+            assert_eq!(after, before, "profile: {profile}");
+            // A gain typed in the old RX box: the predictions use it, and it is not sent as TX.
+            let mut rx_only = s.clone();
+            rx_only.ant_rx_gain_dbi = 6.0;
+            assert_eq!(rx_only.prediction_gain_dbi(), 6.0);
+            let after = station_preview(&rx_only, "nexus/test").expect("still a call and a grid");
+            assert_eq!(after, before, "the RX gain, profile: {profile}");
+            // CONTROL: a gain the operator typed is sent, as before, once an antenna is described.
+            answered.ant_tx_gain_dbi = 6.0;
+            let typed = station_preview(&answered, "nexus/test").expect("a body");
+            assert_eq!(typed != before, profile);
+        }
     }
 
     /// 0 dBi is "not given" whatever the antenna type, chosen or read from the words.

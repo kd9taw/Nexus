@@ -4,6 +4,7 @@
 // forgotten on leaving the tab. Unsaved text, a running test or scan, timers and the form itself live in
 // SettingsPanel and come in as props.
 import type { Settings } from '../types'
+import { SettingsSection } from './SettingsSection'
 import { flexClientServes } from '../features/dax'
 import { t } from '../i18n'
 import { T } from '../i18n/T'
@@ -15,6 +16,7 @@ import {
   validLowTone,
 } from './settingsPanelShared'
 import type { FieldKey } from './settingsPanelShared'
+import { Help, SettingsField } from './SettingsHelp'
 
 /**
  * The RTTY Auto-call timing bounds and the values the controls ship carrying (#304).
@@ -77,7 +79,7 @@ export function SettingsKeyboardTab({
   return (
     <>
           {/* ---- RTTY — keying backend + signal parameters (TX + RX demod both) ---- */}
-          <fieldset className="settings-section" id="settings-rtty" {...fold('rtty')} {...cards('rtty')}>
+          <SettingsSection id="rtty" {...fold('rtty')} {...cards('rtty')}>
             <legend>{t('settings.rtty.legend')}</legend>
             {/* The settings this section keeps outside its named groups: one card, not one per field. */}
             <div className="settings-cardrun">
@@ -85,7 +87,7 @@ export function SettingsKeyboardTab({
                 entering their view, and RTTY's decoder only ever started from the Arm RX button
                 inside a hideable pane. That is very likely what the "RTTY is not decoding"
                 reports were. Same opt-out shape as PSK's, default ON. */}
-            <div className="settings-field">
+            <SettingsField as="div">
               <label className="settings-toggle">
                 <span className="settings-label">{t('settings.rtty.rxAutoArm.label')}</span>
                 <button disabled={locked('rttyRxAutoArm')}
@@ -99,12 +101,12 @@ export function SettingsKeyboardTab({
                   <span className="toggle-knob" />
                 </button>
               </label>
-              <span className="settings-hint">{t('settings.rtty.rxAutoArm.hint')}</span>
-            </div>
+              <Help k="settings.rtty.rxAutoArm.hint" />
+            </SettingsField>
             {macroCountField('rttyMacroCount')}
             {/* Every over on its own line — default ON, so `!== false` like the auto-arm above.
                 The engine applies it (`Engine::rtty_enqueue`), for every way an over is sent. */}
-            <div className="settings-field">
+            <SettingsField as="div">
               <label className="settings-toggle">
                 <span className="settings-label">{t('settings.rtty.overNewlines.label')}</span>
                 <button disabled={locked('rttyOverNewlines')}
@@ -117,12 +119,12 @@ export function SettingsKeyboardTab({
                   <span className="toggle-knob" />
                 </button>
               </label>
-              <span className="settings-hint">{t('settings.rtty.overNewlines.hint')}</span>
-            </div>
+              <Help k="settings.rtty.overNewlines.hint" />
+            </SettingsField>
             </div>
             <div className="settings-featgroup">
               <span className="settings-featgroup-title">{t('settings.rtty.keying.title')}</span>
-              <label className="settings-field">
+              <SettingsField>
                 <span className="settings-label">{t('settings.rtty.backend.label')}</span>
                 <select disabled={locked('rttyBackend')} data-setting="rttyBackend"
                   className="settings-input"
@@ -137,9 +139,9 @@ export function SettingsKeyboardTab({
                 <span className="settings-hint">
                   <T k="settings.rtty.backend.hint" tags={{ b: <strong /> }} />
                 </span>
-              </label>
+              </SettingsField>
               {form.rttyBackend !== 'fsk' && (
-                <label className="settings-field">
+                <SettingsField>
                   <span className="settings-label">{t('settings.rtty.afskSideband.label')}</span>
                   <select
                     className="settings-input"
@@ -150,16 +152,16 @@ export function SettingsKeyboardTab({
                     <option value="usb">{SIDEBAND_USB}</option>
                     {radioRtty && <option value="rtty">{t('settings.rtty.afskSideband.radio')}</option>}
                   </select>
-                  <span className="settings-hint">
-                    {afskSide === 'rtty'
-                      ? t('settings.rtty.afskSideband.radioHint')
-                      : t('settings.rtty.afskSideband.hint')}
-                  </span>
-                </label>
+                  {afskSide === 'rtty' ? (
+                    <Help k="settings.rtty.afskSideband.radioHint" stays />
+                  ) : (
+                    <Help k="settings.rtty.afskSideband.hint" />
+                  )}
+                </SettingsField>
               )}
               {form.rttyBackend === 'fsk' && (
                 <>
-                  <label className="settings-field">
+                  <SettingsField>
                     <span className="settings-label">{t('settings.rtty.fskPort.label')}</span>
                     <input disabled={locked('rttyFskPort')} data-setting="rttyFskPort"
                       className="settings-input"
@@ -171,9 +173,9 @@ export function SettingsKeyboardTab({
                       spellCheck={false}
                     />
                     {setAtStation('rttyFskPort')}
-                    <span className="settings-hint">{t('settings.rtty.fskPort.hint')}</span>
-                  </label>
-                  <label className="settings-field">
+                    <Help k="settings.rtty.fskPort.hint" />
+                  </SettingsField>
+                  <SettingsField>
                     <span className="settings-label">{t('settings.rtty.fskLine.label')}</span>
                     <select disabled={locked('rttyFskLine')} data-setting="rttyFskLine"
                       className="settings-input"
@@ -185,13 +187,13 @@ export function SettingsKeyboardTab({
                     </select>
                     {setAtStation('rttyFskLine')}
                     <span className="settings-hint">{t('settings.rtty.fskLine.hint')}</span>
-                  </label>
+                  </SettingsField>
                 </>
               )}
             </div>
             <div className="settings-featgroup">
               <span className="settings-featgroup-title">{t('settings.rtty.signal.title')}</span>
-              <label className="settings-field">
+              <SettingsField>
                 <span className="settings-label">{t('settings.rtty.baud.label')}</span>
                 <select
                   className="settings-input"
@@ -202,9 +204,9 @@ export function SettingsKeyboardTab({
                   <option value="50">{t('settings.rtty.baud.eu')}</option>
                   <option value="75">{t('settings.rtty.baud.vhf')}</option>
                 </select>
-                <span className="settings-hint">{t('settings.rtty.baud.hint')}</span>
-              </label>
-              <label className="settings-field">
+                <Help k="settings.rtty.baud.hint" />
+              </SettingsField>
+              <SettingsField>
                 <span className="settings-label">{t('settings.rtty.shift.label')}</span>
                 {/* 425 and 850 are rows with nothing in them but the shift itself — no prose
                     to translate, so they stay written here. */}
@@ -217,13 +219,13 @@ export function SettingsKeyboardTab({
                   <option value="425">425</option>
                   <option value="850">850</option>
                 </select>
-                <span className="settings-hint">{t('settings.rtty.shift.hint')}</span>
-              </label>
+                <Help k="settings.rtty.shift.hint" />
+              </SettingsField>
               {/* The saved tone pair, by its LOW tone: which of the two is mark swaps with the
                   sideband and Reverse, so a "mark" box would mean different tones on different
                   rigs. Offered on true FSK too — the decoder still listens on the pair. The
                   engine clamps the pair's centre into 300–3700 Hz, as a waterfall net is. */}
-              <label className="settings-field">
+              <SettingsField>
                 <span className="settings-label">{t('settings.rtty.lowTone.label')}</span>
                 <input
                   className="settings-input"
@@ -242,9 +244,9 @@ export function SettingsKeyboardTab({
                   }}
                   onBlur={() => setLowToneText(null)}
                 />
-                <span className="settings-hint">{t('settings.rtty.lowTone.hint')}</span>
-              </label>
-              <div className="settings-field">
+                <Help k="settings.rtty.lowTone.hint" />
+              </SettingsField>
+              <SettingsField as="div">
                 <label className="settings-toggle">
                   <span className="settings-label">{t('settings.rtty.reverse.label')}</span>
                   <button
@@ -257,8 +259,8 @@ export function SettingsKeyboardTab({
                     <span className="toggle-knob" />
                   </button>
                 </label>
-                <span className="settings-hint">{t('settings.rtty.reverse.hint')}</span>
-              </div>
+                <Help k="settings.rtty.reverse.hint" />
+              </SettingsField>
             </div>
             {/* AUTO CALL (#304). The reporter asked for "cq, 15s rx, cq" and the cadence
                 already existed — the RTTY cockpit's Auto call button — with its listen window
@@ -305,16 +307,16 @@ export function SettingsKeyboardTab({
                 </span>
               </label>
             </div>
-          </fieldset>
+          </SettingsSection>
           {/* ---- PSK — receive-only this phase (Keyboard Modes Phase 1). ONE deliberate
                setting: the auto-arm opt-out. PSK31 must work with ZERO configuration —
                open the screen, click a trace, read the text — so everything else
                (netted frequency, AFC, squelch) is cockpit/decoder state, not schema. ---- */}
-          <fieldset className="settings-section" id="settings-psk" {...fold('psk')} {...cards('psk')}>
+          <SettingsSection id="psk" {...fold('psk')} {...cards('psk')}>
             <legend>{t('settings.psk.legend')}</legend>
             {/* The settings this section keeps outside its named groups: one card, not one per field. */}
             <div className="settings-cardrun">
-            <div className="settings-field">
+            <SettingsField as="div">
               <label className="settings-toggle">
                 <span className="settings-label">{t('settings.psk.rxAutoArm.label')}</span>
                 <button disabled={locked('pskRxAutoArm')}
@@ -328,8 +330,8 @@ export function SettingsKeyboardTab({
                   <span className="toggle-knob" />
                 </button>
               </label>
-              <span className="settings-hint">{t('settings.psk.rxAutoArm.hint')}</span>
-            </div>
+              <Help k="settings.psk.rxAutoArm.hint" />
+            </SettingsField>
             {macroCountField('pskMacroCount')}
             {/* JTTY — WSJT-X's keyboard mode, the Keyboard section's other modem, so its one
                 setting lives in this section (placed here while the Digital tab was at its section ceiling). Its F Tol
@@ -337,7 +339,7 @@ export function SettingsKeyboardTab({
             </div>
             <div className="settings-featgroup">
               <span className="settings-featgroup-title">{t('settings.jtty.title')}</span>
-              <div className="settings-field">
+              <SettingsField as="div">
                 <label className="settings-toggle">
                   <span className="settings-label">{t('settings.jtty.rxAutoArm.label')}</span>
                   <button disabled={locked('jttyRxAutoArm')}
@@ -351,10 +353,10 @@ export function SettingsKeyboardTab({
                     <span className="toggle-knob" />
                   </button>
                 </label>
-                <span className="settings-hint">{t('settings.jtty.rxAutoArm.hint')}</span>
-              </div>
+                <Help k="settings.jtty.rxAutoArm.hint" />
+              </SettingsField>
             </div>
-          </fieldset>
+          </SettingsSection>
     </>
   )
 }

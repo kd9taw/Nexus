@@ -41,6 +41,10 @@ mod aprs_iss_doppler;
 /// `get_arrival_outlook`: NOAA's watch, forecast days, model run and L1 wind, each kept and
 /// backed off on its own.
 mod arrival_outlook;
+/// A radio window's changes for the station's main `settings.json`, handed to its writer's thread.
+mod base_file;
+#[cfg(test)]
+mod base_file_tests;
 /// Test builds only (the `bench-road-switch` feature): the switch on a computer driving a station
 /// that blocks its command link or its Stop road, one at a time, so each road can be tried alone.
 #[cfg(feature = "bench-road-switch")]
@@ -113,6 +117,9 @@ mod lan_client;
 /// caller holds (SPEC-2 v2 §3).
 mod log_by_id;
 mod log_copy;
+
+/// The question at the start when the folder the log is kept in, or the log in it, is gone.
+mod log_folder;
 /// The log's folds and lookups — needs, awards, Journey, statistics, hunted parks, a station's
 /// last grid, upload health — read from the logbook store off the Engine lock (SPEC-2 v3 C14).
 mod log_folds;
@@ -166,6 +173,9 @@ mod remote_window;
 mod render_log;
 #[cfg(test)]
 mod sat_fix_tests;
+/// A Settings save from the window and a message waiting to be sent.
+#[cfg(test)]
+mod save_keeps_over_tests;
 /// "Spot me": the operator's own activation to pota.app and the DX cluster, for the desktop and
 /// the Remote page alike.
 mod self_spot;
@@ -184,6 +194,8 @@ mod spectrum_note;
 /// two files, and when they drifted every gallery preview silently went blank.
 #[cfg(test)]
 mod sstv_scope_test;
+#[cfg(test)]
+mod stop_tx_press;
 /// ⛔ While a stream watches the station's screen, every credential command is refused, from any
 /// window: the one choke point is the app's handler (`app_commands`).
 mod stream_credentials;
@@ -1347,6 +1359,13 @@ fn share_relay(source: cluster_share::Source, spot: &tempo_net::cluster::Cluster
     }
 }
 
+/// [`share_relay`] for a spot a node was asked for after the login, made `age` ago.
+fn share_relay_past(spot: &tempo_net::cluster::ClusterSpot, age: std::time::Duration) {
+    if let Some(share) = CLUSTER_SHARE.get() {
+        share.relay_past(spot, age);
+    }
+}
+
 /// While this window follows another's cluster logins: whether the relay is up, and what the
 /// other window is logged into. `None` when this window holds its own logins (or has none).
 fn cluster_following() -> Option<(bool, cluster_share::HolderStatus)> {
@@ -1398,6 +1417,10 @@ impl cluster_share::Hooks for DesktopShare {
             cluster_share::Source::Rbn => take_rbn_spot(&self.spots, &self.health, spot),
             cluster_share::Source::Node => take_node_spot(&self.spots, &self.health, spot),
         }
+    }
+
+    fn take_past(&self, spot: &tempo_net::cluster::ClusterSpot, age: std::time::Duration) {
+        take_past_spot(&self.spots, spot, age);
     }
 
     fn next_post(&self) -> Option<String> {
@@ -2080,6 +2103,31 @@ fn take_node_spot(buf: &SharedSpots, hp: &SharedHealth, sp: &tempo_net::cluster:
     }
 }
 
+/// Take one spot a node was asked for after the login, made `age` ago
+/// ([`tempo_net::cluster::recent`]): into the same buffer as the live ones, at its own age. It is
+/// not news, so it goes to the lists only: no Pounce, and no health stamp, which say that live
+/// spots are coming in.
+fn take_past_spot(
+    buf: &SharedSpots,
+    sp: &tempo_net::cluster::ClusterSpot,
+    age: std::time::Duration,
+) {
+    // UNASSISTED mode: drop at the door — see `take_rbn_spot`.
+    if unassisted() || age > SPOTS_WINDOW {
+        return;
+    }
+    if let Ok(mut b) = buf.lock() {
+        note_spot_iota(sp);
+        // Ranked — see `take_rbn_spot`.
+        b.push_past(sp.clone(), age, spotter_evidence_rank);
+    }
+}
+
+/// When each node was last asked for its recent spots ([`tempo_net::cluster::recent`]). The
+/// program's, not a feed's: a feed the node pool stops and starts again must not ask again.
+static RECENT_ASKS: std::sync::Mutex<tempo_net::cluster::recent::RecentAsks> =
+    std::sync::Mutex::new(tempo_net::cluster::recent::RecentAsks::new());
+
 /// Start the thread for ONE human DX-cluster node feed (an SSB/phone source), on the flags of
 /// its `cluster_nodes::Feed` — the registry entry that starts, stops and counts it. `call` is the
 /// login identity. Each parsed spot stamps BOTH the aggregate `cluster_last` AND
@@ -2104,7 +2152,7 @@ fn start_human_cluster_feed(
     let call = call.to_string();
     std::thread::spawn(move || {
         let mut log = tempo_net::cluster::LogFilter::default();
-        tempo_net::cluster::run(
+        tempo_net::cluster::run_catching_up(
             &host,
             &call,
             |sp| {
@@ -2121,6 +2169,21 @@ fn start_human_cluster_feed(
                 }
                 cluster_nodes::on_outcome(&buf, &hp, &host, outcome);
             },
+            Some(tempo_net::cluster::recent::CatchUp {
+                asks: &RECENT_ASKS,
+                wanted: &|| cluster_wanted() && !unassisted(),
+                on_past: &mut |sp, age| {
+                    share_relay_past(sp, age);
+                    take_past_spot(&buf, sp, age);
+                },
+                on_silent: &mut || {
+                    conn_log(
+                        "DX Cluster",
+                        "info",
+                        format!("{host} gave no recent spots; new ones appear as they come in"),
+                    );
+                },
+            }),
         );
     });
 }
@@ -2700,9 +2763,9 @@ fn get_feed_health(health: State<'_, SharedHealth>) -> FeedHealth {
     read_feed_health(&health)
 }
 
-/// Each human DX-cluster node's standing, for Settings ▸ Services ▸ Integrations & Feeds (Spot
-/// Sources): the nodes built into this release and the operator's own, whether each is running
-/// and logged in, and why one is failing or skipped. Desktop only — the Remote page renders no
+/// Each human DX-cluster node's standing, for Settings ▸ Spots and alerts: the nodes
+/// built into this release and the operator's own, whether each is running and logged in, and why
+/// one is failing or skipped. Desktop only — the Remote page renders no
 /// Spot Sources section, and no Remote collection reads this.
 #[tauri::command]
 fn get_cluster_nodes() -> cluster_nodes::NodesView {
@@ -3153,7 +3216,7 @@ fn sanitize_profile(s: &str) -> Option<String> {
 /// declined on 2026-09-07. The reasons, so the next reader does not add it on the strength of
 /// that reply:
 ///
-/// * The extra-detail tier already has a switch — Settings ▸ Services ▸ Integrations & Feeds ▸
+/// * The extra-detail tier already has a switch — Settings ▸ Spots and alerts ▸
 ///   "Extra detail in the diagnostic log" — and it applies LIVE, with no restart. Whatever is
 ///   being chased is usually happening right now, so a flag that only takes effect on the next
 ///   launch is the worse instrument, not the better one.
@@ -3217,12 +3280,11 @@ fn config_dir() -> PathBuf {
 /// The config-dir profile name that a radio drives, keyed on its STABLE `RadioProfile::id`
 /// (`"r0"`, `"r1"`, …) so renaming a radio never orphans its window's config/journals.
 ///
-/// KNOWN LIMITATION (pre-existing; recorded during the 2026-08 Doppler-consent audit, out of
-/// its scope): the roster one level up REUSES freed ids — `Settings::add_radio_profile`
-/// allocates `max+1`, so removing the highest-id radio and adding another hands the newcomer
-/// the departed radio's id, and with it this `tempo-r<id>/` config dir: settings, window
-/// geometry and journals included. The engine-side uplink consent prunes on remove for exactly
-/// this reason; the per-radio config dirs do not. Also noted in CHANGELOG ▸ Known limitations.
+/// The roster one level up REUSES freed ids (`Settings::add_radio_profile` allocates `max+1`), and
+/// with the departed radio's id a newcomer would get this `tempo-r<id>/` dir: settings, window
+/// geometry and journals included. So the shell gives the ids: [`claim_radio_id`] passes over one
+/// whose dir exists, and a radio that goes leaves its dir ([`keep_radio_numbers_taken`]). A profile
+/// named by hand numbers by `max+1`: its radios have no such dirs.
 fn radio_profile_key(radio_id: u32) -> String {
     format!("r{radio_id}")
 }
@@ -3357,7 +3419,7 @@ fn radio_config_for(
 /// time it is asked ([`claim_wsjtx_id`]) and the same for the rest of the run.
 ///
 /// From base, not this window's roster: every window reads the one roster the picker lists, where
-/// each rename lands ([`persist_radio_identity_to_base`]), so two windows cannot both take a name
+/// each rename lands ([`persist_radio_name_to_base`]), so two windows cannot both take a name
 /// that one of them only holds in an older copy. Two windows under one id are one station to
 /// GridTracker, and its Reply then goes to whichever spoke last: a transmission on the wrong rig.
 ///
@@ -3391,7 +3453,7 @@ fn wsjtx_sender_id() -> String {
 /// record counts while its window is open, which its held profile lock says ([`profile_open`]),
 /// so no record outlives a window that crashed, and none needs removing on quit; a record whose
 /// window is gone is removed here. The read of base, the check and the record happen under base's
-/// cross-process rewrite lock (`SettingsWriter::rewrite`, the one every rename's mirror takes), so
+/// cross-process rewrite lock (`SettingsWriter::rewrite`; every rename's mirror takes it too), so
 /// two windows opening at once cannot both take one name. When the lock or the record fails, the
 /// id is `r<id>`, which no other window can send under (a name shaped like a radio key is refused).
 fn claim_wsjtx_id(base_dir: &Path, profile: Option<&str>, bound: Option<u32>) -> String {
@@ -3900,25 +3962,20 @@ fn choose_radio(app: tauri::AppHandle, radio_id: u32) -> Result<(), String> {
 /// one a fresh, profile-less launch reads to decide whether to show the radio picker. The picker
 /// blocks the base window's Settings, so a per-radio window is the ONLY place the operator can
 /// reach the toggle; without mirroring it here, the base config keeps the flag ON forever and the
-/// picker can never be turned off (the trap). Best-effort; a failure just leaves the old value.
+/// picker can never be turned off (the trap). A failure leaves the old value and is said on screen
+/// ([`base_file::send`]).
 ///
 /// Through the base file's writer, like every settings write: in the base window itself (the
-/// picker's "use one radio") the base file IS this window's `settings.json`, so the change it
-/// reads back must include anything still queued, and its write must not share the temporary file
-/// with the writer's thread.
+/// picker's "use one radio") the base file IS this window's `settings.json`, and the two must not
+/// share its temporary file.
+///
+/// ⛔ Like every mirror below, called holding the Engine lock, and never a wait: the file's own
+/// thread makes the change.
 fn persist_simultaneous_to_base(enabled: bool) {
-    mirror_simultaneous(&config_dir_for(None).join("settings.json"), enabled);
-}
-
-/// [`persist_simultaneous_to_base`] for the base config at `base`.
-fn mirror_simultaneous(base: &Path, enabled: bool) {
-    let _ = SettingsWriter::of(base).rewrite(|s| {
-        if s.simultaneous_radios == enabled {
-            return false;
-        }
-        s.simultaneous_radios = enabled;
-        true
-    });
+    base_file::send(
+        &config_dir_for(None).join("settings.json"),
+        base_file::Part::Simultaneous(enabled),
+    );
 }
 
 /// Mirror the ROSTER IDENTITY (which radios exist) into the BASE profile's settings.json.
@@ -3935,83 +3992,130 @@ fn mirror_simultaneous(base: &Path, enabled: bool) {
 /// Deliberately mirrors only radios base does not already have, and only their identity + config as
 /// created — a radio's per-window CAT/audio edits are NOT pushed back, because each window owns its
 /// own radio's live config and base's copy may legitimately differ. A rename or an enable/disable
-/// mirrors that one radio's identity ([`persist_radio_identity_to_base`]). `radio_pegged`/`active_radio` are
-/// per-window and never touched. Best-effort; a failure just leaves base as it was.
-fn persist_roster_to_base(radios: &[tempo_app::settings::RadioProfile]) {
+/// mirrors that alone ([`persist_radio_name_to_base`], [`persist_radio_enabled_to_base`]). `radio_pegged`/`active_radio` are
+/// per-window and never touched. A failure leaves base as it was and is said on screen.
+///
+/// ⛔ Only the radio added or removed, never this window's list: a window opened earlier does not
+/// know the radios added or removed in others since. A restored backup is a whole list.
+fn persist_roster_to_base(change: base_file::Part) {
     if bound_radio_id().is_none() {
         return; // the base config itself, or an independent named profile — nothing to mirror
     }
-    if let Err(e) = mirror_roster(&config_dir_for(None).join("settings.json"), radios) {
-        eprintln!("tempo: couldn't mirror the radio roster to the base config: {e}");
+    base_file::send(&config_dir_for(None).join("settings.json"), change);
+}
+
+/// Whether this window is of the station whose radios have the `tempo-r<id>` folders: Nexus as one
+/// radio (the base window) or a radio's own window. A profile named by hand is a station of its own.
+fn of_the_radio_windows() -> bool {
+    active_profile().is_none() || bound_radio_id().is_some()
+}
+
+/// An id for a radio this window is about to add, `least` or higher, that no radio has or had. A
+/// window's own list does not say which ids are taken: it does not know the radios added and
+/// removed elsewhere since it opened, and two windows would give two radios one id. So the id is
+/// taken by making the radio's config dir, which one window alone can do, and a busy
+/// `settings.json` holds up nothing. The dir stays when the radio goes
+/// ([`keep_radio_numbers_taken`]): its id is not used again, so no window opens a new radio with
+/// the port and PTT way it still has under that id for the old one.
+///
+/// A profile named by hand keeps `least`: its radios have no windows.
+///
+/// ⚠️ Never holding the Engine lock: it waits for the disk.
+fn claim_radio_id(least: u32) -> Result<u32, String> {
+    if !of_the_radio_windows() {
+        return Ok(least);
+    }
+    tempo_core::logbook::io_fence::off_engine_lock("taking a new radio's id");
+    // The main file has the radios whose window was never opened, so without a dir; a radio
+    // window's own file can still have one an older Nexus removed.
+    let mut listed = ids_radio_windows_list();
+    listed.extend(
+        roster_names(&config_dir_for(None).join("settings.json"))
+            .iter()
+            .map(|(id, _)| *id),
+    );
+    let mut id = listed.into_iter().fold(least, |id, r| id.max(r + 1));
+    let not_made = |e| format!("the new radio's folder was not made ({e})");
+    std::fs::create_dir_all(config_base()).map_err(not_made)?;
+    loop {
+        match std::fs::create_dir(config_dir_for(Some(&radio_profile_key(id)))) {
+            Ok(()) => return Ok(id),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => id += 1,
+            Err(e) => return Err(not_made(e)),
+        }
     }
 }
 
-/// [`persist_roster_to_base`] for the base config at `base`.
-fn mirror_roster(base: &Path, radios: &[tempo_app::settings::RadioProfile]) -> std::io::Result<()> {
-    SettingsWriter::of(base).rewrite(|s| {
-        let added: Vec<_> = radios
-            .iter()
-            .filter(|r| !s.radios.iter().any(|b| b.id == r.id))
-            .cloned()
-            .collect();
-        let removed = s
-            .radios
-            .iter()
-            .any(|b| !radios.iter().any(|r| r.id == b.id));
-        if added.is_empty() && !removed {
-            return false;
+/// The ids in the radio windows' own files, their own and the other radios'.
+fn ids_radio_windows_list() -> Vec<u32> {
+    let folders = std::fs::read_dir(config_base()).into_iter().flatten();
+    let mut ids = Vec::new();
+    for folder in folders.flatten() {
+        let name = folder.file_name();
+        let own = name.to_str().and_then(|n| n.strip_prefix("tempo-r"));
+        if let Some(own) = own.and_then(|id| id.parse::<u32>().ok()) {
+            ids.push(own);
+            let listed = roster_names(&folder.path().join("settings.json"));
+            ids.extend(listed.into_iter().map(|(id, _)| id));
         }
-        s.radios.retain(|b| radios.iter().any(|r| r.id == b.id));
-        s.radios.extend(added);
-        s.ensure_radio_profiles();
-        s.ensure_distinct_radio_ports();
-        s.ensure_routing_targets();
-        true
-    })
+    }
+    ids
 }
 
-/// Mirror ONE radio's identity, its name and whether it is enabled, into the BASE profile's
-/// settings.json, after a rename or an enable/disable of that radio in a radio window. The launch
-/// picker lists base's roster, by name, enabled radios only: without this a radio named in its own
-/// window stayed "Radio 3" in the picker (#558).
+/// Keep `id` taken for good, for [`claim_radio_id`], as its radio goes: the radio's config dir,
+/// below `folders`, made if it never had one.
+fn keep_radio_number_taken(folders: &Path, id: u32) -> std::io::Result<()> {
+    std::fs::create_dir_all(folders.join(profile_dir_name(Some(&radio_profile_key(id)))))
+}
+
+/// [`keep_radio_number_taken`] for the radios `gone` from this window's list, before they go.
+///
+/// ⚠️ Never holding the Engine lock: it waits for the disk.
+fn keep_radio_numbers_taken(gone: impl IntoIterator<Item = u32>) -> Result<(), String> {
+    if !of_the_radio_windows() {
+        return Ok(());
+    }
+    tempo_core::logbook::io_fence::off_engine_lock("keeping a removed radio's id");
+    for id in gone {
+        keep_radio_number_taken(&config_base(), id).map_err(|e| {
+            format!("Nothing was changed: the folder that keeps radio {id}'s number was not made ({e}).")
+        })?;
+    }
+    Ok(())
+}
+
+/// Mirror ONE radio's name into the BASE profile's settings.json, after a rename in a radio window.
+/// The launch picker lists base's roster, by name, enabled radios only: without this a radio named
+/// in its own window stayed "Radio 3" in the picker (#558).
 ///
 /// Only the radio that changed: a window's names for the OTHER radios can be older than base's
 /// (another window renamed one since this window opened), and mirroring them would put an old name
-/// back over a newer one. Best-effort; a failure just leaves base as it was.
-fn persist_radio_identity_to_base(radio: &tempo_app::settings::RadioProfile) {
+/// back over a newer one. Only its name, for the same reason: this window's enabled flag for it can
+/// be as old. A failure leaves base as it was and is said on screen.
+fn persist_radio_name_to_base(radio: &tempo_app::settings::RadioProfile) {
     if bound_radio_id().is_none() {
         return; // the base config itself, or an independent named profile — nothing to mirror
     }
-    if let Err(e) = mirror_radio_identity(&config_dir_for(None).join("settings.json"), radio) {
-        eprintln!("tempo: couldn't mirror the radio's name to the base config: {e}");
-    }
+    base_file::send(
+        &config_dir_for(None).join("settings.json"),
+        base_file::Part::Name(radio.id, radio.name.clone()),
+    );
 }
 
-/// [`persist_radio_identity_to_base`] for the base config at `base`. Base's operating radio stays
-/// enabled, the rule `Engine::set_radio_enabled` keeps in every window. A radio base does not have
-/// is left to [`mirror_roster`].
-fn mirror_radio_identity(
-    base: &Path,
-    radio: &tempo_app::settings::RadioProfile,
-) -> std::io::Result<()> {
-    SettingsWriter::of(base).rewrite(|s| {
-        let active = s.active_radio;
-        let Some(b) = s.radios.iter_mut().find(|b| b.id == radio.id) else {
-            return false;
-        };
-        let enabled = radio.enabled || b.id == active;
-        if b.name == radio.name && b.enabled == enabled {
-            return false;
-        }
-        b.name = radio.name.clone();
-        b.enabled = enabled;
-        true
-    })
+/// [`persist_radio_name_to_base`] for whether the radio is enabled, after an enable or a disable.
+fn persist_radio_enabled_to_base(radio: &tempo_app::settings::RadioProfile) {
+    if bound_radio_id().is_none() {
+        return;
+    }
+    base_file::send(
+        &config_dir_for(None).join("settings.json"),
+        base_file::Part::Enabled(radio.id, radio.name.clone(), radio.enabled),
+    );
 }
 
 /// Take base's name and enabled flag for every radio this window knows OTHER than `bound`, the one
 /// it drives: base holds the latest of each (every rename and enable mirrors there,
-/// [`persist_radio_identity_to_base`]), where this window's copy is as old as the last time it
+/// [`persist_radio_name_to_base`]), where this window's copy is as old as the last time it
 /// opened. Its own radio keeps this window's name, which this window owns. A radio this window
 /// operates stays enabled.
 fn adopt_base_identities(settings: &mut Settings, base: &Settings, bound: u32) {
@@ -4055,6 +4159,34 @@ mod roster_mirror_tests {
         let dir = test_dirs::root().join(name);
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    /// `parts` handed to the base file at `base`, and in it.
+    fn mirror(base: &Path, parts: Vec<base_file::Part>) -> std::io::Result<()> {
+        let engine: SharedEngine = Arc::new(Mutex::new(Engine::new("KD9TAW", "EN52", 0)));
+        {
+            let _held = engine_lock(&engine);
+            for part in parts {
+                base_file::send(base, part);
+            }
+        }
+        match SettingsWriter::of(base).flush(std::time::Duration::from_secs(60)) {
+            tempo_app::settings::writer::Flushed::Saved => Ok(()),
+            other => Err(std::io::Error::other(format!("{other:?}"))),
+        }
+    }
+
+    fn mirror_radio_identity(
+        base: &Path,
+        radio: &tempo_app::settings::RadioProfile,
+    ) -> std::io::Result<()> {
+        mirror(
+            base,
+            vec![
+                base_file::Part::Name(radio.id, radio.name.clone()),
+                base_file::Part::Enabled(radio.id, radio.name.clone(), radio.enabled),
+            ],
+        )
     }
 
     fn names(s: &Settings) -> Vec<(u32, String, bool)> {
@@ -4121,7 +4253,8 @@ mod roster_mirror_tests {
         mirror_radio_identity(&base, &w2.radios[2]).unwrap();
         w2.radios[3].enabled = false;
         w2.add_radio_profile();
-        mirror_roster(&base, &w2.radios).unwrap();
+        let added = Box::new(w2.radios[4].clone());
+        mirror(&base, vec![base_file::Part::Added(added)]).unwrap();
         let after = Settings::load(&base);
         assert_eq!(after.radios.len(), 5, "premise: the add reached base");
         assert_eq!(after.radios[2].name, "IC-705");
@@ -4439,12 +4572,17 @@ mod roster_mirror_tests {
     #[test]
     fn rename_and_enable_mirror_to_base() {
         let src = include_str!("lib.rs");
-        for sig in ["fn rename_radio(", "fn set_radio_enabled("] {
+        for (sig, mirror) in [
+            ("fn rename_radio(", "persist_radio_name_to_base(radio);"),
+            (
+                "fn set_radio_enabled(",
+                "persist_radio_enabled_to_base(radio);",
+            ),
+        ] {
             let rest = &src[src.find(&format!("\n{sig}")).expect(sig) + 1..];
             let body = &rest[..rest.find("\n}\n").expect("the end of the function")];
             assert!(
-                body.contains("persist_radio_identity_to_base(radio);")
-                    && !body.contains("persist_roster_to_base("),
+                body.contains(mirror) && !body.contains("persist_roster_to_base("),
                 "{sig} must mirror the radio it changed, and only that one"
             );
         }
@@ -4572,27 +4710,33 @@ fn heal_radio_names_once(
     }
 }
 
-/// Mirror the ROUTING TABLE (rules + default radio) into the BASE profile's settings.json. Routing
-/// is a station-wide decision — which rig does 2 m FM is not a per-window opinion — and the same
-/// one-time-seed asymmetry as [`persist_roster_to_base`] would otherwise leave each window routing
-/// by a different table. Best-effort.
-fn persist_routing_to_base(live: &Settings) {
+/// Mirror the ROUTING RULES into the BASE profile's settings.json. Routing is a station-wide
+/// decision — which rig does 2 m FM is not a per-window opinion — and the same one-time-seed
+/// asymmetry as [`persist_roster_to_base`] would otherwise leave each window routing by a different
+/// table. A failure leaves base as it was and is said on screen.
+fn persist_routing_rules_to_base(live: &Settings) {
     if bound_radio_id().is_none() {
         return;
     }
-    let base = config_dir_for(None).join("settings.json");
-    let mirrored = SettingsWriter::of(&base).rewrite(|s| {
-        if s.routing_rules == live.routing_rules && s.default_radio == live.default_radio {
-            return false;
-        }
-        s.routing_rules = live.routing_rules.clone();
-        s.default_radio = live.default_radio;
-        s.ensure_routing_targets();
-        true
-    });
-    if let Err(e) = mirrored {
-        eprintln!("tempo: couldn't mirror the routing table to the base config: {e}");
+    base_file::send(
+        &config_dir_for(None).join("settings.json"),
+        base_file::Part::Rules(live.routing_rules.clone()),
+    );
+}
+
+/// [`persist_routing_rules_to_base`] for the default radio.
+fn persist_default_radio_to_base(live: &Settings) {
+    if bound_radio_id().is_none() {
+        return;
     }
+    let named = live.default_radio.map(|id| {
+        let radio = live.radios.iter().find(|r| r.id == id);
+        (id, radio.map_or_else(String::new, |r| r.name.clone()))
+    });
+    base_file::send(
+        &config_dir_for(None).join("settings.json"),
+        base_file::Part::DefaultRadio(named),
+    );
 }
 
 /// The picker's "use one radio" escape: turn simultaneous-radios OFF (in the base config the picker
@@ -4731,16 +4875,15 @@ fn use_one_radio(engine: &SharedEngine, own: &Path, base: &Path) {
     // This window's Engine learns the choice, and its own file gets it through the writer like any
     // change: its next save of anything writes the whole settings, this flag included, so an Engine
     // still holding `true` would put the picker back.
-    {
-        let mut eng = engine_lock(engine);
-        let settings = eng.set_simultaneous_radios(false).clone();
-        SettingsWriter::of(own).queue(settings, |e| {
-            eprintln!("tempo: failed to persist the single-radio choice: {e}")
-        });
-    }
-    // …and the base config the picker reads: in the base window the same file, where the write
-    // queued above lands first; from any other window, the base profile's.
-    mirror_simultaneous(base, false);
+    let mut eng = engine_lock(engine);
+    let settings = eng.set_simultaneous_radios(false).clone();
+    // …and the base config the picker reads: in the base window the same file. The change goes
+    // there as well as the snapshot, and before it, because another window that has read the file
+    // with the flag on may still write it back: the change is made after that window is done.
+    base_file::send(base, base_file::Part::Simultaneous(false));
+    SettingsWriter::of(own).queue(settings, |e| {
+        eprintln!("tempo: failed to persist the single-radio choice: {e}")
+    });
 }
 
 #[cfg(test)]
@@ -5218,13 +5361,36 @@ struct DataDirPointer {
     path: String,
 }
 
-/// The data dir named by the pointer in `base`, if any. A blank or unreadable pointer is "none",
-/// never an error: an unparseable file must not lock the operator out of their own logbook.
+/// What the pointer in a base folder says.
+enum Pointer {
+    /// There is none: the standard folder.
+    None,
+    To(PathBuf),
+    /// It is there, and names no folder that can be read. Never taken for "none": the start asks
+    /// ([`log_folder`]) rather than open the standard folder's log in its place.
+    Damaged,
+}
+
+/// Read the pointer in `base`.
+fn data_dir_pointer_in(base: &Path) -> Pointer {
+    let raw = match std::fs::read_to_string(base.join(DATA_DIR_POINTER)) {
+        Ok(raw) => raw,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Pointer::None,
+        Err(_) => return Pointer::Damaged,
+    };
+    match serde_json::from_str::<DataDirPointer>(&raw) {
+        Ok(p) if !p.path.trim().is_empty() => Pointer::To(PathBuf::from(p.path.trim())),
+        _ => Pointer::Damaged,
+    }
+}
+
+/// The data dir named by the pointer in `base`, if any. None for a damaged one too: a start that
+/// opens a log has been past [`log_folder::ask`], which stops for it.
 fn read_data_dir_pointer_in(base: &Path) -> Option<PathBuf> {
-    let raw = std::fs::read_to_string(base.join(DATA_DIR_POINTER)).ok()?;
-    let p: DataDirPointer = serde_json::from_str(&raw).ok()?;
-    let trimmed = p.path.trim();
-    (!trimmed.is_empty()).then(|| PathBuf::from(trimmed))
+    match data_dir_pointer_in(base) {
+        Pointer::To(folder) => Some(folder),
+        Pointer::None | Pointer::Damaged => None,
+    }
 }
 
 /// Write the pointer. Called ONLY after a requested copy has been verified.
@@ -5366,6 +5532,9 @@ fn data_dir_database(from: &Path) -> Option<PathBuf> {
 struct DataCopyReport {
     files: usize,
     bytes: u64,
+    /// The log in the chosen folder that a copy would have replaced: nothing was copied.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    there: Option<log_folder::LogThere>,
 }
 
 /// Copy the data files from `from` to `to` and VERIFY each one byte for byte. Never deletes or
@@ -5376,6 +5545,29 @@ fn copy_data_dir_verified(
     to: &Path,
     live: Option<&tempo_core::logbook::writer::LogWriter>,
 ) -> Result<DataCopyReport, String> {
+    let mut made = Vec::new();
+    log_folder::copy_begins(to)?;
+    let copied = copy_data_dir(from, to, live, &mut made);
+    if copied.is_err() {
+        // Half a copy must not be found later as the folder's log.
+        for file in &made {
+            let _ = std::fs::remove_file(file);
+        }
+    }
+    if copied.is_ok() || !made.iter().any(|file| file.exists()) {
+        log_folder::copy_ended(to);
+    }
+    copied
+}
+
+/// [`copy_data_dir_verified`]'s work. `made` is told each file that was not there before, and the
+/// log's own: the caller has seen that the log there, if any, is empty.
+fn copy_data_dir(
+    from: &Path,
+    to: &Path,
+    live: Option<&tempo_core::logbook::writer::LogWriter>,
+    made: &mut Vec<PathBuf>,
+) -> Result<DataCopyReport, String> {
     let mut report = DataCopyReport::default();
     for rel in data_dir_entries(from) {
         let src = from.join(&rel);
@@ -5383,6 +5575,9 @@ fn copy_data_dir_verified(
         if let Some(parent) = dst.parent() {
             std::fs::create_dir_all(parent)
                 .map_err(|e| format!("Could not create {}: {e}", parent.display()))?;
+        }
+        if !dst.exists() || rel == Path::new(LOG_FILE_NAME) {
+            made.push(dst.clone());
         }
         std::fs::copy(&src, &dst).map_err(|e| format!("Could not copy {}: {e}", rel.display()))?;
         let a =
@@ -5395,6 +5590,13 @@ fn copy_data_dir_verified(
                 rel.display()
             ));
         }
+        // On the disk before the copy counts as finished (the database's copy sees to its own), and
+        // only now: `log.adi` may be written again at any moment. Where a file system cannot say,
+        // as before.
+        let _ = std::fs::OpenOptions::new()
+            .write(true)
+            .open(&dst)
+            .and_then(|f| f.sync_all());
         report.files += 1;
         report.bytes += a.len() as u64;
     }
@@ -5444,10 +5646,18 @@ fn apply_data_folder(
         == current
             .canonicalize()
             .unwrap_or_else(|_| current.to_path_buf());
-    if !same && !copy && !resolved.join("log.adi").is_file() && current.join("log.adi").is_file() {
+    if copy && !same {
+        if let Some(there) = log_folder::log_there(&resolved) {
+            return Err(log_folder::not_copied(&resolved, there));
+        }
+    }
+    if let Some(why) = log_folder::not_to_use(&resolved).filter(|_| !same && !copy) {
+        return Err(why);
+    }
+    if !same && !copy && !log_folder::has_contacts(&resolved) && log_folder::has_contacts(current) {
         return Err(
-            "That folder has no log.adi, and this station has one. Nexus would open an empty \
-             logbook. Choose \"Copy my log and data there\" instead, or pick the folder that \
+            "That folder has no log with contacts in it, and this station has one. Nexus would \
+             open an empty logbook. Choose \"Copy my log and data there\" instead, or pick the folder that \
              already holds your log."
                 .to_string(),
         );
@@ -5457,6 +5667,12 @@ fn apply_data_folder(
     } else {
         DataCopyReport::default()
     };
+    log_folder::note_choice(
+        base,
+        &resolved,
+        (copy && !same).then_some(current),
+        now_unix(),
+    );
     write_data_dir_pointer_in(base, &resolved)?;
     Ok(report)
 }
@@ -5883,10 +6099,21 @@ async fn set_data_folder(
         // The database in this folder is open in this process: its copy goes through its
         // writer. Taken under the engine lock, used after it is released.
         let live = engine_lock(&engine).log_store_writer();
+        let (current, target) = (shared_data_dir(), Path::new(path.trim()));
+        // Asked here too, for the screen to say it and offer the log that is there.
+        // `apply_data_folder` refuses it whoever asks.
+        if copy && !log_folder::same(target, &current) {
+            if let Some(there) = log_folder::log_there(target) {
+                return Ok(DataCopyReport {
+                    there: Some(there),
+                    ..Default::default()
+                });
+            }
+        }
         apply_data_folder(
             &base,
-            &shared_data_dir(),
-            Path::new(path.trim()),
+            &current,
+            target,
             copy,
             install.as_deref(),
             data_folder_location::mount_table().as_deref(),
@@ -6334,6 +6561,73 @@ mod journal_tests {
         );
         drop(rt);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// ⛔ The cockpits' own saves, by their commands: while the disk does not answer, the change is
+    /// in use, the Engine lock is free (Stop TX needs it) and no answer is given. A write that then
+    /// fails is told as not saved, and the change is taken back.
+    #[test]
+    fn a_cockpits_save_waits_for_the_disk_without_the_engine_lock() {
+        use std::io::Read as _;
+        use tauri::Manager as _;
+        fn keys() -> serde_json::Value {
+            serde_json::json!([{"name": "contest", "macros": [
+                {"key": "F1", "label": "Run", "text": "CQ TEST"}
+            ]}])
+        }
+        type Press = fn(State<SharedEngine>) -> Result<(), String>;
+        let presses: [(&str, Press); 5] = [
+            ("esm", |s| set_contest_esm(s, "cw".into(), true)),
+            ("speed", |s| set_cw_speed_match(s, true)),
+            ("rtty", |s| {
+                set_rtty_macros(s, keys(), "contest".into()).map(drop)
+            }),
+            ("psk", |s| {
+                set_psk_macros(s, keys(), "contest".into()).map(drop)
+            }),
+            ("cw", |s| set_cw_macros(s, keys(), 0.into()).map(drop)),
+        ];
+        for (tag, press) in presses {
+            let dir =
+                std::env::temp_dir().join(format!("nexus-cockpit-{tag}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            let path = dir.join("settings.json");
+            let fifo = Settings::tmp_path(&path);
+            let made = std::process::Command::new("mkfifo").arg(&fifo).status();
+            assert!(made.expect("mkfifo runs").success(), "premise: a FIFO");
+            let mut e = Engine::new("W9XYZ", "EN61", 0);
+            e.configure_remote_settings_store(path);
+            let before = serde_json::to_value(e.settings()).unwrap();
+            let engine: SharedEngine = std::sync::Arc::new(std::sync::Mutex::new(e));
+            let now = |engine: &SharedEngine| {
+                serde_json::to_value(engine_lock(engine).settings()).unwrap()
+            };
+            let (tx, rx) = std::sync::mpsc::channel();
+            let theirs = engine.clone();
+            std::thread::spawn(move || {
+                let app = tauri::test::mock_app();
+                app.manage(theirs);
+                let _ = tx.send(press(app.state()));
+            });
+            let waited = rx.recv_timeout(Duration::from_millis(400)).is_err();
+            // Observe first and assert after the release (see the exit-path test).
+            let in_use = engine_try_lock(&engine)
+                .map(|e| serde_json::to_value(e.settings()).unwrap() != before);
+            let in_use = in_use.ok();
+            // Read to its end: the write then fails at its fsync, as one to a FIFO does. The name
+            // goes first, so the write that puts the change back meets an ordinary file.
+            let reader = std::fs::File::open(&fifo).expect("open the FIFO");
+            let _ = std::fs::remove_file(&fifo);
+            let _ = std::io::copy(&mut reader.take(1 << 24), &mut std::io::sink());
+            let answer = rx.recv_timeout(Duration::from_secs(10));
+            assert_eq!(in_use, Some(true), "{tag}: in use, and the lock free");
+            assert!(waited, "{tag}: no answer while the write is on its way");
+            let refused = answer.expect(tag).expect_err(tag);
+            assert!(refused.contains("not saved"), "{tag}: {refused}");
+            assert_eq!(now(&engine), before, "{tag}: taken back");
+            let _ = std::fs::remove_dir_all(&dir);
+        }
     }
 }
 
@@ -9552,24 +9846,82 @@ fn persist_settings(
 const SETTINGS_FLUSH: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// Put every settings change handed to the writer on the disk before the process goes (a quit, a
-/// restart, the Windows installer) or another instance reads the file (the picker's relaunch).
-/// Bounded, so a wedged disk cannot hold a quit forever, and never under the Engine lock. The
-/// diagnostic log says when the last change did not make it: the callers' own reports of a failed
-/// write go to stderr, which no operator sees.
+/// restart, the Windows installer) or another instance reads the file (the picker's relaunch): this
+/// window's own file, and a radio window's changes for the station's main one, which may still be
+/// waiting for another window. Bounded for the two together, so a wedged disk cannot hold a quit
+/// forever, and never under the Engine lock. The diagnostic log says when the last change did not
+/// make it: the callers' own reports of a failed write go to stderr, which no operator sees.
 fn flush_settings() {
-    match SettingsWriter::of(&settings_path()).flush(SETTINGS_FLUSH) {
-        tempo_app::settings::writer::Flushed::Saved => {}
-        tempo_app::settings::writer::Flushed::Failed(why) => tempo_core::applog::warn(
-            "settings",
-            &format!("the last settings change was not saved before exit: {why}"),
-        ),
-        tempo_app::settings::writer::Flushed::OutOfTime => tempo_core::applog::warn(
-            "settings",
-            &format!(
-                "settings.json was still being written after {} s; the last change may not be saved",
-                SETTINGS_FLUSH.as_secs()
+    let deadline = std::time::Instant::now() + SETTINGS_FLUSH;
+    let (own, base) = (settings_path(), config_dir_for(None).join("settings.json"));
+    let mut files = vec![(&own, "the last settings change")];
+    if base != own {
+        files.push((
+            &base,
+            "the last change for the radio picker and the other radio windows",
+        ));
+    }
+    for (path, change) in files {
+        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        match SettingsWriter::of(path).flush(left) {
+            tempo_app::settings::writer::Flushed::Saved => {}
+            tempo_app::settings::writer::Flushed::Failed(why) => tempo_core::applog::warn(
+                "settings",
+                &format!("{change} was not saved before exit: {why}"),
             ),
-        ),
+            tempo_app::settings::writer::Flushed::OutOfTime => tempo_core::applog::warn(
+                "settings",
+                &format!(
+                    "settings.json was still being written after {} s; {change} may not be saved",
+                    SETTINGS_FLUSH.as_secs()
+                ),
+            ),
+        }
+    }
+}
+
+/// How long a quit, or the Windows installer, waits for the recordings to be in their files.
+#[cfg(feature = "radio")]
+const RECORDINGS_ON_EXIT: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// How long a quit, or the Windows installer, waits for the club's and the CI-V log's last lines.
+const LAST_LINES_ON_EXIT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Put on the disk what the club this Nexus hosts has taken and the CI-V bus log has recorded, each
+/// for at most [`LAST_LINES_ON_EXIT`]. Without the Engine lock, which neither needs.
+fn settle_last_lines() {
+    if let Err(why) = tempo_app::club_journal::settle(None, LAST_LINES_ON_EXIT) {
+        tempo_core::applog::warn(
+            "club-sync",
+            &format!(
+                "exit: the club's last contacts are not all saved ({why}); each stays in the log of \
+                 the laptop that made it, which sends it again when this computer hosts again"
+            ),
+        );
+    }
+    #[cfg(feature = "radio")]
+    if !tempo_audio::civ::diag::settle(LAST_LINES_ON_EXIT) {
+        tempo_core::applog::warn(
+            "civ",
+            "exit: the CI-V log's file did not answer in time; its last lines may be missing",
+        );
+    }
+}
+
+/// Put every recording and saved period handed to their writer on the disk before the process goes.
+/// Bounded, so a recordings folder that does not answer cannot hold a quit forever; the diagnostic
+/// log says when it did not take them.
+fn settle_recordings() {
+    #[cfg(feature = "radio")]
+    if !tempo_audio::recording_writer::settle(RECORDINGS_ON_EXIT) {
+        tempo_core::applog::warn(
+            "recording",
+            &format!(
+                "exit: the recordings folder did not answer within {} s; the end of a recording may \
+                 be missing",
+                RECORDINGS_ON_EXIT.as_secs()
+            ),
+        );
     }
 }
 
@@ -10092,9 +10444,35 @@ fn adopt_logbook(
                 _ => tempo_core::applog::error("logbook", &line),
             }
             eng.set_log_path_resolved(log.to_path_buf(), store_resolve())?;
-            eng.note_log_store_problem(&e);
+            let kept = log_file_can_be_kept(log);
+            if let Err(why) = &kept {
+                tempo_core::applog::error(
+                    "logbook",
+                    &format!("and log.adi cannot be kept there: {why}"),
+                );
+            }
+            eng.note_log_store_problem(&e, kept.is_ok());
             Ok(())
         }
+    }
+}
+
+/// Whether a session that could not open the database can keep its log in `log`: the file, when
+/// it is there, reads and takes an append, and when it is not, its folder takes one. Leaves
+/// nothing behind and changes no byte.
+fn log_file_can_be_kept(log: &Path) -> std::io::Result<()> {
+    match std::fs::OpenOptions::new()
+        .read(true)
+        .append(true)
+        .open(log)
+    {
+        Ok(_) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            let probe = log.with_file_name(".nexus-write-probe");
+            std::fs::write(&probe, b"nexus")?;
+            std::fs::remove_file(&probe)
+        }
+        Err(e) => Err(e),
     }
 }
 
@@ -12555,12 +12933,15 @@ async fn get_propagation(
     // light band LIVENESS (no grid → activity census only).
     let mut wide = anchored.clone();
     let me_ll_for_gate = propagation::geo::maidenhead_to_latlon(mygrid.trim());
+    // Spots a node was asked for after the login join only once the openings are found: they are
+    // for the map, and a band they fill all at once has not just opened.
+    let mut past = Vec::new();
     if let Ok(buf) = spots.lock() {
-        let cluster = buf.recent_within(
-            std::time::Instant::now(),
-            std::time::Duration::from_secs(cfg.base_w as u64),
-        );
-        for cs in cluster {
+        let at = std::time::Instant::now();
+        let window = std::time::Duration::from_secs(cfg.base_w as u64);
+        let live = buf.live_within(at, window).into_iter().map(|cs| (cs, true));
+        let asked = buf.past_within(at, window).into_iter();
+        for (cs, live) in live.chain(asked.map(|cs| (cs, false))) {
             if let Some(band) = propagation::model::Band::from_mhz(cs.freq_mhz()) {
                 let rx_grid = propagation::skimmer_grid(&cs.spotter).map(str::to_string);
                 // VHF locality gate (weak-signal-sleuth principle): on 6m/4m/2m a
@@ -12592,7 +12973,8 @@ async fn get_propagation(
                         continue;
                     }
                 }
-                wide.push(propagation::PathSpot {
+                let to = if live { &mut wide } else { &mut past };
+                to.push(propagation::PathSpot {
                     // The spot's REAL receive time, not poll time — the same lie the
                     // roster path above told, bounded here by the buffer's own 20 min
                     // retention. Stamping `now` put a 19-minute-old spot in the anomaly's
@@ -12642,6 +13024,7 @@ async fn get_propagation(
         // openings log (the Connect historical-review pane reads it).
         record_opening_episodes(tr.drain_closed());
     }
+    wide.extend(past);
 
     advise_for_now(&mut snap, &mycall, &mygrid, now, &anchored, &wide, &wx);
 
@@ -12820,7 +13203,7 @@ impl PathStation {
             mygrid: st.mygrid.clone(),
             prop_engine: st.prop_engine.clone(),
             power: assumed_power(eng),
-            ant_gain_dbi: st.ant_tx_gain_dbi + st.ant_rx_gain_dbi,
+            ant_gain_dbi: st.prediction_gain_dbi(),
         }
     }
 }
@@ -13016,7 +13399,7 @@ async fn contact_path_day(
         (
             st.mygrid.clone(),
             st.station_power_w,
-            st.ant_tx_gain_dbi + st.ant_rx_gain_dbi,
+            st.prediction_gain_dbi(),
         )
     })
     .await?;
@@ -13052,7 +13435,7 @@ async fn get_path_regions(
             st.mygrid.clone(),
             st.prop_engine.clone(),
             assumed_power(&eng),
-            st.ant_tx_gain_dbi + st.ant_rx_gain_dbi,
+            st.prediction_gain_dbi(),
         )
     };
     let station_power_w = Some(power.watts);
@@ -13851,7 +14234,7 @@ async fn get_band_outlook(
             st.mygrid.clone(),
             st.prop_engine.clone(),
             assumed_power(&eng),
-            st.ant_tx_gain_dbi + st.ant_rx_gain_dbi,
+            st.prediction_gain_dbi(),
         )
     };
     let station_power_w = Some(power.watts);
@@ -14189,6 +14572,69 @@ mod storm_key_tests {
 }
 
 #[cfg(test)]
+mod antenna_counted_once_tests {
+    use super::{path_grades, path_regions, PathStation};
+    use propagation::SpaceWx;
+
+    /// One Yagi entered in both boxes, as the old hint asked for.
+    fn yagi_in_both() -> tempo_app::engine::Engine {
+        let mut e = tempo_app::engine::Engine::new("W9XYZ", "EN37", 0);
+        let mut s = e.settings().clone();
+        s.ant_tx_gain_dbi = 6.0;
+        s.ant_rx_gain_dbi = 6.0;
+        e.apply_settings(s);
+        e
+    }
+
+    /// Every prediction asks how well this station is heard, so it counts one gain, once.
+    #[test]
+    fn one_antenna_in_both_boxes_counts_once() {
+        let e = yagi_in_both();
+        assert_eq!(PathStation::read(&e).ant_gain_dbi, 6.0, "the path card");
+        let kept = (e.settings().ant_tx_gain_dbi, e.settings().ant_rx_gain_dbi);
+        assert_eq!(kept, (6.0, 6.0), "neither value is thrown away");
+        let shared = std::sync::Arc::new(super::Mutex::new(e));
+        let job = path_grades::capture(&shared, 0, None);
+        assert_eq!(job.ant_gain_dbi, 6.0, "the grades of the log");
+    }
+
+    /// The other predictions read their settings inside commands no test can call, so this reads
+    /// the source: nothing on the prediction side touches either gain itself.
+    #[test]
+    fn no_prediction_reads_the_gain_boxes_itself() {
+        for (file, text) in [
+            ("lib.rs", include_str!("lib.rs")),
+            ("path_grades.rs", include_str!("path_grades.rs")),
+        ] {
+            // Split so this test does not find itself.
+            for field in [
+                concat!("st.ant_tx", "_gain_dbi"),
+                concat!("st.ant_rx", "_gain_dbi"),
+            ] {
+                assert_eq!(text.matches(field).count(), 0, "{file}: {field}");
+            }
+        }
+        let asks = include_str!("lib.rs")
+            .matches(concat!("st.prediction", "_gain_dbi()"))
+            .count();
+        assert_eq!(
+            asks, 5,
+            "the path card, a contact's day, regions, outlook, DXpeditions"
+        );
+    }
+
+    /// A region sweep an older Nexus kept on disk, made with both gains added up, is not shown.
+    #[test]
+    fn a_sweep_kept_with_the_old_sum_is_not_served() {
+        let e = yagi_in_both();
+        let key = |gain: f64| {
+            path_regions::sweep_key(0, "EN37", "p533", Some(100.0), gain, &SpaceWx::default())
+        };
+        assert_ne!(key(6.0 + 6.0), key(PathStation::read(&e).ant_gain_dbi));
+    }
+}
+
+#[cfg(test)]
 mod dxped_windows_key_tests {
     use super::dxped_windows_key;
     use propagation::SpaceWx;
@@ -14235,7 +14681,7 @@ async fn get_dxped_windows(
             st.mygrid.clone(),
             st.prop_engine.clone(),
             assumed_power(&eng),
-            st.ant_tx_gain_dbi + st.ant_rx_gain_dbi,
+            st.prediction_gain_dbi(),
         )
     };
     let station_power_w = Some(power.watts);
@@ -18441,7 +18887,7 @@ async fn get_sat_sked(
     };
 
     let Some(here) = propagation::geo::maidenhead_to_latlon(mygrid.trim()) else {
-        return Err("Set your own grid square in Settings ▸ Station first".into());
+        return Err("Set your own grid square in Settings ▸ You first".into());
     };
     let Some(there) = propagation::geo::maidenhead_to_latlon(&their_grid) else {
         return Err(format!("{their_grid} is not a Maidenhead grid square"));
@@ -20411,7 +20857,7 @@ async fn start_moon_track(state: State<'_, SharedEngine>) -> Result<MoonTrackDto
         };
         let Some(obs) = propagation::geo::maidenhead_to_latlon(grid.trim()) else {
             return Err(
-                "Set your grid square in Settings ▸ Station first: where the Moon stands depends \
+                "Set your grid square in Settings ▸ You first: where the Moon stands depends \
                  on where you are."
                     .to_string(),
             );
@@ -21330,7 +21776,7 @@ fn reset_settings(
     health: State<'_, SharedHealth>,
     cache: State<'_, PropCache>,
 ) -> Result<AppSnapshot, String> {
-    let fresh = factory_settings();
+    let fresh = reset_station(&state)?;
     let before = engine_lock(&state).settings().clone();
     // The ordinary save path in full — its persistence, its feed handling and the process-global
     // state it resets — but with the ROSTER CONTRACT of a restore. Routing a reset through a form
@@ -21351,6 +21797,27 @@ fn reset_settings(
     forget_qrz_profile_keys_left_behind(&before, &after, change_keychain);
     Ok(snap)
 }
+/// [`factory_settings`] for this window, with a number for their one radio that brings no old
+/// radio's port back. Higher than any before it, it keeps the numbers of the radios that go taken.
+///
+/// ⛔ TX: a radio's own window stays that radio's: on a radio 0 it would name and set up the
+/// station's radio 0. In Nexus as one radio, a new radio 0 would open in a radio window as the old
+/// one, on its port, and a backup from before the reset would mix the two: it gets a new number.
+fn reset_station(engine: &SharedEngine) -> Result<Settings, String> {
+    let mut fresh = factory_settings();
+    let least = engine_lock(engine).settings().next_radio_id();
+    let id = match bound_radio_id() {
+        Some(own) => own,
+        None if of_the_radio_windows() => {
+            claim_radio_id(least).map_err(|e| format!("Nothing was reset: {e}."))?
+        }
+        None => 0,
+    };
+    fresh.radios[0].id = id;
+    fresh.active_radio = id;
+    Ok(fresh)
+}
+
 /// The settings a factory reset puts in place ([`reset_settings`]).
 fn factory_settings() -> Settings {
     // A default Settings has an empty roster, which is not a state `load` can ever produce and
@@ -21710,8 +22177,13 @@ fn save_and_publish(
             // Mirror the fleet-level multi-radio toggle to the BASE config from a per-radio window, so
             // turning it off here actually stops the launch picker (the base config drives that, and
             // the picker otherwise blocks the base window's Settings — the trap). No-op in the base.
-            if active_profile().is_some() {
-                persist_simultaneous_to_base(eng.settings().simultaneous_radios);
+            // ⛔ Only when this save switched it: this window's copy can be older than base's, and a
+            // save of another setting must not put it back. A reset replaces the station, so it does.
+            let on = eng.settings().simultaneous_radios;
+            if active_profile().is_some()
+                && (authoritative_roster || on != before.simultaneous_radios)
+            {
+                persist_simultaneous_to_base(on);
             }
             let station = eng.settings();
             Ok((
@@ -21884,7 +22356,7 @@ mod contest_session_tests {
         let clash = Err(
             "TCP port 4533 is IC-9700's Network Address (127.0.0.1:4533), and FTDX10's rigctld \
              TCP Port is 4533 too: IC-9700 and FTDX10 could each read and command the other's \
-             radio. Give FTDX10 a different rigctld TCP Port (Settings ▸ Radio ▸ Advanced)."
+             radio. Give FTDX10 a different rigctld TCP Port (Settings ▸ Other programs)."
                 .to_string(),
         );
         assert_eq!(
@@ -25549,8 +26021,7 @@ mod contest_session_tests {
             Err(
                 "TCP port 4533 is IC-9700's Network Address (127.0.0.1:4533), and FTDX10's \
                  rigctld TCP Port is 4533 too: IC-9700 and FTDX10 could each read and command \
-                 the other's radio. Give FTDX10 a different rigctld TCP Port (Settings ▸ Radio \
-                 ▸ Advanced)."
+                 the other's radio. Give FTDX10 a different rigctld TCP Port (Settings ▸ Other programs)."
                     .to_string()
             )
         );
@@ -26486,6 +26957,9 @@ fn restore_settings_bundle(
         .map(|r| r.id)
         .filter(|&id| holds(&icom_lan_account(id)))
         .collect();
+    // The radios the backup does not have go, and their numbers with them.
+    let stays = |id: u32| settings.radios.iter().any(|r| r.id == id);
+    keep_radio_numbers_taken(own.radios.iter().map(|r| r.id).filter(|&id| !stays(id)))?;
     // The bundle is the authority, including for the roster -- see `apply_restored_settings`.
     // The panel's save path is deliberately NOT reused here: it keeps the engine's live roster,
     // which is right for a form and wrong for a restore. A bundle that opens a contest session
@@ -26584,8 +27058,9 @@ fn restore_settings_bundle(
             ));
         }
         // ...and into the base config, or the launch picker keeps offering the OLD roster.
-        persist_roster_to_base(&eng.settings().radios);
-        persist_routing_to_base(eng.settings());
+        persist_roster_to_base(base_file::Part::Restored(eng.settings().radios.clone()));
+        persist_routing_rules_to_base(eng.settings());
+        persist_default_radio_to_base(eng.settings());
         Ok(())
     })??;
     if carried != Default::default() {
@@ -27592,18 +28067,50 @@ fn save_text_to_downloads(
         .or_else(|_| app.path().home_dir())
         .map_err(|e| format!("Could not locate your Downloads folder: {e}"))?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let path = dir.join(name);
-    std::fs::write(&path, text).map_err(|e| format!("Could not write {}: {e}", path.display()))?;
-    Ok(path.display().to_string())
+    save_beside(&dir, name, text.as_bytes())
 }
 
-/// `filename` in `dir` if it is a file there now. Reduced to its bare name first, as
+/// `name` as it is, then with a number before its extension: `log.adi`, `log (2).adi`, …
+fn numbered(name: &str, n: usize) -> String {
+    if n < 2 {
+        return name.to_string();
+    }
+    match name.rsplit_once('.').filter(|(stem, _)| !stem.is_empty()) {
+        Some((stem, ext)) => format!("{stem} ({n}).{ext}"),
+        None => format!("{name} ({n})"),
+    }
+}
+
+/// Save `bytes` in `dir` as `name`, or under the next free number when a file of that name is
+/// there: a saved file never replaces an earlier one. The full path it was saved at.
+fn save_beside(dir: &Path, name: &str, bytes: &[u8]) -> Result<String, String> {
+    use std::io::Write;
+    for n in 1..10_000 {
+        let path = dir.join(numbered(name, n));
+        let said = |e: std::io::Error| format!("Could not write {}: {e}", path.display());
+        match std::fs::File::create_new(&path) {
+            Ok(mut file) => {
+                file.write_all(bytes).map_err(said)?;
+                return Ok(path.display().to_string());
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(said(e)),
+        }
+    }
+    Err(format!("There are too many files named {name} already."))
+}
+
+/// `filename` in `dir` if it is a file there now, or the one saved last under that name with a
+/// number ([`save_beside`]), also past one deleted since. Reduced to its bare name first, as
 /// [`save_text_to_downloads`] reduces what it writes, so this can never look outside `dir`.
 /// `Ok(None)` is the file having been moved, renamed or deleted; an unusable name is an error.
 fn file_in_dir(dir: &Path, filename: &str) -> Result<Option<PathBuf>, String> {
     let name = Path::new(filename).file_name().ok_or("Invalid file name")?;
-    let path = dir.join(name);
-    Ok(path.is_file().then_some(path))
+    let name = name.to_string_lossy();
+    Ok((1..10_000)
+        .map(|n| dir.join(numbered(&name, n)))
+        .filter(|path| path.is_file())
+        .max_by_key(|path| path.metadata().and_then(|m| m.modified()).ok()))
 }
 
 #[cfg(test)]
@@ -27760,16 +28267,15 @@ fn save_png_to_downloads(
         .or_else(|_| app.path().home_dir())
         .map_err(|e| format!("Could not locate your Downloads folder: {e}"))?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let path = dir.join(name);
-    std::fs::write(&path, bytes).map_err(|e| format!("Could not write {}: {e}", path.display()))?;
-    Ok(path.display().to_string())
+    save_beside(&dir, name, &bytes)
 }
 
 /// Arm or disarm the native CI-V bus diagnostic log. When enabled, every byte the CI-V
 /// engine reads/writes is recorded (timestamped + decoded) to a file in the operator's
 /// Downloads folder; returns that path so the UI can show it. Off by default and not
 /// persisted — a support tool to capture the real bus traffic during a hardware-only fault.
-#[tauri::command]
+/// Waits for that folder, so never on the window's thread.
+#[tauri::command(async)]
 fn civ_diagnostic_log(app: tauri::AppHandle, enable: bool) -> Result<String, String> {
     use tauri::Manager;
     if !enable {
@@ -28689,8 +29195,8 @@ fn absent_serial_port(port: &str, present: impl FnOnce() -> Vec<String>) -> Opti
     Some(format!(
         "the rotator's serial port {port} is not on this computer, so rotctld was not started. \
          Serial ports here now: {here}. A Mac renames a USB serial port when it is plugged into \
-         a different socket or hub: if one of these is the controller, choose it in Settings > \
-         Radio > Rotator. Nexus checks again every {} s.",
+         a different socket or hub: if one of these is the controller, choose it in Settings ▸ \
+         Antenna and rotator ▸ Rotator. Nexus checks again every {} s.",
         ROTCTLD_RETRY.as_secs()
     ))
 }
@@ -29319,8 +29825,8 @@ mod rotctld_supervisor_tests {
                 "the rotator's serial port /dev/cu.usbmodem13201 is not on this computer, so \
                  rotctld was not started. Serial ports here now: /dev/cu.usbmodem113201. A Mac \
                  renames a USB serial port when it is plugged into a different socket or hub: if \
-                 one of these is the controller, choose it in Settings > Radio > Rotator. Nexus \
-                 checks again every 5 s."
+                 one of these is the controller, choose it in Settings ▸ Antenna and rotator ▸ \
+                 Rotator. Nexus checks again every 5 s."
             )
         );
         assert!(
@@ -33869,7 +34375,7 @@ fn sstv_send(
     // out of the pixels, for all 15 modes, clean and at 20 dB and 10 dB SNR.
     if tempo_sstv::plate_for(width, height, &mycall).is_none() {
         return Err(
-            "No callsign set — Settings → Station. SSTV identifies your station by burning \
+            "No callsign set — Settings ▸ You. SSTV identifies your station by burning \
              your call into the picture, so it will not transmit without one."
                 .to_string(),
         );
@@ -34007,6 +34513,10 @@ fn set_tx_enabled(
     page: Option<String>,
     nth: Option<u64>,
 ) -> Result<AppSnapshot, String> {
+    // Counted before the lock, as Stop TX is (`tempo_app::engine::StopTx`).
+    if !enabled {
+        tempo_app::engine::press_station_tx_off();
+    }
     let mut eng = engine_lock(&state);
     if enabled {
         command_dispatch::still_bound(&eng, afar.as_ref())?;
@@ -34278,9 +34788,12 @@ fn add_radio_without_a_password(
 ) -> Result<AppSnapshot, String> {
     let turn = engine_lock(engine).key_changes();
     let _turn = take_turn(&turn);
+    // Only an add and a restore bring a radio in, and both take this turn, so it stays free here.
+    let least = engine_lock(engine).settings().next_radio_id();
+    let id = claim_radio_id(least).map_err(|e| format!("Couldn't add a radio: {e}."))?;
     let id = {
         let mut eng = engine_lock(engine);
-        let id = eng.add_radio();
+        let id = eng.add_radio_from(id);
         let mut keys = eng.keys_to_confirm().clone();
         keys.icom_lan.push(id);
         eng.set_keys_to_confirm(keys);
@@ -34289,7 +34802,9 @@ fn add_radio_without_a_password(
         });
         // Mirror the new radio into the base config, or a THIRD radio added from a per-radio
         // window is invisible to the launch picker forever — see `persist_roster_to_base`.
-        persist_roster_to_base(&eng.settings().radios);
+        if let Some(radio) = eng.settings().radios.iter().find(|r| r.id == id) {
+            persist_roster_to_base(base_file::Part::Added(Box::new(radio.clone())));
+        }
         id
     };
     let cleared = vault.clear(id);
@@ -34345,8 +34860,16 @@ fn remove_radio_and_its_password(
 ) -> Result<AppSnapshot, String> {
     let turn = engine_lock(engine).key_changes();
     let _turn = take_turn(&turn);
+    let listed = engine_lock(engine)
+        .settings()
+        .radios
+        .iter()
+        .any(|r| r.id == id);
+    keep_radio_numbers_taken(listed.then_some(id))?;
     {
         let mut eng = engine_lock(engine);
+        let named = eng.settings().radios.iter().find(|r| r.id == id);
+        let name = named.map(|r| r.name.clone()).unwrap_or_default();
         if !eng.remove_radio(id) {
             return Err(
                 "Can't remove this radio: it's your operating radio (make another one active \
@@ -34363,9 +34886,8 @@ fn remove_radio_and_its_password(
             eprintln!("tempo: remove_radio save failed: {e}")
         });
         // …and out of the base config too, else the picker keeps offering a radio that no longer
-        // exists.
-        persist_roster_to_base(&eng.settings().radios);
-        persist_routing_to_base(eng.settings());
+        // exists. The rules and the default aimed at it go with it there, as they did here.
+        persist_roster_to_base(base_file::Part::Removed(id, name));
     }
     let removed = vault.clear(id);
     let mut eng = engine_lock(engine);
@@ -34405,7 +34927,7 @@ fn rename_radio(
     });
     // …and into the base config, or the launch picker keeps the old name.
     if let Some(radio) = eng.settings().radios.iter().find(|r| r.id == id) {
-        persist_radio_identity_to_base(radio);
+        persist_radio_name_to_base(radio);
     }
     Ok(eng.snapshot())
 }
@@ -34431,7 +34953,7 @@ fn set_radio_enabled(
     });
     // …and into the base config, or the launch picker offers a disabled radio, or hides one.
     if let Some(radio) = eng.settings().radios.iter().find(|r| r.id == id) {
-        persist_radio_identity_to_base(radio);
+        persist_radio_enabled_to_base(radio);
     }
     Ok(eng.snapshot())
 }
@@ -34465,7 +34987,7 @@ fn set_routing_rules(
     persist_settings(eng.settings().clone(), |e| {
         eprintln!("tempo: set_routing_rules save failed: {e}")
     });
-    persist_routing_to_base(eng.settings());
+    persist_routing_rules_to_base(eng.settings());
     Ok(eng.snapshot())
 }
 
@@ -34481,7 +35003,7 @@ fn set_default_radio(
     persist_settings(eng.settings().clone(), |e| {
         eprintln!("tempo: set_default_radio save failed: {e}")
     });
-    persist_routing_to_base(eng.settings());
+    persist_default_radio_to_base(eng.settings());
     Ok(eng.snapshot())
 }
 
@@ -34641,7 +35163,7 @@ fn remove_station_profile_on(
 /// keychain. Write-only, like the station-wide key ([`set_qrz_logbook_key`]); never in the
 /// settings file. While the station is on that profile its contacts go up with this key; a
 /// profile with none uses the station-wide key. Unlike the station-wide key, saving one does not
-/// switch QRZ auto-upload on: that switch is the station's, in Settings ▸ Services.
+/// switch QRZ auto-upload on: that switch is the station's, in Settings ▸ Uploads and lookups.
 #[tauri::command(async)]
 fn set_station_profile_qrz_key(
     state: State<'_, SharedEngine>,
@@ -35024,6 +35546,7 @@ fn halt_tx(
     tempo_app::engine::press_station_stop_tx();
     let mut eng = engine_lock(&state);
     eng.halt_tx();
+    eng.note_stop_tx_pressed();
     eng.note_stop_from_page(PageStop::Halt, page, nth);
     Ok(eng.snapshot())
 }
@@ -35286,7 +35809,8 @@ async fn test_cat(state: State<'_, SharedEngine>) -> Result<CatTestResult, Strin
         Ok(CatTestResult {
             ok: ok.unwrap_or(false),
             detail: if detail.is_empty() {
-                "No CAT status yet — set your rig + PTT method, Save, then test.".to_string()
+                "No CAT status yet — set your rig + PTT method, then press Apply and test."
+                    .to_string()
             } else {
                 engine_lock(&state).cat_detail_with_tx_off(ok, detail)
             },
@@ -35938,9 +36462,9 @@ fn work_spot(
         ),
         None => None,
     };
-    // Pile-up SPLIT: if the freshest cluster spot for this call names a listening
-    // offset ("UP 2" / "QSX …"), configure rig split so TX lands where the DX is
-    // listening, using the spot we already hold. Tolerant
+    // Pile-up SPLIT: if the clicked cluster spot, or else the freshest one near it for this
+    // call, names a listening offset ("UP 2" / "QSX …"), configure rig split so TX lands where
+    // the DX is listening, using the spot we already hold. Tolerant
     // lookup (3Y0J/MM matches 3Y0J); no spot or no offset → simplex.
     let split_up_khz = call.as_deref().and_then(|c| {
         spots
@@ -35963,6 +36487,10 @@ fn work_spot(
 
 /// The desktop and Remote inspect the same station-owned cluster evidence.
 /// A browser cannot erase a pile-up offset by omitting it from its request.
+///
+/// The row that was clicked comes first: its split is the one the operator saw. It is the row of
+/// this very call nearest to `freq_mhz`, as near as one row reaches, since a new spot may have moved
+/// it a little since. If it names no split, the freshest spot near it that names one gives it.
 fn work_spot_split_offset(
     spots: &tempo_net::cluster::SpotBuffer,
     call: &str,
@@ -35970,9 +36498,10 @@ fn work_spot_split_offset(
     now: std::time::Instant,
 ) -> Option<f64> {
     let call = call.to_uppercase();
-    spots
+    let near: Vec<_> = spots
         .recent_within(now, std::time::Duration::from_secs(1800))
         .into_iter()
+        .rev() // newest first
         .filter(|cs| {
             // Slash-boundary tolerance never matches K9A with K9AB. Restrict
             // the frequency neighborhood so another band cannot supply split.
@@ -35982,6 +36511,16 @@ fn work_spot_split_offset(
                 || call.starts_with(&format!("{dx}/")))
                 && (cs.freq_mhz() - freq_mhz).abs() < 0.05
         })
+        .collect();
+    let off = |cs: &tempo_net::cluster::ClusterSpot| (cs.freq_khz - freq_mhz * 1000.0).abs();
+    let clicked = near
+        .iter()
+        .filter(|cs| cs.dx_call.eq_ignore_ascii_case(&call))
+        .filter(|cs| off(cs) <= tempo_net::cluster::MERGE_KHZ)
+        .min_by(|a, b| off(a).total_cmp(&off(b)));
+    clicked
+        .into_iter()
+        .chain(&near)
         .find_map(|cs| cs.split_offset_khz())
 }
 
@@ -36065,9 +36604,29 @@ fn set_cw_rst_sent(state: State<'_, SharedEngine>, rst: String) -> Result<(), St
 /// save. It changes only the speed an answer keys at.
 #[tauri::command(async)]
 fn set_cw_speed_match(state: State<'_, SharedEngine>, on: bool) -> Result<(), String> {
-    engine_lock(&state)
-        .set_cw_speed_match(on)
-        .map_err(|reason| format!("CW speed match was not saved ({reason:?})"))
+    save_from_cockpit(&state, "CW speed match was", |eng| {
+        eng.set_cw_speed_match(on)
+    })
+}
+
+/// A cockpit's switch or key editor saved: `press` puts the change in use holding the Engine lock,
+/// and its write is waited for with the lock let go, so a disk that does not answer holds up this
+/// answer and nothing else. `what` begins the sentence a refusal is told in.
+fn save_from_cockpit(
+    engine: &SharedEngine,
+    what: &str,
+    press: impl FnOnce(
+        &mut Engine,
+    ) -> Result<
+        tempo_app::engine::cockpit_save::CockpitSave,
+        tempo_app::remote_control::Reason,
+    >,
+) -> Result<(), String> {
+    let saved = press(&mut engine_lock(engine))
+        .map_err(|reason| format!("{what} not saved ({reason:?})"))?;
+    saved
+        .landed(engine)
+        .map_err(|e| format!("{what} not saved: {e}"))
 }
 
 /// Set the CW keyer speed in WPM (5–50).
@@ -36777,8 +37336,8 @@ fn get_voice_messages(state: State<'_, SharedEngine>) -> Result<Vec<VoiceMessage
 // ----- QSO recording (audio bridge): stream live RX capture to a WAV on disk -----
 
 /// Start recording the live RX audio to a timestamped WAV under `recordings/`. The radio
-/// loop streams capture to the file (no RAM buffer); recording persists across UI nav until
-/// `stop_qso_recording`. Only flips engine state — the loop (radio build) owns the file I/O.
+/// loop hands capture to the recordings' own thread, which writes the file; recording persists
+/// across UI nav until `stop_qso_recording`. Only flips engine state.
 #[tauri::command(async)]
 fn start_qso_recording(state: State<'_, SharedEngine>) -> Result<AppSnapshot, String> {
     #[cfg(feature = "radio")]
@@ -37298,10 +37857,11 @@ fn set_rtty_macros(
     profiles: serde_json::Value,
     active: serde_json::Value,
 ) -> Result<tempo_app::settings::Macros, String> {
-    let mut eng = engine_lock(&state);
-    eng.save_rtty_macros(profiles, active)
-        .map_err(|reason| format!("RTTY macros were not saved ({reason:?})"))?;
-    Ok(eng.settings().macros.clone())
+    save_from_cockpit(&state, "RTTY macros were", |eng| {
+        eng.save_rtty_macros(profiles, active)
+    })?;
+    let macros = engine_lock(&state).settings().macros.clone();
+    Ok(macros)
 }
 
 /// The ESM switch in the CW, RTTY or Phone cockpit's TX dock (`cockpit`: `cw`, `rtty`, `phone`):
@@ -37313,9 +37873,9 @@ fn set_contest_esm(
     cockpit: String,
     on: bool,
 ) -> Result<(), String> {
-    engine_lock(&state)
-        .set_contest_esm(&cockpit, on)
-        .map_err(|reason| format!("Enter Sends Message was not saved ({reason:?})"))
+    save_from_cockpit(&state, "Enter Sends Message was", |eng| {
+        eng.set_contest_esm(&cockpit, on)
+    })
 }
 
 /// The PSK cockpit's macro editor and its Everyday/Contest switch (#316) — `set_rtty_macros`'
@@ -37328,10 +37888,11 @@ fn set_psk_macros(
     profiles: serde_json::Value,
     active: serde_json::Value,
 ) -> Result<tempo_app::settings::Macros, String> {
-    let mut eng = engine_lock(&state);
-    eng.save_psk_macros(profiles, active)
-        .map_err(|reason| format!("PSK macros were not saved ({reason:?})"))?;
-    Ok(eng.settings().macros.clone())
+    save_from_cockpit(&state, "PSK macros were", |eng| {
+        eng.save_psk_macros(profiles, active)
+    })?;
+    let macros = engine_lock(&state).settings().macros.clone();
+    Ok(macros)
 }
 
 /// The CW cockpit's key editor: `macros.cwProfiles` + `macros.activeCwProfile` in one atomic write
@@ -37344,10 +37905,11 @@ fn set_cw_macros(
     profiles: serde_json::Value,
     active: serde_json::Value,
 ) -> Result<tempo_app::settings::Macros, String> {
-    let mut eng = engine_lock(&state);
-    eng.save_cw_macros(profiles, active)
-        .map_err(|reason| format!("CW macros were not saved ({reason:?})"))?;
-    Ok(eng.settings().macros.clone())
+    save_from_cockpit(&state, "CW macros were", |eng| {
+        eng.save_cw_macros(profiles, active)
+    })?;
+    let macros = engine_lock(&state).settings().macros.clone();
+    Ok(macros)
 }
 
 /// The contest logger window's panel slug: the whole contest screen and the log line, for a
@@ -40177,7 +40739,7 @@ fn qrz_access(engine: &SharedEngine) -> Result<QrzAccess, String> {
     let owncall = engine_lock(engine).settings().mycall.trim().to_string();
     let key = qrz_logbook_key(engine)?.ok_or_else(|| {
         "No QRZ Logbook API key stored — this is the per-logbook key from logbook.qrz.com \
-         (Settings ▸ Services ▸ Confirmations ▸ QRZ), not your QRZ password."
+         (Settings ▸ Uploads and lookups ▸ Confirmations ▸ QRZ), not your QRZ password."
             .to_string()
     })?;
     Ok(QrzAccess {
@@ -41703,7 +42265,7 @@ fn read_need_alerts(
         // Re-sort: an activation that is ALSO a new one must land among the new ones.
         alerts.sort_by(|x, y| y.priority.cmp(&x.priority));
     }
-    // THE WATCH LIST (Settings ▸ Spots & Alerts): a heard station it names tops the board even
+    // THE WATCH LIST (Settings ▸ Spots and alerts): a heard station it names tops the board even
     // when it advances no award — operator 2026-09-24, "watched counts as needed", which is what
     // the retired wanted list did, fed now by the list the operator edits. Matched as the WATCH
     // tile matches the roster, the Stations list and Spots (`tempo_app::watchlist::watched`:
@@ -42990,7 +43552,7 @@ fn hrdlog_stamp(result: &str) -> (bool, ConnDetail) {
         "authFail" => (
             false,
             conn_detail!(
-                "HRDLog would not accept the upload code — check it in Settings ▸ Services ▸ \
+                "HRDLog would not accept the upload code — check it in Settings ▸ Uploads and lookups ▸ \
                  Confirmations ▸ HRDLog."
             ),
         ),
@@ -43021,7 +43583,7 @@ fn wrl_stamp(result: &str) -> (bool, ConnDetail) {
             false,
             conn_detail!(
                 "World Radio League would not accept the API key — check it in Settings ▸ \
-                 Services ▸ Confirmations ▸ World Radio League."
+                 Uploads and lookups ▸ Confirmations ▸ World Radio League."
             ),
         ),
         "pending" => (
@@ -43106,7 +43668,7 @@ fn cloudlog_stamp(class: propagation::live::cloudlog::CloudlogFailure) -> ConnDe
         F::NotConfigured => conn_detail!(
             "nothing was sent — the Cloudlog instance URL, API key or station profile id is \
              missing, or the URL is not https:// (plain http:// is for an address on your own \
-             network only). Set them in Settings ▸ Services ▸ Confirmations ▸ \
+             network only). Set them in Settings ▸ Uploads and lookups ▸ Confirmations ▸ \
              Cloudlog / Wavelog."
         ),
         F::Unreachable => conn_detail!(
@@ -43115,13 +43677,13 @@ fn cloudlog_stamp(class: propagation::live::cloudlog::CloudlogFailure) -> ConnDe
              connection log has the exact message."
         ),
         F::Credentials => conn_detail!(
-            "the instance rejected the API key — check it in Settings ▸ Services ▸ \
+            "the instance rejected the API key — check it in Settings ▸ Uploads and lookups ▸ \
              Confirmations ▸ Cloudlog / Wavelog, and that \
              it is not a read-only key."
         ),
         F::NotAnApi => conn_detail!(
             "the URL answered, but not as a Cloudlog/Wavelog QSO API — check the instance URL \
-             in Settings ▸ Services ▸ Confirmations ▸ Cloudlog / Wavelog (Nexus appends \
+             in Settings ▸ Uploads and lookups ▸ Confirmations ▸ Cloudlog / Wavelog (Nexus appends \
              /index.php/api/qso itself)."
         ),
         F::RecordRefused => conn_detail!(
@@ -46800,7 +47362,7 @@ use screen_reason::ScreenReason;
 /// No key stored. Not a service failure at all, and the remedy is a Settings field.
 const QRZ_SYNC_NO_KEY: ConnDetail = conn_detail!(
     "no QRZ Logbook API key is stored — this is the per-logbook key from logbook.qrz.com \
-     (Settings ▸ Services ▸ Confirmations ▸ QRZ), not the QRZ password."
+     (Settings ▸ Uploads and lookups ▸ Confirmations ▸ QRZ), not the QRZ password."
 );
 /// The sync never got an answer. D#181's lesson: a transport failure is not a credential
 /// failure, and sending the operator to check their key is exactly the wrong misdirection.
@@ -46833,7 +47395,7 @@ const QRZ_SYNC_NO_PROGRESS: ConnDetail = conn_detail!(
 );
 /// QRZ answered and refused. The class; never QRZ's wording, which is the leak.
 const QRZ_SYNC_REFUSED: ConnDetail = conn_detail!(
-    "QRZ took the request and refused it — check the Logbook API key in Settings ▸ Services ▸ \
+    "QRZ took the request and refused it — check the Logbook API key in Settings ▸ Uploads and lookups ▸ \
      Confirmations ▸ QRZ. This session's connection log has QRZ's own wording."
 );
 
@@ -47166,7 +47728,7 @@ fn sync_qrz_from_keychain(
             detail: QRZ_SYNC_NO_KEY,
             message: ScreenReason::new(
                 "No QRZ Logbook API key stored — this is the per-logbook key from \
-                 logbook.qrz.com (Settings ▸ Services ▸ Confirmations ▸ QRZ), NOT your \
+                 logbook.qrz.com (Settings ▸ Uploads and lookups ▸ Confirmations ▸ QRZ), NOT your \
                  QRZ password."
                     .to_string(),
             ),
@@ -48923,7 +49485,7 @@ async fn callbook_lookup_live(
             which.push("HamQTH");
         }
         Err(format!(
-            "Callbook lookup needs your {} password — add it in Settings ▸ Logbook ▸ Callbook \
+            "Callbook lookup needs your {} password — add it in Settings ▸ Uploads and lookups ▸ Callbook \
              lookups. \
              For QRZ this is your QRZ.com login password, NOT the Logbook API key (that key \
              only uploads QSOs).",
@@ -49593,7 +50155,7 @@ async fn qrz_test_connection_impl(profile: Option<&str>, mycall: &str) -> Result
     let QrzBookKey { user, key } =
         pick_qrz_logbook_key(profile.map(String::from).as_slice(), &read_keychain_secret)?
         .ok_or_else(|| {
-            "No QRZ Logbook API key stored — note this is the per-logbook key from              logbook.qrz.com (Settings ▸ Logbook ▸ API), NOT your QRZ password."
+            "No QRZ Logbook API key stored — note this is the per-logbook key from              logbook.qrz.com (Settings ▸ Uploads and lookups ▸ Confirmations ▸ QRZ), NOT your QRZ password."
                 .to_string()
         })?;
     let body = tempo_core::qrz::build_status_body(&key);
@@ -49890,6 +50452,14 @@ mod upload_record_tests {
 
         const NOW: i64 = 1_792_324_800;
 
+        /// Where these tests' programs stand and Nexus is told to find them: a loopback address of
+        /// their own, not 127.0.0.1. Other tests' left-over clients go on dialling 127.0.0.1 at ports
+        /// these tests may be handed, and one was counted as a second copy. At this address nobody
+        /// else connects, so every connection that arrives is Nexus's and counts, one with nothing on
+        /// it included: that is a fault too (#612). (Linux, where all of 127.0.0.0/8 is this
+        /// computer; macOS would need an alias.)
+        const HERE: std::net::Ipv4Addr = std::net::Ipv4Addr::new(127, 77, 0, 1);
+
         /// One test at a time: a port one lets go of is not then another's listener.
         static PORTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
         fn one_at_a_time() -> std::sync::MutexGuard<'static, ()> {
@@ -49914,7 +50484,7 @@ mod upload_record_tests {
             let (port, s) = crate::lan_client::tests::ports_below_the_ephemeral_range()
                 .find_map(|port| {
                     let s = unlistened();
-                    let at = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+                    let at = std::net::SocketAddr::from((HERE, port));
                     s.bind(&at.into()).ok().map(|()| (port, s))
                 })
                 .expect("a free port below the ephemeral range");
@@ -49984,24 +50554,41 @@ mod upload_record_tests {
             let l = listen(port);
             close(l);
             assert!(
-                std::net::TcpListener::bind(("127.0.0.1", port)).is_err(),
+                std::net::TcpListener::bind((HERE, port)).is_err(),
                 "another test's listener took the closed port"
             );
             assert!(
                 unlistened()
-                    .bind(&std::net::SocketAddr::from(([127, 0, 0, 1], port)).into())
+                    .bind(&std::net::SocketAddr::from((HERE, port)).into())
                     .is_err(),
                 "and a plain bind"
             );
             assert!(
-                std::net::TcpStream::connect(("127.0.0.1", port)).is_err(),
+                std::net::TcpStream::connect((HERE, port)).is_err(),
                 "nothing answers"
             );
             let l = listen(port);
-            let c = std::net::TcpStream::connect(("127.0.0.1", port));
+            let c = std::net::TcpStream::connect((HERE, port));
             assert!(c.is_ok(), "open again");
             drop(c);
             assert_eq!(arrived(&l).len(), 1);
+        }
+
+        /// The other promise ([`HERE`]): a stranger dialling the port at 127.0.0.1 does not reach the
+        /// stand-in, and a connection of Nexus's own with nothing on it does, and counts.
+        #[test]
+        fn a_stranger_never_arrives_and_an_empty_connection_of_nexus_counts() {
+            let port = free_port();
+            let l = listen(port);
+            // Bounded: some machines drop a dial to a closed port instead of refusing it.
+            let _ = std::net::TcpStream::connect_timeout(
+                &(std::net::Ipv4Addr::LOCALHOST, port).into(),
+                std::time::Duration::from_millis(100),
+            );
+            assert_eq!(arrived(&l).len(), 0, "a stranger");
+            let (host, _, _) = target(port);
+            drop(std::net::TcpStream::connect((host.as_str(), port)).unwrap());
+            assert_eq!(arrived_next(&l), [""], "Nexus's own");
         }
 
         /// What has come in, one entry a connection: the directive, empty if it brought none.
@@ -50036,14 +50623,6 @@ mod upload_record_tests {
             }
         }
 
-        /// The connections that have come in at a stand-in N3FJP carrying a command, as everything
-        /// Nexus sends it does. One with none is not Nexus's: a socket elsewhere still aimed at a
-        /// port the test was then handed (CI once counted one, in a run where Nexus wrote no N3FJP
-        /// line at all).
-        fn n3fjp_commands(l: &TcpListener) -> usize {
-            arrived(l).iter().filter(|d| d.contains("<CMD>")).count()
-        }
-
         /// The calls in what `arrived` read. A connection that brought no contact panics.
         fn calls(got: &[String]) -> Vec<String> {
             got.iter()
@@ -50060,7 +50639,7 @@ mod upload_record_tests {
         fn engine(n3fjp_port: u16) -> SharedEngine {
             let mut e = tempo_app::engine::Engine::new("W9XYZ", "EN61", 0);
             let mut s = e.settings().clone();
-            s.n3fjp_host = "127.0.0.1".into();
+            s.n3fjp_host = HERE.to_string();
             s.n3fjp_port = n3fjp_port;
             e.apply_settings(s);
             std::sync::Arc::new(std::sync::Mutex::new(e))
@@ -50120,7 +50699,7 @@ mod upload_record_tests {
         }
 
         fn target(dxk_port: u16) -> (String, u16, bool) {
-            ("127.0.0.1".to_string(), dxk_port - 1, false)
+            (HERE.to_string(), dxk_port - 1, false)
         }
 
         fn pass(
@@ -50511,7 +51090,7 @@ mod upload_record_tests {
 
             pass(&engine, gone, port, true, &mut wait);
             assert_eq!(arrived(&dxkeeper).len(), 0, "not DXKeeper");
-            assert_eq!(n3fjp_commands(&n3fjp), 0, "and not a service");
+            assert_eq!(arrived(&n3fjp).len(), 0, "and not a service");
             assert!(take(&engine).is_empty());
             assert_eq!(waiting(&engine), 0);
 
@@ -50803,7 +51382,7 @@ mod upload_record_tests {
             {
                 let mut e = crate::engine_lock(&engine);
                 let mut s = e.settings().clone();
-                s.adif_tcp_host = "127.0.0.1".into();
+                s.adif_tcp_host = HERE.to_string();
                 s.adif_tcp_port = port;
                 e.apply_settings(s);
             }
@@ -51415,7 +51994,7 @@ static QRZ_CORRECT_MISS: std::sync::Mutex<Option<(tempo_core::qrz::QrzMissRecove
 
 /// No key for the correction, in the same sentence the push path uses.
 const QRZ_CORRECT_NO_KEY: &str =
-    "No QRZ Logbook API key stored — set it in Settings ▸ Services ▸ Confirmations ▸ QRZ.";
+    "No QRZ Logbook API key stored — set it in Settings ▸ Uploads and lookups ▸ Confirmations ▸ QRZ.";
 
 /// The per-logbook API key a correction of `record` is made with: the one its upload took
 /// ([`qrz_push_call_and_profiles`]), the key of the profile it was LOGGED under, else the
@@ -52065,7 +52644,7 @@ fn clublog_push_qso_impl(
     // API key: Settings first, else the build-time baked key (official installer).
     let api_key = effective_clublog_key(&api_setting);
     if api_key.is_empty() {
-        return Err("This build has no ClubLog application key. Official installers bundle one; building from source, get a free key at clublog.org/requestapikey.php and add it in Settings ▸ Confirmations.".to_string());
+        return Err("This build has no ClubLog application key. Official installers bundle one; building from source, get a free key at clublog.org/requestapikey.php and add it in Settings ▸ Uploads and lookups ▸ Confirmations.".to_string());
     }
     if email.is_empty() {
         return Err("Set your ClubLog email in Settings first.".to_string());
@@ -52984,7 +53563,7 @@ fn cloudlog_refusal_line(
         F::Refused => "the instance refused the upload",
     };
     Some(format!(
-        "not retrying the QSO with {call}: {why}. Fix it in Settings ▸ Services ▸ \
+        "not retrying the QSO with {call}: {why}. Fix it in Settings ▸ Uploads and lookups ▸ \
          Confirmations ▸ Cloudlog / Wavelog. This contact is not sent again on its own — to add \
          it afterwards, use Logbook ▸ Export ADIF and import the file into Wavelog or Cloudlog"
     ))
@@ -56567,8 +57146,9 @@ fn fd_club_allow_back(state: State<'_, SharedEngine>, posid: String) -> FdRemove
 }
 
 /// A host button's change to the club, then — with the Engine lock released — the club journal
-/// it appended to fsynced ([`tempo_app::fdevent::ClubJournal::sync`]), as the club link's own
-/// changes are.
+/// it added to waited on ([`tempo_app::club_journal::ClubJournal::sync`]), as the club link's own
+/// changes are. The change stands whatever the disk says: the journal keeps the line, tries again
+/// until it is saved, and says so in the diagnostic log.
 fn club_journaled<T>(state: &SharedEngine, f: impl FnOnce(&mut Engine) -> T) -> T {
     let (out, journal) = {
         let mut e = engine_lock(state);
@@ -56576,7 +57156,7 @@ fn club_journaled<T>(state: &SharedEngine, f: impl FnOnce(&mut Engine) -> T) -> 
         (out, e.fd_club_journal())
     };
     if let Some(j) = journal {
-        j.sync();
+        let _ = j.sync();
     }
     out
 }
@@ -57976,7 +58556,7 @@ mod repeater_search_tests {
         let mut refused = Fixture::new(Ok(HEARHAM_EN52));
         refused.token = "rbuapp_refused".into();
         refused.repeaterbook = Err(
-            "RepeaterBook: token rejected — check the token in Settings ▸ Services ▸ Confirmations"
+            "RepeaterBook: token rejected — check the token in Settings ▸ Uploads and lookups ▸ Confirmations"
                 .into(),
         );
         let r = refused.search(EN52).expect("a refused token");
@@ -58665,11 +59245,11 @@ fn broker_bind_backoff(attempts: u32) -> std::time::Duration {
 fn broker_bind_message(port: u16, err: &std::io::Error) -> String {
     if err.kind() == std::io::ErrorKind::AddrInUse {
         format!(
-            "Not sharing this radio: another program is already listening on 127.0.0.1:{port}              — usually your own rigctld, a second copy of Nexus, or another radio's daemon.              Nexus does not need this port to drive the radio, so if that other program is the              one you want, switch off \"Share this radio with other programs\" in Settings ▸              Radio. To go on sharing through Nexus instead, set \"Sharing port\" to a number              nothing else uses. Retrying quietly."
+            "Not sharing this radio: another program is already listening on 127.0.0.1:{port}              — usually your own rigctld, a second copy of Nexus, or another radio's daemon.              Nexus does not need this port to drive the radio, so if that other program is the              one you want, switch off \"Share this radio with other programs\" in Settings ▸              Other programs. To go on sharing through Nexus instead, set \"Sharing port\" to a number              nothing else uses. Retrying quietly."
         )
     } else {
         format!(
-            "Not sharing this radio: 127.0.0.1:{port} was refused — {err}. Set \"Sharing port\"              in Settings ▸ Radio to a port this computer will allow, or switch off \"Share this              radio with other programs\". Retrying quietly."
+            "Not sharing this radio: 127.0.0.1:{port} was refused — {err}. Set \"Sharing port\"              in Settings ▸ Other programs to a port this computer will allow, or switch off \"Share this              radio with other programs\". Retrying quietly."
         )
     }
 }
@@ -58961,11 +59541,14 @@ fn program_key_refusal(e: &Engine, voice_mem: bool) -> String {
     // context hold — the band or radio moved under a client that had permission — which
     // has no accessor of its own and is the only remaining way to get here.
     if !e.settings().cat_broker_ptt {
-        "\"Other programs may key transmit\" is off in Settings ▸ Radio".to_string()
+        "\"Other programs may key transmit\" is off in Settings ▸ Power and safety".to_string()
     } else if !e.tx_enabled() {
         "Enable TX is off in Nexus — arm transmit before an external program can key".to_string()
     } else if !e.tx_allowed() {
-        "transmit is not allowed here (license privileges or band edge on this dial)".to_string()
+        e.other_dial_lock_text().unwrap_or_else(|| {
+            "transmit is not allowed here (license privileges or band edge on this dial)"
+                .to_string()
+        })
     } else if let Some(why) = e.outside_key_passband_refusal() {
         why
     } else if !e.outside_key_allowed() {
@@ -60452,6 +61035,8 @@ fn quit_cleanup(app_handle: &tauri::AppHandle) {
     if QUIT_CLEANUP_RAN.swap(true, Ordering::SeqCst) {
         return;
     }
+    // From here on nothing more starts towards the Open Spotting Network. A flag, and no wait.
+    osn::closing();
     // Each step is timed for the `clean shutdown` line at the end: a slow quit says in the
     // operator's log where the time went. Timing only — the order and the steps are unchanged.
     tempo_core::applog::info("startup", "quit: started");
@@ -60508,6 +61093,12 @@ fn quit_cleanup(app_handle: &tauri::AppHandle) {
         )
     };
     times.logbook = step.elapsed();
+    // The QSO recording the radio loop ended as it stopped, and the periods it was saving: after the
+    // logbook, which cannot be made again.
+    let step = std::time::Instant::now();
+    settle_recordings();
+    settle_last_lines();
+    times.recordings = step.elapsed();
     // The last approval or removal made at the shack for Remote, still on its way to the credential
     // store on the writer's thread: one lost here would leave a removed browser in the record the
     // next launch reads. Over at once with nothing to save, and bounded: a store that does not
@@ -60525,6 +61116,7 @@ fn quit_cleanup(app_handle: &tauri::AppHandle) {
     // a share that is away cannot hold the exit.
     let step = std::time::Instant::now();
     log_copy::at_exit(app_handle.state::<SharedEngine>().inner());
+    log_folder::note_at_quit();
     times.log_copy = step.elapsed();
     // LAST: a clean exit is itself diagnostic — its absence in the file says the process
     // died rather than quit. Bounded wait; a wedged writer can never hold up an exit. The line
@@ -60549,11 +61141,13 @@ struct QuitTimes {
     settings: std::time::Duration,
     logbook: std::time::Duration,
     logbook_steps: LogbookTimes,
+    recordings: std::time::Duration,
     /// The log's automatic copy, when one was due.
     log_copy: std::time::Duration,
 }
 
-/// An Engine lock wait, or a log copy, shorter than this is not worth a word in the quit's line.
+/// An Engine lock wait, a log copy, or the end of the recordings, shorter than this is not worth a
+/// word in the quit's line.
 const QUIT_LOCK_WAIT_WORTH_NAMING: std::time::Duration = std::time::Duration::from_millis(100);
 
 /// The quit's last line: `clean shutdown (quit 1840 ms: radio 1620 ms, …)`.
@@ -60580,6 +61174,11 @@ fn clean_shutdown_line(total: std::time::Duration, t: &QuitTimes) -> String {
     } else {
         String::new()
     };
+    let recordings = if t.recordings >= QUIT_LOCK_WAIT_WORTH_NAMING {
+        format!(", recordings {} ms", ms(t.recordings))
+    } else {
+        String::new()
+    };
     let copy = if t.log_copy >= QUIT_LOCK_WAIT_WORTH_NAMING {
         format!(", log copy {} ms", ms(t.log_copy))
     } else {
@@ -60588,7 +61187,7 @@ fn clean_shutdown_line(total: std::time::Duration, t: &QuitTimes) -> String {
     format!(
         "clean shutdown (quit {} ms: geometry {} ms, radio {} ms, intake {} ms, js8 {} ms, \
          decode logs {} ms{decode_lock}, settings {} ms, logbook {} ms [shared log {} ms{}, \
-         store {} ms{journals}]{copy})",
+         store {} ms{journals}]{recordings}{copy})",
         ms(total),
         ms(t.geometry),
         ms(t.radio),
@@ -60639,6 +61238,7 @@ mod quit_timing_tests {
                 store: Duration::from_millis(170),
                 journals: Some(Duration::from_millis(9)),
             },
+            recordings: Duration::ZERO,
             log_copy: Duration::ZERO,
         }
     }
@@ -60695,10 +61295,12 @@ mod quit_timing_tests {
         let quiet = clean_shutdown_line(Duration::from_millis(3000), &times());
         assert!(!quiet.contains("engine lock"), "{quiet}");
         assert!(!quiet.contains("log copy"), "{quiet}");
+        assert!(!quiet.contains("recordings"), "{quiet}");
+        t.recordings = Duration::from_millis(250);
         t.log_copy = Duration::from_millis(900);
         let copied = clean_shutdown_line(Duration::from_millis(3000), &t);
         assert!(
-            copied.ends_with("store 170 ms], log copy 900 ms)"),
+            copied.ends_with("store 170 ms], recordings 250 ms, log copy 900 ms)"),
             "{copied}"
         );
     }
@@ -60879,6 +61481,10 @@ async fn prepare_update_install(app: tauri::AppHandle) -> Result<(), String> {
         persist_other_journals(&app);
         // …and the last settings change, which the installer's exit would otherwise drop.
         flush_settings();
+        // …and what has been recorded so far: a recording still running reads whole up to here.
+        settle_recordings();
+        // …and what the club took and the CI-V log recorded.
+        settle_last_lines();
         // …and the last approval or removal made for Remote, waited for as a quit waits: last, and
         // no longer.
         let kept = app
@@ -61329,6 +61935,18 @@ pub fn run() {
     // One radio, one window: every window's claims live in the BASE profile's folder, so any
     // window sees any other's (`tempo_app::radio_claim`). Before anything can claim or switch.
     tempo_app::radio_claim::init(config_dir_for(None).join("radio-claims"));
+
+    // ⛔ The folder the log is kept in is gone, or the log in it: ask before anything is made or
+    // opened there, or anywhere else (`log_folder`). Past the profile lock, so a second click
+    // brings this question forward instead of asking twice.
+    if let Some(question) = log_folder::ask() {
+        // A rigctld/rotctld a crash left running keeps the radio's port, and may hold its PTT, for
+        // as long as nobody answers: the sweep a start makes, by the same rule, made here first.
+        #[cfg(feature = "radio")]
+        tempo_audio::rigctld_proc::init_orphan_ledger(config_dir_for(None).join("daemon-pids"));
+        log_folder::run(question);
+        return;
+    }
 
     // First launch of a radio profile: seed its per-instance settings from the default (shared)
     // profile so the new window inherits the radios list + all prefs — otherwise it would boot on
@@ -62244,6 +62862,7 @@ fn start_on_the_logbook(
         // A log that cannot be kept at all stops the launch here, before anything starts.
         let adopted = adopt_logbook(&mut eng, &logbook_path(), logbook_store);
         adopted?;
+        log_folder::hear_of_writes(&eng);
         // Club-sync position identity: generated once (8 hex), persisted, and
         // never edited — QSO ids are (posid, seq), so a changed id would
         // re-push every contact as new.
@@ -62375,6 +62994,8 @@ fn start_on_the_logbook(
             // Nothing to do with QRZ: this thread's tick is where a window learns that another one
             // on its data folder turned the log's automatic copy on.
             log_copy::look_out(&sync_engine);
+            // And where a contact logged by a window still open on the log's old folder comes in.
+            log_folder::look_out(&sync_engine);
             // On a Client of a shared station log the sync is Home's: its confirmations reach
             // this computer on Home's feed.
             let (on, hours, last) = {
@@ -62775,7 +63396,7 @@ fn start_on_the_logbook(
                 conn_log(
                     "ClubLog",
                     "error",
-                    "auto-upload paused — no ClubLog credentials stored (set them in Settings ▸ Confirmations)",
+                    "auto-upload paused — no ClubLog credentials stored (set them in Settings ▸ Uploads and lookups ▸ Confirmations)",
                 );
             }
             if creds_ready == Some(true) {
@@ -63118,11 +63739,11 @@ fn start_on_the_logbook(
                     };
                     if let Some((port, contest)) = want_host.filter(|(p, _)| may_try(*p)) {
                         // Journal + club log first, so the first join sees state.
-                        let started = {
-                            let mut e = engine_lock(&mgr_engine);
-                            let name = e.settings().fd_event_name.clone();
-                            e.fd_host_start(fd_event_journal_path(&name, &contest))
-                        };
+                        let name = engine_lock(&mgr_engine).settings().fd_event_name.clone();
+                        let started = tempo_app::fdbridge::start_hosting(
+                            &mgr_engine,
+                            fd_event_journal_path(&name, &contest),
+                        );
                         // A club the engine will not host is not a port problem: it says
                         // its own reason, and nothing about the port.
                         let bound = started
@@ -63138,7 +63759,7 @@ fn start_on_the_logbook(
                                         tempo_app::fdevent::HostFailure::of_bind(&e),
                                         format!(
                                             "couldn't host on port {port}: {e} — change the \
-                                             Host port in Settings ▸ Contesting or stop the \
+                                             Host port in Settings ▸ Contests or stop the \
                                              program using it."
                                         ),
                                     )
@@ -63327,7 +63948,7 @@ fn start_on_the_logbook(
                             Err(e) => {
                                 let msg = format!(
                                     "couldn't serve the scoreboard on port {port}: {e} — \
-                                     change the Board port in Settings ▸ Contesting or stop \
+                                     change the Board port in Settings ▸ Contests or stop \
                                      the program using it. Retrying quietly."
                                 );
                                 {
@@ -63432,7 +64053,7 @@ fn start_on_the_logbook(
                             Err(e) => {
                                 let msg = format!(
                                     "couldn't serve Connect on port {port}: {e} — change the \
-                                     port in Settings ▸ Appearance or stop the program using \
+                                     port in Settings ▸ Remote or stop the program using \
                                      it. Retrying quietly."
                                 );
                                 {
@@ -63500,6 +64121,7 @@ fn finish_launch(handle: tauri::AppHandle, d: BuildDeps, rest: LaunchRest) {
             "converting log.adi into the logbook database; the splash says so",
         );
     }
+    log_folder::log_opens();
     let logbook_store = open_logbook_store(&log, network, &mut |p| {
         if let Some(notes) = &notes {
             let _ = notes.send(SplashNote::Converting {
@@ -63529,6 +64151,7 @@ fn finish_launch(handle: tauri::AppHandle, d: BuildDeps, rest: LaunchRest) {
     }
     LAUNCH_ATTACHED.store(true, std::sync::atomic::Ordering::SeqCst);
     tempo_core::applog::info("startup", "logbook attached; starting what waits on it");
+    log_folder::log_open(&d.engine);
     handle.manage(remote_service_for(
         &d,
         handle.state::<remote_monitor::Publisher>().inner().clone(),
@@ -72909,6 +73532,146 @@ mod tests {
         )));
     }
 
+    /// A spot a node was asked for after the login stands in the lists at its own age, and is news
+    /// to nobody: no feed health, nothing on the SDR panadapter, and nothing in an unassisted
+    /// entry's lists. A live spot, the control, is all of them.
+    #[test]
+    fn a_spot_from_before_the_login_is_in_the_lists_and_announced_nowhere() {
+        use std::sync::atomic::Ordering::Relaxed;
+        let station = BoardStation::on_the_air(
+            tempo_app::engine::Engine::new("KD9TAW", "EN52", 0),
+            &["K1ABC"],
+            &[],
+        );
+        let health: crate::SharedHealth = Default::default();
+        let spot = |dx: &str| tempo_net::cluster::ClusterSpot {
+            spotter: "W3LPL".into(),
+            dx_call: dx.into(),
+            freq_khz: 14_025.0,
+            comment: "CW 18 dB".into(),
+            time_utc: None,
+            received_unix: 0,
+            corroborators: Vec::new(),
+            rbn: false,
+        };
+        let min = |m: u64| std::time::Duration::from_secs(m * 60);
+        crate::take_past_spot(&station.spots, &spot("DL1ABC"), min(10));
+        crate::take_past_spot(&station.spots, &spot("F5XYZ"), min(17));
+        crate::take_past_spot(&station.spots, &spot("G0OLD"), min(21));
+        let now = crate::now_unix();
+
+        let age = |dx: &str| {
+            let spots = station.spots.lock().unwrap();
+            let held = spots.recent_within(std::time::Instant::now(), SPOTS_WINDOW);
+            let row = held.into_iter().find(|s| s.dx_call == dx)?;
+            Some((now - row.received_unix as i64 + 30) / 60)
+        };
+        assert_eq!(age("DL1ABC"), Some(10));
+        assert_eq!(age("F5XYZ"), Some(17));
+        assert_eq!(age("G0OLD"), None, "older than the Spots list goes back");
+        // The Needed board has the ten-minute-old one, and not the one past its own 15 minutes.
+        let on = |rows: &[propagation::NeedAlert], dx: &str| rows.iter().any(|a| a.call == dx);
+        let board = station.board();
+        assert!(on(&board, "DL1ABC") && on(&board, "K1ABC"), "{board:?}");
+        assert!(!on(&board, "F5XYZ"));
+        let row = board.iter().find(|a| a.call == "DL1ABC").unwrap();
+        let ago = now - row.admitted_at.expect("its own time");
+        assert!((598..=602).contains(&ago), "ten minutes ago: {ago}");
+
+        let announced = BoardStation {
+            spots: crate::tci_spots::live_spots(&station.spots),
+            ..station
+        }
+        .board();
+        assert!(on(&announced, "K1ABC"), "control: a live spot");
+        assert!(!on(&announced, "DL1ABC"), "not on the panadapter");
+        assert_eq!(health.cluster_last.load(Relaxed), 0);
+    }
+
+    /// A Work click takes its split from the row that was clicked, if that row names one, else from
+    /// the freshest spot near it that does, live or from before the login.
+    #[test]
+    fn a_work_click_takes_the_split_of_the_clicked_row_first() {
+        let spots: crate::SharedSpots = Default::default();
+        let spot = |dx: &str, khz: f64, comment: &str| tempo_net::cluster::ClusterSpot {
+            spotter: "W3LPL".into(),
+            dx_call: dx.into(),
+            freq_khz: khz,
+            comment: comment.into(),
+            time_utc: None,
+            received_unix: 0,
+            corroborators: Vec::new(),
+            rbn: false,
+        };
+        let click = |khz: f64| {
+            let now = std::time::Instant::now();
+            crate::work_spot_split_offset(&spots.lock().unwrap(), "3Y0J", khz / 1000.0, now)
+        };
+        let min = |m: u64| std::time::Duration::from_secs(m * 60);
+        let live = |s| crate::take_node_spot(&spots, &Default::default(), &s);
+        crate::take_past_spot(&spots, &spot("3Y0J", 14_020.0, "up 5"), min(15));
+        assert_eq!(click(14_025.0), Some(5.0), "control: the only one");
+        crate::take_past_spot(&spots, &spot("3Y0J", 14_025.0, "up 2"), min(5));
+        assert_eq!(click(14_025.0), Some(2.0), "the clicked row, the newer one");
+        assert_eq!(click(14_020.0), Some(5.0), "the clicked row, the older one");
+        live(spot("3Y0J", 14_030.0, "up 1"));
+        assert_eq!(click(14_020.0), Some(5.0), "a live one elsewhere is not it");
+        live(spot("3Y0J", 14_035.0, "loud"));
+        assert_eq!(click(14_035.0), Some(1.0), "it names none: the freshest");
+        assert_eq!(click(14_015.0), Some(1.0), "no row there: the freshest");
+        // The row moved a little between the picture and the click.
+        assert_eq!(click(14_020.6), Some(5.0), "the row it became");
+        // Two rows within reach of the click: the nearer.
+        live(spot("3Y0J", 14_022.5, "up 3"));
+        assert_eq!(click(14_021.0), Some(5.0));
+        assert_eq!(click(14_021.5), Some(3.0));
+        // The same station under another call, on the same frequency, is another row.
+        live(spot("3Y0J/MM", 14_020.0, "up 4"));
+        assert_eq!(click(14_020.0), Some(5.0));
+        // The number before the word, and a range: the clicked row's own, not the "up 5" near it.
+        live(spot("3Y0J", 14_017.0, "CW 3 up"));
+        assert_eq!(click(14_017.0), Some(3.0));
+        live(spot("3Y0J", 14_017.0, "up 10-15"));
+        assert_eq!(click(14_017.0), Some(10.0));
+    }
+
+    /// Where no test reaches: a past spot is offered to Pounce by nobody, its feed asks only while
+    /// the cluster is wanted and the entry is not unassisted, the skimmer feeds never ask, and the
+    /// opening detector runs before the past spots join the map.
+    #[test]
+    fn past_spots_raise_no_alert_and_skimmers_are_not_asked() {
+        let src = include_str!("lib.rs");
+        let body = |head: &str| -> &str {
+            let start = src.find(head).unwrap_or_else(|| panic!("no {head}"));
+            let len = src[start..].find("\n}\n").expect("its end");
+            &src[start..start + len]
+        };
+        let take = body("\nfn take_past_spot(");
+        let gate = take.find("if unassisted()").expect("the gate");
+        assert!(gate < take.find(".push_past(").expect("the push"));
+        for news in ["pounce_offer(", "hp.", "push_ranked("] {
+            assert!(!take.contains(news), "{news}");
+        }
+        assert!(
+            body("\nfn take_node_spot(").contains("pounce_offer("),
+            "control"
+        );
+        let node = body("\nfn start_human_cluster_feed(");
+        assert!(node.contains("cluster::run_catching_up("));
+        assert!(node.contains("wanted: &|| cluster_wanted() && !unassisted(),"));
+        let rbn = body("\nfn start_cluster_feed(");
+        assert!(rbn.contains("cluster::run(") && !rbn.contains("run_catching_up"));
+        let prop = body("\nasync fn get_propagation(");
+        let live = prop.find("buf.live_within(").expect("the live spots");
+        let detect = prop
+            .find("propagation::detect_openings_tracked(")
+            .expect("the detector");
+        let join = prop.find("wide.extend(past);").expect("the rest");
+        assert!(live < detect && detect < join);
+        assert!(!prop.contains("buf.recent_within("));
+        assert!(prop.contains("let to = if live { &mut wide } else { &mut past };"));
+    }
+
     /// The evidence ranking is the locality question the board asks OF THAT BAND, and
     /// nothing else — a rank that disagreed with the gate would evict the wrong voice.
     ///
@@ -80937,8 +81700,8 @@ mod tests {
 
     /// Editing a profile the station is not on during a CQ run is only written to disk: no settings
     /// apply, so the over already planned keys in its slot (the radio loop builds it with the Engine
-    /// unlocked, and an apply in between cancels it). CONTROL: the same over is cancelled by a
-    /// settings apply, which is what saving the profile the station is on still runs.
+    /// unlocked, and an apply that affects transmitting cancels it in between). CONTROL: the same
+    /// over is cancelled by such an apply.
     #[test]
     fn saving_a_profile_the_station_is_not_on_keeps_the_planned_over() {
         let _publishing = crate::publishing_saves();
@@ -80976,9 +81739,10 @@ mod tests {
         assert!(applied.is_none(), "the list alone: no settings apply");
         assert_eq!(e.settings().station_profiles[1].antenna, "Vertical");
         drop(e);
-        // CONTROL: a settings apply between plan and key cancels the over.
+        // CONTROL: an apply that changes a transmit setting between plan and key cancels the over.
         let plan = plan_cq(&engine, 2);
-        let now = engine_lock(&engine).settings().clone();
+        let mut now = engine_lock(&engine).settings().clone();
+        now.tx_watchdog_min += 1;
         crate::save_and_publish(&engine, now, false).expect("applied");
         let wave = plan.waveform.build();
         assert!(engine_lock(&engine).commit_tx(&plan, wave, 2).is_empty());

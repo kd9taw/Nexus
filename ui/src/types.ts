@@ -2290,12 +2290,20 @@ export interface RadioStatus {
    *  has acknowledged one, else the operator's dial. Lets the lock NAME the frequency it is
    *  judging instead of saying "this frequency" about one you may not be transmitting on. */
   txEmissionMhz?: number | null
+  /** The radio does not hold the FM repeater (or simplex channel) shown: it refused it, or gets it when the key is
+   *  up. `holds`: it transmits on `txEmissionMhz`, by the shift it last confirmed. `unknown`: its shift is not known,
+   *  so neither is where it transmits. Absent when the radio holds what is shown. */
+  repeaterNotTaken?: 'holds' | 'unknown'
   /** Upper sideband is the only phone the licence allows where this radio transmits (60 m, every
    *  US class): the Phone cockpit greys its LSB, AM and FM picks. Absent when false. */
   phoneUsbOnly?: boolean
   /** The licence lock is the phone MODE alone: LSB, AM or FM on 60 m, where a USB pick would key.
    *  Name that rule instead of the frequency. `txAllowed` is false with it. Absent when false. */
   phoneModeRefused?: boolean
+  /** The licence lock is another dial than the one shown: one the radio may transmit on while the
+   *  operator listens on the other receiver. `mhz` null = the radio has not said what it is. Name
+   *  that dial (`features/txOtherDial.ts`). `txAllowed` is false with it. Absent otherwise. */
+  txOtherDial?: { receiver: 'main' | 'sub'; mhz: number | null } | null
   /** The licence lock is the data MODE alone: the same over in another mode would key. `rule`
    *  names why — wider than 2.8 kHz below 28.3 MHz, faster than 300 baud on 2200 m and 630 m, or
    *  MSK144's signal at its fixed 1500 Hz centre — and `mode` is the mode as picked ("Q65-30E").
@@ -2351,6 +2359,10 @@ export interface RadioStatus {
    *  its mic, so Nexus's own Flex client kept the key off the air. Cleared by the next press that
    *  keys or fails for another reason; absent otherwise, and from a station older than it. */
   pttRefused?: PttRefused | null
+  /** True while the operator still holds a PTT press that a stop, TX Off or anything else that
+   *  turned TX off has ended: nothing is on the air from it, and TX On does not bring it back.
+   *  Gone once PTT is let go; absent otherwise, and from a station older than it. */
+  pttDropped?: boolean
   /** The last computer-microphone over that ended, or never keyed, for a reason the operator did not
    *  choose (crates/tempo-app/src/engine/pc_mic.rs). Absent until it happens. */
   pcMicEnded?: PcMicEnded | null
@@ -3305,7 +3317,15 @@ export interface LogCopyView {
 export interface DataCopyReport {
   files: number
   bytes: number
+  /** The log in the chosen folder that a copy would have replaced: nothing was copied. */
+  there?: DataFolderLogThere
 }
+
+/** What stands in the way of a copy (mirror of Rust log_folder::LogThere): a log with contacts, one
+ *  that cannot be read, one another Nexus has open, one from a copy that was cut off, or what is left of an emptied one. */
+export type DataFolderLogThere =
+  | { what: 'contacts'; contacts: number }
+  | { what: 'unreadable' | 'inUse' | 'cutOff' | 'remains' }
 
 /** Result of "Auto-test ports": the working (port, baud, Hamlib model) the prober
  * auto-selected, or found=false with a detail message. */
@@ -5482,6 +5502,11 @@ export interface ClubHosting {
   connected: number
   failed?: 'start' | 'portInUse' | 'port'
   detail?: string
+  /** Why this laptop's disk does not take the club's contacts now, in the system's words; absent
+   *  while it does. */
+  unsaved?: string
+  /** It took them again within the last minute. */
+  savedAgain?: boolean
 }
 
 /** Where Nexus's club sync rules stand in Windows Firewall on this laptop
@@ -6873,7 +6898,7 @@ export interface Settings {
   wantedCalls: string[]
   /** Pounce — how rare a spot must be before Nexus interrupts you the moment it appears. */
   pounceThreshold?: 'off' | 'atno' | 'atnoOrZone' | 'atnoZoneOrState'
-  /** "Read the sub receiver" (Settings ▸ Rig & CAT, and the SUB row): `off` = never;
+  /** "Read the sub receiver" (Settings ▸ More radio settings, and the SUB row): `off` = never;
    *  `onRequest` (the default; absent reads the same) = a read that moves the radio's selection
    *  (the IC-9700's) only on Read; `slowly` = also slowly while the dial is still. A Sub named on
    *  the wire (the IC-7610's) is read live unless `off`. */
@@ -6992,10 +7017,19 @@ export interface Settings {
   /** LoTW-user highlight window (days; default 365) — calls with an ARRL
    * activity-list upload within this window get the LoTW mark. */
   lotwMaxAgeDays?: number
-  /** Antenna gains (dBi) for the P.533 link budget — 0 = isotropic/wire.
-   * Honest v1: plain dB adders, no pattern modelling; heuristic ignores them. */
+  /** The antenna's gain (dBi) as the operator typed it, 0 = isotropic: a plain dB adder in the P.533
+   * predictions (`predictionGainDbi`, settings/antenna.ts); the heuristic ignores it. */
   antTxGainDbi?: number
+  /** The gain once typed in an RX box of its own: kept, and the antenna's gain where no other was typed
+   * (`predictionGainDbi`). Never sent. */
   antRxGainDbi?: number
+  /** The station's antenna type (settings/antenna.ts), blank for none. Never sent: the Open Spotting Network
+   * trial is told the station profile's own type. */
+  antennaKind?: string
+  /** The usual gain Nexus filled in for `antennaKind`, 0 for none: never the operator's own figure. */
+  antTypeGainDbi?: number
+  /** The one gain box was typed in or cleared: `antRxGainDbi` no longer stands in. */
+  antGainAnswered?: boolean
   /** Editable quick-reply macros, per context. */
   macros: {
     chat: string[]
@@ -7295,6 +7329,20 @@ export interface RadioProfile {
   /** Nexus's spots on a Flex radio's own panadapter, through Nexus's Flex client (off by default;
    *  a click there tunes nothing). Per radio. */
   flexSpots?: boolean
+  /** This radio's own serial lines, split, scope source and headphone monitor (the flat `Settings` fields of the same
+   *  names are the radio in use's). */
+  catRtsKeysPtt?: boolean
+  catSerialHandshake?: string
+  catPttLineState?: string
+  splitMode?: 'none' | 'rig' | 'fakeit'
+  splitDetectEnabled?: boolean
+  scopeSource?: string
+  sdrconnectHost?: string
+  sdrconnectPort?: number
+  sdrconnectFollow?: string
+  monitorEnabled?: boolean
+  monitorDevice?: string
+  monitorLevel?: number
 }
 
 /** A compact per-radio summary for the multi-radio switcher (dual-radio). One per configured
@@ -7312,6 +7360,9 @@ export interface RadioSummary {
   /** A non-active radio whose CAT Nexus refused to start (Hardware handshake where RTS keys a
    * transmitter). Absent when false. */
   catRefused?: boolean
+  /** A non-active radio whose serial port Nexus kept shut because it could not confirm that RTS and
+   * DTR would be held low. Absent when false. */
+  catUnconfirmed?: boolean
   /** Live S-meter (dB rel S9) for the active radio; null otherwise. */
   smeterDb: number | null
   transmitting: boolean
@@ -7400,6 +7451,9 @@ export interface AppSnapshot {
   clubLink?: ClubLink | null
   /** The most-recent RX slot's decoded signals (drives the live decode feed). */
   recentDecodes: DecodeRow[]
+  /** What the earlier decode passes over `recentDecodes`' period found: with it, every station of the
+   *  period, for the calls over the waterfall. No new decode. Absent when there is none. */
+  earlierDecodes?: DecodeRow[]
   /** The period a band or mode change caught while it was decoding (see `LateDecodes`). Absent
    *  unless there is one, until the first period of the new band or mode decodes. */
   lateDecodes?: LateDecodes
@@ -7497,6 +7551,10 @@ export interface AppSnapshot {
    *  again when the refusal can pass, held for the quit when it cannot. Null while every change
    *  is in the database or on its way there; absent from a station older than the re-send. */
   logSaveTrouble?: LogSaveTrouble | null
+  /** Contacts kept on the station's computer for a log that is not the one open. Absent while there
+   *  are none, from the Remote, which never receives these folders, and from a station older than
+   *  the rule. */
+  logWaits?: LogWaits[]
   /** Files this run could not read and KEPT rather than save over (tempo_core::keep_aside).
    *  Empty on a healthy launch; absent from the Remote, which never receives these paths, and
    *  from a station older than the rule. */
@@ -7530,6 +7588,9 @@ export interface AppSnapshot {
    *  the Operate strip's TX line there, as `qso.txNow` is outside one. Absent everywhere else, from
    *  the Remote, and from an older station. */
   contestTxNow?: string
+  /** The text of the slot over on the air (`Engine::tx_on_air`), while it is: the Operate strip's
+   *  TX line until the over ends. Absent between overs, and from an older station. */
+  txOnAir?: string | null
   /** FreeDV's own app beside Nexus (`tempo_app::freedv`): its two listeners, the last contact it
    *  logged, the last refusal and the calls it heard. Absent while neither listener is wanted,
    *  from the Remote, and from an older station. */
@@ -7816,6 +7877,9 @@ export interface LogStoreProblem {
   networkFolder: boolean
   /** Why, as the station's diagnostic log records it (English, from the station). */
   reason: string
+  /** log.adi cannot be kept in its place either: this session's contacts are in memory only. Absent
+   *  from a station that does not say. */
+  notKept?: boolean
 }
 
 /** Changes the logbook database refused, held in the station's memory (mirror of the Rust
@@ -7828,6 +7892,16 @@ export interface LogSaveTrouble {
   held: number
   /** The latest refusal, as the station's diagnostic log records it (English). */
   reason: string
+  /** The log's folder cannot be reached or has another log in it, and what was logged since is on the
+   *  station's disk. Absent otherwise. */
+  away?: LogWaits
+}
+
+/** Contacts kept until the log they are for can take them (mirror of the Rust LogWaits). */
+export interface LogWaits {
+  /** The log's folder. */
+  folder: string
+  contacts: number
 }
 
 // ── Program section (radio programming): repeater search + channel projects ──

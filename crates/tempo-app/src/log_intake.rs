@@ -139,7 +139,7 @@ pub fn contact_adif(f: &Fields, program: &str, station_call: &str) -> Result<Che
     let shown: String = call.chars().take(16).collect();
     if ours.is_empty() {
         return Err(format!(
-            "{program} logged {shown}, not imported: Nexus has no station call (Settings ▸ Station)"
+            "{program} logged {shown}, not imported: Nexus has no station call (Settings ▸ You)"
         ));
     }
     if !tempo_core::message::looks_like_call(&call) {
@@ -537,6 +537,12 @@ impl Gate {
             admission_read: None,
             last_added: None,
         }
+    }
+
+    /// The rate starts afresh: for contacts kept while no log was open
+    /// ([`crate::held_contacts`]), which came over minutes or hours and are read back at once.
+    pub(crate) fn rested(&mut self) {
+        self.limit = RateLimit::new(Instant::now());
     }
 
     /// Say `line` once while `key` keeps being refused; again only after it has been quiet for

@@ -94,6 +94,20 @@ pub fn keep_aside(store: &'static str, path: &Path, now_unix: i64, why: &str) ->
     kept
 }
 
+/// `path` holds what `store` could not take in, put there by the store itself: recorded for the
+/// screen, once a run.
+pub fn note_kept(store: &'static str, path: &Path) {
+    let kept = Kept {
+        store,
+        path: path.to_path_buf(),
+        kept_in_place: false,
+    };
+    let mut all = kept_lock();
+    if !all.contains(&kept) {
+        all.push(kept);
+    }
+}
+
 /// Read the store at `path` with `parse`. `None` when there is no file (a first run) and when
 /// there is one `parse` rejects or that cannot be read at all, which is then kept
 /// ([`keep_aside`]) rather than left for the store's next save to write over.

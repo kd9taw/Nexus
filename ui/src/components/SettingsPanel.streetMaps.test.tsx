@@ -65,7 +65,7 @@ beforeEach(() => {
   api.get('getSerialPortsDetailed').mockImplementation(() => Promise.resolve([]))
   api.get('getBandPlan').mockImplementation(() => Promise.resolve([]))
   api.get('getAudioDevices').mockImplementation(() => Promise.resolve({ input: [], output: [] }))
-  api.get('getCredentialsStatus').mockImplementation(() => Promise.resolve({}))
+  api.get('getCredentialsStatus').mockImplementation(() => Promise.resolve([]))
   api.get('detectRigs').mockImplementation(() => Promise.resolve([]))
   api.get('appVersion').mockImplementation(() => Promise.resolve('1.13.0'))
   api.get('getSettings').mockImplementation(() =>
@@ -89,8 +89,8 @@ async function openMapGlobe() {
       features={features}
     />,
   )
-  await screen.findByRole('tab', { name: /appearance/i })
-  fireEvent.click(screen.getByRole('tab', { name: /appearance/i }))
+  await screen.findByRole('tab', { name: 'Maps and waterfall' })
+  fireEvent.click(screen.getByRole('tab', { name: 'Maps and waterfall' }))
   return document.getElementById('settings-map-globe')
 }
 

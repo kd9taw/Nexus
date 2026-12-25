@@ -17,6 +17,7 @@ use tempo_flexsim::{
 };
 use tempo_net::flex::encode::Station;
 
+mod last_look;
 mod pc_mic;
 mod remote_mic;
 mod rtty_mode;
@@ -4989,4 +4990,44 @@ fn a_flex_unkey_outlives_a_reopen_that_fails() {
     }
     assert_eq!(unkeys() - before, 1, "taken");
     assert!(!s.rig.keyed, "taken");
+}
+
+/// ⛔ ON NEXUS'S OWN FLEX CLIENT STOP TX NEVER CUTS ANOTHER CLIENT, which may be another operator on
+/// the same radio: the client refuses the unkey, and the CAT line promises none.
+#[test]
+fn stop_tx_never_cuts_another_client_of_the_flex() {
+    // The bundled session reports an idle radio at `slice create`, over the other client's key.
+    let mut session = SimSession::v4_gui_client();
+    for (pattern, rules) in &mut session.rules {
+        if *pattern == Pattern::Prefix("slice create ".into()) {
+            for rule in rules {
+                rule.items
+                    .retain(|i| !matches!(i, Item::Send(l) if l.contains("|interlock ")));
+            }
+        }
+    }
+    let foreign = tempo_flexsim::Foreign {
+        tx_slice: false,
+        transmitting: true,
+        ..Default::default()
+    };
+    let mut s = FlexScene::with_faults(
+        false,
+        session,
+        vec![tempo_flexsim::Fault::ForeignClient(foreign)],
+        tempo_net::flex::session::Config::new(Station::new("Nexus").unwrap()),
+    );
+    run_until(&mut s, "the other client never showed", |s| {
+        s.state.rig_keyed
+    });
+    s.run(300);
+    let said = cat_status(&s).1;
+    assert!(!said.contains("Stop TX"), "{said}");
+    {
+        let mut e = s.engine.lock().unwrap();
+        e.halt_tx();
+        e.note_stop_tx_pressed();
+    }
+    s.run(1_500);
+    assert_eq!(unkeys(&s), 0, "another client was cut");
 }

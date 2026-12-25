@@ -139,7 +139,7 @@ beforeEach(() => {
   api.get('getSerialPortsDetailed').mockImplementation(() => Promise.resolve([]))
   api.get('getBandPlan').mockImplementation(() => Promise.resolve([]))
   api.get('getAudioDevices').mockImplementation(() => Promise.resolve({ input: [], output: [] }))
-  api.get('getCredentialsStatus').mockImplementation(() => Promise.resolve({}))
+  api.get('getCredentialsStatus').mockImplementation(() => Promise.resolve([]))
   api.get('detectRigs').mockImplementation(() => Promise.resolve([]))
   api.get('appVersion').mockImplementation(() => Promise.resolve('0.17.12'))
   api.get('getSettings').mockImplementation(() => Promise.resolve(twoRadioSettings()))
@@ -152,7 +152,7 @@ afterEach(cleanup)
  *  there rather than somewhere they have to go and find. */
 async function resetButton() {
   renderPanel()
-  fireEvent.click(await screen.findByRole('tab', { name: 'App' }))
+  fireEvent.click(await screen.findByRole('tab', { name: 'Nexus itself' }))
   return await screen.findByRole('button', { name: 'Reset all settings…' })
 }
 
@@ -178,10 +178,10 @@ describe('Reset to factory defaults asks first, and the answer decides', () => {
     // named "Logging & Connectors" and would have shipped it as "Logging &amp; Connectors". It
     // names the tab by its new name, Services, now.
     renderPanel()
-    fireEvent.click(await screen.findByRole('tab', { name: 'App' }))
+    fireEvent.click(await screen.findByRole('tab', { name: 'Nexus itself' }))
     const btn = await screen.findByRole('button', { name: 'Reset all settings…' })
     const hint = btn.closest('.settings-field')!.querySelector('.settings-hint')!.textContent ?? ''
-    expect(hint).toContain('individually under Services')
+    expect(hint).toContain('individually under Uploads and lookups')
     expect(hint).not.toContain('&amp;')
   })
 

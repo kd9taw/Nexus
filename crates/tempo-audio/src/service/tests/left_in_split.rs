@@ -10,6 +10,9 @@
 use super::*;
 use tempo_app::engine::TxFreqVerdict;
 
+mod other_answers;
+mod radio_changed_at_the_key;
+
 /// How the radio answers `S 0`.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 enum SplitOff {
@@ -22,6 +25,8 @@ enum SplitOff {
     /// No answer at all, and not taken.
     Silent,
 }
+
+type Told = Arc<dyn Fn(&str) + Send + Sync>;
 
 #[derive(Default)]
 struct Radio {
@@ -39,6 +44,8 @@ struct Radio {
     dead: bool,
     /// Dead until a line starting with this one comes, which it answers.
     wakes_on: Option<&'static str>,
+    /// This many of the next dial and mode writes are left without an answer.
+    leaves_writes: u32,
     /// Every line that came while it was dead.
     lost: Vec<String>,
     /// It holds each `T 0` for a refusal, still keyed (its unkey stays owed).
@@ -51,10 +58,18 @@ struct Radio {
     off_under_mic: usize,
     /// Every split, TX dial, dial and PTT line.
     wire: Vec<String>,
+    /// Every line that keys the radio: its PTT, its own keyer, its voice memories, its tuner.
+    keyed_by: Vec<String>,
     /// It refuses every split TX frequency (`I`), split itself taken.
     refuses_split_freq: bool,
+    /// Told every line that comes, before its answer goes out.
+    at_each_line: Option<Told>,
     /// Done once, when a line starting so has come and its answer has not gone out yet.
     before_answer: Option<BeforeAnswer>,
+    /// What it answers to a line starting so, ahead of everything below.
+    says: Vec<(&'static str, &'static str)>,
+    /// Every line that came.
+    asked: Vec<String>,
 }
 
 type BeforeAnswer = (&'static str, Box<dyn FnOnce() + Send>);
@@ -68,8 +83,23 @@ impl Radio {
             self.lost.push(line.to_string());
             return None;
         }
+        self.asked.push(line.to_string());
+        if self.leaves_writes > 0 && ["F ", "M "].iter().any(|v| line.starts_with(v)) {
+            self.leaves_writes -= 1;
+            return None;
+        }
+        if let Some((_, says)) = self.says.iter().find(|(l, _)| line.starts_with(l)) {
+            return Some(says.to_string());
+        }
         if ["S ", "I ", "F ", "T "].iter().any(|v| line.starts_with(v)) {
             self.wire.push(line.to_string());
+        }
+        if line != "T 0"
+            && ["T ", "b ", "\\send_", "U TUNER 2"]
+                .iter()
+                .any(|v| line.starts_with(v))
+        {
+            self.keyed_by.push(line.to_string());
         }
         let ptt = u8::from(self.mic || self.keyed);
         match line {
@@ -120,12 +150,16 @@ fn serve(radio: Radio) -> (String, u16, Arc<Mutex<Radio>>) {
             let mut out = stream.try_clone().unwrap();
             for line in BufReader::new(stream).lines() {
                 let Ok(line) = line else { break };
-                let (reply, before_answer) = {
+                let (reply, before_answer, each) = {
                     let mut radio = served.lock().unwrap();
                     let reply = radio.answer(line.trim());
                     let due = |(start, _): &mut BeforeAnswer| line.starts_with(*start);
-                    (reply, radio.before_answer.take_if(due))
+                    let once = radio.before_answer.take_if(due);
+                    (reply, once, radio.at_each_line.clone())
                 };
+                if let Some(told) = each {
+                    told(line.trim());
+                }
                 if let Some((_, act)) = before_answer {
                     act();
                 }
@@ -240,7 +274,13 @@ impl Station {
 
     /// A tick in which a radio with no connection is opened at `opens`, or fails to open.
     fn tick_opening(&mut self, opens: Option<&str>) {
+        self.tick_opening_in(opens, 0);
+    }
+
+    /// …the open taking `took` ms of the tick, on the test's clock.
+    fn tick_opening_in(&mut self, opens: Option<&str>, took: u64) {
         self.now += 20.0;
+        let into_tick = self.state.tick_ms.clone();
         let pending = std::sync::atomic::AtomicBool::new(false);
         handoff_if_switched(
             &self.engine,
@@ -251,13 +291,16 @@ impl Station {
             &mut self.last_active,
             &pending,
         );
-        let mut reopen = |_: &Transport, _: bool| match opens {
-            Some(addr) => (
-                Rig::with_control(Some(addr.to_string()), PttMode::Cat),
-                None,
-                CatProbe::status(Some(true), "CAT OK"),
-            ),
-            None => (Rig::vox(), None, CatProbe::status(Some(false), "no CAT")),
+        let mut reopen = |_: &Transport, _: bool| {
+            into_tick.store(took, std::sync::atomic::Ordering::SeqCst);
+            match opens {
+                Some(addr) => (
+                    Rig::with_control(Some(addr.to_string()), PttMode::Cat),
+                    None,
+                    CatProbe::status(Some(true), "CAT OK"),
+                ),
+                None => (Rig::vox(), None, CatProbe::status(Some(false), "no CAT")),
+            }
         };
         self.state
             .step(
@@ -271,6 +314,10 @@ impl Station {
                 &mut StationSinks::new(),
             )
             .unwrap();
+        self.state
+            .tick_ms
+            .store(0, std::sync::atomic::Ordering::SeqCst);
+        self.now += took as f64;
     }
 
     fn run(&mut self, ms: f64) {

@@ -63,7 +63,7 @@ async function freedvBlock(read: Record<string, unknown>): Promise<HTMLElement> 
   )
   const { findByTestId } = render(
     <SettingsPanel
-      target="transmit-limits"
+      target="other-logs"
       activeRadioId={0}
       radio={{ swrScaleVerified: true } as never}
       scale={1 as never}

@@ -280,8 +280,9 @@ const OTHER_FEED_FRESH_SECS: i64 = 120;
 /// another node — AND a spot from any feed inside [`OTHER_FEED_FRESH_SECS`].
 ///
 /// **"Logged in" alone is not enough, and the common way to go offline is why.** Every feed only
-/// reads — it never writes to RBN, and writes to a node only to post a spot — and a socket that
-/// only reads, with no keepalive, can go on looking connected long after its path has gone. So a
+/// reads — it never writes to RBN, and to a node, after the login, only its one question for recent
+/// spots and the spots the operator posts — and a socket that only reads, with no keepalive, can go
+/// on looking connected long after its path has gone. So a
 /// laptop whose Wi-Fi drops would still show RBN "up" while each node it tried failed, and those
 /// nodes would be skipped for a day. Spots arriving is what shows the path works. A quiet spell
 /// can only delay a skip, never cause one.

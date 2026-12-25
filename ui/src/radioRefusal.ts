@@ -17,3 +17,12 @@ export function isRadioRefusal(text: string): boolean {
 export function localizeRefusal(text: string): string {
   return isRadioRefusal(text) ? t('radios.openElsewhere') : text
 }
+
+/** A failure in words: `fallback`, and what `err` said, if anything. */
+export function failureText(fallback: string, err: unknown): string {
+  const raw = err instanceof Error ? err.message : typeof err === 'string' ? err : ''
+  // The one-window refusal is said whole, in the operator's language, without the fallback.
+  if (isRadioRefusal(raw)) return localizeRefusal(raw)
+  const detail = raw
+  return detail ? `${fallback}: ${detail}` : fallback
+}

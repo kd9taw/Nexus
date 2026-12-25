@@ -200,18 +200,135 @@ fn an_ft710_and_an_ftx1_stop_gets_yaesus_own_playback_stop_and_no_other_radio_do
     }
 }
 
-/// ⭐ STOP TX ON AN FT-710 OR AN FTX-1 UNKEYS WITHIN THE PTT DEADLINE, BEHIND THE PLAYBACK STOPS.
+/// ⛔ A PRESS MADE AFTER STOP TX KEYS, though both came inside one pass of the loop: Stop, TX on and
+/// PTT while the radio still answers the pass's own CW stop. The look at Stop TX right before the
+/// key measures from where the loop takes the press.
+#[cfg(feature = "serial")]
+#[test]
+fn a_press_after_a_stop_in_the_same_pass_keys() {
+    let port = "fake-press-after-stop";
+    crate::control_line::fake_ports::install(port);
+    let engine = cw_engine(3073, "cat", |_| {});
+    let hand = Arc::clone(&engine);
+    let pressed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let once = Arc::clone(&pressed);
+    let (addr, _log) = logging_rigctld(move |l| {
+        if l == "\\stop_morse" && !once.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            let mut e = hand.lock().unwrap();
+            e.halt_tx();
+            e.set_tx_enabled(true);
+            e.set_ptt(true);
+        }
+        None
+    });
+    let ptt = crate::rig::PttMode::Serial {
+        port: port.into(),
+        line: crate::rig::SerialLine::Rts,
+    };
+    let mut rig = Rig::with_control(Some(addr), ptt);
+    let mut backend = MockBackend::new();
+    let mut state = loop_state_for(&engine);
+    step(&mut state, &engine, &mut backend, &mut rig, 100.0);
+    engine.lock().unwrap().halt_tx();
+    step(&mut state, &engine, &mut backend, &mut rig, 140.0);
+    assert!(pressed.load(std::sync::atomic::Ordering::SeqCst), "premise");
+    let asked = crate::control_line::fake_ports::asked(port);
+    assert!(asked.iter().any(|a| a.rts), "the new press keys: {asked:?}");
+}
+
+/// ⭐ THE PLAYBACK STOP GOES OUT ONCE MORE, 250 ms AFTER THE FIRST. Hamlib hands an FT-710 or an FTX-1
+/// a word as two commands, the text and then the play, and a first stop between them finds nothing
+/// playing. New CW, or another over on the air, in between drops it, so it stops only the CW the
+/// operator stopped; and it goes with the radio it is for, never to another one.
+#[test]
+fn an_ft710_gets_a_second_playback_stop_unless_the_operator_has_gone_on() {
+    #[derive(Debug, PartialEq)]
+    enum Then {
+        Nothing,
+        NewCw,
+        Ptt,
+        AnotherRadio,
+    }
+    for then in [Then::Nothing, Then::NewCw, Then::Ptt, Then::AnotherRadio] {
+        let engine = cw_engine(1049, "cat", |_| {});
+        let rigctld = || logging_rigctld(|l| l.starts_with("W KY").then(|| "\0".to_string()));
+        let ((addr, log), (other, other_log)) = (rigctld(), rigctld());
+        let mut rig = Rig::rigctld(&addr);
+        let mut backend = MockBackend::new();
+        let mut state = loop_state_for(&engine);
+        step(&mut state, &engine, &mut backend, &mut rig, 100.0);
+        engine.lock().unwrap().halt_tx();
+        let stopped = std::time::Instant::now();
+        step(&mut state, &engine, &mut backend, &mut rig, 140.0);
+        {
+            let mut e = engine.lock().unwrap();
+            e.set_tx_enabled(true);
+            match then {
+                Then::Nothing => {}
+                Then::NewCw => e.send_cw("AGN"),
+                Then::Ptt => e.set_ptt(true),
+                Then::AnotherRadio => rig = Rig::rigctld(&other),
+            }
+        }
+        let count = |log: &Mutex<Vec<String>>| {
+            let sent = lines_since(log, 0);
+            sent.iter().filter(|l| *l == "W KY00; 0").count()
+        };
+        let mut second = None;
+        while stopped.elapsed() < Duration::from_millis(500) {
+            let t = 140.0 + stopped.elapsed().as_secs_f64() * 1000.0;
+            step(&mut state, &engine, &mut backend, &mut rig, t);
+            if second.is_none() && count(&log) == 2 {
+                second = Some(stopped.elapsed());
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        if then == Then::Nothing {
+            let at = second.expect("the second stop");
+            assert!(at >= Duration::from_millis(250), "{at:?}");
+            assert_eq!(count(&log), 2);
+        } else {
+            assert_eq!((count(&log), count(&other_log)), (1, 0), "{then:?}");
+        }
+    }
+}
+
+/// ⛔ …and new CW that a silent radio is not sent drops nothing: the word stays in Nexus, so the CW
+/// the operator stopped still gets its second stop.
+#[test]
+fn a_word_kept_from_a_silent_ft710_leaves_the_second_playback_stop() {
+    let (addr, log) = logging_rigctld(|l| l.starts_with("W KY").then(|| "\0".to_string()));
+    let mut rig = Rig::rigctld(&addr);
+    let second = |rig: &mut Rig| {
+        std::thread::sleep(Duration::from_millis(300));
+        rig.poll_cw_stop_again(false);
+        let sent = lines_since(&log, 0);
+        sent.iter().filter(|l| *l == "W KY00; 0").count()
+    };
+    let stops = crate::rigmodels::cw_playback_stops(1049);
+    rig.stop_cw_again(stops);
+    rig.fall_silent_for_test();
+    let kept = rig.send_morse("TEST").expect_err("premise: kept back");
+    assert!(crate::rig::kept_from_a_silent_radio(&kept), "{kept}");
+    assert_eq!(second(&mut rig), 1, "the word never went out");
+    rig.hear_for_test();
+    rig.stop_cw_again(stops);
+    rig.send_morse("TEST").expect("control: it goes out");
+    assert_eq!(second(&mut rig), 1, "control: new CW drops it");
+}
+
+/// ⭐ STOP TX ON AN FT-710 OR AN FTX-1 UNKEYS WITHIN THE PTT DEADLINE, AHEAD OF THE PLAYBACK STOPS.
 /// Every halt arms the CW abort, in any mode, so every Stop TX on these two radios sends the
-/// `KY` playback stops in the same tick, before the over's `T 0`. Hamlib's rigctld answers a
+/// `KY` playback stops in the same tick, right after the over's `T 0`. Hamlib's rigctld answers a
 /// `w` (send_cmd) by waiting for the radio's reply for the radio's whole read timeout, and a
 /// Yaesu never answers a set: 1000 ms on the FT-710, 2000 ms on the FTX-1 (Hamlib 4.7.1
-/// `ft710.c` / `ftx1.c` `.timeout`), per stop, with the port held. The `T 0` waited behind both
+/// `ft710.c` / `ftx1.c` `.timeout`), per stop, with the port held. The `T 0`, then sent after them, waited behind both
 /// and missed the 700 ms PTT deadline (measured against a real rigctld: the radio got `TX0;`
 /// 2.06 s after Stop on an FT-710, 4.18 s on an FTX-1). This rigctld holds its connection the
 /// same way after a `w` set, and answers rigctld's `W <cmd> 0` (send_cmd_rx, read nothing) at
 /// once with the NUL Hamlib 4.7.1 sends.
 #[test]
-fn a_stop_on_an_ft710_or_an_ftx1_unkeys_in_time_behind_its_playback_stops() {
+fn a_stop_on_an_ft710_or_an_ftx1_unkeys_in_time_ahead_of_its_playback_stops() {
     for (model, name, hold_ms) in [(1049u32, "FT-710", 1000), (1051, "FTX-1", 2000)] {
         let engine = cw_engine(model, "cat", |_| {});
         let (addr, log) = logging_rigctld(move |l| {
@@ -237,13 +354,15 @@ fn a_stop_on_an_ft710_or_an_ftx1_unkeys_in_time_behind_its_playback_stops() {
         step(&mut state, &engine, &mut backend, &mut rig, 140.0);
         let took = started.elapsed();
         let after = lines_since(&log, from);
-        // POSITIVE CONTROL: the playback stops went out, ahead of the unkey.
-        let first_stop = after.iter().position(|l| l.contains("KY00;"));
-        let unkey = after.iter().position(|l| l == "T 0");
-        assert!(
-            matches!((first_stop, unkey), (Some(s), Some(u)) if s < u),
-            "{name}: control: the playback stops must precede the unkey: {after:?}"
-        );
+        // The unkey first, and both playback stops behind it in the same tick.
+        let sent = |want: &str| after.iter().position(|l| l.contains(want));
+        let unkey = sent("T 0");
+        for stop in ["KY00;", "KY10;"] {
+            assert!(
+                unkey.is_some() && sent(stop) > unkey,
+                "{name}: {stop} must follow the unkey: {after:?}"
+            );
+        }
         assert!(
             !rig.keyed,
             "{name}: the unkey must be answered within the PTT deadline (tick took {took:?}): \
@@ -378,10 +497,24 @@ pub(super) fn keyer_speed_rigctld() -> (
     Arc<Mutex<Vec<String>>>,
     Arc<std::sync::atomic::AtomicU32>,
 ) {
+    keyer_speed_rigctld_noting(|| {})
+}
+
+/// [`keyer_speed_rigctld`], calling `on_word` as each word (`b <word>`) arrives.
+fn keyer_speed_rigctld_noting(
+    on_word: impl Fn() + Send + 'static,
+) -> (
+    String,
+    Arc<Mutex<Vec<String>>>,
+    Arc<std::sync::atomic::AtomicU32>,
+) {
     use std::sync::atomic::{AtomicU32, Ordering as AtomicOrdering};
     let speed = Arc::new(AtomicU32::new(0));
     let knob = Arc::clone(&speed);
     let (addr, log) = logging_rigctld(move |l| {
+        if l.starts_with("b ") {
+            on_word();
+        }
         if let Some(wpm) = l.strip_prefix("L KEYSPD ") {
             knob.store(wpm.trim().parse().unwrap_or(0), AtomicOrdering::Relaxed);
             None
@@ -411,8 +544,29 @@ pub(super) fn cat_engine(model: u32, wpm: u32) -> Arc<Mutex<Engine>> {
     engine
 }
 
-/// Step the loop every `tick` ms over `[from, to)`, and return when (ms) each word reached the
-/// radio's keyer (`b <word>`), in order.
+/// One word handed to the radio's keyer (`b <word>`).
+#[derive(Debug)]
+struct Handover {
+    word: String,
+    /// The simulated time of the step that handed it over, ms.
+    at: f64,
+    /// The most real time that step can have spent before the word left, ms: up to its arrival.
+    held: f64,
+}
+
+/// Whether the word after `h` came `gap` ms behind it as it must, `want` being `h`'s window and
+/// `on_time` the test's own limits. The loop counts a window from the moment its word left once a
+/// step has spent more than [`CW_LATE_SEND_MS`] of REAL time before it, which a busy computer can
+/// make any step do: only a step measured that slow may have a longer gap, and by no more than it
+/// was held.
+fn paced(h: &Handover, gap: f64, want: f64, tick: f64, on_time: bool) -> bool {
+    let held_up =
+        h.held > CW_LATE_SEND_MS && gap > want + CW_LATE_SEND_MS && gap < want + h.held + tick;
+    on_time || held_up
+}
+
+/// Step the loop every `tick` ms over `[from, to)`, and return each word that reached the radio's
+/// keyer, in order. `arrived` is when each did ([`keyer_speed_rigctld_noting`]).
 #[allow(clippy::too_many_arguments)]
 fn handovers(
     state: &mut RadioLoop,
@@ -420,20 +574,28 @@ fn handovers(
     backend: &mut MockBackend,
     rig: &mut Rig,
     log: &Mutex<Vec<String>>,
+    arrived: &Mutex<Vec<std::time::Instant>>,
     from: f64,
     to: f64,
     tick: f64,
-) -> Vec<(String, f64)> {
+) -> Vec<Handover> {
     let mut out = Vec::new();
     let mut seen = log.lock().unwrap().len();
     let mut t = from;
     while t < to {
+        let began = std::time::Instant::now();
         step(state, engine, backend, rig, t);
         let lines = lines_since(log, seen);
         seen += lines.len();
+        let mut arrived = std::mem::take(&mut *arrived.lock().unwrap()).into_iter();
         for l in lines {
             if let Some(word) = l.strip_prefix("b ") {
-                out.push((word.trim().to_string(), t));
+                let left_by = arrived.next().expect("noted as it arrived");
+                out.push(Handover {
+                    word: word.trim().to_string(),
+                    at: t,
+                    held: (left_by - began).as_secs_f64() * 1000.0,
+                });
             }
         }
         t += tick;
@@ -458,7 +620,10 @@ pub(super) fn word_window_ms(word: &str, wpm: u32) -> f64 {
 #[test]
 fn on_smartsdr_cat_nexus_speed_wins_over_a_speed_set_on_the_radio() {
     let engine = cat_engine(2036, 30);
-    let (addr, log, knob) = keyer_speed_rigctld();
+    let arrived = Arc::new(Mutex::new(Vec::new()));
+    let note = Arc::clone(&arrived);
+    let (addr, log, knob) =
+        keyer_speed_rigctld_noting(move || note.lock().unwrap().push(std::time::Instant::now()));
     let mut rig = Rig::rigctld(&addr);
     let mut backend = MockBackend::new();
     let mut state = loop_state_for(&engine);
@@ -469,6 +634,7 @@ fn on_smartsdr_cat_nexus_speed_wins_over_a_speed_set_on_the_radio() {
         &mut backend,
         &mut rig,
         &log,
+        &arrived,
         100.0,
         1_000.0,
         5.0,
@@ -488,6 +654,7 @@ fn on_smartsdr_cat_nexus_speed_wins_over_a_speed_set_on_the_radio() {
         &mut backend,
         &mut rig,
         &log,
+        &arrived,
         2_000.0,
         12_000.0,
         5.0,
@@ -501,12 +668,13 @@ fn on_smartsdr_cat_nexus_speed_wins_over_a_speed_set_on_the_radio() {
         ["L KEYSPD 30", "b CQ", "b TEST", "b KD9TAW"],
         "Nexus's 30 goes to the radio before the message, once; the radio's speed is not read"
     );
-    let gaps: Vec<f64> = words.windows(2).map(|w| w[1].1 - w[0].1).collect();
+    let gaps: Vec<f64> = words.windows(2).map(|w| w[1].at - w[0].at).collect();
     let want = [word_window_ms("CQ", 30), word_window_ms("TEST", 30)];
-    for (gap, want) in gaps.iter().zip(want) {
+    for ((h, gap), want) in words.iter().zip(&gaps).zip(want) {
         assert!(
-            (gap - want).abs() <= 5.0,
-            "each word is paced at the 30 WPM the radio was just told: gaps {gaps:?}, want {want}"
+            paced(h, *gap, want, 5.0, (gap - want).abs() <= 5.0),
+            "each word is paced at the 30 WPM the radio was just told: gaps {gaps:?}, want {want}, \
+             {words:?}"
         );
     }
     assert_eq!(
@@ -527,7 +695,10 @@ fn on_smartsdr_cat_nexus_speed_wins_over_a_speed_set_on_the_radio() {
 #[test]
 fn normal_sending_on_smartsdr_cat_hands_each_word_over_as_the_last_one_ends() {
     let engine = cat_engine(2036, 25);
-    let (addr, log, knob) = keyer_speed_rigctld();
+    let arrived = Arc::new(Mutex::new(Vec::new()));
+    let note = Arc::clone(&arrived);
+    let (addr, log, knob) =
+        keyer_speed_rigctld_noting(move || note.lock().unwrap().push(std::time::Instant::now()));
     let mut rig = Rig::rigctld(&addr);
     let mut backend = MockBackend::new();
     let mut state = loop_state_for(&engine);
@@ -540,11 +711,12 @@ fn normal_sending_on_smartsdr_cat_hands_each_word_over_as_the_last_one_ends() {
         &mut backend,
         &mut rig,
         &log,
+        &arrived,
         100.0,
         15_000.0,
         tick,
     );
-    let names: Vec<&str> = words.iter().map(|(w, _)| w.as_str()).collect();
+    let names: Vec<&str> = words.iter().map(|h| h.word.as_str()).collect();
     assert_eq!(
         names, macro_words,
         "control: every word keyed once, in order"
@@ -555,12 +727,13 @@ fn normal_sending_on_smartsdr_cat_hands_each_word_over_as_the_last_one_ends() {
         "control: radio at 25"
     );
     for (pair, word) in words.windows(2).zip(macro_words) {
-        let gap = pair[1].1 - pair[0].1;
+        let gap = pair[1].at - pair[0].at;
         let want = word_window_ms(word, 25);
         assert!(
-            gap >= want && gap < want + tick,
+            paced(&pair[0], gap, want, tick, gap >= want && gap < want + tick),
             "{word}: the next word goes when this one and its word space end, not before (a \
-             second word queued in the radio) and not a tick later (a gap on the air): {gap} vs {want}"
+             second word queued in the radio) and not a tick later (a gap on the air): {gap} vs \
+             {want}, {pair:?}"
         );
     }
     let sets = lines_since(&log, 0)

@@ -73,7 +73,7 @@ impl Refusal {
             ),
             Refusal::Operator(why) => format!(
                 "{why}. Nexus will not reconnect by itself: check the SDR program's TCI server, \
-                 then press Test CAT, or save the connection, to try again."
+                 then press Test CAT to try again."
             ),
         }
     }

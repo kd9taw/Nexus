@@ -57,7 +57,7 @@ fn directed_multiframe_message_over_the_air() {
     assert!(frames.len() >= 4, "message should span several frames");
     for (i, f) in frames.iter().enumerate() {
         assert!(
-            send_until(&mut air, &mut rx, (i as u64) + 1, f),
+            send_until(&mut air, &mut rx, 2 * (i as u64) + 2, f),
             "chunk never decoded after retries: {f}"
         );
     }

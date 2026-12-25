@@ -4,10 +4,12 @@
 // forgotten on leaving the tab. Unsaved text, a running test or scan, timers and the form itself live in
 // SettingsPanel and come in as props.
 import type { Settings } from '../types'
+import { SettingsSection } from './SettingsSection'
 import { t } from '../i18n'
 import { T } from '../i18n/T'
 import type { FieldKey } from './settingsPanelShared'
 import type { SettingsTabId } from '../settings/registry'
+import { Help, SettingsField } from './SettingsHelp'
 
 interface SettingsWeakSignalTabProps {
   fold: (sectionId: string) => { "data-folded"?: "true"; }
@@ -33,15 +35,15 @@ export function SettingsWeakSignalTab({
           {/* ---- Weak-signal and beacons: the five rarely needed modes under one heading, each
               keeping its own legend and anchor. For a new operator the whole group folds to its
               heading; a deep link or search pick to one of the five opens it. ---- */}
-          <fieldset className="settings-section" id="settings-weak-signal" {...fold('weak-signal')} {...cards('weak-signal')}>
+          <SettingsSection id="weak-signal" {...fold('weak-signal')} {...cards('weak-signal')}>
             <legend>{t('settings.weakSignal.legend')}</legend>
             <div className="settings-subsections">
           {/* ---- JT65: submode only. One fixed 60 s period, unlike the others. ---- */}
           {tab === 'weaksignal' && (
-          <fieldset className="settings-section" id="settings-jt65" {...fold('jt65')}>
+          <SettingsSection id="jt65" {...fold('jt65')}>
             <legend>{t('settings.jt65.legend')}</legend>
             <div className="settings-grid">
-              <label className="settings-field">
+              <SettingsField>
                 <span className="settings-label">{t('settings.jt65.submode.label')}</span>
                 {/* The <option> VALUE is the WSJT-X submode index the settings file stores;
                     only the label is read, and the A/B/C in it is the submode's own name. */}
@@ -54,19 +56,19 @@ export function SettingsWeakSignalTab({
                   <option value="1">{t('settings.jt65.submode.b')}</option>
                   <option value="2">{t('settings.jt65.submode.c')}</option>
                 </select>
-                <span className="settings-hint">{t('settings.jt65.submode.hint')}</span>
-              </label>
+                <Help k="settings.jt65.submode.hint" />
+              </SettingsField>
             </div>
-            <span className="settings-hint">{t('settings.jt65.hint')}</span>
-          </fieldset>
+            <Help k="settings.jt65.hint" />
+          </SettingsSection>
           )}
 
           {/* ---- MSK144: meteor scatter. Period is the whole setting. ---- */}
           {tab === 'weaksignal' && (
-          <fieldset className="settings-section" id="settings-msk144" {...fold('msk144')}>
+          <SettingsSection id="msk144" {...fold('msk144')}>
             <legend>{t('settings.msk144.legend')}</legend>
             <div className="settings-grid">
-              <label className="settings-field">
+              <SettingsField>
                 <span className="settings-label">{t('settings.msk144.period.label')}</span>
                 {/* "10 s" carries no prose at all — it is a period and its unit, so there is
                     nothing in it to translate and it stays written here. */}
@@ -80,11 +82,11 @@ export function SettingsWeakSignalTab({
                   <option value="15">{t('settings.msk144.period.standard')}</option>
                   <option value="30">{t('settings.msk144.period.sparse')}</option>
                 </select>
-                <span className="settings-hint">{t('settings.msk144.period.hint')}</span>
-              </label>
+                <Help k="settings.msk144.period.hint" />
+              </SettingsField>
             </div>
             <span className="settings-hint">{t('settings.msk144.hint')}</span>
-          </fieldset>
+          </SettingsSection>
           )}
 
           {/* ---- Beacons (WSPR / FST4W). A SEPARATE surface from the QSO modes:
@@ -97,10 +99,10 @@ export function SettingsWeakSignalTab({
           const rrActive = (form.beaconRrSlot ?? 0) > 0 && (form.beaconRrSlots ?? 0) >= 2
           const rrDegenerate = (form.beaconRrSlot ?? 0) > 0 && (form.beaconRrSlots ?? 0) < 2
           return (
-          <fieldset className="settings-section" id="settings-beacons-wspr-fst4w" {...fold('beacons-wspr-fst4w')}>
+          <SettingsSection id="beacons-wspr-fst4w" {...fold('beacons-wspr-fst4w')}>
             <legend>{t('settings.beacons.legend')}</legend>
             <div className="settings-grid">
-              <label className="settings-field">
+              <SettingsField>
                 <span className="settings-label">{t('settings.beacons.txPercent.label')}</span>
                 <input data-setting="beaconTxPercent"
                   className="settings-input"
@@ -120,7 +122,7 @@ export function SettingsWeakSignalTab({
                     t('settings.beacons.txPercent.hint')
                   )}
                 </span>
-              </label>
+              </SettingsField>
               <label className="settings-field">
                 <span className="settings-label">{t('settings.beacons.power.label')}</span>
                 <input
@@ -135,7 +137,7 @@ export function SettingsWeakSignalTab({
                   <T k="settings.beacons.power.hint" tags={{ b: <strong /> }} />
                 </span>
               </label>
-              <label className="settings-field">
+              <SettingsField>
                 <span className="settings-label">{t('settings.beacons.rrSlot.label')}</span>
                 <input
                   className="settings-input"
@@ -146,8 +148,8 @@ export function SettingsWeakSignalTab({
                   onChange={(e) => updateNum('beaconRrSlot', Number(e.target.value))}
                 />
                 <span className="settings-hint">{t('settings.beacons.rrSlot.hint')}</span>
-              </label>
-              <label className="settings-field">
+              </SettingsField>
+              <SettingsField>
                 <span className="settings-label">{t('settings.beacons.rrSlots.label')}</span>
                 <input
                   className="settings-input"
@@ -164,20 +166,20 @@ export function SettingsWeakSignalTab({
                     t('settings.beacons.rrSlots.hint')
                   )}
                 </span>
-              </label>
+              </SettingsField>
             </div>
             <span className="settings-hint">{t('settings.beacons.hint')}</span>
-          </fieldset>
+          </SettingsSection>
           )
           })()}
 
           {/* ---- FST4 / FST4W: one period setting, shared. Same decoder, same
                slot clock; the tier picks QSO vs beacon. ---- */}
           {tab === 'weaksignal' && (
-          <fieldset className="settings-section" id="settings-fst4" {...fold('fst4')}>
+          <SettingsSection id="fst4" {...fold('fst4')}>
             <legend>{t('settings.fst4.legend')}</legend>
             <div className="settings-grid">
-              <label className="settings-field">
+              <SettingsField>
                 <span className="settings-label">{t('settings.fst4.period.label')}</span>
                 {/* The five rows with no prose beside them are a period and its unit — nothing
                     in them to translate, so they stay written here. */}
@@ -194,22 +196,20 @@ export function SettingsWeakSignalTab({
                   <option value="900">900 s</option>
                   <option value="1800">{t('settings.fst4.period.deepest')}</option>
                 </select>
-                <span className="settings-hint">{t('settings.fst4.period.hint')}</span>
-              </label>
+                <Help k="settings.fst4.period.hint" />
+              </SettingsField>
             </div>
-            <span className="settings-hint">
-              <T k="settings.fst4.hint" tags={{ b: <strong />, code: <code /> }} />
-            </span>
-          </fieldset>
+            <Help k="settings.fst4.hint" stays tags={{ b: <strong />, code: <code /> }} />
+          </SettingsSection>
           )}
 
           {/* ---- Q65: period + submode. Both change the on-air signal AND the
                decode frame length, so they belong with the mode, not the radio. ---- */}
           {tab === 'weaksignal' && (
-          <fieldset className="settings-section" id="settings-q65" {...fold('q65')}>
+          <SettingsSection id="q65" {...fold('q65')}>
             <legend>{t('settings.q65.legend')}</legend>
             <div className="settings-grid">
-              <label className="settings-field">
+              <SettingsField>
                 <span className="settings-label">{t('settings.q65.period.label')}</span>
                 <select
                   className="settings-input"
@@ -222,11 +222,9 @@ export function SettingsWeakSignalTab({
                   <option value="120">{t('settings.q65.period.deepEme')}</option>
                   <option value="300">{t('settings.q65.period.microwaveEme')}</option>
                 </select>
-                <span className="settings-hint">
-                  <T k="settings.q65.period.hint" tags={{ b: <strong /> }} />
-                </span>
-              </label>
-              <label className="settings-field">
+                <Help k="settings.q65.period.hint" tags={{ b: <strong /> }} />
+              </SettingsField>
+              <SettingsField>
                 <span className="settings-label">{t('settings.q65.submode.label')}</span>
                 {/* The <option> VALUE is the submode index the settings file stores; only the
                     label is read, and the A…E in it is the submode's own name. */}
@@ -241,14 +239,14 @@ export function SettingsWeakSignalTab({
                   <option value="3">{t('settings.q65.submode.d')}</option>
                   <option value="4">{t('settings.q65.submode.e')}</option>
                 </select>
-                <span className="settings-hint">{t('settings.q65.submode.hint')}</span>
-              </label>
+                <Help k="settings.q65.submode.hint" />
+              </SettingsField>
             </div>
-            <span className="settings-hint">{t('settings.q65.hint')}</span>
-          </fieldset>
+            <Help k="settings.q65.hint" />
+          </SettingsSection>
           )}
             </div>
-          </fieldset>
+          </SettingsSection>
     </>
   )
 }

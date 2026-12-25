@@ -41,7 +41,7 @@ pub const HOME_STATION_PROFILE: &str = "home";
 /// is set. The class in Settings ▸ Station is the operator's own; whether a club or another
 /// operator's call shares it is not something Nexus can know, and a guess could put a signal
 /// where that call has no privileges. So it does not guess.
-pub const STATION_PROFILE_CALL_TX_REFUSED: &str = "This station profile uses another callsign than your Home profile. Your licence class in Settings ▸ Station is for your own call, and Nexus will not guess the privileges of another, so it will not transmit. Switch to a profile with your own call to transmit.";
+pub const STATION_PROFILE_CALL_TX_REFUSED: &str = "This station profile uses another callsign than your Home profile. Your licence class in Settings ▸ You is for your own call, and Nexus will not guess the privileges of another, so it will not transmit. Switch to a profile with your own call to transmit.";
 
 /// ⛔ Why the station profile does not change now: a run, a contact or an over is under way. The
 /// FT sequencer sends the call it was started with, so a switch now would put one call on the air
@@ -117,7 +117,7 @@ pub struct StationProfile {
     #[serde(skip_serializing_if = "String::is_empty")]
     pub antenna_kind: String,
     /// The TQSL Station Location its contacts are signed with on a LoTW upload; blank signs them
-    /// with the station's own (Settings ▸ Logging). A name in TQSL, never a secret.
+    /// with the station's own (Settings ▸ Uploads and lookups). A name in TQSL, never a secret.
     pub lotw_location: String,
 }
 
