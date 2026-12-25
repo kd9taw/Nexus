@@ -105,6 +105,9 @@ pub struct Station {
     pub call_cap: Option<u32>,
     /// Transmissions of the current step so far (resets when the step advances).
     pub tx_count: u32,
+    /// `tx_count` when the partner last repeated its over in this step: it is not silent, it did
+    /// not copy us. `call_cap` counts the overs since. Resets with `tx_count`.
+    pub asked_again_at: u32,
     /// Operator preference: roger the final report with `RRR` (acknowledge only,
     /// partner still owes a 73) instead of the combined `RR73`. Default `false`
     /// (RR73 — modern FT8 practice). Mirrors WSJT-X's "Settings ▸ behaviour".
@@ -192,6 +195,7 @@ impl Station {
             rx_report: None,
             rv_count: 0,
             tx_count: 0,
+            asked_again_at: 0,
             cq_call_cap: None,
             call_cap: None,
             confirm_with_rrr: false,
@@ -220,6 +224,7 @@ impl Station {
             rx_report: None,
             rv_count: 0,
             tx_count: 0,
+            asked_again_at: 0,
             cq_call_cap: None,
             call_cap: None,
             confirm_with_rrr: false,
@@ -429,6 +434,7 @@ impl Station {
             rx_report,
             rv_count: 0,
             tx_count: 0,
+            asked_again_at: 0,
             cq_call_cap: None,
             call_cap: None,
             confirm_with_rrr: prefer_rrr,
@@ -740,6 +746,10 @@ impl Station {
     /// because each step advances (resetting tx_count) within a few overs; only a stuck
     /// step accumulates to the cap. Listening/Done never send.
     ///
+    /// The overs `call_cap` counts are those since the partner last asked (`asked_again_at`): one
+    /// that repeats its over has not gone silent, and WSJT-X answers each repeat until its
+    /// watchdog trips, which bounds this too.
+    ///
     /// ⚠️ `AwaitReport` IS DELIBERATELY NOT CAPPED (operator ruling 2026-08-23: "make it not
     /// apply to a station I picked deliberately"). Per [`Station::start`]'s table that state
     /// is only ever reached when the DX has NOT addressed us yet — any reply starts us
@@ -755,7 +765,8 @@ impl Station {
             // then the QSO is made and auto-logged, so it is not "calling someone" (matches
             // the engine's own abandon-stalled state set).
             State::AwaitRoger | State::AwaitRr73 => {
-                self.call_cap.is_some_and(|cap| self.tx_count >= cap)
+                let unanswered = self.tx_count.saturating_sub(self.asked_again_at);
+                self.call_cap.is_some_and(|cap| unanswered >= cap)
             }
             State::AwaitReport | State::Confirming | State::Listening | State::Done => false,
         }
@@ -822,6 +833,7 @@ impl Station {
     pub fn resend(&mut self) {
         if self.pending.is_some() {
             self.tx_count = 0;
+            self.asked_again_at = 0;
             self.rv_count = 0;
             self.log("operator resend → re-arming current message".into());
         }
@@ -835,6 +847,7 @@ impl Station {
         self.log(format!("operator override → {}", msg.to_text()));
         self.pending = Some(msg);
         self.tx_count = 0;
+        self.asked_again_at = 0;
         self.rv_count = 0;
         self.pending_by_operator = true;
     }
@@ -971,6 +984,15 @@ impl Station {
                     .is_some_and(|de| crate::message::is_my_base_call(de, &self.mycall))
             {
                 continue;
+            }
+            // The partner repeats the over we are answering (its report, or its grid): it is still
+            // there. An over that advances the step resets this below.
+            if let (State::AwaitRr73, Msg::Report { to, de, .. })
+            | (State::AwaitRoger, Msg::Grid { to, de, .. }) = (self.state, &m)
+            {
+                if crate::message::same_call(to, &self.mycall) && self.from_dx(de) {
+                    self.asked_again_at = self.tx_count;
+                }
             }
             match (self.state, &m) {
                 // NOTE: there is intentionally NO (Listening, Cq) auto-answer arm.
@@ -1408,6 +1430,7 @@ impl Station {
         if self.state != state_before {
             self.rv_count = 0;
             self.tx_count = 0;
+            self.asked_again_at = 0;
             self.pending_by_operator = false;
             // …and the partner answering us at all is what tells a real QSO from a
             // `start()` seed. See `completed_report_less`.
@@ -1478,6 +1501,7 @@ impl Station {
         self.closed_by_dual_frame = true;
         self.rv_count = 0;
         self.tx_count = 0;
+        self.asked_again_at = 0;
         self.advanced_on_air = true;
         self.log(format!(
             "got RR73 in a dual frame ({}) → QSO complete, no 73",
@@ -2245,6 +2269,76 @@ mod start_context_tests {
             "a partner that stopped advancing is abandoned, exactly as before"
         );
         assert!(s.stalled(), "and the engine sees it as stalled");
+    }
+
+    /// A partner that repeats its over has not gone silent: it did not copy us, and WSJT-X answers
+    /// every repeat (`processMessage`, `widgets/mainwindow.cpp` 3.0.2 9283-9284, the report → Tx3;
+    /// 9111-9136, the grid → Tx2) until its watchdog trips. The budget runs from the last time it
+    /// asked, and is spent in full once it stops asking.
+    #[test]
+    fn a_partner_that_keeps_asking_is_answered_past_the_directed_budget() {
+        let caller = || {
+            let mut s = Station::answering(ME, MY_GRID, DX);
+            s.observe(&[dec("KD9TAW W9XYZ -12", -8)]);
+            (s, State::AwaitRr73, "KD9TAW W9XYZ -12")
+        };
+        let runner = || {
+            let mut s = Station::calling_cq(ME, MY_GRID);
+            s.observe(&[dec("KD9TAW W9XYZ EN61", -8)]);
+            (s, State::AwaitRoger, "KD9TAW W9XYZ EN61")
+        };
+        for follows in [true, false] {
+            for (mut s, state, ask) in [caller(), runner()] {
+                s.call_cap = Some(8);
+                s.report_follows_latest_decode = follows;
+                assert_eq!(s.state, state, "premise");
+                for over in 1..=20 {
+                    assert!(s.outgoing_rv().is_some(), "{ask}: ask {over} unanswered");
+                    s.after_tx();
+                    s.observe(&[dec(ask, -8)]);
+                    assert_eq!(s.state, state, "{ask}: a repeat is no advance");
+                }
+                assert_eq!(s.tx_count, 20, "{ask}: every over is still counted");
+                // It goes silent now; a report from someone else is not its voice.
+                for over in 1..=8 {
+                    assert!(s.outgoing_rv().is_some(), "{ask}: silent over {over}");
+                    s.after_tx();
+                    s.observe(&[dec("KD9TAW N0ABC -05", -5)]);
+                }
+                assert!(s.outgoing_rv().is_none(), "{ask}: eight silent overs");
+                assert!(s.stalled());
+                // It asks again: the over goes out again.
+                s.observe(&[dec(ask, -8)]);
+                assert!(s.outgoing_rv().is_some(), "{ask}: asked again");
+            }
+        }
+    }
+
+    /// Resend, and a message the operator picks, begin the budget afresh and no more than that: an
+    /// earlier ask does not lengthen it.
+    #[test]
+    fn a_resend_after_repeats_gets_one_budget() {
+        let again: [fn(&mut Station); 2] = [
+            |s| s.resend(),
+            |s| {
+                let m = s.outgoing().expect("queued");
+                s.override_next(m);
+            },
+        ];
+        for again in again {
+            let mut s = Station::answering(ME, MY_GRID, DX);
+            s.call_cap = Some(2);
+            s.observe(&[dec("KD9TAW W9XYZ -12", -8)]);
+            for _ in 0..5 {
+                s.after_tx();
+                s.observe(&[dec("KD9TAW W9XYZ -12", -8)]);
+            }
+            again(&mut s);
+            s.after_tx();
+            assert!(s.outgoing_rv().is_some());
+            s.after_tx();
+            assert!(s.outgoing_rv().is_none(), "two overs, not seven");
+        }
     }
 
     #[test]

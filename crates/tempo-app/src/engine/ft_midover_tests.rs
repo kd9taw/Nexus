@@ -1522,3 +1522,81 @@ fn a_switched_over_is_named_by_its_new_message_and_stop_tx_clears_it() {
     e.halt_tx();
     assert_eq!(on_air(&e), None);
 }
+
+/// Work W1AW from our CQ run up to our RR73, keyed at 104. Returns the CQ.
+fn run_to_rr73(e: &mut Engine) -> String {
+    e.start_cq(None).expect("premise: Call CQ");
+    let _ = e.take_immediate_tx();
+    let cq = key(e, 100).expect("premise: the CQ");
+    hear(e, "KD9TAW W1AW FN31", -10, 102);
+    assert_eq!(key(e, 102).as_deref(), Some(TX2), "premise: the report");
+    hear(e, "KD9TAW W1AW R-12", -12, 104);
+    assert_eq!(key(e, 104).as_deref(), Some(RR73), "premise: the RR73");
+    cq
+}
+
+/// ⭐ THE REPORTED CASE, IN A CQ RUN. W1AW did not copy our RR73 and repeats its R-report in the
+/// very next period. That fold is also the one that sets the run back to CQ, and the RR73 it earned
+/// went with the station: W1AW heard a CQ. WSJT-X keeps its partner and sends Tx4 again
+/// (`widgets/mainwindow.cpp` 3.0.2 9250-9261). One RR73, then the CQ, logged once.
+#[test]
+fn an_r_report_repeated_right_after_our_rr73_is_answered_before_the_next_cq() {
+    let mut e = station();
+    let cq = run_to_rr73(&mut e);
+    hear(&mut e, "KD9TAW W1AW R-12", -12, 106);
+    assert_eq!(key(&mut e, 106).as_deref(), Some(RR73));
+    hear(&mut e, "CQ K1ABC FN42", -5, 108);
+    assert_eq!(key(&mut e, 108).as_deref(), Some(cq.as_str()), "back to CQ");
+    assert_eq!(e.stored_log().len(), 1, "logged once");
+}
+
+/// The other side of it: W1AW's 73, somebody else's R-report to another station, or nothing from
+/// W1AW, earns no second RR73.
+#[test]
+fn no_second_rr73_unless_the_partner_asks() {
+    for heard in ["KD9TAW W1AW 73", "K1ABC W1AW R-12", "CQ K1ABC FN42"] {
+        let mut e = station();
+        let cq = run_to_rr73(&mut e);
+        hear(&mut e, heard, -12, 106);
+        assert_eq!(key(&mut e, 106).as_deref(), Some(cq.as_str()), "{heard}");
+    }
+}
+
+/// A caller that answered our CQ with a bare report got our R-report and, at its RR73, our 73. That
+/// contact never owed it an RR73, so a report from it in the fold that resumes the run earns none.
+#[test]
+fn a_contact_we_closed_with_73_never_earns_an_rr73() {
+    let mut e = station();
+    e.start_cq(None).expect("premise: Call CQ");
+    let _ = e.take_immediate_tx();
+    key(&mut e, 100).expect("premise: the CQ");
+    hear(&mut e, "KD9TAW W1AW -12", -12, 102);
+    assert_eq!(key(&mut e, 102).as_deref(), Some(TX3), "premise");
+    hear(&mut e, RR73_TO_US, -10, 104);
+    assert_eq!(key(&mut e, 104).as_deref(), Some(BYE73), "premise");
+    hear(&mut e, "KD9TAW W1AW -12", -12, 106);
+    assert_ne!(key(&mut e, 106).as_deref(), Some(RR73));
+}
+
+/// A partner that repeats its report is answered past the directed-call budget, and the TX watchdog
+/// still ends it, as it ends WSJT-X's.
+#[test]
+fn a_repeated_report_is_answered_until_the_watchdog() {
+    let mut e = station();
+    e.settings.directed_max_calls = Some(2);
+    work(&mut e, "KD9TAW W1AW -12", -12, 100);
+    for n in 0..6 {
+        let slot = 100 + 2 * n;
+        assert_eq!(key(&mut e, slot).as_deref(), Some(TX3), "ask {n}");
+        hear(&mut e, "KD9TAW W1AW -12", -12, slot + 2);
+    }
+    e.tx_watchdog_start = Some(now_unix_secs().saturating_sub(9_999));
+    let mut slot = 112;
+    while e.tx_enabled() && slot < 118 {
+        key(&mut e, slot);
+        hear(&mut e, "KD9TAW W1AW -12", -12, slot + 2);
+        slot += 2;
+    }
+    assert!(!e.tx_enabled(), "the watchdog turned TX off");
+    assert_eq!(key(&mut e, slot), None, "and asking does not turn it on");
+}

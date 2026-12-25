@@ -386,6 +386,56 @@ fn ft8_an_r_report_decoded_3_s_into_the_report_switches_the_rest_to_rr73() {
     );
 }
 
+/// ⭐ A PARTNER THAT KEEPS ASKING, ON VOX. W1AW does not copy our report and repeats its grid, past the
+/// directed-call budget (two here); one repeat is decoded only 2 s into our over. WSJT-X answers
+/// every one (`widgets/mainwindow.cpp` 3.0.2 9111-9136), and so does the loop, with no rig to key.
+/// Then W1AW closes, and the 73 is named on the TX line from its key to the end of its period, as
+/// long as the transmit light stands.
+#[test]
+fn ft8_a_partner_that_keeps_asking_is_answered_on_vox_and_the_73_is_named() {
+    let grid = "KD9TAW W1AW FN31";
+    let mut s = Qso::with_settings(Tier::Ft8, MockBackend::new(), |b| {
+        b.directed_max_calls = Some(2)
+    });
+    s.rig = Rig::vox();
+    // The report again, with the level of the repeat (this capture's), as WSJT-X re-reads it.
+    let again = "W1AW KD9TAW +49";
+    let on_air = |s: &Qso<MockBackend>| s.engine.lock().unwrap().snapshot().tx_on_air;
+    let pair = 2.0 * s.period_ms;
+    for n in 0..5 {
+        let from = n as f64 * pair;
+        s.run_to(from + 2_000.0);
+        let sent = if n == 0 { TX2 } else { again };
+        assert_eq!(on_air(&s).as_deref(), Some(sent), "over {n}");
+        if n == 2 {
+            s.decoded(grid, s.slot() + 2 * n);
+        }
+        s.run_to(from + 15_100.0);
+        assert_eq!(on_air(&s), None, "over {n} has ended");
+        s.run_to(from + pair - 1_000.0);
+        match n {
+            1 => {} // the repeat of this period is the one decoded late, in over 2
+            4 => s.decoded("KD9TAW W1AW RR73", s.slot() + 2 * (n + 1)),
+            _ => s.decoded(grid, s.slot() + 2 * (n + 1)),
+        }
+    }
+    let bye = "W1AW KD9TAW 73";
+    for (ms, line) in [
+        (2_000.0, Some(bye)),
+        (13_000.0, Some(bye)),
+        (15_100.0, None),
+    ] {
+        s.run_to(5.0 * pair + ms);
+        assert_eq!(on_air(&s).as_deref(), line, "{ms} ms into the 73");
+    }
+    let rows = s.tx_rows();
+    assert_eq!(rows.len(), 6, "{rows:?}");
+    assert!(rows[0].ends_with(TX2), "{rows:?}");
+    assert!(rows[1..5].iter().all(|r| r.ends_with(again)), "{rows:?}");
+    assert!(rows[5].ends_with(bye), "{rows:?}");
+    assert_eq!(s.ptt_lines(), Vec::<String>::new(), "VOX: nothing keyed");
+}
+
 /// FT4 the same way: R-12 decoded 2 s into the report switches the rest of it to RR73, and the over
 /// ends at 6.04 s / 6.24 s as before.
 #[test]
