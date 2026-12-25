@@ -89,6 +89,10 @@ your first transmissions into a dummy load. If something goes wrong, **Help ▸ 
 - **PTT does nothing just after a split or a change of radio?** Nexus is still waiting for the radio to confirm its split,
   though the button may blame your license. Let go and press again.
 - **Look at SPLIT before you key.** "599 5 up" and "up 5khz" are still read as up 1, and "cq cw 14 up" as up 14.
+- **Satellites up and down on the same band, such as ISS voice:** press A and wait 5 seconds before you pick the pass, and
+  do not press B during it. After B some radios, Icoms above all, can transmit on the downlink, 145.800 for the ISS, or
+  where VFO A was, while Nexus shows the uplink. If you did press B: do not key. Press A, wait 5 seconds, then press
+  **Lock on** in Satellites. This is not new in the beta, and it happens with **Native Icom CI-V** on or off.
 
 **Clubs and several radios**
 
