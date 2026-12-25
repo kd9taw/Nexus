@@ -118,6 +118,7 @@ import { Toasts } from './components/Toasts'
 import { OperateCockpit } from './components/OperateCockpit'
 import { FdClubSection, FieldDayScoreboard, FdBandOccupancy } from './components/ContestView'
 import { ContestLogger } from './components/ContestLogger'
+import { txOtherDialWords } from './features/txOtherDial'
 import { ContestScreenWindow } from './components/ContestScreenWindow'
 import { clubSyncRefusal, clubSyncRefusalText, contestName, isFieldDay } from './fdEvent'
 import { Waterfall } from './components/Waterfall'
@@ -720,6 +721,7 @@ function DetachedPanelBody({ panel }: { panel: string }) {
           band={snap.radio.band}
           dialMhz={snap.radio.dialMhz}
           txAllowed={snap.radio.txAllowed}
+          lockWords={txOtherDialWords(snap.radio)}
           // Phone-segment shade is meaningless on the CW map (matches the inline CW strip).
           phoneSegLo={spotMode === 'Phone' ? snap.radio.phoneSegLo : null}
           phoneSegHi={spotMode === 'Phone' ? snap.radio.phoneSegHi : null}

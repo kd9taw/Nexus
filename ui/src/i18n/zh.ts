@@ -9701,7 +9701,7 @@ export const ZH: PartialCatalog = {
   "settings.rigControl.split.fakeit": "伪异频（Fake It）",
   "settings.rigControl.split.hint": "以 500 Hz 步进移动发射频率，把你的发射音频保持在 1500–2000 Hz 之间，使音频谐波落在发射滤波器之外 — 信号更干净。电台 = 使用 VFO B 异频。伪异频 = 每次发射前后重新调谐 VFO（适用于任何 CAT 电台）。无 = WSJT-X 原始默认，按原始音频偏移发射。",
   "settings.rigControl.splitDetect.label": "跟随电台的异频设置",
-  "settings.rigControl.splitDetect.hint": "Nexus 读取电台的异频状态，因此你在电台上设置的异频就是它用来核对你执照权限的那个；如果电台说处于异频、却读不出它在哪里发射，Nexus 将不发射。只能通过移动频率才读得出异频状态的电台，Nexus 不会去问。默认关闭。",
+  "settings.rigControl.splitDetect.hint": "Nexus 读取电台的异频状态，因此你在电台上设置的异频就是它用来核对你执照权限的那个；如果电台说处于异频、却读不出它在哪里发射，Nexus 将不发射。只能通过移动频率才读得出异频状态的电台，Nexus 不会去问。在存储信道上，有些电台（例如 FT-991A）不会说明它在哪里发射：此时发射保持锁定，直到你在电台上按 V/M 回到 VFO，或关闭此项。默认关闭。",
   "settings.rigControl.wheel.label": "滚轮调谐灵敏度",
   "settings.rigControl.wheel.aria": "鼠标滚轮调谐灵敏度",
   "settings.rigControl.wheel.hint": "鼠标滚轮每格移动多少频率。若高分辨率或自由滚轮鼠标一动就跑太远，请调低；想调得更快就调高。适用于频率读数以及话音/CW 频谱上的滚轮。",
