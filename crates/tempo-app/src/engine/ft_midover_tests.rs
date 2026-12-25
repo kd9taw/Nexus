@@ -1451,3 +1451,74 @@ fn in_a_cq_run_the_partners_dual_frame_closes_the_held_contact_and_the_run_calls
         "back on CQ, found late"
     );
 }
+
+/// The TX line's over on the air ([`Engine::tx_on_air`]).
+fn on_air(e: &Engine) -> Option<String> {
+    e.snapshot().tx_on_air
+}
+
+/// ⭐ THE REPORTED CASE. The sequencer counts our 73 as sent as it leaves and queues nothing after
+/// it, so the Operate strip read "listening" for the whole 73. WSJT-X's label names the message for
+/// as long as it transmits (`widgets/mainwindow.cpp` 3.0.2 8409-8437). So does the snapshot, from
+/// the key to the end of the over, in FT8 and FT4, and the contact is logged once meanwhile.
+#[test]
+fn our_73_is_named_until_its_over_ends() {
+    for tier in [Tier::Ft8, Tier::Ft4] {
+        let mut e = station();
+        e.set_tier(tier);
+        work(&mut e, "KD9TAW W1AW -12", -12, 100);
+        assert_eq!(on_air(&e), None, "{tier:?}: queued is not on the air");
+        assert_eq!(key(&mut e, 100).as_deref(), Some(TX3));
+        assert_eq!(on_air(&e).as_deref(), Some(TX3), "{tier:?}");
+        assert!(e.plan_tx(101).is_none(), "premise: W1AW's period");
+        assert_eq!(on_air(&e), None, "{tier:?}: the over has ended");
+        hear(&mut e, RR73_TO_US, -10, 102);
+        assert_eq!(e.stored_log().len(), 1, "{tier:?}: logged at their RR73");
+        assert_eq!(key(&mut e, 102).as_deref(), Some(BYE73));
+        assert_eq!(tx_now(&e), None, "premise: nothing queued behind the 73");
+        assert_eq!(on_air(&e).as_deref(), Some(BYE73), "{tier:?}");
+        assert!(e.plan_tx(103).is_none(), "premise: W1AW's period");
+        assert_eq!(on_air(&e), None, "{tier:?}: the 73 has ended");
+        assert_eq!(e.stored_log().len(), 1, "{tier:?}: logged once");
+    }
+}
+
+/// Our RR73 queues nothing behind it either, and a CQ run queues its next CQ while the RR73 is
+/// still going out: the line names the RR73, not the CQ.
+#[test]
+fn our_rr73_is_named_while_the_run_queues_its_next_cq() {
+    let mut e = station();
+    e.start_cq(None).expect("premise: Call CQ");
+    let _ = e.take_immediate_tx();
+    key(&mut e, 100).expect("premise: the CQ");
+    hear(&mut e, "KD9TAW W1AW FN31", -10, 102);
+    key(&mut e, 102).expect("premise: the report");
+    hear(&mut e, "KD9TAW W1AW R-12", -12, 104);
+    assert_eq!(key(&mut e, 104).as_deref(), Some(RR73));
+    assert_eq!(on_air(&e).as_deref(), Some(RR73));
+    hear(&mut e, "CQ K1ABC FN42", -5, 104);
+    assert_eq!(tx_now(&e).as_deref(), Some(CQ), "premise: the CQ is next");
+    assert_eq!(on_air(&e).as_deref(), Some(RR73));
+}
+
+/// An over switched mid-air is named by what the rest of it carries, and Stop TX ends the name with
+/// the over.
+#[test]
+fn a_switched_over_is_named_by_its_new_message_and_stop_tx_clears_it() {
+    let mut e = station();
+    work(&mut e, "KD9TAW W1AW -12", -12, 100);
+    key(&mut e, 100).expect("premise: the R-report");
+    hear(&mut e, RR73_TO_US, -10, 100);
+    assert_eq!(
+        on_air(&e).as_deref(),
+        Some(TX3),
+        "queued, not yet on the air"
+    );
+    assert_eq!(
+        Route::new(50_000).switch(&mut e, 100, at(100, 2_000.0)),
+        switched(TX3, BYE73)
+    );
+    assert_eq!(on_air(&e).as_deref(), Some(BYE73));
+    e.halt_tx();
+    assert_eq!(on_air(&e), None);
+}

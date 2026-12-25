@@ -48,8 +48,8 @@ pub struct P533Config {
     pub required_snr_dbhz: f64,
     /// BCR (%) a hour must clear to count toward `BandOutlook.reliability`.
     pub bcr_usable_pct: f64,
-    /// Combined antenna gain (dBi, TX + RX) applied as a plain dB adder to the
-    /// link budget (v1: no pattern/takeoff-angle modelling — the P.372 noise is
+    /// The operator's transmitting antenna gain (dBi) applied as a plain dB adder to the
+    /// link budget: the path is modelled from the operator to the far end (v1: no pattern/takeoff-angle modelling — the P.372 noise is
     /// referenced to a short lossless antenna, so signal-side gain shifts SNR 1:1).
     pub ant_gain_dbi: f64,
 }

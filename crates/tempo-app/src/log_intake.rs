@@ -139,7 +139,7 @@ pub fn contact_adif(f: &Fields, program: &str, station_call: &str) -> Result<Che
     let shown: String = call.chars().take(16).collect();
     if ours.is_empty() {
         return Err(format!(
-            "{program} logged {shown}, not imported: Nexus has no station call (Settings ▸ Station)"
+            "{program} logged {shown}, not imported: Nexus has no station call (Settings ▸ You)"
         ));
     }
     if !tempo_core::message::looks_like_call(&call) {

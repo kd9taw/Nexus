@@ -16,9 +16,11 @@
 //     turns nothing off; anything live, it is the abort it always was.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, cleanup, act, fireEvent, screen, waitFor } from '@testing-library/react'
+import { findPageRow } from './settingsPages.testkit'
 import { CwCockpit } from './CwCockpit'
 import { patchSettings } from '../settings/patch'
 import { SettingsPanel } from './SettingsPanel'
+import { saveAll } from './settingsSave.testkit'
 import { CONTEST_LAYOUT_ROLES } from '../features/esmRoles'
 import type { AppSnapshot, FieldDayStatus } from '../types'
 import type { FeaturesApi } from '../useFeatures'
@@ -371,6 +373,8 @@ describe('Save writes the store Settings ▸ CW ▸ Macros edits', () => {
   async function openSettingsCw() {
     for (const name of ['getRigModels', 'getAllRigModels', 'getSerialPortsDetailed', 'getBandPlan', 'getCredentialsStatus', 'getConnectionLog', 'detectRigs'])
       api.get(name).mockImplementation(async () => [])
+    // Settings opens on My station, which reads the feeds: none to report.
+    api.get('getFeedHealth').mockImplementation(async () => null)
     api.get('getAudioDevices').mockImplementation(async () => ({ input: [], output: [] }))
     api.get('appVersion').mockImplementation(async () => '0.0.0')
     render(
@@ -388,7 +392,7 @@ describe('Save writes the store Settings ▸ CW ▸ Macros edits', () => {
         features={settingsFeatures}
       />,
     )
-    fireEvent.click(await screen.findByRole('tab', { name: 'CW' }))
+    fireEvent.click(await findPageRow('CW'))
   }
 
   it('on a profile of the operator’s own: that ONE key, over the live settings — and Settings shows it', async () => {
@@ -439,7 +443,7 @@ describe('Save writes the store Settings ▸ CW ▸ Macros edits', () => {
     setSettings().mockClear()
     await openSettingsCw()
     fireEvent.click(await screen.findByRole('button', { name: 'Customize' }))
-    fireEvent.click(await screen.findByRole('button', { name: /^Save$/i }))
+    await saveAll()
     await waitFor(() => expect(setSettings()).toHaveBeenCalled())
     const customized = (lastSaved().macros.cwProfiles as { macros: { key: string; label: string; text: string }[] }[])[0].macros
     expect(ours).toEqual(customized.map((m) => (m.key === 'F3' ? { ...m, text: '! UR {RST} {RST} BK' } : m)))

@@ -4,9 +4,9 @@
 // forgotten on leaving the tab. Unsaved text, a running test or scan, timers and the form itself live in
 // SettingsPanel and come in as props.
 import type { Settings } from '../types'
+import { SettingsSection } from './SettingsSection'
 import { pushToast, withErrorToast } from '../toast'
 import { t } from '../i18n'
-import { T } from '../i18n/T'
 import {
   clearHamqthPassword,
   clearQrzPassword,
@@ -22,10 +22,12 @@ import {
 } from '../api'
 import type { LotwUsersStatus, FccStatesStatus, CtyStatus } from '../api'
 import { forgetLegacyMoreColumns } from '../features/logColumns'
+import type { LoginGroup } from '../settings/howSaves'
 import type { FieldKey } from './settingsPanelShared'
 import { IotaListSettings } from './Iota'
 import { LogCopySettings } from './SettingsLogCopy'
 import { displayUtcDay } from '../features/dateFormat'
+import { Help, SettingsField } from './SettingsHelp'
 
 interface SettingsLogbookTabProps {
   setForm: React.Dispatch<React.SetStateAction<Settings | null>>
@@ -35,6 +37,9 @@ interface SettingsLogbookTabProps {
   setQrzPw: React.Dispatch<React.SetStateAction<string>>
   hamqthPw: string
   setHamqthPw: React.Dispatch<React.SetStateAction<string>>
+  /** Saves the name beside a password before SET stores the password; throws where it is missing or refused. */
+  /** SET beside a password: the login's name saved first, then `store` (SettingsPanel). */
+  setLogin: <A>(group: LoginGroup, secret: string, store: (asked: A | undefined) => Promise<unknown>, ask?: () => Promise<A | undefined>) => Promise<void>
   refreshCall: string
   setRefreshingCall: React.Dispatch<React.SetStateAction<boolean>>
   setRefreshCall: React.Dispatch<React.SetStateAction<string>>
@@ -75,6 +80,7 @@ export function SettingsLogbookTab({
   setQrzPw,
   hamqthPw,
   setHamqthPw,
+  setLogin,
   refreshCall,
   setRefreshingCall,
   setRefreshCall,
@@ -130,11 +136,11 @@ export function SettingsLogbookTab({
   const onSaveQrzPassword = async () => {
     if (!qrzPw) return
     const ok = await withErrorToast(async () => {
-      await setQrzPassword(qrzPw)
+      await setLogin('qrz', qrzPw, () => setQrzPassword(qrzPw))
       return true
     }, t('settings.connections.qrz.password.saveFailed'))
     if (ok) {
-      setQrzPw('')
+      setQrzPw((now) => (now === qrzPw ? '' : now))
       pushToast(t('settings.connections.qrz.password.saved'), 'success')
     }
   }
@@ -153,11 +159,11 @@ export function SettingsLogbookTab({
   const onSaveHamqthPassword = async () => {
     if (!hamqthPw) return
     const ok = await withErrorToast(async () => {
-      await setHamqthPassword(hamqthPw)
+      await setLogin('hamqth', hamqthPw, () => setHamqthPassword(hamqthPw))
       return true
     }, t('settings.connections.hamqth.password.saveFailed'))
     if (ok) {
-      setHamqthPw('')
+      setHamqthPw((now) => (now === hamqthPw ? '' : now))
       pushToast(t('settings.connections.hamqth.password.saved'), 'success')
     }
   }
@@ -210,10 +216,10 @@ export function SettingsLogbookTab({
               Data & log folder, the callbook lookups out of Confirmations, and worked-before and the
               three reference lists from Logging & Connectors. */}
           <>
-          <fieldset className="settings-section" id="settings-logbook-display" {...fold('logbook-display')}>
+          <SettingsSection id="logbook-display" {...fold('logbook-display')}>
             <legend>{t('settings.logbookDisplay.legend')}</legend>
             <div className="settings-grid settings-grid--lone">
-              <div className="settings-field">
+              <SettingsField as="div">
                 <span className="settings-label">{t('settings.workspace.logbookColumns.label')}</span>
                 <span className="settings-input-row">
                   <button
@@ -224,12 +230,12 @@ export function SettingsLogbookTab({
                   >
                     {t('settings.workspace.logbookColumns.reset')}
                   </button>
-                  <span className="settings-hint">{t('settings.workspace.logbookColumns.hint')}</span>
+                  <Help k="settings.workspace.logbookColumns.hint" />
                 </span>
-              </div>
+              </SettingsField>
               {/* The station card on hover (features/callCardHover): off by default, per operator,
                   in every window. A click or Enter on a call opens the card either way. */}
-              <label className="settings-field">
+              <SettingsField>
                 <span className="settings-label">{t('settings.workspace.callCardHover.label')}</span>
                 <span className="settings-input-row">
                   <input
@@ -238,15 +244,32 @@ export function SettingsLogbookTab({
                     onChange={(e) => setCallCardHover(e.target.checked)}
                     aria-label={t('settings.workspace.callCardHover.aria')}
                   />
-                  <span className="settings-hint">{t('settings.workspace.callCardHover.hint')}</span>
+                  <Help k="settings.workspace.callCardHover.hint" />
                 </span>
-              </label>
+              </SettingsField>
+              <SettingsField as="div">
+                <label className="settings-toggle">
+                  <span className="settings-label">
+                    {t('settings.integrations.logSpaceWeather.label')}
+                  </span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={!!form.logSpaceWeather}
+                    className={`toggle${form.logSpaceWeather ? ' on' : ''}`}
+                    onClick={() => updateBool('logSpaceWeather', !form.logSpaceWeather)}
+                  >
+                    <span className="toggle-knob" />
+                  </button>
+                </label>
+                <Help k="settings.integrations.logSpaceWeather.hint" />
+              </SettingsField>
             </div>
-          </fieldset>
-          <fieldset className="settings-section" id="settings-log-line" {...fold('log-line')}>
+          </SettingsSection>
+          <SettingsSection id="log-line" {...fold('log-line')}>
             <legend>{t('settings.logLine.legend')}</legend>
             {/* The QSY wipe (features/qsyWipe): off by default, per operator, in every window. */}
-            <label className="settings-field">
+            <SettingsField>
               <span className="settings-label">{t('settings.logLine.qsyWipe.label')}</span>
               <span className="settings-input-row">
                 <input
@@ -255,11 +278,11 @@ export function SettingsLogbookTab({
                   onChange={(e) => setQsyWipe(e.target.checked)}
                   aria-label={t('settings.logLine.qsyWipe.aria')}
                 />
-                <span className="settings-hint">{t('settings.logLine.qsyWipe.hint')}</span>
+                <Help k="settings.logLine.qsyWipe.hint" />
               </span>
-            </label>
-          </fieldset>
-          <fieldset className="settings-section" id="settings-logbook-history" {...fold('logbook-history')}>
+            </SettingsField>
+          </SettingsSection>
+          <SettingsSection id="logbook-history" {...fold('logbook-history')}>
             <legend>{t('settings.logbookHistory.legend')}</legend>
             {/* How long the Logbook's history keeps a deleted contact whole (Recently deleted, the Undo
                 of a delete, an import or a purge). Edits are kept for good. */}
@@ -281,12 +304,12 @@ export function SettingsLogbookTab({
               />
               <span className="settings-hint">{t('settings.dataFolder.snapshots.hint')}</span>
             </label>
-          </fieldset>
-          <fieldset className="settings-section" id="settings-log-copy" {...fold('log-copy')}>
+          </SettingsSection>
+          <SettingsSection id="log-copy" {...fold('log-copy')}>
             <legend>{t('settings.logCopy.legend')}</legend>
             <LogCopySettings />
-          </fieldset>
-          <fieldset className="settings-section" id="settings-callbook" {...fold('callbook')} {...cards('callbook')}>
+          </SettingsSection>
+          <SettingsSection id="callbook" {...fold('callbook')} {...cards('callbook')}>
             <legend>{t('settings.callbook.legend')}</legend>
             <div className="settings-featgroup">
               {/* ⚠️ Every featgroup title here is a service's own name and nothing else — invariant,
@@ -294,7 +317,7 @@ export function SettingsLogbookTab({
                   stays with the uploads in Services ▸ Confirmations. */}
               <span className="settings-featgroup-title">QRZ</span>
               <div className="settings-grid">
-                <label className="settings-field">
+                <SettingsField>
                   <span className="settings-label">
                     {t('settings.confirmations.qrz.username.label')}
                   </span>
@@ -307,12 +330,10 @@ export function SettingsLogbookTab({
                     autoComplete="off"
                     spellCheck={false}
                   />
-                  <span className="settings-hint">
-                    {t('settings.confirmations.qrz.username.hint')}
-                  </span>
-                </label>
+                  <Help k="settings.confirmations.qrz.username.hint" />
+                </SettingsField>
 
-                <label className="settings-field">
+                <SettingsField>
                   <span className="settings-label">
                     {t('settings.confirmations.qrz.password.label')}
                   </span>
@@ -343,16 +364,14 @@ export function SettingsLogbookTab({
                       {t('settings.confirmations.credential.forget.action')}
                     </button>
                   </div>
-                  <span className="settings-hint">
-                    <T k="settings.confirmations.qrz.password.hint" tags={{ b: <strong /> }} />
-                  </span>
-                </label>
+                  <Help k="settings.confirmations.qrz.password.hint" stays tags={{ b: <strong /> }} />
+                </SettingsField>
               </div>
             </div>
             <div className="settings-featgroup">
               <span className="settings-featgroup-title">HamQTH</span>
               <div className="settings-grid">
-                <label className="settings-field">
+                <SettingsField>
                   <span className="settings-label">
                     {t('settings.confirmations.hamqth.username.label')}
                   </span>
@@ -365,12 +384,10 @@ export function SettingsLogbookTab({
                     autoComplete="off"
                     spellCheck={false}
                   />
-                  <span className="settings-hint">
-                    <T k="settings.confirmations.hamqth.username.hint" tags={{ b: <strong /> }} />
-                  </span>
-                </label>
+                  <Help k="settings.confirmations.hamqth.username.hint" tags={{ b: <strong /> }} />
+                </SettingsField>
 
-                <label className="settings-field">
+                <SettingsField>
                   <span className="settings-label">
                     {t('settings.confirmations.hamqth.password.label')}
                   </span>
@@ -401,10 +418,8 @@ export function SettingsLogbookTab({
                       {t('settings.confirmations.credential.forget.action')}
                     </button>
                   </div>
-                  <span className="settings-hint">
-                    {t('settings.confirmations.hamqth.password.hint')}
-                  </span>
-                </label>
+                  <Help k="settings.confirmations.hamqth.password.hint" stays />
+                </SettingsField>
               </div>
               <p className="settings-hint">{t('settings.confirmations.hamqth.credit')}</p>
             </div>
@@ -413,7 +428,7 @@ export function SettingsLogbookTab({
                 {t('settings.confirmations.callbookCache.title')}
               </span>
               <div className="settings-grid">
-                <label className="settings-field">
+                <SettingsField>
                   <span className="settings-label">
                     {t('settings.confirmations.callbookCache.callook.label')}
                   </span>
@@ -423,13 +438,11 @@ export function SettingsLogbookTab({
                       checked={form.callookLookup ?? true}
                       onChange={(e) => updateBool('callookLookup', e.target.checked)}
                     />
-                    <span className="settings-hint">
-                      {t('settings.confirmations.callbookCache.callook.hint')}
-                    </span>
+                    <Help k="settings.confirmations.callbookCache.callook.hint" stays />
                   </span>
-                </label>
+                </SettingsField>
 
-                <label className="settings-field">
+                <SettingsField>
                   <span className="settings-label">
                     {t('settings.confirmations.callbookCache.days.label')}
                   </span>
@@ -446,12 +459,10 @@ export function SettingsLogbookTab({
                       )
                     }
                   />
-                  <span className="settings-hint">
-                    {t('settings.confirmations.callbookCache.days.hint')}
-                  </span>
-                </label>
+                  <Help k="settings.confirmations.callbookCache.days.hint" />
+                </SettingsField>
 
-                <label className="settings-field">
+                <SettingsField>
                   <span className="settings-label">
                     {t('settings.confirmations.callbookCache.pace.label')}
                   </span>
@@ -468,12 +479,10 @@ export function SettingsLogbookTab({
                       )
                     }
                   />
-                  <span className="settings-hint">
-                    {t('settings.confirmations.callbookCache.pace.hint')}
-                  </span>
-                </label>
+                  <Help k="settings.confirmations.callbookCache.pace.hint" />
+                </SettingsField>
 
-                <label className="settings-field">
+                <SettingsField>
                   <span className="settings-label">
                     {t('settings.confirmations.callbookCache.cap.label')}
                   </span>
@@ -490,10 +499,8 @@ export function SettingsLogbookTab({
                       )
                     }
                   />
-                  <span className="settings-hint">
-                    {t('settings.confirmations.callbookCache.cap.hint')}
-                  </span>
-                </label>
+                  <Help k="settings.confirmations.callbookCache.cap.hint" />
+                </SettingsField>
 
                 <div className="settings-field">
                   <span className="settings-label">
@@ -545,11 +552,11 @@ export function SettingsLogbookTab({
                 </div>
               </div>
             </div>
-          </fieldset>
-          <fieldset className="settings-section" id="settings-connections-b4" {...fold('connections-b4')}>
+          </SettingsSection>
+          <SettingsSection id="connections-b4" {...fold('connections-b4')}>
             <legend>{t('settings.b4.legend')}</legend>
             <div className="settings-grid">
-              <label className="settings-field">
+              <SettingsField>
                 <span className="settings-label">{t('settings.b4.matchMode.label')}</span>
                 <button disabled={locked('b4MatchMode')}
                   type="button"
@@ -560,13 +567,13 @@ export function SettingsLogbookTab({
                 >
                   <span className="toggle-knob" />
                 </button>
-                <span className="settings-hint">{t('settings.b4.matchMode.hint')}</span>
-              </label>
+                <Help k="settings.b4.matchMode.hint" />
+              </SettingsField>
             </div>
-          </fieldset>
-          <fieldset className="settings-section" id="settings-lotw-users" {...fold('lotw-users')}>
+          </SettingsSection>
+          <SettingsSection id="lotw-users" {...fold('lotw-users')}>
             <legend>{t('settings.lotwUsers.legend')}</legend>
-            <div className="settings-field">
+            <SettingsField as="div">
               <div className="lotw-users-row">
                 <button
                   type="button"
@@ -628,13 +635,13 @@ export function SettingsLogbookTab({
                   if (!Number.isNaN(n)) updateNum('lotwMaxAgeDays', n)
                 }}
               />
-              <span className="settings-hint">{t('settings.lotwUsers.maxAge.hint')}</span>
-            </div>
-          </fieldset>
+              <Help k="settings.lotwUsers.maxAge.hint" />
+            </SettingsField>
+          </SettingsSection>
 
-          <fieldset className="settings-section" id="settings-callsign-state" {...fold('callsign-state')}>
+          <SettingsSection id="callsign-state" {...fold('callsign-state')}>
             <legend>{t('settings.callsignState.legend')}</legend>
-            <div className="settings-field">
+            <SettingsField as="div">
               <div className="lotw-users-row">
                 <button
                   type="button"
@@ -677,13 +684,13 @@ export function SettingsLogbookTab({
                     : t('settings.callsignState.empty')}
                 </span>
               </div>
-              <span className="settings-hint">{t('settings.callsignState.hint')}</span>
-            </div>
-          </fieldset>
+              <Help k="settings.callsignState.hint" />
+            </SettingsField>
+          </SettingsSection>
 
-          <fieldset className="settings-section" id="settings-country-file" {...fold('country-file')}>
+          <SettingsSection id="country-file" {...fold('country-file')}>
             <legend>{t('settings.countryFile.legend')}</legend>
-            <div className="settings-field">
+            <SettingsField as="div">
               <div className="lotw-users-row">
                 <button
                   type="button"
@@ -747,14 +754,14 @@ export function SettingsLogbookTab({
                     })}
                   </span>
                 )}
-              <span className="settings-hint">{t('settings.countryFile.hint')}</span>
-            </div>
-          </fieldset>
+              <Help k="settings.countryFile.hint" />
+            </SettingsField>
+          </SettingsSection>
           {/* The IOTA island-group list: IOTA Ltd's, downloaded only with the operator's yes. */}
-          <fieldset className="settings-section" id="settings-iota-list">
+          <SettingsSection id="iota-list">
             <legend>{t('settings.iotaList.legend')}</legend>
             <IotaListSettings />
-          </fieldset>
+          </SettingsSection>
           </>
     </>
   )

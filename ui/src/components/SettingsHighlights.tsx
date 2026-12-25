@@ -14,6 +14,7 @@ import type { CSSProperties } from 'react'
 import { t } from '../i18n'
 import { useSignalHighlights, type PresetId } from '../features/signalHighlights'
 import { SIGNALS, SIGNAL_PRESETS, fitSignal, type SignalId } from '../tokens/signals'
+import { Help, SettingsField } from './SettingsHelp'
 import './SettingsHighlights.css'
 
 function presetName(id: PresetId): string {
@@ -90,7 +91,7 @@ export function SettingsHighlights() {
   const high = typeof document !== 'undefined' && document.documentElement.getAttribute('data-contrast') === 'high'
   const title = t('signals.list.label')
   return (
-    <div className="settings-field signal-highlights">
+    <SettingsField as="div" className="settings-field signal-highlights">
       <span className="theme-switcher" role="group" aria-label={t('signals.list.presets')}>
         {SIGNAL_PRESETS.map((p) => {
           const on = p.id === list.preset
@@ -105,7 +106,7 @@ export function SettingsHighlights() {
         <input type="checkbox" checked={list.classic} onChange={(e) => list.setClassic(e.target.checked)} />
         <span>{t('signals.list.classic.label')}</span>
       </label>
-      <span className="settings-hint">{t('signals.list.classic.hint')}</span>
+      <Help k="signals.list.classic.hint" />
       <ol className="signal-list" aria-label={title}>
         {list.rows.map((row, i) => {
           const name = meaningName(row.id)
@@ -146,7 +147,7 @@ export function SettingsHighlights() {
           )
         })}
       </ol>
-      <span className="settings-hint">{t('signals.list.hint')}</span>
-    </div>
+      <Help k="signals.list.hint" />
+    </SettingsField>
   )
 }

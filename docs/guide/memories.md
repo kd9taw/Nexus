@@ -8,7 +8,7 @@ here writes channels into your rig's memory slots, and the trip to a real radio
 is a CHIRP CSV, which Memories reads and writes both ways.
 
 Every goal profile turns Memories on; switch it off in
-[Settings ▸ App ▸ Features](settings-reference.md#features). Entering the
+[Settings ▸ Nexus itself ▸ Features](settings-reference.md#features). Entering the
 section never touches the rig — only an explicit **Tune** retunes.
 
 <!-- TODO: capture screenshot — the Memories section: sidebar showing All memories / ★ Favorites / Nets plus two installed pack groups, list view with both an HF and a VHF / UHF band section, and one repeater row's inline editor open showing Offset and Tone -->
@@ -220,7 +220,7 @@ lists. Two paths land here:
 Repeater rows carry `−0.600 · 103.5`-style summaries in the list, and their
 distance and bearing from your grid — miles and an eight-point octant — recompute
 on every render. Set your grid in
-[Settings ▸ Station](settings-reference.md#station); operate portable and the
+[Settings ▸ You](settings-reference.md#you); operate portable and the
 mileage follows you.
 
 ### Track a net and get a reminder

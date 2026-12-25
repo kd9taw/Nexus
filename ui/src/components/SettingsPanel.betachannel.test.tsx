@@ -20,6 +20,7 @@
 // and Save must not carry the field.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { saveSomethingElse } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import defaultSettings from './__fixtures__/defaultSettings.json'
@@ -111,18 +112,10 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-/** The footer Save (`type="submit"`) — other sections carry their own "Save …" buttons. */
-function clickSave() {
-  const save = screen
-    .getAllByRole('button', { name: 'Save' })
-    .find((b) => (b as HTMLButtonElement).type === 'submit')!
-  fireEvent.click(save)
-}
-
 describe('the beta-channel switch writes through its own verb, not the settings form', () => {
   it('turning it on calls setBetaUpdates(true) and never setSettings', async () => {
     renderPanel()
-    fireEvent.click(await screen.findByRole('tab', { name: 'App' }))
+    fireEvent.click(await screen.findByRole('tab', { name: 'Nexus itself' }))
     fireEvent.click(await screen.findByRole('switch', { name: 'Turn on beta updates' }))
 
     await waitFor(() => expect(api.get('setBetaUpdates')).toHaveBeenCalled())
@@ -136,7 +129,7 @@ describe('the beta-channel switch writes through its own verb, not the settings 
     // with `false`, i.e. by making the opt-in impossible to leave.
     setUp(true)
     renderPanel()
-    fireEvent.click(await screen.findByRole('tab', { name: 'App' }))
+    fireEvent.click(await screen.findByRole('tab', { name: 'Nexus itself' }))
     fireEvent.click(await screen.findByRole('switch', { name: 'Turn off beta updates' }))
 
     await waitFor(() => expect(api.get('setBetaUpdates')).toHaveBeenCalled())
@@ -150,8 +143,7 @@ describe('the beta-channel switch writes through its own verb, not the settings 
     // is not quietly relying on the payload to carry the operator's choice either.
     setUp(true)
     renderPanel()
-    fireEvent.click(await screen.findByRole('tab', { name: 'Station' }))
-    clickSave()
+    await saveSomethingElse()
 
     await waitFor(() => expect(api.get('setSettings')).toHaveBeenCalled())
     const payload = lastCall('setSettings')![0] as Record<string, unknown>

@@ -9,7 +9,7 @@ on the air.
 DXpeditions ships enabled — the wizard turns everything on — and the DX/awards
 and 6m/VHF goal profiles both keep it. If you have trimmed sections, switch it
 back on in
-[Settings ▸ App ▸ Features](settings-reference.md#features). It never
+[Settings ▸ Nexus itself ▸ Features](settings-reference.md#features). It never
 touches the rig on its own: nothing here retunes until you press **▶ Work**, and the
 QSO itself still happens in a cockpit. It tears off to a second monitor with **⧉ Pop out**.
 
@@ -40,7 +40,7 @@ the ones with no opening today. Each row carries:
   opens later is offered ahead of time only on a band you still need;
 - **Where** — the entity;
 - **For you** — **Never worked**, **New band**, **New mode**, **Not confirmed** or **Worked**
-  (what counts as a new mode is **Count new modes by class** in Settings ▸ Spots & Alerts);
+  (what counts as a new mode is **Count new modes by class** in Settings ▸ Spots and alerts);
 - **Ends** — the last announced day;
 - **Your next window** — **OPEN NOW · *band* until *time***, ***band* · opens in *n* h** or
   ***band* · opens *time***, in UTC and your local time, or **no opening today**. It is
@@ -95,7 +95,7 @@ Unassisted mode on, or no callsign set yet.
 modelled best shot that day. Dimmed chips are days the operation is not on the air. Hover a
 chip for that day's best band, or "no modelled path" when there isn't one. This is your own
 station's forecast, not a generic one: it uses the propagation engine you picked in
-[Settings ▸ Services](settings-reference.md#integrations--feeds), and the chart under it says
+[Settings ▸ Spots and alerts](settings-reference.md#propagation), and the chart under it says
 which engine produced its numbers.
 
 To plan a chase:
@@ -104,7 +104,7 @@ To plan a chase:
 2. Hover the best-coloured day for the band Nexus models as your strongest opportunity.
 3. When the window comes, work them with **▶ Work *band*** on their row in **On the air now**,
    or through the [Operate cockpit](operate-digital.md) — turn on **Hound** mode for the pileup
-   ([Settings ▸ FT8 / FT4](settings-reference.md#ft8-and-ft4), or the
+   ([Settings ▸ FT8 and FT4](settings-reference.md#ft8-and-ft4), or the
    DXpedition chip selector in the Operate cockpit). Active expeditions also
    surface on the [Needed board](needed-dx.md) and the
    [Conditions map](connect.md) when heard.

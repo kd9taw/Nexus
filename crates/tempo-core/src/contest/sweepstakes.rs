@@ -115,7 +115,7 @@ pub fn precedence(
 /// the operator has to leave the app to answer.
 pub const NO_POWER: &str = "Sweepstakes sends your entry category as the PRECEDENCE, and \
 you have not picked a power category. Choose High (up to 1500 W), Low (up to 100 W) or \
-QRP (up to 5 W) on the Contesting tab in Settings.";
+QRP (up to 5 W) on the Contests page in Settings.";
 
 /// …and when the assisted axis is undeclared. Single Operator and Single Operator
 /// Unlimited are different categories with different letters, and spotting assistance
@@ -123,12 +123,12 @@ QRP (up to 5 W) on the Contesting tab in Settings.";
 pub const NO_ASSISTED: &str = "Sweepstakes sends your entry category as the PRECEDENCE, \
 and you have not said whether you are using spotting assistance. Single Operator sends \
 Q, A or B; Single Operator Unlimited — any station using spots, skimmers or a cluster — \
-sends U. Choose one on the Contesting tab in Settings.";
+sends U. Choose one on the Contests page in Settings.";
 
 /// …and for a checklog, which declares nothing about how the station was operated.
 pub const CHECKLOG_HAS_NO_PRECEDENCE: &str = "A checklog says nothing about how the \
 station was operated, and Sweepstakes sends that category as the PRECEDENCE. Set your \
-entry category to Single-op or Multi-op on the Contesting tab in Settings — a checklog \
+entry category to Single-op or Multi-op on the Contests page in Settings — a checklog \
 is how the log is SUBMITTED, not how it was worked.";
 
 #[cfg(test)]

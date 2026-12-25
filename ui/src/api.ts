@@ -111,6 +111,7 @@ import type {
 import type { WatchFilter } from './watchlist'
 import { driveFormMoving } from './settings/driveEdit'
 import { finishLogStats, type LogStatCounts } from './features/logStats'
+import { noteRotor } from './features/rotorSeen'
 
 type InvokeFn = <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>
 
@@ -4828,6 +4829,21 @@ export interface RadioProfilePatch {
   /** This radio's spots on its own panadapter through the Flex client (`flex_spots`; off by
    *  default). Optional in Rust, like the TCI fields; this form states it. */
   flexSpots: boolean
+  /** This radio's serial lines, split, scope source and headphone monitor. Optional, and sent only where the operator
+   *  changed them: Rust leaves an absent one as the radio has it. ⛔ A keying line held wrongly keys a transmitter, so a
+   *  default or an old copy is never sent for one. */
+  catRtsKeysPtt?: boolean
+  catSerialHandshake?: string
+  catPttLineState?: string
+  splitMode?: 'none' | 'rig' | 'fakeit'
+  splitDetectEnabled?: boolean
+  scopeSource?: string
+  sdrconnectHost?: string
+  sdrconnectPort?: number
+  sdrconnectFollow?: string
+  monitorEnabled?: boolean
+  monitorDevice?: string
+  monitorLevel?: number
 }
 
 /** Edit one radio's CAT/audio/PTT/rotator/native config IN PLACE without changing the active radio
@@ -4986,7 +5002,9 @@ export async function readRotator(): Promise<number | null> {
 /** The Rotor pane's poll: where the rotator is and what the read found, `null` with no rotator
  *  configured. Desktop only: a browser reads the station's heading through its own collection. */
 export async function readRotatorState(): Promise<RotatorState | null> {
-  return invoke<RotatorState | null>('read_rotator_state')
+  const state = await invoke<RotatorState | null>('read_rotator_state')
+  noteRotor(state)
+  return state
 }
 
 /** Single-signal CW decode of the recent RX audio (live readout: text + estimated WPM).

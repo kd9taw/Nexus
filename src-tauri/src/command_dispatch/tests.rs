@@ -1213,6 +1213,49 @@ fn a_radio_edit_from_afar_keeps_that_radios_ptt() {
     );
 }
 
+/// ⛔ …and that radio's serial lines, which key the transmitter: RTS keying on the CAT port, the
+/// handshake and the keying line's state are set at the station only, for a radio not in use as for
+/// the one in use. CONTROLS: the split, which a save from afar may change, is taken, and the shack's
+/// own edit takes the lines.
+#[test]
+fn a_radio_edit_from_afar_keeps_that_radios_keying_lines() {
+    let mut shack = two_radio_shack();
+    shack.radios[1].cat_serial_handshake = "none".into();
+    let afar = Afar {
+        stand_down: 3,
+        starts_voided: 0,
+    };
+    let mut asked = serde_json::to_value(&shack.radios[1]).unwrap();
+    asked["catRtsKeysPtt"] = true.into();
+    asked["catSerialHandshake"] = "hardware".into();
+    asked["catPttLineState"] = "high".into();
+    asked["splitMode"] = "fakeit".into();
+    let asked: tempo_app::settings::RadioProfilePatch = serde_json::from_value(asked).unwrap();
+    let saved = |from: Option<&Afar>| {
+        let mut patch = asked.clone();
+        keep_the_shacks_radio_ptt(&shack, 1, &mut patch, from);
+        let mut radio = shack.radios[1].clone();
+        patch.apply_to(&mut radio);
+        (
+            radio.cat_rts_keys_ptt,
+            radio.cat_serial_handshake,
+            radio.cat_ptt_line_state,
+            radio.split_mode,
+        )
+    };
+    let split = tempo_app::settings::SplitMode::FakeIt;
+    assert_eq!(
+        saved(Some(&afar)),
+        (false, "none".into(), "auto".into(), split),
+        "from afar"
+    );
+    assert_eq!(
+        saved(None),
+        (true, "hardware".into(), "high".into(), split),
+        "CONTROL: the shack's own edit"
+    );
+}
+
 /// What `read` finds in a whole save made from `shack` with `change` alone: as the shack has it,
 /// once the save from afar has gone through the keeps, and once the shack's own screen's has.
 fn kept_from_afar<T>(

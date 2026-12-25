@@ -1975,6 +1975,7 @@ export function OperateCockpit({
           ? { state: snap.fieldDay.state, dxcall: snap.fieldDay.dxcall, txNow: snap.contestTxNow }
           : null
       }
+      txOnAir={snap.txOnAir}
       radio={snap.radio}
       rxOnly={isRxOnly(tier)}
       beacon={isBeacon(tier)}

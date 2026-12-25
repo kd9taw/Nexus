@@ -206,7 +206,7 @@ pub(crate) async fn clublog_test_connection(
         };
         let api_key = effective_clublog_key(&api_setting);
         if api_key.is_empty() {
-            return Err("This build has no ClubLog application key. Official installers bundle one; building from source, get a free key at clublog.org/requestapikey.php and add it in Settings ▸ Confirmations.".to_string());
+            return Err("This build has no ClubLog application key. Official installers bundle one; building from source, get a free key at clublog.org/requestapikey.php and add it in Settings ▸ Uploads and lookups ▸ Confirmations.".to_string());
         }
         if email.is_empty() {
             return Err("Set your ClubLog email in Settings first.".to_string());

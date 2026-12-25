@@ -7,6 +7,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { render, screen, cleanup, fireEvent, waitFor, act, within } from '@testing-library/react'
+import { pageRow } from './settingsPages.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import { PANEL_FILES } from '../settings/panelSource.testkit'
 import type { FeaturesApi } from '../useFeatures'
@@ -74,13 +75,13 @@ async function open() {
       features={features}
     />,
   )
-  await screen.findByRole('tab', { name: 'Station' })
+  await screen.findByRole('tab', { name: 'You' })
 }
-const go = (name: string) => fireEvent.click(screen.getByRole('tab', { name }))
+const go = (name: string) => fireEvent.click(pageRow(name))
 const card = (id: string) => document.getElementById(`settings-${id}`)!
 /** Away to another tab, where the section is not drawn, and back. */
 async function awayAndBack(tab: string, id: string) {
-  go('Station')
+  go('You')
   await waitFor(() => expect(document.getElementById(`settings-${id}`)).toBeNull())
   go(tab)
   await waitFor(() => expect(card(id)).not.toBeNull())
@@ -88,8 +89,8 @@ async function awayAndBack(tab: string, id: string) {
 
 describe('a change of tab', () => {
   it.each([
-    ['Logbook', 'callbook'],
-    ['Services', 'confirmations'],
+    ['Uploads and lookups', 'callbook'],
+    ['Uploads and lookups', 'confirmations'],
   ])('keeps every password typed on %s and not stored yet', async (tab, id) => {
     await open()
     go(tab)
@@ -105,13 +106,13 @@ describe('a change of tab', () => {
 
   it('keeps a frequency half typed in the working-frequency table', async () => {
     await open()
-    go('FT8 / FT4')
+    go('FT8 and FT4')
     await waitFor(() => expect(card('working-frequencies')).not.toBeNull())
     const text = () => card('working-frequencies').querySelector<HTMLInputElement>('input')
-    if (!text()) fireEvent.click(within(card('working-frequencies')).getAllByRole('button')[0])
+    if (!text()) fireEvent.click(within(card('working-frequencies')).getByRole('button', { name: 'Add override' }))
     await waitFor(() => expect(text()).not.toBeNull())
     fireEvent.change(text()!, { target: { value: '14.0' } })
-    await awayAndBack('FT8 / FT4', 'working-frequencies')
+    await awayAndBack('FT8 and FT4', 'working-frequencies')
     expect(text()!.value).toBe('14.0')
   })
 
@@ -127,7 +128,7 @@ describe('a change of tab', () => {
     await waitFor(() => expect(button().disabled).toBe(true))
     await awayAndBack('Logbook', 'lotw-users')
     expect(button().disabled, 'still running').toBe(true)
-    go('Station')
+    go('You')
     await act(async () => land({ count: 7654321, fetchedAt: 1_790_000_000 }))
     go('Logbook')
     await waitFor(() => expect(button().textContent).toBe(idle))
@@ -140,10 +141,14 @@ describe('a section file', () => {
   /** A hook called in a section file is state or a subscription that ends with the tab. Comments are not read. */
   const hooksIn = (src: string) => src.replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, '').match(/\buse[A-Z]\w*\s*(?:<[^()]*>)?\(/g) ?? []
 
+  /** The front page sets nothing, so there is nothing typed to forget: it draws the checks StationHealth.tsx works
+   *  out while Settings is open. */
+  const READS_ONLY: Record<string, string[]> = { 'components/SettingsHomeTab.tsx': ['useId(', 'useContext('] }
+
   it('calls no hook: what it would keep is forgotten on leaving the tab', () => {
     const files = PANEL_FILES.filter((f) => /Tab\.tsx$/.test(f))
     expect(files.length).toBeGreaterThanOrEqual(17)
-    for (const f of files) expect(hooksIn(readFileSync(resolve(process.cwd(), 'src', f), 'utf8')), f).toEqual([])
+    for (const f of files) expect(hooksIn(readFileSync(resolve(process.cwd(), 'src', f), 'utf8')), f).toEqual(READS_ONLY[f] ?? [])
   })
 
   it('control: the check sees a hook, typed or not, and not a word that only starts like one', () => {

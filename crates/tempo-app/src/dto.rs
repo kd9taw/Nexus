@@ -1135,6 +1135,10 @@ pub struct RadioSummary {
     /// false, so every snapshot without a refusal is byte-identical.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub cat_refused: bool,
+    /// A NON-active radio whose serial port Nexus kept shut because it could not confirm that the
+    /// RTS and DTR lines would be held low. The switcher pill says so. ABSENT when false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cat_unconfirmed: bool,
     /// Live S-meter (dB rel S9) for the active radio; `None` otherwise.
     pub smeter_db: Option<i32>,
     pub transmitting: bool,
@@ -5876,7 +5880,7 @@ pub struct AppSnapshot {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ft8_step_down: Option<Ft8StepDown>,
     /// What the current FT tier's full decode pass costs this computer, for the readout in
-    /// Settings ▸ FT8 / FT4 ▸ Decoder. Absent until a pass of this mode has been measured.
+    /// Settings ▸ FT8 and FT4 ▸ Decoder. Absent until a pass of this mode has been measured.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub decode_load: Option<DecodeLoad>,
     /// Mirror of `Settings::b4_match_mode` so display surfaces (the recall Dupe badge) apply
@@ -6102,6 +6106,11 @@ pub struct AppSnapshot {
     /// the Remote never receives this field.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub contest_tx_now: Option<String>,
+    /// The text of the slot over on the air ([`crate::engine::Engine::tx_on_air`]), while it is:
+    /// what the Operate strip's TX line shows until the over ends, ahead of the over queued next.
+    /// `None`, and then not sent at all, everywhere else.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tx_on_air: Option<String>,
     /// FreeDV's own app beside Nexus ([`crate::freedv`]): its two listeners, the last contact it
     /// logged and the calls it heard. `None`, and then not sent at all, while neither listener is
     /// wanted, so every other snapshot is the one it always was. For the screens on this

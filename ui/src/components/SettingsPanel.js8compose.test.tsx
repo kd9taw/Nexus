@@ -6,6 +6,8 @@
 // Save refused for a CQ message JS8Call's Settings would refuse (Configuration.cpp:3003-3008).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, within, waitFor } from '@testing-library/react'
+import { findPageRow } from './settingsPages.testkit'
+import { saveAll } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import type { Settings } from '../types'
@@ -82,7 +84,7 @@ async function openComposing(): Promise<HTMLElement> {
       features={features}
     />,
   )
-  fireEvent.click(await screen.findByRole('tab', { name: 'JS8' }))
+  fireEvent.click(await findPageRow('JS8'))
   await screen.findByText(t('settings.js8.cqText.label'))
   const group = document.querySelector('#settings-js8 .js8-compose-settings') as HTMLElement
   expect(group, 'the Composing group sits in the JS8 fieldset').not.toBeNull()
@@ -101,8 +103,7 @@ function control(group: HTMLElement, label: string): HTMLElement {
 }
 
 async function clickSave() {
-  const save = (await screen.findAllByRole('button', { name: 'Save' })).find((b) => (b as HTMLButtonElement).type === 'submit')!
-  fireEvent.click(save)
+  await saveAll()
 }
 const saved = () => api.get('setSettings').mock.lastCall?.[0] as Settings | undefined
 const rows = (group: HTMLElement) => [...group.querySelectorAll<HTMLInputElement>('.js8-saved-row input')].map((i) => i.value)

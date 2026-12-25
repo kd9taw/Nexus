@@ -180,7 +180,7 @@ describe('the service notice', () => {
     expect(service('RBN')).toHaveLength(1)
     const n = service('RBN')[0]
     expect(n.kind).toBe('error')
-    expect(n.message).toContain('Settings ▸ Services ▸ Integrations & Feeds ▸ Spot Sources')
+    expect(n.message).toContain('Settings ▸ Spots and alerts')
     // Every 30 s poll after it: still one.
     for (let i = 0; i < 10; i++) {
       h.rerender(input({ feedHealth: health({ cluster: feed('connecting') }) }))
@@ -188,7 +188,7 @@ describe('the service notice', () => {
     }
     expect(service('RBN')).toHaveLength(1)
     n.action?.()
-    expect(openSettingsAt).toHaveBeenCalledWith('integrations-feeds')
+    expect(openSettingsAt).toHaveBeenCalledWith('spot-sources')
     // It connects: the notice goes.
     h.rerender(input())
     expect(service('RBN')).toHaveLength(0)
@@ -283,7 +283,7 @@ describe('the callbook sign-in notice', () => {
     const n = qrz()[0]
     expect(n.kind).toBe('error')
     expect(n.message).toContain('QRZ')
-    expect(n.message).toContain('Settings ▸ Logbook ▸ Callbook lookups')
+    expect(n.message).toContain('Settings ▸ Uploads and lookups ▸ Callbook lookups')
     // Every poll after it: still one.
     for (let i = 0; i < 10; i++) {
       h.rerender(input({ callbookLogins: logins({ qrzFailureKind: 'loginRefused' }) }))
@@ -306,7 +306,7 @@ describe('the callbook sign-in notice', () => {
     advance(0)
     expect(hamqth()).toHaveLength(1)
     expect(hamqth()[0].message).toContain('HamQTH')
-    expect(hamqth()[0].message).toContain('Settings ▸ Logbook ▸ Callbook lookups')
+    expect(hamqth()[0].message).toContain('Settings ▸ Uploads and lookups ▸ Callbook lookups')
     expect(qrz()).toHaveLength(0)
   })
 

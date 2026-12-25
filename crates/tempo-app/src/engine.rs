@@ -240,6 +240,10 @@ mod restore_session_tests;
 pub mod rtty_air;
 #[cfg(test)]
 mod rtty_sideband_tests;
+/// Which settings a save may change without dropping what waits to be sent.
+mod settings_save;
+#[cfg(test)]
+mod settings_save_tests;
 mod sharelog;
 /// The operator's split +/- refused where it would leave the licence.
 #[cfg(test)]
@@ -1796,6 +1800,9 @@ pub struct RadioLive {
     /// Nexus refused to start this radio's CAT itself: a declared Hardware serial handshake on a
     /// port where RTS keys a transmitter. Its pill says why, not just "not answering".
     pub cat_refused: bool,
+    /// Nexus kept this radio's serial port shut because it could not confirm that the RTS and DTR
+    /// lines would be held low. Its pill says that too.
+    pub cat_unconfirmed: bool,
 }
 
 /// How many CONSECUTIVE failed amplifier polls before the link indicator goes down.
@@ -2416,8 +2423,8 @@ const NOTCH_MIN_HZ: f32 = 300.0;
 const NOTCH_MAX_HZ: f32 = 3400.0;
 
 const MAIN_SUB_NATIVE_CIV_SWITCH: &str =
-    "This radio can run that backend: Settings ▸ Radio ▸ Rig Control ▸ Native Icom CI-V is its \
-     switch, and Test CAT names what is serving now.";
+    "This radio can run that backend: Settings ▸ Radio ▸ More radio settings ▸ Advanced ▸ \
+     Native Icom CI-V is its switch, and Test CAT names what is serving now.";
 
 /// …and the honest DEAD END for every other radio that reaches the same
 /// refusal: the IC-910/IC-9100 (no `0x27` scope, so the daemon can never start
@@ -5200,6 +5207,9 @@ pub struct Engine {
     /// keying (`commit_tx`) and to "TUNE" when the tune carrier goes up, and kept after the over
     /// ends, as upstream keeps it. Read for that report only; nothing keys on it.
     tx_message: String,
+    /// The text of the slot over last raised as transmitting (`plan_tx`), or that it was switched
+    /// to mid-over: what [`Engine::tx_on_air`] shows. Display only; nothing keys on it.
+    tx_over_text: Option<String>,
     /// The slot over whose key the radio did not accept, which halted TX
     /// ([`Engine::halt_tx_for_refused_key`]), or that Nexus would not key because the transmit
     /// audio output would not open ([`Engine::halt_tx_for_tx_audio`]). Kept until the operator
@@ -5737,7 +5747,7 @@ pub struct Engine {
     /// A purge since the TCP ADIF drain last took its queue ([`Self::adif_tcp_cancelled`]).
     adif_tcp_purged_since_take: bool,
     /// Last TCP ADIF outcome: `Some(true)` the logger took the connection, `Some(false)` no
-    /// logger there (queued), `None` nothing sent yet. Settings ▸ Services shows it.
+    /// logger there (queued), `None` nothing sent yet. Settings ▸ Uploads and lookups shows it.
     adif_tcp_link_up: Option<bool>,
     /// No TCP ADIF send before this (unix seconds): after the logger was not there, the drain
     /// waits [`ADIF_TCP_RETRY_SECS`] so a host that never answers costs the upload worker one
@@ -5775,6 +5785,9 @@ pub struct Engine {
     /// arming/QSY verbs so `commit_tx` refuses an over planned before them —
     /// see [`TxGateStamp`].
     tx_gate_gen: u64,
+    /// Settings saves that left [`Self::tx_gate_gen`] alone, counted so that
+    /// [`Self::remote_log_context_generation`] still moves with every save.
+    settings_saves_kept: u64,
     remote_receiver_gen: u64,
     remote_actuation: crate::remote_control::Revocation,
     /// The remote TRANSMIT authority's revocation, shared with the Remote service (an `Arc`
@@ -8952,7 +8965,9 @@ pub enum SatObservation {
 /// The generation counter closes the value-identical hole: Stop TX followed by a
 /// re-arm restores every value above, and the over planned before the stop must
 /// still refuse. `halt_tx` / `set_tx_enabled` / `set_tune` / `set_frequency` /
-/// `set_operating_mode` / `apply_settings` each bump it.
+/// `set_operating_mode` each bump it, and so does `apply_settings`, except for a form save that
+/// changes only fields listed as not affecting transmitting (`settings_save`) and neither enters
+/// nor leaves the contest.
 #[derive(Debug, Clone, PartialEq)]
 struct TxGateStamp {
     /// The dial the gate was judged against — `None` while a satellite pass
@@ -9268,6 +9283,7 @@ impl Engine {
             tune_presses: 0,
             tx_watchdog: false,
             tx_message: String::new(),
+            tx_over_text: None,
             slot_key_refused: None,
             slot_unkey_failed: None,
             slot_audio_lost: None,
@@ -9404,6 +9420,7 @@ impl Engine {
             tx_dial_shift_hz: 0,
             prebuilt_over: None,
             tx_gate_gen: 0,
+            settings_saves_kept: 0,
             remote_receiver_gen: 0,
             remote_actuation: Default::default(),
             remote_transmit_stand_down: Default::default(),
@@ -9882,7 +9899,7 @@ impl Engine {
             return Err(format!(
                 "{} is a beacon — it transmits your callsign, grid and power on a \
                  schedule, and has no QSO sequence. Set the transmit percentage in \
-                 Settings ▸ Weak-signal ▸ Beacons (WSPR & FST4W), or switch to FT8, FT4, Q65 \
+                 Settings ▸ Weak signal ▸ Beacons (WSPR & FST4W), or switch to FT8, FT4, Q65 \
                  or FST4 to work stations.",
                 tier.label()
             ));
@@ -9919,9 +9936,10 @@ impl Engine {
     ///
     /// The operating mode is touched ONLY to reconcile Field Day with the
     /// `fd_active` master switch and the contest pick — a contact in flight survives a
-    /// save and stays loggable (#100). Still heavyweight in every other respect: the TX gate
-    /// generation bumps and the TX/broadcast queues are cleared, so a save is
-    /// never the way to persist one field (see [`set_qrz_sync_cursor`](Self::set_qrz_sync_cursor)
+    /// save and stays loggable (#100). A save that changes anything transmitting may depend on
+    /// bumps the TX gate generation and clears the TX/broadcast queues; one that changes only
+    /// fields listed as not doing so leaves both alone (`settings_save`). Either way it is still
+    /// heavyweight, so a save is never the way to persist one field (see [`set_qrz_sync_cursor`](Self::set_qrz_sync_cursor)
     /// and the other narrow setters — #54).
     ///
     /// A FORM SAVE keeps the live roster, routing, sat consent, blocked calls and the active
@@ -10035,10 +10053,10 @@ impl Engine {
         // incoming `radios` do NOT carry the operator's change for the active rig. Reading the
         // profile here made the clear never fire, which is what its test caught.
         let scope_was_on = self.settings.yaesu_rf_scope;
-        // A settings save can rewrite anything the TX gate reads (dial, mode,
-        // offsets, license class) — an over planned before it must not key
-        // (commit_tx checks the generation).
-        self.tx_gate_gen = self.tx_gate_gen.wrapping_add(1);
+        // The settings before the save, whole: what the save changed is judged once every field
+        // has settled, below, where the queues are cleared.
+        let before = keep_live_roster.then(|| self.settings.clone());
+        let mode_before = std::mem::discriminant(&self.mode);
         self.remote_actuation.revoke();
         // Boundary rule (same as set_frequency / with_settings): the stored band
         // is always the canonical award/ADIF identity, never a channel token —
@@ -10520,9 +10538,11 @@ impl Engine {
         // pressed while a contact was on the air lost it three ways at once.
         // The distinction is now explicit: this reset fires when Field Day is
         // being ENTERED or LEFT, and never as collateral on a live contact. It
-        // is deliberately NOT the whole of the heavyweight save — the TX gate
-        // generation still bumps and the TX/broadcast queues are still cleared
-        // below, so no over planned before the save can key after it.
+        // is deliberately NOT the whole of the heavyweight save — unless the save
+        // changed only fields listed as not affecting transmitting (`settings_save`)
+        // and neither entered nor left the contest, the TX gate generation still bumps
+        // and the TX/broadcast queues are still cleared below, so no over planned
+        // before such a save can key after it.
         if self.settings.fd_active {
             // ⭐ A NEW PICK TAKES EFFECT ON SAVE: a save that moves the pick off the contest
             // running ends that session here and the restore below opens the new one — the
@@ -10580,8 +10600,22 @@ impl Engine {
         // a bonus toggle) would leave log.band diverged, stamping later contacts
         // under the wrong band and busting dupe keys. No-op outside Field Day.
         self.sync_fd_band();
-        self.tx_queue.clear();
-        self.broadcast_queue.clear();
+        // A settings save can rewrite anything the TX gate reads (dial, mode, offsets, license
+        // class): an over planned before it must not key (`commit_tx` checks the generation), and
+        // what waits is dropped. ⛔ Unless every field that changed is one listed as nothing to do
+        // with transmitting, judged on the engine's own values, old against new, in this hold of
+        // the lock (`settings_save`), and the save did not enter or leave the contest above. A
+        // restore or a reset always drops.
+        let same_mode = std::mem::discriminant(&self.mode) == mode_before;
+        if before
+            .is_some_and(|was| same_mode && settings_save::keeps_waiting_overs(was, &self.settings))
+        {
+            self.settings_saves_kept = self.settings_saves_kept.wrapping_add(1);
+        } else {
+            self.tx_gate_gen = self.tx_gate_gen.wrapping_add(1);
+            self.tx_queue.clear();
+            self.broadcast_queue.clear();
+        }
         // Reconcile the (separate) coordinated-QSY feature with the saved flags.
         self.qsy
             .configure(self.settings.qsy_set.clone(), self.settings.qsy_cadence);
@@ -11105,8 +11139,9 @@ impl Engine {
     /// ⛔ **THE ONE WRITER of the RTTY cockpit's macro sets** — `macros.rttyProfiles` and
     /// `macros.activeRttyProfile`, from the dock's editor and its Everyday/Contest switch.
     ///
-    /// NEVER a form save, for two transmit-path reasons: `apply_settings` advances `tx_gate_gen`,
-    /// so an over the operator had just queued would not key, and it revokes Remote actuation.
+    /// NEVER a form save, for two transmit-path reasons: macros count as affecting transmitting,
+    /// so `apply_settings` would advance `tx_gate_gen` when they change and an over the operator
+    /// had just queued would not key, and every form save revokes Remote actuation.
     /// This is a cockpit's narrow save instead ([`cockpit_save`]): the two fields replaced on a
     /// copy of the live settings, the copy required to round-trip EXACTLY — so a malformed entry,
     /// which a LOAD forgives entry by entry, is refused here rather than silently dropped — then
@@ -11125,10 +11160,11 @@ impl Engine {
 
     /// ⛔ **THE ONE WRITER of the PSK cockpit's macro sets** — `macros.pskProfiles` and
     /// `macros.activePskProfile` (#316). [`Self::save_rtty_macros`] for PSK's own storage, and
-    /// every word of its contract applies here: never a form save (`apply_settings` advances
-    /// `tx_gate_gen`, so an over the operator had just queued would not key, and it revokes
-    /// Remote actuation), the copy required to round-trip EXACTLY so a malformed entry is refused
-    /// rather than silently dropped, and nothing changed by a refused or failed save.
+    /// every word of its contract applies here: never a form save (changed macros make
+    /// `apply_settings` advance `tx_gate_gen`, so an over the operator had just queued would not
+    /// key, and every form save revokes Remote actuation), the copy required to round-trip EXACTLY
+    /// so a malformed entry is refused rather than silently dropped, and nothing changed by a
+    /// refused or failed save.
     pub fn save_psk_macros(
         &mut self,
         profiles: serde_json::Value,
@@ -11142,11 +11178,12 @@ impl Engine {
 
     /// ⛔ **The CW cockpit's macro save** — `macros.cwProfiles` and `macros.activeCwProfile`, from
     /// the dock's key editor. [`Self::save_rtty_macros`] for CW's own storage, with its contract:
-    /// never a form save (`apply_settings` advances `tx_gate_gen`, revokes Remote actuation and
-    /// clears the FT and broadcast queues, so a key edited mid-QSO would cost the FT over the
-    /// operator had queued), the copy required to round-trip EXACTLY so a malformed entry is refused
-    /// rather than silently dropped, and nothing changed by a refused or failed save. Not the one
-    /// writer: Settings ▸ CW ▸ Macros saves the same profiles through its form, as it always has.
+    /// never a form save (changed macros make `apply_settings` advance `tx_gate_gen` and clear the
+    /// FT and broadcast queues, so a key edited mid-QSO would cost the FT over the operator had
+    /// queued, and every form save revokes Remote actuation), the copy required to round-trip
+    /// EXACTLY so a malformed entry is refused rather than silently dropped, and nothing changed by
+    /// a refused or failed save. Not the one writer: Settings ▸ CW ▸ Macros saves the same profiles
+    /// through its form, as it always has.
     ///
     /// The index is the profile the dock shows, so one past the list is refused here rather than
     /// clamped on the next load to a different profile than the operator was editing.
@@ -11170,8 +11207,8 @@ impl Engine {
     /// The ESM switch in a cockpit's TX dock: `contest_esm_cw`, `contest_esm_rtty` or
     /// `contest_esm_phone` (`cockpit` is `cw`, `rtty` or `phone`), saved alone.
     ///
-    /// NEVER a form save: `apply_settings` clears the transmit queues and advances
-    /// `tx_gate_gen`, and this switch is flipped in the middle of a contest. This is the narrow
+    /// NEVER a form save: when this switch changes, `apply_settings` clears the transmit queues and
+    /// advances `tx_gate_gen`, and it is flipped in the middle of a contest. This is the narrow
     /// save [`Self::save_rtty_macros`] uses, so it writes the one switch and cannot
     /// key, tune or touch the TX-enable latch. Settings ▸ Contesting saves the same three with
     /// its form, as it saves every other field there.
@@ -11209,9 +11246,9 @@ impl Engine {
     }
 
     /// **THE ONE WRITER of `logbook_columns`**: the Logbook's column choice, saved the moment the
-    /// operator makes it (`None` = the default table). Never a form save — it would also advance
-    /// the transmit gate's generation for a change that has nothing to do with transmitting. The
-    /// caller persists.
+    /// operator makes it (`None` = the default table). Never a form save — it would write
+    /// every other setting too, and revoke Remote actuation, for a change that has nothing to do
+    /// with transmitting. The caller persists.
     pub fn set_logbook_columns(
         &mut self,
         columns: Option<crate::settings::LogbookColumns>,
@@ -11748,6 +11785,9 @@ impl Engine {
     /// re-synced from it so the running loop picks the edits up; if it isn't, the active radio (and
     /// its flat mirror) are left completely untouched. `active_radio` is never changed here.
     ///
+    /// ⛔ An edit that changes the radio in use voids an over planned before it and drops what waits
+    /// to be sent, as a form save of the same setting does (`settings_save`).
+    ///
     /// An edit that would put a daemon of Nexus's on a NET rigctl radio's Network Address on this
     /// computer (a rigctld TCP Port typed onto another radio's address, or an address typed onto
     /// another radio's port) is refused, by name, and changes nothing: that radio's CAT would read
@@ -11780,7 +11820,7 @@ impl Engine {
         self.remote_readings.invalidate();
         let link_refusals = std::mem::take(&mut self.settings.link_refusals);
         let rtty_run = self.settings.rtty_run;
-        self.settings = edited;
+        let before = std::mem::replace(&mut self.settings, edited);
         self.settings.link_refusals = link_refusals;
         self.settings.rtty_run = rtty_run;
         // Mirror the ACTIVE profile back into the flat fields — a no-op for the flat mirror when
@@ -11788,6 +11828,14 @@ impl Engine {
         self.settings.sync_flat_from_active();
         if let Some(was) = drive_was {
             self.drive_edited(id, was);
+        }
+        // ⛔ An edit that changed the radio IN USE, by its id or by the port repair above, voids an
+        // over planned before it and drops what waits, by the form save's own rule
+        // (`settings_save`). An edit of a radio not in use leaves both alone.
+        if !settings_save::radio_edit_keeps_waiting_overs(before, &self.settings) {
+            self.tx_gate_gen = self.tx_gate_gen.wrapping_add(1);
+            self.tx_queue.clear();
+            self.broadcast_queue.clear();
         }
         Ok(())
     }
@@ -12735,6 +12783,12 @@ impl Engine {
         self.radio_live.entry(id).or_default().cat_refused = refused;
     }
 
+    /// The same for a port kept shut because the RTS and DTR holds could not be confirmed
+    /// ([`RadioLive::cat_unconfirmed`]).
+    pub fn observe_radio_cat_unconfirmed(&mut self, id: u32, unconfirmed: bool) {
+        self.radio_live.entry(id).or_default().cat_unconfirmed = unconfirmed;
+    }
+
     /// Drop a radio's live cache (it left the monitor pool — became active, was removed, or
     /// disconnected). The snapshot then falls back to its profile `last_*`.
     pub fn forget_radio_live(&mut self, id: u32) {
@@ -12858,7 +12912,7 @@ impl Engine {
         // can actually check. Operator-confirmed 2026-09-14. See `bandplan::is_us_callsign`.
         //
         // Applied BEFORE the operator's overrides, so
-        // Settings ▸ FT8 / FT4 ▸ Working Frequencies still wins, and a band pick lands on exactly
+        // Settings ▸ FT8 and FT4 ▸ Working Frequencies still wins, and a band pick lands on exactly
         // this row (the Digital arm of `band_pick_default` reads `band_plan`).
         if tier == Tier::Ft8 && !crate::bandplan::is_us_callsign(&self.settings.mycall) {
             if let Some(c) = plan.iter_mut().find(|c| c.band == "60m") {
@@ -16242,8 +16296,8 @@ impl Engine {
     }
 
     /// CW speed match on or off: the contest strip's switch, saved alone. NEVER a form save, for
-    /// [`Self::set_contest_esm`]'s reason: `apply_settings` clears the transmit queues, and this is
-    /// flipped in the middle of a contest.
+    /// [`Self::set_contest_esm`]'s reason: when it changes, `apply_settings` clears the transmit
+    /// queues, and it is flipped in the middle of a contest.
     pub fn set_cw_speed_match(
         &mut self,
         on: bool,
@@ -22407,7 +22461,7 @@ impl Engine {
     /// Changes with native operating/profile changes, including value-identical
     /// changes away and back. Meter ticks do not invalidate a manual log draft.
     pub fn remote_log_context_generation(&self) -> u64 {
-        self.tx_gate_gen
+        self.tx_gate_gen.wrapping_add(self.settings_saves_kept)
     }
 
     pub fn remote_receiver_context_generation(&self) -> u64 {
@@ -24080,7 +24134,7 @@ impl Engine {
             if let Some(r) = tempo_core::fd_rules::retired_section(&self.settings.fd_section) {
                 return Err(format!(
                     "{} is no longer an ARRL/RAC section — {} was replaced by {}. \
-Pick the one you operate from on the Contesting tab in Settings.",
+Pick the one you operate from on the Contests page in Settings.",
                     r.code,
                     r.name,
                     r.successors.join(", ")
@@ -26708,7 +26762,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
         }
         // WSJT-X-style: switching the mode moves the rig to the NEW mode's dial for the
         // CURRENT band (FT8 14.074 → FT4 14.080; FT1 → the native plan), honoring any
-        // Settings ▸ FT8 / FT4 ▸ Working Frequencies overrides — so you land where the new mode
+        // Settings ▸ FT8 and FT4 ▸ Working Frequencies overrides — so you land where the new mode
         // actually calls instead of being left on the old tier's frequency. In-band QSY (band
         // unchanged), so the decode context is preserved. Companion mode tracks the upstream rig,
         // so skip it there. (`band_plan()` is tier-aware off the just-set tier.)
@@ -28576,6 +28630,18 @@ Pick the one you operate from on the Contesting tab in Settings.",
             tx_watchdog: self.tx_watchdog,
             tx_message: self.tx_message.clone(),
         }
+    }
+
+    /// The slot over on the air now, as text, for the Operate strip's TX line. The sequencer counts
+    /// an over as sent when it leaves, and its last one (our 73, or our RR73) then leaves nothing
+    /// queued, so the queued message alone read as "listening" all through it. WSJT-X's label says
+    /// `Tx: ` and the message for as long as it transmits (`widgets/mainwindow.cpp` 3.0.2
+    /// 8409-8437). `None` between overs, and in JS8, whose frames are no message of their own.
+    /// Display only.
+    pub fn tx_on_air(&self) -> Option<String> {
+        (self.app.transmitting() && self.app.tier() != Tier::Js8)
+            .then(|| self.tx_over_text.clone())
+            .flatten()
     }
 
     /// Whether the slot sequencer (FT8, FT4, JS8 and the other timed-slot modes) is armed to key:
@@ -32842,7 +32908,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
     ///
     /// Only ever an upgrade from disarmed; refuses once the operator has
     /// explicitly stopped the decoder this session, and refuses for good when
-    /// Settings ▸ Keyboard modes ▸ PSK ▸ "Start receiving when PSK opens" is off. The
+    /// Settings ▸ RTTY and PSK ▸ PSK ▸ "Start receiving when PSK opens" is off. The
     /// policy lives here rather than in the view so it survives a remount and is
     /// testable without a webview. RX ONLY — arming the decoder cannot key
     /// anything (TX starts only from an explicit send behind `psk_tx_gate`).
@@ -35069,7 +35135,7 @@ contact yourself."
         if ceiling_secs > 0.0 && duration_secs + 15.0 > ceiling_secs {
             return Err(format!(
                 "{mode_name} needs ≈{duration_secs:.0} s of key-down, past your TX watchdog \
-                 ({} min) — raise Settings → TX watchdog or pick a faster mode",
+                 ({} min) — raise Tx Watchdog in Settings ▸ Power and safety or pick a faster mode",
                 self.settings.tx_watchdog_min
             ));
         }
@@ -38857,6 +38923,7 @@ contact yourself."
                             cat_ok: self.cat_status.0,
                             // The active radio's refusal is its own CAT status line.
                             cat_refused: false,
+                            cat_unconfirmed: false,
                             smeter_db: self.rig_smeter_db,
                             transmitting: s.radio.transmitting,
                             bands: p.bands.clone(),
@@ -38879,6 +38946,7 @@ contact yourself."
                             is_active: false,
                             cat_ok: live.and_then(|l| l.cat_ok),
                             cat_refused: live.is_some_and(|l| l.cat_refused),
+                            cat_unconfirmed: live.is_some_and(|l| l.cat_unconfirmed),
                             smeter_db: live.and_then(|l| l.smeter_db),
                             transmitting: false,
                             bands: p.bands.clone(),
@@ -39113,6 +39181,7 @@ contact yourself."
         s.contest_cq_typed = self.contest_cq_typed();
         s.cq_type = self.cq_dir.clone();
         s.contest_tx_now = self.contest_tx_now();
+        s.tx_on_air = self.tx_on_air();
         s.freedv = self.freedv.is_shown().then(|| self.freedv.clone());
         s.pending_log = self.pending_log_shown().map(Into::into);
         s.spotted_park_logged = self.spotted_park_logged.clone();
@@ -39802,6 +39871,7 @@ contact yourself."
                     return None;
                 }
                 self.app.set_transmitting(true);
+                self.tx_over_text = Some(t.clone());
                 self.ft_late_reply_dropped = false;
                 // Wall-clock watchdog (WSJT-X): start the timer on the first over after
                 // an operator action, then trip (auto-halt TX) once REAL elapsed time
@@ -56181,8 +56251,10 @@ mod tests {
             "a refused save changed something"
         );
 
-        // POSITIVE CONTROL for the generation check: a form save does advance it.
-        let s = e.settings().clone();
+        // POSITIVE CONTROL for the generation check: a form save that changes a transmit setting
+        // does advance it.
+        let mut s = e.settings().clone();
+        s.tx_watchdog_min += 1;
         e.apply_settings(s);
         assert_ne!(e.tx_gate_gen, generation);
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
@@ -56313,8 +56385,10 @@ mod tests {
             "a refused save changed something"
         );
 
-        // POSITIVE CONTROL for the generation check: a form save does advance it.
-        let s = e.settings().clone();
+        // POSITIVE CONTROL for the generation check: a form save that changes a transmit setting
+        // does advance it.
+        let mut s = e.settings().clone();
+        s.tx_watchdog_min += 1;
         e.apply_settings(s);
         assert_ne!(e.tx_gate_gen, generation);
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
@@ -56493,8 +56567,9 @@ mod tests {
             "a refused save changed something"
         );
 
-        // POSITIVE CONTROL: the form save the cockpit used to make moves all three.
-        let s = e.settings().clone();
+        // POSITIVE CONTROL: a form save that changes a transmit setting moves all three.
+        let mut s = e.settings().clone();
+        s.tx_watchdog_min += 1;
         e.apply_settings(s);
         assert_ne!(e.tx_gate_gen, generation);
         assert_ne!(e.remote_actuation_context_generation(), actuation);
@@ -61163,8 +61238,9 @@ mod tests {
         e.call_station("PJ4DX");
         assert!(e.snapshot().qso.is_some(), "harness: a QSO is in flight");
         e.tx_queue.push_back("PJ4DX W9XYZ -10".into());
-        // Control: the heavyweight path drops the queued over.
-        let s = e.settings().clone();
+        // Control: the heavyweight path drops the queued over, when it changes a transmit setting.
+        let mut s = e.settings().clone();
+        s.tx_watchdog_min += 1;
         e.apply_settings(s);
         assert!(
             e.tx_queue.is_empty(),
@@ -63548,7 +63624,7 @@ mod tests {
         );
     }
 
-    /// Set an amplifier up on the active radio (Settings ▸ Radio ▸ Amplifier).
+    /// Set an amplifier up on the active radio (Settings ▸ Power and safety ▸ Amplifier).
     fn with_amp(e: &mut Engine) {
         e.settings.ensure_radio_profiles();
         e.settings.sync_active_from_flat();
@@ -70618,7 +70694,7 @@ mod tests {
             "it says which value differs: {err}"
         );
         assert!(
-            err.contains("Your station data") && err.contains("Contesting tab"),
+            err.contains("Your station data") && err.contains("Contests page"),
             "and where to set it: {err}"
         );
         // The host's own screen says so too: who, and what they were told.
@@ -70754,7 +70830,7 @@ mod tests {
         assert!(
             err.contains(
                 "Set Callsign on the air under Who's who at this event on the \
-                 Contesting tab in Settings to W9XYZ"
+                 Contests page in Settings (the Contesting tab in Nexus 1.26 and older) to W9XYZ"
             ),
             "and where to set it: {err}"
         );
@@ -72425,8 +72501,8 @@ mod tests {
         assert_eq!(
             other,
             "this club is running ARRL Field Day, and this Nexus is logging Illinois QSO \
-             Party. Pick ARRL Field Day as the contest on the Contesting tab in Settings, then \
-             rejoin. Contacts you log meanwhile stay in your own log.",
+             Party. Pick ARRL Field Day as the contest on the Contests page in Settings (the \
+             Contesting tab in Nexus 1.26 and older), then rejoin. Contacts you log meanwhile stay in your own log.",
             "both contests named as the picker names them"
         );
         // A pick that differs from the running session — set here directly, because a SAVE that
@@ -81005,6 +81081,18 @@ mod tests {
             tci_pan: None,
             tci_spots: None,
             flex_spots: None,
+            cat_rts_keys_ptt: None,
+            cat_serial_handshake: None,
+            cat_ptt_line_state: None,
+            split_mode: None,
+            split_detect_enabled: None,
+            scope_source: None,
+            sdrconnect_host: None,
+            sdrconnect_port: None,
+            sdrconnect_follow: None,
+            monitor_enabled: None,
+            monitor_device: None,
+            monitor_level: None,
         };
 
         let mut e = Engine::new("KD9TAW", "EN52", 0);
@@ -81134,7 +81222,7 @@ mod tests {
                         "TCP port 4533 is IC-9700's Network Address (127.0.0.1:4533), and \
                          FTDX10's rigctld TCP Port is 4533 too: IC-9700 and FTDX10 could each \
                          read and command the other's radio. Give FTDX10 a different rigctld \
-                         TCP Port (Settings ▸ Radio ▸ Advanced)."
+                         TCP Port (Settings ▸ Other programs)."
                             .to_string()
                     ),
                     ends(4535, "127.0.0.1:4533"),
@@ -81144,7 +81232,7 @@ mod tests {
                         "TCP port 4535 is IC-9700's Network Address (127.0.0.1:4535), and \
                          FTDX10's rigctld TCP Port is 4535 too: IC-9700 and FTDX10 could each \
                          read and command the other's radio. Give FTDX10 a different rigctld \
-                         TCP Port (Settings ▸ Radio ▸ Advanced)."
+                         TCP Port (Settings ▸ Other programs)."
                             .to_string()
                     ),
                     ends(4535, "127.0.0.1:4533"),
@@ -81260,7 +81348,7 @@ mod tests {
                     "TCP port 4533 is IC-9700's Network Address (127.0.0.1:4533), and FTDX10's \
                      rigctld TCP Port is 4533 too: IC-9700 and FTDX10 could each read and \
                      command the other's radio. Give FTDX10 a different rigctld TCP Port \
-                     (Settings ▸ Radio ▸ Advanced)."
+                     (Settings ▸ Other programs)."
                         .to_string()
                 )
             )

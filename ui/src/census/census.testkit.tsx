@@ -434,6 +434,13 @@ async function mount(job: Job): Promise<void> {
   const label = job.section === 'connect' ? t('features.connect.windowTitle') : featureById(job.section as FeatureId)?.label
   const title = t('shell.windowTitle', { section: label ?? job.section })
   if (document.title !== title) throw new Error(`census: #${job.section} did not open ${job.section} in the ${job.fixture} fixture (the window reads "${document.title}")`)
+  // Settings' list keeps the mode pages in a fold until the operator is on one or opens it. It is opened here, by its
+  // own key, so those pages are walked as deep as the others; the key itself is counted with the rest.
+  if (job.section === 'settings') {
+    const fold = document.querySelector<HTMLElement>('.settings-tabfold[aria-expanded="false"]')
+    if (!fold) throw new Error('census: Settings has no shut fold of mode pages')
+    await act(async () => fold.click())
+  }
 }
 
 /** The screen's at-rest signature: what must come back after a surface is closed. */

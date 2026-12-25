@@ -158,7 +158,7 @@ describe('the club band board pops out', () => {
     // which happens to contain the slug and would pass a loose match.
     expect(screen.getByText(/club sync is off/i)).toBeTruthy()
     // The route, in the words the operator will read off the Settings tabs.
-    expect(screen.getByText(/Settings ▸ Contesting ▸ Club Sync/i)).toBeTruthy()
+    expect(screen.getByText(/Settings ▸ Contests ▸ Club Sync/i)).toBeTruthy()
     expect(screen.getByText(/Host a club event/i)).toBeTruthy()
   })
 
@@ -173,7 +173,7 @@ describe('the club band board pops out', () => {
     expect(screen.getByText(/no positions heard yet/i)).toBeTruthy()
     // Sending an operator to Settings when the setting is already right is the
     // worse of the two wrong messages: it reads as "this is broken".
-    expect(screen.queryByText(/Settings ▸ Contesting/i)).toBeNull()
+    expect(screen.queryByText(/Settings ▸ Contests/i)).toBeNull()
   })
 
   it('before the first snapshot it says connecting — never that sync is off', async () => {

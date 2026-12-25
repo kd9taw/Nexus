@@ -5,10 +5,11 @@
 // default and changes nothing.
 import { t } from '../i18n'
 import { DATE_FORMAT_PATTERN, asDateFormat } from '../features/dateFormat'
+import { Help, SettingsField } from './SettingsHelp'
 
 export function SettingsDateFormat({ value, onChange }: { value: string | undefined; onChange: (v: string) => void }) {
   return (
-    <div className="settings-field">
+    <SettingsField as="div">
       <label className="settings-label" htmlFor="settings-date-format">
         {t('settings.dateFormat.label')}
       </label>
@@ -18,7 +19,7 @@ export function SettingsDateFormat({ value, onChange }: { value: string | undefi
         <option value="dmy">{DATE_FORMAT_PATTERN.dmy}</option>
         <option value="mdy">{DATE_FORMAT_PATTERN.mdy}</option>
       </select>
-      <span className="settings-hint">{t('settings.dateFormat.hint')}</span>
-    </div>
+      <Help k="settings.dateFormat.hint" />
+    </SettingsField>
   )
 }

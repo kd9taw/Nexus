@@ -124,7 +124,7 @@ function renderPanel(radio?: Partial<RadioStatus>) {
 
 /** Open the Radio tab and wait for the share block to exist. */
 async function openShareBlock(container: HTMLElement) {
-  fireEvent.click(await screen.findByRole('tab', { name: 'Radio' }))
+  fireEvent.click(await screen.findByRole('tab', { name: 'Other programs' }))
   await waitFor(() => {
     expect(container.querySelector('.rig-share-row')).toBeTruthy()
   })
@@ -141,7 +141,7 @@ beforeEach(() => {
   api.get('getSerialPortsDetailed').mockImplementation(() => Promise.resolve([]))
   api.get('getBandPlan').mockImplementation(() => Promise.resolve([]))
   api.get('getAudioDevices').mockImplementation(() => Promise.resolve({ input: [], output: [] }))
-  api.get('getCredentialsStatus').mockImplementation(() => Promise.resolve({}))
+  api.get('getCredentialsStatus').mockImplementation(() => Promise.resolve([]))
   api.get('detectRigs').mockImplementation(() => Promise.resolve([]))
   api.get('appVersion').mockImplementation(() => Promise.resolve('1.14.0'))
   api.get('getSettings').mockImplementation(() => Promise.resolve(sharingSettings()))

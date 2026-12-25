@@ -7,6 +7,7 @@
 // gets) is pinned in engine.rs, and nothing here touches RF power.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { saveAll } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import defaultSettings from './__fixtures__/defaultSettings.json'
@@ -128,23 +129,20 @@ afterEach(() => {
 })
 
 
-function clickSave() {
-  const save = screen
-    .getAllByRole('button', { name: 'Save' })
-    .find((b) => (b as HTMLButtonElement).type === 'submit')!
-  fireEvent.click(save)
+async function clickSave() {
+  await saveAll()
 }
 
 describe('log my Station power with an amplifier inline', () => {
   it('sits beside Station power, off by default, and saves on', async () => {
     renderPanel()
-    fireEvent.click(await screen.findByRole('tab', { name: 'FT8 / FT4' }))
+    fireEvent.click(await screen.findByRole('tab', { name: 'Power and safety' }))
     const sw = await screen.findByRole('switch', { name: /can't read is inline: log my Station power/ })
     expect(sw.getAttribute('aria-checked')).toBe('false')
     expect(sw.closest('.settings-field')!.textContent).toMatch(/Logging only/)
     fireEvent.click(sw)
     expect(sw.getAttribute('aria-checked')).toBe('true')
-    clickSave()
+    await clickSave()
     await waitFor(() => expect(api.get('setSettings')).toHaveBeenCalled())
     const calls = api.get('setSettings').mock.calls
     expect((calls[calls.length - 1][0] as Record<string, unknown>).logStationPowerWithAmp).toBe(true)

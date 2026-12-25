@@ -322,6 +322,7 @@ impl Engine {
         // next Status a logger gets says what the rest of the over carries, as at a key
         // (`commit_tx`). Output only: nothing keys, refuses or stops on it.
         self.tx_message = super::wsjtx_msgsent(tier, &waveform);
+        self.tx_over_text = Some(to.clone());
         Some(FtSwitch::Switched { from, to })
     }
 

@@ -61,6 +61,7 @@ function station(active: 'home' | 'p1', opName = 'Op') {
 function panel(activeStationProfile: string) {
   return (
     <SettingsPanel
+      target="station"
       activeRadioId={0}
       activeStationProfile={activeStationProfile}
       scale={1 as never}

@@ -72,7 +72,7 @@ edits your station, rig and log and keeps the screens you have on.
 
 The answer sets which screens start on, how much of Settings opens at first and what the last
 step offers. Every feature stays in Settings whatever you pick, and the answer can be changed
-in [Settings ▸ Station](guide/settings-reference.md#operator--radio).
+in [Settings ▸ You](guide/settings-reference.md#operator--radio).
 
 The same step asks **How many radios will Nexus run?** Pick **One radio**, or **Two or more**:
 with the second, you set up the first radio on the rig step and add the next there, and Nexus
@@ -87,7 +87,7 @@ Every theme is a card with a small picture of it. Press a card and the whole win
 once, so try a few and keep the one you like. **Text size** (Normal, Large, Larger) is on the
 same step. An install that never chooses a theme is Dark. The finer options — night colours,
 contrast, motion — are in
-[Settings ▸ Appearance](guide/settings-reference.md#appearance).
+[Settings ▸ Look](guide/settings-reference.md#look).
 
 ![Step 2 of the setup wizard, Look and feel: a text size choice and a card for each theme, with Dark chosen.](img/manual/wizard-look.webp)
 *Step 2 in Nexus 1.26.0-beta.7. The themes shown are the built-in ones.*
@@ -100,6 +100,10 @@ windows, and the range rings all compute from it. Give it **all six** characters
 which is what the app asks for under the box: four (`DM79`) only pins you to the
 middle of a ~100-mile square, and that centre is where every distance and bearing
 is then measured from.
+
+**Your antenna and power**, under them, is optional: the antenna type, its gain and your
+station power. A dipole or a loop fills in its usual gain, which you can change. Nexus uses
+them to predict how well you are heard and logs your power; your radio's power never changes.
 
 ![Step 3 of the setup wizard, Your station, with empty Callsign and Grid square boxes.](img/manual/wizard-station.webp)
 *Step 3 on a new install, in Nexus 1.26.0-beta.7.*
@@ -167,10 +171,10 @@ and skipped. The step is optional and you can import at any time from the
 the app useful on day one.
 
 **Where your contacts go** is on the same step. Nothing is sent from the wizard. Logins go in
-[Settings ▸ Confirmations](guide/settings-reference.md#confirmations), beside each service;
+[Settings ▸ Uploads and lookups ▸ Confirmations](guide/settings-reference.md#confirmations), beside each service;
 saving a QRZ, ClubLog or eQSL login there turns that service's upload on, and Nexus then sends
 it the contacts in your log it has no record of sending there, imported ones included. Tick
-**Open Settings ▸ Confirmations when I finish** to go there as the wizard closes.
+**Open Settings ▸ Uploads and lookups ▸ Confirmations when I finish** to go there as the wizard closes.
 
 ![Step 5 of the setup wizard, Your log: Import my ADIF log, and under Where your contacts go, the Open Settings ▸ Confirmations when I finish choice.](img/manual/wizard-log.webp)
 *Step 5 in Nexus 1.26.0-beta.7.*
@@ -182,7 +186,7 @@ screens. **Full** shows everything at once, for a desk monitor. **Simple** shows
 size, for a laptop or a simple job; the rest is one press away. Both do everything Nexus does.
 The wizard marks the one it suggests for your screen. Change it at any time with the button
 at the right end of the top bar, or in
-[Settings ▸ Appearance ▸ Workspace](guide/settings-reference.md#workspace).
+[Settings ▸ Look ▸ Workspace](guide/settings-reference.md#workspace).
 
 ![Step 6 of the setup wizard, Layout: the Full and Simple layouts, each with pictures of its FT8, CW and Phone screens.](img/manual/wizard-layout.webp)
 *Step 6 in Nexus 1.26.0-beta.7.*
@@ -192,7 +196,7 @@ at the right end of the top bar, or in
 What starts on depends on your answer at step 1: answered **Experienced**, every mode and
 every section starts on — FT8/FT4, Phone, CW, RTTY, SSTV, APRS, satellites, the maps, the
 lot. Sections come off and on one at a time afterwards in
-[Settings ▸ App ▸ Features](guide/settings-reference.md#features).
+[Settings ▸ Nexus itself ▸ Features](guide/settings-reference.md#features).
 
 The step asks for your **license class**: Novice, Technician, General, Advanced, Amateur
 Extra, or **Outside the US**. A US class becomes a real Part 97 transmit lockout — the app

@@ -11,6 +11,7 @@
 // each names the contest the operator picked, or Field Day only where the line is Field Day's.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent } from '@testing-library/react'
+import { findPageRow } from './settingsPages.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import type { FieldDayStatus } from '../types'
@@ -90,7 +91,7 @@ beforeEach(() => {
 })
 afterEach(cleanup)
 
-const openTab = async (name: string) => fireEvent.click(await screen.findByRole('tab', { name }))
+const openTab = async (name: string) => fireEvent.click(await findPageRow(name))
 
 /** The switch by its accessible name, and the hint printed beside it. */
 /** Contest mode's button: Start contest… with the mode off, Stop contest… with it on. */
@@ -105,7 +106,7 @@ describe('Settings ▸ Contesting: the switch is Contest mode, and names the pic
   it('a QSO party: its name on the switch and in the hint, and no Field Day anywhere on it', async () => {
     holding({ fdEvent: 'ilqp' })
     renderPanel()
-    await openTab('Contesting')
+    await openTab('Contests')
     const sw = await modeButton('Start contest…')
     const field = sw.closest('.settings-field')!
     expect(field.querySelector('.settings-label')!.textContent).toBe('Contest mode')
@@ -116,14 +117,14 @@ describe('Settings ▸ Contesting: the switch is Contest mode, and names the pic
   it('nothing picked yet is ARRL Field Day, the contest a blank pick runs', async () => {
     holding({ fdEvent: '' })
     renderPanel()
-    await openTab('Contesting')
+    await openTab('Contests')
     expect(hintOf(await modeButton('Start contest…'))).toBe(ON_CONTESTING('ARRL Field Day'))
   })
 
   it('on, it says so by name, and offers Stop contest…', async () => {
     holding({ fdEvent: 'cqww_cw', fdActive: true })
     renderPanel({ event: 'cqww_cw', log: [] } as unknown as FieldDayStatus)
-    await openTab('Contesting')
+    await openTab('Contests')
     const sw = await modeButton('Stop contest…')
     expect(sw.closest('.settings-field')!.querySelector('[role="status"]')!.textContent).toBe(
       'On: CQ World-Wide DX Contest (CW)',
@@ -133,18 +134,18 @@ describe('Settings ▸ Contesting: the switch is Contest mode, and names the pic
   })
 })
 
-describe('Settings ▸ App ▸ Features: no Contest mode switch, and no Contesting group', () => {
+describe('Settings ▸ Nexus itself ▸ Features: no Contest mode switch, and no Contesting group', () => {
   const groups = () => [...document.querySelectorAll('.settings-featgroup-title')].map((g) => g.textContent)
 
-  it('the switch is on the Contesting tab and the Contest screen only', async () => {
+  it('the switch is on the Contests page and the Contest screen only', async () => {
     holding({ fdEvent: 'ilqp' })
     renderPanel()
-    await openTab('App')
+    await openTab('Nexus itself')
     expect(groups()).toContain('Core — always on')
     expect(screen.queryByRole('switch', { name: /Contest mode/ })).toBeNull()
     expect(groups()).not.toContain('Contesting')
-    // CONTROL: the Contesting tab still has it, named for the picked contest.
-    await openTab('Contesting')
+    // CONTROL: the Contests page still has it, named for the picked contest.
+    await openTab('Contests')
     expect(await modeButton('Start contest…')).not.toBeNull()
   })
 })
@@ -157,7 +158,7 @@ describe('the Class + Section prompt: Field Day’s own line, naming the switch 
   it('ARRL Field Day with no class: the event by name', async () => {
     holding({ fdEvent: 'arrlfd', fdActive: true, fdClass: '', fdSection: 'WI' })
     renderPanel()
-    await openTab('Contesting')
+    await openTab('Contests')
     // Saved on, but the station has not entered: no session, so Start contest… is offered.
     const sw = await modeButton('Start contest…')
     expect(prompt()).toBe(PROMPT('ARRL Field Day'))
@@ -168,7 +169,7 @@ describe('the Class + Section prompt: Field Day’s own line, naming the switch 
   it('Winter Field Day the same way', async () => {
     holding({ fdEvent: 'wfd', fdActive: true, fdClass: '', fdSection: '' })
     renderPanel()
-    await openTab('Contesting')
+    await openTab('Contests')
     // Saved on, but the station has not entered: no session, so Start contest… is offered.
     await modeButton('Start contest…')
     expect(prompt()).toBe(PROMPT('Winter Field Day'))
@@ -177,7 +178,7 @@ describe('the Class + Section prompt: Field Day’s own line, naming the switch 
   it('CONTROL: a QSO party sends no class or section, so it never asks for them', async () => {
     holding({ fdEvent: 'ilqp', fdActive: true, fdClass: '', fdSection: '' })
     renderPanel()
-    await openTab('Contesting')
+    await openTab('Contests')
     // Saved on, but the station has not entered: no session, so Start contest… is offered.
     const sw = await modeButton('Start contest…')
     expect(prompt()).toBeNull()
@@ -208,7 +209,7 @@ describe('the switch sits in Event, under the picker, and says nothing of Field 
     holding({ fdEvent: 'ilqp' })
     oldRules()
     renderPanel()
-    await openTab('Contesting')
+    await openTab('Contests')
     const sw = await modeButton('Start contest…')
     expect(sw.closest('fieldset')!.querySelector('legend')!.textContent).toBe('Event')
     await screen.findByText('Rules data is from 2020. Check for updates before your next contest.')
@@ -225,7 +226,7 @@ describe('the switch sits in Event, under the picker, and says nothing of Field 
     holding({ fdEvent: 'arrlfd' })
     oldRules()
     renderPanel()
-    await openTab('Contesting')
+    await openTab('Contests')
     const sw = await modeButton('Start contest…')
     expect(rows(sw).flatMap(saidIn).filter((s) => s.includes(ON_CONTESTING('ARRL Field Day')))).toHaveLength(1)
     // The rules data's section names no contest, on Field Day either.

@@ -206,8 +206,8 @@ pub fn picker_name(event_id: &str) -> String {
 pub fn contest_mismatch(club: &str, mine: &str) -> String {
     format!(
         "this club is running {club}, and this Nexus is logging {mine}. Pick {club} as the \
-         contest on the Contesting tab in Settings, then rejoin. Contacts you log meanwhile \
-         stay in your own log.",
+         contest on the Contests page in Settings (the Contesting tab in Nexus 1.26 and older), \
+         then rejoin. Contacts you log meanwhile stay in your own log.",
         club = picker_name(club),
         mine = picker_name(mine),
     )
@@ -235,8 +235,8 @@ pub fn role_mismatch(contest: &str, club: &str, mine: &str) -> String {
     format!(
         "this club sends the {club_side} {contest} exchange ({club_sends}), and this Nexus is \
          set up to send the {my_side} one ({my_sends}). Set State or province and County under \
-         Your station data on the Contesting tab in Settings to the club's, then turn Contest \
-         mode off and on again: this Nexus rejoins by itself. Contacts you log meanwhile stay \
+         Your station data on the Contests page in Settings (the Contesting tab in Nexus 1.26 \
+         and older) to the club's, then turn Contest mode off and on again: this Nexus rejoins by itself. Contacts you log meanwhile stay \
          in your own log."
     )
 }
@@ -249,8 +249,8 @@ pub fn call_mismatch(contest: &str, club: &str, mine: &str) -> String {
     format!(
         "this club is on the air as {club} and this Nexus as {mine}, and in {contest} every \
          position of a club entry sends the club's call. Set Callsign on the air under Who's \
-         who at this event on the Contesting tab in Settings to {club}, then turn Contest \
-         mode off and on again: this Nexus rejoins by itself. Contacts you log meanwhile stay \
+         who at this event on the Contests page in Settings (the Contesting tab in Nexus 1.26 \
+         and older) to {club}, then turn Contest mode off and on again: this Nexus rejoins by itself. Contacts you log meanwhile stay \
          in your own log."
     )
 }
@@ -262,8 +262,8 @@ pub fn call_mismatch(contest: &str, club: &str, mine: &str) -> String {
 pub const NOT_A_CALL_SIGN: &str = "this Nexus joined with a Callsign on the air that is not a \
      call sign (3 to 15 letters, digits and /, with at least one letter and one digit), and the \
      club writes every contact under the call it was made on. Set Callsign on the air under \
-     Who's who at this event on the Contesting tab in Settings, then turn Contest mode off and \
-     on again: this Nexus rejoins by itself. Contacts you log meanwhile stay in your own log.";
+     Who's who at this event on the Contests page in Settings (the Contesting tab in Nexus 1.26 \
+     and older), then turn Contest mode off and on again: this Nexus rejoins by itself. Contacts you log meanwhile stay in your own log.";
 
 /// ⭐ **The sentence for a JOIN under a position another laptop holds** ([`ClubLog::key_refusal`]):
 /// the host took that position from the laptop that first joined this event as it, or the one
@@ -6472,8 +6472,8 @@ mod tests {
         assert_eq!(
             msg,
             "this club is running Illinois QSO Party, and this Nexus is logging ARRL Field \
-             Day. Pick Illinois QSO Party as the contest on the Contesting tab in Settings, \
-             then rejoin. Contacts you log meanwhile stay in your own log.",
+             Day. Pick Illinois QSO Party as the contest on the Contests page in Settings (the \
+             Contesting tab in Nexus 1.26 and older), then rejoin. Contacts you log meanwhile stay in your own log.",
             "both contests named as the picker names them, never by a Cabrillo id"
         );
         let old = party_club
@@ -6535,8 +6535,8 @@ mod tests {
             Some(
                 "this club is on the air as W9XYZ and this Nexus as K9ABC, and in IL QSO Party \
                  every position of a club entry sends the club's call. Set Callsign on the air \
-                 under Who's who at this event on the Contesting tab in Settings to W9XYZ, then \
-                 turn Contest mode off and on again: this Nexus rejoins by itself. Contacts \
+                 under Who's who at this event on the Contests page in Settings (the Contesting \
+                 tab in Nexus 1.26 and older) to W9XYZ, then turn Contest mode off and on again: this Nexus rejoins by itself. Contacts \
                  you log meanwhile stay in your own log."
                     .to_string()
             )

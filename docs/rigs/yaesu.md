@@ -22,7 +22,7 @@ bridge and a USB Audio Codec over a single cable.
    dropdown yourself.
 4. Set **Baud** to match your rig's CAT menu. 38400 is a good choice on the rigs
    that support it; set the rig's menu and Nexus to the same value.
-5. **Save**, then **Test CAT**. A green frequency read-back confirms CAT.
+5. Press **Apply and test**. A green frequency read-back confirms CAT.
 
 <!-- TODO: capture screenshot — Yaesu FTDX10 detected in the Radio tab’s Rig & CAT fieldset -->
 

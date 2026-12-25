@@ -24,6 +24,8 @@
 // mirrored into the edited radio's form, so Save gave the edited radio that drive.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { pageRow } from './settingsPages.testkit'
+import { saveAll, saveSomethingElse } from './settingsSave.testkit'
 import { SettingsPanel, radioPatch } from './SettingsPanel'
 import { confirmDialog } from '../confirm'
 import { driveFormMoving } from '../settings/driveEdit'
@@ -246,14 +248,21 @@ beforeEach(() => {
   api.get('getBandPlan').mockImplementation(() => Promise.resolve([]))
   const cards = ['USB Audio CODEC', 'USB Audio Device'].map((name) => ({ name, label: name }))
   api.get('getAudioDevices').mockImplementation(() => Promise.resolve({ input: cards, output: cards }))
-  api.get('getCredentialsStatus').mockImplementation(() => Promise.resolve({}))
+  api.get('getCredentialsStatus').mockImplementation(() => Promise.resolve([]))
   api.get('detectRigs').mockImplementation(() => Promise.resolve([]))
   api.get('appVersion').mockImplementation(() => Promise.resolve('1.18.0'))
 })
 afterEach(cleanup)
 
+/** The Radio page open, as an operator opens it: the radio, its CAT line, its sound cards and its levels. */
+function onRadio() {
+  const tab = pageRow('Radio')
+  if (tab.getAttribute('aria-selected') !== 'true') fireEvent.click(tab)
+}
+
 /** The control beside a rig-form label: the select or input inside the same `<label>`. */
 function control(label: string): HTMLInputElement | HTMLSelectElement {
+  onRadio()
   const span = screen
     .getAllByText(label)
     .find((n) => n.classList.contains('settings-label') && n.closest('label'))
@@ -282,25 +291,19 @@ async function openRadioTab() {
   await screen.findByRole('button', { name: '+ Add radio' })
 }
 
-/** Press Save and wait for the save to finish. The click itself takes the status to "saving"
- *  (synchronously, in the submit handler), so the "Saved" waited for is this save's own. */
+/** Everything on the page saved, then something else: every save carries the whole of the settings and the radio on the
+ *  form, so what a save does to all of them is seen each time. Ends back on the Radio tab. */
 async function save() {
-  const writes = () =>
-    api.get('setSettings').mock.calls.length + api.get('updateRadioProfile').mock.calls.length
-  const before = writes()
-  fireEvent.click(
-    screen.getAllByRole('button', { name: 'Save' }).find((b) => (b as HTMLButtonElement).type === 'submit')!,
-  )
-  await waitFor(() => {
-    const refused = document.querySelector('.settings-error')?.textContent
-    if (refused) throw new Error(`the save was refused: ${refused}`)
-    expect(writes()).toBeGreaterThan(before)
-    expect(document.querySelector('.settings-ok')?.textContent).toBe('Saved')
-  })
+  await saveAll()
+  await saveSomethingElse()
+  const refused = document.querySelector('.settings-error')?.textContent
+  if (refused) throw new Error(`the save was refused: ${refused}`)
+  await openRadioTab()
 }
 
 /** Click the one Edit button there is — on the card of the radio the form is not editing. */
 async function editTheOtherRadio(name: string) {
+  onRadio()
   fireEvent.click(await screen.findByRole('button', { name: 'Edit' }))
   await screen.findByText((_, el) => el?.classList.contains('radio-card') === true && el.classList.contains('editing') && (el.querySelector('input') as HTMLInputElement | null)?.defaultValue === name)
 }
@@ -311,6 +314,8 @@ describe('each radio keeps its own port, baud and sound card', () => {
     renderPanel()
     await openRadioTab()
     await waitFor(() => expect(shown()).toEqual(held(FT991A)))
+
+    onRadio()
 
     fireEvent.click(screen.getByRole('button', { name: '+ Add radio' }))
     await waitFor(() => expect(station.radios).toHaveLength(2))
@@ -333,6 +338,7 @@ describe('each radio keeps its own port, baud and sound card', () => {
     fireEvent.change(control('Baud'), { target: { value: '19200' } })
 
     vi.mocked(confirmDialog).mockResolvedValueOnce(false)
+    onRadio()
     fireEvent.click(screen.getByRole('button', { name: '+ Add radio' }))
     await waitFor(() => expect(confirmDialog).toHaveBeenCalled())
 
@@ -390,6 +396,7 @@ describe('each radio keeps its own port, baud and sound card', () => {
 
     await editTheOtherRadio('FT-991A')
     expect(shown()).toEqual(held(FT991A))
+    onRadio()
     const remove = screen
       .getAllByRole('button', { name: 'Remove' })
       .find((b) => !(b as HTMLButtonElement).disabled)!
@@ -403,8 +410,12 @@ describe('each radio keeps its own port, baud and sound card', () => {
 })
 
 /** The Audio section's sliders. Tx Power's POSITION is √level (its square-law curve). */
-const txPower = () => screen.getByLabelText('Transmit drive level') as HTMLInputElement
-const rxGain = () => screen.getByLabelText('RX capture gain') as HTMLInputElement
+const onSound = (label: string) => {
+  onRadio()
+  return screen.getByLabelText(label) as HTMLInputElement
+}
+const txPower = () => onSound('Transmit drive level')
+const rxGain = () => onSound('RX capture gain')
 
 /** Move a slider and let go of it, by pointer and by key: every handler the slider has. */
 function move(slider: HTMLInputElement, value: string) {
@@ -530,7 +541,8 @@ describe('Tx Power and RX Gain belong to the radio being edited', () => {
     await save()
     await editTheOtherRadio('FT-710')
     await save()
-    expect(told()).toEqual([])
+    // Told once, where it was let go, for the radio in use; the saves of the other two say nothing.
+    expect(told()).toEqual([[0.3 ** 2, 0]])
     expect(profile(1).txLevel).toBe(0.36)
   })
 
@@ -543,7 +555,7 @@ describe('Tx Power and RX Gain belong to the radio being edited', () => {
     rerender(panel({ txLevel: 0.2 }))
     rerender(panel({ txLevel: 0.16 }))
     await save()
-    expect(told()).toEqual([[0.16, 0]])
+    expect(told()).toEqual([[0.4 ** 2, 0]])
   })
 
   it('a Drive moved before a radio was added and removed again is not taken for an Edit', async () => {
@@ -551,16 +563,18 @@ describe('Tx Power and RX Gain belong to the radio being edited', () => {
     renderPanel({ txLevel: 0.25 })
     await openRadioTab()
     move(txPower(), '0.3')
+    onRadio()
     fireEvent.click(screen.getByRole('button', { name: '+ Add radio' }))
     await waitFor(() => expect(station.radios).toHaveLength(2))
     await waitFor(() => expect(shown()).toEqual(held(station.radios[1])))
+    onRadio()
     fireEvent.click(
       screen.getAllByRole('button', { name: 'Remove' }).find((b) => !(b as HTMLButtonElement).disabled)!,
     )
     await waitFor(() => expect(station.radios).toHaveLength(1))
     await waitFor(() => expect(shown()).toEqual(held(IN_USE)))
     await save()
-    expect(told()).toEqual([])
+    expect(told()).toEqual([[0.3 ** 2, 0]])
   })
 
   it('a Drive lowered from the level a band change brought is told, though the slider was touched before', async () => {
@@ -573,11 +587,14 @@ describe('Tx Power and RX Gain belong to the radio being edited', () => {
     expect(txPower().value).toBe('0.8')
     move(txPower(), '0.6')
     await save()
-    expect(told()).toEqual([[0.6 ** 2, 0]])
+    expect(told()).toEqual([
+      [0.55 ** 2, 0],
+      [0.6 ** 2, 0],
+    ])
     expect(station.txLevel).toBe(0.6 ** 2)
   })
 
-  it('a nudge up after a band change is told under the same form name as the lowering before it', async () => {
+  it('a lowering is told where it was let go, and a nudge up after a band change under a name of its own', async () => {
     installNaming()
     const { rerender } = renderPanel({ txLevel: 0.81 })
     await openRadioTab()
@@ -587,9 +604,13 @@ describe('Tx Power and RX Gain belong to the radio being edited', () => {
     expect(txPower().value).toBe('0.3')
     move(txPower(), '0.47')
     await save()
-    const form = api.get('saveDriveEdit').mock.calls[0][1]
-    expect(new Set(named)).toEqual(new Set([form, null]))
-    expect(told()).toEqual([[0.47 ** 2, 0]])
+    const [first, second] = api.get('saveDriveEdit').mock.calls.map((c) => c[1])
+    expect(second).not.toBe(first)
+    expect(new Set(named)).toEqual(new Set([first, null, second]))
+    expect(told()).toEqual([
+      [0.45 ** 2, 0],
+      [0.47 ** 2, 0],
+    ])
   })
 
   it('the Save names the radio in use, not the first one of the station', async () => {
@@ -604,8 +625,7 @@ describe('Tx Power and RX Gain belong to the radio being edited', () => {
     expect(levels(profile(0))).toEqual(levels(IN_USE))
   })
 
-  // The cockpit turned the Drive down after the slider was let go: the form shows the lower number.
-  it('the Save names the lower of where the slider was left and what the form shows', async () => {
+  it('a level that came from the cockpit after the slider was let go is neither told nor put back', async () => {
     installStation([IN_USE, OTHER])
     const { rerender } = renderPanel({ txLevel: 0.25 })
     await openRadioTab()
@@ -614,8 +634,9 @@ describe('Tx Power and RX Gain belong to the radio being edited', () => {
     rerender(panel({ txLevel: 0.09 }))
     expect(txPower().value).toBe('0.3')
     await save()
-    expect(told()).toEqual([[0.09, 0]])
-    // CONTROL: the form shows the higher of the two.
+    expect(told()).toEqual([[0.8 ** 2, 0]])
+    expect(station.txLevel).toBe(0.09)
+    // CONTROL: the slider itself, moved again, is told.
     move(txPower(), '0.4')
     rerender(panel({ txLevel: 0.64 }))
     expect(txPower().value).toBe('0.8')
@@ -623,7 +644,7 @@ describe('Tx Power and RX Gain belong to the radio being edited', () => {
     expect(told()[1]).toEqual([0.4 ** 2, 0])
   })
 
-  it("a move made while a Save is on its way is the next Save's, under a new name", async () => {
+  it('a move made while the one before is on its way is told after it, under a new name', async () => {
     installNaming()
     renderPanel({ txLevel: 0.25 })
     await openRadioTab()
@@ -631,9 +652,7 @@ describe('Tx Power and RX Gain belong to the radio being edited', () => {
     api.get('saveDriveEdit').mockImplementationOnce(() => new Promise((done) => (arrived = () => done({}))))
     move(txPower(), '0.4')
     const first = named[0]
-    fireEvent.click(
-      screen.getAllByRole('button', { name: 'Save' }).find((b) => (b as HTMLButtonElement).type === 'submit')!,
-    )
+    await saveAll()
     await waitFor(() => expect(told()).toEqual([[0.4 ** 2, 0]]))
     named = []
     move(txPower(), '0.6')
@@ -641,7 +660,7 @@ describe('Tx Power and RX Gain belong to the radio being edited', () => {
     expect(second).toBeTruthy()
     expect(second).not.toBe(first)
     arrived()
-    await waitFor(() => expect(document.querySelector('.settings-ok')?.textContent).toBe('Saved'))
+    await waitFor(() => expect(told()).toHaveLength(2))
     await save()
     expect(api.get('saveDriveEdit').mock.calls.map(([level, form]) => [level, form])).toEqual([
       [0.4 ** 2, first],
@@ -656,12 +675,14 @@ describe('Tx Power and RX Gain belong to the radio being edited', () => {
       renderPanel({ txLevel: 0.25 })
       await openRadioTab()
       move(txPower(), '0.3')
+      onRadio()
       const list = (await screen.findByRole('option', { name: 'Home' })).closest('select')!
       fireEvent.change(list, { target: { value: 'Home' } })
       fireEvent.click(screen.getByRole('button', { name: 'Load' }))
       await waitFor(() => expect(station.txLevel).toBe(0.64))
       await save()
-      expect(told()).toEqual([])
+      // Told once, where it was let go; the loaded level stands.
+      expect(told()).toEqual([[0.3 ** 2, 0]])
       expect(station.txLevel).toBe(0.64)
     } finally {
       localStorage.removeItem('nexus.profiles')
@@ -756,6 +777,7 @@ describe('Tx Power and RX Gain belong to the radio being edited', () => {
     await editTheOtherRadio('FT-991A')
     await setTxLevel(0.81)
     // Test CAT saves the radio being edited first (it cannot test a radio that is not in use).
+    onRadio()
     fireEvent.click(screen.getByRole('button', { name: 'Test CAT' }))
     await waitFor(() => expect(api.get('updateRadioProfile')).toHaveBeenCalled())
     await waitFor(() =>
@@ -802,7 +824,7 @@ describe('the hints under Tx Power and RX Gain', () => {
     await openRadioTab()
     await editTheOtherRadio('FT-991A')
     const note =
-      'Save stores this for FT-991A, and it takes effect when that radio is in use; the radio in use now does not change.'
+      'This is kept for FT-991A, and it takes effect when that radio is in use; the radio in use now does not change.'
     expect({ txPower: hint(txPower()), rxGain: hint(rxGain()) }).toEqual({ txPower: note, rxGain: note })
   })
 
