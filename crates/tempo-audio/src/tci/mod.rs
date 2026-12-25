@@ -563,6 +563,12 @@ impl TciDaemon {
         self.conn()
     }
 
+    /// An over the session ended by itself, for tests of what the radio loop does with it.
+    #[cfg(test)]
+    pub(crate) fn halted(&self, words: &str) {
+        push_halt(&self.watch, words.to_string());
+    }
+
     /// False once the session has ended (the server went away, stopped answering, or did not
     /// confirm an unkey); the radio loop then drops this daemon and asks for a new one.
     pub fn is_alive(&self) -> bool {

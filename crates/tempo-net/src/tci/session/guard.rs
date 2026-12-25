@@ -6,22 +6,29 @@
 //! [`CHRONO_LIMIT_MS`] after the key or the last TX_CHRONO the session answered, it writes the
 //! over's stop to the socket itself.
 //!
-//! - It takes no lock the session holds while it works, only the [`Line`]'s, which nobody keeps
-//!   across a write, a wait or a call into the owner's code.
+//! - It takes no lock the session holds while it works, only the [`Line`]'s. The session keeps that
+//!   for a moment at a time, never across a write. The guard keeps it while it writes its stop (at most
+//!   [`STOP_WRITE`] and [`STOP_AGAIN`], and only when the socket takes nothing more, so that a stop of
+//!   the session's could not go out either), and while it asks [`Streams::to_send`], which waits for
+//!   nothing.
 //! - It can end an over and nothing else: the one text it writes is a [`Stop`].
 //! - A stop put inside a message of the session's would reach the server as rubbish. While one is
 //!   part way out the guard waits [`PARTWAY_GRACE`] for its end, then closes the connection: nothing
 //!   gets through there, and the key is carried to the next session, which stops it first.
 //! - The session learns of it at its next turn ([`Line::take_ended`]), sends its own stops and says
-//!   why.
+//!   why. When the connection went first it only says why, before the session's end.
 
 use super::*;
 
-/// How long a message of the session's part way out may keep the guard's stop waiting.
+/// How long a message of the session's part way out may keep the guard's stop waiting, in the guard's
+/// own time ([`Patience`]).
 const PARTWAY_GRACE: Duration = Duration::from_millis(1_000);
 
 /// How long the guard's own stop may take to write.
 const STOP_WRITE: Duration = Duration::from_millis(200);
+
+/// The least it gets when that write was broken off and is made again.
+const STOP_AGAIN: Duration = Duration::from_millis(50);
 
 /// How soon the guard looks again when it had to leave an over past its time open.
 const LOOK_AGAIN: Duration = Duration::from_millis(20);
@@ -115,9 +122,16 @@ impl Line {
         std::mem::take(&mut lock(&self.state).ended)
     }
 
+    /// Whether its lock is held: by the guard, while it writes a stop.
+    #[cfg(test)]
+    pub(super) fn in_use(&self) -> bool {
+        self.state.try_lock().is_err()
+    }
+
     /// The guard's thread, until [`Self::closed`].
     pub(super) fn guard(&self, to_send: &ToSend) {
         let limit = Duration::from_millis(CHRONO_LIMIT_MS);
+        let mut patience = Patience::default();
         let mut state = lock(&self.state);
         while state.tcp.is_some() {
             let Some(wait) = state.wait else {
@@ -130,7 +144,7 @@ impl Line {
             } else if wait.asked && !to_send() {
                 // All of the over has gone out: the server has nothing left to ask for.
                 LOOK_AGAIN
-            } else if (state.writing || state.partway) && waited < limit + PARTWAY_GRACE {
+            } else if (state.writing || state.partway) && patience.lasts(wait, Instant::now()) {
                 LOOK_AGAIN
             } else {
                 state.end(wait.trx);
@@ -145,6 +159,32 @@ impl Line {
     }
 }
 
+/// How long the guard has waited for a message of the session's that is part way out, for one wait.
+///
+/// ⛔ IT COUNTS THE GUARD'S OWN TURNS, from the first that found the line busy, and one it was held in
+/// as at most [`TURN_COUNTS_MS`]. Counted by the clock, or from the last request, a time in which all
+/// of Nexus stood still used it up, and the connection was closed under the session's own stop.
+#[derive(Default)]
+struct Patience {
+    of: Option<Wait>,
+    last: Option<Instant>,
+    spent: Duration,
+}
+
+impl Patience {
+    /// Another turn at `now` that finds the line busy past `wait`'s limit: whether to wait on.
+    fn lasts(&mut self, wait: Wait, now: Instant) -> bool {
+        match self.last.replace(now) {
+            Some(last) if self.of == Some(wait) => {
+                let turn = now.saturating_duration_since(last);
+                self.spent += turn.min(Duration::from_millis(TURN_COUNTS_MS));
+            }
+            _ => (self.of, self.spent) = (Some(wait), Duration::ZERO),
+        }
+        self.spent < PARTWAY_GRACE
+    }
+}
+
 impl State {
     /// End the over: its stop, or the connection when no stop can go out.
     fn end(&mut self, trx: Trx) {
@@ -154,10 +194,23 @@ impl State {
         let Some(tcp) = &mut self.tcp else {
             return;
         };
+        if !clear {
+            let _ = tcp.shutdown(std::net::Shutdown::Both);
+            return;
+        }
         let stop = frame(&Stop::Trx(trx).render());
-        let sent = clear
-            && tcp.set_write_timeout(Some(STOP_WRITE)).is_ok()
-            && tcp.write(&stop).is_ok_and(|n| n == stop.len());
+        let started = Instant::now();
+        let mut write = |time| {
+            tcp.set_write_timeout(Some(time))?;
+            tcp.write(&stop)
+        };
+        let mut written = write(STOP_WRITE);
+        if matches!(&written, Err(e) if e.kind() == ErrorKind::Interrupted) {
+            // Broken off with none of it taken, as Linux does when all of Nexus was stopped in it.
+            let left = STOP_WRITE.saturating_sub(started.elapsed());
+            written = write(left.max(STOP_AGAIN));
+        }
+        let sent = written.is_ok_and(|n| n == stop.len());
         if !sent {
             let _ = tcp.shutdown(std::net::Shutdown::Both);
         }
@@ -290,6 +343,75 @@ mod tests {
             let (line, mut theirs) = begun(partway);
             assert_eq!(read(&mut theirs, WAIT), (Vec::new(), true), "closed");
             assert!(line.take_ended());
+        }
+    }
+
+    /// An over `ago` past its limit on `line`, put there while the guard sleeps.
+    fn past_by(line: &Line, ago: Duration) {
+        line.set(Some(Wait {
+            trx: Trx::new(0).expect("trx 0"),
+            since: Instant::now() - PAST - ago,
+            asked: true,
+        }));
+    }
+
+    /// ⛔ THE GUARD'S PATIENCE STARTS WHEN IT FINDS THE LINE BUSY, however long ago the last request
+    /// was: all of Nexus may have stood still since, and the message going out may be the stop.
+    #[test]
+    fn a_message_met_after_a_long_hold_is_let_end() {
+        for held in [0, 900, 1_100, 3_000, 60_000] {
+            let (line, mut theirs) = guarded(Duration::ZERO, false, true);
+            line.set(None);
+            line.write_begins();
+            past_by(&line, Duration::from_millis(held));
+            let sent = read(&mut theirs, QUIET);
+            assert_eq!(sent, (Vec::new(), false), "{held} ms past the limit");
+            line.write_ended(Some(10), 10);
+            let (sent, over) = read(&mut theirs, WAIT);
+            assert!(!sent.is_empty() && !over, "{held} ms: then the stop");
+        }
+    }
+
+    /// The patience is the guard's own time: a look it was held in counts little, so a hold inside it
+    /// uses none of it up, and what one wait used is not held against the next.
+    #[test]
+    fn a_hold_inside_the_patience_does_not_use_it_up() {
+        let wait = |since| Wait {
+            trx: Trx::new(0).expect("trx 0"),
+            since,
+            asked: true,
+        };
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        let mut patience = Patience::default();
+        let first = wait(at(0));
+        assert!(patience.lasts(first, at(5_000)), "its first look");
+        assert!(patience.lasts(first, at(5_020)));
+        assert!(patience.lasts(first, at(65_020)), "held a minute");
+        // Its own turns end it: 120 ms so far, and 20 ms a look from here.
+        let looks = (1..200u64)
+            .take_while(|n| patience.lasts(first, at(65_020 + 20 * n)))
+            .count();
+        assert_eq!(looks, 43, "about a second of its own time");
+        assert!(
+            patience.lasts(wait(at(70_000)), at(75_000)),
+            "a later wait begins anew"
+        );
+    }
+
+    /// A write that failed having taken nothing changes nothing: a whole line stays whole, so the stop
+    /// goes out, and a broken one stays broken, so none is put inside the message.
+    #[test]
+    fn a_write_that_took_nothing_leaves_the_line_as_it_was() {
+        for partway in [false, true] {
+            let (line, mut theirs) = guarded(Duration::ZERO, false, true);
+            line.set(None);
+            line.write_ended(Some(if partway { 3 } else { 10 }), 10);
+            line.write_begins();
+            line.write_ended(None, 10);
+            past_by(&line, Duration::ZERO);
+            let (sent, over) = read(&mut theirs, WAIT);
+            assert_eq!((sent.is_empty(), over), (partway, partway));
         }
     }
 

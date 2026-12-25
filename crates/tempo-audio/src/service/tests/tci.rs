@@ -1748,6 +1748,68 @@ fn a_tci_route_lost_mid_message_ends_the_message() {
     registry::forget(key);
 }
 
+/// ⭐ AN OVER THE SESSION ENDED AS ITS CONNECTION WENT SAYS WHY, AND TX GOES OFF, as after every over
+/// it ends: the loop reads that before it lets the dead client go, and the reason stands on the CAT
+/// line with the warning that the radio may still transmit. The control: a connection only lost
+/// leaves TX on and says that alone.
+#[test]
+fn an_over_ended_as_the_connection_went_says_why_and_turns_tx_off() {
+    const WHY: &str = "the SDR program stopped taking Nexus's audio";
+    let voice: Setup = |e| {
+        phone(e);
+        e.send_voice(vec![0.05; 12_000 * 6]).unwrap();
+    };
+    let picture: Setup = |e| {
+        phone(e);
+        e.sstv_send(vec![0.05; 12_000 * 10], "Scottie 1".into())
+            .unwrap();
+    };
+    for (what, setup, ended) in [
+        ("voice", voice, true),
+        ("a picture", picture, true),
+        ("only lost", voice, false),
+    ] {
+        let mut s = TciScene::new(
+            [Fault::DisconnectMidOver {
+                after: Duration::from_millis(400),
+                radio_stays_keyed: false,
+            }],
+            waits(),
+            setup,
+        );
+        let key = s.daemon().key();
+        s.reopen = Reopen::Client;
+        s.routed(what);
+        s.run_until(&format!("{what}: never keyed"), |s| !s.keys().is_empty());
+        // Both between two ticks of the loop, as when the guard closes a stuck connection.
+        assert!(
+            s.daemon()
+                .session()
+                .wait_until(WAIT, |s| s.phase == tempo_net::tci::session::Phase::Closed),
+            "{what}: premise: the connection drops"
+        );
+        if ended {
+            s.daemon().halted(WHY);
+        }
+        s.run_until(&format!("{what}: no next session"), |s| {
+            !s.sim.commands_from(1).is_empty()
+        });
+        let line = s.engine().snapshot().radio.cat_detail.clone();
+        assert_eq!(line.contains(WHY), ended, "{what}: {line}");
+        assert!(line.contains("may still be transmitting"), "{what}: {line}");
+        assert_eq!(s.engine().tx_enabled(), !ended, "{what}");
+        let notice = s.engine().sstv_tx_notice().map(str::to_string);
+        assert_eq!(
+            notice.is_some_and(|n| n.contains(WHY)),
+            what == "a picture",
+            "{what}"
+        );
+        s.run(500);
+        assert_eq!(s.keys().len(), 1, "{what}: keyed again by itself");
+        registry::forget(key);
+    }
+}
+
 /// The TCI radio a switch hands to the monitor leaves the loop's transmit tee behind, so its client
 /// keys none of Nexus's audio from there: a stray key in a data mode is refused, and says the route
 /// is not connected. While it was the loop's, the same key went out (the control).

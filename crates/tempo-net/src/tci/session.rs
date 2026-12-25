@@ -203,8 +203,14 @@ pub const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(3);
 /// the socket.
 pub const WRITE_TIMEOUT: Duration = Duration::from_secs(2);
 
+/// What a message gets whose time ran out while the socket was not being asked to take it: this thread
+/// was held, which says nothing about the server, and the message may be a stop, or the connection of
+/// an over. Once a message, and never after a write that lasted until the time was up: a server that
+/// does not read is cut off at [`WRITE_TIMEOUT`].
+const LATE_WRITE: Duration = Duration::from_millis(50);
+
 /// How long a close reads on after its close frame, waiting for the server's own, before it lets
-/// the socket go.
+/// the socket go, a turn this thread was held in counted as at most [`READ_POLL`].
 pub const CLOSE_DRAIN: Duration = Duration::from_millis(200);
 
 /// The largest WebSocket message read. The codecs refuse anything over 64 KiB, counted, and the
@@ -1383,19 +1389,34 @@ impl Session {
             })
     }
 
-    /// End an open over because the server asks for none of its audio, and say which it was: when
-    /// nothing at all arrives, though this thread keeps reading, the server stopped answering.
+    /// End an open over because the server asks for none of its audio, and say which it was.
     fn halt_unasked(&mut self, out: &mut dyn Outbox, now: u64) {
+        let why = self.why_unasked(now);
+        self.halt(out, why, now);
+    }
+
+    /// The guard ended an open over by closing the connection, and that ended the session before it
+    /// could say why: said now, before [`Event::Closed`], which is the last event. Nothing more can be
+    /// sent; the key is carried.
+    fn ended_with_the_link(&mut self, now: u64) {
+        if self.over_open() {
+            let why = Event::Halted(self.why_unasked(now));
+            self.events.insert(self.events.len().saturating_sub(1), why);
+        }
+    }
+
+    /// Why a server that asks for none of an over's audio had it ended: when nothing at all arrives,
+    /// though this thread keeps reading, the server stopped answering.
+    fn why_unasked(&self, now: u64) -> Halt {
         let turn = self.last_turn_ms.max(now.saturating_sub(self.last_poll_ms));
         let reading = turn <= TURN_COUNTS_MS;
-        let why = if reading && now.saturating_sub(self.last_arrival_ms) >= LINK_LATE_MS {
+        if reading && now.saturating_sub(self.last_arrival_ms) >= LINK_LATE_MS {
             Halt::Silent
         } else if self.keyed.is_some_and(|k| k.chrono_seen) {
             Halt::StoppedAsking
         } else {
             Halt::NoChrono
-        };
-        self.halt(out, why, now);
+        }
     }
 
     /// Our key's chrono and echo windows while it is open, and its unkey deadline once stopped.
@@ -1595,7 +1616,7 @@ struct WsOut<'a>(&'a mut WebSocket<Socket>);
 
 impl WsOut<'_> {
     fn send(&mut self, message: Message) -> bool {
-        self.0.get_mut().deadline = Instant::now() + WRITE_TIMEOUT;
+        self.0.get_mut().a_message();
         self.0.send(message).is_ok()
     }
 }
@@ -1617,7 +1638,7 @@ impl Outbox for WsOut<'_> {
     }
 
     fn close(&mut self) {
-        self.0.get_mut().deadline = Instant::now() + WRITE_TIMEOUT;
+        self.0.get_mut().a_message();
         let _ = self.0.close(None);
         let _ = self.0.flush();
     }
@@ -1640,10 +1661,54 @@ struct Socket {
     /// Its way out, shared with the guard.
     line: Arc<Line>,
     deadline: Instant,
+    /// When the message being written began, or the socket last answered a write of it: a `deadline`
+    /// after it ran out while this thread was held ([`LATE_WRITE`]). `None`: no more time to give.
+    asked: Option<Instant>,
     /// Bytes have arrived since the driver last looked.
     arrived: bool,
     #[cfg(test)]
     trap: Option<Trap>,
+    #[cfg(test)]
+    hold: Option<Arc<Hold>>,
+}
+
+/// Under test, where the driver's thread is held once, as when all of Nexus stands still there.
+#[cfg(test)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Place {
+    /// At the next write of the socket, its message's time already running.
+    BeforeWrite,
+    /// Inside the next write, as the guard sees it.
+    InWrite,
+    /// Right after the text that starts so went out.
+    After(&'static str),
+    /// At the next read, its time already running.
+    BeforeRead,
+    /// The same, of the reads after the close frame.
+    BeforeDrain,
+}
+
+/// Set by the test at any time; taken by the first place that matches.
+#[cfg(test)]
+#[derive(Default)]
+struct Hold(Mutex<Option<(Place, Duration)>>);
+
+#[cfg(test)]
+impl Hold {
+    fn set(&self, place: Place, long: Duration) {
+        *lock(&self.0) = Some((place, long));
+    }
+
+    fn taken(&self) -> bool {
+        lock(&self.0).is_none()
+    }
+
+    fn at(&self, here: impl Fn(Place) -> bool) {
+        let held = lock(&self.0).take_if(|(place, _)| here(*place));
+        if let Some((_, long)) = held {
+            std::thread::sleep(long);
+        }
+    }
 }
 
 /// Under test, a fault the driver's own writes trip: the text that starts with `on` goes out whole,
@@ -1661,11 +1726,20 @@ struct Trap {
 thread_local! {
     /// The trap the next [`Connection::connect`] on this thread sets in its socket.
     static NEXT_TRAP: std::cell::Cell<Option<Trap>> = const { std::cell::Cell::new(None) };
+    /// The [`Hold`] the next [`Connection::connect`] on this thread puts in its socket.
+    static NEXT_HOLD: std::cell::Cell<Option<Arc<Hold>>> = const { std::cell::Cell::new(None) };
 }
 
 #[cfg(test)]
 impl Socket {
+    fn held(&self, here: impl Fn(Place) -> bool) {
+        if let Some(hold) = &self.hold {
+            hold.at(here);
+        }
+    }
+
     fn spring(&mut self, text: &str) {
+        self.held(|place| matches!(place, Place::After(on) if text.starts_with(on)));
         if let Some(trap) = self
             .trap
             .as_mut()
@@ -1687,8 +1761,25 @@ impl Socket {
     }
 }
 
+impl Socket {
+    /// What is written from here is one message, with [`WRITE_TIMEOUT`] for all of it.
+    fn a_message(&mut self) {
+        let now = Instant::now();
+        self.deadline = now + WRITE_TIMEOUT;
+        self.asked = Some(now);
+    }
+
+    /// One read, for at most `time`; what the WebSocket layer writes inside it has that time too.
+    fn a_read(&mut self, time: Duration) {
+        self.deadline = Instant::now() + time;
+        self.asked = None;
+    }
+}
+
 impl Read for Socket {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        #[cfg(test)]
+        self.held(|place| place == Place::BeforeRead);
         let left = self.deadline.saturating_duration_since(Instant::now());
         if left.is_zero() {
             return Err(io::Error::new(ErrorKind::TimedOut, "the read's time is up"));
@@ -1704,21 +1795,36 @@ impl Write for Socket {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         #[cfg(test)]
         self.link_gone()?;
-        let left = self.deadline.saturating_duration_since(Instant::now());
-        if left.is_zero() {
-            return Err(io::Error::new(
-                ErrorKind::TimedOut,
-                "the write's time is up",
-            ));
+        #[cfg(test)]
+        self.held(|place| place == Place::BeforeWrite);
+        loop {
+            let mut left = self.deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                let held = self.asked.take().is_some_and(|at| at < self.deadline);
+                if !held {
+                    return Err(io::Error::new(
+                        ErrorKind::TimedOut,
+                        "the write's time is up",
+                    ));
+                }
+                left = LATE_WRITE;
+                self.deadline = Instant::now() + left;
+            }
+            self.line.write_begins();
+            #[cfg(test)]
+            self.held(|place| place == Place::InWrite);
+            let written = self
+                .tcp
+                .set_write_timeout(Some(left))
+                .and_then(|()| self.tcp.write(buf));
+            self.line
+                .write_ended(written.as_ref().ok().copied(), buf.len());
+            // Broken off with none of it taken, as Linux does when all of Nexus was stopped in it.
+            if !matches!(&written, Err(e) if e.kind() == ErrorKind::Interrupted) {
+                self.asked = self.asked.map(|_| Instant::now());
+                return written;
+            }
         }
-        self.line.write_begins();
-        let written = self
-            .tcp
-            .set_write_timeout(Some(left))
-            .and_then(|()| self.tcp.write(buf));
-        self.line
-            .write_ended(written.as_ref().ok().copied(), buf.len());
-        written
     }
 
     fn flush(&mut self) -> io::Result<()> {
@@ -1767,9 +1873,12 @@ impl Connection {
             tcp,
             line,
             deadline: Instant::now() + HANDSHAKE_TIMEOUT,
+            asked: None,
             arrived: false,
             #[cfg(test)]
             trap: NEXT_TRAP.take(),
+            #[cfg(test)]
+            hold: NEXT_HOLD.take(),
         };
         let (ws, _) = tungstenite::client::client_with_config(url.as_str(), socket, Some(limits))
             .map_err(|e| ConnectError::Handshake(e.to_string()))?;
@@ -2037,7 +2146,7 @@ fn drive(
         if !session.is_closed() {
             // One read, however the server's bytes trickle in: a frame it leaves partway is read
             // on the next time round, after requests and time.
-            ws.get_mut().deadline = Instant::now() + READ_POLL;
+            ws.get_mut().a_read(READ_POLL);
             let read = ws.read();
             if std::mem::take(&mut ws.get_mut().arrived) {
                 session.arrived(now());
@@ -2070,6 +2179,10 @@ fn drive(
             }
             session.poll(&mut out, now());
         }
+        // The guard closed a connection this thread was stuck in a write of.
+        if session.is_closed() && line.take_ended() {
+            session.ended_with_the_link(now());
+        }
         // Before the publish, which a reader of the state can keep waiting.
         line.set(session.unanswered(epoch));
         publish(session, shared);
@@ -2091,18 +2204,23 @@ fn drive(
 /// server that writes before it reads, or whose system drops unread data on a reset, then never
 /// reads what went out just before: the stops, `iq_stop`, the close frame. A link already gone
 /// ends it at the first read. What is still to write (a message cut off at its deadline, the
-/// answer to the server's own close frame) goes first, in the same time.
+/// answer to the server's own close frame) goes first, in the same time. ⛔ That time is counted in
+/// this thread's own turns: held through it by the clock, the close let the socket go unread.
 fn drain(ws: &mut WebSocket<Socket>) {
-    let until = Instant::now() + CLOSE_DRAIN;
-    ws.get_mut().deadline = until;
-    let _ = ws.flush();
-    loop {
+    let mut spent = Duration::ZERO;
+    while spent < CLOSE_DRAIN {
+        let turn = Instant::now();
+        ws.get_mut().a_read(READ_POLL);
+        let _ = ws.flush();
+        #[cfg(test)]
+        ws.get_ref().held(|place| place == Place::BeforeDrain);
         match ws.read() {
             Ok(Message::Close(_)) => return,
             Ok(_) => {}
-            Err(tungstenite::Error::Io(e)) if retryable(&e) && Instant::now() < until => {}
+            Err(tungstenite::Error::Io(e)) if retryable(&e) => {}
             Err(_) => return,
         }
+        spent += turn.elapsed().min(READ_POLL);
     }
 }
 

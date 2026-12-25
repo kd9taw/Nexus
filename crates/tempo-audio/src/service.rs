@@ -9287,11 +9287,12 @@ impl RadioLoop {
     /// not confirm the key, or never took Nexus's audio, or stopped answering; the carrier outlasted
     /// its hold. The session has already sent its stops. The engine halts its transmission as Stop
     /// TX halts it, so nothing the loop holds keys again by itself, and the operator reads why on
-    /// the lane the loop's transmit notices use, with the CAT verdict kept as it was.
-    fn take_tci_halts(&mut self, engine: &Arc<Mutex<Engine>>) {
-        let Some(d) = self.rigctld_proc.as_ref().and_then(CatDaemon::tci) else {
-            return;
-        };
+    /// the lane the loop's transmit notices use, with the CAT verdict kept as it was. The last one's
+    /// words are returned, for a client whose session has ended (the rebuild says more on
+    /// that lane).
+    fn take_tci_halts(&mut self, engine: &Arc<Mutex<Engine>>) -> Option<String> {
+        let d = self.rigctld_proc.as_ref().and_then(CatDaemon::tci)?;
+        let mut last = None;
         while let Some(why) = d.take_halt() {
             tempo_core::applog::info("tx", &format!("TCI: {why}; transmit halted"));
             let mut eng = engine_lock(engine);
@@ -9302,7 +9303,9 @@ impl RadioLoop {
             if picture {
                 eng.sstv_ended_by_link(&why);
             }
+            last = Some(format!("TCI: {why}."));
         }
+        last
     }
 
     /// The radio the active radio's TCI server named, handed to the engine when it changes: a
@@ -14177,6 +14180,17 @@ impl RadioLoop {
                 let radio = self.remote_radio_id.unwrap_or(remote_want_radio);
                 engine_lock(engine).raise_tx_alarm(radio, text, now as u64);
             }
+            // An over the client ended as its connection went: TX goes off and the operator reads why,
+            // before the client goes with those words unread. The alarm stands after them.
+            let ended = daemon_died.then(|| self.take_tci_halts(engine)).flatten();
+            let client_alarm = match (ended, client_alarm) {
+                (Some(why), Some(alarm)) => {
+                    let (first, rest) =
+                        alarm.split_at(alarm.chars().next().map_or(0, char::len_utf8));
+                    Some(format!("{why} {}{rest}", first.to_uppercase()))
+                }
+                (why, alarm) => why.or(alarm),
+            };
             if daemon_died {
                 crate::civ::diag::note("rigctld died: respawning the active radio's CAT daemon");
                 let mut eng = engine_lock(engine);
@@ -15391,7 +15405,7 @@ impl RadioLoop {
                 &self.spectrum_feed,
             );
             self.reconcile_flex_client_audio(engine);
-            self.take_tci_halts(engine);
+            let _ = self.take_tci_halts(engine);
             self.note_tci_device(engine);
             self.reconcile_tci_audio(engine, &*backend);
             // Nexus's spots on the TCI radio's own panadapter, and the clicks on them: renewed for

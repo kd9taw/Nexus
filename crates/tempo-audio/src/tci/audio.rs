@@ -399,6 +399,18 @@ mod tests {
         samples.iter().fold(0.0f32, |m, s| m.max(s.abs()))
     }
 
+    /// The guard asks whether audio of the over is left when the thread using the queue may be held: a
+    /// queue in use counts as having some, and the asking does not wait for it.
+    #[test]
+    fn a_queue_in_use_counts_as_having_audio_left() {
+        let tx = TciTx::default();
+        assert!(!tx.to_send(), "the control: empty, and not in use");
+        let used = lock(&tx.queue);
+        assert!(tx.to_send());
+        drop(used);
+        assert!(!tx.to_send());
+    }
+
     /// Channel 0 at 48 kHz arrives at the modem's 12 kHz, a quarter as many samples, with the
     /// tone's level kept (the second channel is never mixed in: it would cancel the tone here).
     #[test]
