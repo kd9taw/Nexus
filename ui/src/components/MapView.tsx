@@ -66,7 +66,7 @@ import {
   SAT_CHASE_EVENT,
 } from '../features/satChase'
 import { decollideLabels } from '../features/mapLabels'
-import { drawWedgeTags, placeWedgeTags, wedgeFills, wedgeHoverAt, wedgeRing, wedgeTagFont, wedgeTagSize, wedgesOf, type WedgeTag, type WedgeView } from '../features/openingWedges'
+import { drawWedgeTags, placeWedgeTags, wedgeFills, wedgeHoverAt, wedgeRing, wedgeTagSize, wedgesOf, type WedgeTag, type WedgeView } from '../features/openingWedges'
 import { drawOwnTag, ownTagFont, ownTagSize, placeOwnTag, type Box, type Mark, type TagSpot } from '../features/ownStationTag'
 import { useMapPanels } from './useMapPanels'
 import { useRootFontPx } from '../useTextSize'
@@ -3371,7 +3371,6 @@ export function MapView({
       const k = ms * textScale
       ctx.font = ownTagFont(k)
       const own = ownTagSize(ctx.measureText((myCall.trim() || myGrid).toUpperCase()).width, k)
-      ctx.font = wedgeTagFont(k)
       const view: WedgeView = {
         w,
         h,
@@ -3386,7 +3385,7 @@ export function MapView({
         },
       }
       const tags = placeWedgeTags(me, wedges, view, {
-        size: (label) => wedgeTagSize(ctx.measureText(label).width, k),
+        size: (wedge) => wedgeTagSize(ctx, wedge, k),
         s: ms,
         panels,
         // The ring, and the tag where it stands first: over the ring.
@@ -3394,9 +3393,8 @@ export function MapView({
         marks,
         words,
       })
-      ctx.globalAlpha = layers.openings.opacity
-      drawWedgeTags(ctx, tags, { s: ms, k, halo: labelHalo })
-      ctx.globalAlpha = 1
+      // Solid at any strength of the layer: a name that lets the map through is hard to read.
+      drawWedgeTags(ctx, tags, { s: ms, k, ink: cssVar('--text', '#e7edf6'), paper: cssVar('--bg', '#0b111a') })
       for (const g of tags) if (g.box) words.push(g.box)
       wedgeTagsRef.current = { tags, view }
     }

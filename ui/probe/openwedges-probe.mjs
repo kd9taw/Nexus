@@ -9,8 +9,11 @@
 //            station's tag, and it stands at its own wedge or is joined to it by a line;
 //   ONE FILL no point of the map is filled twice in one colour;
 //   ARROW    a wedge some path goes farther than has an arrow, one no path does has none;
+//   READABLE a name stands on a solid tag bordered in its wedge's colour, the band first and largest, no word under 12 px on
+//            the screen, at least 4.5:1 against the tag as painted, in one size at every zoom: also in both themes, at one
+//            and two device pixels per CSS pixel, at the Larger text size and in French, Russian and Japanese;
 //   HOVER    a pointer on a name says the band, the way, both distances and the number of stations.
-// CONTROLS: a name moved half a map aside, and a fill drawn twice, must be caught. OPENWEDGES_SHOTS=<dir>: a picture of each.
+// CONTROLS: a name moved half a map aside, and a fill drawn twice and a tag in the wedge's own green, must be caught. OPENWEDGES_SHOTS=<dir>: a picture of each.
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { startApp, sleep, UI } from './realapp.mjs'
@@ -56,7 +59,7 @@ const RECORD = `(() => {
   const C = CanvasRenderingContext2D.prototype
   const isMap = (c) => c?.classList.contains('globe3d-own') || (c?.parentElement?.classList.contains('map-canvas-wrap') && !c.hasAttribute('aria-hidden')) && c.clientWidth > 0
   const wrap = (k, f) => { const was = C[k]; C[k] = function (...a) { if (isMap(this.canvas)) f.call(this, a, was); return was.apply(this, a) } }
-  wrap('clearRect', function () { this.canvas.__paint = { areas: [], names: [], arrows: [], lines: [], pill: null } })
+  wrap('clearRect', function () { this.canvas.__paint = { areas: [], tags: [], arrows: [], lines: [] } })
   // Whether any of an outline is on the canvas: an edge can cross a corner of it with both its ends outside.
   const seen = (cv, x, y) => x > 0 && y > 0 && x < cv.width && y < cv.height
   const step = (line) => function ([x, y]) {
@@ -68,9 +71,13 @@ const RECORD = `(() => {
   wrap('beginPath', function () { this.__n = 0; this.__in = false })
   wrap('moveTo', step(false))
   wrap('lineTo', step(true))
-  wrap('stroke', function ([given]) { if (!given && this.__n === 2 && COLOURS.includes(this.strokeStyle)) this.canvas.__paint?.lines.push(this.strokeStyle) })
+  const box = (ctx, x0, y0, x1, y1) => { const t = ctx.getTransform(), a = t.transformPoint(new DOMPoint(x0, y0)), b = t.transformPoint(new DOMPoint(x1, y1)); return [a.x, a.y, b.x, b.y] }
+  const tagNow = (ctx) => { const t = ctx.canvas.__paint?.tags.at(-1); return t && ctx.__n === 0 && t.words.length === 0 ? t : null }
+  wrap('stroke', function ([given]) { const t = tagNow(this); if (t) t.border = this.strokeStyle
+    if (!given && this.__n === 2 && COLOURS.includes(this.strokeStyle)) this.canvas.__paint?.lines.push(this.strokeStyle) })
   wrap('fill', function ([given]) {
     const p = this.canvas.__paint, col = this.fillStyle
+    if (tagNow(this)) { tagNow(this).paper = col; return }
     if (!p || !COLOURS.includes(col) || given instanceof Path2D) return
     if (this.__n === 3) { p.arrows.push(col); return }
     if (this.__n < 5) return
@@ -79,13 +86,18 @@ const RECORD = `(() => {
     for (let y = 0; y < 40; y++) for (let x = 0; x < 64; x++) if (this.isPointInPath((x + 0.5) * W / 64, (y + 0.5) * H / 40)) on.push(y * 64 + x)
     p.areas.push({ col, on, any: this.__in })
   })
+  wrap('roundRect', function ([x, y, w, h]) { this.canvas.__paint?.tags.push({ box: box(this, x, y, x + w, y + h), words: [] }) })
   wrap('fillText', function ([s, x, y]) {
     const p = this.canvas.__paint
-    if (!p || !(s in NAMES || /^\\d+m Unknown$/.test(s))) return
-    const m = this.measureText(s), t = this.getTransform(), a = t.transformPoint(new DOMPoint(x - m.actualBoundingBoxLeft, y - m.actualBoundingBoxAscent)), b = t.transformPoint(new DOMPoint(x + m.actualBoundingBoxRight, y + m.actualBoundingBoxDescent))
-    p.names.push({ s, box: [a.x, a.y, b.x, b.y] })
+    if (!p) return
+    const m = this.measureText(s), px = parseFloat(this.font.match(/([\\d.]+)px/)[1]) * this.getTransform().a
+    const word = { s, px, box: box(this, x - m.actualBoundingBoxLeft, y - m.actualBoundingBoxAscent, x + m.actualBoundingBoxRight, y + m.actualBoundingBoxDescent) }
+    const t = p.tags.at(-1), mid = [(word.box[0] + word.box[2]) / 2, (word.box[1] + word.box[3]) / 2]
+    if (t && !t.bare && mid[0] > t.box[0] && mid[0] < t.box[2] && mid[1] > t.box[1] && mid[1] < t.box[3]) t.words.push(word)
+    // Lettered straight on the map.
+    else if (s in NAMES || /^\\d+m Unknown$/.test(s)) p.tags.push({ box: word.box, words: [word], bare: true })
   })
-  wrap('roundRect', function ([x, y, w, h]) { const p = this.canvas.__paint; if (p) { const t = this.getTransform(), a = t.transformPoint(new DOMPoint(x, y)), b = t.transformPoint(new DOMPoint(x + w, y + h)); p.pill = [a.x, a.y, b.x, b.y] } })
+  window.__names = (cv) => (cv?.__paint?.tags ?? []).filter((t) => /^\\d+m/.test(t.words[0]?.s ?? '')).map((t) => ({ ...t, s: t.words.map((w) => w.s).join(' ') }))
   const d = window.__THREE_DEVTOOLS__ = new EventTarget()
   d.addEventListener('observe', ({ detail: r }) => { if (!r.render) return; const was = r.render; r.render = function (scene, camera) { if (camera.isPerspectiveCamera) window.__globe = { scene, camera }; return was.call(this, scene, camera) } })
 })()`
@@ -93,12 +105,40 @@ const GPU = `(() => { for (const G of [WebGLRenderingContext, WebGL2RenderingCon
 const FLAT = `[...document.querySelectorAll('.map-canvas-wrap > canvas:not([aria-hidden])')].find((c) => c.getBoundingClientRect().width > 0)`
 const OWN = `document.querySelector('.globe3d-own')`
 
+/** The names on a map that are hard to read, and the sizes (CSS px) and lowest contrast they are lettered in. */
+const READ = (cv) => `(() => {
+  const cv = ${cv}, b = cv.getBoundingClientRect(), z = b.width / cv.width, faults = [], sizes = new Set(), high = new Set(); let least = Infinity
+  if (Math.abs(cv.width - b.width * devicePixelRatio) > 2) faults.push('the map has ' + cv.width + ' pixels for ' + b.width + ' px at ' + devicePixelRatio + 'x: blurred')
+  const lum = (p) => { const [r, g, l] = [0, 1, 2].map((i) => { const v = p[i] / 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4 }); return 0.2126 * r + 0.7152 * g + 0.0722 * l }
+  const ratio = (p, q) => { const [a, c] = [lum(p), lum(q)].sort((m, n) => n - m); return (a + 0.05) / (c + 0.05) }
+  const names = __names(cv)
+  for (const n of names) {
+    const px = n.words.map((w) => Math.round(w.px * z * 10) / 10)
+    sizes.add(px.join('/'))
+    if (Math.min(...px) < 12) faults.push(n.s + ' is lettered at ' + px.join(' and ') + ' px')
+    if (!/^\\d+m$/.test(n.words[0].s) || px.slice(1).some((v) => v >= px[0])) faults.push(n.s + ': the band is not first and largest')
+    if (n.bare) { faults.push(n.s + ' has no tag under it'); continue }
+    if (!${JSON.stringify([...new Set(Object.values(NAMES).map((v) => v[0]))])}.includes(n.border)) faults.push(n.s + ': its tag has no border in its colour')
+    for (const w of n.words) {
+      const [x0, y0, x1, y1] = w.box.map(Math.round); if (x0 < 0 || y0 < 0 || x1 > cv.width || y1 > cv.height) continue
+      const data = cv.getContext('2d').getImageData(x0 - 3, y0, x1 - x0 + 3, y1 - y0), W = data.width, at = (x, y) => data.data.slice((y * W + x) * 4, (y * W + x) * 4 + 4)
+      const paper = at(0, data.height >> 1); let best = 0, top = 1e9, low = -1
+      for (let y = 0; y < data.height; y++) for (let x = 3; x < W; x++) { const c = ratio(at(x, y), paper); best = Math.max(best, c); if (c > 4.5) { top = Math.min(top, y); low = Math.max(low, y) } }
+      if (paper[3] !== 255) faults.push(n.s + ' has the map showing through its tag')
+      least = Math.min(least, best)
+      if (w === n.words[0]) high.add(Math.round((low - top + 1) * z * 10) / 10)
+      if (best < 4.5) faults.push(n.s + ': "' + w.s + '" is only ' + best.toFixed(1) + ':1 on its tag')
+    }
+  }
+  return { faults, sizes: [...sizes], high: [...high], least, n: names.length }
+})()`
 /** The map as drawn: per name its faults, in page px. On the 3-D globe the areas are worked out from the camera, since the
  *  canvas over it does not fill them. */
 const JUDGE = (cv, solid) => `(() => {
   const NAMES = ${JSON.stringify(NAMES)}, cv = ${cv}, p = cv?.__paint; if (!p) return null
   const b = cv.getBoundingClientRect(), z = b.width / cv.width, faults = [], out = { named: [], arrows: [...p.arrows], faults }
   const bare = (x, y) => { const e = document.elementFromPoint(b.left + x * z, b.top + y * z); return !!e && !e.closest('.map-layers, .globe3d-layers, .map-insights, .wx-chip-stack, .map-path, .map-keys, .globe3d-spin, .map-zoom, button, .map-hover') && !!e.closest('.map-canvas-wrap, .globe3d-wrap') }
+  const names = __names(cv), pill = p.tags.find((t) => t.words[0]?.s === 'N0CALL')?.box
   const point = (i) => [((i % 64) + 0.5) * cv.width / 64, (Math.floor(i / 64) + 0.5) * cv.height / 40]
   let areas = p.areas
   if (${solid}) {
@@ -128,7 +168,7 @@ const JUDGE = (cv, solid) => `(() => {
     for (const a of mine) for (const i of a.on) times.set(i, (times.get(i) ?? 0) + 1)
     if (!${solid}) { const twice = [...times.values()].filter((n) => n > 1).length; if (twice > 1) faults.push(twice + ' points filled twice in ' + col) }
     const open = [...times.keys()].filter((i) => bare(...point(i))), here = Object.keys(NAMES).filter((s) => NAMES[s][0] === col)
-    const got = p.names.filter((n) => here.includes(n.s))
+    const got = names.filter((n) => here.includes(n.s))
     // Two of one colour are one area, so of those only the first name is certain.
     if (open.length > 12 && got.length === 0) faults.push(col + ' is in sight (' + open.length + ' points) and has no name')
     for (const n of got) {
@@ -139,13 +179,13 @@ const JUDGE = (cv, solid) => `(() => {
     }
     if (times.size === 0 && !mine.some((a) => a.any)) for (const n of got) faults.push(n.s + ' is named with none of it in sight')
   }
-  for (const n of p.names) {
+  for (const n of names) {
     const [x0, y0, x1, y1] = n.box
     if (/Unknown/.test(n.s)) faults.push('it reads "' + n.s + '"')
-    if (p.names.filter((o) => o.s === n.s).length > 1) faults.push(n.s + ' is written twice')
+    if (names.filter((o) => o.s === n.s).length > 1) faults.push(n.s + ' is written twice')
     if (x0 < 0 || y0 < 0 || x1 > cv.width || y1 > cv.height) faults.push(n.s + ' runs off the map')
     else if (![[x0, y0], [x1, y0], [x0, y1], [x1, y1], [(x0 + x1) / 2, (y0 + y1) / 2]].every(([x, y]) => bare(Math.min(cv.width - 1, x), Math.min(cv.height - 1, y)))) faults.push(n.s + ' is under a panel')
-    for (const o of [...p.names.filter((o) => o.s > n.s).map((o) => [o.s, o.box]), ...(p.pill ? [['the station’s tag', p.pill]] : [])]) if (x0 < o[1][2] && o[1][0] < x1 && y0 < o[1][3] && o[1][1] < y1) faults.push(n.s + ' covers ' + o[0])
+    for (const o of [...names.filter((o) => o.s > n.s).map((o) => [o.s, o.box]), ...(pill ? [['the station’s tag', pill]] : [])]) if (x0 < o[1][2] && o[1][0] < x1 && y0 < o[1][3] && o[1][1] < y1) faults.push(n.s + ' covers ' + o[0])
   }
   return out
 })()`
@@ -163,8 +203,13 @@ const until = async (p, what, expr, ms = 120_000) => {
   await shot(p, `never ${what}`)
   throw new Error(`never: ${what}. ${why}`)
 }
-async function open(grid, map, script = RECORD) {
-  const p = await app.openPage('connect', FHD, { ...SEEN, 'nexus.units': 'metric', 'nexus.connect.intents': JSON.stringify({ dx: { map: map === '3-D' ? '3d' : map } }) })
+/** The app in a Chrome started at two device pixels per CSS pixel. A page only told so by the protocol is not enough: there
+ *  the 2-D maps' canvas is measured at one. */
+let app2 = null
+async function open(grid, map, script = RECORD, scale = 1, more = {}) {
+  if (scale === 2) app2 ??= await startApp('openwedges2x', { stub: STUB, switches: ['--enable-unsafe-swiftshader', '--force-device-scale-factor=2'] })
+  // Scale 0: the browser's own.
+  const p = await (scale === 2 ? app2 : app).openPage('connect', { ...FHD, scale: scale === 2 ? 0 : 1 }, { ...more, ...SEEN, 'nexus.units': 'metric', 'nexus.connect.intents': JSON.stringify({ dx: { map: map === '3-D' ? '3d' : map } }) })
   await p.call('Page.enable', {})
   const [f, g, d, e] = [grid.charCodeAt(0) - 65, grid.charCodeAt(1) - 65, +grid[2], +grid[3]]
   for (const source of [GPU, script, `window.__grid = '${grid}'; window.__qth = [${g * 10 - 90 + e + 0.5}, ${f * 20 - 180 + d * 2 + 1}]`]) await p.call('Page.addScriptToEvaluateOnNewDocument', { source })
@@ -175,9 +220,13 @@ async function open(grid, map, script = RECORD) {
 async function judge(p, tag, cv, solid = false) {
   const m = await p.evaluate(JUDGE(cv, solid))
   if (!m) return red(`${tag}: the map never drew`), null
-  for (const f of new Set(m.faults)) red(`${tag}: ${f}`)
+  const r = await p.evaluate(READ(cv))
+  for (const f of new Set([...m.faults, ...r.faults])) red(`${tag}: ${f}`)
+  for (const s of r.sizes) sizes.add(s)
   return m
 }
+const sizes = new Set()
+const oneSize = (what) => { if (sizes.size > 1) red(`${what}: names are lettered in ${sizes.size} sizes as the map is zoomed: ${[...sizes].join(', ')}`); sizes.clear() }
 async function hover(p, tag, m) {
   for (const { s, at } of m.named) {
     await mouse(p, 'mouseMoved', at)
@@ -238,6 +287,7 @@ try {
           for (let i = 0; i < 5; i++) { await mouse(p, 'mouseWheel', [x, y], false, { deltaX: 0, deltaY: -120 }); await sleep(40) }
           await sleep(300)
         }
+        oneSize(`${name} from ${place}`)
         say(`${name} from ${place}: ${names} names judged`)
         if (names < 15) red(`${name} from ${place}: only ${names} names in fifteen views`)
         await p.evaluate(`[...document.querySelectorAll('.map-view button')].find((b) => /reset/i.test(b.title + b.textContent) && b.getClientRects().length)?.click(); 1`)
@@ -246,7 +296,7 @@ try {
     })
     await part(`${place} 3-D`, async () => {
       const p = await open(grid, '3-D')
-      await until(p, 'the 3-D globe', `window.__globe && ${OWN}?.__paint?.names.length`, 180_000)
+      await until(p, 'the 3-D globe', `window.__globe && window.__names?.(${OWN}).length`, 180_000)
       await sleep(5000)
       let names = 0
       for (const alt of [0.3, 0.8, 1.5, 2.2, 5]) for (const [dLat, dLon] of [[0, 0], [-25, 30], [10, -80]]) {
@@ -259,18 +309,61 @@ try {
         await shot(p, tag)
         if (m && alt === 2.2 && dLat === 0) await hover(p, tag, m)
       }
+      oneSize(`3-D from ${place}`)
       say(`3-D from ${place}: ${names} names judged`)
       if (names < 30) red(`3-D from ${place}: only ${names} names in fifteen views`)
       await p.close()
     })
   }
+  // READABLE beyond the dark theme at one device pixel per CSS pixel, which every view above was held to.
+  for (const [locale, theme, scale, text] of [['fr', 'light', 2, 'larger'], ['ru', 'light', 1, 'normal'], ['ja', 'dark', 2, 'normal']]) for (const map of ['2-D', '3-D']) {
+    const how = `${map} in ${locale}, ${theme}, ${scale}x, ${text} text`
+    await part(`readable ${how}`, async () => {
+      const p = await open('EN52', map === '2-D' ? 'world' : '3-D', RECORD, scale, { 'nexus.locale': locale, 'tempo-theme': theme, 'nexus-text-size': text })
+      const cv = map === '2-D' ? FLAT : OWN
+      const look = async (tag, all) => {
+        const r = await p.evaluate(READ(cv))
+        for (const f of new Set(r.faults)) red(`${tag}, ${how}: ${f}`)
+        r.sizes.forEach((s) => all.sizes.add(s)); r.high.forEach((s) => all.high.add(s)); all.least = Math.min(all.least, r.least); all.n += r.n
+        await shot(p, `${tag} ${how}`)
+      }
+      const sum = (tag, all) => {
+        say(`${tag}, ${how}: ${all.n} names at 5 zooms, lettered at ${[...all.sizes].join(', ')} px, figures ${[...all.high].join(', ')} px high as painted, at least ${all.least.toFixed(1)}:1`)
+        if (all.sizes.size !== 1 || all.n < 5) red(`${tag}, ${how}: ${all.n} names in ${all.sizes.size} sizes`)
+      }
+      await until(p, 'the map', `window.__names?.(${cv}).length`, 300_000)
+      await sleep(map === '2-D' ? 900 : 5000)
+      if (map === '2-D') for (const [name, n, kind] of KINDS) {
+        const all = { sizes: new Set(), high: new Set(), least: Infinity, n: 0 }
+        await pick(p, n, kind)
+        await sleep(900)
+        const [x, y] = await middle(p, FLAT)
+        for (let zoom = 0; zoom < 5; zoom++) {
+          await look(`${name} zoom ${zoom}`, all)
+          for (let i = 0; i < 5; i++) { await mouse(p, 'mouseWheel', [x, y], false, { deltaX: 0, deltaY: -120 }); await sleep(40) }
+          await sleep(300)
+        }
+        sum(name, all)
+      } else {
+        const all = { sizes: new Set(), high: new Set(), least: Infinity, n: 0 }
+        for (const alt of [0.3, 0.8, 1.5, 2.2, 5]) {
+          await p.evaluate(`(() => { const c = __globe.camera; c.position.setLength(100 * (1 + ${alt})); c.updateMatrixWorld() })()`)
+          await sleep(1500)
+          await look(`3-D ${alt} up`, all)
+        }
+        sum('3-D', all)
+      }
+      await p.close()
+    })
+  }
   await part('controls', async () => {
     for (const [what, script, catches] of [
-      ['a name half a map aside', RECORD.replace("p.names.push({ s, box: [a.x, a.y, b.x, b.y] })", "const o = s === '6m Sporadic-E' ? this.canvas.width / 2 : 0; p.names.push({ s, box: [a.x + o, a.y, b.x + o, b.y] })"), /from its wedge|runs off/],
+      ['a name half a map aside', RECORD.replace("s: t.words.map((w) => w.s).join(' ') }", "s: t.words.map((w) => w.s).join(' '), ...(t.words[0].s === '6m' ? { box: t.box.map((v, i) => v + (i % 2 ? 0 : cv.width / 2)) } : {}) }"), /from its wedge|runs off/],
       ['a fill drawn twice', RECORD.replace('p.areas.push({ col, on, any: this.__in })', 'p.areas.push({ col, on }, { col, on })'), /filled twice/],
+      ['a tag in the wedge’s own green', `${RECORD}; { const was = CanvasRenderingContext2D.prototype.roundRect; CanvasRenderingContext2D.prototype.roundRect = function (...a) { was.apply(this, a); this.__rr = true }; const fill = CanvasRenderingContext2D.prototype.fill; CanvasRenderingContext2D.prototype.fill = function (...a) { if (this.__rr) { this.__rr = false; this.fillStyle = '#4dff88' } return fill.apply(this, a) } }`, /only [\d.]+:1/],
     ]) {
       const p = await open('EN52', 'world', script)
-      await until(p, 'the control map', `${FLAT}?.__paint?.names.length`)
+      await until(p, 'the control map', `window.__names?.(${FLAT}).length`)
       await sleep(900)
       const was = reds.length, wasSay = console.error
       console.error = () => {}
@@ -285,5 +378,6 @@ try {
 } catch (e) { console.error(`openwedges: could not be judged: ${e.stack ?? e}`); code = 2 }
 if (!code && reds.length) code = 1
 say(code ? `RED: ${reds.length} faults` : 'GREEN: every wedge in sight is named inside the map, and says what it is')
+await app2?.stop()
 await app.stop()
 process.exit(code)

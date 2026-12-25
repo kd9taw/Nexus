@@ -1,11 +1,15 @@
+// @vitest-environment jsdom
 // The opening wedges' own rules: how far one is drawn, what is filled, where its name stands and what its hover says.
 // The names are placed here on the app's real projections at five zooms; what a browser paints is the openwedges probe's.
 import { describe, expect, it } from 'vitest'
+import { Vector3 } from 'three'
+// The geometry the globe library builds a polygon with: the control for our own.
+import ConicPolygonGeometry from 'three-conic-polygon-geometry'
 import { haversineKm, gridToLatLon, type LatLon } from '../grid'
 import { destinationPoint, inView, makeProjection, project, type MapView3, type Projection } from '../mapGeo'
 import type { OpeningView } from '../types'
 import type { Box } from './ownStationTag'
-import { WEDGE_MIN_KM, placeWedgeTags, wedgeFills, wedgeHover, wedgeHoverAt, wedgesOf, type WedgeView } from './openingWedges'
+import { WEDGE_MIN_KM, fillTriangles, placeWedgeTags, wedgeFills, wedgeHover, wedgeHoverAt, wedgesOf, type WedgeView } from './openingWedges'
 
 const opening = (over: Partial<OpeningView> = {}): OpeningView =>
   ({ band: '6m', mode: 'Sporadic-E', octant: 'S', bearingDeg: 180, maxKm: 12_000, typicalKm: 2_100, stations: 40, ...over }) as OpeningView
@@ -84,6 +88,50 @@ describe('what is filled', () => {
   })
 })
 
+describe("the 3-D globe's triangles", () => {
+  const on = ({ lat, lon }: LatLon, r = 100) => {
+    const [phi, theta] = [((90 - lat) * Math.PI) / 180, ((90 - lon) * Math.PI) / 180]
+    return new Vector3(r * Math.sin(phi) * Math.cos(theta), r * Math.cos(phi), r * Math.sin(phi) * Math.sin(theta))
+  }
+  /** The triangles' area, and how low the lowest dips, on a globe of radius 100. */
+  const measure = (points: Vector3[], index: ArrayLike<number>) => {
+    let [area, low] = [0, Infinity]
+    for (let i = 0; i < index.length; i += 3) {
+      const [a, b, c] = [0, 1, 2].map((k) => points[index[i + k]])
+      area += b.clone().sub(a).cross(c.clone().sub(a)).length() / 2
+      low = Math.min(low, a.clone().add(b).add(c).length() / 3)
+    }
+    return { area, low }
+  }
+  const whole = (km: number, deg: number) => (2 * Math.PI * 1e4 * (1 - Math.cos(km / 6371)) * deg) / 360
+  const PLACES: [string, LatLon][] = [['New Zealand', { lat: -41.5, lon: 175 }], ['Fiji', { lat: -18, lon: 178 }], ['Chukotka', { lat: 66, lon: -179.5 }], ['Svalbard', { lat: 78, lon: 15 }], ['next to the Pole', { lat: 89.5, lon: 1 }], ['Antarctica', { lat: -78, lon: 166 }], ['Wisconsin', EN52]]
+  for (const [name, me] of PLACES) {
+    it(`${name}: they are the whole wedge, in every direction and at every length`, () => {
+      for (let b = 0; b < 360; b += 15) for (const km of [800, 2_000, 5_000]) {
+        const { at, index } = fillTriangles(me, [{ from: b - 22.5, to: b + 22.5, km }], 3)
+        const m = measure(at.map((ll) => on(ll)), index)
+        expect(Math.abs(m.area / whole(km, 45) - 1), `${b} degrees, ${km} km`).toBeLessThan(0.005)
+        expect(m.low * 1.006, 'none dips to the ground').toBeGreaterThan(100)
+      }
+    })
+  }
+  it('several stretches of different length are filled without a gap or a double', () => {
+    const { at, index } = fillTriangles(PLACES[0][1], [{ from: 10, to: 40, km: 1_000 }, { from: 40, to: 62, km: 3_100 }, { from: 62, to: 90, km: 2_050 }], 3)
+    expect(measure(at.map((ll) => on(ll)), index).area / (whole(1_000, 30) + whole(3_100, 22) + whole(2_050, 28))).toBeCloseTo(1, 2)
+  })
+  it('CONTROLS: the library leaves holes near the date line, and 12-degree triangles dip into the ground', () => {
+    let worst = 1
+    for (let b = 0; b < 360; b += 15) {
+      const g = new ConicPolygonGeometry([wedgeFills(PLACES[0][1], wedgesOf([opening({ bearingDeg: b, typicalKm: 1_500 })]))[0].ring] as never, 0, 100, false, true, false, 3)
+      const p = g.attributes.position
+      worst = Math.min(worst, measure(Array.from({ length: p.count }, (_, i) => new Vector3(p.getX(i), p.getY(i), p.getZ(i))), g.index!.array).area / whole(1_500, 45))
+    }
+    expect(worst).toBeLessThan(0.99)
+    const { at, index } = fillTriangles(EN52, [{ from: 0, to: 45, km: 5_000 }], 12)
+    expect(measure(at.map((ll) => on(ll)), index).low * 1.006).toBeLessThan(100)
+  })
+})
+
 const [W, H] = [900, 560]
 function viewOf(kind: Projection, me: LatLon, v: MapView3): WedgeView {
   const proj = makeProjection(kind, me, W, H, v)
@@ -100,7 +148,7 @@ function viewOf(kind: Projection, me: LatLon, v: MapView3): WedgeView {
     },
   }
 }
-const size = (label: string) => ({ w: 7 * label.length, h: 14 })
+const size = ({ label }: { label: string }) => ({ w: 7 * label.length + 18, h: 21 })
 const none = { size, s: 1, panels: [], keep: [], marks: [], words: [] }
 const meet = (a: Box, b: Box) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1
 

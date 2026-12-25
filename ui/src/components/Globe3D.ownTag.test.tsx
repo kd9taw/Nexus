@@ -227,7 +227,12 @@ describe('the callsign tag on the 3-D globe', () => {
 describe("the openings' names on the 3-D globe", () => {
   const live = (...openings: object[]) => ({ prop: { source: 'live', asOf: 1, spots: [], openings, dxpeditions: { workableNow: [] } } as never })
   const o = { band: '20m', mode: 'Unknown', octant: 'E', bearingDeg: 90, maxKm: 9000, typicalKm: 2000, stations: 12 }
-  const named = () => ops.filter((x) => x.k === 'fillText' && x.a[0] === '20m open').map((x) => x.a.slice(1) as number[])
+  /** The middle of each tag that reads "20m open": the band, then the rest. */
+  const named = () => ops.flatMap((o, i) => {
+    const [band, kind] = ops.slice(i).filter((x) => x.k === 'fillText').map((x) => x.a[0])
+    const [x, y, w, h] = o.a as number[]
+    return o.k === 'roundRect' && band === '20m' && kind === 'open' ? [[x + w / 2, y + h / 2]] : []
+  })
 
   it('stand on the wedge while any of it shows, your station behind the globe or not, and go with the last of it', async () => {
     localStorage.setItem('nexus.units', 'metric')
@@ -248,9 +253,28 @@ describe("the openings' names on the 3-D globe", () => {
     expect(card(), 'CONTROL: west of the station there is no wedge').toBeNull()
     // From 100 degrees east of the station, only the far end shows.
     frame(10, 15)
-    expect(tags(), 'CONTROL: the station is behind the globe').toEqual([])
+    expect(tags(), 'CONTROL: the station is behind the globe').toEqual(['20m'])
     expect(named(), 'the far end is named').toHaveLength(1)
     frame(-42.5, 91)
     expect(named(), 'and gone with the wedge').toEqual([])
+  })
+
+  it('from a station by the date line and from the Arctic, the fill in the scene is the whole wedge, all of it above the ground', async () => {
+    for (const [grid, bearingDeg] of [['RE78', 60], ['JQ78', 0]] as const) {
+      await mount({ myGrid: grid, ...live({ ...o, bearingDeg, typicalKm: 5_000 }) })
+      const mesh = (scene.now as THREE.Scene).children.find((c) => c.name === 'openingFill:Unknown') as THREE.Mesh
+      const at = (i: number) => new THREE.Vector3().fromBufferAttribute(mesh.geometry.attributes.position as THREE.BufferAttribute, mesh.geometry.index!.getX(i))
+      let area = 0
+      for (let i = 0; i < mesh.geometry.index!.count; i += 3) {
+        const n = at(i + 1).sub(at(i)).cross(at(i + 2).sub(at(i)))
+        expect(n.dot(at(i)), 'faces out').toBeGreaterThan(0)
+        expect(at(i).add(at(i + 1)).add(at(i + 2)).length() / 3, 'above the ground').toBeGreaterThan(100)
+        area += n.length() / 2
+      }
+      const whole = (2 * Math.PI * 100.6 ** 2 * (1 - Math.cos(5000 / 6371))) / 8
+      expect(area / whole, grid).toBeGreaterThan(0.995)
+      expect(area / whole, grid).toBeLessThan(1.005)
+      cleanup()
+    }
   })
 })

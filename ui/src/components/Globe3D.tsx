@@ -55,7 +55,7 @@ import { placeHoverCard, MARKER_HALO, markerScaleFor } from './MapView'
 import { MOON_DISC, SUN_DISC, SUN_REACH, drawMoon, drawSun } from '../features/skyGlyphs'
 import { STANDARD_SKY, type SkyToken } from '../features/skins'
 import { bandColor, openingModeColor } from '../bandColors'
-import { drawWedgeTags, placeWedgeTags, wedgeFills, wedgeHoverAt, wedgeRing, wedgeTagFont, wedgeTagSize, wedgesOf, type WedgeTag, type WedgeView } from '../features/openingWedges'
+import { drawWedgeTags, fillTriangles, placeWedgeTags, wedgeFills, wedgeHoverAt, wedgeRing, wedgeTagSize, wedgesOf, type WedgeTag, type WedgeView } from '../features/openingWedges'
 import { bandRings, flareFootprint, sunWarmth, warmSunInk, type FlareNoaa } from '../flareNow'
 import { FlareChip } from './prop/FlareChip'
 import { AuroraChip, PcaChip } from './prop/CapsChips'
@@ -116,9 +116,9 @@ const IDLE_RENDER_MS = 1500
  * is blended, in one fixed order, and no two heights have to differ.
  */
 const SECTOR_ALT = 0.006
-/** The caps' triangles, in degrees. At the library's 5 a triangle can dip 0.8 % under its height, below
- *  the ground at SECTOR_ALT; at 3 it stays above it. */
-export const SECTOR_CAP_DEG = 3
+/** The fills' triangles, in degrees. A flat triangle dips under its height, the more the larger it is, and at
+ *  SECTOR_ALT the ground is near: at 12 degrees some lie below it. */
+export const SECTOR_STEP_DEG = 3
 
 /**
  * The camera's near plane, `alt` world units above the ground (the globe's radius is 100). The library
@@ -539,10 +539,9 @@ const LAYER_ROWS: readonly GlobeLayerRow[] = [
 // Not every accessor matters: the rings layer declares `ringColor` and its four siblings
 // `triggerUpdate: false`, so an inline one there reaches the layer and changes nothing. Check
 // the prop's declaration before assuming either way.
-// react-globe.gl declares polygon coordinates as number[] — wrong for polygons (runtime accepts
-// the standard nested GeoJSON rings) — so cast to its shape.
-const polygonGeometry = (d: object) =>
-  (d as { geometry: unknown }).geometry as { type: string; coordinates: number[] }
+//
+// None but the spots' own (`spotElement`) is left: a new one goes here.
+
 const wedgeMaterials = new Map<string, THREE.MeshBasicMaterial>()
 /** One see-through fill per opening mode, shared by its wedges. See SECTOR_ALT for `depthWrite`; the front side alone,
  *  so the far side of the shell never shows past the globe's edge. */
@@ -557,8 +556,6 @@ function wedgeMaterial(mode: string): THREE.MeshBasicMaterial {
   }
   return m
 }
-const polygonCap = (d: object) => wedgeMaterial((d as { mode: string }).mode)
-const polygonNone = () => ''
 
 /** The Connect globe. Reload, on a globe whose WebGL context was lost and never came back, mounts it
  *  afresh: the same path as picking 3D again (the layers come back from their store). */
@@ -758,12 +755,11 @@ function Globe3DView({
   const qth = useMemo(() => gridOnEarth(myGrid), [myGrid])
 
   // Opening-sector FILLS (2D↔3D parity): the 2-D map fills each wedge at ~16% alpha;
-  // the globe's outline-only sectors read as stray arcs (operator report). Same wedge
-  // geometry as the syncLines outlines, rendered via globe.gl's native polygons layer.
+  // the globe's outline-only sectors read as stray arcs (operator report).
   const wedges = useMemo(() => wedgesOf(prop?.openings), [prop])
-  const sectorPolys = useMemo(() => {
+  const sectorFills = useMemo(() => {
     if (!qth) return []
-    return wedgeFills(qth, wedges).map(({ mode, ring }) => ({ geometry: { type: 'Polygon', coordinates: [ring] }, mode }))
+    return wedgeFills(qth, wedges).map(({ mode, spans }) => ({ mode, ...fillTriangles(qth, spans, SECTOR_STEP_DEG) }))
   }, [qth, wedges])
 
   // Spots → globe points (band-colored; green = heard me).
@@ -1930,6 +1926,30 @@ function Globe3DView({
     )
   }, [ready, nowMs, skyMs, qth, show.rings, show.cqzones, show.coverage, show.greyline, show.openings, cqzones, workedGrids, wedges])
 
+  // The openings' fills, in the scene as our own meshes (`fillTriangles` says why not the library's polygons).
+  useEffect(() => {
+    const g = globeRef.current
+    if (!g || !ready || !show.openings) return
+    const scene = g.scene()
+    const meshes = sectorFills.map(({ mode, at, index }) => {
+      const geometry = new THREE.BufferGeometry().setFromPoints(at.map((ll) => {
+        const c = g.getCoords(ll.lat, ll.lon, SECTOR_ALT)
+        return new THREE.Vector3(c.x, c.y, c.z)
+      }))
+      geometry.setIndex(index)
+      const mesh = new THREE.Mesh(geometry, wedgeMaterial(mode))
+      mesh.name = `openingFill:${mode}`
+      scene.add(mesh)
+      return mesh
+    })
+    return () => {
+      for (const mesh of meshes) {
+        scene.remove(mesh)
+        mesh.geometry.dispose()
+      }
+    }
+  }, [ready, sectorFills, show.openings])
+
   // The selected station's path ribbon (features/pathRibbon — the 2-D map draws the same lines):
   // the short path solid and the long path dashed, in their modelled reliability inks on the band
   // in focus, the polar-cap and grey-line stretches over them, and a bearing label for each at the
@@ -2026,7 +2046,7 @@ function Globe3DView({
   // and the graticule), the pass fly-to, and a resize.
   useEffect(() => {
     kickRef.current()
-  }, [arcs, points, sectorPolys, show, selectedCall, livePass, size.w, size.h])
+  }, [arcs, points, sectorFills, show, selectedCall, livePass, size.w, size.h])
   // ONE FRAME: everything this component writes straight into the scene — the point clouds, the
   // line overlays and labels, the satellite scene, the sun and the moon, and the 1 s breath.
   useEffect(() => {
@@ -2084,8 +2104,7 @@ function Globe3DView({
     const me = qth && onGlobe(qth.lat, qth.lon)
     const placed = markers.map((m) => ({ v: onGlobe(m.lat, m.lon, m.alt), r: m.r }))
     const wedgesOn = show.openings && qth ? wedges : []
-    ctx.font = wedgeTagFont(k)
-    const nameSize = new Map(wedgesOn.map(({ label }) => [label, wedgeTagSize(ctx.measureText(label).width, k)]))
+    const nameSize = new Map(wedgesOn.map((wedge) => [wedge, wedgeTagSize(ctx, wedge, k)]))
     const scene = g.scene()
     const p = new THREE.Vector3()
     const radius = onGlobe(0, 0).length()
@@ -2149,7 +2168,7 @@ function Globe3DView({
           },
         }
         const tags = placeWedgeTags(qth, wedgesOn, view, {
-          size: (label) => nameSize.get(label)!,
+          size: (wedge) => nameSize.get(wedge)!,
           s,
           panels,
           // The ring, and the tag where it stands first: over the ring.
@@ -2157,7 +2176,7 @@ function Globe3DView({
           marks,
           words,
         })
-        drawWedgeTags(ctx, tags, { s, k, halo: () => 'rgba(0, 0, 0, 0.8)' })
+        drawWedgeTags(ctx, tags, { s, k, ink, paper })
         for (const tag of tags) if (tag.box) words.push(tag.box)
         wedgeTagsRef.current = { tags, view }
       }
@@ -2439,14 +2458,6 @@ function Globe3DView({
           arcDashGap={0.25}
           arcDashAnimateTime={2200}
           arcAltitudeAutoScale={0.4}
-          polygonsData={show.openings ? sectorPolys : []}
-          polygonGeoJsonGeometry={polygonGeometry}
-          polygonCapMaterial={polygonCap}
-          polygonCapCurvatureResolution={SECTOR_CAP_DEG}
-          polygonSideColor={polygonNone}
-          polygonStrokeColor={polygonNone}
-          polygonAltitude={SECTOR_ALT}
-          polygonsTransitionDuration={0}
           ringsData={rings}
           ringColor={() => '#4ea1ff'}
           ringMaxRadius={1.6}

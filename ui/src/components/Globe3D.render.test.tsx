@@ -145,12 +145,9 @@ vi.mock('react-globe.gl', async () => {
   return { default: Globe, __fake: fake, __htmlLayer: htmlLayer, __ringLayer: ringLayer }
 })
 
-import Globe3D, { SECTOR_CAP_DEG, globeNear } from './Globe3D'
-import { gridToLatLon, haversineKm } from '../grid'
-import { sectorRing } from '../mapGeo'
+import * as globeGl from 'react-globe.gl'
+import Globe3D, { globeNear } from './Globe3D'
 import * as THREE from 'three'
-// The geometry three-globe itself builds a wedge's cap with; it needs no WebGL.
-import ConicPolygonGeometry from 'three-conic-polygon-geometry'
 import { getSatTrackStatus } from '../api'
 import * as ReactGlobe from 'react-globe.gl'
 
@@ -677,15 +674,9 @@ describe('Globe3D keeps the QTH ping ring across a snapshot', () => {
 //    and the borders (features/globeBasemap.ts), built once per scale and theme, so no paths
 //    accessor is passed to globe.gl at all.
 describe('Globe3D hands globe.gl the same layer accessors across a snapshot', () => {
-  // Every accessor prop whose layer declares it `triggerUpdate: true` (the default). `ringColor`
-  // and its four siblings are deliberately absent: the rings layer declares them
-  // `triggerUpdate: false`, so pinning them would assert a reference the layer never reads back.
-  const ACCESSORS = [
-    'polygonGeoJsonGeometry',
-    'polygonCapMaterial',
-    'polygonSideColor',
-    'polygonStrokeColor',
-  ] as const
+  // Every function handed over, but two: the rings layer declares `ringColor` `triggerUpdate: false`, so pinning it
+  // would assert a reference the layer never reads back, and `onGlobeReady` is called once.
+  const accessorsOf = (p: Record<string, unknown>) => Object.keys(p).filter((k) => typeof p[k] === 'function' && k !== 'ringColor' && k !== 'onGlobeReady')
 
   it('five identical polls change none of them', async () => {
     const prop = snapshot([spot('DL1AA', 50, 8, true)])
@@ -694,16 +685,14 @@ describe('Globe3D hands globe.gl the same layer accessors across a snapshot', ()
       r = render(<Globe3D {...props(prop, ROSTER)} />)
     })
     const first = renders[renders.length - 1]
-    for (const k of ACCESSORS) {
-      expect(typeof first[k], `CONTROL: ${k} really is being passed to globe.gl`).toBe('function')
-    }
+    expect(accessorsOf(first), 'CONTROL: there are accessors to hold').toContain('htmlElement')
     for (let i = 0; i < 5; i++) {
       await act(async () => {
         r.rerender(<Globe3D {...props(prop, clone(ROSTER))} />)
       })
     }
     const last = renders[renders.length - 1]
-    for (const k of ACCESSORS) {
+    for (const k of accessorsOf(last)) {
       expect(last[k], `${k} is a new function, so its layer re-digests every object it holds`).toBe(
         first[k],
       )
@@ -716,43 +705,27 @@ describe('Globe3D hands globe.gl the same layer accessors across a snapshot', ()
 //    other, and which one that is changed from triangle to triangle. The pixels are held by the globefills probe in a
 //    real browser; here, the material and the triangles that decide it.
 describe('the opening wedges on the globe', () => {
+  const fakeScene = () => (globeGl as unknown as { __fake: { scene(): THREE.Scene } }).__fake.scene()
   const opening = (mode: string, bearingDeg: number) => ({ band: '6m', mode, octant: 'S', bearingDeg, maxKm: 12000, typicalKm: 2100, probability: 0.7, stations: 9 })
 
-  it('every fill writes no depth, with no walls and no stroke, all at one height', async () => {
+  it('every fill writes no depth, and the wedges of one colour are one fill', async () => {
     const prop = { ...snapshot([]), openings: [opening('Unknown', 170), opening('Sporadic-E', 190), opening('Sporadic-E', 215), opening('Meteor scatter', 300)] } as unknown as PropagationSnapshot
+    let r!: ReturnType<typeof render>
     await act(async () => {
-      render(<Globe3D {...props(prop, [])} />)
+      r = render(<Globe3D {...props(prop, [])} />)
     })
-    const last = renders[renders.length - 1] as Record<string, any>
-    // The two green ones overlap: one area, so that no strip of it is darker.
-    expect(last.polygonsData).toHaveLength(3)
-    const far = Math.max(...last.polygonsData.flatMap((d: any) => d.geometry.coordinates[0].map(([lon, lat]: number[]) => haversineKm(gridToLatLon('EN52')!, { lat, lon }))))
-    expect(far, 'drawn to where 8 of 10 stations are').toBeCloseTo(2100, 0)
-    for (const d of last.polygonsData) {
-      const m = last.polygonCapMaterial(d) as THREE.MeshBasicMaterial
+    const fills = () => (fakeScene().children as THREE.Mesh[]).filter((o) => o.name.startsWith('openingFill:'))
+    // The two green ones overlap: one area, so that no strip of it is brighter.
+    expect(fills()).toHaveLength(3)
+    for (const { material } of fills()) {
+      const m = material as THREE.MeshBasicMaterial
       expect(m.depthWrite, 'a fill that writes depth hides the wedge under it in patches').toBe(false)
       expect([m.transparent, m.opacity]).toEqual([true, 0.16])
-      expect(last.polygonSideColor(d) || last.polygonStrokeColor(d)).toBe('')
     }
-    expect(last.polygonAltitude).toBe(0.006)
-  })
-
-  it('no triangle of a wedge dips to the ground, whatever the station, direction and length', () => {
-    const dip = (deg: number) => {
-      let low = Infinity
-      for (const [lat, lon] of [[42.5, -89], [64, -150], [-41, 174], [78, 15]])
-        for (let b = 0; b < 360; b += 30)
-          for (const km of [500, 3000, 5000, 12000]) {
-            const g = new ConicPolygonGeometry([sectorRing({ lat, lon }, b, km)] as never, 0, 100, false, true, false, deg)
-            const p = g.attributes.position
-            const ix = g.index!.array
-            const at = (i: number) => new THREE.Vector3().fromBufferAttribute(p as THREE.BufferAttribute, ix[i])
-            for (let i = 0; i < ix.length; i += 3) low = Math.min(low, at(i).add(at(i + 1)).add(at(i + 2)).length() / 3)
-          }
-      return low * 1.006
-    }
-    expect(dip(SECTOR_CAP_DEG)).toBeGreaterThan(100)
-    expect(dip(5), "CONTROL: the library's own 5 degrees does dip into the ground").toBeLessThan(100)
+    await act(async () => {
+      r.rerender(<Globe3D {...props(snapshot([]), [])} />)
+    })
+    expect(fills(), 'gone with the openings').toEqual([])
   })
 
   it('the near plane keeps one depth step under the lowest layer, at every zoom', () => {

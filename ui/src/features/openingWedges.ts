@@ -6,7 +6,9 @@
 // shack), never past WEDGE_MAX_KM. A path that goes farther is an arrow at the far edge, and the hover gives its length.
 //
 // THE NAME IS ALWAYS ON THE MAP while any of its wedge is. It stands at the far edge where that is in view, else on the
-// part of the wedge that is, off the panels, the other names and your own station.
+// part of the wedge that is, off the panels, the other names and your own station. It is a solid tag in the callsign tag's
+// shape, in the theme's own ink on its own ground, bordered in the opening's colour: lettered in that colour straight on
+// the wedge, it could hardly be read.
 import { openingModeColor } from '../bandColors'
 import { bearingDeg, haversineKm, type LatLon } from '../grid'
 import { destinationPoint, sectorRing, spansRing } from '../mapGeo'
@@ -56,8 +58,16 @@ export const wedgeRing = (qth: LatLon, w: Wedge) => sectorRing(qth, w.opening.be
 
 /** What is FILLED: the wedges of one colour as one area, so that where two of one colour lie over each other there is no
  *  second, darker strip. Two kinds still mix, as two colours should. Each wedge keeps its own outline. */
-export function wedgeFills(qth: LatLon, wedges: readonly Wedge[]): { mode: string; color: string; ring: [number, number][] }[] {
-  const out: { mode: string; color: string; ring: [number, number][] }[] = []
+export interface WedgeFill {
+  mode: string
+  color: string
+  /** The stretches of the compass it covers, clockwise and side by side, and how far out each reaches. */
+  spans: Span[]
+  ring: [number, number][]
+}
+type Span = { from: number; to: number; km: number }
+export function wedgeFills(qth: LatLon, wedges: readonly Wedge[]): WedgeFill[] {
+  const out: WedgeFill[] = []
   for (const color of new Set(wedges.map((w) => w.color))) {
     const kind = wedges.filter((w) => w.color === color)
     // From each edge of a wedge to the next, clockwise: the longest wedge over that stretch.
@@ -71,9 +81,9 @@ export function wedgeFills(qth: LatLon, wedges: readonly Wedge[]): { mode: strin
     // Start after a gap, so that no run of stretches is cut in two at north.
     const gap = spans.findIndex((s) => s.km === 0)
     const turned = gap < 0 ? spans : [...spans.slice(gap + 1), ...spans.slice(0, gap + 1).map((s) => ({ ...s, from: s.from + 360, to: s.to + 360 }))]
-    let run: typeof spans = []
+    let run: Span[] = []
     const close = () => {
-      if (run.length) out.push({ mode: kind[0].opening.mode, color, ring: spansRing(qth, run) })
+      if (run.length) out.push({ mode: kind[0].opening.mode, color, spans: run, ring: spansRing(qth, run) })
       run = []
     }
     for (const s of turned) {
@@ -84,6 +94,33 @@ export function wedgeFills(qth: LatLon, wedges: readonly Wedge[]): { mode: strin
     close()
   }
   return out
+}
+
+/** A filled area as triangles for the 3-D globe, none longer than `stepDeg` along or across, wound to face outward.
+ *  They are cut from the wedge's own bearings and distances. The globe library cuts a polygon by longitude and latitude
+ *  instead, and leaves triangles out where one crosses the date line or a pole. */
+export function fillTriangles(qth: LatLon, spans: readonly Span[], stepDeg: number): { at: LatLon[]; index: number[] } {
+  const step = (stepDeg * Math.PI * 6371) / 180
+  const far = Math.max(...spans.map((s) => s.km))
+  // Every stretch is cut at the same distances, so that two side by side share their corners and leave no crack.
+  const stops = [...new Set([...Array.from({ length: Math.ceil(far / step) - 1 }, (_, i) => (i + 1) * step), ...spans.map((s) => s.km)])].sort((a, b) => a - b)
+  const at: LatLon[] = [qth]
+  const index: number[] = []
+  for (const s of spans) {
+    const across = Math.ceil((s.to - s.from) / stepDeg)
+    const out = stops.filter((km) => km <= s.km)
+    const first = at.length
+    for (const km of out) for (let i = 0; i <= across; i++) at.push(destinationPoint(qth, s.from + ((s.to - s.from) * i) / across, km))
+    out.forEach((_, k) => {
+      for (let i = 0; i < across; i++) {
+        const outer = first + k * (across + 1) + i
+        const inner = outer - (across + 1)
+        if (k === 0) index.push(0, outer + 1, outer)
+        else index.push(inner, inner + 1, outer + 1, inner, outer + 1, outer)
+      }
+    })
+  }
+  return { at, index }
 }
 
 /** Whether a place on the ground lies in a wedge. */
@@ -113,13 +150,13 @@ const inBox = (b: Box, x: number, y: number) => x > b.x0 && x < b.x1 && y > b.y0
 /** The arrow's length, px at scale 1. */
 const ARROW = 8
 
-/** Place the names and the arrows. `size` is a name's box, `s` the map's marker scale. A name gives way to the panels,
+/** Place the names and the arrows. `size` is a name's tag, `s` the map's marker scale. A name gives way to the panels,
  *  the other names, the arrows and `keep`, and to the markers and the map's other words where a place allows it. */
 export function placeWedgeTags(
   qth: LatLon,
   wedges: readonly Wedge[],
   view: WedgeView,
-  o: { size: (label: string) => { w: number; h: number }; s: number; panels: readonly Box[]; keep: readonly Box[]; marks: readonly Mark[]; words: readonly Box[] },
+  o: { size: (wedge: Wedge) => { w: number; h: number }; s: number; panels: readonly Box[]; keep: readonly Box[]; marks: readonly Mark[]; words: readonly Box[] },
 ): WedgeTag[] {
   const { w, h } = view
   const seen = (p: [number, number] | null): p is [number, number] =>
@@ -149,7 +186,7 @@ export function placeWedgeTags(
     }).flat())
 
   return wedges.map((wedge, i) => {
-    const size = o.size(wedge.label)
+    const size = o.size(wedge)
     /** The name's box centred on (x, y), moved inside the map; null where the map is too small for it. */
     const boxAt = (x: number, y: number): Box | null => {
       if (size.w + 4 > w || size.h + 4 > h) return null
@@ -178,7 +215,8 @@ export function placeWedgeTags(
     }
     if (spots.length === 0) for (const g of screen()) if (holds(qth, wedge, g.ll)) spots.push([g.x, g.y])
     if (spots.length === 0) return { wedge, box: null, from: null, arrow: arrows[i] }
-    const free = (b: Box | null): b is Box => !!b && !taken.some((k) => meet(b, k))
+    // Clear by more than the tag's border, which is drawn half outside its box.
+    const free = (b: Box | null): b is Box => !!b && !taken.some((k) => meet({ x0: b.x0 - 2 * o.s, y0: b.y0 - 2 * o.s, x1: b.x1 + 2 * o.s, y1: b.y1 + 2 * o.s }, k))
     const clear = (b: Box) => !o.words.some((k) => meet(b, k)) && o.marks.every((m) => Math.hypot(Math.max(b.x0 - m.x, 0, m.x - b.x1), Math.max(b.y0 - m.y, 0, m.y - b.y1)) >= m.r)
     const boxes = spots.map(([x, y]) => boxAt(x, y)).filter(free)
     let box: Box | null = boxes.find(clear) ?? boxes[0] ?? null
@@ -196,12 +234,26 @@ export function placeWedgeTags(
   })
 }
 
-export const wedgeTagFont = (k: number) => `700 ${Math.round(11 * k)}px system-ui`
-/** A name's box for words `textW` wide, at scale `k`. */
-export const wedgeTagSize = (textW: number, k: number) => ({ w: textW + 4 * k, h: 14 * k })
+/** The band, first and largest, and the rest of the name. */
+const wordsOf = ({ label, opening: { band } }: Wedge) => (label.startsWith(band) ? [band, label.slice(band.length).trim()] : [label, ''])
+const bandFont = (k: number) => `700 ${Math.round(15 * k)}px system-ui`
+const kindFont = (k: number) => `600 ${Math.round(12.5 * k)}px system-ui`
+/** How wide the band and the kind are lettered at scale `k` (the map's marker scale times the text size). */
+function wordWidths(ctx: CanvasRenderingContext2D, wedge: Wedge, k: number): [number, number] {
+  const [band, kind] = wordsOf(wedge)
+  ctx.font = bandFont(k)
+  const b = ctx.measureText(band).width
+  ctx.font = kindFont(k)
+  return [b, kind ? ctx.measureText(kind).width : 0]
+}
+/** A name's tag at scale `k`. */
+export function wedgeTagSize(ctx: CanvasRenderingContext2D, wedge: Wedge, k: number): { w: number; h: number } {
+  const [band, kind] = wordWidths(ctx, wedge, k)
+  return { w: band + (kind ? kind + 5 * k : 0) + 18 * k, h: 21 * k }
+}
 
-/** Letter the names and draw the arrows, each in its wedge's colour over `halo(colour)`. */
-export function drawWedgeTags(ctx: CanvasRenderingContext2D, tags: readonly WedgeTag[], o: { s: number; k: number; halo: (ink: string) => string }): void {
+/** Draw the names' tags, in `ink` on `paper` with the opening's colour round them, and the arrows in that colour. */
+export function drawWedgeTags(ctx: CanvasRenderingContext2D, tags: readonly WedgeTag[], o: { s: number; k: number; ink: string; paper: string }): void {
   ctx.save()
   ctx.lineJoin = 'round'
   for (const { wedge, box, from } of tags) {
@@ -209,7 +261,7 @@ export function drawWedgeTags(ctx: CanvasRenderingContext2D, tags: readonly Wedg
     ctx.beginPath()
     ctx.moveTo(Math.max(box.x0, Math.min(box.x1, from[0])), Math.max(box.y0, Math.min(box.y1, from[1])))
     ctx.lineTo(from[0], from[1])
-    for (const [ink, width] of [[o.halo(wedge.color), 3 * o.s], [wedge.color, 1.2 * o.s]] as const) {
+    for (const [ink, width] of [[o.paper, 3.4 * o.s], [wedge.color, 1.6 * o.s]] as const) {
       ctx.strokeStyle = ink
       ctx.lineWidth = width
       ctx.stroke()
@@ -217,7 +269,7 @@ export function drawWedgeTags(ctx: CanvasRenderingContext2D, tags: readonly Wedg
   }
   for (const { wedge, box, arrow } of tags) {
     ctx.fillStyle = wedge.color
-    ctx.strokeStyle = o.halo(wedge.color)
+    ctx.strokeStyle = o.paper
     if (arrow) {
       const { x, y, ux, uy } = arrow
       const [long, half] = [ARROW * o.s, 4.5 * o.s]
@@ -231,13 +283,25 @@ export function drawWedgeTags(ctx: CanvasRenderingContext2D, tags: readonly Wedg
       ctx.fill()
     }
     if (box) {
-      ctx.font = wedgeTagFont(o.k)
-      ctx.textAlign = 'center'
+      const [band, kind] = wordsOf(wedge)
+      const [bandW] = wordWidths(ctx, wedge, o.k)
+      const [h, x, y] = [box.y1 - box.y0, box.x0 + 9 * o.k, (box.y0 + box.y1) / 2 + 0.5]
+      ctx.beginPath()
+      ctx.roundRect(box.x0, box.y0, box.x1 - box.x0, h, h / 2)
+      ctx.fillStyle = o.paper
+      ctx.fill()
+      ctx.strokeStyle = wedge.color
+      ctx.lineWidth = 2 * o.s
+      ctx.stroke()
+      ctx.fillStyle = o.ink
+      ctx.textAlign = 'left'
       ctx.textBaseline = 'middle'
-      ctx.lineWidth = Math.max(2, 2.6 * o.k)
-      const [x, y] = [(box.x0 + box.x1) / 2, (box.y0 + box.y1) / 2]
-      ctx.strokeText(wedge.label, x, y)
-      ctx.fillText(wedge.label, x, y)
+      ctx.font = bandFont(o.k)
+      ctx.fillText(band, x, y)
+      if (kind) {
+        ctx.font = kindFont(o.k)
+        ctx.fillText(kind, x + bandW + 5 * o.k, y)
+      }
     }
   }
   ctx.restore()
