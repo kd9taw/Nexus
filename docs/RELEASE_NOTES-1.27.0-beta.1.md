@@ -55,6 +55,7 @@ your first transmissions into a dummy load. If something goes wrong, **Help ▸ 
 - **IC-7610 and other radios with two receivers:** with SUB selected, Nexus also checks MAIN, where the radio transmits.
 - **Repeaters:** the tone is now switched on for Icom and Kenwood radios on Hamlib, except the TS-480 and TS-590.
 - **Pile-ups:** Work takes the split of the spot you click, and reads "5 up" as up 5.
+- **70 cm and above, on Phone and CW:** the frequency labels under VFO A and VFO B no longer lie on top of each other.
 - **OmniRig:** Split Operation **Rig** now works. **FlexRadio:** contacts log your real power, not 0 W.
 - **Satellites:** the microphone works on linear birds after FT8, Doppler follows FM birds, and AO-91 gets no tone.
 - **LoTW:** Nexus asks before it signs contacts that record no station call. A county outside the US no longer makes TQSL
