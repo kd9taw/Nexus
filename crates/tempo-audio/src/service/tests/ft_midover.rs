@@ -93,6 +93,12 @@ impl Logger {
         }
     }
 
+    pub(super) fn send(&self, datagram: &[u8]) {
+        self.socket
+            .send_to(datagram, self.server.local_addr().unwrap())
+            .unwrap();
+    }
+
     /// The Tx Message of each Status the logger got while the loop was transmitting, in order and
     /// without repeats: what it was told is on the air.
     pub(super) fn told_on_the_air(&self) -> Vec<String> {

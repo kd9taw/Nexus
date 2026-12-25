@@ -191,6 +191,8 @@ mod spectrum_note;
 /// two files, and when they drifted every gallery preview silently went blank.
 #[cfg(test)]
 mod sstv_scope_test;
+#[cfg(test)]
+mod stop_tx_press;
 /// ⛔ While a stream watches the station's screen, every credential command is refused, from any
 /// window: the one choke point is the app's handler (`app_commands`).
 mod stream_credentials;
@@ -35477,6 +35479,7 @@ fn halt_tx(
     tempo_app::engine::press_station_stop_tx();
     let mut eng = engine_lock(&state);
     eng.halt_tx();
+    eng.note_stop_tx_pressed();
     eng.note_stop_from_page(PageStop::Halt, page, nth);
     Ok(eng.snapshot())
 }

@@ -264,6 +264,9 @@ mod decode_refill_tests;
 mod experience_level_tests;
 #[cfg(test)]
 mod ft4_jtdx_tests;
+/// ⛔ TX Off drops a held PTT, as Stop TX does.
+#[cfg(test)]
+mod held_ptt_tests;
 #[cfg(test)]
 mod jtdx_calls_tests;
 #[cfg(test)]
@@ -4663,8 +4666,19 @@ const STATION_FIELDS_MAX_AGE_SECS: u64 = SPACE_WEATHER_MAX_AGE_SECS;
 ///
 /// The operator's TX Off counts beside it for that look only ([`Self::press_tx_off`]): it stops no
 /// over on the air here, as [`Self::presses`] does.
+///
+/// ⛔ AND THE KEY GOES TO THE RADIO IN USE, OR NOWHERE. The changes of radio are counted here too, by
+/// [`Engine::radio_switches`], and what the loop hands whatever writes a key is the handle of the
+/// radio on that connection ([`Self::for_radio`]). Once another radio is in use that handle keys
+/// nothing more, in the same last look: a press made right after the change is for the new radio,
+/// and the licence was judged for its dial.
 #[derive(Clone, Default)]
-pub struct StopTx(std::sync::Arc<StopCounts>);
+pub struct StopTx {
+    counts: std::sync::Arc<StopCounts>,
+    /// The count of changes of radio when this handle's radio was the one in use; `None`: a handle
+    /// of no radio in particular, which no change of radio touches.
+    radio: Option<u64>,
+}
 
 /// [`StopTx`]'s counts. `heard`: how many of each the engine has acted on; every press gets there
 /// with the lock its stop takes next. `noted`: both `heard`s as the radio loop last noted them; the
@@ -4676,48 +4690,107 @@ struct StopCounts {
     tx_offs: std::sync::atomic::AtomicU64,
     tx_offs_heard: std::sync::atomic::AtomicU64,
     noted: std::sync::atomic::AtomicU64,
+    /// How many times the radio in use has changed ([`Engine::radio_switches`]).
+    radio_changes: std::sync::atomic::AtomicU64,
 }
 
 impl StopTx {
+    /// This handle for the connection of the radio in use at `changes`
+    /// ([`Engine::radio_switches`]).
+    pub fn for_radio(&self, changes: u64) -> Self {
+        Self {
+            counts: self.counts.clone(),
+            radio: Some(changes),
+        }
+    }
+
+    /// This handle for a connection that is no longer the loop's: a watched radio, which another
+    /// program may key through Nexus.
+    pub fn for_any_radio(&self) -> Self {
+        Self {
+            counts: self.counts.clone(),
+            radio: None,
+        }
+    }
+
+    /// Has another radio been put in use since this handle's was, or the same one again?
+    pub fn radio_left(&self) -> bool {
+        self.radio
+            .is_some_and(|at| at != self.counts.radio_changes.load(SeqCst))
+    }
+
     /// Count a press. ⛔ The engine must act on it next ([`Engine::halt_tx`]): until it has, nothing
     /// keys ([`Self::overtook`]).
     pub fn press(&self) {
-        self.0.presses.fetch_add(1, SeqCst);
+        self.counts.presses.fetch_add(1, SeqCst);
     }
 
     /// How many presses so far: compare two reads to see whether one came between them.
     pub fn presses(&self) -> u64 {
-        self.0.presses.load(SeqCst)
+        self.counts.presses.load(SeqCst)
     }
 
     /// Count a TX Off. ⛔ [`Engine::set_tx_enabled_by_operator`] must follow, as a halt a press.
     pub fn press_tx_off(&self) {
-        self.0.tx_offs.fetch_add(1, SeqCst);
+        self.counts.tx_offs.fetch_add(1, SeqCst);
     }
 
     /// The engine has acted on every press so far.
     fn heard(&self) {
-        self.0.presses_heard.store(self.presses(), SeqCst);
+        self.counts.presses_heard.store(self.presses(), SeqCst);
     }
 
     /// …and on every TX Off.
     fn tx_off_heard(&self) {
-        let offs = self.0.tx_offs.load(SeqCst);
-        self.0.tx_offs_heard.store(offs, SeqCst);
+        let offs = self.counts.tx_offs.load(SeqCst);
+        self.counts.tx_offs_heard.store(offs, SeqCst);
     }
 
     /// The radio loop takes what it will key now, with the engine locked: whatever stop the engine
     /// has acted on came before it.
     pub fn note(&self) {
-        let heard = self.0.presses_heard.load(SeqCst) + self.0.tx_offs_heard.load(SeqCst);
-        self.0.noted.store(heard, SeqCst);
+        let heard = self.counts.presses_heard.load(SeqCst) + self.counts.tx_offs_heard.load(SeqCst);
+        self.counts.noted.store(heard, SeqCst);
     }
 
-    /// The last look before a key: has a Stop TX or a TX Off come since [`Self::note`]? Atomic
-    /// loads, no lock.
+    /// The last look before a key: has a Stop TX or a TX Off come since [`Self::note`], or another
+    /// radio been put in use ([`Self::radio_left`])? Atomic loads, no lock.
     pub fn overtook(&self) -> bool {
-        self.presses() + self.0.tx_offs.load(SeqCst) != self.0.noted.load(SeqCst)
+        self.radio_left()
+            || self.presses() + self.counts.tx_offs.load(SeqCst) != self.counts.noted.load(SeqCst)
     }
+}
+
+/// What a key of the radio loop's, other than a slot over's, is for ([`Engine::still_asked`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KeyAsked {
+    Ptt,
+    Tune,
+    Cw,
+    Rtty,
+    /// Continuous TX: what is typed goes out as it is typed.
+    RttyLatch,
+    Psk,
+    PskLatch,
+    Jtty,
+    /// An APRS beacon.
+    Beacon,
+    Sstv,
+    /// A message of the voice keyer's.
+    Voice,
+    RemoteMic,
+    PcMic,
+    /// A TCI program's over.
+    Program,
+}
+
+/// What dropped a PTT press the operator still holds ([`Engine::drop_held_ptt`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PttDropped {
+    /// Stop TX, or a halt of Nexus's own.
+    Stop,
+    /// TX Off, by the operator or by Nexus.
+    TxOff,
 }
 
 /// The station's own engine's [`StopTx`], set once the app has built it
@@ -5101,8 +5174,14 @@ pub struct Engine {
     /// the over in flight plays to its frame end. Mirrors `cw_abort`.
     slot_tx_abort: bool,
     /// The stop now pending ([`Self::stop_tx_pending`]) came with a change of band, mode or radio
-    /// ([`Self::halt_tx_for_context_change`]), and nobody pressed Stop TX.
+    /// ([`Self::halt_tx_for_context_change`]), or with a press that waited too long
+    /// ([`Self::halt_tx_for_a_wait_too_long`]), and nobody pressed Stop TX.
     halt_for_context: bool,
+    /// One-shot: the operator pressed Stop TX ([`Self::note_stop_tx_pressed`]).
+    stop_tx_pressed: bool,
+    /// One-shot: a screen's own stop ran ([`Self::stop_cw`] and its like), which that screen's Stop
+    /// TX sends ahead of [`Self::halt_tx`] for one press.
+    stop_from_a_screen: bool,
     /// Skip Tx1 (WSJT-X parity): when answering a CQ, open the QSO with the report
     /// (Tx2) instead of the grid (Tx1). A SESSION flag — deliberately not persisted, so
     /// it resets to off every launch exactly like WSJT-X's control. Set by the UI via
@@ -5112,6 +5191,8 @@ pub struct Engine {
     /// [`Engine::poll_tx`] suppresses normal slot TX (the radio loop plays a
     /// continuous carrier instead).
     tuning: bool,
+    /// How many times Tune has gone on, whoever pressed it ([`Self::tune_presses`]).
+    tune_presses: u64,
     /// Whether the transmit watchdog has tripped (auto-halted TX).
     tx_watchdog: bool,
     /// The over on the air, or the last one sent: WSJT-X's `m_currentMessage`, the Tx Message
@@ -5985,8 +6066,6 @@ pub struct Engine {
     /// Not what `split_tx_mhz` says: SPLIT off or another dial takes that away at the press, while
     /// the radio may still be taking the split.
     split_sent: bool,
-    /// How many times the active radio has changed ([`Self::radio_switches`]).
-    radio_switches: u64,
     /// Bumped by every QSY that returns the radio to simplex (an app-commanded retune, a knob
     /// QSY, a radio handoff), and by nothing else: what [`StandingSplit::qsy_gen`] is compared
     /// with.
@@ -6205,6 +6284,10 @@ pub struct Engine {
     manual_ptt: bool,
     /// How many presses have keyed PTT, whoever made them ([`Self::ptt_presses`]).
     ptt_presses: u64,
+    /// The operator's hand is on a press the engine took, until [`Self::set_ptt`] lets go of it.
+    ptt_down: bool,
+    /// …and that press is over, dropped under the hand by this ([`Self::drop_held_ptt`]).
+    ptt_dropped: Option<PttDropped>,
     /// Each page's last PTT release, by the number that page gave it
     /// ([`Self::set_ptt_from_page`]).
     ptt_released: std::collections::HashMap<String, u64>,
@@ -9176,8 +9259,11 @@ impl Engine {
             tx_on_held: false,
             slot_tx_abort: false,
             halt_for_context: false,
+            stop_tx_pressed: false,
+            stop_from_a_screen: false,
             skip_tx1: false,
             tuning: false,
+            tune_presses: 0,
             tx_watchdog: false,
             tx_message: String::new(),
             slot_key_refused: None,
@@ -9378,7 +9464,6 @@ impl Engine {
             left_in_split: std::collections::BTreeSet::new(),
             split_off_for_switch: false,
             split_sent: false,
-            radio_switches: 0,
             split_qsy_gen: 0,
             observed_split: None,
             observed_split_held_since: None,
@@ -9437,6 +9522,8 @@ impl Engine {
             cw_abort: false,
             manual_ptt: false,
             ptt_presses: 0,
+            ptt_down: false,
+            ptt_dropped: None,
             ptt_released: std::collections::HashMap::new(),
             page_stops: std::collections::HashMap::new(),
             rf_power: None,
@@ -10330,6 +10417,12 @@ impl Engine {
             self.settings.active_radio = live_active;
         }
         self.settings.ensure_radio_profiles();
+        if self.settings.active_radio != live_active {
+            // ⛔ As [`Self::set_active_radio`] halts: what was asked for, or is on the air, on the
+            // radio before is never keyed on the one the restored settings put in use.
+            self.halt_tx_for_context_change("radio changed by restored settings");
+            self.note_radio_change();
+        }
         // Two live rigctld daemons need distinct ports — de-conflict on EVERY save, not just at load,
         // else an in-session config (e.g. a flat-form port edit, or loading a pre-P2 profile) can
         // leave two radios sharing 4532; their monitors then cross-connect and command the wrong rig.
@@ -11459,7 +11552,7 @@ impl Engine {
         }
         self.split_off_for_switch = !left;
         self.split_sent = false; // …and nothing has been sent to the new one
-        self.radio_switches = self.radio_switches.wrapping_add(1);
+        self.note_radio_change();
         self.void_split_before_retune();
         // ⚠️ AND THE CLARIFIER BELIEFS, for the split's reason. RIT/XIT is a write-only
         // optimistic path: `xit_hz` is what Nexus COMMANDED the OUTGOING radio, and nothing else
@@ -14923,7 +15016,13 @@ impl Engine {
     /// the last change is an answer of the radio left (or of this one before it was left and come
     /// back to), so it settles nothing about the split of the one in use now.
     pub fn radio_switches(&self) -> u64 {
-        self.radio_switches
+        self.stop_tx.counts.radio_changes.load(SeqCst)
+    }
+
+    /// Another radio is in use from here on: nothing more is keyed on the one before
+    /// ([`StopTx::radio_left`]).
+    fn note_radio_change(&self) {
+        self.stop_tx.counts.radio_changes.fetch_add(1, SeqCst);
     }
 
     /// Whether the split is unknown ([`Self::rig_split_unknown`]): the radio did not confirm a
@@ -15933,6 +16032,9 @@ impl Engine {
             // as TX On does (`tx_stop_hold`): entering a cockpit after it arms again. Entry alone
             // never re-arms behind a stop; this does.
             tempo_core::applog::info("tx", &format!("CW over queued: {expanded:?}"));
+            if !self.tx_enabled {
+                self.drop_presses_before_tx_on();
+            }
             self.tx_enabled = true;
             self.cat_silence_tx_off = false;
             self.tx_stop_hold = false;
@@ -16218,6 +16320,43 @@ impl Engine {
         }
     }
 
+    /// Whether what the radio loop took to key as `key` is still asked for: neither let go of nor
+    /// stopped since. For a loop that had to wait for the radio between taking it and the key.
+    pub fn still_asked(&self, key: KeyAsked) -> bool {
+        let held = |over: &crate::mic::MicLatch| over.keyed() && !over.releasing();
+        let asked = match key {
+            // A tune is asked for with TX off as well.
+            KeyAsked::Tune => return self.tuning,
+            KeyAsked::Ptt => self.manual_ptt(),
+            KeyAsked::Cw => !self.cw_abort,
+            KeyAsked::Rtty => !self.rtty_abort,
+            KeyAsked::RttyLatch => !self.rtty_abort && self.rtty_latched,
+            KeyAsked::Psk => !self.psk_abort,
+            KeyAsked::PskLatch => !self.psk_abort && self.psk_latched,
+            KeyAsked::Jtty => !self.jtty_tx.abort,
+            KeyAsked::Sstv => !self.sstv_abort,
+            KeyAsked::Voice => !self.voice_abort,
+            KeyAsked::Beacon => true, // a stop turns TX off
+            KeyAsked::RemoteMic => held(&self.mic),
+            KeyAsked::PcMic => held(&self.pc_mic.over),
+            KeyAsked::Program => held(&self.tci.over),
+        };
+        asked && self.tx_enabled
+    }
+
+    /// Whether the microphone over the radio loop took to key as `key` is gone and a new press is
+    /// armed in its place, made while the loop waited for the radio. What came of the old key is not
+    /// the new press's. `false` for a key that is no microphone over.
+    pub fn pressed_again(&self, key: KeyAsked) -> bool {
+        let over = match key {
+            KeyAsked::RemoteMic => &self.mic,
+            KeyAsked::PcMic => &self.pc_mic.over,
+            KeyAsked::Program => &self.tci.over,
+            _ => return false,
+        };
+        over.active() && !over.keyed()
+    }
+
     /// Whether a CW abort ([`Self::stop_cw`]) waits for the radio loop to take it: a word the loop
     /// was about to key after its split writes keys nothing.
     pub fn cw_abort_pending(&self) -> bool {
@@ -16226,6 +16365,7 @@ impl Engine {
 
     /// Abort CW in progress: the radio loop stops the rig and the queue is cleared.
     pub fn stop_cw(&mut self) {
+        self.stop_from_a_screen = true;
         self.cw_queue.clear();
         self.cw_abort = true;
         // The word is cut, so it no longer owns the transmitter.
@@ -16334,6 +16474,7 @@ impl Engine {
 
     /// Take + reset the one-shot CW abort flag (the loop calls `rig.stop_morse`).
     pub fn take_cw_abort(&mut self) -> bool {
+        self.halt_for_context &= self.slot_tx_abort; // see `take_slot_tx_abort`
         std::mem::take(&mut self.cw_abort)
     }
 
@@ -16476,9 +16617,14 @@ impl Engine {
         // (`engine/pc_mic.rs`). The release is never refused, and ends an over whatever the
         // setting now says.
         if !on {
+            self.ptt_down = false;
+            self.ptt_dropped = None;
             self.release_pc_mic();
         } else if self.pc_mic_wanted() && !self.manual_ptt {
-            self.arm_pc_mic();
+            if self.arm_pc_mic() {
+                self.ptt_down = true;
+                self.ptt_dropped = None;
+            }
             return;
         }
         // A clock repair holds transmit: a new key is refused, and one already held is never
@@ -16497,10 +16643,42 @@ impl Engine {
             return;
         }
         let held = on && self.tx_enabled && self.tx_allowed();
-        if held && !self.manual_ptt {
-            self.ptt_presses += 1;
+        if held {
+            self.ptt_presses += u64::from(!self.manual_ptt);
+            self.ptt_down = true;
+            self.ptt_dropped = None;
         }
         self.manual_ptt = held;
+    }
+
+    /// ⛔ Stop TX, TX Off, or TX off for any other reason DROPS the PTT held: the operator's and a
+    /// CAT-broker client's. Not a mask that goes with the latch: TX On is a click on a button, and
+    /// a microphone must never go live from it (the operator, 2026-12-24). What a held press is
+    /// besides these, a microphone over or a TCI program's key, has its own drop beside each call.
+    fn drop_held_ptt(&mut self, by: PttDropped) {
+        self.manual_ptt = false;
+        self.broker_ptt = false;
+        if self.ptt_down {
+            self.ptt_dropped.get_or_insert(by);
+        }
+    }
+
+    /// ⛔ TX is coming on from off: NOTHING IS HELD, whatever turned it off. TX Off dropped every
+    /// press already ([`Self::set_tx_enabled`]); the watchdog and leaving a manual mode lower the
+    /// latch alone, and a press made on Remote while TX was off may not have been looked at yet.
+    /// Not a Tune or a program's CW, which are no PTT.
+    fn drop_presses_before_tx_on(&mut self) {
+        self.drop_held_ptt(PttDropped::TxOff);
+        self.drop_tci_press();
+        if self.mic_armed() {
+            self.drop_mic_latch();
+        }
+        if self.pc_mic_armed() {
+            self.drop_pc_mic();
+        }
+        if let Some(hold) = &self.remote_ptt_hold {
+            hold.end();
+        }
     }
 
     /// [`Self::set_ptt`] as the page `page` sent it, its `nth` PTT call since it loaded.
@@ -16593,9 +16771,21 @@ impl Engine {
     /// How many presses have keyed PTT so far: the operator's, a CAT-broker client's and a TCI
     /// program's microphone key, everything [`Self::manual_ptt`] reads. The radio loop looks at the
     /// PTT once a pass, so a press let go or stopped and made again in between reads as held both
-    /// times; the count tells the two presses apart. A key held on through a TX Off is one press.
+    /// times; the count tells the two presses apart.
     pub fn ptt_presses(&self) -> u64 {
         self.ptt_presses
+    }
+
+    /// Whether the press the operator still holds is over: Stop TX, TX Off or another end of TX
+    /// dropped it. Until PTT is let go or pressed again; the button draws no ON AIR meanwhile.
+    pub fn ptt_dropped(&self) -> bool {
+        self.ptt_dropped.is_some()
+    }
+
+    /// Whether to tell the operator to let go of PTT and press it again: TX went off under the
+    /// press they still hold, and is on again. Not after Stop TX, which says nothing.
+    pub fn ptt_must_be_pressed_again(&self) -> bool {
+        self.ptt_dropped == Some(PttDropped::TxOff) && self.tx_enabled && self.tx_allowed()
     }
 
     /// PTT arbitration for a FOREIGN app on the CAT broker (WSJT-X/N1MM sharing
@@ -26873,8 +27063,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
         // Drop any LATCHED key intent too (manual PTT-lock / a broker client holding
         // T 1): Stop TX and a radio switch must release PTT, not merely mask it until
         // TX re-enables — else re-arming TX re-keys the radio with nobody holding it.
-        self.manual_ptt = false;
-        self.broker_ptt = false;
+        self.drop_held_ptt(PttDropped::Stop);
         // …and a streamed operator's microphone over: dropped, its feed closed, and the abort
         // armed so the loop flushes and unkeys (M10: halt_tx is still the universal stop).
         self.drop_mic_latch();
@@ -26913,6 +27102,8 @@ Pick the one you operate from on the Contesting tab in Settings.",
         self.drop_psk_latch();
         // …and JTTY: queue, live session and the cut (WSJT-X's Halt Tx cancels them all).
         self.jtty_stop();
+        // (Run by the halt here, not by the screen.)
+        self.stop_from_a_screen = false;
         self.aprs_tx_queue.clear(); // drop any queued APRS beacon so Stop TX cancels it
         self.voice_tx = None; // drop any queued voice-keyer audio too
         self.voice_dax = None;
@@ -27136,6 +27327,15 @@ Pick the one you operate from on the Contesting tab in Settings.",
         // Not a stop: the halt above set the hold and the restore cleared it; put back what was.
         self.tx_stop_hold = stop_hold;
         self.quiet_tx_log = false;
+    }
+
+    /// What waited for the radio is dropped, and transmit goes off as [`Self::halt_tx`] has it. ⛔ But
+    /// it is no stop: nothing of it is on the air, and what it waited behind may be the operator's own
+    /// microphone, which is sent no unkey for it. A stop pressed and not yet acted on stays one.
+    pub fn halt_tx_for_a_wait_too_long(&mut self) {
+        let stopping = self.stop_tx_pending();
+        self.halt_tx();
+        self.halt_for_context = !stopping;
     }
 
     /// Keep where and in what mode the current contact was made ([`MadeOn`]) when it is finished
@@ -27851,8 +28051,8 @@ Pick the one you operate from on the Contesting tab in Settings.",
     /// One event, one line in the log, and no stop for a voice memory, as
     /// [`Self::halt_tx_for_refused_key`]. Nor, unlike every other halt, a CW stop (operator,
     /// 2026-10-05: "Skip it when an unkey failed"): the radio loop sends `\stop_morse` on its next
-    /// tick, before that tick's unkey, and nothing keys CW while a slot over ends, so all it could
-    /// do is hold the unkey up for a CAT deadline on a radio that has stopped answering. A Stop TX
+    /// tick, after that tick's unkey, and nothing keys CW while a slot over ends, so all it could
+    /// do is hold the next unkey up for a CAT deadline on a radio that has stopped answering. A Stop TX
     /// pressed before keeps its own, as it keeps its voice-memory stop.
     pub fn halt_tx_for_failed_unkey(&mut self, why: &str) {
         let voice_mem_halt = self.voice_mem_halt;
@@ -28128,8 +28328,12 @@ Pick the one you operate from on the Contesting tab in Settings.",
             self.immediate_retune = true;
         }
         if !on {
-            // A TX kill switch drops a foreign key too…
-            self.broker_ptt = false;
+            // A TX kill switch drops a held PTT, the operator's and a foreign key, as Stop TX does…
+            self.drop_held_ptt(PttDropped::TxOff);
+            // …with a press on Remote the radio loop has not looked at yet…
+            if let Some(hold) = &self.remote_ptt_hold {
+                hold.end();
+            }
             // …and a program's voice memory: one still queued goes, one the radio may be playing
             // is stopped.
             if matches!(self.pending_voice_mem, Some(VoiceMemCmd::Play(_))) {
@@ -28144,6 +28348,9 @@ Pick the one you operate from on the Contesting tab in Settings.",
         // double-click, Tx-slot click, UDP Reply). Without this the stale
         // one-shot fired on the next loop tick and silently undid the arm
         // (worst case: a CQ run started right after an S&P contact never keyed).
+        if on && !was {
+            self.drop_presses_before_tx_on();
+        }
         if on {
             self.pending_tx_disable = false;
             // An operator arm is the consent a foreign broker key waits for after the station
@@ -28205,6 +28412,8 @@ Pick the one you operate from on the Contesting tab in Settings.",
             self.drop_psk_latch();
             // …and JTTY's, which has the same latched shape in its live entry.
             self.jtty_stop();
+            // (Run by TX Off here, not by the screen.)
+            self.stop_from_a_screen = false;
             // The microphone over joins RTTY and SSTV (the audio design's M10): it is latched,
             // with no end of its own, so TX Off ends it in flight rather than letting it run.
             self.drop_mic_latch();
@@ -28387,7 +28596,10 @@ Pick the one you operate from on the Contesting tab in Settings.",
     /// phantom-kill a later over. A plain TX-disable never arms it (the over
     /// completes; see [`Engine::set_tx_enabled`]).
     pub fn take_slot_tx_abort(&mut self) -> bool {
-        self.halt_for_context = false;
+        // The CW half of the same halt may still wait for the loop's next pass (a Tune's end arms
+        // both in the middle of one): it is no more a stop for that. The mark goes with whichever
+        // half is taken last, or it would hide the next stop.
+        self.halt_for_context &= self.cw_abort;
         std::mem::take(&mut self.slot_tx_abort)
     }
 
@@ -28435,6 +28647,24 @@ Pick the one you operate from on the Contesting tab in Settings.",
     /// cuts is seen in [`Self::on_air`] and in the loop's own holds.
     pub fn stop_tx_pending(&self) -> bool {
         (self.slot_tx_abort || self.cw_abort) && !self.halt_for_context
+    }
+
+    /// The halt just made is the operator's own press of Stop TX (the button, Esc, Stop on Remote),
+    /// and not one Nexus made by itself through the same [`Self::halt_tx`] (high SWR, a lost
+    /// presence, a refused key). Only a press unkeys a radio that Nexus did not key: operator
+    /// decision, 2026-12-24, "whenever the radio reports it is transmitting, whoever keyed it".
+    pub fn note_stop_tx_pressed(&mut self) {
+        self.stop_tx_pressed = true;
+    }
+
+    /// Take + reset the mark of a press ([`Self::note_stop_tx_pressed`]): one press, one unkey.
+    pub fn take_stop_tx_pressed(&mut self) -> bool {
+        std::mem::take(&mut self.stop_tx_pressed)
+    }
+
+    /// Take + reset the mark of a screen's own stop, which may be the first half of a press.
+    pub fn take_stop_from_a_screen(&mut self) -> bool {
+        std::mem::take(&mut self.stop_from_a_screen)
     }
 
     /// A tune-up of the radio's own tuner, pressed and not yet sent ([`Self::take_atu_tune`]).
@@ -30626,6 +30856,9 @@ Pick the one you operate from on the Contesting tab in Settings.",
         // Tune is the one keying path that bypasses poll_tx (the loop keys PTT directly), so
         // the privilege lockout must gate it here: never arm a tune carrier outside privileges.
         self.tuning = on && self.tune_allowed();
+        if self.tuning && !was_tuning {
+            self.tune_presses += 1;
+        }
         self.osn_heard_tune(was_tuning);
         if on {
             self.tune_over_refused_at = None; // a press that got past the over answers anew
@@ -30691,6 +30924,20 @@ Pick the one you operate from on the Contesting tab in Settings.",
         // its Tune does not clear its ring. Nexus already resets this table on a band change
         // and a radio handoff for the identical reason; a tune joins them.
         reset();
+    }
+
+    /// How many times Tune has gone on, as [`Self::ptt_presses`] counts PTT: a Tune stopped and
+    /// pressed again between two looks of the radio loop reads as on both times.
+    pub fn tune_presses(&self) -> u64 {
+        self.tune_presses
+    }
+
+    /// End the Tune that was the `press`th to go on ([`Self::tune_presses`]), and never a newer one
+    /// pressed since.
+    pub fn end_tune(&mut self, press: u64) {
+        if self.tune_presses == press {
+            self.set_tune(false);
+        }
     }
 
     /// Whether the operator is holding a steady tune carrier (read by the loop to key PTT).
@@ -32237,7 +32484,12 @@ Pick the one you operate from on the Contesting tab in Settings.",
     /// Whether anything waits to be keyed, or is on the air: [`Self::tx_owner`]'s, an FT over due in
     /// this period, or an APRS frame.
     pub fn key_waiting(&self) -> bool {
-        self.tx_owner().is_some() || self.immediate_tx || !self.aprs_tx_queue.is_empty()
+        self.key_waiting_beside_a_slot() || self.immediate_tx
+    }
+
+    /// [`Self::key_waiting`] apart from the FT over due in this period.
+    pub fn key_waiting_beside_a_slot(&self) -> bool {
+        self.tx_owner().is_some() || !self.aprs_tx_queue.is_empty()
     }
 
     /// The radio loop's word, each tick ahead of the polls, that it keys nothing for now because the
@@ -32815,6 +33067,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
     /// radio loop flushes the audio ring and unkeys PTT. The cockpit's Stop
     /// button (`halt_tx` also does this).
     pub fn psk_stop(&mut self) {
+        self.stop_from_a_screen = true;
         self.psk_queue.clear();
         self.psk_abort = true;
         // …and the PTT tail past psk_busy_until (see rtty_stop).
@@ -33392,6 +33645,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
     /// run. TX is NOT turned off here: that is the halt's job, and this verb's only other change
     /// is the run.
     pub fn rtty_stop(&mut self) {
+        self.stop_from_a_screen = true;
         self.rtty_queue.clear();
         self.rtty_abort = true;
         // …and the PTT tail past rtty_busy_until (see stop_cw).
@@ -34923,6 +35177,7 @@ contact yourself."
     /// consumes the one-shot abort, drops the feed, flushes the output ring and unkeys PTT
     /// (the cockpit's Stop button; `halt_tx` and TX-disarm route here too).
     pub fn sstv_stop(&mut self) {
+        self.stop_from_a_screen = true;
         self.sstv_tx = None;
         self.sstv_abort = true;
         self.sstv_tx_mode = None;
@@ -35022,6 +35277,11 @@ contact yourself."
             Some(note) if detail.starts_with(SPLIT_ON_NOTE) => format!("{note} {detail}"),
             _ => detail,
         }
+    }
+
+    /// The CAT status words as last set ([`Self::set_cat_status`]).
+    pub fn cat_detail(&self) -> &str {
+        &self.cat_status.1
     }
 
     pub fn set_cat_status(&mut self, ok: Option<bool>, detail: String) {
@@ -35186,6 +35446,13 @@ contact yourself."
     /// a writer that clears only its own line can tell it is still the one shown.
     pub fn audio_error_kind(&self) -> Option<crate::dto::AudioErrorKind> {
         self.audio_error.as_ref().map(|(kind, _)| *kind)
+    }
+
+    /// Whether the audio-error line up now is this one.
+    pub fn audio_error_is(&self, kind: crate::dto::AudioErrorKind, words: &str) -> bool {
+        self.audio_error
+            .as_ref()
+            .is_some_and(|(k, w)| *k == kind && w == words)
     }
 
     /// FreeDV's state for the screens ([`crate::freedv`]), for its listeners to write.
@@ -38271,6 +38538,7 @@ contact yourself."
         // a failed unkey's halt, the TX watchdog).
         s.radio.slot_over_dropped = self.slot_over_dropped.clone().filter(|_| self.tx_enabled);
         s.radio.ptt_refused = self.ptt_refused.clone();
+        s.radio.ptt_dropped = self.ptt_dropped().then_some(true);
         s.radio.pc_mic_ended = self.pc_mic.ended.clone();
         s.radio.voice_dropped = self.voice_dropped.clone();
         s.radio.atu_failed = self.atu_failed.clone();
@@ -56883,6 +57151,59 @@ mod tests {
         let _ = e.take_cw_abort();
         e.stop_cw();
         assert!(e.stop_tx_pending(), "the CW screen's own stop");
+        // Between the loop's two takes: the CW half left over is the band change's.
+        let _ = e.take_slot_tx_abort();
+        let _ = e.take_cw_abort();
+        e.halt_tx_for_context_change("band change");
+        let _ = e.take_slot_tx_abort();
+        assert!(!e.stop_tx_pending(), "the half of a band change left over");
+        e.halt_tx();
+        assert!(e.stop_tx_pending(), "Stop TX on top of that half");
+        // A press dropped because it waited too long is none either, and hides none.
+        let _ = e.take_slot_tx_abort();
+        let _ = e.take_cw_abort();
+        e.set_tx_enabled(true);
+        e.halt_tx_for_a_wait_too_long();
+        assert!(!e.stop_tx_pending() && !e.tx_enabled(), "a wait too long");
+        e.halt_tx();
+        e.halt_tx_for_a_wait_too_long();
+        assert!(e.stop_tx_pending(), "it does not hide a Stop TX");
+    }
+
+    /// Only the operator's own press carries the mark, and one press carries it once.
+    #[test]
+    fn a_halt_nexus_makes_by_itself_is_no_press_of_stop_tx() {
+        let mut e = Engine::new("K2DEF", "FN31", 0);
+        e.halt_tx();
+        e.set_tx_enabled(false);
+        e.halt_tx_for_context_change("band change");
+        assert!(!e.take_stop_tx_pressed());
+        e.halt_tx();
+        e.note_stop_tx_pressed();
+        assert!(e.take_stop_tx_pressed());
+        assert!(!e.take_stop_tx_pressed(), "one press, once");
+    }
+
+    /// Only a screen's own stop can be the first half of a press of Stop TX: not TX Off, nor a halt.
+    #[test]
+    fn only_a_screens_own_stop_is_marked_as_one() {
+        let mut e = Engine::new("K2DEF", "FN31", 0);
+        e.set_tx_enabled(true);
+        e.set_tx_enabled_by_operator(false);
+        assert!(!e.take_stop_from_a_screen(), "TX Off");
+        e.halt_tx();
+        assert!(!e.take_stop_from_a_screen(), "a halt");
+        let stops: [fn(&mut Engine); 5] = [
+            |e| e.stop_cw(),
+            |e| e.rtty_stop(),
+            |e| e.psk_stop(),
+            |e| e.jtty_stop(),
+            |e| e.sstv_stop(),
+        ];
+        for stop in stops {
+            stop(&mut e);
+            assert!(e.take_stop_from_a_screen() && !e.take_stop_from_a_screen());
+        }
     }
 
     #[test]
@@ -57435,8 +57756,8 @@ mod tests {
     #[test]
     fn a_failed_slot_unkey_asks_for_no_cw_stop_and_every_other_halt_still_does() {
         // Operator (2026-10-05): "Skip it when an unkey failed". The radio loop answers the CW
-        // abort with `\stop_morse` on its next tick, before that tick's unkey; after a slot over
-        // nothing keys CW, and a radio that has stopped answering held the unkey up behind it.
+        // abort with `\stop_morse` on its next tick, after that tick's unkey; after a slot over
+        // nothing keys CW, and a radio that has stopped answering holds the next unkey up behind it.
         let why = "rigctld PTT error: \"RPRT -1\\n\"";
         let mut e = Engine::new("K2DEF", "FN31", 0);
         e.take_cw_abort();

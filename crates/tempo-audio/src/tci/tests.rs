@@ -726,6 +726,27 @@ fn no_key_goes_out_once_a_stop_has_come() {
     wait_log(&sim, "the unkey", |log| unkeys(log) == 1);
 }
 
+/// ⛔ Nor on the connection of a radio no longer in use; its unkey still goes out.
+#[test]
+fn no_key_goes_out_to_a_radio_no_longer_in_use() {
+    let sim = esdr3([]);
+    let d = daemon(&sim);
+    let mut c = Client::connect(&d);
+    assert_eq!(c.ask("M USB 0", 1), "RPRT 0\n");
+    let left = crate::rig::tests::stops_of_a_radio_left();
+    d.set_stop_tx(left.clone());
+    assert_eq!(c.ask("T 1", 1), "RPRT -1\n");
+    assert!(d.tune_on(300, None, || true).is_err());
+    assert!(keys(&sim.log()).is_empty());
+    // Watched from here on: another program may key it.
+    d.set_stop_tx(left.for_any_radio());
+    assert_eq!(c.ask("T 1", 1), "RPRT 0\n");
+    wait_log(&sim, "the key", |log| keys(log).len() == 1);
+    d.set_stop_tx(left);
+    assert_eq!(c.ask("T 0", 1), "RPRT 0\n");
+    wait_log(&sim, "the unkey", |log| unkeys(log) == 1);
+}
+
 /// No key goes out while the server forbids transmitting (at the shim): refused, with the
 /// server's reason in the operator's words, and nothing keyed.
 #[test]

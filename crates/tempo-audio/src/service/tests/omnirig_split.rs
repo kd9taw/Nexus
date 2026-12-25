@@ -779,3 +779,40 @@ fn a_split_off_kept_during_a_microphone_over_that_omnirig_fails_keys_nothing_on_
         assert_eq!(keyed, [14_200_000], "line {line:?}");
     }
 }
+
+/// ⛔ A SPLIT OFF KEPT WHILE THE RADIO'S OWN MICROPHONE IS KEYED holds a PTT pressed meanwhile: the screen
+/// says what it waits for. The microphone let go of, the PTT keys where the screen says; if that takes
+/// ten seconds, the PTT is dropped, transmit goes off and the screen says why.
+#[test]
+fn a_ptt_behind_a_split_kept_during_a_microphone_over_is_said_and_has_a_limit() {
+    for late in [false, true] {
+        let mut s = scene("phone", 50);
+        ask(&s, Some(14.205));
+        run(&mut s, 800);
+        assert_eq!(shown(&s), (Some(14.205), None), "scene: split taken");
+        s.mock.change(None, |v| v.keyed = true);
+        run(&mut s, 1_500);
+        ask(&s, None);
+        run(&mut s, 100);
+        assert_eq!(shown(&s).1, Some(None), "scene: kept");
+        ptt(&mut s, true);
+        run(&mut s, 3_000);
+        let line = ptt_line(&s).unwrap_or_default();
+        assert!(line.contains("reports it is transmitting"), "{line:?}");
+        if late {
+            run(&mut s, 8_000);
+            let line = ptt_line(&s).unwrap_or_default();
+            assert!(line.starts_with("Not sent: "), "{line:?}");
+            let e = s.engine.lock().unwrap();
+            assert!(!e.manual_ptt() && !e.tx_enabled(), "it stands");
+        }
+        assert!(s.mock.keyed_on.lock().unwrap().is_empty(), "late {late}");
+        s.mock.change(None, |v| v.keyed = false);
+        run(&mut s, 1_500);
+        let keyed = s.mock.keyed_on.lock().unwrap().clone();
+        ptt(&mut s, false);
+        run(&mut s, 100);
+        let want: &[u64] = if late { &[] } else { &[14_200_000] };
+        assert_eq!(keyed, want, "late {late}, {:?}", ptt_line(&s));
+    }
+}

@@ -2889,6 +2889,19 @@ pub(crate) mod tests {
         assert!(*mock.ptt.lock().unwrap());
     }
 
+    /// ⛔ Nor does a key go to a radio no longer in use; its unkey still does.
+    #[test]
+    fn nothing_keys_an_omnirig_radio_no_longer_in_use() {
+        let mock = Arc::new(MockOmni::online());
+        let (b, _w) = backend_over(mock.clone());
+        *locked(&b.stop_tx) = Some(crate::rig::tests::stops_of_a_radio_left());
+        assert_eq!(reply("T 1", &b), "RPRT -1\n");
+        assert!(!*mock.ptt.lock().unwrap());
+        *mock.ptt.lock().unwrap() = true;
+        assert_eq!(reply("T 0", &b), "RPRT 0\n");
+        assert!(!*mock.ptt.lock().unwrap(), "the unkey went out");
+    }
+
     #[test]
     fn omnirig_round_trips_frequency_mode_and_ptt_through_the_rigctld_protocol() {
         let mock = Arc::new(MockOmni::online());

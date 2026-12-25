@@ -92,8 +92,10 @@ fn every_test_that_touches_the_track_badge_takes_the_guard() {
     // among them. The bench's road switch is a tenth: a Stop pressed on a client-mode screen goes
     // on that road too. The tests of a start in flight behind a Stop are an eleventh: one takes its
     // Stop on the road. Those of a start or a press a later Stop overtook, and of the road through a
-    // relay, are a twelfth and a thirteenth: their Stops go on the road too.
-    const SOURCES: [(&str, &str); 12] = [
+    // relay, are a twelfth and a thirteenth: their Stops go on the road too. The Stop's own file is a
+    // fourteenth (2026-12-24): its tests run the verbs themselves, one of them two hundred times.
+    const SOURCES: [(&str, &str); 13] = [
+        ("transmit_stop.rs", include_str!("transmit_stop.rs")),
         ("lan_lease_tests.rs", include_str!("lan_lease_tests.rs")),
         (
             "remote_service/lan/tests.rs",
@@ -156,6 +158,10 @@ fn every_test_that_touches_the_track_badge_takes_the_guard() {
             || body.contains("road_stop(")
             // The computer's own road, whose Stop now takes its number.
             || body.contains("road.stop(")
+            // The Stop's own file: its verbs, on either road or called outright.
+            || body.contains("stop_station(")
+            || body.contains("RoadStop::new(")
+            || body.contains(" stop(")
             // A Stop pressed on a client-mode screen, which goes by Stop's road as well.
             || body.contains("stop_from_the_screen(")
             || body.contains("rotator.point")
@@ -199,6 +205,7 @@ fn every_test_that_touches_the_track_badge_takes_the_guard() {
         "a_delayed_stop_still_stops_what_is_on_the_air_now",
         "a_remote_stop_ends_an_active_satellite_track_and_hands_the_dial_back",
         "blind_input_is_refused_and_a_blind_stop_still_stops",
+        "a_stop_raised_just_before_the_road_closes_still_halts",
     ] {
         assert!(
             stopping.iter().any(|(_, name, _)| name == named),

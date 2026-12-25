@@ -172,7 +172,7 @@ pub(super) struct TciState {
     /// The program whose tune carrier is up, while one is.
     tune_by: Option<u64>,
     /// A `tci` key's over, and its audio between the program and the radio loop.
-    over: MicLatch,
+    pub(super) over: MicLatch,
     feed: MicFeed,
     /// The owner's audio short of a whole [`FRAME`].
     pending: Vec<f32>,
@@ -511,6 +511,14 @@ impl Engine {
         self.drop_tci_key("a stop");
         self.end_tci_tune("a stop");
         self.end_programs_cw("a stop");
+    }
+
+    /// A program's key, held or armed, before TX comes on from off
+    /// ([`Engine::drop_presses_before_tx_on`]).
+    pub(super) fn drop_tci_press(&mut self) {
+        if self.tci.key.is_some() {
+            self.drop_tci_key("TX was off");
+        }
     }
 
     /// ⛔ THE ONE KILL PATH for a program's key, hard: the over's feed closes first (its epoch
@@ -1882,7 +1890,7 @@ mod tests {
 
     /// Each press that keys PTT counts once, whoever made it ([`Engine::ptt_presses`]): the
     /// operator's, a CAT-broker client's and a program's microphone key. Held on, asked again, let
-    /// go, refused, or masked by TX Off and back, it is no new press; made again after Stop TX, it
+    /// go, refused, or dropped by TX Off and back, it is no new press; made again after Stop TX, it
     /// is one.
     #[test]
     fn every_press_that_keys_ptt_counts_once() {
@@ -1933,7 +1941,7 @@ mod tests {
         let held = e.ptt_presses();
         e.set_tx_enabled_by_operator(false);
         e.set_tx_enabled_by_operator(true);
-        assert!(e.manual_ptt(), "premise: held through TX Off");
+        assert!(!e.manual_ptt(), "TX Off drops the press");
         assert_eq!(e.ptt_presses(), held, "TX Off and on is no press");
     }
 

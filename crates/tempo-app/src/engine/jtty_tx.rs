@@ -183,7 +183,7 @@ pub struct JttyTx {
     /// What is or was last on the air was stopped, not finished: no "complete" notice.
     stopped: bool,
     /// One-shot: the radio loop flushes JTTY's audio and unkeys.
-    abort: bool,
+    pub(super) abort: bool,
     /// JTTY audio is on the air (the radio loop's per-tick truth).
     sending: bool,
     /// When the current keyed stretch began, UTC ms.
@@ -1360,6 +1360,7 @@ impl Engine {
     /// cut (the radio loop flushes and unkeys). Stop TX, Esc, TX Off, the halt and leaving the
     /// screen all come here; it never waits and is never refused.
     pub fn jtty_stop(&mut self) {
+        self.stop_from_a_screen = true;
         self.jtty_drop(CANCELLED);
     }
 

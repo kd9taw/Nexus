@@ -11,6 +11,8 @@ use super::*;
 use crate::rig::remote_tests::{retuning_peer, Peer};
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 
+type During = Box<dyn FnOnce() + Send>;
+
 struct Scene {
     engine: Arc<Mutex<Engine>>,
     state: RadioLoop,
@@ -21,6 +23,8 @@ struct Scene {
     lines: Arc<Mutex<Vec<String>>>,
     /// The radio refuses the next key, and a TX Off is counted as it does.
     refuse_next: Arc<AtomicBool>,
+    /// Done while the next key is on its way to the radio, which then refuses it.
+    during_next: Arc<Mutex<Option<During>>>,
     t: f64,
 }
 
@@ -38,9 +42,18 @@ impl Scene {
         let lines = Arc::new(Mutex::new(Vec::new()));
         let refuse_next = Arc::new(AtomicBool::new(false));
         let (heard, refuse) = (lines.clone(), refuse_next.clone());
+        let during_next = Arc::new(Mutex::new(None::<During>));
+        let during = during_next.clone();
         let peer = retuning_peer(14_250_000, "USB", move |line, radio| {
-            if line.starts_with("T ") {
+            if line.starts_with("T ") || line.starts_with("b ") {
                 heard.lock().unwrap().push(line.to_string());
+            }
+            if let Some(act) = (line == "T 1")
+                .then(|| during.lock().unwrap().take())
+                .flatten()
+            {
+                act();
+                return Some("RPRT -1\n".to_string());
             }
             match line {
                 "T 1" if refuse.swap(false, SeqCst) => {
@@ -62,6 +75,7 @@ impl Scene {
             _peer: peer,
             lines,
             refuse_next,
+            during_next,
             t: now_unix_ms() + 1_000.0,
         };
         s.ticks(20);
@@ -178,7 +192,7 @@ fn a_press_still_held_after_its_stop_never_keys_by_itself_and_the_screen_says_so
                 s.state.manual_ptt_applied = false; // as `reset_for_handoff` leaves it
             }
             s.ticks(20);
-            assert!(s.eng().manual_ptt(), "{what}: premise: still held");
+            assert!(s.eng().ptt_dropped(), "{what}: premise: still held");
             assert_eq!(s.keys(), 0, "{what}: the old press keyed by itself");
             assert_eq!(s.said().as_deref(), Some(PTT_STOPPED.1), "{what}");
 
@@ -206,7 +220,180 @@ fn a_refused_key_is_not_tried_again_for_a_stop_that_came_during_it() {
         e.set_tx_enabled_by_operator(true);
     }
     s.ticks(20);
-    assert!(s.eng().manual_ptt(), "premise: still held");
+    assert!(s.eng().ptt_dropped(), "premise: still held");
     assert_eq!(s.keys(), 1, "the refused press keyed again by itself");
     assert!(s.said().is_some(), "and nothing said why");
+}
+
+/// ⭐ TX OFF DROPS A PRESS THAT IS ON THE AIR, AS STOP TX DOES. TX On, at once or a while later,
+/// keys nothing while PTT is still held; the screen says to let go and press again, and the new
+/// press keys. A program's key on the CAT port is dropped the same way.
+#[test]
+fn a_press_on_the_air_at_tx_off_never_comes_back_with_tx_on() {
+    let by_hand: fn(&mut Engine, bool) = |e, on| e.set_ptt(on);
+    let by_program: fn(&mut Engine, bool) = |e, on| {
+        e.broker_ptt(on);
+    };
+    for (who, ptt) in [("the operator", by_hand), ("a program", by_program)] {
+        for wait in [0, 1, 10] {
+            let what = format!("{who}, {wait} passes");
+            let mut s = Scene::new();
+            ptt(&mut s.eng(), true);
+            s.ticks(5);
+            assert!(s.rig.keyed && s.keys() == 1, "{what}: premise: on the air");
+            s.eng().set_tx_enabled_by_operator(false);
+            s.ticks(wait);
+            assert!(wait == 0 || !s.rig.keyed, "{what}: TX Off left it keyed");
+            assert_eq!(s.said(), None, "{what}: TX is off, as asked");
+            s.eng().set_tx_enabled_by_operator(true);
+            s.ticks(60);
+            assert_eq!(s.keys(), 1, "{what}: keyed again by itself");
+            assert!(!s.rig.keyed, "{what}: still keyed");
+            let line = (who == "the operator").then(|| PTT_STOPPED.1.to_string());
+            assert_eq!(s.said(), line, "{what}");
+
+            ptt(&mut s.eng(), false);
+            s.ticks(2);
+            assert_eq!(s.said(), None, "{what}: let go");
+            ptt(&mut s.eng(), true);
+            s.ticks(3);
+            assert_eq!((s.keys(), s.said()), (2, None), "{what}: a new press");
+            assert!(s.rig.keyed, "{what}: a new press");
+        }
+    }
+}
+
+/// ⭐ Tune, a Stop and Tune again before the loop looks: the newer Tune keys, whether it came after
+/// the overtaken one was given up or while its key was on the way. Never shown on with no carrier,
+/// and never switched off for the older one's sake.
+#[test]
+fn a_tune_pressed_again_right_after_a_stop_keys() {
+    let again = |e: &mut Engine| {
+        e.halt_tx();
+        e.set_tx_enabled_by_operator(true);
+        e.set_tune(true);
+    };
+    for during_the_key in [false, true] {
+        let what = format!("pressed during the first key {during_the_key}");
+        let mut s = Scene::new();
+        let handle = s.eng().stop_tx_handle();
+        s.eng().set_tune(true);
+        let overtaken = if during_the_key {
+            let engine = s.engine.clone();
+            let act: During = Box::new(move || again(&mut engine.lock().unwrap()));
+            *s.during_next.lock().unwrap() = Some(act);
+            1 // asked for, and refused
+        } else {
+            handle.press();
+            0 // never asked for
+        };
+        s.ticks(1);
+        assert_eq!(s.keys(), overtaken, "{what}: premise");
+        if !during_the_key {
+            again(&mut s.eng());
+        }
+        s.ticks(5);
+        assert!(s.eng().tuning(), "{what}: the newer Tune was switched off");
+        assert_eq!(s.keys(), overtaken + 1, "{what}: the newer Tune's key");
+        assert!(s.rig.keyed, "{what}: shown on with no carrier");
+        s.ticks(20);
+        assert_eq!(s.keys(), overtaken + 1, "{what}: one key");
+        s.eng().set_tune(false);
+        s.ticks(3);
+        assert!(!s.rig.keyed, "{what}: Tune off");
+    }
+}
+
+/// CONTROL: the Tune a stop overtook, with no newer one, goes off and nothing keys.
+#[test]
+fn a_tune_a_stop_overtook_goes_off() {
+    let mut s = Scene::new();
+    let handle = s.eng().stop_tx_handle();
+    s.eng().set_tune(true);
+    handle.press();
+    s.ticks(1);
+    s.eng().halt_tx();
+    s.ticks(20);
+    assert_eq!((s.keys(), s.eng().tuning()), (0, false));
+}
+
+/// ⭐ PTT on the air; TX Off, TX On and something new started, all in one pass: what was started goes
+/// out. TX Off lets go of the PTT held, and the new over must not key ahead of that release, which
+/// would cut it off with nothing said. So must one started in the pass the PTT is simply let go in.
+#[test]
+fn what_is_started_in_the_pass_the_ptt_is_released_in_keys_after_the_release() {
+    type Start = fn(&mut Engine);
+    let kinds: [(&str, &str, Start); 9] = [
+        ("voice message", "phone", |e| {
+            e.send_voice(vec![0.1; 48_000]).expect("taken")
+        }),
+        ("RTTY", "rtty", |e| {
+            e.rtty_send_text("CQ CQ CQ TEST DE KD9TAW").expect("taken")
+        }),
+        ("continuous RTTY", "rtty", |e| {
+            e.set_rtty_latched(true).expect("taken");
+            let _ = e.rtty_type("CQ CQ CQ TEST");
+        }),
+        ("PSK", "keyboard", |e| {
+            e.psk_send_text("CQ CQ CQ TEST DE KD9TAW").expect("taken")
+        }),
+        ("continuous PSK", "keyboard", |e| {
+            e.set_psk_latched(true).expect("taken");
+            let _ = e.psk_type("CQ CQ CQ TEST");
+        }),
+        ("soundcard CW", "cw", |e| e.send_cw("TEST TEST")),
+        ("CW in the radio's keyer", "cw cat", |e| e.send_cw("TEST")),
+        ("Tune", "phone", |e| e.set_tune(true)),
+        ("PTT", "phone", |e| e.set_ptt(true)),
+    ];
+    let mut lost = Vec::new();
+    for tx_off in [true, false] {
+        for (kind, mode, start) in kinds {
+            let mut s = Scene::new();
+            {
+                let mut e = s.eng();
+                match mode {
+                    "cw" => e.set_cw_keyer("soundcard", 600.0),
+                    "cw cat" => e.set_cw_keyer("cat", 600.0),
+                    _ => {}
+                }
+                e.set_operating_mode(mode.split(' ').next().unwrap(), false);
+                match mode {
+                    "rtty" => e.set_frequency(14.085, "20m", "USB"),
+                    "keyboard" => e.set_frequency(14.070, "20m", "USB"),
+                    "phone" => {}
+                    _ => e.set_frequency(14.030, "20m", "CW"),
+                }
+                e.set_tx_enabled(true);
+            }
+            s.ticks(20);
+            s.eng().set_ptt(true);
+            s.ticks(10);
+            assert_eq!(s.keys(), 1, "{kind}: premise, on the air: {:?}", s.said());
+            {
+                let mut e = s.eng();
+                if tx_off {
+                    e.set_tx_enabled_by_operator(false);
+                    e.set_tx_enabled_by_operator(true);
+                }
+                e.set_ptt(false);
+                if mode == "rtty" {
+                    e.rtty_auto_arm();
+                }
+                if mode == "keyboard" {
+                    e.psk_auto_arm();
+                }
+                start(&mut e);
+            }
+            s.ticks(10);
+            let lines = s.lines.lock().unwrap().clone();
+            let last = lines.last().unwrap();
+            // Nothing cuts it: its own key or word is the last thing the radio was told, or the PTT
+            // pressed again never let go of.
+            if last != "T 1" && !last.starts_with("b ") {
+                lost.push((kind, tx_off, lines));
+            }
+        }
+    }
+    assert!(lost.is_empty(), "{lost:#?}");
 }

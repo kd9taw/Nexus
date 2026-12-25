@@ -1686,6 +1686,23 @@ fn a_stop_keeps_a_key_and_a_cw_word_from_the_radio() {
     wait_count(&sim, "cwx send \"CQ\" 1", 1);
 }
 
+/// ⛔ Nor does a key, a CW word or a tune-up go to a radio no longer in use; its unkey still does.
+#[test]
+fn nothing_keys_a_flex_no_longer_in_use() {
+    let sim = simulator(with_mode_echo(), vec![]);
+    let d = cw_daemon(&sim);
+    d.set_stop_tx(crate::rig::tests::stops_of_a_radio_left());
+    let mut c = Client::connect(&d);
+    in_cw(&mut c, &d);
+    assert_eq!(c.ask("b CQ", 1), "RPRT -1\n");
+    assert_eq!(c.ask("T 1", 1), "RPRT -1\n");
+    assert_eq!(c.ask("U TUNER 2", 1), "RPRT -1\n");
+    assert_eq!(c.ask("T 0", 1), "RPRT 0\n");
+    assert_eq!(cwx_wire(&sim), Vec::<String>::new());
+    assert!(!wire(&sim).contains(&"xmit 1".to_string()));
+    assert!(!atu_wire(&sim).contains(&"atu start".to_string()));
+}
+
 /// ⛔ The radio's ATU is not started once Stop TX has come, and nothing is said of it; the next press
 /// starts it.
 #[test]

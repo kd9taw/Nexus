@@ -7135,6 +7135,26 @@ mod tests {
         assert_eq!(keyed(&regs), 1);
     }
 
+    /// ⛔ Nor does a key or a CW word go to a radio no longer in use; its unkey still does.
+    #[test]
+    fn nothing_keys_an_icom_no_longer_in_use() {
+        let (_e, b, regs) = backend_on(0xA2, Some(IcomModel::Ic9700));
+        let _ = b.freq_hz(); // settled on Main
+        regs.lock().unwrap().ack_ptt = true;
+        let n = regs.lock().unwrap().log.len();
+        let left = crate::rig::tests::stops_of_a_radio_left();
+        *b.stop_tx.lock().unwrap() = Some(left.clone());
+        assert!(!b.set_ptt(true));
+        assert_ne!(b.send_morse("CQ TEST"), Some(true));
+        assert!(!regs.lock().unwrap().log[n..]
+            .iter()
+            .any(|(c, d)| *c == 0x17 || (*c == 0x1C && d == &[0x00, 0x01])));
+        assert!(b.set_ptt(false), "the unkey goes");
+        // Watched from here on: another program may key it.
+        *b.stop_tx.lock().unwrap() = Some(left.for_any_radio());
+        assert!(b.set_ptt(true));
+    }
+
     /// ⛔ NO SUB WINDOW OPENS WHILE ANOTHER CLIENT OF THE DAEMON HOLDS A KEY. WSJT-X or a logger on
     /// Nexus's CAT port keys on its own thread; a Read (or a Sub-level write) pressed during its
     /// over must not move the selection under the carrier. Nothing is sent for the refused
