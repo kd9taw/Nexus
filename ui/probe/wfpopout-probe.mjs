@@ -415,11 +415,11 @@ for (const size of [UHD, FHD]) for (const layout of ['roster', 'classic']) {
       if (!same(at[ms], at[1795000]) || at[ms].stopTop !== at[1795000].stopTop) red(`${tag}: the board moved as the countdown ran (${ms / 1000} s left; Stop TX ${at[1795000].stopTop} -> ${at[ms].stopTop})\n       now     ${show(at[ms])}\n       at 1795 ${show(at[1795000])}`)
     }
     console.log(`  ${tag}: the board stands still from 1795 s to 9 s left (canvas at ${at[9000].canvas[0]?.box[1]})`)
-    // THE CONTROL: a countdown that does grow must be caught.
-    await p.evaluate(`(() => { const s = document.createElement('style'); s.textContent = '.cockpit-ftstrip .cq-next { padding-right: 80px }'; document.head.appendChild(s); return 1 })()`)
+    // THE CONTROL: the fault put back (no room kept, the cell as wide as the figure it shows) must be caught.
+    await p.evaluate(`(() => { const s = document.createElement('style'); s.textContent = '.cockpit-ftstrip .cq-next .ftstrip-face:not([data-shown]) { display: none !important }'; document.head.appendChild(s); return 1 })()`)
     await sleep(800)
-    if (same(await p.evaluate(STATE), at[9000])) red(`CONTROL ${tag}: a countdown 80 px wider moved nothing, so the check cannot fail`)
-    else console.log(`  CONTROL: a countdown that grows is caught moving the board`)
+    if (same(await p.evaluate(STATE), at[9000])) red(`CONTROL ${tag}: a countdown that keeps no room moved nothing, so the check cannot fail`)
+    else console.log(`  CONTROL: a countdown that keeps no room is caught moving the board`)
     await p.close()
   }
 }
