@@ -206,7 +206,7 @@ proptest! {
                 .into_iter()
                 .filter_map(|a| match a {
                     Action::Spot(s) => Some(s),
-                    Action::Send(_) => None,
+                    _ => None,
                 })
                 .collect()
         };
