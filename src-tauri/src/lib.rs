@@ -187,6 +187,8 @@ mod spectrum_note;
 /// two files, and when they drifted every gallery preview silently went blank.
 #[cfg(test)]
 mod sstv_scope_test;
+#[cfg(test)]
+mod stop_tx_press;
 /// ⛔ While a stream watches the station's screen, every credential command is refused, from any
 /// window: the one choke point is the app's handler (`app_commands`).
 mod stream_credentials;
