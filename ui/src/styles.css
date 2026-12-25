@@ -18888,6 +18888,20 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   border-radius: 999px;
   padding: 2px 10px;
 }
+/* What was not done, over the saving bar: a line each, then Dismiss. */
+.settings-refusals {
+  flex: 0 0 auto;
+  max-height: calc(var(--vh-eff) * 0.3);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: 10px 18px;
+  border-top: 1px solid var(--border-soft);
+  background: var(--bg-elev);
+  overflow-wrap: anywhere;
+}
 .settings-actions {
   flex: 0 0 auto;
   display: flex;

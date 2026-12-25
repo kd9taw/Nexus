@@ -1,5 +1,5 @@
 import { SettingsPageContext, SettingsPageHead, SettingsSection, SettingsSlots } from './SettingsSection'
-import { localizeRefusal } from '../radioRefusal'
+import { failureText, localizeRefusal } from '../radioRefusal'
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { isStreamInput } from '../remote-native/stream-input'
 import { useStreamWatched } from '../remote-native/stream-watched'
@@ -816,6 +816,11 @@ const RIG_CONN_WORDS: Record<string, MessageKey> = {
 
 const OMNIRIG_SLOTS: Record<1 | 2, string> = { 1: 'RIG 1', 2: 'RIG 2' }
 
+/** The Connections log's lines the operator has dismissed at the foot of Settings, for as long as Nexus runs: the
+ *  panel goes with every visit to another screen, and a line read once does not come back with it. */
+const dismissedLines = new Set<string>()
+const connLine = (e: ConnEvent) => `${e.tsUnix} ${e.message}`
+
 export function SettingsPanel({
   fieldDay,
   clubLink,
@@ -886,7 +891,7 @@ export function SettingsPanel({
       return
     }
     // In its turn, after everything pressed before it, and no save of this window reads or writes meanwhile.
-    await withErrorToast(() => saving.alone(() => inSettingsQueue(async () => {
+    await orRefused(() => saving.alone(() => inSettingsQueue(async () => {
       const text = await f.text()
       const snap = await importSettingsBundle(text)
       if (!snap) return
@@ -930,7 +935,7 @@ export function SettingsPanel({
       return
     }
     // As a restore: in its turn, and alone.
-    await withErrorToast(() => saving.alone(() => inSettingsQueue(async () => {
+    await orRefused(() => saving.alone(() => inSettingsQueue(async () => {
       if (!(await resetSettings())) return
       const fresh = await getSettings()
       loadPage(fresh)
@@ -1345,6 +1350,23 @@ export function SettingsPanel({
     return () => window.clearTimeout(id)
   }, [status])
   const [connLog, setConnLog] = useState<ConnEvent[]>([])
+  // NOT DONE, AND SAID WHERE "SAVED" IS SAID. A change is saved here at once, but its copy in the main file can be
+  // refused seconds later (another window's newer change is kept, or the last radio): the station says so in the
+  // Connections log alone, on another page. Its lines stand at the foot of every page until they are dismissed.
+  const [, redraw] = useState(0)
+  const notStored = connLog.filter((e) => e.connector === 'Settings' && e.level === 'error' && !dismissedLines.has(connLine(e)))
+  // The same for a removal, an added radio, a restore or a reset that was refused outright; the pop-up is soon gone.
+  const [refused, setRefused] = useState<string | null>(null)
+  const orRefused = <T,>(act: () => Promise<T>, failed: string) =>
+    withErrorToast(async () => {
+      setRefused(null)
+      try {
+        return await act()
+      } catch (e) {
+        setRefused(failureText(failed, e))
+        throw e
+      }
+    }, failed)
   // Each DX-cluster node's standing for Spot Sources. Live like the logs — a node connects or
   // fails while the operator watches — so it rides the same timer.
   const [clusterNodes, setClusterNodes] = useState<ClusterNodes | null>(null)
@@ -1357,7 +1379,7 @@ export function SettingsPanel({
     const load = () => {
       // Refused while a stream watches this screen (its lines have carried keys): none is shown.
       getConnectionLog()
-        .then((l) => live && setConnLog(l))
+        .then((l) => live && setConnLog(l ?? []))
         .catch((e: unknown) => {
           if (live && (e as { code?: unknown } | null)?.code === AT_SHACK_ONLY) setConnLog([])
         })
@@ -2358,7 +2380,7 @@ export function SettingsPanel({
     // Adding does not switch the station onto the new radio -- see Engine::add_radio. Select it
     // for EDITING instead, so the operator lands on the profile they just made and can configure
     // it, while the rig they are actually operating keeps running.
-    void withErrorToast(() => addRadio(), t('settings.radios.add.failed')).then(async (s) => {
+    void orRefused(() => addRadio(), t('settings.radios.add.failed')).then(async (s) => {
       if (!s) return agreedRef.current.clear()
       reloadRadios()
       const fresh = await saving.settled(getSettings)
@@ -2388,7 +2410,7 @@ export function SettingsPanel({
     ) {
       return
     }
-    void withErrorToast(() => removeRadio(id), t('settings.radios.remove.failed')).then(async (s) => {
+    void orRefused(() => removeRadio(id), t('settings.radios.remove.failed')).then(async (s) => {
       if (!s) return
       // …and its fields with it. Handed to the operating radio still holding the deleted radio's
       // port, baud and sound card, the form's next Save folded them into the operating radio.
@@ -8263,6 +8285,25 @@ export function SettingsPanel({
         </SettingsChangedMarks>
         </SettingsStatusPane.Provider>
 
+        {(refused !== null || notStored.length > 0) && (
+          <div className="settings-refusals">
+            {refused !== null && <span className="settings-error" role="alert">{refused}</span>}
+            {notStored.map((e) => (
+              <span className="settings-error" role="alert" key={connLine(e)}>{e.message}</span>
+            ))}
+            <button
+              type="button"
+              className="settings-refresh"
+              onClick={() => {
+                setRefused(null)
+                for (const e of notStored) dismissedLines.add(connLine(e))
+                redraw((n) => n + 1)
+              }}
+            >
+              {t('common.dismiss')}
+            </button>
+          </div>
+        )}
         <div className="settings-actions">
           {/* Warnings from the last save. They did NOT block it -- the save went through -- so
               they are stated once and left visible rather than interrupting. An operator whose

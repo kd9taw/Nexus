@@ -43,6 +43,12 @@ next start names what had not been saved.
 same setting was changed in another window or over Nexus Remote since, Undo changes
 nothing and says so. What you sent with **Apply** has no Undo.
 
+**What Nexus could not do stands above the bottom bar until you press Dismiss**: a radio that
+could not be removed or added, and a restore or reset that was refused. With a window for each
+radio, so does a change that did not reach the radio picker and the other windows, with how to
+make it again: another window changed the same setting later, or the radio you removed was the
+last one there.
+
 Your callsign is required: an emptied Callsign box is not saved, and a message says so.
 
 **Help is behind the ? beside each setting.** Press it (or move to it with Tab and
