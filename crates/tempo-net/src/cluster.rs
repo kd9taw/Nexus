@@ -3,9 +3,11 @@
 //! drives the login handshake + spot extraction over an incremental byte stream;
 //! [`run`] is the TCP/reconnect glue; [`SpotBuffer`] holds recent spots for the
 //! need-scorer. The session/buffer/`pump` logic is fully unit-tested (no socket);
-//! `run` is the thin live-socket wrapper.
+//! `run` is the thin live-socket wrapper. [`run_catching_up`] is `run` for a human node, which it
+//! also asks once for the spots the node already holds ([`recent`]).
 
 pub mod pool;
+pub mod recent;
 
 use std::collections::VecDeque;
 use std::io::{Read, Write};
@@ -29,7 +31,8 @@ pub struct ClusterSpot {
     /// UTC time token ("1234Z") if the line carried one.
     pub time_utc: Option<String>,
     /// Unix seconds when WE received this spot (stamped at buffer insertion;
-    /// 0 in raw-parse/test paths). Drives the honest "N min ago" evidence age —
+    /// 0 in raw-parse/test paths) — or, for a spot a node was asked for after the login
+    /// ([`SpotBuffer::push_past`]), when it was MADE, by this computer's clock. Drives the honest "N min ago" evidence age —
     /// stamping poll-time made every cluster row read "just now" forever.
     pub received_unix: u64,
     /// OTHER spotters whose earlier spots of this DX were replaced in the
@@ -82,6 +85,11 @@ impl ClusterSpot {
     /// pile-up convention; single-letter "U"/"D" deliberately DON'T count — they
     /// false-positive on report fragments), "QSX 14025.5" → absolute kHz mapped
     /// to an offset (may be negative). `None` = no split named, stay simplex.
+    ///
+    /// The number may stand before the word ("5 up", "5up") and may be a range, of which the first
+    /// number counts ("up 5-10", "5-10 up"). A number before the word is often something else (a
+    /// report, a zone, a time), so it is read only where [`opens_a_split`] and [`split_number`] allow
+    /// it; if not, the word stands alone.
     pub fn split_offset_khz(&self) -> Option<f64> {
         let toks: Vec<&str> = self.comment.split_whitespace().collect();
         for (i, t) in toks.iter().enumerate() {
@@ -95,11 +103,29 @@ impl ClusterSpot {
                         if let Ok(k) = rest.parse::<f64>() {
                             return Some(k).filter(|k| (0.1..=20.0).contains(k));
                         }
+                        // "UP5-10".
+                        if let Some(k) = split_range(rest) {
+                            return Some(k);
+                        }
                     }
                     if let Some(rest) = tl.strip_prefix("DN") {
                         if let Ok(k) = rest.parse::<f64>() {
                             return Some(-k).filter(|k| (-20.0..=-0.1).contains(k));
                         }
+                        if let Some(k) = split_range(rest) {
+                            return Some(-k);
+                        }
+                    }
+                    // "5up", "5-10up", "2dn". Not after CQ or a zone: "cq 14up".
+                    let zone = i > 0
+                        && ["CQ", "ITU", "ZONE", "WAZ"]
+                            .iter()
+                            .any(|w| toks[i - 1].eq_ignore_ascii_case(w));
+                    let glued = [("UP", 1.0), ("DN", -1.0), ("DOWN", -1.0)]
+                        .into_iter()
+                        .find_map(|(w, dir)| Some(dir * split_number(tl.strip_suffix(w)?)?));
+                    if let Some(off) = glued.filter(|_| !zone) {
+                        return Some(off);
                     }
                     if tl == "QSX" {
                         // "QSX 14025.5" — absolute listen frequency in kHz.
@@ -113,12 +139,27 @@ impl ClusterSpot {
                     continue;
                 }
             };
+            // "5 UP" / "5-10 UP" — number in the token before.
+            let before = i
+                .checked_sub(1)
+                .filter(|&n| opens_a_split(&toks[..n]))
+                .and_then(|n| split_number(toks[n]))
+                .map(|k| dir * k);
             // "UP 2" / "DN 1.5" — number in the next token; bare → ±1 kHz convention.
             if let Some(k) = toks.get(i + 1).and_then(|n| n.parse::<f64>().ok()) {
                 let off = dir * k;
                 // An EXPLICIT but absurd offset (UP 50) is a typo/unknown — safer to
-                // stay simplex than to move TX a guessed kilohertz.
-                return Some(off).filter(|o| (0.1..=20.0).contains(&o.abs()));
+                // stay simplex than to move TX a guessed kilohertz. ("5 UP 599" names its own.)
+                return Some(off)
+                    .filter(|o| (0.1..=20.0).contains(&o.abs()))
+                    .or(before);
+            }
+            // "UP 5-10".
+            if let Some(k) = toks.get(i + 1).and_then(|n| split_range(n)) {
+                return Some(dir * k);
+            }
+            if before.is_some() {
+                return before;
             }
             if bare {
                 return Some(dir * 1.0);
@@ -126,6 +167,43 @@ impl ClusterSpot {
         }
         None
     }
+}
+
+/// A split offset as hams write one: 0.5 to 20 kHz, whole or a half. Anything finer or longer is a
+/// frequency or its last digits ("14.028", "7.2", "025"), a report, a serial or a time.
+fn split_khz(t: &str) -> Option<f64> {
+    let whole = t.strip_suffix(".5").unwrap_or(t);
+    let digits = matches!(whole.len(), 1 | 2) && whole.bytes().all(|b| b.is_ascii_digit());
+    if !digits || whole.len() == 2 && whole.starts_with('0') {
+        return None;
+    }
+    t.parse().ok().filter(|k| (0.1..=20.0).contains(k))
+}
+
+/// The first number of a range of offsets, "5-10". Both ends must be offsets and it must rise, so a
+/// date is none ("12-24"). "5-9" is none either: some write a report that way.
+fn split_range(t: &str) -> Option<f64> {
+    let (a, b) = t.split_once('-')?;
+    let (from, to) = (split_khz(a)?, split_khz(b)?);
+    let report = from == 5.0 && to <= 9.0;
+    (from < to && !report).then_some(from)
+}
+
+/// The number of a split, or the first of its range.
+fn split_number(t: &str) -> Option<f64> {
+    split_khz(t).or_else(|| split_range(t))
+}
+
+/// May a number after these words, and before "up", be the split? Yes at the start of the comment
+/// and after a word that leads to one. After any other it may be a zone, a serial, a power or a time
+/// ("cq 14 up", "599 14 up", "qrp 5 up"), and a wrong guess moves the transmitter.
+fn opens_a_split(before: &[&str]) -> bool {
+    const WORDS: &str = "CW SSB USB LSB PH PHONE RTTY SPLIT SPL QSX QRZ LISTEN LISTENS LISTENING \
+                         LSN LSTN CALL CALLING NOW PILE PILEUP LOUD STRONG TNX TKS THX TU";
+    before.last().is_none_or(|w| {
+        let w = w.trim_end_matches(|c: char| c.is_ascii_punctuation());
+        WORDS.split(' ').any(|x| w.eq_ignore_ascii_case(x))
+    })
 }
 
 /// True for a "1234Z"-style UTC time token.
@@ -280,6 +358,12 @@ pub enum Action {
     Send(String),
     /// A parsed DX spot.
     Spot(ClusterSpot),
+    /// The node's command prompt after the login, with the node's own time (Unix seconds) when
+    /// the prompt names it.
+    Prompt(Option<i64>),
+    /// A line of the answer to `SH/DX`: a spot, and when it was made by the node's clock (Unix
+    /// seconds). Not a live spot.
+    Past(ClusterSpot, i64),
 }
 
 /// Drives the cluster login handshake + spot extraction over an incremental byte
@@ -314,8 +398,16 @@ impl ClusterSession {
         let mut last_line = String::new();
         while let Some(nl) = self.buf.find('\n') {
             let line: String = self.buf.drain(..=nl).collect();
-            if let Some(spot) = parse_dx_spot(line.trim_end_matches(['\r', '\n'])) {
+            let mut text = line.trim_end_matches(['\r', '\n']);
+            if self.logged_in {
+                text = self.after_prompts(text, &mut out);
+            }
+            if let Some(spot) = parse_dx_spot(text) {
                 out.push(Action::Spot(spot));
+            } else if self.logged_in {
+                if let Some((spot, made_unix)) = recent::parse_past_spot(text) {
+                    out.push(Action::Past(spot, made_unix));
+                }
             }
             last_line = line;
         }
@@ -332,12 +424,26 @@ impl ClusterSession {
             out.push(Action::Send(format!("{}\r\n", self.call)));
             self.logged_in = true;
             self.buf.clear(); // discard the prompt/banner
+        } else if self.logged_in {
+            // A command prompt left waiting without a newline is taken off, so that the line the
+            // node sends next starts where a line starts.
+            let rest = self.after_prompts(&self.buf, &mut out).len();
+            self.buf.drain(..self.buf.len() - rest);
         }
         // Guard against unbounded growth if the server never sends a newline.
         if self.buf.len() > 8192 {
             self.buf.clear();
         }
         out
+    }
+
+    /// `text` without the command prompts at its start, each reported in `out`.
+    fn after_prompts<'t>(&self, mut text: &'t str, out: &mut Vec<Action>) -> &'t str {
+        while let Some((time, rest)) = recent::command_prompt(text, &self.call) {
+            out.push(Action::Prompt(time));
+            text = rest;
+        }
+        text
     }
 }
 
@@ -402,13 +508,37 @@ pub fn flat_voice_rank(_spotter: &str, _freq_khz: f64) -> u8 {
 /// Thread-safety is the caller's (wrap in a Mutex).
 #[derive(Debug, Clone)]
 pub struct SpotBuffer {
-    spots: VecDeque<(Instant, ClusterSpot)>,
+    /// Oldest first, by [`Held::age`].
+    spots: VecDeque<Held>,
     cap: usize,
     /// Spots older than this are dropped on push. Set ≥ the consumer's read window
     /// (`get_need_alerts` reads 900 s) so the read never misses a still-valid spot.
     max_age: Duration,
     /// See [`revision`](Self::revision).
     revision: Arc<AtomicU64>,
+}
+
+/// Two spots of one call this close together are one station (see [`SpotBuffer::push_at_ranked`]).
+pub const MERGE_KHZ: f64 = 2.0;
+
+/// One row of a [`SpotBuffer`].
+#[derive(Debug, Clone)]
+struct Held {
+    /// When the spot came in.
+    at: Instant,
+    /// How old it already was then: zero for a live spot. Kept beside `at` rather than taken off
+    /// it, because Windows has no `Instant` from before the computer started.
+    older: Duration,
+    /// When this station was last spotted LIVE here, and the Unix time stamped on that spot.
+    /// `None` when a node was asked for it and no live spot of it has come.
+    live: Option<(Instant, u64)>,
+    spot: ClusterSpot,
+}
+
+impl Held {
+    fn age(&self, now: Instant) -> Duration {
+        now.saturating_duration_since(self.at) + self.older
+    }
 }
 
 impl SpotBuffer {
@@ -469,7 +599,6 @@ impl SpotBuffer {
         // ever matches the SAME call it can never merge two different stations; CW (band
         // bottom) and SSB (band top) of one call are hundreds of kHz apart, so they stay
         // distinct rows as before.
-        const MERGE_KHZ: f64 = 2.0;
         let dx = spot.dx_call.clone();
         let fk = spot.freq_khz;
         let same = move |s: &ClusterSpot| s.dx_call == dx && (s.freq_khz - fk).abs() <= MERGE_KHZ;
@@ -487,7 +616,7 @@ impl SpotBuffer {
         let mut carried: Option<Vec<String>> = None;
         // Rows this spot replaces, and whether one of them said all it says.
         let (mut replaced, mut said) = (0, false);
-        self.spots.retain(|(_, s)| {
+        self.spots.retain(|Held { spot: s, .. }| {
             if !same(s) {
                 return true;
             }
@@ -536,14 +665,19 @@ impl SpotBuffer {
                 spot.corroborators.truncate(CORROBORATOR_CAP);
             }
         }
-        self.spots.push_back((at, spot));
+        self.spots.push_back(Held {
+            at,
+            older: Duration::ZERO,
+            live: Some((at, spot.received_unix)),
+            spot,
+        });
         if replaced != 1 || !said {
             self.changed();
         }
         // Age-based retention is PRIMARY: drop spots older than `max_age` so a sparse
         // source (human SSB) survives the read window even while the RBN firehose floods.
-        while let Some((t, _)) = self.spots.front() {
-            if at.saturating_duration_since(*t) > self.max_age {
+        while let Some(held) = self.spots.front() {
+            if held.age(at) > self.max_age {
                 self.spots.pop_front();
             } else {
                 break;
@@ -559,17 +693,129 @@ impl SpotBuffer {
             self.spots.pop_front();
         }
     }
+    /// Add a spot a node was asked for ([`recent`]), made `age` ago. It stands in the lists by its
+    /// own age and never as a live spot:
+    /// - older than the buffer keeps, it is dropped;
+    /// - beside a row of the same station that is as new or newer it changes nothing of that row,
+    ///   and its spotter, when it is another one, joins the row's corroborators (a live row counts
+    ///   as newer up to a minute after it, since `age` is only known to the minute; of two past
+    ///   spots of one age, the one added last is the newer);
+    /// - it takes the place of an older row, as a live spot does, but the row still says when the
+    ///   station was last spotted live ([`live_within`](Self::live_within)).
+    pub fn push_past(&mut self, spot: ClusterSpot, age: Duration, rank: VoiceRank) {
+        self.push_past_at(Instant::now(), unix_now() as u64, spot, age, rank);
+    }
+    fn push_past_at(
+        &mut self,
+        now: Instant,
+        now_unix: u64,
+        mut spot: ClusterSpot,
+        age: Duration,
+        rank: VoiceRank,
+    ) {
+        let full = self.spots.len() >= self.cap;
+        if age > self.max_age || full && self.spots.front().is_some_and(|h| h.age(now) <= age) {
+            return;
+        }
+        let same = |h: &Held| {
+            h.spot.dx_call == spot.dx_call && (h.spot.freq_khz - spot.freq_khz).abs() <= MERGE_KHZ
+        };
+        // The newest row of the station: the rows run oldest first.
+        if let Some(row) = self.spots.iter_mut().rev().find(|h| same(h)) {
+            let stands = match row.live {
+                Some(_) => row.age(now) <= age + Duration::from_secs(60),
+                None => row.age(now) < age,
+            };
+            if stands {
+                let row = &mut row.spot;
+                let known = std::iter::once(&row.spotter)
+                    .chain(&row.corroborators)
+                    .any(|v| v.eq_ignore_ascii_case(&spot.spotter));
+                if !known {
+                    row.corroborators.push(spot.spotter);
+                    if row.corroborators.len() > CORROBORATOR_CAP {
+                        let khz = row.freq_khz;
+                        row.corroborators
+                            .sort_by_key(|c| std::cmp::Reverse(rank(c, khz)));
+                        row.corroborators.truncate(CORROBORATOR_CAP);
+                    }
+                    self.changed();
+                }
+                return;
+            }
+        }
+        let live = self
+            .spots
+            .iter()
+            .filter(|h| same(h))
+            .filter_map(|h| h.live)
+            .max();
+        spot.received_unix = now_unix.saturating_sub(age.as_secs());
+        // Replace, carry the voices and trim as for a live spot, then put the row where its age
+        // belongs.
+        self.push_at_ranked(now, spot, rank);
+        if let Some(mut row) = self.spots.pop_back() {
+            row.older = age;
+            row.live = live;
+            let place = self.spots.partition_point(|h| h.age(now) >= age);
+            self.spots.insert(place, row);
+        }
+    }
+    /// Spots that came in live, no older than `max_age` as of `now`, each with the time of its
+    /// last live spot: for what may act on a spot as news. [`recent_within`](Self::recent_within)
+    /// also has those a node was asked for.
+    pub fn live_within(&self, now: Instant, max_age: Duration) -> Vec<ClusterSpot> {
+        self.live_rows()
+            .filter(|h| h.age(now) <= max_age)
+            .map(|h| h.spot)
+            .collect()
+    }
+    /// A copy of this buffer as it would be had no node been asked for spots.
+    pub fn live_only(&self) -> Self {
+        let mut spots: Vec<Held> = self.live_rows().collect();
+        spots.sort_by_key(|h| h.at);
+        Self {
+            spots: spots.into(),
+            cap: self.cap,
+            max_age: self.max_age,
+            revision: Arc::default(),
+        }
+    }
+    fn live_rows(&self) -> impl Iterator<Item = Held> + '_ {
+        self.spots.iter().filter_map(|h| {
+            let (at, received_unix) = h.live?;
+            Some(Held {
+                at,
+                older: Duration::ZERO,
+                live: h.live,
+                spot: ClusterSpot {
+                    received_unix,
+                    ..h.spot.clone()
+                },
+            })
+        })
+    }
+    /// The spots a node was asked for, no older than `max_age` as of `now`, of stations no live
+    /// spot has named: the rest of [`recent_within`](Self::recent_within) beside
+    /// [`live_within`](Self::live_within).
+    pub fn past_within(&self, now: Instant, max_age: Duration) -> Vec<ClusterSpot> {
+        self.spots
+            .iter()
+            .filter(|h| h.live.is_none() && h.age(now) <= max_age)
+            .map(|h| h.spot.clone())
+            .collect()
+    }
     /// All buffered spots (ignores age).
     pub fn recent(&self) -> Vec<ClusterSpot> {
-        self.spots.iter().map(|(_, s)| s.clone()).collect()
+        self.spots.iter().map(|h| h.spot.clone()).collect()
     }
     /// Spots no older than `max_age` as of `now` — "heard now" means recent, so a
     /// DXpedition spotted once hours ago doesn't keep ringing the bell.
     pub fn recent_within(&self, now: Instant, max_age: Duration) -> Vec<ClusterSpot> {
         self.spots
             .iter()
-            .filter(|(t, _)| now.duration_since(*t) <= max_age)
-            .map(|(_, s)| s.clone())
+            .filter(|h| h.age(now) <= max_age)
+            .map(|h| h.spot.clone())
             .collect()
     }
     pub fn len(&self) -> usize {
@@ -641,6 +887,7 @@ fn pump<R: Read, W: Write>(
     outbox: &Mutex<VecDeque<String>>,
     timing: SessionTiming,
     on_proved: &mut dyn FnMut(),
+    mut asking: Option<&mut recent::Asking<'_, '_>>,
 ) -> Session {
     let mut session = ClusterSession::new(call);
     let mut buf = [0u8; 4096];
@@ -691,6 +938,12 @@ fn pump<R: Read, W: Write>(
                 }
             }
         }
+        // The one question a session asks, and only of a node that has taken the login.
+        if asking.as_mut().is_some_and(|a| a.poll(Instant::now()))
+            && writer.write_all(recent::ASK.as_bytes()).is_err()
+        {
+            return trace;
+        }
         let n = match reader.read(&mut buf) {
             Ok(0) => return trace, // connection closed
             Ok(n) => n,
@@ -723,16 +976,42 @@ fn pump<R: Read, W: Write>(
                     answered = Some(Instant::now());
                 }
                 Action::Spot(sp) => {
-                    on_spot(&sp);
+                    // An old spot that the answer writes in the live form is not news.
+                    let past = asking
+                        .as_mut()
+                        .is_some_and(|a| a.took_as_past(&sp, Instant::now()));
+                    if !past {
+                        on_spot(&sp);
+                    }
                     // A spot proves a login only once one was answered: a `DX de` line in a
                     // banner says nothing about whether the node will take our call.
                     if answered.is_some() {
                         prove(&mut trace);
+                        if let Some(a) = asking.as_mut() {
+                            a.live_spot(&sp, unix_now(), Instant::now());
+                        }
+                    }
+                }
+                Action::Prompt(node_unix) => {
+                    if let Some(a) = asking.as_mut() {
+                        a.prompted(node_unix, Instant::now());
+                    }
+                }
+                Action::Past(sp, made_unix) => {
+                    if let Some(a) = asking.as_mut() {
+                        a.line(&sp, made_unix, Instant::now());
                     }
                 }
             }
         }
     }
+}
+
+/// This computer's clock, Unix seconds.
+fn unix_now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64)
 }
 
 impl Session {
@@ -765,7 +1044,27 @@ impl Session {
 /// failure to count them. Two things are never reported, because neither says anything about
 /// the node: an attempt that `stop` cut short (the operator's save, or a pool that no longer
 /// wants this node), and a socket this process could not duplicate.
+///
+/// Nothing is asked of the node: this is how the skimmer feeds run. A human node's feed is
+/// [`run_catching_up`].
 pub fn run(
+    addr: &str,
+    call: &str,
+    on_spot: impl FnMut(&ClusterSpot),
+    stop: &AtomicBool,
+    connected: &AtomicBool,
+    outbox: &Mutex<VecDeque<String>>,
+    on_attempt: impl FnMut(&Outcome),
+) {
+    run_catching_up(
+        addr, call, on_spot, stop, connected, outbox, on_attempt, None,
+    );
+}
+
+/// [`run`], and once a node has taken the login, ask it for the spots it already holds, as
+/// `catch_up` says ([`recent`]).
+#[allow(clippy::too_many_arguments)]
+pub fn run_catching_up(
     addr: &str,
     call: &str,
     mut on_spot: impl FnMut(&ClusterSpot),
@@ -773,6 +1072,7 @@ pub fn run(
     connected: &AtomicBool,
     outbox: &Mutex<VecDeque<String>>,
     mut on_attempt: impl FnMut(&Outcome),
+    mut catch_up: Option<recent::CatchUp<'_>>,
 ) {
     let mut backoff = BACKOFF_BASE;
     while !stop.load(Ordering::Relaxed) {
@@ -782,6 +1082,7 @@ pub fn run(
                 Ok(reader) => {
                     // `connected` flips true inside pump when the login prompt is
                     // ANSWERED (not on bare TCP-establish), and clears on session end.
+                    let mut asking = catch_up.as_mut().map(|c| recent::Asking::new(addr, c));
                     let session = pump(
                         reader,
                         stream,
@@ -792,7 +1093,11 @@ pub fn run(
                         outbox,
                         LIVE_TIMING,
                         &mut || on_attempt(&Outcome::LoggedIn),
+                        asking.as_mut(),
                     );
+                    if let Some(asking) = asking {
+                        asking.ended(Instant::now());
+                    }
                     // `connected` is true here iff a login prompt was ANSWERED — pump only
                     // ever sets it and this is the only place it is cleared, so the swap
                     // both reads the outcome and does the clearing.
@@ -1029,6 +1334,24 @@ mod proptests;
 mod tests {
     use super::*;
 
+    /// [`super::pump`] as a feed that asks nothing runs it.
+    #[allow(clippy::too_many_arguments)]
+    fn pump<R: Read, W: Write>(
+        reader: R,
+        writer: W,
+        call: &str,
+        on_spot: &mut dyn FnMut(&ClusterSpot),
+        stop: &AtomicBool,
+        connected: &AtomicBool,
+        outbox: &Mutex<VecDeque<String>>,
+        timing: SessionTiming,
+        on_proved: &mut dyn FnMut(),
+    ) -> Session {
+        super::pump(
+            reader, writer, call, on_spot, stop, connected, outbox, timing, on_proved, None,
+        )
+    }
+
     #[test]
     fn parses_a_canonical_dx_spider_line() {
         let s = parse_dx_spot("DX de W3LPL:     14025.0  UA9CDC       CW 599                1234Z")
@@ -1098,6 +1421,168 @@ mod tests {
             mk("59 D").split_offset_khz(),
             None,
             "single-letter D doesn't count"
+        );
+    }
+
+    /// Comments as hams write them, on a spot at 14023.0 kHz, and the split each one gives.
+    #[test]
+    fn a_split_is_read_from_a_comment_as_hams_write_it() {
+        let rows: &[(&str, Option<f64>)] = &[
+            // A number standing before.
+            ("5 up", Some(5.0)),
+            ("CW 5 up", Some(5.0)),
+            ("cw 5 UP", Some(5.0)),
+            ("5 up nice sig", Some(5.0)),
+            ("CW 2 dn", Some(-2.0)),
+            ("SSB 5 down", Some(-5.0)),
+            ("CW 1.5 up", Some(1.5)),
+            ("CW 0.5 up", Some(0.5)),
+            ("split 5 up", Some(5.0)),
+            ("CW split 3 up", Some(3.0)),
+            ("listening 5 up", Some(5.0)),
+            ("lsn 2 up", Some(2.0)),
+            ("QSX 5 up", Some(5.0)),
+            ("big pile, 5 up", Some(5.0)),
+            ("QRZ? 5 up", Some(5.0)),
+            ("tnx 5 up", Some(5.0)),
+            ("loud 5 up", Some(5.0)),
+            ("CW 20 up", Some(20.0)),
+            ("CW 5 up 599", Some(5.0)),
+            ("CW 5 up 5nn", Some(5.0)),
+            ("5 up 10", Some(10.0)),
+            // Written together.
+            ("5up", Some(5.0)),
+            ("CW 5up", Some(5.0)),
+            ("599 5up", Some(5.0)),
+            ("CW 2dn", Some(-2.0)),
+            ("SSB 5down", Some(-5.0)),
+            ("nice sig in FL 5up", Some(5.0)),
+            ("5-10up", Some(5.0)),
+            ("CW UP5-10", Some(5.0)),
+            ("CW DN2-4", Some(-2.0)),
+            // A range.
+            ("up 5-10", Some(5.0)),
+            ("CW up 5-10 big pile", Some(5.0)),
+            ("UP 2-5", Some(2.0)),
+            ("UP 1-2", Some(1.0)),
+            ("UP 1.5-3", Some(1.5)),
+            ("dn 2-3", Some(-2.0)),
+            ("5-10 up", Some(5.0)),
+            ("CW 5-10 up", Some(5.0)),
+            ("split 5-10 up", Some(5.0)),
+            ("SSB 5-10 down", Some(-5.0)),
+            ("UP 10-15", Some(10.0)),
+            // Not the split: as today.
+            ("599 up", Some(1.0)),
+            ("CW 599 up", Some(1.0)),
+            ("59 up", Some(1.0)),
+            ("5-9 up", Some(1.0)),
+            ("CW 5-9 up", Some(1.0)),
+            ("up 5-9", Some(1.0)),
+            ("tnx 73 up", Some(1.0)),
+            ("73 up", Some(1.0)),
+            ("73up", None),
+            ("1430z up", Some(1.0)),
+            ("1430 up", Some(1.0)),
+            ("from 14 up", Some(1.0)),
+            ("cq 14 up", Some(1.0)),
+            ("CQ zone 14 up", Some(1.0)),
+            ("cq 14up", None),
+            ("ITU 8 up", Some(1.0)),
+            ("599 14 up", Some(1.0)),
+            ("5nn 14 up", Some(1.0)),
+            ("nr 12 up", Some(1.0)),
+            ("# 12 up", Some(1.0)),
+            ("op 5 up", Some(1.0)),
+            ("op 5 upstate", None),
+            ("upstate NY", None),
+            ("2 x up", Some(1.0)),
+            ("2x up", Some(1.0)),
+            ("3 el up", Some(1.0)),
+            ("ant 3 up", Some(1.0)),
+            ("EN52 up", Some(1.0)),
+            ("JN5 up", Some(1.0)),
+            ("EU-005 up", Some(1.0)),
+            ("12/24 up", Some(1.0)),
+            ("12-24 up", Some(1.0)),
+            ("24-12 up", Some(1.0)),
+            ("up 12-24", Some(1.0)),
+            ("2026-12-24 up", Some(1.0)),
+            ("14.028 up", Some(1.0)),
+            ("CW 14.028 up", Some(1.0)),
+            ("CW 7.2 up", Some(1.0)),
+            ("up 14.025-14.030", Some(1.0)),
+            ("up 14025-14030", Some(1.0)),
+            ("up 025-030", Some(1.0)),
+            ("05 up", Some(1.0)),
+            ("CW 25 up", Some(1.0)),
+            ("CW 50 up", Some(1.0)),
+            ("50up", None),
+            ("5 9 up", Some(1.0)),
+            ("qrp 5 up", Some(1.0)),
+            ("100w up", Some(1.0)),
+            ("-5 up", Some(1.0)),
+            ("inf up", Some(1.0)),
+            ("up 10-5", Some(1.0)),
+            ("up 5-10-15", Some(1.0)),
+            ("5UP9", None),
+            // In doubt, so as today although the ham may well mean 5.
+            ("599 5 up", Some(1.0)),
+            ("59 5 up", Some(1.0)),
+            ("nice sig in FL 5 up", Some(1.0)),
+            ("2-3 or 5 up", Some(1.0)),
+            // Read rightly today, or not read: untouched.
+            ("up 5", Some(5.0)),
+            ("UP", Some(1.0)),
+            ("CW UP 2", Some(2.0)),
+            ("UP2 big pile", Some(2.0)),
+            ("up 2 599", Some(2.0)),
+            ("UP 5 to 10", Some(5.0)),
+            ("up 5 - 10", Some(5.0)),
+            ("CW DN 1.5", Some(-1.5)),
+            ("down 2", Some(-2.0)),
+            ("UP 50", None),
+            ("UP 599", None),
+            ("UP 5,", Some(1.0)),
+            ("UP 5khz", Some(1.0)),
+            ("UP 5+", Some(1.0)),
+            ("UP 5/10", Some(1.0)),
+            ("5 khz up", Some(1.0)),
+            ("5k up", Some(1.0)),
+            ("CW 5 up!", None),
+            ("U 5", None),
+            ("5 U", None),
+            ("QSX 14025.5", Some(2.5)),
+            ("QSX 14.028", None),
+            ("QSX 14060", None),
+            ("QSX 14028 up", Some(5.0)),
+            ("split closed", None),
+            ("simplex", None),
+            ("no split", None),
+            ("loud in NJ", None),
+        ];
+        let mut wrong = Vec::new();
+        for (comment, want) in rows {
+            let spot = ClusterSpot {
+                spotter: "W3LPL".into(),
+                dx_call: "3Y0J".into(),
+                freq_khz: 14023.0,
+                comment: (*comment).into(),
+                time_utc: None,
+                received_unix: 0,
+                corroborators: Vec::new(),
+                rbn: false,
+            };
+            let got = spot.split_offset_khz();
+            if got != *want {
+                wrong.push(format!("{comment:?}: read {got:?}, wanted {want:?}"));
+            }
+        }
+        assert!(
+            wrong.is_empty(),
+            "{} wrong:\n{}",
+            wrong.len(),
+            wrong.join("\n")
         );
     }
 

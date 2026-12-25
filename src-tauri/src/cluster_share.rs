@@ -27,6 +27,9 @@
 //! from then on the follower:
 //! - takes each spot the holder's feeds parse (`P` lines), through the same intake it would use
 //!   for a spot of its own (its own Unassisted switch still drops at the door);
+//! - takes each spot a node gave the holder for the time before it connected (`H` lines, with how
+//!   long ago it was made), through the intake for those. The letter is its own so that a window
+//!   of an older version, which knows only `P`, passes it over rather than take it for a live spot;
 //! - learns every couple of seconds what the holder is logged into (`S` lines), which is all its
 //!   Now-Bar may claim: "through the other window", connected or not;
 //! - sends a spot the operator posts in it up as a `POST DX <kHz> <call> <comment>` line. The
@@ -176,6 +179,14 @@ impl WireSpot {
     }
 }
 
+/// A spot a node gave for the time before the holder connected, and how many seconds ago it was
+/// made.
+#[derive(Debug, Serialize, Deserialize)]
+struct WirePast {
+    age: u64,
+    spot: WireSpot,
+}
+
 /// What a window does for the share. The desktop's implementation is in `lib.rs`; the tests
 /// build windows of their own.
 pub(crate) trait Hooks: Send + Sync + 'static {
@@ -188,6 +199,8 @@ pub(crate) trait Hooks: Send + Sync + 'static {
     fn post(&self, line: String);
     /// As follower: a spot the holder's feeds parsed.
     fn take(&self, source: Source, spot: &ClusterSpot);
+    /// As follower: a spot a node gave the holder for the time before it connected, made `age` ago.
+    fn take_past(&self, spot: &ClusterSpot, age: Duration);
     /// As follower: the next spot the operator posted in this window, to send up.
     fn next_post(&self) -> Option<String>;
     /// A follower took the lease: start this window's feeds, which find it the holder now.
@@ -570,6 +583,18 @@ impl Share {
     /// As holder: hand a spot this window's feed parsed to every follower. Nothing when this
     /// window follows, or no follower is connected.
     pub(crate) fn relay(&self, source: Source, spot: &ClusterSpot) {
+        self.send_followers('P', || WireSpot::of(source, spot));
+    }
+
+    /// [`Self::relay`] for a spot a node gave for the time before it connected, made `age` ago.
+    pub(crate) fn relay_past(&self, spot: &ClusterSpot, age: Duration) {
+        self.send_followers('H', || WirePast {
+            age: age.as_secs(),
+            spot: WireSpot::of(Source::Node, spot),
+        });
+    }
+
+    fn send_followers<T: Serialize>(&self, letter: char, wire: impl FnOnce() -> T) {
         let cur = lock(&self.current);
         if let Some(Current {
             role: Role::Holder {
@@ -578,7 +603,7 @@ impl Share {
             ..
         }) = cur.as_ref()
         {
-            relay.send(source, spot);
+            relay.send(letter, wire);
         }
     }
 
@@ -788,6 +813,11 @@ impl Share {
                 let (source, spot) = wire.into_spot();
                 self.hooks.take(source, &spot);
             }
+        } else if let Some(json) = text.strip_prefix("H ") {
+            if let Ok(wire) = serde_json::from_str::<WirePast>(json) {
+                let (_, spot) = wire.spot.into_spot();
+                self.hooks.take_past(&spot, Duration::from_secs(wire.age));
+            }
         }
         false
     }
@@ -878,15 +908,15 @@ impl Relay {
         }
     }
 
-    fn send(&self, source: Source, spot: &ClusterSpot) {
+    fn send<T: Serialize>(&self, letter: char, wire: impl FnOnce() -> T) {
         let mut outs = lock(&self.outs);
         if outs.is_empty() {
             return;
         }
-        let Ok(json) = serde_json::to_string(&WireSpot::of(source, spot)) else {
+        let Ok(json) = serde_json::to_string(&wire()) else {
             return;
         };
-        let line = format!("P {json}\n");
+        let line = format!("{letter} {json}\n");
         outs.retain(|(_, tx)| {
             !matches!(
                 tx.try_send(line.clone()),
