@@ -1360,6 +1360,7 @@ impl Engine {
     /// cut (the radio loop flushes and unkeys). Stop TX, Esc, TX Off, the halt and leaving the
     /// screen all come here; it never waits and is never refused.
     pub fn jtty_stop(&mut self) {
+        self.stop_from_a_screen = true;
         self.jtty_drop(CANCELLED);
     }
 

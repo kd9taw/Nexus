@@ -6,7 +6,6 @@
 //! The rig is a rigctld with a radio behind it whose transmitter the test can also key by itself:
 //! that is the late key, or the operator's own microphone. The loop is the real `RadioLoop::step`.
 
-use super::cw_stop::step;
 use super::*;
 use std::io::{BufRead, BufReader, Write};
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
@@ -28,6 +27,13 @@ struct Radio {
     held: AtomicBool,
     /// The radio does not say whether it is on the air.
     no_ptt_read: AtomicBool,
+    /// It refuses every unkey.
+    refuses: AtomicBool,
+    /// The radio does not answer its PTT read (`mute_ptt`), or anything (`deaf`).
+    mute_ptt: AtomicBool,
+    deaf: AtomicBool,
+    /// It goes `deaf` with the next unkey, which it never hears.
+    deaf_at_unkey: AtomicBool,
     log: Mutex<Vec<String>>,
 }
 
@@ -43,6 +49,21 @@ impl Radio {
                     let mut out = stream.try_clone().unwrap();
                     for line in BufReader::new(stream).lines().map_while(Result::ok) {
                         radio.log.lock().unwrap().push(line.clone());
+                        if line == "T 0" && radio.deaf_at_unkey.swap(false, SeqCst) {
+                            radio.deaf.store(true, SeqCst);
+                        }
+                        // Hamlib answers for a radio that does not, once it has given it up; what it
+                        // was asked is lost.
+                        let deaf = radio.deaf.load(SeqCst);
+                        while radio.deaf.load(SeqCst) {
+                            std::thread::sleep(Duration::from_millis(5));
+                        }
+                        if deaf || (line == "t" && radio.mute_ptt.load(SeqCst)) {
+                            if out.write_all(b"RPRT -5\n").is_err() {
+                                return;
+                            }
+                            continue;
+                        }
                         let answer = match line.as_str() {
                             "f" => "14074000\n".to_string(),
                             "m" => "USB\n2400\n".to_string(),
@@ -53,6 +74,7 @@ impl Radio {
                                 radio.on.fetch_or(key.0 == "RPRT 0\n", SeqCst);
                                 key.0.to_string()
                             }
+                            "T 0" if radio.refuses.load(SeqCst) => "RPRT -9\n".to_string(),
                             "T 0" => {
                                 radio.on.store(radio.held.load(SeqCst), SeqCst);
                                 "RPRT 0\n".to_string()
@@ -72,6 +94,7 @@ impl Radio {
 
 struct Scene {
     radio: Arc<Radio>,
+    addr: String,
     engine: Arc<Mutex<Engine>>,
     state: RadioLoop,
     backend: MockBackend,
@@ -82,6 +105,10 @@ struct Scene {
 impl Scene {
     /// Phone, TX on, the radio read as off the air.
     fn new(key: Answer) -> Scene {
+        Scene::keyed_by(key, PttMode::Cat)
+    }
+
+    fn keyed_by(key: Answer, ptt: PttMode) -> Scene {
         let radio = Arc::new(Radio::default());
         let addr = radio.serve(key);
         let engine = Arc::new(Mutex::new(Engine::new("W9XYZ", "EN37", 0)));
@@ -105,7 +132,8 @@ impl Scene {
             engine,
             state,
             backend: MockBackend::new(),
-            rig: Rig::rigctld(&addr),
+            rig: Rig::with_control(Some(addr.clone()), ptt),
+            addr,
             started: Instant::now(),
         };
         // Through the capability reads of a fresh connection, which hold the loop up once.
@@ -113,15 +141,30 @@ impl Scene {
         s
     }
 
+    /// One pass. A link the loop gives up on is opened again to the same radio, if one is set up.
     fn tick(&mut self) {
         let t = 5_000.0 + self.started.elapsed().as_secs_f64() * 1e3;
-        step(
-            &mut self.state,
-            &self.engine,
-            &mut self.backend,
-            &mut self.rig,
-            t,
-        );
+        let (addr, up) = (self.addr.clone(), !self.radio.deaf.load(SeqCst));
+        let mut reopen = move |want: &Transport, _: bool| -> RigOpen {
+            let rig = match want.cat_available() {
+                true => Rig::rigctld(&addr),
+                false => Rig::vox(),
+            };
+            (rig, None, CatProbe::status(Some(up), ""))
+        };
+        let (sinks, mut audio) = (no_sinks(), mock_reopen_audio());
+        self.state
+            .step(
+                &self.engine,
+                &mut self.backend,
+                &mut self.rig,
+                &sinks,
+                t,
+                &mut audio,
+                &mut reopen,
+                &mut StationSinks::new(),
+            )
+            .unwrap();
     }
 
     fn run(&mut self, ms: u64) {
@@ -679,4 +722,243 @@ fn a_microphone_taken_up_again_after_a_press_is_not_said_to_be_left_on() {
     assert!(s.state.rig_keyed, "premise: read as on");
     s.run(1_000);
     assert_eq!(s.line().0, None, "{:?}", s.line());
+}
+
+/// ⛔ A RADIO THAT REFUSES THE UNKEY IS NOT ASKED WITHOUT END: what Nexus unkeys by itself may be the
+/// operator's microphone. A few tries, then the line, and nothing more until Stop TX is pressed,
+/// which is one unkey again. `unanswered`: the watch after a key with no answer at all, which
+/// asks for as long as it runs and no longer.
+#[test]
+fn a_radio_that_refuses_the_unkey_gets_a_few_and_is_said() {
+    std::thread::scope(|scope| {
+        for unanswered in [false, true] {
+            scope.spawn(move || {
+                let mut s = Scene::new(TIMED_OUT);
+                s.key_and_release(200);
+                s.run(700);
+                if unanswered {
+                    s.rig.arm_key_watch_for_test();
+                    s.run(50);
+                }
+                s.radio.refuses.store(true, SeqCst);
+                let from = s.sent();
+                s.land();
+                s.run(if unanswered { 13_000 } else { 3_500 });
+                let sent = s.unkeys_since(from);
+                let most = if unanswered { 50 } else { 5 };
+                assert!((1..=most).contains(&sent), "{unanswered}: {sent} unkeys");
+                assert!(!s.rig.keyed, "{unanswered}: still asking");
+                assert_eq!(
+                    s.line().0,
+                    Some(AudioErrorKind::UnkeyUnconfirmed),
+                    "{unanswered}: {:?}",
+                    s.line()
+                );
+                s.run(2_000);
+                assert_eq!(s.unkeys_since(from), sent, "{unanswered}: hammered");
+                press(&s);
+                s.run(1_500);
+                let pressed = s.unkeys_since(from) - sent;
+                assert!(
+                    (1..=5).contains(&pressed),
+                    "{unanswered}: {pressed}, a press"
+                );
+                // It takes the next one.
+                s.radio.refuses.store(false, SeqCst);
+                press(&s);
+                s.tick();
+                assert!(!s.on(), "{unanswered}");
+                s.run(1_500);
+                assert_eq!(s.line().0, None, "{unanswered}: {:?}", s.line());
+            });
+        }
+    });
+}
+
+/// ⛔ …and that is for a guess alone: the unkey of a key Nexus itself held, refused, goes on until the
+/// radio takes it, also while a late copy of that key is watched for.
+#[test]
+fn a_refused_unkey_of_a_key_nexus_held_goes_on() {
+    for key in [TIMED_OUT, OK] {
+        let mut s = Scene::new(key);
+        s.engine.lock().unwrap().set_ptt(true);
+        s.run(300);
+        s.land();
+        s.radio.refuses.store(true, SeqCst);
+        s.engine.lock().unwrap().set_ptt(false);
+        s.run(14_000);
+        let at = s.sent();
+        s.run(1_000);
+        assert!(s.rig.keyed && s.on(), "{key:?}: premise: owed");
+        assert!(s.unkeys_since(at) > 10, "{key:?}: given up on");
+        s.radio.refuses.store(false, SeqCst);
+        s.run(100);
+        assert!(!s.on() && !s.rig.keyed, "{key:?}");
+    }
+}
+
+/// ⛔ The control for it: an unkey with NO ANSWER stays owed until the radio answers, however long,
+/// for that radio may never have heard it.
+#[test]
+fn an_unkey_nobody_answered_stays_owed_until_the_radio_answers() {
+    let mut s = Scene::new(TIMED_OUT);
+    s.key_and_release(200);
+    s.run(700);
+    s.radio.deaf_at_unkey.store(true, SeqCst);
+    s.land();
+    s.run(12_000);
+    assert!(s.on() && s.rig.keyed, "premise: owed");
+    s.radio.deaf.store(false, SeqCst);
+    s.run_until(6_000, |s| !s.on());
+    assert!(!s.on(), "left on the air");
+}
+
+/// ⛔ A PRESS OF STOP TX IS NEVER TAKEN FOR THE REST OF ANOTHER STOP: right behind a TX Off, or behind
+/// a halt Nexus made by itself, it sends its own unkey.
+#[test]
+fn stop_tx_right_after_tx_off_sends_its_own_unkey() {
+    std::thread::scope(|scope| {
+        for tx_off in [true, false] {
+            for gap in [0, 100, 300] {
+                scope.spawn(move || {
+                    let mut s = Scene::new(OK);
+                    s.key_and_release(200);
+                    s.run(1_800);
+                    s.radio.held.store(true, SeqCst);
+                    s.land();
+                    s.run_until(2_500, |s| s.state.rig_keyed);
+                    let from = s.sent();
+                    {
+                        let mut e = s.engine.lock().unwrap();
+                        if tx_off {
+                            e.set_tx_enabled_by_operator(false);
+                        } else {
+                            e.halt_tx();
+                        }
+                    }
+                    s.tick();
+                    assert_eq!(s.unkeys_since(from), 1, "{tx_off} {gap}: premise");
+                    s.run(gap);
+                    press(&s);
+                    s.tick();
+                    s.tick();
+                    let sent = s.since(from);
+                    assert_eq!(s.unkeys_since(from), 2, "{tx_off} {gap}: {sent:?}");
+                });
+            }
+        }
+    });
+}
+
+/// ⛔ A PRESS THE RADIO DOES NOT ANSWER IS SAID. Last read as off the air, it is asked at the press
+/// whether it is on; with no answer nobody knows, so the line stands until it reads as off.
+/// `deaf`: it has answered nothing for so long that the link reads as down.
+#[test]
+fn a_press_the_radio_does_not_answer_is_said() {
+    std::thread::scope(|scope| {
+        for (deaf, keyed) in [(false, true), (true, true), (false, false)] {
+            scope.spawn(move || {
+                let mut s = Scene::new(OK);
+                if keyed {
+                    s.key_and_release(200);
+                }
+                s.run(1_800);
+                assert!(!s.state.rig_keyed && !s.state.keyed_unread, "premise: off");
+                s.radio.mute_ptt.store(true, SeqCst);
+                s.radio.deaf.store(deaf, SeqCst);
+                s.land();
+                if deaf {
+                    s.run_until(30_000, |s| s.state.cat_ok == Some(false));
+                    assert_eq!(s.state.cat_ok, Some(false), "premise: the link is down");
+                }
+                assert_ne!(s.line().0, Some(AudioErrorKind::UnkeyUnconfirmed));
+                press(&s);
+                s.tick();
+                let said = |s: &Scene| s.line().0 == Some(AudioErrorKind::UnkeyUnconfirmed);
+                assert!(said(&s), "deaf {deaf}: {:?}", s.line());
+                s.run(1_500);
+                assert!(said(&s), "deaf {deaf}, later: {:?}", s.line());
+                s.radio.on.store(false, SeqCst);
+                s.radio.mute_ptt.store(false, SeqCst);
+                s.radio.deaf.store(false, SeqCst);
+                s.state.cat_retry_at = 0.0; // a link read as down is asked again only now and then
+                s.run_until(20_000, |s| !said(s));
+                assert!(!said(&s), "deaf {deaf}, off again: {:?}", s.line());
+            });
+        }
+    });
+}
+
+/// …and only that: not a press the radio answers, not TX Off, and not a radio that never says
+/// whether it is on the air, where every Esc would say it.
+#[test]
+fn a_press_with_nothing_to_say_says_nothing() {
+    for (name, never_reads, mute, pressed) in [
+        ("answered", false, false, true),
+        ("no PTT read", true, false, true),
+        ("TX Off", false, true, false),
+        ("CAT taken out of Settings", false, false, true),
+    ] {
+        let mut s = Scene::new(OK);
+        if never_reads {
+            s.radio.no_ptt_read.store(true, SeqCst);
+            s.state.forget_keys_sent(); // nor has it ever said
+        }
+        s.run(1_200);
+        s.radio.mute_ptt.store(mute, SeqCst);
+        if name == "CAT taken out of Settings" {
+            let mut e = s.engine.lock().unwrap();
+            let mut none = e.settings().clone();
+            none.rig_model = 0;
+            e.apply_settings(none);
+            drop(e);
+            s.run(1_500);
+            assert!(!s.rig.has_control(), "premise: no CAT");
+        }
+        if pressed {
+            press(&s);
+        } else {
+            s.engine.lock().unwrap().set_tx_enabled_by_operator(false);
+        }
+        s.run(1_500);
+        assert_eq!(s.line().0, None, "{name}: {:?}", s.line());
+    }
+}
+
+/// ⛔ A PRESS IS NOT LOST TO A KEY THAT WAITS. While a press of PTT waits for a radio that does not
+/// answer, the loop's own polls stand still; Stop TX pressed in the middle of such a pass still
+/// asks whether the radio is on the air, and ends what it finds.
+#[test]
+fn stop_tx_pressed_while_a_key_waits_for_the_radio_still_ends_what_is_on_the_air() {
+    let mut s = Scene::new(OK);
+    s.key_and_release(200);
+    s.run(1_800);
+    s.rig.fall_silent_for_test();
+    s.engine.lock().unwrap().set_ptt(true);
+    s.run(100);
+    assert!(s.state.key_asks(), "premise: the key waits");
+    s.land();
+    let from = s.sent();
+    s.state.test_ahead_of_stops = Some(|e| {
+        e.halt_tx();
+        e.note_stop_tx_pressed();
+    });
+    s.tick();
+    assert!(s.state.test_ahead_of_stops.is_none(), "premise: pressed");
+    let sent = s.since(from);
+    assert!(!sent.iter().any(|l| l == "T 1"), "premise: {sent:?}");
+    assert!(!s.on(), "the press was lost: {sent:?}");
+}
+
+/// Keyed by VOX or a serial line, Nexus has no unkey to send over CAT: the CAT line promises none.
+#[test]
+fn the_cat_line_promises_no_unkey_where_nexus_does_not_key_over_cat() {
+    let mut s = Scene::keyed_by(OK, PttMode::Vox);
+    s.land();
+    s.run(2_000);
+    let said = s.engine.lock().unwrap().snapshot().radio.cat_detail;
+    assert!(
+        said.contains(KEYED_ELSEWHERE) && !said.contains("Stop TX"),
+        "{said}"
+    );
 }
