@@ -1306,8 +1306,9 @@ pub struct OpeningEpisode {
 pub struct OpeningEvent {
     pub band: Band,
     pub open: bool,
-    /// True only on the update where a genuine closed→open transition occurred
-    /// (never on cold-start/grace seeding) — drives the one-shot alert.
+    /// A genuine closed→open transition within the last short window (never cold-start/grace
+    /// seeding). Every update in that time says so, whoever asks: several windows read one tracker,
+    /// and each announces an opening once by its band and [`Self::opened_utc`].
     pub is_new: bool,
     /// Seconds since onset, or 0 for a seeded opening (true onset unknown).
     pub onset_secs: i64,
@@ -1590,7 +1591,6 @@ impl OpeningTracker {
                 st.open_windows = 0;
             }
 
-            let mut is_new = false;
             let rose = usual.is_some() && st.open_windows >= cfg.enter_windows;
             if !st.open || (plain && rose) {
                 if raw_open && (in_grace || usual.is_none() || rose) {
@@ -1598,13 +1598,13 @@ impl OpeningTracker {
                     // alert once. Anything else is listed silently, onset unknown. (What was
                     // listed plainly before a rise was the band's usual, not an opening, so
                     // nothing of it is kept.)
-                    is_new = !in_grace && usual.is_some();
+                    let onset_known = !in_grace && usual.is_some();
                     *st = OpeningState {
                         open: true,
                         open_windows: st.open_windows,
-                        onset_known: is_new,
+                        onset_known,
                         usual,
-                        journal: in_grace || is_new,
+                        journal: in_grace || onset_known,
                         ..OpeningState::closed(now, mode)
                     };
                 }
@@ -1647,7 +1647,7 @@ impl OpeningTracker {
                 events.push(OpeningEvent {
                     band,
                     open: true,
-                    is_new,
+                    is_new: st.onset_known && now - st.onset_time < cfg.short_w,
                     onset_secs: if st.onset_known {
                         (now - st.onset_time).max(0)
                     } else {

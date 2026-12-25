@@ -60,7 +60,8 @@ pub struct OpeningView {
     /// Seconds since this opening's onset (0 until the stateful tracker stamps it
     /// in the command layer; the engine is rebuilt per call and can't persist it).
     pub onset_secs: i64,
-    /// Just opened this poll (tracker-stamped; false at the engine layer).
+    /// Opened within the last ten minutes (tracker-stamped; false at the engine layer). Every
+    /// reader is told; one that alerts remembers the band and `opened_utc` it has announced.
     pub is_new: bool,
     /// Extra guidance, e.g. the 6m→2m escalator hint.
     pub note: String,

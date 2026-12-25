@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { openingToastSpec } from './openingAlert'
+import { openingToastSpec, openingsToAnnounce } from './openingAlert'
 import type { OpeningView } from './types'
 
 function opening(over: Partial<OpeningView>): OpeningView {
@@ -93,5 +93,41 @@ describe('openingToastSpec', () => {
       expect(miles, name).not.toContain('km')
       expect(openingToastSpec(o, 'metric').message, name).toContain('~900 km')
     }
+  })
+})
+
+describe('openingsToAnnounce', () => {
+  const T0 = 1_765_800_000
+  const COOL = 10 * 60_000
+  // The station as it answers every reader now: new for ten minutes, with its start.
+  const at = (s: number) => [opening({ openedUtc: T0, isNew: s < 600, onsetSecs: s })]
+  const told = (memory: Map<string, number>, s: number) => openingsToAnnounce(at(s), memory, (T0 + s) * 1000, COOL).length
+
+  it('tells each window once, whoever asks first', () => {
+    const [main, popOut] = [new Map<string, number>(), new Map<string, number>()]
+    let [mainTold, popOutTold] = [0, 0]
+    for (let s = 0; s < 3600; s += 10) {
+      popOutTold += told(popOut, s)
+      if (s % 30 === 20) mainTold += told(main, s)
+    }
+    expect([mainTold, popOutTold]).toEqual([1, 1])
+  })
+  it('tells the next opening of the same band, and no opening twice when its mode is read anew', () => {
+    const memory = new Map<string, number>()
+    expect(told(memory, 0)).toBe(1)
+    const now = (T0 + 60) * 1000
+    expect(openingsToAnnounce([opening({ openedUtc: T0, mode: 'F2' })], memory, now, COOL)).toHaveLength(0)
+    expect(openingsToAnnounce([opening({ openedUtc: T0 + 1200 })], memory, now + 1_200_000, COOL)).toHaveLength(1)
+  })
+  it('says nothing for a band only listed as open, or one that opened long before this window did', () => {
+    expect(openingsToAnnounce([opening({ openedUtc: null, isNew: false })], new Map(), T0 * 1000, COOL)).toHaveLength(0)
+    expect(told(new Map(), 700)).toBe(0)
+  })
+  it('an older station gives no start: by band and mode, held off for the cooldown', () => {
+    const memory = new Map<string, number>()
+    const old = [opening({})]
+    expect(openingsToAnnounce(old, memory, T0 * 1000, COOL)).toHaveLength(1)
+    expect(openingsToAnnounce(old, memory, T0 * 1000 + COOL - 1, COOL)).toHaveLength(0)
+    expect(openingsToAnnounce(old, memory, T0 * 1000 + COOL, COOL)).toHaveLength(1)
   })
 })

@@ -5,7 +5,7 @@ use propagation::model::{Band, PathSpot, SpaceWx};
 use propagation::{
     detect_openings_tracked, Listening, LiveSpots, OpeningEpisode, OpeningTracker, OpeningView,
 };
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 const START: i64 = 1_700_000_000;
 const ME: &str = "N0CALL";
@@ -421,6 +421,57 @@ fn a_morning_opening_after_a_night_of_a_few_reports_is_announced_once() {
     assert!((5.0..5.5).contains(&alerts[0].1), "{alerts:?}");
     let known = said.log.iter().filter(|e| e.onset_known).count();
     assert_eq!(known, 1, "{:?}", said.log);
+}
+
+/// The main window asks every 30 seconds, a pop-out or another computer every 10, all of one
+/// tracker. Whoever comes first takes nothing away.
+#[test]
+fn the_main_window_is_told_whoever_asked_first() {
+    let wx = SpaceWx::default();
+    let start = START + 3 * 3600;
+    for (mine, theirs) in (0..30).flat_map(|m| (0..10).map(move |t| (m, t))) {
+        let mut tracker = OpeningTracker::default();
+        // The band's usual: two hours and more of a few reports elsewhere.
+        for k in 0..=18 {
+            let quiet = [report(START + k * 600, k, Band::B20)];
+            let at = START + k * 600;
+            detect_openings_tracked(ME, GRID, at, &quiet, &wx, &mut tracker, true, None);
+        }
+        let mut told = [HashSet::new(), HashSet::new()];
+        for s in 0..300 {
+            let spots: Vec<_> = (0..=s / 3)
+                .map(|k| report(start + k * 3, k, Band::B6))
+                .collect();
+            for (who, due) in [(0, s % 30 == mine), (1, s % 10 == theirs)] {
+                if due {
+                    let at = start + s;
+                    for o in
+                        detect_openings_tracked(ME, GRID, at, &spots, &wx, &mut tracker, true, None)
+                    {
+                        if o.is_new {
+                            told[who].insert((o.band, o.opened_utc));
+                        }
+                    }
+                }
+            }
+        }
+        assert_eq!((told[0].len(), told[1].len()), (1, 1), "{mine} {theirs}");
+    }
+}
+
+/// One of many reports of a far station by one of five near the operator.
+fn report(time: i64, k: i64, band: Band) -> PathSpot {
+    PathSpot {
+        time,
+        tx_call: format!("F{}ES", k % 9),
+        tx_grid: Some("FN42".into()),
+        rx_call: format!("W9N{}", k % 5),
+        rx_grid: Some("EN61".into()),
+        band,
+        mode: None,
+        snr: None,
+        freq_mhz: None,
+    }
 }
 
 /// The maps draw an opening's wedge to `typical_km`: the tracker's own judgement leaves it alone.

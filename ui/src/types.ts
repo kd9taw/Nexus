@@ -215,7 +215,8 @@ export interface OpeningView {
   anomalyZ: number
   /** Seconds since onset (stamped by the tracker in the command layer). */
   onsetSecs: number
-  /** Just opened this poll — drives the one-shot alert. */
+  /** Opened within the last ten minutes (from an older station: at this poll). A window that alerts
+   *  announces each opening once (openingAlert.ts `openingsToAnnounce`). */
   isNew: boolean
   note: string
 }
