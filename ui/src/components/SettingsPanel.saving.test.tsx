@@ -832,6 +832,24 @@ describe('after an Apply, a limit\'s Save, a Discard or an Undo', () => {
     })
   })
 
+  it('an OFF still being stored is said beside a setting that was refused', async () => {
+    openOn({ osn: { ...OSN, takePart: true, showScores: true } } as never)
+    await openTab('ft')
+    api.get('setSettings').mockRejectedValueOnce('The disk is full')
+    await press(box('disableTxAfter73'))
+    expect(said(), 'CONTROL: refused').toMatch(/^Not saved: /)
+    await openTab('spots')
+    const real = api.get('setSettings').getMockImplementation() as (...a: unknown[]) => unknown
+    let go = () => {}
+    api.get('setSettings').mockImplementationOnce((...a: unknown[]) => new Promise((r) => { go = () => r(real(...a)) }))
+    await press(sharing('Share how my calls end'))
+    expect(said()).toMatch(/^Not saved: .* Saving…$/)
+    await act(async () => go())
+    await rest()
+    expect(osn().takePart).toBe(false)
+    expect(said()).not.toMatch(/Saving…/)
+  })
+
   it('an OFF still being stored asks for no Apply', async () => {
     openOn({ osn: { ...OSN, takePart: true, showScores: true } } as never)
     await openTab('spots')

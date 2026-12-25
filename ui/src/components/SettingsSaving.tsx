@@ -139,7 +139,9 @@ export function SaveBar() {
   const saving = !held && (v.status === 'saving' || v.storing)
   const last = held || saving ? null : v.last
   const words = held
-    ? t('settings.saving.refused', { names: v.held.map((k) => v.shownOf(k)?.name || waitingName(k)).join(', ') })
+    ? t('settings.saving.refused', { names: v.held.map((k) => v.shownOf(k)?.name || waitingName(k)).join(', ') }) +
+      // An OFF of the network on its way is said here too: until it is stored, the station still shares.
+      (v.storing ? ` ${t('settings.panel.saving')}` : '')
     : saving
       ? t('settings.panel.saving')
       : last?.back
