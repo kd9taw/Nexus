@@ -203,7 +203,7 @@ fn monitor_refusal_notice_as(
     format!(
         "{OFF}: the chosen output {clash} the TX audio of {radio} ({device}), so monitoring it \
          would transmit the received band. Pick a separate headphone or speaker output (on Linux, \
-         by its card name), or set the TX audio of {radio} to its own device in Settings ▸ Radio."
+         by its card name), or set the TX audio of {radio} to its own device in Settings ▸ Radio ▸ Audio."
     )
 }
 
@@ -1518,7 +1518,7 @@ mod tests {
              portable\u{201d} (the system default output), so monitoring it would transmit the \
              received band. Pick a separate headphone or speaker output (on Linux, by its card \
              name), or set the TX audio of radio \u{201c}IC-7300 portable\u{201d} to its own device \
-             in Settings ▸ Radio."
+             in Settings ▸ Radio ▸ Audio."
         );
         // A named device of the radio in use (the flat setting) beats a default clash.
         let said = monitor_refusal_notice_as(

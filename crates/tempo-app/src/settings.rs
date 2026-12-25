@@ -286,7 +286,7 @@ pub const MAIN_SUB_SAT_RIGS: [u32; 4] = [3081, 3044, 3068, 3090];
 /// were down at once — ve7cc accepted TCP and never sent a login prompt, wa9pie refused — and
 /// every default-config install had no phone source at all; that is the whole reason the list
 /// grew. The migration recognises exactly that shipped pair and appends the rest; the operator
-/// edits the list in Settings ▸ Services ▸ Integrations & Feeds ▸ Spot Sources.
+/// edits the list in Settings ▸ Spots and alerts.
 ///
 /// ⚠️ **"Accepts TCP" is not "is a working node", and this comment previously got that wrong.**
 /// It claimed ve7cc "was answering again by 2026-09-17" on the strength of a connect check,
@@ -3477,13 +3477,30 @@ pub struct Settings {
     /// days (WSJT-X default: 365).
     #[serde(default = "default_lotw_max_age_days")]
     pub lotw_max_age_days: u32,
-    /// Antenna gains (dBi) for the P.533 engine's link budget — TX and RX.
-    /// 0 = isotropic (the honest default for a wire). Plain dB adders to the
-    /// modelled signal; the heuristic engine ignores them.
+    /// The antenna's gain (dBi) as the operator typed it, for the P.533 engine's link budget: a
+    /// plain dB adder, 0 = isotropic, which the heuristic engine ignores. What a prediction
+    /// counts is [`Settings::prediction_gain_dbi`], never this and the next added up.
     #[serde(default)]
     pub ant_tx_gain_dbi: f64,
+    /// The gain once typed in an RX box of its own, which the page no longer has. Kept as typed, so
+    /// an older Nexus still reads it, and it stands in as the antenna's gain where no other was
+    /// typed ([`Settings::prediction_gain_dbi`]). Never sent.
     #[serde(default)]
     pub ant_rx_gain_dbi: f64,
+    /// The station's antenna type, as answered in the setup wizard or beside the gain: one of
+    /// [`crate::osn::ANTENNA_KINDS`], or blank for none. It fills in the usual gain on the page
+    /// and nothing else reads it. Not the station profile's type (`StationProfile::antenna_kind`),
+    /// which the Open Spotting Network trial is told: this one is never sent.
+    #[serde(default)]
+    pub antenna_kind: String,
+    /// The usual gain (dBi) Nexus filled in for [`Self::antenna_kind`], 0 = none. Kept apart from
+    /// [`Self::ant_tx_gain_dbi`] so a figure the operator never typed is never sent as theirs.
+    #[serde(default)]
+    pub ant_type_gain_dbi: f64,
+    /// The operator has typed in the one gain box, or cleared it: [`Self::ant_rx_gain_dbi`] no
+    /// longer stands in. Without this a cleared box would fill itself with the kept RX value.
+    #[serde(default)]
+    pub ant_gain_answered: bool,
     /// Opt-in: track a gentle weekly "on the air" streak in the Journey view.
     /// Off by default (the achievement layer is opt-in, never coercive).
     #[serde(default)]
@@ -4038,7 +4055,7 @@ pub struct Settings {
     /// "remove the grid alerts for HF bands by default"). It shipped as "all", which made
     /// the rare tier the one grid alert still firing on HF — and on HF nearly every decode
     /// is an unworked grid, so even the rare subset reads as chatter. Grid awards are
-    /// VHF-centric; an HF grid-chaser opts in from Settings ▸ Spots & Alerts.
+    /// VHF-centric; an HF grid-chaser opts in from Settings ▸ Spots and alerts.
     #[serde(default = "default_alert_grid_bands")]
     pub alert_rare_grid_bands: String,
     /// Mouse-wheel tuning sensitivity multiplier (1.0 = stock). <1 = less sensitive
@@ -4149,7 +4166,7 @@ pub struct Settings {
     /// RETIRED (operator 2026-09-24, "One list"): the old "Wanted watch list" (W1.5) — exact
     /// calls or trailing-`*` prefixes (`"VP8*"`, `"3Y0J"`) that put a heard station at the top of
     /// the Needed board. It has had no editor since 2026-07-10, when the watch list
-    /// (Settings ▸ Spots & Alerts, kept by the UI in ui-state.json) replaced it, and NOTHING reads
+    /// (Settings ▸ Spots and alerts, kept by the UI in ui-state.json) replaced it, and NOTHING reads
     /// it now: the desktop's first launch adds its entries to the watch list
     /// (`ui/src/features/watchlistFold.ts`) and then empties it through its one writer,
     /// [`crate::engine::Engine::retire_wanted_calls`]. No form save can write it back
@@ -6529,6 +6546,36 @@ pub struct RadioProfilePatch {
     /// it leaves the radio's stored value alone.
     #[serde(default)]
     pub flex_spots: Option<bool>,
+    /// The radio's own settings of the Radio page that say how its cable, split, scope source and
+    /// headphone monitor work: see `RadioProfile::cat_rts_keys_ptt` and its neighbours.
+    ///
+    /// ⛔ `Option`s, and an absent one leaves the radio's stored value alone. A line held wrongly
+    /// keys a transmitter, so no form, an older one or one opened before another window's save, may
+    /// write a default or an old copy over it: Settings sends only the ones the operator changed.
+    #[serde(default)]
+    pub cat_rts_keys_ptt: Option<bool>,
+    #[serde(default)]
+    pub cat_serial_handshake: Option<String>,
+    #[serde(default)]
+    pub cat_ptt_line_state: Option<String>,
+    #[serde(default)]
+    pub split_mode: Option<SplitMode>,
+    #[serde(default)]
+    pub split_detect_enabled: Option<bool>,
+    #[serde(default)]
+    pub scope_source: Option<String>,
+    #[serde(default)]
+    pub sdrconnect_host: Option<String>,
+    #[serde(default)]
+    pub sdrconnect_port: Option<u16>,
+    #[serde(default)]
+    pub sdrconnect_follow: Option<String>,
+    #[serde(default)]
+    pub monitor_enabled: Option<bool>,
+    #[serde(default)]
+    pub monitor_device: Option<String>,
+    #[serde(default)]
+    pub monitor_level: Option<f32>,
 }
 
 impl Settings {
@@ -6682,6 +6729,43 @@ impl RadioProfilePatch {
         }
         if let Some(v) = self.flex_spots {
             p.flex_spots = v;
+        }
+        // The radio's own lines, split, scope source and monitor, the same way.
+        if let Some(v) = self.cat_rts_keys_ptt {
+            p.cat_rts_keys_ptt = v;
+        }
+        if let Some(v) = self.cat_serial_handshake {
+            p.cat_serial_handshake = v;
+        }
+        if let Some(v) = self.cat_ptt_line_state {
+            p.cat_ptt_line_state = v;
+        }
+        if let Some(v) = self.split_mode {
+            p.split_mode = v;
+        }
+        if let Some(v) = self.split_detect_enabled {
+            p.split_detect_enabled = v;
+        }
+        if let Some(v) = self.scope_source {
+            p.scope_source = v;
+        }
+        if let Some(v) = self.sdrconnect_host {
+            p.sdrconnect_host = v;
+        }
+        if let Some(v) = self.sdrconnect_port {
+            p.sdrconnect_port = v;
+        }
+        if let Some(v) = self.sdrconnect_follow {
+            p.sdrconnect_follow = v;
+        }
+        if let Some(v) = self.monitor_enabled {
+            p.monitor_enabled = v;
+        }
+        if let Some(v) = self.monitor_device {
+            p.monitor_device = v;
+        }
+        if let Some(v) = self.monitor_level {
+            p.monitor_level = v;
         }
     }
 }
@@ -7127,14 +7211,14 @@ impl AddressClash {
                 format!(
                     "TCP port {port} is {q}'s Network Address ({addr}), and {a}'s rigctld TCP Port \
                      is {port} too: {q} and {a} could each read and command the other's radio. \
-                     Give {a} a different rigctld TCP Port (Settings ▸ Radio ▸ Advanced)."
+                     Give {a} a different rigctld TCP Port (Settings ▸ Other programs)."
                 )
             }
             PortHolder::Broker => format!(
                 "TCP port {port} is {q}'s Network Address ({addr}), and Share this radio with other \
                  programs is on {port} too: {q} would read and command Nexus itself instead of its \
-                 own radio. Change the Share this radio port (Settings ▸ Radio ▸ Transmit limits & \
-                 sharing)."
+                 own radio. Change the Share this radio port (Settings ▸ Other programs ▸ Programs that use this radio \
+                 (rigctld))."
             ),
         }
     }
@@ -8114,6 +8198,9 @@ impl Default for Settings {
             lotw_max_age_days: default_lotw_max_age_days(),
             ant_tx_gain_dbi: 0.0,
             ant_rx_gain_dbi: 0.0,
+            antenna_kind: String::new(),
+            ant_type_gain_dbi: 0.0,
+            ant_gain_answered: false,
             journey_streak_enabled: false,
             tx_watchdog_min: 6,
             tx_even: true,
@@ -8489,7 +8576,7 @@ impl Settings {
 
     /// Build a RadioProfile mirroring the current flat rig/audio fields — the migration seed for a
     /// single-radio station's profile 0.
-    fn radio_profile_from_flat(&self, id: u32) -> RadioProfile {
+    pub fn radio_profile_from_flat(&self, id: u32) -> RadioProfile {
         let mut p = RadioProfile {
             id,
             name: if self.rig_model_name.trim().is_empty() || self.rig_model_name == "None / VOX" {
@@ -10174,6 +10261,23 @@ impl Settings {
         )
     }
 
+    /// The antenna gain (dBi) a path prediction counts. Every prediction runs P.533 from this
+    /// station's grid and power to the far end, so each asks how well this station is HEARD: the
+    /// antenna's gain, once. A TX and an RX gain were once added up, which counted one antenna
+    /// entered in both boxes twice.
+    ///
+    /// The gain the operator typed; else the one kept from the old RX box, until the one box is
+    /// answered; else the usual gain Nexus filled in for the antenna type.
+    pub fn prediction_gain_dbi(&self) -> f64 {
+        if self.ant_tx_gain_dbi != 0.0 {
+            self.ant_tx_gain_dbi
+        } else if self.ant_rx_gain_dbi != 0.0 && !self.ant_gain_answered {
+            self.ant_rx_gain_dbi
+        } else {
+            self.ant_type_gain_dbi
+        }
+    }
+
     /// Is an amplifier configured on the active radio? Then the radio's forward power is the
     /// amplifier's drive, not the station's output.
     pub fn amp_configured(&self) -> bool {
@@ -10805,6 +10909,69 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// A gain the operator typed is what a prediction counts, never with another on top. With none
+    /// typed in the one box it is the kept RX gain, until that box is answered; else the usual
+    /// gain of the chosen type.
+    #[test]
+    fn a_prediction_counts_one_gain_the_typed_one_first() {
+        let answered = |tx: f64, rx: f64, usual: f64, answered: bool| {
+            Settings {
+                ant_tx_gain_dbi: tx,
+                ant_rx_gain_dbi: rx,
+                ant_type_gain_dbi: usual,
+                ant_gain_answered: answered,
+                ..Settings::default()
+            }
+            .prediction_gain_dbi()
+        };
+        let gain = |tx, rx, usual| answered(tx, rx, usual, false);
+        assert_eq!(gain(6.0, 6.0, 0.0), 6.0);
+        assert_eq!(gain(6.0, 0.0, 2.15), 6.0);
+        assert_eq!(gain(0.0, 6.0, 0.0), 6.0, "only RX was ever filled in");
+        assert_eq!(gain(0.0, 6.0, 2.15), 6.0);
+        assert_eq!(gain(0.0, 0.0, 2.15), 2.15);
+        assert_eq!(answered(0.0, 6.0, 0.0, true), 0.0, "the box was cleared");
+        assert_eq!(answered(0.0, 6.0, 2.15, true), 2.15);
+        assert_eq!(
+            gain(-3.0, 0.0, 2.15),
+            -3.0,
+            "a lossy antenna is an answer too"
+        );
+    }
+
+    /// The setup wizard's antenna and power are for the predictions and the log: saving them makes
+    /// no station profile and moves nothing the radio transmits with.
+    #[test]
+    fn saving_the_antenna_and_power_makes_no_profile_and_moves_no_drive() {
+        let mut e = crate::engine::Engine::new("W9XYZ", "EN52", 0);
+        // One save first, so what any save settles is not laid at these fields' door.
+        e.apply_settings(e.settings().clone());
+        // The RF power the radio is told is the engine's own, in no setting.
+        e.set_rf_power(0.4);
+        let rf_power = e.rf_power();
+        assert!(rf_power.is_some());
+        let before = e.settings().clone();
+        let mut s = before.clone();
+        s.antenna_kind = "dipole".into();
+        s.ant_type_gain_dbi = 2.15;
+        s.station_power_w = Some(50.0);
+        e.apply_settings(s);
+        let mut after = e.settings().clone();
+        assert_eq!(after.antenna_kind, "dipole");
+        assert_eq!(after.ant_type_gain_dbi, 2.15);
+        assert_eq!(after.station_power_w, Some(50.0));
+        assert_eq!(e.rf_power(), rf_power);
+        assert!(after.station_profiles.is_empty());
+        // Everything else, Drive and the power caps with it, is as it was.
+        after.antenna_kind = before.antenna_kind.clone();
+        after.ant_type_gain_dbi = before.ant_type_gain_dbi;
+        after.station_power_w = before.station_power_w;
+        assert_eq!(
+            serde_json::to_value(&after).unwrap(),
+            serde_json::to_value(&before).unwrap()
+        );
+    }
+
     /// ⭐ **An experience answer this build does not know reads as "not asked", and costs nothing
     /// else in the file.** A later build may add an answer; going back to this one must not set
     /// the whole file aside and start the station unconfigured. CONTROL: a known answer in the
@@ -11285,6 +11452,18 @@ mod tests {
             tci_pan: Some(true),
             tci_spots: Some(true),
             flex_spots: Some(true),
+            cat_rts_keys_ptt: Some(true),
+            cat_serial_handshake: Some("hardware".into()),
+            cat_ptt_line_state: Some("low".into()),
+            split_mode: Some(SplitMode::Rig),
+            split_detect_enabled: Some(true),
+            scope_source: Some("sdrconnect".into()),
+            sdrconnect_host: Some("192.0.2.40".into()),
+            sdrconnect_port: Some(5455),
+            sdrconnect_follow: Some("scroll".into()),
+            monitor_enabled: Some(true),
+            monitor_device: Some("Headphones".into()),
+            monitor_level: Some(0.75),
         };
 
         let sent = serde_json::to_value(&patch).expect("patch serializes");
@@ -11714,12 +11893,30 @@ mod tests {
             // Never shown, never edited: says the per-radio station fields are the radio's own.
             "perRadioSeeded",
         ];
-        // The per-radio station fields are edited through the radio in use's own form (the flat
-        // mirror), as they were before they were per radio. The patch applies onto the stored
-        // profile, so an Edit of another radio leaves them as they are.
+        // The per-radio station fields that stand on other pages than Radio are edited through the
+        // radio in use's own form (the flat mirror), as they were before they were per radio. The
+        // patch applies onto the stored profile, so an Edit of another radio leaves them as they are.
+        const THROUGH_THE_RADIO_IN_USE: [&str; 16] = [
+            "catRtsState",
+            "catDtrState",
+            "cwKeyer",
+            "winkeyerPort",
+            "cwKeyPort",
+            "cwKeyLine",
+            "rttyBackend",
+            "rttyFskPort",
+            "rttyFskLine",
+            "voiceMicDevice",
+            "maxPowerPhone",
+            "maxPowerCw",
+            "maxPowerDigital",
+            "maxPowerAm",
+            "tunePowerPct",
+            "sstvTxPowerPct",
+        ];
         let not_editable: Vec<&str> = NOT_EDITABLE
             .iter()
-            .chain(PER_RADIO_STATION_FIELDS.iter())
+            .chain(THROUGH_THE_RADIO_IN_USE.iter())
             .copied()
             .collect();
         let profile = serde_json::to_value(RadioProfile::default()).expect("profile serializes");
@@ -11779,6 +11976,18 @@ mod tests {
             tci_pan: None,
             tci_spots: None,
             flex_spots: None,
+            cat_rts_keys_ptt: None,
+            cat_serial_handshake: None,
+            cat_ptt_line_state: None,
+            split_mode: None,
+            split_detect_enabled: None,
+            scope_source: None,
+            sdrconnect_host: None,
+            sdrconnect_port: None,
+            sdrconnect_follow: None,
+            monitor_enabled: None,
+            monitor_device: None,
+            monitor_level: None,
         })
         .expect("patch serializes");
         let patch_keys: Vec<&str> = patch
@@ -11954,6 +12163,18 @@ mod tests {
             tci_pan: None,
             tci_spots: None,
             flex_spots: None,
+            cat_rts_keys_ptt: None,
+            cat_serial_handshake: None,
+            cat_ptt_line_state: None,
+            split_mode: None,
+            split_detect_enabled: None,
+            scope_source: None,
+            sdrconnect_host: None,
+            sdrconnect_port: None,
+            sdrconnect_follow: None,
+            monitor_enabled: None,
+            monitor_device: None,
+            monitor_level: None,
         })
         .expect("patch serializes");
         let rust_keys: Vec<&str> = rust
@@ -12311,6 +12532,18 @@ mod tests {
             tci_pan: Some(p.tci_pan),
             tci_spots: Some(p.tci_spots),
             flex_spots: Some(p.flex_spots),
+            cat_rts_keys_ptt: Some(p.cat_rts_keys_ptt),
+            cat_serial_handshake: Some(p.cat_serial_handshake.clone()),
+            cat_ptt_line_state: Some(p.cat_ptt_line_state.clone()),
+            split_mode: Some(p.split_mode),
+            split_detect_enabled: Some(p.split_detect_enabled),
+            scope_source: Some(p.scope_source.clone()),
+            sdrconnect_host: Some(p.sdrconnect_host.clone()),
+            sdrconnect_port: Some(p.sdrconnect_port),
+            sdrconnect_follow: Some(p.sdrconnect_follow.clone()),
+            monitor_enabled: Some(p.monitor_enabled),
+            monitor_device: Some(p.monitor_device.clone()),
+            monitor_level: Some(p.monitor_level),
         }
     }
 
@@ -21632,7 +21865,7 @@ mod tests {
             format!(
                 "TCP port 4533 is IC-9700's Network Address ({addr}), and FTDX10's rigctld TCP \
                  Port is 4533 too: IC-9700 and FTDX10 could each read and command the other's \
-                 radio. Give FTDX10 a different rigctld TCP Port (Settings ▸ Radio ▸ Advanced)."
+                 radio. Give FTDX10 a different rigctld TCP Port (Settings ▸ Other programs)."
             )
         };
         assert_eq!(
@@ -21648,7 +21881,7 @@ mod tests {
                         "TCP port 4532 is IC-9700's Network Address (127.0.0.1:4532), and \
                          Share this radio with other programs is on 4532 too: IC-9700 would \
                          read and command Nexus itself instead of its own radio. Change the \
-                         Share this radio port (Settings ▸ Radio ▸ Transmit limits & sharing)."
+                         Share this radio port (Settings ▸ Other programs ▸ Programs that use this radio (rigctld))."
                             .into()
                     )
                 ),
@@ -21781,13 +22014,13 @@ mod tests {
             format!(
                 "TCP port 4533 is IC-9700's Network Address ({addr}), and FTDX10's rigctld TCP \
                  Port is 4533 too: IC-9700 and FTDX10 could each read and command the other's \
-                 radio. Give FTDX10 a different rigctld TCP Port (Settings ▸ Radio ▸ Advanced)."
+                 radio. Give FTDX10 a different rigctld TCP Port (Settings ▸ Other programs)."
             )
         };
         let broker = "TCP port 4532 is IC-9700's Network Address (127.0.0.1:4532), and Share this \
                       radio with other programs is on 4532 too: IC-9700 would read and command \
                       Nexus itself instead of its own radio. Change the Share this radio port \
-                      (Settings ▸ Radio ▸ Transmit limits & sharing)."
+                      (Settings ▸ Other programs ▸ Programs that use this radio (rigctld))."
             .to_string();
         assert_eq!(
             said,

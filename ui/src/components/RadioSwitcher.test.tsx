@@ -112,6 +112,7 @@ describe('RadioSwitcher', () => {
           radio({ id: 0, name: 'FTDX10', isActive: true, catOk: true }),
           radio({ id: 1, name: 'TS-480', catOk: false, catRefused: true }),
           radio({ id: 2, name: 'IC-7300', catOk: false }),
+          radio({ id: 3, name: 'TS-2000', catOk: false, catUnconfirmed: true }),
         ]}
         pegged={false}
         onSwitch={() => {}}
@@ -122,6 +123,9 @@ describe('RadioSwitcher', () => {
     expect(refused.className).toContain('cat-dead')
     expect(refused.getAttribute('title')).toBe(
       "TS-480 is not connected — RTS keys its transmitter on its port, so Serial handshake can't be Hardware. Set it to Auto or None.",
+    )
+    expect(screen.getByText('TS-2000').closest('button')!.getAttribute('title')).toMatch(
+      /^TS-2000: Nexus did not open the serial port: it could not confirm .* hold the RTS and DTR lines low/,
     )
     // A radio that simply is not answering keeps the old wording.
     expect(screen.getByText('IC-7300').closest('button')!.getAttribute('title')).toContain('not responding')

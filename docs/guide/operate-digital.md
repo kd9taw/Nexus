@@ -178,10 +178,10 @@ screen's two main boards:
   what matters to you — with Band Activity and Rx Frequency aside. The distance picker in its
   filter row keeps only the
   stations within a distance of your grid square (**Within 1000 mi**, say, in the
-  units set in [Settings ▸ Station ▸ Operator & Radio](settings-reference.md#operator--radio)).
+  units set in [Settings ▸ You ▸ Operator & Radio](settings-reference.md#operator--radio)).
   A station that has not sent a grid yet stays on the list, because its distance
   is not known, and so does the station you are working. Beside **Hide worked** is the
-  same window picker the Spots panel has: **Any time** (the default), **Until 0000Z**, **1 h**,
+  same window picker the Spots panel has: **Any time** (the default), **Today (UTC)**, **1 h**,
   **4 h**, **24 h** or **7 days**. A station you last worked before the window shows again,
   which suits special-event calls that are on the air all week. A station you still need for
   something always shows. Nexus remembers the choice.
@@ -225,7 +225,7 @@ the board in use is a factory board.*
    a bystander never advances your QSO, and portable suffixes are matched by
    base call.
 4. On the final 73, TX disarms (WSJT-X default — see "Disable TX after sending
-   73" in [Settings ▸ FT8 / FT4](settings-reference.md#ft8-and-ft4)).
+   73" in [Settings ▸ FT8 and FT4](settings-reference.md#ft8-and-ft4)).
    The QSO logs automatically if Auto-log is on.
 
 ![The transmit strip during a contact: TX On lit, and the state line reading RX and the call K1ABC.](../img/manual/operate-qso-sequence.webp)
@@ -241,19 +241,19 @@ dB reports the mode exchanged, not 59.*
 2. When a station answers, the sequencer works them, then **auto-returns to CQ**
    for the next caller.
 3. Optional guards in
-   [Settings ▸ FT8 / FT4](settings-reference.md#ft8-and-ft4): "Stop CQ
+   [Settings ▸ FT8 and FT4](settings-reference.md#ft8-and-ft4): "Stop CQ
    after N calls" ends an unanswered run; "Auto-CQ: drop a silent caller after N
    overs" abandons a station that answered then went quiet.
 
 A call nobody answers goes on until the TX watchdog
-([Settings ▸ FT8 / FT4](settings-reference.md#ft8-and-ft4) ▸ **Tx Watchdog (min)**) turns
+([Settings ▸ Power and safety](settings-reference.md#what-stops-a-transmission) ▸ **Tx Watchdog (min)**) turns
 transmit off. The transmit strip then shows **TX watchdog stopped the call** in red in place of the
 sequencer state, and the window's taskbar button flashes once (the dock icon bounces on macOS),
 as WSJT-X does. **TX On** calls again.
 
 Remember to pick your **transmit period** (Tx 1st / even, or Tx 2nd / odd) —
 the two stations in a QSO must be on opposite periods. The choice is the period
-button in the transmit strip, and in [Settings ▸ FT8 / FT4](settings-reference.md#ft8-and-ft4).
+button in the transmit strip, and in [Settings ▸ FT8 and FT4](settings-reference.md#ft8-and-ft4).
 
 ### Work a needed station
 
@@ -265,7 +265,7 @@ double-clicking a spot on the [Conditions map](connect.md).
 ### Hound a DXpedition (Fox/Hound)
 
 1. Turn on **DXpedition mode ▸ Hound** in
-   [Settings ▸ FT8 / FT4](settings-reference.md#ft8-and-ft4), or with **Hound** in the
+   [Settings ▸ FT8 and FT4](settings-reference.md#ft8-and-ft4), or with **Hound** in the
    **Radio** menu in the row under the top bar (or start
    it from a [DXpedition board](dxpeditions.md) row).
 2. Nexus spreads your initial calls above 1000 Hz (session-salted so callers
@@ -280,7 +280,7 @@ end) is not implemented.
 ### Split, decode depth, and re-decode
 
 - **Split Operation** offers the stock trio in
-  [Settings ▸ Radio ▸ Rig & CAT](settings-reference.md#rig--cat): **None**, **Rig**
+  [Settings ▸ Radio ▸ More radio settings](settings-reference.md#more-radio-settings): **None**, **Rig**
   (VFO B), and **Fake It** (TX audio held to 1500–2000 Hz with the dial shifted
   in 500 Hz steps for a cleaner signal).
 - **A slow CAT link.** With **Rig**, Nexus sends the radio three commands before
@@ -301,7 +301,7 @@ end) is not implemented.
   no reply changes it. A Tx button clicked during an over switches it too.
 - **Decode depth** (Fast / Normal / Deep) and the **decoder passband**
   (default 200–2900 Hz) are in
-  [Settings ▸ FT8 / FT4](settings-reference.md#ft8-and-ft4).
+  [Settings ▸ FT8 and FT4](settings-reference.md#ft8-and-ft4).
 - **`F6`** re-decodes the retained last period and adds only what the first pass
   missed. **`Esc`** halts TX, **`F4`** clears the DX call, **`Alt+1`–`Alt+6`**
   fire the Tx slots.
@@ -318,7 +318,7 @@ end) is not implemented.
 
 Nexus speaks WSJT-X's UDP protocol byte-for-byte, so **GridTracker, JTAlert, and your logger see Nexus as WSJT-X**
 once you turn on **WSJT-X UDP API** in
-[Settings ▸ Services ▸ Integrations & Feeds](settings-reference.md#integrations--feeds).
+[Settings ▸ Other programs ▸ WSJT-X and programs that speak its UDP](settings-reference.md#wsjt-x-and-programs-that-speak-its-udp).
 It is off by default; its address already matches WSJT-X's default, so nothing
 else needs setting. Outbound Heartbeat / Status / Decode /
 QsoLogged and inbound HaltTx / Clear / Replay / Location / HighlightCallsign all
@@ -339,7 +339,7 @@ welcome screen offers it once (on a new install, a step after the setup wizard) 
 unticked nothing is sent. About once a minute
 Nexus sends your callsign, four-character locator, band and mode and the callsigns you are
 decoding, and after each station you call at least twice it sends one record of how the call
-ended; your station power and antenna go from your Station settings, never asked again. With
+ended; your station power and antenna go from your settings, never asked again. With
 **Share what my radio decodes** on, it also sends, about once a minute, the FT8 and FT4 messages Nexus itself decoded, with your callsign as the receiver, and the periods you transmitted in with
 the message you sent. The welcome screen's tick turns this on with the rest; if you already took part
 before this version, Nexus asks you once, on a page of its own, and sends none of it until you tick
@@ -350,12 +350,12 @@ appear when they are ready. From then on, the server withholds the scores of a f
 so the score can keep being checked, so a station with no chip may simply have one hidden.
 A chip never sorts, filters, alerts or picks: you choose whom to call. Nothing is asked or sent
 during a contest. The switches, the full list of what is sent and the records waiting to go are
-in [Settings ▸ App ▸ Open Spotting Network](settings-reference.md#open-spotting-network).
+in [Settings ▸ Spots and alerts ▸ Open Spotting Network](settings-reference.md#open-spotting-network).
 
 If another app owns the rig, **Companion mode** rides an upstream WSJT-X/JTDX
 decode stream over UDP (default :2237) instead of decoding itself — point it at
 the source in
-[Settings ▸ Services](settings-reference.md#integrations--feeds).
+[Settings ▸ Other programs](settings-reference.md#wsjt-x-and-programs-that-speak-its-udp).
 
 ## Honest limits
 
@@ -422,7 +422,7 @@ On top of the waveform:
   retransmissions are joint-combined (RV0 → RV1 → RV2) until the message lands,
   for a simulated ~+2.5 dB / ~2× completion gain in the marginal zone. A session
   rescue counter in the UI shows how often it saved a frame. Toggle it in
-  [Settings ▸ FT8 / FT4](settings-reference.md#ft8-and-ft4).
+  [Settings ▸ FT8 and FT4](settings-reference.md#ft8-and-ft4).
 - **Coordinated QSY (Roam)** — an announced, plain-text, in-the-clear frequency
   move for keeping an off-grid net together, with deterministic timing and
   automatic return-home on lost sync. It is a net convenience, **not** privacy

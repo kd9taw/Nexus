@@ -5,6 +5,7 @@
 // writes its own key and nothing else (operator ruling, 2026-10-25: both opt-in).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { saveAll } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import { readFileSync } from 'node:fs'
@@ -88,7 +89,7 @@ beforeEach(() => {
   api.get('getSerialPortsDetailed').mockImplementation(() => Promise.resolve([]))
   api.get('getBandPlan').mockImplementation(() => Promise.resolve([]))
   api.get('getAudioDevices').mockImplementation(() => Promise.resolve({ input: [], output: [] }))
-  api.get('getCredentialsStatus').mockImplementation(() => Promise.resolve({}))
+  api.get('getCredentialsStatus').mockImplementation(() => Promise.resolve([]))
   api.get('detectRigs').mockImplementation(() => Promise.resolve([]))
   api.get('appVersion').mockImplementation(() => Promise.resolve('1.17.0'))
   api.get('getDxccEntityNames').mockImplementation(() => Promise.resolve([]))
@@ -99,18 +100,15 @@ const wpx = () => screen.getByRole('switch', { name: 'Show WPX prefix needs' })
 const wae = () => screen.getByRole('switch', { name: 'Show WAE country needs' })
 
 async function save(): Promise<Doc> {
-  const before = api.get('setSettings').mock.calls.length
-  fireEvent.click(
-    screen.getAllByRole('button', { name: 'Save' }).find((b) => (b as HTMLButtonElement).type === 'submit')!,
-  )
-  await waitFor(() => expect(api.get('setSettings').mock.calls.length).toBe(before + 1))
-  return api.get('setSettings').mock.calls[before][0] as Doc
+  await saveAll()
+  await waitFor(() => expect(api.get('setSettings')).toHaveBeenCalled())
+  return api.get('setSettings').mock.lastCall![0] as Doc
 }
 
 describe('Settings ▸ Spots & Alerts: the WPX and WAE need switches', () => {
   it('sit in the Alerts section beside the confirmation switch, both off for an older file', async () => {
     renderPanel()
-    fireEvent.click(await screen.findByRole('tab', { name: 'Spots & Alerts' }))
+    fireEvent.click(await screen.findByRole('tab', { name: 'Spots and alerts' }))
     await screen.findByRole('switch', { name: 'Show WPX prefix needs' })
     expect([wpx().getAttribute('aria-checked'), wae().getAttribute('aria-checked')]).toEqual(['false', 'false'])
     const confirm = screen.getByRole('switch', { name: 'Confirmation opportunities' })
@@ -120,7 +118,7 @@ describe('Settings ▸ Spots & Alerts: the WPX and WAE need switches', () => {
 
   it('each writes its own key and leaves the other and the alert switches alone', async () => {
     renderPanel()
-    fireEvent.click(await screen.findByRole('tab', { name: 'Spots & Alerts' }))
+    fireEvent.click(await screen.findByRole('tab', { name: 'Spots and alerts' }))
     await screen.findByRole('switch', { name: 'Show WPX prefix needs' })
     const keep = ['alertNew', 'alertConfirmTier', 'alertDxccBands', 'alertGridBands', 'alertRareGridBands']
     const kept = (d: Doc) => Object.fromEntries(keep.map((k) => [k, d[k]]))
@@ -140,7 +138,7 @@ describe('Settings ▸ Spots & Alerts: the WPX and WAE need switches', () => {
 
   it('the county switch sits with them, is off for an older file, and writes only its own key', async () => {
     renderPanel()
-    fireEvent.click(await screen.findByRole('tab', { name: 'Spots & Alerts' }))
+    fireEvent.click(await screen.findByRole('tab', { name: 'Spots and alerts' }))
     const county = await screen.findByRole('switch', { name: 'Show US county needs' })
     expect(county.getAttribute('aria-checked')).toBe('false')
     expect(county.closest('fieldset')).toBe(wae().closest('fieldset'))
@@ -151,7 +149,7 @@ describe('Settings ▸ Spots & Alerts: the WPX and WAE need switches', () => {
 
   it('counting new modes by class sits with them, is off for an older file, and writes only its own key', async () => {
     renderPanel()
-    fireEvent.click(await screen.findByRole('tab', { name: 'Spots & Alerts' }))
+    fireEvent.click(await screen.findByRole('tab', { name: 'Spots and alerts' }))
     const byClass = await screen.findByRole('switch', { name: 'Count new modes by class' })
     expect(byClass.getAttribute('aria-checked')).toBe('false')
     expect(byClass.closest('fieldset')).toBe(wae().closest('fieldset'))

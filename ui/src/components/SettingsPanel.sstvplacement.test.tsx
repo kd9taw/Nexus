@@ -9,6 +9,7 @@
 // APRS beside RTTY applies: a setting nobody can find is a setting that does not exist.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent } from '@testing-library/react'
+import { findPageRow } from './settingsPages.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import defaultSettings from './__fixtures__/defaultSettings.json'
@@ -94,7 +95,7 @@ beforeEach(() => {
 afterEach(cleanup)
 
 const openTab = async (name: string) =>
-  fireEvent.click(await screen.findByRole('tab', { name }))
+  fireEvent.click(await findPageRow(name))
 
 /** The fieldset a control sits in, by its <legend>. */
 const sectionOf = (el: HTMLElement) =>
@@ -130,7 +131,7 @@ describe('the SSTV section', () => {
     await openTab('SSTV')
     const legends = [...document.querySelectorAll('fieldset legend')].map((l) => l.textContent)
     expect(legends).toEqual(['SSTV'])
-    const tabs = screen.getAllByRole('tab').map((t) => t.textContent)
+    const tabs = screen.getAllByRole('tab', { hidden: true }).map((t) => t.textContent)
     expect(tabs.indexOf('JS8')).toBe(tabs.indexOf('SSTV') - 1)
     expect(tabs.indexOf('APRS')).toBe(tabs.indexOf('SSTV') + 1)
   })

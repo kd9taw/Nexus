@@ -8,7 +8,7 @@ and your logbook and licence privileges wired in.
 
 Phone ships enabled — the wizard turns everything on; there is no mode picker to
 miss it in. No goal profile enables it, though, so if you pick one in
-[Settings ▸ App ▸ Features](settings-reference.md#features), switch Phone
+[Settings ▸ Nexus itself ▸ Features](settings-reference.md#features), switch Phone
 back on there — or take **Everything (expert)**, which includes it.
 
 Phone is in the **Operate** area: click **Operate** in the top bar, then **Phone** in the
@@ -62,7 +62,7 @@ are the two tabs at the lower left.*
 
 **Bands.** One button per band; the band you are on is lit. A band outside your licence's
 plan for phone is dimmed. The grid shows 160 m to 6 m and 2 m to start; to add another
-band (70 cm, say), tick it in [Settings ▸ Station](settings-reference.md#station) under
+band (70 cm, say), tick it in [Settings ▸ You](settings-reference.md#you) under
 My bands. The grid stays the same height however many bands you add: past twelve it scrolls,
 and the band you are on is always scrolled into view. To take a band you never use off the
 grid, right-click it and choose **Hide**, or untick it there.
@@ -89,8 +89,8 @@ frequency follows. To tune from the screen, scroll over a digit, click its top
 half to step it up or its bottom half to step it down, or click **MHz** (or press Enter)
 and type a frequency. The band button beside it opens the band menu. **VFO B** shows where
 the rig transmits when you work split. With split off it shows the frequency VFO B is set to on
-an Icom with **Native Icom CI-V (early access)** turned on (Settings ▸ Radio ▸ Rig & CAT; it is off
-by default) or on the Icom network connection, on an SDR program over TCI, and the Sub receiver on
+an Icom with **Native Icom CI-V (early access)** turned on (Settings ▸ Radio ▸ More radio settings ▸
+Advanced; it is off by default) or on the Icom network connection, on an SDR program over TCI, and the Sub receiver on
 an FTDX101; on any other radio it shows a dash and a short reason. On an Icom it is the VFO you are
 not listening on, so pressing A/B at the radio swaps the names VFO A and VFO B on the two panels;
 the frequencies stay right (the IC-7610 is not affected). If an Icom misses a reply, the dash
@@ -216,7 +216,7 @@ zoom what is already on screen.
 shows the sub receiver's frequency, band, mode and S reading, and a cyan **SUB** line
 marks it on the radio's own scope when it is in view; the line is only a mark, and a click
 on it tunes nothing. Which radios, what each reports and how often it is read are in
-[Settings ▸ Radio ▸ Rig & CAT](settings-reference.md#rig--cat) under Read the sub receiver.
+[Settings ▸ Radio ▸ More radio settings](settings-reference.md#more-radio-settings) under Read the sub receiver.
 
 **Nothing above the transmit strip changes while you transmit.** A panel in the head (the
 scope, the meters, VFO B) cannot be shown, hidden or moved on the air, and the screen says
@@ -249,7 +249,7 @@ there is room to spare, on a very wide window. On any other, hover **TX On** at 
 
 The button at the strip's right end opens **TX Meters, large**, a panel with the same
 readings at a size you can read from across the room. To draw the meters as needles with a peak mark, pick **Needle**
-under TX meters in [Settings ▸ Appearance ▸ Workspace](settings-reference.md#workspace).
+under TX meters in [Settings ▸ Look ▸ Workspace](settings-reference.md#workspace).
 
 ### The panels
 
@@ -278,7 +278,7 @@ screens'.
 
 The **FreeDV** panel shows whether the FreeDV program is connected and the calls it has
 heard; click a call to put it in the log line. It is switched on in
-[Settings ▸ Radio ▸ Transmit limits & sharing](settings-reference.md#transmit-limits--sharing).
+[Settings ▸ Other programs ▸ Contacts other programs log](settings-reference.md#contacts-other-programs-log).
 
 To move, resize or swap panels, or to add a Conditions panel such as the Clock or Space
 weather, use **⠿ Arrange**. The first change makes a board of your own; the factory board
@@ -478,12 +478,13 @@ The file is written with crash-safe headers, and a recording you forget stops it
 
 To keep a short recording of every contact without pressing anything, turn on
 **Save a WAV per logged QSO** in
-[Settings ▸ Services ▸ Integrations & Feeds](settings-reference.md#integrations--feeds): on each log, Nexus saves about the last 60 seconds of receive audio.
+[Settings ▸ Logbook ▸ Recordings of contacts](settings-reference.md#recordings-of-contacts): on each log, Nexus saves about the last 60 seconds of receive audio.
 
 ![The Save a WAV per logged QSO switch in Settings.](../img/manual/phone-qso-recording.webp)
 
-*Settings ▸ Services ▸ Integrations & Feeds in Nexus 1.26.0-beta.7. The per-period setting
-under it is a decoder-debugging tool, not a QSO recorder: "All" writes about 2 GB a day.*
+*The switch in Nexus 1.26.0-beta.7. The per-period setting under it in the picture is now on
+Settings ▸ Nexus itself: a decoder-debugging tool, not a QSO recorder ("All" writes about 2 GB a
+day).*
 
 ## Field Day and logging
 
@@ -498,7 +499,7 @@ the dial do the same, turn on **Wipe an unlogged call when I QSY** in
 [Settings ▸ Logbook](settings-reference.md#log-line), under Log line.
 
 Licence-class enforcement hard-blocks PTT outside your privileges — see
-[Settings ▸ Station](settings-reference.md#station).
+[Settings ▸ You](settings-reference.md#you).
 
 ## Honest limits
 

@@ -7,7 +7,10 @@
 // operator does — a control on a tab that is not rendered must not count as found.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor, within } from '@testing-library/react'
+import { pageRow } from './settingsPages.testkit'
+import { keepsWhatItIsSent, saveAll } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
+import { openService } from './serviceLine.testkit'
 import type { FeaturesApi } from '../useFeatures'
 import defaultSettings from './__fixtures__/defaultSettings.json'
 import { CALL_CARD_HOVER_KEY } from '../features/callCardHover'
@@ -91,6 +94,7 @@ afterEach(cleanup)
 async function openTab(name: string) {
   render(
     <SettingsPanel
+      target="station"
       activeRadioId={0}
       scale={1 as never}
       scaleMode={'auto' as never}
@@ -104,7 +108,7 @@ async function openTab(name: string) {
     />,
   )
   await screen.findAllByDisplayValue('KD9TAW')
-  fireEvent.click(screen.getByRole('tab', { name }))
+  fireEvent.click(pageRow(name))
 }
 
 const section = (id: string) => {
@@ -115,15 +119,13 @@ const section = (id: string) => {
 
 /** The footer Save, and what it sent. */
 async function saved(): Promise<Record<string, unknown>> {
-  fireEvent.click(
-    screen.getAllByRole('button', { name: 'Save' }).find((b) => (b as HTMLButtonElement).type === 'submit')!,
-  )
+  await saveAll()
   await waitFor(() => expect(api.get('setSettings')).toHaveBeenCalled())
   const calls = api.get('setSettings').mock.calls
   return calls[calls.length - 1][0] as Record<string, unknown>
 }
 
-const MOVED = ['logbook-display', 'logbook-history', 'callbook', 'connections-b4', 'lotw-users', 'callsign-state', 'country-file']
+const MOVED = ['logbook-display', 'logbook-history', 'connections-b4', 'lotw-users', 'callsign-state', 'country-file']
 
 describe('Settings ▸ Logbook', () => {
   it('is a tab of its own and holds every moved section', async () => {
@@ -131,34 +133,38 @@ describe('Settings ▸ Logbook', () => {
     for (const id of MOVED) expect(document.getElementById(`settings-${id}`), id).not.toBeNull()
   })
 
-  it('Services (once Logging & Connectors) keeps the sign-ins and uploads, and none of the moved sections', async () => {
-    await openTab('Services')
+  it('Uploads and lookups (once Logging & Connectors) has the sign-ins, the uploads and the callbook, and none of the moved sections', async () => {
+    await openTab('Uploads and lookups')
     for (const id of MOVED) expect(document.getElementById(`settings-${id}`), id).toBeNull()
     const conf = section('confirmations')
+    await openService('LoTW')
+    await openService('QRZ')
     expect(conf.getByRole('textbox', { name: /^LoTW username/ })).toBeTruthy()
     expect(conf.getByRole('switch', { name: /Auto-upload QSOs to QRZ/ })).toBeTruthy()
     expect(conf.getByPlaceholderText('from your QRZ logbook settings page')).toBeTruthy()
-    // The callbook lookup sign-ins and the cache left with the lookups.
+    // The callbook lookup sign-ins and the cache are the callbook's own section, not the uploads'.
     expect(conf.queryByRole('textbox', { name: /^QRZ username/ })).toBeNull()
     expect(conf.queryByRole('textbox', { name: /^HamQTH username/ })).toBeNull()
     expect(conf.queryByRole('spinbutton', { name: /^Keep answers for/ })).toBeNull()
-    expect(document.getElementById('settings-integrations-feeds')).not.toBeNull()
+    expect(document.getElementById('settings-callbook')).not.toBeNull()
   })
 
-  it('the controls it left behind are gone from Appearance and App (once Config)', async () => {
-    await openTab('Appearance')
+  it('the controls it left behind are gone from Maps and waterfall and Nexus itself (once Appearance and Config)', async () => {
+    await openTab('Maps and waterfall')
     expect(screen.queryByRole('checkbox', { name: 'Open the station card when the pointer rests on a call' })).toBeNull()
     expect(section('map-globe').queryByRole('button', { name: 'Reset' })).toBeNull()
     // Positive control: the globe switch stayed with the map.
     expect(section('map-globe').getByRole('checkbox', { name: 'Show the 3-D globe above the Logbook' })).toBeTruthy()
-    fireEvent.click(screen.getByRole('tab', { name: 'App' }))
-    expect(section('data-folder').queryByRole('spinbutton', { name: /^Keep deleted contacts/ })).toBeNull()
+    fireEvent.click(screen.getByRole('tab', { name: 'Nexus itself' }))
+    expect(document.getElementById('settings-app-updates'), 'the page is open').not.toBeNull()
+    expect(screen.queryByRole('spinbutton', { name: /^Keep deleted contacts/ })).toBeNull()
   })
 })
 
 describe('each moved control reads and writes the same setting', () => {
   it('callbook lookups: QRZ and HamQTH usernames, callook.info and the cache days', async () => {
-    await openTab('Logbook')
+    keepsWhatItIsSent(api)
+    await openTab('Uploads and lookups')
     const cb = section('callbook')
     const qrz = cb.getByRole('textbox', { name: /^QRZ username/ }) as HTMLInputElement
     const hamqth = cb.getByRole('textbox', { name: /^HamQTH username/ }) as HTMLInputElement
@@ -174,12 +180,12 @@ describe('each moved control reads and writes the same setting', () => {
   })
 
   it('callbook lookups credit HamQTH where the operator sees it', async () => {
-    await openTab('Logbook')
+    await openTab('Uploads and lookups')
     section('callbook').getByText('Data provided by HamQTH.com.')
   })
 
   it('callbook cache: Refresh and Clear call the same verbs', async () => {
-    await openTab('Logbook')
+    await openTab('Uploads and lookups')
     const cb = section('callbook')
     fireEvent.change(cb.getByRole('textbox', { name: 'Refresh this call' }), { target: { value: 'W1AW' } })
     fireEvent.click(cb.getByRole('button', { name: 'Refresh' }))
@@ -208,6 +214,7 @@ describe('each moved control reads and writes the same setting', () => {
   })
 
   it('worked-before and the LoTW users list', async () => {
+    keepsWhatItIsSent(api)
     await openTab('Logbook')
     const b4 = section('connections-b4').getByRole('switch', { name: /^Match mode too/ })
     expect(b4.getAttribute('aria-checked')).toBe('true')

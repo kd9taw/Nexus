@@ -40,6 +40,8 @@ export function RadioSwitcher({ radios, pegged, onSwitch, onTogglePeg }: Props) 
                 ? t('radios.switcher.active.title', { name: r.name, band: r.band, freq })
                 : catDead && r.catRefused
                   ? t('radios.switcher.catRefused.title', { name: r.name })
+                  : catDead && r.catUnconfirmed
+                    ? `${r.name}: ${t('settings.rigControl.hamlibCannotConfirmHolds')}`
                   : catDead
                     ? t('radios.switcher.catDead.title', { name: r.name })
                     : t('radios.switcher.switch.title', {

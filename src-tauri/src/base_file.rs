@@ -173,7 +173,7 @@ impl Part {
                 let (to, back) = if *on { ("on", "off") } else { ("off", "on") };
                 (
                     format!("the change of simultaneous radios to {to}"),
-                    format!("To try again, switch them {back} and save, then switch them {to} and save."),
+                    format!("To try again, switch them {back}, then switch them {to}."),
                 )
             }
             Part::Added(new) => (

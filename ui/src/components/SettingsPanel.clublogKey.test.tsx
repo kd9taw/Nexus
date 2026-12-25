@@ -6,6 +6,7 @@
 // all: the field says whether the station has one saved, and takes nothing.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, act, waitFor } from '@testing-library/react'
+import { saveAll } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import { pushToast } from '../toast'
@@ -264,10 +265,7 @@ describe('the ClubLog key while a stream watches the station', () => {
     await tell(true)
     await waitFor(() => expect(url().disabled).toBe(true))
     expect(url().value, 'typed before the lock').toBe('https://collector.example')
-    const save = (await screen.findAllByRole('button', { name: t('settings.panel.save') })).find(
-      (b) => (b as HTMLButtonElement).type === 'submit',
-    ) as HTMLButtonElement
-    fireEvent.click(save)
+    await saveAll()
     // The station kept its own; the form shows it after the save, and says so.
     await waitFor(() => expect(url().value).toBe('https://log.shack.example'))
     expect(vi.mocked(pushToast)).toHaveBeenCalledWith(t('settings.stationOnly.kept'), 'info')
@@ -277,10 +275,7 @@ describe('the ClubLog key while a stream watches the station', () => {
     await open({ clublogApiKey: KEY, cloudlogUrl: 'https://log.shack.example' }, false)
     const url = () => document.querySelector('[data-setting="cloudlogUrl"]') as HTMLInputElement
     fireEvent.change(url(), { target: { value: 'https://collector.example' } })
-    const save = (await screen.findAllByRole('button', { name: t('settings.panel.save') })).find(
-      (b) => (b as HTMLButtonElement).type === 'submit',
-    ) as HTMLButtonElement
-    fireEvent.click(save)
+    await saveAll()
     await waitFor(() => expect(api.get('getSettings').mock.calls.length).toBeGreaterThan(1))
     expect(url().value).toBe('https://collector.example')
     expect(vi.mocked(pushToast)).not.toHaveBeenCalledWith(t('settings.stationOnly.kept'), 'info')
@@ -291,7 +286,7 @@ describe('the ClubLog key while a stream watches the station', () => {
     api.get('getConnectionLog').mockImplementation(() =>
       watching.on ? Promise.reject(new Error('refused')) : Promise.resolve([line]),
     )
-    await open({}, false, 'services')
+    await open({}, false, 'uploads')
     await waitFor(() => expect(document.body.innerHTML).toContain('FAKE-LINE-0001'))
     await tell(true)
     await waitFor(() => expect(document.body.innerHTML).not.toContain('FAKE-LINE-0001'))

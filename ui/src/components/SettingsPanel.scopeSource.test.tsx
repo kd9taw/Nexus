@@ -6,6 +6,7 @@
 // and the line about feeding the receiver safely; and Save writes all four as the operator set them.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { keepsWhatItIsSent, saveAll } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import defaultSettings from './__fixtures__/defaultSettings.json'
@@ -135,10 +136,7 @@ async function openRadioTab() {
 
 /** Save, and the whole settings it saved. */
 async function saved(): Promise<Record<string, unknown>> {
-  const save = screen
-    .getAllByRole('button', { name: 'Save' })
-    .find((b) => (b as HTMLButtonElement).type === 'submit')!
-  fireEvent.click(save)
+  await saveAll()
   await waitFor(() => expect(api.get('setSettings')).toHaveBeenCalled())
   const calls = api.get('setSettings').mock.calls
   return calls[calls.length - 1][0] as Record<string, unknown>
@@ -154,7 +152,7 @@ beforeEach(() => {
   api.get('getSerialPortsDetailed').mockImplementation(() => Promise.resolve([]))
   api.get('getBandPlan').mockImplementation(() => Promise.resolve([]))
   api.get('getAudioDevices').mockImplementation(() => Promise.resolve({ input: [], output: [] }))
-  api.get('getCredentialsStatus').mockImplementation(() => Promise.resolve({}))
+  api.get('getCredentialsStatus').mockImplementation(() => Promise.resolve([]))
   api.get('detectRigs').mockImplementation(() => Promise.resolve([]))
   api.get('appVersion').mockImplementation(() => Promise.resolve('1.6.1'))
   api.get('getSettings').mockImplementation(() => Promise.resolve(settingsWith([FTDX10])))
@@ -193,6 +191,7 @@ describe('Settings ▸ Radio ▸ Scope source', () => {
   })
 
   it('saves the source, the address, the port and the follow mode the operator set', async () => {
+    keepsWhatItIsSent(api)
     await openRadioTab()
     fireEvent.change(control('Draw the scope from'), { target: { value: 'sdrconnect' } })
     await waitFor(() => expect(labels()).toContain('WebSocket API port'))

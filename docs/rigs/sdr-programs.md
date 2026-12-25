@@ -100,7 +100,7 @@ is not a Network Address: for it, choose **Connection ▸ TCI** instead, as
 **Expected result:** the frequency in Nexus follows Thetis. For FT8 Nexus
 asks for the radio's data mode, which Thetis shows as **DIGU**.
 
-Leave **rigctld TCP Port**, under **Advanced**, as it is. It is the port
+Leave **rigctld TCP Port**, in **Settings ▸ Other programs**, as it is. It is the port
 Nexus's own rigctld listens on, and it has to be a different number from
 Thetis's.
 

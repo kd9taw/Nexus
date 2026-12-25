@@ -10,6 +10,7 @@
 // next launch.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor, act } from '@testing-library/react'
+import { saveAll } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import defaultSettings from './__fixtures__/defaultSettings.json'
@@ -123,7 +124,7 @@ beforeEach(() => {
   api.get('getSerialPortsDetailed').mockImplementation(() => Promise.resolve([]))
   api.get('getBandPlan').mockImplementation(() => Promise.resolve([]))
   api.get('getAudioDevices').mockImplementation(() => Promise.resolve({ input: [], output: [] }))
-  api.get('getCredentialsStatus').mockImplementation(() => Promise.resolve({}))
+  api.get('getCredentialsStatus').mockImplementation(() => Promise.resolve([]))
   api.get('detectRigs').mockImplementation(() => Promise.resolve([]))
   api.get('appVersion').mockImplementation(() => Promise.resolve('1.0.1'))
   api.get('getDxccEntityNames').mockImplementation(() =>
@@ -135,7 +136,7 @@ afterEach(cleanup)
 
 async function openSounds() {
   renderPanel()
-  fireEvent.click(await screen.findByRole('tab', { name: 'Spots & Alerts' }))
+  fireEvent.click(await screen.findByRole('tab', { name: 'Spots and alerts' }))
   const legend = (await screen.findAllByText('Alert sounds')).find((el) => el.tagName === 'LEGEND')!
   return legend.closest('fieldset') as HTMLFieldSetElement
 }
@@ -148,11 +149,8 @@ const tone = (sound: string) => screen.getByRole('combobox', { name: `${sound}: 
 const ALERTS = ['My call', 'New DXCC and grid alerts', 'CQ calls', 'New POTA activation']
 const CUES = ['TX / RX earcon', 'Decode-batch tick', 'CW turn sound', 'Log prompt sound']
 
-function clickSave() {
-  const save = screen
-    .getAllByRole('button', { name: 'Save' })
-    .find((b) => (b as HTMLButtonElement).type === 'submit')!
-  fireEvent.click(save)
+async function clickSave() {
+  await saveAll()
 }
 const lastSaved = () => {
   const calls = api.get('setSettings').mock.calls
@@ -160,7 +158,7 @@ const lastSaved = () => {
 }
 async function save() {
   const before = api.get('setSettings').mock.calls.length
-  clickSave()
+  await clickSave()
   await waitFor(() => expect(api.get('setSettings').mock.calls.length).toBeGreaterThan(before))
   return lastSaved()
 }

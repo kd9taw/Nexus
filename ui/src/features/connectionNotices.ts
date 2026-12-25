@@ -94,7 +94,7 @@ interface Fault {
 const down = (f: FeedStatus | undefined): boolean => f?.state === 'connecting' || f?.state === 'reconnecting'
 
 function feedFault(service: string): Fault {
-  return { message: t('shell.serviceNotice.feed', { service }), where: 'integrations-feeds' }
+  return { message: t('shell.serviceNotice.feed', { service }), where: 'spot-sources' }
 }
 
 /** Raise `fault`'s notice once it has stood for `graceMs`, once an episode; take it down when it

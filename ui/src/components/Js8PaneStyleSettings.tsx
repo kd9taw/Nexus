@@ -34,6 +34,7 @@ import {
   type Js8PaneStyle,
   type Js8Theme,
 } from '../features/js8PaneStyle'
+import { Help } from './SettingsHelp'
 
 /** The samples' data: a received line, my own, a list row's offset and report, a compose line. */
 const SAMPLE_TIME = '12:34:56'
@@ -228,7 +229,7 @@ export function Js8PaneStyleSettings({
   return (
     <div className="settings-featgroup js8-style">
       <span className="settings-featgroup-title">{t('settings.js8.style.title')}</span>
-      <span className="settings-hint">{t('settings.js8.style.hint', { theme: themeName })}</span>
+      <Help k="settings.js8.style.hint" vals={{ theme: themeName }} />
       <datalist id="js8-style-families">
         {GENERIC_FAMILIES.map((f) => (
           <option key={f} value={f} />

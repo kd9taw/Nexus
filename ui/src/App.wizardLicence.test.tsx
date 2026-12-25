@@ -9,6 +9,7 @@
 // lockout off). Once the wizard writes a class, a second run in the same session opens on it.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, cleanup, waitFor, fireEvent, screen, within } from '@testing-library/react'
+import { findPageRow } from './components/settingsPages.testkit'
 import type { AppSnapshot } from './types'
 import defaultSettings from './components/__fixtures__/defaultSettings.json'
 import { EN } from './i18n'
@@ -204,8 +205,8 @@ async function openRerun(from: 'radio' | 'app') {
   const rail = within(screen.getByRole('navigation', { name: EN['frame.areas.aria'] }))
   const gear = rail.queryByRole('button', { name: EN['nav.settings.label'] })
   if (gear && gear.getAttribute('aria-current') !== 'page') fireEvent.click(gear)
-  fireEvent.click(await screen.findByRole('tab', { name: EN[`settings.tabs.${from}`] }))
-  const name = from === 'radio' ? /Re-run setup wizard/ : EN['settings.features.rerunWizard']
+  fireEvent.click(await findPageRow(EN[`settings.tabs.${from}`]))
+  const name = from === 'radio' ? /^Re-run setup wizard/ : EN['settings.features.rerunWizard']
   fireEvent.click(await screen.findByRole('button', { name }))
   await screen.findByRole('heading', { name: EN['setup.station.title'] })
 }

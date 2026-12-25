@@ -20,7 +20,7 @@ the **open at launch** tick. The rows are documentation fixtures, not a target.*
 Each row is one opportunity, ranked by value to your log:
 
 - **watch list** (120) — a station on your watch list
-  ([Settings ▸ Spots & Alerts](settings-reference.md#spots--alerts)): by call, prefix, country or
+  ([Settings ▸ Spots and alerts](settings-reference.md#spots-and-alerts)): by call, prefix, country or
   grid, worked or not. It is on the board whenever it is heard, even when it advances nothing, and
   nothing outranks it,
 - **ATNO** (all-time-new-one, 100) — an entity you've never worked,
@@ -91,14 +91,14 @@ sort order and color:
 
 | Need tag | Priority |
 |-----------|----------|
-| `Wanted` — on your watch list (Settings ▸ Spots & Alerts), heard, worked or not | 120 |
+| `Wanted` — on your watch list (Settings ▸ Spots and alerts), heard, worked or not | 120 |
 | `NewEntity` — ATNO, an all-time new DXCC entity | 100 |
 | `NewIota` — new IOTA island group, any band | 80 |
 | `NewZone` — new CQ zone (WAZ) | 70 |
 | `NewState` — new state (WAS) | 60 |
 | `NewGrid` — new Maidenhead square | 55 |
 | `NewBand` — new band-slot | 50 |
-| `NewMode` — new mode for the entity, any band; each mode counts on its own (FT8 and FT4 apart, USB and LSB both SSB). A station heard in a mode no contact is logged in (a WSPR beacon, VarAC) counts by its class. With **Settings ▸ Spots & Alerts ▸ Alerts ▸ Count new modes by class** on, CW, phone and digital are the only three modes, as for DXCC | 30 |
+| `NewMode` — new mode for the entity, any band; each mode counts on its own (FT8 and FT4 apart, USB and LSB both SSB). A station heard in a mode no contact is logged in (a WSPR beacon, VarAC) counts by its class. With **Settings ▸ Spots and alerts ▸ Alerts ▸ Count new modes by class** on, CW, phone and digital are the only three modes, as for DXCC | 30 |
 | `NewPark` — a park or summit not yet worked in the activation running now | 20 |
 | `Confirm` — confirmation opportunity | 10 |
 | `Dxped` — active DXpedition chip | 0 |
@@ -186,9 +186,9 @@ Filters persist across restarts. **Filter** opens the chips, in these groups:
 
 - **Need type** — All, Watch list, ATNO, New band, New mode, New zone, New grid, New state,
   New IOTA, New park, Unconfirmed, then the programme chips DXped, POTA, SOTA and WWFF. **Watch list** keeps exactly the
-  stations on your watch list ([Settings ▸ Spots & Alerts](settings-reference.md#spots--alerts))
+  stations on your watch list ([Settings ▸ Spots and alerts](settings-reference.md#spots-and-alerts))
   that are on the air, and follows an edit of the list straight away. **ATNO** and **New grid**
-  filter within the bands chosen under [Settings ▸ Spots & Alerts ▸ Alerts](settings-reference.md#alerts)
+  filter within the bands chosen under [Settings ▸ Spots and alerts ▸ Alerts](settings-reference.md#alerts)
   (New DXCC, New grid, Rare grid 💎): with New grid and Rare grid 💎 at VHF+, the defaults, no HF
   grid is listed however the chips are set. The alert switch beside those menus turns the sound and the pop-up
   on and off and changes nothing on the board.
@@ -205,11 +205,11 @@ Filters persist across restarts. **Filter** opens the chips, in these groups:
 
 **Clear** wipes them all. Which chips are offered follows what your station can produce:
 CW and Phone rows appear **only when those operating modes are enabled**
-([Settings ▸ App ▸ Features](settings-reference.md#features)), so a
+([Settings ▸ Nexus itself ▸ Features](settings-reference.md#features)), so a
 digital-only operator's board stays clean. This is also why phone/SSB needs can
 look sparse: RBN auto-spots only CW and digital, so SSB needs come from the
 human DX cluster — see which cluster nodes are working, or list your own, in
-[Settings ▸ Services](settings-reference.md#integrations--feeds).
+[Settings ▸ Spots and alerts](settings-reference.md#where-spots-come-from-and-who-hears-you).
 
 ### As a box on Conditions or beside your cockpit
 

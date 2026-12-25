@@ -14,6 +14,8 @@
 // blocked by a field it will never use.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor, within } from '@testing-library/react'
+import { findPageRow } from './settingsPages.testkit'
+import { saveAll, saveSomethingElse } from './settingsSave.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import defaultSettings from './__fixtures__/defaultSettings.json'
@@ -155,18 +157,15 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-/** The footer Save (`type="submit"`) — other sections carry their own "Save …" buttons. */
+/** Everything on the page saved. */
 async function clickSave() {
-  const save = (await screen.findAllByRole('button', { name: 'Save' })).find(
-    (b) => (b as HTMLButtonElement).type === 'submit',
-  )!
-  fireEvent.click(save)
+  await saveAll()
 }
 
 describe('a blank position name refuses a club-sync save', () => {
   /** The Contesting tab has to be on screen before its controls can be driven. */
   async function openContesting() {
-    fireEvent.click(await screen.findByRole('tab', { name: /contesting/i }))
+    fireEvent.click(await findPageRow('Contests'))
   }
 
   it('refuses the save that TURNS HOSTING ON with the name box empty, and marks the box', async () => {
@@ -179,12 +178,12 @@ describe('a blank position name refuses a club-sync save', () => {
     fireEvent.click(await screen.findByRole('switch', { name: 'Enable club event hosting' }))
     await clickSave()
 
-    expect(await screen.findByText(/Name this position on the Contesting tab/)).toBeTruthy()
+    expect(await screen.findByText(/Name this position in Settings ▸ Contests/)).toBeTruthy()
     // Refused, not saved-then-warned: nobody starts hosting as a nameless row on the board.
     expect(api.get('setSettings')).not.toHaveBeenCalled()
     // …and the operator is told WHICH box, not just which tab. The callsign refusal has always
     // marked its field; a refusal that only names a tab is half an answer.
-    const box = screen.getByLabelText(/Position name/) as HTMLInputElement
+    const box = screen.getByLabelText(/Position name/, { selector: 'input' }) as HTMLInputElement
     expect(box.getAttribute('aria-invalid')).toBe('true')
   })
 
@@ -202,7 +201,7 @@ describe('a blank position name refuses a club-sync save', () => {
     })
     await clickSave()
 
-    expect(await screen.findByText(/Name this position on the Contesting tab/)).toBeTruthy()
+    expect(await screen.findByText(/Name this position in Settings ▸ Contests/)).toBeTruthy()
     expect(api.get('setSettings')).not.toHaveBeenCalled()
   })
 
@@ -212,10 +211,10 @@ describe('a blank position name refuses a club-sync save', () => {
     )
     renderPanel()
     await openContesting()
-    fireEvent.change(await screen.findByLabelText(/Position name/), { target: { value: '  ' } })
+    fireEvent.change(await screen.findByLabelText(/Position name/, { selector: 'input' }), { target: { value: '  ' } })
     await clickSave()
 
-    expect(await screen.findByText(/Name this position on the Contesting tab/)).toBeTruthy()
+    expect(await screen.findByText(/Name this position in Settings ▸ Contests/)).toBeTruthy()
     expect(api.get('setSettings')).not.toHaveBeenCalled()
   })
 
@@ -231,10 +230,10 @@ describe('a blank position name refuses a club-sync save', () => {
       Promise.resolve(settingsFixture({ fdHostEnable: true, fdPositionName: '' })),
     )
     renderPanel()
-    await clickSave()
+    await saveSomethingElse()
 
     await waitFor(() => expect(api.get('setSettings')).toHaveBeenCalled())
-    expect(screen.queryByText(/Name this position on the Contesting tab/)).toBeNull()
+    expect(screen.queryByText(/Name this position in Settings ▸ Contests/)).toBeNull()
   })
 
   it('POSITIVE CONTROL: a named position turning hosting on saves', async () => {
@@ -247,7 +246,7 @@ describe('a blank position name refuses a club-sync save', () => {
     await clickSave()
 
     await waitFor(() => expect(api.get('setSettings')).toHaveBeenCalled())
-    expect(screen.queryByText(/Name this position on the Contesting tab/)).toBeNull()
+    expect(screen.queryByText(/Name this position in Settings ▸ Contests/)).toBeNull()
   })
 
   it('POSITIVE CONTROL: a station with no club sync at all is not asked for one', async () => {
@@ -259,10 +258,10 @@ describe('a blank position name refuses a club-sync save', () => {
       ),
     )
     renderPanel()
-    await clickSave()
+    await saveSomethingElse()
 
     await waitFor(() => expect(api.get('setSettings')).toHaveBeenCalled())
-    expect(screen.queryByText(/Name this position on the Contesting tab/)).toBeNull()
+    expect(screen.queryByText(/Name this position in Settings ▸ Contests/)).toBeNull()
   })
 })
 
@@ -272,7 +271,7 @@ describe('a blank position name refuses a club-sync save', () => {
 // holds.
 describe('the Club Sync section says it will not run a contest the club log cannot run', () => {
   async function openContesting() {
-    fireEvent.click(await screen.findByRole('tab', { name: /contesting/i }))
+    fireEvent.click(await findPageRow('Contests'))
   }
 
   it('names the selected contest and the reason, before the switch is turned on', async () => {
@@ -340,7 +339,7 @@ describe('the Club Sync section says it will not run a contest the club log cann
 // to type; and an empty search said "same network?" and nothing else.
 describe('the club section says where the club link stands', () => {
   async function openContesting() {
-    fireEvent.click(await screen.findByRole('tab', { name: /contesting/i }))
+    fireEvent.click(await findPageRow('Contests'))
   }
   const LINK: ClubLink = {
     role: 'position',
@@ -415,7 +414,7 @@ describe('clicking a found club event joins it', () => {
   const HOSTING_REASON = 'Hosting — this position joins its own event automatically.'
 
   async function openContesting() {
-    fireEvent.click(await screen.findByRole('tab', { name: /contesting/i }))
+    fireEvent.click(await findPageRow('Contests'))
   }
   /** The backend's settings, as the shell keeps them: get_settings reads them, set_settings
    *  replaces them. `elsewhere` is another writer (Remote's settings, say). */
@@ -465,7 +464,7 @@ describe('clicking a found club event joins it', () => {
     const join = await findEvents()
     expect(join.textContent).toBe('Join ILQP rehearsal — 192.168.1.20:42073')
     expect(join.title).toBe(
-      'Join the event at 192.168.1.20:42073 now. This saves only the join address; other changes here still need Save.',
+      'Join the event at 192.168.1.20:42073 now. This saves only the join address.',
     )
   })
 
@@ -628,7 +627,9 @@ describe('clicking a found club event joins it', () => {
       }),
     )
     await openContesting()
+    api.get('setSettings').mockRejectedValueOnce('The disk is full')
     fireEvent.click(await screen.findByRole('switch', { name: 'Disable club event hosting' }))
+    await screen.findByText('The disk is full')
     expect(joinBox().disabled).toBe(false)
     const join = await findEvents()
     expect(join.disabled).toBe(true)
@@ -662,9 +663,9 @@ describe('clicking a found club event joins it', () => {
     renderPanel()
     await openContesting()
     fireEvent.click(await findEvents())
-    expect(await within(findBlock()).findByText(/^Name this position on the Contesting tab/)).toBeTruthy()
+    expect(await within(findBlock()).findByText(/^Name this position in Settings ▸ Contests/)).toBeTruthy()
     expect(saves()).toHaveLength(0)
-    const box = screen.getByLabelText(/Position name/) as HTMLInputElement
+    const box = screen.getByLabelText(/Position name/, { selector: 'input' }) as HTMLInputElement
     expect(box.getAttribute('aria-invalid')).toBe('true')
   })
 
@@ -672,9 +673,9 @@ describe('clicking a found club event joins it', () => {
     backend(settingsFixture({ fdJoinAddr: '', fdPositionName: '' }))
     renderPanel()
     await openContesting()
-    fireEvent.change(await screen.findByLabelText(/Position name/), { target: { value: 'SSB tent' } })
+    fireEvent.change(await screen.findByLabelText(/Position name/, { selector: 'input' }), { target: { value: 'SSB tent' } })
     fireEvent.click(await findEvents())
-    expect(await within(findBlock()).findByText(/^Name this position on the Contesting tab/)).toBeTruthy()
+    expect(await within(findBlock()).findByText(/^Name this position in Settings ▸ Contests/)).toBeTruthy()
     expect(saves()).toHaveLength(0)
   })
 
@@ -695,7 +696,7 @@ describe('clicking a found club event joins it', () => {
   // the click, where the line would have.
   describe('for a contest club sync cannot run', () => {
     const NOT_LOADED =
-      'Club sync does not run Illinois QSO Party: the contest rules this Nexus loaded do not include it. Check for rules updates on the Contesting tab in Settings (new rules apply when Nexus starts again), or pick another contest. This station does not host or join a club event, and each position keeps its own log.'
+      'Club sync does not run Illinois QSO Party: the contest rules this Nexus loaded do not include it. Check for rules updates in Settings ▸ Contests (new rules apply when Nexus starts again), or pick another contest. This station does not host or join a club event, and each position keeps its own log.'
     const SERIAL =
       'Club sync does not run ARRL November Sweepstakes (CW): its serial numbers must run in one sequence for the whole entry, and every position would give out its own. This station does not host or join a club event, and each position keeps its own log.'
     /** The station's preview of the saved pick: the contest its loaded rules resolve that pick to. */
@@ -780,7 +781,7 @@ describe('clicking a found club event joins it', () => {
       await openContesting()
       await screen.findByText(NOT_LOADED)
       fireEvent.click(await findEvents())
-      expect(await within(findBlock()).findByText(/^Name this position on the Contesting tab/)).toBeTruthy()
+      expect(await within(findBlock()).findByText(/^Name this position in Settings ▸ Contests/)).toBeTruthy()
       expect(saves()).toHaveLength(0)
       expect(screen.getAllByText(NOT_LOADED)).toHaveLength(1)
     })
@@ -818,8 +819,10 @@ describe('clicking a found club event joins it', () => {
       await openContesting()
       await screen.findByText(NOT_LOADED)
       // Picked and not saved: the section's first line speaks for the picker, so it goes.
+      api.get('setSettings').mockRejectedValueOnce('The disk is full')
       fireEvent.click(contestChip('ARRL Field Day'))
       expect(screen.queryByText(NOT_LOADED)).toBeNull()
+      await screen.findByText('The disk is full')
       fireEvent.click(await findEvents())
       await waitFor(() => expect(onSaved).toHaveBeenCalled())
       rerender(panel(undefined, onSaved))

@@ -602,7 +602,7 @@ export const SIGNAL_TOKEN_PREFIXES: readonly string[] = [
   '--pota-dim',
 ]
 /** Single-name signal tokens. */
-export const SIGNAL_TOKENS: readonly string[] = ['--tx', '--rx']
+export const SIGNAL_TOKENS: readonly string[] = ['--tx', '--rx', '--setting-changed']
 
 export const isSignalToken = (t: string): boolean => SIGNAL_TOKENS.includes(t) || SIGNAL_TOKEN_PREFIXES.some((p) => t.startsWith(p))
 export const isDataToken = (t: string): boolean => DATA_TOKEN_PREFIXES.some((p) => t === p || t.startsWith(p))

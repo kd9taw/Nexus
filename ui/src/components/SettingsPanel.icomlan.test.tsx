@@ -9,6 +9,7 @@
 // that has dropped per-radio fields on Save before.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { openSettled, saveSomethingElse } from './settingsSave.testkit'
 import { SettingsPanel, radioPatch } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import defaultSettings from './__fixtures__/defaultSettings.json'
@@ -134,6 +135,7 @@ function renderPanel() {
 const labels = () => Array.from(document.querySelectorAll('.settings-label')).map((n) => n.textContent)
 
 function connectionSelect(): HTMLSelectElement {
+  openSettled()
   const label = Array.from(document.querySelectorAll('.settings-label')).find(
     (n) => n.textContent === 'Connection',
   )
@@ -152,7 +154,7 @@ beforeEach(() => {
   api.get('getSerialPortsDetailed').mockImplementation(() => Promise.resolve([]))
   api.get('getBandPlan').mockImplementation(() => Promise.resolve([]))
   api.get('getAudioDevices').mockImplementation(() => Promise.resolve({ input: [], output: [] }))
-  api.get('getCredentialsStatus').mockImplementation(() => Promise.resolve({}))
+  api.get('getCredentialsStatus').mockImplementation(() => Promise.resolve([]))
   api.get('detectRigs').mockImplementation(() => Promise.resolve([]))
   api.get('appVersion').mockImplementation(() => Promise.resolve('1.6.1'))
   api.get('icomLanPasswordSaved').mockImplementation(() => Promise.resolve(false))
@@ -167,6 +169,8 @@ describe('the Icom network connection is offered for the six network Icoms', () 
   it('is offered for an IC-7760 and USB stays the selected default', async () => {
     renderPanel()
     fireEvent.click(await screen.findByRole('tab', { name: 'Radio' }))
+    await screen.findByText('Connection')
+    openSettled()
     const option = (await screen.findByRole('option', { name: /Icom network/ })) as HTMLOptionElement
     expect(option.value).toBe('icomlan')
     expect(connectionSelect().value, 'nothing picks it for the operator').toBe('serial')
@@ -176,6 +180,8 @@ describe('the Icom network connection is offered for the six network Icoms', () 
     api.get('getSettings').mockImplementation(() => Promise.resolve(settingsWith(YAESU, [YAESU])))
     renderPanel()
     fireEvent.click(await screen.findByRole('tab', { name: 'Radio' }))
+    await screen.findByText('Connection')
+    openSettled()
     // The control: the Connection control is there, with its usual choices.
     await screen.findByRole('option', { name: /Windows only/i })
     const values = Array.from(connectionSelect().options).map((o) => o.value)
@@ -215,10 +221,7 @@ describe('the network password', () => {
     expect(await screen.findByText(/A password is saved for this radio/)).toBeTruthy()
     expect(field.value, 'the field empties once it is stored').toBe('')
     // A Save of the form now carries no password anywhere.
-    const save = screen
-      .getAllByRole('button', { name: 'Save' })
-      .find((b) => (b as HTMLButtonElement).type === 'submit')!
-    fireEvent.click(save)
+    await saveSomethingElse()
     await waitFor(() => expect(api.get('updateRadioProfile')).toHaveBeenCalled())
     for (const verb of ['updateRadioProfile', 'setSettings']) {
       for (const call of api.get(verb).mock.calls) {
@@ -243,10 +246,7 @@ describe('the network fields travel with the radio they belong to', () => {
     fireEvent.click(await screen.findByRole('tab', { name: 'Radio' }))
     fireEvent.click((await screen.findAllByRole('button', { name: 'Edit' }))[0])
     expect(await screen.findByText(/Editing Shack 7760/)).toBeTruthy()
-    const save = screen
-      .getAllByRole('button', { name: 'Save' })
-      .find((b) => (b as HTMLButtonElement).type === 'submit')!
-    fireEvent.click(save)
+    await saveSomethingElse()
     await waitFor(() => expect(api.get('updateRadioProfile')).toHaveBeenCalled())
     const calls = api.get('updateRadioProfile').mock.calls
     const [id, patch] = calls[calls.length - 1] as [number, Record<string, unknown>]

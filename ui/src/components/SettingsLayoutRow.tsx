@@ -9,6 +9,7 @@ import { pushToast } from '../toast'
 import { LAYOUTS, layoutLock, switchLayout, useLayout, type Layout } from '../features/layout'
 import { subscribePlaceLocks } from '../features/widgets/boardLocks'
 import { layoutLockReason } from '../shell/LayoutSwitch'
+import { Help, SettingsField } from './SettingsHelp'
 
 export function SettingsLayoutRow() {
   const layout = useLayout()
@@ -19,7 +20,7 @@ export function SettingsLayoutRow() {
     if (!res.ok) pushToast(layoutLockReason(res.lock), 'info')
   }
   return (
-    <div className="settings-field settings-layout-field">
+    <SettingsField as="div" className="settings-field settings-layout-field">
       <span className="settings-label">{t('settings.workspace.layout.label')}</span>
       <div className="theme-switcher" role="group" aria-label={t('settings.workspace.layout.label')}>
         {LAYOUTS.map((l) => (
@@ -36,7 +37,7 @@ export function SettingsLayoutRow() {
           </button>
         ))}
       </div>
-      <span className="settings-hint">{lock ? layoutLockReason(lock) : t('settings.workspace.layout.hint')}</span>
-    </div>
+      <Help k="settings.workspace.layout.hint" stays={lock !== null}>{lock ? layoutLockReason(lock) : t('settings.workspace.layout.hint')}</Help>
+    </SettingsField>
   )
 }

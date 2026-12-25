@@ -418,7 +418,9 @@ function base(snapshot: AppSnapshot, settings: Record<string, unknown>): Fixture
       selectPeer: answer(snapshot),
       getSettings: answer(settings),
     },
-    storage: {},
+    // Settings with "Always show help" on: every help open and every service's line too, so a control is read by the
+    // name it has always had here. The "?" buttons and the shut lines have tests and a probe of their own.
+    storage: { 'nexus.settings.helpAlways': 'on' },
   }
 }
 

@@ -18,6 +18,7 @@ import { fileURLToPath } from 'node:url'
 import { dirname, resolve } from 'node:path'
 import { BAND_PLANS, FCC_LINES, IARU_LINES, US_ENTITIES, bandPlanFor, hatchedSpans, planLinesFor } from './bandPlan'
 import { BandPlanBar, planTicks } from './BandPlanBar'
+import { BAND_LABELS, bandRangeForLabel } from '../../../band'
 import { phoneOutsideBandPlan } from '../../../bandPlanAdvice'
 import { colourOn, tokenColour, valueOn } from './radioCascade.testkit'
 import { contrastOf, rgbOf } from '../../../tokens/signals'
@@ -153,6 +154,16 @@ describe('the band-plan bar', () => {
     expect(planTicks(14, 14.35)).toEqual([14, 14.1, 14.2, 14.35])
     expect(planTicks(28, 29.7)).toEqual([28, 28.5, 29, 29.7])
     expect(planTicks(10.1, 10.15)).toEqual([10.1, 10.125, 10.15])
+  })
+
+  it('prints a few frequencies on every band, however wide: 70 cm is 30 MHz (#755)', () => {
+    expect(planTicks(144, 148)).toEqual([144, 146, 148])
+    expect(planTicks(420, 450)).toEqual([420, 430, 440, 450])
+    const crowded = BAND_LABELS.map((band) => {
+      const { lo, hi } = bandRangeForLabel(band)!
+      return { band, ticks: planTicks(lo, hi).length, most: hi >= 100 ? 4 : 5 }
+    }).filter((b) => b.ticks > b.most)
+    expect(crowded).toEqual([])
   })
 
   it('keeps a segment’s name above the hatching, and the hatching see-through', () => {

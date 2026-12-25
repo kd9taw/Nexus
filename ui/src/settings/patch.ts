@@ -37,7 +37,7 @@
  * reads the settings immediately before it writes; every other writer goes through here.
  */
 import { getSettings, setSettings, updateRadioProfile, type RadioProfilePatch } from '../api'
-import type { AppSnapshot, RadioProfile, Settings } from '../types'
+import type { AppSnapshot, OsnSettings, RadioProfile, Settings } from '../types'
 
 /** The last patch this window started: the next one reads only after it has been written. */
 let previous: Promise<unknown> = Promise.resolve()
@@ -104,10 +104,43 @@ export function mergeKeyEdits<T extends object>(baseline: T | undefined, form: T
   return { ...(live ?? form), ...(Object.fromEntries(changed) as Partial<T>) }
 }
 
+/** The Open Spotting Network's own switches, each of which sends something while it is on. */
+const OSN_SWITCHES = ['takePart', 'showScores', 'sendHeard', 'figures', 'notices'] as const
+export type OsnSwitch = (typeof OSN_SWITCHES)[number]
+/** The notices are on until they are turned off; the others are off until they are turned on. */
+export const osnOn = (osn: OsnSettings | undefined, key: OsnSwitch): boolean =>
+  key === 'notices' ? osn?.notices !== false : osn?.[key] === true
+/** The switches that are off in `now` and on in one of the others: without the network's consent none of them is. */
+export const osnTurnedOff = (now: OsnSettings, ...were: (OsnSettings | undefined)[]): OsnSwitch[] =>
+  OSN_SWITCHES.filter((k) => !osnOn(now, k) && were.some((was) => was?.consented === true && osnOn(was, k)))
+/** `osn` with these switches off. With neither of the two main ones left on, the yes to the band figures and to the
+ *  decodes ends too. */
+export function withOsnOff(osn: OsnSettings, off: readonly OsnSwitch[]): OsnSettings {
+  const next = { ...osn }
+  for (const key of off) if (osnOn(next, key)) next[key] = false
+  if (!next.takePart && !next.showScores) {
+    if (next.figures) next.figures = false
+    if (next.sendHeard) next.sendHeard = false
+  }
+  return next
+}
+
+/** ⛔ Turn these switches off at the station NOW: asked of the settings as they are when its turn comes, so an Apply
+ *  under way that turns one on is followed by this. Answers the settings after it, or null where all were off already
+ *  (a save empties the messages waiting to go out: none is made for nothing). */
+export function switchOsnOff(off: readonly OsnSwitch[]): Promise<Settings | null> {
+  return inSettingsQueue(async () => {
+    const live = await getSettings()
+    if (!live.osn || !off.some((key) => osnOn(live.osn, key))) return null
+    await setSettings({ ...live, osn: withOsnOff(live.osn, off) })
+    return getSettings()
+  })
+}
+
 /** Fields that describe ONE thing: a form that changed any of them saves all of them. The tune is
  *  the one another writer moves constantly (the rig's knob), and a dial typed in Settings saved
  *  beside the band the knob has since moved to would put that dial on the wrong band. */
-const TOGETHER: readonly (keyof Settings)[][] = [['dialMhz', 'band', 'sideband']]
+export const TOGETHER: readonly (keyof Settings)[][] = [['dialMhz', 'band', 'sideband']]
 
 /** The fields of `form` that differ from `baseline`: what a form changed since `baseline` was read.
  *  Compared as JSON because that is what `set_settings` receives — two values that serialise alike

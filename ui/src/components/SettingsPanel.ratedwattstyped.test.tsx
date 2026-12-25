@@ -7,6 +7,7 @@
 // never touched the field sends no mark it did not load.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react'
+import { saveAll } from './settingsSave.testkit'
 import { SettingsPanel, radioPatch } from './SettingsPanel'
 import type { FeaturesApi } from '../useFeatures'
 import defaultSettings from './__fixtures__/defaultSettings.json'
@@ -153,22 +154,19 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-/** The footer Save (`type="submit"`) — other sections carry their own "Save …" buttons. */
-function clickSave() {
-  const save = screen
-    .getAllByRole('button', { name: 'Save' })
-    .find((b) => (b as HTMLButtonElement).type === 'submit')!
-  fireEvent.click(save)
+/** Everything on the page saved. */
+async function clickSave() {
+  await saveAll()
 }
 
 
 async function ratedPower() {
-  fireEvent.click(await screen.findByRole('tab', { name: 'Radio' }))
+  fireEvent.click(await screen.findByRole('tab', { name: 'Power and safety' }))
   return (await screen.findByRole('spinbutton', { name: /^Rated power/ })) as HTMLInputElement
 }
 
 async function saved(): Promise<Record<string, unknown>> {
-  clickSave()
+  await clickSave()
   await waitFor(() => expect(api.get('setSettings')).toHaveBeenCalled())
   return lastCall('setSettings')![0] as Record<string, unknown>
 }
