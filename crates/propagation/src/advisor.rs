@@ -143,12 +143,12 @@ impl Default for AdvisorConfig {
 /// VHF band past Quiet — it just makes 6m/4m read "watch for Es" in season and
 /// "closed" out of season, instead of a flat year-round Quiet. The UHF bands open by
 /// tropo, which neither the season nor Kp predicts, so they read closed until heard.
-fn vhf_modeled(band: Band, now: i64, wx: &SpaceWx) -> (Workability, f32) {
+fn vhf_modeled(band: Band, now: i64, wx: &SpaceWx, lat: Option<f64>) -> (Workability, f32) {
     if band.is_uhf() {
         (Workability::Closed, 0.02)
     } else if wx.kp >= 5.0 {
         (Workability::Marginal, 0.20) // auroral VHF
-    } else if band.is_vhf() && is_es_season(now) {
+    } else if band.is_vhf() && is_es_season(now, lat) {
         (Workability::Marginal, 0.18) // Es season — watch
     } else {
         (Workability::Closed, 0.02)
@@ -311,7 +311,7 @@ impl PropAdvisor {
         let (modeled_work, mscore) = if !self.model {
             (Workability::Closed, 0.0)
         } else if band.is_vhf() {
-            vhf_modeled(band, now, wx)
+            vhf_modeled(band, now, wx, self.me_latlon.map(|p| p.0))
         } else {
             modeled
                 .and_then(|m| m.bands.get(&band).copied())
@@ -1230,6 +1230,35 @@ mod tests {
         let six_f = fall.bands.iter().find(|b| b.band == "6m").unwrap();
         assert_eq!(six_s.modeled, "Marginal", "6m in Es season is a watch");
         assert_eq!(six_f.modeled, "Closed", "6m out of Es season is closed");
+    }
+
+    #[test]
+    fn vhf_modeled_follows_the_stations_own_summer() {
+        const JUNE: i64 = 1_782_043_200; // 2026-06-21 12:00 UTC
+        const DECEMBER: i64 = 1_797_854_400; // 2026-12-21 12:00 UTC
+        const JANUARY: i64 = 1_800_014_400; // 2027-01-15 12:00 UTC
+        let wx = SpaceWx {
+            sfi: 120.0,
+            kp: 2.0,
+            ..Default::default()
+        };
+        let six = |grid: &str, now: i64| {
+            let a = PropAdvisor::new("K9ME", grid).advise(now, &[], &wx);
+            a.bands
+                .into_iter()
+                .find(|b| b.band == "6m")
+                .unwrap()
+                .modeled
+        };
+        for grid in ["RE78", "QF56", "KG33", "GG66"] {
+            assert_eq!(six(grid, DECEMBER), "Marginal", "{grid} in December");
+            assert_eq!(six(grid, JANUARY), "Marginal", "{grid} in January");
+            assert_eq!(six(grid, JUNE), "Closed", "{grid} in June");
+        }
+        for grid in ["EN52", "", "ZZ99"] {
+            assert_eq!(six(grid, DECEMBER), "Closed", "{grid:?} in December");
+            assert_eq!(six(grid, JUNE), "Marginal", "{grid:?} in June");
+        }
     }
 
     #[test]

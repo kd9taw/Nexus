@@ -416,14 +416,20 @@ pub fn generate_insights(
     // 6. 6 m Es watch — suppressed if a live 6 m opening already exists (it's its own
     // card / the advisor already lit it).
     let six_open = openings.iter().any(|o| o.band == "6m");
-    if is_es_season(now) && !six_open {
+    let lat = me.map(|p| p.0);
+    if is_es_season(now, lat) && !six_open {
+        let season = if lat.is_some_and(|l| l < 0.0) {
+            "austral Es season (solar declination < -15°)"
+        } else {
+            "boreal Es season (solar declination > 15°)"
+        };
         out.push(Insight {
             kind: InsightKind::EsWatch,
             level: InsightLevel::Info,
             plain: "6m: watch 50.313 for sudden DX (sporadic-E season)".to_string(),
             // One hop's reach, as a km span the UI writes in the operator's units.
             technical: format!(
-                "boreal Es season (solar declination > 15°); Es is minutes-long, {}",
+                "{season}; Es is minutes-long, {}",
                 km_range_token(500.0, 2500.0)
             ),
             band: Some("6m".to_string()),
@@ -711,6 +717,33 @@ mod tests {
             es.technical,
             "boreal Es season (solar declination > 15°); Es is minutes-long, {km:500-2500}"
         );
+    }
+
+    #[test]
+    fn es_watch_follows_the_stations_own_summer() {
+        const JUNE: i64 = 1_782_043_200; // 2026-06-21 12:00 UTC
+        const DECEMBER: i64 = 1_797_854_400; // 2026-12-21 12:00 UTC
+        let watch = |me: Option<(f64, f64)>, now: i64| {
+            generate_insights(now, &wx(120.0, 2.0, 1e-7), None, &[], &[], me, None)
+                .into_iter()
+                .find(|i| i.kind == InsightKind::EsWatch)
+                .map(|i| i.technical)
+        };
+        let south = Some((-41.5, 175.0)); // RE78
+        assert_eq!(
+            watch(south, DECEMBER).as_deref(),
+            Some("austral Es season (solar declination < -15°); Es is minutes-long, {km:500-2500}")
+        );
+        assert_eq!(watch(south, JUNE), None);
+        for me in [Some((42.5, -89.0)), None] {
+            assert_eq!(watch(me, DECEMBER), None);
+            assert_eq!(
+                watch(me, JUNE).as_deref(),
+                Some(
+                    "boreal Es season (solar declination > 15°); Es is minutes-long, {km:500-2500}"
+                )
+            );
+        }
     }
 
     #[test]
