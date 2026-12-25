@@ -5102,6 +5102,11 @@ pub struct Engine {
     /// The stop now pending ([`Self::stop_tx_pending`]) came with a change of band, mode or radio
     /// ([`Self::halt_tx_for_context_change`]), and nobody pressed Stop TX.
     halt_for_context: bool,
+    /// One-shot: the operator pressed Stop TX ([`Self::note_stop_tx_pressed`]).
+    stop_tx_pressed: bool,
+    /// One-shot: a screen's own stop ran ([`Self::stop_cw`] and its like), which that screen's Stop
+    /// TX sends ahead of [`Self::halt_tx`] for one press.
+    stop_from_a_screen: bool,
     /// Skip Tx1 (WSJT-X parity): when answering a CQ, open the QSO with the report
     /// (Tx2) instead of the grid (Tx1). A SESSION flag — deliberately not persisted, so
     /// it resets to off every launch exactly like WSJT-X's control. Set by the UI via
@@ -9174,6 +9179,8 @@ impl Engine {
             tx_on_held: false,
             slot_tx_abort: false,
             halt_for_context: false,
+            stop_tx_pressed: false,
+            stop_from_a_screen: false,
             skip_tx1: false,
             tuning: false,
             tune_presses: 0,
@@ -16161,6 +16168,7 @@ impl Engine {
 
     /// Abort CW in progress: the radio loop stops the rig and the queue is cleared.
     pub fn stop_cw(&mut self) {
+        self.stop_from_a_screen = true;
         self.cw_queue.clear();
         self.cw_abort = true;
         // The word is cut, so it no longer owns the transmitter.
@@ -16269,6 +16277,7 @@ impl Engine {
 
     /// Take + reset the one-shot CW abort flag (the loop calls `rig.stop_morse`).
     pub fn take_cw_abort(&mut self) -> bool {
+        self.halt_for_context &= self.slot_tx_abort; // see `take_slot_tx_abort`
         std::mem::take(&mut self.cw_abort)
     }
 
@@ -26896,6 +26905,8 @@ Pick the one you operate from on the Contesting tab in Settings.",
         self.drop_psk_latch();
         // …and JTTY: queue, live session and the cut (WSJT-X's Halt Tx cancels them all).
         self.jtty_stop();
+        // (Run by the halt here, not by the screen.)
+        self.stop_from_a_screen = false;
         self.aprs_tx_queue.clear(); // drop any queued APRS beacon so Stop TX cancels it
         self.voice_tx = None; // drop any queued voice-keyer audio too
         self.voice_dax = None;
@@ -28195,6 +28206,8 @@ Pick the one you operate from on the Contesting tab in Settings.",
             self.drop_psk_latch();
             // …and JTTY's, which has the same latched shape in its live entry.
             self.jtty_stop();
+            // (Run by TX Off here, not by the screen.)
+            self.stop_from_a_screen = false;
             // The microphone over joins RTTY and SSTV (the audio design's M10): it is latched,
             // with no end of its own, so TX Off ends it in flight rather than letting it run.
             self.drop_mic_latch();
@@ -28377,7 +28390,10 @@ Pick the one you operate from on the Contesting tab in Settings.",
     /// phantom-kill a later over. A plain TX-disable never arms it (the over
     /// completes; see [`Engine::set_tx_enabled`]).
     pub fn take_slot_tx_abort(&mut self) -> bool {
-        self.halt_for_context = false;
+        // The CW half of the same halt may still wait for the loop's next pass (a Tune's end arms
+        // both in the middle of one): it is no more a stop for that. The mark goes with whichever
+        // half is taken last, or it would hide the next stop.
+        self.halt_for_context &= self.cw_abort;
         std::mem::take(&mut self.slot_tx_abort)
     }
 
@@ -28425,6 +28441,24 @@ Pick the one you operate from on the Contesting tab in Settings.",
     /// cuts is seen in [`Self::on_air`] and in the loop's own holds.
     pub fn stop_tx_pending(&self) -> bool {
         (self.slot_tx_abort || self.cw_abort) && !self.halt_for_context
+    }
+
+    /// The halt just made is the operator's own press of Stop TX (the button, Esc, Stop on Remote),
+    /// and not one Nexus made by itself through the same [`Self::halt_tx`] (high SWR, a lost
+    /// presence, a refused key). Only a press unkeys a radio that Nexus did not key: operator
+    /// decision, 2026-12-24, "whenever the radio reports it is transmitting, whoever keyed it".
+    pub fn note_stop_tx_pressed(&mut self) {
+        self.stop_tx_pressed = true;
+    }
+
+    /// Take + reset the mark of a press ([`Self::note_stop_tx_pressed`]): one press, one unkey.
+    pub fn take_stop_tx_pressed(&mut self) -> bool {
+        std::mem::take(&mut self.stop_tx_pressed)
+    }
+
+    /// Take + reset the mark of a screen's own stop, which may be the first half of a press.
+    pub fn take_stop_from_a_screen(&mut self) -> bool {
+        std::mem::take(&mut self.stop_from_a_screen)
     }
 
     /// A tune-up of the radio's own tuner, pressed and not yet sent ([`Self::take_atu_tune`]).
@@ -32826,6 +32860,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
     /// radio loop flushes the audio ring and unkeys PTT. The cockpit's Stop
     /// button (`halt_tx` also does this).
     pub fn psk_stop(&mut self) {
+        self.stop_from_a_screen = true;
         self.psk_queue.clear();
         self.psk_abort = true;
         // …and the PTT tail past psk_busy_until (see rtty_stop).
@@ -33405,6 +33440,7 @@ Pick the one you operate from on the Contesting tab in Settings.",
     /// run. TX is NOT turned off here: that is the halt's job, and this verb's only other change
     /// is the run.
     pub fn rtty_stop(&mut self) {
+        self.stop_from_a_screen = true;
         self.rtty_queue.clear();
         self.rtty_abort = true;
         // …and the PTT tail past rtty_busy_until (see stop_cw).
@@ -34936,6 +34972,7 @@ contact yourself."
     /// consumes the one-shot abort, drops the feed, flushes the output ring and unkeys PTT
     /// (the cockpit's Stop button; `halt_tx` and TX-disarm route here too).
     pub fn sstv_stop(&mut self) {
+        self.stop_from_a_screen = true;
         self.sstv_tx = None;
         self.sstv_abort = true;
         self.sstv_tx_mode = None;
@@ -35035,6 +35072,11 @@ contact yourself."
             Some(note) if detail.starts_with(SPLIT_ON_NOTE) => format!("{note} {detail}"),
             _ => detail,
         }
+    }
+
+    /// The CAT status words as last set ([`Self::set_cat_status`]).
+    pub fn cat_detail(&self) -> &str {
+        &self.cat_status.1
     }
 
     pub fn set_cat_status(&mut self, ok: Option<bool>, detail: String) {
@@ -56740,6 +56782,50 @@ mod tests {
         let _ = e.take_cw_abort();
         e.stop_cw();
         assert!(e.stop_tx_pending(), "the CW screen's own stop");
+        // Between the loop's two takes: the CW half left over is the band change's.
+        let _ = e.take_slot_tx_abort();
+        let _ = e.take_cw_abort();
+        e.halt_tx_for_context_change("band change");
+        let _ = e.take_slot_tx_abort();
+        assert!(!e.stop_tx_pending(), "the half of a band change left over");
+        e.halt_tx();
+        assert!(e.stop_tx_pending(), "Stop TX on top of that half");
+    }
+
+    /// Only the operator's own press carries the mark, and one press carries it once.
+    #[test]
+    fn a_halt_nexus_makes_by_itself_is_no_press_of_stop_tx() {
+        let mut e = Engine::new("K2DEF", "FN31", 0);
+        e.halt_tx();
+        e.set_tx_enabled(false);
+        e.halt_tx_for_context_change("band change");
+        assert!(!e.take_stop_tx_pressed());
+        e.halt_tx();
+        e.note_stop_tx_pressed();
+        assert!(e.take_stop_tx_pressed());
+        assert!(!e.take_stop_tx_pressed(), "one press, once");
+    }
+
+    /// Only a screen's own stop can be the first half of a press of Stop TX: not TX Off, nor a halt.
+    #[test]
+    fn only_a_screens_own_stop_is_marked_as_one() {
+        let mut e = Engine::new("K2DEF", "FN31", 0);
+        e.set_tx_enabled(true);
+        e.set_tx_enabled_by_operator(false);
+        assert!(!e.take_stop_from_a_screen(), "TX Off");
+        e.halt_tx();
+        assert!(!e.take_stop_from_a_screen(), "a halt");
+        let stops: [fn(&mut Engine); 5] = [
+            |e| e.stop_cw(),
+            |e| e.rtty_stop(),
+            |e| e.psk_stop(),
+            |e| e.jtty_stop(),
+            |e| e.sstv_stop(),
+        ];
+        for stop in stops {
+            stop(&mut e);
+            assert!(e.take_stop_from_a_screen() && !e.take_stop_from_a_screen());
+        }
     }
 
     #[test]

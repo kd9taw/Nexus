@@ -255,13 +255,13 @@ pub(super) fn stop_station(engine: &crate::SharedEngine) {
     tempo_app::engine::press_station_stop_tx();
     match tempo_app::engine::engine_try_lock(engine) {
         Ok(mut e) => {
-            let halt = stop(&mut e);
+            let halt = stop_pressed(&mut e);
             drop(e);
             halt_off_thread(halt);
         }
         Err(std::sync::TryLockError::Poisoned(poisoned)) => {
             let mut e = poisoned.into_inner();
-            let halt = stop(&mut e);
+            let halt = stop_pressed(&mut e);
             drop(e);
             halt_off_thread(halt);
         }
@@ -288,12 +288,20 @@ pub(super) fn stop_station(engine: &crate::SharedEngine) {
     }
 }
 
-/// [`stop`] as soon as the Engine is free, a poisoned one included.
+/// [`stop_pressed`] as soon as the Engine is free, a poisoned one included.
 fn stop_once_free(engine: &crate::SharedEngine) -> Option<String> {
-    stop(
+    stop_pressed(
         &mut tempo_app::engine::engine_lock_result(engine)
             .unwrap_or_else(|poisoned| poisoned.into_inner()),
     )
+}
+
+/// [`stop`] for a Stop somebody pressed, on either road: that one also unkeys a radio Nexus did not
+/// key (`Engine::note_stop_tx_pressed`).
+fn stop_pressed(e: &mut tempo_app::engine::Engine) -> Option<String> {
+    let halt = stop(e);
+    e.note_stop_tx_pressed();
+    halt
 }
 
 /// Every stop verb under the one guard, returning the mast halt the caller runs once the guard is
@@ -457,7 +465,9 @@ impl RoadStop {
                         let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                             let mut e = tempo_app::engine::engine_lock_result(&engine)
                                 .unwrap_or_else(|poisoned| poisoned.into_inner());
-                            halting(&mut e, verbs)
+                            let halt = halting(&mut e, verbs);
+                            e.note_stop_tx_pressed();
+                            halt
                         }));
                         match ran {
                             Ok(halt) => halt_off_thread(halt),
@@ -516,6 +526,7 @@ mod tests {
     /// that tick, and the Stop is accepted: the count has moved before the lock is free.
     #[test]
     fn a_remote_stop_counts_on_the_lock_free_stop_before_it_waits_for_the_engine() {
+        let _alone = crate::sat_track_alone(); // a Stop disarms the satellite track
         let engine: crate::SharedEngine = std::sync::Arc::new(std::sync::Mutex::new(
             tempo_app::engine::Engine::new("KD9TAW", "EN52", 0),
         ));
@@ -529,6 +540,52 @@ mod tests {
             "the Remote Stop waited for the engine before the radio loop could see it"
         );
         drop(held);
+        // Its verbs run on a thread of their own: not past this test, onto another one's track.
+        let waiting = Instant::now();
+        while !tempo_app::engine::engine_lock(&engine).take_stop_tx_pressed() {
+            assert!(waiting.elapsed() < LOST, "the Stop never ran");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// Remote's Stop is a press of Stop TX on both roads, so it also unkeys a radio Nexus did not
+    /// key. The same verbs run when another computer takes the station over, which nobody pressed.
+    #[test]
+    fn a_remote_stop_is_a_press_on_both_roads_and_a_takeover_is_none() {
+        let _alone = crate::sat_track_alone(); // a Stop disarms the satellite track
+        let engine: crate::SharedEngine = std::sync::Arc::new(std::sync::Mutex::new(
+            tempo_app::engine::Engine::new("W9XYZ", "EN52", 0),
+        ));
+        let pressed = || tempo_app::engine::engine_lock(&engine).take_stop_tx_pressed();
+        let _ = stop(&mut tempo_app::engine::engine_lock(&engine));
+        assert!(!pressed(), "a takeover");
+        stop_station(&engine);
+        assert!(pressed(), "the command link");
+        let road =
+            RoadStop::new(std::sync::Arc::new(Authority::default()), engine.clone()).unwrap();
+        road.stop();
+        let waiting = Instant::now();
+        while !pressed() {
+            assert!(waiting.elapsed() < LOST, "the second road");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// Remote's Stop that finds the Engine busy and waits for it is a press as well.
+    #[test]
+    fn a_remote_stop_that_waits_for_the_engine_is_a_press_too() {
+        let _alone = crate::sat_track_alone(); // a Stop disarms the satellite track
+        let engine: crate::SharedEngine = std::sync::Arc::new(std::sync::Mutex::new(
+            tempo_app::engine::Engine::new("W9XYZ", "EN52", 0),
+        ));
+        let held = tempo_app::engine::engine_lock(&engine);
+        stop_station(&engine);
+        drop(held);
+        let waiting = Instant::now();
+        while !tempo_app::engine::engine_lock(&engine).take_stop_tx_pressed() {
+            assert!(waiting.elapsed() < LOST, "no press");
+            std::thread::sleep(Duration::from_millis(5));
+        }
     }
 
     /// How many times [`fails_first`] ran.
@@ -578,6 +635,7 @@ mod tests {
     /// generation at once, whatever its verbs then did.
     #[test]
     fn a_stop_verb_that_panics_never_ends_the_roads_stopper() {
+        let _alone = crate::sat_track_alone(); // a Stop disarms the satellite track
         let authority = std::sync::Arc::new(Authority::default());
         let engine: crate::SharedEngine = std::sync::Arc::new(std::sync::Mutex::new(
             tempo_app::engine::Engine::new("W9XYZ", "EN52", 0),
@@ -636,6 +694,7 @@ mod tests {
     /// each press after it with nothing said. The Remote listener closes right behind the Stop.
     #[test]
     fn a_stop_raised_just_before_the_road_closes_still_halts() {
+        let _alone = crate::sat_track_alone(); // a Stop disarms the satellite track
         for round in 0..200 {
             let engine = armed();
             let road = RoadStop::new(std::sync::Arc::default(), engine.clone()).unwrap();
@@ -653,6 +712,7 @@ mod tests {
     /// still halts.
     #[test]
     fn a_stop_verb_that_panics_still_halts() {
+        let _alone = crate::sat_track_alone(); // a Stop disarms the satellite track
         let engine = armed();
         let road = RoadStop::with_verbs(std::sync::Arc::default(), engine.clone(), |_| {
             panic!("a stop verb that fails")
