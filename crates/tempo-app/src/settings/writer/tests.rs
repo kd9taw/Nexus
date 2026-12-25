@@ -1,6 +1,6 @@
 use super::*;
 use crate::engine::{engine_lock, engine_try_lock, Engine};
-use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering::SeqCst};
 use std::sync::mpsc;
 
 /// A scratch folder, removed with the test.
@@ -678,6 +678,20 @@ fn as_another_process(tag: &'static str, delay: Duration) -> Write {
     })
 }
 
+/// Make `change` through `w`, again each time it gives up waiting for the other window. A rewrite
+/// that gave up wrote nothing, so a change made again is counted once.
+fn until_written(w: &SettingsWriter, change: impl Fn(&mut Settings)) {
+    loop {
+        match w.rewrite(|s| {
+            change(s);
+            true
+        }) {
+            Ok(()) => return,
+            Err(e) => assert_eq!(e.kind(), io::ErrorKind::TimedOut, "{e}"),
+        }
+    }
+}
+
 /// ★ TWO WINDOWS' MIRRORS NEVER LOSE EACH OTHER'S CHANGE. Every radio window rewrites the base
 /// profile's settings.json (its roster, routing table and simultaneous-radios flag); each window
 /// is its own process with its own writer, so the writer's in-process lock kept nothing out. Two
@@ -685,6 +699,9 @@ fn as_another_process(tag: &'static str, delay: Duration) -> Write {
 /// rewrites a different field again and again, and both counts survive. (Without the lock across
 /// processes one read the file, the other wrote it, and the first wrote back what it had read:
 /// that is how this test was first seen red.)
+///
+/// How long one waits for the other is the disk's to say, so a rewrite that gives up is made again:
+/// what is checked is that it wrote nothing and said so, never how fast the disk was.
 #[test]
 fn two_processes_rewriting_the_base_file_keep_each_others_changes() {
     let d = Dir::new("two-processes");
@@ -703,20 +720,12 @@ fn two_processes_rewriting_the_base_file_keep_each_others_changes() {
     std::thread::scope(|scope| {
         scope.spawn(|| {
             for _ in 0..ROUNDS {
-                a.rewrite(|s| {
-                    s.qrz_last_sync_unix += 1;
-                    true
-                })
-                .expect("a rewrote");
+                until_written(&a, |s| s.qrz_last_sync_unix += 1);
             }
         });
         scope.spawn(|| {
             for _ in 0..ROUNDS {
-                b.rewrite(|s| {
-                    s.lotw_last_auto_upload_unix += 1;
-                    true
-                })
-                .expect("b rewrote");
+                until_written(&b, |s| s.lotw_last_auto_upload_unix += 1);
             }
         });
     });
@@ -831,4 +840,354 @@ fn a_window_that_crashed_holding_the_base_file_never_blocks_a_rewrite() {
         "a dead window holds nothing"
     );
     assert!(Settings::load(&d.settings()).simultaneous_radios);
+}
+
+/// A change that puts `n` in the QRZ mark, as a mirror puts one setting in the base file.
+fn mark(n: u64) -> impl Fn(&mut Press, &mut Settings) + Send {
+    move |press, now| {
+        if press.decides("mark", now.qrz_last_sync_unix == n, |then, now| {
+            then.qrz_last_sync_unix != now.qrz_last_sync_unix
+        }) {
+            now.qrz_last_sync_unix = n;
+        }
+    }
+}
+
+/// A writer that gives a change `patience`, and what its changes' callers were told.
+fn changing(
+    d: &Dir,
+    write: Write,
+    patience: Duration,
+) -> (SettingsWriter, Arc<Mutex<Vec<String>>>) {
+    Settings::default()
+        .save(&d.settings())
+        .expect("the base file");
+    let clock = Arc::new(|| UNIX_EPOCH.elapsed().unwrap().as_micros() as u64);
+    let w = SettingsWriter::with_clock(d.settings(), write, patience, clock);
+    (w, Arc::default())
+}
+
+/// Hand `n` over, a failure told into `told`.
+fn hand_over(w: &SettingsWriter, told: &Arc<Mutex<Vec<String>>>, n: u64) {
+    let told = Arc::clone(told);
+    locked(|| w.change(mark(n), move |e| lock(&told).push(format!("{n}: {e}"))));
+}
+
+/// ⛔ THE CALLER NEVER WAITS. Another window holds the file and the disk is slow: a change handed
+/// over under the Engine lock returns at once, and is made, in order with the others, once the
+/// other window lets go. Several waiting changes are one write.
+#[test]
+fn changes_wait_for_another_window_off_the_callers_thread_and_land_in_order() {
+    let d = Dir::new("change-order");
+    let (write, rec) = recording(|_| Duration::from_millis(50));
+    let (w, told) = changing(&d, write, Duration::from_secs(30));
+    let holder = File::create(rewrite_lock(&d)).unwrap();
+    holder.lock().expect("another window holds it");
+    let t = Instant::now();
+    for n in 1..=3 {
+        hand_over(&w, &told, n);
+    }
+    assert!(
+        t.elapsed() < Duration::from_millis(500),
+        "{:?}",
+        t.elapsed()
+    );
+    // Longer than a rewrite waits for another window.
+    std::thread::sleep(CROSS_PROCESS_PATIENCE + Duration::from_millis(300));
+    assert_eq!(
+        on_disk(&d.settings()),
+        0,
+        "premise: nothing written unlocked"
+    );
+    holder.unlock().unwrap();
+    assert_eq!(w.flush(Duration::from_secs(30)), Flushed::Saved);
+    assert_eq!(on_disk(&d.settings()), 3, "the last one handed over");
+    assert_eq!(rec.started(), [3], "in one write");
+    assert_eq!(*lock(&told), [] as [&str; 0]);
+}
+
+/// A disk that refuses the write is tried again too, and nothing is said once it is written.
+#[test]
+fn a_change_the_disk_refused_is_made_again() {
+    let d = Dir::new("change-refused");
+    let tries = Arc::new(AtomicUsize::new(0));
+    let t = Arc::clone(&tries);
+    let write: Write = Arc::new(move |s: &Settings, p: &Path| {
+        if t.fetch_add(1, SeqCst) == 0 {
+            return Err(io::Error::other("the disk is full"));
+        }
+        s.save(p)
+    });
+    let (w, told) = changing(&d, write, Duration::from_secs(30));
+    hand_over(&w, &told, 4);
+    assert_eq!(w.flush(Duration::from_secs(30)), Flushed::Saved);
+    assert_eq!((on_disk(&d.settings()), tries.load(SeqCst)), (4, 2));
+    assert_eq!(*lock(&told), [] as [&str; 0]);
+}
+
+/// The tries end: each caller is told, in order, nothing is written later, and a flush says the
+/// change failed. The next change starts afresh.
+#[test]
+fn a_change_that_cannot_be_made_is_given_up_and_told() {
+    let d = Dir::new("change-given-up");
+    let (w, told) = changing(&d, Arc::new(Settings::save), Duration::from_millis(300));
+    let holder = File::create(rewrite_lock(&d)).unwrap();
+    holder.lock().unwrap();
+    hand_over(&w, &told, 5);
+    hand_over(&w, &told, 6);
+    let busy = "another Nexus window is still writing this settings file";
+    assert_eq!(
+        w.flush(Duration::from_secs(30)),
+        Flushed::Failed(busy.into())
+    );
+    assert_eq!(*lock(&told), [format!("5: {busy}"), format!("6: {busy}")]);
+    holder.unlock().unwrap();
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(
+        on_disk(&d.settings()),
+        0,
+        "never written after it was given up"
+    );
+    hand_over(&w, &told, 7);
+    assert_eq!(w.flush(Duration::from_secs(30)), Flushed::Saved);
+    assert_eq!(on_disk(&d.settings()), 7);
+}
+
+/// ⛔ A change that waited never undoes a newer one of another window's: that one stays, and the
+/// caller is told. One handed over after the other window's is the newer, and is made.
+#[test]
+fn a_change_that_waited_leaves_another_windows_newer_one() {
+    let d = Dir::new("change-newer");
+    let (w, told) = changing(&d, Arc::new(Settings::save), Duration::from_secs(30));
+    let holder = File::create(rewrite_lock(&d)).unwrap();
+    holder.lock().unwrap();
+    hand_over(&w, &told, 8);
+    std::thread::sleep(Duration::from_millis(300)); // the thread has seen the file
+    marked(80).save(&d.settings()).unwrap();
+    holder.unlock().unwrap();
+    assert_eq!(w.flush(Duration::from_secs(30)), Flushed::Saved);
+    assert_eq!(on_disk(&d.settings()), 80);
+    assert_eq!(
+        *lock(&told),
+        ["8: another Nexus window has changed it since, and that change was kept"]
+    );
+    hand_over(&w, &told, 9);
+    assert_eq!(w.flush(Duration::from_secs(30)), Flushed::Saved);
+    assert_eq!(on_disk(&d.settings()), 9);
+}
+
+/// A flush waits for a change still being tried, no longer than it was given.
+#[test]
+fn a_flush_waits_for_a_change_and_only_so_long() {
+    let d = Dir::new("change-flush");
+    let (w, told) = changing(&d, Arc::new(Settings::save), Duration::from_secs(30));
+    let holder = File::create(rewrite_lock(&d)).unwrap();
+    holder.lock().unwrap();
+    hand_over(&w, &told, 10);
+    assert_eq!(w.flush(Duration::from_millis(200)), Flushed::OutOfTime);
+    holder.unlock().unwrap();
+    assert_eq!(w.flush(Duration::from_secs(30)), Flushed::Saved);
+    assert_eq!(on_disk(&d.settings()), 10);
+}
+
+/// Waiting for the disk or another window under the Engine lock stops a debug build.
+#[test]
+#[should_panic(expected = "a rewrite of a settings file")]
+#[cfg(debug_assertions)]
+fn a_rewrite_under_the_engine_lock_is_stopped() {
+    let d = Dir::new("rewrite-fence");
+    let w = SettingsWriter::new(d.settings(), Arc::new(Settings::save));
+    let _ = locked(|| w.rewrite(|_| false));
+}
+
+/// One window of several on one file, each with a disk of its own that can refuse to write, on one
+/// clock that can be set.
+struct Window {
+    w: SettingsWriter,
+    told: Arc<Mutex<Vec<String>>>,
+    refuses: Arc<AtomicBool>,
+    tries: Arc<AtomicUsize>,
+}
+
+fn windows(d: &Dir, clock: &Arc<AtomicI64>) -> [Window; 2] {
+    Settings::default().save(&d.settings()).unwrap();
+    [(); 2].map(|()| {
+        let refuses = Arc::new(AtomicBool::new(false));
+        let tries = Arc::new(AtomicUsize::new(0));
+        let (r, t, c) = (refuses.clone(), tries.clone(), clock.clone());
+        let write: Write = Arc::new(move |s: &Settings, p: &Path| {
+            t.fetch_add(1, SeqCst);
+            if r.load(SeqCst) {
+                return Err(io::Error::other("the disk refuses"));
+            }
+            s.save(p)
+        });
+        let clock: Clock = Arc::new(move || {
+            let now = UNIX_EPOCH.elapsed().unwrap().as_micros() as i64;
+            (now + c.load(SeqCst)) as u64
+        });
+        Window {
+            w: SettingsWriter::with_clock(d.settings(), write, Duration::from_secs(60), clock),
+            told: Arc::default(),
+            refuses,
+            tries,
+        }
+    })
+}
+
+impl Window {
+    /// Press `n`, which waits for the disk.
+    fn waits_with(&self, n: u64) {
+        self.refuses.store(true, SeqCst);
+        let before = self.tries.load(SeqCst);
+        hand_over(&self.w, &self.told, n);
+        let patience = Instant::now() + Duration::from_secs(20);
+        while self.tries.load(SeqCst) == before {
+            assert!(Instant::now() < patience, "{n} was never tried");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    /// The disk takes what waits, and what is pressed now.
+    fn lands(&self, presses: &[u64]) {
+        self.refuses.store(false, SeqCst);
+        for &n in presses {
+            hand_over(&self.w, &self.told, n);
+        }
+        assert_eq!(self.w.flush(Duration::from_secs(60)), Flushed::Saved);
+    }
+
+    fn told(&self) -> usize {
+        lock(&self.told).len()
+    }
+}
+
+/// ⛔ THE LAST PRESS STAYS, whichever window's reaches the file first, also when the other window's
+/// newer presses leave the file as it was; the older one's caller is told, the newer one's is not.
+#[test]
+fn the_last_press_stays_whichever_lands_first() {
+    let d = Dir::new("last-press");
+    let [here, there] = windows(&d, &Arc::default());
+    here.waits_with(1);
+    there.lands(&[1, 0]);
+    here.lands(&[]);
+    assert_eq!(on_disk(&d.settings()), 0, "changed and changed back since");
+    assert_eq!((here.told(), there.told()), (1, 0));
+
+    there.waits_with(2);
+    here.waits_with(3);
+    there.lands(&[]);
+    here.lands(&[]);
+    assert_eq!(on_disk(&d.settings()), 3, "the older one landed meanwhile");
+    assert_eq!((here.told(), there.told()), (1, 0));
+
+    there.waits_with(4);
+    here.lands(&[5]);
+    there.lands(&[]);
+    assert_eq!(on_disk(&d.settings()), 5, "the older one landed last");
+    assert_eq!((here.told(), there.told()), (1, 1));
+}
+
+/// ⛔ THE CLOCK IS SET, back or forward, before, between and after two presses, and between the two
+/// writes. The last press stays or its caller is told, never neither; and afterwards the setting
+/// changes as ever, in both windows, with nothing said.
+#[test]
+fn a_clock_that_is_set_never_loses_a_press_in_silence() {
+    let hour = 3_600_000_000_i64;
+    std::thread::scope(|scope| {
+        for step in [-hour, -2_000_000, 2_000_000, hour] {
+            for at in 0..4 {
+                for older_first in [false, true] {
+                    scope.spawn(move || {
+                        let case = format!("clock-{step}-{at}-{older_first}");
+                        let d = Dir::new(&case);
+                        let clock = Arc::new(AtomicI64::new(0));
+                        let [older, newer] = windows(&d, &clock);
+                        let set = |moment| {
+                            if moment == at {
+                                clock.store(step, SeqCst);
+                            }
+                        };
+                        newer.lands(&[9]);
+                        set(0);
+                        older.waits_with(1);
+                        set(1);
+                        newer.waits_with(2);
+                        set(2);
+                        let (first, second) = match older_first {
+                            true => (&older, &newer),
+                            false => (&newer, &older),
+                        };
+                        first.lands(&[]);
+                        set(3);
+                        second.lands(&[]);
+                        let now = on_disk(&d.settings());
+                        assert!(now == 2 || newer.told() == 1, "{case}: {now}, in silence");
+                        assert!(older_first || older.told() == 1, "{case}: older not told");
+                        let told = (older.told(), newer.told());
+                        for (window, n) in [(&older, 3), (&newer, 4), (&older, 5), (&older, 6)] {
+                            window.lands(&[n]);
+                            // Two seconds back, and the clock can pass an old note just now.
+                            if on_disk(&d.settings()) != n && step.abs() < hour {
+                                assert_ne!((older.told(), newer.told()), told, "{case}: {n}");
+                                window.lands(&[n]);
+                            }
+                            assert_eq!(on_disk(&d.settings()), n, "{case}: stuck");
+                        }
+                        if step.abs() == hour {
+                            assert_eq!((older.told(), newer.told()), told, "{case}");
+                        }
+                    });
+                }
+            }
+        }
+    });
+}
+
+/// ⛔ THE NOTES ARE A HELP, NEVER A GATE. Missing, damaged, torn, a folder in their place, or not
+/// writable: a change is still made and nothing is said, and one that waited behind another
+/// window's newer value still leaves it and says so.
+#[test]
+fn a_change_is_made_without_the_notes() {
+    type Break = fn(&Path);
+    let breaks: [(&str, Break); 5] = [
+        ("missing", |_| {}),
+        ("damaged", |p| {
+            std::fs::write(p, b"\xff\x00not json").unwrap()
+        }),
+        ("torn", |p| std::fs::write(p, b"{\"mark\":17").unwrap()),
+        ("a folder", |p| std::fs::create_dir(p.join("")).unwrap()),
+        ("not writable", |p| {
+            let tmp = format!("settings.json.presses.{}.tmp", std::process::id());
+            std::fs::create_dir(p.with_file_name(tmp)).unwrap();
+        }),
+    ];
+    for (what, broken) in breaks {
+        let d = Dir::new(&format!("notes-{}", what.replace(' ', "-")));
+        broken(&d.0.join("settings.json.presses"));
+        let [here, _] = windows(&d, &Arc::default());
+        here.lands(&[1]);
+        here.lands(&[2]);
+        assert_eq!((on_disk(&d.settings()), here.told()), (2, 0), "{what}");
+        here.waits_with(3);
+        marked(80).save(&d.settings()).unwrap();
+        here.lands(&[]);
+        assert_eq!((on_disk(&d.settings()), here.told()), (80, 1), "{what}");
+    }
+}
+
+/// The notes are for the operator's account alone, as the settings beside them are, also where an
+/// earlier Nexus left them open to others.
+#[cfg(unix)]
+#[test]
+fn the_notes_have_the_rights_of_the_settings() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = Dir::new("notes-rights");
+    let notes = d.0.join("settings.json.presses");
+    std::fs::write(&notes, "{}").unwrap();
+    std::fs::set_permissions(&notes, std::fs::Permissions::from_mode(0o644)).unwrap();
+    let [here, _] = windows(&d, &Arc::default());
+    here.lands(&[1]);
+    let rights = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+    assert_eq!((rights(&notes), rights(&d.settings())), (0o600, 0o600));
 }

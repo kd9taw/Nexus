@@ -8875,17 +8875,27 @@ impl Settings {
     /// Returns the new profile's id. The operator then configures its CAT by switching to it (the
     /// flat rig form always edits the active radio). Does NOT change the active radio.
     pub fn add_radio_profile(&mut self) -> u32 {
-        self.ensure_radio_profiles();
+        self.add_radio_profile_from(0)
+    }
+
+    /// The lowest id a new radio can have here.
+    pub fn next_radio_id(&self) -> u32 {
         // Never the id of a password that waits for the operator (`keys_to_confirm`): that one
         // belongs to a radio no longer on the roster, and a new radio inherits none.
-        let next_id = self
-            .radios
+        self.radios
             .iter()
             .map(|p| p.id)
             .chain(self.keys_to_confirm.icom_lan.iter().copied())
             .max()
             .unwrap_or(0)
-            + 1;
+            + 1
+    }
+
+    /// [`Self::add_radio_profile`] with an id no lower than `least`, one the shell knows no other
+    /// window has given a radio.
+    pub fn add_radio_profile_from(&mut self, least: u32) -> u32 {
+        self.ensure_radio_profiles();
+        let next_id = self.next_radio_id().max(least);
         let mut used: Vec<u16> = self
             .radios
             .iter()

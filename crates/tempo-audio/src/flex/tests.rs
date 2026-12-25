@@ -152,6 +152,17 @@ fn wait_count(sim: &Simulator, text: &str, n: usize) -> usize {
     count(sim, text)
 }
 
+/// Returns once the radio has read everything the session wrote before this call: a level of the
+/// test's own goes out behind it on the same connection, and the radio has answered it.
+fn wait_all_read(d: &FlexDaemon) {
+    let level = tempo_net::flex::encode::Command::SliceAudioLevel {
+        slice: 0,
+        level: 50,
+    };
+    let answer = d.session().request(level, WAIT);
+    assert!(answer.is_ok(), "the radio answers: {answer:?}");
+}
+
 /// Wait for `done` on the daemon's session.
 fn wait_session(d: &FlexDaemon, what: &str, done: impl Fn(&session::Snapshot) -> bool) {
     assert!(
@@ -1704,11 +1715,14 @@ fn a_stop_keeps_the_atu_from_starting() {
     wait_session(&d, "the readback idle", |s| s.transmit_ready);
     stop.press_tx_off();
     assert_eq!(c.ask("U TUNER 2", 1), "RPRT -1\n");
+    // A start is answered once it is written, which can be before the radio has read it.
+    wait_all_read(&d);
     assert_eq!(atu_wire(&sim), Vec::<String>::new());
     assert_eq!(*d.state.atu_refused.lock().unwrap(), None);
     // The next one, after a stop the engine has acted on.
     d.set_stop_tx(tempo_app::engine::StopTx::default());
     assert_eq!(c.ask("U TUNER 2", 1), "RPRT 0\n");
+    wait_all_read(&d);
     assert_eq!(atu_wire(&sim), ["atu start"]);
 }
 

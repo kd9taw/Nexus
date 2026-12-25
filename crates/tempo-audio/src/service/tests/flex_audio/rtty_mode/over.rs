@@ -110,6 +110,14 @@ fn unkeys(s: &FlexScene) -> usize {
     s.log().iter().filter(|(_, e)| command(e, "xmit 0")).count()
 }
 
+/// Whether the radio reports the slice in its RTTY mode, on the Flex client.
+fn in_the_radios_rtty(s: &FlexScene) -> bool {
+    let d = s.state.rigctld_proc.as_ref().and_then(CatDaemon::flex);
+    let snap = d.map(|d| d.session().snapshot());
+    let slice = snap.as_ref().and_then(|snap| snap.model.slices.get(&0));
+    slice.is_some_and(|m| m.mode.as_deref() == Some("RTTY"))
+}
+
 /// The loudest tone of the last 0.3 s sent, and where it lands from the dial.
 fn on_air(s: &FlexScene) -> f32 {
     let audio = dax_tx_audio(s);
@@ -797,6 +805,9 @@ fn random_orders(seed: u64) {
         println!("seed {seed}, event {}: {what}", trail.len());
         for _ in 0..3 + draw(22) {
             s.backend.heard.lock().unwrap().clear();
+            let was_own = !away && in_the_radios_rtty(&s);
+            let just_moved =
+                moved.is_some_and(|t: Instant| t.elapsed() < Duration::from_millis(400));
             s.step(now_unix_ms());
             std::thread::sleep(Duration::from_millis(20));
             let heard = std::mem::take(&mut *s.backend.heard.lock().unwrap());
@@ -837,8 +848,10 @@ fn random_orders(seed: u64) {
                 continue;
             }
             // Another program's change reaches Nexus as a report, after it has happened: the over
-            // ends on the next pass, and what went out in between is not Nexus's to prevent.
-            if own && moved.is_some_and(|t: Instant| t.elapsed() < Duration::from_millis(400)) {
+            // ends on the next pass, and what went out in between is not Nexus's to prevent. A report
+            // that lands in the middle of a pass can name another mode than the pass played in, so
+            // what counts is how the pass began.
+            if (own || was_own) && just_moved {
                 caught_out += 1;
                 continue;
             }
