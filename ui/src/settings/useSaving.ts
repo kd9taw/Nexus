@@ -38,7 +38,11 @@ export interface Saved extends Shown {
   undo: Undo | null
   /** The radio whose own setting this was; null for the station's. */
   radio: number | null
+  /** Not saved: put back as it was, by Discard, Keep or Put back. */
+  back?: true
 }
+/** What the bar says of a press once it is saved, and whether it offers an Undo. */
+export type Line = Shown & { undo: boolean }
 
 /** What a save answered: done; `held`, with the reason said on the page; or `asked`, where a question on screen
  *  decides and saves by itself. */
@@ -53,6 +57,8 @@ export interface Press {
   readonly radio: number | undefined
   /** The first of them whose box did not take what was in it. */
   readonly wrong: { name: string; why: string } | null
+  /** Their names and words on the page then. */
+  readonly shown: ReadonlyMap<string, Shown>
 }
 
 const TYPED = 'input:not([type]), input[type=text], input[type=number], input[type=password], input[type=search], input[type=email], input[type=url], input[type=tel], input[type=date], input[type=time], textarea'
@@ -89,13 +95,17 @@ interface Args {
   stood: { current: Pick<Saved, 'undo' | 'radio'> | null }
   /** The radio the page shows. */
   shows: { current: number | undefined }
+  /** What the bar says of this press; null where it changes nothing. Asked before it is saved. */
+  lineOf: (press: Press) => Line | null
 }
 
-export function useSaving({ form, formRef, baseline, edited, save, stood, shows }: Args) {
+export function useSaving({ form, formRef, baseline, edited, save, stood, shows, lineOf }: Args) {
   const saveRef = useRef(save)
+  const lineRef = useRef(lineOf)
   useLayoutEffect(() => {
     formRef.current = form
     saveRef.current = save
+    lineRef.current = lineOf
   })
   const typing = useRef<Element | null>(null)
   const sliding = useRef(false)
@@ -164,6 +174,7 @@ export function useSaving({ form, formRef, baseline, edited, save, stood, shows 
     values: Object.fromEntries(keys.map((k) => [k, from[k]])),
     radio: shows.current,
     wrong: wrongIn(keys),
+    shown: new Map(keys.flatMap((k) => { const s = shown.current.get(k); return s ? [[k, s] as const] : [] })),
   })
 
   const refusedNow = (): string[] => {
@@ -204,9 +215,12 @@ export function useSaving({ form, formRef, baseline, edited, save, stood, shows 
       if (answer === 'saved') {
         for (const k of [...keys, ...failed]) refused.current.delete(k)
         failed.clear()
-        const named = keys.map((k) => shown.current.get(k)).find((s) => s !== undefined)
+        // Every one of them is named: one Undo puts all of them back.
+        const said = keys.flatMap((k) => shown.current.get(k) ?? [])
+        const names = [...new Set(said.map((s) => s.name).filter(Boolean))]
+        const [from, to] = names.length > 1 ? [null, null] : [said[0]?.from ?? null, said[0]?.to ?? null]
         if (keys.some((k) => !LIVE.includes(k as keyof Settings))) {
-          setLast({ name: named?.name ?? '', from: named?.from ?? null, to: named?.to ?? null, undo: null, radio: null, ...(stood.current ?? {}) })
+          setLast({ name: names.join(', '), from, to, undo: null, radio: null, ...(stood.current ?? {}) })
         }
       } else {
         // Not asked again until it changes: the page says why.
@@ -326,11 +340,24 @@ export function useSaving({ form, formRef, baseline, edited, save, stood, shows 
     pending.current.add(p)
     return p
   }
+  /** Save a press whose turn has come, and say it on the bar. An older save's line, and its Undo, go either way. */
+  const store = async (p: Press): Promise<SaveAnswer> => {
+    const line = lineRef.current(p)
+    stood.current = null
+    let answer: SaveAnswer = 'held'
+    try {
+      answer = await saveRef.current(p)
+      return answer
+    } finally {
+      const { undo, radio } = (stood.current as Pick<Saved, 'undo' | 'radio'> | null) ?? { undo: null, radio: null }
+      if (line) setLast(answer === 'saved' ? { ...line, undo: line.undo ? undo : null, radio } : null)
+    }
+  }
   /** Save `press` (or do `job` with it) once its turn has come. */
   const send = <R = SaveAnswer,>(p: Press, job?: (press: Press) => Promise<R>): Promise<R> =>
     alone(() => {
       pending.current.delete(p)
-      return job ? job(p) : (saveRef.current(p) as Promise<R>)
+      return job ? job(p) : (store(p) as Promise<R>)
     })
 
   useLayoutEffect(() => {
@@ -481,6 +508,9 @@ export function useSaving({ form, formRef, baseline, edited, save, stood, shows 
     alone,
     press,
     send,
+    store,
+    /** Say this on the bar: something saved, or put back, on a road of its own. */
+    say: (line: Saved) => setLast(line),
     /** Change what was pressed and not sent yet: `edit` returns the values it still stands for. */
     revise: (edit: (values: Record<string, unknown>) => Record<string, unknown>) => {
       for (const p of pending.current) p.values = edit(p.values)

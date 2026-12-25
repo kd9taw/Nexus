@@ -18928,6 +18928,10 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   min-width: 0;
   overflow-wrap: anywhere;
 }
+/* With nothing to say its line stays, for a screen reader, and takes no room. */
+.settings-waits[data-empty] {
+  margin-top: calc(-1 * var(--space-2));
+}
 /* A transmit safety value typed and not saved: under its own row, in the warning colour. */
 .settings-notsaved {
   display: flex;

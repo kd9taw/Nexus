@@ -200,10 +200,10 @@ import { AntennaFields } from './AntennaFields'
 import { RadioSetupWizard } from './RadioSetupWizard'
 import { useDriving } from './ThisComputerAudio'
 import { asDriveForm, newDriveForm } from '../settings/driveEdit'
-import { APPLY_GROUPS, ICOM_LAN_LOGIN, LIVE, LOGIN_NAMES, SAFETY, groupOf, SOUND_KEYS, onlyThese, waitingByPage, waits, type ApplyGroup, type LoginGroup, type SettingKey } from '../settings/howSaves'
+import { APPLY_GROUPS, ICOM_LAN_LOGIN, LIVE, LOGIN_NAMES, SAFETY, groupOf, isSafety, SOUND_KEYS, onlyThese, waitingByPage, waits, type ApplyGroup, type LoginGroup, type SettingKey } from '../settings/howSaves'
 import { useSaving, type Press, type SaveAnswer, type Saved } from '../settings/useSaving'
 import { noteWaiting } from '../settings/waitingNote'
-import { SaveBar, SettingsSaving, SettledLine, Waits, useOpenGroups, waitingName, type SavingView } from './SettingsSaving'
+import { SaveBar, SettingsSaving, SettledLine, Waits, savedLine, useOpenGroups, waitingName, type SavingView } from './SettingsSaving'
 import { changedSince, inSettingsQueue, mergeKeyEdits, mergeListEdit, osnOn, type OsnSwitch, osnTurnedOff, patchRadio, patchSettings, switchOsnOff, withOsnOff } from '../settings/patch'
 import type { FitRule, Scale, ScaleMode } from '../useScale'
 import { SCALE_STEPS, fitScale, scaleCeiling } from '../useScale'
@@ -899,6 +899,7 @@ export function SettingsPanel({
       // next Save writes the old values straight back over the restored ones.
       const fresh = await getSettings()
       loadPage(fresh)
+      saving.clearLast()
       onSaved?.()
       pushToast(t('settings.backup.restore.done'), 'success')
       // ⛔ A restore keeps the licence class and the transmit safety as this station has them
@@ -933,6 +934,7 @@ export function SettingsPanel({
       if (!(await resetSettings())) return
       const fresh = await getSettings()
       loadPage(fresh)
+      saving.clearLast()
       onSaved?.()
       pushToast(t('settings.backup.reset.done'), 'success')
     })), t('settings.backup.reset.failed'))
@@ -2876,6 +2878,8 @@ export function SettingsPanel({
         if (read && either && off.includes('figures')) markOsnFiguresSeen()
         if (read) {
           onSaved?.()
+          // No Undo: it would turn sharing on without an Apply.
+          saving.say({ name, from: null, to: pressed === 'figures' ? null : t('settings.saving.off'), undo: null, radio: null })
           pushToast(pressed === 'figures' ? t('settings.saving.saved', { name }) : t('settings.saving.savedAs', { name, value: t('settings.saving.off') }), 'success')
         }
         // ⛔ The page's saved copy moves only once the save under way has ended: that one was made up from the copy as it
@@ -3166,7 +3170,7 @@ export function SettingsPanel({
           // ⛔ The connection it found, and of the radio's group as it was pressed only what still waits with that
           // value: never an old one over what was applied or put back since.
           const waitsStill = Object.entries(values).filter(([k, v]) => !appliedSince(k) && same(now[k], v) && !same(saved[k], v))
-          return saveOnly({ ...rest, values: { ...Object.fromEntries(waitsStill), ...use } })
+          return saving.store({ ...rest, values: { ...Object.fromEntries(waitsStill), ...use } })
         })
         setCatResult(
           answer === 'saved'
@@ -3217,6 +3221,7 @@ export function SettingsPanel({
       // A profile is a whole-station config, so the form no longer describes whichever radio was
       // being edited — drop back to the active radio (the MACHINE's, never the profile's).
       loadPage(merged)
+      saving.clearLast()
     })
     onSaved?.()
     pushToast(t('settings.profiles.loaded', { name: p.name }), 'success')
@@ -3441,17 +3446,22 @@ export function SettingsPanel({
   // A confirmation download signs in with the login on the page: it saves that service's own group first, and
   // nothing else that waits.
   const saveLogin = (payload: Settings, group: ApplyGroup): Promise<AppSnapshot> =>
-    saving.send(saving.press(waitingIn(group)), async ({ values }) => {
+    saving.send(saving.press(waitingIn(group)), async (press) => {
+      const { values } = press
+      const line = lineOf(press)
       const was = savedRef.current ?? payload
       const next = { ...payload, ...values }
       const keep = [...Object.keys(values), 'lotwLastQsl', ...(editingOtherRadio ? RADIO_FIELDS : [])]
       const saved = await saveForm(onlyThese(next, was, Object.keys(changedSince(was, next)), keep))
       if (savedRef.current) savedRef.current = { ...savedRef.current, ...values }
       setSavedTick((n) => n + 1)
+      if (line) saving.say({ ...line, undo: null, radio: null })
       return saved
     })
 
-  const saving = useSaving({ form, formRef, baseline: savedRef, edited: dirtyRef, save: (press) => saveDueRef.current(press), stood: stoodRef, shows: pickedRef })
+  const saving = useSaving({ form, formRef, baseline: savedRef, edited: dirtyRef, save: (press) => saveDueRef.current(press), stood: stoodRef, shows: pickedRef, lineOf: (press) => lineOf(press) })
+  const lineOf = (press: Press) =>
+    savedRef.current && formRef.current && savedLine(press, savedRef.current, formRef.current, (form?.radios?.length ?? 1) > 1 ? pickedRadioName : null)
   // A save of another radio's setting that ended after the page moved on is no news of the one shown.
   const last = saving.last && (saving.last.radio === null || saving.last.radio === pickedId) ? saving.last : null
   saveDueRef.current = saveDue
@@ -3631,7 +3641,7 @@ export function SettingsPanel({
       if (group === 'radio') throw new Error(t('settings.rigControl.icomLan.password.applyFirst', { names: named(keys) }))
       const saved = named(keys)
       const login = Object.fromEntries(Object.entries(values).filter(([k]) => keys.includes(k)))
-      if ((await saveOnly({ ...rest, values: login })) !== 'saved') throw new Error(`${t('settings.saving.refused', { names: saved })} ${errorRef.current}`.trim())
+      if ((await saving.store({ ...rest, values: login })) !== 'saved') throw new Error(`${t('settings.saving.refused', { names: saved })} ${errorRef.current}`.trim())
       pushToast(t('settings.saving.saved', { name: saved }), 'success')
     })
     const asked = await ask?.()
@@ -3655,16 +3665,18 @@ export function SettingsPanel({
     const was = savedRef.current as unknown as Record<string, unknown> | null
     if (!was) return
     const old = Object.fromEntries(keys.map((k) => [k, was[k]])) as Partial<Settings>
+    const names = namesOf(keys).join(', ')
     if (formRef.current) formRef.current = { ...formRef.current, ...old }
     setForm((prev) => (prev ? { ...prev, ...old } : prev))
     strike(keys)
     saving.release(keys)
+    saving.say({ name: names, from: null, to: null, undo: null, back: true, radio: keys.some((k) => (RADIO_FIELDS as string[]).includes(k)) ? (pickedRef.current ?? null) : null })
     setError(null)
   }
   // ⛔ Asked of the station first: a value, a radio or a profile changed elsewhere since is not this Undo's to change.
   const undoLast = async () => {
     if (!last?.undo) return
-    const { undo, radio: owner, name } = last
+    const { undo, radio: owner, name, from, to } = last
     saving.clearLast()
     const wrote = undo.wrote as Record<string, unknown>
     const keys = Object.keys(wrote)
@@ -3690,6 +3702,12 @@ export function SettingsPanel({
           // At once: what waits for this to end (another radio picked) saves it first.
           if (formRef.current) formRef.current = { ...formRef.current, ...undo.back }
           setForm((prev) => (prev ? { ...prev, ...undo.back } : prev))
+          // A limit saves only when told to, and this is the operator telling it.
+          if (keys.every(isSafety)) {
+            const shown = new Map(keys.map((k) => [k, { name: what, from: to, to: from }]))
+            await saving.store({ keys, values: { ...undo.back }, radio: pickedRef.current, wrong: null, shown })
+            undoingRef.current = null
+          }
         }
       })
       .catch(() => setError(t('settings.save.failed')))
@@ -3709,6 +3727,7 @@ export function SettingsPanel({
     const written: Partial<Settings> = { ...putBack, fdActive: false }
     await patchSettings(() => written)
     adoptSaved(written)
+    saving.clearLast()
     setOverOffer(null)
     onSaved?.()
   }
@@ -3756,6 +3775,7 @@ export function SettingsPanel({
     await saving.send(saving.press(['fdActive']), ({ values }) => commitSave({ ...savedWith(values), ...putBack }, putBack))
     setForm((prev) => (prev ? { ...prev, ...putBack } : prev))
     saving.release(['fdActive'])
+    saving.clearLast()
     setOverOffer(null)
   }
 
@@ -3845,7 +3865,8 @@ export function SettingsPanel({
   const savingView: SavingView = {
     form,
     saved: savedRef.current ?? form,
-    waiting: waitingKeys(),
+    // An OFF of the network on its way needs no Apply.
+    waiting: waitingKeys().filter((k) => !(k === 'osn' && osnOnlyOff())),
     shownOf: saving.shownOf,
     status,
     last,

@@ -1,11 +1,12 @@
 // WHAT THE OPERATOR SEES OF SAVING: the bar at the foot of Settings, a transmit safety value's own Save under its row,
 // and the settled line a group that waits for Apply shows until Change is pressed. Which setting saves which way is
 // settings/howSaves.ts; when, settings/useSaving.ts. Outside Settings there is no provider and these draw nothing.
-import { createContext, useContext, useState, type ReactNode } from 'react'
+import { createContext, useContext, useLayoutEffect, useRef, useState, type FocusEvent, type ReactNode } from 'react'
 import { t } from '../i18n'
 import type { Settings } from '../types'
-import { APPLY_GROUPS, SECRET, groupOf, isSafety, labelKeyOf, type ApplyGroup, type SettingKey } from '../settings/howSaves'
-import type { Saved, Shown } from '../settings/useSaving'
+import { APPLY_GROUPS, LIVE, SECRET, groupOf, isSafety, labelKeyOf, type ApplyGroup, type SettingKey } from '../settings/howSaves'
+import { osnOn, type OsnSwitch } from '../settings/patch'
+import type { Line, Press, Saved, Shown } from '../settings/useSaving'
 
 export interface SavingView {
   form: Settings
@@ -65,14 +66,93 @@ const titleOf = (g: ApplyGroup): string => {
   return typeof title === 'string' ? t(title) : title.name
 }
 
+/** The network's switches as they are named where they are turned on. */
+const osnNames = (): Record<OsnSwitch, string> => ({
+  takePart: t('osn.settings.takePart.label'),
+  showScores: t('osn.settings.showScores.label'),
+  sendHeard: t('osn.settings.heard.label'),
+  figures: t('osn.settings.figures.use'),
+  notices: t('osn.settings.notices.label'),
+})
+
+/** What the bar says of an Apply or a limit's Save once it is done: one setting with its new value, several by their
+ *  group. An Undo for a limit only: what was applied together (a connection, a login, a yes to sharing) is not taken
+ *  back with one press. */
+export function savedLine(press: Press, was: Settings, form: Settings, radioName: string | null): Line | null {
+  const keys = Object.keys(press.values).filter((k) => !LIVE.includes(k as SettingKey))
+  const group = keys.map(groupOf).find((g) => g !== null)
+  if (keys.length === 0) return null
+  const line = (name: string, to: string | null = null, from: string | null = null): Line => ({ name, from, to, undo: keys.every(isSafety) })
+  if (press.values.osn) {
+    const osn = press.values.osn as Settings['osn']
+    const name = osnNames()
+    const turned = (Object.keys(name) as OsnSwitch[]).filter((k) => osnOn(osn, k) !== osnOn(was.osn, k))
+    if (turned.length === 0) return line(titleOf('osn'))
+    const names = turned.map((k) => name[k]).join(', ')
+    return line(names, turned.length > 1 || turned[0] === 'figures' ? null : osnOn(osn, turned[0]) ? t('settings.saving.on') : t('settings.saving.off'))
+  }
+  const named = keys.filter((k) => labelKeyOf(k) || (groupOf(k) === null && press.shown.get(k)?.name))
+  if (group && named.length !== 1) return line(group === 'radio' && radioName ? `${titleOf(group)}: ${radioName}` : titleOf(group))
+  const key = named[0] ?? keys[0]
+  const seen = press.shown.get(key)
+  const value = press.values[key]
+  const plain = SECRET.includes(key as SettingKey) || (value !== null && typeof value === 'object')
+  const now = { ...form, ...press.values }
+  return plain
+    ? line(waitingName(key, seen))
+    : line(waitingName(key, seen), inWords(key, value, now, seen?.to), inWords(key, (was as unknown as Record<string, unknown>)[key], was, seen?.from))
+}
+
+/** A pressed button goes with the line it stood on, and the keyboard with it: it is put on `next` then. One greyed while
+ *  its save runs has it back after; one the operator took elsewhere is left there. */
+function useKeepsKeyboard(next: (from: string) => HTMLElement | null) {
+  const at = useRef<{ el: HTMLButtonElement; from: string } | null>(null)
+  useLayoutEffect(() => {
+    if (!at.current) return
+    const { el, from } = at.current
+    if (el.isConnected && (el.disabled || el === document.activeElement)) return
+    at.current = null
+    if (document.activeElement && document.activeElement !== document.body) return
+    ;(el.isConnected ? el : next(from))?.focus({ preventScroll: true })
+  })
+  return (from = '') => ({
+    onFocusCapture: (e: FocusEvent) => {
+      at.current = e.target instanceof HTMLButtonElement ? { el: e.target, from } : null
+    },
+    onBlurCapture: (e: FocusEvent) => {
+      if (e.target.isConnected && !(e.target as HTMLButtonElement).disabled) at.current = null
+    },
+  })
+}
+
 /** The bar's words: what waits (one line per group), what was refused, or what was saved last, with Undo. */
 export function SaveBar() {
   const v = useContext(SettingsSaving)
+  const said = useRef<HTMLSpanElement>(null)
+  const keyboard = useKeepsKeyboard(() => said.current)
   if (!v) return null
   const groups = (Object.keys(APPLY_GROUPS) as ApplyGroup[]).filter((g) => v.waiting.some((k) => groupOf(k) === g))
   const safety = v.waiting.filter(isSafety)
+  const held = v.held.length > 0
+  const saving = !held && v.status === 'saving'
+  const last = held || saving ? null : v.last
+  const words = held
+    ? t('settings.saving.refused', { names: v.held.map((k) => v.shownOf(k)?.name || waitingName(k)).join(', ') })
+    : saving
+      ? t('settings.panel.saving')
+      : last?.back
+        ? t('settings.saving.wasPutBack', { names: last.name })
+        : last
+          ? !last.name
+            ? t('settings.panel.saved')
+            : last.to === null
+              ? t('settings.saving.saved', { name: last.name })
+              : t('settings.saving.savedAs', { name: last.name, value: last.to })
+          : groups.length === 0 && safety.length === 0
+            ? t('settings.saving.how')
+            : ''
   return (
-    <div className="settings-savebar">
+    <div className="settings-savebar" {...keyboard()}>
       {groups.map((g) => {
         // A key that only moves with another is not named: "Rig Model" says it.
         const keys = v.waiting.filter((k) => groupOf(k) === g)
@@ -104,38 +184,32 @@ export function SaveBar() {
           </span>
         </div>
       )}
-      {v.held.length > 0 ? (
-        <div className="settings-waits">
-          <span className="settings-waits-words">
-            {t('settings.saving.refused', { names: v.held.map((k) => v.shownOf(k)?.name || waitingName(k)).join(', ') })}
-          </span>
+      {/* One line, never drawn anew: a screen reader reads out what changes in it. */}
+      <div className="settings-waits" data-empty={words === '' ? '' : undefined}>
+        <span
+          ref={said}
+          role="status"
+          tabIndex={-1}
+          className={`settings-saveline ${held ? 'settings-waits-words' : last && !last.back ? 'settings-ok' : 'settings-hint'}`}
+        >
+          {words}
+        </span>
+        {held && (
           <button type="button" className="settings-save" onClick={v.retry}>
             {t('settings.saving.retry')}
           </button>
+        )}
+        {held && (
           <button type="button" className="settings-refresh" onClick={() => v.putBack(v.held)}>
             {t('settings.saving.putBack')}
           </button>
-        </div>
-      ) : v.status === 'saving' ? (
-        <span className="settings-hint" role="status">{t('settings.panel.saving')}</span>
-      ) : v.last ? (
-        <div className="settings-waits">
-          <span className="settings-ok" role="status">
-            {!v.last.name
-              ? t('settings.panel.saved')
-              : v.last.to === null
-                ? t('settings.saving.saved', { name: v.last.name })
-                : t('settings.saving.savedAs', { name: v.last.name, value: v.last.to })}
-          </span>
-          {v.last.undo && (
-            <button type="button" className="settings-refresh" onClick={v.undo}>
-              {t('settings.saving.undo')}
-            </button>
-          )}
-        </div>
-      ) : groups.length === 0 && safety.length === 0 ? (
-        <span className="settings-hint">{t('settings.saving.how')}</span>
-      ) : null}
+        )}
+        {last?.undo && (
+          <button type="button" className="settings-refresh" onClick={v.undo}>
+            {t('settings.saving.undo')}
+          </button>
+        )}
+      </div>
     </div>
   )
 }
@@ -143,6 +217,7 @@ export function SaveBar() {
 /** Under a transmit safety value while it is typed and not saved: what Nexus still uses, Save and Keep. */
 export function SafetySave({ keys }: { keys: SettingKey[] }) {
   const v = useContext(SettingsSaving)
+  const keyboard = useKeepsKeyboard((key) => document.querySelector<HTMLElement>(`[data-setting="${key}"]`))
   return (
     <>
       {keys
@@ -152,7 +227,7 @@ export function SafetySave({ keys }: { keys: SettingKey[] }) {
           const now = inWords(k, v!.form[k], v!.form, v!.shownOf(k)?.to)
           const name = keys.length > 1 ? waitingName(k, v!.shownOf(k)) : ''
           return (
-            <span className="settings-notsaved" role="status" key={k}>
+            <span className="settings-notsaved" role="status" key={k} {...keyboard(k)}>
               <span>
                 {name && <strong>{name}: </strong>}
                 {t('settings.saving.notSavedYet', { value: old })}

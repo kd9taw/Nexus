@@ -264,6 +264,7 @@ describe('a transmit safety value: Save sends the number on the button', () => {
     set(box(key), pressed)
     await wait()
     const save = document.querySelector<HTMLButtonElement>('.settings-notsaved .settings-save')!
+    const button_ = save.textContent!.replace(/^Save /, '')
     fireEvent.click(save)
     await wait()
     set(box(key), later)
@@ -272,6 +273,9 @@ describe('a transmit safety value: Save sends the number on the button', () => {
     expect(saves().map((s) => s[key]).filter((v) => v !== saves()[0][key]), 'nothing else ever sent').toEqual([stored])
     expect(box(key).value, 'what was typed since stays').toBe(shown)
     expect(document.querySelectorAll('.settings-notsaved'), 'and is shown as waiting').toHaveLength(1)
+    expect(document.querySelector('.settings-saveline')!.textContent, 'the bar names what was saved').toBe(
+      t('settings.saving.savedAs', { name: t(SAFETY[key]!), value: button_ }),
+    )
   })
   it('two Saves one after the other: both in order, the last stands', async () => {
     openOn({ qrzUsername: '' } as never)
@@ -651,13 +655,13 @@ describe('the network', () => {
     fireEvent.click(el, { detail: 1 })
     await wait()
   }
-  it('off, Apply while the off is on its way, on again: on only with an Apply of its own', async () => {
+  it('off, and on again while the off is on its way: on only with an Apply of its own', async () => {
     openOn({ osn: YES } as never)
     await turns()
     await page('spots')
     const go = holdNext('setSettings')
     await press(sw('takePart'))
-    await press(applyOf('osn')!)
+    expect(applyOf('osn'), 'an off asks for no Apply').toBeNull()
     fireEvent.click(sw('takePart'))
     await go()
     expect(osn().takePart).toBe(false)

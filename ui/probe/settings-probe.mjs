@@ -37,7 +37,8 @@
 //  10. WHAT WAITS IS SAID AND CAN BE PRESSED. At 1366×768 in English, German and Russian and at 390×844, with a radio
 //      connection, a sound device and a transmit safety value changed: the bar stands under the cards inside the window,
 //      each of its buttons and of the safety row's is what a press at its middle meets, the cards keep 200 px and
-//      nothing goes further sideways than before the change. Its control: a sheet laid over the bar must be seen.
+//      nothing goes further sideways than before the change. Its control: a sheet laid over the bar must be seen. Pressed with
+//      Enter, Keep and Save leave the keyboard in the limit's box and Apply on the bar's line, which says what became of it.
 //  11. ON A PHONE THE LIST WAITS BEHIND "ALL SETTINGS". At 390×844 in English, German and Russian, and with Larger text: the page
 //      has the whole width, the button is what a press at its middle meets; pressed, the list takes the page's place where every
 //      row and the foot can be scrolled to and pressed, and the page picked is there again, the list gone. Its control: a sheet over the button.
@@ -514,6 +515,25 @@ try {
       if (!changed.ptt || !changed.audio || m.groups !== 1 || m.safety !== 1 || m.buttons < 5) red(`what waits was not all drawn in ${at}: ${JSON.stringify({ changed, ...m })}`)
       if (m.bad.length) red(`what waits, ${at}: ${m.bad.join('; ')}`)
       if (locale === 'en' && size === FLOOR) {
+        // Pressed with the keyboard, each of these goes away with its line: the keyboard is then on the limit's box or on
+        // the bar's line, never at the top of the window, and the line says what became of it.
+        const enter = async (sel) => {
+          if (!(await p.evaluate(`(() => { const b = document.querySelector('${sel}'); b?.focus(); return !!b && document.activeElement === b })()`))) return { on: `no ${sel} to press` }
+          for (const type of ['keyDown', 'keyUp']) await p.call('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) })
+          await sleep(1500)
+          return p.evaluate(`(() => { const a = document.activeElement; return { on: a.dataset.setting || a.className || a.tagName, line: document.querySelector('.settings-saveline')?.textContent ?? '', left: document.querySelectorAll('${sel}').length } })()`)
+        }
+        const after = [['Keep', '.settings-notsaved .settings-refresh', 'txWatchdogMin', 'Put back: '], ['Save', '.settings-notsaved .settings-save', 'txWatchdogMin', 'Saved: '], ['Apply', '.settings-waits[data-group=radio] .settings-save', 'settings-saveline', 'Saved: ']]
+        for (const [what, sel, on, line] of after) {
+          if (what === 'Save') {
+            await p.evaluate(`(() => { const set = ${SET}; set(document.querySelector('[data-setting="txWatchdogMin"]'), '4') })()`)
+            await sleep(400)
+          }
+          const got = await enter(sel)
+          if (!got.on.includes(on) || !got.line.startsWith(line) || got.left) red(`${what} by the keyboard: ${JSON.stringify(got)}`)
+        }
+        await p.evaluate(`(() => { const set = ${SET}; set(document.querySelector('[data-setting="txWatchdogMin"]'), '5') })()`)
+        await sleep(400)
         await p.evaluate(`(() => { const d = document.createElement('div'); d.style.cssText = 'position:fixed;inset:0;z-index:9999'; document.body.appendChild(d) })()`)
         if (!(await p.evaluate(BAR)).bad.some((x) => x.endsWith('covered'))) red('control: a sheet laid over the bar was not seen')
       }

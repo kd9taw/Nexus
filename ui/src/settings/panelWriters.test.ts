@@ -15,7 +15,7 @@ const FILES = [
 ].filter((f) => !/\.(test|testkit)\.tsx?$/.test(f))
 
 /** The page's own roads to the station, inside the rule and under it. */
-const ROADS = ['patchSettings', 'patchRadio', 'inSettingsQueue', 'switchOsnOff', 'saveForm', 'persistRadioForm', 'commitSave', 'saveOnly', 'saveDue', 'saving.alone', 'saving.beside', 'saving.send']
+const ROADS = ['patchSettings', 'patchRadio', 'inSettingsQueue', 'switchOsnOff', 'saveForm', 'persistRadioForm', 'commitSave', 'saveOnly', 'saveDue', 'saving.alone', 'saving.beside', 'saving.send', 'saving.store']
 /** A command of the station that changes something, by its name in the api module. */
 const VERB = /^(set|save|clear|reset|import|add|remove|rename|update|delete|store|apply|enable|disable|write|put|forget|switch|install)[A-Z]/
 
@@ -56,6 +56,7 @@ const OFF = 'an OFF of the network, sent ahead of what waits: only the switches 
 const LIST = 'a list sent whole, made from the one before it, in the order pressed (`sendList`)'
 const LIVE = 'a slider the radio follows as it is dragged: the value it is handed'
 const SECRET = 'a password or key and never a setting: what the button was given'
+const UNDO = 'the values an Undo was offered for, asked of the station first'
 const OWN = 'one command of its own, with the value it was pressed with or none'
 
 const TABLE: Record<string, string> = {
@@ -85,8 +86,8 @@ const TABLE: Record<string, string> = {
   'components/SettingsPanel.tsx checked commitSave': UNDER,
   'components/SettingsPanel.tsx commitSave persistRadioForm': UNDER,
   'components/SettingsPanel.tsx handleAddRadio addRadio': OWN,
-  'components/SettingsPanel.tsx handleAutoTestPorts saveOnly': UNDER,
   'components/SettingsPanel.tsx handleAutoTestPorts saving.send': PRESS,
+  'components/SettingsPanel.tsx handleAutoTestPorts saving.store': UNDER,
   'components/SettingsPanel.tsx handleLoadProfile inSettingsQueue': WHOLE,
   'components/SettingsPanel.tsx handleLoadProfile saving.alone': WHOLE,
   'components/SettingsPanel.tsx handleLoadProfile setSettings': WHOLE,
@@ -117,12 +118,13 @@ const TABLE: Record<string, string> = {
   'components/SettingsPanel.tsx saveForm patchSettings': UNDER,
   'components/SettingsPanel.tsx saveLogin saveForm': UNDER,
   'components/SettingsPanel.tsx saveLogin saving.send': PRESS,
-  'components/SettingsPanel.tsx setLoginNow saveOnly': UNDER,
   'components/SettingsPanel.tsx setLoginNow saving.send': PRESS,
+  'components/SettingsPanel.tsx setLoginNow saving.store': UNDER,
   'components/SettingsPanel.tsx settleDrive saveDriveEdit': OWN,
   'components/SettingsPanel.tsx stopTurnOff patchSettings': OWN,
   'components/SettingsPanel.tsx turnOffWithChecklist commitSave': UNDER,
   'components/SettingsPanel.tsx turnOffWithChecklist saving.send': PRESS,
+  'components/SettingsPanel.tsx undoLast saving.store': UNDO,
   'components/SettingsSatellitesTab.tsx on the control importTles': OWN,
   'components/SettingsServicesTab.tsx onExportForWrl saveTextToDownloads': OWN,
   'components/SettingsServicesTab.tsx onForgetCloudlogKey clearCloudlogKey': SECRET,

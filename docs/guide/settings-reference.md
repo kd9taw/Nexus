@@ -24,7 +24,7 @@ what is still waiting. A few settings say "takes effect on restart".
 | A box you type in | When you press Enter or leave the box, never letter by letter. |
 | A slider | When you let it go. |
 | The radio's connection and its sound devices, the rotator and the amplifier's port; a service's login; the addresses of other programs; your mailing address; what you share with the Open Spotting Network | When you press **Apply** for that group; a service's login also when you press **Set** beside its password. Until then nothing is sent anywhere, and Nexus keeps using the old values. The Open Spotting Network's switches wait only to be turned **on**: turned off, each stops at once, without **Apply**. |
-| License Class, Max power by mode, the SWR limit, the Tune timeout and the two transmit watchdogs | When you press the **Save** that appears under the box you changed, and in no other way. |
+| License Class, Max power by mode, the SWR limit, the Tune timeout and the two transmit watchdogs | When you press the **Save** that appears under the box you changed, and in no other way. **Undo** in the bottom bar puts the old value back. |
 
 **A connection that is set up is one line**, such as "Icom IC-7300 · Serial · COM7 ·
 115200". Press **Change** to open its boxes. When you have changed them all, press
@@ -41,7 +41,7 @@ next start names what had not been saved.
 
 **Undo** puts back what stood just before your change, on the radio it belongs to. If the
 same setting was changed in another window or over Nexus Remote since, Undo changes
-nothing and says so.
+nothing and says so. What you sent with **Apply** has no Undo.
 
 Your callsign is required: an emptied Callsign box is not saved, and a message says so.
 
@@ -1968,7 +1968,7 @@ headed **Contest**; the rules data every contest reads has its own section,
   Illinois, New York, Ohio, Tennessee and Texas QSO Parties, among others. **Contest mode**,
   beside it, starts and stops the event picked here.
 - **While a contest is running, the Event and the Contest box are locked**, and a line says
-  which contest runs. Save never switches a running contest. To change it, **Stop
+  which contest runs. Nothing you change here switches a running contest. To change it, **Stop
   contest…** first, or use **Switch contest…**, which opens the contest setup; there you
   pick the new contest and tick that the running one ends when the new one starts. The
   running contest ends, the new one starts in Search-and-Pounce without calling CQ, each
@@ -1999,7 +1999,7 @@ headed **Contest**; the rules data every contest reads has its own section,
   your power once (QRP, LOW or HIGH, with ×5, ×2 or ×1 beside it, and whether you run on
   battery or other natural power for ×5) and sets both Power category and the power
   multiplier from it. **Stop contest…** opens the end-of-contest checklist. Both take effect
-  at once; neither waits for Save. The mode stays on across restarts until you stop it. It
+  at once. The mode stays on across restarts until you stop it. It
   was called Field Day mode; the setting is the same one. The same switch is at the top of
   the **Contest** screen (the tent in the left bar), beside **Set up a contest…** (or
   **Change setup…** while one runs; there a new county, state, class or section goes out
@@ -2113,7 +2113,7 @@ What your Cabrillo log declares about the entry, and the switch that keeps the
   and Field Day's power multiplier is its score.
 - **Unassisted entry** — "Turns off the CW decoder (AI and classic), DX cluster / RBN spots, the
   PSK Reporter needs feed, Super Check Partial and call history together, and records the change with a timestamp.
-  **Takes effect at once**" — its own command, not Save, because an operator
+  **Takes effect at once**", because an operator
   flips it as an event starts. "Your own settings for each of those are left
   alone and come back when you switch this off." Picking `NON-ASSISTED` under
   **Spotting assistance** does not turn it on: while the switch is off, a line
@@ -2290,7 +2290,7 @@ everywhere.
 This section was headed **Field Day Club Sync**. Run the whole club on Nexus: one PC **hosts a club event** (this opens a TCP
 port, and only while the toggle is on); every other position joins it with **Find club events**,
 where clicking a found event joins it at once (that saves the
-join address alone; the rest of the page still waits for Save), or by typing the
+join address and nothing else), or by typing the
 host's address into **Join event at** and saving: the host shows it after
 **Positions join at**, and an address typed without a port joins port 42073. A
 laptop that hosts cannot join another event, and the list says so. For a contest
@@ -2986,7 +2986,7 @@ doesn't cry wolf.
     SSB/phone spots"; "Nexus never changes this list for you." Add from the
     **+ Add a known node…** presets — the built-in nodes — or **+ Custom**, and
     each row shows how its node is doing. An added node connects, and a removed
-    one disconnects, on the next Save.
+    one disconnects, as soon as the change is saved.
 
   An install still on a node list Nexus shipped starts on automatic; a list you
   edited yourself stays yours.
@@ -2997,7 +2997,7 @@ doesn't cry wolf.
   bare call (the default). Your spots still reach the network under your plain
   callsign — relaying nodes strip the suffix. On a node that requires
   registration, register the suffixed call there too, or it will not let you post
-  spots. Takes effect on the next Save.
+  spots. Takes effect when you press Enter or leave the box.
 
 ### Pounce — new-one alert
 

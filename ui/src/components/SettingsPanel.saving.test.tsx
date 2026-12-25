@@ -8,6 +8,7 @@ import { render, screen, cleanup, fireEvent, act, waitFor, within } from '@testi
 import { findPageRow } from './settingsPages.testkit'
 import { SettingsPanel } from './SettingsPanel'
 import { pushToast } from '../toast'
+import { t } from '../i18n'
 import { SETTINGS_TABS } from '../settings/registry'
 import { noteWaiting, takeLeftWaiting } from '../settings/waitingNote'
 import type { FeaturesApi } from '../useFeatures'
@@ -638,5 +639,212 @@ describe('⛔ a transmit safety value changes only by its own Save', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Save Amateur Extra|^Save .*Extra/ }))
     await rest()
     expect(station.licenseClass).toBe('extra')
+  })
+})
+
+describe('after an Apply, a limit\'s Save, a Discard or an Undo', () => {
+  const OSN = { takePart: false, showScores: false, consented: true, figures: false, notices: true, watchFields: null, sendHeard: false }
+  const osn = () => station.osn as Record<string, unknown>
+  const line = () => document.querySelector<HTMLElement>('.settings-saveline')!
+  const said = () => line().textContent
+  const press = async (b: Element) => {
+    act(() => (b as HTMLElement).focus())
+    fireEvent.click(b, { detail: 1 })
+    await rest()
+  }
+  const named = (name: string | RegExp) => screen.getByRole('button', { name })
+  const undo = () => screen.queryByRole('button', { name: 'Undo' })
+  const eqslName = () =>
+    [...document.querySelectorAll('.settings-label')].find((l) => l.textContent?.trim() === t('settings.confirmations.eqsl.username.label'))!
+      .closest('.settings-field')!.querySelector('input')!
+  const sharing = (name: string) => screen.getByRole('switch', { name })
+  /** Another switch, saved before: its line is the older one. */
+  const older = async () => {
+    await openTab('ft')
+    await press(box('disableTxAfter73'))
+    expect(said()).toBe('Saved: Disable TX after sending 73')
+  }
+  const limit = async (v: string) => {
+    await openTab('power')
+    type(box('tuneTimeoutSecs'), v)
+    await rest()
+  }
+
+  describe('the bar says what was saved', () => {
+    it('sharing turned on and applied: named, with no Undo and nothing of the older save', async () => {
+      openOn({ osn: { ...OSN, showScores: true }, disableTxAfter73: false } as never)
+      await older()
+      await openTab('spots')
+      await press(sharing('Share how my calls end'))
+      await press(named('Apply'))
+      expect(osn().takePart).toBe(true)
+      expect(said()).toBe('Saved: Share how my calls end is now On.')
+      expect(undo()).toBeNull()
+    })
+    it('several switches applied together, one of them turned on by another: all named', async () => {
+      openOn({ osn: OSN } as never)
+      await openTab('spots')
+      await press(sharing('Share how my calls end'))
+      await press(sharing('Show scores'))
+      await press(named('Apply'))
+      expect(said()).toBe('Saved: Share how my calls end, Show scores, Share what my radio decodes, Use the band figures')
+    })
+    it('a limit: its name and value, and its Undo puts back that limit and nothing else', async () => {
+      openOn({ disableTxAfter73: false, tuneTimeoutSecs: 12 })
+      await older()
+      await limit('25')
+      await press(named('Save 25'))
+      expect(said()).toBe('Saved: Tune timeout (s) is now 25.')
+      await press(undo()!)
+      expect([station.tuneTimeoutSecs, station.disableTxAfter73]).toEqual([12, true])
+      expect(box('tuneTimeoutSecs').value).toBe('12')
+      expect(document.querySelectorAll('.settings-notsaved')).toHaveLength(0)
+      expect(said()).toBe('Saved: Tune timeout (s) is now 12.')
+    })
+    it('a limit changed elsewhere since: its Undo changes nothing and says so', async () => {
+      openOn({ tuneTimeoutSecs: 12 })
+      await limit('25')
+      await press(named('Save 25'))
+      station = { ...station, tuneTimeoutSecs: 30 }
+      await press(undo()!)
+      expect(station.tuneTimeoutSecs).toBe(30)
+      expect(box('tuneTimeoutSecs').value).toBe('30')
+      expect(said()).not.toMatch(/Saved/)
+    })
+    it('a limit in percent', async () => {
+      openOn({ maxPowerPhone: 1 } as never)
+      await openTab('power')
+      type(box('maxPowerPhone'), '25')
+      await rest()
+      await press(named('Save 25%'))
+      expect(station.maxPowerPhone).toBe(0.25)
+      expect(said()).toBe('Saved: Max power, Phone is now 25%.')
+    })
+    it('one box of a group by its name, several by the group\'s', async () => {
+      openOn({ rigModel: 1042 }, 'rig-control')
+      const port = await screen.findByLabelText(/^Serial Port/, { selector: 'input, select' })
+      fireEvent.change(port, { target: { value: 'COM7' } })
+      await rest()
+      await press(named('Apply and test'))
+      expect(said()).toMatch(/^Saved: Serial Port.* is now COM7\.$/)
+      fireEvent.change(field(/^Serial Port/), { target: { value: 'COM8' } })
+      fireEvent.change(field(/^Baud/), { target: { value: '9600' } })
+      await rest()
+      await press(named('Apply and test'))
+      expect([station.serialPort, station.baud]).toEqual(['COM8', 9600])
+      expect(said()).toBe('Saved: Radio and its sound: FTDX10')
+      expect(undo()).toBeNull()
+    })
+    it('refused: no older line beside the reason', async () => {
+      openOn({ disableTxAfter73: false, tuneTimeoutSecs: 12 })
+      await older()
+      await limit('25')
+      api.get('setSettings').mockRejectedValueOnce('The disk is full')
+      await press(named('Save 25'))
+      expect(screen.getByRole('alert').textContent).toBe('The disk is full')
+      expect(said()).not.toMatch(/Saved/)
+      expect(undo()).toBeNull()
+    })
+    it('a sharing switch turned off: said, and no Undo that would turn it on', async () => {
+      openOn({ osn: { ...OSN, takePart: true }, disableTxAfter73: false } as never)
+      await older()
+      await openTab('spots')
+      await press(sharing('Share how my calls end'))
+      expect(osn().takePart).toBe(false)
+      expect(said()).toBe('Saved: Share how my calls end is now Off.')
+      expect(undo()).toBeNull()
+    })
+    it('two switches saved as one: both named, as Undo puts both back', async () => {
+      openOn({ disableTxAfter73: false, cqPauseSecs: 5, cqMaxCalls: 8 } as never)
+      await openTab('ft')
+      const real = api.get('setSettings').getMockImplementation() as (...a: unknown[]) => unknown
+      let go = () => {}
+      api.get('setSettings').mockImplementationOnce((...a: unknown[]) => new Promise((r) => { go = () => r(real(...a)) }))
+      type(box('cqMaxCalls'), '9')
+      fireEvent.blur(box('cqMaxCalls'))
+      await rest()
+      await press(box('disableTxAfter73'))
+      type(box('cqPauseSecs'), '7')
+      fireEvent.blur(box('cqPauseSecs'))
+      await rest()
+      await act(async () => go())
+      await rest()
+      expect([station.disableTxAfter73, station.cqPauseSecs]).toEqual([true, 7])
+      expect(saves()).toHaveLength(2)
+      expect(said()).toMatch(/^Saved: (?=.*Disable TX after sending 73)(?=.*, W)/)
+      await press(undo()!)
+      expect([station.disableTxAfter73, station.cqPauseSecs, station.cqMaxCalls]).toEqual([false, 5, 9])
+    })
+  })
+
+  describe('the keyboard stays where it was, and the result is in a live line', () => {
+    it('Apply, Discard, Undo and Put back: on the bar\'s line', async () => {
+      openOn({ eqslUsername: 'a', disableTxAfter73: false })
+      await openTab('uploads')
+      const user = eqslName
+      expect(line().getAttribute('role')).toBe('status')
+      const same = line()
+      fireEvent.change(user(), { target: { value: 'b' } })
+      await rest()
+      await press(named('Apply'))
+      expect(document.activeElement).toBe(line())
+      expect(said()).toMatch(/is now b\.$/)
+      fireEvent.change(user(), { target: { value: 'c' } })
+      await rest()
+      await press(named('Discard'))
+      expect(document.activeElement).toBe(line())
+      expect(said()).toMatch(/^Put back: /)
+      await older()
+      await press(undo()!)
+      expect(document.activeElement).toBe(line())
+      api.get('setSettings').mockRejectedValueOnce('The disk is full')
+      await press(box('disableTxAfter73'))
+      await press(named('Put back'))
+      expect(document.activeElement).toBe(line())
+      expect(said()).toMatch(/^Put back: Disable TX after sending 73/)
+      expect(line(), 'one line, never drawn anew: a new one is not read out').toBe(same)
+    })
+    it('a limit\'s Save and Keep: back in its box', async () => {
+      openOn({ tuneTimeoutSecs: 12 })
+      await limit('25')
+      await press(named('Save 25'))
+      expect(document.activeElement).toBe(box('tuneTimeoutSecs'))
+      await limit('30')
+      await press(named('Keep 25'))
+      expect(document.activeElement).toBe(box('tuneTimeoutSecs'))
+      expect(said()).toBe('Put back: Tune timeout (s)')
+    })
+    it('an Apply greyed while it is saved gives the keyboard to the line; one moved on since is left where it is', async () => {
+      openOn({ eqslUsername: 'a' })
+      await openTab('uploads')
+      const real = api.get('setSettings').getMockImplementation() as (...a: unknown[]) => unknown
+      let go = () => {}
+      api.get('setSettings').mockImplementationOnce((...a: unknown[]) => new Promise((r) => { go = () => r(real(...a)) }))
+      const user = eqslName()
+      fireEvent.change(user, { target: { value: 'b' } })
+      await rest()
+      await press(named('Apply'))
+      act(() => user.focus())
+      await act(async () => go())
+      await rest()
+      expect(station.eqslUsername).toBe('b')
+      expect(document.activeElement).toBe(user)
+    })
+  })
+
+  it('an OFF still being stored asks for no Apply', async () => {
+    openOn({ osn: { ...OSN, takePart: true, showScores: true } } as never)
+    await openTab('spots')
+    const real = api.get('setSettings').getMockImplementation() as (...a: unknown[]) => unknown
+    let go = () => {}
+    api.get('setSettings').mockImplementationOnce((...a: unknown[]) => new Promise((r) => { go = () => r(real(...a)) }))
+    await press(sharing('Share how my calls end'))
+    const bar = () => document.querySelector('.settings-savebar')!.textContent
+    expect(bar()).not.toMatch(/Not applied yet/)
+    expect(screen.queryByRole('button', { name: 'Apply' })).toBeNull()
+    await act(async () => go())
+    await rest()
+    expect(osn().takePart).toBe(false)
+    expect(bar()).not.toMatch(/Not applied yet/)
   })
 })
