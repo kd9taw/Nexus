@@ -90,7 +90,9 @@ half to step it up or its bottom half to step it down, or click **MHz** (or pres
 and type a frequency. The last digit is 10 Hz. **Zero the lower digits**, in Settings ▸ Radio ▸
 More radio settings, also sets the digits to the right of the one you step to zero; it is off
 until you turn it on. The band button beside it opens the band menu. **VFO B** shows where
-the rig transmits when you work split. With split off it shows the frequency VFO B is set to on
+the rig transmits when you work split. In split its digits step the same way, by a scroll, a click
+or the arrow keys, and move your transmit frequency: Nexus refuses one your licence does not
+allow, and nothing moves while you transmit. With split off it shows the frequency VFO B is set to on
 an Icom with **Native Icom CI-V (early access)** turned on (Settings ▸ Radio ▸ More radio settings ▸
 Advanced; it is off by default) or on the Icom network connection, on an SDR program over TCI, and the Sub receiver on
 an FTDX101; on any other radio it shows a dash and a short reason. On an Icom it is the VFO you are

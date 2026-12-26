@@ -1,22 +1,45 @@
-// THE VFO B PANEL of the Phone and CW frames: a readout, never a control (Split itself is the strip's).
-// Split on, it is where the rig transmits (`splitTxMhz`). Split off, it is the radio's own VFO B as the radio
-// reports it (`vfoB`), or a dash and why. ⛔ It says that the rig transmits on VFO A only when the radio itself has
-// just said so (`splitOff`): a split set at the radio is one Nexus may not see.
-import type { ReactNode } from 'react'
+// THE VFO B PANEL of the Phone and CW frames (Split itself, on and off, is the strip's).
+// Split on, it is where the rig transmits (`splitTxMhz`), and its digits step it as the main dial's step that dial
+// (#647). Split off, it is the radio's own VFO B as the radio reports it (`vfoB`), or a dash and why: a reading, which
+// nothing here writes. ⛔ A step goes out by `set_split`, the Split buttons' own road, never by `set_frequency`: the
+// licence check, the VFO lock and the wait for an over to end are the station's, on that road. Nothing is sent while
+// anything is keyed (`wheelTuneOpen`, asked again as it is sent). It is no stop control and starts nothing.
+// ⛔ It says that the rig transmits on VFO A only when the radio itself has just said so (`splitOff`): a split set at
+// the radio is one Nexus may not see.
+import { useRef, type ReactNode } from 'react'
 import { t } from '../i18n'
+import { setSplit } from '../api'
+import { pushToast } from '../toast'
 import type { AppSnapshot } from '../types'
-import { formatDialMhz } from './FrequencyReadout'
+import { useWheelTune } from '../useWheelTune'
+import { wheelDialOf, wheelTuneOpen } from '../wheelTuningPolicy'
+import { zeroLowerDigits } from '../features/zeroLowerDigits'
+import { edgeMessage } from './CockpitHeader'
+import { FrequencyReadout, formatDialMhz } from './FrequencyReadout'
 import { RadioVfo } from './radioScreen'
 
 // Fixed radio-face tokens, not prose.
 const VFO_B = 'VFO B'
 const MHZ = 'MHz'
 
-export function VfoBPanel({ radio, splitMode, splitTitle, children }: {
+/** The decade of the digit under `target`, in Hz; null off the digits, where the page keeps its scroll. */
+const digitStep = (target: EventTarget | null) => {
+  const decade = (target as Element | null)?.closest?.('[data-decade]')?.getAttribute('data-decade')
+  return decade == null ? null : 10 ** Number(decade)
+}
+const writeSplit = (mhz: number) =>
+  setSplit(mhz).catch((e: unknown) => {
+    pushToast(typeof e === 'string' && e ? e : t('phone.split.setFailed'), 'error')
+    throw e
+  })
+
+export function VfoBPanel({ radio, splitMode, splitTitle, onSnap, wheelSensitivity, children }: {
   radio: AppSnapshot['radio']
   /** The mode a split transmits in: the cockpit's own. */
   splitMode: string
   splitTitle?: string
+  onSnap?: (s: AppSnapshot) => void
+  wheelSensitivity?: number
   children: ReactNode
 }) {
   const split = radio.splitTxMhz ?? null
@@ -31,6 +54,27 @@ export function VfoBPanel({ radio, splitMode, splitTitle, children }: {
     : b?.unreadable ? t('radio.vfo.b.unreadable')
     : radio.catOk === true ? t('radio.vfo.b.notYet')
     : t('radio.vfo.b.noCat')
+  const readRef = useRef<HTMLDivElement>(null)
+  // The split last asked for, while the station keeps it for the end of an over.
+  const asked = radio.splitWaiting ? radio.splitWaiting.txMhz : split
+  const from = asked ?? 0
+  const tuneBy = useWheelTune(readRef, {
+    dialMhz: from,
+    dialOf: wheelDialOf(radio),
+    sideband: radio.sideband,
+    enabled: split != null && asked != null && wheelTuneOpen(radio),
+    stepHz: 0, // no selected step here: a digit's own, always, with the digits below it as they are
+    sensitivity: wheelSensitivity,
+    resolveStepHz: digitStep,
+    zeroLower: zeroLowerDigits,
+    write: writeSplit,
+    onEdge: (to) => {
+      const said = edgeMessage(from, to)
+      if (said) pushToast(said, 'info', 3000)
+    },
+    onSnap,
+  })
+  const hint = t('cockpit.header.readout.digitTune.title')
   return (
     <RadioVfo
       name={VFO_B}
@@ -42,9 +86,22 @@ export function VfoBPanel({ radio, splitMode, splitTitle, children }: {
         </>
       }
     >
-      <div className="radio-vfo-read mono" data-off={mhz == null ? '' : undefined} title={split != null ? splitTitle : why ?? (onA ? t('radio.vfo.noSplit') : undefined)}>
-        {mhz == null ? '—' : formatDialMhz(mhz)}
-        <span className="radio-vfo-unit">{MHZ}</span>
+      <div ref={readRef} className="radio-vfo-read mono" data-off={mhz == null ? '' : undefined} title={split != null ? splitTitle : why ?? (onA ? t('radio.vfo.noSplit') : undefined)}>
+        {split != null ? (
+          <FrequencyReadout
+            dialMhz={split}
+            size="compact"
+            digitTune
+            onTuneHz={tuneBy}
+            disabled={radio.catOk !== true}
+            title={splitTitle ? `${splitTitle}\n${hint}` : hint}
+          />
+        ) : (
+          <>
+            {mhz == null ? '—' : formatDialMhz(mhz)}
+            <span className="radio-vfo-unit">{MHZ}</span>
+          </>
+        )}
         {why && <span className="radio-vfo-why">{why}</span>}
       </div>
       {children}

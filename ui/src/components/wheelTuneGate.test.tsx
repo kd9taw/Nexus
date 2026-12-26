@@ -167,6 +167,7 @@ describe('every wheel-tune site asks wheelTuneOpen', () => {
     ['PhoneCockpit.tsx', 3],
     ['CwCockpit.tsx', 3],
     ['TuningStrip.tsx', 1],
+    ['VfoBPanel.tsx', 1],
     ['../DetachedPanel.tsx', 1],
   ])('%s', (file, sites) => {
     const text = src(file)

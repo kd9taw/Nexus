@@ -38,6 +38,10 @@ interface WheelTuneOpts {
   /** Sensitivity multiplier (1.0 = stock). <1 needs more scroll per step (damps an energetic /
    * high-res mouse), >1 tunes faster. Clamped to a sane range. Default 1.0. */
   sensitivity?: number
+  /** The writer for a dial that is not the main one: the target goes out by this and never by `set_frequency` (VFO B's
+   * split dial). It shows its own refusal and rejects; the target is then forgotten, so the next step starts from the
+   * dial the radio has. */
+  write?: (mhz: number) => Promise<AppSnapshot>
   /** Receive a fresh snapshot from the flushed set_frequency so the UI updates promptly. */
   onSnap?: (s: AppSnapshot) => void
   /** PER-EVENT step override, resolved from the wheel event's target: the Hz ONE notch here
@@ -120,7 +124,7 @@ export function useWheelTune(
     timerRef.current = null
     const t = targetHzRef.current
     if (t == null) return
-    const { sideband, onSnap, enabled } = stateRef.current
+    const { sideband, onSnap, enabled, write } = stateRef.current
     // Re-check the gate HERE, not only at event time. The flush lands up to FLUSH_MS after the
     // last notch, so a burst that ends just as the operator keys up would otherwise put a CAT
     // set_frequency out DURING a live over — and with a digit step that can be a band change,
@@ -131,6 +135,12 @@ export function useWheelTune(
     }
     committedHzRef.current = Math.round(t)
     const mhz = Math.round(t) / 1e6
+    if (write) {
+      void write(mhz).then((s) => onSnap?.(s), () => {
+        targetHzRef.current = null
+      })
+      return
+    }
     // An EMPTY band label is an ANSWER, not a refusal: listening off the ham bands is first-class
     // (operator, 2026-08-13) — WWV, a shortwave broadcaster, the gap between two allocations — and
     // the engine routes a bandless dial without wiping the decode context. This used to drop the

@@ -73,6 +73,11 @@ change it. To set a CW filter width, pick the CAT keyer in the **Keyer** menu. T
 greyed out too while the radio itself reports DATA; turn DATA off on the radio. Hover one
 and it says which.
 
+**In split, VFO B is where you transmit**, and its digits step like the main dial's: scroll
+one, or click its top half to go up and its bottom half to go down. Nexus refuses a
+frequency your licence does not allow, and nothing moves while you transmit. With split off
+VFO B is only a reading.
+
 **The band display under each VFO** is the band's CW segment while that dial is in it, so
 the CW stations have the display's whole width. The CW stations the cluster has spotted
 stand on it as markers; click one to work that station, exactly as on Phone. Tuned above
