@@ -840,6 +840,50 @@ fn turning_the_switch_in_an_over_sends_nothing() {
     }
 }
 
+/// A power held back for the FT8 period about to start is not sent after all once the switch is off,
+/// also where TX goes off with it, between two readings: the switch is looked at as it goes.
+#[test]
+fn a_power_held_back_is_dropped_with_the_switch() {
+    let held_back = |step: u32, switch_off: bool| {
+        let mut s = Scene::with_levels(FT991);
+        {
+            let mut e = s.eng();
+            e.set_operating_mode("digital", false);
+            e.set_tier(Tier::Ft8);
+            e.set_frequency(14.074, "20m", "USB");
+            e.set_tx_enabled(true);
+        }
+        s.run(30_000.0);
+        // Under three seconds to the next period: read, and held back.
+        s.run(15_000.0 - s.t % 15_000.0 + 12_000.0);
+        // Under the digital cap: a level above it is brought down at once, as it always was.
+        s.radio().stack = vec![("40m", 0.2, 0.9)];
+        s.radio().log.clear();
+        s.radio().tune(7_074_000);
+        for _ in 0..30 + step {
+            // A band change at the radio turns TX off; the operator has it on again at once.
+            let armed = s.eng().tx_enabled();
+            if !armed {
+                s.eng().set_tx_enabled(true);
+            }
+            s.run(50.0);
+        }
+        assert_eq!(s.power_writes(), Vec::<String>::new(), "premise: held back");
+        assert!(s.state.power_hold.again(), "premise: and waiting to go");
+        if switch_off {
+            s.keep_power(false);
+        }
+        s.eng().set_tx_enabled(false);
+        s.run(3_000.0);
+        s.power_writes()
+    };
+    for step in 0..15 {
+        assert_eq!(held_back(step, true), Vec::<String>::new(), "step {step}");
+    }
+    // CONTROL: with the switch left on it goes as soon as TX is off.
+    assert_eq!(held_back(0, false).len(), 1);
+}
+
 /// ⭐ THE SLIDER ALWAYS REACHES THE RADIO. The radio went to its own power, and the operator puts the
 /// slider on exactly the value Nexus sent last: it goes out, once, and the screen follows the radio.
 /// Without it the slider stood on a power the radio did not have. In an over it waits for the end.
