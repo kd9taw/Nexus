@@ -141,6 +141,12 @@ to receive the bird.
 the old bird's, by a click on its transponder or by **Work this pass**. Only the transponder you are
 already working keeps, to the end of the pass, the frequencies the pass began with.
 
+**No uplink, no transmit.** When the radio refuses the bird's uplink, or Nexus cannot put it on your
+radio, transmit locks: your next over would go out on another
+frequency. The CAT status or the satellite's line says why. You go on hearing the bird, and Doppler
+follows it. Pick the transponder again once the reason is gone, let the bird go (**None — leave the
+dial to me**), or change frequency, and transmit opens.
+
 **Pick a bird while you transmit and it waits.** Nexus sends the radio nothing of the new bird
 until you stop: your over goes on where it is, Doppler keeps correcting the bird you are working,
 and the **Radio** line reads *waits until you stop transmitting*. When the key goes up, the

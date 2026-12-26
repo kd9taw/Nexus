@@ -8606,6 +8606,7 @@ export const EN = {
   'txLock.vfoB': 'TX locked — you pressed B, and the radio has not confirmed that it transmits on VFO B. Some radios cannot confirm it. Press A in Nexus to transmit on VFO A.',
   'txLock.vfoA': 'TX locked — Nexus is putting the radio on VFO A, and the radio has not confirmed it yet. If this lasts more than ten seconds, select VFO A on the radio itself, then restart Nexus.',
   'txLock.splitBehindA': 'TX locked — Nexus is setting the split, and the radio has not confirmed it yet. If this lasts more than ten seconds, turn SPLIT off in Nexus, or press A in Nexus to set the split again.',
+  'txLock.satUplink': "TX locked — this satellite's uplink is not set on the radio, so you would transmit on another frequency. The CAT status or the satellite's line says why. Pick the transponder again, let the satellite go, or change frequency.",
   'bandPicker.txLock.splitTitle':
     'TX locked — your split transmit frequency, {{tx}} MHz, is outside your license privileges. Receiving on {{rx}} MHz is fine.',
   'bandPicker.txLock.title':

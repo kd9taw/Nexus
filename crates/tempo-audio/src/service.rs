@@ -8293,7 +8293,8 @@ impl RadioLoop {
             eng.split_rejected(tx_mhz);
             eng.split_may_stand();
             if uplink {
-                if standing.is_some_and(|(_, uplink)| uplink) {
+                // A step of the uplink that stands. Another bird's, still on the radio, is not one.
+                if !eng.sat_uplink_missing() {
                     return None;
                 }
                 eng.rig_split_unknown();
@@ -19603,6 +19604,7 @@ impl RadioLoop {
                                     // The mapping itself is undrivable: nothing
                                     // was (or will be) sent, and the desired
                                     // state must not outlive the refusal.
+                                    // A satellite's uplink holds transmit from here on.
                                     {
                                         let mut eng = engine_lock(engine);
                                         eng.split_rejected(tx_mhz);

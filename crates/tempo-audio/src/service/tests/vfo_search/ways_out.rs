@@ -175,7 +175,7 @@ fn row(index: usize, way: &str, answers: (&str, Answers), waiting: (&str, &str))
         None => {
             // The operator does what the words say.
             let mut opened = false;
-            for turn in 0..3 {
+            for turn in 0..4 {
                 let words = s.words();
                 let split_unknown = s.engine.lock().unwrap().split_unknown();
                 if split_unknown && (words.is_empty() || turn > 0) {
@@ -187,12 +187,20 @@ fn row(index: usize, way: &str, answers: (&str, Answers), waiting: (&str, &str))
                     }
                     s.order("split off", 0, &mut dice);
                     opened = s.opens_within(SELF_STEPS).is_some();
-                    break;
+                    if opened {
+                        break;
+                    }
+                    // With a bird held, split off is its downlink: the lock has its own words then.
+                    assert!(s.words().contains("satellite's uplink"), "{}", s.words());
+                    continue;
                 }
                 let act = if words.contains("SPLIT off") {
                     "split off"
                 } else if words.contains("restart Nexus") {
                     "restart"
+                } else if words.contains("this satellite's uplink is not set") {
+                    assert!(words.contains("let the satellite go"), "{words}");
+                    "pass over"
                 } else {
                     assert!(words.contains("Press A in Nexus"), "{words}");
                     "A"

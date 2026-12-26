@@ -6955,6 +6955,7 @@ export type PttRefusal =
   | 'vfoB'
   | 'vfoA'
   | 'splitBehindA'
+  | 'satUplink'
   | 'tuning'
   | 'otherOwner'
   | 'clockRepair'

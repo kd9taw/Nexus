@@ -137,6 +137,7 @@ function refusalLine(refusal: PttRefusal): string {
     case 'vfoB': return t('txLock.vfoB')
     case 'vfoA': return t('txLock.vfoA')
     case 'splitBehindA': return t('txLock.splitBehindA')
+    case 'satUplink': return t('txLock.satUplink')
     case 'tuning': return t('client.ptt.refusal.tuning')
     case 'otherOwner': return t('client.ptt.refusal.otherOwner')
     case 'clockRepair': return t('client.ptt.refusal.clockRepair')

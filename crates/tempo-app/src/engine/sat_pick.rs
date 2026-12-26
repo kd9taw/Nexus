@@ -199,4 +199,90 @@ mod tests {
             assert!(!e.sat_row_pinned_against("SO-50", row), "row {row}");
         }
     }
+
+    fn pick(e: &mut Engine, label: &str, transponder: Transponder) {
+        let pick = SatPick {
+            label: label.into(),
+            index: 0,
+            transponder,
+            alt_uplinks: Vec::new(),
+            single_channel_fm: false,
+            uplink_cw: false,
+            uplink_sideband: None,
+            class: tempo_core::doppler::DownlinkClass::Fm,
+            seen: None,
+        };
+        e.pick_sat(pick, 1_000).expect("held");
+    }
+
+    fn at_the_iss(class: &str) -> Engine {
+        let mut e = Engine::new("W9XYZ", "EN37", 0);
+        e.set_license_class(class);
+        e.set_operating_mode("phone", false);
+        e.set_frequency(146.52, "2m", "FM");
+        e.settings.ensure_radio_profiles();
+        e.confirm_sat_uplink(None, Some(crate::settings::SatVfoMap::ADownBUp));
+        pick(&mut e, "ISS|FM voice", iss());
+        let up = e.take_split_request().flatten().expect("the uplink asked");
+        e.rig_split_applied((up * 1e6).round() as u64);
+        assert!(e.tx_allowed(), "scene: on the uplink");
+        e
+    }
+
+    /// ⛔ The uplink of the bird picked is refused at the radio, or by Nexus: the dial is its downlink.
+    /// Shut, with the uplink named and not the licence, until the bird is let go or the operator tunes.
+    #[test]
+    fn a_refused_uplink_is_no_key_on_the_downlink() {
+        for tuned in [false, true] {
+            let mut e = at_the_iss("technician");
+            pick(
+                &mut e,
+                "NEW|FM voice",
+                Transponder::channel(144_350_000, 145_950_000),
+            );
+            let up = e.take_split_request().flatten().expect("asked");
+            e.split_rejected(up);
+            assert!(!e.tx_allowed());
+            assert_eq!(e.other_dial_lock_text().as_deref(), Some(SAT_UPLINK_LOCKED));
+            assert_eq!(e.refused_dial_words("licence"), REFUSED_SAT_UPLINK);
+            let radio = e.snapshot().radio;
+            assert!(radio.tx_sat_uplink_missing && !radio.tx_split_unconfirmed);
+            if tuned {
+                e.set_frequency(146.52, "2m", "FM");
+            } else {
+                e.set_sat_transponder(None);
+            }
+            // The old bird's uplink is still on the radio: split off first.
+            assert!(!e.tx_allowed());
+            assert_eq!(e.take_split_request(), Some(None));
+            e.rig_split_cleared();
+            assert!(e.tx_allowed(), "tuned {tuned}");
+            assert!(!e.snapshot().radio.tx_sat_uplink_missing);
+        }
+    }
+
+    /// ⛔ A bird picked with nothing tuned to it (Doppler off) leaves the radio on the old one's
+    /// uplink: shut until that is off.
+    #[test]
+    fn a_bird_nothing_was_tuned_to_does_not_key_on_the_old_one_s_uplink() {
+        let mut e = at_the_iss("extra");
+        let mut s = e.settings().clone();
+        s.sat_doppler_off = true;
+        e.apply_settings(s);
+        assert!(e.tx_allowed(), "the bird being worked goes on");
+        pick(&mut e, "ISS|FM voice", iss());
+        assert!(e.tx_allowed(), "picked again, it is no other bird");
+        pick(
+            &mut e,
+            "SO-50|FM voice",
+            Transponder::channel(145_850_000, 436_795_000),
+        );
+        assert!(!e.tx_allowed());
+        // Let go, the radio is sent back to its dial.
+        let _ = e.take_split_request();
+        e.set_sat_transponder(None);
+        assert_eq!(e.take_split_request(), Some(None));
+        e.rig_split_cleared();
+        assert!(e.tx_allowed());
+    }
 }

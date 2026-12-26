@@ -96,6 +96,17 @@ describe('the TX lock on a radio with two receivers', () => {
     expect(new Set([DE, ES, FR, IT, JA, RU, ZH, ZH_HANT, EN].map((w) => (w as Record<string, string>)['txLock.vfoA'])).size).toBe(9)
   })
 
+  it("says that the satellite's uplink is not on the radio, in every language, and never the licence", () => {
+    expect(txOtherDialWords(radio({ txSatUplinkMissing: true }))).toBe(EN['txLock.satUplink'])
+    const licence = /licen[csz]|lizenz|免許|лиценз|授权|授權|执照|執照/i
+    const all = [EN, DE, ES, FR, IT, JA, RU, ZH, ZH_HANT].map((w) => (w as Readonly<Record<string, string>>)['txLock.satUplink'])
+    for (const said of all) {
+      expect(said).toMatch(/CAT/)
+      expect(said).not.toMatch(licence)
+    }
+    expect(new Set(all).size).toBe(9)
+  })
+
   it('is what the band maps, Tune, ATU and Enter Sends Message say; where it is the licence they still say that', () => {
     const at = 'You: 14.250 MHz'
     const said = (r: AppSnapshot['radio']) => {

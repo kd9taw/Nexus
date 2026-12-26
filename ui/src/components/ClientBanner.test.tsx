@@ -556,6 +556,7 @@ describe('why a PTT press here did not key the station (the client-status refusa
       ['vfoB', EN['txLock.vfoB']],
       ['vfoA', EN['txLock.vfoA']],
       ['splitBehindA', EN['txLock.splitBehindA']],
+      ['satUplink', EN['txLock.satUplink']],
       ['tuning', EN['client.ptt.refusal.tuning']],
       ['otherOwner', EN['client.ptt.refusal.otherOwner']],
       ['clockRepair', EN['client.ptt.refusal.clockRepair']],
