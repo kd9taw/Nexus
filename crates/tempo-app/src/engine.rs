@@ -5154,6 +5154,10 @@ pub struct Engine {
     /// engine lock; the fdsync accept loop reaches it ONLY through the
     /// shell's `ClubBackend` impl, which is data-plane by construction.
     fd_club: Option<crate::fdevent::ClubLog>,
+    /// The club this Nexus is starting to host, while its journal is read
+    /// ([`Self::fd_host_open`]), and how many starts there were.
+    fd_club_opening: Option<crate::fdevent::ClubOpening>,
+    fd_club_starts: u64,
     /// Position-side club mirror + link state (host included — it mirrors
     /// itself over its loopback self-connection, so every role reads club
     /// state the same way). Meaningful only while sync is configured.
@@ -9314,6 +9318,8 @@ impl Engine {
             source_kind: SourceKind::Native,
             mode: Mode::Chat,
             fd_club: None,
+            fd_club_opening: None,
+            fd_club_starts: 0,
             fd_mirror: crate::fdevent::ClubMirror::default(),
             fd_club_list_cache: None,
             fd_left_log: None,
@@ -10448,14 +10454,22 @@ impl Engine {
                 live_station_call_waits,
             );
         }
-        if let Some(club) = self.fd_club.as_mut() {
-            club.note_host_settings(
-                (&hosted_was.0, &hosted_was.1),
-                (&self.settings.mycall, &self.settings.contest_entry_class),
-                contest_was_active,
-                self.settings.fd_active,
-                now_unix_secs(),
-            );
+        if self.fd_club.is_some() || self.fd_club_opening.is_some() {
+            let save = crate::fdevent::HostSave {
+                was: hosted_was,
+                is: (
+                    self.settings.mycall.clone(),
+                    self.settings.contest_entry_class.clone(),
+                ),
+                active_was: contest_was_active,
+                active: self.settings.fd_active,
+                at: now_unix_secs(),
+            };
+            if let Some(club) = self.fd_club.as_mut() {
+                save.note(club);
+            } else if let Some(opening) = self.fd_club_opening.as_mut() {
+                opening.saves.push(save);
+            }
         }
         // Start at sign-in is kept on EVERY path, restore and factory reset included: it mirrors
         // the operating system's login entry, which neither of them changes, so taking the
@@ -20517,11 +20531,24 @@ impl Engine {
     /// its append-only journal (the host-restart recovery). Idempotent-ish:
     /// called again it rebuilds from the same journal.
     ///
+    /// ⛔ **For tests alone.** It reads the journal under the Engine lock, which Stop TX waits for:
+    /// a running Nexus starts through [`crate::fdbridge::start_hosting`], the same three steps
+    /// with the lock let go for the middle one.
+    pub fn fd_host_start(&mut self, journal_path: PathBuf) -> std::io::Result<()> {
+        let (start, mut club) = self.fd_host_open()?;
+        let read = club.attach_journal(&journal_path).map(|()| club);
+        self.fd_host_opened(start, read).map(|_| ())
+    }
+
+    /// The first step of a start: the club log for the configured contest, still without its
+    /// journal, and the number of this start. A club hosted until now stops here, so nothing
+    /// reaches it that the journal's reader would miss.
+    ///
     /// ⚠️ Refused, by name, for a contest club sync cannot run
     /// ([`Self::club_sync_refusal`]), and for a contest whose session this station
     /// cannot build from Settings (the same refusal `set_mode` makes) — a club log
     /// that could neither score nor export is not one to start collecting rows into.
-    pub fn fd_host_start(&mut self, journal_path: PathBuf) -> std::io::Result<()> {
+    pub fn fd_host_open(&mut self) -> std::io::Result<(u64, crate::fdevent::ClubLog)> {
         let rs = self.club_sync_refusal_reason().map_err(|why| {
             // A contest this build is too old for is refused in the words `set_mode` uses,
             // which name the contest and the version to update to.
@@ -20549,9 +20576,47 @@ impl Engine {
         } else {
             self.settings.fd_event_name.trim().to_string()
         };
-        let mut club = crate::fdevent::ClubLog::for_ruleset(rs, &name);
+        let club = crate::fdevent::ClubLog::for_ruleset(rs, &name);
         self.fd_club_session(&club).map_err(std::io::Error::other)?;
-        club.attach_journal(&journal_path)?;
+        self.fd_club = None;
+        self.fd_club_starts += 1;
+        self.fd_club_opening = Some(crate::fdevent::ClubOpening {
+            start: self.fd_club_starts,
+            asked: self.fd_host_asked(),
+            saves: Vec::new(),
+        });
+        Ok((self.fd_club_starts, club))
+    }
+
+    /// The port to host on and the contest, as Settings stand.
+    fn fd_host_asked(&self) -> (Option<u16>, String) {
+        (self.fd_sync_targets().0, self.fd_club_contest())
+    }
+
+    /// Whether the start `start` is still what Settings ask for: hosting was not switched off
+    /// since, nor its port or its contest changed.
+    pub fn fd_host_wanted(&self, start: u64) -> bool {
+        self.fd_club_opening
+            .as_ref()
+            .is_some_and(|o| o.start == start && o.asked == self.fd_host_asked())
+    }
+
+    /// The last step of a start: host the club, its journal `read`. `Ok(false)` when the start is
+    /// no longer wanted ([`Self::fd_host_wanted`]): nothing is hosted, and whatever Settings ask
+    /// for now is a start of its own. `Err` as the reader had it, and nothing is hosted either.
+    pub fn fd_host_opened(
+        &mut self,
+        start: u64,
+        read: std::io::Result<crate::fdevent::ClubLog>,
+    ) -> std::io::Result<bool> {
+        let wanted = self.fd_host_wanted(start);
+        let Some(opening) = self.fd_club_opening.take_if(|o| o.start == start) else {
+            return Ok(false);
+        };
+        if !wanted {
+            return Ok(false);
+        }
+        let mut club = read?;
         // ⭐ The host's own position is this laptop's from the start. Its id is on every board
         // line of every event it has hosted, and its own JOIN comes over loopback only once the
         // listener is up, so a peer that JOINed as it first would take it. A journal that pins it
@@ -20560,14 +20625,18 @@ impl Engine {
         if crate::fdevent::club_position_id(own) && !self.fd_position_key_hash.is_empty() {
             club.pin(own, &self.fd_position_key_hash, now_unix_secs());
         }
+        for save in &opening.saves {
+            save.note(&mut club);
+        }
         self.fd_club = Some(club);
-        Ok(())
+        Ok(true)
     }
 
     /// Stop hosting (the manager flipped `fd_host_enable` off, or is
     /// re-porting). The journal file stays — a restart replays it.
     pub fn fd_host_stop(&mut self) {
         self.fd_club = None;
+        self.fd_club_opening = None;
         self.fd_host_lan.clear();
         self.fd_host_failure = None;
     }
