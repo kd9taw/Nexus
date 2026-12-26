@@ -275,8 +275,7 @@ impl Engine {
     /// anything transmits, nor while a satellite pass owns the dial or another program is the
     /// source; a dial already there is left alone.
     pub(crate) fn js8_return_to(&mut self, mhz: f64) {
-        if self.on_air() || self.source_kind != SourceKind::Native || self.sat_dial_owner.is_some()
-        {
+        if self.on_air() || self.source_kind != SourceKind::Native || self.a_bird_owns_the_dial() {
             return;
         }
         if (self.settings.dial_mhz - mhz).abs() < 0.000_000_5 {
@@ -369,7 +368,7 @@ impl Engine {
         if self.on_air()
             || self.js8_message_going_out()
             || self.source_kind != SourceKind::Native
-            || self.sat_dial_owner.is_some()
+            || self.a_bird_owns_the_dial()
         {
             return;
         }
@@ -408,7 +407,7 @@ impl Engine {
     fn js8_hop_fire(&mut self) -> bool {
         if self.app.tier() != Tier::Js8
             || self.source_kind != SourceKind::Native
-            || self.sat_dial_owner.is_some()
+            || self.a_bird_owns_the_dial()
         {
             self.js8_hop.pending = None;
             return false;

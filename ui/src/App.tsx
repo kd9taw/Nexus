@@ -1367,8 +1367,12 @@ function App() {
           if (settingsRef.current?.issSstvAutoArm === true) {
             // A satellite pass holding the dial (a transponder held) has the radio as another
             // screen has it: the tick only announces the ISS. A failed read is no hold, as before.
-            Promise.all([getIssPass(), getSatTransponder().catch(() => null)])
-              .then(([issPass, held]) =>
+            // Rejection is a ROUTINE state for the pass too (elements past 30 d make
+            // get_iss_pass refuse) — it must still tick with no pass, or an arm in flight
+            // when the refusal begins never unwinds and the rig strands on 145.800 with SSTV
+            // armed (review catch).
+            void Promise.all([getIssPass().catch(() => null), getSatTransponder().catch(() => null)]).then(
+              ([issPass, held]) =>
                 tickIssAutoArm(
                   issPass,
                   snapRef.current?.radio,
@@ -1379,22 +1383,7 @@ function App() {
                   soleRadio(),
                   held != null,
                 ),
-              )
-              // Rejection is a ROUTINE state (elements past 30 d make
-              // get_iss_pass refuse) — it must still tick with no pass, or an
-              // arm in flight when the refusal begins never unwinds and the
-              // rig strands on 145.800 with SSTV armed (review catch).
-              .catch(() =>
-                tickIssAutoArm(
-                  null,
-                  snapRef.current?.radio,
-                  true,
-                  issDeps,
-                  Date.now() / 1000,
-                  viewRef.current,
-                  soleRadio(),
-                ),
-              )
+            )
           } else {
             tickIssAutoArm(
               null,

@@ -12,7 +12,8 @@
 //!
 //! * The newest wins: another pick replaces the one waiting. Letting the bird go, a retune made in
 //!   Nexus and a change of radio drop it.
-//! * A section entry does not: a bird waiting owns the dial as a bird held does.
+//! * A tune the app makes by itself does not (a section entry, a change of mode, SSTV's and JS8's
+//!   own frequencies, the APRS screen opening): a bird waiting owns the dial as a bird held does.
 //! * ⛔ Only a key Nexus can see holds it: its own, and one at the radio where the radio reports it
 //!   (its PTT read, or the uplink read back as its dial). A microphone on a radio keyed by RTS or
 //!   DTR, or with no PTT read, is not seen, and one just keyed is not seen until the next read.
@@ -111,8 +112,9 @@ impl Engine {
         self.sat_pick_waiting.as_ref()
     }
 
-    /// Does a section entry leave the dial where it is: a bird is held, or waits to be?
-    pub(super) fn a_bird_owns_the_dial(&self) -> bool {
+    /// Does a tune the app makes by itself (a section entry, a change of mode, SSTV's or JS8's own
+    /// frequency) leave the dial where it is: a bird is held, or waits to be?
+    pub(crate) fn a_bird_owns_the_dial(&self) -> bool {
         self.sat_dial_owner.is_some() || self.sat_pick_waiting.is_some()
     }
 
@@ -227,6 +229,71 @@ mod tests {
         e.rig_split_applied((up * 1e6).round() as u64);
         assert!(e.tx_allowed(), "scene: on the uplink");
         e
+    }
+
+    /// ⭐ A TUNE THE APP MAKES BY ITSELF IS NOT THE OPERATOR'S NEWER CHOICE. With no bird held yet, a
+    /// change of mode, SSTV's or JS8's own frequency, JS8's band schedule and the APRS screen opening
+    /// each dropped the bird that waited, and nothing said so. It waits on, and the dial stays; the
+    /// operator's own tune drops it.
+    #[test]
+    fn a_first_bird_goes_on_waiting_through_a_tune_the_app_makes() {
+        type Act = fn(&mut Engine);
+        let schedule: Act = |e| {
+            e.settings.js8_band_hop = true;
+            e.settings.js8_schedule = vec![crate::settings::Js8Hop {
+                mhz: 7.078,
+                from_min: 0,
+                until_min: 1439,
+                description: String::new(),
+            }];
+            for s in 0..10 {
+                e.js8_tick(1_700_000_000_000 + s * 15_000);
+            }
+        };
+        let own: [(&str, Act); 5] = [
+            ("mode", |e| e.set_tier(Tier::Ft4)),
+            ("sstv", |e| {
+                e.sstv_tune_on_open(14.230, "20m", "USB");
+            }),
+            ("js8", |e| {
+                e.settings.js8_last_dial_mhz = 7.095;
+                e.settings.js8_return_to_last_dial = true;
+                e.js8_enter();
+            }),
+            ("schedule", schedule),
+            ("aprs", |e| e.aprs_open(144.390).expect("opened")),
+        ];
+        let operators: [(&str, Act); 2] = [
+            ("spot", |e| e.set_frequency(14.2, "20m", "USB")),
+            ("aprs channel", |e| e.aprs_tune(144.390).expect("tuned")),
+        ];
+        let mut wrong = Vec::new();
+        for ((what, act), waits_on) in own
+            .into_iter()
+            .map(|a| (a, true))
+            .chain(operators.into_iter().map(|a| (a, false)))
+        {
+            let mut e = Engine::new("W9XYZ", "EN37", 0);
+            e.set_frequency(14.074, "20m", "USB");
+            if what == "schedule" {
+                e.js8_enter();
+            }
+            let dial = e.settings().dial_hz();
+            e.hold_sat_picks(true, 1_000);
+            pick(&mut e, "ISS|FM voice", iss());
+            assert!(e.sat_pick_waiting().is_some(), "{what}: scene");
+            act(&mut e);
+            let as_wanted = e.sat_pick_waiting().is_some() == waits_on
+                && (e.settings().dial_hz() == dial) == waits_on;
+            if !as_wanted {
+                wrong.push(what);
+            }
+            if what == "aprs" {
+                // Nor does a packet go out from the dial it was left on.
+                assert!(e.aprs_off_channel_on_a_pass() || !as_wanted);
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:?}");
     }
 
     /// ⛔ The uplink of the bird picked is refused at the radio, or by Nexus: the dial is its downlink.

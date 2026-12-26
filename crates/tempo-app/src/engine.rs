@@ -14234,7 +14234,7 @@ impl Engine {
     /// which is a receive-only space channel and never "this band's" SSTV frequency.
     pub fn sstv_tune_on_open(&mut self, dial_mhz: f64, band: &str, mode: &str) -> bool {
         let iss = crate::bandplan::is_iss_sstv_downlink(dial_mhz);
-        if self.sat_dial_owner.is_some() || iss {
+        if self.a_bird_owns_the_dial() || iss {
             return false;
         }
         // Never the Enable-TX latch: a tune the app makes on its own arms nothing.
@@ -26915,7 +26915,7 @@ Pick the one you operate from on the Contests page in Settings.",
         // watering-hole QSY here was the second door (after section entry) that yanked the
         // rig off a bird the moment the operator reached for FT4. Skip the QSY outright;
         // decoder, slot clock and TX periods still switch above.
-        if self.source_kind == SourceKind::Native && self.sat_dial_owner.is_none() {
+        if self.source_kind == SourceKind::Native && !self.a_bird_owns_the_dial() {
             // ⭐ FALL BACK TO THE MODE'S PRIMARY CHANNEL when the current band has
             // none. The tier-aware plans are not all all-band: MSK144 and Q65 are
             // VHF+ only, FST4 is 2200/630/160 m only. `find()` therefore
@@ -27047,7 +27047,7 @@ Pick the one you operate from on the Contests page in Settings.",
         band: &str,
         dial_mhz: f64,
     ) -> Option<crate::bandplan::BandChannel> {
-        if self.source_kind != SourceKind::Native || self.sat_dial_owner.is_some() {
+        if self.source_kind != SourceKind::Native || self.a_bird_owns_the_dial() {
             return None;
         }
         let plan = self.band_plan_for_tier(tier);
@@ -32374,8 +32374,13 @@ Pick the one you operate from on the Contests page in Settings.",
     /// A pass already on that channel takes up the APRS context as ever, on the radio the pass is
     /// on: the routing is not asked, since a hand-off would be a tune away from the pass.
     ///
-    /// A hold that moved nothing, or one the operator has since tuned away from, does not count.
+    /// A hold that moved nothing, or one the operator has since tuned away from, does not count. A
+    /// bird that waits for a key to go up does: it is about to have the radio.
     pub fn aprs_open(&mut self, dial_mhz: f64) -> Result<(), String> {
+        if self.sat_pick_waiting.is_some() {
+            self.aprs_channel_hz = Some((dial_mhz * 1e6).round() as u64);
+            return Ok(());
+        }
         if self.sat_dial_owner.is_none() || self.sat_left_this_radio_at().is_none() {
             return self.aprs_tune(dial_mhz);
         }
@@ -32409,7 +32414,7 @@ Pick the one you operate from on the Contests page in Settings.",
     /// the radio is not on the channel chosen for APRS. ⛔ No APRS frame goes out from there, an automatic
     /// ack included: on another bird it would land on that bird's downlink or its repeater input.
     fn aprs_off_channel_on_a_pass(&self) -> bool {
-        if self.sat_dial_owner.is_none() && self.sat_left_this_radio_at().is_none() {
+        if !self.a_bird_owns_the_dial() && self.sat_left_this_radio_at().is_none() {
             return false;
         }
         let dial = self.settings.dial_hz();
