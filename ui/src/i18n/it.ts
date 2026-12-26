@@ -5128,7 +5128,7 @@ export const IT: PartialCatalog = {
   "prop.opening.standing.unknown": "Attiva; non si sa se è più del solito",
   "prop.opening.standing.usual": "Attiva, non più del solito",
   "prop.opening.standing.above": "Più attiva del solito; non si sa da quando",
-  "prop.opening.standing.quiet": "Ora non si sente abbastanza per dirla aperta; potrebbe essersi chiusa",
+  "prop.opening.standing.quiet": "Ciò che la mostrava aperta non c'è più; potrebbe essersi chiusa",
   "prop.opening.detail": "punta a {{octant}} · ~{{dist}} · {{stations}} stazioni{{reciprocal}} · {{confidence}}{{opened}}",
   "prop.opening.reciprocal": " ({{count}} bidirezionali)",
   "prop.opening.opened": " · aperta {{ago}}",

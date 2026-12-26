@@ -1681,7 +1681,7 @@ fn a_quiet_row_says_what_is_true_and_keeps_the_time_it_opened() {
             .collect();
         for (h, o) in &quiet {
             assert_eq!(
-                o.note, "Not enough heard now to call it open; it may have closed",
+                o.note, "What showed it open is no longer there; it may have closed",
                 "{what}"
             );
             assert_eq!(o.opened_utc, opened, "{what}");
@@ -1692,6 +1692,55 @@ fn a_quiet_row_says_what_is_true_and_keeps_the_time_it_opened() {
         let gone = ((last - 4.5) * 60.0).round() as i64;
         assert!(stays.contains(&gone), "{what}: {gone} minutes");
     }
+}
+
+/// 15 m with twenty stations, ninety for an hour, then thirty-five: it reads as such a band does,
+/// with the stations heard now, not as one that may have closed. When the opening is over it stays
+/// on the list, and the next one is news.
+#[test]
+fn an_opening_that_eased_back_reads_as_the_band_does() {
+    let more = |from, minutes, own| Opening {
+        band: Band::B15,
+        from,
+        minutes,
+        own,
+        region: 0.0,
+        rise: 6.0,
+        west: false,
+    };
+    let said = Shack {
+        on: |_| (Band::B15, "FT8"),
+        own: vec![(Band::B15, |h| if h < 5.0 { 20.0 } else { 35.0 })],
+        openings: vec![more(4.0, 60.0, 70.0), more(8.0, 60.0, 90.0)],
+        lost: Some((0.0, 12.0)),
+        ..Shack::default()
+    }
+    .run(9.0);
+    assert_eq!(said.alerts().len(), 2, "{:?}", said.alerts());
+    for (h, os) in said.polls.iter().filter(|(h, _)| (5.5..8.0).contains(h)) {
+        let row = os.iter().find(|o| o.band == "15m").expect("on the list");
+        assert!(
+            matches!(row.standing, Some(Standing::Usual | Standing::Above)),
+            "{h}: {:?}",
+            row.standing
+        );
+        assert!(!row.is_new && row.opened_utc.is_none(), "{h}");
+    }
+    assert_eq!(said.log.len(), 2, "{:?}", said.log);
+}
+
+/// What only others' reports of your own signal show is listed, and never announced: a better
+/// antenna or more power on a band that was open all along looks the same.
+#[test]
+fn reports_of_your_own_signal_alone_are_listed_and_no_news() {
+    let said = Shack {
+        on: |_| (Band::B6, "FT8"),
+        hear_me: |h| if h < 4.0 { 0.0 } else { 8.0 },
+        ..Shack::default()
+    }
+    .run(6.0);
+    assert_eq!(said.alerts(), []);
+    assert_eq!(standing(&said, "6m", 5.0), Some(Some(Standing::Unknown)));
 }
 
 /// The feed that brought a band's first reports is lost a moment later. They say nothing any more

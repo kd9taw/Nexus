@@ -452,7 +452,7 @@ describe('a band that is only listed as open', () => {
   })
   it('that has gone quiet has only its name, and the hover says so', () => {
     expect(listed({ standing: 'quiet' }).label).toBe('6m')
-    expect(wedgeHover(listed({ standing: 'quiet' }), 'metric')).toContain('Not enough heard now to call it open; it may have closed')
+    expect(wedgeHover(listed({ standing: 'quiet' }), 'metric')).toContain('What showed it open is no longer there; it may have closed')
   })
   it('CONTROL: an opening keeps its kind, and has no such words', () => {
     expect(listed({ standing: null }).label).toBe('6m Sporadic-E')

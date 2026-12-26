@@ -581,26 +581,34 @@ last change back, and **⊞ Panels ▸ Reset layout** puts back the factory boar
 
 The **opening detector** compares the last 10 minutes on a band with what is usual there:
 Nexus notes every band's activity each 10 minutes and takes the middle of the notes from the
-last two hours, leaving out the latest half hour. A band has opened when it rises to at least
-one and a half times its usual. On 6, 4 and 2 m and above only stations beyond 500 km (310 mi)
-count for that, so neighbours who are always on neither make an opening nor hide one.
+last two hours, leaving out the latest half hour. A band has opened when it rises clearly above
+its usual. On a very busy band, with some 250 stations in ten minutes, that is one and a half times
+as much. With fewer it takes more, because they come and go by chance: by your own decodes, from ten
+stations to about thirty.
+On 6, 4 and 2 m and above only stations beyond 500 km (310 mi) count for that, so neighbours who
+are always on neither make an opening nor hide one.
 
 Until there are two hours of notes, less will do:
 
-- **What you decode yourself**: five minutes on the band in which you heard nobody, or twenty
-  minutes in which you heard a few stations.
+- **What you decode yourself**: five minutes on the band in which you heard nobody. If you
+  heard even one station in them (on 6, 4 and 2 m and above, one beyond 500 km), it takes about
+  twenty minutes.
 - **What others report** (PSK Reporter, the skimmers, a cluster node): about 40 minutes with that
   feed connected.
 
 A radio that is switched off does not count as hearing nobody. Nexus sees that when the sound from
 it stops, or when rig control stops answering. If your sound interface keeps running without the
-radio and you use no rig control, Nexus cannot tell.
+radio and you use no rig control, Nexus cannot tell. The other way round, if rig control fails and
+the radio plays on, Nexus takes the radio for switched off while you decode nobody: after an hour
+and a half or so without rig control, the next opening you decode is listed but not announced.
 
 Until the usual is known, a busy band is listed as open with the words "Active; whether it is
 more than usual is not known", and there is no alert. Once the usual is known they become "Active, no more than usual"
 or "More active than usual; since when is not known". A band stays listed while stations heard in
-the last ten minutes show it, and for ten minutes more with the words "Not enough heard now to call
-it open; it may have closed" and the stations it last had. After the PC has slept, a band that opened
+the last ten minutes show it, and for ten minutes more with the words "What showed it open is no
+longer there; it may have closed" and the stations it last had. When an opening eases back and the
+band still has stations enough to be listed, it reads "Active, no more than usual" with the stations
+heard now. After the PC has slept, a band that opened
 meanwhile is listed but not announced; new openings are announced again once you have heard nobody on
 the band for five minutes, or once Nexus has been awake for ten minutes and has seen the band at its
 usual.
@@ -609,11 +617,16 @@ usual.
 
 - An opening in the first two hours after Nexus starts.
 - An opening in the first five minutes after you come to a band, or after the PC wakes. Nobody can
-  say whether the band was open already.
+  say whether the band was open already. So on a band you look in on for less than five minutes at a
+  time, no opening is announced by your own decodes.
 - A second area while the band is open, or within 45 minutes: a band that fades and returns in that
   time is the same opening, wherever it returns to.
 - What only others hear, in the first 40 minutes or so after a feed is switched on.
-- A rise of less than half, such as from ten stations to fourteen.
+- A rise that is small for the number of stations: from ten to twenty by your own decodes, or less
+  than half as much again on a very busy band.
+- An opening that shows only in reports of your own signal: stations far away hear you call, and you
+  decode none of them, or hardly any. More power or another antenna on a band that was open all along
+  looks the same, so the band is listed and there is no alert.
 
 The detector is anchored to your station.
 When a band opens, a rule-ordered

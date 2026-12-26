@@ -517,6 +517,8 @@ pub struct BandSignal {
     /// The evidence stands on reports of the last short window: only such a rise is news, and only
     /// such a band is listed.
     pub fresh: bool,
+    /// Stations enough to be listed, whatever the band's usual is.
+    pub active: bool,
 }
 
 /// How many reports typically arrive together, for the chance spread in [`Usual::of`].
@@ -1355,6 +1357,7 @@ pub fn classify_signal(bf: BandFeatures, wx: &SpaceWx, cfg: &OpeningConfig) -> B
         usual: Some(usual),
         feed_gap: false,
         fresh: true,
+        active: true,
     }
 }
 
@@ -1536,7 +1539,7 @@ impl Standing {
             Self::Unknown => "Active; whether it is more than usual is not known",
             Self::Usual => "Active, no more than usual",
             Self::Above => "More active than usual; since when is not known",
-            Self::Quiet => "Not enough heard now to call it open; it may have closed",
+            Self::Quiet => "What showed it open is no longer there; it may have closed",
         }
     }
 }
@@ -1887,6 +1890,7 @@ impl OpeningTracker {
                 }
                 out.feed_gap = feed_gap;
                 out.fresh = s.features.evidence_is_fresh(cfg);
+                out.active = silence.z(total) >= cfg.z_open && s.features.evidence(cfg);
                 let f = &out.features;
                 out.warm = match st.map(|st| st.usual.is_some()) {
                     // An opening on VHF ends with its distances: the local traffic it drew in
@@ -2017,6 +2021,8 @@ impl OpeningTracker {
             if st.carried || (plain && holds) {
                 st.alive_at = now;
             }
+            // An opening that eased back to what the band had before is listed as such a band is.
+            let eased = st.open && !plain && !st.carried && fresh && sig.is_some_and(|s| s.active);
             // It is over after `QUIET` without anything to keep it open; there is no other time
             // limit. A silent feed says nothing either way.
             if st.open && !feed_gap && now - st.alive_at >= QUIET {
@@ -2026,6 +2032,13 @@ impl OpeningTracker {
                     // Journal the completed episode for the openings log.
                     let ep = Self::episode_of(band, st, now);
                     self.closed.push(ep);
+                }
+                if eased {
+                    *st = OpeningState {
+                        open: true,
+                        settled: true,
+                        ..OpeningState::closed(now, mode)
+                    };
                 }
             }
 
@@ -2046,24 +2059,26 @@ impl OpeningTracker {
                 }
             }
 
-            if st.carried {
+            if st.carried || eased {
+                let onset_known = st.onset_known && !eased;
                 let event = OpeningEvent {
                     band,
                     open: true,
-                    is_new: st.onset_known && now - st.onset_time < cfg.short_w,
-                    onset_secs: if st.onset_known {
+                    is_new: onset_known && now - st.onset_time < cfg.short_w,
+                    onset_secs: if onset_known {
                         (now - st.onset_time).max(0)
                     } else {
                         0
                     },
-                    opened_utc: st.onset_known.then_some(st.onset_time),
+                    opened_utc: onset_known.then_some(st.onset_time),
                     mode: if mode == PropMode::Unknown {
                         st.mode
                     } else {
                         mode
                     },
                     confidence,
-                    standing: plain.then_some(match usual {
+                    standing: (plain || eased).then_some(match usual {
+                        _ if eased => Standing::Usual,
                         None => Standing::Unknown,
                         Some(_) if features.anomaly_z >= cfg.z_open => Standing::Above,
                         Some(_) => Standing::Usual,
@@ -2449,6 +2464,7 @@ mod tests {
             usual: Some(Usual::silence(&OpeningConfig::default())),
             feed_gap: false,
             fresh: true,
+            active: true,
         }
     }
     /// A rise whose stations are from earlier is none: it opens nothing, and the log gets nothing.
@@ -2469,6 +2485,46 @@ mod tests {
         }
     }
 
+    /// After a sleep the feeds are only just back, whatever they say of their connection: the first
+    /// note had none of them for the whole of its window.
+    #[test]
+    fn after_a_wake_no_feed_counts_as_settled_at_once() {
+        let (mut t, cfg) = (OpeningTracker::default(), OpeningConfig::default());
+        let up = Feeds {
+            region: true,
+            rbn: true,
+            nodes: true,
+        };
+        let mut poll = |now| {
+            t.judge(
+                now,
+                &[],
+                "N0CALL",
+                up,
+                None,
+                vec![],
+                &SpaceWx::default(),
+                &cfg,
+            );
+            t.notes.back().map(|n| (n.at, n.feeds))
+        };
+        for k in 0..20 {
+            poll(NOW + 60 * k);
+        }
+        let mut awake = |minutes: i64| {
+            let at = NOW + 6 * 3600 + 60 * minutes;
+            (poll(at), at)
+        };
+        awake(0);
+        let (note, at) = awake(1);
+        assert_eq!(note, Some((at, Feeds::default())));
+        for k in 2..11 {
+            awake(k);
+        }
+        let (note, at) = awake(11);
+        assert_eq!(note, Some((at, up)), "control");
+    }
+
     fn closed_sig(band: Band) -> BandSignal {
         let f = BandFeatures::empty(band);
         BandSignal {
@@ -2482,6 +2538,7 @@ mod tests {
             usual: Some(Usual::silence(&OpeningConfig::default())),
             feed_gap: false,
             fresh: true,
+            active: false,
         }
     }
 
@@ -3595,6 +3652,7 @@ mod tests {
             usual: Some(Usual::silence(&OpeningConfig::default())),
             feed_gap: false,
             fresh: true,
+            active: true,
         }
     }
 
@@ -3650,6 +3708,7 @@ mod tests {
             raw_open: false,
             rises: false,
             warm: true,
+            active: false,
             ..strong.clone()
         };
         tr.update(0, &[]);

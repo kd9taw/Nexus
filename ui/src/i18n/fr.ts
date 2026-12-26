@@ -6665,7 +6665,7 @@ export const FR: PartialCatalog = {
   "prop.opening.standing.unknown": "Active ; on ne sait pas si c'est plus que d'habitude",
   "prop.opening.standing.usual": "Active, pas plus que d'habitude",
   "prop.opening.standing.above": "Plus active que d'habitude ; on ne sait pas depuis quand",
-  "prop.opening.standing.quiet": "Pas assez entendu en ce moment pour la dire ouverte ; elle est peut-être refermée",
+  "prop.opening.standing.quiet": "Ce qui la montrait ouverte n'est plus là ; elle est peut-être refermée",
   "prop.opening.opened": "· ouverte {{ago}}",
   "prop.opening.reciprocal": "({{count}} dans les 2 sens)",
   "prop.openingAlert.aurora": "🌌 {{band}} AURORE — pointez au NORD (pas vers la station) ; les signaux sont rauques et grésillants, CW et SSB passent le mieux",
