@@ -1762,14 +1762,11 @@ button.nb-chip:hover {
 .osn-consent li + li {
   margin-top: var(--space-1);
 }
-/* Settings ▸ Open Spotting Network: the points and the switches under them, never split over two columns
-   (the card itself may be, `data-tall`): no switch is on screen with what it sends left in another column. */
+/* Settings ▸ Open Spotting Network: the points and the switches under them, one block across the card. */
 .osn-choice {
   grid-column: 1 / -1;
-  break-inside: avoid;
 }
-/* Closer rows than a section's usual ones: kept whole, the box may leave a column's foot empty, and the App tab
-   is held to its length (the settings probe). */
+/* Closer rows than a section's usual ones: its page is held to its length (the settings probe). */
 .settings-grid.osn-settings,
 .settings-grid.osn-choice {
   gap: var(--space-3);
@@ -17241,13 +17238,16 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  /* What was pressed stays where it is: Chrome's own hold on the page kept a card of another column in place, and
+     moved the pressed one by the height of the help it opened. */
+  overflow-anchor: none;
   padding: 6px var(--space-4);
 }
 [data-viewport='md'] .settings-scroll {
   padding: 6px var(--space-2);
 }
 /* The cards: up to three balanced columns of at least 420 px, one below md. A card keeps to one
-   column (a card taller than the scroller excepted, below); the two tables span them all. */
+   column whatever its height; the two tables span them all. */
 .settings-cards {
   columns: 420px 3;
   column-gap: 6px;
@@ -17299,12 +17299,17 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
 [data-viewport='lg'] .settings-slot > .settings-section[id='settings-working-frequencies'] {
   column-span: all;
 }
-/* Even in a card that continues into the next column (data-tall), a field, a note, a help line or a
-   switch row is never split: a label stays with its control, a sentence with itself. */
-.settings-cards .settings-field,
-.settings-cards .settings-toggle,
-.settings-cards .settings-note,
-.settings-cards .settings-hint {
+/* Which card opens each column is settled by settings/cardColumns.ts, so a card opened further moves none to
+   another column, and each row of columns is as tall as its tallest: WebKitGTK alone makes it as tall as the
+   tallest card, without the heading over it, and that card's foot went to the next column. */
+.settings-cards [data-column-start] {
+  break-before: column;
+}
+.settings-slot[data-column-row]::before {
+  content: '';
+  float: left;
+  width: 0;
+  height: var(--settings-row-h);
   break-inside: avoid;
 }
 /* Station's Band & frequency, a card of its own now: no separator line and band above it (they parted
@@ -17314,31 +17319,8 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   padding-top: 0;
   border-top: none;
 }
-/* A card that continues into the next column (data-tall) closes its border at the break on both
-   sides, so neither half looks cut off. */
-.settings-cards [data-tall] {
-  box-decoration-break: clone;
-  -webkit-box-decoration-break: clone;
-}
-/* A card's title and a section's heading stay with what follows them: never alone at a column's foot. */
-.settings-cards .settings-featgroup-title,
+/* A section's heading stays with the card that follows it: never alone at a column's foot. */
 .settings-cards .settings-section > legend {
-  break-after: avoid;
-}
-.settings-cards .settings-featgroup-title + * {
-  break-before: avoid;
-}
-/* …and so does the note under a card's heading, its description (#612): a card that continues into the
-   next column (data-tall) breaks between its fields, never between its description and its first field,
-   where the heading and the note stood alone at a column's foot with every field in the next column
-   (DXKeeper on Services at 1880×900). A note that is a child of a card in one of the three card shapes
-   `data-tall` marks; in a [data-cards] section whose cards are direct grids (audio, weak signal), the
-   second selector also takes a note among that grid's fields, which only asks the card not to break
-   after it. A note nested deeper, inside a card's own grid, may still end a column. Never the last
-   child, whose break-after would pass to the card's own end and hold it to the card after it. */
-.settings-slot > .settings-section > .settings-note:not(:last-child),
-.settings-slot > .settings-section[data-cards] > * > .settings-note:not(:last-child),
-.settings-slot > .settings-section[data-cards] > .settings-subsections > .settings-section > .settings-note:not(:last-child) {
   break-after: avoid;
 }
 /* A disclosure's title (Advanced) is neutral: the accent is for selection and focus. */
@@ -17394,14 +17376,6 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
 .settings-slot > .settings-section[data-cards] > .settings-subsections > .settings-section {
   break-inside: avoid;
   margin: 0 0 6px;
-}
-/* A card taller than about 0.6 of the scroller (data-tall, measured by the panel) may continue in the
-   next column, between its fields: kept to one column it would make the tab scroll further than one
-   section per row did. Every other card keeps to one column. */
-.settings-slot > .settings-section[data-tall],
-.settings-slot > .settings-section[data-cards] > *[data-tall]:not(legend),
-.settings-slot > .settings-section[data-cards] > .settings-subsections > .settings-section[data-tall] {
-  break-inside: auto;
 }
 .settings-fold-note + .settings-cards {
   margin-top: 6px;
@@ -17740,6 +17714,12 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
 .settings-field[data-help]:has(> .settings-inline-label:first-child) > .settings-help-btn,
 .settings-field[data-help]:has(> .settings-toggle:first-child) > .settings-help-btn {
   top: calc(var(--touch) / 2 - 12px);
+}
+/* A setting that is a card of its own (My bands): measured from inside the card's padding. Above the card's top edge
+   the "?" went to the foot of the column before when the card opened one. */
+.settings-section[data-cards] > .settings-field[data-help] > .settings-help-btn {
+  top: calc(var(--space-2) + 8px * var(--text-scale) - 12px);
+  right: var(--space-3);
 }
 .settings-help-btn {
   display: inline-flex;
