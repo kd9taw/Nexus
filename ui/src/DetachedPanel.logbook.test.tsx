@@ -132,13 +132,16 @@ describe('the Logbook’s window', () => {
     expect(seeded()[0]).toBe('2m')
   })
 
-  it('says when the log has changes it could not save, and stops when it has', async () => {
+  it.each([
+    ['a change it could not save', { logSaveTrouble: { reason: 'No space left on device', retrying: 1 } }, { logSaveTrouble: null }],
+    ['contacts waiting for a folder that is away', { logWaits: [{ folder: '/away', contacts: 2 }] }, { logWaits: [] }],
+  ])('says when the log has %s, and stops when it has not', async (_what, trouble, over) => {
     await open()
     expect(document.querySelector('.log-unsaved')).toBeNull()
-    await radio({}, { logWaits: [{ folder: '/away', contacts: 2 }] })
+    await radio({}, trouble as never)
     await settle()
     expect(document.querySelector('.log-unsaved')).toBeTruthy()
-    await radio({}, { logWaits: [] })
+    await radio({}, over as never)
     await settle()
     expect(document.querySelector('.log-unsaved')).toBeNull()
   })
