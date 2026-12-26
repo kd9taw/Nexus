@@ -4955,6 +4955,7 @@ export const ZH: PartialCatalog = {
   "prop.opening.standing.unknown": "有活动；是否比平时多尚不清楚",
   "prop.opening.standing.usual": "有活动，不比平时多",
   "prop.opening.standing.above": "比平时活跃；从何时开始尚不清楚",
+  "prop.opening.standing.quiet": "最近十分钟听到的太少；可能已经关闭",
   "prop.opening.detail": "指向 {{octant}} · 约 {{dist}} · {{stations}} 个电台{{reciprocal}} · {{confidence}}{{opened}}",
   "prop.opening.reciprocal": "（{{count}} 个双向）",
   "prop.opening.opened": " · {{ago}}开通",

@@ -53,6 +53,7 @@ describe('the note on a band that is only listed as open', () => {
   it('says what is known of its usual; an opening keeps its own note', () => {
     expect(note({ standing: 'unknown' })).toBe('Active; whether it is more than usual is not known')
     expect(note({ standing: 'usual', note: 'x' })).toBe('Active, no more than usual')
+    expect(note({ standing: 'quiet', note: 'x' })).toBe('Too little heard in the last ten minutes; it may have closed')
     expect(note({ standing: null, note: 'High-MUF Es' })).toBe('High-MUF Es')
     expect(note({ standing: null })).toBeNull()
   })

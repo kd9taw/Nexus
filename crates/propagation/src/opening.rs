@@ -502,6 +502,15 @@ const REPORTS_IN_A_CLUMP: f32 = 4.0;
 /// its two far stations for half an hour; the next one of the day is an hour away or more.
 const QUIET: i64 = 45 * 60;
 
+/// How long a band stays on the list once the stations of the last short window no longer carry it,
+/// so 20 minutes after them at most ([`Standing::Quiet`]). Without it a quiet band's row comes and
+/// goes with every station.
+const KEPT_ON_LIST: i64 = 10 * 60;
+
+/// Several windows read one tracker, and one that fetches takes the time before it does: it may be
+/// judged this much later than another. A longer step back is a clock that was set.
+const LATE_READER: i64 = 2 * 60;
+
 /// A feed with at least this many reports in every short window does not fall silent by chance.
 const STEADY_FEED: usize = 5;
 
@@ -591,6 +600,8 @@ struct Note {
     at: i64,
     /// The feeds that were connected for the whole of this note's window.
     feeds: Feeds,
+    /// The feeds that were connected as it was written, however briefly.
+    connected: Feeds,
     /// How many reports each sort of feed sent in it ([`reports_of_others`]).
     reports: [usize; 2],
     /// Where the operator's receiver had been for the whole of this note's window.
@@ -1292,6 +1303,8 @@ struct OpeningState {
     alive_at: i64,
     /// Stations of the last short window carried it at the last update, so it was listed.
     carried: bool,
+    /// How it was last listed while it was carried, and when.
+    shown: Option<(i64, OpeningEvent)>,
     /// Its last report while it was carried: when it ended, once it has.
     last_report: i64,
     onset_time: i64,
@@ -1322,6 +1335,7 @@ impl OpeningState {
             open_windows: 0,
             alive_at: now,
             carried: false,
+            shown: None,
             last_report: now,
             onset_time: now,
             onset_known: false,
@@ -1382,11 +1396,13 @@ pub struct OpeningEvent {
     pub mode: PropMode,
     pub confidence: f32,
     pub features: BandFeatures,
-    /// `None` = an opening. Else the band is only listed as open, and this is what can be said of it.
+    /// `None` = an opening. Else the band is only listed as open, or its stations are gone, and this
+    /// is what can be said of it.
     pub standing: Option<Standing>,
 }
 
-/// How a band that is listed as open, and was not seen to open, stands against its usual.
+/// What is said of a listed band that is no opening now: one that was not seen to open, and how it
+/// stands against its usual; or one that has gone quiet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Standing {
@@ -1396,6 +1412,9 @@ pub enum Standing {
     Usual,
     /// More active than usual; since when is not known.
     Above,
+    /// Its stations have been gone for up to ten minutes, whether it was seen to open or not
+    /// ([`KEPT_ON_LIST`]): what the row shows is what it last had.
+    Quiet,
 }
 
 impl Standing {
@@ -1405,6 +1424,7 @@ impl Standing {
             Self::Unknown => "Active; whether it is more than usual is not known",
             Self::Usual => "Active, no more than usual",
             Self::Above => "More active than usual; since when is not known",
+            Self::Quiet => "Too little heard in the last ten minutes; it may have closed",
         }
     }
 }
@@ -1438,6 +1458,7 @@ pub struct OpeningTracker {
     listening: Option<(Listening, i64)>,
     /// Since when each feed has been connected: region, skimmers, nodes.
     connected: [Option<i64>; 3],
+    /// The latest time judged.
     judged_at: Option<i64>,
     /// When the computer last woke, or its clock was set.
     awake_since: i64,
@@ -1533,8 +1554,11 @@ impl OpeningTracker {
         wx: &SpaceWx,
         cfg: &OpeningConfig,
     ) -> Vec<BandSignal> {
-        let missed = now - self.judged_at.replace(now).unwrap_or(now);
-        if !(0..=cfg.short_w).contains(&missed) {
+        let missed = now - self.judged_at.unwrap_or(now);
+        if !(-LATE_READER..0).contains(&missed) {
+            self.judged_at = Some(now);
+        }
+        if !(-LATE_READER..=cfg.short_w).contains(&missed) {
             // The computer slept, or its clock was set. Nothing was heard for the whole of the
             // window, and the notes are as old as the time Nexus has been awake since.
             self.awake_since = now;
@@ -1592,21 +1616,43 @@ impl OpeningTracker {
                         .collect();
                     (v.len() >= cfg.min_notes).then(|| Usual::of(&v, cfg))
                 };
-                // A note that had every feed there is now. (One that had more only sets the usual
-                // too high, and a rise over that is a rise.)
-                let same_feeds = |n: &&Note| !n.feeds.lacks_any_of(feeds);
+                // A note that had every feed there is now, and one that is only just connected as
+                // well: its first reports would look like a rise over a time without it. (A note that
+                // had more only sets the usual too high, and a rise over that is a rise.)
+                let same_feeds = |n: &&Note| {
+                    !n.feeds.lacks_any_of(feeds) && !n.connected.lacks_any_of(connected)
+                };
                 let same_ears = |n: &&Note| here.is_some() && n.listening.as_ref() == here;
                 // Like with like: others' reports and own decodes together where the notes hold
                 // both, else others' reports.
                 let known = past(&|n| same_feeds(n) && same_ears(n), |r| r.others + r.heard)
                     .map(|u| (r.others + r.heard, u))
+                    // Too few of those, as a feed came or was away: own decodes against own decodes
+                    // alone. What others report beside them counts as usual.
+                    .or_else(|| {
+                        let own = past(&same_ears, |r| r.heard)?;
+                        let others: Vec<f32> = before
+                            .iter()
+                            .filter(|n| same_feeds(n))
+                            .map(|n| n.rates.get(&s.band).map_or(0.0, |r| r.others))
+                            .collect();
+                        let others = if others.is_empty() {
+                            r.others
+                        } else {
+                            median(&others)
+                        };
+                        let rate = own.rate + others;
+                        (own.z(r.heard) >= cfg.z_open)
+                            .then_some((r.heard + others, Usual { rate, ..own }))
+                    })
                     .or_else(|| past(&same_feeds, |r| r.others).map(|u| (r.others, u)))
                     // More than usual only with the reports the notes cannot speak for (you came to
                     // the band, or began to call): it may have been open all along.
                     .filter(|(rate, u)| u.z(*rate) >= cfg.z_open || u.z(r.all()) < cfg.z_open);
 
-                // Seen at its usual for a whole window since the sleep, a rise is news again.
-                if known.is_some_and(|(rate, u)| u.z(rate) < cfg.z_open) && awake {
+                // Seen at its usual for a whole window since the sleep, a rise is news again. Under
+                // the exit figure: one that opened meanwhile dips below the enter figure by chance.
+                if known.is_some_and(|(rate, u)| u.z(rate) < cfg.z_close) && awake {
                     self.unseen.remove(&s.band);
                 }
                 let known = known.filter(|_| !self.unseen.contains(&s.band));
@@ -1651,6 +1697,7 @@ impl OpeningTracker {
             self.notes.push_back(Note {
                 at: now,
                 feeds,
+                connected,
                 reports,
                 listening: self
                     .listening
@@ -1739,8 +1786,8 @@ impl OpeningTracker {
                 };
             }
 
-            // Listed only while stations of the last short window carry it. An opening they left
-            // needs as much to come back as to open.
+            // Carried while stations of the last short window show it. An opening they left needs as
+            // much to come back as to open.
             let plain = st.usual.is_none();
             let holds = raw_open || (warm && (plain || st.carried));
             st.carried = st.open && fresh && holds;
@@ -1780,7 +1827,7 @@ impl OpeningTracker {
             }
 
             if st.carried {
-                events.push(OpeningEvent {
+                let event = OpeningEvent {
                     band,
                     open: true,
                     is_new: st.onset_known && now - st.onset_time < cfg.short_w,
@@ -1802,14 +1849,33 @@ impl OpeningTracker {
                         Some(_) => Standing::Usual,
                     }),
                     features,
+                };
+                st.shown = Some((now, event.clone()));
+                events.push(event);
+            } else if let Some((_, last)) = st
+                .shown
+                .as_ref()
+                .filter(|(at, _)| (-LATE_READER..KEPT_ON_LIST).contains(&(now - at)))
+            {
+                // Listed on as it last was, and said to be quiet.
+                events.push(OpeningEvent {
+                    is_new: false,
+                    onset_secs: last.opened_utc.map_or(0, |at| (now - at).max(0)),
+                    standing: Some(Standing::Quiet),
+                    ..last.clone()
                 });
             }
         }
 
+        let quiet = |e: &OpeningEvent| e.standing == Some(Standing::Quiet);
         events.sort_by(|a, b| {
-            b.confidence
-                .partial_cmp(&a.confidence)
-                .unwrap_or(std::cmp::Ordering::Equal)
+            quiet(a)
+                .cmp(&quiet(b))
+                .then_with(|| {
+                    b.confidence
+                        .partial_cmp(&a.confidence)
+                        .unwrap_or(std::cmp::Ordering::Equal)
+                })
                 // Deterministic final tiebreak: higher band first, the better DX bet.
                 .then_with(|| b.band.cmp(&a.band))
         });
@@ -3371,6 +3437,9 @@ mod tests {
         assert_eq!(standing(0, &unknown), Some(Standing::Unknown));
         assert_eq!(standing(8_000, &known), Some(Standing::Above));
         assert_eq!(standing(8_600, &usual), Some(Standing::Usual));
+        // Over the exit figure and under the enter figure is no rise.
+        usual.features.anomaly_z = 3.0;
+        assert_eq!(standing(8_900, &usual), Some(Standing::Usual));
         assert_eq!(standing(9_200, &unknown), Some(Standing::Unknown));
     }
 
@@ -3389,6 +3458,10 @@ mod tests {
             (900, Band::B6),
             (1_200, Band::B6),
             (1_800, Band::B6),
+            (2_340, Band::B6),
+            // Asleep for an hour and fifty minutes: a minute after it nothing has been heard for ten.
+            (9_000, Band::B6),
+            (9_060, Band::B6),
         ] {
             tr.judge(
                 at,
@@ -3406,15 +3479,98 @@ mod tests {
             .iter()
             .map(|n| (n.at, n.listening.clone()))
             .collect();
+        // The notes from before the sleep moved with it.
         assert_eq!(
             heard,
             [
-                (0, None),
-                (600, Some(on(Band::B20))),
-                (1_200, None),
-                (1_800, Some(on(Band::B6)))
+                (6_660, None),
+                (7_260, Some(on(Band::B20))),
+                (7_860, None),
+                (8_460, Some(on(Band::B6))),
+                (9_060, None)
             ]
         );
+    }
+
+    /// Every feed counts: a note that had one there is not now cannot say what is usual without it.
+    #[test]
+    fn a_lost_feed_is_missed_whichever_it_is() {
+        let none = Feeds::default();
+        let one = [
+            Feeds {
+                region: true,
+                ..none
+            },
+            Feeds { rbn: true, ..none },
+            Feeds {
+                nodes: true,
+                ..none
+            },
+        ];
+        for f in one {
+            assert!(none.lacks_any_of(f), "{f:?}");
+            assert!(!f.lacks_any_of(f) && !f.lacks_any_of(none), "{f:?}");
+        }
+    }
+
+    /// Only a feed with several reports in every note is broken when it sends none: a thin one is
+    /// silent for ten minutes by chance.
+    #[test]
+    fn only_a_steady_feed_counts_as_stalled() {
+        for (sent, stalled) in [(1, false), (4, false), (5, true)] {
+            for sort in [0, 1] {
+                let mut tr = OpeningTracker::default();
+                for k in 0..6 {
+                    tr.notes.push_back(Note {
+                        at: k * 600,
+                        feeds: Feeds {
+                            region: true,
+                            rbn: true,
+                            nodes: false,
+                        },
+                        connected: Feeds::default(),
+                        reports: [sent; 2],
+                        listening: None,
+                        rates: HashMap::new(),
+                    });
+                }
+                let there = |f: Feeds| f.region || f.rbn;
+                assert_eq!(tr.stalled(sort, [0; 2], there), stalled, "{sent} each");
+                assert!(!tr.stalled(sort, [1; 2], there), "it sends");
+            }
+        }
+    }
+
+    /// A row outlives the stations that carried it by ten minutes, says so, and is then gone; a clock
+    /// set back does not keep it.
+    #[test]
+    fn a_row_stays_ten_minutes_without_its_stations_and_says_so() {
+        let strong = open_sig_peaks(Band::B6, PropMode::SporadicE, 5.0, 1_400.0, 4);
+        let mut tr = OpeningTracker::new(OpeningConfig::default());
+        tr.update(0, &[]);
+        tr.update(8_000, std::slice::from_ref(&strong));
+        let on = tr.update(8_060, std::slice::from_ref(&strong));
+        assert!(on[0].is_new && on[0].standing.is_none(), "control");
+        for t in [8_120, 8_659] {
+            let row = tr.update(t, &[]);
+            assert_eq!(row.len(), 1, "at {t}");
+            assert_eq!(row[0].standing, Some(Standing::Quiet));
+            assert!(!row[0].is_new);
+            assert_eq!(row[0].onset_secs, t - 8_060);
+            assert_eq!(row[0].features.unique_far_tx, 4);
+        }
+        assert!(tr.update(8_660, &[]).is_empty());
+        assert_eq!(tr.update(8_700, std::slice::from_ref(&strong)).len(), 1);
+        assert!(tr.update(8_700 - 3_600, &[]).is_empty(), "clock set back");
+        // What stations carry now comes before what they left.
+        let mut other = strong.clone();
+        other.band = Band::B2;
+        other.confidence = 0.1;
+        tr.update(9_000, std::slice::from_ref(&strong));
+        tr.update(9_060, std::slice::from_ref(&other));
+        let both = tr.update(9_120, std::slice::from_ref(&other));
+        let bands: Vec<_> = both.iter().map(|e| e.band).collect();
+        assert_eq!(bands, [Band::B2, Band::B6]);
     }
 
     #[test]

@@ -13163,10 +13163,10 @@ async fn get_propagation(
         .unwrap_or_default();
     // The trend lines ("MUF building", "flux rising") speak only while the flux they rest on
     // is measured; with a stand-in SFI the model MUF behind them is the stand-in's.
-    // Of the openings only those known to have risen above their band's usual: a band listed as open
-    // all day is not "building".
+    // Of the openings only those known to have risen above their band's usual, while stations carry
+    // them: a band listed as open all day is not "building", and a quiet one not "open".
     let risen: Vec<_> = (snap.openings.iter())
-        .filter(|o| o.opened_utc.is_some())
+        .filter(|o| o.standing.is_none())
         .cloned()
         .collect();
     snap.insights = propagation::generate_insights(
@@ -73779,6 +73779,7 @@ mod tests {
             .nth(1)
             .expect("the insights");
         assert!(insights.contains("&risen,") && !insights.contains("&snap.openings,"));
+        assert!(prop.contains(".filter(|o| o.standing.is_none())"));
         assert!(prop.contains("let to = if live { &mut wide } else { &mut past };"));
     }
 

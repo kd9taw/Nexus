@@ -50,8 +50,8 @@ export function wedgesOf(openings: readonly OpeningView[] | null | undefined): W
         farther: opening.maxKm >= km * 1.1,
         color: openingModeColor(opening.mode),
         // "Unknown" is the detector's word for a kind it cannot tell; on a map it read as a fault.
-        // A band that was not seen to open is "active"; the hover says the rest.
-        label: opening.standing ? t('map.opening.active', { band: opening.band }) : opening.mode === 'Unknown' ? t('map.opening.open', { band: opening.band }) : `${opening.band} ${opening.mode}`,
+        // A band that was not seen to open is "active", one that has gone quiet only its name; the hover says the rest.
+        label: opening.standing === 'quiet' ? opening.band : opening.standing ? t('map.opening.active', { band: opening.band }) : opening.mode === 'Unknown' ? t('map.opening.open', { band: opening.band }) : `${opening.band} ${opening.mode}`,
       }
     })
 }

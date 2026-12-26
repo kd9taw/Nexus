@@ -6665,6 +6665,7 @@ export const ES: PartialCatalog = {
   "prop.opening.standing.unknown": "Activa; no se sabe si es más de lo habitual",
   "prop.opening.standing.usual": "Activa, no más de lo habitual",
   "prop.opening.standing.above": "Más activa de lo habitual; no se sabe desde cuándo",
+  "prop.opening.standing.quiet": "Se ha oído muy poco en los últimos diez minutos; puede que ya se haya cerrado",
   "prop.opening.opened": "· abierta {{ago}}",
   "prop.opening.reciprocal": "({{count}} en ambos sentidos)",
   "prop.openingAlert.aurora": "🌌 {{band}} AURORA — apunta al NORTE (no a la estación); las señales suenan rasposas, CW y SSB son lo que mejor va",

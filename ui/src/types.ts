@@ -205,8 +205,10 @@ export interface OpeningView {
    *  band listed as open without that being known; absent from an older station. */
   openedUtc?: number | null
   /** What can be said of a band that is only listed as open: null for an opening, absent from an older
-   *  station. Every place that shows the band as open says it (openingAlert.ts `standingWords`). */
-  standing?: 'unknown' | 'usual' | 'above' | null
+   *  station. `quiet`: the stations of either have been gone for up to ten minutes, and the row shows what
+   *  it last had. Every place that shows the band as open says it (openingAlert.ts `standingWords`), and
+   *  one with no room for the words does not call a quiet band open. */
+  standing?: 'unknown' | 'usual' | 'above' | 'quiet' | null
   probability: number
   stations: number
   confidence: string

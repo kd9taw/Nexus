@@ -26,7 +26,7 @@ fn spot(time: i64, tx: (&str, Option<&str>), rx: (&str, Option<&str>)) -> PathSp
     }
 }
 
-/// The openings the app hands the box: those that rose (`get_propagation`).
+/// The openings the app hands the box: those that rose and have their stations (`get_propagation`).
 fn risen(
     now: i64,
     heard: &[PathSpot],
@@ -54,7 +54,7 @@ fn risen(
         connected,
         Some(listening),
     );
-    views.retain(|o| o.opened_utc.is_some());
+    views.retain(|o| o.standing.is_none());
     views
 }
 

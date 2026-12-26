@@ -516,8 +516,8 @@ pub fn generate_insights(
             }
         );
         // The tracker's start is when Nexus first took the band as open, so the time since is the
-        // least it can have been. Under a minute it may also be no start at all (a band only listed
-        // as open).
+        // least it can have been. (Under a minute and not new it is no start at all: the app hands
+        // over no such band.)
         // An opening is new for ten minutes, so that every window is told of it; "just" is its first.
         let (plain, technical) = if o.is_new && o.onset_secs < 60 {
             (

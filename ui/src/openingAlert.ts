@@ -42,6 +42,8 @@ export function standingWords(o: Pick<OpeningView, 'standing'>): string | null {
       return t('prop.opening.standing.usual')
     case 'above':
       return t('prop.opening.standing.above')
+    case 'quiet':
+      return t('prop.opening.standing.quiet')
     default:
       return null
   }

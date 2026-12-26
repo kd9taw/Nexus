@@ -90,7 +90,7 @@ export function showerOn(nowMs: number): string | null {
 
 function rung(prop: PropagationSnapshot, band: LadderBand, way: LadderWay, nowMs: number, myGrid: string): Rung {
   if (!APPLIES[band].includes(way)) return { kind: 'na' }
-  const heard = prop.openings.find((o) => o.band === band && o.mode === MODE[way])
+  const heard = prop.openings.find((o) => o.band === band && o.mode === MODE[way] && o.standing !== 'quiet')
   if (heard) return { kind: 'open', octant: heard.octant, stations: heard.stations }
   switch (way) {
     case 'es':
@@ -132,7 +132,7 @@ export function bandLadder(prop: PropagationSnapshot | null | undefined, nowMs: 
 export function unclassifiedOpening(prop: PropagationSnapshot | null | undefined): LadderBand | null {
   if (!prop || prop.source === 'offline') return null
   const ways = new Set(Object.values(MODE))
-  for (const band of ['6m', '2m', '10m', '70cm'] as const) if (prop.openings.some((o) => o.band === band && !ways.has(o.mode))) return band
+  for (const band of ['6m', '2m', '10m', '70cm'] as const) if (prop.openings.some((o) => o.band === band && !ways.has(o.mode) && o.standing !== 'quiet')) return band
   return null
 }
 

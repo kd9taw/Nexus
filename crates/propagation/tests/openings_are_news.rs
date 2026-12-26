@@ -46,10 +46,14 @@ struct Shack {
     on: fn(f64) -> (Band, &'static str),
     /// Receivers that report the operator's own signal, every five minutes.
     hear_me: Level,
+    /// The feeds reconnect every nine minutes: never there for ten at a stretch.
+    flaps: bool,
     /// Hours in which every feed is dead.
     lost: Option<(f64, f64)>,
     /// Hours in which the feeds stay connected and send nothing.
     mute: Option<(f64, f64)>,
+    /// The hour at which the clock is set back an hour.
+    set_back: Option<f64>,
     /// Hours in which the computer sleeps.
     asleep: Option<(f64, f64)>,
     /// How many reports the region buffer holds. A busy grid fills it in minutes.
@@ -66,8 +70,10 @@ impl Default for Shack {
             own: vec![],
             on: |_| (Band::B20, "FT8"),
             hear_me: off,
+            flaps: false,
             lost: None,
             mute: None,
+            set_back: None,
             asleep: None,
             cap: 60_000,
             seed: 1,
@@ -145,12 +151,14 @@ impl Shack {
         };
         let mut on = (self.on)(0.0);
         for k in 1..=(hours * 3600.0) as i64 / POLL {
-            let now = START + k * POLL;
             let h = (k * POLL) as f64 / 3600.0;
+            let back = self.set_back.is_some_and(|at| h >= at);
+            let now = START + k * POLL - if back { 3600 } else { 0 };
             if self.asleep.is_some_and(|(a, b)| h >= a && h < b) {
                 continue;
             }
-            let connected = !self.lost.is_some_and(|(a, b)| h >= a && h < b);
+            let connected =
+                !self.lost.is_some_and(|(a, b)| h >= a && h < b) && !(self.flaps && k % 9 == 0);
             let up = connected && !self.mute.is_some_and(|(a, b)| h >= a && h < b);
             for &(band, level) in self.region.iter().filter(|_| up) {
                 // Independent reports: a Poisson count, one minute's worth.
@@ -399,7 +407,12 @@ fn a_band_that_was_open_before_you_came_to_it_is_listed_and_not_announced() {
 #[test]
 fn feeds_that_come_back_after_an_hour_announce_nothing() {
     let quiet_grid = vec![(Band::B20, steady as Level), (Band::B6, |_| 3.0)];
-    for (skimmed, region) in [(0, quiet_grid.clone()), (60, quiet_grid), (0, vec![])] {
+    for (skimmed, region) in [
+        (0, quiet_grid.clone()),
+        (60, quiet_grid),
+        (60, vec![]),
+        (0, vec![]),
+    ] {
         let near = region.len();
         // The connection is lost, or it stands and the server sends nothing.
         for (lost, mute) in [(Some((5.0, 6.0)), None), (None, Some((5.0, 6.0)))] {
@@ -417,6 +430,45 @@ fn feeds_that_come_back_after_an_hour_announce_nothing() {
                 vec![],
                 "{skimmed} skimmed, region feed on {near} bands, silent: {mute:?}"
             );
+        }
+    }
+}
+
+/// A feed that reconnects again and again still says what is usual.
+#[test]
+fn an_opening_is_news_though_the_feed_keeps_reconnecting() {
+    let said = Shack {
+        region: vec![
+            (Band::B20, steady),
+            (
+                Band::B6,
+                |h| if (5.0..7.0).contains(&h) { 6.0 } else { 0.0 },
+            ),
+        ],
+        flaps: true,
+        ..Shack::default()
+    }
+    .run(8.0);
+    let alerts = said.alerts();
+    assert_eq!(alerts.len(), 1, "{alerts:?}");
+    assert!((5.0..5.4).contains(&alerts[0].1), "{alerts:?}");
+}
+
+/// A feed switched on for the first time, or back after longer than the notes reach, brings the
+/// reports of a band that was busy all along.
+#[test]
+fn a_feed_that_was_switched_on_announces_nothing() {
+    for lost in [(0.0, 4.0), (2.0, 5.0)] {
+        for skimmed in [0, 60] {
+            let said = Shack {
+                region: vec![(Band::B20, steady), (Band::B6, |_| 3.0)],
+                own: vec![(Band::B20, |_| 6.0)],
+                skimmed,
+                lost: Some(lost),
+                ..Shack::default()
+            }
+            .run(9.0);
+            assert_eq!(said.alerts(), vec![], "{lost:?}, {skimmed} skimmed");
         }
     }
 }
@@ -720,7 +772,7 @@ fn an_opening_that_ended_does_not_come_back_and_the_log_has_its_length() {
     .run(9.0);
     assert_eq!(said.alerts().len(), 1, "{:?}", said.alerts());
     assert_eq!(said.listed_empty(), vec![]);
-    assert_eq!(said.listed("6m", 4.5, 9.0).0, 0);
+    assert_eq!(said.listed("6m", 4.65, 9.0).0, 0);
     assert_eq!(said.log.len(), 1, "{:?}", said.log);
     let mins = said.log[0].duration_secs / 60;
     assert!((14..=18).contains(&mins), "18 minutes, logged as {mins}");
@@ -873,21 +925,193 @@ fn a_band_open_at_the_start_is_in_the_log_with_its_start_unknown() {
     assert!((4.7..5.1).contains(&hours), "{hours}");
 }
 
-/// Two hours asleep say nothing of a band. One that is as it was is told of soon after waking when
-/// it opens; one that opened meanwhile is listed, and not announced as just opened.
+/// A sleep says nothing of a band. One that is as it was is told of soon after waking when it opens;
+/// one that opened meanwhile is listed, and not announced as just opened, however busy it was before.
 #[test]
 fn after_a_sleep_an_opening_is_news_and_what_opened_meanwhile_is_not() {
-    let day = |six: Level| Shack {
-        region: vec![(Band::B20, steady), (Band::B6, six)],
-        asleep: Some((3.0, 5.0)),
+    for woke in [4.0, 5.0] {
+        let day = |six: Level| Shack {
+            region: vec![
+                (Band::B20, steady),
+                (Band::B15, |h| if h >= 3.5 { 8.0 } else { 2.0 }),
+                (Band::B6, six),
+            ],
+            asleep: Some((3.0, woke)),
+            ..Shack::default()
+        };
+        let later = day(|h| if (5.6..7.0).contains(&h) { 6.0 } else { 0.0 }).run(8.0);
+        let alerts = later.alerts();
+        assert_eq!(alerts.len(), 1, "awake at {woke}: {alerts:?}");
+        assert!((5.6..5.8).contains(&alerts[0].1), "{alerts:?}");
+        let meanwhile = day(|h| if (3.5..7.0).contains(&h) { 6.0 } else { 0.0 }).run(8.0);
+        assert_eq!(meanwhile.alerts(), vec![], "awake at {woke}");
+        let (on, all) = meanwhile.listed("6m", 5.3, 7.0);
+        assert_eq!(on, all);
+    }
+}
+
+/// The clock set back an hour: what was noted before still says what is usual.
+#[test]
+fn an_opening_after_the_clock_was_set_back_is_news() {
+    let said = Shack {
+        region: vec![
+            (Band::B20, steady),
+            (
+                Band::B6,
+                |h| if (5.0..7.0).contains(&h) { 6.0 } else { 0.0 },
+            ),
+        ],
+        set_back: Some(4.0),
         ..Shack::default()
-    };
-    let later = day(|h| if (5.6..7.0).contains(&h) { 6.0 } else { 0.0 }).run(8.0);
-    let alerts = later.alerts();
+    }
+    .run(8.0);
+    let mut alerts = said.alerts();
+    alerts.retain(|(band, _)| band == "6m");
     assert_eq!(alerts.len(), 1, "{alerts:?}");
-    assert!((5.6..5.8).contains(&alerts[0].1), "{alerts:?}");
-    let meanwhile = day(|h| if (3.5..7.0).contains(&h) { 6.0 } else { 0.0 }).run(8.0);
-    assert_eq!(meanwhile.alerts(), vec![]);
-    let (on, all) = meanwhile.listed("6m", 5.3, 7.0);
-    assert_eq!(on, all);
+    assert!((5.0..5.3).contains(&alerts[0].1), "{alerts:?}");
+}
+
+/// Two windows read one tracker. One that had to fetch took the time before it did, and is judged
+/// after the other: that is no clock set back, and hides no opening.
+#[test]
+fn a_window_that_fetched_and_is_judged_late_hides_no_opening() {
+    for late in [0, 1, 7, 120] {
+        let mut tracker = OpeningTracker::default();
+        let mut told = HashSet::new();
+        for k in 1..=6 * 360 {
+            let mut ask = |at: i64| {
+                let heard: Vec<PathSpot> = (0..8)
+                    .filter(|_| k > 4 * 360)
+                    .map(|s| PathSpot {
+                        time: at - s,
+                        tx_call: format!("K4{s}ES"),
+                        tx_grid: Some("EL98".into()),
+                        rx_call: ME.into(),
+                        rx_grid: Some(GRID.into()),
+                        band: Band::B6,
+                        mode: None,
+                        snr: None,
+                        freq_mhz: None,
+                    })
+                    .collect();
+                let listening = Listening {
+                    band: Band::B6,
+                    mode: "FT8".into(),
+                };
+                for o in detect_openings_tracked(
+                    ME,
+                    GRID,
+                    at,
+                    &heard,
+                    &SpaceWx::default(),
+                    &mut tracker,
+                    false,
+                    REGION,
+                    Some(listening),
+                ) {
+                    if o.is_new {
+                        told.insert(o.opened_utc);
+                    }
+                }
+            };
+            let now = START + k * 10;
+            ask(now);
+            // Every five minutes the main window fetches; the other is answered meanwhile.
+            if late > 0 && k % 30 == 0 {
+                ask(now - late);
+            }
+        }
+        assert_eq!(told.len(), 1, "{late} s late: {told:?}");
+    }
+}
+
+/// What you decode yourself is judged against what you decoded yourself, where the feed of others'
+/// reports has not been there long enough to know what is usual with it.
+#[test]
+fn an_opening_you_decode_yourself_is_news_soon_after_a_feed_came() {
+    for (what, lost) in [
+        ("away 45 minutes", (3.25, 4.0)),
+        ("away an hour", (3.0, 4.0)),
+        ("switched on in mid-session", (0.0, 4.0)),
+    ] {
+        for opens in [4.3, 4.5, 5.0] {
+            let own: Level = match opens {
+                4.3 => |h| if (4.3..6.0).contains(&h) { 10.0 } else { 0.0 },
+                4.5 => |h| if (4.5..6.0).contains(&h) { 10.0 } else { 0.0 },
+                _ => |h| if (5.0..6.0).contains(&h) { 10.0 } else { 0.0 },
+            };
+            let said = Shack {
+                region: vec![(Band::B20, |_| 0.5)],
+                own: vec![(Band::B6, own)],
+                on: |_| (Band::B6, "FT8"),
+                lost: Some(lost),
+                ..Shack::default()
+            }
+            .run(8.0);
+            let alerts = said.alerts();
+            assert_eq!(alerts.len(), 1, "{what}, opens at {opens}: {alerts:?}");
+            assert!((opens..opens + 0.3).contains(&alerts[0].1), "{alerts:?}");
+        }
+    }
+}
+
+/// Such an opening ends with your own decodes. The others' reports the feed brings all day are not
+/// part of it, and do not keep it open.
+#[test]
+fn an_opening_you_decoded_yourself_ends_though_the_feed_goes_on() {
+    let said = Shack {
+        region: vec![(Band::B20, steady)],
+        own: vec![(
+            Band::B20,
+            |h| if (4.5..5.5).contains(&h) { 60.0 } else { 6.0 },
+        )],
+        lost: Some((0.0, 4.0)),
+        ..Shack::default()
+    }
+    .run(9.0);
+    let alerts = said.alerts();
+    assert_eq!(alerts.len(), 1, "{alerts:?}");
+    let known: Vec<_> = said.log.iter().filter(|e| e.onset_known).collect();
+    assert_eq!(known.len(), 1, "{:?}", said.log);
+    let mins = known[0].duration_secs / 60;
+    assert!(
+        (40..=80).contains(&mins),
+        "an hour, logged as {mins}: {alerts:?}"
+    );
+}
+
+/// A quiet band's stations come and go; its row does not go with each of them. For the ten minutes
+/// it stays without them it says so, is not NEW, and still has the stations it was last listed with.
+#[test]
+fn a_quiet_band_stays_on_the_list_between_its_stations() {
+    for seed in 1..=6 {
+        let said = Shack {
+            region: vec![(Band::B15, |_| 1.0)],
+            seed,
+            ..Shack::default()
+        }
+        .run(12.0);
+        let rows: Vec<Option<&OpeningView>> = said
+            .polls
+            .iter()
+            .filter(|(h, _)| *h > 2.0)
+            .map(|(_, os)| os.iter().find(|o| o.band == "15m"))
+            .collect();
+        let back = rows
+            .windows(2)
+            .filter(|w| w[0].is_none() && w[1].is_some())
+            .count();
+        assert!(back <= 6, "seed {seed}: it came back {back} times");
+        let quiet: Vec<_> = rows
+            .iter()
+            .flatten()
+            .filter(|o| o.standing == Some(Standing::Quiet))
+            .collect();
+        assert!(!quiet.is_empty(), "control");
+        for o in quiet {
+            assert!(!o.is_new && o.stations > 0);
+            assert_eq!(o.note, Standing::Quiet.words());
+        }
+        assert_eq!(said.listed_empty(), vec![]);
+    }
 }

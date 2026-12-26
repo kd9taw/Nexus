@@ -586,8 +586,10 @@ one and a half times its usual. Where the usual is not known yet, after a start 
 you have just come to, a busy band is listed as open with the words "Active; whether it is more
 than usual is not known", and there is no alert. Once the usual is known they become "Active, no
 more than usual" or "More active than usual; since when is not known". A band stays listed while
-stations heard in the last ten minutes show it. If it fades and returns within 45 minutes, it is
-the same opening and there is no second alert. After the PC has slept, a band that opened
+stations heard in the last ten minutes show it, and for ten minutes more with the words "Too little
+heard in the last ten minutes; it may have closed" and the stations it last had. If it fades and
+returns within 45 minutes, it is the same opening and there is no second alert, also when it
+returns to another area. After the PC has slept, a band that opened
 meanwhile is listed but not announced; new openings are announced again once Nexus has been awake
 for ten minutes and has seen the band at its usual. The detector is anchored to your station.
 When a band opens, a rule-ordered

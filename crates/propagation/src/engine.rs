@@ -45,8 +45,8 @@ pub struct OpeningView {
     /// by which a window knows what it has announced. `None` for a band listed as open without
     /// that being known (its usual is not known, or it was open before Nexus started).
     pub opened_utc: Option<i64>,
-    /// What can be said of a band that is only listed as open; `None` for an opening. Every screen
-    /// that shows the band as open says it.
+    /// What can be said of a band that is only listed as open, or that has gone quiet; `None` for an
+    /// opening its stations carry now. Every screen that shows the band as open says it.
     pub standing: Option<Standing>,
     /// Legacy 0..1 opening-strength score consumed by the map LUT (MapView).
     /// Currently equals `confidence_score`; kept distinct so the map render path
