@@ -8,8 +8,9 @@ import ConicPolygonGeometry from 'three-conic-polygon-geometry'
 import { haversineKm, gridToLatLon, type LatLon } from '../grid'
 import { destinationPoint, inView, makeProjection, project, type MapView3, type Projection } from '../mapGeo'
 import type { OpeningView } from '../types'
-import type { Box } from './ownStationTag'
-import { WEDGE_MIN_KM, fillTriangles, placeWedgeTags, wedgeFills, wedgeHover, wedgeHoverAt, wedgesOf, type WedgeView } from './openingWedges'
+import { markerScaleFor } from '../components/MapView'
+import { ownTagKeep, ownTagSize, placeOwnTag, type Box, type TagSpot } from './ownStationTag'
+import { fillTriangles, mostCovered, placeWedgeTags, wedgeFills, wedgeHover, wedgeHoverAt, wedgePatches, wedgesOf, type Wedge, type WedgeTag, type WedgeView } from './openingWedges'
 
 const opening = (over: Partial<OpeningView> = {}): OpeningView =>
   ({ band: '6m', mode: 'Sporadic-E', octant: 'S', bearingDeg: 180, maxKm: 12_000, typicalKm: 2_100, stations: 40, ...over }) as OpeningView
@@ -22,7 +23,9 @@ describe('how far a wedge is drawn', () => {
   })
   it('never past 5,000 km, and never too short to see', () => {
     expect(km({ typicalKm: 9_000 })).toBe(5_000)
-    expect(km({ typicalKm: 90, maxKm: 150 })).toBe(WEDGE_MIN_KM)
+    expect(km({ typicalKm: 90, maxKm: 150 })).toBe(800)
+    expect(km({ typicalKm: 790 })).toBe(800)
+    expect(km({ typicalKm: 810 })).toBe(810)
   })
   it('an older station sends no typical distance: its farthest path, to the same limit', () => {
     expect(km({ typicalKm: undefined })).toBe(5_000)
@@ -32,6 +35,8 @@ describe('how far a wedge is drawn', () => {
     const farther = (over: Partial<OpeningView>) => wedgesOf([opening(over)])[0].farther
     expect(farther({})).toBe(true)
     expect(farther({ maxKm: 2_200 })).toBe(false)
+    expect(farther({ typicalKm: 2_000, maxKm: 2_190 }), 'under a tenth farther').toBe(false)
+    expect(farther({ typicalKm: 2_000, maxKm: 2_210 }), 'over a tenth').toBe(true)
     expect(farther({ typicalKm: 90, maxKm: 150 })).toBe(false)
   })
   it('an opening with no distance is not drawn', () => {
@@ -133,12 +138,12 @@ describe("the 3-D globe's triangles", () => {
 })
 
 const [W, H] = [900, 560]
-function viewOf(kind: Projection, me: LatLon, v: MapView3): WedgeView {
-  const proj = makeProjection(kind, me, W, H, v)
+function viewOf(kind: Projection, me: LatLon, v: MapView3, [w, h] = [W, H]): WedgeView {
+  const proj = makeProjection(kind, me, w, h, v)
   const at = (ll: LatLon) => (inView(kind, proj, ll) ? project(proj, ll) : null)
   return {
-    w: W,
-    h: H,
+    w,
+    h,
     at,
     under: (x, y) => {
       const p = proj.invert?.([x, y])
@@ -221,6 +226,158 @@ describe('where the names stand', () => {
     const [south] = placeWedgeTags(EN52, wedges, view, none)
     expect(south.arrow!.uy, 'down, on a map centred on home').toBeGreaterThan(0.99)
     expect(south.arrow!.y).toBeGreaterThan(H / 2)
+  })
+})
+
+describe('a name leaves its wedge in sight', () => {
+  const HOME: MapView3 = { zoom: 1, rotate: null, panX: 0, panY: 0 }
+  /** As wide as a browser letters them. */
+  const tagSize = (s: number) => ({ label }: Wedge) => ({ w: (9.5 * label.indexOf(' ') + 7 * (label.length - label.indexOf(' ')) + 18) * s, h: 21 * s })
+  /** The callsign tag and the names, placed as the maps place them. */
+  const place = (view: WedgeView, wedges: Wedge[], s: number, was?: { own: TagSpot | null; tags: WedgeTag[] }, marks: { x: number; y: number; r: number }[] = [], panels: Box[] = []) => {
+    const at = view.at(EN52)
+    const own = at && placeOwnTag({ at, size: ownTagSize(48 * s, s), map: view, s, marks, panels, words: [], onWedge: wedges.length ? mostCovered(wedgePatches(EN52, wedges, view, panels)) : undefined, last: was?.own })
+    const tags = placeWedgeTags(EN52, wedges, view, { ...none, size: tagSize(s), s, marks, panels, keep: own ? ownTagKeep(own, s) : [], last: was?.tags })
+    return { own: own?.tag?.spot ?? null, ownBox: own?.tag?.box ?? null, tags }
+  }
+  /** The share of a wedge's fill under any of the boxes, counted point by point. */
+  const covered = (view: WedgeView, wedge: Wedge, boxes: Box[]) => {
+    let [all, under] = [0, 0]
+    const bare = [{ wedge, box: null, from: null, arrow: null, place: '' }]
+    for (let x = 0.5; x < view.w; x += 2) for (let y = 0.5; y < view.h; y += 2) {
+      if (!wedgeHoverAt(EN52, bare, view, x, y, 'metric')) continue
+      all++
+      if (boxes.some((b) => x > b.x0 && x < b.x1 && y > b.y0 && y < b.y1)) under++
+    }
+    return all ? under / all : 0
+  }
+  // The maps' own canvases in a window of 1920x1080 and of 1366x768.
+  for (const [name, w, h] of [['1920x1080', 1011, 637], ['1366x768', 956, 319]] as const) for (const kind of ['world', 'globe', 'aeqd'] as const) {
+    it(`${name} ${kind}: at most a quarter of it is under tags, in 8 directions and 4 lengths, with an arrow and without`, () => {
+      const view = viewOf(kind, EN52, HOME, [w, h])
+      const s = markerScaleFor(w, h)
+      const over: string[] = []
+      for (const km of [800, 1_500, 2_400, 5_000]) for (let bearingDeg = 0; bearingDeg < 360; bearingDeg += 45) for (const maxKm of [km, 12_000]) {
+        const wedges = wedgesOf([opening({ bearingDeg, typicalKm: km, maxKm })])
+        const { ownBox, tags } = place(view, wedges, s)
+        const share = covered(view, wedges[0], [tags[0].box!, ownBox!])
+        if (share > 0.25) over.push(`${bearingDeg} degrees, ${km} km, farthest ${maxKm}: ${(100 * share).toFixed(0)} %`)
+      }
+      expect(over).toEqual([])
+    }, 60_000)
+  }
+
+  const five = wedgesOf([
+    opening({ bearingDeg: 170, typicalKm: 2_400 }), opening({ band: '10m', mode: 'F2', octant: 'SW', bearingDeg: 215, typicalKm: 4_300 }),
+    opening({ band: '12m', mode: 'F2', octant: 'W', bearingDeg: 260, typicalKm: 3_000, maxKm: 3_100 }), opening({ band: '20m', mode: 'Unknown', octant: 'NE', bearingDeg: 50, typicalKm: 4_600 }),
+    opening({ band: '2m', mode: 'Tropo', octant: 'NW', bearingDeg: 320, typicalKm: 900, maxKm: 950 }),
+  ])
+  /** Spots round the station: `seed` picks which. */
+  const spots = (view: WedgeView, seed: number) => Array.from({ length: 40 }, (_, i) => {
+    const p = view.at(destinationPoint(EN52, ((i + seed) * 137) % 360, 300 + (((i + seed) * 331) % 4_500)))
+    return p ? [{ x: p[0], y: p[1], r: 6 }] : []
+  }).flat()
+  const mid = (b: Box) => [(b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2]
+  const moved = (a: Box | null, b: Box | null) => (a && b ? Math.hypot(mid(a)[0] - mid(b)[0], mid(a)[1] - mid(b)[1]) : 0)
+
+  it('as the globe turns slowly, a name or the callsign tag seldom changes its place', () => {
+    /** How often each jumps while the globe turns 60 degrees by halves. */
+    const turned = (way: number, wedges: Wedge[], n: number) => {
+      let was: ReturnType<typeof place> | undefined
+      const jumps: string[] = []
+      for (let turn = 0; turn <= 60; turn += 0.5) {
+        const view = viewOf('globe', EN52, { ...HOME, rotate: [-EN52.lon + way * turn, -EN52.lat] }, [1011, 637])
+        const now = place(view, wedges, 1.14, was, spots(view, 0).slice(0, n))
+        now.tags.forEach((g, i) => { if (was && moved(g.box, was.tags[i].box) > 10) jumps.push(g.wedge.label) })
+        if (was && moved(now.ownBox, was.ownBox) > 10) jumps.push('callsign')
+        was = now
+      }
+      return { names: jumps.filter((j) => j !== 'callsign').length, own: jumps.filter((j) => j === 'callsign').length }
+    }
+    // Chosen anew each frame, as they were, the names jumped 4 times one way and 9 the other with no spot on the map.
+    for (const way of [1, -1]) {
+      const bare = turned(way, five, 0)
+      expect(bare.names, 'names, no spots').toBeLessThanOrEqual(2)
+      expect(bare.own, 'callsign, no spots').toBeLessThanOrEqual(1)
+      // Among spots it was 7 and 22; the callsign tag gives way to them as often as it does with no wedge.
+      const among = turned(way, five, 40)
+      expect(among.names, 'names, 40 spots').toBeLessThanOrEqual(8)
+      expect(among.own, 'callsign, 40 spots').toBeLessThanOrEqual(turned(way, [], 40).own)
+    }
+  }, 60_000)
+  it('on a still map a name moves only for a spot on it, or a better place with room to spare', () => {
+    const view = viewOf('world', EN52, HOME, [1011, 637])
+    let was = place(view, five, 1.14, undefined, spots(view, 0))
+    let [forced, kept] = [0, 0]
+    for (let seed = 1; seed < 60; seed++) {
+      const marks = spots(view, seed)
+      const now = place(view, five, 1.14, was, marks)
+      const again = place(view, five, 1.14, now, marks)
+      expect(again.tags.map((g) => g.box), 'the same spots, the same places').toEqual(now.tags.map((g) => g.box))
+      expect(again.ownBox).toEqual(now.ownBox)
+      now.tags.forEach((g, i) => (moved(g.box, was.tags[i].box) > 1 ? forced++ : kept++))
+      was = now
+    }
+    expect(kept).toBeGreaterThan(4 * forced)
+  })
+  it('five openings at once: no wedge has more than a quarter of it under all the tags together', () => {
+    for (const [w, h] of [[1011, 637], [956, 319]] as const) for (const kind of ['world', 'globe', 'aeqd'] as const) {
+      const view = viewOf(kind, EN52, HOME, [w, h])
+      const { ownBox, tags } = place(view, five, markerScaleFor(w, h))
+      const all = [...tags.map((g) => g.box!), ownBox!]
+      for (const g of tags) expect(covered(view, g.wedge, all), `${w}x${h} ${kind}: ${g.wedge.label}`).toBeLessThanOrEqual(0.25)
+      all.forEach((a, i) => all.slice(i + 1).forEach((b) => expect(meet(a, b)).toBe(false)))
+    }
+  }, 60_000)
+  it('no tag stands on an arrow', () => {
+    for (const kind of ['world', 'globe', 'aeqd'] as const) for (let bearingDeg = 0; bearingDeg < 360; bearingDeg += 15) {
+      const { tags: [{ box, arrow }] } = place(viewOf(kind, EN52, HOME, [1011, 637]), wedgesOf([opening({ bearingDeg })]), 1.14)
+      if (!arrow) continue
+      for (const k of [0, 4, 9]) {
+        const [x, y] = [arrow.x + arrow.ux * k, arrow.y + arrow.uy * k]
+        expect(x > box!.x0 && x < box!.x1 && y > box!.y0 && y < box!.y1, `${kind} ${bearingDeg}`).toBe(false)
+      }
+    }
+  })
+  it('nor on the arrow of another wedge, one that ends just short of it', () => {
+    for (const kind of ['world', 'globe', 'aeqd'] as const) for (let bearingDeg = 0; bearingDeg < 360; bearingDeg += 45) {
+      const wedges = wedgesOf([opening({ bearingDeg, typicalKm: 2_000, maxKm: 2_000 }), opening({ band: '10m', mode: 'F2', bearingDeg, typicalKm: 2_600 })])
+      const { tags } = place(viewOf(kind, EN52, HOME, [1011, 637]), wedges, 1.14)
+      const { x, y, ux, uy } = tags[1].arrow!
+      for (const { box } of tags) for (const k of [0, 4, 9]) expect(x + ux * k > box!.x0 && x + ux * k < box!.x1 && y + uy * k > box!.y0 && y + uy * k < box!.y1, `${kind} ${bearingDeg}`).toBe(false)
+    }
+  })
+  it('with no room past the far edge, a name goes beside its wedge and not on it', () => {
+    const view = viewOf('globe', EN52, HOME, [1011, 637])
+    const wedges = wedgesOf([opening({ bearingDeg: 180, typicalKm: 1_500 })])
+    const [x, y] = view.at(destinationPoint(EN52, 180, 1_500))!
+    const { ownBox, tags: [{ box, from }] } = place(view, wedges, 1.14, undefined, [], [{ x0: x - 200, y0: y + 2, x1: x + 200, y1: y + 140 }])
+    expect(covered(view, wedges[0], [box!, ownBox!])).toBeLessThanOrEqual(0.25)
+    expect(from, 'joined by a line').not.toBeNull()
+  })
+  it('the callsign tag takes a side off the wedge, and is above where there is none', () => {
+    const view = viewOf('world', EN52, HOME, [1011, 637])
+    const y = view.at(EN52)![1]
+    expect(place(view, [], 1.14).ownBox!.y1).toBeLessThan(y)
+    for (let bearingDeg = 0; bearingDeg < 360; bearingDeg += 45) {
+      const wedges = wedgesOf([opening({ bearingDeg, typicalKm: 5_000 })])
+      expect(covered(view, wedges[0], [place(view, wedges, 1.14).ownBox!]), `${bearingDeg}`).toBe(0)
+    }
+    // A panel over the top of the map, down to just above the station, as the note on an empty map is: only the sides below
+    // are left near by, and all of those lie on a wedge to the south.
+    const low = viewOf('world', EN52, HOME, [956, 319])
+    const [x, top] = low.at(EN52)!
+    const south = wedgesOf([opening({ bearingDeg: 180, typicalKm: 1_500 })])
+    const panels = [{ x0: x - 240, y0: 0, x1: x + 240, y1: top - 7 }]
+    // With no place to keep, and after a shorter opening, for which it stood on a near side.
+    const before = place(low, wedgesOf([opening({ bearingDeg: 180, typicalKm: 800 })]), 1, undefined, [], panels)
+    for (const was of [undefined, before]) {
+      const { ownBox, tags } = place(low, south, 1, was, [], panels)
+      expect(covered(low, south[0], [ownBox!, tags[0].box!]), 'under a panel').toBeLessThanOrEqual(0.15)
+      expect(meet(ownBox!, panels[0])).toBe(false)
+    }
+    // CONTROL: where it stands with no wedge to mind, it would be on this one.
+    expect(covered(view, wedgesOf([opening({ bearingDeg: 0, typicalKm: 5_000 })])[0], [place(view, [], 1.14).ownBox!])).toBeGreaterThan(0)
   })
 })
 

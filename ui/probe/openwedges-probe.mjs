@@ -12,12 +12,16 @@
 //   READABLE a name stands on a solid tag bordered in its wedge's colour, the band first and largest, no word under 12 px on
 //            the screen, at least 4.5:1 against the tag as painted, in one size at every zoom: also in both themes, at one
 //            and two device pixels per CSS pixel, at the Larger text size and in French, Russian and Japanese;
-//   HOVER    a pointer on a name says the band, the way, both distances and the number of stations.
-// CONTROLS: a name moved half a map aside, and a fill drawn twice and a tag in the wedge's own green, must be caught. OPENWEDGES_SHOTS=<dir>: a picture of each.
+//   HOVER    a pointer on a name says the band, the way, both distances and the number of stations;
+//   COVERED  a wedge stays in sight: with one opening of 800, 1,500, 2,400 or 5,000 km in each of 8 directions from EN52, at
+//            the opening zoom of every map, in a window of 1920x1080 and of 1366x768, at most a quarter of its fill lies
+//            under tags, its own name's and the callsign's.
+// CONTROLS: a name moved half a map aside, and a fill drawn twice, a tag in the wedge's own green, and names
+// placed over the far edge and then on the wedge, as they once were, must be caught. OPENWEDGES_SHOTS=<dir>: a picture of each.
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { startApp, sleep, UI } from './realapp.mjs'
-import { FHD } from './sizes.mjs'
+import { FHD, FLOOR } from './sizes.mjs'
 
 const PROP = JSON.parse(await readFile(join(UI, 'src/remote-web/__fixtures__/navigation-connect.json'), 'utf8')).prop
 const wedge = (band, mode, octant, bearingDeg, typicalKm, maxKm, stations) => ({ band, mode, octant, bearingDeg, typicalKm, maxKm, probability: 0.7, stations, confidence: 'Likely', confidenceScore: 0.7, reciprocalPairs: 3, anomalyZ: 5, onsetSecs: 600, isNew: false, note: '' })
@@ -39,7 +43,7 @@ const STUB = `
 const GRID = (window as any).__grid ?? 'EN52'
 Object.assign(settingsFixture, { mygrid: GRID, mycall: 'N0CALL', units: 'metric' })
 Object.assign(snapshot, { mygrid: GRID, mycall: 'N0CALL' })
-export async function getPropagation(): Promise<any> { return ${JSON.stringify(PROP)} }
+export async function getPropagation(): Promise<any> { return (window as any).__prop ?? ${JSON.stringify(PROP)} }
 export async function getSatellites(): Promise<any> { return null }
 export async function getOpeningsLog(): Promise<any> { return [] }
 export async function getKc2gMuf(): Promise<any> { return [] }
@@ -84,7 +88,10 @@ const RECORD = `(() => {
     // Which points of a net over the canvas this area covers.
     const { width: W, height: H } = this.canvas, on = []
     for (let y = 0; y < 40; y++) for (let x = 0; x < 64; x++) if (this.isPointInPath((x + 0.5) * W / 64, (y + 0.5) * H / 40)) on.push(y * 64 + x)
-    p.areas.push({ col, on, any: this.__in })
+    // For COVERED, all of it, every 2 pixels.
+    const all = []
+    if (window.__fine) for (let y = 1; y < H; y += 2) for (let x = 1; x < W; x += 2) if (this.isPointInPath(x, y)) all.push([x, y])
+    p.areas.push({ col, on, any: this.__in, all })
   })
   wrap('roundRect', function ([x, y, w, h]) { this.canvas.__paint?.tags.push({ box: box(this, x, y, x + w, y + h), words: [] }) })
   wrap('fillText', function ([s, x, y]) {
@@ -132,17 +139,8 @@ const READ = (cv) => `(() => {
   }
   return { faults, sizes: [...sizes], high: [...high], least, n: names.length }
 })()`
-/** The map as drawn: per name its faults, in page px. On the 3-D globe the areas are worked out from the camera, since the
- *  canvas over it does not fill them. */
-const JUDGE = (cv, solid) => `(() => {
-  const NAMES = ${JSON.stringify(NAMES)}, cv = ${cv}, p = cv?.__paint; if (!p) return null
-  const b = cv.getBoundingClientRect(), z = b.width / cv.width, faults = [], out = { named: [], arrows: [...p.arrows], faults }
-  const bare = (x, y) => { const e = document.elementFromPoint(b.left + x * z, b.top + y * z); return !!e && !e.closest('.map-layers, .globe3d-layers, .map-insights, .wx-chip-stack, .map-path, .map-keys, .globe3d-spin, .map-zoom, button, .map-hover') && !!e.closest('.map-canvas-wrap, .globe3d-wrap') }
-  const names = __names(cv), pill = p.tags.find((t) => t.words[0]?.s === 'N0CALL')?.box
-  const point = (i) => [((i % 64) + 0.5) * cv.width / 64, (Math.floor(i / 64) + 0.5) * cv.height / 40]
-  let areas = p.areas
-  if (${solid}) {
-    const { camera: c } = __globe, me = window.__qth, rad = Math.PI / 180
+/** On the 3-D globe: `place(at)`, how far from the station and which way the ground under a canvas pixel lies, or null. */
+const PLACE = `const { camera: c } = __globe, me = window.__qth, rad = Math.PI / 180
     const mul = (m, [x, y, w, k]) => [0, 1, 2, 3].map((r) => m[r] * x + m[r + 4] * y + m[r + 8] * w + m[r + 12] * k)
     const ground = (px, py) => {
       const q = mul(c.projectionMatrixInverse.elements, [px / cv.width * 2 - 1, 1 - py / cv.height * 2, 0.5, 1]).map((v, _, a) => v / a[3])
@@ -156,7 +154,18 @@ const JUDGE = (cv, solid) => `(() => {
     const within = (g, brg, km) => !!g && g[0] < km && Math.abs((g[1] - brg + 540) % 360 - 180) < 22.5
     const place = (at) => { const g = ground(...at); if (!g) return null
       const D = g[1] - lo, km = 6371 * Math.acos(Math.min(1, Math.sin(la) * Math.sin(g[0]) + Math.cos(la) * Math.cos(g[0]) * Math.cos(D)))
-      return [km, (Math.atan2(Math.sin(D) * Math.cos(g[0]), Math.cos(la) * Math.sin(g[0]) - Math.sin(la) * Math.cos(g[0]) * Math.cos(D)) / rad + 360) % 360] }
+      return [km, (Math.atan2(Math.sin(D) * Math.cos(g[0]), Math.cos(la) * Math.sin(g[0]) - Math.sin(la) * Math.cos(g[0]) * Math.cos(D)) / rad + 360) % 360] }`
+/** The map as drawn: per name its faults, in page px. On the 3-D globe the areas are worked out from the camera, since the
+ *  canvas over it does not fill them. */
+const JUDGE = (cv, solid) => `(() => {
+  const NAMES = ${JSON.stringify(NAMES)}, cv = ${cv}, p = cv?.__paint; if (!p) return null
+  const b = cv.getBoundingClientRect(), z = b.width / cv.width, faults = [], out = { named: [], arrows: [...p.arrows], faults }
+  const bare = (x, y) => { const e = document.elementFromPoint(b.left + x * z, b.top + y * z); return !!e && !e.closest('.map-layers, .globe3d-layers, .map-insights, .wx-chip-stack, .map-path, .map-keys, .globe3d-spin, .map-zoom, button, .map-hover') && !!e.closest('.map-canvas-wrap, .globe3d-wrap') }
+  const names = __names(cv), pill = p.tags.find((t) => t.words[0]?.s === 'N0CALL')?.box
+  const point = (i) => [((i % 64) + 0.5) * cv.width / 64, (Math.floor(i / 64) + 0.5) * cv.height / 40]
+  let areas = p.areas
+  if (${solid}) {
+    ${PLACE}
     const net = Array.from({ length: 2560 }, (_, i) => place(point(i)))
     // A small wedge can lie between the net's points, and a sliver at the map's edge or the globe's.
     const fine = Array.from({ length: 64000 }, (_, i) => place([((i % 320) + 0.5) * cv.width / 320, (Math.floor(i / 320) + 0.5) * cv.height / 200]))
@@ -206,15 +215,51 @@ const until = async (p, what, expr, ms = 120_000) => {
 /** The app in a Chrome started at two device pixels per CSS pixel. A page only told so by the protocol is not enough: there
  *  the 2-D maps' canvas is measured at one. */
 let app2 = null
-async function open(grid, map, script = RECORD, scale = 1, more = {}) {
+async function open(grid, map, script = RECORD, scale = 1, more = {}, { on = app, size = FHD } = {}) {
   if (scale === 2) app2 ??= await startApp('openwedges2x', { stub: STUB, switches: ['--enable-unsafe-swiftshader', '--force-device-scale-factor=2'] })
   // Scale 0: the browser's own.
-  const p = await (scale === 2 ? app2 : app).openPage('connect', { ...FHD, scale: scale === 2 ? 0 : 1 }, { ...more, ...SEEN, 'nexus.units': 'metric', 'nexus.connect.intents': JSON.stringify({ dx: { map: map === '3-D' ? '3d' : map } }) })
+  const p = await (scale === 2 ? app2 : on).openPage('connect', { ...size, scale: scale === 2 ? 0 : 1 }, { ...more, ...SEEN, 'nexus.units': 'metric', 'nexus.connect.intents': JSON.stringify({ dx: { map: map === '3-D' ? '3d' : map } }) })
   await p.call('Page.enable', {})
   const [f, g, d, e] = [grid.charCodeAt(0) - 65, grid.charCodeAt(1) - 65, +grid[2], +grid[3]]
   for (const source of [GPU, script, `window.__grid = '${grid}'; window.__qth = [${g * 10 - 90 + e + 0.5}, ${f * 20 - 180 + d * 2 + 1}]`]) await p.call('Page.addScriptToEvaluateOnNewDocument', { source })
   await p.call('Page.reload', {})
   return p
+}
+/** How much of the one wedge on the map lies under tags, and the tags that do it. */
+const COVERED = (cv, solid, brg, km) => `(() => {
+  const cv = ${cv}, p = cv.__paint, tags = p.tags.filter((t) => t.words.length).map((t) => [t.words[0].s === 'N0CALL' ? 'callsign' : 'name', t.box])
+  let all = p.areas.flatMap((a) => a.all)
+  if (${solid}) {
+    ${PLACE}
+    all = []
+    for (let y = 1; y < cv.height; y += 2) for (let x = 1; x < cv.width; x += 2) { const g = place([x, y]); if (within(g, ${brg}, ${km})) all.push([x, y]) }
+  }
+  const share = (of) => all.filter(([x, y]) => of.some(([, b]) => x > b[0] && x < b[2] && y > b[1] && y < b[3])).length / all.length
+  return { px: all.length, share: share(tags), name: share(tags.filter((t) => t[0] === 'name')), names: tags.map((t) => t[0]).sort().join(), brg: window.__prop.openings[0].bearingDeg }
+})()`
+const LENGTHS = [800, 1500, 2400, 5000]
+const WAYS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW']
+/** Every length and way on one map, one opening after the other, as the app's own poll brings them. `on` is the app. */
+async function covered(on, size, map, cases, say1) {
+  const alone = (km, i) => ({ ...PROP, openings: [wedge('6m', 'Sporadic-E', `${WAYS[i]}`, i * 45, km, 12000, 41)] })
+  const flat = KINDS.find((k) => k[0] === map)
+  const script = `${RECORD}; window.__fine = true; window.__prop = ${JSON.stringify(alone(...cases[0]))}; { const was = window.setInterval; window.__polls = []; window.setInterval = (f, ms, ...a) => { if (ms >= 10000) window.__polls.push(f); return was(f, ms, ...a) } }`
+  const p = await open('EN52', flat ? flat[2] : '3-D', script, 1, {}, { on, size })
+  const cv = flat ? FLAT : OWN, out = []
+  await until(p, `${map} for its wedges`, `window.__names?.(${cv}).length`, 300_000)
+  await sleep(flat ? 900 : 5000)
+  if (flat) await pick(p, flat[1], flat[2])
+  for (const [km, i] of cases) {
+    // The poll, brought forward: what is on the map is then this opening.
+    await p.evaluate(`window.__prop = ${JSON.stringify(alone(km, i))}; ${cv}.__paint = null; window.__polls.forEach((f) => f()); 1`)
+    await until(p, `${map}, ${km} km ${WAYS[i]}`, `window.__names(${cv}).length`)
+    await sleep(flat ? 250 : 900)
+    const m = await p.evaluate(COVERED(cv, !flat, i * 45, km))
+    out.push({ km, way: WAYS[i], ...m })
+    if (say1) await shot(p, `${map} ${size.w} ${km} ${WAYS[i]}`)
+  }
+  await p.close()
+  return out
 }
 /** One view judged. */
 async function judge(p, tag, cv, solid = false) {
@@ -356,10 +401,45 @@ try {
       await p.close()
     })
   }
+  const least = { 1920: 40, 1366: 8 }
+  for (const size of [FHD, FLOOR]) for (const map of ['Flat', 'Globe', 'Beam', '3-D']) {
+    await part(`covered ${map} ${size.w}`, async () => {
+      const got = await covered(app, size, map, LENGTHS.flatMap((km) => WAYS.map((_, i) => [km, i])), process.env.OPENWEDGES_EACH)
+      for (const m of got) {
+        const tag = `${map} at ${size.w}x${size.h}, ${m.km} km ${m.way}`
+        if (m.names !== 'callsign,name') red(`${tag}: the tags on the map are "${m.names}"`)
+        if (!(m.px > 0)) red(`${tag}: no point of the wedge was found`)
+        if (m.share > 0.25) red(`${tag}: ${Math.round(100 * m.share)} % of the wedge lies under tags`)
+        // The wedge itself was seen: 5,000 km is never a few points.
+        if (m.km === 5000 && !(m.px > least[size.w] * 4)) red(`${tag}: only ${m.px} points of the wedge were found`)
+      }
+      const worst = got.toSorted((a, b) => b.share - a.share)
+      say(`COVERED ${map} at ${size.w}x${size.h}: ${got.length} wedges, the most under tags ${worst.slice(0, 4).map((m) => `${Math.round(100 * m.share)} % (${m.km} km ${m.way})`).join(', ')}; over a quarter: ${got.filter((m) => m.share > 0.25).length}`)
+      if (process.env.OPENWEDGES_EACH) for (const m of got) say(`each ${map} ${size.w} ${m.km} ${m.way} ${Math.round(100 * m.share)} own ${Math.round(100 * m.name)} of ${m.px}`)
+    })
+  }
   await part('controls', async () => {
+    // Names placed as they once were: over the far edge, then anywhere on the wedge, and the callsign tag with no eye to it.
+    const swap = (file, pairs) => ({ name: `openwedges-old-${file}`, enforce: 'pre', transform(code, id) {
+      if (!id.split('?')[0].endsWith(`/src/features/${file}`)) return null
+      for (const [from, to] of pairs) { if (code.split(from).length !== 2) throw new Error(`the control finds "${from}" ${code.split(from).length - 1} times in ${file}`); code = code.replace(from, () => to) }
+      return code
+    } })
+    const old = await startApp('openwedgesold', { stub: STUB, switches: ['--enable-unsafe-swiftshader'], plugins: [
+      swap('openingWedges.ts', [['const COVER_ON = 0.18', 'const COVER_ON = 1'], ['const COVER_BESIDE = 0.08', 'const COVER_BESIDE = 1'],
+        ['for (const side of [0, -0.4, 0.4, -0.98, 0.98]) {', 'const tip = view.at(destinationPoint(qth, brg, km)); if (seen(tip)) outside.push(...places(\'old\', tip[0], tip[1] - 3 - size.h / 2)); for (const side of [] as number[]) {']]),
+      swap('ownStationTag.ts', [['for (const spare of o.onWedge ?', 'for (const spare of (false as boolean) ?'], ['const onWedge = o.onWedge\n', 'const onWedge = undefined as typeof o.onWedge\n']]),
+    ] })
+    try {
+      const got = await covered(old, FHD, 'Flat', [[2400, 4], [5000, 4]])
+      const over = got.filter((m) => m.share > 0.25)
+      const what = got.map((m) => `${Math.round(100 * m.share)} % (${m.km} km ${m.way})`).join(', ')
+      if (over.length === got.length) say(`CONTROL: names placed as they once were cover ${what}: caught`)
+      else red(`CONTROL FAILED: names placed as they once were cover ${what}`)
+    } finally { await old.stop() }
     for (const [what, script, catches] of [
       ['a name half a map aside', RECORD.replace("s: t.words.map((w) => w.s).join(' ') }", "s: t.words.map((w) => w.s).join(' '), ...(t.words[0].s === '6m' ? { box: t.box.map((v, i) => v + (i % 2 ? 0 : cv.width / 2)) } : {}) }"), /from its wedge|runs off/],
-      ['a fill drawn twice', RECORD.replace('p.areas.push({ col, on, any: this.__in })', 'p.areas.push({ col, on }, { col, on })'), /filled twice/],
+      ['a fill drawn twice', RECORD.replace('p.areas.push({ col, on, any: this.__in, all })', 'p.areas.push({ col, on }, { col, on })'), /filled twice/],
       ['a tag in the wedge’s own green', `${RECORD}; { const was = CanvasRenderingContext2D.prototype.roundRect; CanvasRenderingContext2D.prototype.roundRect = function (...a) { was.apply(this, a); this.__rr = true }; const fill = CanvasRenderingContext2D.prototype.fill; CanvasRenderingContext2D.prototype.fill = function (...a) { if (this.__rr) { this.__rr = false; this.fillStyle = '#4dff88' } return fill.apply(this, a) } }`, /only [\d.]+:1/],
     ]) {
       const p = await open('EN52', 'world', script)

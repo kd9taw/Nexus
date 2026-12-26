@@ -586,8 +586,9 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
   --desktop openwedges  the opening wedges on Conditions' Flat, Globe, Beam and 3-D maps in the real app, from North
                         America, Alaska, New Zealand and Europe at five zooms and dragged: each wedge in sight has its
                         name once, inside the map, off the panels, the other names and the callsign tag; no strip is
-                        filled twice; an arrow where a path goes farther; the hover's words. A name moved aside and a
-                        fill drawn twice must be caught (controls) (ui/probe/openwedges-probe.mjs; it builds nothing)
+                        filled twice; an arrow where a path goes farther; the hover's words; no
+                        more than a quarter of a wedge under tags. A name moved aside, a fill drawn
+                        twice and names placed on the wedge must be caught (controls) (ui/probe/openwedges-probe.mjs; it builds nothing)
   --desktop wxcards     the space-weather cards on Conditions' maps in the real app: each card's ✕ and the button for
                         the closed ones take the press at every point on Flat (1366×768, Normal and Larger text), on
                         3D with spots behind them, and in the "+N more" list of a window 300 px wide;
@@ -877,7 +878,8 @@ DESKTOP_ALL=(shell1 shell2 stopvisible1 stopvisible2 radioframestage menustop1 m
 # updatebanner (2026-12-23) moved to list 5, the lightest in CI (1380 s), at its CI time of 323 s: list 11 was the heaviest
 # (2112 s) before stripalarm.
 # globefills (2026-12-25) joined list 9, among the lightest, at one local run's time (under three minutes).
-# openwedges (2026-12-25) joined list 9 with it, at one local run's time under load (about eight minutes).
+# openwedges (2026-12-25) joined list 9 with it, at one local run's time under load (about twelve minutes with
+# the covered shares).
 DESKTOP_SHARDS=(
   "radioframestage sstvlayout seamdrag besttimes rotor"
   "menustop1 rttyfit neededrows freestage jtty cardplace1 wxcards"

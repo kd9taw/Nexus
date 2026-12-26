@@ -34,17 +34,17 @@ vi.mock('../api', () => ({
 
 import { MapView } from './MapView'
 import { destinationPoint, flareField, inView, makeProjection, project, type MapView3 } from '../mapGeo'
-import { bearingDeg, gridToLatLon, type LatLon } from '../grid'
+import { bearingDeg, gridToLatLon, haversineKm, type LatLon } from '../grid'
 import { ribbonLines } from '../features/pathRibbon'
 
 class RO {
-  observe() {}
+  observe(_el?: Element) {}
   unobserve() {}
   disconnect() {}
 }
 
 /** Every call a canvas's context took, in order. */
-type Op = { k: string; a: unknown[] }
+type Op = { k: string; a: unknown[]; alpha?: unknown }
 const opsOf = new Map<HTMLCanvasElement, Op[]>()
 /** How wide the recording context measures a text, per character: 0 unless a test sets it. */
 let charW = 0
@@ -57,7 +57,7 @@ function recordingContext(canvas: HTMLCanvasElement) {
       if (k in t) return t[k]
       if (k === 'canvas') return canvas
       return (...a: unknown[]) => {
-        ops.push({ k: String(k), a })
+        ops.push({ k: String(k), a, alpha: store.globalAlpha })
         if (k === 'measureText') return { width: charW * String(a[0]).length }
         return { addColorStop() {} }
       }
@@ -214,6 +214,9 @@ const tagsOf = (canvas: HTMLCanvasElement, label: string) => {
     return words.join(' ') === label ? [{ a: [label, x + w / 2, y + h / 2] as [string, number, number], box: { x0: x, y0: y, x1: x + w, y1: y + h } }] : []
   })
 }
+/** How far a box is from a point: 0 where it holds it. */
+const gap = (b: { x0: number; y0: number; x1: number; y1: number }, [x, y]: readonly [number, number]) =>
+  Math.hypot(Math.max(b.x0 - x, 0, x - b.x1), Math.max(b.y0 - y, 0, y - b.y1))
 
 describe('the control: this test can see the far point, where the map shows it', () => {
   it('on the flat map, which shows the whole world, the far station IS drawn', async () => {
@@ -235,7 +238,66 @@ describe('the control: this test can see the far point, where the map shows it',
     const tip = at(farEdge(o)[8], 'world')
     expect(drewAt(mapCanvas(r.container), tip[0], tip[1], ['moveTo', 'lineTo']), 'the far edge, on the flat map').toBe(true)
     const [tag] = tagsOf(mapCanvas(r.container), '20m F2')
-    expect(Math.hypot((tag.box.x0 + tag.box.x1) / 2 - tip[0], tag.box.y1 - (tip[1] - 3)), 'its name, over the far edge').toBeLessThan(0.5)
+    const [lon, lat] = makeProjection('world', ME, W, H, HOME).invert!([(tag.box.x0 + tag.box.x1) / 2, (tag.box.y0 + tag.box.y1) / 2])!
+    expect(haversineKm(ME, { lat, lon }), 'its name, past the far edge').toBeGreaterThan(4_000)
+    expect(gap(tag.box, tip), 'and near it').toBeLessThan(25)
+  })
+  it('a wedge that runs down the map has its name below its far edge, off the fill, solid at any strength of the layer', async () => {
+    localStorage.setItem('nexus.connect.intents', JSON.stringify({ dx: { layers: { openings: { visible: true, opacity: 0.3 } } } }))
+    charW = 6
+    const o = opening('6m', 'Sporadic-E', 180, 2_400)
+    const r = await mount({ projection: 'world', prop: snap({ openings: [o] }) })
+    const canvas = mapCanvas(r.container)
+    const tip = at(farEdge(o)[8], 'world')
+    const [tag] = tagsOf(canvas, '6m Sporadic-E')
+    expect(tag.box.y0, 'below the far edge').toBeGreaterThan(tip[1])
+    expect(gap(tag.box, tip)).toBeLessThan(25)
+    const ops = opsOf.get(canvas)!
+    const i = ops.findIndex((op, j) => op.k === 'roundRect' && ops.slice(j).find((x) => x.k === 'fillText')?.a[0] === '6m')
+    for (const op of ops.slice(i, i + 20).filter((x) => ['fill', 'stroke', 'fillText'].includes(x.k)).slice(0, 4)) expect(op.alpha ?? 1, op.k).toBe(1)
+  })
+  it('the callsign tag and the names keep apart, and the tag takes a side off a wedge that runs up the map', async () => {
+    layers(['openings'])
+    charW = 6
+    const boxes = (r: { container: HTMLElement }) => {
+      const ops = opsOf.get(mapCanvas(r.container))!
+      const last = ops.slice(ops.map((o) => o.k).lastIndexOf('clearRect'))
+      return last.flatMap((op, i) => {
+        const [x, y, w, h] = op.a as number[]
+        return op.k === 'roundRect' ? [{ text: String(last.slice(i).find((q) => q.k === 'fillText')?.a[0]), box: { x0: x, y0: y, x1: x + w, y1: y + h } }] : []
+      })
+    }
+    const own = async (openings: OpeningView[]) => {
+      const all = boxes(await mount({ myCall: 'W1ABC', prop: snap({ openings }) }))
+      cleanup()
+      return { own: all.find((b) => b.text === 'W1ABC')!.box, names: all.filter((b) => /^\d+m$/.test(b.text)) }
+    }
+    const place = at(destinationPoint(ME, 0, 1_000))
+    expect(gap((await own([])).own, place), 'CONTROL: with no wedge it stands above, over this place').toBe(0)
+    expect(gap((await own([opening('6m', 'Sporadic-E', 0, 2_400)])).own, place)).toBeGreaterThan(5)
+    const round = await own(['80m', '40m', '30m', '20m', '17m', '15m', '12m', '10m'].map((band, i) => opening(band, 'F2', i * 45, 800)))
+    expect(round.names).toHaveLength(8)
+    for (const { text, box: b } of round.names) expect(b.x0 >= round.own.x1 || b.x1 <= round.own.x0 || b.y0 >= round.own.y1 || b.y1 <= round.own.y0, text).toBe(true)
+  })
+  it('a name keeps off a panel that stands where it would', async () => {
+    layers(['openings'])
+    charW = 6
+    const props = { projection: 'world', prop: snap({ openings: [opening('6m', 'Sporadic-E', 180, 2_400)] }) }
+    const free = tagsOf(mapCanvas((await mount(props)).container), '6m Sporadic-E').slice(-1)[0].box
+    cleanup()
+    // A real observer calls back once for each panel it starts on.
+    vi.stubGlobal('ResizeObserver', class extends RO {
+      constructor(private readonly tell: () => void) { super() }
+      observe(el?: Element) { if (el?.parentElement?.classList.contains('map-canvas-wrap') && el.tagName !== 'CANVAS') this.tell() }
+    })
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const [x, y, w, h] = this.classList.contains('map-canvas-wrap') ? [0, 0, W, H]
+        : this.parentElement?.classList.contains('map-canvas-wrap') && this.tagName !== 'CANVAS' ? [free.x0, free.y0, free.x1 - free.x0, free.y1 - free.y0] : [0, 0, 0, 0]
+      return { left: x, top: y, right: x + w, bottom: y + h, width: w, height: h, x, y } as DOMRect
+    })
+    const canvas = mapCanvas((await mount(props)).container)
+    const { box } = tagsOf(canvas, '6m Sporadic-E').slice(-1)[0]
+    expect(box.x0 >= free.x1 || box.x1 <= free.x0 || box.y0 >= free.y1 || box.y1 <= free.y0, 'clear of the panel').toBe(true)
   })
 })
 
@@ -566,14 +628,14 @@ describe('on the Globe, a far-side marker is not drawn through the planet — an
     for (const t of tags) {
       const b = t.box
       expect(b.x0 >= 0 && b.y0 >= 0 && b.x1 <= W && b.y1 <= H, 'inside the map').toBe(true)
-      // So little of it faces the viewer that its tag stands beside it, joined by a line that ends on it.
+      // Its far edge is behind the globe: its tag stands on the part that shows, or is joined to that by a line.
       const ops = opsOf.get(canvas) ?? []
       const on = ops.flatMap((op, i) => {
         const [from, to] = [op.a as number[], ops[i + 1]?.a as number[]]
         const starts = op.k === 'moveTo' && ops[i + 1]?.k === 'lineTo' && ops[i + 2]?.k === 'stroke' && from[0] >= b.x0 && from[0] <= b.x1 && from[1] >= b.y0 && from[1] <= b.y1
         return starts ? [proj.invert!([to[0], to[1]])!] : []
       })
-      expect(on.length, 'joined to its wedge').toBeGreaterThan(0)
+      if (on.length === 0) on.push(proj.invert!([(b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2])!)
       for (const [lon, lat] of on) expect(Math.abs(bearingDeg(ME, { lat, lon }) - o.bearingDeg), 'on the wedge').toBeLessThan(23)
     }
   })
@@ -614,7 +676,7 @@ describe('on the Globe, a far-side marker is not drawn through the planet — an
     expect(inView('globe', proj, farEdge(o)[8]), 'CONTROL: the far edge is on its face').toBe(true)
     const tags = tagsOf(canvas, '20m F2')
     expect(tags.length, 'the end of the wedge that shows, named').toBeGreaterThan(0)
-    for (const t of tags) expect(Math.hypot(t.a[1] - tip[0], t.box.y1 - (tip[1] - 3)), 'over its far edge').toBeLessThan(0.5)
+    for (const t of tags) expect(gap(t.box, tip), 'at its far edge').toBeLessThan(25)
   })
 
   it('a hover on a wedge or on its name says what it is; a spot on it still says its own', async () => {
@@ -643,8 +705,8 @@ describe('on the Globe, a far-side marker is not drawn through the planet — an
   it('a click on a spot under a name selects the spot', async () => {
     layers(['openings', 'liveSpots'])
     charW = 6
-    // So many spots on the wedge that its name must stand on some.
-    const spots = Array.from({ length: 400 }, (_, i) => spot(`W${i}X`, destinationPoint(ME, 60 + (i % 20) * 3, 100 + Math.floor(i / 20) * 130)))
+    // So many spots on the wedge and past it that its name must stand on some.
+    const spots = Array.from({ length: 1_600 }, (_, i) => spot(`W${i}X`, destinationPoint(ME, (i % 40) * 9, 100 + Math.floor(i / 40) * 130)))
     const onSelectCall = vi.fn()
     const r = await mount({ prop: snap({ openings: [opening('20m', 'F2', 90, 2_400)], spots }), onSelectCall })
     const canvas = mapCanvas(r.container)

@@ -5,8 +5,8 @@
 // opening from Wisconsin to Antarctica. It now ends where 8 of 10 of the stations behind it are (`typicalKm`, from the
 // shack), never past WEDGE_MAX_KM. A path that goes farther is an arrow at the far edge, and the hover gives its length.
 //
-// THE NAME IS ALWAYS ON THE MAP while any of its wedge is. It stands at the far edge where that is in view, else on the
-// part of the wedge that is, off the panels, the other names and your own station. It is a solid tag in the callsign tag's
+// THE NAME IS ALWAYS ON THE MAP while any of its wedge is, and leaves the wedge in sight. It stands just outside the far
+// edge where that is in view, else on the part of the wedge that is, off the panels, the other names and your own station. It is a solid tag in the callsign tag's
 // shape, in the theme's own ink on its own ground, bordered in the opening's colour: lettered in that colour straight on
 // the wedge, it could hardly be read.
 import { openingModeColor } from '../bandColors'
@@ -143,24 +143,89 @@ export interface WedgeTag {
   from: [number, number] | null
   /** The arrow at the far edge: where, and the way it points. */
   arrow: { x: number; y: number; ux: number; uy: number } | null
+  /** Which of its places the name took, so that it can keep it. */
+  place: string
 }
 
 const meet = (a: Box, b: Box) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1
 const inBox = (b: Box, x: number, y: number) => x > b.x0 && x < b.x1 && y > b.y0 && y < b.y1
+const grown = (b: Box, by: number): Box => ({ x0: b.x0 - by, y0: b.y0 - by, x1: b.x1 + by, y1: b.y1 + by })
 /** The arrow's length, px at scale 1. */
 const ARROW = 8
+/** The most of a wedge that names may cover where they stand on it, and where they stand beside it. */
+const COVER_ON = 0.18
+const COVER_BESIDE = 0.08
+const COVER_CROWDED = 0.25
+/** A name leaves its place for a better one only where that one has this much room to spare (px at scale 1), so that it
+ *  does not go back and forth between two as the globe turns or spots come and go. */
+const SPARE = 6
 
-/** Place the names and the arrows. `size` is a name's tag, `s` the map's marker scale. A name gives way to the panels,
- *  the other names, the arrows and `keep`, and to the markers and the map's other words where a place allows it. */
+/** A wedge as points on the screen, each with the area it stands for, to tell how much of it a box covers. */
+export interface Patch {
+  points: { x: number; y: number; area: number }[]
+  whole: number
+  bounds: Box
+  /** How much of it your own station and the names placed so far cover. */
+  hidden: number
+}
+/** Points all over a wedge, by distance and then across. Kept while the wedge is the same: a turning globe asks each frame. */
+const nets = new WeakMap<Wedge, { qth: LatLon; net: LatLon[][] }>()
+function netOf(qth: LatLon, wedge: Wedge): LatLon[][] {
+  const kept = nets.get(wedge)
+  if (kept && kept.qth.lat === qth.lat && kept.qth.lon === qth.lon) return kept.net
+  const [OUT, ACROSS] = [14, 7]
+  const net = Array.from({ length: OUT }, (_, i) =>
+    Array.from({ length: ACROSS }, (_, j) => destinationPoint(qth, wedge.opening.bearingDeg + ((j + 0.5) / ACROSS - 0.5) * 2 * HALF_DEG, (wedge.km * (i + 0.5)) / OUT)))
+  nets.set(wedge, { qth, net })
+  return net
+}
+const inSight = ({ w, h }: WedgeView, panels: readonly Box[]) => (p: [number, number] | null): p is [number, number] =>
+  !!p && p[0] >= 0 && p[1] >= 0 && p[0] <= w && p[1] <= h && !panels.some((b) => inBox(b, p[0], p[1]))
+export const wedgePatches = (qth: LatLon, wedges: readonly Wedge[], view: WedgeView, panels: readonly Box[]) =>
+  wedges.map((wedge) => patchOf(qth, wedge, view, inSight(view, panels)))
+function patchOf(qth: LatLon, wedge: Wedge, view: WedgeView, seen: ReturnType<typeof inSight>): Patch {
+  const net = netOf(qth, wedge).map((row) => row.map((ll) => view.at(ll)))
+  /** The step to the nearer neighbour: across a flat map's seam the other one is a world away. */
+  const step = (p: [number, number], ...near: ([number, number] | null | undefined)[]) =>
+    near.flatMap((q) => (q ? [[q[0] - p[0], q[1] - p[1]]] : [])).sort((a, b) => Math.hypot(a[0], a[1]) - Math.hypot(b[0], b[1]))[0]
+  const patch: Patch = { points: [], whole: 0, bounds: { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity }, hidden: 0 }
+  net.forEach((row, i) => row.forEach((p, j) => {
+    if (!seen(p)) return
+    const [u, v] = [step(p, net[i - 1]?.[j], net[i + 1]?.[j]), step(p, row[j - 1], row[j + 1])]
+    if (!u || !v) return
+    const area = Math.abs(u[0] * v[1] - u[1] * v[0])
+    patch.points.push({ x: p[0], y: p[1], area })
+    patch.whole += area
+    const b = patch.bounds
+    patch.bounds = { x0: Math.min(b.x0, p[0]), y0: Math.min(b.y0, p[1]), x1: Math.max(b.x1, p[0]), y1: Math.max(b.y1, p[1]) }
+  }))
+  return patch
+}
+/** The part of a wedge a box covers. Zoomed far in, one point stands for more than the whole box. */
+function coveredBy(b: Box, patch: Patch): number {
+  if (!(patch.whole > 0) || !meet(b, patch.bounds)) return 0
+  let area = 0
+  for (const p of patch.points) if (inBox(b, p.x, p.y)) area += p.area
+  return Math.min(area, (b.x1 - b.x0) * (b.y1 - b.y0)) / patch.whole
+}
+
+/** The most of any one wedge that a box covers: what the callsign tag asks of a side. */
+export const mostCovered = (patches: readonly Patch[]) => (b: Box) => Math.max(0, ...patches.map((p) => coveredBy(b, p)))
+
+/** Place the names and the arrows. `size` is a name's tag, `s` the map's marker scale, `last` the tags as they stood.
+ *
+ *  A NAME DOES NOT HIDE ITS WEDGE. It stands just outside the far edge, away from home; on the wedge only where it covers
+ *  a small part of it; else beside it, joined by a line. It gives way to the panels, the other names, the arrows and
+ *  `keep`, and to the markers and the map's other words where a place allows it. */
 export function placeWedgeTags(
   qth: LatLon,
   wedges: readonly Wedge[],
   view: WedgeView,
-  o: { size: (wedge: Wedge) => { w: number; h: number }; s: number; panels: readonly Box[]; keep: readonly Box[]; marks: readonly Mark[]; words: readonly Box[] },
+  o: { size: (wedge: Wedge) => { w: number; h: number }; s: number; panels: readonly Box[]; keep: readonly Box[]; marks: readonly Mark[]; words: readonly Box[]; last?: readonly WedgeTag[]; patches?: Patch[] },
 ): WedgeTag[] {
   const { w, h } = view
-  const seen = (p: [number, number] | null): p is [number, number] =>
-    !!p && p[0] >= 0 && p[1] >= 0 && p[0] <= w && p[1] <= h && !o.panels.some((b) => inBox(b, p[0], p[1]))
+  const { s } = o
+  const seen = inSight(view, o.panels)
   const arrows = wedges.map(({ opening, km, farther }) => {
     if (!farther) return null
     const a = view.at(destinationPoint(qth, opening.bearingDeg, km))
@@ -173,7 +238,7 @@ export function placeWedgeTags(
   const taken: Box[] = [...o.panels, ...o.keep]
   for (const a of arrows) {
     if (!a) continue
-    const [tx, ty, r] = [a.x + a.ux * ARROW * o.s, a.y + a.uy * ARROW * o.s, 5 * o.s]
+    const [tx, ty, r] = [a.x + a.ux * ARROW * s, a.y + a.uy * ARROW * s, 5 * s]
     taken.push({ x0: Math.min(a.x, tx) - r, y0: Math.min(a.y, ty) - r, x1: Math.max(a.x, tx) + r, y1: Math.max(a.y, ty) + r })
   }
   /** Places all over the screen and the ground under each, worked out only when a wedge shows none of its own points. */
@@ -184,9 +249,12 @@ export function placeWedgeTags(
       const ll = seen([x, y]) ? view.under(x, y) : null
       return ll ? [{ x, y, ll }] : []
     }).flat())
+  const patches = o.patches ?? wedgePatches(qth, wedges, view, o.panels)
+  for (const p of patches) if (p.whole > 0) p.hidden = p.points.reduce((sum, q) => sum + (o.keep.some((b) => inBox(b, q.x, q.y)) ? q.area : 0), 0) / p.whole
 
   return wedges.map((wedge, i) => {
     const size = o.size(wedge)
+    const { km, opening: { bearingDeg: brg, band, mode, octant } } = wedge
     /** The name's box centred on (x, y), moved inside the map; null where the map is too small for it. */
     const boxAt = (x: number, y: number): Box | null => {
       if (size.w + 4 > w || size.h + 4 > h) return null
@@ -194,43 +262,96 @@ export function placeWedgeTags(
       const y0 = Math.max(2, Math.min(h - 2 - size.h, y - size.h / 2))
       return { x0, y0, x1: x0 + size.w, y1: y0 + size.h }
     }
-    // The part of the wedge in view, best place first: the far edge, then nearer in, the middle before the sides.
-    const spots: [number, number][] = []
-    const far = view.at(destinationPoint(qth, wedge.opening.bearingDeg, wedge.km))
-    if (seen(far)) spots.push([far[0], far[1] - 3 - size.h / 2])
-    for (let k = 20; k >= 1; k--) {
-      for (const side of [0, -0.4, 0.4, -0.8, 0.8, -0.98, 0.98]) {
-        const p = view.at(destinationPoint(qth, wedge.opening.bearingDeg + side * HALF_DEG, (wedge.km * k) / 20))
-        if (seen(p)) spots.push(p)
+    type Place = { id: string; box: Box; from: [number, number] | null }
+    const places = (id: string, x: number, y: number, from: [number, number] | null = null): Place[] => {
+      const box = boxAt(x, y)
+      return box ? [{ id, box, from }] : []
+    }
+    // JUST OUTSIDE THE FAR EDGE, past the arrow: at its middle, then toward its corners, each a little farther out in turn.
+    const outside: Place[] = []
+    // (Where one of these is in view, so is a place on the wedge: they are the first of those below.)
+    for (const side of [0, -0.4, 0.4, -0.98, 0.98]) {
+      const p = view.at(destinationPoint(qth, brg + side * HALF_DEG, km))
+      const q = view.at(destinationPoint(qth, brg + side * HALF_DEG, km - 100))
+      const d = p && q ? Math.hypot(p[0] - q[0], p[1] - q[1]) : 0
+      if (!seen(p) || !q || !(d > 0) || d > Math.max(w, h) / 4) continue
+      const [ux, uy] = [(p[0] - q[0]) / d, (p[1] - q[1]) / d]
+      const [hw, hh] = [size.w / 2, size.h / 2]
+      // By a corner on a slant, by the middle of a side when straight, and always wholly beyond the edge.
+      const lean = (v: number) => Math.max(-1, Math.min(1, v * 2))
+      const [cx, cy] = [hw * lean(ux), hh * lean(uy)]
+      const out = hw * Math.abs(ux) + hh * Math.abs(uy) - cx * ux - cy * uy
+      const first = side === 0 && arrows[i] ? ARROW + 4 : 4
+      for (let step = 0; step < 8; step++) {
+        const r = out + (first + 4 * step) * s
+        outside.push(...places(`out ${side} ${step}`, p[0] + cx + ux * r, p[1] + cy + uy * r, step > 4 ? p : null))
       }
     }
-    // None of those: a sliver of it at the map's edge, which its outline crosses, or the map lies deep inside it.
-    if (spots.length === 0) {
-      for (let k = 1; k <= 200; k++) {
-        for (const [side, share] of [[-1, k / 200], [1, k / 200], [k / 100 - 1, 1]]) {
-          const p = view.at(destinationPoint(qth, wedge.opening.bearingDeg + side * HALF_DEG * 0.999, wedge.km * share * 0.999))
-          if (seen(p)) spots.push(p)
+    // ON IT: the part in view, the far edge first, then nearer in, the middle before the sides. Worked out when it is asked
+    // for: most names stand outside.
+    let onIt: { spots: [number, number][]; on: Place[] } | null = null
+    const lookOnIt = () => {
+      if (onIt) return onIt
+      const spots: [number, number][] = []
+      const on: Place[] = []
+      const spot = (id: string, p: [number, number]) => {
+        spots.push(p)
+        on.push(...places(id, p[0], p[1]))
+      }
+      for (let k = 20; k >= 1; k--) {
+        for (const side of [0, -0.4, 0.4, -0.8, 0.8, -0.98, 0.98]) {
+          const p = view.at(destinationPoint(qth, brg + side * HALF_DEG, (km * k) / 20))
+          if (seen(p)) spot(`on ${side} ${k}`, p)
         }
       }
+      // None of those: a sliver of it at the map's edge, which its outline crosses, or the map lies deep inside it.
+      if (spots.length === 0) {
+        for (let k = 1; k <= 200; k++) {
+          for (const [side, share] of [[-1, k / 200], [1, k / 200], [k / 100 - 1, 1]]) {
+            const p = view.at(destinationPoint(qth, brg + side * HALF_DEG * 0.999, km * share * 0.999))
+            if (seen(p)) spot(`edge ${side} ${k}`, p)
+          }
+        }
+      }
+      if (spots.length === 0) for (const g of screen()) if (holds(qth, wedge, g.ll)) spot(`in ${g.x} ${g.y}`, [g.x, g.y])
+      return (onIt = { spots, on })
     }
-    if (spots.length === 0) for (const g of screen()) if (holds(qth, wedge, g.ll)) spots.push([g.x, g.y])
-    if (spots.length === 0) return { wedge, box: null, from: null, arrow: arrows[i] }
-    // Clear by more than the tag's border, which is drawn half outside its box.
-    const free = (b: Box | null): b is Box => !!b && !taken.some((k) => meet({ x0: b.x0 - 2 * o.s, y0: b.y0 - 2 * o.s, x1: b.x1 + 2 * o.s, y1: b.y1 + 2 * o.s }, k))
-    const clear = (b: Box) => !o.words.some((k) => meet(b, k)) && o.marks.every((m) => Math.hypot(Math.max(b.x0 - m.x, 0, m.x - b.x1), Math.max(b.y0 - m.y, 0, m.y - b.y1)) >= m.r)
-    const boxes = spots.map(([x, y]) => boxAt(x, y)).filter(free)
-    let box: Box | null = boxes.find(clear) ?? boxes[0] ?? null
-    // No room on the wedge: beside it, as near as there is room, and joined to it.
-    const [cx, cy] = spots[0]
-    const beside = !box
-    for (let r = size.h; !box && r < w + h; r += size.h) {
-      for (let a = 0; a < 16 && !box; a++) {
-        const b = boxAt(cx + r * Math.sin((a * Math.PI) / 8), cy - r * Math.cos((a * Math.PI) / 8))
-        if (free(b)) box = b
+    if (outside.length === 0 && lookOnIt().spots.length === 0) return { wedge, box: null, from: null, arrow: arrows[i], place: '' }
+    // BESIDE IT, as near as there is room, and joined to it.
+    const beside = function* (most: number) {
+      const [from] = lookOnIt().spots
+      const [cx, cy] = from
+      for (let r = size.h; r <= most; r += size.h) {
+        for (let a = 0; a < 16; a++) yield* places(`by ${r / size.h} ${a}`, cx + r * Math.sin((a * Math.PI) / 8), cy - r * Math.cos((a * Math.PI) / 8), from)
       }
     }
-    if (box) taken.push(box)
-    return { wedge, box, from: box && beside ? [cx, cy] : null, arrow: arrows[i] }
+    const last = o.last?.find((g) => g.wedge.opening.band === band && g.wedge.opening.mode === mode && g.wedge.opening.octant === octant)?.place
+    // Clear by more than the tag's border, which is drawn half outside its box.
+    const free = (b: Box) => !taken.some((k) => meet(grown(b, 2 * s), k))
+    const clear = (b: Box) => !o.words.some((k) => meet(b, k)) && o.marks.every((m) => Math.hypot(Math.max(b.x0 - m.x, 0, m.x - b.x1), Math.max(b.y0 - m.y, 0, m.y - b.y1)) >= m.r)
+    const light = (b: Box, most: number) => patches.every((p) => {
+      const more = coveredBy(b, p)
+      return more === 0 || p.hidden + more <= most
+    })
+    const find = (from: Iterable<Place>, most: number, bare: boolean, spare: number) => {
+      for (const p of from) {
+        const b = p.id === last ? p.box : grown(p.box, spare)
+        if (free(b) && light(b, most) && (!bare || clear(b))) return p
+      }
+      return null
+    }
+    const best = (spare: number) =>
+      find(outside, COVER_BESIDE, true, spare) ?? find(lookOnIt().on, COVER_ON, true, spare) ??
+      find(outside, COVER_BESIDE, false, spare) ?? find(lookOnIt().on, COVER_ON, false, spare) ??
+      find(beside(5 * size.h), COVER_BESIDE, true, spare) ?? find(beside(5 * size.h), COVER_BESIDE, false, spare)
+    // A crowded map: it may cover more, before it goes far from its wedge.
+    const at = best(SPARE * s) ?? best(0) ?? find(outside, COVER_CROWDED, false, 0) ?? find(lookOnIt().on, COVER_CROWDED, false, 0) ??
+      find(beside(w + h), COVER_BESIDE, false, 0) ?? find([...outside, ...lookOnIt().on], 1, false, 0) ?? find(beside(w + h), 1, false, 0)
+    if (at) {
+      taken.push(at.box)
+      for (const p of patches) p.hidden += coveredBy(at.box, p)
+    }
+    return { wedge, box: at?.box ?? null, from: at?.from ?? null, arrow: arrows[i], place: at?.id ?? '' }
   })
 }
 

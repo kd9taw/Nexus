@@ -66,8 +66,8 @@ import {
   SAT_CHASE_EVENT,
 } from '../features/satChase'
 import { decollideLabels } from '../features/mapLabels'
-import { drawWedgeTags, placeWedgeTags, wedgeFills, wedgeHoverAt, wedgeRing, wedgeTagSize, wedgesOf, type WedgeTag, type WedgeView } from '../features/openingWedges'
-import { drawOwnTag, ownTagFont, ownTagSize, placeOwnTag, type Box, type Mark, type TagSpot } from '../features/ownStationTag'
+import { drawWedgeTags, mostCovered, placeWedgeTags, wedgeFills, wedgeHoverAt, wedgePatches, wedgeRing, wedgeTagSize, wedgesOf, type WedgeTag, type WedgeView } from '../features/openingWedges'
+import { drawOwnTag, ownTagFont, ownTagKeep, ownTagSize, placeOwnTag, type Box, type Mark, type OwnTag, type TagSpot } from '../features/ownStationTag'
 import { useMapPanels } from './useMapPanels'
 import { useRootFontPx } from '../useTextSize'
 import { aprsLabelOrder, aprsTrail, placeAprsLabels } from '../features/aprsMap'
@@ -3365,47 +3365,29 @@ export function MapView({
       ctx.globalAlpha = 1
     }
 
-    // THE OPENINGS' NAMES AND ARROWS (features/openingWedges), clear of the panels, each other and your own station.
-    wedgeTagsRef.current = null
-    if (me && wedges.length > 0) {
-      const k = ms * textScale
-      ctx.font = ownTagFont(k)
-      const own = ownTagSize(ctx.measureText((myCall.trim() || myGrid).toUpperCase()).width, k)
-      const view: WedgeView = {
-        w,
-        h,
-        at: (ll) => placePoint(kind, proj, ll),
-        under: (x, y) => {
-          const p = proj.invert?.([x, y])
-          if (!p || !Number.isFinite(p[0]) || !(Math.abs(p[1]) <= 90)) return null
-          // Off the world d3 still answers: past a pole, or with a place that is drawn somewhere else.
-          const ll = { lat: p[1], lon: p[0] }
-          const back = placePoint(kind, proj, ll)
-          return back && Math.hypot(back[0] - x, back[1] - y) < 1 ? ll : null
-        },
-      }
-      const tags = placeWedgeTags(me, wedges, view, {
-        size: (wedge) => wedgeTagSize(ctx, wedge, k),
-        s: ms,
-        panels,
-        // The ring, and the tag where it stands first: over the ring.
-        keep: c ? [{ x0: c[0] - own.w / 2 - 2, y0: c[1] - 17 * ms - own.h, x1: c[0] + own.w / 2 + 2, y1: c[1] + 10 * ms }] : [],
-        marks,
-        words,
-      })
-      // Solid at any strength of the layer: a name that lets the map through is hard to read.
-      drawWedgeTags(ctx, tags, { s: ms, k, ink: cssVar('--text', '#e7edf6'), paper: cssVar('--bg', '#0b111a') })
-      for (const g of tags) if (g.box) words.push(g.box)
-      wedgeTagsRef.current = { tags, view }
+    // YOUR OWN STATION and THE OPENINGS' NAMES (features/ownStationTag, features/openingWedges), last, so that they know
+    // what else is on the map. Every marker keeps its place and stays uncovered; the callsign tag moves, off the wedges
+    // where a side is, and the names keep clear of the panels, each other and that tag.
+    const k = ms * textScale
+    const sight: WedgeView = {
+      w,
+      h,
+      at: (ll) => placePoint(kind, proj, ll),
+      under: (x, y) => {
+        const p = proj.invert?.([x, y])
+        if (!p || !Number.isFinite(p[0]) || !(Math.abs(p[1]) <= 90)) return null
+        // Off the world d3 still answers: past a pole, or with a place that is drawn somewhere else.
+        const ll = { lat: p[1], lon: p[0] }
+        const back = placePoint(kind, proj, ll)
+        return back && Math.hypot(back[0] - x, back[1] - y) < 1 ? ll : null
+      },
     }
-
-    // YOUR OWN STATION, last, so that it knows what else is on the map (features/ownStationTag): an open ring, a
-    // leader and your callsign in a filled tag. Every marker keeps its place and stays uncovered; the tag moves.
+    const patches = me && wedges.length > 0 ? wedgePatches(me, wedges, sight, panels) : undefined
+    const text = (myCall.trim() || myGrid).toUpperCase()
+    let own: OwnTag | null = null
     if (c) {
-      const text = (myCall.trim() || myGrid).toUpperCase()
-      const k = ms * textScale
       ctx.font = ownTagFont(k)
-      const own = placeOwnTag({
+      own = placeOwnTag({
         at: c,
         size: ownTagSize(ctx.measureText(text).width, k),
         map: { w, h },
@@ -3414,11 +3396,29 @@ export function MapView({
         panels,
         words,
         letters: cache.letters,
+        onWedge: patches && mostCovered(patches),
         last: tagSpotRef.current,
       })
       tagSpotRef.current = own?.tag?.spot ?? null
-      if (own) drawOwnTag(ctx, own, text, { s: ms, k, ink: cssVar('--text', '#e7edf6'), paper: cssVar('--bg', '#0b111a') })
     }
+    const last = wedgeTagsRef.current?.tags
+    wedgeTagsRef.current = null
+    if (me && patches) {
+      const tags = placeWedgeTags(me, wedges, sight, {
+        size: (wedge) => wedgeTagSize(ctx, wedge, k),
+        s: ms,
+        panels,
+        keep: own ? ownTagKeep(own, ms) : [],
+        marks,
+        words,
+        last,
+        patches,
+      })
+      // Solid at any strength of the layer: a name that lets the map through is hard to read.
+      drawWedgeTags(ctx, tags, { s: ms, k, ink: cssVar('--text', '#e7edf6'), paper: cssVar('--bg', '#0b111a') })
+      wedgeTagsRef.current = { tags, view: sight }
+    }
+    if (own) drawOwnTag(ctx, own, text, { s: ms, k, ink: cssVar('--text', '#e7edf6'), paper: cssVar('--bg', '#0b111a') })
     // At street scale the station is its own grid square: a ring would name a street.
     if (showQth && streetScale) {
       const b = locatorBounds(myGrid)

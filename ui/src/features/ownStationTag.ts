@@ -105,6 +105,9 @@ export function placeOwnTag(o: {
   /** The base map's own faint lettering (grid names, zone numbers): kept clear where a near side allows it. A tag is
    *  never sent further out for it. */
   letters?: readonly Box[]
+  /** How much of an opening's wedge a box covers, 0 to 1: a near side off them all is taken first, else the one that
+   *  covers least. */
+  onWedge?: (b: Box) => number
   /** Where a tag that had to go further out stood last time. It stays there while the place is free, so that it
    *  does not hop about as spots come and go. */
   last?: TagSpot | null
@@ -166,8 +169,42 @@ export function placeOwnTag(o: {
     }
     return null
   }
+  /** The first near side off every wedge. The tag leaves the side it has for a better one only where that one has room to
+   *  spare, so that it does not go back and forth as the globe turns. */
+  const isLast = (ux: number, uy: number) => o.last?.ux === ux && o.last.uy === uy
+  const offWedges = (keepOff: readonly Box[]) => {
+    for (const spare of o.onWedge ? [8 * s, 0] : []) {
+      for (const [ux, uy] of NEAR) {
+        const t = fits({ ux, uy, reach: near }, keepOff)
+        const by = isLast(ux, uy) ? 0 : spare
+        if (t && t.room >= by && o.onWedge!({ x0: t.box.x0 - by, y0: t.box.y0 - by, x1: t.box.x1 + by, y1: t.box.y1 + by }) < 0.01) return t
+      }
+    }
+    return null
+  }
+  /** No near side is off them all: the one that covers least of a wedge, if that is little; else a little further out, off
+   *  them all; else the one that covers least. */
+  const leastOnWedges = (keepOff: readonly Box[]) => {
+    const onWedge = o.onWedge
+    if (!onWedge) return null
+    const kept = o.last && fits(o.last, keepOff)
+    if (kept && onWedge(kept.box) < 0.01) return kept
+    const [best] = NEAR.flatMap(([ux, uy]) => {
+      const t = fits({ ux, uy, reach: near }, keepOff)
+      return t ? [{ t, on: onWedge(t.box) - (isLast(ux, uy) ? 0.05 : 0) }] : []
+    }).sort((p, q) => p.on - q.on)
+    // Every one taken by markers: the search further out, below, which stays where it was.
+    if (!best) return null
+    if (best.on <= 0.08) return best.t
+    const further = Array.from({ length: 4 }, (_, i) => FAR.map(([ux, uy]) => ({ ux, uy, reach: near + (i + 1) * size.h }))).flat()
+    for (const spot of further) {
+      const t = fits(spot, keepOff)
+      if (t && onWedge(t.box) < 0.01) return t
+    }
+    return best.t
+  }
   const all = [...o.panels, ...o.words]
-  const found = (o.letters?.length ? beside([...all, ...o.letters]) : null) ?? search(all) ?? (o.words.length ? search(o.panels) : null)
+  const found = (o.letters?.length ? offWedges([...all, ...o.letters]) : null) ?? offWedges(all) ?? leastOnWedges(all) ?? (o.letters?.length ? beside([...all, ...o.letters]) : null) ?? search(all) ?? (o.words.length ? search(o.panels) : null)
   const tag = found && { box: found.box, spot: found.spot }
   // The ring and the leader stop at words too, so a name they pass stays readable: a box is a row of circles here.
   const inTheWay = [...marks]
@@ -199,6 +236,18 @@ export function placeOwnTag(o: {
     leader,
     tag,
   }
+}
+
+/** What another tag must keep off: the ring, the tag and the leader between them. */
+export function ownTagKeep(own: OwnTag, s: number): Box[] {
+  const [x, y] = own.at
+  const round = (cx: number, cy: number, r: number): Box => ({ x0: cx - r, y0: cy - r, x1: cx + r, y1: cy + r })
+  const keep = [round(x, y, own.ring + 2.2 * s)]
+  if (!own.tag) return keep
+  const { box } = own.tag
+  const [dx, dy] = [(box.x0 + box.x1) / 2 - x, (box.y0 + box.y1) / 2 - y]
+  for (let k = 1; k < 20; k++) keep.push(round(x + (dx * k) / 20, y + (dy * k) / 20, 2 * s))
+  return [...keep, box]
 }
 
 /** Draw it: `ink` on `paper` for the ring and the leader, and the tag filled with `ink`, lettered in `paper`. */

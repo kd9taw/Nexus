@@ -259,6 +259,55 @@ describe("the openings' names on the 3-D globe", () => {
     expect(named(), 'and gone with the wedge').toEqual([])
   })
 
+  /** The boxes drawn, by the first word on each. */
+  const boxes = () => Object.fromEntries(ops.flatMap((o, i) => {
+    const [x, y, w, h] = o.a as number[]
+    return o.k === 'roundRect' ? [[String(ops.slice(i).find((x) => x.k === 'fillText')?.a[0]), { x0: x, y0: y, x1: x + w, y1: y + h }]] : []
+  }))
+  const apart = (a: Record<string, number>, b: Record<string, number>) => a.x0 >= b.x1 || a.x1 <= b.x0 || a.y0 >= b.y1 || a.y1 <= b.y0
+
+  it('keep off the callsign tag, which takes a side off the wedge, in every direction', async () => {
+    for (const maxKm of [800, 2_400]) for (let bearingDeg = 0; bearingDeg < 360; bearingDeg += 45) {
+      await mount(live({ ...o, bearingDeg, typicalKm: maxKm, maxKm }))
+      frame(42.5, -89)
+      const { W1ABC: own, '20m': name } = boxes()
+      expect(apart(own, name), `${bearingDeg} degrees, ${maxKm} km`).toBe(true)
+      // The place 500 km out along the wedge, which a tag on the side it runs to would hide.
+      const [r, b] = [(500 / 6371) * 100, (bearingDeg * Math.PI) / 180]
+      const px = 300 / Math.tan((25 * Math.PI) / 180) / 220
+      const [x, y] = [400 + Math.sin(b) * r * px, 300 - Math.cos(b) * r * px]
+      for (const t of [own, name]) expect(x > t.x0 && x < t.x1 && y > t.y0 && y < t.y1, `${bearingDeg} degrees, ${maxKm} km: the wedge in sight`).toBe(false)
+      cleanup()
+    }
+  })
+  it('keep off the callsign tag with short openings all round the station, too', async () => {
+    await mount(live(...Array.from({ length: 8 }, (_, i) => ({ ...o, band: ['80m', '40m', '30m', '20m', '17m', '15m', '12m', '10m'][i], bearingDeg: i * 45, maxKm: 800, typicalKm: 800 }))))
+    frame(42.5, -89)
+    const { W1ABC: own, ...names } = boxes()
+    expect(Object.keys(names)).toHaveLength(8)
+    for (const [band, name] of Object.entries(names)) expect(apart(own, name), band).toBe(true)
+  })
+  it('keep off a panel that stands where one would', async () => {
+    await mount(live(o))
+    frame(42.5, -89)
+    const free = boxes()['20m']
+    cleanup()
+    ;(globalThis as unknown as { ResizeObserver: unknown }).ResizeObserver = class {
+      constructor(private readonly tell: () => void) {}
+      observe() { this.tell() }
+      unobserve() {}
+      disconnect() {}
+    }
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const [x, y, w, h] = this.classList.contains('globe3d-wrap') || this.tagName === 'CANVAS' ? [0, 0, 800, 600]
+        : this.parentElement?.classList.contains('globe3d-wrap') && !this.dataset.testid ? [free.x0, free.y0, free.x1 - free.x0, free.y1 - free.y0] : [0, 0, 0, 0]
+      return { left: x, top: y, right: x + w, bottom: y + h, width: w, height: h, x, y } as DOMRect
+    })
+    await mount(live(o))
+    frame(42.5, -89)
+    expect(apart(boxes()['20m'], free), 'clear of the panel').toBe(true)
+  })
+
   it('from a station by the date line and from the Arctic, the fill in the scene is the whole wedge, all of it above the ground', async () => {
     for (const [grid, bearingDeg] of [['RE78', 60], ['JQ78', 0]] as const) {
       await mount({ myGrid: grid, ...live({ ...o, bearingDeg, typicalKm: 5_000 }) })
