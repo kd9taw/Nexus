@@ -596,6 +596,11 @@ Until there are two hours of notes, less will do:
 - **What others report** (PSK Reporter, the skimmers, a cluster node): about 40 minutes with that
   feed connected.
 
+A feed that comes, goes or falls silent is no opening by itself. Nexus compares what a feed reports
+only with what the same feed reported before, and once it is gone, neither its last reports nor its
+earlier ones count. What you decode yourself is compared with your own decodes, so a feed that
+comes or goes does not hide an opening you hear.
+
 A radio that is switched off does not count as hearing nobody. Nexus sees that when the sound from
 it stops, or when rig control stops answering. If your sound interface keeps running without the
 radio and you use no rig control, Nexus cannot tell. The other way round, if rig control fails and

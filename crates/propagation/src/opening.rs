@@ -250,6 +250,9 @@ pub struct BandFeatures {
     /// path of unknown length counts: a skimmer's spot has no grid for the station it heard.
     pub far_heard_rate_short: f32,
     pub far_others_rate_short: f32,
+    /// Of the reports of each other, all and far, those of the skimmers and cluster nodes.
+    pub skimmed_rate_short: f32,
+    pub far_skimmed_rate_short: f32,
     /// This band's short-window share of total cross-band activity (localization;
     /// a uniform all-band surge — contest — drives every band's share down).
     pub cross_band_share: f32,
@@ -324,6 +327,8 @@ impl BandFeatures {
             heard_rate_short: 0.0,
             far_heard_rate_short: 0.0,
             far_others_rate_short: 0.0,
+            skimmed_rate_short: 0.0,
+            far_skimmed_rate_short: 0.0,
             cross_band_share: 0.0,
             median_snr: None,
             snr_var: None,
@@ -465,14 +470,15 @@ impl BandFeatures {
         let mut f = self.clone();
         f.unique_far_tx = f.unique_far_tx.min(count(r.heard));
         f.unique_far_rx = f.unique_far_rx.min(count(r.heard_me));
-        f.unique_stations = f.unique_stations.min(2 * count(r.others));
+        f.unique_stations = f.unique_stations.min(2 * count(r.others.iter().sum()));
         self.band.is_vhf() || f.evidence(cfg)
     }
 
     /// The short-window rates apart, because they come and go for different reasons.
     fn rates(&self) -> Rates {
+        let others = self.share_rate_short - self.heard_me_rate_short;
         Rates {
-            others: (self.share_rate_short - self.heard_me_rate_short).max(0.0),
+            others: by_sort(others, self.skimmed_rate_short),
             heard: self.heard_rate_short,
             heard_me: self.heard_me_rate_short,
         }
@@ -483,7 +489,7 @@ impl BandFeatures {
         Counts {
             every: self.rates(),
             far: Rates {
-                others: self.far_others_rate_short,
+                others: by_sort(self.far_others_rate_short, self.far_skimmed_rate_short),
                 heard: self.far_heard_rate_short,
                 heard_me: self.heard_me_rate_short,
             },
@@ -511,6 +517,8 @@ pub struct BandSignal {
     /// What this band's activity was judged against; `None` when its usual is not known. Then the
     /// band can be listed as open, but nobody can say that it has just opened.
     pub usual: Option<Usual>,
+    /// The operator's receiver is on the band and hears no more there than it did before.
+    pub own_usual: bool,
     /// A feed that was there earlier is down, or came back within the last short window: what
     /// is missing now says nothing about the band.
     pub feed_gap: bool,
@@ -589,8 +597,8 @@ impl Usual {
 
 #[derive(Debug, Clone, Copy, Default)]
 struct Rates {
-    /// Other stations' reports of each other.
-    others: f32,
+    /// Other stations' reports of each other, by the sort of feed ([`reports_of_others`]).
+    others: [f32; 2],
     /// The operator's own decodes.
     heard: f32,
     /// Reports of the operator's own signal. They start when the operator starts calling, which is
@@ -605,9 +613,20 @@ struct Counts {
     far: Rates,
 }
 
+/// All the reports of others in a rate, by sort: with the sender's grid, and `skimmed` without.
+fn by_sort(all: f32, skimmed: f32) -> [f32; 2] {
+    [(all - skimmed).max(0.0), skimmed]
+}
+
 impl Rates {
     fn all(self) -> f32 {
-        self.others + self.heard + self.heard_me
+        self.others.iter().sum::<f32>() + self.heard + self.heard_me
+    }
+
+    /// Others' reports that came `from` these sorts of feed.
+    fn others(self, from: [bool; 2]) -> f32 {
+        let sorts = self.others.iter().zip(from);
+        sorts.filter(|(_, there)| *there).map(|(n, _)| n).sum()
     }
 
     /// Own decodes risen over their own usual, held against it with `others` reports on both sides.
@@ -653,6 +672,19 @@ impl Feeds {
             nodes: self.nodes || other.nodes,
         }
     }
+}
+
+/// The feeds as they stand now, for a comparison with the notes.
+#[derive(Clone, Copy)]
+struct Now {
+    /// Connected for the whole of the short window.
+    feeds: Feeds,
+    /// Connected, however briefly.
+    connected: Feeds,
+    /// The sorts of feed whose reports count.
+    from: [bool; 2],
+    /// How many reports each sort sent in the short window, on every band.
+    reports: [usize; 2],
 }
 
 /// What an opening rose from.
@@ -985,6 +1017,8 @@ pub fn band_features(
     let mut heard_short: HashSet<String> = HashSet::new();
     let mut far_heard_short: HashSet<String> = HashSet::new();
     let mut far_others_short_count = 0usize;
+    let mut skimmed_short_count = 0usize;
+    let mut far_skimmed_short_count = 0usize;
     // On VHF the OPEN-GATE evidence must be NOW.
     //
     // `raw_open`'s VHF rungs describe a live Es/tropo lift, which lives for
@@ -1042,6 +1076,7 @@ pub fn band_features(
         if s.time > short_cutoff && s.time <= now && side != Side::IHeard {
             share_short_count += 1;
             heard_me_short_count += usize::from(side == Side::HeardMe);
+            skimmed_short_count += usize::from(side == Side::Neither && s.tx_grid.is_none());
         }
         if s.time > short_cutoff && s.time <= now && side == Side::IHeard {
             heard_short.insert(s.tx_call.to_ascii_uppercase());
@@ -1054,6 +1089,7 @@ pub fn band_features(
                     far_heard_short.insert(s.tx_call.to_ascii_uppercase());
                 } else {
                     far_others_short_count += 1;
+                    far_skimmed_short_count += usize::from(s.tx_grid.is_none());
                 }
             }
         }
@@ -1254,6 +1290,8 @@ pub fn band_features(
     bf.heard_rate_short = heard_short.len() as f32 / (cfg.short_w.max(1) as f32 / 60.0);
     bf.far_heard_rate_short = far_heard_short.len() as f32 / (cfg.short_w.max(1) as f32 / 60.0);
     bf.far_others_rate_short = far_others_short_count as f32 / (cfg.short_w.max(1) as f32 / 60.0);
+    bf.skimmed_rate_short = skimmed_short_count as f32 / (cfg.short_w.max(1) as f32 / 60.0);
+    bf.far_skimmed_rate_short = far_skimmed_short_count as f32 / (cfg.short_w.max(1) as f32 / 60.0);
     bf
 }
 
@@ -1396,6 +1434,7 @@ pub fn classify_signal(bf: BandFeatures, wx: &SpaceWx, cfg: &OpeningConfig) -> B
         rises: raw_open,
         warm,
         usual: Some(usual),
+        own_usual: false,
         feed_gap: false,
         fresh: true,
         active: true,
@@ -1470,8 +1509,8 @@ struct OpeningState {
     /// opening does not become its own normal. `None` = listed plainly as open: there is activity,
     /// and no telling whether it is more than usual.
     usual: Option<Usual>,
-    /// Listed plainly, and seen at its usual since, or listed for less than a short window: a rise
-    /// from here on is an opening.
+    /// Listed plainly, and seen at its usual since, by all there is or by the operator's receiver
+    /// alone, or listed for less than a short window: a rise from here on is an opening.
     settled: bool,
     /// Whether the openings log gets it: every opening, and what was already open at startup.
     journal: bool,
@@ -1616,6 +1655,8 @@ pub struct OpeningTracker {
     heard: Option<Heard>,
     /// Since when each feed has been connected: region, skimmers, nodes.
     connected: [Option<i64>; 3],
+    /// When the skimmers or the nodes last went.
+    cluster_left: i64,
     /// What was there for the whole of the last short window, and sent or decoded something in it:
     /// what is silent may be off without a sign.
     ears: Ears,
@@ -1649,6 +1690,7 @@ impl OpeningTracker {
             listening: None,
             heard: None,
             connected: [None; 3],
+            cluster_left: i64::MIN,
             ears: Ears::default(),
             before: HashMap::new(),
             judged_at: None,
@@ -1748,6 +1790,21 @@ impl OpeningTracker {
         self.listening.as_ref().filter(|w| w.what.band == band)
     }
 
+    /// Does the operator's receiver hear no more far stations on the band than before, whatever the
+    /// feeds do?
+    fn own_usual(&self, s: &BandSignal, now: i64, cfg: &OpeningConfig) -> bool {
+        self.watched(s.band).is_some_and(|w| {
+            let same =
+                |n: &&Note| n.listening.as_ref() == Some(&w.what) && now - n.at >= cfg.short_w;
+            let notes = self.notes.iter().filter(same);
+            let heard: Vec<f32> = notes
+                .map(|n| n.counts.get(&s.band).map_or(0.0, |c| c.far.heard))
+                .collect();
+            let known = heard.len() >= OWN_NOTES || w.heard_nobody(now);
+            known && Usual::of(&heard, cfg).z(s.features.counts().far.heard) < cfg.z_close
+        })
+    }
+
     /// What the band's stations, counted by `count`, are held against now, and their usual. `None`
     /// when nothing says what it was like before; `early` takes the first few notes, or a time of
     /// hearing nobody, for an answer.
@@ -1758,17 +1815,17 @@ impl OpeningTracker {
         count: fn(&Counts) -> Rates,
         early: bool,
         now: i64,
-        feeds: Feeds,
-        connected: Feeds,
+        there: Now,
         cfg: &OpeningConfig,
     ) -> Option<(f32, Usual)> {
         let r = count(&s.features.counts());
+        let others = |r: Rates| r.others(there.from);
         let here = self.watched(s.band);
         let of = |n: &Note| n.counts.get(&s.band).map(count).unwrap_or_default();
         // The usual is what came before the recent half hour, as in `anomaly`: the middle figure of
         // the notes. Until there are enough of those, the busiest of the first few.
         let held_out = cfg.gap_bins as i64 * cfg.short_w;
-        let past = |f: &dyn Fn(&&Note) -> bool, rate: fn(Rates) -> f32, enough: usize| {
+        let past = |f: &dyn Fn(&&Note) -> bool, rate: &dyn Fn(Rates) -> f32, enough: usize| {
             let earlier = |age: i64| -> Vec<f32> {
                 let notes = self.notes.iter().filter(|n| now - n.at >= age);
                 notes.filter(f).map(|n| rate(of(n))).collect()
@@ -1782,46 +1839,58 @@ impl OpeningTracker {
                 .then(|| Usual::of(&[first.into_iter().fold(0.0, f32::max)], cfg))
         };
         // A note that had every feed there is now, and one that is only just connected as
-        // well: its first reports would look like a rise over a time without it. (A note that
-        // had more only sets the usual too high, and a rise over that is a rise.)
-        let same_feeds =
-            |n: &&Note| !n.feeds.lacks_any_of(feeds) && !n.connected.lacks_any_of(connected);
+        // well: its first reports would look like a rise over a time without it. (In a note that
+        // had more, only the reports `from` the sorts of feed there are now are counted.)
+        // Nor one in which a sort was connected and sent nothing from anywhere, while it sends from
+        // other bands now: it was mute. (Only from this band: an opening gives a silent feed its
+        // first reports.)
+        let minutes = cfg.short_w as f32 / 60.0;
+        let here_now = s.features.rates().others;
+        let sends = [0, 1].map(|k| {
+            let here = (here_now[k] * minutes).round() as usize;
+            there.from[k] && there.reports[k].saturating_sub(here) >= STEADY_FEED
+        });
+        let same_feeds = |n: &&Note| {
+            !n.feeds.lacks_any_of(there.feeds)
+                && !n.connected.lacks_any_of(there.connected)
+                && !(0..2).any(|k| sends[k] && n.reports[k] == 0)
+        };
         let same_ears = |n: &&Note| here.is_some_and(|w| n.listening.as_ref() == Some(&w.what));
         // Like with like: others' reports and own decodes together where the notes hold
         // both, else others' reports.
         past(
             &|n| same_feeds(n) && same_ears(n),
-            |r| r.others + r.heard,
+            &|r| others(r) + r.heard,
             FEED_NOTES,
         )
-        .map(|u| (r.others + r.heard, u))
+        .map(|u| (others(r) + r.heard, u))
         // Too few of those, as a feed came or was away, or you have just come: own decodes against
         // own decodes alone. What others report beside them counts as usual.
         .or_else(|| {
-            let own = past(&same_ears, |r| r.heard, OWN_NOTES).or_else(|| {
+            let own = past(&same_ears, &|r| r.heard, OWN_NOTES).or_else(|| {
                 here.is_some_and(|w| early && w.heard_nobody(now))
                     .then(|| Usual::silence(cfg))
             })?;
-            let others: Vec<f32> = self
+            let earlier: Vec<f32> = self
                 .notes
                 .iter()
                 .filter(|n| now - n.at >= held_out && same_feeds(n))
-                .map(|n| of(n).others)
+                .map(|n| others(of(n)))
                 .collect();
-            let others = if others.is_empty() {
-                r.others
+            let beside = if earlier.is_empty() {
+                others(r)
             } else {
-                median(&others)
+                median(&earlier)
             };
-            r.own_rise(own, others, cfg)
+            r.own_rise(own, beside, cfg)
         })
         .or_else(|| {
-            let u = past(&same_feeds, |r| r.others, FEED_NOTES)?;
+            let u = past(&same_feeds, &others, FEED_NOTES)?;
             // Their rise needs their stations: two chance reports are none because you hear many.
             let mut theirs = s.features.clone();
             (theirs.unique_far_tx, theirs.unique_far_rx) = (0, 0);
             let leans_on_mine = s.features.evidence_is_fresh(cfg) && !theirs.evidence_is_fresh(cfg);
-            (u.z(r.others) < cfg.z_open || !leans_on_mine).then_some((r.others, u))
+            (u.z(others(r)) < cfg.z_open || !leans_on_mine).then_some((others(r), u))
         })
         // More than usual only with the reports the notes cannot speak for (you came to
         // the band, or began to call): it may have been open all along.
@@ -1864,6 +1933,9 @@ impl OpeningTracker {
             self.unseen = signals.iter().map(|s| s.band).collect();
         }
         let up = [connected.region, connected.rbn, connected.nodes];
+        if (1..3).any(|k| self.connected[k].is_some() && !up[k]) {
+            self.cluster_left = now;
+        }
         for (since, up) in self.connected.iter_mut().zip(up) {
             *since = up.then(|| since.unwrap_or(now));
         }
@@ -1882,6 +1954,24 @@ impl OpeningTracker {
             .connected
             .map(|since| since.is_some_and(|s| now - s >= cfg.short_w));
         let feeds = Feeds { region, rbn, nodes };
+        // A feed that is gone leaves its last reports behind for a short window. They are neither news
+        // nor part of the usual: only the sorts of feed that are there now count, then and now. A
+        // skimmer's report looks like a node's, so when one of the two goes, neither counts until
+        // what it left is out of the window. One that sent nothing in it, on any band, is mute and
+        // does not count either, if it is known to send more than a few.
+        let left = now < self.cluster_left.saturating_add(cfg.short_w);
+        let mute = |sort: usize| {
+            reports[sort] == 0 && self.notes.iter().any(|n| n.reports[sort] >= STEADY_FEED)
+        };
+        let there = Now {
+            feeds,
+            connected,
+            from: [
+                connected.region && !mute(0),
+                (connected.rbn || connected.nodes) && !left && !mute(1),
+            ],
+            reports,
+        };
         let feed_gap = self.notes.iter().any(|n| feeds.lacks_any_of(n.feeds));
         if self.listening.as_ref().map(|w| &w.what) != listening.as_ref() {
             self.listening = listening.map(|what| Watch {
@@ -1916,7 +2006,7 @@ impl OpeningTracker {
         let judged = signals
             .iter()
             .map(|s| {
-                let known = |count, early| self.known(s, count, early, now, feeds, connected, cfg);
+                let known = |count, early| self.known(s, count, early, now, there, cfg);
                 // News is a rise in the far stations over the first figures there are. The list goes
                 // by every station, and by the usual of two hours or none.
                 let (far, every) = (known(|c| c.far, true), known(|c| c.every, false));
@@ -1931,7 +2021,9 @@ impl OpeningTracker {
                     let r = s.features.counts().far;
                     let usual = Usual::silence(cfg);
                     (
-                        empty.then(|| r.own_rise(usual, r.others, cfg)).flatten(),
+                        empty
+                            .then(|| r.own_rise(usual, r.others(there.from), cfg))
+                            .flatten(),
                         None,
                     )
                 } else {
@@ -1959,6 +2051,7 @@ impl OpeningTracker {
                 if st.is_none_or(|st| st.usual.is_none()) {
                     out.raw_open |= busy >= cfg.z_open && s.features.evidence(cfg);
                 }
+                out.own_usual = self.own_usual(s, now, cfg);
                 out.feed_gap = feed_gap;
                 out.fresh = s.features.evidence_is_fresh(cfg);
                 out.active = silence.z(total) >= cfg.z_open && s.features.evidence(cfg);
@@ -2059,6 +2152,8 @@ impl OpeningTracker {
             if plain {
                 let just_listed = now - st.onset_time <= cfg.short_w;
                 st.settled |= usual.is_some() && (!rises || just_listed);
+                // Or a feed's first reports did, while the operator's own receiver heard nothing new.
+                st.settled |= sig.is_some_and(|s| s.own_usual);
             }
             // Only a rise over a known usual counts, and one straight after another.
             if usual.is_none() || (plain && !(rises && st.settled)) {
@@ -2560,6 +2655,7 @@ mod tests {
             rises: true,
             warm: true,
             usual: Some(Usual::silence(&OpeningConfig::default())),
+            own_usual: false,
             feed_gap: false,
             fresh: true,
             active: true,
@@ -2634,6 +2730,7 @@ mod tests {
             rises: false,
             warm: false,
             usual: Some(Usual::silence(&OpeningConfig::default())),
+            own_usual: false,
             feed_gap: false,
             fresh: true,
             active: false,
@@ -3748,6 +3845,7 @@ mod tests {
             rises: true,
             warm: false,
             usual: Some(Usual::silence(&OpeningConfig::default())),
+            own_usual: false,
             feed_gap: false,
             fresh: true,
             active: true,

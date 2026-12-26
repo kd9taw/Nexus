@@ -95,6 +95,11 @@ struct Shack {
     flaps: bool,
     /// Hours in which every feed is dead.
     lost: Option<(f64, f64)>,
+    /// The only hours in which the region feed is there, and the skimmers.
+    region_there: Option<(f64, f64)>,
+    skimmers_there: Option<(f64, f64)>,
+    /// A cluster node is connected beside them all the time.
+    node: bool,
     /// Hours in which the feeds stay connected and send nothing.
     mute: Option<(f64, f64)>,
     /// The hour at which the clock is set back an hour.
@@ -124,6 +129,9 @@ impl Default for Shack {
             hear_me: off,
             flaps: false,
             lost: None,
+            region_there: None,
+            skimmers_there: None,
+            node: false,
             mute: None,
             set_back: None,
             asleep: None,
@@ -234,7 +242,11 @@ impl Shack {
             }
             let lost = self.lost.is_some_and(|(a, b)| h >= a && h < b);
             let connected = !(lost || self.flaps && k % 9 == 0);
-            let up = connected && !self.mute.is_some_and(|(a, b)| h >= a && h < b);
+            let sends = !self.mute.is_some_and(|(a, b)| h >= a && h < b);
+            let there =
+                |hours: Option<(f64, f64)>| hours.is_none_or(|(a, b)| h >= a && h < b) && connected;
+            let (near, skimmers) = (there(self.region_there), there(self.skimmers_there));
+            let up = near && sends;
             let steady = self.region.iter().map(|(b, level)| (*b, level(h)));
             let opened = self
                 .openings
@@ -265,7 +277,7 @@ impl Shack {
             }
             region.trim_older_than(now - 7800);
             for s in 0..self.skimmed {
-                if up && u() < 0.3 {
+                if skimmers && sends && u() < 0.3 {
                     spots.insert(s, now);
                 }
             }
@@ -357,9 +369,9 @@ impl Shack {
                 &mut tracker,
                 regional,
                 Feeds {
-                    region: connected,
-                    rbn: connected && self.skimmed > 0,
-                    nodes: false,
+                    region: near,
+                    rbn: skimmers && self.skimmed > 0,
+                    nodes: self.node,
                 },
                 Some(listening).filter(|_| hears),
             );
@@ -1492,6 +1504,118 @@ fn a_feed_that_came_hides_no_opening_you_decode_yourself() {
                     &format!("{lost:?}, {region}, {minutes} minutes"),
                 );
             }
+        }
+    }
+}
+
+/// A feed that is there for a while only, and leaves its last reports behind: they are not held
+/// against the time before it came.
+#[test]
+fn a_feed_that_comes_and_goes_announces_nothing() {
+    let near = vec![(Band::B20, steady as Level), (Band::B6, |_| 3.0)];
+    for minutes in [5.0, 15.0, 25.0, 45.0, 60.0, 75.0] {
+        let there = Some((4.0, 4.0 + minutes / 60.0));
+        for own in [0.0, 30.0] {
+            let own: Level = if own > 0.0 { |_| 30.0 } else { off };
+            let shack = |region: &[(Band, Level)], skimmed| Shack {
+                region: region.to_vec(),
+                own: vec![(Band::B20, own)],
+                skimmed,
+                ..Shack::default()
+            };
+            for (what, shack) in [
+                (
+                    "the region feed",
+                    Shack {
+                        region_there: there,
+                        ..shack(&near, 0)
+                    },
+                ),
+                (
+                    "the skimmers",
+                    Shack {
+                        skimmers_there: there,
+                        ..shack(&[], 200)
+                    },
+                ),
+                (
+                    "the skimmers beside the region feed",
+                    Shack {
+                        skimmers_there: there,
+                        ..shack(&near, 200)
+                    },
+                ),
+                (
+                    "the skimmers beside a node",
+                    Shack {
+                        skimmers_there: there,
+                        node: true,
+                        ..shack(&[], 200)
+                    },
+                ),
+                (
+                    "the region feed, and the clock set back",
+                    Shack {
+                        region_there: there,
+                        set_back: Some(4.1 + minutes / 60.0),
+                        ..shack(&near, 0)
+                    },
+                ),
+            ] {
+                let alerts = shack.run(6.5).alerts();
+                assert_eq!(alerts, vec![], "{what} for {minutes} minutes");
+            }
+        }
+    }
+}
+
+/// A feed that stays connected and sends nothing is a feed that is away, whether it sent before or
+/// not, and for longer than the notes reach.
+#[test]
+fn a_mute_feed_announces_nothing_when_it_sends_again() {
+    for (there, mute) in [
+        (4.0, (4.25, 5.5)),
+        (4.0, (4.4, 5.5)),
+        (4.0, (4.7, 5.5)),
+        (4.0, (4.0, 4.8)),
+        (0.0, (0.0, 3.0)),
+        (0.0, (3.0, 5.5)),
+    ] {
+        let said = Shack {
+            region: vec![(Band::B20, steady), (Band::B6, |_| 3.0)],
+            region_there: Some((there, 9.0)),
+            mute: Some(mute),
+            ..Shack::default()
+        }
+        .run(7.0);
+        assert_eq!(said.alerts(), vec![], "there from {there}, mute {mute:?}");
+    }
+}
+
+/// Nor does it take your own ears along: neither what it sent before it went, nor the first reports
+/// of a busy one that has just come, hide an opening you decode yourself.
+#[test]
+fn a_feed_that_comes_or_goes_hides_no_opening_you_decode_yourself() {
+    for (what, there, mute) in [
+        ("went", (0.0, 4.0), None),
+        ("came", (4.0, 9.0), None),
+        ("fell silent", (0.0, 9.0), Some((4.0, 9.0))),
+    ] {
+        for minutes in [2.0, 8.0, 15.0, 25.0, 40.0, 60.0] {
+            let six = Opening {
+                region: 6.0,
+                ..Opening::six(4.0 + minutes / 60.0)
+            };
+            let said = Shack {
+                region: vec![(Band::B20, steady), (Band::B6, |_| 3.0)],
+                region_there: Some(there),
+                mute,
+                on: |_| (Band::B6, "FT8"),
+                openings: vec![six],
+                ..Shack::default()
+            }
+            .run(7.0);
+            assert_told(&said, &six, &format!("{what} {minutes} minutes before"));
         }
     }
 }
