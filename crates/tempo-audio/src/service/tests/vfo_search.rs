@@ -102,6 +102,13 @@ struct Vfos {
     /// The driver's notes of VFO B: an `I` or an `X` that changes nothing in them is not sent.
     noted_b: u64,
     noted_mode_b: String,
+    /// The mode of each, for `IF;` and `OI;`.
+    mode_a: String,
+    mode_b: String,
+    /// It answers a copy with `?;`, which Hamlib passes on as "OK".
+    refuses_copies: bool,
+    /// Copies that came with its microphone or Nexus keying it.
+    copied_keyed: usize,
     /// The tone each key went out with.
     keyed_tone: Vec<u32>,
     keyed: bool,
@@ -151,6 +158,20 @@ impl Vfos {
         }
     }
 
+    /// `AB;`, an FT-991's own copy.
+    fn copy_a_to_b(&mut self) {
+        if !self.refuses_copies {
+            (self.b, self.tone_b, self.mode_b) = (self.a, self.tone_a, self.mode_a.clone());
+        }
+    }
+
+    /// What `IF;` and `OI;` say of a VFO.
+    fn holds(name: &str, hz: u64, mode: &str, tone: u32) -> String {
+        let mode = if mode.ends_with("FM") { '4' } else { '2' };
+        let tone = if tone > 0 { '2' } else { '0' };
+        format!("{name}001{hz:09}+000000{mode}0{tone}000;\0")
+    }
+
     fn answer(&mut self, line: &str) -> Option<String> {
         let mut words = line.split_whitespace();
         let (verb, arg) = (words.next()?, words.next());
@@ -163,11 +184,11 @@ impl Vfos {
         let hit = self
             .fault
             .filter(|(c, _)| verb.len() == 1 && verb.starts_with(*c))
-            .filter(|(c, f)| "VG".contains(*c) || *f == Fault::Late || self.behind_a);
+            .filter(|(c, f)| "Vw".contains(*c) || *f == Fault::Late || self.behind_a);
         match (verb, hit) {
             ("V", _) => self.behind_a = arg == Some("VFOA"),
             // …nor is one for the uplink behind a copy without an A select.
-            ("G", _) => self.behind_a = true,
+            ("W", _) if line.starts_with("W AB") => self.behind_a = true,
             ("T", _) => self.behind_a = false,
             _ => {}
         }
@@ -228,18 +249,39 @@ impl Vfos {
                 self.noted_b = hz.parse().ok()?;
                 self.b = self.noted_b;
             }
-            ("W", Some(raw)) if raw.starts_with("FB") => {
-                self.b = raw[2..].trim_end_matches(';').parse().ok()?;
+            ("W", Some(raw)) => {
+                for raw in raw.split_terminator(';') {
+                    if raw == "AB" {
+                        self.copied_keyed += usize::from(self.keyed || self.mic);
+                        self.copy_a_to_b();
+                    } else {
+                        self.b = raw.strip_prefix("FB")?.parse().ok()?;
+                    }
+                }
             }
+            ("w", Some("IF;")) => {
+                return Some(Self::holds("IF", self.a, &self.mode_a, self.tone_a))
+            }
+            ("w", Some("OI;")) => {
+                return Some(Self::holds("OI", self.b, &self.mode_b, self.tone_b))
+            }
+            ("w", Some("TX;")) => {
+                let on = if self.mic { 2 } else { u8::from(self.keyed) };
+                return Some(format!("TX{on};\0"));
+            }
+            ("M", Some(mode)) if self.told_b => self.mode_b = mode.into(),
+            ("M", Some(mode)) => self.mode_a = mode.into(),
             ("X", Some(mode)) if self.noted_mode_b != mode => {
                 self.noted_mode_b = mode.into();
                 if self.model == 1035 {
-                    self.tone_b = self.tone_a;
+                    let b = self.b;
+                    self.copy_a_to_b();
+                    self.b = b;
+                }
+                if !(self.model == 1035 && self.refuses_copies) {
+                    self.mode_b = mode.into();
                 }
             }
-            // An Icom's copies the VFO selected to the other.
-            ("G", Some("CPY")) if self.on_b => (self.a, self.tone_a) = (self.b, self.tone_b),
-            ("G", Some("CPY")) => (self.b, self.tone_b) = (self.a, self.tone_a),
             ("C", Some(tone)) if self.on_b => self.tone_b = tone.parse().ok()?,
             ("C", Some(tone)) => self.tone_a = tone.parse().ok()?,
             ("f", None) if self.mic || (self.keyed && self.model >= 3000) => {
@@ -300,6 +342,8 @@ struct Session {
     on: On,
     /// A session of the search, not a scene.
     searching: bool,
+    /// The radio was named when the last uplink was asked for.
+    met: bool,
     /// The birds picked want a tone each, and it is asked at every key.
     tones: bool,
     picks: usize,
@@ -380,6 +424,7 @@ impl Session {
             state,
             on,
             searching: false,
+            met: false,
             tones: false,
             picks: 0,
             toned: 0,
@@ -526,9 +571,11 @@ impl Session {
 
     /// ⛔ IN A PASS THE KEY GOES OUT WITH THE BIRD'S TONE, or the operator is told to set it by hand; and
     /// an FT-991's receive VFO has none. (A bird without a tone hears an over with one just the same.)
+    /// Not asked of an uplink sent before the rigctld had named the radio: it got main's lines and
+    /// words, and the pass's next correction puts that right.
     fn check_the_tone(&mut self) {
         let On::Hamlib(v, _) = &self.on else { return };
-        if !self.tones {
+        if !self.tones || !self.met {
             return;
         }
         let v = v.lock().unwrap();
@@ -541,21 +588,28 @@ impl Session {
         }
         let want = (e.fm_repeater_config().2 * 10.0).round() as u32;
         let sent = *v.keyed_tone.last().unwrap();
-        let told = e
-            .snapshot()
-            .radio
-            .cat_detail
-            .contains("set it there by hand");
-        self.toned += usize::from(want > 0 && sent == want);
+        // (The status has it with the split's own line: another line may stand there by now.)
+        let told = self.state.uplink_tone.left_by_hand() == Some(want as f32 / 10.0);
+        self.toned += usize::from(want > 0 && (sent == want || told));
         self.told
             .push(format!("tone {sent}, wanted {want}, on A {}", v.tone_a));
-        if sent != want && !(told && want > 0) {
+        if want > 0 && sent != want && !told {
             self.wrong
                 .push(format!("keyed with tone {sent}, not {want}"));
+        }
+        if v.model != 1035 && want > 0 && !told {
+            self.wrong.push("not told to set the tone".into());
         }
         if v.model == 1035 && v.tone_a != 0 && !told {
             self.wrong.push(format!("tone {} on receive", v.tone_a));
         }
+    }
+
+    fn in_a_pass(&self) -> bool {
+        matches!(
+            self.engine.lock().unwrap().standing_split(),
+            Some((_, true))
+        )
     }
 
     /// The link again, on the radio as it stands: a reconnect. With Nexus started again (`restart`),
@@ -614,6 +668,9 @@ impl Session {
         self.told
             .push(format!("{what}, {steps} x {} ms", self.tick_ms));
         let clock = self.clock_ms;
+        if matches!(what, "pick" | "correction" | "restart") {
+            self.met = self.state.vfo_confirm.model().is_some() && what != "restart";
+        }
         match what {
             "B" => self.go(steps, |e| e.request_vfo(true)),
             "A" => self.go(steps, |e| e.request_vfo(false)),
@@ -691,6 +748,21 @@ impl Session {
                     e.set_ptt(false);
                 });
             }
+            // …with an over at the radio's own microphone.
+            "wait" if self.tones && self.searching && self.in_a_pass() && dice.roll(2) == 0 => {
+                if let On::Hamlib(v, _) = &self.on {
+                    v.lock().unwrap().mic = true;
+                }
+                let what = dice.of(&["pick", "correction", "wait again"]);
+                self.order(what, steps, dice);
+                if let On::Hamlib(v, _) = &self.on {
+                    v.lock().unwrap().mic = false;
+                }
+                // (Until the loop has asked `t` again a split goes to a driver that takes the radio
+                // for keyed, and sends nothing.)
+                self.tick_ms = 200.0;
+                self.go(8, |_| {});
+            }
             _ => self.go(steps, |_| {}),
         }
     }
@@ -698,6 +770,9 @@ impl Session {
     fn run(mut self, seed: u64, index: usize, faults: bool) -> (Vec<String>, [usize; 3]) {
         let mut dice = Dice::new(seed, index);
         self.searching = true;
+        if let (true, On::Hamlib(v, _)) = (self.tones, &self.on) {
+            v.lock().unwrap().refuses_copies = seed % 4 == 0;
+        }
         const ORDERS: [(&str, u64); 14] = [
             ("B", 5),
             ("A", 5),
@@ -730,7 +805,7 @@ impl Session {
             let steps = dice.of(&[0, 1, 1, 2, 3, 5, 8, 15, 30]);
             if faults && dice.roll(4) == 0 {
                 let command = if self.tones {
-                    dice.of(&['V', 'G', 'S', 'I', 'I', 'X'])
+                    dice.of(&['V', 'W', 'w', 'S', 'I', 'I', 'X'])
                 } else {
                     dice.of(&['V', 'V', 'S', 'I'])
                 };
@@ -766,6 +841,10 @@ impl Session {
         }
         self.order("ptt", 8, &mut dice);
         if let On::Hamlib(v, _) = &self.on {
+            let copied = v.lock().unwrap().copied_keyed;
+            if copied > 0 {
+                self.wrong.push(format!("{copied} copies into a key"));
+            }
             let n = v.lock().unwrap().selected_keyed;
             if n > 0 {
                 self.wrong
@@ -830,7 +909,7 @@ fn search(tones: bool) {
                 failed.len()
             );
             assert!(keys > 0, "{radio:?}: nothing was ever keyed");
-            assert!(!tones || toned > 0, "{radio:?}: no tone was ever sent");
+            assert!(!tones || toned > 0, "{radio:?}: no tone sent, or told of");
             failed
         }));
     }

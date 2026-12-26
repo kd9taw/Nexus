@@ -429,6 +429,13 @@ handed to you, so the antenna stays where you left it.
   (elevation is followed through the pass; an azimuth-only rotator is detected
   automatically and driven in azimuth alone); test it with the Dummy model
   before you trust it on real hardware.
+- **The tone of an FM bird goes to the receive VFO on most radios.** With the
+  uplink on VFO B or the Sub, set the bird's CTCSS tone there by hand; the CAT
+  line says so and names the tone. On an **FT-991** Nexus copies VFO A, with
+  the tone in it, to VFO B at each FM bird you pick, which overwrites what VFO
+  B held. That has not been confirmed on a real radio yet, so check the tone
+  on VFO B before you transmit. An FT-991 keyed by RTS or DTR on its CAT port
+  is not copied: set the tone by hand there too.
 
 ### Where does the bird list come from, and what does a bird's status mean?
 

@@ -1,30 +1,40 @@
 //! THE TONE OF AN FM SATELLITE, ON THE VFO THAT TRANSMITS.
 //!
 //! A pass on VFO A and B transmits on B, and the tone goes out as one `C`, which names no VFO: it
-//! lands on A. So once A holds the bird's mode and tone, A is copied to B (`G CPY`, Hamlib's one
-//! command for it on every radio that has it), and the uplink is written into B behind that. The
-//! copy goes out with each FM bird picked, the same tone or none included: what VFO B holds cannot be
-//! read, and other use may have changed it.
+//! lands on A. So once A holds the bird's mode and tone, A is copied to B, and the uplink is written
+//! into B behind that. Only on a radio known to keep a tone for each VFO and to have a copy that
+//! takes it along ([`COPIES`]). Any other is sent what it always was, and the operator is told to set
+//! the tone by hand.
 //!
-//! ⛔ FROM THE COPY UNTIL THE RADIO HAS TAKEN THE UPLINK, VFO B HOLDS THE DOWNLINK. Transmit is locked
-//! for as long, by the split being unknown (`Engine::rig_split_unknown`), and the uplink is asked for
-//! again until it is taken. Hamlib is not told that VFO B changed, and answers an uplink equal to its
-//! note of VFO B with "OK" and sends nothing. So behind a copy the uplink goes out twice, first
-//! [`OFF_HZ`] beside it ([`RadioLoop::write_split_freq`]).
+//! ⛔ A COPY IS DONE WHEN THE RADIO SHOWS IT. Hamlib answers "OK" to its own copy command whatever the
+//! radio said (newcat.c, "nothing to validate"). So the copy goes out raw, and the radio is asked
+//! what each VFO holds (`IF;`, `OI;`): before it, and VFO B again behind it. That names the mode and
+//! whether a tone is on, not which tone. So where VFO B has a tone on already, it is copied to without
+//! one first: a tone on it after that came with the second copy.
 //!
-//! ⛔ NOTHING GOES OUT INTO A KEY. The copy waits for the unkey, and the radio is asked for its PTT
-//! right ahead of it. A key of Nexus's waits for the copy as for a repeater's tone
-//! ([`RadioLoop::repeater_first`]).
+//! ⛔ FROM THE COPY UNTIL THE RADIO HAS TAKEN THE UPLINK, VFO B MAY HOLD THE DOWNLINK. Copy and uplink
+//! are one write, transmit is locked from it on by the split being unknown
+//! (`Engine::rig_split_unknown`), and the uplink is asked for again until it is taken, into a key at
+//! the radio too, which would be on the downlink. Hamlib is not told that VFO B changed, and answers
+//! an uplink equal to its note of VFO B with "OK" and sends nothing. So where the radio did not show
+//! the uplink on VFO B, it goes out twice, first [`OFF_HZ`] beside it
+//! ([`RadioLoop::write_split_freq`]).
+//!
+//! ⛔ NO COPY GOES INTO A KEY. The radio itself is asked right ahead of it (`TX;`), because Hamlib may
+//! answer its own PTT question from a note up to a second old. No answer is no copy. A key of
+//! Nexus's waits for the copy as for a repeater's tone ([`RadioLoop::repeater_first`]).
 //!
 //! WSJT-X has no such feature to follow.
 
 use super::*;
 
-/// Behind a copy the uplink is written this far beside itself first.
+/// The uplink is written this far beside itself first, where Hamlib may otherwise not send it.
 const OFF_HZ: u64 = 100;
-/// How long after a copy or an uplink the radio did not take it is asked again.
+/// How soon an uplink the radio did not take behind a copy is sent again.
+const LOST_AGAIN_MS: f64 = 500.0;
+/// How long after a copy the radio did not take it is asked again.
 const AGAIN_MS: f64 = 2_000.0;
-/// How many copies may go unanswered, or refused, before the tone is left to the operator.
+/// How many copies may go unanswered, or not carried out, before the tone is left to the operator.
 const TRIES: u8 = 3;
 
 /// What the CAT status says when the tone, `{{tone}}`, could not be put on the uplink VFO.
@@ -34,15 +44,66 @@ pub(super) const SAT_TONE_BY_HAND: &str =
     "Nexus could not put this satellite's {{tone}} Hz tone on \
      the uplink VFO: set it there by hand.";
 
-/// Is this radio known to keep one tone for each VFO, and to copy it with A to B? Then the receive
-/// VFO's goes off again behind the copy, and there is nothing left to check by hand.
+/// The Hamlib models known to keep a tone for each VFO, and to take it along with a copy of A to B.
 ///
-/// ⚠️ A MODEL, BECAUSE NOTHING ELSE SAYS IT. Hamlib does not, and a radio with one tone for both VFOs
-/// would lose it. Known of the FT-991 alone, from an operator's own log and table of a pass (#762):
-/// tone off on A with 67.0 Hz on B, which had got there by Hamlib's own copy. On every other radio the
-/// tone stays on A, where it does no harm.
-fn keeps_a_tone_per_vfo(rig_model: u32) -> bool {
-    rig_model == 1035
+/// ⚠️ A MODEL, BECAUSE NOTHING ELSE SAYS IT. Hamlib does not, and a copy overwrites all of VFO B. Known
+/// of the FT-991 alone, from an operator's own log and table of a pass (#762): tone off on A with
+/// 67.0 Hz on B, which had got there by Hamlib's own copy. A model joins when an owner has shown it.
+const COPIES: &[u32] = &[1035];
+
+/// What a VFO holds, as the radio gives it (`IF;`, `OI;`): two letters, a memory channel (3), the
+/// frequency (9), the clarifier (7), the mode, VFO or memory, the tone switch and four more.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Held {
+    hz: u64,
+    mode: u8,
+    /// `0` = no tone.
+    tone: u8,
+}
+
+impl Held {
+    fn read(rig: &mut Rig, ask: &str) -> Option<Held> {
+        let said = rig.send_raw(ask)?;
+        let b = said.as_bytes();
+        if b.len() != 28 || b[27] != b';' || b[..2] != ask.as_bytes()[..2] {
+            return None;
+        }
+        Some(Held {
+            hz: std::str::from_utf8(&b[5..14]).ok()?.parse().ok()?,
+            mode: b[21],
+            tone: b[23],
+        })
+    }
+
+    /// The mode, and whether a tone is on: which one it is, the radio does not say.
+    fn is_set_as(&self, other: &Held) -> bool {
+        self.mode == other.mode && self.tone == other.tone
+    }
+}
+
+/// Does the radio transmit, by its own answer? Hamlib's `t` may be a note of an earlier one, and with a
+/// radio keyed by a line of its CAT port it is that line.
+fn radio_transmits(rig: &mut Rig) -> Option<bool> {
+    match rig.send_raw("TX;")?.as_str() {
+        "TX0;" => Some(false),
+        "TX1;" | "TX2;" => Some(true),
+        _ => None,
+    }
+}
+
+/// What became of a copy.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Went {
+    /// The radio shows it on VFO B.
+    Shown,
+    /// The radio shows VFO B without it.
+    Refused,
+    /// It may have been done, or not.
+    Unanswered,
+    /// Not sent: the radio transmits.
+    NotIntoAKey,
+    /// Not sent: the radio did not answer.
+    Nowhere,
 }
 
 /// The uplink a tone is for: the tone (tenths of Hz, 0 = none) and the transponder's uplink.
@@ -72,14 +133,21 @@ pub(super) struct UplinkTone {
     settled: Option<Uplink>,
     /// …and it was set up: VFO A was copied to it.
     copied: bool,
-    /// Copies not answered, or refused.
+    /// What VFO B was shown to hold, and the dial it is worked on: the same bird picked again needs no
+    /// copy while neither has changed.
+    proven: Option<(Uplink, u64)>,
+    /// Copies not answered, or not carried out.
     tries: u8,
     /// From when (loop clock, ms) the radio may be asked again.
     again_at: f64,
-    /// This link has no copy command, or the radio refused it [`TRIES`] times.
+    /// The radio did not carry out a copy [`TRIES`] times on this link.
     no_copy: bool,
+    /// The tone the operator was told to set by hand.
+    by_hand: Option<f32>,
     /// VFO B may hold the downlink, and Hamlib's note of it is not to be relied on.
     overwritten: bool,
+    /// …but the radio has shown the uplink on it since.
+    shown: bool,
     on_receive: OnReceive,
     /// The tone VFO A had, where it is to be sent again: what the next one is a change from.
     had: Option<f32>,
@@ -94,6 +162,11 @@ impl UplinkTone {
 
     /// What VFO B holds is not known any more.
     pub(super) fn forget(&mut self) {
+        self.proven = None;
+        self.not_set_up();
+    }
+
+    fn not_set_up(&mut self) {
         (self.settled, self.copied) = (None, false);
         self.tries = 0;
         if self.wanted.is_some() && self.on_receive == OnReceive::AsSent {
@@ -103,13 +176,26 @@ impl UplinkTone {
 
     /// The repeater's settings were just taken: their tone is on the receive VFO.
     pub(super) fn sent_to_receive(&mut self) {
-        self.on_receive = OnReceive::AsSent;
+        self.on_receive = self.off_due();
         self.had = None;
+    }
+
+    /// With its tone on the uplink VFO, the receive VFO's is to go off.
+    fn off_due(&self) -> OnReceive {
+        match self.wanted {
+            Some((tone, _)) if tone > 0 && self.copied && !self.is_due() => OnReceive::OffDue(0),
+            _ => OnReceive::AsSent,
+        }
     }
 
     /// The tone on the receive VFO ahead of one that is sent again for a copy.
     pub(super) fn had(&self) -> Option<f32> {
         self.had
+    }
+
+    #[cfg(test)]
+    pub(super) fn left_by_hand(&self) -> Option<f32> {
+        self.by_hand
     }
 
     /// Is the uplink VFO still to be set up?
@@ -126,12 +212,30 @@ impl UplinkTone {
 }
 
 impl RadioLoop {
+    /// Is VFO A copied to VFO B on this radio ([`COPIES`])? `None`: it is not known which it is.
+    ///
+    /// ⛔ NOT WHERE HAMLIB KEYS IT BY A LINE OF THE CAT PORT. The microphone is never seen there
+    /// afterwards, so nobody would know of an over that was on the wrong frequency.
+    fn copies_to_the_uplink(&self) -> Option<bool> {
+        let model = match &self.rigctld_proc {
+            None => self.vfo_confirm.model()?,
+            Some(d) if d.is_hamlib() => self.applied.rig_model,
+            Some(_) => return Some(false),
+        };
+        Some(
+            COPIES.contains(&model)
+                && !keys_on_the_cat_port(&self.applied)
+                && !self.uplink_tone.no_copy,
+        )
+    }
+
     /// Ahead of the repeater's settings: which FM uplink is held on VFO B? With none held any more a
     /// tone switched off on the receive VFO is the repeater's own again, and goes out with it.
     pub(super) fn look_at_the_uplink(&mut self, engine: &Mutex<Engine>, rig: &Rig) {
         let uplink = {
             let eng = engine_lock(engine);
             eng.sat_uplink_on_the_radio(self.uplink_tone.overwritten)
+                .filter(|_| self.copies_to_the_uplink() == Some(true))
                 .filter(|_| {
                     rig.has_control() && eng.sat_tx_mode().is_some_and(|md| mode_is_fm_family(&md))
                 })
@@ -141,13 +245,31 @@ impl RadioLoop {
         if wanted != self.uplink_tone.wanted {
             self.uplink_tone.wanted = wanted;
             self.uplink_tone.again_at = 0.0;
-            self.uplink_tone.forget();
+            self.uplink_tone.not_set_up();
+            if wanted.is_some() && self.uplink_tone.proven.map(|p| p.0) == wanted {
+                (self.uplink_tone.settled, self.uplink_tone.copied) = (wanted, true);
+                self.uplink_tone.sent_to_receive();
+            }
         }
+        // Let go, VFO B is as it was until the radio is seen on another dial, or in another split.
+        let other_split = {
+            let eng = engine_lock(engine);
+            matches!(eng.standing_split(), Some((_, false)))
+        };
+        self.uplink_tone.proven = self.uplink_tone.proven.and_then(|(on, dial)| {
+            if self.uplink_tone.wanted == Some(on) {
+                Some((on, self.cur_dial))
+            } else {
+                (wanted.is_none() && dial == self.cur_dial && !other_split).then_some((on, dial))
+            }
+        });
         if self.uplink_tone.wanted.is_none() {
-            self.uplink_tone.forget();
+            self.uplink_tone.not_set_up();
             if self.uplink_tone.on_receive != OnReceive::AsSent {
                 self.uplink_tone.sent_to_receive();
+                let proven = self.uplink_tone.proven;
                 self.forget_repeater();
+                self.uplink_tone.proven = proven;
             }
         } else if self.uplink_tone.is_due()
             && self.uplink_tone.on_receive != OnReceive::AsSent
@@ -195,18 +317,25 @@ impl RadioLoop {
         if !(uplink_due || off_due) || now < self.uplink_tone.again_at || self.cat_link_down() {
             return None;
         }
+        // An over at the microphone is on the downlink then: the uplink goes into it, as a correction
+        // does. Nexus's own keys are locked.
+        let lost = self.uplink_tone.overwritten;
         {
             let eng = engine_lock(engine);
-            if eng.split_request_pending() || !self.may_move_the_vfo(&eng, now) || rig.keyed {
+            if eng.split_request_pending()
+                || rig.keyed
+                || self.manual_ptt_applied
+                || !(lost || self.may_move_the_vfo(&eng, now))
+            {
                 return None;
             }
         }
-        if rig.read_ptt() == Some(true) {
-            self.uplink_tone.again_at = now + RIG_PTT_POLL_MS;
-            return None;
-        }
         if !uplink_due {
             self.take_the_tone_off_receive(rig, now);
+            return None;
+        }
+        if !lost && radio_transmits(rig) == Some(true) {
+            self.uplink_tone.again_at = now + RIG_PTT_POLL_MS;
             return None;
         }
         if self.tone_refused() && !self.uplink_tone.overwritten {
@@ -214,8 +343,11 @@ impl RadioLoop {
             return None;
         }
         let mut eng = self.engine_for_split(engine)?;
-        self.uplink_tone.again_at = now + AGAIN_MS;
-        eng.ask_for_the_sat_uplink(self.uplink_tone.overwritten);
+        self.uplink_tone.again_at = now + if lost { LOST_AGAIN_MS } else { AGAIN_MS };
+        // ⛔ Asked for by Nexus and not by the pass, it opens nothing where the radio does not answer.
+        (self.uplink_tone.overwritten, self.uplink_tone.shown) = (true, false);
+        eng.rig_split_unknown();
+        eng.ask_for_the_sat_uplink(true);
         if eng.vfo_a_is_selected() {
             return eng.take_split_request();
         }
@@ -223,7 +355,7 @@ impl RadioLoop {
     }
 
     /// Between split on and the split's frequency: copy VFO A, with the bird's mode and tone in it, to
-    /// VFO B. `true` = done, or maybe done: VFO B is to get its frequency behind it.
+    /// VFO B, with the uplink `tx_hz` in the same write. `true` = done, or maybe done.
     pub(super) fn copy_the_tone_to_the_uplink(
         &mut self,
         engine: &Mutex<Engine>,
@@ -235,70 +367,104 @@ impl RadioLoop {
         if !self.uplink_tone.is_due() || self.repeater_due || rig.keyed {
             return false;
         }
-        let on_a;
         {
             let eng = engine_lock(engine);
             if eng.sat_uplink_acked_for(tx_hz).is_none() || !self.may_move_the_vfo(&eng, now) {
                 return false;
             }
-            // The split goes out without VFO A selected where the radio has no such select, or where
-            // Nexus's own CI-V names the VFO it writes: what a copy would copy is not known.
-            on_a = eng.vfo_a_is_selected();
         }
         let tone = self.cur_fm.2;
         // What the radio refused, FM or the tone, is not in VFO A.
-        if !on_a
-            || self.uplink_tone.no_copy
-            || !mode_is_fm_family(&self.last_mode)
-            || self.tone_refused()
-        {
+        if !mode_is_fm_family(&self.last_mode) || self.tone_refused() {
             self.leave_the_tone_to_the_operator(engine);
             return false;
         }
-        if rig.read_ptt() == Some(true) {
+        let a = Held::read(rig, "IF;").filter(|a| (a.tone != b'0') == (tone > 0.0));
+        let (Some(a), Some(before)) = (a, Held::read(rig, "OI;")) else {
+            self.missed_the_copy(engine, now, false);
             return false;
-        }
-        let copied = rig.copy_vfo_a_to_b();
-        if matches!(copied, Ok(false)) {
-            self.uplink_tone.no_copy = true;
-            self.leave_the_tone_to_the_operator(engine);
-            return false;
-        }
-        // ⛔ Unanswered, or refused by a driver that asks behind it, it may have been done.
-        self.uplink_tone.overwritten = true;
-        engine_lock(engine).rig_split_unknown();
-        match copied {
-            Ok(_) => {
-                self.uplink_tone.settled = self.uplink_tone.wanted;
-                self.uplink_tone.copied = true;
-                self.uplink_tone.tries = 0;
-                if keeps_a_tone_per_vfo(self.applied.rig_model) {
-                    engine_lock(engine).set_sat_tone_note(None);
-                    if tone > 0.0 {
-                        self.uplink_tone.on_receive = OnReceive::OffDue(0);
-                    }
+        };
+        // VFO B looks as it is to look, with a tone on: the last bird's, for all that shows. Copied
+        // once without a tone first, it can only have one again from the copy that brings this one.
+        if tone > 0.0 && before.is_set_as(&a) {
+            let without = Held { tone: b'0', ..a };
+            let went = match radio_transmits(rig) {
+                Some(true) => return false,
+                Some(false) if rig.write_tone(0.0).is_ok() => {
+                    self.copy_once(engine, rig, tx_hz, &without)
                 }
+                _ => Went::Nowhere,
+            };
+            let back = rig.write_tone(tone).is_ok();
+            if !back {
+                self.uplink_tone.on_receive = OnReceive::NotKnown;
             }
-            Err(e) => {
-                if self.uplink_tone.missed(now) {
-                    // Refused every time: this radio has no such command either.
-                    self.uplink_tone.no_copy = !is_link_fault(&e);
-                    self.leave_the_tone_to_the_operator(engine);
-                }
+            if went != Went::Shown || !back {
+                return self.not_shown(engine, now, went);
             }
+        }
+        let went = self.copy_once(engine, rig, tx_hz, &a);
+        if went != Went::Shown {
+            return self.not_shown(engine, now, went);
+        }
+        self.uplink_tone.settled = self.uplink_tone.wanted;
+        self.uplink_tone.copied = true;
+        self.uplink_tone.tries = 0;
+        self.uplink_tone.proven = self.uplink_tone.wanted.map(|on| (on, self.cur_dial));
+        self.uplink_tone.on_receive = self.uplink_tone.off_due();
+        if self.uplink_tone.by_hand.take().is_some() {
+            let note = (tone > 0.0).then(|| sat_split_tone_note(tone));
+            engine_lock(engine).set_sat_tone_note(note);
         }
         true
     }
 
-    /// The split's frequency. Behind a copy past Hamlib's own note of VFO B (the module header).
-    pub(super) fn write_split_freq(&mut self, rig: &mut Rig, tx_hz: u64) -> std::io::Result<()> {
-        if self.uplink_tone.overwritten {
-            rig.set_split_freq(tx_hz + OFF_HZ)?;
-            rig.set_split_freq(tx_hz)?;
-            self.uplink_tone.overwritten = false;
-            return Ok(());
+    /// One copy of VFO A to VFO B, with the uplink behind it, and does VFO B look like `a` then?
+    fn copy_once(&mut self, engine: &Mutex<Engine>, rig: &mut Rig, tx_hz: u64, a: &Held) -> Went {
+        // ⭐ `AB;` names both its VFOs: whichever Nexus or Hamlib takes for selected, A goes to B.
+        match radio_transmits(rig) {
+            Some(false) => {}
+            Some(true) => return Went::NotIntoAKey,
+            None => return Went::Nowhere,
         }
-        rig.set_split_freq(tx_hz)
+        // ⛔ Unanswered, it may have been done all the same.
+        (self.uplink_tone.overwritten, self.uplink_tone.shown) = (true, false);
+        engine_lock(engine).rig_split_unknown();
+        let taken = rig.send_raw_set(&format!("AB;FB{tx_hz:09};"));
+        // (A `?;` to the copy itself may come in as the first answer.)
+        let b = Held::read(rig, "OI;").or_else(|| Held::read(rig, "OI;"));
+        self.uplink_tone.shown = b.is_some_and(|b| b.hz == tx_hz);
+        match b {
+            Some(b) if taken && b.is_set_as(a) => Went::Shown,
+            Some(_) if taken => Went::Refused,
+            _ => Went::Unanswered,
+        }
+    }
+
+    /// No copy, or none the radio shows on VFO B. `true`: VFO B may have been overwritten.
+    fn not_shown(&mut self, engine: &Mutex<Engine>, now: f64, went: Went) -> bool {
+        if went != Went::NotIntoAKey {
+            self.missed_the_copy(engine, now, went == Went::Refused);
+        }
+        self.uplink_tone.overwritten
+    }
+
+    /// The copy did not go out, or the radio does not show it on VFO B (`said`: it answered so).
+    fn missed_the_copy(&mut self, engine: &Mutex<Engine>, now: f64, said: bool) {
+        if self.uplink_tone.missed(now) {
+            self.uplink_tone.no_copy = said;
+            self.leave_the_tone_to_the_operator(engine);
+        }
+    }
+
+    /// The split's frequency. Behind a copy that the radio did not show with the uplink on it, past Hamlib's own note of VFO B (the module header).
+    pub(super) fn write_split_freq(&mut self, rig: &mut Rig, tx_hz: u64) -> std::io::Result<()> {
+        if self.uplink_tone.overwritten && !std::mem::take(&mut self.uplink_tone.shown) {
+            rig.set_split_freq(tx_hz + OFF_HZ)?;
+        }
+        rig.set_split_freq(tx_hz)?;
+        self.uplink_tone.overwritten = false;
+        Ok(())
     }
 
     /// The TX VFO's mode was written, with `sent` its answer. Some drivers copy A to B themselves for
@@ -312,7 +478,7 @@ impl RadioLoop {
         now: f64,
     ) -> bool {
         if !copied {
-            if self.uplink_tone.copied {
+            if self.uplink_tone.on_receive == OnReceive::Off {
                 self.uplink_tone.forget();
             }
             return false;
@@ -333,6 +499,10 @@ impl RadioLoop {
         let OnReceive::OffDue(missed) = self.uplink_tone.on_receive else {
             return;
         };
+        if radio_transmits(rig) == Some(true) {
+            self.uplink_tone.again_at = now + RIG_PTT_POLL_MS;
+            return;
+        }
         let taken = rig.write_tone(0.0).is_ok();
         self.uplink_tone.on_receive = if taken || missed + 1 >= TRIES {
             OnReceive::Off
@@ -350,11 +520,19 @@ impl RadioLoop {
         self.say_the_tone_is_set_by_hand(engine);
     }
 
+    /// The uplink went out on a radio that is not copied, or is on the Sub: its tone did not.
+    pub(super) fn say_what_the_uplink_did_not_get(&mut self, engine: &Mutex<Engine>) {
+        if self.split_on_sub || self.copies_to_the_uplink() == Some(false) {
+            self.say_the_tone_is_set_by_hand(engine);
+        }
+    }
+
     /// Nothing to say of a bird without a tone, but that the last one's went off
     /// ([`sat_split_tone_note`]).
-    pub(super) fn say_the_tone_is_set_by_hand(&self, engine: &Mutex<Engine>) {
+    fn say_the_tone_is_set_by_hand(&mut self, engine: &Mutex<Engine>) {
         let tone = self.cur_fm.2;
         if tone > 0.0 {
+            self.uplink_tone.by_hand = Some(tone);
             let note = SAT_TONE_BY_HAND.replace("{{tone}}", &format!("{tone:.1}"));
             engine_lock(engine).set_sat_tone_note(Some(note));
         }

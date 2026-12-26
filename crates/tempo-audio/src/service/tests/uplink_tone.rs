@@ -4,7 +4,9 @@
 //! FT-991 to (#762), and does to them what Hamlib 4.7.1 does, read in its source and seen on the wire
 //! with a real rigctld: `C` writes VFO A's tone whatever it is told; an FT-991's `X` copies A to B
 //! (`AB;`) and puts B's frequency back, unless its cache says B is in that mode; `I` equal to its
-//! cached VFO B is answered "OK" and not sent; `G CPY` copies and leaves both caches as they were.
+//! cached VFO B is answered "OK" and not sent; its own copy and a raw write leave both caches as they
+//! were, and are answered "OK" whatever the radio said; a raw read is the radio's own answer, and `t`
+//! may be Hamlib's memory.
 
 use super::super::uplink_tone::SAT_TONE_BY_HAND;
 use super::cw_stop::logging_rigctld;
@@ -16,6 +18,18 @@ const FT991: u32 = 1035;
 /// Hamlib gives it no copy command.
 const FT857: u32 = 1022;
 const TS2000: u32 = 2014;
+const IC705: u32 = 3085;
+
+/// What the radio makes of `AB;`.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+enum Copy {
+    #[default]
+    Takes,
+    /// `?;`, or nothing at all: Hamlib says "OK" to either.
+    Not,
+    /// All but the tone.
+    NoTone,
+}
 
 #[derive(Clone, Default, Debug, PartialEq)]
 struct Vfo {
@@ -46,6 +60,15 @@ struct Radio {
     mic: bool,
     /// What becomes of the lines that start so, and how many of them.
     fault: Option<(&'static str, Fault, usize)>,
+    /// The same from the next copy on.
+    behind_a_copy: Option<(&'static str, Fault, usize)>,
+    copy: Copy,
+    /// The microphone is pressed as the copy arrives.
+    mic_at_the_copy: bool,
+    /// The uplink written with the copy is lost.
+    loses_the_uplink: bool,
+    /// Hamlib never sees the microphone: `t` says no.
+    t_is_blind: bool,
     /// Nothing is answered.
     silent: bool,
     /// What each key went out on.
@@ -72,6 +95,9 @@ impl Radio {
         if self.silent {
             return Some("RPRT -5\n".into());
         }
+        if line.starts_with("W AB") {
+            self.fault = self.behind_a_copy.take().or(self.fault);
+        }
         let hit = self.fault.filter(|(l, _, n)| *n > 0 && line.starts_with(l));
         if let Some((l, fault, n)) = hit {
             self.fault = Some((l, fault, n - 1));
@@ -92,6 +118,30 @@ impl Radio {
         self.obey(verb, arg)
     }
 
+    fn copy_a_to_b(&mut self) {
+        let tone = self.b.tone;
+        match self.copy {
+            Copy::Takes => self.b = self.a.clone(),
+            Copy::Not => {}
+            Copy::NoTone => {
+                self.b = self.a.clone();
+                self.b.tone = tone;
+            }
+        }
+    }
+
+    /// `IF;` and `OI;`: what a VFO holds, as the FT-991's CAT manual gives it.
+    fn holds(name: &str, v: &Vfo) -> String {
+        let mode = match v.mode.as_str() {
+            "FM" => '4',
+            "LSB" => '1',
+            "USB" => '2',
+            _ => 'C',
+        };
+        let tone = if v.tone > 0 { '2' } else { '0' };
+        format!("{name}001{:09}+000000{mode}0{tone}000;\0", v.hz)
+    }
+
     fn obey(&mut self, verb: &str, arg: &str) -> Option<String> {
         match verb {
             "\\dump_caps" => return Some(format!("Caps dump for model: {}\n", self.model)),
@@ -103,25 +153,47 @@ impl Radio {
                 self.noted_hz = arg.parse().unwrap();
                 self.b.hz = self.noted_hz;
             }
-            "W" if arg.starts_with("FB") => {
-                self.b.hz = arg[2..].trim_end_matches(';').parse().unwrap();
+            "W" => {
+                for raw in arg.split_terminator(';') {
+                    if raw == "AB" {
+                        self.mic |= std::mem::take(&mut self.mic_at_the_copy);
+                        self.copy_a_to_b();
+                    } else if !std::mem::take(&mut self.loses_the_uplink) {
+                        self.b.hz = raw[2..].parse().unwrap();
+                    }
+                }
+                return Some("\0".into());
+            }
+            "w" => {
+                return Some(match arg {
+                    "IF;" => Self::holds("IF", &self.a),
+                    "OI;" => Self::holds("OI", &self.b),
+                    "TX;" if self.mic => "TX2;\0".into(),
+                    "TX;" => format!("TX{};\0", u8::from(self.keyed)),
+                    _ => "?;\0".into(),
+                })
             }
             "X" if self.noted_mode != arg => {
+                self.noted_mode = arg.into();
                 if self.model == FT991 {
                     let hz = self.b.hz;
-                    self.b = self.a.clone();
+                    self.copy_a_to_b();
                     self.b.hz = hz;
                 }
-                self.noted_mode = arg.into();
-                self.b.mode = arg.into();
+                if self.model != FT991 || self.copy != Copy::Not {
+                    self.b.mode = arg.into();
+                }
             }
             "G" if self.model == FT857 => return Some("RPRT -11\n".into()),
-            "G" => self.b = self.a.clone(),
+            "G" => self.copy_a_to_b(),
             "f" if self.keyed || self.mic => return Some(format!("{}\n", self.transmits().hz)),
             "f" => return Some(format!("{}\n", self.a.hz)),
             "m" => return Some(format!("{}\n15000\n", self.a.mode)),
             "s" => return Some(format!("{}\nVFOB\n", u8::from(self.split))),
-            "t" => return Some(format!("{}\n", u8::from(self.keyed || self.mic))),
+            "t" => {
+                let seen = self.keyed || (self.mic && !self.t_is_blind);
+                return Some(format!("{}\n", u8::from(seen)));
+            }
             "T" => {
                 self.keyed = arg != "0";
                 if self.keyed {
@@ -192,7 +264,19 @@ impl Pass {
             clock_ms: 1_000_000,
         };
         s.go(20);
+        s.meet_the_radio();
         s
+    }
+
+    /// Until the rigctld on this address has named the radio behind it.
+    fn meet_the_radio(&mut self) {
+        for _ in 0..200 {
+            if self.state.vfo_confirm.model().is_some() {
+                return;
+            }
+            self.step();
+        }
+        panic!("scene: no caps were read");
     }
 
     fn step(&mut self) {
@@ -325,6 +409,15 @@ fn by_hand(tone: &str) -> String {
     SAT_TONE_BY_HAND.replace("{{tone}}", tone)
 }
 
+fn check(tone: &str) -> String {
+    SAT_SPLIT_TONE_CHANGED.replace("{{tone}}", tone)
+}
+
+fn copies(wire: &[String]) -> usize {
+    let copy = |l: &&String| l.starts_with('G') || l.starts_with("W AB");
+    wire.iter().filter(copy).count()
+}
+
 /// ⛔ EVERY FM BIRD IN TURN: another tone, the same one, none, and behind an SSB bird.
 #[test]
 fn the_tone_is_on_the_uplink_and_none_on_receive() {
@@ -339,11 +432,10 @@ fn the_tone_is_on_the_uplink_and_none_on_receive() {
         s.pick(bird, FM);
         s.go(4);
         s.works(bird, tone, 0, "in turn");
-        assert!(
-            s.says().starts_with("split ON"),
-            "nothing to check: {}",
-            s.says()
-        );
+        assert!(!s.says().contains("by hand"), "{}", s.says());
+        if bird == PO101 {
+            assert!(s.says().starts_with(&check("141.3")), "{}", s.says());
+        }
     }
     s.pick(("RS-44", 145_965_000, 435_640_000), DownlinkClass::Usb);
     s.go(6);
@@ -369,11 +461,12 @@ fn a_key_pressed_with_the_pick_goes_out_with_the_tone() {
 
 #[test]
 fn other_use_between_two_birds() {
-    for between in ["20 m", "repeater", "let go"] {
+    for between in ["20 m", "repeater", "A/B looked at"] {
         for (next, tone) in [(PO101, 1413), (SO50_FM, 670), (TEVEL, 0)] {
             let mut s = Pass::new(FT991);
             s.pick(SO50_FM, FM);
             s.go(4);
+            let bird_b = SO50_FM.1;
             match between {
                 "20 m" => s.qsy(14.25, "20m"),
                 "repeater" => {
@@ -384,7 +477,12 @@ fn other_use_between_two_birds() {
             }
             s.go(6);
             // Someone looked at VFO B, and left it with another tone.
-            s.radio.lock().unwrap().b.tone = 885;
+            let dial = std::mem::replace(&mut s.radio.lock().unwrap().a.hz, bird_b);
+            s.go(20);
+            let mut r = s.radio.lock().unwrap();
+            (r.a.hz, r.b.tone) = (dial, 885);
+            drop(r);
+            s.go(20);
             s.pick(next, FM);
             s.go(4);
             s.works(next, tone, 0, between);
@@ -445,7 +543,7 @@ fn a_silent_radio_at_the_first_pick() {
 #[test]
 fn locked_until_the_radio_took_the_uplink() {
     for fault in [Fault::Refused, Fault::LostNotTaken, Fault::LostTaken] {
-        for verb in ["G", "I", "X", "I 145990100", "I 145990000", "C 0"] {
+        for verb in ["w IF", "w OI", "w TX", "W AB", "I", "X", "C 0"] {
             for n in [1, 2, 30] {
                 let mut s = Pass::new(FT991);
                 s.pick(PO101, FM);
@@ -467,8 +565,9 @@ fn locked_until_the_radio_took_the_uplink() {
                 assert!(!s.locked(), "locked for ever: {what}: {}", s.says());
                 let r = s.radio.lock().unwrap().b.clone();
                 assert_eq!(r.hz, ISS.1, "{what}");
-                // A copy refused for good is said, and VFO B keeps what Hamlib put there.
-                if verb == "G" && n == 30 {
+                // A copy that never went out is said, and VFO B keeps what it held.
+                let never = verb.starts_with('w') || ["W AB", "C 0"].contains(&verb);
+                if never && n == 30 {
                     assert!(
                         s.says().starts_with(&by_hand("67.0")),
                         "{what}: {}",
@@ -505,10 +604,10 @@ fn nothing_is_written_into_a_key() {
     s.go(12);
     s.pick(ISS, FM);
     s.go(20);
-    let copies: Vec<_> = s.radio.lock().unwrap().into_a_key.clone();
+    let into: Vec<_> = s.radio.lock().unwrap().into_a_key.clone();
     assert!(
-        !copies.iter().any(|l| l.starts_with(['G', 'C'])),
-        "{copies:?}"
+        copies(&into) == 0 && !into.iter().any(|l| l.starts_with('C')),
+        "{into:?}"
     );
     let mut r = s.radio.lock().unwrap();
     r.into_a_key.clear();
@@ -518,23 +617,28 @@ fn nothing_is_written_into_a_key() {
     s.works(ISS, 670, 0, "picked under the microphone");
 }
 
-/// The microphone pressed since the last PTT read: the radio is asked right ahead of the copy.
+/// The microphone pressed since the last PTT read: the radio itself is asked right ahead of the
+/// copy, for what Hamlib says of it may be a memory.
 #[test]
 fn the_microphone_pressed_just_before_the_copy_holds_it() {
-    let mut s = Pass::new(FT991);
-    s.pick(SO50_FM, FM);
-    s.go(12);
-    s.radio.lock().unwrap().mic = true;
-    s.pick(PO101, FM);
-    s.go(6);
-    let into = s.radio.lock().unwrap().into_a_key.clone();
-    assert!(!into.iter().any(|l| l.starts_with('G')), "{into:?}");
-    let mut r = s.radio.lock().unwrap();
-    r.into_a_key.clear();
-    r.mic = false;
-    drop(r);
-    s.go(40);
-    s.works(PO101, 1413, 0, "behind the microphone");
+    for blind in [false, true] {
+        let mut s = Pass::new(FT991);
+        s.pick(SO50_FM, FM);
+        s.go(12);
+        s.radio.lock().unwrap().mic = true;
+        s.radio.lock().unwrap().t_is_blind = blind;
+        s.pick(PO101, FM);
+        s.go(30);
+        let into = s.radio.lock().unwrap().into_a_key.clone();
+        assert_eq!(copies(&into), 0, "{into:?}");
+        assert!(!into.contains(&"C 0".to_string()), "{into:?}");
+        let mut r = s.radio.lock().unwrap();
+        r.into_a_key.clear();
+        r.mic = false;
+        drop(r);
+        s.go(40);
+        s.works(PO101, 1413, 0, "behind the microphone");
+    }
 }
 
 /// Corrections of a pass go on into an over, as ever, and nothing of the tone with them, a copy due or
@@ -565,13 +669,12 @@ fn a_correction_in_an_over_copies_nothing() {
         assert!(s.radio.lock().unwrap().keyed, "scene");
         assert!(wire.iter().any(|l| l.starts_with("I ")), "scene: {wire:?}");
         assert!(
-            !wire.iter().any(|l| l.starts_with(['G', 'C', 'X'])),
+            copies(&wire) == 0 && !wire.iter().any(|l| l.starts_with(['C', 'X'])),
             "{wire:?}"
         );
         s.engine.lock().unwrap().set_ptt(false);
         s.go(30);
-        let copies = s.wire(sent).iter().filter(|l| *l == "G CPY").count();
-        assert_eq!(copies, usize::from(due));
+        assert_eq!(copies(&s.wire(sent)), 2 * usize::from(due));
         assert_eq!(s.radio.lock().unwrap().b.tone, 670);
     }
 }
@@ -598,53 +701,271 @@ fn a_tone_the_radio_refuses() {
         .sat_doppler_tick(-6.0, clock, false);
     s.go(4);
     assert!(s.says().starts_with(&by_hand("67.0")), "{}", s.says());
-    assert!(
-        !s.wire(0).iter().any(|l| l.starts_with('G')),
-        "nothing to copy"
-    );
+    assert_eq!(copies(&s.wire(0)), 0, "nothing to copy");
     assert_eq!(s.over(4).map(|key| key.1), Some(0), "as before");
 }
 
+/// ⛔ ANY OTHER RADIO IS SENT WHAT IT ALWAYS WAS, and so is an FT-991 that Hamlib keys by a line of the
+/// CAT port, where the microphone is never seen; its operator is told to set the tone.
 #[test]
-fn a_radio_that_cannot_copy_works_as_before() {
-    let mut s = Pass::new(FT857);
-    s.pick(SO50_FM, FM);
-    s.go(1);
-    assert!(!s.locked());
-    s.go(4);
-    assert!(s.says().starts_with(&by_hand("67.0")), "{}", s.says());
-    s.pick(PO101, FM);
-    s.go(5);
-    assert!(s.says().starts_with(&by_hand("141.3")), "{}", s.says());
-    assert_eq!(s.over(4), Some((PO101.1, 0)));
-    s.pick(TEVEL, FM);
-    s.go(5);
-    assert!(s.says().starts_with(SAT_SPLIT_TONE_OFF), "{}", s.says());
-    let wire = s.wire(0);
-    assert_eq!(wire.iter().filter(|l| *l == "G CPY").count(), 1, "{wire:?}");
-    for (up, n) in [(SO50_FM.1, 1), (PO101.1, 1), (TEVEL.1, 1)] {
-        assert_eq!(
-            wire.iter().filter(|l| **l == format!("I {up}")).count(),
-            n,
-            "{wire:?}"
+fn other_radios_get_what_they_always_got_and_the_words() {
+    for (model, line) in [
+        (FT857, ""),
+        (TS2000, ""),
+        (IC705, ""),
+        (FT991, "rts"),
+        (FT991, "dtr"),
+    ] {
+        let mut s = Pass::new(model);
+        if !line.is_empty() {
+            let mut e = s.engine.lock().unwrap();
+            let mut set = e.settings().clone();
+            (set.ptt_method, set.serial_port) = (line.into(), "COM7".into());
+            e.apply_settings(set);
+            drop(e);
+            s.state.applied = Transport::from_settings(s.engine.lock().unwrap().settings());
+            assert!(keys_on_the_cat_port(&s.state.applied), "scene");
+            s.go(20);
+        }
+        let sent = s.sent();
+        for (bird, tone) in [(SO50_FM, "67.0"), (PO101, "141.3"), (ISS, "67.0")] {
+            s.pick(bird, FM);
+            s.go(1);
+            assert!(!s.locked(), "{model}");
+            s.go(4);
+            assert!(
+                s.says().starts_with(&by_hand(tone)),
+                "{model} {line}: {}",
+                s.says()
+            );
+        }
+        s.pick(TEVEL, FM);
+        s.go(30);
+        assert!(s.says().starts_with(SAT_SPLIT_TONE_OFF), "{}", s.says());
+        let raw = s.log.lock().unwrap()[sent..].to_vec();
+        assert!(
+            !raw.iter().any(|l| ["G", "W AB", "w IF", "w OI", "w TX"]
+                .iter()
+                .any(|v| l.starts_with(v))),
+            "{model} {line}: {raw:?}"
         );
+        let of = |v: char| -> Vec<_> { raw.iter().filter(|l| l.starts_with(v)).cloned().collect() };
+        assert_eq!(
+            of('C'),
+            ["C 670", "C 1413", "C 670", "C 0"],
+            "{model} {line}"
+        );
+        assert_eq!(
+            of('I'),
+            ["I 145850000", "I 437500000", "I 145990000", "I 145970000"],
+            "{model} {line}"
+        );
+        assert!(!s.state.uplink_tone_waits());
     }
-    assert_eq!(s.radio.lock().unwrap().a.tone, 0);
 }
 
-/// A radio of which it is not known that each VFO has a tone keeps it on VFO A too, and the operator
-/// is still asked to look.
+/// ⛔ A COPY THE RADIO DID NOT CARRY OUT IS NOTICED, though Hamlib says "OK": refused, nothing done, or
+/// the tone left out; and whatever VFO B held before, FM with some other tone on included.
 #[test]
-fn other_radios_with_a_copy_keep_the_tone_on_a() {
-    let mut s = Pass::new(TS2000);
-    for (bird, tone) in [(SO50_FM, 670), (PO101, 1413), (ISS, 670)] {
-        s.pick(bird, FM);
-        s.go(5);
-        s.works(bird, tone, tone, "TS-2000");
+fn a_copy_not_carried_out_is_noticed() {
+    for copy in [Copy::Not, Copy::NoTone] {
+        for before in [("USB", 0), ("FM", 0), ("FM", 885)] {
+            let mut s = Pass::new(FT991);
+            {
+                let mut r = s.radio.lock().unwrap();
+                r.copy = copy;
+                (r.b.mode, r.b.tone) = (before.0.into(), before.1);
+            }
+            let what = format!("{copy:?}, VFO B {before:?}");
+            for (bird, tone, words) in [(SO50_FM, 670, "67.0"), (PO101, 1413, "141.3")] {
+                s.pick(bird, FM);
+                s.go(80);
+                assert!(!s.locked(), "{what}: {}", s.says());
+                assert_eq!(s.radio.lock().unwrap().b.hz, bird.1, "{what}");
+                assert_ne!(s.radio.lock().unwrap().b.tone, tone, "scene");
+                let said = s.says();
+                assert!(
+                    said.starts_with(&by_hand(words)),
+                    "{what}, {}: {said}",
+                    bird.0
+                );
+                assert_eq!(s.radio.lock().unwrap().a.tone, tone, "{what}: kept on A");
+            }
+            // Refused every time, it is not asked for ever.
+            assert_eq!(copies(&s.wire(0)), 3, "{what}: {:?}", s.wire(0));
+        }
     }
-    assert!(s
-        .says()
-        .starts_with(&SAT_SPLIT_TONE_CHANGED.replace("{{tone}}", "67.0")));
+}
+
+/// The copy and the uplink are one write, and an uplink the radio shows on VFO B goes out once.
+#[test]
+fn the_uplink_is_in_the_same_write_as_the_copy() {
+    let mut s = Pass::new(FT991);
+    s.pick(SO50_FM, FM);
+    s.go(6);
+    let wire = s.wire(0);
+    assert_eq!(copies(&wire), 1, "{wire:?}");
+    assert!(wire.contains(&"W AB;FB145850000; 0".into()), "{wire:?}");
+    let ups: Vec<_> = wire.iter().filter(|l| l.starts_with('I')).collect();
+    assert_eq!(ups, ["I 145850000"], "{wire:?}");
+}
+
+/// ⛔ THE UPLINK LOST BEHIND THE COPY, WITH THE MICROPHONE PRESSED IN BETWEEN: that over is on the
+/// downlink. So the uplink is written again into the key, as soon as the radio takes it, and until
+/// then the status says that it did not.
+#[test]
+fn an_uplink_lost_under_the_microphone_is_written_into_the_over() {
+    for blind in [false, true] {
+        let mut s = Pass::new(FT991);
+        s.pick(SO50_FM, FM);
+        s.go(12);
+        {
+            let mut r = s.radio.lock().unwrap();
+            r.mic_at_the_copy = true;
+            r.loses_the_uplink = true;
+            r.t_is_blind = blind;
+            r.behind_a_copy = Some(("I", Fault::LostNotTaken, 4));
+        }
+        s.pick(PO101, FM);
+        s.go(3);
+        assert!(s.radio.lock().unwrap().mic, "scene");
+        assert_eq!(
+            s.radio.lock().unwrap().b.hz,
+            PO101.2,
+            "scene: on the downlink"
+        );
+        assert!(
+            s.locked() && s.says().contains("transmit is held"),
+            "{}",
+            s.says()
+        );
+        s.go(27);
+        assert!(s.radio.lock().unwrap().mic, "scene");
+        assert_eq!(s.radio.lock().unwrap().b.hz, PO101.1, "{:?}", s.wire(0));
+        let mut r = s.radio.lock().unwrap();
+        assert_eq!(copies(&r.into_a_key), 0, "no other copy into the key");
+        r.into_a_key.clear();
+        r.mic = false;
+        drop(r);
+        s.go(60);
+        s.works(PO101, 1413, 0, "after that over");
+    }
+}
+
+/// The same bird again: nothing is copied while VFO B still holds what was proven to be on it.
+#[test]
+fn the_same_bird_again_is_not_copied_again() {
+    for let_go in [0, 1, 6, 40] {
+        let mut s = Pass::new(FT991);
+        s.pick(SO50_FM, FM);
+        s.go(6);
+        assert_eq!(copies(&s.wire(0)), 1, "scene");
+        for _ in 0..3 {
+            if let_go > 0 {
+                s.let_go();
+                s.go(let_go);
+            }
+            s.pick(SO50_FM, FM);
+            s.go(6);
+        }
+        assert_eq!(copies(&s.wire(0)), 1, "{let_go}: {:?}", s.wire(0));
+        s.works(SO50_FM, 670, 0, "again");
+        // Another bird in between, and it is.
+        s.pick(PO101, FM);
+        s.go(6);
+        s.pick(SO50_FM, FM);
+        s.go(6);
+        assert!(copies(&s.wire(0)) > 1);
+        s.works(SO50_FM, 670, 0, "behind another");
+    }
+}
+
+/// A key pressed while the copy is still to come, because the radio was silent when it was due, waits.
+#[test]
+fn a_key_waits_for_a_copy_that_is_due() {
+    let mut s = Pass::new(FT991);
+    s.pick(SO50_FM, FM);
+    s.go(6);
+    s.radio.lock().unwrap().fault = Some(("w OI", Fault::LostNotTaken, 1));
+    s.pick(PO101, FM);
+    s.go(2);
+    assert!(!s.locked() && s.state.uplink_tone_waits(), "scene");
+    assert_eq!(s.over(40), Some((PO101.1, 1413)), "{:?}", s.wire(0));
+}
+
+/// A copy refused on one link is asked again on the next: another daemon, or the radio put right.
+#[test]
+fn a_new_link_is_asked_for_the_copy_again() {
+    let mut s = Pass::new(FT991);
+    s.radio.lock().unwrap().copy = Copy::Not;
+    s.pick(SO50_FM, FM);
+    s.go(80);
+    assert!(
+        s.says().starts_with(&by_hand("67.0")),
+        "scene: {}",
+        s.says()
+    );
+    s.radio.lock().unwrap().copy = Copy::Takes;
+    s.pick(ISS, FM);
+    s.go(40);
+    assert_eq!(copies(&s.wire(0)), 3, "scene: not on this one");
+    s.state.uplink_tone.new_link();
+    s.state.forget_repeater();
+    s.go(40);
+    s.works(ISS, 670, 0, "on the next link");
+    assert!(!s.says().contains("by hand"), "{}", s.says());
+}
+
+/// ⛔ The TX mode behind a copy, unanswered: Hamlib's driver may have copied A to B for it and not put
+/// the uplink back. Locked again until the radio takes the uplink.
+#[test]
+fn a_tx_mode_not_answered_behind_the_copy_locks_again() {
+    let mut s = Pass::new(FT991);
+    s.radio.lock().unwrap().fault = Some(("X", Fault::LostTaken, 1));
+    s.pick(SO50_FM, FM);
+    while !s.wire(0).iter().any(|l| l.starts_with('X')) {
+        s.step();
+    }
+    assert!(s.locked(), "{}", s.says());
+    assert!(s.says().contains("transmit is held"), "{}", s.says());
+    s.go(40);
+    s.works(SO50_FM, 670, 0, "taken since");
+}
+
+/// What a copy would copy is VFO A in FM, or nothing is copied.
+#[test]
+fn nothing_is_copied_but_fm() {
+    let mut s = Pass::new(FT991);
+    s.radio.lock().unwrap().fault = Some(("M", Fault::Refused, 10_000));
+    s.pick(SO50_FM, FM);
+    s.go(60);
+    let wire = s.wire(0);
+    assert!(wire.iter().any(|l| l.starts_with("I ")), "scene: {wire:?}");
+    assert_eq!(copies(&wire), 0, "{wire:?}");
+    assert!(s.says().contains("by hand"), "{}", s.says());
+}
+
+/// The TX mode written with no copy ahead of it, and the tone off on VFO A by then: Hamlib's own copy
+/// may have taken it off VFO B too, so it is copied again.
+#[test]
+fn a_tx_mode_with_no_copy_ahead_brings_the_copy_again() {
+    let mut s = Pass::new(FT991);
+    s.pick(SO50_FM, FM);
+    s.go(6);
+    s.radio.lock().unwrap().noted_mode.clear();
+    s.state.last_split_mode = None;
+    s.pick(SO50_FM, FM);
+    s.clock_ms += 15_000;
+    let clock = s.clock_ms;
+    s.engine.lock().unwrap().set_sat_pass_engaged(true);
+    s.engine
+        .lock()
+        .unwrap()
+        .sat_doppler_tick(-6.0, clock, false);
+    s.go(40);
+    let sent = s.wire(0).iter().filter(|l| l.starts_with('X')).count();
+    assert_eq!(sent, 2, "scene: {:?}", s.wire(0));
+    assert_eq!(s.radio.lock().unwrap().b.tone, 670, "{:?}", s.wire(0));
 }
 
 #[test]
@@ -660,7 +981,7 @@ fn reconnect_restart_and_radio_switch() {
                 s.state = new_loop(&s.engine);
                 s.rig = Rig::rigctld(&s.addr);
                 s.state.ask_which_vfo_again();
-                s.go(10);
+                s.meet_the_radio();
                 s.pick(SO50_FM, FM);
             }
             "reconnect" => {
@@ -671,6 +992,7 @@ fn reconnect_restart_and_radio_switch() {
             _ => {
                 s.state.reset_for_handoff();
                 s.state.uplink_tone = Default::default();
+                s.meet_the_radio();
                 s.pick(SO50_FM, FM);
             }
         }
@@ -693,7 +1015,7 @@ fn no_fm_bird_no_copy() {
     s.go(10);
     let wire = s.wire(0);
     assert!(wire.iter().any(|l| l == "C 1000"), "scene: {wire:?}");
-    assert!(!wire.iter().any(|l| l.starts_with('G')), "{wire:?}");
+    assert_eq!(copies(&wire), 0, "{wire:?}");
     let twice = wire
         .windows(2)
         .any(|w| w[0].starts_with('I') && w[1].starts_with('I'));

@@ -103,9 +103,9 @@ const SPLIT_KEYED_OUTSIDE_PRIVILEGES: &str =
 /// changed by it.
 ///
 /// Why it is said at all: the tone goes out as one `C` with no VFO, so it lands on the receive
-/// VFO, and gets to the uplink VFO by the copy behind it (`uplink_tone.rs`). Whether a radio's copy
-/// takes the tone along is known of the FT-991 alone, which is told nothing; any other may be left
-/// with the last bird's tone on the uplink.
+/// VFO. An FT-991 gets it to the uplink VFO by a copy behind it (`uplink_tone.rs`), and is still asked
+/// to check until an owner has seen it there. Any other radio is told to set it by hand
+/// ([`uplink_tone::SAT_TONE_BY_HAND`]), and this stands where it is not known which radio it is.
 ///
 /// ⚠️ The UI matches these exact sentences to show them in the operator's language
 /// (`ui/src/features/catDetail.ts`, whose test reads these constants) — change both together.
@@ -19600,7 +19600,7 @@ impl RadioLoop {
                                     let split_may_stand = on
                                         .as_ref()
                                         .map_or_else(|e| !never_reached_the_radio(e), |()| true);
-                                    // An FM satellite's tone, from VFO A to VFO B.
+                                    // An FM satellite's tone, from VFO A to VFO B, with the uplink.
                                     let copied = on.is_ok()
                                         && tx_vfo == "VFOB"
                                         && self
@@ -19774,11 +19774,10 @@ impl RadioLoop {
                                             }
                                         }
                                         self.take_the_tone_off_receive(rig, now);
-                                        // The uplink on the Sub: the tone went to the Main.
-                                        if self.split_on_sub
+                                        if rig.has_control()
                                             && want_md.as_deref().is_some_and(mode_is_fm_family)
                                         {
-                                            self.say_the_tone_is_set_by_hand(engine);
+                                            self.say_what_the_uplink_did_not_get(engine);
                                         }
                                     }
                                 }
@@ -58436,7 +58435,7 @@ mod tests {
 
             assert_eq!(
                 split_verbs(&seen),
-                vec!["S 1 VFOB", "I 145850100", "I 145850000", want],
+                vec!["S 1 VFOB", "I 145850000", want],
                 "model {model}: the uplink rides VFO B in FM-D"
             );
             let lines = seen.lock().unwrap().clone();
@@ -61965,7 +61964,7 @@ mod tests {
         {
             let mut e = engine.lock().unwrap();
             let mut s = e.settings().clone();
-            s.rig_model = 3070;
+            s.rig_model = 1035;
             e.apply_settings(s);
             e.set_operating_mode("phone", false);
             if split {
@@ -62018,10 +62017,11 @@ mod tests {
     }
 
     /// ⭐ A TONE CHANGED UNDER A STANDING SATELLITE SPLIT IS SAID IN THE CAT STATUS. The tone goes
-    /// out on the receive VFO and is copied to the uplink VFO, and whether the copy takes it along is
-    /// known of the FT-991 alone. So AO-91 (no tone) then SO-50 (67.0 Hz) may leave the uplink
-    /// toneless on another radio: Nexus tells the operator there, both ways, and only when the
-    /// tone changed with the split held. What is sent is the same either way.
+    /// out on the receive VFO; on an FT-991 it reaches the uplink VFO only through the split's
+    /// TX-mode write, which is not sent again when the next bird is FM too. So AO-91 (no tone)
+    /// then SO-50 (67.0 Hz) can leave the uplink toneless, and Nexus cannot fix that for every
+    /// radio: it tells the operator, on every radio, both ways, and only when the tone changed
+    /// with the split held. What is sent is the same either way.
     #[test]
     fn a_tone_changed_while_the_satellite_split_stands_is_said() {
         let changed = SAT_SPLIT_TONE_CHANGED.replace("{{tone}}", "67.0");
@@ -62048,8 +62048,12 @@ mod tests {
             "off → 67.0 Hz is said: {:?}",
             r[1].1
         );
-        // The same tone: sent again ahead of the copy, and nothing to say.
-        assert_eq!(r[2].0, ["C 670"], "scene: the ISS's 67.0 Hz is SO-50's");
+        // The same tone: nothing to say (and nothing re-sent).
+        assert!(
+            r[2].0.is_empty(),
+            "scene: the ISS's 67.0 Hz is SO-50's: {:?}",
+            r[2].0
+        );
         assert!(
             !r[2].1.contains("Tone "),
             "an unchanged tone says nothing: {:?}",
@@ -62133,17 +62137,12 @@ mod tests {
     }
 
     impl ToneScene {
-        /// An IC-7100: the tone goes to VFO B with a copy, which nobody has seen on one.
         fn new() -> Self {
-            Self::on(3070)
-        }
-
-        fn on(model: u32) -> Self {
             let engine = Arc::new(Mutex::new(Engine::new("W9XYZ", "EN37", 0)));
             {
                 let mut e = engine.lock().unwrap();
                 let mut s = e.settings().clone();
-                s.rig_model = model;
+                s.rig_model = 1035;
                 e.apply_settings(s);
                 e.set_operating_mode("phone", false);
                 e.confirm_sat_uplink(None, Some(tempo_app::settings::SatVfoMap::ADownBUp));
@@ -62282,14 +62281,14 @@ mod tests {
     }
 
     /// DIWATA-2B (PO-101) as its listing gives it, 437.500 up and 145.900 down: the radio is told
-    /// 141.3 Hz (#733) before the copy and the uplink's mode write, which carry the tone to an
+    /// 141.3 Hz (#733) before the uplink's mode write, which is what carries the tone to an
     /// FT-991's uplink VFO, and Doppler corrections leave the tone alone.
     #[test]
     fn holding_diwata_2b_sends_141_3_hz_and_doppler_keeps_it() {
-        let mut s = ToneScene::on(1035);
+        let mut s = ToneScene::new();
         let fm = tempo_core::doppler::Transponder::channel(437_500_000, 145_900_000);
         s.hold("DIWATA-2B|FM VOICE", fm, FM_BIRD);
-        assert_eq!(s.tones(), ["C 1413", "C 0"], "on, and off on receive");
+        assert_eq!(s.tones(), ["C 1413"]);
         {
             let wire = s.wire.lock().unwrap();
             let at = |line: &str| wire.iter().position(|l| l.starts_with(line));
@@ -62303,11 +62302,7 @@ mod tests {
         for _ in 0..3 {
             s.doppler();
         }
-        assert_eq!(
-            s.tones(),
-            ["C 1413", "C 0"],
-            "the tone stands through the pass"
-        );
+        assert_eq!(s.tones(), ["C 1413"], "the tone stands through the pass");
     }
 
     /// A release leaves whatever the status says alone: a high-SWR halt is still there to read.

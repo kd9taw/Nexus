@@ -104,6 +104,11 @@ impl VfoConfirm {
         self.model = caps.and_then(|c| c.model);
     }
 
+    /// The Hamlib model behind the link, where the radio's `\dump_caps` named one.
+    pub(super) fn model(&self) -> Option<u32> {
+        self.model
+    }
+
     /// Another radio is in use: its dial has not been read.
     pub(super) fn new_radio(&mut self) {
         *self = VfoConfirm {
