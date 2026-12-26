@@ -446,6 +446,19 @@ impl BandFeatures {
         op_gate || regional_gate || regional_dx_gate
     }
 
+    /// Would the short window's own reports still make the evidence? On HF the census counts
+    /// stations over the whole base window, so the many heard in an opening that has ended would
+    /// make the next few chance reports look like another. (On VHF the distances are fresh.)
+    fn evidence_is_fresh(&self, cfg: &OpeningConfig) -> bool {
+        let r = self.rates();
+        let count = |rate: f32| (rate * cfg.short_w as f32 / 60.0).round() as usize;
+        let mut f = self.clone();
+        f.unique_far_tx = f.unique_far_tx.min(count(r.heard));
+        f.unique_far_rx = f.unique_far_rx.min(count(r.heard_me));
+        f.unique_stations = f.unique_stations.min(2 * count(r.others));
+        self.band.is_vhf() || f.evidence(cfg)
+    }
+
     /// The short-window rates apart, because they come and go for different reasons.
     fn rates(&self) -> Rates {
         Rates {
@@ -477,6 +490,8 @@ pub struct BandSignal {
     /// A feed that was there earlier is silent, or came back within the last short window: what
     /// is missing now says nothing about the band.
     pub feed_gap: bool,
+    /// The evidence stands on reports of the last short window; only such a rise is news.
+    pub fresh: bool,
 }
 
 /// How many reports typically arrive together, for the chance spread in [`Usual::of`].
@@ -1192,6 +1207,7 @@ pub fn classify_signal(bf: BandFeatures, wx: &SpaceWx, cfg: &OpeningConfig) -> B
         warm,
         usual: Some(usual),
         feed_gap: false,
+        fresh: true,
     }
 }
 
@@ -1509,6 +1525,7 @@ impl OpeningTracker {
                 let mut out = classify_signal(f, wx, cfg);
                 out.usual = known.map(|(_, u)| u);
                 out.feed_gap = feed_gap;
+                out.fresh = s.features.evidence_is_fresh(cfg);
                 let f = &out.features;
                 out.warm = match st.map(|st| st.usual.is_some()) {
                     // An opening on VHF ends with its distances: the local traffic it drew in
@@ -1606,7 +1623,8 @@ impl OpeningTracker {
                 st.open_windows = 0;
             }
 
-            let rose = usual.is_some() && st.open_windows >= cfg.enter_windows;
+            let fresh = sig.is_some_and(|s| s.fresh);
+            let rose = usual.is_some() && fresh && st.open_windows >= cfg.enter_windows;
             if !st.open || (plain && rose) {
                 if raw_open && (in_grace || usual.is_none() || rose) {
                     // A rise over the known usual after the grace is a genuine in-session onset →
@@ -2036,6 +2054,7 @@ mod tests {
             warm: true,
             usual: Some(Usual::silence(&OpeningConfig::default())),
             feed_gap: false,
+            fresh: true,
         }
     }
     fn closed_sig(band: Band) -> BandSignal {
@@ -2049,6 +2068,7 @@ mod tests {
             warm: false,
             usual: Some(Usual::silence(&OpeningConfig::default())),
             feed_gap: false,
+            fresh: true,
         }
     }
 
@@ -3164,6 +3184,7 @@ mod tests {
             warm: false,
             usual: Some(Usual::silence(&OpeningConfig::default())),
             feed_gap: false,
+            fresh: true,
         }
     }
 

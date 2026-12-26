@@ -464,6 +464,46 @@ fn a_morning_opening_after_a_night_of_a_few_reports_is_announced_once() {
     assert_eq!(known, 1, "{:?}", said.log);
 }
 
+/// The stations heard in an opening are still held two hours later. They do not make news of the
+/// next few chance reports.
+#[test]
+fn what_was_heard_in_an_opening_that_ended_does_not_announce_it_again() {
+    for seed in 1..=8 {
+        let said = Shack {
+            region: vec![
+                (Band::B20, steady),
+                (
+                    Band::B12,
+                    |h| {
+                        if (4.0..8.0).contains(&h) {
+                            3.0
+                        } else {
+                            0.1
+                        }
+                    },
+                ),
+            ],
+            own: vec![(
+                Band::B12,
+                |h| {
+                    if (4.0..8.0).contains(&h) {
+                        15.0
+                    } else {
+                        0.0
+                    }
+                },
+            )],
+            on: |_| (Band::B12, "FT8"),
+            seed,
+            ..Shack::default()
+        }
+        .run(12.0);
+        let alerts = said.alerts();
+        assert_eq!(alerts.len(), 1, "seed {seed}: {alerts:?}");
+        assert!((4.0..4.5).contains(&alerts[0].1), "{alerts:?}");
+    }
+}
+
 /// The main window asks every 30 seconds, a pop-out or another computer every 10, all of one
 /// tracker. Whoever comes first takes nothing away.
 #[test]
