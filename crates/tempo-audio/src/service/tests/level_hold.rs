@@ -309,6 +309,20 @@ fn power_and_mic_gain_stand_after_a_mode_change_in_nexus() {
     assert_eq!(s.on_radio(), (0.5, 0.4), "USB again: {:?}", s.writes());
 }
 
+/// …and at the first reading after it, as after a band change, wherever in the four polls between two
+/// mode reads it comes: Nexus knows its own mode change and does not wait to read it back.
+#[test]
+fn a_mode_change_in_nexus_is_put_right_at_the_first_reading() {
+    for wait in [0.0, 750.0, 1_500.0, 2_250.0] {
+        let mut s = Scene::with_levels(FT991);
+        s.run(wait);
+        s.eng().request_sideband_override(Some("FM"));
+        s.run(1_000.0);
+        assert_eq!(s.radio().mode, "FM", "premise");
+        assert_eq!(s.on_radio(), (0.5, 0.4), "{wait} ms: {:?}", s.writes());
+    }
+}
+
 /// ⭐ PROMISE 3: a band key, a mode key or a memory pressed on the radio itself. The mode is read back
 /// every fourth poll only, so the level is seen to move up to three seconds before the mode is.
 #[test]
