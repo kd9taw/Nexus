@@ -256,7 +256,20 @@ impl Pass {
     /// Change the engine, then run `steps` steps of the loop, 200 ms apart.
     fn go(&mut self, steps: usize, act: impl FnOnce(&mut Engine)) {
         act(&mut self.engine.lock().unwrap());
-        let (sinks, mut ra, mut rr) = (no_sinks(), mock_reopen_audio(), mock_reopen_rig());
+        let (sinks, mut ra) = (no_sinks(), mock_reopen_audio());
+        let (on, model) = (&self.on, self.scene.model);
+        // Another radio is one with no CAT; back on this one, a new connection to it as it stands.
+        let mut rr = |t: &Transport, _: bool| match on {
+            On::Civ(regs) if t.rig_model == model => {
+                let radio = Box::new(FakeRadio::again(0xA2, regs));
+                let icom = Some(crate::civ::commands::IcomModel::Ic9700);
+                let d = CivDaemon::start_with_io(radio, 0xA2, 0, 1, icom).unwrap();
+                let rig = Rig::rigctld(&format!("127.0.0.1:{}", d.local_addr().port()));
+                let probe = CatProbe::status(Some(true), "");
+                (rig, Some(CatDaemon::Native(d)), probe)
+            }
+            _ => (Rig::vox(), None, CatProbe::status(None, "")),
+        };
         let mut station = StationSinks::new();
         for _ in 0..steps {
             self.now += 200.0;
@@ -870,3 +883,4 @@ fn an_ordinary_split_on_b_goes_out_behind_an_a_select() {
 
 mod keyed_pick;
 mod named_bird;
+mod split_before_satmode;

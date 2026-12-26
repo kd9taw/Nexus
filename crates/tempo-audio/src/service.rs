@@ -8212,7 +8212,15 @@ impl RadioLoop {
         // in satellite mode would strand it there).
         // A link that cannot control split at all (`RPRT -11`/`-4`) has no
         // split to leave: that is simplex, as WSJT-X takes it.
-        let cleared = if self.split_on_sub {
+        // ⛔ …and on Nexus's own CI-V so is one in doubt: a new connection to a radio left in it
+        // knows of no satellite mode, and `0F 00` alone leaves it on, keying on the old uplink.
+        let on_sub = self.split_on_sub
+            || (engine_lock(engine).split_unknown()
+                && self
+                    .rigctld_proc
+                    .as_ref()
+                    .is_some_and(|d| d.native().is_some()));
+        let cleared = if on_sub {
             rig.set_split(false, "Sub").is_ok()
         } else {
             rig.set_split_where_available(false, "VFOA").is_ok()

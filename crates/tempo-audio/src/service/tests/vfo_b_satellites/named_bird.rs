@@ -7,14 +7,14 @@ use super::*;
 use tempo_app::engine::SatPick;
 
 /// Another bird with both legs on 2 m, on FM.
-const SAME_BAND: Transponder = Transponder {
+pub(super) const SAME_BAND: Transponder = Transponder {
     uplink_centre_hz: 144_350_000,
     downlink_centre_hz: 145_950_000,
     invert: false,
     half_width_hz: 0,
 };
 /// Up on 70 cm, down on 2 m, on FM.
-const CROSS_BAND: Transponder = Transponder {
+pub(super) const CROSS_BAND: Transponder = Transponder {
     uplink_centre_hz: 435_250_000,
     downlink_centre_hz: 145_960_000,
     invert: false,
@@ -35,9 +35,9 @@ const BEACON: Transponder = Transponder {
 };
 
 /// How far Doppler takes an uplink from its centre in these scenes, at the most.
-const DOPPLER_HZ: u64 = 30_000;
+pub(super) const DOPPLER_HZ: u64 = 30_000;
 
-fn pick(e: &mut Engine, name: &str, index: usize, bird: Transponder, now: u64) {
+pub(super) fn pick(e: &mut Engine, name: &str, index: usize, bird: Transponder, now: u64) {
     e.pick_sat(
         SatPick {
             label: format!("{name}|transponder"),
@@ -67,7 +67,7 @@ fn drivable(scene: Scene, bird: Transponder) -> bool {
 
 impl Pass {
     /// The next PTT, held for eight seconds: where the radio transmitted, if it did.
-    fn next_key(&mut self) -> Option<u64> {
+    pub(super) fn next_key(&mut self) -> Option<u64> {
         let before = self.keyed_hz().len();
         for _ in 0..40 {
             self.go(1, |e| e.set_ptt(true));
@@ -79,15 +79,7 @@ impl Pass {
         self.keyed_hz().get(before).copied()
     }
 
-    /// Not known of a radio: does an A/B split outlive satellite mode? In these scenes it does not.
-    fn satellite_mode_ends_a_split(&self) {
-        if let On::Civ(regs) = &self.on {
-            let mut r = regs.lock().unwrap();
-            r.split &= !r.satmode;
-        }
-    }
-
-    fn named(&self) -> Option<String> {
+    pub(super) fn named(&self) -> Option<String> {
         let e = self.engine.lock().unwrap();
         e.sat_transponder_held().map(|(l, _)| l.to_string())
     }
@@ -178,7 +170,7 @@ impl Pass {
 
     /// Shut, for the uplink, with the reason in the CAT status; and the bird is still received and
     /// followed.
-    fn shut_for_the_uplink(&mut self, what: &str, reason: &str) {
+    pub(super) fn shut_for_the_uplink(&mut self, what: &str, reason: &str) {
         assert_eq!(self.next_key(), None, "{what}: keyed");
         assert!(self.uplink_missing(), "{what}: the lock says why");
         let said = self.cat_line();
@@ -343,7 +335,6 @@ fn in_any_order_a_key_goes_out_on_the_uplink_of_the_bird_named() {
                     }
                     _ => {}
                 }
-                p.satellite_mode_ends_a_split();
                 if roll(3) != 0 {
                     continue;
                 }
@@ -383,7 +374,6 @@ fn in_any_order_a_key_goes_out_on_the_uplink_of_the_bird_named() {
                     ));
                 }
             }
-            p.satellite_mode_ends_a_split();
             // Never shut for good: let go and tuned, it keys on the dial.
             if !scene.civ {
                 p.refuses_uplinks(false);

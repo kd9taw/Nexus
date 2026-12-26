@@ -376,6 +376,9 @@ struct SatSplit {
     /// engaged as the split itself: this is a state we found and borrowed, so
     /// the release puts it back. Never set from a state we did not change.
     op_satmode_off: bool,
+    /// An A/B split (`0F 01`) this daemon sent may be on the radio: taken, or not answered, and no
+    /// split off taken since ([`CivBackend::ab_split_is_off`]).
+    ab_may_stand: bool,
 }
 
 /// rigctld-protocol backend that translates every verb to CI-V through the engine.
@@ -609,6 +612,7 @@ impl CivBackend {
                 cap: None,
                 sel_stray: held,
                 op_satmode_off: false,
+                ab_may_stand: false,
             }),
             rx_addressing,
             keying: KeyingPolicy::Allowed,
@@ -911,6 +915,39 @@ impl CivBackend {
         .map(|f| commands::parse_dsp_func(&f, commands::FUNC_SATMODE))
     }
 
+    /// ⛔ NO A/B SPLIT UNDER SATELLITE MODE. Nexus's split for a bird on one band stood when the next
+    /// bird, on two, asked for satellite mode; ending that mode brought the split back on the first
+    /// bird's uplink, with Nexus showing simplex. Icom does not say what satellite mode does to a
+    /// split (IC-9700 CI-V Reference Guide A7508-3EX-4, `0F` and `16 5A`), so it goes off while the
+    /// radio is still out of that mode, and is read back.
+    ///
+    /// `false` = it may still be on, and satellite mode must not be sent. `FA` to the read is a radio
+    /// without it: its "OK" to the split off is its word. With no split known of, only a radio that
+    /// says it is in one (left there by an earlier connection) is sent anything, and one that does
+    /// not say goes on as ever.
+    fn ab_split_is_off(&self, g: &mut SatSplit) -> bool {
+        let read = || {
+            self.read(commands::read_split(self.addr), 0x0F, None)
+                .map(|f| commands::parse_split(&f))
+        };
+        if !g.ab_may_stand && read() != Ok(Some(true)) {
+            return true;
+        }
+        g.ab_may_stand = true;
+        let off = self.ack(commands::set_split(self.addr, false))
+            && matches!(read(), Ok(Some(false)) | Err(CivError::Nak));
+        if off {
+            g.ab_may_stand = false;
+            self.split.store(false, Ordering::Relaxed);
+        } else {
+            super::diag::note(
+                "cross-band split: the same-band split was not confirmed off, so satellite mode \
+                 was not sent",
+            );
+        }
+        off
+    }
+
     /// Engage satellite mode as the cross-band split (`S 1 Sub`). Returns true
     /// only when the rig's own `16 5A` read-back confirms it.
     fn engage_sat_split(&self, g: &mut SatSplit) -> bool {
@@ -955,6 +992,9 @@ impl CivBackend {
         // downlink back on Main.
         if !self.ensure_main(g) {
             return false; // a stray selection would read SUB as "the dial"
+        }
+        if !self.ab_split_is_off(g) {
+            return false;
         }
         let dial = self
             .read(commands::read_freq(self.addr), 0x03, None)
@@ -2349,6 +2389,14 @@ impl RigBackend for CivBackend {
             if !on {
                 return Some(Ok(())); // released — never 0F 00 at this rig
             }
+        } else if !on
+            && tx_vfo.eq_ignore_ascii_case("sub")
+            && g.cap != Some(false)
+            && matches!(self.read_satmode(), Ok(Some(true)))
+            && !self.release_sat_split(&mut g)
+        {
+            // Satellite mode engaged by an earlier connection to this radio, and not left.
+            return Some(Err(SetFault::Refused));
         }
         // The A/B split is SAME-BAND by construction on this family, so a rig
         // the operator left in (cross-band) satellite mode has to come out of
@@ -2357,7 +2405,10 @@ impl RigBackend for CivBackend {
             return Some(Err(SetFault::Refused));
         }
         let set = self.answer(commands::set_split(self.addr, on));
+        // Unanswered, a split on may have been taken; refused, whatever stood still does.
+        g.ab_may_stand |= on && set != Err(SetFault::Refused);
         if set.is_ok() {
+            g.ab_may_stand = on;
             self.split.store(on, Ordering::Relaxed);
             if !on {
                 self.restore_operator_satmode(&mut g);
@@ -3314,7 +3365,7 @@ mod tests {
     // Main/Sub band operation: satellite mode ON, Main = downlink, uplink
     // select-written into Sub, selection returned to Main.
 
-    use super::super::engine::tests_support::Regs;
+    use super::super::engine::tests_support::{Regs, SplitFault};
 
     /// ⭐ THE WATERFALL'S OWN DATA PATH, which had no test at all until a control went looking.
     ///
@@ -3497,8 +3548,8 @@ mod tests {
             assert!(r.satmode, "satellite mode engaged (16 5A 01)");
             assert!(!r.split, "0F split is same-band — must NOT be used");
             assert!(
-                !r.log.iter().any(|(cmd, _)| *cmd == 0x0F),
-                "no 0F frame at all under the satellite-mode contract"
+                !r.log.iter().any(|(cmd, d)| *cmd == 0x0F && !d.is_empty()),
+                "no 0F write at all under the satellite-mode contract"
             );
             assert_eq!(
                 r.main_hz, 435_640_000,
@@ -3545,7 +3596,7 @@ mod tests {
         {
             let r = regs.lock().unwrap();
             assert!(!r.satmode, "satellite mode released (16 5A 00)");
-            assert!(!r.log.iter().any(|(cmd, _)| *cmd == 0x0F));
+            assert!(!r.log.iter().any(|(cmd, d)| *cmd == 0x0F && !d.is_empty()));
         }
     }
 
@@ -3771,6 +3822,112 @@ mod tests {
         assert_eq!(r.sub_hz, 145_965_000, "the Sub band is NOT clobbered");
     }
 
+    /// Every `0F` and `16 5A` the radio was sent, in order.
+    fn split_frames(regs: &Mutex<Regs>) -> Vec<(u8, Vec<u8>)> {
+        let r = regs.lock().unwrap();
+        r.log
+            .iter()
+            .filter(|(cmd, d)| *cmd == 0x0F || (*cmd == 0x16 && d.first() == Some(&0x5A)))
+            .cloned()
+            .collect()
+    }
+
+    /// ⛔ THE A/B SPLIT GOES OFF, AND READS OFF, BEFORE SATELLITE MODE. Icom does not say whether a
+    /// split outlives satellite mode (CI-V Reference Guide A7508-3EX-4, `0F` and `16 5A`); where it
+    /// does, it was back when satellite mode ended, and the next key went out on the old uplink.
+    #[test]
+    fn an_ab_split_is_off_before_satellite_mode_comes_on() {
+        for left_by_an_earlier_run in [false, true] {
+            let (_d, port, regs) = daemon_with_regs();
+            let (mut c, mut rd) = client(port);
+            if left_by_an_earlier_run {
+                regs.lock().unwrap().split = true;
+            } else {
+                assert_eq!(roundtrip(&mut c, &mut rd, "S 1 VFOB\n"), "RPRT 0\n");
+                assert_eq!(roundtrip(&mut c, &mut rd, "I 144490000\n"), "RPRT 0\n");
+            }
+            assert_eq!(roundtrip(&mut c, &mut rd, "S 1 Sub\n"), "RPRT 0\n");
+            let sent = split_frames(&regs);
+            let on = sent.iter().position(|f| *f == (0x16, vec![0x5A, 0x01]));
+            let off = sent.iter().position(|f| *f == (0x0F, vec![0x00]));
+            let (on, off) = (on.expect("satellite mode"), off.expect("split off"));
+            assert_eq!(sent[off + 1], (0x0F, vec![]), "read back: {sent:02X?}");
+            assert!(off + 1 < on, "{sent:02X?}");
+            assert!(!sent[on..].iter().any(|(cmd, _)| *cmd == 0x0F));
+            assert_eq!(roundtrip(&mut c, &mut rd, "S 0 Sub\n"), "RPRT 0\n");
+            let r = regs.lock().unwrap();
+            assert!(!r.satmode && !r.split, "simplex: {left_by_an_earlier_run}");
+        }
+    }
+
+    /// …and where that is not confirmed satellite mode is refused, and not sent. `FA` to the read is a
+    /// radio that has no such read: its "OK" to the split off is its word.
+    #[test]
+    fn satellite_mode_is_refused_while_the_split_may_stand() {
+        for (fault, engages) in [
+            (SplitFault::RefusesOff, false),
+            (SplitFault::StaysOn, false),
+            (SplitFault::ReadLost, false),
+            (SplitFault::ReadRefused, true),
+        ] {
+            let (_d, port, regs) = daemon_with_regs();
+            let (mut c, mut rd) = client(port);
+            assert_eq!(roundtrip(&mut c, &mut rd, "S 1 VFOB\n"), "RPRT 0\n");
+            regs.lock().unwrap().split_fault = fault;
+            let answer = roundtrip(&mut c, &mut rd, "S 1 Sub\n");
+            assert_eq!(answer == "RPRT 0\n", engages, "{fault:?}: {answer}");
+            assert_eq!(regs.lock().unwrap().satmode, engages, "{fault:?}");
+            // The radio answers again: the next request goes through.
+            regs.lock().unwrap().split_fault = SplitFault::None;
+            assert_eq!(roundtrip(&mut c, &mut rd, "S 1 Sub\n"), "RPRT 0\n");
+            let r = regs.lock().unwrap();
+            assert!(r.satmode && !r.split, "{fault:?}");
+        }
+    }
+
+    /// A split on whose answer was lost may be on the radio, and the daemon says so until it is off.
+    #[test]
+    fn a_split_on_that_was_not_answered_counts_as_one_that_may_stand() {
+        let (_d, port, regs) = daemon_with_regs();
+        let (mut c, mut rd) = client(port);
+        regs.lock().unwrap().split_fault = SplitFault::OnLost;
+        assert_eq!(roundtrip(&mut c, &mut rd, "S 1 VFOB\n"), "RPRT -5\n");
+        assert!(regs.lock().unwrap().split, "scene: taken");
+        regs.lock().unwrap().split_fault = SplitFault::ReadLost;
+        assert_eq!(roundtrip(&mut c, &mut rd, "S 1 Sub\n"), "RPRT -1\n");
+        assert!(!regs.lock().unwrap().satmode);
+    }
+
+    /// A new connection finds the radio in satellite mode. `S 0 Sub`, for a split that rode it, ends it;
+    /// `S 0 VFOA` leaves alone what may be the operator's own.
+    #[test]
+    fn a_new_connection_ends_the_satellite_mode_of_the_one_before_when_told_it_was_one() {
+        for (off, ends) in [("S 0 Sub\n", true), ("S 0 VFOA\n", false)] {
+            let (_d, port, regs) = daemon_with_regs();
+            let (mut c, mut rd) = client(port);
+            regs.lock().unwrap().satmode = true;
+            if ends {
+                regs.lock().unwrap().nak_satmode_set = 1;
+                assert_eq!(roundtrip(&mut c, &mut rd, off), "RPRT -1\n");
+                assert!(!split_frames(&regs).contains(&(0x0F, vec![0x00])));
+            }
+            assert_eq!(roundtrip(&mut c, &mut rd, off), "RPRT 0\n");
+            assert_eq!(regs.lock().unwrap().satmode, !ends, "{off}");
+        }
+    }
+
+    /// With no split known of, a radio that does not say whether it is in one is worked as before.
+    #[test]
+    fn a_radio_that_cannot_say_its_split_still_gets_satellite_mode() {
+        for fault in [SplitFault::ReadLost, SplitFault::ReadRefused] {
+            let (_d, port, regs) = daemon_with_regs();
+            let (mut c, mut rd) = client(port);
+            regs.lock().unwrap().split_fault = fault;
+            assert_eq!(roundtrip(&mut c, &mut rd, "S 1 Sub\n"), "RPRT 0\n");
+            assert!(regs.lock().unwrap().satmode, "{fault:?}");
+        }
+    }
+
     #[test]
     fn an_ab_split_that_cannot_release_satmode_refuses_without_0f() {
         // If the rig will not leave satellite mode, the A/B split must be
@@ -3784,8 +3941,8 @@ mod tests {
         let r = regs.lock().unwrap();
         assert!(r.satmode, "the rig really is still in satellite mode");
         assert!(
-            !r.log.iter().any(|(cmd, _)| *cmd == 0x0F),
-            "no 0F at a rig still in satellite mode"
+            !r.log.iter().any(|(cmd, d)| *cmd == 0x0F && !d.is_empty()),
+            "no 0F write at a rig still in satellite mode"
         );
     }
 

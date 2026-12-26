@@ -866,8 +866,8 @@ fn an_icom_left_in_satellite_mode_is_taken_out_of_it_on_the_way_back() {
     let r = regs.lock().unwrap();
     assert!(!r.satmode, "out of satellite mode");
     assert!(
-        !r.log.iter().any(|(cmd, _)| *cmd == 0x0F),
-        "never 0F at a radio in satellite mode"
+        !r.log.iter().any(|(cmd, d)| *cmd == 0x0F && !d.is_empty()),
+        "never a 0F write at a radio in satellite mode"
     );
     let e = engine.lock().unwrap();
     assert!(!e.split_unknown(), "confirmed");
