@@ -65,14 +65,19 @@ struct Radio {
     copy: Copy,
     /// The microphone is pressed as the copy arrives.
     mic_at_the_copy: bool,
-    /// The uplink written with the copy is lost.
-    loses_the_uplink: bool,
+    /// So many of the next `FB` are lost, with a copy or alone.
+    loses_the_uplink: usize,
     /// Hamlib never sees the microphone: `t` says no.
     t_is_blind: bool,
     /// Nothing is answered.
     silent: bool,
     /// What each key went out on.
     keys: Vec<(u64, u32)>,
+    /// A copy came, and no uplink line behind it yet.
+    copied: bool,
+    /// The Nexus on this radio now, and the lines in that time with transmit open in it.
+    nexus: Option<Arc<Mutex<Engine>>>,
+    open_behind_a_copy: usize,
     /// Lines that set something, with a key down.
     into_a_key: Vec<String>,
 }
@@ -158,7 +163,9 @@ impl Radio {
                     if raw == "AB" {
                         self.mic |= std::mem::take(&mut self.mic_at_the_copy);
                         self.copy_a_to_b();
-                    } else if !std::mem::take(&mut self.loses_the_uplink) {
+                    } else if self.loses_the_uplink > 0 {
+                        self.loses_the_uplink -= 1;
+                    } else {
                         self.b.hz = raw[2..].parse().unwrap();
                     }
                 }
@@ -251,7 +258,15 @@ impl Pass {
             ..Radio::default()
         }));
         let r = Arc::clone(&radio);
-        let (addr, log) = logging_rigctld(move |line| r.lock().unwrap().answer(line));
+        let (addr, log) = logging_rigctld(move |line| {
+            let mut r = r.lock().unwrap();
+            let open = |e: &Arc<Mutex<Engine>>| e.try_lock().is_ok_and(|e| e.tx_allowed());
+            if r.copied && r.nexus.as_ref().is_some_and(open) {
+                r.open_behind_a_copy += 1;
+            }
+            r.copied = line.starts_with("W AB") || (r.copied && !line.starts_with('I'));
+            r.answer(line)
+        });
         let mut s = Pass {
             state: new_loop(&engine),
             engine,
@@ -283,6 +298,7 @@ impl Pass {
         let (sinks, mut ra, mut rr) = (no_sinks(), mock_reopen_audio(), mock_reopen_rig());
         let mut station = StationSinks::new();
         self.now += 100.0;
+        self.radio.lock().unwrap().nexus = Some(Arc::clone(&self.engine));
         self.state
             .step(
                 &self.engine,
@@ -297,6 +313,10 @@ impl Pass {
             .unwrap();
         // ⛔ Transmit is never open with the transmitting VFO off the uplink judged.
         let r = self.radio.lock().unwrap();
+        assert_eq!(
+            r.open_behind_a_copy, 0,
+            "open between a copy and the uplink"
+        );
         let e = self.engine.lock().unwrap();
         if let (true, true, Some((hz, _))) = (e.tx_allowed(), r.split, e.standing_split()) {
             assert_eq!(
@@ -810,6 +830,55 @@ fn the_uplink_is_in_the_same_write_as_the_copy() {
     assert_eq!(ups, ["I 145850000"], "{wire:?}");
 }
 
+/// ⛔ THE UPLINK LOST FROM THAT WRITE, ON A BIRD HAMLIB HAS NOTED ALREADY: it skips a frequency it
+/// believes is set, so one beside it goes out first. (`FB` alone behind it may get lost as well: it is
+/// not asked after.)
+#[test]
+fn an_uplink_lost_from_the_write_gets_past_hamlib_s_note() {
+    let mut s = Pass::new(FT991);
+    s.pick(SO50_FM, FM);
+    s.go(12);
+    s.state.uplink_tone.forget();
+    s.radio.lock().unwrap().loses_the_uplink = 3;
+    let from = s.sent();
+    s.go(30);
+    assert_eq!(copies(&s.wire(from)), 2, "scene: {:?}", s.wire(from));
+    assert_eq!(s.radio.lock().unwrap().loses_the_uplink, 0, "scene");
+    s.works(SO50_FM, 670, 0, "with the uplink lost");
+}
+
+/// ⛔ NEXUS ASKS FOR THE UPLINK AGAIN BY ITSELF, AND THE RADIO DOES NOT ANSWER: nothing opens on what is
+/// not known (`Pass::step` asks), and all is well once it answers.
+#[test]
+fn asked_again_and_not_answered_opens_nothing() {
+    for verb in ["V", "S 1", "w ", "W", "I", "X"] {
+        for fault in [Fault::Refused, Fault::LostNotTaken, Fault::LostTaken] {
+            for n in [1, 30] {
+                let mut s = Pass::new(FT991);
+                s.pick(SO50_FM, FM);
+                s.go(12);
+                s.engine.lock().unwrap().request_vfo(false);
+                s.state.uplink_tone.forget();
+                s.radio.lock().unwrap().fault = Some((verb, fault, n));
+                for _ in 0..40 {
+                    s.step();
+                    let split = s.radio.lock().unwrap().split;
+                    let judged = s.engine.lock().unwrap().standing_split().is_some();
+                    assert!(s.locked() || split == judged, "{verb} {fault:?} {n}: open");
+                }
+                s.radio.lock().unwrap().fault = None;
+                s.go(80);
+                assert!(!s.locked(), "{verb} {fault:?} {n}: {}", s.says());
+                assert_eq!(
+                    s.radio.lock().unwrap().b.hz,
+                    SO50_FM.1,
+                    "{verb} {fault:?} {n}"
+                );
+            }
+        }
+    }
+}
+
 /// ⛔ THE UPLINK LOST BEHIND THE COPY, WITH THE MICROPHONE PRESSED IN BETWEEN: that over is on the
 /// downlink. So the uplink is written again into the key, as soon as the radio takes it, and until
 /// then the status says that it did not.
@@ -822,7 +891,7 @@ fn an_uplink_lost_under_the_microphone_is_written_into_the_over() {
         {
             let mut r = s.radio.lock().unwrap();
             r.mic_at_the_copy = true;
-            r.loses_the_uplink = true;
+            r.loses_the_uplink = 1;
             r.t_is_blind = blind;
             r.behind_a_copy = Some(("I", Fault::LostNotTaken, 4));
         }
@@ -1046,6 +1115,9 @@ fn an_unkey_waits_for_no_copy() {
         s.step();
         let wire = s.wire(sent);
         assert_eq!(wire.first().map(String::as_str), Some("T 0"), "{wire:?}");
+        let log = s.log.lock().unwrap()[sent..].to_vec();
+        let ahead: Vec<_> = log.iter().take_while(|l| *l != "T 0").collect();
+        assert!(!ahead.iter().any(|l| l.starts_with("w ")), "{ahead:?}");
     }
 }
 
