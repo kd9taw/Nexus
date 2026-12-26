@@ -697,6 +697,38 @@ pub struct Listening {
     pub mode: String,
 }
 
+/// What tells whether the operator's receiver can hear at all: a radio that is switched off decodes
+/// nobody either, and that says nothing about a band.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Receiver {
+    /// The radio in use. Another one has to show for itself that it can hear.
+    pub radio: u32,
+    /// The receive level, 0 to 1. Zero without a sound input, and with audio that comes over the
+    /// network instead.
+    pub level: f32,
+    /// Does rig control answer? `None` where there is none.
+    pub cat_ok: Option<bool>,
+    /// Did it decode anybody in the last short window?
+    pub decoded: bool,
+    /// While it transmits, neither the level nor rig control says anything.
+    pub transmitting: bool,
+}
+
+/// What has been seen of a [`Receiver`] so far.
+#[derive(Debug, Clone, Copy)]
+struct Heard {
+    radio: u32,
+    sound: bool,
+    cat: bool,
+    /// Rig control did not answer, before it ever had.
+    no_cat_yet: bool,
+    decodes: bool,
+    now: bool,
+}
+
+/// Less than this is no sound at all: a thirtieth of the smallest step of 16-bit audio.
+const NO_SOUND: f32 = 1e-6;
+
 /// Operator-anchored two-way reciprocity: distinct far stations X for which BOTH
 /// `me→X` (X heard me) AND `X→me` (I heard X) exist in the window. Keyed by far
 /// **callsign** (two stations in the same grid count separately). On the v1
@@ -1536,6 +1568,8 @@ pub struct OpeningTracker {
     notes: VecDeque<Note>,
     /// Where the operator's receiver is.
     listening: Option<Watch>,
+    /// What the radio in use has shown of its hearing.
+    heard: Option<Heard>,
     /// Since when each feed has been connected: region, skimmers, nodes.
     connected: [Option<i64>; 3],
     /// The latest time judged.
@@ -1561,6 +1595,7 @@ impl OpeningTracker {
             closed: Vec::new(),
             notes: VecDeque::new(),
             listening: None,
+            heard: None,
             connected: [None; 3],
             judged_at: None,
             awake_since: i64::MIN,
@@ -1616,6 +1651,41 @@ impl OpeningTracker {
                 .iter()
                 .filter(sent)
                 .all(|n| n.reports[sort] >= STEADY_FEED)
+    }
+
+    /// Can the operator's receiver hear? Anybody it decodes says so. Else it must have shown once
+    /// that it can, by a decode, sound or rig control, and have lost neither the sound nor the rig
+    /// control it had: what was never there is no sign. Call once per poll, and [`Self::judge`]
+    /// with no [`Listening`] when it cannot.
+    pub fn hears(&mut self, r: Receiver) -> bool {
+        let fresh = Heard {
+            radio: r.radio,
+            sound: false,
+            cat: false,
+            no_cat_yet: false,
+            decodes: false,
+            now: false,
+        };
+        let mut h = self.heard.filter(|h| h.radio == r.radio).unwrap_or(fresh);
+        let sound = r.level > NO_SOUND;
+        let decoded_before = h.decodes;
+        h.decodes |= r.decoded;
+        if !r.transmitting {
+            h.sound |= sound;
+            if r.cat_ok == Some(true) && !h.cat && h.no_cat_yet && !decoded_before {
+                // The radio was switched on only now, whatever the sound interface gave before:
+                // nothing up to here was listening.
+                self.listening = None;
+                self.notes.iter_mut().for_each(|n| n.listening = None);
+            }
+            h.cat |= r.cat_ok == Some(true);
+            h.no_cat_yet |= !h.cat && r.cat_ok == Some(false);
+            let lost = h.sound && !sound || h.cat && r.cat_ok == Some(false);
+            h.now = (h.sound || h.cat || h.decodes) && !lost;
+        }
+        h.now |= r.decoded;
+        self.heard = Some(h);
+        h.now
     }
 
     /// The operator's receiver, when it is on `band`.

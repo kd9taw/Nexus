@@ -4,7 +4,7 @@
 use propagation::model::{Band, PathSpot, SpaceWx};
 use propagation::{
     detect_openings_tracked, Feeds, Listening, LiveSpots, OpeningEpisode, OpeningTracker,
-    OpeningView, Standing,
+    OpeningView, Receiver, Standing,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -101,6 +101,10 @@ struct Shack {
     set_back: Option<f64>,
     /// Hours in which the computer sleeps.
     asleep: Option<(f64, f64)>,
+    /// The radio is off between these hours.
+    off: Option<(f64, f64)>,
+    /// What it shows of its hearing while it is on, and while it is off.
+    receiver: (Receiver, Receiver),
     /// How many reports the region buffer holds. A busy grid fills it in minutes.
     cap: usize,
     seed: u64,
@@ -123,6 +127,8 @@ impl Default for Shack {
             mute: None,
             set_back: None,
             asleep: None,
+            off: None,
+            receiver: SOUND_ONLY,
             cap: 60_000,
             seed: 1,
         }
@@ -272,7 +278,12 @@ impl Shack {
             let decodes = decodes.map_or(0.0, |(_, l)| l(h));
             let opened = self.openings.iter().filter(|o| o.band == on.0);
             let opened: f64 = opened.map(|o| (o.own * o.height(h)).round()).sum();
-            let decodes = (decodes + opened) as usize;
+            let radio_off = self.off.is_some_and(|(a, b)| h >= a && h < b);
+            let decodes = if radio_off {
+                0
+            } else {
+                (decodes + opened) as usize
+            };
             for n in 0..self.neighbours {
                 if on.1 == "FT8" && u() < 0.5 {
                     roster.insert(NEIGHBOUR + n, now);
@@ -328,6 +339,15 @@ impl Shack {
                 band: on.0,
                 mode: on.1.into(),
             };
+            let radio = if radio_off {
+                self.receiver.1
+            } else {
+                self.receiver.0
+            };
+            let hears = tracker.hears(Receiver {
+                decoded: roster.values().any(|t| now - t < 600),
+                ..radio
+            });
             let views = detect_openings_tracked(
                 ME,
                 GRID,
@@ -341,7 +361,7 @@ impl Shack {
                     rbn: connected && self.skimmed > 0,
                     nodes: false,
                 },
-                Some(listening),
+                Some(listening).filter(|_| hears),
             );
             said.polls.push((h, views));
             said.log.extend(tracker.drain_closed());
@@ -351,6 +371,23 @@ impl Shack {
         said
     }
 }
+
+/// A receiver with sound, and without rig control.
+const SOUND: Receiver = Receiver {
+    radio: 1,
+    level: 0.02,
+    cat_ok: None,
+    decoded: false,
+    transmitting: false,
+};
+/// While it is on, and while it is off.
+const SOUND_ONLY: (Receiver, Receiver) = (
+    SOUND,
+    Receiver {
+        level: 0.0,
+        ..SOUND
+    },
+);
 
 fn es_from_4_to_12(h: f64) -> f64 {
     if (4.0..12.0).contains(&h) {
@@ -1681,4 +1718,96 @@ fn a_lost_feed_lists_no_band_whose_usual_is_not_known() {
         }
         assert_eq!(listed, keeps);
     }
+}
+
+/// While the radio is off it decodes nobody, and that is no silence on the band.
+#[test]
+fn a_receiver_that_was_off_says_nothing_of_the_band() {
+    let cat = |cat_ok, level| Receiver {
+        cat_ok,
+        level,
+        ..SOUND
+    };
+    for (what, receiver) in [
+        ("the sound goes", SOUND_ONLY),
+        (
+            "its USB sound goes on, rig control does not",
+            (cat(Some(true), 0.02), cat(Some(false), 0.02)),
+        ),
+        (
+            "audio over the network",
+            (cat(Some(true), 0.0), cat(Some(false), 0.0)),
+        ),
+    ] {
+        // A band that is open all day. You come to it with the radio off, it is off for an hour and
+        // a half while you are there, or you switch it on long after Nexus.
+        for (came, off) in [(3.0, (3.0, 3.4)), (0.5, (4.0, 5.5)), (0.0, (0.0, 3.0))] {
+            let said = Shack {
+                own: vec![(Band::B20, |_| 15.0), (Band::B15, |_| 15.0)],
+                came: Some((came, Band::B15)),
+                off: Some(off),
+                receiver,
+                ..Shack::default()
+            }
+            .run(8.0);
+            assert_eq!(said.alerts(), [], "{what}, off {off:?}");
+        }
+    }
+}
+
+/// Rig control that was never there or never answered, and a level that was never there, count for
+/// nothing: five silent minutes are enough with any of them.
+#[test]
+fn a_receiver_without_rig_control_is_listening() {
+    let with = |cat_ok, level| Receiver {
+        cat_ok,
+        level,
+        ..SOUND
+    };
+    for radio in [
+        with(None, 0.02),
+        with(Some(false), 0.02),
+        with(Some(true), 0.02),
+        with(Some(true), 0.0),
+    ] {
+        let o = Opening::six(3.2);
+        let said = Shack {
+            own: vec![(Band::B20, |_| 15.0)],
+            came: Some((3.0, Band::B6)),
+            openings: vec![o],
+            receiver: (radio, radio),
+            ..Shack::default()
+        }
+        .run(6.0);
+        assert_told(&said, &o, &format!("{radio:?}"));
+    }
+}
+
+#[test]
+fn a_decode_or_an_over_of_your_own_means_nothing_is_lost() {
+    let mut t = OpeningTracker::default();
+    let off = Receiver {
+        level: 0.0,
+        cat_ok: Some(false),
+        ..SOUND
+    };
+    assert!(!t.hears(off), "nothing has shown yet that it can hear");
+    assert!(t.hears(SOUND));
+    // Many radios give no sound while they transmit.
+    assert!(t.hears(Receiver {
+        transmitting: true,
+        ..off
+    }));
+    assert!(!t.hears(off));
+    assert!(t.hears(Receiver {
+        decoded: true,
+        ..off
+    }));
+    // Another radio starts anew: this one never had sound here.
+    assert!(!t.hears(Receiver { radio: 2, ..off }));
+    assert!(t.hears(Receiver {
+        radio: 2,
+        cat_ok: Some(true),
+        ..off
+    }));
 }

@@ -592,8 +592,12 @@ Until there are two hours of notes, less will do:
 - **What others report** (PSK Reporter, the skimmers, a cluster node): about 40 minutes with that
   feed connected.
 
-Until then a busy band is listed as open with the words "Active; whether it is more than usual is
-not known", and there is no alert. Once the usual is known they become "Active, no more than usual"
+A radio that is switched off does not count as hearing nobody. Nexus sees that when the sound from
+it stops, or when rig control stops answering. If your sound interface keeps running without the
+radio and you use no rig control, Nexus cannot tell.
+
+Until the usual is known, a busy band is listed as open with the words "Active; whether it is
+more than usual is not known", and there is no alert. Once the usual is known they become "Active, no more than usual"
 or "More active than usual; since when is not known". A band stays listed while stations heard in
 the last ten minutes show it, and for ten minutes more with the words "Not enough heard now to call
 it open; it may have closed" and the stations it last had. After the PC has slept, a band that opened

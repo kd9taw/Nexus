@@ -12892,8 +12892,9 @@ async fn get_propagation(
     // and the time are read here, after it: judged by the time from before the fetch, this would
     // look like a clock that was set back.
     let (call, grid) = (mycall.clone(), mygrid.clone());
-    let (local_spots, listening) = with_engine(&state, move |eng| {
+    let (local_spots, listening, receiver) = with_engine(&state, move |eng| {
         let mut listening = None;
+        let mut receiver = None;
         // The operator's OWN decoded roster on the current band → "I heard X"
         // PathSpots. This feeds the opening detector + advisor from MONITORING
         // alone — a band the operator can SEE open in their decode window now lights
@@ -12923,9 +12924,17 @@ async fn get_propagation(
                         snap.radio.tr_period_secs
                     ),
                 });
+                let since = now_unix() - propagation::OpeningConfig::default().short_w;
+                receiver = Some(propagation::Receiver {
+                    radio: eng.settings().active_radio,
+                    level: snap.radio.rx_level,
+                    cat_ok: snap.radio.cat_ok,
+                    decoded: local_spots.iter().any(|s| s.time > since),
+                    transmitting: snap.radio.transmitting,
+                });
             }
         }
-        (local_spots, listening)
+        (local_spots, listening, receiver)
     })
     .await?;
     let now = now_unix();
@@ -13054,6 +13063,8 @@ async fn get_propagation(
         }
     }
     if let Ok(mut tr) = opening_tracker.lock() {
+        // A radio that is off decodes nobody, and that says nothing about the band.
+        let hears = receiver.is_some_and(|r| tr.hears(r));
         snap.openings = propagation::detect_openings_tracked(
             &mycall,
             &mygrid,
@@ -13063,7 +13074,7 @@ async fn get_propagation(
             &mut tr,
             regional_scope,
             opening_feeds(&health),
-            listening,
+            listening.filter(|_| hears),
         );
         // Journal any episodes the tracker just closed into the persistent
         // openings log (the Connect historical-review pane reads it).
@@ -73786,6 +73797,7 @@ mod tests {
         assert!(!prop.contains("buf.recent_within("));
         // The feeds are there by their connections, and the TV page reads the tracker's openings.
         assert!(prop[detect..join].contains("opening_feeds(&health),"));
+        assert!(prop[detect..join].contains("listening.filter(|_| hears),"));
         assert!(prop[detect..join].contains("kept.openings.clone_from(&snap.openings);"));
         assert!(body("\nfn opening_feeds(").contains("region: PSKR_REGION_CONNECTED.load("));
         assert!(body("\nfn start_pskr_region_feed(").contains("&PSKR_REGION_CONNECTED,"));
