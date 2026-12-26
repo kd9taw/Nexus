@@ -140,6 +140,15 @@ fn connect(addr: &str) -> std::io::Result<TcpStream> {
     Ok(s)
 }
 
+/// How many times [`stop`] has been called for the rotctld at each address, so that a move whose
+/// connection was dropped is never sent again behind a STOP ([`exchange`]).
+static STOPS: Mutex<Option<HashMap<String, u64>>> = Mutex::new(None);
+
+fn stops(addr: &str) -> u64 {
+    let map = STOPS.lock().unwrap_or_else(|e| e.into_inner());
+    map.as_ref().and_then(|m| m.get(addr).copied()).unwrap_or(0)
+}
+
 /// Send `line` and read the daemon's answer to it, reading until the reply is COMPLETE rather
 /// than taking one gulp: rotctld can split a line across reads, and half of `RPRT 0` is not an
 /// error reply, it is an unfinished one.
@@ -158,6 +167,15 @@ fn ask(addr: &str, line: &str, want_lines: usize, deadline_ms: u64) -> std::io::
 /// [`ask`] with its own rule for when a reply is whole: `done` is asked of everything read so
 /// far each time it ends with a newline. `\dump_state` needs this — its length depends on the
 /// Hamlib that answers ([`dump_state_done`]).
+///
+/// ⚠️ **A connection rotctld dropped without an answer is made once more.** Hamlib's rotctld
+/// (4.6.5, and the bundled 4.7.1) closes a finished connection's socket three times over, and when
+/// the next connection has been given the same descriptor in between, the later closes land on
+/// that one: it is reset within a few milliseconds, on a link and a rotator with nothing wrong.
+/// Seen on 4.6.5 about once in 2,000 commands sent back to back on a busy computer. A refusal, a silence and a refused connection are not this and are never sent again. Every
+/// command here may be sent twice (a `P` names a place, not a step), except behind a [`stop`]:
+/// the resend would set the mast moving again after the operator stopped it. Both connections
+/// share one deadline for the answer.
 fn exchange(
     addr: &str,
     line: &str,
@@ -165,25 +183,52 @@ fn exchange(
     done: impl Fn(&str) -> bool,
 ) -> std::io::Result<String> {
     let started = Instant::now();
-    let (result, connected) = match connect(addr) {
-        Ok(s) => (converse(s, line, deadline_ms, done), true),
+    let stops_before = stops(addr);
+    let mut deadline = None;
+    let mut attempt = || match connect(addr) {
+        Ok(s) => {
+            let by = *deadline
+                .get_or_insert_with(|| Instant::now() + Duration::from_millis(deadline_ms));
+            (converse(s, line, by, deadline_ms, &done), true)
+        }
         Err(e) => (Err(e), false),
     };
+    let (mut result, mut connected) = attempt();
+    let is_move = line.starts_with('P');
+    if connected && dropped(&result) && !(is_move && stops(addr) != stops_before) {
+        let again = attempt();
+        // Dropped again, or nobody there now: the first answer says what happened.
+        if again.1 && !dropped(&again.0) {
+            (result, connected) = again;
+        }
+    }
     let heard = watch::heard(&result, connected, deadline_ms);
     watch::note(addr, line, heard, started.elapsed());
     watch::note_controller(addr, watch::controller_failed(&result));
     result
 }
 
-/// [`exchange`] once the connection is up: write the line, read the answer.
+/// Did rotctld drop the connection, rather than answer, refuse or keep silent?
+fn dropped(result: &std::io::Result<String>) -> bool {
+    use std::io::ErrorKind::{BrokenPipe, ConnectionAborted, ConnectionReset, UnexpectedEof};
+    result.as_ref().is_err_and(|e| {
+        matches!(
+            e.kind(),
+            UnexpectedEof | ConnectionReset | ConnectionAborted | BrokenPipe
+        )
+    })
+}
+
+/// [`exchange`] once the connection is up: write the line, read the answer until `deadline`
+/// (`deadline_ms` is the same limit as the message gives it).
 fn converse(
     mut s: TcpStream,
     line: &str,
+    deadline: Instant,
     deadline_ms: u64,
     done: impl Fn(&str) -> bool,
 ) -> std::io::Result<String> {
     s.write_all(line.as_bytes())?;
-    let deadline = Instant::now() + Duration::from_millis(deadline_ms);
     let mut out = Vec::with_capacity(64);
     let mut buf = [0u8; 256];
     loop {
@@ -344,6 +389,13 @@ pub fn point_azel(addr: &str, az_deg: f64, el_deg: f64) -> std::io::Result<()> {
 /// refuses `S` used to report a successful STOP, which is the one answer a stop must never
 /// give — the operator walks away believing the mast is halted.
 pub fn stop(addr: &str) -> std::io::Result<()> {
+    // Counted BEFORE it is sent: a move that loses its connection from here on stays lost.
+    *STOPS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get_or_insert_with(HashMap::new)
+        .entry(addr.to_string())
+        .or_insert(0) += 1;
     command(addr, "S\n")
 }
 
@@ -1416,14 +1468,18 @@ mod tests {
         let (addr, rx) = script(3, silent_on_dump_state);
         point_keeping(&addr, Some(10.0), None).expect("RPRT 0");
         assert_eq!(lines(&rx), ["\\dump_state", "p", "P 10.0 25.3"]);
-        // A server that hangs up on the question, the other way the same rotator was seen to.
-        let (addr, rx) = script(3, |cmd| match cmd {
+        // A server that hangs up on the question, the other way the same rotator was seen to. A
+        // dropped connection is made once more, so the question goes out twice.
+        let (addr, rx) = script(4, |cmd| match cmd {
             "\\dump_state" => "HANGUP".to_string(),
             "p" => "56.288200\n25.259500\n".to_string(),
             _ => "RPRT 0\n".to_string(),
         });
         point_keeping(&addr, Some(10.0), None).expect("RPRT 0");
-        assert_eq!(lines(&rx), ["\\dump_state", "p", "P 10.0 25.3"]);
+        assert_eq!(
+            lines(&rx),
+            ["\\dump_state", "\\dump_state", "p", "P 10.0 25.3"]
+        );
     }
 
     #[test]
@@ -1498,16 +1554,17 @@ mod tests {
 
     #[test]
     fn a_new_rotctld_on_the_address_is_asked_again() {
-        let (addr, rx) = script(2, |cmd| match cmd {
+        // Each question is two connections: one dropped without an answer is made once more.
+        let (addr, rx) = script(4, |cmd| match cmd {
             "\\dump_state" => "HANGUP".to_string(),
             _ => "RPRT 0\n".to_string(),
         });
         assert_eq!(declared_limits(&addr).expect("declared nothing"), None);
         assert_eq!(declared_limits(&addr).expect("remembered"), None);
-        assert_eq!(lines(&rx), ["\\dump_state"], "asked once");
+        assert_eq!(lines(&rx), ["\\dump_state"; 2], "asked once");
         forget_controller(&addr);
         assert_eq!(declared_limits(&addr).expect("declared nothing"), None);
-        assert_eq!(lines(&rx), ["\\dump_state"], "asked again");
+        assert_eq!(lines(&rx), ["\\dump_state"; 2], "asked again");
     }
 
     /// A Hamlib rotctld that declares `state`, then is caught busy (`\dump_state` unanswered),
@@ -1573,5 +1630,77 @@ mod tests {
                 .and_then(|l| l.elevation()),
             None
         );
+    }
+
+    /// A rotctld that drops the first connection each of `drops` arrives on, then serves as
+    /// `then` does.
+    fn drops_once(
+        drops: &'static [&'static str],
+        then: impl Fn(&str) -> String,
+    ) -> impl Fn(&str) -> String {
+        let dropped = Mutex::new(Vec::new());
+        move |cmd| {
+            let word = cmd.split(' ').next().unwrap_or_default().to_string();
+            let mut dropped = dropped.lock().expect("the list");
+            if drops.contains(&word.as_str()) && !dropped.contains(&word) {
+                dropped.push(word);
+                return "HANGUP".to_string();
+            }
+            then(cmd)
+        }
+    }
+
+    #[test]
+    fn a_connection_rotctld_drops_is_asked_once_more() {
+        // Hamlib's rotctld closes one connection's socket three times over, and the later closes
+        // can land on the next caller's connection. Nothing was refused, so it is sent again.
+        let (addr, rx) = script(6, drops_once(&["P", "S", "p"], g5500));
+        point_azel(&addr, 10.0, 30.0).expect("the second connection's RPRT 0");
+        stop(&addr).expect("a STOP is sent again too");
+        assert_eq!(
+            read_position(&addr).expect("a position"),
+            (123.0, Some(45.0))
+        );
+        assert_eq!(
+            lines(&rx),
+            ["P 10.0 30.0", "P 10.0 30.0", "S", "S", "p", "p"]
+        );
+    }
+
+    #[test]
+    fn a_dropped_connection_does_not_lay_an_az_el_antenna_on_the_horizon() {
+        // An azimuth move asks what the mount declares, then where it is. Both connections
+        // dropped used to read as "declares nothing, reports nothing", which sends `P <az> 0`.
+        let (addr, rx) = script(5, drops_once(&["\\dump_state", "p"], g5500));
+        point_keeping(&addr, Some(200.0), None).expect("RPRT 0");
+        assert_eq!(
+            lines(&rx).last().map(String::as_str),
+            Some("P 200.0 45.0"),
+            "the elevation is kept"
+        );
+    }
+
+    #[test]
+    fn a_move_whose_connection_dropped_is_not_sent_again_after_a_stop() {
+        let at = std::sync::Arc::new(std::sync::OnceLock::<String>::new());
+        let server_at = at.clone();
+        let (addr, rx) = script(3, move |cmd| {
+            if cmd == "S" {
+                return "RPRT 0\n".to_string();
+            }
+            // The operator presses STOP while this move is on the wire, then its connection drops.
+            let addr = server_at.get().expect("the address").clone();
+            let before = stops(&addr);
+            let to = addr.clone();
+            std::thread::spawn(move || stop(&to));
+            while stops(&addr) == before {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            "HANGUP".to_string()
+        });
+        at.set(addr.clone()).expect("set once");
+        point_azel(&addr, 10.0, 30.0).expect_err("the move was lost, and STOP came after it");
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(lines(&rx), ["P 10.0 30.0", "S"], "nothing moves after STOP");
     }
 }
