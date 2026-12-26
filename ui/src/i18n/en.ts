@@ -9539,7 +9539,7 @@ export const EN = {
     'How far the dial moves per mouse-wheel notch. Lower it if a high-resolution or free-spin mouse tunes too far per flick; raise it to tune faster. Applies to the frequency readout and the Phone/CW scope wheel.',
   'settings.rigControl.zeroLower.label': 'Zero the lower digits',
   'settings.rigControl.zeroLower.hint':
-    'When you step a digit of the frequency by clicking, scrolling or the arrow keys, every digit after it becomes 0: 14.07412 with the 1 kHz digit stepped up becomes 14.07500, not 14.07512. Off, the digits after it stay as they are.',
+    'When you step a digit of the frequency by clicking, scrolling or the arrow keys, every digit after it becomes 0: 14.07412 with the 1 kHz digit stepped up becomes 14.07500, not 14.07512. Off, the digits after it stay as they are, except that the wheel goes to whole steps on the digit of the tuning step (100 Hz, or the step you chose on Phone and CW), as it always has.',
 
   // ── Settings ▸ Radio ▸ Rig & CAT ▸ Advanced ─────────────────────────────────────────
   'settings.rigControl.advanced.title': 'Advanced',

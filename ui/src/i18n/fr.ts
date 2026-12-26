@@ -9531,7 +9531,7 @@ export const FR: PartialCatalog = {
   "settings.rigControl.wheel.hint": "De combien le VFO bouge à chaque cran de molette. Baissez si une souris haute résolution ou à roue libre fait varier trop loin d'un coup ; augmentez pour accorder plus vite. S'applique à l'afficheur de fréquence et à la molette du scope Phone/CW.",
   "settings.rigControl.wheel.label": "Sensibilité de la molette",
   "settings.rigControl.zeroLower.label": "Mettre à zéro les chiffres inférieurs",
-  "settings.rigControl.zeroLower.hint": "Quand vous changez un chiffre de la fréquence par un clic, la molette ou les flèches, tous les chiffres qui le suivent passent à 0 : 14.07412, en montant le chiffre de 1 kHz, devient 14.07500 et non 14.07512. Désactivé, les chiffres qui le suivent ne changent pas.",
+  "settings.rigControl.zeroLower.hint": "Quand vous changez un chiffre de la fréquence par un clic, la molette ou les flèches, tous les chiffres qui le suivent passent à 0 : 14.07412, en montant le chiffre de 1 kHz, devient 14.07500 et non 14.07512. Désactivé, les chiffres qui le suivent ne changent pas, sauf que la molette va aux pas entiers, comme toujours, sur le chiffre du pas d'accord (100 Hz, ou le pas choisi en Phone et CW).",
   "settings.rotator.baud.aria": "Débit en bauds du rotor",
   "settings.rotator.baud.hint.any": "Faites correspondre au débit réglé sur votre contrôleur — Hamlib n'impose pas de débit fixe pour ce modèle.",
   "settings.rotator.baud.hint.fixed": "Ce contrôleur fonctionne à {{rate}} bauds — le débit déclaré par son backend Hamlib. Laissez-le ainsi.",

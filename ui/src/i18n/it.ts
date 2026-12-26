@@ -10109,7 +10109,7 @@ export const IT: PartialCatalog = {
   "settings.rigControl.wheel.aria": "Sensibilità di sintonia della rotella del mouse",
   "settings.rigControl.wheel.hint": "Di quanto si sposta la frequenza di dial per ogni scatto della rotella. Abbassala se un mouse ad alta risoluzione o a rotella libera sintonizza troppo lontano a ogni colpo; alzala per sintonizzare più in fretta. Vale per l'indicatore di frequenza e la rotella dello scope Fonia/CW.",
   "settings.rigControl.zeroLower.label": "Azzera le cifre inferiori",
-  "settings.rigControl.zeroLower.hint": "Quando cambi una cifra della frequenza con un clic, la rotella o le frecce, tutte le cifre che la seguono diventano 0: 14.07412, alzando la cifra da 1 kHz, diventa 14.07500 e non 14.07512. Se è disattivato, le cifre che la seguono restano come sono.",
+  "settings.rigControl.zeroLower.hint": "Quando cambi una cifra della frequenza con un clic, la rotella o le frecce, tutte le cifre che la seguono diventano 0: 14.07412, alzando la cifra da 1 kHz, diventa 14.07500 e non 14.07512. Se è disattivato, le cifre che la seguono restano come sono, tranne che la rotella va a passi interi, come sempre, sulla cifra del passo di sintonia (100 Hz, o il passo scelto in Phone e CW).",
   "settings.rigControl.advanced.title": "Avanzate",
   "settings.rigControl.serialHandshake.label": "Handshake seriale",
   "settings.rigControl.serialHandshake.auto": "Automatico (consigliato)",

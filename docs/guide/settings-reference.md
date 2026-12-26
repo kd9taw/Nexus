@@ -608,9 +608,11 @@ frequency, with the dial, the passband and spots drawn on it as usual.
   readout and the Phone/CW scope wheel.
 - **Zero the lower digits** — off by default. On, tuning by a digit of the frequency
   readout (scroll, click or the arrow keys) also sets every digit to its right to zero:
-  scroll the 1 kHz digit at 14.07432 and you land on 14.07500. Off, those digits stay as
-  they are. The tuning buttons, a typed frequency and the wheel on the scope do not
-  change.
+  scroll the 1 kHz digit at 14.07432 and you land on 14.07500. Off, a click or an arrow
+  key leaves those digits as they are, and so does the wheel, with one exception that is
+  not new: on the digit of the tuning step (100 Hz, or the step you picked on Phone and
+  CW) the wheel goes to whole steps, so 14.07432 goes up to 14.07440. The tuning
+  buttons, a typed frequency and the wheel on the scope do not change.
 
 **Advanced** (a collapsed group) holds the rest:
 

@@ -386,4 +386,39 @@ describe('the 10 Hz digit and the "zero the lower digits" option', () => {
     wheelUp(at(14.07412, { wheelStepHz: 500 }).querySelector('.readout-unit')!)
     expect(sent()).toBe(14_074_500)
   })
+
+  // No road sends 0 MHz or less: the step is not taken, as the tuning buttons do not take it.
+  const ROADS: [string, (c: HTMLElement, decade: number) => void][] = [
+    ['wheel', (c, d) => void wheelDown(digit(c, d))],
+    ['click', (c, d) => click(digit(c, d), 'bottom')],
+    // The first ← chooses the 100 Hz digit; from there it is one key per digit.
+    ['arrow key', (c, d) => arrow(c, 'ArrowLeft', ...Array<string>(Math.abs(d - 2)).fill(d > 2 ? 'ArrowLeft' : 'ArrowRight'), 'ArrowDown')],
+  ]
+  for (const zeroing of [false, true])
+    for (const [road, down] of ROADS)
+      it.each([1, 2, 3, 4, 5, 6, 7])(`the ${road} never steps to 0 or less, zeroing ${zeroing ? 'on' : 'off'}: digit 10^%i`, (d) => {
+        setZeroLowerDigitsMirror(zeroing)
+        const step = 10 ** d / 1e6
+        // The 10 MHz digit is only drawn from 10 MHz up; the others also stand on a dial below their own value. Zeroed, one and a half
+        // of the digit lands on 0 too (not at 10 Hz: 15 Hz reads as 20).
+        const refused = [step, ...(d < 7 ? [step / 2] : []), ...(zeroing && d > 1 ? [step * 1.5] : [])]
+        for (const from of refused) {
+          down(at(from), d)
+          vi.advanceTimersByTime(120)
+          expect(mockSetFreq.mock.calls, `from ${from}`).toEqual([])
+          cleanup()
+        }
+        // The control: from twice the digit's value the same step is sent.
+        down(at(step * 2), d)
+        expect(sent()).toBe(10 ** d)
+      })
+
+  it('a wheel on the readout’s unit never steps to 0 either, and the next step up goes on from the dial', () => {
+    const c = at(0.0001)
+    wheelDown(c.querySelector('.readout-unit')!)
+    vi.advanceTimersByTime(120)
+    expect(mockSetFreq).not.toHaveBeenCalled()
+    wheelUp(c.querySelector('.readout-unit')!)
+    expect(sent()).toBe(200)
+  })
 })

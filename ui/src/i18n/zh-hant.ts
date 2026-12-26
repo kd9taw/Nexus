@@ -9717,7 +9717,7 @@ export const ZH_HANT: PartialCatalog = {
   "settings.rigControl.wheel.aria": "滑鼠滾輪調諧靈敏度",
   "settings.rigControl.wheel.hint": "滑鼠滾輪每格移動多少頻率。若高解析度或自由滾輪滑鼠一動就跑太遠，請調低；想調得更快就調高。適用於頻率讀數以及話音/CW 頻譜上的滾輪。",
   "settings.rigControl.zeroLower.label": "低位數字歸零",
-  "settings.rigControl.zeroLower.hint": "用點選、滾輪或方向鍵改變頻率的某一位時，它後面的各位都變為 0：14.07412 的 1 kHz 位加一後為 14.07500，而不是 14.07512。關閉時，後面的各位保持不變。",
+  "settings.rigControl.zeroLower.hint": "用點選、滾輪或方向鍵改變頻率的某一位時，它後面的各位都變為 0：14.07412 的 1 kHz 位加一後為 14.07500，而不是 14.07512。關閉時，後面的各位保持不變；只有在調諧步進所在的那一位（100 Hz，或在 Phone 和 CW 中選定的步進）上捲動滾輪時，仍和以前一樣落在整步上。",
   "settings.rigControl.advanced.title": "進階",
   "settings.rigControl.serialHandshake.label": "串列埠握手",
   "settings.rigControl.serialHandshake.auto": "自動（推薦）",

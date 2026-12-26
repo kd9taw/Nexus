@@ -1994,7 +1994,7 @@ export const DE: PartialCatalog = {
   "settings.rigControl.wheel.aria": "Empfindlichkeit der Mausrad-Abstimmung",
   "settings.rigControl.wheel.hint": "Wie weit sich die Frequenz pro Mausrad-Raste bewegt. Verringern, wenn eine hochauflösende oder frei laufende Maus pro Dreh zu weit abstimmt; erhöhen, um schneller abzustimmen. Gilt für die Frequenzanzeige und das Rad im Phone-/CW-Bandscope.",
   "settings.rigControl.zeroLower.label": "Niedrigere Stellen auf null setzen",
-  "settings.rigControl.zeroLower.hint": "Wenn Sie eine Ziffer der Frequenz per Klick, Mausrad oder Pfeiltasten verstellen, werden alle Ziffern danach 0: Aus 14.07412 wird beim Hochstellen der 1-kHz-Stelle 14.07500 statt 14.07512. Ausgeschaltet bleiben die Ziffern danach, wie sie sind.",
+  "settings.rigControl.zeroLower.hint": "Wenn Sie eine Ziffer der Frequenz per Klick, Mausrad oder Pfeiltasten verstellen, werden alle Ziffern danach 0: Aus 14.07412 wird beim Hochstellen der 1-kHz-Stelle 14.07500 statt 14.07512. Ausgeschaltet bleiben die Ziffern danach, wie sie sind; nur das Mausrad geht wie immer auf ganze Schritte, wenn es auf der Stelle des Abstimmschritts steht (100 Hz, oder der in Phone und CW gewählte Schritt).",
   "settings.rigControl.advanced.title": "Erweitert",
   "settings.rigControl.serialHandshake.label": "Serielles Handshake",
   "settings.rigControl.serialHandshake.auto": "Automatisch (empfohlen)",

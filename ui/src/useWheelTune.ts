@@ -211,6 +211,7 @@ export function useWheelTune(
       const from = targetHzRef.current ?? 0
       const base = stateRef.current.zeroLower?.() ? withLowerDigitsZero(from, Math.abs(deltaHz)) : from
       const { hz, hitEdge } = clampToBand(base + deltaHz, from)
+      if (hz <= 0) return // no dial is 0 MHz or less: the step is not taken
       targetHzRef.current = hz
       reportEdge(hz, from, hitEdge)
       if (timerRef.current == null) timerRef.current = window.setTimeout(flush, FLUSH_MS)
@@ -284,6 +285,7 @@ export function useWheelTune(
       const to = zeroed ? withLowerDigitsZero(from, step) + -steps * eff
         : step === stepHz ? stepFrom(from, -steps * (e.shiftKey ? 10 : 1), step) : from + -steps * eff
       const { hz, hitEdge } = clampToBand(to, from)
+      if (hz <= 0) return // as in `tuneBy`
       targetHzRef.current = hz
       reportEdge(hz, from, hitEdge)
       if (timerRef.current == null) timerRef.current = window.setTimeout(flush, FLUSH_MS)

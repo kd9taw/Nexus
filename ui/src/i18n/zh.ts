@@ -9715,7 +9715,7 @@ export const ZH: PartialCatalog = {
   "settings.rigControl.wheel.aria": "鼠标滚轮调谐灵敏度",
   "settings.rigControl.wheel.hint": "鼠标滚轮每格移动多少频率。若高分辨率或自由滚轮鼠标一动就跑太远，请调低；想调得更快就调高。适用于频率读数以及话音/CW 频谱上的滚轮。",
   "settings.rigControl.zeroLower.label": "低位数字归零",
-  "settings.rigControl.zeroLower.hint": "用点击、滚轮或方向键改变频率的某一位时，它后面的各位都变为 0：14.07412 的 1 kHz 位加一后为 14.07500，而不是 14.07512。关闭时，后面的各位保持不变。",
+  "settings.rigControl.zeroLower.hint": "用点击、滚轮或方向键改变频率的某一位时，它后面的各位都变为 0：14.07412 的 1 kHz 位加一后为 14.07500，而不是 14.07512。关闭时，后面的各位保持不变；只有在调谐步进所在的那一位（100 Hz，或在 Phone 和 CW 中选定的步进）上滚动滚轮时，仍和以前一样落在整步上。",
   "settings.rigControl.advanced.title": "高级",
   "settings.rigControl.serialHandshake.label": "串口握手",
   "settings.rigControl.serialHandshake.auto": "自动（推荐）",

@@ -6092,7 +6092,7 @@ export const JA: PartialCatalog = {
   "settings.rigControl.wheel.aria": "マウスホイールの同調感度",
   "settings.rigControl.wheel.hint": "マウスホイール1ノッチあたりのダイヤル移動量です。高分解能マウスやフリースピンマウスで動きすぎる場合は下げ、速く同調したい場合は上げてください。周波数表示とPhone/CWスコープのホイール操作に適用されます。",
   "settings.rigControl.zeroLower.label": "下位の桁を0にする",
-  "settings.rigControl.zeroLower.hint": "周波数の桁をクリック、ホイール、矢印キーで動かすと、それより下の桁がすべて0になります。14.07412で1 kHzの桁を上げると、14.07512ではなく14.07500になります。オフのときは、下の桁はそのままです。",
+  "settings.rigControl.zeroLower.hint": "周波数の桁をクリック、ホイール、矢印キーで動かすと、それより下の桁がすべて0になります。14.07412で1 kHzの桁を上げると、14.07512ではなく14.07500になります。オフのときは、下の桁はそのままです。ただし、同調ステップの桁（100 Hz、PhoneとCWでは選んだステップ）でホイールを回すと、これまでどおりステップの区切りに合います。",
   "settings.rigControl.advanced.title": "詳細設定",
   "settings.rigControl.serialHandshake.label": "シリアルハンドシェイク",
   "settings.rigControl.serialHandshake.auto": "自動（推奨）",

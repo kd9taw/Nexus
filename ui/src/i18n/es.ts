@@ -9531,7 +9531,7 @@ export const ES: PartialCatalog = {
   "settings.rigControl.wheel.hint": "Cuánto se mueve el dial por cada muesca de la rueda del ratón. Bájala si un ratón de alta resolución o de rueda libre sintoniza demasiado de un golpe; súbela para sintonizar más rápido. Se aplica a la lectura de frecuencia y a la rueda del scope de Phone/CW.",
   "settings.rigControl.wheel.label": "Sensibilidad de la rueda",
   "settings.rigControl.zeroLower.label": "Poner a cero los dígitos inferiores",
-  "settings.rigControl.zeroLower.hint": "Al cambiar un dígito de la frecuencia con un clic, la rueda o las flechas, todos los dígitos que le siguen pasan a 0: 14.07412, al subir el dígito de 1 kHz, queda en 14.07500 y no en 14.07512. Desactivado, los dígitos que le siguen no cambian.",
+  "settings.rigControl.zeroLower.hint": "Al cambiar un dígito de la frecuencia con un clic, la rueda o las flechas, todos los dígitos que le siguen pasan a 0: 14.07412, al subir el dígito de 1 kHz, queda en 14.07500 y no en 14.07512. Desactivado, los dígitos que le siguen no cambian, salvo que la rueda va a pasos enteros, como siempre, sobre el dígito del paso de sintonía (100 Hz, o el paso elegido en Phone y CW).",
   "settings.rotator.baud.aria": "Velocidad en baudios del rotor",
   "settings.rotator.baud.hint.any": "Ponlo igual que la velocidad de tu controlador — Hamlib no da una velocidad fija para este modelo.",
   "settings.rotator.baud.hint.fixed": "Este controlador funciona a {{rate}} baudios — la velocidad que declara su backend de Hamlib. Déjalo así.",
