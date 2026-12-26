@@ -636,6 +636,47 @@ impl Feeds {
             || (earlier.rbn && !self.rbn)
             || (earlier.nodes && !self.nodes)
     }
+
+    /// Without those that sent fewer than `least` reports in the window of `reports`.
+    fn that_sent(self, reports: [usize; 2], least: usize) -> Self {
+        Self {
+            region: self.region && reports[0] >= least,
+            rbn: self.rbn && reports[1] >= least,
+            nodes: self.nodes && reports[1] >= least,
+        }
+    }
+
+    fn and_also(self, other: Self) -> Self {
+        Self {
+            region: self.region || other.region,
+            rbn: self.rbn || other.rbn,
+            nodes: self.nodes || other.nodes,
+        }
+    }
+}
+
+/// What an opening rose from.
+#[derive(Debug, Clone)]
+struct Before {
+    usual: Usual,
+    ears: Ears,
+    /// The last time it was still that opening.
+    at: i64,
+}
+
+/// What a band is heard with: the feeds, and the operator's receiver when it is on the band.
+#[derive(Debug, Clone, Default)]
+struct Ears {
+    feeds: Feeds,
+    own: Option<Listening>,
+}
+
+impl Ears {
+    /// Is something missing that was there `earlier`? Then fewer stations may be no fewer on the
+    /// air.
+    fn lack_any_of(&self, earlier: &Self) -> bool {
+        self.feeds.lacks_any_of(earlier.feeds) || (earlier.own.is_some() && self.own != earlier.own)
+    }
 }
 
 /// One line of the tracker's own memory: every band's last-short-window rates as they stood then.
@@ -1575,10 +1616,18 @@ pub struct OpeningTracker {
     heard: Option<Heard>,
     /// Since when each feed has been connected: region, skimmers, nodes.
     connected: [Option<i64>; 3],
+    /// What was there for the whole of the last short window, and sent or decoded something in it:
+    /// what is silent may be off without a sign.
+    ears: Ears,
+    /// What each band was like before its last opening, for as long as there are notes of it.
+    before: HashMap<Band, Before>,
     /// The latest time judged.
     judged_at: Option<i64>,
     /// When the computer last woke, or its clock was set.
     awake_since: i64,
+    /// The latest time of the clock before it was set back. Until then the reports from before come
+    /// round again as if they were heard now.
+    heard_until: i64,
     /// Bands not yet seen at their usual since the computer slept: they may have opened meanwhile.
     unseen: HashSet<Band>,
 }
@@ -1600,8 +1649,11 @@ impl OpeningTracker {
             listening: None,
             heard: None,
             connected: [None; 3],
+            ears: Ears::default(),
+            before: HashMap::new(),
             judged_at: None,
             awake_since: i64::MIN,
+            heard_until: i64::MIN,
             unseen: HashSet::new(),
         }
     }
@@ -1800,10 +1852,14 @@ impl OpeningTracker {
             // The computer slept, or its clock was set. Nothing was heard for the whole of the
             // window, and the notes are as old as the time Nexus has been awake since.
             self.awake_since = now;
+            self.heard_until = self.heard_until.max(now - missed);
             self.connected = [None; 3];
             self.listening = None;
             for n in &mut self.notes {
                 n.at += missed;
+            }
+            for b in self.before.values_mut() {
+                b.at += missed;
             }
             self.unseen = signals.iter().map(|s| s.band).collect();
         }
@@ -1841,6 +1897,21 @@ impl OpeningTracker {
                 w.heard = Some(now);
             }
         }
+        let decodes = |b: Band| {
+            let on = |s: &&BandSignal| s.band == b;
+            let heard = |s: &BandSignal| s.features.counts().every.heard > 0.;
+            signals.iter().find(on).is_some_and(heard)
+        };
+        self.ears = if now < self.heard_until.saturating_add(cfg.short_w) {
+            Ears::default()
+        } else {
+            let own = self.listening.as_ref();
+            let own = own.filter(|w| now - w.since >= cfg.short_w && decodes(w.what.band));
+            Ears {
+                feeds: feeds.that_sent(reports, 1),
+                own: own.map(|w| w.what.clone()),
+            }
+        };
         let awake = now >= self.awake_since.saturating_add(cfg.short_w);
         let judged = signals
             .iter()
@@ -1952,6 +2023,11 @@ impl OpeningTracker {
         let mut bands: std::collections::BTreeSet<Band> = by_band.keys().copied().collect();
         bands.extend(self.states.keys().copied());
 
+        // The usual was noted with every feed there was in the last two hours. (One that sends next
+        // to nothing is not missed.)
+        let feeds = self.notes.iter().fold(Feeds::default(), |all, n| {
+            all.and_also(n.feeds.that_sent(n.reports, STEADY_FEED))
+        });
         let mut events = Vec::new();
         for band in bands {
             let sig = by_band.get(&band);
@@ -2000,6 +2076,17 @@ impl OpeningTracker {
                 // nothing of it is kept.)
                 let onset_known = !in_grace && !listed;
                 let usual = usual.filter(|_| !listed);
+                if let Some(usual) = usual {
+                    let own = self.listening.as_ref().map(|w| &w.what);
+                    let decodes = features.counts().every.heard > 0.;
+                    let own = own.filter(|w| w.band == band && decodes).cloned();
+                    let ears = Ears { feeds, own };
+                    let at = now;
+                    // One soon after another: the notes hold the first, so what was before that
+                    // stands.
+                    let before = self.before.entry(band);
+                    before.or_insert(Before { usual, ears, at });
+                }
                 *st = OpeningState {
                     open: true,
                     open_windows: st.open_windows,
@@ -2059,6 +2146,17 @@ impl OpeningTracker {
                 }
             }
 
+            // "No more than usual" is known of a band that opened only when it is heard with all it
+            // was heard with before that, and is down to what it was then. (The notes of two hours
+            // hold the opening.)
+            if let Some(b) = self.before.get_mut(&band).filter(|_| st.open && !plain) {
+                b.at = now;
+            }
+            self.before.retain(|_, b| now - b.at < cfg.base_w);
+            let not_known = self.before.get(&band).is_some_and(|b| {
+                self.ears.lack_any_of(&b.ears)
+                    || b.usual.z(features.counts().far.all()) >= cfg.z_close
+            });
             if st.carried || eased {
                 let onset_known = st.onset_known && !eased;
                 let event = OpeningEvent {
@@ -2078,9 +2176,9 @@ impl OpeningTracker {
                     },
                     confidence,
                     standing: (plain || eased).then_some(match usual {
-                        _ if eased => Standing::Usual,
                         None => Standing::Unknown,
-                        Some(_) if features.anomaly_z >= cfg.z_open => Standing::Above,
+                        Some(_) if !eased && features.anomaly_z >= cfg.z_open => Standing::Above,
+                        _ if not_known => Standing::Unknown,
                         Some(_) => Standing::Usual,
                     }),
                     features,

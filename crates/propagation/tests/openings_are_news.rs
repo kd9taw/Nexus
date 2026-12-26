@@ -1694,9 +1694,9 @@ fn a_quiet_row_says_what_is_true_and_keeps_the_time_it_opened() {
     }
 }
 
-/// 15 m with twenty stations, ninety for an hour, then thirty-five: it reads as such a band does,
-/// with the stations heard now, not as one that may have closed. When the opening is over it stays
-/// on the list, and the next one is news.
+/// 15 m with twenty stations, ninety for an hour, then thirty-five: it reads as such a band does, not
+/// as one that may have closed. (Thirty-five is at times too many to say "no more than usual".) When
+/// the opening is over it stays on the list, and the next one is news.
 #[test]
 fn an_opening_that_eased_back_reads_as_the_band_does() {
     let more = |from, minutes, own| Opening {
@@ -1720,7 +1720,7 @@ fn an_opening_that_eased_back_reads_as_the_band_does() {
     for (h, os) in said.polls.iter().filter(|(h, _)| (5.5..8.0).contains(h)) {
         let row = os.iter().find(|o| o.band == "15m").expect("on the list");
         assert!(
-            matches!(row.standing, Some(Standing::Usual | Standing::Above)),
+            row.standing.is_some_and(|s| s != Standing::Quiet),
             "{h}: {:?}",
             row.standing
         );

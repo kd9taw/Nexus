@@ -607,8 +607,16 @@ more than usual is not known", and there is no alert. Once the usual is known th
 or "More active than usual; since when is not known". A band stays listed while stations heard in
 the last ten minutes show it, and for ten minutes more with the words "What showed it open is no
 longer there; it may have closed" and the stations it last had. When an opening eases back and the
-band still has stations enough to be listed, it reads "Active, no more than usual" with the stations
-heard now. After the PC has slept, a band that opened
+band still has stations enough to be listed, it reads "Active, no more than usual".
+
+Nexus can say that only while it hears the band with all it had when the opening began. If you have
+gone to another band or from FT8 to FT4 since, if a feed is gone, or if the radio is off, fewer
+stations may only mean that Nexus hears less. The row then reads "Active; whether it is more than
+usual is not known", and the band may be as open as before. Ten minutes after everything is back, or
+after the PC wakes, Nexus can compare again. If the PC's clock was set back, it takes as long as it was
+set back, and ten minutes more.
+
+After the PC has slept, a band that opened
 meanwhile is listed but not announced; new openings are announced again once you have heard nobody on
 the band for five minutes, or once Nexus has been awake for ten minutes and has seen the band at its
 usual.
@@ -632,8 +640,8 @@ The detector is anchored to your station.
 When a band opens, a rule-ordered
 classifier labels the mechanism — **sporadic-E, F2/TEP, aurora** (with skip-hole
 disambiguation), or **tropo** — and the **Openings** box shows the band, the direction
-to point, the distance, how many stations take part and how long ago it opened. The
-**Openings Log** keeps every opening from one session to the next; its length runs to the last
+to point, the distance, how many stations there were in the last two hours and how long ago it
+opened. The **Openings Log** keeps every opening from one session to the next; its length runs to the last
 station heard.
 
 The Openings box is on the **Propagation** board, and a tab away on **DX chase**, **Contest**,
