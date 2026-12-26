@@ -1580,9 +1580,6 @@ fn another_bird_picked_while_the_line_is_held_is_worked_behind_it() {
     let silent = |l: &&String| l.contains("no reply") || l.contains("not sent");
     assert_eq!(cost.said.iter().find(silent), None);
     assert_eq!(cost.dial_misses, 0, "a dial read into the held line");
-    // …and the dial a split write asks for is not taken for one the radio did not give.
-    let unread = |l: &&String| l.contains("answer a frequency read");
-    assert_eq!(cost.said.iter().find(unread), None);
     let dials = s.wire(from);
     let dials = dials.iter().filter(|l| l.starts_with("F ")).count();
     assert!((1..=2).contains(&dials), "{dials} dial writes");
@@ -1720,4 +1717,24 @@ fn let_go_with_another_split_refused_asks_for_no_uplink() {
     assert!(s.at(from, "S 1").is_some(), "scene: {wire:?}");
     let uplink = format!("I {}", PO101.1);
     assert!(!wire.iter().any(|l| l.starts_with(&uplink)), "{wire:?}");
+}
+
+/// The dial read a split write owes waits for the free line: refused in the held one, it was taken for a
+/// radio that does not answer, and the CAT link was blamed on the screen.
+#[test]
+fn the_dial_read_a_split_owes_waits_for_the_free_line() {
+    let mut s = Pass::new(FT991);
+    s.radio.lock().unwrap().behind_a_copy = Some(("w OI", Fault::Held, 1));
+    s.pick(SO50_FM, FM);
+    let mut s = s.until_held();
+    assert!(s.state.split_written_unread.is_some(), "scene");
+    while s.rig.line_is_held() {
+        std::thread::sleep(Duration::from_millis(20));
+        s.now -= 80.0;
+        s.step();
+        assert_eq!(s.state.hold_line, None);
+    }
+    s.live(2);
+    assert_eq!(s.state.hold_line, None);
+    assert!(s.state.split_written_unread.is_none(), "never read");
 }
