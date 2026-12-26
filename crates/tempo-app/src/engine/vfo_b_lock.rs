@@ -38,6 +38,11 @@
 //! uplink written with B selected holds the lock off for as long as it stands
 //! ([`Engine::vfo_split_is_the_uplink`]).
 //!
+//! ⛔ EVERY LOCK HAS A WAY OUT, and the words on screen name it ([`VfoLockWhy`]). A radio that took no B
+//! select and will not take A is not waited for: it works as if it had not been asked, once the split
+//! that waits is written. One that may be on B and never answers for A stays locked, for nothing it
+//! says tells the VFO: there the words send the operator to the radio.
+//!
 //! One lock per radio: switching radios and back does not open it.
 
 use super::Engine;
@@ -75,6 +80,8 @@ pub(super) struct VfoBPress {
     a_pressed: bool,
     /// How many A selects the radio has not taken.
     tries: u8,
+    /// The radio may be on B only by B selects it never answered: it has said "OK" to none.
+    b_unanswered: bool,
 }
 
 /// How many A selects a radio of which no VFO is known may leave untaken.
@@ -90,6 +97,18 @@ enum SplitBehindA {
     Again,
     /// It is with the radio loop. The next correction of a pass writes one too.
     Asked,
+}
+
+/// What transmit waits for, for the words on screen: they never say that B was pressed where it was
+/// not, and name what helps.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum VfoLockWhy {
+    /// B, pressed: the radio's word that it transmits there.
+    B,
+    /// VFO A: the radio has not taken it, or its dial is not read.
+    A,
+    /// The split behind VFO A.
+    Split,
 }
 
 /// The VFO a radio is on, where that is not known to be VFO A.
@@ -148,6 +167,7 @@ impl Engine {
                         reads_dial: true,
                         a_pressed: false,
                         tries: 0,
+                        b_unanswered: false,
                     });
             }
             None => {
@@ -259,12 +279,16 @@ impl Engine {
             (true, VfoSelect::Refused | VfoSelect::NoSuch) => {}
             // Unanswered, B may be selected all the same.
             (true, _) => {
+                let was_on_b = self.not_on_a() == Some(NotOnA::B);
                 self.set_not_on_a(Some(NotOnA::B));
                 self.set_vfo_b_lock(Some(if a_next {
                     VfoBLock::Leaving
                 } else {
                     VfoBLock::Sent
                 }));
+                if let Some(p) = self.vfo_b_locks.get_mut(&self.settings.active_radio) {
+                    p.b_unanswered = answer == VfoSelect::Lost && (p.b_unanswered || !was_on_b);
+                }
             }
             (false, VfoSelect::Taken) => {
                 self.set_not_on_a(None);
@@ -277,21 +301,46 @@ impl Engine {
                     self.set_vfo_b_lock(Some(VfoBLock::Leaving));
                 }
                 let radio = self.settings.active_radio;
-                let tries = self.vfo_b_locks.get_mut(&radio).map_or(0, |p| {
-                    p.tries = p.tries.saturating_add(1);
-                    p.tries
-                });
+                let (tries, b_unanswered) =
+                    self.vfo_b_locks.get_mut(&radio).map_or((0, false), |p| {
+                        p.tries = p.tries.saturating_add(1);
+                        (p.tries, p.b_unanswered)
+                    });
+                let no_such = answer == VfoSelect::NoSuch;
                 // Where no B select of Nexus's was taken, a radio that will not take A is not
-                // locked for ever: as if it had not been asked.
-                let gives_up = answer == VfoSelect::NoSuch || tries >= A_TRIES;
-                if gives_up && self.not_on_a() == Some(NotOnA::Unsaid) {
+                // locked for ever.
+                let gives_up = match self.not_on_a() {
+                    // It never left A.
+                    None => true,
+                    // As if it had not been asked.
+                    Some(NotOnA::Unsaid) => no_such || tries >= A_TRIES,
+                    // A driver without a VFO select has sent no B either, so one that was never
+                    // answered was not taken.
+                    Some(NotOnA::B) => no_such && b_unanswered,
+                };
+                if gives_up {
                     self.set_not_on_a(None);
                     if !b_next {
-                        self.set_vfo_b_lock(None);
+                        self.no_a_select_to_wait_for();
                     }
                 }
             }
         }
+    }
+
+    /// The radio is on VFO A as far as can be known, and takes no select. ⛔ Locked all the same until
+    /// the split that waits is written: one from before may still stand on the radio.
+    fn no_a_select_to_wait_for(&mut self) {
+        if let Some(p) = self.vfo_b_locks.get_mut(&self.settings.active_radio) {
+            (p.at, p.reads_dial) = (VfoBLock::Left, false);
+        }
+        self.end_vfo_b_lock_if_done();
+    }
+
+    /// May a split go out though the A select ahead of it was not taken? Only where the radio is not
+    /// waited for ([`Self::vfo_select_written`]).
+    pub fn split_goes_without_vfo_a(&self) -> bool {
+        self.not_on_a().is_none() && !self.leaving_b()
     }
 
     fn leaving_b(&self) -> bool {
@@ -575,6 +624,22 @@ impl Engine {
     #[cfg(any(test, feature = "test-util"))]
     pub fn vfo_lock_for_test(&self) -> String {
         format!("{:?} {:?}", self.not_on_a(), self.vfo_b_press())
+    }
+
+    /// What the lock waits for, if it locks now ([`Self::vfo_b_locks_tx`]).
+    pub(super) fn vfo_lock_why(&self) -> Option<VfoLockWhy> {
+        if !self.vfo_b_locks_tx() {
+            return None;
+        }
+        Some(match self.vfo_b_press() {
+            None => VfoLockWhy::Split,
+            Some(p) => match p.at {
+                VfoBLock::Sent | VfoBLock::BehindUplink => VfoLockWhy::B,
+                VfoBLock::Pressed if !p.a_pressed => VfoLockWhy::B,
+                VfoBLock::Left if p.split != SplitBehindA::None => VfoLockWhy::Split,
+                VfoBLock::Pressed | VfoBLock::Leaving | VfoBLock::Left => VfoLockWhy::A,
+            },
+        })
     }
 
     /// Does a B press lock transmit now (the module header)?

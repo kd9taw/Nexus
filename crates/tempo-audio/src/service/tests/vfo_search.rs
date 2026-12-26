@@ -18,6 +18,8 @@ use tempo_app::engine::TxFreqVerdict;
 use tempo_app::settings::SatVfoMap;
 use tempo_core::doppler::Transponder;
 
+mod ways_out;
+
 /// The ISS voice repeater's V/V pair.
 const ISS: Transponder = Transponder {
     uplink_centre_hz: 144_490_000,
@@ -67,6 +69,8 @@ const RADIOS: [Radio; 10] = [
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Fault {
     Refused,
+    /// There is no such command.
+    NoSuch,
     LostNotTaken,
     LostTaken,
     Late,
@@ -90,8 +94,12 @@ struct Vfos {
     behind_a: bool,
     /// Keyed at its own microphone: it then reads the VFO that transmits.
     mic: bool,
+    /// Hamlib keys by RTS or DTR: `t` reads that line, and not the radio.
+    ptt_is_a_line: bool,
     /// It takes no A select, and does not answer it.
     deaf_to_a: bool,
+    /// What becomes of every command of a kind.
+    always: Option<(char, Fault)>,
     /// Switched off: nothing is answered.
     off: bool,
     /// Where it transmitted at each PTT on.
@@ -132,7 +140,10 @@ impl Vfos {
         let hit = self
             .fault
             .filter(|(c, _)| verb.len() == 1 && verb.starts_with(*c))
-            .filter(|(c, f)| *c == 'V' || *f == Fault::Late || self.behind_a);
+            .filter(|(c, f)| *c == 'V' || *f == Fault::Late || self.behind_a)
+            .or(self
+                .always
+                .filter(|(c, _)| verb.len() == 1 && verb.starts_with(*c)));
         match (verb, hit) {
             ("V", _) => self.behind_a = arg == Some("VFOA"),
             ("T", _) => self.behind_a = false,
@@ -147,6 +158,7 @@ impl Vfos {
         self.fault = None;
         match fault {
             Fault::Refused => Some("RPRT -9\n".into()),
+            Fault::NoSuch => Some("RPRT -11\n".into()),
             Fault::LostNotTaken => Some("RPRT -5\n".into()),
             Fault::LostTaken => {
                 self.obey(verb, arg);
@@ -206,7 +218,7 @@ impl Vfos {
                 }
             }
             ("t", None) => {
-                self.key_known = self.keyed || self.mic;
+                self.key_known = self.keyed || (self.mic && !self.ptt_is_a_line);
                 return Some(format!("{}\n", u8::from(self.key_known)));
             }
             _ => {}

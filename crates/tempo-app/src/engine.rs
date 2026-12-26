@@ -2652,6 +2652,10 @@ const REFUSED_ON_MEMORY: &str = "Not sent: the radio is on a memory channel, and
 enum TxDialUnknown {
     /// B is pressed and not confirmed.
     VfoB,
+    /// VFO A is asked for and not confirmed.
+    VfoA,
+    /// The split behind VFO A is not confirmed.
+    SplitBehindA,
     MemoryChannel,
 }
 /// The TX lock of a B press the radio has not confirmed ([`vfo_b_lock`]), at a press.
@@ -2660,6 +2664,20 @@ const VFO_B_LOCKED: &str = "TX locked — you pressed B, and the radio has not c
 /// …and of a send that lock dropped.
 const REFUSED_VFO_B: &str = "Not sent: you pressed B, and the radio has not confirmed that it \
      transmits on VFO B. Press A in Nexus to transmit on VFO A, then send it again.";
+/// The same lock on the way to VFO A, pressed or not, and what helps where the radio never answers.
+const VFO_A_LOCKED: &str =
+    "TX locked — Nexus is putting the radio on VFO A, and the radio has not \
+     confirmed it yet. If this lasts more than ten seconds, select VFO A on the radio itself, then \
+     restart Nexus.";
+const REFUSED_VFO_A: &str = "Not sent: Nexus is putting the radio on VFO A, and the radio has not \
+     confirmed it yet. Send it again when the TX lock is off.";
+/// …and with the split behind VFO A still to be taken.
+const SPLIT_BEHIND_A_LOCKED: &str =
+    "TX locked — Nexus is setting the split, and the radio has not \
+     confirmed it yet. If this lasts more than ten seconds, turn SPLIT off in Nexus, or press A in \
+     Nexus to set the split again.";
+const REFUSED_SPLIT_BEHIND_A: &str = "Not sent: Nexus is setting the split, and the radio has not \
+     confirmed it yet. Send it again when the TX lock is off.";
 /// The operator's split press that would put the transmitter outside the licence
 /// ([`Engine::request_operator_split`]).
 pub const SPLIT_REFUSED_PRIVILEGES: &str =
@@ -29788,12 +29806,14 @@ Pick the one you operate from on the Contests page in Settings.",
     /// Why it is not known on which frequency the radio transmits, if that is what locks transmit:
     /// one order for the screen and every press, B ahead of the memory channel.
     fn tx_dial_unknown(&self) -> Option<TxDialUnknown> {
-        if self.vfo_b_locks_tx() {
-            Some(TxDialUnknown::VfoB)
-        } else if self.locked_on_memory() {
-            Some(TxDialUnknown::MemoryChannel)
-        } else {
-            None
+        use vfo_b_lock::VfoLockWhy;
+        match self.vfo_lock_why() {
+            Some(VfoLockWhy::B) => Some(TxDialUnknown::VfoB),
+            Some(VfoLockWhy::A) => Some(TxDialUnknown::VfoA),
+            Some(VfoLockWhy::Split) => Some(TxDialUnknown::SplitBehindA),
+            None => self
+                .locked_on_memory()
+                .then_some(TxDialUnknown::MemoryChannel),
         }
     }
 
@@ -29803,6 +29823,8 @@ Pick the one you operate from on the Contests page in Settings.",
             TxDialUnknown::VfoB => {
                 "B was pressed, and the radio has not confirmed that it transmits on VFO B"
             }
+            TxDialUnknown::VfoA => "the radio has not confirmed VFO A yet",
+            TxDialUnknown::SplitBehindA => "the radio has not confirmed the split yet",
             TxDialUnknown::MemoryChannel => {
                 "the radio is on a memory channel, and its transmit frequency is unknown"
             }
@@ -36441,21 +36463,25 @@ contact yourself."
     }
 
     /// What a section says of a send the licence gate dropped: `usual`, its own sentence about the
-    /// frequency shown, unless a B press, a memory channel or another dial is the reason.
+    /// frequency shown, unless the VFO or split asked for, a memory channel or another dial is the reason.
     pub(crate) fn refused_dial_words(&self, usual: &'static str) -> &'static str {
         match self.tx_dial_unknown() {
             Some(TxDialUnknown::VfoB) => REFUSED_VFO_B,
+            Some(TxDialUnknown::VfoA) => REFUSED_VFO_A,
+            Some(TxDialUnknown::SplitBehindA) => REFUSED_SPLIT_BEHIND_A,
             Some(TxDialUnknown::MemoryChannel) => REFUSED_ON_MEMORY,
             None if self.other_dial_refused().is_some() => REFUSED_OTHER_DIAL,
             None => usual,
         }
     }
 
-    /// The words when B is not confirmed, the radio is on a memory channel, or the other dial is the
-    /// whole reason: which one, and never the licence where the radio has not said what it is.
+    /// The words when the VFO or split asked for is not confirmed, the radio is on a memory channel, or
+    /// the other dial is the whole reason: which one, and never the licence where the radio has not said what it is.
     pub fn other_dial_lock_text(&self) -> Option<String> {
         match self.tx_dial_unknown() {
             Some(TxDialUnknown::VfoB) => return Some(VFO_B_LOCKED.to_string()),
+            Some(TxDialUnknown::VfoA) => return Some(VFO_A_LOCKED.to_string()),
+            Some(TxDialUnknown::SplitBehindA) => return Some(SPLIT_BEHIND_A_LOCKED.to_string()),
             Some(TxDialUnknown::MemoryChannel) => return Some(ON_MEMORY_LOCKED.to_string()),
             None => {}
         }
@@ -38687,7 +38713,10 @@ contact yourself."
                 receiver: dial.rx.as_str().to_string(),
                 mhz: dial.mhz,
             });
-        s.radio.tx_vfo_b_unconfirmed = !s.radio.tx_allowed && self.vfo_b_locks_tx();
+        let unknown = self.tx_dial_unknown().filter(|_| !s.radio.tx_allowed);
+        s.radio.tx_vfo_b_unconfirmed = unknown == Some(TxDialUnknown::VfoB);
+        s.radio.tx_vfo_a_unconfirmed = unknown == Some(TxDialUnknown::VfoA);
+        s.radio.tx_split_unconfirmed = unknown == Some(TxDialUnknown::SplitBehindA);
         s.radio.tx_locked_on_memory = !s.radio.tx_allowed && self.locked_on_memory();
         s.radio.data_mode_refusal = self.data_mode_refusal();
         // The FM-channel hold as `rig_mode_effective` reads it, so the Phone cockpit's AUTO says

@@ -2315,6 +2315,10 @@ export interface RadioStatus {
    *  Say that (`features/txOtherDial.ts`), never the licence. `txAllowed` is false with it. Absent
    *  when false. */
   txVfoBUnconfirmed?: boolean
+  /** …or that the radio has not confirmed VFO A, which an A press or a split asks for. */
+  txVfoAUnconfirmed?: boolean
+  /** …or that it has not confirmed the split behind VFO A. */
+  txSplitUnconfirmed?: boolean
   /** The licence lock is the data MODE alone: the same over in another mode would key. `rule`
    *  names why — wider than 2.8 kHz below 28.3 MHz, faster than 300 baud on 2200 m and 630 m, or
    *  MSK144's signal at its fixed 1500 Hz centre — and `mode` is the mode as picked ("Q65-30E").

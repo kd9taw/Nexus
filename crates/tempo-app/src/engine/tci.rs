@@ -573,11 +573,12 @@ impl Engine {
         }
     }
 
-    /// The licence's refusal of a program's key, or that B is not confirmed or the radio is on a
-    /// memory channel.
+    /// The licence's refusal of a program's key, or that the VFO or split asked for is not confirmed or
+    /// the radio is on a memory channel.
     fn tci_licence_refusal(&self) -> Refusal {
         match self.tx_dial_unknown() {
             Some(TxDialUnknown::VfoB) => Refusal::VfoB,
+            Some(TxDialUnknown::VfoA | TxDialUnknown::SplitBehindA) => Refusal::VfoA,
             Some(TxDialUnknown::MemoryChannel) => Refusal::OnMemory,
             None => Refusal::Licence,
         }
@@ -1147,6 +1148,17 @@ mod tests {
                 b_pressed_on_a_memory_channel,
                 Try::Tune,
                 Err(Refusal::VfoB),
+            ),
+            (
+                "an over with VFO A asked for and not confirmed",
+                |e| {
+                    e.request_vfo(true);
+                    e.take_vfo_apply();
+                    e.vfo_select_written(true, crate::engine::VfoSelect::Taken);
+                    e.request_vfo(false);
+                },
+                Try::Over(true),
+                Err(Refusal::VfoA),
             ),
             (
                 "the operator's PTT is held",

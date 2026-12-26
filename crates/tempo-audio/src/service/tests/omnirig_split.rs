@@ -686,14 +686,54 @@ fn a_split_the_loop_gave_up_on_turned_off_at_the_radio_keys_where_the_screen_say
     s.mock.poll_again(20);
     std::thread::sleep(Duration::from_millis(150)); // OmniRig reads the radio in split
     s.mock.change(None, |v| v.split = false);
-    run(&mut s, 1_000);
+    run_told(&mut s, "split off at the radio", 1_000);
     ptt(&mut s, true);
-    run(&mut s, 400);
+    run_told(&mut s, "PTT", 400);
     let keyed = s.mock.keyed_on.lock().unwrap().clone();
     let line = ptt_line(&s);
+    if keyed.is_empty() {
+        // Too late for this test. When does it come, and what was waited for? The account is above.
+        run_told(&mut s, "PTT held on, past the time allowed", 3_000);
+    }
     ptt(&mut s, false);
     run(&mut s, 100);
     assert_eq!(keyed, [14_200_000], "line {line:?}");
+}
+
+/// [`run`], printing what the loop waits for each time that changes, how long its longest step took,
+/// and when the key came.
+fn run_told(s: &mut Scene, what: &str, ms: u64) {
+    let (begun, mut last, mut longest) = (Instant::now(), String::new(), Duration::ZERO);
+    while begun.elapsed() < Duration::from_millis(ms) {
+        let step = Instant::now();
+        s.step();
+        longest = longest.max(step.elapsed());
+        let now = {
+            let e = s.engine.lock().unwrap();
+            format!(
+                "keyed on {:?} | radio in split {} | allowed {} split unknown {} | split write pending {} \
+                 waits {} held {} off owed {} | radio keyed {} cat {:?} | PTT line {:?} | CAT line {:?}",
+                s.mock.keyed_on.lock().unwrap(),
+                s.mock.radio().split,
+                e.tx_allowed(),
+                e.split_unknown(),
+                s.state.split_write_pending,
+                s.state.split_waits,
+                s.state.hold_split,
+                s.state.refused_split_off_at.is_some(),
+                s.state.operator_keyed(),
+                s.state.cat_ok,
+                e.snapshot().radio.audio_error,
+                e.cat_detail(),
+            )
+        };
+        if now != last {
+            println!("{what}, {} ms: {now}", begun.elapsed().as_millis());
+            last = now;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    println!("{what}: longest step {} ms", longest.as_millis());
 }
 
 /// A split off whose call ran past the budget and that OmniRig then failed: the radio stays in split.

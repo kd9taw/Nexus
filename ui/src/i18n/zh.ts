@@ -443,6 +443,8 @@ export const ZH: PartialCatalog = {
   "txLock.mainUnread": "TX 锁定——当前选择的是 SUB，电台可能在 MAIN 上发射，但尚未报告 MAIN 的频率。请在电台上按 MAIN。",
   "txLock.onMemory": "TX 锁定——电台当前在存储信道上，Nexus 无法得知它在该信道上以哪个频率发射。请在电台上按 V/M 回到 VFO。",
   "txLock.vfoB": "TX 锁定——你按了 B，但电台尚未确认它在 VFO B 上发射。有些电台无法确认。请在 Nexus 中按 A，改为在 VFO A 上发射。",
+  "txLock.vfoA": "TX 锁定——Nexus 正在把电台切换到 VFO A，但电台尚未确认。如果持续超过十秒，请在电台上选择 VFO A，然后重新启动 Nexus。",
+  "txLock.splitBehindA": "TX 锁定——Nexus 正在设置异频，但电台尚未确认。如果持续超过十秒，请在 Nexus 中关闭 SPLIT，或在 Nexus 中按 A 重新设置异频。",
   "bandPicker.txLock.splitTitle": "TX 锁定——你的分频发射频率 {{tx}} MHz 超出授权范围。在 {{rx}} MHz 接收不受影响。",
   "bandPicker.txLock.title": "此频率/模式超出你的授权范围——发射被阻止。请在上方选择波段，或在设置中更改执照等级。",
   "bandPicker.txLock.usbOnlyTitle": "60 米仅允许 USB 话音——发射被阻止。请选择 USB 或 AUTO。",

@@ -1215,12 +1215,14 @@ impl Client {
         let ptt_refusal = radio
             .and_then(|radio| radio.get("pttRefusal"))
             .and_then(|refusal| refusal.as_str())
-            // The station's "outside the licence" with B not confirmed or on a memory channel, which
-            // its snapshot says beside.
+            // The station's "outside the licence" with the VFO or split asked for not confirmed, or on
+            // a memory channel, which its snapshot says beside.
             .map(|refusal| {
                 let said = |lock: &str| radio.is_some_and(|r| r[lock] == true);
                 match refusal {
                     "outsideLicence" if said("txVfoBUnconfirmed") => "vfoB",
+                    "outsideLicence" if said("txVfoAUnconfirmed") => "vfoA",
+                    "outsideLicence" if said("txSplitUnconfirmed") => "splitBehindA",
                     "outsideLicence" if said("txLockedOnMemory") => "onMemory",
                     other => other,
                 }

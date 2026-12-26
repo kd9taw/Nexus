@@ -248,6 +248,17 @@ describe('a B press the radio has not confirmed', () => {
     expect(mockToast).toHaveBeenCalledWith(t('txLock.vfoB'), 'info', 8000)
   })
 
+  it('says that VFO A or the split is waited for where B was never pressed', () => {
+    for (const [flag, words] of [['txVfoAUnconfirmed', 'txLock.vfoA'], ['txSplitUnconfirmed', 'txLock.splitBehindA']] as const) {
+      mount(snapWith({ activeVfo: 'A', txAllowed: false, [flag]: true }))
+      for (const vfo of ['A', 'B']) expect(key(vfo).title).toBe(t(words))
+      expect(key('A').disabled).toBe(false)
+      vi.advanceTimersByTime(3000)
+      expect(mockToast).toHaveBeenLastCalledWith(t(words), 'info', 8000)
+      cleanup()
+    }
+  })
+
   it('is silent where the radio confirms in time', () => {
     const { rerender } = mount(locked())
     vi.advanceTimersByTime(1500)

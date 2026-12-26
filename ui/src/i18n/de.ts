@@ -4949,6 +4949,8 @@ export const DE: PartialCatalog = {
   'txLock.mainUnread': 'TX gesperrt — SUB ist gewählt, das Funkgerät sendet möglicherweise auf MAIN und hat die Frequenz von MAIN nicht gemeldet. Am Funkgerät MAIN drücken.',
   'txLock.onMemory': 'TX gesperrt — das Funkgerät steht auf einem Speicherkanal, und Nexus kann dort nicht feststellen, auf welcher Frequenz es sendet. Am Funkgerät V/M drücken, um zum VFO zurückzukehren.',
   'txLock.vfoB': 'TX gesperrt — Sie haben B gedrückt, und das Funkgerät hat nicht bestätigt, dass es auf VFO B sendet. Manche Funkgeräte können das nicht bestätigen. In Nexus A drücken, um auf VFO A zu senden.',
+  'txLock.vfoA': 'TX gesperrt — Nexus stellt das Funkgerät auf VFO A, und das Funkgerät hat das noch nicht bestätigt. Dauert das länger als zehn Sekunden, am Funkgerät selbst VFO A wählen und dann Nexus neu starten.',
+  'txLock.splitBehindA': 'TX gesperrt — Nexus stellt den Split ein, und das Funkgerät hat das noch nicht bestätigt. Dauert das länger als zehn Sekunden, in Nexus SPLIT ausschalten oder in Nexus A drücken, um den Split erneut einzustellen.',
   'bandPicker.txLock.splitTitle':
     'TX gesperrt — Ihre Split-Sendefrequenz, {{tx}} MHz, liegt außerhalb Ihrer Lizenzrechte. Der Empfang auf {{rx}} MHz ist in Ordnung.',
   "bandPicker.txLock.title": "Diese Frequenz/Betriebsart liegt außerhalb der Lizenzrechte — Senden ist gesperrt. Oben ein Band wählen oder die Lizenzklasse in den Einstellungen ändern.",

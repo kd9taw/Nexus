@@ -23227,8 +23227,11 @@ impl RadioLoop {
                             }
                             // The uplink read from a radio that says "off" before that read and
                             // after it, with no key of Nexus's in between: A/B was pressed there.
+                            // ⛔ Not where Hamlib keys by a line of the CAT port: its PTT read is that
+                            // line, and says "off" of an over at the radio's own microphone.
                             if !on
                                 && !self.rig_keyed
+                                && !keys_on_the_cat_port(&self.applied)
                                 && eng.sat_inferred_keyed()
                                 && !rig.keyed
                                 && !rig.released_within(UNKEY_SHOWS_WITHIN)

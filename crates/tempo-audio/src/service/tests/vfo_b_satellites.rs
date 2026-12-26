@@ -397,6 +397,12 @@ impl Pass {
         radio.tx_vfo_b_unconfirmed
     }
 
+    /// VFO A, or the uplink behind it: with a bird picked, nothing waits for B any more.
+    fn waits_for_a(&self) -> bool {
+        let radio = self.engine.lock().unwrap().snapshot().radio;
+        radio.tx_vfo_a_unconfirmed || radio.tx_split_unconfirmed
+    }
+
     fn may_key(&self) -> bool {
         self.engine.lock().unwrap().tx_allowed()
     }
@@ -749,7 +755,7 @@ fn no_answer_to_the_a_select_keeps_the_pass_locked() {
         p.pick();
         p.doppler(2);
         assert!(p.allowed[picked..].iter().all(|a| !a), "{s:?}: opened");
-        assert!(p.waits_for_b(), "{s:?}: with the reason");
+        assert!(p.waits_for_a(), "{s:?}: with the reason");
         if let On::Hamlib(vfos, _) = &p.on {
             vfos.lock().unwrap().deaf_to_a = false;
         }
@@ -801,7 +807,7 @@ fn a_pick_on_a_confirmed_b_locks_until_the_uplink_is_written() {
         p.engine.lock().unwrap().vfo_b_confirmed();
         assert!(p.may_key(), "{s:?}: control, open on B");
         p.pick_for(0);
-        assert!(!p.may_key() && p.waits_for_b(), "{s:?}");
+        assert!(!p.may_key() && p.waits_for_a(), "{s:?}");
         let (hz, uplink) = p.ptt("a pick on a confirmed B");
         assert_eq!(hz, uplink, "{s:?}");
     }

@@ -26,9 +26,9 @@ const VFO_B = 'B'
  *  name is `cockpit.tuning.vfo.swap.aria`, like the clarifiers' − and + beside it. */
 const VFO_SWAP = '⇄'
 
-/** How long a B press may wait for the radio's word before the strip says that transmit is locked. A radio
+/** How long a VFO press or a split may wait for the radio's word before the strip says that transmit is locked. A radio
  *  that can confirm it does so in one to two seconds, and needs no message. */
-const VFO_B_WAIT_MS = 2500
+const VFO_WAIT_MS = 2500
 
 /** A clarifier's offset as the strip shows it: signed, in Hz. */
 export const fmtOffset = (hz: number) => (hz > 0 ? `+${hz}` : `${hz}`)
@@ -79,13 +79,15 @@ export function TuningStrip({
   const rit = snap.radio.ritHz ?? 0
   const xit = snap.radio.xitHz ?? 0
   const vfo = snap.radio.activeVfo || 'A'
-  // B pressed, and the radio has not said that it transmits there: the reason, on the keys that were pressed.
-  const vfoBLock = snap.radio.txVfoBUnconfirmed === true ? txOtherDialWords(snap.radio) : undefined
+  // A VFO or a split asked for, and the radio has not confirmed it: the reason, on the two VFO keys.
+  const waits =
+    snap.radio.txVfoBUnconfirmed || snap.radio.txVfoAUnconfirmed || snap.radio.txSplitUnconfirmed
+  const vfoLock = waits ? txOtherDialWords(snap.radio) : undefined
   useEffect(() => {
-    if (!vfoBLock) return
-    const timer = setTimeout(() => pushToast(vfoBLock, 'info', 8000), VFO_B_WAIT_MS)
+    if (!vfoLock) return
+    const timer = setTimeout(() => pushToast(vfoLock, 'info', 8000), VFO_WAIT_MS)
     return () => clearTimeout(timer)
-  }, [vfoBLock])
+  }, [vfoLock])
   const apply = (p: Promise<AppSnapshot>) => void p.then((s) => s && onSnap?.(s)).catch(showWhenDriving)
 
   const tuneTo = async (mhz: number) => {
@@ -204,7 +206,7 @@ export function TuningStrip({
           className={vfo === VFO_A ? 'active' : ''}
           disabled={!catOk}
           onClick={() => apply(setVfo(VFO_A))}
-          title={vfoBLock ?? t('cockpit.tuning.vfo.title', { vfo: VFO_A })}
+          title={vfoLock ?? t('cockpit.tuning.vfo.title', { vfo: VFO_A })}
         >
           {VFO_A}
         </button>
@@ -213,7 +215,7 @@ export function TuningStrip({
           className={vfo === VFO_B ? 'active' : ''}
           disabled={!catOk}
           onClick={() => apply(setVfo(VFO_B))}
-          title={vfoBLock ?? t('cockpit.tuning.vfo.title', { vfo: VFO_B })}
+          title={vfoLock ?? t('cockpit.tuning.vfo.title', { vfo: VFO_B })}
         >
           {VFO_B}
         </button>

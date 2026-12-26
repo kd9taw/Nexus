@@ -233,8 +233,7 @@ impl RadioLoop {
         let at = now + asked.elapsed().as_secs_f64() * 1000.0;
         self.vfo_select_written(engine, false, &answer, at);
         if answer.is_err() {
-            // A radio that has no such select, and took no B: as if it had not been asked.
-            return !how.from_b && !engine_lock(engine).vfo_a_is_wanted();
+            return engine_lock(engine).split_goes_without_vfo_a();
         }
         if self.receiver.selected_by_nexus() {
             self.read_turns.owe(HeavyRead::Vfo);

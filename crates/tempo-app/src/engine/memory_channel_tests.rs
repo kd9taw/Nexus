@@ -261,6 +261,60 @@ fn every_press_while_b_waits_for_the_radio_names_b_and_never_the_licence() {
     assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
 }
 
+/// The radio took B, and A is pressed: it has not taken that yet.
+fn a_waits(e: &mut Engine) {
+    e.request_vfo(true);
+    e.take_vfo_apply();
+    e.vfo_select_written(true, VfoSelect::Taken);
+    e.request_vfo(false);
+}
+
+/// The radio is on B by its own word, and a split is asked for, which goes out behind VFO A.
+fn split_waits(e: &mut Engine) {
+    e.request_vfo(true);
+    e.take_vfo_apply();
+    e.vfo_select_written(true, VfoSelect::Taken);
+    e.vfo_b_confirmed();
+    assert!(e.tx_allowed(), "premise: B is confirmed");
+    e.request_split(Some(e.settings.dial_mhz));
+}
+
+/// …and on the way to VFO A, or with the split behind it still to be taken, every press says that: it
+/// names neither the licence nor a B press, which the operator may never have made.
+#[test]
+fn every_press_while_vfo_a_or_its_split_waits_says_so_and_names_no_b_press() {
+    type Case = (&'static str, fn(&mut Engine), &'static str);
+    let cases: [Case; 2] = [
+        ("A waits", a_waits, "putting the radio on VFO A"),
+        ("a split waits", split_waits, "setting the split"),
+    ];
+    let mut wrong = Vec::new();
+    for (press, section, legal, _, mode, before, key) in PRESSES {
+        let band = if legal > 100.0 { "2m" } else { "20m" };
+        for (state, wait, words) in cases {
+            let mut e = station(section, legal, band, mode);
+            before(&mut e);
+            wait(&mut e);
+            assert!(!e.tx_allowed(), "premise: {press}, {state}");
+            let radio = e.snapshot().radio;
+            assert!(!radio.tx_vfo_b_unconfirmed, "{press}, {state}");
+            assert!(
+                radio.tx_vfo_a_unconfirmed != radio.tx_split_unconfirmed,
+                "one of the two: {press}, {state}"
+            );
+            let said = key(&mut e);
+            if !said.contains(words)
+                || ["license", "licence", "memory", "pressed B"]
+                    .iter()
+                    .any(|w| said.contains(w))
+            {
+                wrong.push(format!("{press}, {state}: {said}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+}
+
 /// The two that only the log hears: a program's held key ended, and the computer's microphone.
 #[test]
 fn the_log_names_b_first_as_the_screen_does() {

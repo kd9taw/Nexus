@@ -2292,9 +2292,9 @@ fn the_status_carries_the_stations_transmit_hold() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// A press refused because the station's radio is on a memory channel, or has not confirmed VFO B, is
-/// not told as the licence's: the snapshot says `radio.txLockedOnMemory` or
-/// `radio.txVfoBUnconfirmed` beside, B first where both hold. Every other refusal is told as sent.
+/// A press refused because the station's radio is on a memory channel, or has not confirmed the VFO or
+/// split asked for, is not told as the licence's: the snapshot says so beside, the VFO ahead of the
+/// memory channel where both hold. Every other refusal is told as sent.
 #[test]
 fn a_press_refused_for_the_vfo_in_use_is_not_told_as_the_licences() {
     let dir = scratch("on-memory");
@@ -2313,6 +2313,14 @@ fn a_press_refused_for_the_vfo_in_use_is_not_told_as_the_licences() {
         (
             json!({ "pttRefusal": "outsideLicence", "txVfoBUnconfirmed": true }),
             "vfoB",
+        ),
+        (
+            json!({ "pttRefusal": "outsideLicence", "txVfoAUnconfirmed": true }),
+            "vfoA",
+        ),
+        (
+            json!({ "pttRefusal": "outsideLicence", "txSplitUnconfirmed": true }),
+            "splitBehindA",
         ),
         (
             json!({

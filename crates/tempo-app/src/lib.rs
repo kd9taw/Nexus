@@ -398,6 +398,8 @@ impl AppState {
                 tx_other_dial: None,
                 tx_locked_on_memory: false,
                 tx_vfo_b_unconfirmed: false,
+                tx_vfo_a_unconfirmed: false,
+                tx_split_unconfirmed: false,
                 data_mode_refusal: None,
                 fm_channel: false,
                 tuning: false,

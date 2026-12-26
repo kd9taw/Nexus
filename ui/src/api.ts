@@ -6953,6 +6953,8 @@ export type PttRefusal =
   | 'outsideLicence'
   | 'onMemory'
   | 'vfoB'
+  | 'vfoA'
+  | 'splitBehindA'
   | 'tuning'
   | 'otherOwner'
   | 'clockRepair'
