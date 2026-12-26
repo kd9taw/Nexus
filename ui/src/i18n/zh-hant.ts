@@ -4957,7 +4957,7 @@ export const ZH_HANT: PartialCatalog = {
   "prop.opening.standing.unknown": "有活動；是否比平時多尚不清楚",
   "prop.opening.standing.usual": "有活動，不比平時多",
   "prop.opening.standing.above": "比平時活躍；從何時開始尚不清楚",
-  "prop.opening.standing.quiet": "最近十分鐘聽到的太少；可能已經關閉",
+  "prop.opening.standing.quiet": "目前聽到的不足以算作開通；可能已經關閉",
   "prop.opening.detail": "指向 {{octant}} · 約 {{dist}} · {{stations}} 個電台{{reciprocal}} · {{confidence}}{{opened}}",
   "prop.opening.reciprocal": "（{{count}} 個雙向）",
   "prop.opening.opened": " · {{ago}}開通",

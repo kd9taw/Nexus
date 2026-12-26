@@ -582,16 +582,36 @@ last change back, and **⊞ Panels ▸ Reset layout** puts back the factory boar
 The **opening detector** compares the last 10 minutes on a band with what is usual there:
 Nexus notes every band's activity each 10 minutes and takes the middle of the notes from the
 last two hours, leaving out the latest half hour. A band has opened when it rises to at least
-one and a half times its usual. Where the usual is not known yet, after a start or on a band
-you have just come to, a busy band is listed as open with the words "Active; whether it is more
-than usual is not known", and there is no alert. Once the usual is known they become "Active, no
-more than usual" or "More active than usual; since when is not known". A band stays listed while
-stations heard in the last ten minutes show it, and for ten minutes more with the words "Too little
-heard in the last ten minutes; it may have closed" and the stations it last had. If it fades and
-returns within 45 minutes, it is the same opening and there is no second alert, also when it
-returns to another area. After the PC has slept, a band that opened
-meanwhile is listed but not announced; new openings are announced again once Nexus has been awake
-for ten minutes and has seen the band at its usual. The detector is anchored to your station.
+one and a half times its usual. On 6, 4 and 2 m and above only stations beyond 500 km (310 mi)
+count for that, so neighbours who are always on neither make an opening nor hide one.
+
+Until there are two hours of notes, less will do:
+
+- **What you decode yourself**: five minutes on the band in which you heard nobody, or twenty
+  minutes in which you heard a few stations.
+- **What others report** (PSK Reporter, the skimmers, a cluster node): about 40 minutes with that
+  feed connected.
+
+Until then a busy band is listed as open with the words "Active; whether it is more than usual is
+not known", and there is no alert. Once the usual is known they become "Active, no more than usual"
+or "More active than usual; since when is not known". A band stays listed while stations heard in
+the last ten minutes show it, and for ten minutes more with the words "Not enough heard now to call
+it open; it may have closed" and the stations it last had. After the PC has slept, a band that opened
+meanwhile is listed but not announced; new openings are announced again once you have heard nobody on
+the band for five minutes, or once Nexus has been awake for ten minutes and has seen the band at its
+usual.
+
+**What you are not told of:**
+
+- An opening in the first two hours after Nexus starts.
+- An opening in the first five minutes after you come to a band, or after the PC wakes. Nobody can
+  say whether the band was open already.
+- A second area while the band is open, or within 45 minutes: a band that fades and returns in that
+  time is the same opening, wherever it returns to.
+- What only others hear, in the first 40 minutes or so after a feed is switched on.
+- A rise of less than half, such as from ten stations to fourteen.
+
+The detector is anchored to your station.
 When a band opens, a rule-ordered
 classifier labels the mechanism — **sporadic-E, F2/TEP, aurora** (with skip-hole
 disambiguation), or **tropo** — and the **Openings** box shows the band, the direction

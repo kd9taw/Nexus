@@ -5458,7 +5458,7 @@ export const DE: PartialCatalog = {
   "prop.opening.standing.unknown": "Aktiv; ob das mehr als üblich ist, ist nicht bekannt",
   "prop.opening.standing.usual": "Aktiv, nicht mehr als üblich",
   "prop.opening.standing.above": "Aktiver als üblich; seit wann, ist nicht bekannt",
-  "prop.opening.standing.quiet": "Zu wenig gehört in den letzten zehn Minuten; vielleicht schon zu",
+  "prop.opening.standing.quiet": "Zurzeit zu wenig gehört, um es offen zu nennen; vielleicht schon zu",
   "prop.opening.detail": "Richtung {{octant}} · ~{{dist}} · {{stations}} Stationen{{reciprocal}} · {{confidence}}{{opened}}",
   "prop.opening.reciprocal": " ({{count}} beidseitig)",
   "prop.opening.opened": " · geöffnet {{ago}}",

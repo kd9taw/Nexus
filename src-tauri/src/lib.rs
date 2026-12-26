@@ -12779,42 +12779,9 @@ async fn get_propagation(
     tallies: State<'_, LogTallies>,
     health: State<'_, SharedHealth>,
 ) -> Result<propagation::PropagationSnapshot, String> {
-    let (mycall, mygrid, local_spots, listening) = with_engine(&state, |eng| {
+    let (mycall, mygrid) = with_engine(&state, |eng| {
         let s = eng.settings();
-        let (mycall, mygrid) = (s.mycall.clone(), s.mygrid.clone());
-        let mut listening = None;
-        // The operator's OWN decoded roster on the current band → "I heard X"
-        // PathSpots. This feeds the opening detector + advisor from MONITORING
-        // alone — a band the operator can SEE open in their decode window now lights
-        // up even with zero PSKR/cluster coverage (the highest-leverage fix for
-        // "I can see 6m is open but get no alert").
-        let mut local_spots: Vec<propagation::PathSpot> = Vec::new();
-        if !mycall.trim().is_empty() {
-            let snap = eng.snapshot();
-            if let Some(band) = propagation::model::Band::from_label(&snap.radio.band) {
-                local_spots = roster_local_spots(
-                    &snap.stations,
-                    snap.radio.slot,
-                    snap.radio.tr_period_secs,
-                    band,
-                    &mycall,
-                    (!mygrid.trim().is_empty()).then(|| mygrid.clone()),
-                    now_unix(),
-                    propagation::OpeningConfig::default().base_w,
-                );
-                // A roster of another mode is no measure of this one's, as another band's is not.
-                listening = Some(propagation::Listening {
-                    band,
-                    mode: format!(
-                        "{} {} {}",
-                        snap.radio.operating_mode,
-                        snap.radio.keyboard_mode,
-                        snap.radio.tr_period_secs
-                    ),
-                });
-            }
-        }
-        (mycall, mygrid, local_spots, listening)
+        (s.mycall.clone(), s.mygrid.clone())
     })
     .await?;
 
@@ -12920,6 +12887,48 @@ async fn get_propagation(
     // the UI poll cadence ("alert the moment a band comes alive"). Reads a WIDE
     // live-spot window (the detector's full baseline) and replaces the snapshot's
     // openings with the tracker-stamped set (hysteresis-entered, onset-timed).
+    //
+    // A fetch above can take minutes, and another window asked meanwhile. So what the radio hears
+    // and the time are read here, after it: judged by the time from before the fetch, this would
+    // look like a clock that was set back.
+    let (call, grid) = (mycall.clone(), mygrid.clone());
+    let (local_spots, listening) = with_engine(&state, move |eng| {
+        let mut listening = None;
+        // The operator's OWN decoded roster on the current band → "I heard X"
+        // PathSpots. This feeds the opening detector + advisor from MONITORING
+        // alone — a band the operator can SEE open in their decode window now lights
+        // up even with zero PSKR/cluster coverage (the highest-leverage fix for
+        // "I can see 6m is open but get no alert").
+        let mut local_spots: Vec<propagation::PathSpot> = Vec::new();
+        if !call.trim().is_empty() {
+            let snap = eng.snapshot();
+            if let Some(band) = propagation::model::Band::from_label(&snap.radio.band) {
+                local_spots = roster_local_spots(
+                    &snap.stations,
+                    snap.radio.slot,
+                    snap.radio.tr_period_secs,
+                    band,
+                    &call,
+                    (!grid.trim().is_empty()).then(|| grid.clone()),
+                    now_unix(),
+                    propagation::OpeningConfig::default().base_w,
+                );
+                // A roster of another mode is no measure of this one's, as another band's is not.
+                listening = Some(propagation::Listening {
+                    band,
+                    mode: format!(
+                        "{} {} {}",
+                        snap.radio.operating_mode,
+                        snap.radio.keyboard_mode,
+                        snap.radio.tr_period_secs
+                    ),
+                });
+            }
+        }
+        (local_spots, listening)
+    })
+    .await?;
+    let now = now_unix();
     let cfg = propagation::OpeningConfig::default();
     let stamps = snap.space_wx.stamps;
     let measured = propagation::SpaceWx {
@@ -73767,6 +73776,13 @@ mod tests {
             .expect("the detector");
         let join = prop.find("wide.extend(past);").expect("the rest");
         assert!(live < detect && detect < join);
+        // The time and the radio are read after the fetch, however long that took.
+        let fetched = prop.find("fetched_fresh = true;").expect("the fetch");
+        let read = prop[fetched..].find("eng.snapshot()").expect("the radio");
+        let clock = prop[fetched..]
+            .find("    let now = now_unix();")
+            .expect("the clock");
+        assert!(read < clock && fetched + clock < live);
         assert!(!prop.contains("buf.recent_within("));
         // The feeds are there by their connections, and the TV page reads the tracker's openings.
         assert!(prop[detect..join].contains("opening_feeds(&health),"));

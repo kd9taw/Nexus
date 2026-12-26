@@ -144,7 +144,7 @@ describe('standingWords', () => {
     expect(standingWords({ standing: 'unknown' })).toBe('Active; whether it is more than usual is not known')
     expect(standingWords({ standing: 'usual' })).toBe('Active, no more than usual')
     expect(standingWords({ standing: 'above' })).toBe('More active than usual; since when is not known')
-    expect(standingWords({ standing: 'quiet' })).toBe('Too little heard in the last ten minutes; it may have closed')
+    expect(standingWords({ standing: 'quiet' })).toBe('Not enough heard now to call it open; it may have closed')
     expect([standingWords({ standing: null }), standingWords({})]).toEqual([null, null])
   })
 })

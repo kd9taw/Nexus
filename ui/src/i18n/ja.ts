@@ -3212,7 +3212,7 @@ export const JA: PartialCatalog = {
   "prop.opening.standing.unknown": "活動あり。いつもより多いかどうかは不明",
   "prop.opening.standing.usual": "活動あり。いつもと同じかそれ以下",
   "prop.opening.standing.above": "いつもより活発。いつからかは不明",
-  "prop.opening.standing.quiet": "この10分間の受信が少なすぎます。もう閉じたかもしれません",
+  "prop.opening.standing.quiet": "今は開いていると言えるほど受信できていません。もう閉じたかもしれません",
   "prop.opening.detail": "{{octant}}に向けて・約{{dist}}・{{stations}}局{{reciprocal}}・{{confidence}}{{opened}}",
   "prop.opening.reciprocal": "（双方向{{count}}）",
   "prop.opening.opened": "・開始 {{ago}}",

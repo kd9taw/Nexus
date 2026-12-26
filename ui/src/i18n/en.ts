@@ -4702,7 +4702,7 @@ export const EN = {
   'prop.opening.standing.usual': 'Active, no more than usual',
   'prop.opening.standing.above': 'More active than usual; since when is not known',
   // Its stations have been gone for up to ten minutes; the row goes when they do not come back.
-  'prop.opening.standing.quiet': 'Too little heard in the last ten minutes; it may have closed',
+  'prop.opening.standing.quiet': 'Not enough heard now to call it open; it may have closed',
   'prop.opening.detail':
     'point {{octant}} · ~{{dist}} · {{stations}} stations{{reciprocal}} · {{confidence}}{{opened}}',
   'prop.opening.reciprocal': ' ({{count}} 2-way)',

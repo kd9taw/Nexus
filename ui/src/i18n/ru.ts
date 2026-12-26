@@ -5388,7 +5388,7 @@ export const RU: PartialCatalog = {
   "prop.opening.standing.unknown": "Активен; больше ли обычного, неизвестно",
   "prop.opening.standing.usual": "Активен, не больше обычного",
   "prop.opening.standing.above": "Активнее обычного; с какого времени, неизвестно",
-  "prop.opening.standing.quiet": "За последние десять минут слышно слишком мало; возможно, уже закрылся",
+  "prop.opening.standing.quiet": "Сейчас слышно слишком мало, чтобы считать его открытым; возможно, уже закрылся",
   "prop.opening.detail": "направление {{octant}} · ~{{dist}} · {{stations}} ст.{{reciprocal}} · {{confidence}}{{opened}}",
   "prop.opening.reciprocal": " (двусторонних: {{count}})",
   "prop.opening.opened": " · открылось {{ago}}",

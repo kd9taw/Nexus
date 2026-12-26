@@ -32,6 +32,46 @@ fn off(_: f64) -> f64 {
     0.0
 }
 
+const WEST: [&str; 4] = ["DM43", "DM33", "CN87", "DN31"];
+
+/// One opening: the stations it brings to the operator's receiver and the region feed's reports
+/// a minute.
+#[derive(Clone, Copy)]
+struct Opening {
+    band: Band,
+    from: f64,
+    minutes: f64,
+    own: f64,
+    region: f64,
+    /// Minutes until it is at its full height.
+    rise: f64,
+    /// Out of another area.
+    west: bool,
+}
+
+impl Opening {
+    /// 6 m for an hour and a half, ten stations of it heard by the operator only.
+    fn six(from: f64) -> Self {
+        Self {
+            band: Band::B6,
+            from,
+            minutes: 90.0,
+            own: 10.0,
+            region: 0.0,
+            rise: 6.0,
+            west: false,
+        }
+    }
+    fn height(&self, h: f64) -> f64 {
+        let m = (h - self.from) * 60.0;
+        if (0.0..self.minutes).contains(&m) {
+            (m / self.rise).min(1.0)
+        } else {
+            0.0
+        }
+    }
+}
+
 /// A made-up station and its surroundings.
 struct Shack {
     /// The region feed's traffic, per band.
@@ -44,6 +84,11 @@ struct Shack {
     own: Vec<(Band, Level)>,
     /// The band and mode the operator listens on.
     on: fn(f64) -> (Band, &'static str),
+    /// The band the operator turns to from 20 m, and the hour.
+    came: Option<(f64, Band)>,
+    openings: Vec<Opening>,
+    /// Neighbours the operator always hears, whatever the band does.
+    neighbours: usize,
     /// Receivers that report the operator's own signal, every five minutes.
     hear_me: Level,
     /// The feeds reconnect every nine minutes: never there for ten at a stretch.
@@ -69,6 +114,9 @@ impl Default for Shack {
             skimmed: 0,
             own: vec![],
             on: |_| (Band::B20, "FT8"),
+            came: None,
+            openings: vec![],
+            neighbours: 0,
             hear_me: off,
             flaps: false,
             lost: None,
@@ -113,7 +161,24 @@ impl Said {
     }
 }
 
+/// The numbers of the stations next door.
+const NEIGHBOUR: usize = 1_000_000;
+
 impl Shack {
+    /// Where a station the operator hears is.
+    fn grid_of(&self, band: Band, id: usize, h: f64) -> &'static str {
+        if id >= NEIGHBOUR {
+            return NEAR[id % 4];
+        }
+        let mut far = if band.is_vhf() { &ES } else { &DX };
+        for o in &self.openings {
+            if o.west && o.band == band && h >= o.from {
+                far = &WEST;
+            }
+        }
+        far[id % 4]
+    }
+
     fn run(&self, hours: f64) -> Said {
         let mut x = self.seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
         let mut u = move || {
@@ -149,7 +214,11 @@ impl Shack {
             polls: vec![],
             log: vec![],
         };
-        let mut on = (self.on)(0.0);
+        let place = |h: f64| match self.came {
+            Some((at, band)) if h >= at => (band, "FT8"),
+            _ => (self.on)(h),
+        };
+        let mut on = place(0.0);
         for k in 1..=(hours * 3600.0) as i64 / POLL {
             let h = (k * POLL) as f64 / 3600.0;
             let back = self.set_back.is_some_and(|at| h >= at);
@@ -160,9 +229,14 @@ impl Shack {
             let lost = self.lost.is_some_and(|(a, b)| h >= a && h < b);
             let connected = !(lost || self.flaps && k % 9 == 0);
             let up = connected && !self.mute.is_some_and(|(a, b)| h >= a && h < b);
-            for &(band, level) in self.region.iter().filter(|_| up) {
+            let steady = self.region.iter().map(|(b, level)| (*b, level(h)));
+            let opened = self
+                .openings
+                .iter()
+                .map(|o| (o.band, o.region * o.height(h)));
+            for (band, level) in steady.chain(opened).filter(|_| up) {
                 // Independent reports: a Poisson count, one minute's worth.
-                let (floor, mut p) = ((-level(h)).exp(), u());
+                let (floor, mut p) = ((-level).exp(), u());
                 while p > floor {
                     let (n, f) = ((u() * 9.0) as usize, (u() * 40.0) as usize);
                     let far = if band.is_vhf() { &ES } else { &DX };
@@ -190,12 +264,20 @@ impl Shack {
                 }
             }
             spots.retain(|_, t| now - *t < 1200);
-            if (self.on)(h) != on {
-                on = (self.on)(h);
+            if place(h) != on {
+                on = place(h);
                 roster.clear();
             }
             let decodes = self.own.iter().find(|(b, _)| *b == on.0);
-            let decodes = decodes.map_or(0, |(_, l)| l(h) as usize);
+            let decodes = decodes.map_or(0.0, |(_, l)| l(h));
+            let opened = self.openings.iter().filter(|o| o.band == on.0);
+            let opened: f64 = opened.map(|o| (o.own * o.height(h)).round()).sum();
+            let decodes = (decodes + opened) as usize;
+            for n in 0..self.neighbours {
+                if on.1 == "FT8" && u() < 0.5 {
+                    roster.insert(NEIGHBOUR + n, now);
+                }
+            }
             for s in 0..decodes {
                 // Each of them is somebody else after twenty minutes, not all at once.
                 if on.1 == "FT8" && u() < 0.5 {
@@ -214,8 +296,7 @@ impl Shack {
                 .iter()
                 .filter(|(s, t)| up && **t == now && (*s + k as usize).is_multiple_of(3))
             {
-                let far = if on.0.is_vhf() { &ES } else { &DX };
-                let (tx, tg) = (format!("F{s}OW"), Some(far[s % 4]));
+                let (tx, tg) = (format!("F{s}OW"), Some(self.grid_of(on.0, *s, h)));
                 live.push(path(now, tx, tg, ME.into(), Some(GRID), on.0));
             }
 
@@ -228,11 +309,10 @@ impl Shack {
                     .iter()
                     .filter(|(_, t)| now - **t < 7200)
                     .map(|(s, t)| {
-                        let far = if on.0.is_vhf() { &ES } else { &DX };
                         path(
                             *t,
                             format!("F{s}OW"),
-                            Some(far[s % 4]),
+                            Some(self.grid_of(on.0, *s, h)),
                             ME.into(),
                             Some(GRID),
                             on.0,
@@ -854,7 +934,7 @@ fn a_listed_band_says_what_is_known_of_its_usual() {
         for o in os {
             let want = match (o.band.as_str(), *h) {
                 ("6m", _) => None,
-                (_, h) if h < 1.3 => Some(Standing::Unknown),
+                (_, h) if h < 0.5 => Some(Standing::Unknown),
                 (_, h) if h > 1.6 => Some(Standing::Usual),
                 _ => continue,
             };
@@ -905,11 +985,13 @@ fn a_slow_opening_is_news() {
     }
 }
 
-/// Twelve minutes on each band in turn: the first minutes there are no measure of it.
+/// Twelve minutes on each band in turn: the first minutes there are no measure of it. On a thin feed
+/// two chance reports of others do not become an opening because you hear many stations yourself.
 #[test]
 fn going_back_and_forth_between_two_open_bands_announces_neither() {
-    for seed in 1..=4 {
+    for (seed, others) in (1..=12).flat_map(|s| [(s, off as Level), (s, |_| 0.05)]) {
         let said = Shack {
+            region: vec![(Band::B20, others)],
             own: vec![(Band::B20, |_| 25.0), (Band::B15, |_| 25.0)],
             on: |h| {
                 let turn = (h * 5.0) as i64 % 2 == 0;
@@ -1124,5 +1206,479 @@ fn a_quiet_band_stays_on_the_list_between_its_stations() {
             assert_eq!(o.note, Standing::Quiet.words());
         }
         assert_eq!(said.listed_empty(), vec![]);
+    }
+}
+
+/// Told once, within a quarter of an hour of its start.
+fn assert_told(said: &Said, o: &Opening, what: &str) {
+    let alerts = said.alerts();
+    assert_eq!(alerts.len(), 1, "{what}: {alerts:?}");
+    assert_eq!(alerts[0].0, o.band.label(), "{what}");
+    let within = o.from..o.from + 0.25 + o.rise / 60.0;
+    assert!(within.contains(&alerts[0].1), "{what}: {alerts:?}");
+}
+
+/// What the row of a band says at `h`.
+fn standing(said: &Said, band: &str, h: f64) -> Option<Option<Standing>> {
+    let (_, os) = said.polls.iter().find(|(at, _)| *at >= h).unwrap();
+    os.iter().find(|o| o.band == band).map(|o| o.standing)
+}
+
+/// You turn to 6 m and it opens, minutes or hours later. Five minutes of hearing nobody say that it
+/// was closed, whatever feeds there are.
+#[test]
+fn an_opening_is_news_from_five_silent_minutes_after_you_came() {
+    for minutes in [7.0, 12.0, 20.0, 30.0, 45.0, 60.0, 75.0, 100.0] {
+        for near in [off as Level, |_| 0.1, steady] {
+            let six = Opening::six(3.0 + minutes / 60.0);
+            let said = Shack {
+                region: vec![(Band::B20, near)],
+                own: vec![(Band::B20, |_| 15.0)],
+                came: Some((3.0, Band::B6)),
+                openings: vec![six],
+                ..Shack::default()
+            }
+            .run(six.from + 2.0);
+            assert_told(&said, &six, &format!("{minutes} minutes after"));
+        }
+    }
+}
+
+/// Before that nobody can say whether it opened or had been open all along.
+#[test]
+fn what_opens_as_you_come_to_the_band_is_listed_as_not_known() {
+    let six = Opening {
+        rise: 1.0,
+        ..Opening::six(3.0)
+    };
+    let said = Shack {
+        own: vec![(Band::B20, |_| 15.0)],
+        came: Some((3.0, Band::B6)),
+        openings: vec![six],
+        ..Shack::default()
+    }
+    .run(4.5);
+    assert_eq!(said.alerts(), vec![]);
+    assert_eq!(
+        standing(&said, "6m", 3.15),
+        Some(Some(Standing::Unknown)),
+        "listed, with no claim"
+    );
+}
+
+/// Short, weak or slow, on 6 m or 15 m: soon after you came, or after two hours and more there.
+#[test]
+fn every_shape_of_opening_is_news_soon_after_you_came() {
+    let six = Opening::six(0.0);
+    let short = |minutes| Opening {
+        minutes,
+        rise: 1.0,
+        ..six
+    };
+    let slow = |band, own| Opening {
+        band,
+        own,
+        rise: 60.0,
+        minutes: 120.0,
+        ..six
+    };
+    for (what, o) in [
+        ("6 minutes", short(6.0)),
+        ("12 minutes", short(12.0)),
+        ("25 minutes", short(25.0)),
+        ("40 minutes", short(40.0)),
+        ("3 stations", Opening { own: 3.0, ..six }),
+        ("over an hour", slow(Band::B6, 10.0)),
+        ("15 m, over an hour", slow(Band::B15, 15.0)),
+    ] {
+        for after in [0.5, 0.75, 2.5] {
+            let o = Opening {
+                from: 3.0 + after,
+                ..o
+            };
+            let said = Shack {
+                own: vec![(Band::B20, |_| 15.0)],
+                came: Some((3.0, o.band)),
+                openings: vec![o],
+                ..Shack::default()
+            }
+            .run(o.from + 2.5);
+            assert_told(&said, &o, &format!("{what}, {after} h after"));
+        }
+    }
+}
+
+/// A short one, heard by you half an hour after the PC woke, or only by others.
+#[test]
+fn a_short_opening_is_news_after_a_sleep_and_from_a_feed() {
+    for minutes in [12.0, 25.0, 40.0] {
+        for (own, region, asleep) in [
+            (10.0, 0.0, Some((2.0, 3.5))),
+            (0.0, 6.0, Some((2.0, 3.5))),
+            (0.0, 6.0, None),
+        ] {
+            let six = Opening {
+                minutes,
+                own,
+                region,
+                rise: 1.0,
+                ..Opening::six(4.0)
+            };
+            let said = Shack {
+                region: vec![(Band::B20, steady)],
+                on: |_| (Band::B6, "FT8"),
+                asleep,
+                openings: vec![six],
+                ..Shack::default()
+            }
+            .run(6.0);
+            assert_told(&said, &six, &format!("{minutes}, {region}, {asleep:?}"));
+        }
+    }
+}
+
+/// A band with a station or three on it as you come has a usual after two ten-minute notes.
+#[test]
+fn a_few_stations_at_first_are_a_usual_too() {
+    // The last: a feed came meanwhile, and has no three notes of its own yet.
+    for (few, more, from, lost) in [
+        (1.0, 12.0, 3.75, (0.0, 0.0)),
+        (3.0, 20.0, 3.75, (0.0, 0.0)),
+        (1.0, 20.0, 3.6, (0.0, 3.4)),
+    ] {
+        let o = Opening {
+            band: Band::B15,
+            own: more,
+            rise: 10.0,
+            ..Opening::six(from)
+        };
+        let said = Shack {
+            own: vec![
+                (Band::B20, |_| 15.0),
+                (Band::B15, if few == 1.0 { |_| 1.0 } else { |_| 3.0 }),
+            ],
+            came: Some((3.0, Band::B15)),
+            lost: Some(lost),
+            openings: vec![o],
+            ..Shack::default()
+        }
+        .run(6.0);
+        assert_told(&said, &o, &format!("{few} stations, then {more} more"));
+    }
+}
+
+/// The feed's first reports of an opening list the band a moment before you decode it yourself. That
+/// listing is part of the rise, and does not make it old news.
+#[test]
+fn a_band_the_feed_listed_a_moment_before_you_heard_it_is_news() {
+    for seed in 1..=8 {
+        for minutes in [10.0, 25.0, 40.0] {
+            let six = Opening {
+                region: 6.0,
+                ..Opening::six(3.0 + minutes / 60.0)
+            };
+            let said = Shack {
+                region: vec![(Band::B20, steady)],
+                own: vec![(Band::B20, |_| 15.0)],
+                came: Some((3.0, Band::B6)),
+                openings: vec![six],
+                // The feed came as you did: it has no usual either.
+                lost: Some((0.0, 3.0)),
+                seed,
+                ..Shack::default()
+            }
+            .run(6.0);
+            assert_told(&said, &six, &format!("seed {seed}, {minutes} minutes"));
+        }
+    }
+}
+
+/// After waking, five minutes of hearing nobody say that the band is as closed as it was before the
+/// sleep. What opens sooner may have opened in the sleep.
+#[test]
+fn five_silent_minutes_after_waking_are_enough() {
+    for woke in [4.5, 9.0] {
+        let run = |minutes: f64, own: f64, region: f64| {
+            let six = Opening {
+                own,
+                region,
+                rise: 1.0,
+                ..Opening::six(woke + minutes / 60.0)
+            };
+            let said = Shack {
+                region: vec![(Band::B20, steady)],
+                on: |_| (Band::B6, "FT8"),
+                asleep: Some((3.0, woke)),
+                openings: vec![six],
+                ..Shack::default()
+            }
+            .run(woke + 2.0);
+            (six, said)
+        };
+        for minutes in [7.0, 12.0, 30.0] {
+            let (six, said) = run(minutes, 10.0, 0.0);
+            assert_told(&said, &six, &format!("{minutes} minutes after waking"));
+        }
+        for (own, region) in [(10.0, 0.0), (0.0, 6.0)] {
+            let (_, said) = run(1.0, own, region);
+            assert_eq!(
+                said.alerts(),
+                vec![],
+                "a minute after waking: {own}, {region}"
+            );
+        }
+    }
+}
+
+/// Your own ears do not change as a feed comes: thin or normal, first time or back after a while,
+/// whether it reports the opening too or not.
+#[test]
+fn a_feed_that_came_hides_no_opening_you_decode_yourself() {
+    for lost in [(0.0, 4.0), (3.25, 4.0), (1.75, 4.0)] {
+        for (near, region) in [(steady as Level, 6.0), (steady, 0.0), (|_| 0.05, 0.4)] {
+            for minutes in [3.0, 12.0, 30.0, 60.0] {
+                let six = Opening {
+                    region,
+                    ..Opening::six(4.0 + minutes / 60.0)
+                };
+                let said = Shack {
+                    region: vec![(Band::B20, near)],
+                    on: |_| (Band::B6, "FT8"),
+                    lost: Some(lost),
+                    openings: vec![six],
+                    ..Shack::default()
+                }
+                .run(7.0);
+                assert_told(
+                    &said,
+                    &six,
+                    &format!("{lost:?}, {region}, {minutes} minutes"),
+                );
+            }
+        }
+    }
+}
+
+/// What only others hear is news once the feed has been there for three notes, or was before.
+#[test]
+fn an_opening_others_hear_is_news_three_quarters_of_an_hour_after_the_feed_came() {
+    for (lost, minutes) in [
+        ((0.0, 4.0), 45.0),
+        ((0.0, 4.0), 60.0),
+        ((1.75, 4.0), 45.0),
+        ((3.25, 4.0), 15.0),
+    ] {
+        let six = Opening {
+            own: 0.0,
+            region: 6.0,
+            ..Opening::six(4.0 + minutes / 60.0)
+        };
+        let said = Shack {
+            region: vec![(Band::B20, steady)],
+            lost: Some(lost),
+            openings: vec![six],
+            ..Shack::default()
+        }
+        .run(7.0);
+        assert_told(&said, &six, &format!("{lost:?}, {minutes} minutes"));
+    }
+}
+
+/// The neighbours who are always on 6 m are no part of its usual: the few distant stations of an
+/// opening are a rise, whoever hears them. The row and the log go on counting everybody.
+#[test]
+fn locals_on_six_metres_do_not_hide_an_opening() {
+    for neighbours in [2, 6] {
+        let six = Opening {
+            own: 5.0,
+            ..Opening::six(4.0)
+        };
+        let day = |neighbours| {
+            Shack {
+                on: |_| (Band::B6, "FT8"),
+                neighbours,
+                openings: vec![six],
+                ..Shack::default()
+            }
+            .run(6.5)
+        };
+        let (said, alone) = (day(neighbours), day(0));
+        assert_told(&said, &six, &format!("{neighbours} neighbours"));
+        let stations = |said: &Said| {
+            let rows = said.polls.iter().flat_map(|(_, os)| os);
+            rows.map(|o| o.stations).max().unwrap() as usize
+        };
+        assert_eq!(stations(&said), stations(&alone) + neighbours, "the row");
+        let most = |said: &Said| said.log[0].peak_stations as usize;
+        assert_eq!(most(&said), most(&alone) + neighbours, "the log");
+    }
+    for seed in 1..=4 {
+        let six = Opening {
+            own: 0.0,
+            region: 3.0,
+            ..Opening::six(4.0)
+        };
+        let said = Shack {
+            region: vec![(Band::B20, steady)],
+            local: vec![(Band::B6, |_| 3.0)],
+            openings: vec![six],
+            seed,
+            ..Shack::default()
+        }
+        .run(6.5);
+        assert_told(&said, &six, "neighbours in the feed");
+    }
+}
+
+/// A skimmer's spot does not say where the station it heard is. It counts: what is not known to be
+/// near may be far.
+#[test]
+fn a_path_of_unknown_length_counts_as_far() {
+    let cfg = propagation::OpeningConfig::default();
+    let rates = |tx_grid: Option<&str>| {
+        let spot = PathSpot {
+            tx_grid: tx_grid.map(str::to_string),
+            ..report(START - 5, 1, Band::B6)
+        };
+        propagation::opening::band_features(Band::B6, &[&spot], ME, GRID, START, &cfg)
+            .far_others_rate_short
+    };
+    assert_eq!(rates(Some("EN61")), 0.0, "a neighbour");
+    assert!(rates(Some("FN42")) > 0.0, "a far one");
+    assert!(rates(None) > 0.0, "nobody knows");
+}
+
+/// Ten stations and then twenty are the hour of the day, and no opening.
+#[test]
+fn twice_as_many_of_ten_stations_is_no_opening() {
+    let said = Shack {
+        own: vec![(Band::B15, |h| if h >= 4.0 { 17.0 } else { 12.0 })],
+        on: |_| (Band::B15, "FT8"),
+        ..Shack::default()
+    }
+    .run(7.0);
+    assert_eq!(said.alerts(), vec![]);
+    assert_eq!(standing(&said, "15m", 5.0), Some(Some(Standing::Usual)));
+}
+
+/// A second area without a pause, or within 45 minutes, is the same opening. After more it is
+/// another.
+#[test]
+fn a_second_area_is_another_opening_only_after_an_hour() {
+    for (pause, alerts) in [(0.0, 1), (30.0, 1), (66.0, 2)] {
+        let first = Opening {
+            minutes: 60.0,
+            ..Opening::six(4.0)
+        };
+        let second = Opening {
+            west: true,
+            ..Opening::six(5.0 + pause / 60.0)
+        };
+        let said = Shack {
+            on: |_| (Band::B6, "FT8"),
+            openings: vec![first, second],
+            ..Shack::default()
+        }
+        .run(9.0);
+        assert_eq!(said.alerts().len(), alerts, "a pause of {pause} minutes");
+        assert_eq!(said.log.len(), alerts, "a pause of {pause} minutes");
+    }
+}
+
+/// 6 m for ten minutes in every thirty, and a feed that hears the opening too.
+#[test]
+fn a_band_looked_at_ten_minutes_in_thirty_is_told_of() {
+    for seed in 1..=6 {
+        let six = Opening {
+            region: 3.0,
+            ..Opening::six(5.0)
+        };
+        let said = Shack {
+            region: vec![(Band::B20, steady)],
+            own: vec![(Band::B20, |_| 25.0)],
+            on: |h| {
+                let six = (h * 60.0) as i64 % 30 < 10;
+                (if six { Band::B6 } else { Band::B20 }, "FT8")
+            },
+            openings: vec![six],
+            seed,
+            ..Shack::default()
+        }
+        .run(8.0);
+        assert_told(&said, &six, &format!("seed {seed}"));
+    }
+}
+
+/// The row of a band whose stations went says so in words that are true however they went (their
+/// time was up, you left the band, only the neighbours are left), and says when it opened.
+#[test]
+fn a_quiet_row_says_what_is_true_and_keeps_the_time_it_opened() {
+    let six = |minutes| Opening {
+        minutes,
+        rise: 1.0,
+        ..Opening::six(4.0)
+    };
+    // What, the day, and how many minutes its row stays from the last decode, about.
+    for (what, minutes, left, neighbours, stays) in [
+        ("its stations went", 30.0, None, 0, 16..=21),
+        ("only neighbours are left", 30.0, None, 6, 16..=21),
+        ("you left the band", 90.0, Some((4.5, Band::B40)), 0, 8..=10),
+    ] {
+        let said = Shack {
+            on: |_| (Band::B6, "FT8"),
+            came: left,
+            // Without a feed: what you decoded and uploaded would come back over it for a while.
+            lost: Some((0.0, 9.0)),
+            neighbours,
+            openings: vec![six(minutes)],
+            ..Shack::default()
+        }
+        .run(6.5);
+        let rows = said.polls.iter().flat_map(|(h, os)| {
+            let six = os.iter().filter(|o| o.band == "6m");
+            six.map(move |o| (*h, o))
+        });
+        let opened = rows.clone().find_map(|(_, o)| o.opened_utc);
+        let quiet: Vec<_> = rows
+            .filter(|(_, o)| o.standing == Some(Standing::Quiet))
+            .collect();
+        for (h, o) in &quiet {
+            assert_eq!(
+                o.note, "Not enough heard now to call it open; it may have closed",
+                "{what}"
+            );
+            assert_eq!(o.opened_utc, opened, "{what}");
+            let since = START + (h * 3600.0).round() as i64 - opened.unwrap();
+            assert_eq!(o.onset_secs, since, "{what}");
+        }
+        let last = quiet.last().expect("control").0;
+        let gone = ((last - 4.5) * 60.0).round() as i64;
+        assert!(stays.contains(&gone), "{what}: {gone} minutes");
+    }
+}
+
+/// The feed that brought a band's first reports is lost a moment later. They say nothing any more
+/// of a band whose usual nobody knows, and do not put it on the list.
+#[test]
+fn a_lost_feed_lists_no_band_whose_usual_is_not_known() {
+    for keeps in [true, false] {
+        let mut tracker = OpeningTracker::default();
+        let mut listed = false;
+        for k in 1..=30 {
+            let now = START + k * 60;
+            let mut spots: Vec<PathSpot> = vec![report(now, k, Band::B20)];
+            // 6 m comes in the last minute before the feed is lost.
+            if k >= 16 {
+                spots.extend((0..12).map(|n| report(START + 16 * 60 - 40 + n, n, Band::B6)));
+            }
+            let feeds = Feeds {
+                region: keeps || k < 16,
+                ..Feeds::default()
+            };
+            let (wx, tr) = (SpaceWx::default(), &mut tracker);
+            let os = detect_openings_tracked(ME, GRID, now, &spots, &wx, tr, true, feeds, None);
+            listed |= os.iter().any(|o| o.band == "6m");
+        }
+        assert_eq!(listed, keeps);
     }
 }
