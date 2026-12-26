@@ -6952,6 +6952,7 @@ export type PttRefusal =
   | 'txDisabled'
   | 'outsideLicence'
   | 'onMemory'
+  | 'vfoB'
   | 'tuning'
   | 'otherOwner'
   | 'clockRepair'

@@ -226,6 +226,55 @@ fn every_press_on_a_memory_channel_says_so_and_never_the_licence() {
     assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
 }
 
+/// ⛔ …and with B pressed and not confirmed every press names B: not the licence, whatever the dial,
+/// and, on a memory channel as well, not that, for the screen says B first.
+#[test]
+fn every_press_while_b_waits_for_the_radio_names_b_and_never_the_licence() {
+    let mut wrong = Vec::new();
+    for (press, section, legal, outside, mode, before, key) in PRESSES {
+        let band = if legal > 100.0 { "2m" } else { "20m" };
+        for (state, dial, on_memory) in [
+            ("B pressed", legal, false),
+            ("…with the dial outside the licence", outside, false),
+            ("…on a memory channel", legal, true),
+        ] {
+            let mut e = station(section, legal, band, mode);
+            before(&mut e);
+            assert!(e.tx_allowed(), "premise: {press} is allowed on {legal}");
+            e.settings.dial_mhz = dial;
+            e.request_vfo(true);
+            if on_memory {
+                e.observe_rig_on_memory();
+            }
+            assert!(!e.tx_allowed(), "premise: {press}, {state}");
+            let said = key(&mut e);
+            let b = said.contains("transmits on VFO B") && said.contains("Press A in Nexus");
+            if !b
+                || ["license", "licence", "memory"]
+                    .iter()
+                    .any(|w| said.contains(w))
+            {
+                wrong.push(format!("{press}, {state}: {said}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+}
+
+/// The two that only the log hears: a program's held key ended, and the computer's microphone.
+#[test]
+fn the_log_names_b_first_as_the_screen_does() {
+    let mut e = station("phone", 14.250, "20m", "USB");
+    e.request_vfo(true);
+    let b = e.refused_dial_log();
+    assert!(b.contains("VFO B"), "{b}");
+    e.observe_rig_on_memory();
+    assert_eq!(e.refused_dial_log(), b);
+    assert_eq!(e.dial_lock_log(), Some(b));
+    e.request_vfo(false);
+    assert!(e.dial_lock_log().unwrap().contains("memory channel"));
+}
+
 /// PTT, Tune and FT8 answer on the screen, from the snapshot: locked, by the memory channel.
 #[test]
 fn ptt_tune_and_ft8_are_refused_and_the_snapshot_says_why() {

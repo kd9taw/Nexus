@@ -2150,7 +2150,7 @@ mod tests {
     #[test]
     fn the_gates_are_read_again_before_every_frame() {
         type Down = fn(&mut Engine);
-        let downs: [(&str, Down, &str); 3] = [
+        let downs: [(&str, Down, &str); 4] = [
             ("the latch", |g| g.tx_enabled = false, REFUSED_TX_OFF),
             (
                 "the licence",
@@ -2167,6 +2167,7 @@ mod tests {
                 },
                 super::super::REFUSED_ON_MEMORY,
             ),
+            ("B", |g| g.request_vfo(true), super::super::REFUSED_VFO_B),
         ];
         for (what, down, why) in downs {
             let e = jtty_engine();

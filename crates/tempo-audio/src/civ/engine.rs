@@ -801,6 +801,11 @@ pub(crate) mod tests_support {
         pub split: bool,
         /// The unselected VFO of the CURRENT band (`25 01`). See above.
         pub unselected_hz: u64,
+        /// VFO B is selected (`07 01`): the two VFOs of the band above have changed places.
+        pub vfo_b: bool,
+        /// Where the radio transmitted at each PTT on (`1C 00 01`): the Sub in satellite mode, the
+        /// unselected VFO in split, else the selected one.
+        pub keyed_hz: Vec<u64>,
         /// CI-V mode bytes per band (`06` on the selected band).
         pub main_mode: u8,
         pub sub_mode: u8,
@@ -1096,6 +1101,13 @@ pub(crate) mod tests_support {
             r.nak_data_writes -= 1;
             return Some((0xFA, Vec::new()));
         }
+        if cmd == 0x1C && data == [0x00, 0x01] {
+            r.keyed_hz.push(match (r.satmode, r.split) {
+                (true, _) => r.sub_hz,
+                (_, true) => r.unselected_hz,
+                _ => r.main_hz,
+            });
+        }
         // See `Regs::drop_ptt_writes`.
         if cmd == 0x1C && data.first() == Some(&0x00) && data.len() > 1 && r.drop_ptt_writes > 0 {
             r.drop_ptt_writes -= 1;
@@ -1205,7 +1217,7 @@ pub(crate) mod tests_support {
                 r.fil = data.get(1).copied().unwrap_or(DEFAULT_FIL);
                 None
             }
-            // [MAIN/SUB] band selection; the A/B forms just ack.
+            // [MAIN/SUB] band selection.
             (0x07, Some(0xD0)) => {
                 if r.drop_main_select > 0 {
                     r.drop_main_select -= 1;
@@ -1227,7 +1239,14 @@ pub(crate) mod tests_support {
                 }
                 None
             }
-            (0x07, Some(0x00 | 0x01)) => None,
+            (0x07, Some(v @ (0x00 | 0x01))) => {
+                if r.vfo_b != (v != 0) {
+                    r.vfo_b = !r.vfo_b;
+                    std::mem::swap(&mut r.main_hz, &mut r.unselected_hz);
+                    std::mem::swap(&mut r.main_mode, &mut r.unselected_mode);
+                }
+                None
+            }
             // Same-band split / duplex — the 9700 accepts these.
             (0x0F, Some(v @ (0x00 | 0x01))) => {
                 r.split = v != 0;
@@ -1639,6 +1658,8 @@ pub(crate) mod tests_support {
                         satmode: false,
                         split: false,
                         unselected_hz: 0,
+                        vfo_b: false,
+                        keyed_hz: Vec::new(),
                         main_mode: 0x01, // USB
                         sub_mode: 0x05,  // FM — the 9700's Sub-band default
                         // LSB, and deliberately: the field report's TX VFO was

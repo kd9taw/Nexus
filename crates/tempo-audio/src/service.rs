@@ -14798,6 +14798,8 @@ impl RadioLoop {
             // `RadioLoop::operator_keyed`.
             let remote_want_radio;
             let width_context;
+            // A satellite's uplink goes out this tick, and the radio may be on VFO B.
+            let mut uplink_behind_a = false;
             let (
                 want,
                 dial,
@@ -14950,7 +14952,22 @@ impl RadioLoop {
                         && !self.cat_hold_active
                         && !self.split_off_waits_for_the_mic(&eng)
                     {
-                        eng.take_split_request()
+                        let own_civ = self.rigctld_proc.as_ref().and_then(CatDaemon::native);
+                        uplink_behind_a =
+                            rig.has_control() && eng.uplink_needs_vfo_a(own_civ.is_some());
+                        if !uplink_behind_a {
+                            eng.take_split_request()
+                        } else if !rebuild_tick
+                            && !self.cat_link_down()
+                            && self.may_move_the_vfo(&eng, now)
+                        {
+                            eng.uplink_takes_vfo_a();
+                            eng.take_split_request()
+                        } else {
+                            // The select cannot go out now, so nor does the uplink.
+                            uplink_behind_a = false;
+                            None
+                        }
                     } else {
                         None
                     },
@@ -16654,6 +16671,9 @@ impl RadioLoop {
                 // New native intent (including local TX arming's existing
                 // assert) owns this work; an observation never sets this flag.
                 self.remote_retune_uncertain = false;
+            }
+            if uplink_behind_a {
+                self.select_a_for_the_uplink(engine, rig, now);
             }
             if can_retune && !self.remote_retune_uncertain {
                 if force_retune {
@@ -19517,6 +19537,7 @@ impl RadioLoop {
                                     {
                                         let mut eng = engine_lock(engine);
                                         eng.split_rejected(tx_mhz);
+                                        eng.vfo_uplink_gone();
                                     }
                                     // No split: nothing is owed to, or known of, VFO B's mode.
                                     self.operator_split_mode = None;

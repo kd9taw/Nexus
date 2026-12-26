@@ -69,6 +69,26 @@ const HAMLIB_9700_SAME_BAND: Scene = scene(3081, false, SatVfoMap::ADownBUp, ISS
 const IC705: Scene = scene(3085, false, SatVfoMap::ADownBUp, RS44, false);
 const IC7100: Scene = scene(3070, false, SatVfoMap::ADownBUp, RS44, false);
 const FT991: Scene = scene(1035, false, SatVfoMap::ADownBUp, RS44, false);
+/// Radios on which Hamlib leaves VFO B selected with a split: the Icoms with satellite mode, and
+/// the Yaesus it switches with `VS` (an FTDX3000).
+const IC9100: Scene = scene(3068, false, SatVfoMap::ADownBUp, ISS_VOICE, true);
+const IC910: Scene = scene(3044, false, SatVfoMap::ADownBUp, ISS_VOICE, true);
+const FTDX3000: Scene = scene(1037, false, SatVfoMap::ADownBUp, RS44, false);
+const IC705_SAME_BAND: Scene = scene(3085, false, SatVfoMap::ADownBUp, ISS_VOICE, true);
+
+/// Every radio and road of a pass worked with a split.
+const ROADS: [Scene; 10] = [
+    CIV_CROSS,
+    CIV_SAME_BAND,
+    HAMLIB_9700_SAME_BAND,
+    IC9100,
+    IC910,
+    FTDX3000,
+    IC705,
+    IC705_SAME_BAND,
+    IC7100,
+    FT991,
+];
 
 /// VFO A and B behind a Hamlib driver.
 struct Vfos {
@@ -81,10 +101,16 @@ struct Vfos {
     b: u64,
     /// The radio takes B, and its answer is lost: the driver goes on believing A.
     lost: bool,
+    /// The radio takes no A select, and does not answer it.
+    deaf_to_a: bool,
+    /// The radio refuses the uplink's frequency.
+    refuses_uplink: bool,
     /// Keyed at the radio, and as `t` last told Hamlib: it then answers a split "OK" and sends
     /// nothing.
     keyed: bool,
     key_known: bool,
+    /// Where it transmitted at each PTT on.
+    keyed_hz: Vec<u64>,
 }
 
 impl Vfos {
@@ -98,6 +124,8 @@ impl Vfos {
                     if self.model == 1035 { 'Y' } else { 'N' }
                 ))
             }
+            ("I", _) if self.refuses_uplink => return Some("RPRT -9\n".into()),
+            ("V", Some("VFOA")) if self.deaf_to_a => return Some("RPRT -5\n".into()),
             ("V", Some(vfo)) => {
                 self.told_b = vfo == "VFOB";
                 // The FT-991's driver sends nothing.
@@ -110,9 +138,9 @@ impl Vfos {
             ("S", _) if self.key_known => {}
             ("S", Some(on)) => {
                 self.split = on == "1";
-                // Hamlib selects VFO A with a split unless it believes the radio is there, and not on
-                // the Icoms with satellite mode.
-                if self.model != 3081 && self.told_b {
+                // Hamlib selects VFO A with a split unless it believes the radio is there, on the
+                // FT-991 and the Icoms without satellite mode.
+                if matches!(self.model, 1035 | 3070 | 3085) && self.told_b {
                     (self.on_b, self.told_b) = (false, false);
                 }
             }
@@ -126,6 +154,12 @@ impl Vfos {
             ("s", None) => return Some(format!("{}\nVFOB\n", u8::from(self.split))),
             ("u", Some("SATMODE")) => return Some("0\n".into()),
             ("m", None) => return Some("USB\n2400\n".into()),
+            ("T", Some(on)) => {
+                self.keyed = on != "0";
+                if self.keyed {
+                    self.keyed_hz.push(self.transmits_on());
+                }
+            }
             ("t", None) => {
                 self.key_known = self.keyed;
                 return Some(format!("{}\n", u8::from(self.keyed)));
@@ -177,6 +211,11 @@ impl Pass {
         let mut state = loop_state_for(&engine);
         let (rig, on) = if scene.civ {
             let (d, rig, regs) = civ_daemon_rig(false);
+            {
+                let mut r = regs.lock().unwrap();
+                r.ack_ptt = true;
+                r.unselected_hz = 146_100_000;
+            }
             state.rigctld_proc = Some(CatDaemon::Native(d));
             (rig, On::Civ(regs))
         } else {
@@ -188,8 +227,11 @@ impl Pass {
                 a: 145_900_000,
                 b: 146_100_000,
                 lost: false,
+                deaf_to_a: false,
+                refuses_uplink: false,
                 keyed: false,
                 key_known: false,
+                keyed_hz: Vec::new(),
             }));
             let v = Arc::clone(&vfos);
             let (addr, log) = logging_rigctld(move |line| v.lock().unwrap().answer(line));
@@ -236,8 +278,12 @@ impl Pass {
 
     /// The pick, as the command makes it, and the pass is up.
     fn pick(&mut self) {
+        self.pick_for(12);
+    }
+
+    fn pick_for(&mut self, steps: usize) {
         let (s, now) = (self.scene, self.clock_ms);
-        self.go(12, |e| {
+        self.go(steps, |e| {
             e.set_sat_transponder(Some(("bird|transponder".into(), 0, s.bird)));
             e.set_sat_single_channel_fm(false);
             e.set_sat_uplink_cw(s.uplink_cw);
@@ -284,6 +330,60 @@ impl Pass {
                     _ => r.main_hz,
                 }
             }
+        }
+    }
+
+    /// Where the radio transmitted at each PTT on so far.
+    fn keyed_hz(&self) -> Vec<u64> {
+        match &self.on {
+            On::Hamlib(vfos, _) => vfos.lock().unwrap().keyed_hz.clone(),
+            On::Civ(regs) => regs.lock().unwrap().keyed_hz.clone(),
+        }
+    }
+
+    /// Hold PTT until the radio transmits, then let go: on what frequency (0: never), and where
+    /// it should have.
+    fn ptt(&mut self, what: &str) -> (u64, u64) {
+        let before = self.keyed_hz().len();
+        for step in 0..60 {
+            self.go(1, |e| {
+                let _ = e.set_ptt(true);
+            });
+            if let Some(hz) = self.keyed_hz().get(before).copied() {
+                let uplink = self.uplink();
+                eprintln!(
+                    "KEYED {what} | model {} own CI-V {} | step {step}: on {hz}, uplink {uplink}{}",
+                    self.scene.model,
+                    self.scene.civ,
+                    if hz == uplink { "" } else { "  <-- WRONG" }
+                );
+                self.go(6, |e| {
+                    let _ = e.set_ptt(false);
+                });
+                return (hz, uplink);
+            }
+        }
+        eprintln!("NEVER KEYED {what} | {:?}", self.scene);
+        self.go(6, |e| {
+            let _ = e.set_ptt(false);
+        });
+        self.told(what);
+        let standing = self.engine.lock().unwrap().standing_split();
+        (0, standing.map_or(1, |s| s.0))
+    }
+
+    /// Where the radio receives now.
+    fn receives_on(&self) -> u64 {
+        match &self.on {
+            On::Hamlib(vfos, _) => {
+                let v = vfos.lock().unwrap();
+                if v.on_b {
+                    v.b
+                } else {
+                    v.a
+                }
+            }
+            On::Civ(regs) => regs.lock().unwrap().main_hz,
         }
     }
 
@@ -403,7 +503,7 @@ fn b_pressed_ahead_of_a_pass_does_not_lock_the_pass() {
 fn the_lock_is_back_when_the_pass_s_split_goes() {
     for s in [CIV_CROSS, CIV_SAME_BAND] {
         let mut p = Pass::new(s);
-        p.go(1, |e| e.request_vfo(true));
+        p.go(3, |e| e.request_vfo(true));
         p.pick();
         p.doppler(1);
         assert!(p.may_key(), "{s:?}: scene");
@@ -418,42 +518,54 @@ fn the_lock_is_back_when_the_pass_s_split_goes() {
     }
 }
 
-/// An IC-9700 behind Hamlib stays on B through a split, so it transmits on VFO A: locked until A.
+/// An IC-9700 behind Hamlib stays on B through a split, and would transmit on VFO A: the radio is
+/// put on A ahead of the pass's split, and the pass opens on the uplink without a press.
 #[test]
-fn b_ahead_of_a_pass_stays_locked_where_the_split_leaves_the_radio_on_b() {
+fn a_pick_on_b_selects_a_ahead_of_the_split() {
     let mut p = Pass::new(HAMLIB_9700_SAME_BAND);
-    p.go(1, |e| e.request_vfo(true));
+    p.go(40, |e| e.request_vfo(true));
+    assert!(p.wire().iter().any(|l| l == "V VFOB"), "scene");
+    let sent = p.wire().len();
     p.pick();
+    let wire = p.wire()[sent..].to_vec();
+    let at = |what: &str| {
+        wire.iter()
+            .position(|l| l.starts_with(what))
+            .unwrap_or_else(|| panic!("no {what}: {wire:?}"))
+    };
+    assert!(at("V VFOA") < at("F "), "{wire:?}");
+    assert!(at("F ") < at("S 1 VFOB"), "{wire:?}");
+    assert!(at("S 1 VFOB") < at("I "), "{wire:?}");
+    assert_eq!(wire.iter().filter(|l| l.starts_with("V ")).count(), 1);
     p.doppler(2);
-    p.told("B, then the pass");
-    assert!(!p.may_key() && p.waits_for_b());
-    p.go(20, |e| e.request_vfo(false));
-    p.doppler(1);
-    assert!(p.may_key(), "A ends it");
+    assert!(p.may_key());
     assert_eq!(p.transmits_on(), p.uplink());
 }
 
-/// The radio took B and its answer was lost: Hamlib believes it is on A, so the split selects nothing
-/// and the radio transmits on the downlink's VFO. Locked.
+/// The radio took B and its answer was lost: Hamlib believes it is on A, so its split would select
+/// nothing. The A select ahead of the uplink goes to the radio all the same.
 #[test]
-fn a_lost_answer_to_the_select_keeps_the_pass_locked() {
+fn a_lost_answer_to_the_b_select_does_not_put_the_pass_on_the_downlink() {
     for s in [IC705, IC7100] {
         let mut p = Pass::new(s);
         if let On::Hamlib(vfos, _) = &p.on {
             vfos.lock().unwrap().lost = true;
         }
         p.go(5, |e| e.request_vfo(true));
-        p.pick();
-        p.doppler(2);
-        assert_ne!(p.transmits_on(), p.uplink(), "{s:?}: scene");
-        assert!(!p.may_key(), "{s:?}");
+        if let On::Hamlib(vfos, _) = &p.on {
+            let v = vfos.lock().unwrap();
+            assert!(v.on_b && !v.told_b, "{s:?}: scene");
+        }
+        p.pick_for(0);
+        let (hz, uplink) = p.ptt("the answer to B lost, then a pick");
+        assert_eq!(hz, uplink, "{s:?}");
     }
 }
 
 /// A split written while the radio is keyed at its own microphone is answered by Hamlib, not by the
-/// radio: it ends nothing. The next one does.
+/// radio. So the pass's waits for the key to go up, with the A select it needs, and ends no lock.
 #[test]
-fn a_split_under_the_radio_s_own_ptt_does_not_end_the_lock() {
+fn a_pick_under_the_radio_s_own_ptt_waits_for_the_key_to_go_up() {
     let mut p = Pass::new(IC705);
     let On::Hamlib(vfos, log) = &p.on else {
         panic!("scene")
@@ -468,18 +580,21 @@ fn a_split_under_the_radio_s_own_ptt_does_not_end_the_lock() {
         p.go(1, |_| {});
     }
     p.pick();
-    let split_sent = log.lock().unwrap().iter().any(|l| l == "S 1 VFOB");
-    assert!(split_sent, "scene: the split went out under the key");
+    let sent = |what: &str| log.lock().unwrap().iter().any(|l| l == what);
+    assert!(
+        !sent("S 1 VFOB") && !sent("V VFOA"),
+        "written into the over"
+    );
     assert!(p.waits_for_b(), "locked: the radio is on B yet");
     vfos.lock().unwrap().keyed = false;
-    for step in 0..8 {
+    for step in 0..60 {
         p.go(1, |_| {});
-        assert!(vfos.lock().unwrap().on_b, "scene: no split since");
-        assert!(!p.may_key(), "step {step}: opened with the radio on B");
+        assert!(
+            !p.may_key() || p.transmits_on() == p.uplink(),
+            "step {step}: opened off the uplink"
+        );
     }
-    p.doppler(3);
     assert!(p.may_key(), "the pass's split is on the radio");
-    assert_eq!(p.transmits_on(), p.uplink());
 }
 
 /// A pass that needs no split (one frequency up and down), or whose split is refused, is a pass all
@@ -540,5 +655,186 @@ fn b_pressed_during_a_pass_locks_until_a_and_the_pass_goes_on() {
         assert!(p.may_key(), "{s:?}");
         assert_ne!(p.uplink(), before, "{s:?}: the pass goes on");
         assert_eq!(p.transmits_on(), p.uplink(), "{s:?}: on the uplink");
+    }
+}
+
+/// ⛔ THE FIRST KEY AFTER A. While B is selected the Doppler writes the downlink into VFO B, where
+/// the uplink stood, so A alone does not put the uplink back: PTT held from the A press on keys the
+/// uplink, on every radio and road, a Doppler correction in between or none.
+#[test]
+fn the_first_key_after_a_in_a_pass_is_on_the_uplink() {
+    let mut wrong = Vec::new();
+    for s in ROADS {
+        for corrections in [0, 1, 2] {
+            let mut p = Pass::new(s);
+            p.pick();
+            p.doppler(1);
+            p.go(15, |e| e.request_vfo(true));
+            p.doppler(corrections);
+            assert!(!p.may_key(), "{s:?}: scene");
+            p.engine.lock().unwrap().request_vfo(false);
+            let what = format!("B in the pass, {corrections} corrections, A");
+            let (hz, uplink) = p.ptt(&what);
+            if hz != uplink {
+                wrong.push(format!("{what}: {} own CI-V {}", s.model, s.civ));
+            }
+            assert!(p.may_key(), "{s:?}: and stays open");
+        }
+    }
+    assert!(wrong.is_empty(), "keyed off the uplink: {wrong:#?}");
+}
+
+/// ⛔ THE FIRST KEY AFTER A PICK MADE WITH THE RADIO ON B, pressed long before or just before, and
+/// with A pressed at once, 0.2 s or 0.8 s ahead of the pick.
+#[test]
+fn the_first_key_after_a_pick_on_b_is_on_the_uplink() {
+    let mut wrong = Vec::new();
+    for s in ROADS {
+        for (b_ahead, a_ahead) in [
+            (1, None),
+            (3, None),
+            (5, None),
+            (40, None),
+            (40, Some(0)),
+            (40, Some(1)),
+            (40, Some(4)),
+        ] {
+            let mut p = Pass::new(s);
+            p.go(b_ahead, |e| e.request_vfo(true));
+            match a_ahead {
+                Some(0) => p.engine.lock().unwrap().request_vfo(false),
+                Some(n) => p.go(n, |e| e.request_vfo(false)),
+                None => {}
+            }
+            p.pick_for(0);
+            let what = format!("B {b_ahead} steps, A {a_ahead:?} ahead of the pick");
+            let (hz, uplink) = p.ptt(&what);
+            if hz != uplink {
+                wrong.push(format!("{what}: {} own CI-V {}", s.model, s.civ));
+            }
+            // …and at every key from there on, the passband's receive leg where it belongs.
+            for later in ["then", "after a correction"] {
+                let (hz, uplink) = p.ptt(&format!("{what}, {later}"));
+                if hz != uplink {
+                    wrong.push(format!("{what}, {later}: {} own CI-V {}", s.model, s.civ));
+                }
+                p.doppler(1);
+            }
+            let dial = p.engine.lock().unwrap().settings().dial_hz();
+            if p.receives_on() != dial {
+                wrong.push(format!(
+                    "{what}: {} own CI-V {} receives on {}, not {dial}",
+                    s.model,
+                    s.civ,
+                    p.receives_on()
+                ));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "keyed off the uplink: {wrong:#?}");
+}
+
+/// No key ahead of the radio's own "OK" to the A select: a radio that does not answer it stays
+/// locked through the pick and its corrections, and says why.
+#[test]
+fn no_answer_to_the_a_select_keeps_the_pass_locked() {
+    for s in [HAMLIB_9700_SAME_BAND, IC9100, IC910, FTDX3000, IC705] {
+        let mut p = Pass::new(s);
+        p.go(40, |e| e.request_vfo(true));
+        let On::Hamlib(vfos, _) = &p.on else {
+            panic!("scene")
+        };
+        vfos.lock().unwrap().deaf_to_a = true;
+        let picked = p.allowed.len();
+        p.pick();
+        p.doppler(2);
+        assert!(p.allowed[picked..].iter().all(|a| !a), "{s:?}: opened");
+        assert!(p.waits_for_b(), "{s:?}: with the reason");
+        if let On::Hamlib(vfos, _) = &p.on {
+            vfos.lock().unwrap().deaf_to_a = false;
+        }
+        p.engine.lock().unwrap().request_vfo(false);
+        let (hz, uplink) = p.ptt("A answered at last");
+        assert_eq!(hz, uplink, "{s:?}");
+    }
+}
+
+/// The radio refuses the uplink behind the A select. The split it is in stands with the downlink in
+/// VFO B, so nothing opens on it. Taken again, the next correction opens the pass.
+#[test]
+fn a_refused_uplink_behind_a_opens_nothing() {
+    for s in [HAMLIB_9700_SAME_BAND, IC9100, IC910, FTDX3000, IC705, FT991] {
+        let mut p = Pass::new(s);
+        p.pick();
+        p.doppler(1);
+        p.go(15, |e| e.request_vfo(true));
+        let refuse = |p: &Pass, on: bool| {
+            let On::Hamlib(vfos, _) = &p.on else {
+                panic!("scene")
+            };
+            vfos.lock().unwrap().refuses_uplink = on;
+        };
+        refuse(&p, true);
+        p.engine.lock().unwrap().request_vfo(false);
+        for step in 0..80 {
+            p.go(1, |_| {});
+            assert!(
+                !p.may_key() || p.transmits_on() == p.uplink(),
+                "{s:?}: step {step}, on {}",
+                p.transmits_on()
+            );
+        }
+        refuse(&p, false);
+        p.doppler(1);
+        let (hz, uplink) = p.ptt("the uplink refused, then taken");
+        assert_eq!(hz, uplink, "{s:?}");
+    }
+}
+
+/// An over on a confirmed B when a bird on the same band is picked: not cut, and nothing is written into it. The
+/// radio goes to VFO A behind it, and the next key is on the uplink.
+#[test]
+fn a_pick_during_an_over_on_b_waits_for_the_key_to_go_up() {
+    for s in [HAMLIB_9700_SAME_BAND, IC9100, IC910, IC705_SAME_BAND] {
+        let mut p = Pass::new(s);
+        p.go(40, |e| e.request_vfo(true));
+        // Confirmed by the rules of its own tests; here only the over matters.
+        p.engine.lock().unwrap().vfo_b_confirmed();
+        p.go(3, |e| {
+            let _ = e.set_ptt(true);
+        });
+        assert_eq!(p.keyed_hz().len(), 1, "{s:?}: scene, an over on B");
+        let sent = p.wire().len();
+        p.pick();
+        let On::Hamlib(vfos, _) = &p.on else {
+            panic!("scene")
+        };
+        assert!(vfos.lock().unwrap().keyed, "{s:?}: the over goes on");
+        let moved: Vec<String> = p.wire()[sent..]
+            .iter()
+            .filter(|l| ["V ", "S ", "I ", "F "].iter().any(|w| l.starts_with(w)))
+            .cloned()
+            .collect();
+        assert!(moved.is_empty(), "{s:?}: written into the over: {moved:?}");
+        p.go(6, |e| {
+            let _ = e.set_ptt(false);
+        });
+        let (hz, uplink) = p.ptt("the next key");
+        assert_eq!(hz, uplink, "{s:?}");
+    }
+}
+
+/// An ordinary split on a confirmed VFO B is no satellite's: the radio is not taken off B for it.
+#[test]
+fn an_ordinary_split_on_b_selects_no_vfo() {
+    for s in [HAMLIB_9700_SAME_BAND, FTDX3000] {
+        let mut p = Pass::new(s);
+        p.go(40, |e| e.request_vfo(true));
+        p.engine.lock().unwrap().vfo_b_confirmed();
+        let sent = p.wire().len();
+        p.go(20, |e| e.request_split(Some(144.25)));
+        let wire = p.wire()[sent..].to_vec();
+        assert!(wire.iter().any(|l| l == "S 1 VFOB"), "{s:?}: scene");
+        assert!(!wire.iter().any(|l| l.starts_with("V ")), "{s:?}: {wire:?}");
     }
 }

@@ -52,9 +52,13 @@ const READS_ITS_VFO_AND_SPLIT: &[u32] = &[
 
 /// The Hamlib models of the Icoms with VFO A and B whose select is answered by the radio (`07`,
 /// `FB` or `FA`) and whose split is read from it (`0F`): IC-7700, IC-7100, IC-7300, IC-705, IC-905,
-/// IC-7760, IC-7300MKII, and those of [`SATELLITE_MODE`]. The older ones and the Xiegus answer the
-/// select too, but Hamlib repeats its own note for their split.
-const TAKES_THE_SELECT: &[u32] = &[3062, 3070, 3073, 3085, 3090, 3092, 3094, 3068, 3081];
+/// IC-7300MKII, and those of [`SATELLITE_MODE`]. The older ones and the Xiegus answer the select too,
+/// but Hamlib repeats its own note for their split.
+///
+/// ⛔ Not the IC-7760 (3092). It has a MAIN and a SUB receiver, and Hamlib gives it no VFO B
+/// (`ic7760.c`): the B select goes out as `07 D1`, SUB, which the radio answers "OK" while it
+/// transmits on MAIN. Nor can it be asked which receiver is selected.
+const TAKES_THE_SELECT: &[u32] = &[3062, 3070, 3073, 3085, 3090, 3094, 3068, 3081];
 
 /// Of those, the IC-9100 and IC-9700.
 const SATELLITE_MODE: &[u32] = &[3068, 3081];
@@ -130,8 +134,60 @@ impl RadioLoop {
         answer
     }
 
+    /// Nothing is keyed that a VFO select would move: no over, tune, CW message or voice message of
+    /// Nexus's, and no key at the radio.
+    pub(super) fn may_move_the_vfo(&self, eng: &Engine, now: f64) -> bool {
+        !(self.operator_keyed()
+            || self.manual_ptt_applied
+            || self.holds_tx()
+            || self.tuning_keyed
+            || self.voice_until_ms.is_some()
+            || self.flex_voice_until_ms.is_some()
+            || self.voice_tee_until_ms.is_some()
+            || now < self.cw_keying_until
+            || eng.cw_sending())
+    }
+
+    /// Select VFO A ahead of a satellite's uplink ([`Engine::uplink_needs_vfo_a`]). The pass's mode,
+    /// dial and repeater settings went to the VFO selected until now, so they are written again, to
+    /// A, ahead of the uplink. Where the pass does not tune this radio's dial, A's own is read.
+    pub(super) fn select_a_for_the_uplink(
+        &mut self,
+        engine: &Arc<Mutex<Engine>>,
+        rig: &mut Rig,
+        now: f64,
+    ) {
+        // Every split command sent so far went out before this select.
+        self.note_split_reselected_vfo_a(engine, rig);
+        let asked = std::time::Instant::now();
+        let answer = self.select_vfo(rig, false);
+        let at = now + asked.elapsed().as_secs_f64() * 1000.0;
+        self.vfo_select_written(engine, false, &answer, at);
+        if answer.is_err() {
+            return;
+        }
+        if self.receiver.selected_by_nexus() {
+            self.read_turns.owe(HeavyRead::Vfo);
+        }
+        let Some(mut eng) = self.engine_for_answer(engine) else {
+            return;
+        };
+        eng.observe_rig_vfo(false);
+        let tunes_the_dial = eng.settings().sat_doppler_downlink();
+        drop(eng);
+        if tunes_the_dial {
+            self.vfo_select_unread = None;
+            self.last_dial = 0;
+            self.last_mode.clear();
+            self.forget_repeater();
+        } else {
+            self.vfo_select_unread = Some(false);
+        }
+    }
+
     /// The radio took the split command just sent, with nothing keyed.
     pub(super) fn split_taken(&mut self, eng: &mut Engine) {
+        eng.vfo_uplink_written();
         if self
             .rigctld_proc
             .as_ref()

@@ -61,6 +61,8 @@ struct Radio {
     /// answers "OK" and nothing is sent.
     satmode: bool,
     satmode_known: bool,
+    /// Keyed at the radio itself.
+    keyed: bool,
 }
 
 impl Radio {
@@ -82,6 +84,7 @@ impl Radio {
             slow: false,
             satmode: false,
             satmode_known: false,
+            keyed: false,
         }
     }
 
@@ -145,7 +148,7 @@ impl Radio {
             "v" => format!("VFO{}\n", if by_driver { 'B' } else { 'A' }),
             "f" => format!("{}\n", if by_driver { self.b } else { self.a }),
             "m" => "FM\n16000\n".into(),
-            "t" => "0\n".into(),
+            "t" => format!("{}\n", u8::from(self.keyed)),
             "u SATMODE" => {
                 self.satmode_known = self.satmode;
                 format!("{}\n", u8::from(self.satmode))
@@ -563,9 +566,88 @@ fn an_over_in_flight_goes_on_and_the_lock_begins_behind_it() {
     }
 }
 
+/// Nor is a radio keyed at its own microphone asked: from when Nexus reads that key until it reads
+/// its end, no `v` and no `s`. Then it is asked, and B opens.
+#[test]
+fn a_radio_keyed_at_its_own_microphone_is_not_asked() {
+    const UP: usize = PRESS + 300;
+    // Keyed before the question is due, and with it asked in vain already.
+    for down in [PRESS + 5, PRESS + 60] {
+        let ran = run(
+            Radio::ftdx10(),
+            false,
+            Box::new(move |tick, e, r| {
+                if tick == PRESS {
+                    press_b(e);
+                    r.mute = Some(("s", if down > PRESS + 30 { 1_000 } else { 0 }));
+                }
+                r.keyed = (down..UP).contains(&tick);
+                if tick == UP {
+                    r.mute = None;
+                }
+            }),
+        );
+        let known = *ran.sent("t").iter().find(|t| **t >= down).expect("read");
+        for ask in ["v", "s"] {
+            let asked = ran.sent(ask);
+            if down > PRESS + 30 {
+                let before = asked.iter().any(|t| (PRESS..down).contains(t));
+                assert!(before, "{ask}: control, it was being asked");
+            }
+            let during: Vec<_> = asked
+                .into_iter()
+                .filter(|t| (known + 1..UP).contains(t))
+                .collect();
+            assert_eq!(during, Vec::<usize>::new(), "{ask}, keyed from {down}");
+        }
+        assert!(ran.allowed[PRESS..UP].iter().all(|a| !a), "from {down}");
+        assert!(ran.allowed[RUN - 1], "asked behind the over, from {down}");
+    }
+}
+
+/// On a satellite pass the receiver rule stands aside, so a receiver's name is no word on VFO B.
+#[test]
+fn a_receiver_s_name_on_a_pass_confirms_nothing() {
+    let mut radio = Radio::new(1040, Says::Receiver, Press::Taken);
+    radio.a = 146_520_000;
+    let ran = run(
+        radio,
+        false,
+        Box::new(|tick, e, _| match tick {
+            200 => e.set_sat_pass_engaged(true),
+            PRESS => press_b(e),
+            _ => {}
+        }),
+    );
+    let asked = ran.sent("v").into_iter().any(|t| t > PRESS + 30);
+    assert!(asked, "scene: it named its receiver");
+    assert!(ran.allowed[PRESS - 1], "control, A was open");
+    assert!(ran.allowed[PRESS..].iter().all(|a| !a));
+}
+
 /// The Icoms whose split Hamlib reads from the radio, by its model numbers: IC-7700, IC-7100,
-/// IC-7300, IC-705, IC-905, IC-7760, IC-7300MKII, IC-9100, IC-9700.
-const ICOMS: [u32; 9] = [3062, 3070, 3073, 3085, 3090, 3092, 3094, 3068, 3081];
+/// IC-7300, IC-705, IC-905, IC-7300MKII, IC-9100, IC-9700.
+const ICOMS: [u32; 8] = [3062, 3070, 3073, 3085, 3090, 3094, 3068, 3081];
+
+/// ⛔ An IC-7760 answers "OK" and selects its SUB receiver, and goes on transmitting on MAIN: B is
+/// never open there, and A opens it again.
+#[test]
+fn an_ic_7760_has_no_vfo_b_to_confirm() {
+    let mut radio = Radio::icom(3092);
+    radio.a = 146_520_000;
+    let ran = run(
+        radio,
+        false,
+        Box::new(|tick, e, _| match tick {
+            PRESS => press_b(e),
+            800 => e.request_vfo(false),
+            _ => {}
+        }),
+    );
+    assert!(ran.sent("V VFOB")[0] >= PRESS, "scene: the select went out");
+    assert!(ran.allowed[PRESS..800].iter().all(|a| !a));
+    assert!(ran.allowed[RUN - 1], "A ends it");
+}
 
 /// ⭐ AN ICOM CANNOT BE ASKED FOR ITS VFO, AND ANSWERS THE SELECT ITSELF: its "OK" is its word, once
 /// it also says that split is off.
@@ -633,6 +715,28 @@ fn an_icom_s_ok_is_not_enough_under_split_or_in_satellite_mode() {
     assert!(ran.allowed[PRESS..].iter().all(|a| !a), "satellite mode");
 }
 
+/// ⛔ …and no answer about satellite mode is not "off", at the press or with the split.
+#[test]
+fn an_icom_that_does_not_say_whether_it_is_in_satellite_mode_is_not_confirmed() {
+    for from in [PRESS, PRESS + 10] {
+        let ran = run(
+            Radio::icom(3081),
+            false,
+            Box::new(move |tick, e, r| {
+                if tick == PRESS {
+                    press_b(e);
+                }
+                if tick == from {
+                    r.mute = Some(("u SATMODE", RUN));
+                }
+            }),
+        );
+        let asked = ran.sent("u SATMODE").iter().any(|t| *t > PRESS + 10);
+        assert!(asked || from == PRESS, "scene: it was asked");
+        assert!(ran.allowed[PRESS..].iter().all(|a| !a), "from {from}");
+    }
+}
+
 /// A lost answer about split or satellite mode is asked for again.
 #[test]
 fn an_icom_s_lost_answer_is_asked_for_again() {
@@ -675,6 +779,7 @@ fn an_icom_on_nexus_s_own_civ_opens_b_the_same_way() {
         {
             let mut r = regs.lock().unwrap();
             (r.split, r.satmode) = (split, satmode);
+            (r.main_hz, r.unselected_hz) = (145_000_000, 146_520_000);
         }
         let seen = Arc::new(Mutex::new(Vec::new()));
         let (e2, s2) = (Arc::clone(&engine), Arc::clone(&seen));
