@@ -2301,6 +2301,13 @@ pub struct RadioStatus {
     /// ([`crate::engine::Engine::drop_split_press`]). ABSENT while none has been.
     #[serde(default, skip_serializing_if = "is_zero_u32")]
     pub split_dropped_tick: u32,
+    /// Goes up each time a satellite picked while the radio transmitted was refused once the key went
+    /// up ([`crate::engine::Engine::hold_sat_picks`]). ABSENT while none has been.
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub sat_pick_refused_tick: u32,
+    /// …the last one, and why.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sat_pick_refused: Option<String>,
     /// RX input audio level (0.0–1.0), a decaying peak meter for the UI.
     #[serde(default)]
     pub rx_level: f32,

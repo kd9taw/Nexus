@@ -2285,6 +2285,10 @@ export interface RadioStatus {
   receiverUnsaidTick?: number
   /** Goes up each time a split pressed on was not sent because the receiver had been changed at the radio. Absent = never. */
   splitDroppedTick?: number
+  /** Goes up each time a satellite picked while transmitting was refused once the key went up. Absent = never. */
+  satPickRefusedTick?: number
+  /** …the last one, and why. */
+  satPickRefused?: string
   rxLevel: number
   /** Whether transmit is enabled (Monitor on). Off = muted/listening only. */
   txEnabled: boolean

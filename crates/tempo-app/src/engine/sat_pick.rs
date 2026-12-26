@@ -96,7 +96,8 @@ impl Engine {
     }
 
     /// The radio loop's word as each step begins: `on` while the radio transmits. With it off, a
-    /// pick that waited is made, ahead of anything else in that step.
+    /// pick that waited is made, ahead of anything else in that step. Refused only now, it is told
+    /// (`radio.sat_pick_refused`): the operator was last told that it waits.
     pub fn hold_sat_picks(&mut self, on: bool, now_ms: u64) {
         self.sat_picks_held = Some(on);
         if on {
@@ -106,6 +107,8 @@ impl Engine {
             let label = pick.label.clone();
             if let Err(why) = self.make_sat_pick(pick, now_ms) {
                 tempo_core::applog::info("sat", &format!("{label} not picked: {why}"));
+                let told = format!("{}: {why}", label.replacen('|', " ", 1));
+                self.sat_pick_refused = (self.sat_pick_refused.0.wrapping_add(1), Some(told));
             }
         }
     }
@@ -297,6 +300,58 @@ mod tests {
             }
         }
         assert!(wrong.is_empty(), "{wrong:?}");
+    }
+
+    /// Another radio chosen is the newer choice: the pick is dropped, and does not come back with the
+    /// radio it was made on.
+    #[test]
+    fn another_radio_drops_the_bird_that_waits() {
+        let mut e = at_the_iss("extra");
+        let (here, other) = (e.settings.active_radio, e.add_radio());
+        e.hold_sat_picks(true, 1_000);
+        let so50 = Transponder::channel(145_850_000, 436_795_000);
+        pick(&mut e, "SO-50|FM voice", so50);
+        for radio in [other, here] {
+            e.set_active_radio(radio);
+            assert!(e.sat_pick_waiting().is_none());
+        }
+        e.hold_sat_picks(false, 2_000);
+        assert_ne!(
+            e.sat_tune.as_ref().map(|t| bird_of(&t.label)),
+            Some("SO-50")
+        );
+    }
+
+    /// ⭐ REFUSED ONLY WHEN THE KEY WENT UP: what the radio covers was learned during the over. It was
+    /// written in the log and nowhere else, with the bird gone from the screen. It is told, with the
+    /// reason, and a bird held stays.
+    #[test]
+    fn a_waiting_pick_refused_at_key_up_is_told() {
+        for held in [None, Some("ISS")] {
+            let mut e = at_the_iss("extra");
+            if held.is_none() {
+                e.set_sat_transponder(None);
+            }
+            assert_eq!(e.snapshot().radio.sat_pick_refused_tick, 0);
+            e.hold_sat_picks(true, 1_000);
+            pick(
+                &mut e,
+                "SO-50|FM voice",
+                Transponder::channel(145_850_000, 436_795_000),
+            );
+            e.rig_rx_ranges = Some(vec![(144_000_000, 148_000_000)]);
+            e.hold_sat_picks(false, 2_000);
+            e.hold_sat_picks(false, 3_000);
+            assert!(e.sat_pick_waiting().is_none());
+            assert_eq!(e.sat_tune.as_ref().map(|t| bird_of(&t.label)), held);
+            let radio = e.snapshot().radio;
+            let why = radio.sat_pick_refused.expect("told");
+            assert!(
+                why.starts_with("SO-50 FM voice: This radio doesn't cover"),
+                "{why}"
+            );
+            assert_eq!(radio.sat_pick_refused_tick, 1, "once");
+        }
     }
 
     /// ⛔ The uplink of the bird picked is refused at the radio, or by Nexus: the dial is its downlink.

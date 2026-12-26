@@ -6227,6 +6227,9 @@ pub struct Engine {
     /// Splits pressed in Nexus and not sent, because the receiver had been changed at the radio
     /// ([`Self::drop_split_press`], [`Self::drop_retune_for_receiver`]).
     split_dropped_tick: u32,
+    /// Birds picked while the radio transmitted and refused once it stopped, and the last one with its
+    /// reason ([`Self::hold_sat_picks`]).
+    sat_pick_refused: (u32, Option<String>),
     /// Retunes not sent because the receiver had been changed at the radio
     /// ([`Self::drop_retune_for_receiver`]).
     receiver_moved_tick: u32,
@@ -9603,6 +9606,7 @@ impl Engine {
             retune_seen_on: None,
             split_press: None,
             split_dropped_tick: 0,
+            sat_pick_refused: (0, None),
             receiver_moved_tick: 0,
             receiver_unsaid_tick: 0,
             rit_dirty: false,
@@ -39109,6 +39113,7 @@ contact yourself."
         });
         s.radio.receiver_moved_tick = self.receiver_moved_tick;
         s.radio.split_dropped_tick = self.split_dropped_tick;
+        (s.radio.sat_pick_refused_tick, s.radio.sat_pick_refused) = self.sat_pick_refused.clone();
         s.radio.receiver_unsaid_tick = self.receiver_unsaid_tick;
         s.radio.hold_tx_freq = self.hold_tx_freq;
         s.radio.skip_tx1 = self.skip_tx1;

@@ -1161,6 +1161,16 @@ function App() {
     }
     splitDroppedRef.current = tick
   }, [snap?.radio.splitDroppedTick, snap?.radio.receiver])
+  // A satellite picked while transmitting, told then that it waits, and refused once the key went up.
+  const satPickRefusedRef = useRef<number | null>(null)
+  const satPickRefusedTick = snap ? (snap.radio.satPickRefusedTick ?? 0) : null
+  useEffect(() => {
+    if (satPickRefusedTick == null) return
+    if (satPickRefusedRef.current != null && satPickRefusedTick > satPickRefusedRef.current) {
+      pushToast(t('sat.toast.transponder.failed', { error: snap?.radio.satPickRefused ?? '' }), 'error', 8000)
+    }
+    satPickRefusedRef.current = satPickRefusedTick
+  }, [satPickRefusedTick])
   // …and one not sent because the radio did not say which receiver it is on.
   const receiverUnsaidRef = useRef<number | null>(null)
   useEffect(() => {

@@ -386,6 +386,8 @@ impl AppState {
                 receiver_moved_tick: 0, // engine fills
                 receiver_unsaid_tick: 0, // engine fills
                 split_dropped_tick: 0,  // engine fills
+                sat_pick_refused_tick: 0, // engine fills
+                sat_pick_refused: None, // engine fills
                 rx_level: 0.0,
                 tx_level: 0.9,
                 tx_enabled: true,
