@@ -4626,6 +4626,8 @@ body.resizing-row {
   line-height: var(--lh-normal);
   /* A long tooltip must wrap into the card, not run off the edge of the map. */
   overflow-wrap: anywhere;
+  /* An opening's card has one sentence a line; the text carries its own line breaks. */
+  white-space: pre-line;
   /* Elevation one step up: the card floats over a busy, high-contrast picture, and --elev-2
      is not enough separation from a starfield or a relief raster. */
   box-shadow: var(--elev-3);
