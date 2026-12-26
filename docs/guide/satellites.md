@@ -148,10 +148,21 @@ follows it. Pick the transponder again once the reason is gone, let the bird go 
 dial to me**), or change frequency, and transmit opens.
 
 **Pick a bird while you transmit and it waits.** Nexus sends the radio nothing of the new bird
-until you stop: your over goes on where it is, Doppler keeps correcting the bird you are working,
-and the **Radio** line reads *waits until you stop transmitting*. When the key goes up, the
-downlink, the mode and the uplink go out together, ahead of your next key. The last pick wins;
-**None — leave the dial to me** cancels it. Nexus can only wait for a key it can see: its own, and
+until you stop: your over goes on where it is, and the **Radio** line reads *waits until you stop
+transmitting*. When the key goes up, the downlink, the mode and the uplink go out together, ahead of
+your next key. After a CW message, and after an over keyed by VOX, that is one second later, because
+the radio holds its own transmitter on a little longer; a radio set to a longer hang time that does
+not report it over CAT is not waited for. If the radio turns out not to cover the new bird, a notice
+says so.
+
+Until then Doppler keeps correcting the bird you are working, unless you press **Work this pass** on
+the new one. Nexus follows one pass at a time, so from there the old bird's Doppler stops for the
+rest of your over. The last pick wins. A change of mode, or opening the SSTV, JS8 or APRS screen,
+does not cancel it. **None — leave the dial to me** does, and it also lets go of the bird you are
+working, at once: there is no way to cancel only the one that waits. To stay with the bird you are
+working, pick its transponder again.
+
+Nexus can only wait for a key it can see: its own, and
 the radio's microphone or key where the radio reports over CAT that it is transmitting. On a radio
 that does not report it (one keyed through an RTS or DTR line that Nexus does not drive, for
 example), and for about a second after you press the microphone, a pick still goes out at once, so
