@@ -9704,7 +9704,7 @@ export const ZH_HANT: PartialCatalog = {
   "settings.rigControl.split.fakeit": "偽異頻（Fake It）",
   "settings.rigControl.split.hint": "以 500 Hz 步進移動發射頻率，把你的發射音訊保持在 1500–2000 Hz 之間，使音訊諧波落在發射濾波器之外 — 訊號更乾淨。電台 = 使用 VFO B 異頻。偽異頻 = 每次發射前後重新調諧 VFO（適用於任何 CAT 電台）。無 = WSJT-X 原始預設，按原始音訊偏移發射。",
   "settings.rigControl.splitDetect.label": "跟隨電台的異頻設定",
-  "settings.rigControl.splitDetect.hint": "Nexus 讀取電台的異頻狀態，因此你在電台上設定的異頻就是它用來核對你執照權限的那個；如果電台說處於異頻、卻讀不出它在哪裡發射，Nexus 將不發射。只能透過移動頻率才讀得出異頻狀態的電台，Nexus 不會去問。預設關閉。",
+  "settings.rigControl.splitDetect.hint": "Nexus 讀取電台的異頻狀態，因此你在電台上設定的異頻就是它用來核對你執照權限的那個；如果電台說處於異頻、卻讀不出它在哪裡發射，Nexus 將不發射。只能透過移動頻率才讀得出異頻狀態的電台，Nexus 不會去問。在記憶頻道上，有些電台（例如 FT-991A）不會說明它在哪裡發射：此時發射保持鎖定，直到你在電台上按 V/M 回到 VFO，或關閉此項。預設關閉。",
   "settings.rigControl.wheel.label": "滾輪調諧靈敏度",
   "settings.rigControl.wheel.aria": "滑鼠滾輪調諧靈敏度",
   "settings.rigControl.wheel.hint": "滑鼠滾輪每格移動多少頻率。若高解析度或自由滾輪滑鼠一動就跑太遠，請調低；想調得更快就調高。適用於頻率讀數以及話音/CW 頻譜上的滾輪。",

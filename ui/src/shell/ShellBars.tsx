@@ -69,6 +69,7 @@ import { isOperatingFrame } from '../features/boards/frames'
 import { BoardEditBar } from '../components/BoardEditBar'
 import { useBoardOffer } from '../components/BoardOffer'
 import { mountBoardEditBar, useBoardEditSession } from '../components/boardEditSession'
+import { txOtherDialWords } from '../features/txOtherDial'
 
 /** The bar's own plates: the product name, the two directions of the TX/RX indicator, the
  *  operator prefix, the recording badge and the CAT sign. Tokens, named so the catalog guard reads them as the
@@ -891,7 +892,7 @@ function TxCluster({ radio, tier, tx }: { radio: RadioStatus; tier: Tier; tx: Sh
         aria-pressed={radio.tuning}
         onClick={() => tx.onSetTune(!radio.tuning)}
         disabled={noTx}
-        title={noTx ? NO_TX_WHY : 'Key a tune carrier'}
+        title={noTx ? NO_TX_WHY : txOtherDialWords(radio) ?? 'Key a tune carrier'}
       >
         Tune
       </button>

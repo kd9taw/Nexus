@@ -496,7 +496,7 @@ impl Engine {
                         "transmit is off"
                     } else {
                         self.connection_tx_refusal()
-                            .unwrap_or("outside the licence's privileges")
+                            .unwrap_or(self.refused_dial_log())
                     };
                     tempo_core::applog::info(
                         "tx",

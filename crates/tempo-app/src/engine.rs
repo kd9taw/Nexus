@@ -193,6 +193,9 @@ mod log_intake;
 mod logged_grid_place_tests;
 #[cfg(test)]
 mod lotw_location_tests;
+/// A radio on a memory channel: transmit is locked, and every press says that.
+#[cfg(test)]
+mod memory_channel_tests;
 mod meter_stats;
 mod mode_entry;
 /// Your state on a contact (ADIF `MY_STATE`): a US or Canadian one only as a state code.
@@ -2635,6 +2638,14 @@ const CW_ARMED_PRIVILEGES: &str = "Not sent: this frequency is outside your lice
 const REFUSED_OTHER_DIAL: &str = "Not sent: the radio may transmit on the other receiver's \
      frequency, not on the one shown, and Nexus could not allow that one. What was queued was \
      dropped, not held for later. The TX lock says which frequency.";
+/// The TX lock of a radio on a memory channel ([`Engine::locked_on_memory`]), at a press. "V/M" is
+/// the key as the radio prints it.
+const ON_MEMORY_LOCKED: &str = "TX locked — the radio is on a memory channel, and Nexus cannot \
+     tell which frequency it transmits on there. Press V/M on the radio to go back to a VFO.";
+/// …and of a send that lock dropped.
+const REFUSED_ON_MEMORY: &str = "Not sent: the radio is on a memory channel, and Nexus cannot \
+     tell which frequency it transmits on there. Press V/M on the radio to go back to a VFO, then \
+     send it again.";
 /// The operator's split press that would put the transmitter outside the licence
 /// ([`Engine::request_operator_split`]).
 pub const SPLIT_REFUSED_PRIVILEGES: &str =
@@ -2687,6 +2698,7 @@ struct ProposedSplit<'a> {
         Option<OtherReceiver>,
         bool,
     ),
+    on_memory: bool,
 }
 
 impl<'a> ProposedSplit<'a> {
@@ -2705,10 +2717,17 @@ impl<'a> ProposedSplit<'a> {
             // …and the Sub's dial as shown while it is selected: this split writes over it.
             std::mem::take(&mut engine.sub_selected),
         );
+        // …and the memory channel, which would refuse any split in the licence's name: the key
+        // itself stays locked by it.
+        let on_memory = std::mem::take(&mut engine.observed_on_memory);
         engine.tx_split_confirmed_hz = Some(tx_hz);
         engine.tx_split_confirmed_rx = rx;
         engine.sat_uplink_acked_hz = engine.sat_uplink_acked_for(tx_hz);
-        Self { engine, held }
+        Self {
+            engine,
+            held,
+            on_memory,
+        }
     }
 }
 
@@ -2730,6 +2749,7 @@ impl Drop for ProposedSplit<'_> {
             e.other_receiver,
             e.sub_selected,
         ) = self.held;
+        e.observed_on_memory = self.on_memory;
     }
 }
 const CW_ARMED_CW_PRIVILEGES: &str =
@@ -4958,6 +4978,7 @@ struct SplitBefore {
     confirmed_hz: Option<u64>,
     on_vfo_a_hz: Option<u64>,
     observed: Option<(bool, Option<u64>, u64)>,
+    on_memory: bool,
     qsy_gen: u64,
     standing: Option<StandingSplit>,
     unknown: bool,
@@ -14607,6 +14628,7 @@ impl Engine {
             confirmed_hz: self.tx_split_confirmed_hz,
             on_vfo_a_hz: self.split_tx_on_vfo_a_hz,
             observed: self.observed_split,
+            on_memory: self.observed_on_memory,
             qsy_gen: self.split_qsy_gen,
             standing: self.split_standing,
             unknown: self.split_unknown,
@@ -14626,6 +14648,7 @@ impl Engine {
         self.tx_split_confirmed_hz = split.confirmed_hz;
         self.split_tx_on_vfo_a_hz = split.on_vfo_a_hz;
         self.observed_split = split.observed;
+        self.observed_on_memory = split.on_memory;
         self.split_qsy_gen = split.qsy_gen;
         true
     }
@@ -16483,7 +16506,7 @@ impl Engine {
             Some(("the chosen keyer has no port set", why))
         } else if !self.tx_allowed() {
             Some((
-                "the dial is outside the licence's privileges",
+                self.refused_dial_log(),
                 self.refused_dial_words(CW_REFUSED_PRIVILEGES),
             ))
         } else if !self.tx_allowed_as(crate::settings::OperatingMode::Cw) {
@@ -18788,7 +18811,7 @@ impl Engine {
         if !self.tx_allowed() {
             tempo_core::applog::info(
                 "tx",
-                "voice-keyer message refused: the dial is outside the licence's privileges",
+                &format!("voice-keyer message refused: {}", self.refused_dial_log()),
             );
             return Err(self.licence_lock_text());
         }
@@ -18871,7 +18894,7 @@ impl Engine {
         } else if let Some(why) = self.connection_tx_refusal() {
             Some(why)
         } else if !self.tx_allowed() {
-            Some("the dial is outside the licence's privileges")
+            Some(self.refused_dial_log())
         } else if !self.voice_allowed() {
             Some("a voice is outside the licence's phone privileges here")
         } else if self.pc_mic_armed() {
@@ -29716,7 +29739,8 @@ Pick the one you operate from on the Contests page in Settings.",
     /// The radio loop's report that the rig names a MEMORY channel as its transmit VFO. Some do
     /// so split or not, and the split frequency they answer then is VFO B's, where nothing
     /// transmits. So it is a split with no frequency known: the gate refuses, and the lock says
-    /// this and not the licence ([`Self::locked_on_memory`]).
+    /// this and not the licence ([`Self::locked_on_memory`]). It outranks a split Nexus confirmed
+    /// earlier ([`Self::tx_freq_verdict`]), and it ends with "Follow the radio's split".
     pub fn observe_rig_on_memory(&mut self) {
         self.observe_rig_split(true, None);
         self.observed_on_memory = true;
@@ -29725,9 +29749,23 @@ Pick the one you operate from on the Contests page in Settings.",
     /// Transmit is locked because the rig is on a memory channel, and for nothing else about a
     /// split: one whose end the radio did not confirm is not ended by going back to a VFO.
     fn locked_on_memory(&self) -> bool {
+        self.on_memory() && !self.split_unknown
+    }
+
+    /// The radio's last word on its split, which Nexus follows, is that it is on a memory channel.
+    fn on_memory(&self) -> bool {
         self.observed_on_memory
-            && !self.split_unknown
-            && self.tx_freq_verdict() == TxFreqVerdict::SplitUnverified
+            && self.settings.split_detect_enabled
+            && matches!(self.observed_split, Some((true, ..)))
+    }
+
+    /// [`Self::locked_on_memory`], else the licence, for the log line of a refused transmission.
+    fn refused_dial_log(&self) -> &'static str {
+        if self.locked_on_memory() {
+            "the radio is on a memory channel, and its transmit frequency is unknown"
+        } else {
+            "the dial is outside the licence's privileges"
+        }
     }
 
     /// The radio loop's word, every tick, on whether a key Nexus applies (its own over, tune or
@@ -32482,7 +32520,7 @@ Pick the one you operate from on the Contests page in Settings.",
             // ([`Self::tx_carrier_allowed`]): Digital's model judges a frame an audio offset off
             // the dial, where an FM carrier is not.
             Some((
-                "the dial is outside the licence's privileges",
+                self.refused_dial_log(),
                 self.refused_dial_words(APRS_REFUSED_PRIVILEGES),
             ))
         } else if self.aprs_off_channel_on_a_pass() {
@@ -33200,7 +33238,7 @@ Pick the one you operate from on the Contests page in Settings.",
             Some((why, why))
         } else if in_section && !self.tx_allowed() {
             Some((
-                "the dial is outside the licence's privileges",
+                self.refused_dial_log(),
                 self.refused_dial_words(PSK_REFUSED_PRIVILEGES),
             ))
         } else {
@@ -33800,7 +33838,7 @@ Pick the one you operate from on the Contests page in Settings.",
             Some((why, why))
         } else if in_section && !self.tx_allowed() {
             Some((
-                "the dial is outside the licence's privileges",
+                self.refused_dial_log(),
                 self.refused_dial_words(RTTY_REFUSED_PRIVILEGES),
             ))
         } else {
@@ -35201,7 +35239,7 @@ contact yourself."
             Some((why, why))
         } else if in_section && !self.tx_allowed() {
             Some((
-                "the dial is outside the licence's privileges",
+                self.refused_dial_log(),
                 if self.phone_mode_refused() {
                     SSTV_REFUSED_USB_ONLY
                 } else {
@@ -36324,9 +36362,14 @@ contact yourself."
                 && self.outside_key_allowed())
         {
             self.broker_ptt = false;
+            let why = if self.locked_on_memory() {
+                self.refused_dial_log()
+            } else {
+                "outside the licence"
+            };
             tempo_core::applog::info(
                 "tx",
-                "A CAT broker client's key ended: outside the licence; the program must key again",
+                &format!("A CAT broker client's key ended: {why}; the program must key again"),
             );
         }
     }
@@ -36354,18 +36397,23 @@ contact yourself."
     }
 
     /// What a section says of a send the licence gate dropped: `usual`, its own sentence about the
-    /// frequency shown, unless another dial is the reason.
+    /// frequency shown, unless a memory channel or another dial is the reason.
     pub(crate) fn refused_dial_words(&self, usual: &'static str) -> &'static str {
-        if self.other_dial_refused().is_some() {
+        if self.locked_on_memory() {
+            REFUSED_ON_MEMORY
+        } else if self.other_dial_refused().is_some() {
             REFUSED_OTHER_DIAL
         } else {
             usual
         }
     }
 
-    /// The words when the other dial is the whole reason: which one, and never the licence where
-    /// the radio has not said what it is.
+    /// The words when the radio is on a memory channel, or the other dial is the whole reason:
+    /// which one, and never the licence where the radio has not said what it is.
     pub fn other_dial_lock_text(&self) -> Option<String> {
+        if self.locked_on_memory() {
+            return Some(ON_MEMORY_LOCKED.to_string());
+        }
         let dial = self.other_dial_refused()?;
         Some(match dial.mhz {
             Some(mhz) => format!(
@@ -36705,6 +36753,8 @@ contact yourself."
     /// THE ONE DECISION: which frequency the next over is emitted on, and how sure we are.
     ///
     /// Order matters and it is the safety argument:
+    ///   0. The rig says it is on a memory channel, and the operator has it followed → refuse:
+    ///      nothing says where it transmits there, and that is newer than any split confirmed.
     ///   1. A split we COMMANDED and the rig ACKNOWLEDGED — permission from our own write.
     ///   2. A split the RIG REPORTED, only when the operator opted in, the capability probe
     ///      said the rig answers natively, and the reading is FRESH. Staleness locks; it never
@@ -36712,6 +36762,9 @@ contact yourself."
     ///   3. The rig says split and neither of the above can say where → refuse.
     ///   4. Otherwise simplex, and the dial is the emission.
     pub fn tx_freq_verdict(&self) -> TxFreqVerdict {
+        if self.on_memory() {
+            return TxFreqVerdict::SplitUnverified;
+        }
         if let Some(hz) = self.tx_split_confirmed_hz {
             // Reversed (VFO B selected on an Icom that transmits on A then): VFO A transmits.
             let hz = self.split_tx_on_vfo_a_hz.unwrap_or(hz);
@@ -36721,7 +36774,9 @@ contact yourself."
         if self.split_unknown {
             return TxFreqVerdict::SplitUnverified;
         }
-        match self.observed_split {
+        // A memory channel no longer followed is no word on a split: the dial is judged, as on a
+        // station that never followed the radio. Any other split it reported still refuses.
+        match self.observed_split.filter(|_| !self.observed_on_memory) {
             // The rig told us it is split. Whether that GRANTS anything depends on the opt-in,
             // on freshness, and on our knowing the frequency at all.
             Some((true, tx, at)) => {

@@ -1588,6 +1588,7 @@ export function CwCockpit({
       cockpit: 'cw',
       txEnabled: snapRef.current.radio.txEnabled,
       txAllowed: snapRef.current.radio.txAllowed,
+      lockWords: txOtherDialWords(snapRef.current.radio),
       clockRepair: snapRef.current.radio.clockRepairTxHeld === true,
     }),
     send: async ({ role, text, call }: EsmMessage) => {
@@ -2368,6 +2369,7 @@ export function CwCockpit({
             band={snap.radio.band}
             dialMhz={snap.radio.dialMhz}
             txAllowed={snap.radio.txAllowed}
+            lockWords={txOtherDialWords(snap.radio)}
             spots={spots ?? []}
             tciSpots={tciSpots}
             onTciSpot={onTciSpot}

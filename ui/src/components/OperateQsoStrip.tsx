@@ -64,6 +64,7 @@ import { classifyViewport, useViewportClass, useViewportSize } from '../useViewp
 import { useSimpleForm } from '../features/boards/simpleForm'
 import { useFrameSheets } from '../features/boards/frameSheets'
 import { AnchoredSheet, SheetButton, useSheetDomId, useSheetOwner } from './FrameSheet'
+import { txOtherDialWords } from '../features/txOtherDial'
 import './ftStrip.css'
 
 /** `TX` on the now-sending label and `AUTO-CQ` on the run pill are annunciator tokens, not
@@ -1170,7 +1171,7 @@ export function OperateQsoStrip({
             aria-pressed={radio.tuning}
             onClick={() => onSetTune?.(!radio.tuning)}
             disabled={noTx}
-            title={noTx ? noTxWhy : 'Key a tune carrier'}
+            title={noTx ? noTxWhy : txOtherDialWords(radio) ?? 'Key a tune carrier'}
           >
             Tune
           </button>

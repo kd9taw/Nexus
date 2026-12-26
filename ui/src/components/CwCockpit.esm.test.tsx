@@ -413,6 +413,16 @@ describe('Enter Sends Message in the CW cockpit', () => {
     expect(line()).toBe(EN['contest.esm.refused.txOff'])
   })
 
+  it('on a memory channel Enter sends nothing and says that, not the licence', async () => {
+    await renderCockpit(snap({ txAllowed: false, txLockedOnMemory: true }))
+    fireEvent.change(stripCall(), { target: { value: 'K9AAA' } })
+    fireEvent.change(qthBox(), { target: { value: 'COOK' } })
+    await flush()
+    await enter(qthBox())
+    expect(engine.calls.filter((c) => c !== 'selectPeer null')).toEqual([])
+    expect(line()).toBe(EN['txLock.onMemory'])
+  })
+
   it('when the engine refuses after all, nothing logs and the strip says the engine’s reason', async () => {
     await renderCockpit() // the cockpit still reads TX on…
     engine.txEnabled = false // …and the engine has just halted

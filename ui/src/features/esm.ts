@@ -83,8 +83,8 @@ export type EsmRefusal =
   | { why: 'b4Sent' }
   /** TX is off. Enter never turns it on: the operator does, by a deliberate act. */
   | { why: 'txOff' }
-  /** Outside the licence privileges, or a connection that refuses TX. */
-  | { why: 'txLocked' }
+  /** Outside the licence privileges, or a connection that refuses TX. `words`: another reason. */
+  | { why: 'txLocked'; words?: string }
   /** A clock repair holds transmit. */
   | { why: 'clockRepair' }
   /** Phone: the keyer is recording. */
@@ -216,6 +216,8 @@ interface TxGuards {
   /** The dial is inside the licence privileges and the connection allows TX
    *  (`snap.radio.txAllowed`). */
   txAllowed: boolean
+  /** Why it is locked where the dial shown is not the reason (`txOtherDialWords`). */
+  lockWords?: string
   /** A clock repair holds transmit. */
   clockRepair: boolean
 }
@@ -256,7 +258,7 @@ export function esmInert(guards: EsmGuards): EsmInert | null {
 /** Why a message cannot start right now, or null — checked before anything logs. */
 export function esmTxRefusal(guards: EsmGuards): EsmRefusal | null {
   if (!guards.txEnabled) return { why: 'txOff' }
-  if (!guards.txAllowed) return { why: 'txLocked' }
+  if (!guards.txAllowed) return { why: 'txLocked', words: guards.lockWords }
   if (guards.clockRepair) return { why: 'clockRepair' }
   if (guards.cockpit === 'phone') {
     if (guards.recording) return { why: 'recording' }

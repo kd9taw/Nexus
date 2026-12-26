@@ -5,6 +5,7 @@
 // air and expanded for the call in the strip, and steps aside while the auto sequence runs or
 // Continuous TX is latched (decision 9): Enter then logs exactly as it does with ESM off.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { EN } from '../i18n/en'
 import { render, cleanup, act, fireEvent } from '@testing-library/react'
 import { RttyCockpit } from './RttyCockpit'
 import type { AppSnapshot, FieldDayStatus, RttyState, Settings } from '../types'
@@ -121,9 +122,9 @@ async function flush() {
     for (let i = 0; i < 6; i++) await Promise.resolve()
   })
 }
-async function renderCockpit() {
+async function renderCockpit(radio: Record<string, unknown> = {}) {
   const r = render(
-    <RttyCockpit snap={snap} macros={CONTEST_SET} esmSetting={{ on: true, callOnce: false, onSwitch: () => {} }} />,
+    <RttyCockpit snap={{ ...snap, radio: { ...snap.radio, ...radio } }} macros={CONTEST_SET} esmSetting={{ on: true, callOnce: false, onSwitch: () => {} }} />,
   )
   await flush()
   await flush()
@@ -228,6 +229,15 @@ describe('Enter Sends Message in the RTTY cockpit', () => {
     await enter(qthBox())
     expect(sent, 'nothing more is sent').toHaveLength(before)
     expect(loggedCalls()).toEqual(['K9AAA'])
+  })
+
+  it('on a memory channel Enter sends nothing and says that, not the licence', async () => {
+    await renderCockpit({ txAllowed: false, txLockedOnMemory: true })
+    fireEvent.change(stripCall(), { target: { value: 'K9AAA' } })
+    await flush()
+    await enter(stripCall())
+    expect(sent).toEqual([])
+    expect(document.querySelector('.le-fd-esm-line')?.textContent).toBe(EN['txLock.onMemory'])
   })
 
   it('steps aside while the auto sequence runs: Enter logs and sends nothing', async () => {

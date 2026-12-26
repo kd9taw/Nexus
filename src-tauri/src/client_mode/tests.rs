@@ -2292,6 +2292,33 @@ fn the_status_carries_the_stations_transmit_hold() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// A press refused because the station's radio is on a memory channel is not told as the licence's:
+/// the snapshot says `radio.txLockedOnMemory` beside. Every other refusal is told as sent.
+#[test]
+fn a_press_refused_on_a_memory_channel_is_not_told_as_the_licences() {
+    let dir = scratch("on-memory");
+    let shack = FakeShack::new();
+    let client = client_in(&dir, &shack);
+    for (n, (radio, told)) in [
+        (json!({ "pttRefusal": "outsideLicence" }), "outsideLicence"),
+        (
+            json!({ "pttRefusal": "outsideLicence", "txLockedOnMemory": true }),
+            "onMemory",
+        ),
+        (
+            json!({ "pttRefusal": "txDisabled", "txLockedOnMemory": true }),
+            "txDisabled",
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        shack.feeds("snapshot/1", n as u64 + 1, json!({ "radio": radio }));
+        assert_eq!(client.status().ptt_refusal.as_deref(), Some(told));
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// ★ An over the station's own stall ended is told in the station's own word: Stop's road has none
 /// for it and says the audio gap, and the snapshot says the radio, or the station, was slow.
 /// CONTROL: an audio gap the snapshot says nothing of stays one, and another end keeps its own word
