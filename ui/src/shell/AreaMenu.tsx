@@ -133,7 +133,7 @@ export function useAreaMenus() {
   useEffect(() => clear, [])
 
   /** The handlers of one area's button. `refocus` is called when Esc closes a list the keyboard opened. */
-  const trigger = (area: AreaId): Pick<ButtonHTMLAttributes<HTMLButtonElement>, 'onPointerEnter' | 'onPointerMove' | 'onPointerLeave' | 'onPointerDown' | 'onPointerUp' | 'onPointerCancel' | 'onContextMenu' | 'onKeyDown'> => ({
+  const trigger = (area: AreaId): Pick<ButtonHTMLAttributes<HTMLButtonElement>, 'onPointerEnter' | 'onPointerMove' | 'onPointerLeave' | 'onPointerDown' | 'onPointerUp' | 'onPointerCancel' | 'onKeyDown'> => ({
     onPointerEnter: (e: PointerEvent) => {
       if (e.pointerType === 'touch') return
       lastAt.current = { x: e.clientX, y: e.clientY }
@@ -179,10 +179,6 @@ export function useAreaMenus() {
       if (e.pointerType === 'touch' && !swallowClick.current) clear()
     },
     onPointerCancel: clear,
-    // A long press is also the platform's context-menu gesture: the list is this button's.
-    onContextMenu: (e) => {
-      if (swallowClick.current) e.preventDefault()
-    },
     onKeyDown: (e: KeyboardEvent) => {
       if (e.key === 'ArrowDown') {
         // The key is the list's: the page behind does not scroll.
@@ -202,6 +198,8 @@ export function useAreaMenus() {
       swallowClick.current = false
       return was
     },
+    /** Whether a long press has just opened the list: it is also the platform's right-click gesture, and is the list's. */
+    longPressed: (): boolean => swallowClick.current,
     /** The list's own pointer handlers: on it the pointer keeps it open; off it and off the area closes it. */
     keep: clear,
     leave: (e: PointerEvent) => {
@@ -223,6 +221,7 @@ export function AreaMenu({
   how,
   anchor,
   onGo,
+  popOutOn,
   onClose,
   onPointerEnter,
   onPointerLeave,
@@ -237,6 +236,8 @@ export function AreaMenu({
   how: How
   anchor: HTMLElement | null
   onGo: (view: View) => void
+  /** An item's right-click and menu keys: its screen in a window of its own (ShellNav `popOutOn`). */
+  popOutOn: (view: View, before: () => void) => Pick<ButtonHTMLAttributes<HTMLButtonElement>, 'onContextMenu' | 'onKeyDown'>
   onClose: () => void
   onPointerEnter: () => void
   onPointerLeave: (e: PointerEvent) => void
@@ -358,6 +359,7 @@ export function AreaMenu({
             onClose()
             onGo(it.view)
           }}
+          {...popOutOn(it.view, onClose)}
         >
           <span className="shell-area-item-label">{it.label}</span>
           {it.view === last && it.view !== current && <span className="shell-area-item-mark">{t('frame.areaMenu.last')}</span>}

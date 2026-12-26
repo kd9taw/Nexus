@@ -178,6 +178,8 @@ interface Props {
   /** Opens Settings at a deep-link target (settings/registry). Absent where there is no Settings
    *  to open, and the LoTW signpost is not drawn. */
   onOpenSettings?: (where: string) => void
+  /** Open the Logbook in a window of its own. Absent in that window, and where there are no windows. */
+  onPopOut?: () => void
 }
 
 interface DraftQso {
@@ -406,6 +408,7 @@ export function Logbook({
   activation,
   lotwSetUp,
   onOpenSettings,
+  onPopOut,
 }: Props) {
   // The desktop asks `LogSource` for the pages of the list it shows (below, after the sort and
   // search state they are cut by). The source follows `logTick`, so the list moves when the log
@@ -1039,6 +1042,8 @@ export function Logbook({
   // Open the form pre-filled to correct an existing entry (busted call, wrong band…).
   const startEdit = (q: LoggedQso, key: string, ref: RowRef | null) => {
     setErr(null)
+    // The form takes that contact's band, frequency and mode: the next new one takes the radio's (`openForm`).
+    seededFrom.current = ''
     setEditing({ key, row: q, ref })
     setDraft({
       call: q.call,
@@ -1092,6 +1097,19 @@ export function Logbook({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per handoff (`ts` is its nonce)
   }, [focusCall])
 
+  // A NEW CONTACT STARTS WHERE THE RADIO IS NOW. The Logbook in a window of its own stays open for hours while the
+  // radio moves, and the form kept the band, frequency and mode of when it opened: the contact went in the log on
+  // those. Taken up only where the radio has moved since they were last taken, so a band typed for a run of old
+  // contacts stays, and never over a contact being typed (its call is in the box).
+  const radioNow = `${defaultBand} ${defaultFreqMhz} ${defaultMode}`
+  const seededFrom = useRef(radioNow)
+  const openForm = () => {
+    if (seededFrom.current !== radioNow && !draft.call.trim()) {
+      seededFrom.current = radioNow
+      setDraft((prev) => ({ ...prev, band: defaultBand, freq: defaultFreqMhz.toFixed(4), mode: defaultMode }))
+    }
+    setShowForm(true)
+  }
   const cancelForm = () => {
     setShowForm(false)
     setEditing(null)
@@ -3098,6 +3116,12 @@ export function Logbook({
         )}
         {tray === 'tools' && (
           <>
+          {/* In the tray, not on the toolbar: even the glyph alone put the Spanish toolbar on a second line at 1366 px. */}
+          {onPopOut && (
+            <button type="button" className="export-btn log-popout" onClick={onPopOut} title={t('logbook.popOut.title')}>
+              {t('logbook.popOut.label')}
+            </button>
+          )}
           <button
             type="button"
             className="export-btn"
@@ -3305,7 +3329,7 @@ export function Logbook({
             <button
               type="button"
               className="export-btn"
-              onClick={() => (showForm ? cancelForm() : setShowForm(true))}
+              onClick={() => (showForm ? cancelForm() : openForm())}
             >
               {showForm ? t('logbook.form.close') : t('logbook.form.open')}
             </button>

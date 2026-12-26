@@ -102,6 +102,11 @@ import { bandLabelForMhz } from './band'
 import { wheelDialOf, wheelTuneOpen } from './wheelTuningPolicy'
 import { sameCall } from './callsign'
 import { MemoriesView } from './components/MemoriesView'
+import { Logbook } from './components/Logbook'
+import { Announcer } from './components/Announcer'
+import { handLogMode, useLogbookColumns } from './features/logbookHost'
+import { logSaveLane, logWaitsLane } from './features/logSave'
+import { setStatus } from './status'
 import { NeededPanel } from './components/NeededPanel'
 import { SpotsPanel } from './components/SpotsPanel'
 import { PotaSotaView, type OtaSpotClickArg } from './components/PotaSotaView'
@@ -310,6 +315,16 @@ function DetachedPanelBody({ panel }: { panel: string }) {
   // the same grid square and the same sun as the main window.
   useNight(snap?.mygrid ?? '')
   const [settings, setSettings] = useState<Settings | null>(null)
+  const logbookColumns = useLogbookColumns(settings, setSettings)
+  // The Logbook's window says when the log has not taken a change, on the Logbook's own line, as the main window does
+  // (App's two lanes). Said there only: the pop-up that goes with it is the main window's, and is not told twice.
+  const isLogbook = panel === 'logbook'
+  useEffect(() => {
+    if (isLogbook) setStatus('logSave', logSaveLane(snap?.logSaveTrouble))
+  }, [isLogbook, snap?.logSaveTrouble])
+  useEffect(() => {
+    if (isLogbook) setStatus('logWaits', logWaitsLane(snap?.logWaits))
+  }, [isLogbook, snap?.logWaits])
   // The club board's window, the contest logger's and the contest screen's: the station's preview of
   // the picked contest, which says whether the rules it loaded carry it (`rulesCarry`) — so a refused
   // club says why here too — and which rules the contest screen's lines and advisories read.
@@ -860,6 +875,40 @@ function DetachedPanelBody({ panel }: { panel: string }) {
     return (
       <DetachedShell>
         <SpotsPanel spots={allSpots} {...spotsBoard} poppedOut />
+      </DetachedShell>
+    )
+  }
+
+  if (panel === 'logbook') {
+    // THE LOGBOOK, torn off (#574): the same view over the same log. It sends the log's own commands and nothing to the
+    // radio. Each edit names the contact and the version it was opened on, so one the other window changed meanwhile is
+    // refused and said (components/Logbook); the columns and the saved filters are shared (features/logbookHost).
+    // Settings is in the main window, which this one cannot send anywhere, so the LoTW signpost is not drawn.
+    if (!snap) {
+      return (
+        <DetachedShell>
+          <div className="app loading">
+            <span>{t('detached.connecting')}</span>
+          </div>
+        </DetachedShell>
+      )
+    }
+    const { operatingMode, keyboardMode } = snap.radio
+    return (
+      <DetachedShell>
+        <main className="layout single">
+          <Logbook
+            logTick={snap.logTick}
+            activation={snap.activation ?? null}
+            {...logbookColumns}
+            defaultBand={snap.radio.band}
+            defaultFreqMhz={snap.radio.dialMhz}
+            // The section the radio is in; the Keyboard section names its own mode (PSK31, QPSK31, JTTY).
+            defaultMode={(operatingMode === 'keyboard' && keyboardMode) || handLogMode(operatingMode, settings?.phoneMode, snap.link.tier)}
+          />
+        </main>
+        {/* This document's screen-reader voice, for a column moved from the keyboard. */}
+        <Announcer />
       </DetachedShell>
     )
   }

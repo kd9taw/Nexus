@@ -37968,6 +37968,8 @@ fn panel_default_inner(slug: &str) -> (f64, f64) {
         // The Spots board: its nine columns need 740 CSS px (`PANEL_NATURAL`), so it opens wider
         // than the generic 760, leaving the comment column room, at the generic height.
         "spots" => (960.0, 660.0),
+        // The Logbook: its toolbar on one line (English, from 1240 wide) over a screenful of contacts.
+        "logbook" => (1280.0, 720.0),
         "waterfall" => (900.0, 300.0), // a wide, short monitoring strip
         // The received-picture viewer. Opens big enough to show the widest raster Nexus
         // decodes (PD-290 is 800×616) at 1:1 with its details strip beside the picture,
@@ -38056,6 +38058,7 @@ async fn open_panel_window(
         "dxped" => "Nexus — DXpeditions".to_string(),
         "needed" => "Nexus — Needed".to_string(),
         "spots" => "Nexus — Spots".to_string(),
+        "logbook" => "Nexus — Logbook".to_string(),
         "operate" => "Nexus — Operate".to_string(),
         // The contest screen's scoreboard, for whichever contest is picked.
         "fieldday" => "Nexus — Contest".to_string(),
@@ -67685,6 +67688,27 @@ mod tests {
             crate::panel_default_inner("")
         );
         assert_ne!(crate::panel_min_inner("spots"), crate::panel_min_inner(""));
+    }
+
+    /// The Logbook's window (`?panel=logbook`): its own name in the title bar and the taskbar, and it
+    /// opens wide enough for its toolbar. It drags down to the generic smallest size, where the page
+    /// scales itself to fit.
+    #[test]
+    fn the_logbook_window_has_its_own_title_and_opening_size() {
+        let src = include_str!("lib.rs");
+        let start = src
+            .find("\nasync fn open_panel_window(")
+            .expect("open_panel_window is defined");
+        let rest = &src[start + 1..];
+        let open = &rest[..rest.find("\n}\n").expect("the end of the function")];
+        assert!(
+            open.contains("\"logbook\" => \"Nexus — Logbook\".to_string(),"),
+            "the Logbook window says what it is in its title bar"
+        );
+        assert_ne!(
+            crate::panel_default_inner("logbook"),
+            crate::panel_default_inner("")
+        );
     }
 
     /// ⭐ Removing the newest contest contact, clearing every one, and editing one, reach the app

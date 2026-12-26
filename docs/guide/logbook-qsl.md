@@ -45,9 +45,22 @@ A click on a group opens its buttons on a line under the toolbar; a second click
 | **Import** | **Import ADIF** (an ADIF, ADX or Cabrillo file; you see what the file holds before anything is written), **Sync confirmations** (a report you downloaded from the LoTW website) and **Import POTA** (a pota.app export; it adds park references to contacts you already have and never adds a contact) |
 | **Export** | The **from** and **to** dates, the **made as** and **ADIF for** pickers, **Export ADIF**, **Export selected** and **Export CSV**. When the log holds a park or summit activation, a picker for it and **Export activation**; when it holds contacts by more than one operator, **Export per operator** |
 | **Sync** | **Download confirmations** (LoTW and eQSL, whichever you have set up), **Fetch LoTW**, **Sync QRZ**, **Check confirmations** and **Mark on LoTW**. Two more appear only when there is something for them: **Check eQSL sent marks** and **Fix satellite uploads** |
-| **Tools** | **Check park states**, **Cards to send**, **Recently deleted**, **Clean up**, **Update from callbook** and **Purge log** |
+| **Tools** | **⧉ Pop out** (the Logbook in a window of its own), **Check park states**, **Cards to send**, **Recently deleted**, **Clean up**, **Update from callbook** and **Purge log** |
 
 Every exported file is saved in your Downloads folder.
+
+### The Logbook in a window of its own
+
+**Tools ▸ ⧉ Pop out**, or a right-click on **Log** in the top bar while another screen is up, opens
+the Logbook in its own window, on a second monitor if you like. It opens where you last put it, and
+if it is open when you close Nexus it comes back at the next start.
+
+- Both windows show the same log, and a contact logged in either appears in both. If you save a
+  change to a contact that was changed in the other window meanwhile, Nexus refuses it and says so.
+- Columns and saved filters are shared: a change in one window reaches the other. The search, the
+  filter in use and the sort are each window's own.
+- **Log QSO** starts on the band, frequency and mode the radio is on when you press it.
+- `Esc` in this window does not stop a transmission. Use **Stop TX** in the main window.
 
 ### The table
 
