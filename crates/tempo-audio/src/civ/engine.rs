@@ -1671,6 +1671,7 @@ pub(crate) mod tests_support {
     }
     impl FakeRadio {
         /// The same radio on another connection.
+        #[cfg(feature = "device")]
         pub fn again(addr: u8, regs: &Arc<Mutex<Regs>>) -> Self {
             let mut radio = Self::new(addr).0;
             radio.regs = Arc::clone(regs);
