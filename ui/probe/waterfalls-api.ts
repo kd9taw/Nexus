@@ -11,7 +11,9 @@ import settingsFixture from '../src/components/__fixtures__/defaultSettings.json
 const snapshot: any = {
   mycall: 'KD9TAW', mygrid: 'EN52', mode: 'Normal',
   radio: { dialMhz: 14.074, band: '20m', catOk: true, sideband: 'USB', transmitting: false, txEnabled: false, txAllowed: true,
-    rxOffsetHz: 1500, txOffsetHz: 1500, txLevel: 0.5, slot: 0, operatingMode: 'DIGU' },
+    rxOffsetHz: 1500, txOffsetHz: 1500, txLevel: 0.5, slot: 0, operatingMode: 'DIGU',
+    // The station always sends it; without it FT's countdown read "next NaNs", wider than any it shows, until the first poll.
+    nextSlotMs: 9000 },
   aiCw: { enabled: false, status: '', text: '' },
   link: { tier: 'FT8', periodSecs: 15, snrDb: -8, dtSec: 0.1, freqHz: 1500, rv: 0, state: 'idle', quality: 1 },
   stations: [], conversations: [], activePeer: null, qso: null, fieldDay: null, recentDecodes: [], harqRescues: 0,

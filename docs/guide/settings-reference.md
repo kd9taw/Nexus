@@ -587,8 +587,10 @@ frequency, with the dial, the passband and spots drawn on it as usual.
   radio's own split, so a split you set at the radio is the one it checks your
   licence privileges against; if the radio says it is split but not where it
   transmits, Nexus will not transmit. Nexus first asks each radio whether its
-  split can be read without moving it, and never asks one that cannot. While this is
-  off, a split you switch on at the radio is not seen: the radio then transmits on its
+  split can be read without moving it, and never asks one that cannot. On a memory
+  channel some radios, such as the FT-991A, do not say where they transmit: transmit then
+  stays locked until you press **V/M** on the radio to go back to a VFO, or turn this off.
+  While this is off, a split you switch on at the radio is not seen: the radio then transmits on its
   other VFO or on SUB, and Nexus checks only the frequency on the screen, so check
   the transmit frequency yourself. Each radio has its own, like Split operation.
 - **Read the sub receiver** — for a radio with a second receiver: **On request only**

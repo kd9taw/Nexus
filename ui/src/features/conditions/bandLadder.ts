@@ -8,8 +8,8 @@
 //   · A MEASURED OPENING IS THE RUNG. An opening the station's spot evidence found on that band by that way
 //     (`PropagationSnapshot.openings`) is said open, with its direction and how many stations show it.
 //   · WITHOUT ONE, EACH WAY SAYS THE MOST IT HONESTLY CAN, AND NO MORE:
-//       - sporadic-E: only whether it is the season or out of it (features/es `isEsSeason`), never an
-//         opening;
+//       - sporadic-E: only whether it is the season at the station's own grid or out of it (features/es
+//         `isEsSeason`), never an opening;
 //       - F2: the band model's own word for the band (open or marginal, said as the model's), or no;
 //       - aurora: the measured Kp, when it is a fresh reading: possible from Kp 5, unlikely under it;
 //       - meteor scatter: a shower within a day of its yearly peak, by name, else the random meteors that
@@ -18,7 +18,7 @@
 //   · A WAY A BAND DOES NOT OPEN BY IS MARKED NOT APPLICABLE, not "no": Es does not reach 70 cm, F2 does not
 //     reach 2 m, tropo and aurora are not how 10 m opens.
 //
-// Pure: the caller supplies the snapshot and the time.
+// Pure: the caller supplies the snapshot, the time and the station's grid.
 import type { PropagationSnapshot } from '../../types'
 import { bandWordState, dualStateLabel, wxUsable } from '../../propViz'
 import { isEsSeason } from '../es'
@@ -88,13 +88,13 @@ export function showerOn(nowMs: number): string | null {
   return null
 }
 
-function rung(prop: PropagationSnapshot, band: LadderBand, way: LadderWay, nowMs: number): Rung {
+function rung(prop: PropagationSnapshot, band: LadderBand, way: LadderWay, nowMs: number, myGrid: string): Rung {
   if (!APPLIES[band].includes(way)) return { kind: 'na' }
   const heard = prop.openings.find((o) => o.band === band && o.mode === MODE[way])
   if (heard) return { kind: 'open', octant: heard.octant, stations: heard.stations }
   switch (way) {
     case 'es':
-      return isEsSeason(nowMs) ? { kind: 'season' } : { kind: 'offSeason' }
+      return isEsSeason(nowMs, myGrid) ? { kind: 'season' } : { kind: 'offSeason' }
     case 'f2': {
       const b = prop.advisory.bands.find((x) => x.band === band)
       if (!b) return { kind: 'noData' }
@@ -115,13 +115,13 @@ function rung(prop: PropagationSnapshot, band: LadderBand, way: LadderWay, nowMs
   }
 }
 
-/** The ladder, or null with no live snapshot. */
-export function bandLadder(prop: PropagationSnapshot | null | undefined, nowMs: number): Ladder | null {
+/** The ladder for the station at `myGrid`, or null with no live snapshot. */
+export function bandLadder(prop: PropagationSnapshot | null | undefined, nowMs: number, myGrid: string): Ladder | null {
   if (!prop || prop.source === 'offline') return null
   const out = {} as Ladder
   for (const b of LADDER_BANDS) {
     out[b] = {} as Record<LadderWay, Rung>
-    for (const w of LADDER_WAYS) out[b][w] = rung(prop, b, w, nowMs)
+    for (const w of LADDER_WAYS) out[b][w] = rung(prop, b, w, nowMs, myGrid)
   }
   return out
 }

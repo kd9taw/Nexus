@@ -14,6 +14,7 @@ import { render, cleanup, screen } from '@testing-library/react'
 import { ChromeBars as TopBar } from './chrome.testkit'
 import type { RadioStatus, Tier } from '../types'
 import { isRxOnly } from '../types'
+import { EN } from '../i18n/en'
 
 beforeAll(() => {
   globalThis.ResizeObserver = class {
@@ -33,11 +34,11 @@ const radio = {
 
 /** The bar as App renders it over a screen with no cockpit of its own (Logbook, Map, Field Day):
  *  the TX cluster shows. */
-function bar(tier: Tier) {
+function bar(tier: Tier, over: Partial<RadioStatus> = {}) {
   const noop = () => {}
   render(
     <TopBar
-      mycall="W9ABC" mygrid="EN52xa" radio={radio} link={{ tier } as never} bandPlan={[]}
+      mycall="W9ABC" mygrid="EN52xa" radio={{ ...radio, ...over }} link={{ tier } as never} bandPlan={[]}
       onSetFrequency={noop} onSetTxEnabled={noop} onSetTune={noop} onHaltTx={noop}
       onSetTxEven={noop} onSetTxCycleAuto={noop} onSetHoldTxFreq={noop}
       tier={tier} onTierChange={noop} onOpenGuide={noop}
@@ -60,6 +61,12 @@ describe('the top bar TX cluster on the JS8 tier', () => {
       expect(stop.disabled).toBe(false)
     })
   }
+
+  it('Tune says a memory channel is the reason transmit is locked', () => {
+    expect(bar('FT8', { txAllowed: false, txLockedOnMemory: true }).tune.title).toBe(EN['txLock.onMemory'])
+    cleanup()
+    expect(bar('FT8', { txAllowed: false }).tune.title).toBe('Key a tune carrier')
+  })
 
   it('no shipped tier is receive-only, as the modes crate declares', () => {
     const tiers: Tier[] = ['TempoFast', 'TempoDeep', 'FT8', 'FT4', 'FT2', 'FST4', 'FST4W', 'Q65', 'MSK144', 'JT65', 'WSPR', 'JS8']

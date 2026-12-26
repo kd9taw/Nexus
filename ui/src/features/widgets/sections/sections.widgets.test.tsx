@@ -12,6 +12,7 @@ import { NeededTable } from './NeededTableWidget'
 import { publishRadio } from '../../selfFed/radio'
 import { publishFeedBoards } from '../../selfFed/feeds'
 import { selectStation, useWidgetSelection } from '../selectionBus'
+import { EN } from '../../../i18n/en'
 
 vi.mock('../../../api', () => ({
   readRotator: vi.fn(async () => 135),
@@ -46,6 +47,15 @@ describe('the band map', () => {
     fireEvent.click(tag)
     expect(onWork).toHaveBeenCalledTimes(1)
     expect(onWork).toHaveBeenCalledWith(SPOT)
+  })
+
+  it('names a memory channel on the dial where that is what locks transmit', () => {
+    act(() => {
+      publishRadio({ band: '20m', dialMhz: 14.03, txAllowed: false, txLockedOnMemory: true, operatingMode: 'cw' } as unknown as RadioStatus)
+      publishFeedBoards({ spotsFeed: { rows: [SPOT], board: { bandPlan: [], selectedCall: null, onSelect: () => {}, onWork: () => {} } }, otaBoard: undefined, neededBoard: undefined } as never)
+    })
+    const { container } = render(<BandMapColumn />)
+    expect(container.querySelector('.bandmap-dial')?.getAttribute('title')).toBe(`You: 14.030 MHz\n${EN['txLock.onMemory']}`)
   })
 
   it('draws nothing while no radio is staged', () => {

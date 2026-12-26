@@ -1215,7 +1215,15 @@ impl Client {
         let ptt_refusal = radio
             .and_then(|radio| radio.get("pttRefusal"))
             .and_then(|refusal| refusal.as_str())
-            .map(str::to_string);
+            // The station's "outside the licence" on a memory channel, which its snapshot says beside.
+            .map(|refusal| {
+                let on_memory = radio.is_some_and(|r| r["txLockedOnMemory"] == true);
+                match refusal {
+                    "outsideLicence" if on_memory => "onMemory",
+                    other => other,
+                }
+                .to_string()
+            });
         // The hold beside it, the same way (`radio.txHold`); one the banner cannot read is none.
         let tx_hold = radio
             .and_then(|radio| radio.get("txHold"))

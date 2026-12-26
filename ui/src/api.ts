@@ -6951,6 +6951,7 @@ export type PttRefusal =
   | 'notPhone'
   | 'txDisabled'
   | 'outsideLicence'
+  | 'onMemory'
   | 'tuning'
   | 'otherOwner'
   | 'clockRepair'

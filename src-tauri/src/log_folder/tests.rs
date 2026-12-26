@@ -151,6 +151,56 @@ fn a_damaged_choice_is_asked_about() {
     }
 }
 
+/// ⛔ What was remembered and can no longer be read is not nothing: a log gone from the standard
+/// folder is asked about, until one is opened there. The damaged file is kept, whole, and nothing is
+/// written over it before that.
+#[test]
+fn a_damaged_memory_is_not_an_empty_one() {
+    let standard = config_base().join("tempo");
+    let log = standard.join(LOG_FILE_NAME);
+    let file = base().join(MEMORY_FILE);
+    std::fs::create_dir_all(&standard).unwrap();
+    std::fs::write(&log, adif("W1AW", "010101")).unwrap();
+    note_opened_in(&base(), &standard);
+    let whole = std::fs::read(&file).unwrap();
+    let cut = whole[..whole.len() / 2].to_vec();
+    for damaged in [cut, Vec::new(), vec![0; 200], b"{\"opened\": 3}".to_vec()] {
+        std::fs::write(&log, adif("W1AW", "010101")).unwrap();
+        std::fs::write(&file, &damaged).unwrap();
+        assert_eq!(why(), None, "control: the log is there");
+        std::fs::remove_file(&log).unwrap();
+        assert_eq!(why(), Some(Why::NoLog), "{damaged:?}");
+        assert_eq!(std::fs::read(&file).unwrap(), damaged, "only looked at");
+
+        // Another folder is noted: the file is made anew, and what was lost is not forgotten.
+        let other = folder("other");
+        std::fs::create_dir_all(&other).unwrap();
+        std::fs::write(other.join(LOG_FILE_NAME), adif("K1ABC", "020202")).unwrap();
+        note_opened_in(&base(), &other);
+        assert!(Memory::read(&base()).opened_in(&other).is_some());
+        assert_eq!(why(), Some(Why::NoLog), "{damaged:?}");
+        let kept = std::fs::read_dir(base()).unwrap().flatten().any(|f| {
+            f.file_name().to_string_lossy().contains(".unreadable-")
+                && std::fs::read(f.path()).unwrap() == damaged
+        });
+        assert!(kept, "kept aside: {damaged:?}");
+
+        // A new log on purpose is not asked about again.
+        assert_eq!(start_new(&base(), &home_now(&base())), Ok(Chose::Taken));
+        assert_eq!(why(), None, "{damaged:?}");
+    }
+}
+
+/// A file that is there and does not open is neither moved nor written over: the next look may read
+/// it.
+#[test]
+fn a_memory_that_does_not_open_is_left_where_it_is() {
+    std::fs::create_dir_all(base().join(MEMORY_FILE)).unwrap();
+    assert!(!Memory::change(&base(), |m| m.start_in(&folder("new"))));
+    assert!(base().join(MEMORY_FILE).is_dir());
+    assert_eq!(why(), Some(Why::NoLog));
+}
+
 /// A folder chosen in Settings before there is any contact anywhere is a new log on purpose.
 #[test]
 fn a_new_folder_chosen_with_no_log_anywhere_is_not_asked_about() {

@@ -1946,6 +1946,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
       cockpit: 'phone',
       txEnabled: snapRef.current.radio.txEnabled,
       txAllowed: snapRef.current.radio.txAllowed,
+      lockWords: txOtherDialWords(snapRef.current.radio),
       clockRepair: snapRef.current.radio.clockRepairTxHeld === true,
       keyerShown: hasKeyerPane && keyerForEnter !== null,
       pttHeld: keyedRef.current,
@@ -2405,6 +2406,7 @@ export function PhoneCockpit({ esmSetting, flexDaxNote, yaesuTuneNote, onResumeC
           band={snap.radio.band}
           dialMhz={snap.radio.dialMhz}
           txAllowed={snap.radio.txAllowed}
+          lockWords={txOtherDialWords(snap.radio)}
           phoneSegLo={snap.radio.phoneSegLo}
           phoneSegHi={snap.radio.phoneSegHi}
           spots={spots ?? []}

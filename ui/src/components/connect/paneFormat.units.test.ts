@@ -5,7 +5,7 @@
 // and of the opening boxes. The box context carries the resolved units (`PaneContext.units`, read
 // once per window by `usePaneContext`), and every distance reaches its sentence already formatted
 // with its unit by `fmtDistanceKm`.
-import { describe, it, expect } from 'vitest'
+import { afterEach, describe, it, expect, vi } from 'vitest'
 import { esNowcastLine, getoutLine, openingsLine } from './paneFormat'
 import type { PaneContext } from './paneContext'
 import type { GettingOut, HeardMe, OpeningView } from '../../types'
@@ -96,6 +96,24 @@ describe('the opening Basic lines', () => {
   it('Es nowcast: the reach of the Es opening in the chosen unit', () => {
     expect(esNowcastLine(ctx('imperial', { prop }))).toBe('6m OPEN SW — ~600 mi Sporadic-E, 5 stns.')
     expect(esNowcastLine(ctx('metric', { prop }))).toBe('6m OPEN SW — ~965 km Sporadic-E, 5 stns.')
+  })
+})
+
+describe('the Sporadic-E line with no opening', () => {
+  afterEach(() => vi.useRealTimers())
+  const line = (myGrid: string, nowMs: number) => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(nowMs))
+    return esNowcastLine(ctx('metric', { myGrid }))
+  }
+  const SEASON = 'Es season: watch 50.313 for sudden 6m DX.'
+  const QUIET = '6m quiet — outside Es season.'
+  const JUNE = Date.UTC(2026, 5, 21, 12)
+  const DECEMBER = Date.UTC(2026, 11, 21, 12)
+
+  it('follows the station’s own summer', () => {
+    expect([line('EN52', JUNE), line('EN52', DECEMBER)]).toEqual([SEASON, QUIET])
+    expect([line('KG33', JUNE), line('KG33', DECEMBER)]).toEqual([QUIET, SEASON])
   })
 })
 

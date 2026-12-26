@@ -280,7 +280,7 @@ pub fn header_end(bytes: &[u8]) -> Option<usize> {
 /// The scan both halves of a file share: `field(Some(name), value, _)` for each field — `value`
 /// `None` when its length ends inside a character or past the end — and `field(None, _, at)` at
 /// each `<EOR>`, `at` just after it.
-fn scan(body: &str, mut field: impl FnMut(Option<String>, Option<String>, usize)) {
+pub(super) fn scan(body: &str, mut field: impl FnMut(Option<String>, Option<String>, usize)) {
     let bytes = body.as_bytes();
     let mut i = 0;
     while i < bytes.len() {

@@ -129,6 +129,15 @@ describe('the transmitter alarm cell on the TX strip', () => {
     expect(screen.getByRole('button', { name: 'Dismiss' })).toBeTruthy()
   })
 
+  // A strip cuts the line at its end. In Japanese "not" comes last, so "…has not confirmed it stopped" was cut to "…confirmed
+  // it stopped": what may still be on the air is said first.
+  it('in Japanese the alarm says the radio may still be transmitting before it names the stop', async () => {
+    const { JA } = await import('../i18n/ja')
+    const words = JA['cockpit.txAlarm.unkeyLeftUnconfirmed'] as string
+    expect(words.indexOf('まだ送信中の可能性があります')).toBeGreaterThan(-1)
+    expect(words.indexOf('停止')).toBeGreaterThan(words.indexOf('可能性があります'))
+  })
+
   // The station takes the PTT OFF NOT CONFIRMED line down when it raises this alarm, so on a screen with no alarm
   // cell (Settings, where the change that raises it is saved) the lane must carry it, or the warning vanishes there.
   it('an alarm about a radio that has not confirmed its unkey is a critical lane item where no alarm cell shows it', () => {

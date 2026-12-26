@@ -421,6 +421,6 @@ export function esNowcastLine(c: PaneContext): string {
       count: top.stations,
     })
   }
-  if (isEsSeason(Date.now())) return t('connect.basic.es.season', { freq: ES_CALLING_MHZ })
+  if (isEsSeason(Date.now(), c.myGrid)) return t('connect.basic.es.season', { freq: ES_CALLING_MHZ })
   return t('connect.basic.es.quiet')
 }

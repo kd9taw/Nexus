@@ -1989,7 +1989,7 @@ export const DE: PartialCatalog = {
   "settings.rigControl.split.fakeit": "Fake It",
   "settings.rigControl.split.hint": "Hält das Sende-NF zwischen 1500–2000 Hz, indem die TX-Frequenz in 500-Hz-Schritten verschoben wird — so fallen die NF-Oberwellen aus dem Sendefilter, das Signal wird sauberer. Rig = nutzt Split über VFO B. Fake It = stimmt den VFO um jede Sendephase herum um (funktioniert an jedem CAT-Gerät). Kein Split = Werksverhalten von WSJT-X, sendet mit dem rohen NF-Offset.",
   "settings.rigControl.splitDetect.label": "Split des Funkgeräts folgen",
-  "settings.rigControl.splitDetect.hint": "Nexus liest den Split des Funkgeräts, damit ein am Gerät eingestellter Split derjenige ist, an dem Nexus Ihre Lizenzberechtigung prüft; meldet das Gerät Split, aber nicht, wo es sendet, sendet Nexus nicht. Ein Gerät, dessen Split sich nur durch Verstellen auslesen lässt, wird nie gefragt. Standardmäßig aus.",
+  "settings.rigControl.splitDetect.hint": "Nexus liest den Split des Funkgeräts, damit ein am Gerät eingestellter Split derjenige ist, an dem Nexus Ihre Lizenzberechtigung prüft; meldet das Gerät Split, aber nicht, wo es sendet, sendet Nexus nicht. Ein Gerät, dessen Split sich nur durch Verstellen auslesen lässt, wird nie gefragt. Auf einem Speicherkanal melden manche Funkgeräte, etwa das FT-991A, nicht, wo sie senden: Senden bleibt dann gesperrt, bis Sie am Funkgerät V/M drücken und so zum VFO zurückkehren oder dies ausschalten. Standardmäßig aus.",
   "settings.rigControl.wheel.label": "Mausrad-Empfindlichkeit",
   "settings.rigControl.wheel.aria": "Empfindlichkeit der Mausrad-Abstimmung",
   "settings.rigControl.wheel.hint": "Wie weit sich die Frequenz pro Mausrad-Raste bewegt. Verringern, wenn eine hochauflösende oder frei laufende Maus pro Dreh zu weit abstimmt; erhöhen, um schneller abzustimmen. Gilt für die Frequenzanzeige und das Rad im Phone-/CW-Bandscope.",
@@ -4947,6 +4947,7 @@ export const DE: PartialCatalog = {
   "bandTiles.title.focus": "Klicken zeigt dieses Band auf der Karte, erneutes Klicken hebt es auf",
   'txLock.otherDial': 'TX gesperrt — das Funkgerät sendet möglicherweise auf {{receiver}}, {{mhz}} MHz, und das liegt außerhalb der Lizenzrechte.',
   'txLock.mainUnread': 'TX gesperrt — SUB ist gewählt, das Funkgerät sendet möglicherweise auf MAIN und hat die Frequenz von MAIN nicht gemeldet. Am Funkgerät MAIN drücken.',
+  'txLock.onMemory': 'TX gesperrt — das Funkgerät steht auf einem Speicherkanal, und Nexus kann dort nicht feststellen, auf welcher Frequenz es sendet. Am Funkgerät V/M drücken, um zum VFO zurückzukehren.',
   'bandPicker.txLock.splitTitle':
     'TX gesperrt — Ihre Split-Sendefrequenz, {{tx}} MHz, liegt außerhalb Ihrer Lizenzrechte. Der Empfang auf {{rx}} MHz ist in Ordnung.',
   "bandPicker.txLock.title": "Diese Frequenz/Betriebsart liegt außerhalb der Lizenzrechte — Senden ist gesperrt. Oben ein Band wählen oder die Lizenzklasse in den Einstellungen ändern.",

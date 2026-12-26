@@ -7,6 +7,7 @@
 // with ESM off. The radio holding the mic (Nexus's own Flex client, native audio on) is no
 // refusal: the station switches the radio to DAX around each message.
 import { describe, it, expect, vi, afterEach } from 'vitest'
+import { EN } from '../i18n/en'
 import { render, cleanup, fireEvent, act, screen } from '@testing-library/react'
 import { PhoneCockpit } from './PhoneCockpit'
 import { pushToast } from '../toast'
@@ -370,6 +371,15 @@ describe('Enter Sends Message in the Phone cockpit', () => {
     await enter(qthBox())
     expect(played(), 'then F2, my exchange').toEqual([4, 2])
     expect(loggedCalls()).toEqual(['K9AAA'])
+  })
+
+  it('on a memory channel Enter plays nothing and says that, not the licence', async () => {
+    await renderCockpit({ snap: makeSnap({ txAllowed: false, txLockedOnMemory: true }) })
+    fireEvent.change(stripCall(), { target: { value: 'K9AAA' } })
+    await flush()
+    await enter(stripCall())
+    expect(played()).toEqual([])
+    expect(line()).toBe(EN['txLock.onMemory'])
   })
 
   it('refuses while PTT is held: nothing plays and nothing logs', async () => {

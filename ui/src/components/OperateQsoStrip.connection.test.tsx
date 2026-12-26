@@ -12,6 +12,7 @@ import { act, render, screen, cleanup } from '@testing-library/react'
 import { OperateQsoStrip } from './OperateQsoStrip'
 import type { QsoStatus, RadioStatus } from '../types'
 import { setStatus } from '../status'
+import { EN } from '../i18n/en'
 
 afterEach(cleanup)
 
@@ -59,6 +60,14 @@ describe('the FT8/FT4 strip on a connection that transmits nothing', () => {
     expect(state.getAttribute('title')).toBe(REFUSED)
     expect(document.querySelector('.ftstrip-note-words')!.getAttribute('title')).toBe(REFUSED)
     expect(screen.queryByText('▼ Receiving')).toBeNull()
+  })
+
+  it('Tune says a memory channel is the reason, and what it does everywhere else', () => {
+    strip(radioWith({ txAllowed: false, txLockedOnMemory: true }))
+    expect(screen.getByRole('button', { name: 'Tune' }).title).toBe(EN['txLock.onMemory'])
+    cleanup()
+    strip(radioWith({ txAllowed: false }))
+    expect(screen.getByRole('button', { name: 'Tune' }).title).toBe('Key a tune carrier')
   })
 
   it('names the connection with TX off as well', () => {

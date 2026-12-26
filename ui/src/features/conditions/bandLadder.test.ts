@@ -20,7 +20,7 @@ const prop = (over: Record<string, unknown> = {}, nowMs = NOV): PropagationSnaps
 
 describe('the band ladder', () => {
   it('has a rung for every band and way, and marks the ways a band never opens by', () => {
-    const l = bandLadder(prop(), NOV)!
+    const l = bandLadder(prop(), NOV, 'EN52')!
     expect(LADDER_BANDS).toEqual(['10m', '6m', '2m', '70cm'])
     expect(LADDER_WAYS).toEqual(['es', 'f2', 'tropo', 'aurora', 'meteors'])
     for (const b of LADDER_BANDS) expect(Object.keys(l[b])).toEqual([...LADDER_WAYS])
@@ -32,7 +32,7 @@ describe('the band ladder', () => {
   })
 
   it('a measured opening is the rung, whatever the season or the model says', () => {
-    const l = bandLadder(prop({ openings: [opening('6m', 'Sporadic-E', 'S', 12), opening('2m', 'Tropo', 'E', 3), opening('10m', 'F2', 'SE', 20)] }), NOV)!
+    const l = bandLadder(prop({ openings: [opening('6m', 'Sporadic-E', 'S', 12), opening('2m', 'Tropo', 'E', 3), opening('10m', 'F2', 'SE', 20)] }), NOV, 'EN52')!
     expect(l['6m'].es).toEqual({ kind: 'open', octant: 'S', stations: 12 })
     expect(l['2m'].tropo).toEqual({ kind: 'open', octant: 'E', stations: 3 })
     expect(l['10m'].f2).toEqual({ kind: 'open', octant: 'SE', stations: 20 })
@@ -42,28 +42,35 @@ describe('the band ladder', () => {
   })
 
   it('sporadic-E without an opening: in season in the northern summer, out of season outside it', () => {
-    expect(bandLadder(prop({}, JUN), JUN)!['6m'].es).toEqual({ kind: 'season' })
-    expect(bandLadder(prop(), NOV)!['6m'].es).toEqual({ kind: 'offSeason' })
+    expect(bandLadder(prop({}, JUN), JUN, 'EN52')!['6m'].es).toEqual({ kind: 'season' })
+    expect(bandLadder(prop(), NOV, 'EN52')!['6m'].es).toEqual({ kind: 'offSeason' })
+  })
+
+  it('and the other way round for a station south of the equator', () => {
+    for (const band of ['10m', '6m', '2m'] as const) {
+      expect(bandLadder(prop(), NOV, 'RE78')![band].es).toEqual({ kind: 'season' })
+      expect(bandLadder(prop({}, JUN), JUN, 'RE78')![band].es).toEqual({ kind: 'offSeason' })
+    }
   })
 
   it('F2 without an opening is the band model’s word, said as the model’s; a band the model does not cover has no data', () => {
-    const l = bandLadder(prop(), NOV)!
+    const l = bandLadder(prop(), NOV, 'EN52')!
     expect(l['10m'].f2).toEqual({ kind: 'model', state: 'open' })
     expect(l['6m'].f2).toEqual({ kind: 'no' })
-    expect(bandLadder(prop({ advisory: { headline: '', banners: [], bands: [adv('10m', 'Marginal')] } }), NOV)!['10m'].f2).toEqual({ kind: 'model', state: 'marginal' })
-    expect(bandLadder(prop({ advisory: { headline: '', banners: [], bands: [] } }), NOV)!['6m'].f2).toEqual({ kind: 'noData' })
+    expect(bandLadder(prop({ advisory: { headline: '', banners: [], bands: [adv('10m', 'Marginal')] } }), NOV, 'EN52')!['10m'].f2).toEqual({ kind: 'model', state: 'marginal' })
+    expect(bandLadder(prop({ advisory: { headline: '', banners: [], bands: [] } }), NOV, 'EN52')!['6m'].f2).toEqual({ kind: 'noData' })
   })
 
   it('aurora reads the measured Kp: possible from Kp 5, unlikely under it, no data when Kp is not a fresh reading', () => {
-    expect(bandLadder(prop(), NOV)!['2m'].aurora).toEqual({ kind: 'kp', likely: false, kp: 2 })
+    expect(bandLadder(prop(), NOV, 'EN52')!['2m'].aurora).toEqual({ kind: 'kp', likely: false, kp: 2 })
     const storm = prop({ spaceWx: { sfi: 140, kp: 6, aIndex: 40, xrayClass: 'B1', flare: false, fetched: true, sfiAt: NOV / 1000, kpAt: NOV / 1000 - 60, xrayAt: NOV / 1000 } })
-    expect(bandLadder(storm, NOV)!['6m'].aurora).toEqual({ kind: 'kp', likely: true, kp: 6 })
+    expect(bandLadder(storm, NOV, 'EN52')!['6m'].aurora).toEqual({ kind: 'kp', likely: true, kp: 6 })
     const stale = prop({ spaceWx: { sfi: 140, kp: 6, aIndex: 40, xrayClass: 'B1', flare: false, fetched: false } })
-    expect(bandLadder(stale, NOV)!['6m'].aurora).toEqual({ kind: 'noData' })
+    expect(bandLadder(stale, NOV, 'EN52')!['6m'].aurora).toEqual({ kind: 'noData' })
   })
 
   it('tropo has no forecast behind it, so without an opening it is no data, never a guess', () => {
-    const l = bandLadder(prop(), NOV)!
+    const l = bandLadder(prop(), NOV, 'EN52')!
     expect(l['2m'].tropo).toEqual({ kind: 'noData' })
     expect(l['70cm'].tropo).toEqual({ kind: 'noData' })
     expect(l['6m'].tropo).toEqual({ kind: 'noData' })
@@ -73,9 +80,9 @@ describe('the band ladder', () => {
     expect(showerOn(Date.UTC(2026, 11, 14, 3, 0, 0))).toBe('Geminids')
     expect(showerOn(Date.UTC(2026, 7, 12, 22, 0, 0))).toBe('Perseids')
     expect(showerOn(NOV)).toBeNull()
-    expect(bandLadder(prop(), NOV)!['6m'].meteors).toEqual({ kind: 'random' })
+    expect(bandLadder(prop(), NOV, 'EN52')!['6m'].meteors).toEqual({ kind: 'random' })
     const dec = Date.UTC(2026, 11, 13, 12, 0, 0)
-    expect(bandLadder(prop({}, dec), dec)!['2m'].meteors).toEqual({ kind: 'shower', name: 'Geminids' })
+    expect(bandLadder(prop({}, dec), dec, 'EN52')!['2m'].meteors).toEqual({ kind: 'shower', name: 'Geminids' })
   })
 
   it('an opening the station has not classified is found for the ladder’s bands, 6 m first', () => {
@@ -85,8 +92,8 @@ describe('the band ladder', () => {
   })
 
   it('with no live snapshot there is no ladder, and with no opening nothing is first', () => {
-    expect(bandLadder(null, NOV)).toBeNull()
-    expect(bandLadder(prop({ source: 'offline' }), NOV)).toBeNull()
-    expect(firstOpen(bandLadder(prop(), NOV)!)).toBeNull()
+    expect(bandLadder(null, NOV, 'EN52')).toBeNull()
+    expect(bandLadder(prop({ source: 'offline' }), NOV, 'EN52')).toBeNull()
+    expect(firstOpen(bandLadder(prop(), NOV, 'EN52')!)).toBeNull()
   })
 })

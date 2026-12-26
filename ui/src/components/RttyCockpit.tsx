@@ -797,6 +797,7 @@ export function RttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
       cockpit: 'rtty',
       txEnabled: snapRef.current?.radio.txEnabled === true,
       txAllowed: snapRef.current?.radio.txAllowed === true,
+      lockWords: snapRef.current ? txOtherDialWords(snapRef.current.radio) : undefined,
       clockRepair: snapRef.current?.radio.clockRepairTxHeld === true,
       autoRunning: auto && seqState !== 'idle' && seqState !== 'done',
       continuousTx: latched,

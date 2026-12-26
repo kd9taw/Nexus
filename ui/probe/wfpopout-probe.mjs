@@ -45,9 +45,10 @@ import { startApp, sleep, ALL_FEATURES } from './realapp.mjs'
 import { FHD, UHD, FLOOR, at as sizeAt } from './sizes.mjs'
 
 const STUB = `
+const slotNow = () => Number(localStorage.getItem('probe.slot') ?? 0) || 15000 - (Date.now() % 15000)
 const radioNow = () => ({ ...snapshot.radio, ...JSON.parse(localStorage.getItem('probe.radio') ?? '{}') })
 export function subscribeSnapshot(fn: any): () => void {
-  const id = setInterval(() => fn({ ...snapshot, radio: { ...radioNow(), nextSlotMs: 15000 - (Date.now() % 15000) } }), 300)
+  const id = setInterval(() => fn({ ...snapshot, radio: { ...radioNow(), nextSlotMs: slotNow() } }), 300)
   return () => clearInterval(id)
 }
 export async function getSnapshot(): Promise<any> { return { ...snapshot, radio: radioNow() } }
@@ -392,6 +393,33 @@ for (const size of [UHD, FHD]) for (const layout of ['roster', 'classic']) {
       if (!O.wf || OP.wf || OP.card || !(OP.headH < O.headH) || OP.holes.length) red(`${tag}, own board ${own}: popped, the waterfall's room was not freed\n       popped ${show(OP)}\n       docked ${show(O)}`)
       console.log(`  ${tag}, own board ${own} from it: popped head ${O.headH} -> ${OP.headH} px, ${OP.wf || OP.card ? 'NOT freed' : 'freed'}`)
     }
+    await p.close()
+  }
+}
+// (g) THE COUNTDOWN MOVES NOTHING. FST4's longest period is 1800 s: on the Guided board at the floor the strip took a
+// second line, and the board under it lost 35 px, while the count to the next period had four digits, and gave it back
+// at 999 s, every period. The same board, cell by cell, at 1795, 115 and 9 s left.
+{
+  const tag = `${FLOOR.name} factory:ft-guided, an 1800 s period`
+  const left = (ms) => `localStorage.setItem('probe.radio', JSON.stringify({ txEnabled: false, trPeriodSecs: 1800 })); localStorage.setItem('probe.slot', '${ms}'); 1`
+  const p = await open(FLOOR, 'roster', { 'nexus.boards.place': JSON.stringify({ v: 1, places: { ft: 'factory:ft-guided' } }), 'probe.radio': JSON.stringify({ txEnabled: false, trPeriodSecs: 1800 }), 'probe.slot': '1795000' })
+  if (!p) red(`${tag}: FT never drew`)
+  else {
+    const at = {}
+    for (const ms of [1795000, 115000, 9000]) {
+      await p.evaluate(left(ms))
+      await sleep(1500)
+      const words = await p.evaluate(`document.querySelector('main.board-frame .cq-next .ftstrip-face[data-shown]')?.textContent ?? ''`)
+      if (!words.includes(String(Math.floor(ms / 1000)).slice(0, -1))) red(`${tag}: the countdown reads "${words}" with ${ms / 1000} s left, so this check proves nothing`)
+      at[ms] = await p.evaluate(STATE)
+      if (!same(at[ms], at[1795000]) || at[ms].stopTop !== at[1795000].stopTop) red(`${tag}: the board moved as the countdown ran (${ms / 1000} s left; Stop TX ${at[1795000].stopTop} -> ${at[ms].stopTop})\n       now     ${show(at[ms])}\n       at 1795 ${show(at[1795000])}`)
+    }
+    console.log(`  ${tag}: the board stands still from 1795 s to 9 s left (canvas at ${at[9000].canvas[0]?.box[1]})`)
+    // THE CONTROL: the fault put back (no room kept, the cell as wide as the figure it shows) must be caught.
+    await p.evaluate(`(() => { const s = document.createElement('style'); s.textContent = '.cockpit-ftstrip .cq-next .ftstrip-face:not([data-shown]) { display: none !important }'; document.head.appendChild(s); return 1 })()`)
+    await sleep(800)
+    if (same(await p.evaluate(STATE), at[9000])) red(`CONTROL ${tag}: a countdown that keeps no room moved nothing, so the check cannot fail`)
+    else console.log(`  CONTROL: a countdown that keeps no room is caught moving the board`)
     await p.close()
   }
 }

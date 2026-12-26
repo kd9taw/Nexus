@@ -256,7 +256,7 @@ impl Engine {
             Ask::Cw => self.tx_allowed() && self.tx_allowed_as(OperatingMode::Cw),
         };
         if !licensed {
-            return Err(Refusal::Licence);
+            return Err(self.tci_licence_refusal());
         }
         // A program's audio or microphone from 28.3 to 28.5 MHz for a Novice or a Technician:
         // never, whatever the radio's mode (`Engine::outside_key_allowed`).
@@ -569,7 +569,16 @@ impl Engine {
         if self.tuning {
             Ok(())
         } else {
-            Err(Refusal::Licence)
+            Err(self.tci_licence_refusal())
+        }
+    }
+
+    /// The licence's refusal of a program's key, or that the radio is on a memory channel.
+    fn tci_licence_refusal(&self) -> Refusal {
+        if self.locked_on_memory() {
+            Refusal::OnMemory
+        } else {
+            Refusal::Licence
         }
     }
 
@@ -609,7 +618,7 @@ impl Engine {
         } else if self.settings.operating_mode != k.section {
             Some("the section changed")
         } else if !self.tx_allowed() || !self.outside_key_passband_allowed() {
-            Some("outside the licence")
+            Some(self.tci_licence_refusal().text())
         } else if !self.outside_key_allowed() {
             Some(Refusal::VoiceOnly.text())
         } else if self.tuning || self.manual_ptt {
@@ -996,6 +1005,11 @@ mod tests {
         }
     }
 
+    fn on_memory(e: &mut Engine) {
+        e.settings.split_detect_enabled = true;
+        e.observe_rig_on_memory();
+    }
+
     // ── The verdict ──────────────────────────────────────────────────────────────────────────
 
     /// ⛔ THE VERDICT NAMES THE FIRST GATE THAT FAILS, one row a gate, each row breaking
@@ -1091,6 +1105,24 @@ mod tests {
                 |e| e.set_frequency(14.349, "20m", "USB"),
                 Try::Tune,
                 Err(Refusal::Licence),
+            ),
+            (
+                "an over on a memory channel",
+                on_memory,
+                Try::Over(true),
+                Err(Refusal::OnMemory),
+            ),
+            (
+                "the microphone on a memory channel",
+                on_memory,
+                Try::Mic,
+                Err(Refusal::OnMemory),
+            ),
+            (
+                "Tune on a memory channel",
+                on_memory,
+                Try::Tune,
+                Err(Refusal::OnMemory),
             ),
             (
                 "the operator's PTT is held",

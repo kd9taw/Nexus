@@ -110,6 +110,9 @@ pub enum Refusal {
     RadioMic,
     /// Outside the licence: for an audio over, the whole transmit passband (item 5).
     Licence,
+    /// The radio is on one of its memory channels, where it does not say on which frequency it
+    /// transmits (item 5).
+    OnMemory,
     /// A key where the licence allows only CW and single-sideband voice (a Novice or a
     /// Technician from 28.3 to 28.5 MHz), whatever the radio's mode (item 5): a program's audio
     /// may be a picture or data, which Nexus cannot tell from voice.
@@ -169,6 +172,10 @@ impl Refusal {
             Refusal::Connection => "this radio's connection cannot transmit",
             Refusal::RadioMic => "the radio takes its transmit audio from its own microphone",
             Refusal::Licence => "outside the licence",
+            Refusal::OnMemory => {
+                "the radio is on a memory channel, and Nexus cannot tell which frequency it \
+                 transmits on there: press V/M on the radio"
+            }
             Refusal::VoiceOnly => {
                 "on 28.3–28.5 MHz a Novice or Technician license allows only CW and \
                  single-sideband voice, so Nexus does not let other programs key the radio there"

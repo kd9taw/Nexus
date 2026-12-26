@@ -396,6 +396,7 @@ impl AppState {
                 phone_usb_only: false,
                 phone_mode_refused: false,
                 tx_other_dial: None,
+                tx_locked_on_memory: false,
                 data_mode_refusal: None,
                 fm_channel: false,
                 tuning: false,

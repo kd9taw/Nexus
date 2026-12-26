@@ -35,7 +35,8 @@
 //! That narrows 1.13's window to the instant between the last check and the rename. It cannot
 //! close it: only a lock shared across machines could.
 //!
-//! An append is 1.13's too: it is made whatever the file holds — appending loses nothing — and it
+//! An append is 1.13's too: it is made whatever the file holds — appending loses nothing, once a
+//! record an earlier write left unfinished at the end is closed ([`super::file_end`]) — and it
 //! is the file's accounted state afterwards only when the file was accounted before it and grew by
 //! exactly what was written.
 //!
@@ -102,6 +103,7 @@
 //! (`Lane::append_ahead`). The contact's change is still counted done in order, once the
 //! rewrite is in the file, and the rewrite never writes it twice.
 
+use super::file_end::{is_of, FileEnd};
 use super::mirror::{file_stamp, FileStamp, MirrorSource, Readiness, READY_WAIT};
 use super::noted::Noted;
 use super::waiting::Waiting;
@@ -856,6 +858,17 @@ enum Place {
     Unread,
 }
 
+/// What the end of the file needs before an append ([`Lane::end_whole`]).
+#[derive(Default)]
+struct End {
+    /// Written before the first record.
+    first: Vec<u8>,
+    /// How many bytes of the first record are there already.
+    has: usize,
+    /// `first` makes a contact of what was there, which the station has not read.
+    adds_a_contact: bool,
+}
+
 impl Lane {
     fn status(&self) -> MutexGuard<'_, Status> {
         lock(&self.shared)
@@ -989,7 +1002,7 @@ impl Lane {
             if place == Place::Deleted && !self.rewrite(rev, source) {
                 return false;
             }
-            if !self.append_rows(rows, place == Place::New) {
+            if !self.append_rows(rows, place == Place::New, source) {
                 return false;
             }
         }
@@ -1002,8 +1015,13 @@ impl Lane {
     /// may only for a log that has none yet (`begin`) — and grew by exactly what was written.
     /// Counts nothing done: whether it can is the order's
     /// question ([`Self::work`]).
-    fn append_rows(&mut self, rows: &[Arc<QsoRecord>], mut begin: bool) -> bool {
-        let fresh = self.lacks(rows);
+    fn append_rows(
+        &mut self,
+        rows: &[Arc<QsoRecord>],
+        mut begin: bool,
+        source: &dyn MirrorSource,
+    ) -> bool {
+        let mut fresh = self.lacks(rows);
         if fresh.is_empty() {
             return true;
         }
@@ -1018,22 +1036,35 @@ impl Lane {
             self.refuse_foreign(before);
             return false;
         }
+        let end = if before.is_some() {
+            match self.end_whole(&mut fresh, before, source) {
+                Some(end) => end,
+                None => return false,
+            }
+        } else {
+            End::default()
+        };
         self.status().writes += 1;
         // No file: 1.13's append makes it, the header first, and it holds what is written here.
         // 1.13 left such a file unaccounted, and its next recovery read it back; the lane would
         // hold its next rewrite for a look the station makes only between writes.
-        let accountable = begin && before.is_none() || before == self.known();
+        let accountable =
+            begin && before.is_none() || before == self.known() && !end.adds_a_contact;
         let was = before.map_or(super::adif_header().len() as u64, |(len, _)| len);
         let mut written = 0u64;
+        let (mut text, mut has) = (end.first, end.has);
         for r in fresh {
-            let append = if std::mem::take(&mut begin) {
-                Logbook::append_for_sync
+            // What is left to write of it, in one write with what the end of the file needs.
+            text.extend_from_slice(&adif_record_own_file(r).as_bytes()[std::mem::take(&mut has)..]);
+            let appended = if std::mem::take(&mut begin) {
+                Logbook::append_for_sync(&self.path, r)
             } else {
-                Logbook::append_to_existing
+                Logbook::append_to_existing(&self.path, &text)
             };
-            match append(&self.path, r).and_then(|receipt| receipt.sync()) {
+            match appended.and_then(|receipt| receipt.sync()) {
                 Ok(()) => {
-                    written += adif_record_own_file(r).len() as u64;
+                    written += text.len() as u64;
+                    text.clear();
                     if let Some(id) = r.id {
                         self.file_ids().insert(id);
                         ours(&self.shared).insert(id);
@@ -1053,6 +1084,91 @@ impl Lane {
             _ => None,
         });
         true
+    }
+
+    /// What the file, there with the stamp `before`, needs at its end before `fresh` is appended,
+    /// for an earlier write may have been cut off ([`super::file_end`]). The one of `fresh` it was
+    /// writing is put first. None when nothing may be appended now: that is said, and tried again.
+    fn end_whole(
+        &mut self,
+        fresh: &mut [&Arc<QsoRecord>],
+        before: Option<FileStamp>,
+        source: &dyn MirrorSource,
+    ) -> Option<End> {
+        let end = match FileEnd::read(&self.path) {
+            Ok(end) => end,
+            Err(e) => {
+                self.fail(format!("log.adi could not be read before an append: {e}"));
+                return None;
+            }
+        };
+        if let Some(first) = end.rest_of_header() {
+            return Some(End {
+                first,
+                ..End::default()
+            });
+        }
+        let begun = fresh.iter().enumerate().find_map(|(i, r)| {
+            let has = end.begun(adif_record_own_file(r).as_bytes())?;
+            Some((i, has))
+        });
+        if let Some((i, has)) = begun {
+            fresh[..=i].rotate_right(1);
+            return Some(End {
+                has,
+                ..End::default()
+            });
+        }
+        let cut = match end.cut() {
+            Ok(None) => return Some(End::default()),
+            Ok(Some(cut)) => cut,
+            Err(why) => {
+                self.fail(format!("log.adi could not be appended to: {why}"));
+                return None;
+            }
+        };
+        if before != self.known() {
+            // Another computer may be writing it this moment. Once the station has read the file as
+            // it is, it is a record cut off.
+            self.refuse_foreign(before);
+            return None;
+        }
+        let contact = match cut.contact {
+            Some((half, ended)) => {
+                let mut known = fresh.iter().any(|r| is_of(&half, r));
+                if let Err(why) = source.each(&mut |r| {
+                    known |= is_of(&half, r);
+                    if known {
+                        ControlFlow::Break(())
+                    } else {
+                        ControlFlow::Continue(())
+                    }
+                }) {
+                    self.fail(format!(
+                        "the logbook could not be read to append to log.adi: {why}"
+                    ));
+                    return None;
+                }
+                (!known).then_some(ended)
+            }
+            None => None,
+        };
+        let adds_a_contact = contact.is_some();
+        crate::applog::warn(
+            "logbook",
+            if adds_a_contact {
+                "the last contact in log.adi was cut off while it was written; what there is of it \
+                 is kept as a contact"
+            } else {
+                "the end of log.adi was cut off while it was written; it is closed before the next \
+                 contact"
+            },
+        );
+        Some(End {
+            first: contact.unwrap_or(cut.close),
+            has: 0,
+            adds_a_contact,
+        })
     }
 
     /// Those of `rows` the file does not hold.
@@ -1206,7 +1322,7 @@ impl Lane {
                         .count();
                     let upto = jobs.iter().take(run).map(Job::rev).max().unwrap_or(0);
                     if source.ready(upto, Duration::ZERO) == Readiness::Behind
-                        && !self.append_ahead(jobs, run)
+                        && !self.append_ahead(jobs, run, source)
                     {
                         return;
                     }
@@ -1231,7 +1347,12 @@ impl Lane {
     /// rewrite, a contact the rewrite already wrote is not written twice — the rewrite's rows are
     /// the file's ([`Shared::file_ids`]) — and one it did not, its store read having come first,
     /// is appended again to the file the rewrite left.
-    fn append_ahead(&mut self, jobs: &VecDeque<Job>, from: usize) -> bool {
+    fn append_ahead(
+        &mut self,
+        jobs: &VecDeque<Job>,
+        from: usize,
+        source: &dyn MirrorSource,
+    ) -> bool {
         for job in jobs.iter().skip(from) {
             if let Job::Append { rows, .. } = job {
                 if self.lacks(rows).is_empty() {
@@ -1245,7 +1366,7 @@ impl Lane {
                     self.behind = true;
                     return false;
                 }
-                if !self.append_rows(rows, place == Place::New) {
+                if !self.append_rows(rows, place == Place::New, source) {
                     return false;
                 }
             }
@@ -1398,6 +1519,7 @@ fn run(
 #[cfg(test)]
 pub(super) mod tests {
     use super::*;
+    use crate::logbook::adif_header;
     use crate::logbook::mirror::MirrorSource;
 
     pub(in crate::logbook) type Hook = Arc<dyn Fn() + Send + Sync>;
@@ -2393,7 +2515,7 @@ pub(super) mod tests {
         BEFORE_RENAME.lock().unwrap().retain(|(p, _)| *p != d.log());
         assert_eq!(std::fs::read_dir(&d.0).unwrap().count(), 0);
 
-        assert!(Logbook::append_to_existing(&d.log(), &all[0]).is_err());
+        assert!(Logbook::append_to_existing(&d.log(), b"<EOR>\n").is_err());
         assert!(!d.log().exists());
         std::fs::remove_dir(&d.0).unwrap();
         std::fs::rename(d.0.with_extension("away"), &d.0).unwrap();
@@ -2947,5 +3069,242 @@ pub(super) mod tests {
             written(&w, 3);
             assert_eq!(calls(&d), ["K1ABC"]);
         }
+    }
+
+    // --- A file whose last write was cut off -----------------------------------------------------
+
+    /// A record as the lane writes it.
+    fn text_of(r: &QsoRecord) -> Vec<u8> {
+        adif_record_own_file(r).into_bytes()
+    }
+
+    /// Three contacts, the second with a name and a note of more than ASCII.
+    fn three(d: &Dir) -> Vec<Arc<QsoRecord>> {
+        let mut all = rows(d, 3);
+        let second = Arc::make_mut(&mut all[1]);
+        second.name = Some("Zoë Ångström 日本".into());
+        second.notes = Some("first contact after the storm, 5 < 9".into());
+        all
+    }
+
+    /// A lane on a file of these bytes, as a session starts on it: what the file holds is in the
+    /// log, and accounted for.
+    fn starts_on(d: &Dir, bytes: &[u8]) -> (LogFileWriter, Arc<Held>) {
+        std::fs::write(d.log(), bytes).unwrap();
+        let held = Arc::new(Held::default());
+        held.set(Logbook::load(&d.log()).records());
+        let w = lane(d, &held);
+        station_reads(&w, d);
+        (w, held)
+    }
+
+    /// Log `r`, and wait until it is written.
+    fn log_it(w: &LogFileWriter, held: &Held, r: &Arc<QsoRecord>) {
+        held.rows.lock().unwrap().push(Arc::clone(r));
+        let n = w.append(9, vec![Arc::clone(r)]);
+        written(w, n);
+    }
+
+    /// How often the file, read as a start reads it, has just this contact.
+    fn times(d: &Dir, r: &QsoRecord) -> usize {
+        let want = text_of(r);
+        let read = Logbook::load(&d.log());
+        read.records().iter().filter(|q| text_of(q) == want).count()
+    }
+
+    /// ★ A CONTACT LOGGED AFTER A CUT-OFF RECORD IS KEPT, wherever the cut is. Nothing that was in
+    /// the file goes, and a half that says call, band, mode and date is read as that contact.
+    #[test]
+    fn a_contact_logged_after_a_record_cut_anywhere_is_whole() {
+        let d = Dir::new("cut");
+        let all = three(&d);
+        let whole = [adif_header().into_bytes(), text_of(&all[0])].concat();
+        let second = text_of(&all[1]);
+        let dated = {
+            let date = b"<QSO_DATE:8>20260101";
+            let at = second.windows(date.len()).position(|w| w == date);
+            at.unwrap() + date.len()
+        };
+        for cut in 1..second.len() - 1 {
+            let before = [&whole[..], &second[..cut]].concat();
+            let (w, held) = starts_on(&d, &before);
+            log_it(&w, &held, &all[2]);
+            let at = String::from_utf8_lossy(&second[..cut]).into_owned();
+            assert!(file(&d).starts_with(&before), "cut after {at}");
+            assert_eq!(times(&d, &all[0]), 1, "cut after {at}");
+            assert_eq!(times(&d, &all[2]), 1, "cut after {at}");
+            let read = Logbook::load(&d.log());
+            let half: Vec<_> = read
+                .records()
+                .iter()
+                .filter(|r| r.call == all[1].call)
+                .collect();
+            assert_eq!(half.len(), usize::from(cut >= dated), "cut after {at}");
+            assert_eq!(read.records().len(), 2 + half.len(), "cut after {at}");
+            for r in half {
+                assert_eq!((&r.band, &r.mode), (&all[1].band, &all[1].mode), "{at}");
+                assert_eq!(r.when_unix / 86_400, all[1].when_unix / 86_400, "{at}");
+                assert!(!r.time_known || r.when_unix == all[1].when_unix, "{at}");
+            }
+            // The station has not read that contact: until it has, the file is not replaced.
+            assert_eq!(w.status().known.is_none(), cut >= dated, "cut after {at}");
+        }
+    }
+
+    /// ★ The contact whose own write was cut off is written on from there: whole, and once, also
+    /// when all of it was written and the disk refused only the sync.
+    #[test]
+    fn a_contact_whose_own_write_was_cut_off_is_in_the_file_whole_and_once() {
+        let d = Dir::new("cut-own");
+        let all = three(&d);
+        let whole = [adif_header().into_bytes(), text_of(&all[0])].concat();
+        let second = text_of(&all[1]);
+        for cut in 1..=second.len() {
+            let before = [&whole[..], &second[..cut]].concat();
+            for (one, other) in [(1, 2), (2, 1)] {
+                std::fs::write(d.log(), &before).unwrap();
+                let held = Arc::new(Held::default());
+                held.set(&all);
+                // Nothing accounted for: a failed append leaves the file so.
+                let w = lane(&d, &held);
+                let both = vec![Arc::clone(&all[one]), Arc::clone(&all[other])];
+                written(&w, w.append(2, both));
+                assert!(file(&d).starts_with(&before), "cut after {cut} bytes");
+                let sizes = [&whole[..], &second[..], &text_of(&all[2])].concat().len();
+                assert_eq!(file(&d).len(), sizes, "cut after {cut} bytes");
+                for r in &all {
+                    assert_eq!(times(&d, r), 1, "{} cut after {cut} bytes", r.call);
+                }
+            }
+        }
+    }
+
+    /// The first write of a log cut off in its header, or before it: the header is ended.
+    #[test]
+    fn a_contact_after_a_cut_off_header_is_whole() {
+        let d = Dir::new("cut-header");
+        let all = three(&d);
+        let header = adif_header().into_bytes();
+        let want = [&header[..], &text_of(&all[0])].concat();
+        for cut in 0..header.len() {
+            let (w, held) = starts_on(&d, &header[..cut]);
+            log_it(&w, &held, &all[0]);
+            assert_eq!(file(&d), want, "cut after {cut} bytes");
+        }
+        let other = b"Made by hand\r\n<ADIF_VER:5>3.1.0\r\n<PROGRAMID:5>Other\r\n<EOH>\r\n";
+        for cut in 1..other.len() {
+            let (w, held) = starts_on(&d, &other[..cut]);
+            log_it(&w, &held, &all[0]);
+            assert!(file(&d).starts_with(&other[..cut]), "cut after {cut} bytes");
+            assert_eq!(times(&d, &all[0]), 1, "cut after {cut} bytes");
+            assert_eq!(calls(&d).len(), 1, "cut after {cut} bytes");
+        }
+    }
+
+    /// A file that ends on a whole record is appended to and not otherwise touched, whatever stands
+    /// after that record: blank lines, another program's line ends, a line of text.
+    #[test]
+    fn what_stands_after_the_last_whole_record_stays_as_it_is() {
+        let d = Dir::new("after-the-last");
+        let all = three(&d);
+        let first = String::from_utf8(text_of(&all[0])).unwrap();
+        let bare = first.trim_end();
+        for file_was in [
+            format!("{}{first}", adif_header()),
+            format!("{}{bare}", adif_header()),
+            format!("{}{first}\n\n \n", adif_header()),
+            format!("{}{first}", adif_header()).replace('\n', "\r\n"),
+            format!("{}{first}\r\n\r\n", adif_header()),
+            format!("{}{first}# kept by hand: 5 W, dipole\n", adif_header()),
+            // No header, and lower-case tags.
+            first.clone(),
+            first.replace("<EOR>", "<eor>"),
+            "a note and no record\n".to_string(),
+        ] {
+            let (w, held) = starts_on(&d, file_was.as_bytes());
+            log_it(&w, &held, &all[2]);
+            let want = [file_was.as_bytes(), &text_of(&all[2])].concat();
+            assert_eq!(file(&d), want, "{file_was:?}");
+            assert_eq!(times(&d, &all[2]), 1, "{file_was:?}");
+            assert!(w.status().known.is_some(), "{file_was:?}");
+        }
+        // Text with a `<` in it would take the new record's first tag.
+        let file_was = format!("{}{first}# heard < 5 stations\n", adif_header());
+        let (w, held) = starts_on(&d, file_was.as_bytes());
+        log_it(&w, &held, &all[2]);
+        assert!(file(&d).starts_with(file_was.as_bytes()));
+        assert_eq!((times(&d, &all[0]), times(&d, &all[2])), (1, 1));
+        assert_eq!(calls(&d).len(), 2);
+    }
+
+    /// The half of a contact the log has, not the one being written: it is not made a second contact.
+    #[test]
+    fn the_half_of_a_contact_the_log_has_is_not_read_as_another() {
+        let d = Dir::new("cut-known");
+        let all = three(&d);
+        let second = text_of(&all[1]);
+        let half = &second[..second.len() - 20];
+        let whole = [adif_header().into_bytes(), text_of(&all[0]), half.to_vec()].concat();
+        let (w, held) = starts_on(&d, &whole);
+        // It came back, and was edited, before anything was written.
+        let mut edited = QsoRecord::clone(&all[1]);
+        edited.notes = Some("edited".into());
+        let edited = Arc::new(edited);
+        held.rows.lock().unwrap().push(Arc::clone(&edited));
+        log_it(&w, &held, &all[2]);
+        assert_eq!(calls(&d), [all[0].call.clone(), all[2].call.clone()]);
+        assert!(file(&d).starts_with(&whole));
+        assert!(
+            w.status().known.is_some(),
+            "nothing for the station to read"
+        );
+        written(&w, w.append(10, vec![Arc::clone(&edited)]));
+        assert_eq!(times(&d, &edited), 1);
+        assert_eq!(calls(&d).len(), 3);
+    }
+
+    /// Half a record in a file the station has not read may be another computer's, being written
+    /// this moment: nothing goes into the middle of it.
+    #[test]
+    fn a_record_another_computer_is_writing_is_waited_for() {
+        let d = Dir::new("cut-other");
+        let all = three(&d);
+        let whole = [adif_header().into_bytes(), text_of(&all[0])].concat();
+        let (w, held) = starts_on(&d, &whole);
+        let second = text_of(&all[1]);
+        let half = [&whole[..], &second[..60]].concat();
+        std::fs::write(d.log(), &half).unwrap();
+        held.rows.lock().unwrap().push(Arc::clone(&all[2]));
+        let n = w.append(9, vec![Arc::clone(&all[2])]);
+        assert!(soon(|| w.status().foreign_write), "{:?}", w.status());
+        assert_eq!(file(&d), half);
+        let theirs = [&whole[..], &second[..]].concat();
+        std::fs::write(d.log(), &theirs).unwrap();
+        written(&w, n);
+        assert_eq!(file(&d), [&theirs[..], &text_of(&all[2])].concat());
+    }
+
+    /// The end is found however long the last record is, and a length no write could have left is
+    /// said, not written after.
+    #[test]
+    fn a_long_record_cut_off_is_closed_and_an_impossible_length_is_said() {
+        let d = Dir::new("cut-long");
+        let mut all = three(&d);
+        Arc::make_mut(&mut all[1]).notes = Some("long ".repeat(60_000));
+        let second = text_of(&all[1]);
+        let whole = [adif_header().into_bytes(), text_of(&all[0])].concat();
+        let before = [&whole[..], &second[..200_000]].concat();
+        let (w, held) = starts_on(&d, &before);
+        log_it(&w, &held, &all[2]);
+        assert_eq!((times(&d, &all[0]), times(&d, &all[2])), (1, 1));
+        assert!(file(&d).starts_with(&before));
+
+        let before = [&whole[..], b"<CALL:99999999999>K1ABC\n"].concat();
+        let (w, held) = starts_on(&d, &before);
+        held.rows.lock().unwrap().push(Arc::clone(&all[2]));
+        let n = w.append(9, vec![Arc::clone(&all[2])]);
+        let why = w.wait_saved(n, Duration::from_secs(30)).unwrap_err();
+        assert!(why.contains("could not be appended to"), "{why}");
+        assert_eq!(file(&d), before);
     }
 }

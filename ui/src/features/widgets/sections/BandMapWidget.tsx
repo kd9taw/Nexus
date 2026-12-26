@@ -14,6 +14,7 @@ import { BandMap } from '../../../components/BandMap'
 import { useRadio } from '../../selfFed/radio'
 import { useSpotsFeed } from '../../selfFed/feeds'
 import type { CockpitWidgetProps } from '../cockpitWidgets'
+import { txOtherDialWords } from '../../txOtherDial'
 
 export function BandMapColumn({ needByCall }: { needByCall?: Map<string, NeedTag> }) {
   const radio = useRadio()
@@ -26,6 +27,7 @@ export function BandMapColumn({ needByCall }: { needByCall?: Map<string, NeedTag
         band={radio.band}
         dialMhz={radio.dialMhz}
         txAllowed={radio.txAllowed}
+        lockWords={txOtherDialWords(radio)}
         phoneSegLo={spotMode === 'Phone' ? radio.phoneSegLo : null}
         phoneSegHi={spotMode === 'Phone' ? radio.phoneSegHi : null}
         spots={feed.rows}
