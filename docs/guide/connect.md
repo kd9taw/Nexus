@@ -632,13 +632,12 @@ usual.
 
 **What you are not told of:**
 
-- An opening in the first two hours after Nexus starts.
-- An opening in the first five minutes after you come to a band, or after the PC wakes. Nobody can
-  say whether the band was open already. So on a band you look in on for less than five minutes at a
+- An opening in the first five minutes after you start Nexus, come to a band, or wake the PC. Nobody
+  can say whether the band was open already. So on a band you look in on for less than five minutes at a
   time, no opening is announced by your own decodes.
 - A second area while the band is open, or within 45 minutes: a band that fades and returns in that
   time is the same opening, wherever it returns to.
-- What only others hear, in the first 40 minutes or so after a feed is switched on.
+- What only others hear, in the first 40 minutes or so after Nexus starts or a feed is switched on.
 - A rise that is small for the number of stations: from ten to twenty by your own decodes, or less
   than half as much again on a very busy band.
 - An opening that shows only in reports of your own signal: stations far away hear you call, and you

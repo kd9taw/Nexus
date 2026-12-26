@@ -2196,3 +2196,81 @@ fn a_decode_or_an_over_of_your_own_means_nothing_is_lost() {
         ..off
     }));
 }
+
+/// After a start nothing is known of the band, as after you came to it, and as little is enough.
+#[test]
+fn an_opening_soon_after_the_start_is_news_once_the_usual_is_known() {
+    let six = Opening::six(0.0);
+    let only_others = Opening {
+        own: 0.0,
+        region: 6.0,
+        ..six
+    };
+    for (what, o, minutes) in [
+        ("6 m", six, vec![8.0, 20.0, 45.0, 100.0]),
+        ("3 stations", Opening { own: 3.0, ..six }, vec![30.0, 60.0]),
+        (
+            "over an hour",
+            Opening {
+                rise: 60.0,
+                minutes: 120.0,
+                ..six
+            },
+            vec![30.0, 60.0],
+        ),
+        (
+            "12 minutes",
+            Opening {
+                rise: 1.0,
+                minutes: 12.0,
+                ..six
+            },
+            vec![45.0],
+        ),
+        ("only others hear it", only_others, vec![50.0, 80.0]),
+    ] {
+        for m in minutes {
+            let o = Opening {
+                from: m / 60.0,
+                ..o
+            };
+            let said = Shack {
+                region: vec![(Band::B20, steady)],
+                neighbours: 2,
+                on: |_| (Band::B6, "FT8"),
+                openings: vec![o],
+                ..Shack::default()
+            }
+            .run(5.0);
+            assert_told(&said, &o, &format!("{what}, {m} minutes after the start"));
+            assert!(said.log.iter().any(|e| e.band == "6m" && e.onset_known));
+        }
+    }
+}
+
+#[test]
+fn what_opens_as_nexus_starts_is_listed_as_not_known() {
+    let own = Opening {
+        rise: 1.0,
+        ..Opening::six(0.0)
+    };
+    let feed = Opening {
+        own: 0.0,
+        region: 6.0,
+        ..Opening::six(0.25)
+    };
+    for six in [own, feed] {
+        let said = Shack {
+            region: vec![(Band::B20, steady)],
+            on: |_| (Band::B6, "FT8"),
+            openings: vec![six],
+            ..Shack::default()
+        }
+        .run(1.5);
+        assert_eq!(said.alerts(), vec![]);
+        assert_eq!(
+            standing(&said, "6m", six.from + 0.2),
+            Some(Some(Standing::Unknown))
+        );
+    }
+}

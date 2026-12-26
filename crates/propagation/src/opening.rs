@@ -1579,8 +1579,8 @@ struct OpeningState {
     /// Its last report while it was carried: when it ended, once it has.
     last_report: i64,
     onset_time: i64,
-    /// False when the opening was seeded (already live at startup / within the
-    /// grace window) — its true onset is unknown, so `onset_secs` is reported 0.
+    /// False when the opening was seeded (already live at startup) — its true onset is unknown, so
+    /// `onset_secs` is reported 0.
     onset_known: bool,
     /// The band's usual from before it opened: an open band is judged against that, so a long
     /// opening does not become its own normal. `None` = listed plainly as open: there is activity,
@@ -1657,7 +1657,7 @@ pub struct OpeningEpisode {
 pub struct OpeningEvent {
     pub band: Band,
     pub open: bool,
-    /// A genuine closed→open transition within the last short window (never cold-start/grace
+    /// A genuine closed→open transition within the last short window (never cold-start
     /// seeding). Every update in that time says so, whoever asks: several windows read one tracker,
     /// and each announces an opening once by its band and [`Self::opened_utc`].
     pub is_new: bool,
@@ -1704,14 +1704,10 @@ impl Standing {
 /// Stateful hysteresis + startup seeding over successive [`detect`] passes.
 /// The ONLY stateful piece; `update` is pure given its state + `now`.
 ///
-/// **Startup grace:** for the first `base_w` after the tracker's first update
-/// (the time the buffer/baseline needs to become representative — a partial
-/// buffer makes z unreliable and everything look "open"), an opening is *seeded*
-/// into the open state WITHOUT `is_new`/alert. Genuine closed→open transitions
-/// observed AFTER the grace window fire `is_new` exactly once. This is a
-/// time-based grace (not a global flag), so a band that comes alive mid-session
-/// after grace still alerts, while a pre-existing opening that takes a few polls
-/// to register at startup does NOT false-alert.
+/// **After a start** nothing is known of any band, so what is open already is *seeded*
+/// into the open state WITHOUT `is_new`/alert, and goes to the openings log with its start
+/// unknown. From when a band's usual is known (five minutes of hearing nobody there, or the first
+/// few notes) a rise over it fires `is_new` exactly once, as at any other time.
 ///
 /// **An opening is news once.** Only a rise over the band's KNOWN usual is an opening
 /// ([`Self::judge`]); a band whose usual is not known (after a start, a change of band, a feed
@@ -2126,9 +2122,8 @@ impl OpeningTracker {
     pub fn update(&mut self, now: i64, signals: &[BandSignal]) -> Vec<OpeningEvent> {
         let cfg = self.cfg.clone();
         let start = *self.start_time.get_or_insert(now);
-        // Within the grace window, z is not yet trustworthy (partial baseline), so
-        // openings are seeded silently rather than alerted.
-        let in_grace = now < start + cfg.base_w;
+        // What is found open in this time may have been open before Nexus started: it is logged.
+        let starting = now < start + cfg.base_w;
 
         // Union of bands seen this window and bands we already track (so an
         // open band that vanishes from the feed still ages toward exit).
@@ -2191,12 +2186,11 @@ impl OpeningTracker {
             let rose = usual.is_some() && fresh && st.open_windows >= cfg.enter_windows;
             let begins = !st.open || (plain && rose);
             let listed = usual.is_none() || !rises;
-            if begins && raw_open && (in_grace || listed || rose) {
-                // A rise over the known usual after the grace is a genuine in-session onset →
-                // alert once. Anything else is listed silently, onset unknown. (What was
-                // listed plainly before a rise was the band's usual, not an opening, so
-                // nothing of it is kept.)
-                let onset_known = !in_grace && !listed;
+            if begins && raw_open && (listed || rose) {
+                // A rise over the known usual is a genuine in-session onset → alert once. Anything
+                // else is listed silently, onset unknown. (What was listed plainly before a rise was
+                // the band's usual, not an opening, so nothing of it is kept.)
+                let onset_known = !listed;
                 let usual = usual.filter(|_| !listed);
                 if let Some(usual) = usual {
                     let own = self.listening.as_ref().map(|w| &w.what);
@@ -2214,7 +2208,7 @@ impl OpeningTracker {
                     open_windows: st.open_windows,
                     onset_known,
                     usual,
-                    journal: in_grace || onset_known,
+                    journal: starting || onset_known,
                     ..OpeningState::closed(now, mode)
                 };
             }
@@ -2763,8 +2757,8 @@ mod tests {
         }
     }
 
-    // The startup grace window = base_w (default 7200s); genuine in-session
-    // onsets must occur AFTER it to alert.
+    // The first `base_w` after a start (default 7200s): what is found open in it goes to the log
+    // with its start unknown.
     const GRACE: i64 = 7200;
 
     #[test]
@@ -2807,9 +2801,14 @@ mod tests {
     #[test]
     fn cold_start_seeds_open_band_without_alert() {
         let mut t = OpeningTracker::default();
-        // The very first update sees an already-open band (within grace) → seeded
+        // The very first update sees an already-open band, whose usual nobody knows → seeded
         // open, no is_new, and onset reported as unknown (0).
-        let e = t.update(NOW, &[open_sig(Band::B6, PropMode::SporadicE)]);
+        let open = BandSignal {
+            usual: None,
+            rises: false,
+            ..open_sig(Band::B6, PropMode::SporadicE)
+        };
+        let e = t.update(NOW, &[open]);
         assert_eq!(e.len(), 1, "still reported as open");
         assert!(e[0].open);
         assert!(
@@ -2820,15 +2819,21 @@ mod tests {
     }
 
     #[test]
-    fn onset_within_grace_does_not_alert() {
-        let mut t = OpeningTracker::default();
-        t.update(NOW, &[closed_sig(Band::B6)]);
-        // Two consecutive raw-open windows but still INSIDE the grace window →
-        // seeded silently, never is_new (avoids startup carpet-alerting).
-        t.update(NOW + 600, &[open_sig(Band::B6, PropMode::SporadicE)]);
-        let e = t.update(NOW + 1200, &[open_sig(Band::B6, PropMode::SporadicE)]);
-        assert!(e[0].open, "seeded open during grace");
-        assert!(!e[0].is_new, "no alert inside the grace window");
+    fn soon_after_a_start_only_a_rise_over_a_known_usual_alerts() {
+        for known in [true, false] {
+            let mut t = OpeningTracker::default();
+            t.update(NOW, &[closed_sig(Band::B6)]);
+            let sig = open_sig(Band::B6, PropMode::SporadicE);
+            let sig = BandSignal {
+                usual: sig.usual.filter(|_| known),
+                rises: known,
+                ..sig
+            };
+            t.update(NOW + 600, std::slice::from_ref(&sig));
+            let e = t.update(NOW + 1200, &[sig]);
+            assert!(e[0].open, "listed either way");
+            assert_eq!(e[0].is_new, known, "seeded silently, never is_new");
+        }
     }
 
     #[test]
