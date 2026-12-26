@@ -6,7 +6,7 @@
 // camera; the frame is the scene's own `onBeforeRender`, called as the renderer calls it.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { forwardRef, useEffect, useImperativeHandle } from 'react'
-import { act, cleanup, render } from '@testing-library/react'
+import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import type { ComponentProps } from 'react'
 import * as THREE from 'three'
 
@@ -40,6 +40,7 @@ vi.mock('react-globe.gl', async () => {
   const fake = {
     lights: () => [],
     getCoords: coords,
+    toGeoCoords: ({ x, y, z }: { x: number; y: number; z: number }) => ({ lat: 90 - (Math.acos(y / Math.hypot(x, y, z)) * 180) / Math.PI, lng: 90 - (Math.atan2(z, x) * 180) / Math.PI }),
     scene: () => scene.now,
     postProcessingComposer: () => ({ addPass() {}, passes: [] }),
     camera: () => ({ near: 0.05, updateProjectionMatrix: () => {} }),
@@ -220,5 +221,109 @@ describe('the callsign tag on the 3-D globe', () => {
     expect(own.length).toBeGreaterThan(5)
     for (const el of own) expect(takes(el), el.className).toBe(false)
     expect(takes(c.querySelector('[data-testid="globe"]')), 'the globe does').toBe(true)
+  })
+})
+
+describe("the openings' names on the 3-D globe", () => {
+  const live = (...openings: object[]) => ({ prop: { source: 'live', asOf: 1, spots: [], openings, dxpeditions: { workableNow: [] } } as never })
+  const o = { band: '20m', mode: 'Unknown', octant: 'E', bearingDeg: 90, maxKm: 9000, typicalKm: 2000, stations: 12 }
+  /** The middle of each tag that reads "20m open": the band, then the rest. */
+  const named = () => ops.flatMap((o, i) => {
+    const [band, kind] = ops.slice(i).filter((x) => x.k === 'fillText').map((x) => x.a[0])
+    const [x, y, w, h] = o.a as number[]
+    return o.k === 'roundRect' && band === '20m' && kind === 'open' ? [[x + w / 2, y + h / 2]] : []
+  })
+
+  it('stand on the wedge while any of it shows, your station behind the globe or not, and go with the last of it', async () => {
+    localStorage.setItem('nexus.units', 'metric')
+    const page = await mount(live(o))
+    frame(42.5, -89)
+    expect(named()).toHaveLength(1)
+    const [x, y] = named()[0]
+    // On its name, and between it and the station: the wedge's own card.
+    const canvas = document.createElement('canvas')
+    page.querySelector('.globe3d-wrap')!.append(canvas)
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, width: 800, height: 600 } as DOMRect)
+    const card = () => page.querySelector('.map-hover')?.textContent ?? null
+    for (const [px, py] of [[x, y], [400 + (x - 400) / 2, 300 + (y - 300) / 2]]) {
+      fireEvent.pointerMove(canvas, { clientX: px, clientY: py })
+      expect(card()).toContain('20m open · E (90°) · 12 stations')
+    }
+    fireEvent.pointerMove(canvas, { clientX: 200, clientY: 300 })
+    expect(card(), 'CONTROL: west of the station there is no wedge').toBeNull()
+    // From 100 degrees east of the station, only the far end shows.
+    frame(10, 15)
+    expect(tags(), 'CONTROL: the station is behind the globe').toEqual(['20m'])
+    expect(named(), 'the far end is named').toHaveLength(1)
+    frame(-42.5, 91)
+    expect(named(), 'and gone with the wedge').toEqual([])
+  })
+
+  /** The boxes drawn, by the first word on each. */
+  const boxes = () => Object.fromEntries(ops.flatMap((o, i) => {
+    const [x, y, w, h] = o.a as number[]
+    return o.k === 'roundRect' ? [[String(ops.slice(i).find((x) => x.k === 'fillText')?.a[0]), { x0: x, y0: y, x1: x + w, y1: y + h }]] : []
+  }))
+  const apart = (a: Record<string, number>, b: Record<string, number>) => a.x0 >= b.x1 || a.x1 <= b.x0 || a.y0 >= b.y1 || a.y1 <= b.y0
+
+  it('keep off the callsign tag, which takes a side off the wedge, in every direction', async () => {
+    for (const maxKm of [800, 2_400]) for (let bearingDeg = 0; bearingDeg < 360; bearingDeg += 45) {
+      await mount(live({ ...o, bearingDeg, typicalKm: maxKm, maxKm }))
+      frame(42.5, -89)
+      const { W1ABC: own, '20m': name } = boxes()
+      expect(apart(own, name), `${bearingDeg} degrees, ${maxKm} km`).toBe(true)
+      // The place 500 km out along the wedge, which a tag on the side it runs to would hide.
+      const [r, b] = [(500 / 6371) * 100, (bearingDeg * Math.PI) / 180]
+      const px = 300 / Math.tan((25 * Math.PI) / 180) / 220
+      const [x, y] = [400 + Math.sin(b) * r * px, 300 - Math.cos(b) * r * px]
+      for (const t of [own, name]) expect(x > t.x0 && x < t.x1 && y > t.y0 && y < t.y1, `${bearingDeg} degrees, ${maxKm} km: the wedge in sight`).toBe(false)
+      cleanup()
+    }
+  })
+  it('keep off the callsign tag with short openings all round the station, too', async () => {
+    await mount(live(...Array.from({ length: 8 }, (_, i) => ({ ...o, band: ['80m', '40m', '30m', '20m', '17m', '15m', '12m', '10m'][i], bearingDeg: i * 45, maxKm: 800, typicalKm: 800 }))))
+    frame(42.5, -89)
+    const { W1ABC: own, ...names } = boxes()
+    expect(Object.keys(names)).toHaveLength(8)
+    for (const [band, name] of Object.entries(names)) expect(apart(own, name), band).toBe(true)
+  })
+  it('keep off a panel that stands where one would', async () => {
+    await mount(live(o))
+    frame(42.5, -89)
+    const free = boxes()['20m']
+    cleanup()
+    ;(globalThis as unknown as { ResizeObserver: unknown }).ResizeObserver = class {
+      constructor(private readonly tell: () => void) {}
+      observe() { this.tell() }
+      unobserve() {}
+      disconnect() {}
+    }
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const [x, y, w, h] = this.classList.contains('globe3d-wrap') || this.tagName === 'CANVAS' ? [0, 0, 800, 600]
+        : this.parentElement?.classList.contains('globe3d-wrap') && !this.dataset.testid ? [free.x0, free.y0, free.x1 - free.x0, free.y1 - free.y0] : [0, 0, 0, 0]
+      return { left: x, top: y, right: x + w, bottom: y + h, width: w, height: h, x, y } as DOMRect
+    })
+    await mount(live(o))
+    frame(42.5, -89)
+    expect(apart(boxes()['20m'], free), 'clear of the panel').toBe(true)
+  })
+
+  it('from a station by the date line and from the Arctic, the fill in the scene is the whole wedge, all of it above the ground', async () => {
+    for (const [grid, bearingDeg] of [['RE78', 60], ['JQ78', 0]] as const) {
+      await mount({ myGrid: grid, ...live({ ...o, bearingDeg, typicalKm: 5_000 }) })
+      const mesh = (scene.now as THREE.Scene).children.find((c) => c.name === 'openingFill:Unknown') as THREE.Mesh
+      const at = (i: number) => new THREE.Vector3().fromBufferAttribute(mesh.geometry.attributes.position as THREE.BufferAttribute, mesh.geometry.index!.getX(i))
+      let area = 0
+      for (let i = 0; i < mesh.geometry.index!.count; i += 3) {
+        const n = at(i + 1).sub(at(i)).cross(at(i + 2).sub(at(i)))
+        expect(n.dot(at(i)), 'faces out').toBeGreaterThan(0)
+        expect(at(i).add(at(i + 1)).add(at(i + 2)).length() / 3, 'above the ground').toBeGreaterThan(100)
+        area += n.length() / 2
+      }
+      const whole = (2 * Math.PI * 100.6 ** 2 * (1 - Math.cos(5000 / 6371))) / 8
+      expect(area / whole, grid).toBeGreaterThan(0.995)
+      expect(area / whole, grid).toBeLessThan(1.005)
+      cleanup()
+    }
   })
 })
