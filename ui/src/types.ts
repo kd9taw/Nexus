@@ -1182,6 +1182,9 @@ export interface SatTransponderHeld {
   /** Which radio the pick BOUND to and what it actually wrote. Null when no
    * pick has been made. */
   binding: SatBinding | null
+  /** While the pick waits for an over to end (`binding.waits`): the bird that
+   * over is on, null for none. */
+  working?: string | null
 }
 
 /** Which rig a satellite pick routed to, and what the tune-on-pick actually
@@ -1212,6 +1215,9 @@ export interface SatBinding {
   pendingUplinkMhz: number | null
   /** Why nothing (or one leg only) moved. Null = it all landed. */
   note: string | null
+  /** Picked while the radio transmits: nothing has been sent yet, and all of it
+   * goes out when the transmission ends. */
+  waits?: boolean
 }
 
 /** Real-time solar wind (DSCOVR) — the leading geomagnetic indicator (leads Kp/A). */

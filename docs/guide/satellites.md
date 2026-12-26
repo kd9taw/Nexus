@@ -137,6 +137,16 @@ Doppler leaves the HF rig alone for the whole pass and works it on the radio tha
 covers the bird. A radio whose coverage Nexus has not read yet is treated as able
 to receive the bird.
 
+**Pick a bird while you transmit and it waits.** Nexus sends the radio nothing of the new bird
+until you stop: your over goes on where it is, Doppler keeps correcting the bird you are working,
+and the **Radio** line reads *waits until you stop transmitting*. When the key goes up, the
+downlink, the mode and the uplink go out together, ahead of your next key. The last pick wins;
+**None — leave the dial to me** cancels it. Nexus can only wait for a key it can see: its own, and
+the radio's microphone or key where the radio reports over CAT that it is transmitting. On a radio
+that does not report it (one keyed through an RTS or DTR line that Nexus does not drive, for
+example), and for about a second after you press the microphone, a pick still goes out at once, so
+pick between overs there.
+
 ![The Frequencies and Transponder box during a pass. Frequencies: a Doppler block naming Mode V/U Linear Transponder, INVERTING, with downlink 435.85650 MHz −6.90 kHz and uplink 145.94240 MHz +2.30 kHz, and a Passband block reading "inverting — tune up, transmit down" over two bars on a ±50 kHz scale with the downlink and uplink markers. Transponder: the chooser with the linear transponder picked, and two notes under it.](../img/manual/satellites-doppler-passband.webp)
 
 *The passband readout in Nexus 1.26.1 on a **simulated** FO-29 pass. **DOPPLER** prints each

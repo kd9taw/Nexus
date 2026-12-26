@@ -1,0 +1,148 @@
+//! ⭐ A BIRD PICKED WHILE THE RADIO TRANSMITS WAITS FOR THE KEY TO GO UP.
+//!
+//! A pick is a dial, a mode, a tone and an uplink split. Made during an over it used to go out at
+//! once: under a held PTT, a CW message or the radio's own microphone the split and its frequency
+//! were written into the transmitting radio, and the rest of the over went out on the other bird's
+//! uplink; and on another band Nexus's own over was cut with nothing said.
+//!
+//! Now nothing of it is sent, the over goes on where it is, and Doppler goes on steering the bird
+//! being worked. The pick is made, whole and in its usual order, when the radio loop next begins a
+//! step with nothing keyed ([`Engine::hold_sat_picks`]), ahead of any new key
+//! (`RadioLoop::owns_the_radio`); from there on the locks of any pick apply.
+//!
+//! * The newest wins: another pick replaces the one waiting. Letting the bird go, a retune made in
+//!   Nexus and a change of radio drop it.
+//! * A section entry does not: a bird waiting owns the dial as a bird held does.
+//! * ⛔ Only a key Nexus can see holds it: its own, and one at the radio where the radio reports it
+//!   (its PTT read, or the uplink read back as its dial). A microphone on a radio keyed by RTS or
+//!   DTR, or with no PTT read, is not seen, and one just keyed is not seen until the next read.
+
+use super::*;
+
+/// A transponder as the operator picked it, with what the catalogue says of it.
+#[derive(Debug)]
+pub struct SatPick {
+    /// "BIRD|description".
+    pub label: String,
+    /// The row in the list the operator picked from.
+    pub index: usize,
+    pub transponder: tempo_core::doppler::Transponder,
+    /// [`Engine::set_sat_alt_uplinks`].
+    pub alt_uplinks: Vec<u64>,
+    /// [`Engine::set_sat_single_channel_fm`].
+    pub single_channel_fm: bool,
+    /// [`Engine::set_sat_uplink_cw`].
+    pub uplink_cw: bool,
+    /// [`Engine::set_sat_uplink_sideband`].
+    pub uplink_sideband: Option<tempo_core::doppler::DownlinkClass>,
+    pub class: tempo_core::doppler::DownlinkClass,
+    /// The receiver the screen showed ([`Engine::retune_from_a_screen`]).
+    pub seen: Option<String>,
+}
+
+impl SatPick {
+    fn bird(&self) -> &str {
+        bird_of(&self.label)
+    }
+}
+
+fn bird_of(label: &str) -> &str {
+    label.split('|').next().unwrap_or("").trim()
+}
+
+impl Engine {
+    /// The operator picked a transponder: hold it and tune to it, now, or when the radio stops
+    /// transmitting. A bird no radio here can receive is refused either way.
+    pub fn pick_sat(&mut self, pick: SatPick, now_ms: u64) -> Result<(), String> {
+        self.sat_hold_refusal(&pick.transponder)?;
+        if self.sat_picks_held.is_some() && self.radio_is_keyed() {
+            tempo_core::applog::info(
+                "sat",
+                &format!("{} waits until transmitting stops", pick.label),
+            );
+            self.sat_pick_waiting = Some(pick);
+            return Ok(());
+        }
+        self.make_sat_pick(pick, now_ms)
+    }
+
+    /// The pick itself. The transponder first: it clears what the outgoing one's catalogue said.
+    fn make_sat_pick(&mut self, pick: SatPick, now_ms: u64) -> Result<(), String> {
+        let seen = self.retune_from_a_screen(pick.seen.as_deref());
+        self.hold_sat_transponder((pick.label, pick.index, pick.transponder))?;
+        self.set_sat_alt_uplinks(pick.alt_uplinks);
+        self.set_sat_single_channel_fm(pick.single_channel_fm);
+        self.set_sat_uplink_cw(pick.uplink_cw);
+        self.set_sat_uplink_sideband(pick.uplink_sideband);
+        self.sat_tune_nominal(pick.class, now_ms);
+        self.retune_seen_on(seen);
+        Ok(())
+    }
+
+    /// Is the radio transmitting, as far as Nexus can see? The loop's word at the start of its step,
+    /// and what has been keyed since.
+    fn radio_is_keyed(&self) -> bool {
+        self.sat_picks_held == Some(true)
+            || self.on_air()
+            || self.loop_keyed
+            || self.sat_inferred_keyed
+            || self.split_inferred_keyed
+            || self.cw_sending()
+            || self.loop_tx_hold_until.is_some_and(|t| Instant::now() < t)
+    }
+
+    /// The radio loop's word as each step begins: `on` while the radio transmits. With it off, a
+    /// pick that waited is made, ahead of anything else in that step.
+    pub fn hold_sat_picks(&mut self, on: bool, now_ms: u64) {
+        self.sat_picks_held = Some(on);
+        if on {
+            return;
+        }
+        if let Some(pick) = self.sat_pick_waiting.take() {
+            let label = pick.label.clone();
+            if let Err(why) = self.make_sat_pick(pick, now_ms) {
+                tempo_core::applog::info("sat", &format!("{label} not picked: {why}"));
+            }
+        }
+    }
+
+    /// The pick waiting for the radio to stop transmitting.
+    pub fn sat_pick_waiting(&self) -> Option<&SatPick> {
+        self.sat_pick_waiting.as_ref()
+    }
+
+    /// Does a section entry leave the dial where it is: a bird is held, or waits to be?
+    pub(super) fn a_bird_owns_the_dial(&self) -> bool {
+        self.sat_dial_owner.is_some() || self.sat_pick_waiting.is_some()
+    }
+
+    /// Does the pick that waits name another row of `bird` than `index`? The automatic pick stands
+    /// down for it, as for a pass being worked ([`Engine::sat_row_pinned_against`]).
+    pub fn sat_waits_on_another_row(&self, bird: &str, index: usize) -> bool {
+        self.sat_pick_waiting
+            .as_ref()
+            .is_some_and(|p| p.bird() == bird.trim() && p.index != index)
+    }
+
+    /// Is `bird` picked and waiting, with another one held? The pass being tracked is then not the
+    /// held bird's, and its Doppler must not steer it.
+    pub fn sat_waits_for(&self, bird: &str) -> bool {
+        self.sat_pick_waiting
+            .as_ref()
+            .is_some_and(|p| p.bird() == bird.trim())
+            && self
+                .sat_tune
+                .as_ref()
+                .is_some_and(|st| bird_of(&st.label) != bird.trim())
+    }
+
+    /// `bird` has set: hand the dial back. Another bird waiting is the next pass's, and stays.
+    pub fn end_sat_pass(&mut self, bird: &str) {
+        let next = self
+            .sat_pick_waiting
+            .take()
+            .filter(|p| p.bird() != bird.trim());
+        self.set_sat_transponder(None);
+        self.sat_pick_waiting = next;
+    }
+}

@@ -7703,6 +7703,7 @@ export const EN = {
   'sat.binding.thisRadio': 'this radio',
   'sat.binding.legs': ' — {{legs}} MHz{{note}}',
   'sat.binding.note': ' — {{note}}',
+  'sat.binding.waits': 'waits until you stop transmitting',
   'sat.binding.pegged': '🔒 pinned',
   'sat.binding.unpegged': '🔓 pin this radio',
   'sat.binding.pegged.title':
@@ -7931,6 +7932,8 @@ export const EN = {
   'sat.toast.transponder.cleared': 'Transponder cleared — the dial is yours',
   'sat.toast.transponder.working': 'Working {{name}} {{label}}{{auto}}',
   'sat.toast.transponder.working.auto': ' (picked for you — change below)',
+  'sat.toast.transponder.waits':
+    '{{name}} {{label}} waits until you stop transmitting. The radio is tuned to it then.',
   'sat.toast.transponder.failed': 'Transponder not selected: {{error}}',
   'sat.toast.doppler.failed': 'Doppler setting: {{error}}',
   'sat.toast.peg.failed': 'Peg-lock: {{error}}',

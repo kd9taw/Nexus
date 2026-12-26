@@ -243,6 +243,7 @@ mod restore_session_tests;
 pub mod rtty_air;
 #[cfg(test)]
 mod rtty_sideband_tests;
+mod sat_pick;
 /// Which settings a save may change without dropping what waits to be sent.
 mod settings_save;
 #[cfg(test)]
@@ -341,6 +342,7 @@ mod udp_replay_tests;
 mod unchecked_decode_tests;
 pub mod vfo_b;
 mod vfo_b_lock;
+pub use sat_pick::SatPick;
 pub use vfo_b_lock::{SplitFromA, VfoSelect};
 /// A spot worked from afar arms nothing at the shack, and its hint says where it came from.
 #[cfg(test)]
@@ -6036,6 +6038,11 @@ pub struct Engine {
     /// The radio loop's word that the radio is transmitting and takes no split change until it stops
     /// ([`Self::hold_split_changes`]).
     split_changes_held: bool,
+    /// The radio loop's word that the radio is transmitting ([`Self::hold_sat_picks`]); `None`: no
+    /// loop has ticked.
+    sat_picks_held: Option<bool>,
+    /// The bird picked meanwhile ([`sat_pick`]).
+    sat_pick_waiting: Option<SatPick>,
     /// The last split asked for meanwhile, with [`Self::split_qsy_gen`] when it was: a QSY since
     /// then is the newer change, and drops it.
     split_held: Option<(Option<f64>, u64)>,
@@ -9549,6 +9556,8 @@ impl Engine {
             observed_split_held_since: None,
             split_dirty: false,
             split_changes_held: false,
+            sat_picks_held: None,
+            sat_pick_waiting: None,
             split_held: None,
             pending_voice_mem: None,
             pending_voice_mem_stand_down: 0,
@@ -11534,6 +11543,7 @@ impl Engine {
                 return;
             }
         }
+        self.sat_pick_waiting = None; // the radio chosen since is the newer choice
         self.remote_readings.invalidate();
         // Where the dial was, for a contact a handoff onto another band ends (`on_band_change`).
         let made_on = self.made_on_now();
@@ -12019,7 +12029,10 @@ impl Engine {
         } else {
             self.rtty_channel_dial(dial_mhz)
         };
+        // The app's own channel, not a newer choice of the operator's than a bird that waits.
+        let waits = self.sat_pick_waiting.take();
         self.machinery_tune(dial, band, mode);
+        self.sat_pick_waiting = waits;
         if hold_fm {
             self.fm_channel = true;
             // One of the app's own channels: simplex, no tone (`fm_channel_simplex`).
@@ -12138,6 +12151,8 @@ impl Engine {
         {
             self.bank_dial_memory();
         }
+        // Newer than a bird waiting for a key to go up.
+        self.sat_pick_waiting = None;
         self.note_before_retune();
         // A fresh QSY request is a fresh attempt: drop any earlier refusal so a stale "the radio
         // refused 144.390" can't sit on screen next to a frequency that worked.
@@ -17643,6 +17658,9 @@ impl Engine {
     /// ([`Self::radio_loop_running`]).
     pub fn set_radio_loop_running(&mut self, running: bool) {
         self.radio_loop_running = running;
+        if !running {
+            self.sat_picks_held = None;
+        }
     }
 
     /// Whether a radio loop ticks in this process: the only thing that takes a stop the engine
@@ -28913,6 +28931,8 @@ Pick the one you operate from on the Contests page in Settings.",
         if self.sat_tune.as_ref().map(|st| &st.label) != tp.as_ref().map(|(label, ..)| label) {
             self.sat_tone_note = None;
         }
+        // The newest choice of bird, or of none: one waiting for a key to go up is older.
+        self.sat_pick_waiting = None;
         match tp {
             Some((label, index, t)) => {
                 // ⚠️ THE ROW PIN. While a pass is ENGAGED, a re-pick naming the
@@ -29003,7 +29023,14 @@ Pick the one you operate from on the Contests page in Settings.",
         &mut self,
         tp: (String, usize, tempo_core::doppler::Transponder),
     ) -> Result<(), String> {
-        let downlink_mhz = tp.2.downlink_centre_hz as f64 / 1_000_000.0;
+        self.sat_hold_refusal(&tp.2)?;
+        self.set_sat_transponder(Some(tp));
+        Ok(())
+    }
+
+    /// Why [`Self::hold_sat_transponder`] holds nothing for `tp`, if it does not.
+    fn sat_hold_refusal(&self, tp: &tempo_core::doppler::Transponder) -> Result<(), String> {
+        let downlink_mhz = tp.downlink_centre_hz as f64 / 1_000_000.0;
         let another_radio = self
             .settings
             .radios
@@ -29020,7 +29047,6 @@ Pick the one you operate from on the Contests page in Settings.",
                 ),
             });
         }
-        self.set_sat_transponder(Some(tp));
         Ok(())
     }
 
@@ -29038,9 +29064,11 @@ Pick the one you operate from on the Contests page in Settings.",
         }
         self.sat_pass_engaged = on;
         if on {
+            // The pass may be the waiting pick's, which pins its own row when it is made.
             self.sat_row_pin = self
                 .sat_tune
                 .as_ref()
+                .filter(|_| self.sat_pick_waiting.is_none())
                 .and_then(|st| st.index.map(|i| (i, st.transponder)));
         } else {
             self.sat_row_pin = None;

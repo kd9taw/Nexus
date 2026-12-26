@@ -6961,6 +6961,8 @@ struct RadioLoop {
     /// selected ahead of it; `Engine::hold_split_changes`), as of the top of this tick; and whether
     /// the transmission is a CW message of Nexus's own, whose next word still goes out first.
     split_waits: bool,
+    /// A picked bird waits for the radio to stop transmitting ([`RadioLoop::hold_sat_picks`]).
+    pick_waits: bool,
     split_waits_for_cw: bool,
     /// Every split change waits for the radio to stop transmitting, as of the top of this tick
     /// ([`Self::split_waits`], `Engine::hold_split_changes`): the owed split off's resend waits with
@@ -7764,6 +7766,7 @@ impl RadioLoop {
             split_inferred_keyed: false,
             split_write_pending: false,
             split_waits: false,
+            pick_waits: false,
             split_waits_for_cw: false,
             hold_split: false,
             retune_held: false,
@@ -12624,6 +12627,7 @@ impl RadioLoop {
             && !self.radio_left()
             && !self.retune_held
             && !self.split_waits_for_a_key_up()
+            && !self.pick_waits_for_a_key_up()
             && self.split_written_unread.is_none()
     }
 
@@ -12683,6 +12687,30 @@ impl RadioLoop {
                 || self.tuning_keyed
                 || self.voice_until_ms.is_some()
                 || self.split_waits_for_cw)
+    }
+
+    /// ⭐ A bird picked while the radio transmits waits for the key to go up, on every radio
+    /// (`tempo_app` `engine/sat_pick.rs`). Told as each step begins, so that a pick made now is taken
+    /// by the step whole, as one made between two steps is.
+    fn hold_sat_picks(&mut self, engine: &Arc<Mutex<Engine>>, rig: &Rig, now: f64) {
+        let mut eng = engine_lock(engine);
+        let keyed =
+            !self.may_move_the_vfo(&eng, now) || rig.keyed || self.atu_cycle_left(now).is_some();
+        eng.hold_sat_picks(keyed, now.max(0.0) as u64);
+        self.pick_waits = eng.sat_pick_waiting().is_some();
+    }
+
+    /// …and once it is up the pick is made on the next step, ahead of any new key. The transmission
+    /// it waits for is never cut short by it.
+    fn pick_waits_for_a_key_up(&self) -> bool {
+        self.pick_waits
+            && !(self.holds_tx()
+                || self.tuning_keyed
+                || self.manual_ptt_applied
+                || self.voice_until_ms.is_some()
+                || self.flex_voice_until_ms.is_some()
+                || self.voice_tee_until_ms.is_some()
+                || self.tick_now < self.cw_keying_until + CW_WORD_GAP_MS)
     }
 
     /// The monotonic clock the microphone's timing is measured on (see `mono_origin`).
@@ -14484,6 +14512,7 @@ impl RadioLoop {
         // Remote TX expiry is station-owned and does not depend on the host
         // receiving another socket message. Native operation has no permit.
         engine_lock(engine).poll_remote_transmit(self.mono_now(now));
+        self.hold_sat_picks(engine, rig, now);
         self.split_off_watch(engine, rig);
 
         // Continuously fold captured audio into the rolling RX window. Always drain the soundcard
@@ -15020,7 +15049,8 @@ impl RadioLoop {
             // dial push waits on it (`can_push_dial`), and a key of Nexus's in that window went
             // out on the old dial with the licence gate judging the new one.
             let retune_held = (self.radio_keyed_at_the_radio() || self.operator_keyed())
-                && ((self.split_write_pending && !self.split_waits_for_cw)
+                && (self.pick_waits
+                    || (self.split_write_pending && !self.split_waits_for_cw)
                     || (dial != 0 && dial != self.last_dial)
                     || (!md.trim().is_empty() && md != self.last_mode));
             self.retune_held = retune_held;

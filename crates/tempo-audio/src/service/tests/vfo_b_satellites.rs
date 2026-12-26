@@ -867,3 +867,5 @@ fn an_ordinary_split_on_b_goes_out_behind_an_a_select() {
         assert_eq!(p.transmits_on(), 144_250_000, "{s:?}");
     }
 }
+
+mod keyed_pick;
