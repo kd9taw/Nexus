@@ -1101,7 +1101,8 @@ export function MapView({
   const scrubHour = scrubMs != null ? new Date(scrubMs).getUTCHours() : null
   // Amateur satellites — polled only while the layer is on (subpoints move
   // ~4°/min; 30 s keeps dots honest without hammering the 10-min view cache).
-  const [nativeSats, setSats] = useState<SatView | null>(null)
+  // Undefined until the station answers; null is its answer that it has none.
+  const [nativeSats, setSats] = useState<SatView | null | undefined>(undefined)
   const sats=nativeSats
   // Satellite hitboxes, captured at draw time (positions interpolate every tick,
   // so hit-testing must read what was actually drawn, not recompute).
@@ -1122,7 +1123,7 @@ export function MapView({
   const satsOn = layers.sats.visible
   useEffect(() => {
     if (!satsOn) {
-      setSats(null)
+      setSats(undefined)
       return
     }
     let live = true
@@ -1650,7 +1651,8 @@ export function MapView({
   // Proton polar-cap absorption — fetched only while the layer is on (the
   // backend caches the GOES feed 5 min; a matching poll is ample). Null =
   // no proton data (offline); empty points = quiet sky. Both draw nothing.
-  const [nativePca, setPca] = useState<PcaView | null>(null)
+  // Undefined until the station answers; null is its answer that it has none.
+  const [nativePca, setPca] = useState<PcaView | null | undefined>(undefined)
   const pca=nativePca
   const pcaOn = layers.pca.visible
   // NOAA's D-RAP grid is the cap while it is current, else the model (capsNow `capPicture`); never
@@ -1669,7 +1671,7 @@ export function MapView({
   const pcaChip = pcaOn && capShown(pca, capPic)
   useEffect(() => {
     if (!pcaOn) {
-      setPca(null)
+      setPca(undefined)
       return
     }
     let live = true
@@ -3704,11 +3706,11 @@ export function MapView({
         mufBands: mufRingLines.length,
         reach: reachLines.length,
         ota: ota || otaKnown ? otaSpots.length + myParks.length : null,
-        sats: sats ? sats.birds.length : null,
+        sats: sats === undefined ? null : (sats?.birds.length ?? 0),
         aprs: aprs?.length ?? 0,
         beam: beamAz != null,
         coverage: (coverageDim === 'zones' ? workedZones : workedGrids)?.size ?? null,
-        cap: capPic,
+        cap: pca === null ? 'none' : capPic,
         aurora: auroraOval == null ? null : auroraPic,
       })
   const notesKey = JSON.stringify(notes)
@@ -3946,7 +3948,7 @@ export function MapView({
       })
     }
     if (hit.kind === 'sat') {
-      return satTooltip(hit.name, hit.chased, sats, Date.now() / 1000, !!onSelectSat, units)
+      return satTooltip(hit.name, hit.chased, sats ?? null, Date.now() / 1000, !!onSelectSat, units)
     }
     return `${spotTooltip(hit.sp)}${workHint}`
   }

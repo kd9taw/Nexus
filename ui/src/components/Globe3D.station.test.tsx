@@ -183,4 +183,12 @@ describe('the station the globe follows', () => {
     expect(g.label('liveSpots')!.parentElement!.textContent).toContain(t('map.layer.why.noSpots'))
     expect(heard.mock.lastCall![0].paths).toBe(t('map.layer.why.noStation'))
   })
+
+  it('says so when the station answers that it has no proton reading, and no satellites', async () => {
+    const heard = vi.fn()
+    const g = await globe({ onLayerNotes: heard })
+    for (const k of ['pca', 'sats']) if (!g.label(k)!.querySelector('input')!.checked) await g.tick(k)
+    expect(heard.mock.lastCall![0].pca).toBe(t('map.layer.pca.none'))
+    expect(heard.mock.lastCall![0].sats).toBe(t('map.layer.why.noSats'))
+  })
 })

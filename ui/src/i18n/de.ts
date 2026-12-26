@@ -5283,6 +5283,7 @@ export const DE: PartialCatalog = {
   "map.layer.pca.quiet": "kein Protonenereignis (unter S1): nichts gezeichnet",
   "map.layer.pca.stale": "Protonenmessung veraltet ({{time}}): nichts gezeichnet",
   "map.layer.pca.ahead": "Protonenmessung ist später datiert als die Uhr der Station ({{time}}): nichts gezeichnet",
+  "map.layer.pca.none": "noch kein Protonenmesswert: nichts gezeichnet",
   "map.layer.pca.unknown": "diese Station meldet nicht, ob ein Protonenereignis läuft: nichts gezeichnet",
   "map.layer.pca.undated": "Protonenmessung ohne Zeit: nichts gezeichnet",
   "map.layer.coast.label": "Küstenlinien",

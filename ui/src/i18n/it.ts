@@ -4911,6 +4911,7 @@ export const IT: PartialCatalog = {
   "map.layer.pca.quiet": "nessun evento protonico (sotto S1): nulla disegnato",
   "map.layer.pca.stale": "lettura dei protoni non aggiornata ({{time}}): nulla disegnato",
   "map.layer.pca.ahead": "lettura dei protoni datata oltre l'orologio della stazione ({{time}}): nulla disegnato",
+  "map.layer.pca.none": "ancora nessuna lettura dei protoni: nulla disegnato",
   "map.layer.pca.unknown": "questa stazione non indica se è in corso un evento protonico: nulla disegnato",
   "map.layer.pca.undated": "la lettura dei protoni non ha un orario: nulla disegnato",
   "map.layer.coast.label": "Coste",

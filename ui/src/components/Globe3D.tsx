@@ -681,10 +681,12 @@ function Globe3DView({
   // Self-fetched space-weather feeds (aurora + PCA come from their own polls, like the 2-D map).
   const [nativeAuroraPts, setAuroraPts] = useState<AuroraPoint[]>([])
   const auroraPts=nativeAuroraPts
-  const [nativePca, setPca] = useState<PcaView | null>(null)
+  // Undefined until the station answers; null is its answer that it has none.
+  const [nativePca, setPca] = useState<PcaView | null | undefined>(undefined)
   const pca=nativePca
   const [auroraOval, setAuroraOval] = useState<AuroraOval | null>(null)
-  const [nativeSats, setSats] = useState<SatView | null>(null)
+  // Undefined until the station answers; null is its answer that it has none.
+  const [nativeSats, setSats] = useState<SatView | null | undefined>(undefined)
   const sats=nativeSats
   // ★/All chip state + star-set revision, synced by SAT_CHASE_EVENT. Without
   // these in the sat-scene deps the chip's flip reached the 3-D sky only on
@@ -1340,7 +1342,7 @@ function Globe3DView({
   // Self-fetch PCA while its layer is on (~5 min).
   useEffect(() => {
     if (!show.pca) {
-      setPca(null)
+      setPca(undefined)
       return
     }
     let live = true
@@ -1531,7 +1533,7 @@ function Globe3DView({
   const needSats = show.sats || passBirdKey != null
   useEffect(() => {
     if (!needSats) {
-      setSats(null)
+      setSats(undefined)
       return
     }
     let live = true
@@ -2335,10 +2337,10 @@ function Globe3DView({
     openings: prop?.openings?.length ?? 0,
     flare: flareFoot != null,
     muf: (muf ?? []).filter((m) => m.mufMhz != null).length,
-    sats: sats ? sats.birds.length : null,
+    sats: sats === undefined ? null : (sats?.birds.length ?? 0),
     coverage: coverageKnown ? workedGrids.length : null,
     pass: livePass != null,
-    cap: capPic,
+    cap: pca === null ? 'none' : capPic,
     aurora: auroraOval == null ? null : auroraPic,
   })
   const notesKey = JSON.stringify(notes)

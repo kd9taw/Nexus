@@ -4347,6 +4347,7 @@ export const EN = {
   'map.layer.pca.quiet': 'no proton event (below S1): nothing drawn',
   'map.layer.pca.stale': 'proton reading out of date ({{time}}): nothing drawn',
   'map.layer.pca.ahead': 'proton reading dated ahead of the station’s clock ({{time}}): nothing drawn',
+  'map.layer.pca.none': 'no proton reading yet: nothing drawn',
   'map.layer.pca.unknown': 'this station does not say whether a proton event is on: nothing drawn',
   'map.layer.pca.undated': 'proton reading has no time: nothing drawn',
   'map.layer.coast.label': 'Coastlines',

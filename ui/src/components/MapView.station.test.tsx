@@ -202,4 +202,23 @@ describe('the 2-D Layers panel', () => {
     expect(m.row('paths')!.querySelector('.map-layer-note')).toBeNull()
     expect(heard.mock.lastCall![0].liveSpots).toBeUndefined()
   })
+
+  it('says so when the station answers that it has no proton reading, and no satellites', async () => {
+    const heard = vi.fn()
+    const m = await map({ onLayerNotes: heard })
+    for (const k of ['pca', 'sats'] as const) {
+      const box = m.row(k)!.querySelector<HTMLInputElement>('input[type=checkbox]')!
+      if (!box.checked) await act(async () => void fireEvent.click(box))
+    }
+    expect(m.row('pca')!.textContent).toContain(t('map.layer.pca.none'))
+    expect(m.row('sats')!.textContent).toContain(t('map.layer.why.noSats'))
+    // Not answered yet is not "none".
+    vi.mocked(api.getPca).mockReturnValue(new Promise(() => {}))
+    const box = m.row('pca')!.querySelector<HTMLInputElement>('input[type=checkbox]')!
+    await act(async () => void fireEvent.click(box))
+    await act(async () => void fireEvent.click(box))
+    expect(box.checked).toBe(true)
+    expect(m.row('pca')!.querySelector('.map-layer-note')).toBeNull()
+    vi.mocked(api.getPca).mockResolvedValue(null)
+  })
 })

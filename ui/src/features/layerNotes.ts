@@ -24,14 +24,16 @@ export interface LayerFacts {
   mufBands?: number
   reach?: number
   ota?: number | null
+  /** Null = no answer yet; an answer without satellites is 0. */
   sats: number | null
   aprs?: number
   beam?: boolean
   coverage: number | null
   /** Whether a pass is being tracked (the globe's scene). */
   pass?: boolean
-  /** The polar cap and the aurora as they are drawn now (capsNow); null = off, or no answer yet. */
-  cap: CapPicture | null
+  /** The polar cap and the aurora as they are drawn now (capsNow); null = off, or no answer yet; 'none' = the station
+   *  answered that it has no proton reading. */
+  cap: CapPicture | null | 'none'
   aurora: AuroraPicture | null
 }
 
@@ -45,7 +47,8 @@ function stationNote(s: MapStation | null): string | null {
   return s.ll || !s.settled ? null : t('map.layer.why.noPosition', { call: s.call })
 }
 
-function capNote(p: CapPicture | null): string | null {
+function capNote(p: CapPicture | null | 'none'): string | null {
+  if (p === 'none') return t('map.layer.pca.none')
   if (p?.source !== 'none') return null
   if (p.why === 'quiet') return t('map.layer.pca.quiet')
   if (p.why === 'stale' && p.protonsAt != null) return t('map.layer.pca.stale', { time: zoneStamp(p.protonsAt) })

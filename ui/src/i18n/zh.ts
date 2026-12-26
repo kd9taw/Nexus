@@ -11643,6 +11643,7 @@ export const ZH: PartialCatalog = {
   "map.layer.pca.quiet": "无质子事件（低于 S1）：未绘制",
   "map.layer.pca.stale": "质子读数已过期（{{time}}）：未绘制",
   "map.layer.pca.ahead": "质子读数的日期晚于台站时钟（{{time}}）：未绘制",
+  "map.layer.pca.none": "还没有质子读数：未绘制",
   "map.layer.pca.unknown": "本台站未说明是否有质子事件：未绘制",
   "map.layer.pca.undated": "质子读数没有时间：未绘制",
   "prop.kpNow.measured": "Kp {{kp}} 实测 {{time}}",

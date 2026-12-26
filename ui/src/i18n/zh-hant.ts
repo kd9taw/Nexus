@@ -11645,6 +11645,7 @@ export const ZH_HANT: PartialCatalog = {
   "map.layer.pca.quiet": "無質子事件（低於 S1）：未繪製",
   "map.layer.pca.stale": "質子讀數已過期（{{time}}）：未繪製",
   "map.layer.pca.ahead": "質子讀數的日期晚於台站時鐘（{{time}}）：未繪製",
+  "map.layer.pca.none": "還沒有質子讀數：未繪製",
   "map.layer.pca.unknown": "本台站未說明是否有質子事件：未繪製",
   "map.layer.pca.undated": "質子讀數沒有時間：未繪製",
   "prop.kpNow.measured": "Kp {{kp}} 實測 {{time}}",
