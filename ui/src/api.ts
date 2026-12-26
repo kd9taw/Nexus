@@ -6,7 +6,7 @@
 
 import type { RemoteStationAction, RemoteStationStatus } from './remote-native/types'
 import { pollSingleFlight } from './singleFlight'
-import { setSoundsOnAir, setSoundsOutputRefused } from './alerts'
+import { setSoundsOnAir, setSoundsOutputRefused, type SoundClip } from './alerts'
 import { isOnAir } from './types'
 import { t } from './i18n'
 import { isStreamInput } from './remote-native/stream-input'
@@ -5838,6 +5838,19 @@ export async function pickJs8SoundFile(): Promise<string | null> {
  *  device), 'noDevice' or 'failed'. */
 export async function playJs8SoundHere(event: string, file: string | null, route?: Js8SoundRoute): Promise<{ fileRefused: string | null }> {
   return invoke<{ fileRefused: string | null }>('play_js8_sound', { event, file, device: route?.device ?? null, txDevices: route?.txDevices ?? null })
+}
+
+/** The samples of the operator's own WAV file for an alert sound (`alert_sound_samples`,
+ *  src-tauri/src/js8_sounds.rs): one Settings holds or the picker returned. Plays nothing; rejects
+ *  with why it cannot be played, by the names JS8's files use. */
+export async function alertSoundSamples(file: string): Promise<SoundClip> {
+  return invoke<SoundClip>('alert_sound_samples', { file })
+}
+
+/** `words` in this computer's own voice for `lang`, as samples (`alert_speech_samples`,
+ *  src-tauri/src/speech.rs). Plays nothing; rejects 'noVoice' or 'failed'. */
+export async function alertSpeechSamples(words: string, lang: string): Promise<SoundClip> {
+  return invoke<SoundClip>('alert_speech_samples', { words, lang })
 }
 
 /** Where Settings' Test plays a JS8 sound before Save: the form's output ('' = the system default),

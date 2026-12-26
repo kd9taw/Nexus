@@ -80,6 +80,7 @@ import { setAddedBandsMirror, setHiddenBandsMirror, setRigBand } from './feature
 import { setSwrCutoffMirror } from './swrCutoff'
 import { doubleBeep, processDecodes, setAlertSounds, txEarcon, type NeededAlert } from './alerts'
 import { useLogPromptSound } from './useLogPromptSound'
+import { useAlertClips } from './alertClips'
 import { openingToastSpec } from './openingAlert'
 import { announce } from './announce'
 import { Announcer } from './components/Announcer'
@@ -1702,6 +1703,8 @@ function App() {
   useEffect(() => {
     setAlertSounds(settings)
   }, [settings])
+  // …and the operator's own files and the spoken words are made ready before an alert needs them.
+  useAlertClips(settings)
   // #445: and which corner they stand in. Absent, or a corner this build does not know, is bottom right.
   useEffect(() => {
     setPopupCorner(settings?.popupCorner)
@@ -3684,9 +3687,10 @@ function App() {
   useEffect(() => {
     if (!snap) return
     if (prevTxRef.current !== null && prevTxRef.current !== txNow) {
-      announce(txNow ? t('shell.tx.announce.on') : t('shell.tx.announce.off'), { assertive: true })
       // Only the unkey half: at key-down the radio is on the air, where no beep plays (alerts.ts).
-      if (settings?.soundTxState && !txNow) txEarcon(false)
+      const spoken = settings?.soundTxState && !txNow && txEarcon(false)
+      // Said aloud by Nexus, it is not said by a screen reader as well.
+      if (!spoken) announce(txNow ? t('shell.tx.announce.on') : t('shell.tx.announce.off'), { assertive: true })
     }
     prevTxRef.current = txNow
   }, [snap, txNow, settings?.soundTxState])

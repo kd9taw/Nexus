@@ -81,6 +81,54 @@ export function soundToneOf(stored: unknown): SoundTone {
   return (SOUND_TONES as readonly unknown[]).includes(stored) ? (stored as SoundTone) : 'standard'
 }
 
+/** What a sound's menu offers: the built-in tones, the operator's own WAV file, or the event said
+ * aloud. Stored in the same `soundTones` map; an older Nexus reads the last two as Standard. */
+export const SOUND_CHOICES = [...SOUND_TONES, 'file', 'voice'] as const
+export type SoundChoice = (typeof SOUND_CHOICES)[number]
+
+/** The decode tick comes with every decode cycle: a word that often is chatter, so it has none. */
+export function canSpeak(sound: SoundId): boolean {
+  return sound !== 'decodeTick'
+}
+
+/** A stored choice as this build plays it: one it knows, else the standard tone. */
+export function soundChoiceOf(sound: SoundId, stored: unknown): SoundChoice {
+  if (stored === 'file' || (stored === 'voice' && canSpeak(sound))) return stored
+  return soundToneOf(stored)
+}
+
+/** What a spoken alert says, by event. */
+export type SpokenWords =
+  | 'callingYou'
+  | 'newOne'
+  | 'rareGrid'
+  | 'watched'
+  | 'cq'
+  | 'newPark'
+  | 'yourTurn'
+  | 'logThis'
+  | 'logged'
+  | 'receiving'
+
+/** The words each sound can say, the first being the one Test plays. */
+export const SOUND_WORDS: Record<SoundId, readonly SpokenWords[]> = {
+  txState: ['receiving'],
+  decodeTick: [],
+  cwTurn: ['yourTurn'],
+  logPrompt: ['logged', 'logThis'],
+  myCall: ['callingYou'],
+  newOne: ['newOne', 'rareGrid', 'watched'],
+  cq: ['cq'],
+  pota: ['newPark'],
+}
+
+/** A file or a voice, ready to play: mono 16-bit samples at `rate` (`AlertClip`,
+ * src-tauri/src/js8_sounds.rs). */
+export interface SoundClip {
+  rate: number
+  samples: number[]
+}
+
 /** The volume slider's top, in percent. 100 is the level the sounds always had. */
 export const SOUND_VOLUME_MAX_PCT = 200
 
@@ -95,7 +143,7 @@ export function soundVolumePctOf(stored: unknown): number {
  * for a settings file from before any of them: full volume, every tone standard, every beep on. */
 const SOUNDS_AS_SHIPPED = {
   volume: 1,
-  tones: {} as Partial<Record<SoundId, SoundTone>>,
+  tones: {} as Partial<Record<SoundId, SoundChoice>>,
   myCallBeep: true,
   newBeep: true,
   cqBeep: true,
@@ -118,8 +166,8 @@ export function setAlertSounds(
   }
   const stored: Record<string, unknown> =
     settings.soundTones && typeof settings.soundTones === 'object' ? settings.soundTones : {}
-  const tones: Partial<Record<SoundId, SoundTone>> = {}
-  for (const id of SOUND_IDS) tones[id] = soundToneOf(stored[id])
+  const tones: Partial<Record<SoundId, SoundChoice>> = {}
+  for (const id of SOUND_IDS) tones[id] = soundChoiceOf(id, stored[id])
   sounds = {
     volume: soundVolumePctOf(settings.soundVolumePct) / 100,
     tones,
@@ -144,10 +192,15 @@ export function setAlertSounds(
  * Neither changes anything about transmitting: they only keep sounds out of it. */
 let soundsOnAir = false
 let soundsOutputRefused: string | null = null
-/** The notes sounding now, to cut when a hold comes on. */
-const sounding = new Set<OscillatorNode>()
+/** The notes and clips sounding now, to cut when a hold comes on. */
+const sounding = new Set<AudioScheduledSourceNode>()
+/** The clip sounding now, and those waiting for it to end: words over words are no words. */
+let clipNow: { clip: SoundClip; source: AudioScheduledSourceNode } | null = null
+let clipsNext: SoundClip[] = []
 
 function cutSounding(): void {
+  clipNow = null
+  clipsNext = []
   for (const osc of sounding) {
     try {
       osc.stop()
@@ -190,7 +243,77 @@ export function subscribeSoundsOutputRefusal(fn: () => void): () => void {
   }
 }
 
-const toneFor = (id: SoundId): SoundTone => sounds.tones[id] ?? 'standard'
+/** Why no sound may play now: `onAir`, the output hold's reason, or `null`. */
+export function soundsHeldBy(): string | null {
+  return soundsOnAir ? 'onAir' : soundsOutputRefused
+}
+
+/** A sound's built-in tone: the standard one for a file or a voice that is not there to play. */
+const toneFor = (id: SoundId): SoundTone => soundToneOf(sounds.tones[id])
+
+/** The operator's files by sound, and the spoken words, as they are ready to play
+ * (`useAlertClips`). One that is not here plays as the standard tone. */
+let ownClips: { files: Partial<Record<SoundId, SoundClip>>; words: Partial<Record<SpokenWords, SoundClip>> } = {
+  files: {},
+  words: {},
+}
+
+export function setOwnClips(clips: typeof ownClips): void {
+  ownClips = clips
+}
+
+/**
+ * Play a file or a voice, under the very holds of `note`: nothing starts on the air or on an
+ * output that may be a TX audio device, and `cutSounding` ends it and drops what waits. One at a
+ * time: a second one waits for the first, and one already sounding or waiting is not said twice.
+ * The volume scales it, never past full scale. Returns whether it is heard.
+ */
+export function playClip(clip: SoundClip, volume = sounds.volume): boolean {
+  if (soundsHeldBy() !== null) return false
+  let peak = 1
+  for (const s of clip.samples) peak = Math.max(peak, Math.abs(s))
+  const level = Math.min(volume, 32768 / peak)
+  if (!(level > 0.0001) || clip.samples.length === 0) return false
+  const ctx = ensureCtx()
+  if (!ctx) return false
+  const heard = ctx.state === 'running'
+  if (clip === clipNow?.clip || clipsNext.includes(clip)) return heard
+  if (clipNow) {
+    clipsNext.push(clip)
+    return heard
+  }
+  const buffer = ctx.createBuffer(1, clip.samples.length, clip.rate)
+  buffer.getChannelData(0).set(clip.samples.map((s) => s / 32768))
+  const source = ctx.createBufferSource()
+  source.buffer = buffer
+  const gain = ctx.createGain()
+  gain.gain.value = level
+  source.connect(gain)
+  gain.connect(ctx.destination)
+  source.start()
+  sounding.add(source)
+  clipNow = { clip, source }
+  source.onended = () => {
+    sounding.delete(source)
+    if (clipNow?.source !== source) return
+    clipNow = null
+    const next = clipsNext.shift()
+    if (next) playClip(next)
+  }
+  return heard
+}
+
+/** Play the operator's own choice for a sound, a file or the event's words, else its built-in
+ * tone. Returns whether words were spoken, so that a screen reader need not say it again. */
+function play(id: SoundId, words: SpokenWords | null, tone: () => void): boolean {
+  const choice = sounds.tones[id]
+  const clip = choice === 'file' ? ownClips.files[id] : choice === 'voice' && words ? ownClips.words[words] : undefined
+  if (!clip) {
+    tone()
+    return false
+  }
+  return playClip(clip) && choice === 'voice'
+}
 
 /**
  * One oscillator note, the only place a sound is made: `peak` is the gain at full volume in the
@@ -249,37 +372,43 @@ export function doubleBeep(freq: number, tone: SoundTone = 'standard'): void {
 /** Soft, short tick — much quieter than an alert beep. The decode-batch pulse
  * (Settings, off by default): the band's rhythm for eyes-free operating. */
 function tickBeep(): void {
-  note(toneFor('decodeTick'), 0.05, 0.008, 0.07, 0.08, 340)
+  play('decodeTick', null, () => note(toneFor('decodeTick'), 0.05, 0.008, 0.07, 0.08, 340))
 }
 
 /** TX key/unkey earcon (Settings `soundTxState`, off by default): a falling two-tone on unkey,
  * the eyes-free TX pill. The rising key-down half is never heard: at key-down the radio is on the
- * air and every sound is held (`setSoundsOnAir`), so App plays only the unkey half. */
-export function txEarcon(on: boolean): void {
+ * air and every sound is held (`setSoundsOnAir`), so App plays only the unkey half, the one a file
+ * or a voice stands in for. Returns whether it was spoken. */
+export function txEarcon(on: boolean): boolean {
   const tone = toneFor('txState')
   if (on) {
     beep(660, tone)
     window.setTimeout(() => beep(880, tone), 110)
-  } else {
+    return false
+  }
+  return play('txState', 'receiving', () => {
     beep(880, tone)
     window.setTimeout(() => beep(560, tone), 110)
-  }
+  })
 }
 
 /** The CW turn cue's sound (Settings `soundCwTurn`, off by default): one short rising chirp,
  * 1.2 → 1.6 kHz in 120 ms, quieter than an alert and nothing like a ~600 Hz CW note. The cockpit
- * plays it once per over, and never while anything is keyed. */
-export function turnEarcon(): void {
-  note(toneFor('cwTurn'), 0.08, 0.01, 0.12, 0.13, 1200, 1600)
+ * plays it once per over, and never while anything is keyed. Returns whether it was spoken. */
+export function turnEarcon(): boolean {
+  return play('cwTurn', 'yourTurn', () => note(toneFor('cwTurn'), 0.08, 0.01, 0.12, 0.13, 1200, 1600))
 }
 
 /** The log prompt's sound (Settings `soundLogPrompt`, off by default; `useLogPromptSound` plays it):
  * a falling two-tone, E6 to B5, when a contact wants logging. Pitches no other alert uses, and
- * falling where the TX key and the AOS earcons rise, so the ear tells it apart. */
-export function logPromptEarcon(): void {
+ * falling where the TX key and the AOS earcons rise, so the ear tells it apart. Spoken, it says
+ * which of the two it is: `logged` by itself, or waiting for the operator to log it. */
+export function logPromptEarcon(logged = false): void {
   const tone = toneFor('logPrompt')
-  beep(1319, tone)
-  window.setTimeout(() => beep(988, tone), 120)
+  play('logPrompt', logged ? 'logged' : 'logThis', () => {
+    beep(1319, tone)
+    window.setTimeout(() => beep(988, tone), 120)
+  })
 }
 
 /** Pass-start (AOS) earcon for the ARMED satellite track (satPassAlert.ts): a
@@ -457,10 +586,16 @@ export function showNeededAlert(a: NeededAlert, onWork?: (a: NeededAlert) => voi
   const snr = a.work ? t('alerts.snr', { snr: signedDb(a.work.snr) }) : ''
   const action = onWork && a.call ? () => onWork(a) : undefined
   const work = t('alerts.action.work')
+  // Said aloud by Nexus, the pop-up is not read out by a screen reader as well.
+  let spoken: { spoken?: true } = {}
+  const said = (aloud: boolean) => {
+    if (aloud) spoken = { spoken: true }
+  }
   switch (a.kind) {
     case 'watch':
-      doubleBeep(BEEP_HZ.newdxcc, toneFor('newOne'))
+      said(play('newOne', 'watched', () => doubleBeep(BEEP_HZ.newdxcc, toneFor('newOne'))))
       pushToast(t('alerts.watch', { what: a.watch ?? '', call: who, where, snr }), 'success', 15000, {
+        ...spoken,
         alert: true,
         prominent: true,
         action,
@@ -468,8 +603,9 @@ export function showNeededAlert(a: NeededAlert, onWork?: (a: NeededAlert) => voi
       })
       return
     case 'newDxcc':
-      if (sounds.newBeep) doubleBeep(BEEP_HZ.newdxcc, toneFor('newOne'))
+      if (sounds.newBeep) said(play('newOne', 'newOne', () => doubleBeep(BEEP_HZ.newdxcc, toneFor('newOne'))))
       pushToast(t('alerts.newDxcc', { call: who, where, snr }), 'success', 15000, {
+        ...spoken,
         alert: true,
         prominent: true,
         action,
@@ -478,12 +614,12 @@ export function showNeededAlert(a: NeededAlert, onWork?: (a: NeededAlert) => voi
       return
     case 'rareGrid': {
       const tier = a.tier === 'ultraRare' ? t('alerts.tier.ultraRare') : t('alerts.tier.rare')
-      if (sounds.newBeep) doubleBeep(BEEP_HZ.newgrid, toneFor('newOne'))
+      if (sounds.newBeep) said(play('newOne', 'rareGrid', () => doubleBeep(BEEP_HZ.newgrid, toneFor('newOne'))))
       pushToast(
         t('alerts.rareGrid', { tier, grid: a.grid ? ` ${a.grid}` : '', call: who, where, snr }),
         'success',
         15000,
-        { alert: true, prominent: true, action, actionLabel: work },
+        { ...spoken, alert: true, prominent: true, action, actionLabel: work },
       )
       return
     }
@@ -495,8 +631,9 @@ export function showNeededAlert(a: NeededAlert, onWork?: (a: NeededAlert) => voi
       })
       return
     case 'myCall':
-      if (sounds.myCallBeep) beep(BEEP_HZ.mycall, toneFor('myCall'))
+      if (sounds.myCallBeep) said(play('myCall', 'callingYou', () => beep(BEEP_HZ.mycall, toneFor('myCall'))))
       pushToast(t('alerts.myCall', { call: who }), 'success', 20000, {
+        ...spoken,
         alert: true,
         prominent: true,
         action,
@@ -504,8 +641,9 @@ export function showNeededAlert(a: NeededAlert, onWork?: (a: NeededAlert) => voi
       })
       return
     case 'cq':
-      if (sounds.cqBeep) beep(BEEP_HZ.cq, toneFor('cq'))
+      if (sounds.cqBeep) said(play('cq', 'cq', () => beep(BEEP_HZ.cq, toneFor('cq'))))
       pushToast(t('alerts.cq', { call: who, where, snr, b4: workedBefore(a) }), 'info', 6000, {
+        ...spoken,
         alert: true,
         action,
         actionLabel: t('alerts.action.answer'),
@@ -522,7 +660,7 @@ const PARKS_NAMED = 5
  * hard to tell from the watch-list and new-DXCC ones. An alert, so it follows the Pop-up
  * notifications switch like the others. No button: no other pop-up opens the parks view. */
 export function showFreshParks(references: readonly string[]): void {
-  if (sounds.potaBeep) doubleBeep(880, toneFor('pota'))
+  const spoken = sounds.potaBeep && play('pota', 'newPark', () => doubleBeep(880, toneFor('pota')))
   if (references.length === 0) return
   const text =
     references.length === 1
@@ -531,5 +669,5 @@ export function showFreshParks(references: readonly string[]): void {
           count: references.length,
           parks: references.slice(0, PARKS_NAMED).join(', ') + (references.length > PARKS_NAMED ? ' …' : ''),
         })
-  pushToast(text, 'info', 8000, { alert: true })
+  pushToast(text, 'info', 8000, { alert: true, ...(spoken && { spoken }) })
 }

@@ -58,6 +58,7 @@ not_transmitting! {
     sound_log_prompt,
     sound_volume_pct,
     sound_tones,
+    sound_files,
     sat_pass_alert_sound_off,
     // What the Needed board marks and which spots alert.
     alert_confirm_tier,

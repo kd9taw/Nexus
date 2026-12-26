@@ -3132,6 +3132,22 @@ is not there while the sounds can play.
   **Lower**, **Higher**, **Bright** or **Buzzer**. A tone changes a sound's pitch or its
   character and keeps its pattern (one note or two, rising or falling), so the sounds stay
   tellable apart. A watch-list hit shares the tone of New DXCC and grid alerts.
+- **My own sound file**, in the same menu — plays a WAV file of yours for that sound. **Choose…**
+  picks it and **Test** plays it once. Up to 10 MB, of which the first 10 seconds play. A file that is missing,
+  too large, damaged or on another computer is named in a message, and the standard tone
+  plays instead. Nexus reads the file as it starts and whenever settings are saved, so one you
+  move while Nexus runs still plays until then. The file belongs to this computer: a backup
+  restored elsewhere, or a computer driving this station, plays the standard tone.
+- **Spoken**, in the same menu — your computer's own voice says what happened, in the language
+  Nexus is set to: "Calling you", "New one", "Rare grid", "On your watch list", "CQ", "New park",
+  "Your turn", "Logged", "Log this contact" or "Receiving". It works offline and needs no screen
+  reader. While one runs, it does not read out a pop-up Nexus has just spoken. The decode tick
+  has no voice. If the computer has no voice for the language, a message says so and the
+  standard tone plays: Windows and macOS can add one in their speech settings, and on Linux
+  install `espeak-ng`.
+- Your files and the voice follow **Volume** and the rule above: silent while you transmit, cut
+  short when you key, and silent while the computer's default output may be a radio's
+  transmit audio.
 - **TX / RX earcon** — "A falling tone when you unkey: know by ear that an over has
   ended. Nexus plays no sound while you transmit, so none can go out on the air."
 - **Decode-batch tick** — "A soft tick each cycle new signals are decoded — the

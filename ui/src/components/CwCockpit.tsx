@@ -1822,7 +1822,7 @@ export function CwCockpit({
     const id = `${cue.state}|${cue.hint ?? ''}`
     if (spoken.current.said.has(id)) return
     spoken.current.said.add(id)
-    if (cue.state === 'yourTurn' && turnSound) turnEarcon()
+    if (cue.state === 'yourTurn' && turnSound && turnEarcon()) return // spoken: not said by a screen reader as well
     const say = cueLamp.speech
     if (say && announceVerbosity !== 'off' && (say.at === 'needed' || announceVerbosity === 'all')) announce(say.text)
     // eslint-disable-next-line react-hooks/exhaustive-deps

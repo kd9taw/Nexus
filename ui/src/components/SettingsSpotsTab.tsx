@@ -6,8 +6,11 @@
 import type { Settings } from '../types'
 import { SettingsSection } from './SettingsSection'
 import { popupCornerOf } from '../features/popupCorner'
-import { SOUND_IDS, SOUND_TONES, SOUND_VOLUME_MAX_PCT, soundToneOf, soundVolumePctOf } from '../alerts'
-import type { SoundId, SoundTone } from '../alerts'
+import { canSpeak, SOUND_CHOICES, SOUND_IDS, SOUND_VOLUME_MAX_PCT, soundChoiceOf, soundVolumePctOf } from '../alerts'
+import type { SoundChoice, SoundId } from '../alerts'
+import { testOwnSound } from '../alertClips'
+import { pickJs8SoundFile } from '../api'
+import { js8SoundFileName } from '../features/js8Sounds'
 import { t } from '../i18n'
 import { SoundsOffNote } from './SoundsOffNote'
 import { CONTINENT_CODES } from '../features/dxccGeo'
@@ -38,7 +41,7 @@ function soundName(sound: SoundId): string {
       return t('settings.alerts.potaNewActivation.label')
   }
 }
-function toneName(tone: SoundTone): string {
+function toneName(tone: SoundChoice): string {
   switch (tone) {
     case 'standard':
       return t('settings.sounds.tone.standard')
@@ -50,6 +53,10 @@ function toneName(tone: SoundTone): string {
       return t('settings.sounds.tone.bright')
     case 'buzzer':
       return t('settings.sounds.tone.buzzer')
+    case 'file':
+      return t('settings.sounds.tone.file')
+    case 'voice':
+      return t('settings.sounds.tone.voice')
   }
 }
 // The four alerts whose beep has a switch of its own, apart from the alert's.
@@ -111,6 +118,7 @@ interface SettingsAlertsProps {
   updateNum: (key: FieldKey, value: number) => void
   update: (key: FieldKey, raw: string) => void
   locked: (key: FieldKey) => boolean
+  setAtStation: (key: FieldKey) => React.ReactNode
   alertEntityFilter: string
   setAlertEntityFilter: React.Dispatch<React.SetStateAction<string>>
   alertEntityMatches: string[]
@@ -125,13 +133,14 @@ export function SettingsAlerts({
   updateNum,
   update,
   locked,
+  setAtStation,
   alertEntityFilter,
   setAlertEntityFilter,
   alertEntityMatches,
 }: SettingsAlertsProps) {
   // #637: one sound's tone. The standard tone is the absence of an entry, so the stored map holds
   // only what the operator chose; an entry this build does not know (a later build's sound) is kept.
-  const updateSoundTone = (sound: SoundId, tone: SoundTone) => {
+  const updateSoundTone = (sound: SoundId, tone: SoundChoice) => {
     markDirty()
     setForm((prev) => {
       if (!prev) return prev
@@ -140,6 +149,12 @@ export function SettingsAlerts({
       else soundTones[sound] = tone
       return { ...prev, soundTones }
     })
+  }
+  // …and its own WAV file, a path on the station's disk: chosen at the station only.
+  const soundFilesHere = !locked('soundFiles')
+  const updateSoundFile = (sound: SoundId, path: string) => {
+    markDirty()
+    setForm((prev) => prev && { ...prev, soundFiles: { ...(prev.soundFiles ?? {}), [sound]: path } })
   }
 
   // The GEOGRAPHIC alert scope (#174). Both halves are plain add/remove on a list, and both
@@ -573,26 +588,69 @@ export function SettingsAlerts({
               ))}
 
               {/* The <option> VALUES are the persisted tones; only the labels are prose. Standard
-                  is stored as no entry, so a file that never chose a tone stays as it was. */}
+                  is stored as no entry, so a file that never chose a tone stays as it was. A sound of
+                  the operator's own shows its file, and like a spoken one can be heard with Test. */}
+              {setAtStation('soundFiles')}
               {SOUND_IDS.map((sound) => {
-                const label = t('settings.sounds.tone.label', { sound: soundName(sound) })
+                const name = soundName(sound)
+                const label = t('settings.sounds.tone.label', { sound: name })
+                const choice = soundChoiceOf(sound, form.soundTones?.[sound])
+                const file = form.soundFiles?.[sound] || null
                 return (
                   <div className="settings-field" key={sound}>
                     <label className="settings-inline-label">
                       <span className="settings-label">{label}</span>
                       <select
                         className="settings-input"
-                        value={soundToneOf(form.soundTones?.[sound])}
+                        value={choice}
                         aria-label={label}
-                        onChange={(e) => updateSoundTone(sound, soundToneOf(e.target.value))}
+                        onChange={(e) => updateSoundTone(sound, soundChoiceOf(sound, e.target.value))}
                       >
-                        {SOUND_TONES.map((tone) => (
-                          <option key={tone} value={tone}>
+                        {SOUND_CHOICES.filter((tone) => tone !== 'voice' || canSpeak(sound)).map((tone) => (
+                          <option key={tone} value={tone} disabled={tone === 'file' && !soundFilesHere}>
                             {toneName(tone)}
                           </option>
                         ))}
                       </select>
                     </label>
+                    {(choice === 'voice' || (choice === 'file' && soundFilesHere)) && (
+                      <span className="js8-sound-file">
+                        {choice === 'file' && (
+                          <>
+                            <span className="js8-sound-file-name" title={file ?? undefined}>
+                              {file ? js8SoundFileName(file) : t('settings.sounds.file.none')}
+                            </span>
+                            <button
+                              type="button"
+                              className="settings-refresh"
+                              data-setting="soundFiles"
+                              onClick={() =>
+                                void pickJs8SoundFile().then((path) => {
+                                  if (path) updateSoundFile(sound, path)
+                                })
+                              }
+                              aria-label={t('settings.js8.sound.file.choose.aria', { event: name })}
+                              title={t('settings.js8.sound.file.choose.title')}
+                            >
+                              {t('settings.js8.sound.file.choose.label')}
+                            </button>
+                          </>
+                        )}
+                        {(choice === 'voice' || file) && (
+                          <button
+                            type="button"
+                            className="settings-refresh"
+                            onClick={() =>
+                              void testOwnSound(sound, choice === 'file' ? file : null, soundVolumePctOf(form.soundVolumePct) / 100)
+                            }
+                            aria-label={t('settings.js8.sound.test.aria', { event: name })}
+                            title={t('settings.js8.sound.test.title')}
+                          >
+                            {t('settings.js8.sound.test.label')}
+                          </button>
+                        )}
+                      </span>
+                    )}
                   </div>
                 )
               })}

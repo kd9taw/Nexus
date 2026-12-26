@@ -7564,6 +7564,7 @@ export function SettingsPanel({
               updateNum={updateNum}
               update={update}
               locked={locked}
+              setAtStation={setAtStation}
               alertEntityFilter={alertEntityFilter}
               setAlertEntityFilter={setAlertEntityFilter}
               alertEntityMatches={alertEntityMatches}
