@@ -115,8 +115,10 @@ each spotted SSB station. The calls are placeholders.*
 
 **The tuning row.** **◄◄ ◄ ► ►►** step the dial, by the step in the menu beside them and
 by ten times it. **A**, **B** and **⇄** pick and swap the VFOs. **RIT** and **XIT** have
-**−** and **+**; click the name to clear one. **MEM** recalls your starred
-[Memories](memories.md): **＋** saves the frequency you are on and **≡** opens the
+**−** and **+**; click the name to clear one. With more than one radio, each keeps its own
+RIT and XIT, and they are shown again when you come back to it. Nexus shows only what it set
+itself since it started: one turned at the radio's own knob is not seen. **MEM** recalls your
+starred [Memories](memories.md): **＋** saves the frequency you are on and **≡** opens the
 Memories screen. **📢** spots a callsign to the DX cluster. **● REC** records the received
 audio (see [Record a QSO](#record-a-qso)).
 

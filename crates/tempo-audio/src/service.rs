@@ -8881,7 +8881,9 @@ impl RadioLoop {
         // hold the engine mutex across blocking serial I/O. That is the exact stall this file
         // already carries scars from — the boundary CAT block that froze the waterfall for ~1 s
         // every 15 s in every mode. Clippy's `significant_drop_in_scrutinee` caught it here.
-        let span_request = engine_lock(engine).take_scope_span_request();
+        let span_request = self
+            .engine_for_answer(engine)
+            .and_then(|mut e| e.take_scope_span_request());
         if let Some(half_hz) = span_request {
             if let Some(code) = crate::yaesu_wf::span_code_for_hz(half_hz.saturating_mul(2)) {
                 rig.send_raw_set(&crate::yaesu_wf::set_span_command(code));
@@ -8919,7 +8921,9 @@ impl RadioLoop {
         // The scope POSITION, same shape as the span above and the same reason for the scope of
         // the lock. The code arrives ready-made from `mode_code_for`, which keeps the operator in
         // whichever display family the rig is already using.
-        let mode_request = engine_lock(engine).take_yaesu_scope_mode_request();
+        let mode_request = self
+            .engine_for_answer(engine)
+            .and_then(|mut e| e.take_yaesu_scope_mode_request());
         if let Some(code) = mode_request {
             rig.send_raw_set(&crate::yaesu_wf::set_mode_command(code));
             // Read it back SOON, but not in this tick — the first read after a set is answered with
@@ -16499,17 +16503,19 @@ impl RadioLoop {
                 // Native-scope CONTROL one-shots from the UI (span/ref/mode). These are short 27
                 // CAT frames (NOT the waveform stream), so no 115200 requirement — but they share
                 // the half-duplex bus, so hold them until unkey (same reason the stream pauses).
-                // Held, too, on a switch the handoff has not seen (W0): this daemon is the radio
-                // being left, and the requests are the incoming radio's.
-                if !keyed_now && !self.switch_unhanded {
-                    let (span, refl, fixed) = {
-                        let mut e = engine_lock(engine);
-                        (
-                            e.take_scope_span_request(),
-                            e.take_scope_ref_request(),
-                            e.take_scope_fixed_request(),
-                        )
-                    };
+                // Held, too, on a switch the handoff has not seen, or has not made yet: this daemon
+                // is the radio being left, and the requests are the incoming radio's.
+                if !keyed_now {
+                    let (span, refl, fixed) = self
+                        .engine_for_answer(engine)
+                        .map(|mut e| {
+                            (
+                                e.take_scope_span_request(),
+                                e.take_scope_ref_request(),
+                                e.take_scope_fixed_request(),
+                            )
+                        })
+                        .unwrap_or_default();
                     if let Some(hz) = span {
                         // ⭐ ISSUE #275: SAY SO WHEN THE RADIO REFUSES IT. The result used to be
                         // dropped here and again in the cockpit's `.catch(() => {})`, so on an
@@ -17963,10 +17969,10 @@ impl RadioLoop {
                                 // picked since is not on the radio yet, so its width waits for the
                                 // tick that puts it there.
                                 let width_req = {
-                                    let mut eng = engine_lock(engine);
-                                    (eng.passband_context() == width_context)
-                                        .then(|| eng.take_passband_request())
-                                        .flatten()
+                                    // …and of the radio in hand (`Self::engine_for_answer`).
+                                    self.engine_for_answer(engine)
+                                        .filter(|eng| eng.passband_context() == width_context)
+                                        .and_then(|mut eng| eng.take_passband_request())
                                 };
                                 let data = width_refused_by_data_mode(&self.last_mode, mode);
                                 match (width_req, native, data) {
@@ -18122,10 +18128,11 @@ impl RadioLoop {
                                 // (`station_keyed`), it waits for receive.
                                 let keyed = self.station_keyed(now);
                                 let shift_req = {
-                                    let mut eng = engine_lock(engine);
-                                    (!keyed && eng.passband_context() == width_context)
-                                        .then(|| eng.take_if_shift_request())
-                                        .flatten()
+                                    self.engine_for_answer(engine)
+                                        .filter(|eng| {
+                                            !keyed && eng.passband_context() == width_context
+                                        })
+                                        .and_then(|mut eng| eng.take_if_shift_request())
                                 };
                                 if let Some((hz, asked)) = shift_req {
                                     // ⛔ NEVER IN A DATA MODE (`shift_refused_by_data_mode`, the
@@ -18171,10 +18178,11 @@ impl RadioLoop {
                                 // wait for receive. A part not sent, or not taken, leaves the
                                 // screen, and its last reading shows again.
                                 let contour_req = {
-                                    let mut eng = engine_lock(engine);
-                                    (!keyed && eng.passband_context() == width_context)
-                                        .then(|| eng.take_contour_request())
-                                        .flatten()
+                                    self.engine_for_answer(engine)
+                                        .filter(|eng| {
+                                            !keyed && eng.passband_context() == width_context
+                                        })
+                                        .and_then(|mut eng| eng.take_contour_request())
                                 };
                                 if let Some((asked, caps, ctx)) = contour_req {
                                     // ⛔ NEVER IN A DATA MODE, by the IF shift's own rule: a radio
@@ -18317,8 +18325,14 @@ impl RadioLoop {
                         // Apply any pending DSP-func toggle from the UI promptly — the dial read
                         // proved the link is alive. Drain under the lock, RELEASE it, then do the
                         // set_func TCP round-trip so the UI thread never blocks on the socket.
-                        let func_reqs =
-                            Some(engine_lock(engine)).map(|mut e| e.take_func_requests());
+                        //
+                        // ⛔ This, and every request below, is taken only while the radio in use is
+                        // the one in hand (`Self::engine_for_answer`). While a switch waits, or
+                        // once one came inside this poll, it was asked of the next radio, and is
+                        // left for it (`tempo_app::engine::radio_requests`).
+                        let func_reqs = self
+                            .engine_for_answer(engine)
+                            .map(|mut e| e.take_func_requests());
                         if let Some(reqs) = func_reqs {
                             let mut changed = false;
                             for i in 0..RIG_FUNCS.len() {
@@ -18361,7 +18375,10 @@ impl RadioLoop {
                                 .filter(|f| !native_names && f.commandable());
                             let names_sub = native_names || hamlib.is_some();
                             // Drained under the lock, the lock RELEASED, then the CAT writes.
-                            let writes = engine_lock(engine).take_sub_level_requests(names_sub);
+                            let writes = self
+                                .engine_for_answer(engine)
+                                .map(|mut e| e.take_sub_level_requests(names_sub))
+                                .unwrap_or_default();
                             for w in writes {
                                 let ok = match hamlib {
                                     Some(f) => f
@@ -18597,8 +18614,9 @@ impl RadioLoop {
                         // Apply pending RIT/XIT/VFO clarifier requests (CAT-panel controls). Drain
                         // under the lock, RELEASE it, then do the CAT round-trip. Write-only +
                         // optimistic — the snapshot already mirrors the commanded value.
-                        if let Some(hz) =
-                            Some(engine_lock(engine)).and_then(|mut e| e.take_rit_apply())
+                        if let Some(hz) = self
+                            .engine_for_answer(engine)
+                            .and_then(|mut e| e.take_rit_apply())
                         {
                             let _ = rig.set_rit(hz);
                         }
@@ -18625,14 +18643,18 @@ impl RadioLoop {
                         // closes the inference gap and the polled one; it cannot close what
                         // nothing can observe.
                         if !self.operator_keyed() {
-                            self.select_a_again(&mut engine_lock(engine), now);
-                            if let Some(hz) =
-                                Some(engine_lock(engine)).and_then(|mut e| e.take_xit_apply())
+                            if let Some(mut eng) = self.engine_for_answer(engine) {
+                                self.select_a_again(&mut eng, now);
+                            }
+                            if let Some(hz) = self
+                                .engine_for_answer(engine)
+                                .and_then(|mut e| e.take_xit_apply())
                             {
                                 let _ = rig.set_xit(hz);
                             }
-                            if let Some(vfo_b) =
-                                Some(engine_lock(engine)).and_then(|mut e| e.take_vfo_apply())
+                            if let Some(vfo_b) = self
+                                .engine_for_answer(engine)
+                                .and_then(|mut e| e.take_vfo_apply())
                             {
                                 // Every split command sent so far went out before this select.
                                 self.note_split_reselected_vfo_a(engine, rig);
@@ -29972,6 +29994,7 @@ mod tests {
     mod ptt_lines;
     mod radio_loop_pins;
     mod radio_not_in_use;
+    mod radio_switch_requests;
     mod readback_coverage;
     mod receive_source;
     mod receiver_follow;

@@ -505,14 +505,7 @@ impl Request {
                 return Err(Reason::HardwareUnavailable);
             }
         }
-        if engine.pending_func.iter().any(Option::is_some)
-            || engine.pending_passband.is_some()
-            || engine.pending_atu_tune.is_some()
-            || engine.pending_scope_span.is_some()
-            || engine.pending_yaesu_scope_mode.is_some()
-            || engine.pending_scope_ref.is_some()
-            || engine.pending_scope_fixed.is_some()
-        {
+        if engine.radio_request_waits() {
             // Let the native owner finish the local radio's pending gesture.
             // Selection must neither consume it nor apply it on another rig.
             return Err(Reason::StationBusy);
@@ -1305,7 +1298,9 @@ mod tests {
 
     #[test]
     fn selection_leaves_pending_local_hardware_commands_with_the_original_radio() {
-        let pending: [fn(&mut Engine); 7] = [
+        let pending: [fn(&mut Engine); 9] = [
+            |e| e.pending_if_shift = Some((400, e.passband_context())),
+            |e| e.pending_atu_bypass = Some(1),
             |e| e.pending_func[0] = Some(true),
             |e| e.pending_passband = Some((1800, e.passband_context())),
             |e| e.pending_atu_tune = Some(1),
