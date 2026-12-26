@@ -600,7 +600,7 @@ A radio that is switched off does not count as hearing nobody. Nexus sees that w
 it stops, or when rig control stops answering. If your sound interface keeps running without the
 radio and you use no rig control, Nexus cannot tell. The other way round, if rig control fails and
 the radio plays on, Nexus takes the radio for switched off while you decode nobody: after an hour
-and a half or so without rig control, the next opening you decode is listed but not announced.
+and a half or so of that with no feed connected, the next opening is listed but not announced.
 
 Until the usual is known, a busy band is listed as open with the words "Active; whether it is
 more than usual is not known", and there is no alert. Once the usual is known they become "Active, no more than usual"

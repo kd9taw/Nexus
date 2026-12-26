@@ -2851,6 +2851,21 @@ fn opening_feeds(health: &SharedHealth) -> propagation::Feeds {
     }
 }
 
+/// What the radio shows of its hearing, for the opening detector.
+fn opening_receiver(
+    radio: &tempo_app::dto::RadioStatus,
+    id: u32,
+    decoded: bool,
+) -> propagation::Receiver {
+    propagation::Receiver {
+        radio: id,
+        level: radio.rx_level,
+        cat_ok: radio.cat_ok,
+        decoded,
+        transmitting: radio.transmitting,
+    }
+}
+
 /// The cluster pills of a window that follows another window's logins ([`cluster_share`]). They
 /// claim a connection only while the relay is up AND the other window says it is logged in: a
 /// follower holds no session, so its own flags prove nothing. Spot ages are this window's own,
@@ -12925,13 +12940,11 @@ async fn get_propagation(
                     ),
                 });
                 let since = now_unix() - propagation::OpeningConfig::default().short_w;
-                receiver = Some(propagation::Receiver {
-                    radio: eng.settings().active_radio,
-                    level: snap.radio.rx_level,
-                    cat_ok: snap.radio.cat_ok,
-                    decoded: local_spots.iter().any(|s| s.time > since),
-                    transmitting: snap.radio.transmitting,
-                });
+                receiver = Some(opening_receiver(
+                    &snap.radio,
+                    eng.settings().active_radio,
+                    local_spots.iter().any(|s| s.time > since),
+                ));
             }
         }
         (local_spots, listening, receiver)
@@ -13733,6 +13746,30 @@ mod served_advisory_tests {
         let fresh =
             super::connect_board(cached(NOW - 60), "KD9TAW".into(), "EN52".into(), None, NOW);
         assert!(fresh.bands.iter().any(|b| !b.modeled.is_empty()));
+    }
+
+    /// The detector is told the radio's own level, rig control state and over, each as it is: with
+    /// any of them left out, a radio that was switched off would count as hearing nobody.
+    #[test]
+    fn the_detector_is_told_what_the_radio_shows_of_its_hearing() {
+        let engine = tempo_app::engine::Engine::new("KD9TAW", "EN52", 0);
+        let mut radio = engine.snapshot().radio;
+        for cat_ok in [None, Some(false), Some(true)] {
+            for (rx_level, transmitting, decoded) in [(0.0, true, false), (0.25, false, true)] {
+                (radio.rx_level, radio.cat_ok) = (rx_level, cat_ok);
+                radio.transmitting = transmitting;
+                assert_eq!(
+                    super::opening_receiver(&radio, 7, decoded),
+                    propagation::Receiver {
+                        radio: 7,
+                        level: rx_level,
+                        cat_ok,
+                        decoded,
+                        transmitting,
+                    }
+                );
+            }
+        }
     }
 
     /// The TV summary page shows what the tracker says of the bands, and of one that is only listed
@@ -73798,6 +73835,7 @@ mod tests {
         // The feeds are there by their connections, and the TV page reads the tracker's openings.
         assert!(prop[detect..join].contains("opening_feeds(&health),"));
         assert!(prop[detect..join].contains("listening.filter(|_| hears),"));
+        assert!(prop.contains("receiver = Some(opening_receiver("));
         assert!(prop[detect..join].contains("kept.openings.clone_from(&snap.openings);"));
         assert!(body("\nfn opening_feeds(").contains("region: PSKR_REGION_CONNECTED.load("));
         assert!(body("\nfn start_pskr_region_feed(").contains("&PSKR_REGION_CONNECTED,"));
