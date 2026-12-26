@@ -1609,3 +1609,51 @@ fn a_repeated_report_is_answered_until_the_watchdog() {
         assert!(e.snapshot().radio.tx_watchdog, "{tier:?}: the watchdog");
     }
 }
+
+/// The late RR73 for a repeated R-report, and the answers to a partner that keeps asking, stay
+/// behind the transmit lock: with the radio on a memory channel no period keys. Back on a VFO the
+/// contact goes on, exactly as it does after a split whose transmit frequency is unknown.
+#[test]
+fn the_late_rr73_and_the_repeats_stay_behind_the_memory_lock() {
+    let mut seen = Vec::new();
+    for memory in [true, false] {
+        let lock = |e: &mut Engine| {
+            e.settings.split_detect_enabled = true;
+            if memory {
+                e.observe_rig_on_memory();
+            } else {
+                e.observe_rig_split(true, None);
+            }
+        };
+        let mut log = Vec::new();
+        let mut e = station();
+        let cq = run_to_rr73(&mut e);
+        lock(&mut e);
+        hear(&mut e, "KD9TAW W1AW R-12", -12, 106);
+        assert_eq!(key(&mut e, 106), None, "locked: no RR73");
+        assert_eq!(e.snapshot().radio.tx_locked_on_memory, memory);
+        assert!(!e.snapshot().radio.tx_allowed);
+        e.observe_rig_split(false, None);
+        for slot in [108, 110, 112] {
+            log.push(key(&mut e, slot));
+        }
+        assert!(log.iter().filter(|s| s.as_deref() == Some(RR73)).count() <= 1);
+        assert_eq!(log[2].as_deref(), Some(cq.as_str()));
+
+        let ask = "KD9TAW W1AW -12";
+        let mut e = station();
+        work(&mut e, ask, -12, 100);
+        assert_eq!(key(&mut e, 100).as_deref(), Some(TX3));
+        lock(&mut e);
+        for n in 1..=12 {
+            hear(&mut e, ask, -12, 100 + 2 * n);
+            assert_eq!(key(&mut e, 100 + 2 * n), None, "locked ask {n}");
+        }
+        e.observe_rig_split(false, None);
+        hear(&mut e, ask, -12, 126);
+        log.push(key(&mut e, 126));
+        assert_eq!(log[3].as_deref(), Some(TX3), "back on a VFO");
+        seen.push(log);
+    }
+    assert_eq!(seen[0], seen[1]);
+}
