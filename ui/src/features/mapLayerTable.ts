@@ -32,6 +32,7 @@ export type LayerKey =
   | 'liveSpots'
   | 'stations'
   | 'paths'
+  | 'onlyStation'
   | 'txPaths'
   | 'rxPaths'
   | 'dxped'
@@ -82,7 +83,10 @@ export const DEFAULT_LAYERS: Record<LayerKey, Layer> = {
   openings: { visible: true, opacity: 0.8 },
   liveSpots: { visible: true, opacity: 0.9 },
   stations: { visible: true, opacity: 1 },
+  // The line to the station you work, have selected or are reading in the Logbook (features/mapStation).
   paths: { visible: true, opacity: 1 },
+  // That station alone: the other stations' markers and lines are left out while it is on (`withoutOthers`).
+  onlyStation: { visible: false, opacity: 1 },
   // "Am I getting out" — the scarce, high-value half of the picture (5–40 paths on a
   // busy band), and the 3-D globe has drawn these arcs by default since it shipped.
   txPaths: { visible: true, opacity: 0.9 },
@@ -138,6 +142,18 @@ export function withOwnGlobePicks(L: Record<LayerKey, Layer>): Record<LayerKey, 
   for (const [k, on] of Object.entries(ownGlobePicks()) as [SharedMapLayer, boolean][]) {
     next[k] = { ...next[k], visible: on }
   }
+  return next
+}
+
+/** What Only the station you work leaves out: every layer that marks other stations, or is built from them. */
+const OTHER_STATIONS: readonly LayerKey[] = ['liveSpots', 'stations', 'txPaths', 'rxPaths', 'dxped', 'ota', 'aprs', 'heat']
+
+/** The table as it is DRAWN: the operator's own, or without the other stations while Only the station you work is
+ *  on. The ticks themselves are never touched, so unticking it brings back exactly the map there was. */
+export function withoutOthers(L: Record<LayerKey, Layer>): Record<LayerKey, Layer> {
+  if (!L.onlyStation.visible) return L
+  const next = { ...L }
+  for (const k of OTHER_STATIONS) next[k] = { ...next[k], visible: false }
   return next
 }
 

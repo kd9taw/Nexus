@@ -129,6 +129,7 @@ import { publishDashRailSwitch, type DashRailSwitch } from './components/dashRai
 import { useCommitSlices } from './features/selfFed/sliceStore'
 import { stageFeedBoards } from './features/selfFed/feeds'
 import { stageAppWidgetData } from './features/widgets/appLent'
+import { clearMapFollow, publishStation, seatOf } from './features/mapStation'
 import { ftSlicesFrom, heardYouCalls, stageFtHeardYou, stageFtSlices } from './features/selfFed/ft'
 import { stageRadio } from './features/selfFed/radio'
 import { feedTxMeters } from './components/TxMeters'
@@ -3735,6 +3736,15 @@ function App() {
   // so the window's close brings it back whichever screen the operator is on (ContestScreenWindow.tsx).
   const contestScreen = useContestScreenWindow(handleSettingsSaved)
 
+  // THE MAPS' STATION (features/mapStation): the call being worked in the section on the air — the FT QSO's, else the
+  // log strip's — and the one selected, told to every map in every window. Read only: it selects and sends nothing.
+  useEffect(clearMapFollow, [])
+  const mapSection = snap?.radio.operatingMode ?? 'digital'
+  const mapContact =
+    mapSection === 'digital' ? (snap?.link.tier === 'JS8' ? entryCalls.js8 : snap?.qso?.dxcall) : entryCalls[(mapSection === 'keyboard' ? 'psk' : mapSection) as DashRailSection]
+  const mapContactGrid = mapSection === 'digital' && mapContact === snap?.qso?.dxcall ? snap?.qso?.dxgrid : null
+  useEffect(() => publishStation('contact', seatOf(mapContact, mapContactGrid)), [mapContact, mapContactGrid])
+  useEffect(() => publishStation('selected', seatOf(activePeer)), [activePeer])
   if (!snap) {
     return (
       <div className="app loading">

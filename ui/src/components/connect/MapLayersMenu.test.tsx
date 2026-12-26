@@ -51,4 +51,15 @@ describe('the Layers menu', () => {
     expect(screen.queryByRole('checkbox', { name: label('coast') })).toBeNull()
     expect(heard).toHaveBeenCalled()
   })
+
+  it('says on each row what the layer draws, and beside one that is on with nothing to draw, why', () => {
+    const why = t('map.layer.why.noSpots')
+    render(<MapLayersMenu intent="dx" on3d={false} pins={[]} notes={{ liveSpots: why, cqzones: why }} onChanged={() => {}} />)
+    fireEvent.click(screen.getByRole('button', { name: /^Layers/ }))
+    const row = (id: string) => screen.getByRole('checkbox', { name: label(id) }).closest('.map-bar-layer')!
+    for (const l of MAP_LAYERS) if (l.flat) expect(row(l.id).querySelector('label')!.title).toBe(l.tip())
+    expect(row('liveSpots').textContent).toContain(why)
+    // Off, so nothing is said of it (control).
+    expect(row('cqzones').textContent).not.toContain(why)
+  })
 })

@@ -116,14 +116,14 @@ lighter one. The 3-D globe keeps its photo of the Earth.
 *The map style and the Layers button in the board bar, Nexus 1.26.0-beta.7. The pinned layer
 chips have folded into Layers at this width.*
 
-**The layers.** **Layers** in the board bar shows how many are on ("Layers 17/28") and opens
+**The layers.** **Layers** in the board bar shows how many are on ("Layers 17/29") and opens
 every layer in four groups, each with a tick box and, on the 2-D maps, an opacity slider:
 
 | Group | Layers |
 |---|---|
 | **Sun & sky** | Day / night (greyline), Sun and moon, Aurora oval, Flare blackout (D-RAP), Proton polar cap (PCA) |
 | **Propagation** | Ionosonde MUF, MUF bands (rings), Reach from here (modelled), Band heat (openings), Opening sectors (mode) |
-| **Stations** | Live spots (cluster/RBN), My decodes, Heard-you paths (TX), Heard-by-you paths (RX), Selected path, DXpeditions, Parks on the air, Satellites (amateur), Tracked pass, APRS stations |
+| **Stations** | Live spots (cluster/RBN), My decodes, Heard-you paths (TX), Heard-by-you paths (RX), Line to the station you work, Only the station you work, DXpeditions, Parks on the air, Satellites (amateur), Tracked pass, APRS stations |
 | **Reference** | Coastlines, US states, Grid (20°×10°), Grid labels (AA…RR), CQ zones, ITU zones, Beam heading (rotator), Range rings, My coverage (worked), Relief (World view), City lights |
 
 A layer the map on screen cannot draw stays in the list, dashed, and says why: **Tracked pass** and
@@ -134,6 +134,21 @@ layers, the ones that board is about: click a chip to turn its layer on or off.
 ![The Layers menu open under the board bar: tick boxes and opacity sliders in four groups, Sun & sky, Propagation, Stations and Reference.](../img/manual/connect-map-layers.webp)
 *The Layers menu on the DX chase board, on the beam map, in Nexus 1.26.0-beta.7. Which boxes are
 ticked is that board's starting set, not a recommendation.*
+
+Rest the mouse on a layer's name, here or in the map's own Layers panel, to read what it draws. A
+layer that is on but has nothing to draw says why under its name, such as "no spots right now".
+
+**The station you work.** **Line to the station you work** draws the short and the long path from
+you to one station and marks it with a ring and its call; the bearing and distance stand in the
+map's top right corner. The station is the one you turned to last: the station in your contact, the
+station you selected, or the contact you are reading in the Logbook. When that ends, the one before
+it comes back. The Logbook's contact counts while the Logbook is open, so have the map in its own
+window to see it. If only the country is known, the ring is dashed at the country's centre and the
+corner says **approximate**; if nothing is known, it says **position not known**.
+
+**Only the station you work** leaves out every other station: spots, decodes, paths, DXpeditions,
+parks, APRS stations and band heat. The other layers' ticks stay as they are, and unticking it brings everything
+back. Both layers work on the 2-D maps and in 3D.
 
 What some of the layers draw:
 
