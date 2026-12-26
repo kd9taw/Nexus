@@ -67,6 +67,35 @@ describe('the TX lock on a radio with two receivers', () => {
     expect(document.querySelector('.tx-lock')?.getAttribute('title')).toBe(EN['txLock.onMemory'])
   })
 
+  it('says a B press the radio has not confirmed is why, and that A opens it, ahead of a memory channel', () => {
+    expect(txOtherDialWords(radio({ txVfoBUnconfirmed: true, txLockedOnMemory: true }))).toBe(EN['txLock.vfoB'])
+    const licence = /licen[csz]|lizenz|免許|лиценз|授权|授權|执照|執照/i
+    for (const words of [EN, DE, ES, FR, IT, JA, RU, ZH, ZH_HANT] as Readonly<Record<string, unknown>>[]) {
+      expect(words['txLock.vfoB']).toMatch(/VFO B/)
+      expect(words['txLock.vfoB']).toMatch(/Nexus/)
+      expect(words['txLock.vfoB']).toMatch(/VFO A/)
+      expect(words['txLock.vfoB']).not.toMatch(licence)
+    }
+  })
+
+  it('says that VFO A, or the split behind it, is waited for, what helps, and never that B was pressed', () => {
+    expect(txOtherDialWords(radio({ txVfoAUnconfirmed: true }))).toBe(EN['txLock.vfoA'])
+    expect(txOtherDialWords(radio({ txSplitUnconfirmed: true }))).toBe(EN['txLock.splitBehindA'])
+    const licence = /licen[csz]|lizenz|免許|лиценз|授权|授權|执照|執照/i
+    for (const words of [EN, DE, ES, FR, IT, JA, RU, ZH, ZH_HANT] as Readonly<Record<string, string>>[]) {
+      const [a, split] = [words['txLock.vfoA'], words['txLock.splitBehindA']]
+      expect(a).toMatch(/VFO A.*VFO A.*Nexus/)
+      expect(split).toMatch(/SPLIT/)
+      for (const said of [a, split]) {
+        expect(said).not.toMatch(licence)
+        // The letter B, as no word of these two says it.
+        expect(said).not.toMatch(/(^|[^A-Za-z])B([^A-Za-z]|$)/)
+        expect(said).not.toBe(words['txLock.vfoB'])
+      }
+    }
+    expect(new Set([DE, ES, FR, IT, JA, RU, ZH, ZH_HANT, EN].map((w) => (w as Record<string, string>)['txLock.vfoA'])).size).toBe(9)
+  })
+
   it('is what the band maps, Tune, ATU and Enter Sends Message say; where it is the licence they still say that', () => {
     const at = 'You: 14.250 MHz'
     const said = (r: AppSnapshot['radio']) => {

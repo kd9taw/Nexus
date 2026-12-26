@@ -8600,6 +8600,9 @@ export const EN = {
   'txLock.mainUnread': 'TX locked — SUB is selected, the radio may transmit on MAIN, and it has not said which frequency MAIN is on. Press MAIN at the radio.',
   // "V/M" is the key on the radio (VFO/memory), as it is printed there: not translated.
   'txLock.onMemory': 'TX locked — the radio is on a memory channel, and Nexus cannot tell which frequency it transmits on there. Press V/M on the radio to go back to a VFO.',
+  'txLock.vfoB': 'TX locked — you pressed B, and the radio has not confirmed that it transmits on VFO B. Some radios cannot confirm it. Press A in Nexus to transmit on VFO A.',
+  'txLock.vfoA': 'TX locked — Nexus is putting the radio on VFO A, and the radio has not confirmed it yet. If this lasts more than ten seconds, select VFO A on the radio itself, then restart Nexus.',
+  'txLock.splitBehindA': 'TX locked — Nexus is setting the split, and the radio has not confirmed it yet. If this lasts more than ten seconds, turn SPLIT off in Nexus, or press A in Nexus to set the split again.',
   'bandPicker.txLock.splitTitle':
     'TX locked — your split transmit frequency, {{tx}} MHz, is outside your license privileges. Receiving on {{rx}} MHz is fine.',
   'bandPicker.txLock.title':

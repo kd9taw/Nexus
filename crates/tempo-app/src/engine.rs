@@ -340,6 +340,8 @@ mod udp_replay_tests;
 #[cfg(test)]
 mod unchecked_decode_tests;
 pub mod vfo_b;
+mod vfo_b_lock;
+pub use vfo_b_lock::{SplitFromA, VfoSelect};
 /// A spot worked from afar arms nothing at the shack, and its hint says where it came from.
 #[cfg(test)]
 mod work_from_afar_tests;
@@ -2645,6 +2647,37 @@ const ON_MEMORY_LOCKED: &str = "TX locked — the radio is on a memory channel, 
 const REFUSED_ON_MEMORY: &str = "Not sent: the radio is on a memory channel, and Nexus cannot \
      tell which frequency it transmits on there. Press V/M on the radio to go back to a VFO, then \
      send it again.";
+/// Nexus does not know on which frequency the radio transmits ([`Engine::tx_dial_unknown`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TxDialUnknown {
+    /// B is pressed and not confirmed.
+    VfoB,
+    /// VFO A is asked for and not confirmed.
+    VfoA,
+    /// The split behind VFO A is not confirmed.
+    SplitBehindA,
+    MemoryChannel,
+}
+/// The TX lock of a B press the radio has not confirmed ([`vfo_b_lock`]), at a press.
+const VFO_B_LOCKED: &str = "TX locked — you pressed B, and the radio has not confirmed that it \
+     transmits on VFO B. Some radios cannot confirm it. Press A in Nexus to transmit on VFO A.";
+/// …and of a send that lock dropped.
+const REFUSED_VFO_B: &str = "Not sent: you pressed B, and the radio has not confirmed that it \
+     transmits on VFO B. Press A in Nexus to transmit on VFO A, then send it again.";
+/// The same lock on the way to VFO A, pressed or not, and what helps where the radio never answers.
+const VFO_A_LOCKED: &str =
+    "TX locked — Nexus is putting the radio on VFO A, and the radio has not \
+     confirmed it yet. If this lasts more than ten seconds, select VFO A on the radio itself, then \
+     restart Nexus.";
+const REFUSED_VFO_A: &str = "Not sent: Nexus is putting the radio on VFO A, and the radio has not \
+     confirmed it yet. Send it again when the TX lock is off.";
+/// …and with the split behind VFO A still to be taken.
+const SPLIT_BEHIND_A_LOCKED: &str =
+    "TX locked — Nexus is setting the split, and the radio has not \
+     confirmed it yet. If this lasts more than ten seconds, turn SPLIT off in Nexus, or press A in \
+     Nexus to set the split again.";
+const REFUSED_SPLIT_BEHIND_A: &str = "Not sent: Nexus is setting the split, and the radio has not \
+     confirmed it yet. Send it again when the TX lock is off.";
 /// The operator's split press that would put the transmitter outside the licence
 /// ([`Engine::request_operator_split`]).
 pub const SPLIT_REFUSED_PRIVILEGES: &str =
@@ -6135,6 +6168,12 @@ pub struct Engine {
     /// which is the commanded value wearing a read's clothes. `None` = never asked or never
     /// answered, which must degrade to exactly the old write-only behaviour.
     observed_vfo: Option<(bool, u64)>,
+    /// The radios on which B was pressed in Nexus and which have not said that they transmit on it:
+    /// transmit is locked there ([`vfo_b_lock`]).
+    vfo_b_locks: std::collections::BTreeMap<u32, vfo_b_lock::VfoBPress>,
+    /// The radios not known to be on VFO A: a B select went out and no A since, or nothing has been
+    /// said since the link was made.
+    vfo_not_on_a: std::collections::BTreeMap<u32, vfo_b_lock::NotOnA>,
     /// The receiver the radio last said is selected, so whose frequency the dial is. `None` on a
     /// radio that names none ([`Self::observe_rig_receiver`]).
     rig_receiver: Option<crate::dualrx::ReceiverId>,
@@ -9519,6 +9558,8 @@ impl Engine {
             xit_hz: 0,
             active_vfo_b: false,
             observed_vfo: None,
+            vfo_b_locks: std::collections::BTreeMap::new(),
+            vfo_not_on_a: std::collections::BTreeMap::new(),
             rig_receiver: None,
             sub_selected: false,
             other_receiver: None,
@@ -11748,6 +11789,8 @@ impl Engine {
         if removed {
             // The next radio added may get this id, and was never in this one's split.
             self.left_in_split.remove(&id);
+            self.vfo_b_locks.remove(&id);
+            self.vfo_not_on_a.remove(&id);
         }
         removed
     }
@@ -14320,12 +14363,14 @@ impl Engine {
         self.remote_actuation.revoke();
         self.active_vfo_b = vfo_b;
         self.vfo_dirty = true;
+        self.vfo_pressed();
     }
     /// Swap the active VFO (A↔B).
     pub fn request_swap_vfo(&mut self) {
         self.remote_actuation.revoke();
         self.active_vfo_b = !self.active_vfo_b;
         self.vfo_dirty = true;
+        self.vfo_pressed();
     }
     /// One-shot: the pending VFO selection to write (`true` = B), if any.
     pub fn take_vfo_apply(&mut self) -> Option<bool> {
@@ -14943,6 +14988,11 @@ impl Engine {
         self.tx_split_confirmed_hz = None;
         self.split_tx_on_vfo_a_hz = None; // …and a reversed split with it
         self.split_standing = None;
+        // No split is asked for any more, so the way back to VFO A waits for none. A pass has its
+        // next correction.
+        if self.split_tx_mhz.is_none() && !self.is_sat_uplink(tx_mhz) {
+            self.vfo_split_gone();
+        }
     }
 
     /// The radio loop, about a split it has just reported rejected ([`Self::split_rejected`]): the
@@ -15084,6 +15134,7 @@ impl Engine {
         self.tx_split_confirmed_hz = None;
         self.split_tx_on_vfo_a_hz = None; // …and a reversed split with it
         self.sat_uplink_acked_hz = None;
+        self.vfo_split_gone();
         // What the radio said of its split BEFORE this split off is no longer true of it. Kept, it
         // was judged for up to 6 s while the radio sent on its dial.
         self.observed_split = None;
@@ -29686,6 +29737,7 @@ Pick the one you operate from on the Contests page in Settings.",
     /// frequency is exactly the binding's pending downlink, so terrestrial
     /// QSYs and in-pass Doppler steps fall through untouched.
     pub fn rig_dial_applied(&mut self, hz: u64) {
+        self.vfo_a_took_the_dial(hz);
         self.aprs_iss_rig_applied(hz);
         if let Some(b) = self.sat_binding.as_mut() {
             if b.pending_downlink_mhz
@@ -29751,13 +29803,38 @@ Pick the one you operate from on the Contests page in Settings.",
             && matches!(self.observed_split, Some((true, ..)))
     }
 
-    /// [`Self::locked_on_memory`], else the licence, for the log line of a refused transmission.
-    fn refused_dial_log(&self) -> &'static str {
-        if self.locked_on_memory() {
-            "the radio is on a memory channel, and its transmit frequency is unknown"
-        } else {
-            "the dial is outside the licence's privileges"
+    /// Why it is not known on which frequency the radio transmits, if that is what locks transmit:
+    /// one order for the screen and every press, B ahead of the memory channel.
+    fn tx_dial_unknown(&self) -> Option<TxDialUnknown> {
+        use vfo_b_lock::VfoLockWhy;
+        match self.vfo_lock_why() {
+            Some(VfoLockWhy::B) => Some(TxDialUnknown::VfoB),
+            Some(VfoLockWhy::A) => Some(TxDialUnknown::VfoA),
+            Some(VfoLockWhy::Split) => Some(TxDialUnknown::SplitBehindA),
+            None => self
+                .locked_on_memory()
+                .then_some(TxDialUnknown::MemoryChannel),
         }
+    }
+
+    /// [`Self::tx_dial_unknown`] in the log's words.
+    fn dial_lock_log(&self) -> Option<&'static str> {
+        self.tx_dial_unknown().map(|why| match why {
+            TxDialUnknown::VfoB => {
+                "B was pressed, and the radio has not confirmed that it transmits on VFO B"
+            }
+            TxDialUnknown::VfoA => "the radio has not confirmed VFO A yet",
+            TxDialUnknown::SplitBehindA => "the radio has not confirmed the split yet",
+            TxDialUnknown::MemoryChannel => {
+                "the radio is on a memory channel, and its transmit frequency is unknown"
+            }
+        })
+    }
+
+    /// [`Self::dial_lock_log`], else the licence, for the log line of a refused transmission.
+    fn refused_dial_log(&self) -> &'static str {
+        self.dial_lock_log()
+            .unwrap_or("the dial is outside the licence's privileges")
     }
 
     /// The radio loop's word, every tick, on whether a key Nexus applies (its own over, tune or
@@ -30508,8 +30585,9 @@ Pick the one you operate from on the Contests page in Settings.",
     }
 
     /// ⭐ A SPLIT CHANGE ASKED FOR WHILE THE RADIO TRANSMITS IS KEPT AND SENT WHEN IT STOPS (operator
-    /// decision; the radio loop asks for it on an OmniRig radio only). Told on every tick: `on` while
-    /// the radio transmits.
+    /// decision; the radio loop asks for it on an OmniRig radio, and on any where VFO A has to be
+    /// selected ahead of it, [`Self::split_change_needs_vfo_a`]). Told on every tick: `on` while the
+    /// radio transmits.
     ///
     /// Meanwhile [`Self::split_tx_mhz`], the acknowledgement and the licence gate stay on the split
     /// the radio is transmitting on, so the screen shows that one, the over is judged on it, and a
@@ -36354,11 +36432,7 @@ contact yourself."
                 && self.outside_key_allowed())
         {
             self.broker_ptt = false;
-            let why = if self.locked_on_memory() {
-                self.refused_dial_log()
-            } else {
-                "outside the licence"
-            };
+            let why = self.dial_lock_log().unwrap_or("outside the licence");
             tempo_core::applog::info(
                 "tx",
                 &format!("A CAT broker client's key ended: {why}; the program must key again"),
@@ -36389,22 +36463,27 @@ contact yourself."
     }
 
     /// What a section says of a send the licence gate dropped: `usual`, its own sentence about the
-    /// frequency shown, unless a memory channel or another dial is the reason.
+    /// frequency shown, unless the VFO or split asked for, a memory channel or another dial is the reason.
     pub(crate) fn refused_dial_words(&self, usual: &'static str) -> &'static str {
-        if self.locked_on_memory() {
-            REFUSED_ON_MEMORY
-        } else if self.other_dial_refused().is_some() {
-            REFUSED_OTHER_DIAL
-        } else {
-            usual
+        match self.tx_dial_unknown() {
+            Some(TxDialUnknown::VfoB) => REFUSED_VFO_B,
+            Some(TxDialUnknown::VfoA) => REFUSED_VFO_A,
+            Some(TxDialUnknown::SplitBehindA) => REFUSED_SPLIT_BEHIND_A,
+            Some(TxDialUnknown::MemoryChannel) => REFUSED_ON_MEMORY,
+            None if self.other_dial_refused().is_some() => REFUSED_OTHER_DIAL,
+            None => usual,
         }
     }
 
-    /// The words when the radio is on a memory channel, or the other dial is the whole reason:
-    /// which one, and never the licence where the radio has not said what it is.
+    /// The words when the VFO or split asked for is not confirmed, the radio is on a memory channel, or
+    /// the other dial is the whole reason: which one, and never the licence where the radio has not said what it is.
     pub fn other_dial_lock_text(&self) -> Option<String> {
-        if self.locked_on_memory() {
-            return Some(ON_MEMORY_LOCKED.to_string());
+        match self.tx_dial_unknown() {
+            Some(TxDialUnknown::VfoB) => return Some(VFO_B_LOCKED.to_string()),
+            Some(TxDialUnknown::VfoA) => return Some(VFO_A_LOCKED.to_string()),
+            Some(TxDialUnknown::SplitBehindA) => return Some(SPLIT_BEHIND_A_LOCKED.to_string()),
+            Some(TxDialUnknown::MemoryChannel) => return Some(ON_MEMORY_LOCKED.to_string()),
+            None => {}
         }
         let dial = self.other_dial_refused()?;
         Some(match dial.mhz {
@@ -36442,6 +36521,7 @@ contact yourself."
 
     /// Does `judge` pass every frequency the next over is emitted on, for a transmission judged
     /// as section `om`, whose connection refusal it applies ([`Self::connection_tx_refusal_as`])?
+    /// None while a B press waits for the radio's word ([`vfo_b_lock`]).
     /// The frame of [`Self::tx_allowed_as`], which asks it of the emission in use;
     /// [`Self::phone_mode_refused`] asks it of a USB pick, so the two never disagree about which
     /// frequencies count.
@@ -36450,7 +36530,9 @@ contact yourself."
         om: crate::settings::OperatingMode,
         judge: impl Fn(f64) -> bool,
     ) -> bool {
-        self.connection_tx_refusal_as(om).is_none() && self.licence_frequencies(judge)
+        self.connection_tx_refusal_as(om).is_none()
+            && !self.vfo_b_locks_tx()
+            && self.licence_frequencies(judge)
     }
 
     /// [`Self::tx_allowed_as_for`] with the CONNECTION refusal left out: the licence's verdict
@@ -38631,6 +38713,10 @@ contact yourself."
                 receiver: dial.rx.as_str().to_string(),
                 mhz: dial.mhz,
             });
+        let unknown = self.tx_dial_unknown().filter(|_| !s.radio.tx_allowed);
+        s.radio.tx_vfo_b_unconfirmed = unknown == Some(TxDialUnknown::VfoB);
+        s.radio.tx_vfo_a_unconfirmed = unknown == Some(TxDialUnknown::VfoA);
+        s.radio.tx_split_unconfirmed = unknown == Some(TxDialUnknown::SplitBehindA);
         s.radio.tx_locked_on_memory = !s.radio.tx_allowed && self.locked_on_memory();
         s.radio.data_mode_refusal = self.data_mode_refusal();
         // The FM-channel hold as `rig_mode_effective` reads it, so the Phone cockpit's AUTO says

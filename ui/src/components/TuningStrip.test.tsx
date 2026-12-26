@@ -20,6 +20,7 @@ import { render, screen, fireEvent, cleanup } from '@testing-library/react'
 import { TuningStrip } from './TuningStrip'
 import { setFrequency, setVfo, swapVfo, setXit } from '../api'
 import { pushToast } from '../toast'
+import { t } from '../i18n'
 import type { AppSnapshot } from '../types'
 
 vi.mock('../api', () => ({
@@ -226,5 +227,44 @@ describe('XIT follows the radio', () => {
     for (const b of xitButtons()) expect(b, 'XIT vanished from a radio that has it').not.toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'XIT up' }))
     expect(setXit).toHaveBeenCalledWith(10)
+  })
+})
+
+// ── B PRESSED, AND THE RADIO HAS NOT SAID THAT IT TRANSMITS THERE ─────────────────────
+describe('a B press the radio has not confirmed', () => {
+  const locked = () => snapWith({ activeVfo: 'B', txAllowed: false, txVfoBUnconfirmed: true })
+  const key = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement
+  beforeEach(() => void vi.useFakeTimers())
+  afterEach(() => void vi.useRealTimers())
+
+  it('says why on both keys, keeps A in reach, and says it out loud once it lasts', () => {
+    mount(locked())
+    for (const vfo of ['A', 'B']) expect(key(vfo).title).toBe(t('txLock.vfoB'))
+    expect(key('A').disabled).toBe(false)
+    vi.advanceTimersByTime(2000)
+    expect(mockToast, 'a radio that answers needs no message').not.toHaveBeenCalled()
+    vi.advanceTimersByTime(10_000)
+    expect(mockToast).toHaveBeenCalledTimes(1)
+    expect(mockToast).toHaveBeenCalledWith(t('txLock.vfoB'), 'info', 8000)
+  })
+
+  it('says that VFO A or the split is waited for where B was never pressed', () => {
+    for (const [flag, words] of [['txVfoAUnconfirmed', 'txLock.vfoA'], ['txSplitUnconfirmed', 'txLock.splitBehindA']] as const) {
+      mount(snapWith({ activeVfo: 'A', txAllowed: false, [flag]: true }))
+      for (const vfo of ['A', 'B']) expect(key(vfo).title).toBe(t(words))
+      expect(key('A').disabled).toBe(false)
+      vi.advanceTimersByTime(3000)
+      expect(mockToast).toHaveBeenLastCalledWith(t(words), 'info', 8000)
+      cleanup()
+    }
+  })
+
+  it('is silent where the radio confirms in time', () => {
+    const { rerender } = mount(locked())
+    vi.advanceTimersByTime(1500)
+    rerender(<TuningStrip snap={snapWith({ activeVfo: 'B' })} />)
+    vi.advanceTimersByTime(10_000)
+    expect(mockToast).not.toHaveBeenCalled()
+    expect(key('B').title).not.toBe(t('txLock.vfoB'))
   })
 })

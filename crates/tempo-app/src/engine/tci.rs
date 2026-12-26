@@ -93,7 +93,7 @@
 //! included, and the slot planner plans no over ([`Engine::plan_tx`]). A program is refused while
 //! anything else owns it. A program's CW owns it as Nexus's own CW does ([`super::TxOwner::Cw`]),
 //! through the one CW queue.
-use super::{now_unix_millis, reset_ft8_a7_without_waiting, DataFrame, Engine};
+use super::{now_unix_millis, reset_ft8_a7_without_waiting, DataFrame, Engine, TxDialUnknown};
 use crate::mic::{MicDrop, MicFeed, MicFrame, MicGates, MicLatch, MicTick, TCI_OVER};
 use crate::settings::OperatingMode;
 use std::collections::HashMap;
@@ -573,12 +573,14 @@ impl Engine {
         }
     }
 
-    /// The licence's refusal of a program's key, or that the radio is on a memory channel.
+    /// The licence's refusal of a program's key, or that the VFO or split asked for is not confirmed or
+    /// the radio is on a memory channel.
     fn tci_licence_refusal(&self) -> Refusal {
-        if self.locked_on_memory() {
-            Refusal::OnMemory
-        } else {
-            Refusal::Licence
+        match self.tx_dial_unknown() {
+            Some(TxDialUnknown::VfoB) => Refusal::VfoB,
+            Some(TxDialUnknown::VfoA | TxDialUnknown::SplitBehindA) => Refusal::VfoA,
+            Some(TxDialUnknown::MemoryChannel) => Refusal::OnMemory,
+            None => Refusal::Licence,
         }
     }
 
@@ -1010,6 +1012,11 @@ mod tests {
         e.observe_rig_on_memory();
     }
 
+    fn b_pressed_on_a_memory_channel(e: &mut Engine) {
+        on_memory(e);
+        e.request_vfo(true);
+    }
+
     // ── The verdict ──────────────────────────────────────────────────────────────────────────
 
     /// ⛔ THE VERDICT NAMES THE FIRST GATE THAT FAILS, one row a gate, each row breaking
@@ -1123,6 +1130,35 @@ mod tests {
                 on_memory,
                 Try::Tune,
                 Err(Refusal::OnMemory),
+            ),
+            (
+                "an over with B pressed and not confirmed",
+                |e| e.request_vfo(true),
+                Try::Over(true),
+                Err(Refusal::VfoB),
+            ),
+            (
+                "the microphone with B pressed, on a memory channel",
+                b_pressed_on_a_memory_channel,
+                Try::Mic,
+                Err(Refusal::VfoB),
+            ),
+            (
+                "Tune with B pressed, on a memory channel",
+                b_pressed_on_a_memory_channel,
+                Try::Tune,
+                Err(Refusal::VfoB),
+            ),
+            (
+                "an over with VFO A asked for and not confirmed",
+                |e| {
+                    e.request_vfo(true);
+                    e.take_vfo_apply();
+                    e.vfo_select_written(true, crate::engine::VfoSelect::Taken);
+                    e.request_vfo(false);
+                },
+                Try::Over(true),
+                Err(Refusal::VfoA),
             ),
             (
                 "the operator's PTT is held",

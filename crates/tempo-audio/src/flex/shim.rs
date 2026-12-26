@@ -861,6 +861,7 @@ pub(crate) fn filter_for(
 ///   The transmit side is the licence table's, as on every radio.
 pub fn authored_caps() -> RigCaps {
     RigCaps {
+        model: None,
         serial_rates: None,
         rx_coverage: Vec::new(),
         split_detect: SplitDetect::Absent,
