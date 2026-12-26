@@ -466,7 +466,7 @@
 "SettingsPanel.tsx select onChange={(e) => update('propEngine', e.target.value)}",
 "SettingsPhoneTab.tsx select onChange={(e) => update('phoneMode', e.target.value)}",
 "SettingsPhoneTab.tsx select onChange={(e) => update('rptrShift', e.target.value)}",
-"SettingsPhoneTab.tsx select onChange={(e) => setForm((p) => (p ? { ...p, ctcssToneHz: Number(e.target.value) } : p)) }",
+"SettingsPhoneTab.tsx select onChange={(e) => update('ctcssToneHz', e.target.value)}",
 "SettingsPhoneTab.tsx select onChange={(e) => update('voiceMicDevice', e.target.value)}",
 "SettingsRemoteTab.tsx button onClick={() => updateBool('remoteStream', form.remoteStream !== true)}",
 "SettingsRemoteTab.tsx button onClick={() => updateBool('remoteRelayLighter', form.remoteRelayLighter !== true)}",
