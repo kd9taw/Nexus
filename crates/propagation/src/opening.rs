@@ -237,9 +237,12 @@ pub struct BandFeatures {
     /// genuine single-band opening's share. See [`detect`].
     pub share_rate_short: f32,
     /// Short-window rate (spots/min) of the reports of the operator's own signal (`HeardMe`),
-    /// which come and go with the operator's transmitting. With `rate_short` and
-    /// `share_rate_short` it tells the kinds of report apart ([`BandFeatures::rates`]).
+    /// which come and go with the operator's transmitting.
     pub heard_me_rate_short: f32,
+    /// Stations the operator decoded in the short window, per minute, each counted once: a decode
+    /// that was uploaded comes back over the own-call feed, and must not count double while that
+    /// feed is up and single while it is down.
+    pub heard_rate_short: f32,
     /// This band's short-window share of total cross-band activity (localization;
     /// a uniform all-band surge — contest — drives every band's share down).
     pub cross_band_share: f32,
@@ -310,6 +313,7 @@ impl BandFeatures {
             onset_slope: 0.0,
             share_rate_short: 0.0,
             heard_me_rate_short: 0.0,
+            heard_rate_short: 0.0,
             cross_band_share: 0.0,
             median_snr: None,
             snr_var: None,
@@ -442,13 +446,12 @@ impl BandFeatures {
         op_gate || regional_gate || regional_dx_gate
     }
 
-    /// The short-window rates the notes keep, apart because they come and go for different
-    /// reasons. Reports of the operator's own signal are in neither: they start when the
-    /// operator starts calling, which is no news about the band.
+    /// The short-window rates apart, because they come and go for different reasons.
     fn rates(&self) -> Rates {
         Rates {
             others: (self.share_rate_short - self.heard_me_rate_short).max(0.0),
-            heard: (self.rate_short - self.share_rate_short).max(0.0),
+            heard: self.heard_rate_short,
+            heard_me: self.heard_me_rate_short,
         }
     }
 
@@ -522,6 +525,15 @@ struct Rates {
     others: f32,
     /// The operator's own decodes.
     heard: f32,
+    /// Reports of the operator's own signal. They start when the operator starts calling, which is
+    /// no news about the band, so they never make a rise.
+    heard_me: f32,
+}
+
+impl Rates {
+    fn all(self) -> f32 {
+        self.others + self.heard + self.heard_me
+    }
 }
 
 /// Which feeds of other stations' reports are delivering, on any band.
@@ -782,6 +794,7 @@ pub fn band_features(
     let short_cutoff = now - cfg.short_w;
     let mut share_short_count = 0usize;
     let mut heard_me_short_count = 0usize;
+    let mut heard_short: HashSet<String> = HashSet::new();
     // On VHF the OPEN-GATE evidence must be NOW.
     //
     // `raw_open`'s VHF rungs describe a live Es/tropo lift, which lives for
@@ -839,6 +852,9 @@ pub fn band_features(
         if s.time > short_cutoff && s.time <= now && side != Side::IHeard {
             share_short_count += 1;
             heard_me_short_count += usize::from(side == Side::HeardMe);
+        }
+        if s.time > short_cutoff && s.time <= now && side == Side::IHeard {
+            heard_short.insert(s.tx_call.to_ascii_uppercase());
         }
         // The single grid to fold into the operator-anchored geometry pools:
         // operator spots → the far end (bit-identical to the old far_grid path);
@@ -1033,6 +1049,7 @@ pub fn band_features(
     // getting-out + far↔far spots only — the un-inflated cross-band denominator.
     bf.share_rate_short = share_short_count as f32 / (cfg.short_w.max(1) as f32 / 60.0);
     bf.heard_me_rate_short = heard_me_short_count as f32 / (cfg.short_w.max(1) as f32 / 60.0);
+    bf.heard_rate_short = heard_short.len() as f32 / (cfg.short_w.max(1) as f32 / 60.0);
     bf
 }
 
@@ -1475,12 +1492,10 @@ impl OpeningTracker {
                     .or_else(|| past(&same_feeds, |r| r.others).map(|u| (r.others, u)))
                     // More than usual only with the reports the notes cannot speak for (you came to
                     // the band, or began to call): it may have been open all along.
-                    .filter(|(rate, u)| {
-                        u.z(*rate) >= cfg.z_open || u.z(s.features.rate_short) < cfg.z_open
-                    });
+                    .filter(|(rate, u)| u.z(*rate) >= cfg.z_open || u.z(r.all()) < cfg.z_open);
 
                 let silence = Usual::silence(cfg);
-                let total = s.features.rate_short;
+                let total = r.all();
                 let st = self.states.get(&s.band).filter(|st| st.open);
                 let (base, z) = match (st.and_then(|st| st.usual), known) {
                     (Some(before_it_opened), _) => (before_it_opened, before_it_opened.z(total)),
@@ -2061,6 +2076,21 @@ mod tests {
         assert_eq!(e3.len(), 1);
         assert!(!e3[0].is_new, "no re-alert while still open");
         assert!(e3[0].onset_secs >= 600);
+    }
+
+    /// Nine figures that lie close together do not make a small rise news: half as much again is the
+    /// least, and at low rates more, because there chance alone doubles a count.
+    #[test]
+    fn a_rise_is_news_from_half_as_much_again() {
+        let cfg = OpeningConfig::default();
+        let busy = Usual::of(&[200.0, 201.0, 199.0, 200.0, 200.0], &cfg);
+        assert!(busy.z(290.0) < cfg.z_open);
+        assert!(busy.z(301.0) >= cfg.z_open);
+        let thin = Usual::of(&[0.5; 9], &cfg);
+        assert!(thin.z(1.5) < cfg.z_open, "15 reports in ten minutes, not 5");
+        assert!(thin.z(3.0) >= cfg.z_open);
+        let dead = Usual::of(&[0.0; 9], &cfg);
+        assert!(dead.z(0.2) >= cfg.z_open);
     }
 
     #[test]

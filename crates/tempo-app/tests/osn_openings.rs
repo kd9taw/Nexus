@@ -32,9 +32,11 @@ fn nothing_that_talks_to_the_network_reads_the_openings() {
     osn_sources(&root.join("crates/tempo-app/src"), false, &mut sources);
     osn_sources(&root.join("src-tauri/src"), false, &mut sources);
     assert!(sources.len() >= 10, "{sources:?}");
-    let shell = std::fs::read_to_string(root.join("src-tauri/src/lib.rs")).unwrap();
+    let mine = ["src-tauri/src/lib.rs", "crates/propagation/src/engine.rs"]
+        .map(|p| std::fs::read_to_string(root.join(p)).unwrap())
+        .concat();
     for name in OPENINGS {
-        assert!(shell.contains(name), "CONTROL: {name} is the app's word");
+        assert!(mine.contains(name), "CONTROL: {name} is the app's word");
         for path in &sources {
             let text = std::fs::read_to_string(path).unwrap();
             assert!(!text.contains(name), "{}: {name}", path.display());

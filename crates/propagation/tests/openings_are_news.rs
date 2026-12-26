@@ -29,6 +29,8 @@ fn off(_: f64) -> f64 {
 struct Shack {
     /// The region feed's traffic, per band.
     region: Vec<(Band, Level)>,
+    /// The region feed's traffic between neighbours, per band.
+    local: Vec<(Band, Level)>,
     /// CW stations the skimmers hear on 20 m, all the time.
     skimmed: usize,
     /// Stations the operator's receiver decodes, per band.
@@ -48,6 +50,7 @@ impl Default for Shack {
     fn default() -> Self {
         Self {
             region: vec![],
+            local: vec![],
             skimmed: 0,
             own: vec![],
             on: |_| (Band::B20, "FT8"),
@@ -140,6 +143,13 @@ impl Shack {
                     p *= u();
                 }
             }
+            for &(band, level) in self.local.iter().filter(|_| up) {
+                for n in 0..level(h) as usize {
+                    let (tx, rx) = (format!("W9N{}", n % 9), format!("W9N{}", (n + 1) % 9));
+                    let (tg, rg) = (Some(NEAR[n % 4]), Some(NEAR[(n + 1) % 4]));
+                    region.push(path(now, tx, tg, rx, rg, band));
+                }
+            }
             region.trim_older_than(now - 7800);
             for s in 0..self.skimmed {
                 if up && u() < 0.3 {
@@ -164,6 +174,16 @@ impl Shack {
                     let rx = Some(DX[s % 4]);
                     live.push(path(now, ME.into(), Some(GRID), format!("R{s}X"), rx, on.0));
                 }
+            }
+
+            // What the operator decoded comes back as a report on the own-call feed.
+            for (s, _) in roster
+                .iter()
+                .filter(|(s, t)| up && **t == now && (*s + k as usize).is_multiple_of(3))
+            {
+                let far = if on.0.is_vhf() { &ES } else { &DX };
+                let (tx, tg) = (format!("F{s}OW"), Some(far[s % 4]));
+                live.push(path(now, tx, tg, ME.into(), Some(GRID), on.0));
             }
 
             let mut all = live.recent(now, 7200);
@@ -301,6 +321,19 @@ fn an_eight_hour_opening_is_announced_once_logged_once_and_listed_throughout() {
     assert!((7 * 3600..9 * 3600).contains(&six[0].duration_secs));
 }
 
+/// The neighbours an opening brought to 6 m go on talking to each other: that is no opening.
+#[test]
+fn an_opening_on_six_metres_ends_with_its_distances() {
+    let said = Shack {
+        region: vec![(Band::B20, steady), (Band::B6, es_from_4_to_12)],
+        local: vec![(Band::B6, |h| if h >= 4.0 { 3.0 } else { 0.0 })],
+        ..Shack::default()
+    }
+    .run(15.0);
+    assert_eq!(said.alerts().len(), 1, "{:?}", said.alerts());
+    assert_eq!(said.listed("6m", 12.5, 15.0).0, 0);
+}
+
 #[test]
 fn a_band_that_was_open_before_you_came_to_it_is_listed_and_not_announced() {
     // 10 m and 15 m are full of stations all day; only your own receiver can tell.
@@ -335,16 +368,22 @@ fn a_band_that_was_open_before_you_came_to_it_is_listed_and_not_announced() {
 
 #[test]
 fn feeds_that_come_back_after_an_hour_announce_nothing() {
-    for skimmed in [0, 60] {
+    let quiet_grid = vec![(Band::B20, steady as Level), (Band::B6, |_| 3.0)];
+    for (skimmed, region) in [(0, quiet_grid.clone()), (60, quiet_grid), (0, vec![])] {
+        let near = region.len();
         let said = Shack {
-            region: vec![(Band::B20, steady), (Band::B6, |_| 3.0)],
-            own: vec![(Band::B20, |_| 20.0)],
+            region,
+            own: vec![(Band::B20, |_| 30.0)],
             skimmed,
             lost: Some((5.0, 6.0)),
             ..Shack::default()
         }
         .run(9.0);
-        assert_eq!(said.alerts(), vec![], "{skimmed} skimmed");
+        assert_eq!(
+            said.alerts(),
+            vec![],
+            "{skimmed} skimmed, region feed on {near} bands"
+        );
     }
 }
 
@@ -409,13 +448,15 @@ fn a_morning_opening_after_a_night_of_a_few_reports_is_announced_once() {
                 if (5.0..17.0).contains(&h) {
                     8.0
                 } else {
-                    0.4
+                    1.0
                 }
             },
         )],
         ..Shack::default()
     }
     .run(22.0);
+    let (on, all) = said.listed("20m", 4.0, 5.0);
+    assert_eq!(on, all, "listed as open before it opens");
     let alerts = said.alerts();
     assert_eq!(alerts.len(), 1, "{alerts:?}");
     assert!((5.0..5.5).contains(&alerts[0].1), "{alerts:?}");

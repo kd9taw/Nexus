@@ -73687,6 +73687,12 @@ mod tests {
         let join = prop.find("wide.extend(past);").expect("the rest");
         assert!(live < detect && detect < join);
         assert!(!prop.contains("buf.recent_within("));
+        // The insights get the openings that rose, not every band listed as open.
+        let insights = prop
+            .split("generate_insights(")
+            .nth(1)
+            .expect("the insights");
+        assert!(insights.contains("&risen,") && !insights.contains("&snap.openings,"));
         assert!(prop.contains("let to = if live { &mut wide } else { &mut past };"));
     }
 
