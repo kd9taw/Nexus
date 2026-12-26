@@ -601,7 +601,7 @@ export function SettingsAlerts({
                     <label className="settings-inline-label">
                       <span className="settings-label">{label}</span>
                       <select
-                        className="settings-input"
+                        className="settings-input alert-sound-menu"
                         value={choice}
                         aria-label={label}
                         onChange={(e) => updateSoundTone(sound, soundChoiceOf(sound, e.target.value))}

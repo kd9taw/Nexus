@@ -33558,6 +33558,12 @@ button.sat-chip:disabled {
 /* A sound's WAV file, on its own line under the switch and Test: the file's name (the whole path on
    hover) or "Built-in tone", Choose… and Reset to built-in. The row is a row (a settings field is a
    column), and it wraps rather than widen the panel. */
+/* An alert sound's menu is as wide as its words ("My own sound file"), not the inline box's number width. */
+.settings-inline-label .alert-sound-menu {
+  width: auto;
+  min-width: 0;
+  max-width: 100%;
+}
 .js8-sound-file {
   display: flex;
   flex: 1 1 100%;

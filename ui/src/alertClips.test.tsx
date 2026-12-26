@@ -258,6 +258,8 @@ describe('⛔ no file and no word goes into a transmission', () => {
         expect(played.length, 'a sound held back came later').toBe(1)
         alert('myCall')
         expect(played.length, 'control: receiving again').toBe(2)
+        played[1].end()
+        expect(played.length, 'what waited at key-down came after it').toBe(2)
         stop()
       })
     }
