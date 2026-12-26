@@ -14778,8 +14778,12 @@ impl RadioLoop {
             // retuning here drives the old rig with the new radio's settings (the 2026-07-11
             // "pill says Icom, CAT still controls the Yaesu" regression). The one-shot flags
             // stay queued (consume-only-when-acting) and apply after the handoff lands.
-            let can_retune =
-                self.tx_until_ms.is_none() && !self.tuning_keyed && !self.handoff_deferred;
+            // …and not while rigctld holds the line for a question the radio left unanswered: it all
+            // stays queued until the line is free ([`Rig::line_is_held`]).
+            let can_retune = self.tx_until_ms.is_none()
+                && !self.tuning_keyed
+                && !self.handoff_deferred
+                && !rig.line_is_held();
             // ⚠️ THE DIAL, additionally, never while the rig is KEYED BY THE OPERATOR — the
             // WRITE half of the V/V pass bug the `rig_keyed` read guards above close (field
             // report, 2026-08-16, IC-9700). `set_freq` addresses the rig's SELECTED VFO, and
@@ -17179,6 +17183,7 @@ impl RadioLoop {
                 // implemented as a permanent latch it left a recovered link dead for the session.
                 && (self.cat_ok != Some(false) || now >= self.cat_retry_at)
                 && now - self.last_rig_poll >= RIG_POLL_MS
+                && !rig.line_is_held()
                 // …and not while Nexus's own CW is sending (`cw_keying`, above). What this block
                 // drains for the operator (a DSP switch, the filter width, RIT/XIT, the VFO, the
                 // ATU press) waits with it, until the message ends, as it waits through an over.
@@ -18965,6 +18970,7 @@ impl RadioLoop {
                         && !self.split_inferred_keyed
                         && !self.sat_pass_engaged))
                 && self.cat_ok != Some(false)
+                && !rig.line_is_held()
                 && self.freq_misses == 0
             // a heavy-poll miss pauses fast reads until it recovers
             {
@@ -19605,7 +19611,9 @@ impl RadioLoop {
                                         && tx_vfo == "VFOB"
                                         && self
                                             .copy_the_tone_to_the_uplink(engine, rig, tx_hz, now);
-                                    let set = on.and_then(|()| self.write_split_freq(rig, tx_hz));
+                                    let set = on.and_then(|()| {
+                                        self.write_split_freq(engine, rig, tx_hz, now)
+                                    });
                                     // On a Hamlib newcat Yaesu, VFO B written by the radio's own
                                     // `FB` too: Hamlib 4.7.1 may take the `I` and send nothing
                                     // ([`newcat_split_tx_write`]). Only behind Hamlib (Nexus's

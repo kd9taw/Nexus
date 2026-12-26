@@ -434,8 +434,10 @@ handed to you, so the antenna stays where you left it.
   line says so and names the tone. On an **FT-991** Nexus copies VFO A, with
   the tone in it, to VFO B at each FM bird you pick, which overwrites what VFO
   B held. That has not been confirmed on a real radio yet, so check the tone
-  on VFO B before you transmit. An FT-991 keyed by RTS or DTR on its CAT port
-  is not copied: set the tone by hand there too.
+  on VFO B before you transmit. Have the radio on a VFO, not on a memory
+  channel: there nothing is copied, and the CAT line tells you to set the tone
+  by hand. An FT-991 keyed by RTS or DTR on its CAT port is not copied either:
+  set the tone by hand there too.
 
 ### Where does the bird list come from, and what does a bird's status mean?
 

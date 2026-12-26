@@ -24,6 +24,12 @@
 //! answer its own PTT question from a note up to a second old. No answer is no copy. A key of
 //! Nexus's waits for the copy as for a repeater's tone ([`RadioLoop::repeater_first`]).
 //!
+//! ⛔ A QUESTION THE RADIO LEAVES UNANSWERED HOLDS UP NO STOP. rigctld then holds the line for the
+//! radio's whole timeout, 2 s, but the loop waits for 0.7 s, and sends nothing more meanwhile but a
+//! key line or a stop ([`Rig::ask_raw`]). The uplink goes out as soon as the line is free, alone; from
+//! then on the radio has to answer the questions with transmit open, before a split of Nexus's waits
+//! for them again ([`UplinkTone::uplink_first`]).
+//!
 //! WSJT-X has no such feature to follow.
 
 use super::*;
@@ -59,11 +65,13 @@ struct Held {
     mode: u8,
     /// `0` = no tone.
     tone: u8,
+    /// A VFO, and not a memory channel.
+    vfo: bool,
 }
 
 impl Held {
     fn read(rig: &mut Rig, ask: &str) -> Option<Held> {
-        let said = rig.send_raw(ask)?;
+        let said = rig.ask_raw(ask)?;
         let b = said.as_bytes();
         if b.len() != 28 || b[27] != b';' || b[..2] != ask.as_bytes()[..2] {
             return None;
@@ -71,6 +79,7 @@ impl Held {
         Some(Held {
             hz: std::str::from_utf8(&b[5..14]).ok()?.parse().ok()?,
             mode: b[21],
+            vfo: b[22] == b'0',
             tone: b[23],
         })
     }
@@ -84,7 +93,7 @@ impl Held {
 /// Does the radio transmit, by its own answer? Hamlib's `t` may be a note of an earlier one, and with a
 /// radio keyed by a line of its CAT port it is that line.
 fn radio_transmits(rig: &mut Rig) -> Option<bool> {
-    match rig.send_raw("TX;")?.as_str() {
+    match rig.ask_raw("TX;")?.as_str() {
         "TX0;" => Some(false),
         "TX1;" | "TX2;" => Some(true),
         _ => None,
@@ -148,6 +157,10 @@ pub(super) struct UplinkTone {
     overwritten: bool,
     /// …but the radio has shown the uplink on it since.
     shown: bool,
+    /// A question was not answered: the uplink goes out without one, until the radio answers again.
+    uplink_first: bool,
+    /// The radio showed a tone on VFO B behind the last copy.
+    tone_on_b: bool,
     on_receive: OnReceive,
     /// The tone VFO A had, where it is to be sent again: what the next one is a change from.
     had: Option<f32>,
@@ -156,7 +169,7 @@ pub(super) struct UplinkTone {
 impl UplinkTone {
     /// Another link to the radio.
     pub(super) fn new_link(&mut self) {
-        self.no_copy = false;
+        (self.no_copy, self.uplink_first) = (false, false);
         self.forget();
     }
 
@@ -334,14 +347,29 @@ impl RadioLoop {
             self.take_the_tone_off_receive(rig, now);
             return None;
         }
-        if !lost && radio_transmits(rig) == Some(true) {
-            self.uplink_tone.again_at = now + RIG_PTT_POLL_MS;
-            return None;
+        if !lost {
+            // All that a copy asks, in its order, before anything is locked for it.
+            if self.uplink_tone.uplink_first && self.both_vfos(rig).is_none() {
+                self.missed_the_copy(engine, now, false);
+                return None;
+            }
+            match radio_transmits(rig) {
+                Some(false) => {}
+                Some(true) => {
+                    self.uplink_tone.again_at = now + RIG_PTT_POLL_MS;
+                    return None;
+                }
+                None => {
+                    self.missed_the_copy(engine, now, false);
+                    return None;
+                }
+            }
         }
         if self.tone_refused() && !self.uplink_tone.overwritten {
             self.leave_the_tone_to_the_operator(engine);
             return None;
         }
+        self.uplink_tone.uplink_first &= lost;
         let mut eng = self.engine_for_split(engine)?;
         // Let go, or its split switched off: nothing to ask for, and so nothing to lock for.
         eng.sat_uplink_on_the_radio(true)?;
@@ -366,7 +394,11 @@ impl RadioLoop {
         now: f64,
     ) -> bool {
         // (A tone not taken yet is still to come: the copy goes out behind it.)
-        if !self.uplink_tone.is_due() || self.repeater_due || rig.keyed {
+        if !self.uplink_tone.is_due()
+            || self.uplink_tone.uplink_first
+            || self.repeater_due
+            || rig.keyed
+        {
             return false;
         }
         {
@@ -381,8 +413,7 @@ impl RadioLoop {
             self.leave_the_tone_to_the_operator(engine);
             return false;
         }
-        let a = Held::read(rig, "IF;").filter(|a| (a.tone != b'0') == (tone > 0.0));
-        let (Some(a), Some(before)) = (a, Held::read(rig, "OI;")) else {
+        let Some((a, before)) = self.both_vfos(rig) else {
             self.missed_the_copy(engine, now, false);
             return false;
         };
@@ -397,7 +428,7 @@ impl RadioLoop {
                 }
                 _ => Went::Nowhere,
             };
-            let back = rig.write_tone(tone).is_ok();
+            let back = rig.connection_open() && rig.write_tone(tone).is_ok();
             if !back {
                 self.uplink_tone.on_receive = OnReceive::NotKnown;
             }
@@ -421,6 +452,14 @@ impl RadioLoop {
         true
     }
 
+    /// What VFO A holds, with the bird's tone on it, and VFO B. ⛔ On a memory channel `IF;` tells of that
+    /// one, and `AB;` copies VFO A all the same: no answer.
+    fn both_vfos(&self, rig: &mut Rig) -> Option<(Held, Held)> {
+        let toned = self.cur_fm.2 > 0.0;
+        let a = Held::read(rig, "IF;").filter(|a| a.vfo && (a.tone != b'0') == toned)?;
+        Some((a, Held::read(rig, "OI;")?))
+    }
+
     /// One copy of VFO A to VFO B, with the uplink behind it, and does VFO B look like `a` then?
     fn copy_once(&mut self, engine: &Mutex<Engine>, rig: &mut Rig, tx_hz: u64, a: &Held) -> Went {
         // ⭐ `AB;` names both its VFOs: whichever Nexus or Hamlib takes for selected, A goes to B.
@@ -434,8 +473,12 @@ impl RadioLoop {
         engine_lock(engine).rig_split_unknown();
         let taken = rig.send_raw_set(&format!("AB;FB{tx_hz:09};"));
         // (A `?;` to the copy itself may come in as the first answer.)
-        let b = Held::read(rig, "OI;").or_else(|| Held::read(rig, "OI;"));
+        let b = Held::read(rig, "OI;").or_else(|| {
+            let open = rig.connection_open();
+            open.then(|| Held::read(rig, "OI;")).flatten()
+        });
         self.uplink_tone.shown = b.is_some_and(|b| b.hz == tx_hz);
+        self.uplink_tone.tone_on_b = b.is_some_and(|b| b.tone != b'0');
         match b {
             Some(b) if taken && b.is_set_as(a) => Went::Shown,
             Some(_) if taken => Went::Refused,
@@ -459,8 +502,26 @@ impl RadioLoop {
         }
     }
 
-    /// The split's frequency. Behind a copy that the radio did not show with the uplink on it, past Hamlib's own note of VFO B (the module header).
-    pub(super) fn write_split_freq(&mut self, rig: &mut Rig, tx_hz: u64) -> std::io::Result<()> {
+    /// The split's frequency. Behind a copy that the radio did not show with the uplink on it, past
+    /// Hamlib's own note of VFO B (the module header).
+    ///
+    /// `S 1` was answered just before, so a connection gone by now went with a question the radio did
+    /// not answer: nothing gets through until rigctld lets go of the line. As an uplink lost behind a
+    /// copy, then: locked, and asked for again.
+    pub(super) fn write_split_freq(
+        &mut self,
+        engine: &Mutex<Engine>,
+        rig: &mut Rig,
+        tx_hz: u64,
+        now: f64,
+    ) -> std::io::Result<()> {
+        if rig.has_control() && !rig.connection_open() {
+            (self.uplink_tone.overwritten, self.uplink_tone.shown) = (true, false);
+            self.uplink_tone.uplink_first = true;
+            self.uplink_tone.again_at = now + LOST_AGAIN_MS;
+            engine_lock(engine).rig_split_unknown();
+            return Err(std::io::ErrorKind::TimedOut.into());
+        }
         if self.uplink_tone.overwritten && !std::mem::take(&mut self.uplink_tone.shown) {
             rig.set_split_freq(tx_hz + OFF_HZ)?;
         }
@@ -501,11 +562,12 @@ impl RadioLoop {
         let OnReceive::OffDue(missed) = self.uplink_tone.on_receive else {
             return;
         };
-        if radio_transmits(rig) == Some(true) {
+        let keyed = radio_transmits(rig);
+        if keyed == Some(true) {
             self.uplink_tone.again_at = now + RIG_PTT_POLL_MS;
             return;
         }
-        let taken = rig.write_tone(0.0).is_ok();
+        let taken = keyed.is_some() && rig.write_tone(0.0).is_ok();
         self.uplink_tone.on_receive = if taken || missed + 1 >= TRIES {
             OnReceive::Off
         } else {
@@ -519,6 +581,9 @@ impl RadioLoop {
         self.uplink_tone.settled = self.uplink_tone.wanted;
         self.uplink_tone.copied = false;
         self.uplink_tone.tries = 0;
+        if self.cur_fm.2 == 0.0 && self.uplink_tone.tone_on_b {
+            engine_lock(engine).set_sat_tone_note(Some(SAT_SPLIT_TONE_OFF.to_string()));
+        }
         self.say_the_tone_is_set_by_hand(engine);
     }
 

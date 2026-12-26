@@ -44,7 +44,15 @@ enum Fault {
     Refused,
     LostNotTaken,
     LostTaken,
+    /// The radio says nothing, and rigctld holds the line for its whole timeout ([`HELD_MS`]).
+    Held,
+    /// `?;`, or the start of another command's answer, comes in first.
+    Other(&'static str),
 }
+
+/// The FT-991's timeout in Hamlib 4.7.1 (ft991.c). A real rigctld holds every connection that long
+/// for a raw read the radio leaves unanswered (seen with 4.7.1 on a stand-in).
+const HELD_MS: u64 = 2_000;
 
 #[derive(Default)]
 struct Radio {
@@ -67,6 +75,12 @@ struct Radio {
     mic_at_the_copy: bool,
     /// So many of the next `FB` are lost, with a copy or alone.
     loses_the_uplink: usize,
+    /// `C` is answered "OK", and nothing is done.
+    deaf_to_tones: bool,
+    /// This line is not answered before [`HELD_MS`].
+    holds: bool,
+    /// VFO A's place is taken by a memory channel: `IF;` tells of that one.
+    memory: Option<Vfo>,
     /// Hamlib never sees the microphone: `t` says no.
     t_is_blind: bool,
     /// Nothing is answered.
@@ -106,6 +120,10 @@ impl Radio {
         let hit = self.fault.filter(|(l, _, n)| *n > 0 && line.starts_with(l));
         if let Some((l, fault, n)) = hit {
             self.fault = Some((l, fault, n - 1));
+            self.holds = fault == Fault::Held;
+            if let Fault::Other(said) = fault {
+                return Some(format!("{said}\0"));
+            }
             if fault == Fault::LostTaken {
                 let notes = (self.noted_hz, self.noted_mode.clone());
                 self.obey(verb, arg);
@@ -123,6 +141,10 @@ impl Radio {
         self.obey(verb, arg)
     }
 
+    fn selected(&mut self) -> &mut Vfo {
+        self.memory.as_mut().unwrap_or(&mut self.a)
+    }
+
     fn copy_a_to_b(&mut self) {
         let tone = self.b.tone;
         match self.copy {
@@ -136,7 +158,7 @@ impl Radio {
     }
 
     /// `IF;` and `OI;`: what a VFO holds, as the FT-991's CAT manual gives it.
-    fn holds(name: &str, v: &Vfo) -> String {
+    fn shows(name: &str, v: &Vfo, memory: bool) -> String {
         let mode = match v.mode.as_str() {
             "FM" => '4',
             "LSB" => '1',
@@ -144,15 +166,17 @@ impl Radio {
             _ => 'C',
         };
         let tone = if v.tone > 0 { '2' } else { '0' };
-        format!("{name}001{:09}+000000{mode}0{tone}000;\0", v.hz)
+        let memory = u8::from(memory);
+        format!("{name}001{:09}+000000{mode}{memory}{tone}000;\0", v.hz)
     }
 
     fn obey(&mut self, verb: &str, arg: &str) -> Option<String> {
         match verb {
             "\\dump_caps" => return Some(format!("Caps dump for model: {}\n", self.model)),
-            "M" => self.a.mode = arg.into(),
+            "M" => self.selected().mode = arg.into(),
             "F" => self.a.hz = arg.parse().unwrap(),
-            "C" => self.a.tone = arg.parse().unwrap(),
+            "C" if self.deaf_to_tones => {}
+            "C" => self.selected().tone = arg.parse().unwrap(),
             "S" => self.split = arg == "1",
             "I" if self.noted_hz != arg.parse::<u64>().unwrap() => {
                 self.noted_hz = arg.parse().unwrap();
@@ -173,8 +197,11 @@ impl Radio {
             }
             "w" => {
                 return Some(match arg {
-                    "IF;" => Self::holds("IF", &self.a),
-                    "OI;" => Self::holds("OI", &self.b),
+                    "IF;" => {
+                        let on = self.memory.as_ref();
+                        Self::shows("IF", on.unwrap_or(&self.a), on.is_some())
+                    }
+                    "OI;" => Self::shows("OI", &self.b, false),
                     "TX;" if self.mic => "TX2;\0".into(),
                     "TX;" => format!("TX{};\0", u8::from(self.keyed)),
                     _ => "?;\0".into(),
@@ -265,7 +292,12 @@ impl Pass {
                 r.open_behind_a_copy += 1;
             }
             r.copied = line.starts_with("W AB") || (r.copied && !line.starts_with('I'));
-            r.answer(line)
+            let answer = r.answer(line);
+            if std::mem::take(&mut r.holds) {
+                drop(r);
+                std::thread::sleep(Duration::from_millis(HELD_MS));
+            }
+            answer
         });
         let mut s = Pass {
             state: new_loop(&engine),
@@ -1153,4 +1185,234 @@ fn no_cat_says_nothing() {
     s.go(10);
     assert!(!s.says().contains("tone"), "{}", s.says());
     assert!(!s.state.uplink_tone_waits());
+}
+
+/// How long, on the wall clock, a held line cost.
+#[derive(Debug, Default)]
+struct Cost {
+    /// Transmit shut, in one piece.
+    shut: Duration,
+    /// One step of the loop: a Stop TX, an unkey and the watchdogs wait that long.
+    step: Duration,
+}
+
+impl Pass {
+    /// `secs` on the wall clock, a step every 20 ms or as long as it takes.
+    fn live(&mut self, secs: u64) -> Cost {
+        let (mut cost, began) = (Cost::default(), Instant::now());
+        let mut shut_since = None;
+        while began.elapsed() < Duration::from_secs(secs) {
+            let at = Instant::now();
+            std::thread::sleep(Duration::from_millis(20));
+            let stepped = Instant::now();
+            self.now += 20.0 - 100.0;
+            self.step();
+            let took = stepped.elapsed();
+            self.now += took.as_secs_f64() * 1000.0;
+            cost.step = cost.step.max(took);
+            if self.locked() {
+                let since = *shut_since.get_or_insert(at);
+                cost.shut = cost.shut.max(since.elapsed());
+            } else {
+                shut_since = None;
+            }
+        }
+        cost
+    }
+}
+
+/// ⛔ A QUESTION THE RADIO DOES NOT ANSWER, with the line held as the real rigctld holds it. Once, and the
+/// tone is on the uplink all the same; every time, and after three tries the operator is told, bird
+/// after bird. Transmit is shut until the line is free and the uplink is through, once, and the loop
+/// never waits longer in one step than for any lost line.
+#[test]
+fn a_question_not_answered_shuts_transmit_no_longer_than_the_line_is_held() {
+    let scene = |ask: &'static str, times: usize, behind: bool| {
+        let what = format!("{ask}, {times} times, behind a copy: {behind}");
+        let mut s = Pass::new(FT991);
+        // At 19200 baud and below a line has 2.5 s for its answer: a question has not.
+        s.rig.set_slow_transport(times == 1);
+        s.pick(SO50_FM, FM);
+        s.go(12);
+        {
+            let mut r = s.radio.lock().unwrap();
+            let fault = Some((ask, Fault::Held, times));
+            if behind {
+                r.behind_a_copy = fault;
+            } else {
+                r.fault = fault;
+            }
+        }
+        for (n, (bird, tone, words)) in [(PO101, 1413, "141.3"), (ISS, 670, "67.0")]
+            .into_iter()
+            .enumerate()
+        {
+            s.pick(bird, FM);
+            let cost = s.live(14);
+            println!("{what}, {}: {cost:?}", bird.0);
+            assert!(!s.locked(), "{what}: {}", s.says());
+            assert_eq!(s.radio.lock().unwrap().b.hz, bird.1, "{what}");
+            let most = if n == 0 { HELD_MS + 900 } else { 500 };
+            let shut = cost.shut.as_millis() as u64;
+            assert!(shut < most, "{what}, {}: shut {shut} ms", bird.0);
+            let step = cost.step.as_millis();
+            assert!(step < 1_300, "{what}, {}: {step} ms in a step", bird.0);
+            if times == 1 {
+                s.works(bird, tone, 0, &what);
+            } else {
+                assert!(s.says().starts_with(&by_hand(words)), "{}", s.says());
+            }
+        }
+    };
+    std::thread::scope(|t| {
+        for ask in ["w IF", "w OI", "w TX"] {
+            for times in [1, usize::MAX] {
+                t.spawn(move || scene(ask, times, false));
+            }
+            if ask != "w IF" {
+                t.spawn(move || scene(ask, 1, true));
+            }
+        }
+    });
+}
+
+/// ⛔ PTT PRESSED AND STOP TX WHILE THE LINE IS HELD: no key goes out behind the Stop.
+#[test]
+fn a_stop_while_the_line_is_held_leaves_no_key_behind() {
+    let mut s = Pass::new(FT991);
+    s.pick(SO50_FM, FM);
+    s.go(12);
+    s.radio.lock().unwrap().fault = Some(("w OI", Fault::Held, 1));
+    s.pick(PO101, FM);
+    let engine = Arc::clone(&s.engine);
+    let hand = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(200));
+        engine.lock().unwrap().set_ptt(true);
+        std::thread::sleep(Duration::from_millis(200));
+        let pressed = Instant::now();
+        engine.lock().unwrap().halt_tx();
+        pressed.elapsed()
+    });
+    s.live(6);
+    let took = hand.join().unwrap();
+    assert!(took.as_millis() < 100, "Stop TX itself waited {took:?}");
+    let r = s.radio.lock().unwrap();
+    assert!(r.keys.is_empty() && !r.keyed, "{:?}", r.keys);
+}
+
+/// ⛔ ON A MEMORY CHANNEL `IF;` tells of that channel, and the copy would bring VFO A's own tone. So
+/// nothing is copied, nothing is taken as proven, and the operator is told.
+#[test]
+fn on_a_memory_channel_nothing_is_proven() {
+    let mut s = Pass::new(FT991);
+    {
+        let mut r = s.radio.lock().unwrap();
+        r.memory = Some(Vfo {
+            hz: 146_940_000,
+            ..Vfo::default()
+        });
+        (r.a.mode, r.a.tone) = ("FM".into(), 885);
+    }
+    for (bird, words) in [(SO50_FM, "67.0"), (PO101, "141.3")] {
+        s.pick(bird, FM);
+        s.go(80);
+        assert!(s.says().starts_with(&by_hand(words)), "{}", s.says());
+        assert!(!s.locked(), "{}", s.says());
+        assert_eq!(s.radio.lock().unwrap().b.hz, bird.1);
+    }
+    assert_eq!(copies(&s.wire(0)), 0, "{:?}", s.wire(0));
+    // Back on a VFO, the next bird gets its tone.
+    s.radio.lock().unwrap().memory = None;
+    s.pick(ISS, FM);
+    s.state.forget_repeater();
+    s.go(80);
+    s.works(ISS, 670, 0, "back on a VFO");
+}
+
+/// ⛔ `TX;` NOT ANSWERED, WITH THE MICROPHONE DOWN: whether the radio transmits is not known, so nothing
+/// is copied. VFO B has no tone, so that one question alone stands ahead of the copy.
+#[test]
+fn no_answer_to_whether_it_transmits_is_no_copy() {
+    let mut s = Pass::new(FT991);
+    s.pick(TEVEL, FM);
+    s.go(12);
+    assert_eq!(s.radio.lock().unwrap().b.tone, 0, "scene");
+    {
+        let mut r = s.radio.lock().unwrap();
+        (r.mic, r.t_is_blind) = (true, true);
+        r.fault = Some(("w TX", Fault::LostNotTaken, usize::MAX));
+    }
+    let from = s.sent();
+    s.pick(SO50_FM, FM);
+    s.go(80);
+    assert_eq!(copies(&s.wire(from)), 0, "{:?}", s.wire(from));
+    {
+        let mut r = s.radio.lock().unwrap();
+        (r.mic, r.fault) = (false, None);
+        r.into_a_key.clear();
+    }
+    s.go(60);
+    s.works(SO50_FM, 670, 0, "the microphone up again");
+}
+
+/// ⛔ ANOTHER COMMAND'S ANSWER, late on the line, is not taken for `IF;` or `OI;`, though it has their
+/// length and says just what is wanted.
+#[test]
+fn another_command_s_answer_proves_nothing() {
+    for (ask, said) in [
+        ("w IF", "OI001436795000+000000402000;"),
+        ("w OI", "IF001145850000+000000402000;"),
+    ] {
+        let mut s = Pass::new(FT991);
+        s.radio.lock().unwrap().copy = Copy::Not;
+        s.radio.lock().unwrap().fault = Some((ask, Fault::Other(said), usize::MAX));
+        s.pick(SO50_FM, FM);
+        s.go(80);
+        assert_eq!(copies(&s.wire(0)), 0, "{ask}: {:?}", s.wire(0));
+        assert!(s.says().starts_with(&by_hand("67.0")), "{}", s.says());
+    }
+}
+
+/// ⛔ VFO A WITHOUT THE BIRD'S TONE is not copied: Hamlib said "OK" to a tone the radio did not take.
+#[test]
+fn vfo_a_without_the_tone_is_not_copied() {
+    let mut s = Pass::new(FT991);
+    s.radio.lock().unwrap().deaf_to_tones = true;
+    s.pick(SO50_FM, FM);
+    s.go(80);
+    assert_eq!(copies(&s.wire(0)), 0, "{:?}", s.wire(0));
+    assert!(s.says().starts_with(&by_hand("67.0")), "{}", s.says());
+}
+
+/// A `?;` in front of what VFO B holds behind the copy: it is asked once more, and one copy is enough.
+#[test]
+fn a_question_mark_ahead_of_the_answer_is_no_refusal() {
+    let mut s = Pass::new(FT991);
+    s.radio.lock().unwrap().behind_a_copy = Some(("w OI", Fault::Other("?;"), 1));
+    s.pick(SO50_FM, FM);
+    s.go(8);
+    assert_eq!(copies(&s.wire(0)), 1, "{:?}", s.wire(0));
+    s.works(SO50_FM, 670, 0, "asked twice");
+}
+
+/// A bird without a tone, on a radio that refuses the copy and has an old tone on VFO B: said at once.
+#[test]
+fn an_old_tone_left_on_for_a_bird_without_one_is_said() {
+    for (old, said) in [(885, true), (0, false)] {
+        let mut s = Pass::new(FT991);
+        {
+            let mut r = s.radio.lock().unwrap();
+            r.copy = Copy::Not;
+            (r.b.mode, r.b.tone) = ("FM".into(), old);
+        }
+        s.pick(TEVEL, FM);
+        s.go(80);
+        assert_eq!(s.radio.lock().unwrap().b.tone, old, "scene");
+        assert_eq!(
+            s.says().starts_with(SAT_SPLIT_TONE_OFF),
+            said,
+            "{}",
+            s.says()
+        );
+    }
 }
