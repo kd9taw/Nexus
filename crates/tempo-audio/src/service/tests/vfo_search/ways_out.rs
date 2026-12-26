@@ -374,6 +374,55 @@ fn no_such_command_to_a_opens_only_behind_a_b_that_was_never_answered() {
     }
 }
 
+/// ⛔ AN OPERATOR WHO NEVER PRESSED B IS NEVER TOLD THAT THEY DID: the first split or pass after a
+/// connect with the A select refused or unanswered, a split with the link down, the split behind the
+/// select unanswered, and A/B at the radio's panel in a pass.
+#[test]
+fn nobody_reads_that_they_pressed_b_who_did_not() {
+    std::thread::scope(|scenes| {
+        for index in [0, 5, 6, 7] {
+            for (_, answers) in ANSWERS {
+                scenes.spawn(move || no_b_in_the_words(index, answers));
+            }
+        }
+    });
+}
+
+fn no_b_in_the_words(index: usize, answers: Answers) {
+    for order in ["split", "pick", "panel"] {
+        let mut s = Session::new(RADIOS[index]);
+        s.play(&[("restart", 12)]);
+        if order == "panel" {
+            s.play(&[("pick", 12), ("correction", 5)]);
+        }
+        {
+            let v = s.vfos().unwrap();
+            let mut v = v.lock().unwrap();
+            match answers {
+                Answers::Ok => {}
+                Answers::Always(verb, fault) => v.always = Some((verb, fault)),
+                Answers::LinkLost => v.off = true,
+            }
+        }
+        s.order(order, 0, &mut Dice::new(1, 0));
+        let mut shut = 0;
+        for _ in 0..60 {
+            let radio = s.engine.lock().unwrap().snapshot().radio;
+            let words = s.words();
+            let what = format!("{order}, {answers:?}, {:?}: {words}", s.radio);
+            assert!(!radio.tx_vfo_b_unconfirmed, "{what}");
+            assert!(!words.contains("pressed B"), "{what}");
+            let said = radio.tx_vfo_a_unconfirmed || radio.tx_split_unconfirmed;
+            assert_eq!(said, !words.is_empty(), "the screen says it too: {what}");
+            shut += usize::from(said);
+            s.go(1, |_| {});
+        }
+        if answers == Answers::Always('V', Fault::Refused) && order != "panel" {
+            assert!(shut > 5, "scene, {order}: {:?}", s.radio);
+        }
+    }
+}
+
 /// ⛔ NO VFO SELECT GOES OUT INTO A TUNE: a split, B or A asked for then waits for the carrier to end.
 #[test]
 fn no_vfo_select_goes_out_into_a_tune() {
