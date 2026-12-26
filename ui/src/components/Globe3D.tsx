@@ -55,7 +55,7 @@ import { placeHoverCard, MARKER_HALO, markerScaleFor } from './MapView'
 import { MOON_DISC, SUN_DISC, SUN_REACH, drawMoon, drawSun } from '../features/skyGlyphs'
 import { STANDARD_SKY, type SkyToken } from '../features/skins'
 import { bandColor, openingModeColor } from '../bandColors'
-import { drawWedgeTags, fillTriangles, placeWedgeTags, wedgeFills, wedgeHoverAt, wedgeRing, wedgeTagSize, wedgesOf, type WedgeTag, type WedgeView } from '../features/openingWedges'
+import { drawWedgeTags, fillTriangles, mostCovered, placeWedgeTags, wedgeFills, wedgeHoverAt, wedgePatches, wedgeRing, wedgeTagSize, wedgesOf, type WedgeTag, type WedgeView } from '../features/openingWedges'
 import { bandRings, flareFootprint, sunWarmth, warmSunInk, type FlareNoaa } from '../flareNow'
 import { FlareChip } from './prop/FlareChip'
 import { AuroraChip, PcaChip } from './prop/CapsChips'
@@ -84,7 +84,7 @@ import { MapInsightRail } from './prop/MapInsightRail'
 import { WxChipStack } from './prop/WxChipStack'
 import { GLOBE_PANELS_OPEN_PX, MapLayersPanel, OVERLAYS_SIDE_BY_SIDE_PX } from './MapLayersPanel'
 import { MapLegend, MufLegend } from './MapLegend'
-import { drawOwnTag, ownTagFont, ownTagSize, placeOwnTag, type Box, type Mark, type TagSpot } from '../features/ownStationTag'
+import { drawOwnTag, ownTagFont, ownTagKeep, ownTagSize, placeOwnTag, type Box, type Mark, type TagSpot } from '../features/ownStationTag'
 import { useMapPanels } from './useMapPanels'
 import { useRootFontPx } from '../useTextSize'
 import type { Theme } from '../useTheme'
@@ -2131,6 +2131,7 @@ function Globe3DView({
         return [((p.x + 1) / 2) * w, ((1 - p.y) / 2) * h]
       }
       const at = me && onScreen(me)
+      const last = wedgeTagsRef.current?.tags
       wedgeTagsRef.current = null
       if (!at && wedgesOn.length === 0) return
       const marks: Mark[] = []
@@ -2153,36 +2154,36 @@ function Globe3DView({
         const [dx, dy] = [(o.scale.x * perUnit) / 2, (o.scale.y * perUnit) / 2]
         words.push({ x0: xy[0] - dx, y0: xy[1] - dy, x1: xy[0] + dx, y1: xy[1] + dy })
       })
-      if (qth && wedgesOn.length > 0) {
-        const view: WedgeView = {
-          w,
-          h,
-          at: (ll) => onScreen(onGlobe(ll.lat, ll.lon, SECTOR_ALT)),
-          under: (x, y) => {
-            // Where the line of sight through (x, y) first meets the ground.
-            const dir = new THREE.Vector3((x / w) * 2 - 1, 1 - (y / h) * 2, 0.5).unproject(cam).sub(cam.position).normalize()
-            const hit = new THREE.Ray(cam.position, dir).intersectSphere(new THREE.Sphere(new THREE.Vector3(), radius), new THREE.Vector3())
-            if (!hit) return null
-            const { lat, lng } = g.toGeoCoords(hit)
-            return { lat, lon: lng }
-          },
-        }
+      const view: WedgeView = {
+        w,
+        h,
+        at: (ll) => onScreen(onGlobe(ll.lat, ll.lon, SECTOR_ALT)),
+        under: (x, y) => {
+          // Where the line of sight through (x, y) first meets the ground.
+          const dir = new THREE.Vector3((x / w) * 2 - 1, 1 - (y / h) * 2, 0.5).unproject(cam).sub(cam.position).normalize()
+          const hit = new THREE.Ray(cam.position, dir).intersectSphere(new THREE.Sphere(new THREE.Vector3(), radius), new THREE.Vector3())
+          if (!hit) return null
+          const { lat, lng } = g.toGeoCoords(hit)
+          return { lat, lon: lng }
+        },
+      }
+      const patches = qth && wedgesOn.length > 0 ? wedgePatches(qth, wedgesOn, view, panels) : undefined
+      const own = at ? placeOwnTag({ at, size: tagSize, map: { w, h }, s, marks, panels, words, onWedge: patches && mostCovered(patches), last: tagSpotRef.current }) : null
+      if (at) tagSpotRef.current = own?.tag?.spot ?? null
+      if (qth && patches) {
         const tags = placeWedgeTags(qth, wedgesOn, view, {
           size: (wedge) => nameSize.get(wedge)!,
           s,
           panels,
-          // The ring, and the tag where it stands first: over the ring.
-          keep: at ? [{ x0: at[0] - tagSize.w / 2 - 2, y0: at[1] - 17 * s - tagSize.h, x1: at[0] + tagSize.w / 2 + 2, y1: at[1] + 10 * s }] : [],
+          keep: own ? ownTagKeep(own, s) : [],
           marks,
           words,
+          last,
+          patches,
         })
         drawWedgeTags(ctx, tags, { s, k, ink, paper })
-        for (const tag of tags) if (tag.box) words.push(tag.box)
         wedgeTagsRef.current = { tags, view }
       }
-      if (!at) return
-      const own = placeOwnTag({ at, size: tagSize, map: { w, h }, s, marks, panels, words, last: tagSpotRef.current })
-      tagSpotRef.current = own?.tag?.spot ?? null
       if (own) drawOwnTag(ctx, own, text, { s, k, ink, paper })
     }
     scene.onBeforeRender = draw
