@@ -46,7 +46,7 @@ impl SatPick {
     }
 }
 
-fn bird_of(label: &str) -> &str {
+pub(super) fn bird_of(label: &str) -> &str {
     label.split('|').next().unwrap_or("").trim()
 }
 
@@ -144,5 +144,59 @@ impl Engine {
             .filter(|p| p.bird() != bird.trim());
         self.set_sat_transponder(None);
         self.sat_pick_waiting = next;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempo_core::doppler::Transponder;
+
+    fn iss() -> Transponder {
+        Transponder::channel(144_490_000, 145_800_000)
+    }
+
+    fn worked_in_a_pass() -> Engine {
+        let mut e = Engine::new("W9XYZ", "EN37", 0);
+        e.set_sat_transponder(Some(("ISS|FM voice".into(), 0, iss())));
+        e.set_sat_pass_engaged(true);
+        e
+    }
+
+    fn held(e: &Engine) -> Transponder {
+        e.sat_tune.as_ref().expect("held").transponder
+    }
+
+    /// The row the pass began on is a bird, a description and a place in the list, not the place
+    /// alone.
+    #[test]
+    fn only_the_same_transponder_keeps_the_frequencies_the_pass_began_with() {
+        let moved = Transponder::channel(145_200_000, 145_800_000);
+        let so50 = Transponder::channel(145_850_000, 436_795_000);
+        // Named the same, on the same row: the list moved under it, and the pass keeps its own.
+        let mut e = worked_in_a_pass();
+        e.set_sat_transponder(Some(("ISS|FM voice".into(), 0, moved)));
+        assert_eq!(held(&e), iss());
+        // Another bird, or another transponder of this one, on the same row.
+        for (label, tp) in [("SO-50|FM voice", so50), ("ISS|FM voice, region 1", moved)] {
+            let mut e = worked_in_a_pass();
+            e.set_sat_transponder(Some((label.into(), 0, tp)));
+            assert_eq!(held(&e), tp, "{label}");
+            // …and it is the one the rest of the pass keeps.
+            e.set_sat_transponder(Some((label.into(), 0, iss())));
+            assert_eq!(held(&e), tp, "{label}, picked again");
+        }
+    }
+
+    /// "Work this pass" on another bird picks it, whichever row it is on; run again for the bird being
+    /// worked, it does not change the row.
+    #[test]
+    fn an_automatic_pick_is_kept_from_the_bird_being_worked_and_not_from_another() {
+        let e = worked_in_a_pass();
+        assert!(e.sat_row_pinned_against("ISS", 1));
+        assert!(!e.sat_row_pinned_against("ISS", 0));
+        for row in [0, 1] {
+            assert!(!e.sat_row_pinned_against("SO-50", row), "row {row}");
+        }
     }
 }

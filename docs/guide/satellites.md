@@ -137,6 +137,10 @@ Doppler leaves the HF rig alone for the whole pass and works it on the radio tha
 covers the bird. A radio whose coverage Nexus has not read yet is treated as able
 to receive the bird.
 
+**Pick another bird during a pass and you work that one.** Its downlink, mode and uplink replace
+the old bird's, by a click on its transponder or by **Work this pass**. Only the transponder you are
+already working keeps, to the end of the pass, the frequencies the pass began with.
+
 **Pick a bird while you transmit and it waits.** Nexus sends the radio nothing of the new bird
 until you stop: your over goes on where it is, Doppler keeps correcting the bird you are working,
 and the **Radio** line reads *waits until you stop transmitting*. When the key goes up, the

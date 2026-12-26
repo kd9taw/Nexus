@@ -19063,7 +19063,7 @@ fn pick_sat_transponder(
     // whether a human clicked. An operator choosing another transponder mid-pass
     // is what the picker is for, and it re-pins (`Engine::set_sat_transponder`).
     let another_row = |eng: &tempo_app::engine::Engine| {
-        eng.sat_row_pinned_against(index) || eng.sat_waits_on_another_row(&name, index)
+        eng.sat_row_pinned_against(&name, index) || eng.sat_waits_on_another_row(&name, index)
     };
     if auto && another_row(&engine_lock(state)) {
         return Err(format!(
@@ -20080,6 +20080,13 @@ struct SatTrackRun {
     standing: Option<tempo_app::remote_control::Standing>,
 }
 
+/// The held transponder's row, where it is one of the tracked bird's: a row of another bird's list
+/// would mark, and pick again, whatever this bird has on that row.
+fn row_of_the_tracked_bird(tracked: &str, held: &tempo_app::engine::SatTuningNow) -> Option<usize> {
+    let bird = held.label.split('|').next().unwrap_or("").trim();
+    held.index.filter(|_| bird == tracked.trim())
+}
+
 /// THE TRACK LOOP — pass clock, geometry, Doppler and the rotator until the
 /// bird sets, then whatever the pass still owes the operator on its way out.
 ///
@@ -20176,7 +20183,7 @@ fn run_sat_track(run: SatTrackRun, clock: &dyn Fn() -> i64, tick_wait: &dyn Fn()
         downlink_shift_hz: dop.and_then(|d| d.downlink_shift_hz),
         uplink_shift_hz: dop.and_then(|d| d.uplink_shift_hz),
         transponder: dop.map(|d| d.label.clone()),
-        transponder_index: dop.and_then(|d| d.index),
+        transponder_index: dop.and_then(|d| row_of_the_tracked_bird(&name, d)),
         inverting: dop.is_some_and(|d| d.inverting),
         offset_hz: dop.map(|d| d.offset_hz),
         half_width_hz: dop.map(|d| d.half_width_hz),
@@ -75410,7 +75417,7 @@ mod tests {
             // The pass that comes up is the waiting bird's: AO-91's row is not pinned for it.
             let mut e = engine_lock(&shared);
             e.set_sat_pass_engaged(true);
-            assert!(!e.sat_row_pinned_against(1));
+            assert!(!e.sat_row_pinned_against("AO-91", 1));
             e.set_sat_pass_engaged(false);
             // AO-91 sets during the over: let go, and the next bird still waits.
             e.end_sat_pass("AO-91");
@@ -75429,6 +75436,34 @@ mod tests {
             ("RS-44", None, 435.64)
         );
         assert!(!shown.binding.expect("its line").waits);
+    }
+
+    /// ⭐ ANOTHER BIRD PICKED IN A PASS ON THE ROW THE OLD ONE HAS is tuned to its own frequencies, by a
+    /// click and by "Work this pass" alike; and the tracker of one bird marks no row of another's list.
+    #[test]
+    fn another_bird_picked_in_a_pass_on_the_same_row_brings_its_own_frequencies() {
+        let rows = propagation::live::satnogs::parse_transmitters(
+            r#"[{"norad_cat_id":43017,"description":"Mode U/V FM Voice (no CTCSS any longer)","alive":true,"type":"Transceiver","invert":false,"uplink_low":435250000,"uplink_high":null,"uplink_mode":"FM","downlink_low":145960000,"downlink_high":null,"mode":"FM"},{"norad_cat_id":44909,"description":"Mode V/U","alive":true,"type":"Transceiver","invert":false,"uplink_low":145965000,"uplink_high":null,"uplink_mode":"FM","downlink_low":435640000,"downlink_high":null,"mode":"FM"}]"#,
+        );
+        assert_eq!(rows.len(), 2, "scene: both parsed");
+        let shared = sat_pick_station("phone");
+        super::hold_sat_row(&shared, "AO-91", &[&rows[0]], 0, None).expect("the first pick");
+        engine_lock(&shared).set_sat_pass_engaged(true);
+        super::hold_sat_row(&shared, "RS-44", &[&rows[1]], 0, None).expect("the pick");
+        let e = engine_lock(&shared);
+        let shown = super::satellite_held(&e).expect("held");
+        let binding = shown.binding.expect("its line");
+        assert_eq!(
+            (
+                shown.name.as_str(),
+                e.snapshot().radio.dial_mhz,
+                binding.pending_uplink_mhz
+            ),
+            ("RS-44", 435.64, Some(145.965))
+        );
+        let now = e.sat_tuning_now(0.0).expect("tuned");
+        assert_eq!(super::row_of_the_tracked_bird("RS-44", &now), Some(0));
+        assert_eq!(super::row_of_the_tracked_bird("AO-91", &now), None);
     }
 
     /// …and nothing else moves. The FM birds stay FM through the same pick (SO-50 and PO-101

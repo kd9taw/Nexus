@@ -869,3 +869,4 @@ fn an_ordinary_split_on_b_goes_out_behind_an_a_select() {
 }
 
 mod keyed_pick;
+mod named_bird;

@@ -5965,8 +5965,12 @@ pub struct Engine {
     /// Always false with no hold — releasing the transponder ends the pass by
     /// definition.
     sat_pass_engaged: bool,
-    /// The row the pass ENGAGED on: `(row index, the transponder as it stood at
-    /// engage)`. `None` outside an engaged pass.
+    /// The row the pass ENGAGED on: `("BIRD|description", row index, the transponder
+    /// as it stood at engage)`. `None` outside an engaged pass.
+    ///
+    /// ⛔ THE LABEL IS PART OF WHICH ROW IT IS. Compared by the index alone, another
+    /// bird picked on the same row (0, as a rule) kept this one's frequencies under
+    /// its own name, and the next key went out on the old bird's uplink.
     ///
     /// ⚠️ Why the frequencies are carried and not just the index. The index is a
     /// position in the SatNOGS transmitter list for this bird, and that list is
@@ -5976,7 +5980,7 @@ pub struct Engine {
     /// 145.200 and 144.490 against the same 145.800 downlink — that is what put
     /// two uplinks on the split TX dial a second apart mid-pass (CI-V capture,
     /// 2026-08-16). Pinning the VALUES is what makes the row stand.
-    sat_row_pin: Option<(usize, tempo_core::doppler::Transponder)>,
+    sat_row_pin: Option<(String, usize, tempo_core::doppler::Transponder)>,
     /// The bird's OTHER documented uplink centres (Hz) — every row of the same
     /// satellite except the one held. Set by the command layer right after
     /// [`Engine::set_sat_transponder`] (which clears it, so a stale list can
@@ -28942,13 +28946,19 @@ Pick the one you operate from on the Contests page in Settings.",
                 // "the same transponder" are not the same claim, and the
                 // difference put two uplinks on the rig a second apart.
                 //
-                // A pick naming a DIFFERENT row is the operator choosing another
-                // transponder, which is theirs to do mid-pass; it re-pins. What
-                // cannot reach here is the work-pass chain's AUTO pick — the
-                // command layer refuses that one against `sat_row_pinned_against`
-                // rather than letting machinery change the operator's row.
+                // A pick naming a DIFFERENT row, or another bird or transponder on the
+                // same one, is the operator choosing another transponder, which is
+                // theirs to do mid-pass; it re-pins. What cannot reach here is
+                // another row of this bird from the work-pass chain's AUTO pick:
+                // the command layer refuses that one against
+                // `sat_row_pinned_against` rather than letting machinery change
+                // the operator's row.
                 let t = match self.sat_row_pin.as_ref() {
-                    Some((pinned, tp)) if self.sat_pass_engaged && *pinned == index => *tp,
+                    Some((worked, row, tp))
+                        if self.sat_pass_engaged && *row == index && *worked == label =>
+                    {
+                        *tp
+                    }
                     _ => t,
                 };
                 self.sat_tune = Some(SatTune {
@@ -28972,7 +28982,7 @@ Pick the one you operate from on the Contests page in Settings.",
                 // Remembered past this hold's release — see `sat_last_worked`.
                 self.sat_last_worked = self.sat_tune.clone();
                 if self.sat_pass_engaged {
-                    self.sat_row_pin = Some((index, t));
+                    self.sat_row_pin = Some((label.clone(), index, t));
                 }
                 self.set_sat_dial_owner(Some((label, 0)));
                 // Picking a transponder is the operator asking for this bird's
@@ -29069,15 +29079,16 @@ Pick the one you operate from on the Contests page in Settings.",
                 .sat_tune
                 .as_ref()
                 .filter(|_| self.sat_pick_waiting.is_none())
-                .and_then(|st| st.index.map(|i| (i, st.transponder)));
+                .and_then(|st| st.index.map(|i| (st.label.clone(), i, st.transponder)));
         } else {
             self.sat_row_pin = None;
             self.sat_inferred_keyed = false;
         }
     }
 
-    /// Would a pick of `index` change the row this engaged pass is being worked
-    /// on? The AUTOMATIC pick — the work-pass chain's, which runs whenever that
+    /// Would a pick of `bird`'s row `index` change the row this engaged pass is being
+    /// worked on? Not where it is another bird: that is another pass, asked for.
+    /// The AUTOMATIC pick — the work-pass chain's, which runs whenever that
     /// chain is re-entered — asks this before acting, and stands down when the
     /// answer is yes.
     ///
@@ -29085,11 +29096,13 @@ Pick the one you operate from on the Contests page in Settings.",
     /// engine cannot settle: only the caller knows whether a human clicked. An
     /// operator picking another transponder mid-pass is doing exactly what the
     /// picker is for; machinery doing it is the defect.
-    pub fn sat_row_pinned_against(&self, index: usize) -> bool {
+    pub fn sat_row_pinned_against(&self, bird: &str, index: usize) -> bool {
         self.sat_pass_engaged
             .then_some(self.sat_row_pin.as_ref())
             .flatten()
-            .is_some_and(|(pinned, _)| *pinned != index)
+            .is_some_and(|(worked, row, _)| {
+                sat_pick::bird_of(worked) == bird.trim() && *row != index
+            })
     }
 
     /// The bird's other documented uplink centres — see [`Self::sat_alt_uplinks`].
@@ -85732,11 +85745,11 @@ mod tests {
         // The AUTO pick — machinery, not a human — is refused a row change
         // outright, which is the half the engine cannot decide for itself.
         assert!(
-            e.sat_row_pinned_against(1),
+            e.sat_row_pinned_against("ISS", 1),
             "an automatic pick of another row while the pass is engaged: refused"
         );
         assert!(
-            !e.sat_row_pinned_against(0),
+            !e.sat_row_pinned_against("ISS", 0),
             "…and re-picking the row being worked is not a change at all"
         );
 
@@ -85752,14 +85765,14 @@ mod tests {
             "the operator's own change of transponder is honored"
         );
         assert!(
-            e.sat_row_pinned_against(0),
+            e.sat_row_pinned_against("ISS", 0),
             "and the NEW row is the pinned one"
         );
 
         // LOS: the pin goes with the pass.
         e.set_sat_pass_engaged(false);
         assert!(
-            !e.sat_row_pinned_against(0),
+            !e.sat_row_pinned_against("ISS", 0),
             "nothing is pinned when no pass is being worked"
         );
     }
