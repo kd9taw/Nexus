@@ -40,7 +40,7 @@ Which section is in which area:
 | **Hunt** | Needed, Spots, DXped, Satellites |
 | **Log** | Logbook, Awards, Stats |
 | **Events** | Contest, POTA/SOTA |
-| **Station** | Memories, Repeaters |
+| **Station** | Memories, Repeaters, Report card |
 | **Networks** | Mail, hidden for now (see the [Mail guide](mail.md)) |
 | **Settings** | Settings |
 

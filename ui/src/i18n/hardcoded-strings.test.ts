@@ -463,7 +463,9 @@ const MIGRATED = [
   'components/osn/OsnBandsPane.tsx',
   'components/osn/OsnDxccPane.tsx',
   'components/osn/OsnReachPane.tsx',
+  'components/osn/ReportCardView.tsx',
   'features/osnFigures.ts',
+  'features/osnCard.ts',
   'components/BestTimesCard.tsx',
   // The flare / proton overlay on a path and the outlook's "now" line (solar paths and outlook).
   'features/pathNow.ts',

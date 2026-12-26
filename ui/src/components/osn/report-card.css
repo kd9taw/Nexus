@@ -1,0 +1,196 @@
+/* THE STATION REPORT CARD (components/osn/ReportCardView). Two columns from md: what a press sends beside the button,
+   and the card. Each column scrolls in itself, and the limits and the credit stay under the figures. Below md the one
+   column scrolls as a whole. No rule here depends on a figure: the whisker, the signs and the rows are one ink. */
+.layout.single > .panel.report-card {
+  display: grid;
+  grid-template-columns: calc(336px * var(--text-scale)) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  max-width: none;
+  padding: 0;
+  overflow: hidden;
+}
+.report-card :is(p, ul, dl, dd, h2, h3, h4) {
+  margin: 0;
+  padding: 0;
+}
+.rc-ask,
+.rc-scroll {
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-3);
+}
+.rc-ask {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  line-height: 1.35;
+  border-right: 1px solid var(--border);
+}
+.rc-ask h2 {
+  font-size: var(--fs-title);
+}
+.rc-ask > * {
+  flex: none;
+}
+.rc-what {
+  font-size: var(--fs-body);
+}
+.rc-press {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.rc-press input {
+  width: 10em;
+  font-family: var(--font-mono, monospace);
+  text-transform: uppercase;
+}
+.rc-show {
+  font-weight: 600;
+}
+.report-card :is(.rc-dim, .rc-note, small, label) {
+  font-size: var(--fs-label);
+  color: var(--text-dim);
+}
+.rc-dim strong {
+  color: var(--text);
+}
+.rc-sends {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: var(--fs-label);
+  overflow-wrap: anywhere;
+}
+.rc-sends h3 {
+  font-size: var(--fs-label);
+}
+.rc-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.rc-head {
+  flex: none;
+  padding: var(--space-3) var(--space-3) 0;
+}
+.rc-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--space-3);
+  font-size: var(--fs-label);
+  color: var(--text-dim);
+}
+.rc-meta strong {
+  font-size: var(--fs-body);
+  color: var(--text);
+}
+.rc-num {
+  font-family: var(--font-mono, monospace);
+  white-space: nowrap;
+}
+.report-card .rc-status {
+  margin-top: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border-left: 3px solid var(--text-dim);
+  background: var(--bg-elev-2);
+  font-size: var(--fs-feed);
+}
+.rc-scroll {
+  flex: 1 1 auto;
+}
+.rc-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-feed);
+}
+.rc-table :is(th, td) {
+  padding: var(--space-1) var(--space-2) var(--space-1) 0;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+}
+.rc-table thead th small {
+  display: block;
+  font-weight: 400;
+}
+.rc-whisker {
+  margin-right: var(--space-1);
+  vertical-align: middle;
+}
+.rc-whisker :is(line, circle) {
+  stroke: var(--text);
+  fill: var(--text);
+}
+.rc-whisker .rc-zero {
+  stroke: var(--text-dim);
+}
+.rc-modes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  gap: var(--space-3);
+  margin-top: var(--space-2);
+}
+.rc-mode {
+  min-width: 0;
+  padding: var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.rc-mode dl {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 5fr);
+  gap: var(--space-1) var(--space-2);
+  font-size: var(--fs-feed);
+}
+.rc-mode dt {
+  color: var(--text-dim);
+}
+.rc-sectors {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.rc-weeks {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--space-3);
+}
+/* The limits and the credit are on screen with the figures. Where they would leave the figures too little, they give
+   way first and scroll in themselves. */
+.rc-foot {
+  flex: none;
+  max-height: 45%;
+  overflow-y: auto;
+  padding: var(--space-2) var(--space-3);
+  border-top: 1px solid var(--border);
+  font-size: var(--fs-label);
+  color: var(--text-dim);
+}
+.rc-foot ul {
+  padding: var(--space-1) 0;
+  list-style: none;
+  columns: 3 14em;
+}
+.rc-foot li {
+  break-inside: avoid;
+}
+.rc-credit {
+  color: var(--text);
+}
+:is([data-viewport='xs'], [data-viewport='sm']) .layout.single > .panel.report-card {
+  display: block;
+  overflow-y: auto;
+}
+:is([data-viewport='xs'], [data-viewport='sm']) .rc-ask {
+  border-right: 0;
+  border-bottom: 1px solid var(--border);
+}
+:is([data-viewport='xs'], [data-viewport='sm']) :is(.rc-ask, .rc-scroll, .rc-foot) {
+  max-height: none;
+  overflow: visible;
+}

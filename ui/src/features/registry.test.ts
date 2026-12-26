@@ -39,6 +39,7 @@ const EXPECTED_SECTIONS: FeatureId[] = [
   'mail',
   'memories',
   'program',
+  'card',
 ]
 
 describe('feature registry', () => {

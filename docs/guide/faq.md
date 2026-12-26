@@ -303,6 +303,10 @@ are worked out on this computer. Nothing is asked during a contest, Field Day or
 entry. In Settings ▸ Spots and alerts ▸ Open Spotting Network you can turn them on later, or stop them with “Stop
 using the band figures”.
 
+**The report card.** [Station ▸ Report card](report-card.md) is apart from all of the above: it works
+whether or not you take part, and it sends only when you press its button. A press sends the callsign
+in its box, yours or another. What is kept of it, and by whom, stands beside the button.
+
 **What your radio decodes.** “Share what my radio decodes” goes with “Share how my calls end”: the
 welcome screen's tick turns both on. If you already shared how your calls end before this version,
 Nexus asks you once, on a page of its own, and sends none of it until you tick that box and continue;
