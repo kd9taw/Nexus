@@ -1,12 +1,11 @@
 //! What the Outlook box says about an opening, over the reports the station really holds.
 //!
-//! The band's usual rate cannot be trusted yet: a busy feed's buffer reaches back minutes, not the
-//! detector's two hours, and cluster rows and own decodes keep one fresh row per station. So the
-//! box may say that a band is open, who is active and since when at least, and never that the
-//! activity changed.
+//! The box speaks of openings that rose above their band's usual, as the app hands it those only. It
+//! may say who is active and since when at least; a band that is merely busy gets no line.
 use propagation::model::{Band, SpaceWx};
 use propagation::{
-    detect_openings_tracked, generate_insights, InsightKind, LiveSpots, OpeningTracker, PathSpot,
+    detect_openings_tracked, generate_insights, Feeds, InsightKind, Listening, LiveSpots,
+    OpeningTracker, OpeningView, PathSpot,
 };
 
 const START: i64 = 1_700_000_000; // November: no Es line
@@ -27,6 +26,47 @@ fn spot(time: i64, tx: (&str, Option<&str>), rx: (&str, Option<&str>)) -> PathSp
     }
 }
 
+/// The openings the app hands the box: those that rose (`get_propagation`).
+fn risen(
+    now: i64,
+    heard: &[PathSpot],
+    tracker: &mut OpeningTracker,
+    region: bool,
+) -> Vec<OpeningView> {
+    let connected = Feeds {
+        region: true,
+        rbn: true,
+        nodes: false,
+    };
+    let listening = Listening {
+        band: heard.last().map_or(Band::B20, |s| s.band),
+        mode: "FT8".into(),
+    };
+    let wx = SpaceWx::default();
+    let mut views = detect_openings_tracked(
+        ME,
+        GRID,
+        now,
+        heard,
+        &wx,
+        tracker,
+        region,
+        connected,
+        Some(listening),
+    );
+    views.retain(|o| o.opened_utc.is_some());
+    views
+}
+
+/// A tracker that has seen two hours of nothing, up to ten minutes before `START + 7_200`.
+fn after_a_quiet_two_hours() -> OpeningTracker {
+    let mut tracker = OpeningTracker::default();
+    for k in 0..12 {
+        assert!(poll(START + k * 600, &[], &mut tracker, false).is_empty());
+    }
+    tracker
+}
+
 /// One poll of the station: the sentence and the small line of the opening, and of the one-way
 /// warning, if they are drawn.
 fn poll(
@@ -36,7 +76,7 @@ fn poll(
     region: bool,
 ) -> Vec<(String, String)> {
     let wx = SpaceWx::default();
-    let views = detect_openings_tracked(ME, GRID, now, heard, &wx, tracker, region);
+    let views = risen(now, heard, tracker, region);
     generate_insights(now, &wx, None, &[], &views, None, None)
         .into_iter()
         .filter(|i| {
@@ -65,17 +105,19 @@ fn pair(plain: &str, small: &str) -> (String, String) {
 }
 
 /// A level that never moves, through a region buffer whose cap holds 16 minutes of it (the real
-/// cap and an operator's measured 3636 reports a minute, both a tenth here), for over six hours.
+/// cap and an operator's measured 3636 reports a minute, both a tenth here), for over six hours: it
+/// has no line. Then it triples.
 #[test]
-fn a_steady_busy_band_is_open_and_nothing_more() {
+fn a_steady_busy_band_has_no_line_until_it_rises() {
     let mut buffer = LiveSpots::new(6_000);
     let mut tracker = OpeningTracker::default();
     let (mut n, mut lines) = (0usize, Vec::new());
-    for min in 0..375 {
+    for min in 0..390 {
         let now = START + min * 60;
-        for k in 0..364usize {
+        let reports = if min < 375 { 364 } else { 3 * 364 };
+        for k in 0..reports {
             n += 1;
-            let t = now - 59 + (k as i64 * 59 / 364);
+            let t = now - 59 + (k as i64 * 59 / reports as i64);
             let far = (format!("DL{}EU", n / 2 % 150), Some("JN58"));
             let far = (far.0.as_str(), far.1);
             let near = format!("W9{}X", k % 20);
@@ -94,25 +136,28 @@ fn a_steady_busy_band_is_open_and_nothing_more() {
             let reach = (now - heard[0].time) / 60;
             assert_eq!(reach, 16, "control: the count reaches back minutes");
         }
-        lines.extend(poll(now, &heard, &mut tracker, true));
+        if min < 375 {
+            let steady = poll(now, &heard, &mut tracker, true);
+            assert_eq!(steady, [], "a steady band at {min} min");
+        } else {
+            lines.extend(poll(now, &heard, &mut tracker, true));
+        }
     }
     claims_no_change(&lines);
-    assert!(lines[0].0.starts_with("20m to your NE is open — "));
-    assert_eq!(lines[0].1, "how long it has been open is not known");
-    // The tracker ends an opening at six hours and takes the same band up again as a new one.
-    let again = lines
-        .iter()
-        .position(|l| l.0.contains(" just opened "))
-        .expect("control: the band is taken up again");
-    let later = &lines[again + 3];
+    assert_eq!(
+        lines[0].0.split(" — ").next(),
+        Some("20m just opened toward your NE")
+    );
+    let later = &lines[3];
     assert!(later.0.starts_with("20m to your NE is open — about "));
     assert!(later.0.ends_with(" both ways with you"), "{later:?}");
     assert_eq!(later.1, "open for at least 3 minutes");
 }
 
 /// A hundred skimmer rows, always fresh (the cluster keeps one per station), with `region` reports
-/// a minute beside them, and four stations decoded here from minute 180 on.
-fn steady_skimmers(region: usize) -> Vec<(String, String)> {
+/// a minute beside them, and four stations decoded here from minute 180 on. From then on there are
+/// `rows` of them.
+fn skimmers(region: usize, rows: usize) -> Vec<(String, String)> {
     let mut tracker = OpeningTracker::default();
     let mut reports = Vec::new();
     let mut lines = Vec::new();
@@ -134,8 +179,8 @@ fn steady_skimmers(region: usize) -> Vec<(String, String)> {
                 heard.push(spot(now - 5, (&far, Some("JN58")), (ME, Some(GRID))));
             }
         }
-        for k in 0..100 {
-            heard.push(spot(now, (&format!("EA{k}RB"), None), ("W3LPL", None)));
+        for k in 0..if min < 180 { 100 } else { rows } {
+            heard.insert(0, spot(now, (&format!("EA{k}RB"), None), ("W3LPL", None)));
         }
         lines.extend(poll(now, &heard, &mut tracker, region > 0));
     }
@@ -145,62 +190,57 @@ fn steady_skimmers(region: usize) -> Vec<(String, String)> {
 #[test]
 fn steady_skimmers_are_never_a_rise() {
     for region in [5, 0] {
-        let lines = steady_skimmers(region);
+        assert_eq!(skimmers(region, 100), []);
+        // Three times as many are.
+        let lines = skimmers(region, 300);
         claims_no_change(&lines);
         assert_eq!(
             lines[0],
             pair(
                 "20m just opened toward your NE — jump on it now",
-                "about 110 stations active, no two-way reports with you right now"
+                "about 310 stations active, no two-way reports with you right now"
             )
         );
         assert_eq!(
             lines[3],
             pair(
-                "20m to your NE is open — about 110 stations active, no two-way reports with you right now",
+                "20m to your NE is open — about 310 stations active, no two-way reports with you right now",
                 "open for at least 3 minutes"
             )
         );
     }
 }
 
-/// Five stations heard me and I heard none: the count holds them and my own call. Two readers (the
+/// I heard five stations and none heard me: the count holds them and my own call. Two readers (the
 /// main window and the TV page) ask in the second the opening starts.
 #[test]
-fn stations_that_only_heard_me_and_two_readers_in_one_second() {
-    let mut tracker = OpeningTracker::default();
+fn stations_i_only_heard_and_two_readers_in_one_second() {
+    let mut tracker = after_a_quiet_two_hours();
     let mut at = |secs: i64| {
         let now = START + secs;
         let heard: Vec<PathSpot> = (0..5)
             .map(|k| {
                 let far = format!("DL{k}EU");
-                spot(now - k, (ME, Some(GRID)), (&far, Some("JN58")))
+                spot(now - k, (&far, Some("JN58")), (ME, Some(GRID)))
             })
             .collect();
-        poll(
-            now,
-            if secs == 0 { &[] } else { &heard },
-            &mut tracker,
-            false,
-        )
+        poll(now, &heard, &mut tracker, false)
     };
-    assert!(at(0).is_empty());
     assert!(at(7_200).is_empty());
     let open = "20m to your NE is open — 6 stations active, no two-way reports with you right now";
-    assert_eq!(
-        at(7_230),
-        [pair(
-            "20m just opened toward your NE — jump on it now",
-            "6 stations active, no two-way reports with you right now"
-        )]
-    );
-    // The second reader knows no less than the poll half a minute later.
-    let unsaid = "how long it has been open is not known";
-    assert_eq!(at(7_230), [pair(open, unsaid)]);
-    assert_eq!(at(7_260), [pair(open, unsaid)]);
+    // The second reader is told no less than the first, nor is the poll half a minute later.
+    for secs in [7_230, 7_230, 7_260] {
+        assert_eq!(
+            at(secs),
+            [pair(
+                "20m just opened toward your NE — jump on it now",
+                "6 stations active, no two-way reports with you right now"
+            )]
+        );
+    }
     assert_eq!(at(7_290), [pair(open, "open for at least 1 minute")]);
     assert_eq!(
-        at(7_890),
+        at(7_830),
         [pair(
             "20m to your NE is open, but Nexus has no two-way reports with you right now. Try more power or another band.",
             "6 stations active"
@@ -211,8 +251,7 @@ fn stations_that_only_heard_me_and_two_readers_in_one_second() {
 /// Five stations heard me and I decoded the same five, beside eight that only heard me. A band
 /// change at `change` seconds clears my own decodes; the reports of who heard me stay.
 fn both_ways_until(change: i64, at: &[i64]) -> Vec<Vec<(String, String)>> {
-    let mut tracker = OpeningTracker::default();
-    assert!(poll(START, &[], &mut tracker, false).is_empty());
+    let mut tracker = after_a_quiet_two_hours();
     at.iter()
         .map(|&secs| {
             let now = START + secs;
@@ -267,26 +306,28 @@ fn a_band_change_that_clears_my_decodes_does_not_deny_what_was_two_way() {
     );
 }
 
-/// 6 m opened by my own decodes alone, then a band change clears them. The tracker holds the
-/// opening on for minutes, with no station and no bearing left (which would read as N).
+/// 6 m opened by my own decodes alone, then a band change clears them. With no station and no
+/// bearing left (which would read as N) it is no longer listed anywhere, and has no line.
 #[test]
 fn an_opening_with_no_station_left_has_no_line() {
     let mut tracker = OpeningTracker::default();
-    let mut held_empty = 0;
-    for secs in [0, 7_200, 7_230, 7_260, 7_290, 7_320, 7_500, 7_800, 7_860] {
+    for k in 0..12 {
+        let quiet = [on_six(START + k * 600 - 7_200)];
+        assert!(risen(START + k * 600, &quiet, &mut tracker, false).is_empty());
+    }
+    for secs in [7_200, 7_230, 7_260, 7_290, 7_320, 7_500, 7_800, 7_860] {
         let now = START + secs;
         let mut heard = Vec::new();
         if (7_200..7_290).contains(&secs) {
             for k in 0..5 {
-                let far = format!("W4{k}ES");
-                let mut s = spot(now - k, (&far, Some("EM73")), (ME, Some(GRID)));
-                s.band = Band::B6;
+                let mut s = on_six(now - k);
+                s.tx_call = format!("W4{k}ES");
                 heard.push(s);
             }
         }
         let wx = SpaceWx::default();
-        let views = detect_openings_tracked(ME, GRID, now, &heard, &wx, &mut tracker, false);
-        held_empty += views.iter().filter(|o| o.stations == 0).count();
+        let views = risen(now, &heard, &mut tracker, false);
+        assert!(views.iter().all(|o| o.stations > 0), "at {secs} s");
         let lines: Vec<String> = generate_insights(now, &wx, None, &[], &views, None, None)
             .into_iter()
             .filter(|i| i.band.as_deref() == Some("6m"))
@@ -298,5 +339,11 @@ fn an_opening_with_no_station_left_has_no_line() {
             _ => assert_eq!(lines, [""; 0], "at {secs} s"),
         }
     }
-    assert!(held_empty >= 3, "control: the tracker held it empty");
+}
+
+fn on_six(time: i64) -> PathSpot {
+    PathSpot {
+        band: Band::B6,
+        ..spot(time, ("W40ES", Some("EM73")), (ME, Some(GRID)))
+    }
 }

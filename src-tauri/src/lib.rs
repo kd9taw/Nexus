@@ -992,6 +992,9 @@ static WSPR_FEED: Mutex<(u64, String)> = Mutex::new((0, String::new()));
 /// One-shot latch for the near-region opening MQTT daemon thread (Phase 2).
 static PSKR_REGION_STARTED: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
+/// The near-region feed's MQTT session is up. It has no Now-Bar pill; the opening detector asks.
+static PSKR_REGION_CONNECTED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
 
 /// Keep a near-region spot only if an end is within this many km of the operator.
 /// 800 km — a station within ~strong-tropo / short-Es-hop range, i.e. "activity
@@ -2625,8 +2628,6 @@ fn start_pskr_region_feed(region_paths: &SharedRegionPaths, mycall: &str, mygrid
         let topics = propagation::pskr_region_topics(&grid, REGION_RADIUS_KM);
         let topic_refs: Vec<&str> = topics.iter().map(|s| s.as_str()).collect();
         let base_w = propagation::OpeningConfig::default().base_w;
-        // No Now-Bar pill for the region feed — session state isn't surfaced.
-        let connected = std::sync::atomic::AtomicBool::new(false);
         // Each nearby cell is asked for on the sender side and the receiver side, so a report
         // with both ends near the operator matches two filters and arrives twice.
         let mut seen = propagation::PskrSeenReports::new();
@@ -2664,7 +2665,7 @@ fn start_pskr_region_feed(region_paths: &SharedRegionPaths, mycall: &str, mygrid
             },
             |refused, asked| pskr_log_refused("region", refused, asked, &mut refusal_logged),
             &PSKR_STOP,
-            &connected,
+            &PSKR_REGION_CONNECTED,
         );
     });
 }
@@ -2826,6 +2827,27 @@ fn read_feed_health(health: &SharedHealth) -> FeedHealth {
         phone_cluster_host: phone_label,
         phone_spots_seen: health.phone_spots_seen.load(Relaxed),
         cluster_via_other_window: false,
+    }
+}
+
+/// The feeds of other stations' reports that are connected now, for the opening detector. A window
+/// that follows another window's cluster logins has theirs, while the relay is up.
+fn opening_feeds(health: &SharedHealth) -> propagation::Feeds {
+    use std::sync::atomic::Ordering::Relaxed;
+    let (rbn, nodes) = match cluster_following() {
+        Some((relay_up, holder)) => (
+            relay_up && holder.rbn_connected,
+            relay_up && holder.nodes_connected,
+        ),
+        None => (
+            health.cluster_connected.load(Relaxed),
+            cluster_nodes::feeds().any_connected(),
+        ),
+    };
+    propagation::Feeds {
+        region: PSKR_REGION_CONNECTED.load(Relaxed),
+        rbn,
+        nodes,
     }
 }
 
@@ -12755,6 +12777,7 @@ async fn get_propagation(
     spots: State<'_, SharedSpots>,
     wx_history: State<'_, SharedWxHistory>,
     tallies: State<'_, LogTallies>,
+    health: State<'_, SharedHealth>,
 ) -> Result<propagation::PropagationSnapshot, String> {
     let (mycall, mygrid, local_spots, listening) = with_engine(&state, |eng| {
         let s = eng.settings();
@@ -13030,11 +13053,19 @@ async fn get_propagation(
             &wx,
             &mut tr,
             regional_scope,
+            opening_feeds(&health),
             listening,
         );
         // Journal any episodes the tracker just closed into the persistent
         // openings log (the Connect historical-review pane reads it).
         record_opening_episodes(tr.drain_closed());
+    }
+    // The TV summary page reads the cached snapshot (`build_connect_board`): it gets these openings
+    // too, not the ones the refetch found without the bands' usual.
+    if let Ok(mut guard) = cache.lock() {
+        if let Some((_, kept)) = guard.as_mut() {
+            kept.openings.clone_from(&snap.openings);
+        }
     }
     wide.extend(past);
 
@@ -13682,6 +13713,54 @@ mod served_advisory_tests {
         let fresh =
             super::connect_board(cached(NOW - 60), "KD9TAW".into(), "EN52".into(), None, NOW);
         assert!(fresh.bands.iter().any(|b| !b.modeled.is_empty()));
+    }
+
+    /// The TV summary page shows what the tracker says of the bands, and of one that is only listed
+    /// as open what is known of its usual.
+    #[test]
+    fn the_tv_board_says_which_bands_were_not_seen_to_open() {
+        let mut tracker = propagation::OpeningTracker::default();
+        let heard: Vec<propagation::PathSpot> = (0..8)
+            .map(|k| propagation::PathSpot {
+                time: NOW - k,
+                tx_call: format!("F{k}AR"),
+                tx_grid: Some("JN58".into()),
+                rx_call: "KD9TAW".into(),
+                rx_grid: Some("EN52".into()),
+                band: propagation::model::Band::B20,
+                mode: None,
+                snr: None,
+                freq_mhz: None,
+            })
+            .collect();
+        let mut snap = cached(NOW - 60);
+        snap.openings = propagation::detect_openings_tracked(
+            "KD9TAW",
+            "EN52",
+            NOW,
+            &heard,
+            &propagation::SpaceWx::default(),
+            &mut tracker,
+            false,
+            propagation::Feeds::default(),
+            None,
+        );
+        let mut risen = snap.openings[0].clone();
+        risen.standing = None;
+        snap.openings.push(risen);
+        let board = super::connect_board(snap, "KD9TAW".into(), "EN52".into(), None, NOW);
+        let said: Vec<_> = board
+            .openings
+            .iter()
+            .map(|o| o.standing.as_deref())
+            .collect();
+        assert_eq!(
+            said,
+            [
+                Some("Active; whether it is more than usual is not known"),
+                None
+            ]
+        );
     }
 
     /// The TV summary prints an index only while it may speak for now: the hours-old Kp and X-ray
@@ -55717,6 +55796,7 @@ fn connect_board(
                 stations: o.stations,
                 confidence: o.confidence.clone(),
                 is_new: o.is_new,
+                standing: o.standing.map(|s| s.words().to_string()),
             })
             .collect(),
         sfi: speaks(propagation::model::WxKey::Sfi).then_some(snap.space_wx.sfi),
@@ -55781,6 +55861,7 @@ fn tv_rpc(cmd: &str, args: &str) -> tempo_app::connect_web::RpcOutcome {
     tauri::async_runtime::block_on(async {
         match cmd {
             "get_propagation" => ok(get_propagation(
+                app.state(),
                 app.state(),
                 app.state(),
                 app.state(),
@@ -73687,6 +73768,11 @@ mod tests {
         let join = prop.find("wide.extend(past);").expect("the rest");
         assert!(live < detect && detect < join);
         assert!(!prop.contains("buf.recent_within("));
+        // The feeds are there by their connections, and the TV page reads the tracker's openings.
+        assert!(prop[detect..join].contains("opening_feeds(&health),"));
+        assert!(prop[detect..join].contains("kept.openings.clone_from(&snap.openings);"));
+        assert!(body("\nfn opening_feeds(").contains("region: PSKR_REGION_CONNECTED.load("));
+        assert!(body("\nfn start_pskr_region_feed(").contains("&PSKR_REGION_CONNECTED,"));
         // The insights get the openings that rose, not every band listed as open.
         let insights = prop
             .split("generate_insights(")

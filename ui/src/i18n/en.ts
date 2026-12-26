@@ -4363,6 +4363,7 @@ export const EN = {
   // An opening's wedge on the maps: its name when the kind cannot be told, and the hover on it.
   // {{typical}} and {{farthest}} are distances with their unit ("2100 km").
   'map.opening.open': '{{band}} open',
+  'map.opening.active': '{{band}} active',
   'map.opening.stations': { one: '{{count}} station', other: '{{count}} stations' },
   'map.opening.reach': '8 of 10 stations are within {{typical}}, the farthest is at {{farthest}}',
   'map.opening.farthest': 'The farthest station is at {{farthest}}',
@@ -4694,6 +4695,10 @@ export const EN = {
   'prop.opening.focus.title': 'Focus {{band}} on the map — where IS this opening?',
   'prop.opening.bandOpen': '{{band}} OPEN',
   'prop.opening.new': 'NEW',
+  // A band that is listed as open and was not seen to open (`OpeningView.standing`).
+  'prop.opening.standing.unknown': 'Active; whether it is more than usual is not known',
+  'prop.opening.standing.usual': 'Active, no more than usual',
+  'prop.opening.standing.above': 'More active than usual; since when is not known',
   'prop.opening.detail':
     'point {{octant}} · ~{{dist}} · {{stations}} stations{{reciprocal}} · {{confidence}}{{opened}}',
   'prop.opening.reciprocal': ' ({{count}} 2-way)',
@@ -12914,6 +12919,8 @@ export const EN = {
   // The station count reads `stns` at every count today; a locale that needs a singular
   // supplies one as an overlay. English is left exactly as it shipped.
   'connect.basic.openings': '{{band}} OPEN {{octant}} — ~{{dist}}, {{stations}} stns.',
+  // The line above (or the Es one), and `prop.opening.standing.*`.
+  'connect.basic.openings.standing': '{{line}} {{standing}}.',
   'connect.basic.spaceWx.unavailable': 'Space weather unavailable.',
   'connect.basic.spaceWx': 'SFI {{sfi}}, Kp {{kp}}: {{impact}}.',
   'connect.basic.spaceWx.flare':

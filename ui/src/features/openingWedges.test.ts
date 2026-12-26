@@ -241,3 +241,19 @@ describe('the hover', () => {
     expect(wedgeHover(w, 'metric').split('\n')[1]).toBe('The farthest station is at 12000 km')
   })
 })
+
+describe('a band that is only listed as open', () => {
+  const listed = (over: Partial<OpeningView>) => wedgesOf([opening({ standing: 'unknown', ...over })])[0]
+  it('is named active, not as an opening, and the hover says what is known', () => {
+    expect(listed({}).label).toBe('6m active')
+    expect(listed({ mode: 'Unknown' }).label).toBe('6m active')
+    const hover = wedgeHover(listed({ mode: 'Unknown' }), 'metric').split('\n')
+    expect(hover[2]).toBe('Active; whether it is more than usual is not known')
+    expect(hover).toHaveLength(3)
+    expect(wedgeHover(listed({ standing: 'usual' }), 'metric')).toContain('Active, no more than usual')
+  })
+  it('CONTROL: an opening keeps its kind, and has no such words', () => {
+    expect(listed({ standing: null }).label).toBe('6m Sporadic-E')
+    expect(wedgeHover(listed({ standing: null }), 'metric')).not.toContain('usual')
+  })
+})

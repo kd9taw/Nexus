@@ -10,7 +10,8 @@ use crate::dxped::{DxpedDashboard, DxpeditionPlan, DxpeditionTracker, NeedsSet, 
 use crate::geo::compass_octant;
 use crate::model::{Band, Confidence, PathSpot, PropMode, SpaceWx};
 use crate::opening::{
-    detect as detect_opening_signals, BandFeatures, Listening, OpeningConfig, OpeningTracker,
+    detect as detect_opening_signals, BandFeatures, Feeds, Listening, OpeningConfig,
+    OpeningTracker, Standing,
 };
 
 /// The bands the opening detector evaluates: the F2-prone upper HF, VHF, and the UHF
@@ -44,6 +45,9 @@ pub struct OpeningView {
     /// by which a window knows what it has announced. `None` for a band listed as open without
     /// that being known (its usual is not known, or it was open before Nexus started).
     pub opened_utc: Option<i64>,
+    /// What can be said of a band that is only listed as open; `None` for an opening. Every screen
+    /// that shows the band as open says it.
+    pub standing: Option<Standing>,
     /// Legacy 0..1 opening-strength score consumed by the map LUT (MapView).
     /// Currently equals `confidence_score`; kept distinct so the map render path
     /// is unaffected if the two are given separate meanings later.
@@ -312,6 +316,7 @@ fn project_opening(
         max_km: f.max_km as f32,
         typical_km: f.typical_km as f32,
         opened_utc: None,
+        standing: None,
         probability: confidence,
         stations,
         confidence: confidence_word(confidence).label().to_string(),
@@ -328,8 +333,8 @@ fn project_opening(
 /// onset stamping). Returns the UI views for currently-OPEN bands with
 /// `onset_secs`/`is_new` filled. Run this from the command layer once per poll
 /// (even on a cache hit) against a wide live-spot window so onset/alerting
-/// advances at the poll cadence, not the snapshot cache TTL. `listening` is what the
-/// operator's receiver decodes now, `None` when it decodes nothing.
+/// advances at the poll cadence, not the snapshot cache TTL. `connected` says which feeds
+/// are up, `listening` what the operator's receiver decodes now (`None` when nothing).
 #[allow(clippy::too_many_arguments)]
 pub fn detect_openings_tracked(
     me_call: &str,
@@ -339,6 +344,7 @@ pub fn detect_openings_tracked(
     wx: &SpaceWx,
     tracker: &mut OpeningTracker,
     regional_scope: bool,
+    connected: Feeds,
     listening: Option<Listening>,
 ) -> Vec<OpeningView> {
     let cfg = OpeningConfig {
@@ -346,7 +352,7 @@ pub fn detect_openings_tracked(
         ..OpeningConfig::default()
     };
     let signals = detect_opening_signals(spots, me_call, me_grid, now, wx, &cfg, &OPENING_BANDS);
-    let signals = tracker.judge(now, spots, me_call, listening, signals, wx, &cfg);
+    let signals = tracker.judge(now, spots, me_call, connected, listening, signals, wx, &cfg);
     tracker
         .update(now, &signals)
         .into_iter()
@@ -360,8 +366,9 @@ pub fn detect_openings_tracked(
                 e.is_new,
             );
             view.opened_utc = e.opened_utc;
-            if !e.usual_known {
-                view.note = "Active; whether it is more than usual is not known".to_string();
+            view.standing = e.standing;
+            if let Some(s) = e.standing {
+                view.note = s.words().to_string();
             }
             view
         })

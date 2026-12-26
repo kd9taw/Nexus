@@ -581,14 +581,18 @@ Nexus notes every band's activity each 10 minutes and takes the middle of the no
 last two hours, leaving out the latest half hour. A band has opened when it rises to at least
 one and a half times its usual. Where the usual is not known yet, after a start or on a band
 you have just come to, a busy band is listed as open with the words "Active; whether it is more
-than usual is not known", and there is no alert. An opening stays listed until its activity
-ends. The detector is anchored to your station and requires
-**reciprocal paths (heard both ways)** before it declares — with anti-flap
-hysteresis and mode-specific dwell times. When it fires, a rule-ordered
+than usual is not known", and there is no alert. Once the usual is known they become "Active, no
+more than usual" or "More active than usual; since when is not known". A band stays listed while
+stations heard in the last ten minutes show it. If it fades and returns within 45 minutes, it is
+the same opening and there is no second alert. After the PC has slept, a band that opened
+meanwhile is listed but not announced; new openings are announced again once Nexus has been awake
+for ten minutes and has seen the band at its usual. The detector is anchored to your station.
+When a band opens, a rule-ordered
 classifier labels the mechanism — **sporadic-E, F2/TEP, aurora** (with skip-hole
 disambiguation), or **tropo** — and the **Openings** box shows the band, the direction
 to point, the distance, how many stations take part and how long ago it opened. The
-**Openings Log** keeps every opening from one session to the next.
+**Openings Log** keeps every opening from one session to the next; its length runs to the last
+station heard.
 
 The Openings box is on the **Propagation** board, and a tab away on **DX chase**, **Contest**,
 **Band watch** and **6m/VHF**.

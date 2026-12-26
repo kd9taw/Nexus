@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { openingToastSpec, openingsToAnnounce } from './openingAlert'
+import { openingToastSpec, openingsToAnnounce, standingWords } from './openingAlert'
 import type { OpeningView } from './types'
 
 function opening(over: Partial<OpeningView>): OpeningView {
@@ -119,6 +119,13 @@ describe('openingsToAnnounce', () => {
     expect(openingsToAnnounce([opening({ openedUtc: T0, mode: 'F2' })], memory, now, COOL)).toHaveLength(0)
     expect(openingsToAnnounce([opening({ openedUtc: T0 + 1200 })], memory, now + 1_200_000, COOL)).toHaveLength(1)
   })
+  it('does not tell it again when the hold-off is over and the station still calls it new', () => {
+    const memory = new Map<string, number>()
+    expect(told(memory, 0)).toBe(1)
+    const later = (T0 + 900) * 1000
+    expect(openingsToAnnounce([opening({ openedUtc: T0, isNew: true })], memory, later, COOL)).toHaveLength(0)
+    expect(openingsToAnnounce([opening({ openedUtc: T0 + 890, isNew: true })], memory, later, COOL), 'control: the next one').toHaveLength(1)
+  })
   it('says nothing for a band only listed as open, or one that opened long before this window did', () => {
     expect(openingsToAnnounce([opening({ openedUtc: null, isNew: false })], new Map(), T0 * 1000, COOL)).toHaveLength(0)
     expect(told(new Map(), 700)).toBe(0)
@@ -129,5 +136,14 @@ describe('openingsToAnnounce', () => {
     expect(openingsToAnnounce(old, memory, T0 * 1000, COOL)).toHaveLength(1)
     expect(openingsToAnnounce(old, memory, T0 * 1000 + COOL - 1, COOL)).toHaveLength(0)
     expect(openingsToAnnounce(old, memory, T0 * 1000 + COOL, COOL)).toHaveLength(1)
+  })
+})
+
+describe('standingWords', () => {
+  it('says of a listed band what is known of its usual, and nothing of an opening', () => {
+    expect(standingWords({ standing: 'unknown' })).toBe('Active; whether it is more than usual is not known')
+    expect(standingWords({ standing: 'usual' })).toBe('Active, no more than usual')
+    expect(standingWords({ standing: 'above' })).toBe('More active than usual; since when is not known')
+    expect([standingWords({ standing: null }), standingWords({})]).toEqual([null, null])
   })
 })

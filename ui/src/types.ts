@@ -204,6 +204,9 @@ export interface OpeningView {
   /** When the band rose above its usual (Unix seconds); with the band it names the opening. Null for a
    *  band listed as open without that being known; absent from an older station. */
   openedUtc?: number | null
+  /** What can be said of a band that is only listed as open: null for an opening, absent from an older
+   *  station. Every place that shows the band as open says it (openingAlert.ts `standingWords`). */
+  standing?: 'unknown' | 'usual' | 'above' | null
   probability: number
   stations: number
   confidence: string

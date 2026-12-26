@@ -3,9 +3,9 @@
 // The main window announces an opening whoever asked the station first. This mounts the REAL App on
 // a snapshot in which the opening is four minutes old, as it reads when a pop-out or another computer
 // was the one that asked at the moment it opened: it is announced, once, and a band that is only
-// listed as open is not.
+// listed as open is not. The station says it is new at every poll for ten minutes: no poll announces it again.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, cleanup, waitFor } from '@testing-library/react'
+import { act, render, cleanup, waitFor } from '@testing-library/react'
 import type { AppSnapshot, PropagationSnapshot } from './types'
 
 const snapshot = {
@@ -91,6 +91,7 @@ vi.mock('./announce', async (importOriginal) => ({
 vi.mock('./components/Waterfall', () => ({ Waterfall: () => <div data-testid="waterfall" /> }))
 
 import App from './App'
+import { getPropagation } from './api'
 import { pastTheSwitch } from './components/ConnectView.testkit'
 
 // A mount of the whole App takes seconds on a loaded box (App.connectBoards.test.tsx's budget).
@@ -110,6 +111,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   cleanup()
+  vi.useRealTimers()
   vi.clearAllMocks()
 })
 
@@ -129,11 +131,23 @@ const PROP = {
 
 describe('the opening alert in the main window', () => {
   it('announces an opening that another window asked about first, and not a band that is only listed', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
     window.location.hash = '#spots'
+    // Every pop-up counts, also one that has gone again or took the place of another.
+    const popped: string[] = []
+    const watch = new MutationObserver((ms) => {
+      for (const m of ms) for (const n of m.addedNodes) if (n instanceof Element) for (const e of [n, ...n.querySelectorAll('.ui-toast')]) if (e.matches('.ui-toast')) popped.push(e.textContent ?? '')
+    })
+    watch.observe(document.body, { childList: true, subtree: true })
     render(<App />)
     await waitFor(() => expect(document.body.textContent).toContain('SPORADIC-E'), { timeout: 10_000 })
     const alerts = [...document.querySelectorAll('.ui-toast')].map((e) => e.textContent ?? '')
     expect(alerts.filter((x) => x.includes('6m')), alerts.join(' / ')).toHaveLength(1)
     expect(alerts.filter((x) => x.includes('4m'))).toHaveLength(0)
+    const asked = vi.mocked(getPropagation).mock.calls.length
+    for (let i = 0; i < 4; i++) await act(async () => { await vi.advanceTimersByTimeAsync(30_000) })
+    expect(vi.mocked(getPropagation).mock.calls.length, 'control: four more polls, each with the opening as new').toBeGreaterThanOrEqual(asked + 4)
+    watch.disconnect()
+    expect(popped.filter((x) => x.includes('6m')), popped.join(' / ')).toHaveLength(1)
   }, BUDGET)
 })

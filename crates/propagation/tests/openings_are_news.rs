@@ -3,10 +3,17 @@
 
 use propagation::model::{Band, PathSpot, SpaceWx};
 use propagation::{
-    detect_openings_tracked, Listening, LiveSpots, OpeningEpisode, OpeningTracker, OpeningView,
+    detect_openings_tracked, Feeds, Listening, LiveSpots, OpeningEpisode, OpeningTracker,
+    OpeningView, Standing,
 };
 use std::collections::{HashMap, HashSet};
 
+/// The feeds of a station whose cluster is off.
+const REGION: Feeds = Feeds {
+    region: true,
+    rbn: false,
+    nodes: false,
+};
 const START: i64 = 1_700_000_000;
 const ME: &str = "N0CALL";
 const GRID: &str = "EN52";
@@ -41,6 +48,10 @@ struct Shack {
     hear_me: Level,
     /// Hours in which every feed is dead.
     lost: Option<(f64, f64)>,
+    /// Hours in which the feeds stay connected and send nothing.
+    mute: Option<(f64, f64)>,
+    /// Hours in which the computer sleeps.
+    asleep: Option<(f64, f64)>,
     /// How many reports the region buffer holds. A busy grid fills it in minutes.
     cap: usize,
     seed: u64,
@@ -56,6 +67,8 @@ impl Default for Shack {
             on: |_| (Band::B20, "FT8"),
             hear_me: off,
             lost: None,
+            mute: None,
+            asleep: None,
             cap: 60_000,
             seed: 1,
         }
@@ -75,6 +88,14 @@ impl Said {
         self.polls
             .iter()
             .flat_map(|(h, os)| os.iter().filter(fresh).map(|o| (o.band.clone(), *h)))
+            .collect()
+    }
+    /// Polls that list a band with no station.
+    fn listed_empty(&self) -> Vec<(f64, String)> {
+        let empty = |o: &&OpeningView| o.stations == 0;
+        self.polls
+            .iter()
+            .flat_map(|(h, os)| os.iter().filter(empty).map(|o| (*h, o.band.clone())))
             .collect()
     }
     fn listed(&self, band: &str, from: f64, to: f64) -> (usize, usize) {
@@ -126,7 +147,11 @@ impl Shack {
         for k in 1..=(hours * 3600.0) as i64 / POLL {
             let now = START + k * POLL;
             let h = (k * POLL) as f64 / 3600.0;
-            let up = !self.lost.is_some_and(|(a, b)| h >= a && h < b);
+            if self.asleep.is_some_and(|(a, b)| h >= a && h < b) {
+                continue;
+            }
+            let connected = !self.lost.is_some_and(|(a, b)| h >= a && h < b);
+            let up = connected && !self.mute.is_some_and(|(a, b)| h >= a && h < b);
             for &(band, level) in self.region.iter().filter(|_| up) {
                 // Independent reports: a Poisson count, one minute's worth.
                 let (floor, mut p) = ((-level(h)).exp(), u());
@@ -223,6 +248,11 @@ impl Shack {
                 &wx,
                 &mut tracker,
                 regional,
+                Feeds {
+                    region: connected,
+                    rbn: connected && self.skimmed > 0,
+                    nodes: false,
+                },
                 Some(listening),
             );
             said.polls.push((h, views));
@@ -371,19 +401,23 @@ fn feeds_that_come_back_after_an_hour_announce_nothing() {
     let quiet_grid = vec![(Band::B20, steady as Level), (Band::B6, |_| 3.0)];
     for (skimmed, region) in [(0, quiet_grid.clone()), (60, quiet_grid), (0, vec![])] {
         let near = region.len();
-        let said = Shack {
-            region,
-            own: vec![(Band::B20, |_| 30.0)],
-            skimmed,
-            lost: Some((5.0, 6.0)),
-            ..Shack::default()
+        // The connection is lost, or it stands and the server sends nothing.
+        for (lost, mute) in [(Some((5.0, 6.0)), None), (None, Some((5.0, 6.0)))] {
+            let said = Shack {
+                region: region.clone(),
+                own: vec![(Band::B20, |_| 30.0)],
+                skimmed,
+                lost,
+                mute,
+                ..Shack::default()
+            }
+            .run(9.0);
+            assert_eq!(
+                said.alerts(),
+                vec![],
+                "{skimmed} skimmed, region feed on {near} bands, silent: {mute:?}"
+            );
         }
-        .run(9.0);
-        assert_eq!(
-            said.alerts(),
-            vec![],
-            "{skimmed} skimmed, region feed on {near} bands"
-        );
     }
 }
 
@@ -516,7 +550,7 @@ fn the_main_window_is_told_whoever_asked_first() {
         for k in 0..=18 {
             let quiet = [report(START + k * 600, k, Band::B20)];
             let at = START + k * 600;
-            detect_openings_tracked(ME, GRID, at, &quiet, &wx, &mut tracker, true, None);
+            detect_openings_tracked(ME, GRID, at, &quiet, &wx, &mut tracker, true, REGION, None);
         }
         let mut told = [HashSet::new(), HashSet::new()];
         for s in 0..300 {
@@ -526,9 +560,17 @@ fn the_main_window_is_told_whoever_asked_first() {
             for (who, due) in [(0, s % 30 == mine), (1, s % 10 == theirs)] {
                 if due {
                     let at = start + s;
-                    for o in
-                        detect_openings_tracked(ME, GRID, at, &spots, &wx, &mut tracker, true, None)
-                    {
+                    for o in detect_openings_tracked(
+                        ME,
+                        GRID,
+                        at,
+                        &spots,
+                        &wx,
+                        &mut tracker,
+                        true,
+                        REGION,
+                        None,
+                    ) {
                         if o.is_new {
                             told[who].insert((o.band, o.opened_utc));
                         }
@@ -579,7 +621,17 @@ fn the_wedge_distance_is_the_detectors_own() {
     let bands = [Band::B6];
     let found = propagation::detect_openings_v2(&spots, ME, GRID, START, &wx, &cfg, &bands);
     let mut tracker = OpeningTracker::default();
-    let views = detect_openings_tracked(ME, GRID, START, &spots, &wx, &mut tracker, true, None);
+    let views = detect_openings_tracked(
+        ME,
+        GRID,
+        START,
+        &spots,
+        &wx,
+        &mut tracker,
+        true,
+        REGION,
+        None,
+    );
     assert!(found[0].features.typical_km > 500.0);
     assert_eq!(views[0].typical_km, found[0].features.typical_km as f32);
     assert_eq!(views[0].max_km, found[0].features.max_km as f32);
@@ -603,4 +655,239 @@ fn an_older_openings_log_loads() {
         names(&was),
         "and an older Nexus can read ours"
     );
+}
+
+fn es_4_to_6(h: f64) -> f64 {
+    f64::from(u8::from((4.0..6.0).contains(&h)))
+}
+
+/// On a grid with few reports the feed says nothing for ten minutes at a time, and is there all the
+/// same. An opening is told, whoever hears it, and told once although it comes and goes.
+#[test]
+fn a_thin_feed_neither_hides_an_opening_nor_repeats_it() {
+    for (who, near, own) in [
+        (
+            "you hear it",
+            (|h| 0.4 * es_4_to_6(h)) as Level,
+            (|h| 12.0 * es_4_to_6(h)) as Level,
+        ),
+        ("only others hear it", |h| 0.5 * es_4_to_6(h), off),
+    ] {
+        for seed in 1..=12 {
+            let said = Shack {
+                region: vec![(Band::B20, |_| 0.1), (Band::B6, near)],
+                own: vec![(Band::B6, own)],
+                on: |_| (Band::B6, "FT8"),
+                seed,
+                ..Shack::default()
+            }
+            .run(8.0);
+            let alerts = said.alerts();
+
+            assert_eq!(alerts.len(), 1, "{who}, seed {seed}: {alerts:?}");
+            assert!((4.0..5.0).contains(&alerts[0].1), "{alerts:?}");
+        }
+    }
+}
+
+/// After its last station an opening is off the list, stays off, and the log has its real length.
+#[test]
+fn an_opening_that_ended_does_not_come_back_and_the_log_has_its_length() {
+    let said = Shack {
+        region: vec![(
+            Band::B6,
+            |h| {
+                if (4.1..4.3).contains(&h) {
+                    2.0
+                } else {
+                    0.0
+                }
+            },
+        )],
+        own: vec![(
+            Band::B6,
+            |h| {
+                if (4.0..4.3).contains(&h) {
+                    10.0
+                } else {
+                    0.0
+                }
+            },
+        )],
+        on: |_| (Band::B6, "FT8"),
+        ..Shack::default()
+    }
+    .run(9.0);
+    assert_eq!(said.alerts().len(), 1, "{:?}", said.alerts());
+    assert_eq!(said.listed_empty(), vec![]);
+    assert_eq!(said.listed("6m", 4.5, 9.0).0, 0);
+    assert_eq!(said.log.len(), 1, "{:?}", said.log);
+    let mins = said.log[0].duration_secs / 60;
+    assert!((14..=18).contains(&mins), "18 minutes, logged as {mins}");
+}
+
+/// The same when you change band and your own decodes go at one stroke, and when the feeds are lost
+/// before the opening has ended.
+#[test]
+fn no_band_is_listed_without_a_station() {
+    let left = Shack {
+        region: vec![(Band::B20, steady)],
+        own: vec![(Band::B6, |h| if h >= 4.0 { 12.0 } else { 0.0 })],
+        on: |h| (if h < 4.1 { Band::B6 } else { Band::B20 }, "FT8"),
+        ..Shack::default()
+    }
+    .run(6.0);
+    let lost = Shack {
+        region: vec![(Band::B6, |h| 6.0 * es_4_to_6(h))],
+        lost: Some((4.4, 7.0)),
+        ..Shack::default()
+    }
+    .run(10.0);
+    for said in [&left, &lost] {
+        assert_eq!(said.alerts().len(), 1, "{:?}", said.alerts());
+        assert_eq!(said.listed_empty(), vec![]);
+        assert_eq!(said.listed("6m", 4.7, 10.0).0, 0);
+        let six = said.log.iter().find(|e| e.band == "6m").unwrap();
+        assert!(six.duration_secs <= 30 * 60, "{}", six.duration_secs);
+    }
+}
+
+/// One station at a time through the night is no open band; three in ten minutes are.
+#[test]
+fn a_nearly_dead_band_is_not_listed_as_open() {
+    for (what, region, own) in [
+        ("6 reports an hour", (|_| 0.1) as Level, off as Level),
+        ("one station heard", off, |_| 1.0),
+        ("both", |_| 0.1, |_| 1.0),
+    ] {
+        let said = Shack {
+            region: vec![(Band::B20, region)],
+            own: vec![(Band::B20, own)],
+            ..Shack::default()
+        }
+        .run(10.0);
+        let (on, all) = said.listed("20m", 1.0, 10.0);
+        assert!(on * 50 <= all, "{what}: {on} of {all}");
+    }
+    let said = Shack {
+        own: vec![(Band::B20, |_| 5.0)],
+        ..Shack::default()
+    }
+    .run(10.0);
+    let (on, all) = said.listed("20m", 1.0, 10.0);
+    assert_eq!(on, all, "control: five stations are listed");
+}
+
+/// What is said of a band that is only listed: nothing of its usual until that is known, then
+/// that it is no more than that. An opening has no such words.
+#[test]
+fn a_listed_band_says_what_is_known_of_its_usual() {
+    let said = Shack {
+        region: vec![(Band::B20, steady), (Band::B6, es_from_4_to_12)],
+        ..Shack::default()
+    }
+    .run(10.0);
+    for (h, os) in &said.polls {
+        for o in os {
+            let want = match (o.band.as_str(), *h) {
+                ("6m", _) => None,
+                (_, h) if h < 1.3 => Some(Standing::Unknown),
+                (_, h) if h > 1.6 => Some(Standing::Usual),
+                _ => continue,
+            };
+            assert_eq!(o.standing, want, "{} at {h}", o.band);
+            if let Some(s) = want {
+                assert_eq!(o.note, s.words());
+            }
+        }
+    }
+    assert!(said.polls.last().unwrap().1.len() == 2, "control");
+}
+
+/// The usual is that of the last two hours, not of the whole day.
+#[test]
+fn an_evening_opening_after_a_quiet_spell_is_news_though_the_morning_was_as_busy() {
+    let said = Shack {
+        region: vec![(
+            Band::B20,
+            |h| {
+                if (6.0..10.0).contains(&h) {
+                    0.5
+                } else {
+                    10.0
+                }
+            },
+        )],
+        ..Shack::default()
+    }
+    .run(12.0);
+    let alerts = said.alerts();
+    assert_eq!(alerts.len(), 1, "{alerts:?}");
+    assert!((10.0..10.5).contains(&alerts[0].1), "{alerts:?}");
+}
+
+/// A band that comes up over an hour and a half is held against what it was before it began to.
+#[test]
+fn a_slow_opening_is_news() {
+    for seed in 1..=6 {
+        let said = Shack {
+            region: vec![(Band::B20, |h| 1.0 + 6.0 * ((h - 4.0) / 1.5).clamp(0.0, 1.0))],
+            seed,
+            ..Shack::default()
+        }
+        .run(8.0);
+        let alerts = said.alerts();
+        assert_eq!(alerts.len(), 1, "seed {seed}: {alerts:?}");
+        assert!((4.2..5.5).contains(&alerts[0].1), "{alerts:?}");
+    }
+}
+
+/// Twelve minutes on each band in turn: the first minutes there are no measure of it.
+#[test]
+fn going_back_and_forth_between_two_open_bands_announces_neither() {
+    for seed in 1..=4 {
+        let said = Shack {
+            own: vec![(Band::B20, |_| 25.0), (Band::B15, |_| 25.0)],
+            on: |h| {
+                let turn = (h * 5.0) as i64 % 2 == 0;
+                (if turn { Band::B20 } else { Band::B15 }, "FT8")
+            },
+            seed,
+            ..Shack::default()
+        }
+        .run(9.0);
+        assert_eq!(said.alerts(), vec![], "seed {seed}");
+    }
+}
+
+#[test]
+fn a_band_open_at_the_start_is_in_the_log_with_its_start_unknown() {
+    let said = Shack {
+        region: vec![(Band::B20, |h| if h < 5.0 { 8.0 } else { 0.0 })],
+        ..Shack::default()
+    }
+    .run(8.0);
+    assert_eq!(said.log.len(), 1, "{:?}", said.log);
+    assert!(!said.log[0].onset_known);
+    let hours = said.log[0].duration_secs as f64 / 3600.0;
+    assert!((4.7..5.1).contains(&hours), "{hours}");
+}
+
+/// Two hours asleep say nothing of a band. One that is as it was is told of soon after waking when
+/// it opens; one that opened meanwhile is listed, and not announced as just opened.
+#[test]
+fn after_a_sleep_an_opening_is_news_and_what_opened_meanwhile_is_not() {
+    let day = |six: Level| Shack {
+        region: vec![(Band::B20, steady), (Band::B6, six)],
+        asleep: Some((3.0, 5.0)),
+        ..Shack::default()
+    };
+    let later = day(|h| if (5.6..7.0).contains(&h) { 6.0 } else { 0.0 }).run(8.0);
+    let alerts = later.alerts();
+    assert_eq!(alerts.len(), 1, "{alerts:?}");
+    assert!((5.6..5.8).contains(&alerts[0].1), "{alerts:?}");
+    let meanwhile = day(|h| if (3.5..7.0).contains(&h) { 6.0 } else { 0.0 }).run(8.0);
+    assert_eq!(meanwhile.alerts(), vec![]);
+    let (on, all) = meanwhile.listed("6m", 5.3, 7.0);
+    assert_eq!(on, all);
 }

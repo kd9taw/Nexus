@@ -487,9 +487,8 @@ pub fn generate_insights(
 
     // 7. Opening momentum — a FRESH opening is a "go now" moment the static openings card
     // doesn't convey. Newest strong opening only (avoid feed spam); two-way status folded in.
-    // Any other young opening is said to be open, never to be building: that is a claim of change, and
-    // the band's usual rate is not known well enough to make one. The tracker holds an opening for
-    // minutes after its last report is gone; with no station it has no bearing either, and no line.
+    // Any other young opening is said to be open, never to be building: nothing here measures that.
+    // With no station an opening has no bearing either, and no line.
     if let Some(o) = openings
         .iter()
         .filter(|o| o.stations > 0 && (o.is_new || o.onset_secs < 600))
@@ -517,9 +516,10 @@ pub fn generate_insights(
             }
         );
         // The tracker's start is when Nexus first took the band as open, so the time since is the
-        // least it can have been. Under a minute it may also be no start at all (an opening met
-        // before the tracker had listened long enough).
-        let (plain, technical) = if o.is_new {
+        // least it can have been. Under a minute it may also be no start at all (a band only listed
+        // as open).
+        // An opening is new for ten minutes, so that every window is told of it; "just" is its first.
+        let (plain, technical) = if o.is_new && o.onset_secs < 60 {
             (
                 format!(
                     "{} just opened toward your {} — jump on it now{}",
@@ -748,6 +748,7 @@ mod tests {
             max_km: 1500.0,
             typical_km: 1500.0,
             opened_utc: None,
+            standing: None,
             probability: 0.8,
             stations: 9,
             confidence: "likely".to_string(),
@@ -844,6 +845,7 @@ mod tests {
             max_km: 8000.0,
             typical_km: 8000.0,
             opened_utc: None,
+            standing: None,
             probability: 0.7,
             stations,
             confidence: "likely".to_string(),
