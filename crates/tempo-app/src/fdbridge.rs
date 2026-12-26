@@ -16,8 +16,13 @@
 //! ([`crate::fdevent::sha256_hex`]) and hands the engine only the hash, so the engine and the
 //! club log hold no position's key but this station's own.
 
+use crate::club_journal;
 use crate::engine::{engine_lock, Engine};
-use std::sync::{Arc, Mutex};
+use crate::fdevent::{ClubLog, HostFailure};
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{channel, RecvTimeoutError};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 use tempo_net::fdsync::{
     ClockSample, ClubBackend, ClubListView, ClubRows, ClubState, JoinAccept, PosReport,
     PositionKey, PositionSync, Unreachable, WireQso,
@@ -30,17 +35,101 @@ fn now_unix() -> u64 {
         .unwrap_or(0)
 }
 
-/// Start hosting the club whose journal is at `path` ([`Engine::fd_host_start`]), once the last
-/// club this Nexus hosted has written its last lines there: the file is about to be read again, and
-/// a line still on its way would be missing from the club. Waited for before the Engine lock is
-/// taken. Refused while the disk does not take them; the caller tries again.
-pub fn start_hosting(engine: &Mutex<Engine>, path: std::path::PathBuf) -> std::io::Result<()> {
-    crate::club_journal::settle(Some(&path), std::time::Duration::from_secs(8)).map_err(|why| {
+/// How often a start that waits for the disk looks whether it is still wanted.
+const STILL_WANTED: Duration = Duration::from_millis(250);
+
+/// The journals being read for a start, one reader each.
+static READING: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+/// The one reader of the journal at this path, until dropped.
+struct Reading(PathBuf);
+
+impl Reading {
+    fn begin(path: &Path) -> std::io::Result<Reading> {
+        let mut all = READING.lock().unwrap_or_else(PoisonError::into_inner);
+        if all.iter().any(|p| p == path) {
+            return Err(std::io::Error::other(format!(
+                "the club's journal is still being read ({})",
+                club_journal::NO_ANSWER
+            )));
+        }
+        all.push(path.to_path_buf());
+        Ok(Reading(path.to_path_buf()))
+    }
+}
+
+impl Drop for Reading {
+    fn drop(&mut self) {
+        let mut all = READING.lock().unwrap_or_else(PoisonError::into_inner);
+        all.retain(|p| *p != self.0);
+    }
+}
+
+/// Start hosting the club whose journal is at `path`: `Ok(true)` once it is hosted.
+///
+/// ⛔ **The Engine lock is never held for the disk.** It is taken to build the club
+/// ([`Engine::fd_host_open`]) and again to host it ([`Engine::fd_host_opened`]); between the two the
+/// journal is read on a thread of its own, however long the disk takes. No contact can be missed
+/// meanwhile: until the club is hosted the engine takes none from a laptop, and every laptop, this
+/// one too, sends what the club's answer to its JOIN says is not in.
+///
+/// The wait ends with `Ok(false)` when Settings no longer ask for this start. Its reader may then
+/// still hang; what it reads is thrown away, and until it ends a new start on that journal is
+/// refused, so a file never has two. `Err` = not hosted, and why; the caller tries again.
+pub fn start_hosting(engine: &Mutex<Engine>, path: PathBuf) -> std::io::Result<bool> {
+    let reading = Reading::begin(&path)?;
+    let (start, club) = engine_lock(engine).fd_host_open()?;
+    let (tx, rx) = channel();
+    let reader = std::thread::Builder::new()
+        .name("nexus-club-read".into())
+        .spawn(move || {
+            let read = read_club(club, &path);
+            drop(reading);
+            let _ = tx.send(read);
+        });
+    if let Err(e) = reader {
+        return engine_lock(engine).fd_host_opened(start, Err(e));
+    }
+    let began = Instant::now();
+    let mut told = false;
+    let read = loop {
+        match rx.recv_timeout(STILL_WANTED) {
+            Ok(read) => break read,
+            Err(RecvTimeoutError::Disconnected) => {
+                break Err(std::io::Error::other(
+                    "the club's journal could not be read",
+                ));
+            }
+            Err(RecvTimeoutError::Timeout) => {}
+        }
+        let mut e = engine_lock(engine);
+        if !e.fd_host_wanted(start) {
+            if told {
+                e.fd_host_result(None);
+            }
+            return Ok(false);
+        }
+        if !told && began.elapsed() >= club_journal::ANSWER_WITHIN {
+            told = true;
+            e.fd_host_result(Some(HostFailure::Start(format!(
+                "the club's journal is still being read ({})",
+                club_journal::NO_ANSWER
+            ))));
+        }
+    };
+    engine_lock(engine).fd_host_opened(start, read)
+}
+
+/// `club` with its journal read back, once the last club this Nexus hosted has written its last
+/// lines there: a line still on its way would be missing from this one.
+fn read_club(mut club: ClubLog, path: &Path) -> std::io::Result<ClubLog> {
+    club_journal::settle(Some(path), club_journal::ANSWER_WITHIN).map_err(|why| {
         std::io::Error::other(format!(
             "the club's last contacts are not saved to the disk yet ({why})"
         ))
     })?;
-    engine_lock(engine).fd_host_start(path)
+    club.attach_journal(path)?;
+    Ok(club)
 }
 
 /// How the sentence starts that a laptop is sent when the host's disk has not taken its contacts. Its
