@@ -22,7 +22,7 @@ const JUDGED: u8 = 2;
 /// `Engine::rf_power_to_command`.
 const SAME: f32 = 0.02;
 
-fn same(a: f32, b: f32) -> bool {
+pub(crate) fn same(a: f32, b: f32) -> bool {
     (a - b).abs() <= SAME
 }
 

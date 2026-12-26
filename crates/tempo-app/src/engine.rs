@@ -6376,8 +6376,8 @@ pub struct Engine {
     /// Desired RF output power as a 0.0–1.0 fraction; `None` = leave the rig's power
     /// alone. The radio loop applies it via `rig.set_power` when it changes.
     rf_power: Option<f32>,
-    /// A power was set since the radio loop last looked ([`Self::take_rf_power_asked`]).
-    rf_power_asked: bool,
+    /// The power set since the radio loop last looked ([`Self::take_rf_power_asked`]).
+    rf_power_asked: Option<f32>,
     /// RF power as READ BACK from the rig (the knob's truth) — kept separate from
     /// the commanded `rf_power` so a 750 ms poll can never clobber a just-issued
     /// set that the radio loop hasn't applied yet.
@@ -9617,7 +9617,7 @@ impl Engine {
             ptt_released: std::collections::HashMap::new(),
             page_stops: std::collections::HashMap::new(),
             rf_power: None,
-            rf_power_asked: false,
+            rf_power_asked: None,
             rig_rf_power: None,
             rig_rf_power_radio: None,
             rig_rf_power_floor_milli: None,
@@ -17080,13 +17080,21 @@ impl Engine {
         // passes through here — so the cap cannot be bypassed.
         let ceiling = self.active_power_ceiling();
         self.rf_power = Some(frac.clamp(0.0, ceiling));
-        self.rf_power_asked = true;
+        self.rf_power_asked = self.rf_power;
     }
 
-    /// Whether a power was set since the last call, be it the one that already stood: a radio that
-    /// brought a power of its own back is not on it any more (#707).
-    pub fn take_rf_power_asked(&mut self) -> bool {
-        std::mem::take(&mut self.rf_power_asked)
+    /// The power set since the last call, be it the one that already stood: a radio that brought a
+    /// power of its own back is not on it any more (#707).
+    pub fn take_rf_power_asked(&mut self) -> Option<f32> {
+        self.rf_power_asked.take()
+    }
+
+    /// Whether the radio last read back another power than the one set in Nexus. The epsilon is
+    /// [`Self::rf_power_to_command`]'s.
+    pub fn rig_is_on_another_power(&self) -> bool {
+        self.rf_power
+            .zip(self.rig_rf_power)
+            .is_some_and(|(set, on)| (set - on).abs() > 0.02)
     }
 
     /// The RF power the radio loop should COMMAND, plus whether to FORCE the command even if it

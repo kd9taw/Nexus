@@ -6438,8 +6438,9 @@ struct RadioLoop {
     hold_mode_read: Option<String>,
     /// The radio's own switch for the power (`Settings::keep_set_power`) as the hold last saw it.
     keep_power_seen: Option<bool>,
-    /// The operator set the power in Nexus on such a radio, and it has not gone out yet.
-    power_asked: bool,
+    /// The power the operator set in Nexus on such a radio, until the radio reads it back or it has
+    /// gone out: it can be the value sent last, with the radio on another by now.
+    power_asked: Option<f32>,
     /// Last NR level / AGC speed we pushed to the rig — only set on change.
     last_nr_level: Option<f32>,
     /// #95: the last COMP depth and manual-notch frequency actually accepted, and the
@@ -7643,7 +7644,7 @@ impl RadioLoop {
             hold_at: None,
             hold_mode_read: None,
             keep_power_seen: None,
-            power_asked: false,
+            power_asked: None,
             last_nr_level: None,
             last_comp_level: None,
             last_notch_freq_hz: None,
@@ -14374,7 +14375,7 @@ impl RadioLoop {
         self.hold_at = None;
         self.hold_mode_read = None;
         self.keep_power_seen = None;
-        self.power_asked = false;
+        self.power_asked = None;
         self.last_nr_level = None;
         self.last_comp_level = None;
         self.comp_sent_ms = None;
@@ -17660,6 +17661,10 @@ impl RadioLoop {
                                     if let Some(want) = self.last_rf_power {
                                         self.power_hold.read(frac, want, self.rig_poll_ticks);
                                     }
+                                    // The power set in Nexus is on the radio: nothing is owed.
+                                    self.power_asked = self
+                                        .power_asked
+                                        .filter(|&asked| !crate::level_hold::same(asked, frac));
                                     // A reading this low is either a transmitter that will put
                                     // nothing on the air — the case the warning exists for — or a
                                     // read that disagrees with the rig's own published contract.
@@ -22637,7 +22642,7 @@ impl RadioLoop {
         // Manual PTT (live phone) + RF power — applied via the rig on change. Only the
         // Phone section drives these (the FT8 TX path is idle there), so no PTT clash.
         {
-            let (held, press, again, power, split_first) = {
+            let (held, press, again, power, elsewhere, split_first) = {
                 let mut eng = engine_lock(engine);
                 eng.note_stops();
                 // ⛔ One held once another radio is in use is for that one: here it reads as let go of.
@@ -22646,13 +22651,16 @@ impl RadioLoop {
                 let split_first = self.applied.is_omnirig() && eng.split_request_pending();
                 // A radio that went to a power of its own takes one set again to the value it was
                 // sent last, too; any other radio is still on it.
-                self.power_asked |= eng.take_rf_power_asked()
-                    && crate::rigmodels::puts_old_levels_back(self.applied.rig_model);
+                let asked = eng.take_rf_power_asked();
+                if crate::rigmodels::puts_old_levels_back(self.applied.rig_model) {
+                    self.power_asked = asked.or(self.power_asked);
+                }
                 (
                     ptt,
                     eng.ptt_presses(),
                     eng.ptt_must_be_pressed_again(),
                     eng.rf_power_to_command(),
+                    eng.rig_is_on_another_power(),
                     split_first,
                 )
             };
@@ -22830,8 +22838,10 @@ impl RadioLoop {
                 // above), so no transmit-path invariant is weakened. NEEDS-BENCH: validated on a
                 // real FTDX-101D via the beta channel.
                 let transmitting = self.tx_until_ms.is_some() || self.manual_ptt_applied;
+                // Set in Nexus, still the power Nexus wants, and the radio says it is on another.
+                let asked = elsewhere && self.power_asked == Some(p);
                 let changed_or_forced =
-                    force || Some(p) != self.last_rf_power || power_again || self.power_asked;
+                    force || Some(p) != self.last_rf_power || power_again || asked;
                 let giveup_blocked = self.rf_power_giveup == Some(p);
                 if should_command_rf_power(
                     self.tuning_keyed,
@@ -22856,7 +22866,7 @@ impl RadioLoop {
                             self.tuning_keyed
                         ),
                     );
-                    let asked = std::mem::take(&mut self.power_asked);
+                    self.power_asked = None;
                     match rig.set_power(p) {
                         Ok(()) => {
                             if !power_again || asked || Some(p) != self.last_rf_power {

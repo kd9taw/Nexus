@@ -931,6 +931,14 @@ fn the_slider_on_the_value_sent_last_reaches_the_radio() {
     s.eng().set_frequency(18.130, "17m", "USB");
     s.run(5_000.0);
     assert_eq!(s.power_writes(), ["L RFPOWER 0.500"], "once");
+    // Set where the radio already is: nothing goes, and nothing is left over for a later change.
+    let mut s = Scene::switched_off(FT991);
+    s.eng().set_rf_power(0.5);
+    s.run(2_000.0);
+    s.eng().set_frequency(7.200, "40m", "LSB");
+    s.run(5_000.0);
+    assert_eq!(s.power_writes(), Vec::<String>::new(), "already there");
+    assert_eq!(s.shown(), 1.0, "already there: the radio's own");
     // CONTROL: any other radio takes a value set again as before, not at all.
     for model in [1042, 3073, 0] {
         let mut s = Scene::switched_off(model);
