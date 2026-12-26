@@ -1522,7 +1522,11 @@ fn what_is_set_while_the_line_is_held_goes_out_ahead_of_the_key() {
                 e.set_ptt(true);
             }
         }
-        s.live(4);
+        // The first step on a free line asks the radio whether it answers, and has its answer.
+        while s.rig.line_is_held() {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        s.live(2);
         let key = s
             .at(from, "T 1")
             .expect("scene: keyed once the line is free");
@@ -1576,6 +1580,9 @@ fn another_bird_picked_while_the_line_is_held_is_worked_behind_it() {
     let silent = |l: &&String| l.contains("no reply") || l.contains("not sent");
     assert_eq!(cost.said.iter().find(silent), None);
     assert_eq!(cost.dial_misses, 0, "a dial read into the held line");
+    // …and the dial a split write asks for is not taken for one the radio did not give.
+    let unread = |l: &&String| l.contains("answer a frequency read");
+    assert_eq!(cost.said.iter().find(unread), None);
     let dials = s.wire(from);
     let dials = dials.iter().filter(|l| l.starts_with("F ")).count();
     assert!((1..=2).contains(&dials), "{dials} dial writes");
@@ -1682,4 +1689,35 @@ fn let_go_while_the_line_is_held_opens_again() {
             assert_eq!((r.split, r.b.hz), (true, PO101.1), "{:?}", s.wire(from));
         }
     }
+}
+
+/// ⛔ …but not where the operator switched the split off, and the radio has not taken that yet: the split
+/// is not switched on again behind it.
+#[test]
+fn let_go_with_the_split_switched_off_asks_for_no_uplink() {
+    let mut s = Pass::held();
+    s.radio.lock().unwrap().fault = Some(("S 0", Fault::Refused, usize::MAX));
+    let from = s.sent();
+    s.let_go();
+    s.engine.lock().unwrap().request_split(None);
+    s.live(8);
+    assert!(s.at(from, "S 0").is_some(), "scene");
+    assert_eq!(s.at(from, "S 1"), None, "{:?}", s.wire(from));
+    assert!(s.locked());
+}
+
+/// …nor behind another split the radio refuses: that one is what stands or falls.
+#[test]
+fn let_go_with_another_split_refused_asks_for_no_uplink() {
+    let mut s = Pass::held();
+    s.radio.lock().unwrap().fault = Some(("S 1", Fault::Refused, usize::MAX));
+    let from = s.sent();
+    s.let_go();
+    s.qsy(14.25, "20m");
+    s.engine.lock().unwrap().request_split(Some(14.255));
+    s.live(8);
+    let wire = s.wire(from);
+    assert!(s.at(from, "S 1").is_some(), "scene: {wire:?}");
+    let uplink = format!("I {}", PO101.1);
+    assert!(!wire.iter().any(|l| l.starts_with(&uplink)), "{wire:?}");
 }

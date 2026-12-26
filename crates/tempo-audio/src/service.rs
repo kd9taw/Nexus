@@ -16758,6 +16758,7 @@ impl RadioLoop {
                     // other radio does: simplex, on the new dial.
                     if matches!(split_req, Some(None)) && self.split_off_before_dial() {
                         split_req = None;
+                        self.uplink_tone.split_asked(None);
                         self.split_written_unread = Some(now);
                         self.split_unread_missed = false;
                         self.last_freq_poll = 0.0;
@@ -19471,6 +19472,7 @@ impl RadioLoop {
                 let split_req = split_req.filter(|_| self.engine_for_split(engine).is_some());
                 if let Some(req) = split_req {
                     let off_owed = self.refused_split_off_at.take().is_some();
+                    self.uplink_tone.split_asked(req);
                     // Why Nexus itself refused the request before the wire, if it did.
                     let mut nexus_refused: Option<String> = None;
                     // Whatever comes of it, the radio's dial is to be read again before a key.

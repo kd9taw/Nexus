@@ -157,7 +157,8 @@ pub(super) struct UplinkTone {
     overwritten: bool,
     /// …but the radio has shown the uplink on it since.
     shown: bool,
-    /// The split frequency last written (Hz): the uplink, where VFO B may not have it.
+    /// The uplink last written to VFO B (Hz), which may not have it; 0 once any other split was asked for,
+    /// or split off.
     written_hz: u64,
     /// A question was not answered: the uplink goes out without one, until the radio answers again.
     uplink_first: bool,
@@ -223,6 +224,16 @@ impl UplinkTone {
         self.tries += 1;
         self.again_at = now + AGAIN_MS;
         self.tries >= TRIES
+    }
+}
+
+impl UplinkTone {
+    /// A split goes to the radio now (`None`: split off): the uplink a pass may have lost is owed no more,
+    /// unless this is it.
+    pub(super) fn split_asked(&mut self, tx_mhz: Option<f64>) {
+        if tx_mhz.map(|mhz| (mhz * 1_000_000.0).round() as u64) != Some(self.written_hz) {
+            self.written_hz = 0;
+        }
     }
 }
 
@@ -372,19 +383,20 @@ impl RadioLoop {
             return None;
         }
         self.uplink_tone.uplink_first &= lost;
-        let split_off_owed = self.refused_split_off_at.is_some();
+        let owed_hz = self.uplink_tone.written_hz;
         let mut eng = self.engine_for_split(engine)?;
         // Let go, or its split switched off: nothing to ask for, and so nothing to lock for.
         // ⛔ But let go with the uplink still lost, the lock it left would stand: VFO B gets that uplink,
         // as a split like any other, and is as the pass would have left it.
+        // Not where the operator has since asked for another split, or for none.
         let let_go =
-            lost && eng.sat_transponder_held().is_none() && eng.split_unknown() && !split_off_owed;
+            lost && owed_hz != 0 && eng.sat_transponder_held().is_none() && eng.split_unknown();
         if !let_go {
             eng.sat_uplink_on_the_radio(true)?;
         }
         self.uplink_tone.again_at = now + if lost { LOST_AGAIN_MS } else { AGAIN_MS };
         if let_go {
-            eng.request_split(Some(self.uplink_tone.written_hz as f64 / 1e6));
+            eng.request_split(Some(owed_hz as f64 / 1e6));
         }
         // ⛔ Asked for by Nexus and not by the pass, it opens nothing where the radio does not answer.
         (self.uplink_tone.overwritten, self.uplink_tone.shown) = (true, false);
