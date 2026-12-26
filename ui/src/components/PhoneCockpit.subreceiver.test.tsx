@@ -281,7 +281,7 @@ describe('the Sub as the radio reports it', () => {
       subReadPending: false,
     })
     const strip = subStrip()!
-    expect(strip.querySelector('[data-sub-dial]')?.textContent).toBe('7.1000')
+    expect(strip.querySelector('[data-sub-dial]')?.textContent).toBe('7.10000')
     expect(strip.textContent).toContain('40m')
     expect(strip.textContent).toContain('LSB')
     expect(strip.querySelector('[data-sub-smeter]')?.textContent).toBe('S6')
@@ -391,7 +391,7 @@ describe('a Sub read back on a path that cannot command it (the TS-990S on Hamli
       subReadRoute: 'live',
     })
     const strip = subStrip()!
-    expect(strip.querySelector('[data-sub-dial]')?.textContent).toBe('14.2000')
+    expect(strip.querySelector('[data-sub-dial]')?.textContent).toBe('14.20000')
     expect(strip.querySelector('[data-sub-smeter]')?.textContent).toBe('S9+12')
     expect(subRows(), 'no Sub control without a Sub-named write').toEqual([])
     expect(strip.querySelector('[data-sub-read]')).toBeNull()

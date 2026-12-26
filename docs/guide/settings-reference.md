@@ -400,8 +400,8 @@ the radio in use is left alone. Two things do happen at once:
 
 Its split, its scope source and **Receive audio on this computer** reach no radio until then.
 
-**Read the sub receiver** and
-**Wheel tuning sensitivity** are one setting for all your radios. So is **Sharing port**, on
+**Read the sub receiver**, **Wheel tuning sensitivity** and
+**Zero the lower digits** are one setting for all your radios. So is **Sharing port**, on
 [Programs that use this radio (rigctld)](#programs-that-use-this-radio-rigctld).
 
 ![The top of Rig & CAT: PTT Method set to CAT (via rigctld), Interface keys RTS on the CAT port, Detect my radio, and Rig Model reading Yaesu FTDX10.](../img/manual/settings-rig-cat.webp)
@@ -606,6 +606,11 @@ frequency, with the dial, the passband and spots drawn on it as usual.
 - **Wheel tuning sensitivity** — how far the dial moves per mouse-wheel notch.
   Lower it if a free-spin mouse tunes too far per flick. Applies to the frequency
   readout and the Phone/CW scope wheel.
+- **Zero the lower digits** — off by default. On, tuning by a digit of the frequency
+  readout (scroll, click or the arrow keys) also sets every digit to its right to zero:
+  scroll the 1 kHz digit at 14.07432 and you land on 14.07500. Off, those digits stay as
+  they are. The tuning buttons, a typed frequency and the wheel on the scope do not
+  change.
 
 **Advanced** (a collapsed group) holds the rest:
 

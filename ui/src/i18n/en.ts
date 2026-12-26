@@ -8659,7 +8659,7 @@ export const EN = {
   'freq.readout.receiver.title': 'The radio’s {{receiver}} receiver is selected, and this is its frequency',
   'freq.readout.title.editable': 'Click to type a frequency (MHz), then press Enter. Esc cancels.',
   'freq.readout.title.digitTune':
-    'Scroll a digit, or click its top half to step it up and its bottom half to step it down (100 Hz … 10 MHz) · ←/→ pick a digit, ↑/↓ spin it · click MHz, or press Enter, to type a frequency',
+    'Scroll a digit, or click its top half to step it up and its bottom half to step it down (10 Hz … 10 MHz) · ←/→ pick a digit, ↑/↓ spin it · click MHz, or press Enter, to type a frequency',
   'freq.readout.announce.dial': '{{dial}} megahertz',
   'freq.readout.announce.digit': '{{step}} digit',
 
@@ -9537,6 +9537,9 @@ export const EN = {
   'settings.rigControl.wheel.aria': 'Mouse-wheel tuning sensitivity',
   'settings.rigControl.wheel.hint':
     'How far the dial moves per mouse-wheel notch. Lower it if a high-resolution or free-spin mouse tunes too far per flick; raise it to tune faster. Applies to the frequency readout and the Phone/CW scope wheel.',
+  'settings.rigControl.zeroLower.label': 'Zero the lower digits',
+  'settings.rigControl.zeroLower.hint':
+    'When you step a digit of the frequency by clicking, scrolling or the arrow keys, every digit after it becomes 0: 14.07412 with the 1 kHz digit stepped up becomes 14.07500, not 14.07512. Off, the digits after it stay as they are.',
 
   // ── Settings ▸ Radio ▸ Rig & CAT ▸ Advanced ─────────────────────────────────────────
   'settings.rigControl.advanced.title': 'Advanced',

@@ -3,7 +3,7 @@ import type { RefObject } from 'react'
 import type { AppSnapshot } from './types'
 import { setFrequency } from './api'
 import { bandLabelForMhz } from './band'
-import { clampWheelTarget, stepFrom } from './wheelTuningPolicy'
+import { clampWheelTarget, stepFrom, withLowerDigitsZero } from './wheelTuningPolicy'
 import { showWhenDriving } from './features/drivingRefusal'
 
 /** Trailing-flush window: at most one CAT write per this many ms while the wheel spins. */
@@ -51,6 +51,9 @@ interface WheelTuneOpts {
    * unrepresentable: the digit under the pointer only changes the INCREMENT on the same target,
    * so carry still falls out of `target += 10**n`. */
   resolveStepHz?: (target: EventTarget | null) => number | null
+  /** Asked when a DIGIT is stepped (a notch over one, or the applier this hook returns): true sets the digits below
+   * it to 0 as well (#647). Omitted: they stay. */
+  zeroLower?: () => boolean
   /** A burst reached the edge of the band it started in and was PARKED there. Fires ONCE per
    * burst (not once per ~120 ms flush against the edge), so the caller can SAY so: silence was
    * right for a 100 Hz creep and is wrong for a 1 MHz digit notch, which lands here on the first
@@ -206,7 +209,8 @@ export function useWheelTune(
       if (!stateRef.current.enabled || !deltaHz) return
       seed()
       const from = targetHzRef.current ?? 0
-      const { hz, hitEdge } = clampToBand(from + deltaHz, from)
+      const base = stateRef.current.zeroLower?.() ? withLowerDigitsZero(from, Math.abs(deltaHz)) : from
+      const { hz, hitEdge } = clampToBand(base + deltaHz, from)
       targetHzRef.current = hz
       reportEdge(hz, from, hitEdge)
       if (timerRef.current == null) timerRef.current = window.setTimeout(flush, FLUSH_MS)
@@ -237,7 +241,7 @@ export function useWheelTune(
     if (!el) return
 
     const onWheel = (e: WheelEvent) => {
-      const { enabled, stepHz, resolveStepHz } = stateRef.current
+      const { enabled, stepHz, resolveStepHz, zeroLower } = stateRef.current
       if (!enabled) return
       // Direction from the dominant axis: Shift+wheel arrives as horizontal scroll on Chromium.
       const raw = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX
@@ -276,7 +280,9 @@ export function useWheelTune(
       // #273: a notch at the SELECTED step rounds to that step first (14.110.250 → 14.111.000 at
       // 1 kHz), then moves whole steps. A digit notch (the resolver chose a decade other than the
       // selected step) keeps the dial's tail — hovering the 10 kHz digit moves exactly 10 kHz.
-      const to = step === stepHz ? stepFrom(from, -steps * (e.shiftKey ? 10 : 1), step) : from + -steps * eff
+      const zeroed = (e.target as Element | null)?.closest?.('[data-decade]') != null && zeroLower?.() === true
+      const to = zeroed ? withLowerDigitsZero(from, step) + -steps * eff
+        : step === stepHz ? stepFrom(from, -steps * (e.shiftKey ? 10 : 1), step) : from + -steps * eff
       const { hz, hitEdge } = clampToBand(to, from)
       targetHzRef.current = hz
       reportEdge(hz, from, hitEdge)
