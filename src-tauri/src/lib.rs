@@ -75403,6 +75403,19 @@ mod tests {
             assert_eq!(e.snapshot().radio.dial_mhz, 145.96);
             assert!(e.sat_waits_on_another_row("RS-44", 1));
             assert!(!e.sat_waits_on_another_row("RS-44", 0));
+            // The tracker on RS-44 does not steer AO-91 by its rate; one on AO-91 steers on.
+            assert!(e.sat_waits_for("RS-44") && !e.sat_waits_for("AO-91"));
+        }
+        {
+            // The pass that comes up is the waiting bird's: AO-91's row is not pinned for it.
+            let mut e = engine_lock(&shared);
+            e.set_sat_pass_engaged(true);
+            assert!(!e.sat_row_pinned_against(1));
+            e.set_sat_pass_engaged(false);
+            // AO-91 sets during the over: let go, and the next bird still waits.
+            e.end_sat_pass("AO-91");
+            assert!(e.sat_transponder_held().is_none());
+            assert!(e.sat_pick_waiting().is_some());
         }
         engine_lock(&shared).hold_sat_picks(false, 0);
         let e = engine_lock(&shared);

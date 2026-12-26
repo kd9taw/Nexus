@@ -285,6 +285,30 @@ fn no_key_goes_out_between_the_over_and_the_pick() {
     }
 }
 
+/// The key let go and another asked for in the same step: a voice message, a tune. The pick goes first,
+/// and a new key is on its uplink. (A message the pick's change of band drops, as any does, never goes.)
+#[test]
+fn a_key_asked_for_as_the_over_ends_goes_out_behind_the_pick() {
+    for next in [Key::Voice, Key::Tune] {
+        let mut went = 0;
+        for scene in RADIOS {
+            let mut p = Pass::on_the_air(scene, Key::Ptt, true);
+            let now = p.clock_ms;
+            p.go(3, |e| pick(e, "NEXT", 1, OTHER, true, now));
+            let keyed = p.keyed_hz().len();
+            p.engine.lock().unwrap().set_ptt(false);
+            p.press(next);
+            p.go(30, |_| {});
+            let on = p.keyed_hz()[keyed..].to_vec();
+            assert!(!p.waits(), "{scene:?} {next:?}");
+            let right = on.iter().all(|hz| *hz == OTHER.uplink_centre_hz);
+            assert!(right, "{scene:?} {next:?}: keyed on {on:?}");
+            went += on.len();
+        }
+        assert!(went > 0, "scene: {next:?} went out on no radio");
+    }
+}
+
 /// The newest wins: a second pick replaces the first, and letting the bird go, a dial picked in Nexus
 /// and a change of the radio's own drop it. The one dropped sends nothing, ever.
 #[test]
@@ -359,7 +383,8 @@ fn doppler_goes_on_steering_the_bird_of_the_over() {
 /// goes ahead of the unkey.
 #[test]
 fn a_waiting_pick_delays_no_unkey() {
-    let stops: [(&str, fn(&mut Engine)); 3] = [
+    type Stop = fn(&mut Engine);
+    let stops: [(&str, Stop); 3] = [
         ("Stop TX", |e| e.halt_tx()),
         ("the release", |e| e.set_ptt(false)),
         ("TX Off", |e| e.set_tx_enabled(false)),

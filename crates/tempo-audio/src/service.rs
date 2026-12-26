@@ -12706,7 +12706,6 @@ impl RadioLoop {
         self.pick_waits
             && !(self.holds_tx()
                 || self.tuning_keyed
-                || self.manual_ptt_applied
                 || self.voice_until_ms.is_some()
                 || self.flex_voice_until_ms.is_some()
                 || self.voice_tee_until_ms.is_some()
