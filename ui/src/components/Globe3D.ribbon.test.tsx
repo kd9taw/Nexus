@@ -53,6 +53,7 @@ vi.mock('react-globe.gl', async () => {
       return { x: r * Math.sin(phi) * Math.cos(theta), y: r * Math.cos(phi), z: r * Math.sin(phi) * Math.sin(theta) }
     },
     postProcessingComposer: () => ({ addPass() {}, passes: [] }),
+    camera: () => ({ near: 0.05, updateProjectionMatrix: () => {} }),
     controls: () => controls,
     renderer: () => renderer,
     pointOfView: () => ({ lat: 0, lng: 0, altitude: 2.2 }),

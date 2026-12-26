@@ -42,6 +42,7 @@ vi.mock('react-globe.gl', async () => {
     getCoords: coords,
     scene: () => scene.now,
     postProcessingComposer: () => ({ addPass() {}, passes: [] }),
+    camera: () => ({ near: 0.05, updateProjectionMatrix: () => {} }),
     controls: () => controls,
     renderer: () => ({ domElement: document.createElement('canvas'), getContext: () => ({ isContextLost: () => false }), dispose() {}, forceContextLoss() {} }),
     pointOfView: () => ({ lat: 0, lng: 0, altitude: 2.2 }),

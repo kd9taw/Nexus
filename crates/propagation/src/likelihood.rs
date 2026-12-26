@@ -524,11 +524,16 @@ fn band_ceiling(band: Band) -> f64 {
     }
 }
 
-/// Seasonal hint so the demo/text can mention 6 m without the HF model:
-/// northern-hemisphere Es season peaks late-May–July.
-pub fn is_es_season(unix: i64) -> bool {
+/// Whether it is the sporadic-E season at the station's latitude, so the text can mention 6 m
+/// without the HF model: the summer half-year's peak, which is May to August in the north and
+/// November to February south of the equator. No latitude (no grid) is told the northern season.
+/// The screen's twin is `isEsSeason` (ui/src/features/es.ts).
+pub fn is_es_season(unix: i64, lat: Option<f64>) -> bool {
     let decl = solar_declination_deg(unix);
-    decl > 15.0 // sun well north → boreal summer Es peak
+    match lat {
+        Some(l) if l < 0.0 => decl < -15.0, // sun well south → austral summer Es peak
+        _ => decl > 15.0,                   // sun well north → boreal summer Es peak
+    }
 }
 
 pub(crate) fn hhmm(unix: i64) -> String {
@@ -547,6 +552,43 @@ mod tests {
 
     fn p(grid: &str) -> (f64, f64) {
         maidenhead_to_latlon(grid).unwrap()
+    }
+
+    /// The sporadic-E season day by day through 2026 at 1200 UTC, as (grid, the runs of days of the
+    /// year in season, first and last, 1 = 1 January). The screen's table (ui/src/features/es.test.ts
+    /// `SHARED_SEASON`), row for row: a change on either side breaks one of the two tests.
+    const SHARED_SEASON: [(&str, &[(i64, i64)]); 14] = [
+        ("EN52", NORTH),
+        ("JP99", NORTH),
+        ("FK52", NORTH),
+        ("JJ00", NORTH), // the first square north of the equator
+        ("JI09", SOUTH), // and the first south of it
+        ("RE78", SOUTH),
+        ("QF56", SOUTH),
+        ("KG33", SOUTH),
+        ("GG66", SOUTH),
+        ("rf80aa", SOUTH),
+        ("RE78x", SOUTH),  // half a subsquare: its square is read
+        ("", NORTH),       // no grid
+        ("ZZ99", NORTH),   // names no place
+        ("RE78ZZ", NORTH), // nor does this
+    ];
+    const NORTH: &[(i64, i64)] = &[(121, 223)];
+    const SOUTH: &[(i64, i64)] = &[(1, 38), (307, 365)];
+
+    #[test]
+    fn the_es_season_is_the_stations_own_summer_every_day_of_the_year() {
+        const JAN_1_NOON: i64 = 1_767_268_800; // 2026-01-01 12:00 UTC
+        for (grid, runs) in SHARED_SEASON {
+            let lat = maidenhead_to_latlon(grid).map(|p| p.0);
+            for day in 1..=365 {
+                assert_eq!(
+                    is_es_season(JAN_1_NOON + (day - 1) * 86_400, lat),
+                    runs.iter().any(|&(a, b)| (a..=b).contains(&day)),
+                    "{grid:?} on day {day}"
+                );
+            }
+        }
     }
 
     // A summer-solstice-ish base time so daytime/nighttime are pronounced.

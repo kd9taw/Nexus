@@ -42805,7 +42805,9 @@ contact yourself."
             //
             // ⚠️ NEEDS BENCH: FT-mode QSO-management change (operator approved), not
             // verifiable on this box — only on-air traffic proves the timing.
+            let mut roger_sent = false;
             if let Mode::Qso { station, .. } = &self.mode {
+                roger_sent = station.state == QsoState::Confirming;
                 if let Some(dx) = station.dxcall.clone() {
                     self.recent_partner = Some(RecentPartner {
                         call: dx,
@@ -42850,6 +42852,12 @@ contact yourself."
             self.qso_report_sent = None;
             self.qso_start_unix = None;
             self.reset_tx_watchdog();
+            // The decodes that set the run back to CQ may be the partner asking for our roger
+            // again, at once. The station it re-queued on went in the swap above, so the memory
+            // answers here, as it does in the periods after ([`Self::observe_late_reply`]).
+            if roger_sent {
+                self.observe_late_reply(decodes, slot);
+            }
         }
     }
 

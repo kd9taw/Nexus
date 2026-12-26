@@ -58,8 +58,8 @@ function words(r: Rung): string {
 }
 
 /** The box's answer: the first measured opening. Null with no live snapshot. */
-export function ladderAnswer(c: Pick<PaneContext, 'prop'>): string | null {
-  const l = bandLadder(c.prop, Date.now())
+export function ladderAnswer(c: Pick<PaneContext, 'prop' | 'myGrid'>): string | null {
+  const l = bandLadder(c.prop, Date.now(), c.myGrid)
   if (!l) return null
   const first = firstOpen(l)
   if (!first) {
@@ -82,7 +82,7 @@ export function ladderAnswer(c: Pick<PaneContext, 'prop'>): string | null {
 }
 
 export function BandLadderPane({ ctx }: { ctx: PaneContext }) {
-  const l = bandLadder(ctx.prop, Date.now())
+  const l = bandLadder(ctx.prop, Date.now(), ctx.myGrid)
   if (!l) return <p className="pane-basic">{t('connect.pane.bandLadder.basic')}</p>
   return (
     <div className="ladder">

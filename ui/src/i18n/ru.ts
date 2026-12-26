@@ -876,7 +876,7 @@ export const RU: PartialCatalog = {
   "shell.crash.section": "Этот раздел",
   "shell.crash.retry": "Повторить",
   "shell.crash.back": "Вернуться к {{section}}",
-  "shell.lane.audio.engineStopped": "ДВИЖОК ТРАНСИВЕРА ОСТАНОВЛЕН",
+  "shell.lane.audio.engineStopped": "ДВИЖОК РАДИО ОСТАНОВЛЕН",
   "shell.lane.audio.soundCard": "ОШИБКА ЗВУКОВОЙ КАРТЫ",
   "shell.lane.audio.noReceiveAudio": "НЕТ ЗВУКА ПРИЁМА",
   "shell.lane.audio.ptt": "PTT НЕ ПРИНЯТ",
