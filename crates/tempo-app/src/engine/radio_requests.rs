@@ -316,4 +316,23 @@ mod tests {
         e.vfo_dial_read(e.settings.dial_hz());
         assert!(e.tx_allowed(), "{}", e.vfo_lock_for_test());
     }
+
+    /// ⛔ B is on its way to the radio, and is pressed again: the second press is dropped with the
+    /// switch, and the lock of the first stays.
+    #[test]
+    fn a_dropped_b_press_does_not_unlock_the_one_on_its_way() {
+        for on_its_way in [false, true] {
+            let (mut e, other) = two_radios(1042);
+            e.request_vfo(true);
+            if on_its_way {
+                assert_eq!(e.take_vfo_apply(), Some(true));
+                e.request_vfo(true);
+            }
+            e.set_active_radio(other);
+            e.set_active_radio(0);
+            assert_eq!(e.tx_allowed(), !on_its_way);
+            let shown = if on_its_way { "B" } else { "A" };
+            assert_eq!(e.snapshot().radio.active_vfo, shown);
+        }
+    }
 }

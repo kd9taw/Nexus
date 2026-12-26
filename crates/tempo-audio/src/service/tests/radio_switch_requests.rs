@@ -765,6 +765,11 @@ fn a_select_on_its_way_at_the_switch_locks_that_radio() {
         "the other radio is not locked"
     );
     s.to(0);
+    assert_eq!(
+        s.eng().snapshot().radio.active_vfo,
+        "B",
+        "the screen says so"
+    );
     for _ in 0..3 {
         let (on, _) = s.key(false, 20.0);
         assert!(on.is_none(), "keyed on {on:?}");
