@@ -3492,6 +3492,25 @@ mod tests {
         );
     }
 
+    /// A clock set back moves the notes with it, or none would be written until it is where it was;
+    /// a window that is judged a little late moves nothing.
+    #[test]
+    fn a_clock_set_back_takes_the_notes_with_it_and_a_late_window_does_not() {
+        let cfg = OpeningConfig::default();
+        let mut tr = OpeningTracker::new(cfg.clone());
+        let mut judge = |at: i64| {
+            let (feeds, wx) = (Feeds::default(), SpaceWx::default());
+            tr.judge(at, &[], "KD9TAW", feeds, None, vec![], &wx, &cfg);
+            let notes: Vec<i64> = tr.notes.iter().map(|n| n.at).collect();
+            (tr.judged_at, notes)
+        };
+        judge(10_000);
+        judge(10_600);
+        assert_eq!(judge(10_480), (Some(10_600), vec![10_000, 10_600]));
+        assert_eq!(judge(7_000), (Some(7_000), vec![6_400, 7_000]));
+        assert_eq!(judge(7_600), (Some(7_600), vec![6_400, 7_000, 7_600]));
+    }
+
     /// Every feed counts: a note that had one there is not now cannot say what is usual without it.
     #[test]
     fn a_lost_feed_is_missed_whichever_it_is() {

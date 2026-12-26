@@ -157,8 +157,8 @@ impl Shack {
             if self.asleep.is_some_and(|(a, b)| h >= a && h < b) {
                 continue;
             }
-            let connected =
-                !self.lost.is_some_and(|(a, b)| h >= a && h < b) && !(self.flaps && k % 9 == 0);
+            let lost = self.lost.is_some_and(|(a, b)| h >= a && h < b);
+            let connected = !(lost || self.flaps && k % 9 == 0);
             let up = connected && !self.mute.is_some_and(|(a, b)| h >= a && h < b);
             for &(band, level) in self.region.iter().filter(|_| up) {
                 // Independent reports: a Poisson count, one minute's worth.
@@ -415,7 +415,11 @@ fn feeds_that_come_back_after_an_hour_announce_nothing() {
     ] {
         let near = region.len();
         // The connection is lost, or it stands and the server sends nothing.
-        for (lost, mute) in [(Some((5.0, 6.0)), None), (None, Some((5.0, 6.0)))] {
+        for (lost, mute) in [
+            (Some((5.0, 6.0)), None),
+            (None, Some((5.0, 6.0))),
+            (None, Some((5.0, 6.5))),
+        ] {
             let said = Shack {
                 region: region.clone(),
                 own: vec![(Band::B20, |_| 30.0)],
@@ -482,7 +486,9 @@ fn an_opening_the_feeds_lost_for_an_hour_is_the_same_opening() {
     }
     .run(14.0);
     assert_eq!(said.alerts().len(), 1, "{:?}", said.alerts());
-    assert_eq!(said.log.iter().filter(|e| e.band == "6m").count(), 1);
+    let six: Vec<_> = said.log.iter().filter(|e| e.band == "6m").collect();
+    assert_eq!(six.len(), 1);
+    assert!(six[0].duration_secs > 7 * 3600, "{}", six[0].duration_secs);
     assert_eq!(
         said.listed("6m", 7.3, 8.0).0,
         0,
@@ -490,6 +496,11 @@ fn an_opening_the_feeds_lost_for_an_hour_is_the_same_opening() {
     );
     let (on, all) = said.listed("6m", 8.3, 12.0);
     assert_eq!(on, all, "listed again with the first reports");
+    let mut after = said.polls.iter().filter(|(h, _)| (8.3..12.0).contains(h));
+    assert!(
+        after.all(|(_, os)| os.iter().any(|o| o.band == "6m" && o.standing.is_none())),
+        "as the opening it was"
+    );
 }
 
 #[test]
