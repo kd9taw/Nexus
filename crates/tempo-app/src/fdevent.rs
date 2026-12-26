@@ -1834,70 +1834,75 @@ impl ClubLog {
         if let Some(dir) = path.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
-        if let Ok(text) = std::fs::read(path) {
-            // As bytes: a line cut inside a letter is one line that cannot be read, not a file.
-            for line in String::from_utf8_lossy(&text).lines() {
-                if let Ok(note) = serde_json::from_str::<JournalNote>(line) {
-                    match note {
-                        // A pin from a previous event pins nothing in this one, and the first
-                        // pin of a position wins, as it does live.
-                        JournalNote::Pin { pos, key_hash, at } if keep(at) => {
-                            self.pins.entry(pos).or_insert(key_hash);
-                        }
-                        JournalNote::Pin { .. } => {}
-                        // A previous event's are as stale as its rows; a contact a later row
-                        // merged under the same id is in the club's log after all.
-                        JournalNote::KeptOut(k) if keep(k.at) => {
-                            self.list_kept_out(k);
-                        }
-                        JournalNote::KeptOut(_) => {}
-                        // In journal order: the rows above it under that position were the
-                        // laptop it was given away from, and leave the club's log as they did.
-                        JournalNote::Give { pos, key_hash, at } if keep(at) => {
-                            self.hand_over(&pos, &key_hash);
-                        }
-                        JournalNote::Give { .. } => {}
-                        // In journal order, as they were made; a previous event's are as stale
-                        // as its rows, and must not keep this event's same seq out.
-                        JournalNote::TakeBack { pos, seq, at } if keep(at) => {
-                            self.take_back(&pos, seq, at);
-                        }
-                        JournalNote::PutBack { pos, seq, at } if keep(at) => {
-                            self.put_back(&pos, seq, at);
-                        }
-                        JournalNote::TakeBack { .. } | JournalNote::PutBack { .. } => {}
-                        // In journal order, as the host's operator pressed them; a previous
-                        // event's keeps nobody out of this one.
-                        JournalNote::Remove { pos, at } if keep(at) => {
-                            self.removed.insert(pos, at);
-                        }
-                        JournalNote::AllowBack { pos, at } if keep(at) => {
-                            self.removed.remove(&pos);
-                        }
-                        JournalNote::Remove { .. } | JournalNote::AllowBack { .. } => {}
-                        // In journal order, the latest standing; a previous event's names no
-                        // call this one is written under.
-                        JournalNote::Hosted { call, class, at } if keep(at) => {
-                            self.hosted = Hosted { call, class };
-                        }
-                        JournalNote::Hosted { .. } => {}
+        // Not taken for an empty one: the club would start without its contacts, and those of a
+        // laptop that has gone home would not come again.
+        let text = club_journal::read(path).map_err(|e| {
+            std::io::Error::new(
+                e.kind(),
+                format!("the club's journal could not be read ({e})"),
+            )
+        })?;
+        for line in text.lines() {
+            if let Ok(note) = serde_json::from_str::<JournalNote>(line) {
+                match note {
+                    // A pin from a previous event pins nothing in this one, and the first
+                    // pin of a position wins, as it does live.
+                    JournalNote::Pin { pos, key_hash, at } if keep(at) => {
+                        self.pins.entry(pos).or_insert(key_hash);
                     }
+                    JournalNote::Pin { .. } => {}
+                    // A previous event's are as stale as its rows; a contact a later row
+                    // merged under the same id is in the club's log after all.
+                    JournalNote::KeptOut(k) if keep(k.at) => {
+                        self.list_kept_out(k);
+                    }
+                    JournalNote::KeptOut(_) => {}
+                    // In journal order: the rows above it under that position were the
+                    // laptop it was given away from, and leave the club's log as they did.
+                    JournalNote::Give { pos, key_hash, at } if keep(at) => {
+                        self.hand_over(&pos, &key_hash);
+                    }
+                    JournalNote::Give { .. } => {}
+                    // In journal order, as they were made; a previous event's are as stale
+                    // as its rows, and must not keep this event's same seq out.
+                    JournalNote::TakeBack { pos, seq, at } if keep(at) => {
+                        self.take_back(&pos, seq, at);
+                    }
+                    JournalNote::PutBack { pos, seq, at } if keep(at) => {
+                        self.put_back(&pos, seq, at);
+                    }
+                    JournalNote::TakeBack { .. } | JournalNote::PutBack { .. } => {}
+                    // In journal order, as the host's operator pressed them; a previous
+                    // event's keeps nobody out of this one.
+                    JournalNote::Remove { pos, at } if keep(at) => {
+                        self.removed.insert(pos, at);
+                    }
+                    JournalNote::AllowBack { pos, at } if keep(at) => {
+                        self.removed.remove(&pos);
+                    }
+                    JournalNote::Remove { .. } | JournalNote::AllowBack { .. } => {}
+                    // In journal order, the latest standing; a previous event's names no
+                    // call this one is written under.
+                    JournalNote::Hosted { call, class, at } if keep(at) => {
+                        self.hosted = Hosted { call, class };
+                    }
+                    JournalNote::Hosted { .. } => {}
+                }
+                continue;
+            }
+            // Tolerant per line: one torn tail line (power loss mid-append)
+            // must not poison the rest of the journal.
+            if let Ok(row) = serde_json::from_str::<MergedRow>(line) {
+                // A row from a previous event carries a stale watermark; taking it
+                // makes this event's contacts look like duplicates.
+                //
+                // A row with NO timestamp (0) is kept. It cannot be aged, and silently
+                // dropping a contact we merely cannot date is the same class of mistake
+                // this cutoff exists to fix — an undateable row is a row somebody worked.
+                if row.when_unix != 0 && !keep(row.when_unix) {
                     continue;
                 }
-                // Tolerant per line: one torn tail line (power loss mid-append)
-                // must not poison the rest of the journal.
-                if let Ok(row) = serde_json::from_str::<MergedRow>(line) {
-                    // A row from a previous event carries a stale watermark; taking it
-                    // makes this event's contacts look like duplicates.
-                    //
-                    // A row with NO timestamp (0) is kept. It cannot be aged, and silently
-                    // dropping a contact we merely cannot date is the same class of mistake
-                    // this cutoff exists to fix — an undateable row is a row somebody worked.
-                    if row.when_unix != 0 && !keep(row.when_unix) {
-                        continue;
-                    }
-                    self.merge_row(row, 0, false);
-                }
+                self.merge_row(row, 0, false);
             }
         }
         self.journal = Some(club_journal::Writer::open(path)?);
@@ -3249,6 +3254,41 @@ impl PositionLink {
             PositionLink::Lost => "lost",
             PositionLink::Removed => "removed",
         }
+    }
+}
+
+/// A club this laptop is starting to host, while its journal is read without the Engine lock
+/// (`fdbridge::start_hosting`).
+#[derive(Debug)]
+pub(crate) struct ClubOpening {
+    /// Which start it is, so that one given up leaves nothing to the next.
+    pub(crate) start: u64,
+    /// The port and the contest Settings asked for as it began.
+    pub(crate) asked: (Option<u16>, String),
+    /// The host's Settings saves since, which the club has not heard of yet.
+    pub(crate) saves: Vec<HostSave>,
+}
+
+/// One Settings save on the host, as [`ClubLog::note_host_settings`] takes it.
+#[derive(Debug)]
+pub(crate) struct HostSave {
+    /// The station call and the entry class before it and after it.
+    pub(crate) was: (String, String),
+    pub(crate) is: (String, String),
+    pub(crate) active_was: bool,
+    pub(crate) active: bool,
+    pub(crate) at: u64,
+}
+
+impl HostSave {
+    pub(crate) fn note(&self, club: &mut ClubLog) {
+        club.note_host_settings(
+            (&self.was.0, &self.was.1),
+            (&self.is.0, &self.is.1),
+            self.active_was,
+            self.active,
+            self.at,
+        );
     }
 }
 
