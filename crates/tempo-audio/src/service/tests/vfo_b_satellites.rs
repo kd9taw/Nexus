@@ -347,7 +347,7 @@ impl Pass {
         let before = self.keyed_hz().len();
         for step in 0..60 {
             self.go(1, |e| {
-                let _ = e.set_ptt(true);
+                e.set_ptt(true);
             });
             if let Some(hz) = self.keyed_hz().get(before).copied() {
                 let uplink = self.uplink();
@@ -358,14 +358,14 @@ impl Pass {
                     if hz == uplink { "" } else { "  <-- WRONG" }
                 );
                 self.go(6, |e| {
-                    let _ = e.set_ptt(false);
+                    e.set_ptt(false);
                 });
                 return (hz, uplink);
             }
         }
         eprintln!("NEVER KEYED {what} | {:?}", self.scene);
         self.go(6, |e| {
-            let _ = e.set_ptt(false);
+            e.set_ptt(false);
         });
         self.told(what);
         let standing = self.engine.lock().unwrap().standing_split();
@@ -791,6 +791,22 @@ fn a_refused_uplink_behind_a_opens_nothing() {
     }
 }
 
+/// A bird picked with the radio on a confirmed B: locked from the pick on, before the loop has written
+/// anything. A key taken then would go out on B.
+#[test]
+fn a_pick_on_a_confirmed_b_locks_until_the_uplink_is_written() {
+    for s in [HAMLIB_9700_SAME_BAND, IC9100, FTDX3000, IC705] {
+        let mut p = Pass::new(s);
+        p.go(40, |e| e.request_vfo(true));
+        p.engine.lock().unwrap().vfo_b_confirmed();
+        assert!(p.may_key(), "{s:?}: control, open on B");
+        p.pick_for(0);
+        assert!(!p.may_key() && p.waits_for_b(), "{s:?}");
+        let (hz, uplink) = p.ptt("a pick on a confirmed B");
+        assert_eq!(hz, uplink, "{s:?}");
+    }
+}
+
 /// An over on a confirmed B when a bird on the same band is picked: not cut, and nothing is written into it. The
 /// radio goes to VFO A behind it, and the next key is on the uplink.
 #[test]
@@ -801,7 +817,7 @@ fn a_pick_during_an_over_on_b_waits_for_the_key_to_go_up() {
         // Confirmed by the rules of its own tests; here only the over matters.
         p.engine.lock().unwrap().vfo_b_confirmed();
         p.go(3, |e| {
-            let _ = e.set_ptt(true);
+            e.set_ptt(true);
         });
         assert_eq!(p.keyed_hz().len(), 1, "{s:?}: scene, an over on B");
         let sent = p.wire().len();
@@ -817,7 +833,7 @@ fn a_pick_during_an_over_on_b_waits_for_the_key_to_go_up() {
             .collect();
         assert!(moved.is_empty(), "{s:?}: written into the over: {moved:?}");
         p.go(6, |e| {
-            let _ = e.set_ptt(false);
+            e.set_ptt(false);
         });
         let (hz, uplink) = p.ptt("the next key");
         assert_eq!(hz, uplink, "{s:?}");

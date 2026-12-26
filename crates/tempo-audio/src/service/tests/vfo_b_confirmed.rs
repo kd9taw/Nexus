@@ -605,6 +605,41 @@ fn a_radio_keyed_at_its_own_microphone_is_not_asked() {
     }
 }
 
+/// …nor one whose key Nexus only infers, from a dial that jumped to the transmit frequency: its poll
+/// goes on, for the dial read is what ends that inference, but asks neither `v` nor `s`.
+#[test]
+fn a_radio_that_seems_keyed_is_not_asked() {
+    for keyed in [false, true] {
+        let radio = Arc::new(Mutex::new(Radio {
+            on_b: true,
+            told_b: true,
+            ..Radio::ftdx10()
+        }));
+        let mut rig = Rig::rigctld(&rigctld(Arc::clone(&radio)));
+        let engine = engine_on(1042);
+        {
+            let mut e = engine.lock().unwrap();
+            e.set_license_class("extra");
+            e.set_operating_mode("phone", false);
+            e.set_frequency(146.55, "2m", "FM");
+            e.request_vfo(true);
+            assert_eq!(e.take_vfo_apply(), Some(true), "scene");
+        }
+        let mut s = loop_state_for(&engine);
+        s.vfo_confirm.caps_read(rig.read_caps().as_ref());
+        s.vfo_select_written(&engine, true, &Ok(()), 0.0);
+        s.vfo_dial_read(&mut engine.lock().unwrap());
+        s.split_inferred_keyed = keyed;
+        s.owe_vfo_question(1_000.0);
+        let asks = s.read_turns.take_owed(HeavyRead::Vfo, true);
+        assert_eq!(asks, !keyed, "`v`, keyed {keyed}");
+        s.vfo_answered(&engine, &mut rig, Some(VfoAnswer::Vfo(true)), 1_000.0);
+        let asked = radio.lock().unwrap().log.iter().any(|(_, l)| l == "s");
+        assert_eq!(asked, !keyed, "`s`, keyed {keyed}");
+        assert_eq!(engine.lock().unwrap().tx_allowed(), !keyed);
+    }
+}
+
 /// On a satellite pass the receiver rule stands aside, so a receiver's name is no word on VFO B.
 #[test]
 fn a_receiver_s_name_on_a_pass_confirms_nothing() {
