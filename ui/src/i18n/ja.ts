@@ -3004,6 +3004,7 @@ export const JA: PartialCatalog = {
   "map.opening.stations": "{{count}}局",
   "map.opening.reach": "10局中8局は{{typical}}以内、最も遠い局は{{farthest}}",
   "map.opening.farthest": "最も遠い局は{{farthest}}",
+  "map.opening.drawnTo": "見えるように{{distance}}まで描いています",
   "map.opening.unknown": "どの種類のオープンかNexusには判別できません",
   "map.layer.liveSpots.label": "ライブスポット（クラスター/RBN）",
   "map.layer.stations.label": "自局デコード",

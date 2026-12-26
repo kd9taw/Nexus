@@ -4366,6 +4366,8 @@ export const EN = {
   'map.opening.stations': { one: '{{count}} station', other: '{{count}} stations' },
   'map.opening.reach': '8 of 10 stations are within {{typical}}, the farthest is at {{farthest}}',
   'map.opening.farthest': 'The farthest station is at {{farthest}}',
+  // The wedge is longer than its stations reach. {{distance}} is one with its unit ("800 km").
+  'map.opening.drawnTo': 'Drawn to {{distance}} so that it can be seen',
   'map.opening.unknown': 'Nexus cannot tell which kind of opening this is',
   'map.layer.liveSpots.label': 'Live spots (cluster/RBN)',
   'map.layer.stations.label': 'My decodes',

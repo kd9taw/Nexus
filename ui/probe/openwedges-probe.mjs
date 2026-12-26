@@ -15,7 +15,9 @@
 //   HOVER    a pointer on a name says the band, the way, both distances and the number of stations;
 //   COVERED  a wedge stays in sight: with one opening of 800, 1,500, 2,400 or 5,000 km in each of 8 directions from EN52, at
 //            the opening zoom of every map, in a window of 1920x1080 and of 1366x768, at most a quarter of its fill lies
-//            under tags, its own name's and the callsign's.
+//            under tags, its own name's and the callsign's;
+//   CROWDED  the same from EN52 and from the far north of Norway with 60 spots all round, which take the sides beside the
+//            station: at 1,500 and 2,400 km, in the larger window.
 // CONTROLS: a name moved half a map aside, and a fill drawn twice, a tag in the wedge's own green, and names
 // placed over the far edge and then on the wedge, as they once were, must be caught. OPENWEDGES_SHOTS=<dir>: a picture of each.
 import { readFile, writeFile } from 'node:fs/promises'
@@ -238,13 +240,23 @@ const COVERED = (cv, solid, brg, km) => `(() => {
   return { px: all.length, share: share(tags), name: share(tags.filter((t) => t[0] === 'name')), names: tags.map((t) => t[0]).sort().join(), brg: window.__prop.openings[0].bearingDeg }
 })()`
 const LENGTHS = [800, 1500, 2400, 5000]
+/** Sixty spots all round a station, 300 to 4,800 km out. */
+function spotsRound(grid) {
+  const rad = Math.PI / 180, lat = ((grid.charCodeAt(1) - 65) * 10 - 90 + +grid[3] + 0.5) * rad, lon = (grid.charCodeAt(0) - 65) * 20 - 180 + +grid[2] * 2 + 1
+  return Array.from({ length: 60 }, (_, i) => {
+    const d = (300 + ((i * 331) % 4500)) / 6371, b = ((i * 137) % 360) * rad
+    const la = Math.asin(Math.sin(lat) * Math.cos(d) + Math.cos(lat) * Math.sin(d) * Math.cos(b))
+    const lo = lon + Math.atan2(Math.sin(b) * Math.sin(d) * Math.cos(lat), Math.cos(d) - Math.sin(lat) * Math.sin(la)) / rad
+    return { band: ['20m', '15m', '10m', '40m'][i % 4], mode: 'FT8', freqMhz: 14.074, heardMe: false, ageSecs: 60, approx: false, gridRarity: null, call: `K${i % 10}T${String.fromCharCode(65 + (i % 26))}${String.fromCharCode(65 + Math.floor(i / 26))}`, lat: la / rad, lon: ((lo + 540) % 360) - 180 }
+  })
+}
 const WAYS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW']
 /** Every length and way on one map, one opening after the other, as the app's own poll brings them. `on` is the app. */
-async function covered(on, size, map, cases, say1) {
-  const alone = (km, i) => ({ ...PROP, openings: [wedge('6m', 'Sporadic-E', `${WAYS[i]}`, i * 45, km, 12000, 41)] })
+async function covered(on, size, map, cases, say1, { grid = 'EN52', spots = [] } = {}) {
+  const alone = (km, i) => ({ ...PROP, spots, openings: [wedge('6m', 'Sporadic-E', `${WAYS[i]}`, i * 45, km, 12000, 41)] })
   const flat = KINDS.find((k) => k[0] === map)
   const script = `${RECORD}; window.__fine = true; window.__prop = ${JSON.stringify(alone(...cases[0]))}; { const was = window.setInterval; window.__polls = []; window.setInterval = (f, ms, ...a) => { if (ms >= 10000) window.__polls.push(f); return was(f, ms, ...a) } }`
-  const p = await open('EN52', flat ? flat[2] : '3-D', script, 1, {}, { on, size })
+  const p = await open(grid, flat ? flat[2] : '3-D', script, 1, {}, { on, size })
   const cv = flat ? FLAT : OWN, out = []
   await until(p, `${map} for its wedges`, `window.__names?.(${cv}).length`, 300_000)
   await sleep(flat ? 900 : 5000)
@@ -256,7 +268,7 @@ async function covered(on, size, map, cases, say1) {
     await sleep(flat ? 250 : 900)
     const m = await p.evaluate(COVERED(cv, !flat, i * 45, km))
     out.push({ km, way: WAYS[i], ...m })
-    if (say1) await shot(p, `${map} ${size.w} ${km} ${WAYS[i]}`)
+    if (say1) await shot(p, `${map} ${size.w} ${spots.length ? `${grid} crowded ` : ''}${km} ${WAYS[i]}`)
   }
   await p.close()
   return out
@@ -418,6 +430,20 @@ try {
       if (process.env.OPENWEDGES_EACH) for (const m of got) say(`each ${map} ${size.w} ${m.km} ${m.way} ${Math.round(100 * m.share)} own ${Math.round(100 * m.name)} of ${m.px}`)
     })
   }
+  const crowdCases = [1500, 2400].flatMap((km) => WAYS.map((_, i) => [km, i]))
+  for (const grid of ['EN52', 'JP99']) for (const map of ['Flat', 'Globe', 'Beam', '3-D']) {
+    await part(`crowded ${map} ${grid}`, async () => {
+      const got = await covered(app, FHD, map, crowdCases, process.env.OPENWEDGES_EACH, { grid, spots: spotsRound(grid) })
+      for (const m of got) {
+        const tag = `${map} from ${grid} with 60 spots, ${m.km} km ${m.way}`
+        if (m.names !== 'callsign,name') red(`${tag}: the tags on the map are "${m.names}"`)
+        if (!(m.px > 0)) red(`${tag}: no point of the wedge was found`)
+        if (m.share > 0.25) red(`${tag}: ${Math.round(100 * m.share)} % of the wedge lies under tags`)
+      }
+      const worst = got.toSorted((a, b) => b.share - a.share)
+      say(`CROWDED ${map} from ${grid}: ${got.length} wedges, the most under tags ${worst.slice(0, 4).map((m) => `${Math.round(100 * m.share)} % (${m.km} km ${m.way})`).join(', ')}; over a quarter: ${got.filter((m) => m.share > 0.25).length}`)
+    })
+  }
   await part('controls', async () => {
     // Names placed as they once were: over the far edge, then anywhere on the wedge, and the callsign tag with no eye to it.
     const swap = (file, pairs) => ({ name: `openwedges-old-${file}`, enforce: 'pre', transform(code, id) {
@@ -428,7 +454,7 @@ try {
     const old = await startApp('openwedgesold', { stub: STUB, switches: ['--enable-unsafe-swiftshader'], plugins: [
       swap('openingWedges.ts', [['const COVER_ON = 0.18', 'const COVER_ON = 1'], ['const COVER_BESIDE = 0.08', 'const COVER_BESIDE = 1'],
         ['for (const side of [0, -0.4, 0.4, -0.98, 0.98]) {', 'const tip = view.at(destinationPoint(qth, brg, km)); if (seen(tip)) outside.push(...places(\'old\', tip[0], tip[1] - 3 - size.h / 2)); for (const side of [] as number[]) {']]),
-      swap('ownStationTag.ts', [['for (const spare of o.onWedge ?', 'for (const spare of (false as boolean) ?'], ['const onWedge = o.onWedge\n', 'const onWedge = undefined as typeof o.onWedge\n']]),
+      swap('ownStationTag.ts', [['for (const spare of o.onWedge ?', 'for (const spare of (false as boolean) ?'], ['const onWedge = o.onWedge\n', 'const onWedge = undefined as typeof o.onWedge\n'], ['(o.onWedge?.(t.box) ?? 0)', '0']]),
     ] })
     try {
       const got = await covered(old, FHD, 'Flat', [[2400, 4], [5000, 4]])
@@ -436,6 +462,10 @@ try {
       const what = got.map((m) => `${Math.round(100 * m.share)} % (${m.km} km ${m.way})`).join(', ')
       if (over.length === got.length) say(`CONTROL: names placed as they once were cover ${what}: caught`)
       else red(`CONTROL FAILED: names placed as they once were cover ${what}`)
+      const [hid] = await covered(old, FHD, 'Flat', [[1500, 7]], false, { grid: 'JP99', spots: spotsRound('JP99') })
+      const own = `${Math.round(100 * (hid.share - hid.name))} %`
+      if (hid.share - hid.name > 0.25) say(`CONTROL: among 60 spots a callsign tag with no eye to the wedge hides ${own} of it: caught`)
+      else red(`CONTROL FAILED: among 60 spots a callsign tag with no eye to the wedge hides ${own} of it`)
     } finally { await old.stop() }
     for (const [what, script, catches] of [
       ['a name half a map aside', RECORD.replace("s: t.words.map((w) => w.s).join(' ') }", "s: t.words.map((w) => w.s).join(' '), ...(t.words[0].s === '6m' ? { box: t.box.map((v, i) => v + (i % 2 ? 0 : cv.width / 2)) } : {}) }"), /from its wedge|runs off/],

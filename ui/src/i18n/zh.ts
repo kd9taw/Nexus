@@ -4763,6 +4763,7 @@ export const ZH: PartialCatalog = {
   "map.opening.stations": "{{count}} 个电台",
   "map.opening.reach": "十分之八的电台在 {{typical}} 以内，最远的在 {{farthest}}",
   "map.opening.farthest": "最远的电台在 {{farthest}}",
+  "map.opening.drawnTo": "为便于看清，画到 {{distance}}",
   "map.opening.unknown": "Nexus 无法判断这是哪种开通",
   "map.layer.liveSpots.label": "实时报告（cluster/RBN）",
   "map.layer.stations.label": "我的解码",

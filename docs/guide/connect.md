@@ -150,9 +150,12 @@ What some of the layers draw:
   of its kind. It ends at the distance within which 8 of 10 of the opening's stations lie, and
   never past 5,000 km; a very short opening is drawn to 800 km, so that you can see it. A small
   arrow at its far edge means a path goes farther. Point at the wedge or its name for the band,
-  the kind, the direction, both distances and the number of stations. Its name stands on a solid
-  tag just past the far edge, at one size however far you zoom; it follows your text size. Where two kinds overlap you see both colours. **20m open**, with no kind, means Nexus
-  cannot tell which kind of opening it is.
+  the kind, the direction, both distances and the number of stations; where the wedge is drawn
+  longer than its stations reach, it says so. Its name stands on a solid tag just past the far
+  edge, at one size however far you zoom; it follows your text size. Your callsign's tag keeps
+  off the wedges, a little further out where spots take every side of your station. Where two
+  kinds overlap you see both colours. **20m open**, with no kind, means Nexus cannot tell which
+  kind of opening it is.
 - **Live spots** are placed by grid, fade with age, and are coloured by what they are worth to
   your log, or by signal strength.
 - **Satellites (amateur)** move in real time, each with a fading trail behind and a dashed path

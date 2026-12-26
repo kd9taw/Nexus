@@ -4924,6 +4924,7 @@ export const IT: PartialCatalog = {
   "map.opening.stations": { "one": "{{count}} stazione", "other": "{{count}} stazioni" },
   "map.opening.reach": "8 stazioni su 10 sono entro {{typical}}, la più lontana a {{farthest}}",
   "map.opening.farthest": "La stazione più lontana è a {{farthest}}",
+  "map.opening.drawnTo": "Disegnata fino a {{distance}} perché si possa vedere",
   "map.opening.unknown": "Nexus non riesce a stabilire di che tipo di apertura si tratta",
   "map.layer.liveSpots.label": "Spot dal vivo (cluster/RBN)",
   "map.layer.stations.label": "Le mie decodifiche",

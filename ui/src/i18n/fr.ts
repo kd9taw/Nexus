@@ -4610,6 +4610,7 @@ export const FR: PartialCatalog = {
   "map.opening.stations": { "one": "{{count}} station", "other": "{{count}} stations" },
   "map.opening.reach": "8 stations sur 10 sont à moins de {{typical}}, la plus lointaine à {{farthest}}",
   "map.opening.farthest": "La station la plus lointaine est à {{farthest}}",
+  "map.opening.drawnTo": "Dessinée jusqu'à {{distance}} pour rester visible",
   "map.opening.unknown": "Nexus ne peut pas dire de quel type d'ouverture il s'agit",
   "map.layer.paths.label": "Trajet sélectionné",
   "map.layer.txPaths.label": "Trajets : vous ont entendu (TX)",

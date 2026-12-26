@@ -429,7 +429,7 @@ export function drawWedgeTags(ctx: CanvasRenderingContext2D, tags: readonly Wedg
 }
 
 /** What a hover on a wedge or its name says. */
-export function wedgeHover({ opening: o, label }: Wedge, units: Units): string {
+export function wedgeHover({ opening: o, label, km }: Wedge, units: Units): string {
   const farthest = fmtDistanceKm(o.maxKm, units)
   const lines = [
     `${label} · ${o.octant} (${Math.round(o.bearingDeg) % 360}°) · ${t('map.opening.stations', { count: o.stations })}`,
@@ -437,6 +437,7 @@ export function wedgeHover({ opening: o, label }: Wedge, units: Units): string {
       ? t('map.opening.reach', { typical: fmtDistanceKm(o.typicalKm, units), farthest })
       : t('map.opening.farthest', { farthest }),
   ]
+  if (km > (o.typicalKm && o.typicalKm > 0 ? o.typicalKm : o.maxKm)) lines.push(t('map.opening.drawnTo', { distance: fmtDistanceKm(km, units) }))
   if (o.mode === 'Unknown') lines.push(t('map.opening.unknown'))
   return lines.join('\n')
 }

@@ -4610,6 +4610,7 @@ export const ES: PartialCatalog = {
   "map.opening.stations": { "one": "{{count}} estación", "other": "{{count}} estaciones" },
   "map.opening.reach": "8 de cada 10 estaciones están a menos de {{typical}}; la más lejana, a {{farthest}}",
   "map.opening.farthest": "La estación más lejana está a {{farthest}}",
+  "map.opening.drawnTo": "Dibujada hasta {{distance}} para que se vea",
   "map.opening.unknown": "Nexus no puede determinar qué tipo de apertura es",
   "map.layer.paths.label": "Camino seleccionado",
   "map.layer.txPaths.label": "Caminos: le oyeron (TX)",

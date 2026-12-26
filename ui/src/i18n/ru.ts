@@ -5187,6 +5187,7 @@ export const RU: PartialCatalog = {
   "map.opening.stations": { "one": "{{count}} станция", "few": "{{count}} станции", "many": "{{count}} станций", "other": "{{count}} станций" },
   "map.opening.reach": "8 из 10 станций не дальше {{typical}}, самая дальняя: {{farthest}}",
   "map.opening.farthest": "Самая дальняя станция: {{farthest}}",
+  "map.opening.drawnTo": "Нарисовано до {{distance}}, чтобы было видно",
   "map.opening.unknown": "Nexus не может определить вид этого прохождения",
   "map.layer.liveSpots.label": "Споты в реальном времени (кластер/RBN)",
   "map.layer.stations.label": "Мои декоды",
