@@ -786,7 +786,7 @@ impl Session {
         let mut dice = Dice::new(seed, index);
         self.searching = true;
         if let (true, On::Hamlib(v, _)) = (self.tones, &self.on) {
-            v.lock().unwrap().refuses_copies = seed % 4 == 0;
+            v.lock().unwrap().refuses_copies = seed.is_multiple_of(4);
         }
         const ORDERS: [(&str, u64); 14] = [
             ("B", 5),
