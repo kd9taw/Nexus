@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
 import { t } from '../i18n'
 import { catSaysTxOff } from '../features/catDetail'
+import { txOtherDialWords } from '../features/txOtherDial'
 import type { RadioStatus } from '../types'
 import { isOnAir } from '../types'
 import { RadioTuneNote } from './RadioTuneNote'
@@ -195,6 +196,7 @@ export function CockpitTxStrip({ radio, onSetTxEnabled, onTune, onAtuTune, onAtu
   // (`aria-disabled` keeps the click a no-op and the right-click alive); the backend refuses the
   // switch-out on the air and says so.
   const atuMenu = useAtuSwitchOutMenu(radio.atu === true && radio.atuSwitchOut === true && !!onAtuBypass)
+  const lockWords = txOtherDialWords(radio)
   const atuTuneBlocked = !radio.txAllowed || !!radio.atuStartTuneUnsupported
   const readoutCell = readout != null && (
     <div className={`cockpit-txstrip-readout${readoutHoldsAlarm ? ' cockpit-txstrip-readout-alarm' : ''}${sharedLine ? ' cockpit-txstrip-readout-words' : ''}`}>{readout}</div>
@@ -250,7 +252,7 @@ export function CockpitTxStrip({ radio, onSetTxEnabled, onTune, onAtuTune, onAtu
             aria-pressed={radio.tuning}
             onClick={() => onTune(!radio.tuning)}
             disabled={!radio.txAllowed}
-            title={radio.txRefusal ?? "Key a steady carrier to tune an ATU/amp (auto-stops on the tune watchdog). Click again to stop."}
+            title={radio.txRefusal ?? lockWords ?? "Key a steady carrier to tune an ATU/amp (auto-stops on the tune watchdog). Click again to stop."}
           >
             Tune
           </button>
@@ -279,7 +281,7 @@ export function CockpitTxStrip({ radio, onSetTxEnabled, onTune, onAtuTune, onAtu
             title={`${
               radio.atuStartTuneUnsupported
                 ? "This CAT connection can't start the radio's tuner — press TUNER on the radio itself."
-                : "Run the radio's built-in antenna tuner (it transmits its own carrier for a second or two)."
+                : lockWords ?? "Run the radio's built-in antenna tuner (it transmits its own carrier for a second or two)."
             } ${radio.atu ? 'The tuner is switched in.' : 'The tuner is currently bypassed.'}${
               atuMenu.offered ? ' Right-click or long-press to switch it out.' : ''
             }`}

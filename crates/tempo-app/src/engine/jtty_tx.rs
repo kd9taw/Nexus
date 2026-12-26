@@ -2150,7 +2150,7 @@ mod tests {
     #[test]
     fn the_gates_are_read_again_before_every_frame() {
         type Down = fn(&mut Engine);
-        let downs: [(&str, Down, &str); 2] = [
+        let downs: [(&str, Down, &str); 3] = [
             ("the latch", |g| g.tx_enabled = false, REFUSED_TX_OFF),
             (
                 "the licence",
@@ -2158,6 +2158,14 @@ mod tests {
                     g.set_license_class("technician");
                 },
                 REFUSED_PRIVILEGES,
+            ),
+            (
+                "a memory channel",
+                |g| {
+                    g.settings.split_detect_enabled = true;
+                    g.observe_rig_on_memory();
+                },
+                super::super::REFUSED_ON_MEMORY,
             ),
         ];
         for (what, down, why) in downs {

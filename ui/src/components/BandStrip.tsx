@@ -26,6 +26,8 @@ interface Props {
   dialMhz: number
   /** Whether the current dial+mode is inside the operator's privileges (colors the marker). */
   txAllowed: boolean
+  /** Why transmit is locked where the dial shown is not the reason (`txOtherDialWords`). */
+  lockWords?: string
   /** Operator's licensed phone sub-band [lo, hi) MHz — shaded. Absent = no shade. */
   phoneSegLo?: number | null
   phoneSegHi?: number | null
@@ -179,6 +181,7 @@ export function BandStrip({
   band,
   dialMhz,
   txAllowed,
+  lockWords,
   phoneSegLo,
   phoneSegHi,
   spots,
@@ -387,7 +390,9 @@ export function BandStrip({
           title={
             txAllowed
               ? t('bandStrip.dial.title', { freq: dialMhz.toFixed(3) })
-              : t('bandStrip.dial.title.blocked', { freq: dialMhz.toFixed(3) })
+              : lockWords
+                ? `${t('bandStrip.dial.title', { freq: dialMhz.toFixed(3) })}\n${lockWords}`
+                : t('bandStrip.dial.title.blocked', { freq: dialMhz.toFixed(3) })
           }
         />
       </div>

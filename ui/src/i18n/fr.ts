@@ -1481,6 +1481,7 @@ export const FR: PartialCatalog = {
   "bandTiles.title.focus": "Cliquez pour afficher cette bande sur la carte, et encore pour l’effacer",
   'txLock.otherDial': "TX verrouillé — la radio peut émettre sur {{receiver}}, {{mhz}} MHz, et c'est hors de vos privilèges de licence.",
   'txLock.mainUnread': "TX verrouillé — SUB est sélectionné, la radio peut émettre sur MAIN et n'a pas indiqué la fréquence de MAIN. Appuyez sur MAIN sur la radio.",
+  'txLock.onMemory': "TX verrouillé — la radio est sur un canal mémoire, et Nexus ne peut pas savoir sur quelle fréquence elle y émet. Appuyez sur V/M sur la radio pour revenir à un VFO.",
   'bandPicker.txLock.splitTitle':
     'TX verrouillé — votre fréquence d\u2019émission en split, {{tx}} MHz, est en dehors des privilèges de votre licence. La réception sur {{rx}} MHz ne pose aucun problème.',
   "bandPicker.txLock.title": "Cette fréquence/ce mode est hors de vos privilèges de licence — l'émission est bloquée. Choisissez une bande ci-dessus, ou changez votre classe de licence dans les Réglages.",
@@ -9498,7 +9499,7 @@ export const FR: PartialCatalog = {
   "settings.rigControl.split.none": "None",
   "settings.rigControl.split.rig": "Rig",
   "settings.rigControl.splitDetect.label": "Suivre le split de la radio",
-  "settings.rigControl.splitDetect.hint": "Nexus lit le split de la radio : un split que vous réglez sur la radio est celui sur lequel il vérifie les privilèges de votre licence ; si la radio indique qu’elle est en split sans dire où elle émet, Nexus n’émet pas. Une radio dont le split ne peut être lu qu’en la déplaçant n’est jamais interrogée. Désactivé par défaut.",
+  "settings.rigControl.splitDetect.hint": "Nexus lit le split de la radio : un split que vous réglez sur la radio est celui sur lequel il vérifie les privilèges de votre licence ; si la radio indique qu’elle est en split sans dire où elle émet, Nexus n’émet pas. Une radio dont le split ne peut être lu qu’en la déplaçant n’est jamais interrogée. Sur un canal mémoire, certaines radios, comme le FT-991A, ne disent pas où elles émettent : l’émission reste alors verrouillée jusqu’à ce que vous appuyiez sur V/M sur la radio pour revenir à un VFO, ou que vous désactiviez ceci. Désactivé par défaut.",
   "settings.rigControl.txAudio.label": "Source audio d'émission (PTT par CAT)",
   "settings.rigControl.txAudio.front": "Avant/Micro",
   "settings.rigControl.txAudio.rear": "Arrière/Données",

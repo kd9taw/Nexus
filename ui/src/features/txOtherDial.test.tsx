@@ -4,8 +4,13 @@
 // the operator is not listening on (`txOtherDial`); "this frequency is outside your license
 // privileges" is then said of a frequency that is fine.
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render } from '@testing-library/react'
+import { cleanup, render, screen } from '@testing-library/react'
 import { BandPicker } from '../components/BandPicker'
+import { BandMap } from '../components/BandMap'
+import { BandStrip } from '../components/BandStrip'
+import { CockpitTxStrip } from '../components/CockpitTxStrip'
+import { esmTxRefusal } from './esm'
+import { esmRefusalText } from './esmWords'
 import type { AppSnapshot } from '../types'
 import { txOtherDialWords } from './txOtherDial'
 import { EN } from '../i18n/en'
@@ -47,6 +52,51 @@ describe('the TX lock on a radio with two receivers', () => {
       expect(words['txLock.mainUnread']).toContain('MAIN')
       expect(words['txLock.mainUnread']).not.toMatch(licence)
     }
+  })
+
+  it('says a radio on a memory channel is why, with the key to press, and never blames the licence', () => {
+    expect(txOtherDialWords(radio({ txLockedOnMemory: true }))).toBe(EN['txLock.onMemory'])
+    const licence = /licen[csz]|lizenz|免許|лиценз|授权|授權|执照|執照/i
+    for (const words of [EN, DE, ES, FR, IT, JA, RU, ZH, ZH_HANT] as Readonly<Record<string, unknown>>[]) {
+      expect(words['txLock.onMemory']).toMatch(/Nexus.*V\/M.*VFO/)
+      expect(words['txLock.onMemory']).not.toMatch(licence)
+    }
+    // Judged on VFO B's dial, the chip once named the split and the licence here.
+    const snap = { radio: radio({ txLockedOnMemory: true, txEmissionMhz: 7.5688 }) } as AppSnapshot
+    render(<BandPicker snap={snap} mode="phone" />)
+    expect(document.querySelector('.tx-lock')?.getAttribute('title')).toBe(EN['txLock.onMemory'])
+  })
+
+  it('is what the band maps, Tune, ATU and Enter Sends Message say; where it is the licence they still say that', () => {
+    const at = 'You: 14.250 MHz'
+    const said = (r: AppSnapshot['radio']) => {
+      const map = { band: '20m', dialMhz: 14.25, txAllowed: false, lockWords: txOtherDialWords(r), spots: [], onWorkSpot: () => {} }
+      const { container } = render(
+        <>
+          <BandMap {...map} />
+          <BandStrip {...map} />
+          <CockpitTxStrip radio={r} onTune={() => {}} onAtuTune={() => {}} />
+        </>,
+      )
+      const refusal = esmTxRefusal({ cockpit: 'cw', txEnabled: true, txAllowed: false, lockWords: map.lockWords, clockRepair: false })
+      const words = {
+        maps: ['.bandmap-dial', '.bandstrip-dial'].map((c) => container.querySelector(c)?.getAttribute('title')),
+        tune: screen.getByRole('button', { name: 'Tune' }).title,
+        atu: screen.getByRole('button', { name: 'ATU' }).title,
+        enter: refusal && esmRefusalText(refusal),
+      }
+      cleanup()
+      return words
+    }
+    const why = EN['txLock.onMemory']
+    const memory = said(radio({ txLockedOnMemory: true, atu: false }))
+    expect(memory.maps).toEqual([`${at}\n${why}`, `${at}\n${why}`])
+    expect([memory.tune, memory.enter]).toEqual([why, why])
+    expect(memory.atu).toContain(why)
+    const licence = said(radio({ atu: false }))
+    expect(licence.maps).toEqual([`${at} — transmit blocked (outside your privileges)`, `${at} — transmit blocked (outside your privileges)`])
+    expect(licence.enter).toBe(EN['contest.esm.refused.txLocked'])
+    expect(licence.tune + licence.atu).not.toContain('memory')
   })
 
   it('is what the band picker chip says, ahead of the sentence about the dial shown', () => {

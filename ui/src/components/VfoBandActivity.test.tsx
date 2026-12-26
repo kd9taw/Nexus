@@ -18,6 +18,7 @@ vi.mock('../api', async (importOriginal) => ({
 }))
 import { VfoBandActivity, groupMarkers, MARKER_GAP_PX } from './VfoBandActivity'
 import { saveWatchlist } from '../watchlist'
+import { EN } from '../i18n/en'
 
 // The lane is 700 px wide here: 20 m (350 kHz) at 2 px a kHz, so a marker's width is 9 kHz.
 const LANE_PX = 700
@@ -69,6 +70,17 @@ describe('where a marker stands and what colour it is', () => {
     expect(markFor(container, 'K1ABC').className).toContain('need-watch')
     expect(markFor(container, 'K1ABC').style.getPropertyValue('--need-watch')).toBe('')
     saveWatchlist([])
+  })
+
+  it('the dial’s caret names a memory channel where that is what locks transmit, and the licence where it is', () => {
+    const title = (over: Partial<RadioStatus>) => {
+      const { container } = render(<VfoBandActivity {...base} radio={radio({ txAllowed: false, ...over })} spots={[]} />)
+      const said = container.querySelector('.rw-plan-caret')?.getAttribute('title')
+      cleanup()
+      return said
+    }
+    expect(title({ txLockedOnMemory: true })).toBe(`You: 14.250 MHz\n${EN['txLock.onMemory']}`)
+    expect(title({})).toBe('You: 14.250 MHz — transmit blocked (outside your privileges)')
   })
 
   it('only this band’s stations of this screen’s mode are drawn; the bar keeps its three named segments and the dial’s caret', () => {

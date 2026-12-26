@@ -43,7 +43,7 @@ export function esmRefusalText(refusal: EsmRefusal): string {
     case 'txOff':
       return t('contest.esm.refused.txOff')
     case 'txLocked':
-      return t('contest.esm.refused.txLocked')
+      return refusal.words ?? t('contest.esm.refused.txLocked')
     case 'clockRepair':
       return t('contest.esm.refused.clockRepair')
     case 'recording':

@@ -1481,6 +1481,7 @@ export const ES: PartialCatalog = {
   "bandTiles.title.focus": "Haz clic para ver esta banda en el mapa, y otra vez para quitarla",
   'txLock.otherDial': 'TX bloqueado — la radio puede transmitir en {{receiver}}, {{mhz}} MHz, y eso queda fuera de los privilegios de tu licencia.',
   'txLock.mainUnread': 'TX bloqueado — está seleccionado SUB, la radio puede transmitir en MAIN y no ha indicado en qué frecuencia está MAIN. Pulsa MAIN en la radio.',
+  'txLock.onMemory': 'TX bloqueado — la radio está en un canal de memoria y Nexus no puede saber en qué frecuencia transmite ahí. Pulsa V/M en la radio para volver a un VFO.',
   'bandPicker.txLock.splitTitle':
     'TX bloqueado — su frecuencia de transmisión en split, {{tx}} MHz, está fuera de los privilegios de su licencia. Recibir en {{rx}} MHz no supone ningún problema.',
   "bandPicker.txLock.title": "Esta frecuencia/modo queda fuera de los privilegios de tu licencia — la transmisión está bloqueada. Elige una banda arriba o cambia tu clase de licencia en Ajustes.",
@@ -9498,7 +9499,7 @@ export const ES: PartialCatalog = {
   "settings.rigControl.split.none": "None",
   "settings.rigControl.split.rig": "Rig",
   "settings.rigControl.splitDetect.label": "Seguir el split del equipo",
-  "settings.rigControl.splitDetect.hint": "Nexus lee el split del equipo, de modo que un split que configures en el equipo es el que usa para comprobar los privilegios de tu licencia; si el equipo dice que está en split pero no dónde transmite, Nexus no transmite. Nunca pregunta a un equipo cuyo split solo se puede leer moviéndolo. Desactivado por defecto.",
+  "settings.rigControl.splitDetect.hint": "Nexus lee el split del equipo, de modo que un split que configures en el equipo es el que usa para comprobar los privilegios de tu licencia; si el equipo dice que está en split pero no dónde transmite, Nexus no transmite. Nunca pregunta a un equipo cuyo split solo se puede leer moviéndolo. En un canal de memoria, algunos equipos, como el FT-991A, no dicen dónde transmiten: la transmisión queda entonces bloqueada hasta que pulses V/M en el equipo para volver a un VFO o desactives esto. Desactivado por defecto.",
   "settings.rigControl.txAudio.label": "Fuente de audio de transmisión (PTT por CAT)",
   "settings.rigControl.txAudio.front": "Frontal/Micrófono",
   "settings.rigControl.txAudio.rear": "Trasera/Datos",

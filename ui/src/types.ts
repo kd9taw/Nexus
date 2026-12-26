@@ -2304,6 +2304,10 @@ export interface RadioStatus {
    *  operator listens on the other receiver. `mhz` null = the radio has not said what it is. Name
    *  that dial (`features/txOtherDial.ts`). `txAllowed` is false with it. Absent otherwise. */
   txOtherDial?: { receiver: 'main' | 'sub'; mhz: number | null } | null
+  /** The lock is that the radio is on a memory channel, where it does not say on which frequency it
+   *  transmits. Say that (`features/txOtherDial.ts`), never the licence. `txAllowed` is false with
+   *  it. Absent when false. */
+  txLockedOnMemory?: boolean
   /** The licence lock is the data MODE alone: the same over in another mode would key. `rule`
    *  names why — wider than 2.8 kHz below 28.3 MHz, faster than 300 baud on 2200 m and 630 m, or
    *  MSK144's signal at its fixed 1500 Hz centre — and `mode` is the mode as picked ("Q65-30E").

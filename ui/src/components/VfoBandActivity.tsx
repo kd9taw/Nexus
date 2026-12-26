@@ -43,6 +43,7 @@ import { useWatchMatch } from '../watchlist'
 import { LEGEND_NEEDS, SpotLegend } from './SpotLegend'
 import { Menu } from './ui/Menu'
 import { clearOfStops, stopBoxes } from './ui/menuClear'
+import { txOtherDialWords } from '../features/txOtherDial'
 
 /** Stations nearer than this (px along the bar) stand as one marker with a count. */
 export const MARKER_GAP_PX = 18
@@ -159,6 +160,7 @@ interface Props {
 
 export function VfoBandActivity({ radio, spotMode = 'Phone', sub = false, markers, spots, tciSpots, onTciSpot, needByCall, typeByCall, onWorkSpot, fieldDay, onPopOut, tuneEnabled, stepHz, wheelSensitivity, onSnap }: Props) {
   const lines = useStationPlanLines()
+  const lockWords = txOtherDialWords(radio)
   const privileges = usePrivilegeSpans(radio.operatingMode, true)
   const marker = useContestSpotMarker(fieldDay)
   const watchOf = useWatchMatch()
@@ -331,7 +333,7 @@ export function VfoBandActivity({ radio, spotMode = 'Phone', sub = false, marker
         view={cwSeg ? plan : null}
         range={range}
         dialBlocked={!sub && !radio.txAllowed}
-        dialTitle={sub ? undefined : radio.txAllowed ? t('bandStrip.dial.title', { freq: radio.dialMhz.toFixed(3) }) : t('bandStrip.dial.title.blocked', { freq: radio.dialMhz.toFixed(3) })}
+        dialTitle={sub ? undefined : radio.txAllowed ? t('bandStrip.dial.title', { freq: radio.dialMhz.toFixed(3) }) : lockWords ? `${t('bandStrip.dial.title', { freq: radio.dialMhz.toFixed(3) })}\n${lockWords}` : t('bandStrip.dial.title.blocked', { freq: radio.dialMhz.toFixed(3) })}
       />
       {markers && (
         <div className="vfo-act-foot">
