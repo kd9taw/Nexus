@@ -10410,6 +10410,7 @@ export const RU: PartialCatalog = {
   // A tone changed under a satellite split: MACHINE TRANSLATIONS, for a native speaker to check.
   "settings.rigControl.satSplitToneChanged": "Тон изменён на {{tone}} Гц: если спутник не открывается, проверьте на трансивере тон VFO аплинка.",
   "settings.rigControl.satSplitToneOff": "Тон выключен: если спутник не открывается, проверьте на трансивере тон VFO аплинка.",
+  "settings.rigControl.satToneByHand": "Nexus не смог установить тон {{tone}} Гц этого спутника на VFO аплинка: задайте его там вручную.",
   "settings.rigControl.splitOffUnconfirmed": "Трансивер не подтвердил выключение SPLIT, поэтому передача удерживается до подтверждения: смените частоту или включите и выключите SPLIT, чтобы отправить команду снова.",
   "settings.rigControl.serialHandshake.rtsKeys": "На этом порту RTS включает передачу, поэтому квитирование порта не может быть «Аппаратным» — выберите «Авто» или «Нет».",
   "settings.rigControl.hamlibCannotConfirmHolds": "Nexus не открыл последовательный порт: не удалось подтвердить, что эта версия Hamlib будет удерживать линии RTS и DTR в низком уровне, а открытие порта без этого может включить передачу на трансивере, управляемом по любой из этих линий. Повторите попытку; если это повторяется, обновите Hamlib либо используйте Hamlib, который поставляется с Nexus.",

@@ -9470,6 +9470,7 @@ export const ES: PartialCatalog = {
   // A tone changed under a satellite split: MACHINE TRANSLATIONS, for a native speaker to check.
   "settings.rigControl.satSplitToneChanged": "Tono cambiado a {{tone}} Hz: si el satélite no abre, comprueba en el equipo el tono del VFO de subida.",
   "settings.rigControl.satSplitToneOff": "Tono desactivado: si el satélite no abre, comprueba en el equipo el tono del VFO de subida.",
+  "settings.rigControl.satToneByHand": "Nexus no pudo poner el tono de {{tone}} Hz de este satélite en el VFO de subida: ajústalo a mano en ese VFO.",
   "settings.rigControl.splitOffUnconfirmed": "El equipo no confirmó que el SPLIT está desactivado, así que la transmisión queda retenida hasta que lo haga: cambia de frecuencia, o activa y desactiva SPLIT, para enviarlo de nuevo.",
   "settings.rigControl.serialHandshake.rtsKeys": "En este puerto RTS pone tu transmisor en emisión, así que el control de flujo serie no puede ser Hardware — ponlo en Automático o Ninguno.",
   "settings.rigControl.hamlibCannotConfirmHolds": "Nexus no abrió el puerto serie: no pudo confirmar que esta versión de Hamlib mantendrá RTS y DTR en bajo, y abrir el puerto sin eso puede poner en emisión un transmisor conectado a cualquiera de esas líneas. Vuelve a intentarlo y, si sigue pasando, actualiza Hamlib o usa el Hamlib que viene con Nexus.",

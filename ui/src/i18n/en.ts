@@ -9560,6 +9560,9 @@ export const EN = {
   // Sent exactly so by the backend (the same file, SPLIT_OFF_UNCONFIRMED).
   'settings.rigControl.splitOffUnconfirmed':
     'The radio did not confirm split OFF, so transmit is held until it does: change frequency, or turn SPLIT on and off, to send it again.',
+  // An FM satellite's tone, where the radio has no way for Nexus to put it on the VFO that transmits.
+  'settings.rigControl.satToneByHand':
+    "Nexus could not put this satellite's {{tone}} Hz tone on the uplink VFO: set it there by hand.",
   'settings.rigControl.serialHandshake.rtsKeys':
     "RTS keys your transmitter on this port, so Serial handshake can't be Hardware — set it to Auto or None.",
   // The launch Nexus refuses when this Hamlib cannot confirm the RTS/DTR holds: the backend sends

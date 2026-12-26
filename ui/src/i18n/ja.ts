@@ -6102,6 +6102,7 @@ export const JA: PartialCatalog = {
   // A tone changed under a satellite split: MACHINE TRANSLATIONS, for a native speaker to check.
   "settings.rigControl.satSplitToneChanged": "トーンを{{tone}} Hzに変更しました。衛星が開かない場合は、無線機のアップリンクVFOのトーンを確認してください。",
   "settings.rigControl.satSplitToneOff": "トーンをオフにしました。衛星が開かない場合は、無線機のアップリンクVFOのトーンを確認してください。",
+  "settings.rigControl.satToneByHand": "この衛星の{{tone}} HzのトーンをアップリンクVFOに設定できませんでした。そのVFOに手動で設定してください。",
   "settings.rigControl.splitOffUnconfirmed": "無線機が SPLIT オフを確認しなかったため、確認されるまで送信を保留しています。もう一度送るには、周波数を変えるか、SPLIT をオンにしてからオフにしてください。",
   "settings.rigControl.serialHandshake.rtsKeys": "このポートではRTSが送信機をキーイングするため、シリアルハンドシェイクを「ハードウェア」にはできません — 「自動」か「なし」に設定してください。",
   "settings.rigControl.hamlibCannotConfirmHolds": "Nexusはシリアルポートを開きませんでした。このHamlibがRTSとDTRの信号線をLowに保てることを確認できませんでした。確認せずにポートを開くと、どちらかの信号線でキーイングする送信機が送信状態になるおそれがあります。もう一度お試しください。繰り返し起きる場合は、Hamlibを更新するか、Nexusに同梱のHamlibを使用してください。",

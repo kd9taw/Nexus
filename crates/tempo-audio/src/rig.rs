@@ -4044,6 +4044,27 @@ impl Rig {
     pub fn set_split_freq(&mut self, hz: u64) -> std::io::Result<()> {
         self.cat(&split_freq_line(hz))
     }
+    /// Copy VFO A to VFO B (`G CPY`), with VFO A selected. `Ok(false)` where the link has no such
+    /// command (`RPRT -11`, `-4`): nothing was sent to the radio then.
+    #[cfg_attr(not(feature = "device"), allow(dead_code))] // the radio loop (service.rs, device)
+    pub(crate) fn copy_vfo_a_to_b(&mut self) -> std::io::Result<bool> {
+        if self.control.is_none() {
+            return Ok(false);
+        }
+        let line = "G CPY\n";
+        self.split_confirmed = None;
+        let reply = self.command(line)?;
+        if matches!(rprt_code(&reply), Some(-11 | -4)) {
+            return Ok(false);
+        }
+        Self::cat_reply(line, &reply).map(|()| true)
+    }
+    /// The CTCSS tone alone (`C`, 0 = off) into the VFO selected. The repeater Nexus holds the radio
+    /// to is untouched by it ([`Self::held_repeater`]).
+    #[cfg_attr(not(feature = "device"), allow(dead_code))] // the radio loop (service.rs, device)
+    pub(crate) fn write_tone(&mut self, tone_hz: f32) -> std::io::Result<()> {
+        self.cat(&ctcss_line(tone_hz))
+    }
     /// Read the rig's CURRENT split state via rigctld `s` (get_split_vfo) — is split on, and
     /// which VFO transmits. The reply is two lines: `0|1` then the TX VFO name.
     ///

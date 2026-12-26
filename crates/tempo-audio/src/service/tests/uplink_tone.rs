@@ -1,0 +1,739 @@
+//! THE TONE AN FM SATELLITE IS WORKED WITH, ON THE VFO THAT TRANSMITS, through the real loop.
+//!
+//! The stand-in keeps a mode and a tone for each VFO, as an operator's table of a pass shows an
+//! FT-991 to (#762), and does to them what Hamlib 4.7.1 does, read in its source and seen on the wire
+//! with a real rigctld: `C` writes VFO A's tone whatever it is told; an FT-991's `X` copies A to B
+//! (`AB;`) and puts B's frequency back, unless its cache says B is in that mode; `I` equal to its
+//! cached VFO B is answered "OK" and not sent; `G CPY` copies and leaves both caches as they were.
+
+use super::super::uplink_tone::SAT_TONE_BY_HAND;
+use super::cw_stop::logging_rigctld;
+use super::*;
+use tempo_app::settings::SatVfoMap;
+use tempo_core::doppler::{DownlinkClass, Transponder};
+
+const FT991: u32 = 1035;
+/// Hamlib gives it no copy command.
+const FT857: u32 = 1022;
+const TS2000: u32 = 2014;
+
+#[derive(Clone, Default, Debug, PartialEq)]
+struct Vfo {
+    hz: u64,
+    mode: String,
+    /// Tenths of Hz, 0 = none.
+    tone: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Fault {
+    Refused,
+    LostNotTaken,
+    LostTaken,
+}
+
+#[derive(Default)]
+struct Radio {
+    model: u32,
+    a: Vfo,
+    b: Vfo,
+    split: bool,
+    /// Hamlib's notes of VFO B.
+    noted_hz: u64,
+    noted_mode: String,
+    keyed: bool,
+    /// Keyed at its own microphone.
+    mic: bool,
+    /// What becomes of the lines that start so, and how many of them.
+    fault: Option<(&'static str, Fault, usize)>,
+    /// Nothing is answered.
+    silent: bool,
+    /// What each key went out on.
+    keys: Vec<(u64, u32)>,
+    /// Lines that set something, with a key down.
+    into_a_key: Vec<String>,
+}
+
+impl Radio {
+    fn transmits(&self) -> &Vfo {
+        if self.split {
+            &self.b
+        } else {
+            &self.a
+        }
+    }
+
+    fn answer(&mut self, line: &str) -> Option<String> {
+        let mut words = line.split_whitespace();
+        let (verb, arg) = (words.next()?, words.next().unwrap_or(""));
+        if (self.keyed || self.mic) && "SIXMFCROGWUV".contains(verb) {
+            self.into_a_key.push(line.into());
+        }
+        if self.silent {
+            return Some("RPRT -5\n".into());
+        }
+        let hit = self.fault.filter(|(l, _, n)| *n > 0 && line.starts_with(l));
+        if let Some((l, fault, n)) = hit {
+            self.fault = Some((l, fault, n - 1));
+            if fault == Fault::LostTaken {
+                let notes = (self.noted_hz, self.noted_mode.clone());
+                self.obey(verb, arg);
+                (self.noted_hz, self.noted_mode) = notes;
+            }
+            return Some(
+                if fault == Fault::Refused {
+                    "RPRT -9\n"
+                } else {
+                    "RPRT -5\n"
+                }
+                .into(),
+            );
+        }
+        self.obey(verb, arg)
+    }
+
+    fn obey(&mut self, verb: &str, arg: &str) -> Option<String> {
+        match verb {
+            "\\dump_caps" => return Some(format!("Caps dump for model: {}\n", self.model)),
+            "M" => self.a.mode = arg.into(),
+            "F" => self.a.hz = arg.parse().unwrap(),
+            "C" => self.a.tone = arg.parse().unwrap(),
+            "S" => self.split = arg == "1",
+            "I" if self.noted_hz != arg.parse::<u64>().unwrap() => {
+                self.noted_hz = arg.parse().unwrap();
+                self.b.hz = self.noted_hz;
+            }
+            "W" if arg.starts_with("FB") => {
+                self.b.hz = arg[2..].trim_end_matches(';').parse().unwrap();
+            }
+            "X" if self.noted_mode != arg => {
+                if self.model == FT991 {
+                    let hz = self.b.hz;
+                    self.b = self.a.clone();
+                    self.b.hz = hz;
+                }
+                self.noted_mode = arg.into();
+                self.b.mode = arg.into();
+            }
+            "G" if self.model == FT857 => return Some("RPRT -11\n".into()),
+            "G" => self.b = self.a.clone(),
+            "f" if self.keyed || self.mic => return Some(format!("{}\n", self.transmits().hz)),
+            "f" => return Some(format!("{}\n", self.a.hz)),
+            "m" => return Some(format!("{}\n15000\n", self.a.mode)),
+            "s" => return Some(format!("{}\nVFOB\n", u8::from(self.split))),
+            "t" => return Some(format!("{}\n", u8::from(self.keyed || self.mic))),
+            "T" => {
+                self.keyed = arg != "0";
+                if self.keyed {
+                    let on = self.transmits();
+                    self.keys.push((on.hz, on.tone));
+                }
+            }
+            _ => {}
+        }
+        None
+    }
+}
+
+const SO50_FM: (&str, u64, u64) = ("SO-50", 145_850_000, 436_795_000); // 67.0
+const ISS: (&str, u64, u64) = ("ISS", 145_990_000, 437_800_000); // 67.0
+const PO101: (&str, u64, u64) = ("PO-101", 437_500_000, 145_900_000); // 141.3
+const TEVEL: (&str, u64, u64) = ("TEVEL-7", 145_970_000, 436_400_000); // none
+
+struct Pass {
+    engine: Arc<Mutex<Engine>>,
+    radio: Arc<Mutex<Radio>>,
+    log: Arc<Mutex<Vec<String>>>,
+    addr: String,
+    rig: Rig,
+    state: RadioLoop,
+    backend: MockBackend,
+    now: f64,
+    clock_ms: u64,
+}
+
+fn engine(model: u32) -> Arc<Mutex<Engine>> {
+    let engine = engine_on(model);
+    {
+        let mut e = engine.lock().unwrap();
+        e.set_license_class("extra");
+        e.set_operating_mode("phone", false);
+        e.set_frequency(14.25, "20m", "USB");
+        e.confirm_sat_uplink(None, Some(SatVfoMap::ADownBUp));
+        e.set_tx_enabled(true);
+    }
+    engine
+}
+
+fn new_loop(engine: &Arc<Mutex<Engine>>) -> RadioLoop {
+    let mut state = loop_state_for(engine);
+    (state.last_rig_poll, state.last_freq_poll) = (0.0, 0.0);
+    state
+}
+
+impl Pass {
+    fn new(model: u32) -> Pass {
+        let engine = engine(model);
+        let radio = Arc::new(Mutex::new(Radio {
+            model,
+            ..Radio::default()
+        }));
+        let r = Arc::clone(&radio);
+        let (addr, log) = logging_rigctld(move |line| r.lock().unwrap().answer(line));
+        let mut s = Pass {
+            state: new_loop(&engine),
+            engine,
+            radio,
+            log,
+            rig: Rig::rigctld(&addr),
+            addr,
+            backend: MockBackend::new(),
+            now: 1_000_000.0,
+            clock_ms: 1_000_000,
+        };
+        s.go(20);
+        s
+    }
+
+    fn step(&mut self) {
+        let (sinks, mut ra, mut rr) = (no_sinks(), mock_reopen_audio(), mock_reopen_rig());
+        let mut station = StationSinks::new();
+        self.now += 100.0;
+        self.state
+            .step(
+                &self.engine,
+                &mut self.backend,
+                &mut self.rig,
+                &sinks,
+                self.now,
+                &mut ra,
+                &mut rr,
+                &mut station,
+            )
+            .unwrap();
+        // ⛔ Transmit is never open with the transmitting VFO off the uplink judged.
+        let r = self.radio.lock().unwrap();
+        let e = self.engine.lock().unwrap();
+        if let (true, true, Some((hz, _))) = (e.tx_allowed(), r.split, e.standing_split()) {
+            assert_eq!(
+                r.b.hz,
+                hz,
+                "open off the uplink: {:?}",
+                self.log.lock().unwrap()
+            );
+        }
+    }
+
+    fn go(&mut self, steps: usize) {
+        (0..steps).for_each(|_| self.step());
+    }
+
+    fn pick(&mut self, (label, up, down): (&str, u64, u64), class: DownlinkClass) {
+        self.clock_ms += 10_000;
+        let tp = if class.is_fm() {
+            Transponder::channel(up, down)
+        } else {
+            Transponder {
+                uplink_centre_hz: up,
+                downlink_centre_hz: down,
+                invert: true,
+                half_width_hz: 30_000,
+            }
+        };
+        let mut e = self.engine.lock().unwrap();
+        e.set_sat_transponder(Some((label.into(), 0, tp)));
+        e.set_sat_single_channel_fm(class.is_fm());
+        e.sat_tune_nominal(class, self.clock_ms);
+    }
+
+    fn let_go(&mut self) {
+        self.engine.lock().unwrap().set_sat_transponder(None);
+    }
+
+    fn qsy(&mut self, mhz: f64, band: &str) {
+        self.let_go();
+        self.engine.lock().unwrap().set_frequency(mhz, band, "USB");
+    }
+
+    /// Press PTT for up to `steps`: what the key went out on.
+    fn over(&mut self, steps: usize) -> Option<(u64, u32)> {
+        let before = self.radio.lock().unwrap().keys.len();
+        for _ in 0..steps {
+            self.engine.lock().unwrap().set_ptt(true);
+            self.step();
+        }
+        self.engine.lock().unwrap().set_ptt(false);
+        self.go(3);
+        self.radio.lock().unwrap().keys.get(before).copied()
+    }
+
+    fn sent(&self) -> usize {
+        self.log.lock().unwrap().len()
+    }
+
+    /// The lines that set something, from `from` on.
+    fn wire(&self, from: usize) -> Vec<String> {
+        self.log.lock().unwrap()[from..]
+            .iter()
+            .filter(|l| "SIXMFCGWT".contains(&l[..1]))
+            .cloned()
+            .collect()
+    }
+
+    fn says(&self) -> String {
+        self.engine
+            .lock()
+            .unwrap()
+            .snapshot()
+            .radio
+            .cat_detail
+            .clone()
+    }
+
+    fn locked(&self) -> bool {
+        !self.engine.lock().unwrap().tx_allowed()
+    }
+
+    /// Keyed now, the radio transmits on `bird`'s uplink with `tone`, and VFO A holds `on_a`.
+    fn works(&mut self, bird: (&str, u64, u64), tone: u32, on_a: u32, what: &str) {
+        let key = self.over(4);
+        assert_eq!(
+            key,
+            Some((bird.1, tone)),
+            "{what}, {}: {:?}",
+            bird.0,
+            self.wire(0)
+        );
+        let r = self.radio.lock().unwrap();
+        assert_eq!(r.a.tone, on_a, "{what}, {}: on receive", bird.0);
+        assert_eq!((r.a.hz, r.a.mode.as_str()), (bird.2, "FM"), "{what}");
+        assert_eq!(r.b.mode, "FM", "{what}");
+        assert!(r.into_a_key.is_empty(), "{what}: {:?}", r.into_a_key);
+    }
+}
+
+const FM: DownlinkClass = DownlinkClass::Fm;
+
+/// A repeater, or an FM channel, on 2 m with `tone` (tenths of Hz).
+fn repeater(s: &Pass, mhz: f64, shift: &str, tone: u32) {
+    let mut e = s.engine.lock().unwrap();
+    e.repeater_tune(mhz, shift, 600_000, tone as f32 / 10.0)
+        .unwrap();
+}
+
+fn by_hand(tone: &str) -> String {
+    SAT_TONE_BY_HAND.replace("{{tone}}", tone)
+}
+
+/// ⛔ EVERY FM BIRD IN TURN: another tone, the same one, none, and behind an SSB bird.
+#[test]
+fn the_tone_is_on_the_uplink_and_none_on_receive() {
+    let mut s = Pass::new(FT991);
+    for (bird, tone) in [
+        (SO50_FM, 670),
+        (PO101, 1413),
+        (TEVEL, 0),
+        (ISS, 670),
+        (SO50_FM, 670),
+    ] {
+        s.pick(bird, FM);
+        s.go(4);
+        s.works(bird, tone, 0, "in turn");
+        assert!(
+            s.says().starts_with("split ON"),
+            "nothing to check: {}",
+            s.says()
+        );
+    }
+    s.pick(("RS-44", 145_965_000, 435_640_000), DownlinkClass::Usb);
+    s.go(6);
+    assert_eq!(s.radio.lock().unwrap().b.mode, "LSB", "scene");
+    s.pick(PO101, FM);
+    s.go(4);
+    s.works(PO101, 1413, 0, "after an SSB bird");
+}
+
+/// A key pressed with the pick, or right behind it, goes out with the tone.
+#[test]
+fn a_key_pressed_with_the_pick_goes_out_with_the_tone() {
+    for wait in 0..4 {
+        let mut s = Pass::new(FT991);
+        s.pick(SO50_FM, FM);
+        s.go(wait);
+        s.works(SO50_FM, 670, 0, "at once");
+        s.pick(PO101, FM);
+        s.go(wait);
+        s.works(PO101, 1413, 0, "the next at once");
+    }
+}
+
+#[test]
+fn other_use_between_two_birds() {
+    for between in ["20 m", "repeater", "let go"] {
+        for (next, tone) in [(PO101, 1413), (SO50_FM, 670), (TEVEL, 0)] {
+            let mut s = Pass::new(FT991);
+            s.pick(SO50_FM, FM);
+            s.go(4);
+            match between {
+                "20 m" => s.qsy(14.25, "20m"),
+                "repeater" => {
+                    s.let_go();
+                    repeater(&s, 146.94, "minus", 1000);
+                }
+                _ => s.let_go(),
+            }
+            s.go(6);
+            // Someone looked at VFO B, and left it with another tone.
+            s.radio.lock().unwrap().b.tone = 885;
+            s.pick(next, FM);
+            s.go(4);
+            s.works(next, tone, 0, between);
+        }
+    }
+}
+
+/// The tone taken off the receive VFO behind the copy is on again for a channel that wants it there.
+#[test]
+fn an_fm_channel_with_the_bird_s_tone_gets_it_again() {
+    let mut s = Pass::new(FT991);
+    s.pick(SO50_FM, FM);
+    s.go(4);
+    assert_eq!(s.radio.lock().unwrap().a.tone, 0, "scene");
+    s.let_go();
+    repeater(&s, 146.52, "simplex", 670);
+    s.go(6);
+    assert_eq!(s.over(4), Some((146_520_000, 670)));
+}
+
+/// ⛔ THE RADIO SILENT FOR ABOUT A SECOND AT THE FIRST PICK. The split went out ahead of the tone, and
+/// Hamlib's own copy took an empty one to VFO B.
+#[test]
+fn a_silent_radio_at_the_first_pick() {
+    for lines in 1..8 {
+        for verb in ["M", "F", "R", "C", "S", "I", "X"] {
+            let mut s = Pass::new(FT991);
+            s.radio.lock().unwrap().fault = Some((verb, Fault::LostNotTaken, lines));
+            s.pick(SO50_FM, FM);
+            s.go(80);
+            // Corrections of the pass, as one comes every second or so: a split the radio did not
+            // take waits for the next.
+            for _ in 0..lines {
+                s.pick(SO50_FM, FM);
+                s.go(30);
+            }
+            s.works(
+                SO50_FM,
+                670,
+                0,
+                &format!("{lines} times no answer to {verb}"),
+            );
+        }
+    }
+    let mut s = Pass::new(FT991);
+    s.radio.lock().unwrap().silent = true;
+    s.pick(SO50_FM, FM);
+    s.go(2);
+    s.radio.lock().unwrap().silent = false;
+    s.go(20);
+    s.pick(SO50_FM, FM);
+    s.go(20);
+    s.works(SO50_FM, 670, 0, "silent for a moment");
+}
+
+/// ⛔ LOCKED FROM THE COPY UNTIL THE RADIO TOOK THE UPLINK, whatever goes wrong between, with a reason,
+/// and open by itself once the radio answers. (`Pass::step` asks every step for the lock.)
+#[test]
+fn locked_until_the_radio_took_the_uplink() {
+    for fault in [Fault::Refused, Fault::LostNotTaken, Fault::LostTaken] {
+        for verb in ["G", "I", "X", "I 145990100", "I 145990000", "C 0"] {
+            for n in [1, 2, 30] {
+                let mut s = Pass::new(FT991);
+                s.pick(PO101, FM);
+                s.go(4);
+                s.radio.lock().unwrap().fault = Some((verb, fault, n));
+                s.pick(ISS, FM);
+                s.go(if n == 30 { 80 } else { 4 });
+                let what = format!("{verb} {fault:?} {n}");
+                if n == 30 && verb.starts_with('I') {
+                    assert!(s.locked(), "{what}");
+                    assert!(
+                        s.says().contains("transmit is held"),
+                        "{what}: {}",
+                        s.says()
+                    );
+                }
+                s.radio.lock().unwrap().fault = None;
+                s.go(80);
+                assert!(!s.locked(), "locked for ever: {what}: {}", s.says());
+                let r = s.radio.lock().unwrap().b.clone();
+                assert_eq!(r.hz, ISS.1, "{what}");
+                // A copy refused for good is said, and VFO B keeps what Hamlib put there.
+                if verb == "G" && n == 30 {
+                    assert!(
+                        s.says().starts_with(&by_hand("67.0")),
+                        "{what}: {}",
+                        s.says()
+                    );
+                } else {
+                    assert_eq!(r.tone, 670, "{what}: {:?}", s.wire(0));
+                }
+            }
+        }
+    }
+}
+
+/// ⛔ A BIRD PICKED UNDER A KEY: with Nexus's, the unkey is the first line out; with the microphone's,
+/// nothing goes out until it is up. Then the tone, ahead of the next key.
+#[test]
+fn nothing_is_written_into_a_key() {
+    let mut s = Pass::new(FT991);
+    s.pick(SO50_FM, FM);
+    s.go(4);
+    s.engine.lock().unwrap().set_ptt(true);
+    s.go(3);
+    assert!(s.radio.lock().unwrap().keyed, "scene");
+    let sent = s.sent();
+    s.pick(PO101, FM);
+    s.go(10);
+    assert_eq!(s.wire(sent)[0], "T 0");
+    s.engine.lock().unwrap().set_ptt(false);
+    s.go(4);
+    s.works(PO101, 1413, 0, "picked under Nexus's key");
+
+    s.go(5);
+    s.radio.lock().unwrap().mic = true;
+    s.go(12);
+    s.pick(ISS, FM);
+    s.go(20);
+    let copies: Vec<_> = s.radio.lock().unwrap().into_a_key.clone();
+    assert!(
+        !copies.iter().any(|l| l.starts_with(['G', 'C'])),
+        "{copies:?}"
+    );
+    let mut r = s.radio.lock().unwrap();
+    r.into_a_key.clear();
+    r.mic = false;
+    drop(r);
+    s.go(40);
+    s.works(ISS, 670, 0, "picked under the microphone");
+}
+
+/// The microphone pressed since the last PTT read: the radio is asked right ahead of the copy.
+#[test]
+fn the_microphone_pressed_just_before_the_copy_holds_it() {
+    let mut s = Pass::new(FT991);
+    s.pick(SO50_FM, FM);
+    s.go(12);
+    s.radio.lock().unwrap().mic = true;
+    s.pick(PO101, FM);
+    s.go(6);
+    let into = s.radio.lock().unwrap().into_a_key.clone();
+    assert!(!into.iter().any(|l| l.starts_with('G')), "{into:?}");
+    let mut r = s.radio.lock().unwrap();
+    r.into_a_key.clear();
+    r.mic = false;
+    drop(r);
+    s.go(40);
+    s.works(PO101, 1413, 0, "behind the microphone");
+}
+
+/// Corrections of a pass go on into an over, as ever, and nothing of the tone with them, a copy due or
+/// not. Behind the unkey it goes out.
+#[test]
+fn a_correction_in_an_over_copies_nothing() {
+    for due in [false, true] {
+        let mut s = Pass::new(FT991);
+        s.pick(SO50_FM, FM);
+        s.engine.lock().unwrap().set_sat_pass_engaged(true);
+        s.go(6);
+        s.engine.lock().unwrap().set_ptt(true);
+        s.go(3);
+        assert!(s.radio.lock().unwrap().keyed, "scene");
+        if due {
+            s.state.uplink_tone.forget();
+        }
+        let sent = s.sent();
+        for n in 0..6 {
+            s.clock_ms += 15_000;
+            let clock = s.clock_ms;
+            let mut e = s.engine.lock().unwrap();
+            e.sat_doppler_tick(-6.0 + f64::from(n), clock, false);
+            drop(e);
+            s.go(5);
+        }
+        let wire = s.wire(sent);
+        assert!(s.radio.lock().unwrap().keyed, "scene");
+        assert!(wire.iter().any(|l| l.starts_with("I ")), "scene: {wire:?}");
+        assert!(
+            !wire.iter().any(|l| l.starts_with(['G', 'C', 'X'])),
+            "{wire:?}"
+        );
+        s.engine.lock().unwrap().set_ptt(false);
+        s.go(30);
+        let copies = s.wire(sent).iter().filter(|l| *l == "G CPY").count();
+        assert_eq!(copies, usize::from(due));
+        assert_eq!(s.radio.lock().unwrap().b.tone, 670);
+    }
+}
+
+#[test]
+fn a_tone_the_radio_refuses() {
+    let mut s = Pass::new(FT991);
+    s.radio.lock().unwrap().fault = Some(("C", Fault::Refused, 1000));
+    s.pick(SO50_FM, FM);
+    s.engine.lock().unwrap().set_sat_pass_engaged(true);
+    s.go(20);
+    assert!(
+        s.says().starts_with("the radio didn't accept the repeater"),
+        "{}",
+        s.says()
+    );
+    let splits = s.wire(0).iter().filter(|l| l.starts_with("I ")).count();
+    assert_eq!(splits, 1, "nor is the uplink asked for again");
+    s.clock_ms += 15_000;
+    let clock = s.clock_ms;
+    s.engine
+        .lock()
+        .unwrap()
+        .sat_doppler_tick(-6.0, clock, false);
+    s.go(4);
+    assert!(s.says().starts_with(&by_hand("67.0")), "{}", s.says());
+    assert!(
+        !s.wire(0).iter().any(|l| l.starts_with('G')),
+        "nothing to copy"
+    );
+    assert_eq!(s.over(4).map(|key| key.1), Some(0), "as before");
+}
+
+#[test]
+fn a_radio_that_cannot_copy_works_as_before() {
+    let mut s = Pass::new(FT857);
+    s.pick(SO50_FM, FM);
+    s.go(1);
+    assert!(!s.locked());
+    s.go(4);
+    assert!(s.says().starts_with(&by_hand("67.0")), "{}", s.says());
+    s.pick(PO101, FM);
+    s.go(5);
+    assert!(s.says().starts_with(&by_hand("141.3")), "{}", s.says());
+    assert_eq!(s.over(4), Some((PO101.1, 0)));
+    s.pick(TEVEL, FM);
+    s.go(5);
+    assert!(s.says().starts_with(SAT_SPLIT_TONE_OFF), "{}", s.says());
+    let wire = s.wire(0);
+    assert_eq!(wire.iter().filter(|l| *l == "G CPY").count(), 1, "{wire:?}");
+    for (up, n) in [(SO50_FM.1, 1), (PO101.1, 1), (TEVEL.1, 1)] {
+        assert_eq!(
+            wire.iter().filter(|l| **l == format!("I {up}")).count(),
+            n,
+            "{wire:?}"
+        );
+    }
+    assert_eq!(s.radio.lock().unwrap().a.tone, 0);
+}
+
+/// A radio of which it is not known that each VFO has a tone keeps it on VFO A too, and the operator
+/// is still asked to look.
+#[test]
+fn other_radios_with_a_copy_keep_the_tone_on_a() {
+    let mut s = Pass::new(TS2000);
+    for (bird, tone) in [(SO50_FM, 670), (PO101, 1413), (ISS, 670)] {
+        s.pick(bird, FM);
+        s.go(5);
+        s.works(bird, tone, tone, "TS-2000");
+    }
+    assert!(s
+        .says()
+        .starts_with(&SAT_SPLIT_TONE_CHANGED.replace("{{tone}}", "67.0")));
+}
+
+#[test]
+fn reconnect_restart_and_radio_switch() {
+    for what in ["reconnect", "restart", "switch"] {
+        let mut s = Pass::new(FT991);
+        s.pick(SO50_FM, FM);
+        s.go(6);
+        s.radio.lock().unwrap().b.tone = 885;
+        match what {
+            "restart" => {
+                s.engine = engine(FT991);
+                s.state = new_loop(&s.engine);
+                s.rig = Rig::rigctld(&s.addr);
+                s.state.ask_which_vfo_again();
+                s.go(10);
+                s.pick(SO50_FM, FM);
+            }
+            "reconnect" => {
+                s.state.uplink_tone.new_link();
+                s.state.forget_repeater();
+                s.state.ask_which_vfo_again();
+            }
+            _ => {
+                s.state.reset_for_handoff();
+                s.state.uplink_tone = Default::default();
+                s.pick(SO50_FM, FM);
+            }
+        }
+        s.go(20);
+        s.works(SO50_FM, 670, 0, what);
+    }
+}
+
+/// With no FM bird held nothing of this goes out, a satellite on SSB included.
+#[test]
+fn no_fm_bird_no_copy() {
+    let mut s = Pass::new(FT991);
+    s.pick(("RS-44", 145_965_000, 435_640_000), DownlinkClass::Usb);
+    s.go(10);
+    s.qsy(14.25, "20m");
+    s.go(5);
+    s.engine.lock().unwrap().request_split(Some(14.26));
+    s.go(5);
+    repeater(&s, 146.94, "minus", 1000);
+    s.go(10);
+    let wire = s.wire(0);
+    assert!(wire.iter().any(|l| l == "C 1000"), "scene: {wire:?}");
+    assert!(!wire.iter().any(|l| l.starts_with('G')), "{wire:?}");
+    let twice = wire
+        .windows(2)
+        .any(|w| w[0].starts_with('I') && w[1].starts_with('I'));
+    assert!(!twice, "{wire:?}");
+}
+
+/// Stop TX and an unkey with a copy due, or an uplink not taken: the same step, and nothing ahead.
+#[test]
+fn an_unkey_waits_for_no_copy() {
+    for stop in [true, false] {
+        let mut s = Pass::new(FT991);
+        s.pick(SO50_FM, FM);
+        s.go(4);
+        s.engine.lock().unwrap().set_ptt(true);
+        s.go(3);
+        assert!(s.radio.lock().unwrap().keyed, "scene");
+        s.state.uplink_tone.forget();
+        s.go(3);
+        let sent = s.sent();
+        {
+            let mut e = s.engine.lock().unwrap();
+            if stop {
+                e.halt_tx();
+            } else {
+                e.set_ptt(false);
+            }
+        }
+        s.step();
+        let wire = s.wire(sent);
+        assert_eq!(wire.first().map(String::as_str), Some("T 0"), "{wire:?}");
+    }
+}
+
+/// No CAT: nothing is said of a tone Nexus has no way to send.
+#[test]
+fn no_cat_says_nothing() {
+    let mut s = Pass::new(FT991);
+    s.rig = Rig::vox();
+    s.pick(SO50_FM, FM);
+    s.go(10);
+    assert!(!s.says().contains("tone"), "{}", s.says());
+    assert!(!s.state.uplink_tone_waits());
+}

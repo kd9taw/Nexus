@@ -306,6 +306,11 @@ impl Engine {
         self.leaving_b()
     }
 
+    /// Is the radio on VFO A, as far as it is known to Nexus? What is copied is the VFO selected.
+    pub fn vfo_a_is_selected(&self) -> bool {
+        self.not_on_a().is_none()
+    }
+
     /// Is an A/B press waiting for the radio loop?
     pub fn vfo_press_waits(&self) -> bool {
         self.vfo_dirty

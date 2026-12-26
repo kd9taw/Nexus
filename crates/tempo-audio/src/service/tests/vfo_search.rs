@@ -25,6 +25,20 @@ const ISS: Transponder = Transponder {
     invert: false,
     half_width_hz: 0,
 };
+/// …and two more pairs on 2 m whose uplinks want a tone: 67.0 and 88.5 Hz.
+const TONE_BIRDS: [Transponder; 3] = [
+    Transponder {
+        uplink_centre_hz: 145_990_000,
+        downlink_centre_hz: 145_200_000,
+        ..ISS
+    },
+    Transponder {
+        uplink_centre_hz: 145_880_000,
+        downlink_centre_hz: 145_300_000,
+        ..ISS
+    },
+    ISS,
+];
 /// Two dials nearer than this are one: Doppler and rounding.
 const NEAR_HZ: u64 = 5_000;
 
@@ -82,6 +96,14 @@ struct Vfos {
     split: bool,
     a: u64,
     b: u64,
+    /// The tone of each (tenths of Hz), as an FT-991 keeps them; its copy takes it along.
+    tone_a: u32,
+    tone_b: u32,
+    /// The driver's notes of VFO B: an `I` or an `X` that changes nothing in them is not sent.
+    noted_b: u64,
+    noted_mode_b: String,
+    /// The tone each key went out with.
+    keyed_tone: Vec<u32>,
     keyed: bool,
     /// `t` last said keyed: the driver then answers a split "OK" and sends nothing.
     key_known: bool,
@@ -106,6 +128,7 @@ impl Vfos {
     fn a_b_key(&mut self) {
         if self.model < 3000 {
             (self.a, self.b) = (self.b, self.a);
+            (self.tone_a, self.tone_b) = (self.tone_b, self.tone_a);
         } else {
             self.on_b = !self.on_b;
             self.told_b = self.on_b;
@@ -117,6 +140,14 @@ impl Vfos {
             self.b
         } else {
             self.a
+        }
+    }
+
+    fn tone(&self) -> u32 {
+        if self.on_b != self.split {
+            self.tone_b
+        } else {
+            self.tone_a
         }
     }
 
@@ -132,9 +163,11 @@ impl Vfos {
         let hit = self
             .fault
             .filter(|(c, _)| verb.len() == 1 && verb.starts_with(*c))
-            .filter(|(c, f)| *c == 'V' || *f == Fault::Late || self.behind_a);
+            .filter(|(c, f)| "VG".contains(*c) || *f == Fault::Late || self.behind_a);
         match (verb, hit) {
             ("V", _) => self.behind_a = arg == Some("VFOA"),
+            // …nor is one for the uplink behind a copy without an A select.
+            ("G", _) => self.behind_a = true,
             ("T", _) => self.behind_a = false,
             _ => {}
         }
@@ -186,9 +219,29 @@ impl Vfos {
                     (self.on_b, self.told_b) = (false, false);
                 }
             }
-            ("F", Some(hz)) if self.told_b => self.b = hz.parse().ok()?,
+            ("F", Some(hz)) if self.told_b => {
+                self.b = hz.parse().ok()?;
+                self.noted_b = self.b;
+            }
             ("F", Some(hz)) => self.a = hz.parse().ok()?,
-            ("I", Some(hz)) => self.b = hz.parse().ok()?,
+            ("I", Some(hz)) if self.noted_b != hz.parse::<u64>().ok()? => {
+                self.noted_b = hz.parse().ok()?;
+                self.b = self.noted_b;
+            }
+            ("W", Some(raw)) if raw.starts_with("FB") => {
+                self.b = raw[2..].trim_end_matches(';').parse().ok()?;
+            }
+            ("X", Some(mode)) if self.noted_mode_b != mode => {
+                self.noted_mode_b = mode.into();
+                if self.model == 1035 {
+                    self.tone_b = self.tone_a;
+                }
+            }
+            // An Icom's copies the VFO selected to the other.
+            ("G", Some("CPY")) if self.on_b => (self.a, self.tone_a) = (self.b, self.tone_b),
+            ("G", Some("CPY")) => (self.b, self.tone_b) = (self.a, self.tone_a),
+            ("C", Some(tone)) if self.on_b => self.tone_b = tone.parse().ok()?,
+            ("C", Some(tone)) => self.tone_a = tone.parse().ok()?,
             ("f", None) if self.mic || (self.keyed && self.model >= 3000) => {
                 return Some(format!("{}\n", self.transmits_on()))
             }
@@ -203,6 +256,7 @@ impl Vfos {
                 self.keyed = on != "0";
                 if self.keyed {
                     self.keyed_hz.push(self.transmits_on());
+                    self.keyed_tone.push(self.tone());
                 }
             }
             ("t", None) => {
@@ -246,6 +300,11 @@ struct Session {
     on: On,
     /// A session of the search, not a scene.
     searching: bool,
+    /// The birds picked want a tone each, and it is asked at every key.
+    tones: bool,
+    picks: usize,
+    /// Overs with a tone wanted and sent.
+    toned: usize,
     /// Every line a Hamlib radio was sent.
     log: Option<Arc<Mutex<Vec<String>>>>,
     now: f64,
@@ -321,6 +380,9 @@ impl Session {
             state,
             on,
             searching: false,
+            tones: false,
+            picks: 0,
+            toned: 0,
             log,
             now: 1_000_000.0,
             tick_ms: 200.0,
@@ -449,6 +511,7 @@ impl Session {
                 if !right {
                     self.wrong.push(format!("keyed on {tx}, judged {judged:?}"));
                 }
+                self.check_the_tone();
             }
             // (An over in flight goes on where it was keyed, whatever is on screen by now.)
             let over = (was_keyed || self.rig.keyed) && tx == self.over_on;
@@ -458,6 +521,40 @@ impl Session {
                 self.told.push(format!("open on {tx}, judged {judged:?}"));
                 self.wrong.push(format!("open on {tx}, judged {judged:?}"));
             }
+        }
+    }
+
+    /// ⛔ IN A PASS THE KEY GOES OUT WITH THE BIRD'S TONE, or the operator is told to set it by hand; and
+    /// an FT-991's receive VFO has none. (A bird without a tone hears an over with one just the same.)
+    fn check_the_tone(&mut self) {
+        let On::Hamlib(v, _) = &self.on else { return };
+        if !self.tones {
+            return;
+        }
+        let v = v.lock().unwrap();
+        let e = self.engine.lock().unwrap();
+        // (A mode picked by hand in the pass ends FM, and a tone is no matter then.)
+        if !matches!(e.standing_split(), Some((_, true)))
+            || !e.sat_tx_mode().is_some_and(|md| mode_is_fm_family(&md))
+        {
+            return;
+        }
+        let want = (e.fm_repeater_config().2 * 10.0).round() as u32;
+        let sent = *v.keyed_tone.last().unwrap();
+        let told = e
+            .snapshot()
+            .radio
+            .cat_detail
+            .contains("set it there by hand");
+        self.toned += usize::from(want > 0 && sent == want);
+        self.told
+            .push(format!("tone {sent}, wanted {want}, on A {}", v.tone_a));
+        if sent != want && !(told && want > 0) {
+            self.wrong
+                .push(format!("keyed with tone {sent}, not {want}"));
+        }
+        if v.model == 1035 && v.tone_a != 0 && !told {
+            self.wrong.push(format!("tone {} on receive", v.tone_a));
         }
     }
 
@@ -506,6 +603,7 @@ impl Session {
                 // A new rigctld aims at the VFO the radio is on, and takes it for A.
                 let mut v = v.lock().unwrap();
                 (v.told_b, v.key_known) = (v.on_b, false);
+                (v.noted_b, v.noted_mode_b) = (0, String::new());
                 Rig::rigctld(addr)
             }
             On::Civ(_, port) => Rig::rigctld(&format!("127.0.0.1:{port}")),
@@ -527,13 +625,23 @@ impl Session {
                 let mhz = dice.of(&[145.55, 146.55, 147.0]);
                 self.go(steps, |e| e.set_frequency(mhz, "2m", "USB"));
             }
-            "pick" => self.go(steps, |e| {
-                e.set_sat_transponder(Some(("bird|t".into(), 0, ISS)));
-                e.set_sat_single_channel_fm(false);
-                e.set_sat_uplink_cw(false);
-                e.sat_tune_nominal(FM_BIRD, clock);
-                e.set_sat_pass_engaged(true);
-            }),
+            "pick" => {
+                // (A row stays pinned while its pass is engaged: another bird is another row.)
+                let (label, row, bird) = if self.tones {
+                    self.picks += 1;
+                    let n = self.picks % TONE_BIRDS.len();
+                    (format!("bird {n}|t"), n, TONE_BIRDS[n])
+                } else {
+                    ("bird|t".into(), 0, ISS)
+                };
+                self.go(steps, |e| {
+                    e.set_sat_transponder(Some((label, row, bird)));
+                    e.set_sat_single_channel_fm(false);
+                    e.set_sat_uplink_cw(false);
+                    e.sat_tune_nominal(FM_BIRD, clock);
+                    e.set_sat_pass_engaged(true);
+                })
+            }
             "panel" => {
                 match &self.on {
                     On::Hamlib(v, _) => v.lock().unwrap().a_b_key(),
@@ -587,7 +695,7 @@ impl Session {
         }
     }
 
-    fn run(mut self, seed: u64, index: usize, faults: bool) -> (Vec<String>, [usize; 2]) {
+    fn run(mut self, seed: u64, index: usize, faults: bool) -> (Vec<String>, [usize; 3]) {
         let mut dice = Dice::new(seed, index);
         self.searching = true;
         const ORDERS: [(&str, u64); 14] = [
@@ -621,7 +729,11 @@ impl Session {
             self.tick_ms = dice.of(&[20.0, 60.0, 200.0, 200.0]);
             let steps = dice.of(&[0, 1, 1, 2, 3, 5, 8, 15, 30]);
             if faults && dice.roll(4) == 0 {
-                let command = dice.of(&['V', 'V', 'S', 'I']);
+                let command = if self.tones {
+                    dice.of(&['V', 'G', 'S', 'I', 'I', 'X'])
+                } else {
+                    dice.of(&['V', 'V', 'S', 'I'])
+                };
                 let fault = dice.of(&[
                     Fault::Refused,
                     Fault::LostNotTaken,
@@ -666,7 +778,7 @@ impl Session {
                 self.radio, self.wrong, self.told
             );
         }
-        (self.wrong, [self.keyed, self.links])
+        (self.wrong, [self.keyed, self.links, self.toned])
     }
 }
 
@@ -680,18 +792,32 @@ fn from_env(name: &str, or: u64) -> u64 {
 /// ⛔ KEYED WHERE IT IS JUDGED, OR LOCKED.
 #[test]
 fn no_session_keys_off_the_dial_that_is_judged() {
+    search(false);
+}
+
+/// ⛔ …AND IN A PASS WITH THE TONE ITS BIRD WANTS, by the same sessions with other birds: copies refused
+/// and lost, an uplink lost behind one, B pressed, the link made again, Nexus started again.
+#[test]
+fn no_session_keys_without_the_bird_s_tone() {
+    search(true);
+}
+
+fn search(tones: bool) {
     let (first, n) = (from_env("VFO_SEARCH_SEED", 1), from_env("VFO_SEARCH_N", 12));
     let only = from_env("VFO_SEARCH_RADIO", u64::MAX);
     let faults = from_env("VFO_SEARCH_QUIET", 0) == 0;
     let mut searches = Vec::new();
     for (index, radio) in RADIOS.into_iter().enumerate() {
-        if only != u64::MAX && only != index as u64 {
+        if (only != u64::MAX && only != index as u64) || (tones && radio.civ) {
             continue;
         }
         searches.push(std::thread::spawn(move || {
-            let (mut keys, mut links, mut failed) = (0, 0, Vec::new());
+            let (mut keys, mut links, mut toned, mut failed) = (0, 0, 0, Vec::new());
             for seed in first..first + n {
-                let (wrong, [keyed, opened]) = Session::new(radio).run(seed, index, faults);
+                let mut session = Session::new(radio);
+                session.tones = tones;
+                let (wrong, [keyed, opened, right]) = session.run(seed, index, faults);
+                toned += right;
                 keys += keyed;
                 links += opened;
                 if !wrong.is_empty() {
@@ -699,11 +825,12 @@ fn no_session_keys_off_the_dial_that_is_judged() {
                 }
             }
             println!(
-                "SEARCH radio {index} {radio:?} seeds {first} to {} keys {keys} failed {} links {links}",
+                "SEARCH radio {index} {radio:?} seeds {first} to {} keys {keys} failed {} links {links} toned {toned}",
                 first + n - 1,
                 failed.len()
             );
             assert!(keys > 0, "{radio:?}: nothing was ever keyed");
+            assert!(!tones || toned > 0, "{radio:?}: no tone was ever sent");
             failed
         }));
     }
