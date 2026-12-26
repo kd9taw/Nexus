@@ -470,6 +470,27 @@ fn a_pass_never_locks_transmit() {
     }
 }
 
+/// The tone of an FM bird worked on Nexus's own CI-V goes to the Main receiver, and that link has no
+/// copy: the operator is told to set it on the uplink, on the Sub and on VFO B, all through the pass,
+/// and transmit is open.
+#[test]
+fn an_fm_uplink_on_own_civ_gets_the_words_for_its_tone() {
+    for (up, down) in [(145_850_000, 436_795_000), (145_990_000, 145_800_000)] {
+        let bird = Transponder::channel(up, down); // 67.0 Hz both
+        let mut p = Pass::new(scene(3081, true, SatVfoMap::MainDownSubUp, bird, true));
+        p.pick();
+        for _ in 0..3 {
+            p.doppler(1);
+            let said = p.engine.lock().unwrap().snapshot().radio.cat_detail;
+            assert!(
+                said.starts_with("Nexus could not put this satellite's 67.0 Hz tone on"),
+                "{up}: {said}"
+            );
+            assert!(p.may_key(), "{up}");
+        }
+    }
+}
+
 /// ⛔ B PRESSED JUST AHEAD OF THE PICK does not lock the pass: its split is on the radio, which
 /// transmits on the uplink. Nexus's own CI-V writes the uplink into the VFO that transmits; behind
 /// Hamlib a split puts these radios on VFO A.
