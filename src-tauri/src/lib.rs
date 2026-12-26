@@ -63744,6 +63744,10 @@ fn start_on_the_logbook(
                             &mgr_engine,
                             fd_event_journal_path(&name, &contest),
                         );
+                        // Settings changed while the journal was read: host what they say now.
+                        if matches!(started, Ok(false)) {
+                            continue;
+                        }
                         // A club the engine will not host is not a port problem: it says
                         // its own reason, and nothing about the port.
                         let bound = started
@@ -63753,7 +63757,7 @@ fn start_on_the_logbook(
                                     format!("couldn't host the club event: {e}."),
                                 )
                             })
-                            .and_then(|()| {
+                            .and_then(|_| {
                                 std::net::TcpListener::bind(("0.0.0.0", port)).map_err(|e| {
                                     (
                                         tempo_app::fdevent::HostFailure::of_bind(&e),

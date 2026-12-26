@@ -554,3 +554,461 @@ fn an_older_laptops_link_cut_at_any_line_loses_no_contact() {
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
+
+// --- starting to host ---------------------------------------------------------------------------
+
+const HQ: &str = "aaaa0001";
+
+/// The key the laptop `pos` joins with.
+fn key_of(pos: &str) -> PositionKey {
+    PositionKey::new(pos.repeat(8))
+}
+
+/// A computer switched on to host, whose club has not started; `had` are the CW tent's contacts in
+/// the journal it will start from.
+fn before_hosting(label: &str, had: u64) -> Club {
+    let d = Dir::new(label);
+    let mut e = Engine::new("W9ABC", "EN61", 0);
+    let mut s = e.settings().clone();
+    s.fd_active = true;
+    s.fd_class = "3A".into();
+    s.fd_section = "WI".into();
+    s.fd_host_enable = true;
+    s.fd_position_id = HQ.into();
+    e.apply_settings(s);
+    e.set_mode("fieldday-sp").expect("Field Day runs");
+    e.set_fd_position_key(key_of(HQ));
+    let engine = Arc::new(Mutex::new(e));
+    let c = Club {
+        path: d.0.join("fd_event_test.jsonl"),
+        bridge: Arc::new(EngineClubBackend(engine.clone())),
+        engine,
+        _d: d,
+    };
+    if had > 0 {
+        start_hosting(&c.engine, c.path.clone()).unwrap();
+        let rows: Vec<_> = (1..=had).map(|seq| contact("bbbb0002", seq)).collect();
+        send_all(&c, "bbbb0002", &rows).unwrap();
+        engine_lock(&c.engine).fd_host_stop();
+        crate::club_journal::settle(Some(&c.path), Duration::from_secs(20)).unwrap();
+    }
+    c
+}
+
+/// One link of the laptop `pos`, as its Nexus makes it: a JOIN, then every contact of `rows` past
+/// the host's answer.
+fn send_all(c: &Club, pos: &str, rows: &[WireQso]) -> Result<(), String> {
+    let joined = c.bridge.join(
+        PROTO_VERSION,
+        pos,
+        pos,
+        "W9ABC",
+        0,
+        "arrlfd",
+        "",
+        &key_of(pos),
+    )?;
+    let sent = rows
+        .iter()
+        .filter(|q| q.seq > joined.acked)
+        .try_for_each(|q| c.bridge.merge(joined.hold, q).map(|_| ()));
+    c.bridge.disconnect(pos, joined.link);
+    sent
+}
+
+/// This computer's own contacts, as its own link sends them.
+fn own_contacts(c: &Club) -> Vec<WireQso> {
+    engine_lock(&c.engine).fd_sync_outbox(0)
+}
+
+/// Start hosting on a thread of its own, as the shell's supervisor does.
+fn start_aside(c: &Club) -> std::sync::mpsc::Receiver<bool> {
+    let (tx, rx) = channel();
+    let (engine, path) = (c.engine.clone(), c.path.clone());
+    std::thread::spawn(move || tx.send(start_hosting(&engine, path).is_ok()));
+    rx
+}
+
+fn change(c: &Club, f: impl FnOnce(&mut Settings)) {
+    let mut e = engine_lock(&c.engine);
+    let mut s = e.settings().clone();
+    f(&mut s);
+    e.apply_settings(s);
+}
+
+/// The host's hosting line: up, and why not.
+fn hosting_line(c: &Club) -> Option<(bool, Option<String>, String)> {
+    let link = engine_lock(&c.engine).fd_club_link()?;
+    link.hosting.map(|h| (h.up, h.failed, h.detail))
+}
+
+/// ⛔ STARTING TO HOST ON A DISK THAT DOES NOT ANSWER HOLDS UP NO STOP: Stop TX, letting go of PTT and
+/// TX Off have the Engine while the journal is read, and the club has every contact of it after.
+#[test]
+fn a_host_starting_on_a_hung_disk_holds_no_stop() {
+    let c = before_hosting("club-start-hang", 3);
+    c.disk(Disk::Hangs);
+    let started = start_aside(&c);
+    std::thread::sleep(Duration::from_millis(300));
+    let stop = c.engine_within_2s(|e| e.halt_tx());
+    let unkey = c.engine_within_2s(|e| {
+        e.set_ptt(false);
+    });
+    let tx_off = c.engine_within_2s(|e| e.set_tx_enabled(false));
+    let early = started.try_recv().ok();
+    c.disk(Disk::Works);
+    assert!(stop.is_some(), "Stop TX waited for the club journal");
+    assert!(unkey.is_some(), "the unkey waited for the club journal");
+    assert!(tx_off.is_some(), "TX Off waited for the club journal");
+    assert_eq!(early, None, "hosted before the journal was read");
+    assert_eq!(started.recv_timeout(Duration::from_secs(20)), Ok(true));
+    let e = engine_lock(&c.engine);
+    assert_eq!(e.fd_club_log().unwrap().qsos_raw(), 3);
+}
+
+/// ⛔ A JOURNAL THAT CANNOT BE READ IS NOT AN EMPTY ONE: the start says so, nothing is hosted, and
+/// the next start, once it can be read, has every contact.
+#[test]
+fn a_journal_that_cannot_be_read_is_not_hosted_as_an_empty_one() {
+    let c = before_hosting("club-start-unreadable", 3);
+    c.disk(Disk::FailsRead);
+    let told = start_hosting(&c.engine, c.path.clone());
+    let hosted = engine_lock(&c.engine).fd_hosting();
+    c.disk(Disk::Works);
+    let why = told.expect_err("hosted without the contacts").to_string();
+    assert!(why.contains("could not be read"), "{why}");
+    assert!(why.contains("the disk cannot read it"), "{why}");
+    assert!(!hosted);
+    // The system's own refusal, too: a folder stands where the journal should be.
+    let folder = c.path.with_file_name("folder");
+    std::fs::create_dir_all(&folder).unwrap();
+    let why = start_hosting(&c.engine, folder).unwrap_err().to_string();
+    assert!(why.contains("could not be read"), "{why}");
+    start_hosting(&c.engine, c.path.clone()).unwrap();
+    let e = engine_lock(&c.engine);
+    assert_eq!(e.fd_club_log().unwrap().qsos_raw(), 3);
+}
+
+/// ⛔ HOSTING SWITCHED OFF WHILE THE JOURNAL IS READ: the start is given up at once, with the disk
+/// still hanging, and nothing of it comes back when the disk answers. Switched on again before
+/// that, it says why it cannot start, and starts with every contact once the disk answers.
+#[test]
+fn hosting_switched_off_during_the_read_stays_off() {
+    let c = before_hosting("club-start-stopped", 3);
+    c.disk(Disk::Hangs);
+    let started = start_aside(&c);
+    std::thread::sleep(Duration::from_millis(300));
+    let off = c.engine_within_2s(|e| {
+        let mut s = e.settings().clone();
+        s.fd_host_enable = false;
+        e.apply_settings(s);
+    });
+    let given_up = started.recv_timeout(Duration::from_secs(2));
+    let hosted = off.is_some() && engine_lock(&c.engine).fd_hosting();
+    let mut again = None;
+    if given_up.is_ok() {
+        change(&c, |s| s.fd_host_enable = true);
+        let told = start_aside(&c).recv_timeout(Duration::from_secs(2));
+        again = Some(told);
+        change(&c, |s| s.fd_host_enable = false);
+    }
+    c.disk(Disk::Works);
+    assert!(off.is_some(), "the switch waited for the club journal");
+    assert!(
+        given_up.is_ok(),
+        "still starting after hosting was switched off"
+    );
+    assert!(!hosted);
+    assert_eq!(
+        again,
+        Some(Ok(false)),
+        "a second start beside the first read"
+    );
+    // The first read ends now; nothing of it is hosted.
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(!engine_lock(&c.engine).fd_hosting());
+    assert_eq!(hosting_line(&c), None);
+    change(&c, |s| s.fd_host_enable = true);
+    until("hosting starts again", || {
+        start_hosting(&c.engine, c.path.clone()).is_ok() && engine_lock(&c.engine).fd_hosting()
+    });
+    let e = engine_lock(&c.engine);
+    assert_eq!(e.fd_club_log().unwrap().qsos_raw(), 3);
+}
+
+/// Another log folder set while the journal is read moves the station's own log and nothing of the
+/// club: hosting starts from its journal, with this computer's own contacts still to be sent.
+#[test]
+fn another_log_folder_during_the_read_changes_nothing_of_the_club() {
+    let c = before_hosting("club-start-folder", 3);
+    c.disk(Disk::Hangs);
+    let started = start_aside(&c);
+    std::thread::sleep(Duration::from_millis(300));
+    let folder = c.path.with_file_name("elsewhere");
+    std::fs::create_dir_all(&folder).unwrap();
+    let moved = c.engine_within_2s(move |e| {
+        e.fd_log_manual("K1ABC", "2A", "EMA", "CW").unwrap();
+        e.set_log_path(folder.join("log.adi"));
+        e.fd_log_manual("K2ABC", "2A", "EMA", "CW").unwrap();
+    });
+    c.disk(Disk::Works);
+    assert!(
+        moved.is_some(),
+        "the log folder waited for the club journal"
+    );
+    assert_eq!(started.recv_timeout(Duration::from_secs(20)), Ok(true));
+    send_all(&c, HQ, &own_contacts(&c)).unwrap();
+    let e = engine_lock(&c.engine);
+    assert_eq!(e.fd_club_log().unwrap().qsos_raw(), 5);
+}
+
+/// What a quit waits on does not wait for a journal that is only being read: nothing of it is
+/// owed to the disk.
+#[test]
+fn an_exit_does_not_wait_for_a_journal_being_read() {
+    let c = before_hosting("club-start-exit", 3);
+    let before = std::fs::read(&c.path).unwrap();
+    c.disk(Disk::Hangs);
+    let _started = start_aside(&c);
+    std::thread::sleep(Duration::from_millis(300));
+    let t = Instant::now();
+    let settled = crate::club_journal::settle(Some(&c.path), Duration::from_secs(5));
+    let took = t.elapsed();
+    let left = std::fs::read(&c.path).unwrap();
+    let engine = c.engine_within_2s(|e| e.halt_tx());
+    c.disk(Disk::Works);
+    assert_eq!(settled, Ok(()));
+    assert!(took < Duration::from_secs(1), "{took:?}");
+    assert_eq!(left, before, "the journal as it was");
+    assert!(
+        engine.is_some(),
+        "the quit's Stop waited for the club journal"
+    );
+}
+
+/// "Contest over?" pressed while the journal is read holds the club's call and class like one
+/// pressed a moment after the start, and is journaled.
+#[test]
+fn contest_over_during_the_read_holds_the_clubs_call() {
+    let c = before_hosting("club-start-over", 3);
+    c.disk(Disk::Hangs);
+    let started = start_aside(&c);
+    std::thread::sleep(Duration::from_millis(300));
+    let over = c.engine_within_2s(|e| {
+        let mut s = e.settings().clone();
+        s.fd_active = false;
+        s.mycall = "K1XYZ".into();
+        e.apply_settings(s);
+    });
+    c.disk(Disk::Works);
+    assert!(over.is_some(), "the save waited for the club journal");
+    assert_eq!(started.recv_timeout(Duration::from_secs(20)), Ok(true));
+    assert_eq!(engine_lock(&c.engine).fd_club_call(), "W9ABC");
+    until("the hosted call is journaled", || {
+        std::fs::read_to_string(&c.path).is_ok_and(|t| t.contains("\"hosted\""))
+    });
+}
+
+/// The host's own line says that the disk does not answer while the start waits for it, and the
+/// start still ends by itself.
+#[test]
+fn the_host_says_that_the_start_waits_for_the_disk() {
+    let c = before_hosting("club-start-told", 3);
+    c.disk(Disk::Hangs);
+    let started = start_aside(&c);
+    std::thread::sleep(Duration::from_millis(300));
+    let opening = c.engine_within_2s(|_| ()).map(|_| hosting_line(&c));
+    let mut told = None;
+    if opening.is_some() {
+        std::thread::sleep(Duration::from_millis(8_500));
+        told = hosting_line(&c);
+    }
+    c.disk(Disk::Works);
+    assert_eq!(opening, Some(Some((false, None, String::new()))), "opening");
+    let (up, failed, why) = told.expect("a hosting line");
+    assert!(!up);
+    assert_eq!(failed.as_deref(), Some("start"));
+    assert!(why.contains("the disk does not answer"), "{why}");
+    assert_eq!(started.recv_timeout(Duration::from_secs(20)), Ok(true));
+}
+
+/// On a disk that answers, a start adds nothing to a whole journal, and reads back what the last
+/// host had: the contacts, their order, and what each laptop is told is in.
+#[test]
+fn a_start_on_a_disk_that_answers_is_the_journal_as_it_was() {
+    let c = before_hosting("club-start-same", 5);
+    let before = std::fs::read(&c.path).unwrap();
+    start_hosting(&c.engine, c.path.clone()).unwrap();
+    let journal = engine_lock(&c.engine).fd_club_journal().unwrap();
+    journal.sync().unwrap();
+    assert_eq!(std::fs::read(&c.path).unwrap(), before);
+    let want: Vec<_> = (1..=5).map(|n| ("bbbb0002".to_string(), n)).collect();
+    let rows: Vec<_> = engine_lock(&c.engine)
+        .fd_club_log()
+        .unwrap()
+        .rows()
+        .iter()
+        .map(|r| (r.posid.clone(), r.seq))
+        .collect();
+    assert_eq!(rows, want);
+    assert_eq!(c.cw_tents_welcome(), 5);
+}
+
+/// ⛔ NO CONTACT IS LOST OR DOUBLED BY A START, whatever happens during its read and in whatever order:
+/// contacts logged on this computer, contacts of two laptops that keep trying, a stop, a start
+/// again, a Settings save, a disk that hangs, fails or answers. 60 random orders.
+#[test]
+fn a_start_in_any_order_loses_and_doubles_no_contact() {
+    let mut wrong = Vec::new();
+    for seed in 1..=60u64 {
+        let mut x = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        let mut dice = move |n: u64| {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            x % n
+        };
+        let had = dice(4);
+        let c = before_hosting(&format!("club-start-orders-{seed}"), had);
+        // The shell's supervisor: it starts while hosting is wanted, and tries again.
+        let quit = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let supervisor = {
+            let (engine, path, quit) = (c.engine.clone(), c.path.clone(), quit.clone());
+            std::thread::spawn(move || {
+                while !quit.load(std::sync::atomic::Ordering::Relaxed) {
+                    let (want, up) = {
+                        let e = engine_lock(&engine);
+                        (e.settings().fd_host_enable, e.fd_hosting())
+                    };
+                    if want && !up {
+                        let _ = start_hosting(&engine, path.clone());
+                    } else if up && !want {
+                        engine_lock(&engine).fd_host_stop();
+                    }
+                    std::thread::sleep(Duration::from_millis(2));
+                }
+            })
+        };
+        // Once the club is up a laptop is answered by the disk, which hangs for 8 s at a time.
+        let answers = |c: &Club| {
+            if engine_lock(&c.engine).fd_hosting() {
+                c.disk(Disk::Works);
+            }
+        };
+        c.disk(Disk::Hangs);
+        let mut tents = [("bbbb0002", had), ("cccc0003", 0)];
+        let mut own = 0;
+        for _ in 0..14 {
+            std::thread::sleep(Duration::from_millis(dice(6)));
+            match dice(9) {
+                0 | 1 => {
+                    own += 1;
+                    engine_lock(&c.engine)
+                        .fd_log_manual(&format!("N{own}XYZ"), "2A", "EMA", "CW")
+                        .unwrap();
+                }
+                2 | 3 => {
+                    let t = &mut tents[dice(2) as usize];
+                    t.1 += 1;
+                    let rows: Vec<_> = (1..=t.1).map(|n| contact(t.0, n)).collect();
+                    answers(&c);
+                    let _ = send_all(&c, t.0, &rows);
+                }
+                4 => c.disk(Disk::Hangs),
+                5 => c.disk(Disk::FailsRead),
+                6 => c.disk(Disk::Works),
+                7 => change(&c, |s| s.fd_host_enable = !s.fd_host_enable),
+                _ => change(&c, |s| s.fd_event_name.push('x')),
+            }
+            if dice(3) == 0 {
+                answers(&c);
+                let _ = send_all(&c, HQ, &own_contacts(&c));
+            }
+        }
+        c.disk(Disk::Works);
+        change(&c, |s| s.fd_host_enable = true);
+        until("hosting is up", || engine_lock(&c.engine).fd_hosting());
+        send_all(&c, HQ, &own_contacts(&c)).unwrap();
+        for (pos, n) in tents {
+            let rows: Vec<_> = (1..=n).map(|n| contact(pos, n)).collect();
+            send_all(&c, pos, &rows).unwrap();
+        }
+        quit.store(true, std::sync::atomic::Ordering::Relaxed);
+        supervisor.join().unwrap();
+        let mut want: Vec<(String, u64)> = (1..=own).map(|n| (HQ.to_string(), n)).collect();
+        for (pos, n) in tents {
+            want.extend((1..=n).map(|n| (pos.to_string(), n)));
+        }
+        let mut has: Vec<_> = engine_lock(&c.engine)
+            .fd_club_log()
+            .unwrap()
+            .rows()
+            .iter()
+            .map(|r| (r.posid.clone(), r.seq))
+            .collect();
+        has.sort_unstable();
+        let mut file = c.in_the_file();
+        file.sort_unstable();
+        if has != want || file != want || read_afresh(&c) != want.len() as u64 {
+            wrong.push(format!("seed {seed}: {has:?} / {file:?}, not {want:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// ⛔ A CLUB STARTED AGAIN WHILE IT RUNS TAKES NO CONTACT IT WOULD FORGET: from the first moment of
+/// the start until the journal is read a laptop is told that nothing of it is in, and what it
+/// sends after is there.
+#[test]
+fn a_club_started_again_while_it_runs_forgets_no_contact() {
+    let c = before_hosting("club-start-running", 3);
+    start_hosting(&c.engine, c.path.clone()).unwrap();
+    let journal = engine_lock(&c.engine).fd_club_journal().unwrap();
+    journal.sync().unwrap();
+    c.disk(Disk::Hangs);
+    let started = start_aside(&c);
+    until("the start has begun", || {
+        !engine_lock(&c.engine).fd_hosting()
+    });
+    let rows: Vec<_> = (1..=4).map(|seq| contact("bbbb0002", seq)).collect();
+    let told = send_all(&c, "bbbb0002", &rows);
+    let acked = c.bridge.merge(0, &rows[3]);
+    c.disk(Disk::Works);
+    assert!(told.is_err(), "let in while the journal was read");
+    assert_eq!(acked, Ok(0), "told that a contact is in");
+    assert_eq!(started.recv_timeout(Duration::from_secs(20)), Ok(true));
+    send_all(&c, "bbbb0002", &rows).unwrap();
+    let e = engine_lock(&c.engine);
+    assert_eq!(e.fd_club_log().unwrap().qsos_raw(), 4);
+}
+
+/// ⛔ A start that is no longer wanted hosts nothing even when its journal is read at that very
+/// moment: hosting switched off, another port, a stop, or a newer start.
+#[test]
+fn a_start_no_longer_wanted_hosts_nothing() {
+    fn save(e: &mut Engine, f: fn(&mut Settings)) {
+        let mut s = e.settings().clone();
+        f(&mut s);
+        e.apply_settings(s);
+    }
+    let ends = [
+        (
+            "off",
+            (|e| save(e, |s| s.fd_host_enable = false)) as fn(&mut Engine),
+        ),
+        ("port", |e| save(e, |s| s.fd_host_port += 1)),
+        ("stop", Engine::fd_host_stop),
+        ("newer", |e| drop(e.fd_host_open().unwrap())),
+    ];
+    for (what, end) in ends {
+        let c = before_hosting("club-start-unwanted", 0);
+        let mut e = engine_lock(&c.engine);
+        let (start, club) = e.fd_host_open().unwrap();
+        assert!(e.fd_host_wanted(start), "{what}: premise");
+        end(&mut e);
+        assert!(!e.fd_host_opened(start, Ok(club)).unwrap(), "{what}");
+        assert!(!e.fd_hosting(), "{what}");
+        let newer = e.fd_host_wanted(start + 1);
+        assert_eq!(newer, what == "newer", "{what}: the newer start goes on");
+    }
+}
