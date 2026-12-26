@@ -77,24 +77,33 @@ function rowsOf(box: HTMLElement, card: (el: HTMLElement) => void): Piece[][] {
   return rows.filter((row) => row.length > 0)
 }
 
-/** How many columns `box` has: its sheet's `columns`, a least width and a most number. */
+/** How many columns `box` has: its sheet's `columns`, a least width and a most number. From its true width: `clientWidth`
+ *  is rounded, and up to half a pixel short of one more column that counted a column the engine does not make, and the
+ *  cards sent to it stood off the page. */
 function columnsOf(box: HTMLElement): number {
   const s = getComputedStyle(box)
   const most = parseInt(s.columnCount) || 1
   const width = parseFloat(s.columnWidth)
   const gap = parseFloat(s.columnGap) || 0
-  return width ? Math.max(1, Math.min(most, Math.floor((box.clientWidth + gap) / (width + gap)))) : most
+  return width ? Math.max(1, Math.min(most, Math.floor((parseFloat(s.width) + gap) / (width + gap)))) : most
 }
 
-/** Settles the `n` columns of `box` (`.settings-cards`). `keep`: the cards that open a column stay the ones that do. */
-function settleColumns(box: HTMLElement, n: number, keep: boolean, card: (el: HTMLElement) => void): void {
+/** Settles the `n` columns of `box` (`.settings-cards`) and answers the cards that open one. `opened`, those that did: they
+ *  stay if `keep`, unless one of them can open none any more (it has gone, or left sight). */
+function settleColumns(box: HTMLElement, n: number, keep: boolean, opened: HTMLElement[], card: (el: HTMLElement) => void): HTMLElement[] {
   const rows = rowsOf(box, card)
+  const heads = new Set(rows.flatMap((row) => row.map((p) => p.head)))
+  if (opened.some((el) => !heads.has(el))) keep = false
+  const opens: HTMLElement[] = []
   const held = new Set<Element>()
   for (const row of rows) {
     const starts = keep
-      ? row.flatMap((p, i) => (i > 0 && p.head.hasAttribute('data-column-start') ? [i] : []))
+      ? row.flatMap((p, i) => (i > 0 && opened.includes(p.head) ? [i] : []))
       : columnStarts(row.map((p) => p.height), n)
-    if (!keep) row.forEach((p, i) => p.head.toggleAttribute('data-column-start', starts.includes(i)))
+    for (const i of starts) {
+      row[i].head.setAttribute('data-column-start', '')
+      opens.push(row[i].head)
+    }
     if (n === 1) continue
     // A pixel a card for the rounding of each height.
     const columns = [0, ...starts].map((from, i) => row.slice(from, starts[i]).reduce((sum, p) => sum + p.height + 1, 0))
@@ -103,11 +112,13 @@ function settleColumns(box: HTMLElement, n: number, keep: boolean, card: (el: HT
     slot.setAttribute('data-column-row', '')
     slot.style.setProperty('--settings-row-h', `${Math.ceil(Math.max(...columns))}px`)
   }
+  for (const el of opened) if (!opens.includes(el)) el.removeAttribute('data-column-start')
   for (const slot of box.querySelectorAll<HTMLElement>('.settings-slot[data-column-row]')) {
     if (held.has(slot)) continue
     slot.removeAttribute('data-column-row')
     slot.style.removeProperty('--settings-row-h')
   }
+  return opens
 }
 
 /** Settles the columns of the open page's cards: afresh when `page` (the page, and what redraws all of it) or the
@@ -119,7 +130,7 @@ export function useSettledColumns(box: HTMLElement | null, page: string, drawn: 
   useLayoutEffect(() => {
     if (!box || typeof ResizeObserver === 'undefined') return
     let columns = 0
-    let opened = 0
+    let opened: HTMLElement[] = []
     const seen = new ResizeObserver(() => settle.current())
     settle.current = () => {
       // Nothing is measured where nothing is laid out.
@@ -128,11 +139,7 @@ export function useSettledColumns(box: HTMLElement | null, page: string, drawn: 
       const n = columnsOf(box)
       if (n !== columns) touched.current = false
       columns = n
-      const heads = () => box.querySelectorAll('[data-column-start]').length
-      // A card that opened a column has gone: the ones left are settled afresh.
-      if (heads() < opened) touched.current = false
-      settleColumns(box, n, touched.current, (el) => seen.observe(el))
-      opened = heads()
+      opened = settleColumns(box, n, touched.current, opened, (el) => seen.observe(el))
     }
     seen.observe(box.parentElement ?? box)
     return () => {
