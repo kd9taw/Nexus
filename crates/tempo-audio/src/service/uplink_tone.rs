@@ -343,6 +343,8 @@ impl RadioLoop {
             return None;
         }
         let mut eng = self.engine_for_split(engine)?;
+        // Let go, or its split switched off: nothing to ask for, and so nothing to lock for.
+        eng.sat_uplink_on_the_radio(true)?;
         self.uplink_tone.again_at = now + if lost { LOST_AGAIN_MS } else { AGAIN_MS };
         // ⛔ Asked for by Nexus and not by the pass, it opens nothing where the radio does not answer.
         (self.uplink_tone.overwritten, self.uplink_tone.shown) = (true, false);

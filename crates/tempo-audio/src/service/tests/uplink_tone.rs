@@ -921,6 +921,29 @@ fn an_uplink_lost_under_the_microphone_is_written_into_the_over() {
     }
 }
 
+/// The uplink lost behind a copy, and then the bird is let go or the split switched off: once the radio has
+/// taken that, nothing asks for the uplink again and transmit is open. Found by the search.
+#[test]
+fn an_uplink_lost_is_not_asked_for_when_the_split_is_off() {
+    for what in ["let go", "split off"] {
+        let mut s = Pass::new(FT991);
+        s.pick(SO50_FM, FM);
+        s.go(12);
+        s.radio.lock().unwrap().behind_a_copy = Some(("I", Fault::LostNotTaken, 30));
+        s.pick(PO101, FM);
+        s.go(4);
+        assert!(s.locked(), "scene: {what}");
+        if what == "let go" {
+            s.let_go();
+        }
+        s.engine.lock().unwrap().request_split(None);
+        s.radio.lock().unwrap().fault = None;
+        s.go(60);
+        assert!(!s.radio.lock().unwrap().split, "{what}: split again");
+        assert!(!s.locked(), "{what}: {}", s.says());
+    }
+}
+
 /// The same bird again: nothing is copied while VFO B still holds what was proven to be on it.
 #[test]
 fn the_same_bird_again_is_not_copied_again() {
