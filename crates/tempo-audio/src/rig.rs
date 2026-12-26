@@ -4529,10 +4529,16 @@ impl Rig {
         self.last_look()?;
         self.cat(&format!("\\send_voice_mem {ch}\n"))
     }
-    /// Abort a voice-memory playback in progress.
+    /// Abort a voice-memory playback in progress. While rigctld holds the line it goes out all the
+    /// same, as [`Self::stop_morse`] does.
     pub fn stop_voice_mem(&mut self) -> std::io::Result<()> {
         self.hold_smeter_reader();
-        self.cat("\\stop_voice_mem\n")
+        let line = "\\stop_voice_mem\n";
+        if self.control.is_some() && self.line_is_held() {
+            let reply = self.command_lines(line, Some(0), None, 1, true, true)?;
+            return Self::cat_reply(line, &reply);
+        }
+        self.cat(line)
     }
 
     /// Send a rigctld command, succeeding on `RPRT 0` (or an empty reply); no-op when

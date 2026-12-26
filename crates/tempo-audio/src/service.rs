@@ -6913,6 +6913,9 @@ struct RadioLoop {
     vfo_confirm: vfo_confirm::VfoConfirm,
     /// An FM satellite's tone on the VFO that transmits.
     uplink_tone: uplink_tone::UplinkTone,
+    /// The level pushes stood down in the last tick, the line held for an unanswered question
+    /// ([`Rig::line_is_held`]): what was set in that time is still to go out, ahead of any key.
+    levels_due: bool,
     /// The receiver the radio says is selected. Reset with [`Self::vfo_read_native`].
     receiver: receiver_follow::ReceiverFollow,
     /// Last time we ran the FULL rig read-back (dial + RF power + S-meter + mode + funcs), ms.
@@ -7752,6 +7755,7 @@ impl RadioLoop {
             vfo_read_native: None,
             vfo_confirm: Default::default(),
             uplink_tone: Default::default(),
+            levels_due: false,
             if_shift_caps: None,
             contour_caps: None,
             vfo_b: Default::default(),
@@ -9921,6 +9925,7 @@ impl RadioLoop {
             } else {
                 rig.silent_for_a_key(due, KEY_ASK_EVERY)
             };
+            silent |= self.levels_due;
             waiting = silent && due;
         }
         self.cat_key_waits = self.slot_waits || silent;
@@ -22510,7 +22515,7 @@ impl RadioLoop {
 
         // Manual PTT (live phone) + RF power — applied via the rig on change. Only the
         // Phone section drives these (the FT8 TX path is idle there), so no PTT clash.
-        {
+        'levels: {
             let (held, press, again, power, split_first) = {
                 let mut eng = engine_lock(engine);
                 eng.note_stops();
@@ -22664,6 +22669,13 @@ impl RadioLoop {
             // so a level changed INSIDE the switch's window is written to it. The switch itself
             // changes no commanded level, and `reset_for_handoff` has every level pushed to the
             // incoming radio on the tick after.
+            //
+            // ⛔ BUT NONE WHILE THE LINE IS HELD ([`Rig::line_is_held`]). A line refused there would be
+            // given up as one the radio refused, and never sent again, with the slider showing it.
+            self.levels_due = rig.line_is_held();
+            if self.levels_due {
+                break 'levels;
+            }
             if let Some((p, force)) = power {
                 // Command on change OR when the cap must be re-asserted (`force`): a manual
                 // knob-up past the ceiling is pulled back down even though our target is unchanged.

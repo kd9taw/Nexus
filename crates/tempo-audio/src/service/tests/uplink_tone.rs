@@ -29,6 +29,8 @@ enum Copy {
     Not,
     /// All but the tone.
     NoTone,
+    /// All but the mode.
+    NoMode,
 }
 
 #[derive(Clone, Default, Debug, PartialEq)]
@@ -153,6 +155,11 @@ impl Radio {
             Copy::NoTone => {
                 self.b = self.a.clone();
                 self.b.tone = tone;
+            }
+            Copy::NoMode => {
+                let mode = std::mem::take(&mut self.b.mode);
+                self.b = self.a.clone();
+                self.b.mode = mode;
             }
         }
     }
@@ -1194,6 +1201,10 @@ struct Cost {
     shut: Duration,
     /// One step of the loop: a Stop TX, an unkey and the watchdogs wait that long.
     step: Duration,
+    /// Each CAT line that stood.
+    said: Vec<String>,
+    /// The most dial reads in a row that were counted as missed.
+    dial_misses: u32,
 }
 
 impl Pass {
@@ -1210,6 +1221,11 @@ impl Pass {
             let took = stepped.elapsed();
             self.now += took.as_secs_f64() * 1000.0;
             cost.step = cost.step.max(took);
+            cost.dial_misses = cost.dial_misses.max(self.state.freq_misses);
+            let said = self.says();
+            if cost.said.last() != Some(&said) {
+                cost.said.push(said);
+            }
             if self.locked() {
                 let since = *shut_since.get_or_insert(at);
                 cost.shut = cost.shut.max(since.elapsed());
@@ -1414,5 +1430,256 @@ fn an_old_tone_left_on_for_a_bird_without_one_is_said() {
             "{}",
             s.says()
         );
+    }
+}
+
+/// Everything the operator can set that is not tuned: the line it goes out in, and how it is set.
+type Setting = (&'static str, fn(&mut Engine));
+const SETTINGS: [Setting; 15] = [
+    ("L RFPOWER 0.31", |e| e.set_rf_power(0.31)),
+    ("L MICGAIN 0.32", |e| e.set_mic_gain(0.32)),
+    ("L AF 0.33", |e| e.set_af_gain(0.33)),
+    ("L RF 0.34", |e| e.set_rf_gain(0.34)),
+    ("L SQL 0.35", |e| e.set_squelch(0.35)),
+    ("L MONITOR_GAIN 0.36", |e| e.set_monitor_gain(0.36)),
+    ("L COMP 0.37", |e| e.set_comp_level(0.37)),
+    ("L NR 0.38", |e| e.set_nr_level(0.38)),
+    ("L NOTCHF 1200", |e| e.set_notch_freq_hz(1200.0)),
+    ("L AGC ", |e| e.set_agc("fast")),
+    ("L ATT 0", |e| assert!(e.set_att_db(0))),
+    ("L PREAMP 0", |e| assert!(e.set_preamp_db(0))),
+    ("U NB 1", |e| e.request_rig_func("NB", true)),
+    ("J 120", |e| e.request_rit(120)),
+    ("Z 130", |e| e.request_xit(130)),
+];
+
+impl Pass {
+    /// SO-50 worked, then PO-101 picked with its first `OI;` left unanswered, and steps until the
+    /// line is held for it.
+    fn held() -> Pass {
+        let mut s = Pass::new(FT991);
+        s.pick(SO50_FM, FM);
+        s.go(12);
+        s.radio.lock().unwrap().fault = Some(("w OI", Fault::Held, 1));
+        s.pick(PO101, FM);
+        s.until_held()
+    }
+
+    fn until_held(mut self) -> Pass {
+        for _ in 0..20 {
+            self.step();
+            if self.rig.line_is_held() {
+                return self;
+            }
+        }
+        panic!("scene: the line was never held");
+    }
+
+    /// Where the first line that starts so stands, from `from` on.
+    fn at(&self, from: usize, line: &str) -> Option<usize> {
+        let log = self.log.lock().unwrap();
+        log[from..].iter().position(|l| l.starts_with(line))
+    }
+}
+
+/// ⛔ WHAT THE OPERATOR SETS WHILE THE LINE IS HELD REACHES THE RADIO, once each, as soon as the line is
+/// free. Nothing of it is given up, and the CAT line does not say that the radio refused it.
+#[test]
+fn what_is_set_while_the_line_is_held_goes_out_behind_it() {
+    let mut s = Pass::held();
+    let from = s.sent();
+    let engine = Arc::clone(&s.engine);
+    SETTINGS
+        .iter()
+        .for_each(|(_, set)| set(&mut engine.lock().unwrap()));
+    let cost = s.live(5);
+    let lines: Vec<String> = s.log.lock().unwrap()[from..].to_vec();
+    for (line, _) in SETTINGS {
+        let sent = lines.iter().filter(|l| l.starts_with(line)).count();
+        assert_eq!(sent, 1, "{line}: {lines:?}");
+    }
+    let refused = |l: &&String| l.starts_with("couldn't set");
+    assert_eq!(cost.said.iter().find(refused), None);
+}
+
+/// ⛔ …AND AHEAD OF A KEY PRESSED IN THAT TIME: a power turned down for the bird is down before the key,
+/// and nothing is written into it. Tune, whose lower power goes ahead of its key, the same.
+#[test]
+fn what_is_set_while_the_line_is_held_goes_out_ahead_of_the_key() {
+    for tune in [false, true] {
+        // The uplink stands with its tone, so that the key waits for the line alone.
+        let mut s = Pass::new(FT991);
+        s.radio.lock().unwrap().behind_a_copy = Some(("w TX", Fault::Held, 1));
+        s.pick(SO50_FM, FM);
+        let mut s = s.until_held();
+        let from = s.sent();
+        {
+            let mut e = s.engine.lock().unwrap();
+            SETTINGS[..12].iter().for_each(|(_, set)| set(&mut e));
+            if tune {
+                e.set_tune(true);
+            } else {
+                e.set_ptt(true);
+            }
+        }
+        s.live(4);
+        let key = s
+            .at(from, "T 1")
+            .expect("scene: keyed once the line is free");
+        for (line, _) in &SETTINGS[..12] {
+            let sent = s
+                .at(from, line)
+                .unwrap_or_else(|| panic!("tune {tune}: {line} not sent"));
+            assert!(sent < key, "tune {tune}: {line} into the key");
+        }
+        assert_eq!(s.radio.lock().unwrap().keys[0], (SO50_FM.1, 670));
+    }
+}
+
+/// ⛔ A VOICE MEMORY IS STOPPED WHILE THE LINE IS HELD TOO, by its own Stop and by Stop TX: the line is
+/// written at once, and the loop does not wait for its answer.
+#[test]
+fn a_voice_memory_is_stopped_while_the_line_is_held() {
+    for halt in [false, true] {
+        let mut s = Pass::held();
+        let from = s.sent();
+        {
+            let mut e = s.engine.lock().unwrap();
+            if halt {
+                e.halt_tx();
+            } else {
+                e.request_voice_mem_stop();
+            }
+        }
+        let began = Instant::now();
+        s.step();
+        assert!(began.elapsed().as_millis() < 200, "{:?}", began.elapsed());
+        assert!(s.rig.line_is_held(), "scene: the stop came late");
+        s.live(3);
+        let stop = s.at(from, "\\stop_voice_mem");
+        assert!(
+            stop.is_some(),
+            "halt {halt}: {:?}",
+            s.log.lock().unwrap()[from..].to_vec()
+        );
+    }
+}
+
+/// Another bird, a dial, a mode, a split: asked for while the line is held they wait for it, are no miss
+/// of the link's, and go out behind it.
+#[test]
+fn another_bird_picked_while_the_line_is_held_is_worked_behind_it() {
+    let mut s = Pass::held();
+    s.pick(ISS, FM);
+    let from = s.sent();
+    let cost = s.live(8);
+    let silent = |l: &&String| l.contains("no reply") || l.contains("not sent");
+    assert_eq!(cost.said.iter().find(silent), None);
+    assert_eq!(cost.dial_misses, 0, "a dial read into the held line");
+    let dials = s.wire(from);
+    let dials = dials.iter().filter(|l| l.starts_with("F ")).count();
+    assert!((1..=2).contains(&dials), "{dials} dial writes");
+    s.works(ISS, 670, 0, "picked while the line was held");
+}
+
+/// ⛔ THE LINE IS TAKEN FOR HELD NEARLY AS LONG AS RIGCTLD HOLDS IT, AND NO LONGER: shorter, and the next
+/// line keeps the loop, and a Stop TX with it, waiting for the rest; longer, and nothing is sent on a
+/// free one.
+#[test]
+fn the_line_is_held_as_long_as_rigctld_holds_it() {
+    let mut s = Pass::new(FT991);
+    s.radio.lock().unwrap().fault = Some(("w OI", Fault::Held, 1));
+    let asked = Instant::now();
+    assert_eq!(s.rig.ask_raw("OI;"), None);
+    let mut free = asked.elapsed();
+    while s.rig.line_is_held() && free.as_millis() < 5_000 {
+        std::thread::sleep(Duration::from_millis(5));
+        free = asked.elapsed();
+    }
+    let free = free.as_millis() as u64;
+    assert!((HELD_MS - 200..HELD_MS + 50).contains(&free), "{free} ms");
+}
+
+/// ⛔ THE RIGHT TONE IN THE WRONG MODE is no copy: VFO B shows the tone, and not the bird's mode.
+#[test]
+fn a_copy_without_the_mode_is_noticed() {
+    let mut s = Pass::new(FT991);
+    {
+        let mut r = s.radio.lock().unwrap();
+        r.copy = Copy::NoMode;
+        r.b.mode = "USB".into();
+        // The TX mode's own write would put it right.
+        r.fault = Some(("X", Fault::Refused, usize::MAX));
+    }
+    s.pick(SO50_FM, FM);
+    s.go(80);
+    assert!(s.says().starts_with(&by_hand("67.0")), "{}", s.says());
+}
+
+/// ⛔ `TX;` NOT ANSWERED BEHIND THE COPY: the radio may transmit, so the tone stays on VFO A.
+#[test]
+fn no_answer_to_whether_it_transmits_leaves_the_receive_tone_on() {
+    let mut s = Pass::new(FT991);
+    s.radio.lock().unwrap().behind_a_copy = Some(("w TX", Fault::Other("?;"), usize::MAX));
+    s.pick(SO50_FM, FM);
+    s.go(80);
+    let wire = s.wire(0);
+    let copy = wire.iter().position(|l| l.starts_with("W AB")).unwrap();
+    assert!(!wire[copy..].contains(&"C 0".to_string()), "{wire:?}");
+    s.works(SO50_FM, 670, 670, "the tone left on");
+}
+
+/// ⛔ NO QUESTION UNDER A KEY OF NEXUS'S: unanswered it would hold the unkey. The tone still to go off on
+/// VFO A, a correction in an over does not ask for it; it goes off behind the over.
+#[test]
+fn a_correction_in_an_over_asks_the_radio_nothing() {
+    let mut s = Pass::new(FT991);
+    s.radio.lock().unwrap().behind_a_copy = Some(("w TX", Fault::Other("?;"), 1));
+    s.pick(SO50_FM, FM);
+    s.engine.lock().unwrap().set_sat_pass_engaged(true);
+    s.go(5);
+    s.engine.lock().unwrap().set_ptt(true);
+    s.go(3);
+    assert!(s.radio.lock().unwrap().keyed, "scene");
+    assert_eq!(s.radio.lock().unwrap().a.tone, 670, "scene: still on VFO A");
+    let from = s.sent();
+    for n in 0..6 {
+        s.clock_ms += 15_000;
+        let clock = s.clock_ms;
+        let mut e = s.engine.lock().unwrap();
+        e.sat_doppler_tick(-6.0 + f64::from(n), clock, false);
+        drop(e);
+        s.go(5);
+    }
+    assert!(s.radio.lock().unwrap().keyed, "scene");
+    assert!(s.at(from, "I ").is_some(), "scene: no correction");
+    for ask in ["w TX", "w IF", "w OI"] {
+        assert_eq!(s.at(from, ask), None, "{ask} under the key");
+    }
+    s.engine.lock().unwrap().set_ptt(false);
+    s.go(30);
+    assert_eq!(s.radio.lock().unwrap().a.tone, 0, "off behind the over");
+}
+/// The bird let go while its uplink is still lost: transmit does not stay shut for a pass that is over.
+/// VFO B gets the uplink all the same, and the split stands as after any pass; a new dial ends it.
+#[test]
+fn let_go_while_the_line_is_held_opens_again() {
+    for leave in [false, true] {
+        let mut s = Pass::held();
+        assert!(s.locked(), "scene");
+        let from = s.sent();
+        s.let_go();
+        if leave {
+            s.qsy(14.25, "20m");
+        }
+        s.live(6);
+        assert!(!s.locked(), "leave {leave}: {}", s.says());
+        let r = s.radio.lock().unwrap();
+        if leave {
+            assert!(!r.split, "{:?}", s.wire(from));
+            assert_eq!(r.a.hz, 14_250_000);
+        } else {
+            assert_eq!((r.split, r.b.hz), (true, PO101.1), "{:?}", s.wire(from));
+        }
     }
 }

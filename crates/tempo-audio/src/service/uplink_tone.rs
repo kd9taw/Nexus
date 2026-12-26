@@ -157,6 +157,8 @@ pub(super) struct UplinkTone {
     overwritten: bool,
     /// …but the radio has shown the uplink on it since.
     shown: bool,
+    /// The split frequency last written (Hz): the uplink, where VFO B may not have it.
+    written_hz: u64,
     /// A question was not answered: the uplink goes out without one, until the radio answers again.
     uplink_first: bool,
     /// The radio showed a tone on VFO B behind the last copy.
@@ -370,10 +372,20 @@ impl RadioLoop {
             return None;
         }
         self.uplink_tone.uplink_first &= lost;
+        let split_off_owed = self.refused_split_off_at.is_some();
         let mut eng = self.engine_for_split(engine)?;
         // Let go, or its split switched off: nothing to ask for, and so nothing to lock for.
-        eng.sat_uplink_on_the_radio(true)?;
+        // ⛔ But let go with the uplink still lost, the lock it left would stand: VFO B gets that uplink,
+        // as a split like any other, and is as the pass would have left it.
+        let let_go =
+            lost && eng.sat_transponder_held().is_none() && eng.split_unknown() && !split_off_owed;
+        if !let_go {
+            eng.sat_uplink_on_the_radio(true)?;
+        }
         self.uplink_tone.again_at = now + if lost { LOST_AGAIN_MS } else { AGAIN_MS };
+        if let_go {
+            eng.request_split(Some(self.uplink_tone.written_hz as f64 / 1e6));
+        }
         // ⛔ Asked for by Nexus and not by the pass, it opens nothing where the radio does not answer.
         (self.uplink_tone.overwritten, self.uplink_tone.shown) = (true, false);
         eng.rig_split_unknown();
@@ -515,6 +527,7 @@ impl RadioLoop {
         tx_hz: u64,
         now: f64,
     ) -> std::io::Result<()> {
+        self.uplink_tone.written_hz = tx_hz;
         if rig.has_control() && !rig.connection_open() {
             (self.uplink_tone.overwritten, self.uplink_tone.shown) = (true, false);
             self.uplink_tone.uplink_first = true;
@@ -562,6 +575,10 @@ impl RadioLoop {
         let OnReceive::OffDue(missed) = self.uplink_tone.on_receive else {
             return;
         };
+        // ⛔ Not for a correction in an over: unanswered, the question would hold up the unkey.
+        if rig.keyed {
+            return;
+        }
         let keyed = radio_transmits(rig);
         if keyed == Some(true) {
             self.uplink_tone.again_at = now + RIG_PTT_POLL_MS;
