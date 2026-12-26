@@ -105,6 +105,8 @@ const ALWAYS_OPEN: readonly string[] = [
   'settings.headphoneMonitor.device.linuxHint',
   'settings.scopeSource.rfSafety',
   'settings.digital.tunePower.hint',
+  'settings.power.keepSet.hint',
+  'settings.power.keepSet.amplifier',
   'settings.digital.promptToLog.hint',
   'settings.digital.beacon.hint',
   'settings.integrations.wsjtxUdpAccept.hint',

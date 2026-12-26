@@ -4748,6 +4748,9 @@ export interface RadioProfilePatch {
   /** Log Settings ▸ Station power instead of the radio's measured power: an amplifier Nexus can't
    * read is inline (#534). Per radio, off by default; logging only. */
   logStationPowerWithAmp: boolean
+  /** Send the power set in Nexus again after a band or mode change, on a radio that brings its own
+   * back (the FT-991/991A, #707). Per radio, off by default; an amplifier can be overdriven by it. */
+  keepSetPower: boolean
   /** Phone's PTT feeds this computer's microphone to the radio, from `pcMicDevice` at `pcMicGainDb`.
    * Per radio, so it rides the patch like its neighbours. */
   pcMic: boolean

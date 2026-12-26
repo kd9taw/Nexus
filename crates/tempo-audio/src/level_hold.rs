@@ -52,6 +52,15 @@ impl LevelHold {
         };
     }
 
+    /// Nexus leaves the level alone, whatever the radio does with it, until it next writes one of its
+    /// own or reads its own back: what was waiting to go is dropped.
+    pub(crate) fn stand_aside(&mut self) {
+        *self = Self {
+            hand: true,
+            ..Self::default()
+        };
+    }
+
     /// The band changed, or Nexus changed the mode. Both are known before the next level is read, so a
     /// level that moved earlier was moved by hand.
     pub(crate) fn changed(&mut self) {

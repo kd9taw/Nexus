@@ -828,6 +828,17 @@ What a transmission is sent with, whatever the mode.
   the power you are already running, so 50 % here while you run 25 % still tunes
   at 25 %. On a 100 W rig, 10 % is about 10 W — enough for an antenna tuner, kind
   to a loop.
+- **Keep my RF power when the band or mode changes** — only for a Yaesu FT-991 or
+  FT-991A, and off by default. This radio can bring back the power it last had on
+  a band or in a mode. With this on, Nexus sends the power you set in Nexus again,
+  about a second after the change and never while you transmit. Turning it on sends
+  nothing: if the radio is on another power at that moment, set the power once in
+  Nexus, and it holds from then on. With it off, the radio's own power stands and
+  Nexus shows it. **With an amplifier,** leave it off unless the amplifier can take
+  that power on every band: where the radio kept a lower power for a band, Nexus
+  replaces it with the one you set, and that can overdrive the amplifier. Each radio
+  has its own switch; a new radio, or one given another model, starts with it off,
+  and a restored backup never turns it on.
 
 ### Amplifier
 

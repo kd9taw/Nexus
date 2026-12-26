@@ -9578,6 +9578,9 @@ export const EN = {
   'settings.rigControl.subRead.label': 'Read the sub receiver',
   'settings.rigControl.subRead.hint':
     "For a radio with a second receiver. On request only (the default): an IC-9700's sub receiver is read only when you press Read on its SUB row, because each read briefly switches the radio to the sub band and back. Slowly: it is also read every few seconds while the dial is still, and the front panel flicks to the sub band and back each time. Off: Nexus never reads the sub receiver. A radio that reads its sub receiver without switching to it, such as the IC-7610, is read continuously unless this is Off.",
+  'settings.power.keepSet.label': "Keep my RF power when the band or mode changes",
+  'settings.power.keepSet.hint': "For this radio. An FT-991 or FT-991A can bring back the power it last had on a band or in a mode. With this on, Nexus sends the power you set in Nexus again, about a second after the change and never while you transmit. Turning it on sends nothing: if the radio is on another power at that moment, set the power once in Nexus, and it holds from then on. With this off, the radio's own power stands and Nexus shows it. Your power limits apply either way.",
+  'settings.power.keepSet.amplifier': "With an amplifier: where the radio kept a lower power for a band, Nexus replaces it with the power you set, and that can overdrive the amplifier. Leave this off unless the amplifier can take that power on every band.",
   'settings.digital.tunePower.label': 'Tune power (%)',
   'settings.digital.tunePower.hint':
     "The power a tune-up keys at — leave it empty and Nexus never touches your power, which is what it does today. It can only turn the rig DOWN, never up: it keys at whichever is lower, this or the power you are already running, so 50 % here while you run 25 % still tunes at 25 %. On a 100 W rig, 10 % is about 10 W — enough for an antenna tuner, kind to a loop.",

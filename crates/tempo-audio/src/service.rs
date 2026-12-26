@@ -6436,6 +6436,10 @@ struct RadioLoop {
     /// The band and Nexus's mode when the holds were last told, and the mode the radio last reported.
     hold_at: Option<(Option<&'static str>, String)>,
     hold_mode_read: Option<String>,
+    /// The radio's own switch for the power (`Settings::keep_set_power`) as the hold last saw it.
+    keep_power_seen: Option<bool>,
+    /// The operator set the power in Nexus on such a radio, and it has not gone out yet.
+    power_asked: bool,
     /// Last NR level / AGC speed we pushed to the rig — only set on change.
     last_nr_level: Option<f32>,
     /// #95: the last COMP depth and manual-notch frequency actually accepted, and the
@@ -7638,6 +7642,8 @@ impl RadioLoop {
             mic_hold: LevelHold::default(),
             hold_at: None,
             hold_mode_read: None,
+            keep_power_seen: None,
+            power_asked: false,
             last_nr_level: None,
             last_comp_level: None,
             last_notch_freq_hz: None,
@@ -13135,24 +13141,38 @@ impl RadioLoop {
     /// a level is read. Only on a radio that puts old levels back
     /// ([`crate::rigmodels::puts_old_levels_back`]): on any other the holds are never told of a
     /// change, so they never ask for a write.
-    fn levels_changed(&mut self) {
+    ///
+    /// ⛔ THE POWER ONLY WITH THE RADIO'S OWN SWITCH ON (`Settings::keep_set_power`, off as shipped: an
+    /// amplifier can be overdriven where the radio kept a lower power for a band). Off, the power
+    /// hold stands aside. Turned on, it stands aside too, until Nexus writes a power or reads its
+    /// own: turning the switch sends nothing by itself.
+    fn levels_changed(&mut self, engine: &Mutex<Engine>) {
         if self.last_dial == 0 || !crate::rigmodels::puts_old_levels_back(self.applied.rig_model) {
             return;
         }
         let band = tempo_app::bandplan::band_for_dial(self.last_dial as f64 / 1e6);
         let at = Some((band, self.last_mode.clone()));
-        if self.hold_at == at {
+        if self.hold_at != at {
+            if self.hold_at.is_some() {
+                self.power_hold.changed();
+                self.mic_hold.changed();
+            }
+            // The next mode read is measured against this mode, not the one before it.
+            if self.hold_at.as_ref().map(|(_, m)| m) != at.as_ref().map(|(_, m)| m) {
+                self.hold_mode_read = None;
+            }
+            self.hold_at = at;
+        }
+        let Some(on) = self
+            .engine_for_answer(engine)
+            .map(|eng| eng.settings().keep_set_power)
+        else {
             return;
+        };
+        if !(on && self.keep_power_seen.unwrap_or(true)) {
+            self.power_hold.stand_aside();
         }
-        if self.hold_at.is_some() {
-            self.power_hold.changed();
-            self.mic_hold.changed();
-        }
-        // The next mode read is measured against this mode, not the one before it.
-        if self.hold_at.as_ref().map(|(_, m)| m) != at.as_ref().map(|(_, m)| m) {
-            self.hold_mode_read = None;
-        }
-        self.hold_at = at;
+        self.keep_power_seen = Some(on);
     }
 
     /// The poll's mode read, for the level holds: a mode key pressed on the radio.
@@ -13195,8 +13215,9 @@ impl RadioLoop {
         now: f64,
         tick_started: Instant,
     ) -> (bool, bool) {
+        // The switch as it stands now: turned off since the last reading, nothing goes.
         let wanted = (
-            self.power_hold.again(),
+            self.power_hold.again() && engine_lock(engine).settings().keep_set_power,
             self.mic_hold.again() && self.mic_gain_applies(),
         );
         if wanted == (false, false) {
@@ -14352,6 +14373,8 @@ impl RadioLoop {
         self.mic_hold = LevelHold::default();
         self.hold_at = None;
         self.hold_mode_read = None;
+        self.keep_power_seen = None;
+        self.power_asked = false;
         self.last_nr_level = None;
         self.last_comp_level = None;
         self.comp_sent_ms = None;
@@ -17621,7 +17644,7 @@ impl RadioLoop {
                         let have_budget =
                             || poll_started.elapsed().as_millis() < HEAVY_POLL_BUDGET_MS;
                         self.read_turns.start_poll();
-                        self.levels_changed();
+                        self.levels_changed(engine);
                         // RF power / mic gain / NR / AGC read-backs mirror the rig's real knob
                         // positions into the UI slider (kept separate from the commanded value —
                         // observe never fights a pending set; see observe_rig_power). Each is
@@ -22621,6 +22644,10 @@ impl RadioLoop {
                 let ptt = eng.manual_ptt() && !self.radio_left();
                 // A split asked for since this tick began goes out first: the press waits a tick.
                 let split_first = self.applied.is_omnirig() && eng.split_request_pending();
+                // A radio that went to a power of its own takes one set again to the value it was
+                // sent last, too; any other radio is still on it.
+                self.power_asked |= eng.take_rf_power_asked()
+                    && crate::rigmodels::puts_old_levels_back(self.applied.rig_model);
                 (
                     ptt,
                     eng.ptt_presses(),
@@ -22803,7 +22830,8 @@ impl RadioLoop {
                 // above), so no transmit-path invariant is weakened. NEEDS-BENCH: validated on a
                 // real FTDX-101D via the beta channel.
                 let transmitting = self.tx_until_ms.is_some() || self.manual_ptt_applied;
-                let changed_or_forced = force || Some(p) != self.last_rf_power || power_again;
+                let changed_or_forced =
+                    force || Some(p) != self.last_rf_power || power_again || self.power_asked;
                 let giveup_blocked = self.rf_power_giveup == Some(p);
                 if should_command_rf_power(
                     self.tuning_keyed,
@@ -22828,9 +22856,10 @@ impl RadioLoop {
                             self.tuning_keyed
                         ),
                     );
+                    let asked = std::mem::take(&mut self.power_asked);
                     match rig.set_power(p) {
                         Ok(()) => {
-                            if !power_again || Some(p) != self.last_rf_power {
+                            if !power_again || asked || Some(p) != self.last_rf_power {
                                 self.power_hold.written();
                             }
                             self.last_rf_power = Some(p);
@@ -24238,7 +24267,7 @@ impl RadioLoop {
             // radio's behaviour: whether its reported level is the same scale it accepts back,
             // and whether the read costs enough time to be felt before the carrier comes up.
             if keying && tune_pct.is_some() && self.level_supported[LVL_RFPOWER] != Some(false) {
-                self.levels_changed();
+                self.levels_changed(engine);
                 if let Ok(frac) = rig.read_level("RFPOWER") {
                     if let Some(mut e) = self.engine_for_answer(engine) {
                         // Observed either way — a zero reading is exactly what the "keys and puts

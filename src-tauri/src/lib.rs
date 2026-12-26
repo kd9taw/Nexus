@@ -22719,6 +22719,7 @@ mod contest_session_tests {
             "maxPowerCw": 1.0,
             "maxPowerDigital": 1.0,
             "maxPowerAm": 1.0,
+            "keepSetPower": true,
             "parsecPresenceStop": false,
             "remoteStream": true,
             "tciServerTx": true,
@@ -22935,6 +22936,94 @@ mod contest_session_tests {
             (vec![(0, Some(0.3)), (1, None)], Some(0.3)),
             "A keeps its 30 %, in force on A; B keeps none"
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// ⛔ A BACKUP NEVER TURNS ON "KEEP MY RF POWER WHEN THE BAND OR MODE CHANGES" (#707), which can
+    /// overdrive an amplifier: not for a radio that has it off here, not for one this station does
+    /// not have, nor for one that is another model here, and not in a saved profile. CONTROL: a
+    /// radio that has it on here keeps it, also where the file says off.
+    #[test]
+    fn a_restore_never_starts_keeping_the_set_power() {
+        let (dir, engine) = super::durable_command_tests::engine_on_store("restore-keep-power", 0);
+        let station_ui = with_station_paths_set(&engine, "C:\\Shack");
+        for _ in 0..3 {
+            engine_lock(&engine).add_radio();
+        }
+        // Radio 0 (in use) and 1: off. Radio 2: on. Radio 3: on, and another model in the file.
+        let station = |on: [bool; 4]| {
+            // The models first: a radio given another model starts with it off.
+            for switches in [false, true] {
+                let mut s = engine_lock(&engine).settings().clone();
+                for (r, on) in s.radios.iter_mut().zip(on) {
+                    r.rig_model = 1035;
+                    r.keep_set_power = switches && on;
+                }
+                s.active_radio = 0;
+                s.sync_flat_from_active();
+                engine_lock(&engine).apply_replacement_settings(s);
+            }
+        };
+        let restore = |file_says: bool| {
+            let text = settings_bundle(&engine, station_ui.clone(), None).unwrap();
+            let mut v: serde_json::Value = serde_json::from_str(&text).unwrap();
+            v["settings"]["mycall"] = serde_json::json!("W9NEW");
+            v["settings"]["keepSetPower"] = serde_json::json!(file_says);
+            let radios = v["settings"]["radios"].as_array_mut().unwrap();
+            for r in radios.iter_mut() {
+                r["keepSetPower"] = serde_json::json!(file_says);
+            }
+            radios[3]["rigModel"] = serde_json::json!(1042);
+            let mut new = radios[1].clone();
+            new["id"] = serde_json::json!(9);
+            new["name"] = serde_json::json!("Radio 9");
+            radios.retain(|r| r["id"] != 9);
+            radios.push(new);
+            let mut profiles: serde_json::Value = serde_json::from_str(
+                v["uiState"][crate::command_dispatch::PROFILES]
+                    .as_str()
+                    .unwrap(),
+            )
+            .unwrap();
+            profiles[0]["settings"]["keepSetPower"] = serde_json::json!(file_says);
+            v["uiState"][crate::command_dispatch::PROFILES] =
+                serde_json::Value::String(profiles.to_string());
+            let mut saved = None;
+            restore_settings_bundle(
+                &engine,
+                v.to_string(),
+                || station_ui.clone(),
+                |ui| {
+                    saved = Some(ui);
+                    true
+                },
+                no_key_change,
+            )
+            .unwrap();
+            let profiles: serde_json::Value =
+                serde_json::from_str(&saved.unwrap()[crate::command_dispatch::PROFILES]).unwrap();
+            assert_ne!(
+                profiles[0]["settings"].get("keepSetPower"),
+                Some(&serde_json::json!(true)),
+                "the saved profile does not carry it on"
+            );
+            let e = engine_lock(&engine);
+            let s = e.settings();
+            assert_eq!(s.mycall, "W9NEW", "the rest lands");
+            (
+                s.keep_set_power,
+                s.radios
+                    .iter()
+                    .map(|r| (r.id, r.keep_set_power))
+                    .collect::<Vec<_>>(),
+            )
+        };
+        let kept = vec![(0, false), (1, false), (2, true), (3, false), (9, false)];
+        station([false, false, true, true]);
+        assert_eq!(restore(true), (false, kept), "the file says on");
+        station([true, false, true, true]);
+        let kept = vec![(0, true), (1, false), (2, true), (3, false), (9, false)];
+        assert_eq!(restore(false), (true, kept), "CONTROL: the file says off");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -26434,7 +26523,11 @@ const STATION_PATHS: [&str; 3] = ["tqslPath", "js8SoundFiles", "wsjtxUdpAcceptOt
 /// The cost: a backup restored onto a new computer brings none of these, and the operator sets
 /// them in Settings there (the restore says so). The export still writes them, so an older build
 /// restores the file as it always did.
-const STATION_TX_SAFETY: [&str; 16] = [
+///
+/// Nor does a file turn on sending the set power again after a band or mode change
+/// (`keepSetPower`), which can overdrive an amplifier; it is each radio's own
+/// ([`keep_the_stations_power_switches`]).
+const STATION_TX_SAFETY: [&str; 17] = [
     "licenseClass",
     tempo_app::settings::LICENSE_CLASS_EXACT_KEY,
     "txWatchdogMin",
@@ -26446,6 +26539,7 @@ const STATION_TX_SAFETY: [&str; 16] = [
     "maxPowerCw",
     "maxPowerDigital",
     "maxPowerAm",
+    "keepSetPower",
     "parsecPresenceStop",
     "remoteStream",
     "tciServerTx",
@@ -26644,6 +26738,27 @@ fn settings_from_bundle(
     // for an upgraded file, note included; otherwise the live marker would keep its "heuristic".
     settings.move_prop_engine_in_memory();
     Ok(settings)
+}
+
+/// ⛔ A restore never turns on sending the set power again after a band or mode change
+/// ([`STATION_TX_SAFETY`]), and it is each radio's own, so each radio the bundle brings takes the
+/// station's answer for the radio with its id. A radio that is another model here, or that the
+/// station does not have, has it off.
+fn keep_the_stations_power_switches(
+    settings: &mut tempo_app::settings::Settings,
+    own: &tempo_app::settings::Settings,
+) {
+    for r in settings.radios.iter_mut() {
+        r.keep_set_power = own
+            .radios
+            .iter()
+            .any(|p| p.id == r.id && p.rig_model == r.rig_model && p.keep_set_power);
+    }
+    // The restore folds the flat field into the bundle's radio.
+    settings.keep_set_power = settings
+        .radios
+        .iter()
+        .any(|r| r.id == settings.active_radio && r.keep_set_power);
 }
 
 /// ⛔ A restore never sets a power cap ([`STATION_TX_SAFETY`]), and the caps are each radio's own,
@@ -26903,6 +27018,7 @@ fn restore_settings_bundle(
     keep_the_stations_profile_keys(&mut v, &station_ui);
     let mut settings = settings_from_bundle(v.get("settings").cloned().unwrap_or_default())?;
     keep_the_stations_power_caps(&mut settings, &own);
+    keep_the_stations_power_switches(&mut settings, &own);
     // ⛔ Nothing of the Open Spotting Network that is off at this station is started by the backup
     // (`apply_restored_settings`).
     // Where uploads start is kept beside the log, never in the settings, so a restore leaves it as

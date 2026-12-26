@@ -6376,6 +6376,8 @@ pub struct Engine {
     /// Desired RF output power as a 0.0–1.0 fraction; `None` = leave the rig's power
     /// alone. The radio loop applies it via `rig.set_power` when it changes.
     rf_power: Option<f32>,
+    /// A power was set since the radio loop last looked ([`Self::take_rf_power_asked`]).
+    rf_power_asked: bool,
     /// RF power as READ BACK from the rig (the knob's truth) — kept separate from
     /// the commanded `rf_power` so a 750 ms poll can never clobber a just-issued
     /// set that the radio loop hasn't applied yet.
@@ -9615,6 +9617,7 @@ impl Engine {
             ptt_released: std::collections::HashMap::new(),
             page_stops: std::collections::HashMap::new(),
             rf_power: None,
+            rf_power_asked: false,
             rig_rf_power: None,
             rig_rf_power_radio: None,
             rig_rf_power_floor_milli: None,
@@ -10167,6 +10170,12 @@ impl Engine {
         // `ensure_radio_profiles` can remap a stale id (else the "removed radio" guard is dead code).
         let live_source_radios = std::mem::take(&mut self.settings.radios);
         let live_active = self.settings.active_radio;
+        // The model of each radio before the save: one given another starts without
+        // `keep_set_power`, below.
+        let models_were: Vec<(u32, u32)> = live_source_radios
+            .iter()
+            .map(|p| (p.id, p.rig_model))
+            .collect();
         let live_pegged = self.settings.radio_pegged;
         // MSK144's F Tol is the FT cockpit's control, like JTTY's F Tol below: read before the
         // new settings land, so a form save keeps it.
@@ -10537,6 +10546,11 @@ impl Engine {
         // dead-CAT symptom that flipped to whichever radio was the monitor. `sync_flat_from_active`
         // copies rig/audio/rotator fields only (NOT dial/band/sideband), so the tune selection below is
         // unaffected.
+        // ⛔ Sending the set power again is the operator's yes for ONE radio (#707): given another
+        // model, or new to this station, it starts with that off.
+        for p in &mut self.settings.radios {
+            p.keep_set_power &= models_were.contains(&(p.id, p.rig_model));
+        }
         self.settings.sync_flat_from_active();
         let (app_dial, app_band, app_sideband) = if form_active == live_active {
             (
@@ -11879,7 +11893,10 @@ impl Engine {
         let mut drive_was = None;
         if let Some(p) = edited.radios.iter_mut().find(|p| p.id == id) {
             drive_was = Some(p.tx_level);
+            let model_was = p.rig_model;
             patch.apply_to(p);
+            // As in a form save: another model starts without it.
+            p.keep_set_power &= p.rig_model == model_was;
         }
         // Keep each radio's daemon ports distinct (a bumped port must not collide).
         edited.ensure_distinct_radio_ports();
@@ -17063,6 +17080,13 @@ impl Engine {
         // passes through here — so the cap cannot be bypassed.
         let ceiling = self.active_power_ceiling();
         self.rf_power = Some(frac.clamp(0.0, ceiling));
+        self.rf_power_asked = true;
+    }
+
+    /// Whether a power was set since the last call, be it the one that already stood: a radio that
+    /// brought a power of its own back is not on it any more (#707).
+    pub fn take_rf_power_asked(&mut self) -> bool {
+        std::mem::take(&mut self.rf_power_asked)
     }
 
     /// The RF power the radio loop should COMMAND, plus whether to FORCE the command even if it
@@ -81264,6 +81288,7 @@ mod tests {
             sstv_hold_data_submode: p.sstv_hold_data_submode,
             aprs_data_fm: p.aprs_data_fm,
             log_station_power_with_amp: Some(p.log_station_power_with_amp),
+            keep_set_power: Some(p.keep_set_power),
             pc_mic: None,
             pc_mic_device: None,
             pc_mic_gain_db: None,

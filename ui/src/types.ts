@@ -6189,6 +6189,9 @@ export interface Settings {
   /** Log Station power instead of the radio's measured power: an amplifier Nexus can't read is
    * inline (#534). Per radio, off by default; logging only. */
   logStationPowerWithAmp: boolean
+  /** Send the power set in Nexus again after a band or mode change, on a radio that brings its own
+   * back (the FT-991/991A, #707). Per radio, off by default; an amplifier can be overdriven by it. */
+  keepSetPower: boolean
   /** Phone's PTT feeds THIS computer's microphone to the radio (its transmit audio route), instead
    * of keying the radio's own microphone. Per radio (flat mirror of the active radio), off by
    * default; Phone only. */
@@ -7290,6 +7293,9 @@ export interface RadioProfile {
   /** Log Station power instead of the radio's measured power: an amplifier Nexus can't read is
    * inline (#534). Per radio, off by default; logging only. */
   logStationPowerWithAmp: boolean
+  /** Send the power set in Nexus again after a band or mode change, on a radio that brings its own
+   * back (the FT-991/991A, #707). Per radio, off by default; an amplifier can be overdriven by it. */
+  keepSetPower: boolean
   /** Phone's PTT feeds this computer's microphone to this radio. Off by default. */
   pcMic: boolean
   pcMicDevice: string

@@ -349,6 +349,54 @@ fn the_tx_power_ceiling_is_the_bound_radios_own_cap() {
     );
 }
 
+/// ⛔ "KEEP MY RF POWER WHEN THE BAND OR MODE CHANGES" IS EACH RADIO'S OWN, AND NEVER GOES ON BY ITSELF
+/// (#707): an amplifier can be overdriven by it. A station from before it has it off; a radio added
+/// while radio A has it on starts without it; a switch brings each radio's own; and a radio given
+/// another model loses it, by the form of the radio in use and by another radio's edit alike.
+/// CONTROL: a save that leaves the model alone keeps it.
+#[test]
+fn keeping_the_set_power_is_each_radios_own_and_never_starts_by_itself() {
+    assert!(old_file().radios.iter().all(|r| !r.keep_set_power));
+    assert!(!old_file().keep_set_power);
+    let mut e = Engine::new("KD9TAW", "EN52", 0);
+    e.settings.ensure_radio_profiles();
+    let form = |e: &mut Engine, change: &dyn Fn(&mut Settings)| {
+        let mut s = e.settings().clone();
+        change(&mut s);
+        e.apply_settings(s);
+    };
+    form(&mut e, &|s| s.rig_model = 1035);
+    form(&mut e, &|s| s.keep_set_power = true);
+    let b = e.add_radio();
+    let on = |e: &Engine| {
+        let r = &e.settings.radios;
+        (
+            e.settings.keep_set_power,
+            r[0].keep_set_power,
+            r[1].keep_set_power,
+        )
+    };
+    assert_eq!(on(&e), (true, true, false), "a radio added beside it");
+    e.set_active_radio(b);
+    assert_eq!(on(&e), (false, true, false), "radio B in use");
+    let edit = page_edit(&e, b, &[("rigModel", 1035.into())]);
+    e.update_radio_profile(b, edit).unwrap();
+    let edit = page_edit(&e, b, &[("keepSetPower", true.into())]);
+    e.update_radio_profile(b, edit).unwrap();
+    assert_eq!(on(&e), (true, true, true), "radio B's own switch");
+    e.set_active_radio(0);
+
+    form(&mut e, &|s| s.cw_wpm = 22);
+    assert_eq!(on(&e), (true, true, true), "CONTROL: another save");
+    let edit = page_edit(&e, b, &[("rigModel", 1042.into())]);
+    e.update_radio_profile(b, edit).unwrap();
+    assert_eq!(on(&e), (true, true, false), "radio B is another model now");
+    form(&mut e, &|s| s.rig_model = 1042);
+    assert_eq!(on(&e), (false, false, false), "and so is radio A");
+    form(&mut e, &|s| s.rig_model = 1035);
+    assert_eq!(on(&e), (false, false, false), "nor back by the old model");
+}
+
 /// ★ A KEYER PICKED IN THE CW COCKPIT SURVIVES THE NEXT SAVE. The cockpit's keyer pick writes the
 /// radio in use's keyer; the Settings form reads the radio's own (the read re-mirrors the active
 /// profile) and saves it back with whatever else it changed. Written to the flat field alone, the

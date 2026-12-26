@@ -7,6 +7,10 @@
 //!
 //! What each test asks: what stands on the RADIO at the end, and whether any level line went out
 //! while it was keyed.
+//!
+//! The microphone gain comes back by itself; the POWER only with the radio's own switch on
+//! (`Settings::keep_set_power`), which ships off. The scenes have it on; the tests from
+//! `switched_off_no_power_is_ever_sent_again` down are about it off, and about turning it.
 
 use super::*;
 
@@ -115,6 +119,7 @@ struct Scene {
     backend: MockBackend,
     station: StationSinks,
     radio: Arc<Mutex<Set>>,
+    addr: String,
     t: f64,
 }
 
@@ -162,6 +167,10 @@ impl Scene {
             let mut s = e.settings().clone();
             s.rig_model = model;
             e.apply_settings(s);
+            // After the model, as an operator does: a radio given another model starts with it off.
+            let mut s = e.settings().clone();
+            s.keep_set_power = true;
+            e.apply_settings(s);
             e.set_license_class("extra");
             e.set_operating_mode("phone", false);
             e.set_frequency(14.250, "20m", "USB");
@@ -180,6 +189,7 @@ impl Scene {
             backend: MockBackend::new(),
             station: StationSinks::new(),
             radio,
+            addr,
             t,
         };
         s.run(6_000.0);
@@ -190,6 +200,36 @@ impl Scene {
         let mut s = Self::new(model);
         s.set(0.5, 0.4);
         s
+    }
+    /// The same, with the power switch off, as it ships.
+    fn switched_off(model: u32) -> Self {
+        let mut s = Self::with_levels(model);
+        s.keep_power(false);
+        s.run(1_500.0);
+        s.radio().log.clear();
+        s
+    }
+    /// The radio's own switch, saved from Settings.
+    fn keep_power(&mut self, on: bool) {
+        let mut e = self.eng();
+        let mut set = e.settings().clone();
+        set.keep_set_power = on;
+        e.apply_settings(set);
+    }
+    /// The power the screens show.
+    fn shown(&self) -> f32 {
+        self.eng()
+            .snapshot()
+            .radio
+            .rf_power
+            .expect("a power is shown")
+    }
+    fn power_writes(&self) -> Vec<String> {
+        self.writes()
+            .into_iter()
+            .map(|(l, _)| l)
+            .filter(|l| l.starts_with("L RFPOWER"))
+            .collect()
     }
     fn set(&mut self, power: f32, mic: f32) {
         {
@@ -217,7 +257,14 @@ impl Scene {
     }
     /// `ms` of loop time, in 50 ms ticks.
     fn run(&mut self, ms: f64) {
-        let (sinks, mut ra, mut rr) = (no_sinks(), mock_reopen_audio(), mock_reopen_rig());
+        let (sinks, mut ra) = (no_sinks(), mock_reopen_audio());
+        // A second radio, once switched to, is this same stand-in.
+        let addr = self.addr.clone();
+        let mut rr = move |_: &Transport, _: bool| {
+            let mut rig = Rig::rigctld(&addr);
+            rig.set_slow_transport(false);
+            (rig, None, CatProbe::status(Some(true), "connected"))
+        };
         let end = self.t + ms;
         while self.t < end {
             self.t += 50.0;
@@ -564,4 +611,323 @@ fn a_refused_level_costs_no_storm() {
     let keys_asked = s.radio().log.iter().filter(|(l, _)| l == "t").count();
     assert!(s.writes().len() <= 4, "{:?}", s.writes());
     assert!(keys_asked <= 16, "asked {keys_asked} times in ten seconds");
+}
+
+/// ⭐ SWITCHED OFF, AS IT SHIPS: NOT ONE POWER WRITE, whatever brought the radio's own power back, and
+/// the screens show the power the radio is on, never the one Nexus set before. The microphone gain
+/// comes back all the same (except in CW, which has none).
+#[test]
+fn switched_off_no_power_is_ever_sent_again() {
+    type Change = fn(&mut Scene);
+    let changes: [(&str, Change, f32, bool); 8] = [
+        (
+            "band in Nexus",
+            |s| s.eng().set_frequency(7.200, "40m", "LSB"),
+            1.0,
+            true,
+        ),
+        (
+            "band, put back late",
+            |s| {
+                s.radio().late = 1;
+                s.eng().set_frequency(7.200, "40m", "LSB");
+            },
+            1.0,
+            true,
+        ),
+        (
+            "less power there",
+            |s| s.eng().set_frequency(18.130, "17m", "USB"),
+            0.3,
+            true,
+        ),
+        (
+            "FM in Nexus",
+            |s| s.eng().request_sideband_override(Some("FM")),
+            1.0,
+            true,
+        ),
+        (
+            "CW in Nexus",
+            |s| {
+                s.eng().set_operating_mode("cw", false);
+            },
+            1.0,
+            false,
+        ),
+        ("band key", |s| s.radio().tune(7_200_000), 1.0, true),
+        ("mode key", |s| s.radio().set_mode("FM"), 1.0, true),
+        (
+            "memory",
+            |s| {
+                let mut r = s.radio();
+                r.tune(146_520_000);
+                r.set_mode("FM");
+            },
+            1.0,
+            true,
+        ),
+    ];
+    for (what, change, own, voice) in changes {
+        for wait in [0.0, 750.0, 1_500.0, 2_250.0] {
+            let mut s = Scene::switched_off(FT991);
+            s.run(wait);
+            change(&mut s);
+            s.run(8_000.0);
+            assert_eq!(s.power_writes(), Vec::<String>::new(), "{what}, {wait} ms");
+            assert_eq!(
+                s.on_radio().0,
+                own,
+                "{what}, {wait} ms: the radio's own power"
+            );
+            assert_eq!(s.shown(), own, "{what}, {wait} ms: the power shown");
+            if voice {
+                assert_eq!(s.on_radio().1, 0.4, "{what}, {wait} ms: {:?}", s.writes());
+            }
+        }
+    }
+}
+
+/// …and it is shown soon: at the first reading after the change, under a second.
+#[test]
+fn switched_off_the_radios_own_power_shows_within_a_second() {
+    for wait in [0.0, 250.0, 500.0] {
+        let mut s = Scene::switched_off(FT991);
+        s.run(wait);
+        s.eng().set_frequency(7.200, "40m", "LSB");
+        s.run(1_000.0);
+        assert_eq!(s.shown(), 1.0, "{wait} ms");
+    }
+}
+
+/// Switched off, with FT8 transmission armed and with a key held across the change: still nothing.
+#[test]
+fn switched_off_no_power_is_sent_around_an_over() {
+    let mut s = Scene::switched_off(FT991);
+    {
+        let mut e = s.eng();
+        e.set_operating_mode("digital", false);
+        e.set_tier(Tier::Ft8);
+        e.set_frequency(14.074, "20m", "USB");
+        e.set_tx_enabled(true);
+    }
+    s.run(30_000.0);
+    s.radio().stack = vec![("40m", 0.2, 0.9)];
+    s.radio().log.clear();
+    s.radio().tune(7_074_000);
+    for _ in 0..30 {
+        s.run(1_000.0);
+        s.eng().set_tx_enabled(true);
+    }
+    assert_eq!((s.on_radio().0, s.shown()), (0.2, 0.2), "FT8");
+    assert_eq!(s.power_writes(), Vec::<String>::new(), "FT8");
+
+    let mut s = Scene::switched_off(FT991);
+    {
+        let mut r = s.radio();
+        r.tune(7_200_000);
+        r.keyed = true;
+    }
+    s.run(3_000.0);
+    s.radio().keyed = false;
+    s.run(6_000.0);
+    s.none_into_a_key();
+    assert_eq!((s.on_radio().0, s.shown()), (1.0, 1.0), "microphone");
+    assert_eq!(s.power_writes(), Vec::<String>::new(), "microphone");
+}
+
+/// Switched off, a tune at reduced power right after a band change gives the radio ITS power back, as
+/// Nexus always did, and not the one set in Nexus on the band before.
+#[test]
+fn switched_off_a_tune_gives_the_radios_own_power_back() {
+    for wait in [100.0, 800.0, 3_000.0] {
+        let mut s = Scene::switched_off(FT991);
+        {
+            let mut e = s.eng();
+            let mut set = e.settings().clone();
+            set.tune_power_pct = Some(10);
+            e.apply_settings(set);
+            e.set_tx_enabled(true);
+        }
+        s.run(3_000.0);
+        s.radio().stack = vec![("40m", 0.3, 0.9)];
+        s.eng().set_frequency(7.200, "40m", "LSB");
+        s.run(wait);
+        s.eng().set_tune(true);
+        s.run(2_000.0);
+        assert!(s.radio().keyed, "premise: the tune is on the air");
+        assert_eq!(s.radio().power, 0.1, "wait {wait}: the tune's level");
+        s.eng().set_tune(false);
+        s.run(5_000.0);
+        assert_eq!(
+            (s.on_radio().0, s.shown()),
+            (0.3, 0.3),
+            "wait {wait}: {:?}",
+            s.writes()
+        );
+    }
+}
+
+/// ⭐ TURNING THE SWITCH SENDS NOTHING. On, at any moment around a band change: the radio's own power
+/// stands, also over the next changes, until the operator sets the power in Nexus; then it holds.
+/// Turned on while the radio is on Nexus's power, it holds from the next change.
+#[test]
+fn turning_the_switch_on_sends_nothing() {
+    for after in [0.0, 50.0, 400.0, 750.0, 1_500.0, 5_000.0] {
+        let mut s = Scene::switched_off(FT991);
+        s.eng().set_frequency(7.200, "40m", "LSB");
+        s.run(after);
+        s.keep_power(true);
+        s.run(8_000.0);
+        assert_eq!(s.power_writes(), Vec::<String>::new(), "{after} ms after");
+        s.eng().set_frequency(18.130, "17m", "USB");
+        s.run(5_000.0);
+        assert_eq!(
+            s.power_writes(),
+            Vec::<String>::new(),
+            "{after} ms: next band"
+        );
+        assert_eq!(s.shown(), 0.3, "{after} ms: the radio's own on 17 m");
+        s.set(0.6, 0.4);
+        s.eng().set_frequency(14.250, "20m", "USB");
+        s.run(5_000.0);
+        assert_eq!(s.on_radio().0, 0.6, "{after} ms: held once set");
+    }
+    let mut s = Scene::switched_off(FT991);
+    s.keep_power(true);
+    s.run(3_000.0);
+    assert_eq!(s.power_writes(), Vec::<String>::new());
+    s.eng().set_frequency(7.200, "40m", "LSB");
+    s.run(5_000.0);
+    assert_eq!(s.on_radio().0, 0.5, "on Nexus's power when turned on: held");
+}
+
+/// …nor does turning it on or off during an over: nothing goes out then, and a power that was waiting
+/// for the key to end is not sent after all once the switch is off.
+#[test]
+fn turning_the_switch_in_an_over_sends_nothing() {
+    for on in [true, false] {
+        // The change comes at each tenth of the poll's round.
+        for step in 0..10 {
+            let mut s = Scene::with_levels(FT991);
+            s.keep_power(!on);
+            s.run(1_500.0 + f64::from(step) * 100.0);
+            s.radio().log.clear();
+            {
+                let mut r = s.radio();
+                r.tune(7_200_000);
+                r.keyed = true;
+            }
+            s.run(3_000.0);
+            s.keep_power(on);
+            s.run(2_000.0);
+            assert_eq!(
+                s.power_writes(),
+                Vec::<String>::new(),
+                "on {on}, step {step}: keyed"
+            );
+            s.radio().keyed = false;
+            if !on {
+                s.run(6_000.0);
+                assert_eq!(
+                    s.power_writes(),
+                    Vec::<String>::new(),
+                    "step {step}: after the key"
+                );
+                assert_eq!(s.on_radio().0, 1.0, "step {step}: the radio's own");
+            }
+        }
+    }
+}
+
+/// ⭐ THE SLIDER ALWAYS REACHES THE RADIO. The radio went to its own power, and the operator puts the
+/// slider on exactly the value Nexus sent last: it goes out, once, and the screen follows the radio.
+/// Without it the slider stood on a power the radio did not have. In an over it waits for the end.
+#[test]
+fn the_slider_on_the_value_sent_last_reaches_the_radio() {
+    for on in [false, true] {
+        for keyed in [false, true] {
+            let mut s = Scene::switched_off(FT991);
+            s.eng().set_frequency(7.200, "40m", "LSB");
+            s.run(4_000.0);
+            s.keep_power(on);
+            s.run(2_000.0);
+            assert_eq!(s.shown(), 1.0, "premise: the radio's own is shown");
+            if keyed {
+                let mut e = s.eng();
+                e.set_tx_enabled(true);
+                e.set_ptt(true);
+            }
+            s.run(500.0);
+            s.eng().set_rf_power(0.5);
+            s.run(3_000.0);
+            if keyed {
+                assert!(s.radio().keyed, "premise: keyed");
+                assert_eq!(s.power_writes(), Vec::<String>::new(), "not into the over");
+                s.eng().set_ptt(false);
+                s.run(3_000.0);
+            }
+            s.none_into_a_key();
+            assert_eq!(
+                s.power_writes(),
+                ["L RFPOWER 0.500"],
+                "on {on}, keyed {keyed}"
+            );
+            assert_eq!((s.on_radio().0, s.shown()), (0.5, 0.5));
+        }
+    }
+    // Set right after the change, before Nexus has read the radio's own: it goes out too, once, and
+    // no later change sends it again.
+    let mut s = Scene::switched_off(FT991);
+    s.eng().set_frequency(7.200, "40m", "LSB");
+    s.run(100.0);
+    s.eng().set_rf_power(0.5);
+    s.run(3_000.0);
+    assert_eq!((s.on_radio().0, s.shown()), (0.5, 0.5), "at once");
+    s.eng().set_frequency(18.130, "17m", "USB");
+    s.run(5_000.0);
+    assert_eq!(s.power_writes(), ["L RFPOWER 0.500"], "once");
+    // CONTROL: any other radio takes a value set again as before, not at all.
+    for model in [1042, 3073, 0] {
+        let mut s = Scene::switched_off(model);
+        s.eng().set_frequency(7.200, "40m", "LSB");
+        s.run(4_000.0);
+        s.eng().set_rf_power(0.5);
+        s.run(3_000.0);
+        assert_eq!(s.power_writes(), Vec::<String>::new(), "model {model}");
+    }
+}
+
+/// Two FT-991As, each with its own switch: the one in use decides.
+#[test]
+fn each_radio_has_its_own_switch() {
+    let mut s = Scene::with_levels(FT991);
+    let b = {
+        let mut e = s.eng();
+        let b = e.add_radio();
+        let mut p = serde_json::to_value(&e.settings().radios[0]).unwrap();
+        p["keepSetPower"] = serde_json::json!(false);
+        e.update_radio_profile(b, serde_json::from_value(p).unwrap())
+            .unwrap();
+        b
+    };
+    // As the loop hands over between two connected radios.
+    s.eng().set_active_radio(b);
+    s.state.reset_for_handoff();
+    s.run(8_000.0);
+    s.radio().log.clear();
+    s.eng().set_frequency(7.200, "40m", "LSB");
+    s.run(6_000.0);
+    assert_eq!(
+        s.on_radio().1,
+        0.4,
+        "premise: radio B is driven, its mic gain is back"
+    );
+    assert_eq!(s.power_writes(), Vec::<String>::new(), "radio B's is off");
+    s.eng().set_active_radio(0);
+    s.state.reset_for_handoff();
+    s.run(8_000.0);
+    s.eng().set_frequency(18.130, "17m", "USB");
+    s.run(6_000.0);
+    assert_eq!(s.on_radio().0, 0.5, "radio A's is on: {:?}", s.writes());
 }

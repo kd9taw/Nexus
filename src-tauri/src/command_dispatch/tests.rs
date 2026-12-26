@@ -833,6 +833,7 @@ const TX_GUARDS: &[Change] = &[
     ("max_power_cw", |s| s.max_power_cw = Some(0.9)),
     ("max_power_digital", |s| s.max_power_digital = Some(0.9)),
     ("max_power_am", |s| s.max_power_am = Some(0.9)),
+    ("keep_set_power", |s| s.keep_set_power = true),
     ("license_class", |s| {
         s.license_class = tempo_app::settings::LicenseClass::Extra
     }),
@@ -1497,6 +1498,40 @@ fn a_save_from_afar_keeps_the_shacks_amp_tx_delay() {
         flagged.contains(&"ampTxDelayMs"),
         "the delay is not shown as set at the station"
     );
+}
+
+/// "Keep my RF power when the band or mode changes" (#707) is the station's: whether an amplifier
+/// behind the radio can take it is known at the shack. A save or one radio's edit from afar keeps
+/// the shack's answer for that radio, and the client's form shows it as set at the station.
+/// CONTROL: the shack's own edit takes it.
+#[test]
+fn a_save_from_afar_keeps_whether_the_set_power_is_kept() {
+    let mut shack = two_radio_shack();
+    shack.radios[1].keep_set_power = true;
+    let afar = Afar {
+        stand_down: 3,
+        starts_voided: 0,
+    };
+    for (radio, stands) in [(0, false), (1, true)] {
+        let mut save = shack.clone();
+        save.active_radio = radio;
+        save.keep_set_power = !stands;
+        keep_the_shacks_settings(&shack, &mut save, Some(&afar));
+        assert_eq!(save.keep_set_power, stands, "a save, radio {radio}");
+        let mut patch = serde_json::to_value(&shack.radios[radio as usize]).unwrap();
+        patch["keepSetPower"] = json!(!stands);
+        let asked: tempo_app::settings::RadioProfilePatch = serde_json::from_value(patch).unwrap();
+        for (from, want) in [(Some(&afar), stands), (None, !stands)] {
+            let mut patch = asked.clone();
+            keep_the_shacks_radio_ptt(&shack, radio, &mut patch, from);
+            let mut e = tempo_app::engine::Engine::with_settings(shack.clone());
+            e.update_radio_profile(radio, patch).unwrap();
+            let got = e.settings().radios[radio as usize].keep_set_power;
+            assert_eq!(got, want, "an edit, radio {radio}, afar {}", from.is_some());
+        }
+    }
+    let flagged = station_only_settings(Some(&afar), &shack).unwrap();
+    assert!(flagged.contains(&"keepSetPower"));
 }
 
 /// ⛔ THE OPEN SPOTTING NETWORK IS SET AT THE SHACK ONLY. Taking part is the operator's consent to

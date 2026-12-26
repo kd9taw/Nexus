@@ -100,6 +100,7 @@ export const SETTINGS_KEYS = [
   'sstvHoldDataSubmode',
   'aprsDataFm',
   'logStationPowerWithAmp',
+  'keepSetPower',
   'setRigMode',
   'operatingMode',
   'licenseClass',
@@ -427,6 +428,8 @@ export const NEWER_SETTINGS = {
   // A station that predates the "an amplifier Nexus can't read is inline" switch logs the radio's
   // measured power: that setting off.
   logStationPowerWithAmp: false,
+  // …and one that predates keeping the set power over a band change never sends it again: off.
+  keepSetPower: false,
   // A station that predates the Open Spotting Network neither asks for scores nor sends a record:
   // both of its switches off, as they ship.
   osn: { takePart: false, showScores: false },
@@ -578,6 +581,7 @@ export const SETTINGS_SHAPES = {
   "sstvHoldDataSubmode": "boolean",
   "aprsDataFm": "boolean",
   "logStationPowerWithAmp": "boolean",
+  "keepSetPower": "boolean",
   "setRigMode": "boolean",
   "operatingMode": "string",
   "licenseClass": "string",
