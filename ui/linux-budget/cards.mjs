@@ -8,15 +8,17 @@
 //
 // WHAT IT ASKS (probe/settings-cards.mjs, which the Settings probe asks of Chrome too): on every page, at 1366×768,
 // 1920×1080 and 2560×1440, with the help shut (English, French) and open (German): no card stands in two columns, and its
-// "?" stands in it. Then on every page every "?" and Radio's split choice is pressed: nothing pressed leaves its place, no card is split by it.
+// "?" stands in it; nor does one stand off the page, there, in two windows a third of a pixel too narrow for another column, or
+// on any page a quarter of one under each such width or narrowed past it after a press. Then on every page every "?" and
+// Radio's split choice is pressed: nothing pressed leaves its place, no card is split by it.
 //
 // THE CONTROLS, every run: with the rules taken away a card must read as split, and with the page pushed down at every
-// press the pressed must read as moved.
+// press the pressed must read as moved; with every card made to open a column some must read as off the page.
 //
 // usage: scripts/webkit-probe [--shots DIR]     (pictures of Radio, at each size)
-// exit: 0 whole · 1 a card torn, a "?" astray or a press that moved · 2 could not measure (which is red too)
+// exit: 0 whole · 1 a card torn or off the page, a "?" astray or a press that moved · 2 could not measure (which is red too)
 // needs: npm --prefix ui ci, and from the distribution: python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1 xvfb xauth
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { createServer } from 'node:http'
 import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -25,7 +27,7 @@ import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import { build } from 'vite'
 import { ALL_FEATURES, UI, stubApi } from '../probe/realapp.mjs'
-import { LOOSEN, SPLIT, TIGHTEN, pressAll } from '../probe/settings-cards.mjs'
+import { CROWD, HAIR, LOOSEN, NARROW, SPLIT, TIGHTEN, pressAll } from '../probe/settings-cards.mjs'
 
 const args = process.argv.slice(2)
 const shots = args[0] === '--shots' && args[1] ? resolve(args[1]) : null
@@ -45,6 +47,13 @@ let code = 0
 const red = (why) => { console.error(`webkit-probe: RED ${why}`); code = 1 }
 let stub, dist, server, child
 try {
+  // Said by name before anything is built: without them the window only "ended".
+  const has = (cmd, args) => spawnSync(cmd, args, { stdio: 'ignore' }).status === 0
+  const missing = [['xvfb-run', ['--help'], 'xvfb'], ['xauth', ['-V'], 'xauth'],
+    ['/usr/bin/python3', ['-c', 'import gi'], 'python3-gi'],
+    ['/usr/bin/python3', ['-c', "import gi; gi.require_version('Gtk', '3.0')"], 'gir1.2-gtk-3.0'],
+    ['/usr/bin/python3', ['-c', "import gi; gi.require_version('WebKit2', '4.1')"], 'gir1.2-webkit2-4.1']].filter(([cmd, args]) => !has(cmd, args)).map((m) => m[2])
+  if (missing.length) throw new Error(`this computer lacks ${missing.join(', ')}: install ${missing.length > 1 ? 'them' : 'it'} from the distribution`)
   stub = await stubApi(`webkitcards${process.pid}`)
   dist = await mkdtemp(join(tmpdir(), 'nexus-webkit-cards-'))
   await build({ root: UI, configFile: join(UI, 'vite.config.ts'), logLevel: 'error', plugins: [stub.swap],
@@ -75,7 +84,7 @@ try {
   const ask = (q) => { child.stdin.write(JSON.stringify(q) + '\n'); return answer() }
   console.log(`webkit-probe: ${(await answer()).engine}`)
 
-  let looked = 0, pressed = 0
+  let looked = 0, pressed = 0, narrowed = 0
   for (const size of SIZES) for (const [locale, help] of [['en', 'off'], ['fr', 'off'], ['de', 'on']]) {
     const where = `${size.join('×')} in ${locale}, help ${help === 'on' ? 'open' : 'shut'}`
     await ask({ size, storage: storage({ 'nexus.locale': locale, 'nexus.settings.helpAlways': help }) })
@@ -85,6 +94,12 @@ try {
       looked += m.cards
       if (!m.cards) throw new Error(`${where}: page ${i} drew no card`)
       if (m.split.length) red(`${where}, ${m.page}: torn in two: ${m.split.join(', ')}`)
+      if (m.outside.length) red(`${where}, ${m.page}: off the page: ${m.outside.join(', ')}`)
+      if (locale === 'en') {
+        const n = await ask({ js: NARROW })
+        narrowed += n.tried
+        if (n.wrong.length) red(`${where}, ${m.page}: ${n.wrong.join('; ')}`)
+      }
       if (m.stray.length) red(`${where}, ${m.page}: the "?" stands away from its card: ${m.stray.join(', ')}`)
       if (shots && m.page === 'Radio') {
         await mkdir(shots, { recursive: true })
@@ -102,11 +117,22 @@ try {
       await ask({ js: LOOSEN })
       if (!(await ask({ js: SPLIT(2) })).split.length) red('control: with the rules taken away no card of Radio read as split, so none could be seen')
       await ask({ js: TIGHTEN })
+      await ask({ js: CROWD })
+      if (!(await ask({ js: SPLIT(5) })).outside.length) red('control: with every card at the head of a column none of FT8 read as off the page, so none could be seen')
+      await ask({ js: TIGHTEN })
       if (!(await pressAll((js) => ask({ js }), true)).moved.length) red('control: with the page pushed down at every press nothing read as moved, so nothing could be seen to')
     }
   }
   if (!pressed) throw new Error('nothing was pressed')
-  console.log(`webkit-probe: ${looked} cards looked at, ${pressed} presses`)
+  if (!narrowed) throw new Error('no page was narrowed past a column')
+  for (const [w, scale] of HAIR) {
+    await ask({ size: [w, 1000], storage: storage({ 'nexus-ui-scale-mode': scale }) })
+    for (let i = 0; i < PAGES; i++) {
+      const m = await ask({ js: SPLIT(i) })
+      if (m.split.length + m.outside.length) red(`${w} px wide at scale ${scale}, ${m.page}: torn or off the page: ${[...m.split, ...m.outside].join(', ')}`)
+    }
+  }
+  console.log(`webkit-probe: ${looked} cards looked at, ${pressed} presses, ${narrowed} widths narrowed past`)
 } catch (e) {
   console.error(`webkit-probe: RED, NOT MEASURED: ${e.stack ?? e}`)
   code = 2

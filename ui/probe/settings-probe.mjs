@@ -53,7 +53,10 @@
 //      three sizes, with the help shut (English, French) and open (German): no card stands in two columns and its "?" stands
 //      in it. At the first two in English every "?" and Radio's split choice is pressed: nothing pressed leaves its
 //      place, no card is split by it. Its controls: the rules that hold a card whole taken away, and the page pushed
-//      down at every press, must be seen. The same is asked of WebKitGTK, which tore cards where Chrome did not, by `scripts/webkit-probe`.
+//      down at every press, must be seen, and every card made to open a column must read as off the page.
+//      No card stands off the page either: not in two windows a third of a pixel too narrow for another column, nor on any
+//      page a quarter of one under each such width or narrowed past it after a press. The same is asked of WebKitGTK,
+//      which tore cards where Chrome did not, by `scripts/webkit-probe`.
 //
 // THE CONTROL, run every time: a planted 4000 px element in the scroller must read as a sideways scroll, and a
 // search for a section must be able to fail (a label nobody has finds no hit); if either cannot fail the probe says
@@ -63,8 +66,8 @@
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { startApp, sleep } from './realapp.mjs'
-import { LOOSEN, SPLIT, TIGHTEN, pressAll } from './settings-cards.mjs'
-import { BELOW_FLOOR, FHD, FLOOR, MID, QHD, UWQHD } from './sizes.mjs'
+import { CROWD, HAIR, LOOSEN, NARROW, SPLIT, TIGHTEN, pressAll } from './settings-cards.mjs'
+import { BELOW_FLOOR, FHD, FLOOR, MID, QHD, UWQHD, at } from './sizes.mjs'
 
 const SIZES = [FLOOR, FHD, UWQHD]
 const PIN = { 'nexus-ui-scale-mode': '100' }
@@ -261,6 +264,7 @@ try {
   }
 
   // ── 14. every card in one piece, and what is pressed stays where it is ───────────────────────
+  let narrowed = 0
   for (const size of SIZES) for (const [locale, help] of [['en', 'off'], ['fr', 'off'], ['de', 'on']]) {
     const where = `${size.name} in ${locale}, help ${help === 'on' ? 'open' : 'shut'}`
     const p = await openSettings(size, { 'nexus.locale': locale, 'nexus.settings.helpAlways': help })
@@ -270,7 +274,13 @@ try {
       const m = await ask(SPLIT(i))
       if (!m.cards) never(`${where}: ${reg.SETTINGS_TABS[i].label} drew no card`)
       if (m.split.length) red(`${where}, ${m.page}: split over two columns: ${m.split.join(', ')}`)
+      if (m.outside.length) red(`${where}, ${m.page}: off the page: ${m.outside.join(', ')}`)
       if (m.stray.length) red(`${where}, ${m.page}: the "?" stands away from its card: ${m.stray.join(', ')}`)
+      if (help === 'off' && locale === 'en') {
+        const n = await ask(NARROW)
+        narrowed += n.tried
+        if (n.wrong.length) red(`${where}, ${m.page}: ${n.wrong.join('; ')}`)
+      }
       if (locale !== 'en' || size === UWQHD) continue
       const q = await pressAll(ask)
       if (q.split.length) red(`${where}, ${m.page}: split over two columns by a press: ${q.split.join(', ')}`)
@@ -280,7 +290,21 @@ try {
       await p.evaluate(LOOSEN)
       if (!(await ask(SPLIT(2))).split.length) red('control: with the rules taken away no card of Radio read as split, so none could be seen')
       await p.evaluate(TIGHTEN)
+      await p.evaluate(CROWD)
+      if (!(await ask(SPLIT(5))).outside.length) red('control: with every card at the head of a column none of FT8 read as off the page, so none could be seen')
+      await p.evaluate(TIGHTEN)
       if (!(await pressAll(ask, true)).moved.length) red('control: with the page pushed down at every press nothing read as moved, so nothing could be seen to')
+    }
+    await p.close()
+  }
+
+  if (!narrowed) never('no page was narrowed past a column')
+  for (const [w, scale] of HAIR) {
+    const p = await openSettings(at(w, 1000, 100), { 'nexus-ui-scale-mode': scale })
+    if (!p) continue
+    for (let i = 0; i < reg.SETTINGS_TABS.length; i++) {
+      const m = JSON.parse(await p.evaluate(SPLIT(i)))
+      if (m.split.length + m.outside.length) red(`${w} px wide at scale ${scale}, ${m.page}: split or off the page: ${[...m.split, ...m.outside].join(', ')}`)
     }
     await p.close()
   }
