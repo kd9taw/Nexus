@@ -17,6 +17,9 @@
 //! * ⛔ Only a key Nexus can see holds it: its own, and one at the radio where the radio reports it
 //!   (its PTT read, or the uplink read back as its dial). A microphone on a radio keyed by RTS or
 //!   DTR, or with no PTT read, is not seen, and one just keyed is not seen until the next read.
+//! * Behind a CW message, and an over under VOX, the radio unkeys itself: the pick waits out a hang time
+//!   of a second, and longer where the radio reads as transmitting. A longer hang on a radio that does
+//!   not say so is not seen.
 
 use super::*;
 

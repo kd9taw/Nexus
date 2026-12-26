@@ -214,7 +214,8 @@ fn a_bird_picked_during_an_over_goes_out_behind_it() {
                 p.release(key);
                 let into = p.until_key_up(key);
                 let from = p.wire().len();
-                p.go(4, |_| {});
+                // Behind a CW message, the radio's own hang time.
+                p.go(if key == Key::Cw { 9 } else { 4 }, |_| {});
                 let sent = writes(&p.wire()[from..]);
                 let at = |l: String| sent.iter().position(|s| *s == l);
                 let uplink = at(format!("I {}", bird.uplink_centre_hz));
@@ -236,6 +237,113 @@ fn a_bird_picked_during_an_over_goes_out_behind_it() {
         }
     }
     assert!(bad.is_empty(), "{} bad:\n{}", bad.len(), bad.join("\n"));
+}
+
+/// How an over ends that the radio keys by itself.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum End {
+    Message,
+    /// Stop TX in the middle of a CW message.
+    Stopped,
+    /// A tune under VOX, let go.
+    Vox,
+}
+
+/// ⛔ THE RADIO GOES ON TRANSMITTING BEHIND A CW WORD AND BEHIND AUDIO UNDER VOX, for its own hang time,
+/// and not every radio says so. The pick used to go out in the step the last word was reckoned to end.
+/// It waits out a second, and longer where the radio reads as transmitting. No key goes out between.
+#[test]
+fn a_pick_waits_out_the_radio_s_own_hang_time() {
+    let mut bad = Vec::new();
+    for scene in RADIOS {
+        for end in [End::Message, End::Stopped, End::Vox] {
+            // How long the radio transmits on, and says so.
+            for hang_ms in [0.0, 1_800.0] {
+                let case = format!("{} {end:?} {hang_ms}", scene.model);
+                let cw = end != End::Vox;
+                let mut p = if cw {
+                    Pass::on_the_air(scene, Key::Cw, true)
+                } else {
+                    let mut p = Pass::new(scene);
+                    p.pick();
+                    p.rig.set_ptt_mode(PttMode::Vox);
+                    p.press(Key::Tune);
+                    p.go(5, |_| {});
+                    p
+                };
+                let (now, on) = (p.clock_ms, p.transmits_on());
+                p.go(2, |e| pick(e, "NEXT", 1, OTHER, true, now));
+                assert!(p.waits(), "{case}: scene");
+                match end {
+                    End::Message => {}
+                    End::Stopped => p.go(1, |e| e.halt_tx()),
+                    End::Vox => p.go(1, |e| e.set_tune(false)),
+                }
+                while end == End::Message && p.keyed(Key::Cw) {
+                    p.go(1, |_| {});
+                }
+                let (ended, from, keys) = (p.now, p.wire().len(), p.keyed_hz().len());
+                let mut into = Vec::new();
+                while p.waits() && p.now < ended + 10_000.0 {
+                    p.vfos().lock().unwrap().keyed = p.now < ended + hang_ms;
+                    p.go(1, |e| {
+                        e.set_ptt(true);
+                    });
+                    if p.waits() {
+                        into = writes(&p.wire()[from..]);
+                    }
+                }
+                let after = p.now - ended;
+                if !into.is_empty() || after < hang_ms.max(1_000.0) || after > hang_ms + 1_600.0 {
+                    bad.push(format!("{case}: made after {after} ms, {into:?}"));
+                }
+                if p.transmits_on() == on {
+                    p.go(3, |_| {});
+                }
+                for _ in 0..10 {
+                    p.go(1, |e| {
+                        e.set_ptt(true);
+                    });
+                }
+                let on = p.keyed_hz()[keys..].to_vec();
+                if on.iter().any(|hz| *hz != OTHER.uplink_centre_hz)
+                    || (end == End::Message && on.is_empty())
+                {
+                    bad.push(format!("{case}: keyed on {on:?}"));
+                }
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{} bad:\n{}", bad.len(), bad.join("\n"));
+}
+
+/// The words of the message go out as they do with no pick waiting, each in the same step, on a radio
+/// that reports its transmitter on between them too.
+#[test]
+fn a_waiting_pick_holds_up_no_word_of_the_message() {
+    for scene in RADIOS {
+        let words = |picked: bool| {
+            let mut p = Pass::on_the_air(scene, Key::Cw, true);
+            let now = p.clock_ms;
+            let mut sent = Vec::new();
+            for step in 0..200 {
+                if step == 2 && picked {
+                    p.go(0, |e| pick(e, "NEXT", 1, OTHER, true, now));
+                }
+                p.vfos().lock().unwrap().keyed = p.keyed(Key::Cw);
+                p.go(1, |_| {});
+                let n = p.wire().iter().filter(|l| l.starts_with("b ")).count();
+                sent.push(n);
+                if !p.keyed(Key::Cw) {
+                    break;
+                }
+            }
+            sent
+        };
+        let alone = words(false);
+        assert_eq!(alone.last(), Some(&8), "{scene:?}: scene");
+        assert_eq!(words(true), alone, "{scene:?}");
+    }
 }
 
 /// ⛔ Between the key going up and the uplink taken no key goes out, with the PTT pressed again at once.

@@ -6963,6 +6963,11 @@ struct RadioLoop {
     split_waits: bool,
     /// A picked bird waits for the radio to stop transmitting ([`RadioLoop::hold_sat_picks`]).
     pick_waits: bool,
+    /// The radio is on the air by its own keyer or VOX, for an over of Nexus's. (As the last step
+    /// began, as the next.)
+    keyed_by_itself: bool,
+    /// …and until when, once that over has ended, it may go on transmitting: its hang time.
+    hangs_until: f64,
     split_waits_for_cw: bool,
     /// Every split change waits for the radio to stop transmitting, as of the top of this tick
     /// ([`Self::split_waits`], `Engine::hold_split_changes`): the owed split off's resend waits with
@@ -7767,6 +7772,8 @@ impl RadioLoop {
             split_write_pending: false,
             split_waits: false,
             pick_waits: false,
+            keyed_by_itself: false,
+            hangs_until: 0.0,
             split_waits_for_cw: false,
             hold_split: false,
             retune_held: false,
@@ -12703,14 +12710,33 @@ impl RadioLoop {
     /// by the step whole, as one made between two steps is.
     fn hold_sat_picks(&mut self, engine: &Arc<Mutex<Engine>>, rig: &Rig, now: f64) {
         let mut eng = engine_lock(engine);
-        let keyed =
-            !self.may_move_the_vfo(&eng, now) || rig.keyed || self.atu_cycle_left(now).is_some();
+        // ⛔ BEHIND A CW WORD OR AUDIO UNDER VOX THE RADIO UNKEYS ITSELF, a hang time later, and not
+        // every radio says when. (Under a PTT of Nexus's the release is the end.)
+        let over = self.holds_tx()
+            || self.tuning_keyed
+            || self.voice_until_ms.is_some()
+            || self.flex_voice_until_ms.is_some()
+            || self.voice_tee_until_ms.is_some();
+        let cw = now < self.cw_keying_until
+            || (eng.cw_sending() && now < self.cw_keying_until + CW_WORD_GAP_MS);
+        let by_itself = if over {
+            matches!(rig.ptt_mode(), PttMode::Vox)
+        } else {
+            cw
+        };
+        if std::mem::replace(&mut self.keyed_by_itself, by_itself) && !by_itself {
+            self.hangs_until = now + CW_HANG_MS;
+        }
+        let keyed = !self.may_move_the_vfo(&eng, now)
+            || rig.keyed
+            || self.atu_cycle_left(now).is_some()
+            || now < self.hangs_until;
         eng.hold_sat_picks(keyed, now.max(0.0) as u64);
         self.pick_waits = eng.sat_pick_waiting().is_some();
     }
 
-    /// …and once it is up the pick is made on the next step, ahead of any new key. The transmission
-    /// it waits for is never cut short by it.
+    /// …and once it is up the pick is made on the next step, or behind the radio's own hang time,
+    /// ahead of any new key. The transmission it waits for is never cut short by it.
     fn pick_waits_for_a_key_up(&self) -> bool {
         self.pick_waits
             && !(self.holds_tx()
@@ -12718,7 +12744,7 @@ impl RadioLoop {
                 || self.voice_until_ms.is_some()
                 || self.flex_voice_until_ms.is_some()
                 || self.voice_tee_until_ms.is_some()
-                || self.tick_now < self.cw_keying_until + CW_WORD_GAP_MS)
+                || self.keyed_by_itself)
     }
 
     /// The monotonic clock the microphone's timing is measured on (see `mono_origin`).
