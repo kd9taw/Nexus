@@ -293,13 +293,16 @@ fn a_browser_s_a_ends_the_lock_of_a_b_press_with_a_on_the_page() {
     attempt(&mut s, vfo).unwrap();
     assert!(!s.engine.tx_allowed(), "locked at the press");
     assert_eq!(s.engine.take_vfo_apply(), Some(true));
-    s.engine.vfo_select_written(true, true);
+    s.engine
+        .vfo_select_written(true, crate::engine::VfoSelect::Taken);
     s.engine.observe_rig_vfo(false);
     assert!(!s.engine.tx_allowed());
     attempt(&mut s, a).unwrap();
     assert_eq!(s.engine.take_vfo_apply(), Some(false));
-    s.engine.vfo_select_written(false, true);
-    s.engine.vfo_dial_read();
+    s.engine
+        .vfo_select_written(false, crate::engine::VfoSelect::Taken);
+    let dial = s.engine.settings().dial_hz();
+    s.engine.vfo_dial_read(dial);
     assert!(s.engine.tx_allowed());
 }
 

@@ -25,6 +25,7 @@
 //! dial it may transmit on ([`super::receiver_follow`]): its answer hands over to that.
 
 use super::*;
+use tempo_app::engine::{SplitFromA, VfoSelect};
 
 /// How long after a VFO select `v` and `s` are asked. Hamlib answers both from its cache for
 /// 500 ms (`rig_init`, `cache.timeout_ms`), and a select fills that cache.
@@ -67,6 +68,9 @@ const SATELLITE_MODE: &[u32] = &[3068, 3081];
 /// of [`hamlib_split_reselects_vfo_a`]: FT-991 and FTDX10 (`newcat_set_split_vfo`).
 const SPLIT_SELECTS_A: &[u32] = &[1035, 1042];
 
+/// How long after an A select the radio did not take it is sent again.
+const A_AGAIN_MS: f64 = 2_000.0;
+
 /// What the loop keeps for the question.
 #[derive(Default)]
 pub(super) struct VfoConfirm {
@@ -80,8 +84,12 @@ pub(super) struct VfoConfirm {
     model: Option<u32>,
     /// The last select was answered "OK", so Hamlib and the radio agree on the VFO.
     answered: bool,
+    /// The last select was answered that there is none on this link.
+    no_select: bool,
     /// …by the radio itself, and how many split commands had gone out then.
     ok: Option<u64>,
+    /// From when (loop clock, ms) an A select not taken may be sent again.
+    a_again_at: f64,
 }
 
 impl VfoConfirm {
@@ -96,6 +104,11 @@ impl VfoConfirm {
             dial_unread: true,
             ..Default::default()
         };
+    }
+
+    /// The link is another one: its "OK" to a select is not the last one's.
+    pub(super) fn new_link(&mut self) {
+        self.ok = None;
     }
 
     fn reads_the_radio(&self) -> bool {
@@ -128,14 +141,24 @@ impl RadioLoop {
     pub(super) fn select_vfo(&mut self, rig: &mut Rig, vfo_b: bool) -> std::io::Result<()> {
         let icom = self.takes_the_select().filter(|_| vfo_b);
         let sent = icom.is_some_and(|m| self.out_of_satellite_mode(rig, m) == Some(true));
-        let answer = rig.set_vfo(if vfo_b { "VFOB" } else { "VFOA" });
+        let answer = rig
+            .set_vfo_where_available(if vfo_b { "VFOB" } else { "VFOA" })
+            .and_then(|has_one| {
+                self.vfo_confirm.no_select = !has_one;
+                if has_one {
+                    Ok(())
+                } else {
+                    Err(std::io::Error::other("the radio has no VFO select"))
+                }
+            });
         self.vfo_confirm.answered = answer.is_ok();
         self.vfo_confirm.ok = (sent && answer.is_ok()).then(|| rig.split_writes());
         answer
     }
 
     /// Nothing is keyed that a VFO select would move: no over, tune, CW message or voice message of
-    /// Nexus's, and no key at the radio.
+    /// Nexus's, and no key at the radio. A CW message is one transmission, the gaps between its words
+    /// included; one that has not begun moves nothing, and may itself be waiting for the select.
     pub(super) fn may_move_the_vfo(&self, eng: &Engine, now: f64) -> bool {
         !(self.operator_keyed()
             || self.manual_ptt_applied
@@ -145,18 +168,31 @@ impl RadioLoop {
             || self.flex_voice_until_ms.is_some()
             || self.voice_tee_until_ms.is_some()
             || now < self.cw_keying_until
-            || eng.cw_sending())
+            || (eng.cw_sending() && now < self.cw_keying_until + CW_WORD_GAP_MS))
     }
 
-    /// Select VFO A ahead of a satellite's uplink ([`Engine::uplink_needs_vfo_a`]). The pass's mode,
-    /// dial and repeater settings went to the VFO selected until now, so they are written again, to
-    /// A, ahead of the uplink. Where the pass does not tune this radio's dial, A's own is read.
-    pub(super) fn select_a_for_the_uplink(
+    /// Do the FT screens hold a split of their own here (Split Operation = Rig)?
+    pub(super) fn ft_holds_rig_split(&self, eng: &Engine) -> bool {
+        use tempo_app::settings::{OperatingMode, SplitMode};
+        let s = eng.settings();
+        s.operating_mode == OperatingMode::Digital
+            && s.split_mode == SplitMode::Rig
+            && !eng.cluster_split_active()
+    }
+
+    /// Select VFO A ahead of a split ([`Engine::split_needs_vfo_a`]). What the pass or the operator
+    /// has on screen went to the VFO selected until now, so mode, dial and repeater settings are
+    /// written again, to A, ahead of the split; after an A press, and in a pass that does not tune
+    /// this radio's dial, A's own dial is read instead. `false`: the radio did not take the select,
+    /// so nothing of the split may go out.
+    pub(super) fn select_a_for_a_split(
         &mut self,
         engine: &Arc<Mutex<Engine>>,
         rig: &mut Rig,
         now: f64,
-    ) {
+        how: SplitFromA,
+        split: bool,
+    ) -> bool {
         // Every split command sent so far went out before this select.
         self.note_split_reselected_vfo_a(engine, rig);
         let asked = std::time::Instant::now();
@@ -164,30 +200,49 @@ impl RadioLoop {
         let at = now + asked.elapsed().as_secs_f64() * 1000.0;
         self.vfo_select_written(engine, false, &answer, at);
         if answer.is_err() {
-            return;
+            // A radio that has no such select, and took no B: as if it had not been asked.
+            return !how.from_b && !engine_lock(engine).vfo_a_is_wanted();
         }
         if self.receiver.selected_by_nexus() {
             self.read_turns.owe(HeavyRead::Vfo);
         }
+        // Whatever is read first behind the select is VFO A's dial, and no knob.
+        self.vfo_select_unread = Some(false);
+        // The TX VFO's mode may have been written with B selected.
+        self.last_split_mode = None;
+        self.operator_split_mode = None;
+        // On A all along? Then it holds the dial Nexus knows, and there is nothing to write again.
+        let was_on_a = !how.from_b
+            && self
+                .read_dial(rig, engine, None)
+                .is_ok_and(|hz| hz == self.last_dial);
         let Some(mut eng) = self.engine_for_answer(engine) else {
-            return;
+            return true;
         };
         eng.observe_rig_vfo(false);
-        let tunes_the_dial = eng.settings().sat_doppler_downlink();
-        drop(eng);
-        if tunes_the_dial {
-            self.vfo_select_unread = None;
-            self.last_dial = 0;
-            self.last_mode.clear();
-            self.forget_repeater();
+        let pass = eng.split_is_a_pass_s();
+        let writes_the_dial = if pass {
+            eng.settings().sat_doppler_downlink()
         } else {
-            self.vfo_select_unread = Some(false);
+            !how.a_pressed
+        };
+        if writes_the_dial {
+            if split || was_on_a {
+                eng.vfo_a_takes_the_dial();
+            }
+            drop(eng);
+            if !was_on_a {
+                self.last_dial = 0;
+                self.last_mode.clear();
+                self.forget_repeater();
+            }
         }
+        true
     }
 
     /// The radio took the split command just sent, with nothing keyed.
     pub(super) fn split_taken(&mut self, eng: &mut Engine) {
-        eng.vfo_uplink_written();
+        eng.vfo_split_written();
         if self
             .rigctld_proc
             .as_ref()
@@ -195,13 +250,27 @@ impl RadioLoop {
         {
             // Its own CI-V writes the VFO that transmits: the one not selected, or the Sub.
             eng.vfo_split_is_the_uplink();
-        } else if !self.vfo_confirm.answered {
-            // Hamlib went back to believing A, and then sends no A select with a split.
-        } else if self.split_reselects_vfo_a()
-            || (self.cat_is_hamlib() && SPLIT_SELECTS_A.contains(&self.applied.rig_model))
-        {
-            eng.vfo_split_selected_a();
+        } else {
+            self.split_selected_a(eng);
         }
+    }
+
+    /// A split command went to the radio with nothing keyed: does Hamlib put this one on VFO A with
+    /// it, and was it on B? Then its dial is VFO A's from here on, and the next read is no knob.
+    pub(super) fn split_selected_a(&mut self, eng: &mut Engine) {
+        // Unanswered, Hamlib went back to believing A, and then sends no A select with a split.
+        let selects_a = self.split_reselects_vfo_a()
+            || (self.cat_is_hamlib() && SPLIT_SELECTS_A.contains(&self.applied.rig_model));
+        // One the radio did not confirm says nothing: the next dial read asks for the split off again.
+        if selects_a && !eng.split_unknown() && eng.vfo_split_selected_a(self.vfo_confirm.answered)
+        {
+            self.vfo_select_unread = Some(false);
+        }
+    }
+
+    /// The radio did not take the A select transmit waits for: is it time to send it again?
+    pub(super) fn a_select_due(&self, eng: &Engine, now: f64) -> bool {
+        eng.vfo_press_waits() || now >= self.vfo_confirm.a_again_at
     }
 
     /// Does this Icom transmit on VFO B: it took the select, and says that split and satellite mode
@@ -224,13 +293,15 @@ impl RadioLoop {
         vfo_b: bool,
         answer: &std::io::Result<()>,
         at: f64,
-    ) {
+    ) -> VfoSelect {
         let took = match answer {
-            Ok(()) => true,
-            // Unanswered, B may be selected all the same; only the radio's "no" says it is not.
-            Err(e) => vfo_b && (is_link_fault(e) || e.kind() != std::io::ErrorKind::Other),
+            Ok(()) => VfoSelect::Taken,
+            Err(e) if is_link_fault(e) || e.kind() != std::io::ErrorKind::Other => VfoSelect::Lost,
+            Err(_) if self.vfo_confirm.no_select => VfoSelect::NoSuch,
+            Err(_) => VfoSelect::Refused,
         };
-        if took {
+        // Unanswered, B may be selected all the same; only the radio's "no" says it is not.
+        if took == VfoSelect::Taken || (vfo_b && took == VfoSelect::Lost) {
             self.vfo_confirm.dial_unread = true;
             self.vfo_confirm.settled_at = at + SETTLE_MS;
             self.vfo_confirm.ask = vfo_b;
@@ -238,12 +309,36 @@ impl RadioLoop {
         if let Some(mut eng) = self.engine_for_answer(engine) {
             eng.vfo_select_written(vfo_b, took);
         }
+        self.vfo_confirm.a_again_at = at + A_AGAIN_MS;
+        took
+    }
+
+    /// Send the A select again that the radio did not take, if it is time.
+    pub(super) fn select_a_again(&self, eng: &mut Engine, now: f64) {
+        if now >= self.vfo_confirm.a_again_at {
+            eng.vfo_a_again();
+        }
+    }
+
+    /// The radio answered `v` with VFO A or B, asked at `now`. Its own word, unless Hamlib may still
+    /// be answering from its note of the last select.
+    pub(super) fn vfo_said(&self, eng: &mut Engine, vfo_b: bool, now: f64) {
+        if self.vfo_confirm.reads_the_radio()
+            && now >= self.vfo_confirm.settled_at
+            && !self.operator_keyed()
+        {
+            eng.vfo_said(vfo_b);
+        }
     }
 
     /// A dial was read, and is the one the engine judges.
-    pub(super) fn vfo_dial_read(&mut self, eng: &mut Engine) {
+    pub(super) fn vfo_dial_read(&mut self, eng: &mut Engine, hz: u64) {
         self.vfo_confirm.dial_unread = false;
-        eng.vfo_dial_read();
+        if eng.vfo_dial_read(hz) {
+            // What is written ahead of a key later in this tick ([`Self::ensure_commanded`]) is the
+            // selected VFO's dial, and not the one before it.
+            self.cur_dial = eng.settings().dial_hz();
+        }
     }
 
     /// Owe the `v` read now if a B press waits for it. Never while the radio transmits.

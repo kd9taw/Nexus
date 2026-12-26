@@ -628,7 +628,8 @@ fn a_radio_that_seems_keyed_is_not_asked() {
         let mut s = loop_state_for(&engine);
         s.vfo_confirm.caps_read(rig.read_caps().as_ref());
         s.vfo_select_written(&engine, true, &Ok(()), 0.0);
-        s.vfo_dial_read(&mut engine.lock().unwrap());
+        let dial = engine.lock().unwrap().settings().dial_hz();
+        s.vfo_dial_read(&mut engine.lock().unwrap(), dial);
         s.split_inferred_keyed = keyed;
         s.owe_vfo_question(1_000.0);
         let asks = s.read_turns.take_owed(HeavyRead::Vfo, true);

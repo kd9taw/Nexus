@@ -840,9 +840,10 @@ fn a_pick_during_an_over_on_b_waits_for_the_key_to_go_up() {
     }
 }
 
-/// An ordinary split on a confirmed VFO B is no satellite's: the radio is not taken off B for it.
+/// An ordinary split on a confirmed VFO B is worked from VFO A as a satellite's is: these radios stay on
+/// B under split, and would transmit on A.
 #[test]
-fn an_ordinary_split_on_b_selects_no_vfo() {
+fn an_ordinary_split_on_b_goes_out_behind_an_a_select() {
     for s in [HAMLIB_9700_SAME_BAND, FTDX3000] {
         let mut p = Pass::new(s);
         p.go(40, |e| e.request_vfo(true));
@@ -850,7 +851,13 @@ fn an_ordinary_split_on_b_selects_no_vfo() {
         let sent = p.wire().len();
         p.go(20, |e| e.request_split(Some(144.25)));
         let wire = p.wire()[sent..].to_vec();
-        assert!(wire.iter().any(|l| l == "S 1 VFOB"), "{s:?}: scene");
-        assert!(!wire.iter().any(|l| l.starts_with("V ")), "{s:?}: {wire:?}");
+        let split = wire.iter().position(|l| l == "S 1 VFOB").expect("scene");
+        let selects: Vec<_> = wire.iter().filter(|l| l.starts_with("V ")).collect();
+        assert_eq!(selects, ["V VFOA"], "{s:?}: {wire:?}");
+        assert!(
+            wire[..split].iter().any(|l| l == "V VFOA"),
+            "{s:?}: {wire:?}"
+        );
+        assert_eq!(p.transmits_on(), 144_250_000, "{s:?}");
     }
 }

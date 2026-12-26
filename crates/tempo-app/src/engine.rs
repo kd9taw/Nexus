@@ -341,6 +341,7 @@ mod udp_replay_tests;
 mod unchecked_decode_tests;
 pub mod vfo_b;
 mod vfo_b_lock;
+pub use vfo_b_lock::{SplitFromA, VfoSelect};
 /// A spot worked from afar arms nothing at the shack, and its hint says where it came from.
 #[cfg(test)]
 mod work_from_afar_tests;
@@ -6152,8 +6153,9 @@ pub struct Engine {
     /// The radios on which B was pressed in Nexus and which have not said that they transmit on it:
     /// transmit is locked there ([`vfo_b_lock`]).
     vfo_b_locks: std::collections::BTreeMap<u32, vfo_b_lock::VfoBPress>,
-    /// The radios that took a B select of Nexus's, or did not answer it, and have taken no A since.
-    vfo_b_standing: std::collections::BTreeSet<u32>,
+    /// The radios not known to be on VFO A: a B select went out and no A since, or nothing has been
+    /// said since the link was made.
+    vfo_not_on_a: std::collections::BTreeMap<u32, vfo_b_lock::NotOnA>,
     /// The receiver the radio last said is selected, so whose frequency the dial is. `None` on a
     /// radio that names none ([`Self::observe_rig_receiver`]).
     rig_receiver: Option<crate::dualrx::ReceiverId>,
@@ -9539,7 +9541,7 @@ impl Engine {
             active_vfo_b: false,
             observed_vfo: None,
             vfo_b_locks: std::collections::BTreeMap::new(),
-            vfo_b_standing: std::collections::BTreeSet::new(),
+            vfo_not_on_a: std::collections::BTreeMap::new(),
             rig_receiver: None,
             sub_selected: false,
             other_receiver: None,
@@ -11770,7 +11772,7 @@ impl Engine {
             // The next radio added may get this id, and was never in this one's split.
             self.left_in_split.remove(&id);
             self.vfo_b_locks.remove(&id);
-            self.vfo_b_standing.remove(&id);
+            self.vfo_not_on_a.remove(&id);
         }
         removed
     }
@@ -14968,6 +14970,11 @@ impl Engine {
         self.tx_split_confirmed_hz = None;
         self.split_tx_on_vfo_a_hz = None; // …and a reversed split with it
         self.split_standing = None;
+        // No split is asked for any more, so the way back to VFO A waits for none. A pass has its
+        // next correction.
+        if self.split_tx_mhz.is_none() && !self.is_sat_uplink(tx_mhz) {
+            self.vfo_split_gone();
+        }
     }
 
     /// The radio loop, about a split it has just reported rejected ([`Self::split_rejected`]): the
@@ -15109,7 +15116,7 @@ impl Engine {
         self.tx_split_confirmed_hz = None;
         self.split_tx_on_vfo_a_hz = None; // …and a reversed split with it
         self.sat_uplink_acked_hz = None;
-        self.vfo_uplink_gone();
+        self.vfo_split_gone();
         // What the radio said of its split BEFORE this split off is no longer true of it. Kept, it
         // was judged for up to 6 s while the radio sent on its dial.
         self.observed_split = None;
@@ -29712,6 +29719,7 @@ Pick the one you operate from on the Contests page in Settings.",
     /// frequency is exactly the binding's pending downlink, so terrestrial
     /// QSYs and in-pass Doppler steps fall through untouched.
     pub fn rig_dial_applied(&mut self, hz: u64) {
+        self.vfo_a_took_the_dial(hz);
         self.aprs_iss_rig_applied(hz);
         if let Some(b) = self.sat_binding.as_mut() {
             if b.pending_downlink_mhz
@@ -30555,8 +30563,9 @@ Pick the one you operate from on the Contests page in Settings.",
     }
 
     /// ⭐ A SPLIT CHANGE ASKED FOR WHILE THE RADIO TRANSMITS IS KEPT AND SENT WHEN IT STOPS (operator
-    /// decision; the radio loop asks for it on an OmniRig radio only). Told on every tick: `on` while
-    /// the radio transmits.
+    /// decision; the radio loop asks for it on an OmniRig radio, and on any where VFO A has to be
+    /// selected ahead of it, [`Self::split_change_needs_vfo_a`]). Told on every tick: `on` while the
+    /// radio transmits.
     ///
     /// Meanwhile [`Self::split_tx_mhz`], the acknowledgement and the licence gate stay on the split
     /// the radio is transmitting on, so the screen shows that one, the over is judged on it, and a

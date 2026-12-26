@@ -144,13 +144,21 @@ fn a_split_on_a_hamlib_icom_leaves_the_indicator_on_vfo_a() {
     }
 }
 
-/// CONTROL: the IC-9700 (satellite mode, `RIG_FUNC_SATMODE`) keeps what it had: Hamlib does not
-/// move its VFOs that way, and nothing here restates it.
+/// On the IC-9700 (satellite mode, `RIG_FUNC_SATMODE`) Hamlib does not move the VFOs with a split:
+/// left on B, it would transmit on A. So Nexus selects A itself, ahead of the split, and says so.
 #[test]
-fn a_split_on_a_hamlib_ic9700_leaves_its_vfo_belief_alone() {
+fn a_split_on_a_hamlib_ic9700_goes_out_behind_an_a_select() {
     let (shown, _, lines) = b_then_split(3081);
-    assert!(lines.iter().any(|l| l == "S 1 VFOB"), "{lines:?}");
-    assert_eq!(shown, "B");
+    let at = |line: &str| lines.iter().position(|l| l == line);
+    assert!(
+        at("V VFOB").is_some() && at("V VFOB") < at("V VFOA"),
+        "{lines:?}"
+    );
+    assert!(
+        at("V VFOA").is_some() && at("V VFOA") < at("S 1 VFOB"),
+        "{lines:?}"
+    );
+    assert_eq!(shown, "A");
 }
 
 /// With split on, a B press is the operator listening on VFO B: the dial follows it, split stays
