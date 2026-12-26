@@ -3,7 +3,7 @@
 //! is pure OBSERVED truth (not a model): the strongest, most reassuring live
 //! signal a station can get — "12 stations hear you, furthest 6,400 km NE."
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use serde::Serialize;
 
@@ -25,6 +25,20 @@ pub struct HeardMe {
     pub age_secs: i64,
 }
 
+/// One receiver's newest report of the operator on one band in one mode: what a decode row or a
+/// roster row of that station, on that band and in that mode, may be marked with.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HeardMeOn {
+    pub call: String,
+    pub band: String,
+    pub mode: String,
+    /// When they heard the operator (Unix secs).
+    pub time: i64,
+    /// The SNR they reported decoding the operator at (dB), if known.
+    pub snr: Option<i32>,
+}
+
 /// The "getting out" summary: who hears the operator + how far.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -35,6 +49,11 @@ pub struct GettingOut {
     pub max_km: u32,
     /// Per-receiver reports, most-distant first.
     pub reports: Vec<HeardMe>,
+    /// The same reports kept apart by band and mode, the newest of each, by callsign. `reports`
+    /// holds one per receiver, so a station that heard the operator on 20 m and then on 40 m has
+    /// lost its 20 m report there. A report that names no mode is left out: it cannot say which
+    /// rows it speaks for.
+    pub marks: Vec<HeardMeOn>,
 }
 
 /// Build the report from a window of spots (the live PSK Reporter / RBN firehose).
@@ -52,6 +71,7 @@ pub fn getting_out(
 ) -> GettingOut {
     let me = maidenhead_to_latlon(me_grid);
     let mut best: HashMap<String, HeardMe> = HashMap::new();
+    let mut newest: BTreeMap<(String, String, String), HeardMeOn> = BTreeMap::new();
 
     for s in spots {
         // HeardMe = a spot where the operator transmitted and `far` received them.
@@ -65,6 +85,23 @@ pub fn getting_out(
             continue;
         };
         let call = call.to_uppercase();
+        if let Some(mode) = s.mode.as_deref().map(str::trim).filter(|m| !m.is_empty()) {
+            let on = HeardMeOn {
+                call: call.clone(),
+                band: s.band.label().to_string(),
+                mode: mode.to_uppercase(),
+                time: s.time,
+                snr: s.snr.map(|x| x.round() as i32),
+            };
+            newest
+                .entry((on.call.clone(), on.band.clone(), on.mode.clone()))
+                .and_modify(|e| {
+                    if on.time > e.time {
+                        *e = on.clone();
+                    }
+                })
+                .or_insert(on);
+        }
         let grid = s.far_grid(me_call).map(|g| g.to_string());
         let (bearing, km) = match (me, grid.as_deref().and_then(maidenhead_to_latlon)) {
             (Some(m), Some(f)) => (bearing_deg(m, f) as f32, haversine_km(m, f).round() as u32),
@@ -96,6 +133,7 @@ pub fn getting_out(
         count: reports.len() as u32,
         max_km,
         reports,
+        marks: newest.into_values().collect(),
     }
 }
 
@@ -196,5 +234,42 @@ mod tests {
         let all = getting_out("KD9TAW", "EN52", &spots, NOW, None);
         assert_eq!(all.count, 3);
         assert_eq!(all.reports[0].call, "VK3AA");
+    }
+
+    #[test]
+    fn marks_keep_the_newest_report_of_each_band_and_mode() {
+        let on = |rx: &str, band: Band, mode: Option<&str>, secs_ago: i64, snr: f32| PathSpot {
+            band,
+            mode: mode.map(str::to_string),
+            snr: Some(snr),
+            ..heard_me(rx, "JN58", secs_ago)
+        };
+        let spots = vec![
+            on("DL1AA", Band::B20, Some("FT8"), 600, -20.0),
+            on("dl1aa", Band::B20, Some("ft8"), 300, -14.0), // the same, newer
+            on("DL1AA", Band::B20, Some("FT4"), 400, -9.0),
+            on("DL1AA", Band::B40, Some("FT8"), 60, -3.0),
+            on("W1AW", Band::B20, None, 30, -5.0), // names no mode
+        ];
+        let go = getting_out("KD9TAW", "EN52", &spots, NOW, None);
+        let mark = |band: &str, mode: &str, secs_ago: i64, snr: i32| HeardMeOn {
+            call: "DL1AA".to_string(),
+            band: band.to_string(),
+            mode: mode.to_string(),
+            time: NOW - secs_ago,
+            snr: Some(snr),
+        };
+        assert_eq!(
+            go.marks,
+            [
+                mark("20m", "FT4", 400, -9),
+                mark("20m", "FT8", 300, -14),
+                mark("40m", "FT8", 60, -3),
+            ]
+        );
+        assert_eq!(go.count, 2, "the box still counts receivers, not marks");
+        // Start fresh leaves the earlier ones out of the marks too.
+        let fresh = getting_out("KD9TAW", "EN52", &spots, NOW, Some(NOW - 100));
+        assert_eq!(fresh.marks, [mark("40m", "FT8", 60, -3)]);
     }
 }

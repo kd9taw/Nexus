@@ -115,13 +115,24 @@ annotations stock WSJT-X never had:
 - **AP** / low-confidence markers,
 - **JTAlert highlight colors** (honored over UDP if JTAlert is feeding them),
 - a teal **L** mark on calls known to upload to LoTW (populate the users list in
-  [Settings ▸ Logbook](settings-reference.md#lotw-users-list)).
+  [Settings ▸ Logbook](settings-reference.md#lotw-users-list)),
+- a green **H** mark on a station that reported hearing you (below).
 
 ![Band Activity on 20 m FT8: the filter chips, a count of stations heard, and decode rows carrying CQ, B4, NEW ONE and L marks with the country and bearing at the right.](../img/manual/operate-band-activity.webp)
 
 *Band Activity in Nexus 1.26.0-beta.7, with made-up callsigns. Rows worked before carry
 **B4**; **L** marks calls known to upload to LoTW; **NEW ONE** marks an entity you have never
 worked; the entity name and bearing sit at the right of every row.*
+
+**Who heard you.** A green **H** in Band Activity, Rx Frequency and the Call Roster marks a station
+that has reported hearing **you**: on the band and in the mode of its row, within the last 30
+minutes. In the Call Roster it stands in the SNR column, beside how well you hear them. Point at it
+for the time and the signal report they gave you. The reports are the ones
+[Getting Out](connect.md) lists, from PSK Reporter, so a mark comes a little after you transmit,
+not at once, and **Start fresh** there clears the marks from before it too. A station with no **H**
+may hear you very well: many stations never send reports, so no mark means only that there is no
+report. A report from DL1AA does not mark DL1AA/P. The mark changes nothing about the row: a
+double-click on it works the station as anywhere else on the line.
 
 **The transmit strip** sits directly under the waterfall, on every board.
 

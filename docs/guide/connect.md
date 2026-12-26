@@ -324,7 +324,7 @@ The panes you can assign:
 | Next hour by area | from the [Open Spotting Network](settings-reference.md#open-spotting-network)'s band figures: for each far area, which bands are open now between your area and it, and the chance each is open in the next hour, from FT8 reports; with a band picked, one row per area both ways. Its star picks the areas you get opening and closing notices for. It shows figures only once you use the band figures (Settings ▸ Spots and alerts ▸ Open Spotting Network), and none during a contest |
 | Entities heard here | from the same figures: the DXCC entities receivers in your area are hearing, and the chance each is heard there in the next hour, marked New or New band against your log on this computer; nothing about your log is sent |
 | Who may hear me | from the same figures, for the band on screen: where receivers may report you in the next hour if you transmit. It is a chance of being reported, not of a contact; Getting Out is what was measured |
-| Getting Out | who is hearing you right now: a compass, and every station that heard you in the last half hour, with its direction and distance, band, SNR and how long ago |
+| Getting Out | who is hearing you right now: a compass, and every station that heard you in the last half hour, with its direction and distance, band, SNR and how long ago. The same reports put the green **H** on stations in [Band Activity and the Call Roster](operate-digital.md) |
 | Bands by region | the best band to reach each region |
 | Activity Matrix | a region × band grid of live activity |
 | NCDXF Beacons | the NCDXF beacon schedule, with heard badges |

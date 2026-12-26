@@ -50,6 +50,8 @@ import { decodeSignals, leadSignal } from '../features/needSignals'
 import type { SignalId } from '../tokens/signals'
 import { OsnCredit, OsnScoreChip } from './OsnScoreChip'
 import { scoreFor, useOsnScores } from '../features/osnScores'
+import { HeardMeMark } from './HeardMeMark'
+import { heardMeWords, useHeardMe } from '../features/heardMe'
 
 /**
  * The pane's invariant vocabulary — never translated, never locale-formatted.
@@ -339,6 +341,8 @@ export function OperateDecodes({
 }: Props) {
   // The Open Spotting Network's scores this window may show: none unless "Show scores" is on.
   const osn = useOsnScores()
+  // #714 — who reported hearing me, by band and mode.
+  const heardMe = useHeardMe()
   // Cockpit-owned history when provided (survives layout remounts); private otherwise.
   const localHistRef = useRef<DecodeHistory | null>(null)
   if (history == null && localHistRef.current == null) {
@@ -1193,6 +1197,8 @@ export function OperateDecodes({
                 signalOrder={signalOrder}
                 // A late period's row is scored on the band and mode it was heard on, never the new ones.
                 osnScore={scoreFor(osn, d.from, d.heard?.band ?? band, d.heard?.tier ?? d.tier)}
+                // The same for who heard me. My own line is no station's report.
+                heardMe={d.mine ? null : heardMeWords(heardMe, d.from, d.heard?.band ?? band, d.heard?.tier ?? d.tier)}
               />
             </Fragment>
           )
@@ -1249,6 +1255,9 @@ interface DecodeRowViewProps {
   /** The Open Spotting Network score shown for this station on this row's band, or null: no score
    *  and a hidden one alike (features/osnScores.ts). A number, so the memo holds. */
   osnScore?: number | null
+  /** #714 — what the "heard me" mark says, or null: this station reported hearing me on this row's
+   *  band and mode (features/heardMe.ts). A string, so the memo holds. */
+  heardMe?: string | null
 }
 
 /**
@@ -1276,6 +1285,7 @@ const DecodeRowView = memo(function DecodeRowView({
   cqDxHome,
   signalOrder,
   osnScore = null,
+  heardMe = null,
 }: DecodeRowViewProps) {
   const hlStyle = hlEntry
     ? {
@@ -1324,6 +1334,7 @@ const DecodeRowView = memo(function DecodeRowView({
                     ? t('operate.decodes.row.aria.azimuth.approx', { deg: az.deg })
                     : t('operate.decodes.row.aria.azimuth', { deg: az.deg })
                   : '',
+                heardMe: heardMe ? t('operate.heardMe.aria') : '',
               })
             : d.message
         }
@@ -1388,6 +1399,8 @@ const DecodeRowView = memo(function DecodeRowView({
           {/* A kept row's message is its own element, so it can recede while the row's band · mode
               tag stands at full strength (an opacity on the row would dim the tag with it). */}
           {d.heard ? <span className="decode-msg-text">{d.message}</span> : d.message}
+          {/* First after the message, so a narrow pane clips it last. */}
+          <HeardMeMark words={heardMe} />
           {/* WSJT-X AP / low-confidence markers: dim trailing annotations.
               Both can appear on the same decode (AP-assisted but uncertain). */}
           {(d.lowConf || d.ap || d.unchecked) && (

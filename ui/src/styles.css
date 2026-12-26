@@ -1702,6 +1702,20 @@ button.nb-chip:hover {
   margin-left: var(--space-1);
   line-height: 1.2;
 }
+/* #714 — this station reported hearing me (components/HeardMeMark.tsx): the LoTW mark's shape, filled,
+   in the good-news green that also marks who hears me on the maps. */
+.heard-me-mark {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+  font-weight: 800;
+  line-height: 1.2;
+  color: var(--accent-ink);
+  background: var(--state-good);
+  border: 1px solid var(--state-good);
+  border-radius: 3px;
+  padding: 0 3px;
+}
 /* THE OPEN SPOTTING NETWORK'S SCORE CHIP (components/OsnScoreChip.tsx): a quiet outlined number beside
    the call, in the call's own line; it never sizes the row. Its credit sits under the pane's list, at
    its own height (the list above keeps the pane's spare height), on as many lines as its text needs: the
@@ -25695,6 +25709,10 @@ button.cq-skiptx1.on {
 .or-snr {
   font-weight: 700;
   text-align: right;
+}
+/* In the column's spare left half: the number keeps its place at the right (#714). */
+.or-snr .heard-me-mark {
+  float: left;
 }
 .or-snr.snr-good {
   color: var(--state-good);
