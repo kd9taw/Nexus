@@ -202,6 +202,10 @@ pub struct BandFeatures {
     pub unique_near_rx: usize,
     pub median_km: f64,
     pub max_km: f64,
+    /// Where most of the stations are: the distance within which 8 of 10 of the far stations behind
+    /// this band's paths lie, each counted once however often it was spotted. FOR DRAWING ONLY (the
+    /// maps end an opening's wedge there); no gate, classifier, tracker or alert reads it.
+    pub typical_km: f64,
     pub min_km: f64,
     pub p10_km: f64,
     /// A skip-zone hole (few spots inside `d_near`, many beyond) — Es signature.
@@ -285,6 +289,7 @@ impl BandFeatures {
             unique_near_rx: 0,
             median_km: 0.0,
             max_km: 0.0,
+            typical_km: 0.0,
             min_km: 0.0,
             p10_km: 0.0,
             skip_hole: false,
@@ -640,6 +645,7 @@ pub fn band_features(
     let mut near_rx: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut all_stations: HashSet<String> = HashSet::new();
     let mut dists: Vec<f64> = Vec::new();
+    let mut far_km: HashMap<String, f64> = HashMap::new(); // each far station once, for `typical_km`
     let mut bearings: Vec<f64> = Vec::new();
     let mut snrs: Vec<f64> = Vec::new(); // SNRs (dB) from the MQTT payload, when present
     let me_geomag = maidenhead_to_latlon(me_grid).map(|(la, lo)| geomagnetic_lat_deg(la, lo));
@@ -797,6 +803,15 @@ pub fn band_features(
         if let Some(fg) = geo_grid {
             if let Some(d) = grid_distance_km(me_grid, fg) {
                 dists.push(d);
+                // The station at that far end (`farther_grid` takes the transmitter's grid on a tie).
+                let far_call = match side {
+                    Side::HeardMe => &s.rx_call,
+                    Side::IHeard => &s.tx_call,
+                    Side::Neither if s.tx_grid.as_deref() == Some(fg) => &s.tx_call,
+                    Side::Neither => &s.rx_call,
+                };
+                let km = far_km.entry(far_call.to_ascii_uppercase()).or_insert(d);
+                *km = km.max(d);
             }
             if let (Some(me), Some((fla, flo))) = (me_ll, maidenhead_to_latlon(fg)) {
                 bearings.push(bearing_deg(me, (fla, flo)));
@@ -830,6 +845,11 @@ pub fn band_features(
     if !dists.is_empty() {
         bf.min_km = dists[0];
         bf.max_km = *dists.last().unwrap();
+        // Nearest rank, not interpolated: a distance some station really is at, with at least 8 of 10
+        // of them no farther.
+        let mut stations: Vec<f64> = far_km.into_values().collect();
+        stations.sort_by(f64::total_cmp);
+        bf.typical_km = stations[(stations.len() * 8).div_ceil(10) - 1];
         bf.median_km = percentile(&dists, 0.5);
         bf.p10_km = percentile(&dists, 0.10);
         // Skip-hole is an Es signature and only meaningful on the Es-capable
@@ -2684,6 +2704,83 @@ mod tests {
         let bs: Vec<&PathSpot> = hf.iter().collect();
         let bf = band_features(Band::B20, &bs, ME, ME_GRID, NOW, &cfg);
         assert_eq!(bf.unique_far_tx, grids.len());
+    }
+
+    /// THE DRAWN DISTANCE. Nine stations within about 1,900 km and one in Chile, heard fifty times: the
+    /// farthest path is the Chilean's, the typical distance is the eighth nearest station's, and
+    /// neither how often a station was spotted nor which way the path ran moves it.
+    #[test]
+    fn typical_distance_is_where_eight_of_ten_stations_are_each_counted_once() {
+        let cfg = OpeningConfig::default();
+        let near = [
+            "EN61", "EN90", "EM12", "FM18", "EL96", "DM79", "FN42", "EM73", "DM43",
+        ];
+        let mut spots: Vec<PathSpot> = near
+            .iter()
+            .enumerate()
+            .map(|(i, g)| i_heard(&format!("W{i}AA"), g, Band::B6, 60 + i as i64))
+            .collect();
+        spots.extend((0..50).map(|i| i_heard("CE8AAA", "FD46", Band::B6, 30 + i)));
+        let features = |spots: &[PathSpot]| {
+            let bs: Vec<&PathSpot> = spots.iter().collect();
+            band_features(Band::B6, &bs, ME, ME_GRID, NOW, &cfg)
+        };
+        let bf = features(&spots);
+        let mut km: Vec<f64> = near
+            .iter()
+            .map(|g| grid_distance_km(ME_GRID, g).unwrap())
+            .collect();
+        km.sort_by(f64::total_cmp);
+        assert_eq!(bf.typical_km, km[7], "the eighth nearest of ten");
+        assert!(bf.max_km > 10_000.0, "the farthest path stays the farthest");
+        // CONTROL: over PATHS instead of stations, Chile's fifty would carry it.
+        assert!(bf.median_km > 10_000.0);
+
+        // One station alone is its own distance; none is nothing.
+        assert_eq!(
+            features(&spots[..1]).typical_km,
+            grid_distance_km(ME_GRID, near[0]).unwrap()
+        );
+        assert_eq!(features(&[]).typical_km, 0.0);
+    }
+
+    /// It is for drawing only: whatever it says, the same evidence classifies, scores, opens and is
+    /// tracked the same.
+    #[test]
+    fn the_typical_distance_decides_nothing() {
+        let cfg = OpeningConfig::default();
+        let wx = SpaceWx::default();
+        let spots: Vec<PathSpot> = ["EM12", "FM18", "EL96", "DM79", "FN42", "DM43"]
+            .iter()
+            .enumerate()
+            .map(|(i, g)| i_heard(&format!("W{i}ES"), g, Band::B6, 60 + i as i64))
+            .collect();
+        let bs: Vec<&PathSpot> = spots.iter().collect();
+        let bf = band_features(Band::B6, &bs, ME, ME_GRID, NOW, &cfg);
+        let run = |typical_km: f64| {
+            let mut sig = classify_signal(
+                BandFeatures {
+                    typical_km,
+                    ..bf.clone()
+                },
+                &wx,
+                &cfg,
+            );
+            let mut tracker = OpeningTracker::new(cfg.clone());
+            let mut events = Vec::new();
+            for i in 0..4 {
+                events.extend(tracker.update(NOW + i * 60, std::slice::from_ref(&sig)));
+            }
+            assert!(!events.is_empty(), "the opening is there to compare");
+            for e in &mut events {
+                e.features.typical_km = 0.0;
+            }
+            sig.features.typical_km = 0.0;
+            format!("{sig:?} {events:?}")
+        };
+        let as_measured = run(bf.typical_km);
+        assert_eq!(run(0.0), as_measured);
+        assert_eq!(run(19_000.0), as_measured);
     }
 
     #[test]

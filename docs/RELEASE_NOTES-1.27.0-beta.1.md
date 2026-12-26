@@ -92,7 +92,8 @@ your first transmissions into a dummy load. If something goes wrong, **Help ▸ 
 - **Satellites up and down on the same band, such as ISS voice:** press A and wait 5 seconds before you pick the pass, and
   do not press B during it. After B some radios, Icoms above all, can transmit on the downlink, 145.800 for the ISS, or
   where VFO A was, while Nexus shows the uplink. If you did press B: do not key. Press A, wait 5 seconds, then press
-  **Lock on** in Satellites. This is not new in the beta, and it happens with **Native Icom CI-V** on or off.
+  **Lock on** in Satellites. Before you key, see on the radio itself that it is on VFO A, with split on and the uplink
+  on B. This is not new in the beta, and it happens with **Native Icom CI-V** on or off.
 
 **Clubs and several radios**
 

@@ -66,7 +66,8 @@ import {
   SAT_CHASE_EVENT,
 } from '../features/satChase'
 import { decollideLabels } from '../features/mapLabels'
-import { drawOwnTag, ownTagFont, ownTagSize, placeOwnTag, type Box, type Mark, type TagSpot } from '../features/ownStationTag'
+import { drawWedgeTags, mostCovered, placeWedgeTags, wedgeFills, wedgeHoverAt, wedgePatches, wedgeRing, wedgeTagSize, wedgesOf, type WedgeTag, type WedgeView } from '../features/openingWedges'
+import { drawOwnTag, ownTagFont, ownTagKeep, ownTagSize, placeOwnTag, type Box, type Mark, type OwnTag, type TagSpot } from '../features/ownStationTag'
 import { useMapPanels } from './useMapPanels'
 import { useRootFontPx } from '../useTextSize'
 import { aprsLabelOrder, aprsTrail, placeAprsLabels } from '../features/aprsMap'
@@ -89,7 +90,7 @@ import { heatBoost, sectorPulse } from '../features/pulse'
 import { txPaths, rxPaths, type MapPath } from '../features/mapPaths'
 import { ribbonFor } from '../features/pathRibbon'
 import type { RibbonInk } from '../features/pathRoute'
-import { bandColor as bandInk, openingModeColor } from '../bandColors'
+import { bandColor as bandInk } from '../bandColors'
 import { relLuminance } from '../colormaps'
 import {
   APRS_HOME_ZOOM,
@@ -101,7 +102,6 @@ import {
   makeProjection,
   project,
   rangeRing,
-  sectorRing,
   destinationPoint,
   greatCircle,
   terminator,
@@ -345,51 +345,10 @@ interface Props {
  *  the far side of the Globe (mapGeo `inView`). d3 clips a path at the globe's horizon, but it
  *  projects a lone point from the far side straight through the sphere, onto the near face — so a
  *  spot in Sydney, on a globe centred on the Midwest, landed over the eastern Pacific. Every point
- *  marker, point label and hit target on this map is placed through this, the openings' tags
- *  included (`globeEdgeTag` writes one whose spot is behind the Globe at its edge); their wedges are
- *  areas, drawn through `path`. */
+ *  marker, point label and hit target on this map is placed through this, the openings' names
+ *  included; their wedges are areas, drawn through `path`. */
 function placePoint(kind: Projection, proj: GeoProjection, ll: LatLon): [number, number] | null {
   return inView(kind, proj, ll) ? project(proj, ll) : null
-}
-
-/** Where an opening's tag is written on the Globe while its spot, the middle of the wedge's far edge, is
- *  behind the planet: just inside the globe's edge, where the wedge meets it, so a long opening keeps its
- *  name. The wedge's radials (taken as its far edge is, 17 across its 45°) that cross the horizon have one
- *  end facing the viewer and the other behind; the middle one's crossing gives the direction from the
- *  disc's centre, and the tag's box, `w` × 10 px, is pulled in along it until its outer corner is 2 px
- *  inside the limb. Returns the box's bottom centre, where the tag is written. Null when no radial
- *  crosses: the wedge is then wholly behind the planet and keeps no tag. */
-function globeEdgeTag(proj: GeoProjection, me: LatLon, bearingDeg: number, maxKm: number, w: number): [number, number] | null {
-  const faces = (ll: LatLon) => inView('globe', proj, ll)
-  const home = faces(me)
-  const crossing: number[] = []
-  for (let i = 0; i <= 16; i++) {
-    const brg = bearingDeg - 22.5 + (45 * i) / 16
-    if (faces(destinationPoint(me, brg, maxKm)) !== home) crossing.push(brg)
-  }
-  if (crossing.length === 0) return null
-  const brg = crossing[crossing.length >> 1]
-  // Halve that radial down to where it crosses the horizon, `on` staying on the face.
-  let on = home ? 0 : maxKm
-  let off = home ? maxKm : 0
-  for (let k = 0; k < 24; k++) {
-    const mid = (on + off) / 2
-    if (faces(destinationPoint(me, brg, mid))) on = mid
-    else off = mid
-  }
-  const p = project(proj, destinationPoint(me, brg, on))
-  if (!p) return null
-  const [cx, cy] = proj.translate()
-  const d = Math.hypot(p[0] - cx, p[1] - cy)
-  const ux = (p[0] - cx) / d
-  const uy = (p[1] - cy) / d
-  // The box's outer corner, its middle D px out along u, is D·u + (±w/2, ±5) with u's signs. It lies on the
-  // circle of radius ρ = R − 2 at D = −t + √(t² + ρ² − (w/2)² − 5²), t = |ux|·w/2 + |uy|·5; no D ≥ 0, no room.
-  const hw = w / 2
-  const t = Math.abs(ux) * hw + Math.abs(uy) * 5
-  const rho = proj.scale() - 2
-  const D = -t + Math.sqrt(t * t + rho * rho - hw * hw - 25)
-  return D >= 0 ? [cx + ux * D, cy + uy * D + 5] : null
 }
 
 /** Color for an ionosonde's measured MUF (MHz): a cold→hot scale (blue low → red high)
@@ -936,6 +895,8 @@ export function MapView({
   // on target enter/leave, so it never redraws per mouse-move) — and whether a
   // drag is IN PROGRESS (cursor turns 'grabbing' only then; the resting cursor
   // is a normal arrow so precision clicking feels like clicking).
+  /** The openings' names as last drawn, and the view they were drawn in, for the hover. */
+  const wedgeTagsRef = useRef<{ tags: WedgeTag[]; view: WedgeView } | null>(null)
   const [hoverKey, setHoverKey] = useState<string | null>(null)
   const [dragging, setDragging] = useState(false)
   // Last pointer-up (time+pos) — lets pointer-up swallow the 2nd click of a dblclick.
@@ -3015,50 +2976,35 @@ export function MapView({
 
     // Opening sectors — WHERE and WHAT KIND: for each live opening, a wedge from
     // the QTH toward the opening's mean bearing (±22.5°, the reported octant's
-    // width) out to its longest observed path, colored by propagation mode
+    // width) out to where most of its stations are, colored by propagation mode
     // (tropo amber / Es green / aurora violet / F2 cyan — bandColors.ts). Free on
     // a quiet band: no openings ⇒ nothing draws. Sits under the live-spot dots so
-    // the stations that PROVE the opening render on top of its footprint.
+    // the stations that PROVE the opening render on top of its footprint. How far it
+    // reaches, what is filled and where its name stands: features/openingWedges, shared
+    // with the 3-D globe. The names and arrows are drawn last, once every marker is known.
     // The wedge is an AREA, drawn through `path` like every other area, so the Globe clips it at its
-    // horizon; its tag is placed like every other point label, or at the globe's edge while its spot is
-    // behind the planet. Drawn from its projected corners, an edge behind the planet came out straight
-    // through it, on the face: a 15,000 km F2 wedge ended over the Arctic, and on a globe turned away
-    // from home the whole wedge and its tag still showed.
-    if (layers.openings.visible && me) {
-      for (const o of prop?.openings ?? []) {
-        if (!(o.maxKm > 0)) continue
-        const color = openingModeColor(o.mode)
-        const pulse = sectorPulse(Date.now())
-        // The same subdivided ring as the 3-D globe's wedge: QTH → out one radial → across the
-        // far edge → back down the other.
+    // horizon. Drawn from its projected corners, an edge behind the planet came out straight
+    // through it, on the face.
+    const wedges = layers.openings.visible && me ? wedgesOf(prop?.openings) : []
+    if (me && wedges.length > 0) {
+      const area = (ring: [number, number][]) => {
         ctx.beginPath()
-        path({ type: 'Polygon', coordinates: [sectorRing(me, o.bearingDeg, o.maxKm)] } as GeoPermissibleObjects)
-        ctx.globalAlpha = layers.openings.opacity * 0.16 * pulse
+        path({ type: 'Polygon', coordinates: [ring] } as GeoPermissibleObjects)
+      }
+      ctx.globalAlpha = layers.openings.opacity * 0.16 * sectorPulse(Date.now())
+      for (const { ring, color } of wedgeFills(me, wedges)) {
+        area(ring)
         ctx.fillStyle = color
         ctx.fill()
-        ctx.globalAlpha = layers.openings.opacity * 0.85
-        ctx.strokeStyle = color
-        ctx.lineWidth = 1.2
-        ctx.stroke()
-        // Mode tag at the sector's far edge (readable "what kind" on the map), while that edge faces the
-        // viewer; behind the Globe, where the wedge meets the globe's edge (globeEdgeTag).
-        const label = `${o.band} ${o.mode}`
-        ctx.font = 'bold 10px system-ui'
-        const far = placePoint(kind, proj, destinationPoint(me, o.bearingDeg, o.maxKm))
-        const tag: [number, number] | null = far
-          ? [far[0], far[1] - 3]
-          : kind === 'globe'
-            ? globeEdgeTag(proj, me, o.bearingDeg, o.maxKm, ctx.measureText(label).width)
-            : null
-        if (tag) {
-          ctx.textAlign = 'center'
-          ctx.textBaseline = 'bottom'
-          ctx.fillStyle = color
-          noteWords(label, tag[0], tag[1])
-          ctx.fillText(label, tag[0], tag[1])
-        }
-        ctx.globalAlpha = 1
       }
+      ctx.globalAlpha = layers.openings.opacity * 0.85
+      ctx.lineWidth = 1.2
+      for (const w of wedges) {
+        area(wedgeRing(me, w))
+        ctx.strokeStyle = w.color
+        ctx.stroke()
+      }
+      ctx.globalAlpha = 1
     }
 
     // TX/RX path lines — the GridTracker picture: a dashed great circle out to everyone who
@@ -3419,13 +3365,29 @@ export function MapView({
       ctx.globalAlpha = 1
     }
 
-    // YOUR OWN STATION, last, so that it knows what else is on the map (features/ownStationTag): an open ring, a
-    // leader and your callsign in a filled tag. Every marker keeps its place and stays uncovered; the tag moves.
+    // YOUR OWN STATION and THE OPENINGS' NAMES (features/ownStationTag, features/openingWedges), last, so that they know
+    // what else is on the map. Every marker keeps its place and stays uncovered; the callsign tag moves, off the wedges
+    // where a side is, and the names keep clear of the panels, each other and that tag.
+    const k = ms * textScale
+    const sight: WedgeView = {
+      w,
+      h,
+      at: (ll) => placePoint(kind, proj, ll),
+      under: (x, y) => {
+        const p = proj.invert?.([x, y])
+        if (!p || !Number.isFinite(p[0]) || !(Math.abs(p[1]) <= 90)) return null
+        // Off the world d3 still answers: past a pole, or with a place that is drawn somewhere else.
+        const ll = { lat: p[1], lon: p[0] }
+        const back = placePoint(kind, proj, ll)
+        return back && Math.hypot(back[0] - x, back[1] - y) < 1 ? ll : null
+      },
+    }
+    const patches = me && wedges.length > 0 ? wedgePatches(me, wedges, sight, panels) : undefined
+    const text = (myCall.trim() || myGrid).toUpperCase()
+    let own: OwnTag | null = null
     if (c) {
-      const text = (myCall.trim() || myGrid).toUpperCase()
-      const k = ms * textScale
       ctx.font = ownTagFont(k)
-      const own = placeOwnTag({
+      own = placeOwnTag({
         at: c,
         size: ownTagSize(ctx.measureText(text).width, k),
         map: { w, h },
@@ -3434,11 +3396,29 @@ export function MapView({
         panels,
         words,
         letters: cache.letters,
+        onWedge: patches && mostCovered(patches),
         last: tagSpotRef.current,
       })
       tagSpotRef.current = own?.tag?.spot ?? null
-      if (own) drawOwnTag(ctx, own, text, { s: ms, k, ink: cssVar('--text', '#e7edf6'), paper: cssVar('--bg', '#0b111a') })
     }
+    const last = wedgeTagsRef.current?.tags
+    wedgeTagsRef.current = null
+    if (me && patches) {
+      const tags = placeWedgeTags(me, wedges, sight, {
+        size: (wedge) => wedgeTagSize(ctx, wedge, k),
+        s: ms,
+        panels,
+        keep: own ? ownTagKeep(own, ms) : [],
+        marks,
+        words,
+        last,
+        patches,
+      })
+      // Solid at any strength of the layer: a name that lets the map through is hard to read.
+      drawWedgeTags(ctx, tags, { s: ms, k, ink: cssVar('--text', '#e7edf6'), paper: cssVar('--bg', '#0b111a') })
+      wedgeTagsRef.current = { tags, view: sight }
+    }
+    if (own) drawOwnTag(ctx, own, text, { s: ms, k, ink: cssVar('--text', '#e7edf6'), paper: cssVar('--bg', '#0b111a') })
     // At street scale the station is its own grid square: a ring would name a street.
     if (showQth && streetScale) {
       const b = locatorBounds(myGrid)
@@ -3929,10 +3909,15 @@ export function MapView({
   /** The pointer resting at (mx, my), canvas layout px: the hover card and ring. */
   const hoverAt = (mx: number, my: number) => {
     const hit = hitTest(mx, my)
+    // Nothing smaller there: the opening wedges, or the name of one.
+    const on = wedgeTagsRef.current
+    const wedge = !hit && me && on ? wedgeHoverAt(me, on.tags, on.view, mx, my, units) : null
     // ANCHOR ON THE MARKER, NOT THE CURSOR (see MapHit) — and bail out of the state update
     // when nothing about the card changed, so crossing a hit target costs zero renders
     // instead of one per mousemove. Together those are what make the card hold still.
     setHover((prev) => {
+      // A wedge is an area with no point to hold to: its card follows the pointer in steps.
+      if (wedge != null) return prev?.text === wedge && Math.hypot(prev.x - mx, prev.y - my) < 40 ? prev : { x: mx, y: my, text: wedge, info: true }
       if (!hit) return null
       const next = { x: hit.x, y: hit.y, text: hitText(hit), info: hit.kind === 'muf' || hit.kind === 'sun' }
       return prev && prev.x === next.x && prev.y === next.y && prev.text === next.text && prev.info === next.info

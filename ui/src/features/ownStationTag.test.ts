@@ -89,6 +89,46 @@ describe('placeOwnTag', () => {
       expect(b.x0 >= 0 && b.y0 >= 0 && b.x1 <= MAP.w && b.y1 <= MAP.h, String(at)).toBe(true)
     }
   })
+  describe('with an opening on the map', () => {
+    const under = (x0: number, y0: number, x1: number, y1: number) => (b: Box) => b.x0 < x1 && x0 < b.x1 && b.y0 < y1 && y0 < b.y1
+    const right = under(AT[0], 0, MAP.w, MAP.h)
+    it('every side taken by spots: it goes out off the wedge, also from a place an opening has come to since', () => {
+      const marks = crowd(60)
+      const onWedge = (b: Box) => (right(b) ? 0.6 : 0)
+      const last = { ux: 1, uy: 0, reach: 130 }
+      expect(place({ marks, last })!.tag!.spot, 'CONTROL: with no opening it stays').toEqual(last)
+      for (const was of [null, last]) expect(right(place({ marks, onWedge, last: was })!.tag!.box)).toBe(false)
+    })
+    it('of two places as good, the one that covers less', () => {
+      const up = under(0, 0, MAP.w, AT[1])
+      expect(up(place({ marks: crowd(60) })!.tag!.box), 'CONTROL: with no opening it goes up').toBe(true)
+      expect(up(place({ marks: crowd(60), onWedge: (b) => (up(b) ? 0.15 : 0) })!.tag!.box)).toBe(false)
+    })
+    it('however far out the first place off it is', () => {
+      const wide = under(AT[0] - 250, 0, MAP.w, MAP.h)
+      for (const marks of [[], crowd(60)]) expect(wide(place({ marks, onWedge: (b) => (wide(b) ? 0.6 : 0) })!.tag!.box)).toBe(false)
+    })
+    it('words give way before the wedge does, and with the wedge everywhere it is still drawn', () => {
+      const words = [{ x0: 0, y0: 0, x1: AT[0], y1: MAP.h }]
+      for (const marks of [[], crowd(60)]) {
+        expect(right(place({ marks, words, onWedge: (b) => (right(b) ? 0.6 : 0) })!.tag!.box)).toBe(false)
+        expect(place({ marks, words, onWedge: () => 0.6 })!.tag).not.toBeNull()
+      }
+    })
+    it('a sliver of the wedge under a near side is better than a longer leader', () => {
+      const near = under(AT[0] - 60, AT[1] - 40, AT[0] + 60, AT[1] + 40)
+      const reach = (share: number) => place({ onWedge: (b) => (near(b) ? share : 0) })!.tag!.spot.reach
+      expect(reach(0.06)).toBeLessThan(20)
+      expect(reach(0.12)).toBeGreaterThan(20)
+    })
+    it('it keeps the side it has until another covers clearly less', () => {
+      const above = (b: Box) => b.y1 < AT[1] - 5 && b.x0 < AT[0] && b.x1 > AT[0]
+      const last = place()!.tag!.spot
+      const y = (share: number) => above(place({ last, onWedge: (b) => (above(b) ? share : 0.03) })!.tag!.box)
+      expect(y(0.06)).toBe(true)
+      expect(y(0.1)).toBe(false)
+    })
+  })
   it('a station off the map has no mark', () => {
     expect(place({ at: [-1, 200] })).toBeNull()
     expect(place({ at: [350, 401] })).toBeNull()

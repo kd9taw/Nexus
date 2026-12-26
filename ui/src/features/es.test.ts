@@ -17,6 +17,8 @@ const SHARED_SEASON: ReadonlyArray<readonly [string, Runs]> = [
   ['JJ00', NORTH], // the first square north of the equator
   ['JI09', SOUTH], // and the first south of it
   ['RE78', SOUTH],
+  [' RE78 ', SOUTH], // typed with blanks round it
+  [' RE78', SOUTH], // and with one before it, which its first four characters would cut short
   ['QF56', SOUTH],
   ['KG33', SOUTH],
   ['GG66', SOUTH],

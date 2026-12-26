@@ -4360,6 +4360,15 @@ export const EN = {
   'map.layer.rings.label': 'Range rings',
   'map.layer.heat.label': 'Band heat (openings)',
   'map.layer.openings.label': 'Opening sectors (mode)',
+  // An opening's wedge on the maps: its name when the kind cannot be told, and the hover on it.
+  // {{typical}} and {{farthest}} are distances with their unit ("2100 km").
+  'map.opening.open': '{{band}} open',
+  'map.opening.stations': { one: '{{count}} station', other: '{{count}} stations' },
+  'map.opening.reach': '8 of 10 stations are within {{typical}}, the farthest is at {{farthest}}',
+  'map.opening.farthest': 'The farthest station is at {{farthest}}',
+  // The wedge is longer than its stations reach. {{distance}} is one with its unit ("800 km").
+  'map.opening.drawnTo': 'Drawn to {{distance}} so that it can be seen',
+  'map.opening.unknown': 'Nexus cannot tell which kind of opening this is',
   'map.layer.liveSpots.label': 'Live spots (cluster/RBN)',
   'map.layer.stations.label': 'My decodes',
   'map.layer.paths.label': 'Selected path',

@@ -557,13 +557,15 @@ mod tests {
     /// The sporadic-E season day by day through 2026 at 1200 UTC, as (grid, the runs of days of the
     /// year in season, first and last, 1 = 1 January). The screen's table (ui/src/features/es.test.ts
     /// `SHARED_SEASON`), row for row: a change on either side breaks one of the two tests.
-    const SHARED_SEASON: [(&str, &[(i64, i64)]); 14] = [
+    const SHARED_SEASON: [(&str, &[(i64, i64)]); 16] = [
         ("EN52", NORTH),
         ("JP99", NORTH),
         ("FK52", NORTH),
         ("JJ00", NORTH), // the first square north of the equator
         ("JI09", SOUTH), // and the first south of it
         ("RE78", SOUTH),
+        (" RE78 ", SOUTH), // typed with blanks round it
+        (" RE78", SOUTH), // and with one before it, which its first four characters would cut short
         ("QF56", SOUTH),
         ("KG33", SOUTH),
         ("GG66", SOUTH),

@@ -48,7 +48,7 @@ set -u
 usage() {
   cat >&2 <<USAGE
 usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
-       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|contestpick|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|stripfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|menustop1|menustop2|stopabove|stopvisible|stopvisible1|stopvisible2|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|shell1|shell2|areamenu|ftdock|radioframe|radioframematrix|radioframestage|radioframestagecw|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall|boardedit|boardedit4k|freeboard|freestage|mail|simplestop|cardcell|reportdialog|wheeltune|scopehead|cqdxmenu|journeygrid|needchip|awardsstate|wfpopout|guided|hiddenfeeds|neededrows|spotrev|mapkeys|spaceptt|potastay|owntag|globefills|started|updatebanner|cardplace1|cardplace2|wxcards|stripalarm
+       scripts/browser-probe --desktop rotor|contestlog|spots|callcard|besttimes|activation|voicenote|contactcard|atu|jtty|waterfalls|txmeters|txmeterspane|radioswitch|radiosetup|contestsetup|contestpick|toastcorner|logwaiting|topbar|topbarnow|header|rttyfit|stripfit|digishell|alarmcell|firstrun|journeys|clublog|aprsmap|logbook|profiles|sstvlayout|menustop|menustop1|menustop2|stopabove|stopvisible|stopvisible1|stopvisible2|opchip|ftline|laptopfit|recallcard|overflow|space|analog|perf|boardsafety|shell|shell1|shell2|areamenu|ftdock|radioframe|radioframematrix|radioframestage|radioframestagecw|overlaystop|satstop|satblur|settings|seamdrag|rosterdbl|tempotall|boardedit|boardedit4k|freeboard|freestage|mail|simplestop|cardcell|reportdialog|wheeltune|scopehead|cqdxmenu|journeygrid|needchip|awardsstate|wfpopout|guided|hiddenfeeds|neededrows|spotrev|mapkeys|spaceptt|potastay|owntag|globefills|openwedges|started|updatebanner|cardplace1|cardplace2|wxcards|stripalarm
        scripts/browser-probe --desktop-shard <n> <of>
 
   Window sizes: every --desktop probe takes its screens from ui/probe/sizes.mjs (the 2026-11-11
@@ -585,6 +585,12 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
                         of a slow turn and at one and two device pixels, as pixels of the globe's own frame: every wedge
                         pixel is what its fills add up to and no layer fights the ground. Wedges that hide each other and
                         the library's own near plane must be caught (controls) (ui/probe/globefills-probe.mjs; it builds nothing)
+  --desktop openwedges  the opening wedges on Conditions' Flat, Globe, Beam and 3-D maps in the real app, from North
+                        America, Alaska, New Zealand and Europe at five zooms and dragged: each wedge in sight has its
+                        name once, inside the map, off the panels, the other names and the callsign tag; no strip is
+                        filled twice; an arrow where a path goes farther; the hover's words; no
+                        more than a quarter of a wedge under tags. A name moved aside, a fill drawn
+                        twice and names placed on the wedge must be caught (controls) (ui/probe/openwedges-probe.mjs; it builds nothing)
   --desktop wxcards     the space-weather cards on Conditions' maps in the real app: each card's ✕ and the button for
                         the closed ones take the press at every point on Flat (1366×768, Normal and Larger text), on
                         3D with spots behind them, and in the "+N more" list of a window 300 px wide;
@@ -765,7 +771,7 @@ DESKTOP_ALL=(shell1 shell2 stopvisible1 stopvisible2 radioframestage menustop1 m
   radioframematrix topbarnow logwaiting analog boardeditlangs overflow seamdrag contestlog jtty atu profiles
   freestage space recallcard laptopfit firstrun freeboard tempotall contestsetup contestpick aprsmap voicenote clublog
   headheight contactcard satblur radioswitch activation spots rotor callcard
-  mail simplestop boardedit4k cardcell reportdialog wheeltune scopehead cqdxmenu journeygrid needchip awardsstate wfpopout guided hiddenfeeds neededrows spotrev mapkeys spaceptt potastay owntag started updatebanner cardplace1 cardplace2 wxcards stripalarm globefills)
+  mail simplestop boardedit4k cardcell reportdialog wheeltune scopehead cqdxmenu journeygrid needchip awardsstate wfpopout guided hiddenfeeds neededrows spotrev mapkeys spaceptt potastay owntag started updatebanner cardplace1 cardplace2 wxcards stripalarm globefills openwedges)
 
 # THE DEAL, BY NAME: one list of scenario names per shard of the desktop-probes CI job, which runs shard <n> with
 # --desktop-shard <n> <of>. <of> must be the number of lists (15), and ci.yml's matrix is 0..14; scripts/gates.test.mjs
@@ -874,6 +880,8 @@ DESKTOP_ALL=(shell1 shell2 stopvisible1 stopvisible2 radioframestage menustop1 m
 # updatebanner (2026-12-23) moved to list 5, the lightest in CI (1380 s), at its CI time of 323 s: list 11 was the heaviest
 # (2112 s) before stripalarm.
 # globefills (2026-12-25) joined list 9, among the lightest, at one local run's time (under three minutes).
+# openwedges (2026-12-25) joined list 9 with it, at one local run's time under load (about twelve minutes with
+# the covered shares).
 DESKTOP_SHARDS=(
   "radioframestage sstvlayout seamdrag besttimes rotor"
   "menustop1 rttyfit neededrows freestage jtty cardplace1 wxcards"
@@ -884,7 +892,7 @@ DESKTOP_SHARDS=(
   "stopvisible1 settings journeys profiles atu journeygrid"
   "toastcorner waterfalls header space aprsmap contactcard"
   "boardedit satstop logbook recallcard awardsstate owntag"
-  "boardeditwide alarmcell wheeltune txmeters activation spotrev globefills"
+  "boardeditwide alarmcell wheeltune txmeters activation spotrev globefills openwedges"
   "boardsafety topbar areamenu cardcell needchip started"
   "digishell ftdock stopabove overflow radioswitch spaceptt potastay stripalarm"
   "overlaystop ftline guided logwaiting perf mapkeys"
@@ -1062,6 +1070,7 @@ if [ -n "$DESKTOP" ]; then
   [ "$DESKTOP" = hiddenfeeds ] && exec node "$ROOT/ui/probe/hiddenfeeds-probe.mjs"
   [ "$DESKTOP" = neededrows ] && exec node "$ROOT/ui/probe/neededrows-probe.mjs"
   [ "$DESKTOP" = owntag ] && exec node "$ROOT/ui/probe/owntag-probe.mjs"
+  [ "$DESKTOP" = openwedges ] && exec node "$ROOT/ui/probe/openwedges-probe.mjs"
   [ "$DESKTOP" = globefills ] && exec node "$ROOT/ui/probe/globefills-probe.mjs"
   [ "$DESKTOP" = mapkeys ] && exec node "$ROOT/ui/probe/mapkeys-probe.mjs"
   [ "$DESKTOP" = wxcards ] && exec node "$ROOT/ui/probe/wxcards-probe.mjs"
