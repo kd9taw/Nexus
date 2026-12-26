@@ -11,6 +11,8 @@ import { upperTyped } from '../typedInput'
 import { IotaPrefillField, iotaInvalid, iotaToLog, useIotaIslandPick, useIotaPrefill, type IotaOfferData } from './Iota'
 import { withIotaIsland } from '../features/iotaGroups'
 import { surfaceGet, surfaceSet } from '../features/windowScope'
+import { placeMovedPrompt, readSpot, type Spot } from '../features/logPromptPlace'
+import { TX_AVOID } from '../features/txSurfaces'
 
 /** WSJT-X's Log QSO dialog's propagation modes (`widgets/logqso.cpp`, `prop_modes`): the ADIF
  *  `PROP_MODE` enumeration values, in its order. SAT is not here: it is offered only on a contact
@@ -90,6 +92,11 @@ function savedWidth(): number | null {
   return Number.isFinite(n) ? n : null
 }
 
+/** Where the operator dragged it to is kept, per window: its top left corner, "x,y" in CSS px (#661). */
+const PLACE_KEY = 'nexus.logPrompt.place'
+/** A press on the heading that moves less than this (window px) is a click, not a drag. */
+const DRAG_FROM = 4
+
 /** A box in the window's own (visual) pixels. */
 interface Rect {
   left: number
@@ -102,6 +109,38 @@ interface Rect {
 interface Placement {
   backdrop: CSSProperties
   card: CSSProperties
+  /** Set while the card stands where the operator dragged it: that corner, after it was fitted. */
+  moved?: Spot
+}
+
+/** The boxes on screen of what `selector` names, the card's own left out. */
+function boxesOf(selector: string, card: HTMLElement, win: Rect): Rect[] {
+  return [...document.querySelectorAll<HTMLElement>(selector)]
+    .filter((e) => !card.contains(e) && !e.closest('[hidden]'))
+    .map((e) => e.getBoundingClientRect())
+    .filter((r) => r.width > 0 && r.height > 0 && r.right > win.left && r.left < win.right && r.bottom > win.top && r.top < win.bottom)
+}
+
+/**
+ * THE CARD WHERE THE OPERATOR DRAGGED IT (#661): the free place nearest `at` (features/logPromptPlace.ts). It keeps off
+ * every transmit surface, PTT and the whole TX strip and dock as well as the stops: a card put there by hand stays there
+ * contact after contact. Null in a window with no free place for it; then the automatic place stands.
+ */
+function movedPlace(b: HTMLElement, c: HTMLElement, cardW: number, at: Spot): Placement | null {
+  const win = b.getBoundingClientRect()
+  const z = b.offsetWidth > 0 ? win.width / b.offsetWidth : 1
+  const css = (r: Rect): Rect => ({ left: (r.left - win.left) / z, top: (r.top - win.top) / z, right: (r.right - win.left) / z, bottom: (r.bottom - win.top) / z })
+  // Its height with nothing cut: what it holds, and its border.
+  const h = c.scrollHeight + c.offsetHeight - c.clientHeight
+  const p = placeMovedPrompt(at, { w: cardW, h }, { w: win.width / z, h: win.height / z }, boxesOf(TX_AVOID, c, win).map(css), CLEAR)
+  if (!p) return null
+  const x = Math.round(p.x)
+  const y = Math.round(p.y)
+  return {
+    backdrop: { alignItems: 'flex-start', justifyContent: 'flex-start', paddingLeft: x, paddingTop: y },
+    card: { width: Math.floor(p.width), maxHeight: Math.floor(p.maxHeight) },
+    moved: { x, y },
+  }
 }
 
 /**
@@ -124,21 +163,26 @@ interface Placement {
  * its strip, and Stop TX with it; a stop appears; the font or the zoom changes). Once a frame at most, and never for
  * the prompt's own move, so a measure cannot set off another. The card is the same element throughout, so the box the
  * operator is typing in keeps the focus and the card its scroll.
+ *
+ * DRAGGED BY THE OPERATOR (`at`), it stands where they put it instead, clear of more than the stops (`movedPlace`), and
+ * is measured again on all the same occasions.
  */
-function useClearOfStops(backdrop: RefObject<HTMLDivElement | null>, card: RefObject<HTMLDivElement | null>, cardW: number): Placement | undefined {
+function useClearOfStops(backdrop: RefObject<HTMLDivElement | null>, card: RefObject<HTMLDivElement | null>, cardW: number, at: Spot | null): Placement | undefined {
   const [place, setPlace] = useState<Placement | undefined>(undefined)
   useLayoutEffect(() => {
     const b = backdrop.current
     const c = card.current
     if (!b || !c) return
     const measure = () => {
+      const moved = at && movedPlace(b, c, cardW, at)
+      if (moved) {
+        setPlace((p) => (p && JSON.stringify(p) === JSON.stringify(moved) ? p : moved))
+        return
+      }
       const win = b.getBoundingClientRect()
       // The app's zoom: the card is laid out in CSS px inside `.app`, the rects are the window's own.
       const z = b.offsetWidth > 0 ? win.width / b.offsetWidth : 1
-      const stops: Rect[] = [...document.querySelectorAll<HTMLElement>(STOP_CONTROL)]
-        .filter((e) => !c.contains(e) && !e.closest('[hidden]'))
-        .map((e) => e.getBoundingClientRect())
-        .filter((r) => r.width > 0 && r.height > 0 && r.right > win.left && r.left < win.right && r.bottom > win.top && r.top < win.bottom)
+      const stops = boxesOf(STOP_CONTROL, c, win)
       if (stops.length === 0) {
         setPlace((p) => (p === undefined ? p : undefined))
         return
@@ -192,7 +236,7 @@ function useClearOfStops(backdrop: RefObject<HTMLDivElement | null>, card: RefOb
     const watched = new Set<Element>()
     const watch = () => {
       if (!ro) return
-      const now = new Set<Element>([b, ...[...document.querySelectorAll(STOP_CONTROL)].filter((e) => !c.contains(e))])
+      const now = new Set<Element>([b, ...[...document.querySelectorAll(at ? TX_AVOID : STOP_CONTROL)].filter((e) => !c.contains(e))])
       for (const e of watched) if (!now.has(e)) {
         ro.unobserve(e)
         watched.delete(e)
@@ -222,13 +266,19 @@ function useClearOfStops(backdrop: RefObject<HTMLDivElement | null>, card: RefOb
     }
     measureAndWatch()
     window.addEventListener('resize', later)
+    // Tab can leave the prompt and scroll the cockpit behind it, which moves a surface and changes nothing else.
+    const scrolled = (e: Event) => {
+      if (!(e.target instanceof Node && b.contains(e.target))) later()
+    }
+    document.addEventListener('scroll', scrolled, { capture: true, passive: true })
     return () => {
       cancelAnimationFrame(frame)
       ro?.disconnect()
       mo.disconnect()
       window.removeEventListener('resize', later)
+      document.removeEventListener('scroll', scrolled, { capture: true })
     }
-  }, [backdrop, card, cardW])
+  }, [backdrop, card, cardW, at])
   return place
 }
 
@@ -326,12 +376,54 @@ export function LogConfirm({ record, onConfirm, onDiscard, waiting = 0, autoLogg
   useLayoutEffect(() => {
     setCardW(fitLogPromptWidth(savedWidth(), backdropRef.current?.offsetWidth ?? 0))
   }, [])
-  const place = useClearOfStops(backdropRef, cardRef, cardW)
+  // Where the operator dragged it (#661), or null: the automatic place. The place saved stays as it was put, whatever
+  // this window makes of it: it is fitted each time it is drawn.
+  const [at, setAt] = useState<Spot | null>(() => readSpot(surfaceGet(PLACE_KEY)))
+  const place = useClearOfStops(backdropRef, cardRef, cardW, at)
+  // THE HEADING IS THE HANDLE. As with the edge handle below: the pointer is captured, the press takes no focus, and
+  // it is no Tab stop. What is saved on release is where the card stands, not where the pointer went.
+  const move = useRef<{ x: number; y: number; from: Spot; z: number; on: boolean } | null>(null)
+  const moveStart = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const b = backdropRef.current
+    const c = cardRef.current?.getBoundingClientRect()
+    if (e.button !== 0 || !b || !c) return
+    e.preventDefault()
+    const win = b.getBoundingClientRect()
+    const z = win.width > 0 && b.offsetWidth > 0 ? win.width / b.offsetWidth : 1
+    move.current = { x: e.clientX, y: e.clientY, from: { x: (c.left - win.left) / z, y: (c.top - win.top) / z }, z, on: false }
+    e.currentTarget.setPointerCapture?.(e.pointerId)
+  }
+  const moveTo = (e: ReactPointerEvent<HTMLDivElement>): Spot | null => {
+    const m = move.current
+    if (!m) return null
+    const dx = e.clientX - m.x
+    const dy = e.clientY - m.y
+    if (!m.on && Math.hypot(dx, dy) < DRAG_FROM) return null
+    m.on = true
+    const to = { x: m.from.x + dx / m.z, y: m.from.y + dy / m.z }
+    setAt(to)
+    return to
+  }
+  const moveEnd = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const to = moveTo(e)
+    move.current = null
+    const b = backdropRef.current
+    const c = cardRef.current
+    const stands = to && b && c ? movedPlace(b, c, cardW, to)?.moved : null
+    if (!stands) return
+    setAt(stands)
+    surfaceSet(PLACE_KEY, `${stands.x},${stands.y}`)
+  }
+  const moveReset = () => {
+    setAt(null)
+    surfaceSet(PLACE_KEY, '')
+  }
   // The edge handle. The card stands centred, so its edge moves half of what its width does: a drag
-  // of d widens it by 2d, and the edge stays under the pointer. In the app's zoom (`z`, the window's
+  // of d widens it by 2d, and the edge stays under the pointer. Dragged to a place of its own, its left
+  // edge holds still, so a drag of d widens it by d. In the app's zoom (`z`, the window's
   // pixels per CSS px). The pointer is captured, and the press never takes the focus (preventDefault),
   // so the box being typed in keeps it; the handle is no Tab stop.
-  const drag = useRef<{ x: number; w: number; z: number; win: number } | null>(null)
+  const drag = useRef<{ x: number; w: number; z: number; win: number; by: number } | null>(null)
   const widenStart = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return
     e.preventDefault()
@@ -339,19 +431,19 @@ export function LogConfirm({ record, onConfirm, onDiscard, waiting = 0, autoLogg
     const win = b?.offsetWidth ?? 0
     const r = b?.getBoundingClientRect()
     const z = r && r.width > 0 && win > 0 ? r.width / win : 1
-    drag.current = { x: e.clientX, w: cardW, z, win }
+    drag.current = { x: e.clientX, w: cardW, z, win, by: place?.moved ? 1 : 2 }
     e.currentTarget.setPointerCapture?.(e.pointerId)
   }
   const widenMove = (e: ReactPointerEvent<HTMLDivElement>) => {
     const d = drag.current
     if (!d) return
-    setCardW(fitLogPromptWidth(d.w + (2 * (e.clientX - d.x)) / d.z, d.win))
+    setCardW(fitLogPromptWidth(d.w + (d.by * (e.clientX - d.x)) / d.z, d.win))
   }
   const widenEnd = (e: ReactPointerEvent<HTMLDivElement>) => {
     const d = drag.current
     if (!d) return
     drag.current = null
-    const w = fitLogPromptWidth(d.w + (2 * (e.clientX - d.x)) / d.z, d.win)
+    const w = fitLogPromptWidth(d.w + (d.by * (e.clientX - d.x)) / d.z, d.win)
     setCardW(w)
     surfaceSet(WIDTH_KEY, String(w))
   }
@@ -389,7 +481,16 @@ export function LogConfirm({ record, onConfirm, onDiscard, waiting = 0, autoLogg
           className="logconfirm log-prompt"
           style={{ '--log-prompt-w': `${cardW}px`, ...place?.card } as CSSProperties}
         >
-          <div className="logconfirm-head">
+          <div
+            className="logconfirm-head"
+            title={t('logPrompt.move.title')}
+            onPointerDown={moveStart}
+            onMouseDown={(e) => e.preventDefault()}
+            onPointerMove={moveTo}
+            onPointerUp={moveEnd}
+            onPointerCancel={() => { move.current = null }}
+            onDoubleClick={moveReset}
+          >
             <h2>{t('logPrompt.title')}</h2>
             <span className="logconfirm-sub">
               {record.band} · {record.mode}

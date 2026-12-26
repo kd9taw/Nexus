@@ -385,6 +385,7 @@ export const ZH_HANT: PartialCatalog = {
   "logPrompt.park.remove": "記錄時不帶此公園或山峰",
   "logPrompt.widen.aria": "加寬記錄提示",
   "logPrompt.widen.title": "拖曳以加寬記錄提示",
+  "logPrompt.move.title": "拖曳以移動記錄提示。按兩下可放回原位。",
   "logPrompt.log": "記錄 QSO",
   "status.newEntity.label": "新實體（ATNO）",
   "status.newBand.label": "新波段",

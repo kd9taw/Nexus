@@ -1080,6 +1080,11 @@ on-air signal or the decode frame lives here, not with the radio.
   discard it; if 64 are left waiting, the oldest is logged, never one you
   opened by clicking their RR73 or RRR. With both off, nothing is logged until
   you press Log.
+  Drag the popup by its heading to move it, or by the bar on its right edge to
+  widen it; Nexus remembers both. A popup you moved never stands over Stop TX,
+  PTT, the transmit strip or the transmit dock: it goes to the nearest free place
+  and, where that is short, gets shorter and scrolls. Double-click the heading to
+  put it back where Nexus places it by itself.
 - **Roger with RRR (not RR73)** — "Acknowledge the final report with a bare RRR
   (partner still owes a 73) instead of the combined RR73. Off = RR73 (modern FT8
   practice)." As in WSJT-X, FT4 always sends RR73, and a compound call that is not

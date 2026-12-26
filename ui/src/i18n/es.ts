@@ -3541,6 +3541,7 @@ export const ES: PartialCatalog = {
   "logPrompt.park.remove": "Registrar sin este parque o cima",
   "logPrompt.widen.aria": "Ensanchar el aviso de registro",
   "logPrompt.widen.title": "Arrastra para ensanchar el aviso de registro",
+  "logPrompt.move.title": "Arrastra para mover el aviso de registro. Doble clic para devolverlo a su sitio.",
   "logPrompt.grid.label": "Locator",
   "logPrompt.log": "Anotar QSO",
   "logPrompt.rstRcvd.label": "RST rec.",

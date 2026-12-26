@@ -4185,6 +4185,7 @@ export const DE: PartialCatalog = {
   "logPrompt.park.remove": "Ohne diesen Park oder Gipfel loggen",
   "logPrompt.widen.aria": "Log-Fenster verbreitern",
   "logPrompt.widen.title": "Ziehen, um das Log-Fenster zu verbreitern",
+  "logPrompt.move.title": "Ziehen, um das Log-Fenster zu verschieben. Doppelklick setzt es zurück.",
   "logPrompt.log": "QSO loggen",
   "logbook.globe.spin.stop.title": "Langsame Rotation anhalten",
   "logbook.globe.spin.start.title": "Langsame Rotation starten",
