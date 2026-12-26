@@ -1,7 +1,7 @@
-//! ⭐ A SEARCH, NOT A LIST: RANDOM SESSIONS OF VFO PRESSES, SPLITS, PASSES, KNOB TURNS AND KEYS,
-//! against stand-in radios that do to VFO A and B what Hamlib's drivers and an Icom do, with answers
-//! lost, refused and late. One rule is asked of every step: WHERE THE RADIO TRANSMITS WHEN IT IS
-//! KEYED IS WHAT NEXUS JUDGED, OR TRANSMIT IS LOCKED. And one of every session: A, pressed, opens
+//! ⭐ A SEARCH, NOT A LIST: RANDOM SESSIONS OF VFO PRESSES, SPLITS, PASSES, KNOB TURNS, RESTARTS AND
+//! KEYS, against stand-in radios that do to VFO A and B what Hamlib's drivers and an Icom do, with
+//! answers lost, refused and late. One rule is asked of every step: WHERE THE RADIO TRANSMITS WHEN IT
+//! IS KEYED IS WHAT NEXUS JUDGED, OR TRANSMIT IS LOCKED. And one of every session: A, pressed, opens
 //! transmit again, on the dial judged.
 //!
 //! Not in it, because no A/B select has a part in them: a split, or a step of a standing uplink, that
@@ -488,6 +488,7 @@ impl Session {
             let daemon = self.state.rigctld_proc.take();
             self.state = new_loop(&self.engine);
             self.state.rigctld_proc = daemon;
+            self.state.ask_which_vfo_again();
             self.rig = Self::new_link(&self.on);
             return;
         }
@@ -600,8 +601,8 @@ impl Session {
             ("pick", 3),
             ("correction", 3),
             ("pass over", 1),
-            ("restart", 0),
-            ("reconnect", 0),
+            ("restart", 1),
+            ("reconnect", 1),
             ("ptt", 7),
             ("wait", 2),
         ];
@@ -833,6 +834,59 @@ fn a_real_turn_of_the_knob_still_ends_a_split_set_on_b() {
         s.wrong.clear();
         s.play(&[("wait", 5), ("ptt", 5)]);
         s.ends_on(145_700_000, "after the knob");
+    }
+}
+
+/// ⛔ NEXUS STARTED AGAIN, OR THE LINK MADE AGAIN, WITH THE RADIO LEFT ON VFO B: the first split or
+/// uplink goes out behind an A select.
+#[test]
+fn the_first_split_after_a_connect_goes_out_behind_a() {
+    let scenes = |index: usize| {
+        for again in ["restart", "reconnect"] {
+            for (split, tx) in [("split", 144_250_000), ("pick", 144_490_000)] {
+                for wait in [0, 1, 3] {
+                    let mut s = Session::new(RADIOS[index]);
+                    s.play(&[
+                        ("B", 30),
+                        (again, 12),
+                        (split, wait),
+                        ("ptt", 5),
+                        ("wait", 10),
+                        ("ptt", 5),
+                    ]);
+                    s.ends_on(tx, &format!("{again}, {split}, PTT {wait} steps on"));
+                }
+            }
+        }
+    };
+    std::thread::scope(|radios| {
+        for index in 0..8 {
+            radios.spawn(move || scenes(index));
+        }
+    });
+}
+
+/// …and with the radio on VFO A all along the select and one dial read are all that is added, once.
+#[test]
+fn the_first_split_after_a_connect_on_a_adds_the_select_alone() {
+    for index in [0, 3, 7] {
+        let mut s = Session::new(RADIOS[index]);
+        s.play(&[("restart", 12)]);
+        let sent = wire_of(&s).len();
+        s.play(&[("split", 10), ("split 2", 10)]);
+        let wire: Vec<String> = wire_of(&s)[sent..]
+            .iter()
+            .filter(|l| !l.starts_with(['X', 'M']))
+            .cloned()
+            .collect();
+        let want = [
+            "V VFOA",
+            "S 1 VFOB",
+            "I 144250000",
+            "S 1 VFOB",
+            "I 144350000",
+        ];
+        assert_eq!(wire, want, "{:?}", s.radio);
     }
 }
 
@@ -1226,4 +1280,12 @@ fn a_correction_during_an_over_on_b_goes_out_behind_a_at_the_unkey() {
             s.ends_on(144_488_000, &format!("PTT {wait} steps after the unkey"));
         }
     }
+}
+
+/// The link opened again in a pass on Nexus's own CI-V with B selected, and the pick again: the uplink
+/// of the old link holds the lock off no longer. Found by the search.
+#[test]
+fn an_uplink_from_before_a_reconnect_holds_no_lock_off() {
+    let (wrong, _) = Session::new(RADIOS[8]).run(200_981, 8, true);
+    assert!(wrong.is_empty(), "{wrong:?}");
 }

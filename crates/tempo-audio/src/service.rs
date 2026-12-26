@@ -3878,6 +3878,7 @@ pub fn run_radio(engine: Arc<Mutex<Engine>>, mut cfg: RadioConfig) -> Result<(),
     let mut state = RadioLoop::new(applied, rigctld_proc, &cfg);
     state.remote_radio_id = Some(remote_radio_id);
     state.after_the_launch_open(&rig, init_ok);
+    state.ask_which_vfo_again();
     // The launch open is held to the same standard as a reopen: it has to DELIVER. Before this
     // only a mid-session reopen waited for samples, so a card that opened at launch and never
     // called back left a blank waterfall with no line on the screen and nothing in the log.
@@ -14804,6 +14805,7 @@ impl RadioLoop {
             // `RadioLoop::operator_keyed`.
             let remote_want_radio;
             let width_context;
+            self.vfo_unsaid(engine);
             // A split goes out this tick, and the radio is not known to be on VFO A.
             let mut split_behind_a = None;
             let (
@@ -15671,6 +15673,20 @@ impl RadioLoop {
                     self.receiver.forget();
                 } else {
                     self.receiver.forget_radio();
+                }
+                // Nor is it known which VFO it is on: a split of this tick's goes out behind A too.
+                self.ask_which_vfo_again();
+                self.vfo_unsaid(engine);
+                if rig.has_control() && split_behind_a.is_none() {
+                    if let Some(Some(_)) = split_req {
+                        let own_civ = self.rigctld_proc.as_ref().and_then(CatDaemon::native);
+                        let mut eng = engine_lock(engine);
+                        eng.split_waits_for_vfo_a();
+                        if eng.split_needs_vfo_a(own_civ.is_some(), false) {
+                            split_behind_a = Some(eng.split_takes_vfo_a());
+                        }
+                        split_req = eng.take_split_request();
+                    }
                 }
                 self.cat_dead_probes = 0;
                 if !only_silence {
@@ -17285,6 +17301,7 @@ impl RadioLoop {
                             self.contour_caps = None;
                             self.vfo_b = Default::default();
                             self.receiver.forget();
+                            self.ask_which_vfo_again();
                             self.split_detect = None;
                             self.level_supported = [None; N_LEVELS];
                             self.level_misses = [0; N_LEVELS];

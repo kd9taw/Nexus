@@ -68,6 +68,10 @@ const SATELLITE_MODE: &[u32] = &[3068, 3081];
 /// of [`hamlib_split_reselects_vfo_a`]: FT-991 and FTDX10 (`newcat_set_split_vfo`).
 const SPLIT_SELECTS_A: &[u32] = &[1035, 1042];
 
+/// The radios that name their receivers (Main, Sub) rather than VFO A and B: FTDX5000, FTDX101D and
+/// MP, FTX-1, TS-990S, IC-7800, IC-7600, IC-7850/7851, IC-7610, IC-7760.
+const NAMES_ITS_RECEIVERS: &[u32] = &[1032, 1040, 1044, 1051, 2039, 3056, 3063, 3075, 3078, 3092];
+
 /// How long after an A select the radio did not take it is sent again.
 const A_AGAIN_MS: f64 = 2_000.0;
 
@@ -88,6 +92,8 @@ pub(super) struct VfoConfirm {
     no_select: bool,
     /// …by the radio itself, and how many split commands had gone out then.
     ok: Option<u64>,
+    /// The link is new, and the engine has not been told ([`RadioLoop::vfo_unsaid`]).
+    link_is_new: bool,
     /// From when (loop clock, ms) an A select not taken may be sent again.
     a_again_at: f64,
 }
@@ -102,6 +108,7 @@ impl VfoConfirm {
     pub(super) fn new_radio(&mut self) {
         *self = VfoConfirm {
             dial_unread: true,
+            link_is_new: true,
             ..Default::default()
         };
     }
@@ -169,6 +176,32 @@ impl RadioLoop {
             || self.voice_tee_until_ms.is_some()
             || now < self.cw_keying_until
             || (eng.cw_sending() && now < self.cw_keying_until + CW_WORD_GAP_MS))
+    }
+
+    /// The link to this radio is new: which VFO it is on is not known until it says, or takes an A
+    /// select. Only where a split may then go wrong: behind Hamlib, or on Nexus's own CI-V. A radio
+    /// that names its receivers has its own rule ([`super::receiver_follow`]).
+    pub(super) fn ask_which_vfo_again(&mut self) {
+        self.vfo_confirm.link_is_new = true;
+    }
+
+    /// Tell the engine of a new link ([`Self::ask_which_vfo_again`]).
+    pub(super) fn vfo_unsaid(&mut self, engine: &Arc<Mutex<Engine>>) {
+        if !std::mem::take(&mut self.vfo_confirm.link_is_new) {
+            return;
+        }
+        let own_civ = self
+            .rigctld_proc
+            .as_ref()
+            .is_some_and(|d| d.native().is_some());
+        if self.applied.cat_available()
+            && (own_civ || self.cat_is_hamlib())
+            && !NAMES_ITS_RECEIVERS.contains(&self.applied.rig_model)
+        {
+            if let Some(mut eng) = self.engine_for_answer(engine) {
+                eng.vfo_unsaid();
+            }
+        }
     }
 
     /// Do the FT screens hold a split of their own here (Split Operation = Rig)?

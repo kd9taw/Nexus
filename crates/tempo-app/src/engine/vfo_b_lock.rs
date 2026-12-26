@@ -26,6 +26,9 @@
 //! press writes the split that stands again behind it. Nexus's own CI-V names the transmitting VFO,
 //! so there a split may go out with B selected; the A press is the same.
 //!
+//! ⭐ "KNOWN" IS SINCE THIS CONNECTION WAS MADE. Nexus may have been closed, or the link lost, with the
+//! radio on VFO B ([`Engine::vfo_unsaid`]).
+//!
 //! ⛔ AN OVER IN FLIGHT IS NOT CUT. The radio loop writes no select while a key of Nexus's is down,
 //! so a press made then has not reached the radio, and the over goes on where it was judged. The
 //! lock begins behind it.
@@ -94,7 +97,7 @@ enum SplitBehindA {
 pub(super) enum NotOnA {
     /// It took a B select, or may have, or says that it is on B.
     B,
-    /// A split command may have put it on VFO A; the radio has not said.
+    /// It has not said since this connection was made.
     Unsaid,
 }
 
@@ -173,6 +176,18 @@ impl Engine {
             Some(on) => self.vfo_not_on_a.insert(radio, on),
             None => self.vfo_not_on_a.remove(&radio),
         };
+    }
+
+    /// The link to this radio is new, and which VFO it is on is not known: Nexus may have been
+    /// closed, or the link lost, with VFO B selected.
+    pub fn vfo_unsaid(&mut self) {
+        if self.not_on_a().is_none() {
+            self.set_not_on_a(Some(NotOnA::Unsaid));
+            // A, pressed before the loop's first look at the link: the dial judged may be B's.
+            if self.vfo_dirty && !self.active_vfo_b && self.vfo_b_lock().is_none() {
+                self.vfo_pressed();
+            }
+        }
     }
 
     /// The radio itself says which VFO it is on, with no split of Nexus's on it or on its way: `b`,
@@ -574,7 +589,10 @@ impl Engine {
                     && self.observed_split_held_since.is_none()
             }
             Some(VfoBLock::Pressed) => self.observed_split_held_since.is_none(),
-            Some(VfoBLock::BehindUplink) => self.sat_uplink_acked_hz.is_none(),
+            // The uplink stands, and this link took it.
+            Some(VfoBLock::BehindUplink) => {
+                self.sat_uplink_acked_hz.is_none() || self.tx_split_confirmed_hz.is_none()
+            }
             Some(_) => true,
         }
     }
