@@ -559,6 +559,59 @@ fn a_key_that_does_not_end_keeps_the_pick() {
     }
 }
 
+/// The radio's own tuner cycle, started by Nexus: it transmits by itself, and not every radio says so.
+#[test]
+fn a_pick_waits_out_the_radio_s_own_tuner_cycle() {
+    for scene in RADIOS {
+        let mut p = Pass::new(scene);
+        p.pick();
+        p.state.atu_tune_started_at = Some(p.now);
+        let (from, now) = (p.wire().len(), p.clock_ms);
+        p.go(1, |_| {});
+        p.go(1, |e| pick(e, "NEXT", 1, OTHER, true, now));
+        while p.state.atu_cycle_left(p.now + 200.0).is_some() {
+            p.go(1, |_| {});
+        }
+        assert!(p.waits(), "{scene:?}");
+        let into = writes(&p.wire()[from..]);
+        assert!(into.is_empty(), "{scene:?}: {into:?}");
+        p.go(5, |_| {});
+        assert!(!p.waits(), "{scene:?}");
+        p.next_key_is_on(OTHER.uplink_centre_hz, "behind the tuner");
+    }
+}
+
+/// ⛔ The radio transmits by its own microphone with a pick waiting, and PTT is pressed in Nexus: that
+/// key is not sent, on the old uplink, and the operator is told what it waits for. (Without a pick
+/// waiting it is.)
+#[test]
+fn a_key_of_nexus_s_waits_with_the_pick_for_the_radio_s_microphone() {
+    for scene in RADIOS {
+        for picked in [false, true] {
+            let mut p = Pass::on_the_air(scene, Key::Mic, true);
+            let now = p.clock_ms;
+            p.go(2, |e| {
+                if picked {
+                    pick(e, "NEXT", 1, OTHER, true, now);
+                }
+            });
+            let from = p.wire().len();
+            for _ in 0..5 {
+                p.go(1, |e| {
+                    e.set_ptt(true);
+                });
+            }
+            let keyed = p.wire()[from..].iter().any(|l| l == "T 1");
+            assert_eq!(keyed, !picked, "{scene:?}");
+            if picked {
+                assert!(p.waits(), "{scene:?}");
+                let said = p.state.hold_line.clone();
+                assert!(said.is_some(), "{scene:?}: told");
+            }
+        }
+    }
+}
+
 /// With no bird held yet, going to another section with one waiting leaves the dial to it, as a bird
 /// held does.
 #[test]
