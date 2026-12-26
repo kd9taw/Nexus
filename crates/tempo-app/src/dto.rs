@@ -2357,6 +2357,13 @@ pub struct RadioStatus {
     /// names the licence. Skipped when false.
     #[serde(default, skip_serializing_if = "is_false")]
     pub tx_vfo_b_unconfirmed: bool,
+    /// …or that the radio has not confirmed VFO A, which an A press or a split asks for. The cockpit
+    /// says that, and never that B was pressed. Skipped when false.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub tx_vfo_a_unconfirmed: bool,
+    /// …or that it has not confirmed the split behind VFO A. Skipped when false.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub tx_split_unconfirmed: bool,
     /// The licence lock is the data MODE alone, and the rule that refuses it
     /// (`Engine::data_mode_refusal`): the same over in another mode would key. `tx_allowed` is
     /// false with it, and the cockpit names the rule and the mode instead of "this frequency is
