@@ -1722,22 +1722,21 @@ impl OpeningTracker {
 
             let fresh = sig.is_some_and(|s| s.fresh);
             let rose = usual.is_some() && fresh && st.open_windows >= cfg.enter_windows;
-            if !st.open || (plain && rose) {
-                if raw_open && (in_grace || usual.is_none() || rose) {
-                    // A rise over the known usual after the grace is a genuine in-session onset →
-                    // alert once. Anything else is listed silently, onset unknown. (What was
-                    // listed plainly before a rise was the band's usual, not an opening, so
-                    // nothing of it is kept.)
-                    let onset_known = !in_grace && usual.is_some();
-                    *st = OpeningState {
-                        open: true,
-                        open_windows: st.open_windows,
-                        onset_known,
-                        usual,
-                        journal: in_grace || onset_known,
-                        ..OpeningState::closed(now, mode)
-                    };
-                }
+            let begins = !st.open || (plain && rose);
+            if begins && raw_open && (in_grace || usual.is_none() || rose) {
+                // A rise over the known usual after the grace is a genuine in-session onset →
+                // alert once. Anything else is listed silently, onset unknown. (What was
+                // listed plainly before a rise was the band's usual, not an opening, so
+                // nothing of it is kept.)
+                let onset_known = !in_grace && usual.is_some();
+                *st = OpeningState {
+                    open: true,
+                    open_windows: st.open_windows,
+                    onset_known,
+                    usual,
+                    journal: in_grace || onset_known,
+                    ..OpeningState::closed(now, mode)
+                };
             }
 
             // Listed only while stations of the last short window carry it. An opening they left
@@ -1797,7 +1796,7 @@ impl OpeningTracker {
                         mode
                     },
                     confidence,
-                    standing: plain.then(|| match usual {
+                    standing: plain.then_some(match usual {
                         None => Standing::Unknown,
                         Some(_) if features.anomaly_z >= cfg.z_open => Standing::Above,
                         Some(_) => Standing::Usual,
@@ -3332,6 +3331,90 @@ mod tests {
         assert_eq!(ep.max_km, 1500.0, "longest path over the whole episode");
         assert_eq!(ep.octant, "NE");
         assert!(tr.drain_closed().is_empty(), "drain empties the journal");
+    }
+
+    /// An opening its stations left is not listed again for a report or two: it takes what an
+    /// opening takes. While they are there, a weaker window keeps it.
+    #[test]
+    fn an_opening_its_stations_left_needs_as_much_to_come_back() {
+        let mut tr = OpeningTracker::new(OpeningConfig::default());
+        let strong = open_sig_peaks(Band::B20, PropMode::F2, 5.0, 7_000.0, 4);
+        let weak = BandSignal {
+            raw_open: false,
+            warm: true,
+            ..strong.clone()
+        };
+        tr.update(0, &[]);
+        let mut listed = |t: i64, s: &[BandSignal]| !tr.update(t, s).is_empty();
+        assert!(!listed(8_000, std::slice::from_ref(&strong)));
+        assert!(listed(8_600, std::slice::from_ref(&strong)));
+        assert!(listed(9_200, std::slice::from_ref(&weak)), "it is there");
+        assert!(!listed(9_800, &[]), "they left");
+        assert!(!listed(10_400, std::slice::from_ref(&weak)));
+        assert!(listed(11_000, std::slice::from_ref(&strong)), "it is back");
+    }
+
+    /// What is said of a band that was open at the start changes with what is known of its usual.
+    #[test]
+    fn a_plainly_listed_band_says_how_it_stands_against_its_usual() {
+        let mut tr = OpeningTracker::new(OpeningConfig::default());
+        let known = open_sig_peaks(Band::B20, PropMode::F2, 5.0, 7_000.0, 4);
+        let mut unknown = known.clone();
+        unknown.usual = None;
+        let mut usual = known.clone();
+        usual.features.anomaly_z = 0.5;
+        let mut standing = |t: i64, s: &BandSignal| {
+            let events = tr.update(t, std::slice::from_ref(s));
+            assert!(events.len() == 1 && !events[0].is_new, "at {t}");
+            events[0].standing
+        };
+        assert_eq!(standing(0, &unknown), Some(Standing::Unknown));
+        assert_eq!(standing(8_000, &known), Some(Standing::Above));
+        assert_eq!(standing(8_600, &usual), Some(Standing::Usual));
+        assert_eq!(standing(9_200, &unknown), Some(Standing::Unknown));
+    }
+
+    /// A note counts my own decodes only once I have been on the band for the whole of its window.
+    #[test]
+    fn a_note_knows_the_band_i_was_on_for_its_whole_window() {
+        let cfg = OpeningConfig::default();
+        let mut tr = OpeningTracker::new(cfg.clone());
+        let on = |band| Listening {
+            band,
+            mode: "FT8".into(),
+        };
+        for (at, band) in [
+            (0, Band::B20),
+            (600, Band::B20),
+            (900, Band::B6),
+            (1_200, Band::B6),
+            (1_800, Band::B6),
+        ] {
+            tr.judge(
+                at,
+                &[],
+                "KD9TAW",
+                Feeds::default(),
+                Some(on(band)),
+                vec![],
+                &SpaceWx::default(),
+                &cfg,
+            );
+        }
+        let heard: Vec<_> = tr
+            .notes
+            .iter()
+            .map(|n| (n.at, n.listening.clone()))
+            .collect();
+        assert_eq!(
+            heard,
+            [
+                (0, None),
+                (600, Some(on(Band::B20))),
+                (1_200, None),
+                (1_800, Some(on(Band::B6)))
+            ]
+        );
     }
 
     #[test]
