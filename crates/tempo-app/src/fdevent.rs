@@ -62,7 +62,7 @@ use crate::club_journal::{self, ClubJournal};
 use ring::digest::{digest, SHA256};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::path::PathBuf;
+use std::path::Path;
 use tempo_core::contest::{
     carrier, CabrilloEntrant, ContestSession, DupeRule, ExchangeSpec, FieldKind, FieldValue,
 };
@@ -1785,12 +1785,12 @@ impl ClubLog {
     /// every contact and note of it, the call and class the club was hosted under among them. A
     /// running lasts until the next one's day begins, so a host relaunched from then starts that
     /// running's club empty, under its own call and class.
-    pub fn attach_journal(&mut self, path: &PathBuf) -> std::io::Result<()> {
+    pub fn attach_journal(&mut self, path: &Path) -> std::io::Result<()> {
         self.attach_journal_at(path, now_unix())
     }
 
     /// [`Self::attach_journal`] at `now_unix`, so a test can stand on a contest's own day.
-    pub fn attach_journal_at(&mut self, path: &PathBuf, now_unix: u64) -> std::io::Result<()> {
+    pub fn attach_journal_at(&mut self, path: &Path, now_unix: u64) -> std::io::Result<()> {
         let rs = self.ruleset();
         let running = rs.running_of(now_unix);
         self.replay_journal(path, |at| rs.running_of(at) == running)
@@ -1816,21 +1816,13 @@ impl ClubLog {
     /// its running's rows whatever their age and numbers on from them, and so does the host's
     /// replay ([`Self::attach_journal`]): inside a running the watermark cannot outlive them, and
     /// the running keeps an earlier event's out.
-    pub fn attach_journal_since(
-        &mut self,
-        path: &PathBuf,
-        oldest_unix: u64,
-    ) -> std::io::Result<()> {
+    pub fn attach_journal_since(&mut self, path: &Path, oldest_unix: u64) -> std::io::Result<()> {
         self.replay_journal(path, |at| at >= oldest_unix)
     }
 
     /// The replay itself: every row and note of the journal at `path` that `keep` takes by its
     /// time, in journal order, then the journal opened for appending.
-    fn replay_journal(
-        &mut self,
-        path: &PathBuf,
-        keep: impl Fn(u64) -> bool,
-    ) -> std::io::Result<()> {
+    fn replay_journal(&mut self, path: &Path, keep: impl Fn(u64) -> bool) -> std::io::Result<()> {
         if let Some(dir) = path.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
@@ -3382,6 +3374,7 @@ impl SyncState {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::PathBuf;
 
     /// Until the journal at `path` has every line handed to it: its own thread writes them.
     fn settled(path: &std::path::Path) {

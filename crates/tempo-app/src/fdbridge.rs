@@ -122,7 +122,7 @@ pub fn start_hosting(engine: &Mutex<Engine>, path: PathBuf) -> std::io::Result<b
 
 /// `club` with its journal read back, once the last club this Nexus hosted has written its last
 /// lines there: a line still on its way would be missing from this one.
-fn read_club(mut club: ClubLog, path: &PathBuf) -> std::io::Result<ClubLog> {
+fn read_club(mut club: ClubLog, path: &Path) -> std::io::Result<ClubLog> {
     club_journal::settle(Some(path), club_journal::ANSWER_WITHIN).map_err(|why| {
         std::io::Error::other(format!(
             "the club's last contacts are not saved to the disk yet ({why})"

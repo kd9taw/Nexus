@@ -679,6 +679,11 @@ fn a_journal_that_cannot_be_read_is_not_hosted_as_an_empty_one() {
     assert!(why.contains("could not be read"), "{why}");
     assert!(why.contains("the disk cannot read it"), "{why}");
     assert!(!hosted);
+    // The system's own refusal, too: a folder stands where the journal should be.
+    let folder = c.path.with_file_name("folder");
+    std::fs::create_dir_all(&folder).unwrap();
+    let why = start_hosting(&c.engine, folder).unwrap_err().to_string();
+    assert!(why.contains("could not be read"), "{why}");
     start_hosting(&c.engine, c.path.clone()).unwrap();
     let e = engine_lock(&c.engine);
     assert_eq!(e.fd_club_log().unwrap().qsos_raw(), 3);
@@ -949,4 +954,61 @@ fn a_start_in_any_order_loses_and_doubles_no_contact() {
         }
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// ⛔ A CLUB STARTED AGAIN WHILE IT RUNS TAKES NO CONTACT IT WOULD FORGET: from the first moment of
+/// the start until the journal is read a laptop is told that nothing of it is in, and what it
+/// sends after is there.
+#[test]
+fn a_club_started_again_while_it_runs_forgets_no_contact() {
+    let c = before_hosting("club-start-running", 3);
+    start_hosting(&c.engine, c.path.clone()).unwrap();
+    let journal = engine_lock(&c.engine).fd_club_journal().unwrap();
+    journal.sync().unwrap();
+    c.disk(Disk::Hangs);
+    let started = start_aside(&c);
+    until("the start has begun", || {
+        !engine_lock(&c.engine).fd_hosting()
+    });
+    let rows: Vec<_> = (1..=4).map(|seq| contact("bbbb0002", seq)).collect();
+    let told = send_all(&c, "bbbb0002", &rows);
+    let acked = c.bridge.merge(0, &rows[3]);
+    c.disk(Disk::Works);
+    assert!(told.is_err(), "let in while the journal was read");
+    assert_eq!(acked, Ok(0), "told that a contact is in");
+    assert_eq!(started.recv_timeout(Duration::from_secs(20)), Ok(true));
+    send_all(&c, "bbbb0002", &rows).unwrap();
+    let e = engine_lock(&c.engine);
+    assert_eq!(e.fd_club_log().unwrap().qsos_raw(), 4);
+}
+
+/// ⛔ A start that is no longer wanted hosts nothing even when its journal is read at that very
+/// moment: hosting switched off, another port, a stop, or a newer start.
+#[test]
+fn a_start_no_longer_wanted_hosts_nothing() {
+    fn save(e: &mut Engine, f: fn(&mut Settings)) {
+        let mut s = e.settings().clone();
+        f(&mut s);
+        e.apply_settings(s);
+    }
+    let ends = [
+        (
+            "off",
+            (|e| save(e, |s| s.fd_host_enable = false)) as fn(&mut Engine),
+        ),
+        ("port", |e| save(e, |s| s.fd_host_port += 1)),
+        ("stop", Engine::fd_host_stop),
+        ("newer", |e| drop(e.fd_host_open().unwrap())),
+    ];
+    for (what, end) in ends {
+        let c = before_hosting("club-start-unwanted", 0);
+        let mut e = engine_lock(&c.engine);
+        let (start, club) = e.fd_host_open().unwrap();
+        assert!(e.fd_host_wanted(start), "{what}: premise");
+        end(&mut e);
+        assert!(!e.fd_host_opened(start, Ok(club)).unwrap(), "{what}");
+        assert!(!e.fd_hosting(), "{what}");
+        let newer = e.fd_host_wanted(start + 1);
+        assert_eq!(newer, what == "newer", "{what}: the newer start goes on");
+    }
 }
