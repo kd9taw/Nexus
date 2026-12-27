@@ -364,26 +364,64 @@ fn whatever_ends_an_over_ends_one_whose_key_waits() {
 
 const A_NEW_LINK: &str = "a new link";
 
+/// [`whole_radio`], which reports 14.080 only once [`hand`] asks for it.
+fn radio_that_reports_when_told() -> SimSession {
+    let mut s = whole_radio();
+    let to = Pattern::Exact("slice tune 0 14.080000".into());
+    let (_, tune) = s.rules.iter_mut().find(|(p, _)| *p == to).unwrap();
+    let report = std::mem::take(&mut tune[0].items);
+    let now = Pattern::Exact(format!("slice set 0 audio_level={REPORT}"));
+    let answer = Rule {
+        code: "0".to_string(),
+        message: String::new(),
+        items: report,
+    };
+    s.rules.push((now, vec![answer]));
+    s
+}
+
+/// The level that stands for the report, beside [`HANDS`].
+const REPORT: u8 = 39;
+
 /// The reason a press was refused can be read, though the radio reports what was wanted a moment
 /// later: it stays some seconds, or until the next press, and then goes by itself.
+/// (The report is held back until the refusal is on the screen, so no slow pass can let it in first.)
 #[test]
 fn the_reason_for_a_refused_press_can_be_read() {
     for next_press in [false, true] {
-        let mut s = ready(rtty_scene(late_radio(600), "rtty", 2125), "rtty");
-        at_rest(&mut s, 14.080, 600);
+        let mut s = ready(
+            rtty_scene(radio_that_reports_when_told(), "rtty", 2125),
+            "rtty",
+        );
+        at_rest(&mut s, 14.080, 0);
         let from = Instant::now();
         press(&s, Press::Over, 14.080);
-        s.run(900);
-        assert!(reported(&s, Press::Over, 14.080), "premise");
+        // The passes of 900 ms.
+        for _ in 0..45 {
+            if screen(&s).is_none() {
+                s.run(1);
+            }
+        }
+        assert!(!reported(&s, Press::Over, 14.080), "premise");
+        assert!(screen(&s).is_some(), "no reason given");
+        hand(&s, REPORT);
+        run_until(&mut s, "the report", |s| reported(s, Press::Over, 14.080));
         assert!(keyed_at(&s, from).is_empty(), "refused");
-        while from.elapsed() < Duration::from_millis(3_000) {
+        loop {
             let said = screen(&s).unwrap_or_default();
+            if from.elapsed() >= Duration::from_millis(3_000) {
+                break;
+            }
             assert!(said.contains("not keying RTTY"), "{said:?}");
             s.run(100);
         }
+        assert!(keyed_at(&s, from).is_empty(), "refused for good");
         if next_press {
             s.engine.lock().unwrap().rtty_send_text("RYRY").unwrap();
-            s.run(300);
+            // The passes of 300 ms.
+            for _ in 0..15 {
+                s.run(1);
+            }
             assert_eq!((keyed_at(&s, from).len(), screen(&s)), (1, None));
         } else {
             s.run(4_000);
