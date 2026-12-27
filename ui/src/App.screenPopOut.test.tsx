@@ -7,6 +7,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { act, render, screen, cleanup, waitFor, fireEvent } from '@testing-library/react'
 import { t } from './i18n'
+import type { Toast } from './toast'
 
 vi.mock('./api', async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>()
@@ -16,12 +17,14 @@ vi.mock('./api', async (importOriginal) => {
   return { ...auto, ...appApiAnswers(), openPanelWindow: vi.fn(async () => {}) }
 })
 vi.mock('./toast', async (importOriginal) => ({ ...(await importOriginal<Record<string, unknown>>()), pushToast: vi.fn() }))
+vi.mock('./components/SpotsPanel', async (importOriginal) => ({ ...(await importOriginal<Record<string, unknown>>()), handOffFilters: vi.fn() }))
 vi.mock('./components/Waterfall', () => ({ Waterfall: () => <div data-testid="waterfall" /> }))
 
 import App from './App'
 import * as api from './api'
-import { pushToast } from './toast'
+import { pushToast, subscribeToasts } from './toast'
 import { pastTheSwitch } from './components/ConnectView.testkit'
+import { handOffFilters } from './components/SpotsPanel'
 
 vi.setConfig({ testTimeout: 30_000 })
 
@@ -43,6 +46,7 @@ beforeEach(() => {
   vi.mocked(api.openPanelWindow).mockReset()
   vi.mocked(api.openPanelWindow).mockResolvedValue(undefined)
   vi.mocked(pushToast).mockClear()
+  vi.mocked(handOffFilters).mockClear()
   globalThis.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} } as unknown as typeof ResizeObserver
   window.matchMedia = ((q: string) => ({
     matches: false, media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {},
@@ -122,6 +126,66 @@ describe('right-click on a screen’s button', () => {
     expect(windows()).toEqual([])
     expect(vi.mocked(pushToast).mock.calls.map((c) => c[0])).toEqual([t('frame.popOut.none', { screen: 'Phone' })])
     expect(onShow()).toBe('operate')
+  })
+
+  it('…and once for one press of the Menu key, which the webview follows with a right-click event of its own', async () => {
+    const real = await vi.importActual<typeof import('./toast')>('./toast')
+    vi.mocked(pushToast).mockImplementation(real.pushToast)
+    let up: Toast[] = []
+    const off = subscribeToasts((l) => (up = l))
+    const said = () => up.filter((x) => x.message === t('frame.popOut.none', { screen: 'Phone' }))
+    await onFt()
+    fireEvent.keyDown(section('phone'), { key: 'ContextMenu' })
+    await settle()
+    fireEvent.contextMenu(section('phone'))
+    await settle()
+    expect(said()).toHaveLength(1)
+    // Closed, the next press says it again; and another screen is said beside it.
+    act(() => real.dismissToast(said()[0].id))
+    fireEvent.contextMenu(section('phone'))
+    fireEvent.contextMenu(section('cw'))
+    await settle()
+    expect(said()).toHaveLength(1)
+    expect(up.filter((x) => x.message === t('frame.popOut.none', { screen: 'CW' }))).toHaveLength(1)
+    act(() => up.forEach((x) => real.dismissToast(x.id)))
+    off()
+  })
+
+  it('a finger held on an area opens its list, and no window', async () => {
+    await onFt()
+    const touch = new MouseEvent('contextmenu', { bubbles: true, cancelable: true })
+    Object.defineProperty(touch, 'pointerType', { value: 'touch' })
+    act(() => void area('hunt').dispatchEvent(touch))
+    await settle()
+    expect(touch.defaultPrevented).toBe(true)
+    expect(windows()).toEqual([])
+    // Control: the same event from a mouse opens it.
+    fireEvent.contextMenu(area('hunt'))
+    await settle()
+    expect(windows()).toEqual(['needed'])
+  })
+
+  it('Spots takes its filters along, as its own Pop out does', async () => {
+    await onFt()
+    fireEvent.click(area('hunt'))
+    await waitFor(() => expect(onShow()).toBe('needed'))
+    vi.mocked(handOffFilters).mockClear()
+    fireEvent.contextMenu(section('spots'))
+    await settle()
+    expect(handOffFilters).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(handOffFilters).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(api.openPanelWindow).mock.invocationCallOrder[0])
+  })
+
+  it('the area on show opens the screen on show, not the area’s first', async () => {
+    await onFt()
+    fireEvent.click(area('hunt'))
+    await waitFor(() => expect(onShow()).toBe('needed'))
+    fireEvent.click(section('dxped'))
+    await waitFor(() => expect(onShow()).toBe('dxped'))
+    vi.mocked(api.openPanelWindow).mockClear()
+    fireEvent.contextMenu(area('hunt'))
+    await settle()
+    expect(windows()).toEqual(['dxped'])
   })
 
   it('one press, one window: the key’s own right-click event and a second press while it opens ask once', async () => {

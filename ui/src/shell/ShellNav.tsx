@@ -508,8 +508,8 @@ export function AreaNav() {
           const dragProps = drag.props(area.id)
           const isOpen = menus.open?.area === area.id
           const trigger = hasMenu ? menus.trigger(area.id) : undefined
-          // The area on show opens the screen on show; another, the one a press on it would open.
-          const popOut = popOutOn(c.onPopOut, active ? c.view : target, menus.close)
+          // The window of the screen a press on it opens: for the area on show, the screen on show.
+          const popOut = popOutOn(c.onPopOut, target, menus.close)
           const button = (
             <button
               key={area.id}

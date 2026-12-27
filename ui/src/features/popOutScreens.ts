@@ -7,7 +7,7 @@
 //   · NO MENU IS DRAWN. The press is the whole of it, so nothing is laid over the screen, Stop TX included.
 //   · A SCREEN WITH NO WINDOW SAYS SO, by name, and a window that could not open is said: never a dead press.
 //   · ONE PRESS, ONE WINDOW: the Menu key is followed by the webview's own right-click event, and a slow start draws a
-//     second press; both are the same request until it has been answered.
+//     second press; both are the same request until it has been answered. "It has none" is not said again while it is up.
 //
 // Nothing here tunes, keys or stops anything, and the screen on show is not left.
 //
@@ -15,7 +15,7 @@
 // the call sites as the list of the windows there are.
 import { openPanelWindow } from '../api'
 import { t } from '../i18n'
-import { pushToast, withErrorToast } from '../toast'
+import { pushToast, subscribeToasts, withErrorToast } from '../toast'
 import { handOffFilters } from '../components/SpotsPanel'
 import type { View } from './registry'
 
@@ -37,11 +37,19 @@ const OPEN: Partial<Record<View, () => Promise<void>>> = {
 /** The screens being opened now. */
 const opening = new Set<View>()
 
+/** Whether a notice that says `message` is on the screen now. */
+function isUp(message: string): boolean {
+  let up = false
+  subscribeToasts((toasts) => (up = toasts.some((x) => x.message === message)))()
+  return up
+}
+
 /** Open `view`'s window; `screen` is its name on its button. `contest` is the Contest screen's own Pop out. */
 export async function popOutScreen(view: View, screen: string, contest: () => Promise<void>): Promise<void> {
   const open = view === 'fieldDay' ? contest : OPEN[view]
   if (!open) {
-    pushToast(t('frame.popOut.none', { screen }), 'info')
+    const none = t('frame.popOut.none', { screen })
+    if (!isUp(none)) pushToast(none, 'info')
     return
   }
   if (opening.has(view)) return
