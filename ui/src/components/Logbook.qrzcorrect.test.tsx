@@ -193,9 +193,14 @@ describe('QRZ inserting a duplicate is shown as a failure, never a success', () 
     // The recovery is OFFERED, never taken on its own — QRZ's delete is permanent.
     const recover = screen.getByRole('button', { name: 'Delete the duplicate QRZ added' })
     expect(api.qrzCorrectUndoMiss).not.toHaveBeenCalled()
-    mock(api.qrzCorrectUndoMiss).mockResolvedValue('Deleted the duplicate QRZ added for W1AW…')
+    // Refused once (no key), then done. Each time it is the duplicate this message names, not the last one missed
+    // in any window.
+    mock(api.qrzCorrectUndoMiss).mockRejectedValueOnce('No QRZ Logbook API key stored').mockResolvedValue('Deleted the duplicate QRZ added for W1AW…')
     await click(recover)
-    await waitFor(() => expect(api.qrzCorrectUndoMiss).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(dialog.textContent).toContain('No QRZ Logbook API key stored'))
+    await click(screen.getByRole('button', { name: 'Delete the duplicate QRZ added' }))
+    await waitFor(() => expect(api.qrzCorrectUndoMiss).toHaveBeenCalledTimes(2))
+    for (const [message] of mock(api.qrzCorrectUndoMiss).mock.calls) expect(message).toContain('QRZ log id 130877825')
   })
 
   it('a real replace reports success and offers no deletion', async () => {

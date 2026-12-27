@@ -3174,9 +3174,10 @@ export async function qrzCorrectApply(
 }
 
 /** Delete the duplicate a missed replace created — the only delete Nexus can send to QRZ, and
- *  only for the record QRZ itself reported adding during this session. Permanent; no undo. */
-export async function qrzCorrectUndoMiss(): Promise<string> {
-  return invoke<string>('qrz_correct_undo_miss')
+ *  only for the record QRZ itself reported adding during this session. Permanent; no undo.
+ *  `message` is the miss's own (`QrzCorrectResult.message`): the duplicate it names is the one removed. */
+export async function qrzCorrectUndoMiss(message: string): Promise<string> {
+  return invoke<string>('qrz_correct_undo_miss', { message })
 }
 
 /** Store the ClubLog Application Password in the OS keychain (write-only; empty
