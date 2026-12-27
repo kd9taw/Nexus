@@ -108,6 +108,29 @@ fn a_press_during_an_over_of_the_pass_is_refused() {
     }
 }
 
+/// …and during an over at the radio's own microphone, which goes on where it is.
+#[test]
+fn a_press_during_a_hand_mic_over_of_the_pass_is_refused() {
+    for s in [HAMLIB_9700_SAME_BAND, IC9100, IC910, IC705_SAME_BAND] {
+        let mut p = Pass::new(s);
+        p.pick();
+        p.doppler(1);
+        let On::Hamlib(vfos, _) = &p.on else {
+            panic!("scene")
+        };
+        vfos.lock().unwrap().keyed = true;
+        p.go(12, |_| {});
+        let (from, up) = (p.wire().len(), p.transmits_on());
+        for khz in offsets(&p) {
+            let mut said = Ok(());
+            p.go(5, |e| said = press(e, khz));
+            assert_eq!(said, Err(SPLIT_STEERED.to_string()), "{s:?} {khz}");
+        }
+        assert!(moves(&p, from).is_empty(), "{s:?}: {:?}", moves(&p, from));
+        assert_eq!(p.transmits_on(), up, "{s:?}");
+    }
+}
+
 /// A bird picked during an over waits, its uplink with it, on a radio that has to be put on VFO A
 /// first. A press meanwhile does not take the uplink's place: the next key is on the uplink.
 #[test]
