@@ -1155,7 +1155,7 @@ fn a_tune_is_never_above_the_power_held() {
     s.eng().set_tune(true);
     s.run(1_500.0);
     assert!(s.radio().keyed, "premise: tuning");
-    assert_eq!(s.radio().power, 0.5, "{:?}", s.power_writes());
+    assert_eq!(s.on_radio().0, 0.5, "{:?}", s.power_writes());
     s.eng().set_tune(false);
     s.run(4_000.0);
     s.none_above(0.5, "a tune at 60 %");
