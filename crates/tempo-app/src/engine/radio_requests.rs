@@ -20,16 +20,36 @@
 //!
 //! ⭐ "What Nexus last sent" is all there is: no radio is asked for its XIT. One set at the radio's own
 //! knob, or before Nexus was started, is not known here, as with a single radio.
+//!
+//! ⛔ SO A REMEMBERED XIT OPENS NOTHING. The radio may have lost it meanwhile: switched off and on, or
+//! cleared at its knob. Until it has taken an XIT again, transmit is judged with the one shown, with
+//! none, and with every other one it may have ([`Engine::xit_instead_mhz`]): all must be legal.
 
 use super::Engine;
 
 /// The offsets Nexus last sent one radio.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Default)]
 pub(super) struct Clarifiers {
     /// The Hamlib model it was then: a profile made into another radio starts from nothing.
     model: u32,
     pub(super) rit_hz: i32,
-    pub(super) xit_hz: i32,
+    /// The XIT it last took, 0 for none.
+    xit_taken: i32,
+    /// Those sent since that it has not answered: it may have any of them.
+    pub(super) xit_unanswered: Vec<i32>,
+    /// The radio was left with an XIT, and has taken none since.
+    xit_remembered: bool,
+}
+
+/// What became of an XIT the radio loop wrote.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum XitAnswer {
+    /// "OK".
+    Taken,
+    /// Not sent, or the radio's "no" to the whole of it: its XIT is what it was.
+    Refused,
+    /// No answer, or only a part of it taken.
+    Lost,
 }
 
 impl Engine {
@@ -51,14 +71,52 @@ impl Engine {
 
     /// Another radio is in use from here on: its RIT and XIT are the ones it was left with.
     pub(super) fn take_up_clarifiers(&mut self) {
+        let model = self.settings.rig_model;
         let left_with = self
             .clarifiers
+            .get_mut(&self.settings.active_radio)
+            .filter(|c| c.model == model);
+        (self.rit_hz, self.xit_hz) = left_with.map_or((0, 0), |c| {
+            c.xit_remembered = c.xit_taken != 0 || c.xit_unanswered.iter().any(|&hz| hz != 0);
+            let last_sent = c.xit_unanswered.last().copied();
+            (c.rit_hz, last_sent.unwrap_or(c.xit_taken))
+        });
+    }
+
+    /// The radio loop wrote the XIT `hz` to the radio in use, and `answer` came back.
+    pub fn xit_written(&mut self, hz: i32, answer: XitAnswer) {
+        let sent = self.clarifiers_sent();
+        match answer {
+            XitAnswer::Taken => {
+                sent.xit_taken = hz;
+                sent.xit_unanswered.clear();
+                sent.xit_remembered = false;
+            }
+            XitAnswer::Refused => {
+                sent.xit_unanswered.pop();
+            }
+            XitAnswer::Lost => {}
+        }
+    }
+
+    /// How far beside the frequency shown the radio may transmit, in MHz, because its XIT is only
+    /// remembered: one for no XIT, and one for each other it may have. Empty when it has taken an XIT
+    /// since it is in use, or was left without one.
+    pub(super) fn xit_instead_mhz(&self) -> Vec<f64> {
+        let Some(c) = self
+            .clarifiers
             .get(&self.settings.active_radio)
-            .filter(|c| c.model == self.settings.rig_model)
-            .copied()
-            .unwrap_or_default();
-        self.rit_hz = left_with.rit_hz;
-        self.xit_hz = left_with.xit_hz;
+            .filter(|c| c.xit_remembered && c.model == self.settings.rig_model)
+            .filter(|_| self.xit_supported())
+        else {
+            return Vec::new();
+        };
+        [0, c.xit_taken]
+            .iter()
+            .chain(&c.xit_unanswered)
+            .filter(|&&hz| hz != self.xit_hz)
+            .map(|&hz| f64::from(hz - self.xit_hz) / 1e6)
+            .collect()
     }
 
     /// Does something asked of the radio in use still wait for the radio loop?
@@ -221,6 +279,7 @@ mod tests {
     fn sent(e: &mut Engine, xit: i32) {
         e.request_xit(xit);
         assert_eq!(e.take_xit_apply(), Some(xit), "scene");
+        e.xit_written(xit, XitAnswer::Taken);
     }
 
     /// ⛔ XIT stays on in a radio that is left. Back on it, it is shown, and the licence is judged with
@@ -289,6 +348,23 @@ mod tests {
         e.set_active_radio(0);
         assert_eq!(e.snapshot().radio.active_vfo, "B");
         assert!(!e.tx_allowed(), "it never said that it transmits there");
+    }
+
+    /// ⛔ A select the radio has answered is not on its way any more. Taken for unanswered at the
+    /// switch, a VFO B the radio said it transmits on was locked again on the way back.
+    #[test]
+    fn a_select_the_radio_answered_is_not_asked_about_again() {
+        let (mut e, other) = two_radios(1042);
+        e.request_vfo(true);
+        assert_eq!(e.take_vfo_apply(), Some(true));
+        e.vfo_select_written(true, super::super::vfo_b_lock::VfoSelect::Taken);
+        e.vfo_dial_read(e.settings.dial_hz());
+        e.vfo_b_confirmed();
+        assert!(e.tx_allowed(), "scene");
+        e.set_active_radio(other);
+        e.set_active_radio(0);
+        assert_eq!(e.snapshot().radio.active_vfo, "B");
+        assert!(e.tx_allowed(), "{}", e.vfo_lock_for_test());
     }
 
     /// B pressed again while the radio was on its way back to A, and not sent: A is still asked for.

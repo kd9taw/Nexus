@@ -1485,6 +1485,7 @@ export const FR: PartialCatalog = {
   'txLock.vfoB': "TX verrouillé — vous avez appuyé sur B et la radio n'a pas confirmé qu'elle émet sur le VFO B. Certaines radios ne peuvent pas le confirmer. Appuyez sur A dans Nexus pour émettre sur le VFO A.",
   'txLock.vfoA': "TX verrouillé — Nexus met la radio sur le VFO A et la radio ne l'a pas encore confirmé. Si cela dure plus de dix secondes, sélectionnez le VFO A sur la radio elle-même, puis redémarrez Nexus.",
   'txLock.splitBehindA': "TX verrouillé — Nexus règle le split et la radio ne l'a pas encore confirmé. Si cela dure plus de dix secondes, désactivez SPLIT dans Nexus, ou appuyez sur A dans Nexus pour régler à nouveau le split.",
+  'txLock.rememberedXit': "TX verrouillé — la radio a peut-être perdu le XIT laissé, et l'une des deux fréquences est hors de votre licence. Appuyez sur + ou − à côté de XIT pour le renvoyer, ou cliquez sur XIT pour le couper.",
   'bandPicker.txLock.splitTitle':
     'TX verrouillé — votre fréquence d\u2019émission en split, {{tx}} MHz, est en dehors des privilèges de votre licence. La réception sur {{rx}} MHz ne pose aucun problème.',
   "bandPicker.txLock.title": "Cette fréquence/ce mode est hors de vos privilèges de licence — l'émission est bloquée. Choisissez une bande ci-dessus, ou changez votre classe de licence dans les Réglages.",

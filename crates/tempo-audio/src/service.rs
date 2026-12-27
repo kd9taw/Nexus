@@ -26,7 +26,7 @@ use tempo_app::engine::jtty_tx::{self, JttyTick};
 use tempo_app::engine::{
     engine_lock, engine_lock_for_answer_of, run_decode_job_streaming, run_js8_multi_job,
     DecodeApplied, DecodeJob, DecodePass, DecodeProgress, DecodeResult, Engine, Js8MultiJob,
-    Js8Speed, KeyAsked, PskStreamTick, RttyStreamTick, SatCatBackend, StreamedDecode,
+    Js8Speed, KeyAsked, PskStreamTick, RttyStreamTick, SatCatBackend, StreamedDecode, XitAnswer,
     SPLIT_ON_NOTE,
 };
 use tempo_app::keyboard;
@@ -18650,7 +18650,21 @@ impl RadioLoop {
                                 .engine_for_answer(engine)
                                 .and_then(|mut e| e.take_xit_apply())
                             {
-                                let _ = rig.set_xit(hz);
+                                let answer = match rig.set_xit(hz) {
+                                    // Nothing was sent.
+                                    _ if !rig.has_control() => XitAnswer::Refused,
+                                    Ok(()) => XitAnswer::Taken,
+                                    Err(e)
+                                        if is_link_fault(&e)
+                                            || e.kind() != std::io::ErrorKind::Other =>
+                                    {
+                                        XitAnswer::Lost
+                                    }
+                                    Err(_) => XitAnswer::Refused,
+                                };
+                                if let Some(mut eng) = self.engine_for_answer(engine) {
+                                    eng.xit_written(hz, answer);
+                                }
                             }
                             if let Some(vfo_b) = self
                                 .engine_for_answer(engine)

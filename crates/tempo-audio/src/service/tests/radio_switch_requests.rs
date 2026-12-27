@@ -18,6 +18,8 @@ struct Held {
     rit: i64,
     split: bool,
     mic_keyed: bool,
+    /// The lines that start so get this answer instead, and change nothing. "" closes the link.
+    answers: Vec<(&'static str, &'static str)>,
     /// Where the radio was at each `T 1`.
     keyed_on: Vec<i64>,
 }
@@ -73,6 +75,14 @@ fn radio(model: u32, a: i64, b: i64) -> Radio {
                         act();
                     }
                     let mut h = held.lock().unwrap();
+                    let other = h.answers.iter().find(|(at, _)| l.starts_with(at)).copied();
+                    if let Some((_, answer)) = other {
+                        drop(h);
+                        if answer.is_empty() || stream.write_all(answer.as_bytes()).is_err() {
+                            break;
+                        }
+                        continue;
+                    }
                     let num = |s: &str| s.trim().parse::<f64>().unwrap_or(0.0) as i64;
                     let cur = usize::from(h.b);
                     let reply = match l.split_once(' ') {
@@ -599,6 +609,185 @@ fn x4_xit_stands_on_a_radio_switched_away_from_and_back() {
         (None, false),
         "14.351 is outside 20 m: no key may go out there"
     );
+}
+
+/// A on 14.223, outside a General's phone, with XIT +3 kHz: legal, and taken. To B, and back.
+fn back_with_xit_into_the_segment(meanwhile: impl FnOnce(&Radio)) -> Scene {
+    let mut s = Scene::new();
+    s.eng().set_radio_pegged(true);
+    s.eng().set_frequency(14.223, "20m", "USB");
+    s.polls(3);
+    assert_eq!(s.key(false, 1_000.0), (None, false), "scene");
+    s.eng().request_xit(3_000);
+    s.polls(3);
+    assert_eq!(s.key(false, 1_000.0), (Some(14_226_000), true), "scene");
+    s.to(s.b_id);
+    s.polls(4);
+    meanwhile(&s.a);
+    s.to(0);
+    s.polls(5);
+    assert_eq!(s.eng().snapshot().radio.xit_hz, 3_000);
+    s
+}
+
+/// ⛔ The radio lost its XIT while the other one was in use: no key goes out on the bare dial.
+#[test]
+fn an_xit_the_radio_lost_meanwhile_opens_nothing() {
+    let mut s = back_with_xit_into_the_segment(|a| {
+        let mut h = a.held.lock().unwrap();
+        (h.xit, h.xit_on) = (0, false);
+    });
+    assert_eq!(s.key(false, 1_000.0), (None, false), "it is on 14.223");
+    assert!(s.eng().snapshot().radio.tx_xit_remembered);
+    // Pressed again, it is the radio's, and transmit opens.
+    s.eng().request_xit(3_010);
+    s.polls(2);
+    assert_eq!(s.key(false, 1_000.0), (Some(14_226_010), true));
+}
+
+/// The radio still has it: the same lock, since Nexus cannot tell. An answer that is lost, or a "no",
+/// opens nothing.
+#[test]
+fn a_remembered_xit_waits_for_the_radios_ok() {
+    for (line, answer) in [
+        ("U XIT", "RPRT -9\n"),
+        ("Z ", "RPRT -9\n"),
+        ("Z ", "RPRT -5\n"),
+        ("U XIT", ""),
+    ] {
+        let mut s = back_with_xit_into_the_segment(|_| {});
+        assert_eq!(s.key(false, 1_000.0), (None, false));
+        s.a.held.lock().unwrap().answers = vec![(line, answer)];
+        s.eng().request_xit(3_010);
+        s.polls(2);
+        assert_eq!(s.key(false, 1_000.0).1, false, "{line}: {answer:?}");
+        s.a.held.lock().unwrap().answers.clear();
+        s.polls(3);
+        assert_eq!(s.key(false, 1_000.0), (None, false), "{line}: {answer:?}");
+        s.eng().request_xit(3_020);
+        s.polls(2);
+        assert_eq!(s.key(false, 1_000.0), (Some(14_226_020), true), "{line}");
+    }
+}
+
+/// The link to the radio is lost and comes back after the return, the radio switched off and on: it
+/// is not an answer.
+#[test]
+fn a_reconnect_does_not_confirm_a_remembered_xit() {
+    let mut s = back_with_xit_into_the_segment(|_| {});
+    s.a.held.lock().unwrap().answers = vec![("", "")];
+    s.polls(4);
+    {
+        let mut h = s.a.held.lock().unwrap();
+        h.answers.clear();
+        (h.xit, h.xit_on) = (0, false);
+    }
+    s.polls(4);
+    assert_eq!(s.key(false, 1_000.0), (None, false));
+}
+
+/// A radio that refuses XIT never had it: back on it, none is shown, and the key goes where it says.
+#[test]
+fn an_xit_the_radio_refused_is_not_remembered() {
+    let mut s = Scene::new();
+    s.eng().set_frequency(14.346, "20m", "USB");
+    s.a.held.lock().unwrap().answers = vec![("U XIT", "RPRT -11\n")];
+    s.eng().request_xit(5_000);
+    s.polls(3);
+    s.to(s.b_id);
+    s.polls(4);
+    s.to(0);
+    s.polls(5);
+    assert_eq!(s.eng().snapshot().radio.xit_hz, 0);
+    assert_eq!(s.key(false, 1_000.0), (Some(14_346_000), true));
+}
+
+/// It took the switch and refused the offset: XIT may be on, so it is judged as if it were.
+#[test]
+fn an_xit_taken_in_part_is_remembered() {
+    let mut s = Scene::new();
+    s.eng().set_frequency(14.346, "20m", "USB");
+    s.a.held.lock().unwrap().answers = vec![("Z ", "RPRT -9\n")];
+    s.eng().request_xit(5_000);
+    s.polls(3);
+    assert!(s.a.held.lock().unwrap().xit_on, "premise");
+    s.to(s.b_id);
+    s.polls(4);
+    s.to(0);
+    s.polls(5);
+    assert_eq!(s.eng().snapshot().radio.xit_hz, 5_000);
+    assert_eq!(s.key(false, 1_000.0), (None, false));
+}
+
+/// The radio changes while the old one is answering its XIT: that answer is not the new one's.
+#[test]
+fn an_answer_that_comes_after_the_switch_is_not_the_new_radios() {
+    let mut s = Scene::new();
+    s.to(s.b_id);
+    s.polls(4);
+    s.eng().request_xit(700);
+    s.polls(3);
+    s.to(0);
+    s.polls(4);
+    let (engine, b) = (Arc::clone(&s.engine), s.b_id);
+    *s.a.hook.lock().unwrap() = Some((
+        "Z 5000".into(),
+        Box::new(move || engine.lock().unwrap().set_active_radio(b)),
+    ));
+    s.eng().request_xit(5_000);
+    s.polls(5);
+    assert_eq!(s.eng().settings().active_radio, s.b_id, "premise");
+    for (id, xit) in [(0, 5_000), (s.b_id, 700)] {
+        s.to(id);
+        s.polls(5);
+        assert_eq!(s.eng().snapshot().radio.xit_hz, xit, "radio {id}");
+    }
+}
+
+/// While Nexus has no link to the radio in hand, nothing is sent: no "OK" of the radio's.
+#[test]
+fn an_xit_written_to_no_link_is_not_the_radios() {
+    let mut s = back_with_xit_into_the_segment(|a| {
+        let mut h = a.held.lock().unwrap();
+        (h.xit, h.xit_on) = (0, false);
+    });
+    let link = std::mem::replace(&mut s.rig, Rig::with_control(None, PttMode::Cat));
+    s.eng().request_xit(3_010);
+    s.polls(2);
+    let waits = s.eng().take_xit_apply();
+    s.rig = link;
+    assert!(
+        !s.eng().tx_allowed(),
+        "sent nowhere (still asked: {waits:?})"
+    );
+}
+
+/// The A select owed to one radio is not asked for by the loop while it still has another in hand: it
+/// would be a press nobody made, and hold up a change of radio from a Remote.
+#[test]
+fn a_waiting_switch_asks_for_no_a_select_of_the_new_radio() {
+    let mut s = Scene::new();
+    s.to(s.b_id);
+    s.polls(4);
+    s.b.held.lock().unwrap().answers = vec![("V VFOA", "RPRT -9\n")];
+    s.eng().request_vfo(true);
+    s.polls(3);
+    s.eng().request_vfo(false);
+    s.polls(2);
+    assert!(s.eng().vfo_a_is_wanted(), "premise: it did not take A");
+    s.to(0);
+    s.polls(4);
+    s.to(s.b_id);
+    assert!(!s.eng().vfo_press_waits(), "premise");
+    let pool = Arc::clone(&s.pool);
+    let held = pool.lock().unwrap();
+    s.polls(4);
+    assert!(s.state.handoff_deferred, "premise");
+    assert!(!s.eng().vfo_press_waits(), "nobody pressed A");
+    drop(held);
+    s.b.held.lock().unwrap().answers.clear();
+    s.polls(6);
+    assert!(!s.b.held.lock().unwrap().b, "in hand, it is put on A");
 }
 
 /// The same station with no switch: the licence check does see the XIT.

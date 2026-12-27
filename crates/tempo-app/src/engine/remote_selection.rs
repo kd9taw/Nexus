@@ -747,8 +747,15 @@ mod tests {
     static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
     fn station() -> (Engine, u32, u64) {
+        station_after(|_| {})
+    }
+
+    /// …with `before` done on the incoming radio first.
+    fn station_after(before: impl FnOnce(&mut Engine)) -> (Engine, u32, u64) {
         let mut engine = Engine::with_settings(Settings::default());
         let incoming = engine.add_radio();
+        engine.set_active_radio(incoming);
+        before(&mut engine);
         engine.set_active_radio(0);
         engine.set_tx_enabled(false);
         engine.take_immediate_retune();
@@ -869,6 +876,30 @@ mod tests {
                 evidence: Evidence::RadioReadback
             }
         );
+        std::fs::remove_file(path).unwrap();
+    }
+
+    /// A browser that comes back to a radio left with XIT on finds it only remembered, as here.
+    #[test]
+    fn a_radio_a_browser_selects_again_has_its_xit_only_remembered() {
+        let (mut engine, incoming, connection) = station_after(|engine| {
+            engine.settings.rig_model = 1042;
+            engine.settings.sync_active_from_flat();
+            engine.request_xit(3_000);
+            assert_eq!(engine.take_xit_apply(), Some(3_000));
+            engine.xit_written(3_000, crate::engine::XitAnswer::Taken);
+            assert!(engine.xit_instead_mhz().is_empty(), "scene: it said so");
+        });
+        assert_eq!(engine.snapshot().radio.xit_hz, 0);
+        let authority = Revocation::default();
+        engine
+            .queue_remote_radio_selection(incoming, connection, permit(&authority))
+            .unwrap();
+        let request = engine.take_remote_radio_selection().unwrap();
+        let path = engine.remote_settings_path.clone().unwrap();
+        assert!(commit(request, &mut engine, |_| {}));
+        assert_eq!(engine.snapshot().radio.xit_hz, 3_000);
+        assert_eq!(engine.xit_instead_mhz(), [-0.003]);
         std::fs::remove_file(path).unwrap();
     }
 
