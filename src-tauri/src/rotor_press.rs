@@ -7,9 +7,11 @@
 //! pressed 27 ms after a move then started first, the move got the later number, and the mast
 //! turned after the STOP.
 //!
-//! Tauri hands every command to the app's handler on the thread it arrives on, in order: from any
-//! window, and from a second computer (`command_dispatch::tauri_runner`). [`numbered`] takes the
-//! [`Press`] there; the command gets it as an argument, whenever its task starts.
+//! Tauri hands every command to the app's handler on the thread it arrives on, in order, from any
+//! window. [`numbered`] takes the [`Press`] there; the command gets it as an argument, whenever its
+//! task starts. A second computer's command waits for a thread before it gets that far (up to 51 ms,
+//! measured on a loaded computer), so its press is taken as its message is read ([`arriving`]) and
+//! handed on ([`arrived_at`]).
 
 use std::collections::BTreeMap;
 use std::sync::Mutex;
@@ -28,23 +30,43 @@ const PRESSES: [&str; 7] = [
 ];
 
 /// One press: its moment, which everything it does carries (every move of a tracker it starts
-/// included), and which tracker, if any, owned the mast then, so that a tracker is not started once
-/// a Stop, or a newer tracker, came after the press (`Press::claim`).
+/// included). A tracker is not started once a Stop, or a newer tracker, came after the press
+/// (`Press::claim`).
 #[derive(Clone, Copy)]
 pub(crate) struct Press {
-    pub(crate) gen: u64,
     pub(crate) asked: tempo_audio::rotator::AskedAt,
 }
 
 impl Press {
     pub(crate) fn now() -> Self {
-        // The generation first: a Stop between the two reads then moves it on, and nothing starts.
-        let gen = crate::SAT_TRACK_GEN.load(std::sync::atomic::Ordering::SeqCst);
         Press {
-            gen,
             asked: tempo_audio::rotator::asked_now(),
         }
     }
+}
+
+/// The press of a second computer's command `cmd`, taken as its message is read; `None` for a
+/// command that takes none.
+pub(crate) fn arriving(cmd: &str) -> Option<Press> {
+    PRESSES.contains(&cmd).then(Press::now)
+}
+
+thread_local! {
+    /// The press [`arrived_at`] hands to the command that `run` starts on this thread.
+    static HANDED_ON: std::cell::Cell<Option<Press>> = const { std::cell::Cell::new(None) };
+}
+
+/// Run a command that arrived earlier, at `press`, on this thread.
+pub(crate) fn arrived_at<T>(press: Option<Press>, run: impl FnOnce() -> T) -> T {
+    HANDED_ON.set(press);
+    let ran = run();
+    HANDED_ON.set(None);
+    ran
+}
+
+/// The press of a command reaching the app's handler: its own, or the one it was handed on with.
+pub(crate) fn here() -> Press {
+    HANDED_ON.take().unwrap_or_else(Press::now)
 }
 
 /// The presses whose command has not started yet, by [`key`].
@@ -68,7 +90,7 @@ pub(crate) fn numbered<R: Runtime>(
 ) -> Box<dyn Fn(Invoke<R>) -> bool + Send + Sync> {
     Box::new(move |invoke: Invoke<R>| {
         if PRESSES.contains(&invoke.message.command()) {
-            arrived().insert(key(&invoke.message), Press::now());
+            arrived().insert(key(&invoke.message), here());
         }
         commands(invoke)
     })
@@ -174,6 +196,20 @@ mod tests {
             headers: Default::default(),
             invoke_key: INVOKE_KEY.to_string(),
         }
+    }
+
+    /// A second computer's press keeps the moment its message was read, for one command only.
+    #[test]
+    fn a_press_handed_on_is_the_one_the_handler_takes() {
+        assert!(arriving("halt_tx").is_none());
+        let read = arriving("point_rotator").expect("a press");
+        let stop = Press::now();
+        arrived_at(Some(read), || {
+            assert!(here().asked.is_before(stop.asked), "taken when it was read");
+            assert!(stop.asked.is_before(here().asked), "and once");
+        });
+        arrived_at(Some(read), || ());
+        assert!(stop.asked.is_before(here().asked), "nothing is left behind");
     }
 
     /// Through Tauri itself: the press has the moment it arrived at, however late its task starts.

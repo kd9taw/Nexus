@@ -19858,16 +19858,28 @@ impl SatDopplerConsent {
 
 use rotor_press::Press;
 
+/// The newest press that took the mast for a tracker, or ended one ([`mast_is_for`]).
+static MAST_PRESS: Mutex<Option<tempo_audio::rotator::AskedAt>> = Mutex::new(None);
+
+/// Is `pressed` the newest press for the mast? Then it is noted, and what it asks for goes; one
+/// older than what stands changes nothing. ⭐ The presses decide, not the order their commands get
+/// to run: a pass or the Moon started right behind a STOP goes, also when that STOP's command is
+/// still waiting for its thread, and the late STOP leaves it alone. Asked with Engine held.
+fn mast_is_for(_held: &Engine, pressed: tempo_audio::rotator::AskedAt) -> bool {
+    let mut newest = MAST_PRESS.lock().unwrap_or_else(|e| e.into_inner());
+    if newest.is_some_and(|n| pressed.is_before(n)) {
+        return false;
+    }
+    *newest = Some(pressed);
+    true
+}
+
 impl Press {
     /// Take the mast: the new tracker's generation, or `None` when a Stop, or a newer tracker,
-    /// came since. Every Stop moves the generation on under Engine's lock
-    /// ([`disarm_sat_track_locked`]), so with the lock held none falls between look and claim.
-    fn claim(self, _held: &Engine) -> Option<u64> {
-        use std::sync::atomic::Ordering::SeqCst;
-        SAT_TRACK_GEN
-            .compare_exchange(self.gen, self.gen + 1, SeqCst, SeqCst)
-            .is_ok()
-            .then_some(self.gen + 1)
+    /// came since.
+    fn claim(self, held: &Engine) -> Option<u64> {
+        mast_is_for(held, self.asked)
+            .then(|| SAT_TRACK_GEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1)
     }
 }
 
@@ -20738,7 +20750,7 @@ async fn stop_track(
     let (halt, external) = {
         let mut eng = engine_lock(engine);
         (
-            disarm_sat_track_locked(&mut eng),
+            disarm_sat_track_for(&mut eng, pressed),
             eng.settings().rotator_host.clone(),
         )
     };
@@ -20765,6 +20777,17 @@ fn disarm_sat_track(engine: &SharedEngine) -> Option<String> {
 /// its own, the station refused the browser's very next request `stationBusy` while the two
 /// contended — its own Stop making it look busy.
 fn disarm_sat_track_locked(eng: &mut Engine) -> Option<String> {
+    disarm_sat_track_for(eng, tempo_audio::rotator::asked_now())
+}
+
+/// [`disarm_sat_track_locked`] for a STOP pressed at `pressed`: a track started after it goes on.
+fn disarm_sat_track_for(
+    eng: &mut Engine,
+    pressed: tempo_audio::rotator::AskedAt,
+) -> Option<String> {
+    if !mast_is_for(eng, pressed) {
+        return effective_rotator_addr(eng.settings());
+    }
     SAT_TRACK_GEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     // Was a track actually LIVE? (The badge is the live marker.) Stopping one
     // is also the dial handback: the loop's own LOS handback never runs on
@@ -21011,7 +21034,7 @@ fn arm_moon_track(
     let gen = {
         let mut eng = engine_lock(engine);
         since.claim(&eng)?;
-        let _ = disarm_sat_track_locked(&mut eng);
+        let _ = disarm_sat_track_for(&mut eng, since.asked);
         SAT_TRACK_GEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1
     };
     let initial = MoonTrackDto {
@@ -31443,7 +31466,7 @@ async fn stop_by_hand(
     let (host, external) = {
         let mut eng = engine_lock(engine);
         (
-            disarm_sat_track_locked(&mut eng),
+            disarm_sat_track_for(&mut eng, pressed),
             eng.settings().rotator_host.clone(),
         )
     };
@@ -76798,6 +76821,36 @@ mod tests {
         let (gen, _) = arm_moon_track(&eng, true, since).expect("armed");
         assert!(moon_track_now().is_some());
         assert_eq!(Press::now().claim(&engine_lock(&eng)), Some(gen + 1));
+    }
+
+    /// ⭐ A pass or the Moon follow started right behind a STOP goes, whichever of the two commands
+    /// gets to run first; one started before the STOP does not, and does not come back.
+    #[cfg(feature = "radio")]
+    #[test]
+    fn a_track_started_right_behind_a_stop_goes() {
+        let _alone = crate::sat_track_alone();
+        let eng = sat_station();
+        let stops = |pressed: Press| {
+            tauri::async_runtime::block_on(crate::stop_track(&eng, pressed.asked)).expect("no mast")
+        };
+        for stop_runs_first in [true, false] {
+            let before = Press::now();
+            let (pressed, behind) = (Press::now(), Press::now());
+            if stop_runs_first {
+                stops(pressed);
+            }
+            let (gen, _) = arm_moon_track(&eng, true, behind).expect("asked for after the STOP");
+            if !stop_runs_first {
+                stops(pressed);
+            }
+            assert!(moon_track_now().is_some(), "first {stop_runs_first}");
+            assert_eq!(before.claim(&engine_lock(&eng)), None, "the older press");
+            // …and a pass right behind the next STOP, over the Moon follow that runs.
+            let (pressed, behind) = (Press::now(), Press::now());
+            stops(pressed);
+            assert_eq!(moon_track_now(), None, "CONTROL: a newer STOP ends it");
+            assert!(behind.claim(&engine_lock(&eng)) > Some(gen));
+        }
     }
 
     /// CONTROL: a mount with no elevation axis is sent exactly the azimuth line it always was.
