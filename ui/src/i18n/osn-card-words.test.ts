@@ -120,6 +120,30 @@ const CARD: Record<string, string> = {
   'zh-hant': '報告卡',
 }
 
+describe('every translation', () => {
+  const others = Object.entries(CATALOGS).filter(([l]) => l !== 'en')
+  it.each(others)('%s says all of it, in its own words', (_l, cat) => {
+    for (const key of Object.keys(APPROVED)) {
+      expect(text(cat, key), key).not.toBe('')
+      if (key !== 'osn.card.ns' && key !== 'osn.card.pattern') expect(text(cat, key), key).not.toBe(text(EN, key))
+    }
+  })
+  it.each(others)('%s says what is worked out from the address', (l, cat) => {
+    for (const word of WORKED_OUT[l]) expect(text(cat, 'osn.card.sends.kept')).toContain(word)
+  })
+  it.each(others)('%s says beside "nothing is sent" that a press for a card still sends a callsign', (l, cat) => {
+    expect(text(cat, 'osn.consent.stop.step')).toContain(CARD[l])
+    expect(text(cat, 'osn.consent.stop.settings.figures')).toContain(CARD[l])
+  })
+  it.each(others)('%s names the server, who keeps the request, and the program', (_l, cat) => {
+    expect(text(cat, 'osn.card.sends.where')).toContain('api.openspotting.org')
+    expect(text(cat, 'osn.card.sends.where')).toContain('Open Spotting Network')
+    expect(text(cat, 'osn.card.sends.kept')).toContain('Cloudflare')
+    expect(text(cat, 'osn.card.sends.kept')).toContain('Nexus')
+    expect(text(cat, 'osn.card.contest')).toContain('Field Day')
+  })
+})
+
 /** The cards, more than one, as the status line names them (in Russian the stem: the two sentences take two cases). */
 const CARDS: Record<string, string> = {
   de: 'Stationszeugnisse',
@@ -144,21 +168,8 @@ const FIGURES: Record<string, [string, string, string]> = {
   'zh-hant': ['波段資料', '你網格定位的前兩個字母', '傳送波段'],
 }
 
-describe('every translation', () => {
+describe('Settings, in every translation', () => {
   const others = Object.entries(CATALOGS).filter(([l]) => l !== 'en')
-  it.each(others)('%s says all of it, in its own words', (_l, cat) => {
-    for (const key of Object.keys(APPROVED)) {
-      expect(text(cat, key), key).not.toBe('')
-      if (key !== 'osn.card.ns' && key !== 'osn.card.pattern') expect(text(cat, key), key).not.toBe(text(EN, key))
-    }
-  })
-  it.each(others)('%s says what is worked out from the address', (l, cat) => {
-    for (const word of WORKED_OUT[l]) expect(text(cat, 'osn.card.sends.kept')).toContain(word)
-  })
-  it.each(others)('%s says beside "nothing is sent" that a press for a card still sends a callsign', (l, cat) => {
-    expect(text(cat, 'osn.consent.stop.step')).toContain(CARD[l])
-    expect(text(cat, 'osn.consent.stop.settings.figures')).toContain(CARD[l])
-  })
   it.each(others)('%s says it in Settings too: until there is a callsign and a locator, and under a refused callsign', (l, cat) => {
     expect(text(cat, 'osn.settings.limit')).toContain(CARD[l])
     expect(text(cat, 'osn.settings.status.notAmateur')).toContain(CARDS[l])
@@ -169,12 +180,5 @@ describe('every translation', () => {
     }
     // The same two letters the figures' own text names.
     expect(text(cat, 'osn.settings.figures.off')).toContain(FIGURES[l][1])
-  })
-  it.each(others)('%s names the server, who keeps the request, and the program', (_l, cat) => {
-    expect(text(cat, 'osn.card.sends.where')).toContain('api.openspotting.org')
-    expect(text(cat, 'osn.card.sends.where')).toContain('Open Spotting Network')
-    expect(text(cat, 'osn.card.sends.kept')).toContain('Cloudflare')
-    expect(text(cat, 'osn.card.sends.kept')).toContain('Nexus')
-    expect(text(cat, 'osn.card.contest')).toContain('Field Day')
   })
 })
