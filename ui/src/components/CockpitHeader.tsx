@@ -18,6 +18,7 @@ import { pushToast } from '../toast'
 import { FrequencyReadout } from './FrequencyReadout'
 import { useWheelTune } from '../useWheelTune'
 import { wheelDialOf, wheelTuneOpen } from '../wheelTuningPolicy'
+import { zeroLowerDigits } from '../features/zeroLowerDigits'
 import { t } from '../i18n'
 import { catDetailText } from '../features/catDetail'
 import { txOtherDialWords } from '../features/txOtherDial'
@@ -348,6 +349,7 @@ export function CockpitDial({
           return wheelTune ? wheelStepHz : null
         }
       : undefined,
+    zeroLower: zeroLowerDigits,
     // The operator accepted VFO carry past a band edge ON THE CONDITION that the edge is visible.
     // Stopping in silence was right for a 100 Hz creep and wrong for a 1 MHz digit notch, which
     // reaches the edge on the first click — so say where the dial parked, and NAME THE EDGE:
