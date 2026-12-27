@@ -254,11 +254,12 @@ describe('⛔ a file or a voice ends within 400 ms of the last good answer', () 
       snapshotMs = 1e9
       output = () => new Promise(() => {})
       asleepSince = performance.now()
-      await vi.advanceTimersByTimeAsync(3_600_000)
+      await vi.advanceTimersByTimeAsync(5000)
       slept = performance.now() - asleepSince
       asleepSince = null
       await pass(12_000)
       expect(soundsAfter(then)).toBeLessThanOrEqual(alerts.CLEAR_FOR_MS)
+      expect(soundsAfter(then), 'control: the rest of it came after it woke').toBeGreaterThan(0)
     })
 
     it(`${choice}: with every answer good it plays to its end, both questions asked at most ten times a second`, async () => {
