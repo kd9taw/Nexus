@@ -609,14 +609,80 @@ last change back, and **⊞ Panels ▸ Reset layout** puts back the factory boar
 
 ### Read an opening
 
-The **opening detector** compares a 10-minute window against a 2-hour robust
-baseline (median + MAD z-scores), anchored to your station, and requires
-**reciprocal paths (heard both ways)** before it declares — with anti-flap
-hysteresis and mode-specific dwell times. When it fires, a rule-ordered
+The **opening detector** compares the last 10 minutes on a band with what is usual there:
+Nexus notes every band's activity each 10 minutes and takes the middle of the notes from the
+last two hours, leaving out the latest half hour. A band has opened when it rises clearly above
+its usual. On a very busy band, with some 250 stations in ten minutes, that is one and a half times
+as much. With fewer it takes more, because they come and go by chance: by your own decodes, from ten
+stations to about thirty.
+On 6, 4 and 2 m and above only stations beyond 500 km (310 mi) count for that, so neighbours who
+are always on neither make an opening nor hide one.
+
+Until there are two hours of notes, less will do:
+
+- **What you decode yourself**: five minutes on the band in which you heard nobody. If you
+  heard even one station in them (on 6, 4 and 2 m and above, one beyond 500 km), it takes about
+  twenty minutes.
+- **What others report** (PSK Reporter, the skimmers, a cluster node): about 40 minutes with that
+  feed connected.
+
+A feed that comes or goes is no opening by itself. Nexus compares what a feed reports only with what
+the same feed reported before, and once it is gone, neither its last reports nor its earlier ones
+count. One case can still go wrong now and then: a feed that stays connected, sends nothing for a
+while and then sends again can set off an alert though no band opened.
+
+What you decode yourself is compared only with your own decodes. So an opening you hear is announced
+as soon with a feed as without one, also when the others' reports do not change. It is announced
+once, whether you or the feed showed it first, and goes on for as long as either shows it. While
+that opening goes on there is no second alert, even if the band then rises much further. So a false
+alert from a few chance reports can hide the real opening that follows.
+
+A radio that is switched off does not count as hearing nobody. Nexus sees that when the sound from
+it stops, or when rig control stops answering. If your sound interface keeps running without the
+radio and you use no rig control, Nexus cannot tell. The other way round, if rig control fails and
+the radio plays on, Nexus takes the radio for switched off while you decode nobody: after an hour
+and a half or so of that with no feed connected, the next opening is listed but not announced.
+
+Until the usual is known, a busy band is listed as open with the words "Active; whether it is
+more than usual is not known", and there is no alert. Once the usual is known they become "Active, no more than usual"
+or "More active than usual; since when is not known". A band stays listed while stations heard in
+the last ten minutes show it, and for ten minutes more with the words "What showed it open is no
+longer there; it may have closed" and the stations it last had. When an opening eases back and the
+band still has stations enough to be listed, it reads "Active, no more than usual".
+
+Nexus can say that only while it hears the band with all it had when the opening began. If you have
+gone to another band or from FT8 to FT4 since, if a feed is gone, or if the radio is off, fewer
+stations may only mean that Nexus hears less. The row then reads "Active; whether it is more than
+usual is not known", and the band may be as open as before. Ten minutes after everything is back, or
+after the PC wakes, Nexus can compare again. If the PC's clock was set back, it takes as long as it was
+set back, and ten minutes more.
+
+After the PC has slept, a band that opened
+meanwhile is listed but not announced; new openings are announced again once you have heard nobody on
+the band for five minutes, or once Nexus has been awake for ten minutes and has seen the band at its
+usual.
+
+**What you are not told of:**
+
+- An opening in the first five minutes after you start Nexus, come to a band, or wake the PC. Nobody
+  can say whether the band was open already. So on a band you look in on for less than five minutes at a
+  time, no opening is announced by your own decodes.
+- A second area while the band is open, or within 45 minutes: a band that fades and returns in that
+  time is the same opening, wherever it returns to.
+- What only others hear, in the first 40 minutes or so after Nexus starts or a feed is switched on.
+- A rise that is small for the number of stations: from ten to twenty by your own decodes, or less
+  than half as much again on a very busy band.
+- An opening that shows only in reports of your own signal: stations far away hear you call, and you
+  decode none of them, or hardly any. More power or another antenna on a band that was open all along
+  looks the same, so the band is listed and there is no alert.
+
+The detector is anchored to your station.
+When a band opens, a rule-ordered
 classifier labels the mechanism — **sporadic-E, F2/TEP, aurora** (with skip-hole
 disambiguation), or **tropo** — and the **Openings** box shows the band, the direction
-to point, the distance, how many stations take part and how long ago it opened. The
-**Openings Log** keeps every opening from one session to the next.
+to point, the distance, how many stations there were in the last two hours and how long ago it
+opened. The **Openings Log** keeps every opening from one session to the next; its length runs to the last
+station heard.
 
 The Openings box is on the **Propagation** board, and a tab away on **DX chase**, **Contest**,
 **Band watch** and **6m/VHF**.

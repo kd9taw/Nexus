@@ -190,6 +190,8 @@ export const PER_SURFACE = [
   // The width the operator dragged the log prompt to (#551, LogConfirm): a size in THIS window, fitted
   // into it when the prompt opens, like the rail widths.
   'nexus.logPrompt.width',
+  // Where the operator dragged the log prompt to (#661), the same class: a place in THIS window, fitted into it.
+  'nexus.logPrompt.place',
   // The 2-D maps' style, Atlas or Dark (features/mapStyle): how THIS window's flat map and 2-D globe
   // look, one record for Connect's map and the APRS map, like the Layers panel's fold.
   'nexus.map.style',
