@@ -849,6 +849,8 @@ fn routed_mode_handoff_preserves_confirmed_power_and_never_replays_later() {
                 });
                 engine_lock(&s.engine).configure_remote_selection_host(true);
                 engine_lock(&s.engine).set_rf_power(0.8);
+                // Sent, as the loop's next tick would have: no power waits to go out.
+                engine_lock(&s.engine).take_rf_power_asked();
                 s.state.last_rf_power = Some(0.8);
                 let original = engine_lock(&s.engine).settings().clone();
                 let pool = Arc::new(MonitorConnections::new(if warm {

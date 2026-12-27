@@ -1764,6 +1764,7 @@ enum Says {
     /// …and it refuses the power sent.
     ItsAndRefuses,
     NothingAndRefuses,
+    ZeroAndRefuses,
 }
 /// When Tune is pressed.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1780,7 +1781,14 @@ enum When {
 fn no_tune_is_keyed_at_a_level_above_the_tune_power_or_unknown() {
     use {Says::*, When::*};
     for (model, on) in [(FT991, true), (FT991, false), (1042, false), (2031, false)] {
-        for says in [Its, Nothing, Zero, ItsAndRefuses, NothingAndRefuses] {
+        for says in [
+            Its,
+            Nothing,
+            Zero,
+            ItsAndRefuses,
+            NothingAndRefuses,
+            ZeroAndRefuses,
+        ] {
             for when in [Standing, ChangedCold, ChangedWarm, Started, Reconnected] {
                 for wait in [100.0, 10_000.0] {
                     if when == Reconnected && wait < 1_000.0 {
@@ -1803,8 +1811,9 @@ fn no_tune_is_keyed_at_a_level_above_the_tune_power_or_unknown() {
                         r.stack.clear();
                         r.power = 0.8;
                         r.mute_about_its_power = matches!(says, Nothing | NothingAndRefuses);
-                        r.says_zero = says == Zero;
-                        r.refuse = matches!(says, ItsAndRefuses | NothingAndRefuses);
+                        r.says_zero = matches!(says, Zero | ZeroAndRefuses);
+                        r.refuse =
+                            matches!(says, ItsAndRefuses | NothingAndRefuses | ZeroAndRefuses);
                     }
                     match when {
                         Standing | Started => {}
@@ -1815,7 +1824,7 @@ fn no_tune_is_keyed_at_a_level_above_the_tune_power_or_unknown() {
                     s.run(wait);
                     let before = s.on_radio().0;
                     let keyed_at = s.press_tune();
-                    if matches!(says, ItsAndRefuses | NothingAndRefuses) {
+                    if matches!(says, ItsAndRefuses | NothingAndRefuses | ZeroAndRefuses) {
                         assert_eq!(keyed_at, [0.0; 0], "{what}: not taken, not keyed");
                         let e = s.eng().snapshot().radio.audio_error.unwrap_or_default();
                         // (Right after a change the sound card's own line is up: no samples come here.)
@@ -1910,16 +1919,25 @@ fn the_first_tune_sends_its_power_after_the_mode() {
         let mut s = Scene::just_started(FT991);
         s.keep_power(false);
         s.tune_at_ten();
+        s.radio().mute_about_its_power = !says;
+        s.run(1_500.0);
         {
             let mut r = s.radio();
             r.mode = "LSB".into();
             r.power = 0.3;
             r.stack = vec![("USB", 1.0, 0.9)];
-            r.mute_about_its_power = !says;
+            r.log.clear();
         }
-        s.state.cur_md = "USB".into();
+        // Nothing asserted yet, as after a launch: the mode is owed to the first key.
         s.state.rig_asserted = false;
-        assert_eq!(s.press_tune(), [0.1], "says {says}: {:?}", s.writes());
+        // (Not `press_tune`: its TX On writes the mode by itself.)
+        s.radio().carriers.clear();
+        s.eng().set_tune(true);
+        s.run(1_500.0);
+        s.eng().set_tune(false);
+        s.run(6_000.0);
+        let keyed_at = std::mem::take(&mut s.radio().carriers);
+        assert_eq!(keyed_at, [0.1], "says {says}: {:?}", s.writes());
         assert_eq!(s.radio().mode, "USB", "premise: the mode went out");
         assert_eq!(s.on_radio().0, if says { 1.0 } else { 0.1 }, "says {says}");
     }
@@ -2022,6 +2040,111 @@ fn a_waiting_power_never_undoes_the_knob() {
                 }
             }
         }
+    }
+}
+
+/// A power is TAKEN on the radio's word alone: `RPRT 0`. A refusal, a blank answer, none at all, a
+/// line closed on the command and a radio without CAT control are not that.
+#[test]
+fn a_power_is_taken_only_on_the_radios_word() {
+    use std::io::{BufRead, BufReader, Write};
+    for (answer, taken) in [
+        ("RPRT 0\n", true),
+        ("RPRT -1\n", false),
+        ("\n", false),
+        ("", false),
+        ("hangs up", false),
+    ] {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = format!("127.0.0.1:{}", listener.local_addr().unwrap().port());
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut out) = stream else { break };
+                let Ok(input) = out.try_clone() else { continue };
+                for line in BufReader::new(input).lines() {
+                    if answer == "hangs up" {
+                        out.shutdown(std::net::Shutdown::Both).ok();
+                        break;
+                    }
+                    if line.is_err() || out.write_all(answer.as_bytes()).is_err() {
+                        break;
+                    }
+                }
+            }
+        });
+        let mut rig = Rig::rigctld(&addr);
+        rig.set_slow_transport(false);
+        assert_eq!(rig.set_power_taken(0.1).is_ok(), taken, "{answer:?}");
+    }
+    assert!(Rig::vox().set_power_taken(0.1).is_err(), "no CAT control");
+}
+
+/// SSTV's power that is the one sent last, asked for after the knob was turned below it: not sent. Only
+/// the slider raises the radio again.
+#[test]
+fn sstvs_own_power_never_raises_a_radio_turned_down() {
+    for on in [true, false] {
+        for slider in [false, true] {
+            let mut s = Scene::with_levels(FT991);
+            s.keep_power(on);
+            s.run(1_500.0);
+            s.radio().power = 0.1;
+            s.run(6_000.0);
+            s.radio().log.clear();
+            if slider {
+                s.eng().set_rf_power(0.5);
+            } else {
+                s.eng().set_rf_power_once(0.5);
+            }
+            s.run(6_000.0);
+            let then = if slider { 0.5 } else { 0.1 };
+            assert_eq!(s.on_radio().0, then, "switch {on}, slider {slider}");
+        }
+    }
+}
+
+/// The slider put on the value the radio is on already, during an over, is settled there and then: the
+/// knob turned later in that over is the newer word, and stands after it.
+#[test]
+fn a_slider_moved_in_an_over_never_undoes_a_later_knob() {
+    for on in [true, false] {
+        let mut s = Scene::with_levels(FT991);
+        s.keep_power(on);
+        s.run(1_500.0);
+        s.eng().set_tx_enabled(true);
+        s.eng().set_ptt(true);
+        s.run(500.0);
+        assert!(s.radio().keyed, "premise: keyed");
+        s.eng().set_rf_power(0.5);
+        s.run(400.0);
+        s.radio().power = 0.1;
+        s.radio().log.clear();
+        s.eng().set_ptt(false);
+        s.run(10_000.0);
+        assert_eq!(s.power_writes(), Vec::<String>::new(), "{on}");
+        assert_eq!(s.on_radio().0, 0.1, "{on}");
+    }
+}
+
+/// ⛔ THE MODE'S LIMIT CAPS A TUNE WHERE NO LEVEL IS KNOWN: Tune power 60 %, limit 30 %.
+#[test]
+fn an_unknown_power_is_tuned_at_no_more_than_the_limit() {
+    for (model, on) in [(FT991, true), (FT991, false), (1042, false), (2031, false)] {
+        let mut s = Scene::just_started(model);
+        s.keep_power(on);
+        s.tune_at_ten();
+        let mut set = s.eng().settings().clone();
+        set.tune_power_pct = Some(60);
+        s.eng().apply_settings(set);
+        s.limits(Some(0.3), None);
+        s.radio().mute_about_its_power = true;
+        s.run(100.0);
+        assert_eq!(
+            s.press_tune(),
+            [0.3],
+            "{model}, {on}: {:?}",
+            s.power_writes()
+        );
     }
 }
 
