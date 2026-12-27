@@ -2859,3 +2859,23 @@ fn a_radio_left_and_changed_band_gets_no_power_of_the_other_band() {
         }
     }
 }
+
+/// …also where the loss is seen while the Tune is still on the air.
+#[test]
+fn a_link_lost_on_the_air_ends_the_power_read_from_the_radio() {
+    for model in [1042, FT991] {
+        let mut s = Scene::tune_on(model, false, 0.9);
+        s.eng().set_tune(true);
+        s.run(1_500.0);
+        assert!(s.radio().keyed, "premise: tuning");
+        s.state.cat_ok = Some(false);
+        s.run(50.0);
+        s.radio().power = 0.3;
+        s.radio().log.clear();
+        s.eng().set_tune(false);
+        s.run(8_000.0);
+        assert_eq!(s.state.cat_ok, Some(true), "premise: the link is back");
+        assert_eq!(s.power_writes(), Vec::<String>::new(), "{model}");
+        assert_eq!(s.on_radio().0, 0.3, "{model}");
+    }
+}
