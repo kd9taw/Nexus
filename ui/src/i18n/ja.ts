@@ -12072,6 +12072,7 @@ export const JA: PartialCatalog = {
   "radio.vfo.b.notYet": "まだ読み取っていません",
   "radio.vfo.b.noCat": "CAT 接続なし",
   "radio.vfo.b.inUse": "無線機は VFO B を使用中です",
+  "radio.vfo.b.steered": "衛星のパス中は Nexus が VFO B を制御するため、桁の操作はできません。",
   "radio.levels.receive": "受信",
   "radio.levels.receive.aria": "受信レベル",
   "radio.levels.transmit": "送信",

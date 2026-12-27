@@ -57,7 +57,8 @@
 //
 // VFO B'S DIGITS IN SPLIT (#647), on Phone and CW in the Full layout at the floor. A real click on the top half of its
 // 1 kHz digit, one on the bottom half and a real notch each send `setSplit` once, 1 kHz up or down from the split, and
-// `setFrequency` never; with each flag of THE GATES set none sends anything. The digits stand where they stand with
+// `setFrequency` never; with each flag of THE GATES set, or on a satellite pass whose uplink Nexus steers, none sends
+// anything. The digits stand where they stand with
 // split off, at the same size, inside the panel. Its control: with split off the same click must send nothing, so a
 // check that reads the wrong digits is caught.
 //
@@ -401,7 +402,7 @@ async function runSplit([label, route]) {
       if (got !== JSON.stringify([[want], []])) red(`${how} of the 1 kHz digit sent ${got}, want setSplit ${want} alone`)
       else out.push(`  ok   ${how} of the 1 kHz digit: setSplit ${want}, once`)
     }
-    for (const [flag, value] of GATES) {
+    for (const [flag, value] of [...GATES, ['splitUplinkSteered', true]]) {
       await push({ splitTxMhz: SPLIT, [flag]: value })
       for (const [how, act] of steps) {
         const got = await sent(act)

@@ -4054,9 +4054,10 @@ export async function workSpot(
 }
 
 /** Set (`txMhz`) or clear (`null`) manual rig split — the TX dial when working split
- * (e.g. "up 5"). `null` returns to simplex. The radio loop applies it to the rig. */
-export async function setSplit(txMhz: number | null): Promise<AppSnapshot> {
-  return invoke<AppSnapshot>('set_split', { txMhz })
+ * (e.g. "up 5"). `null` returns to simplex. The radio loop applies it to the rig. `byDigit`: a step
+ * on a digit of VFO B, which the station refuses while it steers a satellite's uplink. */
+export async function setSplit(txMhz: number | null, opts?: { byDigit: true }): Promise<AppSnapshot> {
+  return invoke<AppSnapshot>('set_split', { txMhz, ...opts })
 }
 
 /** Set ('USB'|'LSB'|'FM') or clear (null = AUTO) the transient Phone mode override. The radio

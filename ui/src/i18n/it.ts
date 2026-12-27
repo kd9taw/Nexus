@@ -11883,6 +11883,7 @@ export const IT: PartialCatalog = {
   "radio.vfo.b.notYet": "Non ancora letto",
   "radio.vfo.b.noCat": "Nessuna connessione CAT",
   "radio.vfo.b.inUse": "L’apparato è sul VFO B",
+  "radio.vfo.b.steered": "Nexus controlla il VFO B durante il passaggio del satellite, quindi le sue cifre non cambiano.",
   "radio.levels.receive": "Ricezione",
   "radio.levels.receive.aria": "Livelli di ricezione",
   "radio.levels.transmit": "Trasmissione",

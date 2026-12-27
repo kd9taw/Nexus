@@ -2682,6 +2682,9 @@ const REFUSED_SPLIT_BEHIND_A: &str = "Not sent: Nexus is setting the split, and 
 /// ([`Engine::request_operator_split`]).
 pub const SPLIT_REFUSED_PRIVILEGES: &str =
     "Split not set: that transmit frequency is outside your license privileges.";
+/// A step on a digit of VFO B refused because Nexus steers that split
+/// ([`Engine::step_operator_split`]). A code: the panel says it in the operator's language.
+pub const SPLIT_STEERED: &str = "splitSteered";
 
 /// The acknowledged split the radio is on ([`Engine::split_standing`]): the TX dial, the receiver
 /// it rides, and whether it was the satellite's own uplink, as the acknowledgement recorded them.
@@ -15043,7 +15046,38 @@ impl Engine {
         Ok(())
     }
 
+    /// A step on a digit of VFO B: [`Self::request_operator_split`], except that it is REFUSED
+    /// while Nexus steers the split for a satellite pass ([`Self::split_uplink_steered`]).
+    ///
+    /// ⛔ THE UPLINK IS KNOWN BY ITS EXACT FREQUENCY ([`Self::sat_split_tx_vfo`],
+    /// [`Self::sat_tx_mode_for_split`]), so a step of 10 Hz made it an ordinary split: measured on an
+    /// IC-9700's pass, the transmitter went from the Sub VFO in LSB to VFO B in USB until the next
+    /// correction. A wheel over the digits does that by accident. The Split buttons go by
+    /// [`Self::request_operator_split`], unchanged.
+    pub fn step_operator_split(&mut self, tx_mhz: f64) -> Result<(), String> {
+        if self.split_uplink_steered() {
+            return Err(SPLIT_STEERED.to_string());
+        }
+        self.request_operator_split(Some(tx_mhz))
+    }
+
+    /// Is the split the uplink of a satellite pass, which Nexus steers? Asked of the legs the
+    /// Doppler tick writes by ([`Self::sat_doppler_legs`]). While the pass is up any split is, for the
+    /// next correction overwrites it; before it, one on the uplink's band, so an operator who works
+    /// another band until the bird rises keeps an ordinary split there.
+    pub fn split_uplink_steered(&self) -> bool {
+        let asked = self.held_split().unwrap_or(self.split_tx_mhz);
+        let (Some(split), Some(st)) = (asked, self.sat_tune.as_ref()) else {
+            return false;
+        };
+        let up_mhz = st.transponder.uplink_centre_hz as f64 / 1e6;
+        self.sat_doppler_legs().uplink
+            && (self.sat_pass_engaged
+                || crate::bandplan::band_for_dial(split) == crate::bandplan::band_for_dial(up_mhz))
+    }
+
     /// Would the licence let the transmitter out on split TX dial `tx_mhz`, riding receiver `rx`?
+    /// Never on 0 MHz or below, whatever the class: that is no frequency.
     ///
     /// ⛔ THE KEY-TIME GATE ITSELF, NOT A COPY OF IT. The split is put in as the acknowledgement
     /// the radio loop would record for it ([`Self::rig_split_applied_on`]), the gate's own
@@ -15058,6 +15092,10 @@ impl Engine {
     /// this call: the borrowed acknowledgement is put back by a guard, even on a panic
     /// ([`ProposedSplit`]).
     pub fn split_tx_allowed(&mut self, tx_mhz: f64, rx: crate::dualrx::ReceiverId) -> bool {
+        // At least 1 Hz, and finite.
+        if !(tx_mhz.is_finite() && tx_mhz * 1e6 >= 1.0) {
+            return false;
+        }
         let tx_hz = (tx_mhz * 1e6).round() as u64;
         let proposed = ProposedSplit::new(self, tx_hz, rx);
         let frame = proposed.tx_data_frame();
@@ -38910,6 +38948,7 @@ contact yourself."
             .held_split()
             .or((self.split_changes_held && self.split_dirty).then_some(self.split_tx_mhz))
             .map(|tx_mhz| crate::dto::SplitWaiting { tx_mhz });
+        s.radio.split_uplink_steered = self.split_uplink_steered();
         s.radio.vfo_b = self.vfo_b_status();
         s.radio.cw_keyer = match self.settings.cw_keyer {
             crate::settings::CwKeyerBackend::Cat => "cat",

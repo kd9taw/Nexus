@@ -40,8 +40,11 @@ interface WheelTuneOpts {
   sensitivity?: number
   /** The writer for a dial that is not the main one: the target goes out by this and never by `set_frequency` (VFO B's
    * split dial). It shows its own refusal and rejects; the target is then forgotten, so the next step starts from the
-   * dial the radio has. */
+   * dial the radio has. It is forgotten too when `dialMhz` turns out to be one this burst neither began at nor sent:
+   * something else moved that dial, and the burst goes on from where it is now. */
   write?: (mhz: number) => Promise<AppSnapshot>
+  /** A digit was stepped while `enabled` is false: the caller may say why nothing moves. */
+  onClosed?: () => void
   /** Receive a fresh snapshot from the flushed set_frequency so the UI updates promptly. */
   onSnap?: (s: AppSnapshot) => void
   /** PER-EVENT step override, resolved from the wheel event's target: the Hz ONE notch here
@@ -108,6 +111,8 @@ export function useWheelTune(
    *  coalescer last flushed. A step OFF the band plan is allowed only from here — see
    *  `clampToBand`, which is the whole of what keeps the runaway guard alive. */
   const committedHzRef = useRef<number | null>(null)
+  /** With `write`: where this burst began and what it has sent since, oldest first. */
+  const ownHzRef = useRef<number[]>([])
 
   // Undefined is "not known just now", not a change: the last receiver named stands until another is.
   const dialOfRef = useRef(opts.dialOf)
@@ -117,6 +122,15 @@ export function useWheelTune(
     dialOfRef.current = opts.dialOf
     if (known) targetHzRef.current = null // the next `seed()` starts again; a flush already timed sends nothing
   }, [opts.dialOf])
+
+  // Another hand on the dial `write` serves. An answer to an earlier send of this burst is its own; once a later one
+  // has been seen, the earlier ones no longer are.
+  useLayoutEffect(() => {
+    if (!stateRef.current.write || targetHzRef.current == null) return
+    const at = ownHzRef.current.lastIndexOf(Math.round(opts.dialMhz * 1e6))
+    if (at < 0) targetHzRef.current = null // as for another receiver: a flush already timed sends nothing
+    else ownHzRef.current.splice(0, at)
+  }, [opts.dialMhz])
 
   // Hoisted out of the effect so the keyboard applier below shares the ONE flush — a second
   // copy is a second coalescer, which is the whole failure mode this hook exists to avoid.
@@ -136,6 +150,7 @@ export function useWheelTune(
     committedHzRef.current = Math.round(t)
     const mhz = Math.round(t) / 1e6
     if (write) {
+      ownHzRef.current.push(committedHzRef.current)
       void write(mhz).then((s) => onSnap?.(s), () => {
         targetHzRef.current = null
       })
@@ -163,6 +178,7 @@ export function useWheelTune(
     if (targetHzRef.current == null || idle) {
       targetHzRef.current = Math.round(stateRef.current.dialMhz * 1e6)
       committedHzRef.current = targetHzRef.current // the live dial IS where the rig is
+      ownHzRef.current = [targetHzRef.current]
       accumRef.current = 0
       accumStepRef.current = null
       if (idle) edgeSaidRef.current = false
@@ -216,7 +232,8 @@ export function useWheelTune(
    *  of its own: two optimistic targets on one dial is exactly the bug above. */
   const tuneBy = useCallback(
     (deltaHz: number) => {
-      if (!stateRef.current.enabled || !deltaHz) return
+      if (!deltaHz) return
+      if (!stateRef.current.enabled) return stateRef.current.onClosed?.()
       seed()
       const from = targetHzRef.current ?? 0
       const base = stateRef.current.zeroLower?.() ? withLowerDigitsZero(from, Math.abs(deltaHz)) : from
@@ -252,8 +269,11 @@ export function useWheelTune(
     if (!el) return
 
     const onWheel = (e: WheelEvent) => {
-      const { enabled, stepHz, resolveStepHz, zeroLower } = stateRef.current
-      if (!enabled) return
+      const { enabled, stepHz, resolveStepHz, zeroLower, onClosed } = stateRef.current
+      if (!enabled) {
+        if (onClosed && resolveStepHz?.(e.target) != null) onClosed()
+        return
+      }
       // Direction from the dominant axis: Shift+wheel arrives as horizontal scroll on Chromium.
       const raw = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX
       if (raw === 0) return

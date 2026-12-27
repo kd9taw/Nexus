@@ -12044,6 +12044,7 @@ export const ZH_HANT: PartialCatalog = {
   "radio.vfo.b.notYet": "尚未讀取",
   "radio.vfo.b.noCat": "無 CAT 連線",
   "radio.vfo.b.inUse": "電台正在使用 VFO B",
+  "radio.vfo.b.steered": "衛星過境期間由 Nexus 控制 VFO B，因此不能逐位調整。",
   "radio.levels.receive": "接收",
   "radio.levels.receive.aria": "接收電平",
   "radio.levels.transmit": "發射",

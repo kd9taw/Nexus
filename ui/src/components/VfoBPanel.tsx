@@ -4,6 +4,8 @@
 // nothing here writes. ⛔ A step goes out by `set_split`, the Split buttons' own road, never by `set_frequency`: the
 // licence check, the VFO lock and the wait for an over to end are the station's, on that road. Nothing is sent while
 // anything is keyed (`wheelTuneOpen`, asked again as it is sent). It is no stop control and starts nothing.
+// ⛔ On a satellite pass whose uplink Nexus steers (`splitUplinkSteered`) the digits do not step, and say so: one step
+// would take the transmitter off the uplink's VFO and sideband. The station refuses such a step too (`byDigit`).
 // ⛔ It says that the rig transmits on VFO A only when the radio itself has just said so (`splitOff`): a split set at
 // the radio is one Nexus may not see.
 import { useRef, type ReactNode } from 'react'
@@ -27,11 +29,15 @@ const digitStep = (target: EventTarget | null) => {
   const decade = (target as Element | null)?.closest?.('[data-decade]')?.getAttribute('data-decade')
   return decade == null ? null : 10 ** Number(decade)
 }
+/** The station's word for a digit step it refused because it steers the uplink (`SPLIT_STEERED`, engine.rs). */
+const STEERED = 'splitSteered'
 const writeSplit = (mhz: number) =>
-  setSplit(mhz).catch((e: unknown) => {
-    pushToast(typeof e === 'string' && e ? e : t('phone.split.setFailed'), 'error')
+  setSplit(mhz, { byDigit: true }).catch((e: unknown) => {
+    pushToast(e === STEERED ? t('radio.vfo.b.steered') : typeof e === 'string' && e ? e : t('phone.split.setFailed'), 'error')
     throw e
   })
+/** How long the reason a step does nothing stays up: a spin of the wheel says it once. */
+const WHY_MS = 3000
 
 export function VfoBPanel({ radio, splitMode, splitTitle, onSnap, wheelSensitivity, children }: {
   radio: AppSnapshot['radio']
@@ -58,11 +64,18 @@ export function VfoBPanel({ radio, splitMode, splitTitle, onSnap, wheelSensitivi
   // The split last asked for, while the station keeps it for the end of an over.
   const asked = radio.splitWaiting ? radio.splitWaiting.txMhz : split
   const from = asked ?? 0
+  const steered = split != null && radio.splitUplinkSteered === true
+  const whyAt = useRef(-Infinity)
   const tuneBy = useWheelTune(readRef, {
     dialMhz: from,
     dialOf: wheelDialOf(radio),
     sideband: radio.sideband,
-    enabled: split != null && asked != null && wheelTuneOpen(radio),
+    enabled: split != null && asked != null && !steered && wheelTuneOpen(radio),
+    onClosed: () => {
+      if (!steered || performance.now() - whyAt.current < WHY_MS) return
+      whyAt.current = performance.now()
+      pushToast(t('radio.vfo.b.steered'), 'info', WHY_MS)
+    },
     stepHz: 0, // no selected step here: a digit's own, always, with the digits below it as they are
     sensitivity: wheelSensitivity,
     resolveStepHz: digitStep,
@@ -74,7 +87,7 @@ export function VfoBPanel({ radio, splitMode, splitTitle, onSnap, wheelSensitivi
     },
     onSnap,
   })
-  const hint = t('cockpit.header.readout.digitTune.title')
+  const hint = steered ? t('radio.vfo.b.steered') : t('cockpit.header.readout.digitTune.title')
   return (
     <RadioVfo
       name={VFO_B}

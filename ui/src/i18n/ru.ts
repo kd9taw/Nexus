@@ -12051,6 +12051,7 @@ export const RU: PartialCatalog = {
   "radio.vfo.b.notYet": "Ещё не прочитано",
   "radio.vfo.b.noCat": "Нет соединения CAT",
   "radio.vfo.b.inUse": "Трансивер на VFO B",
+  "radio.vfo.b.steered": "Во время пролёта спутника Nexus сам ведёт VFO B, поэтому его разряды не меняются.",
   "radio.levels.receive": "Приём",
   "radio.levels.receive.aria": "Уровни приёма",
   "radio.levels.transmit": "Передача",

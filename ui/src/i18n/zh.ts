@@ -12042,6 +12042,7 @@ export const ZH: PartialCatalog = {
   "radio.vfo.b.notYet": "尚未读取",
   "radio.vfo.b.noCat": "无 CAT 连接",
   "radio.vfo.b.inUse": "电台正在使用 VFO B",
+  "radio.vfo.b.steered": "卫星过境期间由 Nexus 控制 VFO B，因此不能逐位调整。",
   "radio.levels.receive": "接收",
   "radio.levels.receive.aria": "接收电平",
   "radio.levels.transmit": "发射",

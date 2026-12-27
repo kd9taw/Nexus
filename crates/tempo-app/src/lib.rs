@@ -425,6 +425,7 @@ impl AppState {
                 cw_wpm: 25,
                 split_tx_mhz: None,
                 split_waiting: None,
+                split_uplink_steered: false,
                 vfo_b: None,
                 audio_error: None,
                 audio_error_kind: None,

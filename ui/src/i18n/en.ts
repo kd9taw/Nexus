@@ -18263,6 +18263,7 @@ export const EN = {
   'radio.vfo.b.notYet': 'Not read yet',
   'radio.vfo.b.noCat': 'No CAT connection',
   'radio.vfo.b.inUse': 'The radio is on VFO B',
+  'radio.vfo.b.steered': 'Nexus steers VFO B during the satellite pass, so its digits do not step.',
   'radio.levels.receive': 'Receive',
   'radio.levels.receive.aria': 'Receive levels',
   'radio.levels.transmit': 'Transmit',

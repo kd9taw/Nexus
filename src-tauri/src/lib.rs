@@ -36927,15 +36927,20 @@ fn set_agc(state: State<'_, SharedEngine>, speed: String) -> Result<AppSnapshot,
 /// `Some(tx)` = TX split to that dial (e.g. "up 5"), `None` = back to simplex. A TX dial the
 /// licence would refuse is refused here with the reason, and nothing reaches the radio
 /// (`Engine::request_operator_split`). `seen_receiver`: the receiver the screen showed, whose
-/// dial the TX dial was computed from (`Engine::split_seen_on`).
+/// dial the TX dial was computed from (`Engine::split_seen_on`). `by_digit`: a step on a digit of
+/// VFO B, refused while Nexus steers a satellite's uplink (`Engine::step_operator_split`).
 #[tauri::command(async)]
 fn set_split(
     state: State<'_, SharedEngine>,
     tx_mhz: Option<f64>,
+    by_digit: Option<bool>,
     seen_receiver: Option<String>,
 ) -> Result<AppSnapshot, String> {
     let mut eng = engine_lock(&state);
-    eng.request_operator_split(tx_mhz)?;
+    match tx_mhz {
+        Some(tx) if by_digit == Some(true) => eng.step_operator_split(tx)?,
+        _ => eng.request_operator_split(tx_mhz)?,
+    }
     eng.split_seen_on(seen_receiver.as_deref());
     Ok(eng.snapshot())
 }
