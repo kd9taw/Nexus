@@ -13,9 +13,15 @@
 // At the floor, 1080p and 1440p; under the floor (780×438); and at the floor and 1080p in German and Russian with the
 // larger text. And at the floor with THE BUTTON LOW (planted at 62 % of the window's height, where a radio line moved
 // under a tall waterfall stands; not on the Logbook, whose button is the shell's bar's): there is more room above it than below, and the list still opens below.
+// With THE BUTTON AT THE FOOT (planted with less than two rows of room under it), at the floor and under it, the list opens
+// ABOVE its button instead, with all the height there: whole where it fits, never two rows of it.
 //   3. ESC IS STILL THE STOP: the menu open, a transmission starts: the menu stays where it is. One press of Esc closes it
 //      AND makes the same stop calls one press makes with no menu open (never none); Stop TX is then on top at its centre
 //      and on a 9 × 5 grid, and one click on it stops. A press outside closes the menu too.
+//   4. THE TICKED BAND IS IN SIGHT as the list opens. Measured with the radio on the last band of the list (23 cm) wherever
+//      a list has to scroll; only the list itself has scrolled, nothing else on the page, and the keyboard is on the list.
+//   5. A PRESS ON A HEADING (Phone and CW draw none: on the gap round the rows) CLOSES THE LIST, and picks and stops nothing: pressed again, the same spot is what stands
+//      under it. A press on the list's own scroll bar leaves it open.
 // APRS has no band menu (its channel list is the system's own select): held to drawing none, so one added later is
 // added here.
 //
@@ -39,10 +45,14 @@ const RUN = SCREENS.filter(([, r]) => !ONLY || ONLY.includes(r))
 const SHOTS = process.env.BANDMENU_SHOTS
 const PIN = { 'nexus-ui-scale-mode': '100' }
 const LARGE = { ...PIN, 'nexus-text-size': 'larger' }
+/** The radio on the list's last band. */
+const LAST_BAND = { 'probe.radio': JSON.stringify({ dialMhz: 1296.174, band: '23cm' }) }
+/** Where a planted button stands: `low`, more room above it than below; `foot`, less than two rows of room below it. */
+const PLANTS = { low: '62vh', foot: 'calc(100vh - 80px)' }
 const CASES = [
-  [FLOOR, PIN, 'en'], [FHD, PIN, 'en'], [QHD, PIN, 'en'], [BELOW_FLOOR, PIN, 'en'],
+  [FLOOR, PIN, 'en'], [FHD, PIN, 'en'], [QHD, PIN, 'en'], [BELOW_FLOOR, PIN, 'en', '', LAST_BAND],
   [FLOOR, LARGE, 'de'], [FLOOR, LARGE, 'ru'], [FHD, LARGE, 'de'], [FHD, LARGE, 'ru'],
-  [FLOOR, PIN, 'en', 'low'],
+  [FLOOR, PIN, 'en', 'low', LAST_BAND], [FLOOR, PIN, 'en', 'foot'], [BELOW_FLOOR, PIN, 'en', 'foot', LAST_BAND],
 ]
 
 // The band plan as the app ships FT8's, so the list is as long as an operator's; the stops counted; a snapshot
@@ -59,6 +69,7 @@ export async function stopCw(): Promise<any> { return __stop('stopCw', snapshot)
 export async function rttyStop(): Promise<any> { return __stop('rttyStop', rtty) }
 export async function pskStop(): Promise<any> { return __stop('pskStop', psk) }
 export async function jttyStop(): Promise<any> { return __stop('jttyStop', jtty) }
+${['setFrequency', 'sstvTune', 'pickBand'].map((n) => `export async function ${n}(): Promise<any> { return __stop('${n}', snapshot) }`).join('\n')}
 const __subs: ((s: any) => void)[] = []
 ;(globalThis as any).__transmit = (on: boolean) => { snapshot.radio = { ...snapshot.radio, transmitting: on }; __subs.forEach((f) => f({ ...snapshot })); return __subs.length }
 export function subscribeSnapshot(fn: (s: any) => void): () => void { __subs.push(fn); setTimeout(() => fn({ ...snapshot }), 0); return () => { const i = __subs.indexOf(fn); if (i >= 0) __subs.splice(i, 1) } }
@@ -78,31 +89,44 @@ const MENU = `(() => {
   return { button: b ? box(b) : null, menu: mb, w: innerWidth, h: innerHeight, zoom: getComputedStyle(document.documentElement).getPropertyValue('--ui-zoom').trim(),
     rows: m.querySelectorAll('[role="menuitemradio"]').length, side: m.getAttribute('data-side'), over: m.hasAttribute('data-over-stops'),
     moved: (m.style.translate || '') + (m.parentElement.style.translate || ''), pointer: !!document.querySelector('.ui-menu-pointer'),
-    scrolls: m.scrollHeight - m.clientHeight, onStop: !!sb && mb.l < sb.r && mb.r > sb.l && mb.t < sb.b && mb.b > sb.t }
+    scrolls: m.scrollHeight - m.clientHeight, whole: m.scrollHeight + m.offsetHeight - m.clientHeight, focused: m.contains(document.activeElement),
+    ticked: (() => { const c = m.querySelector('[aria-checked="true"]')?.getBoundingClientRect(); return c ? { t: c.top, b: c.bottom } : null })(), onStop: !!sb && mb.l < sb.r && mb.r > sb.l && mb.t < sb.b && mb.b > sb.t }
 })()`
 /** Whether the last row can be scrolled into the menu's own box. */
 const LAST = `(() => { const m = document.querySelector('[role="menu"].band-menu'); const was = m.scrollTop; m.scrollTop = m.scrollHeight; const r = [...m.querySelectorAll('[role="menuitemradio"]')].at(-1).getBoundingClientRect(), q = m.getBoundingClientRect(); m.scrollTop = was; return r.top >= q.top - 0.5 && r.bottom <= q.bottom + 0.5 })()`
+/** Every scrolled box of the page but the menu, as words: opening the menu must leave them as they were. */
+const SCROLLED = `[document.scrollingElement, ...document.querySelectorAll('body *')].filter((e) => (e.scrollTop || e.scrollLeft) && !e.closest('[role="menu"]')).map((e) => e.className + ' ' + e.scrollTop + ',' + e.scrollLeft).join('; ')`
+/** A point of the menu on no row (its first heading, or the gap at its left edge), and one on its scroll bar (null where it draws none). */
+const HEADING = `(() => { const m = document.querySelector('.band-menu'), h = m.querySelector('.band-menu-group'), q = (h ?? m).getBoundingClientRect(), x = h ? q.left + q.width / 2 : q.left + 3, y = q.top + q.height / 2, t = document.elementFromPoint(x, y); return t && m.contains(t) && !t.closest('[role^="menuitem"]') ? [x, y] : null })()`
+const BAR = `(() => { const m = document.querySelector('.band-menu'), q = m.getBoundingClientRect(), w = m.offsetWidth - m.clientWidth - 2; return m.scrollHeight > m.clientHeight && w >= 4 ? [q.right - 1 - w / 2, q.top + q.height / 2] : null })()`
 /** Stop TX's own points of the 9 × 5 grid and its centre. */
 const WHOLE = `(() => { const b = ${STOP}; if (!b) return null; const q = b.getBoundingClientRect(); const pts = [[q.left + q.width / 2, q.top + q.height / 2]]
   for (let j = 1; j <= 5; j++) for (let i = 1; i <= 9; i++) pts.push([q.left + (q.width * i) / 10, q.top + (q.height * j) / 6])
   return { lost: pts.filter(([x, y]) => { const t = document.elementFromPoint(x, y); return !(t && b.contains(t)) }).length, at: pts[0] } })()`
 
 /** What is wrong with the open menu's place, as words. */
-function placeFaults(m) {
+function placeFaults(m, above = false) {
   if (!m) return ['the band menu did not open']
   if (!m.button) return ['the menu names no button']
   const out = [], n = (v) => Math.round(v * 10) / 10
-  if (Math.abs(m.menu.t - m.button.b - GAP) > 1.5) out.push(`its top is at ${n(m.menu.t)}, its button's foot at ${n(m.button.b)}`)
+  if (above) {
+    if (Math.abs(m.button.t - m.menu.b - GAP) > 1.5) out.push(`its foot is at ${n(m.menu.b)}, its button's top at ${n(m.button.t)}`)
+    const room = Math.min(m.whole, m.button.t - GAP - EDGE)
+    if (m.menu.b - m.menu.t < room - 1.5) out.push(`it is ${n(m.menu.b - m.menu.t)} px tall with room for ${n(room)} above its button`)
+  } else if (Math.abs(m.menu.t - m.button.b - GAP) > 1.5) out.push(`its top is at ${n(m.menu.t)}, its button's foot at ${n(m.button.b)}`)
   const atEdge = m.menu.l < m.button.l && Math.abs(m.menu.r - (m.w - EDGE)) <= 1.5
   if (Math.abs(m.menu.l - m.button.l) > 1.5 && !atEdge) out.push(`its left edge is at ${n(m.menu.l)}, its button's at ${n(m.button.l)}`)
   if (m.menu.l < -0.5 || m.menu.t < -0.5 || m.menu.r > m.w + 0.5 || m.menu.b > m.h + 0.5) out.push(`it runs outside the window (${n(m.menu.l)}, ${n(m.menu.t)} to ${n(m.menu.r)}, ${n(m.menu.b)} in ${m.w}×${m.h})`)
   if (m.moved) out.push(`the fit moved it (${m.moved})`)
   if (m.pointer) out.push('it carries a pointer')
+  if (!m.ticked) out.push('no band is ticked, so its place was not measured')
+  else if (m.ticked.t < m.menu.t - 0.5 || m.ticked.b > m.menu.b + 0.5) out.push(`its ticked band is out of sight (${n(m.ticked.t)} to ${n(m.ticked.b)} in a list from ${n(m.menu.t)} to ${n(m.menu.b)})`)
+  if (!m.focused) out.push('the keyboard is not on it')
   if (m.rows < 8) out.push(`only ${m.rows} rows, too few to measure`)
   return out
 }
 
-let code = 0, ran = 0, covering = 0, scrolled = 0, never = 0
+let code = 0, ran = 0, covering = 0, scrolled = 0, bars = 0, never = 0
 const red = (msg) => { console.error(`bandmenu-probe: RED ${msg}`); code = code || 1 }
 const escSaid = []
 const app = await startApp('bandmenu', { stub: STUB })
@@ -124,27 +148,39 @@ async function openMenu(p) {
   return app.settle(p, MENU, 12)
 }
 
-async function one([name, route], [size, scale, lang, plant]) {
-  const tag = `${name} at ${size.name}${scale === LARGE ? ', larger text' : ''}${lang === 'en' ? '' : `, ${lang}`}${plant ? ', its button low' : ''}`
+async function one([name, route], [size, scale, lang, plant, radio]) {
+  const tag = `${name} at ${size.name}${scale === LARGE ? ', larger text' : ''}${lang === 'en' ? '' : `, ${lang}`}${plant ? `, its button ${plant === 'low' ? 'low' : 'at the foot'}` : ''}${radio ? ', on 23 cm' : ''}`
   const seen = { 'nexus.features.wizardSeen': '1', 'nexus.shell.movedSeen': '1', 'nexus.shell.osnSeen': '1', 'nexus.shell.lookSeen': '1', 'nexus.shell.welcomeSeen': '1' }
-  const p = await app.openPage(route === 'popout' ? 'operate' : route, size, { ...seen, ...scale, 'nexus.locale': lang })
+  const p = await app.openPage(route === 'popout' ? 'operate' : route, size, { ...seen, ...scale, ...radio, 'nexus.locale': lang })
   const shot = async (file) => { if (SHOTS) await writeFile(join(SHOTS, `${file}.png`), Buffer.from((await p.call('Page.captureScreenshot', { format: 'png' })).data, 'base64')) }
   try {
     if (route === 'popout') await p.call('Page.navigate', { url: `${app.origin}/?panel=operate` })
     if (!(await app.settle(p, AT))) { console.error(`bandmenu-probe: ${tag}: no band menu button was drawn`); await shot(`${route}-never`); never += 1; return }
     await sleep(800)
-    if (plant) await p.evaluate(`(() => { const b = ${TRIGGER}; b.style.cssText += '; position: fixed; z-index: 60; top: 62vh; left: 40px'; for (let e = b.parentElement; e && e !== document.body; e = e.parentElement) { if (getComputedStyle(e).position === 'static') e.style.position = 'relative'; e.style.overflow = 'visible'; e.style.contain = 'none'; e.style.zIndex = 60 } return 1 })()`)
+    if (plant) await p.evaluate(`(() => { const b = ${TRIGGER}; b.style.cssText += '; position: fixed; z-index: 60; top: ${PLANTS[plant]}; left: 40px'; for (let e = b.parentElement; e && e !== document.body; e = e.parentElement) { if (getComputedStyle(e).position === 'static') e.style.position = 'relative'; e.style.overflow = 'visible'; e.style.contain = 'none'; e.style.zIndex = 60 } return 1 })()`)
+    const before = await p.evaluate(SCROLLED)
     const m = await openMenu(p)
+    const after = await p.evaluate(SCROLLED)
     if (!m) await shot(`${route}-failed`)
-    const faults = placeFaults(m)
+    const faults = placeFaults(m, plant === 'foot')
+    if (after !== before) faults.push(`something else scrolled as it opened: "${before}" became "${after}"`)
     if (m?.scrolls > 1) { scrolled += 1; if (!(await p.evaluate(LAST))) faults.push('its last row cannot be scrolled into sight') }
     if (m?.onStop) covering += 1
+    if (plant === 'foot' && m?.button && m.h - m.button.b - GAP - EDGE >= 72) faults.push('the plant left two rows of room under the button, so nothing was measured')
+    if (radio && !(m?.scrolls > 1) && plant !== 'foot') faults.push('the list does not scroll, so whether the ticked band is brought into sight was not measured')
     if (plant && m?.button && m.button.t < m.h / 2) faults.push('the plant did not put the button low, so nothing was measured')
     const px = (b) => b && [b.l, b.t, b.r, b.b].map(Math.round).join(',')
     console.log(`bandmenu-probe: ${tag} (zoom ${m?.zoom}): button ${px(m?.button)} menu ${px(m?.menu)} ${m?.rows} rows${m?.scrolls > 1 ? ', scrolls' : ''}${m?.onStop ? ', over Stop TX' : ''}`)
     if (size === FHD && lang === 'en') await shot(route)
     ran += 1
     for (const f of faults) red(`${tag}: ${f}`)
+    const bar = m?.scrolls > 1 ? await p.evaluate(BAR) : null
+    if (bar) {
+      bars += 1
+      const did = await stopsOf(p, async () => { await click(p, bar); await sleep(300) })
+      if (await closed(p)) red(`${tag}: a press on the list's own scroll bar closed it`)
+      if (did !== 'none') red(`${tag}: a press on the list's own scroll bar made the calls ${did}`)
+    }
     if (size !== FLOOR || scale !== PIN || plant || !m) return
     // The control, then check 3, at the floor.
     await p.evaluate(`(() => { document.querySelector('[role="menu"].band-menu').style.translate = '60px 0'; return 1 })()`)
@@ -171,6 +207,12 @@ async function one([name, route], [size, scale, lang, plant]) {
     await click(p, [size.w - 3, size.h - 3])
     await sleep(400)
     if (!(await closed(p))) red(`${tag}: a press outside did not close the menu`)
+    if (!(await openMenu(p))) return red(`${tag}: the menu did not open a third time`)
+    const heading = await p.evaluate(HEADING)
+    if (!heading) return red(`${tag}: no heading or gap is in sight to press`)
+    const did = await stopsOf(p, async () => { await click(p, heading); await sleep(400) })
+    if (!(await closed(p))) red(`${tag}: a press on a heading or gap left the list open`)
+    if (did !== 'none') red(`${tag}: a press on a heading or gap made the calls ${did}`)
   } finally {
     await p.close()
   }
@@ -189,9 +231,10 @@ try {
   console.log(`bandmenu-probe: one Esc with the menu open and an over on the air: ${escSaid.sort().join('; ')}`)
   if (!covering) red('no list stood over Stop TX in any case, so the ruling was never exercised')
   if (!scrolled && !ONLY) red('no list was longer than its room, so its scroll was never measured')
+  if (!bars) red('no list drew a scroll bar to press, so a press on it was never measured')
   if (never) code = 2
   if (code === 0 && ONLY) code = 3
-  console.log(`bandmenu-probe: ${code === 0 ? 'PASS' : code === 3 ? 'PARTIAL, green' : 'NOT GREEN'}: ${ran} of ${jobs.length} cases on ${RUN.map(([n]) => n).join(', ')}; ${covering} lists stood over Stop TX, ${scrolled} scrolled inside themselves`)
+  console.log(`bandmenu-probe: ${code === 0 ? 'PASS' : code === 3 ? 'PARTIAL, green' : 'NOT GREEN'}: ${ran} of ${jobs.length} cases on ${RUN.map(([n]) => n).join(', ')}; ${covering} lists stood over Stop TX, ${scrolled} scrolled inside themselves, ${bars} scroll bars pressed`)
 } finally {
   await app.stop()
 }

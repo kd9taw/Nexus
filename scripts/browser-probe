@@ -702,8 +702,10 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
   --desktop bandmenu    the band menu on every screen that draws one, opened with a real click at the
                         floor, 1080p, 1440p, under the floor, in German and Russian with larger text,
                         and with its button low: its list opens right below its button, on its left
-                        edge, inside the window, scrolling where it is too long; one Esc closes it and
-                        stops, and Stop TX is there again (ui/probe/bandmenu-probe.mjs)
+                        edge, inside the window, scrolling to the ticked band where it is too long (above
+                        its button, with all the height there, where two rows do not fit below); one Esc
+                        closes it and stops, and Stop TX is there again; a press on a heading closes it
+                        (ui/probe/bandmenu-probe.mjs)
   --desktop settings    Settings in the real app: every registry section, picked from the panel's
                         search, lands in view on its tab; every screen's gear names where it goes
                         and lands there; no tab scrolls sideways at 1366, 1920 and 3440 px; the
