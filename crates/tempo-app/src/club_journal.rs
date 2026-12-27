@@ -3,7 +3,8 @@
 //!
 //! ⛔ **The Engine lock never waits for this file.** The radio loop takes that lock every tick and is
 //! what unkeys, so Stop TX waits for whoever holds it. The club log is changed under it, so a line is
-//! only handed over there, in memory ([`Writer::line`]); this thread writes and fsyncs it.
+//! only handed over there, in memory ([`Writer::line`]); this thread writes and fsyncs it. A host
+//! that starts reads the journal back before it takes the lock (`fdbridge::start_hosting`).
 //!
 //! **Nobody is told a contact is in before it is.** Whoever changed the club calls
 //! [`ClubJournal::sync`] once the lock is let go: the bridge before it acks a laptop's contact, the
@@ -25,13 +26,13 @@ use std::time::{Duration, Instant};
 
 /// How long [`ClubJournal::sync`] waits for the disk. Under the time a laptop gives a silent host
 /// (`tempo_net::fdsync::DEAD_SECS`), so it hears why its contact is not in.
-const ANSWER_WITHIN: Duration = Duration::from_secs(8);
+pub(crate) const ANSWER_WITHIN: Duration = Duration::from_secs(8);
 
 /// How long after a failure the lines are tried again when nobody asks.
 const RETRY: Duration = Duration::from_secs(1);
 
 /// What a wait of [`ANSWER_WITHIN`] says.
-const NO_ANSWER: &str = "the disk does not answer";
+pub(crate) const NO_ANSWER: &str = "the disk does not answer";
 
 /// How long the host's screen says that the disk takes the contacts again ([`DiskSays::Again`]).
 const AGAIN_SHOWN: Duration = Duration::from_secs(60);
@@ -200,6 +201,18 @@ impl ClubJournal {
                 .unwrap_or_else(PoisonError::into_inner)
                 .0;
         }
+    }
+}
+
+/// The journal at `path` as text, for a host about to start on it: empty when there is none yet. As
+/// bytes: a line cut inside a letter is one line that cannot be read, not a file.
+pub(crate) fn read(path: &Path) -> std::io::Result<String> {
+    #[cfg(test)]
+    seam::read(path)?;
+    match std::fs::read(path) {
+        Ok(bytes) => Ok(String::from_utf8_lossy(&bytes).into_owned()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        Err(e) => Err(e),
     }
 }
 
@@ -430,6 +443,8 @@ pub(crate) mod seam {
         Tears(usize),
         /// It takes every write, and fails the sync after it.
         FailsSync,
+        /// It takes every write, and cannot read the file back.
+        FailsRead,
     }
 
     static DISKS: Mutex<Option<HashMap<PathBuf, Disk>>> = Mutex::new(None);
@@ -450,7 +465,7 @@ pub(crate) mod seam {
     pub(crate) fn takes(path: &Path, len: usize) -> usize {
         loop {
             match now(path) {
-                Disk::Works | Disk::FailsSync => return len,
+                Disk::Works | Disk::FailsSync | Disk::FailsRead => return len,
                 Disk::Hangs => std::thread::sleep(std::time::Duration::from_millis(5)),
                 Disk::Refuses => return 0,
                 Disk::Tears(n) => {
@@ -458,6 +473,17 @@ pub(crate) mod seam {
                     return n.min(len);
                 }
             }
+        }
+    }
+
+    /// Whether the file can be read now, once the disk answers.
+    pub(super) fn read(path: &Path) -> std::io::Result<()> {
+        while now(path) == Disk::Hangs {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        match now(path) {
+            Disk::FailsRead => Err(std::io::Error::other("the disk cannot read it")),
+            _ => Ok(()),
         }
     }
 
