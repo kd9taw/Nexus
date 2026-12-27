@@ -273,8 +273,8 @@ pub(super) fn stop_station(engine: &crate::SharedEngine) {
                     let halt = stop_once_free(&theirs);
                     // Already off the accepting thread; the mast halt needs no second one.
                     #[cfg(feature = "radio")]
-                    if let Some(addr) = halt {
-                        halt_mast(addr);
+                    if let Some(mast) = halt {
+                        halt_mast(mast);
                     }
                     #[cfg(not(feature = "radio"))]
                     let _ = halt;
@@ -289,7 +289,7 @@ pub(super) fn stop_station(engine: &crate::SharedEngine) {
 }
 
 /// [`stop_pressed`] as soon as the Engine is free, a poisoned one included.
-fn stop_once_free(engine: &crate::SharedEngine) -> Option<String> {
+fn stop_once_free(engine: &crate::SharedEngine) -> Option<MastHalt> {
     stop_pressed(
         &mut tempo_app::engine::engine_lock_result(engine)
             .unwrap_or_else(|poisoned| poisoned.into_inner()),
@@ -298,7 +298,7 @@ fn stop_once_free(engine: &crate::SharedEngine) -> Option<String> {
 
 /// [`stop`] for a Stop somebody pressed, on either road: that one also unkeys a radio Nexus did not
 /// key (`Engine::note_stop_tx_pressed`).
-fn stop_pressed(e: &mut tempo_app::engine::Engine) -> Option<String> {
+fn stop_pressed(e: &mut tempo_app::engine::Engine) -> Option<MastHalt> {
     let halt = stop(e);
     e.note_stop_tx_pressed();
     halt
@@ -307,7 +307,7 @@ fn stop_pressed(e: &mut tempo_app::engine::Engine) -> Option<String> {
 /// Every stop verb under the one guard, returning the mast halt the caller runs once the guard is
 /// gone. The satellite disarm goes first so `halt_tx` stays last, as it is in every combined local
 /// stop.
-pub(super) fn stop(e: &mut tempo_app::engine::Engine) -> Option<String> {
+pub(super) fn stop(e: &mut tempo_app::engine::Engine) -> Option<MastHalt> {
     halting(e, verbs)
 }
 
@@ -315,7 +315,7 @@ pub(super) fn stop(e: &mut tempo_app::engine::Engine) -> Option<String> {
 /// counted before it asked for the Engine, and until its halt has run it keeps every key off
 /// (`tempo_app::engine::StopTx`), so a halt never reached left the over on the air and refused each
 /// press after it with nothing said.
-fn halting(e: &mut tempo_app::engine::Engine, verbs: Verbs) -> Option<String> {
+fn halting(e: &mut tempo_app::engine::Engine, verbs: Verbs) -> Option<MastHalt> {
     tempo_core::applog::info(
         "tx",
         "remote Stop TX: stopping every transmission at the station",
@@ -331,11 +331,15 @@ fn halting(e: &mut tempo_app::engine::Engine, verbs: Verbs) -> Option<String> {
     })
 }
 
+/// A mast to be halted: the rotctld's address, and the External rotctld address in Settings, empty
+/// with Nexus's own. The second only words the message when nobody answers (`crate::rotator_error`).
+pub(super) type MastHalt = (String, String);
+
 /// What a Stop runs ahead of `halt_tx`, returning the mast halt.
-type Verbs = fn(&mut tempo_app::engine::Engine) -> Option<String>;
+type Verbs = fn(&mut tempo_app::engine::Engine) -> Option<MastHalt>;
 
 /// Every stop verb but `halt_tx`, which [`halting`] runs last.
-fn verbs(e: &mut tempo_app::engine::Engine) -> Option<String> {
+fn verbs(e: &mut tempo_app::engine::Engine) -> Option<MastHalt> {
     #[cfg(feature = "radio")]
     let halt = disarm_track(e);
     #[cfg(not(feature = "radio"))]
@@ -352,8 +356,9 @@ fn verbs(e: &mut tempo_app::engine::Engine) -> Option<String> {
 /// Disarm the desktop's satellite track under the guard Stop already holds, returning the mast halt
 /// for the caller to run once it has let the lock go.
 #[cfg(feature = "radio")]
-fn disarm_track(eng: &mut tempo_app::engine::Engine) -> Option<String> {
-    crate::disarm_sat_track_locked(eng)
+fn disarm_track(eng: &mut tempo_app::engine::Engine) -> Option<MastHalt> {
+    let addr = crate::disarm_sat_track_locked(eng)?;
+    Some((addr, eng.settings().rotator_host.clone()))
 }
 
 /// The mast halt on its own: a blocking socket write, with nothing of Engine left in it.
@@ -362,9 +367,9 @@ fn disarm_track(eng: &mut tempo_app::engine::Engine) -> Option<String> {
 /// the station's own screen, which is what the browser sees, in the Connections log, and on a
 /// second computer. The antenna may still be turning, and nobody there would know.
 #[cfg(feature = "radio")]
-fn halt_mast(addr: String) {
+fn halt_mast((addr, external): MastHalt) {
     if let Err(e) = tempo_audio::rotator::stop(&addr) {
-        let why = crate::rotator_error(e, &addr);
+        let why = crate::rotator_error(e, &external);
         crate::conn_log(
             "Rotator",
             "error",
@@ -377,20 +382,20 @@ fn halt_mast(addr: String) {
 /// A blocking socket write, so the thread that owes the browser its acceptance never runs it. A
 /// thread that cannot be spawned runs it here instead — a Stop that quietly declined to halt the
 /// mast is not an option.
-pub(super) fn halt_off_thread(addr: Option<String>) {
+pub(super) fn halt_off_thread(mast: Option<MastHalt>) {
     #[cfg(feature = "radio")]
-    if let Some(addr) = addr {
-        let owned = addr.clone();
+    if let Some(mast) = mast {
+        let owned = mast.clone();
         if std::thread::Builder::new()
             .name("remote-stop-rotator".into())
             .spawn(move || halt_mast(owned))
             .is_err()
         {
-            halt_mast(addr);
+            halt_mast(mast);
         }
     }
     #[cfg(not(feature = "radio"))]
-    let _ = addr;
+    let _ = mast;
 }
 
 /// What a Stop on Stop's second road does at the station (`lan::stop_road`): exactly what an
@@ -661,6 +666,40 @@ mod tests {
                 std::thread::sleep(Duration::from_millis(5));
             }
         }
+
+        // Nexus's own rotctld, away: said as the shack's own STOP says it, by the controller and
+        // not by an address nobody typed.
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        drop(l);
+        let own = tempo_app::settings::Settings {
+            rotator_model: 603,
+            radios: vec![tempo_app::settings::RadioProfile {
+                rotctld_port: port,
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let addr = crate::effective_rotator_addr(&own).unwrap();
+        assert_eq!(addr, format!("127.0.0.1:{port}"));
+        let engine: crate::SharedEngine = std::sync::Arc::new(std::sync::Mutex::new(
+            tempo_app::engine::Engine::with_settings(own),
+        ));
+        let before = SAID.lock().unwrap().len();
+        stop_station(&engine);
+        let waiting = Instant::now();
+        loop {
+            let said = SAID.lock().unwrap()[before..].to_vec();
+            assert!(!said.iter().any(|(_, why)| why.contains(&addr)), "{said:?}");
+            if said.iter().any(|(_, why)| why.contains("isn't answering")) {
+                break;
+            }
+            assert!(
+                waiting.elapsed() < LOST,
+                "its own rotctld: nothing was said"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
     }
 
     /// Remote's Stop that finds the Engine busy and waits for it is a press as well.
@@ -696,7 +735,7 @@ mod tests {
 
     /// The stop verbs as this test stands them in: the first run panics, as a verb that met
     /// something it could not handle would, and every run is counted.
-    fn fails_first(_: &mut tempo_app::engine::Engine) -> Option<String> {
+    fn fails_first(_: &mut tempo_app::engine::Engine) -> Option<MastHalt> {
         if RAN.fetch_add(1, Ordering::SeqCst) == 0 {
             let waiting = Instant::now();
             while !SECOND_PRESSED.load(Ordering::SeqCst) && waiting.elapsed() < LOST {
