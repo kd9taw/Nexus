@@ -3542,6 +3542,7 @@ export const FR: PartialCatalog = {
   "logPrompt.park.remove": "Enregistrer sans ce parc ou sommet",
   "logPrompt.widen.aria": "Élargir l'invite de journal",
   "logPrompt.widen.title": "Faites glisser pour élargir l'invite de journal",
+  "logPrompt.move.title": "Faites glisser pour déplacer l'invite de journal. Double-cliquez pour la remettre en place.",
   "logPrompt.grid.label": "Locator",
   "logPrompt.log": "Enregistrer QSO",
   "logPrompt.rstRcvd.label": "RST reçu",

@@ -2131,6 +2131,7 @@ export const JA: PartialCatalog = {
   "logPrompt.park.remove": "この公園・山頂を付けずに記録",
   "logPrompt.widen.aria": "ログ確認を広げる",
   "logPrompt.widen.title": "ドラッグしてログ確認の幅を広げます",
+  "logPrompt.move.title": "ドラッグしてログ確認を移動します。ダブルクリックで元の位置に戻ります。",
   "logPrompt.log": "QSOを記録",
   "roster.title": "局一覧",
   "roster.band.label": "バンド—CQ呼び出し",

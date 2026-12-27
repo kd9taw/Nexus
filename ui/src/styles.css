@@ -9864,6 +9864,11 @@ select optgroup {
   justify-content: space-between;
   margin-bottom: var(--space-4);
 }
+/* The prompt to log is dragged by its heading (#661, LogConfirm). */
+.log-prompt .logconfirm-head {
+  cursor: move;
+  touch-action: none;
+}
 .logconfirm-head h2 {
   margin: 0;
   font-size: calc(17px * var(--text-scale));
