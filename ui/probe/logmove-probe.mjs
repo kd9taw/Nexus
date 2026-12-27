@@ -63,18 +63,20 @@ const READ = `(() => {
     focus: document.activeElement?.closest('.logconfirm-comment') != null }
 })()`.replaceAll('SURFACES', JSON.stringify(SURFACES)).replaceAll('POINTS', JSON.stringify(POINTS))
 
-/** Reads every frame as it is painted, into `__frames`: [frames read, those with the card over a transmit surface]. An
- *  animation frame is too early (the app may still move things in it) and a task is too late, so it reads in the last
+/** Reads every frame as it is painted, into `__frames`: [frames read, those with the card over a transmit surface, frames
+ *  read since the window's size or the root's style is another than when the reading began]. An animation frame is too early (the app may still move things in it) and a task is too late, so it reads in the last
  *  of a chain of size observers, which the browser runs after the frame's layout and before its paint. The chain stands
  *  in the prompt's own backdrop: a change there is the prompt's own, so watching does not make the app measure again. */
 const WATCH = `(() => {
-  globalThis.__frames = [0, []]
+  globalThis.__frames = [0, [], 0]
+  const state = () => [innerWidth, innerHeight, document.documentElement.style.cssText].join(), before = state()
   const back = document.querySelector('.log-prompt-backdrop'), chain = []
   for (let i = 0, at = back; i < 5; i++) { const d = document.createElement('div'); d.style.cssText = 'position:fixed;left:0;top:0;height:0;width:10px;visibility:hidden;pointer-events:none'; at.append(d); chain.push(d); at = d }
   const flip = (e) => { e.style.width = e.style.width === '10px' ? '11px' : '10px' }
   const read = () => {
     const card = back.querySelector('.logconfirm'), c = card.getBoundingClientRect(), f = globalThis.__frames
     f[0]++
+    if (state() !== before) f[2]++
     const over = [...document.querySelectorAll(SURFACES)].filter((e) => !back.contains(e) && !e.closest('[hidden]')).filter((e) => { const r = e.getBoundingClientRect()
       return r.width > 0 && r.height > 0 && c.left < r.right - 0.5 && c.right > r.left + 0.5 && c.top < r.bottom - 0.5 && c.bottom > r.top + 0.5 })
     if (over.length) f[1].push(over.map((e) => e.getAttribute('data-stop-control') || String(e.className).split(' ')[0]).join(', ') + ' (card ' + [c.left, c.top, c.right, c.bottom].map(Math.round) + ')')
@@ -104,7 +106,7 @@ async function run(label, route, size, scale) {
   const at = `${label} ${size.name} ${scale} %`
   const p = await app.openPage(route, size, { ...SEEN, 'nexus-ui-scale-mode': scale, 'probe.radio': JSON.stringify(RADIO) })
   try {
-    const drawn = await app.settle(p, `(() => { const s = [...document.querySelectorAll('.op-btn.stop')].filter((e) => e.getClientRects().length); return s.length ? s.map((e) => e.getBoundingClientRect().top) : null })()`)
+    const drawn = await app.settle(p, `(() => { const s = [...document.querySelectorAll('.op-btn.stop')].filter((e) => e.getClientRects().length); return s.length ? s.map((e) => e.getBoundingClientRect().top) : null })()`, 400) // a minute: the first pages wait for the app to be built
     if (!drawn) { dead++; console.log(`DEAD ${at}: no Stop TX ever drew`); return }
     const read = () => app.settle(p, READ, 40, 60)
     const raise = async () => { await p.evaluate(`globalThis.__push(null, { pendingLog: ${JSON.stringify(PENDING)} })`); return read() }
@@ -124,6 +126,17 @@ async function run(label, route, size, scale) {
       const r = await read()
       clear(`${what}, dropped`, r)
       return r
+    }
+    /** `act` under the frame reader. The reading begins before it, so its first frame is read however slow the machine is,
+     *  and goes on for half a second and five frames after it, for up to ten seconds. */
+    const watched = async (act) => {
+      const until = async (i, n) => { for (const end = Date.now() + 10_000; (await p.evaluate(`__frames[${i}]`)) < n && Date.now() < end;) await sleep(50) }
+      await p.evaluate(WATCH)
+      await until(0, 1)
+      await act()
+      await sleep(500)
+      await until(2, 5)
+      return p.evaluate('__unwatch()')
     }
     const shot = async (name) => { if (shots) await writeFile(join(shots, `${name}-${label}-${size.w}x${size.h}.png`), Buffer.from((await p.call('Page.captureScreenshot', { format: 'png' })).data, 'base64')) }
 
@@ -174,13 +187,9 @@ async function run(label, route, size, scale) {
       for (const [what, act] of [['larger text', () => root('--text-scale', '1.3')], ['the text back', () => root('--text-scale', '1')],
         ['the app scaled up', () => root('--ui-zoom', '1.25')], ['the app scaled down', () => root('--ui-zoom', '0.8')], ['the scale back', () => root('--ui-zoom', '1')],
         ['a bigger window', () => p.resize(FHD)], ['the window back', () => p.resize(size)]]) {
-        await p.evaluate(WATCH)
-        await sleep(60)
-        await act()
-        await sleep(500)
-        const [n, over] = await p.evaluate('__unwatch()')
+        const [n, over, after] = await watched(act)
         frames += n
-        if (n < 5) red(`${at}: only ${n} frames were read for ${what}`)
+        if (after < 5) red(`${at}: only ${after} frames were read after ${what}`)
         if (over.length) red(`${at}, at the ${end}, ${what}: ${over.length} of ${n} frames painted with the card over ${over[0]}`)
       }
       clear(`at the ${end}, everything back`, await read())
@@ -198,9 +207,7 @@ async function run(label, route, size, scale) {
       await p.evaluate(`(() => { const r = [...document.querySelectorAll(${JSON.stringify(over)})].find((e) => e.getClientRects().length).getBoundingClientRect(); const s = document.createElement('style'); s.id = 'pin'
         s.textContent = '.log-prompt-backdrop { align-items: flex-start !important; justify-content: flex-start !important; padding: ' + Math.max(0, r.top - 100) + 'px 0 0 ' + r.left + 'px !important }'; document.head.append(s); return 1 })()`)
       const r = await read()
-      await p.evaluate(WATCH)
-      await sleep(300)
-      const [n, seen] = await p.evaluate('__unwatch()')
+      const [n, seen] = await watched(() => p.evaluate(`document.documentElement.style.setProperty('--logmove-control', '1'), 1`))
       caught[over] = r.bad.some((x) => x.startsWith('it is over')) && r.bad.some((x) => x.startsWith('the card meets')) && n > 0 && seen.length === n
       console.log(`CONTROL ${at}: the card held over ${over}: ${caught[over] ? 'caught' : 'NOT caught'}`)
       await p.evaluate(`document.getElementById('pin').remove(), 1`)

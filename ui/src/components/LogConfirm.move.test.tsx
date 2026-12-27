@@ -65,9 +65,14 @@ function Page() {
   return (
     <>
       <div><div><div className="op-controls" data-box="cluster" /></div></div>
-      <div data-box="above" />
-      <div className="cockpit-txstrip" data-box="strip"><button type="button" data-stop-control="stop-tx" data-box="stop">Stop TX</button></div>
-      <div className="cockpit-txdock" data-box="dock"><button type="button" className="ph-ptt">PTT</button></div>
+      <div>
+        <div data-box="higher" />
+        <div>
+          <div data-box="above" />
+          <div className="cockpit-txstrip" data-box="strip"><button type="button" data-stop-control="stop-tx" data-box="stop">Stop TX</button></div>
+          <div className="cockpit-txdock" data-box="dock"><button type="button" className="ph-ptt">PTT</button></div>
+        </div>
+      </div>
       <LogConfirm record={QSO} onConfirm={() => {}} onDiscard={() => {}} />
     </>
   )
@@ -163,11 +168,23 @@ describe('the log prompt can be dragged', () => {
     expect(place()).toEqual([900, 8, 414])
   })
 
+  it('is drawn off it in the same animation frame, not in React’s own time after it', async () => {
+    localStorage.setItem(KEY, '900,389')
+    open()
+    boxes = { ...boxes, strip: [8, 430, 1358, 511], stop: [290, 437, 386, 469] }
+    document.querySelector('.cockpit-txstrip')!.classList.add('keyed')
+    // The change is reported before this frame is asked for, so this is the prompt's own frame, after its work in it.
+    await Promise.resolve()
+    const drawn = await new Promise((r) => requestAnimationFrame(() => r(place())))
+    expect(drawn).toEqual([900, 8, 414])
+  })
+
   // Sizes: the browser tells whoever watches that element, and nobody else. The place is read with no frame waited for.
   it.each([
     ['a surface that is no stop control and has none in it or beside it', 'cluster', { cluster: [800, 389, 1358, 420] }, [900, 428, 249]],
     ['the strip Stop TX stands in', 'strip', { strip: [8, 300, 1358, 420] }, [900, 428, 249]],
     ['what stands above the strip and pushes it down, its own size unchanged,', 'above', { strip: [8, 330, 1358, 411], stop: [290, 337, 386, 369] }, [900, 419, 258]],
+    ['what stands above the whole cockpit and pushes it down', 'higher', { strip: [8, 330, 1358, 411], stop: [290, 337, 386, 369] }, [900, 419, 258]],
   ] as [string, string, Record<string, B>, number[]][])('moves out of the way before the next paint when %s changes size', (_, resized, to, stands) => {
     const observers: { seen: Set<Element>; fire: () => void }[] = []
     vi.stubGlobal('ResizeObserver', class {
