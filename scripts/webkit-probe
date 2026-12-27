@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# scripts/webkit-probe — the Settings cards in WebKitGTK, the engine Nexus runs in on Linux: none torn over two
+# columns, nothing pressed leaves its place. Beside scripts/browser-probe, which drives Chrome and cannot see it.
+# What it asks, needs and answers: the head of ui/linux-budget/cards.mjs. Usage: scripts/webkit-probe [--shots DIR]
+exec node "$(dirname "${BASH_SOURCE[0]}")/../ui/linux-budget/cards.mjs" "$@"
