@@ -83,6 +83,15 @@ const PANES: [string, (calls: string[], band?: string, mode?: 'FT8' | 'FT4') => 
 
 for (const [name, pane] of PANES) {
   describe(`${name} marks who reported hearing me`, () => {
+    it('a portable call is not the home call, either way round', async () => {
+      marks = [heard('DL1AA'), heard('W1AW/P')]
+      render(pane(['DL1AA/P', 'W1AW', 'W1AW/P']))
+      await settle()
+      expect(markOf('DL1AA/P'), 'the home call reported').toBeNull()
+      expect(markOf('W1AW/P'), 'its own report').not.toBeNull()
+      expect(document.querySelectorAll('.heard-me-mark')).toHaveLength(1)
+    })
+
     it('marks that station and no other', async () => {
       marks = [heard('DL1AA')]
       render(pane(['DL1AA', 'W1AW']))
@@ -232,13 +241,6 @@ describe('rows that need care', () => {
     render(bandActivity([decode('KD9TAW', { mine: true }), decode('W1AW')]))
     await settle()
     expect(markOf('KD9TAW')).toBeNull()
-  })
-
-  it('a portable call is not the home call', async () => {
-    marks = [heard('DL1AA')]
-    render(bandActivity([decode('DL1AA/P')]))
-    await settle()
-    expect(markOf('DL1AA/P')).toBeNull()
   })
 
   it('a roster that is not told its band and mode marks nothing', async () => {
