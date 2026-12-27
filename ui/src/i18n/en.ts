@@ -8610,6 +8610,7 @@ export const EN = {
   // XIT left on, another radio used, and back: Nexus only remembers it. '+' and '−' are the buttons beside XIT.
   'txLock.rememberedXit': 'TX locked — the radio may have lost the XIT you left on, and one of the two frequencies is outside your privileges. Press + or − beside XIT to resend it, or click XIT to turn it off.',
   'txLock.satUplink': "TX locked — this satellite's uplink is not set on the radio, so you would transmit on the wrong frequency, usually its downlink. Turn SPLIT on to set the uplink, let the satellite go, or tune away from it. If you set the uplink on the radio yourself, set VFO mapping to “Downlink only”. That applies to all your radios.",
+  'txLock.satUplinkRefused': "TX locked — the radio did not take this satellite's uplink, so you would transmit on the wrong frequency, usually its downlink. Let the satellite go, or tune away from it. SPLIT on only tries the uplink again. If you set the uplink on the radio yourself, set VFO mapping to “Downlink only”. That applies to all your radios. If transmit stays locked then, read the CAT status.",
   'bandPicker.txLock.splitTitle':
     'TX locked — your split transmit frequency, {{tx}} MHz, is outside your license privileges. Receiving on {{rx}} MHz is fine.',
   'bandPicker.txLock.title':

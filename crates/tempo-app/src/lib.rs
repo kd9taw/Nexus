@@ -403,6 +403,7 @@ impl AppState {
                 tx_vfo_a_unconfirmed: false,
                 tx_split_unconfirmed: false,
                 tx_sat_uplink_missing: false,
+                tx_sat_uplink_refused: false,
                 tx_xit_remembered: false,
                 data_mode_refusal: None,
                 fm_channel: false,

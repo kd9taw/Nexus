@@ -2375,6 +2375,10 @@ pub struct RadioStatus {
     /// another frequency. The CAT status or the satellite's line says why. Skipped when false.
     #[serde(default, skip_serializing_if = "is_false")]
     pub tx_sat_uplink_missing: bool,
+    /// Beside it: the radio, or Nexus for it, refused that uplink, so SPLIT on is no way out. Skipped
+    /// when false.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub tx_sat_uplink_refused: bool,
     /// The licence lock is an XIT Nexus only remembers from before a change of radio
     /// (`Engine::remembered_xit_refused`): with the one shown the next over would be legal, and
     /// without it, or with another the radio may have, not. `tx_allowed` is false with it, and the

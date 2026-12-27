@@ -196,7 +196,12 @@ fn an_uplink_on_its_way_or_refused_is_not_asked_every_second() {
     e.split_rejected(asked);
     e.sat_doppler_tick(3.0, 26_000, false);
     assert_eq!(e.take_split_request(), None, "refused, nothing to write");
-    shut_with_the_reason(&e, "refused");
+    assert!(!e.tx_allowed());
+    assert_eq!(
+        e.other_dial_lock_text().as_deref(),
+        Some(SAT_UPLINK_REFUSED_LOCKED),
+        "refused, so SPLIT on is no way out"
+    );
     e.sat_doppler_tick(3.03, 29_000, false).expect("a step");
     assert!(e.take_split_request().flatten().is_some(), "with the step");
 }

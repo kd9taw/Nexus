@@ -448,6 +448,7 @@ export const ZH: PartialCatalog = {
   "txLock.splitBehindA": "TX 锁定——Nexus 正在设置异频，但电台尚未确认。如果持续超过十秒，请在 Nexus 中关闭 SPLIT，或在 Nexus 中按 A 重新设置异频。",
   "txLock.rememberedXit": "TX 锁定——电台可能已丢失你留下的 XIT，两个频率之一超出你的授权范围。请按 XIT 旁的 + 或 − 重新发送，或点击 XIT 将其关闭。",
   "txLock.satUplink": "TX 锁定——电台上没有设好这颗卫星的上行，你会在错误的频率上发射，通常是它的下行。请打开 SPLIT 设好上行、放开这颗卫星，或调离它的频率。如果你自己在电台上设置上行，请把 VFO 映射设为“仅下行”。这对你的所有电台都生效。",
+  "txLock.satUplinkRefused": "TX 锁定——电台没有接受这颗卫星的上行，你会在错误的频率上发射，通常是它的下行。请放开这颗卫星，或调离它的频率。打开 SPLIT 只会再试一次上行。如果你自己在电台上设置上行，请把 VFO 映射设为“仅下行”。这对你的所有电台都生效。如果之后发射仍被锁定，请查看 CAT 状态。",
   "bandPicker.txLock.splitTitle": "TX 锁定——你的分频发射频率 {{tx}} MHz 超出授权范围。在 {{rx}} MHz 接收不受影响。",
   "bandPicker.txLock.title": "此频率/模式超出你的授权范围——发射被阻止。请在上方选择波段，或在设置中更改执照等级。",
   "bandPicker.txLock.usbOnlyTitle": "60 米仅允许 USB 话音——发射被阻止。请选择 USB 或 AUTO。",

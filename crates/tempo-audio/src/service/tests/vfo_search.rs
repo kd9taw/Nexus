@@ -18,6 +18,7 @@ use tempo_app::engine::TxFreqVerdict;
 use tempo_app::settings::SatVfoMap;
 use tempo_core::doppler::Transponder;
 
+mod refused_uplink;
 mod uplink_lost;
 mod ways_out;
 

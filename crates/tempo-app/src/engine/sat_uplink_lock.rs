@@ -75,6 +75,16 @@ impl Engine {
         self.sat_uplink_missing() && !self.sat_mode_by_hand
     }
 
+    /// The words that lock is said in. One refused needs its own: SPLIT on asks a radio that refused for
+    /// the same thing again.
+    pub(super) fn sat_uplink_lock_why(&self) -> Option<TxDialUnknown> {
+        self.sat_uplink_locks()
+            .then(|| match self.sat_uplink_refused {
+                Some(UplinkRefusedBy::Radio) => TxDialUnknown::SatUplinkRefused,
+                _ => TxDialUnknown::SatUplink,
+            })
+    }
+
     /// On a radio without rig control Nexus sets no uplink, and no radio could ever confirm one.
     fn radio_has_cat(&self) -> bool {
         self.settings.rig_model != 0

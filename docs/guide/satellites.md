@@ -162,13 +162,21 @@ To open transmit again:
 - **Let the bird go** (**None — leave the dial to me**), or tune away from it.
 - **Turn Doppler correction off**, or set **VFO mapping** to "Downlink only": the uplink is yours then.
 
+The end of the pass opens it as well. If the radio **refused** the uplink, **SPLIT** on only tries it
+again, and the words on the screen name the other ways out. A radio that takes no split command at all
+stays locked after them, until it confirms that its split is off: the CAT status says so. An uplink
+outside your licence does not lock transmit. Nexus never asks the radio for it, says so, and leaves you
+on the dial: your next over goes out there, usually on the satellite's downlink, if your licence
+covers that frequency.
+
 If you switch split off on the radio itself, Nexus notices within a few seconds on radios that report
 it over CAT. An IC-910 does not, and nor do radios worked through OmniRig or TCI. There, turn SPLIT off
 in Nexus instead.
 
 **Setting the uplink on the radio yourself?** On an IC-9700 or IC-9100 in its satellite mode Nexus
-asks the radio and leaves transmit open. An IC-910, or an IC-905 through Hamlib, cannot be asked:
-set **VFO mapping** to "Downlink only". Nexus then drives only the receive side, and transmit stays
+asks the radio and leaves transmit open. An IC-910, or an IC-905 through Hamlib, cannot be asked,
+and an FT-991, TS-2000 or FT-847 cannot carry the VFO mapping "Main = downlink, Sub = uplink": set
+**VFO mapping** to "Downlink only". Nexus then drives only the receive side, and transmit stays
 open. There is one VFO mapping for the whole station, so this also stops Nexus setting the uplink on
 your other radios until you change it back.
 

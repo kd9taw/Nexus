@@ -2680,6 +2680,8 @@ enum TxDialUnknown {
     MemoryChannel,
     /// The held satellite's uplink is not on the radio ([`Engine::sat_uplink_missing`]).
     SatUplink,
+    /// …because the radio, or Nexus for it, refused that uplink: SPLIT on only asks for it again.
+    SatUplinkRefused,
 }
 /// The TX lock of a B press the radio has not confirmed ([`vfo_b_lock`]), at a press.
 const VFO_B_LOCKED: &str = "TX locked — you pressed B, and the radio has not confirmed that it \
@@ -2701,8 +2703,8 @@ const SPLIT_BEHIND_A_LOCKED: &str =
      Nexus to set the split again.";
 const REFUSED_SPLIT_BEHIND_A: &str = "Not sent: Nexus is setting the split, and the radio has not \
      confirmed it yet. Send it again when the TX lock is off.";
-/// The held satellite's uplink is not on the radio, whatever the reason ([`sat_uplink_lock`]): the one
-/// sentence for it, with every way out.
+/// The held satellite's uplink is not on the radio ([`sat_uplink_lock`]), and nobody refused it: with
+/// every way out.
 const SAT_UPLINK_LOCKED: &str =
     "TX locked — this satellite's uplink is not set on the radio, so you would \
      transmit on the wrong frequency, usually its downlink. Turn SPLIT on to set \
@@ -2713,6 +2715,18 @@ const REFUSED_SAT_UPLINK: &str =
     "Not sent: this satellite's uplink is not set on the radio, so it would have \
      gone out on the wrong frequency, usually its downlink. Turn SPLIT on to set \
      the uplink, then send it again.";
+/// …and the radio, or Nexus for it, refused that uplink: SPLIT on is no way out then, and is not named
+/// as one.
+const SAT_UPLINK_REFUSED_LOCKED: &str =
+    "TX locked — the radio did not take this satellite's uplink, so you would \
+     transmit on the wrong frequency, usually its downlink. Let the satellite go, \
+     or tune away from it. SPLIT on only tries the uplink again. If you set the \
+     uplink on the radio yourself, set VFO mapping to “Downlink only”. That applies \
+     to all your radios. If transmit stays locked then, read the CAT status.";
+const REFUSED_SAT_UPLINK_REFUSED: &str =
+    "Not sent: the radio did not take this satellite's uplink, so it would have \
+     gone out on the wrong frequency, usually its downlink. Let the satellite go, \
+     or tune away from it, then send it again.";
 /// The operator's split press that would put the transmitter outside the licence
 /// ([`Engine::request_operator_split`]).
 pub const SPLIT_REFUSED_PRIVILEGES: &str =
@@ -30268,7 +30282,7 @@ Pick the one you operate from on the Contests page in Settings.",
             None => self
                 .locked_on_memory()
                 .then_some(TxDialUnknown::MemoryChannel)
-                .or(self.sat_uplink_locks().then_some(TxDialUnknown::SatUplink)),
+                .or_else(|| self.sat_uplink_lock_why()),
         }
     }
 
@@ -30284,6 +30298,7 @@ Pick the one you operate from on the Contests page in Settings.",
                 "the radio is on a memory channel, and its transmit frequency is unknown"
             }
             TxDialUnknown::SatUplink => "the satellite's uplink is not set on the radio",
+            TxDialUnknown::SatUplinkRefused => "the radio did not take the satellite's uplink",
         })
     }
 
@@ -36975,6 +36990,7 @@ contact yourself."
             Some(TxDialUnknown::SplitBehindA) => REFUSED_SPLIT_BEHIND_A,
             Some(TxDialUnknown::MemoryChannel) => REFUSED_ON_MEMORY,
             Some(TxDialUnknown::SatUplink) => REFUSED_SAT_UPLINK,
+            Some(TxDialUnknown::SatUplinkRefused) => REFUSED_SAT_UPLINK_REFUSED,
             None if self.remembered_xit_refused() => REFUSED_REMEMBERED_XIT,
             None if self.other_dial_refused().is_some() => REFUSED_OTHER_DIAL,
             None => usual,
@@ -36990,6 +37006,9 @@ contact yourself."
             Some(TxDialUnknown::SplitBehindA) => return Some(SPLIT_BEHIND_A_LOCKED.to_string()),
             Some(TxDialUnknown::MemoryChannel) => return Some(ON_MEMORY_LOCKED.to_string()),
             Some(TxDialUnknown::SatUplink) => return Some(SAT_UPLINK_LOCKED.to_string()),
+            Some(TxDialUnknown::SatUplinkRefused) => {
+                return Some(SAT_UPLINK_REFUSED_LOCKED.to_string())
+            }
             None if self.remembered_xit_refused() => {
                 return Some(REMEMBERED_XIT_LOCKED.to_string())
             }
@@ -39286,7 +39305,9 @@ contact yourself."
         s.radio.tx_vfo_b_unconfirmed = unknown == Some(TxDialUnknown::VfoB);
         s.radio.tx_vfo_a_unconfirmed = unknown == Some(TxDialUnknown::VfoA);
         s.radio.tx_split_unconfirmed = unknown == Some(TxDialUnknown::SplitBehindA);
-        s.radio.tx_sat_uplink_missing = unknown == Some(TxDialUnknown::SatUplink);
+        s.radio.tx_sat_uplink_refused = unknown == Some(TxDialUnknown::SatUplinkRefused);
+        s.radio.tx_sat_uplink_missing =
+            s.radio.tx_sat_uplink_refused || unknown == Some(TxDialUnknown::SatUplink);
         s.radio.tx_locked_on_memory = !s.radio.tx_allowed && self.locked_on_memory();
         s.radio.tx_xit_remembered = !s.radio.tx_allowed && self.remembered_xit_refused();
         s.radio.data_mode_refusal = self.data_mode_refusal();

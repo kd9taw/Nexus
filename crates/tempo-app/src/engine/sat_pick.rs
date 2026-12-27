@@ -400,8 +400,11 @@ mod tests {
             let up = e.take_split_request().flatten().expect("asked");
             e.split_rejected(up);
             assert!(!e.tx_allowed());
-            assert_eq!(e.other_dial_lock_text().as_deref(), Some(SAT_UPLINK_LOCKED));
-            assert_eq!(e.refused_dial_words("licence"), REFUSED_SAT_UPLINK);
+            assert_eq!(
+                e.other_dial_lock_text().as_deref(),
+                Some(SAT_UPLINK_REFUSED_LOCKED)
+            );
+            assert_eq!(e.refused_dial_words("licence"), REFUSED_SAT_UPLINK_REFUSED);
             let radio = e.snapshot().radio;
             assert!(radio.tx_sat_uplink_missing && !radio.tx_split_unconfirmed);
             if tuned {

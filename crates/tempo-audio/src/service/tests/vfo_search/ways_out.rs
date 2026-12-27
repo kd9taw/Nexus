@@ -220,8 +220,8 @@ fn row(index: usize, way: &str, answers: (&str, Answers), waiting: (&str, &str))
                     "split off"
                 } else if words.contains("restart Nexus") {
                     "restart"
-                } else if words.contains("this satellite's uplink is not set") {
-                    assert!(words.contains("let the satellite go"), "{words}");
+                } else if words.contains("did not take this satellite's uplink") {
+                    assert!(words.contains("Let the satellite go"), "{words}");
                     "pass over"
                 } else {
                     assert!(words.contains("Press A in Nexus"), "{words}");

@@ -35,6 +35,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { AppSnapshot } from '../types'
 import { setSplit } from '../api'
 import { t } from '../i18n'
+import { txOtherDialWords } from '../features/txOtherDial'
 
 /** kHz per ± press. One is the pile-up convention; the operator holds for more. */
 const SPLIT_STEP_KHZ = 1
@@ -144,7 +145,7 @@ export function SplitControl({ snap, onSnap, onError, unavailable }: Props) {
       ? setSplit(null)
           .then((s) => {
             onSnap?.(s)
-            if (s?.radio?.txSatUplinkMissing) onError?.(t('txLock.satUplink'))
+            if (s?.radio?.txSatUplinkMissing) onError?.(txOtherDialWords(s.radio) ?? '')
           })
           .catch(failed(t('phone.split.clearFailed')))
       : applySplitTx(splitOffsetKhz)

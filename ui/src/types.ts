@@ -2331,6 +2331,8 @@ export interface RadioStatus {
   txSplitUnconfirmed?: boolean
   /** …or that the uplink of the satellite held is not set on the radio. */
   txSatUplinkMissing?: boolean
+  /** Beside it: the radio, or Nexus for it, refused that uplink, so SPLIT on is no way out. */
+  txSatUplinkRefused?: boolean
   /** The lock is an XIT Nexus only remembers from before a change of radio: the radio may have lost it, and
    *  without it, or with another it may have, the next over is outside the licence. Absent when false. */
   txXitRemembered?: boolean

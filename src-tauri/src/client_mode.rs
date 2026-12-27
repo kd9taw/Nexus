@@ -1224,6 +1224,7 @@ impl Client {
                     "outsideLicence" if said("txVfoAUnconfirmed") => "vfoA",
                     "outsideLicence" if said("txSplitUnconfirmed") => "splitBehindA",
                     "outsideLicence" if said("txLockedOnMemory") => "onMemory",
+                    "outsideLicence" if said("txSatUplinkRefused") => "satUplinkRefused",
                     "outsideLicence" if said("txSatUplinkMissing") => "satUplink",
                     other => other,
                 }

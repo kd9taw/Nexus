@@ -580,7 +580,7 @@ impl Engine {
             Some(TxDialUnknown::VfoB) => Refusal::VfoB,
             Some(TxDialUnknown::VfoA | TxDialUnknown::SplitBehindA) => Refusal::VfoA,
             Some(TxDialUnknown::MemoryChannel) => Refusal::OnMemory,
-            Some(TxDialUnknown::SatUplink) => Refusal::SatUplink,
+            Some(TxDialUnknown::SatUplink | TxDialUnknown::SatUplinkRefused) => Refusal::SatUplink,
             None => Refusal::Licence,
         }
     }
