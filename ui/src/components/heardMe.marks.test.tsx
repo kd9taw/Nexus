@@ -11,7 +11,6 @@ import { render, cleanup, act, fireEvent } from '@testing-library/react'
 import { OperateDecodes } from './OperateDecodes'
 import { OperateRoster } from './OperateRoster'
 import { setGetoutSince } from '../features/getoutSince'
-import { useHeardMe } from '../features/heardMe'
 import { EN } from '../i18n/en'
 import { DE } from '../i18n/de'
 import { ES } from '../i18n/es'
@@ -204,20 +203,18 @@ describe('rows that need care', () => {
     expect(rowOf('CQ DL1AA FN31').querySelector('.heard-me-mark')).toBeNull()
   })
 
-  it('a report dated far ahead does not keep the screen redrawing', async () => {
+  // A browser fires a timer of more than 2^31 - 1 ms at once, so an uncapped one would redraw without end. The
+  // clock of these tests does not do that, so the waits asked for are read instead.
+  it('a report dated far ahead asks for no wait longer than a browser can hold', async () => {
+    const asked = vi.spyOn(globalThis, 'setTimeout')
     marks = [heard('DL1AA', { time: NOW + 90 * 86_400 })]
-    let drawn = 0
-    const Reader = () => {
-      useHeardMe()
-      drawn++
-      return null
-    }
-    render(<Reader />)
+    render(bandActivity([decode('DL1AA')]))
     await settle()
-    refuse = true
-    const before = drawn
-    await act(async () => { await vi.advanceTimersByTimeAsync(20_000) })
-    expect(drawn - before).toBeLessThan(5)
+    expect(markOf('DL1AA'), 'the report came').not.toBeNull()
+    const waits = asked.mock.calls.map(([, ms]) => ms ?? 0)
+    asked.mockRestore()
+    expect(waits).toContain(1_800_000)
+    expect(Math.max(...waits)).toBeLessThan(2 ** 31)
   })
 
   it('a row kept from before a band change goes by the band it was heard on', async () => {
