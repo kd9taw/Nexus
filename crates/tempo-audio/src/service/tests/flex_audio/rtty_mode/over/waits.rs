@@ -33,8 +33,21 @@ enum Press {
     Leaving,
 }
 
-/// Back in RTTY with the radio reporting it, on the other dial than `mhz`.
-fn at_rest(s: &mut FlexScene, mhz: f64) {
+/// Whether a dial or mode ordered so far is still to be reported, `late` after its order.
+fn report_on_its_way(s: &FlexScene, late: u64) -> bool {
+    let ordered = |e: &SimEvent| matches!(e, SimEvent::Command { text, .. } if text.starts_with("slice tune 0 ") || text == "slice set 0 mode=USB");
+    let report = |e: &SimEvent| matches!(e, SimEvent::Sent { line, .. } if line.contains("|slice 0 RF_frequency=") || line.ends_with("|slice 0 mode=USB"));
+    let log = s.log();
+    let last = log.iter().rfind(|(_, e)| ordered(e)).map(|(t, _)| *t);
+    last.is_some_and(|last| {
+        let due = last + Duration::from_millis(late);
+        !log.iter().any(|(t, e)| *t >= due && report(e))
+    })
+}
+
+/// Back in RTTY with the radio reporting it, on the other dial than `mhz`, and every report of an
+/// earlier order in: one still on its way would answer for the order the next key waits on.
+fn at_rest(s: &mut FlexScene, mhz: f64, late: u64) {
     let other = if mhz == 14.085 { 14.080 } else { 14.085 };
     {
         let mut e = s.engine.lock().unwrap();
@@ -42,13 +55,28 @@ fn at_rest(s: &mut FlexScene, mhz: f64) {
         e.set_frequency(other, "20m", "RTTY");
     }
     // …and the last over let go of: until then the client refuses every key, as on any section.
-    run_until(s, "at rest in RTTY", |s| {
+    let rests = |s: &FlexScene| {
         let d = s.state.rigctld_proc.as_ref().and_then(CatDaemon::flex);
         let snap = d.expect("the client").session().snapshot();
         let idle = tempo_net::flex::admission::transmitter_idle(&snap.model).is_ok();
-        slice(s) == ("RTTY".into(), 2125.0, other) && !snap.keyed && idle
-    });
-    s.run(100);
+        slice(s) == ("RTTY".into(), 2125.0, other)
+            && !snap.keyed
+            && idle
+            && !report_on_its_way(s, late)
+    };
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        run_until(s, "at rest in RTTY", rests);
+        s.run(100);
+        // The loop can have written the dial once more since: then that report is waited for too.
+        if rests(s) {
+            return;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "never at rest in RTTY for 100 ms"
+        );
+    }
 }
 
 /// Move what the key must wait for, then press.
@@ -93,6 +121,44 @@ fn reported(s: &FlexScene, what: Press, mhz: f64) -> bool {
     }
 }
 
+/// What the radio's report left Nexus to do with a key.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Due {
+    /// The report was in before Nexus had looked at the end of its wait: the key goes out.
+    Key,
+    /// Nexus looked after the end of its wait and the report was not in: the key is refused.
+    Refusal,
+    /// The report came in during the pass that looked: either.
+    Either,
+}
+
+/// Runs the loop for `ms` after a press, as [`FlexScene::run`] does, and tells what was due by what
+/// the client had been told at each pass, not by the time the report was meant to take.
+fn run_and_judge(s: &mut FlexScene, what: Press, mhz: f64, pressed: Instant, ms: u64) -> Due {
+    let wait = crate::flex::shim::RTTY_REPORT_WAIT;
+    // Nexus's wait starts between the press and the end of the first pass.
+    let mut started = None;
+    let mut last_pass_ended = pressed;
+    let mut due = None;
+    let end = Instant::now() + Duration::from_millis(ms);
+    while Instant::now() < end {
+        let (began, was_in) = (Instant::now(), reported(s, what, mhz));
+        s.step(now_unix_ms());
+        if due.is_none() {
+            if was_in {
+                let looked = last_pass_ended - pressed >= wait;
+                due = Some(if looked { Due::Either } else { Due::Key });
+            } else if started.is_some_and(|t| began - t >= wait) && !reported(s, what, mhz) {
+                due = Some(Due::Refusal);
+            }
+        }
+        last_pass_ended = Instant::now();
+        started.get_or_insert(last_pass_ended);
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    due.unwrap_or(Due::Either)
+}
+
 fn sent_since(s: &FlexScene, from: Instant) -> Vec<String> {
     s.log()
         .iter()
@@ -131,10 +197,9 @@ fn stop_against_a_waiting_key(what: Press) {
     let scenes = [15u64, 150, 280, 600].map(|late| {
         std::thread::spawn(move || {
             let mut s = ready(rtty_scene(late_radio(late), "rtty", 2125), "rtty");
-            let mut wrong = Vec::new();
             for n in 0..=20u64 {
                 let mhz = if n % 2 == 0 { 14.080 } else { 14.085 };
-                at_rest(&mut s, mhz);
+                at_rest(&mut s, mhz, late);
                 let from = Instant::now();
                 press(&s, what, mhz);
                 let e = s.engine.clone();
@@ -147,18 +212,20 @@ fn stop_against_a_waiting_key(what: Press) {
                 s.run(late.max(n * 20) + 250);
                 let stopped = stop.join().unwrap();
                 let report = reported_at(&s, what, mhz, from);
+                // Ahead of every other check, so that no other red can hide it.
                 for key in keyed_at(&s, from) {
-                    if key > stopped && report.is_none_or(|r| stopped < r) {
-                        wrong.push(format!(
-                            "report {late} ms late, Stop at {}: keyed {:?} after it",
-                            n * 20,
-                            key - stopped
-                        ));
-                    }
+                    assert!(
+                        key <= stopped || report.is_some_and(|r| r <= stopped),
+                        "{what:?}, report {late} ms late, Stop at {}: keyed {:?} after it, the \
+                         report {:?} after the press",
+                        n * 20,
+                        key - stopped,
+                        report.map(|r| r - from)
+                    );
                 }
                 let e = s.engine.lock().unwrap();
                 assert!(!e.tx_enabled(), "premise: stopped");
-                if n * 20 < 280 {
+                if stopped - from < Duration::from_millis(280) {
                     let said = e.snapshot().radio.audio_error;
                     assert_eq!(said, None, "a Stop is no fault of the radio's");
                 }
@@ -166,28 +233,39 @@ fn stop_against_a_waiting_key(what: Press) {
             }
             // Without a Stop the key goes out once the radio has reported, or says why not.
             for mhz in [14.080, 14.085, 14.080, 14.085] {
-                at_rest(&mut s, mhz);
+                at_rest(&mut s, mhz, late);
                 let from = Instant::now();
                 press(&s, what, mhz);
-                s.run(late + 600);
-                if late < 300 {
+                let due = run_and_judge(&mut s, what, mhz, from, late + 600);
+                if due == Due::Key {
                     press_again_if_the_mic_was_not_back(&mut s, what);
                 }
-                let sent = sent_since(&s, from);
-                let keys = sent.iter().filter(|c| *c == "xmit 1").count();
-                let want = usize::from(late < 300);
-                assert_eq!(keys, want, "{what:?}, {late} ms late: {sent:?}");
+                let report = reported_at(&s, what, mhz, from);
+                let keys = keyed_at(&s, from);
+                let told = format!(
+                    "{what:?}, {late} ms late, {due:?}: the report {:?} and the keys {:?} after \
+                     the press: {:?}",
+                    report.map(|r| r - from),
+                    keys.iter().map(|k| *k - from).collect::<Vec<_>>(),
+                    sent_since(&s, from)
+                );
+                assert!(
+                    keys.iter().all(|k| report.is_some_and(|r| r <= *k)),
+                    "keyed before the report: {told}"
+                );
+                match due {
+                    Due::Key => assert_eq!(keys.len(), 1, "{told}"),
+                    Due::Refusal => assert_eq!(keys.len(), 0, "{told}"),
+                    Due::Either => assert!(keys.len() <= 1, "{told}"),
+                }
                 s.engine.lock().unwrap().halt_tx();
                 s.run(300);
             }
-            wrong
         })
     });
-    let wrong: Vec<String> = scenes
-        .into_iter()
-        .flat_map(|t| t.join().expect("the scene runs"))
-        .collect();
-    assert!(wrong.is_empty(), "{what:?}: {wrong:#?}");
+    for scene in scenes {
+        scene.join().expect("the scene runs");
+    }
 }
 
 #[test]
@@ -258,7 +336,7 @@ fn whatever_ends_an_over_ends_one_whose_key_waits() {
             let mut s = ready(rtty_scene(late_radio(150), "rtty", 2125), "rtty");
             s.replace_on_rebuild = true;
             for (how, end) in ends {
-                at_rest(&mut s, 14.080);
+                at_rest(&mut s, 14.080, 150);
                 let from = Instant::now();
                 press(&s, what, 14.080);
                 // The loop has seen the press, and its key waits.
@@ -292,7 +370,7 @@ const A_NEW_LINK: &str = "a new link";
 fn the_reason_for_a_refused_press_can_be_read() {
     for next_press in [false, true] {
         let mut s = ready(rtty_scene(late_radio(600), "rtty", 2125), "rtty");
-        at_rest(&mut s, 14.080);
+        at_rest(&mut s, 14.080, 600);
         let from = Instant::now();
         press(&s, Press::Over, 14.080);
         s.run(900);
@@ -371,7 +449,7 @@ fn a_stop_since_the_loop_looked_keeps_the_key_off_the_air() {
     let mut s = ready(rtty_scene(whole_radio(), "rtty", 2125), "rtty");
     let stop = s.engine.lock().unwrap().stop_tx_handle();
     for pressed in [true, false] {
-        at_rest(&mut s, 14.080);
+        at_rest(&mut s, 14.080, 0);
         let from = Instant::now();
         let client = s.state.rigctld_proc.as_ref().and_then(CatDaemon::flex);
         let client = client.expect("the client");
