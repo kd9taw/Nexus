@@ -251,7 +251,8 @@ Keychain, or the Secret Service keyring on Linux and the Pi), never in a plainte
 config file.
 Journey/achievement progress never leaves your computer. Nexus has no analytics and no
 phone-home about how you use the program. The outbound traffic is the connectors you turn on,
-PSK Reporter spot uploads, and the Open Spotting Network below if you take part.
+PSK Reporter spot uploads, the Open Spotting Network below if you take part, and a callsign when you
+press for a [report card](https://github.com/kd9taw/Nexus/blob/main/docs/guide/report-card.md).
 
 PSK Reporter uploads are **on by default**, and what they send is public: the stations you
 hear, with your callsign and grid, go to PSK Reporter's public map, where anyone can see
@@ -304,7 +305,8 @@ using the band figures”.
 
 **The report card.** [Station ▸ Report card](https://github.com/kd9taw/Nexus/blob/main/docs/guide/report-card.md) is apart from all of the above: it works
 whether or not you take part, and it sends only when you press its button. A press sends the callsign
-in its box, yours or another. What is kept of it, and by whom, stands beside the button.
+in its box, yours or another, and **Open** sends the card's callsign and the band. What is kept of it,
+and by whom, stands beside the button.
 
 **What your radio decodes.** “Share what my radio decodes” goes with “Share how my calls end”: the
 welcome screen's tick turns both on. If you already shared how your calls end before this version,

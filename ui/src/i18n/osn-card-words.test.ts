@@ -120,6 +120,30 @@ const CARD: Record<string, string> = {
   'zh-hant': '報告卡',
 }
 
+/** The cards, more than one, as the status line names them (in Russian the stem: the two sentences take two cases). */
+const CARDS: Record<string, string> = {
+  de: 'Stationszeugnisse',
+  es: 'informes de estación',
+  fr: 'bulletins de station',
+  it: 'pagelle di stazione',
+  ja: 'レポートカード',
+  ru: 'карточ',
+  zh: '报告卡',
+  'zh-hant': '報告卡',
+}
+
+/** The band figures, and what they send: the first two letters of the locator, and the band. */
+const FIGURES: Record<string, [string, string, string]> = {
+  de: ['Banddaten', 'die ersten zwei Buchstaben deines Locators', 'das Band'],
+  es: ['datos de bandas', 'las dos primeras letras de tu locator', 'la banda'],
+  fr: ['données de bande', 'les deux premières lettres de ton locator', 'la bande'],
+  it: ['dati di banda', 'le prime due lettere del tuo locatore', 'la banda'],
+  ja: ['バンドデータ', 'ロケーターの先頭の英字2文字', 'バンドを送信'],
+  ru: ['по диапазонам', 'первые две буквы вашего локатора', 'диапазон'],
+  zh: ['波段数据', '你网格定位的前两个字母', '发送波段'],
+  'zh-hant': ['波段資料', '你網格定位的前兩個字母', '傳送波段'],
+}
+
 describe('every translation', () => {
   const others = Object.entries(CATALOGS).filter(([l]) => l !== 'en')
   it.each(others)('%s says all of it, in its own words', (_l, cat) => {
@@ -134,6 +158,17 @@ describe('every translation', () => {
   it.each(others)('%s says beside "nothing is sent" that a press for a card still sends a callsign', (l, cat) => {
     expect(text(cat, 'osn.consent.stop.step')).toContain(CARD[l])
     expect(text(cat, 'osn.consent.stop.settings.figures')).toContain(CARD[l])
+  })
+  it.each(others)('%s says it in Settings too: until there is a callsign and a locator, and under a refused callsign', (l, cat) => {
+    expect(text(cat, 'osn.settings.limit')).toContain(CARD[l])
+    expect(text(cat, 'osn.settings.status.notAmateur')).toContain(CARDS[l])
+  })
+  it.each(others)('%s names the band figures and what they send where Settings says that nothing else goes, or that there is nothing to report', (l, cat) => {
+    for (const key of ['osn.settings.status.notAmateur', 'osn.settings.status.none']) {
+      for (const words of [CARDS[l], ...FIGURES[l]]) expect(text(cat, key), key).toContain(words)
+    }
+    // The same two letters the figures' own text names.
+    expect(text(cat, 'osn.settings.figures.off')).toContain(FIGURES[l][1])
   })
   it.each(others)('%s names the server, who keeps the request, and the program', (_l, cat) => {
     expect(text(cat, 'osn.card.sends.where')).toContain('api.openspotting.org')
