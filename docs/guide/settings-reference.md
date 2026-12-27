@@ -1091,7 +1091,8 @@ on-air signal or the decode frame lives here, not with the radio.
   widen it; Nexus remembers both. A popup you moved never stands over Stop TX,
   PTT, the transmit strip or the transmit dock: it goes to the nearest free place
   and, where that is short, gets shorter and scrolls. Double-click the heading to
-  put it back where Nexus places it by itself.
+  put it back where Nexus places it by itself: clear of Stop TX, but on many
+  screens over part of the transmit strip.
 - **Roger with RRR (not RR73)** — "Acknowledge the final report with a bare RRR
   (partner still owes a 73) instead of the combined RR73. Off = RR73 (modern FT8
   practice)." As in WSJT-X, FT4 always sends RR73, and a compound call that is not

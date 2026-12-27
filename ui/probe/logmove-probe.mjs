@@ -11,10 +11,13 @@
 //   KEPT     the next prompt opens where the last one was left, and the Comment box kept the keyboard through it all;
 //   GROWS    a field that makes it 400 px taller leaves it clear;
 //   KEYED    so does the cockpit going on the air with the prompt open;
+//   NO FRAME no frame is painted with it over a transmit surface while the window, the text size or the app's scale
+//            changes under it (at 1366×768);
 //   SMALLER  so does the window shrinking to 780×438 with the prompt open, and a prompt opened there with a place saved
 //            on a far bigger window;
 //   BACK     a double-click on the heading puts it where it stood before it was ever dragged.
-// CONTROLS, on FT and Phone at 1366×768: the card held over Stop TX, and over PTT, must be caught by CLEAR's own reading.
+// CONTROLS, on FT and Phone at 1366×768: the card held over Stop TX, and over PTT, must be caught by CLEAR's own reading
+// and by NO FRAME's.
 //
 // The surfaces are named here, not read from the app's list, so a surface dropped from that list is a red.
 // LOGMOVE_VIEWS=FT,Phone narrows it. LOGMOVE_SHOTS=<dir> saves pictures.
@@ -60,6 +63,32 @@ const READ = `(() => {
     focus: document.activeElement?.closest('.logconfirm-comment') != null }
 })()`.replaceAll('SURFACES', JSON.stringify(SURFACES)).replaceAll('POINTS', JSON.stringify(POINTS))
 
+/** Reads every frame as it is painted, into `__frames`: [frames read, those with the card over a transmit surface]. An
+ *  animation frame is too early (the app may still move things in it) and a task is too late, so it reads in the last
+ *  of a chain of size observers, which the browser runs after the frame's layout and before its paint. The chain stands
+ *  in the prompt's own backdrop: a change there is the prompt's own, so watching does not make the app measure again. */
+const WATCH = `(() => {
+  globalThis.__frames = [0, []]
+  const back = document.querySelector('.log-prompt-backdrop'), chain = []
+  for (let i = 0, at = back; i < 5; i++) { const d = document.createElement('div'); d.style.cssText = 'position:fixed;left:0;top:0;height:0;width:10px;visibility:hidden;pointer-events:none'; at.append(d); chain.push(d); at = d }
+  const flip = (e) => { e.style.width = e.style.width === '10px' ? '11px' : '10px' }
+  const read = () => {
+    const card = back.querySelector('.logconfirm'), c = card.getBoundingClientRect(), f = globalThis.__frames
+    f[0]++
+    const over = [...document.querySelectorAll(SURFACES)].filter((e) => !back.contains(e) && !e.closest('[hidden]')).filter((e) => { const r = e.getBoundingClientRect()
+      return r.width > 0 && r.height > 0 && c.left < r.right - 0.5 && c.right > r.left + 0.5 && c.top < r.bottom - 0.5 && c.bottom > r.top + 0.5 })
+    if (over.length) f[1].push(over.map((e) => e.getAttribute('data-stop-control') || String(e.className).split(' ')[0]).join(', ') + ' (card ' + [c.left, c.top, c.right, c.bottom].map(Math.round) + ')')
+  }
+  let first = true
+  const ro = new ResizeObserver((es) => { if (first) { first = false; return } for (const { target } of es) { const i = chain.indexOf(target); if (i === chain.length - 1) read(); else flip(chain[i + 1]) } })
+  chain.forEach((d) => ro.observe(d))
+  let on = true
+  const tick = () => { if (on) { flip(chain[0]); requestAnimationFrame(tick) } }
+  requestAnimationFrame(tick)
+  globalThis.__unwatch = () => { on = false; ro.disconnect(); chain[0].remove(); return globalThis.__frames }
+  return 1
+})()`.replaceAll('SURFACES', JSON.stringify(SURFACES))
+
 const reds = []
 const red = (why) => { reds.push(why); console.log(`RED ${why}`) }
 const shots = process.env.LOGMOVE_SHOTS
@@ -68,6 +97,7 @@ const wanted = process.env.LOGMOVE_VIEWS?.split(',')
 const app = await startApp('logmove', { stub: STUB })
 let dead = 0
 let checks = 0
+let frames = 0
 const caught = {}
 
 async function run(label, route, size, scale) {
@@ -137,6 +167,25 @@ async function run(label, route, size, scale) {
     clear('the cockpit on the air', await read())
     await p.evaluate(`globalThis.__push(${JSON.stringify({ ...RADIO, txWatchdog: false })}, null)`)
 
+    // NO FRAME, from both ends of the window: the room that shrinks is another one.
+    if (size === LAPTOP) for (const [end, y] of [['bottom', size.h - 2], ['top', 2]]) {
+      await drag(`dragged to the ${end}`, [size.w / 2, y])
+      const root = (name, v) => p.evaluate(`document.documentElement.style.setProperty('${name}', '${v}'), 1`)
+      for (const [what, act] of [['larger text', () => root('--text-scale', '1.3')], ['the text back', () => root('--text-scale', '1')],
+        ['the app scaled up', () => root('--ui-zoom', '1.25')], ['the app scaled down', () => root('--ui-zoom', '0.8')], ['the scale back', () => root('--ui-zoom', '1')],
+        ['a bigger window', () => p.resize(FHD)], ['the window back', () => p.resize(size)]]) {
+        await p.evaluate(WATCH)
+        await sleep(60)
+        await act()
+        await sleep(500)
+        const [n, over] = await p.evaluate('__unwatch()')
+        frames += n
+        if (n < 5) red(`${at}: only ${n} frames were read for ${what}`)
+        if (over.length) red(`${at}, at the ${end}, ${what}: ${over.length} of ${n} frames painted with the card over ${over[0]}`)
+      }
+      clear(`at the ${end}, everything back`, await read())
+    }
+
     // BACK, before the window changes.
     const [hx, hy] = await grip()
     for (const n of [1, 2]) { await mouse('mousePressed', hx, hy, n); await mouse('mouseReleased', hx, hy, n) }
@@ -149,7 +198,10 @@ async function run(label, route, size, scale) {
       await p.evaluate(`(() => { const r = [...document.querySelectorAll(${JSON.stringify(over)})].find((e) => e.getClientRects().length).getBoundingClientRect(); const s = document.createElement('style'); s.id = 'pin'
         s.textContent = '.log-prompt-backdrop { align-items: flex-start !important; justify-content: flex-start !important; padding: ' + Math.max(0, r.top - 100) + 'px 0 0 ' + r.left + 'px !important }'; document.head.append(s); return 1 })()`)
       const r = await read()
-      caught[over] = r.bad.some((x) => x.startsWith('it is over')) && r.bad.some((x) => x.startsWith('the card meets'))
+      await p.evaluate(WATCH)
+      await sleep(300)
+      const [n, seen] = await p.evaluate('__unwatch()')
+      caught[over] = r.bad.some((x) => x.startsWith('it is over')) && r.bad.some((x) => x.startsWith('the card meets')) && n > 0 && seen.length === n
       console.log(`CONTROL ${at}: the card held over ${over}: ${caught[over] ? 'caught' : 'NOT caught'}`)
       await p.evaluate(`document.getElementById('pin').remove(), 1`)
     }
@@ -175,6 +227,6 @@ try {
 } finally {
   await app.stop()
 }
-if (!wanted) for (const c of ['.op-btn.stop', '.ph-ptt']) if (!caught[c]) { red(`CONTROL: the card held over ${c} was not caught, so CLEAR cannot fail`) }
-console.log(`logmove: ${dead ? 'DEAD' : reds.length ? 'RED' : 'PASS'} — ${checks} places read, ${reds.length} reds, ${dead} screens never drew`)
+if (!wanted) for (const c of ['.op-btn.stop', '.ph-ptt']) if (!caught[c]) { red(`CONTROL: the card held over ${c} was not caught, so CLEAR and NO FRAME cannot fail`) }
+console.log(`logmove: ${dead ? 'DEAD' : reds.length ? 'RED' : 'PASS'} — ${checks} places and ${frames} frames read, ${reds.length} reds, ${dead} screens never drew`)
 process.exit(dead ? 2 : reds.length ? 1 : 0)

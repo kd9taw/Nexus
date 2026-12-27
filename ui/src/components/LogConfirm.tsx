@@ -3,6 +3,7 @@
 // in the sub-heading and the `—` placeholders, which are data and a glyph, not prose.
 
 import { useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type RefObject } from 'react'
+import { flushSync } from 'react-dom'
 import type { LoggedQso } from '../types'
 import { t } from '../i18n'
 import { FtStopControl } from './FtStopControl'
@@ -220,19 +221,21 @@ function useClearOfStops(backdrop: RefObject<HTMLDivElement | null>, card: RefOb
       }
       setPlace((p) => (p && JSON.stringify(p) === JSON.stringify(next) ? p : next))
     }
-    // At most one measure a frame, however many changes ask for it.
+    // At most one measure a frame, however many changes ask for it, and drawn in that same frame (`flushSync`): left to
+    // React's own time it came a frame or more late, and those were painted with the card over Stop TX.
     let frame = 0
     const later = () => {
       if (!frame) frame = requestAnimationFrame(() => {
         frame = 0
-        measureAndWatch()
+        flushSync(measureAndWatch)
       })
     }
     // A stop control that grows or shrinks, and the backdrop (the window, in the app's zoom). Each measure adds the stops
     // on screen then (one that appears is a change to the document, below), each once: a box is reported as soon as
     // it is first watched, so watching it again every measure would measure every frame. The backdrop by its border
-    // box: its padding is the card's own move.
-    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(later)
+    // box: its padding is the card's own move. Measured at once: the browser reports sizes after the frame's last
+    // layout and before its paint, so waiting for the next animation frame would paint this one.
+    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => flushSync(measure))
     const watched = new Set<Element>()
     const watch = () => {
       if (!ro) return

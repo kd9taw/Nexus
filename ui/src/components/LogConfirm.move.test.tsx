@@ -150,6 +150,41 @@ describe('the log prompt can be dragged', () => {
     expect(place()).toEqual([572, 8, 414])
   })
 
+  it('moves out of the way when a surface is moved by a change of the document alone', async () => {
+    localStorage.setItem(KEY, '900,389')
+    open()
+    expect(place()).toEqual([900, 389, 288])
+    // No resize, no scroll, and nothing reports a size: the cockpit only takes a class, as when it goes on the air.
+    boxes = { ...boxes, strip: [8, 430, 1358, 511], stop: [290, 437, 386, 469] }
+    document.querySelector('.cockpit-txstrip')!.classList.add('keyed')
+    await frames()
+    expect(place()).toEqual([900, 8, 414])
+  })
+
+  it('moves out of the way, before the next paint, when a surface that is no stop control changes size', () => {
+    const observers: { seen: Set<Element>; fire: () => void }[] = []
+    vi.stubGlobal('ResizeObserver', class {
+      seen = new Set<Element>()
+      constructor(cb: ResizeObserverCallback) { observers.push({ seen: this.seen, fire: () => cb([], this as unknown as ResizeObserver) }) }
+      observe(e: Element) { this.seen.add(e) }
+      unobserve(e: Element) { this.seen.delete(e) }
+      disconnect() { this.seen.clear() }
+    })
+    try {
+      localStorage.setItem(KEY, '900,389')
+      open()
+      expect(place()).toEqual([900, 389, 288])
+      // The strip grows and Stop TX in it does not. The browser tells whoever watches the strip, and nobody else.
+      boxes = { ...boxes, strip: [8, 300, 1358, 420] }
+      const strip = document.querySelector('.cockpit-txstrip')!
+      act(() => observers.filter((o) => o.seen.has(strip)).forEach((o) => o.fire()))
+      expect(place()).toEqual([900, 428, 249])
+    } finally {
+      cleanup()
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('a click on the heading moves and saves nothing', () => {
     open()
     drag([700, 150], [701, 151])

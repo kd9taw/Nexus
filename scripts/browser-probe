@@ -599,7 +599,8 @@ usage: scripts/browser-probe [--scenario <pattern>] [--no-build]
   --desktop logmove     "Log this QSO?" dragged by its heading with a real mouse on every cockpit in the real app, at
                         780×438, 1366×768 and 1920×1080 scaled up: dropped on every Stop TX, PTT, TX strip and dock and
                         off every corner, it stands clear of them all at every step, with Log on top; the next one opens
-                        in the same place; it stays clear as it grows, on the air and in a shrunk window; a double-click
+                        in the same place; it stays clear as it grows, on the air and in a shrunk window, and no frame is
+                        painted with it over one of them while the window, text or scale changes; a double-click
                         puts it back. The card held over Stop TX and over PTT must be caught (controls)
                         (ui/probe/logmove-probe.mjs; it builds nothing)
   --desktop wxcards     the space-weather cards on Conditions' maps in the real app: each card's ✕ and the button for
