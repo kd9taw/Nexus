@@ -9,7 +9,7 @@ import { t } from '../i18n'
 /** Never translated: a mark like the LoTW `L`; its tooltip says it in words. */
 const HEARD_ME = 'H'
 
-export function HeardMeMark({ words }: { words: string | null }) {
+export function HeardMeMark({ words }: { words: string | null | undefined }) {
   if (words == null) return null
   return (
     <span className="heard-me-mark" title={`${words}\n${t('credit.pskReporter')}`}>

@@ -667,7 +667,7 @@ export interface HeardMeOn {
   call: string
   band: string
   mode: string
-  /** When they heard the operator (Unix seconds). */
+  /** When the report reached Nexus (Unix seconds), not when they heard the operator. */
   time: number
   snr: number | null
 }

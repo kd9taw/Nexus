@@ -33,7 +33,8 @@ pub struct HeardMeOn {
     pub call: String,
     pub band: String,
     pub mode: String,
-    /// When they heard the operator (Unix secs).
+    /// When the report reached Nexus (Unix secs), not when they heard the operator: the feed is
+    /// stamped as it comes in, often a minute or more after the transmission.
     pub time: i64,
     /// The SNR they reported decoding the operator at (dB), if known.
     pub snr: Option<i32>,

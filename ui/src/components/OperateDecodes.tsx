@@ -1111,6 +1111,8 @@ export function OperateDecodes({
           // #452: periods this pane missed and could no longer fill in, between this row and
           // the one drawn before it (time-sorted view only, like the separators).
           const missed = sort === 'time' && i > 0 ? missedBetween(gaps, drawn[i - 1].slot, d.slot) : 0
+          // Who heard me goes by the band and mode the row was heard on too. My own line is no station's report.
+          const heardMeSays = d.mine ? null : heardMeWords(heardMe, d.from, d.heard?.band ?? band, d.heard?.tier ?? d.tier)
           return (
             <Fragment key={d.id}>
               {missed > 0 && (
@@ -1197,8 +1199,8 @@ export function OperateDecodes({
                 signalOrder={signalOrder}
                 // A late period's row is scored on the band and mode it was heard on, never the new ones.
                 osnScore={scoreFor(osn, d.from, d.heard?.band ?? band, d.heard?.tier ?? d.tier)}
-                // The same for who heard me. My own line is no station's report.
-                heardMe={d.mine ? null : heardMeWords(heardMe, d.from, d.heard?.band ?? band, d.heard?.tier ?? d.tier)}
+                heardMe={heardMeSays?.title}
+                heardMeAria={heardMeSays?.aria}
               />
             </Fragment>
           )
@@ -1256,8 +1258,10 @@ interface DecodeRowViewProps {
    *  and a hidden one alike (features/osnScores.ts). A number, so the memo holds. */
   osnScore?: number | null
   /** #714 — what the "heard me" mark says, or null: this station reported hearing me on this row's
-   *  band and mode (features/heardMe.ts). A string, so the memo holds. */
+   *  band and mode (features/heardMe.ts); and what the row read aloud adds for it. Strings, so the
+   *  memo holds. */
   heardMe?: string | null
+  heardMeAria?: string
 }
 
 /**
@@ -1286,6 +1290,7 @@ const DecodeRowView = memo(function DecodeRowView({
   signalOrder,
   osnScore = null,
   heardMe = null,
+  heardMeAria = '',
 }: DecodeRowViewProps) {
   const hlStyle = hlEntry
     ? {
@@ -1334,7 +1339,7 @@ const DecodeRowView = memo(function DecodeRowView({
                     ? t('operate.decodes.row.aria.azimuth.approx', { deg: az.deg })
                     : t('operate.decodes.row.aria.azimuth', { deg: az.deg })
                   : '',
-                heardMe: heardMe ? t('operate.heardMe.aria') : '',
+                heardMe: heardMeAria,
               })
             : d.message
         }
@@ -1391,7 +1396,12 @@ const DecodeRowView = memo(function DecodeRowView({
         >
           {fmtDt(d.dtSec)}
         </span>
-        <span className="decode-freq">{Math.round(d.freqHz)}</span>
+        <span className="decode-freq">
+          {/* Here and not in the message cell, where on a narrow pane it took its width from the country
+              name and the marks after it. */}
+          <HeardMeMark words={heardMe} />
+          <span className="decode-hz">{Math.round(d.freqHz)}</span>
+        </span>
         <span className="decode-msg" title={d.country ? `${d.message} · ${d.country}` : d.message}>
           {menuOpen && d.from && (
             <CallRowMenu call={d.from} band={d.heard?.band ?? band} country={d.country} cqDxHome={cqDxHome} onClose={actions.closeMenu} />
@@ -1399,8 +1409,6 @@ const DecodeRowView = memo(function DecodeRowView({
           {/* A kept row's message is its own element, so it can recede while the row's band · mode
               tag stands at full strength (an opacity on the row would dim the tag with it). */}
           {d.heard ? <span className="decode-msg-text">{d.message}</span> : d.message}
-          {/* First after the message, so a narrow pane clips it last. */}
-          <HeardMeMark words={heardMe} />
           {/* WSJT-X AP / low-confidence markers: dim trailing annotations.
               Both can appear on the same decode (AP-assisted but uncertain). */}
           {(d.lowConf || d.ap || d.unchecked) && (

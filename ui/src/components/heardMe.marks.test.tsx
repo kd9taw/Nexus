@@ -11,6 +11,16 @@ import { render, cleanup, act, fireEvent } from '@testing-library/react'
 import { OperateDecodes } from './OperateDecodes'
 import { OperateRoster } from './OperateRoster'
 import { setGetoutSince } from '../features/getoutSince'
+import { useHeardMe } from '../features/heardMe'
+import { EN } from '../i18n/en'
+import { DE } from '../i18n/de'
+import { ES } from '../i18n/es'
+import { FR } from '../i18n/fr'
+import { IT } from '../i18n/it'
+import { JA } from '../i18n/ja'
+import { RU } from '../i18n/ru'
+import { ZH } from '../i18n/zh'
+import { ZH_HANT } from '../i18n/zh-hant'
 import type { DecodeRow, Station } from '../types'
 
 const NOW_MS = Date.UTC(2026, 11, 26, 14, 40, 0)
@@ -114,14 +124,15 @@ for (const [name, pane] of PANES) {
       const title = markOf('DL1AA')!.title
       expect(title).toContain('20m')
       expect(title).toContain('FT8')
-      expect(title).toContain('14:32 UTC')
+      // The time is the report's arrival, not when the station heard me.
+      expect(title).toContain('Report received at 14:32 UTC')
       expect(title).toContain('-14 dB')
       expect(title).toMatch(/no mark/i)
       expect(title).toMatch(/not that/i)
       expect(title, 'the credit the feed asks for').toContain('Data from PSK Reporter')
       expect(markOf('W1AW')!.title).not.toContain('dB')
       // The row's label stands in for its content to a screen reader, so it says it too.
-      expect(rowOf('DL1AA').getAttribute('aria-label')).toContain('reported hearing you')
+      expect(rowOf('DL1AA').getAttribute('aria-label')).toContain('reported hearing you, report received at 14:32 UTC')
     })
 
     it('an unmarked row says nothing about it, anywhere', async () => {
@@ -156,7 +167,59 @@ for (const [name, pane] of PANES) {
   })
 }
 
+describe('the words', () => {
+  it('in every language the time is the report’s, in a sentence of its own', () => {
+    for (const [name, cat] of Object.entries({ EN, DE, ES, FR, IT, JA, RU, ZH, ZH_HANT })) {
+      for (const key of ['operate.heardMe.title', 'operate.heardMe.title.noSnr'] as const) {
+        const sentences = String(cat[key]).split(/(?<=[.。])\s*/).filter(Boolean)
+        expect(sentences, `${name} ${key}`).toHaveLength(3)
+        expect(sentences[0], `${name} ${key}: the sentence that says they heard me names no time`).not.toContain('{{time}}')
+        expect(sentences[1], `${name} ${key}`).toContain('{{time}} UTC')
+      }
+      expect(cat['operate.heardMe.aria'], name).toContain('{{time}} UTC')
+    }
+  })
+
+  it('a strong report keeps its plus', async () => {
+    marks = [heard('DL1AA', { snr: 7 })]
+    render(bandActivity([decode('DL1AA')]))
+    await settle()
+    expect(markOf('DL1AA')!.title).toContain('at +7 dB')
+  })
+})
+
 describe('rows that need care', () => {
+  it('a hashed call is the station it names', async () => {
+    marks = [heard('DL1AA/P')]
+    render(bandActivity([decode('<DL1AA/P>')]))
+    await settle()
+    expect(markOf('DL1AA/P')).not.toBeNull()
+  })
+
+  it('a station signing with a slash is marked by its own report', async () => {
+    marks = [heard('DL1AA/P')]
+    render(bandActivity([decode('DL1AA/P'), decode('DL1AA')]))
+    await settle()
+    expect(markOf('DL1AA/P')).not.toBeNull()
+    expect(rowOf('CQ DL1AA FN31').querySelector('.heard-me-mark')).toBeNull()
+  })
+
+  it('a report dated far ahead does not keep the screen redrawing', async () => {
+    marks = [heard('DL1AA', { time: NOW + 90 * 86_400 })]
+    let drawn = 0
+    const Reader = () => {
+      useHeardMe()
+      drawn++
+      return null
+    }
+    render(<Reader />)
+    await settle()
+    refuse = true
+    const before = drawn
+    await act(async () => { await vi.advanceTimersByTimeAsync(20_000) })
+    expect(drawn - before).toBeLessThan(5)
+  })
+
   it('a row kept from before a band change goes by the band it was heard on', async () => {
     marks = [heard('DL1AA', { band: '40m' }), heard('W1AW')]
     const view = render(bandActivity([decode('DL1AA'), decode('W1AW')]))

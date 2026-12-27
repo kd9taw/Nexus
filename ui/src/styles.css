@@ -1703,18 +1703,18 @@ button.nb-chip:hover {
   line-height: 1.2;
 }
 /* #714 — this station reported hearing me (components/HeardMeMark.tsx): the LoTW mark's shape, filled,
-   in the good-news green that also marks who hears me on the maps. */
+   in the good-news green that also marks who hears me on the maps. Its box is no taller than a row's own text,
+   so a mark that comes or goes never changes a row's height, and never moves the newest decode out of view. */
 .heard-me-mark {
   flex: none;
   font-family: var(--font-mono);
   font-size: var(--fs-micro);
   font-weight: 800;
-  line-height: 1.2;
+  line-height: 1;
   color: var(--accent-ink);
   background: var(--state-good);
-  border: 1px solid var(--state-good);
   border-radius: 3px;
-  padding: 0 3px;
+  padding: 1px 2px;
 }
 /* THE OPEN SPOTTING NETWORK'S SCORE CHIP (components/OsnScoreChip.tsx): a quiet outlined number beside
    the call, in the call's own line; it never sizes the row. Its credit sits under the pane's list, at
@@ -20758,6 +20758,19 @@ button.recall-avatar:focus-visible .recall-avatar-qrz {
   font-size: calc(11px * var(--text-scale));
   color: var(--text-faint);
   text-align: right;
+  /* The number at the right, and #714's mark in the room to its left: with the largest text the mark reaches into
+     the gap before the column, and the number and the message keep their places. */
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 3px;
+}
+/* Room for four digits, so the marks stand under one another beside 780 and 1500 alike. */
+.decode-hz {
+  min-width: 4ch;
+}
+.decode-freq > .heard-me-mark {
+  margin-block: -3px;
 }
 .decode-msg {
   min-width: 0;

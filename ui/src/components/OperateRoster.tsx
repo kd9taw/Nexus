@@ -721,7 +721,7 @@ export function OperateRoster({
                   watch: watch ? t('operate.roster.row.aria.watch', { what: watchLabel(watch) }) : '',
                   worked: s.worked ? t('operate.roster.row.aria.worked') : '',
                   working: s.call === workingCall ? t('operate.roster.row.aria.working') : '',
-                  heardMe: heardMeSays ? t('operate.heardMe.aria') : '',
+                  heardMe: heardMeSays?.aria ?? '',
                 })}
                 tabIndex={rp.tabIndex}
                 ref={rp.ref as (el: HTMLDivElement | null) => void}
@@ -887,7 +887,7 @@ export function OperateRoster({
                 <span className={`or-snr snr-${snrClass(s.snr)}`}>
                   {/* How they hear me, beside how I hear them. Here and not in the call cell, which a
                       six-character call with B4 and L already fills to its ↗. */}
-                  <HeardMeMark words={heardMeSays} />
+                  <HeardMeMark words={heardMeSays?.title} />
                   {s.snr > 0 ? '+' : ''}
                   {s.snr}
                 </span>

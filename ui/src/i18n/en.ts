@@ -13848,14 +13848,16 @@ export const EN = {
   'operate.roster.row.work.title': 'Double-click to work {{call}}',
   'operate.roster.lotw.title': 'Uploads to LoTW — this contact should confirm',
   // #714 — the H mark in Band Activity and the Call Roster: this station's own reception report of
-  // the operator. {{time}} is HH:MM, {{snr}} the signed dB it reported. The second sentence matters:
-  // most stations never report, so a missing mark must not read as "does not hear you".
+  // the operator. {{snr}} is the signed dB it reported, {{time}} (HH:MM) when the report reached Nexus:
+  // often a minute or more after the station heard the operator, so it must not read as the time of hearing.
+  // The last sentence matters: most stations never report, so a missing mark must not read as "does
+  // not hear you".
   'operate.heardMe.title':
-    'Reported hearing you on {{band}} in {{mode}} at {{time}} UTC, at {{snr}} dB. No mark on a station only means no report, not that it can’t hear you.',
+    'Reported hearing you on {{band}} in {{mode}}, at {{snr}} dB. Report received at {{time}} UTC. No mark on a station only means no report, not that it can’t hear you.',
   'operate.heardMe.title.noSnr':
-    'Reported hearing you on {{band}} in {{mode}} at {{time}} UTC. No mark on a station only means no report, not that it can’t hear you.',
+    'Reported hearing you on {{band}} in {{mode}}. Report received at {{time}} UTC. No mark on a station only means no report, not that it can’t hear you.',
   // A clause of the row read aloud, with its own separator, in both panes.
-  'operate.heardMe.aria': ', reported hearing you',
+  'operate.heardMe.aria': ', reported hearing you, report received at {{time}} UTC',
   'operate.roster.calling.title': 'Working {{call}}',
   'operate.roster.calling.cq.title': 'Calling CQ — not in a QSO',
   'operate.roster.calling.cqDir.title':

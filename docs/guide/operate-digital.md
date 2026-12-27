@@ -128,12 +128,14 @@ worked; the entity name and bearing sit at the right of every row.*
 
 **Who heard you.** A green **H** in Band Activity, Rx Frequency and the Call Roster marks a station
 that has reported hearing **you**: on the band and in the mode of its row, within the last 30
-minutes. In the Call Roster it stands in the SNR column, beside how well you hear them. Point at it
-for the time and the signal report they gave you. The reports are the ones
+minutes. In Band Activity and Rx Frequency it stands left of the audio frequency, in the Call
+Roster in the SNR column. Point at it for the signal report they gave you and for **report received
+at**, the time that report reached Nexus: they heard you before that, often by a minute or more.
+The reports are the ones
 [Getting Out](connect.md) lists, from PSK Reporter, so a mark comes a little after you transmit,
 not at once, and **Start fresh** there clears the marks from before it too. A station with no **H**
 may hear you very well: many stations never send reports, so no mark means only that there is no
-report. A report from DL1AA does not mark DL1AA/P. The mark changes nothing about the row: a
+report. DL1AA and DL1AA/P are two stations here: a report from one does not mark the other. The mark changes nothing about the row: a
 double-click on it works the station as anywhere else on the line.
 
 **The transmit strip** sits directly under the waterfall, on every board.

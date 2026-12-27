@@ -18,10 +18,13 @@
 //   THE SCORE CHIPS: with an Open Spotting Network score beside every call, each row keeps its height, each chip is
 //     drawn inside its row, the credit line stands under the grid, and a double-click ON a chip works its row (its
 //     control: a chip planted to swallow its clicks must work nothing).
-//   THE HEARD-ME MARKS (#714): with a mark on every station, each already carrying B4 and L, every Call Roster and Band
-//     Activity row keeps the height and the column positions it has without; the mark is whole and in its row; the
-//     roster's ↗ is as whole as it was and its SNR stands where it stood, clear of the mark; a double-click ON a mark works its row. Its controls: a mark planted tall and
-//     one planted to swallow its clicks must each be caught. ROSTERDBL_SHOTS names a folder for its pictures.
+//   THE HEARD-ME MARKS (#714): with a mark on every station, in both FT layouts, three text sizes and both themes, every
+//     row of the Call Roster, Band Activity and Rx Frequency (with B4, CQ and L, with CQ alone, with none of them) keeps
+//     its height, its column positions and its number's place, and the message cell shows as much as it did without; the
+//     mark is whole, in its row and clear of the numbers beside it; the roster's ↗ is as whole as it was; a double-click
+//     ON a mark works its row. Marks that come after two hundred rows leave every row's height and the newest decode
+//     where they were, without the browser's scroll anchoring too. Its controls: a mark planted tall, one planted to
+//     swallow its clicks and one pushed over its number must each be caught. ROSTERDBL_SHOTS names a folder for pictures.
 //   THE CREDIT, at the length the server sends: in both FT layouts at 1366×768 (Normal and the largest text) and
 //     1920×1080, one credit is drawn (the roster's; Band Activity's with no roster), whole, inside its box and under
 //     nothing; no control of the screen moves, changes size or is covered when it comes, Stop TX above all; and the
@@ -131,7 +134,7 @@ await server.listen()
 const origin = `http://127.0.0.1:${server.httpServer.address().port}`
 const browser = await chrome()
 
-async function openPage(s, scale, { layout = 'roster', text = 'normal', route = 'operate', ready = ROSTER, heard = null } = {}) {
+async function openPage(s, scale, { layout = 'roster', text = 'normal', theme = 'dark', locale = 'en', density = null, route = 'operate', ready = ROSTER, heard = null } = {}) {
   const { targetId } = await browser.call('Target.createTarget', { url: 'about:blank' })
   const { sessionId } = await browser.call('Target.attachToTarget', { targetId, flatten: true })
   const call = (m, p) => browser.call(m, p, sessionId)
@@ -143,7 +146,7 @@ async function openPage(s, scale, { layout = 'roster', text = 'normal', route = 
   await call('Emulation.setDeviceMetricsOverride', { width: s.w, height: s.h, deviceScaleFactor: s.scale, mobile: false })
   await call('Page.navigate', { url: `${origin}/probe-blank` })
   await sleep(300)
-  const ls = { 'nexus.workspace': 'dx', 'tempo-theme': 'dark', 'nexus.locale': 'en', 'nexus.operateLayout': layout, 'nexus-text-size': text, ...(scale !== 'auto' ? { 'nexus-ui-scale-mode': scale } : {}),
+  const ls = { 'nexus.workspace': 'dx', 'tempo-theme': theme, 'nexus.locale': locale, ...(density ? { 'nexus-density': density } : {}), 'nexus.operateLayout': layout, 'nexus-text-size': text, ...(scale !== 'auto' ? { 'nexus-ui-scale-mode': scale } : {}),
     ...(heard ? { 'probe.heard': JSON.stringify(heard) } : {}),
     ...(route === 'operate' ? {} : { 'nexus.features.v1': ALL_FEATURES }) }
   await evaluate(`localStorage.clear(); ${Object.entries(ls).map(([k, v]) => `localStorage.setItem(${JSON.stringify(k)}, ${JSON.stringify(v)})`).join(';')}; 1`)
@@ -349,25 +352,36 @@ for (const [s, scale] of [[LAPTOP, '175'], [FHD, 'auto']]) {
 }
 
 // THE HEARD-ME MARKS (components/HeardMeMark.tsx). The same screen opened twice, with no report and with one from every
-// station on 20 m in FT8; every station worked on this band and a LoTW user, so the call cell is as full as it gets.
+// station on 20 m in FT8. The stations take turns: a CQ with B4 and L (the call cell as full as it gets), a CQ with
+// neither, and an answer to another station, whose row carries nothing at all and is the lowest there is.
 const plant = (css) => `(() => { const e = document.createElement('style'); e.textContent = ${JSON.stringify(css)}; document.head.appendChild(e); return 1 })()`
-const FULL = STATIONS.map((x) => ({ ...x, worked: true, workedBand: true, lotwUser: true }))
-const FULL_DECODES = DECODES.map((x) => ({ ...x, worked: true, workedBand: true, lotwUser: true }))
-const HEARD = () => CALLS.map((call) => ({ call, band: '20m', mode: 'FT8', time: Math.floor(Date.now() / 1000) - 480, snr: -14 }))
+const turn = (x, i) => (i % 3 === 0 ? { ...x, worked: true, workedBand: true, lotwUser: true } : i % 3 === 1 || !x.message ? x : { ...x, isCq: false, message: `DL1AA ${x.from} -12` })
+const HEARD = (calls = CALLS) => calls.map((call) => ({ call, band: '20m', mode: 'FT8', time: Math.floor(Date.now() / 1000) - 480, snr: -14 }))
+const PANE_ROWS = { 'Call Roster': `[...(${ROSTER} ?? document.createElement('i')).querySelectorAll('.or-row')].filter((x) => x.querySelector('.or-call'))`,
+  'Band Activity': `[...document.querySelectorAll('main.board-frame[data-frame=ft] .operate-decodes:not(.compact) .decode-row')]`,
+  'Rx Frequency': `[...document.querySelectorAll('main.board-frame[data-frame=ft] .operate-decodes.compact .decode-row')]` }
 const MARK_ROWS = `(() => {
-  const read = (rows, name) => rows.filter((x) => x.getBoundingClientRect().width > 0).map((x) => {
-    const q = x.getBoundingClientRect(), m = x.querySelector('.heard-me-mark'), k = m?.getBoundingClientRect(), cell = m?.parentElement.getBoundingClientRect()
-    const call = x.querySelector('.or-call'), e = call?.getBoundingClientRect(), l = x.querySelector('.or-call .qrz-link')?.getBoundingClientRect()
-    return { name: name(x), h: Math.round(q.height * 10) / 10, cols: [...x.children].map((c) => { const b = c.getBoundingClientRect(); return Math.round((b.left - q.left) * 10) / 10 + '+' + Math.round(b.width * 10) / 10 }).join(' '),
-      mark: !!m, snr: ((c) => { if (!c) return null; const g = document.createRange(); g.setStart(c, [...c.childNodes].findIndex((n) => n.nodeType === 3)); g.setEnd(c, c.childNodes.length); const b = g.getBoundingClientRect(); return { l: Math.round((b.left - q.left) * 10) / 10, r: Math.round((b.right - q.left) * 10) / 10, clear: !k || k.right <= b.left + 0.5 } })(x.querySelector('.or-snr')), whole: !!k && k.width > 0 && k.left >= cell.left - 0.5 && k.right <= cell.right + 0.5 && k.top >= q.top - 0.5 && k.bottom <= q.bottom + 0.5, cell: e ? Math.round(e.width) : null,
-      link: l ? Math.round((e.right - l.right) * 10) / 10 : null } })
-  const r = ${ROSTER}
-  return { 'Call Roster': r ? read([...r.querySelectorAll('.or-row')].filter((x) => x.querySelector('.or-call')), (x) => x.querySelector('.or-call').firstChild.textContent) : [],
-    'Band Activity': read([...document.querySelectorAll('main.board-frame[data-frame=ft] .operate-decodes:not(.compact) .decode-row')], (x) => x.querySelector('.decode-msg').textContent.split(' ')[1]) } })()`
-async function heardRun(s, scale, heard, { style, swallow, shot } = {}) {
-  const p = await openPage(s, scale, { heard })
+  const r1 = (n) => Math.round(n * 10) / 10
+  const ink = (c) => { const g = document.createRange(), t = [...c.childNodes].filter((n) => n.nodeType === 3 && n.textContent); if (!t.length) return null; g.setStartBefore(t[0]); g.setEndAfter(t[t.length - 1]); return g.getBoundingClientRect() }
+  const read = (rows) => rows.filter((x) => x.getBoundingClientRect().width > 0).map((x) => {
+    const q = x.getBoundingClientRect(), m = x.querySelector('.heard-me-mark'), k = m?.getBoundingClientRect(), msg = x.querySelector('.decode-msg')
+    const e = x.querySelector('.or-call')?.getBoundingClientRect(), l = x.querySelector('.or-call .qrz-link')?.getBoundingClientRect()
+    // The number the mark stands beside, and the last ink before the mark's own cell.
+    const num = ink(x.querySelector('.or-snr') ?? x.querySelector('.decode-hz') ?? x.querySelector('.decode-freq')), cell = m && [...x.children].find((c) => c.contains(m)), prev = cell?.previousElementSibling && ink(cell.previousElementSibling)
+    return { name: msg ? msg.textContent.match(/^(CQ|DL1AA) ([A-Z0-9/]+)/)[2] : x.querySelector('.or-call').firstChild.textContent, h: r1(q.height),
+      cols: [...x.children].map((c) => { const b = c.getBoundingClientRect(); return r1(b.left - q.left) + '+' + r1(b.width) }).join(' '),
+      num: r1(num.left - q.left) + '+' + r1(num.width), mark: !!m,
+      // (On a roster narrower than its columns the cells reach past the row's own box, and scroll.)
+      whole: !!k && k.width > 0 && k.left >= q.left && k.right <= Math.max(q.right, cell.getBoundingClientRect().right) && k.top >= q.top - 0.5 && k.bottom <= q.bottom + 0.5,
+      clear: !k || ((k.right <= num.left - 1 || k.left >= num.right + 1) && (!prev || prev.right <= k.left - 1)),
+      // What shows of each thing in the message cell: the text, then every chip, L, the country, the bearing.
+      seen: msg ? (() => { const c = msg.getBoundingClientRect(), v = (b) => r1(Math.max(0, Math.min(b.right, c.right) - Math.max(b.left, c.left))); return [v(ink(msg)), ...[...msg.children].filter((n) => n !== m).map((n) => n.className.split(' ')[0] + ' ' + v(n.getBoundingClientRect()))].join(', ') })() : null,
+      cell: e ? Math.round(e.width) : null, link: l ? r1(e.right - l.right) : null } })
+  return {${Object.entries(PANE_ROWS).map(([k, v]) => `'${k}': read(${v})`).join(', ')}} })()`
+async function heardRun(s, scale, heard, { style, swallow, shot, ...look } = {}) {
+  const p = await openPage(s, scale, { heard, ready: `document.querySelector('main.board-frame[data-frame=ft] .operate-decodes.compact')`, ...look })
   try {
-    await p.evaluate(`globalThis.__push({ stations: ${JSON.stringify(FULL)}, recentDecodes: ${JSON.stringify(FULL_DECODES)} })`)
+    await p.evaluate(`globalThis.__push({ stations: ${JSON.stringify(STATIONS.map(turn))}, recentDecodes: ${JSON.stringify(DECODES.map(turn))} })`)
     if (style) await p.evaluate(plant(style))
     await sleep(500)
     if (swallow) await p.evaluate(`(() => { for (const c of document.querySelectorAll('.heard-me-mark')) for (const t of ['mousedown', 'click', 'dblclick']) c.addEventListener(t, (e) => e.stopPropagation()); return 1 })()`)
@@ -375,8 +389,8 @@ async function heardRun(s, scale, heard, { style, swallow, shot } = {}) {
     const rows = await p.evaluate(MARK_ROWS)
     if (shot && process.env.ROSTERDBL_SHOTS) await p.shot(join(process.env.ROSTERDBL_SHOTS, shot))
     const worked = {}
-    if (heard) for (const [pane, row] of [['Call Roster', `[...${ROSTER}.querySelectorAll('.or-row')]`], ['Band Activity', `[...document.querySelectorAll('main.board-frame[data-frame=ft] .operate-decodes:not(.compact) .decode-row')]`]]) {
-      const at = await p.evaluate(`(() => { const m = ${row}.find((x) => x.textContent.includes('KM7CAB'))?.querySelector('.heard-me-mark'); if (!m) return null; m.scrollIntoView({ block: 'nearest' }); const q = m.getBoundingClientRect(); return { x: q.left + q.width / 2, y: q.top + q.height / 2 } })()`)
+    if (heard) for (const pane of ['Call Roster', 'Band Activity']) {
+      const at = await p.evaluate(`(() => { const m = ${PANE_ROWS[pane]}.find((x) => x.textContent.includes('KM7CAB'))?.querySelector('.heard-me-mark'); if (!m) return null; m.scrollIntoView({ block: 'nearest' }); const q = m.getBoundingClientRect(); return { x: q.left + q.width / 2, y: q.top + q.height / 2 } })()`)
       if (!at) { worked[pane] = null; continue }
       const n = await p.evaluate('globalThis.__worked().length')
       await sleep(600) // past the double-click before it
@@ -391,10 +405,11 @@ async function heardRun(s, scale, heard, { style, swallow, shot } = {}) {
     await p.close()
   }
 }
-function heardFaults(bare, marked) {
+function heardFaults(bare, marked, layout = 'roster') {
   const out = []
-  for (const pane of ['Call Roster', 'Band Activity']) {
+  for (const pane of Object.keys(PANE_ROWS)) {
     const a = bare.rows[pane], b = marked.rows[pane]
+    if (pane === 'Call Roster' && layout === 'classic') continue // no roster in this layout
     if (!a.length || a.length !== b.length) { out.push(`${pane}: ${a.length} rows without reports, ${b.length} with`); continue }
     b.forEach((x, i) => {
       const o = a[i]
@@ -402,30 +417,80 @@ function heardFaults(bare, marked) {
       if (!x.mark) out.push(`${pane}: ${x.name} is not marked`)
       else if (!x.whole) out.push(`${pane}: the mark on ${x.name} is cut or outside its row`)
       if (x.h !== o.h) out.push(`${pane}: ${x.name}'s row went from ${o.h} to ${x.h} px tall`)
-      if (x.snr && (x.snr.l !== o.snr.l || x.snr.r !== o.snr.r)) out.push(`${pane}: ${x.name}'s SNR moved`)
-      if (x.snr && !x.snr.clear) out.push(`${pane}: the mark on ${x.name} lies over its SNR`)
+      if (x.num !== o.num) out.push(`${pane}: ${x.name}'s number moved (${o.num} → ${x.num})`)
+      if (!x.clear) out.push(`${pane}: the mark on ${x.name} touches a number beside it`)
       if (x.cols !== o.cols) out.push(`${pane}: ${x.name}'s columns moved (${o.cols} → ${x.cols})`)
+      if (x.seen !== o.seen) out.push(`${pane}: ${x.name}'s message shows less (${o.seen} → ${x.seen})`)
       if (o.link != null && o.link >= -0.5 && x.link < -0.5) out.push(`${pane}: ${x.name}'s ↗ is pushed ${-x.link} px out of its ${x.cell} px cell`)
     })
-    if (JSON.stringify(marked.worked[pane]) !== '["KM7CAB"]') out.push(`${pane}: a double-click on KM7CAB's mark worked ${JSON.stringify(marked.worked[pane])}`)
+    if (pane in marked.worked && JSON.stringify(marked.worked[pane]) !== '["KM7CAB"]') out.push(`${pane}: a double-click on KM7CAB's mark worked ${JSON.stringify(marked.worked[pane])}`)
   }
   return out
 }
-for (const [s, scale] of [[LAPTOP, 'auto'], [LAPTOP, '175'], [FHD, 'auto']]) {
-  const bare = await heardRun(s, scale, null, { shot: `heardme-${s.w}-${scale}-none.png` })
-  const marked = await heardRun(s, scale, HEARD(), { shot: `heardme-${s.w}-${scale}-marked.png` })
-  const faults = heardFaults(bare, marked)
+for (const [s, scale, look] of [[LAPTOP, 'auto', {}], [LAPTOP, '175', {}], [FHD, 'auto', {}], [LAPTOP, 'auto', { layout: 'classic', text: 'large' }],
+  [LAPTOP, 'auto', { text: 'larger', theme: 'light', locale: 'ja' }], [LAPTOP, 'auto', { layout: 'classic', text: 'larger', locale: 'ru', density: 'dense' }]]) {
+  const what = [s.w, scale, ...Object.values(look)].join('-')
+  const bare = await heardRun(s, scale, null, { ...look, shot: `heardme-${what}-none.png` })
+  const marked = await heardRun(s, scale, HEARD(), { ...look, shot: `heardme-${what}-marked.png` })
+  const faults = heardFaults(bare, marked, look.layout)
   const c = marked.rows['Call Roster']
-  console.log(`marks ${s.name} ${scale}: ${c.length} roster rows (call cell ${c[0]?.cell} px, ↗ to its edge ${JSON.stringify(c.map((x) => x.link))}), ${marked.rows['Band Activity'].length} Band Activity rows; ${faults.length} faults`)
-  for (const f of faults.slice(0, 8)) red(`marks ${s.name} ${scale}: ${f}`)
-  if (s === LAPTOP && scale === 'auto') for (const [what, opt, sign] of [
-    ['a mark taller than its row', { style: '.heard-me-mark{line-height:40px!important}' }, 'px tall'],
+  console.log(`marks ${what}: ${c.length} roster rows (call cell ${c[0]?.cell} px, ↗ to its edge ${JSON.stringify(c.map((x) => x.link))}), ${marked.rows['Band Activity'].length} Band Activity rows ${JSON.stringify([...new Set(marked.rows['Band Activity'].map((x) => x.h))])} px, ${marked.rows['Rx Frequency'].length} in Rx Frequency; ${faults.length} faults`)
+  for (const f of faults.slice(0, 12)) red(`marks ${what}: ${f}`)
+  if (s === LAPTOP && scale === 'auto' && !look.text) for (const [fault, opt, sign] of [
+    ['a mark taller than its row', { style: '.heard-me-mark{line-height:40px!important;margin-block:0!important}' }, 'px tall'],
     ['a mark that swallows its clicks', { swallow: true }, 'mark worked []'],
+    ['a mark over the number beside it', { style: '.heard-me-mark{position:relative;left:12px}' }, 'touches a number'],
   ]) {
     const hit = heardFaults(bare, await heardRun(s, scale, HEARD(), opt)).find((f) => f.includes(sign))
-    console.log(`CONTROL — ${what}: ${hit ? `caught (${hit})` : 'NOT caught'}`)
-    if (!hit) red(`CONTROL: ${what} was not caught — the mark check cannot fail`)
+    console.log(`CONTROL — ${fault}: ${hit ? `caught (${hit})` : 'NOT caught'}`)
+    if (!hit) red(`CONTROL: ${fault} was not caught — the mark check cannot fail`)
   }
+}
+
+// MARKS THAT COME LATER. An answer marks two hundred rows already on the screen, all at once: no row's height changes,
+// so the newest decode stays in view, with the browser's scroll anchoring and without it (WebKit, the Linux and Mac
+// window, has none). The answer is asked for by Start fresh, which the feed follows at once.
+const MANY = Array.from({ length: 200 }, (_, i) => `K${i % 10}${String.fromCharCode(65 + (i % 26), 65 + (((i / 26) | 0) % 26), 65 + ((i * 7) % 26))}`)
+const LATER = `(() => {
+  const rows = ${PANE_ROWS['Band Activity']}, all = (a) => a.map((x) => Math.round(x.getBoundingClientRect().height * 10) / 10).join(' ')
+  let sc = rows[0]?.parentElement; while (sc && !/auto|scroll/.test(getComputedStyle(sc).overflowY)) sc = sc.parentElement
+  if (!sc) return null
+  const q = sc.getBoundingClientRect(), last = rows[rows.length - 1].getBoundingClientRect(), or = ${PANE_ROWS['Call Roster']}
+  return { rows: rows.length, scrolls: sc.scrollHeight > sc.clientHeight + 100, marks: document.querySelectorAll('main.board-frame[data-frame=ft] .operate-decodes:not(.compact) .heard-me-mark').length,
+    band: all(rows), roster: all(or), hidden: Math.round((last.height - Math.max(0, Math.min(last.bottom, q.bottom) - Math.max(last.top, q.top))) * 10) / 10 } })()`
+async function laterRun(text, anchoring, style = '') {
+  const p = await openPage(LAPTOP, 'auto', { text, heard: [], ready: `document.querySelector('main.board-frame[data-frame=ft] .operate-decodes.compact')` })
+  try {
+    await p.evaluate(plant(`${anchoring ? '' : '*{overflow-anchor:none!important}'}${style}`))
+    const rows = MANY.map((from, i) => turn({ ...DECODES[0], from, freqHz: 300 + i * 12, message: `CQ ${from} EM28` }, i))
+    await p.evaluate(`globalThis.__push({ stations: ${JSON.stringify(MANY.map((call, i) => turn({ ...STATIONS[0], call }, i)))}, recentDecodes: ${JSON.stringify(rows)} })`)
+    await sleep(1000)
+    await frames(p)
+    const a = await p.evaluate(LATER)
+    await p.evaluate(`(() => { localStorage.setItem('probe.heard', ${JSON.stringify(JSON.stringify(HEARD(MANY)))}); return import('/src/features/getoutSince.ts').then((m) => { m.setGetoutSince(Math.floor(Date.now() / 1000) - 900); return 1 }) })()`)
+    for (let i = 0; i < 40; i++) { await sleep(250); if ((await p.evaluate(LATER)).marks) break }
+    await frames(p)
+    const b = await p.evaluate(LATER)
+    const out = []
+    if (!a || a.rows !== 200 || !a.scrolls || a.marks || a.hidden > 0.5) out.push(`the screen before the marks is not the one meant (${JSON.stringify({ ...a, band: undefined, roster: undefined })})`)
+    if (b.marks !== 200) out.push(`${b.marks} of 200 rows are marked`)
+    if (a.band !== b.band) out.push('Band Activity rows changed height')
+    if (a.roster !== b.roster) out.push('Call Roster rows changed height')
+    if (b.hidden > 0.5) out.push(`${b.hidden} px of the newest decode went out of view`)
+    return out
+  } finally {
+    await p.close()
+  }
+}
+for (const text of ['normal', 'larger']) for (const anchoring of [true, false]) {
+  const faults = await laterRun(text, anchoring)
+  console.log(`marks later, ${text} text, scroll anchoring ${anchoring ? 'on' : 'off'}: ${faults.length} faults`)
+  for (const f of faults) red(`marks later, ${text} text, scroll anchoring ${anchoring ? 'on' : 'off'}: ${f}`)
+}
+{
+  const hit = (await laterRun('normal', false, '.heard-me-mark{line-height:24px!important;margin-block:0!important}')).find((f) => f.includes('out of view'))
+  console.log(`CONTROL — later marks that make rows taller: ${hit ? `caught (${hit})` : 'NOT caught'}`)
+  if (!hit) red('CONTROL: later marks that make rows taller were not caught — the check cannot fail')
 }
 
 // THE CREDIT. Every pane that can draw it (its list's height, and its credit if one is drawn), and every control
