@@ -69,7 +69,13 @@ const holding = (over: Record<string, unknown>) =>
     Promise.resolve({ ...defaultSettings, mycall: 'W9XYZ', mygrid: 'EN52', ...over } as never),
   )
 
+/** The clock stands still, in the year of the rules data: by the real clock, a run that crossed New Year (UTC) read this
+ *  year's rules as last year's. */
+const YEAR = 2026
+const today = (iso: string) => vi.useFakeTimers({ now: Date.parse(iso), toFake: ['Date'] })
+
 beforeEach(() => {
+  today(`${YEAR}-12-09T12:00:00Z`)
   for (const spy of Object.values(api.spies)) {
     spy.mockClear()
     spy.mockImplementation(() => Promise.resolve(null))
@@ -85,7 +91,10 @@ beforeEach(() => {
   api.get('appVersion').mockImplementation(() => Promise.resolve('0.21.3'))
   holding({})
 })
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  vi.useRealTimers()
+})
 beforeEach(() => vi.mocked(pushToast).mockClear())
 
 const openTab = async (name: string) => fireEvent.click(await findPageRow(name))
@@ -101,7 +110,6 @@ const statusLines = () =>
 /** What the station answers when asked how current its rules data is. */
 const rulesAre = (st: Record<string, unknown> | null) =>
   api.get('getFdRulesStatus').mockImplementation(() => Promise.resolve(st as never))
-const YEAR = new Date().getUTCFullYear()
 const CURRENT = { rulesYear: YEAR, activeGenerated: `${YEAR}-11-21T08:00:00Z`, installedGenerated: '', fetchedAt: 0 }
 const STATUS = `${YEAR} rules · data ${YEAR}-11-21`
 const HINT =
@@ -291,6 +299,21 @@ describe('the status line says which data is in use and when it was checked', ()
     await openTab('Contests')
     await checkButton()
     await waitFor(() => expect(statusLines()).toEqual([STATUS]))
+  })
+
+  it('the same rules are this year\'s to the last second of the year (UTC), and an earlier year\'s from the first of the next', async () => {
+    for (const [now, lines] of [
+      [`${YEAR}-12-31T23:59:59Z`, [STATUS]],
+      [`${YEAR + 1}-01-01T00:00:00Z`, [STATUS, `Rules data is from ${YEAR}. Check for updates before your next contest.`]],
+    ] as const) {
+      today(now)
+      rulesAre(CURRENT)
+      renderPanel()
+      await openTab('Contests')
+      await checkButton()
+      await waitFor(() => expect(statusLines(), now).toEqual(lines))
+      cleanup()
+    }
   })
 })
 
