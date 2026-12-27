@@ -1002,6 +1002,8 @@ pub(crate) mod tests_support {
         /// width stays as it was; a read of it is answered as ever. A radio that answers reads but
         /// not that write, which is not a refusal.
         pub drop_filter_width_writes: u32,
+        /// Run as each `1A 03` arrives, ahead of its answer: what a test does while one is on its way.
+        pub on_filter_width: Option<OnCommand>,
         /// Fault injection — the next N READS that act on the Sub band (`03`, `04`, `14 …`,
         /// `15 02` with no value, plain with the Sub selected or named by `29 01`) get no
         /// answer: a radio gone quiet inside a Sub read. Selection commands answer as ever.
@@ -1403,6 +1405,9 @@ pub(crate) mod tests_support {
             // IF FILTER WIDTH (`1A 03`): a bare sub-command reads, one BCD byte writes — on the
             // band the command acts on, and never in FM (see [`Regs::filter_raw`]).
             (0x1A, Some(0x03)) => {
+                if let Some(run) = &mut r.on_filter_width {
+                    (run.0)();
+                }
                 if data.len() > 1 && r.drop_filter_width_writes > 0 {
                     r.drop_filter_width_writes -= 1;
                     return Some((SILENT, Vec::new()));
@@ -1628,6 +1633,14 @@ pub(crate) mod tests_support {
     /// Deliberately not a real CI-V command byte.
     const SILENT: u8 = 0xFF;
 
+    /// See [`Regs::on_filter_width`].
+    pub struct OnCommand(pub Box<dyn FnMut() + Send>);
+    impl std::fmt::Debug for OnCommand {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("OnCommand")
+        }
+    }
+
     /// An in-memory fake IC-9700: scripted replies keyed by (cmd, first data byte).
     /// Reads time out when nothing is queued, like a real serial port.
     pub struct FakeRadio {
@@ -1711,6 +1724,7 @@ pub(crate) mod tests_support {
                         sub_filter_raw: 0x15, // code 15: 1.1 kHz — another number, on purpose
                         nak_filter_width: 0,
                         drop_filter_width_writes: 0,
+                        on_filter_width: None,
                         drop_sub_reads: 0,
                         drop_sub_select: 0,
                         drop_main_select: 0,

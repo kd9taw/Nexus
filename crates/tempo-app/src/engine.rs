@@ -217,11 +217,14 @@ mod phone_usb_only_tests;
 mod pick_switch_tests;
 /// Test CAT for a radio that is not the one in use: a read-only look through the radio monitor.
 pub mod radio_probe;
+mod radio_requests;
 pub mod radio_selection;
 /// The radio setup: its preview, its read-only probe, and an untouched file staying untouched.
 #[cfg(test)]
 mod radio_setup_tests;
 pub mod receivers;
+#[cfg(test)]
+mod remembered_xit_tests;
 pub mod remote_logging;
 pub mod remote_mic;
 pub mod remote_radio;
@@ -341,6 +344,7 @@ mod udp_replay_tests;
 mod unchecked_decode_tests;
 pub mod vfo_b;
 mod vfo_b_lock;
+pub use radio_requests::XitAnswer;
 pub use vfo_b_lock::{SplitFromA, VfoSelect};
 /// A spot worked from afar arms nothing at the shack, and its hint says where it came from.
 #[cfg(test)]
@@ -2647,6 +2651,14 @@ const ON_MEMORY_LOCKED: &str = "TX locked — the radio is on a memory channel, 
 const REFUSED_ON_MEMORY: &str = "Not sent: the radio is on a memory channel, and Nexus cannot \
      tell which frequency it transmits on there. Press V/M on the radio to go back to a VFO, then \
      send it again.";
+/// The TX lock of an XIT Nexus only remembers ([`Engine::remembered_xit_refused`]), at a press.
+const REMEMBERED_XIT_LOCKED: &str =
+    "TX locked — the radio may have lost the XIT you left on, and one of the two frequencies is \
+     outside your privileges. Press + or − beside XIT to resend it, or click XIT to turn it off.";
+/// …and of a send that lock dropped.
+const REFUSED_REMEMBERED_XIT: &str = "Not sent: the radio may have lost the XIT you left on, and \
+     one of the two frequencies is outside your privileges. Press + or − beside XIT, or click XIT to \
+     turn it off, then send it again.";
 /// Nexus does not know on which frequency the radio transmits ([`Engine::tx_dial_unknown`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum TxDialUnknown {
@@ -6161,6 +6173,8 @@ pub struct Engine {
     /// The VFO no longer is — see [`Engine::observed_vfo`].
     rit_hz: i32,
     xit_hz: i32,
+    /// The RIT and XIT each radio was sent, for when it is in use again ([`radio_requests`]).
+    clarifiers: std::collections::BTreeMap<u32, radio_requests::Clarifiers>,
     /// The VFO Nexus last COMMANDED (false = A, true = B). Kept separate from what the rig
     /// says, exactly as `observe_rig_power` is kept separate from a pending power set: a
     /// reading must never fight a command the loop has not written yet.
@@ -6206,6 +6220,8 @@ pub struct Engine {
     rit_dirty: bool,
     xit_dirty: bool,
     vfo_dirty: bool,
+    /// The VFO select the radio loop took and has not had answered ([`Self::drop_vfo_press`]).
+    vfo_select_out: Option<bool>,
     /// Transient operator mode override for Phone (`"USB"`/`"LSB"`/`"FM"`), or `None` = AUTO
     /// (the band-derived sideband policy). NOT persisted — the cockpit mode picker sets it; a
     /// band change clears it so QSY re-asserts the auto sideband. FM as a persistent default
@@ -9562,6 +9578,7 @@ impl Engine {
             program_voice_mem_sent: false,
             rit_hz: 0,
             xit_hz: 0,
+            clarifiers: std::collections::BTreeMap::new(),
             active_vfo_b: false,
             observed_vfo: None,
             vfo_b_locks: std::collections::BTreeMap::new(),
@@ -9577,6 +9594,7 @@ impl Engine {
             rit_dirty: false,
             xit_dirty: false,
             vfo_dirty: false,
+            vfo_select_out: None,
             sideband_override: None,
             freq_memory: std::collections::HashMap::new(),
             // NO boot residency. settings.json records the dial but never who wrote it, and
@@ -11608,13 +11626,11 @@ impl Engine {
         // routing, satellite routing, the coverage fallback, the operator's own radio button —
         // arrives here, so this one line covers all of them.
         self.halt_tx_for_context_change("radio handoff");
-        // …and the two keying presses pressed for the radio being LEFT. The context halt above
-        // already dropped the ATU press and a voice-memory PLAY (a halt drops both); these two
-        // lines keep the switch's own drop explicit, and take a queued STOP as well, which a halt
-        // keeps: the radio that may be playing is the one being left, and the loop would send
-        // the STOP to the incoming one.
-        self.pending_atu_tune = None;
-        self.pending_atu_bypass = None;
+        // ⛔ …and whatever was asked of the radio being LEFT and not sent yet ([`radio_requests`]).
+        self.drop_radio_requests();
+        // …with a program's voice memory. The context halt above already dropped a PLAY; this
+        // takes a queued STOP as well, which a halt keeps: the radio that may be playing is the one
+        // being left, and the loop would send the STOP to the incoming one.
         self.pending_voice_mem = None;
         // The handoff stops one the radio being left may be playing; the new radio plays none.
         self.program_voice_mem_sent = false;
@@ -11670,24 +11686,6 @@ impl Engine {
         self.split_sent = false; // …and nothing has been sent to the new one
         self.note_radio_change();
         self.void_split_before_retune();
-        // ⚠️ AND THE CLARIFIER BELIEFS, for the split's reason. RIT/XIT is a write-only
-        // optimistic path: `xit_hz` is what Nexus COMMANDED the OUTGOING radio, and nothing else
-        // ever writes it. Since XIT is part of the key-time licence gate
-        // ([`Self::tx_emission_mhz`]), carrying that belief across a handoff means judging the
-        // NEW rig's emission at an offset it was never given — and that fails OPEN: an offset
-        // believed to move the transmitter INTO privileges would unlock a radio about to key on
-        // the bare dial.
-        //
-        // CLEARED, AND DELIBERATELY NOT MARKED DIRTY — unlike the split above, which does
-        // command the new radio. `rit_dirty`/`xit_dirty` are part of Remote's station-busy
-        // predicate (`remote_radio_context_check`): a pending local clarifier gesture is a reason
-        // to refuse a remote selection, so arming one here would make every routed handoff look
-        // like the operator had just reached for the clarifier. Clearing alone is enough for the
-        // gate — it puts the belief back to "no offset", which judges the bare dial. That is the
-        // same bound this path always had (`xit_offset_mhz`: an offset dialled on the rig's own
-        // knob is invisible to Nexus), and it is the conservative half of it.
-        self.rit_hz = 0;
-        self.xit_hz = 0;
         self.clear_decode_context();
         self.app.clear_stations();
         // The a7 cross-cycle AP table holds the OLD radio's decodes — replaying
@@ -11699,6 +11697,12 @@ impl Engine {
         // the new one (unkey-first).
         self.settings.active_radio = id;
         self.settings.sync_flat_from_active();
+        // Its RIT and XIT as it was left with them, 0 on one Nexus has sent none. ⛔ Never the
+        // outgoing radio's: XIT is in the frequency the licence gate judges.
+        self.take_up_clarifiers();
+        // …and its VFO: a reading was the other radio's.
+        self.observed_vfo = None;
+        self.active_vfo_b = self.left_on_vfo_b();
         // Adopt the new radio's tune. Prefer its LIVE monitored dial (dual-radio: the radio has been
         // connected the whole time, so use where it ACTUALLY is — the operator may have hand-tuned it),
         // else its persisted last tune, else the mirrored dial. `band` follows the chosen dial.
@@ -11805,6 +11809,7 @@ impl Engine {
             self.left_in_split.remove(&id);
             self.vfo_b_locks.remove(&id);
             self.vfo_not_on_a.remove(&id);
+            self.clarifiers.remove(&id);
         }
         removed
     }
@@ -14333,6 +14338,7 @@ impl Engine {
     pub fn take_rit_apply(&mut self) -> Option<i32> {
         self.rit_dirty.then(|| {
             self.rit_dirty = false;
+            self.clarifiers_sent().rit_hz = self.rit_hz;
             self.rit_hz
         })
     }
@@ -14369,6 +14375,8 @@ impl Engine {
     pub fn take_xit_apply(&mut self) -> Option<i32> {
         self.xit_dirty.then(|| {
             self.xit_dirty = false;
+            let hz = self.xit_hz;
+            self.clarifiers_sent().xit_unanswered.push(hz);
             self.xit_hz
         })
     }
@@ -14390,6 +14398,7 @@ impl Engine {
     pub fn take_vfo_apply(&mut self) -> Option<bool> {
         self.vfo_dirty.then(|| {
             self.vfo_dirty = false;
+            self.vfo_select_out = Some(self.active_vfo_b);
             self.active_vfo_b
         })
     }
@@ -36539,6 +36548,7 @@ contact yourself."
             Some(TxDialUnknown::VfoA) => REFUSED_VFO_A,
             Some(TxDialUnknown::SplitBehindA) => REFUSED_SPLIT_BEHIND_A,
             Some(TxDialUnknown::MemoryChannel) => REFUSED_ON_MEMORY,
+            None if self.remembered_xit_refused() => REFUSED_REMEMBERED_XIT,
             None if self.other_dial_refused().is_some() => REFUSED_OTHER_DIAL,
             None => usual,
         }
@@ -36552,6 +36562,9 @@ contact yourself."
             Some(TxDialUnknown::VfoA) => return Some(VFO_A_LOCKED.to_string()),
             Some(TxDialUnknown::SplitBehindA) => return Some(SPLIT_BEHIND_A_LOCKED.to_string()),
             Some(TxDialUnknown::MemoryChannel) => return Some(ON_MEMORY_LOCKED.to_string()),
+            None if self.remembered_xit_refused() => {
+                return Some(REMEMBERED_XIT_LOCKED.to_string())
+            }
             None => {}
         }
         let dial = self.other_dial_refused()?;
@@ -36620,11 +36633,31 @@ contact yourself."
     /// [`Self::every_tx_frequency`]'s frequency half: does `judge` pass every frequency the next
     /// over is emitted on, the connection aside?
     fn licence_frequencies(&self, judge: impl Fn(f64) -> bool) -> bool {
-        self.own_frequencies(&judge)
+        self.frequencies_with_xit(&self.xit_instead_mhz(), judge)
+    }
+
+    /// [`Self::licence_frequencies`], with what the radio's XIT may be instead of the one shown
+    /// given ([`Self::xit_instead_mhz`]).
+    fn frequencies_with_xit(&self, xit_instead: &[f64], judge: impl Fn(f64) -> bool) -> bool {
+        self.own_frequencies(xit_instead, &judge)
             && self
                 .other_dials()
                 .into_iter()
-                .all(|dial| self.other_dial_passes(dial, &judge))
+                .all(|dial| self.other_dial_passes(dial, xit_instead, &judge))
+    }
+
+    /// Is an XIT only remembered the whole reason the licence refuses the next over: with the one
+    /// shown it would key, and with another the radio may have it would not?
+    ///
+    /// DISPLAY ONLY: it picks the words for a refusal [`Self::tx_allowed`] has already made.
+    fn remembered_xit_refused(&self) -> bool {
+        let instead = self.xit_instead_mhz();
+        if instead.is_empty() || self.tx_dial_unknown().is_some() {
+            return false;
+        }
+        let frame = self.tx_data_frame();
+        let judge = |mhz| self.emission_in_use_allowed_as(self.settings.operating_mode, mhz, frame);
+        self.frequencies_with_xit(&[], judge) && !self.frequencies_with_xit(&instead, judge)
     }
 
     /// The dials the radio may transmit on beside the one [`Self::tx_emission_mhz`] judges, on a
@@ -36690,22 +36723,36 @@ contact yourself."
     /// Nexus commanded and without, for they were commanded on the receiver selected, and whether
     /// they move the other is the radio's. And ⛔ by every shift the radio still HOLDS in place of
     /// the one shown ([`Self::observe_radio_holds`]).
-    fn other_dial_emissions(&self, mhz: f64) -> Vec<f64> {
+    fn other_dial_emissions(&self, mhz: f64, xit_instead: &[f64]) -> Vec<f64> {
         let xit = self.xit_offset_mhz();
         let held = self.radio_holds_instead().into_iter();
-        [mhz, mhz + xit + self.rptr_shift_mhz()]
-            .into_iter()
+        let shifted: Vec<f64> = std::iter::once(mhz + xit + self.rptr_shift_mhz())
             .chain(
                 held.flat_map(|r| r.shifts_hz.iter().flatten())
                     .map(|&shift| mhz + xit + shift as f64 / 1e6),
             )
+            .collect();
+        let instead = xit_instead
+            .iter()
+            .flat_map(|other| shifted.iter().map(move |f| f + other));
+        std::iter::once(mhz)
+            .chain(shifted.iter().copied())
+            .chain(instead)
             .collect()
     }
 
     /// Does `judge` pass `dial`, wherever a transmitter on it may go out?
-    fn other_dial_passes(&self, dial: OtherDial, judge: &impl Fn(f64) -> bool) -> bool {
+    fn other_dial_passes(
+        &self,
+        dial: OtherDial,
+        xit_instead: &[f64],
+        judge: &impl Fn(f64) -> bool,
+    ) -> bool {
         match dial.mhz {
-            Some(mhz) => self.other_dial_emissions(mhz).into_iter().all(judge),
+            Some(mhz) => self
+                .other_dial_emissions(mhz, xit_instead)
+                .into_iter()
+                .all(judge),
             None => matches!(
                 self.settings.license_class,
                 crate::settings::LicenseClass::Open
@@ -36724,15 +36771,16 @@ contact yourself."
         }
         let frame = self.tx_data_frame();
         let judge = |mhz| self.emission_in_use_allowed_as(self.settings.operating_mode, mhz, frame);
-        if !self.own_frequencies(&judge) {
+        let xit_instead = self.xit_instead_mhz();
+        if !self.own_frequencies(&xit_instead, &judge) {
             return None;
         }
         self.other_dials()
             .into_iter()
-            .find(|&dial| !self.other_dial_passes(dial, &judge))
+            .find(|&dial| !self.other_dial_passes(dial, &xit_instead, &judge))
             .map(|dial| OtherDial {
                 mhz: dial.mhz.and_then(|mhz| {
-                    self.other_dial_emissions(mhz)
+                    self.other_dial_emissions(mhz, &xit_instead)
                         .into_iter()
                         .find(|&f| !judge(f))
                 }),
@@ -36741,7 +36789,7 @@ contact yourself."
     }
 
     /// [`Self::licence_frequencies`] for the dial or split frequency Nexus knows it transmits on.
-    fn own_frequencies(&self, judge: &impl Fn(f64) -> bool) -> bool {
+    fn own_frequencies(&self, xit_instead: &[f64], judge: &impl Fn(f64) -> bool) -> bool {
         // The rig says split and we cannot say where it transmits — refuse rather than judge
         // the dial, which under split is an unrelated number.
         if self.tx_freq_verdict() == TxFreqVerdict::SplitUnverified {
@@ -36750,16 +36798,26 @@ contact yourself."
         // ⛔ Where the radio transmits by the shift it HOLDS, when that is not the one shown
         // (`observe_radio_holds`), and by the shown one as well: both must be legal, so this only
         // ever refuses more.
-        self.emission_judged(self.shown_emission_mhz(), judge)
+        self.emission_judged(self.shown_emission_mhz(), xit_instead, judge)
             && self
                 .held_emissions_mhz()
                 .iter()
                 .flatten()
-                .all(|&held| self.emission_judged(held, judge))
+                .all(|&held| self.emission_judged(held, xit_instead, judge))
     }
 
-    /// Does `judge` pass a transmitter on `emission`, which already carries XIT?
-    fn emission_judged(&self, emission: f64, judge: impl Fn(f64) -> bool) -> bool {
+    /// Does `judge` pass a transmitter on `emission`, which already carries XIT, and at each of
+    /// `xit_instead` beside it?
+    fn emission_judged(
+        &self,
+        emission: f64,
+        xit_instead: &[f64],
+        judge: impl Fn(f64) -> bool,
+    ) -> bool {
+        // ⛔ An XIT only remembered may be gone from the radio, or be another ([`radio_requests`]).
+        if !xit_instead.iter().all(|other| judge(emission + other)) {
+            return false;
+        }
         // ⚠️ SPLIT **AND** XIT IS THE ONE COMBINATION NO DOCUMENT HERE SETTLES. Whether a radio
         // adds its XIT offset on top of the split transmit VFO — or ignores the clarifier once
         // split is on — is per-rig behaviour, and the two answers are different frequencies. So
@@ -38787,6 +38845,7 @@ contact yourself."
         s.radio.tx_vfo_a_unconfirmed = unknown == Some(TxDialUnknown::VfoA);
         s.radio.tx_split_unconfirmed = unknown == Some(TxDialUnknown::SplitBehindA);
         s.radio.tx_locked_on_memory = !s.radio.tx_allowed && self.locked_on_memory();
+        s.radio.tx_xit_remembered = !s.radio.tx_allowed && self.remembered_xit_refused();
         s.radio.data_mode_refusal = self.data_mode_refusal();
         // The FM-channel hold as `rig_mode_effective` reads it, so the Phone cockpit's AUTO says
         // what is commanded on a kept FM channel.
@@ -53352,6 +53411,9 @@ mod tests {
         // Drain the one-shots the way the loop does, so nothing is left pending by accident.
         assert_eq!(e.take_xit_apply(), Some(15_000));
 
+        // Pegged: 20 m is not the IC-9700's, and picked below it would route back to the first
+        // radio, which does have the offset.
+        e.set_radio_pegged(true);
         e.set_active_radio(ic9700);
         assert_eq!(e.xit_hz, 0, "the belief belongs to the radio that had it");
         assert_eq!(e.rit_hz, 0, "…and so does RIT's");
@@ -53361,6 +53423,7 @@ mod tests {
         // dial has to be set again here — that is what makes this the new radio's question.)
         e.set_operating_mode("cw", false);
         e.set_frequency(14.015, "20m", "USB");
+        assert_eq!(e.settings.active_radio, ic9700, "scene: still the new one");
         assert!(
             !e.tx_allowed(),
             "an offset only the OUTGOING radio ever had must not open the gate here"

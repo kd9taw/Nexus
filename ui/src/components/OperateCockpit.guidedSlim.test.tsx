@@ -195,19 +195,18 @@ describe('3. ATU in ⋯ Radio, and one band picker, on the Guided board', () => 
     expect(vi.mocked(api.atuTune)).toHaveBeenCalledTimes(1)
   })
 
-  it('one band picker: the band menu, and no band chip beside it', async () => {
-    await ft('guided')
+  it.each(['guided', 'roster', 'classic'] as const)('%s: one band picker, the band menu, and no band chip beside it', async (board) => {
+    await ft(board)
     const line = document.querySelector<HTMLElement>('.radio-line')!
     expect(line.querySelectorAll('.freq-channel')).toHaveLength(1)
     expect(line.querySelector('.freq-band-tag')).toBeNull()
   })
 
-  it.each(['roster', 'classic'] as const)('on %s (control) ATU is in the strip and wired as before, and the band chip is drawn', async (board) => {
+  it.each(['roster', 'classic'] as const)('on %s (control) ATU is in the strip and wired as before', async (board) => {
     await ft(board)
     expect(atu(strip())).toHaveLength(1)
     await act(async () => void fireEvent.click(atu(strip())[0]))
     expect(vi.mocked(api.atuTune)).toHaveBeenCalledTimes(1)
-    expect(document.querySelector('.radio-line .freq-band-tag')).not.toBeNull()
   })
 })
 

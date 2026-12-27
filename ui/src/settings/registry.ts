@@ -272,7 +272,7 @@ export const SETTINGS_SECTIONS: SettingsSectionDef[] = [
     // "Read the sub receiver" under what an IC-9700 owner sees, the panel flicking to Sub.
     keywords: ['split', 'fake it', 'follow split', 'radio split', 'rig split', 'front panel split', 'split detection',
       'sub receiver', 'read the sub receiver', 'second receiver', 'dual receiver', 'sub band', 'flicker', 'ic-9700',
-      'wheel tuning', 'mouse wheel'],
+      'wheel tuning', 'mouse wheel', 'zero digits', 'lower digits'],
   },
   {
     id: 'rig-advanced',

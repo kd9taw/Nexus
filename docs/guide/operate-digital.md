@@ -37,7 +37,9 @@ at its right end, outside this picture.*
   a laptop or Full HD window that is **RIT** and **XIT**; a dot on the dial shows one that is on.
 - **The band menu** picks a channel for the mode. To go anywhere else, click the large MHz
   frequency, type a new one and press Enter. Clicking the top half of a digit steps it up by
-  that digit's value, and the bottom half steps it down.
+  that digit's value, and the bottom half steps it down. The last digit is 10 Hz. To set the
+  digits to its right to zero as you step, turn on **Zero the lower digits** in Settings ▸
+  Radio ▸ More radio settings.
 - **FT8**, **FT4** and **FT2** pick the mode. **More modes** holds WSPR, Q65, MSK144, JT65,
   FST4, FST4W and the two Tempo tiers; the last one you used stays on the line as a button.
 - **A**, **B** and **⇄** choose and swap the VFOs. **SPLIT**, with its **−** and **+**, works

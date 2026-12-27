@@ -4267,10 +4267,18 @@ impl Rig {
         self.cat(&func_line("RIT", u8::from(hz != 0)))?;
         self.cat(&rit_line(hz))
     }
-    /// Set XIT (transmit incremental tuning) offset in Hz (0 = off).
+    /// Set XIT (transmit incremental tuning) offset in Hz (0 = off). An error of kind `Other` is the
+    /// radio's "no" to the whole of it. Where it took the switch and not the offset, the kind is
+    /// `InvalidData`: XIT may be on with an old offset.
     pub fn set_xit(&mut self, hz: i32) -> std::io::Result<()> {
         self.cat(&func_line("XIT", u8::from(hz != 0)))?;
-        self.cat(&xit_line(hz))
+        self.cat(&xit_line(hz)).map_err(|e| {
+            if e.kind() == std::io::ErrorKind::Other {
+                std::io::Error::new(std::io::ErrorKind::InvalidData, e)
+            } else {
+                e
+            }
+        })
     }
     /// Set RF output power as a 0.0–1.0 fraction (Hamlib `RFPOWER`).
     pub fn set_power(&mut self, frac: f32) -> std::io::Result<()> {
