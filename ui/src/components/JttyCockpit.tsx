@@ -73,6 +73,8 @@ import { patchSettings } from '../settings/patch'
 interface Props {
   /** Open the Logbook filtered to a callsign — handed to the log strip's recall card. */
   onOpenLogbook?: (call: string) => void
+  /** The call in this screen's log strip, for the maps (LogEntry `onEntryCall`). */
+  onEntryCall?: (call: string) => void
   /** Live snapshot — may be absent while the app is still connecting; the panes render without
    *  it, only the header, the TX strip and the log strip need it. */
   snap?: AppSnapshot | null
@@ -254,7 +256,7 @@ function JttyPaneLines({
  * is the visible view). The dock's Live key is a SENDER, not a stop (RTTY's "TX" ruling): clicking
  * it off signs off and lets what is queued go out.
  */
-export function JttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSetTxEnabled, theme = 'dark', wheelSensitivity, onOpenLogbook, panels, framed = false }: Props) {
+export function JttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSetTxEnabled, theme = 'dark', wheelSensitivity, onOpenLogbook, onEntryCall, panels, framed = false }: Props) {
   // md and up, the read-only TX meters in the strip's meters cell (SSTV's, JS8's and Phone's
   // arrangement, #489): the audio drive is set against the radio's ALC, and Po shows the carrier.
   const chrome = useCompactChrome()
@@ -792,6 +794,7 @@ export function JttyCockpit({ snap, onSnap, active = true, onSetFrequency, onSet
       <LogEntry
         clearCallOnBandChange
         onOpenLogbook={onOpenLogbook}
+        onEntryCall={onEntryCall}
         snap={snap}
         mode={MODE_NAME}
         defaultRst="599"

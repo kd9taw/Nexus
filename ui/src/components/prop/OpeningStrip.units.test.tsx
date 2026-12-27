@@ -46,3 +46,15 @@ describe('the opening strip follows the units setting', () => {
     expect(detail('metric')).toBe('point SW · ~965 km · 5 stations · Strong')
   })
 })
+
+describe('the note on a band that is only listed as open', () => {
+  const note = (over: Partial<OpeningView>) =>
+    render(<OpeningStrip openings={[{ ...OPENING, ...over }]} />).container.querySelector('.opening-note')?.textContent ?? null
+  it('says what is known of its usual; an opening keeps its own note', () => {
+    expect(note({ standing: 'unknown' })).toBe('Active; whether it is more than usual is not known')
+    expect(note({ standing: 'usual', note: 'x' })).toBe('Active, no more than usual')
+    expect(note({ standing: 'quiet', note: 'x' })).toBe('What showed it open is no longer there; it may have closed')
+    expect(note({ standing: null, note: 'High-MUF Es' })).toBe('High-MUF Es')
+    expect(note({ standing: null })).toBeNull()
+  })
+})

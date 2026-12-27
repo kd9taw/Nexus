@@ -81,7 +81,7 @@ import { setAddedBandsMirror, setHiddenBandsMirror, setRigBand } from './feature
 import { setSwrCutoffMirror } from './swrCutoff'
 import { doubleBeep, processDecodes, setAlertSounds, txEarcon, type NeededAlert } from './alerts'
 import { useLogPromptSound } from './useLogPromptSound'
-import { openingToastSpec } from './openingAlert'
+import { openingToastSpec, openingsToAnnounce } from './openingAlert'
 import { announce } from './announce'
 import { Announcer } from './components/Announcer'
 import { ErrorBoundary } from './components/ErrorBoundary'
@@ -130,6 +130,8 @@ import { publishDashRailSwitch, type DashRailSwitch } from './components/dashRai
 import { useCommitSlices } from './features/selfFed/sliceStore'
 import { stageFeedBoards } from './features/selfFed/feeds'
 import { stageAppWidgetData } from './features/widgets/appLent'
+import { clearMapFollow, publishStation, seatOf } from './features/mapStation'
+import { contactOnAir, type EntrySource } from './features/mapContact'
 import { ftSlicesFrom, heardYouCalls, stageFtHeardYou, stageFtSlices } from './features/selfFed/ft'
 import { stageRadio } from './features/selfFed/radio'
 import { feedTxMeters } from './components/TxMeters'
@@ -172,6 +174,7 @@ import { StatsView } from './components/StatsView'
 import { DxpeditionsView } from './components/DxpeditionsView'
 import { hasSpotFeed } from './features/dxpedBoard'
 import { SatellitesView } from './components/SatellitesView'
+import { ENTRY_SETTLE_MS } from './components/LogEntry'
 import { RadioProgView } from './components/RadioProgView'
 import { MemoriesView } from './components/MemoriesView'
 import { ConditionsScreen } from './components/ConditionsScreen'
@@ -1258,8 +1261,8 @@ function App() {
   }, [snap?.logSaveTrouble])
 
 
-  // Per-(band,mode) last-alert time so a band coming alive toasts once, not every
-  // poll (defence in depth — the backend tracker already flags `isNew` once).
+  // The openings this window has announced, so a band coming alive toasts once, not every
+  // poll (openingAlert.ts `openingsToAnnounce`).
   const openingAlertRef = useRef<Map<string, number>>(new Map())
   // Latest MEASURED Kp, so the forecast watcher below can tell a heads-up from a
   // storm already in progress.
@@ -1410,12 +1413,7 @@ function App() {
           // Es/F2/aurora loud (rare + fleeting, aurora with operating guidance),
           // tropo an informative note (openingAlert.ts owns the tiering).
           const tnow = Date.now()
-          for (const o of p.openings) {
-            if (!o.isNew) continue
-            const key = `${o.band}|${o.mode}`
-            const last = openingAlertRef.current.get(key) ?? 0
-            if (tnow - last < OPENING_ALERT_COOLDOWN_MS) continue
-            openingAlertRef.current.set(key, tnow)
+          for (const o of openingsToAnnounce(p.openings, openingAlertRef.current, tnow, OPENING_ALERT_COOLDOWN_MS)) {
             const spec = openingToastSpec(o, resolveUnits(settingsRef.current?.units))
             if (spec.beepHz != null) doubleBeep(spec.beepHz)
             pushToast(spec.message, spec.kind, spec.ttlMs, spec.prominent ? { alert: true, prominent: true } : { alert: true })
@@ -3597,11 +3595,13 @@ function App() {
   // (LogEntry `onEntryCall`, settled, so this renders once per call rather than per keystroke); FT's
   // is the QSO's, the one its Log QSO logs (`entryCallOf`, off the snapshot); SSTV and APRS have no
   // log entry. Kept per cockpit, since every cockpit stays mounted behind the one on screen.
-  const [entryCalls, setEntryCalls] = useState<Partial<Record<DashRailSection, string>>>({})
+  // JTTY's strip, the Contest screen's entry, the contest logger window's and Satellites' report for the maps alone.
+  const [entryCalls, setEntryCalls] = useState<Partial<Record<EntrySource, string>>>({})
   const reportEntry = useMemo(() => {
-    const report = (section: DashRailSection) => (call: string) =>
-      setEntryCalls((m) => (m[section] === call ? m : { ...m, [section]: call }))
-    return { phone: report('phone'), cw: report('cw'), rtty: report('rtty'), psk: report('psk'), js8: report('js8') }
+    const report = (section: EntrySource) => (call: string) =>
+      // An empty strip that never held a call has nothing to tell, and draws nothing anew.
+      setEntryCalls((m) => ((m[section] ?? '') === call ? m : { ...m, [section]: call }))
+    return { phone: report('phone'), cw: report('cw'), rtty: report('rtty'), psk: report('psk'), js8: report('js8'), jtty: report('jtty'), contest: report('contest'), logger: report('logger'), sats: report('sats') }
   }, [])
   // The handlers the keep-alive cockpits are given, made once rather than per render: a hidden
   // cockpit keeps the props of its last render (`keepAliveProps.ts`), so each must stay the one App
@@ -3740,6 +3740,17 @@ function App() {
   // so the window's close brings it back whichever screen the operator is on (ContestScreenWindow.tsx).
   const contestScreen = useContestScreenWindow(handleSettingsSaved)
 
+  // THE MAPS' STATION (features/mapStation): the call being worked on the screen on the air (features/mapContact) and
+  // the one selected, told to every map in every window. Read only: it selects and sends nothing.
+  useEffect(clearMapFollow, [])
+  // The contest logger window's entry comes with the snapshot as it is typed: it counts once it stands, as a strip's.
+  const loggerCall = snap?.contestEntry?.call.trim().toUpperCase() ?? ''
+  useEffect(() => {
+    const id = setTimeout(() => reportEntry.logger(loggerCall), ENTRY_SETTLE_MS)
+    return () => clearTimeout(id)
+  }, [loggerCall, reportEntry])
+  useEffect(() => publishStation('contact', contactOnAir(snap, entryCalls, lastModeScreenRef.current)), [snap, entryCalls, view])
+  useEffect(() => publishStation('selected', seatOf(activePeer)), [activePeer])
   if (!snap) {
     return (
       <div className="app loading">
@@ -4215,6 +4226,7 @@ function App() {
         <div className={snap.fieldDay ? 'contest-screen contest-screen-beside' : 'contest-screen'}>
           {snap.fieldDay && (
             <ContestLargeEntry
+              onEntryCall={reportEntry.contest}
               snap={snap}
               fieldDay={snap.fieldDay}
               fdActive={settings?.fdActive ?? false}
@@ -4561,6 +4573,7 @@ function App() {
           renderLead={() => (
             <SatellitesView
               onOpenLogbook={openLogbookFor}
+              onEntryCall={reportEntry.sats}
               focusSat={satFocus}
               focusNorad={satFocusNorad}
               snap={snap}
@@ -5203,6 +5216,7 @@ function App() {
             <LiveMetersActive.Provider value={effectiveView === 'jtty'}>
             <JttyCockpit
               onOpenLogbook={openLogbookFor}
+              onEntryCall={reportEntry.jtty}
               snap={snap}
               onSnap={setSnap}
               active={effectiveView === 'jtty'}

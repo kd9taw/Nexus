@@ -89,6 +89,9 @@ import {
 import { heatBoost, sectorPulse } from '../features/pulse'
 import { txPaths, rxPaths, type MapPath } from '../features/mapPaths'
 import { ribbonFor } from '../features/pathRibbon'
+import { useMapStation } from '../features/mapStation'
+import { layerNotes, propFacts, type LayerNotes } from '../features/layerNotes'
+import { flatEntry } from '../features/conditions/mapLayers'
 import type { RibbonInk } from '../features/pathRoute'
 import { bandColor as bandInk } from '../bandColors'
 import { relLuminance } from '../colormaps'
@@ -136,6 +139,7 @@ import {
   setIntentMapLayerOpacity,
   withIntentPreset,
   withOwnGlobePicks,
+  withoutOthers,
   type Layer,
   type LayerKey,
 } from '../features/mapLayerTable'
@@ -339,6 +343,9 @@ interface Props {
    *  Conditions boards): its own Layers panel and its Conditions rail start FOLDED, each still one click
    *  away, and an operator's own fold or unfold on record decides from then on. */
   boardHost?: boolean
+  /** Why each layer that is on draws nothing now, by the Layers menu's ids (features/layerNotes), for a host whose
+   *  bar carries that menu. A stable function: it is told when the reasons change. */
+  onLayerNotes?: (notes: LayerNotes) => void
 }
 
 /** Where a POINT lands on the map, or null where the map cannot show it: off the projection, or on
@@ -466,6 +473,7 @@ const LAYER_LABEL: Record<LayerKey, { labelKey: MessageKey }> = {
   liveSpots: { labelKey: 'map.layer.liveSpots.label' },
   stations: { labelKey: 'map.layer.stations.label' },
   paths: { labelKey: 'map.layer.paths.label' },
+  onlyStation: { labelKey: 'map.layer.onlyStation.label' },
   txPaths: { labelKey: 'map.layer.txPaths.label' },
   rxPaths: { labelKey: 'map.layer.rxPaths.label' },
   dxped: { labelKey: 'map.layer.dxped.label' },
@@ -796,6 +804,7 @@ export function MapView({
   embedded,
   layersRev = 0,
   boardHost = false,
+  onLayerNotes,
 }: Props) {
   // The roster, CONTENT-keyed. App sends a new array on every 300 ms snapshot whether or not
   // anything was decoded; `placed`, `rxLines`, `selStation` and the draw effect all key on this,
@@ -842,7 +851,9 @@ export function MapView({
   // The station hover line, the satellite hover and the path figure give their distances in
   // the operator's units.
   const units = useUnits()
-  const [layers, setLayers] = useState(() =>
+  // The operator's ticks (`picks`), and the table as it is drawn (`layers`): the same, but for Only the station you
+  // work, which leaves the other stations out without touching their ticks.
+  const [picks, setLayers] = useState(() =>
     embedded
       ? embedded.aprs
         ? loadAprsLayers()
@@ -852,6 +863,7 @@ export function MapView({
           ? withIntentPreset(withOwnGlobePicks(DEFAULT_LAYERS), intent)
           : withOwnGlobePicks(DEFAULT_LAYERS))),
   )
+  const layers = useMemo(() => withoutOthers(picks), [picks])
   // SWITCHING INTENT restores that intent's setup — or applies its preset if it has never been used
   // here. Done DURING RENDER (React's "adjust state when a prop changes" pattern), not in an effect:
   // the persist effect below then never sees the new intent paired with the old intent's state, so
@@ -1089,7 +1101,8 @@ export function MapView({
   const scrubHour = scrubMs != null ? new Date(scrubMs).getUTCHours() : null
   // Amateur satellites — polled only while the layer is on (subpoints move
   // ~4°/min; 30 s keeps dots honest without hammering the 10-min view cache).
-  const [nativeSats, setSats] = useState<SatView | null>(null)
+  // Undefined until the station answers; null is its answer that it has none.
+  const [nativeSats, setSats] = useState<SatView | null | undefined>(undefined)
   const sats=nativeSats
   // Satellite hitboxes, captured at draw time (positions interpolate every tick,
   // so hit-testing must read what was actually drawn, not recompute).
@@ -1110,7 +1123,7 @@ export function MapView({
   const satsOn = layers.sats.visible
   useEffect(() => {
     if (!satsOn) {
-      setSats(null)
+      setSats(undefined)
       return
     }
     let live = true
@@ -1128,10 +1141,11 @@ export function MapView({
   // THE BEAM HEADING: the rotator's reported azimuth, read while the layer is on (the rotor pane's own cadence).
   // A rotator that does not report gives no heading, and the layer draws nothing: never a guessed bearing.
   const beamOn = layers.beam.visible && !embedded
-  const [beamAz, setBeamAz] = useState<number | null>(null)
+  // Undefined until the rotator has been asked.
+  const [beamAz, setBeamAz] = useState<number | null | undefined>(undefined)
   useEffect(() => {
     if (!beamOn) {
-      setBeamAz(null)
+      setBeamAz(undefined)
       return
     }
     let live = true
@@ -1204,10 +1218,10 @@ export function MapView({
   // The APRS map's layer picks, per window — its own record, never the Connect map's.
   useEffect(() => {
     if (!embedded?.aprs) return
-    const picks: Record<string, boolean> = {}
-    for (const k of APRS_LAYER_CHOICES) picks[k] = layers[k].visible
-    surfaceSet(APRS_LAYERS_KEY, JSON.stringify(picks))
-  }, [layers, embedded?.aprs])
+    const own: Record<string, boolean> = {}
+    for (const k of APRS_LAYER_CHOICES) own[k] = picks[k].visible
+    surfaceSet(APRS_LAYERS_KEY, JSON.stringify(own))
+  }, [picks, embedded?.aprs])
   // Persist this intent's setup whenever any of it changes — a projection pick, a layer toggle or
   // opacity nudge, the colour mode, a Reset, or a preset applied on first use — so the next visit,
   // window and launch restore it. Writing on mount is what makes a preset a FIRST-use default: the
@@ -1218,10 +1232,10 @@ export function MapView({
     // A host-controlled projection is the host's to store (see the `projection` prop).
     saveIntentSetup(
       setupIntent,
-      projection === undefined ? { map: kind, layers, colorBy } : { layers, colorBy },
+      projection === undefined ? { map: kind, layers: picks, colorBy } : { layers: picks, colorBy },
       dedicatedIntent,
     )
-  }, [kind, layers, colorBy, setupIntent, embedded, dedicatedIntent, projection])
+  }, [kind, picks, colorBy, setupIntent, embedded, dedicatedIntent, projection])
 
   // Tell the host, including on mount so a surface restored as full-screen opens with the
   // host's chrome already gone rather than flashing it away a frame later.
@@ -1328,19 +1342,19 @@ export function MapView({
       return true
     })
   }, [prop])
-  const selStation = useMemo(
-    () => stations.find((s) => s.call === selectedCall) ?? null,
-    [stations, selectedCall],
-  )
-  // Persistent bearing+distance to the selected station, short- and long-path.
+  // THE STATION THIS MAP FOLLOWS (features/mapStation): the contact, the selection or the Logbook's row, whichever
+  // was turned to last. An embedded map follows nobody.
+  const station = useMapStation(myQth, selectedCall, stations, prop, !embedded)
+  // The path outlook is the selection's: a line to anyone else is drawn without its inks.
+  const stationOutlook = station?.isSelection ? outlook : null
+  // Persistent bearing+distance to that station, short- and long-path.
   // (Bearings are TRUE north — the rotator/beam convention. Magnetic needs a WMM
   // model; that's a later add.) Long path = the same great circle the other way:
   // reverse bearing, ~40 075 km − short-path.
   const EARTH_CIRC_KM = 40_075
   const pathInfo = useMemo(() => {
-    if (!me || !selStation?.grid) return null
-    const sll = gridToLatLon(selStation.grid)
-    if (!sll) return null
+    const sll = station?.ll
+    if (!me || !sll) return null
     const spKm = haversineKm(me, sll)
     const spBrg = bearingDeg(me, sll)
     // The km unrounded: the figure rounds once, into the operator's units.
@@ -1348,15 +1362,14 @@ export function MapView({
       sp: { brg: Math.round(spBrg), km: spKm },
       lp: { brg: Math.round((spBrg + 180) % 360), km: EARTH_CIRC_KM - spKm },
     }
-  }, [me, selStation])
+  }, [me, station])
 
-  // The model's route for the selected station (features/pathRoute): the LP button is lit when
+  // The model's route for that station (features/pathRoute): the LP button is lit when
   // it favours the long path now. Advice only — this card never turns a rotator.
   const lpSuggested = useMemo(() => {
-    if (!me || !selStation?.grid) return false
-    const sll = gridToLatLon(selStation.grid)
-    return sll != null && ribbonFor(me, sll, outlook, focusBand).favoured === 'long'
-  }, [me, selStation, outlook, focusBand])
+    const sll = station?.ll
+    return me != null && sll != null && ribbonFor(me, sll, stationOutlook, focusBand).favoured === 'long'
+  }, [me, station, stationOutlook, focusBand])
 
   // With no station location the canvas is absent, not merely hidden. Attach
   // when it appears, and attach again after unavailable station data recovers.
@@ -1496,16 +1509,22 @@ export function MapView({
   // TTL, so this poll and the POTA/SOTA board's refresh together still cost one
   // request per TTL rather than two.
   const [otaFetched, setOtaFetched] = useState<OtaMapSpot[]>([])
+  const [otaKnown, setOtaKnown] = useState(false)
   const otaOn = layers.ota.visible
   useEffect(() => {
     if (!otaOn) {
       setOtaFetched([])
+      setOtaKnown(false)
       return
     }
     let live = true
     const load = () =>
       getOtaMapSpots()
-        .then((v) => live && setOtaFetched(v))
+        .then((v) => {
+          if (!live) return
+          setOtaFetched(v)
+          setOtaKnown(true)
+        })
         .catch(() => {})
     load()
     const id = setInterval(load, 120_000)
@@ -1634,7 +1653,8 @@ export function MapView({
   // Proton polar-cap absorption — fetched only while the layer is on (the
   // backend caches the GOES feed 5 min; a matching poll is ample). Null =
   // no proton data (offline); empty points = quiet sky. Both draw nothing.
-  const [nativePca, setPca] = useState<PcaView | null>(null)
+  // Undefined until the station answers; null is its answer that it has none.
+  const [nativePca, setPca] = useState<PcaView | null | undefined>(undefined)
   const pca=nativePca
   const pcaOn = layers.pca.visible
   // NOAA's D-RAP grid is the cap while it is current, else the model (capsNow `capPicture`); never
@@ -1653,7 +1673,7 @@ export function MapView({
   const pcaChip = pcaOn && capShown(pca, capPic)
   useEffect(() => {
     if (!pcaOn) {
-      setPca(null)
+      setPca(undefined)
       return
     }
     let live = true
@@ -3042,6 +3062,12 @@ export function MapView({
       drawPaths(txLines, GETTING_OUT, PATH_TX_DASH, layers.txPaths.opacity)
     }
 
+    // The end of the line to the station the map follows. A spot or a decode of that station standing there wears
+    // the selected look, so the call is written once; with neither, the mark below stands there itself.
+    const endAt = station?.ll && (layers.paths.visible || layers.onlyStation.visible) ? placePoint(kind, proj, station.ll) : null
+    const atEnd = (call: string, xy: [number, number]) =>
+      endAt != null && call.toUpperCase() === station?.call && Math.hypot(xy[0] - endAt[0], xy[1] - endAt[1]) < 8
+
     // Live spots — the cluster/RBN/PSKR firehose + own decodes, placed by grid or
     // DXCC centroid. Colored by band; green = a station that heard ME ("getting
     // out"); faded by age; centroid-placed (approx) spots dimmer. This is what
@@ -3071,7 +3097,7 @@ export function MapView({
         const fade = ageMin < 10 ? 1 : ageMin < 30 ? 0.75 : 0.5
         // Band focus: the focused band stays bright; everything else recedes.
         const focusF = dimBand(sp.band)
-        const isSel = sp.call === selectedCall
+        const isSel = sp.call === selectedCall || atEnd(sp.call, p)
         const isHover = sp.call === hoverKey
         const spotAlpha =
           isSel || isHover
@@ -3136,7 +3162,7 @@ export function MapView({
       ctx.globalAlpha = 1
     }
 
-    // Selected path ribbon: BOTH routes at once whenever a station is selected — short path
+    // The path ribbon: BOTH routes at once to the station the map follows (`station`) — short path
     // solid, long path dashed (the rest of the same great circle) — each in its modelled
     // reliability ink on the band in focus (or the best band now: green open, amber marginal,
     // grey closed; the accent when the engine gave no figure), with the stretches inside the
@@ -3144,10 +3170,10 @@ export function MapView({
     // bearing label at the QTH end. The route the SP/LP toggle follows is drawn heavier. A
     // sampled polyline can jump the antimeridian in the world view, so it breaks on a big
     // screen-x jump, and on any point the projection cannot show.
-    if (layers.paths.visible && selStation?.grid) {
-      const sll = gridToLatLon(selStation.grid)
+    if (layers.paths.visible) {
+      const sll = station?.ll
       if (sll) {
-        const rib = ribbonFor(me, sll, outlook, focusBand, scrubHour)
+        const rib = ribbonFor(me, sll, stationOutlook, focusBand, scrubHour)
         const inkOf = (i: RibbonInk | null) =>
           i === 'open'
             ? cssVar('--band-open')
@@ -3217,7 +3243,7 @@ export function MapView({
         const { v, r: baseR } = snrToken(s.snr)
         const need = needByCall.get(s.call.toUpperCase())
         const nc = needColor(need)
-        const isSel = s.call === selectedCall
+        const isSel = s.call === selectedCall || atEnd(s.call, xy)
         const isHover = s.call === hoverKey
         // Recency fade — heard recently pops, going stale fades toward the noise. Floor lifted
         // for the same reason as the spot fade above: still ordered, no longer invisible.
@@ -3275,6 +3301,38 @@ export function MapView({
         }
       }
       ctx.globalAlpha = 1
+    }
+
+    // THE STATION ITSELF at the line's end: a ring and its call, the ring dashed where only its country is known.
+    if (station?.ll && endAt) {
+      const drawn =
+        (layers.stations.visible && placed.some((m) => atEnd(m.s.call, m.xy))) ||
+        (layers.liveSpots.visible && placedSpots.some((m) => atEnd(m.sp.call, m.xy)))
+      const p = drawn ? null : endAt
+      const ink = cssVar('--accent')
+      const sq = streetScale && !station.approx ? squareOfCentre(station.ll.lat, station.ll.lon) : null
+      if (p && sq) drawSquare(sq, ink, 1, station.call, true)
+      else if (p) {
+        ctx.globalAlpha = 1
+        marks.push({ x: p[0], y: p[1], r: 9 * ms })
+        ctx.beginPath()
+        ctx.arc(p[0], p[1], 3 * ms, 0, Math.PI * 2)
+        ctx.fillStyle = ink
+        ctx.fill()
+        ctx.beginPath()
+        ctx.setLineDash(station.approx ? [3 * ms, 3 * ms] : [])
+        ctx.arc(p[0], p[1], 8 * ms, 0, Math.PI * 2)
+        haloStroke(3)
+        ctx.strokeStyle = ink
+        ctx.lineWidth = 2 * ms
+        ctx.stroke()
+        ctx.setLineDash([])
+        ctx.font = `600 ${Math.round(11 * ms)}px system-ui`
+        ctx.textAlign = 'left'
+        ctx.textBaseline = 'middle'
+        ctx.fillStyle = ink
+        haloText(station.call, p[0] + 11 * ms, p[1])
+      }
     }
 
     // DXpedition markers — placed by bearing+distance, glyph+color by need.
@@ -3428,7 +3486,7 @@ export function MapView({
     // cssVar memo is emptied at the top of this effect).
     void theme
     void colourRoles
-  }, [me, myQth, myGrid, myCall, myStation, panels, textScale, showQth, kind, streetView, streetScale, devScale, markerScale, colorBy, pathMode, outlook, view, size, layers, mufRingLines, reachLines, beamAz, placed, placedSpots, placedDxped, txLines, rxLines, mufStations, auroraPts, auroraOn, auroraPic, pca, capPic, cqzones, sats, reliefReady, basemapRev, prop, selStation, selectedCall, needByCall, theme, colourRoles, paintStyle, stylePalette, nowMs, skyMs, scrubHour, focusBand, pulseTick, xrayEff, flareActive, flarePulsing, flareHafNow, flareFoot, flareRings, ringLabels, hoverKey, focusSat, placedMyParks, coverageDim, coverageGridGeo, workedZones, aprs, selectedAprs, aprsFadeAfterMin, aprsTtlMin, aprsTick, satFav, satChaseRev, aprsNowSec, aprsTracks, aprsTrailMin, aprsLabels, followAt, focusLL])
+  }, [me, myQth, myGrid, myCall, myStation, panels, textScale, showQth, kind, streetView, streetScale, devScale, markerScale, colorBy, pathMode, outlook, view, size, layers, mufRingLines, reachLines, beamAz, placed, placedSpots, placedDxped, txLines, rxLines, mufStations, auroraPts, auroraOn, auroraPic, pca, capPic, cqzones, sats, reliefReady, basemapRev, prop, station, stationOutlook, selectedCall, needByCall, theme, colourRoles, paintStyle, stylePalette, nowMs, skyMs, scrubHour, focusBand, pulseTick, xrayEff, flareActive, flarePulsing, flareHafNow, flareFoot, flareRings, ringLabels, hoverKey, focusSat, placedMyParks, coverageDim, coverageGridGeo, workedZones, aprs, selectedAprs, aprsFadeAfterMin, aprsTtlMin, aprsTick, satFav, satChaseRev, aprsNowSec, aprsTracks, aprsTrailMin, aprsLabels, followAt, focusLL])
 
   // THE SUN + RADIATING ENERGY — the flare layer's animated half, on its own
   // transparent canvas at ~20 fps, mounted ONLY while a flare is active and the
@@ -3631,6 +3689,39 @@ export function MapView({
     el.style.top = `${top}px`
   }, [hover, size.w, size.h, markerScale])
 
+  const rosterCounts = useMemo(
+    () => ({
+      located: stations.filter((s) => !!s.grid && gridToLatLon(s.grid) != null).length,
+      // Counted before the calls the green lines already carry are left out: those are drawn too.
+      rxPaths: rxPaths(stations, []).length,
+    }),
+    [stations],
+  )
+  // The ionosonde feed always has sounders in it: an empty list is one that did not answer.
+  const sondes = !!muf?.length
+  // WHY EACH LAYER THAT IS ON DRAWS NOTHING (features/layerNotes), on its row here and in a board bar's Layers menu.
+  const notes: LayerNotes = embedded
+    ? {}
+    : layerNotes((Object.keys(picks) as LayerKey[]).filter((k) => (k === 'aurora' ? auroraOn : picks[k].visible)), {
+        kind,
+        station,
+        only: picks.onlyStation.visible,
+        ...rosterCounts,
+        ...propFacts(prop, txLines.length),
+        // No flux read (none yet, too old, or no network) is not a quiet sun.
+        flare: flareActive || (flareFlux == null ? null : false),
+        muf: sondes ? mufStations.length : null,
+        mufBands: sondes ? mufRingLines.length : null,
+        reach: sondes ? reachLines.length : null,
+        ota: ota || otaKnown ? otaSpots.length + myParks.length : null,
+        sats: sats === undefined ? null : (sats?.birds.length ?? 0),
+        beam: beamAz === undefined ? null : beamAz != null,
+        coverage: (coverageDim === 'zones' ? workedZones : workedGrids)?.size ?? null,
+        cap: pca === null ? 'none' : capPic,
+        aurora: auroraOval == null ? null : auroraPic,
+      })
+  const notesKey = JSON.stringify(notes)
+  useEffect(() => onLayerNotes?.(JSON.parse(notesKey) as LayerNotes), [notesKey, onLayerNotes])
   if (!me) {
     return (
       <div className="map-view">
@@ -3864,7 +3955,7 @@ export function MapView({
       })
     }
     if (hit.kind === 'sat') {
-      return satTooltip(hit.name, hit.chased, sats, Date.now() / 1000, !!onSelectSat, units)
+      return satTooltip(hit.name, hit.chased, sats ?? null, Date.now() / 1000, !!onSelectSat, units)
     }
     return `${spotTooltip(hit.sp)}${workHint}`
   }
@@ -4299,13 +4390,23 @@ export function MapView({
               {hover.text}
             </div>
           )}
-          {selStation && pathInfo && (
-            <div className="map-path">
-              {/* The selected station's card, from the call in this readout. */}
-              <button type="button" className="map-path-call" {...callCardTrigger(selStation.call)} {...callMenu.on('map-path', selStation.call)}>
+          {station && !pathInfo && station.settled && (
+            <div className="map-path" role="status">
+              <button type="button" className="map-path-call" {...callCardTrigger(station.call)} {...callMenu.on('map-path', station.call)}>
                 {callMenu.at('map-path')}
-                {selStation.call}
+                {station.call}
               </button>
+              <span>{t('map.path.noPosition')}</span>
+            </div>
+          )}
+          {station && pathInfo && (
+            <div className="map-path">
+              {/* The station's card, from the call in this readout. */}
+              <button type="button" className="map-path-call" {...callCardTrigger(station.call)} {...callMenu.on('map-path', station.call)}>
+                {callMenu.at('map-path')}
+                {station.call}
+              </button>
+              {station.approx && <span title={t('map.path.approx.title')}>{t('map.path.approx')}</span>}
               <span className="map-path-fig">
                 {t('map.path.figure', {
                   brg: (pathMode === 'sp' ? pathInfo.sp : pathInfo.lp).brg,
@@ -4329,7 +4430,8 @@ export function MapView({
           {/* Only over a map with nothing on it: not over live spots or parks, never on the Satellites
               board, whose map is the birds, and never on the 6m/VHF board, whose spots are cut to 6 m and up
               (features/conditions/vhfOnly): an HF decode it leaves out is not "nothing decoded". */}
-          {!embedded && intent !== 'sats' && intent !== 'vhf' && !anyLocated && !prop?.spots?.length && otaSpots.length === 0 && (
+          {layers.onlyStation.visible && !station && <div className="map-empty-hint">{t('map.onlyStation.nobody')}</div>}
+          {!embedded && !layers.onlyStation.visible && intent !== 'sats' && intent !== 'vhf' && !anyLocated && !prop?.spots?.length && otaSpots.length === 0 && (
             <div className="map-empty-hint">{t('map.emptyHint', { grid: myGrid })}</div>
           )}
           {satAllHidden > 0 && (
@@ -4375,18 +4477,18 @@ export function MapView({
               narrow={boardHost || (prop != null && size.w > 0 && size.w < OVERLAYS_SIDE_BY_SIDE_PX)}
             >
               <MapStylePick pick={mapStyle} onPick={setMapStyle} />
-              {(Object.keys(layers) as LayerKey[]).map((k) => (
+              {(Object.keys(picks) as LayerKey[]).map((k) => (
                 // At street scale the world-scale fields show no detail: dimmed, saying why. Their
                 // state is the operator's and is never touched here.
                 <div
                   className={`map-layer${streetScale && WORLD_SCALE_LAYERS.includes(k) ? ' street-dim' : ''}`}
                   key={k}
-                  title={streetScale && WORLD_SCALE_LAYERS.includes(k) ? t('map.street.worldScale') : undefined}
+                  title={streetScale && WORLD_SCALE_LAYERS.includes(k) ? t('map.street.worldScale') : flatEntry(k).tip()}
                 >
                   <label>
                     <input
                       type="checkbox"
-                      checked={k === 'aurora' ? auroraOn : layers[k].visible}
+                      checked={k === 'aurora' ? auroraOn : picks[k].visible}
                       onChange={(e) => {
                         // Unticking the aurora during a storm is the operator's off, in one click
                         // whoever had it on: it sticks until the storm is over. Their own choice is
@@ -4403,28 +4505,10 @@ export function MapView({
                   {k === 'aurora' && auroraPic?.mode === 'ovation' && auroraTimes?.forecastAt != null && (
                     <AuroraForecastNote forecastAt={auroraTimes.forecastAt} observedAt={auroraTimes.observedAt} />
                   )}
-                  {k === 'pca' && capPic?.source === 'none' && (
-                    // A proton reading that is not held draws nothing (capsNow `capPicture`); the row says why.
+                  {notes[k] && (
+                    // On, and nothing of it is on the map: the row says why.
                     <span className="map-layer-note" data-stale="">
-                      {capPic.why === 'quiet'
-                        ? t('map.layer.pca.quiet')
-                        : capPic.why === 'stale' && capPic.protonsAt != null
-                          ? t('map.layer.pca.stale', { time: zoneStamp(capPic.protonsAt) })
-                          : capPic.why === 'ahead' && capPic.protonsAt != null
-                            ? t('map.layer.pca.ahead', { time: zoneStamp(capPic.protonsAt) })
-                            : capPic.why === 'undated'
-                              ? t('map.layer.pca.undated')
-                              : t('map.layer.pca.unknown')}
-                    </span>
-                  )}
-                  {k === 'aurora' && auroraPic?.mode === 'none' && auroraOval != null && (
-                    // Nothing is drawn, and the row says why: out of date (for when), undated, or no forecast held.
-                    <span className="map-layer-note" data-stale="">
-                      {auroraPic.why === 'stale'
-                        ? t('map.layer.aurora.stale', { time: zoneStamp(auroraPic.forecastAt) })
-                        : auroraPic.why === 'undated'
-                          ? t('map.layer.aurora.undated')
-                          : t('map.layer.aurora.none')}
+                      {notes[k]}
                     </span>
                   )}
                   {k === 'flare' && (
@@ -4455,7 +4539,7 @@ export function MapView({
                       />
                     </>
                   )}
-                  {k === 'sats' && layers.sats.visible && (
+                  {k === 'sats' && picks.sats.visible && (
                     // The ★/All chip, ON the surface it filters. The Passes pane
                     // carries the same chip, but that pane may not be placed in the
                     // layout at all — a persisted default-ON filter with no control
@@ -4491,15 +4575,17 @@ export function MapView({
                       <option value="zones">{t('map.coverage.dim.zones')}</option>
                     </select>
                   )}
-                  <input
-                    type="range"
-                    min={0}
-                    max={1}
-                    step={0.05}
-                    value={layers[k].opacity}
-                    onChange={(e) => setLayers((L) => ({ ...L, [k]: { ...L[k], opacity: Number(e.target.value) } }))}
-                    aria-label={t('map.layer.opacity.aria', { layer: layerLabel(k) })}
-                  />
+                  {k !== 'onlyStation' && (
+                    <input
+                      type="range"
+                      min={0}
+                      max={1}
+                      step={0.05}
+                      value={picks[k].opacity}
+                      onChange={(e) => setLayers((L) => ({ ...L, [k]: { ...L[k], opacity: Number(e.target.value) } }))}
+                      aria-label={t('map.layer.opacity.aria', { layer: layerLabel(k) })}
+                    />
+                  )}
                 </div>
               ))}
             </MapLayersPanel>

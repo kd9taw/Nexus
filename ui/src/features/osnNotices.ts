@@ -29,16 +29,17 @@ export function osnNoticesWanted(settings: Settings | null): boolean {
   return !drivesAnotherStation() && osnFiguresOn() && settings?.osn?.notices !== false
 }
 
-/** Whether Nexus's own opening detector lists `band` as open now, or alerted it within `cooldownMs` (App's
- *  opening alert keeps the last alert per band and mode, keyed `band|mode`). */
+/** Whether Nexus's own opening detector has an opening on `band` now, or alerted it within `cooldownMs` (App's
+ *  opening alert keeps the last alerts, keyed by the band first: `band|…`). A band it lists as open
+ *  without knowing that it opened was never alerted, so it holds no notice back. */
 export function openingDetectorHas(
   band: string,
-  openings: readonly { band: string }[],
+  openings: readonly { band: string; openedUtc?: number | null }[],
   alerted: ReadonlyMap<string, number>,
   nowMs: number,
   cooldownMs: number,
 ): boolean {
-  if (openings.some((o) => o.band === band)) return true
+  if (openings.some((o) => o.band === band && o.openedUtc !== null)) return true
   for (const [key, at] of alerted) if (key.slice(0, key.indexOf('|')) === band && nowMs - at < cooldownMs) return true
   return false
 }

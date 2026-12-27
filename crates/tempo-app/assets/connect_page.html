@@ -240,7 +240,8 @@
       if (o.isNew) li.className = 'new';
       li.textContent = o.band + ' ' + o.mode + ' → ' + o.octant +
         ' · ' + o.stations + ' stn' + (o.stations === 1 ? '' : 's') +
-        ' · ' + o.confidence + (o.isNew ? ' · JUST OPENED' : '');
+        ' · ' + o.confidence + (o.isNew ? ' · JUST OPENED' : '') +
+        (o.standing ? ' · ' + o.standing : '');
       return li;
     });
 
