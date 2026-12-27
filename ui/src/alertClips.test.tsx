@@ -383,6 +383,55 @@ describe('what cannot be played is said once, and the standard tone plays', () =
   })
 })
 
+// The clip starts inside the station's answer (`setSoundsOnAir`), on its way to every screen.
+describe('⛔ a sound engine that refuses never stops the snapshots', () => {
+  const refuse = () => {
+    throw new DOMException('refused', 'NotSupportedError')
+  }
+  const TONES = { createOscillator: refuse }
+  it.each([
+    ['the clip\'s buffer', { createBuffer: refuse }, [null]],
+    ['the clip\'s start', { createBufferSource: () => ({ connect() {}, start: refuse, stop: refuse }) }, [null]],
+    ['the clip and the tone', { createBuffer: refuse, ...TONES }, []],
+  ])('%s refused: every snapshot arrives, and the standard tone plays where it can', async (_what, engine, heard) => {
+    await use(FILE)
+    unwatch()
+    let snapshots = 0
+    unwatch = subscribeSnapshot(() => (snapshots += 1))
+    await vi.advanceTimersByTimeAsync(3000)
+    const usual = snapshots
+    expect(usual, 'control').toBeGreaterThan(5)
+    await alert('myCall')
+    expect(clips(), 'control: the engine plays it').toEqual([7])
+    played[0].end()
+    played = []
+    snapshots = 0
+    const kept = Object.entries(engine).map(([k, v]) => [k, vi.spyOn(FakeAudioContext.prototype, k as 'createBuffer').mockImplementation(v as never)] as const)
+    // The tone it falls back to is asked for in a turn of its own: what it throws is the engine's alone.
+    const thrown: unknown[] = []
+    const timeout = window.setTimeout
+    const guarded = vi.spyOn(window, 'setTimeout').mockImplementation(((fn: () => void, ms?: number) =>
+      timeout(() => {
+        try {
+          fn()
+        } catch (e) {
+          thrown.push(e)
+        }
+      }, ms)) as never)
+    try {
+      await alert('myCall')
+      await vi.advanceTimersByTimeAsync(3000)
+      expect(snapshots, 'the window stopped getting snapshots').toBeGreaterThanOrEqual(usual)
+      expect(clips()).toEqual(heard)
+      expect(thrown.length).toBe(heard.length ? 0 : 1)
+      expect(toasts.map((x) => x.message), 'the answers came in time').not.toContainEqual(expect.stringMatching(/did not learn in time/))
+    } finally {
+      guarded.mockRestore()
+      for (const [, spy] of kept) spy.mockRestore()
+    }
+  })
+})
+
 describe('the words are in the language Nexus is set to', () => {
   it('asks for them in it, and again when it changes', async () => {
     const asked: string[] = []

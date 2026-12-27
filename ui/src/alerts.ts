@@ -411,9 +411,7 @@ function begin(t: ClipTurn): void {
   t.askedAt = performance.now()
   t.limit = window.setTimeout(() => {
     endTurn(t)
-    if (performance.now() - airAskedAt > BEEP_CLEAR_FOR_MS) return
-    clipEndedAt = performance.now() // the tone in its place can key the radio too, and later than a plain one
-    t.instead()
+    playInstead(t)
   }, CLEAR_FOR_MS)
   const look = () => {
     t.look = window.setTimeout(look, LOOK_EVERY_MS)
@@ -422,8 +420,17 @@ function begin(t: ClipTurn): void {
   look()
 }
 
+/** The sound in a clip's place, once its turn is over. */
+function playInstead(t: ClipTurn): void {
+  if (performance.now() - airAskedAt > BEEP_CLEAR_FOR_MS) return
+  clipEndedAt = performance.now() // the tone in its place can key the radio too, and later than a plain one
+  t.instead()
+}
+
 /** Both holds answered, the newest answer a good one: start the clip once both were asked for it,
- * and move its stop time on. */
+ * and move its stop time on. This runs inside the station's answer, before the snapshot goes on to
+ * the screens: a sound engine that refuses the clip must not stop it. The standard tone then plays,
+ * in a turn of its own, as the engine may refuse that too. */
 function clipMayGoOn(): void {
   const t = turn
   if (!t || !audioCtx || soundsHeldBy() !== null) return
@@ -436,7 +443,14 @@ function clipMayGoOn(): void {
     window.clearTimeout(t.limit)
     // An output that never runs never ends its sounds.
     t.limit = window.setTimeout(() => endTurn(t), lasts + 1000)
-    t.source = clipSource(audioCtx, t)
+    try {
+      t.source = clipSource(audioCtx, t)
+    } catch {
+      t.short = () => {} // the answers were in time
+      endTurn(t)
+      window.setTimeout(() => playInstead(t))
+      return
+    }
   }
   t.stopsAt = clearSince + CLEAR_FOR_MS
   t.source.stop(audioCtx.currentTime + Math.max(0, t.stopsAt - now) / 1000)
