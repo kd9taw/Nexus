@@ -77493,7 +77493,10 @@ mod tests {
         ));
         let app = tauri::test::mock_builder()
             .manage(engine.clone())
-            .invoke_handler(tauri::generate_handler![start_sat_track])
+            // Numbered on arrival, as in the app's own handler (`app_commands`).
+            .invoke_handler(crate::rotor_press::numbered(Box::new(
+                tauri::generate_handler![start_sat_track],
+            )))
             .build(tauri::test::mock_context(tauri::test::noop_assets()))
             .expect("a mock app");
         let _main = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
