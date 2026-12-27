@@ -571,3 +571,39 @@ fn serve_the_cat_broker_for_a_recording_session() {
     eprintln!("RECORDING BROKER READY on 127.0.0.1:{port}");
     std::thread::sleep(std::time::Duration::from_secs(secs));
 }
+
+/// What the user guide tells a FreeDV 3 operator, which is USB on every band: on 40 m the Phone
+/// screen on AUTO is LSB and refuses the program's USB; with USB picked there it is granted, stays
+/// through a retune within the band, and ends with a band change. 60 m and 20 m need no pick, and
+/// the data mode is refused either way.
+#[test]
+fn a_programs_usb_below_10_mhz_in_phone_needs_the_phone_screens_usb_pick() {
+    let shared: SharedEngine = Arc::new(std::sync::Mutex::new(
+        tempo_app::engine::Engine::with_settings(Settings {
+            operating_mode: OperatingMode::Phone,
+            band: "40m".into(),
+            dial_mhz: 7.174,
+            sideband: "LSB".into(),
+            ..Settings::default()
+        }),
+    ));
+    let rig = EngineRig::new(shared.clone());
+    let side = |rig: &EngineRig| ask(rig, "m").lines().next().unwrap().to_string();
+    assert_eq!(ask(&rig, "M USB 0"), "RPRT -1\n", "AUTO");
+    assert_eq!(side(&rig), "LSB");
+
+    engine_lock(&shared).request_sideband_override(Some("USB"));
+    assert_eq!(ask(&rig, "M USB 0"), "RPRT 0\n", "USB picked");
+    assert_eq!(ask(&rig, "M PKTUSB 0"), "RPRT -1\n");
+    assert_eq!(ask(&rig, "F 7194000"), "RPRT 0\n");
+    assert_eq!(side(&rig), "USB", "still, elsewhere on the band");
+
+    assert_eq!(ask(&rig, "F 3640000"), "RPRT 0\n");
+    assert_eq!(side(&rig), "LSB", "the pick ended with the band");
+    assert_eq!(ask(&rig, "M USB 0"), "RPRT -1\n");
+    for hz in ["5403500", "14236000"] {
+        assert_eq!(ask(&rig, &format!("F {hz}")), "RPRT 0\n");
+        assert_eq!(ask(&rig, "M USB 0"), "RPRT 0\n", "{hz}");
+        assert_eq!(side(&rig), "USB", "{hz}");
+    }
+}

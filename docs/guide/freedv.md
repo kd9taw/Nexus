@@ -5,18 +5,25 @@ itself: you run FreeDV's own app (freedv-gui) beside Nexus. Nexus owns the radio
 FreeDV; FreeDV does the digital voice. When you log a contact in FreeDV, it lands in the Nexus log
 by itself, and the Phone screen can list the calls FreeDV hears.
 
-This page says what to set in FreeDV, and what Nexus does with what FreeDV sends it.
+This page says what to set in FreeDV, and what Nexus does with what FreeDV sends it. It covers
+FreeDV 3.0 and FreeDV 2.4; where they differ, both are given.
+
+**FreeDV 3.0 and 2.4 cannot hear each other.** FreeDV 3.0 has one digital mode, RADE V2. RADE V1
+and the older FreeDV modes are gone from it, and 2.4 has no RADE V2. Agree on the version with the
+station you want to work.
 
 ## 1. Rig control: FreeDV talks to the radio through Nexus
 
 Only one program can hold the radio's CAT port, so FreeDV does not open it. It talks to Nexus's
 CAT broker instead, which is **on by default**.
 
-In FreeDV's rig control settings:
+In FreeDV 3.0, open **Settings ▸ Edit Settings…** and its **Radio** tab. In FreeDV 2.4, open
+**Tools ▸ CAT and PTT Config…**. There:
 
-- **Rig control: Hamlib**, model **Hamlib NET rigctl**.
-- **Address:** the one shown in Nexus under **Settings ▸ Other programs ▸ Programs that use this radio (rigctld)**
-  (`127.0.0.1:4532` unless you changed the sharing port). Leave FreeDV's serial port blank.
+- **Enable CAT control via Hamlib**, model **Hamlib NET rigctl**.
+- **Serial Device (or hostname:port):** type the address shown in Nexus under
+  **Settings ▸ Other programs ▸ Programs that use this radio (rigctld)**
+  (`127.0.0.1:4532` unless you changed the sharing port).
 - **PTT: via CAT (Hamlib).** Then FreeDV's key goes through Nexus, and every Nexus transmit guard
   still applies: Enable TX, your licence class and Stop. Nexus's **Other programs may key transmit**
   switch (same section, on by default) must stay on.
@@ -24,7 +31,8 @@ In FreeDV's rig control settings:
 **Do not use VOX or a serial PTT line (RTS/DTR) for FreeDV.** Both key the radio behind Nexus's
 back, so none of Nexus's guards can stop them, and a serial PTT line fights Nexus for the COM port.
 
-**Keep FreeDV's own Time-Out Timer on** (FreeDV 2.4 turns it on at 180 seconds). Nexus does not
+**Keep FreeDV's own Time-Out Timer on** (it is on at 180 seconds in both versions: **Rig Control** tab, under
+**Settings ▸ Edit Settings…** in 3.0 and **Tools ▸ Options…** in 2.4). Nexus does not
 yet put a time limit on a key held by a sharing program.
 
 ## 2. Which section, and which sideband
@@ -36,13 +44,34 @@ Run FreeDV with Nexus in the **Phone** section, not Digital:
   outside the 20 m data segment.
 - In Phone, Nexus keeps the radio in plain USB or LSB, and it refuses a sharing program's request
   to switch the radio to its data mode (DIGU/DIGL, PKTUSB/PKTLSB). FreeDV asks for the data mode
-  by default, so **tick FreeDV's "Use USB/LSB instead of DIGU/DIGL"**.
+  by default, so tick the box that stops it, on FreeDV's **Rig Control** tab: **Use USB instead of
+  DIGU** in 3.0 (**Settings ▸ Edit Settings…**), **Use USB/LSB instead of DIGU/DIGL** in 2.4
+  (**Tools ▸ Options…**).
 - With the radio in plain USB/LSB, set the radio's **SSB transmit audio source to USB (or rear)**
   while you run FreeDV, and back to the microphone for SSB. The menu for this is the radio's own.
 
-FreeDV uses the SSB sideband convention: LSB below 10 MHz, USB above, and Nexus's Phone section
-commands the same. **60 m is the exception:** FreeDV, the rules in the US and Nexus's Phone section
-all use USB there.
+The two versions use different sidebands below 10 MHz:
+
+| | 160, 80 and 40 m | 60 m | 30 m and up |
+|---|---|---|---|
+| **FreeDV 3.0** | **USB** | USB | USB |
+| **FreeDV 2.4** | LSB | USB | USB |
+| Nexus's Phone section on **AUTO** | LSB | USB | USB |
+
+**With FreeDV 3.0 on 160, 80 or 40 m, set Nexus to USB yourself.** On AUTO the Phone section holds
+the radio in LSB there and refuses FreeDV's request for USB. In this order:
+
+1. Go to the band in Nexus.
+2. On the Phone screen, pick **USB** in the mode buttons instead of **AUTO**.
+3. Press **Start** in FreeDV.
+
+The pick lasts until you change bands, and also ends if you switch radios or click a spot. Pick USB
+again each time you come to one of these bands, also when you picked the band in FreeDV. **Check
+that the radio shows USB before you transmit:** in LSB FreeDV still transmits, but no FreeDV station
+can decode you, and you decode none. If FreeDV says "Could not set mode", or shows the radio's mode
+in red, this is why. Go back to **AUTO** for SSB voice.
+
+FreeDV 2.4 needs none of this: its sidebands are the ones Phone uses on AUTO.
 
 ## 3. Hearing only FreeDV
 
@@ -70,8 +99,9 @@ speakers or a headset).
 FreeDV 2.2 and later can hand each contact you log to a logging program ("QSO Logging", in
 WSJT-X's network format). Nexus listens for them on **`127.0.0.1:2239`**, on by default.
 
-In FreeDV's QSO Logging settings, turn logging on and set the address to **`127.0.0.1`** and the
-port to **`2239`**. FreeDV's default port is 2237, but on most stations 2237 already belongs to
+On FreeDV's **Reporting** tab (**Settings ▸ Edit Settings…** in 3.0, **Tools ▸ Options…** in 2.4),
+tick **Enable QSO Logging** and set the address to **`127.0.0.1`** and the port to **`2239`**.
+FreeDV's default port is 2237, but on most stations 2237 already belongs to
 GridTracker or JTAlert, and it is where Nexus sends its own WSJT-X messages.
 
 What happens when you press **Log QSO** in FreeDV:
@@ -79,7 +109,8 @@ What happens when you press **Log QSO** in FreeDV:
 - The contact goes into the Nexus log as mode **FreeDV**, with the call, grid, frequency and band,
   the reports, the name and the comment FreeDV sent. It is written to ADIF, LoTW and the other
   services as `MODE=DIGITALVOICE SUBMODE=FREEDV`, the form LoTW counts as phone.
-- The same contact sent twice is one contact.
+- The same contact sent twice is one contact. FreeDV 3.0 sends every contact twice, in two message
+  formats, as WSJT-X does; Nexus logs it once and uploads it once.
 - **Only under your own call.** FreeDV sends the station call it is set to. If that is not your
   station call in Nexus (Settings ▸ You), the contact is **refused**, never written under the
   wrong call. The reason shows under the switch in Settings, in the Phone screen's FreeDV pane and
@@ -127,13 +158,14 @@ other-radio entry and pick **FREEDV** as the mode.
 
 ## 6. The calls FreeDV hears: the Phone FreeDV pane
 
-FreeDV 2.4 and later broadcast each callsign they decode. Nexus can list them in a **FreeDV pane**
+FreeDV 2.4 and later can broadcast each callsign they decode. This is off until you tick **Enable
+UDP Broadcast** on FreeDV's **Reporting** tab; leave its address and port as they are. Nexus can list them in a **FreeDV pane**
 on the Phone screen: add it from **⊞ Panels**. The pane shows whether FreeDV is talking to Nexus
 (its logging messages arrive), the last contact it put in the log, any refusal, and the calls it
 heard. A click on a heard call puts it in the log strip's call field. Nothing in the pane logs,
 keys or tunes by itself.
 
-Listening for heard calls is **off by default**. Turn it on with the pane's **Listen for them**,
+Listening for heard calls is **off by default** in Nexus too. Turn it on with the pane's **Listen for them**,
 or under **Settings ▸ Other programs ▸ Contacts other programs log ▸ Calls FreeDV hears**. Nexus then listens
 on FreeDV's default broadcast (`224.0.0.1`, port `7177`) and takes calls only from the FreeDV on
 this computer. Windows may ask once whether Nexus may use the network. If you set FreeDV's
@@ -143,23 +175,34 @@ The list is this session's only; Nexus does not keep it.
 
 ## 7. Where FreeDV is: the channels
 
-These are the frequencies FreeDV's own app lists as where FreeDV stations are, each on its
-sideband:
+These are the frequencies FreeDV's own app lists as where FreeDV stations are, as the dial reads.
+Below 10 MHz the two versions show different dials for the same place: 3.0 uses USB, so its dial is
+3 kHz lower than the LSB dial of 2.4. The signal is centred 1.5 kHz from either.
 
-| Band | MHz | Side | Note |
+| Band | FreeDV 3.0, USB | FreeDV 2.4 | Note |
 |---|---|---|---|
-| 160 m | 1.870 | LSB | |
-| 80 m | 3.625, 3.643, 3.693, 3.697 | LSB | US: Extra class only |
-| 80 m | 3.803 | LSB | |
-| 60 m | 5.4035 | USB | the US channel centred on 5405.0 kHz |
-| 60 m | 5.3685 | USB | not a US channel; 60 m differs by country |
-| 40 m | 7.177 | LSB | US: not General (its passband reaches below 7.175) |
-| 40 m | 7.197 | LSB | |
-| 20 m | **14.236**, 14.240 | USB | 14.236 is FreeDV's 20 m centre |
-| 17 m | 18.118 | USB | |
-| 15 m | 21.313 | USB | |
-| 12 m | 24.933 | USB | |
-| 10 m | 28.330, 28.720 | USB | |
+| 160 m | 1.867 | 1.870 LSB | |
+| 80 m | 3.622, 3.640, 3.690, 3.694 | 3.625, 3.643, 3.693, 3.697 LSB | US: Extra class only |
+| 80 m | 3.800 | 3.803 LSB | US: Advanced and Extra; with 2.4 also General |
+| 60 m | 5.4035 | 5.4035 USB | the US channel centred on 5405.0 kHz |
+| 60 m | 5.3685 | 5.3685 USB | not a US channel; 60 m differs by country |
+| 40 m | 7.174 | 7.177 LSB | US: Advanced and Extra; Nexus refuses a General here |
+| 40 m | 7.194 | 7.197 LSB | US: General, Advanced and Extra |
+| 20 m | **14.236**, 14.240 | the same, USB | 14.236 is FreeDV's 20 m centre |
+| 17 m | 18.118 | the same, USB | |
+| 15 m | 21.313 | the same, USB | |
+| 12 m | 24.933 | the same, USB | |
+| 10 m | 28.330, 28.720 | the same, USB | US: Nexus refuses a Novice or Technician here |
+
+**With a US General class set in Nexus,** FreeDV 3.0 can transmit on 40 m at 7.194, not at 7.174, and
+on none of the 80 m channels. Phone for a General begins at 7.175 and at 3.800. Nexus cannot hear
+where in the sideband a program puts its audio, so it counts from the dial, and 7.174 is below the
+edge. On 3.800 it also counts the LSB side, which Phone normally uses there, and that reaches below
+the edge. On 80 m, tune a little higher, to 3.803 or above, with a station you have agreed it with.
+
+**If you came from 2.4:** the first start of FreeDV 3.0 moves the frequencies you had saved in it
+below 10 MHz (except 60 m) down 3 kHz, once. A FreeDV frequency you starred in Nexus as LSB stays as
+it was: save it again 3 kHz lower, as USB.
 
 14.236 MHz is also the second SSTV overflow channel in Nexus's SSTV list, whose note now says it is
 FreeDV's 20 m centre. Check before sending an image there.
