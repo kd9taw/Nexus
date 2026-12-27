@@ -29278,6 +29278,12 @@ Pick the one you operate from on the Contests page in Settings.",
                 self.sat_mode_released = false;
             }
             None => {
+                // Its first uplink, kept for the end of an over, is not sent any more.
+                if let Some(Some(tx_mhz)) = self.held_split() {
+                    if self.is_sat_uplink(tx_mhz) && !self.own_sat_uplink_stands() {
+                        self.split_held = None;
+                    }
+                }
                 let held = self.sat_tune.take().is_some();
                 // Shut for its uplink: open on the dial, once the radio is out of any split.
                 let shut = self.sat_uplink_missing;

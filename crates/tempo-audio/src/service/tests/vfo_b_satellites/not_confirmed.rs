@@ -275,6 +275,29 @@ fn a_first_uplink_is_not_written_under_the_microphone() {
     }
 }
 
+/// …and one still waiting there when the bird is let go of is not sent, into the over or behind it.
+#[test]
+fn an_uplink_that_waits_goes_with_the_bird_let_go_of() {
+    for scene in HAMLIB {
+        let mut p = Pass::new(scene);
+        p.pick();
+        p.does("tune");
+        p.go(1, |e| {
+            e.set_ptt(true);
+        });
+        p.go(4, |_| {});
+        let from = p.wire().len();
+        p.doppler(2);
+        p.does("let go");
+        assert_eq!(p.sent_since(from, "S "), Vec::<String>::new());
+        p.go(12, |e| {
+            e.set_ptt(false);
+        });
+        assert_eq!(p.sent_since(from, "S 1"), Vec::<String>::new());
+        assert_eq!(p.wrong(), None, "{}", scene.model);
+    }
+}
+
 /// ⭐ SATELLITE MODE SWITCHED ON AT THE RADIO, UPLINK SET THERE BY HAND, with a mapping confirmed that Nexus
 /// cannot drive behind Hamlib: these stations transmit on the right uplink, so nothing is locked where
 /// the radio says that it is in that mode; and it locks when the mode goes off again.
