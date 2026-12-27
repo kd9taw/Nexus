@@ -47,6 +47,7 @@ fn a_save_of_settings_that_do_not_affect_transmitting_keeps_what_waits() {
     assert_eq!(after(|_| {}), KEPT, "nothing changed");
     assert_eq!(after(|s| s.units = "metric".into()), KEPT);
     assert_eq!(after(|s| s.date_format = "iso".into()), KEPT);
+    assert_eq!(after(|s| s.zero_lower_digits = true), KEPT);
     assert_eq!(after(|s| s.callbook_cache_days += 1), KEPT);
     // The antenna row saves these beside its gain. Predictions alone read them: nothing is sent of them
     // (`osn`'s `the_wizards_antenna_answers_are_never_sent`).

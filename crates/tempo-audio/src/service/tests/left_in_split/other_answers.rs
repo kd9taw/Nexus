@@ -791,15 +791,12 @@ fn the_satellite_leg_the_radio_left_took_is_not_the_new_ones() {
 fn the_width_an_icom_left_took_or_kept_is_not_the_new_ones() {
     for (refused, change) in [(false, false), (false, true), (true, false), (true, true)] {
         let mut s = Station::new(false);
-        let (daemon, rig, _regs) = civ_daemon_rig(false);
+        let (daemon, rig, regs) = civ_daemon_rig(false);
         s.rig = rig;
         s.state.rigctld_proc = Some(CatDaemon::Native(daemon));
         s.run(3_000.0);
         let pool = Arc::clone(&s.pool);
         let monitor = pool.lock().unwrap();
-        if change {
-            s.to(s.b_id);
-        }
         if refused {
             s.state.last_mode = "PKTUSB".into();
         }
@@ -807,6 +804,19 @@ fn the_width_an_icom_left_took_or_kept_is_not_the_new_ones() {
             let mut e = s.engine.lock().unwrap();
             e.request_filter_width(1_900);
             e.clear_rig_passband(); // what the press itself put on screen is not the point
+        }
+        if change {
+            // Another radio is picked once the loop has taken the request, before the answer.
+            let (engine, b) = (Arc::clone(&s.engine), s.b_id);
+            let pick = move || {
+                let mut e = engine.lock().unwrap();
+                if e.settings().active_radio != b && !e.passband_request_pending() {
+                    e.set_active_radio(b);
+                    e.clear_rig_passband();
+                }
+            };
+            regs.lock().unwrap().on_filter_width =
+                Some(crate::civ::engine::tests_support::OnCommand(Box::new(pick)));
         }
         let mut shown = None;
         for _ in 0..200 {
@@ -819,6 +829,35 @@ fn the_width_an_icom_left_took_or_kept_is_not_the_new_ones() {
         drop(monitor);
         let shown = shown.expect("the request went to the radio");
         assert_eq!(shown.is_some(), !change, "refused {refused}: {shown:?}");
+        let on = s.engine.lock().unwrap().settings().active_radio;
+        assert_eq!(on == s.b_id, change, "premise: changed on the way");
+    }
+}
+
+/// …and one asked for while the change of radio waits is the new radio's: the Icom being left does
+/// not get it.
+#[test]
+fn a_width_asked_while_the_change_waits_does_not_go_to_the_icom_left() {
+    for change in [false, true] {
+        let mut s = Station::new(false);
+        let (daemon, rig, regs) = civ_daemon_rig(false);
+        s.rig = rig;
+        s.state.rigctld_proc = Some(CatDaemon::Native(daemon));
+        s.run(3_000.0);
+        let before = regs.lock().unwrap().filter_raw;
+        let pool = Arc::clone(&s.pool);
+        let monitor = pool.lock().unwrap();
+        if change {
+            s.to(s.b_id);
+        }
+        s.engine.lock().unwrap().request_filter_width(1_900);
+        for _ in 0..200 {
+            s.tick();
+        }
+        drop(monitor);
+        let waits = s.engine.lock().unwrap().passband_request_pending();
+        assert_eq!(waits, change, "it waits for the new radio");
+        assert_eq!(regs.lock().unwrap().filter_raw == before, change);
     }
 }
 
