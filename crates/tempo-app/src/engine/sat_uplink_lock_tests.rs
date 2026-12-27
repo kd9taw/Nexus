@@ -201,7 +201,7 @@ fn a_step_of_the_downlink_alone_asks_for_the_uplink_that_is_gone() {
         e.sat_doppler_tick(3.03, 20_000, false);
         let shut = !e.tx_allowed();
         let taken = radio_takes(&mut e);
-        if !shut || !taken.is_some_and(|hz| hz.abs_diff(SO50.uplink_centre_hz) < 4_000) {
+        if !shut || taken.is_none_or(|hz| hz.abs_diff(SO50.uplink_centre_hz) >= 4_000) {
             wrong.push((what, shut, taken));
         } else {
             assert!(e.tx_allowed(), "{what}: open once taken");
