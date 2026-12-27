@@ -37,8 +37,12 @@ struct Set {
     mute_about_its_power: bool,
     /// The link is lost: nothing is answered.
     dead: bool,
+    /// How long it takes over each line, in ms.
+    slow: u64,
     /// Every line, and whether the radio was keyed when it came.
     log: Vec<(String, bool)>,
+    /// When each level write came.
+    wrote: Vec<std::time::Instant>,
 }
 
 impl Set {
@@ -77,6 +81,9 @@ impl Set {
     }
     fn answer(&mut self, line: &str) -> String {
         self.log.push((line.to_string(), self.keyed));
+        if line.starts_with("L ") {
+            self.wrote.push(std::time::Instant::now());
+        }
         let ok = "RPRT 0\n".to_string();
         let p: Vec<&str> = line.split_whitespace().collect();
         let voice = !self.mode.starts_with("CW") && !self.mode.starts_with("RTTY");
@@ -165,6 +172,8 @@ impl Scene {
                     if served.lock().unwrap().dead {
                         break;
                     }
+                    let slow = served.lock().unwrap().slow;
+                    std::thread::sleep(std::time::Duration::from_millis(slow));
                     let reply = served.lock().unwrap().answer(line.trim());
                     if out.write_all(reply.as_bytes()).is_err() {
                         break;
@@ -582,7 +591,10 @@ fn a_tune_at_reduced_power_keeps_its_level() {
 #[test]
 fn an_armed_slot_is_never_held_up() {
     let mut sent = 0;
-    for start in [0.0, 3_000.0, 6_000.0, 9_000.0, 10_500.0, 12_000.0, 14_000.0] {
+    // The last ones are a radio that answers slowly, its levels due as the slot begins.
+    let quick = [0.0, 3_000.0, 6_000.0, 9_000.0, 10_500.0, 12_000.0, 14_000.0];
+    let slow = [13_600.0, 13_800.0, 14_000.0, 14_200.0].map(|start| (start, 25));
+    for (start, slow) in quick.map(|start| (start, 0)).into_iter().chain(slow) {
         let mut s = Scene::with_levels(FT991);
         {
             let mut e = s.eng();
@@ -599,26 +611,28 @@ fn an_armed_slot_is_never_held_up() {
         s.run((start - into).rem_euclid(15_000.0));
         s.radio().log.clear();
         s.radio().tune(7_074_000);
-        let mut seen = 0;
+        s.radio().slow = slow;
         for _ in 0..500 {
             // A band change at the radio turns TX off; the operator has it on again at once.
             let armed = s.eng().tx_enabled();
             if !armed {
                 s.eng().set_tx_enabled(true);
             }
+            s.radio().wrote.clear();
             let tick = std::time::Instant::now();
             s.run(50.0);
-            let took = tick.elapsed().as_secs_f64() * 1_000.0;
-            let n = s.writes().len();
-            if n > seen {
-                seen = n;
+            let first = s.radio().wrote.first().copied();
+            if let Some(first) = first {
                 sent += 1;
-                // The loop goes by the moment of the write, this tick's real time included: a tick
-                // that begins 950 ms into the slot on a slow machine writes after 1,000.
+                s.radio().slow = 0;
+                // The loop goes by the moment of the write, the tick's own time included: a tick
+                // that begins 950 ms into the slot can rightly write after 1,000. So the moment is
+                // the one the radio got it.
                 let phase = s.t.rem_euclid(15_000.0);
+                let at = phase + first.duration_since(tick).as_secs_f64() * 1_000.0;
                 assert!(
-                    phase + took > 1_000.0 && phase <= 11_000.0,
-                    "start {start}: written {phase} ms (and {took:.0}) into the slot: {:?}",
+                    at > 1_000.0 && phase <= 11_000.0,
+                    "start {start}: written {at:.0} ms into the slot: {:?}",
                     s.writes()
                 );
             }
@@ -626,7 +640,7 @@ fn an_armed_slot_is_never_held_up() {
         let want = s.eng().rf_power().unwrap();
         assert_eq!(s.on_radio().0, want, "start {start}: {:?}", s.writes());
     }
-    assert!(sent >= 7, "premise: levels did go again ({sent})");
+    assert!(sent >= 11, "premise: levels did go again ({sent})");
 }
 
 /// ⭐ PROMISE 8: every other radio byte for byte as before, one that puts old levels back included; and
